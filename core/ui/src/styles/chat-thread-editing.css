@@ -1,4 +1,4 @@
-/* user:“还有大文件拆分”+(从 ChatThread.vue 的全局样式块拆出：差异标记与消息操作；
+/* 说明：(从 ChatThread.vue 的全局样式块拆出：差异标记与消息操作；
    六个文件按原顺序由组件的 <style src> 引入，全局作用域与层叠顺序保持不变)。 */
 /* Diff line markers — follows Claude Code unified diff style */
 .diff-line--add {
@@ -213,7 +213,7 @@
 }
 
 /* ── User bubble auto-fold ──
-   user:“令用户气泡过长时自动折叠”+
+   说明：
    (超长用户消息默认只保留 6 行并向下渐隐提示还有内容，气泡表面、圆角与配色不变；
     展开/收起按钮放在气泡内右下角，沿用编辑按钮“透明 → 悬停加亮”的配方)。 */
 .user-bubble--folded .user-bubble-text {

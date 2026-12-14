@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { snapOffset, SNAP_THRESHOLD } from '../src/themeStudio/drag.ts'
 
 /**
- * user:“磁吸、对齐、间距调整”+
+ * 说明：
  * (粘贴到父容器边缘、中心对齐要吸附；超过阈值不吸；偏移要有上限。)
  */
 const box = { left: 100, top: 100, width: 200, height: 80 }

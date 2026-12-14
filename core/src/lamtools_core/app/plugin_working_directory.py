@@ -1,4 +1,4 @@
-"""user:“继续，把 2 阶段都做完”+(目录使用原会话元数据/CAS；不重绑项目，不改写已分配进程的目录)。"""
+"""说明：(目录使用原会话元数据/CAS；不重绑项目，不改写已分配进程的目录)。"""
 from copy import deepcopy
 from pathlib import Path
 
@@ -19,7 +19,7 @@ class PluginWorkingDirectoryService:
         return PluginWorkingDirectoryAPI(self, scope)
 
     def _context(self):
-        # user:“复用原宿主权威”+(目录读写及运行时恢复共用同一宿主检查，读取等待之后也不得越过关闭或存储替换)。
+        # 说明：(目录读写及运行时恢复共用同一宿主检查，读取等待之后也不得越过关闭或存储替换)。
         context = self._sessions._context()
         if context.host.session_store is not self._store:
             raise WorkingDirectoryError("working-directory/host-changed", "Session store changed")
@@ -56,7 +56,7 @@ class PluginWorkingDirectoryService:
         return WorkingDirectoryState(record.id, str(project), str(path), revision, exists)
 
     async def runtime_path(self, session_id, project_root):
-        # user:“继续”+(每次模型请求读取持久目录；原目录消失时按修订恢复原项目，不静默重绑配置)。
+        # 说明：(每次模型请求读取持久目录；原目录消失时按修订恢复原项目，不静默重绑配置)。
         for attempt in range(3):
             try:
                 record, revision = await self._read(session_id)
@@ -67,7 +67,7 @@ class PluginWorkingDirectoryService:
                 raise
             raw_root = record.metadata.get("work_root")
             if type(raw_root) is not str or not raw_root.strip():
-                # user:“Session project or execution directory is invalid”+
+                # 说明：
                 # (没有绑定项目的普通线程不该被判非法：缺席≠非法。存在但为相对路径、
                 # 含 .. 或越界的值仍然走下面的严格校验并报错)。
                 return None
@@ -132,9 +132,9 @@ class PluginWorkingDirectoryService:
 
 
 def install_runtime_directory_source(toolbox, context):
-    # user:“继续”+(主代理读取同一宿主目录服务；尚未安装桌面会话服务的CLI保持原目录行为)。
+    # 说明：(主代理读取同一宿主目录服务；尚未安装桌面会话服务的CLI保持原目录行为)。
     async def source(session_id):
-        # user:“继续”+(子代理沿用原独立执行权威，不要求存在主会话目录记录)。
+        # 说明：(子代理沿用原独立执行权威，不要求存在主会话目录记录)。
         if ":sub:" in str(session_id):
             return None
         service = context.service("working_directory")

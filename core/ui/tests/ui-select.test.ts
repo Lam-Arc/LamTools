@@ -90,7 +90,12 @@ describe('UiSelect menus escape the card that holds the trigger', () => {
     card.style.overflow = 'hidden'
     document.body.appendChild(card)
 
-    const wrapper = mountSelect({}, card)
+    // Use the real transition: VTU's transition-stub would itself be the menu's parent.
+    const wrapper = mount(UiSelect, {
+      props: { modelValue: 'a', options },
+      attachTo: card,
+      global: { stubs: { transition: false } },
+    })
     mockTriggerRect(400)
     await openMenu(wrapper)
 

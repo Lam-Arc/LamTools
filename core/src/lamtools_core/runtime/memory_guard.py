@@ -304,10 +304,12 @@ def note_memory_interruption(state: Any) -> str:
     metadata["failure_at"] = time.time()
     metadata.pop(MEMORY_RESUME_HANDLED_KEY, None)
     metadata["memory_resume_attempts"] = memory_resume_attempts(state) + 1
+    from lamtools_core.runtime import original_turn_task
+
     metadata[MEMORY_RESUME_KEY] = {
         "thread_id": str(getattr(state, "session_id", "") or ""),
         "turn_id": turn_id,
-        "original_message": str(metadata.get("original_user_message") or ""),
+        "original_message": original_turn_task(state),
         "threshold_gb": resume_threshold_gb(),
         "attempts": int(metadata["memory_resume_attempts"]),
         "created_at": time.time(),
@@ -417,10 +419,12 @@ def ensure_pending_memory_resume(state: Any) -> bool:
         metadata["failure_code"] = HOST_MEMORY_EXHAUSTED
     if not str(metadata.get("failure_message") or ""):
         metadata["failure_message"] = memory_exhausted_message_for(state)
+    from lamtools_core.runtime import original_turn_task
+
     metadata[MEMORY_RESUME_KEY] = {
         "thread_id": str(getattr(state, "session_id", "") or ""),
         "turn_id": interruption_turn_id(state),
-        "original_message": str(metadata.get("original_user_message") or ""),
+        "original_message": original_turn_task(state),
         "threshold_gb": resume_threshold_gb(),
         "attempts": memory_resume_attempts(state),
         "created_at": time.time(),

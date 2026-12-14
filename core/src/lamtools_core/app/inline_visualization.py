@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 
 RUNTIME_PATH = "/api/core/inline-visualizations/runtime"
 
-# user:“不要出错”+(运行生成代码的文档必须从响应头隔离，不能放宽主窗口策略)。
+# 说明：(运行生成代码的文档必须从响应头隔离，不能放宽主窗口策略)。
 RUNTIME_CSP = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
     "img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; "
@@ -58,7 +58,7 @@ svg, canvas, img { max-width: 100%; }
 
 
 def runtime_response() -> HTMLResponse:
-    # user:“Sunday也可以实现吗？去实现”+(用固定空运行页接收父窗口传入的交互内容，不接收路径或执行后台操作)。
+    # 说明：(用固定空运行页接收父窗口传入的交互内容，不接收路径或执行后台操作)。
     prefix = "<!doctype html><html><head><meta charset=utf-8><script>" + _MONITOR + "</script><style>" + _STYLE + "</style></head><body>"
     boot = """
     (() => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fileReference, referenceSpans, insertReferences, activeCompletion, replaceReference } from '../src/composer/fileReferences'
 
-// user:“在添加时的光标位置插入 ：@文件名”+(先验证路径序列化、插入位置及触发边界)。
+// 说明：(先验证路径序列化、插入位置及触发边界)。
 describe('inline absolute file references', () => {
   it('keeps spaces, Unicode and same-name paths unambiguous', () => {
     const paths = ['C:/资料 one/a.png', 'D:/资料/a.png']

@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from lamtools_core.tool import ToolCall, ToolResult
 
-# user:“ok，那就这么做”+(保持现有压缩，独立提供通用历史搜索和精确召回)。
+# 说明：(保持现有压缩，独立提供通用历史搜索和精确召回)。
 MAX_SCAN_MESSAGES = 2000
 PAGE_SIZE = 200
 MAX_OUTPUT_CHARS = 32000
@@ -138,7 +138,7 @@ async def _search(access: HistoryAccess, args: dict) -> dict:
         if not rows:
             break
         for row in rows:
-            # user:“上下文应当能够被精确召回”+(检索原始证据，避免上次检索的预览再次占满命中列表)。
+            # 说明：(检索原始证据，避免上次检索的预览再次占满命中列表)。
             searchable = row.get("role") in _READABLE_ROLES and not (
                 row.get("role") == "tool" and row.get("name") in {"search_context", "recall_context"}
             )

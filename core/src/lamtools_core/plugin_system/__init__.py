@@ -1,6 +1,6 @@
 """The unified plugin system.
 
-user:“删 v1 成单一系统”+清单、装配、生命周期、钩子、路径权威、会话可见性
+说明：清单、装配、生命周期、钩子、路径权威、会话可见性
 全部落在这一包；``lamtools_core.plugins`` 只保留随包 ``bundled`` 目录。
 """
 
@@ -32,7 +32,13 @@ from .process_access import ProcessAccessError
 from .owned_processes import ProcessOutcome, ProcessOutput
 from .llm_access import LLMAccessError, TokenEstimate
 from .durable_access import DurableAccessError
-from .session_query import SessionQueryError, SessionSummary, SessionQueryPage
+from .session_query import (
+    ProjectSessionQueryPage,
+    ProjectSessionSummary,
+    SessionQueryError,
+    SessionQueryPage,
+    SessionSummary,
+)
 from .approval_access import ApprovalAccessError, ApprovalRequest, ApprovalResult
 from .management_access import HostOperationError
 from .file_watch import FileWatchEvent, FileWatchResult
@@ -73,7 +79,7 @@ from .config_store import (
     write_config_values,
 )
 from .context import PluginContext
-# user:“宿主能力补齐和接口完善与文档更新”+(插件作者从公开 SDK 导入服务键和可撤回引用)。
+# 说明：(插件作者从公开 SDK 导入服务键和可撤回引用)。
 from .services import ServiceError, ServiceKey, ServiceRef
 from .sessions import SESSIONS, SessionControl, SessionError
 from .tool_extensions import ToolDecision, ToolPatch, ToolInvocation, ToolOutcome
@@ -170,6 +176,8 @@ __all__ = [
     "SessionQueryError",
     "SessionSummary",
     "SessionQueryPage",
+    "ProjectSessionSummary",
+    "ProjectSessionQueryPage",
     "DurableAccessError",
     "LLMAccessError",
     "TokenEstimate",

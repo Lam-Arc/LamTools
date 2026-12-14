@@ -1,4 +1,4 @@
-"""user:“审查当前代码，然后继续”+(类型、检查、预设和缓存视图共享原注册表/数据库，不增加另一份业务权威)。"""
+"""说明：(类型、检查、预设和缓存视图共享原注册表/数据库，不增加另一份业务权威)。"""
 import copy
 import json
 from collections import OrderedDict
@@ -57,7 +57,7 @@ class PluginInspectorAPI:
         self._scope.check_open()
         if type(kind) is not str or kind not in {"services", "operations"} or type(name) is not str or len(name) > 256:
             raise ValueError("Query a service or operation by its bounded exact name")
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(精确查询读取原目录而非截断快照，命中后仍只公开同一白名单描述，绝不返回服务值或执行操作)。
+        # 说明：(精确查询读取原目录而非截断快照，命中后仍只公开同一白名单描述，绝不返回服务值或执行操作)。
         for row in self._context.describe_host()[kind]:
             if (row if isinstance(row, str) else row.get("name")) == name:
                 return _bounded(self._descriptor(kind, row), 1048576)
@@ -73,7 +73,7 @@ class PluginPresetAPI:
         try:
             reference = self._context.bind_service("agent_presets")
             result = await reference.call(method, *args, **kwargs)
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(只读预设发布前复核请求启动代和同一提供方，不改变通用服务调用的已执行副作用语义)。
+            # 说明：(只读预设发布前复核请求启动代和同一提供方，不改变通用服务调用的已执行副作用语义)。
             self._scope.check_open()
             reference.get()
             if method == "list":

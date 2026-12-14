@@ -6,9 +6,9 @@ import { coreThinkingModeOptions, coreThinkingPayload, normalizeCoreThinkingMode
 import { insertReferences, replaceReference, referenceSpans, type ReferenceSelection } from '@/composer/fileReferences'
 import { encodeMultipartFile } from '@/composer/upload'
 import type { CoreAttachment } from '@/types'
-import type { SplitTab } from '@/split/layout'
+import type { SplitTab } from '@/workspace/types'
 
-// user:“实现”辅助对话”功能”+(复用已有会话存储、流式回答与停止能力；每个侧屏独立运行，不借用主区连接)。
+// 说明：辅助对话”功能”+(复用已有会话存储、流式回答与停止能力；每个侧屏独立运行，不借用主区连接)。
 export function useAuxiliaryChat(tab: SplitTab, environment: AuxiliaryEnvironment) {
   const error = ref(''), connecting = ref(false), sending = ref(false), draft = ref(''), modelId = ref(tab.modelId || environment.modelId.value)
   const thinkingMode = ref(environment.thinkingMode?.value || 'high')
@@ -27,7 +27,7 @@ export function useAuxiliaryChat(tab: SplitTab, environment: AuxiliaryEnvironmen
   const channel = environment.transport.fork?.()
   const runtime = channel ? createWorkbench({
     transport: channel, getWorkRoot: () => tab.root ?? environment.workRoot.value,
-    // user:“工具组可以用consider模式（只读）”+(每轮显式声明只读；真实能力上限仍由服务端固定)。
+    // 说明：(每轮显式声明只读；真实能力上限仍由服务端固定)。
     shallowThinking,
     getTurnOptions: () => ({ model_id: modelId.value, active_mode: 'consider', ...coreThinkingPayload({ mode: normalizeCoreThinkingMode(thinkingMode.value), model: activeModel.value }),
       shallow_thinking_enabled: shallowThinking.value,
@@ -68,7 +68,7 @@ export function useAuxiliaryChat(tab: SplitTab, environment: AuxiliaryEnvironmen
     })()
     try { await creating } finally { creating = null }
   }
-  // user:“包括附件上传、模型与思考等级，只是模式强制设为consider”+(附件进入本侧屏会话，复用主聊天的处理状态、引用和上传编码)。
+  // 说明：(附件进入本侧屏会话，复用主聊天的处理状态、引用和上传编码)。
   watch(attachments.attachmentInputItems, items => { if (runtime) runtime.attachments.value = items }, { flush: 'sync' })
   watch(draft, text => {
     const paths = new Set(referenceSpans(text).map(span => span.path))

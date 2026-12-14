@@ -1,4 +1,4 @@
-/* user:“还有大文件拆分”+(从 CorePluginSystemEditor.vue 的 scoped 样式块拆出：搜索筛选与卡片网格；
+/* 说明：(从 CorePluginSystemEditor.vue 的 scoped 样式块拆出：搜索筛选与卡片网格；
    四个文件按原顺序引入，作用域与层叠顺序保持不变)。 */
 /* ── 搜索与筛选 ───────────────────────────────────────────────────────── */
 .plugin-toolbar {
@@ -26,12 +26,12 @@
   border-color: var(--plugin-border-strong);
 }
 
-.plugin-search-icon {
+.plugin-search :deep(.plugin-search-icon) {
   flex: 0 0 auto;
   color: var(--plugin-faint);
 }
 
-.plugin-search input {
+.plugin-search :deep(input) {
   flex: 1 1 auto;
   min-width: 0;
   height: 32px;
@@ -42,7 +42,7 @@
   font-size: 12.5px;
 }
 
-.plugin-search input::placeholder {
+.plugin-search :deep(input::placeholder) {
   color: color-mix(in srgb, var(--theme-composer-text) 42%, transparent);
 }
 
@@ -153,42 +153,16 @@
 
 .plugin-card {
   position: relative;
-  min-width: 0;
   display: grid;
   gap: var(--space-2);
-  padding: var(--space-4);
-  border: 1px solid var(--plugin-border);
-  border-radius: var(--radius-lg);
-  background: var(--plugin-card);
+  padding: var(--space-3);
   color: var(--settings-card-text, var(--plugin-text));
-  transition:
-    border-color var(--dur-base) var(--ease-out),
-    box-shadow var(--dur-base) var(--ease-out),
-    transform var(--dur-base) var(--ease-out),
-    background var(--dur-base) var(--ease-out);
+  transition: border-color var(--dur-fast) var(--ease-out);
 }
 
-.plugin-card::before {
-  content: '';
-  position: absolute;
-  inset: -1px -1px auto;
-  height: 2px;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: linear-gradient(90deg, transparent, var(--plugin-accent) 30%, var(--plugin-accent) 70%, transparent);
-  opacity: 0;
-  transition: opacity var(--dur-base) var(--ease-out);
-  pointer-events: none;
-}
-
-.plugin-card:hover {
+.plugin-card:hover,
+.plugin-card:focus-within {
   border-color: var(--plugin-border-strong);
-  box-shadow: var(--shadow-sm);
-  transform: translateY(-2px);
-}
-
-.plugin-card:hover::before,
-.plugin-card:focus-within::before {
-  opacity: .55;
 }
 
 .plugin-card.is-attention {
@@ -324,51 +298,6 @@
   white-space: nowrap;
 }
 
-/* 开关 */
-.plugin-switch {
-  position: relative;
-  flex: 0 0 auto;
-  width: 42px;
-  height: 24px;
-  margin-top: 1px;
-  padding: 2px;
-  border: 1px solid color-mix(in srgb, var(--plugin-text) 16%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--plugin-text) 12%, transparent);
-  transition:
-    background var(--dur-base) var(--ease-out),
-    border-color var(--dur-base) var(--ease-out),
-    opacity var(--dur-fast) var(--ease-out);
-}
-
-.plugin-switch:hover {
-  border-color: color-mix(in srgb, var(--plugin-text) 26%, transparent);
-}
-
-.plugin-switch[aria-checked='true'] {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--green) 72%, var(--plugin-card));
-}
-
-.plugin-switch:disabled {
-  opacity: .6;
-  cursor: progress;
-}
-
-.plugin-switch-thumb {
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--plugin-text);
-  color: var(--plugin-card);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .22);
-  transform: translateX(0);
-  transition: transform var(--dur-base) var(--ease-emphasized), background var(--dur-base) var(--ease-out);
-}
-
-.plugin-switch[aria-checked='true'] .plugin-switch-thumb {
-  transform: translateX(18px);
-  background: var(--plugin-text);
-}
+/* 说明：(插件卡片仅保留开关定位与忙碌图标，轨道由共享控件负责) */
+.plugin-switch { margin-top: 1px; }
+.plugin-switch .sunday-switch__thumb { display: grid; place-items: center; color: var(--sunday-signal); }

@@ -8,6 +8,8 @@ metadata:
 
 # Draft a plan (方案)
 
+> 先定类型：这份文档是 PRD、SPEC、EXP、审查、报告还是实施方案？类型的词表与每类的核心内容见 `plan-docs` 技能与 `references/plan-types.md`；本技能下面的六节形状是 PLAN 类型的完整写法，其它类型按对应骨架裁剪。
+
 In one sentence: turn what the user said into a document someone else can start from without asking you anything, and save it as a file — not a chat answer that scrolls away.
 
 The plan you write is a **document with a life**: it lives in the project's `方案/` folder, gets edited as the work evolves, and is later executed on a machine that can see files you cannot see. Write for that reader.
@@ -36,7 +38,7 @@ Never hand over a numbered questionnaire, and never ask more than three question
 
 One vague sentence in, a complete-looking plan out, is the single worst outcome here.
 
-- User: "我想做个能自动整理我笔记的东西" — that is the whole message.
+- 说明：— that is the whole message.
 - Wrong: write `方案/笔记整理.md` with a full approach (a language, a storage choice, a model), ten ordered steps naming files and libraries, risks, and `状态: 就绪`, then say "方案已生成，第一步是……". Everything after the title was invented; nothing was agreed; the status claims a settled plan.
 - Right: confirm what you heard, ask 2–3 questions (where the notes live now; what they want to see once it has worked; what it must never touch), write only the title + 复述 + three 未答问题 with `状态: 草稿`, and say "我先把你这句记下来了，方案还是草稿；你回答上面几个，我再往下写。"
 

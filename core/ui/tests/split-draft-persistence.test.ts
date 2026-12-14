@@ -6,7 +6,7 @@ import { splitNative } from '../src/split/native'
 vi.mock('../src/split/native', () => ({ splitNative: vi.fn() }))
 const draftKey = 'lamtools:split-draft:E:/project:E:/project/a.md'
 
-// user:“审查分屏代码，并优化”+(连续输入时不再每个按键同步写一次本机存储；暂停、退出或测试刷新时一次性落盘)。
+// 说明：(连续输入时不再每个按键同步写一次本机存储；暂停、退出或测试刷新时一次性落盘)。
 describe('split draft persistence', () => {
   beforeEach(() => { localStorage.clear(); vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers(); localStorage.clear() })
@@ -42,7 +42,7 @@ describe('split draft persistence', () => {
     store.dispose()
   })
 
-  // user:“审查分屏代码，并优化”+(最后一个编辑器标签关闭后释放正文和监听；再次打开从本机草稿恢复)。
+  // 说明：(最后一个编辑器标签关闭后释放正文和监听；再次打开从本机草稿恢复)。
   it('releases the file content after the last view closes and recovers the draft on reopen', async () => {
     vi.mocked(splitNative).mockResolvedValueOnce('before')
     const store = createSplitDocuments(), first = store.get('E:/project', 'a.md', 'a')

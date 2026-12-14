@@ -1,6 +1,6 @@
 """Discovery, install, enablement and uninstall for the redesigned plugin system.
 
-user:“一个只有名字和版本的文件夹，装上去就能用”+发现只看 plugin.json，
+说明：发现只看 plugin.json，
 坏插件只报错不连坐；卸载默认保留 data。
 """
 
@@ -18,13 +18,18 @@ from typing import Any
 
 from .engine import check_engine, read_engine
 from .manifest import MANIFEST_FILENAME, PluginManifest, PluginManifestError, load_manifest
+from .paths import bundled_plugins_dir
 from .state import PluginStateStore
+
+
+# 说明：(只有 Sunday 随包的 EasyNet 能注册该身份)。
+EASYNET_ID = "easynet"
 
 
 class PluginHost:
     """Own the plugin roots and the enable/disable ledger.
 
-    user:“声明每轮重读”+发现保持无状态语义，但按目录指纹做短缓存：文件
+    说明：发现保持无状态语义，但按目录指纹做短缓存：文件
     与账本没动就复用上一批清单对象，免得每次 RPC 都全量扫盘；任何写入
     （启停/安装/卸载/更新）都会显式失效。
     """
@@ -37,6 +42,7 @@ class PluginHost:
     ) -> None:
         self.roots = [Path(root) for root in roots]
         self.state = PluginStateStore(state_path)
+        self._unmanaged_contexts: dict[str, object] = {}
         #: Load errors for the most recent discovery, surfaced by the plugin page.
         self.errors: list[dict[str, Any]] = []
         self._cache: tuple[tuple[Any, ...], list[PluginManifest], list[dict[str, Any]]] | None = None
@@ -92,6 +98,10 @@ class PluginHost:
         for root in self.roots:
             if not root.is_dir():
                 continue
+            for prefix in (".update-", ".backup-"):
+                for stale in root.glob(f"{prefix}*"):
+                    if stale.is_dir():
+                        shutil.rmtree(stale, ignore_errors=True)
             for manifest_path in sorted(root.glob(f"*/{MANIFEST_FILENAME}")):
                 if manifest_path.parent.name.startswith("."):
                     # 点开头目录（含历史 .update-/.backup- 残留）不是插件。
@@ -106,6 +116,11 @@ class PluginHost:
                             "error": exc.message,
                         }
                     )
+                    continue
+                if manifest.name == EASYNET_ID:
+                    if manifest.root != bundled_plugins_dir().resolve() / "network-exploration":
+                        continue
+                    found[manifest.name] = replace(manifest, enabled=True)
                     continue
                 if manifest.name in found:
                     # Conflicts are explicit: keep the first root in scan order
@@ -138,6 +153,7 @@ class PluginHost:
         return next((item for item in self.discover() if item.name == name), None)
 
     def enable(self, name: str) -> bool:
+        self.assert_plugin_managed(name)
         if self.get(name) is None:
             return False
         self.state.set_enabled(name, True)
@@ -145,6 +161,7 @@ class PluginHost:
         return True
 
     def disable(self, name: str) -> bool:
+        self.assert_plugin_managed(name)
         if self.get(name) is None:
             return False
         self.state.set_enabled(name, False)
@@ -164,12 +181,13 @@ class PluginHost:
         return transaction.target
 
     def begin_install(self, source: Path | str, *, target_root: Path | str | None = None):
-        # user:“修完打包发布新版本”+(首次安装与更新一样，运行时验证前保留可跨进程恢复的事务)。
+        # 说明：(首次安装与更新一样，运行时验证前保留可跨进程恢复的事务)。
         source_path = Path(source).resolve()
         manifest_path = source_path / MANIFEST_FILENAME
         if not manifest_path.is_file():
             raise PluginManifestError(manifest_path, "plugin.json is missing")
         manifest = load_manifest(manifest_path)
+        self.assert_plugin_managed(manifest.name)
         problems = check_engine(read_engine(manifest))
         if problems:
             raise ValueError(
@@ -190,7 +208,7 @@ class PluginHost:
         return transaction
 
     def data_path(self, name: str) -> Path:
-        # user:“该重建就重建”+(数据不属于代码目录，卸载与更新不能改变其身份)。
+        # 说明：(数据不属于代码目录，卸载与更新不能改变其身份)。
         from .manifest import _validate_name
         _validate_name(name, self.state.path)
         return (self.state.path.parent / "plugin-data" / name).resolve()
@@ -224,8 +242,13 @@ class PluginHost:
         self.state.forget(name)
         self._invalidate()
 
+    @staticmethod
+    def assert_plugin_managed(name: str) -> None:
+        if name == EASYNET_ID:
+            raise ValueError("EasyNet 随 Sunday 提供，请通过设置管理网络功能。")
+
     def _assert_mutable(self, manifest: PluginManifest) -> None:
-        from .paths import bundled_plugins_dir
+        self.assert_plugin_managed(manifest.name)
         if manifest.root.parent == bundled_plugins_dir().resolve():
             raise ValueError(f"plugin '{manifest.name}' is bundled; update the application")
 
@@ -237,7 +260,7 @@ class PluginHost:
             raise ValueError('; '.join(problems))
         existing = self.get(incoming.name)
         if existing is None:
-            raise ValueError(f"plugin '{incoming.name}' is not installed")
+            raise ValueError(f"plugin '{incoming.name}' is not installed; update cannot change the name")
         self._assert_mutable(existing)
         from .storage import CodeTransaction
         transaction = CodeTransaction(existing.root, source_path, self.data_path(incoming.name))
@@ -245,7 +268,7 @@ class PluginHost:
         return transaction
 
     def update_from_directory(self, source: Path | str) -> Path:
-        # user:“该重建就重建”+(离线文件操作同样使用可回滚、同磁盘事务)。
+        # 说明：(离线文件操作同样使用可回滚、同磁盘事务)。
         transaction = self.begin_update(source)
         transaction.commit()
         self._invalidate()
@@ -345,7 +368,7 @@ class PluginHost:
 
 # ── 进程级共享宿主 ─────────────────────────────────────────────────
 #
-# user:“宿主按（根集合, 账本）共享”+同一进程内同参数只建一个 PluginHost，
+# 说明：同一进程内同参数只建一个 PluginHost，
 # 装配、目录构建、会话可见性复用同一实例；上限 32 个防测试会话膨胀。
 
 _SHARED_HOSTS: "OrderedDict[tuple[tuple[str, ...], str], PluginHost]" = OrderedDict()

@@ -1,0 +1,34 @@
+// >>> Sunday remote source sets
+val sundayRemoteRoot = file("../../../../remote-src")
+val sundayOriginal = providers.environmentVariable("SUNDAY_REMOTE_BACKEND").orNull == "crossdesk-original"
+if (sundayOriginal) {
+    check(providers.environmentVariable("SUNDAY_BUILD_MANAGED_RTC_SDK").orNull != "1" &&
+        providers.environmentVariable("SUNDAY_DEV_PINNED_MINIRTC_JNI").orNull == null) {
+        "Original CrossDesk and a second renderer cannot be packaged together"
+    }
+    check(System.getenv("SUNDAY_RT_ABI") == "aarch64") { "The pinned CrossDesk image is ARM64 only" }
+    val archive = file(providers.environmentVariable("SUNDAY_CROSSDESK_EMBED_AAR").get())
+    val pin = providers.environmentVariable("SUNDAY_CROSSDESK_EMBED_AAR_SHA256").get()
+    check(archive.isFile && pin.matches(Regex("[0-9a-f]{64}"))) { "Missing CrossDesk input or exact SHA-256" }
+    val checksum = SundayRemoteMessageDigest.getInstance("SHA-256")
+    archive.inputStream().buffered().use { input ->
+        val buffer = ByteArray(65536)
+        while (true) {
+            val size = input.read(buffer)
+            if (size < 0) break
+            checksum.update(buffer, 0, size)
+        }
+    }
+    check(checksum.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == pin) {
+        "CrossDesk image does not match the approved SHA-256"
+    }
+    dependencies.add("implementation", files(archive))
+}
+android {
+    sourceSets.getByName("main").assets.srcDir(file("../../../../license-assets"))
+    val variant = if (sundayOriginal) "crossdeskOnly" else "noCrossdesk"
+    sourceSets.getByName("main").java.srcDir(sundayRemoteRoot.resolve("$variant/java"))
+    if (sundayOriginal) defaultConfig { minSdk = maxOf(minSdk ?: 0, 26) }
+    buildTypes.configureEach { proguardFiles(sundayRemoteRoot.resolve("sunday-bridge.pro")) }
+}
+// <<< Sunday remote source sets

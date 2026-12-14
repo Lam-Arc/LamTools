@@ -15,8 +15,10 @@ _logger = logging.getLogger(__name__)
 class RuntimeEventHub:
     """In-memory runtime event log plus SSE subscriber fan-out."""
 
-    #: A subscriber that goes quiet for this long is dropped as stale.
+    #: Only subscriptions that explicitly opt in to heartbeats use this TTL.
     QUEUE_STALE_SECONDS = 300.0
+    MAX_SUBSCRIBERS = 2048
+    REPLAY_GAP_EVENT = 'event: replay-gap\ndata: {"reason":"subscriber_backlog"}\n\n'
 
     def __init__(
         self,
@@ -25,15 +27,15 @@ class RuntimeEventHub:
         max_queue_size: int = 256,
         event_store: RuntimeEventStore | None = None,
     ) -> None:
+        if max_events < 1 or max_queue_size < 1:
+            raise ValueError("event and subscriber queue limits must be positive")
         self._max_events = max_events
-        self._event_store = event_store or InMemoryRuntimeEventStore()
-        self._queue_registry: dict[str, tuple[asyncio.Queue, str | None, float]] = {}
+        self._managed_retention = event_store is None
+        self._event_store = event_store if event_store is not None else InMemoryRuntimeEventStore(max_events=max_events)
+        self._queue_registry: dict[str, tuple[asyncio.Queue, str | None, float | None]] = {}
         self._session_queues: dict[str, list[str]] = {}
         self._queue_counter = 0
         self._max_queue_size = max_queue_size
-        # Queue ids that already logged a drop warning; used to warn once per
-        # stuck subscriber instead of once per dropped event (audit 07 S4).
-        self._drop_warned: set[str] = set()
 
     @property
     def queue_count(self) -> int:
@@ -97,6 +99,7 @@ class RuntimeEventHub:
         last_event_id: str | None = None,
         tail: int | None = None,
         replay_skip_types: set[str] | None = None,
+        heartbeat: bool = False,
     ) -> tuple[str, asyncio.Queue, bool]:
         """Register a subscriber queue.
 
@@ -106,25 +109,43 @@ class RuntimeEventHub:
         incomplete and re-fetch the full state instead of silently missing
         events (audit 11).
         """
+        self._sweep_stale_queues()
+        if len(self._queue_registry) >= self.MAX_SUBSCRIBERS:
+            raise RuntimeError("Runtime event subscriber limit reached")
         self._queue_counter += 1
         queue_id = f"q_{self._queue_counter}"
-        queue = asyncio.Queue(maxsize=self._max_queue_size)
-        self._queue_registry[queue_id] = (queue, session_id, self._now())
+        # Leave space for an explicit terminal loss marker without an SSE ID.
+        queue = asyncio.Queue(maxsize=self._max_queue_size + 1)
+        self._queue_registry[queue_id] = (queue, session_id, self._now() if heartbeat else None)
         if session_id:
             self._session_queues.setdefault(session_id, []).append(queue_id)
 
-        replay_gap = False
+        records = self._event_store.list(session_id=session_id)
         if last_event_id:
-            known_ids = {record.id for record in self._event_store.list(session_id=session_id)}
-            replay_gap = last_event_id not in known_ids
-
-        replay_tail = (0 if last_event_id else 50) if tail is None else tail
+            index = next((index for index, row in enumerate(records) if row.id == last_event_id), None)
+            replay_gap = index is None
+            records = records[index + 1:] if index is not None else []
+        else:
+            replay_gap = False
+            replay_tail = 50 if tail is None else tail
+            if replay_tail > 0:
+                records = records[-replay_tail:]
         skip_types = replay_skip_types or set()
-        for record in self._replay_records(session_id=session_id, last_event_id=last_event_id, tail=replay_tail):
-            if record.name in skip_types:
-                continue
-            self._try_put(queue_id, queue, self.serialize_sse(record))
+        records = [record for record in records if record.name not in skip_types]
+        if len(records) > self._max_queue_size:
+            replay_gap = True
+        if not replay_gap:
+            for record in records:
+                queue.put_nowait(self.serialize_sse(record))
         return queue_id, queue, replay_gap
+
+    def touch_subscriber(self, queue_id: str) -> bool:
+        info = self._queue_registry.get(queue_id)
+        if info is None:
+            return False
+        if info[2] is not None:
+            self._queue_registry[queue_id] = (info[0], info[1], self._now())
+        return True
 
     def unsubscribe(self, queue_id: str) -> None:
         q_info = self._queue_registry.pop(queue_id, None)
@@ -147,7 +168,7 @@ class RuntimeEventHub:
 
     def _put_to_matching_queues(self, sse_line: str, *, include: Callable[[str, str | None], bool]) -> int:
         delivered = 0
-        for queue_id, (queue, q_session_id, _ts) in self._queue_registry.items():
+        for queue_id, (queue, q_session_id, _ts) in tuple(self._queue_registry.items()):
             if not include(queue_id, q_session_id):
                 continue
             if self._try_put(queue_id, queue, sse_line):
@@ -155,38 +176,21 @@ class RuntimeEventHub:
         return delivered
 
     def _try_put(self, queue_id: str, queue: asyncio.Queue, sse_line: str) -> bool:
-        try:
-            queue.put_nowait(sse_line)
-        except asyncio.QueueFull:
-            # A slow consumer losing events silently is worse than a noisy
-            # log: its cursor drifts and the gap is only detected via replay
-            # much later (audit 07 S4). Warn once until the queue drains so a
-            # single stuck subscriber does not spam per-event.
-            if queue_id not in self._drop_warned:
-                self._drop_warned.add(queue_id)
-                _logger.warning(
-                    "[run_event:hub] subscriber %s full (maxsize=%d) — dropping events; "
-                    "client should re-sync via last_event_id replay",
-                    queue_id,
-                    queue.maxsize,
-                )
+        if queue.qsize() >= self._max_queue_size:
+            _logger.warning("[run_event:hub] subscriber %s exceeded its replay window", queue_id)
+            queue.put_nowait(self.REPLAY_GAP_EVENT)
+            self.unsubscribe(queue_id)
             return False
-        self._drop_warned.discard(queue_id)
-        # Any successful delivery counts as liveness for the stale sweep.
-        info = self._queue_registry.get(queue_id)
-        if info is not None:
-            self._queue_registry[queue_id] = (info[0], info[1], self._now())
+        queue.put_nowait(sse_line)
         return True
 
     def _sweep_stale_queues(self) -> None:
-        """Drop subscribers that have gone quiet past the staleness TTL.
-
-        Subscribers that disconnect without calling ``unsubscribe`` otherwise
-        leak their queue forever and keep consuming fan-out work (audit 11).
-        """
         cutoff = self._now() - self.QUEUE_STALE_SECONDS
-        stale = [qid for qid, (_q, _sid, ts) in self._queue_registry.items() if ts < cutoff]
+        stale = [qid for qid, (_, _, stamp) in self._queue_registry.items()
+                 if stamp is not None and stamp < cutoff]
         for queue_id in stale:
+            queue = self._queue_registry[queue_id][0]
+            queue.put_nowait(self.REPLAY_GAP_EVENT)
             self.unsubscribe(queue_id)
 
     @staticmethod
@@ -216,25 +220,9 @@ class RuntimeEventHub:
             created_at=created_at or datetime.now(),
         )
         self._event_store.append(record)
-        self._trim_events()
+        if not self._managed_retention:
+            self._trim_events()
         return record
-
-    def _replay_records(
-        self,
-        *,
-        session_id: str | None,
-        last_event_id: str | None,
-        tail: int,
-    ) -> list[RuntimeEventRecord]:
-        records = self._event_store.list(session_id=session_id)
-        if last_event_id:
-            for index, record in enumerate(records):
-                if record.id == last_event_id:
-                    return records[index + 1 :]
-            return []
-        if tail > 0:
-            return records[-tail:]
-        return records
 
     def _trim_events(self) -> None:
         records = self._event_store.list()

@@ -1,4 +1,4 @@
-"""user:“继续”+(子代理沿用原监督器/邮箱，插件只能通过门面操作自己的持久成员，不新建执行所有者)。"""
+"""说明：(子代理沿用原监督器/邮箱，插件只能通过门面操作自己的持久成员，不新建执行所有者)。"""
 from __future__ import annotations
 
 import hashlib
@@ -48,7 +48,7 @@ class PluginSubagentAPI:
         return {key: value for key, value in row.items() if key in _PUBLIC} | {"name": name[len(self._prefix):], "native_name": name}
 
     def _current_host(self, expected=None):
-        # user:“复用原宿主权威”+(父会话可见性、模型准入及列表发布前后复用同一原目录/会话/宿主/存储检查)。
+        # 说明：(父会话可见性、模型准入及列表发布前后复用同一原目录/会话/宿主/存储检查)。
         self._scope.check_open()
         if self._catalog is not self._context.resolved_operation_catalog() or self._sessions is not self._context.service("sessions"):
             raise SubagentAccessError("subagent/host-changed", "Subagent host changed")
@@ -89,7 +89,7 @@ class PluginSubagentAPI:
                 raise SubagentAccessError("subagent/project-mismatch", "Parent belongs to another project")
             self._scope.check_open()
             if action == "create":
-                # user:“审查当前代码，然后继续”+(实际原生创建前执行持久模型准入；未配置政策保留显式模型旧行为)。
+                # 说明：(实际原生创建前执行持久模型准入；未配置政策保留显式模型旧行为)。
                 from .subagent_models import PluginSubagentModelsAPI
                 selected = await PluginSubagentModelsAPI(self._context, self._scope).select(parent, fields.get("model"), _legacy=True)
                 fields["model"] = selected["id"]
@@ -139,7 +139,7 @@ class PluginSubagentAPI:
         return row
 
     async def create(self, parent_session_id, name, *, kind, reasoning_level, model=None):
-        # user:“给我把 2 阶段做完，前端除外”+(创建时捕获父会话持久执行目录，已有成员由原监督器保留原目录)。
+        # 说明：(创建时捕获父会话持久执行目录，已有成员由原监督器保留原目录)。
         directory = await self._context.working_directory.get(parent_session_id)
         if not directory.exists:
             raise SubagentAccessError("subagent/missing-directory", "Parent execution directory is unavailable")
@@ -171,7 +171,7 @@ class PluginSubagentAPI:
                                 model=row["model_id"], reasoning_level=row["reasoning_level"])
 
     async def interrupt(self, parent_session_id, name):
-        # user:“继续”+(只中断当前插件自己的一个成员，不调用父会话的整组停止)。
+        # 说明：(只中断当前插件自己的一个成员，不调用父会话的整组停止)。
         self._scope.check_open()
         row = await self.get(parent_session_id, name)
         from lamtools_core.sub_agent_supervisor import current_child_identity
@@ -181,7 +181,7 @@ class PluginSubagentAPI:
         return await self._call("interrupt_member", parent_session_id, name=row["native_name"])
 
     async def resume(self, parent_session_id, name):
-        # user:“继续”+(恢复仅针对已中断成员，实际的历史和运行身份继续由原监督器验证)。
+        # 说明：(恢复仅针对已中断成员，实际的历史和运行身份继续由原监督器验证)。
         self._scope.check_open()
         row = await self.get(parent_session_id, name)
         from .subagent_models import PluginSubagentModelsAPI

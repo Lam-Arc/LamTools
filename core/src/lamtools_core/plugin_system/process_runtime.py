@@ -45,7 +45,7 @@ from typing import Any
 from lamtools_core.tool import ToolArtifact, ToolResult
 
 PROTOCOL_VERSION = 1
-# user:“该修修 如果是架构问题就重构”+(协议按消息限制为 8 MiB，不能受默认 64 KiB 行缓冲限制)。
+# 说明：(协议按消息限制为 8 MiB，不能受默认 64 KiB 行缓冲限制)。
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 
 
@@ -130,7 +130,7 @@ class ProcessBackend:
         self._ready = True
 
     async def stop(self) -> None:
-        # user:“修完打包发布新版本”+(取消调用方不能取消资源回收；退出确认前始终持有进程和清理任务)。
+        # 说明：(取消调用方不能取消资源回收；退出确认前始终持有进程和清理任务)。
         if self._stop_task is None or self._stop_task.done():
             self._stop_task = asyncio.create_task(self._stop_process(), name=f"plugin-process:{self.plugin.name}:stop")
         await asyncio.shield(self._stop_task)
@@ -156,7 +156,7 @@ class ProcessBackend:
                     raise ProcessBackendError(f"plugin process did not stop: {exc}") from exc
             if process.returncode is None:
                 raise ProcessBackendError("plugin process did not stop")
-            # user:“该修修 如果是架构问题就重构”+(进程结束时关闭写管道，避免通信失败后遗留句柄)。
+            # 说明：(进程结束时关闭写管道，避免通信失败后遗留句柄)。
             if process.stdin is not None:
                 process.stdin.close()
                 try:
@@ -207,7 +207,7 @@ class ProcessBackend:
 
     @property
     def lifecycle_tasks(self) -> tuple[Any, ...]:
-        # user:“修完打包发布新版本”+(只上报仍在回收的任务，已完成清理不能使重新启用的插件被判为失效)。
+        # 说明：(只上报仍在回收的任务，已完成清理不能使重新启用的插件被判为失效)。
         return (self._stop_task,) if self._stop_task is not None and not self._stop_task.done() else ()
 
     @property
@@ -331,7 +331,7 @@ class ProcessBackend:
         except (ProcessBackendError, OSError) as exc:
             self._last_error = str(exc)
         finally:
-            # user:“该修修 如果是架构问题就重构”+(传输故障一次通知全部等待者，后续调用立即收到同一原因)。
+            # 说明：(传输故障一次通知全部等待者，后续调用立即收到同一原因)。
             self._ready = False
             self._last_error = self._last_error or "plugin process exited"
             for future in list(self._pending.values()):
@@ -349,7 +349,7 @@ class ProcessBackend:
 
     @staticmethod
     async def _message_lines(stream):
-        # user:“该修修 如果是架构问题就重构”+(增量分帧同时约束完整消息与未结束消息的内存占用)。
+        # 说明：(增量分帧同时约束完整消息与未结束消息的内存占用)。
         buffer = bytearray()
         while True:
             chunk = await stream.read(65536)
@@ -375,7 +375,7 @@ class ProcessBackend:
             return
         while True:
             try:
-                # user:“修完打包发布新版本”+(日志分块排空，单条超长日志不能堵住子进程的业务通信)。
+                # 说明：(日志分块排空，单条超长日志不能堵住子进程的业务通信)。
                 line = await process.stderr.read(4096)
             except (ValueError, OSError):
                 break

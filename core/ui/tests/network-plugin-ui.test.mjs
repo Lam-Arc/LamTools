@@ -1,4 +1,4 @@
-// user:“实现这个插件，也正好实验我们的新插件架构”+(代码验收八个页面、共享轮询、文本安全与关闭清理)。
+// 说明：(代码验收八个页面、共享轮询、文本安全与关闭清理)。
 import { afterEach, expect, it, vi } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { mount } from '../../src/lamtools_core/plugins/bundled/network-exploration/ui/page.mjs';
@@ -13,10 +13,11 @@ it('renders the four visible pages and disposes without leaving polling', async 
   const rpc = vi.fn(async method => method.endsWith('.status') ? snapshot : { tasks: [] });
   const dispose = mount(root, { rpc, signal: controller.signal, visible: true, onVisibilityChange: () => () => {} });
   await flushPromises();
-  for (const page of ['home', 'overview', 'proxy', 'transfer']) {
+  // 说明：(构建产物同样要能逐页渲染)。
+  for (const page of ['overview', 'transfer', 'devices', 'diagnose']) {
     root.querySelector(`[data-page="${page}"]`).click();
     await flushPromises();
-    expect(root.querySelector('.ne-content').textContent.length).toBeGreaterThan(10);
+    expect(root.querySelector('.nx2-body').textContent.length).toBeGreaterThan(10);
   }
   controller.abort(); dispose();
   const calls = rpc.mock.calls.length;
@@ -39,14 +40,16 @@ it('does not interpret diagnostic text as HTML', async () => {
   const root = document.createElement('div'); document.body.append(root);
   const controller = new AbortController();
   const evil = '<img src=x onerror=alert(1)>';
-  const rpc = vi.fn(async method => method.endsWith('.transfer.list')
-    ? { tasks: [{ gid: 'x', filename: evil, status: 'active', totalLength: '1', completedLength: '0', downloadSpeed: '0' }] }
-    : { ...snapshot, events: [{ message: evil, kind: 'test' }] });
+  // 下载文件名与事件都来自后台，任何一段都不能被当成 HTML 解释。
+  const rpc = vi.fn(async method => method.endsWith('.status')
+    ? { ...snapshot, events: [{ message: evil, kind: 'test' }], downloads: [{ gid: 'x', filename: evil, status: 'active', totalLength: '1', completedLength: '0', downloadSpeed: '0' }] }
+    : { tasks: [] });
   const dispose = mount(root, { rpc, signal: controller.signal, visible: true });
   await flushPromises();
   root.querySelector('[data-page="transfer"]').click();
   await flushPromises();
   await new Promise(resolve => setTimeout(resolve, 0));
+  await flushPromises();
   await flushPromises();
   expect(root.querySelector('img')).toBeNull();
   expect(root.textContent).toContain(evil);

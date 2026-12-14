@@ -1,4 +1,4 @@
-"""user:“继续，把 2 阶段都做完”+(以明确的有限轮询近似监听，真实发出变化，所有后台任务随启动代关闭)。"""
+"""说明：(以明确的有限轮询近似监听，真实发出变化，所有后台任务随启动代关闭)。"""
 import asyncio
 import inspect
 from dataclasses import dataclass

@@ -5,9 +5,9 @@ import { resolve } from 'node:path'
 import CoreSubmissionStatus from '../src/components/CoreSubmissionStatus.vue'
 import type { CoreComposerSubmission } from '../src/composables/useCoreLiveComposerController'
 
-// user:“这个东西它太丑了，它不太协调”+(发送状态收成输入栏上方的低透玻璃胶囊，
+// 说明：(发送状态收成输入栏上方的低透玻璃胶囊，
 // 不再把整段正文铺成消息区里的大块卡片)。
-// user:“这个胶囊淡入淡出”+(状态行出现和消失都走淡入淡出，不硬切)。
+// 说明：(状态行出现和消失都走淡入淡出，不硬切)。
 describe('submission status capsule acceptance', () => {
   it('renders a compact low-trans glass capsule with progress, body teaser and attachments', () => {
     const wrapper = mount(CoreSubmissionStatus, { props: { submissions: [
@@ -25,7 +25,7 @@ describe('submission status capsule acceptance', () => {
     expect(wrapper.get('[data-submission-id="b"]').text()).toContain('接收结果待确认')
     expect(wrapper.get('[data-submission-id="b"]').text()).toContain('reply lost')
     const source = readFileSync(resolve('src/components/CoreSubmissionStatus.vue'), 'utf8')
-    // user:“长消息是自动省略后面的内容啊…用…”+(正文预览只占一行，胶囊自身限宽)。
+    // 说明：(正文预览只占一行，胶囊自身限宽)。
     expect(source).toContain('text-overflow: ellipsis')
     expect(source).toContain('white-space: nowrap')
     expect(source).toContain('max-width: min(100%, 34rem)')
@@ -70,7 +70,7 @@ describe('submission status capsule acceptance', () => {
 })
 
 describe('composer top mount acceptance', () => {
-  // user:“只在上面拼接一个下方不是圆角的矩形，上边是圆角，宽度等于输入框宽度减去输入框圆角宽度”+(托盘挂在输入栏上方，本身不改变输入栏轮廓)。
+  // 说明：(托盘挂在输入栏上方，本身不改变输入栏轮廓)。
   it('attaches a narrower top-rounded tab above the untouched composer', () => {
     const layout = readFileSync(resolve('src/styles/layout.css'), 'utf8')
     expect(layout).toContain('--composer-radius: 20px')
@@ -80,7 +80,7 @@ describe('composer top mount acceptance', () => {
     expect(tray).toContain('border-radius: var(--composer-radius) var(--composer-radius) 0 0')
   })
 
-  // user:“你悬浮的胶囊应该在它的上方，它不存在时在输入栏的上方”+(胶囊和目标/排队托盘共用一个固定在输入栏上沿的挂载点)。
+  // 说明：(胶囊和目标/排队托盘共用一个固定在输入栏上沿的挂载点)。
   it('mounts the status capsule above the goal and queue tray', () => {
     const app = readFileSync(resolve('src/app/LamToolsApp.vue'), 'utf8')
     const start = app.indexOf('<template #composer-queue-panel>')

@@ -1,6 +1,6 @@
 """UI declarations: styles, regions and the optional script entry.
 
-user:“界面四档全开”+第 3 步只处理声明式的部分：样式文件、区域里的块和
+说明：第 3 步只处理声明式的部分：样式文件、区域里的块和
 按钮、可选的脚本入口。自绘入口和模块替换留到后面的步骤。
 """
 
@@ -68,7 +68,7 @@ class PluginUIRegion:
 class PluginUIMode:
     """A full-page mode: the host swaps the main surface for this plugin.
 
-    user:“注册到模式切换，类似 study 和 workflow”+模式是插件声明的界面，
+    说明：模式是插件声明的界面，
     组件本身仍由前端随包编译，后端只发描述。
     """
 
@@ -85,7 +85,7 @@ class PluginUIMode:
 
 @dataclass(frozen=True)
 class PluginUIPage:
-    """user:“支持一下”+(独立自绘页面可在分屏挂载，不接管主聊天模式)。"""
+    """说明：(独立自绘页面可在分屏挂载，不接管主聊天模式)。"""
     id: str
     title: str
     entry: Path
@@ -384,8 +384,9 @@ def read_ui(manifest: PluginManifest) -> PluginUISpec:
         order = item.get("order", 50)
         if isinstance(order, bool) or not isinstance(order, int):
             raise CapabilityError(manifest.name, "ui page order must be an integer")
-        entry = _asset(manifest, item.get("entry"), key=f"ui page '{page_id}' entry", suffixes=(".js", ".mjs"))
-        # user:“该修就修，不用停下”+(插件声明可打开的文件后缀；只接受后缀，不能包含路径)。
+        # 说明：(插件可提供文档入口，已有模块入口继续有效)。
+        entry = _asset(manifest, item.get("entry"), key=f"ui page '{page_id}' entry", suffixes=(".js", ".mjs", ".html"))
+        # 说明：(插件声明可打开的文件后缀；只接受后缀，不能包含路径)。
         extensions = item.get("fileExtensions", [])
         if (not isinstance(extensions, list) or len(extensions) > 32 or any(
             not isinstance(value, str) or not re.fullmatch(r"\.[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}", value)
@@ -411,7 +412,7 @@ def assemble_ui(manifests: list[PluginManifest]) -> UIAssembly:
     """Flatten enabled plugins' UI declarations with explicit errors."""
     assembly = UIAssembly()
     replaced: dict[str, str] = {}
-    # user:“窗口 id 按插件命名空间”+两颗插件可以都叫 "main"，与模式 id 同规。
+    # 说明：两颗插件可以都叫 "main"，与模式 id 同规。
     window_owners: dict[tuple[str, str], str] = {}
     for manifest in manifests:
         if not manifest.enabled:

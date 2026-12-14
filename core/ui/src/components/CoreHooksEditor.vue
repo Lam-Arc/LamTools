@@ -1,7 +1,7 @@
 <template>
   <section class="settings-panel">
     <header class="settings-title">
-      <h1>{{ t("钩子") }}</h1>
+      <h1 data-section-heading>{{ t("钩子") }}</h1>
       <p>{{ t("管理事件钩子。未信任的 Hook 不会执行，需在此审核后启用。") }}</p>
     </header>
 
@@ -92,16 +92,8 @@
         </label>
         <div class="field field-wide checkbox-inline">
           <span>{{ t("hook 失败时阻断执行") }}</span>
-          <button
-            type="button"
-            class="toggle-btn"
-            :class="{ 'is-on': hookForm.required }"
-            :aria-label="t('hook 失败时阻断执行')"
-            @click="hookForm.required = !hookForm.required"
-          >
-            <ToggleRight v-if="hookForm.required" :size="16" :stroke-width="1.8" aria-hidden="true" />
-            <ToggleLeft v-else :size="16" :stroke-width="1.8" aria-hidden="true" />
-          </button>
+          <!-- 说明：(钩子阻断设置使用共享开关，保留原表单提交语义)。 -->
+          <SundaySwitch v-model="hookForm.required" :label="t('hook 失败时阻断执行')" />
         </div>
         <div class="editor-actions field-wide">
           <button type="button" class="btn btn--quiet" @click="showHookForm = false">{{ t("取消") }}</button>
@@ -193,6 +185,7 @@
                 class="btn btn--ghost is-on"
                 type="button"
                 data-hook-trust
+                :disabled="pendingTrust.has(hook.id)"
                 @click="trustHook(hook.id)"
               >{{ t("信任") }}</button>
               <button
@@ -200,6 +193,7 @@
                 class="btn btn--ghost"
                 type="button"
                 data-hook-untrust
+                :disabled="pendingTrust.has(hook.id)"
                 @click="untrustHook(hook.id)"
               >{{ t("取消") }}</button>
               <button
@@ -207,13 +201,14 @@
                 class="btn btn--ghost btn--danger"
                 type="button"
                 :data-hook-delete="hook.id"
+                :disabled="pendingTrust.has(hook.id)"
                 @click="deleteHook(hook.id)"
               >{{ t("删除") }}</button>
             </div>
           </div>
         </article>
       </div>
-      <p v-else class="muted hook-filter-empty">{{ t("这个事件下没有 Hook。切回「全部」看看其他事件。") }}</p>
+      <p v-else class="muted hook-filter-empty"><SundayStatus kind="empty">{{ t("这个事件下没有 Hook。切回「全部」看看其他事件。") }}</SundayStatus></p>
     </template>
 
     <CoreConfirmDialog
@@ -227,11 +222,13 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, ref } from 'vue'
-import { ChevronLeft, ToggleLeft, ToggleRight } from 'lucide-vue-next'
+import { ChevronLeft } from 'lucide-vue-next'
 import UiSelect from '@/components/UiSelect.vue'
+import SundaySwitch from '@/components/SundaySwitch.vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import type { CoreHookItem, CoreHookListPayload } from '@/types.ts'
 
@@ -245,6 +242,7 @@ const error = ref('')
 const totalCount = ref(0)
 const trustedCount = ref(0)
 const trustableCount = ref(0)
+const pendingTrust = ref(new Set<string>())
 
 const showConfig = ref(false)
 const configDraft = ref('')
@@ -304,7 +302,7 @@ const handlerTypeOptions = [
   { value: 'prompt', get label() { return t("prompt (内联提示)") } },
 ]
 
-// user:“hook 界面自行设计”+(事件筛选 chips：按事件过滤卡片墙，
+// 说明：(事件筛选 chips：按事件过滤卡片墙，
 // 没有出现的事件不占位置。)
 const eventFilter = ref('all')
 
@@ -357,33 +355,28 @@ async function fetchHooks() {
   }
 }
 
-async function trustHook(id: string) {
+// 说明：(同一钩子的信任变更只提交一次，完成前禁止重复操作)。
+async function setHookTrust(id: string, trusted: boolean) {
+  if (pendingTrust.value.has(id)) return
+  pendingTrust.value = new Set([...pendingTrust.value, id])
   try {
-    await props.requestRpc('hook.trust', { hook_id: id })
+    await props.requestRpc(trusted ? 'hook.trust' : 'hook.untrust', { hook_id: id })
     const idx = hooks.value.findIndex((h) => h.id === id)
     if (idx >= 0) {
-      hooks.value[idx] = { ...hooks.value[idx], trusted: true, status: 'trusted' }
-      trustedCount.value++
-      trustableCount.value = Math.max(0, trustableCount.value - 1)
+      const previous = hooks.value[idx]
+      hooks.value[idx] = { ...previous, trusted, status: trusted ? 'trusted' : 'pending_review' }
+      if (previous.trusted !== trusted) trustedCount.value = Math.max(0, trustedCount.value + (trusted ? 1 : -1))
+      if (previous.status === 'pending_review' && trusted) trustableCount.value = Math.max(0, trustableCount.value - 1)
+      else if (previous.status !== 'pending_review' && !trusted) trustableCount.value++
     }
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    const next = new Set(pendingTrust.value); next.delete(id); pendingTrust.value = next
   }
 }
-
-async function untrustHook(id: string) {
-  try {
-    await props.requestRpc('hook.untrust', { hook_id: id })
-    const idx = hooks.value.findIndex((h) => h.id === id)
-    if (idx >= 0) {
-      hooks.value[idx] = { ...hooks.value[idx], trusted: false, status: 'pending_review' }
-      trustedCount.value = Math.max(0, trustedCount.value - 1)
-      trustableCount.value++
-    }
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
-  }
-}
+function trustHook(id: string) { return setHookTrust(id, true) }
+function untrustHook(id: string) { return setHookTrust(id, false) }
 
 const pendingDeleteHook = ref<{ label: string; id: string } | null>(null)
 
@@ -402,9 +395,14 @@ async function confirmDeleteHook(): Promise<void> {
   const id = pending.id
   try {
     await props.requestRpc('hook.delete', { hook_id: id })
+    // 说明：(删除时按原信任状态分别更新统计)。
+    const removed = hooks.value.find(hook => hook.id === id)
     hooks.value = hooks.value.filter((h) => h.id !== id)
-    totalCount.value = Math.max(0, totalCount.value - 1)
-    trustedCount.value = Math.max(0, trustedCount.value - 1)
+    if (removed) {
+      totalCount.value = Math.max(0, totalCount.value - 1)
+      if (removed.trusted) trustedCount.value = Math.max(0, trustedCount.value - 1)
+      if (removed.status === 'pending_review') trustableCount.value = Math.max(0, trustableCount.value - 1)
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   }

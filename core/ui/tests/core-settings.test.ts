@@ -160,6 +160,32 @@ describe('CoreSettings', () => {
     expect(wrapper.emitted('delete-model')).toEqual([['model-1']])
   })
 
+  // 说明：(显示名称不会触发识别，保留手动参数和实际模型 ID。)
+  it('fills known model limits from the ID and keeps explicitly edited fields', async () => {
+    const wrapper = mountSettings()
+    await wrapper.get('[data-shelf-add-model="provider-1"]').trigger('click')
+    await wrapper.get('[data-model-display-name]').setValue('DeepSeek V4.1 Flash')
+    expect((wrapper.get('[data-model-context]').element as HTMLInputElement).value).toBe('128000')
+    await wrapper.get('[data-model-id]').setValue('DeepSeek4.1flash')
+    expect((wrapper.get('[data-model-context]').element as HTMLInputElement).value).toBe('1000000')
+    expect((wrapper.get('[data-model-max-output]').element as HTMLInputElement).value).toBe('192000')
+    await wrapper.get('[data-model-max-output]').setValue('4096')
+    await wrapper.get('[data-model-id]').setValue('custom-model')
+    expect((wrapper.get('[data-model-context]').element as HTMLInputElement).value).toBe('128000')
+    await wrapper.get('[data-model-id]').setValue('gateway/DeepSeek-V4.1 flash:free')
+    await wrapper.get('[data-model-form]').trigger('submit')
+
+    expect(wrapper.emitted('create-model')?.[0]?.[0]).toMatchObject({
+      model_id: 'gateway/DeepSeek-V4.1 flash:free',
+      display_name: 'DeepSeek V4.1 Flash',
+      context_window: 1_000_000,
+      max_output_tokens: 4_096,
+      capability: 'multimodal',
+      thinking_supported: true,
+    })
+    wrapper.unmount()
+  })
+
   it('opens ThemeEditor and emits appearance settings changes', async () => {
     const wrapper = mountSettings()
 
@@ -167,7 +193,7 @@ describe('CoreSettings', () => {
 
     expect(wrapper.findComponent({ name: 'ThemeEditor' }).exists()).toBe(true)
     await wrapper.get('.theme-advanced > summary').trigger('click')
-    // user:“把功能相近或者实际相似的样式和组件，统一成一套”+(密度改用统一分段控件，按文案选中)
+    // 说明：(密度改用统一分段控件，按文案选中)
     const looseOption = wrapper.findAll('.theme-density-section .sunday-segmented__item')
       .find((node) => node.text() === '宽松')
     expect(looseOption).toBeTruthy()
@@ -229,9 +255,9 @@ describe('CoreSettings', () => {
     window.__LAMTOOLS_OPEN_URL__ = openUrl
     const wrapper = mountSettings()
     await wrapper.get('[data-provider-create]').trigger('click')
-    await selectUiOption(wrapper, '[data-provider-preset]', 'OpenCode Free')
+    await selectUiOption(wrapper, '[data-provider-preset]', 'Groq Free')
     await wrapper.get('[data-provider-api-key-link]').trigger('click')
-    expect(openUrl).toHaveBeenCalledWith('https://opencode.ai/auth')
+    expect(openUrl).toHaveBeenCalledWith('https://console.groq.com/keys')
     await wrapper.get('[data-provider-api-key]').setValue('test-key')
     await wrapper.get('[data-provider-form]').trigger('submit')
     expect(wrapper.emitted('create-provider')?.[0]?.[0]).toMatchObject({ model_group_name: 'Free' })
@@ -251,7 +277,7 @@ describe('CoreSettings', () => {
     expect(wrapper.emitted('set-model-group-members')).toContainEqual([{ group_id: 'free', model_ids: ['model-1'] }])
   })
 
-  // user:“停用和启用在卡片上搞个开关”+(卡片右上角的开关直接改启停，且不打开检查器。)
+  // 说明：(卡片右上角的开关直接改启停，且不打开检查器。)
   it('toggles a model from the card switch without opening the inspector', async () => {
     const wrapper = mountSettings()
 
@@ -385,9 +411,10 @@ describe('CoreSettings', () => {
 
     await wrapper.get('[data-settings-section="about"]').trigger('click')
     const updateToggle = wrapper.get('[data-update-auto-check]')
-    expect(updateToggle.attributes('aria-pressed')).toBe('true')
-    await updateToggle.trigger('click')
-    expect(updateToggle.attributes('aria-pressed')).toBe('false')
+    const updateInput = updateToggle.get('input[role="switch"]')
+    expect((updateInput.element as HTMLInputElement).checked).toBe(true)
+    await updateInput.setValue(false)
+    expect((updateInput.element as HTMLInputElement).checked).toBe(false)
     expect(localStorage.getItem('lamtools.update.autoCheck')).toBe('false')
 
     wrapper.unmount()
@@ -663,5 +690,31 @@ describe('Shared Core App settings entry', () => {
     expect(root.className).toContain('full-area-wide')
     // 关闭确认框留在设置页内部才不影响根节点唯一性。
     expect(wrapper.findComponent(CoreConfirmDialog).exists()).toBe(true)
+  })
+})
+
+// 说明：
+// (调用台是「模型与供应商」里的第二个子视图：默认停在供应商与模型，切过去才加载并调用模型。)
+describe('settings models sub views', () => {
+  it('hosts the direct call console as a sub view of models', async () => {
+    const requestRpc = vi.fn(async (method: string) => (
+      method === 'direct.catalog'
+        ? { models: [], imagegen: { configured: false, model: '' } }
+        : { calls: [] }
+    ))
+    const wrapper = mountSettings(requestRpc)
+
+    const switcher = wrapper.get('[data-settings-models-view]')
+    expect(switcher.findAll('[role="radio"]').map(item => item.text())).toEqual(['供应商与模型', '调用台'])
+    expect(wrapper.find('[data-direct-embedded]').exists()).toBe(false)
+    expect(wrapper.find('.models-view-body').isVisible()).toBe(true)
+
+    await switcher.findAll('[role="radio"]')[1].trigger('click')
+    await flushPromises()
+
+    // 嵌入式调用台：不再重复整版页面的标题，直接接进这一分区。
+    expect(wrapper.find('[data-direct-embedded]').exists()).toBe(true)
+    expect(wrapper.find('[data-direct-embedded]').find('h1').exists()).toBe(false)
+    expect(requestRpc).toHaveBeenCalledWith('direct.catalog', { project_id: '' })
   })
 })

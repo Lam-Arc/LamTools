@@ -1,7 +1,7 @@
 import { createApp, h, reactive } from 'vue'
 import MarkdownRenderer from '../../src/components/MarkdownRenderer.vue'
 
-// user:“不要出错”+(用真实浏览器验证按钮、脚本隔离与主题传递)。
+// 说明：(用真实浏览器验证按钮、脚本隔离与主题传递)。
 const html = `<button id="counter" onclick="this.textContent=String(Number(this.textContent)+1)">0</button>
 <input id="amount" type="range" min="0" max="100" value="10" oninput="document.getElementById('value').textContent=this.value"><output id="value">10</output>
 <script>

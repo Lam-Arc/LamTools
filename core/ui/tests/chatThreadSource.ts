@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 /**
- * user:“还有大文件拆分”+
+ * 说明：
  * (ChatThread 的全局样式已拆到 styles/chat-thread-*.css，六个分片按原顺序拼接。
  *  测试要断言这些样式时读全量，等价于拆分前直接读组件源码。)
  */

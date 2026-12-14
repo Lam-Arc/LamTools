@@ -16,7 +16,7 @@ const emit = defineEmits<{ close: []; settings: [] }>()
 const pet = computed(() => props.runtime.world.value?.get(props.petId) || null)
 const binding = computed(() => props.runtime.agents.value?.bindings.pets[props.petId] || null)
 
-// user:"剩下的项全都超出屏幕了，响应式设计，自动避让一下屏幕边缘"+
+// 说明：
 // (桌宠常在屏幕底部，菜单照光标位置向下展开会整体出屏。打开后按实测尺寸
 // 把菜单收回视口内：先右超出往左收，再下超出往上收。)
 const menuEl = ref<HTMLElement | null>(null)

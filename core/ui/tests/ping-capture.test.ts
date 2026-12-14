@@ -1,8 +1,7 @@
 /**
  * Ping 框选工具回归验收。
  *
- * user:“重新设计与实现 Ping 的框选工具……任何步骤按 Esc 都可以安全退出；
- * 即使发生异常，也必须存在可靠的恢复办法”+
+ * 说明：
  * (旧实现用 Ping 覆盖层吃整屏鼠标，无法聚焦、Esc 失效、卡住后只能杀进程。
  *  这里从三层锁住新实现：几何计算、宿主窗口/看门狗、前端退出与发送。)
  */
@@ -15,6 +14,7 @@ import {
   frameToClient,
   normalizeRegion,
   pointToFrame,
+  regionToFrame,
   selectionMeta,
 } from '../src/pet/capture/geometry.ts'
 
@@ -34,7 +34,7 @@ function section(source: string, marker: string, endMarker: string): string {
 }
 
 describe('截图几何：多屏 / DPI / 反向拖拽', () => {
-  // user:“必须保证多显示器、不同缩放比例下选框位置正确”+
+  // 说明：
   // (截图是物理像素，窗口是 CSS 像素，中间差一个显示器缩放。)
   it('等比铺满窗口并居中（上下或左右留黑边）', () => {
     const rect = displayRectFor(2000, 1000, 1000, 1000)
@@ -94,7 +94,7 @@ describe('截图几何：多屏 / DPI / 反向拖拽', () => {
 })
 
 describe('截图窗口：独立、可聚焦、可回收', () => {
-  // user:“框选工具……冻结桌面、无法点击、Esc 不生效”+
+  // 说明：
   // (截图窗口是普通可激活窗口，不再复用 WS_EX_NOACTIVATE 的 Ping 覆盖层。)
   it('创建独立的 ping-capture 窗口并加载 capture.html', () => {
     expect(petMod).toContain('pub const PING_CAPTURE_LABEL: &str = "ping-capture"')
@@ -146,7 +146,7 @@ describe('截图窗口：独立、可聚焦、可回收', () => {
     // 恢复与正常退出复用同一套清理（清帧、心跳、代次）。
     expect(watchdog).toContain('reset_capture_window')
     expect(watchdog).toContain('capture-recovered')
-    // user:“任何步骤按 Esc 都可以安全退出”+(窗口刚打开、WebView 还没拿到键盘焦点时，
+    // 说明：(窗口刚打开、WebView 还没拿到键盘焦点时，
     // 原生轮询也要能关掉；不能依赖页面 keydown。)
     expect(watchdog).toContain('escape_down')
     expect(watchdog).toContain('native fallback')
@@ -267,8 +267,14 @@ describe('前端：退出、发送与旧的整屏标注路径', () => {
 
   it('标注工具齐全且不使用阻塞式 prompt（会停掉心跳）', () => {
     const editor = readFileSync(resolve(uiRoot, 'pet/ui/CaptureEditor.vue'), 'utf8')
-    for (const tool of ['question', 'exclamation', 'arrow', 'text', 'pen', 'region']) {
-      expect(editor).toContain(`'${tool}'`)
+    // 说明：
+    // (工具集搬到了共用模块：宿主只要接上共用工具条，工具本身在 annotation/ 里齐全)。
+    const toolbar = readFileSync(resolve(uiRoot, 'annotation/AnnotationToolbar.vue'), 'utf8')
+    const model = readFileSync(resolve(uiRoot, 'annotation/model.ts'), 'utf8')
+    expect(editor).toContain('AnnotationToolbar')
+    expect(editor).toContain("'region'")
+    for (const tool of ['question', 'exclamation', 'arrow', 'text', 'pen']) {
+      expect(toolbar + model).toContain(`'${tool}'`)
     }
     expect(editor).toContain('undo')
     expect(editor).toContain('redo')
@@ -310,5 +316,37 @@ describe('前端：退出、发送与旧的整屏标注路径', () => {
     for (const relative of ['pet/capture/geometry.ts', 'pet/ui/CaptureEditor.vue', 'pet/ui/CaptureApp.vue']) {
       expect(statSync(resolve(uiRoot, relative)).size).toBeGreaterThan(200)
     }
+  })
+})
+
+describe('标注层圈选 → 截图选区', () => {
+  // 说明：(圈选直接进截图编辑器，选区必须按截图原点换算，
+  // 否则副屏负坐标或 DPI 缩放会让预置选框整体偏移)。
+  const frame = { x: 100, y: 50, width: 800, height: 600 }
+
+  it('按截图原点换算成截图内像素', () => {
+    expect(regionToFrame([200, 150, 300, 200], frame)).toEqual({
+      x1: 100,
+      y1: 100,
+      x2: 400,
+      y2: 300,
+    })
+  })
+
+  it('超出截图范围的部分被裁掉', () => {
+    expect(regionToFrame([0, 0, 2000, 2000], frame)).toEqual({
+      x1: 0,
+      y1: 0,
+      x2: 800,
+      y2: 600,
+    })
+  })
+
+  it('区域完全不在截图内时返回 null', () => {
+    expect(regionToFrame([2000, 2000, 100, 100], frame)).toBeNull()
+  })
+
+  it('太小的选区返回 null，保持整屏发送', () => {
+    expect(regionToFrame([200, 150, 3, 3], frame)).toBeNull()
   })
 })

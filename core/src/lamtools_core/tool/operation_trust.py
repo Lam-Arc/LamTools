@@ -1,4 +1,4 @@
-"""user:“一次性处理干净 不要留尾巴”+(全局精确信任账可持久化、逐级降低并撤销)。"""
+"""说明：(全局精确信任账可持久化、逐级降低并撤销)。"""
 from __future__ import annotations
 
 import json

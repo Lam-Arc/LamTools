@@ -5,7 +5,7 @@ import { createEmptyStudioDocument, type StudioDocument } from '../src/themeStud
 import { THEME_STUDIO_STORAGE_KEY } from '../src/themeStudio/constants.ts'
 
 /**
- * user:“而且为什么这个点了发布之后 它的修改不生效啊”+
+ * 说明：
  * (发布过的主题是长期生效的：应用启动时就要把已发布文档恢复为正式样式，
  *  而不是只在编辑器打开期间可见。)
  */
@@ -61,7 +61,7 @@ describe('启动恢复已发布主题', () => {
     expect(styleText()).toContain('--ui-asset-asset-abc123: url("data:image/png;base64,QQ==")')
   })
 
-  // user:“把布局规则变量给统一”+(布局变量随发布落到 :root，重启后整条布局链保持)
+  // 说明：(布局变量随发布落到 :root，重启后整条布局链保持)
   it('布局变量编译到 :root，非法变量名与数值被拒绝', () => {
     const doc = publishedDocument()
     doc.variables = { '--layout-sidebar-width': '320px' } as never

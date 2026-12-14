@@ -1,7 +1,7 @@
 /**
  * fadeSlide — 轻量淡入/滑入的 GSAP 过渡钩子（Vue <Transition :css="false"> 用）
  *
- * user:“合并去重”+(原来这里的 shouldSkipMotion 与 motionEnter 指令各写一份，
+ * 说明：(原来这里的 shouldSkipMotion 与 motionEnter 指令各写一份，
  *  现在守卫与参数都在 motion/presets.ts，本文件只保留 Vue 过渡钩子的形状)
  *
  * - 入场：预设 enterFade，autoAlpha 0→1 + y 8→0，结束后 clearProps 还原内联样式

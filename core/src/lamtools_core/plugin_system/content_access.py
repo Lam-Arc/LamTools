@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(复用已有Web传输/工具限制，提供有限引用和Unicode内容裁剪近似接口)。"""
+"""说明：(复用已有Web传输/工具限制，提供有限引用和Unicode内容裁剪近似接口)。"""
 import asyncio
 import copy
 import json
@@ -112,7 +112,7 @@ class PluginFileReferencesAPI:
                 matches.sort(key=lambda row: row["path"])
                 return {"items": matches[:limit], "truncated": truncated or bool(queue) or len(matches) > limit,
                         "scanned": min(seen, 5000)}
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(取消线程等待不会终止扫描；先请求协作停止并等待真实线程，再释放原作用域租约)。
+            # 说明：(取消线程等待不会终止扫描；先请求协作停止并等待真实线程，再释放原作用域租约)。
             worker = asyncio.create_task(asyncio.to_thread(scan), name="plugin-file-reference-scan")
             try:
                 result = await asyncio.shield(worker)
@@ -139,7 +139,7 @@ class PluginWebAPI:
             handler = make_web_fetch_handler(self._root) if kind == "fetch" else make_web_search_handler(self._root)
             async with asyncio.timeout(90):
                 result = await handler(ToolCall(id="plugin-web", name="web_" + kind, arguments=arguments))
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(Web等待后发布成功或失败结果前复核原启动代，不撤销已发生的网络请求)。
+            # 说明：(Web等待后发布成功或失败结果前复核原启动代，不撤销已发生的网络请求)。
             self._scope.check_open()
             return _bounded(result.to_dict())
         finally:
@@ -163,7 +163,7 @@ class PluginWebAPI:
 
 class PluginPlanModeAPI:
     # An epoch-local restrictive mode; this list cannot grant tools or bypass normal permissions.
-    # user:“审查当前代码，然后继续”+(白名单覆盖宿主真实目录/内容搜索名称，不能误禁用只读工具)。
+    # 说明：(白名单覆盖宿主真实目录/内容搜索名称，不能误禁用只读工具)。
     READ_TOOLS = frozenset({"read_file", "list_dir", "search_content", "list_directory", "list_files", "search_files", "search_text", "glob", "grep",
                             "web_fetch", "web_search", "git_status", "git_diff"})
 

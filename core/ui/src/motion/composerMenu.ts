@@ -29,13 +29,14 @@ export function useComposerMenuMotion(root: Ref<HTMLElement | null>) {
     context = null
   })
 
-  function animatePrimaryCard(card: HTMLElement | null, itemSelector: string): void {
-    if (!card || !context || !motionEnabled) return
+  function animatePrimaryCard(card: HTMLElement | null, itemSelector: string, onComplete?: () => void): void {
+    // 说明：(菜单动画结束后才能把键盘焦点交给真实可见的选项)。
+    if (!card || !context || !motionEnabled) { onComplete?.(); return }
     primaryTimeline?.kill()
     const items = Array.from(card.querySelectorAll<HTMLElement>(itemSelector))
 
     context.add(() => {
-      primaryTimeline = gsap.timeline({ defaults: { overwrite: 'auto' } })
+      primaryTimeline = gsap.timeline({ defaults: { overwrite: 'auto' }, onComplete })
       primaryTimeline
         .fromTo(
           card,
@@ -52,14 +53,15 @@ export function useComposerMenuMotion(root: Ref<HTMLElement | null>) {
     })
   }
 
-  function animateSubmenuCard(card: HTMLElement | null, side: SubmenuSide, itemSelector: string): void {
-    if (!card || !context || !motionEnabled) return
+  function animateSubmenuCard(card: HTMLElement | null, side: SubmenuSide, itemSelector: string, onComplete?: () => void): void {
+    // 说明：(子菜单显示后再交付键盘焦点)。
+    if (!card || !context || !motionEnabled) { onComplete?.(); return }
     submenuTimeline?.kill()
     const items = Array.from(card.querySelectorAll<HTMLElement>(itemSelector))
     const x = side === 'right' ? 12 : -12
 
     context.add(() => {
-      submenuTimeline = gsap.timeline({ defaults: { overwrite: 'auto' } })
+      submenuTimeline = gsap.timeline({ defaults: { overwrite: 'auto' }, onComplete })
       submenuTimeline
         .fromTo(
           card,

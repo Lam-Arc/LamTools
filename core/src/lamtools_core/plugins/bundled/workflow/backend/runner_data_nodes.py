@@ -1,7 +1,7 @@
 """Content, template, condition, merge and join node execution."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import re
 from dataclasses import replace

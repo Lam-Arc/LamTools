@@ -1,8 +1,7 @@
 /**
  * presets — 全项目动效的唯一参数来源。
  *
- * user:“还有动画什么的可复用性，我打个比方，像是下载窗口弹出的那个动画，
- * 就是连贯且流畅，还有弹性的，这就是一个优秀的动画，让它可复用”+
+ * 说明：
  * (把入场、弹出、形变、展开、离场的时长与曲线收在一处；守卫与清理逻辑只写一遍，
  *  组件不再各自复制一份 shouldSkipMotion 与 clearProps)
  *
@@ -31,6 +30,8 @@ export function shouldSkipMotion(): boolean {
 }
 
 export const MOTION = {
+  /** 说明：(工作区切换只动画化 Agent 表面)。 */
+  workspace: { exitMs: 180, enterMs: 210, mainTravel: 40, exitEase: 'ease-in', enterEase: 'ease-out' },
   /** 列表项、产出块：短距离上移淡入。 */
   fade: { duration: 0.22, y: 8, ease: 'power2.out' },
   /** 菜单、浮层：带一点过冲的弹出。 */

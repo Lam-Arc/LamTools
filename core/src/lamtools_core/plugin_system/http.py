@@ -1,4 +1,4 @@
-"""user:“该调的模块就是该写的东西”+(独立页面通过同一宿主目录调用自己的操作)。"""
+"""说明：(独立页面通过同一宿主目录调用自己的操作)。"""
 from dataclasses import asdict
 
 from fastapi import APIRouter, HTTPException, Request

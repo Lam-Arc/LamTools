@@ -1,508 +1,810 @@
 <template>
   <Teleport to="body">
-    <div
-      class="onboarding-overlay"
-      :style="overlayStyle"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="t('首次使用引导')"
-    >
-      <div class="onboarding-card">
-        <!-- Step 0: 欢迎 -->
-        <section v-if="step === 0" class="onboarding-step">
-          <!-- PS 插画占位槽：后续插画放 core/ui/src/assets/welcome-art.png 并替换此容器内容 -->
-          <div class="welcome-art" aria-hidden="true">
-            <span class="welcome-art-mark" aria-hidden="true"><Sparkles :size="36" :stroke-width="1.2" /></span>
-          </div>
-          <h1 class="onboarding-title">{{ t("欢迎使用 Sunday") }}</h1>
-          <p class="onboarding-subtitle">{{ t("一个本地优先的 Agent 工作台：管理会话、记忆与自动化任务， 你的数据与配置都留在本机。") }}</p>
-          <p class="onboarding-hint">{{ t("开始前需要配置一个模型供应商，让 Agent 能思考与回复。") }}</p>
-          <div class="onboarding-actions">
-            <button class="btn btn--primary" type="button" data-onboarding-start @click="step = 1">{{ t("开始配置") }}<ArrowRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
-            <button class="btn btn--quiet" type="button" data-onboarding-skip @click="emit('skip')">{{ t("跳过") }}</button>
-          </div>
-        </section>
-
-        <!-- Step 1: 配置供应商 -->
-        <section v-else-if="step === 1" class="onboarding-step">
-          <h2 class="onboarding-title">{{ t("配置模型供应商") }}</h2>
-          <p class="onboarding-subtitle">{{ t("选择官方模板，或手动填写服务信息。") }}</p>
-          <p class="onboarding-hint">{{ t("选择模板后，按官方页面申请 API key；免费模型通常有额度或容量限制。") }}<template v-if="selectedPreset?.apiKeyUrl">
-              <a class="onboarding-link" href="#" @click.prevent="openPresetUrl(selectedPreset.apiKeyUrl)">{{ t("点此申请 API key") }}</a>
-            </template>
-            <template v-if="selectedPreset?.docsUrl">
-              <a class="onboarding-link" href="#" @click.prevent="openPresetUrl(selectedPreset.docsUrl)">{{ t("查看官方文档") }}</a>
-            </template>
-          </p>
-
-          <form class="onboarding-form" @submit.prevent="submitProvider">
-            <label class="field">{{ t("官方模板") }}<UiSelect
-                :model-value="presetId"
-                :options="onboardingPresetOptions"
-                data-onboarding-preset
-                :placeholder="t('自定义')"
-                :aria-label="t('官方模板')"
-                @update:model-value="onPresetChange"
+    <!-- 说明：先设计好引导流程然后再设计UI”+(先选服务，再显示所需字段，取密钥的入口与密钥输入放在一起。) -->
+    <div class="onboarding-overlay" :class="{ 'onboarding-overlay--first': firstRun }" :style="overlayStyle">
+      <section
+        ref="dialog"
+        class="onboarding-card"
+        :class="{ 'onboarding-card--first': firstRun, 'onboarding-card--compact': compactSetup }"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="firstRun ? t('新人引导') : t('配置聊天模型')"
+        :aria-busy="saving"
+        tabindex="-1"
+        @keydown.esc.stop="!firstRun && skip()"
+        @keydown.tab="trapDialogTab"
+      >
+        <!-- 说明：(用入口图形和步骤轨道让两条路径一眼可辨。) -->
+        <div v-if="firstRun && !compactSetup" class="onboarding-direct">
+          <span class="onboarding-wordmark">Sunday</span>
+          <div class="onboarding-direct-content">
+            <span class="onboarding-entry-icon" aria-hidden="true"><LogIn :size="56" :stroke-width="1.4" /></span>
+            <h1><span lang="zh-Hans">直接开始</span><span class="onboarding-heading-en" lang="en">Start now</span></h1>
+            <!-- 说明：(按钮直接说明跳过配置，去掉重复的说明段落)。 -->
+            <div class="onboarding-language">
+              <!-- 说明：(非英文界面补上英文入口提示，不挤占下拉框宽度)。 -->
+              <span class="onboarding-language-label">
+                <Globe2 :size="15" aria-hidden="true" />
+                <span>{{ t("界面语言") }}<small v-if="uiLanguage !== 'en'" lang="en">Language</small></span>
+              </span>
+              <UiSelect
+                :model-value="selectedLanguage ?? uiLanguage"
+                :options="languageOptions"
+                :disabled="languageSaving"
+                :menu-min-width="0"
+                aria-label="Language / 语言"
+                data-onboarding-language
+                @update:model-value="selectLanguage"
               />
-            </label>
-
-            <div v-if="presetId && !selectedPreset?.baseUrlEditable" class="preset-summary">
-              <strong>{{ providerName }}</strong>
-              <span>{{ providerBaseUrl }}{{ t("· 将自动添加模板内模型") }}</span>
+              <p v-if="languageError" class="onboarding-error" role="alert">{{ languageError }}</p>
             </div>
+            <button class="btn btn--primary" type="button" :disabled="saving || languageSaving" data-onboarding-direct @click="skip">
+              {{ t("稍后配置，直接开始") }} <ArrowRight :size="17" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <!-- 说明：(后续配置用完整宽度，保留圆形退出入口。) -->
+        <button
+          v-if="compactSetup"
+          class="btn btn--primary onboarding-quick-start"
+          type="button"
+          :disabled="saving"
+          data-onboarding-quick-start
+          @click="skip"
+        ><LogIn :size="18" aria-hidden="true" />{{ t("快速开始") }}</button>
 
-            <template v-if="!presetId || selectedPreset?.baseUrlEditable">
-              <label class="field">{{ t("名称") }}<input v-model.trim="providerName" data-onboarding-provider-name type="text" required :placeholder="presetId ? selectedPreset?.name : t('如：我的 DeepSeek')" />
-              </label>
-              <label class="field">{{ t("服务地址") }}<input v-model.trim="providerBaseUrl" data-onboarding-provider-base-url type="url" required :placeholder="selectedPreset?.baseUrl || 'https://api.deepseek.com'" />
-              </label>
-            </template>
+        <div class="onboarding-setup">
+          <div class="onboarding-setup-content">
+            <ol v-if="firstRun" class="onboarding-steps" :aria-label="t('配置进度')">
+              <li :aria-current="!modelConfigured ? 'step' : undefined" :class="{ 'is-complete': modelConfigured }">
+                <span><Check v-if="modelConfigured" :size="19" /><KeyRound v-else :size="19" /></span>{{ t("模型") }}
+              </li>
+              <li :aria-current="modelConfigured ? 'step' : undefined">
+                <span><SlidersHorizontal :size="19" /></span>{{ t("偏好") }}
+              </li>
+            </ol>
+            <header class="onboarding-header" aria-live="polite">
+              <span class="onboarding-icon" aria-hidden="true"><KeyRound :size="20" /></span>
+              <div>
+                <h2 v-if="firstRun">
+                  <span lang="zh-Hans">{{ modelConfigured ? "代理偏好" : "连接第一个模型" }}</span>
+                  <span class="onboarding-heading-en" lang="en">{{ modelConfigured ? "Agent preferences" : "Connect your first model" }}</span>
+                </h2>
+                <h2 v-else>{{ t("配置聊天模型") }}</h2>
+                <p class="onboarding-hint">{{ modelConfigured
+                  ? t("这些偏好适用于整个工作台，可随时在设置中调整。")
+                  : t("选择你已有账号的服务，或添加兼容 OpenAI 接口的服务。") }}</p>
+              </div>
+            </header>
 
-            <label class="field">API Key
-              <input
-                v-model="apiKey"
-                data-onboarding-api-key
-                type="password"
-                autocomplete="new-password"
-                required
-                placeholder="sk-..."
-              />
-            </label>
-
-            <p v-if="error" class="onboarding-error" role="alert">{{ error }}</p>
-
-            <div class="onboarding-actions">
-              <button class="btn btn--quiet" type="button" :disabled="loading" @click="step = 0"><ArrowLeft :size="14" :stroke-width="2" aria-hidden="true" />{{ t("上一步") }}</button>
-              <button class="btn btn--primary" type="submit" data-onboarding-submit :disabled="loading || !canSubmit">
-                {{ loading ? t("保存中…") : t("保存并继续") }} <ArrowRight :size="14" :stroke-width="2" aria-hidden="true" />
-              </button>
+            <div v-if="readyLanding" class="onboarding-actions">
+              <button
+                class="btn btn--primary"
+                type="button"
+                :disabled="languageSaving"
+                data-onboarding-continue-setup
+                @click="setupStarted = true"
+              >{{ t("继续配置") }} <ArrowRight :size="16" aria-hidden="true" /></button>
             </div>
-          </form>
-        </section>
+            <form v-else-if="!onPreferences" class="onboarding-form" @submit.prevent="submitProvider">
+              <div class="field">
+                <span>{{ t("模型服务") }}</span>
+                <!-- 说明：(自定义服务和预设都在首行可见，切换回预设直接打开列表。) -->
+                <div class="onboarding-provider-choice" :class="{ 'onboarding-provider-choice--split': firstRun }">
+                  <span v-if="firstRun && customService" class="onboarding-custom-service">
+                    <Check :size="16" aria-hidden="true" />{{ t("自定义（兼容 OpenAI）") }}
+                  </span>
+                  <UiSelect
+                    v-else
+                    :model-value="presetId"
+                    :options="presetOptions"
+                    :placeholder="t('请选择模型服务')"
+                    :aria-label="t('模型服务')"
+                    :disabled="saving || languageSaving"
+                    data-onboarding-preset
+                    directory
+                    :menu-max-height="420"
+                    :menu-min-width="390"
+                    :search-placeholder="t('搜索供应商、网址或模型 ID')"
+                    @select-match="presetModelId = $event"
+                    @update:model-value="onPresetChange"
+                  />
+                  <button
+                    v-if="firstRun && customService"
+                    class="btn btn--secondary onboarding-alternate"
+                    type="button"
+                    :disabled="saving || languageSaving"
+                    data-onboarding-back-to-presets
+                    @click="returnToPresets"
+                  ><ChevronDown :size="15" aria-hidden="true" />{{ t("选择预设") }}</button>
+                  <button
+                    v-else-if="firstRun"
+                    class="btn btn--secondary onboarding-alternate"
+                    type="button"
+                    :disabled="saving || languageSaving"
+                    data-onboarding-custom
+                    @click="chooseCustomService"
+                  ><Plus :size="15" aria-hidden="true" />{{ t("自定义服务") }}</button>
+                </div>
+              </div>
 
-        <!-- Step 2: 完成 -->
-        <section v-else class="onboarding-step">
-          <div class="done-mark" aria-hidden="true"><Check :size="28" :stroke-width="2.2" /></div>
-          <h2 class="onboarding-title">{{ t("配置完成") }}</h2>
-          <ul class="done-summary">
-            <li><span>{{ t("供应商") }}</span><strong>{{ createdProviderName || primaryProviderName }}</strong></li>
-            <li><span>{{ t("模型数量") }}</span><strong>{{ models.length }}{{ t("个") }}</strong></li>
-            <li><span>{{ t("默认模型") }}</span><strong>{{ defaultModelName || t("未设置（可在设置中调整）") }}</strong></li>
-          </ul>
-          <p class="onboarding-hint">{{ t("之后可在 Sunday 设置中继续添加供应商、模型或调整权限模式。") }}</p>
-          <div class="onboarding-actions">
-            <button class="btn btn--primary" type="button" data-onboarding-finish @click="emit('finish')">{{ t("开始使用") }}<ArrowRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
-          </div>
-        </section>
+              <div v-if="editableService" class="onboarding-service-fields" :class="{ 'onboarding-service-fields--compact': customService && firstRun }">
+                <label class="field">{{ t("服务名称") }}
+                  <input v-model.trim="providerName" type="text" placeholder="DeepSeek" required :readonly="saving" data-onboarding-provider-name />
+                </label>
+                <label v-if="customService && firstRun" class="field">{{ t("模型 ID") }}
+                  <input v-model.trim="customModelId" type="text" placeholder="example-chat" required :readonly="saving" data-onboarding-model-id />
+                </label>
+                <label class="field onboarding-service-address">{{ t("服务地址") }}
+                  <input v-model.trim="providerBaseUrl" type="url" placeholder="https://api.example.com/v1" required :readonly="saving" data-onboarding-provider-base-url />
+                  <small v-if="hasProviderUrlPlaceholder(providerBaseUrl)">{{ t('请将接口地址中的占位符替换为实际值') }}</small>
+                </label>
+                <label v-if="customService && !firstRun" class="field">{{ t("模型 ID") }}
+                  <input v-model.trim="customModelId" type="text" :placeholder="t('填写服务商提供的模型 ID')" required :readonly="saving" data-onboarding-model-id />
+                </label>
+              </div>
+              <label v-if="selectedPreset?.deploymentRequired" class="field">{{ t('部署名称') }}
+                <input v-model.trim="deploymentName" type="text" required :placeholder="t('填写服务商控制台中的部署名称')" :readonly="saving" data-onboarding-provider-deployment />
+              </label>
+              <label v-if="selectedPreset?.tenantField" class="field">{{ tenantLabel(selectedPreset) }}
+                <input v-model.trim="tenantValue" type="text" required :readonly="saving" data-onboarding-tenant />
+                <small v-if="tenantValue && !validTenant(tenantValue)">{{ t('以字母或数字开头，可含点、下划线和短横线，最多 128 位') }}</small>
+              </label>
+              <label v-if="customService" class="field">{{ t('接口类型') }}
+                <UiSelect v-model="customApiType" :options="PROVIDER_API_TYPES" :aria-label="t('接口类型')" :disabled="saving" />
+              </label>
+              <div v-if="selectedPreset && !selectedPreset.deploymentRequired && (presetModelOptions.length > 1 || !selectedPreset.defaultModelId)" class="field">
+                <span>{{ t("模型") }}</span>
+                <UiSelect v-model="presetModelId" :options="presetModelOptions" data-onboarding-model :placeholder="t('选择模型')" directory :search-placeholder="t('搜索模型 ID')" :aria-label="t('模型')" :disabled="saving" />
+              </div>
 
-        <footer class="onboarding-footer">
-          <div class="step-dots" :aria-label="t('步骤')">
-            <span
-              v-for="i in 3"
-              :key="i"
-              class="step-dot"
-              :class="{ active: step === i - 1 }"
-              aria-hidden="true"
-            ></span>
+              <div v-if="presetId" class="field">
+                <label class="field">{{ credentialLabel(selectedPreset) }}
+                  <input v-model="apiKey" type="password" autocomplete="new-password" required :readonly="saving" data-onboarding-api-key />
+                </label>
+                <div v-if="selectedPreset?.apiKeyUrl || selectedPreset?.docsUrl" class="onboarding-links">
+                  <a v-if="selectedPreset.apiKeyUrl" :href="selectedPreset.apiKeyUrl" @click.prevent="openExternalUrl(selectedPreset.apiKeyUrl)">{{ t("获取 API Key") }}</a>
+                  <a v-if="selectedPreset.docsUrl" :href="selectedPreset.docsUrl" @click.prevent="openExternalUrl(selectedPreset.docsUrl)">{{ t("服务文档") }}</a>
+                </div>
+              </div>
+
+              <p v-if="error" class="onboarding-error" role="alert">{{ error }}</p>
+              <div class="onboarding-actions">
+                <button v-if="!firstRun" class="btn btn--quiet" type="button" :disabled="saving" data-onboarding-skip @click="skip">{{ t("稍后配置") }}</button>
+                <button class="btn btn--primary" type="submit" :disabled="saving || !canSubmit" :title="firstRun ? t('这里只检查模型列表，不发送聊天请求。服务没有模型列表时，可先保存，实际可用性以聊天为准。') : undefined" data-onboarding-submit>
+                  {{ saving ? (firstRun ? t("正在检查并保存…") : t("保存中…")) : firstRun ? t("验证并继续") : t("保存模型") }}
+                  <ArrowRight v-if="firstRun" :size="16" aria-hidden="true" />
+                </button>
+              </div>
+            </form>
+            <form v-else class="onboarding-form" data-onboarding-preferences @submit.prevent="finishPreferences">
+              <!-- 说明：(第二步调整代理和工作台的全局偏好。) -->
+              <p v-if="preferencesLoading" class="onboarding-hint" role="status">{{ t("加载中…") }}</p>
+              <template v-else-if="preferences">
+                <div class="field">
+                  <span>{{ t("默认审批") }}</span>
+                  <UiSelect
+                    :model-value="preferences.permissionPreset" :options="permissionOptions" :aria-label="t('默认审批')" :disabled="saving"
+                    @update:model-value="preferences.permissionPreset = normalizeCorePermissionPreset($event)"
+                  />
+                  <p class="onboarding-hint onboarding-preference-hint">{{ CORE_PERMISSION_PRESET_DESCRIPTIONS[preferences.permissionPreset] }}</p>
+                </div>
+                <label class="field">{{ t("全局约束") }}
+                  <textarea v-model="preferences.instructions" rows="3" :readonly="saving" data-onboarding-instructions
+                    :placeholder="t('例如：用中文回复，并在修改文件前说明计划。')" />
+                </label>
+                <div class="onboarding-memory" data-onboarding-memory>
+                  <div>
+                    <span>{{ t("主动记忆") }}</span>
+                    <p class="onboarding-hint onboarding-preference-hint">{{ t("自动整理记忆，并在会话中使用。") }}</p>
+                  </div>
+                  <SundaySwitch v-model="preferences.memoryEnabled" :label="t('主动记忆')" :disabled="saving" />
+                </div>
+              </template>
+              <p v-if="preferenceError" class="onboarding-error" role="alert">{{ preferenceError }}</p>
+              <div class="onboarding-actions">
+                <button v-if="!preferences && preferenceError" class="btn btn--secondary" type="button" @click="readPreferences">{{ t("重试") }}</button>
+                <button v-else class="btn btn--primary" type="submit" :disabled="saving || !preferences">
+                  {{ saving ? t("保存中…") : t("完成配置") }} <ArrowRight :size="16" aria-hidden="true" />
+                </button>
+              </div>
+            </form>
           </div>
-          <button v-if="step !== 2" class="text-skip" type="button" @click="emit('skip')">{{ t("跳过") }}</button>
-        </footer>
-      </div>
+        </div>
+      </section>
     </div>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import { t } from '@/i18n/index.ts'
-
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, Check, Sparkles } from 'lucide-vue-next'
-import { PROVIDER_PRESETS, PROVIDER_PRESET_GROUP_LABELS, providerPresetModelExtra } from '@/data/provider-presets.ts'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ArrowRight, Check, ChevronDown, Globe2, KeyRound, LogIn, Plus, SlidersHorizontal } from 'lucide-vue-next'
+import '@/styles/sunday-controls.css'
+import { trapDialogTab } from '@/composables/trapDialogTab.ts'
+import { isUiLanguage, t, UI_LANGUAGES, uiLanguage, type UiLanguage } from '@/i18n/index.ts'
+import { CORE_PERMISSION_PRESET_DESCRIPTIONS, CORE_PERMISSION_PRESET_LABELS, normalizeCorePermissionPreset } from '@/composer/execution.ts'
+import { inferKnownModel, inferredModelExtra, presetWithDefaultModel, PROVIDER_PRESETS } from '@/data/provider-presets.ts'
 import { themeToCSSVars, type ThemeData } from '@/helpers/theme.ts'
 import { openExternalUrl } from '@/helpers/openUrl.ts'
 import UiSelect from '@/components/UiSelect.vue'
-import type { CoreSettingsProvider, CoreSettingsModel, CoreSettingsProviderPayload } from '@/components/CoreSettings.vue'
+import SundaySwitch from '@/components/SundaySwitch.vue'
+import type { FirstRunAgentPreferences } from '@/firstRun/agentPreferences.ts'
+import type { CoreSettingsProviderPayload } from '@/components/model-catalog/types'
+import { withProviderPresetModels } from '@/data/providerSetup'
+import {
+  credentialLabel, explicitManualProfile, manualProfileDefaults, hasProviderUrlPlaceholder, initialTenant,
+  providerBrowseOptions, providerModelOptions, PROVIDER_API_TYPES, tenantLabel, validTenant,
+} from '@/helpers/providerTemplateEntry'
 
 const props = defineProps<{
-  providers: CoreSettingsProvider[]
-  models: CoreSettingsModel[]
-  defaultModelId?: string
   theme: ThemeData
-  loading?: boolean
-  error?: string | null
+  save: (payload: CoreSettingsProviderPayload & { onboarding_request_id?: string }) => Promise<void>
+  firstRun?: boolean
+  modelReady?: boolean
+  saveLanguage?: (locale: UiLanguage) => Promise<void>
+  loadPreferences?: () => Promise<FirstRunAgentPreferences>
+  savePreferences?: (next: FirstRunAgentPreferences, initial: FirstRunAgentPreferences) => Promise<void>
 }>()
+const emit = defineEmits<{ skip: []; finish: [] }>()
 
-const emit = defineEmits<{
-  'create-provider': [payload: CoreSettingsProviderPayload]
-  skip: []
-  finish: []
-}>()
-
-const step = ref(0)
+const dialog = ref<HTMLElement | null>(null)
 const presetId = ref('')
+const presetModelId = ref('')
+const deploymentName = ref('')
+const tenantValue = ref('')
+const customApiType = ref('openai')
 const providerName = ref('')
 const providerBaseUrl = ref('')
+const customModelId = ref('')
 const apiKey = ref('')
-const providerApiType = ref('openai')
-const createdProviderName = ref('')
-
-const providerPresets = PROVIDER_PRESETS
-
-const onboardingPresetOptions = computed(() => [
-  { value: '', get label() { return t("自定义") } },
-  ...PROVIDER_PRESETS.map(preset => ({
-    value: preset.id,
-    label: preset.label,
-    group: PROVIDER_PRESET_GROUP_LABELS[preset.group],
-  })),
-])
-
-const selectedPreset = computed(() => providerPresets.find((preset) => preset.id === presetId.value))
-
-function onPresetChange(value: string) {
-  presetId.value = value
-  applyPreset()
-}
+const saving = ref(false)
+const error = ref('')
+const modelSaved = ref(false)
+const setupStarted = ref(false)
+const compactSetup = computed(() => props.firstRun && setupStarted.value)
+const modelConfigured = computed(() => props.firstRun && (modelSaved.value || props.modelReady))
+const readyLanding = computed(() => modelConfigured.value && !compactSetup.value)
+const onPreferences = computed(() => modelConfigured.value && compactSetup.value)
+const preferences = ref<FirstRunAgentPreferences>()
+let initialPreferences: FirstRunAgentPreferences | undefined
+const preferencesLoading = ref(false)
+const preferenceError = ref('')
+const languageOptions = [...UI_LANGUAGES]
+const selectedLanguage = ref<UiLanguage>()
+const languageSaving = ref(false)
+const languageError = ref('')
+const permissionOptions = computed(() => (['ask', 'auto', 'full_access'] as const).map(value => ({
+  value, label: CORE_PERMISSION_PRESET_LABELS[value],
+})))
+let requestId: string | undefined
+let opener: HTMLElement | null = null
 
 const overlayStyle = computed(() => ({ ...themeToCSSVars(props.theme) }))
+const presetOptions = computed(() => [
+  ...(props.firstRun ? [] : [{ value: 'custom', label: t('自定义接口'), utility: true }]),
+  ...providerBrowseOptions(PROVIDER_PRESETS),
+])
+const selectedPreset = computed(() => PROVIDER_PRESETS.find(preset => preset.id === presetId.value))
+// 说明：(首屏可搜全部型号，没有精选时让用户主动选择。)
+const presetModelOptions = computed(() => providerModelOptions(selectedPreset.value))
+// 说明：(先选服务，只有自定义服务才需要填写模型 ID。)
+const customService = computed(() => presetId.value === 'custom')
+const editableService = computed(() => customService.value || selectedPreset.value?.baseUrlEditable
+  || hasProviderUrlPlaceholder(selectedPreset.value?.baseUrl || ''))
+const canSubmit = computed(() => Boolean(
+  providerName.value && providerBaseUrl.value && !hasProviderUrlPlaceholder(providerBaseUrl.value) && apiKey.value.trim()
+  && (!selectedPreset.value?.tenantField || validTenant(tenantValue.value))
+  && (!selectedPreset.value?.deploymentRequired || deploymentName.value.trim())
+  && (!selectedPreset.value?.directory || selectedPreset.value.deploymentRequired || presetModelId.value)
+  && (selectedPreset.value || (customService.value && customModelId.value)),
+))
 
-const canSubmit = computed(() => {
-  if (!apiKey.value.trim()) return false
-  return Boolean(providerName.value.trim() && providerBaseUrl.value.trim())
-})
-
-const primaryProvider = computed(() => props.providers.find((p) => p.has_api_key) || props.providers[0] || null)
-const primaryProviderName = computed(() => primaryProvider.value?.name || primaryProvider.value?.id || '—')
-const defaultModelName = computed(() => {
-  const model = props.models.find((m) => m.id === props.defaultModelId)
-  return model?.display_name || model?.model_id || ''
-})
-
-function applyPreset() {
-  const preset = providerPresets.find((candidate) => candidate.id === presetId.value)
-  if (!preset) {
-    providerName.value = ''
-    providerBaseUrl.value = ''
-    providerApiType.value = 'openai'
-    apiKey.value = ''
-    return
-  }
-  providerName.value = preset.name
-  providerBaseUrl.value = preset.baseUrl
-  providerApiType.value = preset.apiType
-  // 仅允许未来明确声明的模板预填 key；外部免费服务仍需用户申请自己的 key。
-  apiKey.value = preset.defaultApiKey || ''
+function onPresetChange(value: string) {
+  if (presetId.value === value) return
+  if (props.firstRun && value) setupStarted.value = true
+  presetId.value = value
+  providerName.value = selectedPreset.value?.name || ''
+  providerBaseUrl.value = selectedPreset.value?.baseUrl || ''
+  customModelId.value = ''
+  presetModelId.value = selectedPreset.value?.deploymentRequired ? '' : selectedPreset.value?.defaultModelId || ''
+  deploymentName.value = ''
+  tenantValue.value = initialTenant(selectedPreset.value)
+  customApiType.value = 'openai'
+  apiKey.value = selectedPreset.value?.defaultApiKey || ''
+  error.value = ''
 }
 
-function openPresetUrl(url: string | undefined) {
-  if (url) void openExternalUrl(url)
+async function chooseCustomService() {
+  onPresetChange('custom')
+  await nextTick()
+  dialog.value?.querySelector<HTMLInputElement>('[data-onboarding-provider-name]')?.focus()
 }
 
-function submitProvider() {
-  if (!canSubmit.value) return
-  createdProviderName.value = providerName.value
-  const payload: CoreSettingsProviderPayload & { model_group_name?: string } = {
+async function returnToPresets() {
+  onPresetChange('')
+  await nextTick()
+  const trigger = dialog.value?.querySelector<HTMLButtonElement>('[data-onboarding-preset] button')
+  trigger?.focus()
+  trigger?.click()
+}
+
+// 说明：(不改表单就重试同一笔保存，改变内容后才生成新编号。)
+watch([presetId, presetModelId, providerName, providerBaseUrl, customModelId, apiKey, deploymentName, tenantValue, customApiType], () => {
+  requestId = undefined
+  error.value = ''
+}, { flush: 'sync' })
+
+async function submitProvider() {
+  if (saving.value || !canSubmit.value) return
+  const preset = selectedPreset.value && presetWithDefaultModel(selectedPreset.value, presetModelId.value)
+  let payload: CoreSettingsProviderPayload & { onboarding_request_id?: string } = {
     name: providerName.value,
-    api_type: providerApiType.value,
+    api_type: preset?.apiType || customApiType.value,
     base_url: providerBaseUrl.value,
     api_key: apiKey.value.trim(),
-    extra: {},
   }
-  if (presetId.value) {
-    const preset = providerPresets.find((candidate) => candidate.id === presetId.value)
-    if (preset) {
-      if (preset.group === 'free') payload.model_group_name = 'Free'
-      payload.preset_id = preset.id
-      payload.extra = { ...(preset.extra || {}), adapter_profile_id: preset.adapterProfile }
-      payload.models = preset.models.map((model) => ({
-        provider_id: '',
-        model_id: model.modelId,
-        display_name: model.displayName,
-        context_window: model.contextWindow,
-        max_output_tokens: model.maxOutputTokens,
-        thinking_supported: model.thinkingSupported,
-        thinking_budget: model.thinkingBudget,
-        temperature: model.temperature,
-        is_default: model.modelId === preset.defaultModelId,
-        extra: providerPresetModelExtra(model),
-      }))
-    }
+  if (props.firstRun) payload.onboarding_request_id = requestId ??= crypto.randomUUID()
+  if (preset) {
+    payload = withProviderPresetModels(
+      { ...payload, extra: { ...preset.extra, adapter_profile_id: preset.adapterProfile } },
+      preset, preset.deploymentRequired ? deploymentName.value.trim() : presetModelId.value,
+      preset.tenantField ? tenantValue.value : undefined,
+    )
+  } else {
+    // 说明：(按模型 ID 预填参数，原样保存用户输入的 ID。)
+    const known = inferKnownModel(customModelId.value, providerBaseUrl.value)
+    const manualProfile = explicitManualProfile(customApiType.value)
+    if (manualProfile) payload.extra = manualProfileDefaults(customApiType.value, providerBaseUrl.value)
+    payload.models = [{
+      provider_id: '',
+      model_id: customModelId.value,
+      display_name: customModelId.value,
+      context_window: known?.contextWindow ?? 0,
+      max_output_tokens: known?.maxOutputTokens ?? 4096,
+      thinking_supported: known?.thinkingSupported ?? false,
+      thinking_budget: known?.thinkingBudget ?? 0,
+      temperature: known?.temperature ?? 0,
+      ...(known ? {
+        capability: known.extra?.capability === 'multimodal' ? 'multimodal' : 'text',
+        ...(!manualProfile ? { extra: inferredModelExtra(known) } : {}),
+      } : {}),
+      is_default: true,
+    }]
   }
-  emit('create-provider', payload)
+
+  error.value = ''
+  saving.value = true
+  try {
+    await props.save(payload)
+    if (props.firstRun) {
+      modelSaved.value = true
+      apiKey.value = ''
+    } else emit('finish')
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    saving.value = false
+  }
 }
 
-// 供应商创建成功后（App.vue 完成 request + reload，loading 复位）推进到完成步
-watch(
-  () => props.loading,
-  (loading, prev) => {
-    if (prev === true && loading === false && !props.error) step.value = 2
-  },
-)
-
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') emit('skip')
+async function selectLanguage(value: string) {
+  if (!isUiLanguage(value) || languageSaving.value || value === (selectedLanguage.value ?? uiLanguage.value)) return
+  languageSaving.value = true
+  languageError.value = ''
+  try {
+    await props.saveLanguage?.(value)
+    selectedLanguage.value = value
+  } catch (cause) {
+    languageError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    languageSaving.value = false
+  }
 }
 
-onMounted(() => document.addEventListener('keydown', onKeydown))
-onUnmounted(() => document.removeEventListener('keydown', onKeydown))
+async function readPreferences() {
+  preferencesLoading.value = true
+  preferenceError.value = ''
+  try {
+    initialPreferences = props.loadPreferences
+      ? await props.loadPreferences()
+      : { permissionPreset: 'ask', instructions: '', memoryEnabled: true }
+    preferences.value = { ...initialPreferences }
+  } catch (cause) {
+    preferenceError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    preferencesLoading.value = false
+    await nextTick()
+    dialog.value?.querySelector<HTMLElement>('[data-onboarding-preferences] button:not(:disabled)')?.focus()
+  }
+}
+
+async function finishPreferences() {
+  if (saving.value || !preferences.value || !initialPreferences) return
+  saving.value = true
+  preferenceError.value = ''
+  try {
+    await props.savePreferences?.({ ...preferences.value }, initialPreferences)
+    emit('finish')
+  } catch (cause) {
+    preferenceError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    saving.value = false
+  }
+}
+
+watch(onPreferences, (shown) => { if (shown) void readPreferences() }, { immediate: true })
+
+function skip() {
+  if (!saving.value) emit('skip')
+}
+
+onMounted(() => {
+  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  dialog.value?.focus()
+})
+onBeforeUnmount(() => {
+  void nextTick(() => {
+    if (opener?.isConnected) opener.focus()
+  })
+})
 </script>
 
 <style scoped>
 .onboarding-overlay {
   position: fixed;
   inset: 0;
-  z-index: var(--z-fullscreen, 900);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-5);
-  background: rgba(0, 0, 0, 0.55);
-  animation: overlay-in 0.2s ease-out;
+  z-index: var(--z-modal);
+  --ui-select-layer: var(--z-fullscreen);
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--theme-backdrop-text) 20%, transparent);
 }
 
 .onboarding-card {
-  width: 560px;
-  max-width: 100%;
-  padding: var(--space-6) var(--space-6) var(--space-4);
-  border: 1px solid var(--theme-main-border, color-mix(in srgb, var(--theme-main-text, #f2efeb) 10%, transparent));
+  width: min(100%, 500px);
+  max-height: 100%;
+  overflow: auto;
+  padding: var(--space-6);
+  border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-lg);
-  background: var(--theme-main-background, #111);
-  color: var(--theme-main-text, #f2efeb);
+  background: var(--theme-main-background);
+  color: var(--theme-main-text);
   box-shadow: var(--shadow-lg);
-  animation: card-in 0.25s ease-out;
+  outline: none;
 }
 
-.onboarding-step {
-  display: grid;
-  gap: var(--space-3);
+.onboarding-card h2 {
+  margin: 0;
+  font-size: 20px;
 }
 
-.welcome-art {
+.onboarding-header {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 280px;
-  height: 160px;
-  margin: 0 auto;
-  border: 1px dashed var(--theme-main-border, rgba(255, 255, 255, 0.1));
+  align-items: start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.onboarding-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--interaction-height-lg);
+  height: var(--interaction-height-lg);
   border-radius: var(--radius);
-  background: var(--theme-main-soft-background, rgba(255, 255, 255, 0.045));
-  /* PS 插画占位：后续将背景替换为 url('../assets/welcome-art.png') 并去掉占位符号 */
-}
-
-.welcome-art-mark {
-  font-size: 36px;
-  color: color-mix(in srgb, var(--theme-main-text, #f2efeb) 24%, transparent);
-}
-
-.onboarding-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.onboarding-subtitle {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.7;
-  text-align: center;
-  color: color-mix(in srgb, var(--theme-main-text, #f2efeb) 65%, transparent);
+  background: var(--theme-control-solid);
+  color: var(--theme-control-text);
 }
 
 .onboarding-hint {
-  margin: 0;
+  margin: var(--space-1) 0 0;
+  color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
   font-size: 13px;
-  text-align: center;
-  color: color-mix(in srgb, var(--theme-main-text, #f2efeb) 45%, transparent);
+  line-height: 1.5;
 }
 
-.onboarding-link {
-  color: inherit;
-  text-decoration: underline;
-}
-
-.onboarding-link:hover {
-  color: var(--theme-main-text, #f2efeb);
-}
-
-.onboarding-actions {
-  display: flex;
-  justify-content: center;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
-.onboarding-form {
+.onboarding-form, .onboarding-form .field {
   display: grid;
-  gap: var(--space-3);
 }
 
-.onboarding-form .field {
-  display: grid;
-  gap: var(--space-1);
-  font-size: 13px;
-}
+.onboarding-form { --onboarding-field-gap: var(--space-3); gap: var(--onboarding-field-gap); }
+.onboarding-form .field { min-width: 0; gap: var(--space-1); font-size: 13px; }
+.onboarding-service-fields { display: grid; gap: var(--onboarding-field-gap); }
 
-.onboarding-form input {
+.onboarding-form :is(input, textarea) {
   width: 100%;
-  min-height: 34px;
+  min-height: var(--interaction-height);
   padding: 0 var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
-  caret-color: var(--theme-composer-text);
+  outline: none;
   font: inherit;
 }
 
-.onboarding-form :deep(.ui-select-trigger) {
-  min-height: 34px;
-  border: 1px solid color-mix(in srgb, var(--theme-control-text, #f2efeb) 12%, transparent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--theme-control-background, #343331) 70%, transparent);
-  color: var(--theme-control-text, #f2efeb);
-  font: inherit;
-}
-
-.onboarding-form input::placeholder {
-  color: color-mix(in srgb, var(--theme-composer-text) 45%, transparent);
-}
-
-.preset-summary {
-  display: grid;
-  gap: 2px;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--theme-main-border, rgba(255, 255, 255, 0.1));
-  border-radius: var(--radius-sm);
-  background: var(--theme-main-subtle-background, rgba(255, 255, 255, 0.028));
-  font-size: 13px;
-}
-
-.preset-summary span {
-  color: color-mix(in srgb, var(--theme-main-text, #f2efeb) 65%, transparent);
-}
-
-.onboarding-error {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--red, #f5555d) 40%, transparent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--red, #f5555d) 12%, transparent);
-  color: var(--red, #f5555d);
-  font-size: 13px;
-}
-
-.done-mark {
+.onboarding-links, .onboarding-actions {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  margin: 0 auto;
-  border-radius: 50%;
-  background: var(--theme-control-background, #343331);
-  color: var(--theme-control-text, #f2efeb);
-  font-size: 26px;
-}
-
-.done-summary {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--theme-main-border, rgba(255, 255, 255, 0.1));
-  border-radius: var(--radius);
-  background: var(--theme-main-soft-background, rgba(255, 255, 255, 0.045));
-  list-style: none;
-  font-size: 13px;
-}
-
-.done-summary li {
-  display: flex;
-  justify-content: space-between;
   gap: var(--space-3);
 }
 
-.done-summary li span {
-  color: color-mix(in srgb, var(--theme-main-text, #f2efeb) 65%, transparent);
-}
-
-.done-summary li strong {
-  font-weight: 600;
-  text-align: right;
-}
-
-.onboarding-footer {
-  display: flex;
-  align-items: center;
+.onboarding-links { font-size: 13px; }
+.onboarding-links a { color: inherit; text-decoration: underline; }
+.onboarding-actions {
   justify-content: space-between;
-  margin-top: var(--space-4);
+  flex-wrap: wrap;
   padding-top: var(--space-3);
-  border-top: 1px solid var(--theme-main-border, rgba(255, 255, 255, 0.1));
+  border-top: 1px solid var(--theme-main-border);
+}
+.onboarding-error { margin: 0; color: var(--red); font-size: 13px; overflow-wrap: anywhere; }
+
+/* 说明：(左单一入口，右用图标节点和白色控件表达配置路径。) */
+.onboarding-overlay--first {
+  padding: 0;
+  background: #101010;
 }
 
-.step-dots {
-  display: flex;
+.onboarding-card--first {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  box-shadow: none;
+  font-family: var(--font-sans);
+  --onboarding-white: #fff;
+  --onboarding-black: #101010;
+}
+
+.onboarding-card--first > div {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(24px, 5vw, 80px);
+}
+
+.onboarding-direct {
+  container: onboarding-direct / inline-size;
+  position: relative;
+  display: grid;
+  align-items: center;
+  background: var(--onboarding-white);
+  color: var(--onboarding-black);
+  --settings-control-solid: var(--onboarding-black);
+  --settings-control-text: var(--onboarding-white);
+}
+
+.onboarding-wordmark {
+  position: absolute;
+  inset: var(--space-6) auto auto clamp(24px, 5vw, 80px);
+  font-size: 20px;
+  font-weight: 760;
+  letter-spacing: -.045em;
+}
+
+.onboarding-language {
+  --settings-control-solid: var(--onboarding-white);
+  --settings-control-text: var(--onboarding-black);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  width: min(100%, 252px);
+  margin: var(--space-5) auto var(--space-3);
   gap: var(--space-2);
 }
 
-.step-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 24%, transparent);
-  transition: background 0.15s ease-out;
+.onboarding-language-label { display: flex; align-items: center; gap: var(--space-1); font-size: 12px; }
+.onboarding-language-label svg { flex: none; }
+.onboarding-language-label small { display: block; font-size: var(--type-xs); opacity: .72; }
+.onboarding-card--first .onboarding-language :deep(.ui-select-trigger) { min-height: var(--interaction-height); }
+.onboarding-language .onboarding-error { grid-column: 1 / -1; text-align: start; }
+
+.onboarding-direct-content {
+  align-self: safe center;
+  /* 说明：(入口图形、标题和按钮围绕白栏自身的中心对齐。) */
+  justify-self: center;
+  width: min(100%, 296px);
+  padding-block: calc(var(--space-6) + var(--space-4)) var(--space-3);
+  text-align: center;
 }
 
-.step-dot.active {
-  background: var(--theme-control-text, #f2efeb);
+.onboarding-entry-icon {
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  margin: 0 auto var(--space-6);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: var(--radius-xl);
 }
 
-.text-skip {
+.onboarding-direct h1 {
+  margin: 0;
+  font-size: clamp(31px, 5vw, 72px);
+  font-weight: 760;
+  letter-spacing: -.055em;
+  line-height: 1.05;
+}
+
+.onboarding-heading-en {
+  display: block;
+  margin-top: var(--space-2);
+  font-size: .49em;
+  font-weight: 650;
+  letter-spacing: -.025em;
+  line-height: 1.2;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+}
+
+.onboarding-direct-content > .btn {
+  width: min(100%, 252px);
+  white-space: normal;
+}
+@container onboarding-direct (max-width: 248px) {
+  .onboarding-language { grid-template-columns: minmax(0, 1fr); }
+  .onboarding-language-label { justify-content: center; }
+  .onboarding-language-label small { display: inline; margin-inline-start: 4px; }
+  .onboarding-direct-content > .btn.btn--primary { gap: 4px; padding-inline: 6px; }
+}
+
+.onboarding-card--first .btn--primary {
+  min-height: var(--interaction-height-lg);
+  gap: var(--space-3);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-sm);
+  font-weight: 680;
+}
+
+.onboarding-card--first .onboarding-setup {
+  display: grid;
+  align-items: start;
+  /* 说明：(字段增减和切换步骤时，步骤轨道与标题留在同一条水平线上。) */
+  /* 说明：(满宽按钮增重后，两步共用稍抬高的起点。) */
+  padding-block-start: clamp(var(--space-6), 21vh, 224px);
+  padding-block-end: var(--space-5);
+  background: var(--onboarding-black);
+  color: var(--onboarding-white);
+  --settings-control-solid: var(--onboarding-white);
+  --settings-control-text: var(--onboarding-black);
+  --settings-main-text: var(--onboarding-white);
+  --theme-main-text: var(--onboarding-white);
+  --theme-main-border: color-mix(in srgb, var(--onboarding-white) 18%, transparent);
+}
+
+.onboarding-setup-content { width: min(100%, 440px); margin-inline: auto; container-type: inline-size; }
+.onboarding-card--compact { grid-template-columns: minmax(0, 1fr); }
+.onboarding-card--compact .onboarding-setup {
+  padding-block-start: clamp(106px, 17vh, 152px);
+}
+.onboarding-card--compact .onboarding-setup-content { width: min(100%, 584px); }
+.onboarding-card--compact .onboarding-quick-start.btn {
+  --settings-control-solid: var(--onboarding-white);
+  --settings-control-text: var(--onboarding-black);
+  position: absolute;
+  z-index: 1;
+  inset: var(--space-4) auto auto clamp(24px, 5vw, 80px);
+  flex-direction: column;
+  width: calc(var(--space-6) * 2);
+  height: calc(var(--space-6) * 2);
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: 50%;
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: normal;
+}
+.onboarding-quick-start svg { flex: none; }
+.onboarding-card--first .onboarding-icon { display: none; }
+.onboarding-card--first .onboarding-header h2 { font-size: clamp(26px, 3.8vw, 46px); line-height: 1.1; letter-spacing: -.045em; }
+.onboarding-card--first .onboarding-hint { margin-top: var(--space-3); }
+.onboarding-card--first .onboarding-form { --onboarding-field-gap: var(--space-4); }
+.onboarding-card--first .field { gap: var(--space-2); }
+.onboarding-provider-choice--split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.onboarding-custom-service {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+}
+.onboarding-custom-service svg { flex: none; }
+.onboarding-alternate.btn {
+  min-height: var(--interaction-height-lg);
+  border: 1px solid var(--theme-main-border);
+  border-radius: var(--radius-sm);
+}
+@container (min-width: 360px) {
+  /* 说明：(两项短字段并排，地址和验证按钮保持同一整行宽度。) */
+  .onboarding-service-fields--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-3); }
+  .onboarding-service-fields--compact .onboarding-service-address { grid-column: 1 / -1; }
+}
+.onboarding-card--first .onboarding-form :is(input, textarea) {
+  min-height: var(--interaction-height-lg);
+  padding-inline: var(--space-3);
+  background: var(--onboarding-white);
+  color: var(--onboarding-black);
+}
+.onboarding-card--first :deep(.ui-select-trigger) {
+  min-height: var(--interaction-height-lg);
+  background: var(--onboarding-white);
+  color: var(--onboarding-black);
+}
+.onboarding-card--first .onboarding-actions .btn {
+  /* 说明：(底部按钮和上方表单共享两条对齐边。) */
+  position: relative;
+  width: 100%;
+  padding-inline: var(--space-6);
+}
+.onboarding-card--first .onboarding-actions .btn svg { position: absolute; right: var(--space-4); }
+
+.onboarding-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-6);
   padding: 0;
-  border: 0;
-  background: transparent;
-  color: color-mix(in srgb, var(--theme-main-text, #f2efeb) 45%, transparent);
-  font: inherit;
+  list-style: none;
+}
+
+.onboarding-steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: color-mix(in srgb, currentColor 65%, var(--onboarding-black));
   font-size: 13px;
-  cursor: pointer;
 }
 
-.text-skip:hover {
-  color: var(--theme-main-text, #f2efeb);
+.onboarding-steps li + li::before {
+  content: '';
+  width: clamp(12px, 6vw, 80px);
+  height: 1px;
+  margin-right: var(--space-1);
+  background: var(--theme-main-border);
 }
 
-/* 按钮配方（control area）：primary 填充跟随主题；quiet 透明 + alpha 悬停 */
-/* user:“把功能相近或者实际相似的样式和组件，统一成一套”+(引导向导的按钮改用全局 .btn 基件，
-   不再自带第二套几何与配色)。 */
-
-@media (prefers-reduced-motion: reduce) {
-  .onboarding-overlay,
-  .onboarding-card,
-  .step-dot {
-    animation: none;
-    transition: none;
-  }
+.onboarding-steps li > span {
+  display: grid;
+  place-items: center;
+  width: var(--interaction-height-lg);
+  height: var(--interaction-height-lg);
+  border: 1px solid var(--theme-main-border);
+  border-radius: var(--radius-sm);
 }
 
-@keyframes overlay-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
+.onboarding-steps li[aria-current],
+.onboarding-steps li.is-complete { color: var(--onboarding-white); }
+.onboarding-steps li[aria-current] > span { color: var(--onboarding-black); background: var(--onboarding-white); }
+.onboarding-card--first .onboarding-preference-hint { margin: 0; font-size: 12px; }
+.onboarding-card--first textarea { padding-block: var(--space-2); resize: vertical; }
+.onboarding-memory { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: 13px; }
 
-@keyframes card-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
+@media (max-width: 720px) {
+  .onboarding-card--first:not(.onboarding-card--compact) { grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); }
+  .onboarding-card--first > div { padding-inline: var(--space-4); }
+  .onboarding-wordmark, .onboarding-card--compact .onboarding-quick-start.btn { inset-inline-start: var(--space-4); }
+  .onboarding-entry-icon { width: 80px; height: 80px; }
+}
+@media (max-width: 560px) {
+  .onboarding-card--first:not(.onboarding-card--compact) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content max-content;
+    overflow-y: auto;
   }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+  .onboarding-card--first:not(.onboarding-card--compact) > div { overflow: visible; }
+  .onboarding-card--first .onboarding-setup { padding-block-start: var(--space-6); }
+  .onboarding-direct-content { padding-block: var(--space-6) 0; }
+  .onboarding-entry-icon { width: 60px; height: 60px; margin-bottom: var(--space-3); }
+  .onboarding-entry-icon svg { width: 36px; height: 36px; }
+  .onboarding-language { margin-top: var(--space-3); }
 }
 </style>

@@ -1,6 +1,6 @@
 """Owned service publications and effects, driven by the existing lifecycle.
 
-user:“宿主能力补齐和接口完善与文档更新”+(以插件启动为注册事务，成功后公开，失败/停用撤回，旧句柄不能进入新代际)。
+说明：(以插件启动为注册事务，成功后公开，失败/停用撤回，旧句柄不能进入新代际)。
 """
 
 from __future__ import annotations
@@ -132,9 +132,9 @@ class ServiceRef(Generic[T]):
                 scope.release()
 
     async def _checked_stream(self, stream):
-        # user:“复用原宿主权威”+(事件流每次读取及发布前复核调用者和原提供方，撤回后不发布旧事件)。
+        # 说明：(事件流每次读取及发布前复核调用者和原提供方，撤回后不发布旧事件)。
         try:
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(先建立清理边界，使首次读取前关闭也回收原生成器)。
+            # 说明：(先建立清理边界，使首次读取前关闭也回收原生成器)。
             yield None
             while True:
                 self.get()
@@ -151,11 +151,11 @@ class ServiceRef(Generic[T]):
         scopes = list(dict.fromkeys(s for s in (self._provider, self._requester) if s is not None))
         if not scopes:
             return await anext(stream)
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(请求方或受管提供方撤回时取消正在等待的读取并等其清理)。
+        # 说明：(请求方或受管提供方撤回时取消正在等待的读取并等其清理)。
         async def leased_pull():
             acquired = []
             try:
-                # user:“完成真实接口、参数/错误、作用域、取消/清理”+(正在执行的读取持有原代租约，停用等待提供方真实退出)。
+                # 说明：(正在执行的读取持有原代租约，停用等待提供方真实退出)。
                 for scope in scopes:
                     scope.acquire()
                     acquired.append(scope)

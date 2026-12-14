@@ -5,8 +5,8 @@ import { hydrateSnapshot } from '@/appServer/snapshot'
 import type { CoreAppSnapshot } from '@/appServer/protocol'
 import type { CoreMessage, CoreSubAgentRun } from '@/types'
 import type { LamToolsTransport } from '@/transport'
-import type { SplitTab } from './layout'
-// user:“多界面分屏”+(子代理绑定来源聊天，主屏切换后仍读来源记录，绝不匹配新聊天中的同名代理)。
+import type { SplitTab } from '@/workspace/types'
+// 说明：(子代理绑定来源聊天，主屏切换后仍读来源记录，绝不匹配新聊天中的同名代理)。
 export function useSplitAgent(props: { tab: SplitTab; visible: boolean; messages: CoreMessage[]; activeSessionId: string; transport: LamToolsTransport }) {
   const cached = shallowRef<CoreSubAgentRun>(), error = ref(''), loading = ref(false)
   const current = computed(() => props.tab.sessionId === props.activeSessionId)
@@ -20,7 +20,7 @@ export function useSplitAgent(props: { tab: SplitTab; visible: boolean; messages
   function stop() { clearTimeout(timer); abort?.abort(); generation++ }
   async function refresh() {
     stop()
-    // user:“审查分屏代码，并优化”+(切回来源聊天后旧的读取失败提示必须消失，不能盖住正在更新的实时过程)。
+    // 说明：(切回来源聊天后旧的读取失败提示必须消失，不能盖住正在更新的实时过程)。
     error.value = ''; loading.value = false
     if (props.tab.kind !== 'agent' || current.value || !props.visible || !props.tab.sessionId) return
     const token = generation; abort = new AbortController(); loading.value = true; error.value = ''

@@ -1,6 +1,6 @@
 """Install orchestration shared by every operation surface.
 
-user:“本地文件夹、压缩包、链接同一条流程”+下载校验、目录/zip 安装、
+说明：下载校验、目录/zip 安装、
 更新（保留 data）、依赖报告都在这里；plugin.system.* 与旧名别名只是壳。
 """
 
@@ -24,9 +24,12 @@ def download_archive(url: str, expected_sha256: str = "", *, fallback_url: str =
     handle, name = tempfile.mkstemp(prefix="lamtools-plugin-download-", suffix=".zip")
     os.close(handle)
     target = Path(name)
-    # user:“插件更新…自动通过网络拓展加速”+(完整传输重试与应用安装包共用实现，失败后不保留半包)。
+    # 说明：(完整传输重试与应用安装包共用实现，失败后不保留半包)。
+    # 说明：(插件包与安装包共用多连接与 EasyNet 路由)。
+    from lamtools_core.distribution import DEFAULT_CONNECTIONS
     download_file(url, target, expected_sha256=expected_sha256, max_bytes=256 * 1024 * 1024,
-                  headers={"Accept": "application/octet-stream"}, fallback_urls=(fallback_url,) if fallback_url else ())
+                  headers={"Accept": "application/octet-stream"}, fallback_urls=(fallback_url,) if fallback_url else (),
+                  connections=DEFAULT_CONNECTIONS)
     return target
 
 

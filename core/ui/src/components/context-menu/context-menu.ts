@@ -3,6 +3,12 @@ import { t } from '@/i18n/index.ts'
 import { copyText } from '@/helpers/clipboard.ts'
 import type { ContextMenuAnchor, ContextMenuEntry, ContextMenuAttributes, OpenContextMenuOptions } from '@/components/context-menu/types.ts'
 
+// 说明：
+// (菜单浮在网页之上时原生 webview 必须先让位；登记表只记「有几层浮层开着」，判定仍只有 browserVisibility 一份)。
+import { openOverlay } from '@/split/browserOverlays'
+
+let menuOverlayRelease: (() => void) | null = null
+
 export interface ContextMenuState {
   /** Changes for every open call, including replacement of an already open menu. */
   revision: number
@@ -388,7 +394,9 @@ function handleDocumentKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape' || event.key === 'Tab') closeContextMenu()
 }
 
-function handleDocumentScroll(): void {
+function handleDocumentScroll(event: Event): void {
+  // 说明：(菜单自身滚动不关闭菜单，页面滚动仍关闭浮层)。
+  if (isContextMenuElement(event.target)) return
   closeContextMenu()
 }
 
@@ -500,6 +508,9 @@ export function openContextMenu(options: OpenContextMenuOptions): void {
   contextMenuState.ownerId = options.ownerId
   contextMenuState.panelAttributes = options.panelAttributes
   contextMenuState.ariaLabel = options.ariaLabel || t('上下文菜单')
+  // 说明：(先登记再装监听：登记后下一次 bounds 同步就会把网页藏起来)。
+  menuOverlayRelease?.()
+  menuOverlayRelease = openOverlay('context-menu')
   installListeners()
 }
 
@@ -511,6 +522,9 @@ export function closeContextMenu(options: { restoreFocus?: boolean } = {}): void
   const callback = closeCallback
   restoreFocusTarget = null
   closeCallback = undefined
+  // 说明：(释放登记只说明「没有浮层了」，真正的恢复由调用方下一帧的 bounds 同步完成)。
+  menuOverlayRelease?.()
+  menuOverlayRelease = null
   contextMenuState.open = false
   contextMenuState.items = []
   contextMenuState.anchor = null

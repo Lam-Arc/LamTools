@@ -21,7 +21,7 @@ function dispatchPointer(target: EventTarget, type: string, clientX: number, poi
   target.dispatchEvent(event)
 }
 
-// user:“会话栏与主内容区，它们中间那条分界线需要可以拖拽滑移”+
+// 说明：
 // (分界线是会话栏与聊天区之间那条 3px 缝：拖它改会话栏宽度，松手后记住。)
 describe('sidebar divider resizing', () => {
   beforeEach(() => {

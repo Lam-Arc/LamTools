@@ -20,8 +20,7 @@ from lamtools_core.llm import ChatMessage
 from lamtools_core.tokens import estimate_message_tokens
 
 
-#: user:“本地估算数值直接改比现在的乘 2.5 倍，不要质疑 直接去做”
-#: +本地估算长期偏低，压缩测量统一乘 2.5；供应商 usage 锚点不受影响。
+#: 说明：: +本地估算长期偏低，压缩测量统一乘 2.5；供应商 usage 锚点不受影响。
 LOCAL_ESTIMATE_SCALE = 2.5
 DEFAULT_SUMMARY_OUTPUT_TOKENS = 4_096
 DEFAULT_SUMMARY_PROTOCOL_TOKENS = 1_024
@@ -238,14 +237,14 @@ MessageTokenEstimator = Callable[[list[ChatMessage]], int]
 
 
 def calibrated_tokens(tokens: int) -> int:
-    # user:“本地估算数值直接改比现在的乘 2.5 倍”+(所有预算检查只在原始估算边界乘一次)。
+    # 说明：(所有预算检查只在原始估算边界乘一次)。
     return ceil(max(0, int(tokens)) * LOCAL_ESTIMATE_SCALE)
 
 
 def context_measurement(
     metrics: dict[str, Any], *, model_id: str, estimate: Callable[[], int],
 ) -> TokenMeasurement:
-    # user:“主要是要保证优先使用真实 usage”+(允许一拍延迟，不与估算取最大值)。
+    # 说明：(允许一拍延迟，不与估算取最大值)。
     try:
         usage = int(metrics.get("context_usage_prompt_tokens") or 0)
     except (TypeError, ValueError):

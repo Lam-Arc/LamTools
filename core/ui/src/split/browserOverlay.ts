@@ -1,4 +1,4 @@
-// user:“审查分屏代码，并优化”+(只有真正盖住网页宿主的浮层才隐藏原生网页；常驻在设置页里的 listbox 不能让浏览器永久空白)。
+// 说明：(只有真正盖住网页宿主的浮层才隐藏原生网页；常驻在设置页里的 listbox 不能让浏览器永久空白)。
 export const HOST_OBSCURERS = '[aria-modal="true"], .right-sidebar-card, [role="listbox"]'
 
 /** Native webviews always paint above HTML: hide one only when a rendered overlay actually covers it. */

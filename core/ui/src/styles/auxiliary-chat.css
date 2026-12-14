@@ -1,4 +1,4 @@
-/* user:“更适配新的UI”+(辅助对话沿用分屏外框，内容不再叠加卡片；原文可展开，输入固定于窗格底部)。 */
+/* 说明：(辅助对话沿用分屏外框，内容不再叠加卡片；原文可展开，输入固定于窗格底部)。 */
 .auxiliary-chat { --text: var(--theme-main-text); display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; position: relative; color: var(--text); container: auxiliary-chat / size; }
 .auxiliary-toolbar { justify-content: space-between; }
 .auxiliary-caption { font-size: 12px; color: color-mix(in srgb, var(--text) 65%, transparent); white-space: nowrap; }
@@ -17,13 +17,13 @@
 .auxiliary-scroll-area { display: flex; flex: 1; min-height: 0; position: relative; }
 .auxiliary-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; gap: var(--space-3); text-align: center; font-size: 13px; color: color-mix(in srgb, var(--text) 65%, transparent); }
 .auxiliary-empty small { font-size: 11px; line-height: 1.6; }
-/* user:“辅助会话的输入栏样式与正常版一样就行”+(只负责窗格内尺寸，输入卡与控件样式由共享组件提供)。 */
+/* 说明：(只负责窗格内尺寸，输入卡与控件样式由共享组件提供)。 */
 .auxiliary-chat > .auxiliary-composer { flex: 0 0 auto; box-sizing: border-box; width: auto; margin: var(--space-2) var(--space-3) var(--space-3); }
 .auxiliary-chat .composer-root--embedded > .floating-composer { position: relative; inset: auto; width: 100%; transform: none; }
 .auxiliary-consider { color: color-mix(in srgb, var(--theme-composer-text) 65%, transparent); font-size: 11px; }
 .auxiliary-latest { position: absolute; display: inline-flex; align-items: center; gap: var(--space-1); right: var(--space-3); bottom: var(--space-2); box-shadow: var(--shadow-sm); }
 @container auxiliary-chat (max-width: 360px) { .auxiliary-consider { display: none; } }
-/* user:“多界面分屏”+(上下分屏同时按可用高度收紧原文和输入，避免输入区被挤出窗格)。 */
+/* 说明：(上下分屏同时按可用高度收紧原文和输入，避免输入区被挤出窗格)。 */
 @container auxiliary-chat (max-height: 360px) {
   .auxiliary-reference[open] { max-height: 25%; }
   .auxiliary-composer .cm-scroller { max-height: 64px !important; }

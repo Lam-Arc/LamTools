@@ -1,7 +1,7 @@
 /**
  * Pin 环全局快捷键：把"按下的物理键"翻译成 accelerator 字符串。
  *
- * user:“把桌面端 Pin 环的快捷键设置，从「手动输入字符串」改成「按下物理键录制」”
+ * 说明：
  * +(用户点一下录制、按一次组合键就完成绑定，不用记 Ctrl+Alt+Space 这种写法，
  * 也不会因为手写错键名导致热键悄悄注册不上。)
  *
@@ -124,7 +124,7 @@ export function translateKeyName(rawKey: string): string | null {
   if (!rawKey) return null
   const alias = NAMED_KEY_ALIASES[rawKey.toLowerCase()]
   if (alias) return alias
-  // user:“大小写归一”+(Shift+a 与 a 都记成 A，避免同一组合写出两种字符串。)
+  // 说明：(Shift+a 与 a 都记成 A，避免同一组合写出两种字符串。)
   if (/^[a-zA-Z]$/.test(rawKey)) return rawKey.toUpperCase()
   if (/^[0-9]$/.test(rawKey)) return rawKey
   const fn = /^[fF]([1-9]|1[0-9]|2[0-4])$/.exec(rawKey)
@@ -147,7 +147,7 @@ export function isDesktopRegistrableKey(keyName: string): boolean {
 /**
  * Sunday 自己已经占用的组合键：录到直接拒绝，不允许绑成 Ping 环热键。
  *
- * user:“Ctrl+K 是全局搜索，Ctrl+Alt+Shift+R 会清主题并重载页面，这两个组合请直接拒绝”
+ * 说明：
  * +(绑上去一次按键会同时触发搜索/重置和 Ping 环，用户会以为界面疯了。)
  */
 export const RESERVED_ACCELERATORS: readonly string[] = ['Ctrl+K', 'Ctrl+Alt+Shift+R']
@@ -214,7 +214,7 @@ export function hotkeyTokenLabel(token: string): string {
 /**
  * accelerator → 给人看的标签。
  *
- * user:“界面上显示可读标签，不要直接显示 accelerator 原文”+(配置里存 Ctrl+Alt+Space，
+ * 说明：(配置里存 Ctrl+Alt+Space，
  * 界面上显示 Ctrl + Alt + 空格，普通用户不需要看懂存储格式。)
  */
 export function formatHotkeyLabel(accelerator: string | null | undefined): string {

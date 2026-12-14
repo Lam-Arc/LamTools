@@ -1,9 +1,10 @@
 """Workflow admission, single-flight ownership and run lifecycle."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
+import os
 import uuid
 from collections.abc import Mapping
 from dataclasses import replace
@@ -91,12 +92,36 @@ async def run(
                 )
     workflow_revision = max(0, int(workflow.revision))
     workflow_digest = definition_digest(workflow.to_dict())
+    options = {"start_node": start_node, "single_node": single_node, "max_steps": max_steps}
+    internal_resume = prior_node_states is not None and all(value is None for value in options.values())
+
+    def claim_fingerprint(admission_options):
+        scoped_root = (execution_context.cwd if execution_context else "") or work_root or workflow.work_root or ""
+        canonical_root = os.path.normcase(os.path.abspath(scoped_root)) if scoped_root else ""
+
+        return _claim_request_fingerprint({
+            "workflow_id": workflow_identity,
+            "workflow_revision": workflow_revision,
+            "definition_digest": workflow_digest,
+            "thread_id": effective_thread_id,
+            "work_root": canonical_root,
+            "inputs": inputs or {},
+            "options": admission_options,
+        })
+
+    def claim_mismatch() -> WorkflowRunResult:
+        return WorkflowRunResult(
+            status="failed", error="运行标识已绑定不同输入、工作区或执行方式，未沿用旧结果",
+            run_id=effective_run_id, workflow_id=workflow_identity,
+            workflow_revision=workflow_revision, definition_digest=workflow_digest,
+        )
+
+    admission_fingerprint = claim_fingerprint(options)
     cached_terminal = runner._terminal_results.get(key)
-    if cached_terminal is not None and (
-        cached_terminal.workflow_id == workflow_identity
-        and cached_terminal.workflow_revision == workflow_revision
-        and cached_terminal.definition_digest == workflow_digest
-    ):
+    if cached_terminal is not None:
+        requested = claim_fingerprint(cached_terminal.admission_options) if internal_resume else admission_fingerprint
+        if not cached_terminal.admission_fingerprint or cached_terminal.admission_fingerprint != requested:
+            return claim_mismatch()
         runner._terminal_results.move_to_end(key)
         return WorkflowRunResult.from_dict(cached_terminal.to_dict())
     previous = runner._run_snapshots.get(key)
@@ -122,8 +147,23 @@ async def run(
                 workflow_revision=pinned_revision,
                 definition_digest=pinned_digest or workflow_digest,
             )
+    if runner.event_store is None and previous is not None and previous.admission_fingerprint:
+        if internal_resume:
+            options = previous.admission_options
+            admission_fingerprint = claim_fingerprint(options)
+        if previous.admission_fingerprint != admission_fingerprint:
+            return claim_mismatch()
     if runner.event_store is not None:
         journal_events = await runner.event_store.list(effective_run_id)
+        first_receipt = next((event for event in journal_events if event.kind == "run.started"), None)
+        if first_receipt is not None:
+            if internal_resume and isinstance(first_receipt.payload.get("admission_options"), dict):
+                options = first_receipt.payload["admission_options"]
+                admission_fingerprint = claim_fingerprint(options)
+            if first_receipt.payload.get("admission_fingerprint") != admission_fingerprint:
+                # A legacy receipt without an input witness is not safe to sell
+                # as the result of a later, possibly different request.
+                return claim_mismatch()
         if not _process_run_lock_held:
             process_key = (
                 _coordination_store_key(runner.event_store, runner.snapshot_store),
@@ -179,24 +219,17 @@ async def run(
                     _process_run_lock_held=True,
                     _durable_run_claim_held=True,
                 ),
-                request_fingerprint=_claim_request_fingerprint(
-                    {
-                        "workflow_id": workflow_identity,
-                        "workflow_revision": workflow_revision,
-                        "definition_digest": workflow_digest,
-                    }
-                ),
-                mismatch_result=lambda: WorkflowRunResult(
-                    status="failed",
-                    error="workflow definition changed since this run completed",
-                    run_id=effective_run_id,
-                    workflow_id=workflow_identity,
-                    workflow_revision=workflow_revision,
-                    definition_digest=workflow_digest,
-                ),
+                request_fingerprint=admission_fingerprint,
+                mismatch_result=claim_mismatch,
             )
         if journal_events:
             started = next((event for event in journal_events if event.kind == "run.started"), None)
+            if started is None or started.payload.get("thread_id") != effective_thread_id:
+                return WorkflowRunResult(
+                    status="failed", error="旧执行没有可确认的会话归属，未读取结果或重复执行",
+                    run_id=effective_run_id, workflow_id=workflow_identity,
+                    workflow_revision=workflow_revision, definition_digest=workflow_digest,
+                )
             if started is not None and (
                 (started.workflow_id and started.workflow_id != workflow_identity)
                 or started.workflow_revision != workflow_revision
@@ -238,6 +271,60 @@ async def run(
                     workflow_revision=workflow_revision,
                     definition_digest=workflow_digest,
                 )
+        if journal_events and previous is not None:
+            from .runner_graph import _default_output_port
+
+            latest_attempts = {}
+            for event in journal_events:
+                if event.node_id and event.attempt_id and event.kind.startswith("attempt."):
+                    latest_attempts[event.node_id] = event
+            workflow_nodes = {node.id: node for node in workflow.nodes}
+            repaired = {}
+            settled = {}
+            blocked = []
+            for node_id, event in latest_attempts.items():
+                state = previous.node_states.get(node_id)
+                if state is not None and state.attempt_id == event.attempt_id and state.status in {"done", "error", "skipped", "cancelled"}:
+                    settled[node_id] = state
+                    continue
+                outputs = event.payload.get("outputs")
+                if (
+                    event.kind == "attempt.completed" and isinstance(outputs, dict)
+                    and state is not None and state.attempt_id == event.attempt_id and node_id in workflow_nodes
+                    and all(isinstance(port, str) and port for port in outputs)
+                ):
+                    updated = WorkflowNodeState.from_dict(state.to_dict(), node_id=node_id)
+                    updated.status = "done"
+                    updated.error = ""
+                    default = _default_output_port(workflow_nodes[node_id])
+                    updated.output = outputs.get(default, next(iter(outputs.values()), None))
+                    updated.finished_at = runner.clock()
+                    repaired[node_id] = (updated, outputs)
+                else:
+                    blocked.append(node_id)
+            if blocked:
+                return WorkflowRunResult(
+                    status="failed", node_states=previous.node_states, values=previous.values,
+                    error="上一次节点执行结果待核对，未重复执行：" + ", ".join(sorted(blocked)),
+                    run_id=effective_run_id, workflow_id=workflow_identity,
+                    workflow_revision=workflow_revision, definition_digest=workflow_digest,
+                )
+            if repaired or (settled and (prior_values is not None or prior_node_states is not None)):
+                prior_values = dict(previous.values if prior_values is None else prior_values)
+                prior_node_states = {
+                    node_id: WorkflowNodeState.from_dict(state.to_dict(), node_id=node_id)
+                    for node_id, state in (previous.node_states if prior_node_states is None else prior_node_states).items()
+                }
+                for node_id, state in settled.items():
+                    prior_node_states[node_id] = WorkflowNodeState.from_dict(state.to_dict(), node_id=node_id)
+                    for value_key, value in previous.values.items():
+                        if value_key.startswith(f"{node_id}."):
+                            prior_values[value_key] = value
+                for node_id, (state, outputs) in repaired.items():
+                    prior_node_states[node_id] = state
+                    for port, value in outputs.items():
+                        prior_values[f"{node_id}.{port}"] = value
+
     if previous is not None and previous.status == "paused":
         if prior_values is None:
             prior_values = dict(previous.values)
@@ -352,7 +439,10 @@ async def run(
                 kind="run.started",
                 workflow_id=workflow_identity,
                 workflow_revision=workflow_revision,
-                payload={"definition_digest": workflow_digest, "thread_id": effective_thread_id},
+                payload={
+                    "definition_digest": workflow_digest, "thread_id": effective_thread_id,
+                    "admission_fingerprint": admission_fingerprint, "admission_options": options,
+                },
             )
         )
         result = await runner._run_impl(
@@ -386,6 +476,8 @@ async def run(
         result.workflow_id = workflow_identity
         result.workflow_revision = workflow_revision
         result.definition_digest = workflow_digest
+        result.admission_fingerprint = admission_fingerprint
+        result.admission_options = dict(options)
         result.started_at = previous.started_at if previous and previous.started_at else started_at
         result.finished_at = None if result.status == "paused" else runner.clock()
         await runner._append_durable_event(
@@ -428,6 +520,8 @@ async def run(
     except asyncio.CancelledError:
         if _pause_requested(execution_context):
             result = runner._paused_result(key)
+            result.admission_fingerprint = admission_fingerprint
+            result.admission_options = dict(options)
             result.started_at = previous.started_at if previous and previous.started_at else started_at
             result.finished_at = None
             runner._run_snapshots[key] = WorkflowRunResult.from_dict(result.to_dict())
@@ -442,6 +536,8 @@ async def run(
                 )
             return result
         result = runner._cancelled_result(key)
+        result.admission_fingerprint = admission_fingerprint
+        result.admission_options = dict(options)
         result.started_at = previous.started_at if previous and previous.started_at else started_at
         result.finished_at = runner.clock()
         runner._run_snapshots.pop(key, None)
@@ -457,7 +553,8 @@ async def run(
             node_states=dict(active.node_states) if active else {},
             values=dict(active.values) if active else {},
             workflow_id=workflow_identity, workflow_revision=workflow_revision,
-            definition_digest=workflow_digest,
+            definition_digest=workflow_digest, admission_fingerprint=admission_fingerprint,
+            admission_options=dict(options),
         )
         if runner.event_store is not None:
             try:

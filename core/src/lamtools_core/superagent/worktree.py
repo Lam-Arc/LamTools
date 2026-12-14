@@ -1,6 +1,6 @@
 """独立工作树：每个 Ticket 一个 worktree + 一条分支，互不覆盖。
 
-user:“独立 Worktree”“两张 Ticket 同时修改同一代码仓库不同分支时，worktree 不交叉”
+说明：“两张 Ticket 同时修改同一代码仓库不同分支时，worktree 不交叉”
 +(所以这里不允许复用同一个目录：ticket 号进分支名和目录名，创建失败要能回滚)。
 """
 
@@ -21,6 +21,10 @@ class WorktreeError(RuntimeError):
 
 def _run_git(args: list[str], *, cwd: Path, timeout: float = 60.0) -> subprocess.CompletedProcess:
     try:
+        # 说明：(建 worktree 的 git 也不许弹窗；
+        # 结果仍从管道取，输出解析不变)。
+        from lamtools_core.win_spawn import hidden_kwargs
+
         return subprocess.run(
             ["git", *args],
             cwd=str(cwd),
@@ -28,6 +32,7 @@ def _run_git(args: list[str], *, cwd: Path, timeout: float = 60.0) -> subprocess
             text=True,
             timeout=timeout,
             check=False,
+            **hidden_kwargs(),
         )
     except FileNotFoundError as exc:  # git 没装
         raise WorktreeError("git is not available on this machine") from exc

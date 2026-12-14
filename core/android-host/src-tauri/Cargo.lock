@@ -2091,8 +2091,6 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 [[package]]
 name = "iroh"
 version = "1.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3689cab508af9bcef7816c1201b403595ec6aa20e7d15e1f9683bb4be4a5b17"
 dependencies = [
  "backon",
  "blake3",
@@ -2974,8 +2972,6 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 [[package]]
 name = "noq"
 version = "1.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6249a065adc1edbc1704a95436f38dd60476064dbc3b7c47cf279e02d1590eb5"
 dependencies = [
  "bytes",
  "cfg_aliases",
@@ -4730,15 +4726,18 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sunday-android-host"
-version = "0.1.0"
+version = "0.1.6"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "flate2",
  "futures-util",
  "jni 0.21.1",
  "reqwest 0.12.28",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sunday-p2p",
  "tar",
  "tauri",
@@ -4758,11 +4757,24 @@ dependencies = [
  "image",
  "iroh",
  "qrcode",
+ "reqwest 0.13.5",
  "rqrr",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
+ "sunday-p2p-status",
  "tokio",
  "tokio-tungstenite",
+ "windows",
+]
+
+[[package]]
+name = "sunday-p2p-status"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

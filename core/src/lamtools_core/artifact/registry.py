@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .provenance import compact_provenance, list_view_provenance
+
 WORKSPACE_PREFIX = "workspace://"
 ATTACHMENT_PREFIX = "attachment://"
 
@@ -72,13 +74,30 @@ class ArtifactRecord:
     # 资料库的用户状态与列表展示需要的最小字段。
     favorite: bool = False
     folder: str = ""
-    # user:“让库能打 tag 和评分”+(检索键与质量评价，和收藏各自独立)。
+    # 说明：(检索键与质量评价，和收藏各自独立)。
     tags: list[str] = field(default_factory=list)
     rating: int = 0
+    # 说明：“用完没有痕迹”+(用法跟着素材走；取用痕迹单独记，不另存一张表)。
+    usage: dict[str, str] = field(default_factory=dict)
+    usage_count: int = 0
+    last_used_at: str = ""
+    used_in: list[dict[str, str]] = field(default_factory=list)
     updated_at: str = ""
 
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    def to_dict(self, *, list_view: bool = False) -> dict[str, Any]:
+        """Serialize the record.
+
+        ``list_view`` compacts provenance for list replies: legacy rows still
+        carry inline image data URLs that were copied before the write side
+        started compacting, and a 4.7 k-entry library then produced a 24 MB
+        ``artifact.list`` message — past the 4 MiB app-server cap.  Callers that
+        need the stored provenance verbatim (single-record reads) keep the
+        default.
+        """
+        data = asdict(self)
+        if list_view:
+            data["provenance"] = list_view_provenance(data.get("provenance"))
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ArtifactRecord":
@@ -107,6 +126,18 @@ class ArtifactRecord:
             availability=str(data.get("availability") or "available"),
             tags=[str(item) for item in data.get("tags") or []],
             rating=int(data.get("rating") or 0),
+            usage={
+                str(key): str(value)
+                for key, value in (data.get("usage") if isinstance(data.get("usage"), dict) else {}).items()
+                if str(value).strip()
+            },
+            usage_count=int(data.get("usage_count") or 0),
+            last_used_at=str(data.get("last_used_at") or ""),
+            used_in=[
+                {"at": str(item.get("at") or ""), "where": str(item.get("where") or "")}
+                for item in (data.get("used_in") or [])
+                if isinstance(item, dict) and str(item.get("where") or "").strip()
+            ],
         )
 
 

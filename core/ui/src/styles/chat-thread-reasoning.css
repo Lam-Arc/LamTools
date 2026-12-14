@@ -1,4 +1,4 @@
-/* user:“还有大文件拆分”+(从 ChatThread.vue 的全局样式块拆出：推理面板与差异块；
+/* 说明：(从 ChatThread.vue 的全局样式块拆出：推理面板与差异块；
    六个文件按原顺序由组件的 <style src> 引入，全局作用域与层叠顺序保持不变)。 */
 /* ── Reasoning collapsible panel ── */
 .process-step--reasoning {
@@ -20,10 +20,7 @@
   align-items: center;
   gap: 8px;
   background: transparent;
-  border: none;
-  border-radius: 0;
   padding: 2px 6px 2px 0;
-  cursor: pointer;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 74%, transparent);
   font: inherit;
   text-align: left;
@@ -216,14 +213,14 @@
 .wrap-toggle {
   flex: 0 0 auto;
   margin-left: auto;
-  border: 0;
-  border-radius: 0;
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 68%, transparent);
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.2;
   padding: 2px 0 2px 6px;
+  border: 0;
+  border-radius: 0;
   cursor: pointer;
 }
 .wrap-toggle:hover {

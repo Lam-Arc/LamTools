@@ -1,5 +1,5 @@
 <template>
-  <!-- user:“左侧栏可以添加图标注册一个项”+插件贡献注册成底部图标项，点击
+  <!-- 说明：插件贡献注册成底部图标项，点击
        在 dock 上方展开面板渲染块与动作；图标行超宽横向滚动，面板限高纵向
        滚动，数量再多也不撑破抽屉。 -->
   <div v-if="items.length" class="left-plugin-dock" data-left-plugin-dock>
@@ -107,13 +107,10 @@ function initial(plugin: string): string {
   flex: 0 0 auto;
   width: 30px;
   height: 30px;
-  border: 0;
-  border-radius: var(--radius);
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 13px;
   font-weight: 600;
-  cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 

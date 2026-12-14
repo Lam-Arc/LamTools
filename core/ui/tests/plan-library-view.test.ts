@@ -15,6 +15,12 @@ const entry = (overrides: Partial<CorePlanLibraryEntry> = {}): CorePlanLibraryEn
   folder: '',
   title: '导出显示进度',
   status: 'draft',
+  design_status: 'draft',
+  impl_status: 'none',
+  type: '',
+  type_label: '未分类',
+  topic: '',
+  related: [],
   summary: '导出长报告时让用户看见进度',
   favorite: false,
   size: 120,
@@ -82,7 +88,7 @@ describe('PlanLibraryView', () => {
     expect(cards).toHaveLength(1)
     expect(cards[0].text()).toContain('导出显示进度')
     expect(cards[0].text()).toContain('导出长报告时让用户看见进度')
-    expect(cards[0].text()).toContain('草稿')
+    expect(cards[0].text()).toContain('草案')
 
     await cards[0].trigger('click')
     await settled()
@@ -122,7 +128,7 @@ describe('PlanLibraryView', () => {
 
     await wrapper.findAll('[data-library-view-toggle] button')[1].trigger('click')
     expect(root.find('.library-row').exists()).toBe(true)
-    expect(wrapper.get('.library-row .library-status').text()).toBe('草稿')
+    expect(wrapper.get('.library-row .library-status').text()).toBe('草案')
 
     wrapper.unmount()
   })
@@ -157,7 +163,7 @@ describe('PlanLibraryView', () => {
     const start = wrapper.get('[data-library-start]')
     expect(start.attributes('disabled')).toBeUndefined()
     await start.trigger('click')
-    expect(wrapper.emitted('start-plan')?.[0]?.[0]).toMatchObject({ path: '方案/导出显示进度.md' })
+    expect(wrapper.emitted('start-plan')?.[0]?.[0]).toMatchObject({ entry: { path: '方案/导出显示进度.md' }, sourceProjectId: 'proj-1' })
 
     pressEscape()
     await settled()
@@ -177,10 +183,10 @@ describe('PlanLibraryView', () => {
 
     const remove = wrapper.get('[data-library-delete]')
     await remove.trigger('click')
-    expect(remove.attributes('data-library-delete')).toBe('confirm')
+    expect(wrapper.find('[data-library-confirm-delete]').exists()).toBe(true)
     expect(client.deletePlanLibraryFile).not.toHaveBeenCalled()
 
-    await remove.trigger('click')
+    await wrapper.get('[data-library-confirm-delete]').trigger('click')
     await settled()
     expect(client.deletePlanLibraryFile).toHaveBeenCalledWith('proj-1', '方案/导出显示进度.md')
     expect(client.listPlanLibrary).toHaveBeenCalledTimes(2)
@@ -275,7 +281,7 @@ describe('PlanLibraryView', () => {
     await input.setValue('新的迭代方案')
     await wrapper.get('[data-library-dialog-submit]').trigger('click')
     await settled()
-    expect(client.createPlanLibraryFile).toHaveBeenCalledWith('proj-1', '新的迭代方案', '')
+    expect(client.createPlanLibraryFile).toHaveBeenCalledWith('proj-1', '新的迭代方案', '', '', '')
     expect(wrapper.find('[data-library-reader]').exists()).toBe(true)
     wrapper.unmount()
   })
@@ -422,4 +428,60 @@ describe('PlanLibraryView', () => {
     expect(empty.text()).toContain('创建文件夹，整理库中的方案。')
     wrapper.unmount()
   })
+  it('搜索没命中时说没有匹配并给一键清除，而不是说库是空的', async () => {
+    const client = fakeClient()
+    const wrapper = mount(PlanLibraryView, { props: { client, projectId: 'proj-1' } })
+    await settled()
+
+    await wrapper.get('[data-library-search]').setValue('zzz')
+    await settled()
+
+    expect(wrapper.get('[data-library-no-results]').text()).toContain('没有匹配的文件')
+    expect(wrapper.find('[data-library-empty]').exists()).toBe(false)
+
+    await wrapper.get('[data-library-clear-filters]').trigger('click')
+    await settled()
+    expect((wrapper.get('[data-library-search]').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.findAll('[data-library-entry]')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('文件夹页签里输入关键词直接给文件结果', async () => {
+    const client = fakeClient()
+    const wrapper = mount(PlanLibraryView, { props: { client, projectId: 'proj-1' } })
+    await settled()
+    await tabButton(wrapper, 'folders').trigger('click')
+    await settled()
+    expect(wrapper.findAll('[data-library-folder]')).toHaveLength(1)
+
+    await wrapper.get('[data-library-search]').setValue('导出')
+    await settled()
+    expect(wrapper.findAll('[data-library-folder]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-library-entry]')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('在文件夹里搜不到时，不再说这个文件夹还是空的', async () => {
+    const client = fakeClient({
+      listPlanLibrary: vi.fn(async () => ({
+        dir: '方案',
+        entries: [entry({ name: '归档方案.md', path: '方案/归档/归档方案.md', folder: '归档', title: '归档方案' })],
+        folders: [folder()],
+      })),
+    } as never)
+    const wrapper = mount(PlanLibraryView, { props: { client, projectId: 'proj-1' } })
+    await settled()
+    await tabButton(wrapper, 'folders').trigger('click')
+    await settled()
+    await wrapper.get('[data-library-folder="归档"]').trigger('click')
+    await settled()
+    expect(wrapper.findAll('[data-library-entry]')).toHaveLength(1)
+
+    await wrapper.get('[data-library-search]').setValue('zzz')
+    await settled()
+    expect(wrapper.find('[data-library-no-results]').exists()).toBe(true)
+    expect(wrapper.find('[data-folder-empty]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
 })

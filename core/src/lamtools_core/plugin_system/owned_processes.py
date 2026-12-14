@@ -1,4 +1,4 @@
-"""user:“继续，把 2 阶段都做完”+(原生进程由插件启动代拥有，真实 Windows Job 回收后才报告范围已退出)。"""
+"""说明：(原生进程由插件启动代拥有，真实 Windows Job 回收后才报告范围已退出)。"""
 from __future__ import annotations
 
 import asyncio
@@ -48,7 +48,7 @@ async def _join(task):
 class OwnedProcess:
     def __init__(self, scope, argv, cwd, env, timeout, limit, *, stdin_enabled=False):
         self._scope, self._argv, self._cwd, self._env = scope, argv, cwd, env
-        # user:“给我把 2 阶段做完，前端除外”+(交互输入仍归同一Windows Job，写入期限到达先回收进程再返回)。
+        # 说明：(交互输入仍归同一Windows Job，写入期限到达先回收进程再返回)。
         self._stdin_enabled, self._stdin_lock = stdin_enabled, asyncio.Lock()
         self._timeout, self._limit = timeout, limit
         self._stop = threading.Event()

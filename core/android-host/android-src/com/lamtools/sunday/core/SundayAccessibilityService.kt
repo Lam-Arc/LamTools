@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 /**
  * 安卓设备控制：读屏与手势。
  *
- * user:“加，安卓控制，上模拟器里把它跑通”+(让 Sunday 自己看手机界面、点按、滑动、输入、
+ * 说明：(让 Sunday 自己看手机界面、点按、滑动、输入、
  * 返回桌面、打开应用。读屏和手势都走系统的无障碍服务，不 root、不 adb)。
  *
  * 它只负责「看」和「做」，不认识对话、审批或模型；所有动作由 [DeviceControlBridge] 转成
@@ -139,7 +139,7 @@ class SundayAccessibilityService : AccessibilityService() {
     val action = json.optString("action")
     return when (action) {
       "snapshot" -> snapshotJson(json.optInt("max_nodes", 80))
-      // user:“读取能力加上”+(让模型自己看屏幕，而不是我们替它写识别；截图只做缩放与压缩)。
+      // 说明：(让模型自己看屏幕，而不是我们替它写识别；截图只做缩放与压缩)。
       "screenshot" -> screenshotJson(json.optInt("max_width", 900))
       "status" -> okJson(JSONObject().put("connected", true))
       "tap" -> tap(json.optInt("x"), json.optInt("y"), 0)
@@ -176,7 +176,7 @@ class SundayAccessibilityService : AccessibilityService() {
     val node = resolve(ref) ?: return errorJson("找不到这个元素：$ref")
     val bounds = Rect()
     node.getBoundsInScreen(bounds)
-    // user:“加，安卓控制，上模拟器里把它跑通”+(WebView 里的输入框在 performAction(CLICK)
+    // 说明：(WebView 里的输入框在 performAction(CLICK)
     // 时会抛异常（length=1; index=1），以前一次异常就把整个 tap_node 变成失败；这里按
     // 「系统动作不行就点中心」处理，不让一个实现细节挡住点击)。
     val clicked = try {
@@ -195,7 +195,7 @@ class SundayAccessibilityService : AccessibilityService() {
 
   private fun setText(ref: String, text: String): String {
     val node = resolve(ref) ?: return errorJson("找不到这个元素：$ref")
-    // user:“加，安卓控制，上模拟器里把它跑通”+(WebView 的输入框对 ACTION_SET_TEXT 也会抛
+    // 说明：(WebView 的输入框对 ACTION_SET_TEXT 也会抛
     // 异常；一次异常不该让「写文本」这件事变成永远失败，先试系统动作，再退到聚焦后重试)。
     val args = Bundle().apply {
       putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
@@ -269,7 +269,7 @@ class SundayAccessibilityService : AccessibilityService() {
   /**
    * 截一张屏幕，缩到指定宽度后压成 JPEG。
    *
-   * user:“读取能力加上”+(给模型一张图，让它自己看拼图、看图片验证码、看界面画得对不对；
+   * 说明：(给模型一张图，让它自己看拼图、看图片验证码、看界面画得对不对；
    * 这一层只负责取图，不做任何识别)。
    */
   private fun screenshotJson(maxWidth: Int): String {

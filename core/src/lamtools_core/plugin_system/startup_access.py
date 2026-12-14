@@ -1,4 +1,4 @@
-"""user:“每一个地方 sunday 都有等价或者近似接口”+(无界面启动值由原CLI注入，只读且随插件启动代撤回)。"""
+"""说明：(无界面启动值由原CLI注入，只读且随插件启动代撤回)。"""
 from dataclasses import asdict, dataclass
 
 

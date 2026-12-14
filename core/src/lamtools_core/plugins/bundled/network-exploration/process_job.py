@@ -1,4 +1,4 @@
-"""user:“实现这个插件，也正好实验我们的新插件架构”+(宿主异常退出时，Windows 同时结束控制器及其内核子进程)。"""
+"""说明：(宿主异常退出时，Windows 同时结束控制器及其内核子进程)。"""
 import ctypes
 from ctypes import wintypes
 

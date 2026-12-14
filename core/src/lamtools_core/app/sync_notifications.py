@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 
 async def publish_committed_changes(journal: Any, publisher: Any, change_ids: list[str]) -> None:
-    # user:“失败点是读取 sync 变更”+(提交后的通知失败不能把成功写入变成失败；变更保留供游标补拉)。
+    # 说明：(提交后的通知失败不能把成功写入变成失败；变更保留供游标补拉)。
     if journal is None or publisher is None:
         return
     for change_id in change_ids:

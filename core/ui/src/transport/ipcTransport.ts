@@ -202,7 +202,7 @@ function decodeBase64(text: string): Uint8Array {
 }
 
 /**
- * user:“手机版发一条消息之后它不会回我……等一段时间把软件退出再重进才行”+
+ * 说明：
  * (宿主转发的是核心 WebSocket 的整帧 `{ method, params }`。直连通道把 `params`
  * 拆出来交给界面，这里必须做同一件事：整帧塞进 `params` 时事件里没有 thread_id、
  * seq 和 payload，投影会把每条直播事件都当成无关数据丢掉，只有重启后 HTTP 拉

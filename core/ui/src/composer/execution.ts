@@ -11,7 +11,7 @@ export const CORE_PERMISSION_PRESET_LABELS: Record<CorePermissionPreset, string>
   get full_access() { return t('完全访问') },
 }
 
-// user:“工具权限是改成 123 级”+(输入框与设置页共用操作免问线说明)。
+// 说明：(输入框与设置页共用操作免问线说明)。
 export const CORE_PERMISSION_PRESET_DESCRIPTIONS: Record<CorePermissionPreset, string> = {
   get ask() { return t("自动放行 1 级操作，2、3 级操作请求批准") },
   get auto() { return t("自动放行到 2 级，3 级操作仍请求批准") },
@@ -151,7 +151,7 @@ export function coreModelSelectOptions<TModel extends CoreExecutionModelSource, 
     fallbackProviderLabel?: string
   },
 ): CoreSelectOption[] {
-  // user:“能不能启停模型？”+(停用的模型只从可选列表下线，仍保留在目录里可再启用。)
+  // 说明：(停用的模型只从可选列表下线，仍保留在目录里可再启用。)
   const usableModels = params.models.filter(model => (model as { enabled?: boolean }).enabled !== false)
   const modelsByProvider = new Map<string, TModel[]>()
   for (const model of usableModels) {

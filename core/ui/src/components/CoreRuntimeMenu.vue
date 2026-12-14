@@ -1,6 +1,7 @@
 <template>
   <div ref="root" class="core-runtime-menu" data-core-runtime-menu>
     <button
+      ref="trigger"
       class="core-runtime-menu__trigger"
       type="button"
       :disabled="disabled"
@@ -9,16 +10,19 @@
       :aria-label="ariaLabel"
       @click="toggle"
     >
-      <span class="core-runtime-menu__mode">{{ activeModeLabel }}</span>
-      <span class="core-runtime-menu__separator" aria-hidden="true">·</span>
+      <template v-if="!hideMode">
+        <span class="core-runtime-menu__mode">{{ activeModeLabel }}</span>
+        <span class="core-runtime-menu__separator" aria-hidden="true">·</span>
+      </template>
       <span class="core-runtime-menu__permission">{{ permissionLabel }}</span>
       <ChevronDown class="core-runtime-menu__chevron" :size="14" :stroke-width="2" aria-hidden="true" />
       <ShieldCheck class="core-runtime-menu__compact-icon" :size="16" :stroke-width="2" aria-hidden="true" />
     </button>
 
-    <div v-if="open" class="core-runtime-menu__panel" :style="viewportStyle" role="menu">
+    <div v-if="open" class="core-runtime-menu__panel" :style="viewportStyle" role="menu" @keydown="onMenuKeydown">
       <section ref="parameterCard" class="core-runtime-menu__card core-runtime-menu__card--parameters" :aria-label="t('运行模式与权限参数')">
         <button
+          v-if="!hideMode"
           class="core-runtime-menu__option core-runtime-menu__parameter"
           type="button"
           role="menuitem"
@@ -75,7 +79,7 @@
           <span>{{ option.label }}</span>
           <span v-if="option.value === activeMode" class="core-runtime-menu__check" aria-hidden="true">✓</span>
         </button>
-        <div v-if="modeOptions.length === 0" class="core-runtime-menu__empty">{{ t("当前模式由插件提供") }}</div>
+        <div v-if="modeOptions.length === 0" class="core-runtime-menu__empty"><SundayStatus kind="empty">{{ t("当前模式由插件提供") }}</SundayStatus></div>
       </section>
 
       <section
@@ -112,9 +116,11 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import { focusMenuItems } from '@/composables/focusMenuItems'
 import { t } from '@/i18n/index.ts'
 
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-vue-next'
 import {
   CORE_PERMISSION_PRESET_DESCRIPTIONS,
@@ -132,9 +138,12 @@ const props = withDefaults(defineProps<{
   modeOptions?: CoreSelectOption[]
   permissionPreset: CorePermissionPreset | string
   disabled?: boolean
+  /** 模式在建会话时定下，输入框旁不再提供切换。 */
+  hideMode?: boolean
 }>(), {
   modeOptions: () => [],
   disabled: false,
+  hideMode: false,
 })
 
 const emit = defineEmits<{
@@ -146,6 +155,7 @@ const open = ref(false)
 const activeSection = ref<'mode' | 'permission' | null>(null)
 const submenuSide = ref<'left' | 'right'>('right')
 const root = ref<HTMLElement | null>(null)
+const trigger = ref<HTMLButtonElement | null>(null)
 const parameterCard = ref<HTMLElement | null>(null)
 const submenuCard = ref<HTMLElement | null>(null)
 const { animatePrimaryCard, animateSubmenuCard, cancel } = useComposerMenuMotion(root)
@@ -171,7 +181,11 @@ const permissionLabel = computed(() => (
   CORE_PERMISSION_PRESET_LABELS[normalizeCorePermissionPreset(props.permissionPreset)]
 ))
 
-const ariaLabel = computed(() => t("运行模式与权限：{0} · {1}", { 0: activeModeLabel.value, 1: permissionLabel.value }))
+const ariaLabel = computed(() => (
+  props.hideMode
+    ? t("权限审批：{0}", { 0: permissionLabel.value })
+    : t("运行模式与权限：{0} · {1}", { 0: activeModeLabel.value, 1: permissionLabel.value })
+))
 
 function toggle(): void {
   if (props.disabled) return
@@ -182,7 +196,13 @@ function toggle(): void {
     return
   }
   updateViewportPosition()
-  void nextTick(() => animatePrimaryCard(parameterCard.value, ':scope > .core-runtime-menu__option'))
+  void nextTick(() => {
+    if (!open.value || props.disabled) return
+    animatePrimaryCard(parameterCard.value, ':scope > .core-runtime-menu__option', () => {
+      if (open.value && !props.disabled && document.activeElement === trigger.value)
+        parameterCard.value?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true })
+    })
+  })
 }
 
 function activateSection(section: 'mode' | 'permission'): void {
@@ -213,21 +233,54 @@ function updateSubmenuSide(): void {
   else submenuSide.value = roomRight >= roomLeft ? 'right' : 'left'
 }
 
-function close(): void {
+function close(returnFocus = false): void {
   cancel()
   open.value = false
   activeSection.value = null
+  if (returnFocus && !props.disabled) trigger.value?.focus({ preventScroll: true })
 }
 
+// 说明：(运行时禁用后立即关闭菜单，不能继续修改权限或模式)。
+watch(() => props.disabled, value => { if (value) close() }, { flush: 'sync' })
+
 function selectMode(option: CoreSelectOption): void {
-  if (option.disabled) return
+  if (props.disabled || option.disabled) return
   emit('update:activeMode', option.value)
-  close()
+  close(true)
 }
 
 function selectPermission(value: string): void {
+  if (props.disabled) return
   emit('update:permissionPreset', normalizeCorePermissionPreset(value))
-  close()
+  close(true)
+}
+
+// 说明：(两级菜单支持方向键、首尾跳转和返回上一级)。
+function onMenuKeydown(event: KeyboardEvent): void {
+  const target = event.target as HTMLElement
+  const inSubmenu = !!target.closest('[data-runtime-submenu]')
+  if (!inSubmenu && ['ArrowRight', 'Enter', ' '].includes(event.key)) {
+    const section = target.getAttribute('data-runtime-section') as 'mode' | 'permission' | null
+    if (!section) return
+    event.preventDefault()
+    activateSection(section)
+    void nextTick(() => {
+      const focusOption = () => {
+        if (!open.value || props.disabled || activeSection.value !== section || document.activeElement !== target) return
+        const options = submenuCard.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+        ;(submenuCard.value?.querySelector<HTMLButtonElement>('button[aria-checked="true"]:not(:disabled)') || options?.[0])?.focus({ preventScroll: true })
+      }
+      // 重新启动同一子菜单动画，以确保焦点不会落在尚未显示的选项上。
+      animateSubmenuCard(submenuCard.value, submenuSide.value, ':scope > .core-runtime-menu__heading, :scope > .core-runtime-menu__option, :scope > .core-runtime-menu__empty, :scope > .core-runtime-menu__warning', focusOption)
+    })
+    return
+  }
+  if (inSubmenu && event.key === 'ArrowLeft') {
+    event.preventDefault()
+    parameterCard.value?.querySelector<HTMLButtonElement>(`[data-runtime-section="${activeSection.value}"]`)?.focus({ preventScroll: true })
+    return
+  }
+  focusMenuItems(event, inSubmenu ? submenuCard.value : parameterCard.value, 'button:not(:disabled)')
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -237,7 +290,7 @@ function onPointerDown(event: PointerEvent): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && open.value) close()
+  if (event.key === 'Escape' && open.value) { event.preventDefault(); close(true) }
 }
 
 onMounted(() => {
@@ -397,11 +450,12 @@ onUnmounted(() => {
   mask-image: linear-gradient(to right, transparent, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), transparent);
 }
 
-.core-runtime-menu__option:hover::before {
+.core-runtime-menu__option:hover::before,
+.core-runtime-menu__option:focus-visible::before {
   opacity: 1;
 }
 
-.core-runtime-menu__option.active::before {
+.core-runtime-menu__option.active:not(:focus-visible)::before {
   opacity: 0;
 }
 
@@ -459,8 +513,7 @@ onUnmounted(() => {
 }
 
 .core-runtime-menu__option:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--text) 24%, transparent);
-  outline-offset: -2px;
+  outline: none;
 }
 
 .core-runtime-menu__option.disabled,

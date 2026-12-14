@@ -1,4 +1,4 @@
-/* user:“还有大文件拆分”+(从 CorePluginSystemEditor.vue 的 scoped 样式块拆出：空态、诊断与窄容器；
+/* 说明：(从 CorePluginSystemEditor.vue 的 scoped 样式块拆出：空态、诊断与窄容器；
    四个文件按原顺序引入，作用域与层叠顺序保持不变)。 */
 /* ── 空态与骨架 ───────────────────────────────────────────────────────── */
 .plugin-empty {
@@ -7,24 +7,9 @@
   align-items: flex-start;
   gap: var(--space-2);
   padding: var(--space-6) var(--space-5);
-  border: 1px dashed var(--plugin-border-strong);
+  /* 说明：(不再给空态加虚线框和额外图标底板)。 */
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--plugin-text) 2%, transparent);
-}
-
-.plugin-empty-mark {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--plugin-text) 7%, transparent);
-  color: color-mix(in srgb, var(--plugin-text) 62%, transparent);
-}
-
-.plugin-empty-mark.is-error {
-  background: color-mix(in srgb, var(--red) 10%, transparent);
-  color: color-mix(in srgb, var(--red) 70%, var(--plugin-text));
 }
 
 .plugin-empty h2 {
@@ -345,14 +330,6 @@
 }
 
 /* ── 动画 ─────────────────────────────────────────────────────────────── */
-.spin {
-  animation: plugin-spin 1s linear infinite;
-}
-
-@keyframes plugin-spin {
-  to { transform: rotate(360deg); }
-}
-
 @keyframes plugin-status-pulse {
   0%, 100% {
     box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 38%, transparent);
@@ -374,7 +351,6 @@
   .plugin-card::before,
   .plugin-glyph,
   .plugin-switch,
-  .plugin-switch-thumb,
   .plugin-description,
   .plugin-entry,
   .plugin-action,
@@ -396,8 +372,7 @@
   .plugin-status-row.is-pending .plugin-status-dot,
   .skeleton-block,
   .skeleton-line,
-  .skeleton-chips i,
-  .spin {
+  .skeleton-chips i {
     animation: none;
   }
 }

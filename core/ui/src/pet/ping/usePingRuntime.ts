@@ -1,7 +1,7 @@
 /**
  * Ping 独立运行时：轮盘、屏幕标注、截图、标记动画、会话卡片与目标会话路由。
  *
- * user:"ping 环跟桌宠应当是解耦的，它们是两个独立的功能，我只是在这一次设计方案中把它写在一起了"+
+ * 说明：
  * (本模块不 import engine/*、不 import usePetRuntime、不持有任何宠物实例——
  *  零宠物时 Ping 完整可用；桌宠页面（usePetRuntime/PetSurface）只做组合。
  *  确实需要桌宠参与的子功能全部显式化成可选注入：
@@ -84,7 +84,7 @@ export interface PingRuntimeDeps {
   openSessionPicker: (projectId?: string) => void
   /**
    * 「框选」扇区打开独立截图窗口的入口。
-   * user:“重新设计与实现 Ping 的框选工具”+(框选不再在 Ping 覆盖层里做，
+   * 说明：(框选不再在 Ping 覆盖层里做，
    * 由组合方打开一个可聚焦、可被看门狗回收的独立窗口。)
    */
   openCapture?: () => void | Promise<void>
@@ -110,7 +110,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
     parentId: '',
   })
 
-  // user:“第二级和第三级依旧还是扇形或完整圆环”“它不会使之前的圆环消失”+
+  // 说明：“它不会使之前的圆环消失”+
   // (二三级是同心的外圈圆环：悬停一级项时在更大的半径上长出项目环，悬停项目
   //  再长出会话环；所有层级同时可见，命中也按各自的半径区间判断。)
   const tierState = reactive({
@@ -206,8 +206,8 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
 
   function openRing(x: number, y: number): void {
     // Ping 与桌宠解耦：config.enabled 只控制桌宠模块，Ping 环照常可用。
-    // user:“你看看 ping 环 要不也自己做窗口？”+(桌宠禁用不影响 Ping 入口。)
-    // user:“可以自由自定义扇区数量，不限制 4～8”+(全部启用项参与排布)
+    // 说明：(桌宠禁用不影响 Ping 入口。)
+    // 说明：(全部启用项参与排布)
     ring.sectors = orderRootSectors(ringSectors(deps.config.ping.sectors, null))
     ring.depth = 0
     ring.parentId = ''
@@ -332,7 +332,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
   /**
    * 子菜单布局：角度随项数增长，半径随文字长度增长，内环半径保持不变。
    *
-   * user:“这个东西长就加半径，这个东西高再加角度”“一个环形有两个半径，
+   * 说明：“一个环形有两个半径，
    * 两个半径一块儿加，能放得下就见鬼了！内环半径就不能变”+
    * (内缘贴着上一级外缘不动，只把外缘往外扩：带宽增加，文字所在的半径变大，
    *  从而获得更多弧长；文字放不下就截断，不允许整体向外飘。)
@@ -489,7 +489,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
         return
       }
       const max = 6
-      // user:“会话名称那儿不用带图标，一个文本就行了”+(三级会话项只放文字)。
+      // 说明：(三级会话项只放文字)。
       const sectors = sorted
         .slice(0, max)
         .map(session => tierItem(`session:${session.id}`, session.title || session.id.slice(0, 8), ''))
@@ -614,7 +614,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
       return
     }
 
-    // user:“只要鼠标选到对应的一级项，其二级项就出来”+(切换会话是父项：
+    // 说明：(切换会话是父项：
     // 悬停已经长出外圈，松开父项就收起整条链。)
     if (sector.kind === 'switch') {
       cancelRing()
@@ -646,7 +646,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
       return
     }
     if (sector.kind === 'select') {
-      // user:“重新设计与实现 Ping 的框选工具”+(静态截图在独立窗口里框选；
+      // 说明：(静态截图在独立窗口里框选；
       // 环先收起，避免截图时还盖着一层 UI。)
       cancelRing()
       if (!deps.openCapture) throw new Error('框选入口未绑定')
@@ -721,12 +721,12 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
       const upload = await uploadScreenshot(channel, blob, effectiveSector)
       const text = buildPingText(prompt)
       const result = await channel.send(text, [agentClient.attachmentInput(upload)])
-      // user:“pin 的所有东西都是按引导进去的，不是按排队进去的”+
+      // 说明：
       // (引导被拒时必须明确失败；先打开主窗口再报错会让用户以为消息已经发出。)
       if (result.status === 'ignored') {
         throw new Error(result.message || 'Ping 消息未能送达目标会话')
       }
-      // user:“ping完之后用一个合适的大小打开Sunday本体”+(Ping 发出后直接把
+      // 说明：(Ping 发出后直接把
       // 主窗口打开到目标会话，后续追问在 Sunday 本体里继续。)
       await bridge.openMainSession(target.projectId || null, target.sessionId)
       capture.lastAt = Date.now()
@@ -738,7 +738,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
     }
   }
 
-  /// user:“不要带那么多有的没的”+(发送文字就是提示词本身：不再拼接标记坐标、
+  /// 说明：(发送文字就是提示词本身：不再拼接标记坐标、
   /// 显示器尺寸等额外说明；标记已经画在图上。)
   function buildPingText(prompt: string): string {
     return prompt.trim()
@@ -790,7 +790,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
 
   /** 「对话」：打开 Sunday 本体并切到该会话。
    *
-   * user:“ping完之后用一个合适的大小打开Sunday本体…这样最大程度复用”+
+   * 说明：
    * (不再为 Ping 开独立的卡片窗口：直接复用主窗口完整的聊天与输入界面。)
    */
   async function openPingConversation(): Promise<void> {
@@ -936,7 +936,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
    * Ping 自己的输入通道：全局快捷键 down/up。
    * 与桌宠的光标/拖拽事件分开注册，摘掉桌宠不影响 Ping 的入口。
    *
-   * user:“为什么会一瞬间给我弹出来这么多东西”+(热更新/重复挂载会把监听叠加，
+   * 说明：(热更新/重复挂载会把监听叠加，
    * 一次快捷键被处理多次，瞬间发出多条 Ping；这里做幂等，并支持显式摘除。)
    */
   let hotkeyUnlisten: (() => void) | null = null

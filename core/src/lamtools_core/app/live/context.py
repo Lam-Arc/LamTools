@@ -1,7 +1,7 @@
 """Shared live-operation context, host dispatch and result contracts."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
 from collections.abc import Callable
@@ -19,6 +19,7 @@ from ..persistence_host import AppPersistenceHost, RevisionConflictError
 from ..session_actor import SessionActorBusyError, SessionActorRegistry
 from ..snapshot_store import SqlAlchemyThreadSnapshotStore
 from ..turn_acceptance import TURN_ACCEPTED_METHODS
+from .terminal_repair_ledger import TerminalRepairLedger
 
 
 class SessionBusyError(RuntimeError):
@@ -66,7 +67,7 @@ class CoreLiveOperationHost:
     # Optional session store used to persist auto-generated titles. When None,
     # title generation still runs but the result is only broadcast, not stored.
     session_store: Any = None
-    # user:“在正常的目标终止之后，还会多发这条消息出去”+(续跑前核对目标的当前状态)。
+    # 说明：(续跑前核对目标的当前状态)。
     goal_manager: Any = None
     # Global journal used by Local-First mobile clients. It is optional so the
     # operation host remains usable in focused unit tests.
@@ -75,8 +76,9 @@ class CoreLiveOperationHost:
     # serializes only short state mutations; it never owns the long-running
     # Agent task, which continues through RuntimeTaskRegistry.
     session_actors: SessionActorRegistry = field(default_factory=SessionActorRegistry)
-    # user:“失败回合结束后会话仍被判为‘有活跃回合’”+(保留终态写入失败的修复意图，下次发消息先收尾)。
-    pending_terminal_failures: dict[tuple[str, str], str] = field(default_factory=dict, repr=False)
+    # 说明：(保留终态写入失败的修复意图，下次发消息先收尾)。
+    pending_terminal_failures: dict[tuple[str, str, str], str] = field(default_factory=dict, repr=False)
+    terminal_repair_ledger: TerminalRepairLedger | None = field(default=None, repr=False)
     _handlers: dict[str, OperationHandler] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -166,7 +168,7 @@ class CoreLiveOperationHost:
                                 return CoreLiveOperationOutcome(response=rpc_result(
                                     request_id, {"events": [accepted.to_dict()]},
                                 ))
-                            # user:“turn.start 返回‘忙’，但那一轮实际上已经在后台跑起来”+(认领先于提交，同一请求重试必须等接收事务结束后再判定)。
+                            # 说明：(认领先于提交，同一请求重试必须等接收事务结束后再判定)。
                             return await self.session_actors.run(actor_key, invoke)
                         return CoreLiveOperationOutcome(
                             response=rpc_error(

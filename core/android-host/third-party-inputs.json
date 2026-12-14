@@ -1,0 +1,26 @@
+[
+  {
+    "package": "proot",
+    "version": "5.1.107.102",
+    "recipe": "https://github.com/termux/termux-packages/tree/b734bc49dc0eedb2c454e1c5d3c48d35d81d4bc9/packages/proot",
+    "license": "GPL-2.0",
+    "upstream": "https://github.com/termux/proot/archive/v5.1.107.102.zip",
+    "sourceSha256": "30d12a6e2cc4147123756ff58edea262d3083bbc238c12d0ab9b39e3d1c40852"
+  },
+  {
+    "package": "libtalloc",
+    "version": "2.5.0",
+    "recipe": "https://github.com/termux/termux-packages/tree/bddd9721910e56bc36412a764b4b4f7bbdbb1eb1/packages/libtalloc",
+    "license": "GPL-3.0",
+    "upstream": "https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz",
+    "sourceSha256": "912afa237510ae542a7733998eb18a12bcda35ab6729c8e2ddb43e8d0ebab007"
+  },
+  {
+    "package": "libandroid-shmem",
+    "version": "0.7",
+    "recipe": "https://github.com/termux/termux-packages/tree/b25e257208da6d2e8b558b8a2b51762158a2e806/packages/libandroid-shmem",
+    "license": "BSD 3-Clause",
+    "upstream": "https://github.com/termux/libandroid-shmem/archive/refs/tags/v0.7.tar.gz",
+    "sourceSha256": "1e5ff8459bc0a8c229dd8a94b27d119987e09ef3414331c2b5ebfff20b98e867"
+  }
+]

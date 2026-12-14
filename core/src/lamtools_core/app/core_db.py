@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from copy import deepcopy
@@ -38,6 +39,9 @@ from .db_pool import (
     DEFAULT_MAX_OVERFLOW,
     DEFAULT_POOL_SIZE,
     DEFAULT_POOL_TIMEOUT,
+    WRITE_MAX_OVERFLOW,
+    WRITE_POOL_SIZE,
+    WRITE_POOL_TIMEOUT,
     InstrumentedAsyncQueuePool,
     PoolTelemetry,
     attach_pool_telemetry,
@@ -45,10 +49,11 @@ from .db_pool import (
 from .event_store import SqlAlchemyAppEventStore
 from .persistence_host import AppPersistenceHost
 from .project_visuals import DEFAULT_PROJECT_COLOR_KEY, DEFAULT_PROJECT_ICON_KEY
+from .rust_db import RustCoreDb, RustDbError, register_rust_db
 from .snapshot_store import CoreAppSnapshotProjector, SqlAlchemyThreadSnapshotStore
 from .session_actor import SessionActorRegistry
 from ..superagent.store import SqlAlchemySuperagentStore
-from .sqlite_write import SQLiteWriteCoordinator, configure_sqlite_engine
+from .sqlite_write import SQLiteWriteCoordinator, configure_sqlite_engine, wal_maintenance_once
 
 if TYPE_CHECKING:
     from .project_store import CoreProjectStore
@@ -122,6 +127,11 @@ class CoreAppEvent(CoreDbBase):
         UniqueConstraint("thread_id", "seq", name="uq_core_app_events_thread_seq"),
         Index("idx_core_events_client_message", "thread_id", "client_message_id", "seq",
               sqlite_where=text("client_message_id IS NOT NULL")),
+        Index("idx_core_events_thread_item_seq", "thread_id", "item_id", "seq",
+              sqlite_where=text("item_id IS NOT NULL")),
+        # 说明：(按会话和回合定位首尾事件，无需解码历史)。
+        Index("idx_core_events_thread_turn_seq", "thread_id", "turn_id", "seq",
+              sqlite_where=text("turn_id IS NOT NULL")),
     )
 
     event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -152,6 +162,10 @@ class CoreThreadSnapshot(CoreDbBase):
     snapshot_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     active_turn_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # 说明：(桌面本地置顶顺序归原会话行持久化，不写回大型快照JSON)。
+    workspace_pin_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 说明：(项目内会话手动顺序保存在Core原会话行，隐藏会话槽位也一并保留)。
+    workspace_session_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
     snapshot_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
 
@@ -181,10 +195,44 @@ class CoreThreadSnapshotItem(CoreDbBase):
     thread_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     item_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # 说明：(记录条目类型供大纲索引直查，避免全量读大JSON文本)
+    item_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     item_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
 
-    __table_args__ = (Index("idx_core_snapshot_items_thread_seq", "thread_id", "seq"),)
+    __table_args__ = (
+        Index("idx_core_snapshot_items_thread_seq", "thread_id", "seq"),
+        Index("idx_core_snapshot_items_thread_type_seq", "thread_id", "item_type", "seq"),
+    )
+
+
+class CoreThreadSnapshotArtifact(CoreDbBase):
+    # 说明：(拆出 core.artifacts 登记表独立增量存盘，避免流式写入反复重写整块十多 MB 的 snapshot_json)
+
+    __tablename__ = "core_thread_snapshot_artifacts"
+
+    thread_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    artifact_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    artifact_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+
+
+class CoreThreadSnapshotTurn(CoreDbBase):
+    # 说明：(拆出 turns 元数据独立按回合增量存盘，仅更新当前活动回合，免重写全量历史回合)
+
+    __tablename__ = "core_thread_snapshot_turns"
+
+    thread_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    turn_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    core_turn_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    app_turn_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+
+    __table_args__ = (
+        Index("idx_core_snapshot_turns_status", "thread_id", "status"),
+    )
 
 
 class CoreRuntimeSession(CoreDbBase):
@@ -543,7 +591,7 @@ class CoreArrangeJob(CoreDbBase):
     lease_owner: Mapped[str] = mapped_column(String(128), nullable=False, default="")
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     fencing_token: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    # user:“租约 fencing 与旧执行隔离”+(每次领取一个随机执行标识，
+    # 说明：(每次领取一个随机执行标识，
     # 旧执行凭它被拒，审计也能按它串起一次具体执行)。
     execution_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     checkpoint_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
@@ -556,8 +604,7 @@ class CoreArrangeJob(CoreDbBase):
 class CoreSuperagentRecord(CoreDbBase):
     """Super-agent 的通用记录表。
 
-    user:“实现 Source、Policy、Eval、Ticket、Assignment、独立 Worktree 和可靠结果交付”
-    +(inbox / ticket / assignment / effect / audit 都用 (kind, id) 一张表承载，
+    说明：(inbox / ticket / assignment / effect / audit 都用 (kind, id) 一张表承载，
     这样去重与幂等直接用主键表达，不必给每类对象单独改既有表结构)。
     """
 
@@ -574,7 +621,7 @@ class CoreSuperagentRecord(CoreDbBase):
 class CoreObserverLifecycle(CoreDbBase):
     """观察器生命周期。
 
-    user:“Observer 正常退出与失败重启策略”+(正常退出必须落成持久终态，
+    说明：(正常退出必须落成持久终态，
     否则宿主重启后 reconcile 会把它当 desired 又拉起来，形成热循环)。
     """
 
@@ -653,7 +700,7 @@ class CoreSyncChange(CoreDbBase):
 
     __tablename__ = "core_sync_changes"
     __table_args__ = (
-        # user:“在这一次的更新中，自动把之前的数据库进行一遍去重和缩小”+(运行时状态是
+        # 说明：(运行时状态是
         # 状态而不是历史：写入侧按 entity 覆盖时需要一个索引才能 O(log n) 找到旧行，
         # 否则每次保存都要扫全表。旧库由 maintenance compact-sync-journal 建这个索引。)
         Index("idx_core_sync_changes_entity", "entity_type", "entity_id", "seq"),
@@ -858,6 +905,7 @@ class CoreArtifact(CoreDbBase):
     __table_args__ = (
         UniqueConstraint("project_id", "normalized_path", name="uq_core_artifact_project_path"),
         Index("idx_core_artifacts_project_created", "project_id", "created_at"),
+        Index("idx_core_artifacts_turn_receipts", "project_id", "thread_id", "turn_id", "deleted", "created_at", "id"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -886,6 +934,12 @@ class CoreArtifact(CoreDbBase):
     # 检索键与质量评价：标签是自由字符串，评分 0 到 5，0 表示未评。
     tags_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     rating: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # 说明：“用完没有痕迹”+(取用要能直接落地，用过要留痕：
+    # 用法三行存在 usage_json；次数、最后使用时间、使用位置分开存，排序与展示都要用)。
+    usage_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    usage_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    used_in_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     deleted: Mapped[bool] = mapped_column(nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
@@ -924,6 +978,79 @@ class CoreArtifactAlias(CoreDbBase):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
 
 
+class CoreFileAsset(CoreDbBase):
+    """Library 为本机文件附加的管理信息。
+
+    说明：(全盘搜索命中不落库，只有用户真正
+    管理过的文件才有这一行；身份优先用卷序列号 + 文件 ID，移动/重命名后
+    仍然指向同一份文件，取不到句柄时才退回路径指纹)。
+    """
+
+    __tablename__ = "core_file_assets"
+    __table_args__ = (
+        UniqueConstraint("identity_key", name="uq_core_file_assets_identity"),
+        Index("idx_core_file_assets_path_key", "path_key"),
+        Index("idx_core_file_assets_missing", "missing"),
+        Index("idx_core_file_assets_updated", "updated_at"),
+    )
+
+    asset_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # 文件身份：NTFS 上是 "<卷序列号>:<文件ID>"；弱身份时是 "path:<路径哈希>"。
+    identity_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    identity_kind: Mapped[str] = mapped_column(String(16), nullable=False, default="fileid")
+    volume_serial: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    file_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    # 当前位置：路径只表示"现在在哪"，不是身份。
+    path: Mapped[str] = mapped_column(String(2048), nullable=False, default="")
+    path_key: Mapped[str] = mapped_column(String(2048), nullable=False, default="")
+    name: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    extension: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    mtime_ns: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_dir: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Library 的用户状态。
+    display_name: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    favorite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    rating: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tags_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    note: Mapped[str] = mapped_column(String(4096), nullable=False, default="")
+    # 离线/缺失：保留记录与元数据，不因为磁盘拔掉就删资产。
+    missing: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    missing_since: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+
+
+class CoreFileCollection(CoreDbBase):
+    """普通集合与智能集合共用一张表；智能集合的查询条件存在 query_json。"""
+
+    __tablename__ = "core_file_collections"
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_core_file_collections_name"),
+    )
+
+    collection_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(256), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="manual")
+    query_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+
+
+class CoreFileCollectionItem(CoreDbBase):
+    __tablename__ = "core_file_collection_items"
+    __table_args__ = (
+        UniqueConstraint("collection_id", "asset_id", name="uq_core_file_collection_item"),
+        Index("idx_core_file_collection_items_asset", "asset_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    collection_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    asset_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+
+
 class CoreCheckpointArtifactRef(CoreDbBase):
     """旧：检查点指向成果版本的指针。成果不再记版本，这里只留历史数据。"""
 
@@ -954,24 +1081,51 @@ class SqlAlchemyRuntimeStateStore:
         *,
         sync_journal: Any | None = None,
         sync_publisher: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        rust_db: RustCoreDb | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.write_coordinator = write_coordinator
         self._sync_journal = sync_journal
         self._sync_publisher = sync_publisher
+        self._rust_db = rust_db
+        self._patch_locks: dict[str, asyncio.Lock] = {}
         # 旧库可能还没有 idx_core_sync_changes_entity；没有索引时退回追加式写入，
         # 不拿每次保存扫全表去换“一定合并”。
         self._runtime_journal_index_ready: bool | None = None
+
+    def _active_rust_db(self) -> RustCoreDb | None:
+        if self._rust_db is not None and self._rust_db.is_active:
+            return self._rust_db
+        return None
+
+    def _patch_lock(self, session_id: str) -> asyncio.Lock:
+        lock = self._patch_locks.get(session_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._patch_locks[session_id] = lock
+        return lock
 
     def set_sync_publisher(self, publisher: Callable[[dict[str, Any]], Awaitable[None]] | None) -> None:
         self._sync_publisher = publisher
 
     async def _publish_sync_change(self, change_id: str | None) -> None:
-        # user:“失败点是读取 sync 变更”+(运行状态提交后，通知读取失败不能让执行路径报写入失败)。
+        # 说明：(运行状态提交后，通知读取失败不能让执行路径报写入失败)。
         from .sync_notifications import publish_committed_changes
         await publish_committed_changes(self._sync_journal, self._sync_publisher, [change_id] if change_id else [])
 
     async def get(self, session_id: str) -> RuntimeState | None:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            # 说明：(运行时状态读取走 Rust 原生读连接池，避免 SQLAlchemy 连接池竞争)。
+            row = await rust_db.call("runtime_get", {"session_id": session_id})
+            if not row or not row.get("found"):
+                return None
+            return _state_from_payload_dict(
+                session_id,
+                int(row.get("revision") or 0),
+                row.get("runtime_state_json"),
+                row.get("pending_approval_json"),
+            )
         async with self.session_factory() as db:
             row = await db.get(CoreRuntimeSession, session_id)
         if row is None:
@@ -981,7 +1135,7 @@ class SqlAlchemyRuntimeStateStore:
     async def patch(
         self,
         session_id: str,
-        mutate: Callable[[RuntimeState], None],
+        mutate: Callable[[RuntimeState], None | bool],
     ) -> RuntimeState | None:
         """Load-mutate-save one state row inside the write transaction.
 
@@ -991,6 +1145,47 @@ class SqlAlchemyRuntimeStateStore:
         need a read-modify-write that cannot interleave, so this method does the
         whole cycle under the SQLite write coordinator.
         """
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            async with self._patch_lock(session_id):
+                row = await rust_db.call("runtime_get", {"session_id": session_id})
+                if not row or not row.get("found"):
+                    return None
+                expected_revision = int(row.get("revision") or 0)
+                state = _state_from_payload_dict(
+                    session_id,
+                    expected_revision,
+                    row.get("runtime_state_json"),
+                    row.get("pending_approval_json"),
+                )
+                if mutate(state) is False:
+                    return None
+                refresh_owner(state.metadata)
+                state_payload, pending_payload = _runtime_state_payloads(state)
+                now = datetime.now()
+                now_str = now.strftime("%Y-%m-%d %H:%M:%S.%f")
+                try:
+                    res = await rust_db.call(
+                        "runtime_cas_patch",
+                        {
+                            "session_id": session_id,
+                            "expected_revision": expected_revision,
+                            "state_payload": state_payload,
+                            "pending_payload": pending_payload,
+                            "last_event_seq": _last_event_seq(state),
+                            "emit_sync": self._sync_journal is not None,
+                            "workspace_id": getattr(self._sync_journal, "workspace_id", "") if self._sync_journal is not None else "",
+                            "change_id": f"sync_{uuid.uuid4().hex}",
+                            "now_str": now_str,
+                            "updated_iso": now.isoformat(),
+                        },
+                    )
+                except RustDbError as exc:
+                    if exc.code == "conflict":
+                        raise RuntimeStateConflictError(str(exc)) from exc
+                    raise
+                setattr(state, "_runtime_store_revision", int(res.get("revision") or expected_revision + 1))
+                return state
 
         def write(db: Any):
             async def action() -> RuntimeState | None:
@@ -998,7 +1193,8 @@ class SqlAlchemyRuntimeStateStore:
                 if row is None:
                     return None
                 state = _state_from_row(row)
-                mutate(state)
+                if mutate(state) is False:
+                    return None
                 refresh_owner(state.metadata)
                 state_payload, pending_payload = _runtime_state_payloads(state)
                 next_revision = int(row.revision or 0) + 1
@@ -1034,6 +1230,12 @@ class SqlAlchemyRuntimeStateStore:
         await self._publish_sync_change(change_id)
 
     async def get_history(self, session_id: str, *, after_seq: int = 0) -> list[dict[str, Any]]:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            return await rust_db.call(
+                "runtime_get_history",
+                {"session_id": session_id, "after_seq": int(after_seq)},
+            )
         async with self.session_factory() as db:
             stmt = (
                 select(CoreHistoryEntry)
@@ -1052,9 +1254,15 @@ class SqlAlchemyRuntimeStateStore:
         return _json_safe(row.history_json)
 
     async def read_history_page(self, session_id: str, *, after_seq: int = 0, limit: int = 200) -> list[dict[str, Any]]:
-        # user:“上下文应当能够被精确召回”+(使用会话与序号索引限制读取数量，召回被压缩视图隐藏的原文)。
+        # 说明：(使用会话与序号索引限制读取数量，召回被压缩视图隐藏的原文)。
         if type(after_seq) is not int or after_seq < 0 or type(limit) is not int or not 1 <= limit <= 200:
             raise ValueError("Invalid history page bounds")
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            return await rust_db.call(
+                "runtime_read_history_page",
+                {"session_id": session_id, "after_seq": after_seq, "limit": limit},
+            )
         async with self.session_factory() as db:
             rows = (await db.execute(
                 select(CoreHistoryEntry).where(
@@ -1087,6 +1295,10 @@ class SqlAlchemyRuntimeStateStore:
         await self._publish_sync_change(change_id)
 
     async def history_max_seq(self, session_id: str) -> int:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = await rust_db.call("runtime_history_max_seq", {"session_id": session_id})
+            return int(res.get("max_seq") or 0)
         async with self.session_factory() as db:
             result = await db.execute(
                 select(func.coalesce(func.max(CoreHistoryEntry.seq), 0)).where(
@@ -1112,6 +1324,21 @@ class SqlAlchemyRuntimeStateStore:
         what lets it be written alongside the existing compaction/rollback
         behaviour without changing it.
         """
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = await rust_db.call(
+                "runtime_append_dialogue_record",
+                {
+                    "session_id": session_id,
+                    "id": uuid.uuid4().hex,
+                    "kind": str(kind or ""),
+                    "branch_epoch": max(0, int(branch_epoch)),
+                    "watermark": max(0, int(watermark)),
+                    "record": _json_safe(dict(record or {})),
+                    "now_str": datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f"),
+                },
+            )
+            return int(res.get("seq") or 0)
 
         async def write(db: Any) -> int:
             max_seq = int(
@@ -1142,6 +1369,23 @@ class SqlAlchemyRuntimeStateStore:
 
     async def list_dialogue_records(self, session_id: str) -> list[dict[str, Any]]:
         """Read a thread's control records in append order."""
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            rows = await rust_db.call(
+                "runtime_list_dialogue_records",
+                {"session_id": session_id},
+            )
+            return [
+                {
+                    "seq": int(r.get("seq") or 0),
+                    "kind": str(r.get("kind") or ""),
+                    "branch_epoch": int(r.get("branch_epoch") or 0),
+                    "watermark": int(r.get("watermark") or 0),
+                    "record": dict(r.get("record") or {}),
+                    "created_at": _parse_sqlite_datetime(r.get("created_at")),
+                }
+                for r in rows
+            ]
         async with self.session_factory() as db:
             rows = (
                 await db.execute(
@@ -1164,6 +1408,13 @@ class SqlAlchemyRuntimeStateStore:
 
     async def dialogue_record_epoch(self, session_id: str) -> int:
         """Highest branch epoch recorded for the thread (0 when none)."""
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = await rust_db.call(
+                "runtime_dialogue_record_epoch",
+                {"session_id": session_id},
+            )
+            return int(res.get("epoch") or 0)
         async with self.session_factory() as db:
             result = await db.execute(
                 select(func.coalesce(func.max(CoreDialogueRecord.branch_epoch), 0)).where(
@@ -1188,13 +1439,30 @@ class SqlAlchemyRuntimeStateStore:
         """
         if not messages:
             return
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = await rust_db.call(
+                "runtime_append_history",
+                {
+                    "session_id": session_id,
+                    "messages": [_json_safe(m) for m in messages],
+                    "now_str": datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f"),
+                },
+            )
+            seqs = res.get("assigned_seqs") or []
+            for msg, seq in zip(messages, seqs):
+                if isinstance(msg, dict):
+                    if not isinstance(msg.get("metadata"), dict):
+                        msg["metadata"] = {}
+                    msg["metadata"]["history_seq"] = int(seq)
+            return
 
         await self.write_coordinator.run(
             lambda db: self._append_history_rows(db, session_id, messages)
         )
 
     async def _append_history_rows(self, db: Any, session_id: str, messages: list[dict[str, Any]]) -> None:
-        # user:“去重构吧”+(普通消息与压缩快照共用追加实现，摘要提交时加入同一事务)。
+        # 说明：(普通消息与压缩快照共用追加实现，摘要提交时加入同一事务)。
         max_seq = int(
             (
                 await db.execute(
@@ -1223,13 +1491,13 @@ class SqlAlchemyRuntimeStateStore:
                         )
                     )
                 max_seq = len(row.history_json)
-                # user:“去重构吧”+(旧记录已完整迁入追加表，空尾部不能再回退到旧副本)。
+                # 说明：(旧记录已完整迁入追加表，空尾部不能再回退到旧副本)。
                 row.history_json = []
         for msg in messages:
             max_seq += 1
             # Tag each row with its own seq so context compaction can anchor
             # the resume boundary at the first retained message.
-            # user:“去重构吧”+(实际分配的序号返回调用者，派生视图不猜测消息位置)。
+            # 说明：(实际分配的序号返回调用者，派生视图不猜测消息位置)。
             if isinstance(msg, dict):
                 if not isinstance(msg.get("metadata"), dict):
                     msg["metadata"] = {}
@@ -1243,6 +1511,27 @@ class SqlAlchemyRuntimeStateStore:
                 )
             )
 
+
+    async def save_approval_checkpoint(
+        self, state: RuntimeState, messages: list[dict[str, Any]],
+    ) -> None:
+        """Commit only to the observed approval session, with its result."""
+        change_id = await self._save(
+            state, history=None, append_messages=messages, require_current_revision=True,
+        )
+        await self._publish_sync_change(change_id)
+
+    async def save_terminal_checkpoint(
+        self, state: RuntimeState, messages: list[dict[str, Any]], *,
+        expected_run_id: str, expected_turn_id: str, expected_history_seq: int | None,
+    ) -> None:
+        """Commit a detached terminal run and its suffix against the same stored owner."""
+        change_id = await self._save(
+            state, history=None, append_messages=messages, require_current_revision=True,
+            expected_execution=(expected_run_id, expected_turn_id),
+            expected_history_seq=expected_history_seq,
+        )
+        await self._publish_sync_change(change_id)
 
     async def save_compaction(self, state: RuntimeState, messages: list[dict[str, Any]]) -> None:
         """Commit a context view and its new baseline in one transaction."""
@@ -1261,6 +1550,21 @@ class SqlAlchemyRuntimeStateStore:
         ``BEGIN IMMEDIATE``) to avoid ``database is locked`` when a concurrent
         sub-agent ``append_history`` is in flight — the deadlock root cause.
         """
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            for i, msg in enumerate(messages, 1):
+                if isinstance(msg, dict) and isinstance(msg.get("metadata"), dict):
+                    msg["metadata"]["history_seq"] = i
+            await rust_db.call(
+                "runtime_replace_history",
+                {
+                    "session_id": session_id,
+                    "messages": [_json_safe(m) for m in messages],
+                    "now_str": datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f"),
+                },
+            )
+            return
+
         async def write(db) -> None:
             await db.execute(
                 delete(CoreHistoryEntry).where(CoreHistoryEntry.thread_id == session_id)
@@ -1292,6 +1596,16 @@ class SqlAlchemyRuntimeStateStore:
         behind by a crashed process is not live, while a row being written by a
         running process is.
         """
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            row = await rust_db.call("runtime_get", {"session_id": session_id})
+            if not row or not row.get("found"):
+                return None
+            payload = row.get("runtime_state_json") if isinstance(row.get("runtime_state_json"), dict) else {}
+            if not state_row_is_live(payload):
+                return None
+            metadata = payload.get("metadata")
+            return read_owner(metadata if isinstance(metadata, dict) else {})
         async with self.session_factory() as db:
             row = await db.get(CoreRuntimeSession, session_id)
         if row is None:
@@ -1304,6 +1618,9 @@ class SqlAlchemyRuntimeStateStore:
 
     async def list_thread_ids(self) -> list[str]:
         """Every thread with a runtime state row (cheap id-only read)."""
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            return [str(x) for x in await rust_db.call("runtime_list_thread_ids")]
         async with self.session_factory() as db:
             rows = (await db.execute(select(CoreRuntimeSession.thread_id))).scalars().all()
         return [str(row) for row in rows]
@@ -1318,6 +1635,15 @@ class SqlAlchemyRuntimeStateStore:
         """
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key or ""):
             return []
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            return [
+                str(x)
+                for x in await rust_db.call(
+                    "runtime_find_threads_with_metadata_key",
+                    {"key": key},
+                )
+            ]
         async with self.session_factory() as db:
             rows = (
                 await db.execute(
@@ -1339,6 +1665,24 @@ class SqlAlchemyRuntimeStateStore:
         filter then applies the semantic rules (question only, waiting, not
         paused).
         """
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            raw_rows = await rust_db.call("runtime_list_pending_approvals")
+            states: list[RuntimeState] = []
+            for row in raw_rows:
+                pending_root = row.get("pending_approval_json") if isinstance(row.get("pending_approval_json"), dict) else {}
+                pending = pending_root.get("pending_approval") if isinstance(pending_root, dict) else None
+                if not isinstance(pending, dict):
+                    continue
+                states.append(
+                    _state_from_payload_dict(
+                        str(row.get("thread_id") or ""),
+                        int(row.get("revision") or 0),
+                        row.get("runtime_state_json"),
+                        pending_root,
+                    )
+                )
+            return states
         async with self.session_factory() as db:
             rows = (
                 await db.execute(
@@ -1360,6 +1704,18 @@ class SqlAlchemyRuntimeStateStore:
         return states
 
     async def find_pending_approval(self, request_id: str) -> RuntimeState | None:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            raw_rows = await rust_db.call("runtime_list_pending_approvals")
+            for row in raw_rows:
+                pending_root = row.get("pending_approval_json") if isinstance(row.get("pending_approval_json"), dict) else {}
+                pending = pending_root.get("pending_approval") if isinstance(pending_root, dict) else None
+                tool_call = pending.get("tool_call") if isinstance(pending, dict) else None
+                pending_request_id = pending.get("request_id") if isinstance(pending, dict) else None
+                tool_call_id = tool_call.get("id") if isinstance(tool_call, dict) else None
+                if request_id in {str(pending_request_id or ""), str(tool_call_id or "")}:
+                    return await self.get(str(row.get("thread_id") or ""))
+            return None
         async with self.session_factory() as db:
             # Filter at the SQL layer to only sessions that actually carry a
             # pending_approval payload. Most sessions have an empty
@@ -1389,64 +1745,82 @@ class SqlAlchemyRuntimeStateStore:
     async def release_orphaned_owners(self, *, reason: str = "owner_gone") -> int:
         """Release sessions whose persisted state still claims an in-flight run.
 
-        user:“服务器重启后，应能够识别已死亡的执行进程，安全释放旧任务占用，使用户可以
-        继续或重试”“优先复用现有 revision、fencing 和任务生命周期机制，通过原子状态
+        说明：“优先复用现有 revision、fencing 和任务生命周期机制，通过原子状态
         转移回收失效所有权”“绝不放宽旧 revision 写入限制”
         +(启动时把「看着还在跑、但跑它的进程已经没了」的会话原子地转成终止态。不清掉它，
         后续任何写入都会被并发守卫当成「别的进程在写」而拒绝，用户点重试也起不来。
         整个读改写复用 store.patch 的事务与 revision 条件更新，没有为落后写入开口子；
         别的进程还活着时一律不动它)。
         """
-        from lamtools_core.runtime_owner import (
-            LIVE_RUN_STATES,
-            is_own_token,
-            owner_is_live,
-            read_owner,
-        )
+        from lamtools_core.runtime_owner import LIVE_RUN_STATES, owner_is_live, read_owner
 
-        async with self.session_factory() as db:
-            rows = (
-                await db.execute(
-                    select(CoreRuntimeSession).where(
-                        func.json_extract(
-                            CoreRuntimeSession.runtime_state_json, "$.status"
-                        ).in_(sorted(LIVE_RUN_STATES))
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            raw_rows = await rust_db.call("runtime_list_live_status_rows")
+            candidates = [
+                (str(row.get("thread_id") or ""), row.get("revision"),
+                 row.get("runtime_state_json"), row.get("pending_approval_json"))
+                for row in raw_rows
+            ]
+        else:
+            async with self.session_factory() as db:
+                rows = (
+                    await db.execute(
+                        select(CoreRuntimeSession).where(
+                            func.json_extract(
+                                CoreRuntimeSession.runtime_state_json, "$.status"
+                            ).in_(sorted(LIVE_RUN_STATES))
+                        )
                     )
-                )
-            ).scalars().all()
-
-        candidates: list[str] = []
-        for row in rows:
-            payload = row.runtime_state_json if isinstance(row.runtime_state_json, dict) else {}
-            metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
-            # user:“人工审批”+(停在用户决定上的会话不算失效占用：审批是持久的，重启之后
-            # 用户还要能回答它。回收它会连审批一起清掉，等于把用户正要点的卡片吞了)。
-            if _has_pending_decision(payload, row.pending_approval_json):
-                continue
-            owner = read_owner(metadata)
-            # 另一个进程还活着并且正握着这个会话：绝不回收。
-            if owner and not is_own_token(owner) and owner_is_live(owner):
-                continue
-            candidates.append(row.thread_id)
+                ).scalars().all()
+            candidates = [
+                (row.thread_id, row.revision, row.runtime_state_json, row.pending_approval_json)
+                for row in rows
+            ]
 
         released = 0
-        for thread_id in candidates:
-            def _release(state: Any) -> None:
+        for thread_id, revision, payload, pending in candidates:
+            if not thread_id or not isinstance(payload, dict) or _has_pending_decision(payload, pending):
+                continue
+            metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+            owner = read_owner(metadata)
+            status = str(payload.get("status") or "")
+            run_id = str(payload.get("run_id") or "")
+            turn_id = str(metadata.get("turn_id") or "")
+            if status not in LIVE_RUN_STATES or owner_is_live(owner):
+                continue
+            if revision is None and not run_id:
+                # An older Rust host may omit the revision; a missing run
+                # identity then provides no evidence for a destructive repair.
+                continue
+
+            def _release(state: RuntimeState) -> bool:
+                if revision is not None and getattr(state, "_runtime_store_revision", None) != int(revision):
+                    return False
+                current = state.metadata
+                if (
+                    str(state.run_id or "") != run_id or str(state.status or "") != status
+                    or str(current.get("turn_id") or "") != turn_id
+                    or read_owner(current) != owner
+                    or _has_pending_decision({"metadata": current}, None)
+                    or owner_is_live(read_owner(current))
+                ):
+                    return False
                 state.status = "cancelled"
                 state.loop_state = "failed"
-                if isinstance(state.metadata, dict):
-                    state.metadata["cancellation_reason"] = reason
-                    state.metadata.pop("pending_approval", None)
-                    state.metadata.pop("pending_waiting_request", None)
+                current["cancellation_reason"] = reason
+                return True
 
             try:
-                await self.patch(thread_id, _release)
-            except BaseException:
+                result = await self.patch(thread_id, _release)
+            except RuntimeStateConflictError:
+                continue  # A new writer won against the observed revision.
+            except Exception:
                 _logger.exception(
                     "[runtime-state] failed to release orphaned session=%s", thread_id
                 )
                 continue
-            released += 1
+            released += result is not None
         if released:
             _logger.warning(
                 "[runtime-state] released %d orphaned run(s) reason=%s", released, reason
@@ -1456,6 +1830,9 @@ class SqlAlchemyRuntimeStateStore:
     async def _save(
         self, state: RuntimeState, *, history: list[dict[str, Any]] | None,
         append_messages: list[dict[str, Any]] | None = None,
+        require_current_revision: bool = False,
+        expected_execution: tuple[str, str] | None = None,
+        expected_history_seq: int | None = None,
     ) -> str | None:
         # Claim this run as the session's owner (and refresh the heartbeat) so a
         # concurrent process can tell a live writer from a crashed one.
@@ -1464,11 +1841,73 @@ class SqlAlchemyRuntimeStateStore:
         state_payload, pending_payload = _runtime_state_payloads(state)
         expected_revision = getattr(state, "_runtime_store_revision", None)
         now = datetime.now()
+        # The legacy Rust runtime_save deliberately adopts stale terminal rows.
+        # Use the same SQLite transaction path for strict checkpoints until
+        # an independently versioned Rust ABI can enforce the same invariant.
+        rust_db = None if require_current_revision else self._active_rust_db()
+        if rust_db is not None:
+            now_str = now.strftime("%Y-%m-%d %H:%M:%S.%f")
+            change_uuid = f"sync_{uuid.uuid4().hex}"
+            req_payload: dict[str, Any] = {
+                "session_id": state.session_id,
+                "expected_revision": int(expected_revision) if expected_revision is not None else None,
+                "state_payload": state_payload,
+                "pending_payload": pending_payload,
+                "last_event_seq": _last_event_seq(state),
+                "history": _json_safe(history) if history is not None else None,
+                "append_messages": [_json_safe(m) for m in append_messages] if append_messages else [],
+                "emit_sync": self._sync_journal is not None,
+                "workspace_id": getattr(self._sync_journal, "workspace_id", "") if self._sync_journal is not None else "",
+                "change_id": change_uuid,
+                "now_str": now_str,
+                "updated_iso": now.isoformat(),
+            }
+            try:
+                res = await rust_db.call("runtime_save", req_payload)
+            except RustDbError as exc:
+                if exc.code == "conflict":
+                    raise RuntimeStateConflictError(str(exc)) from exc
+                raise
+            if res.get("status") == "check_owner":
+                existing_payload = res.get("existing_payload")
+                current_revision = int(res.get("current_revision") or 0)
+                if state_row_is_live(existing_payload if isinstance(existing_payload, dict) else {}):
+                    _logger.error(
+                        "[runtime-state] session %s is owned by a live run (expected=%s current=%s)",
+                        state.session_id,
+                        expected_revision,
+                        current_revision,
+                    )
+                    raise RuntimeStateConflictError(
+                        f"Session '{state.session_id}' is being written by another running process"
+                    )
+                _logger.warning(
+                    "[runtime-state] adopting session %s (stale stamp): expected_revision=%s current=%s",
+                    state.session_id,
+                    expected_revision,
+                    current_revision,
+                )
+                req_payload["adopt_revision"] = current_revision
+                try:
+                    res = await rust_db.call("runtime_save", req_payload)
+                except RustDbError as exc:
+                    if exc.code == "conflict":
+                        raise RuntimeStateConflictError(str(exc)) from exc
+                    raise
+            if append_messages:
+                seqs = res.get("assigned_seqs") or []
+                for msg, seq in zip(append_messages, seqs):
+                    if isinstance(msg, dict):
+                        if not isinstance(msg.get("metadata"), dict):
+                            msg["metadata"] = {}
+                        msg["metadata"]["history_seq"] = int(seq)
+            setattr(state, "_runtime_store_revision", int(res.get("revision") or 1))
+            return res.get("change_id")
 
         def blocked_by_live_owner(row: Any) -> bool:
             """Whether the row belongs to a run that is still in flight.
 
-            user:“监控、处理异常、恢复任务、验证成果并完成交付”+(这里保持严格：只要
+            说明：(这里保持严格：只要
             这一行看起来还活着，落后 revision 的写入就一律拒绝，不让两个运行时交叉写同
             一行。强杀之后重试会因此失败一次，那属于运行时的恢复缺口，工单会带原因落到
             blocked，不拿数据安全去换可用性)。
@@ -1486,9 +1925,25 @@ class SqlAlchemyRuntimeStateStore:
             )
 
         async def write(db):
+            row = await db.get(CoreRuntimeSession, state.session_id)
+            if require_current_revision and (
+                row is None or expected_revision is None
+                or int(row.revision or 0) != int(expected_revision)
+            ):
+                raise RuntimeStateConflictError(f"Session revision conflict for {state.session_id}")
+            if expected_execution is not None:
+                before = row.runtime_state_json or {}
+                actual = (str(before.get("run_id") or ""), str((before.get("metadata") or {}).get("turn_id") or ""))
+                if actual != expected_execution:
+                    raise RuntimeStateConflictError(f"Terminal run identity changed for {state.session_id}")
+            if expected_history_seq is not None:
+                current_seq = (await db.execute(select(func.coalesce(func.max(CoreHistoryEntry.seq), 0)).where(
+                    CoreHistoryEntry.thread_id == state.session_id,
+                ))).scalar_one()
+                if int(current_seq) != expected_history_seq:
+                    raise RuntimeStateConflictError(f"Terminal history anchor changed for {state.session_id}")
             if append_messages:
                 await self._append_history_rows(db, state.session_id, append_messages)
-            row = await db.get(CoreRuntimeSession, state.session_id)
             if row is None:
                 if expected_revision not in {None, 0}:
                     # The row disappeared under us (session deleted or rolled
@@ -1594,7 +2049,7 @@ class SqlAlchemyRuntimeStateStore:
         if self._sync_journal is None:
             return None
         if await self._runtime_journal_can_coalesce(db):
-            # user:“也不是完全发不出去 反正卡住了好久”+(同一会话的运行时快照只有最新
+            # 说明：(同一会话的运行时快照只有最新
             # 一份有意义：先删旧行再追加，日志不再随每一步膨胀，客户端的游标仍然只增。
             await db.execute(
                 delete(CoreSyncChange).where(
@@ -1658,6 +2113,11 @@ class SqlAlchemyGoalStore:
         async def write(db):
             if await db.get(CoreGoal, goal.id) is not None:
                 raise ValueError(f"Goal already exists: {goal.id}")
+            existing = await db.scalar(select(CoreGoal.id).where(
+                CoreGoal.thread_id == goal.thread_id, CoreGoal.status != "archived",
+            ).limit(1))
+            if existing is not None:
+                raise ValueError("A goal is already saved for this thread")
             db.add(_goal_row(goal))
             await db.flush()
             return goal
@@ -2221,7 +2681,7 @@ class SqlAlchemyArrangeStore:
     async def atomic_interrupt(
         self, job_id: str, *, target: Literal["paused", "cancelled"], now: datetime
     ) -> ArrangeJob:
-        # user:“运行中任务暂停误变取消”+(目标状态、下一代 token 与执行作废
+        # 说明：(目标状态、下一代 token 与执行作废
         # 必须在同一个 BEGIN IMMEDIATE 事务里完成，旧执行随后无法回写)。
         when = _utc_datetime(now)
 
@@ -2477,16 +2937,40 @@ class CoreAppDb:
     sync_journal: Any
     workspace_id: str
     persistence: AppPersistenceHost
-    # user:“Observer 正常退出与失败重启策略”+(生命周期持久化，跨进程重启仍生效)。
+    # 说明：(生命周期持久化，跨进程重启仍生效)。
     observer_lifecycle: Any = None
     superagent_store: Any = None
     member_defaults: dict = field(default_factory=dict)
     session_actors: SessionActorRegistry = field(default_factory=SessionActorRegistry)
     artifact_store: Any = None
     pool_telemetry: PoolTelemetry | None = None
+    # 写与读分池，写池只在关闭时释放，见 open_core_app_db。
+    write_engine: AsyncEngine | None = None
+    write_pool_telemetry: PoolTelemetry | None = None
+    rust_db: RustCoreDb | None = None
 
     async def close(self) -> None:
-        # user:“覆盖异常中断、任务取消、超时、并发竞争、数据库断连及应用退出等场景”+(退出前先停观测并把池的最终占用写进日志，留下“连接有没有回落”的证据，再释放所有池内连接)。
+        if self.rust_db is not None:
+            self.rust_db.close()
+        register_rust_db(self.session_factory, None)
+        # 说明：(退出前先停观测并把池的最终占用写进日志，留下“连接有没有回落”的证据，再释放所有池内连接)。
+        write_telemetry = self.write_pool_telemetry
+        if write_telemetry is not None:
+            await write_telemetry.stop()
+            try:
+                write_final = write_telemetry.snapshot()
+            except Exception:  # noqa: BLE001 - shutdown must never fail on diagnostics
+                write_final = None
+            if write_final is not None:
+                log = _logger.warning if write_final.checked_out else _logger.info
+                log("[db:pool] write pool shutdown %s", write_final.as_dict())
+        # 说明：(退出前收口一次：不让本轮留下的 WAL 跨会话累积)。
+        try:
+            await wal_maintenance_once(self.session_factory, aggressive=True)
+        except Exception:  # noqa: BLE001 - shutdown must never fail on housekeeping
+            _logger.warning("[db:pool] WAL truncate on shutdown failed", exc_info=True)
+        if self.write_engine is not None:
+            await self.write_engine.dispose()
         telemetry = self.pool_telemetry
         if telemetry is not None:
             await telemetry.stop()
@@ -2512,11 +2996,11 @@ async def open_core_app_db(
     async with _database_startup_phase("path and engine setup"):
         db_path = Path(path)
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        # user:“长回合 + 多子代理时数据库被锁死”+(复用有上限的连接，避免每次读写重复建连、设置 PRAGMA 和关闭最后连接时的检查点)。
+        # 说明：(复用有上限的连接，避免每次读写重复建连、设置 PRAGMA 和关闭最后连接时的检查点)。
         engine = create_async_engine(
             _sqlite_url(db_path),
             future=True,
-            # user:“QueuePool limit of size 4 overflow 4 reached, connection timed out, timeout 30.00”+(用带等待统计的池，池满时能定位到占用者，而不是只在别的请求上抛超时)。
+            # 说明：(用带等待统计的池，池满时能定位到占用者，而不是只在别的请求上抛超时)。
             poolclass=InstrumentedAsyncQueuePool,
             pool_size=DEFAULT_POOL_SIZE,
             max_overflow=DEFAULT_MAX_OVERFLOW,
@@ -2525,6 +3009,26 @@ async def open_core_app_db(
         )
         configure_sqlite_engine(engine)
         pool_telemetry = attach_pool_telemetry(engine, checkout_timeout=DEFAULT_POOL_TIMEOUT).start()
+        # 说明：(写是回合的关键路径，
+        # 不能和并发的读抢同一个池：读占满时写拿不到连接，整轮对话会被判失败)。
+        write_engine = create_async_engine(
+            _sqlite_url(db_path),
+            future=True,
+            poolclass=InstrumentedAsyncQueuePool,
+            pool_size=WRITE_POOL_SIZE,
+            max_overflow=WRITE_MAX_OVERFLOW,
+            pool_timeout=WRITE_POOL_TIMEOUT,
+        )
+        configure_sqlite_engine(write_engine)
+        write_pool_telemetry = attach_pool_telemetry(
+            write_engine, checkout_timeout=WRITE_POOL_TIMEOUT
+        ).start()
+        _logger.info(
+            "[db:pool] write pool configured size=%d overflow=%d timeout=%.1fs",
+            WRITE_POOL_SIZE,
+            WRITE_MAX_OVERFLOW,
+            WRITE_POOL_TIMEOUT,
+        )
         _logger.info(
             "[db:pool] configured size=%d overflow=%d timeout=%.1fs capacity=%d",
             DEFAULT_POOL_SIZE,
@@ -2534,12 +3038,14 @@ async def open_core_app_db(
         )
 
     async with _database_startup_phase("connection and initial PRAGMAs"):
-        # user:“覆盖异常中断、任务取消、超时、并发竞争、数据库断连及应用退出等场景”+(启动中途失败也要把引擎和它已建的连接放回去，否则一次失败的重启会留下孤儿池)。
+        # 说明：(启动中途失败也要把引擎和它已建的连接放回去，否则一次失败的重启会留下孤儿池)。
         try:
             connection = await engine.connect()
         except BaseException:
             await pool_telemetry.stop()
+            await write_pool_telemetry.stop()
             await engine.dispose()
+            await write_engine.dispose()
             raise
 
     try:
@@ -2565,6 +3071,10 @@ async def open_core_app_db(
                 # 版本号已经是当前值、但库来自旧代码或旧备份时，缺的列照样要补上。
                 async with _database_startup_phase("late-column checks and repairs"):
                     await _ensure_late_columns(connection)
+                    await connection.run_sync(lambda conn: next(
+                        index for index in CoreArtifact.__table__.indexes
+                        if index.name == "idx_core_artifacts_turn_receipts"
+                    ).create(conn, checkfirst=True))
                 # create_all does not add indexes to an already existing table.
                 async with _database_startup_phase("client message lookup index"):
                     await connection.run_sync(lambda conn: next(
@@ -2572,16 +3082,32 @@ async def open_core_app_db(
                         if index.name == "idx_core_events_client_message"
                     ).create(conn, checkfirst=True))
     except BaseException:
-        # user:“覆盖异常中断、任务取消、超时、并发竞争、数据库断连及应用退出等场景”+(迁移/建表失败同样必须释放池，不能留下半开的引擎)。
+        # 说明：(迁移/建表失败同样必须释放池，不能留下半开的引擎)。
         await pool_telemetry.stop()
+        await write_pool_telemetry.stop()
         await engine.dispose()
+        await write_engine.dispose()
         raise
     finally:
         await connection.close()
 
+    # 说明：(上次异常退出可能留下几百 MB 的 WAL；启动时还没有并发读，
+    # 是唯一能安全截断的时刻，也让崩溃恢复不必从巨大的 WAL 重放)。
+    try:
+        await wal_maintenance_once(
+            async_sessionmaker(engine, expire_on_commit=False), aggressive=True
+        )
+    except Exception:  # noqa: BLE001 - startup must not fail on WAL housekeeping
+        _logger.warning("[startup:database] WAL truncate on startup failed", exc_info=True)
+
     async with _database_startup_phase("store assembly"):
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
-        write_coordinator = SQLiteWriteCoordinator(session_factory)
+        # 写协调器只用自己的连接，读池再满也不影响事件落库。
+        write_session_factory = async_sessionmaker(write_engine, expire_on_commit=False)
+        write_coordinator = SQLiteWriteCoordinator(write_session_factory)
+        rust_db = RustCoreDb.try_open(db_path)
+        register_rust_db(session_factory, rust_db)
+        register_rust_db(write_session_factory, rust_db)
         from .project_store import CoreProjectStore
         from .sync_store import CoreSyncJournal
         from lamtools_core.artifact.store import ArtifactStore
@@ -2595,12 +3121,14 @@ async def open_core_app_db(
             CoreAppEvent,
             sync_change_model=CoreSyncChange,
             workspace_id=resolved_workspace_id,
+            rust_db=rust_db,
         )
         snapshot_store = SqlAlchemyThreadSnapshotStore(
             CoreThreadSnapshot,
             item_model=CoreThreadSnapshotItem,
             projector=CoreAppSnapshotProjector(),
             event_model=CoreAppEvent,
+            rust_db=rust_db,
         )
         persistence = AppPersistenceHost(
             event_store,
@@ -2619,6 +3147,7 @@ async def open_core_app_db(
                 session_factory,
                 write_coordinator,
                 sync_journal=sync_journal,
+                rust_db=rust_db,
             ),
             handoff_context_store=SqlAlchemyHandoffContextStore(
                 session_factory,
@@ -2646,6 +3175,9 @@ async def open_core_app_db(
             member_defaults=dict(member_defaults or {}),
             session_actors=session_actors,
             pool_telemetry=pool_telemetry,
+            write_engine=write_engine,
+            write_pool_telemetry=write_pool_telemetry,
+            rust_db=rust_db,
             artifact_store=ArtifactStore(
                 session_factory,
                 write_coordinator,
@@ -2661,6 +3193,13 @@ async def open_core_app_db(
 async def persist_core_run_items(db: CoreAppDb, run_items: list[RunItemEvent]) -> dict[str, Any] | None:
     if not run_items:
         return None
+    if db.persistence.can_use_rust_write:
+        # 说明：(批量事件落库与快照增量投影直接走 Rust 单次事务，提交后立即刷新缓存)。
+        _, snapshot = await db.persistence.append_batch_atomic(
+            run_item_events=run_items,
+            return_state=True,
+        )
+        return snapshot
     snapshot: dict[str, Any] | None = None
     async def write(session):
         snapshot: dict[str, Any] | None = None
@@ -2677,6 +3216,8 @@ async def persist_core_run_items(db: CoreAppDb, run_items: list[RunItemEvent]) -
 
 
 async def list_core_sessions(db: CoreAppDb) -> list[dict[str, Any]]:
+    if db.rust_db is not None and db.rust_db.is_active:
+        return list(await db.rust_db.call("list_core_sessions"))
     async with db.session_factory() as session:
         result = await session.execute(select(CoreThreadSnapshot).order_by(CoreThreadSnapshot.updated_at.desc()))
         rows = result.scalars().all()
@@ -2764,12 +3305,19 @@ _LATE_COLUMNS: dict[str, dict[str, str]] = {
     "core_thread_snapshots": {
         "revision": "INTEGER NOT NULL DEFAULT 0",
         "active_turn_id": "VARCHAR(64)",
+        "workspace_pin_order": "INTEGER",
+        "workspace_session_order": "INTEGER",
     },
     "core_artifacts": {
         "favorite": "BOOLEAN NOT NULL DEFAULT 0",
         "folder": "VARCHAR(512) NOT NULL DEFAULT ''",
         "tags_json": "JSON NOT NULL DEFAULT '[]'",
         "rating": "INTEGER NOT NULL DEFAULT 0",
+        # 说明：“用完没有痕迹”+(旧库补上用法与使用痕迹四列)。
+        "usage_json": "JSON NOT NULL DEFAULT '{}'",
+        "usage_count": "INTEGER NOT NULL DEFAULT 0",
+        "last_used_at": "DATETIME",
+        "used_in_json": "JSON NOT NULL DEFAULT '[]'",
     },
     "core_projects": {
         "workspace_id": "VARCHAR(128) NOT NULL DEFAULT ''",
@@ -2778,7 +3326,7 @@ _LATE_COLUMNS: dict[str, dict[str, str]] = {
         "color_key": "VARCHAR(32) NOT NULL DEFAULT 'gray'",
     },
     "core_arrange_jobs": {
-        # user:“新增数据库字段必须使用安全、可重复的迁移”+(走 PRAGMA 差集补列，
+        # 说明：(走 PRAGMA 差集补列，
         # 不依赖 schema_version 门控，已升级的库再缺列也能补上)。
         "execution_id": "VARCHAR(64) NOT NULL DEFAULT ''",
     },
@@ -2820,16 +3368,83 @@ async def _ensure_late_columns(connection: Any) -> None:
                 "THEN snapshot_json END, '$.revision'), 0)) "
                 "WHERE revision = 0"
             ))
+    await _repair_artifact_last_used_at(connection)
     await _ensure_thread_revision_repair(
         connection,
         column_added=snapshot_revision_added,
     )
 
 
+#: 旧库把 core_artifacts.last_used_at 建成了 ``VARCHAR(64) NOT NULL DEFAULT ''``；
+#: 模型后来改成可空的 DateTime，又没有数据迁移，于是 ORM 每次读这一列都会拿空串
+#: 去 fromisoformat 并抛 ValueError。症状是资料库查询、成果登记和附件上传全部 500
+#: （2026-11-12：本机 constant 库 2635 行成果、last_used_at 全是空串）。
+_ARTIFACT_TIMESTAMP_REBUILD_TABLE = "core_artifacts_rebuild"
+_ARTIFACT_TIMESTAMP_COLUMN = "last_used_at"
+
+
+def _declared_type_is_temporal(declared: object) -> bool:
+    upper = str(declared or "").upper()
+    return "DATE" in upper or "TIME" in upper
+
+
+async def _repair_artifact_last_used_at(connection: Any) -> None:
+    """把历史遗留下来的 TEXT last_used_at 重建为可空 DateTime。
+
+    说明：(上传会在成果登记时读 core_artifacts，
+    空串日期让这一步直接抛错；启动时必须先把这列修好，空串还原成 NULL)。
+    只在列声明不是时间类型时动作，且整体幂等：修好之后每次启动都跳过。
+    """
+    info = {
+        row["name"]: row
+        for row in (await connection.execute(text("PRAGMA table_info(core_artifacts)"))).mappings()
+    }
+    column = info.get(_ARTIFACT_TIMESTAMP_COLUMN)
+    if column is None or _declared_type_is_temporal(column["type"]):
+        return
+    model_columns = [item.name for item in CoreArtifact.__table__.columns]
+    if any(name not in info for name in model_columns):
+        # 列都不齐时交给 create_all / 补列，重建成新表只会丢掉未知的旧列。
+        _logger.warning(
+            "[startup:database] core_artifacts.last_used_at 仍是文本类型，但表结构不完整，跳过重建"
+        )
+        return
+    from sqlalchemy.schema import CreateTable
+
+    create_sql = str(
+        CreateTable(CoreArtifact.__table__).compile(dialect=connection.dialect)
+    )
+    rebuild_sql = create_sql.replace(
+        "CREATE TABLE core_artifacts", f"CREATE TABLE {_ARTIFACT_TIMESTAMP_REBUILD_TABLE}", 1
+    )
+    await connection.execute(text(f"DROP TABLE IF EXISTS {_ARTIFACT_TIMESTAMP_REBUILD_TABLE}"))
+    await connection.execute(text(rebuild_sql))
+    selecting = [
+        f"NULLIF(TRIM({name}), '')"
+        if name == _ARTIFACT_TIMESTAMP_COLUMN
+        else f'"{name}"'
+        for name in model_columns
+    ]
+    await connection.execute(text(
+        f"INSERT INTO {_ARTIFACT_TIMESTAMP_REBUILD_TABLE} ({', '.join(model_columns)}) "
+        f"SELECT {', '.join(selecting)} FROM core_artifacts"
+    ))
+    await connection.execute(text("DROP TABLE core_artifacts"))
+    await connection.execute(text(
+        f"ALTER TABLE {_ARTIFACT_TIMESTAMP_REBUILD_TABLE} RENAME TO core_artifacts"
+    ))
+    # 旧表带走了它的索引，重建后必须按模型补回来。
+    def _create_indexes(conn: Any) -> None:
+        for index in CoreArtifact.__table__.indexes:
+            index.create(conn, checkfirst=True)
+    await connection.run_sync(_create_indexes)
+    _logger.info("[startup:database] core_artifacts.last_used_at 已从文本列重建为可空时间列")
+
+
 #: Marker recording that the one-time thread-revision repair has been applied.
 THREAD_REVISION_REPAIR_MARKER = "thread_revision_repair_v1"
 
-#: user:“刚才启动 constant 的时候，后端启动失败了”+(一条快照的 revision 落后就会触发
+#: 说明：(一条快照的 revision 落后就会触发
 #: 全量修补；大库上单条 SQL 跑了几十分钟，超过桌面端 90 秒的等待就报启动失败。)
 #: 每次启动给修补留的预算；超出的快照留到下次启动，绝不让修补挡住应用可用。
 THREAD_REVISION_REPAIR_BUDGET_SECONDS = 5.0
@@ -2901,7 +3516,7 @@ async def _repair_thread_revisions(connection: Any) -> bool:
     发消息、编辑全部失败（2026-10-04：本机开发库 d638…4b 的会话行上是 0、
     事件里已到 363，症状即"无法压缩，压缩失败"）。
 
-    user:“刚才启动 constant 的时候，后端启动失败了”+(原实现对每条快照执行一次
+    说明：(原实现对每条快照执行一次
     ``MAX(revision)`` 相关子查询；24GB 的库里一条 589 行的会话就要 5 秒，179 条
     快照直接把启动拖过 90 秒的健康检查。)
     修订号本应随 seq 单调，因此先只读该会话按 seq 最新的那一条事件（走
@@ -3025,6 +3640,62 @@ async def _migrate_core_app_schema(connection: Any, *, workspace_id: str = "") -
     await connection.execute(text(
         "CREATE INDEX IF NOT EXISTS ix_core_thread_snapshots_active_turn_id "
         "ON core_thread_snapshots (active_turn_id)"
+    ))
+    snapshot_item_columns = {
+        row["name"]
+        for row in (await connection.execute(text("PRAGMA table_info(core_thread_snapshot_items)"))).mappings()
+    }
+    if "item_type" not in snapshot_item_columns:
+        await connection.execute(text(
+            "ALTER TABLE core_thread_snapshot_items ADD COLUMN item_type VARCHAR(64)"
+        ))
+    await connection.execute(text(
+        "CREATE INDEX IF NOT EXISTS idx_core_snapshot_items_thread_type_seq "
+        "ON core_thread_snapshot_items (thread_id, item_type, seq)"
+    ))
+    await connection.execute(text(
+        "CREATE INDEX IF NOT EXISTS idx_core_events_thread_item_seq "
+        "ON core_app_events (thread_id, item_id, seq) WHERE item_id IS NOT NULL"
+    ))
+    await connection.execute(text(
+        "CREATE INDEX IF NOT EXISTS idx_core_events_thread_turn_seq "
+        "ON core_app_events (thread_id, turn_id, seq) WHERE turn_id IS NOT NULL"
+    ))
+    await connection.execute(text(
+        "CREATE TABLE IF NOT EXISTS core_thread_outlines ("
+        "thread_id TEXT NOT NULL, "
+        "char_limit INTEGER NOT NULL, "
+        "revision INTEGER NOT NULL, "
+        "snapshot_seq INTEGER NOT NULL, "
+        "outline_json TEXT NOT NULL, "
+        "updated_at REAL NOT NULL, "
+        "PRIMARY KEY (thread_id, char_limit)"
+        ")"
+    ))
+    await connection.execute(text(
+        "CREATE TABLE IF NOT EXISTS core_thread_snapshot_artifacts ("
+        "thread_id TEXT NOT NULL, "
+        "artifact_id TEXT NOT NULL, "
+        "artifact_json TEXT NOT NULL, "
+        "updated_at TEXT NOT NULL, "
+        "PRIMARY KEY (thread_id, artifact_id)"
+        ")"
+    ))
+    await connection.execute(text(
+        "CREATE TABLE IF NOT EXISTS core_thread_snapshot_turns ("
+        "thread_id TEXT NOT NULL, "
+        "turn_id TEXT NOT NULL, "
+        "seq INTEGER NOT NULL DEFAULT 0, "
+        "status TEXT NOT NULL DEFAULT '', "
+        "core_turn_json TEXT, "
+        "app_turn_json TEXT, "
+        "updated_at TEXT NOT NULL, "
+        "PRIMARY KEY (thread_id, turn_id)"
+        ")"
+    ))
+    await connection.execute(text(
+        "CREATE INDEX IF NOT EXISTS idx_core_snapshot_turns_status "
+        "ON core_thread_snapshot_turns (thread_id, status)"
     ))
     if active_turn_index_added:
         # Upgrade-only compatibility pass. Runtime writes maintain this lookup
@@ -3228,6 +3899,35 @@ async def _migrate_core_app_schema(connection: Any, *, workspace_id: str = "") -
             "ALTER TABLE core_restore_operations "
             "ADD COLUMN derived_checkpoint_id VARCHAR(64) NOT NULL DEFAULT ''"
         ))
+
+
+def _parse_sqlite_datetime(raw: Any) -> datetime:
+    if isinstance(raw, datetime):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return datetime.fromisoformat(raw.strip().replace(" ", "T"))
+        except ValueError:
+            pass
+    return datetime.now()
+
+
+def _state_from_payload_dict(
+    thread_id: str,
+    revision: int,
+    runtime_state_json: Any,
+    pending_approval_json: Any,
+) -> RuntimeState:
+    payload = dict(runtime_state_json or {}) if isinstance(runtime_state_json, dict) else {}
+    payload.setdefault("session_id", str(thread_id))
+    metadata = dict(payload.get("metadata") or {})
+    if isinstance(pending_approval_json, dict):
+        metadata.update(pending_approval_json)
+    payload["metadata"] = metadata
+    allowed = {"session_id", "run_id", "status", "position", "loop_state", "turn_count", "metadata"}
+    state = RuntimeState(**{key: value for key, value in payload.items() if key in allowed})
+    setattr(state, "_runtime_store_revision", int(revision or 0))
+    return state
 
 
 def _state_from_row(row: CoreRuntimeSession) -> RuntimeState:

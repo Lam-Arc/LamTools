@@ -2,8 +2,8 @@
 /**
  * Ping 会话卡片：一个会话一张卡，行为与主内容区同源。
  *
- * user:“它出来的那个对话卡片里面有没有复用我们主内容区的样式和行为？不应该自己新建一套”
- * user:“全部都不要新建，样式待会单独说明，现在先去给其他的对齐”
+ * 说明：
+ * 说明：
  * +(检查结论：此前卡片里手写了审批映射、裸 textarea 输入区和 MessageView 简化装配，
  *   与主界面已经分叉。本轮全部替换为主界面同款实现——ChatThread 渲染消息
  *   （消息操作/过程展开/锁定集合同源）、ComposerBar + InlineFileComposer +
@@ -17,19 +17,20 @@ import ChatThread from '@/components/ChatThread.vue'
 import ComposerBar from '@/components/ComposerBar.vue'
 import InlineFileComposer from '@/components/InlineFileComposer.vue'
 import CoreSendStopButton from '@/components/CoreSendStopButton.vue'
+import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import CoreExecutionControls from '@/components/CoreExecutionControls.vue'
 import AttachmentSourceMenu from '@/components/AttachmentSourceMenu.vue'
 import type { CoreExecutionControlsState } from '@/composables/useCoreExecutionControlsState.ts'
 import type { CoreExecutionModelSource, CoreExecutionProviderSource } from '@/composer/execution.ts'
 import { t } from '@/i18n/index.ts'
-import type { CoreInputItem, CoreMessage } from '@/types.ts'
+import type { CoreInputItem, CoreMessage, CoreMessageEditRequest } from '@/types.ts'
 import type { CardState, PingRuntime } from '../ping/usePingRuntime.ts'
 
-// user:“输入框缺东西”+(输入参数组与主界面同一套控件：模型/思考/模式/权限，
+// 说明：(输入参数组与主界面同一套控件：模型/思考/模式/权限，
 // 由宿主提供共享的执行控制状态，卡片只负责放进 composer 的 tools 位。)
 type ExecutionControls = CoreExecutionControlsState<CoreExecutionModelSource, CoreExecutionProviderSource>
 
-// user:"ping 环跟桌宠应当是解耦的，它们是两个独立的功能"+
+// 说明：
 // (Ping 会话卡片只依赖 Ping 运行时（ping/），不引用桌宠运行时与宠物实例。)
 const props = defineProps<{
   ping: PingRuntime
@@ -40,9 +41,11 @@ const props = defineProps<{
   execution?: ExecutionControls | null
 }>()
 
+// 说明：(桌宠卡片也是选运行模式的
+// 地方，两个选项统一叫聊天/工作；旧名 consider/execute 仍能被归一，只是不再作为标签出现)。
 const modeOptions = computed(() => [
-  { value: 'consider', get label() { return t('思索') } },
-  { value: 'execute', get label() { return t('执行') } },
+  { value: 'chat', get label() { return t('聊天') } },
+  { value: 'work', get label() { return t('工作') } },
 ])
 
 const channel = computed(() => props.ping.host.value?.get(props.card.sessionId) || null)
@@ -57,6 +60,9 @@ const hasMoreHistory = computed(() => channel.value?.hasMoreHistory().value || f
 const draft = ref(props.card.draft)
 const sending = ref(false)
 const error = ref('')
+// 说明：(回退使用共享确认框，并在确认时再次检查会话状态)。
+const rollbackTarget = ref<{ turnId: string; sessionId: string } | null>(null)
+const rollbackBusy = ref(false)
 const scroller = ref<HTMLElement | null>(null)
 
 watch(draft, value => { props.card.draft = value })
@@ -133,7 +139,7 @@ async function send(): Promise<void> {
     const client = props.ping.client.value
     if (!client) throw new Error('会话通道未就绪')
     const items = attachments.map(upload => client.attachmentInput(upload))
-    // user:“输入框缺东西”+(与主界面同一套输入参数组：模型/思考/模式/权限随发送提交)
+    // 说明：(与主界面同一套输入参数组：模型/思考/模式/权限随发送提交)
     const result = await node.send(text, items, props.execution?.turnOptions() || {})
     draft.value = ''
     props.card.pendingAttachments = []
@@ -181,45 +187,73 @@ async function onFork(payload: { turnId: string; content: string }): Promise<voi
   }
 }
 
-async function onRollback(payload: { turnId: string; content: string }): Promise<void> {
-  const node = channel.value
-  if (!node) return
+function onRollback(payload: { turnId: string; content: string }): void {
+  if (!channel.value || rollbackBusy.value) return
   if (turnActive.value) {
     error.value = t('任务运行中，请先停止任务再回退')
     return
   }
-  // 主界面用应用内确认框；卡片暂用浏览器确认，确认框样式待样式轮统一。
-  if (!window.confirm(t('撤回这条消息及其之后的对话？'))) return
+  rollbackTarget.value = { turnId: payload.turnId, sessionId: props.card.sessionId }
+}
+
+async function confirmRollback(): Promise<void> {
+  const target = rollbackTarget.value
+  const node = channel.value
+  if (!target || !node || rollbackBusy.value) return
+  if (target.sessionId !== props.card.sessionId) {
+    rollbackTarget.value = null
+    error.value = t('会话已切换，请重新操作')
+    return
+  }
+  if (turnActive.value) {
+    rollbackTarget.value = null
+    error.value = t('任务运行中，请先停止任务再回退')
+    return
+  }
+  rollbackBusy.value = true
   try {
-    await node.rollbackTurn(payload.turnId)
+    await node.rollbackTurn(target.turnId)
+    rollbackTarget.value = null
   } catch (cause) {
+    rollbackTarget.value = null
     error.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    rollbackBusy.value = false
   }
 }
 
-async function onEdit(payload: { turnId: string; content: string; attachments?: Array<{ id: string }> }): Promise<void> {
-  const node = channel.value
-  if (!node) return
-  if (turnActive.value) {
-    error.value = t('任务运行中，请先停止任务再编辑')
-    return
-  }
-  if (!payload.turnId) {
-    error.value = t('这条消息没有可用的回合')
-    return
-  }
+const readEditBasis = () => channel.value?.readEditBasis()
+
+async function onEdit(payload: CoreMessageEditRequest): Promise<void> {
+  let accepted = false
   try {
-    // 编辑 = 回退后按原内容重发（主界面同语义）；原附件已上传，
-    // 直接按 attachment_id 随发送提交，无需重新上传。
-    await node.rollbackTurn(payload.turnId)
-    const items: CoreInputItem[] = (payload.attachments || []).map(attachment => ({
-      type: 'attachment',
-      attachment_id: attachment.id,
-    }))
-    const result = await node.send(payload.content, items)
-    if (result.status === 'ignored') error.value = result.message
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
+    const node = channel.value
+    if (!node) return
+    if (turnActive.value) {
+      error.value = t('任务运行中，请先停止任务再编辑')
+      return
+    }
+    if (!payload.turnId) {
+      error.value = t('这条消息没有可用的回合')
+      return
+    }
+    if (!payload.basis || payload.basis.threadId !== props.card.sessionId) {
+      error.value = t('会话已切换，请重新操作')
+      return
+    }
+    try {
+      // 说明：(卡片附件和正文随原子替换发送，失败时保留原历史)。
+      const items: CoreInputItem[] = (payload.attachments || []).map(attachment => ({
+        type: 'attachment',
+        attachment_id: attachment.id,
+      }))
+      await node.replaceMessage(payload.turnId, payload.basis, payload.content, items)
+      accepted = true
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : String(cause)
+    }
+  } finally {
+    payload.onSettled?.(accepted)
   }
 }
 
@@ -231,7 +265,7 @@ function scaleFactor(): number {
 }
 
 function startDrag(event: PointerEvent): void {
-  // user:“卡片即窗口，把 ping 和桌宠拆分开”+(独立窗口模式拖标题栏就是拖窗口本身)
+  // 说明：(独立窗口模式拖标题栏就是拖窗口本身)
   if (props.standalone) {
     void (async () => {
       try {
@@ -318,6 +352,7 @@ function endDrag(): void {
         :turn-active="turnActive"
         :turn-status="turnStatus"
         :locked-message-ids="lockedMessageIds"
+        :read-edit-basis="readEditBasis"
         message-actions
         :process-expanded-ids="processExpandedIds"
         :sub-agent-rows-inert="true"
@@ -356,7 +391,7 @@ function endDrag(): void {
           @keydown="onEditorKeydown"
         />
       </template>
-      <!-- user:“输入框缺东西”+(输入参数组：附件入口、模式/权限、模型/思考，与主界面同款控件) -->
+      <!-- 说明：(输入参数组：附件入口、模式/权限、模型/思考，与主界面同款控件) -->
       <template v-if="execution" #tools>
         <CoreExecutionControls
           :model-value="execution.selectedModelId.value"
@@ -388,12 +423,13 @@ function endDrag(): void {
     </ComposerBar>
 
     <div v-if="error" class="pet-card__error">{{ error }}</div>
+    <CoreConfirmDialog :open="Boolean(rollbackTarget)" :title="t('撤回此消息及后续对话？')" :loading="rollbackBusy" @cancel="rollbackTarget = null" @confirm="confirmRollback" />
   </section>
 </template>
 
 <style scoped>
 .pet-card {
-  /* user:“先原状复刻”+“复刻这个词用得不好，应该叫做复用”+(卡片窗口的聊天面板
+  /* 说明：“复刻这个词用得不好，应该叫做复用”+(卡片窗口的聊天面板
      原样复用主界面主内容面板的样式来源：主区域底色/图片层/毛玻璃滤镜/边框/
      文字色全部读主题算好的变量，不另立一套。) */
   position: relative;
@@ -419,7 +455,7 @@ function endDrag(): void {
 
 /* 卡片即窗口：铺满整个窗口。外轮廓不再由页面画圆角，
    交给 Windows 给窗口的默认圆角（与 Sunday 主窗口一致）。
-   user:“里面的样式不需要带圆角，用窗口系统自带的圆角就行” */
+   说明：*/
 .pet-card--window {
   width: 100%;
   height: 100%;
@@ -427,7 +463,7 @@ function endDrag(): void {
   border-radius: 0;
 }
 
-/* user:“输入框的位置没对上”+(嵌入式输入栏的几何由托管方负责：沿用辅助对话
+/* 说明：(嵌入式输入栏的几何由托管方负责：沿用辅助对话
    托管 ComposerBar 的同一套规则——宽度交给容器、四周留出与消息区一致的外边距，
    输入卡不再贴住卡片边缘与圆角。) */
 .pet-card > .pet-card__composer {
@@ -452,7 +488,7 @@ function endDrag(): void {
   cursor: grabbing;
 }
 
-/* user:“我红框标的这一块，你把它改成标签页，并且把它的高度缩矮一点”+
+/* 说明：
    (标题区改成与分屏标签同款的小标签：选中底色、圆角、12px 字号；整条标题栏
    上下内边距收窄，高度随之变矮。) */
 .pet-card__tab {
@@ -488,7 +524,7 @@ function endDrag(): void {
   font-weight: 600;
 }
 
-/* user:“那个空闲也不用有了，改成一个钉子”+(右侧状态文字换成钉子图标；独立窗口
+/* 说明：(右侧状态文字换成钉子图标；独立窗口
    本身就是固定卡片，用静态钉子表示。) */
 .pet-card__actions {
   margin-left: auto;

@@ -1,4 +1,4 @@
-/* user:“还有大文件拆分”+(从 CorePluginSystemEditor.vue 的 scoped 样式块拆出：卡片正文、操作与抽屉；
+/* 说明：(从 CorePluginSystemEditor.vue 的 scoped 样式块拆出：卡片正文、操作与抽屉；
    四个文件按原顺序引入，作用域与层叠顺序保持不变)。 */
 /* ── 卡片正文 ─────────────────────────────────────────────────────────── */
 .plugin-description {
@@ -47,6 +47,11 @@
 
 .plugin-status-row.is-pending .plugin-status-dot {
   animation: plugin-status-pulse 1.6s var(--ease-out) infinite;
+}
+
+/* 说明：(减少动态效果时保留状态点和文字，停止呼吸动画)。 */
+@media (prefers-reduced-motion: reduce) {
+  .plugin-status-row.is-pending .plugin-status-dot { animation: none; }
 }
 
 .plugin-status-label {

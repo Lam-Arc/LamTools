@@ -1,5 +1,5 @@
 <script setup>
-// user:“样式示例：不必照抄，只是方向”+(流量统计用真实累计计数绘制比例，不生成假数据)。
+// 说明：(流量统计用真实累计计数绘制比例，不生成假数据)。
 import { computed } from "vue";
 import { PieChart, ArrowDown, ArrowUp } from "lucide-vue-next";
 import { bytes } from "./session.mjs";

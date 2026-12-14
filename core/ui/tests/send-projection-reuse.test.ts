@@ -3,7 +3,7 @@ import * as selectors from '../src/appServer/selectors'
 import { hydrateSnapshot } from '../src/appServer/snapshot'
 import { createCoreWorkbenchProjectionCache, selectCoreWorkbenchMessagesWindow } from '../src/appServer/workbenchProjection'
 
-// user:“修，不要出错”+(同一不可变快照只整理一次历史；状态、分页与新快照必须正确更新)。
+// 说明：(同一不可变快照只整理一次历史；状态、分页与新快照必须正确更新)。
 describe('send-time projection reuse', () => {
   it('refreshes attachments when attachment metadata changes', () => {
     const snapshot = hydrateSnapshot({ thread_id: 'attachment', snapshot_seq: 1, item_order: ['user'], items: {

@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 class _BoundedOutput:
-    # user:“该修修，该重构重构，有必要就重新设计架构或者迁到 Rust”+(限制捕获阶段的内存，超长单行也只保留首尾，不能等显示时才截断)。
+    # 说明：(限制捕获阶段的内存，超长单行也只保留首尾，不能等显示时才截断)。
     def __init__(self, limit: int = DEFAULT_MAX_TEXT_LENGTH) -> None:
         self.limit = limit
         self.total = 0
@@ -98,32 +98,51 @@ from lamtools_core.runtime.execution_guard import (
 
 
 def _windows_command_creationflags() -> int:
-    if sys.platform != "win32":
-        return 0
-    flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    flags |= getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    return flags
+    # 说明：(命令工具的子进程一样不许弹窗：
+    # 统一从 win_spawn 取标志，仍然保留 CREATE_NEW_PROCESS_GROUP 以便整组终止；
+    # 输出依旧走 PIPE，进度回调与超时逻辑不受影响)。
+    from lamtools_core.win_spawn import creation_flags
+
+    return creation_flags(new_process_group=True)
 
 
 def terminate_process_tree(
     process: subprocess.Popen[Any],
     *,
     job_handle: int | None = None,
-) -> None:
-    pid = process.pid
-    if job_handle is not None and _terminate_windows_job(job_handle):
-        return
-    if sys.platform == "win32":
-        subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            check=False,
-            creationflags=_windows_command_creationflags(),
-        )
-        return
-    process.kill()
+    confirmation_timeout: float | None = None,
+) -> bool:
+    """Request termination; when requested, require observable completion."""
+    deadline = None if confirmation_timeout is None else time.monotonic() + confirmation_timeout
+    try:
+        if job_handle is not None and _terminate_windows_job(job_handle):
+            if deadline is None:
+                return True
+            while time.monotonic() < deadline:
+                if _windows_job_active_processes(job_handle) == 0 and process.poll() is not None:
+                    return True
+                time.sleep(0.025)
+            return False
+        if process.poll() is not None:
+            return True  # An exited spawn handle never authorizes a fresh bare-PID target.
+        if sys.platform == "win32":
+            result = subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                check=False, creationflags=_windows_command_creationflags(),
+                timeout=None if deadline is None else max(0.01, deadline - time.monotonic()),
+            )
+            if result.returncode:
+                return False
+        else:
+            process.kill()
+        if deadline is not None:
+            process.wait(timeout=max(0.01, deadline - time.monotonic()))
+        return True
+    except (OSError, subprocess.TimeoutExpired):
+        if confirmation_timeout is None:
+            raise
+        return False
 
 
 # Windows Job Object plumbing (ctypes, win32 only). A job guarantees the whole
@@ -213,7 +232,7 @@ _HOST_JOB_HANDLE: int | None = None
 def install_kill_on_close_host_job() -> int | None:
     """把当前进程放进一个 kill-on-close job。
 
-    user:“强杀、僵尸进程、父子进程残留”+(只给每个子进程单独建 job 仍有竞态：
+    说明：(只给每个子进程单独建 job 仍有竞态：
     子进程刚 create 出来、还没 Assign 到 job 时宿主被杀，它就活下来了。
     把宿主自己放进 job 之后，之后 spawn 的子孙自动继承，窗口消失)。
 
@@ -275,7 +294,7 @@ def _as_popen(process: Any) -> Any | None:
 def assign_kill_on_close_job(process: Any) -> int | None:
     """把子进程放进 kill-on-close 的 job object。
 
-    user:“特别注意强杀、僵尸进程、父子进程残留”+(宿主被 /F 强杀时，
+    说明：(宿主被 /F 强杀时，
     job 句柄随进程关闭，整个子进程树被系统回收，不依赖优雅退出)。
     """
     popen = _as_popen(process)
@@ -392,7 +411,7 @@ def run_subprocess_blocking(
     env: dict[str, str] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> CommandExecution:
-    # user:“该修修，该重构重构，有必要就重新设计架构或者迁到 Rust”+(普通命令与实时命令共用有界捕获，避免 communicate 无上限缓存)。
+    # 说明：(普通命令与实时命令共用有界捕获，避免 communicate 无上限缓存)。
     return run_subprocess_streaming_blocking(
         argv, cwd=cwd, timeout=timeout, env=env, cancel_event=cancel_event,
         progress=lambda _stdout, _stderr: None,
@@ -426,8 +445,7 @@ def run_subprocess_streaming_blocking(
     cancel_event: threading.Event | None = None,
 ) -> CommandExecution:
     started_at = time.monotonic()
-    # user:“确保取消、超时、租约失效后，旧执行不能继续修改工作区或产生未经授权的副作用”
-    # +(真正开工之前先问一次代际：已吊销的执行连进程都不许起)。
+    # 说明：(真正开工之前先问一次代际：已吊销的执行连进程都不许起)。
     _ensure_spawn_allowed()
     creationflags = _windows_command_creationflags()
     process: subprocess.Popen[str] | None = None

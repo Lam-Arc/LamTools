@@ -1,4 +1,4 @@
-"""user:“有任何需要下载的资源你都可以直接下到e盘”+(外部内核按需下载、固定版本、校验来源和哈希；不会随应用强制分发)。"""
+"""说明：(外部内核按需下载、固定版本、校验来源和哈希；不会随应用强制分发)。"""
 from __future__ import annotations
 
 import asyncio
@@ -61,7 +61,7 @@ async def install_engine(data_dir: Path, params: dict):
 
 
 async def ensure_bundled_engine(root: Path, data_dir: Path, key: str):
-    # user:“建议还是集成一下吧，尽量不把这些安装操作留给用户”+(从随插件提供的已验证文件自动准备运行副本)。
+    # 说明：(从随插件提供的已验证文件自动准备运行副本)。
     import shutil
     spec = ENGINES[key]
     binary = spec['binary']

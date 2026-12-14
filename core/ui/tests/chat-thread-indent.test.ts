@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test } from 'vitest'
 
-// user:“去除消息流左侧的竖线 层级关系不再用竖线表示 而是缩进，缩进 2px 即可”
+// 说明：
 // +(验收：消息流过程区与过程分组展开体都不再有左侧竖线，
 //   层级只靠缩进表达，每层左缩进固定 2px。)
 

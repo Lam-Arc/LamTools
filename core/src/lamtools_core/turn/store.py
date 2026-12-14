@@ -54,7 +54,7 @@ class TurnStore:
         self.write_coordinator = write_coordinator
         self._session = session
 
-    # user:“该修修，相关插件也要修”+(一次控制操作的状态、执行与控制记录共用同一事务，失败全部回滚)。
+    # 说明：(一次控制操作的状态、执行与控制记录共用同一事务，失败全部回滚)。
     async def transaction(self, action: Callable[[TurnStore], Awaitable[T]]) -> T:
         if self._session is not None:
             return await action(self)
@@ -511,7 +511,7 @@ class TurnStore:
             if scope:
                 conditions.append(CoreTurnInteraction.scope == scope)
             if scopes:
-                # user:“暂停关闭子问题”+关闭范围必须按卡片作用域收窄，
+                # 说明：关闭范围必须按卡片作用域收窄，
                 # 否则父回合的暂停会把子代理仍要回答的问题一起关掉。
                 conditions.append(CoreTurnInteraction.scope.in_(tuple(scopes)))
             rows = (
@@ -761,10 +761,9 @@ class TurnStore:
         finished; the caller then waits for that owner's result instead of
         running the continuation twice.
         """
-        now = now_ms()
-        lease_until = now + max(1_000, int(lease_ms))
-
         async def write(db: Any) -> dict[str, Any] | None:
+            now = now_ms()
+            lease_until = now + max(1_000, int(lease_ms))
             result = await db.execute(
                 update(CoreTurnJob)
                 .where(
@@ -786,35 +785,22 @@ class TurnStore:
 
         return await self._write(write)
 
-    async def requeue_running_jobs(self) -> int:
-        """Release leases left by a previous process.
-
-        Called once at startup: no worker from the old process can still own a
-        running row, so waiting for its lease to expire would only delay the
-        continuation.
-        """
-        async def write(db: Any) -> int:
-            result = await db.execute(
-                update(CoreTurnJob)
-                .where(CoreTurnJob.status == "running")
-                .values(
-                    status="pending",
-                    available_at_ms=now_ms(),
-                    last_error="requeued after process restart",
-                    updated_at=_now_datetime(),
-                )
-            )
-            return int(result.rowcount or 0)
-
-        return await self._write(write)
+    async def list_unfinished_jobs(self) -> list[dict[str, Any]]:
+        """Return a startup snapshot without revoking any live worker's lease."""
+        async with self._read() as db:
+            rows = (await db.execute(
+                select(CoreTurnJob)
+                .where(CoreTurnJob.status.in_(("pending", "running")))
+                .order_by(CoreTurnJob.available_at_ms, CoreTurnJob.created_at_ms)
+            )).scalars().all()
+        return [_job_dict(row) for row in rows]
 
     async def claim_next_job(
         self, thread_id: str, *, lease_ms: int = 60_000
     ) -> dict[str, Any] | None:
-        now = now_ms()
-        lease_until = now + max(1_000, int(lease_ms))
-
         async def write(db: Any) -> dict[str, Any] | None:
+            now = now_ms()
+            lease_until = now + max(1_000, int(lease_ms))
             row = (
                 await db.execute(
                     select(CoreTurnJob)
@@ -829,18 +815,43 @@ class TurnStore:
             ).scalars().first()
             if row is None:
                 return None
-            if row.status == "running" and int(row.available_at_ms or 0) > now:
-                # The current owner's lease is still valid.
+            result = await db.execute(
+                update(CoreTurnJob)
+                .where(
+                    CoreTurnJob.job_id == row.job_id,
+                    CoreTurnJob.status == row.status,
+                    CoreTurnJob.attempts == row.attempts,
+                    CoreTurnJob.available_at_ms <= now,
+                )
+                .values(
+                    status="running",
+                    attempts=CoreTurnJob.attempts + 1,
+                    available_at_ms=lease_until,
+                    updated_at=_now_datetime(),
+                )
+                .execution_options(synchronize_session=False)
+            )
+            if result.rowcount != 1:
                 return None
-            row.status = "running"
-            row.attempts = int(row.attempts or 0) + 1
-            # A running row keeps its lease in available_at_ms. If the process
-            # dies between claim and finish, the next worker reclaims it once
-            # the lease expires instead of leaving the continuation stranded.
-            row.available_at_ms = lease_until
-            row.updated_at = _now_datetime()
-            await db.flush()
+            await db.refresh(row)
             return _job_dict(row)
+
+        return await self._write(write)
+
+    async def renew_job(self, job_id: str, *, attempt: int, lease_ms: int = 60_000) -> bool:
+        async def write(db: Any) -> bool:
+            now = now_ms()
+            result = await db.execute(
+                update(CoreTurnJob)
+                .where(
+                    CoreTurnJob.job_id == job_id,
+                    CoreTurnJob.status == "running",
+                    CoreTurnJob.attempts == attempt,
+                    CoreTurnJob.available_at_ms > now,
+                )
+                .values(available_at_ms=now + max(1_000, int(lease_ms)), updated_at=_now_datetime())
+            )
+            return result.rowcount == 1
 
         return await self._write(write)
 
@@ -849,6 +860,7 @@ class TurnStore:
         job_id: str,
         *,
         status: str,
+        attempt: int,
         error: str = "",
         retry_after_ms: int = 0,
     ) -> bool:
@@ -862,7 +874,14 @@ class TurnStore:
 
         async def write(db: Any) -> bool:
             result = await db.execute(
-                update(CoreTurnJob).where(CoreTurnJob.job_id == job_id).values(**values)
+                update(CoreTurnJob)
+                .where(
+                    CoreTurnJob.job_id == job_id,
+                    CoreTurnJob.status == "running",
+                    CoreTurnJob.attempts == attempt,
+                    CoreTurnJob.available_at_ms > now_ms(),
+                )
+                .values(**values)
             )
             return result.rowcount == 1
 
@@ -917,7 +936,7 @@ class TurnStore:
         approval that the control path had already superseded.
         """
         async def write(db: Any) -> int:
-            # user:“修 问题严重的话 就重新设计”+(暂停只结束目标回合的续跑工作，不能关闭新回合的任务)。
+            # 说明：(暂停只结束目标回合的续跑工作，不能关闭新回合的任务)。
             result = await db.execute(
                 update(CoreTurnJob)
                 .where(
@@ -959,6 +978,41 @@ class TurnStore:
     # Agent runs
     # ------------------------------------------------------------------
     async def upsert_agent_run(self, agent_run: AgentRun) -> AgentRun:
+        if self._session is None:
+            from lamtools_core.app.rust_db import get_rust_db
+
+            rust_db = get_rust_db(self.session_factory)
+            if rust_db is not None:
+                # 说明：(多子代理状态写入与轮询列表走 Rust，避免占满 Python 连接池)。
+                await rust_db.call(
+                    "agent_run_upsert",
+                    {
+                        "agent_run_id": agent_run.agent_run_id,
+                        "parent_thread_id": str(
+                            agent_run.parent_thread_id or agent_run.metadata.get("parent_thread_id") or ""
+                        ),
+                        "parent_turn_id": agent_run.parent_turn_id,
+                        "parent_run_id": agent_run.parent_run_id,
+                        "name": agent_run.name,
+                        "type": agent_run.type,
+                        "model_id": agent_run.model_id,
+                        "reasoning_level": agent_run.reasoning_level,
+                        "status": agent_run.status,
+                        "lease_until_ms": int(agent_run.lease_until_ms),
+                        "sub_session_id": agent_run.sub_session_id,
+                        "source_call_id": agent_run.source_call_id,
+                        "source_run_id": agent_run.source_run_id,
+                        "source_turn_id": agent_run.source_turn_id,
+                        "summary": agent_run.summary,
+                        "started_at_ms": int(agent_run.started_at_ms),
+                        "completed_at_ms": int(agent_run.completed_at_ms),
+                        "elapsed_ms": int(agent_run.elapsed_ms),
+                        "metadata": dict(agent_run.metadata),
+                        "now_str": _now_datetime().strftime("%Y-%m-%d %H:%M:%S.%f"),
+                    },
+                )
+                return agent_run
+
         async def write(db: Any) -> AgentRun:
             row = await db.get(CoreAgentRun, agent_run.agent_run_id)
             values = _agent_run_values(agent_run)
@@ -973,6 +1027,13 @@ class TurnStore:
         return await self._write(write)
 
     async def get_agent_run(self, agent_run_id: str) -> AgentRun | None:
+        if self._session is None:
+            from lamtools_core.app.rust_db import get_rust_db
+
+            rust_db = get_rust_db(self.session_factory)
+            if rust_db is not None:
+                row = await rust_db.call("agent_run_get", {"agent_run_id": agent_run_id})
+                return _agent_run_from_dict(row) if isinstance(row, dict) else None
         async with self._read() as db:
             row = await db.get(CoreAgentRun, agent_run_id)
         return _agent_run_from_row(row) if row is not None else None
@@ -984,6 +1045,20 @@ class TurnStore:
         parent_thread_id: str | None = None,
         live_only: bool = False,
     ) -> list[AgentRun]:
+        if self._session is None:
+            from lamtools_core.app.rust_db import get_rust_db
+
+            rust_db = get_rust_db(self.session_factory)
+            if rust_db is not None:
+                rows = await rust_db.call(
+                    "agent_run_list",
+                    {
+                        "parent_turn_id": parent_turn_id,
+                        "parent_thread_id": parent_thread_id,
+                        "live_only": bool(live_only),
+                    },
+                )
+                return [_agent_run_from_dict(r) for r in rows]
         conditions: list[Any] = []
         if parent_turn_id:
             conditions.append(CoreAgentRun.parent_turn_id == parent_turn_id)
@@ -1241,6 +1316,30 @@ def _agent_run_values(agent_run: AgentRun) -> dict[str, Any]:
 
 def _agent_run_row(agent_run: AgentRun) -> CoreAgentRun:
     return CoreAgentRun(agent_run_id=agent_run.agent_run_id, **_agent_run_values(agent_run))
+
+
+def _agent_run_from_dict(row: dict[str, Any]) -> AgentRun:
+    return AgentRun(
+        agent_run_id=str(row.get("agent_run_id") or ""),
+        parent_turn_id=str(row.get("parent_turn_id") or ""),
+        parent_thread_id=str(row.get("parent_thread_id") or ""),
+        parent_run_id=str(row.get("parent_run_id") or ""),
+        name=str(row.get("name") or ""),
+        type=str(row.get("type") or "execute"),
+        model_id=str(row.get("model_id") or ""),
+        reasoning_level=str(row.get("reasoning_level") or ""),
+        status=str(row.get("status") or "idle"),  # type: ignore[arg-type]
+        lease_until_ms=int(row.get("lease_until_ms") or 0),
+        sub_session_id=str(row.get("sub_session_id") or ""),
+        source_call_id=str(row.get("source_call_id") or ""),
+        source_run_id=str(row.get("source_run_id") or ""),
+        source_turn_id=str(row.get("source_turn_id") or ""),
+        summary=str(row.get("summary") or ""),
+        started_at_ms=int(row.get("started_at_ms") or 0),
+        completed_at_ms=int(row.get("completed_at_ms") or 0),
+        elapsed_ms=int(row.get("elapsed_ms") or 0),
+        metadata=dict(row.get("metadata") or {}),
+    )
 
 
 def _agent_run_from_row(row: CoreAgentRun) -> AgentRun:

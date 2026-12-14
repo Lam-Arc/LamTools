@@ -1,7 +1,7 @@
-/* user:“还有大文件拆分”+(从 ChatThread.vue 的全局样式块拆出：线程外框与系统消息；
+/* 说明：(从 ChatThread.vue 的全局样式块拆出：线程外框与系统消息；
    六个文件按原顺序由组件的 <style src> 引入，全局作用域与层叠顺序保持不变)。 */
 .chat-thread {
-  /* user:“消息区自适应填满宽度”+(去掉固定 780px 上限，列宽跟着可用宽度走，宽屏才收到 1040px)。 */
+  /* 说明：(去掉固定 780px 上限，列宽跟着可用宽度走，宽屏才收到 1040px)。 */
   width: min(var(--content-fill-width, 1040px), 100%);
   margin: 0 auto;
   display: grid;
@@ -161,7 +161,7 @@
 .part-dot--running { color: color-mix(in srgb, var(--theme-main-text, #fff) 50%, gray); }
 
 /* ── Assistant 气泡与头像 ──
-   user:“Assistant 可选择是否使用消息气泡”“支持自定义 Assistant 显示名称和头像”
+   说明：“支持自定义 Assistant 显示名称和头像”
    +(设置关闭时完全不出现这里的盒子，正文外观与改动前一致；开启后一条回复拆成的
    多个气泡共用同一套外观，只影响渲染，不动消息结构)。 */
 .assistant-avatar {
@@ -169,7 +169,7 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  /* user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
+  /* 说明：
      (尺寸与圆角率来自显示偏好，由消息组件写入这两个变量；默认比原来的 18px 大) */
   width: var(--assistant-avatar-size, 28px);
   height: var(--assistant-avatar-size, 28px);
@@ -192,17 +192,6 @@
 .assistant-avatar__initial {
   line-height: 1;
 }
-/* user:“助手气泡大小自适应，不要每个都堆到最右边”“气泡连上低透玻璃样式”+
-   (气泡按内容收缩，短回复不再撑满整条消息栏，长内容仍以消息栏宽度为上限换行；
-   盒子本身改用共享的低透玻璃底材，这里只保留几何与间距，底色/边框/模糊交给
-   .optical-glass，避免出现第二套玻璃配方) */
-.assistant-bubble--boxed {
-  width: fit-content;
-  max-width: 100%;
-  padding: 10px 13px;
-  border-radius: var(--radius);
-  border-top-left-radius: var(--radius-sm);
-}
 .assistant-bubble + .assistant-bubble {
   margin-top: 8px;
 }
@@ -210,13 +199,7 @@
 .assistant-bubble:not(.assistant-bubble--boxed) + .assistant-bubble {
   margin-top: 10px;
 }
-.assistant-bubble > .part-text-content,
+.assistant-bubble .part-text-content,
 .sub-line-block .assistant-bubble {
   min-width: 0;
-}
-/* 子代理分屏里的气泡跟着整套缩一号 */
-.sub-line-block .assistant-bubble--boxed {
-  padding: 7px 10px;
-  border-radius: 11px;
-  border-top-left-radius: 4px;
 }

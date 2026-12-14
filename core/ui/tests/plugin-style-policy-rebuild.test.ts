@@ -1,4 +1,4 @@
-// user:“插件窗口的所有东西都被渲染成了文本，它自己的样式好像全部都丢了”+(插件样式继承打包页 nonce，挂载失败和关闭都清理)。
+// 说明：(插件样式继承打包页 nonce，挂载失败和关闭都清理)。
 import { afterEach, expect, it, vi } from 'vitest'
 import { createPluginPageInstance } from '../src/plugins/pages'
 

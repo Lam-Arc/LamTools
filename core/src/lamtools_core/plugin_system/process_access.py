@@ -1,4 +1,4 @@
-"""user:“宿主能力补齐和接口完善与文档更新”+(先公开可验证的程序解析和环境构造，不将查找成功误称为进程已启动)。"""
+"""说明：(先公开可验证的程序解析和环境构造，不将查找成功误称为进程已启动)。"""
 from __future__ import annotations
 
 import os
@@ -70,7 +70,7 @@ class PluginProcessAPI:
             self._handles.discard(handle)
 
     async def spawn(self, argv: list[str], *, timeout: float, cwd=None, env=None, max_output_bytes: int = 65536, stdin_enabled=False):
-        # user:“继续，把 2 阶段都做完”+(进程启动固定工作目录，注册所有权后再异步分配；停用回收原生 Job，不接收任意外部 PID)。
+        # 说明：(进程启动固定工作目录，注册所有权后再异步分配；停用回收原生 Job，不接收任意外部 PID)。
         self._scope.acquire()
         try:
             if type(stdin_enabled) is not bool:
@@ -167,7 +167,7 @@ class PluginProcessAPI:
                 if found is not None:
                     return found
             else:
-                # user:“写好清单，逐项打勾完成，不要出错”+(显式只搜索 PATH 的绝对目录，避免 Windows 隐式当前目录搜索和相对目录猜测)。
+                # 说明：(显式只搜索 PATH 的绝对目录，避免 Windows 隐式当前目录搜索和相对目录猜测)。
                 suffixes = [""] if os.name != "nt" or path.suffix.upper() in extensions else extensions
                 for folder in folders:
                     directory = Path(folder)

@@ -1,4 +1,4 @@
-"""user:“继续，把 2 阶段都做完”+(桌面 PowerShell 和环境贡献共用现有受管进程，公开近似差异，不创建第二套执行权威)。"""
+"""说明：(桌面 PowerShell 和环境贡献共用现有受管进程，公开近似差异，不创建第二套执行权威)。"""
 from __future__ import annotations
 
 import asyncio

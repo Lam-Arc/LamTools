@@ -1,6 +1,6 @@
 """Public, host-independent Python session control contract.
 
-user:“每一个地方 sunday 都有等价或者近似接口”+(会话调用使用明确的接收回执、被动状态和持久事件，不冒充完整 DSH Agent 对象)。
+说明：(会话调用使用明确的接收回执、被动状态和持久事件，不冒充完整 DSH Agent 对象)。
 """
 
 from __future__ import annotations

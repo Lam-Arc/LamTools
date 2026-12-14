@@ -2,7 +2,7 @@ import type { MarkAnchor } from '@/study/types.ts'
 import { codePointToUtf16, expandEnglishWord, utf16ToCodePoint } from '@/study/selection.ts'
 
 const BLOCKS = '.markdown-renderer__content, .user-bubble, [data-selection-block], p, pre, li, h1, h2, h3, td, label'
-// user:“更适配新的UI”+(侧屏中的选文也使用真实来源身份，避免错误归入当前主聊天)。
+// 说明：(侧屏中的选文也使用真实来源身份，避免错误归入当前主聊天)。
 const SURFACES = ['.editor-overlay', '.drawer-left', '.drawer-right', '.split-tab-content', '.workspace-main']
 
 function element(node: Node | null): Element | null { return node instanceof Element ? node : node?.parentElement || null }

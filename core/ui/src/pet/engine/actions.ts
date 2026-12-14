@@ -1,7 +1,7 @@
 /**
  * Action：完整、独立、可注册的动作。
  *
- * user:“Action 是完整独立动作……不强制把面部、身体、尾巴动画实时混合”+
+ * 说明：
  * (同一时刻只跑一个 Action；jump 与 jump_happy 是两套动作，不做表情通道叠加。
  *  Action 只提交物理意图，不写世界坐标。)
  */
@@ -164,7 +164,7 @@ export function buildDefaultActions(): ActionDefinition[] {
         const desired = goal
           ? clamp(context.config.walkSpeed * Math.sign(goal.x - context.body.x), -context.config.walkSpeed, context.config.walkSpeed)
           : context.body.vx
-        // user:"包括寻路，边，判定框全部都与泰拉瑞亚一致"+
+        // 说明：
         // (泰拉瑞亚 NPC 起跳后仍朝目标施力：被墙挡住时只有带着水平速度跳，
         //  身体升过墙顶后才能横移翻越。空中只给弱操控，由物理的 airControl 限制。)
         return {
@@ -226,7 +226,7 @@ export function buildDefaultActions(): ActionDefinition[] {
       // 不在梯子上时攀爬动作不能继续占着执行器（否则会挡住跳跃/行走请求，
       // 角色站在平台上一动不动）。
       canRun: (context) => context.body.climbing || context.ladderContact,
-      // user:"竖边就像泰拉瑞亚里的绳子一样……它不是必须爬，但是它可以爬"+
+      // 说明：
       // (绳梯攀爬：意图始终可提交，物理只在身体与绳梯重叠时抓附；
       //  靠近路标即完成，交给下一段移动。)
       intent: (context) => {
@@ -251,7 +251,7 @@ export function buildDefaultActions(): ActionDefinition[] {
       fallback: 'idle',
       animation: 'hang',
       label: '悬挂',
-      // user:"平台可上也可下，也可站也可挂"+(挂在檐下也是合法状态：
+      // 说明：(挂在檐下也是合法状态：
       //  沿檐滑向目标；目标落到脚下超过半个身位即松手。)
       intent: (context) => {
         const goal = context.goal
@@ -300,7 +300,7 @@ export function buildDefaultActions(): ActionDefinition[] {
       intent: () => ({ vx: 0 }),
     },
     {
-      // user:"或者你加一个疑问动作"+
+      // 说明：
       // (有待回答的审批/提问时，桌宠停下来做一个疑问姿态：手举起来、歪头，
       //  比站桩更容易被注意到；它只提交"原地不动"的意图，不参与寻路。)
       id: 'question',

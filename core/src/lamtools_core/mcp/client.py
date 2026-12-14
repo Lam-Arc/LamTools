@@ -24,7 +24,7 @@ def subprocess_start_kwargs(*, env: dict[str, str]) -> dict[str, Any]:
         "stdout": asyncio.subprocess.PIPE,
         "stderr": asyncio.subprocess.PIPE,
         "env": env,
-        # user:“该修就修，该测就测”+(JSON 行的读取限制与声明的消息上限一致，大字幕不能被默认 64 KiB 截断)。
+        # 说明：(JSON 行的读取限制与声明的消息上限一致，大字幕不能被默认 64 KiB 截断)。
         "limit": MAX_MESSAGE_BYTES + 1,
     }
     if sys.platform == "win32":
@@ -50,7 +50,7 @@ class MCPClient:
         self._reader_error: MCPError | None = None
 
     async def start(self) -> None:
-        # user:“该修就修，该测就测”+(并发请求共享一个完成握手的连接；读循环故障后下次调用重建，不重放原请求)。
+        # 说明：(并发请求共享一个完成握手的连接；读循环故障后下次调用重建，不重放原请求)。
         async with self._lifecycle_lock:
             if (self._proc is not None and self._proc.returncode is None and self._initialized
                     and self._reader_error is None and self._reader_task is not None and not self._reader_task.done()):
@@ -81,7 +81,7 @@ class MCPClient:
 
     async def _close_unlocked(self) -> None:
         proc = self._proc
-        # user:“复用原宿主权威”+(清理成功前保留原进程和读取任务引用，终止失败或调用取消后仍能由同一MCP所有者重试)。
+        # 说明：(清理成功前保留原进程和读取任务引用，终止失败或调用取消后仍能由同一MCP所有者重试)。
         self._initialized = False
         for future in self._pending.values():
             if not future.done():
@@ -102,7 +102,7 @@ class MCPClient:
                     proc.kill()
                 except ProcessLookupError:
                     pass
-                await proc.wait()
+                await asyncio.wait_for(proc.wait(), timeout=3)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._proc = None
@@ -137,7 +137,7 @@ class MCPClient:
         return tools
 
     async def request_current(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        # user:“审查当前代码，然后继续”+(固定资源连接禁止自动重连；关闭与请求竞争也不能另起未受管进程)。
+        # 说明：(固定资源连接禁止自动重连；关闭与请求竞争也不能另起未受管进程)。
         if (not self._initialized or self._proc is None or self._proc.returncode is not None
                 or self._reader_error is not None):
             raise MCPError("MCP connection is closed; explicitly open a new connection")
@@ -164,7 +164,7 @@ class MCPClient:
             await self._send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params or {}})
             message = await asyncio.wait_for(future, timeout=self.config.timeout_seconds)
         except asyncio.TimeoutError as exc:
-            # user:“假如说原本可以拿到回执，那么它也要能够拿到回执”+(超时不代表写入失败，不自动重放)。
+            # 说明：(超时不代表写入失败，不自动重放)。
             raise MCPError(f"MCP {self.config.name}.{method} 超时（{self.config.timeout_seconds} 秒）；操作可能已执行，请先核对结果") from exc
         finally:
             self._pending.pop(request_id, None)

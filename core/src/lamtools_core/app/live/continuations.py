@@ -1,7 +1,7 @@
 """Durable approval continuation execution and waiter settlement."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
 from typing import Any
@@ -296,8 +296,14 @@ async def _execute_continuation_job(
             },
         )
     except asyncio.CancelledError:
+        if job.get("_lease_lost"):
+            # Losing the old worker's claim is not a terminal decision for the turn.
+            _settle_continuation_waiters(
+                context, job_id, {"type": "error", "error": asyncio.CancelledError()}
+            )
+            raise
         thread_id = str(info_holder.get("thread_id") or fallback_thread_id)
-        # user:“缺失身份应拒绝并记录，不从 run_id 猜 turn_id”+取消只说明这次执行
+        # 说明：取消只说明这次执行
         # 被取消，不携带用户意图；要不要落终态由控制决定，这里只能用 job 自己的
         # 逻辑回合身份证伪，绝不把 run_id 塞进 turn_id 字段。
         logical_turn_id = str(
@@ -312,6 +318,7 @@ async def _execute_continuation_job(
             await context.turn_store.finish_job(
                 job_id,
                 status="cancelled",
+                attempt=int(job["attempts"]),
                 error="turn control superseded the continuation",
             )
         elif thread_id and logical_turn_id:

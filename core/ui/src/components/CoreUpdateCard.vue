@@ -8,6 +8,8 @@
       aria-modal="true"
       aria-labelledby="core-update-card-title"
       data-update-card
+      tabindex="-1"
+      @keydown.tab="trapDialogTab"
     >
       <header class="core-update-card__head">
         <h3 id="core-update-card-title" class="core-update-card__title">
@@ -16,9 +18,10 @@
         <button
           class="core-update-card__dismiss"
           type="button"
-          :aria-label="installBusy ? t('取消更新') : t('关闭')"
+          :aria-label="t('关闭')"
           data-update-dismiss
-          @click="requestCancel"
+          :disabled="installing"
+          @click="requestClose"
         >
           <X :size="15" :stroke-width="2" aria-hidden="true" />
         </button>
@@ -33,14 +36,18 @@
       <p v-if="notes" class="core-update-card__notes" data-update-notes>{{ notes }}</p>
 
       <div v-if="installBusy || downloaded" class="core-update-card__progress" data-update-progress>
-        <div class="core-update-card__bar sunday-progress" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
-          <span class="core-update-card__fill sunday-progress__fill" :style="{ width: `${percent}%` }" />
-        </div>
+        <!-- 说明：(未知总量报告为不确定进度，已知总量保留百分比)。 -->
+        <SundayProgress class="core-update-card__bar" :value="percent" :max="100" :indeterminate="installBusy && total <= 0" :label="t('更新下载进度')" :value-text="percentLabel" />
         <span class="core-update-card__percent" data-update-percent>{{ percentLabel }}</span>
       </div>
 
       <p v-if="error" class="core-update-card__note core-update-card__note--error" data-update-card-error>{{ error }}</p>
       <p v-else-if="statusLine" class="core-update-card__note" data-update-card-status>{{ statusLine }}</p>
+      <!-- 说明：(下载中要说明关掉卡片
+           不会打断传输，否则用户会以为点 X 就等于取消，再点一次又从 0 开始)。 -->
+      <p v-if="installBusy" class="core-update-card__note" data-update-background-hint>
+        {{ t("关掉卡片不会中断下载，可以继续用 Sunday；点左上角的更新图标回来看进度。") }}
+      </p>
 
       <footer class="core-update-card__actions">
         <button
@@ -48,7 +55,7 @@
           type="button"
           data-update-cancel
           :disabled="installing"
-          @click="requestCancel"
+          @click="requestCancelDownload"
         >{{ cancelLabel }}</button>
         <button
           class="core-update-card__btn core-update-card__btn--primary"
@@ -57,6 +64,8 @@
           :disabled="confirmDisabled"
           @click="emit('confirm')"
         >{{ confirmLabel }}</button>
+        <!-- 说明：(展厅可注入结束预览操作，生产更新流程不增加按钮)。 -->
+        <slot name="preview-actions" />
       </footer>
     </div>
   </Teleport>
@@ -68,19 +77,22 @@ import { t } from '@/i18n/index.ts'
 /**
  * CoreUpdateCard — 应用内更新的卡片。
  *
- * 它是左侧竖栏那枚更新图标「长出来」的样子：点图标时，卡片先被压回按钮那一小块，
+ * 它是左上角那枚更新图标「长出来」的样子：点图标时，卡片先被压回按钮那一小块，
  * 再用 back.out 的过冲长到屏幕中央（这点过冲就是用户要的惯性与回弹）。关闭时
  * 原路缩回去。动效全部走 transform（GPU 合成），不碰布局。
  *
  * 卡片只说三件事：从哪个版本到哪个版本、更新摘要（有就显示）、以及此刻走到哪一步
- * （下载百分比 / 正在安装）。「更新」按下之后不再需要第二次点击：下载完成即自动安装，
- * 安装完由安装程序把应用重新拉起来。下载中「取消」真的会停掉传输。
+ * （下载百分比 / 正在安装）。下载属于后台：关掉卡片不会打断传输，再打开接上同一条
+ * 进度；只有「取消下载」会真的停掉它。卡片还开着时下载完成即自动安装，安装完由安装
+ * 程序把应用重新拉起来。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowRight, X } from 'lucide-vue-next'
 import { gsap } from 'gsap'
-// user:“动画什么的可复用性，像是下载窗口弹出的那个动画”+(形变参数与守卫收进 presets，组件只声明从哪长出来)
+// 说明：(形变参数与守卫收进 presets，组件只声明从哪长出来)
 import { enterFade, enterMorph, enterScrim, leaveMorph, leaveScrim, shouldSkipMotion } from '@/motion/presets.ts'
+import { trapDialogTab } from '@/composables/trapDialogTab.ts'
+import SundayProgress from '@/components/SundayProgress.vue'
 
 export type CoreUpdateCardState = 'idle' | 'downloading' | 'downloaded' | 'installing' | 'failed'
 
@@ -132,30 +144,40 @@ const percentLabel = computed(() => {
 })
 
 const headTitle = computed(() => {
-  if (installing.value || downloaded.value) return t("正在安装更新")
+  if (installing.value) return t("正在安装更新")
+  if (downloaded.value) return t("更新已就绪")
   if (installBusy.value) return t("正在下载更新")
   return t("发现新版本 v{0}", { 0: props.latestVersion || '' })
 })
 const statusLine = computed(() => {
-  if (installing.value || downloaded.value) return t("安装完成后 Sunday 会自动重新打开。")
+  if (installing.value) return t("安装完成后 Sunday 会自动重新打开。")
+  // 后台下载可能比卡片活得更久：再次打开时它是“已经下好”，要能被点一下装掉，
+  // 而不是继续显示一句“正在安装…”却什么也不会发生。
+  if (downloaded.value) return t("安装包已下载并校验；点「立即安装」后 Sunday 会退出，装好后自动打开。")
   if (installBusy.value) return props.progressLabel || ''
   return ''
 })
 const cancelLabel = computed(() => (installBusy.value ? t("取消下载") : t("取消")))
 const confirmLabel = computed(() => {
-  if (installing.value || downloaded.value) return t("正在安装…")
+  if (installing.value) return t("正在安装…")
+  if (downloaded.value) return t("立即安装")
   if (installBusy.value) return props.progressLabel ? t("下载中") : t("下载中…")
   if (props.state === 'failed') return t("重试")
   return t("更新")
 })
-const confirmDisabled = computed(() => installBusy.value || downloaded.value || installing.value)
+// 已下载不再是“等着自动安装”的中间态：界面关掉过就由用户点「立即安装」。
+const confirmDisabled = computed(() => installBusy.value || installing.value)
 
 let context: gsap.Context | null = null
 let closing = false
+let previousFocus: HTMLElement | null = null
+let focusFrame = 0
 
 onMounted(() => {
   const card = cardEl.value
   if (!card) return
+  // 说明：(更新弹窗接管键盘焦点，安装时禁用无法执行的关闭操作)。
+  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   context = gsap.context(() => {
     if (shouldSkipMotion() || !props.origin) {
       enterScrim(scrimEl.value)
@@ -165,10 +187,20 @@ onMounted(() => {
     enterScrim(scrimEl.value)
     enterMorph(card, props.origin)
   }, card)
+  focusFrame = requestAnimationFrame(() => {
+    focusFrame = requestAnimationFrame(() => {
+      if (!closing && card.isConnected) (card.querySelector<HTMLButtonElement>('button:not(:disabled)') || card).focus({ preventScroll: true })
+    })
+  })
 })
 
 onBeforeUnmount(() => {
+  cancelAnimationFrame(focusFrame)
   context?.revert()
+})
+onUnmounted(() => { if (previousFocus?.isConnected) previousFocus.focus() })
+watch([downloaded, installing], ([isDownloaded, isInstalling]) => {
+  if ((isDownloaded || isInstalling) && cardEl.value?.contains(document.activeElement)) cardEl.value.focus({ preventScroll: true })
 })
 
 /** 缩回按钮那一小块，然后交还宿主（宿主据此卸载卡片）。 */
@@ -184,23 +216,34 @@ async function close(): Promise<void> {
   emit('closed')
 }
 
-function requestCancel(): void {
-  // 下载中：「取消」停掉传输再收卡片；安装一旦开始就无法中止，这时只允许看。
+/**
+ * 关掉卡片（X / 遮罩 / Esc）：传输留在后台继续。
+ *
+ * 说明：(关闭只收卡片，不打断下载；
+ * 重新点左上角的更新图标，看到的是同一条进度。安装一旦开始就无法中止，这时只允许看。)
+ */
+function requestClose(): void {
+  // 说明：(关闭动画期间忽略重复请求，避免重复收起)。
+  if (closing) return
+  // 安装开始以后不能关（关掉就看不到进度了）；已下载只是“等着装”，可以关，
+  // 下次打开还会从主机那把同一个已校验的安装包接回来。
+  if (installing.value) return
+  void close()
+}
+
+/** 明确要求取消下载：这是唯一会停掉后台传输的入口。 */
+function requestCancelDownload(): void {
+  if (closing) return
   if (installBusy.value) {
     emit('cancel')
     void close()
     return
   }
-  if (downloaded.value || installing.value) return
-  void close()
-}
-
-function requestClose(): void {
-  requestCancel()
+  requestClose()
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') requestCancel()
+  if (event.key === 'Escape') requestClose()
 }
 
 onMounted(() => window.addEventListener('keydown', onKeydown))
@@ -255,12 +298,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   width: 24px;
   height: 24px;
   padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
+
+
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, var(--text)) 62%, transparent);
-  cursor: pointer;
+
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
 }
 .core-update-card__dismiss:hover {
   background: color-mix(in srgb, var(--theme-main-text, var(--text)) var(--alpha-hover), transparent);

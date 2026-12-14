@@ -1,4 +1,5 @@
-export async function copyText(text: string): Promise<void> {
+export async function copyText(text: string, stillCurrent = () => true): Promise<void> {
+  if (!stillCurrent()) throw new Error("复制已取消")
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text)
@@ -10,6 +11,7 @@ export async function copyText(text: string): Promise<void> {
   }
 
   if (typeof document === 'undefined') throw new Error('当前环境不支持复制')
+  if (!stillCurrent()) throw new Error('复制已取消')
   const textarea = document.createElement('textarea')
   textarea.value = text
   textarea.setAttribute('readonly', '')

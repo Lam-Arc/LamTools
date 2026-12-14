@@ -27,11 +27,17 @@ class _CoreAttachmentRepository:
             raise LookupError("Invalid attachment session id")
         return AttachmentSession(
             id=value,
-            # user:“否则把附件创建到 artifact 目录内”+(所有会话共用内容寻址的托管文件)。
+            # 说明：(所有会话共用内容寻址的托管文件)。
             storage_root=self.data_dir / "artifact" / "attachments",
         )
 
     async def create(self, record: AttachmentRecord) -> AttachmentRecord:
+        async with self.session_factory() as db:
+            saved = await self.stage(db, record)
+            await db.commit()
+            return saved
+
+    async def stage(self, db: Any, record: AttachmentRecord) -> AttachmentRecord:
         row = CoreAttachment(
             id=record.id,
             session_id=record.session_id,
@@ -42,10 +48,9 @@ class _CoreAttachmentRepository:
             preview_type=record.preview_type,
             metadata_json=record.metadata,
         )
-        async with self.session_factory() as db:
-            db.add(row)
-            await db.commit()
-            await db.refresh(row)
+        db.add(row)
+        await db.flush()
+        await db.refresh(row)
         return _record(row)
 
     async def list(self, session_id: str) -> list[AttachmentRecord]:
@@ -70,6 +75,11 @@ class CoreAttachmentStore(AttachmentService):
 
     def __init__(self, session_factory: Callable[[], Any], data_dir: Path) -> None:
         super().__init__(_CoreAttachmentRepository(session_factory, data_dir))
+
+    async def stage_record(self, db: Any, record: AttachmentRecord) -> AttachmentRecord:
+        """Stage a record under the caller's Core write coordinator."""
+        return await self.repository.stage(db, record)
+
 
     @staticmethod
     def to_dict(record: AttachmentRecord) -> dict[str, Any]:

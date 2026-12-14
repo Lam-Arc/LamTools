@@ -33,7 +33,7 @@ export interface CoreToast {
 }
 
 /**
- * Optional activation for a toast (user:“只有点进去才知道已经完成任务了”):
+ * Optional activation for a toast (说明：):
  * a finished background session's notice opens that session directly instead
  * of leaving the user to find the row in the sidebar.
  */

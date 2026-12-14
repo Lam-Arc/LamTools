@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+import os
 import re
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -88,6 +90,8 @@ def make_generate_image_handler(
             if isinstance(raw_refs, list)
             else []
         )
+        if len(reference_urls) > 8:
+            return ToolResult(call_id=call.id, name=call.name, status="failed", error="一次最多使用 8 张参考图")
 
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         try:
@@ -97,26 +101,27 @@ def make_generate_image_handler(
                 **httpx_client_kwargs(api_url),
             ) as client:
                 if reference_urls:
-                    saved = await _run_edit(
+                    saved, skipped = await _run_edit(
                         client, api_url, model, prompt, reference_urls, work_root_path
                     )
                 else:
-                    saved = await _run_generate(
+                    saved, skipped = await _run_generate(
                         client, api_url, model, prompt, count, size, work_root_path
                     )
-        except httpx.TimeoutException as exc:
+        except httpx.TimeoutException:
             return ToolResult(
-                call_id=call.id,
-                name=call.name,
-                status="failed",
-                error=f"生图 API 超时（生成较慢可稍后重试）: {exc}",
+                call_id=call.id, name=call.name, status="failed",
+                error="生图 API 超时（生成较慢可稍后重试）",
+            )
+        except httpx.HTTPStatusError as exc:
+            return ToolResult(
+                call_id=call.id, name=call.name, status="failed",
+                error=f"生图请求失败（HTTP {exc.response.status_code}）",
             )
         except httpx.HTTPError as exc:
             return ToolResult(
-                call_id=call.id,
-                name=call.name,
-                status="failed",
-                error=f"生图 API 请求失败: {exc}",
+                call_id=call.id, name=call.name, status="failed",
+                error=f"生图请求失败（{type(exc).__name__}）",
             )
         except Exception as exc:  # noqa: BLE001 — tool handlers must never raise
             return ToolResult(
@@ -127,7 +132,9 @@ def make_generate_image_handler(
             )
 
         lines = [f"- {rel}" for _, _, rel in saved]
-        content = f"[generate_image] 已生成 {len(saved)} 张图片（保存于 .lam/artifacts/images/）:\n" + "\n".join(lines)
+        content = f"[generate_image] 已生成 {len(saved)} 张图片（保存于 .lam/artifacts/images/）：\n" + "\n".join(lines)
+        if skipped:
+            content += f"\n另外 {skipped} 张未能保存。"
         artifacts = [
             ToolArtifact(
                 kind="image",
@@ -159,7 +166,7 @@ def make_generate_image_handler(
             name=call.name,
             status="ok",
             content=content,
-            metadata={"paths": [rel for _, _, rel in saved], "prompt": prompt},
+            metadata={"paths": [rel for _, _, rel in saved], "prompt": prompt, "unsaved_count": skipped},
             artifacts=artifacts,
         )
 
@@ -174,7 +181,7 @@ async def _run_generate(
     count: int,
     size: str,
     work_root: Path,
-) -> list[tuple[str, int, str]]:
+) -> tuple[list[tuple[str, int, str]], int]:
     """Text-to-image via {api_url}/images/generations. Returns (mime, bytes, rel_path)."""
     payload: dict[str, Any] = {"prompt": prompt, "n": count, "size": size}
     if model:
@@ -186,21 +193,9 @@ async def _run_generate(
     resp.raise_for_status()
     body = resp.json()
     items = body.get("data") or []
-    if not items:
-        raise RuntimeError(f"images/generations 响应缺少 data: {str(body)[:200]}")
-    saved: list[tuple[str, int, str]] = []
-    ts = _timestamp()
-    for i, item in enumerate(items[:count]):
-        raw = await _image_bytes(client, item, resp)
-        if raw is None:
-            continue
-        mime, ext = _detect_image_type(raw, item)
-        rel = f".lam/artifacts/images/{ts}_{i}{ext}"
-        _save_image(work_root, rel, raw)
-        saved.append((mime, len(raw), rel))
-    if not saved:
-        raise RuntimeError("未能从生图响应中解析出任何图片")
-    return saved
+    if not isinstance(items, list) or not items:
+        raise RuntimeError("生图服务没有返回图片")
+    return await _persist_images(items[:count], resp, work_root)
 
 
 async def _run_edit(
@@ -210,14 +205,14 @@ async def _run_edit(
     prompt: str,
     reference_urls: list[str],
     work_root: Path,
-) -> list[tuple[str, int, str]]:
+) -> tuple[list[tuple[str, int, str]], int]:
     """Reference-image edit via {api_url}/images/edits (OpenAI multipart).
 
     参考图支持 http(s) URL（下载后上传）、本地路径与 data: URL。
     """
     files: list[tuple[str, tuple[str, bytes, str]]] = []
     for i, ref in enumerate(reference_urls):
-        raw, mime = await _reference_image_bytes(client, ref, work_root)
+        raw, mime = await _reference_image_bytes(ref, work_root)
         ext = mimetypes.guess_extension(mime.split(";")[0]) or ".png"
         files.append(("image", (f"reference_{i}{ext}", raw, mime.split(";")[0])))
     data: dict[str, Any] = {"prompt": prompt, "n": 1}
@@ -230,25 +225,49 @@ async def _run_edit(
     resp.raise_for_status()
     body = resp.json()
     items = body.get("data") or []
-    if not items:
-        raise RuntimeError(f"images/edits 响应缺少 data: {str(body)[:200]}")
-    saved: list[tuple[str, int, str]] = []
-    ts = _timestamp()
-    for i, item in enumerate(items):
-        raw = await _image_bytes(client, item, resp)
-        if raw is None:
+    if not isinstance(items, list) or not items:
+        raise RuntimeError("图片编辑服务没有返回图片")
+    return await _persist_images(items[:4], resp, work_root)
+
+
+async def _persist_images(
+    items: list[Any], resp: httpx.Response, work_root: Path,
+) -> tuple[list[tuple[str, int, str]], int]:
+    saved = []
+    batch_id = f"{_timestamp()}_{uuid.uuid4().hex}"
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
             continue
-        mime, ext = _detect_image_type(raw, item)
-        rel = f".lam/artifacts/images/{ts}_0{ext}"
-        _save_image(work_root, rel, raw)
+        try:
+            raw = await _image_bytes(item, resp)
+            if raw is None:
+                continue
+            mime, ext = _detect_image_type(raw, item)
+            rel = f".lam/artifacts/images/{batch_id}_{index}{ext}"
+            _save_image(work_root, rel, raw)
+        except (OSError, RuntimeError, ValueError, httpx.HTTPError):
+            continue
         saved.append((mime, len(raw), rel))
     if not saved:
-        raise RuntimeError("未能从编辑响应中解析出任何图片")
-    return saved
+        raise RuntimeError("未能从服务响应中保存图片")
+    return saved, len(items) - len(saved)
+
+
+async def _asset_http_get(url: str) -> httpx.Response:
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+        raise RuntimeError("图片地址无效")
+    # Do not reuse the inference client: its default Authorization header
+    # belongs only to the configured image-generation API origin.
+    async with httpx.AsyncClient(
+        timeout=_IMAGE_TIMEOUT, follow_redirects=False, **httpx_client_kwargs(url),
+    ) as assets:
+        response = await assets.get(url)
+    response.raise_for_status()
+    return response
 
 
 async def _reference_image_bytes(
-    client: httpx.AsyncClient,
     ref: str,
     work_root: Path,
 ) -> tuple[bytes, str]:
@@ -261,8 +280,7 @@ async def _reference_image_bytes(
         raw = base64.b64decode(match.group(3)) if match.group(2) else match.group(3).encode("utf-8")
         return raw, mime
     if _is_http_url(ref):
-        resp = await client.get(ref)
-        resp.raise_for_status()
+        resp = await _asset_http_get(ref)
         mime = resp.headers.get("content-type", "").split(";")[0] or "image/png"
         return resp.content, mime
     candidate = Path(ref)
@@ -279,7 +297,7 @@ async def _reference_image_bytes(
     return candidate.read_bytes(), mime
 
 
-async def _image_bytes(client: httpx.AsyncClient, item: dict[str, Any], resp: httpx.Response) -> bytes | None:
+async def _image_bytes(item: dict[str, Any], resp: httpx.Response) -> bytes | None:
     url = item.get("url")
     b64 = item.get("b64_json")
     if isinstance(b64, str) and b64:
@@ -288,16 +306,15 @@ async def _image_bytes(client: httpx.AsyncClient, item: dict[str, Any], resp: ht
         except (ValueError, TypeError):
             pass
     if isinstance(url, str) and url:
-        return await _image_bytes_from_url(client, url)
+        return await _image_bytes_from_url(url)
     # Fallback: raw response bytes (some providers return image bytes directly).
     if resp.headers.get("content-type", "").startswith("image/"):
         return resp.content
     return None
 
 
-async def _image_bytes_from_url(client: httpx.AsyncClient, url: str) -> bytes | None:
-    img_resp = await client.get(url)
-    img_resp.raise_for_status()
+async def _image_bytes_from_url(url: str) -> bytes | None:
+    img_resp = await _asset_http_get(url)
     if not img_resp.headers.get("content-type", "").startswith("image/"):
         # Some providers serve images without a proper content-type; accept by extension.
         parsed = urlparse(url)
@@ -328,9 +345,20 @@ def _detect_image_type(raw: bytes, hint: dict[str, Any]) -> tuple[str, str]:
 
 
 def _save_image(work_root: Path, rel: str, raw: bytes) -> None:
-    target = work_root / rel
+    target = (work_root / rel).resolve()
+    if not is_within_path(target, work_root.resolve()):
+        raise RuntimeError("图片保存位置不在工作区内")
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(raw)
+    fd, staged = tempfile.mkstemp(prefix=".image-", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as image_file:
+            image_file.write(raw)
+            image_file.flush()
+            os.fsync(image_file.fileno())
+        # No invocation or racing writer can replace a previously saved image.
+        os.link(staged, target)
+    finally:
+        Path(staged).unlink(missing_ok=True)
 
 
 def _timestamp() -> str:

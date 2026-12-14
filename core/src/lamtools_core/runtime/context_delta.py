@@ -1,6 +1,6 @@
 """Shared keys and predicate for append-only runtime context updates.
 
-user:“便签问题：不是全量便签重新追加，依旧是改什么加什么”+运行时计划/PID 等只追加变化字段。
+说明：运行时计划/PID 等只追加变化字段。
 """
 
 from __future__ import annotations

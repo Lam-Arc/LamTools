@@ -5,7 +5,7 @@ import { fileExtension, fileTypeBadge } from '../src/helpers/fileTypeBadge'
 
 describe('file type badge', () => {
   it('maps common extensions to editor-style labels and colours', () => {
-    // user:“把那个@的符号去掉 换成对应的文件图标”+(TS/V/CSS/JS 等类型用彩色小方块表示)。
+    // 说明：(TS/V/CSS/JS 等类型用彩色小方块表示)。
     expect(fileTypeBadge('editorHeight.ts')).toMatchObject({ label: 'TS', background: '#3178C6' })
     expect(fileTypeBadge('InlineFileComposer.vue').label).toBe('V')
     expect(fileTypeBadge('layout.css').label).toBe('CSS')

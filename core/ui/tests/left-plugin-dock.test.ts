@@ -50,7 +50,7 @@ describe('left plugin dock', () => {
     await flushPromises()
 
     const items = wrapper.findAll('[data-plugin-dock-item]')
-    // user:“左侧栏可以添加图标注册一个项”+replace 接管者不进 dock。
+    // 说明：replace 接管者不进 dock。
     expect(items.map((item) => item.attributes('data-plugin-dock-item'))).toEqual(['notesync'])
     expect(items[0].text()).toBe('N')
   })

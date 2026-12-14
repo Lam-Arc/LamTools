@@ -1,6 +1,6 @@
 """Plugin backend loading and lifecycle helpers for the unified system.
 
-user:“装配与生命周期分层”+装载器按 v2 清单工作（backend 声明或
+说明：装载器按 v2 清单工作（backend 声明或
 backend/__init__.py 约定），句柄管理归 backend_runtime 的管理器；
 这里只负责“怎么加载、怎么启动、怎么停”。
 """
@@ -66,7 +66,7 @@ def _member(handle: PluginRuntimeHandle, name: str, default: Any = None) -> Any:
 def _detach(handle: PluginRuntimeHandle) -> None:
     if handle.context is None:
         return
-    # user:“每一个地方 sunday 都有等价或者近似接口”+(失败和停用先撤回本代服务，资源清理仍由原有 lifecycle 驱动)。
+    # 说明：(失败和停用先撤回本代服务，资源清理仍由原有 lifecycle 驱动)。
     if handle.context._registration_scope is not None:
         handle.context._registration_scope.revoke()
     for name, value in {handle.plugin.name: handle.value, **{
@@ -343,7 +343,7 @@ async def start_plugin_backend(handle: PluginRuntimeHandle, context: PluginConte
         _detach(handle)
         start = _member(handle, "start") or _member(handle, "on_load")
         try:
-            # user:“宿主能力补齐和接口完善与文档更新”+(每代配置门面绑定实际加载的清单，不用可串到其他插件的全局配置缓存)。
+            # 说明：(每代配置门面绑定实际加载的清单，不用可串到其他插件的全局配置缓存)。
             scope = runtime_context._begin_registration_scope(handle.plugin.name, handle.attempts, manifest=handle.plugin)
             if callable(start):
                 await _bounded(handle, start(runtime_context) if _accepts_context(start) else start(), "start")
@@ -488,7 +488,7 @@ def _task_loop(task: Any) -> asyncio.AbstractEventLoop | None:
 async def await_plugin_backends(handles: list[PluginRuntimeHandle]) -> None:
     """Join isolated, bounded startups before the host reports readiness.
 
-    user:“事件循环级资源：不得跨循环复用”+(startup_task 是 Task，属于创建它的
+    说明：(startup_task 是 Task，属于创建它的
     那个事件循环。宿主在同一进程里重建时，旧循环的 Task 仍挂在 handle 上，
     新循环去 gather 它会直接抛 ValueError: The future belongs to a different
     loop。这里显式丢弃跨循环的残留 Task 并重新调度，而不是复用它)。

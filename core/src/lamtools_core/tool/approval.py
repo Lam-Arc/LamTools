@@ -188,13 +188,13 @@ class ApprovalGate:
         from .operation_trust import OperationTrustStore
         self.trust_store = trust_store or OperationTrustStore()
         self.operation_levels = dict(operation_levels or {})
-        # user:“宿主能力补齐和接口完善与文档更新”+(动态工具提供等级默认值，显式用户等级覆盖仍是同一审批权威)。
+        # 说明：(动态工具提供等级默认值，显式用户等级覆盖仍是同一审批权威)。
         self.declared_operation_levels: dict[str, int] = {}
         self.auto_approve_level = auto_approve_level
         self.available_level = available_level
         self.mcp_operation_level = mcp_operation_level
         self.mcp_call_level = mcp_call_level
-        # user:“值守的时候…有什么办法能开放吗”+(运行档只精确放行指定的
+        # 说明：(运行档只精确放行指定的
         # MCP 写工具；不降低目标工具的等级，也不越过能力上限)。
         self.mcp_approved_tools = set(mcp_approved_tools or ())
         self.work_root = Path(work_root).resolve()
@@ -214,7 +214,7 @@ class ApprovalGate:
         self.manifest_tool_permissions = dict(manifest_tool_permissions or {})
         self.manifest_hard_block_tools = set(manifest_hard_block_tools or set())
         self.resource_roots = resource_roots
-        # user:“插件可以自定义整个 Agent”+审批策略也由当前生效的插件 Agent
+        # 说明：审批策略也由当前生效的插件 Agent
         # 声明接管：ask 保持现状，auto 免去确认，block 拒绝需要确认的调用。
         # 它只作用于“要问用户”的那一类调用，硬边界和敏感路径拦截不因此放开。
         self.plugin_approval = (
@@ -246,7 +246,7 @@ class ApprovalGate:
         return (self.work_root, *extra)
 
     def check(self, tool_name: str, params: dict[str, Any] | None = None) -> ToolApprovalDecision:
-        # user:“工具权限是改成 123 级，不一棒子按工具类型打死了”+(硬拦截后按操作等级、能力上限、免问线依次判断)。
+        # 说明：(硬拦截后按操作等级、能力上限、免问线依次判断)。
         from .operation_levels import AUTO_APPROVE_LEVELS, CAPABILITY_LEVELS, operation_level, valid_level
         params = params or {}
         threshold = self.auto_approve_level
@@ -284,7 +284,7 @@ class ApprovalGate:
         approved_mcp = bool(mcp_target and mcp_target in self.mcp_approved_tools)
         blocked = level == 0 or level > cap
         ask = not blocked and not approved_mcp and level > threshold
-        # user:“auto_approve 就是不等人回答”+(审批策略是 auto_approve 时，
+        # 说明：(审批策略是 auto_approve 时，
         # 超过免问线的调用自动批准；硬拦截、能力上限、敏感路径仍然照旧拦截，
         # 这里只是把"要不要问人"变成"不问"，不是放宽允许范围)。
         # auto_approve 只覆盖普通操作：免问上限取 auto 档（2 级），3 级是
@@ -314,7 +314,7 @@ class ApprovalGate:
         return self.trust_store.lower(key, decision.level)
 
     def _trust_key(self, tool_name: str, params: dict[str, Any]) -> str:
-        # user:“该修修 如果是架构问题就重构”+(信任写入与检查共用目标标识，只授权所选 MCP 工具)。
+        # 说明：(信任写入与检查共用目标标识，只授权所选 MCP 工具)。
         target = str(params.get("tool_name") or "").strip() if tool_name == "mcp" and params.get("action") == "run" else tool_name
         return self.trust_store.selector(self.work_root, target or tool_name, params)
 

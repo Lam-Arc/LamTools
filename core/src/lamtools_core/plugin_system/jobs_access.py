@@ -1,4 +1,4 @@
-"""user:“继续，把 2 阶段都做完”+(插件后台任务有有界记录、输出和显式归属，停用取消并等待实际回调退出)。"""
+"""说明：(插件后台任务有有界记录、输出和显式归属，停用取消并等待实际回调退出)。"""
 from __future__ import annotations
 
 import asyncio
@@ -13,8 +13,9 @@ from .durable_access import _json
 
 
 class JobAccessError(RuntimeError):
-    def __init__(self, code, message):
+    def __init__(self, code, message, *, may_have_changed=False):
         self.code = code
+        self.may_have_changed = may_have_changed
         super().__init__(message)
 
 
@@ -86,7 +87,7 @@ class PluginJob:
 
     def emit(self, stream, value):
         self._check_producer()
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(输出流先验证类型，使调用方可以处理invalid-output并继续原作业)。
+        # 说明：(输出流先验证类型，使调用方可以处理invalid-output并继续原作业)。
         if type(stream) is not str or stream not in {"stdout", "stderr"} or type(value) not in {str, bytes}:
             raise JobAccessError("job/invalid-output", "Output must be stdout/stderr and text or bytes")
         try:
@@ -190,7 +191,7 @@ class PluginJobsAPI:
                 await asyncio.wait_for(record._done.wait(), timeout)
         except TimeoutError:
             pass
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(等待完成或超时后发布只读结果前复核原启动代，不回滚已经完成的回调)。
+        # 说明：(等待完成或超时后发布只读结果前复核原启动代，不回滚已经完成的回调)。
         self._scope.check_open()
         return record.view()
 

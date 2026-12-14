@@ -192,7 +192,7 @@ def _protected_message_indexes(
     """
     step_groups = _model_step_groups(messages)
     selected: set[int] = set()
-    # user:“用户消息那个也许可以取消？”+(不再追加近期用户原话列表，只保护当前最后一条真实用户请求)。
+    # 说明：(不再追加近期用户原话列表，只保护当前最后一条真实用户请求)。
     latest_user = next((index for index in range(len(messages) - 1, -1, -1)
                         if messages[index].role == "user" and not messages[index].metadata.get("internal")
                         and messages[index].metadata.get("key") != "request_local_late_context"), None)
@@ -289,7 +289,7 @@ def _compaction_request_tokens(
     existing_summary: str = "",
     prefix_messages: list[ChatMessage] | None = None,
 ) -> int:
-    # user:“去重构吧”+(摘要分段与最终预算使用相同的保守估算)。
+    # 说明：(摘要分段与最终预算使用相同的保守估算)。
     return calibrated_tokens(estimate_message_tokens(
         [message.to_dict() for message in [*(prefix_messages or []), *messages, _compaction_instruction(existing_summary)]]
     ))
@@ -305,7 +305,7 @@ def _split_compaction_messages(
 ) -> list[list[ChatMessage]]:
     if not messages:
         return [[]]
-    # user:“before_tokens应作为唯一权威实际值”+(有权威总量时只按它定段数，
+    # 说明：(有权威总量时只按它定段数，
     # 本地估算退化成组间权重，不再独立决定切几段)。
     if authoritative_tokens is not None and authoritative_tokens > 0 and input_limit_tokens > 0:
         return _split_by_authoritative_tokens(

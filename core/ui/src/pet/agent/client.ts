@@ -40,7 +40,7 @@ export interface PetAgentClient {
   /**
    * 全局会话列表（跨项目，一条请求）。
    *
-   * user:“改让桌宠盯所有会话 不只是一个会话”+(守望所有会话的发现源：
+   * 说明：(守望所有会话的发现源：
    *  按项目逐个拉会把请求数乘上项目数，后端本来就有全局 /sessions。）
    */
   listAllSessions(): Promise<PetProjectSession[]>
@@ -110,8 +110,7 @@ export function createPetAgentClient(apiBase: string): PetAgentClient {
   }
 
   /**
-   * user:“从未设置默认绑定的桌宠首次需要 Agent 会话时，在 My Project 仅新建一个
-   * 会话并保存为默认，后续复用、不重复创建”+
+   * 说明：
    * (已有会话就复用最近一个；没有才建一个。绝不每次启动都建空会话。)
    */
   async function ensureProjectSession(projectId: string) {
@@ -132,7 +131,7 @@ export function createPetAgentClient(apiBase: string): PetAgentClient {
   /**
    * Ping 的默认目标会话：My Project 里一条名为 “ping” 的普通会话。
    *
-   * user:“在 My project 里建一个新会话作为默认会话，默认会话的名字就叫“ping””+
+   * 说明：”+
    * (首次使用/原目标失效时创建；已有同名会话就复用，避免重复建空会话。
    *   插件/内部编排会话永远不作为候选。)
    */
@@ -215,7 +214,7 @@ export function createPetAgentClient(apiBase: string): PetAgentClient {
 /**
  * 默认会话选谁：最近的普通会话。
  *
- * user:“也没有触发审批”+(首次兜底会把默认会话绑成“最近一个”，
+ * 说明：(首次兜底会把默认会话绑成“最近一个”，
  *  不能按后端返回顺序碰运气，也不能绑到插件/内部编排会话上：
  *  那些会话不会有人给它发审批，绑了等于没绑。)
  */

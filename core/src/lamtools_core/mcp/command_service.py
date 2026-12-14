@@ -1,4 +1,4 @@
-"""user:“把 MCP 从 toolbox 里面拿出去，通过 command 运行”+(协议与连接由命令服务独立管理)。"""
+"""说明：(协议与连接由命令服务独立管理)。"""
 from __future__ import annotations
 
 import asyncio
@@ -66,22 +66,15 @@ class MCPCommandService:
 
     def level_for_tool(self, tool_name: str, arguments: dict[str, Any] | None = None) -> int:
         """Read the installed declaration without launching any MCP process."""
-        from .config import load_mcp_server_configs
-        from .client import encode_mcp_tool_name, safe_name
-
         name = str(tool_name or "")
         args = arguments if isinstance(arguments, dict) else {}
-        loader = getattr(self.registry, "config_loader", None)
-        work_root = getattr(self.registry, "work_root", ".")
-        configs = loader(work_root) if loader else load_mcp_server_configs(work_root, config_files=self.config_files)
-        parts = name.split("__", 2)
-        for config in configs:
-            if len(parts) != 3 or safe_name(config.name) != parts[1]:
-                continue
-            original_name = next((key for key in config.tool_levels if encode_mcp_tool_name(config.name, key) == name), parts[2])
-            return config.level_for_tool(original_name, args)
+        resolver = getattr(self.registry, "level_for_tool", None)
+        if resolver is not None:
+            return resolver(name, args)
+        # An already loaded SDK adapter can only answer for its admitted exact tool.
         tool = self.registry.resolve(name)
-        return getattr(tool, "level", 3) if tool is not None else 3
+        levels = getattr(tool, "action_levels", {})
+        return levels.get(str(args.get("action") or ""), getattr(tool, "level", 3))
 
     def level_for_command(self, command: str) -> int:
         parsed = parse_mcp_command(command)
@@ -96,19 +89,16 @@ class MCPCommandService:
             raise ValueError("MCP tool_name is required")
         args = arguments if isinstance(arguments, dict) else {}
         self.check_tool_allowed(name)
+        error_for = getattr(self.registry, "load_error_for", lambda _name: None)
         if self.level_for_tool(name, args) == 0:
-            raise ValueError(f"MCP operation is hard-blocked: {name}")
+            raise ValueError(error_for(name) or f"MCP operation is hard-blocked: {name}")
         await self._ensure_loaded()
         tool = self.registry.resolve(name)
         if tool is None:
-            # user:“MCP 列表空”+(运行工具时也返回所属服务器的启动失败原因)。
-            parts = name.split("__", 2)
-            from .client import safe_name
-            errors = getattr(self.registry, "load_errors", {})
-            failure = next(((server, error) for server, error in errors.items()
-                            if len(parts) == 3 and safe_name(server) == parts[1]), None)
+            # 说明：(运行工具时也返回所属服务器的启动失败原因)。
+            failure = error_for(name)
             if failure:
-                raise ValueError(f"MCP server {failure[0]} failed to start: {failure[1]}")
+                raise ValueError(failure)
             raise ValueError(f"Unknown MCP tool: {name}")
         if tool.permission == "hard_block":
             raise ValueError(f"MCP tool is hard-blocked: {name}")
@@ -133,7 +123,7 @@ class MCPCommandService:
                  and (self.allowed_tools is None or tool.function_name in self.allowed_tools)]
         if action == "servers":
             result = {"servers": sorted({t.server for t in tools})}
-            # user:“MCP 列表空”+(将启动失败展示给模型，而不是只返回空列表)。
+            # 说明：(将启动失败展示给模型，而不是只返回空列表)。
             errors = getattr(self.registry, "load_errors", {})
             if errors:
                 result["errors"] = dict(errors)

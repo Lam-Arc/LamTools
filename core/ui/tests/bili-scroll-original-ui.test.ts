@@ -1,4 +1,4 @@
-// user:“不需要 lamtools 重写 就移植原版就行”+(直接运行原版 React 界面，宿主适配不得重画组件)。
+// 说明：(直接运行原版 React 界面，宿主适配不得重画组件)。
 import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'

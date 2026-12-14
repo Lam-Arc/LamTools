@@ -1,4 +1,4 @@
-"""user:“每一个地方 sunday 都有等价或者近似接口”+(扩展字段受原插件注册权威管理，准备不可变快照，HTTP接收回调恰好一次)。"""
+"""说明：(扩展字段受原插件注册权威管理，准备不可变快照，HTTP接收回调恰好一次)。"""
 import asyncio
 import hashlib
 import inspect
@@ -78,7 +78,7 @@ class PreparedExtensions:
             self._scope.release()
 
     async def accept(self):
-        # user:“审查当前代码，然后继续”+(接收任务只创建一次；所有租约在执行回调的同一Task内取得和释放)。
+        # 说明：(接收任务只创建一次；所有租约在执行回调的同一Task内取得和释放)。
         if self._acceptance is None:
             self._acceptance = asyncio.create_task(self._accept(), name="plugin-llm-extension-accept")
         async def join():
@@ -130,7 +130,7 @@ class PluginLLMExtensionsAPI:
             fields, callbacks, omitted = {}, [], {}
             for name, row in sorted(entries.items()):
                 field = name[len(self._prefix):]
-                # user:“宿主能力补齐和接口完善与文档更新”+(冲突检查与提供方读取使用同一冻结请求，等待期间原对象变化不能改变字段归属)。
+                # 说明：(冲突检查与提供方读取使用同一冻结请求，等待期间原对象变化不能改变字段归属)。
                 if field in request.body:
                     omitted[field] = "base-field-conflict"
                     continue

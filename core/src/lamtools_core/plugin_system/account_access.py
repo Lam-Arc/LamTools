@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(DeepSeek账户沿官方Platform协议、原授权控制器和加密凭据，不把普通key存储冒充登录)。"""
+"""说明：(DeepSeek账户沿官方Platform协议、原授权控制器和加密凭据，不把普通key存储冒充登录)。"""
 import asyncio
 import base64
 import hashlib
@@ -74,7 +74,7 @@ def _callback(value):
 
 
 def _leased(method):
-    # user:“完成真实接口、参数/错误、作用域、取消/清理”+(普通账户HTTP查询也使用原作用域租约，停用不能先于已接收请求排空)。
+    # 说明：(普通账户HTTP查询也使用原作用域租约，停用不能先于已接收请求排空)。
     @wraps(method)
     async def call(self,*args,**kwargs):
         self._check()
@@ -127,7 +127,7 @@ class DeepSeekAccountClient:
         owner=json.dumps([str(context.work_root),origin,inference])
         digest=hashlib.sha256(owner.encode()).hexdigest()[:24]
         self._grant_key,self._device_key='DEEPSEEK_ACCOUNT_'+digest,'DEEPSEEK_DEVICE_'+digest
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(授权流标识与客户端缓存配置一致，不同期限实例不能抢占同一注册；凭据仍按来源共享)。
+        # 说明：(授权流标识与客户端缓存配置一致，不同期限实例不能抢占同一注册；凭据仍按来源共享)。
         self._flow='dsa_'+hashlib.sha256(json.dumps([scope.owner,owner,identity,allow_loopback,timeout,id(context._secret_store)]).encode()).hexdigest()[:32]
         self._headers={'x-client-bundle-id':'','x-client-platform':'desktop-win','x-client-version':identity[0],
                        'x-client-locale':identity[1],'x-client-timezone-offset':str(identity[2])}
@@ -234,7 +234,7 @@ class DeepSeekAccountClient:
             self._attempt={'phase':'waiting-browser','authorize_url':url}
             async with asyncio.timeout(max(0,expires-time.monotonic())):
                 reply=await control.prompt({'authorize_url':url,'callback_uri':redirect})
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(先校验ASCII状态再恒时比较，异常回调不能泄漏内部TypeError)。
+            # 说明：(先校验ASCII状态再恒时比较，异常回调不能泄漏内部TypeError)。
             if (type(reply) is not dict or type(reply.get('state')) is not str or not reply['state'].isascii() or not hmac.compare_digest(reply['state'],state)
                     or type(reply.get('code')) is not str or not re.fullmatch(r'[\x21-\x7e]{1,4096}',reply['code'])):
                 raise _error('protocol')

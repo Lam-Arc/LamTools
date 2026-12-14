@@ -1,4 +1,4 @@
-// user:“分屏后输入栏会出bug”+(通过本地浏览器引擎检查真实共享组件的命中、中文输入和布局；不操作桌面应用)。
+// 说明：(通过本地浏览器引擎检查真实共享组件的命中、中文输入和布局；不操作桌面应用)。
 import { createServer } from 'vite'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'

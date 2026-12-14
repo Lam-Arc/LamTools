@@ -1,0 +1,52 @@
+@import './message-surface.css';
+
+/* 说明：(侧边工具、键盘和左右键复用同一远控材质；
+   在浅色或明暗跳变的画面上也能辨认。不为每个按键再叠一层磨砂)。 */
+.sunday-remote-desktop {
+  --remote-selected: #b8dcff;
+  --remote-selected-ink: #13293d;
+  --remote-hairline: rgb(227 237 255 / .17);
+  --remote-control-rest: rgb(223 235 255 / .09);
+  --remote-control-down: rgb(223 235 255 / .18);
+}
+.remote-message-glass.message-surface {
+  --theme-main-solid: var(--viewer-panel, #191d24);
+  --message-surface-color: var(--viewer-panel, #191d24);
+  --message-surface-fill: color-mix(in srgb, var(--message-surface-color) 92%, transparent);
+  --message-surface-fill-image: none;
+  --message-surface-blur: 12px;
+  --message-surface-saturation: 1.08;
+  --message-surface-edge-light: rgb(223 235 255 / .16);
+  --message-surface-edge-mid: rgb(223 235 255 / .1);
+  --message-surface-edge-dark: rgb(223 235 255 / .07);
+  --message-surface-padding: 0px;
+  color: var(--viewer-text, #f1f4fa);
+}
+.remote-control-rail.message-surface :is(.remote-keyboard__tabs button, .remote-action, .remote-tool-dock__action, .remote-tool-dock__handle) {
+  position: relative;
+  isolation: isolate;
+  border-radius: 999px;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+.remote-control-rail :is(.remote-keyboard__tabs button, .remote-action, .remote-tool-dock__action, .remote-tool-dock__handle)::before {
+  content: "";
+  position: absolute;
+  inset: 4px 0;
+  z-index: -1;
+  border-radius: inherit;
+}
+.remote-control-rail.message-surface .remote-tool-dock__action::before { inset: 0; }
+.remote-control-rail.message-surface .remote-tool-dock__handle::before { inset: 4px; }
+.remote-control-rail.message-surface button[aria-pressed=true] { color: var(--remote-selected-ink); }
+.remote-control-rail.message-surface button[aria-pressed=true]::before { background: var(--remote-selected); }
+@media (hover: hover) {
+  .remote-control-rail.message-surface button:enabled:not([aria-pressed=true]):hover::before { background: var(--remote-control-rest); }
+}
+.remote-control-rail.message-surface button:enabled:not([aria-pressed=true]):active::before { background: var(--remote-control-down); }
+.remote-control-rail.message-surface button:focus-visible { outline: 2px solid var(--remote-selected); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .remote-control-rail button, .remote-control-rail button::before {
+    transition: color .14s ease-out, background-color .14s ease-out;
+  }
+}

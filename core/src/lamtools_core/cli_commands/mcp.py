@@ -1,4 +1,4 @@
-"""user:“通过 command 运行”+(命令行和代理命令共用 MCP 服务，不另写协议客户端)。"""
+"""说明：(命令行和代理命令共用 MCP 服务，不另写协议客户端)。"""
 from __future__ import annotations
 
 import argparse

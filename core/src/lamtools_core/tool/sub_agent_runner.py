@@ -17,7 +17,7 @@ from lamtools_core.agent import (
     SubAgentRunResult,
 )
 from lamtools_core.app.base_agent import CoreBaseAgentConfig, CoreBaseAgentKit
-from lamtools_core.attachment.service import AttachmentRecord, build_capability_aware_attachment_input
+from lamtools_core.attachment.service import build_attachment_user_content
 from lamtools_core.event import CoreEvent, EventSink
 from lamtools_core.kernel import CoreLoopKernel, LoopPolicy
 from lamtools_core.llm import ChatMessage, normalize_reasoning_level, reasoning_level_from_legacy
@@ -212,6 +212,24 @@ def _resolve_model_id_for_capability(model_ref: str) -> str:
     return ref
 
 
+# 子代理类型（生命周期分类）↔ 运行模式：consider 只读、execute 全量。
+# 说明：(类型名不变，
+# 落到 loadtools 的运行模式改名了，两边必须显式对上，否则只读边界会被改名漏掉)。
+SUB_AGENT_TYPE_MODES: dict[str, str] = {"consider": "chat", "execute": "work"}
+SUB_AGENT_TYPE_MODES_INVERSE: dict[str, str] = {
+    mode: child_type for child_type, mode in SUB_AGENT_TYPE_MODES.items()
+}
+
+
+def child_type_for(mode: object, effective_mode: object) -> str:
+    """Return the lifecycle type behind one run, never the mapped mode name."""
+    candidate = str(mode or "").strip()
+    if candidate in SUB_AGENT_TYPE_MODES:
+        return candidate
+    mapped = SUB_AGENT_TYPE_MODES_INVERSE.get(str(effective_mode or "").strip())
+    return mapped or "execute"
+
+
 class KernelSubAgentRunner:
     @property
     def parent_event_sink(self) -> EventSink | None:
@@ -302,7 +320,7 @@ class KernelSubAgentRunner:
         self.thinking_enabled = thinking_enabled
         self.thinking_budget = thinking_budget
         self.approval_policy = approval_policy
-        # user:“宿主能力补齐和接口完善与文档更新”+(子助手和克隆继承同一技能禁用账本，不能绕过管理界面已关闭的技能)。
+        # 说明：(子助手和克隆继承同一技能禁用账本，不能绕过管理界面已关闭的技能)。
         self.skill_state_store = skill_state_store
         self.permission_preset = str(permission_preset or "ask")
         self.active_tier = active_tier
@@ -352,11 +370,10 @@ class KernelSubAgentRunner:
         }
         self.plugin_availability = plugin_availability
         self.parent_guidance_sink = parent_guidance_sink
-        # user:“agent preset（智能体预设）…是宿主缺失，去补”+(子代理运行器
+        # 说明：(子代理运行器
         # 接受宿主预设注册表；预设只填补调用方未显式设置的 mode/tools/model/prompt)。
         self.agent_presets = agent_presets
-        # user:“system-prompt waterfall（系统提示词流水线）都是宿主缺失，去补”
-        # +(子代理内核的提示词组装接入插件流水线)。
+        # 说明：(子代理内核的提示词组装接入插件流水线)。
         self.prompt_waterfall = prompt_waterfall
         # Per-session serialization: parallel sub_agent calls with the same
         # agent name share one child session id, so concurrent runs would
@@ -598,7 +615,7 @@ class KernelSubAgentRunner:
         return disabled
 
     def _build_toolbox(self, disabled_tools: set[str], *, active_mode: str | None, mcp_service: Any | None = None) -> CoreToolbox:
-        # user:“给我把 2 阶段做完，前端除外”+(子工具独立捕获目录源，配置/技能/模型仍读取原项目)。
+        # 说明：(子工具独立捕获目录源，配置/技能/模型仍读取原项目)。
         from lamtools_core.sub_agent_supervisor import current_child_identity
         directory_identity = current_child_identity()
         if directory_identity is not None:
@@ -672,7 +689,7 @@ class KernelSubAgentRunner:
         toolbox = build_core_toolbox(
             work_root=self.work_root,
             approval_policy=self.approval_policy,
-            # user:“处于完全访问状态，但是它运行命令的时候弹审批了”+(子代理继承相同的完全访问授权)。
+            # 说明：(子代理继承相同的完全访问授权)。
             permission_preset=self.permission_preset,
             active_tier=self.active_tier,
             tier_tools=child_tier_tools,
@@ -720,12 +737,17 @@ class KernelSubAgentRunner:
     def _resolve_mode(self, mode: str) -> str | None:
         """Resolve a per-call mode override against the configured loadtools.
 
+        说明：(子代理的
+        consider/execute 是生命周期分类，运行模式已改名 chat/work；这里把分类翻成
+        对应模式，只读/全量的边界才不会被改名漏掉)。
+
         An empty override falls back to the runner's baseline ``active_mode``.
         A non-empty mode that is not a known loadtools mode is treated as no
         filtering (full access) so an unknown name never silently locks the
         sub-agent out of its tools.
         """
         candidate = (mode or "").strip() or self.active_mode
+        candidate = SUB_AGENT_TYPE_MODES.get(candidate, candidate)
         if not candidate:
             return None
         if self.load_tools and candidate not in mode_names(self.load_tools):
@@ -735,42 +757,20 @@ class KernelSubAgentRunner:
     async def _fetch_attachment_content(
         self, task: str, attachment_ids: list[str], model_id: str = ""
     ) -> str | list[dict[str, Any]]:
-        """Build the sub-agent user message, optionally with attachment content blocks.
-
-        Uses capability-aware splitting: attachments the sub-agent's model can
-        process (e.g. images for a multimodal model) become content blocks;
-        unsupported ones are deferred as IDs (rare for sub-agents, but handled).
-        """
-        if not attachment_ids or self.attachment_service is None:
+        """Use the parent session's records but the delegated model's own modality."""
+        if not attachment_ids:
             return task
-        records: list[AttachmentRecord] = []
-        for att_id in attachment_ids:
-            att_id = str(att_id or "").strip()
-            if not att_id:
-                continue
-            try:
-                record = await self.attachment_service.get(att_id)
-            except Exception:
-                record = None
-            if record is not None:
-                records.append(record)
-        if not records:
-            return task
-        # Resolve the sub-agent model's capability from its jsonc definition
-        # (jsonc is the single source of truth; model_id alone is insufficient).
+        # 说明：(子代理复用同一路由，不复制文件或另设上传接口。)
         from lamtools_core.config.model_store import resolve_model_capability
 
         capability = resolve_model_capability(model_id or self.model_id, work_root=str(self.work_root))
-        index_text, content_blocks, _deferred = await asyncio.to_thread(
-            build_capability_aware_attachment_input,
-            records,
-            [r.id for r in records],
-            capability,
+        content = await build_attachment_user_content(
+            task, attachment_ids, session_id=self.session_prefix,
+            attachment_service=self.attachment_service, capability=capability,
         )
-        if not content_blocks:
-            return task + (index_text or "")
-        # Text block first (the task + attachment index), then content blocks.
-        return [{"type": "text", "text": task + (index_text or "")}, *content_blocks]
+        if not content:
+            return task
+        return content[0]["text"] if len(content) == 1 else content
 
     async def run(
         self,
@@ -793,13 +793,14 @@ class KernelSubAgentRunner:
         guidance_finalizer: Callable[[], list[Any] | None | Awaitable[list[Any] | None]] | None = None,
         guidance_acknowledger: Callable[[list[str]], Any] | None = None,
         initial_guidance_ids: list[str] | None = None,
+        parent_source_provider: Callable[[], Any] | None = None,
         preset: str = "",
     ) -> SubAgentRunResult:
         agent_name = normalize_sub_session_agent_name(agent)
         lock = self._session_locks.setdefault(
             f"{self.session_prefix}:sub:{agent_name}", asyncio.Lock()
         )
-        # user:“该修修”+(每轮独占连接、命令白名单和清理，不修改 runner 的共享激活集)。
+        # 说明：(每轮独占连接、命令白名单和清理，不修改 runner 的共享激活集)。
         service, owns_service = self._new_command_service(profile_spec)
         try:
             async with lock:
@@ -823,6 +824,7 @@ class KernelSubAgentRunner:
                     guidance_finalizer=guidance_finalizer,
                     guidance_acknowledger=guidance_acknowledger,
                     initial_guidance_ids=initial_guidance_ids,
+                    parent_source_provider=parent_source_provider,
                     preset=preset,
                 )
         finally:
@@ -833,7 +835,7 @@ class KernelSubAgentRunner:
         from lamtools_core.mcp.command_service import MCPCommandService
         from lamtools_core.mcp import MCPToolRegistry
         owned = bool(self.mcp_config_files) or self.mcp_caller is None
-        # user:“该调的模块就是该写的东西”+(子代理的 MCP 同样归插件宿主管理，更新前必须排空并关闭)。
+        # 说明：(子代理的 MCP 同样归插件宿主管理，更新前必须排空并关闭)。
         registry = MCPToolRegistry(self.work_root, config_files=list(self.mcp_config_files),
             plugin_host=getattr(getattr(self.plugin_availability, "__self__", None), "host", None)) if owned else self.mcp_caller
         service = MCPCommandService(registry, loaded=not owned)
@@ -882,6 +884,7 @@ class KernelSubAgentRunner:
         guidance_finalizer: Callable[[], list[Any] | None | Awaitable[list[Any] | None]] | None = None,
         guidance_acknowledger: Callable[[list[str]], Any] | None = None,
         initial_guidance_ids: list[str] | None = None,
+        parent_source_provider: Callable[[], Any] | None = None,
         preset: str = "",
     ) -> SubAgentRunResult:
         preset_id = str(preset or "").strip()
@@ -917,7 +920,7 @@ class KernelSubAgentRunner:
         )
         effective_mode = self._resolve_mode(mode)
         if profile_spec is not None and getattr(profile_spec, "model_scene", ""):
-            # user:“运行档声明模型场景”+无人值守的模型由运行档决定，调用方不可加宽。
+            # 说明：无人值守的模型由运行档决定，调用方不可加宽。
             from lamtools_core.config.model_selection import ModelResolutionError, resolve_scene_model
 
             try:
@@ -937,7 +940,7 @@ class KernelSubAgentRunner:
         # rounds calling it with a plugin tool name.
         mcp_tools_service = mcp_service if has_mcp else None
         if profile_spec is not None:
-            # user:“运行档由宿主强制”+白名单以声明为准（覆盖调用方传入的
+            # 说明：白名单以声明为准（覆盖调用方传入的
             # allowed_tools），配合 apply_profile 的 fail closed 执行拒绝。
             allowed = set(profile_spec.tools)
             probe = self._build_toolbox(disabled_tools, active_mode=effective_mode, mcp_service=mcp_tools_service)
@@ -960,7 +963,7 @@ class KernelSubAgentRunner:
 
             apply_profile(toolbox, profile_spec)
         if profile_spec is not None:
-            # user:“该修修”+(运行档依赖的技能正文由宿主预载，受限工具面不必另开文件读取权)。
+            # 说明：(运行档依赖的技能正文由宿主预载，受限工具面不必另开文件读取权)。
             bodies = []
             for skill_name in getattr(profile_spec, "skills", ()):
                 body = self.skill_registry.load_prompt_content(self.work_root, skill_name)
@@ -977,10 +980,11 @@ class KernelSubAgentRunner:
             parent_call_id=parent_call_id,
             parent_run_id=parent_run_id,
             parent_turn_id=parent_turn_id,
-            type=effective_mode or "execute",
+            type=child_type_for(mode, effective_mode),
             model_id=effective_model,
             reasoning_level=effective_reasoning_level,
             invocation_id=invocation_id,
+            parent_source_provider=parent_source_provider,
         )
         kernel = self._build_kernel(
             toolbox=toolbox,
@@ -1309,7 +1313,7 @@ class KernelSubAgentRunner:
             parent_call_id=parent_call_id,
             parent_run_id=parent_run_id,
             parent_turn_id=parent_turn_id,
-            type=effective_mode or "execute",
+            type=child_type_for("", effective_mode),
             model_id=effective_model,
             reasoning_level=effective_reasoning_level,
             invocation_id=_state_invocation_id(state),
@@ -1328,7 +1332,7 @@ class KernelSubAgentRunner:
             run_id=state.run_id,
             tags=["approval", "resolved"],
         ))
-        # user:“一次性处理干净 不要留尾巴”+(审批恢复仍装配命令连接、白名单与已消耗预算)。
+        # 说明：(审批恢复仍装配命令连接、白名单与已消耗预算)。
         profile = self._profile_from_state(state)
         service, owned = self._new_command_service(profile)
         try:
@@ -1363,7 +1367,7 @@ class KernelSubAgentRunner:
             tags=["tool"],
         ))
         if tool_result.artifacts:
-            # user:“该做就做”+(宿主把工具产物统一发成交付物事件；通道插件
+            # 说明：(宿主把工具产物统一发成交付物事件；通道插件
             # 不必只靠扫描 tool.finished 来发现文件)。
             await child_sink.emit(CoreEvent(
                 name="deliverables/presented",
@@ -1388,7 +1392,7 @@ class KernelSubAgentRunner:
                 name=call.name,
                 tool_call_id=call.id,
                 content=tool_result.content or tool_result.error,
-                # user:“作为下一轮的输入时，它应该是以自己本身的清晰度输入”+子代理审批恢复的
+                # 说明：子代理审批恢复的
                 # 工具结果也要带计数，续跑的第一请求仍看原图。
                 metadata={MESSAGE_ADDED_AT_STEP: int(getattr(state, "turn_count", 0) or 0)},
             ).to_dict()
@@ -1514,7 +1518,7 @@ class KernelSubAgentRunner:
             parent_call_id=parent_call_id,
             parent_run_id=parent_run_id,
             parent_turn_id=parent_turn_id,
-            type=effective_mode or "execute",
+            type=child_type_for("", effective_mode),
             model_id=effective_model,
             reasoning_level=effective_reasoning_level,
             invocation_id=_state_invocation_id(state),
@@ -1618,6 +1622,7 @@ class KernelSubAgentRunner:
         execution_context: Any | None = None,
         supervisor: Any | None = None,
         prompt: str | None = None,
+        parent_source_provider: Callable[[], Any] | None = None,
     ) -> SubAgentRunResult:
         """Continue a stopped child from its committed runtime state.
 
@@ -1685,6 +1690,7 @@ class KernelSubAgentRunner:
             "attachments": attachments,
             "execution_context": execution_context,
             "late_context": resume_late_context,
+            "parent_source_provider": parent_source_provider,
         }
         if supervisor is None:
             return await self._run_turn(**kwargs)
@@ -1726,6 +1732,7 @@ class KernelSubAgentRunner:
         execution_context: Any | None = None,
         late_context: str = "",
         invocation_id: str = "",
+        parent_source_provider: Callable[[], Any] | None = None,
     ) -> SubAgentRunResult:
         preset_id = ""
         preset_tools: list[str] | None = None
@@ -1782,10 +1789,11 @@ class KernelSubAgentRunner:
             parent_call_id=parent_call_id,
             parent_run_id=parent_run_id,
             parent_turn_id=parent_turn_id,
-            type=effective_mode or "execute",
+            type=child_type_for("", effective_mode),
             model_id=effective_model,
             reasoning_level=effective_reasoning_level,
             invocation_id=invocation_id,
+            parent_source_provider=parent_source_provider,
         )
         kernel = self._build_kernel(
             toolbox=toolbox,

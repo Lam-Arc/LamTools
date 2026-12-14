@@ -1,4 +1,4 @@
-// user:“专门对小屏或者说分屏状态做一下适配”+(用真实排版引擎校验宽窗口中的不同窗格宽度，不操作桌面应用)。
+// 说明：(用真实排版引擎校验宽窗口中的不同窗格宽度，不操作桌面应用)。
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'

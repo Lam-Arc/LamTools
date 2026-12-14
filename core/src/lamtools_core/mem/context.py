@@ -15,7 +15,7 @@ from lamtools_core.llm import ChatMessage
 from lamtools_core.runtime import RuntimeState
 from lamtools_core.tool import ToolCall
 
-# user:“上下文应当能够被精确召回，记忆也应当保存记忆时的精确位置”+(宿主记录来源与原文快照，不依赖模型重述)。
+# 说明：(宿主记录来源与原文快照，不依赖模型重述)。
 CONTEXT_KEY = "_memory_source_context"
 MAX_CONTEXT_CHARS = 200_000
 _LINK = re.compile(r"\[原始上下文\]\(memory-context:([a-f0-9]{64})\)")
@@ -113,7 +113,7 @@ def links(ids: list[str]) -> str:
 
 
 def merge_links(content: str, ids: list[str]) -> str:
-    # user:“记忆也应当保存记忆时的精确位置”+(整篇回写时去重来源链接，避免来源随编辑次数重复膨胀)。
+    # 说明：(整篇回写时去重来源链接，避免来源随编辑次数重复膨胀)。
     combined = list(dict.fromkeys([*source_ids(content), *ids]))
     return _LINK.sub("", content).rstrip() + links(combined)
 

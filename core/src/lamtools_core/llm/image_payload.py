@@ -34,7 +34,7 @@ from typing import Any
 if True:
     from lamtools_core.llm import ChatMessage
 
-#: user:“再低清一些，建议改成 8bit，360p”+降级副本固定为 360p 的 256 色调色板 PNG。
+#: 说明：降级副本固定为 360p 的 256 色调色板 PNG。
 #: The box is orientation-aware: landscape is at most 640x360, portrait 360x640.
 DEGRADED_IMAGE_MAX_LONG_SIDE = 640
 DEGRADED_IMAGE_MAX_SHORT_SIDE = 360
@@ -190,7 +190,7 @@ def has_images(content: Any) -> bool:
 def image_step_allowance(metadata: Any) -> int:
     """Return the counter value at which this message is still full size.
 
-    user:“作为下一轮的输入时，它应该是以自己本身的清晰度输入...在这之后立马把它降成极低清晰度”+消息记录产生它时的模型回答次数；下一次请求使用同一个数，仍看高清，再下一次才降清。
+    说明：消息记录产生它时的模型回答次数；下一次请求使用同一个数，仍看高清，再下一次才降清。
     """
     if not isinstance(metadata, dict):
         return 0

@@ -3,7 +3,7 @@ import { parseComposerSyntax } from './syntax'
 export interface FileReferenceSpan { from: number; to: number; path: string; name: string }
 export interface ReferenceSelection { start: number; end: number }
 
-// user:“‘@文件名’实际为一个 绝对地址”+(文档保存完整路径，界面只投影文件名)。
+// 说明：(文档保存完整路径，界面只投影文件名)。
 export function fileReference(path: string): string {
   return '@' + JSON.stringify(path.replace(/\\/g, '/'))
 }

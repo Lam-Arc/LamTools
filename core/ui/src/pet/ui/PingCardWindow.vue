@@ -2,7 +2,7 @@
 /**
  * Ping 会话卡片窗口（卡片即窗口）。
  *
- * user:“卡片即窗口，把 ping 和桌宠拆分开”
+ * 说明：
  * +(每张卡片一个独立窗口：窗口自带原生 Acrylic 磨砂，页面只负责卡片内容；
  *   窗口自己建一条真实会话通道（消息/流式/审批/发送），不依赖桌宠覆盖层。)
  */
@@ -148,10 +148,10 @@ onMounted(() => {
       agentHost.value = host
       // 窗口自己的会话通道：流式、审批、发送都走真实后端。
       const channel = host.channel(projectId, sessionId)
-      // user:“为什么会话标题是work flow”+(URL 里的标题只是会话 id 前 8 位的临时值，
+      // 说明：(URL 里的标题只是会话 id 前 8 位的临时值，
       // 打开后立即用项目会话列表里的真实标题替换。)
       void resolveCardTitle(created)
-      // user:“输入框缺东西”+(输入参数组复用主界面：模型/供应商目录走同一批
+      // 说明：(输入参数组复用主界面：模型/供应商目录走同一批
       // app-server 配置接口，控件与主界面完全相同。)
       void loadExecutionCatalog(channel)
     } catch (cause) {

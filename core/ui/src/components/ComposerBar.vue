@@ -4,7 +4,7 @@
       <slot name="queue-panel" />
     </div>
     <form
-      class="floating-composer"
+      class="floating-composer composer-surface message-surface-edge"
       :class="[{ dragover: dragOver }, 'composer-bar--' + variant]"
       @submit.prevent="$emit('submit')"
       @keydown="onFormKeydown"
@@ -15,6 +15,7 @@
       <slot name="popover" />
       <slot name="preamble" />
       <div class="composer-main-card">
+        <slot name="attachments" />
         <slot name="status" />
         <slot name="textarea">
           <textarea
@@ -72,7 +73,8 @@ const props = withDefaults(defineProps<{
   textareaAriaLabel?: string
   disabled?: boolean
   actionMode?: 'send' | 'stop' | 'resume'
-  variant?: 'floating' | 'embedded'
+  /** 完整形态；compact = 单行胶囊（同一套外观，只收成一行）。 */
+  variant?: 'floating' | 'embedded' | 'compact'
   sendLabel?: string
   stopLabel?: string
   sendTitle?: string
@@ -108,7 +110,7 @@ function onEnterKey(event: KeyboardEvent) {
   emit('submit')
 }
 
-// user:“ctrl+enter作为引导时会把最上面排队的发出去（光标不在输入框也可以）这是bug”
+// 说明：
 // +(点击发送/停止后焦点留在 type=submit 按钮上，之后再按 Enter 或 Ctrl+Enter 会
 //   重新激活按钮、在输入框外触发表单提交（停止/继续/发送）。发送的键盘职责只属于
 //   输入框：按钮聚焦时拦下 Enter 的隐式提交，空格激活保留给键盘操作。)
@@ -120,15 +122,20 @@ function onFormKeydown(event: KeyboardEvent) {
 </script>
 
 <style scoped>
-/* user:“修复输入框缩窄时 @ 标签溢出的问题”+(卡片宽度只跟容器走：窄窗口或分屏里自身不设下限，内容不许把它顶宽)。 */
+/* 说明：(卡片宽度只跟容器走：窄窗口或分屏里自身不设下限，内容不许把它顶宽)。 */
 .composer-root {
   min-width: 0;
   max-width: 100%;
 }
 
 .composer-root--embedded {
+  --composer-radius: var(--radius-lg);
   min-width: 0;
   width: 100%;
+}
+
+.composer-root--embedded > .composer-queue-panel-host {
+  margin-inline: var(--composer-radius);
 }
 
 .composer-root .floating-composer.composer-bar--embedded {
@@ -140,14 +147,8 @@ function onFormKeydown(event: KeyboardEvent) {
   max-width: none;
   transform: none;
   z-index: auto;
-  border-radius: var(--radius);
-  box-shadow: none;
-  transition: border-color 160ms cubic-bezier(.25, 1, .5, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .composer-root .floating-composer.composer-bar--embedded {
-    transition: none;
-  }
+  transition: none;
 }
 </style>
+
+<style src="../styles/composer-compact.css"></style>

@@ -1,4 +1,4 @@
-/* user:“还有大文件拆分”+(从 ChatThread.vue 的全局样式块拆出：工具卡与重试进度；
+/* 说明：(从 ChatThread.vue 的全局样式块拆出：工具卡与重试进度；
    六个文件按原顺序由组件的 <style src> 引入，全局作用域与层叠顺序保持不变)。 */
 /* ── Expandable tool cards ── */
 .process-stream {
@@ -38,14 +38,6 @@
   width: 100%;
   min-width: 0;
   min-height: 28px;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas:
-    "marker title"
-    ". args";
-  align-items: center;
-  column-gap: 6px;
-  row-gap: 4px;
   border: none;
   background: none;
   color: inherit;
@@ -54,13 +46,6 @@
   font-size: inherit;
   text-align: left;
   overflow: hidden;
-}
-.tool-card-header .process-step-marker {
-  grid-area: marker;
-}
-.tool-card-header .process-step-title {
-  grid-area: title;
-  min-width: 0;
 }
 .tool-card-header .process-step-title:empty {
   display: none;
@@ -73,11 +58,6 @@
 }
 .process-tool-row {
   min-height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  flex-wrap: nowrap;
-  gap: 8px;
   border-radius: 0;
   background: transparent;
   padding: 4px 6px;
@@ -89,9 +69,6 @@
   border-radius: 0; background: transparent; pointer-events: none;
   -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,.2) 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), rgba(0,0,0,.2) 100%);
   mask-image: linear-gradient(to right, rgba(0,0,0,.2) 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), rgba(0,0,0,.2) 100%);
-}
-.process-tool-row .process-step-title {
-  flex: 0 1 auto;
 }
 .process-tool-row.has-detail:hover::before {
   background: color-mix(in srgb, var(--theme-main-text, #fff) var(--alpha-hover), transparent);
@@ -166,10 +143,6 @@
   white-space: nowrap;
   font-size: 11px;
   color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
-}
-.tool-card-header--command .process-step-title {
-  grid-area: title;
-  font-weight: 400;
 }
 .process-step--tool .process-step-title {
   min-width: 0;
@@ -324,14 +297,12 @@
   overflow: auto;
 }
 .tool-output {
+  /* 说明：(同上：容器配了才画框，选「无」就无框。) */
   width: 100%;
   min-width: 0;
   max-width: 100%;
   margin: 0;
   padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--theme-main-soft-background, color-mix(in srgb, var(--theme-main-text, #fff) 5%, transparent));
-  border: 1px solid var(--theme-main-border, color-mix(in srgb, var(--theme-main-text, #fff) 10%, transparent));
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;

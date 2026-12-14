@@ -1,4 +1,4 @@
-// user:“样式优化：动画、交互体验、圆角策略等”+(以无界面排版检查统一圆角与减少动画模式，不操作桌面应用)。
+// 说明：(以无界面排版检查统一圆角与减少动画模式，不操作桌面应用)。
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'

@@ -1,4 +1,4 @@
-"""user:“宿主能力补齐和接口完善与文档更新”+(按当前调用上下文准备真实HTTP字段，不把回调放进JSON请求元数据)。"""
+"""说明：(按当前调用上下文准备真实HTTP字段，不把回调放进JSON请求元数据)。"""
 from contextvars import ContextVar
 
 

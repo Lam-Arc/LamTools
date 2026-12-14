@@ -8,8 +8,7 @@ import type {
 
 type ChecklistRecord = Record<string, unknown>
 
-// user:“重启之后想要继续，往往需要发一条用户指令，这样就会让以前的 checklist
-// 消失吗？我认为这是不对的？而且不利于缓存命中”+(checklist 表达的是任务的持续
+// 说明：(checklist 表达的是任务的持续
 // 计划，不绑定轮次：全量回扫最新 checklist part；中断续跑的内部用户消息、重启
 // 后的新指令都不再把它挤出显示窗口。计划本体在后端 state.metadata 里持久存在，
 // 这里的扫描只决定卡片显示哪一份，不产生任何新的历史内容。)
@@ -37,8 +36,7 @@ export function buildChecklistGroups(messages: CoreMessage[]): CoreRuntimeStepGr
   return []
 }
 
-// user:“重启之后想要继续，往往需要发一条用户指令，这样就会让以前的 checklist
-// 消失”+(持久计划兜底：快照组装带回 runtime 会话行里的权威 task_plan，消息流
+// 说明：(持久计划兜底：快照组装带回 runtime 会话行里的权威 task_plan，消息流
 // 扫描落空（历史窗口裁剪、重启后新轮次还没有 checklist part）时卡片仍有内容)。
 export function buildDurableChecklistGroups(taskPlan: unknown): CoreRuntimeStepGroup[] {
   const plan = asRecord(taskPlan)

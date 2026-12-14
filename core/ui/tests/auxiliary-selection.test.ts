@@ -29,7 +29,7 @@ function setup() {
   } } }))
   return { open, rpc, mark }
 }
-// user:“价值一致就行，不必逐项功能对齐”+(保存标记、快速阅读和深入讨论各司其职，不再堆叠重复小聊天)。
+// 说明：(保存标记、快速阅读和深入讨论各司其职，不再堆叠重复小聊天)。
 describe('selection to auxiliary conversation', () => {
   it('opens the captured source directly without creating a mark or invoking a model', async () => {
     const { open, rpc } = setup(); await flushPromises()

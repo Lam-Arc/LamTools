@@ -3,7 +3,7 @@
        its own target (audit 19 S3 — hardcoding ".workspace-shell" silently
        broke rendering in hosts without the shell). -->
   <Teleport :to="resolvedTarget">
-    <Transition name="fb-overlay">
+    <Transition name="sunday-motion-fade" @before-leave="el => el.setAttribute('inert', '')">
       <div
         v-if="visible"
         ref="backdropEl"
@@ -11,13 +11,14 @@
       >
       <section
         ref="dialogRef"
-        class="fb-dialog"
+        class="fb-dialog sunday-motion-popover"
         role="dialog"
         aria-modal="true"
         aria-labelledby="fb-dialog-title"
         :aria-busy="loading"
         tabindex="-1"
-        @keydown.escape="cancel"
+        @keydown.escape.prevent.stop="cancel"
+        @keydown.tab="trapDialogTab"
       >
         <header class="fb-dialog-header">
           <h2 id="fb-dialog-title">{{ t("选择目录") }}</h2>
@@ -91,6 +92,8 @@ import { nextTick, onMounted, ref, computed, watch, defineAsyncComponent } from 
 import { ArrowUp } from 'lucide-vue-next'
 import type { LamToolsTransport, TransportHttpResponse } from '@/transport/index.ts'
 import { useOutsidePointerDismiss } from '@/composables/useOutsidePointerDismiss.ts'
+import { trapDialogTab } from '@/composables/trapDialogTab.ts'
+import { parentFileLocation } from '@/helpers/fileLocation'
 
 const FbTreeItem = defineAsyncComponent(() => import('@/components/FbTreeItem.vue'))
 
@@ -171,7 +174,8 @@ watch(() => props.modelValue, (val) => {
     error.value = ''
     loadEntries()
     previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    requestAnimationFrame(() => dialogRef.value?.focus())
+    // 说明：(目录弹窗渲染后立即接管焦点，已关闭时不再抢焦点)。
+    void nextTick(() => { if (visible.value) dialogRef.value?.focus() })
   }
 })
 
@@ -194,16 +198,6 @@ useOutsidePointerDismiss({
   isActive: () => visible.value,
   onDismiss: cancel,
 })
-
-function getParentPath(path: string): string {
-  const trimmed = path.replace(/[\\/]+$/, '')
-  const parts = trimmed.split(/[/\\]/)
-  if (parts.length <= 1) return ''
-  parts.pop()
-  // On Windows, C:\ stays as-is; on Unix, / or empty
-  if (parts.length === 1 && parts[0].length === 2 && parts[0][1] === ':') return parts[0] + '\\'
-  return parts.join(parts[0] === '' ? '/' : '\\')
-}
 
 async function loadEntries() {
   loading.value = true
@@ -239,7 +233,9 @@ function onNavigate(path: string) {
 }
 
 function goUp() {
-  treePath.value = getParentPath(treePath.value)
+  // 说明：(向上导航保留磁盘和共享根目录的分隔符)。
+  treePath.value = parentFileLocation(treePath.value)
+  selectedPath.value = ''
   loadEntries()
 }
 
@@ -298,26 +294,7 @@ function confirm() {
   color: var(--text);
   box-shadow: var(--shadow-md);
   overflow: hidden;
-  /* 入场：scale+淡入（与弹层统一节奏） */
-  animation: popover-in 160ms var(--ease-out);
   transform-origin: center;
-}
-
-/* 离场过渡：遮罩淡出 + 对话框轻微下沉（B6） */
-.fb-overlay-enter-active,
-.fb-overlay-leave-active {
-  transition: opacity var(--dur-base) ease;
-}
-.fb-overlay-enter-active .fb-dialog,
-.fb-overlay-leave-active .fb-dialog {
-  transition: transform var(--dur-base) var(--ease-out);
-}
-.fb-overlay-enter-from,
-.fb-overlay-leave-to {
-  opacity: 0;
-}
-.fb-overlay-leave-to .fb-dialog {
-  transform: translateY(4px);
 }
 
 .fb-dialog-header {
@@ -337,12 +314,14 @@ function confirm() {
 .fb-dialog-close {
   width: 30px;
   height: 30px;
-  border: 0;
-  border-radius: var(--radius-sm);
+
+
   background: transparent;
   color: color-mix(in srgb, var(--text) 60%, transparent);
   display: grid;
   place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -473,9 +452,10 @@ function confirm() {
 }
 
 .fb-btn-select {
-  border: 1px solid var(--blue);
-  background: var(--blue);
-  color: var(--theme-main-solid, #111111);
+  /* 说明：(文件夹选择器确认按钮使用中性控制配色)。 */
+  border: 1px solid var(--library-selection-edge);
+  background: var(--library-selection-fill);
+  color: var(--theme-main-text);
 }
 
 .fb-btn-select:hover:not(:disabled) {
@@ -496,15 +476,4 @@ function confirm() {
   .fb-dialog-footer { padding: 10px 14px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fb-dialog {
-    animation: none;
-  }
-  .fb-overlay-enter-active,
-  .fb-overlay-leave-active,
-  .fb-overlay-enter-active .fb-dialog,
-  .fb-overlay-leave-active .fb-dialog {
-    transition: none;
-  }
-}
 </style>

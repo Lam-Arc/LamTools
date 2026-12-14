@@ -15,7 +15,7 @@ import SessionPicker from './SessionPicker.vue'
 import { usePetRuntime } from './usePetRuntime.ts'
 import { useOverlayTheme } from './overlayTheme.ts'
 
-// user:“把样式也对齐，这是第一步”+(覆盖层跟随主界面主题：同一份偏好、同一套令牌。)
+// 说明：(覆盖层跟随主界面主题：同一份偏好、同一套令牌。)
 useOverlayTheme()
 
 const runtime = usePetRuntime()
@@ -124,7 +124,7 @@ function openSettings(): void {
     <PetStage ref="stage" :runtime="runtime" />
 
     <PetBubbles :runtime="runtime" />
-    <!-- user:“你看看 ping 环 要不也自己做窗口？”+
+    <!-- 说明：
          (轮盘/标记/标注/会话选择器/卡片全部搬到独立的 Ping 覆盖层窗口；
           桌宠覆盖层只负责角色、气泡、右键菜单与设置。) -->
     <SessionPicker

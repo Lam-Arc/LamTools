@@ -1,6 +1,6 @@
 """Per-plugin configuration stored under the plugin's own data directory.
 
-user:“配置面板必填，作者可以自定义样式”+配置值落在 data/config.jsonc；
+说明：配置值落在 data/config.jsonc；
 没有 schema 就接受任意对象，有 schema 就做最小类型、必填和枚举校验。
 """
 
@@ -126,7 +126,7 @@ def validate_config_values(manifest, values):
 
 
 def read_config_snapshot(manifest, *, data_dir=None):
-    # user:“宿主能力补齐和接口完善与文档更新”+(配置、schema 与原始字节修订一起读取，坏文件不能伪装为空配置)。
+    # 说明：(配置、schema 与原始字节修订一起读取，坏文件不能伪装为空配置)。
     path = resolved_config_path(manifest, data_dir)
     values, raw = _document(path, missing=True)
     schema, schema_raw = _schema(manifest)
@@ -203,7 +203,7 @@ def read_config_values(manifest: PluginManifest) -> dict[str, Any]:
 
 
 def write_config_values(manifest: PluginManifest, values: dict[str, Any]) -> Path:
-    # user:“宿主能力补齐和接口完善与文档更新”+(旧直接写入也经过同一锁与坏文件检查，不保留第二套无条件文件替换实现)。
+    # 说明：(旧直接写入也经过同一锁与坏文件检查，不保留第二套无条件文件替换实现)。
     return Path(save_config_values(manifest, values).snapshot.path)
 
 

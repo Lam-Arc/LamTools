@@ -30,7 +30,7 @@ export interface TerrainSegment {
   oneWay?: boolean
   /**
    * 绳梯（泰拉瑞亚绳子 / MC 梯子语义）：
-   * user:"竖边就像泰拉瑞亚里的绳子一样，或者说是MC里的梯子一样，它不是必须爬，但是它可以爬"+
+   * 说明：
    * (无碰撞：走过时不挡路、不吸附；有攀爬意图且身体与绳梯重叠时才抓附上下。
    *  窗口竖边属于这一类——它们不是墙。)
    */
@@ -80,11 +80,11 @@ export class TerrainField {
     this.clearLayer('L1')
     const { x, y, width, height } = bounds
     // 屏幕边界：上下各一条水平平台，左右各一条垂直边。
-    // user:"L1顶部那一条是可以悬挂的"+
+    // 说明：
     // (顶边是单向板：下沿可悬挂；上升时可穿过，不会把角色顶死在屏幕外。)
     this.add({ id: 'L1:top', kind: 'platform', layer: 'L1', x1: x, y1: y, x2: x + width, y2: y, oneWay: true })
     this.add({ id: 'L1:bottom', kind: 'platform', layer: 'L1', x1: x, y1: y + height, x2: x + width, y2: y + height })
-    // user:"L1墙可沿边缘攀爬，就像梯子"+
+    // 说明：
     // (屏幕左右边缘当绳梯：无碰撞、可沿边缘上下爬，和窗口竖边同一套语义。)
     this.add({ id: 'L1:left', kind: 'vertical', layer: 'L1', x1: x, y1: y, x2: x, y2: y + height, ladder: true })
     this.add({ id: 'L1:right', kind: 'vertical', layer: 'L1', x1: x + width, y1: y, x2: x + width, y2: y + height, ladder: true })
@@ -148,11 +148,11 @@ export class TerrainField {
   /**
    * 窗口几何 → L2 地形。
    *
-   * user:"L2 应该是类似泰拉瑞亚的平台，可下落，竖着的也可穿透 它不是真的墙"+
-   * user:"为什么窗口下沿不作为平台？我的设计文档里应该写得很明确吧"+
+   * 说明：
+   * 说明：
    * (窗口的上边缘和下边缘都是单向板平台：能站、从下往上可穿过、可下落穿过、
    *  檐下可挂；之前只建上边缘是实现漏项，不是设计。)
-   * user:"L2 只见看得见的那些 不要建被遮在后面的"+
+   * 说明：
    * (按 z 序做可见性裁剪：平台线被更靠前窗口盖住的区间不算地形，露出多少
    *  建多少；上下边缘都看不见的窗口不出任何地形。)
    */
@@ -195,10 +195,10 @@ export class TerrainField {
       const topPiece = addPlatforms(y, 'top')
       const bottomPiece = addPlatforms(y + height, 'bottom')
       // 上下边缘都完全被遮（露不出任何一段）的窗口：整窗不出地形——绳梯也看不见。
-      // user:"L2 只见看得见的那些 不要建被遮在后面的"
+      // 说明：
       if (topPiece === 0 && bottomPiece === 0) continue
       // 窗口竖边 = 绳梯：无碰撞、可穿过，攀爬意图时抓附上下（不是墙）。
-      // user:"平台可上也可下，也可站也可挂"+（竖边给了桌宠登上窗口顶的路。)
+      // 说明：（竖边给了桌宠登上窗口顶的路。)
       this.add({
         id: `L2:${window.id}:left`,
         kind: 'vertical',
@@ -290,7 +290,7 @@ function subtractIntervals(
 /**
  * L3 识别：沿若干候选方向做 1D 扫描，找连续的强亮度阶跃。
  *
- * user:“完善 L3 地形识别，不应长期只有水平边缘”+
+ * 说明：
  * (桌面上的可靠几何不只有窗口横边：侧边栏竖线、斜着摆的卡片、圆形图表的切线
  *  都是可站立或可攀爬的接触面。这里按方向逐条扫描，再用同一套三类几何归类。)
  *

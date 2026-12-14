@@ -1,10 +1,15 @@
 <script setup lang="ts">
-// user:“支持一下”+(标签只保存页面身份；从当前启用目录挂载，每个实例独立清理)。
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+// 说明：(标签只保存页面身份；从当前启用目录挂载，每个实例独立清理)。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { SplitTab } from '@/split/layout'
+import type { SplitTab } from '@/workspace/types'
 import type { PluginRpc } from '@/plugins/types'
 import { contributionState, ensureContributions } from '@/plugins/contributions'
 import { createPluginPageInstance, loadPluginPageModule, parsePluginPageKey } from '@/plugins/pages'
+import PluginDocumentFrame from './PluginDocumentFrame.vue'
+import { pickDirectory } from '@/split/native'
+import { isEasyNetPage } from '@/split/easyNetPage'
 import { t } from '@/i18n'
 const props = defineProps<{ tab: SplitTab; visible: boolean; workRoot: string; requestRpc: PluginRpc }>()
 const emit = defineEmits<{ 'open-page': [target: { plugin: string; id: string }]; 'open-file': [path: string, scope: {workRoot: string; projectId?: string; sessionId?: string}] }>()
@@ -14,6 +19,11 @@ const page = computed(() => {
   return key ? contributionState().pages.find(page => page.plugin === key[0] && page.id === key[1]) : undefined
 })
 const signature = computed(() => JSON.stringify([props.tab.id, page.value?.entry_url, page.value?.version]))
+const documentPage = computed(() => page.value && /\.html$/i.test(page.value.entry_url) ? page.value : null)
+const bound = computed(() => ({ instanceId: props.tab.id, workRoot: props.tab.root || props.workRoot,
+  projectId: props.tab.projectId, sessionId: props.tab.sessionId, filePath: parsePluginPageKey(props.tab.resource)?.[2] }))
+const documentOpened = ref(props.visible)
+watch(() => props.visible, visible => { if (visible) documentOpened.value = true })
 let instance: ReturnType<typeof createPluginPageInstance> | undefined, lastSignature = '', generation = 0, alive = true
 function dispose() {
   const previous = instance; instance = undefined
@@ -24,13 +34,17 @@ function start(force = false) {
   const current = ++generation
   dispose(); lastSignature = signature.value; error.value = ''; loading.value = false
   const entry = page.value
-  if (!entry) { error.value = t('插件页面暂不可用：可能已禁用、移除或连接尚未就绪'); return }
+  // 说明：(恢复的旧标签使用内置服务自己的错误提示)。
+  if (!entry) {
+    error.value = t(isEasyNetPage(props.tab) ? 'EasyNet 暂不可用，请检查 Sunday 的网络服务' : '插件页面暂不可用：可能已禁用、移除或连接尚未就绪')
+    return
+  }
+  if (documentPage.value) return
   loading.value = true
-  const bound = { instanceId: props.tab.id, workRoot: props.tab.root || props.workRoot,
-    projectId: props.tab.projectId, sessionId: props.tab.sessionId, filePath: parsePluginPageKey(props.tab.resource)?.[2] }
-  instance = createPluginPageInstance(host.value, entry, bound, props.requestRpc, { visible: props.visible, loadModule: loadPluginPageModule,
+  instance = createPluginPageInstance(host.value, entry, bound.value, props.requestRpc, { visible: props.visible, loadModule: loadPluginPageModule,
     openPage: id => emit('open-page', { plugin: entry.plugin, id }),
-    openFile: path => emit('open-file', path, {workRoot:bound.workRoot,projectId:bound.projectId,sessionId:bound.sessionId}),
+    openFile: path => emit('open-file', path, bound.value),
+    pickDirectory: () => pickDirectory(),
   })
   void instance.ready.catch(cause => { if (alive && current === generation) error.value = String(cause) })
     .finally(() => { if (alive && current === generation) loading.value = false })
@@ -46,10 +60,13 @@ onBeforeUnmount(() => { alive = false; generation++; dispose() })
 </script>
 <template>
   <div class="split-plugin-page">
-    <div class="split-content-toolbar"><span>{{ page?.title || tab.title }}</span><button class="split-text-button" type="button" :disabled="loading" @click="refresh()">{{ t('刷新') }}</button></div>
-    <p v-if="loading" class="split-content-notice">{{ t('正在打开插件页面…') }}</p>
-    <p v-if="error" class="split-content-error" role="alert">{{ error }}</p>
-    <div ref="host" class="split-plugin-page__host" />
+    <!-- 说明：(HTML 文档铺满标签内容，页名由统一标签栏承担) -->
+    <div v-if="!documentPage" class="split-content-toolbar"><span>{{ page?.title || tab.title }}</span><button class="split-text-button" type="button" :disabled="loading" @click="refresh()">{{ t('刷新') }}</button></div>
+    <p v-if="loading" class="split-content-notice"><SundayStatus kind="loading">{{ t('正在打开插件页面…') }}</SundayStatus></p>
+    <p v-if="error" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ error }}</p>
+    <PluginDocumentFrame v-if="documentPage && documentOpened" :key="signature" :page="documentPage" :scope="bound" :visible="visible" :request-rpc="requestRpc"
+      @open-page="id => emit('open-page', { plugin: documentPage!.plugin, id })" @open-file="path => emit('open-file', path, bound)" />
+    <div v-show="!documentPage" ref="host" class="split-plugin-page__host" />
   </div>
 </template>
 <style scoped>

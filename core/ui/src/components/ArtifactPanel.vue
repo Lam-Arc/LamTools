@@ -28,15 +28,8 @@
       </div>
     </header>
 
-    <div class="artifact-search-row">
-      <Search :size="14" :stroke-width="1.8" aria-hidden="true" />
-      <input
-        v-model="searchText"
-        class="artifact-search"
-        type="search"
-        :placeholder="t('搜索名称、路径或来源…')"
-        :aria-label="t('搜索成果库')"
-      />
+    <!-- 说明：(成果库共享搜索结构，保留紧凑外观与清除操作)。 -->
+    <LibrarySearchField v-model="searchText" class="artifact-search-row" :input-attrs="{ class: 'artifact-search' }" :placeholder="t('搜索名称、路径或来源…')" :label="t('搜索成果库')">
       <button
         v-if="searchText"
         type="button"
@@ -44,7 +37,7 @@
         :aria-label="t('清除搜索')"
         @click="searchText = ''"
       >×</button>
-    </div>
+    </LibrarySearchField>
 
     <div class="artifact-filters" :aria-label="t('成果筛选')">
       <UiSelect
@@ -75,15 +68,15 @@
     </div>
 
     <p class="artifact-panel-hint">{{ t("仅展示用户、中间产物与产物三类。移除只改变成果库状态，不删除文件。") }}</p>
-    <p v-if="error" class="artifact-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="artifact-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
 
     <div v-if="loading" class="artifact-state" data-state="loading" role="status" aria-live="polite">
-      <LoaderCircle class="artifact-state-spinner" :size="15" :stroke-width="1.8" aria-hidden="true" />
+      <SundayStatusMark kind="loading" :size="18" />
       <span>{{ t("正在加载成果库…") }}</span>
     </div>
-    <div v-else-if="!projectId" class="artifact-state" data-state="empty">{{ t("选择项目后查看成果库。") }}</div>
+    <div v-else-if="!projectId" class="artifact-state" data-state="empty"><SundayStatus kind="empty">{{ t("选择项目后查看成果库。") }}</SundayStatus></div>
     <div v-else-if="!visibleArtifacts.length" class="artifact-state" data-state="empty">
-      {{ showRemoved ? t("暂无已移除的成果。") : t("暂无符合筛选条件的成果。") }}
+      <SundayStatus kind="empty">{{ showRemoved ? t("暂无已移除的成果。") : t("暂无符合筛选条件的成果。") }}</SundayStatus>
     </div>
 
     <ul v-else class="artifact-list" :aria-label="t('成果列表')">
@@ -123,6 +116,7 @@
         <div class="artifact-item-actions">
           <label v-if="cleanupMode" class="artifact-check" @click.stop>
             <input
+              class="sunday-checkbox"
               type="checkbox"
               :checked="selectedSet.has(item.artifact_id)"
               :aria-label="t('选择 {0}', { 0: item.name })"
@@ -199,19 +193,20 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import { fetchArtifactRows } from '@/artifacts/model.ts'
 import { useReferenceActions } from '@/helpers/referenceActions'
 
 import { t } from '@/i18n/index.ts'
 
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Copy,
   ExternalLink,
   Info,
-  LoaderCircle,
   RefreshCw,
   RotateCcw,
-  Search,
   Trash2,
 } from 'lucide-vue-next'
 import type { ArtifactRole, ProjectArtifact } from '@/types.ts'
@@ -221,6 +216,7 @@ import { isNativeContextTarget, openContextMenu } from '@/components/context-men
 import FileTypeBadge from '@/components/FileTypeBadge.vue'
 import UiSelect from '@/components/UiSelect.vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
+import LibrarySearchField from '@/components/LibrarySearchField.vue'
 
 const props = withDefaults(defineProps<{
   projectId: string | null
@@ -352,14 +348,6 @@ function normalizeArtifact(value: unknown): ProjectArtifact | null {
     missing,
     deleted,
   }
-}
-
-function extractArtifactRows(result: Record<string, unknown>): unknown[] {
-  if (Array.isArray(result.artifacts)) return result.artifacts
-  if (Array.isArray(result.items)) return result.items
-  const data = asRecord(result.data)
-  if (data && Array.isArray(data.artifacts)) return data.artifacts
-  return []
 }
 
 function inferredKind(kind: string, name = ''): string {
@@ -511,14 +499,17 @@ async function fetchArtifacts(): Promise<void> {
   const requestSeq = ++fetchSeq
   if (!projectId) {
     artifacts.value = []
+    loading.value = false
     return
   }
   loading.value = true
   error.value = ''
   try {
-    const result = await props.requestRpc('artifact.list', { project_id: projectId, include_deleted: true })
+    const rows = await fetchArtifactRows(
+      props.requestRpc, { project_id: projectId, include_deleted: true }, () => requestSeq === fetchSeq,
+    )
     if (requestSeq !== fetchSeq) return
-    artifacts.value = extractArtifactRows(result)
+    artifacts.value = rows
       .flatMap(value => {
         const normalized = normalizeArtifact(value)
         return normalized ? [normalized] : []
@@ -539,11 +530,23 @@ watch(() => props.projectId, () => {
   void fetchArtifacts()
 })
 
+/** 成果信号的合并定时器：一轮对话里连续产出多个成果时只取一次。 */
+let reloadTimer: ReturnType<typeof setTimeout> | null = null
 watch(() => props.artifactSignal, signal => {
-  if (isArtifactSignal(signal)) void fetchArtifacts()
+  if (!isArtifactSignal(signal)) return
+  // 说明：(逐条成果刷新会把面板反复重建，挤占流式回复；
+  // 信号合并到静默 400ms 之后再取一次)。
+  if (reloadTimer) clearTimeout(reloadTimer)
+  reloadTimer = setTimeout(() => {
+    reloadTimer = null
+    void fetchArtifacts()
+  }, 400)
 }, { deep: true })
 
 onMounted(() => { void fetchArtifacts() })
+onUnmounted(() => {
+  if (reloadTimer) clearTimeout(reloadTimer)
+})
 </script>
 
 <style scoped>
@@ -553,12 +556,12 @@ onMounted(() => { void fetchArtifacts() })
 .artifact-panel-title strong { font-size: 13px; font-weight: 760; }
 .artifact-panel-count { color: color-mix(in srgb, var(--text) 52%, transparent); font-size: 10px; }
 .artifact-actions { display: flex; align-items: center; gap: var(--space-1); }
-/* user:“合并去重”+(按钮几何交给 .btn 基件，这里只声明成果面板自己的取色) */
+/* 说明：(按钮几何交给 .btn 基件，这里只声明成果面板自己的取色) */
 .artifact-panel .btn--ghost { min-height: 28px; padding: 0 var(--space-1); font-size: 11px; color: color-mix(in srgb, var(--text) 64%, transparent); }
 .artifact-panel .btn--danger { color: color-mix(in srgb, var(--red) 80%, var(--text) 20%); }
 .artifact-search-row { display: flex; align-items: center; gap: var(--space-1); min-height: 32px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); padding: 0 var(--space-2); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: color-mix(in srgb, var(--theme-composer-text) 52%, transparent); }
-.artifact-search { min-width: 0; flex: 1 1 auto; border: 0; outline: 0; background: transparent; color: var(--theme-composer-text); caret-color: var(--theme-composer-text); font: inherit; font-size: 11px; }
-.artifact-search::placeholder { color: color-mix(in srgb, var(--theme-composer-text) 45%, transparent); }
+.artifact-search-row :deep(.artifact-search) { min-width: 0; flex: 1 1 auto; border: 0; outline: 0; background: transparent; color: var(--theme-composer-text); caret-color: var(--theme-composer-text); font: inherit; font-size: 11px; }
+.artifact-search-row :deep(.artifact-search::placeholder) { color: color-mix(in srgb, var(--theme-composer-text) 45%, transparent); }
 .artifact-search-clear { border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font-size: 15px; line-height: 1; }
 .artifact-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); padding: var(--space-2) 0 var(--space-1); }
 .artifact-filters :deep(.ui-select-trigger) { min-height: 28px; padding-inline: var(--space-1); font-size: 10px; }
@@ -566,10 +569,8 @@ onMounted(() => { void fetchArtifacts() })
 .artifact-removed-toggle:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
 .artifact-removed-toggle.active { color: var(--orange); }
 .artifact-panel-hint { margin: 0 0 var(--space-2); color: color-mix(in srgb, var(--text) 46%, transparent); font-size: 10px; line-height: 1.45; }
-.artifact-error { margin: 0 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--red) 22%, transparent); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); background: color-mix(in srgb, var(--red) 10%, var(--theme-backdrop-background)); color: color-mix(in srgb, var(--red) 80%, var(--text) 20%); font-size: 11px; }
-.artifact-state { display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 88px; padding: var(--space-3); color: color-mix(in srgb, var(--text) 52%, transparent); font-size: 11px; line-height: 1.5; text-align: center; }
-.artifact-state-spinner { animation: artifact-spin .9s linear infinite; color: var(--blue); }
-@keyframes artifact-spin { to { transform: rotate(360deg); } }
+.artifact-error { margin: 0 0 var(--space-2); padding: var(--space-1) var(--space-2); color: color-mix(in srgb, var(--red) 50%, var(--text)); font-size: 12px; }
+.artifact-state { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 88px; padding: var(--space-3); color: color-mix(in srgb, var(--text) 76%, transparent); font-size: 12px; line-height: 1.5; text-align: center; }
 .artifact-list { display: grid; gap: var(--space-1); min-height: 0; max-height: 42vh; overflow: auto; margin: 0; padding: 0; list-style: none; }
 .artifact-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); min-width: 0; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: var(--radius-sm); padding: var(--space-1); background: var(--theme-backdrop-background); }
 .artifact-item:hover { border-color: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); background: color-mix(in srgb, var(--text) var(--alpha-hover), var(--theme-backdrop-background)); }
@@ -594,7 +595,8 @@ onMounted(() => { void fetchArtifacts() })
 .artifact-icon-button--danger:hover { color: var(--red); }
 .artifact-icon-button--restore:hover { color: var(--green); }
 .artifact-check { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; min-height: 26px; }
-.artifact-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--green); }
+/* 说明：(成果多选继续使用原生表单交互，外观由共享配方提供) */
+.artifact-check .sunday-checkbox { --checkbox-size: 14px; }
 .artifact-detail { margin-top: var(--space-2); border-top: 1px solid color-mix(in srgb, var(--text) 12%, transparent); padding-top: var(--space-2); }
 .artifact-detail-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .artifact-detail-head > div { display: grid; min-width: 0; gap: 2px; }
@@ -611,10 +613,9 @@ onMounted(() => { void fetchArtifacts() })
   .artifact-removed-toggle { grid-column: 1 / -1; min-height: 34px; }
   .artifact-icon-button, .artifact-check { min-width: 34px; min-height: 34px; }
 }
-@media (prefers-reduced-motion: reduce) { .artifact-state-spinner { animation: none; } }
 </style>
 
 <style scoped>
-/* user:“样式也要重做，追求简单。实用。干净。柔和”+(成果名称采用统一的柔和蓝色引用)。 */
+/* 说明：(成果名称采用统一的柔和蓝色引用)。 */
 .artifact-name { color: var(--blue); }
 </style>

@@ -1,6 +1,6 @@
 """Plugin path authority for the unified plugin system.
 
-user:“账本统一与 v1 注册表删除”+路径权威从旧 v1 注册表搬进新系统，
+说明：路径权威从旧 v1 注册表搬进新系统，
 全仓只有一个地方回答“插件根在哪”。
 """
 

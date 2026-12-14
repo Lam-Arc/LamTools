@@ -235,7 +235,7 @@ async def _summarize_compaction_chunk(
             timeout=timeout,
             metadata=dict(request_metadata or {}),
         )
-        # user:“去重构吧”+(摘要请求也遵守同一估算倍率，分段后不再换口径)。
+        # 说明：(摘要请求也遵守同一估算倍率，分段后不再换口径)。
         request_tokens = calibrated_tokens(estimate_message_tokens([message.to_dict() for message in summary_request.messages]))
         if authoritative_tokens is None and input_limit_tokens > 0 and request_tokens > input_limit_tokens:
             raise ContextCompactionError(

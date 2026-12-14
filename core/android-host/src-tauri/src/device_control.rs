@@ -1,6 +1,6 @@
 //! 安卓设备控制的本机通道。
 //!
-//! user:“加，安卓控制，上模拟器里把它跑通”+(Core 的工具要能让手机读屏、点按、输入，
+//! 说明：(Core 的工具要能让手机读屏、点按、输入，
 //! 但工具跑在 guest 里，碰不到 Tauri 命令，也碰不到 Kotlin)。这里做三件事：
 //!
 //! 1. 在 127.0.0.1 上开一个只认本机的小 HTTP 端点；
@@ -55,7 +55,7 @@ pub fn start(userdata: PathBuf) {
             }
         };
         let token = random_token();
-        // user:“无障碍服务没开要如实说”+(工具先读这个文件确认通道在，再读到服务没开时
+        // 说明：(工具先读这个文件确认通道在，再读到服务没开时
         // 让人去系统设置里打开，而不是返回空界面让模型以为点成功了)。
         let path = userdata.join("device-control.json");
         let payload = format!(

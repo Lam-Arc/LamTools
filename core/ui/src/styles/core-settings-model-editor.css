@@ -1,4 +1,4 @@
-/* user:“还有大文件拆分，以及你的分类是否覆盖了所有样式”+(由 core-settings.css 按区块拆出：供应商与模型编辑器；
+/* 说明：(由 core-settings.css 按区块拆出：供应商与模型编辑器；
    各分片按原文件顺序挂到 CoreSettings.vue 的多个 <style scoped src>，层叠顺序与拆分前一致)。 */
 /* ── 供应商 / 模型编辑器 ── */
 .editor-popover {

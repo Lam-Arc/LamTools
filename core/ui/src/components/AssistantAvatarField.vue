@@ -32,7 +32,7 @@
       />
     </div>
 
-    <!-- user:“助手头像那块别填链接 上传，裁切”+(选图后就在原位进入裁切：
+    <!-- 说明：(选图后就在原位进入裁切：
          固定正方形预览框，拖动调位置、滑块调缩放，圆圈内即头像实际显示部分) -->
     <div v-if="cropOpen" class="assistant-avatar-field__crop" data-avatar-crop>
       <div
@@ -144,7 +144,7 @@ const cropDisplay = computed(() => (
   cropSize.value ? avatarDisplaySize(CROP_FRAME_SIZE, cropSize.value, cropZoom.value) : null
 ))
 
-// user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
+// 说明：
 // (设置里的预览与裁切圈都按同一份尺寸/圆角率画，所见即消息区所得)
 const previewStyle = computed<Record<string, string>>(() => {
   const size = Math.min(72, Math.max(16, props.size))

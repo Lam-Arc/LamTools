@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { coreComposerSendIntent } from '../src'
 
-// user:“设置中可调消息发送后直接引导或排队，默认直接引导，默认为enter，特殊发送为ctrl enter”
+// 说明：
 // +(发送键在回合运行中按设置决定“直接引导”还是“排队”，Ctrl+Enter 永远执行另一种；
 //   两个键都不对已排队的项做操作，输入框为空时都不发送任何东西)。
 describe('core composer send intent', () => {

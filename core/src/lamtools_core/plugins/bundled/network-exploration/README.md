@@ -1,12 +1,16 @@
-# Network Exploration · 网络拓展
+# EasyNet · 简单代理与下载
 
-<!-- user:“实现这个插件，也正好实验我们的新插件架构”+(记录实际实现、验收与尚未交付的范围，不把方案目录当作已完成功能)。 -->
+<!-- 说明：(记录实际实现、验收与尚未交付的范围，不把方案目录当作已完成功能)。 -->
 
 Sunday 的 Windows 桌面内置网络插件。完整界面由插件自己绘制，左竖栏、右侧快捷面板、插件配置与分屏使用同一个 Rust 后台。
 
-<!-- user:“常用功能放在首页 切梯子/网络加速”+(新版首页优先提供网络加速开关、真实线路列表和网站检查，不要求进入参数配置页)。 -->
+<!-- 说明：(新版首页优先提供网络加速开关、真实线路列表和网站检查，不要求进入参数配置页)。 -->
 
-0.2.3 界面采用与 Sunday 主题接壤的浅色/深色自适应工作台。插件直接继承宿主的 `--theme-main-*`、`--theme-main-border`、`--green` 和字体变量，不再自带一套独立的深色色板。左侧固定四个入口：首页、加速、代理、下载；首页是一条实时数值 bar 加加速/代理/下载三个快捷操作块，数值 bar 显示下载、上传、累计流量和线路延迟，三个块内可直接开关加速、开关代理或粘贴链接开始下载。
+0.3.0 按 PRD 重排为四个平级视图：**概览 / 下载 / 互联 / 诊断**；加速、代理与线路、网络与 DNS、连接、防护、定时检查统一收进「设置」页的分区里（齿轮入口，不占平级位置）。此前 `NetworkSettings`、`ConnectionsView`、`SecurityView` 三个页面虽然写好了，但没有任何入口，DNS 修改、规则、应用联网与连接列表对用户完全不可用；本次全部接通。
+
+概览新增一条网络状态带：连接方式、本机地址与网关、最近一次检查与最近事件，加一个「检查网络」入口和「我的设备」入口。诊断页新增一键「检查网络」：本机网络、网关、DNS、外网连接、系统代理五层真实探测，并按失败所在层给出结论（例如「系统 DNS 解析失败，网络本身是通的」）。
+
+0.2.3 界面采用与 Sunday 主题接壤的浅色/深色自适应工作台。插件直接继承宿主的 `--theme-main-*`、`--theme-main-border`、`--green` 和字体变量，不再自带一套独立的深色色板。
 
 ## 已实现
 
@@ -20,15 +24,15 @@ Sunday 的 Windows 桌面内置网络插件。完整界面由插件自己绘制�
 - 经宿主审批后的当前用户系统代理、指定接口 DNS、应用出站防火墙规则、应用上传 QoS。
 - 修改前加密快照、实际配置核对、失败恢复、重启恢复；发现外部修改时保留现场。
 - 定时只读诊断、试运行、事件记录与报告导出。
-- Agent Skill 和 `core network-exploration call` 命令；没有新增 Agent 工具或第二个 Agent Loop。
+- Agent Skill 和 `core easynet call` 命令；没有新增 Agent 工具或第二个 Agent Loop。
 
 ## 使用
 
 左竖栏的网络入口打开完整界面；右键可选择分屏。右侧快捷面板是三行胶囊：加速开关、代理开关、下载入口；整行可点，状态显示在右侧，点下载会直接落到下载页。配置页也使用相同界面。
 
-<!-- user:“左侧入口就保留3个就行 加速 代理 下载”“把操作傻瓜化”+(左侧只保留三个常用入口，其余页面从卡片内部进入)。 -->
+<!-- 说明：“把操作傻瓜化”+(左侧只保留三个常用入口，其余页面从卡片内部进入)。 -->
 
-插件自己的左侧导航固定为“首页 / 加速 / 代理 / 下载”四项。检测、网络、连接、防护和定时检查不再占用左侧入口，仍可从首页或加速页进入。添加订阅不需要先手动关闭代理：保存时会自动断开当前连接，保存后自动重连并刷新节点。
+插件自己的左侧导航固定为“概览 / 下载 / 互联 / 诊断”四项，下方是独立的「设置」入口；加速、代理与线路、网络与 DNS、连接、防护、定时检查都在设置页的分区里切换，不再有写了却点不到的页面。互联页只做入口：配对、设备清单与文件互传仍由宿主的「设备连接」页负责，插件通过 `sunday:open-app-page` 事件请求宿主打开该页。添加订阅不需要先手动关闭代理：保存时会自动断开当前连接，保存后自动重连并刷新节点。
 
 首页和加速页的“一键加速”只启动本机加速：
 
@@ -43,11 +47,13 @@ Sunday 的 Windows 桌面内置网络插件。完整界面由插件自己绘制�
 - `directory`：绝对保存目录；不传则使用插件私有下载目录。
 - `foreground`：`false`（默认）立即返回任务号；`true` 等待完成、失败或达到 `wait_seconds`。
 - `wait_seconds`：前台等待上限，默认 300 秒，最多 900 秒；超时后下载继续在后台运行。
-- `filename`、`connections`（1–16）、`proxy`：可选。
+- `filename`、`connections`（1–16）、`route`、`sha256`、`bytes_per_second`、`proxy`：可选。
+
+下载页新增「下载设置」：同时下载数（1–8）、失败重试次数（1–20）、全局限速，保存后写进插件设置；并发与全局限速在下载内核运行时通过 `changeGlobalOption` 就地生效，重试次数在下次启动内核时生效。失败任务直接显示后台给出的原因（aria2 错误码翻译成人话，例如「源站返回 404，文件不存在或链接已失效」「源站不支持断点续传，只能重新下载」），完成的任务可以「打开文件」。
 
 工具声明为 `ask_user`，因为会写入用户指定目录。
 
-<!-- user:“本机加速层 你学习一下呗…它该抄就抄”+(按 FastGithub/Watt Toolkit 的思路实现本地 CONNECT + DoH 选路，不复制其源码)。 -->
+<!-- 说明：(按 FastGithub/Watt Toolkit 的思路实现本地 CONNECT + DoH 选路，不复制其源码)。 -->
 
 本机加速的域名匹配、CONNECT 隧道和 DoH 选路思路来自 FastGithub（MIT）和 Watt Toolkit（GPL-3.0）的公开实现；这里的 Rust 代码是重新实现的，没有复制它们的源码。它只对使用系统代理的应用生效，也不能绕过网络层对目标 IP/SNI 的直接阻断或 Cloudflare 人机验证；这类目标需要在代理页选一条可用线路，界面不会把直连标成成功。
 
@@ -84,18 +90,18 @@ python scripts/prepare-network-plugin.py
 
 ## 接口与数据
 
-UI / CLI 调用 `network-exploration.<method>`。入口清单见 `operations.json`。除 `system.apply`、`system.restore` 必须通过宿主审批外，其余接口不修改系统全局网络配置。
+UI / CLI 调用 `easynet.<method>`。入口清单见 `operations.json`。除 `system.apply`、`system.restore` 必须通过宿主审批外，其余接口不修改系统全局网络配置。
 
 `status` 返回统一快照及配置版本；`settings.update`、`rules.save`、`automation.save` 必须带 `revision`。过期版本被拒绝，避免不同面板互相覆盖。`rules.save/test` 当前为独立匹配预览；实际代理路由由导入的 Mihomo 规则执行，二者不会假装自动同步。
 
 ```text
-core network-exploration call status
-core network-exploration call diagnose --arguments-file E:\temp\diagnose.json
+core easynet call status
+core easynet call diagnose --arguments-file E:\temp\diagnose.json
 ```
 
 诊断参数示例：`{"target":"github.com","port":443,"kind":"basic"}`。命令连接运行中的 Sunday，不新建网络服务。使用 `--base-url` / `--ws-path` 或现有 Sunday 环境变量选择桌面后台。
 
-数据位于宿主 `data_dir/plugins/network-exploration/data`（若宿主提供 `app_data_dir`，优先使用它）。内置源目录保持只读，运行数据不会经插件资源接口对外提供。目录 ACL 限定当前 Windows 用户与 SYSTEM。订阅配置、下载地址和配置快照使用当前账户 DPAPI 加密；换 Windows 账户后不能直接解密。
+数据位于宿主 `data_dir/plugins/easynet/data`（若宿主提供 `app_data_dir`，优先使用它）。内置源目录保持只读，运行数据不会经插件资源接口对外提供。目录 ACL 限定当前 Windows 用户与 SYSTEM。订阅配置、下载地址和配置快照使用当前账户 DPAPI 加密；换 Windows 账户后不能直接解密。
 
 控制器使用独占锁；全部受控进程加入 Windows Job，宿主崩溃后不遗留内核子进程。正常退出先恢复插件配置、暂停并正常关闭 aria2。异常退出留下的事务会在下次启动检查；无法确认所有权时保留快照并要求核对。无法恢复的事务会阻止直接卸载。
 

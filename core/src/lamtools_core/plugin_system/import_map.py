@@ -1,6 +1,6 @@
 """Frontend module overrides: build and inject the page import map.
 
-user:“前端模块替换”+构建产物按模块边界输出一张基础映射（base map），
+说明：构建产物按模块边界输出一张基础映射（base map），
 启用的插件可以用 ``@/...`` 键顶掉其中任意一项；Core 返回页面时把合并结果
 作为 import map 注入在任何模块脚本之前。安全模式只给基础映射。
 """

@@ -37,6 +37,9 @@ MEMORY_TOOL_DESCRIPTION = (
     "with new_string; add occurrence when the text appears more than once), "
     "delete (file or directory), rename (move to new_path), mkdir. "
     "INDEX.md is generated and cannot be written, renamed or deleted. "
+    "Each tier also has a root 'memory.md': the core cognition injected into "
+    "every request. Write it to keep what you should always know about the "
+    "user/project current and compact; every rewrite keeps a restorable version. "
     "Memory writes automatically retain the original conversation context and exact source position. "
     "Use reload_context with the memory path to reload its latest original context; "
     "pass source_id from a memory-context link to select an older source. "
@@ -59,7 +62,7 @@ MEMORY_TOOL_SCHEMA: dict[str, object] = {
             "enum": ["project", "global"],
             "description": "Which tier to act on. Defaults to 'project'.",
         },
-        # user:“记忆也应当保存记忆时的精确位置”+(允许按稳定消息序号选择来源，并按来源标识召回)。
+        # 说明：(允许按稳定消息序号选择来源，并按来源标识召回)。
         "source_id": {"type": "string", "description": "For reload_context: context ID from a memory-context link; defaults to latest."},
         "source_start_seq": {"type": "integer", "minimum": 1, "description": "First original history_seq to capture on write/append/edit (inclusive)."},
         "source_end_seq": {"type": "integer", "minimum": 1, "description": "Last original history_seq to capture on write/append/edit (inclusive)."},
@@ -140,7 +143,7 @@ def make_memory_handler(work_root: str | Path | None):
         root = work_root
         path = str(args.get("path") or "")
         try:
-            # user:“上下文应当能够被精确召回”+(保存原文并在记忆中携带来源链接，替换正文时保留历史来源)。
+            # 说明：(保存原文并在记忆中携带来源链接，替换正文时保留历史来源)。
             source_id = ""
             addition = ""
             if action in {"write", "append", "edit"} and path and memory_context.CONTEXT_KEY in call.metadata:
@@ -232,7 +235,21 @@ def make_memory_handler(work_root: str | Path | None):
             if action == "delete":
                 if not path:
                     return _failed(call, "'delete' requires a path", "missing_argument")
+                # 说明：(删除即记墓碑，
+                # 后续整理提示词会把这条列为禁止恢复)。
+                title = ""
+                try:
+                    first = memory_library.read_memory(scope, root, path).strip().splitlines()
+                    title = first[0][:120] if first else ""
+                except (memory_library.MemoryError, IndexError):
+                    title = ""
                 deleted = memory_library.delete_memory(scope, root, path)
+                try:
+                    from lamtools_core.mem import dreaming as memory_dreaming
+
+                    memory_dreaming.record_forgotten(scope, root, deleted, title=title)
+                except Exception:  # noqa: BLE001 - a tombstone must not fail a delete
+                    pass
                 return ToolResult(
                     call_id=call.id,
                     name=call.name,
@@ -273,7 +290,7 @@ def make_memory_handler(work_root: str | Path | None):
         result = await execute_memory(call)
         args = call.arguments if isinstance(call.arguments, dict) else {}
         action = str(args.get("action") or "").lower()
-        # user:“这一轮被操作进libary的文件、变更的memory”+(只把实际写入、删除或改名的记忆列为成果)。
+        # 说明：(只把实际写入、删除或改名的记忆列为成果)。
         if result.status == "ok" and action in {"write", "append", "edit", "delete", "rename"}:
             scope = str(result.metadata.get("scope") or args.get("scope") or "project")
             path = str(result.metadata.get("path") or args.get("path") or "")

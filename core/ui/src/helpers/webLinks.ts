@@ -1,4 +1,4 @@
-// user:“无论有没有 HTTP 或前缀，都把这个链接标蓝可跳转”+(域名补全协议，文件名和危险协议不转链接)。
+// 说明：(域名补全协议，文件名和危险协议不转链接)。
 const WEB_TLDS = '[a-z]{2,63}|xn--[a-z0-9-]{2,59}'
 const FILE_SUFFIXES = new Set('md txt pdf png jpg jpeg gif svg webp bmp avif heic csv tsv xls xlsx doc docx ppt pptx zip tar gz json jsonc yaml yml toml xml ini cfg log ts tsx js jsx py rs vue css html htm exe dll ps1 bat cmd sh sql'.split(' '))
 const HOST = new RegExp(`^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+(?:${WEB_TLDS})(?::\\d+)?(?:[/#?]|$)`, 'i')

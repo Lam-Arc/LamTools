@@ -3,7 +3,7 @@ import { createEmptyStudioDocument } from '../src/themeStudio/schema.ts'
 import { applyStudioDocument, STUDIO_STYLE_ID } from '../src/themeStudio/runtime.ts'
 
 /**
- * user:“运行时：读取保存好的主题配置，不加载完整编辑器”+
+ * 说明：
  * (坏文档不写样式；重复应用只保留一个节点；卸载后样式彻底移除。)
  */
 const base = () => createEmptyStudioDocument('custom', new Date('2026-10-29T00:00:00.000Z'))

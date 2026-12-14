@@ -1,6 +1,5 @@
-// user:“在复制进去一长段文本的时候，会把输入栏撑至巨大，而不是正常的高度限制”
-// user:“上传附件之后，附件的标签没有做长度限制，容易把输入区撑满……请把附件限制在
-// 32px-64px 内，超出部分文字隐藏”
+// 说明：
+// 说明：
 // +(用本地浏览器引擎量真实布局：粘贴长文后编辑区最多 8 行并在框内滚动；单个文件
 // 标签宽度落在 32–64px，长文件名用省略号收起。)
 import { createServer } from 'vite'
@@ -159,7 +158,7 @@ try {
   assert.equal(data.attachmentTag.whiteSpace, 'nowrap')
   assert.equal(data.attachmentTag.overflow, 'hidden')
   assert.ok(data.attachmentTag.title.includes('extremely-long-attachment-file-name'), JSON.stringify(data.attachmentTag))
-  // user:“把那个@的符号去掉 换成对应的文件图标”+(标签只显示文件类型徽标 + 文件名)。
+  // 说明：(标签只显示文件类型徽标 + 文件名)。
   assert.equal(data.attachmentTag.badgeLabel, 'IMG', JSON.stringify(data.attachmentTag))
   assert.equal(data.attachmentTag.badgeRadius, '30%', JSON.stringify(data.attachmentTag))
   assert.ok(data.attachmentTag.badgeContent.includes('IMG'), JSON.stringify(data.attachmentTag))

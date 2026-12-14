@@ -1,4 +1,4 @@
-// user:“做成真正的“主聊天助手””+(加入来源与只读提示后，窄、矮窗格的输入仍可达)。
+// 说明：”+(加入来源与只读提示后，窄、矮窗格的输入仍可达)。
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'

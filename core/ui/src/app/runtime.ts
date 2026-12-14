@@ -13,15 +13,20 @@ export type LamToolsPlatform = 'desktop' | 'mobile' | 'web'
 export type RuntimeFileSource = 'file' | 'photos' | 'camera'
 
 export interface RuntimeFileCapabilities {
-  // user:“若此附件真实存在于计算机则添加绝对路径”+(桌面选择器直接返回原件路径)。
-  // user:“使用 Android SAF 桥接现有 Python Core 附件接口”+(安卓走同一条：宿主把 SAF
+  pickPathBatch?(options?: { multiple?: boolean; accept?: string; source?: RuntimeFileSource }): Promise<{
+    files: { name: string; path: string }[]
+    failed: { name: string; reason: string }[]
+  }>
+  // 说明：(桌面选择器直接返回原件路径)。
+  // 说明：(安卓走同一条：宿主把 SAF
   // 选中的文件落到核心可读的目录并返回路径，由同一个 reference 接口登记，不新建一套附件业务)。
   pickPaths?(options?: {
     multiple?: boolean
     accept?: string
     source?: RuntimeFileSource
   }): Promise<string[] | null>
-  // user:“没有原文件路径的环境才发字节”+(浏览器与网页版保留 DOM 选择器；安卓只提供路径，不虚报)。
+  // When the active Core cannot resolve a picked path (web or remote Android),
+  // the system-backed DOM picker returns bytes for the existing upload endpoint.
   pick?(options?: {
     multiple?: boolean
     accept?: string
@@ -36,7 +41,7 @@ export interface RuntimeSessionExportCapabilities {
 /**
  * Which device is actually running the work.
  *
- * user:“清晰展示当前设备、连接状态和运行位置”+(手机连着电脑时，界面顶上要能看出来
+ * 说明：(手机连着电脑时，界面顶上要能看出来
  * 这一步是在电脑上执行的；本机模式就没有这个标记)。
  */
 export interface RuntimeRemoteInfo {

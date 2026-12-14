@@ -14,7 +14,7 @@ function artifact(index: number, path = '') {
 
 describe('outcome files collapse', () => {
   it('shows six outcome files by default and folds the rest behind a toggle', async () => {
-    // user:“把底下跟的那一堆成果文件默认折叠一下，正常显示 6 个，多余 6 个的就折叠进去”
+    // 说明：
     const wrapper = mount(ReferenceItems, {
       props: {
         artifacts: Array.from({ length: 8 }, (_, index) => artifact(index)) as never,

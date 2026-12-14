@@ -54,6 +54,24 @@ class MainActivity : TauriActivity() {
   /** Hands `filesDir` over: the host keeps its runtime and its database there. */
   private external fun nativeSetFilesDir(path: String)
 
+  private external fun nativeSetTraceBuild(name: String?, code: Long)
+
+  /** Read the installed APK version once. This does not touch the trace or open any UI. */
+  @Suppress("DEPRECATION")
+  private fun registerTraceBuild() {
+    try {
+      val installed = packageManager.getPackageInfo(packageName, 0)
+      val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        installed.longVersionCode
+      } else {
+        installed.versionCode.toLong()
+      }
+      nativeSetTraceBuild(installed.versionName, code)
+    } catch (_: PackageManager.NameNotFoundException) {
+      // Build metadata is optional; don't substitute a source version or delay launch.
+    }
+  }
+
   /**
    * Offers the back press to the interface.
    *
@@ -65,8 +83,7 @@ class MainActivity : TauriActivity() {
   /**
    * One sector action from the floating ring, as JSON: `{"action":"question","text":"？"}`.
    *
-   * user:“MainActivity 在 onCreate 与 onNewIntent 读取 → 调新 JNI nativeOverlayAction(json)
-   * → Rust emit overlay-action”+(冷启动也走同一条路：进程可能是被悬浮环拉起来的)。
+   * 说明：(冷启动也走同一条路：进程可能是被悬浮环拉起来的)。
    */
   private external fun nativeOverlayAction(payload: String)
 
@@ -89,6 +106,8 @@ class MainActivity : TauriActivity() {
     )
     nativeSetLibraryDir(applicationInfo.nativeLibraryDir)
     nativeSetFilesDir(filesDir.absolutePath)
+    registerTraceBuild()
+    RemoteVideoSurfaceBridge.register()
     // Touch the keystore bridge before Tauri starts. Its initialiser is what hands the
     // JavaVM to Rust, and Kotlin only initialises an object when something refers to
     // it: Rust runs its setup inside `super.onCreate`, earlier than any callback.
@@ -96,12 +115,16 @@ class MainActivity : TauriActivity() {
     // The floating ring asks for a context when no activity is guaranteed to exist, and
     // touching the object runs its initialiser, which is what hands the JavaVM to Rust.
     OverlayBridge.attach(applicationContext)
+    // 说明：(后台保持连接的前台服务需要 applicationContext)
+    ConnectionServiceBridge.attach(applicationContext)
     // Staging the packaged runtime takes seconds the first time and does no work after
     // that; it must not delay the first frame, and the host waits for its marker before
     // it tries to install.
-    Thread({ RuntimeAssets.ensure(applicationContext) }, "sunday-runtime-assets").start()
+    RuntimeAssets.prepare(applicationContext)?.let { manifest ->
+      Thread({ RuntimeAssets.ensure(applicationContext, manifest) }, "sunday-runtime-assets").start()
+    }
     super.onCreate(savedInstanceState)
-    // user:“首屏启动的画面”+(WebView 在页面画出来之前会先铺一层白底，实测冷启动第 2 秒
+    // 说明：(WebView 在页面画出来之前会先铺一层白底，实测冷启动第 2 秒
     // 整屏纯白；窗口背景和 WebView 自身的底色都压成同一个近黑色，这一帧就不存在了)。
     paintBootSurface()
     // The file picker registers its result contract here, which has to happen before the
@@ -112,6 +135,9 @@ class MainActivity : TauriActivity() {
     // The window does not shrink for the keyboard (edge to edge), so the interface can
     // only learn how much it covers from here.
     KeyboardBridge.watch(this)
+    // 内置浏览器的桥要在这里被“碰”一下：Kotlin object 的 init 只在首次访问时执行，
+    // 没人引用它，Rust 就永远拿不到 JavaVM/类，命令会报“runtime is not ready”。
+    BrowserBridge.prepare()
     // The ring was used while this process was gone: the action arrives with the intent
     // that started the activity, and it has to reach the interface before anything renders.
     consumeOverlayIntent(intent)
@@ -158,16 +184,17 @@ class MainActivity : TauriActivity() {
    */
   @Deprecated("WryActivity still routes back through this method")
   override fun onBackPressed() {
-    // user:“大问题，返回不可用，我被困在设置页面了”+(返回先交给界面：它先关掉设置这类
+    // 说明：(返回先交给界面：它先关掉设置这类
     // 整版界面，只有真的没处可退时才把任务放到后台，绝不直接结束进程)。
     if (!nativeBack()) moveTaskToBack(true)
   }
 
   override fun onPause() {
+    AndroidIrohNetworkHint.stop(this)
+    RemoteVideoSurfaceBridge.onActivityPaused(this)
     super.onPause()
     LifecycleBridge.signal("pause")
-    // user:“PIP 时 Activity 是 paused，wry 会 webView.onPause()，必须在回调里手动
-    // webView.onResume()，否则小窗是静止画面”+(所以暂停之后补一次 resume：小窗里画面必须动)。
+    // 说明：(所以暂停之后补一次 resume：小窗里画面必须动)。
     if (isInSmallWindow()) {
       resumeWebViewSoon()
     }
@@ -203,7 +230,7 @@ class MainActivity : TauriActivity() {
   /**
    * Enters the system small window, or brings this activity forward when it cannot.
    *
-   * user:“优先进入画中画（PiP），进不去时把 Sunday 自身切回前台”+(所以两条路径都要有：
+   * 说明：(所以两条路径都要有：
    * 拒绝时用户必须看到「当前设备不支持小窗」，而不是一个没有任何反应的按钮)。
    */
   @Suppress("DEPRECATION")
@@ -239,7 +266,7 @@ class MainActivity : TauriActivity() {
   }
 
   private fun fallbackToForeground(): Boolean {
-    // user:“进不去时把 Sunday 自身切回前台”+(回落必须看得见：一句 Toast 加一次前置)。
+    // 说明：(回落必须看得见：一句 Toast 加一次前置)。
     Toast.makeText(this, "当前设备不支持小窗，已切回 Sunday", Toast.LENGTH_SHORT).show()
     try {
       startActivity(
@@ -277,11 +304,17 @@ class MainActivity : TauriActivity() {
     } catch (error: Throwable) {
       Log.w("SundayBoot", "cannot paint the window background", error)
     }
-    val paint = Runnable { webView()?.setBackgroundColor(surface) }
+    val paint = Runnable {
+      webView()?.setBackgroundColor(if (RemoteVideoSurfaceBridge.hasOutput(this)) Color.TRANSPARENT else surface)
+    }
     paint.run()
     // wry attaches the webview during its own onCreate pass; the posted call catches it.
     window?.decorView?.post(paint)
   }
+
+  internal fun remoteVideoWebView(): WebView? = webView()
+
+  internal fun restoreRemoteVideoBacking() = paintBootSurface()
 
   /** The only WebView in this window is the interface; wry puts it in the content view. */
   private fun webView(): WebView? = findViewById<View>(android.R.id.content)?.let { findWebView(it) }
@@ -303,6 +336,8 @@ class MainActivity : TauriActivity() {
    * restarted app can report what was interrupted.
    */
   override fun onStop() {
+    AndroidIrohNetworkHint.stop(this)
+    RemoteVideoSurfaceBridge.onActivityStopped(this)
     super.onStop()
     LifecycleBridge.signal("stop")
   }
@@ -310,8 +345,10 @@ class MainActivity : TauriActivity() {
   /** Visible again, in this process or in a new one. */
   override fun onResume() {
     super.onResume()
+    RemoteVideoSurfaceBridge.onActivityResumed(this)
+    AndroidIrohNetworkHint.start(this)
     LifecycleBridge.signal("resume")
-    // user:“回到应用在 onResume 重查并 emit overlay-permission，界面据此刷新状态”+
+    // 说明：
     // (权限是在系统设置里改的，只有回到前台才知道结果；服务死没死也一起报)。
     OverlayBridge.reportState()
   }

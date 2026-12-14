@@ -1,7 +1,7 @@
 /**
  * v-motion-enter — 挂载时的一次性入场动效（消息 / 会话条目等列表项用）
  *
- * user:“合并去重”+(与 motion/fadeSlide 同一套参数，统一走 presets 的 enterFade，
+ * 说明：(与 motion/fadeSlide 同一套参数，统一走 presets 的 enterFade，
  *  不再各存一份 0.22 秒 / y 8 / power2.out 的副本)
  *
  * 约束（对齐 perf 文档的动效红线）：

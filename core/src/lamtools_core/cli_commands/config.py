@@ -1,7 +1,7 @@
 """Model-store context, provider resolution and command-line resource paths."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
 import os
@@ -66,7 +66,7 @@ def load_llm_config(*, model_ref: str = "", work_root: str | None = None) -> LLM
             "session/scene has a model to inherit; 请先添加供应商/模型"
             "（GUI：设置 → 模型与供应商；CLI：--model-id 或 lamtools.modelRouting 路由设置）"
         )
-    # user:“继续，把 2 阶段都做完”+(插件实际模型调用显式固定项目，不修改进程全局模型上下文)。
+    # 说明：(插件实际模型调用显式固定项目，不修改进程全局模型上下文)。
     effective_root = work_root if work_root is not None else _model_store_work_root
     model = store.get_sync(ref, work_root=effective_root)
     if model is None:
@@ -209,7 +209,7 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
                 "thinking_supported": m.thinking_supported,
                 "thinking_budget": m.thinking_budget,
                 "temperature": m.temperature,
-                "capability": m.resolved_capability,
+                "capability": m.resolved_capability, "output_type": m.output_type,
                 "reasoning_off_supported": reasoning_off_supported(adapter_profile),
                 "reasoning_levels": declared_reasoning_levels(adapter_profile),
                 "notes": m.notes,

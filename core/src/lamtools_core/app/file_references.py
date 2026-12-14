@@ -15,7 +15,7 @@ class AmbiguousFileReference(ValueError):
 
 
 def resolve_file_reference(raw_path: str, work_root: str | Path) -> Path:
-    # user:“实际的地址是在 /artifacts 内”+(原地址优先；缺失时仅恢复到项目成果目录中的唯一匹配)。
+    # 说明：(原地址优先；缺失时仅恢复到项目成果目录中的唯一匹配)。
     root = Path(work_root).resolve()
     value = str(raw_path).strip().replace('\\', '/')
     if value.startswith('workspace://'):

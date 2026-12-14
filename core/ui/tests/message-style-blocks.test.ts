@@ -5,7 +5,7 @@ import { setUiLanguage } from '../src/i18n'
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); setUiLanguage('zh-CN'); delete (navigator as { clipboard?: unknown }).clipboard })
 
-// user:“辅助说明块呢？总的来说就是样式块”+(辅助说明、折叠详情与可编辑成稿共用消息渲染链)。
+// 说明：(辅助说明、折叠详情与可编辑成稿共用消息渲染链)。
 describe('message style blocks', () => {
   it.each(['note', 'info', 'tip', 'warning', 'danger', 'success'])('renders %s with a label and nested Markdown', async kind => {
     const wrapper = mount(MarkdownRenderer, { props: { content: `:::${kind} 标题\n**内容**\n\n- 项目\n:::` } })

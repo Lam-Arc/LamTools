@@ -126,7 +126,7 @@ async def compact_runtime_history(
     history_tokens = estimate_message_tokens(
         [message.to_dict() for message in messages],
     )
-    # user:“去重构吧”+(容量测量与协议开销分开，禁止用真实用量减本地历史估算)。
+    # 说明：(容量测量与协议开销分开，禁止用真实用量减本地历史估算)。
     request_overhead_tokens = max(0, _first_positive_int(metrics.get("context_request_overhead_tokens")))
     window = max(1, available_window or history_tokens)
 
@@ -342,7 +342,7 @@ def _provider_for_runtime_options(
 async def _persist_manual_compaction_metadata(
     runtime_state_store, state, **kwargs,
 ) -> None:
-    # user:“去重构吧”+(手动仅产生压缩信号，保存与自动路径完全一致)。
+    # 说明：(手动仅产生压缩信号，保存与自动路径完全一致)。
     await persist_compaction(runtime_state_store, state, **kwargs)
     await _persist_manual_compaction_record(
         runtime_state_store, state, result=kwargs["result"], execution=kwargs["execution"],

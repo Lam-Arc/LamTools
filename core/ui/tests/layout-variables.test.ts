@@ -3,8 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * user:“先调查有什么规定了布局规则的值；然后把它全部都做成变量。
- *  不要再有写死的值和无法被改变的值”+
+ * 说明：
  * (布局几何统一走 --layout-* 覆盖链：会话抽屉宽度一变，主区域等派生位置自动跟随。)
  */
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8')
@@ -15,7 +14,7 @@ const titleBar = read('src/components/TitleBar.vue')
 const registry = read('src/uiRegistry/registry.ts')
 
 describe('布局规则变量统一', () => {
-  // user:“就是为了适配这个编辑器，原有的层级数值你可以给它进行调整，让它更直观”+
+  // 说明：
   // (z 令牌按编辑器图层体系每 100 一层：背景→1、舞台→2、主表面→3、边缘→4、输入→5、浮层→6、模态→7、提示→8、全屏→9)
   it('层级令牌按每 100 一层重新分段', () => {
     const order = [
@@ -33,7 +32,7 @@ describe('布局规则变量统一', () => {
     const indexes = order.map((token) => variablesCss.indexOf(token))
     expect([...indexes].sort((left, right) => left - right)).toEqual(indexes)
   })
-  // user:“我认为主区和分屏本质是一个容器”+(分屏是内容区的布局模式子节点，不是平级区域)
+  // 说明：(分屏是内容区的布局模式子节点，不是平级区域)
   it('分屏挂在内容区之下，是同一个容器的布局模式', () => {
     expect(registry).toMatch(/id: 'shell\.split',[\s\S]*?parent: 'shell\.main'/)
     expect(registry).toMatch(/id: 'shell\.main',[\s\S]*?label: '内容区'/)
@@ -42,9 +41,9 @@ describe('布局规则变量统一', () => {
   it('分屏主面板宽度同样走布局变量覆盖链', () => {
     expect(splitCss).toContain('var(--layout-split-primary-width, var(--split-primary-width))')
   })
-  it('侧栏宽度与标题栏高度都经过 --layout-* 覆盖链', () => {
+  it('侧栏宽度可覆盖，顶部只让出系统安全区', () => {
     expect(variablesCss).toContain('--sidebar-width: var(--layout-sidebar-width')
-    expect(variablesCss).toContain('--titlebar-offset: calc(var(--layout-titlebar-height, var(--titlebar-native-height, 0px))')
+    expect(variablesCss).toContain('--titlebar-offset: var(--native-safe-area-top, 0px)')
     // 断点档位同样被覆盖链包住，任何窗口宽度下编辑器变量都优先。
     expect(shellCss).toContain('--sidebar-width: var(--layout-sidebar-width, var(--sidebar-width-mid))')
     expect(shellCss).toContain('--sidebar-width: var(--layout-sidebar-width, var(--sidebar-width-full))')
@@ -57,8 +56,8 @@ describe('布局规则变量统一', () => {
     expect(shellCss).toContain('--shell-bottom-inset: var(--layout-bottom-inset')
   })
 
-  it('标题栏只登记原生高度，不再直接写死偏移变量', () => {
-    expect(titleBar).toContain("'--titlebar-native-height'")
+  it('窗口按钮不再登记原生标题栏高度', () => {
+    expect(titleBar).not.toContain("'--titlebar-native-height'")
     expect(titleBar).not.toContain("style.setProperty('--titlebar-offset'")
   })
 })

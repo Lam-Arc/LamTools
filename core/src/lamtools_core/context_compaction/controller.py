@@ -137,7 +137,7 @@ class ContextCompactor:
         target_tokens = resolved_options.target_tokens or budget.target_tokens
         measurement: TokenMeasurement | None = None
         if not resolved_options.force and not _skip_trigger_check:
-            # user:“压缩的数值只应该使用一种权威值”+(触发也用同一个估算口径，
+            # 说明：(触发也用同一个估算口径，
             # 不再分快慢两路，避免小波动时切换口径)。
             estimator = self._estimate_exact_tokens or self._estimate_tokens
             estimate = (
@@ -175,7 +175,7 @@ class ContextCompactor:
             request_metadata=dict(self._request_metadata),
             on_delta=self._on_delta,
             on_event=self._on_event,
-            # user:“去重构吧”+(外部估算回调统一输入原始值，进入压缩预算时只乘一次)。
+            # 说明：(外部估算回调统一输入原始值，进入压缩预算时只乘一次)。
             estimate_tokens=(
                 lambda values: calibrated_tokens(self._estimate_tokens(values))
             ) if self._estimate_tokens is not None else None,
@@ -276,7 +276,7 @@ class ContextCompactionController:
         trigger_tokens: int,
     ) -> TokenMeasurement:
         """Measure a full request using the shared safe trigger policy."""
-        # user:“去重构吧”+(触发、规划、拟合共用同一种占用单位，不再分别选择快慢估算)。
+        # 说明：(触发、规划、拟合共用同一种占用单位，不再分别选择快慢估算)。
         return TokenMeasurement(
             tokens=calibrated_tokens(self._estimate_request_tokens(list(messages), False)),
             exact=True, source="estimate",
@@ -495,7 +495,7 @@ async def compact_context(request: ContextCompactionRequest) -> ContextCompactio
         request.messages,
         exact=request.estimate_exact_tokens is not None,
     )
-    # user:“before_tokens应作为唯一权威实际值”+(调用方给的真实口径优先，
+    # 说明：(调用方给的真实口径优先，
     # 没有时估算兜底；下游所有判断都从这一个数派生)。
     before_tokens = (
         max(0, int(request.authoritative_tokens))
@@ -559,7 +559,7 @@ async def compact_context(request: ContextCompactionRequest) -> ContextCompactio
         await _emit_compaction_event(request, result.display_payload)
         return result
 
-    # user:“用户消息那个也许可以取消？”+(取消最多 50 条原话的常驻附录；当前请求保留原角色，历史原文由召回工具按需读取)。
+    # 说明：(取消最多 50 条原话的常驻附录；当前请求保留原角色，历史原文由召回工具按需读取)。
     existing_recent = extract_recent_user_messages(request.existing_summary)
     required_tail = [message for message in layout.retained_messages if message.role == "user" and not message.metadata.get("internal")][-1:]
     protected_tokens = _scale_authoritative_tokens(
@@ -585,7 +585,7 @@ async def compact_context(request: ContextCompactionRequest) -> ContextCompactio
         await _emit_compaction_event(request, result.display_payload)
         return result
 
-    # user:“before_tokens应作为唯一权威实际值”+(整段请求的权威总量直接决定
+    # 说明：(整段请求的权威总量直接决定
     # 摘要分成几段，不再从本地估算里猜可摘要部分)。
     summarizable_authoritative = before_tokens
     try:

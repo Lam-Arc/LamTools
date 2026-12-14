@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// user:“该调的模块就是该写的东西”+(区域、分屏和窗口共用同一种可清理的插件页面协议)。
+// 说明：(区域、分屏和窗口共用同一种可清理的插件页面协议)。
 import { inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CORE_PLUGIN_MODE_CONTEXT } from '@/plugins/context'
 import { createPluginPageInstance, loadPluginPageModule } from '@/plugins/pages'

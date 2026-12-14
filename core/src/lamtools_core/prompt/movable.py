@@ -9,9 +9,9 @@ as an append-only notice at the request tail instead.
 Only informational blocks live here. A functional capability change (the tool
 array itself) cannot be expressed as text and is intentionally out of scope.
 
-user:“任何属于系统提示词，在上下文压缩之前绝不变动，如有变动 把它作为一条更新信息追加到尾部”+系统提示词按块冻结，变化只追加尾部通知，压缩时重建为新版。
-user:“严格延续，但是每次压缩的时候重建为新态”+压缩周期随会话状态持久化，重启后沿用同一份冻结文本；压缩成功时用最新内容重新冻结。
-user:“或者统一为 system message are changed，now：（新内容）”+通知只写变化后的内容，不回写原文。
+说明：系统提示词按块冻结，变化只追加尾部通知，压缩时重建为新版。
+说明：压缩周期随会话状态持久化，重启后沿用同一份冻结文本；压缩成功时用最新内容重新冻结。
+说明：通知只写变化后的内容，不回写原文。
 """
 
 from __future__ import annotations

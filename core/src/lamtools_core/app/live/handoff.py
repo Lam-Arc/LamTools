@@ -9,7 +9,7 @@ from .background import _logger
 
 
 def complete_turn_handoff(operation):
-    # user:“该修修，相关插件也要修”+(桌面或插件请求断开后，已接收消息仍须完成启动交接；异常必须收尾)。
+    # 说明：(桌面或插件请求断开后，已接收消息仍须完成启动交接；异常必须收尾)。
     @wraps(operation)
     async def complete(*args, **kwargs):
         context = kwargs["context"]

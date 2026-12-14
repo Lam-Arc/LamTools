@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use iroh::endpoint::{presets, IdleTimeout, QuicTransportConfig};
 use iroh::{Endpoint, SecretKey};
 
-/// user:“共享设备管理、配对、认证和通信协议，避免 Windows 与 Android 分别维护两套实现”+
+/// 说明：
 /// (同一个 ALPN，同一套帧，两端互为客户端与服务端)。
 pub const ALPN: &[u8] = b"sunday/p2p/1";
 
@@ -22,29 +22,57 @@ pub struct Identity {
 }
 
 impl Identity {
-    /// Loads the key, creating it on first run.
+    /// Loads the key, creating it only when the identity really does not exist.
     pub fn load_or_create(dir: &Path) -> Result<Self> {
         let path = dir.join("p2p-identity.key");
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            let trimmed = text.trim();
-            if !trimmed.is_empty() {
-                let bytes = hex_decode(trimmed).context("p2p-identity.key is not valid hex")?;
-                if bytes.len() != 32 {
-                    bail!("p2p-identity.key must be 32 bytes, found {}", bytes.len());
+        match std::fs::read_to_string(&path) {
+            Ok(text) => return Self::from_key_text(path, &text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                match std::fs::symlink_metadata(&path) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error).context("cannot inspect the existing p2p identity"),
+                    Ok(_) => bail!("the existing p2p identity cannot be read; it will not be replaced"),
                 }
-                let mut raw = [0u8; 32];
-                raw.copy_from_slice(&bytes);
-                let key = SecretKey::from_bytes(&raw);
-                return Ok(Self { key, path });
             }
+            Err(error) => return Err(error).context("cannot read the existing p2p identity"),
         }
-        std::fs::create_dir_all(dir).ok();
+        std::fs::create_dir_all(dir).context("cannot create the p2p identity directory")?;
         let key = SecretKey::generate();
         let text = hex_encode(&key.to_bytes());
-        let temporary = path.with_extension("tmp");
-        std::fs::write(&temporary, text).context("cannot write the p2p identity")?;
-        std::fs::rename(&temporary, &path).context("cannot install the p2p identity")?;
-        Ok(Self { key, path })
+        let temporary = dir.join(format!(".p2p-identity-{}.tmp", key.public()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut staging = options.open(&temporary).context("cannot stage the p2p identity")?;
+        use std::io::Write;
+        let written = staging.write_all(text.as_bytes()).and_then(|_| staging.sync_all());
+        drop(staging);
+        let installed = written.and_then(|_| std::fs::hard_link(&temporary, &path));
+        let _ = std::fs::remove_file(&temporary);
+        match installed {
+            Ok(()) => {
+                #[cfg(unix)]
+                if let Ok(directory) = std::fs::File::open(dir) { let _ = directory.sync_all(); }
+                Ok(Self { key, path })
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let text = std::fs::read_to_string(&path).context("cannot read the winning p2p identity")?;
+                Self::from_key_text(path, &text)
+            }
+            Err(error) => Err(error).context("cannot publish the p2p identity without overwriting"),
+        }
+    }
+
+    fn from_key_text(path: PathBuf, text: &str) -> Result<Self> {
+        let bytes = hex_decode(text.trim()).context("p2p-identity.key is not valid hex")?;
+        let raw: [u8; 32] = bytes.try_into().map_err(|bytes: Vec<u8>| {
+            anyhow::anyhow!("p2p-identity.key must be 32 bytes, found {}", bytes.len())
+        })?;
+        Ok(Self { key: SecretKey::from_bytes(&raw), path })
     }
 
     pub fn secret(&self) -> &SecretKey {
@@ -60,18 +88,27 @@ impl Identity {
     /// One endpoint per process: iroh keeps a single relay connection and a single hole
     /// punched path per peer, and two endpoints in one app would duplicate both.
     pub async fn endpoint(&self) -> Result<Endpoint> {
-        let relays = extra_relays();
-        let mut builder = Endpoint::builder(presets::N0);
+        self.endpoint_with_protocols(vec![ALPN.to_vec()]).await
+    }
+
+    // 说明：(桌面端在现有端点上增加远程桌面协议)。
+    pub async fn endpoint_with_protocols(&self, protocols: Vec<Vec<u8>>) -> Result<Endpoint> {
+        let relays = configured_relays(&extra_relays())?;
+        // An explicitly local relay profile must not publish or resolve service
+        // addresses through the N0 public Discovery defaults. Mixed/public
+        // configurations keep the ordinary behavior unchanged.
+        let mut builder = if only_numeric_loopback_relays(&relays) {
+            Endpoint::builder(presets::Minimal)
+        } else {
+            Endpoint::builder(presets::N0)
+        };
         if !relays.is_empty() {
-            // user:“允许用户配置自己的中继服务”+(配了就只用配置的 relay，不再依赖公共节点；
+            // 说明：(配了就只用配置的 relay，不再依赖公共节点；
             // 不配则用 presets::N0 自带的公共 relay，公共的只做回退)。
-            let urls: Vec<iroh::RelayUrl> = relays.iter().filter_map(|url| url.parse().ok()).collect();
-            if !urls.is_empty() {
-                println!("[sunday-p2p] using {} custom relay(s)", urls.len());
-                builder = builder.relay_mode(iroh::RelayMode::custom(urls));
-            }
+            println!("[sunday-p2p] using {} custom relay(s)", relays.len());
+            builder = builder.relay_mode(iroh::RelayMode::custom(relays));
         }
-        // user:“手机端远控电脑连接不稳定，频繁断连”+(iroh 默认 30 秒空闲就关连接。手机端
+        // 说明：(iroh 默认 30 秒空闲就关连接。手机端
         // 一条大回复正把写方向占住时，应用层心跳排在锁后面发不出去，28 秒后 QUIC 自己把
         // 连接关掉，电脑侧日志就是 cannot write a frame: timed out。这里把空闲上限抬到
         // 120 秒，并让 QUIC 自己每 10 秒保活一次：业务层的锁再忙，链路层也有真实流量)。
@@ -84,7 +121,7 @@ impl Identity {
             .build();
         builder
             .transport_config(transport)
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(protocols)
             .secret_key(self.key.clone())
             .bind()
             .await
@@ -94,7 +131,7 @@ impl Identity {
 
 /// Waits briefly for a relay connection, then returns the address a ticket should carry.
 ///
-/// user:“第一次连上了，后面就没有再连上过”+(票据在 endpoint 刚 bind 时就生成，那时还没连上
+/// 说明：(票据在 endpoint 刚 bind 时就生成，那时还没连上
 /// 中继，二维码里只有当时的局域网地址；电脑重启或换网后这个地址就失效，只能一直超时。
 /// 出票前先给中继一点时间，让票据带上可复用的中继入口。)
 pub async fn dialable_addr(
@@ -144,6 +181,37 @@ fn extra_relays() -> Vec<String> {
     found
 }
 
+// 说明：(无效的自定义配置不能无声切到公共中继)。
+fn configured_relays(values: &[impl AsRef<str>]) -> Result<Vec<iroh::RelayUrl>> {
+    let mut urls = Vec::with_capacity(values.len());
+    let mut invalid = 0;
+    for value in values {
+        match value.as_ref().parse::<iroh::RelayUrl>() {
+            Ok(url) if matches!(url.scheme(), "http" | "https") && url.has_host() =>
+            {
+                if !urls.contains(&url) {
+                    urls.push(url);
+                }
+            }
+            _ => invalid += 1,
+        }
+    }
+    if invalid > 0 && urls.is_empty() {
+        bail!("自定义中继地址无效，请检查 SUNDAY_P2P_RELAY 或 SUNDAY_P2P_RELAYS 中的 HTTP 或 HTTPS 地址");
+    }
+    if invalid > 0 {
+        eprintln!("[sunday-p2p] ignored {invalid} invalid custom relay URL(s)");
+    }
+    Ok(urls)
+}
+
+fn only_numeric_loopback_relays(relays: &[iroh::RelayUrl]) -> bool {
+    !relays.is_empty() && relays.iter().all(|url| {
+        url.host_str().and_then(|host| host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().ok())
+            .is_some_and(|address| address.is_loopback())
+    })
+}
+
 fn hex_encode(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -166,4 +234,36 @@ fn hex_decode(text: &str) -> Result<Vec<u8>> {
         out.push((high << 4) | low);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod relay_stability_tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_explicit_loopback_keeps_only_local_discovery() {
+        for (configured,expected) in [
+            (&["http://127.0.0.1:54321/"][..], true),
+            (&["http://[::1]:54321/", "https://127.0.0.2:54322/"][..], true),
+            (&["https://relay.example/", "http://127.0.0.1:54321/"][..], false),
+            (&["https://relay.example/"][..], false),
+            (&["http://localhost:54321/"][..], false),
+            (&[][..], false),
+        ] {
+            assert_eq!(only_numeric_loopback_relays(&configured_relays(configured).unwrap()),expected);
+        }
+    }
+
+    #[test]
+    fn relay_stability_invalid_explicit_relay_does_not_use_the_public_default() {
+        assert!(configured_relays(&["relay-without-scheme", "ftp://relay.example"]).is_err());
+        assert!(configured_relays(&[] as &[&str]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn relay_stability_keeps_valid_custom_relays_and_deduplicates_them() {
+        let relays = configured_relays(&["https://relay.example/", "invalid", "https://relay.example", "http://127.0.0.1:3340"]).unwrap();
+        assert_eq!(relays.len(), 2);
+        assert_eq!(relays[0].host_str(), Some("relay.example"));
+    }
 }

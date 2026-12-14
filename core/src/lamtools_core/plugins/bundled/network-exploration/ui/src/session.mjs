@@ -1,4 +1,4 @@
-// user:“常用功能放在首页 切梯子/网络加速”+(首页与各功能页共享真实状态，常用开关调用既有审批接口)。
+// 说明：(首页与各功能页共享真实状态，常用开关调用既有审批接口)。
 import {
   computed,
   onBeforeUnmount,
@@ -36,7 +36,7 @@ export const nodeLabel = (name) =>
     : name === "REJECT"
       ? "阻止连接"
       : name || "尚未选择线路";
-// user:“样式示例：不必照抄，只是方向”+(首页显示真实出口名称，嵌套分组继续解析到具体节点)。
+// 说明：(首页显示真实出口名称，嵌套分组继续解析到具体节点)。
 export function resolveProxyNode(proxies, name, depth = 0) {
   const entry = proxies?.[name];
   if (!entry || !Array.isArray(entry.all) || !entry.now || depth > 4)
@@ -55,7 +55,7 @@ export function primaryNode(proxy) {
     entries[0];
   return chosen ? resolveProxyNode(proxies, chosen[1].now) : "";
 }
-// user:“样式示例：不必照抄，只是方向”+(首页计时使用控制器记录的真实启动时刻)。
+// 说明：(首页计时使用控制器记录的真实启动时刻)。
 export function uptime(started, now = Date.now()) {
   if (!started) return "";
   const time = new Date(started).getTime();
@@ -84,7 +84,7 @@ export function useNetwork(context) {
     proxyRequest;
   const rpc = async (method, params = {}) => {
     if (disposed || context.signal?.aborted) throw new Error("页面已关闭");
-    const result = await context.rpc(`network-exploration.${method}`, params);
+    const result = await context.rpc(`easynet.${method}`, params);
     if (disposed || context.signal?.aborted) throw new Error("页面已关闭");
     return result;
   };
@@ -120,7 +120,7 @@ export function useNetwork(context) {
     if (result) systemProxy.value = result;
   }
   async function loadTasks() {
-    // user:“修”+(所有面板刷新同一份后台快照，不维护各自的下载列表)。
+    // 说明：(所有面板刷新同一份后台快照，不维护各自的下载列表)。
     await networkStore.refresh();
   }
   async function run(method, params = {}, message = "") {
@@ -130,6 +130,26 @@ export function useNetwork(context) {
     notice.value = "";
     try {
       const result = await rpc(method, params);
+      // 说明：(出口变化通知宿主，浏览器据此重建网络环境)。
+      if (
+        !result.cancelled &&
+        [
+          "system.apply",
+          "system.restore",
+          "accelerator.start",
+          "accelerator.stop",
+          "proxy.start",
+          "proxy.stop",
+        ].includes(method)
+      ) {
+        try {
+          window.dispatchEvent(
+            new CustomEvent("sunday:easynet-network-changed", { detail: { method } }),
+          );
+        } catch {
+          // 没有 window 时不做任何事。
+        }
+      }
       notice.value = result.cancelled ? "已取消操作" : message;
       await networkStore.refresh();
       return result;
@@ -160,7 +180,7 @@ export function useNetwork(context) {
       (row) => row.request?.kind === "proxy" && row.status === "applied",
     ),
   );
-  // user:“加速页里头不用分什么线路加速，本机加速的意思就是本机加速选线路的事儿，去代理里面”+(加速页只做本机加速；订阅、节点和选线路都在代理页)。
+  // 说明：(加速页只做本机加速；订阅、节点和选线路都在代理页)。
   const accelerated = computed(() =>
     Boolean(
       state.value?.accelerator?.running &&
@@ -177,7 +197,7 @@ export function useNetwork(context) {
         error.value = "当前系统代理不是由这里设置的，请在系统设置中关闭";
         return;
       }
-      // user:“修”+(恢复失败时保留监听服务，不能让系统代理指向已关闭的端口)。
+      // 说明：(恢复失败时保留监听服务，不能让系统代理指向已关闭的端口)。
       const restored = await run(
         "system.restore",
         { id: ownedProxy.value.id },
@@ -192,7 +212,7 @@ export function useNetwork(context) {
         await loadProxy();
       }
     } else {
-      // user:“加速和代理要不要改成智能进行”+(有订阅时自动拉起线路内核做兜底，但不改系统代理；用户手动操作代理后不再替用户关闭)。
+      // 说明：(有订阅时自动拉起线路内核做兜底，但不改系统代理；用户手动操作代理后不再替用户关闭)。
       if (state.value?.proxy?.config_saved && !state.value?.proxy?.running) {
         const fallback = await run("proxy.start", {}, "");
         if (fallback && !fallback.cancelled) {
@@ -241,7 +261,7 @@ export function useNetwork(context) {
     );
     if (result) await loadProxy();
   }
-  // user:“继续进行网络工具插件的开发”+(自动选择只使用真实测速结果；全部失败时保留当前线路)。
+  // 说明：(自动选择只使用真实测速结果；全部失败时保留当前线路)。
   async function optimizeNode(group) {
     const result = await run("proxy.optimize", { group });
     if (!result) return null;
@@ -319,6 +339,10 @@ export function useNetwork(context) {
     connectionError,
     run,
     read,
+    // 说明：(用宿主提供的 openFile 打开下载完成的文件)。
+    openFile: (path) => context.openFile?.(path),
+    // 说明：(用宿主的原生目录选择器，不让用户手打路径)。
+    pickDirectory: () => context.pickDirectory?.() ?? Promise.resolve(null),
     refresh,
     loadProxy,
     loadTasks,

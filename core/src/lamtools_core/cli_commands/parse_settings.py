@@ -1,7 +1,7 @@
 """Parse settings responsibilities."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
 from lamtools_core.context_compaction_budget import DEFAULT_RETAINED_STEPS, MAX_RETAINED_STEPS
@@ -164,6 +164,59 @@ def register_context_compaction(sub: argparse._SubParsersAction) -> None:
         help=f"Initial model Steps to retain (0-{MAX_RETAINED_STEPS}; default {DEFAULT_RETAINED_STEPS})",
     )
     context_compaction_config.set_defaults(func=cmd_context_compaction_config)
+
+
+def register_direct(sub: argparse._SubParsersAction) -> None:
+    """说明：(GUI 的调用台必须有等价的命令行入口，脚本与排障才能走同一条链路。)"""
+    from .direct import (
+        cmd_direct_catalog,
+        cmd_direct_import_imagegen,
+        cmd_direct_list,
+        cmd_direct_retry,
+        cmd_direct_run,
+    )
+
+    direct = sub.add_parser("direct", help="Call a model directly without the agent loop (调用台)")
+    direct_sub = direct.add_subparsers(dest="direct_command", required=True)
+
+    catalog = direct_sub.add_parser("catalog", help="List models available for direct calls")
+    catalog.add_argument("--work-root", default="")
+    catalog.add_argument("--json", action="store_true")
+    catalog.set_defaults(func=cmd_direct_catalog)
+
+    run = direct_sub.add_parser("run", help="Run one or more prompts against a model")
+    run.add_argument("--model", required=True, help="Model record id, model id or display name")
+    run.add_argument("--prompt", action="append", required=True, help="Repeat for a batch")
+    run.add_argument("--system", default="", help="Optional system prompt")
+    run.add_argument("--param", action="append", default=[], help="Extra parameter key=value (temperature, size, voice, ...)")
+    run.add_argument("--reference", action="append", default=[], help="Reference image URL or project path for image edits")
+    run.add_argument("--project-id", default="")
+    run.add_argument("--work-root", default="")
+    run.add_argument("--json", action="store_true")
+    run.set_defaults(func=cmd_direct_run)
+
+    listing = direct_sub.add_parser("list", help="Show direct-call history")
+    listing.add_argument("--limit", type=int, default=20)
+    listing.add_argument("--offset", type=int, default=0)
+    listing.add_argument("--output-type", choices=("text", "image", "video", "audio"), default="")
+    listing.add_argument("--status", default="")
+    listing.add_argument("--work-root", default="")
+    listing.add_argument("--json", action="store_true")
+    listing.set_defaults(func=cmd_direct_list)
+
+    retry = direct_sub.add_parser("retry", help="Re-run one prompt from a previous call")
+    retry.add_argument("--call-id", required=True)
+    retry.add_argument("--index", type=int, default=0)
+    retry.add_argument("--work-root", default="")
+    retry.add_argument("--json", action="store_true")
+    retry.set_defaults(func=cmd_direct_retry)
+
+    import_imagegen = direct_sub.add_parser(
+        "import-imagegen",
+        help="Import the generate_image tool configuration as an image model",
+    )
+    import_imagegen.add_argument("--work-root", default="")
+    import_imagegen.set_defaults(func=cmd_direct_import_imagegen)
 
 
 def register_loadtools(sub: argparse._SubParsersAction) -> None:

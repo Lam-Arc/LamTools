@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-# user:“审查后端大文件并拆分”+(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
+# 说明：(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
 
 # Node kinds remain open registry identifiers so trusted plugin kinds round-trip.
 WorkflowNodeKind = str
@@ -461,6 +461,8 @@ class WorkflowRunResult:
     workflow_id: str = ""
     workflow_revision: int = 0
     definition_digest: str = ""
+    admission_fingerprint: str = ""
+    admission_options: dict[str, Any] = field(default_factory=dict)
     wait_descriptor: dict[str, Any] = field(default_factory=dict)
     steps_remaining: int = 0
     # Per-node cache facts.  Values mirror ``WorkflowNodeState`` for callers
@@ -480,6 +482,8 @@ class WorkflowRunResult:
             "workflow_id": self.workflow_id,
             "workflow_revision": self.workflow_revision,
             "definition_digest": self.definition_digest,
+            "admission_fingerprint": self.admission_fingerprint,
+            "admission_options": _json_copy(self.admission_options),
             "wait_descriptor": _json_copy(self.wait_descriptor),
             "steps_remaining": self.steps_remaining,
             "cache": _json_copy(self.cache),
@@ -490,6 +494,8 @@ class WorkflowRunResult:
     def to_public_dict(self) -> dict[str, Any]:
         """Return the RPC/event view without credentials or resume bearers."""
         result = self.to_dict()
+        result.pop("admission_fingerprint", None)
+        result.pop("admission_options", None)
         result["node_states"] = {
             key: state.to_public_dict() for key, state in self.node_states.items()
         }
@@ -510,6 +516,8 @@ class WorkflowRunResult:
             workflow_id=str(value.get("workflow_id") or value.get("workflowId") or ""),
             workflow_revision=max(0, _as_int(value.get("workflow_revision", value.get("workflowRevision")), default=0)),
             definition_digest=str(value.get("definition_digest") or value.get("definitionDigest") or ""),
+            admission_fingerprint=str(value.get("admission_fingerprint") or ""),
+            admission_options=dict(value["admission_options"]) if isinstance(value.get("admission_options"), dict) else {},
             wait_descriptor=dict(value.get("wait_descriptor") or value.get("waitDescriptor") or {}),
             steps_remaining=_as_int(value.get("steps_remaining"), default=0),
             cache={str(key): dict(raw) for key, raw in (value.get("cache") or {}).items() if isinstance(raw, dict)},

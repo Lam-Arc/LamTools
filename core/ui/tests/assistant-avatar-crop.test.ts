@@ -11,7 +11,7 @@ import {
 } from '../src/helpers/assistantAvatarCrop'
 
 /**
- * user:“助手头像那块别填链接 上传，裁切”+(裁切框固定正方形，图片按 cover 铺满；
+ * 说明：(裁切框固定正方形，图片按 cover 铺满；
  * 这组测试锁住“框里看到什么就导出什么”的几何换算)
  */
 describe('assistant avatar crop geometry', () => {

@@ -1,4 +1,4 @@
-// user:“测试，提交打包发布”+(补齐测试替身的暂停和终止接口，保持正式控制契约)。
+// 说明：(补齐测试替身的暂停和终止接口，保持正式控制契约)。
 import { nextTick, ref } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { useCoreLiveComposerController } from '../src/composables'
@@ -63,7 +63,7 @@ describe('useCoreLiveComposerController', () => {
         requests += 1
         return []
       },
-      getWorkRoot: () => 'E:\\LamTools',
+      getWorkRoot: () => 'D:\\Example',
       executeCommand: async () => true,
     })
 
@@ -175,7 +175,7 @@ describe('useCoreLiveComposerController', () => {
       forceResetTurn: async () => undefined,
       queueInput: async () => undefined,
       listCommands: async () => [],
-      getWorkRoot: () => 'E:\\LamTools',
+      getWorkRoot: () => 'D:\\Example',
       executeCommand: async () => true,
       onError: (message) => errors.push(message),
       setStatusText: (message) => statuses.push(message),
@@ -208,7 +208,7 @@ describe('useCoreLiveComposerController', () => {
       forceResetTurn: async () => undefined,
       queueInput: async () => undefined,
       listCommands: async () => [],
-      getWorkRoot: () => 'E:\\LamTools',
+      getWorkRoot: () => 'D:\\Example',
       executeCommand: async () => true,
       clearComposer: (value) => {
         clearedText = value
@@ -398,7 +398,7 @@ describe('useCoreLiveComposerController', () => {
       forceResetTurn: async () => undefined,
       queueInput: async () => undefined,
       listCommands: async () => [...commands],
-      getWorkRoot: () => 'E:\\LamTools',
+      getWorkRoot: () => 'D:\\Example',
       executeCommand: async () => commandResult,
       clearComposer: (submittedText) => {
         clearedTexts.push(submittedText)
@@ -425,7 +425,7 @@ describe('useCoreLiveComposerController', () => {
     const text = ref('')
     const status = ref('running')
     let queueFails = false
-    // user:“设置中可调消息发送后直接引导或排队，默认直接引导，默认为enter，特殊发送为ctrl enter”
+    // 说明：
     // +(本用例用「排队」模式验证两条落点都会结算：普通键排队，Ctrl/Cmd+Enter 特殊发送成引导)。
     const controller = useCoreLiveComposerController({
       pauseTurn: async () => undefined,
@@ -529,7 +529,7 @@ describe('useCoreLiveComposerController', () => {
       },
     })
 
-    // user:“引导在结束边界之后被接收：原回合结束，创建一条真实用户消息并开启新回合”
+    // 说明：
     // +(这条发送的落点已经是新回合里的一条用户消息：不排队、不显示引导成功、按
     //   一次正常发送收尾)。
     text.value = '换一种做法'
@@ -600,8 +600,7 @@ describe('useCoreLiveComposerController', () => {
     const calls: string[] = []
     const text = ref('')
     const status = ref('running')
-    // user:“应该为输入框有东西的时候enter排队，ctrl+enter把当前的直接发出去（跳过正在排队），
-    // ctrl enter和enter均不对已经排队的项进行操作，输入框为空的时候ctrl enter和enter均不应该发送任何东西”
+    // 说明：
     // +(默认「直接引导」模式：Enter 引导，Ctrl+Enter 排队；空输入两个键都不发)。
     const controller = useCoreLiveComposerController({
       pauseTurn: async () => undefined,
@@ -656,7 +655,7 @@ describe('useCoreLiveComposerController', () => {
   it('keeps the special-send side on the fallback keyup and ignores IME-confirm Enter', async () => {
     const calls: string[] = []
     const text = ref('')
-    // user:“直接enter是引导还是排队的切换在设置通用页面中加上”+
+    // 说明：
     // (排队模式下不按 Ctrl 的回车进队列，按住 Ctrl 的回车跳过队列直接引导；
     //  输入法确认键（keyCode 229）不是发送指令，空输入也不发。)
     const controller = useCoreLiveComposerController({
@@ -758,7 +757,7 @@ describe('useCoreLiveComposerController', () => {
         calls.push(`queue:${threadId}:${JSON.stringify(input)}`)
       },
       listCommands: async () => [...commands],
-      getWorkRoot: () => 'E:\\LamTools',
+      getWorkRoot: () => 'D:\\Example',
       executeCommand: async (threadId, command, workRoot, argumentsText) => {
         calls.push(`command:${threadId}:${command}:${workRoot}:${argumentsText || ''}`)
         return true
@@ -791,15 +790,15 @@ describe('useCoreLiveComposerController', () => {
     await controller.handleKeydown(new KeyboardEvent('keydown', { key: 'Enter' }))
     expect(text.value).toBe('/reviewer')
     expect(controller.paletteVisible.value).toBe(false)
-    expect(calls).not.toContain('command:thread-1:reviewer:E:\\LamTools:')
+    expect(calls).not.toContain('command:thread-1:reviewer:D:\\Example:')
 
     text.value = '/compact'
     cursor.value = text.value.length
     await controller.selectCommand(commands[0])
-    expect(calls).not.toContain('command:thread-1:compact:E:\\LamTools:')
+    expect(calls).not.toContain('command:thread-1:compact:D:\\Example:')
     expect(text.value).toBe('/compact')
     await controller.submit({ clearComposer: true })
-    expect(calls).toContain('command:thread-1:compact:E:\\LamTools:')
+    expect(calls).toContain('command:thread-1:compact:D:\\Example:')
     expect(text.value).toBe('')
 
     text.value = 'stop now'
@@ -850,7 +849,7 @@ describe('useCoreLiveComposerController', () => {
         calls.push('queue-input')
       },
       listCommands: async () => [],
-      getWorkRoot: () => 'E:\\LamTools',
+      getWorkRoot: () => 'D:\\Example',
       executeCommand: async (_threadId, command, workRoot, argumentsText) => {
         calls.push(`command:${command}:${workRoot}:${argumentsText || ''}`)
         return true
@@ -870,7 +869,7 @@ describe('useCoreLiveComposerController', () => {
       ok: true,
     })
 
-    expect(calls).toEqual(['command:compact:E:\\LamTools:'])
+    expect(calls).toEqual(['command:compact:D:\\Example:'])
     expect(text.value).toBe('')
   })
 
@@ -896,7 +895,7 @@ describe('useCoreLiveComposerController', () => {
         calls.push('queue-input')
       },
       listCommands: async () => [],
-      getWorkRoot: () => 'E:\\LamTools',
+      getWorkRoot: () => 'D:\\Example',
       executeCommand: async () => {
         calls.push('command')
         return true
@@ -949,5 +948,42 @@ describe('useCoreLiveComposerController', () => {
     await controller.loadCommandCatalog()
     expect(controller.commandCatalog.value).toEqual([])
     expect(controller.commandError.value).toBe('catalog unavailable')
+  })
+})
+
+describe('external submissions (question card answers)', () => {
+  // 说明：
+  // (提问卡答案自带正文：答案照发，输入栏里正在写的草稿与待发附件一个都不动。)
+  it('sends answered text without touching the composer draft or pending attachments', async () => {
+    const text = ref('我还在写的东西')
+    const attachments = ref<CoreInputItem[]>([{ type: 'text', text: '待发附件' }])
+    const started: Array<{ text?: string; attachments?: unknown[] }> = []
+    const controller = useCoreLiveComposerController({
+      pauseTurn: async () => undefined,
+      activeThreadId: ref<string | null>('thread-1'),
+      connectedThreadId: ref('thread-1'),
+      connectionState: ref<'connecting' | 'open' | 'closed' | 'error'>('open'),
+      text,
+      cursor: ref(text.value.length),
+      status: ref('idle'),
+      attachments,
+      connect: async () => undefined,
+      startTurn: async (_threadId, input) => {
+        started.push({ text: input.map(item => ('text' in item ? item.text : '')).join(''), attachments: input })
+      },
+      interruptTurn: async () => undefined,
+      forceResetTurn: async () => undefined,
+      queueInput: async () => undefined,
+      listCommands: async () => [],
+      getWorkRoot: () => '',
+      executeCommand: async () => true,
+    })
+
+    await controller.submit({ text: 'Q1 要不要继续？：继续', attachments: [] })
+
+    expect(started).toHaveLength(1)
+    expect(started[0].text).toBe('Q1 要不要继续？：继续')
+    expect(text.value).toBe('我还在写的东西')
+    expect(attachments.value).toHaveLength(1)
   })
 })

@@ -1,4 +1,4 @@
-// user:“注意一下插件市场，如果没有或者没做好的话给它做好”+(无缓存失败和失败安装必须明确提示，可恢复重试)。
+// 说明：(无缓存失败和失败安装必须明确提示，可恢复重试)。
 import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import PluginMarket from '../src/components/PluginMarket.vue'

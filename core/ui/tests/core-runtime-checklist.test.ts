@@ -37,8 +37,7 @@ const replacementPart = {
 }
 
 describe('buildChecklistGroups', () => {
-  // user:“重启之后想要继续，往往需要发一条用户指令，这样就会让以前的 checklist
-  // 消失吗？我认为这是不对的”+(checklist 与轮次解耦：全量回扫最新 checklist part，
+  // 说明：(checklist 与轮次解耦：全量回扫最新 checklist part，
   // 新用户消息/内部续跑消息不再把已有计划挤出显示窗口)。
   it('keeps the checklist across later user messages', () => {
     const messages: CoreMessage[] = [

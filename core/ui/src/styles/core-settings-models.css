@@ -1,8 +1,19 @@
-/* user:“还有大文件拆分，以及你的分类是否覆盖了所有样式”+(由 core-settings.css 按区块拆出：模型与供应商资源管理；
+/* 说明：(由 core-settings.css 按区块拆出：模型与供应商资源管理；
    各分片按原文件顺序挂到 CoreSettings.vue 的多个 <style scoped src>，层叠顺序与拆分前一致)。 */
 /* ── 模型与供应商：资源管理页 ── */
 .models-panel {
   gap: var(--space-5);
+}
+
+/* 说明：(子视图切换贴着分区顶部、左对齐，不加卡片)。 */
+.models-view-switch {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.models-view-body {
+  min-width: 0;
 }
 
 .models-title {

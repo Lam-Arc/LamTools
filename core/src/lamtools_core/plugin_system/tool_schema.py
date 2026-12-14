@@ -1,4 +1,4 @@
-"""user:“接口完善”+(只接受能实际验证的工具参数子集，复杂 Schema 明确留给后续移植)。"""
+"""说明：(只接受能实际验证的工具参数子集，复杂 Schema 明确留给后续移植)。"""
 
 import json
 import math
@@ -41,7 +41,7 @@ def check_arguments(schema: dict, arguments: dict) -> None:
     if any(not isinstance(key, str) for key in arguments):
         raise ValueError("argument keys must be strings")
     json.dumps(arguments, allow_nan=False)
-    # user:“接口完善”+(额外参数也必须是实际 JSON，不能让嵌套的数字键被编码器静默改写)。
+    # 说明：(额外参数也必须是实际 JSON，不能让嵌套的数字键被编码器静默改写)。
     def check_json(value):
         if isinstance(value, dict):
             if any(not isinstance(key, str) for key in value):

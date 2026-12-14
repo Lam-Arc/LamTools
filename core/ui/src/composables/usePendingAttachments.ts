@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue';
 import type { CoreAttachment, CoreAttachmentInputItem } from '@/types.ts';
 
-// user:“输入信息包含文本草稿+待发附件，按会话保存且重启恢复”
+// 说明：
 // +(托盘是独立的未发送列表，不是草稿文本的一部分；按 thread 存 localStorage，
 // 只恢复已上传成功的项，上传中/失败的不跨重启保留)。
 export const CORE_COMPOSER_ATTACHMENTS_PREFIX = 'lamtools-core.composer.attachments.';
@@ -93,7 +93,7 @@ export function usePendingAttachments() {
       })),
   );
 
-  // user:“添加附件，处理显示图标”+(处理状态立即进入输入框并阻止提前发送)。
+  // 说明：(处理状态立即进入输入框并阻止提前发送)。
   function addProcessing(id: string, filename: string, path: string) {
     pendingAttachments.value = [...pendingAttachments.value, { id, filename, path, mime_type: 'application/octet-stream', size: 0, preview_type: 'external', status: 'uploading' }]
   }
@@ -131,7 +131,7 @@ export function usePendingAttachments() {
     pendingAttachments.value = [];
   }
 
-  // user:“做吧”+(迟到的发送结果只能移除原聊天里已提交的附件，保留新增文件)。
+  // 说明：(迟到的发送结果只能移除原聊天里已提交的附件，保留新增文件)。
   function removeSubmittedAttachments(sessionId: string, submitted: import('@/types.ts').CoreInputItem[]): void {
     const ids = new Set(submitted.filter(item => item.type === 'attachment').map(item => item.attachment_id))
     if (!ids.size) return

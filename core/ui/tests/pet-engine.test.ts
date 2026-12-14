@@ -1,7 +1,7 @@
 /**
  * 泰拉瑞亚化引擎验收：体素化瓦片、瓦片 A* 寻路、瓦片跟随执行、世界行为。
  *
- * user:"包括寻路，边，判定框全部都与泰拉瑞亚一致，先一致，再适配"+
+ * 说明：
  * "所有的行为完全按照《泰拉瑞亚》去对齐，不用考虑既有实现"+
  * (地图 = 体素化瓦片（实心/单向板/绳梯）；寻路 = 瓦片 A*（走/跳/落/爬/挂）；
  *  执行 = 沿瓦片路标移动；墙天然隔断行走，翻越走跳跃路标，卡住重寻路。)
@@ -58,7 +58,7 @@ describe('体素化：几何段 → 瓦片（泰拉瑞亚地图）', () => {
   })
 
   it('自主探索目的地只有可站立点，不含檐下悬挂点', () => {
-    // user:"你这不又是在打补丁吗？……为什么悬挂点会评分更高"+
+    // 说明：
     // (候选域必须是"能站的地方"；悬挂只是通行状态/手动目标。)
     const world = makeWorld([])
     const grid = world.tileGrid
@@ -117,8 +117,7 @@ describe('瓦片 A* 寻路（泰拉瑞亚 NPC 语义）', () => {
   })
 
   it('A* 边代价按设计表：走1 / 爬2 / 挂3 / 跳 x+y / 落 (x+y)/2', () => {
-    // user:"一瓦片为1，行走时权重为1 跳跃为x+y合。攀爬时的价为行走时的2倍，
-    // 悬挂时的价为行走时的3倍，落下价为x+y的一半"
+    // 说明：
     const world = makeWorld([
       { id: 'floor', kind: 'platform', layer: 'user', x1: 0, y1: 700, x2: 1280, y2: 700 },
       { id: 'shelf', kind: 'platform', layer: 'user', x1: 0, y1: 600, x2: 200, y2: 600, oneWay: true },
@@ -149,7 +148,7 @@ describe('瓦片 A* 寻路（泰拉瑞亚 NPC 语义）', () => {
   })
 
   it('选靶按实际路程：天花板悬挂点的路程远大于同层地面点', () => {
-    // user:"它站在最下边，凭什么会认为它离最上边这么更近？"+"改"
+    // 说明："改"
     const world = makeWorld([])
     const grid = world.tileGrid
     const distances = grid.reachableDistances(200, 783)
@@ -190,7 +189,7 @@ describe('瓦片跟随执行（宠物沿瓦片路标移动）', () => {
     }
     expect(arrived).toBe(true)
     expect(Math.abs(pet.body.x - 200)).toBeLessThanOrEqual(TILE_SIZE)
-    // user:"为什么它都已经停在那里，也没有其他寻路目标点，但它依旧处于 walk 状态？"+
+    // 说明：
     // (到达后必须真的切到 idle，不能因为 walk 优先级更高就继续播走路。)
     for (let index = 0; index < 10; index += 1) world.tick(20000 + index * 16, 16, null)
     expect(pet.diagnostics().actionId).toBe('idle')
@@ -218,7 +217,7 @@ describe('瓦片跟随执行（宠物沿瓦片路标移动）', () => {
   })
 
   it('点击左边缘高处的平台：宠物沿屏幕边缘绳梯爬上去', () => {
-    // 用户："L1墙可沿边缘攀爬，就像梯子"
+    // Test edge climbing on level 1.
     const world = makeWorld([{ id: 'shelf', kind: 'platform', layer: 'user', x1: 0, y1: 400, x2: 300, y2: 400, oneWay: true }])
     const pet = world.createPet('p1', '测试', { x: 100, y: 784 }, { behavior: { enabled: false } })
     world.tick(0, 0, null)
@@ -237,7 +236,7 @@ describe('瓦片跟随执行（宠物沿瓦片路标移动）', () => {
   })
 
   it('L1 顶边可悬挂：沿屏幕边缘绳梯爬到顶部后挂到顶边下面', () => {
-    // 用户："L1顶部那一条是可以悬挂的"
+    // Test suspension on the top edge.
     const world = makeWorld([])
     const pet = world.createPet('p1', '测试', { x: 100, y: 784 }, { behavior: { enabled: false } })
     world.tick(0, 0, null)
@@ -256,7 +255,7 @@ describe('瓦片跟随执行（宠物沿瓦片路标移动）', () => {
     expect(sawHung).toBe(true)
     expect(arrived).toBe(true)
     expect(Math.abs(pet.body.y - 136)).toBeLessThanOrEqual(TILE_SIZE)
-    // user:"悬挂移动状态不会停止 会一直走"+(到点后原地挂着，不再滑行。)
+    // 说明：(到点后原地挂着，不再滑行。)
     for (let index = 0; index < 120; index += 1) world.tick(5000 + index * 16, 16, null)
     expect(pet.body.hung).toBe(true)
     expect(Math.abs(pet.body.vx)).toBeLessThan(1)
@@ -321,7 +320,7 @@ describe('世界行为（多实例 / 窗口跟随 / 命中测试）', () => {
   })
 
   it('拖住桌宠可以穿过墙壁，松手后恢复碰撞落地', () => {
-    // user:"我拖住桌宠的时候，不应该有任何一个除了屏幕（也就是 L0 级）的墙壁会挡住它"
+    // 说明：
     const world = makeWorld([
       { id: 'floor', kind: 'platform', layer: 'user', x1: 0, y1: 700, x2: 1280, y2: 700 },
       { id: 'wall', kind: 'vertical', layer: 'user', x1: 400, y1: 300, x2: 400, y2: 700 },
@@ -341,7 +340,7 @@ describe('世界行为（多实例 / 窗口跟随 / 命中测试）', () => {
   })
 
   it('hitTest 按交互 Hitbox（精灵框归一化）命中，不再用物理 AABB', () => {
-    // user:"碰撞箱不对，比实际偏高"+
+    // 说明：
     // (绘制、点击、穿透必须同源：Hitbox 相对精灵框归一化；物理 AABB 只管地形。
     //  之前点击按 AABB、绘制按精灵框，屏幕上粉色的上半截根本点不到。)
     const world = makeWorld([{ id: 'floor', kind: 'platform', layer: 'user', x1: 0, y1: 700, x2: 1280, y2: 700 }])
@@ -389,7 +388,7 @@ describe('世界行为（多实例 / 窗口跟随 / 命中测试）', () => {
   })
 
   it('拖拽保持抓取偏移：抓起角色不会跳到光标上', () => {
-    // user:"碰撞箱不对，比实际偏高"+
+    // 说明：
     // (抓取锚点是"鼠标到脚底"的偏移：在哪个位置按下就抓着那个位置走。)
     const world = makeWorld([{ id: 'floor', kind: 'platform', layer: 'user', x1: 0, y1: 700, x2: 1280, y2: 700 }])
     const pet = world.createPet('p', 'P', { x: 400, y: 672 }, { behavior: { enabled: false } })

@@ -1,7 +1,7 @@
 """Resumable pause control and settlement of paused sessions."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import uuid
 from dataclasses import dataclass
@@ -15,7 +15,7 @@ from .context import CoreLiveContext, CoreLiveOperationOutcome
 
 @dataclass(frozen=True)
 class _PauseTarget:
-    # user:“修 问题严重的话 就重新设计”+(控制目标固定回合、执行和代次，任何异步收尾都不得重新猜目标)。
+    # 说明：(控制目标固定回合、执行和代次，任何异步收尾都不得重新猜目标)。
     turn_id: str
     registry_run_id: str
     runtime_run_id: str
@@ -73,7 +73,7 @@ async def handle_turn_pause_operation(
     registry = context.host.runtime_task_registry
     requested_turn_id = str(params.get("turn_id") or params.get("turnId") or "").strip()
     live_turn_id = registry.active_run_id(thread_id) or ""
-    # user:“旧回合的暂停不能取消当前新执行”+请求点名的回合若不是这条执行的回合，
+    # 说明：请求点名的回合若不是这条执行的回合，
     # 只回报现状，不下发暂停也不取消任务：控制动作必须绑定它自己的目标。
     active_turn_id = getattr(registry, "active_turn_id", None)
     live_logical_turn = active_turn_id(thread_id) if callable(active_turn_id) else ""
@@ -178,7 +178,7 @@ async def _turn_pause_finalizer(
         await _escalate_and_wait_cancel(thread_id, task)
 
     async def settle() -> None:
-        # user:“修 问题严重的话 就重新设计”+(短控制提交与新建/恢复/终止串行，所有写入固定到同一目标)。
+        # 说明：(短控制提交与新建/恢复/终止串行，所有写入固定到同一目标)。
         if not await _pause_target_current(context, thread_id, target):
             return
         await _settle_paused_runtime_state(context=context, thread_id=thread_id, reason=reason, target=target)
@@ -255,7 +255,7 @@ async def _ensure_paused_status(
     existed to park.
     """
     from .events import _append_run_item
-    from .recovery import _turn_is_terminal
+    from .recovery import _turn_execution_id, _turn_is_terminal
     from .terminal_state import _build_interrupted_tool_event, _collect_non_terminal_turn_item_ids, _paused_turn_id
     async with context.session_factory() as session:
         snapshot = await context.persistence.load(session, thread_id)
@@ -305,6 +305,7 @@ async def _ensure_paused_status(
                         thread_id=thread_id,
                         turn_id=turn_id,
                         item_id=item_id,
+                        execution_id=target.runtime_run_id or _turn_execution_id(current, turn_id),
                         reason="user_pause",
                         message=message,
                     ),
@@ -378,7 +379,7 @@ async def _resume_session_members(*, context: CoreLiveContext, thread_id: str) -
 
     supervisor = find_sub_agent_supervisor(thread_id)
     if supervisor is None:
-        # user:“修 问题严重的话 就重新设计”+(重启后通过执行器工厂重建，不能把投影器当成运行器)。
+        # 说明：(重启后通过执行器工厂重建，不能把投影器当成运行器)。
         if context.operations.has("sub_agent.resume"):
             resolved = await _resolve_turn_approval_policy(context=context, params={"thread_id": thread_id, "origin": "member_resume"})
             result = await context.operations.execute("sub_agent.resume", {

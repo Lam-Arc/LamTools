@@ -2,7 +2,7 @@
   <section class="settings-panel settings-panel--editor loadtools-panel">
     <header class="settings-title loadtools-title">
       <div class="loadtools-title-copy">
-        <h1>{{ t("工具模式") }}</h1>
+        <h1 data-section-heading>{{ t("工具模式") }}</h1>
         <p>{{ t("为不同工作模式配置模型可用的工具。") }}</p>
       </div>
 
@@ -20,10 +20,10 @@
       </div>
     </header>
 
-    <p v-if="error" class="skill-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="skill-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
 
     <div v-if="loading && !modes.length" class="settings-surface loadtools-loading" role="status">
-      <span class="loadtools-loading-dot" aria-hidden="true" />{{ t("正在加载工具模式…") }}</div>
+      <SundayStatusMark kind="loading" :size="18" />{{ t("正在加载工具模式…") }}</div>
 
     <div v-else class="settings-surface loadtools-workspace">
       <div class="loadtools-workspace-body">
@@ -35,11 +35,8 @@
             </div>
           </div>
 
-          <label class="loadtools-search mode-search">
-            <span class="sr-only">{{ t("搜索模式") }}</span>
-            <Search :size="14" :stroke-width="1.8" aria-hidden="true" />
-            <input v-model.trim="modeQuery" type="search" :placeholder="t('搜索模式')" />
-          </label>
+          <!-- 说明：(模式与工具搜索复用结构并保留独立筛选)。 -->
+          <LibrarySearchField v-model.trim="modeQuery" class="loadtools-search mode-search" :label="t('搜索模式')" />
 
           <div class="mode-picker" role="listbox" :aria-label="t('选择工作模式')">
             <button
@@ -63,7 +60,7 @@
             </button>
 
             <div v-if="!filteredModes.length" class="mode-rail-empty">
-              <strong>{{ t("没有匹配的模式") }}</strong>
+              <strong><SundayStatus kind="empty">{{ t("没有匹配的模式") }}</SundayStatus></strong>
               <small>{{ t("换个关键词试试") }}</small>
             </div>
           </div>
@@ -133,13 +130,9 @@
               </div>
 
               <div class="tool-section-actions">
-                <label v-if="!selectedMode.unlimited" class="loadtools-search tool-search">
-                  <span class="sr-only">{{ t("搜索工具") }}</span>
-                  <Search :size="14" :stroke-width="1.8" aria-hidden="true" />
-                  <input v-model.trim="toolQuery" type="search" :placeholder="t('搜索工具')" />
-                </label>
+                <LibrarySearchField v-if="!selectedMode.unlimited" v-model.trim="toolQuery" class="loadtools-search tool-search" :label="t('搜索工具')" />
                 <label class="unlimited-toggle">
-                  <input v-model="selectedMode.unlimited" type="checkbox" :disabled="loading || saving" />
+                  <input v-model="selectedMode.unlimited" class="sunday-checkbox" type="checkbox" :disabled="loading || saving" />
                   <span>{{ t("全部工具") }}</span>
                 </label>
               </div>
@@ -154,7 +147,7 @@
             </div>
 
             <div v-else-if="!filteredCatalogGroups.length" class="tool-empty">
-              <Search :size="17" :stroke-width="1.8" aria-hidden="true" />
+              <SundayStatusMark kind="empty" :size="18" />
               <span>{{ t("没有找到匹配的工具") }}</span>
             </div>
 
@@ -171,6 +164,7 @@
                 <label v-for="tool in group.tools" :key="tool.name" class="tool-row">
                   <input
                     v-model="selectedMode.selected"
+                    class="sunday-checkbox"
                     type="checkbox"
                     :value="tool.name"
                     :disabled="loading || saving"
@@ -187,7 +181,7 @@
         </section>
 
         <section v-else class="mode-empty" aria-live="polite">
-          <SlidersHorizontal :size="22" :stroke-width="1.7" aria-hidden="true" />
+          <SundayStatusMark kind="empty" :size="40" />
           <strong>{{ t("还没有工作模式") }}</strong>
           <span>{{ t("新增一个模式后，就可以设置它能使用的工具。") }}</span>
           <button class="btn btn--primary" type="button" :disabled="loading || saving" @click="addMode">
@@ -201,6 +195,9 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import LibrarySearchField from '@/components/LibrarySearchField.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, reactive, ref, type Component } from 'vue'
@@ -217,7 +214,6 @@ import {
   Plus,
   RefreshCw,
   Save,
-  Search,
   Server,
   ShieldCheck,
   SlidersHorizontal,
@@ -602,10 +598,7 @@ onMounted(fetchModes)
   border-radius: var(--radius-sm);
 }
 
-.loadtools-title-actions .btn--primary {
-  background: var(--settings-control-background, var(--theme-control-background));
-  color: var(--settings-control-text, var(--theme-control-text));
-}
+/* 说明：(保存按钮的配色直接采用共享主按钮配方) */
 
 .loadtools-loading {
   min-height: 420px;
@@ -615,19 +608,6 @@ onMounted(fetchModes)
   gap: var(--space-2);
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 58%, transparent);
   font-size: 13px;
-}
-
-.loadtools-loading-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--green);
-  animation: loadtools-pulse 1.1s ease-in-out infinite;
-}
-
-@keyframes loadtools-pulse {
-  0%, 100% { opacity: .36; }
-  50% { opacity: 1; }
 }
 
 .loadtools-workspace {
@@ -700,7 +680,7 @@ onMounted(fetchModes)
   color: var(--theme-composer-text);
 }
 
-.loadtools-search input {
+.loadtools-search :deep(input) {
   width: 100%;
   min-width: 0;
   min-height: 34px;
@@ -713,7 +693,7 @@ onMounted(fetchModes)
   font-size: 12px;
 }
 
-.loadtools-search input::placeholder {
+.loadtools-search :deep(input::placeholder) {
   color: color-mix(in srgb, var(--theme-composer-text) 48%, transparent);
 }
 
@@ -1015,52 +995,7 @@ onMounted(fetchModes)
   cursor: pointer;
 }
 
-.unlimited-toggle input,
-.tool-row input {
-  appearance: none;
-  -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  min-width: 16px;
-  margin: 0;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--theme-control-text, #fff)) 30%, transparent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--settings-control-text, var(--theme-control-text, #fff)) 72%, transparent);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
-}
-
-.unlimited-toggle input::after,
-.tool-row input::after {
-  content: '';
-  width: 7px;
-  height: 4px;
-  border-left: 2px solid var(--settings-control-background, var(--theme-control-background, #111));
-  border-bottom: 2px solid var(--settings-control-background, var(--theme-control-background, #111));
-  opacity: 0;
-  transform: rotate(-45deg) translateY(-1px);
-}
-
-.unlimited-toggle input:checked,
-.tool-row input:checked {
-  border-color: color-mix(in srgb, var(--green) 72%, transparent);
-  background: var(--green);
-}
-
-.unlimited-toggle input:checked::after,
-.tool-row input:checked::after {
-  opacity: 1;
-}
-
-.unlimited-toggle input:disabled,
-.tool-row input:disabled {
-  cursor: default;
-  opacity: .45;
-}
-
+/* 说明：(工具选择复用共享复选框，保留原生多选数组绑定) */
 .all-tools-note {
   min-height: 86px;
   display: flex;
@@ -1303,7 +1238,6 @@ onMounted(fetchModes)
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .loadtools-loading-dot,
   .mode-picker-item {
     animation: none;
     transition: none;

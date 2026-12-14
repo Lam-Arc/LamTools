@@ -1,10 +1,10 @@
-// user:“测试，提交打包发布”+(旧快照测试也提供协议要求的序号)。
+// 说明：(旧快照测试也提供协议要求的序号)。
 import { describe, expect, it } from 'vitest'
 import { mergeResolvedRequestStates } from '../src/appServer/store.ts'
 import { selectVisiblePendingDecisions } from '../src/appServer/pendingDecisions.ts'
 import type { CoreAppInteraction, CoreAppSnapshot } from '../src/appServer/protocol.ts'
 
-// user:“修”+(旧快照补入结束状态时同步移除卡片，保留其他卡片及顺序。)
+// 说明：(旧快照补入结束状态时同步移除卡片，保留其他卡片及顺序。)
 function fixture(status = 'open'): CoreAppSnapshot {
   const cards: CoreAppInteraction[] = [
     { interaction_id: 'int-1', request_id: 'req-1', status: 'open', sequence: 1 },

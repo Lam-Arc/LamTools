@@ -15,7 +15,7 @@ Ask the user only what you cannot infer: what the plugin does, what it must reme
 
 ## Existing plugins and replicas
 
-<!-- user:“在复刻或者说移植的状态下，尽可能使用原本的源码”+(已有实现先复用，不能按新插件默认流程重画)。 -->
+<!-- 说明：(已有实现先复用，不能按新插件默认流程重画)。 -->
 
 When the request is a replica, migration or port of an existing plugin, follow `../port-plugin/SKILL.md` first. After checking the licence, prefer the original source, components, styles and assets with the smallest host adapter. A different framework is not itself a reason to rewrite. New-plugin recommendations below (schema forms, declarative blocks, design recipes) must not silently replace the original UI. Record concrete blockers and source differences for every necessary rewrite.
 
@@ -218,7 +218,7 @@ Handler contract: `async def refresh(request)`, returning an `OperationResult` o
 
 **Operations are the user-facing RPC surface.** An Agent can also reach them through an existing `run_command` plus a plugin-declared CLI that connects to the running host. Prefer that route for existing command capabilities; do not add a duplicate Agent tool just to simplify arguments.
 
-<!-- user:“实现这个插件，也正好实验我们的新插件架构”+(网络插件验证后的后台审批、导航及自绘面板合同)。 -->
+<!-- 说明：(网络插件验证后的后台审批、导航及自绘面板合同)。 -->
 
 Operations may declare `permission: "ask_user"` and an `impact` description, or `permission: "hard_block"`. The host checks its shared permission service before importing/executing the handler. Missing permission services fail closed for protected operations. Existing explicit host authorization remains effective. Unspecified permission retains legacy `auto_allow` behavior; system network modifications must explicitly declare protection.
 
@@ -574,3 +574,4 @@ The definition of done is the loop above passing, not the files looking right.
 - Do not claim a capability works until you have exercised it once through the host, after a reload or restart.
 - Report what you did not build: if the request implies a capability you left out, say so — the missing part is a deliverable, not a footnote.
 - If the request needs something the host does not offer, say what is missing instead of faking it.
+- After installing or updating a plugin, restart the app before judging the result; the running backend keeps the old modules.

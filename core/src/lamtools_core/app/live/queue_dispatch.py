@@ -1,7 +1,7 @@
 """Dispatch of queued input and goal continuations after a turn."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import uuid
 from typing import Any
@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..event_store import AppEventInput
 from ..live_member import PreparedLiveInput
 from ..queue_state import (
+    effective_thread_status,
     input_items_text,
     next_dispatchable_queue_item,
     queue_delete_payload,
@@ -47,7 +48,8 @@ def _goal_reminder(active_goal: dict[str, Any] | None) -> str:
     if not isinstance(active_goal, dict):
         return ""
     objective = str(active_goal.get("objective") or "").strip()
-    return goal_continuation_text(objective) if objective else ""
+    criteria = active_goal.get("completion_criteria") or []
+    return goal_continuation_text(objective, criteria) if objective else ""
 
 
 @complete_turn_handoff
@@ -58,6 +60,7 @@ async def _dispatch_next_queue_item(
     work_root: str,
     completed_turn_id: str,
     active_goal: dict[str, Any] | None = None,
+    only_after_completion: bool = False,
 ) -> None:
     from .events import _app_event_input, _append_app_event
     from .runtime_tasks import _mirror_turn_started, _start_runtime_task
@@ -67,13 +70,17 @@ async def _dispatch_next_queue_item(
         params={"thread_id": thread_id},
     )
     live_permission_snapshot = live_permissions["runtime_snapshot"]
-    context.host.runtime_task_registry.release_run(thread_id, run_id=completed_turn_id)
+    if completed_turn_id:
+        context.host.runtime_task_registry.release_run(thread_id, run_id=completed_turn_id)
     claimed_turn_id = ""
 
     async def write(db: AsyncSession):
         nonlocal claimed_turn_id
-        snapshot = await context.persistence.load(db, thread_id)
-        # user:“界面上的引导队列里面，还是有一条”+(自动目标提醒不占用户队列，旧提醒一并作废)。
+        # 说明：(派发只读回合与队列元数据，长对话无需扫描完整消息记录)。
+        snapshot = await context.persistence.load_metadata(db, thread_id)
+        if only_after_completion and effective_thread_status(snapshot) != "completed":
+            return [], None
+        # 说明：(自动目标提醒不占用户队列，旧提醒一并作废)。
         cleanup_events = []
         for item in snapshot.get("queue") or []:
             if isinstance(item, dict) and item.get("goal_continuation"):
@@ -86,13 +93,17 @@ async def _dispatch_next_queue_item(
                         ),
                     ))
         if cleanup_events:
-            snapshot = await context.persistence.load(db, thread_id)
+            snapshot = await context.persistence.load_metadata(db, thread_id)
         current_goal = active_goal
         manager = context.host.goal_manager
         if manager is not None and isinstance(current_goal, dict):
             goal = await manager.get(str(current_goal.get("id") or ""))
             current_goal = (
-                {"id": goal.id, "objective": goal.objective}
+                {
+                    "id": goal.id,
+                    "objective": goal.objective,
+                    "completion_criteria": list(goal.completion_criteria),
+                }
                 if goal is not None and goal.status == "active" and goal.thread_id == thread_id
                 else None
             )
@@ -145,7 +156,7 @@ async def _dispatch_next_queue_item(
                 visible_text=input_items_text(visible_input),
                 runtime_text=input_items_text(runtime_input),
                 work_root=queued_work_root,
-                # user:“是否会把附件带上”+(出队时恢复附件 ID，交给统一路径解析)。
+                # 说明：(出队时恢复附件 ID，交给统一路径解析)。
                 runtime_extras={"attachment_ids": [str(i.get("attachment_id") or i.get("attachmentId") or i.get("id")) for i in runtime_input if i.get("type") == "attachment"]},
             )
             materialized = await context.host.member_hooks.materialize_turn(
@@ -190,8 +201,7 @@ async def _dispatch_next_queue_item(
                 "thread_id": thread_id,
                 "turn_id": turn_id,
                 "user_message_id": user_item_id,
-                # user:“不是合并成一条消息，是都追加进去，但不是同一条消息”
-                # +排队消息照常作为本回合输入；目标提醒作为单独一条消息追加。
+                # 说明：排队消息照常作为本回合输入；目标提醒作为单独一条消息追加。
                 **(
                     {"goal_id": str(current_goal.get("id") or "")}
                     if isinstance(current_goal, dict) and current_goal.get("id")

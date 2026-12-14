@@ -24,7 +24,7 @@ def register_durable_operations(
     arrange_manager: ArrangeManager,
     wake_runner: Callable[[], Any] | None = None,
     cancel_running: Callable[[str], Any] | None = None,
-    # user:“运行中任务暂停误变取消”+(暂停只能停执行、不能改库；
+    # 说明：(暂停只能停执行、不能改库；
     # 与 cancel_running 分开，避免再出现「点暂停落成取消」)。
     interrupt_running: Callable[[str], Any] | None = None,
     wake_observers: Callable[[], Any] | None = None,
@@ -64,8 +64,11 @@ def register_durable_operations(
     async def goal_get(request: OperationRequest) -> OperationResult:
         goal = await goal_manager.get(_goal_id(request.payload))
         if goal is None:
-            # user:“继续，把 2 阶段都做完”+(公开 SDK 需要区分缺失与存储失败，不能按错误文案猜测)。
+            # 说明：(公开 SDK 需要区分缺失与存储失败，不能按错误文案猜测)。
             return OperationResult(request.name, status="error", payload={"code": "not-found", "error": "Goal not found"})
+        denied = _goal_scope_denied(request, goal)
+        if denied is not None:
+            return denied
         return OperationResult(name=request.name, payload={"goal": goal.to_dict()})
 
     async def goal_list(request: OperationRequest) -> OperationResult:
@@ -84,6 +87,12 @@ def register_durable_operations(
 
     async def goal_update(request: OperationRequest) -> OperationResult:
         payload = request.payload
+        # 说明：(模型拿到的 goal_id 可能属于别的会话，写之前先核对归属)。
+        existing = await goal_manager.get(_goal_id(payload))
+        if existing is not None:
+            denied = _goal_scope_denied(request, existing)
+            if denied is not None:
+                return denied
         try:
             goal = await goal_manager.update(
                 _goal_id(payload),
@@ -159,7 +168,7 @@ def register_durable_operations(
     async def arrange_get(request: OperationRequest) -> OperationResult:
         job = await arrange_manager.get(_job_id(request.payload))
         if job is None:
-            # user:“继续，把 2 阶段都做完”+(计划读侧用错误码表示缺失，不能吞掉持久层错误)。
+            # 说明：(计划读侧用错误码表示缺失，不能吞掉持久层错误)。
             return OperationResult(request.name, status="error", payload={"code": "not-found", "error": "Arrange job not found"})
         return OperationResult(name=request.name, payload={"job": job_payload(job)})
 
@@ -185,7 +194,7 @@ def register_durable_operations(
             if current is None:
                 raise LookupError(f"Arrange job not found: {job_id}")
             if current.status == "running" and status in {"paused", "cancelled"}:
-                # user:“运行中任务暂停误变取消”+(顺序必须是「先原子落库目标状态，
+                # 说明：(顺序必须是「先原子落库目标状态，
                 # 再停执行」。反过来就会像旧实现那样把 paused 写成 cancelled，
                 # 而且旧执行还有机会回写结果)。
                 job = await arrange_manager.request_interrupt(
@@ -225,7 +234,7 @@ def register_durable_operations(
         return await arrange_status(request, "cancelled")
 
     async def arrange_health(request: OperationRequest) -> OperationResult:
-        # user:“后台调度器异常自愈及健康检查”+(必须能读到循环存活、容量、
+        # 说明：(必须能读到循环存活、容量、
         # 在跑数、队列深度与最近错误，而不是只看 HTTP 是否返回 200)。
         if arrange_health is None:
             return _error(request, "Arrange health is not available on this host")
@@ -247,7 +256,7 @@ def register_durable_operations(
         return OperationResult(name=request.name, payload=payload)
 
     async def observer_rearm_op(request: OperationRequest) -> OperationResult:
-        # user:“Observer 正常退出与失败重启策略”+(正常退出是终态，
+        # 说明：(正常退出是终态，
         # 只有人显式 rearm 才会重新拉起)。
         if observer_rearm is None:
             return _error(request, "Observer rearm is not available on this host")
@@ -342,7 +351,7 @@ def register_durable_operations(
                 session_strategy=session_strategy,
                 model_id=model_id,
             )
-        except (LookupError, TypeError, ValueError) as exc:
+        except (LookupError, RuntimeError, TypeError, ValueError) as exc:
             return _error(request, exc)
         return OperationResult(name=request.name, payload={"job": job_payload(job)})
 
@@ -371,6 +380,18 @@ def register_durable_operations(
 
 def _thread_id(payload: dict[str, Any]) -> str:
     return str(payload.get("thread_id") or payload.get("threadId") or payload.get("session_id") or "").strip()
+
+
+def _goal_scope_denied(request: OperationRequest, goal: Any) -> OperationResult | None:
+    """Reject goal writes aimed at another session when the caller names one."""
+    session_id = str(request.metadata.get("session_id") or "").strip()
+    if not session_id or str(getattr(goal, "thread_id", "") or "") == session_id:
+        return None
+    return OperationResult(
+        request.name,
+        status="error",
+        payload={"code": "forbidden", "error": "Goal belongs to a different thread"},
+    )
 
 
 def _goal_id(payload: dict[str, Any]) -> str:

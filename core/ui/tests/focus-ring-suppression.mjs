@@ -1,4 +1,4 @@
-// user:“我说取消掉”“统一关闭掉”+(可编辑区域获得焦点时不能出现系统画的黑色焦点框：主聊天、分屏辅助会话和普通可编辑区域统一不显示焦点框)。
+// 说明：“统一关闭掉”+(可编辑区域获得焦点时不能出现系统画的黑色焦点框：主聊天、分屏辅助会话和普通可编辑区域统一不显示焦点框)。
 import { createServer } from 'vite'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'

@@ -1,5 +1,5 @@
 <template>
-  <!-- user:“一次性处理干净 不要留尾巴”+(信任可查看和撤销，不留下不可管理的授权)。 -->
+  <!-- 说明：(信任可查看和撤销，不留下不可管理的授权)。 -->
   <section class="permission-section" aria-label="已信任操作">
     <div class="permission-section-heading"><h2>{{ t('已信任操作') }}</h2></div>
     <p>{{ t('每次信任将完全相同操作的等级降低一级，最低为 1 级。撤销后恢复默认等级。') }}</p>

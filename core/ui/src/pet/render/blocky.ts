@@ -75,7 +75,7 @@ export function boxFaceUvs(box: SkinBox, textureWidth = 64, textureHeight = 64):
   return {
     order: ['right', 'left', 'top', 'bottom', 'front', 'back'],
     rects: [
-      // user:"你没有发现你的面向方向左右搞反了吗"+
+      // 说明：
       // (方块的 +X 是角色左侧：骨架把右臂放在 -X、左臂放在 +X。展开图的
       //  "左/右"是角色自身的左右，必须对应到 -X/+X，否则侧脸与皮肤左右镜像。)
       toRect(x + d + w, y + d, d, h), // +X：角色左侧
@@ -133,7 +133,7 @@ const TAU = Math.PI * 2
  * 因此换皮肤、换模型宽度都不影响动作表现。
  */
 export function blockyPose(actionId: string, elapsedMs: number): BlockyPose {
-  // user:"同时不要给走路动画开倍速，我从来没有说过有这一项吧"+
+  // 说明：
   // (动作按固定节奏播放，不按移动速度倍速；设计没写的东西不加。)
   const t = elapsedMs / 1000
   const phase = t * 2 * TAU
@@ -185,8 +185,8 @@ export function blockyPose(actionId: string, elapsedMs: number): BlockyPose {
         bob: -0.3,
       })
     case 'question':
-      // user:"或者你加一个疑问动作"+
-      // user:"提问的时候，手和脑袋叠到一块儿了，把手往外打开一点"+
+      // 说明：
+      // 说明：
       // (举手 + 歪头 + 轻微起伏；手臂向外摆开，手不贴脸。)
       return pose({
         armLeft: [0.15, 0, -0.12],
@@ -197,7 +197,7 @@ export function blockyPose(actionId: string, elapsedMs: number): BlockyPose {
         bob: 0.2 + Math.sin(t * 2.2) * 0.25,
       })
     case 'rest': {
-      // user:"而且休息的时候为什么没有腿"+
+      // 说明：
       // (原来腿绕 +X 转 90°，是往身后折的，正面/侧面都被身体挡住；改成
       //  向前伸并略微外分，身体坐到低处，正面能看见两条腿。)
       const breath = Math.sin(t * 1.4) * 0.12

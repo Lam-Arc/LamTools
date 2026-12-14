@@ -1,224 +1,166 @@
 <script setup>
-// user:“你应当设计的是一个高级、简洁、现代的网络工具界面，不用管跟 sunday 是否适配”+(使用独立深色视觉和简洁导航，不继承宿主面板布局)。
+// 说明：(独立、克制的网络控制台：数据行优先，不做卡片堆)。
+// 说明：(凡是有默认值的地方都直接写出来)。
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
+  Gauge,
   Network,
   Home,
-  Zap,
-  Globe,
   Download,
   Activity,
   Settings2,
-  ArrowLeftRight,
-  ShieldCheck,
-  SlidersHorizontal,
   RefreshCw,
   X,
-  ChevronRight,
 } from "lucide-vue-next";
-import { useNetwork } from "./session.mjs";
+import { useNetwork, bytes } from "./session.mjs";
 import HomeView from "./HomeView.vue";
-import DashboardView from "./DashboardView.vue";
-import ProxyView from "./ProxyView.vue";
 import TransferView from "./TransferView.vue";
+import InterconnectView from "./InterconnectView.vue";
 import DiagnoseView from "./DiagnoseView.vue";
-import NetworkSettings from "./NetworkSettings.vue";
-import ConnectionsView from "./ConnectionsView.vue";
-import SecurityView from "./SecurityView.vue";
-import AdvancedView from "./AdvancedView.vue";
+import SettingsView from "./SettingsView.vue";
 const props = defineProps({ context: { type: Object, required: true } });
 const s = useNetwork(props.context),
   report = ref(null);
 const items = [
-  {
-    id: "home",
-    title: "首页",
-    hint: "实时数据与常用操作",
-    icon: Home,
-    component: HomeView,
-  },
-  {
-    id: "overview",
-    title: "加速",
-    hint: "本机加速开关与运行状态",
-    icon: Zap,
-    component: DashboardView,
-  },
-  {
-    id: "proxy",
-    title: "代理",
-    hint: "订阅、节点与连接方式",
-    icon: Globe,
-    component: ProxyView,
-  },
-  {
-    id: "transfer",
-    title: "下载",
-    hint: "文件下载与任务",
-    icon: Download,
-    component: TransferView,
-  },
-  {
-    id: "diagnose",
-    title: "检测",
-    hint: "检查网站连接",
-    icon: Activity,
-    component: DiagnoseView,
-  },
-  {
-    id: "network",
-    title: "网络",
-    hint: "接口与 DNS",
-    icon: Settings2,
-    component: NetworkSettings,
-  },
-  {
-    id: "traffic",
-    title: "连接",
-    hint: "应用与端口",
-    icon: ArrowLeftRight,
-    component: ConnectionsView,
-  },
-  {
-    id: "security",
-    title: "防护",
-    hint: "应用联网与恢复",
-    icon: ShieldCheck,
-    component: SecurityView,
-  },
-  {
-    id: "advanced",
-    title: "更多",
-    hint: "定时检测与记录",
-    icon: SlidersHorizontal,
-    component: AdvancedView,
-  },
+  { id: "overview", title: "概览", icon: Home, component: HomeView },
+  { id: "transfer", title: "下载", icon: Download, component: TransferView },
+  { id: "devices", title: "互联", icon: Network, component: InterconnectView },
+  { id: "diagnose", title: "诊断", icon: Activity, component: DiagnoseView },
 ];
-// user:“左侧入口就保留3个就行 加速 代理 下载”+(其余页面保留内部入口，不再占用左侧导航)。
-const navItems = items.filter((item) =>
-  ["home", "overview", "proxy", "transfer"].includes(item.id),
-);
-// user:“右侧栏…三行 3 个胶囊…易交互”+(胶囊点下载/代理时直接落到对应页；页面已打开时用事件切页)。
-const PAGE_STORAGE = "network-exploration:page";
+const settingsItem = { id: "settings", title: "设置", icon: Settings2, component: SettingsView };
+const navItems = items;
+const SECTIONS = [
+  { id: "acceleration", title: "加速" },
+  { id: "proxy", title: "代理与线路" },
+  { id: "network", title: "网络与 DNS" },
+  { id: "connections", title: "连接" },
+  { id: "security", title: "防护" },
+  { id: "advanced", title: "高级与记录" },
+];
+const PAGE_STORAGE = "easynet:page";
+const section = ref("acceleration");
+const SECTION_ALIASES = {
+  proxy: "proxy",
+  acceleration: "acceleration",
+  network: "network",
+  connections: "connections",
+  traffic: "connections",
+  security: "security",
+  advanced: "advanced",
+  settings: "acceleration",
+};
 function requestedPage() {
   try {
     const value = sessionStorage.getItem(PAGE_STORAGE);
     sessionStorage.removeItem(PAGE_STORAGE);
-    return items.some((item) => item.id === value) ? value : "home";
+    if (!value) return "overview";
+    if (value === "home") return "overview";
+    if (SECTION_ALIASES[value]) {
+      section.value = SECTION_ALIASES[value];
+      return "settings";
+    }
+    return items.some((item) => item.id === value) ? value : "overview";
   } catch {
-    return "home";
+    return "overview";
   }
 }
 const page = ref(requestedPage());
-function quickPage(event) {
-  const id = event.detail?.page;
-  if (items.some((item) => item.id === id)) {
-    show(id);
-    try {
-      sessionStorage.removeItem(PAGE_STORAGE);
-    } catch {
-      // 页面没有 sessionStorage 时仍按事件切换。
-    }
-  }
+function target(id) {
+  if (items.some((item) => item.id === id)) return { page: id };
+  if (id === "home") return { page: "overview" };
+  if (SECTION_ALIASES[id]) return { page: "settings", section: SECTION_ALIASES[id] };
+  return { page: "overview" };
 }
-onMounted(() =>
-  window.addEventListener("sunday:network-plugin-page", quickPage),
-);
-onBeforeUnmount(() =>
-  window.removeEventListener("sunday:network-plugin-page", quickPage),
-);
-const current = computed(() => items.find((item) => item.id === page.value));
 function show(id) {
-  page.value = id;
+  const next = target(id);
+  page.value = next.page;
+  if (next.section) section.value = next.section;
   s.notice = "";
   s.error = "";
 }
+function openSettings(id) {
+  page.value = "settings";
+  if (id) section.value = SECTION_ALIASES[id] || id;
+}
+function quickPage(event) {
+  const id = event.detail?.page;
+  if (typeof id === "string" && id) show(id);
+}
+const current = computed(() =>
+  page.value === "settings" ? settingsItem : items.find((item) => item.id === page.value) || items[0],
+);
 function diagnostic(value) {
   report.value = value;
   page.value = "diagnose";
 }
+// 说明：(顶栏只放会变的三个数，累计与口径留在概览里说明)。
+const liveDown = computed(() => Number(s.state?.traffic?.download || 0));
+const liveUp = computed(() => Number(s.state?.traffic?.upload || 0));
+const liveDelay = computed(() => {
+  const node = s.proxy?.proxies?.[s.proxy?.proxies?.Auto?.now] || null;
+  return Number(node?.history?.at(-1)?.delay || 0);
+});
+onMounted(() => window.addEventListener("sunday:network-plugin-page", quickPage));
+onBeforeUnmount(() => window.removeEventListener("sunday:network-plugin-page", quickPage));
 </script>
 <template>
-  <div class="nx-app" :aria-busy="Boolean(s.busy)">
-    <aside class="nx-sidebar">
-      <div class="nx-brand" title="Network Exploration">
-        <Network :size="25" :stroke-width="1.7" /><span>Network</span>
-      </div>
+  <div class="nx-app nx2" :aria-busy="Boolean(s.busy)">
+    <aside class="nx2-rail">
+      <div class="nx2-brand" title="EasyNet"><Gauge :size="19" :stroke-width="1.8" /><span>EasyNet</span></div>
       <nav aria-label="网络工具">
-        <template v-for="item in navItems" :key="item.id">
-          <button
-            class="nx-nav-item"
-            :class="{ 'is-active': page === item.id }"
-            :data-page="item.id"
-            :aria-current="page === item.id ? 'page' : undefined"
-            :title="item.hint"
-            @click="show(item.id)"
-          >
-            <component
-              :is="item.icon"
-              :size="20"
-              :stroke-width="1.65"
-            /><span>{{ item.title }}</span>
-          </button></template
+        <button
+          v-for="item in navItems"
+          :key="item.id"
+          class="nx2-rail-item"
+          :class="{ 'is-active': page === item.id }"
+          :data-page="item.id"
+          :aria-current="page === item.id ? 'page' : undefined"
+          :title="item.title"
+          @click="show(item.id)"
         >
+          <component :is="item.icon" :size="18" :stroke-width="1.7" /><span>{{ item.title }}</span>
+        </button>
       </nav>
-      <div class="nx-sidebar-foot">
-        <span
-          class="nx-live-dot"
-          :class="{ 'is-offline': Boolean(s.connectionError) || !s.state }"
-        /><span>{{
-          s.connectionError ? "离线" : s.state ? "监测中" : "连接中"
-        }}</span>
-      </div>
+      <button
+        class="nx2-rail-item nx2-rail-settings"
+        :class="{ 'is-active': page === 'settings' }"
+        data-settings
+        :aria-current="page === 'settings' ? 'page' : undefined"
+        title="设置"
+        @click="openSettings()"
+      >
+        <Settings2 :size="18" :stroke-width="1.7" /><span>设置</span>
+      </button>
     </aside>
-    <div class="nx-workspace">
-      <header class="nx-header">
-        <div>
-          <span class="nx-eyebrow">NETWORK CONSOLE</span>
-          <h1>{{ current.title }}</h1>
-          <p>{{ current.hint }}</p>
-        </div>
-        <div class="nx-header-actions">
-          <span v-if="s.busy" class="nx-working">正在处理…</span
-          ><span v-else-if="s.state && !s.connectionError" class="nx-live-label"
-            ><span class="nx-live-dot" />实时更新</span
-          ><button
-            class="nx-button nx-quiet nx-icon-button"
+
+    <div class="nx2-main">
+      <header class="nx2-top">
+        <h1>{{ current.title }}</h1>
+        <div class="nx2-top-live" aria-label="实时网络数据">
+          <span>↓ <b>{{ bytes(liveDown) }}/s</b></span>
+          <span>↑ <b>{{ bytes(liveUp) }}/s</b></span>
+          <span v-if="liveDelay">线路 <b>{{ liveDelay }} ms</b></span>
+          <button
+            class="nx2-icon"
             :disabled="Boolean(s.busy)"
             aria-label="刷新网络状态"
+            title="刷新"
             @click="s.refresh()"
           >
-            <RefreshCw :size="17" />
+            <RefreshCw :size="14" />
           </button>
         </div>
       </header>
-      <div
-        v-if="s.connectionError"
-        class="nx-notice nx-notice--error"
-        role="alert"
-      >
-        <span>暂时无法连接网络服务，请稍后重试。</span
-        ><button class="nx-button nx-quiet" @click="s.refresh()">重试</button>
-      </div>
-      <div
-        v-if="s.error || s.notice"
-        class="nx-notice"
-        :class="{ 'nx-notice--error': s.error }"
-        :role="s.error ? 'alert' : 'status'"
-      >
-        <span>{{ s.error || s.notice }}</span
-        ><button
-          class="nx-button nx-quiet nx-icon-button"
-          aria-label="关闭提示"
-          @click="
-            s.error = '';
-            s.notice = '';
-          "
-        >
-          <X :size="14" />
-        </button>
-      </div>
-      <main class="nx-content ne-content">
+
+      <p v-if="s.connectionError" class="nx2-banner nx2-banner--error" role="alert">
+        与服务断开，正在重试。<button class="nx2-link" @click="s.refresh()">立即重试</button>
+      </p>
+      <p v-else-if="s.error || s.notice" class="nx2-banner" :class="{ 'nx2-banner--error': s.error }" :role="s.error ? 'alert' : 'status'">
+        {{ s.error || s.notice }}
+        <button class="nx2-icon" aria-label="关闭提示" @click="(s.error = ''), (s.notice = '')"><X :size="13" /></button>
+      </p>
+
+      <main class="nx2-body">
         <Transition name="nx-page">
           <component
             :is="current.component"
@@ -226,23 +168,16 @@ function diagnostic(value) {
             :key="page"
             :session="s"
             :report="report"
+            :section="section"
+            :sections="SECTIONS"
             @navigate="show"
             @diagnostic="diagnostic"
+            @settings="openSettings"
+            @section="section = $event"
           />
-          <div v-else key="loading" class="nx-loading" aria-live="polite">
-            <div class="nx-skeleton nx-loading-banner" />
-            <div class="nx-loading-grid">
-              <div class="nx-skeleton nx-loading-chart" />
-              <div class="nx-skeleton nx-loading-chart" />
-            </div>
+          <div v-else class="nx2-loading" aria-live="polite">
             <p>正在读取网络状态…</p>
-            <button
-              v-if="s.connectionError"
-              class="nx-button nx-secondary"
-              @click="s.refresh()"
-            >
-              重新连接
-            </button>
+            <button v-if="s.connectionError" class="nx2-link" @click="s.refresh()">重新连接</button>
           </div>
         </Transition>
       </main>

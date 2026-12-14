@@ -8,7 +8,7 @@ import { pluginAssetUrl } from './assets'
 export type { PluginRpc }
 
 /**
- * user:“九个区域统一挂载”+插件 UI 声明全进程一份：样式/脚本注入、区域
+ * 说明：插件 UI 声明全进程一份：样式/脚本注入、区域
  * 块渲染、replace 判定都读这里；宿主容器用它决定默认内容是否让位。
  */
 
@@ -71,7 +71,7 @@ const state = reactive<PluginContributionState>({
   pages: [],
 })
 
-// user:“支持一下”+(分屏只读取后端目录中的页面，不执行存储标签内自带的地址)。
+// 说明：(分屏只读取后端目录中的页面，不执行存储标签内自带的地址)。
 export function setPluginPageEntries(raw: unknown): void {
   state.pages = (Array.isArray(raw) ? raw : []).filter((entry): entry is PluginPageEntry => {
     if (!entry || typeof entry !== 'object') return false
@@ -88,9 +88,9 @@ let globalRpc: PluginRpc | null = null
 
 export function setContributionsRpc(rpc: PluginRpc | null): void {
   globalRpc = rpc ? consentRpc(rpc) : null
-  // user:“自绘 entry 要能调自己的操作”+把请求通道挂为全局桥，
+  // 说明：把请求通道挂为全局桥，
   // entry 脚本经 window.LamToolsPluginRPC 调插件自己的操作。
-  // user:“该修修”+(连接切换和退出时同步桥，插件不保留旧连接)。
+  // 说明：(连接切换和退出时同步桥，插件不保留旧连接)。
   if (typeof window !== 'undefined') {
     if (globalRpc) window.LamToolsPluginRPC = globalRpc
     else delete window.LamToolsPluginRPC
@@ -177,7 +177,7 @@ export function contributionsFor(region: string): PluginRegionContribution[] {
     .sort((a, b) => a.order - b.order || a.plugin.localeCompare(b.plugin))
 }
 
-/** user:“replace 语义”+同区域有接管者时宿主隐藏默认内容，只留插件的。 */
+/** 说明：同区域有接管者时宿主隐藏默认内容，只留插件的。 */
 export function isRegionReplaced(region: string): boolean {
   return state.regions.some((item) => item.region === region && item.replace)
 }

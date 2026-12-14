@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
@@ -39,7 +40,7 @@ const decorations = new Map<string, HTMLSpanElement>()
 const content = computed(() => selected.value?.[action.value === 'ask' ? 'explain' : action.value] || '')
 const titles: Record<DisplayAction, string> = { explain: '解释', translate: '翻译', ask: '询问' }
 const visibleTitles = computed(() => auxiliary ? { explain: titles.explain, translate: titles.translate } : titles)
-// user:“询问、翻译、解释这些功能你也看情况重构”+(快速结果保留轻量预览，多轮讨论统一交给辅助对话，并带入已有问答)。
+// 说明：(快速结果保留轻量预览，多轮讨论统一交给辅助对话，并带入已有问答)。
 function continueInPane(mark = selected.value) {
   if (!mark || !auxiliary) return
   if (auxiliary.open({ anchor: mark.anchor, mark })) close()
@@ -196,6 +197,8 @@ function hit(event: MouseEvent): StudyMark | undefined {
   }
 }
 function click(event: MouseEvent) {
+  // 说明：(加载时按钮可能被移除，仍按原始事件路径识别弹层内点击)。
+  if (card.value && event.composedPath().includes(card.value)) return
   if ((event.target as Element)?.closest('.selection-card,[data-context-menu-panel],.study-mark-icon')) return
   if (window.getSelection()?.toString().trim()) return
   const mark = hit(event)
@@ -285,6 +288,8 @@ onMounted(() => {
   observer.observe(document.body, { subtree: true, childList: true, characterData: true })
 })
 onBeforeUnmount(() => {
+  // 说明：(卸载时取消未完成请求并忽略迟到结果)。
+  close()
   disposed = true; observer?.disconnect(); clearTimeout(timer); clearTimeout(hoverTimer)
   releaseSelectionMenu?.()
   document.removeEventListener('click', click); document.removeEventListener('mousemove', move); document.removeEventListener('pointermove', move as EventListener); document.removeEventListener('keydown', key); window.removeEventListener('resize', resize)
@@ -339,7 +344,7 @@ onBeforeUnmount(() => {
         </template>
         <MarkdownRenderer v-else-if="content" class="selection-assistant-markdown" :content="content" :mermaid="false" />
         <button v-else-if="!busy" class="btn btn--ghost" @click="invoke">{{ titles[action] }}</button>
-        <p v-if="busy" role="status">{{ t("正在回答…") }}</p><p v-if="error" class="study-error" role="alert">{{ error }}</p>
+        <p v-if="busy" role="status"><SundayStatus kind="loading">{{ t("正在回答…") }}</SundayStatus></p><p v-if="error" class="study-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
       </div>
       <form v-if="action === 'ask'" @submit.prevent="invoke">
         <textarea v-model="question" :aria-label="t('问题')" :placeholder="t('继续问…')" rows="2" maxlength="4000" :disabled="busy" @keydown.ctrl.enter.prevent="invoke" />

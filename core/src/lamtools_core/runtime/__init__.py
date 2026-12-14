@@ -1,6 +1,7 @@
 """Runtime protocol types and interfaces."""
 
 import asyncio
+import logging
 import uuid
 from collections.abc import Mapping
 from copy import deepcopy
@@ -59,6 +60,30 @@ class RuntimeState:
         return d
 
 
+def bind_original_turn_task(
+    state: RuntimeState, turn_id: str, user_message: str | None, *, continuing: bool,
+) -> None:
+    """Bind one original request to a logical turn, not to the conversation."""
+    metadata = state.metadata
+    if continuing and metadata.get("original_user_turn_id") == turn_id:
+        return
+    metadata.pop("original_user_message", None)
+    metadata["original_user_turn_id"] = turn_id
+    if not continuing and isinstance(user_message, str) and user_message:
+        metadata["original_user_message"] = user_message
+
+
+def original_turn_task(state: RuntimeState | None) -> str:
+    if state is None:
+        return ""
+    metadata = state.metadata or {}
+    turn_id = metadata.get("turn_id")
+    if not turn_id or metadata.get("original_user_turn_id") != turn_id:
+        # Old unbound checkpoints could contain the very first session task.
+        return ""
+    return str(metadata.get("original_user_message") or "")
+
+
 @dataclass
 class RuntimeToolStep:
     call: ToolCall
@@ -87,14 +112,21 @@ class RuntimeTurnInput:
     guidance_finalizer: Callable[[], list[Any] | None | Awaitable[list[Any] | None]] | None = field(default=None, repr=False, compare=False)
     guidance_acknowledger: Callable[[list[str]], Any] | None = field(default=None, repr=False, compare=False)
     # Closes guidance intake for this run, atomically, at every terminal exit.
-    # user:“引导遇上结束阶段：当前回合正常结束，引导转为一条新的用户消息”
-    # +(非正常收尾（等待输入/失败/暂停/取消）也要越过同一条结束边界：之后到达
+    # 说明：(非正常收尾（等待输入/失败/暂停/取消）也要越过同一条结束边界：之后到达
     #   的引导一律改走新回合，而不是先被登记表收下、再随任务退出悄悄丢掉)。
     guidance_sealer: Callable[[], Any] | None = field(default=None, repr=False, compare=False)
+    # 说明：(本回合一旦给出「无工具调用」的自然结束答复，这段运行就不再接收
+    # 引导：此刻仍在队列里的引导不并入本回合，由执行层投成下一回合。主回合开启；
+    # 子代理的补充消息保持原语义，故默认关闭)。
+    defer_tail_guidance: bool = False
     # Pulls the latest composer parameter group for the next kernel step.
     # The callable returns ``(generation, patch)`` or ``None`` when nothing
     # newer than the caller's applied generation exists.
     settings_source: Callable[[int], tuple[int, dict[str, Any]] | None] | None = field(
+        default=None, repr=False, compare=False
+    )
+    # 说明：(仅在当前运行收到引导时解析；发布事件和持久存储不放像素。)
+    guidance_attachments: Callable[[str, list[str]], Awaitable[list[dict[str, Any]] | None]] | None = field(
         default=None, repr=False, compare=False
     )
 
@@ -211,7 +243,7 @@ class InMemoryRuntimeStateStore:
         return deepcopy(self._history.get(session_id, [])[after_seq:])
 
     async def read_history_page(self, session_id: str, *, after_seq: int = 0, limit: int = 200) -> list[dict[str, Any]]:
-        # user:“上下文应当能够被精确召回”+(按原始消息序号分页读取，不应用压缩过滤，也不改写历史)。
+        # 说明：(按原始消息序号分页读取，不应用压缩过滤，也不改写历史)。
         if type(after_seq) is not int or after_seq < 0 or type(limit) is not int or not 1 <= limit <= 200:
             raise ValueError("Invalid history page bounds")
         result = []
@@ -236,7 +268,7 @@ class InMemoryRuntimeStateStore:
         if not messages:
             return
         existing = self._history.get(session_id, [])
-        # user:“去重构吧”+(与 SQLite 一样返回原始记录的稳定序号，压缩不再重编号)。
+        # 说明：(与 SQLite 一样返回原始记录的稳定序号，压缩不再重编号)。
         for index, msg in enumerate(messages, len(existing) + 1):
             msg.setdefault("metadata", {})["history_seq"] = index
             existing.append(deepcopy(msg))
@@ -245,8 +277,14 @@ class InMemoryRuntimeStateStore:
     async def replace_history(self, session_id: str, messages: list[dict[str, Any]]) -> None:
         self._history[session_id] = [deepcopy(msg) for msg in messages]
 
+    async def save_approval_checkpoint(
+        self, state: RuntimeState, messages: list[dict[str, Any]],
+    ) -> None:
+        await self.append_history(state.session_id, messages)
+        self._states[state.session_id] = state
+
     async def save_compaction(self, state: RuntimeState, messages: list[dict[str, Any]]) -> None:
-        # user:“去重构吧”+(内存存储与 SQLite 使用相同的摘要和基线提交边界)。
+        # 说明：(内存存储与 SQLite 使用相同的摘要和基线提交边界)。
         await self.append_history(state.session_id, messages)
         await self.save(state)
 
@@ -298,7 +336,7 @@ def normalize_run_id(thread_id: str, run_id: str | None) -> str:
 @dataclass
 class _RuntimeTaskEntry:
     run_id: str
-    # user:“严格分离回合编号和执行编号，拒绝过期写入”+登记表要记住这次执行属于
+    # 说明：登记表要记住这次执行属于
     # 哪个逻辑回合；缺它就只能拿 run_id 猜回合，旧的暂停便会打到新执行上。
     turn_id: str = ""
     task: asyncio.Task[Any] | None = None
@@ -308,7 +346,7 @@ class _RuntimeTaskEntry:
     staged_guidance_ids: set[str] = field(default_factory=set)
     offered_guidance_ids: set[str] = field(default_factory=set)
     guidance_changed: asyncio.Event = field(default_factory=asyncio.Event)
-    # user:“模式、权限、思考强度在下一步生效（即时生效）”+(运行中的回合用一个
+    # 说明：(运行中的回合用一个
     # 最新值信箱接收输入参数组变化；它不是排队，后来的值直接覆盖前面的)。
     settings: dict[str, Any] = field(default_factory=dict)
     settings_generation: int = 0
@@ -320,7 +358,7 @@ class RuntimeTaskRegistry:
 
     def __init__(self, *, background_process_registry: BackgroundProcessRegistry | None = None) -> None:
         self._entries: dict[str, _RuntimeTaskEntry] = {}
-        # user:“修 问题严重的话 就重新设计”+(执行代次保留到任务退出之后，迟到的控制收尾不能作用于新执行)。
+        # 说明：(执行代次保留到任务退出之后，迟到的控制收尾不能作用于新执行)。
         self._control_generations: dict[str, int] = {}
         self._cancel_events: dict[str, asyncio.Event] = {}
         # Pause requests are their own signal: a pause keeps the run resumable
@@ -378,7 +416,7 @@ class RuntimeTaskRegistry:
             return False
         if run_id is not None and normalize_run_id(thread_id, entry.run_id) != normalize_run_id(thread_id, run_id):
             return False
-        # user:“只有一个控制服务能决定暂停”+请求点名的回合必须就是这条执行的回合；
+        # 说明：请求点名的回合必须就是这条执行的回合；
         # 对不上（含登记表还没记下回合）就不发信号、不取消，旧回合的暂停到此为止。
         if turn_id is not None and str(turn_id or "").strip():
             wanted = str(turn_id or "").strip()
@@ -403,7 +441,7 @@ class RuntimeTaskRegistry:
         self._drop_done_entry(thread_id)
         entry = self._entries.get(thread_id)
         if entry is not None:
-            # user:“修 问题严重的话 就重新设计”+(失败的所有权申请不能修改当前执行的身份)。
+            # 说明：(失败的所有权申请不能修改当前执行的身份)。
             if entry.run_id != run_id:
                 return False
             if entry.turn_id == "" and turn_id:
@@ -463,6 +501,14 @@ class RuntimeTaskRegistry:
         entry.task = task
 
         def _cleanup(done_task: asyncio.Task[Any]) -> None:
+            # 说明：(即使运行认领已提前释放，登记表仍负责取回后台失败结果并记录完整原因)。
+            if not done_task.cancelled():
+                error = done_task.exception()
+                if error is not None:
+                    logging.getLogger(__name__).error(
+                        "Runtime task failed thread=%s run=%s: %s", thread_id, run_id, error,
+                        exc_info=(type(error), error, error.__traceback__),
+                    )
             current = self._entries.get(thread_id)
             if current is not None and current.run_id == run_id and current.task is done_task:
                 self._entries.pop(thread_id, None)
@@ -691,7 +737,7 @@ class RuntimeTaskRegistry:
     ) -> bool:
         """Publish a latest-wins composer settings patch to the active run.
 
-        user:“模式、权限、思考强度在下一步生效（即时生效）”+(同一个会话只保留
+        说明：(同一个会话只保留
         最新一组参数，内核在下一步边界取走；回合结束后补丁自然消失，持久化由
         会话 metadata 负责)。
         """
@@ -767,8 +813,7 @@ class RuntimeTaskRegistry:
     def seal_guidance(self, thread_id: str, *, run_id: str) -> bool:
         """Close guidance intake for this run; later input becomes the next turn.
 
-        user:“引导遇上结束阶段：当前回合正常结束，引导转为一条新的用户消息”
-        +(回合一旦越过结束边界就不再接收引导。封口是一次同步的原子状态转换：
+        说明：(回合一旦越过结束边界就不再接收引导。封口是一次同步的原子状态转换：
           它之后的 accept_guidance 一律返回 "closed"，调用方据此把这段文字交给
           普通发送链路开新回合，而不是写一条永远不会被模型读到的 turn/steered)。
         """

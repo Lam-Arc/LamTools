@@ -46,6 +46,15 @@ def build_update_operation_catalog() -> OperationCatalog:
 
     async def update_download(request: OperationRequest) -> OperationResult:
         del request  # no payload: the host decides what may be downloaded
+        # 说明：(已经有一条下载在跑：
+        # 直接把它的进度交回去，不再重新读一遍清单——那一步要走网络，慢的时候会把“继承
+        # 进度”变成一次新的等待，清单暂时取不到时还会把正在跑的下载报成失败。)
+        running = await asyncio.to_thread(progress_snapshot)
+        if running.get("state") == "downloading":
+            return OperationResult(
+                name="update.download",
+                payload={"ok": True, **running, "message": _download_message(running)},
+            )
         checked: dict[str, Any] = await asyncio.to_thread(check_update)
         if checked.get("status") != "update_available":
             return OperationResult(
@@ -60,10 +69,18 @@ def build_update_operation_catalog() -> OperationCatalog:
             )
         # Returns immediately: a 90 MB download must not hold the request open.
         # The caller polls update.status for progress.
-        snapshot = await asyncio.to_thread(
-            start_download, str(checked.get("api_download_url") or checked.get("download_url") or ""), digest,
-            str(checked.get("file_name") or ""), str(checked.get("download_url") or "") if checked.get("api_download_url") else ""
-        )
+        # 说明：(公开安装包地址优先，避免匿名资产 API 返回元数据；保留 API 作为备用。)
+        download_url = str(checked.get("download_url") or "")
+        api_url = str(checked.get("api_download_url") or "")
+        size = checked.get("size")
+        options = {"expected_size": size} if isinstance(size, int) and not isinstance(size, bool) and size else {}
+        try:
+            snapshot = await asyncio.to_thread(
+                start_download, download_url or api_url, digest,
+                str(checked.get("file_name") or ""), api_url if download_url else "", **options,
+            )
+        except UpdateInstallError as exc:
+            return OperationResult(name="update.download", payload={"ok": False, "error": str(exc)})
         return OperationResult(
             name="update.download",
             payload={
@@ -95,7 +112,7 @@ def build_update_operation_catalog() -> OperationCatalog:
     async def update_install(request: OperationRequest) -> OperationResult:
         del request  # no payload: the verified file is host-held state
         if is_prerelease_build() and not prerelease_update_allowed():
-            # user:“加”+(内部测试版只走 update-constant.ps1；应用内安装会把后端换成
+            # 说明：(内部测试版只走 update-constant.ps1；应用内安装会把后端换成
             # 另一套布局/字段，实测能直接让 constant 起不来。)
             return OperationResult(
                 name="update.install",
@@ -118,17 +135,23 @@ def build_update_operation_catalog() -> OperationCatalog:
     return catalog
 
 
+#: 出口名：只在真的走了 EasyNet 时说，直连不必解释。
+_ROUTE_LABELS = {"accelerator": "本机加速", "proxy": "EasyNet 代理"}
+
+
 def _download_message(snapshot: dict[str, Any]) -> str:
     """One line the UI can show verbatim, in the same shape both hosts use."""
     state = str(snapshot.get("state") or "idle")
+    route = _ROUTE_LABELS.get(str(snapshot.get("route") or ""))
+    suffix = f" · 走{route}" if route else ""
     received = int(snapshot.get("received") or 0)
     total = int(snapshot.get("total") or 0)
     megabytes = received / (1024 * 1024)
     if state == "downloading":
         if total > 0:
             percent = min(100, int(received * 100 / total))
-            return f"正在下载 {percent}%（{megabytes:.1f} MB / {total / (1024 * 1024):.1f} MB）"
-        return f"正在下载（{megabytes:.1f} MB）"
+            return f"正在下载 {percent}%（{megabytes:.1f} MB / {total / (1024 * 1024):.1f} MB）{suffix}"
+        return f"正在下载（{megabytes:.1f} MB）{suffix}"
     if state == "verified":
         return f"已下载并校验 {snapshot.get('name') or '安装包'}"
     if state == "cancelled":

@@ -1,4 +1,4 @@
-/* user:“专门对小屏或者说分屏状态做一下适配”+(资料、记忆、方案按当前页面宽度切换密度)。 */
+/* 说明：(资料、记忆、方案按当前页面宽度切换密度)。 */
 /* The shared surface recipe for the two library-shaped full-area views
    (资料库 and 记忆): toolbar, filter tabs, card grid, list rows, reader,
    editor, dialogs and buttons. Every rule is rooted at `.library-surface`,
@@ -6,7 +6,7 @@
    Both views render that class on their root element. The `.plan-*` names are
    the shared card/list recipe and are used verbatim by 记忆 too. */
 
-/* user:“合并去重，不仅是要把已知的重复去掉”+(同一份 .library-surface 规则原先连续写了两遍，
+/* 说明：(同一份 .library-surface 规则原先连续写了两遍，
    删除重复的一份；保留的这份是资料库与记忆共用的唯一入口配方)。 */
 .library-surface {
   display: flex;
@@ -15,29 +15,96 @@
   --text: var(--theme-main-text);
 }
 
+/* 说明：(资料库选中态共用灰阶边线和底色，内描边不占布局空间)。 */
+:is(.library-surface, .library-local-files, .fb-dialog) {
+  --library-neutral-ink: oklch(from var(--theme-main-text) l 0 0);
+  --library-selection-edge: color-mix(in srgb, var(--library-neutral-ink) 55%, transparent);
+  --library-selection-fill: color-mix(in srgb, var(--library-neutral-ink) var(--alpha-active), transparent);
+  --library-selection-width: 1.5px;
+  --focus-ring-color: var(--library-selection-edge);
+}
+
+/* Keep semantic accents in one palette so Library chrome can be recolored independently. */
+:is(.library-surface, .library-local-files) {
+  --blue: var(--library-neutral-ink);
+  --green: var(--library-neutral-ink);
+  --orange: var(--library-neutral-ink);
+  --purple: var(--library-neutral-ink);
+  --red: var(--library-neutral-ink);
+}
+
+:is(.library-surface, .library-local-files, .fb-dialog) :is(
+  .library-sections > [aria-selected='true'],
+  .library-view-toggle > button.active,
+  .filter-tabs > button.active,
+  .material-card--selected,
+  .wiki-rail-home.active,
+  .wiki-row.active,
+  .wiki-toc-item.active,
+  .lf-disk-root[aria-current='location'],
+  .lf-item:is(.selected, .active),
+  .lf-rail-item.active,
+  .lf-chip.active,
+  .lf-scope-btn.active,
+  .lf-view-switch > button.active,
+  .fb-tree-row.selected
+) {
+  background-color: var(--library-selection-fill);
+  box-shadow: inset 0 0 0 var(--library-selection-width) var(--library-selection-edge);
+  color: var(--theme-main-text);
+}
+
 /* 资料库顶部的三大项切换：和筛选页签同一套配方（同一处方两处用），
    只加一条分界线，把「最外层分区」和分区内部的页签分开。 */
 .library-surface .library-sections {
-  display: flex;
-  align-items: center;
+  /* 说明：(分区栏保留按钮高度，内容超过分屏时由资料库页面滚动)。 */
+  flex: 0 0 auto;
   flex-wrap: wrap;
-  gap: var(--space-1);
   margin-bottom: var(--space-4);
   padding-bottom: var(--space-2);
   border-bottom: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
 }
-.library-surface .library-sections button {
-  padding: 4px var(--space-3);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: color-mix(in srgb, var(--text) 65%, transparent);
-  font-size: 12.5px;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+
+/* 说明：(桌面分类和子页沿同一行排，只有宽度不够时才换行)。 */
+.library-home--mobile > .library-navigation { display: contents; }
+.library-home:not(.library-home--mobile) > .library-navigation {
+  container: library-navigation / inline-size;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--theme-main-border);
 }
-.library-surface .library-sections button:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
-.library-surface .library-sections button.active { background: color-mix(in srgb, var(--text) var(--alpha-active), transparent); color: var(--text); font-weight: 600; }
+.library-home:not(.library-home--mobile) .library-navigation > .library-sections {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  flex-wrap: wrap;
+}
+.library-home:not(.library-home--mobile) .library-navigation > .library-subsections {
+  border-inline-start: 1px solid var(--theme-main-border);
+  padding-inline-start: var(--space-3);
+}
+@container library-navigation (max-width: 300px) {
+  .library-home:not(.library-home--mobile) .library-navigation > .library-subsections {
+    flex-basis: 100%;
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
+}
+.library-surface .library-categories > button {
+  min-height: var(--interaction-height);
+  font-size: 14px;
+  font-weight: 650;
+}
+
 /* ── 资料区的资料库版式（对标 ChatGPT 资料库）：大标题 + 右侧整条工具 ── */
 .library-surface .materials-head {
   display: flex;
@@ -63,6 +130,11 @@
 }
 .library-surface .materials-search { flex: 1 1 240px; max-width: 360px; }
 .library-surface .materials-new { flex: 0 0 auto; }
+/* 项目筛选：库默认看全部项目；项目只是文件的归属。 */
+.library-surface .materials-project-filter {
+  flex: 0 0 auto;
+  width: 140px;
+}
 /* 一句占用实话：安静一行，不是警报。 */
 .library-surface .materials-usage {
   margin: 0 0 var(--space-4);
@@ -98,10 +170,9 @@
   border-color: color-mix(in srgb, var(--text) 24%, transparent);
   box-shadow: var(--shadow-sm);
 }
-.library-surface .material-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.library-surface .material-card--selected { border-color: color-mix(in srgb, var(--blue) 60%, transparent); }
+.library-surface .material-card:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 
-/* user:“支持鼠标拖动、触屏滑动连续选中多个条目”+(卡片与行在触屏上竖向仍可滚动，
+/* 说明：(卡片与行在触屏上竖向仍可滚动，
    横向滑动留给拖选；拖动期间全局禁掉文字选择与长按菜单，免得拖出一手蓝底。) */
 .library-surface .material-card,
 .library-surface .library-row { touch-action: pan-y; -webkit-touch-callout: none; }
@@ -229,6 +300,19 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
   font-size: 11.5px;
   color: color-mix(in srgb, var(--text) 45%, transparent);
   font-variant-numeric: tabular-nums;
+}
+/* 归属标签：这张资料属于哪个项目；全局库里用来认路，不是第二套导航。 */
+.library-surface .material-project {
+  min-width: 0;
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
+  color: color-mix(in srgb, var(--text) 58%, transparent);
+  font-size: 11px;
 }
 .library-surface .material-star {
   display: inline-flex;
@@ -374,7 +458,6 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .library-surface .library-view-toggle button:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
-.library-surface .library-view-toggle button.active { background: color-mix(in srgb, var(--text) var(--alpha-active), transparent); color: var(--text); }
 /* ── 筛选页签 ── */
 .library-surface .filter-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-4); }
 .library-surface .filter-tabs button {
@@ -388,7 +471,7 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .library-surface .filter-tabs button:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
-.library-surface .filter-tabs button.active { background: color-mix(in srgb, var(--text) var(--alpha-active), transparent); color: var(--text); font-weight: 600; }
+.library-surface .filter-tabs button.active { font-weight: 600; }
 /* ── 方案网格 ── */
 .library-surface .plan-grid {
   display: grid;
@@ -414,19 +497,7 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
   border-color: color-mix(in srgb, var(--text) 24%, transparent);
   box-shadow: var(--shadow-sm);
 }
-.library-surface .plan-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-/* 卡片上半是一块「文档头」：一直铺到卡片边缘，和正文之间形成一段实色分层。 */
-.library-surface .plan-card-preview {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  min-height: 76px;
-  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
-  background: var(--theme-main-sunken-background, color-mix(in srgb, var(--text) 6%, transparent));
-  overflow: hidden;
-}
+.library-surface .plan-card:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 .library-surface .plan-card-summary {
   margin: 0;
   font-size: 12px;
@@ -436,12 +507,6 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
-}
-.library-surface .plan-card-glyph {
-  position: absolute;
-  right: var(--space-2);
-  bottom: 6px;
-  color: color-mix(in srgb, var(--text) 14%, transparent);
 }
 .library-surface .plan-card-title {
   margin: 0;
@@ -485,7 +550,7 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
 }
 .library-surface .plan-card:hover .card-menu-btn, .library-surface .material-card:hover .card-menu-btn, .library-surface .library-row:hover .card-menu-btn, .library-surface .folder-card:hover .card-menu-btn, .library-surface .card-menu-btn:focus-visible { opacity: 1; }
 .library-surface .card-menu-btn:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
-.library-surface .card-menu-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.library-surface .card-menu-btn:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
 /* ── 方案列表（行） ── */
 .library-surface .library-items {
   list-style: none;
@@ -506,7 +571,7 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
   transition: background var(--dur-fast) var(--ease-out);
 }
 .library-surface .library-row:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); }
-.library-surface .library-row:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.library-surface .library-row:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
 .library-surface .library-row .card-menu-btn { top: 50%; margin-top: -13px; }
 .library-surface .library-item-top { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; padding-right: var(--space-5); }
 .library-surface .library-item-title { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -579,7 +644,7 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
   background: color-mix(in srgb, var(--text) 8%, transparent);
   border-color: color-mix(in srgb, var(--text) 24%, transparent);
 }
-.library-surface .folder-chip:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.library-surface .folder-chip:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
 .library-surface .folder-chip-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .library-surface .folder-card {
   position: relative;
@@ -601,7 +666,7 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
   border-color: color-mix(in srgb, var(--text) 24%, transparent);
   box-shadow: var(--shadow-sm);
 }
-.library-surface .folder-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.library-surface .folder-card:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 .library-surface .folder-card-icon {
   grid-area: icon;
   display: inline-flex;
@@ -773,6 +838,29 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
   flex: 1 1 auto;
   min-height: 0;
 }
+.library-surface .doc-editor--live { container: live-document / inline-size; }
+.library-surface .doc-editor-panes--split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+}
+.library-surface .doc-editor-panes--split > :is(.doc-editor-source, .doc-editor-preview) {
+  max-height: max(320px, 62dvh);
+  overflow: auto;
+}
+.library-surface .doc-editor-panes--split > .doc-editor-preview {
+  min-height: 320px;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 1px solid var(--theme-main-border);
+}
+@container live-document (max-width: 600px) {
+  .library-surface .doc-editor-panes--split { grid-template-columns: minmax(0, 1fr); }
+  .library-surface .doc-editor-panes--split > .doc-editor-preview {
+    min-height: 0;
+    padding: var(--space-3) 0 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--theme-main-border);
+  }
+}
 .library-surface .doc-editor-source {
   box-sizing: border-box;
   width: 100%;
@@ -926,7 +1014,8 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
 .library-surface .dialog-title { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.35; }
 .library-surface .dialog-text { margin: 0; font-size: 13px; line-height: 1.6; color: color-mix(in srgb, var(--text) 68%, transparent); }
 .library-surface .dialog-field { display: flex; flex-direction: column; gap: var(--space-1); }
-.library-surface .dialog-field span { font-size: 12.5px; color: color-mix(in srgb, var(--text) 68%, transparent); }
+.library-surface .dialog-field > span { font-size: 12.5px; color: color-mix(in srgb, var(--text) 68%, transparent); }
+.library-surface .dialog-field .ui-select { --ui-select-layer: var(--z-toast); }
 .library-surface .dialog-field input {
   box-sizing: border-box;
   width: 100%;
@@ -978,4 +1067,264 @@ body.library-drag-selecting .library-surface .library-row { cursor: crosshair; }
   /* 执行中不再转圈，色点仍在——状态本身不靠动画传达。 */
   .library-surface .library-status[data-plan-status='executing']::before { animation: none; }
   .library-surface .library-dialog-enter-active, .library-surface .library-dialog-leave-active, .library-surface .library-dialog-enter-active .dialog-card, .library-surface .library-dialog-leave-active .dialog-card { transition-duration: 0ms; }
+}
+/* 说明：(设备清单贴在点击处；
+   门面只接住空白点击，不改变资料墙的布局)。 */
+.library-surface .materials-send-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+
+.library-surface .materials-send-menu {
+  position: fixed;
+}
+
+/* ── 方案体系：类型徽章、筛选行、阅读页目录 / 关联 / Agent 动作 ──
+   说明：
+   “避免把方案模块设计成复杂的 Jira / Notion”+(筛选与动作贴着文档本身，
+   不引入新的侧栏或项目管理面板)。 */
+.library-surface .library-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+}
+.library-surface .library-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+}
+.library-surface .library-filter .ui-select { min-width: 106px; }
+.library-surface .plan-type-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .02em;
+  color: color-mix(in srgb, var(--blue) 82%, var(--text));
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  flex: 0 0 auto;
+}
+.library-surface .plan-type-badge[data-plan-type='none'] {
+  color: color-mix(in srgb, var(--text) 55%, transparent);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.library-surface .plan-type-badge--small { min-height: 18px; padding: 0 6px; font-size: 10px; }
+.library-surface .plan-topic-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  color: color-mix(in srgb, var(--text) 60%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.library-surface .plan-card-tags { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 6px; }
+.library-surface .plan-topic { font-size: 12px; }
+.library-surface .plan-agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+.library-surface .plan-actions-gap { flex: 1 1 auto; }
+.library-surface .plan-meta-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  margin: 0 0 14px;
+}
+.library-surface .plan-meta-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--text) 60%, transparent);
+}
+.library-surface .plan-meta-field input {
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+}
+.library-surface .plan-meta-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+.library-surface .plan-toc {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  margin: 0 0 14px;
+  border-left: 2px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.library-surface .plan-toc-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .04em;
+  color: color-mix(in srgb, var(--text) 50%, transparent);
+}
+.library-surface .plan-toc-link {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--text) 70%, transparent);
+  cursor: pointer;
+}
+.library-surface .plan-toc-link:hover { color: var(--text); }
+
+/* 说明：(记忆与方案共用轻量的进入、阅读和编辑布局)。 */
+.library-surface.library-workspace-page {
+  container: library-workspace / inline-size;
+  padding-top: 0;
+  --library-location-width: 54rem;
+}
+.library-surface .library-workspace-header {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: var(--interaction-height-lg);
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--theme-main-border);
+}
+.library-surface .library-workspace-header > .library-mobile-head {
+  display: flex;
+  flex: 1 1 14rem;
+  min-width: 0;
+  align-items: center;
+  margin: 0;
+}
+.library-workspace-header .full-area-actions { flex-wrap: wrap; }
+.library-surface .library-workspace-context { margin: 0; font-size: 17px; font-weight: 650; }
+.library-surface .library-workspace-header .library-crumb { margin-top: 0; }
+.library-surface .library-workspace-header .library-back { margin-top: 0; }
+.library-surface .library-location-picker {
+  display: grid;
+  gap: var(--space-3);
+  width: min(100%, var(--library-location-width, 54rem));
+  margin-inline: auto;
+}
+.library-surface .library-locations {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-2);
+  width: min(100%, var(--library-location-width, 54rem));
+  margin-inline: auto;
+}
+/* 说明：(位置页的标题、工具和卡片沿用同一内容宽度)。 */
+.library-workspace-page:has(> .library-location-picker, > [data-memory-projects]) > :is(.library-workspace-header, [data-memory-toolbar], [data-memory-project-error], [data-memory-no-projects]) {
+  width: min(100%, var(--library-location-width));
+  margin-inline: auto;
+}
+.library-surface .library-location {
+  min-width: 0;
+  min-height: var(--interaction-height-lg);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--theme-main-border);
+  border-radius: var(--radius-sm);
+  background: var(--theme-main-soft-background);
+  color: var(--text);
+  text-align: left;
+}
+.library-surface .library-location:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); }
+.library-surface .library-location--global { grid-column: 1 / -1; min-height: 54px; }
+.library-surface .library-location .folder-card-name { flex: 1 1 auto; }
+.library-surface :is(.library-location small, .library-location > svg) { color: color-mix(in srgb, var(--text) 58%, transparent); }
+.library-surface .library-location > svg { flex: 0 0 auto; }
+.library-surface.library-workspace-page :is(.library-reader, .library-editor) {
+  width: min(100%, 72rem);
+  margin-inline: auto;
+}
+.library-surface.library-workspace-page :is(.library-reader-title, .library-editor-title) {
+  font-size: clamp(1.3rem, 3cqi, 1.85rem);
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.library-surface.library-workspace-page .library-reader-meta { flex-wrap: wrap; overflow-wrap: anywhere; }
+.library-surface .library-card-heading { display: flex; align-items: flex-start; gap: var(--space-2); padding-inline-end: var(--space-5); }
+.library-surface .library-card-heading svg { flex: 0 0 auto; color: color-mix(in srgb, var(--text) 72%, transparent); }
+.library-surface .plan-reading-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+.library-surface .plan-reading-layout:has(> .plan-toc) { grid-template-columns: minmax(0, 1fr) minmax(10rem, 20%); }
+.library-surface .plan-reading-layout .library-document { width: 100%; min-width: 0; }
+.plan-library-view.library-workspace-page .library-reader { width: min(100%, 62rem); }
+/* 说明：(无目录时把标题、清单与正文收在同一居中的阅读列)。 */
+.plan-library-view.library-workspace-page .library-reader:has(.plan-reading-layout:not(:has(> .plan-toc))) { width: min(100%, 44rem); }
+.library-surface .plan-reading-layout:not(:has(> .plan-toc)) > .library-document { max-width: none; }
+.library-surface .plan-reading-layout .plan-toc {
+  position: sticky;
+  top: var(--space-3);
+  margin: 0;
+  padding: var(--space-3);
+  border-inline-start: 1px solid var(--theme-main-border);
+  overflow-wrap: anywhere;
+}
+.library-surface .plan-command-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--interaction-height-sm);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--theme-main-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 12px;
+}
+.library-surface .plan-command-details > summary:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); }
+.library-surface .plan-command-details .plan-agent-actions { margin: var(--space-2) 0 0; }
+@container library-workspace (max-width: 680px) {
+  .library-surface .plan-reading-layout:has(> .plan-toc) { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .library-surface .plan-reading-layout .plan-toc { position: static; grid-row: 1; }
+}
+.library-surface .plan-relations { margin: 18px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.library-surface .plan-relation-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.library-surface .plan-relation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.library-surface .plan-relation:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover, 5%), transparent); }
+.library-surface .plan-relation--session { cursor: default; color: color-mix(in srgb, var(--text) 62%, transparent); }
+.library-surface .library-status[data-plan-impl='review'] { background: color-mix(in srgb, var(--orange) 16%, transparent); color: var(--orange); }
+.library-surface .library-status[data-plan-impl='accepted'] { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+.library-surface .library-status[data-plan-status='archived'],
+.library-surface .library-status[data-plan-status='deprecated'] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: color-mix(in srgb, var(--text) 55%, transparent);
 }

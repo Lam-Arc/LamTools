@@ -12,11 +12,11 @@ export interface ChatOutlineItem {
 
 export const CHAT_OUTLINE_ACTIVATION_RATIO = 0.38
 
-// user:“上下竖向 > 分页，每页 20 条”+(左栏竖向翻页控件每页固定 20 条用户消息)
+// 说明：(左栏竖向翻页控件每页固定 20 条用户消息)
 export const CHAT_OUTLINE_PAGE_SIZE = 20
 
 /** Catalog filter dimension: guide instructions vs. ordinary prompts. */
-// user:“区分引导消息与普通消息”+(目录卡片按类型筛选，引导与普通是两种不同的用户消息)
+// 说明：(目录卡片按类型筛选，引导与普通是两种不同的用户消息)
 export type ChatOutlineKind = 'all' | 'guide' | 'normal'
 
 /** Time ordering used by the catalog card. */
@@ -121,7 +121,7 @@ export function buildOutlineCatalog(items: readonly ChatOutlineItem[]): ChatOutl
 }
 
 /** Keyword search over prompt text plus the assistant excerpt, plus type filter. */
-// user:“支持时间排序、关键词搜索和类型筛选”+(目录卡片能按关键词、消息类型筛出要跳转的那条)
+// 说明：(目录卡片能按关键词、消息类型筛出要跳转的那条)
 export function filterOutlineCatalog(
   entries: readonly ChatOutlineCatalogEntry[],
   query: string,
@@ -260,7 +260,7 @@ export interface OutlineControlBracket {
 }
 
 /**
- * user:“紧贴标记组的上下边缘”+(上箭头贴在第一条标记上方，下箭头/目录/页码贴在最后一条标记下方)
+ * 说明：(上箭头贴在第一条标记上方，下箭头/目录/页码贴在最后一条标记下方)
  */
 export function bracketOutlineControls(
   positions: readonly number[],
@@ -290,7 +290,7 @@ export interface OutlineCatalogBounds {
 }
 
 /**
- * user:“点击目录按钮出的那个卡片它现在被输入框给遮挡了”+(目录卡片贴在下翻控件下方、始终留在
+ * 说明：(目录卡片贴在下翻控件下方、始终留在
  * 消息区内，向上生长，不再落到被输入框盖住的主卡底部)
  */
 export function outlineCatalogBounds(
@@ -311,7 +311,7 @@ export interface MountedOutlineMessagePosition {
 }
 
 /**
- * user:“那个小条的判定框太大了”+(每条标记的悬停/点击判定只取相邻间距的一半，按 2–6px 夹紧)
+ * 说明：(每条标记的悬停/点击判定只取相邻间距的一半，按 2–6px 夹紧)
  */
 export function outlineMarkerHitRadius(
   positions: readonly number[],
@@ -386,7 +386,7 @@ export function outlineMarkerStyle(
 ): ChatOutlineMarkerStyle {
   const unit = Math.max(1, markerUnit)
   if (index === selectedIndex) return { length: unit * 3, opacity: 1 }
-  // user:“它本身不是一种类似淡灰色吗？你把它的那种给整明显一点就行了”+
+  // 说明：
   // (标记条整体抬高对比度：未选中也保持可读，远近只做轻微衰减)
   if (selectedIndex < 0) return { length: unit * 0.75, opacity: 0.62 }
   const distance = Math.abs(index - selectedIndex)

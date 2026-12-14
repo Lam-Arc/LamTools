@@ -66,7 +66,7 @@ async def cmd_superagent_ingest(args: argparse.Namespace) -> int:
 async def cmd_superagent_goal(args: argparse.Namespace) -> int:
     """用户直接交付一个目标。
 
-    user:“让用户能够直接交付复杂目标”+(界面和命令行走同一条路：都提交到
+    说明：(界面和命令行走同一条路：都提交到
     superagent.goal.submit，不各自维护一套建单逻辑)。
     """
     params = {

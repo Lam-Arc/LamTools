@@ -66,7 +66,8 @@ const childBase = computed(() => {
   if (props.entry.path) return props.entry.path
   if (!props.basePath) return props.entry.name
   const sep = props.basePath.includes('\\') ? '\\' : '/'
-  return `${props.basePath}${sep}${props.entry.name}`
+  // 说明：(从磁盘或共享根目录展开子项时只拼接一个分隔符)。
+  return props.basePath.replace(/[\\/]+$/, '') + sep + props.entry.name
 })
 
 const isSelected = computed(() => {
@@ -184,11 +185,6 @@ function onChildNavigate(path: string) {
 
 .fb-tree-row:hover {
   background: color-mix(in srgb, currentColor var(--alpha-hover), transparent);
-}
-
-.fb-tree-row.selected {
-  background: color-mix(in srgb, currentColor var(--alpha-active), transparent);
-  color: var(--blue);
 }
 
 .fb-tree-icon {

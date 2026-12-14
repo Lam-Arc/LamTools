@@ -1,8 +1,9 @@
 """Workflow execution context, lazy inputs and domain errors."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
+import asyncio
 import inspect
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -140,6 +141,16 @@ class WorkflowExecutionContext:
         )
 
     def metadata(self) -> dict[str, Any]:
+        reserved = {
+            "parent_session_id", "parent_run_id", "parent_turn_id", "parent_call_id",
+            "parentSessionId", "parentRunId", "parentTurnId", "parentCallId",
+            "permissions", "runtime_permissions", "runtimePermissions", "permission_preset",
+            "cwd", "work_root", "workRoot", "cancellation", "pause_on_cancel",
+            "attachments", "runtime_snapshot", "runtimeSnapshot", "snapshot", "environment",
+            "capabilities", "runtime_credentials", "lineage", "workflow_stack", "depth",
+            "max_depth", "_workflow_stack_internal",
+        }
+        extras = _json_copy({key: value for key, value in self.event_metadata.items() if key not in reserved})
         metadata: dict[str, Any] = {
             "parent_session_id": self.parent_session_id,
             "parent_run_id": self.parent_run_id,
@@ -151,7 +162,7 @@ class WorkflowExecutionContext:
             else False,
             "permissions": _json_copy(self.permissions),
             "runtime_permissions": _json_copy(self.permissions),
-            **_json_copy(self.event_metadata),
+            **extras,
         }
         if self.attachments:
             metadata["attachments"] = _json_copy(self.attachments)
@@ -214,34 +225,51 @@ class LazyInput:
     while a trusted plugin executor may defer or omit the value as needed.
     """
 
-    __slots__ = ("name", "_resolver", "_resolved", "_value")
+    __slots__ = ("name", "_resolver", "_resolved", "_value", "_awaitable", "_task")
 
     def __init__(self, name: str, resolver: Callable[[], Any]) -> None:
         self.name = str(name or "")
         self._resolver = resolver
         self._resolved = False
         self._value: Any = None
+        self._awaitable = None
+        self._task: asyncio.Future[Any] | None = None
+
+    def _prepare(self) -> None:
+        if self._resolved or self._awaitable is not None or self._task is not None:
+            return
+        value = self._resolver()
+        if inspect.isawaitable(value):
+            self._awaitable = value
+        else:
+            self._value = value
+            self._resolved = True
 
     def resolve(self) -> Any:
-        if not self._resolved:
-            self._value = self._resolver()
+        self._prepare()
+        return self._value if self._resolved else self.aresolve()
+
+    def _settle(self, finished: asyncio.Future[Any]) -> None:
+        if self._task is not finished:
+            return
+        self._task = None
+        if finished.cancelled():
+            return
+        error = finished.exception()
+        if error is None:
+            self._value = finished.result()
             self._resolved = True
-        return self._value
 
     async def aresolve(self) -> Any:
-        value = self.resolve()
-        if inspect.isawaitable(value):
-            try:
-                value = await value
-            except BaseException:
-                # A failed deferred read must remain retryable.  In
-                # particular, cancellation should not permanently cache the
-                # coroutine object that was interrupted.
-                self._resolved = False
-                self._value = None
-                raise
-            self._value = value
-        return value
+        self._prepare()
+        if self._resolved:
+            return self._value
+        if self._task is None:
+            self._task = asyncio.ensure_future(self._awaitable)
+            self._awaitable = None
+            self._task.add_done_callback(self._settle)
+        # A cancelled waiter must not cancel a different node's shared read.
+        return await asyncio.shield(self._task)
 
     def __await__(self):
         """Allow trusted executors to use ``await inputs["port"]`` directly."""

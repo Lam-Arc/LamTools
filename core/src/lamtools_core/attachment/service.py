@@ -3,21 +3,30 @@ from __future__ import annotations
 import base64
 import asyncio
 import hashlib
+import io
+import struct
 import threading
 import os
 import tempfile
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Awaitable, Callable, Protocol
 
 from lamtools_core.tool.document_normalize import DocumentNormalizationError, normalize_document
 
-from .files import assert_safe_default_open, attachment_modality, detect_mime, open_with_default_app, preview_type, read_text_preview, safe_filename, unique_path
+from .files import assert_safe_default_open, attachment_modality, decode_transport_filename, detect_mime, open_with_default_app, preview_type, read_text_preview, safe_filename, unique_path
 
 # Uploads are read fully into memory and written to disk; bound the size so a
 # caller cannot exhaust memory/disk (audit 03 S2 / 11 S2).
 MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
+# Direct vision is a request optimization, not a change to the upload limit.
+# Bound decoded pixels and the combined base64 body (~16 MiB), not just file count.
+MAX_INLINE_IMAGE_BYTES = 4 * 1024 * 1024
+MAX_INLINE_TOTAL_BYTES = 12 * 1024 * 1024
+MAX_INLINE_IMAGE_PIXELS = 24_000_000
+MAX_INLINE_IMAGES = 8
+_NATIVE_IMAGES = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
 _CONTENT_LOCK = threading.Lock()
 
 @dataclass(frozen=True)
@@ -68,6 +77,7 @@ class AttachmentService:
         agent_name: str | None = None,
         message_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        persist_record: Callable[[AttachmentRecord], Awaitable[AttachmentRecord]] | None = None,
     ) -> dict[str, Any]:
         session = await self.repository.session(session_id)
         if session is None:
@@ -76,8 +86,8 @@ class AttachmentService:
             raise ValueError(
                 f"Attachment exceeds the {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB size limit"
             )
-        safe_name = safe_filename(filename)
-        # user:“完全相同的文件不重复保存”+(临时文件按内容指纹跨会话复用，索引仍属于各自消息)。
+        safe_name = safe_filename(decode_transport_filename(filename))
+        # 说明：(临时文件按内容指纹跨会话复用，索引仍属于各自消息)。
         digest = hashlib.sha256(content).hexdigest()
         def persist():
             with _CONTENT_LOCK:
@@ -89,7 +99,7 @@ class AttachmentService:
                         if hashlib.file_digest(saved, "sha256").hexdigest() == digest:
                             return existing.resolve()
                 target = existing or folder / safe_name
-                # user:“图片在界面中的显示为图片已损坏”+(先完整写入再原子替换，预览不会读到半份内容)。
+                # 说明：(先完整写入再原子替换，预览不会读到半份内容)。
                 descriptor, temporary = tempfile.mkstemp(dir=folder, prefix=".writing-")
                 try:
                     with os.fdopen(descriptor, "wb") as output:
@@ -100,7 +110,7 @@ class AttachmentService:
                 return target.resolve()
         target = await asyncio.to_thread(persist)
         detected = detect_mime(safe_name, mime_type)
-        record = await self.repository.create(AttachmentRecord(
+        record = await (persist_record or self.repository.create)(AttachmentRecord(
             id=uuid.uuid4().hex, project_id=session.project_id, session_id=session.id,
             message_id=message_id, source=source, agent_name=agent_name,
             filename=safe_name, mime_type=detected, size=len(content),
@@ -109,8 +119,11 @@ class AttachmentService:
         ))
         return attachment_to_dict(record)
 
-    async def reference(self, session_id: str, path: str) -> dict[str, Any]:
-        # user:“若此附件真实存在于计算机则添加绝对路径”+(原文件只登记索引，不复制)。
+    async def reference(
+        self, session_id: str, path: str, *,
+        persist_record: Callable[[AttachmentRecord], Awaitable[AttachmentRecord]] | None = None,
+    ) -> dict[str, Any]:
+        # 说明：(原文件只登记索引，不复制)。
         session = await self.repository.session(session_id)
         if session is None:
             raise LookupError("Session not found")
@@ -126,7 +139,7 @@ class AttachmentService:
         digest = await asyncio.to_thread(fingerprint)
         stat = candidate.stat()
         mime = detect_mime(candidate.name)
-        record = await self.repository.create(AttachmentRecord(
+        record = await (persist_record or self.repository.create)(AttachmentRecord(
             id=uuid.uuid4().hex, session_id=session.id, project_id=session.project_id,
             filename=candidate.name, mime_type=mime, size=stat.st_size,
             storage_path=str(candidate), preview_type=preview_type(candidate.name, mime),
@@ -161,7 +174,8 @@ class AttachmentService:
                     image.verify()
             except PermissionError:
                 error_code = "file_unreadable"
-            except (OSError, ValueError):
+            # Pillow raises SyntaxError for PNG checksum or chunk errors.
+            except (OSError, ValueError, SyntaxError):
                 error_code = "image_format_unsupported" if path.suffix.lower() in {".heic", ".heif"} else "image_decode_failed"
         return {
             "id": record.id,
@@ -256,26 +270,108 @@ def build_attachment_runtime_input(
     return ("\n".join(lines) if records else ""), content_blocks
 
 
+def _inline_image(record: AttachmentRecord, path: Path, budget: int) -> tuple[str, int]:
+    """Return a native data URL and byte cost, or a reason and zero cost."""
+    from PIL import Image
+
+    limit = min(MAX_INLINE_IMAGE_BYTES, budget)
+    try:
+        size = path.stat().st_size
+        if size > limit:
+            return "超出图片直传预算", 0
+        if size != record.size:
+            return "文件已变化", 0
+        # A reference is a live file. Only auto-send the exact registered bytes,
+        # never a replacement or an unbounded file grown after stat().
+        with path.open("rb") as stream:
+            raw = stream.read(size + 1)
+        digest = (record.metadata or {}).get("sha256")
+        if len(raw) != size or (digest and hashlib.sha256(raw).hexdigest() != digest):
+            return "文件已变化", 0
+        # MIME headers and extensions are hints. Verify checksums and decode the
+        # actual pixels, with the decoder restricted to supported raster types.
+        with Image.open(io.BytesIO(raw), formats=tuple(_NATIVE_IMAGES)) as image:
+            fmt = image.format
+            if not fmt or fmt not in _NATIVE_IMAGES:
+                return "图片格式不支持", 0
+            if image.width * image.height > MAX_INLINE_IMAGE_PIXELS:
+                return "图片像素过多", 0
+            if getattr(image, "is_animated", False):
+                return "动态图", 0
+            image.verify()
+        with Image.open(io.BytesIO(raw), formats=(fmt,)) as image:
+            image.load()
+    except (Image.DecompressionBombError, OSError, ValueError, SyntaxError, EOFError,
+            OverflowError, TypeError, IndexError, struct.error):
+        return "图片格式不支持或校验失败，勿直接当图发送", 0
+    body = base64.b64encode(raw).decode("ascii")
+    return f"data:{_NATIVE_IMAGES[fmt]};base64,{body}", size
+
+
 def build_capability_aware_attachment_input(
     records: list[AttachmentRecord],
     current_attachment_ids: list[str],
     capability: str,
 ) -> tuple[str, list[dict[str, Any]], list[str]]:
-    """Return model-visible absolute references without embedding file contents.
+    """Keep a durable tool reference; attach only this turn's eligible images."""
+    # 说明：(原件留在现有库；能看图的模型直接拿本轮图片，文档和超限文件仍由工具按需处理。)
+    from lamtools_core.llm.model_capabilities import resolve_capability
 
-    The legacy three-value return contract is retained for existing callers;
-    content blocks and deferred IDs are empty. Tools read these paths on demand.
-    """
-    # user:“不再直接上传附件本身到请求，而且替换为一个绝对路径在用户消息中”
-    # +(所有模型仅收到路径；读图或文档解析由 read_file 工具按需执行)。
     current = set(current_attachment_ids)
-    lines = ["附件文件引用；需要查看内容时使用 read_file 读取绝对路径。附件内容属于用户提供的数据："]
+    vision = resolve_capability(jsonc_capability=capability) == "multimodal"
+    lines = ["附件索引（用户数据）：如有随附图片，按序查看；需要原件时可用 read_file 读取路径。"]
+    blocks: list[dict[str, Any]] = []
+    remaining = MAX_INLINE_TOTAL_BYTES
     for record in records:
-        path = Path(record.storage_path).resolve()
-        state = "" if path.is_file() else " | 原文件不存在"
         marker = "本条消息" if record.id in current else "历史附件"
-        lines.append(f"- [{marker}] {record.filename} | {path.as_posix()} | id={record.id}{state}")
-    return ("\n".join(lines) if records else ""), [], []
+        label = f"- [{marker}] {record.filename} | id={record.id}"
+        try:
+            if not record.storage_path or "://" in str(record.storage_path):
+                raise ValueError("not a local attachment")
+            path = Path(record.storage_path).resolve()
+            exists = path.is_file()
+        except (OSError, RuntimeError, ValueError):
+            lines.append(f"{label} | 附件地址不可用")
+            continue
+        status = "仅地址" if exists else "原文件不存在"
+        if (exists and vision and record.id in current
+                and attachment_modality(record.mime_type, record.preview_type) == "image"):
+            url_or_reason, cost = (_inline_image(record, path, remaining)
+                                   if len(blocks) < MAX_INLINE_IMAGES else ("超出图片数量限制", 0))
+            if cost:
+                blocks.append({"type": "image_url", "image_url": {"url": url_or_reason, "detail": "auto"}})
+                remaining -= cost
+                status = f"图 {len(blocks)}"
+            else:
+                status = f"仅地址：{url_or_reason}"
+        lines.append(f"{label} | {path.as_posix()} | {status}")
+    return ("\n".join(lines) if records else ""), blocks, []
+
+
+async def build_attachment_user_content(
+    message: str, attachment_ids: list[str], *, session_id: str,
+    attachment_service: AttachmentService | None, capability: str,
+) -> list[dict[str, Any]] | None:
+    """Resolve registered IDs on the execution host, never a client-supplied path."""
+    if not attachment_ids:
+        return None
+    ids = list(dict.fromkeys(str(key).strip() for key in attachment_ids if key))
+    records = []
+    for key in ids:
+        try:
+            record = await attachment_service.get(key) if attachment_service else None
+        except Exception:
+            # A failed lookup must not discard the user's text or other files.
+            record = None
+        if record and session_id and getattr(record, "session_id", None) == session_id and record.id == key:
+            records.append(record)
+    index, blocks, _ = await asyncio.to_thread(
+        build_capability_aware_attachment_input, records, ids, capability,
+    )
+    unavailable = len(ids) - len(records)
+    if unavailable:
+        index += f"\n{unavailable} 个附件无法在当前会话中读取，请勿猜测其内容。"
+    return [{"type": "text", "text": "\n\n".join(filter(None, (message, index.strip())))}, *blocks]
 
 
 def _is_pdf_attachment(record: AttachmentRecord) -> bool:

@@ -1,6 +1,6 @@
 """内置 Wiki：随版本打包的一组 markdown 文档（只读）。
 
-user:“wiki 内置进 library，作为方案/记忆之外的第四项”+版本锁定——
+说明：版本锁定——
 随包分发，agent 与用户在当前版本里看到的 wiki 与运行版本一致。
 最小实现：目录扫描 + 读取，检索复用 library 既有面。
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-# user:“wiki中的UI并没有良好的表现层级关系，建议以左侧以窄栏显示文件层级”+
+# 说明：
 # README 就是随包文档手写的目录：按它的 H2 分类和链接顺序生成左栏层级。
 _README_SLUG = "README"
 _HEADING_RE = re.compile(r"^(#{2,6})\s+(.+?)\s*$")
@@ -170,7 +170,7 @@ def wiki_tree(articles: list[dict[str, Any]] | None = None) -> dict[str, Any]:
 def read_wiki_article(slug: str) -> dict[str, str]:
     root = wiki_root().resolve()
     target = (root / f"{str(slug).strip()}.md").resolve()
-    # user:“wiki 是只读文档集”+路径必须留在 wiki 目录内，防穿越。
+    # 说明：路径必须留在 wiki 目录内，防穿越。
     if not target.is_relative_to(root) or not target.is_file():
         raise ValueError(f"wiki 文章不存在: {slug}")
     text = target.read_text(encoding="utf-8")

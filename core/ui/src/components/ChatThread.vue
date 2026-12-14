@@ -2,7 +2,7 @@
   <div class="chat-thread" data-ui-id="chat.thread">
     <div v-if="messages.length === 0 && showEmptyState" class="sidebar-empty">
       <slot name="empty">
-        <span>{{ t("暂无消息，发送一个任务。") }}</span>
+        <span><SundayStatus kind="empty">{{ t("暂无消息，发送一个任务。") }}</SundayStatus></span>
       </slot>
     </div>
 
@@ -10,7 +10,7 @@
       v-for="msg in messages"
       :key="msg.id"
       :data-message-id="msg.id"
-      v-memo="[msg, assistantLabelForMessage(msg), processExpandedIds.has(msg.id), messageActions, messageTurnActive(msg), messageTurnStatus(msg), messageActiveTurnId(msg), lockedMessageIds.has(msg.id), autoPlotMath, decisionsDisabled]"
+      v-memo="[msg, assistantLabelForMessage(msg), processExpandedIds.has(msg.id), messageActions, messageTurnActive(msg), messageTurnStatus(msg), messageActiveTurnId(msg), lockedMessageIds.has(msg.id), autoPlotMath, decisionsDisabled, readEditBasis]"
       :motion-enter="!initialMessageIds.has(msg.id)"
       :msg="msg"
         :assistant-label="assistantLabelForMessage(msg)"
@@ -23,11 +23,14 @@
       :turn-active="messageTurnActive(msg)"
       :turn-status="messageTurnStatus(msg)"
       :locked-message-ids="lockedMessageIds"
+      :read-edit-basis="readEditBasis"
       :auto-plot-math="autoPlotMath"
       :sub-agent-rows-inert="subAgentRowsInert"
       :decisions-disabled="decisionsDisabled"
       @toggle-process="onToggleProcess"
         @decision-select="onDecisionSelect"
+        @question-submit="onQuestionSubmit"
+        @question-skip="onQuestionSkip"
         @fork-message="onForkMessage"
         @rollback-message="onRollbackMessage"
         @edit-message="onEditMessage"
@@ -53,9 +56,10 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
-import type { CoreAttachment, CoreMessage } from '@/types.ts'
+import type { CoreMessage, CoreMessageEditBasis, CoreMessageEditRequest } from '@/types.ts'
 import type { LamToolsTransport } from '@/transport/index.ts'
 import type { CoreSubAgentRef } from '@/agents/subAgentProjection.ts'
 import { assistantSegmentTurnId } from '@/appServer/selectors.ts'
@@ -99,11 +103,13 @@ const props = withDefaults(
     turnStatus?: string
     /** 最后一次上下文压缩边界之前的消息 id：编辑/分叉/回退入口在这些回合隐藏。 */
     lockedMessageIds?: Set<string>
+    /** 说明：(编辑入口读取版本时不使整条消息列表随每次回执重绘)。 */
+    readEditBasis?: () => CoreMessageEditBasis | undefined
     /** Automatically plot supported display-math formulas in final answers. */
     autoPlotMath?: boolean
     /** 面板内部：子代理行明确不可点（点击不抛事件、无障碍标注不可交互）。 */
     subAgentRowsInert?: boolean
-    /** user:“多界面分屏”+(跨聊天过程可读，审批须在来源聊天处理)。 */
+    /** 说明：(跨聊天过程可读，审批须在来源聊天处理)。 */
     decisionsDisabled?: boolean
   }>(),
   {
@@ -131,7 +137,7 @@ function assistantLabelForMessage(message: CoreMessage): string {
   return props.assistantModelLabels[runtimeModelId] || runtimeModelId.toUpperCase()
 }
 
-// user:“我发消息的一瞬间也是”“修，不要出错”+(运行状态只影响本轮助手消息；
+// 说明：“修，不要出错”+(运行状态只影响本轮助手消息；
 // 历史消息与用户消息保持稳定，锁定集合按本条成员关系参与缓存，避免整段历史重绘)。
 function messageTurnActive(message: CoreMessage): boolean {
   return props.turnActive && message.role === 'assistant' && Boolean(props.activeTurnId)
@@ -149,9 +155,11 @@ function messageTurnStatus(message: CoreMessage): string {
 const emit = defineEmits<{
   'toggle-process': [messageId: string]
   'decision-select': [payload: { partId: string; option: DecisionOption; response: string }]
+  'question-submit': [payload: { partId: string; groupId: string; text: string; answers: Record<string, string> }]
+  'question-skip': [payload: { partId: string; groupId: string }]
   'fork-message': [payload: AssistantActionPayload]
   'rollback-message': [payload: AssistantActionPayload]
-  'edit-message': [payload: EditMessagePayload]
+  'edit-message': [payload: CoreMessageEditRequest]
   'open-sub-agent': [ref: CoreSubAgentRef]
 }>()
 
@@ -167,13 +175,6 @@ interface AssistantActionPayload {
   content: string
 }
 
-interface EditMessagePayload {
-  turnId: string
-  content: string
-  /** 原消息附件（已上传，随编辑重新发送，无需重新上传） */
-  attachments?: CoreAttachment[]
-}
-
 // Stable function references (not inline arrows) so MessageView props keep
 // their identity across parent re-renders — inline handlers would force every
 // message to re-render on every stream tick.
@@ -185,6 +186,19 @@ function onDecisionSelect(payload: { partId: string; option: DecisionOption; res
   emit('decision-select', payload)
 }
 
+function onQuestionSubmit(payload: {
+  partId: string
+  groupId: string
+  text: string
+  answers: Record<string, string>
+}) {
+  emit('question-submit', payload)
+}
+
+function onQuestionSkip(payload: { partId: string; groupId: string }): void {
+  emit('question-skip', payload)
+}
+
 function onForkMessage(payload: AssistantActionPayload): void {
   emit('fork-message', payload)
 }
@@ -193,7 +207,7 @@ function onRollbackMessage(payload: AssistantActionPayload): void {
   emit('rollback-message', payload)
 }
 
-function onEditMessage(payload: EditMessagePayload): void {
+function onEditMessage(payload: CoreMessageEditRequest): void {
   emit('edit-message', payload)
 }
 

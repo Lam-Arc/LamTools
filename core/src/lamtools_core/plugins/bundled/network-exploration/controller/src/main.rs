@@ -1,4 +1,4 @@
-// user:“实现这个插件，也正好实验我们的新插件架构”+(Rust 唯一持有网络状态和组件生命周期，页面仅展示)。
+// 说明：(Rust 唯一持有网络状态和组件生命周期，页面仅展示)。
 mod accelerator;
 mod credentials;
 mod engines;

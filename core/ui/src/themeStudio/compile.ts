@@ -12,7 +12,7 @@ import { findUiEntry } from '@/uiRegistry/index.ts'
 /**
  * 把主题文档编译成覆盖样式。
  *
- * user:“可视化主题与布局编辑器”+
+ * 说明：
  * (编辑器写文档，运行端只加载编译后的样式；文档不执行任何脚本。
  *  选择器用双属性提高权重，保证覆盖压过组件自带的作用域样式。)
  */
@@ -76,12 +76,11 @@ function backgroundBaseColor(background: StudioBackground): string | null {
 function backgroundDeclarations(background: StudioBackground, assets: StudioAsset[] = []): string[] {
   const declarations: string[] = []
   const baseColor = backgroundBaseColor(background)
-  // user:“一个样式最开始是什么颜色，就应该让它显示为什么颜色。除非我单独去设置，
-  //  不然我上完图再把图撤了，就会发生突变”+
+  // 说明：
   // (只输出用户真正设置过的层：颜色有值才写底色；有素材引用才写图片；
   //  都没有就一条背景声明都不写，组件原生外观原样保留，撤图不会突变。)
   if (baseColor) declarations.push(`background-color: ${baseColor}`)
-  // user:“我不是说过图像不被容器裁切吗”+
+  // 说明：
   // (允许溢出=组件本体不再裁切并成为定位宿主；图片改由 ::before 按原始尺寸外绘。
   //  九宫格依赖 border-image，仍走原路径。)
   const overlay = background.assetRef
@@ -105,7 +104,7 @@ function backgroundDeclarations(background: StudioBackground, assets: StudioAsse
       )
     } else {
       declarations.push(`background-image: var(--ui-asset-${assetRef})`)
-      // user:“添加的图像应该可以裁切、位移、缩放等等”+(位置=焦点百分比，缩放=相对原始尺寸的倍数)
+      // 说明：(位置=焦点百分比，缩放=相对原始尺寸的倍数)
       const asset = assets.find((item) => item.id === background.assetRef)
       const scale = background.scale ?? 1
       if (fit === 'tile') {
@@ -152,7 +151,7 @@ function backgroundDeclarations(background: StudioBackground, assets: StudioAsse
 
 function styleDeclarations(style: StudioNodeStyle, assets: StudioAsset[] = [], positioned = false): string[] {
   const declarations: string[] = []
-  // user:“子容器应当是相对于父容器的某一个边或者某几个边，设定距离，兜底距离不得小于 0”+
+  // 说明：
   // (方案 §4.4：锚点编译成相对目标边的绝对边距；距离值恒为非负，由校验保证)
   if (style.anchors && style.anchors.length > 0) {
     declarations.push('position: absolute')
@@ -183,12 +182,12 @@ function styleDeclarations(style: StudioNodeStyle, assets: StudioAsset[] = [], p
     if (style.size.height?.max !== undefined) declarations.push(`max-height: ${style.size.height.max}px`)
   }
   if (style.spacing) {
-    // user:“那个间距是干啥的？为什么我调了半天也没有反应呢？”+
+    // 说明：
     // (margin 模式交给子项外边距规则，gap 模式才写容器 gap；未设置按 gap。)
     if (style.spacing.gap !== undefined && style.spacing.mode !== 'margin') {
       declarations.push(`gap: ${style.spacing.gap}px`)
     }
-    // user:“它应该是相对原版做了什么调整……比如 X+1 Y-2”+
+    // 说明：
     // (变长列表每项在自身实际高度上叠加的增量，不写绝对高度)
     if (style.spacing.blockExtra !== undefined && style.spacing.blockExtra !== 0) {
       declarations.push(`margin-block-end: ${style.spacing.blockExtra}px`)
@@ -208,7 +207,7 @@ function styleDeclarations(style: StudioNodeStyle, assets: StudioAsset[] = [], p
   if (style.background) declarations.push(...backgroundDeclarations(style.background, assets))
   if (style.opacity !== undefined) declarations.push(`opacity: ${style.opacity}`)
   if (style.layer !== undefined) {
-    // user:“Z-index 从 1~9999 一直分层，100 个 z 为一层”+(层值就是真实 z-index，直接参与堆叠)
+    // 说明：(层值就是真实 z-index，直接参与堆叠)
     // 未自带定位的元素补 position: relative，否则 z-index 对普通块级子元素不生效。
     if (!positioned) declarations.push('position: relative')
     declarations.push(`z-index: ${Math.round(style.layer)}`)
@@ -225,7 +224,7 @@ function styleDeclarations(style: StudioNodeStyle, assets: StudioAsset[] = [], p
 
 /**
  * 一条节点样式编译出的全部规则：主规则 + 间距外边距规则 + 背景外绘伪元素。
- * user:“那个间距是干啥的？……我不是说过图像不被容器裁切吗”+
+ * 说明：
  * (间距在块级容器上走子项外边距；允许溢出时图片用 ::before 按原始尺寸外绘。)
  */
 // 自带定位的外壳容器不需要再补 position: relative（补了会覆盖 fixed/absolute）。
@@ -270,7 +269,7 @@ function assetVariables(document: StudioDocument, options: CompileOptions): stri
 
 export function compileStudioDocument(document: StudioDocument, options: CompileOptions = {}): string {
   const blocks: string[] = []
-  // user:“把布局规则变量给统一”+(布局几何变量写到根上，整条布局链一起跟随)
+  // 说明：(布局几何变量写到根上，整条布局链一起跟随)
   const layoutVariables = Object.entries(document.variables || {})
     .filter(([name]) => LAYOUT_VARIABLES.includes(name as never))
   if (layoutVariables.length > 0) {

@@ -1,8 +1,6 @@
 """创建期原子加入 Job Object（Windows）。
 
-user:“研究 CreateProcessW + STARTUPINFOEXW + PROC_THREAD_ATTRIBUTE_JOB_LIST，
-实现进程创建阶段原子加入 Job Object，消除 spawn 后再登记的竞态窗口”
-+(标准库 subprocess 的 lpAttributeList 只支持 handle_list，透不出 job 属性，
+说明：(标准库 subprocess 的 lpAttributeList 只支持 handle_list，透不出 job 属性，
 所以这里直接用 ctypes 走 CreateProcessW，把 job 放进线程属性列表里)。
 
 为什么必须原子：先 spawn 再 AssignProcessToJobObject 之间有一个窗口，

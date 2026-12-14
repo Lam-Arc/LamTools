@@ -1,6 +1,6 @@
 """Agent takeover declarations: prompt, tools, approval, context and scope.
 
-user:“插件可以自定义整个 Agent”+提示词、工具白名单、审批、上下文四项由插件
+说明：提示词、工具白名单、审批、上下文四项由插件
 声明；同一时间只有一套生效，优先级是会话、模式、全局、Core 默认。
 """
 

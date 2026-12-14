@@ -10,6 +10,7 @@
         aria-modal="true"
         aria-labelledby="core-project-dialog-title"
         :aria-busy="loading"
+        @keydown.tab="trapDialogTab"
       >
         <header class="core-project-dialog-header">
           <h2 id="core-project-dialog-title">{{ t("新建项目") }}</h2>
@@ -60,9 +61,17 @@
             />
           </label>
 
+          <!-- 说明：(手机优先填名称，外观按需展开)。 -->
           <fieldset class="core-project-visual-field">
-            <legend>{{ t("项目外观") }}<em>{{ t("选填") }}</em></legend>
+            <legend>
+              <button v-if="compact" type="button" class="core-project-visual-toggle" :aria-expanded="visualExpanded" @click="visualExpanded = !visualExpanded">
+                {{ t("项目外观") }} <em>{{ t("选填") }}</em>
+                <ChevronDown :size="16" aria-hidden="true" />
+              </button>
+              <template v-else>{{ t("项目外观") }}<em>{{ t("选填") }}</em></template>
+            </legend>
             <ProjectVisualPicker
+              v-show="!compact || visualExpanded"
               v-model:icon-key="iconKey"
               v-model:color-key="colorKey"
               :disabled="loading"
@@ -93,7 +102,9 @@
 <script setup lang="ts">
 import { t } from '@/i18n/index.ts'
 
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { ChevronDown } from 'lucide-vue-next'
+import { trapDialogTab } from '@/composables/trapDialogTab.ts'
 import FolderBrowserDialog from '@/components/FolderBrowserDialog.vue'
 import ProjectVisualPicker from '@/components/ProjectVisualPicker.vue'
 import type { LamToolsTransport } from '@/transport/index.ts'
@@ -111,11 +122,14 @@ const props = withDefaults(defineProps<{
   transport: LamToolsTransport
   teleportTarget?: string
   localOnly?: boolean
+  compact?: boolean
+  useNativePicker?: boolean
 }>(), {
   loading: false,
   error: '',
   teleportTarget: 'body',
   localOnly: false,
+  useNativePicker: true,
 })
 
 const emit = defineEmits<{
@@ -129,6 +143,7 @@ const emit = defineEmits<{
 }>()
 
 const name = ref('')
+const visualExpanded = ref(false)
 const workRoot = ref('')
 const iconKey = ref<CoreProjectIconKey>(DEFAULT_CORE_PROJECT_ICON_KEY)
 const colorKey = ref<CoreProjectColorKey>(DEFAULT_CORE_PROJECT_COLOR_KEY)
@@ -137,7 +152,13 @@ const showBrowser = ref(false)
 const dialogBackdropEl = ref<HTMLElement | null>(null)
 const dialogEl = ref<HTMLElement | null>(null)
 
-onMounted(() => nextTick(() => workRootInput.value?.focus()))
+// 说明：(创建弹窗关闭后恢复原焦点，Tab 始终留在弹窗内)。
+let previousFocus: HTMLElement | null = null
+onMounted(() => {
+  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  void nextTick(() => workRootInput.value?.focus())
+})
+onUnmounted(() => { if (previousFocus?.isConnected) previousFocus.focus() })
 
 function submit() {
   const root = workRoot.value.trim()
@@ -166,7 +187,8 @@ async function openBrowser() {
   const nativePick = (window as any).__LAMTOOLS_PICK_DIRECTORY as
     | (() => Promise<string | null>)
     | undefined
-  if (nativePick) {
+  // 说明：(展厅可关闭系统目录选择并使用本地示例数据)。
+  if (props.useNativePicker && nativePick) {
     const picked = await nativePick()
     if (picked) workRoot.value = picked
     return
@@ -428,5 +450,22 @@ function onDirectorySelected(path: string) {
   .core-project-input {
     transition: none;
   }
+}
+
+.core-project-visual-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-1);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.core-project-visual-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
 </style>

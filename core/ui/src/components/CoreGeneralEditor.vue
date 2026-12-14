@@ -1,11 +1,11 @@
 <template>
   <section class="settings-panel">
     <header class="settings-title">
-      <h1>{{ t("通用") }}</h1>
+      <h1 data-section-heading>{{ t("通用") }}</h1>
       <p>{{ t("设置界面语言、网络连接与运行偏好。") }}</p>
     </header>
 
-    <p v-if="error" class="general-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="general-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
 
     <article class="setting-card">
       <div class="subhead"><span class="muted subhead-title">{{ t("界面语言") }}</span></div>
@@ -41,7 +41,7 @@
         />
       </label>
       <p v-if="savedField === 'proxy'" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -65,7 +65,7 @@
         />
       </label>
       <p v-if="savedField === 'no_proxy'" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -89,7 +89,7 @@
         />
       </label>
       <p v-if="savedField === 'ca_cert'" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -160,29 +160,48 @@
         />
       </label>
       <p v-if="memoryResumeSaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
-    <!-- user:“直接enter是引导还是排队的切换在设置通用页面中加上”+
+    <!-- 说明：(一个开关同时控制
+         核心认知自动注入与后台整理；关闭不删除任何已保存记忆，也不影响手动使用)。 -->
+    <article class="setting-card" data-memory-active-card>
+      <div class="subhead">
+        <span class="muted subhead-title">{{ t("主动记忆") }}</span>
+      </div>
+      <div class="general-toggle-row">
+        <p class="general-hint general-hint--inline">{{ t("自动积累和整理对你的认知，并在会话里直接使用：开启时 memory.md 会自动带进每次请求，后台也会持续整理。关闭后不再自动注入、不再整理，已保存的记忆仍然保留，也可以手动查看和编辑。") }}</p>
+        <SundaySwitch
+          :model-value="memoryActive"
+          :disabled="loading || memoryActiveBusy"
+          :label="t('主动记忆')"
+          data-memory-active-switch
+          @update:model-value="toggleActiveMemory"
+        />
+      </div>
+      <p class="general-hint">{{ t("在「记忆」里可以查看与编辑两档的核心认知（memory.md），并查看上次自动整理时间。") }}</p>
+      <p v-if="memoryActiveSaved" class="general-saved" role="status">
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
+    </article>
+
+    <!-- 说明：
          (通用页用一眼能看懂的开关表达普通 Enter 的落点：开=直接引导，关=排队；
           开关只改之后的发送，Ctrl/Cmd+Enter 永远执行另一种，都不动已排队的项。) -->
     <article class="setting-card" data-send-behavior-card>
       <div class="subhead">
         <span class="muted subhead-title">{{ t("Enter 发送方式") }}</span>
       </div>
-      <div class="general-toggle-row">
-        <p class="general-hint general-hint--inline">{{ t("打开时直接按 Enter 会把消息立即交给当前回合；关闭时直接按 Enter 先进入输入队列，本轮结束后按顺序发出。Ctrl+Enter 永远执行另一种。会话空闲时两个键都开新回合，两个键都不会改动已排队的项。") }}</p>
-        <SundaySwitch
-          :model-value="sendBehaviorIsGuide"
-          :disabled="loading"
-          :label="t('Enter 直接引导')"
-          data-send-behavior-switch
-          @update:model-value="toggleSendBehavior"
-        />
-      </div>
-      <p class="general-hint" data-send-behavior-summary>{{ sendBehaviorSummary }}</p>
+      <SundaySegmented
+        :model-value="sendBehaviorIsGuide ? 'guide' : 'queue'"
+        :options="sendBehaviorOptions"
+        :disabled="loading"
+        :label="t('Enter 发送方式')"
+        data-send-behavior-switch
+        @update:model-value="toggleSendBehavior($event === 'guide')"
+      />
+      <p class="general-hint" data-send-behavior-summary>{{ t("Ctrl+Enter 使用另一种方式。空闲时，两种按法都会开始新一轮。") }}</p>
       <p v-if="sendBehaviorSaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -191,25 +210,6 @@
         <div class="subhead-actions">
           <button class="btn btn--ghost" type="button" :disabled="loading || assistantDisplayBusy" @click="saveAssistantIdentity">{{ t("保存") }}</button>
         </div>
-      </div>
-      <p class="general-hint">{{ t("只影响界面显示：是否用气泡、是否自动拆分，以及显示的名称与头像；对话记录、上下文和消息协议都不变。") }}</p>
-      <div class="general-toggle-row">
-        <p class="general-hint general-hint--inline">{{ t("Assistant 可选择是否使用消息气泡，开启后回复以气泡呈现，关闭时保持无边框正文。") }}</p>
-        <SundaySwitch
-          :model-value="assistantAppearance.bubblesEnabled"
-          :disabled="loading || assistantDisplayBusy"
-          :label="t('使用消息气泡')"
-          @update:model-value="toggleAssistantBubbles"
-        />
-      </div>
-      <div class="general-toggle-row">
-        <p class="general-hint general-hint--inline">{{ t("自动气泡拆分会把一条长回复按段落与标题拆成多个气泡；代码块、公式和表格保持完整，关闭后整条回复只显示为一个气泡。") }}</p>
-        <SundaySwitch
-          :model-value="assistantAppearance.splitEnabled"
-          :disabled="loading || assistantDisplayBusy"
-          :label="t('自动气泡拆分')"
-          @update:model-value="toggleAssistantSplit"
-        />
       </div>
       <p class="general-hint">{{ t("显示名称：留空时使用默认名称（Assistant）。") }}</p>
       <label class="field">
@@ -225,7 +225,7 @@
         />
       </label>
       <p class="general-hint">{{ t("头像：上传一张图片并调整裁切；留空时显示名称首字母。") }}</p>
-      <!-- user:“助手头像那块别填链接 上传，裁切”+(不再让用户填图片地址，
+      <!-- 说明：(不再让用户填图片地址，
            改为选择本地图片后当场拖动、缩放裁切，导出正方形头像并立即保存) -->
       <AssistantAvatarField
         :avatar="assistantAvatarDraft"
@@ -235,7 +235,7 @@
         :disabled="loading || assistantDisplayBusy"
         @change="applyAssistantAvatar"
       />
-      <!-- user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
+      <!-- 说明：
            (尺寸与圆角率做成可调项；裁切圈与消息区同步按这两个值显示) -->
       <div class="assistant-avatar-tuners">
         <SundayRange
@@ -260,7 +260,7 @@
         />
       </div>
       <p v-if="assistantDisplaySaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card" data-experimental-preview>
@@ -284,12 +284,14 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { Check } from 'lucide-vue-next'
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
+import SundaySegmented from '@/components/SundaySegmented.vue'
 import SundayRange from '@/components/SundayRange.vue'
 import AssistantAvatarField from '@/components/AssistantAvatarField.vue'
 import { UI_LANGUAGES, uiLanguage, saveUiLanguage } from '@/i18n/index.ts'
@@ -317,7 +319,7 @@ import {
 } from '@/composables/useAssistantDisplayPreferences.ts'
 
 const languageOptions = [...UI_LANGUAGES]
-// user:“设置中把它标记为实验性功能”+(开关直接生效并记住选择，不需要再点保存)。
+// 说明：(开关直接生效并记住选择，不需要再点保存)。
 const splitPreview = useSplitPreviewPreference()
 const languageSaving = ref(false)
 async function changeLanguage(locale: string) {
@@ -333,15 +335,16 @@ async function changeLanguage(locale: string) {
   }
 }
 
-// user:“直接enter是引导还是排队的切换在设置通用页面中加上”+
+// 说明：
 // (开关只表达普通 Enter 的落点：开=直接引导，关=排队，Ctrl/Cmd+Enter 永远执行另一种。
 //   写库串行化：连点开关时后一次意图覆盖前一次；失败只退回到最后一次确认保存的值，
 //   启动读库也不能盖掉用户在读完之前的操作。)
 const sendBehavior = coreSendBehaviorModeRef
 const sendBehaviorIsGuide = computed(() => sendBehavior.value === 'guide')
-const sendBehaviorSummary = computed(() => sendBehaviorIsGuide.value
-  ? t("当前：Enter 直接引导，Ctrl+Enter 排队")
-  : t("当前：Enter 排队，Ctrl+Enter 直接引导"))
+const sendBehaviorOptions = computed(() => [
+  { value: 'guide', label: t('交给当前回合') },
+  { value: 'queue', label: t('加入队列') },
+])
 const sendBehaviorSaved = ref(false)
 
 /** 最近一次确认写进后端（或读到）的模式：写失败时界面退回这里。 */
@@ -425,6 +428,8 @@ const NAMESPACE = 'core.network'
 const KEEP_AWAKE_NAMESPACE = 'core.keepAwake'
 const ASK_AUTO_CONTINUE_NAMESPACE = 'core.askAutoContinue'
 const MEMORY_RESUME_NAMESPACE = 'core.memoryResume'
+/** 主动记忆：后端缺省为开启，文件里只记录明确的选择。 */
+const MEMORY_ACTIVE_NAMESPACE = 'core.memory'
 
 // Mirrors the backend defaults in runtime/memory_guard.py: an unset namespace
 // means「开着，阈值 4 GB」, so the card must not read an empty value as "off".
@@ -446,14 +451,18 @@ const memoryResumeSaving = ref(false)
 const memoryResumeLoading = ref(false)
 const memoryThresholdDraft = ref(String(MEMORY_RESUME_DEFAULT_THRESHOLD_GB))
 const memoryResumeSaved = ref(false)
+const memoryActive = ref(true)
+const memoryActiveSaving = ref(false)
+const memoryActiveLoading = ref(false)
+const memoryActiveSaved = ref(false)
 
-// user:“Assistant 可选择是否使用消息气泡”“支持自定义 Assistant 显示名称和头像”
+// 说明：“支持自定义 Assistant 显示名称和头像”
 // “支持开启或关闭自动气泡拆分”+(三项都只是显示偏好：读侧在消息渲染里同步生效，
 // 这里负责编辑，并写进既有设置命名空间持久化，不新增存储体系)。
 const assistantAppearance = assistantDisplayPreferences
 const assistantNameDraft = ref(assistantAppearance.name)
 const assistantAvatarDraft = ref(assistantAppearance.avatar)
-// user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
+// 说明：
 // (尺寸/圆角率用草稿值驱动预览，停手 400ms 后合并写一次设置，避免拖动时反复落盘)
 const assistantAvatarSizeDraft = ref(assistantAppearance.avatarSize)
 const assistantAvatarRoundnessDraft = ref(assistantAppearance.avatarRoundness)
@@ -505,16 +514,6 @@ async function fetchAssistantAppearance(): Promise<void> {
   }
 }
 
-function toggleAssistantBubbles(next: boolean): void {
-  if (assistantDisplayBusy.value) return
-  void persistAssistantAppearance({ bubblesEnabled: next })
-}
-
-function toggleAssistantSplit(next: boolean): void {
-  if (assistantDisplayBusy.value) return
-  void persistAssistantAppearance({ splitEnabled: next })
-}
-
 async function saveAssistantIdentity(): Promise<boolean> {
   if (loading.value || assistantDisplayBusy.value) return false
   const saved = await persistAssistantAppearance({
@@ -529,7 +528,7 @@ const assistantAvatarInitial = computed(
   () => (assistantNameDraft.value.trim().charAt(0) || 'A').toUpperCase(),
 )
 
-// user:“助手头像那块别填链接 上传，裁切”+(裁切按下的“应用”就是头像的确认动作，
+// 说明：(裁切按下的“应用”就是头像的确认动作，
 // 因此上传/移除都直接保存头像；名称输入仍走卡片右上角的保存，不顺手提交草稿)
 async function applyAssistantAvatar(avatar: string): Promise<void> {
   if (assistantDisplayBusy.value) return
@@ -587,6 +586,9 @@ const memoryResumeSupported = computed(
   () => (props.platform ?? 'other') === 'windows' || (props.platform ?? 'other') === 'linux',
 )
 const memoryResumeBusy = computed(() => memoryResumeLoading.value || memoryResumeSaving.value || busy.value)
+const memoryActiveBusy = computed(
+  () => memoryActiveLoading.value || memoryActiveSaving.value || busy.value,
+)
 const navigationBusy = computed(() => busy.value || memoryResumeSaving.value || languageSaving.value)
 const networkDrafts = Object.fromEntries((['proxy', 'no_proxy', 'ca_cert'] as const).map(key => [key, useSettingsDraft({
   section: 'general', label: () => ({ proxy: t('代理地址'), no_proxy: t('直连地址'), ca_cert: t('CA 证书') })[key],
@@ -764,6 +766,43 @@ async function toggleMemoryResume() {
   }
 }
 
+async function fetchActiveMemory(): Promise<void> {
+  memoryActiveLoading.value = true
+  memoryActiveSaved.value = false
+  error.value = ''
+  try {
+    const value = readValue(await props.requestRpc('settings.get', { namespace: MEMORY_ACTIVE_NAMESPACE }))
+    // 未写过的命名空间 = 后端默认（开启），不能读成关闭。
+    memoryActive.value = value.enabled === undefined ? true : !!value.enabled
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    memoryActiveLoading.value = false
+  }
+}
+
+async function toggleActiveMemory(): Promise<void> {
+  if (memoryActiveBusy.value) return
+  const next = !memoryActive.value
+  const previous = memoryActive.value
+  memoryActive.value = next
+  memoryActiveSaving.value = true
+  memoryActiveSaved.value = false
+  error.value = ''
+  try {
+    await props.requestRpc('settings.update', {
+      namespace: MEMORY_ACTIVE_NAMESPACE,
+      value: { enabled: next },
+    })
+    memoryActiveSaved.value = true
+  } catch (e) {
+    memoryActive.value = previous
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    memoryActiveSaving.value = false
+  }
+}
+
 async function saveMemoryThreshold() {
   if (!memoryResumeSupported.value || memoryResumeBusy.value) return false
   const parsed = Number(memoryThresholdDraft.value)
@@ -796,6 +835,7 @@ async function saveMemoryThreshold() {
 }
 
 onMounted(fetchMemoryResume)
+onMounted(fetchActiveMemory)
 onMounted(fetchAssistantAppearance)
 onMounted(fetchSendBehavior)
 </script>
@@ -819,6 +859,7 @@ onMounted(fetchSendBehavior)
   gap: var(--space-3);
   align-items: center;
 }
+
 
 .general-hint--inline {
   margin: 0;

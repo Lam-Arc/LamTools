@@ -1,11 +1,14 @@
 import { inject } from 'vue'
-import { Copy, ExternalLink, FolderOpen } from 'lucide-vue-next'
+import { Copy, ExternalLink, FolderOpen, Globe } from 'lucide-vue-next'
 import { openContextMenu } from '@/components/context-menu/context-menu'
 import { copyText } from '@/helpers/clipboard'
 import { openExternalUrl } from '@/helpers/openUrl'
+// 说明：
+// (链接不再直接塞进分屏：走 browser/entry 的可用性判定，不可用时原样说出原因)。
+import { openInBrowser } from '@/browser/entry'
 import { normalizeWebLink } from './webLinks'
 import type { LamToolsTransport, TransportHttpResponse } from '@/transport'
-import { useOptionalSplitWorkspace } from '@/split/useSplitWorkspace'
+import { useOptionalWorkspace } from '@/workspace/context'
 import { openFileInSplit } from '@/split/openFile'
 
 export function absoluteReference(path: string, root = ''): string {
@@ -15,7 +18,7 @@ export function absoluteReference(path: string, root = ''): string {
 }
 
 export function useReferenceActions(explicitTransport?: LamToolsTransport, explicitRoot?: () => string) {
-  const splitWorkspace = useOptionalSplitWorkspace()
+  const splitWorkspace = useOptionalWorkspace()
   const transport = explicitTransport || inject<LamToolsTransport | undefined>('lamtools-reference-transport', undefined)
   const injectedRoot = inject<() => string>('lamtools-reference-root', () => '')
   const workRoot = () => explicitRoot?.() || injectedRoot()
@@ -49,7 +52,7 @@ export function useReferenceActions(explicitTransport?: LamToolsTransport, expli
   }
   async function canonicalize(scope: HTMLElement) {
     if (!transport) return
-    // user:“引用的地址可能不对”+(显示和菜单都使用后台核实的地址，不把错误路径藏在正确文件名后面)。
+    // 说明：(显示和菜单都使用后台核实的地址，不把错误路径藏在正确文件名后面)。
     await Promise.all(Array.from(scope.querySelectorAll<HTMLAnchorElement>('a[data-file-path]')).map(async anchor => {
       const raw = anchor.dataset.filePath || ''
       try {
@@ -57,7 +60,7 @@ export function useReferenceActions(explicitTransport?: LamToolsTransport, expli
         anchor.dataset.filePath = actual; anchor.title = actual
         delete anchor.dataset.referenceError
       } catch (error) {
-        // user:“在自动渲染成 文件 link 的时候，如果找不到就不渲染，显示原文即可”+
+        // 说明：
         // (自动识别出来的路径核实失败时退回普通文字，不留下一个“文件不存在”的链接；
         // 只有本来就存在的显式链接才继续显示错误态)。
         if (anchor.dataset.fileReferenceAuto === 'true') {
@@ -78,7 +81,7 @@ export function useReferenceActions(explicitTransport?: LamToolsTransport, expli
     if (!result.path) throw new Error('附件缺少原文件路径')
     return String(result.path)
   }
-  async function open(path: string, reveal = false) {
+  async function openDefault(path: string, reveal = false) {
     if (path.startsWith('attachment://')) {
       try { path = await resolveLegacy(path) } catch { notice('附件原文件无法读取'); return }
     }
@@ -95,6 +98,21 @@ export function useReferenceActions(explicitTransport?: LamToolsTransport, expli
       }
     } catch (error) { notice(error instanceof Error ? error.message : '打开失败') }
   }
+  // 说明：(点击文件先在内置预览器打开，图片、PDF、Office、
+  // 音视频与 Markdown 不再直接弹系统应用；只有预览器不支持或开关关闭时才交回系统)。
+  async function open(path: string, reveal = false) {
+    if (reveal) return openDefault(path, true)
+    if (path.startsWith('attachment://')) {
+      try { path = await resolveLegacy(path) } catch { notice('附件原文件无法读取'); return }
+    }
+    if (normalizeWebLink(path)) return openDefault(path)
+    if (!transport) { notice('当前无法打开本地文件'); return }
+    try {
+      const actual = await resolve(path)
+      if (splitWorkspace && openFileInSplit(splitWorkspace, actual, { workRoot: workRoot() })) return
+      return openDefault(actual)
+    } catch (error) { notice(error instanceof Error ? error.message : '打开失败') }
+  }
   function menu(event: MouseEvent, raw: string) {
     if (raw.startsWith('attachment://')) {
       event.preventDefault(); event.stopPropagation()
@@ -102,11 +120,14 @@ export function useReferenceActions(explicitTransport?: LamToolsTransport, expli
       return
     }
     const url = normalizeWebLink(raw), path = url || absoluteReference(raw, workRoot())
-    // user:“右键弹窗与右键成果一致”+(正文和成果共用同一套文件与链接操作)。
+    // 说明：(正文和成果共用同一套文件与链接操作)。
+    // 说明：
+    // (链接的「在分屏中打开」就是内置浏览器入口：同一套可用性判定，不可用时说原因而不是点了没反应)。
     openContextMenu({ event, ownerId: 'file-reference', ariaLabel: url ? '链接操作' : '文件操作', items: [
-      ...(splitWorkspace ? [{ id: 'open-split', label: '在分屏中打开', icon: ExternalLink, action: async () => { try { const actual = url || await resolve(path); if (url) splitWorkspace.add('browser', actual, new URL(url).hostname, undefined, undefined, workRoot()); else openFileInSplit(splitWorkspace, actual, { workRoot: workRoot(), force: true }) } catch (error) { notice(error instanceof Error ? error.message : '原文件不存在') } } }] : []),
-      { id: 'open-default', label: url ? '使用默认浏览器打开' : '使用默认应用打开文件', icon: ExternalLink, action: () => open(path) },
-      ...(!url ? [{ id: 'open-folder', label: '打开文件夹', icon: FolderOpen, action: () => open(path, true) }] : []),
+      ...(url ? [{ id: 'open-internal', label: '在内置浏览器中打开', icon: Globe, action: () => { const opened = openInBrowser(url); if (!opened.ok) notice(opened.reason) } }] : []),
+      ...(splitWorkspace && !url ? [{ id: 'open-split', label: '在分屏中打开', icon: ExternalLink, action: async () => { try { openFileInSplit(splitWorkspace, await resolve(path), { workRoot: workRoot(), force: true }) } catch (error) { notice(error instanceof Error ? error.message : '原文件不存在') } } }] : []),
+      { id: 'open-default', label: url ? '使用默认浏览器打开' : '使用默认应用打开文件', icon: ExternalLink, action: () => openDefault(path) },
+      ...(!url ? [{ id: 'open-folder', label: '打开文件夹', icon: FolderOpen, action: () => openDefault(path, true) }] : []),
       { id: 'copy-path', label: url ? '复制链接' : '复制路径', icon: Copy, action: async () => { try { await copyText(url || await resolve(path)) } catch (error) { notice(error instanceof Error ? error.message : '复制失败') } } },
     ] })
   }

@@ -1,4 +1,4 @@
-// user:“实现这个插件，也正好实验我们的新插件架构”+(凭据使用当前 Windows 用户的 DPAPI 加密，不依赖命令行模块，不进入日志)。
+// 说明：(凭据使用当前 Windows 用户的 DPAPI 加密，不依赖命令行模块，不进入日志)。
 #[cfg(windows)]
 fn crypt(bytes: &[u8], decrypt: bool) -> Result<Vec<u8>, String> {
     use windows_sys::Win32::{

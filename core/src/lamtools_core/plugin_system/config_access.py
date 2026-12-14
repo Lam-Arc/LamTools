@@ -1,4 +1,4 @@
-"""user:“宿主能力补齐和接口完善与文档更新”+(配置门面固定 manifest/owner/启动代，保存结果明确不代表应用或热重载)。"""
+"""说明：(配置门面固定 manifest/owner/启动代，保存结果明确不代表应用或热重载)。"""
 
 from .config_store import (ConfigError, ConfigSnapshot, ConfigValidation, ConfigSaveResult,
                            read_config_snapshot, validate_config_values, save_config_values)

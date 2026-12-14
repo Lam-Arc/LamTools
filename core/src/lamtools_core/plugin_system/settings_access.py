@@ -1,4 +1,4 @@
-"""user:“继续，无人值守模式，不要停下来”+(设置校验使用成熟JSON Schema实现；保存/修订仍由原配置存储拥有)。"""
+"""说明：(设置校验使用成熟JSON Schema实现；保存/修订仍由原配置存储拥有)。"""
 import copy
 import re
 from dataclasses import replace
@@ -90,7 +90,7 @@ def _redact(value, schema, root, depth=0):
             return "<redacted>"
         result = {key: _redact(child, properties[key], root, depth + 1) if key in properties else "<redacted>"
                   for key, child in result.items()}
-        # user:“宿主能力补齐和接口完善与文档更新”+(公开投影也遵守模式属性和已触发依赖中的保密标记，不能只在校验时识别这些规则)。
+        # 说明：(公开投影也遵守模式属性和已触发依赖中的保密标记，不能只在校验时识别这些规则)。
         for key in result:
             for pattern, branch in patterns.items():
                 if re.search(pattern, key):
@@ -102,6 +102,11 @@ def _redact(value, schema, root, depth=0):
         prefix = schema.get("prefixItems", [])
         result = [_redact(child, prefix[index] if isinstance(prefix, list) and index < len(prefix) else schema.get("items", {}), root, depth + 1)
                   for index, child in enumerate(result)]
+        # 说明：(数组约束中的保密声明也须覆盖公开设置投影)。
+        for keyword in ("contains", "unevaluatedItems"):
+            branch = schema.get(keyword)
+            if isinstance(branch, dict):
+                result = [_redact(child, branch, root, depth + 1) for child in result]
     # Conservatively apply all branches: a non-selected branch must never reveal a possible secret.
     for keyword in ("allOf", "anyOf", "oneOf"):
         for branch in schema.get(keyword, []) if isinstance(schema.get(keyword), list) else []:

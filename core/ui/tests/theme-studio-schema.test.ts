@@ -7,7 +7,7 @@ import {
 } from '../src/themeStudio/index.ts'
 
 /**
- * user:“主题保存、导入导出与恢复机制”+
+ * 说明：
  * (文档模型是编辑器与运行端的共同契约：非法元素、越权字段、失效素材必须在发布前拦住。)
  */
 const empty = () => createEmptyStudioDocument('custom', new Date('2026-10-29T00:00:00.000Z'))
@@ -34,7 +34,7 @@ describe('主题文档校验', () => {
   })
 
   it('尺寸与层级已全面开放，未登记属性仍被拒绝（如隐藏）', () => {
-    // user:“除了桌面壳”+(除壳之外全部可拖动/可调尺寸/可设层级；未登记属性仍严格拒绝)
+    // 说明：(除壳之外全部可拖动/可调尺寸/可设层级；未登记属性仍严格拒绝)
     const document = empty()
     document.nodes['shell.main'] = { size: { width: { mode: 'fill' } }, layer: 350, visibility: false }
     const result = validateStudioDocument(document)
@@ -44,7 +44,7 @@ describe('主题文档校验', () => {
     expect(result.errors.some((issue) => issue.message.includes('不允许修改 layer'))).toBe(false)
   })
 
-  // user:“子容器应当是相对于父容器的某一个边或者某几个边，设定距离，而兜底就是距离不得小于 0”+
+  // 说明：
   // (方案 §4.4/§4.6：单轴最多一个锚点、距离非负、同级锚点必须同父且不允许成环)
   it('锚点校验：负距离、同轴重复与环形依赖都会被拒绝', () => {
     const negative = empty()

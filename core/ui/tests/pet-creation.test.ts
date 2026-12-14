@@ -1,8 +1,7 @@
 /**
  * 零代码桌宠创建：图片 → 动作映射 → 角色包条目。
  *
- * user:“普通用户无需写 JSON/准备压缩包，即能用一张图片创建可运行桌宠；
- * 上传多张图即可定义动作”+“自动生成 pet.json；对用户完全隐藏”
+ * 说明：“自动生成 pet.json；对用户完全隐藏”
  */
 import { describe, expect, it } from 'vitest'
 import { buildPetCreationPlan, type CreationFile } from '@/pet/creation.ts'

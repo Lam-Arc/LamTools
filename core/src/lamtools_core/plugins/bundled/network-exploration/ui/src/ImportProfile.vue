@@ -1,5 +1,6 @@
 <script setup>
-// user:“可交互式网络工具界面，不需要太专业”+(订阅为默认导入方式，配置文件作为可选入口)。
+// 说明：(网络按钮复用共享角色样式，保留原操作与紧凑尺寸)。
+// 说明：(订阅为默认导入方式，配置文件作为可选入口)。
 import { ref } from "vue";
 import { Link, FileUp, X, Eye, EyeOff } from "lucide-vue-next";
 const props = defineProps({ session: Object, autoStart: Boolean });
@@ -10,30 +11,52 @@ const url = ref(""),
   advanced = ref(false),
   content = ref("");
 async function save(payload) {
-  // user:“添加不了订阅”“把操作傻瓜化”+(保存订阅时自动暂停并重连，不再要求先手动关闭连接)。
+  // 说明：“把操作傻瓜化”+(保存订阅时自动暂停并重连，不再要求先手动关闭连接)。
   const wasRunning = Boolean(props.session.state?.proxy?.running);
   const wasAccelerated = Boolean(props.session.accelerated);
   if (wasRunning) {
     const stopped = await props.session.run("proxy.stop", {}, "");
-    if (!stopped) return;
+    // 说明：(取消或失败时保留输入，不能继续执行后续步骤)。
+    if (!stopped || stopped.cancelled) return;
   }
   const result = await props.session.run("proxy.config", payload, "");
-  if (!result) return;
+  if (!result || result.cancelled) {
+    // 说明：(配置未保存时恢复为更新前已开启的代理，并保留原错误提示)。
+    if (wasRunning) {
+      const previousError = props.session.error;
+      const previousNotice = props.session.notice;
+      const restored = await props.session.run("proxy.start", {}, "");
+      if (restored && !restored.cancelled) {
+        await props.session.loadProxy();
+        props.session.error = previousError;
+        props.session.notice = previousNotice;
+      }
+    }
+    return;
+  }
   url.value = "";
   content.value = "";
   emit("close");
   if (wasRunning) {
     const started = await props.session.run("proxy.start", {}, "");
-    if (started) {
+    if (started && !started.cancelled) {
       props.session.notice = "订阅已更新，线路已重新连接";
       await props.session.loadProxy();
       if (wasAccelerated) await props.session.toggleAcceleration();
     }
-  } else if (props.autoStart) {
-    // user:“就像是用 watt toolkit 一样，点一下‘一键加速’”+(添加完订阅直接开启加速，不用再点第二次)。
-    await props.session.toggleAcceleration();
   } else {
-    props.session.notice = "订阅已保存，现在可以开启加速";
+    // 说明：(保存后直接拉起代理内核，节点立刻出现，不用再点一次开关)。
+    const started = await props.session.run("proxy.start", {}, "");
+    if (started && !started.cancelled) {
+      props.session.notice = "订阅已保存，节点已加载，可以去选线路了";
+      await props.session.loadProxy();
+    } else {
+      props.session.notice = "订阅已保存，开启代理后加载节点";
+    }
+    if (props.autoStart) {
+      // 说明：(添加完订阅直接开启加速，不用再点第二次)。
+      await props.session.toggleAcceleration();
+    }
   }
 }
 async function readFile(event) {
@@ -51,7 +74,7 @@ async function readFile(event) {
     <div class="nx-panel-heading">
       <h2><Link :size="17" />添加订阅</h2>
       <button
-        class="nx-button nx-quiet nx-icon-button"
+        class="btn nx-button btn--quiet nx-icon-button"
         aria-label="收起订阅设置"
         @click="$emit('close')"
       >
@@ -72,14 +95,14 @@ async function readFile(event) {
           placeholder="https://…"
           aria-label="订阅链接"
           autocomplete="off" /><button
-          class="nx-button nx-quiet nx-icon-button"
+          class="btn nx-button btn--quiet nx-icon-button"
           type="button"
           :aria-label="visible ? '隐藏订阅链接' : '显示订阅链接'"
           @click="visible = !visible"
         >
           <component :is="visible ? EyeOff : Eye" :size="16" /></button></label
       ><button
-        class="nx-button nx-primary"
+        class="btn nx-button btn--primary"
         :disabled="Boolean(session.busy) || !url.trim()"
       >
         {{ session.busy === "proxy.config" ? "正在下载…" : "保存订阅" }}
@@ -90,13 +113,13 @@ async function readFile(event) {
     </p>
     <div class="nx-import-options">
       <button
-        class="nx-button nx-quiet"
+        class="btn nx-button btn--quiet"
         :disabled="Boolean(session.busy)"
         @click="fileInput.click()"
       >
         <FileUp :size="14" />导入配置文件</button
       ><button
-        class="nx-button nx-quiet"
+        class="btn nx-button btn--quiet"
         :aria-expanded="advanced"
         @click="advanced = !advanced"
       >
@@ -118,7 +141,7 @@ async function readFile(event) {
         placeholder="粘贴 Mihomo / Clash YAML 配置"
         required
       /><button
-        class="nx-button nx-secondary"
+        class="btn nx-button btn--secondary"
         :disabled="Boolean(session.busy)"
       >
         保存配置

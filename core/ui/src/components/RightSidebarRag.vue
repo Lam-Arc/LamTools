@@ -1,7 +1,7 @@
 <template>
   <div class="right-sidebar-rag">
     <div class="right-sidebar-rag-status" :data-state="indexState">
-      <span class="right-sidebar-rag-dot" aria-hidden="true"></span>
+      <SundayStatusMark :size="16" :kind="indexState === 'available' ? 'success' : indexState === 'error' ? 'error' : 'notice'" />
       <span>{{ indexLabel }}</span>
       <span v-if="countsLabel" class="right-sidebar-rag-counts">{{ countsLabel }}</span>
     </div>
@@ -14,7 +14,7 @@
         :disabled="!requestRpc || searchLoading"
       />
       <button type="submit" :disabled="!requestRpc || !query.trim() || searchLoading" :aria-label="t('搜索')">
-        <LoaderCircle v-if="searchLoading" :size="14" :stroke-width="1.8" class="spinning" aria-hidden="true" />
+        <LoaderCircle v-if="searchLoading" :size="14" :stroke-width="1.8" class="spinning sunday-spin sunday-spin--fast" aria-hidden="true" />
         <Search v-else :size="14" :stroke-width="1.8" aria-hidden="true" />
       </button>
     </form>
@@ -29,6 +29,9 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+// 说明：(搜索加载复用共享旋转反馈并保留速度)。
+import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, ref } from 'vue'
@@ -173,10 +176,6 @@ onMounted(() => { void loadStatus() })
 <style scoped>
 .right-sidebar-rag { display: grid; gap: var(--space-2); min-width: 0; }
 .right-sidebar-rag-status { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; color: color-mix(in srgb, var(--theme-backdrop-text) 68%, transparent); font-size: 12px; }
-.right-sidebar-rag-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: color-mix(in srgb, var(--theme-backdrop-text) 42%, transparent); }
-.right-sidebar-rag-status[data-state="available"] .right-sidebar-rag-dot { background: var(--green); }
-.right-sidebar-rag-status[data-state="error"] .right-sidebar-rag-dot { background: var(--red); }
-.right-sidebar-rag-status[data-state="unavailable"] .right-sidebar-rag-dot { background: var(--orange); }
 .right-sidebar-rag-counts { margin-left: auto; color: color-mix(in srgb, var(--theme-backdrop-text) 50%, transparent); font-family: var(--font-mono); font-size: 11px; }
 .right-sidebar-rag-search { display: flex; align-items: stretch; min-width: 0; }
 .right-sidebar-rag-search input { min-width: 0; flex: 1 1 auto; height: 32px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-right: 0; border-radius: var(--radius-sm) 0 0 var(--radius-sm); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); caret-color: var(--theme-composer-text); font-size: 12px; }
@@ -190,7 +189,4 @@ onMounted(() => { void loadStatus() })
 .right-sidebar-rag-results li { display: grid; gap: 2px; min-width: 0; padding-top: var(--space-1); border-top: 1px solid color-mix(in srgb, var(--theme-backdrop-text) 8%, transparent); }
 .right-sidebar-rag-results strong { overflow: hidden; color: var(--theme-backdrop-text); font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .right-sidebar-rag-results span { display: -webkit-box; overflow: hidden; color: color-mix(in srgb, var(--theme-backdrop-text) 54%, transparent); font-size: 11px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.spinning { animation: right-sidebar-rag-spin .8s linear infinite; }
-@keyframes right-sidebar-rag-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinning { animation: none; } }
 </style>

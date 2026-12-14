@@ -1,4 +1,4 @@
-"""user:“每一个地方 sunday 都有等价或者近似接口”+(提示词贡献绑定已有启动所有权，复用原提示词流水线)。"""
+"""说明：(提示词贡献绑定已有启动所有权，复用原提示词流水线)。"""
 
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ class PromptContributions:
         return remove
 
     def apply(self, context, assembly):
-        # user:“宿主能力补齐和接口完善与文档更新”+(同一插件的具体会话/代理贡献遮蔽全局默认，其他会话保留默认)。
+        # 说明：(同一插件的具体会话/代理贡献遮蔽全局默认，其他会话保留默认)。
         selected = {}
         for entry in list(self.entries):
             if not entry.visible(context):

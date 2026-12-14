@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(SSH复用原OpenSSH/Windows Job，固定身份和主机校验文件，不读写用户默认SSH配置)。"""
+"""说明：(SSH复用原OpenSSH/Windows Job，固定身份和主机校验文件，不读写用户默认SSH配置)。"""
 import asyncio
 import ipaddress
 import math
@@ -80,7 +80,7 @@ class SSHConnection:
         self._api, self._scope, self._processes = api, api._scope, api._processes
         self._closed, self._running = False, set()
         self._admission = asyncio.Lock()
-        # user:“不要出错”+(完全禁用默认配置/agent/交互/转发及known_hosts自动写入；每次执行都重新验证明确文件)。
+        # 说明：(完全禁用默认配置/agent/交互/转发及known_hosts自动写入；每次执行都重新验证明确文件)。
         self._base = [str(executable), "-F", "NUL", "-T", "-n", "-p", str(port), "-l", user, "-i", str(identity),
             "-o", 'UserKnownHostsFile="' + known.as_posix() + '"', "-o", "GlobalKnownHostsFile=NUL",
             "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no", "-o", "BatchMode=yes",
@@ -98,7 +98,7 @@ class SSHConnection:
             if self._closed:
                 raise SSHAccessError("ssh/closed", "SSH connection configuration is closed")
             timeout = _timeout(timeout)
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(编码边界也属于命令准入，不能将UnicodeEncodeError暴露给插件)。
+            # 说明：(编码边界也属于命令准入，不能将UnicodeEncodeError暴露给插件)。
             try:
                 valid = type(command) is str and bool(command.strip()) and "\x00" not in command and len(command.encode("utf8")) <= 8192
             except UnicodeError:
@@ -109,7 +109,7 @@ class SSHConnection:
             self._api._fs.resolve(self._identity)
             self._api._fs.resolve(self._known)
             argv = self._base + ["-o", "ConnectTimeout=" + str(max(1, math.ceil(timeout))), "--", self._host, command]
-            # user:“不要出错”+(关闭必须等待已准入但尚未拿到句柄的原进程启动，不能遗漏稍后出现的进程)。
+            # 说明：(关闭必须等待已准入但尚未拿到句柄的原进程启动，不能遗漏稍后出现的进程)。
             async with self._admission:
                 if self._closed:
                     raise SSHAccessError("ssh/closed", "SSH connection configuration is closed")

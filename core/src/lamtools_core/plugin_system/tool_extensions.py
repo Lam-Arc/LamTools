@@ -1,6 +1,6 @@
 """Owned dynamic tools and restrictive hooks over the existing tool pipeline.
 
-user:“宿主能力补齐和接口完善与文档更新”+(工具与策略沿用插件启动所有权，钩子不替代审批，最终观察在真实结果边界执行)。
+说明：(工具与策略沿用插件启动所有权，钩子不替代审批，最终观察在真实结果边界执行)。
 """
 
 from __future__ import annotations
@@ -327,7 +327,7 @@ class ToolExtensionsHost:
                 raise TypeError("dynamic handler must return a ToolResult for the same call")
             return result
         except Exception as error:
-            # user:“宿主能力补齐和接口完善与文档更新”+(保留宿主预算终止信号，让 kernel 结束本轮，不能降为普通工具失败)。
+            # 说明：(保留宿主预算终止信号，让 kernel 结束本轮，不能降为普通工具失败)。
             if getattr(error, "budget_exhausted", False):
                 raise
             return ToolResult(call.id, call.name, status="failed", error=str(error), error_code="tool/handler-error")

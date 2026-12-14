@@ -2,13 +2,13 @@
 /**
  * Ping 环：主轮盘 + 同心的二三级外圈。
  *
- * user:“参考这个实现环，图片也一样适配一下，紫色改为白色”+
+ * 说明：
  * (整块扇形填充、细白描边、中心深色圆盘与十字、悬停扇区用实色高亮；
  *  高亮色统一用白色而不是紫色。图片/动图背景按整个轮盘裁切。)
- * user:“第二级和第三级依旧还是扇形或完整圆环”“它不会使之前的圆环消失”+
+ * 说明：“它不会使之前的圆环消失”+
  * (二三级不是浮层：主轮盘原地不动，悬停一级项时在更大的半径上长出项目环，
  *  悬停项目再长出会话环；所有层级同时可见。)
- * user:"ping 环跟桌宠应当是解耦的，它们是两个独立的功能"+
+ * 说明：
  * (组件只依赖 Ping 运行时（ping/），不引用桌宠运行时与宠物实例。)
  */
 import { computed, type Component } from 'vue'
@@ -25,7 +25,7 @@ import {
 import type { PingRuntime } from '../ping/usePingRuntime.ts'
 
 /**
- * user:“ping 环内的什么询问记录图标自己去找，不要再用文字了”+
+ * 说明：
  * (主环每个扇区只显示图标：询问/记录/注意/框选/对话/切换各有对应的
  *  lucide 图标，不再把单字或标签当文字画在扇区里。)
  */
@@ -164,7 +164,7 @@ const geometry = computed(() => {
       const mid = (start + end) / 2
       const itemX = center + Math.cos(mid) * tier.radius
       const itemY = center + Math.sin(mid) * tier.radius
-      // user:“那个文字不要让它完全水平，按照其项的角度来就行”“为什么文字角度反了
+      // 说明：“为什么文字角度反了
       // 180°”+(严格按扇区的径向角度旋转，不做可读性翻转。)
       const rotation = (mid * 180) / Math.PI
       const arcWidth = slot * tier.radius
@@ -323,7 +323,7 @@ function clamp(value: number, min: number, max: number): number {
           :class="{ 'is-active': arc.active }"
         >
           <title>{{ arc.fullLabel }}</title>
-          <!-- user:“会话名称那儿不用带图标，一个文本就行了”“项目名称也是”+
+          <!-- 说明：“项目名称也是”+
                (二三级项只渲染文字；整段按扇区角度旋转。) -->
           <text
             :x="arc.labelX"
@@ -353,7 +353,7 @@ function clamp(value: number, min: number, max: number): number {
         :class="{ 'ping-ring__slice--active': arc.active }"
       />
 
-      <!-- user:“中间的圆心完全透明”+(中心不放任何填充和十字，直接透出桌面。) -->
+      <!-- 说明：(中心不放任何填充和十字，直接透出桌面。) -->
 
       <!-- 主轮盘：只有图标，不显示任何文字标签；完整名称放在 title 里。 -->
       <g
@@ -399,6 +399,11 @@ function clamp(value: number, min: number, max: number): number {
   transform-box: view-box;
   transform-origin: center;
   animation: ping-ring-tier-in 180ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+/* 说明：(减少动态效果时圆环与子环直接显示)。 */
+@media (prefers-reduced-motion: reduce) {
+  .ping-ring__svg, .ping-ring__tier { animation: none; }
 }
 
 @keyframes ping-ring-tier-in {

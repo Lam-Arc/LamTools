@@ -128,11 +128,11 @@ describe('Core project demo workspace actions', () => {
     await expect(workspace.actions.renameProject('project-1', 'Documentation')).resolves.toMatchObject({ name: 'Documentation' })
     await expect(workspace.actions.readAgents('project-1')).resolves.toEqual({ content: '# Existing', exists: true })
     await expect(workspace.actions.writeAgents('project-1', '# Updated')).resolves.toEqual({ content: '# Updated', exists: true })
-    await expect(workspace.actions.deleteProject('project-1')).resolves.toMatchObject({ wasActive: true, deletedSessionIds: ['session-1'] })
+    await expect(workspace.actions.deleteProject('project-1', 8)).resolves.toMatchObject({ wasActive: true, deletedSessionIds: ['session-1'] })
 
     expect(workspace.client.rename).toHaveBeenCalledWith('project-1', 'Documentation')
     expect(workspace.client.readAgents).toHaveBeenCalledWith('project-1')
     expect(workspace.client.writeAgents).toHaveBeenCalledWith('project-1', '# Updated')
-    expect(workspace.client.delete).toHaveBeenCalledWith('project-1')
+    expect(workspace.client.delete).toHaveBeenCalledWith('project-1', 8)
   })
 })

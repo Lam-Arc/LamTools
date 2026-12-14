@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(授权流复用原服务租约及凭据存储，只有提交回读成功才返回authorized)。"""
+"""说明：(授权流复用原服务租约及凭据存储，只有提交回读成功才返回authorized)。"""
 import asyncio
 import inspect
 import math
@@ -43,7 +43,7 @@ class AuthorizationControl:
         self._active, self._committed = True, False
 
     def _check_active(self):
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(撤回单个授权流也立即关闭控制器，提供方处理取消后不得提交或继续交互；固定原注册作用域)。
+        # 说明：(撤回单个授权流也立即关闭控制器，提供方处理取消后不得提交或继续交互；固定原注册作用域)。
         if not self._active or self._entry.withdrawn or not self._requester_scope.accepting:
             raise AuthorizationError("authorization/closed", "Authorization attempt is no longer active")
         self._entry.scope.check_open()
@@ -51,7 +51,7 @@ class AuthorizationControl:
     def commit(self, value, *, expected_value=_UNCONDITIONAL):
         self._check_active()
         credentials = self._entry.context.credentials
-        # user:“复用现有宿主权威”+(可选条件提交仍由原授权控制器持有提交/回读权威，账户旧回调不得覆盖新grant)。
+        # 说明：(可选条件提交仍由原授权控制器持有提交/回读权威，账户旧回调不得覆盖新grant)。
         if expected_value is _UNCONDITIONAL:
             credentials.set(self._entry.credential, value)
         elif not credentials.compare_exchange(self._entry.credential, expected=expected_value, value=value):
@@ -87,7 +87,7 @@ class _Flow:
         self.control = None
 
     def cancel_attempt(self, task=None):
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(先撤回原控制器再请求任务取消，提供方捕获取消不能继续提交或交互)。
+        # 说明：(先撤回原控制器再请求任务取消，提供方捕获取消不能继续提交或交互)。
         if task is not None and self.attempt is not task:
             return
         if self.control is not None:
@@ -168,10 +168,10 @@ class PluginAuthorizationAPI:
             if not isinstance(entry, _Flow):
                 raise AuthorizationError("authorization/invalid-provider", "Flow service does not implement the authorization contract")
             async def withdrawn():
-                # user:“审查当前代码，然后继续”+(发起方停用同样撤回请求，避免其租约等到交互期限)。
+                # 说明：(发起方停用同样撤回请求，避免其租约等到交互期限)。
                 while self._scope.accepting and entry.scope.accepting and not entry.withdrawn:
                     await asyncio.sleep(0.02)
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(控制器也固定发起方作用域，撤回发起方后处理取消不能再写凭据或调用交互)。
+            # 说明：(控制器也固定发起方作用域，撤回发起方后处理取消不能再写凭据或调用交互)。
             task = asyncio.create_task(ref.call("authorize", method, prompt, notify, self._scope), name="plugin-authorization")
             watcher = asyncio.create_task(withdrawn(), name="plugin-authorization-withdrawal")
             try:

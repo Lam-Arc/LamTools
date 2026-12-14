@@ -10,13 +10,15 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
 
+from lamtools_core.plugin_system.session_visibility import session_visibility_for_batch
+from lamtools_core.runtime_owner import state_row_is_live
 from lamtools_core.session import SessionRecord
 
-from .core_db import CoreDbMetadata, CoreProject, CoreThreadSnapshot
+from .core_db import CoreDbMetadata, CoreProject, CoreRuntimeSession, CoreThreadSnapshot
 from .core_session_store import delete_session_records, session_record_from_snapshot, session_snapshot
 from .snapshot_store import slim_registry_inline_images
 from .project_visuals import (
@@ -56,6 +58,10 @@ class CoreProjectRecord:
 
 
 class ActiveProjectSessionsError(RuntimeError):
+    pass
+
+
+class ProjectRevisionConflictError(ValueError):
     pass
 
 
@@ -111,6 +117,7 @@ class CoreProjectStore:
         self._session_visible = session_visible or (lambda _session_id, _metadata: True)
         self._project_roots_file = Path(project_roots_file).expanduser() if project_roots_file else None
         self._project_roots = self._load_project_roots(project_roots)
+        self._fallback_workspace: Path | None = None
         self.workspace_id = str(workspace_id or "").strip()
         self._sync_journal = sync_journal
         self._sync_publisher = sync_publisher
@@ -163,7 +170,7 @@ class CoreProjectStore:
         self._sync_publisher = publisher
 
     async def _publish_sync_changes(self, change_ids: list[str]) -> None:
-        # user:“错误发生在宿主自己的写入/同步路径上”+(项目写入同样遵守提交与通知分离的边界)。
+        # 说明：(项目写入同样遵守提交与通知分离的边界)。
         from .sync_notifications import publish_committed_changes
         await publish_committed_changes(self._sync_journal, self._sync_publisher, change_ids)
 
@@ -205,6 +212,11 @@ class CoreProjectStore:
             return project, created
 
         result = await self.write_coordinator.run(write)
+        from .rust_db import get_rust_db
+
+        rust_db = get_rust_db(self.session_factory)
+        if rust_db is not None and result[1]:
+            rust_db.invalidate_thread(None)
         await self._publish_sync_changes(change_ids)
         return result
 
@@ -305,8 +317,21 @@ class CoreProjectStore:
             return _record(project), migrated
 
         result = await self.write_coordinator.run(write)
+        from .rust_db import get_rust_db
+
+        rust_db = get_rust_db(self.session_factory)
+        if rust_db is not None and result[1]:
+            rust_db.invalidate_thread(None)
         await self._publish_sync_changes(change_ids)
+        self._fallback_workspace = root
         return result
+
+    def restore_fallback_workspace(self, work_root: Path | str) -> None:
+        """Restore the app-owned workspace at its registered path."""
+        # 说明：(使用兜底项目时补建目录，按登记路径识别，保留项目和会话记录。)
+        fallback = self._fallback_workspace
+        if fallback is not None and Path(work_root) == fallback and not fallback.is_dir():
+            fallback.mkdir(parents=True, exist_ok=True)
 
     async def create_with_initial_session(
         self,
@@ -339,6 +364,11 @@ class CoreProjectStore:
             )
 
         result = await self.write_coordinator.run(write)
+        from .rust_db import get_rust_db
+
+        rust_db = get_rust_db(self.session_factory)
+        if rust_db is not None:
+            rust_db.invalidate_thread(result[1].id)
         await self._publish_sync_changes(change_ids)
         return result
 
@@ -355,7 +385,7 @@ class CoreProjectStore:
         return _record(project) if project is not None else None
 
     async def resolve_by_path(self, work_root: Path | str) -> CoreProjectRecord | None:
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(按原规范路径查已有记录，不创建目录或新项目)。
+        # 说明：(按原规范路径查已有记录，不创建目录或新项目)。
         root = str(normalize_workspace_root(work_root))
         async with self.session_factory() as db:
             project = await db.scalar(select(CoreProject).where(CoreProject.work_root == root))
@@ -436,6 +466,7 @@ class CoreProjectStore:
             project = await db.get(CoreProject, project_id)
             if project is None:
                 raise LookupError("Project not found")
+            self.restore_fallback_workspace(project.work_root)
             return await _create_project_session(
                 db,
                 project,
@@ -445,6 +476,11 @@ class CoreProjectStore:
             )
 
         result = await self.write_coordinator.run(write)
+        from .rust_db import get_rust_db
+
+        rust_db = get_rust_db(self.session_factory)
+        if rust_db is not None:
+            rust_db.invalidate_thread(result.id)
         await self._publish_sync_changes(change_ids)
         return result
 
@@ -454,25 +490,52 @@ class CoreProjectStore:
         session_id: str,
         *,
         title: str,
+        reject_live_owner: bool = False,
     ) -> tuple[CoreProjectRecord, SessionRecord, bool]:
-        """Bind a caller-owned session id to its workspace without creating a spare session."""
-        root = normalize_workspace_root(work_root)
-        root = ensure_workspace_root(root)
-        normalized_root = str(root)
-        session_title = str(title).strip() or session_id
+        """Create or continue a session without implicitly moving it to another workspace.
 
+        The last result flag means that a session (not just its project) was created.
+        """
+        root = normalize_workspace_root(work_root)
+        session_title = str(title).strip() or session_id
         change_ids: list[str] = []
 
-        async def write(db: Any) -> tuple[CoreProjectRecord, SessionRecord, bool]:
+        async def write(db: Any) -> tuple[CoreProjectRecord, SessionRecord, bool, bool]:
             change_ids.clear()
-            project = await db.scalar(select(CoreProject).where(CoreProject.work_root == normalized_root))
-            created = project is None
+            row = await db.get(CoreThreadSnapshot, session_id)
+            runtime = await db.get(CoreRuntimeSession, session_id)
+            runtime_payload = getattr(runtime, "runtime_state_json", None)
+            if reject_live_owner and state_row_is_live(runtime_payload):
+                raise RuntimeError(f"会话 {session_id} 正被另一个进程运行，请等它结束或换一个 --thread-id。")
+            session = session_record_from_snapshot(row) if row is not None else None
+            previous_root = str(session.metadata.get("work_root") or "") if session is not None else ""
+            if previous_root:
+                if normalize_workspace_root(previous_root) != root:
+                    raise ValueError(f"会话 {session_id} 已属于另一个工作区，不会自动迁移。")
+                # Preserve the existing lookup key, even for legacy spellings of
+                # the same path. Continuing must not rewrite title or revision.
+                root_key = previous_root
+            else:
+                root_key = str(root)
+                if runtime is not None or (row is not None and (
+                    getattr(row, "active_turn_id", "")
+                    or row.snapshot_seq
+                    or await _session_revision(db, session_id)
+                    or (session is not None and session.status != "idle")
+                )):
+                    raise ValueError(f"会话 {session_id} 已使用过但没有工作区绑定，不能自动归入项目。")
+
+            project = await db.scalar(select(CoreProject).where(CoreProject.work_root == root_key))
+            # Nothing on a rejected continuation creates a project or its directory.
+            root.mkdir(parents=True, exist_ok=True)
+            if session is not None and previous_root and project is not None:
+                return _record(project), session, False, False
             if project is None:
                 project = CoreProject(
                     id=uuid4().hex,
                     workspace_id=self.workspace_id,
                     name=_default_project_name(root),
-                    work_root=normalized_root,
+                    work_root=root_key,
                     icon_key=DEFAULT_PROJECT_ICON_KEY,
                     color_key=DEFAULT_PROJECT_COLOR_KEY,
                 )
@@ -487,10 +550,8 @@ class CoreProjectStore:
                         entity=_project_entity(project),
                     )
                     change_ids.append(change.change_id)
-
-            row = await db.get(CoreThreadSnapshot, session_id)
-            session_created = row is None
-            if row is None:
+            session_created = session is None
+            if session is None:
                 session = SessionRecord(
                     id=session_id,
                     member_id="core",
@@ -508,30 +569,24 @@ class CoreProjectStore:
                         updated_at=session.updated_at,
                     )
                 )
-            else:
-                current_revision = await _session_revision(db, session_id)
-                session = session_record_from_snapshot(row)
-                if not session.title or session.title in {session.id, "New Session"}:
+            elif not previous_root:
+                assert row is not None
+                if session.title in {session.id, "New Session"}:
                     session.title = session_title
-                session.metadata = {
-                    **session.metadata,
-                    "work_root": project.work_root,
-                }
-                session.metadata = with_session_runtime_preferences(session.metadata)
+                session.metadata = with_session_runtime_preferences({**session.metadata, "work_root": project.work_root})
                 state = dict(row.snapshot_json or {})
                 state["session"] = {
-                    "member_id": session.member_id,
-                    "title": session.title,
-                    "metadata": session.metadata,
-                    "created_at": session.created_at.isoformat(),
+                    "member_id": session.member_id, "title": session.title,
+                    "metadata": session.metadata, "created_at": session.created_at.isoformat(),
                 }
-                state["revision"] = current_revision + 1
-                state = slim_registry_inline_images(state)
-                row.snapshot_json = state
-                if hasattr(row, "revision"):
-                    row.revision = current_revision + 1
-                row.updated_at = session.updated_at
-            if self._sync_journal is not None and (session_created or created):
+                state["revision"] = row.revision = 1
+                row.snapshot_json = slim_registry_inline_images(state)
+            else:
+                # Recover a missing project row without changing the historical
+                # session snapshot that already names this workspace.
+                assert row is not None
+                state = dict(row.snapshot_json or {})
+            if self._sync_journal is not None:
                 change = self._sync_journal.append(
                     db,
                     entity_type="thread",
@@ -542,14 +597,27 @@ class CoreProjectStore:
                 )
                 change_ids.append(change.change_id)
             await db.flush()
-            return _record(project), session, created
+            return _record(project), session, session_created, True
 
-        result = await self.write_coordinator.run(write)
-        await self._publish_sync_changes(change_ids)
-        return result
+        project, session, created, wrote = await self.write_coordinator.run(write)
+        if wrote:
+            from .rust_db import get_rust_db
+
+            rust_db = get_rust_db(self.session_factory)
+            if rust_db is not None:
+                rust_db.invalidate_thread(session.id)
+            await self._publish_sync_changes(change_ids)
+        return project, session, created
 
     async def delete(self, project_id: str, *, expected_revision: int | None = None) -> bool:
-        return await self._delete_with_sessions(project_id, expected_revision=expected_revision)
+        deleted = await self._delete_with_sessions(project_id, expected_revision=expected_revision)
+        if deleted:
+            from .rust_db import get_rust_db
+
+            rust_db = get_rust_db(self.session_factory)
+            if rust_db is not None:
+                rust_db.invalidate_thread(None)
+        return deleted
 
     async def list_sessions(
         self,
@@ -558,14 +626,214 @@ class CoreProjectStore:
         limit: int | None = None,
         offset: int = 0,
     ) -> list[SessionRecord]:
+        from .rust_db import get_rust_db
+
+        # 说明：(项目会话列表复用本次查询的插件可见性判断)。
+        is_visible = session_visibility_for_batch(self._session_visible)
+        rust_db = get_rust_db(self.session_factory)
         async with self.session_factory() as db:
             project = await db.get(CoreProject, project_id)
             if project is None:
                 return []
+            if rust_db is not None:
+                # 说明：(项目会话列表复用 Rust 摘要缓存，不从 SQLite 拉取庞大 snapshot_json)。
+                summaries = await rust_db.call("list_session_summaries")
+                matched: list[tuple[tuple[int, int, str, str], SessionRecord]] = []
+                for item in summaries:
+                    meta = dict(item.get("metadata") or {})
+                    if meta.get("work_root") != project.work_root:
+                        continue
+                    tid = str(item.get("id") or "")
+                    updated_at = _parse_project_dt(item.get("updated_at"))
+                    created_at = _parse_project_dt(item.get("created_at"), fallback=updated_at)
+                    rec = SessionRecord(
+                        id=tid,
+                        member_id=str(item.get("member_id") or "core"),
+                        title=str(item.get("title") or tid),
+                        status=str(item.get("status") or "idle"),
+                        metadata=meta,
+                        created_at=created_at,
+                        updated_at=updated_at,
+                    )
+                    if not is_visible(rec.id, rec.metadata):
+                        continue
+                    order_val = item.get("workspace_session_order")
+                    sort_key = (
+                        1 if order_val is None else 0,
+                        int(order_val) if order_val is not None else 0,
+                        str(item.get("created_at") or "").replace("T", " "),
+                        tid,
+                    )
+                    matched.append((sort_key, rec))
+                matched.sort(key=lambda pair: pair[0])
+                ordered = [rec for _, rec in matched]
+                if offset:
+                    ordered = ordered[int(offset):]
+                if limit is not None:
+                    ordered = ordered[:max(1, int(limit))]
+                return ordered
             sessions = await _project_sessions(
                 db, project.work_root, limit=limit, offset=offset
             )
-        return [session for session in sessions if self._is_session_visible(session)]
+        return [session for session in sessions if is_visible(session.id, session.metadata)]
+
+    async def get_session(self, project_id: str, session_id: str) -> SessionRecord | None:
+        # 说明：(按主键复核项目所属及原会话可见性，不扫描项目全部会话)。
+        async with self.session_factory() as db:
+            project = await db.get(CoreProject, project_id)
+            row = await db.get(CoreThreadSnapshot, session_id) if project is not None else None
+            if row is None:
+                return None
+            session = session_record_from_snapshot(row)
+            if session.metadata.get("work_root") != project.work_root or not self._is_session_visible(session):
+                return None
+            return session
+
+    async def pin_session(self, project_id: str, session_id: str) -> list[str] | None:
+        if type(project_id) is not str or not project_id or type(session_id) is not str or not session_id:
+            raise ValueError("project_id and session_id are required")
+
+        async def write(db: Any) -> list[str] | None:
+            project = await db.get(CoreProject, project_id)
+            row = await db.get(CoreThreadSnapshot, session_id) if project is not None else None
+            if row is None:
+                return None
+            session = session_record_from_snapshot(row)
+            if session.metadata.get("work_root") != project.work_root or not self._is_session_visible(session):
+                return None
+            if row.workspace_pin_order is None:
+                max_order = await db.scalar(
+                    select(func.max(CoreThreadSnapshot.workspace_pin_order)).where(
+                        func.json_extract(CoreThreadSnapshot.snapshot_json, "$.session.metadata.work_root")
+                        == project.work_root,
+                        CoreThreadSnapshot.workspace_pin_order.is_not(None),
+                    )
+                )
+                row.workspace_pin_order = int(max_order or 0) + 1
+                await db.flush()
+            return await _project_pinned_session_ids(db, project, self._is_session_visible)
+
+        pinned = await self.write_coordinator.run(write)
+        from .rust_db import get_rust_db
+
+        rust_db = get_rust_db(self.session_factory)
+        if rust_db is not None:
+            rust_db.invalidate_thread(session_id)
+        return pinned
+
+    async def unpin_session(self, project_id: str, session_id: str) -> list[str]:
+        if type(project_id) is not str or not project_id or type(session_id) is not str or not session_id:
+            raise ValueError("project_id and session_id are required")
+
+        async def write(db: Any) -> list[str]:
+            project = await db.get(CoreProject, project_id)
+            row = await db.get(CoreThreadSnapshot, session_id) if project is not None else None
+            if row is not None:
+                session = session_record_from_snapshot(row)
+                if session.metadata.get("work_root") == project.work_root and self._is_session_visible(session):
+                    row.workspace_pin_order = None
+                    await db.flush()
+            return await _project_pinned_session_ids(db, project, self._is_session_visible) if project else []
+
+        pinned = await self.write_coordinator.run(write)
+        from .rust_db import get_rust_db
+
+        rust_db = get_rust_db(self.session_factory)
+        if rust_db is not None:
+            rust_db.invalidate_thread(session_id)
+        return pinned
+
+    async def pinned_session_ids(self, project_id: str) -> list[str]:
+        if type(project_id) is not str or not project_id:
+            raise ValueError("project_id is required")
+        from .rust_db import get_rust_db
+
+        rust_db = get_rust_db(self.session_factory)
+        async with self.session_factory() as db:
+            project = await db.get(CoreProject, project_id)
+            if project is None:
+                return []
+            if rust_db is not None:
+                summaries = await rust_db.call("list_session_summaries")
+                pinned_items: list[tuple[int, str]] = []
+                for item in summaries:
+                    pin_order = item.get("workspace_pin_order")
+                    if pin_order is None:
+                        continue
+                    meta = dict(item.get("metadata") or {})
+                    if meta.get("work_root") != project.work_root:
+                        continue
+                    tid = str(item.get("id") or "")
+                    updated_at = _parse_project_dt(item.get("updated_at"))
+                    rec = SessionRecord(
+                        id=tid,
+                        member_id=str(item.get("member_id") or "core"),
+                        title=str(item.get("title") or tid),
+                        status=str(item.get("status") or "idle"),
+                        metadata=meta,
+                        created_at=_parse_project_dt(item.get("created_at"), fallback=updated_at),
+                        updated_at=updated_at,
+                    )
+                    if self._is_session_visible(rec):
+                        pinned_items.append((int(pin_order), tid))
+                pinned_items.sort(key=lambda pair: (-pair[0], pair[1]))
+                return [tid for _, tid in pinned_items]
+            return await _project_pinned_session_ids(db, project, self._is_session_visible)
+
+    async def insert_session_before(
+        self, project_id: str, session_id: str, before_session_id: str | None = None
+    ) -> list[str] | None:
+        if type(project_id) is not str or not project_id or type(session_id) is not str or not session_id:
+            raise ValueError("project_id and session_id are required")
+        if before_session_id is not None and (type(before_session_id) is not str or not before_session_id):
+            raise ValueError("before_session_id must be a non-empty string")
+
+        async def write(db: Any) -> list[str] | None:
+            project = await db.get(CoreProject, project_id)
+            if project is None:
+                return None
+            rows = (await db.execute(_project_session_statement(project.work_root))).scalars().all()
+            sessions = {row.thread_id: session_record_from_snapshot(row) for row in rows}
+            visible_ids = []
+            for row in rows:
+                session = sessions[row.thread_id]
+                try:
+                    visible = bool(self._is_session_visible(session))
+                except Exception:  # noqa: BLE001 — fail closed when plugin session visibility is unavailable
+                    visible = not bool(str(session.metadata.get("owner_plugin") or "").strip())
+                if visible:
+                    visible_ids.append(row.thread_id)
+            if session_id not in visible_ids or (before_session_id is not None and before_session_id not in visible_ids):
+                raise LookupError("Session or anchor is not visible in this project")
+            if before_session_id == session_id:
+                return visible_ids
+
+            reordered = [value for value in visible_ids if value != session_id]
+            index = len(reordered) if before_session_id is None else reordered.index(before_session_id)
+            reordered.insert(index, session_id)
+            if reordered == visible_ids:
+                return visible_ids
+
+            # Preserve hidden sessions in their existing slots while replacing only the visible ordering.
+            visible_set = set(visible_ids)
+            visible_slots = [index for index, row in enumerate(rows) if row.thread_id in visible_set]
+            slot_ids = [row.thread_id for row in rows]
+            for slot, value in zip(visible_slots, reordered, strict=True):
+                slot_ids[slot] = value
+            by_id = {row.thread_id: row for row in rows}
+            for order, value in enumerate(slot_ids):
+                by_id[value].workspace_session_order = order
+            await db.flush()
+            return reordered
+
+        reordered = await self.write_coordinator.run(write)
+        if reordered is not None:
+            from .rust_db import get_rust_db
+
+            rust_db = get_rust_db(self.session_factory)
+            if rust_db is not None:
+                rust_db.invalidate_thread(None)
+        return reordered
 
     async def count_sessions(self, project_id: str) -> int:
         """Total sessions the project owns, for "N more" in the sidebar."""
@@ -747,7 +1015,7 @@ async def _delete_project_with_sessions(
         return False
     current_project_revision = max(1, int(getattr(project, "revision", 1) or 1))
     if expected_revision is not None and int(expected_revision) != current_project_revision:
-        raise ValueError(
+        raise ProjectRevisionConflictError(
             f"REVISION_CONFLICT: expected {int(expected_revision)}, current {current_project_revision}"
         )
     sessions = await _project_sessions(db, project.work_root)
@@ -802,6 +1070,8 @@ def _project_entity(project: CoreProject) -> dict[str, Any]:
 
 
 def _thread_entity(session: SessionRecord, state: dict[str, Any], project_id: str) -> dict[str, Any]:
+    # 说明：(会话正文按需拉取，
+    # snapshot_required 标记告诉客户端该去取权威快照)。
     return {
         "id": session.id,
         "project_id": project_id,
@@ -810,8 +1080,8 @@ def _thread_entity(session: SessionRecord, state: dict[str, Any], project_id: st
         "created_at": session.created_at.isoformat(),
         "updated_at": session.updated_at.isoformat(),
         "metadata": dict(session.metadata),
-        "snapshot": state,
         "revision": int(state.get("revision") or 0),
+        "snapshot_required": True,
         "deleted": False,
     }
 
@@ -835,7 +1105,28 @@ async def _project_sessions(
     ``limit``/``offset`` are optional: callers that page pass them, callers that
     need the whole project list (exists checks, first-session creation) do not.
     """
-    stmt = (
+    stmt = _project_session_statement(work_root)
+    if offset:
+        stmt = stmt.offset(int(offset))
+    if limit is not None:
+        stmt = stmt.limit(max(1, int(limit)))
+    rows = (await db.execute(stmt)).scalars().all()
+    return [session_record_from_snapshot(row) for row in rows]
+
+
+def _parse_project_dt(raw: Any, *, fallback: datetime | None = None) -> datetime:
+    if isinstance(raw, datetime):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return datetime.fromisoformat(raw.strip().replace(" ", "T"))
+        except ValueError:
+            pass
+    return fallback or datetime.now()
+
+
+def _project_session_statement(work_root: str):
+    return (
         select(CoreThreadSnapshot)
         .where(
             func.json_extract(
@@ -843,15 +1134,38 @@ async def _project_sessions(
             )
             == work_root
         )
-        .order_by(CoreThreadSnapshot.updated_at.desc())
+        .order_by(
+            case((CoreThreadSnapshot.workspace_session_order.is_(None), 1), else_=0),
+            CoreThreadSnapshot.workspace_session_order.asc(),
+            func.json_extract(CoreThreadSnapshot.snapshot_json, "$.session.created_at").asc(),
+            CoreThreadSnapshot.thread_id.asc(),
+        )
     )
-    if offset:
-        stmt = stmt.offset(int(offset))
-    if limit is not None:
-        stmt = stmt.limit(max(1, int(limit)))
-    rows = (await db.execute(stmt)).scalars().all()
-    sessions = [session_record_from_snapshot(row) for row in rows]
-    return sorted(sessions, key=lambda session: (session.created_at, session.id))
+
+
+async def _project_pinned_session_ids(
+    db: Any,
+    project: CoreProject,
+    session_visible: Callable[[str, dict[str, Any]], bool],
+) -> list[str]:
+    rows = (await db.execute(
+        select(CoreThreadSnapshot)
+        .where(
+            func.json_extract(CoreThreadSnapshot.snapshot_json, "$.session.metadata.work_root") == project.work_root,
+            CoreThreadSnapshot.workspace_pin_order.is_not(None),
+        )
+        .order_by(CoreThreadSnapshot.workspace_pin_order.desc(), CoreThreadSnapshot.thread_id.asc())
+    )).scalars().all()
+    result = []
+    for row in rows:
+        session = session_record_from_snapshot(row)
+        try:
+            visible = bool(session_visible(session.id, session.metadata))
+        except Exception:  # noqa: BLE001 — fail closed when plugin session visibility is unavailable
+            visible = not bool(str(session.metadata.get("owner_plugin") or "").strip())
+        if visible:
+            result.append(session.id)
+    return result
 
 
 async def _project_session_count(db: Any, work_root: str) -> int:

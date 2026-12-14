@@ -1,4 +1,4 @@
-"""user:“继续，无人值守模式，不要停下来”+(真实OTLP HTTP导出默认关闭，仅发送调用方明确选择的记录，队列与关闭有界)。"""
+"""说明：(真实OTLP HTTP导出默认关闭，仅发送调用方明确选择的记录，队列与关闭有界)。"""
 import asyncio
 import json
 import math
@@ -34,7 +34,7 @@ class PluginTelemetryAPI:
 
     def _create(self, *, session, endpoint, sharing, queue_limit, batch_size, timeout, shutdown_timeout, headers):
         self._scope.check_open()
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(先验证共享选项类型，错误不分配报告器或创建发送任务)。
+        # 说明：(先验证共享选项类型，错误不分配报告器或创建发送任务)。
         if type(sharing) is not str or sharing not in {"disabled", "feedback-only", "full"}:
             raise ValueError("sharing must be disabled, feedback-only or full")
         if sharing != "disabled":
@@ -78,7 +78,7 @@ class TelemetryReporter:
 
     @property
     def sharing(self):
-        # user:“继续，无人值守模式，不要停下来”+(共享策略在创建时固定，修改属性不能绕过关闭状态或启动未受管发送器)。
+        # 说明：(共享策略在创建时固定，修改属性不能绕过关闭状态或启动未受管发送器)。
         return self._sharing
 
     def emit(self, record):
@@ -96,7 +96,7 @@ class TelemetryReporter:
         if type(name) is not str or not name or len(name) > 128 or type(attributes) is not dict or len(attributes) > 64:
             raise ValueError("Record needs a bounded name and at most 64 attributes")
         severity = record.get("severity", "INFO")
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(严重级别类型错误按原ValueError拒绝，不入队也不破坏后续发送)。
+        # 说明：(严重级别类型错误按原ValueError拒绝，不入队也不破坏后续发送)。
         if type(severity) is not str or severity not in {"DEBUG", "INFO", "WARN", "ERROR"}:
             raise ValueError("Unsupported severity")
         attributes["event.name"] = name

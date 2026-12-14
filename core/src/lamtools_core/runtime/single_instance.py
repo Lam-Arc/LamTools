@@ -1,6 +1,6 @@
 """调度器单实例租约。
 
-user:“全局并发限制（单实例运行）”+(同一份数据目录只能有一个进程在跑调度器；
+说明：(同一份数据目录只能有一个进程在跑调度器；
 第二个进程即便起来了，也不能再抢任务，否则并发上限会按进程数翻倍)。
 
 设计取舍：锁只保护“调度器”这一段（Arrange Runner + Observer Supervisor），
@@ -17,12 +17,14 @@ from pathlib import Path
 
 import logging
 import os
+import threading
 
 _logger = logging.getLogger(__name__)
 
 # 进程内注册表：Windows 的字节范围锁对同一进程的不同句柄并不总是报冲突，
 # 只靠系统锁会让“同进程起两个调度器”漏过去。两层都要。
 _HELD: set[str] = set()
+_HELD_LOCK = threading.Lock()
 
 _LOCK_OFFSET = 4096
 
@@ -33,6 +35,7 @@ class SchedulerLease:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self._handle: object | None = None
+        self._key: str | None = None
         self._acquired = False
 
     @property
@@ -42,16 +45,24 @@ class SchedulerLease:
     def acquire(self) -> bool:
         if self._acquired:
             return True
-        key = str(self.path.resolve())
-        if key in _HELD:
-            return False
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            handle = open(self.path, "r+b") if self.path.exists() else open(self.path, "w+b")
+            target = self.path.resolve()
+            key = os.path.normcase(str(target))
+            target.parent.mkdir(parents=True, exist_ok=True)
         except OSError:
-            _logger.warning("scheduler lease file could not be opened: %s", self.path, exc_info=True)
             return False
+        with _HELD_LOCK:
+            if key in _HELD:
+                return False
+            _HELD.add(key)
+        handle = None
         try:
+            # No exists/open race and no truncate. Never replace the locked
+            # inode: both old and new owners must contend on the same file.
+            handle = open(
+                target, "r+b",
+                opener=lambda path, flags: os.open(path, flags | os.O_CREAT, 0o600),
+            )
             if os.name == "nt":
                 import msvcrt
 
@@ -62,9 +73,14 @@ class SchedulerLease:
 
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            handle.close()
+            try:
+                if handle is not None:
+                    handle.close()
+            finally:
+                with _HELD_LOCK:
+                    _HELD.discard(key)
             return False
-        _HELD.add(key)
+        self._key = key
         self._handle = handle
         self._acquired = True
         try:
@@ -77,10 +93,9 @@ class SchedulerLease:
         return True
 
     def release(self) -> None:
-        handle = self._handle
-        self._handle = None
+        handle, self._handle = self._handle, None
+        key, self._key = self._key, None
         self._acquired = False
-        _HELD.discard(str(self.path.resolve()))
         if handle is None:
             return
         try:
@@ -100,6 +115,10 @@ class SchedulerLease:
                 handle.close()
             except OSError:
                 pass
+            finally:
+                if key is not None:
+                    with _HELD_LOCK:
+                        _HELD.discard(key)
 
     def holder_pid(self) -> int | None:
         try:

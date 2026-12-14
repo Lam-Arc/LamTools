@@ -24,7 +24,7 @@ def load_mcp_server_configs(
     builtin_playwright_cli: Path | str | None = None,
     builtin_playwright_output_dir: Path | str | None = None,
 ) -> list[MCPServerConfig]:
-    servers: dict[str, Any] = {}
+    servers: list[tuple[Path, str, Any]] = []
     for path in _config_paths(work_root, config_files=config_files, env_var=env_var, default_paths=default_paths):
         if not path.exists():
             continue
@@ -36,8 +36,8 @@ def load_mcp_server_configs(
             continue
         raw_servers = data.get("mcpServers", data.get("servers", data)) if isinstance(data, dict) else {}
         if isinstance(raw_servers, dict):
-            # user:“通过 command 运行”+(本机路径运行时解析，安装/升级不改写发布配置)。
-            # user:“该调的模块就是该写的东西”+(任意插件可声明自管环境，路径不绑定某个插件或 mcp/ 层级)。
+            # 说明：(本机路径运行时解析，安装/升级不改写发布配置)。
+            # 说明：(任意插件可声明自管环境，路径不绑定某个插件或 mcp/ 层级)。
             root = next((parent for parent in path.resolve().parents if (parent / "plugin.json").is_file()), path.resolve().parent.parent)
             try:
                 values = load_jsonc_text(root / "data" / "config.jsonc")
@@ -58,10 +58,11 @@ def load_mcp_server_configs(
                 if isinstance(value, list):
                     return [expand(item) for item in value]
                 return value
-            servers.update(expand(raw_servers))
+            origin = path.resolve()
+            servers.extend((origin, str(name), raw) for name, raw in expand(raw_servers).items())
 
     configs: list[MCPServerConfig] = []
-    for name, raw in servers.items():
+    for origin, name, raw in servers:
         if not isinstance(raw, dict):
             continue
         command = str(raw.get("command", "")).strip()
@@ -70,7 +71,8 @@ def load_mcp_server_configs(
         try:
             configs.append(
                 MCPServerConfig(
-                    name=str(raw.get("name") or name),
+                    name=str(raw.get("name") or name).strip(),
+                    source_file=str(origin),
                     command=command,
                     args=[str(arg) for arg in raw.get("args", [])],
                     env={str(key): str(value) for key, value in (raw.get("env", {}) or {}).items()},
@@ -96,6 +98,25 @@ def load_mcp_server_configs(
             )
         )
     return configs
+
+
+def unique_mcp_servers(configs: list[MCPServerConfig]) -> tuple[dict[str, MCPServerConfig], dict[str, str]]:
+    """Resolve the shared public server namespace. Ambiguity never selects a winner."""
+    from .client import safe_name
+
+    groups: dict[str, list[MCPServerConfig]] = {}
+    for config in configs:
+        if config.enabled:
+            groups.setdefault(safe_name(config.name), []).append(config)
+    admitted, errors = {}, {}
+    for key, rows in groups.items():
+        if len(rows) != 1:
+            errors[key] = f"服务器名冲突：{', '.join(sorted({row.name for row in rows}))}；请选择不同名称"
+        elif not rows[0].name.strip() or "__" in key:
+            errors[key] = "服务器名不能为空或包含保留的双下划线"
+        else:
+            admitted[key] = rows[0]
+    return admitted, errors
 
 
 def _config_paths(

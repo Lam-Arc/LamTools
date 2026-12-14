@@ -2,6 +2,7 @@ import { computed, ref, type Ref } from 'vue'
 
 import type { CoreSessionListItem } from '@/types.ts'
 import type { CoreProjectClient } from '@/projects/client.ts'
+import { isProjectRevision } from '@/projects/types.ts'
 import type {
   CoreProject,
   CoreProjectAgents,
@@ -24,16 +25,19 @@ export function createCoreProjectWorkspaceActions(options: CoreProjectWorkspaceO
 
   return {
     busyProjectIds,
-    createProject: async (payload: CoreProjectCreatePayload): Promise<CoreProjectCreateResult> => {
+    // 说明：(需要单独恢复打开会话时，宿主可以只提交项目。)
+    createProject: async (payload: CoreProjectCreatePayload, { openSession = true } = {}): Promise<CoreProjectCreateResult> => {
       const created = await options.client.create(payload)
       options.projects.value = upsertById(options.projects.value, created.project)
       const session = toSessionItem(created.session)
       options.sessions.value = upsertById(options.sessions.value, session)
-      options.activeSessionId.value = session.id
-      await options.selectSession(session.id)
+      if (openSession) {
+        options.activeSessionId.value = session.id
+        await options.selectSession(session.id)
+      }
       return created
     },
-    createProjectSession: async (projectId: string): Promise<CoreSessionListItem | undefined> => {
+    createProjectSession: async (projectId: string, { openSession = true } = {}): Promise<CoreSessionListItem | undefined> => {
       if (busyIds.value.has(projectId)) return undefined
       if (!options.projects.value.some((item) => item.id === projectId)) return undefined
 
@@ -41,8 +45,10 @@ export function createCoreProjectWorkspaceActions(options: CoreProjectWorkspaceO
       try {
         const session = toSessionItem(await options.client.createSession(projectId, '新会话'))
         options.sessions.value = upsertById(options.sessions.value, session)
-        options.activeSessionId.value = session.id
-        await options.selectSession(session.id)
+        if (openSession) {
+          options.activeSessionId.value = session.id
+          await options.selectSession(session.id)
+        }
         return session
       } finally {
         const next = new Set(busyIds.value)
@@ -64,15 +70,15 @@ export function createCoreProjectWorkspaceActions(options: CoreProjectWorkspaceO
     writeAgents: async (projectId: string, content: string): Promise<CoreProjectAgents> => (
       options.client.writeAgents(projectId, content)
     ),
-    deleteProject: async (projectId: string) => {
+    deleteProject: async (projectId: string, expectedRevision: number) => {
+      if (!isProjectRevision(expectedRevision)) throw new Error('项目版本不可用，请刷新后重新选择。')
       const project = options.projects.value.find((item) => item.id === projectId)
       if (!project) return undefined
       const deletedSessionIds = options.sessions.value
         .filter((session) => session.metadata?.work_root === project.workRoot)
         .map((session) => session.id)
+      await options.client.delete(projectId, expectedRevision)
       const wasActive = Boolean(options.activeSessionId.value && deletedSessionIds.includes(options.activeSessionId.value))
-
-      await options.client.delete(project.id)
       options.projects.value = options.projects.value.filter((item) => item.id !== project.id)
       options.sessions.value = options.sessions.value.filter((session) => !deletedSessionIds.includes(session.id))
       if (wasActive) options.activeSessionId.value = null

@@ -1,8 +1,6 @@
 """执行代际守卫：让"这次执行还作数吗"变成可查询、可强杀的运行时状态。
 
-user:“优先解决 to_thread 无法强制终止执行的问题。引入受管执行进程与进程组，
-确保取消、超时、租约失效后，旧执行不能继续修改工作区或产生未经授权的副作用”
-+(不重写 Agent Loop：只在实际执行边界加两道闸——开工前查代际、开工后登记属主；
+说明：(不重写 Agent Loop：只在实际执行边界加两道闸——开工前查代际、开工后登记属主；
 一旦代际失效，立刻吊销并在下一处执行边界拒绝继续，同时把已起的进程树整体杀掉)。
 
 为什么需要它：`asyncio.to_thread` 里的同步代码无法被 `task.cancel()` 终止，
@@ -18,6 +16,7 @@ from typing import Any
 
 import logging
 import threading
+import time
 
 _logger = logging.getLogger(__name__)
 
@@ -106,31 +105,44 @@ class ExecutionGuard:
             self._kill_one(process, job_handle)
 
     def detach(self, process: Any) -> None:
+        pid = int(getattr(process, "pid", 0) or 0)
         with self._lock:
-            self._processes.pop(int(getattr(process, "pid", 0) or 0), None)
+            item = self._processes.get(pid)
+            if item is None or item.process is not process:
+                return
+            # The accompanying runner must not drop a still-live process just
+            # because its command wrapper unwound.
+            poll = getattr(process, "poll", None)
+            if self._revoked_reason and (not callable(poll) or poll() is None):
+                return
+            self._processes.pop(pid, None)
 
     def terminate_all(self) -> int:
-        """杀掉本次执行名下的全部进程树，返回处理的进程数。"""
+        """Count confirmation, not requests; keep exact handles when shutdown is unproven."""
         with self._lock:
-            items = list(self._processes.values())
-            self._processes.clear()
+            items = list(self._processes.items())
+        deadline = time.monotonic() + 4.0
         killed = 0
-        for item in items:
-            if self._kill_one(item.process, item.job_handle):
-                killed += 1
-        with self._lock:
-            self.killed_processes += killed
+        for pid, item in items:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if self._kill_one(item.process, item.job_handle, timeout=min(2.0, remaining)):
+                with self._lock:
+                    if self._processes.get(pid) is item:
+                        self._processes.pop(pid, None)
+                        self.killed_processes += 1
+                        killed += 1
         return killed
 
-    def _kill_one(self, process: Any, job_handle: int | None) -> bool:
+    def _kill_one(self, process: Any, job_handle: int | None, *, timeout: float = 2.0) -> bool:
         try:
             from lamtools_core.tool.command import terminate_process_tree
 
-            terminate_process_tree(process, job_handle=job_handle)
-            return True
-        except Exception:  # noqa: BLE001 — 杀不掉也要留痕，不能假装成功
+            return bool(terminate_process_tree(process, job_handle=job_handle, confirmation_timeout=timeout))
+        except Exception:
             _logger.warning(
-                "failed to terminate process for execution %s", self.execution_id, exc_info=True
+                "failed to confirm process exit for execution %s", self.execution_id, exc_info=True
             )
             return False
 

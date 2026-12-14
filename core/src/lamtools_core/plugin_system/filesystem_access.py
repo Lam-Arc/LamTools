@@ -1,4 +1,4 @@
-"""user:“宿主能力补齐和接口完善与文档更新”+(提供绑定启动代和目录的有限只读文件访问，不伪装完整 DSH 文件系统)。"""
+"""说明：(提供绑定启动代和目录的有限只读文件访问，不伪装完整 DSH 文件系统)。"""
 from __future__ import annotations
 
 import os
@@ -14,6 +14,8 @@ from pathlib import Path
 from lamtools_core.tool.workspace import validate_workspace_path
 from lamtools_core.tool.workspace_files import atomic_write_bytes
 from .file_lock import locked_file, FileLockBusy
+
+_ORDERED_LIST_SCAN_LIMIT = 10000
 
 
 class FilesystemError(ValueError):
@@ -120,7 +122,7 @@ class PluginFilesystemAPI:
             raise _error(error) from None
 
     async def watch(self, path, callback, *, interval=0.5):
-        # user:“继续，把 2 阶段都做完”+(监听显式采用元数据轮询近似，先检查路径与容量，再注册真实后台任务和停用清理)。
+        # 说明：(监听显式采用元数据轮询近似，先检查路径与容量，再注册真实后台任务和停用清理)。
         self._scope.check_open()
         if not callable(callback) or type(interval) not in {int, float} or not math.isfinite(interval) or not 0.01 <= interval <= 60:
             raise FilesystemError("fs/invalid-watch", "Watch needs a callable and interval within [0.01, 60] seconds")
@@ -142,7 +144,7 @@ class PluginFilesystemAPI:
         return self._root
 
     def resolve(self, path) -> Path:
-        # user:“继续，把 2 阶段都做完”+(本地文件目标采用重新校验的 Path，不伪装 DSH opaque target 或远程挂载)。
+        # 说明：(本地文件目标采用重新校验的 Path，不伪装 DSH opaque target 或远程挂载)。
         return self._path(path, allow_missing_final=True)
 
     def process_path(self, target) -> str:
@@ -186,7 +188,7 @@ class PluginFilesystemAPI:
                 raise ValueError
             lexical = self._root / candidate
             relative = lexical.relative_to(self._root)
-            # user:“每一个地方 sunday 都有等价或者近似接口”+(复用工作目录路径规则，但此只读子集显式拒绝越界和已观察到的重解析点)。
+            # 说明：(复用工作目录路径规则，但此只读子集显式拒绝越界和已观察到的重解析点)。
             cursor = self._root
             for part in ("", *relative.parts):
                 cursor = cursor / part
@@ -197,7 +199,7 @@ class PluginFilesystemAPI:
                         return validate_workspace_path(lexical, self._root, allow_outside=False)
                     raise
                 if _is_link(info):
-                    # user:“宿主能力补齐和接口完善与文档更新”+(lstat 仅允许检查最后一个链接本身，根目录和中间链接仍不能穿过)。
+                    # 说明：(lstat 仅允许检查最后一个链接本身，根目录和中间链接仍不能穿过)。
                     if allow_final_link and relative.parts and cursor == lexical:
                         return lexical
                     raise FilesystemError("fs/link-not-supported", "Links and reparse points are unsupported")
@@ -251,7 +253,7 @@ class PluginFilesystemAPI:
         return payload
 
     def _mutate(self, path, expected_revision, transform):
-        # user:“继续，把 2 阶段都做完”+(文件修改复用原子发布工具，合作调用共用路径锁，必须明确修订号，失败不伪装未写入)。
+        # 说明：(文件修改复用原子发布工具，合作调用共用路径锁，必须明确修订号，失败不伪装未写入)。
         self._scope.check_open()
         if expected_revision is not None and (type(expected_revision) is not str or not re.fullmatch(r"sha256:[0-9a-f]{64}", expected_revision)):
             raise FilesystemError("fs/invalid-revision", "Use observe().revision; None only permits creation when absent")
@@ -330,7 +332,7 @@ class PluginFilesystemAPI:
             raise _error(error) from None
 
     def read_byte_range(self, path, *, offset: int, length: int) -> bytes:
-        # user:“写好清单，逐项打勾完成，不要出错”+(范围读取按窗口限制字节，不加载整个文件或前缀；仍保持目录和启动代边界)。
+        # 说明：(范围读取按窗口限制字节，不加载整个文件或前缀；仍保持目录和启动代边界)。
         self._scope.check_open()
         if (type(offset) is not int or type(length) is not int
                 or not 0 <= offset <= 2**63 - 1 or not 0 <= length <= 1_048_576
@@ -379,7 +381,11 @@ class PluginFilesystemAPI:
             raise FilesystemError("fs/not-text", "File must be UTF-8 text without NUL") from None
 
     def stream_text(self, path, *, max_bytes: int, chunk_bytes: int = 8192) -> Iterator[str]:
-        # user:“继续，列好清单 逐项打勾”+(流式文本有总量限制，解码跨块保留状态，yield 前关闭句柄，未耗尽不代表完整验证)。
+        return self._stream_text(path, max_bytes=max_bytes, chunk_bytes=chunk_bytes, reject_nul=True)
+
+    def _stream_text(self, path, *, max_bytes: int, chunk_bytes: int, reject_nul: bool,
+                     limit_source_size: bool = True) -> Iterator[str]:
+        # 说明：(流式文本有总量限制，解码跨块保留状态，yield 前关闭句柄，未耗尽不代表完整验证)。
         self._scope.check_open()
         _limit(max_bytes, 64 * 1024 * 1024)
         _limit(chunk_bytes, 65536)
@@ -390,11 +396,11 @@ class PluginFilesystemAPI:
             raise _error(error) from None
         if not stat.S_ISREG(baseline.st_mode):
             raise FilesystemError("fs/not-file", "Only regular files can be read")
-        if baseline.st_size > max_bytes:
+        if limit_source_size and baseline.st_size > max_bytes:
             raise FilesystemError("fs/too-large", "File exceeds max_bytes")
 
         def signature(info):
-            # user:“写好清单，逐项打勾完成，不要出错”+(Windows 路径 stat 和 fstat 的 ctime 语义可能不同；比较身份、长度与修改时间，避免正常文件被误判)。
+            # 说明：(Windows 路径 stat 和 fstat 的 ctime 语义可能不同；比较身份、长度与修改时间，避免正常文件被误判)。
             return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
 
         expected = signature(baseline)
@@ -415,8 +421,11 @@ class PluginFilesystemAPI:
             offset = 0
             while offset < baseline.st_size:
                 self._scope.check_open()
+                # 说明：(分页只允许有界扫描前缀；达到预算仍需读取时明确拒绝)。
+                if offset >= max_bytes:
+                    raise FilesystemError("fs/too-large", "Text scan exceeds max_bytes")
                 target = checked_path()
-                size = min(chunk_bytes, baseline.st_size - offset)
+                size = min(chunk_bytes, baseline.st_size - offset, max_bytes - offset)
                 try:
                     with target.open("rb") as stream:
                         if signature(os.fstat(stream.fileno())) != expected:
@@ -430,7 +439,7 @@ class PluginFilesystemAPI:
                 offset += len(raw)
                 try:
                     text = decoder.decode(raw)
-                    if "\x00" in text:
+                    if reject_nul and "\x00" in text:
                         raise UnicodeError
                 except UnicodeError:
                     raise FilesystemError("fs/not-text", "File must be UTF-8 text without NUL") from None
@@ -458,6 +467,29 @@ class PluginFilesystemAPI:
                         return DirectoryListing(tuple(entries), True)
                     entries.append(_info(entry.name, entry.stat(follow_symlinks=False)))
             return DirectoryListing(tuple(entries), False)
+        except OSError as error:
+            raise _error(error) from None
+
+    def _list_dir_ordered(self, path=".", *, limit: int = 100) -> DirectoryListing:
+        # 说明：(选择稳定顺序时先有界读取目录，再排序和截断)。
+        self._scope.check_open()
+        _limit(limit, 1000)
+        target = self._path(path)
+        entries = []
+        try:
+            with os.scandir(target) as iterator:
+                for entry in iterator:
+                    self._scope.check_open()
+                    if len(entries) >= _ORDERED_LIST_SCAN_LIMIT:
+                        raise FilesystemError("fs/scan-limit", "Ordered directory scan exceeds 10000 entries")
+                    entries.append(entry)
+            entries.sort(key=lambda entry: entry.name)
+            result = []
+            for entry in entries[:limit]:
+                self._scope.check_open()
+                result.append(_info(entry.name, entry.stat(follow_symlinks=False)))
+            self._scope.check_open()
+            return DirectoryListing(tuple(result), len(entries) > limit)
         except OSError as error:
             raise _error(error) from None
 

@@ -1,14 +1,17 @@
 <template>
   <section class="settings-panel">
     <header class="settings-title">
-      <h1>{{ t("技能") }}</h1>
+      <h1 data-section-heading>{{ t("技能") }}</h1>
       <p>{{ t("管理已发现的 Skills，禁用后不会出现在斜杠命令中；新建技能写入用户级技能目录，Agent 按需 load_skill 调取。") }}</p>
     </header>
 
     <p v-if="error" class="skill-error">{{ error }}</p>
 
     <div class="subhead">
-      <span class="muted">{{ loading ? t("加载中…") : t('共 {0} 个 · 已启用 {1}', { 0: skills.length, 1: enabledCount }) }}</span>
+      <span class="muted">
+        {{ loading ? t("加载中…") : t('共 {0} 个 · 已启用 {1}', { 0: skills.length, 1: enabledCount }) }}
+        <template v-if="!loading && usageSummary"> · <span data-skill-usage-summary>{{ t("总调用 {0} 次", { 0: usageSummary.total_calls }) }}</span></template>
+      </span>
       <div class="row-actions">
         <button
           v-if="!showCreateForm"
@@ -186,6 +189,14 @@
         </div>
         <p class="skill-card-desc">{{ skill.description }}</p>
         <p v-if="skill.location" class="skill-card-path" :title="skill.location">{{ skill.location }}</p>
+        <!-- 说明：(卡片直接写清被用了几次、最近一次是什么时候)。 -->
+        <p class="skill-card-usage" data-skill-usage>
+          <template v-if="skill.usage && skill.usage.count > 0">
+            <span>{{ t('调用 {0} 次', { 0: skill.usage.count }) }}</span>
+            <span v-if="skill.usage.last_used_at" class="skill-card-usage-time">· {{ when(skill.usage.last_used_at) }}</span>
+          </template>
+          <span v-else class="skill-card-usage-empty">{{ t("尚未调用") }}</span>
+        </p>
         <div class="skill-card-foot">
           <span class="skill-card-group" data-skill-group-select>
             <UiSelect
@@ -208,17 +219,8 @@
             >
               <Trash2 :size="15" :stroke-width="1.8" aria-hidden="true" />
             </button>
-            <button
-              class="btn btn--ghost toggle-btn"
-              :class="{ 'is-on': skill.enabled }"
-              type="button"
-              :aria-label="skill.enabled ? t('禁用技能 {0}', { 0: skill.name }) : t('启用技能 {0}', { 0: skill.name })"
-              :title="skill.enabled ? t('已启用') : t('已禁用')"
-              @click="toggleSkill(skill.name, !skill.enabled)"
-            >
-              <ToggleRight v-if="skill.enabled" :size="16" :stroke-width="1.8" aria-hidden="true" />
-              <ToggleLeft v-else :size="16" :stroke-width="1.8" aria-hidden="true" />
-            </button>
+            <!-- 说明：(技能开关复用控件，保存期间禁用且失败时保持原状态)。 -->
+            <SundaySwitch :model-value="skill.enabled" :label="t('技能 {0}', { 0: skill.name })" :title="skill.enabled ? t('已启用') : t('已禁用')" :disabled="togglingNames.includes(skill.name)" size="sm" @update:model-value="toggleSkill(skill.name, $event)" />
           </div>
         </div>
       </article>
@@ -247,8 +249,9 @@
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, ref } from 'vue'
-import { Pencil, Plus, ToggleLeft, ToggleRight, Trash2, X } from 'lucide-vue-next'
+import { Pencil, Plus, Trash2, X } from 'lucide-vue-next'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
+import SundaySwitch from '@/components/SundaySwitch.vue'
 import UiSelect from '@/components/UiSelect.vue'
 import type { CoreSkillItem } from '@/types.ts'
 
@@ -260,10 +263,13 @@ const emit = defineEmits<{
 }>()
 
 const skills = ref<CoreSkillItem[]>([])
+// 说明：(采用后端一次返回的全量用量汇总)。
+const usageSummary = ref<{ total_calls: number; skills_used: number } | null>(null)
 const groups = ref<string[]>([])
 const loading = ref(true)
 const error = ref('')
 const deletingName = ref('')
+const togglingNames = ref<string[]>([])
 
 // 新建技能表单（标题 / 描述 / 内容 / 所属分组）
 const showCreateForm = ref(false)
@@ -303,6 +309,17 @@ const visibleSkills = computed(() => {
   return skills.value.filter((s) => s.group === filter.value)
 })
 
+function when(value?: string): string {
+  if (!value) return ''
+  const stamp = new Date(value)
+  if (Number.isNaN(stamp.getTime())) return ''
+  const diff = Date.now() - stamp.getTime()
+  if (diff < 60_000) return t('刚刚')
+  if (diff < 3_600_000) return t('{0} 分钟前', { 0: Math.floor(diff / 60_000) })
+  if (diff < 86_400_000) return t('{0} 小时前', { 0: Math.floor(diff / 3_600_000) })
+  return t('{0} 天前', { 0: Math.floor(diff / 86_400_000) })
+}
+
 function sourceLabel(source: string): string {
   return ({ project: t('项目'), user: t('用户'), core: t('核心'), plugin: t('插件') } as Record<string, string>)[source] || source
 }
@@ -314,6 +331,7 @@ async function fetchSkills() {
     const skillResult = await props.requestRpc('skill.list')
     skills.value = (skillResult.skills as CoreSkillItem[]) || []
     groups.value = (skillResult.groups as string[]) || []
+    usageSummary.value = (skillResult.usage_summary as { total_calls: number; skills_used: number } | undefined) || null
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -327,6 +345,8 @@ async function refreshSkills() {
 }
 
 async function toggleSkill(name: string, enable: boolean) {
+  if (togglingNames.value.includes(name)) return
+  togglingNames.value = [...togglingNames.value, name]
   try {
     await props.requestRpc(enable ? 'skill.enable' : 'skill.disable', { name })
     const idx = skills.value.findIndex((s) => s.name === name)
@@ -334,6 +354,8 @@ async function toggleSkill(name: string, enable: boolean) {
     emit('changed')
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    togglingNames.value = togglingNames.value.filter(item => item !== name)
   }
 }
 
@@ -597,7 +619,7 @@ code {
 }
 
 /* ── 卡片墙（多列瀑布流）─────────────────────────────────────────────────
-   user:“skill 界面也做成瀑布流”+(列宽下限 230px、最多 4 列，卡片按自身内容
+   说明：(列宽下限 230px、最多 4 列，卡片按自身内容
    高度错落堆叠；卡片内部从名字/来源到描述、路径、分组菜单一气呵成。) */
 
 .skill-wall {
@@ -692,6 +714,22 @@ code {
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: color-mix(in srgb, var(--settings-main-text, #fff) 45%, transparent);
+}
+
+.skill-card-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--settings-main-text, #fff) 56%, transparent);
+}
+
+.skill-card-usage-time,
+.skill-card-usage-empty {
+  color: color-mix(in srgb, var(--settings-main-text, #fff) 38%, transparent);
 }
 
 .skill-card-foot {

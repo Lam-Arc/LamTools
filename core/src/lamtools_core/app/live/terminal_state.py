@@ -1,9 +1,11 @@
 """Terminal state responsibilities."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 from collections.abc import Callable
+import hashlib
+import json
 from typing import Any
 from lamtools_core.event import RunItemEvent
 from lamtools_core.runtime import RuntimeState, RuntimeStateConflictError, RuntimeStateStore
@@ -19,6 +21,12 @@ from ..event_store import AppEventEnvelope
 from ..queue_state import latest_active_turn_id
 from ..turn_acceptance import build_cancelled_turn_event
 from .context import CoreLiveContext
+
+
+def _terminal_event_id(thread_id: str, turn_id: str, run_id: str, reason: str) -> str:
+    # 说明：(执行编号可跨会话复用；终态幂等键必须包含会话、逻辑回合及执行代次)。
+    identity = json.dumps([thread_id, turn_id, run_id, reason], ensure_ascii=False)
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
 def _paused_turn_id(snapshot: dict[str, Any]) -> str:
@@ -78,6 +86,7 @@ def _build_interrupted_tool_event(
     thread_id: str,
     turn_id: str,
     item_id: str,
+    execution_id: str,
     reason: str = "unexpected_shutdown",
     message: str = "已中断",
 ) -> RunItemEvent:
@@ -91,8 +100,8 @@ def _build_interrupted_tool_event(
     return RunItemEvent(
         kind="tool_result",
         thread_id=thread_id,
-        event_id=f"{item_id}:{reason}",
-        run_id=turn_id,
+        event_id=_terminal_event_id(thread_id, turn_id, execution_id, f"{item_id}:{reason}"),
+        run_id=execution_id,
         turn_id=turn_id,
         item_id=item_id,
         status="cancelled",
@@ -116,14 +125,12 @@ async def _persist_cancelled_terminal(
     from .recovery import _turn_execution_id, _turn_is_terminal
     await _persist_cancelled_runtime_state(context=context, thread_id=thread_id, turn_id=turn_id)
 
-    async def write(db: AsyncSession) -> AppEventEnvelope | None:
-        # user:“该修修，该重构重构，有必要就重新设计架构或者迁到 Rust”+(终止状态只读取回合元数据，避免每次收尾装载整段会话)。
-        loader = getattr(context.persistence, "load_metadata", context.persistence.load)
-        snapshot = await loader(db, thread_id)
+    if getattr(context.persistence, "can_use_rust_write", False):
+        async with context.session_factory() as db:
+            loader = getattr(context.persistence, "load_metadata", context.persistence.load)
+            snapshot = await loader(db, thread_id)
         if _turn_is_terminal(snapshot, turn_id):
             return None
-        # user:“结束事件不能创建回合”+没有这个回合就什么都不写：宁可留下一个
-        # 未落终态的执行，也不用执行编号造出一个假的逻辑回合（AR-06）。
         known_turns = snapshot.get("turns") if isinstance(snapshot.get("turns"), dict) else {}
         core = snapshot.get("core")
         core_turns = core.get("turns") if isinstance(core, dict) else None
@@ -139,12 +146,40 @@ async def _persist_cancelled_terminal(
         terminal = build_cancelled_turn_event(thread_id=thread_id, turn_id=turn_id)
         execution_id = _turn_execution_id(snapshot, turn_id)
         terminal.run_id = execution_id
-        terminal.event_id = f"{execution_id}:cancelled"
+        terminal.event_id = _terminal_event_id(thread_id, turn_id, execution_id, "cancelled")
         terminal.item_id = f"{turn_id}:terminal"
-        event = await _append_run_item(db, context=context, event=terminal)
-        return event
+        envelopes = await context.persistence.append_batch_atomic(run_item_events=[terminal])
+        event = envelopes[0] if envelopes else None
+    else:
+        async def write(db: AsyncSession) -> AppEventEnvelope | None:
+            # 说明：(终止状态只读取回合元数据，避免每次收尾装载整段会话)。
+            loader = getattr(context.persistence, "load_metadata", context.persistence.load)
+            snapshot = await loader(db, thread_id)
+            if _turn_is_terminal(snapshot, turn_id):
+                return None
+            # 说明：没有这个回合就什么都不写：宁可留下一个
+            # 未落终态的执行，也不用执行编号造出一个假的逻辑回合（AR-06）。
+            known_turns = snapshot.get("turns") if isinstance(snapshot.get("turns"), dict) else {}
+            core = snapshot.get("core")
+            core_turns = core.get("turns") if isinstance(core, dict) else None
+            if turn_id not in known_turns and not (
+                isinstance(core_turns, dict) and turn_id in core_turns
+            ):
+                _logger.warning(
+                    "[live] refused a terminal for an unknown turn thread=%s turn=%s",
+                    thread_id,
+                    turn_id,
+                )
+                return None
+            terminal = build_cancelled_turn_event(thread_id=thread_id, turn_id=turn_id)
+            execution_id = _turn_execution_id(snapshot, turn_id)
+            terminal.run_id = execution_id
+            terminal.event_id = _terminal_event_id(thread_id, turn_id, execution_id, "cancelled")
+            terminal.item_id = f"{turn_id}:terminal"
+            event = await _append_run_item(db, context=context, event=terminal)
+            return event
 
-    event = await context.persistence.write(write)
+        event = await context.persistence.write(write)
     if event is None:
         return None
     await context.hub.publish(event)
@@ -217,28 +252,6 @@ async def _persist_cancelled_runtime_state(
     await _patch_runtime_state(store, thread_id, mutate=_mark_cancelled)
 
 
-async def _reconcile_cancelled_runtime_state(
-    *, context: CoreLiveContext, thread_id: str, snapshot: dict[str, Any]
-) -> None:
-    core = snapshot.get("core")
-    projected_status = str(core.get("status") or "") if isinstance(core, dict) else ""
-    if projected_status != "cancelled" and str(snapshot.get("status") or "") != "cancelled":
-        return
-    store = context.runtime_state_store
-    if store is None:
-        return
-
-    def _mark_cancelled(state: Any) -> None:
-        if state.status == "cancelled":
-            return
-        state.status = "cancelled"
-        state.loop_state = "failed"
-        state.metadata.pop("pending_approval", None)
-        state.metadata.pop("pending_waiting_request", None)
-
-    await _patch_runtime_state(store, thread_id, mutate=_mark_cancelled)
-
-
 async def _active_thread_ids(*, context: "CoreLiveContext") -> list[str]:
     """Thread ids whose snapshot still holds a non-terminal turn."""
     from .background import _logger
@@ -292,6 +305,7 @@ async def _close_active_turns(
                     thread_id=thread_id,
                     turn_id=active,
                     item_id=item_id,
+                    execution_id=execution_id,
                     reason=reason,
                     message=message,
                 ),
@@ -307,7 +321,7 @@ async def _close_active_turns(
             event=RunItemEvent(
                 kind="status",
                 thread_id=thread_id,
-                event_id=f"{execution_id}:{reason}",
+                event_id=_terminal_event_id(thread_id, active, execution_id, reason),
                 run_id=execution_id,
                 turn_id=active,
                 # Same identity as the kernel's terminal projection: the

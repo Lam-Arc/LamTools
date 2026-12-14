@@ -41,7 +41,7 @@ class TurnHooks:
 
 
 def _atomic_control(operation):
-    # user:“该修修，相关插件也要修”+(控制操作完整提交后才启动外部动作，避免半提交状态和事务内运行模型)。
+    # 说明：(控制操作完整提交后才启动外部动作，避免半提交状态和事务内运行模型)。
     @wraps(operation)
     async def execute(self, *args, **kwargs):
         pending_hooks = []

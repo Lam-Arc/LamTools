@@ -1,4 +1,4 @@
-// user:“被异常截断了”+(通过本地浏览器引擎检查被裁切容器中模型与思考菜单的完整显示和选项命中；不操作桌面应用)。
+// 说明：(通过本地浏览器引擎检查被裁切容器中模型与思考菜单的完整显示和选项命中；不操作桌面应用)。
 import { createServer } from 'vite'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'

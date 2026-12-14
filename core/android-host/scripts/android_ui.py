@@ -68,7 +68,7 @@ class Ui:
         for candidate in (
             os.environ.get("ANDROID_HOME"),
             os.environ.get("ANDROID_SDK_ROOT"),
-            r"E:\Environment\AndroidSDK",
+            str(Path.home() / "Android" / "Sdk"),
             str(Path.home() / "Android/Sdk"),
         ):
             if candidate and (Path(candidate) / "platform-tools").exists():

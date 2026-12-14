@@ -81,7 +81,7 @@ def _merge_thinking(native: str, shallow: str) -> str:
 class ShallowThinkingClient:
     def __init__(self, inner: LLMClient, *, enabled: bool = True) -> None:
         self._inner = inner
-        # user:“模式、权限、思考强度在下一步生效（即时生效）”+(浅层思考开关要在
+        # 说明：(浅层思考开关要在
         # 运行中可切换；包装器常驻，enabled 决定每个请求是否注入提示)。
         self.enabled = bool(enabled)
 
@@ -91,7 +91,7 @@ class ShallowThinkingClient:
     def __getattr__(self, name: str) -> Any:
         value = getattr(self._inner, name)
         if name == "with_runtime_options" and callable(value):
-            # user:“继续，只在交互轮停下”+(SDK固定项目/模型时必须保留已有浅层思考包装，不能只克隆内部路由器而丢失行为)。
+            # 说明：(SDK固定项目/模型时必须保留已有浅层思考包装，不能只克隆内部路由器而丢失行为)。
             def routed(*args: Any, **kwargs: Any):
                 return ShallowThinkingClient(value(*args, **kwargs), enabled=self.enabled)
             return routed

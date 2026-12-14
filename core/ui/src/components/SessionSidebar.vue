@@ -37,14 +37,14 @@
       <slot name="toolbar-actions" />
     </div>
     <div v-if="!hasProjectData" class="sidebar-empty">
-      <slot name="empty">{{ t("暂无内容，创建一个开始。") }}</slot>
+      <slot name="empty"><SundayStatusMark kind="empty" :size="16" /> {{ t("暂无内容，创建一个开始。") }}</slot>
     </div>
     <div
       v-else-if="normalizedQuery && filteredGroups.length === 0"
       class="sidebar-empty sidebar-search-empty"
       data-sidebar-search-empty
     >
-      <p>{{ t("未找到匹配的项目或会话") }}</p>
+      <p><SundayStatusMark kind="empty" :size="16" /> {{ t("未找到匹配的项目或会话") }}</p>
       <button
         type="button"
         class="sidebar-search-clear"
@@ -54,7 +54,7 @@
     </div>
 
     <section
-      v-for="section in projectSections"
+      v-for="section in renderedProjectSections"
       :key="section.id"
       class="sidebar-section"
       :data-sidebar-section="section.id"
@@ -75,9 +75,9 @@
           <ChevronUp v-else :size="14" :stroke-width="1.8" aria-hidden="true" />
         </button>
       </div>
-      <TransitionGroup name="sidebar-sort" tag="div" class="sidebar-project-groups">
+      <div v-reorder-motion="section.visibleGroups" class="sidebar-project-groups">
         <article
-          v-for="group in visibleSectionGroups(section)"
+          v-for="{ group, sessions, hidden } in section.visibleGroups"
           :key="group.id"
           class="project-block"
           data-ui-template="template.project"
@@ -107,7 +107,7 @@
           @contextmenu="handleProjectContextMenu(section.id, group, $event)"
         >
           <ProjectVisualIcon :icon-key="group.iconKey" :color-key="group.colorKey" :size="22" :icon-size="14" />
-          <!-- user:“我对项目名称进行了字号修改和文字颜色修改，但是并没有生效”+
+          <!-- 说明：
                (文字在 strong 上有自己的字号/颜色规则，样式类型标识必须挂在文字节点本身，
                 否则外层规则只能被继承、永远压不过这里的显式样式。) -->
           <strong data-ui-template="template.project-name">{{ group.name }}</strong>
@@ -124,7 +124,7 @@
             @click.stop="toggleProjectMenu(section.id, group, $event)"
           ><MoreHorizontal :size="14" :stroke-width="1.8" aria-hidden="true" /></button>
         </div>
-        <!-- user:“把“新建会话”按钮放在项目最右侧，它的左侧是“三个点更多”按钮”+
+        <!-- 说明：按钮放在项目最右侧，它的左侧是“三个点更多”按钮”+
              (行内最右是该项目的“新建会话”图标，常驻可见；「···」浮层整体让在它左侧，
               悬停或菜单展开时才出现，不再压住新建入口。) -->
         <button
@@ -159,9 +159,9 @@
             {{ isProjectBusy(group.id) ? t("正在创建…") : `＋ ${defaultUiText(newSessionLabel, '新建会话')}` }}
           </button>
         </div>
-        <TransitionGroup name="sidebar-sort" tag="div" class="conversation-items" data-ui-id="shell.sidebar-items">
+        <div v-reorder-motion="isCollapsed(group.id) ? [] : sessions" class="conversation-items" data-ui-id="shell.sidebar-items">
           <div
-            v-for="s in visibleSessions(group, section.id)"
+            v-for="s in sessions"
             :key="s.id"
             v-motion-enter="!initialSessionIds.has(s.id)"
             class="conversation session-row"
@@ -185,6 +185,7 @@
             class="conversation-select session-main"
             type="button"
             :data-session-select="s.id"
+            :aria-current="s.id === activeSessionId ? 'true' : undefined"
             :aria-label="t('打开会话 {0}', { 0: s.title || s.id.slice(0, 8) })"
             @click="selectSession(s.id)"
           >
@@ -219,7 +220,7 @@
               :aria-label="t('状态：{0}', { 0: statusLabel(s.status || '') })"
               role="img"
             >
-              <Pause v-if="statusClass(s.status || '') === 'paused'" :size="11" :stroke-width="2.4" aria-hidden="true" />
+              <SundayStatusMark :kind="taskStatusKind(statusClass(s.status || ''))" :size="16" />
             </span>
             <button
               v-if="showSessionActions && editingSessionId !== s.id"
@@ -236,20 +237,20 @@
             </button>
           </span>
           </div>
-        </TransitionGroup>
+        </div>
         <button
-          v-if="hiddenCount(group, section.id) > 0"
+          v-if="hidden > 0"
           type="button"
           class="conversation-more"
-          :title="t('展开另外 {0} 个会话', { 0: hiddenCount(group, section.id) })"
-          :aria-label="t('展开另外 {0} 个会话', { 0: hiddenCount(group, section.id) })"
+          :title="t('展开另外 {0} 个会话', { 0: hidden })"
+          :aria-label="t('展开另外 {0} 个会话', { 0: hidden })"
           @click.stop="toggleGroupExpand(group.id)"
         >
-          {{ hiddenCount(group, section.id) }} more…
+          {{ hidden }} more…
         </button>
         </div>
         </article>
-      </TransitionGroup>
+      </div>
     </section>
 
     <!-- 最近：跨项目的最近会话（平铺） -->
@@ -288,12 +289,12 @@
             class="conversation-select session-main"
             type="button"
             :data-sidebar-recent-select="entry.session.id"
+            :aria-current="entry.session.id === activeSessionId ? 'true' : undefined"
             :aria-label="t('打开会话 {0}', { 0: entry.session.title || entry.session.id.slice(0, 8) })"
             @click="selectSession(entry.session.id)"
           >
             <span class="conversation-main">
               <strong class="session-title">{{ entry.session.title || `Session ${entry.session.id.slice(0, 8)}` }}</strong>
-              <span>{{ entry.group.name }}</span>
             </span>
           </button>
           <div v-else class="conversation-select session-main session-editing" @click.stop>
@@ -335,6 +336,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { defaultUiText } from '@/i18n/index.ts'
 
 import { t } from '@/i18n/index.ts'
@@ -346,7 +348,6 @@ import {
   MessageCirclePlus,
   MessageSquarePlus,
   MoreHorizontal,
-  Pause,
   Pencil,
   Pin,
   PinOff,
@@ -355,6 +356,7 @@ import {
   Trash2,
 } from 'lucide-vue-next'
 import { motionEnterDirective } from '@/directives/motionEnter.ts'
+import { reorderMotionDirective as vReorderMotion } from '@/directives/reorderMotion.ts'
 import { closeContextMenu, contextMenuState, isContextMenuOpen, openContextMenu } from '@/components/context-menu/context-menu.ts'
 import type { ContextMenuEntry } from '@/components/context-menu/types.ts'
 import ProjectVisualIcon from '@/components/ProjectVisualIcon.vue'
@@ -448,7 +450,7 @@ const emit = defineEmits<{
   'select-session': [id: string]
   'select-project': [id: string]
   'new-session': [projectGroupId: string]
-  'delete-project': [projectGroupId: string]
+  'delete-project': [projectGroupId: string, revision?: number, name?: string]
   'delete-session': [sessionId: string]
   'rename-session': [sessionId: string, title: string]
   'export-session': [sessionId: string, format: SessionExportFormat]
@@ -524,15 +526,15 @@ const projectSections = computed(() => {
   ].filter((section) => section.groups.length > 0)
 })
 
-/* ---- 最近：跨项目的最近会话（平铺，不按项目分组） ---- */
+/* 说明：(最近只显示会话标题，仍用原会话 ID 和项目数据定位)。 */
 const RECENT_SESSION_LIMIT = 12
 const recentCollapsed = ref(false)
 
 const recentEntriesAll = computed(() => {
-  const entries: Array<{ group: ProjectGroup; session: SessionItem }> = []
+  const entries: Array<{ session: SessionItem }> = []
   for (const group of orderedGroups.value) {
     for (const session of group.sessions) {
-      entries.push({ group, session })
+      entries.push({ session })
     }
   }
   const now = Date.now()
@@ -557,9 +559,13 @@ function isSectionCollapsed(sectionId: string): boolean {
   return Boolean(sectionCollapsed[sectionId])
 }
 
-function visibleSectionGroups(section: { id: string; groups: ProjectGroup[] }): ProjectGroup[] {
-  return isSectionCollapsed(section.id) ? [] : section.groups
-}
+// 说明：(排序动效和渲染共用已经算好的可见顺序)。
+const renderedProjectSections = computed(() => projectSections.value.map(section => ({
+  ...section,
+  visibleGroups: isSectionCollapsed(section.id) ? [] : section.groups.map(group => ({
+    id: group.id, group, ...sessionRows(group, section.id),
+  })),
+})))
 
 function toggleSectionCollapsed(sectionId: string): void {
   sectionCollapsed[sectionId] = !sectionCollapsed[sectionId]
@@ -885,6 +891,7 @@ function projectMenuEntries(group: ProjectGroup): ContextMenuEntry[] {
     }
   }
   if (props.allowProjectDelete && group.canManage !== false) {
+    const { id, name, revision } = group
     entries.push(
       { type: 'separator', id: 'project-danger-separator' },
       {
@@ -892,7 +899,7 @@ function projectMenuEntries(group: ProjectGroup): ContextMenuEntry[] {
         get label() { return t("删除项目") },
         icon: Trash2,
         destructive: true,
-        action: () => emit('delete-project', group.id),
+        action: () => emit('delete-project', id, revision, name),
       },
     )
   }
@@ -1275,25 +1282,18 @@ function isSessionPinProjection(group: ProjectGroup, sectionId: string): boolean
   return sectionId === 'pinned' && !isPinned(group.id)
 }
 
-function visibleSessions(group: ProjectGroup, sectionId = 'default'): SessionItem[] {
+function sessionRows(group: ProjectGroup, sectionId: string): { sessions: SessionItem[]; hidden: number } {
   const ordered = orderedSessions(group, sectionId)
   if (
     isSessionPinProjection(group, sectionId)
     || normalizedQuery.value
     || props.projectSessionLimit <= 0
     || groupExpanded[group.id]
-  ) return ordered
-  return ordered.slice(0, props.projectSessionLimit)
-}
-
-function hiddenCount(group: ProjectGroup, sectionId = 'default'): number {
-  if (
-    isSessionPinProjection(group, sectionId)
-    || normalizedQuery.value
-    || props.projectSessionLimit <= 0
-    || groupExpanded[group.id]
-  ) return 0
-  return Math.max(0, orderedSessions(group, sectionId).length - props.projectSessionLimit)
+  ) return { sessions: ordered, hidden: 0 }
+  return {
+    sessions: ordered.slice(0, props.projectSessionLimit),
+    hidden: Math.max(0, ordered.length - props.projectSessionLimit),
+  }
 }
 
 function isGroupActive(group: ProjectGroup): boolean {
@@ -1316,6 +1316,8 @@ function statusClass(status: string): string {
 function shouldShowStatus(session: SessionItem): boolean {
   const status = session.status?.toLowerCase()
   return status === 'running'
+    || status === 'completed'
+    || status === 'done'
     || status === 'waiting'
     || status === 'pending'
     || status === 'sub_agents'

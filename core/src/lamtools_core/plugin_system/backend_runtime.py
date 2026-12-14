@@ -1,4 +1,4 @@
-"""user:“该重建就重建”+(宿主唯一持有实例、状态、调用租约和代码代际)。"""
+"""说明：(宿主唯一持有实例、状态、调用租约和代码代际)。"""
 from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
@@ -6,26 +6,27 @@ from .lifecycle import backend_entry, plugin_backend_available
 from .safety import safe_mode
 
 
-_REMEMBERED_CONTEXTS: dict[str, object] = {}
-
-
-def remember_context(plugin, context):
-    """Keep the host context for a plugin whose manager is outside this host."""
+def remember_context(plugin, context, *, host):
+    """Compatibility path for manually managed plugins in an explicit host."""
     if context is not None:
-        _REMEMBERED_CONTEXTS[str(plugin)] = context
+        host._unmanaged_contexts[str(plugin)] = context
     return context
 
 
-def forget_context(plugin):
-    _REMEMBERED_CONTEXTS.pop(str(plugin), None)
+def forget_context(plugin, *, host, context=None):
+    name = str(plugin)
+    if context is None or host._unmanaged_contexts.get(name) is context:
+        host._unmanaged_contexts.pop(name, None)
 
 
 def context_for(plugin, host=None):
-    manager = getattr(host, "backend_manager", None) if host is not None else None
+    if host is None:
+        return None
+    manager = getattr(host, "backend_manager", None)
     if manager is not None:
         handle = manager.get(plugin)
         return handle.context if handle is not None else manager.context
-    return _REMEMBERED_CONTEXTS.get(str(plugin))
+    return getattr(host, "_unmanaged_contexts", {}).get(str(plugin))
 
 
 class PluginSupervisor:
@@ -63,7 +64,7 @@ class PluginSupervisor:
     def status(self, plugin):
         manifest = self.host.get(plugin)
         handle = self.get(plugin) or self._stopped.get(plugin)
-        # user:“该修修 如果是架构问题就重构”+(恢复失败沿用界面已有的失败/重试契约，同时明确恢复原因)。
+        # 说明：(恢复失败沿用界面已有的失败/重试契约，同时明确恢复原因)。
         recovery_error = {"code": "PLUGIN_RECOVERY_REQUIRED", "message": f"恢复未完成，请重试：{self.recovery_errors.get(plugin, '')}"} if plugin in self.recoveries else None
         return {
             "state": "safe_mode" if safe_mode() else "failed" if plugin in self.recoveries else "transitioning" if plugin in self.transitioning else
@@ -78,7 +79,7 @@ class PluginSupervisor:
 
     @asynccontextmanager
     async def mutation(self, plugin):
-        # user:“该修修 如果是架构问题就重构”+(所有变更先关闭调用入口并串行执行，待恢复事务优先于后续变更)。
+        # 说明：(所有变更先关闭调用入口并串行执行，待恢复事务优先于后续变更)。
         async with self.mutation_lock:
             self.transitioning.add(plugin)
             try:
@@ -137,7 +138,7 @@ class PluginSupervisor:
             if safe_mode() or manifest is None or not manifest.enabled:
                 return False
             handle = self.get(name) or self._stopped.pop(name, None)
-            # user:“该重建就重建”+(修复加载失败后保留上次诊断供排查)。
+            # 说明：(修复加载失败后保留上次诊断供排查)。
             last_error = handle.last_error if handle is not None else None
             if handle is not None and handle.value is None:
                 self.forget(name)

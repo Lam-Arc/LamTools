@@ -17,16 +17,16 @@ import { createFakeTransport } from './fake-transport'
  * ②本回合汇报文本里以相对或绝对路径出现过的文件才进。
  */
 
-const WORK_ROOT = 'E:\\LamTools'
+const WORK_ROOT = 'D:\\Example'
 
 describe('turn artifact selection rules', () => {
   const none = new Set<string>()
 
   it('reads path-like tokens out of the report, both separators, backticks and links', () => {
-    const text = '交付：`E:\\LamTools\\lamsmoke\\a.md`，另有 lamsmoke/b.md 与 [c](E:/LamTools/lamsmoke/c.md)。'
+    const text = '交付：`D:\\Example\\lamsmoke\\a.md`，另有 lamsmoke/b.md 与 [c](D:/Example/lamsmoke/c.md)。'
     expect(artifactPathsInText(text).sort()).toEqual([
-      'E:/LamTools/lamsmoke/a.md',
-      'E:/LamTools/lamsmoke/c.md',
+      'D:/Example/lamsmoke/a.md',
+      'D:/Example/lamsmoke/c.md',
       'lamsmoke/b.md',
     ])
     // 不是路径的话不认：没有目录、没有扩展名。
@@ -34,8 +34,8 @@ describe('turn artifact selection rules', () => {
   })
 
   it('lands report paths on a workspace-relative reference, drive case included', () => {
-    expect(workspaceRelativeFromReportPath('E:\\LamTools\\lamsmoke\\a.md', WORK_ROOT)).toBe('lamsmoke/a.md')
-    expect(workspaceRelativeFromReportPath('e:/LamTools/lamsmoke/a.md', WORK_ROOT)).toBe('lamsmoke/a.md')
+    expect(workspaceRelativeFromReportPath('D:\\Example\\lamsmoke\\a.md', WORK_ROOT)).toBe('lamsmoke/a.md')
+    expect(workspaceRelativeFromReportPath('d:/Example/lamsmoke/a.md', WORK_ROOT)).toBe('lamsmoke/a.md')
     expect(workspaceRelativeFromReportPath('lamsmoke/a.md', WORK_ROOT)).toBe('lamsmoke/a.md')
     // 越出工作区的绝对路径不是项目产物。
     expect(workspaceRelativeFromReportPath('D:/elsewhere/a.md', WORK_ROOT)).toBe('')
@@ -53,9 +53,9 @@ describe('turn artifact selection rules', () => {
   it('keeps a file the report names by absolute path, either separator', () => {
     const artifact = { kind: 'file_change', uri: 'reports/out.md' }
     for (const text of [
-      '写到 E:\\LamTools\\reports\\out.md 了',
-      '写到 E:/LamTools/reports/out.md 了',
-      '写到 `E:\\LamTools\\reports/out.md` 了',
+      '写到 D:\\Example\\reports\\out.md 了',
+      '写到 D:/Example/reports/out.md 了',
+      '写到 `D:\\Example\\reports/out.md` 了',
     ]) {
       expect(shouldListTurnArtifact(artifact, {
         reportText: text, libraryPaths: none, workRoot: WORK_ROOT,
@@ -194,8 +194,8 @@ function mountTurn(
       transport: createFakeTransport(fileResponse
         ? {
             status: fileResponse.status,
-            headers: fileResponse.headers ?? { 'content-type': 'text/markdown' },
-            body: fileResponse.body ?? new TextEncoder().encode('# reported'),
+            headers: fileResponse.headers ?? { 'content-type': 'application/json' },
+            body: fileResponse.body ?? new TextEncoder().encode(JSON.stringify({ exists: fileResponse.status === 200 })),
           }
         : undefined),
       messages,
@@ -213,13 +213,19 @@ async function settleFileChecks(wrapper: ReturnType<typeof mount>): Promise<void
   await wrapper.vm.$nextTick()
 }
 
-function deckKeys(wrapper: ReturnType<typeof mount>): string[] {
-  return wrapper.findAll('.message-artifacts [data-deck-item]')
-    .map(node => String(node.attributes('data-deck-item')))
+async function visibleArtifactPaths(wrapper: ReturnType<typeof mount>): Promise<string[]> {
+  // ReferenceItems initially folds the whole set. Exercise the user-facing
+  // expansion and check each rendered item's path, not a retired deck attribute.
+  const toggle = wrapper.find('.message-artifacts [data-reference-toggle]')
+  if (toggle.exists() && toggle.attributes('aria-expanded') !== 'true') {
+    await toggle.trigger('click')
+  }
+  return wrapper.findAll('.message-artifacts button.reference-item:not([data-reference-toggle])')
+    .map(node => String(node.attributes('title')).split('\n')[1])
 }
 
 describe('本轮产出收录规则（页面级）', () => {
-  it('lists only files the turn filed into the library or named in its report', () => {
+  it('lists only files the turn filed into the library or named in its report', async () => {
     const wrapper = mountTurn({
       report: '本轮完成。产物：`reports/out.md`。',
       writes: [
@@ -231,28 +237,28 @@ describe('本轮产出收录规则（页面级）', () => {
     })
 
     expect(wrapper.find('.message-artifacts').exists()).toBe(true)
-    expect(deckKeys(wrapper).sort()).toEqual(['reports/filed.md', 'reports/out.md'])
+    expect((await visibleArtifactPaths(wrapper)).sort()).toEqual(['reports/filed.md', 'reports/out.md'])
   })
 
   it('takes a report-named file that exists even when the turn never wrote it — absolute backslash', async () => {
     const wrapper = mountTurn({
-      report: '产物已落盘：`E:\\LamTools\\lamsmoke\\reported-artifact.md`。',
+      report: '产物已落盘：`D:\\Example\\lamsmoke\\reported-artifact.md`。',
       writes: [],
       library: [],
     }, { status: 200 })
     await settleFileChecks(wrapper)
 
-    expect(deckKeys(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
+    expect(await visibleArtifactPaths(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
   })
 
   it('takes the same file when the report spells it with forward slashes', async () => {
     const wrapper = mountTurn({
-      report: '产物已落盘：E:/LamTools/lamsmoke/reported-artifact.md',
+      report: '产物已落盘：D:/Example/lamsmoke/reported-artifact.md',
       writes: [],
     }, { status: 200 })
     await settleFileChecks(wrapper)
 
-    expect(deckKeys(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
+    expect(await visibleArtifactPaths(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
   })
 
   it('takes a report-named file written as a relative path', async () => {
@@ -262,9 +268,17 @@ describe('本轮产出收录规则（页面级）', () => {
     }, { status: 200 })
     await settleFileChecks(wrapper)
 
-    expect(deckKeys(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
+    expect(await visibleArtifactPaths(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
   })
 
+  it.each(['{"exists":false}', '# not a JSON reply'])('ignores a negative or invalid exists response: %s', async (body) => {
+    const wrapper = mountTurn({
+      report: 'notes/absent.md',
+      writes: [],
+    }, { status: 200, body: new TextEncoder().encode(body) })
+    await settleFileChecks(wrapper)
+    expect(await visibleArtifactPaths(wrapper)).toEqual([])
+  })
   it('shows nothing for a report-named path that does not exist', async () => {
     const wrapper = mountTurn({
       report: '顺手看了一眼 `notes/old.md`，本轮没有新产物。',
@@ -273,18 +287,18 @@ describe('本轮产出收录规则（页面级）', () => {
     await settleFileChecks(wrapper)
 
     // 路径不存在就不展示，也不凭空造卡片。
-    expect(deckKeys(wrapper)).toEqual([])
+    expect(await visibleArtifactPaths(wrapper)).toEqual([])
   })
 
-  it('lists the same file once when the report and the artifacts use different spellings', () => {
+  it('lists the same file once when the report and the artifacts use different spellings', async () => {
     const wrapper = mountTurn({
-      report: '产物：`E:\\LamTools\\reports\\out.md`。',
+      report: '产物：`D:\\Example\\reports\\out.md`。',
       writes: [
         { id: 'w-a', uri: 'reports/out.md' },
-        { id: 'w-b', uri: 'E:\\LamTools\\reports\\out.md', metadataPath: 'reports\\out.md' },
+        { id: 'w-b', uri: 'D:\\Example\\reports\\out.md', metadataPath: 'reports\\out.md' },
       ],
     })
 
-    expect(deckKeys(wrapper)).toEqual(['reports/out.md'])
+    expect(await visibleArtifactPaths(wrapper)).toEqual(['reports/out.md'])
   })
 })

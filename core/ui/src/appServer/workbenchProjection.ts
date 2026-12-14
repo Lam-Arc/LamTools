@@ -81,7 +81,7 @@ export interface CoreWorkbenchProjectionCache {
   shallowByContent: Map<string, { thinking: string; content: string }>
 }
 
-// user:“内存：长时间使用保持有界，不随浏览过的消息数量无限增长”+(投影缓存必须
+// 说明：(投影缓存必须
 // 有上界：向上翻多少页就留下多少页的 part/message，等于把浏览过的历史再复制一份
 // 常驻内存。超出上界只丢最旧的缓存项，命中不了就重新投影，语义不变。)
 const PARTS_CACHE_LIMIT = 4_000
@@ -158,7 +158,7 @@ export function selectCoreWorkbenchMessagesWindow(
   options: CoreWorkbenchMessageOptions = {},
   cache?: CoreWorkbenchProjectionCache | null,
 ): CoreWorkbenchMessageProjection {
-  // user:“每一次在发送请求前，会卡”“修，不要出错”+(同一不可变快照的历史整理
+  // 说明：“修，不要出错”+(同一不可变快照的历史整理
   // 只执行一次；显示状态或分页变化仍重新投影，新快照与 clear() 必须失效)。
   // Runtime events replace snapshots. Retain only the latest selection so older
   // snapshots can be collected; do not cache UI options such as live/approval.
@@ -182,6 +182,24 @@ export function selectCoreWorkbenchMessagesWindow(
   for (let index = startIndex; index < sourceMessages.length; index += 1) {
     const message = sourceMessages[index]
     const activeAssistant = Boolean(options.active && message.role === 'assistant' && index === lastAssistantIndex)
+    // 说明：(阶段属于回合而不是某条内容；只盖在运行中回合的
+    // 最后一条助手消息上，历史消息保持缓存)。
+    const modelPhase = activeAssistant && message.turnId
+      ? String(
+          snapshot.core?.turns?.[message.turnId]?.model_phase
+          ?? snapshot.turns?.[message.turnId]?.model_phase
+          ?? '',
+        )
+      : ''
+    // 说明：(回合状态随消息一起下发：
+    // 折叠与否是这一轮的结论，不能靠会话级状态去猜，也不能把 paused 当成结束。)
+    const turnStatus = message.turnId
+      ? String(
+          snapshot.core?.turns?.[message.turnId]?.status
+          ?? snapshot.turns?.[message.turnId]?.status
+          ?? '',
+        )
+      : ''
     const content = splitShallowCached(message.content, cache)
     const parts = buildMessageParts(
       snapshot,
@@ -195,18 +213,26 @@ export function selectCoreWorkbenchMessagesWindow(
         : undefined,
     )
     if (cache) {
-      const fingerprint = messageFingerprint(message, parts, content, activeAssistant, options.shallowThinkingPending)
+      const fingerprint = messageFingerprint(
+        message,
+        parts,
+        content,
+        activeAssistant,
+        options.shallowThinkingPending,
+        modelPhase,
+        turnStatus,
+      )
       const entry = cache.messagesById.get(message.id)
       if (entry && fingerprintEquals(entry.fingerprint, fingerprint)) {
         messages[index - startIndex] = entry.message
         continue
       }
-      const built = buildWorkbenchMessage(message, content, parts, options, activeAssistant)
+      const built = buildWorkbenchMessage(message, content, parts, options, activeAssistant, modelPhase, turnStatus)
       cache.messagesById.set(message.id, { fingerprint, message: built })
       messages[index - startIndex] = built
       continue
     }
-    messages[index - startIndex] = buildWorkbenchMessage(message, content, parts, options, activeAssistant)
+    messages[index - startIndex] = buildWorkbenchMessage(message, content, parts, options, activeAssistant, modelPhase, turnStatus)
   }
   cache?.prune()
   return { messages, total: sourceMessages.length, startIndex }
@@ -309,6 +335,8 @@ function buildWorkbenchMessage(
   parts: MessagePart[],
   options: CoreWorkbenchMessageOptions,
   activeAssistant: boolean,
+  modelPhase = '',
+  turnStatus = '',
 ): CoreMessage {
   const answerProjection = projectAssistantMessageParts(parts, shallow.content, {
     live: activeAssistant || message.metadata?.live === true,
@@ -332,6 +360,8 @@ function buildWorkbenchMessage(
       // metadata.live for main-line messages).
       live: activeAssistant || message.metadata?.live,
       shallowThinkingPending: activeAssistant && options.shallowThinkingPending ? true : undefined,
+      ...(activeAssistant && modelPhase ? { modelPhase } : {}),
+      ...(turnStatus ? { turnStatus } : {}),
     },
   } satisfies CoreMessage
 }
@@ -346,6 +376,8 @@ function messageFingerprint(
   shallow: { thinking: string; content: string },
   activeAssistant: boolean,
   shallowThinkingPending?: boolean,
+  modelPhase = '',
+  turnStatus = '',
 ): unknown[] {
   const meta = message.metadata || {}
   return [
@@ -353,9 +385,12 @@ function messageFingerprint(
     message.role,
     shallow.content,
     activeAssistant,
-    // user:“我发消息的一瞬间也是”“修，不要出错”+(思考占位仅改变当前助手消息，
+    // 说明：“修，不要出错”+(思考占位仅改变当前助手消息，
     // 与 buildWorkbenchMessage 的实际输出一致，历史消息不能因此失去缓存)。
     activeAssistant && shallowThinkingPending === true,
+    // 阶段切换只重建运行中的那条助手消息（等待指示器的动画）。
+    activeAssistant ? modelPhase : '',
+    turnStatus,
     meta.live === true,
     meta.initialWaiting === true,
     // A machine-authored row renders as a system event instead of a bubble; the
@@ -367,7 +402,7 @@ function messageFingerprint(
     meta.duration_ms,
     meta.runtime_model_id,
     message.timestamp,
-    // user:“修，不要出错”+(附件已由下方 parts 比较覆盖；不能让每次整理产生的
+    // 说明：(附件已由下方 parts 比较覆盖；不能让每次整理产生的
     // 新空附件数组导致所有历史用户消息失去缓存，真实附件变化仍由 part 捕获)。
     ...parts.map(part => part),
   ]
@@ -512,6 +547,11 @@ export function coreAppItemToWorkbenchPart(
       ...itemMetadata,
       ...(subLineParts.length > 0 ? { subLineParts } : {}),
       request_id: requestId || undefined,
+      // 说明：(题目正文在 payload 里，组件从 metadata 读；
+      // 这里补一份，避免组件拿到空列表。)
+      questions: Array.isArray(itemPayload.questions)
+        ? itemPayload.questions
+        : (Array.isArray(item.questions) ? item.questions : undefined),
       title: item.title,
       question: item.question,
       description: item.description || item.message,

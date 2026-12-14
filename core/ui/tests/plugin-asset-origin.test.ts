@@ -1,4 +1,4 @@
-// user:“TypeError: Failed to fetch dynamically imported module”+(桌面插件资源应使用实际后台地址，不走前端开发服务器的固定端口)。
+// 说明：(桌面插件资源应使用实际后台地址，不走前端开发服务器的固定端口)。
 import { afterEach, expect, it } from 'vitest'
 import { pluginAssetUrl, setPluginAssetBase } from '../src/plugins/assets'
 afterEach(() => setPluginAssetBase(null))

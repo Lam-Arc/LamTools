@@ -1,7 +1,7 @@
 <template>
   <div ref="searchViewEl" class="search-view" :style="settingsThemeStyle">
     <header class="search-head full-area-column">
-      <div class="search-input-row">
+      <div class="search-input-row sunday-action-group">
         <button
           class="search-back"
           type="button"
@@ -14,6 +14,11 @@
         <Search class="search-field-icon" :size="15" :stroke-width="1.8" aria-hidden="true" />
             <input
               class="search-field-input"
+              role="combobox"
+              aria-autocomplete="list"
+              :aria-expanded="resultsShown"
+              :aria-controls="resultsShown ? searchListId : undefined"
+              :aria-activedescendant="activeResultId"
               ref="inputEl"
               :value="query"
               type="text"
@@ -33,7 +38,8 @@
               <X :size="13" :stroke-width="1.8" aria-hidden="true" />
             </button>
           </div>
-          <nav class="search-tabs" :aria-label="t('搜索范围')">
+          <!-- 说明：(搜索范围使用资料库与任务列表共用的筛选样式)。 -->
+          <nav class="search-tabs sunday-page-tabs" :aria-label="t('搜索范围')">
             <button
               v-for="category in CATEGORIES"
               :key="category.id"
@@ -51,18 +57,22 @@
         </header>
 
         <main class="search-body full-area-column">
-          <p v-if="actionError" class="search-status search-error" role="alert">{{ actionError }}</p>
-          <p v-if="searching" class="search-status">{{ t("搜索中…") }}</p>
-          <p v-else-if="error" class="search-status search-error" role="alert">{{ error }}</p>
-          <p v-else-if="!visibleRows.length" class="search-status search-hint">{{ hintText }}</p>
+          <p v-if="actionError" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ actionError }}</p>
+          <p v-if="searching" class="search-status" role="status"><SundayStatus kind="loading">{{ t("搜索中…") }}</SundayStatus></p>
+          <p v-else-if="error" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ error }}</p>
+          <p v-else-if="!visibleRows.length" class="search-status search-hint"><SundayStatus kind="empty">{{ hintText }}</SundayStatus></p>
 
-          <ul v-else class="search-results">
+          <ul v-else :id="searchListId" class="search-results" role="listbox" :aria-label="t('搜索结果')">
             <template v-for="group in visibleGroups" :key="group.label">
-              <li class="search-group-label">{{ group.label }}</li>
+              <li class="search-group-label" role="presentation">{{ group.label }}</li>
               <li
                 v-for="row in group.rows"
                 :key="row.key"
                 class="search-row"
+                :id="`${searchListId}-option-${row.index}`"
+                role="option"
+                :aria-selected="row.index === cursor"
+                :aria-disabled="!row.action || undefined"
                 :class="{ active: row.index === cursor, 'is-static': !row.action }"
                 :data-search-row="row.key"
                 @mousedown.prevent="activate(row)"
@@ -91,6 +101,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 /**
@@ -105,7 +117,7 @@ import { t } from '@/i18n/index.ts'
  * 空查询给“最近任务 / 建议 / 面板”三组。建议与面板里的快捷命令由宿主传入：
  * 桌面有终端与预览、手机没有，所以命令表由调用方决定，不写死在这里。
  */
-import { computed, nextTick, onMounted, ref, watch, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Component } from 'vue'
 import {
   ArrowLeft,
   File,
@@ -122,7 +134,8 @@ import {
   X,
 } from 'lucide-vue-next'
 import type { CoreSessionListItem } from '@/types.ts'
-import { relativeLuminance, themeAreaBackground, type ThemeData } from '@/helpers/theme.ts'
+import { type ThemeData } from '@/helpers/theme.ts'
+import { settingsThemeVars } from '@/helpers/settingsTheme.ts'
 
 /** A host-supplied shortcut row, so each host offers only the commands it has. */
 export interface SearchCommand {
@@ -142,6 +155,8 @@ export interface SearchPluginTarget {
 const props = defineProps<{
   requestRpc: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
   sessions: CoreSessionListItem[]
+  /** 嵌入式预览可保留当前输入焦点；独立搜索默认自动聚焦。 */
+  autoFocus?: boolean
   onJump: (sessionId: string, messageId: string) => void
   /** Study reuses this host search surface; it does not render a parallel search UI. */
   activeModeId?: string | null
@@ -240,6 +255,7 @@ const catalog = ref<CatalogEntry[]>([])
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let searchSeq = 0
+let disposed = false
 
 const commands = computed(() => props.commands || [])
 const hasStudy = computed(() => Boolean(props.activeModeId?.startsWith('study:')))
@@ -409,7 +425,11 @@ const rows = computed<SearchRow[]>(() => {
   return built.map((row, index) => ({ ...row, index }))
 })
 
+// 说明：(搜索框暴露当前结果及展开状态，键盘选择与视觉同步)。
+const searchListId = `search-results-${useId()}`
 const visibleRows = computed(() => rows.value)
+const resultsShown = computed(() => !searching.value && !error.value && visibleRows.value.length > 0)
+const activeResultId = computed(() => resultsShown.value && visibleRows.value.some(row => row.index === cursor.value) ? `${searchListId}-option-${cursor.value}` : undefined)
 
 /** Rows grouped for rendering, in a stable order, empty groups dropped. */
 const visibleGroups = computed(() => {
@@ -511,7 +531,9 @@ function moveCursor(step: number): void {
   cursor.value = selectable[next]
 }
 
+// 说明：(输入一变化就作废旧请求，防止等待新搜索时显示过期结果)。
 watch(query, (value) => {
+  searchSeq++
   if (debounceTimer) clearTimeout(debounceTimer)
   const needle = value.trim()
   cursor.value = 0
@@ -596,30 +618,8 @@ async function searchStudy(needle: string): Promise<SearchHit[]> {
   return (result.results || result.hits || []) as SearchHit[]
 }
 
-const settingsThemeStyle = computed(() => {
-  if (!props.theme) return {}
-  const theme = props.theme
-  const lightMain = relativeLuminance(theme.mainText) < 0.45
-  return {
-    '--settings-backdrop-background': themeAreaBackground(theme, 'backdrop'),
-    '--settings-backdrop-text': theme.backdropText,
-    '--settings-main-background': themeAreaBackground(theme, 'main'),
-    '--settings-main-text': theme.mainText,
-    '--settings-main-solid': theme.mainStops[0]?.color || '#111111',
-    '--settings-card-background': 'color-mix(in srgb, var(--settings-main-solid) 96%, var(--settings-main-text) 4%)',
-    '--settings-card-text': theme.mainText,
-    '--settings-control-background': themeAreaBackground(theme, 'control'),
-    '--settings-control-text': theme.controlText,
-    '--settings-control-solid': theme.controlStops[0]?.color || '#3a3834',
-    ...(lightMain
-      ? {
-          '--settings-panel-2': '#f0efeb',
-          '--settings-line': '#d4d0cc',
-          '--settings-muted': '#8a8580',
-        }
-      : {}),
-  } as Record<string, string>
-})
+// 说明：(多个页面使用同一主题映射)。
+const settingsThemeStyle = computed(() => settingsThemeVars(props.theme))
 
 function titleOf(sessionId: string | undefined): string {
   const session = props.sessions.find((item) => item.id === sessionId)
@@ -670,7 +670,9 @@ function escapeRegExp(text: string): string {
 
 onMounted(async () => {
   await nextTick()
-  inputEl.value?.focus()
+  if (disposed) return
+  // 说明：(嵌入预览不抢焦点，真实搜索保留自动聚焦)。
+  if (props.autoFocus !== false) inputEl.value?.focus()
   void loadCatalog()
   try {
     const result = await props.requestRpc('plugin.system.list')
@@ -680,6 +682,9 @@ onMounted(async () => {
     ragEnabled.value = false
   }
 })
+
+// 说明：(关闭搜索时取消定时查询并忽略未完成结果)。
+onBeforeUnmount(() => { disposed = true; searchSeq++; if (debounceTimer) clearTimeout(debounceTimer) })
 
 /** Three catalogues, fetched once, filtered locally: typing costs no RPC. */
 async function loadCatalog(): Promise<void> {
@@ -738,7 +743,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
 </script>
 
 <style scoped>
-/* user:“专门对小屏或者说分屏状态做一下适配”+(按页面实际宽度调整布局，宽窗口中的窄分屏也能独立折叠)。 */
+/* 说明：(按页面实际宽度调整布局，宽窗口中的窄分屏也能独立折叠)。 */
 
 /* 整版界面：输入与结果落在与会话同一条轴线上（full-area-column）。 */
 .search-view {
@@ -804,38 +809,6 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   color: var(--theme-composer-text);
 }
 
-/* 范围切换：分段控件，与输入框同宽同轴。 */
-.search-tabs {
-  display: flex;
-  gap: var(--space-1);
-}
-
-.search-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  padding: 4px var(--space-2);
-  background: transparent;
-  color: color-mix(in srgb, var(--text) 62%, transparent);
-  font-size: 12.5px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-
-.search-tabs button:hover {
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
-}
-
-.search-tabs button.active {
-  background: var(--theme-control-background);
-  color: var(--theme-control-text);
-  border-color: color-mix(in srgb, var(--text) 12%, transparent);
-}
-
 .search-tab-icon {
   display: inline-flex;
 }
@@ -854,9 +827,6 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   font-size: 13px;
 }
 
-.search-status.search-error {
-  color: var(--red);
-}
 
 .search-status.search-hint {
   padding-top: var(--space-3);
@@ -1026,9 +996,4 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .search-tabs button {
-    transition: none;
-  }
-}
 </style>

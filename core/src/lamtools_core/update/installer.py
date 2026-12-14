@@ -28,15 +28,20 @@ from typing import Any
 from urllib.parse import urlparse
 
 from lamtools_core.config.network import httpx_client_kwargs
+from lamtools_core.distribution import DEFAULT_CONNECTIONS
 
 _log = logging.getLogger(__name__)
 
 #: The Windows installer is ~95 MB; this is a sanity bound against a wrong URL,
 #: not a budget anyone should reach.
 MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
+# A release can explicitly declare a larger installer (e.g. bundled Office).
+# An unknown size keeps the less permissive legacy bound.
+MAX_DECLARED_ARTIFACT_BYTES = 768 * 1024 * 1024
 CHUNK_BYTES = 1 << 20
 #: Generous overall budget: a slow but healthy download must not be aborted.
-DOWNLOAD_TIMEOUT_SECONDS = 1800.0
+# 说明：(30 秒无网络响应就尝试备用路径，持续传输的大文件可以下载更久。)
+DOWNLOAD_IDLE_TIMEOUT_SECONDS = 30.0
 
 #: How the in-app install runs the installer: no questions (progress still shows),
 #: no reboot prompt, and the app is started again once the files are in place —
@@ -56,8 +61,13 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 INSTALLER_SPAWN_FLAGS = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB
 
-#: Paths this process downloaded and verified, and the digest each matched.
-_VERIFIED: dict[str, str] = {}
+#: Serializes download claims and installer handoff within a Core process.
+_DOWNLOAD_GATE = threading.Lock()
+
+#: One confirmed Windows installer at a time. While Sunday is still running,
+#: retries reuse the original process instead of launching another setup.
+_INSTALL_HANDOFF_LOCK = threading.Lock()
+_INSTALL_HANDOFF: tuple[str, str, subprocess.Popen] | None = None
 
 #: Live download state, so the UI can show progress instead of a blind spinner.
 _PROGRESS_LOCK = threading.Lock()
@@ -69,6 +79,8 @@ _PROGRESS: dict[str, Any] = {
     "sha256": "",
     "path": "",
     "error": "",
+    # 这条下载实际走的出口：accelerator | proxy | configured | direct。
+    "route": "",
 }
 
 
@@ -109,22 +121,45 @@ def _set_progress(**fields: Any) -> None:
         _PROGRESS.update(fields)
 
 
-def start_download(url: str, sha256: str, file_name: str = "", fallback_url: str = "") -> dict[str, Any]:
+def _artifact_budget(expected_size: int) -> int:
+    if expected_size < 0 or expected_size > MAX_DECLARED_ARTIFACT_BYTES:
+        raise UpdateInstallError("发布清单中的安装包大小超出允许范围")
+    return expected_size or MAX_ARTIFACT_BYTES
+
+
+def start_download(
+    url: str, sha256: str, file_name: str = "", fallback_url: str = "", *, expected_size: int = 0,
+) -> dict[str, Any]:
     """Begin a download in a worker thread and return at once.
 
     Long downloads must not hold the UI's request open: the caller polls
     :func:`progress_snapshot` instead. A second call while one is running is a
     no-op, so a reopened panel resumes watching the same download.
     """
-    current = progress_snapshot()
-    if current["state"] == "downloading":
-        return current
-    _CANCEL.clear()
-    _set_progress(state="downloading", received=0, total=0, name="", sha256="", path="", error="")
-    threading.Thread(
-        target=_download_worker, args=(url, sha256, file_name, fallback_url), daemon=True, name="sunday-update-download"
-    ).start()
-    return progress_snapshot()
+    expected = str(sha256 or "").strip().lower()
+    _artifact_budget(expected_size)
+    with _DOWNLOAD_GATE:
+        current = progress_snapshot()
+        if current["state"] == "downloading":
+            if current["sha256"] != expected:
+                raise UpdateInstallError("另一个版本正在下载，请等它结束或先取消")
+            return current
+        _CANCEL.clear()
+        _set_progress(
+            state="downloading", received=0, total=expected_size, name="", sha256=expected,
+            path="", error="", route="",
+        )
+        worker = threading.Thread(
+            target=_download_worker, args=(url, expected, file_name, fallback_url),
+            kwargs={"expected_size": expected_size} if expected_size else {},
+            daemon=True, name="sunday-update-download",
+        )
+        try:
+            worker.start()
+        except RuntimeError as exc:
+            _set_progress(state="failed", error="无法启动下载")
+            raise UpdateInstallError("无法启动下载") from exc
+        return progress_snapshot()
 
 
 def cancel_download() -> dict[str, Any]:
@@ -135,15 +170,18 @@ def cancel_download() -> dict[str, Any]:
     state it leaves behind is ``cancelled``, never ``failed``. Cancelling when
     nothing runs is a no-op rather than an error — the card can be clicked twice.
     """
-    if progress_snapshot()["state"] != "downloading":
+    with _DOWNLOAD_GATE:
+        if progress_snapshot()["state"] == "downloading":
+            _CANCEL.set()
         return progress_snapshot()
-    _CANCEL.set()
-    return progress_snapshot()
 
 
-def _download_worker(url: str, sha256: str, file_name: str, fallback_url: str = "") -> None:
+def _download_worker(
+    url: str, sha256: str, file_name: str, fallback_url: str = "", *, expected_size: int = 0,
+) -> None:
     try:
-        result = download_update(url, sha256, file_name, fallback_url)
+        options = {"expected_size": expected_size} if expected_size else {}
+        result = download_update(url, sha256, file_name, fallback_url, **options)
     except UpdateCancelled:
         _set_progress(state="cancelled", error="")
     except UpdateInstallError as exc:
@@ -162,14 +200,15 @@ def _download_worker(url: str, sha256: str, file_name: str, fallback_url: str = 
         )
 
 
-def download_update(url: str, sha256: str, file_name: str = "", fallback_url: str = "") -> dict[str, Any]:
+def download_update(
+    url: str, sha256: str, file_name: str = "", fallback_url: str = "", *, expected_size: int = 0,
+) -> dict[str, Any]:
     """Stream ``url`` into the update directory, verifying ``sha256``.
 
     Returns ``{"path", "name", "bytes", "sha256"}`` for the verified file. A
     digest mismatch removes the partial download and raises.
     """
-    import httpx
-
+    budget = _artifact_budget(expected_size)
     expected = str(sha256 or "").strip().lower()
     if len(expected) != 64 or any(character not in "0123456789abcdef" for character in expected):
         raise UpdateInstallError("发布清单没有提供可用的 sha256，无法校验安装包")
@@ -180,22 +219,32 @@ def download_update(url: str, sha256: str, file_name: str = "", fallback_url: st
         # loopback servers the tests use, where there is no network to protect.
         raise UpdateInstallError("安装包必须通过 https 下载")
     name = _safe_name(file_name or url.rsplit("/", 1)[-1])
-    target = download_dir() / name
-    partial = target.with_name(target.name + ".part")
-    digest = hashlib.sha256()
+    # Distinct release contents cannot replace one another, even across processes.
+    directory = download_dir() / expected
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / name
+    handle, partial_name = tempfile.mkstemp(prefix=target.name + ".", suffix=".part", dir=target.parent)
+    os.close(handle)
+    partial = Path(partial_name)
     received = 0
     try:
-        # user:“整个商店的应用更新还是插件更新…自动通过网络拓展加速”+(统一从零重试，保留进度、取消与摘要校验)。
+        # 说明：(统一从零重试，保留进度、取消与摘要校验)。
         from lamtools_core.distribution import download_file
         def check_cancelled():
             if _CANCEL.is_set():
                 raise UpdateCancelled("下载已取消")
-        result = download_file(url, partial, expected_sha256=expected, max_bytes=MAX_ARTIFACT_BYTES,
-                               timeout=DOWNLOAD_TIMEOUT_SECONDS,
+        # 说明：(安装包走本机加速/代理，并拆成多段并发取，摘要仍对整包校验)。
+        result = download_file(url, partial, expected_sha256=expected, max_bytes=budget,
+                               timeout=DOWNLOAD_IDLE_TIMEOUT_SECONDS,
                                headers={"User-Agent": _user_agent(), "Accept": "application/octet-stream"},
                                progress=lambda count, total: _set_progress(received=count, total=total),
-                               cancel=check_cancelled, fallback_urls=(fallback_url,) if fallback_url else ())
+                               cancel=check_cancelled, fallback_urls=(fallback_url,) if fallback_url else (),
+                               connections=DEFAULT_CONNECTIONS,
+                               on_route=lambda kind: _set_progress(route=kind))
         received = result["bytes"]
+        if expected_size and received != expected_size:
+            raise UpdateInstallError("安装包大小与发布清单不一致，未保留下载")
+        check_cancelled()
         os.replace(partial, target)
     except UpdateInstallError:
         raise
@@ -209,8 +258,7 @@ def download_update(url: str, sha256: str, file_name: str = "", fallback_url: st
         raise UpdateInstallError(f"下载安装包失败：{exc}") from exc
     finally:
         partial.unlink(missing_ok=True)
-    _VERIFIED[str(target)] = expected
-    _log.info("Update: downloaded %s (%s bytes, sha256 verified)", name, received)
+    _log.info("Update: downloaded %s (%s bytes, sha256 verified, route=%s)", name, received, progress_snapshot().get("route") or "direct")
     return {"path": str(target), "name": name, "bytes": received, "sha256": expected}
 
 
@@ -221,30 +269,59 @@ def run_installer(path: str = "") -> dict[str, Any]:
     is already running on its own and the app must exit for it to replace files,
     while on the other platforms nothing was started and the app stays up.
     """
-    candidate = Path(path) if path else next(
-        (Path(known) for known in reversed(list(_VERIFIED))), None
-    )
-    if candidate is None or str(candidate) not in _VERIFIED:
-        raise UpdateInstallError("只能运行本次下载并校验通过的安装包")
-    if not candidate.is_file():
-        raise UpdateInstallError("安装包已不存在，请重新下载")
-    if sys.platform != "win32":
-        # Linux and macOS have no single "run this installer" contract: an
-        # AppImage needs its own permissions and a .deb belongs to the package
-        # manager. Reveal the verified file and say so.
-        _reveal(candidate.parent)
+    with _DOWNLOAD_GATE:
+        download = progress_snapshot()
+        verified_path = str(download.get("path") or "")
+        verified_hash = str(download.get("sha256") or "")
+        if download.get("state") != "verified" or not verified_path or not verified_hash:
+            raise UpdateInstallError("只能运行当前下载并校验通过的安装包")
+        candidate = Path(verified_path)
+        if path and Path(path).resolve() != candidate.resolve():
+            raise UpdateInstallError("请求的安装包不是当前校验通过的下载")
+        if sys.platform != "win32":
+            _verify_current_download(candidate, verified_hash)
+            _reveal(candidate.parent)
+            return {
+                "path": str(candidate),
+                "quit": False,
+                "message": "已打开安装包所在文件夹；自动安装目前仅支持 Windows。",
+            }
+        global _INSTALL_HANDOFF
+        with _INSTALL_HANDOFF_LOCK:
+            identity = (str(candidate), verified_hash)
+            active = _INSTALL_HANDOFF
+            if active is not None and active[2].poll() is None:
+                if active[:2] != identity:
+                    raise UpdateInstallError("另一个更新安装程序正在运行，请先等它退出再重试。")
+            else:
+                _INSTALL_HANDOFF = None
+                _verify_current_download(candidate, verified_hash)
+                process = _launch_installer(candidate)
+                _INSTALL_HANDOFF = (*identity, process)
+                _log.info("Update: started installer %s", candidate.name)
         return {
             "path": str(candidate),
-            "quit": False,
-            "message": "已打开安装包所在文件夹；自动安装目前仅支持 Windows。",
+            "quit": True,
+            "message": "正在安装；Sunday 即将退出，装好后会自动打开。",
         }
-    _launch_installer(candidate)
-    _log.info("Update: started installer %s", candidate.name)
-    return {
-        "path": str(candidate),
-        "quit": True,
-        "message": "正在安装；Sunday 即将退出，装好后会自动打开。",
-    }
+
+
+def _verify_current_download(candidate: Path, expected: str) -> None:
+    try:
+        with candidate.open("rb") as stream:
+            before = os.fstat(stream.fileno())
+            digest = hashlib.sha256()
+            while chunk := stream.read(CHUNK_BYTES):
+                digest.update(chunk)
+        after = candidate.stat()
+    except OSError as exc:
+        raise UpdateInstallError("安装包无法读取，请重新下载") from exc
+    if (
+        digest.hexdigest() != expected
+        or (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+        != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+    ):
+        raise UpdateInstallError("安装包在下载后发生变化，请重新下载")
 
 
 def installer_arguments(log_path: Path | None = None, fail_report_path: Path | None = None) -> list[str]:
@@ -264,50 +341,40 @@ def installer_arguments(log_path: Path | None = None, fail_report_path: Path | N
     return arguments
 
 
-def _launch_installer(candidate: Path) -> None:
-    """Start the verified installer so it survives this process's exit.
-
-    ``os.startfile`` would make the installer a member of whatever job object
-    this process belongs to, and the desktop shell's job is kill-on-close: the
-    installer would die exactly when the app exits to let it work. The explicit
-    spawn asks to leave that job. A host with no job object at all (a plain CLI
-    run, a test) refuses the breakaway flag, and there the shell hand-off is the
-    right answer — so the failure falls back to it instead of losing the update.
-
-    Leaving the job is not assumed: the spawned process is asked whether it is
-    still in a job, and the hand-off is used when it is. A setup that dies with
-    this process is worse than none, because the caller then quits for an update
-    that never happens.
-    """
+def _launch_installer(candidate: Path) -> subprocess.Popen:
+    """Start the verified installer and confirm it can survive Sunday exiting."""
     log_path = download_dir() / "install-last.log"
     failure_path = download_dir() / "install-failure.txt"
     # A report from an earlier attempt would be read as this attempt's verdict.
     failure_path.unlink(missing_ok=True)
     arguments = installer_arguments(log_path, failure_path)
+    # 说明：(实测 Windows 拒绝脱离作业时，os.startfile 启动的安装器会随应用退出；只有拿到进程并验证后才交接。)
+    flags = INSTALLER_SPAWN_FLAGS
+    if _process_is_in_a_job(os.getpid()) is False:
+        flags &= ~CREATE_BREAKAWAY_FROM_JOB
     try:
         process = subprocess.Popen(  # noqa: S603 — the digest was verified before publishing the file
             [str(candidate), *arguments],
             cwd=str(candidate.parent),
-            creationflags=INSTALLER_SPAWN_FLAGS,
+            creationflags=flags,
             close_fds=True,
         )
     except OSError as exc:
-        _log.info("Update: detached spawn refused (%s), using the shell hand-off", exc)
-        # The shell hand-off takes one command line, so the switches travel as
-        # text; quoting keeps a path with spaces (a temp dir under a user name
-        # often has one) a single argument.
-        os.startfile(  # noqa: S606 — digest verified before publishing the file
-            str(candidate),
-            arguments=" ".join(f'"{item}"' if " " in item else item for item in arguments),
-        )
-        _record_launch(candidate, arguments, log_path, failure_path, process_id=0, mode="shell")
-        return
+        raise UpdateInstallError(
+            f"无法启动独立的安装程序，Sunday 将保持运行（{exc}）。安装包：{candidate}"
+        ) from exc
 
-    try:
-        _confirm_installer_survives(process, candidate, arguments, log_path, failure_path)
-    finally:
-        if process.returncode is not None:
-            process.close()
+    # 说明：
+    # (确实存在：subprocess.Popen 没有 close() 方法，原来那句只要执行到就是
+    #  AttributeError。它偏偏在「安装程序启动后立即退出（退出码 N）」这条路径上执行，
+    #  于是真正的失败原因被一句属性错误顶掉：设置页只看到莫名其妙的报错，重试也永远
+    #  读不到退出码。)
+    #
+    # 安装程序没有接任何管道（stdout/stderr 都是 None），没有可关的句柄；已退出的子
+    # 进程已由 poll() 收走；仍在运行的那个必须活过本进程——这正是下面的检查要证明的
+    # 事。所以这里不做任何「关闭」动作。
+    _confirm_installer_survives(process, candidate, arguments, log_path, failure_path)
+    return process
 
 
 #: How long a freshly started setup has to prove it is alive and outside our job.
@@ -362,26 +429,25 @@ def _confirm_installer_survives(
     quitting leaves the user with no app and no update.
     """
     deadline = time.monotonic() + LAUNCH_CONFIRM_SECONDS
-    while time.monotonic() < deadline:
+    while True:
         exit_code = process.poll()
         if exit_code is not None:
             raise UpdateInstallError(
                 f"安装程序启动后立即退出（退出码 {exit_code}），本次更新没有开始。安装日志：{log_path}"
             )
-        if _process_is_in_a_job(process.pid):
-            _log.warning("Update: setup %s is still inside a job object; using the shell hand-off", process.pid)
-            try:
-                process.terminate()
-                process.wait(timeout=2)
-            except OSError:
-                pass
-            os.startfile(  # noqa: S606 — digest verified before publishing the file
-                str(candidate),
-                arguments=" ".join(f'"{item}"' if " " in item else item for item in arguments),
-            )
-            _record_launch(candidate, arguments, log_path, failure_path, process_id=0, mode="shell-after-job")
-            return
+        membership = _process_is_in_a_job(process.pid)
+        if membership is True or time.monotonic() >= deadline:
+            break
         time.sleep(0.1)
+    if membership is not False:
+        try:
+            process.terminate()
+            process.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            _log.warning("Update: could not stop unconfirmed setup %s: %s", process.pid, exc)
+        raise UpdateInstallError(
+            f"无法确认安装程序能在 Sunday 退出后继续运行，Sunday 将保持运行。安装包：{candidate}"
+        )
     _record_launch(candidate, arguments, log_path, failure_path, process_id=process.pid, mode="detached")
 
 

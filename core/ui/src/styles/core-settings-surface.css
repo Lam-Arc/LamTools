@@ -1,4 +1,4 @@
-/* user:“还有大文件拆分，以及你的分类是否覆盖了所有样式”+(由 core-settings.css 按区块拆出：设置页统一主表面；
+/* 说明：(由 core-settings.css 按区块拆出：设置页统一主表面；
    各分片按原文件顺序挂到 CoreSettings.vue 的多个 <style scoped src>，层叠顺序与拆分前一致)。 */
 /* ── 设置页统一主表面 ── */
 .models-workspace.settings-surface {

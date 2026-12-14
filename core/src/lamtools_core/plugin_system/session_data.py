@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(会话资料门面复用宿主存储，停用撤回且写入等待原事务完成)。"""
+"""说明：(会话资料门面复用宿主存储，停用撤回且写入等待原事务完成)。"""
 from lamtools_core.async_tasks import finish_on_cancel
 
 
@@ -25,9 +25,14 @@ class PluginSessionDataAPI:
             if method in {"create", "reference", "set", "put", "delete", "record"}:
                 return await finish_on_cancel(work, name="plugin-session-data-write")
             result = await work
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(只读结果返回前复核原启动代与宿主，写入仍沿原已接收短提交收尾规则)。
+            # 说明：(只读结果返回前复核原启动代与宿主，写入仍沿原已接收短提交收尾规则)。
             self._scope.check_open()
             self._host._context()
+            if self._kind == "projections":
+                # 说明：(投影读取后再次核对原会话可见性和项目归属)。
+                await self._host._read(session_id, self._root)
+                self._scope.check_open()
+                self._host._context()
             return result
         finally:
             self._scope.release()
@@ -84,7 +89,7 @@ class PluginFeedbackAPI(PluginSessionDataAPI):
             raise SessionDataError("session-data/invalid-version", "Use the feedback version, or None for first creation")
 
     def _text(self, value, maximum):
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(反馈文本在进入原持久化前校验UTF-8，不能把参数错误误报成存储失败)。
+        # 说明：(反馈文本在进入原持久化前校验UTF-8，不能把参数错误误报成存储失败)。
         try:
             valid = type(value) is str and len(value) <= maximum and "\x00" not in value
             if valid:

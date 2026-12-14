@@ -11,12 +11,12 @@ import InlineFileComposer from '../src/components/InlineFileComposer.vue'
 import { createWorkbench } from '../src/workbench/createWorkbench'
 import { useAuxiliaryChat } from '../src/auxiliary/useAuxiliaryChat'
 import type { AuxiliaryEnvironment } from '../src/auxiliary/workspace'
-import type { SplitTab } from '../src/split/layout'
-import type { SplitWorkspaceController } from '../src/split/useSplitWorkspace'
+import type { SplitTab } from '../src/workspace/types'
+import type { WorkspaceController } from '../src/workspace/context'
 vi.mock('../src/workbench/createWorkbench', () => ({ createWorkbench: vi.fn() }))
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.clearAllMocks(); localStorage.clear() })
-// user:“无法输入文字，会点到‘给sunday发送任务’这个提示”+(空提示必须把焦点交给真正的编辑区，分屏不能改变可编辑性)。
+// 说明：(空提示必须把焦点交给真正的编辑区，分屏不能改变可编辑性)。
 it('focuses the editor when its empty hint is pressed after a split resize', async () => {
   const wrapper = mount(InlineFileComposer, { attachTo: document.body, props: { modelValue: '', placeholder: '给 Sunday 发送任务...' } }); wrappers.push(wrapper)
   wrapper.element.style.width = '260px'
@@ -99,7 +99,7 @@ it('mounts shared controls and sends once with Enter while preserving IME confir
 it('routes native and overlay drops to the active auxiliary tab, and releases closed targets', () => {
   const { environment } = fixture()
   const state = { activePane: 'right', hidden: false, panes: { right: { activeTab: 'helper' } } }
-  const workspace = createAuxiliaryWorkspace({ state } as unknown as SplitWorkspaceController, environment)
+  const workspace = createAuxiliaryWorkspace({ state } as unknown as WorkspaceController, environment)
   const upload = vi.fn(), files = [{ path: 'E:/a.txt', name: 'a.txt' }]
   const unregister = workspace.registerAttachmentTarget('helper', upload)
   expect(workspace.routeAttachmentDrop(files)).toBe(true)

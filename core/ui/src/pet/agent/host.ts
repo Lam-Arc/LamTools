@@ -1,7 +1,7 @@
 /**
  * 会话路由与流式会话通道。
  *
- * user:“桌宠绑定与 Ping 绑定是两套独立会话路由”+
+ * 说明：
  * (每只桌宠有自己的默认项目+会话、可右键临时切换；Ping 通路独立维护目标。
  *  每个会话一个通道，通道复用主工作台的运行时控制器，所以流式更新、排队、
  *  审批回执都走 Sunday 原有实现，而不是简化版聊天。)
@@ -14,6 +14,7 @@ import {
   createCoreAppServerRuntimeState,
 } from '@/appServer/store.ts'
 import { selectTurnControl } from '@/appServer/selectors.ts'
+import { snapshotRevision } from '@/appServer/sessionState.ts'
 import {
   selectLatestActiveTurnId,
 } from '@/appServer/workbenchProjection.ts'
@@ -24,7 +25,7 @@ import { buildCoreComposerInputItems } from '@/composer/inputItems.ts'
 import { useCoreApprovalController, type CoreApprovalHandlingResult } from '@/composables/useCoreApprovalController.ts'
 import { useCoreWorkbenchProjectionController } from '@/composables/useCoreWorkbenchProjectionController.ts'
 import { isInternalSessionId } from '@/sessions/visibility.ts'
-import type { CoreInputItem, CoreMessage } from '@/types.ts'
+import type { CoreInputItem, CoreMessage, CoreMessageEditBasis } from '@/types.ts'
 import type { PetAgentClient } from './client.ts'
 
 export interface SessionBinding {
@@ -102,7 +103,7 @@ export class SessionChannel {
         return created
       },
     })
-    // user:“全部都不要新建，样式待会单独说明，现在先去给其他的对齐”
+    // 说明：
     // +(通道的消息投影与审批处理改用主内容区同一套共享实现：
     //   useCoreWorkbenchProjectionController 提供窗口化消息、过程展开记忆与
     //   回合结束收起语义；useCoreApprovalController 提供共享决策映射、重复
@@ -242,14 +243,14 @@ export class SessionChannel {
   /**
    * 发送一条消息。
    *
-   * user:“pin 的所有东西都是按引导进去的，不是按排队进去的”+(Ping 永远不排队：
+   * 说明：(Ping 永远不排队：
    * 有进行中的回合就作为引导插进去；没有就开始新回合；引导被拒时明确失败，
    * 绝不落到队列里。)
    */
   async send(
     text: string,
     attachments: CoreInputItem[] = [],
-    // user:“输入框缺东西”+(卡片输入参数组与主界面同一套：模型/思考/模式/权限
+    // 说明：(卡片输入参数组与主界面同一套：模型/思考/模式/权限
     // 由 CoreExecutionControls 提供，发送时作为 turnOptions 交给同一条提交路径。)
     turnOptions: Record<string, unknown> = {},
   ): Promise<SendResult> {
@@ -309,6 +310,22 @@ export class SessionChannel {
     await this.open()
   }
 
+  // 说明：(桌宠卡片走与主会话相同的历史版本保护和原子替换)。
+  readEditBasis(): CoreMessageEditBasis | undefined {
+    const snapshot = this.snapshot
+    if (snapshot?.thread_id === this.sessionId) {
+      return { threadId: this.sessionId, revision: snapshotRevision(snapshot) }
+    }
+  }
+
+  async replaceMessage(turnId: string, basis: CoreMessageEditBasis, text: string, attachments: CoreInputItem[]): Promise<void> {
+    if (basis.threadId !== this.sessionId) throw new Error('会话已切换，请重新操作')
+    if (!this.opened) await this.open()
+    await this.controller.startTurn(this.sessionId, buildCoreComposerInputItems(text, attachments), this.workRoot, {
+      replace_turn_id: turnId, expected_revision: basis.revision,
+    })
+  }
+
   /** 暂停恢复：与主界面「继续运行」同一控制器方法（turn/resume）。 */
   async resumeTurn(input: CoreInputItem[] = []): Promise<void> {
     const snapshot = this.runtime.state as CoreAppSnapshot | null
@@ -327,7 +344,7 @@ export class SessionChannel {
   /**
    * 通道没就绪时重开，失败按 3 秒退避。
    *
-   * user:“也没有触发审批”+
+   * 说明：
    * (通道原来只在创建时 open 一次，失败就永久静默：轮询拿到的是同一个死通道，
    *  lastError 也没人看。现在由轮询驱动重试，失败只记 lastError 并按退避再来，
    *  绝不每轮都打一次 RPC。)
@@ -415,7 +432,7 @@ export class PetAgentHost {
   /**
    * 释放一个通道。
    *
-   * user:“改让桌宠盯所有会话”+(会话不再需要守望时要断开订阅，
+   * 说明：(会话不再需要守望时要断开订阅，
    *  否则会话越攒越多，每条都是一份 App Server 订阅。)
    */
   release(sessionId: string): void {
@@ -470,7 +487,7 @@ export class PetAgentHost {
   /**
    * Ping 通道：持久目标 → 默认 “ping” 会话。
    *
-   * user:“在 My project 里建一个新会话作为默认会话，默认会话的名字就叫“ping””+
+   * 说明：”+
    * (插件/内部会话不能当目标：历史上存进去的 workflow 会话会被丢弃并重建默认值。
    *  环里切换会话后由调用方写回并持久化。)
    */

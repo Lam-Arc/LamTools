@@ -1,7 +1,6 @@
 """Super-agent 的数据模型。
 
-user:“实现 Source、Policy、Eval、Ticket、Assignment、独立 Worktree 和可靠结果交付”
-+(这七件事各自有独立生命周期，不能塞进 Arrange 的一个状态字段里)。
+说明：(这七件事各自有独立生命周期，不能塞进 Arrange 的一个状态字段里)。
 """
 
 from __future__ import annotations
@@ -124,14 +123,13 @@ class Ticket:
     revision: int = 1
     created_at: datetime = field(default_factory=utcnow)
     updated_at: datetime = field(default_factory=utcnow)
-    # user:“让用户能够直接交付复杂目标，由 Super-agent 自主规划、拆解、委派、执行、
-    # 监控、处理异常、恢复任务、验证成果并完成交付”+(工单必须自己记住标题、排期任务、
+    # 说明：(工单必须自己记住标题、排期任务、
     # 执行现场和最终成果，否则界面和用户都无从知道这件事做到哪一步、结果是什么)。
     title: str = ""
     job_id: str = ""
     assignment_id: str = ""
     result: dict[str, Any] = field(default_factory=dict)
-    # user:“人工审批”+(无人值守的工单必须自带权限档：ask 表示每一步写入都要人点头，
+    # 说明：(无人值守的工单必须自带权限档：ask 表示每一步写入都要人点头，
     # auto 表示写文件和跑命令自己决定，full_access 才放开越界访问。默认 auto，
     # 否则后台任务会在第一次写文件时永久卡住)。
     permission_preset: str = "auto"

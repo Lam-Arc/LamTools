@@ -5,7 +5,7 @@ import { createFakeTransport } from './fake-transport'
 import { usePendingAttachments } from '../src/composables/usePendingAttachments'
 import type { CoreAppEvent, CoreAppSnapshot } from '../src/appServer/protocol'
 
-// user:“做吧”+(用真实工作台验证回执、跨聊天草稿和附件持久化之间的接线)。
+// 说明：(用真实工作台验证回执、跨聊天草稿和附件持久化之间的接线)。
 afterEach(() => { localStorage.clear() })
 function snapshot(thread: string): CoreAppSnapshot {
   return { thread_id: thread, snapshot_seq: 0, status: 'idle', turns: {}, items: {}, item_order: [], queue: [], requests: {} }

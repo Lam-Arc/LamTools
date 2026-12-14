@@ -1,4 +1,4 @@
-"""user:“每一个地方 sunday 都有等价或者近似接口”+(插件手动压缩复用桌面命令的运行认领、控制记录和取消流程)。"""
+"""说明：(插件手动压缩复用桌面命令的运行认领、控制记录和取消流程)。"""
 from __future__ import annotations
 
 from lamtools_core.plugin_system.compaction_access import CompactionError, PluginCompactionAPI, compaction_result

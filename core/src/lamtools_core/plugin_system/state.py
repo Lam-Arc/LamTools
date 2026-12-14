@@ -1,6 +1,6 @@
 """Enable/disable ledger for the redesigned plugin system.
 
-user:“能装、能禁用、能卸载”+启停是用户意图，卸载不丢数据；账本坏了也不能
+说明：启停是用户意图，卸载不丢数据；账本坏了也不能
 让整个插件列表消失，所以读失败一律退回默认值。
 """
 

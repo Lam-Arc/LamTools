@@ -52,6 +52,12 @@ export interface CoreProject {
   colorKey: CoreProjectColorKey
   createdAt?: string
   updatedAt?: string
+  /** Missing on older hosts; do not treat absence as permission to delete. */
+  revision?: number
+}
+
+export function isProjectRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
 }
 
 export interface CoreProjectCreatePayload {
@@ -97,6 +103,7 @@ export function buildCoreProjectGroups(
     workRoot: project.workRoot,
     iconKey: project.iconKey,
     colorKey: project.colorKey,
+    ...(isProjectRevision(project.revision) ? { revision: project.revision } : {}),
     sessions: [] as SessionItem[],
     canManage: true,
   }))

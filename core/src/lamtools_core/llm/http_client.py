@@ -1,8 +1,13 @@
 """HTTP model client shared by desktop runtime and command-line execution."""
 from __future__ import annotations
 
+import asyncio
 import copy
+import hashlib
+import inspect
 import json
+import re
+import logging
 import uuid
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -17,22 +22,48 @@ from lamtools_core.llm.reasoning import reasoning_level_from_legacy
 from lamtools_core.llm.session_affinity import provider_session_affinity
 from lamtools_core.llm.request_extensions import prepare_current
 from lamtools_core.llm.profiles import (
+    PROVIDER_ROUTE_SCOPE_KEY,
     build_profiled_anthropic_request,
     build_profiled_gemini_request,
     build_profiled_openai_request,
     build_profiled_responses_request,
     normalize_anthropic_response_with_profile,
     normalize_gemini_response_with_profile,
-    normalize_gemini_stream_event,
+    normalize_gemini_stream_events,
     normalize_response_with_profile,
     normalize_responses_response_with_profile,
     normalize_responses_stream_event,
+    normalize_stream_chunk_events_with_profile,
     normalize_stream_chunk_with_profile,
     finalize_provider_stream_state,
     update_provider_stream_state,
 )
 
-# user:“审查后端大文件并拆分”+(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
+# 说明：(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
+
+_logger = logging.getLogger(__name__)
+_OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go/v1"
+
+
+# 说明：(协议与鉴权分离，Vertex 与 Azure 可显式选择凭据头。)
+def provider_auth_scheme(protocol: str, declared_auth: object = "") -> str:
+    auth = str(declared_auth or protocol).strip().lower()
+    if auth in {"bearer", "authorization"}:
+        return "Bearer"
+    if auth in {"api-key", "azure-api-key"}:
+        return "api-key"
+    if protocol in {"gemini", "gemini-generative-language"} or auth in {"gemini", "google-api-key", "x-goog-api-key"}:
+        return "x-goog-api-key"
+    if auth in {"anthropic", "anthropic-messages", "x-api-key"}:
+        return "x-api-key"
+    return "Bearer"
+
+
+def provider_auth_headers(auth: str, api_key: str, *, protocol: str, anthropic_version: str = "2023-06-01") -> dict[str, str]:
+    headers = {"Authorization": f"Bearer {api_key}"} if auth == "Bearer" else {auth: api_key}
+    if protocol == "anthropic-messages" or auth == "x-api-key":
+        headers["anthropic-version"] = anthropic_version
+    return headers
 
 
 @dataclass(frozen=True)
@@ -233,8 +264,46 @@ def _normalize_anthropic_stream_event(
     return None
 
 
+def _scoped_provider_profile(config: LLMConfig, profile: dict[str, Any]) -> dict[str, Any]:
+    """Bind opaque continuation without persisting credentials or raw URLs."""
+    scope_profile = copy.deepcopy({key: value for key, value in profile.items() if key != PROVIDER_ROUTE_SCOPE_KEY})
+    try:
+        endpoint = urlsplit(config.base_url.strip())
+        origin = (
+            endpoint.scheme.lower(), (endpoint.hostname or "").lower(),
+            endpoint.port or (443 if endpoint.scheme.lower() == "https" else 80),
+            endpoint.path.rstrip("/"),
+        )
+    except ValueError:
+        origin = ("", "", 0, "")
+
+    def serializable(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {
+                key: serializable(child) for key, child in value.items()
+                if str(key).casefold() not in {
+                    "api_key", "access_token", "key", "secret", "headers", "password",
+                }
+            }
+        if isinstance(value, (list, tuple)):
+            return [serializable(item) for item in value]
+        return value
+
+    binding = {
+        "provider": config.provider_id or config.provider_name,
+        "origin": origin,
+        "api_type": config.provider_api_type,
+        "record": config.model_record_id,
+        "upstream_model": config.model_id,
+        "profile_shape": serializable(scope_profile),
+    }
+    payload = json.dumps(binding, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+    scope_profile[PROVIDER_ROUTE_SCOPE_KEY] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return scope_profile
+
+
 class CoreHttpLLMClient:
-    # user:“接口完善与文档更新”+(SDK可以在派发前核实该客户端确实接通扩展字段与HTTP接收边界)。
+    # 说明：(SDK可以在派发前核实该客户端确实接通扩展字段与HTTP接收边界)。
     supports_request_extensions = True
     def __init__(
         self,
@@ -249,7 +318,7 @@ class CoreHttpLLMClient:
         temperature: float,
     ) -> None:
         self.config = config
-        self.adapter_profile = adapter_profile
+        self.adapter_profile = _scoped_provider_profile(config, adapter_profile)
         self.thinking_enabled = bool(thinking_enabled) and bool(config.thinking_supported)
         self.thinking_budget = thinking_budget
         self.reasoning_effort = reasoning_effort
@@ -268,12 +337,12 @@ class CoreHttpLLMClient:
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         prepared = self._request_with_defaults(request)
-        assembled = self._assemble_request(prepared, stream=False)
-        # user:“宿主能力补齐和接口完善与文档更新”+(扩展读取最终序列化base body，接收必须发生在HTTP2xx响应头后、响应体解析前)。
+        assembled = await self._assemble_for_wire(prepared, stream=False)
+        # 说明：(扩展读取最终序列化base body，接收必须发生在HTTP2xx响应头后、响应体解析前)。
         extensions = await prepare_current(assembled["payload"], prepared.metadata)
         if extensions is not None:
             assembled["payload"].update(extensions.fields_for_wire())
-        endpoint = f"{self.config.base_url.rstrip('/')}{assembled['endpoint']}"
+        endpoint = self._request_url(assembled["endpoint"])
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(360.0, connect=30.0),
             **httpx_client_kwargs(endpoint),
@@ -287,6 +356,7 @@ class CoreHttpLLMClient:
                 await response.aread()
         if response.status_code >= 400:
             raise self._provider_error(response.status_code, response.text[:300], response)
+        await self._notify_request_sent(prepared)
         normalized = self._normalize_response(response.json(), model=prepared.model)
         result = LLMResponse(
             content=str(normalized.get("content") or ""),
@@ -303,13 +373,13 @@ class CoreHttpLLMClient:
 
     async def stream(self, request: LLMRequest):
         prepared = self._request_with_defaults(request)
-        assembled = self._assemble_request(prepared, stream=True)
+        assembled = await self._assemble_for_wire(prepared, stream=True)
         extensions = await prepare_current(assembled["payload"], prepared.metadata)
         if extensions is not None:
             assembled["payload"].update(extensions.fields_for_wire())
         provider_state: Any = None
         protocol = self._protocol()
-        endpoint = f"{self.config.base_url.rstrip('/')}{assembled['endpoint']}"
+        endpoint = self._request_url(assembled["endpoint"])
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(360.0, connect=30.0),
             **httpx_client_kwargs(endpoint),
@@ -328,10 +398,15 @@ class CoreHttpLLMClient:
                         text.decode("utf-8", errors="replace")[:300],
                         response,
                     )
+                # 说明：(2xx 响应头已到，
+                # 请求体确实发出并被供应商接收；从这里到第一条 SSE 数据之间
+                # 才是供应商自己的首字延迟)。
+                await self._notify_request_sent(prepared)
                 route = {**self._cache_diagnostic_route(), "forensic_record_id": record_id(response)}
                 terminal_event = None
                 last_usage = None
                 recorded = False
+                gemini_tool_index = 0
 
                 def flush_usage() -> None:
                     # One ledger row per model call: record on the terminal
@@ -374,8 +449,11 @@ class CoreHttpLLMClient:
                         protocol=protocol,
                         model=prepared.model,
                     )
-                    event = self._normalize_stream_event(chunk)
-                    if event is not None:
+                    # 一个 chunk 可以同时带思考、正文和工具增量：逐个交出，不能只取一个。
+                    stream_closed = False
+                    for event in self._normalize_stream_events(chunk, gemini_tool_index=gemini_tool_index):
+                        if protocol in {"gemini", "gemini-generative-language"} and event.kind == "tool_call_delta":
+                            gemini_tool_index += len(event.metadata["tool_calls_delta"])
                         if event.usage is not None:
                             last_usage = event.usage
                         metadata = dict(event.metadata) if isinstance(event.metadata, dict) else {}
@@ -390,9 +468,11 @@ class CoreHttpLLMClient:
                             terminal_event = event
                             await drain_recording(response)
                             flush_usage()
+                            stream_closed = True
                             break
-                        else:
-                            yield event
+                        yield event
+                    if stream_closed:
+                        break
                 flush_usage()
                 if terminal_event is not None:
                     yield terminal_event
@@ -469,6 +549,25 @@ class CoreHttpLLMClient:
             return build_profiled_responses_request(request, self.adapter_profile, **kwargs)
         return build_profiled_openai_request(request, self.adapter_profile, **kwargs)
 
+    async def _assemble_for_wire(self, request: LLMRequest, *, stream: bool) -> dict[str, Any]:
+        # 说明：(仅在 Go Flash 的发送副本处理历史图片，不改会话、地址或其他模型。)
+        assembled = self._assemble_request(request, stream=stream)
+        payload = assembled["payload"]
+        if (
+            self.config.base_url.rstrip("/") == _OPENCODE_GO_BASE_URL
+            and self._protocol() == "openai-chat-completions"
+            and str(payload.get("model", "")).strip().casefold() == "deepseek-v4.1-flash"
+        ):
+            messages = payload.get("messages")
+            if isinstance(messages, list) and any(
+                isinstance(item, dict) and isinstance(item.get("content"), list)
+                for item in messages
+            ):
+                from lamtools_core.llm.opencode_go_images import normalize_opencode_go_images
+
+                await asyncio.to_thread(normalize_opencode_go_images, messages)
+        return assembled
+
     def _normalize_response(self, response: dict[str, Any], *, model: str = "") -> dict[str, Any]:
         protocol = self._protocol()
         if protocol == "anthropic-messages":
@@ -479,15 +578,27 @@ class CoreHttpLLMClient:
             return normalize_responses_response_with_profile(response, self.adapter_profile, model=model)
         return normalize_response_with_profile(response, self.adapter_profile, model=model)
 
-    def _normalize_stream_event(self, chunk: dict[str, Any]) -> LLMStreamEvent | None:
+    def _normalize_stream_events(self, chunk: dict[str, Any], *, gemini_tool_index: int = 0) -> list[LLMStreamEvent]:
+        """Normalize one wire chunk into every event it carries.
+
+        说明：(OpenAI 兼容网关会把思考尾部与第一段正文、
+        或把整段旁白与 tool_call 合并进同一个 chunk；只要每块只交出一个事件，同一块里的
+        正文就会被丢掉。这里一律交出整块的全部事件，其他协议仍是一块一个事件)。
+        """
         protocol = self._protocol()
         if protocol == "anthropic-messages":
-            return _normalize_anthropic_stream_event(chunk, self.adapter_profile)
+            event = _normalize_anthropic_stream_event(chunk, self.adapter_profile)
+            return [event] if event is not None else []
         if protocol in {"gemini", "gemini-generative-language"}:
-            return normalize_gemini_stream_event(chunk, self.adapter_profile)
+            return normalize_gemini_stream_events(chunk, self.adapter_profile, tool_index_start=gemini_tool_index)
         if protocol in {"openai-responses", "responses"}:
-            return normalize_responses_stream_event(chunk, self.adapter_profile)
-        return normalize_stream_chunk_with_profile(chunk, self.adapter_profile)
+            event = normalize_responses_stream_event(chunk, self.adapter_profile)
+            return [event] if event is not None else []
+        return normalize_stream_chunk_events_with_profile(chunk, self.adapter_profile)
+
+    def _normalize_stream_event(self, chunk: dict[str, Any]) -> LLMStreamEvent | None:
+        events = self._normalize_stream_events(chunk)
+        return events[0] if events else None
 
     def _request_with_defaults(self, request: LLMRequest) -> LLMRequest:
         return LLMRequest(
@@ -502,29 +613,68 @@ class CoreHttpLLMClient:
             response_format=request.response_format,
             timeout=request.timeout,
             metadata=dict(request.metadata),
+            # The sent-notification belongs to the caller's bookkeeping, not to
+            # the wire payload; carry it across the defaults rewrite.
+            on_request_sent=request.on_request_sent,
         )
+
+    @staticmethod
+    async def _notify_request_sent(request: LLMRequest) -> None:
+        """Call the kernel's "request accepted by the provider" hook once.
+
+        Hook failures are observational only: a broken progress callback must
+        never fail or retry an otherwise healthy model call.
+        """
+        callback = request.on_request_sent
+        if callback is None:
+            return
+        try:
+            result = callback()
+            if inspect.isawaitable(result):
+                await result
+        except Exception:  # noqa: BLE001 — progress notification is best effort
+            _logger.warning("model request-sent hook failed", exc_info=True)
+
+    # 说明：(使用已解析的模型协议选择 OpenCode 推理路径与鉴权。)
+    def _uses_opencode_inference_api(self) -> bool:
+        return self.config.base_url.rstrip("/") in {
+            "https://opencode.ai/inference/v1",
+            _OPENCODE_GO_BASE_URL,
+        }
+
+    def _request_url(self, path: str) -> str:
+        base_url = self.config.base_url.rstrip("/")
+        if self._uses_opencode_inference_api():
+            service = {
+                "anthropic-messages": "/anthropic/v1",
+                "gemini": "/google",
+                "gemini-generative-language": "/google",
+            }.get(self._protocol(), "/openai/v1")
+            if service == "/anthropic/v1":
+                path = path.removeprefix("/anthropic").removeprefix("/v1/")
+                path = "/" + path.lstrip("/")
+            base_url = base_url.removesuffix("/v1") + service
+        elif (
+            self._protocol() in {"gemini", "gemini-generative-language"}
+            and path.startswith("/v1beta/models/")
+            and re.search(r"/v1(?:(?:alpha|beta)[0-9]*)?$", urlsplit(base_url).path)
+        ):
+            # Custom Gemini proxy roots may already contain their API version.
+            path = path.removeprefix("/v1beta")
+        return base_url + path
 
     def _auth_scheme(self) -> str:
         """Name the auth header shape used for this provider.
 
-        The mapping is protocol-driven (there is no per-provider ``auth``
-        override today): Anthropic-compatible endpoints take ``x-api-key``,
-        Gemini takes ``x-goog-api-key``, everything else takes a Bearer token.
+        OpenCode uses Bearer tokens across its API families. Direct Gemini
+        and Anthropic providers use their protocol's API key header.
         Surfacing the chosen scheme in an error makes a provider configured
         against the wrong protocol (a 401/403 whose body says "authentication
         failed") diagnosable instead of opaque.
         """
-        protocol = self._protocol()
-        auth = str(self.adapter_profile.get("auth") or protocol).strip().lower()
-        if protocol in {"gemini", "gemini-generative-language"} or auth in {
-            "gemini",
-            "google-api-key",
-            "x-goog-api-key",
-        }:
-            return "x-goog-api-key"
-        if auth in {"anthropic", "anthropic-messages", "x-api-key"}:
-            return "x-api-key"
-        return "Bearer"
+        if self._uses_opencode_inference_api():
+            return "Bearer"
+        return provider_auth_scheme(self._protocol(), self.adapter_profile.get("auth"))
 
     def _uses_opencode_session_header(self) -> bool:
         """OpenCode inference endpoints use a stable session for routing/cache affinity."""
@@ -540,20 +690,18 @@ class CoreHttpLLMClient:
     def _headers(self, request: LLMRequest | None = None) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
         protocol = self._protocol()
-        auth = str(self.adapter_profile.get("auth") or protocol).strip().lower()
-        if protocol in {"gemini", "gemini-generative-language"} or auth in {
-            "gemini",
-            "google-api-key",
-            "x-goog-api-key",
-        }:
-            headers["x-goog-api-key"] = self._validate_api_key()
-        elif auth in {"anthropic", "anthropic-messages", "x-api-key"}:
-            headers["x-api-key"] = self._validate_api_key()
-            headers["anthropic-version"] = str(self.adapter_profile.get("anthropic_version") or "2023-06-01")
-        else:
-            headers["Authorization"] = f"Bearer {self._validate_api_key()}"
-            if protocol == "anthropic-messages":
-                headers["anthropic-version"] = str(self.adapter_profile.get("anthropic_version") or "2023-06-01")
+        auth = self._auth_scheme()
+        headers.update(provider_auth_headers(
+            auth, self._validate_api_key(), protocol=protocol,
+            anthropic_version=str(self.adapter_profile.get("anthropic_version") or "2023-06-01"),
+        ))
+        if self.adapter_profile.get("transport") == "sap-responses":
+            group = str(self.adapter_profile.get("resource_group") or "")
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", group):
+                raise ValueError("SAP AI Resource Group is required")
+            headers["AI-Resource-Group"] = group
+        if protocol == "anthropic-messages" and self.adapter_profile.get("transport") == "vertex-anthropic":
+            headers.pop("anthropic-version", None)
         if self._uses_opencode_session_header():
             metadata = request.metadata if request is not None and isinstance(request.metadata, dict) else {}
             runtime_session_id = ""
@@ -562,7 +710,7 @@ class CoreHttpLLMClient:
                 if isinstance(value, str) and value.strip():
                     runtime_session_id = value.strip()
                     break
-            # user:“子代理和主代理用一个 id”+(OpenCode 按会话做路由与提示词缓存亲和；
+            # 说明：(OpenCode 按会话做路由与提示词缓存亲和；
             # 子会话沿用父会话 id，避免主/子代理被分到不同缓存桶。)
             session_id = provider_session_affinity(runtime_session_id, metadata)
             if not session_id:

@@ -1,4 +1,4 @@
-"""user:“宿主能力补齐和接口完善与文档更新”+(受管命令贡献复用原 command.catalog/execute，回调随启动代撤回与排空)。"""
+"""说明：(受管命令贡献复用原 command.catalog/execute，回调随启动代撤回与排空)。"""
 
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ class CommandExtensionsHost:
                 result = entry.handler(CommandInvocation(name, session_id, arguments, work_root))
                 result = await result if inspect.isawaitable(result) else result
             except Exception as error:
-                # user:“接口完善”+(普通处理器异常应通过原命令错误通道结算，取消仍传播并释放租约)。
+                # 说明：(普通处理器异常应通过原命令错误通道结算，取消仍传播并释放租约)。
                 raise RuntimeError(f"Plugin command '{name}' failed: {error}") from error
             if not isinstance(result, CommandResult):
                 raise TypeError("command handler must return CommandResult")

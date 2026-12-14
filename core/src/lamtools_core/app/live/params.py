@@ -1,7 +1,7 @@
 """Live-operation parameter validation, actor keys and activity predicates."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 from typing import Any
 from lamtools_core.composer_commands import normalize_command_name
@@ -11,6 +11,7 @@ from .context import CoreLiveContext
 SERIALIZED_SESSION_OPERATIONS = frozenset({
     "thread.start",
     "turn.start",
+    "turn.replace",  # 说明：(编辑与正常发送使用同一会话锁)。
     "turn.resume",
     "turn.pause",
     "turn.cancel",

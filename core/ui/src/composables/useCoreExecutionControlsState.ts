@@ -20,6 +20,7 @@ import {
   type CoreThinkingPayload,
   normalizeCorePermissionPreset,
 } from '@/composer/execution.ts'
+import { isHiddenCoreRunMode, normalizeCoreRunMode } from '@/composer/runMode.ts'
 
 export interface CoreExecutionControlsStorage {
   getItem(key: string): string | null
@@ -50,7 +51,7 @@ export interface CoreExecutionControlsStateLabels {
 /**
  * The Composer's per-session "input parameter group".
  *
- * user:“输入框的信息作为‘输入参数组’按会话持久化保存包括模式权限模型思考”
+ * 说明：
  * +(整组一起读写，避免模型、权限、模式各走一条保存路径而互相覆盖)。
  */
 export interface CoreComposerControls {
@@ -136,7 +137,7 @@ export function useCoreExecutionControlsState<
     storageKeys.shallowThinking,
     options.initial?.shallowThinkingEnabled === true,
   ))
-  const activeMode = ref(options.initial?.activeMode || 'execute')
+  const activeMode = ref(normalizeCoreRunMode(options.initial?.activeMode))
   const permissionPreset = ref<CorePermissionPreset>(normalizeCorePermissionPreset(options.initial?.permissionPreset))
   const activeModel = computed(() => {
     const configuredDefault = options.defaultModel.value
@@ -213,7 +214,7 @@ export function useCoreExecutionControlsState<
     writeStoredModelId(options.storage, storageKeys.modelId, modelId)
   })
 
-  // user:“每个会话各自记各自的”+(任何一项变化都把整组交给宿主保存；自动降档
+  // 说明：(任何一项变化都把整组交给宿主保存；自动降档
   // 也算一次真实变化，必须落库，否则下次切回会话会又变回不支持的档位)。
   let restoringControls = false
 
@@ -271,8 +272,9 @@ export function useCoreExecutionControlsState<
   }
 
   function selectMode(mode: string): void {
-    activeMode.value = mode
-    try { options.storage?.setItem(storageKeys.activeMode, mode) } catch { /* noop */ }
+    activeMode.value = normalizeCoreRunMode(mode)
+    // 存的永远是界面认识的那个模式：旧名字与隐藏模式都不会被写回本地存储。
+    try { options.storage?.setItem(storageKeys.activeMode, activeMode.value) } catch { /* noop */ }
   }
 
   function selectShallowThinking(enabled: boolean): void {
@@ -311,8 +313,12 @@ export function useCoreExecutionControlsState<
       shallowThinkingEnabled.value = next.shallowThinkingEnabled
     }
     if (typeof next.activeMode === 'string' && next.activeMode) {
-      activeMode.value = next.activeMode
-      try { options.storage?.setItem(storageKeys.activeMode, next.activeMode) } catch { /* noop */ }
+      // 说明：(旧会话存档里写的
+      // 是 auto，这里统一按工作显示；会话存档本身的改写在宿主的 restoreSessionComposer，
+      // 本函数只负责本地这一格不再留 auto)。
+      const mode = normalizeCoreRunMode(next.activeMode)
+      activeMode.value = mode
+      try { options.storage?.setItem(storageKeys.activeMode, mode) } catch { /* noop */ }
     }
     if (next.permissionPreset) {
       permissionPreset.value = normalizeCorePermissionPreset(next.permissionPreset)
@@ -321,9 +327,14 @@ export function useCoreExecutionControlsState<
   }
 
   // Restore persisted activeMode on mount
+  // 说明：(本地也写回一次：
+  // 否则下次启动又读到 auto，界面显示工作、存的却还是智能，永远对不上)。
   try {
     const stored = options.storage?.getItem(storageKeys.activeMode)
-    if (stored) activeMode.value = stored
+    if (stored) {
+      activeMode.value = normalizeCoreRunMode(stored)
+      if (isHiddenCoreRunMode(stored)) options.storage?.setItem(storageKeys.activeMode, activeMode.value)
+    }
   } catch { /* noop */ }
 
   return {

@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(Office字节用真实LibreOffice和原Windows Job转换，退出后回收临时文件)。"""
+"""说明：(Office字节用真实LibreOffice和原Windows Job转换，退出后回收临时文件)。"""
 import io
 import math
 import tempfile
@@ -21,7 +21,7 @@ class PluginOfficeAPI:
         self._active = 0
 
     def _executable(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(使用既有office-renderer的LibreOffice命令及标准安装位置，不启动用户Office实例)。
+        # 说明：(使用既有office-renderer的LibreOffice命令及标准安装位置，不启动用户Office实例)。
         for command in (r"C:\Program Files\LibreOffice\program\soffice.com",
                         r"C:\Program Files (x86)\LibreOffice\program\soffice.com", "soffice.com", "soffice", "libreoffice"):
             try:

@@ -144,7 +144,7 @@ class PluginSecretStore:
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).resolve()
         self.path = self.root / "secrets.json"
-        # user:“宿主能力补齐和接口完善与文档更新”+(磁盘是唯一状态权威；实例不缓存凭据副本，坏文件只在实际操作时明确拒绝)。
+        # 说明：(磁盘是唯一状态权威；实例不缓存凭据副本，坏文件只在实际操作时明确拒绝)。
         self._lock = _transaction_lock
 
     def view(self, plugin: str) -> "PluginSecrets":
@@ -157,7 +157,7 @@ class PluginSecretStore:
 
     @contextmanager
     def _locked(self):
-        # user:“接口完善”+(同一文件的读—改—替换由线程和进程锁串行化，不让旧实例覆盖其他实例新写入的凭据)。
+        # 说明：(同一文件的读—改—替换由线程和进程锁串行化，不让旧实例覆盖其他实例新写入的凭据)。
         with self._lock:
             try:
                 self.root.mkdir(parents=True, exist_ok=True)
@@ -292,7 +292,7 @@ class PluginSecretStore:
                 self._save(data)
 
     def compare_exchange(self, plugin: str, key: str, expected: str | None, value: str | None) -> bool:
-        # user:“复用现有宿主权威”+(账户令牌更新/拒绝必须在原跨进程凭据锁内比较并提交，不能删除另一次登录)。
+        # 说明：(账户令牌更新/拒绝必须在原跨进程凭据锁内比较并提交，不能删除另一次登录)。
         with self._locked():
             data = self._load()
             bucket = self._plugin_bucket(data, plugin)

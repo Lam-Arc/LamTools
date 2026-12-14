@@ -21,6 +21,7 @@ const RENDERABLE_ITEM_TYPES = new Set([
   'commandExecution',
   'fileChange',
   'serverRequest',
+  'questionGroup',
   'plan',
   'error',
   'webSearch',
@@ -189,7 +190,7 @@ export function selectTurnControl(state: CoreAppSnapshot): CoreTurnControl {
   }
 }
 
-// user:“排队项可拖拽上下移动重新排序”+(position 是重排序写入的第一排序键；没有
+// 说明：(position 是重排序写入的第一排序键；没有
 //   position 的条目（重排序后才入队/旧数据）按事件序 seq 垫底，与服务器分发同序)。
 export function coreQueueOrderKey(item: CoreAppQueueItem): [number, number, string] {
   const position = item.position
@@ -529,7 +530,7 @@ function maybeAppendInitialAssistantWaiting(state: CoreAppSnapshot, messages: Co
     turnId ? state.turns?.[turnId] : undefined,
     turnId ? state.core?.turns?.[turnId] : undefined,
   )
-  // user:“这个会话已经跑了很久了，不可能没有上下文”
+  // 说明：
   // +(恢复中的等待消息也必须携带该回合已有的测量，不以助手正文是否到达决定有无上下文)。
   const coreTurn = turnId ? state.core?.turns?.[turnId] : undefined
   const providerUsage = coreTurn && isRecord(coreTurn.usage) ? coreTurn.usage : null
@@ -687,6 +688,27 @@ function mergedItemOrder(state: CoreAppSnapshot): string[] {
     }
   }
 
+  // 说明：
+  // +(缺乏外层开场行的历史回合若早于首个 outerTurn，过去会被跳出 continuationsByOuterTurn
+  //   并在末尾兜底循环里甩到最新消息之后；改为优先按 seq 锚点归入正确时间位置，无 seq 时亦留在前方而非结尾)
+  const minSeqForTurn = (turnId: string): number | null => {
+    const group = turnItems.get(turnId)
+    if (!group) return null
+    let best = Number.POSITIVE_INFINITY
+    for (const id of group.outer) {
+      const s = Number((outerItems[id] as { seq?: unknown } | undefined)?.seq)
+      if (Number.isFinite(s) && s < best) best = s
+    }
+    for (const id of group.core) {
+      const s = Number((coreItems[id] as { seq?: unknown } | undefined)?.seq)
+      if (Number.isFinite(s) && s < best) best = s
+    }
+    return Number.isFinite(best) ? best : null
+  }
+  const outerTurnSeqs = outerTurnOrder.map(turnId => ({ turnId, seq: minSeqForTurn(turnId) }))
+  const hasAllOuterSeqs = outerTurnSeqs.length > 0 && outerTurnSeqs.every(entry => entry.seq !== null)
+
+  const leadingCoreTurns: string[] = []
   const continuationsByOuterTurn = new Map<string, string[]>()
   let precedingOuterTurn = ''
   for (const turnId of coreTurnOrder) {
@@ -694,7 +716,27 @@ function mergedItemOrder(state: CoreAppSnapshot): string[] {
       precedingOuterTurn = turnId
       continue
     }
-    if (!precedingOuterTurn) continue
+    const coreSeq = hasAllOuterSeqs ? minSeqForTurn(turnId) : null
+    if (coreSeq !== null) {
+      let anchorTurn = ''
+      for (const outerEntry of outerTurnSeqs) {
+        if ((outerEntry.seq as number) <= coreSeq) {
+          anchorTurn = outerEntry.turnId
+        }
+      }
+      if (!anchorTurn) {
+        leadingCoreTurns.push(turnId)
+      } else {
+        const continuations = continuationsByOuterTurn.get(anchorTurn) ?? []
+        continuations.push(turnId)
+        continuationsByOuterTurn.set(anchorTurn, continuations)
+      }
+      continue
+    }
+    if (!precedingOuterTurn) {
+      leadingCoreTurns.push(turnId)
+      continue
+    }
     const continuations = continuationsByOuterTurn.get(precedingOuterTurn) ?? []
     continuations.push(turnId)
     continuationsByOuterTurn.set(precedingOuterTurn, continuations)
@@ -702,6 +744,11 @@ function mergedItemOrder(state: CoreAppSnapshot): string[] {
 
   for (const itemId of [...looseOuter, ...looseCore]) {
     pushOnce(order, seen, itemId)
+  }
+  for (const turnId of leadingCoreTurns) {
+    for (const itemId of turnItems.get(turnId)?.core ?? []) {
+      pushOnce(order, seen, itemId)
+    }
   }
   for (const turnId of outerTurnOrder) {
     const group = turnItems.get(turnId)

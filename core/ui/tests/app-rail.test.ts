@@ -27,6 +27,8 @@ describe('AppRail', () => {
 
     const entries = wrapper.findAll('[data-rail-entry]')
     expect(entries.map(entry => entry.attributes('data-rail-entry'))).toEqual([
+      // 说明：(竖栏只剩对话与整版界面，调用台已并入设置)。
+      // 说明：(两者不再占用竖栏位，顺序只剩整版分区与远程连接)。
       'chat', 'arrange', 'library', 'plugins', 'settings', 'account',
     ])
     // 仅图标：按钮内没有可见文字，靠 aria-label/title 说明。
@@ -40,6 +42,15 @@ describe('AppRail', () => {
 
     await wrapper.get('[data-rail-entry="arrange"]').trigger('click')
     expect(wrapper.emitted('open')?.[0]).toEqual(['arrange'])
+  })
+
+  // 说明：
+  // (两者不再有竖栏按钮；浏览器仍有标签抽屉与 Ctrl+Shift+B，悬浮浏览器仍在分屏抽屉里)。
+  it('no longer spends rail slots on the browser entries', () => {
+    const wrapper = mount(AppRail, { props: { active: 'chat' } })
+
+    expect(wrapper.find('[data-rail-entry="browser"]').exists()).toBe(false)
+    expect(wrapper.find('[data-rail-entry="browser-float"]').exists()).toBe(false)
   })
 
   it('keeps the account entry at the bottom after a spacer', async () => {
@@ -101,7 +112,7 @@ describe('AppRail', () => {
     expect(downloading.get('[data-rail-update]').attributes('data-rail-update-state')).toBe('busy')
   })
 
-  // user:“左竖栏多余的插件提供的按钮折叠进一个···，悬浮时再右侧弹一个透明抽屉”
+  // 说明：
   // +“一个都不常驻”+(插件导航按钮全部收进“更多”，竖栏不再逐个占用图标位；
   // 抽屉默认不出现在 DOM 里，避免空占位挡住左侧会话栏。)
   it('folds every plugin navigation page into a more entry', () => {

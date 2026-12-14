@@ -1,4 +1,4 @@
-// user:“实现这个插件，也正好实验我们的新插件架构”+(同一配置脚本加载中可被多个面板等待；卸载时释放自绘资源)。
+// 说明：(同一配置脚本加载中可被多个面板等待；卸载时释放自绘资源)。
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import PluginConfigPanel from '../src/components/PluginConfigPanel.vue'

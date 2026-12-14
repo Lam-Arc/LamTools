@@ -1,4 +1,4 @@
-// user:“插件窗口的所有东西都被渲染成了文本，它自己的样式好像全部都丢了”+(动态样式借用当前文档的 CSP nonce)。
+// 说明：(动态样式借用当前文档的 CSP nonce)。
 export function attachPluginStyle(root: HTMLElement, css: string, owner: string): () => void {
   const document = root.ownerDocument
   const style = document.createElement('style')
@@ -8,7 +8,7 @@ export function attachPluginStyle(root: HTMLElement, css: string, owner: string)
   style.dataset.pluginStyle = owner
   style.textContent = css
   document.head.append(style)
-  // user:“如图，我不清楚这是不是你写出来的界面的设计的样子”+(没有可借用 nonce 或动态样式被策略拦截时，改用同页创建的本地样式资源)。
+  // 说明：(没有可借用 nonce 或动态样式被策略拦截时，改用同页创建的本地样式资源)。
   if (!style.sheet) {
     style.remove()
     const view = document.defaultView

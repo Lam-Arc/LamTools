@@ -1,4 +1,4 @@
-"""user:“该重建就重建”+(代码可回滚替换，数据保存在独立稳定目录，兼容 data/ 路径)。"""
+"""说明：(代码可回滚替换，数据保存在独立稳定目录，兼容 data/ 路径)。"""
 from __future__ import annotations
 
 import os
@@ -97,7 +97,7 @@ class CodeTransaction:
         remove_tree(self.work)
 
     def _journal(self):
-        # user:“该重建就重建”+(崩溃时保留完整账本，不能截断唯一恢复记录)。
+        # 说明：(崩溃时保留完整账本，不能截断唯一恢复记录)。
         path = self.work / "transaction.json"
         temporary = self.work / "transaction.tmp"
         with temporary.open("w", encoding="utf-8") as handle:
@@ -109,7 +109,7 @@ class CodeTransaction:
     def commit(self) -> None:
         self.record["committed"] = True
         self._journal()
-        # user:“该重建就重建”+(提交成功后旧目录占用只延后清理，不能回滚新版本)。
+        # 说明：(提交成功后旧目录占用只延后清理，不能回滚新版本)。
         try:
             for child in self.work.iterdir():
                 if child.is_dir():
@@ -120,7 +120,7 @@ class CodeTransaction:
 
 
 def recover_transactions(root):
-    # user:“该重建就重建”+(只恢复已退出进程的有账本事务，绝不盲删备份)。
+    # 说明：(只恢复已退出进程的有账本事务，绝不盲删备份)。
     for work in root.glob(".plugin-txn-*"):
         journal = work / "transaction.json"
         if not journal.is_file():
@@ -130,7 +130,7 @@ def recover_transactions(root):
         if record.get("format") != 1 or not name or Path(name).name != name or name in {".", ".."}:
             raise ValueError(f"invalid plugin recovery journal: {journal}")
         if record.get("committed"):
-            # user:“该重建就重建”+(旧文件仍被占用时不得阻塞已提交版本启动)。
+            # 说明：(旧文件仍被占用时不得阻塞已提交版本启动)。
             try:
                 for child in work.iterdir():
                     if child.is_dir():

@@ -1,4 +1,4 @@
-/* user:“还有大文件拆分，以及你的分类是否覆盖了所有样式”+(由 core-settings.css 按区块拆出：模型与供应商双栏工作区；
+/* 说明：(由 core-settings.css 按区块拆出：模型与供应商双栏工作区；
    各分片按原文件顺序挂到 CoreSettings.vue 的多个 <style scoped src>，层叠顺序与拆分前一致)。 */
 /* ── 模型与供应商：双栏工作区 ── */
 .models-panel {
@@ -1124,7 +1124,7 @@
   }
 }
 
-/* user:“重新设计模型与供应商界面”+(目录要铺开：宽屏用满主卡，底部仍保留设置页的滚动余量。) */
+/* 说明：(目录要铺开：宽屏用满主卡，底部仍保留设置页的滚动余量。) */
 :deep(.settings-main--models .settings-content) {
   width: min(1360px, 100%);
   max-width: min(1360px, 100%);

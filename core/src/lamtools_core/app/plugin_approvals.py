@@ -1,4 +1,4 @@
-"""user:“继续，把 2 阶段都做完”+(审批请求与决定写入原会话事件库，迟到或失效回答不得转成批准)。"""
+"""说明：(审批请求与决定写入原会话事件库，迟到或失效回答不得转成批准)。"""
 import asyncio
 import math
 import uuid
@@ -102,7 +102,7 @@ class PluginApprovalService:
             async def decided(db):
                 actual = outcome
                 state = self._sessions._state(context, session_id, await context.persistence.load_metadata(db, session_id))
-                # user:“完成真实接口、参数/错误、作用域、取消/清理”+(决定落盘前复核原宿主；迟到允许不能跨越宿主关闭/替换，原数据库仍负责取消审计收尾)。
+                # 说明：(决定落盘前复核原宿主；迟到允许不能跨越宿主关闭/替换，原数据库仍负责取消审计收尾)。
                 try:
                     host_current = getattr(self._sessions._context(), "host", None) is original_host
                 except SessionError:

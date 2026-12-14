@@ -1,4 +1,4 @@
-"""user:“第二阶段结束后 就继续开展第三阶段”+(变化流复用原FileWatch轮询；有界合并通知，不等待消费者拉取才释放资源)。"""
+"""说明：(变化流复用原FileWatch轮询；有界合并通知，不等待消费者拉取才释放资源)。"""
 import asyncio
 import hashlib
 from pathlib import Path
@@ -73,7 +73,7 @@ class WorkspaceFileChanges:
             if error.code != "fs/not-found":
                 raise
             change = {"absolute_path": self._path, "absent": True}
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(只保留最新失效通知，慢消费者不能累积无界队列；ready单独持有保证先发)。
+        # 说明：(只保留最新失效通知，慢消费者不能累积无界队列；ready单独持有保证先发)。
         self._latest = {"kind": "change", "change": change}
         self._available.set()
 
@@ -86,7 +86,7 @@ class WorkspaceFileChanges:
             elif not task.cancelled() and task.exception() is not None and self._error is None:
                 self._error = FilesystemError("fs/watch-failed", "Original watcher failed")
         if self._guard_task is not None and not self._guard_task.done():
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(监听结束后仍登记守卫，直到取消清理真实退出)。
+            # 说明：(监听结束后仍登记守卫，直到取消清理真实退出)。
             if not self._guard_task.cancelling():
                 self._guard_task.cancel()
             self._guard_task.add_done_callback(lambda _: self._state["streams"].discard(self))
@@ -96,7 +96,7 @@ class WorkspaceFileChanges:
         self._available.set()
 
     async def _validate_session(self):
-        # user:“复用原宿主权威”+(持续核对会话可见性与执行目录，旧目录失去准入后不发布或继续监听)。
+        # 说明：(持续核对会话可见性与执行目录，旧目录失去准入后不发布或继续监听)。
         if self._api._context._registration_scope is not self._api._scope or Path(self._api._context.work_root).resolve() != self._api._project:
             raise WorkspaceFileError("workspace-file/host-changed", "Original project binding changed")
         current = await self._api._filesystem(self._session_id, ".")
@@ -166,7 +166,7 @@ class WorkspaceFileChanges:
                 finally:
                     self._state["streams"].discard(self)
             self._close_task = asyncio.create_task(close(), name="workspace-file-changes-close")
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(关闭不依赖消费方pull，重复取消调用者仍等待原watch真实退出)。
+        # 说明：(关闭不依赖消费方pull，重复取消调用者仍等待原watch真实退出)。
         async def join():
             await asyncio.shield(self._close_task)
         await finish_on_cancel(join(), name="workspace-file-changes-join")

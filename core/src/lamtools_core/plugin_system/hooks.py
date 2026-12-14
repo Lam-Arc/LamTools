@@ -1,6 +1,6 @@
 """Hook declarations, trust ledger and the unified hook registry.
 
-user:“钩子每轮重新加载”+用户/项目钩子文件与 v2 插件钩子声明汇成一张表，
+说明：用户/项目钩子文件与 v2 插件钩子声明汇成一张表，
 信任判定只认哈希；坏文件跳过不连坐。
 """
 

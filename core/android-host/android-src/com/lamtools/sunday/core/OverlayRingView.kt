@@ -36,7 +36,7 @@ data class OverlayRingConfig(
   val sectors: List<OverlaySector>,
 )
 
-// user:“读不到或解析失败就用内置默认值（提问/注意/记录/对话/切换会话），并且不要崩”+
+// 说明：
 // (所以默认值写在这里：没有桌面配置的手机也必须能开环)。
 private val DEFAULT_SECTORS = listOf(
   OverlaySector("question", "提问", "?", "question", "#6AA8FF", "？"),
@@ -51,8 +51,7 @@ private val DEFAULT_CONFIG = OverlayRingConfig(112f, 14f, DEFAULT_SECTORS)
 /**
  * 读桌宠配置里的 `ping` 段。
  *
- * user:“配置来源：读 <filesDir>/runtime/userdata/.lam/pet/config.json 的 ping 段
- * （radius、ringWidth、sectors 的 id/label/icon/color/kind/enabled/group）”+
+ * 说明：
  * (手机端只读根环：没有 group 的启用项；子环项在这一版不画，选了会明说暂不支持)。
  */
 fun readOverlayRingConfig(context: Context): OverlayRingConfig {
@@ -98,7 +97,7 @@ fun readOverlayRingConfig(context: Context): OverlayRingConfig {
 /**
  * 全屏透明的操作层：长按浮出环、移动高亮、松手执行。
  *
- * user:“长按判定 450ms 且移动小于 12dp。长按点在屏幕任意位置都可以，环以该点为圆心弹出”+
+ * 说明：
  * (所以这个 View 同时负责手势与绘制：多开一个窗口就会多一层抢触摸的风险)。
  *
  * 几何与桌面完全一致，直接照 `core/ui/src/pet/ping/ringModel.ts` 的 `sectorIndexAt`：

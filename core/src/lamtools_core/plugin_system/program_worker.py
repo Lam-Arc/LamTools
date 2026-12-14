@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(程序在独立受管Python进程执行，结果走有限JSON；不是隔离沙箱)。"""
+"""说明：(程序在独立受管Python进程执行，结果走有限JSON；不是隔离沙箱)。"""
 import asyncio
 import base64
 import inspect

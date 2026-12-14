@@ -114,6 +114,26 @@ export function normalizeArtifact(value: unknown): ProjectArtifact | null {
   }
 }
 
+// 说明：(资料库和成果面板取齐所有页，切换项目时停止继续读旧项目)。
+export async function fetchArtifactRows(
+  requestRpc: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>,
+  scope: Record<string, unknown>,
+  isCurrent: () => boolean,
+): Promise<unknown[]> {
+  const rows: unknown[] = []
+  const seen = new Set<string>()
+  let cursor = ''
+  while (isCurrent()) {
+    const page = await requestRpc('artifact.list', cursor ? { ...scope, cursor } : scope)
+    rows.push(...extractArtifactRows(page))
+    if (typeof page.next_cursor !== 'string' || !page.next_cursor) return rows
+    cursor = page.next_cursor
+    if (seen.has(cursor)) throw new Error('Artifact list cursor did not advance')
+    seen.add(cursor)
+  }
+  return rows
+}
+
 export function extractArtifactRows(result: Record<string, unknown>): unknown[] {
   if (Array.isArray(result.artifacts)) return result.artifacts
   if (Array.isArray(result.items)) return result.items
@@ -213,14 +233,23 @@ export function mediaGroup(item: ProjectArtifact): 'image' | 'document' | 'sprea
 
 
 /** 成果内容的取字节地址：永远读当前那一份（工作区文件或上传原件）。 */
-export function artifactHttpPath(projectId: string, artifact: ProjectArtifact): string {
+export function artifactHttpPath(
+  projectId: string,
+  artifact: ProjectArtifact,
+  options: { thumb?: boolean } = {},
+): string {
   const reference = artifact.path || artifact.uri || ''
   if (artifact.artifact_id) {
     const query = new URLSearchParams()
     if (reference) query.set('path', reference)
+    // 说明：(卡片墙只要一枚封面：让服务端压好再回，
+    // 原图/原视频不再整份搬进渲染进程)。
+    if (options.thumb) query.set('thumb', '1')
     const suffix = query.toString() ? `?${query.toString()}` : ''
     return `/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifact.artifact_id)}/file${suffix}`
   }
+  // 兜底地址没有缩略图变体：取封面时宁可放弃，也不拉整份内容。
+  if (options.thumb) return ''
   if (reference.startsWith('attachment://')) {
     return `/attachments/${encodeURIComponent(reference.slice('attachment://'.length))}/download`
   }
@@ -352,7 +381,7 @@ export function shouldListTurnArtifact(
   artifact: Pick<ProjectArtifact, 'kind' | 'path' | 'uri'> & { artifact_id?: string; metadata?: Record<string, unknown> },
   options: TurnArtifactSelectionOptions,
 ): boolean {
-  // user:“这一轮被操作进libary的文件、变更的memory”+(后端已核验的成果不再被前端旧筛选丢弃)。
+  // 说明：(后端已核验的成果不再被前端旧筛选丢弃)。
   if (String(artifact.kind || '') === 'memory' || String(artifact.kind || '') === 'link' || artifact.artifact_id) return true
   if (String(artifact.kind || '') === 'image') return true
   const reference = artifactListingReference(artifact)

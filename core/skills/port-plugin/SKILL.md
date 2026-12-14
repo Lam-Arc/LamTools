@@ -9,7 +9,7 @@ metadata:
 
 Goal: deliver a working LamTools plugin by reusing the original implementation wherever its licence and compatibility allow. Preserve source behaviour and appearance; change host boundaries only as needed.
 
-<!-- user:“在复刻或者说移植的状态下，尽可能使用原本的源码”+(源码复用为默认，不能因宿主不同而先重写)。 -->
+<!-- 说明：(源码复用为默认，不能因宿主不同而先重写)。 -->
 
 For a port or replica, first test whether the original source, assets, styles and components can run with a small adapter. Prefer copying permitted source intact, bundling its existing framework, and adapting loading, API/RPC, paths, theme aliases and lifecycle. A different host or frontend framework alone is not evidence that rewriting is necessary. For every part that must be rewritten, identify the concrete incompatibility and why a smaller adaptation cannot resolve it. Do not redesign an original page or turn it into a schema form unless the user requested that change.
 

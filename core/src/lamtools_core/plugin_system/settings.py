@@ -1,6 +1,6 @@
 """Config declarations: the schema form and the optional custom panel.
 
-user:“配置面板必填，作者可以自定义样式，不定义就落到默认样式”+schema 走
+说明：schema 走
 默认表单，panel 走作者自己的界面；两者都可选，缺省就是自动生成的面板。
 """
 

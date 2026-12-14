@@ -33,7 +33,7 @@
       @click="handleCanvasClick"
     />
 
-    <!-- user:“紧贴标记组的上下边缘”+(上翻箭头贴在第一条用户消息标记上方) -->
+    <!-- 说明：(上翻箭头贴在第一条用户消息标记上方) -->
     <div
       ref="topControlsEl"
       class="chat-outline-navigator__controls chat-outline-navigator__controls--top"
@@ -51,7 +51,7 @@
       </button>
     </div>
 
-    <!-- user:“那个目录键放在下箭头的下方在下方放 1/几这种数字”+(最后一条标记下方依次是：下翻箭头、目录键、页码) -->
+    <!-- 说明：(最后一条标记下方依次是：下翻箭头、目录键、页码) -->
     <div
       ref="controlsEl"
       class="chat-outline-navigator__controls chat-outline-navigator__controls--bottom"
@@ -67,7 +67,7 @@
       >
         <ChevronDown class="chat-outline-navigator__arrow-icon" aria-hidden="true" />
       </button>
-      <!-- user:“目录那个按钮 把它换成图标 别用文字”+(目录入口只显示列表图标，文字仅保留在无障碍名称里) -->
+      <!-- 说明：(目录入口只显示列表图标，文字仅保留在无障碍名称里) -->
       <button
         ref="catalogToggleEl"
         type="button"
@@ -87,7 +87,7 @@
       >{{ pageNumber }}/{{ pageTotal }}</span>
     </div>
 
-    <!-- user:“支持时间排序、关键词搜索和类型筛选”+(目录卡片按关键词/类型筛选，可切换时间正序倒序，点击条目跳转) -->
+    <!-- 说明：(目录卡片按关键词/类型筛选，可切换时间正序倒序，点击条目跳转) -->
     <div
       v-if="catalogOpen"
       ref="catalogEl"
@@ -176,7 +176,7 @@
           v-if="!catalogEntries.length"
           class="chat-outline-navigator__catalog-empty"
           data-chat-outline-catalog-empty
-        >{{ t("没有匹配的用户消息") }}</li>
+        ><SundayStatus kind="empty">{{ t("没有匹配的用户消息") }}</SundayStatus></li>
       </ul>
     </div>
 
@@ -213,6 +213,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { ChevronDown, ChevronUp, List } from 'lucide-vue-next'
@@ -272,11 +273,11 @@ const catalogSearchEl = ref<HTMLInputElement | null>(null)
 const catalogToggleEl = ref<HTMLButtonElement | null>(null)
 const outline = shallowRef<ChatOutlineItem[]>([])
 const currentIndex = ref(-1)
-// user:“按原始顺序记录用户消息”+(hover/键盘索引一直用全局原始序号，翻页只在渲染时切片)
+// 说明：(hover/键盘索引一直用全局原始序号，翻页只在渲染时切片)
 const keyboardIndex = ref(-1)
 const hoverIndex = ref(-1)
 const focused = ref(false)
-// user:“上下竖向 > 分页，每页 20 条”+(当前页号，每页固定 20 条，越界一律夹回合法范围)
+// 说明：(当前页号，每页固定 20 条，越界一律夹回合法范围)
 const pageIndex = ref(0)
 const catalogOpen = ref(false)
 const catalogQuery = ref('')
@@ -337,7 +338,7 @@ const pageStart = computed(() => (
 ))
 const canPageUp = computed(() => pageIndex.value > 0)
 const canPageDown = computed(() => pageIndex.value + 1 < pageTotal.value)
-// user:“区分引导消息与普通消息”+(目录卡片提供 全部/引导/普通 三种筛选)
+// 说明：(目录卡片提供 全部/引导/普通 三种筛选)
 const catalogKindOptions = computed<Array<{ value: ChatOutlineKind; label: string }>>(() => [
   { value: 'all', label: t('全部') },
   { value: 'guide', label: t('引导') },
@@ -495,7 +496,7 @@ function buildLayout(): NavigatorLayout | null {
     markerHeight,
     edgeGap,
   )
-  // user:“紧贴标记组的上下边缘”+(箭头与底部控件跟随标记组首尾，而不是钉在整条栏的两端)
+  // 说明：(箭头与底部控件跟随标记组首尾，而不是钉在整条栏的两端)
   const controls = bracketOutlineControls(
     positions,
     edgeGap,
@@ -503,7 +504,7 @@ function buildLayout(): NavigatorLayout | null {
     bottomControlsHeight,
     rootHeight,
   )
-  // user:“点击目录按钮出的那个卡片它现在被输入框给遮挡了”+(卡片底边跟着下翻控件组走，
+  // 说明：(卡片底边跟着下翻控件组走，
   // 始终留在消息区内，不再沉到输入栏下面被盖住)
   const stackBottomLocal = controls.bottom + bottomControlsHeight
   const catalogBounds = outlineCatalogBounds(rootHeight, stackBottomLocal, edgeGap)
@@ -529,7 +530,7 @@ function buildLayout(): NavigatorLayout | null {
       thread.clientHeight,
       outline.value.length,
     )
-  // user:“把导航栏大小收缩到响应式大小 根据需要”+(导航条盒子只包住标记组和上下控件，
+  // 说明：(导航条盒子只包住标记组和上下控件，
   // 不再占满整个消息区高度；悬停/点击判定也跟着盒子一起收窄)
   const offsetParent = root.offsetParent
   const containerRect = offsetParent instanceof HTMLElement
@@ -608,8 +609,10 @@ function drawNavigator(): void {
   context.clearRect(0, 0, width, height)
   const color = getComputedStyle(root).color || 'currentcolor'
   const markerUnit = nextLayout.markerUnit
-  context.lineCap = 'round'
-  context.strokeStyle = color
+  // 说明：(标记改成同一列上的实心圆点：选中更大、引导更小，
+  // 透明度沿用原来的远近层级；圆心与上下翻页键对齐在同一条中心线上)。
+  const markerCenterX = markerUnit + (markerUnit * 3) / 2
+  context.fillStyle = color
 
   const active = selectedPageIndex.value
   nextLayout.positions.forEach((position, index) => {
@@ -619,11 +622,13 @@ function drawNavigator(): void {
     const guide = isGuideOutlineItem(outline.value[nextLayout.pageStart + index])
     const scale = guide ? 0.62 : 1
     context.globalAlpha = guide ? style.opacity * 0.78 : style.opacity
-    context.lineWidth = Math.max(1, markerUnit * (guide ? 0.55 : 0.75))
+    const radius = Math.max(
+      1.5,
+      Math.min(markerUnit * 1.5, (style.length * scale) / 2 + markerUnit * 0.2),
+    )
     context.beginPath()
-    context.moveTo(markerUnit, position)
-    context.lineTo(Math.min(width - markerUnit, markerUnit + style.length * scale), position)
-    context.stroke()
+    context.arc(markerCenterX, position, radius, 0, Math.PI * 2)
+    context.fill()
   })
   context.globalAlpha = 1
 }
@@ -868,13 +873,16 @@ defineExpose({ updateScroll, refreshOutline })
 .chat-outline-navigator {
   --text: var(--theme-main-text);
   position: absolute;
-  left: var(--space-4);
-  /* user:“把导航栏大小收缩到响应式大小 根据需要”+(整条栏收窄到控件所需宽度，高度由脚本按内容算) */
+  /* 说明：
+     (导航条不再贴着正文左缘：它落在正文左侧留白里，右缘与文字之间固定留 16px，
+       最左也至少离窗口内缘 4px；留白不够时由 --outline-rail-lane 把正文整体推出去)。 */
+  left: max(var(--space-1), calc(var(--main-x-padding) - var(--space-5) - var(--space-4)));
+  /* 说明：(整条栏收窄到控件所需宽度，高度由脚本按内容算) */
   width: var(--space-5);
   min-height: 0;
   color: color-mix(in srgb, var(--text) 72%, transparent);
   pointer-events: none;
-  /* user:“不是按钮有背景，是有一个大的竖条胶囊”+(整条导航栏本身去掉边框和胶囊底色，
+  /* 说明：(整条导航栏本身去掉边框和胶囊底色，
      只保留透明的悬浮条与标记；淡灰圆底只留在翻页键上) */
   border: 0;
   border-radius: 0;
@@ -900,7 +908,7 @@ defineExpose({ updateScroll, refreshOutline })
   touch-action: manipulation;
 }
 
-/* user:“那个目录键，还有不要一直显示，等 hover 到导航条那块之后再显示出来”
+/* 说明：
    +(翻页键、目录键、页码默认隐藏，指针进入导航条或键盘聚焦后再淡入) */
 .chat-outline-navigator__controls {
   position: absolute;
@@ -922,12 +930,12 @@ defineExpose({ updateScroll, refreshOutline })
   pointer-events: auto;
 }
 
-/* user:“紧贴标记组的上下边缘”+(上箭头的顶边由脚本按第一条标记的位置算出来) */
+/* 说明：(上箭头的顶边由脚本按第一条标记的位置算出来) */
 .chat-outline-navigator__controls--top {
   top: var(--outline-controls-top, var(--space-2));
 }
 
-/* user:“紧贴标记组的上下边缘”+(下箭头、目录键、页码这一组从最后一条标记下方开始) */
+/* 说明：(下箭头、目录键、页码这一组从最后一条标记下方开始) */
 .chat-outline-navigator__controls--bottom {
   top: var(--outline-controls-bottom, var(--space-2));
   bottom: auto;
@@ -940,9 +948,9 @@ defineExpose({ updateScroll, refreshOutline })
   width: var(--space-5);
   height: var(--space-5);
   padding: 0;
-  /* user:“玻璃样式 你是不是把边框给忘掉了？”+(淡灰圆底保留一圈随明暗变化的细边，像玻璃控件) */
+  /* 说明：(淡灰圆底保留一圈随明暗变化的细边，像玻璃控件) */
   border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
-  /* user:“它本身不是一种类似淡灰色吗？你把它的那种给整明显一点就行了，但注意明暗”
+  /* 说明：
      +(翻页键常驻淡灰圆底：浅色主题取深字色的低比例=淡灰，深色主题取浅字色的低比例=淡亮灰；
        不用阴影，只靠这层底色) */
   border-radius: 999px;
@@ -972,7 +980,7 @@ defineExpose({ updateScroll, refreshOutline })
   cursor: default;
 }
 
-/* user:“两个箭头，不要直接用文字的那个符号”“在杠变宽的时候，箭头同步变宽”+(箭头改用图标，
+/* 说明：“在杠变宽的时候，箭头同步变宽”+(箭头改用图标，
    尺寸/线宽和标记条共用同一套单位，杆变粗时箭头一起变粗) */
 .chat-outline-navigator__arrow-icon {
   display: block;
@@ -991,7 +999,7 @@ defineExpose({ updateScroll, refreshOutline })
   white-space: nowrap;
 }
 
-/* user:“目录怎么还有那么大的一个边框和胶囊背景呢”+(选择器提高一级，任何旧样式表都盖不掉；
+/* 说明：(选择器提高一级，任何旧样式表都盖不掉；
    盒子收到图标大小，边框/背景彻底没有) */
 .chat-outline-navigator .chat-outline-navigator__controls .chat-outline-navigator__catalog-toggle {
   display: flex;
@@ -1004,7 +1012,7 @@ defineExpose({ updateScroll, refreshOutline })
   border-radius: 0;
   background: none;
   box-shadow: none;
-  /* user:“箭头和目录都和横轴一个颜色，选中时变色”+(目录图标沿用标记条的颜色，展开时提亮) */
+  /* 说明：(目录图标沿用标记条的颜色，展开时提亮) */
   color: inherit;
   line-height: 1;
   cursor: pointer;
@@ -1024,7 +1032,7 @@ defineExpose({ updateScroll, refreshOutline })
 
 .chat-outline-navigator__catalog {
   position: absolute;
-  /* user:“点击目录按钮出的那个卡片它现在被输入框给遮挡了”+(底边贴住下翻控件组，
+  /* 说明：(底边贴住下翻控件组，
      高度按上方可用空间收缩，卡片不会再伸进输入栏区域) */
   bottom: var(--outline-catalog-bottom, var(--space-2));
   left: calc(100% + var(--space-2));
@@ -1049,7 +1057,7 @@ defineExpose({ updateScroll, refreshOutline })
   gap: var(--space-2);
 }
 
-/* user:“目录的文字太细了，把它加粗一下”+(目录卡片里的标题、条目和筛选文字统一加粗一档) */
+/* 说明：(目录卡片里的标题、条目和筛选文字统一加粗一档) */
 .chat-outline-navigator__catalog-title {
   font-size: 13px;
   font-weight: 700;

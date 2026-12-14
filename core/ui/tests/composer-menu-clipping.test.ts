@@ -11,7 +11,7 @@ function fixture() {
   vi.spyOn(wrapper.element, 'getBoundingClientRect').mockImplementation(() => ({ left: 1000, right: 1028, top: y, bottom: y + 28, width: 28, height: 28 } as DOMRect))
   return { wrapper, move: (top: number) => { y = top } }
 }
-// user:“把选择模型和思考强度那块样式也给我重构了”+(单一卡片、模型与纵向思考强度共存、外部关闭与视口翻转)。
+// 说明：(单一卡片、模型与纵向思考强度共存、外部关闭与视口翻转)。
 it('keeps model and thinking in one card and closes only on outside press', async () => {
   const { wrapper } = fixture()
   await wrapper.get('.core-model-thinking-menu__trigger').trigger('click')

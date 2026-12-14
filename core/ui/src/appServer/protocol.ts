@@ -257,6 +257,16 @@ export interface CoreRuntimeTurn {
   waiting_on_members?: boolean
   /** See `CoreAppTurn.running_members`. */
   running_members?: string[]
+  /** 说明：(回合级实时阶段：request_building / request_sent /
+   *  first_token，只用于等待指示器切换动画，不落成聊天记录)。
+   */
+  model_phase?: string
+  /** 阶段事实到达时的墙钟毫秒，供需要计时展示的界面使用。 */
+  model_phase_at_ms?: number
+  /** 该阶段已经过的毫秒：request_sent 是本地构造+发送耗时，first_token 是首字延迟。 */
+  model_phase_elapsed_ms?: number
+  /** 等待首字阶段的供应商首字延迟（毫秒）。 */
+  model_phase_ttft_ms?: number
   [key: string]: unknown
 }
 
@@ -271,6 +281,11 @@ export interface CoreRuntimeItem {
   deltas?: unknown[]
   /** Thread-global event seq anchor (envelope seq, NOT the batch-relative payload seq). */
   seq?: number
+  /**
+   * 仅由瞬时直播帧（服务端不分配 seq、不可回放）产生的条目。暂停/继续时据此撤掉
+   * 未落库的半截回答；真实事件一到就清掉。
+   */
+  transient?: boolean
   payload?: Record<string, unknown>
   artifacts?: Record<string, unknown>[]
   usage?: Record<string, unknown>

@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import CoreSplitPreview from '../src/components/CoreSplitPreview.vue'
 import ReferenceItems from '../src/components/ReferenceItems.vue'
-import { SplitWorkspaceKey } from '../src/split/useSplitWorkspace'
-import { createSplitState, openTab, splitPane, restoreSplitState } from '../src/split/layout'
+import UserReferenceText from '../src/components/UserReferenceText.vue'
+import { WorkspaceKey } from '../src/workspace/context'
+import { createWorkspace, parseWorkspace, serializeWorkspace } from '../src/workspace'
 import { openFileInSplit } from '../src/split/openFile'
 import { isTextPath, previewKindFor, splitContentFor } from '../src/split/preview'
 import { useSplitPreviewPreference } from '../src/split/previewPreference'
 
-// user:“分屏预览器不支持图片吗？改一下图片，视频 office，什么东西都尽可能支持一下”+
+// 说明：
 // (验收富媒体/文档进预览器、文本仍进编辑器，默认打开走同一条分屏入口)。
 describe('split file preview routing', () => {
   it.each([
@@ -42,20 +43,18 @@ describe('split file preview routing', () => {
     expect(splitContentFor('')).toBe('editor')
   })
 
-  it('restores a persisted preview tab and still drops an unknown kind', () => {
-    const state = createSplitState(), right = splitPane(state, 'main', 'right')!
-    openTab(state, right, { id: 'preview-1', kind: 'preview', title: 'a.png', resource: 'E:/p/a.png', root: 'E:/p' })
-    const restored = restoreSplitState(JSON.stringify(state))
-    expect(restored.panes[right]?.tabs[0]?.kind).toBe('preview')
-    openTab(state, right, { id: 'bad', kind: 'video' as never, title: 'a.mp4', resource: 'E:/p/a.mp4' })
-    expect(restoreSplitState(JSON.stringify(state)).panes[right]).toBeUndefined()
+  it('restores a persisted preview tab', () => {
+    const model = createWorkspace([{ id: 'preview-1', kind: 'preview', title: 'a.png', resource: 'E:/p/a.png' }], 'preview-1')
+    const restored = parseWorkspace(serializeWorkspace(model), createWorkspace([], ''))
+    expect(restored.model.surfaces['preview-1']?.kind).toBe('preview')
+    expect(restored.dropped).toBe(0)
   })
 
   it('opens through the same entry as text: previews reuse a preview pane, text reuses an editor pane', () => {
     const add = vi.fn((...args: unknown[]) => args)
-    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => null, add }
+    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add }
     openFileInSplit(controller, 'E:/p/photo.png', { workRoot: 'E:/p' })
-    expect(add).toHaveBeenLastCalledWith('preview', 'E:/p/photo.png', 'photo.png', undefined, undefined, 'E:/p', undefined)
+    expect(add).toHaveBeenLastCalledWith('preview', 'E:/p/photo.png', 'photo.png', 'right', undefined, 'E:/p', undefined)
     controller.tabs.value = [{ pane: 'right', tab: { id: 'p', kind: 'preview', title: '', resource: '' } }]
     openFileInSplit(controller, 'E:/p/b.pdf', { workRoot: 'E:/p' })
     expect(add).toHaveBeenLastCalledWith('preview', 'E:/p/b.pdf', 'b.pdf', 'right', undefined, 'E:/p', undefined)
@@ -67,7 +66,7 @@ describe('split file preview routing', () => {
   it('stops taking over preview files when the experimental switch is off', () => {
     const preference = useSplitPreviewPreference()
     const add = vi.fn((...args: unknown[]) => args)
-    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => null, add }
+    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add }
     preference.setEnabled(false)
     expect(openFileInSplit(controller, 'E:/p/photo.png', { workRoot: 'E:/p' })).toBeNull()
     expect(openFileInSplit(controller, 'E:/p/main.rs', { workRoot: 'E:/p' })).not.toBeNull()
@@ -77,10 +76,10 @@ describe('split file preview routing', () => {
     expect(openFileInSplit(controller, 'E:/p/photo.png', { workRoot: 'E:/p' })).not.toBeNull()
   })
 
-  it('renders an image read through the backend instead of the text editor', async () => {
-    const createObjectURL = vi.fn(() => 'blob:preview'), revokeObjectURL = vi.fn()
-    Object.assign(URL, { createObjectURL, revokeObjectURL })
-    const request = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, body: new Uint8Array([137, 80, 78, 71]) })
+  // 说明：(分屏不再把整段字节搬进 blob，
+  // 直接用解析层给出的本机地址；图片走 native 三态，和灯箱是同一个地址)。
+  it('renders an image through the same resolved native address the lightbox uses', async () => {
+    const request = vi.fn().mockResolvedValue({ status: 200, headers: {}, body: new Uint8Array() })
     const wrapper = mount(CoreSplitPreview, {
       props: {
         tab: { id: 'p', kind: 'preview', title: 'a.png', resource: 'E:/p/a.png', root: 'E:/p' },
@@ -89,10 +88,30 @@ describe('split file preview routing', () => {
       },
     })
     await flushPromises()
-    expect(request).toHaveBeenCalledWith(expect.objectContaining({ kind: 'http', method: 'GET', path: expect.stringContaining('/files/read-reference') }))
-    expect(wrapper.find('img').attributes('src')).toBe('blob:preview')
+    const src = wrapper.find('img').attributes('src') || ''
+    expect(src).toContain('/api/core/files/read-reference')
+    expect(src).toContain('inline=1')
+    expect(new URL(src, 'http://127.0.0.1:1').searchParams.get('path')).toBe('E:/p/a.png')
+    // 图片是浏览器原生能显示的类型：解析层不读字节，也就没有第二份拷贝。
+    expect(request).not.toHaveBeenCalled()
     wrapper.unmount()
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:preview')
+  })
+
+  it('shows the same reason and exit for a file neither surface can display', async () => {
+    // 说明：(原因取自同一解析层，不是分屏自己写的一句)。
+    const request = vi.fn().mockResolvedValue({ status: 200, headers: {}, body: new Uint8Array() })
+    const wrapper = mount(CoreSplitPreview, {
+      props: {
+        tab: { id: 'zip', kind: 'preview', title: 'a.zip', resource: 'E:/p/a.zip', root: 'E:/p' },
+        root: 'E:/p',
+        transport: { request } as never,
+      },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('浏览器无法直接显示这种文件类型')
+    expect(wrapper.text()).toContain('使用默认应用打开')
+    expect(request).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('routes Markdown artifact chips to the split preview without a floating preview', async () => {
@@ -105,14 +124,66 @@ describe('split file preview routing', () => {
         transport: { request } as never,
         workRoot: 'E:/p',
       },
-      global: { provide: { [SplitWorkspaceKey as symbol]: { tabs: { value: [] }, state: { activePane: 'main' }, split: () => null, add } } },
+      global: { provide: { [WorkspaceKey as unknown as string]: { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add } } },
     })
     await flushPromises()
     await wrapper.get('button.reference-item').trigger('click')
     await flushPromises()
-    expect(add).toHaveBeenCalledWith('preview', 'E:/p/README.md', 'README.md', undefined, undefined, 'E:/p', undefined)
+    expect(add).toHaveBeenCalledWith('preview', 'E:/p/README.md', 'README.md', 'right', undefined, 'E:/p', undefined)
     expect(document.querySelector('.reference-preview')).toBeNull()
     wrapper.unmount()
+  })
+
+  it('opens a message file link in the split preview instead of the system app', async () => {
+    // 说明：(点击正文里的文件链接先走内置预览；
+    // 只有预览器不可用或实验开关关闭时才交给系统默认应用)。
+    const add = vi.fn(() => 'tab-1')
+    const request = vi.fn(async (input: { path: string }) => input.path.startsWith('/files/resolve-reference')
+      ? { status: 200, headers: {}, body: new TextEncoder().encode(JSON.stringify({ path: 'E:/p/photo.png' })) }
+      : { status: 200, headers: {}, body: new Uint8Array() })
+    const wrapper = mount(UserReferenceText, {
+      props: { text: '@"E:/p/photo.png"' },
+      global: {
+        provide: {
+          'lamtools-reference-transport': { request },
+          [WorkspaceKey as unknown as string]: { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add },
+        },
+      },
+    })
+    await flushPromises()
+    await wrapper.get('.user-file-reference').trigger('click')
+    await flushPromises()
+    expect(add).toHaveBeenCalledWith('preview', 'E:/p/photo.png', 'photo.png', 'right', undefined, '', undefined)
+    expect(request.mock.calls.some(([input]) => input.path === '/files/open-reference')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps project text in the editor but previews attachment text outside the project read-only', () => {
+    // 说明：(受管附件副本在项目目录外，编辑器会因权限拒绝；
+    // 这类文本改为只读预览，项目内文本仍进编辑器)。
+    const add = vi.fn((...args: unknown[]) => args)
+    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add }
+    openFileInSplit(controller, 'E:/project/notes.txt', { workRoot: 'E:/project' })
+    expect(add).toHaveBeenLastCalledWith('editor', 'E:/project/notes.txt', 'notes.txt', 'right', undefined, 'E:/project', undefined)
+    openFileInSplit(controller, 'E:/managed/attachments/notes.txt', { workRoot: 'E:/project' })
+    expect(add).toHaveBeenLastCalledWith('preview', 'E:/managed/attachments/notes.txt', 'notes.txt', 'right', undefined, 'E:/project', undefined)
+  })
+
+  it('renders an outside-root text attachment as a read-only text preview', async () => {
+    const request = vi.fn().mockResolvedValue({
+      status: 200, headers: { 'content-type': 'text/plain' },
+      body: new TextEncoder().encode('附件正文\n第二行'),
+    })
+    const wrapper = mount(CoreSplitPreview, {
+      props: {
+        tab: { id: 'txt', kind: 'preview', title: 'notes.txt', resource: 'E:/managed/notes.txt', root: 'E:/project' },
+        root: 'E:/project',
+        transport: { request } as never,
+      },
+    })
+    await flushPromises()
+    expect(wrapper.get('.split-preview-text').text()).toContain('附件正文')
+    expect(wrapper.get('.split-preview-kind').text()).toBe('文本')
   })
 
   it('renders Markdown in the preview pane and keeps an edit entry', async () => {

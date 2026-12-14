@@ -1,4 +1,4 @@
-"""user:“该重建就重建”+(启动层和运行层共用恢复内核边界，不维护两套规则)。"""
+"""说明：(启动层和运行层共用恢复内核边界，不维护两套规则)。"""
 KERNEL_BACKEND = frozenset({
     "lamtools_core.plugin_system.host", "lamtools_core.plugin_system.manifest",
     "lamtools_core.plugin_system.state", "lamtools_core.plugin_system.import_map",

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import inspect
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
@@ -488,7 +489,7 @@ class CoreCheckpointCoordinator:
                     created_at=now,
                 ))
                 runtime = await db.get(CoreRuntimeSession, fork_session_id)
-                # user:“修”+(分叉已直接写入权威历史表，随后的检查点也从同一来源捕获)。
+                # 说明：(分叉已直接写入权威历史表，随后的检查点也从同一来源捕获)。
                 fork_history_rows = list((await db.execute(
                     select(CoreHistoryEntry).where(CoreHistoryEntry.thread_id == fork_session_id)
                     .order_by(CoreHistoryEntry.seq.asc())
@@ -566,7 +567,7 @@ class CoreCheckpointCoordinator:
 
             runtime = await db.get(CoreRuntimeSession, target.session_id)
             runtime_payload = _runtime_payload(runtime)
-            # user:“修”+(按检查点分叉时，摘要必须来自该检查点，不能继承当前分支的未来内容)。
+            # 说明：(按检查点分叉时，摘要必须来自该检查点，不能继承当前分支的未来内容)。
             if isinstance(runtime_payload, dict):
                 runtime_payload["runtime_state_json"] = copy.deepcopy(dict(checkpoint.runtime_state_json or {}))
             boundary_history = await db.get(CoreCheckpointV2SessionHistory, target.id)
@@ -1122,22 +1123,35 @@ class CoreCheckpointConversationBackend:
         normalized_turn_id = str(turn_id or "").strip()
         if not normalized_turn_id:
             raise ValueError("turn_id is required")
-        events = await self.event_store.list_thread(db, thread_id=session_id)
-        turn_indexes = [
-            index for index, event in enumerate(events)
-            if str(event.turn_id or "") == normalized_turn_id
-        ]
-        if not turn_indexes:
+        # 说明：(在库内定位边界，避免读入尾部；后到的旧回合事件不得带进之后的回合)。
+        model = self.event_store.event_model
+        in_session = model.thread_id == session_id
+        in_turn = model.turn_id == normalized_turn_id
+        first, last = (await db.execute(select(func.min(model.seq), func.max(model.seq)).where(in_session, in_turn))).one()
+        if first is None:
             raise LookupError(f"Turn not found: {normalized_turn_id}")
-        boundary = max(turn_indexes) if include_turn else min(turn_indexes) - 1
-        kept_events = events[: boundary + 1] if boundary >= 0 else []
-        boundary_seq = int(kept_events[-1].seq or 0) if kept_events else 0
+        if include_turn:
+            boundary = int(last)
+            if last > first:
+                next_turn = await db.scalar(select(model.seq).where(
+                    in_session, model.seq > first, model.seq < last, model.turn_id != normalized_turn_id,
+                    model.method.in_(("turn/accepted", "turn/started")),
+                ).order_by(model.seq).limit(1))
+                if next_turn is not None:
+                    boundary = int(await db.scalar(select(func.max(model.seq)).where(
+                        in_session, in_turn, model.seq < next_turn,
+                    )) or 0)
+        else:
+            boundary = int(await db.scalar(select(func.max(model.seq)).where(in_session, model.seq < first)) or 0)
+        kept_events = await self.event_store.list_thread(db, thread_id=session_id, through_seq=boundary) if boundary else []
+        boundary_seq = int(kept_events[-1].seq) if kept_events else 0
+        last_event_seq = int(await db.scalar(select(func.max(model.seq)).where(in_session)) or 0) if include_turn else 0
         projection = CoreAppSnapshotProjector().reduce(session_id, kept_events)
         # Event replay reconstructs conversation items, but project ownership
         # and the user-facing title live only in the canonical session header.
         # Carry that header into the bounded projection so a turn-based fork
         # stays in the source project instead of becoming an orphan session.
-        source_snapshot = await self.snapshot_store.load(db, session_id)
+        source_snapshot = await self.snapshot_store.load_metadata(db, session_id)
         source_session = (
             source_snapshot.get("session")
             if isinstance(source_snapshot.get("session"), dict)
@@ -1151,7 +1165,8 @@ class CoreCheckpointConversationBackend:
             session_id=session_id,
             boundary_seq=boundary_seq,
             include_turn=include_turn,
-            last_event_seq=int(events[-1].seq or 0) if events else 0,
+            last_event_seq=last_event_seq,
+            turn_id=normalized_turn_id,
         )
         return {
             "session_id": session_id,
@@ -1170,6 +1185,48 @@ class CoreCheckpointConversationBackend:
             "events": [event.to_dict() for event in kept_events],
         }, boundary_seq
 
+    async def _history_cutoff_for_turn(
+        self,
+        db: Any,
+        *,
+        session_id: str,
+        turn_id: str,
+        include_turn: bool,
+    ) -> int | None:
+        """History seq that ends the transcript before/inside ``turn_id``.
+
+        说明：(检查点不再需要自带历史副本：每条用户消息的 metadata.turn_id 就是锚点，
+        分叉/回退/编辑按它从权威历史表截断；返回 None 表示这是没有 turn_id 的旧数据。)
+        """
+        start = await db.scalar(
+            select(func.min(CoreHistoryEntry.seq)).where(
+                CoreHistoryEntry.thread_id == session_id,
+                func.json_extract(CoreHistoryEntry.message_json, "$.metadata.turn_id") == turn_id,
+            )
+        )
+        if start is None:
+            return None
+        first = int(start)
+        if not include_turn:
+            return first - 1
+        # The whole turn: everything up to the next turn's user message.
+        next_start = await db.scalar(
+            select(func.min(CoreHistoryEntry.seq)).where(
+                CoreHistoryEntry.thread_id == session_id,
+                CoreHistoryEntry.seq > first,
+                func.json_extract(CoreHistoryEntry.message_json, "$.role") == "user",
+                func.json_extract(CoreHistoryEntry.message_json, "$.metadata.turn_id") != turn_id,
+            )
+        )
+        if next_start is not None:
+            return int(next_start) - 1
+        latest = await db.scalar(
+            select(func.max(CoreHistoryEntry.seq)).where(
+                CoreHistoryEntry.thread_id == session_id
+            )
+        )
+        return int(latest or first)
+
     async def _context_at_boundary(
         self,
         db: Any,
@@ -1178,6 +1235,7 @@ class CoreCheckpointConversationBackend:
         boundary_seq: int,
         include_turn: bool,
         last_event_seq: int,
+        turn_id: str = "",
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """Return the model-visible transcript as it stood at ``boundary_seq``.
 
@@ -1190,6 +1248,34 @@ class CoreCheckpointConversationBackend:
         returned an empty transcript — every rollback and turn-fork started the
         model from nothing.
         """
+        if turn_id:
+            # Authoritative source first: the transcript rows themselves.
+            cutoff = await self._history_cutoff_for_turn(
+                db, session_id=session_id, turn_id=turn_id, include_turn=include_turn
+            )
+            if cutoff is not None:
+                if cutoff <= 0:
+                    history: list[dict[str, Any]] = []
+                else:
+                    rows = (await db.scalars(
+                        select(CoreHistoryEntry.message_json).where(
+                            CoreHistoryEntry.thread_id == session_id,
+                            CoreHistoryEntry.seq <= cutoff,
+                        ).order_by(CoreHistoryEntry.seq.asc())
+                    )).all()
+                    history = [dict(row or {}) for row in rows]
+                # 说明：(摘要只取边界对应状态，没有旧摘要时直接使用保留的原始历史)。
+                if include_turn and boundary_seq == last_event_seq:
+                    runtime = await db.get(CoreRuntimeSession, session_id)
+                    state = dict(runtime.runtime_state_json or {}) if runtime is not None else {}
+                elif boundary_seq > 0:
+                    captured = await self._captured_context(
+                        db, session_id=session_id, boundary_seq=boundary_seq, include_history=False,
+                    )
+                    state = captured[1] if captured is not None else {}
+                else:
+                    state = {}
+                return history, state
         if boundary_seq <= 0:
             # Nothing precedes the removed turn, and "before the first turn"
             # cannot have a boundary checkpoint.
@@ -1217,16 +1303,18 @@ class CoreCheckpointConversationBackend:
         *,
         session_id: str,
         boundary_seq: int,
+        include_history: bool = True,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
         """The history captured by the checkpoint sitting on ``boundary_seq``."""
-        row = (await db.execute(
-            # user:“修”+(一次读取同一边界的历史和摘要状态，禁止混用当前运行状态)。
-            select(CoreCheckpointV2SessionHistory.history_json, CoreCheckpointV2.runtime_state_json)
-            .join(
-                CoreCheckpointV2,
+        # 说明：(一次读取同一边界的历史和摘要状态，禁止混用当前运行状态)。
+        query = select(CoreCheckpointV2.runtime_state_json).join(CoreCheckpoint, CoreCheckpoint.id == CoreCheckpointV2.id)
+        if include_history:
+            query = query.add_columns(CoreCheckpointV2SessionHistory.history_json).join(
+                CoreCheckpointV2SessionHistory,
                 CoreCheckpointV2.id == CoreCheckpointV2SessionHistory.checkpoint_id,
             )
-            .join(CoreCheckpoint, CoreCheckpoint.id == CoreCheckpointV2.id)
+        row = (await db.execute(
+            query
             .where(
                 CoreCheckpoint.session_id == session_id,
                 CoreCheckpoint.status == "ready",
@@ -1236,18 +1324,18 @@ class CoreCheckpointConversationBackend:
             .order_by(CoreCheckpoint.created_at.desc())
             .limit(1)
         )).first()
-        if row is None or not isinstance(row[0], list):
+        if row is None or (include_history and not isinstance(row[1], list)):
             return None
         return (
-            [copy.deepcopy(item) for item in row[0] if isinstance(item, dict)],
-            copy.deepcopy(dict(row[1] or {})),
+            [copy.deepcopy(item) for item in row[1] if isinstance(item, dict)] if include_history else [],
+            copy.deepcopy(dict(row[0] or {})),
         )
 
     async def _replace_context_history(
         self, db: Any, session_id: str, runtime_state: dict[str, Any],
         history: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        # user:“修”+(所有恢复和分叉共用历史写入：同一事务内映射编号、压缩标记并替换权威历史表)。
+        # 说明：(所有恢复和分叉共用历史写入：同一事务内映射编号、压缩标记并替换权威历史表)。
         restored_state = rebase_compaction_history(runtime_state, history)
         await db.execute(delete(CoreHistoryEntry).where(CoreHistoryEntry.thread_id == session_id))
         for seq, message in enumerate(history, 1):
@@ -1291,7 +1379,7 @@ class CoreCheckpointConversationBackend:
         authoritative snapshot before applying later deltas.
         """
 
-        snapshot = await self.snapshot_store.load(db, session_id)
+        snapshot = await self.snapshot_store.load_metadata(db, session_id)
         resolved_revision = int(target_revision or snapshot.get("revision") or 0)
         payload = {
             "type": "session",
@@ -1474,7 +1562,7 @@ class CoreCheckpointConversationBackend:
             for message in list(runtime_payload["history_json"] or [])
             if isinstance(message, dict)
         ]
-        # user:“修”+(回退对话与压缩视图在同一事务中采用同一套新编号)。
+        # 说明：(回退对话与压缩视图在同一事务中采用同一套新编号)。
         runtime_payload["runtime_state_json"] = await self._replace_context_history(
             db, session_id, dict(runtime_payload["runtime_state_json"]), history,
         )
@@ -1495,9 +1583,13 @@ class CoreCheckpointConversationBackend:
             # Write the bounded projection as captured: replayed events alone
             # cannot rebuild the session header, so a rebuild here would drop
             # the session's title and project ownership.
+            # 说明：(历史回退可以降低消息游标，会话版本必须继续递增，旧编辑不能碰巧命中新分支)。
+            row = await db.get(CoreThreadSnapshot, session_id)
+            bounded_state = dict(projection["snapshot_json"])
+            bounded_state["revision"] = max(int(bounded_state.get("revision") or 0), int(getattr(row, "revision", 0) or 0))
             await SqlAlchemyThreadSnapshotStore(
                 CoreThreadSnapshot, item_model=CoreThreadSnapshotItem
-            ).write_full_projection(db, session_id, dict(projection))
+            ).write_full_projection(db, session_id, {**projection, "snapshot_json": bounded_state})
         else:
             kept_events = [
                 event for event in payload["events"]
@@ -1542,7 +1634,7 @@ class CoreCheckpointConversationBackend:
             runtime.last_event_seq = int(runtime_payload.get("last_event_seq") or 0)
             runtime.updated_at = datetime.now()
         else:
-            # user:“修”+(恢复到无运行状态的边界时，也清空遗留历史，不能留下可被重新读出的旧分支)。
+            # 说明：(恢复到无运行状态的边界时，也清空遗留历史，不能留下可被重新读出的旧分支)。
             await db.execute(delete(CoreHistoryEntry).where(CoreHistoryEntry.thread_id == session_id))
             if runtime is not None:
                 await db.delete(runtime)
@@ -1593,7 +1685,7 @@ class CoreCheckpointConversationBackend:
         restored_state = dict(checkpoint.runtime_state_json or {})
         if boundary_history is not None:
             history = [dict(item) for item in list(boundary_history.history_json or []) if isinstance(item, dict)]
-            # user:“修”+(检查点恢复同样重新编号，必须同步映射摘要覆盖的消息)。
+            # 说明：(检查点恢复同样重新编号，必须同步映射摘要覆盖的消息)。
             restored_state = await self._replace_context_history(db, session_id, restored_state, history)
         else:
             history_rows = list((await db.execute(
@@ -1665,7 +1757,7 @@ class CoreCheckpointConversationBackend:
     ) -> None:
         history = [dict(item) for item in list(materialized.history_json or []) if isinstance(item, dict)]
         payload = dict(materialized.runtime_json or {}) if materialized.runtime_present else {}
-        # user:“修”+(旧版完整快照恢复也共用编号映射，避免相同缺陷从兼容路径复发)。
+        # 说明：(旧版完整快照恢复也共用编号映射，避免相同缺陷从兼容路径复发)。
         restored_state = await self._replace_context_history(
             db, session_id, dict(payload.get("runtime_state_json") or {}), history,
         )
@@ -1789,6 +1881,11 @@ class CoreCheckpointConversationBackend:
             title=resolved_title,
             fork_title_base=fork_title_base,
         )
+        # 说明：(同一次分叉的重试读原分叉凭据，后续从分叉再分叉时不继承凭据)。
+        metadata = projection["snapshot_json"]["session"]["metadata"]
+        metadata.pop("fork_request", None)
+        if options.get("fork_request"):
+            metadata["fork_request"] = options["fork_request"]
         # Split the forked full projection into item rows + metadata row.
         await SqlAlchemyThreadSnapshotStore(
             CoreThreadSnapshot, item_model=CoreThreadSnapshotItem
@@ -1975,6 +2072,7 @@ def register_checkpoint_operations(
         checkpoint_id = str(request.payload.get("checkpoint_id") or "").strip()
         turn_id = str(request.payload.get("turn_id") or "").strip()
         new_session_id = str(request.payload.get("new_session_id") or "").strip() or None
+        client_request_id = str(request.payload.get("client_request_id") or "").strip()
         title = str(request.payload.get("title") or "").strip()
         if not session_id:
             return _operation_error(request, "session_id is required")
@@ -1986,31 +2084,52 @@ def register_checkpoint_operations(
                     event_store=app_event_store,
                     snapshot_store=thread_snapshot_store,
                 )
-                await turn_backend.require_inactive(session_id)
-                fork_session_id = str(new_session_id or uuid.uuid4().hex).strip()
+                if client_request_id and not new_session_id:
+                    identity = json.dumps([session_id, turn_id, client_request_id], ensure_ascii=False)
+                    new_session_id = uuid.uuid5(uuid.NAMESPACE_URL, f"lamtools:turn-fork:{identity}").hex
+                fork_session_id = new_session_id or uuid.uuid4().hex
                 if not fork_session_id or _root_session_id(fork_session_id) != fork_session_id:
                     return _operation_error(request, "new_session_id must identify a main session")
 
-                async def write_turn_fork(db: Any) -> tuple[ForkConversationResult, int]:
+                async def write_turn_fork(db: Any) -> tuple[dict[str, Any], int]:
+                    if client_request_id:
+                        existing = await db.get(CoreThreadSnapshot, fork_session_id)
+                        if existing is not None:
+                            metadata = ((existing.snapshot_json or {}).get("session") or {}).get("metadata") or {}
+                            receipt = metadata.get("fork_request")
+                            if (
+                                not isinstance(receipt, dict)
+                                or metadata.get("forked_from_session_id") != session_id
+                                or receipt.get("id") != client_request_id
+                                or receipt.get("turn_id") != turn_id
+                            ):
+                                raise ValueError("Fork session already exists")
+                            return {}, int(receipt["event_seq"])
+                    await _require_inactive_session_in_db(db, session_id)
                     payload, boundary_seq = await turn_backend.conversation_payload_through_turn(
                         db,
                         session_id=session_id,
                         turn_id=turn_id,
                     )
+                    fork_options: dict[str, Any] = {"turn_id": turn_id, "mode": "conversation_only"}
+                    if client_request_id:
+                        fork_options["fork_request"] = {
+                            "id": client_request_id, "turn_id": turn_id, "event_seq": boundary_seq,
+                        }
                     forked = await turn_backend.fork(
                         db,
                         source_session_id=session_id,
                         new_session_id=fork_session_id,
                         payload=payload,
                         title=title,
-                        options={"turn_id": turn_id, "mode": "conversation_only"},
+                        options=fork_options,
                     )
-                    return forked, boundary_seq
+                    return forked.session_payload, boundary_seq
 
-                forked, boundary_seq = await coordinator(work_root).write_coordinator.run(write_turn_fork)
+                forked_session, boundary_seq = await coordinator(work_root).write_coordinator.run(write_turn_fork)
                 return OperationResult(name=request.name, payload={
                     "session_id": fork_session_id,
-                    "session": forked.session_payload,
+                    "session": forked_session,
                     "mode": "conversation_only",
                     "turn_id": turn_id,
                     "event_seq": boundary_seq,
@@ -2059,10 +2178,8 @@ def register_checkpoint_operations(
             return await rollback_to_turn(request, session_id=session_id, turn_id=turn_id)
         return await restore_checkpoint(request)
 
-    catalog.register("session.checkpoints.create", checkpoint_create)
-    catalog.register("session.checkpoints.graph", checkpoints_graph)
-    catalog.register("session.checkpoints.list", checkpoints_list)
-    catalog.register("session.checkpoints.restore", restore_checkpoint)
+    # 说明：(检查点恢复/列表/创建不再
+    # 对外暴露；回退与分叉只按消息/回合锚点工作。)
     catalog.register("session.rollback", rollback_session)
     catalog.register("session.fork", fork_session)
 
@@ -2098,8 +2215,12 @@ def _restore_label(scope: RestoreScope) -> str:
 
 async def _require_inactive_session(session_factory: async_sessionmaker, session_id: str) -> None:
     async with session_factory() as db:
-        runtime = await db.get(CoreRuntimeSession, session_id)
-        projection = await db.get(CoreThreadSnapshot, session_id)
+        await _require_inactive_session_in_db(db, session_id)
+
+
+async def _require_inactive_session_in_db(db: Any, session_id: str) -> None:
+    runtime = await db.get(CoreRuntimeSession, session_id)
+    projection = await db.get(CoreThreadSnapshot, session_id)
     runtime_status = str((runtime.runtime_state_json or {}).get("status") or "") if runtime is not None else ""
     projection_status = str((projection.snapshot_json or {}).get("status") or "") if projection is not None else ""
     if runtime_status in {"running", "waiting"} or projection_status in {"running", "waiting"}:
@@ -2385,21 +2506,23 @@ async def _next_fork_title(
         base = fallback_base.strip() or "新会话"
 
     source_work_root = str(source_metadata.get("work_root") or "")
-    rows = (
-        await db.execute(select(CoreThreadSnapshot.snapshot_json))
-    ).scalars().all()
+    # 说明：(分叉标题编号只读项目里的标题字段)。
+    header = CoreThreadSnapshot.snapshot_json["session"]
+    title_query = select(header["title"].as_string())
+    if source_work_root:
+        title_query = title_query.where(header["metadata"]["work_root"].as_string() == source_work_root)
+    titles = (await db.scalars(title_query)).all()
     used_numbers: set[int] = set()
-    for raw_state in rows:
-        state = raw_state if isinstance(raw_state, dict) else {}
-        session = state.get("session") if isinstance(state.get("session"), dict) else {}
-        metadata = session.get("metadata") if isinstance(session.get("metadata"), dict) else {}
-        if source_work_root and str(metadata.get("work_root") or "") != source_work_root:
-            continue
-        match = _FORK_TITLE_SUFFIX.fullmatch(str(session.get("title") or "").strip())
+    for title in titles:
+        match = _FORK_TITLE_SUFFIX.fullmatch(str(title or "").strip())
         if match and match.group("base").rstrip() == base:
             used_numbers.add(int(match.group("number")))
     next_number = max(used_numbers, default=0) + 1
     return f"{base}（{next_number}）", base
+
+
+# 说明：(迁移对话结构的会话 ID 时保留用户正文、工具参数和其他原始内容)。
+_FORK_LITERAL_FIELDS = frozenset({"arguments", "content", "delta", "input", "output", "result", "text", "title", "summary"})
 
 
 def _replace_session_id(value: Any, source_session_id: str, fork_session_id: str) -> Any:
@@ -2408,8 +2531,9 @@ def _replace_session_id(value: Any, source_session_id: str, fork_session_id: str
         # well as in list values (item_order), and leaving keys stale breaks
         # the frontend lookup that joins the two.
         return {
-            _replace_session_id(key, source_session_id, fork_session_id): _replace_session_id(
-                item, source_session_id, fork_session_id
+            _replace_session_id(key, source_session_id, fork_session_id): (
+                copy.deepcopy(item) if key in _FORK_LITERAL_FIELDS
+                else _replace_session_id(item, source_session_id, fork_session_id)
             )
             for key, item in value.items()
         }
@@ -2447,7 +2571,7 @@ def _conversation_runtime_payload(
     """Return an idle runtime shell without claiming runtime restoration."""
     source_state = dict((runtime.runtime_state_json if runtime is not None else {}) or {})
     source_metadata = dict(source_state.get("metadata") or {})
-    # user:“修”+(保留当前设置，但摘要及上下文计量只能来自选中回合的历史状态)。
+    # 说明：(保留当前设置，但摘要及上下文计量只能来自选中回合的历史状态)。
     boundary_metadata = context_state.get("metadata") or {}
     for key in ("context_compaction", "context_usage_anchor", "runtime_context_metrics",
                 "runtime_context_reported", "movable_system_context", "_context_compaction_run_id"):
@@ -2460,6 +2584,7 @@ def _conversation_runtime_payload(
     for key in (
         "turn_id",
         "original_user_message",
+        "original_user_turn_id",
         "pending_approval",
         "pending_waiting_request",
         "kernel_steps",

@@ -1,4 +1,4 @@
-"""user:“宿主能力补齐和接口完善与文档更新”+(权限预设和会话设置只读返回，不把设置快照当作批准凭证)。"""
+"""说明：(权限预设和会话设置只读返回，不把设置快照当作批准凭证)。"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -50,7 +50,7 @@ class PluginPermissionAPI:
             if not isinstance(session_id, str) or not session_id.strip() or len(session_id) > 256:
                 raise PermissionAccessError("permissions/invalid-session", "session_id must be a nonblank string of at most 256 characters")
             result = await self._host.read(session_id.strip())
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(调用租约排空不等于撤回后仍能返回结果，返回前复核原启动代)。
+            # 说明：(调用租约排空不等于撤回后仍能返回结果，返回前复核原启动代)。
             self._scope.check_open()
             return result
         finally:

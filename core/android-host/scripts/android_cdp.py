@@ -128,7 +128,7 @@ def find_adb() -> str:
     import os
     from pathlib import Path
 
-    for candidate in (os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"), r"E:\Environment\AndroidSDK"):
+    for candidate in (os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"), str(Path.home() / "Android" / "Sdk")):
         if candidate and (Path(candidate) / "platform-tools").exists():
             return str(Path(candidate) / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb"))
     return "adb"

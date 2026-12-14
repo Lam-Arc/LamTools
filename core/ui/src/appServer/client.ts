@@ -1,12 +1,22 @@
 import type { CoreAppEvent, CoreAppSnapshot } from '@/appServer/protocol.ts'
 import type { LamToolsTransport, TransportConnectionState, TransportMessage } from '@/transport/index.ts'
-import { TransportRequestTimeoutError } from '@/transport/index.ts'
+import { TransportRequestTimeoutError, TransportRpcError } from '@/transport/index.ts'
+import { TransportDisconnectedError } from '@/transport/types.ts'
+import { isPendingWriteMethod, matchesWriteReceipt, readWriteReceipt, writeReceiptResponse, type PendingWriteMethod } from '@/appServer/pendingWrites.ts'
+import { isCoreSessionBusyError } from '@/appServer/workbenchActions.ts'
 
 export class CoreRequestAcceptanceUnknownError extends Error {
   readonly code = 'ACCEPTANCE_UNKNOWN'
   constructor(readonly clientMessageId: string, readonly cause: unknown) {
-    super('Message acceptance could not be confirmed. Retry the same submission to check its status.')
+    super('这条消息暂未确认送达，重新连接后会查询原请求的回执。')
     this.name = 'CoreRequestAcceptanceUnknownError'
+  }
+}
+
+export class CoreHistoryEditConflictError extends Error {
+  constructor() {
+    super('会话历史已更新，请重新打开原消息编辑。')
+    this.name = 'CoreHistoryEditConflictError'
   }
 }
 
@@ -52,6 +62,8 @@ export interface CoreThreadGapNotification {
   thread_id?: string
   reason?: string
   dropped?: number
+  through_seq?: number
+  snapshot_required?: boolean
 }
 
 export interface CoreAppServerClientOptions {
@@ -70,6 +82,20 @@ export class CoreAppServerClosedError extends Error {
   }
 }
 
+/**
+ * The server refused a business call because this connection never completed
+ * the initialize handshake, and one automatic re-handshake did not fix it.
+ * 说明：(不要把英文协议原句丢给用户：
+ * 面向用户的文案只说清「连接正在重连、稍后再试」，技术原因留在 code 里)。
+ */
+export class CoreAppServerNotReadyError extends Error {
+  readonly code = 'NOT_READY'
+  constructor() {
+    super('与主程序的连接还没就绪，正在重新连接，请稍后再试。')
+    this.name = 'CoreAppServerNotReadyError'
+  }
+}
+
 export class CoreAppServerClient {
   capabilities: Record<string, unknown> = {}
   private readonly transport: LamToolsTransport
@@ -77,7 +103,7 @@ export class CoreAppServerClient {
   private removeStateListener: (() => void) | null = null
   private readonly serverRequestIds = new Map<string, number | string>()
   private readonly acceptanceWaiters = new Set<{
-    method: string; threadId: string; clientId: string
+    method: PendingWriteMethod; threadId: string; clientId: string
     resolve(value: Record<string, unknown>): void
   }>()
   private closed = false
@@ -142,16 +168,40 @@ export class CoreAppServerClient {
   }
 
   async request(method: string, params: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<Record<string, unknown>> {
+    await this.ensureHandshake(method)
+    try {
+      return await this.performRequest(method, params, timeoutMs)
+    } catch (error) {
+      // 说明：(服务器这条可重试错误是唯一的
+      // 自愈信号：说明当前 socket 换过、但客户端还认为握过手。把标记重置后在当前连接上
+      // 补一次 initialize，再重试一次；否则按秒轮询会永远静默地撞在同一个拒绝上。)
+      if (method === 'initialize' || !isNotInitializedError(error)) throw error
+      this.initialized = false
+      await this.ensureHandshake(method)
+      try {
+        return await this.performRequest(method, params, timeoutMs)
+      } catch (retryError) {
+        if (!isNotInitializedError(retryError)) throw retryError
+        throw new CoreAppServerNotReadyError()
+      }
+    }
+  }
+
+  private async ensureHandshake(method: string): Promise<void> {
     if (this.closed) throw new CoreAppServerClosedError()
+    if (method === 'initialize') return
     // A transport can publish `connected` before this protocol client has
     // completed initialize. Every business RPC shares the current initialize
     // promise so reconnect callbacks cannot overtake the handshake.
-    if (method !== 'initialize' && !this.initialized) {
-      await this.connect(this.lastConnectParams)
-      if (this.closed || !this.initialized) throw new CoreAppServerClosedError()
-    }
+    if (this.initialized) return
+    await this.connect(this.lastConnectParams)
+    if (this.closed || !this.initialized) throw new CoreAppServerClosedError()
+  }
+
+  private async performRequest(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
     const clientId = String(params.client_message_id || '')
-    if (!clientId || (method !== 'turn/start' && method !== 'turn/resume')) {
+    const threadId = String(params.thread_id || '')
+    if (!clientId || !threadId || !isPendingWriteMethod(method)) {
       return await this.requestRaw(method, params, timeoutMs)
     }
     // A committed, correlated acceptance event is as authoritative as the RPC
@@ -159,18 +209,28 @@ export class CoreAppServerClient {
     const abort = new AbortController()
     let resolve!: (value: Record<string, unknown>) => void
     const accepted = new Promise<Record<string, unknown>>((done) => { resolve = done })
-    const waiter = { method, threadId: String(params.thread_id || ''), clientId, resolve }
+    const waiter = { method, threadId, clientId, resolve }
     this.acceptanceWaiters.add(waiter)
     const acknowledgement = this.requestRaw(method, params, timeoutMs, abort.signal).catch(async (error) => {
-      if (!(error instanceof TransportRequestTimeoutError)) throw error
-      // Reconcile once using the SAME idempotency key, not a new submission.
-      // Keep the original deadline; this separate bounded lookup can recover
-      // a lost reply after durable acceptance. No execution wait or timeout bump.
-      try {
-        return await this.requestRaw(method, params, 5_000, abort.signal)
-      } catch (recoveryError) {
-        throw new CoreRequestAcceptanceUnknownError(clientId, recoveryError)
+      // 说明：(请求超时只读回执，直接断线则交给重连处理，均不自动重发)。
+      if (error instanceof TransportRequestTimeoutError) {
+        try {
+          const response = await this.requestRaw('thread/writeReceipts', {
+            thread_id: threadId, client_message_ids: [clientId],
+          }, 5_000, abort.signal)
+          const receipt = readWriteReceipt(response, method, threadId, clientId)
+          if (receipt) return writeReceiptResponse(method, receipt)
+        } catch (recoveryError) {
+          throw new CoreRequestAcceptanceUnknownError(clientId, recoveryError)
+        }
+        throw new CoreRequestAcceptanceUnknownError(clientId, error)
       }
+      const untypedTransportFailure = error instanceof TransportRpcError && error.code === undefined
+        && !isCoreSessionBusyError(error) && !error.message.includes('Revision conflict; refresh the session')
+      if (error instanceof TransportDisconnectedError || untypedTransportFailure) {
+        throw new CoreRequestAcceptanceUnknownError(clientId, error)
+      }
+      throw error
     })
     try {
       return await Promise.race([acknowledgement, accepted])
@@ -258,10 +318,9 @@ export class CoreAppServerClient {
       }
       const event = asEventEnvelope(message.method, params)
       for (const waiter of this.acceptanceWaiters) {
-        const expected = waiter.method === 'turn/start' ? 'turn/accepted' : 'turn/started'
-        if (event.method === expected && event.thread_id === waiter.threadId
+        if (matchesWriteReceipt(waiter.method, event) && event.thread_id === waiter.threadId
             && event.client_message_id === waiter.clientId) {
-          waiter.resolve({ events: [event], ...(waiter.method === 'turn/resume' ? { turn_id: event.turn_id } : {}) })
+          waiter.resolve(writeReceiptResponse(waiter.method, event))
         }
       }
       this.options.onEvent?.(event)
@@ -279,6 +338,25 @@ export class CoreAppServerClient {
 function asEventEnvelope(method: string | undefined, params: Record<string, unknown>): CoreAppEvent {
   if (typeof params.method === 'string') return params as unknown as CoreAppEvent
   return { ...params, method: method ?? '' } as unknown as CoreAppEvent
+}
+
+// Dedicated server code for "business frame before initialize".
+const NOT_INITIALIZED_CODE = -32002
+
+/**
+ * Recognize the pre-handshake rejection. Newer Core builds send the dedicated
+ * code plus `data.reason`; older builds reused INVALID_REQUEST for the same
+ * meaning, so the reason string is the fallback.
+ */
+function isNotInitializedError(error: unknown): boolean {
+  if (!(error instanceof TransportRpcError)) return false
+  if (error.code === NOT_INITIALIZED_CODE) return true
+  const data = error.data
+  return Boolean(
+    data
+    && typeof data === 'object'
+    && (data as { reason?: unknown }).reason === 'not_initialized',
+  )
 }
 
 function mapTransportState(state: TransportConnectionState): 'connecting' | 'open' | 'closed' | 'error' {

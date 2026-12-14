@@ -1,6 +1,6 @@
 """The six declarative capabilities of a plugin.
 
-user:“技能，工具，钩子，mcp，斜杠命令，上下文片段”+这些都只靠清单和文件
+说明：这些都只靠清单和文件
 声明，宿主读取后交给后面的装配阶段；一条坏声明只影响自己那颗插件。
 """
 
@@ -152,7 +152,7 @@ def _read_tools(manifest: PluginManifest) -> list[PluginToolSpec]:
                 raise CapabilityError(manifest.name, f"{path.name} tool #{index} is missing name")
             if not handler:
                 if process_runtime:
-                    # user:“外部进程插件运行时”+(工具处理函数在子进程里，
+                    # 说明：(工具处理函数在子进程里，
                     # 清单只需要声明工具名和参数结构)。
                     handler = f"process:{name}"
                 else:
@@ -221,7 +221,7 @@ def _skill_root(location: Path, roots: list[Path]) -> Path:
 
 
 def declared_skill_roots(manifest: PluginManifest) -> list[Path]:
-    """user:“技能根也是资源根”+清单声明的 skills 目录无论有没有 SKILL.md
+    """说明：清单声明的 skills 目录无论有没有 SKILL.md
     都进装配：技能索引只认 SKILL.md，但 read_file 的可搜索路径要认根。
     """
     try:

@@ -18,8 +18,8 @@ const layoutCssSource = readFileSync(
 
 describe('composer editor height cap', () => {
   it('caps the main composer at 8 content lines', () => {
-    // user:“修复输入栏高度无上限的 bug，多行时可达 8 行高即为极限”
-    // user:“不只是八行 我看那都超出屏幕了”+(上限仍是 8 行；修复的是个别 WebView
+    // 说明：
+    // 说明：(上限仍是 8 行；修复的是个别 WebView
     // 没吃到主题限高，导致完全不受限)。
     expect(COMPOSER_EDITOR_MAX_LINES).toBe(8)
     expect(composerEditorMaxHeight()).toBe('calc(8 * 1.6em + 2 * 8px)')
@@ -31,7 +31,7 @@ describe('composer editor height cap', () => {
   })
 
   it('writes the cap onto the scroller itself and as a static CSS fallback', () => {
-    // user:“我看那都超出屏幕了”+(不能只依赖 CodeMirror 运行时注入的主题样式：
+    // 说明：(不能只依赖 CodeMirror 运行时注入的主题样式：
     // 限高同时写到滚动容器的内联样式和静态样式表，个别 WebView 没吃到主题也不会失控)。
     expect(componentSource).toContain('view.scrollDOM.style.maxHeight = composerEditorMaxHeight()')
     expect(componentSource).toContain("'--composer-editor-max-height': composerEditorMaxHeight()")
@@ -45,8 +45,7 @@ describe('composer editor height cap', () => {
   })
 
   it('keeps each uploaded file tag between 32px and 64px and hides the overflow', () => {
-    // user:“上传附件之后，附件的标签没有做长度限制，容易把输入区撑满，导致难以
-    // 点击继续输入，请把附件限制在 32px-64px 内，超出部分文字隐藏”+(每个文件
+    // 说明：(每个文件
     // 标签固定为 32–64px 的小胶囊，长文件名显示省略号，完整名称留在 title 里)。
     const rule = layoutCssSource.match(
       /\.inline-file-composer \.composer-file-token\s*\{([^}]*)\}/,
@@ -63,7 +62,7 @@ describe('composer editor height cap', () => {
   })
 
   it('softens the typed question text below full glare', () => {
-    // user:“修复输入栏中向 Sunday 提出问题的文字颜色过亮的问题”
+    // 说明：
     expect(componentSource).toMatch(
       /color:\s*'color-mix\(in srgb,\s*var\(--theme-composer-text\) 85%, transparent\)'/,
     )
@@ -75,7 +74,7 @@ describe('composer editor height cap', () => {
   })
 
   it('keeps the CodeMirror screen-reader announcement visually hidden', () => {
-    // user:“修复输入栏中有时会出现什么什么什么 deleted 的问题”+(截图确认是
+    // 说明：(截图确认是
     // CodeMirror 删除选区时的读屏公告“Selection deleted”漏显示；官方隐藏依赖
     // position:fixed，WebView2 下可能失效，这里用 1×1 + 裁切的视觉隐藏兜底，
     // 读屏仍可播报、界面永不显示)。

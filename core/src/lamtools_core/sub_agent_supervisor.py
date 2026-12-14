@@ -18,6 +18,12 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Literal
 from weakref import WeakKeyDictionary, WeakValueDictionary
 
+from lamtools_core.app.rust_db import (
+    RustCoreDb,
+    acquire_rust_db_for_path,
+    borrow_rust_db_for_path,
+    release_rust_db_for_path,
+)
 from lamtools_core.config.model_store import ModelStore
 from lamtools_core.llm import REASONING_LEVELS
 from lamtools_core.runtime_owner import (
@@ -120,9 +126,9 @@ class SubAgentRecord:
     #: lease never expires; a run that exceeds it is marked failed by the
     #: watchdog instead of showing "running" forever.
     lease_until: float = 0.0
-    # user:“修 问题严重的话 就重新设计”+(每次执行与控制动作使用持久令牌，使旧结果失去写入权)。
+    # 说明：(每次执行与控制动作使用持久令牌，使旧结果失去写入权)。
     execution_token: str = ""
-    # user:“给我把 2 阶段做完，前端除外”+(成员持久捕获执行目录，不改变项目/模型配置根)。
+    # 说明：(成员持久捕获执行目录，不改变项目/模型配置根)。
     execution_directory: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -336,6 +342,11 @@ class SubAgentSupervisor:
         # invocation; unacknowledged rows survive process exit/checkpoint failure.
         self._offered_mail: dict[str, set[str]] = {}
         self._initial_mail_ids: dict[str, list[str]] = {}
+        # member -> (call_id, run_id, turn_id) of the instruction it is executing.
+        # A supplement consumed at a step boundary takes over this slot so the
+        # child's following events nest under the supplement, not under the call
+        # that opened the turn.
+        self._child_sources: dict[str, tuple[str, str, str]] = {}
         self._provider_messages_by_invocation: dict[str, set[str]] = {}
         self._closed = False
         self._owned_runner: Any | None = None
@@ -347,7 +358,27 @@ class SubAgentSupervisor:
         # so the fact can be retracted for that same turn once the last member
         # it named finishes. Empty when no such fact is outstanding.
         self._member_wait_turn_id = ""
+        # 说明：(复用或按路径引用计数打开 Rust WAL 数据库引擎，消除事件循环同步 sqlite3 阻塞)。
+        self._rust_db, self._owns_rust_db_ref = acquire_rust_db_for_path(self.database_path)
         self._init_db()
+
+    def _active_rust_db(self) -> RustCoreDb | None:
+        if self._rust_db is not None and self._rust_db.is_active:
+            return self._rust_db
+        return None
+
+    def release_db(self) -> None:
+        if getattr(self, "_owns_rust_db_ref", False):
+            self._owns_rust_db_ref = False
+            release_rust_db_for_path(self.database_path)
+        self._rust_db = None
+
+    def _raw_sub_agent_rows(self) -> list[sqlite3.Row]:
+        with self._connection() as db:
+            return db.execute(
+                "SELECT name,payload FROM sub_agents WHERE parent_thread_id=? ORDER BY name",
+                (self.parent_thread_id,),
+            ).fetchall()
 
     def update_runner(self, runner: Any) -> None:
         self.runner = runner
@@ -374,7 +405,7 @@ class SubAgentSupervisor:
         )
 
     def _connect(self) -> sqlite3.Connection:
-        # user:“覆盖异常中断、任务取消、超时、并发竞争、数据库断连及应用退出等场景”+(成员库是同步 sqlite3，
+        # 说明：(成员库是同步 sqlite3，
         # 默认忙等 5 秒且跑在事件循环线程上，一次锁等待会把整个应用连同连接池计时一起冻住)。
         connection = sqlite3.connect(
             self.database_path,
@@ -399,6 +430,10 @@ class SubAgentSupervisor:
             connection.close()
 
     def _init_db(self) -> None:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            rust_db.call_sync("sub_agent_init_db")
+            return
         with self._connection() as db:
             db.execute(
                 """
@@ -420,6 +455,11 @@ class SubAgentSupervisor:
                   id TEXT PRIMARY KEY, parent_thread_id TEXT NOT NULL, name TEXT NOT NULL,
                   direction TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL,
                   message_key TEXT NOT NULL, created_at REAL NOT NULL, delivered_at REAL,
+                  tags TEXT NOT NULL DEFAULT '', wake INTEGER NOT NULL DEFAULT 0,
+                  wake_count INTEGER NOT NULL DEFAULT 0,
+                  source_call_id TEXT NOT NULL DEFAULT '',
+                  source_run_id TEXT NOT NULL DEFAULT '',
+                  source_turn_id TEXT NOT NULL DEFAULT '',
                   UNIQUE(parent_thread_id, name, direction, message_key)
                 )
                 """
@@ -435,6 +475,41 @@ class SubAgentSupervisor:
                     """
                 )
                 db.execute("DROP TABLE sub_agent_mailbox_legacy")
+            # 说明：(旧库就地补列：语义标签、
+            # 唤醒标记与已唤醒次数；既有行默认不唤醒，历史未投递事件由
+            # migrate_pending_member_events_to_wake 一次性转成唤醒消息。)
+            present_mailbox_columns = {
+                str(row["name"])
+                for row in db.execute("PRAGMA table_info(sub_agent_mailbox)").fetchall()
+            }
+            for column, ddl in (
+                ("tags", "ALTER TABLE sub_agent_mailbox ADD COLUMN tags TEXT NOT NULL DEFAULT ''"),
+                ("wake", "ALTER TABLE sub_agent_mailbox ADD COLUMN wake INTEGER NOT NULL DEFAULT 0"),
+                (
+                    "wake_count",
+                    "ALTER TABLE sub_agent_mailbox ADD COLUMN wake_count INTEGER NOT NULL DEFAULT 0",
+                ),
+                # 说明：(补充消息要带着送达它的那次父调用：界面按这个调用给
+                # 子代理事件认亲，缺了它补充只能排在它触发的输出后面)。
+                (
+                    "source_call_id",
+                    "ALTER TABLE sub_agent_mailbox ADD COLUMN source_call_id TEXT NOT NULL DEFAULT ''",
+                ),
+                (
+                    "source_run_id",
+                    "ALTER TABLE sub_agent_mailbox ADD COLUMN source_run_id TEXT NOT NULL DEFAULT ''",
+                ),
+                (
+                    "source_turn_id",
+                    "ALTER TABLE sub_agent_mailbox ADD COLUMN source_turn_id TEXT NOT NULL DEFAULT ''",
+                ),
+            ):
+                if column not in present_mailbox_columns:
+                    db.execute(ddl)
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS sub_agent_mailbox_wake "
+                "ON sub_agent_mailbox(parent_thread_id, direction, delivered_at, wake)"
+            )
             # 成员状态变化事件：与「成员来信」邮箱分开存放，避免改变既有
             # 邮箱语义；事件按 event_key 幂等，投递状态由 delivered_at 记录。
             db.execute(
@@ -454,43 +529,63 @@ class SubAgentSupervisor:
         async with self._lock:
             # The registry is shared with CLI/other hosts. Never reap work still
             # owned by a live process, including the pre-kernel launch boundary.
-            with self._connection() as db:
-                candidates = db.execute(
-                    "SELECT name,payload FROM sub_agents WHERE parent_thread_id=?",
-                    (self.parent_thread_id,),
-                ).fetchall()
+            rust_db = self._active_rust_db()
+            if rust_db is not None:
+                res = await rust_db.call(
+                    "sub_agent_list",
+                    {"parent_thread_id": self.parent_thread_id},
+                )
+                candidates = list((res or {}).get("records") or [])
+            else:
+                candidates = [json.loads(row["payload"]) for row in self._raw_sub_agent_rows()]
             live_names: set[str] = set()
             store = getattr(self.runner, "state_store", None)
-            for row in candidates:
-                payload = json.loads(row["payload"])
+            for payload in candidates:
                 owner = payload.get("runtime_owner") or {}
                 if not owner and store is not None and payload.get("sub_session_id"):
                     state = await store.get(payload["sub_session_id"])
                     owner = read_owner(getattr(state, "metadata", {}))
-                if owner_is_live(owner):
-                    live_names.add(row["name"])
-            with self._connection() as db:
-                rows = db.execute(
-                    "SELECT name,payload FROM sub_agents WHERE parent_thread_id=?",
-                    (self.parent_thread_id,),
-                ).fetchall()
-                for row in rows:
-                    payload = json.loads(row["payload"])
-                    if (payload.get("status") == "running" and row["name"] not in live_names
-                            and not owner_is_live(payload.get("runtime_owner"))):
-                        payload["status"] = "interrupted"
-                        payload["completed_at"] = time.time()
-                        if payload.get("started_at"):
-                            payload["elapsed_ms"] = int((payload["completed_at"] - payload["started_at"]) * 1000)
-                        db.execute(
-                            "UPDATE sub_agents SET payload=? WHERE parent_thread_id=? AND name=?",
-                            (json.dumps(payload), self.parent_thread_id, row["name"]),
-                        )
-                        interrupted.append(SubAgentRecord(**payload))
+                if owner_is_live(owner) and payload.get("name"):
+                    live_names.add(str(payload["name"]))
+            if rust_db is not None:
+                # Re-include records still owned inline by runtime_owner before Rust marks non-live running rows interrupted
+                still_live = set(live_names)
+                for payload in candidates:
+                    if payload.get("name") and owner_is_live(payload.get("runtime_owner")):
+                        still_live.add(str(payload["name"]))
+                res = await rust_db.call(
+                    "sub_agent_recover_mark_interrupted",
+                    {
+                        "parent_thread_id": self.parent_thread_id,
+                        "live_names": sorted(still_live),
+                        "now": time.time(),
+                    },
+                )
+                for payload in (res or {}).get("interrupted") or []:
+                    interrupted.append(SubAgentRecord(**payload))
+            else:
+                with self._connection() as db:
+                    rows = db.execute(
+                        "SELECT name,payload FROM sub_agents WHERE parent_thread_id=?",
+                        (self.parent_thread_id,),
+                    ).fetchall()
+                    for row in rows:
+                        payload = json.loads(row["payload"])
+                        if (payload.get("status") == "running" and row["name"] not in live_names
+                                and not owner_is_live(payload.get("runtime_owner"))):
+                            payload["status"] = "interrupted"
+                            payload["completed_at"] = time.time()
+                            if payload.get("started_at"):
+                                payload["elapsed_ms"] = int((payload["completed_at"] - payload["started_at"]) * 1000)
+                            db.execute(
+                                "UPDATE sub_agents SET payload=? WHERE parent_thread_id=? AND name=?",
+                                (json.dumps(payload), self.parent_thread_id, row["name"]),
+                            )
+                            interrupted.append(SubAgentRecord(**payload))
         # 事件写入放在连接释放之后：独立连接不会与外层写事务互相锁住。
         for record in interrupted:
             await self._record_member_event(record, "member_interrupted", detail="进程重启时该成员仍在运行")
-        # user:“主子代理控制关系持久保存，重启后仍可完整恢复”+重启对账建出来的
+        # 说明：重启对账建出来的
         # 监督器就是本进程的成员所有者；登记它是为了让恢复入口按持久记录找到人，
         # 而不是碰运气看启动时是否恰好缓存过这个会话（AR-03）。
         _remember_supervisor(self)
@@ -578,7 +673,7 @@ class SubAgentSupervisor:
             return SubAgentOperationResult(record, "enabled" if existing else "created")
 
     def member_execution_directory(self, name):
-        # user:“给我把 2 阶段做完，前端除外”+(恢复继续读取原成员记录；丢失目录明确失败，不跟随父会话漂移)。
+        # 说明：(恢复继续读取原成员记录；丢失目录明确失败，不跟随父会话漂移)。
         from lamtools_core.plugin_system.working_directory import directory_exists
         record = self._load(name)
         if record is None:
@@ -666,6 +761,7 @@ class SubAgentSupervisor:
                 record.elapsed_ms = record.elapsed_ms or 0
             self._save(record)
             self._pending_prompts.pop(child_name, None)
+            self._child_sources.pop(child_name, None)
             task = self._tasks.pop(child_name, None)
             inline = self._inline_tasks.pop(child_name, None)
             for candidate in (task, inline):
@@ -730,19 +826,26 @@ class SubAgentSupervisor:
             # removed: a failure here leaves the record in place for a retry
             # instead of orphaning rows nothing can find again.
             freed = await self._purge_sub_session(record)
-            with self._connection() as db:
-                db.execute(
-                    "DELETE FROM sub_agents WHERE parent_thread_id=? AND name=?",
-                    (self.parent_thread_id, child_name),
+            rust_db = self._active_rust_db()
+            if rust_db is not None:
+                await rust_db.call(
+                    "sub_agent_delete_member",
+                    {"parent_thread_id": self.parent_thread_id, "name": child_name},
                 )
-                db.execute(
-                    "DELETE FROM sub_agent_events WHERE parent_thread_id=? AND name=?",
-                    (self.parent_thread_id, child_name),
-                )
-                db.execute(
-                    "DELETE FROM sub_agent_mailbox WHERE parent_thread_id=? AND name=?",
-                    (self.parent_thread_id, child_name),
-                )
+            else:
+                with self._connection() as db:
+                    db.execute(
+                        "DELETE FROM sub_agents WHERE parent_thread_id=? AND name=?",
+                        (self.parent_thread_id, child_name),
+                    )
+                    db.execute(
+                        "DELETE FROM sub_agent_events WHERE parent_thread_id=? AND name=?",
+                        (self.parent_thread_id, child_name),
+                    )
+                    db.execute(
+                        "DELETE FROM sub_agent_mailbox WHERE parent_thread_id=? AND name=?",
+                        (self.parent_thread_id, child_name),
+                    )
             self._pending_prompts.pop(child_name, None)
             self._tasks.pop(child_name, None)
             self._offered_mail.pop(child_name, None)
@@ -800,13 +903,15 @@ class SubAgentSupervisor:
             call_id = str(ids.get("call_id") or "")
             run_id = str(ids.get("run_id") or "")
             message_key = f"{run_id}:{call_id}" if call_id else uuid.uuid4().hex
-            inserted = self._mail(child_name, "parent_to_child", body, message_key=message_key)
-            with self._connection() as db:
-                message_id = db.execute(
-                    "SELECT id FROM sub_agent_mailbox WHERE parent_thread_id=? AND name=? "
-                    "AND direction='parent_to_child' AND message_key=?",
-                    (self.parent_thread_id, child_name, message_key),
-                ).fetchone()["id"]
+            inserted, message_id = self._mail_with_id(
+                child_name,
+                "parent_to_child",
+                body,
+                message_key=message_key,
+                source_call_id=call_id,
+                source_run_id=run_id,
+                source_turn_id=str(ids.get("turn_id") or ""),
+            )
             if not inserted:
                 return {
                     "accepted": True,
@@ -886,19 +991,14 @@ class SubAgentSupervisor:
         victims: list[SubAgentRecord] = []
         tasks: list[asyncio.Task[None]] = []
         async with self._lock:
-            # user:“继续”+(单成员入口只筛选这一成员；原会话级停止默认范围保持)。
+            # 说明：(单成员入口只筛选这一成员；原会话级停止默认范围保持)。
             if member_name is not None:
                 self._required(validate_name(member_name))
             names = {member_name} if member_name is not None else set(self._tasks)
-            with self._connection() as db:
-                rows = db.execute(
-                    "SELECT name,payload FROM sub_agents WHERE parent_thread_id=?",
-                    (self.parent_thread_id,),
-                ).fetchall()
-            for row in rows:
-                if member_name is not None and row["name"] != member_name:
+            for payload in self._list_rows():
+                if member_name is not None and payload.get("name") != member_name:
                     continue
-                record = SubAgentRecord(**json.loads(row["payload"]))
+                record = SubAgentRecord(**payload)
                 task = self._tasks.get(record.name)
                 active = record.status in {"running", "pending"} or (
                     task is not None and not task.done()
@@ -911,7 +1011,7 @@ class SubAgentSupervisor:
                     raise ValueError(
                         f"sub-agent '{record.name}' is owned by another running process"
                     )
-                # user:“终止不能复用可恢复的 interrupted”+用户终止写独立终态，
+                # 说明：用户终止写独立终态，
                 # 只有崩溃重启留下的 interrupted 才允许被 Resume 复活。
                 record.status = final_status or (
                     "terminated" if include_paused else "interrupted"
@@ -922,6 +1022,7 @@ class SubAgentSupervisor:
                     record.elapsed_ms = int((record.completed_at - record.started_at) * 1000)
                 self._save(record)
                 self._pending_prompts.pop(record.name, None)
+                self._child_sources.pop(record.name, None)
                 self._initial_mail_ids.pop(record.name, None)
                 self._offered_mail.pop(record.name, None)
                 self._resume_names.discard(record.name)
@@ -961,7 +1062,7 @@ class SubAgentSupervisor:
         return [record.to_dict() for record in victims]
 
     async def interrupt_member(self, name: str) -> dict[str, Any]:
-        # user:“继续”+(具名单成员中断复用原取消和落盘，不设置会影响所有成员的暂停信号)。
+        # 说明：(具名单成员中断复用原取消和落盘，不设置会影响所有成员的暂停信号)。
         child_name = validate_name(name)
         identity = current_child_identity()
         if identity is not None and identity[0] is self and identity[2] == child_name:
@@ -1083,18 +1184,13 @@ class SubAgentSupervisor:
         victims: list[SubAgentRecord] = []
         tasks: list[asyncio.Task[None]] = []
         async with self._lock:
-            # user:“修 问题严重的话 就重新设计”+(等锁期间目标已换代时，旧暂停既不能发信号，也不能修改成员)。
+            # 说明：(等锁期间目标已换代时，旧暂停既不能发信号，也不能修改成员)。
             if control_guard is not None and not control_guard():
                 return []
             self.pause_event.set()
             names = set(self._tasks)
-            with self._connection() as db:
-                rows = db.execute(
-                    "SELECT name,payload FROM sub_agents WHERE parent_thread_id=?",
-                    (self.parent_thread_id,),
-                ).fetchall()
-            for row in rows:
-                record = SubAgentRecord(**json.loads(row["payload"]))
+            for payload in self._list_rows():
+                record = SubAgentRecord(**payload)
                 task = self._tasks.get(record.name)
                 active = record.status in {"running", "pending"} or (
                     task is not None and not task.done()
@@ -1112,6 +1208,7 @@ class SubAgentSupervisor:
                     record.elapsed_ms = int((record.completed_at - record.started_at) * 1000)
                 self._save(record)
                 self._pending_prompts.pop(record.name, None)
+                self._child_sources.pop(record.name, None)
                 self._initial_mail_ids.pop(record.name, None)
                 self._offered_mail.pop(record.name, None)
                 self._resume_names.discard(record.name)
@@ -1166,23 +1263,18 @@ class SubAgentSupervisor:
         member_name: str | None = None,
         require_continuation: bool = False,
     ) -> list[dict[str, Any]]:
-        # user:“修 问题严重的话 就重新设计”+(没有真实执行器时不能先写正在恢复)。
+        # 说明：(没有真实执行器时不能先写正在恢复)。
         resumed: list[SubAgentRecord] = []
         async with self._lock:
-            # user:“继续”+(具名恢复不能清除父会话暂停，也不能以全新run伪装已提交状态的继续)。
+            # 说明：(具名恢复不能清除父会话暂停，也不能以全新run伪装已提交状态的继续)。
             if member_name is not None:
                 self._required(validate_name(member_name))
             if require_continuation and self._pause_event is not None and self._pause_event.is_set():
                 raise ValueError("Parent session is paused; resume it through the session controller")
-            with self._connection() as db:
-                rows = db.execute(
-                    "SELECT name,payload FROM sub_agents WHERE parent_thread_id=? ORDER BY name",
-                    (self.parent_thread_id,),
-                ).fetchall()
-            for row in rows:
-                if member_name is not None and row["name"] != member_name:
+            for payload in self._list_rows():
+                if member_name is not None and payload.get("name") != member_name:
                     continue
-                record = SubAgentRecord(**json.loads(row["payload"]))
+                record = SubAgentRecord(**payload)
                 if record.status not in statuses:
                     continue
                 if not any(callable(getattr(self.runner, attr, None)) for attr in ("run", "resume_interrupted")):
@@ -1196,7 +1288,7 @@ class SubAgentSupervisor:
                     store = getattr(self.runner, "state_store", None)
                     if not callable(getattr(self.runner, "resume_interrupted", None)) or not callable(getattr(store, "get", None)):
                         raise ValueError("Committed-state continuation provider is unavailable")
-                    # user:“继续”+(冷恢复尚未重建共享事件时，也遵守父会话已经落盘的暂停状态)。
+                    # 说明：(冷恢复尚未重建共享事件时，也遵守父会话已经落盘的暂停状态)。
                     parent_state = await store.get(self.parent_thread_id)
                     if parent_state is not None and parent_state.status in {"paused", "suspended"}:
                         raise ValueError("Parent committed state is paused; resume it through the session controller")
@@ -1295,6 +1387,14 @@ class SubAgentSupervisor:
                 setter = getattr(run_runner, "set_pause_event", None)
                 if callable(setter):
                     setter(self.pause_event)
+                # 说明：(先认领本次运行的来源调用，再让执行器按事件读取它：
+                # 期间被消化的补充会改写这个槽位，之后的输出才算在补充名下)。
+                self._child_sources[name] = (
+                    record.source_call_id,
+                    record.source_run_id,
+                    record.source_turn_id,
+                )
+                provider = lambda child=name: self._child_source(child)  # noqa: E731
                 token = _child_identity.set((self, record.type, record.name))
                 invocation_id = uuid.uuid4().hex
                 self._provider_messages_by_invocation[invocation_id] = set()
@@ -1306,11 +1406,14 @@ class SubAgentSupervisor:
                     # run instead of waiting for bookkeeping.
                     async with self.agent_lock(name):
                         async with self._run_semaphore:
-                            # user:“继续”+(实际持有的执行器也须支持继续；克隆缺少能力时失败，不能退回新run)。
+                            # 说明：(实际持有的执行器也须支持继续；克隆缺少能力时失败，不能退回新run)。
                             if resume and require_continuation and not callable(getattr(run_runner, "resume_interrupted", None)):
                                 raise ValueError("Owned runner does not support committed-state continuation")
                             if resume and hasattr(run_runner, "resume_interrupted"):
                                 result = await run_runner.resume_interrupted(
+                                    **self._provider_kwargs(
+                                        getattr(run_runner, "resume_interrupted", None), provider
+                                    ),
                                     session_id=record.sub_session_id,
                                     agent=record.name,
                                     model=record.model_id,
@@ -1324,6 +1427,7 @@ class SubAgentSupervisor:
                                 )
                             else:
                                 result = await run_runner.run(
+                                    **self._provider_kwargs(getattr(run_runner, "run", None), provider),
                                     task=prompt or "Continue the interrupted sub-agent task using committed conversation history.",
                                     agent=record.name, model=record.model_id,
                                     reasoning_level=record.reasoning_level, mode=record.type,
@@ -1344,7 +1448,7 @@ class SubAgentSupervisor:
                     current = self._required(name)
                     if not self.result_is_current(name, execution_token):
                         return
-                    # user:“把最多 500 字符这个限制给去掉”+(上游记录也保留完整最终消息，避免通知前已被截断。)
+                    # 说明：(上游记录也保留完整最终消息，避免通知前已被截断。)
                     current.summary = str(getattr(result, "message", "") or getattr(result, "error", ""))
                     decision = str(getattr(result, "decision", "done"))
                     current.status = _result_status(result)
@@ -1394,6 +1498,26 @@ class SubAgentSupervisor:
                         await self._record_member_event(record, "member_failed", detail=str(exc))
             await self._maybe_report_members_drained(exclude=name)
 
+    def _child_source(self, name: str) -> tuple[str, str, str]:
+        """The parent call the child's next events belong to."""
+        return self._child_sources.get(name, ("", "", ""))
+
+    @staticmethod
+    def _provider_kwargs(target: Any, provider: Any) -> dict[str, Any]:
+        """Offer the attribution provider only to runners that accept it.
+
+        A host runner that knows the provider follows the instruction being
+        executed; an older or third-party runner keeps the static stamp it was
+        constructed with, so delegating still works.
+        """
+        if not callable(target):
+            return {}
+        try:
+            inspect.signature(target).bind_partial(parent_source_provider=provider)
+        except (TypeError, ValueError):
+            return {}
+        return {"parent_source_provider": provider}
+
     @staticmethod
     def _late_context(record: SubAgentRecord) -> str:
         return (
@@ -1419,10 +1543,14 @@ class SubAgentSupervisor:
         else:
             seen.add(provider_message_id)
             message_key = provider_message_id
-            inserted = self._mail(name, "child_to_parent", body, message_key=message_key)
+            inserted = self._mail(
+                name, "child_to_parent", body, message_key=message_key, tags="message", wake=1
+            )
             if not inserted:
                 message_key = f"{invocation_id}:{provider_message_id}"
-                inserted = self._mail(name, "child_to_parent", body, message_key=message_key)
+                inserted = self._mail(
+                    name, "child_to_parent", body, message_key=message_key, tags="message", wake=1
+                )
         injected = False
         record = self._load(name)
         sink = getattr(self.runner, "parent_guidance_sink", None)
@@ -1457,17 +1585,75 @@ class SubAgentSupervisor:
             else:
                 injected = bool(sink(*sink_args, guidance_metadata))
             if injected and not getattr(sink, "acknowledges_after_checkpoint", False):
-                with self._connection() as db:
-                    db.execute(
-                        "UPDATE sub_agent_mailbox SET delivered_at=? WHERE parent_thread_id=? AND name=? AND direction='child_to_parent' AND message_key=?",
-                        (time.time(), self.parent_thread_id, name, message_key),
+                rust_db = self._active_rust_db()
+                if rust_db is not None:
+                    rust_db.call_sync(
+                        "sub_agent_mail_mark_delivered_by_key",
+                        {
+                            "parent_thread_id": self.parent_thread_id,
+                            "name": name,
+                            "direction": "child_to_parent",
+                            "message_key": message_key,
+                            "now": time.time(),
+                        },
                     )
+                else:
+                    with self._connection() as db:
+                        db.execute(
+                            "UPDATE sub_agent_mailbox SET delivered_at=? WHERE parent_thread_id=? AND name=? AND direction='child_to_parent' AND message_key=?",
+                            (time.time(), self.parent_thread_id, name, message_key),
+                        )
         return {"accepted": True, "deduplicated": not inserted, "injected": injected, "type": child_type, "name": name}
 
+    def ask_parent(self, questions: list[dict[str, Any]]) -> dict[str, Any]:
+        """Ask the parent agent (the member's user) a question.
+
+        说明：(成员提问写一条带唤醒标记的信箱消息；父代理用 sub_agent_message 回答。
+        成员的提问不进入任何用户界面。)
+        """
+        identity = _child_identity.get()
+        if identity is None or identity[0] is not self:
+            raise ValueError("ask_parent is only available inside a bound sub-agent context")
+        _supervisor, child_type, name = identity
+        titles = [
+            str(item.get("title") or "").strip()
+            for item in questions
+            if isinstance(item, dict)
+        ]
+        titles = [title for title in titles if title]
+        body = "\n".join(f"- 子代理 {name} 提问：{title}" for title in titles) or (
+            f"- 子代理 {name} 需要你的决定。"
+        )
+        invocation_id = _child_invocation_id.get() or "legacy"
+        message_key = f"question:{invocation_id}:{uuid.uuid4().hex[:12]}"
+        inserted = self._mail(
+            name,
+            "child_to_parent",
+            body,
+            message_key=message_key,
+            tags="question",
+            wake=1,
+        )
+        return {
+            "accepted": True,
+            "deduplicated": not inserted,
+            "type": child_type,
+            "name": name,
+            "message_key": message_key,
+        }
+
     def pending_guidance(self, name: str) -> list[dict[str, Any]]:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = rust_db.call_sync(
+                "sub_agent_pending_guidance",
+                {"parent_thread_id": self.parent_thread_id, "name": name},
+            )
+            return list((res or {}).get("rows") or [])
         with self._connection() as db:
             rows = db.execute(
-                "SELECT id,body,created_at FROM sub_agent_mailbox WHERE parent_thread_id=? AND name=? "
+                "SELECT id,body,created_at,source_call_id,source_run_id,source_turn_id "
+                "FROM sub_agent_mailbox WHERE parent_thread_id=? AND name=? "
                 "AND direction='parent_to_child' AND delivered_at IS NULL ORDER BY created_at,id",
                 (self.parent_thread_id, name),
             ).fetchall()
@@ -1486,11 +1672,35 @@ class SubAgentSupervisor:
         offered = self._offered_mail.setdefault(name, set())
         rows = [row for row in self.pending_guidance(name) if row["id"] not in offered]
         offered.update(row["id"] for row in rows)
+        # 说明：(这一步消化了哪条补充，子代理接下来产生的事件就归属那条补充的
+        # 调用行；不切换的话整轮输出都挂在开场那条消息下，补充只能排在输出后面)。
+        for row in rows:
+            call_id = str(row.get("source_call_id") or "")
+            if call_id:
+                self._child_sources[name] = (
+                    call_id,
+                    str(row.get("source_run_id") or ""),
+                    str(row.get("source_turn_id") or ""),
+                )
         return [{"content": row["body"], "metadata": {
             "guidance_id": row["id"], "sent_at": row["created_at"], "source": "parent_to_child",
         }} for row in rows]
 
     def acknowledge_guidance(self, name: str, ids: list[str]) -> None:
+        if not ids:
+            return
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            rust_db.call_sync(
+                "sub_agent_ack_guidance",
+                {
+                    "parent_thread_id": self.parent_thread_id,
+                    "name": name,
+                    "ids": [str(i) for i in ids],
+                    "now": time.time(),
+                },
+            )
+            return
         with self._connection() as db:
             db.executemany(
                 "UPDATE sub_agent_mailbox SET delivered_at=COALESCE(delivered_at,?) "
@@ -1504,11 +1714,25 @@ class SubAgentSupervisor:
 
     async def list(self) -> list[dict[str, Any]]:
         async with self._lock:
-            # user:“QueuePool limit of size 4 overflow 4 reached, connection timed out, timeout 30.00”+
+            rust_db = self._active_rust_db()
+            if rust_db is not None:
+                res = await rust_db.call(
+                    "sub_agent_list",
+                    {"parent_thread_id": self.parent_thread_id},
+                )
+                return list((res or {}).get("records") or [])
+            # 说明：
             # (列表是被界面高频轮询的读操作：同步 sqlite 读放线程里，锁等待不再阻塞事件循环)。
             return await asyncio.to_thread(self._list_rows)
 
     def _list_rows(self) -> list[dict[str, Any]]:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = rust_db.call_sync(
+                "sub_agent_list",
+                {"parent_thread_id": self.parent_thread_id},
+            )
+            return list((res or {}).get("records") or [])
         with self._connection() as db:
             rows = db.execute(
                 "SELECT payload FROM sub_agents WHERE parent_thread_id=? ORDER BY name",
@@ -1524,12 +1748,12 @@ class SubAgentSupervisor:
         """Converge the durable lifecycle record after approval continuation."""
         async with self._lock:
             record = self._required(validate_name(name))
-            # user:“修 问题严重的话 就重新设计”+(终止不可被迟到的审批结果或旧执行覆盖)。
+            # 说明：(终止不可被迟到的审批结果或旧执行覆盖)。
             if record.status in {"terminated", "closed", "deleted"} or (
                 expected_token is not None and record.execution_token != expected_token
             ):
                 return record
-            # user:“把最多 500 字符这个限制给去掉”+(审批或问询恢复后的最终消息同样完整保存。)
+            # 说明：(审批或问询恢复后的最终消息同样完整保存。)
             record.summary = str(
                 getattr(result, "message", "") or getattr(result, "error", "")
             )
@@ -1580,6 +1804,17 @@ class SubAgentSupervisor:
 
     async def drain_parent_mailbox(self) -> list[dict[str, Any]]:
         async with self._lock:
+            rust_db = self._active_rust_db()
+            if rust_db is not None:
+                res = await rust_db.call(
+                    "sub_agent_drain_parent_mailbox",
+                    {
+                        "parent_thread_id": self.parent_thread_id,
+                        "mark_delivered": True,
+                        "now": time.time(),
+                    },
+                )
+                return list((res or {}).get("rows") or [])
             with self._connection() as db:
                 rows = db.execute(
                     "SELECT id,name,body,created_at FROM sub_agent_mailbox WHERE parent_thread_id=? AND direction='child_to_parent' AND delivered_at IS NULL ORDER BY created_at,id",
@@ -1599,6 +1834,13 @@ class SubAgentSupervisor:
         self._activity.set()
 
     def _pending_mail_count(self) -> int:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = rust_db.call_sync(
+                "sub_agent_pending_event_count",
+                {"parent_thread_id": self.parent_thread_id},
+            )
+            return int((res or {}).get("count") or 0)
         with self._connection() as db:
             row = db.execute(
                 "SELECT COUNT(*) AS n FROM sub_agent_events WHERE parent_thread_id=? AND delivered_at IS NULL",
@@ -1619,7 +1861,7 @@ class SubAgentSupervisor:
             "name": record.name,
             "type": record.type,
             "status": record.status,
-            # user:“把最多 500 字符这个限制给去掉”+(完成通知向主代理传递完整最终消息。)
+            # 说明：(完成通知向主代理传递完整最终消息。)
             "summary": record.summary or "",
             "detail": str(detail or "")[:500],
             "elapsed_ms": record.elapsed_ms,
@@ -1627,25 +1869,60 @@ class SubAgentSupervisor:
         }
         key = f"{event}:{record.name}:{record.completed_at or record.started_at or 0}"
         try:
-            with self._connection() as db:
-                cursor = db.execute(
-                    "INSERT OR IGNORE INTO sub_agent_events(id,parent_thread_id,name,payload,event_key,created_at) VALUES(?,?,?,?,?,?)",
-                    (event_id, self.parent_thread_id, record.name, json.dumps(event_payload, ensure_ascii=False), key, time.time()),
+            rust_db = self._active_rust_db()
+            if rust_db is not None:
+                res = rust_db.call_sync(
+                    "sub_agent_write_event",
+                    {
+                        "parent_thread_id": self.parent_thread_id,
+                        "name": record.name,
+                        "payload": event_payload,
+                        "event_key": key,
+                        "now": time.time(),
+                    },
                 )
+                returned_id = str((res or {}).get("event_id") or "")
+                if not returned_id:
+                    return ""
+                event_id = returned_id
+            else:
+                with self._connection() as db:
+                    cursor = db.execute(
+                        "INSERT OR IGNORE INTO sub_agent_events(id,parent_thread_id,name,payload,event_key,created_at) VALUES(?,?,?,?,?,?)",
+                        (event_id, self.parent_thread_id, record.name, json.dumps(event_payload, ensure_ascii=False), key, time.time()),
+                    )
+                if cursor.rowcount == 0:
+                    return ""
         except Exception:
             # Registry state survives; the application reconciliation retries
             # publication. Keep the failed outbox write observable in logs.
             _logger.exception("sub-agent lifecycle event write failed parent=%s name=%s event=%s",
                               self.parent_thread_id, record.name, event)
             return ""
-        if cursor.rowcount == 0:
-            return ""
         self._notify_activity()
         _notify_member_event()
-        # user:“子代理异常，主诉：子代理完成后不会回传最终回复”+(父回合还在跑时，
-        # 成员一完成就把完整最终消息作为指导注入该回合；回合已结束则由持久事件
-        # 的 member-wake 路径在下一回合投递，两条路都靠 delivered_at 去重。)
-        self._deliver_member_event_live(record, event, event_payload, event_id)
+        # 说明：(成员完成/失败也写一条带唤醒标记的信箱消息：
+        # 唤醒只认信箱，事件表退化为审计。父子两条通道因此只有一种载体。)
+        wake_key = f"wake:{key}"
+        self._mail(
+            record.name,
+            "child_to_parent",
+            member_wake_prompt([{"payload": event_payload}])
+            or format_member_event(event_payload),
+            message_key=wake_key,
+            tags=event,
+            wake=1,
+        )
+        # 说明：(父回合还在跑时，
+        # 成员一完成就把完整最终消息作为指导注入该回合；回合已结束则由信箱的
+        # wake 路径在下一回合投递，两条路都靠 delivered_at 去重。)
+        self._deliver_member_event_live(
+            record,
+            event,
+            event_payload,
+            event_id,
+            guidance_id=f"sub-agent:{self.parent_thread_id}:{record.name}:{wake_key}",
+        )
         return event_id
 
     def _deliver_member_event_live(
@@ -1654,6 +1931,7 @@ class SubAgentSupervisor:
         event: str,
         payload: dict[str, Any],
         event_id: str,
+        guidance_id: str = "",
     ) -> bool:
         """Hand a finished member's final message to a still-running parent.
 
@@ -1686,7 +1964,7 @@ class SubAgentSupervisor:
             "parent_turn_id": record.source_turn_id,
             "lifecycle_event": event,
         }
-        args = (self.parent_thread_id, record.source_run_id, text, event_id)
+        args = (self.parent_thread_id, record.source_run_id, text, guidance_id or event_id)
         try:
             inspect.signature(sink).bind(*args, metadata)
         except (TypeError, ValueError):
@@ -1711,7 +1989,20 @@ class SubAgentSupervisor:
         self._write_member_event(record, event, detail=detail)
         await self._publish_member_status(record, event=event)
 
-    async def _publish_member_status(self, record: SubAgentRecord, *, event: str) -> None:
+    def _member_status_event_id(self, record: SubAgentRecord) -> str:
+        # 说明：(提取确定性状态事件 ID 供对账阶段提前判重)
+        return hashlib.sha256(
+            f"member-status:{self.parent_thread_id}:{record.name}:{record.status}:"
+            f"{record.started_at}:{record.completed_at}:{record.source_turn_id}".encode()
+        ).hexdigest()[:32]
+
+    async def _publish_member_status(
+        self,
+        record: SubAgentRecord,
+        *,
+        event: str,
+        sink: Any | None = None,
+    ) -> None:
         """Publish one member's durable status onto the parent's live stream.
 
         Driven by the member's own lifecycle (started / finished / failed /
@@ -1720,8 +2011,8 @@ class SubAgentSupervisor:
         staying "running" until the turn ends or the periodic record poll runs.
         Best-effort: an absent or failing sink never affects the member.
         """
-        sink = getattr(self.runner, "parent_event_sink", None)
-        if sink is None:
+        target_sink = sink if sink is not None else getattr(self.runner, "parent_event_sink", None)
+        if target_sink is None:
             return
         from lamtools_core.event import CoreEvent
 
@@ -1737,14 +2028,11 @@ class SubAgentSupervisor:
         })
 
         try:
-            await sink.emit(CoreEvent(
+            await target_sink.emit(CoreEvent(
                 name="runtime.sub_agent_status",
                 category="message",
                 payload={"event": event, "sub_agent": record_payload},
-                event_id=hashlib.sha256(
-                    f"member-status:{self.parent_thread_id}:{record.name}:{record.status}:"
-                    f"{record.started_at}:{record.completed_at}:{record.source_turn_id}".encode()
-                ).hexdigest()[:32],
+                event_id=self._member_status_event_id(record),
                 session_id=self.parent_thread_id,
                 run_id=str(record.source_run_id or ""),
                 turn_id=str(record.source_turn_id or ""),
@@ -1760,6 +2048,13 @@ class SubAgentSupervisor:
     async def drain_member_events(self) -> list[dict[str, Any]]:
         """Deliver (once) every pending member state-change event."""
         async with self._lock:
+            rust_db = self._active_rust_db()
+            if rust_db is not None:
+                res = await rust_db.call(
+                    "sub_agent_drain_member_events",
+                    {"parent_thread_id": self.parent_thread_id, "now": time.time()},
+                )
+                return list((res or {}).get("events") or [])
             with self._connection() as db:
                 rows = db.execute(
                     "SELECT id,payload,created_at FROM sub_agent_events WHERE parent_thread_id=? AND delivered_at IS NULL ORDER BY created_at,id",
@@ -1859,19 +2154,28 @@ class SubAgentSupervisor:
             names = [name for name, task in self._tasks.items() if not task.done()]
         if not names:
             return []
-        placeholders = ",".join("?" for _ in names)
-        try:
-            with self._connection() as db:
-                rows = db.execute(
-                    f"SELECT payload FROM sub_agents WHERE parent_thread_id=? AND name IN ({placeholders})",
-                    (self.parent_thread_id, *names),
-                ).fetchall()
-        except sqlite3.OperationalError:
-            return []
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = await rust_db.call(
+                "sub_agent_list_by_names",
+                {"parent_thread_id": self.parent_thread_id, "names": names},
+            )
+            payloads = list((res or {}).get("records") or [])
+        else:
+            placeholders = ",".join("?" for _ in names)
+            try:
+                with self._connection() as db:
+                    rows = db.execute(
+                        f"SELECT payload FROM sub_agents WHERE parent_thread_id=? AND name IN ({placeholders})",
+                        (self.parent_thread_id, *names),
+                    ).fetchall()
+            except sqlite3.OperationalError:
+                return []
+            payloads = [json.loads(row["payload"]) for row in rows]
         now = time.time()
         out: list[dict[str, Any]] = []
-        for row in rows:
-            record = SubAgentRecord(**json.loads(row["payload"]))
+        for payload in payloads:
+            record = SubAgentRecord(**payload)
             out.append(
                 {
                     "name": record.name,
@@ -1953,6 +2257,7 @@ class SubAgentSupervisor:
         key = (str(self.database_path.parent.resolve()), self.parent_thread_id)
         if _SUPERVISORS.get(key) is self:
             _SUPERVISORS.pop(key, None)
+        self.release_db()
 
     def _required(self, name: str) -> SubAgentRecord:
         record = self._load(name)
@@ -1961,6 +2266,15 @@ class SubAgentSupervisor:
         return record
 
     def _load(self, name: str) -> SubAgentRecord | None:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = rust_db.call_sync(
+                "sub_agent_load",
+                {"parent_thread_id": self.parent_thread_id, "name": name},
+            )
+            if res and res.get("found") and isinstance(res.get("record"), dict):
+                return SubAgentRecord(**res["record"])
+            return None
         with self._connection() as db:
             row = db.execute("SELECT payload FROM sub_agents WHERE parent_thread_id=? AND name=?", (self.parent_thread_id, name)).fetchone()
         return SubAgentRecord(**json.loads(row["payload"])) if row else None
@@ -1968,25 +2282,49 @@ class SubAgentSupervisor:
     def _save(self, record: SubAgentRecord) -> None:
         if not record.execution_token:
             record.execution_token = uuid.uuid4().hex
-        with self._connection() as db:
-            db.execute(
-                "INSERT INTO sub_agents(parent_thread_id,name,payload) VALUES(?,?,?) ON CONFLICT(parent_thread_id,name) DO UPDATE SET payload=excluded.payload",
-                (self.parent_thread_id, record.name, json.dumps(record.to_dict(), ensure_ascii=False)),
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            rust_db.call_sync(
+                "sub_agent_save",
+                {
+                    "parent_thread_id": self.parent_thread_id,
+                    "name": record.name,
+                    "record": record.to_dict(),
+                },
             )
+        else:
+            with self._connection() as db:
+                db.execute(
+                    "INSERT INTO sub_agents(parent_thread_id,name,payload) VALUES(?,?,?) ON CONFLICT(parent_thread_id,name) DO UPDATE SET payload=excluded.payload",
+                    (self.parent_thread_id, record.name, json.dumps(record.to_dict(), ensure_ascii=False)),
+                )
         self._mirror_agent_run(record)
 
     def _save_if_current(self, record: SubAgentRecord, token: str) -> bool:
-        # user:“修 问题严重的话 就重新设计”+(在同一数据库写入中校验执行凭据，其他连接提交的终止同样优先)。
-        with self._connection() as db:
-            changed = db.execute(
-                "UPDATE sub_agents SET payload=? WHERE parent_thread_id=? AND name=? "
-                "AND COALESCE(json_extract(payload, '$.execution_token'), '')=? "
-                "AND json_extract(payload, '$.status') NOT IN ('terminated','closed','deleted')",
-                (json.dumps(record.to_dict(), ensure_ascii=False), self.parent_thread_id, record.name, token),
-            ).rowcount
+        # 说明：(在同一数据库写入中校验执行凭据，其他连接提交的终止同样优先)。
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = rust_db.call_sync(
+                "sub_agent_save_if_current",
+                {
+                    "parent_thread_id": self.parent_thread_id,
+                    "name": record.name,
+                    "token": token,
+                    "record": record.to_dict(),
+                },
+            )
+            changed = bool((res or {}).get("changed"))
+        else:
+            with self._connection() as db:
+                changed = bool(db.execute(
+                    "UPDATE sub_agents SET payload=? WHERE parent_thread_id=? AND name=? "
+                    "AND COALESCE(json_extract(payload, '$.execution_token'), '')=? "
+                    "AND json_extract(payload, '$.status') NOT IN ('terminated','closed','deleted')",
+                    (json.dumps(record.to_dict(), ensure_ascii=False), self.parent_thread_id, record.name, token),
+                ).rowcount)
         if changed:
             self._mirror_agent_run(record)
-        return bool(changed)
+        return changed
 
     def _mirror_agent_run(self, record: SubAgentRecord) -> None:
         """Project one durable record into the turn-control read model.
@@ -2025,13 +2363,80 @@ class SubAgentSupervisor:
 
         task.add_done_callback(_finished)
 
-    def _mail(self, name: str, direction: str, body: str, *, message_key: str) -> bool:
+    def _mail(
+        self,
+        name: str,
+        direction: str,
+        body: str,
+        *,
+        message_key: str,
+        tags: str = "",
+        wake: int = 0,
+        source_call_id: str = "",
+        source_run_id: str = "",
+        source_turn_id: str = "",
+    ) -> bool:
+        """Write one mailbox row.
+
+        ``tags`` names what the message is (question / message / finished /
+        failed) and ``wake`` marks it as a reason to wake the parent: the wake
+        watchdog reads this table, not the audit event table.
+        """
+        inserted, _ = self._mail_with_id(
+            name,
+            direction,
+            body,
+            message_key=message_key,
+            tags=tags,
+            wake=wake,
+            source_call_id=source_call_id,
+            source_run_id=source_run_id,
+            source_turn_id=source_turn_id,
+            fetch_id=False,
+        )
+        return inserted
+
+    def _mail_with_id(
+        self,
+        name: str,
+        direction: str,
+        body: str,
+        *,
+        message_key: str,
+        tags: str = "",
+        wake: int = 0,
+        source_call_id: str = "",
+        source_run_id: str = "",
+        source_turn_id: str = "",
+        fetch_id: bool = True,
+    ) -> tuple[bool, str | None]:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = rust_db.call_sync(
+                "sub_agent_mail_insert",
+                {
+                    "parent_thread_id": self.parent_thread_id,
+                    "name": name,
+                    "direction": direction,
+                    "body": body,
+                    "message_key": message_key,
+                    "tags": str(tags or ""),
+                    "wake": 1 if wake else 0,
+                    "source_call_id": str(source_call_id or ""),
+                    "source_run_id": str(source_run_id or ""),
+                    "source_turn_id": str(source_turn_id or ""),
+                    "fetch_id": fetch_id,
+                    "now": time.time(),
+                },
+            )
+            return bool((res or {}).get("inserted")), (res or {}).get("message_id")
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+        new_id = uuid.uuid4().hex
         with self._connection() as db:
             cursor = db.execute(
-                "INSERT OR IGNORE INTO sub_agent_mailbox(id,parent_thread_id,name,direction,body,digest,message_key,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                "INSERT OR IGNORE INTO sub_agent_mailbox(id,parent_thread_id,name,direction,body,digest,message_key,created_at,tags,wake,source_call_id,source_run_id,source_turn_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
-                    uuid.uuid4().hex,
+                    new_id,
                     self.parent_thread_id,
                     name,
                     direction,
@@ -2039,9 +2444,23 @@ class SubAgentSupervisor:
                     digest,
                     message_key,
                     time.time(),
+                    str(tags or ""),
+                    1 if wake else 0,
+                    str(source_call_id or ""),
+                    str(source_run_id or ""),
+                    str(source_turn_id or ""),
                 ),
             )
-            return cursor.rowcount > 0
+            inserted = cursor.rowcount > 0
+            msg_id: str | None = new_id if inserted else None
+            if not inserted and fetch_id:
+                row = db.execute(
+                    "SELECT id FROM sub_agent_mailbox WHERE parent_thread_id=? AND name=? "
+                    "AND direction=? AND message_key=?",
+                    (self.parent_thread_id, name, direction, message_key),
+                ).fetchone()
+                msg_id = str(row["id"]) if row else None
+            return inserted, msg_id
 
 
 _SUPERVISORS: dict[tuple[str, str], SubAgentSupervisor] = {}
@@ -2079,7 +2498,7 @@ def _remember_supervisor(supervisor: "SubAgentSupervisor") -> None:
     reachable by ``find_sub_agent_supervisor`` instead of being invisible.
     """
     key = (str(supervisor.database_path.parent.resolve()), supervisor.parent_thread_id)
-    # user:“修 问题严重的话 就重新设计”+(对账对象没有执行权，不能取代仍持有任务的所有者)。
+    # 说明：(对账对象没有执行权，不能取代仍持有任务的所有者)。
     if not any(callable(getattr(supervisor.runner, attr, None)) for attr in ("run", "resume_interrupted")):
         return
     incumbent = _SUPERVISORS.get(key)
@@ -2121,13 +2540,13 @@ async def get_sub_agent_supervisor(
     data_dir: str | Path,
     update_existing_runner: bool = True,
 ) -> SubAgentSupervisor:
-    # user:“修 问题严重的话 就重新设计”+(执行所有者的所有入口都拒绝纯投影对象)。
+    # 说明：(执行所有者的所有入口都拒绝纯投影对象)。
     if not any(callable(getattr(runner, attr, None)) for attr in ("run", "resume_interrupted")):
         raise ValueError("Sub-agent execution owner is not configured")
     key = (str(Path(data_dir).resolve()), str(parent_thread_id))
     supervisor = _SUPERVISORS.get(key)
     if supervisor is None:
-        # user:“并发竞争”+(冷会话的第一批轮询会并发地各建一个监督器：锁内建只付一次插件装配与恢复扫描)。
+        # 说明：(冷会话的第一批轮询会并发地各建一个监督器：锁内建只付一次插件装配与恢复扫描)。
         async with _create_lock(key):
             supervisor = _SUPERVISORS.get(key)
             if supervisor is not None:
@@ -2175,7 +2594,7 @@ def register_sub_agent_lifecycle_operations(
         ).strip()
         if not thread_id:
             raise ValueError("thread_id is required")
-        # user:“QueuePool limit of size 4 overflow 4 reached, connection timed out, timeout 30.00”+
+        # 说明：
         # (界面每 220ms 轮询一次 sub_agent.list，每条都重建一次 runner、装配一次插件、
         #  再读一次核心库；已有监督器时这些成本全是白付，并且一直占着连接池)。
         existing = find_sub_agent_supervisor(thread_id, data_dir=data_dir)
@@ -2185,7 +2604,7 @@ def register_sub_agent_lifecycle_operations(
         if inspect.isawaitable(runner):
             runner = await runner
         runner.session_prefix = thread_id
-        # user:“修 问题严重的话 就重新设计”+(冷启动运行器继承所属会话的工作目录与权限，不使用通用工厂默认值)。
+        # 说明：(冷启动运行器继承所属会话的工作目录与权限，不使用通用工厂默认值)。
         state_store = getattr(runner, "state_store", None)
         state = await state_store.get(thread_id) if state_store is not None else None
         runtime_snapshot = dict(getattr(state, "metadata", {}).get("runtime_snapshot") or {})
@@ -2340,6 +2759,17 @@ def drain_parent_mailbox(
     path = Path(database_path)
     if not path.is_file():
         return []
+    rust_db = borrow_rust_db_for_path(path)
+    if rust_db is not None:
+        res = rust_db.call_sync(
+            "sub_agent_drain_parent_mailbox",
+            {
+                "parent_thread_id": str(parent_thread_id),
+                "mark_delivered": bool(mark_delivered),
+                "now": time.time(),
+            },
+        )
+        return list((res or {}).get("rows") or [])
     with sqlite3.connect(path) as db:
         db.row_factory = sqlite3.Row
         try:
@@ -2368,6 +2798,13 @@ def acknowledge_parent_mailbox(
     path = Path(database_path)
     if not ids or not path.is_file():
         return
+    rust_db = borrow_rust_db_for_path(path)
+    if rust_db is not None:
+        rust_db.call_sync(
+            "sub_agent_ack_parent_mailbox",
+            {"parent_thread_id": str(parent_thread_id), "ids": ids, "now": time.time()},
+        )
+        return
     placeholders = ",".join("?" for _ in ids)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute(
@@ -2383,6 +2820,17 @@ def acknowledge_parent_guidance(database_path: str | Path, parent_thread_id: str
     path = Path(database_path)
     ids = set(guidance_ids)
     if not ids or not path.is_file():
+        return
+    rust_db = borrow_rust_db_for_path(path)
+    if rust_db is not None:
+        rust_db.call_sync(
+            "sub_agent_ack_parent_guidance",
+            {
+                "parent_thread_id": str(parent_thread_id),
+                "guidance_ids": list(ids),
+                "now": time.time(),
+            },
+        )
         return
     with closing(sqlite3.connect(path)) as db:
         rows = db.execute(
@@ -2476,28 +2924,219 @@ def format_member_event(payload: dict[str, Any]) -> str:
     return f"- {name} {label}{elapsed_text}{tail}"
 
 
+def list_threads_with_pending_wakes(database_path: str | Path) -> list[str]:
+    """Parent threads holding an undelivered wake message.
+
+    说明：(唤醒的唯一数据源是信箱：
+    带 wake 且未投递的 child_to_parent 消息才让线程可被唤醒。)
+    """
+    path = Path(database_path)
+    if not path.is_file():
+        return []
+    rust_db = borrow_rust_db_for_path(path)
+    if rust_db is not None:
+        res = rust_db.call_sync("sub_agent_list_threads_with_pending_wakes")
+        return list((res or {}).get("threads") or [])
+    try:
+        with sqlite3.connect(path) as db:
+            rows = db.execute(
+                "SELECT DISTINCT parent_thread_id FROM sub_agent_mailbox "
+                "WHERE direction='child_to_parent' AND delivered_at IS NULL AND wake=1"
+            ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    return [str(row[0]) for row in rows if str(row[0] or "").strip()]
+
+
 def list_threads_with_pending_member_wakes(
     database_path: str | Path,
     *,
     events: tuple[str, ...] = MEMBER_WAKE_EVENTS,
 ) -> list[str]:
-    """Parent threads with an undelivered event that justifies a wake."""
+    """Compatibility alias: wake is now driven by mailbox messages."""
+    return list_threads_with_pending_wakes(database_path)
+
+
+def peek_wake_messages(
+    database_path: str | Path, parent_thread_id: str
+) -> list[dict[str, Any]]:
+    """Undelivered wake messages for one thread, without claiming them."""
     path = Path(database_path)
-    if not path.is_file() or not events:
+    if not path.is_file():
         return []
-    clauses = " OR ".join("event_key LIKE ?" for _ in events)
-    params = [f"{name}:%" for name in events]
+    rust_db = borrow_rust_db_for_path(path)
+    if rust_db is not None:
+        res = rust_db.call_sync(
+            "sub_agent_peek_wake_messages",
+            {"parent_thread_id": str(parent_thread_id)},
+        )
+        return list((res or {}).get("messages") or [])
     try:
         with sqlite3.connect(path) as db:
             db.row_factory = sqlite3.Row
             rows = db.execute(
-                f"SELECT DISTINCT parent_thread_id FROM sub_agent_events "
-                f"WHERE delivered_at IS NULL AND ({clauses})",
-                params,
+                "SELECT id,name,body,tags,wake_count,created_at FROM sub_agent_mailbox "
+                "WHERE parent_thread_id=? AND direction='child_to_parent' "
+                "AND delivered_at IS NULL AND wake=1 ORDER BY created_at,id",
+                (str(parent_thread_id),),
             ).fetchall()
     except sqlite3.OperationalError:
         return []
-    return [str(row["parent_thread_id"]) for row in rows if row["parent_thread_id"]]
+    return [
+        {
+            "id": str(row["id"]),
+            "name": str(row["name"]),
+            "body": str(row["body"]),
+            "tags": str(row["tags"] or ""),
+            "wake_count": int(row["wake_count"] or 0),
+            "created_at": float(row["created_at"] or 0.0),
+        }
+        for row in rows
+    ]
+
+
+def mark_mailbox_wake_delivered(
+    database_path: str | Path, parent_thread_id: str, ids: list[str]
+) -> None:
+    """Claim wake messages only after the parent turn actually started."""
+    acknowledge_parent_mailbox(database_path, parent_thread_id, ids)
+
+
+def bump_wake_counts(database_path: str | Path, parent_thread_id: str, ids: list[str]) -> int:
+    """Increment how many times these wake messages have woken the parent."""
+    clean = [str(item) for item in ids if str(item)]
+    path = Path(database_path)
+    if not clean or not path.is_file():
+        return 0
+    rust_db = borrow_rust_db_for_path(path)
+    if rust_db is not None:
+        res = rust_db.call_sync(
+            "sub_agent_bump_wake_counts",
+            {"parent_thread_id": str(parent_thread_id), "ids": clean},
+        )
+        return int((res or {}).get("max_wake_count") or 0)
+    placeholders = ",".join("?" for _ in clean)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            f"UPDATE sub_agent_mailbox SET wake_count=wake_count+1 "
+            f"WHERE parent_thread_id=? AND id IN ({placeholders})",
+            (str(parent_thread_id), *clean),
+        )
+        row = db.execute(
+            f"SELECT MAX(wake_count) FROM sub_agent_mailbox "
+            f"WHERE parent_thread_id=? AND id IN ({placeholders})",
+            (str(parent_thread_id), *clean),
+        ).fetchone()
+    return int((row[0] if row else 0) or 0)
+
+
+def migrate_pending_member_events_to_wake(database_path: str | Path) -> int:
+    """Turn undelivered lifecycle events into wake messages, exactly once."""
+    path = Path(database_path)
+    if not path.is_file():
+        return 0
+    rust_db = borrow_rust_db_for_path(path)
+    if rust_db is not None:
+        res = rust_db.call_sync(
+            "sub_agent_migrate_pending_member_events_to_wake",
+            {"now": time.time()},
+        )
+        return int((res or {}).get("migrated") or 0)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.row_factory = sqlite3.Row
+        try:
+            rows = db.execute(
+                "SELECT id,parent_thread_id,name,payload,event_key FROM sub_agent_events "
+                "WHERE delivered_at IS NULL ORDER BY created_at,id"
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return 0
+        migrated = 0
+        now = time.time()
+        for row in rows:
+            payload = member_event_payload({"payload": row["payload"]})
+            event = str(payload.get("event") or "")
+            if not event:
+                continue
+            body = format_member_event(payload)
+            inserted = db.execute(
+                "INSERT OR IGNORE INTO sub_agent_mailbox("
+                "id,parent_thread_id,name,direction,body,digest,message_key,created_at,tags,wake"
+                ") VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    uuid.uuid4().hex,
+                    str(row["parent_thread_id"]),
+                    str(row["name"]),
+                    "child_to_parent",
+                    body,
+                    hashlib.sha256(body.encode("utf-8")).hexdigest(),
+                    f"wake:{row['event_key']}",
+                    now,
+                    event,
+                    1,
+                ),
+            ).rowcount
+            if inserted:
+                migrated += 1
+            db.execute("UPDATE sub_agent_events SET delivered_at=? WHERE id=?", (now, row["id"]))
+    return migrated
+
+
+def auto_release_unanswered(
+    database_path: str | Path, parent_thread_id: str, *, limit: int = 2
+) -> list[str]:
+    """Release a member whose question the parent ignored ``limit`` times.
+
+    说明：(机制上仍要一个
+    出口：同一提问唤醒父代理达到上限后自动回「按合理默认继续」，避免子代理
+    永久悬空。)
+    """
+    path = Path(database_path)
+    if not path.is_file():
+        return []
+    rust_db = borrow_rust_db_for_path(path)
+    if rust_db is not None:
+        res = rust_db.call_sync(
+            "sub_agent_auto_release_unanswered",
+            {"parent_thread_id": str(parent_thread_id), "limit": int(limit), "now": time.time()},
+        )
+        return list((res or {}).get("released") or [])
+    released: list[str] = []
+    with closing(sqlite3.connect(path)) as db, db:
+        db.row_factory = sqlite3.Row
+        try:
+            rows = db.execute(
+                "SELECT id,name FROM sub_agent_mailbox "
+                "WHERE parent_thread_id=? AND direction='child_to_parent' "
+                "AND tags='question' AND wake=1 AND delivered_at IS NOT NULL AND wake_count>=?",
+                (str(parent_thread_id), int(limit)),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        now = time.time()
+        for row in rows:
+            name = str(row["name"])
+            body = "未获答复，按合理默认继续。"
+            db.execute(
+                "INSERT OR IGNORE INTO sub_agent_mailbox("
+                "id,parent_thread_id,name,direction,body,digest,message_key,created_at,tags,wake"
+                ") VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    uuid.uuid4().hex,
+                    str(parent_thread_id),
+                    name,
+                    "parent_to_child",
+                    body,
+                    hashlib.sha256(body.encode("utf-8")).hexdigest(),
+                    f"auto-release:{row['id']}",
+                    now,
+                    "release",
+                    0,
+                ),
+            )
+            db.execute("UPDATE sub_agent_mailbox SET wake=0 WHERE id=?", (row["id"],))
+            released.append(name)
+    return released
 
 
 def peek_member_events(
@@ -2508,6 +3147,13 @@ def peek_member_events(
     path = Path(database_path)
     if not path.is_file():
         return []
+    rust_db = borrow_rust_db_for_path(path)
+    if rust_db is not None:
+        res = rust_db.call_sync(
+            "sub_agent_peek_member_events",
+            {"parent_thread_id": str(parent_thread_id)},
+        )
+        return list((res or {}).get("events") or [])
     try:
         with sqlite3.connect(path) as db:
             db.row_factory = sqlite3.Row
@@ -2539,6 +3185,13 @@ def mark_member_events_delivered(database_path: str | Path, ids: list[str]) -> N
     clean = [str(item) for item in ids if str(item)]
     path = Path(database_path)
     if not clean or not path.is_file():
+        return
+    rust_db = borrow_rust_db_for_path(path)
+    if rust_db is not None:
+        rust_db.call_sync(
+            "sub_agent_mark_member_events_delivered",
+            {"ids": clean, "now": time.time()},
+        )
         return
     placeholders = ",".join("?" for _ in clean)
     try:
@@ -2588,6 +3241,23 @@ def member_wake_prompt(events: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def wake_messages_prompt(messages: list[dict[str, Any]]) -> str:
+    """One line per undelivered wake message. No coaching.
+
+    说明：(唤醒输入就是信箱正文本身：完成/失败/提问/主动消息
+    同形，不再按事件名重新拼装。)
+    """
+    lines: list[str] = []
+    for item in messages:
+        if not isinstance(item, dict):
+            continue
+        body = str(item.get("body") or "").strip()
+        if not body:
+            continue
+        lines.append(body if body.startswith("-") else f"- {body}")
+    return "\n".join(lines)
+
+
 def current_child_identity() -> tuple[SubAgentSupervisor, str, str] | None:
     return _child_identity.get()
 
@@ -2617,10 +3287,16 @@ def bound_child_identity(
 _MEMBER_EVENT_NOTIFIER: Callable[[], None] | None = None
 
 
-def set_member_event_notifier(notifier: Callable[[], None] | None) -> None:
+def set_member_event_notifier(notifier: Callable[[], None] | None) -> Callable[[], None]:
     global _MEMBER_EVENT_NOTIFIER
     _MEMBER_EVENT_NOTIFIER = notifier
 
+    def unsubscribe() -> None:
+        global _MEMBER_EVENT_NOTIFIER
+        if _MEMBER_EVENT_NOTIFIER is notifier:
+            _MEMBER_EVENT_NOTIFIER = None
+
+    return unsubscribe
 
 def _notify_member_event() -> None:
     notifier = _MEMBER_EVENT_NOTIFIER
@@ -2636,7 +3312,10 @@ __all__ = [
     "MEMBER_WAKE_EVENTS",
     "MEMBER_WAKE_REPORT_EVENTS",
     "SUB_AGENT_TYPES", "SubAgentOperationResult", "SubAgentRecord", "SubAgentSupervisor", "acknowledge_parent_mailbox", "bound_child_identity", "current_child_identity", "drain_parent_mailbox",
-    "format_member_event", "get_sub_agent_supervisor", "list_threads_with_pending_member_wakes",
+    "auto_release_unanswered", "bump_wake_counts", "format_member_event",
+    "get_sub_agent_supervisor", "list_threads_with_pending_member_wakes",
+    "list_threads_with_pending_wakes", "mark_mailbox_wake_delivered",
+    "migrate_pending_member_events_to_wake", "peek_wake_messages", "wake_messages_prompt",
     "mark_member_events_delivered", "member_event_is_reportable", "member_event_payload", "member_event_triggers_wake",
     "member_wake_prompt", "peek_member_events", "register_sub_agent_lifecycle_operations",
     "resolve_model_id", "set_member_event_notifier",

@@ -1,4 +1,4 @@
-"""user:“接口完善”+(配置读改写使用稳定旁路文件锁，独立进程合作串行，等待次数有明确上限)。"""
+"""说明：(配置读改写使用稳定旁路文件锁，独立进程合作串行，等待次数有明确上限)。"""
 
 from contextlib import contextmanager
 import errno

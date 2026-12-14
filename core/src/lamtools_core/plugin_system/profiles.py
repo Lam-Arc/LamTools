@@ -1,6 +1,6 @@
 """运行档（Run Profile）：命名的运行约束，宿主强制执行。
 
-user:“给拉起的会话完整定义任意工具面与运行档是第一类缺口”+清单声明
+说明：清单声明
 `profiles` 段（工具白名单、审批策略、模型场景、预算），宿主按声明强制：
 白名单内的调用在无人值守轮自动放行，白名单外一律拒绝并记录；预算超限终止。
 对齐 DSH 的 profile 能力（命名上下文选工具面与审批），但不复制它的
@@ -44,7 +44,7 @@ class ProfileSpec:
     budget: ProfileBudget = ProfileBudget()
     mcp_tools: tuple[str, ...] = ()
     skills: tuple[str, ...] = ()
-    # user:“值守的时候…有什么办法能开放吗”+(只对这里列出的 MCP 工具跳过确认；
+    # 说明：(只对这里列出的 MCP 工具跳过确认；
     # 目标工具的等级与能力上限照常判断，不能拿它去放行普通工具)。
     approved_tools: tuple[str, ...] = ()
 
@@ -168,7 +168,7 @@ def _string_list(raw: Any, label: str) -> tuple[str, ...]:
 
 
 class RunBudget:
-    """user:“该修修”+(运行预算归单次任务，模型与工具共用同一停止条件)。"""
+    """说明：(运行预算归单次任务，模型与工具共用同一停止条件)。"""
     def __init__(self, spec: ProfileBudget) -> None:
         self.spec = spec
         self.counters = {"tool_calls": 0, "tokens": 0}
@@ -190,7 +190,7 @@ class RunBudget:
 
 def apply_profile(toolbox: Any, spec: ProfileSpec) -> dict[str, int]:
     toolbox.agent_tool_whitelist = set(spec.tools)
-    # user:“值守的时候…有什么办法能开放吗”+(只对 approvedTools 里的目标
+    # 说明：(只对 approvedTools 里的目标
     # MCP 工具跳过确认；等级与能力上限由 ApprovalGate 照常判断)。
     toolbox.approved_mcp_tools = set(spec.approved_tools)
     gate = getattr(getattr(toolbox, "permission_resolver", None), "gate", None)
@@ -200,7 +200,7 @@ def apply_profile(toolbox: Any, spec: ProfileSpec) -> dict[str, int]:
         gate = getattr(getattr(toolbox, "permission_resolver", None), "gate", None)
         if gate is not None:
             gate.approval_policy = "auto_approve"
-            # user:“auto模式自动通过小于等于2级”+(运行档的 auto 也不能隐式提升成完全访问)。
+            # 说明：(运行档的 auto 也不能隐式提升成完全访问)。
             from lamtools_core.tool.operation_levels import AUTO_APPROVE_LEVELS
             gate.auto_approve_level = max(2, AUTO_APPROVE_LEVELS.get(getattr(gate, "permission_preset", "ask"), 1))
     budget = RunBudget(spec.budget)
@@ -211,7 +211,7 @@ def apply_profile(toolbox: Any, spec: ProfileSpec) -> dict[str, int]:
         service.allowed_tools = frozenset(spec.mcp_tools)
 
     async def execute(call: Any, context: Any = None):
-        # user:“通过 command 运行”+(无人值守仅放行声明的 MCP 命令，不借 command 扩大到任意 shell)。
+        # 说明：(无人值守仅放行声明的 MCP 命令，不借 command 扩大到任意 shell)。
         if spec.mcp_tools and call.name == "run_command":
             from lamtools_core.tool import ToolResult
 
@@ -221,7 +221,7 @@ def apply_profile(toolbox: Any, spec: ProfileSpec) -> dict[str, int]:
                 service.check_command(str((call.arguments or {}).get("command") or ""))
             except ValueError as exc:
                 return ToolResult(call_id=call.id, name=call.name, status="blocked", error=str(exc))
-        # user:“mcp run 名 参”+(同一份运行档白名单也要挡住直接走 mcp 入口的调用)。
+        # 说明：(同一份运行档白名单也要挡住直接走 mcp 入口的调用)。
         if spec.mcp_tools and call.name == "mcp" and str((call.arguments or {}).get("action") or "") == "run":
             from lamtools_core.tool import ToolResult
 

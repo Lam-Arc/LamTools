@@ -1,4 +1,4 @@
-"""user:“继续，把 2 阶段都做完”+(检查点门面共用原操作和会话可见性，只恢复对话，不引入第二套恢复权威)。"""
+"""说明：(检查点门面共用原操作和会话可见性，只恢复对话，不引入第二套恢复权威)。"""
 from lamtools_core.async_tasks import finish_on_cancel
 from .durable_access import _json
 from .sessions import SessionError
@@ -23,7 +23,7 @@ class PluginCheckpointAPI:
         self._sessions = context.service("sessions")
 
     def _current_host(self, expected=None):
-        # user:“复用原宿主权威”+(可见性读取后和只读发布前复用同一目录/会话/宿主/存储检查，不向失效的旧权威继续派发)。
+        # 说明：(可见性读取后和只读发布前复用同一目录/会话/宿主/存储检查，不向失效的旧权威继续派发)。
         if self._context.resolved_operation_catalog() is not self._catalog or self._context.service("sessions") is not self._sessions:
             raise CheckpointAccessError("checkpoint/host-changed", "Checkpoint host changed")
         if self._sessions is None:
@@ -78,26 +78,18 @@ class PluginCheckpointAPI:
         finally:
             self._scope.release()
 
-    async def list(self, session_id):
-        return await self._call("session.checkpoints.list", session_id)
-
-    async def create(self, session_id, *, label=""):
-        if type(label) is not str or len(label) > 256 or "\x00" in label:
-            raise CheckpointAccessError("checkpoint/invalid-label", "Label must be text of at most256 characters")
-        return await self._call("session.checkpoints.create", session_id, label=label, reason="plugin-manual", actor_kind="tool")
-
-    async def restore(self, session_id, checkpoint_id):
-        return await self._call("session.checkpoints.restore", session_id, checkpoint_id=_id(checkpoint_id), scope="conversation")
-
+    # 说明：(检查点列表/创建/恢复接口已移除，
+    # 插件只剩按消息锚点的分叉与回退。)
     async def rollback(self, session_id, *, turn_id):
         return await self._call("session.rollback", session_id, turn_id=_id(turn_id))
 
-    async def fork(self, session_id, *, checkpoint_id=None, turn_id=None, new_session_id=None, title=""):
-        if (checkpoint_id is None) == (turn_id is None):
-            raise CheckpointAccessError("checkpoint/invalid-boundary", "Choose exactly one checkpoint or turn boundary")
+    async def fork(self, session_id, *, turn_id=None, new_session_id=None, title=""):
+        if turn_id is None:
+            # 说明：(检查点边界已移除，分叉只接受回合锚点)。
+            raise CheckpointAccessError("checkpoint/invalid-boundary", "A turn boundary is required")
         if type(title) is not str or len(title) > 256 or "\x00" in title:
             raise CheckpointAccessError("checkpoint/invalid-title", "Title must be text of at most256 characters")
-        fields = {"checkpoint_id": _id(checkpoint_id)} if checkpoint_id is not None else {"turn_id": _id(turn_id)}
+        fields = {"turn_id": _id(turn_id)}
         if new_session_id is not None:
             fields["new_session_id"] = _id(new_session_id)
         return await self._call("session.fork", session_id, **fields, title=title)

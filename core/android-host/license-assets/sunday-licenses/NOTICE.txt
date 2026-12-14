@@ -1,0 +1,17 @@
+Sunday M 0.1.6 (1132) — Android ARM64 / com.lamtools.sunday.core
+Repository: GPL-3.0-only (Sunday-LICENSE.txt). The Android host and P2P manifests separately declare AGPL-3.0-or-later; see AGPL-3.0.txt. Component licenses apply independently. Source: https://github.com/Lam-Arc/LamTools
+Release build instructions and dependency hashes: core/android-runtime/tools/build-1132.sh, wheels-arm64.sha256 and core/android-host/BUILD-1132.md in the corresponding source distribution.
+
+Android guest launcher (unmodified Termux binaries installed as separate components):
+* PRoot and its loader 5.1.107.102. GPL-2.0. https://github.com/termux/proot/tree/v5.1.107.102
+* libtalloc 2.5.0. Termux package notice GPL-3.0. Upstream library under LGPL-3.0-or-later; see source files. https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz
+* libandroid-shmem 0.7. See libandroid-shmem-BSD.txt. https://github.com/termux/libandroid-shmem
+* Packaging: https://github.com/termux/termux-packages/tree/master/packages
+The Linux root filesystem in assets/runtime/rootfs-aarch64.targz includes Ubuntu Base 24.04.5 arm64 (see usr/share/doc/*/copyright, usr/share/common-licenses and var/lib/dpkg/status), CPython 3.14.10 from python-build-standalone 20261026 (see opt/sunday/python), and Python distributions (see opt/sunday/pylib/*.dist-info for individual notices, versions and source URLs). Sunday application sources are under opt/sunday/app. The guest runtime packages retain their individual licenses.
+Ubuntu sources: https://launchpad.net/ubuntu/noble/+sources
+CPython sources: https://github.com/python/cpython/tree/v3.14.10
+Standalone build recipes: https://github.com/astral-sh/python-build-standalone/tree/20261026
+Wheel sources: https://pypi.org . See python-distributions.json for names and versions.
+
+Connectivity: iroh 1.4.1 (MIT option, BSD-3-Clause material), noq 1.4.0 (MIT OR Apache-2.0), including local changes distributed as source under vendor/sunday-control-wake. The ARM64 public variant does not ship a CrossDesk AAR, MiniRTC or Slint.
+Desktop/Android bridge software: https://github.com/tauri-apps/tauri (2.12.5), https://github.com/tauri-apps/wry (0.57.1), MIT or Apache-2.0. See source Cargo.lock and package-lock.json for the complete dependency resolution. Additional bundled PDF.js notices in the application UI.

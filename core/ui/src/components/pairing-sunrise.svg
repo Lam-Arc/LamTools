@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 414 275">
+ <!-- 说明：(电脑屏幕内的上下字片分向移动)。 -->
+ <!-- 说明：(手机与电脑共用同一组切分节拍，互换两个词；减少动效时停在 SUNDAY / LINK)。 -->
+ <style>
+  @media (prefers-reduced-motion: no-preference) {
+   .top-slice { animation:slide-left 6s cubic-bezier(.72,0,.26,1) infinite; }
+   .bottom-slice { animation:slide-right 6s cubic-bezier(.72,0,.26,1) infinite; }
+   @keyframes slide-left { 0%,37%,100% { transform:translateX(0) } 50%,87% { transform:translateX(-224px) } }
+   @keyframes slide-right { 0%,37%,100% { transform:translateX(0) } 50%,87% { transform:translateX(224px) } }
+  }
+ </style>
+ <defs>
+  <linearGradient id="display" x1=".15" y1="0" x2=".88" y2=".9">
+   <stop stop-color="#112969"/><stop offset=".63" stop-color="#235be0"/><stop offset="1" stop-color="#3088f4"/>
+  </linearGradient>
+  <clipPath id="top"><rect width="234" height="72.7"/></clipPath>
+  <clipPath id="bottom"><rect y="72" width="234" height="68"/></clipPath>
+  <text id="sunday" x="101" y="89" font-size="48" font-weight="900" font-family="Arial Black,Arial,sans-serif" fill="#fff" text-anchor="middle" textLength="162" lengthAdjust="spacingAndGlyphs">SUNDAY</text>
+  <text id="link" x="101" y="89" font-size="48" font-weight="900" font-family="Arial Black,Arial,sans-serif" fill="#98ffed" text-anchor="middle" textLength="125" lengthAdjust="spacingAndGlyphs">LINK</text>
+  <text id="phone-link" x="107" y="97" fill="#98ffed" textLength="166" lengthAdjust="spacingAndGlyphs">LINK</text>
+  <g id="phone-sunday" fill="#fff">
+   <text x="107" y="65" textLength="159" lengthAdjust="spacingAndGlyphs">SUN</text>
+   <text x="107" y="132" textLength="159" lengthAdjust="spacingAndGlyphs">DAY</text>
+  </g>
+  <linearGradient id="steel"><stop stop-color="#7b889f"/><stop offset=".034" stop-color="#dce6f2"/><stop offset=".3" stop-color="#b0bdce"/><stop offset=".7" stop-color="#e1e8f3"/><stop offset=".99" stop-color="#93a3bd"/><stop offset="1" stop-color="#63748f"/></linearGradient>
+  <linearGradient id="edge" x2=".32" y2="1"><stop stop-color="#e3ecf6"/><stop offset=".37" stop-color="#7486a1"/><stop offset=".63" stop-color="#c5d4e4"/><stop offset="1" stop-color="#475672"/></linearGradient>
+  <linearGradient id="glass" x1=".12" y1="0" x2=".89" y2="1"><stop stop-color="white" stop-opacity=".36"/><stop offset=".47" stop-color="white" stop-opacity="0"/><stop offset=".8" stop-color="white" stop-opacity=".12"/><stop offset="1" stop-color="white" stop-opacity=".02"/></linearGradient>
+  <linearGradient id="cover" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#243552"/><stop offset="1" stop-color="#101f36"/></linearGradient>
+  <linearGradient id="linkbg" x1=".12" y1="0" x2=".9" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e1f1ff"/></linearGradient>
+  <filter id="spread" x="-90%" y="-300%" width="280%" height="700%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="7"/></filter>
+  <filter id="shade" x="-60%" y="-60%" width="220%" height="240%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#103162" flood-opacity=".22"/></filter>
+  <pattern id="keyboard" width="15" height="11" patternUnits="userSpaceOnUse"><rect width="13" height="9" rx="2.3" fill="#4d607a"/><rect width="12.8" height="7.7" rx="2" fill="#293b57"/></pattern>
+  <clipPath id="desktopclip"><rect x="5" y="5" width="224" height="134" rx="5"/></clipPath>
+  <clipPath id="handclip"><rect x="4" y="4" width="73" height="151" rx="11.5"/></clipPath>
+  <symbol id="devices" viewBox="0 0 414 275">
+   <g id="halos" fill="none" stroke="#85b3ed" stroke-width="1">
+    <ellipse cx="209" cy="212" rx="197" ry="43" opacity=".2"/>
+    <ellipse cx="209" cy="212" rx="170" ry="33" opacity=".3"/>
+    <path d="M54 150C15 137 15 99 61 92 M320 46Q367 33 377 83" stroke-dasharray="2 6" stroke-linecap="round" stroke-width="2" opacity=".6"/>
+    <circle cx="38" cy="138" r="4" fill="#5d9af6" stroke="white" stroke-width="1.5"/>
+    <circle cx="351" cy="43" r="4" fill="#5d9af6" stroke="white" stroke-width="1.5"/>
+   </g>
+   <g fill="#6696ca" filter="url(#spread)">
+    <ellipse cx="159" cy="215" rx="128" ry="14" opacity=".38" transform="rotate(5 159 215)"/>
+    <ellipse cx="320" cy="231" rx="48" ry="6" opacity=".52"/>
+   </g>
+   <g transform="translate(94 32) matrix(1 .089 -.148 1 0 0)">
+    <rect x="-2.4" width="237" height="150" rx="10" fill="url(#edge)"/>
+    <rect x="0" width="234" height="149" rx="9.3" fill="url(#cover)" stroke="#9eaec4" stroke-width=".8"/>
+    <rect x="2" y="2" width="230" height="143" rx="8" fill="#0b1a32"/>
+    <g clip-path="url(#desktopclip)">
+     <rect width="234" height="144" fill="url(#display)"/>
+     <g clip-path="url(#top)">
+      <g class="top-slice"><use href="#sunday"/><use x="224" href="#link"/></g>
+     </g>
+     <g clip-path="url(#bottom)">
+      <g class="bottom-slice"><use href="#sunday"/><use x="-224" href="#link"/></g>
+     </g>
+     <rect x="5" y="5" width="225" height="135" fill="url(#glass)" opacity=".72"/>
+    </g>
+    <circle cx="117" cy="2.6" r=".93" fill="#5b7288"/>
+    <path d="M22 147H212" stroke="#09172c" stroke-width="4"/>
+   </g>
+   <path d="M16 208L72 180 306 201 253 233Q246 238 235 236L24 217Q14 216 16 208Z" fill="url(#steel)" stroke="#7188a4" stroke-width=".8"/>
+   <path d="M250 230L306 200V204L252 234Q245 237 239 236L246 232Z" fill="#415778"/>
+   <g transform="matrix(1 .089 -.753 .417 72 179)">
+    <rect width="234" height="76" rx="5" fill="#dce5f1" stroke="#f4f9ff" stroke-width="1.1"/>
+    <rect x="18" y="4" width="198" height="43" rx="3.4" fill="url(#keyboard)"/>
+    <rect x="76" y="34" width="80" height="8" rx="2" fill="#273953"/>
+    <rect x="80" y="49" width="73" height="24" rx="2.4" fill="#d4deeb" stroke="#aebdd1"/>
+   </g>
+   <path d="M102 218L154 222.6Q151 226 147 225.7L108 222Q103 221.8 102 218Z" fill="#90a0b6"/>
+   <g transform="translate(320 68) rotate(12)">
+    <rect x="-3" y=".4" width="83" height="159.4" rx="15.8" fill="url(#edge)" stroke="#475978" stroke-width=".7"/>
+    <rect x="-4.1" y="33" width="2" height="8" rx="1" fill="#455773"/>
+    <rect x="-4.1" y="48" width="2" height="17" rx="1" fill="#455773"/>
+    <rect x="-4.1" y="69" width="2" height="17" rx="1" fill="#455773"/>
+    <rect width="81" height="159" rx="15.5" fill="#0b1b36" stroke="#b1bfcb" stroke-width=".9"/>
+    <g clip-path="url(#handclip)">
+     <rect width="81" height="159" fill="url(#display)"/>
+     <g transform="translate(8 56) scale(.33)" font-family="Arial Black,Arial,sans-serif" font-size="70" font-weight="900" text-anchor="middle">
+      <g clip-path="url(#top)">
+       <g class="top-slice"><use href="#phone-link"/><use x="224" href="#phone-sunday"/></g>
+      </g>
+      <g clip-path="url(#bottom)">
+       <g class="bottom-slice"><use href="#phone-link"/><use x="-224" href="#phone-sunday"/></g>
+      </g>
+     </g>
+     <rect width="81" height="159" fill="url(#glass)" opacity=".46"/>
+    </g>
+    <rect x="31" y="7.2" width="19" height="5.4" rx="2.7" fill="#101d33"/>
+    <circle cx="46" cy="9.9" r="1" fill="#445574"/>
+    <rect x="29" y="149.8" width="23" height="1.7" rx=".85" fill="#fff" opacity=".8"/>
+   </g>
+   <g transform="translate(285 153)">
+    <circle r="28.5" fill="url(#linkbg)" stroke="white" stroke-width="2" filter="url(#shade)"/>
+    <g transform="translate(-16 -16) scale(1.333)" fill="none" stroke="#265ae7" stroke-linecap="round" stroke-width="2.5">
+     <path d="M10 13a4.6 4.6 0 0 1 .8-5.6l3.4-3.4a4.3 4.3 0 0 1 6.1 6.1l-2.1 2.1M14 11a4.6 4.6 0 0 1-.8 5.6L9.8 20a4.3 4.3 0 0 1-6.1-6.1l2.1-2.1"/>
+    </g>
+   </g>
+   <g fill="#80aef6"><path d="M55 45Q57 55 66 56Q57 58 55 67Q54 58 44 56Q54 55 55 45Z"/><path d="M389 157Q390 163 396 164Q390 165 389 171Q388 165 382 164Q388 163 389 157Z"/></g>
+  </symbol>
+ </defs>
+ <use href="#devices" width="414" height="275"/>
+</svg>

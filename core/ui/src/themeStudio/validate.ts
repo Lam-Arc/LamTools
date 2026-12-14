@@ -11,7 +11,7 @@ import {
 /**
  * 校验主题文档。
  *
- * user:“主题编辑器”+(主题损坏时必须能检出并拒绝发布，不能把坏配置写进运行界面。
+ * 说明：(主题损坏时必须能检出并拒绝发布，不能把坏配置写进运行界面。
  *  校验先于渲染，错误要能指出是哪个元素、哪个属性。)
  */
 
@@ -208,7 +208,7 @@ function checkNodeStyle(
       }
     }
   }
-  // user:“子容器应当是相对于父容器的某一个边或者某几个边，设定距离，兜底距离不得小于 0”+
+  // 说明：
   // (方案 §4.4/§4.6：边锚点单轴最多一条、目标必须是同级且同父、偏移量非负；环形依赖在文档级检测)
   if (record.anchors !== undefined) {
     if (!Array.isArray(record.anchors)) {
@@ -374,7 +374,7 @@ export function validateStudioDocument(raw: unknown): StudioValidationResult {
     errors.push({ path: 'themeId', message: '主题标识不能为空' })
   }
 
-  // user:“把布局规则变量给统一……不要再有写死的值和无法被改变的值”+
+  // 说明：
   // (布局变量只接受白名单内的名字与 px 数值，杜绝任意 CSS 注入。)
   if (document.variables !== undefined && document.variables !== null) {
     if (typeof document.variables !== 'object' || Array.isArray(document.variables)) {
@@ -464,7 +464,7 @@ export function validateStudioDocument(raw: unknown): StudioValidationResult {
     }
   }
 
-  // user:“不允许环形依赖”+(方案 §4.6：同级锚点不允许成环，文档级检查)
+  // 说明：(方案 §4.6：同级锚点不允许成环，文档级检查)
   {
     const anchorEdges = new Map<string, string[]>()
     const collect = (id: string, style: unknown) => {

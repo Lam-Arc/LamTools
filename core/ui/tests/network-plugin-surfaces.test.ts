@@ -1,4 +1,4 @@
-// user:“实现这个插件，也正好实验我们的新插件架构”+(左竖栏打开完整页，分屏和侧栏复用同一个服务)。
+// 说明：(左竖栏打开完整页，分屏和侧栏复用同一个服务)。
 import { afterEach, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import AppRail from '../src/components/AppRail.vue'

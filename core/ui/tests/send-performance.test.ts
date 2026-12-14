@@ -26,7 +26,7 @@ const current: CoreMessage = { id: 'assistant:session:turn:new#2', role: 'assist
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); rendered.length = 0 })
 
-// user:“修，不要出错”+(发送、等待、停止与换轮不能重绘未改变的历史，也不能丢失当前轮状态)。
+// 说明：(发送、等待、停止与换轮不能重绘未改变的历史，也不能丢失当前轮状态)。
 describe('send-time message isolation', () => {
   function mountThread() {
     const wrapper = mount(ChatThread, { props: {

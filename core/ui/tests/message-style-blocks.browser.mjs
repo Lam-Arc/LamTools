@@ -1,4 +1,4 @@
-// user:“不要出错”+(真实浏览器代码验收，不使用 Computer Use 或人工界面操作)。
+// 说明：(真实浏览器代码验收，不使用 Computer Use 或人工界面操作)。
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'

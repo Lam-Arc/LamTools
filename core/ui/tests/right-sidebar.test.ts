@@ -154,7 +154,7 @@ afterEach(() => {
     await vi.advanceTimersByTimeAsync(0)
     await flushPromises()
 
-    // user:“右侧栏可以添加图标注册一个项”+插件贡献注册成 rail 图标项。
+    // 说明：插件贡献注册成 rail 图标项。
     const btn = wrapper.find('[data-right-rail-module="plugin-notesync-0"]')
     expect(btn.exists()).toBe(true)
     expect(btn.attributes('title')).toBe('notesync')
@@ -205,7 +205,7 @@ afterEach(() => {
     expect(hostSource).toMatch(/\.right-sidebar-card-bridge\s*\{[^}]*right: calc\(var\(--right-rail-width, 46px\) - 2px\);[^}]*width: calc\(var\(--space-2\) \+ 4px\);/)
     expect(hostSource).not.toMatch(/\.right-sidebar-card::after/)
     // 入场只做透明度淡入，且带减弱动态效果回退。
-    // user:“右侧栏的卡片也存在没有做模糊的问题”+(淡入挂在玻璃内部内容层，玻璃面本身不做动画，避免模糊失效)
+    // 说明：(淡入挂在玻璃内部内容层，玻璃面本身不做动画，避免模糊失效)
     expect(hostSource).toMatch(/@keyframes right-card-in\s*\{[^}]*opacity/)
     expect(hostSource).toMatch(/\.right-sidebar-card-body\s*\{[^}]*animation: right-card-in/)
     expect(hostSource).not.toMatch(/\.right-sidebar-card\s*\{[^}]*animation:/)

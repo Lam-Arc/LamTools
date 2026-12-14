@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createWorkbench } from '../src/workbench/createWorkbench'
 import { useAuxiliaryChat } from '../src/auxiliary/useAuxiliaryChat'
 import type { AuxiliaryEnvironment } from '../src/auxiliary/workspace'
-import type { SplitTab } from '../src/split/layout'
+import type { SplitTab } from '../src/workspace/types'
 import type { LamToolsTransport } from '../src/transport'
 import CoreAuxiliaryChat from '../src/components/CoreAuxiliaryChat.vue'
 import { AuxiliaryWorkspaceKey } from '../src/auxiliary/workspace'
@@ -24,7 +24,7 @@ function fixture() {
   wrappers.push(mount(defineComponent({ setup() { chat = useAuxiliaryChat(tab, environment); return () => h('div') } })))
   return { runtime, currentMain, tab, chat, environment, options: vi.mocked(createWorkbench).mock.calls[0][0] }
 }
-// user:“选中以一个“附加信息”传入”+(正文只保留用户问题，选文通过独立运行参数送入，并固定关联原主聊天)。
+// 说明：传入”+(正文只保留用户问题，选文通过独立运行参数送入，并固定关联原主聊天)。
 describe('main conversation assistant', () => {
   it('sends selected text as additional information, not as question text', async () => {
     const { chat, runtime, options } = fixture()

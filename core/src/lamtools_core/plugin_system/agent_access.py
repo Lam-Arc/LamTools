@@ -1,4 +1,4 @@
-"""user:“继续，无人值守模式，不要停下来”+(根代理控制复用原会话存储、接收、回执和循环权威，SDK只拥有受限控制句柄)。"""
+"""说明：(根代理控制复用原会话存储、接收、回执和循环权威，SDK只拥有受限控制句柄)。"""
 import hashlib
 import json
 from pathlib import Path
@@ -39,7 +39,7 @@ class PluginAgentsAPI:
         if not session_id.startswith(self._prefix):
             raise AgentAccessError("agent/not-found", "Agent is outside this plugin/project namespace")
         record = await self._store.get_readonly(session_id)
-        # user:“复用原宿主权威”+(记录读取后复核原宿主与启动代，失效记录不能用于挂接或后续控制)。
+        # 说明：(记录读取后复核原宿主与启动代，失效记录不能用于挂接或后续控制)。
         self._host()
         if (record is None or record.metadata.get("sdk_agent_owner") != self._scope.owner
                 or Path(record.metadata.get("work_root", "")).resolve() != self._root):
@@ -62,7 +62,7 @@ class PluginAgentsAPI:
                 nonlocal attempted
                 self._host()
                 record = await self._store.get_readonly(session_id)
-                # user:“复用原宿主权威”+(读取等待期间失效时在写入前拒绝，不能先向旧存储创建孤立记录再报告交接失败)。
+                # 说明：(读取等待期间失效时在写入前拒绝，不能先向旧存储创建孤立记录再报告交接失败)。
                 self._host()
                 if record is None:
                     try:

@@ -11,6 +11,7 @@ import {
   CORE_PROJECT_ICON_KEYS,
   DEFAULT_CORE_PROJECT_COLOR_KEY,
   DEFAULT_CORE_PROJECT_ICON_KEY,
+  isProjectRevision,
 } from '@/projects/types.ts'
 import type { LamToolsTransport, TransportHttpResponse } from '@/transport/index.ts'
 
@@ -21,18 +22,43 @@ export interface CoreFileEntry {
   ext: string
 }
 
+/** 方案类型：PRD/SPEC/… 等分类代码（扩展分类共用一份词表，空串 = 未分类）。 */
+export type CorePlanType =
+  | 'PRD' | 'SPEC' | 'DESIGN' | 'RESEARCH' | 'EXP' | 'PLAN' | 'AUDIT' | 'REPORT'
+  | 'ARCH' | 'ADR' | 'RFC' | 'POC' | 'TEST' | 'MIG' | 'SOP' | 'RCA'
+  | ''
+
 /** One plan document in the project's 「方案/」 folder, as the scan reports it. */
 export interface CorePlanLibraryEntry {
+  revision?: string
   name: string
   path: string
   /** Directory inside 「方案/」 the file lives in ('' = top level). */
   folder: string
   title: string
-  status: 'draft' | 'ready' | 'executing' | 'done'
+  /** 兼容值：旧客户端用它判断能否开工（ready = 生效且未实施）。 */
+  status: 'draft' | 'ready' | 'executing' | 'done' | 'archived' | 'deprecated'
+  /** 设计状态与实施状态是两条独立的轴（PRD §8）。 */
+  design_status: 'draft' | 'active' | 'archived' | 'deprecated'
+  impl_status: 'none' | 'doing' | 'review' | 'accepted'
+  type: CorePlanType
+  type_label: string
+  topic: string
+  related: string[]
   summary: string
   favorite: boolean
   size: number
   updated_at: number
+}
+
+/** 只改 frontmatter 的元数据补丁：正文不动。 */
+export interface CorePlanMetaPatch {
+  type?: CorePlanType
+  design_status?: 'draft' | 'active' | 'archived' | 'deprecated'
+  impl_status?: 'none' | 'doing' | 'review' | 'accepted'
+  topic?: string
+  summary?: string
+  related_sessions?: string[]
 }
 
 /** One folder inside 「方案/」, at any depth. */
@@ -54,18 +80,20 @@ export interface CoreProjectClient {
   get(projectId: string): Promise<CoreProject>
   update(projectId: string, payload: CoreProjectUpdatePayload): Promise<CoreProject>
   rename(projectId: string, name: string): Promise<CoreProject>
-  delete(projectId: string): Promise<void>
+  delete(projectId: string, expectedRevision: number): Promise<void>
   createSession(projectId: string, title?: string): Promise<CoreProjectSession>
   listSessions(projectId: string): Promise<CoreProjectSession[]>
   readAgents(projectId: string): Promise<CoreProjectAgents>
   writeAgents(projectId: string, content: string): Promise<CoreProjectAgents>
   listFiles(projectId: string, path?: string): Promise<{ entries: CoreFileEntry[]; path: string }>
-  readFile(projectId: string, path: string): Promise<{ content: string; path: string }>
-  writeFile(projectId: string, path: string, content: string): Promise<{ content: string; path: string }>
+  readFile(projectId: string, path: string): Promise<{ content: string; path: string; revision?: string }>
+  writeFile(projectId: string, path: string, content: string, expectedRevision?: string): Promise<{ content: string; path: string; revision?: string }>
   readRawFile(projectId: string, path: string): Promise<TransportHttpResponse>
   browseDirectory(path?: string): Promise<{ entries: CoreFileEntry[]; path: string }>
   listPlanLibrary(projectId: string): Promise<{ dir: string; entries: CorePlanLibraryEntry[]; folders: CorePlanLibraryFolder[] }>
-  createPlanLibraryFile(projectId: string, name: string, folder?: string): Promise<{ entry: CorePlanLibraryEntry }>
+  createPlanLibraryFile(projectId: string, name: string, folder?: string, type?: CorePlanType, topic?: string): Promise<{ entry: CorePlanLibraryEntry }>
+  setPlanLibraryMeta(projectId: string, path: string, patch: CorePlanMetaPatch): Promise<{ entry: CorePlanLibraryEntry }>
+  importPlanLibraryFile(projectId: string, path: string, folder?: string): Promise<{ entry: CorePlanLibraryEntry }>
   createPlanLibraryFolder(projectId: string, path: string): Promise<{ folder: CorePlanLibraryFolder }>
   deletePlanLibraryFolder(projectId: string, path: string): Promise<{ deleted: string }>
   renamePlanLibraryFile(projectId: string, path: string, name: string): Promise<{ entry: CorePlanLibraryEntry }>
@@ -82,6 +110,7 @@ type RawProject = {
   color_key?: string
   created_at?: string
   updated_at?: string
+  revision?: unknown
 }
 
 type RawProjectSession = CoreProjectSession & {
@@ -117,8 +146,10 @@ export function createCoreProjectClient(transport: LamToolsTransport): CoreProje
         body: { name },
       }))
     },
-    async delete(projectId) {
-      await requestJson(transport, projectPath(projectId), { method: 'DELETE' })
+    async delete(projectId, expectedRevision) {
+      if (!isProjectRevision(expectedRevision)) throw new Error('项目版本不可用，请刷新后重新选择。')
+      const query = new URLSearchParams({ expected_revision: String(expectedRevision) })
+      await requestJson(transport, projectPath(projectId) + '?' + query, { method: 'DELETE' })
     },
     async createSession(projectId, title = 'New Session') {
       return toSession(await requestJson<RawProjectSession>(transport, `${projectPath(projectId)}/sessions`, {
@@ -145,13 +176,13 @@ export function createCoreProjectClient(transport: LamToolsTransport): CoreProje
     },
     async readFile(projectId, path) {
       const query = `?path=${encodeURIComponent(path)}`
-      return await requestJson<{ content: string; path: string }>(transport, `${projectPath(projectId)}/files/content${query}`)
+      return await requestJson<{ content: string; path: string; revision?: string }>(transport, `${projectPath(projectId)}/files/content${query}`)
     },
-    async writeFile(projectId, path, content) {
+    async writeFile(projectId, path, content, expectedRevision) {
       const query = `?path=${encodeURIComponent(path)}`
-      return await requestJson<{ content: string; path: string }>(transport, `${projectPath(projectId)}/files/content${query}`, {
+      return await requestJson<{ content: string; path: string; revision?: string }>(transport, `${projectPath(projectId)}/files/content${query}`, {
         method: 'PUT',
-        body: { content },
+        body: { content, ...(expectedRevision === undefined ? {} : { expected_revision: expectedRevision }) },
       })
     },
     async readRawFile(projectId, path) {
@@ -168,10 +199,22 @@ export function createCoreProjectClient(transport: LamToolsTransport): CoreProje
         `${projectPath(projectId)}/plan-library`,
       )
     },
-    async createPlanLibraryFile(projectId, name, folder = '') {
+    async createPlanLibraryFile(projectId, name, folder = '', type = '', topic = '') {
       return await requestJson<{ entry: CorePlanLibraryEntry }>(transport, `${projectPath(projectId)}/plan-library/files`, {
         method: 'POST',
-        body: { name, folder },
+        body: { name, folder, type, topic },
+      })
+    },
+    async setPlanLibraryMeta(projectId, path, patch) {
+      return await requestJson<{ entry: CorePlanLibraryEntry }>(transport, `${projectPath(projectId)}/plan-library/meta`, {
+        method: 'POST',
+        body: { path, ...patch },
+      })
+    },
+    async importPlanLibraryFile(projectId, path, folder = '') {
+      return await requestJson<{ entry: CorePlanLibraryEntry }>(transport, `${projectPath(projectId)}/plan-library/import`, {
+        method: 'POST',
+        body: { path, folder },
       })
     },
     async createPlanLibraryFolder(projectId, path) {
@@ -230,6 +273,7 @@ function toProject(project: RawProject): CoreProject {
       : DEFAULT_CORE_PROJECT_COLOR_KEY,
     createdAt: project.created_at,
     updatedAt: project.updated_at,
+    ...(isProjectRevision(project.revision) ? { revision: project.revision } : {}),
   }
 }
 
@@ -239,6 +283,10 @@ function toSession(session: RawProjectSession): CoreProjectSession {
     createdAt: session.createdAt || session.created_at,
     updatedAt: session.updatedAt || session.updated_at,
   }
+}
+
+export class CoreProjectHttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
 }
 
 async function requestBytes(
@@ -256,7 +304,7 @@ async function requestBytes(
   })
   if (response.status < 200 || response.status >= 300) {
     const text = new TextDecoder().decode(response.body)
-    throw new Error(text || `请求失败（${response.status}）`)
+    throw new CoreProjectHttpError(response.status, text || `请求失败（${response.status}）`)
   }
   return response
 }

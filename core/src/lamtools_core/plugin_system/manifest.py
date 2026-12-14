@@ -1,6 +1,6 @@
 """Manifest loading for the redesigned plugin system.
 
-user:“几十行代码就能写出来一个插件”+清单只强制 name 和 version，其余字段
+说明：清单只强制 name 和 version，其余字段
 全部可选；未知字段原样保留，后续能力阶段再消费，新增字段不会让旧插件失效。
 """
 

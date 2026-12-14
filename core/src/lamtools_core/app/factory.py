@@ -15,7 +15,12 @@ from fastapi.staticfiles import StaticFiles
 
 from ..member import MemberManifest, MemberRegistry
 from .security import allowed_origins, is_allowed_origin, is_same_server_origin
-from .api_access import CoreApiAccessMiddleware, CoreApiAccessPolicy
+from .api_access import (
+    CoreApiAccessMiddleware,
+    CoreApiAccessPolicy,
+    apply_response_security_headers,
+    is_plugin_asset_path,
+)
 from .inline_visualization import RUNTIME_PATH, runtime_response
 
 
@@ -120,13 +125,10 @@ def create_app(
     async def _check_request_origin(request: Request, call_next: Callable) -> Any:
         # Origin filtering supplements, rather than replaces, access control.
         origin = request.headers.get("origin")
-        # user:“点击之后没反应”+(分屏页在 Tauri 里用动态 import 从后台取 .mjs；
+        # 说明：(分屏页在 Tauri 里用动态 import 从后台取 .mjs；
         # 这是跨源脚本请求，会被下面的 Origin 栅栏拦成 403。插件静态资源是
         # 只读代码，单独放开并补 CORS，不能拿它去放宽其它 Core API。)
-        is_plugin_system_asset = (
-            request.url.path.startswith("/api/core/plugin-system/")
-            and "/assets/" in request.url.path
-        )
+        is_plugin_system_asset = is_plugin_asset_path(request.url.path)
         if (
             origin is not None
             and not is_plugin_system_asset
@@ -142,42 +144,20 @@ def create_app(
         # Security headers (audit 03 S3): the SPA is served inline and file
         # responses use guessable content-types — nosniff + frame/referrer
         # policies shrink the sniffing / clickjacking surface.
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("Referrer-Policy", "no-referrer")
-        if is_plugin_system_asset:
-            # Plugin pages are imported as ES modules by the desktop WebView,
-            # whose origin can differ from the backend port. Module scripts
-            # need CORS plus a cross-origin resource policy; the content is
-            # read-only plugin code, never Core API data.
-            response.headers["Access-Control-Allow-Origin"] = "*"
-            response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
-            # Module scripts are credential-free; a wildcard origin combined
-            # with allow-credentials is invalid and some WebViews reject it.
-            # user:“我看看界面什么的有没有 bug”+(Starlette 响应头不是 dict，删除跨域凭证头不能使插件资源请求崩溃)。
-            if "access-control-allow-credentials" in response.headers:
-                del response.headers["access-control-allow-credentials"]
-            response.headers["Access-Control-Allow-Private-Network"] = "true"
-            response.headers.setdefault("Vary", "Origin")
-        elif request.url.path == RUNTIME_PATH:
-            # The runtime document is intentionally framed by the local Tauri
-            # host, which uses a different loopback port in development and the
-            # Tauri custom origin in packaged builds. Keep every other response
-            # protected by SAMEORIGIN.
-            response.headers.setdefault(
-                "Content-Security-Policy",
-                "frame-ancestors http://127.0.0.1:* http://localhost:* tauri://localhost http://tauri.localhost",
-            )
-            response.headers.setdefault("Cross-Origin-Resource-Policy", "cross-origin")
-        else:
-            response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-            response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        apply_response_security_headers(
+            request.url.path,
+            response.headers,
+            runtime_path=RUNTIME_PATH,
+            # 说明：(预览器 iframe 需要按 inline=1 单独放开帧宿先限制，其余请求照旧同源限制。)
+            query=request.url.query,
+        )
         return response
 
     # Last added is outermost: do not let CORS preflight, static files, docs,
     # future routers or WebSockets bypass the listener's access policy.
     app.add_middleware(CoreApiAccessMiddleware, policy=policy)
 
-    # user:“Sunday也可以实现吗？去实现”+(独立交互页保留访问检查，仅自身允许被桌面窗口嵌入)。
+    # 说明：(独立交互页保留访问检查，仅自身允许被桌面窗口嵌入)。
     app.add_api_route(RUNTIME_PATH, runtime_response, methods=["GET"], include_in_schema=False)
 
     # --- Core routes ---
@@ -232,10 +212,10 @@ def add_spa_fallback(
 ) -> None:
     """Register the SPA catch-all route — call *after* all API routes.
 
-    Every unmatched GET request returns ``index.html`` (or ``index-core.html``)
+    Every unmatched non-API GET returns ``index.html`` (or ``index-core.html``)
     so that Vue Router (history mode) can handle client-side navigation.
 
-    user:“前端模块替换”+返回页面前把插件覆盖合并进 import map，注入位置
+    说明：返回页面前把插件覆盖合并进 import map，注入位置
     在任何模块脚本之前；启停插件后整页重载即拿到新映射。
     """
     resolved = Path(frontend_dir).resolve()
@@ -249,7 +229,9 @@ def add_spa_fallback(
     _index_html = index_path.read_text(encoding="utf-8")
 
     @app.get("/{filename:path}", include_in_schema=False, response_model=None)
-    async def _spa_fallback(filename: str) -> HTMLResponse | FileResponse:
+    async def _spa_fallback(filename: str) -> HTMLResponse | FileResponse | JSONResponse:
+        if filename == "api" or filename.startswith("api/"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404, headers=NO_STORE_HEADERS)
         # Try to serve as a static file first (non-/assets files like favicon).
         # ``filename`` is client-controlled, so containment-check it against the
         # frontend root — a raw ``resolved / filename`` join allows ``..`` /
@@ -257,13 +239,36 @@ def add_spa_fallback(
         candidate = (resolved / filename).resolve()
         if candidate == resolved or candidate.is_relative_to(resolved):
             if candidate.is_file():
-                return FileResponse(str(candidate))
+                # 入口页以外的 .html（capture / pet / ping 等）同样不能被缓存复用。
+                html_page = candidate.suffix.lower() in {".html", ".htm"}
+                return FileResponse(str(candidate), headers=NO_STORE_HEADERS if html_page else None)
         content = _index_html
         if import_map_provider is not None:
             from lamtools_core.plugin_system.import_map import inject_import_map
 
             content = inject_import_map(content, import_map_provider())
-        return HTMLResponse(content=content)
+        return HTMLResponse(content=content, headers=NO_STORE_HEADERS)
+
+
+# 说明：“正常了”+(更新后窗口复用了缓存的
+# 入口 HTML，页面继续引用上一版的静态资源，界面和公式都停在旧版本，只有手动重载才恢复。
+# 入口 HTML 一律不缓存；带内容哈希的 /assets 才允许长期缓存。)
+NO_STORE_HEADERS = {
+    "Cache-Control": "no-store, must-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+IMMUTABLE_ASSET_CACHE = "public, max-age=31536000, immutable"
+
+
+class _HashedAssetFiles(StaticFiles):
+    """带内容哈希的静态资源长期缓存；入口 HTML 不走这条路径。"""
+
+    async def get_response(self, path: str, scope: Any):  # noqa: ANN401 - Starlette 签名
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 304):
+            response.headers.setdefault("Cache-Control", IMMUTABLE_ASSET_CACHE)
+        return response
 
 
 def _mount_frontend_assets(app: FastAPI, frontend_path: Path) -> None:
@@ -283,12 +288,12 @@ def _mount_frontend_assets(app: FastAPI, frontend_path: Path) -> None:
     # -- Static assets (JS / CSS / images / fonts) -----------------
     assets_dir = resolved / "assets"
     if assets_dir.is_dir():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend_assets")
+        app.mount("/assets", _HashedAssetFiles(directory=str(assets_dir)), name="frontend_assets")
 
     # -- Root ------------------------------------------------------
     @app.get("/", include_in_schema=False)
     async def _serve_root() -> HTMLResponse:
-        return HTMLResponse(content=_index_html)
+        return HTMLResponse(content=_index_html, headers=NO_STORE_HEADERS)
 
 
 __all__ = ["add_spa_fallback", "create_app"]

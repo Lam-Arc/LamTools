@@ -26,12 +26,10 @@ import kotlin.math.abs
 /**
  * 手机悬浮环：常驻悬浮按钮 + 操作态 + 任意处长按浮出 Pin 环。
  *
- * user:“手机悬浮环：可拖动的悬浮按钮 + 操作态 + 任意处长按浮出 Pin 环 + 滑动选择 + 扇区
- * 动作落地”+(按钮和环都是独立的系统窗口：内容视图整个被 WebView 占着，往 content 里加
+ * 说明：(按钮和环都是独立的系统窗口：内容视图整个被 WebView 占着，往 content 里加
  * 只会被 WebView 盖住，或者盖住 WebView)。
  *
- * user:“服务要能被系统杀掉后恢复：在 onDestroy 记录偏好；下次 App 启动时如果用户开着开关，
- * 提示需要重新开启（不要静默失败）”+(所以服务是 START_NOT_STICKY：被系统杀掉后不自己
+ * 说明：(所以服务是 START_NOT_STICKY：被系统杀掉后不自己
  * 复活，偏好保留成「用户想要」，界面下次进来看到 running=false 就明说需要重新开启)。
  */
 class SundayOverlayService : Service() {
@@ -315,8 +313,7 @@ class SundayOverlayService : Service() {
   /**
    * 扇区动作落地（v1 范围）。
    *
-   * user:“question / note / exclamation：把 Sunday 拉到前台，并把动作和提示词前缀交给界面，
-   * 界面把文字填进输入框（不自动发送）…select：Toast「手机暂不支持框选」，不静默”+
+   * 说明：
    * (手机上没有标注画布，框选只能是明确的「不支持」，不能假装执行成功)。
    */
   private fun commit(sector: OverlaySector) {

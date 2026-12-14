@@ -6,7 +6,7 @@ import { compileStudioDocument, type CompileOptions } from './compile.ts'
 /**
  * 运行端注入。
  *
- * user:“运行时：读取保存好的主题配置，不加载完整编辑器”+
+ * 说明：
  * (文档先校验再编译；坏文档一条样式都不写，运行时保持默认外观。
  *  同一时刻只存在一个覆盖样式节点，更新时替换内容而不是叠加。)
  */

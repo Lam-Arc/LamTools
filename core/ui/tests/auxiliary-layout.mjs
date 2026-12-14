@@ -1,4 +1,4 @@
-// user:“更适配新的UI”+(验证窄侧屏及上下分屏中，原文可展开、消息可滚动、输入仍可达)。
+// 说明：(验证窄侧屏及上下分屏中，原文可展开、消息可滚动、输入仍可达)。
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'

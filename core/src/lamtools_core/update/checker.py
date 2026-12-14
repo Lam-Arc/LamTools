@@ -46,7 +46,7 @@ SOURCE_GITHUB = "github"
 #: Result source when an internal test build deliberately skips the network.
 SOURCE_LOCAL = "local"
 
-#: user:“加”+(内部测试版跳过应用内更新检查：线上正式版或旧便携包会把后端换成另一套
+#: 说明：(内部测试版跳过应用内更新检查：线上正式版或旧便携包会把后端换成另一套
 #: 布局/字段，实测能直接让 constant 起不来。需要时用这个环境变量强制检查。)
 ALLOW_PRERELEASE_UPDATE_ENV = "LAMTOOLS_ALLOW_PRERELEASE_UPDATE"
 
@@ -190,7 +190,7 @@ def _http_get_json(url: str) -> dict[str, Any]:
     routing = httpx_client_kwargs(url)
     started = time.monotonic()
     try:
-        # user:“尽快摆脱对官网的依赖”+(GitHub 查询复用网络拓展路由，官网仅保留兼容回退)。
+        # 说明：(GitHub 查询复用网络拓展路由，官网仅保留兼容回退)。
         data = get_json(url, timeout=REQUEST_TIMEOUT_SECONDS,
                         headers={"User-Agent": _USER_AGENT, "Accept": accept})
     except Exception as exc:
@@ -436,7 +436,7 @@ def check_update() -> dict[str, Any]:
     base["status"] = "update_available"
     base["release_notes"] = candidates[notes_key]["release_notes"]
     base["download_url"] = chosen["download_url"]
-    # user:“尽快摆脱对官网的依赖”+(同一 GitHub 资产提供 API 与主站入口，下载时可自动回退)。
+    # 说明：(同一 GitHub 资产提供 API 与主站入口，下载时可自动回退)。
     if chosen.get("api_download_url"):
         base["api_download_url"] = chosen["api_download_url"]
         base["file_name"] = chosen.get("file_name", "")

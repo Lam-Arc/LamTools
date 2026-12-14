@@ -1,6 +1,6 @@
 //! Forwarding a remote call to the local Core.
 //!
-//! user:“优先复用现有 Core API，不重新实现业务逻辑”+(远程过来的 method/path 原样打到
+//! 说明：(远程过来的 method/path 原样打到
 //! 本机 Core 的 REST 端口，答案原样回去；这一层不解释任何业务字段)。
 //!
 //! Only loopback is allowed: the whole point of the tunnel is that the Core stays bound
@@ -22,7 +22,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(120);
 /// request keeps the dependency list of the transport at zero. `Connection: close` makes
 /// the answer end at EOF, which is the whole parsing strategy.
 ///
-/// user:“远程模式下附件发不出去、图片预览是坏的”+(界面走的是 multipart 和图片字节，
+/// 说明：(界面走的是 multipart 和图片字节，
 /// 以前这一层只拼 JSON，二进制一律被当文本毁掉。附件、预览、素材库要能用，就必须保留
 /// 原始字节和调用方给的 Content-Type，所以这里只做字节透传，另有一个 JSON 便捷入口)。
 pub fn call_core(
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn binary_bodies_survive_untouched() {
-        // user:“远程模式下图片预览是坏的”+(0x89 和 0x00 在“当文本解码”的方案里会坏掉，
+        // 说明：(0x89 和 0x00 在“当文本解码”的方案里会坏掉，
         // 这里固定住：二进制回答必须原样到达调用方)。
         let mut raw = b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\n".to_vec();
         raw.extend_from_slice(&[0x89, 0x50, 0x4e, 0x47, 0x00, 0x1a, 0x0a]);

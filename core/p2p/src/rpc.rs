@@ -1,6 +1,6 @@
 //! 远程的 JSON-RPC 转发。
 //!
-//! user:“连上电脑了之后也没有出现项目”“报错 transport RPC error peer closed stream”+
+//! 说明：“报错 transport RPC error peer closed stream”+
 //! (界面加载项目、会话、工作台快照走的是 Core 的 JSON-RPC，不是 REST；隧道以前只转发了
 //! REST 和事件，所有 RPC 都落在「未知方法」上，于是手机连着电脑却是一片空)。
 //!
@@ -27,19 +27,19 @@ pub struct CoreRpc {
     jobs: mpsc::Sender<Job>,
     /// 这条桥自己那次 `initialize` 的答复。
     ///
-    /// user:“我这里显示的是暂无可用模型”+(界面在远程模式下也会发一次 initialize，而
+    /// 说明：(界面在远程模式下也会发一次 initialize，而
     /// Core 一条连接只允许介绍一次；不留这份答复，界面之后每条 RPC 都会被拒成
     /// 「Already initialized」，模型、权限、插件就永远是空的)。
     initialized: Value,
     /// Core 推到这条连接上的通知。
     ///
-    /// user:“显示和电脑断联了”“请立即回复你好没反应”+(Core 只把会话的流式事件推给
+    /// 说明：“请立即回复你好没反应”+(Core 只把会话的流式事件推给
     /// 「订阅了这个会话」的连接；另开一条没订阅的 socket 永远收不到 item/delta，手机上
     /// 于是发得出去、看不见回复。请求和事件共用这条订阅过的连接，事件从这里转发出去)。
     events: broadcast::Sender<Value>,
     /// 这条桥的 Core socket 是否已经断开。
     ///
-    /// user:“电脑那边一重启，手机上就全是错，只能重新配对”+(Core 换端口重启时这条
+    /// 说明：(Core 换端口重启时这条
     /// WebSocket 会断，reader 退出、jobs 通道关闭；调用方如果不知道桥已经死了，就会一直
     /// 往一个空通道里投任务。这里留一个标志，让上层能重建而不是永久报错)。
     dead: Arc<AtomicBool>,
@@ -48,6 +48,18 @@ pub struct CoreRpc {
 impl CoreRpc {
     /// Connects to `ws://127.0.0.1:{port}/app-server` and completes the handshake.
     pub async fn connect(port: u16, token: &str) -> Result<Self> {
+        Self::connect_from(port, token, 0, None).await
+    }
+
+    /// 说明：(这条桥也会在 Core 重启后重建。重建时没有位点，Core
+    /// 只从「现在」开始推送，断掉那几秒的 journal 事件就补不回来；宿主把上一次看到的
+    /// `seq` 与会话交回来，Core 就会从那里续订)。
+    pub async fn connect_from(
+        port: u16,
+        token: &str,
+        last_seen_seq: u64,
+        thread: Option<&str>,
+    ) -> Result<Self> {
         use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
         let url = format!("ws://127.0.0.1:{port}/api/core/app-server");
@@ -60,9 +72,17 @@ impl CoreRpc {
                     .map_err(|_| anyhow::anyhow!("invalid bearer token"))?,
             );
         }
-        let (mut socket, _) = tokio_tungstenite::connect_async(request)
-            .await
-            .context("无法连接到本机 Core 的 RPC 通道")?;
+        // 说明：(Windows 套接字缓冲区暂时耗尽时，有限退避后再连本机 Core)。
+        let mut retries = [Duration::from_millis(250), Duration::from_secs(1)].into_iter();
+        let mut socket = loop {
+            match tokio_tungstenite::connect_async(request.clone()).await {
+                Ok((socket, _)) => break socket,
+                Err(error) => match retries.next().filter(|_| socket_buffers_exhausted(&error)) {
+                    Some(delay) => tokio::time::sleep(delay).await,
+                    None => return Err(error).context("无法连接到本机 Core 的 RPC 通道"),
+                },
+            }
+        };
 
         // The Core pushes nothing to a client that has not introduced itself.
         socket
@@ -71,7 +91,7 @@ impl CoreRpc {
                     "jsonrpc": "2.0",
                     "id": 0,
                     "method": "initialize",
-                    "params": { "clientInfo": { "name": "sunday-p2p", "version": "0.1.0" } },
+                    "params": crate::events::initialize_params(last_seen_seq, thread),
                 })
                 .to_string()
                 .into(),
@@ -107,6 +127,18 @@ impl CoreRpc {
             break value.get("result").cloned().unwrap_or(Value::Null);
         };
 
+        // 说明：(Core 的 `initialize.lastSeenSeq` 只记日志，真正
+        // 回放 journal 的是 `thread/resume`；桥重建时位点已经知道，就把这条补上，
+        // 否则断线期间的审批/后台事件只能等界面自己重新打开会话才补)。
+        if last_seen_seq > 0 {
+            if let Some(thread) = thread.filter(|thread| !thread.is_empty()) {
+                socket
+                    .send(Message::Text(resume_request(thread, last_seen_seq).to_string().into()))
+                    .await
+                    .context("cannot send the resume frame")?;
+            }
+        }
+
         let (events, _) = broadcast::channel::<Value>(4096);
         let events_for_reader = events.clone();
         let dead = Arc::new(AtomicBool::new(false));
@@ -118,7 +150,8 @@ impl CoreRpc {
         // One reader for the whole bridge: replies go to their caller; notifications are
         // already handled by the event pump on its own socket.
         let reader_pending = Arc::clone(&pending);
-        tokio::spawn(async move {
+        let (reader_finished, mut reader_done) = oneshot::channel();
+        let reader = tokio::spawn(async move {
             while let Some(message) = stream.next().await {
                 let Ok(message) = message else { break };
                 let text = match message {
@@ -153,12 +186,13 @@ impl CoreRpc {
             for (_, sender) in reader_pending.lock().await.drain() {
                 let _ = sender.send(Err(anyhow::anyhow!("与 Core 的 RPC 通道已断开")));
             }
+            let _ = reader_finished.send(());
         });
 
         let writer_pending = Arc::clone(&pending);
         let writer_dead = Arc::clone(&dead);
         tokio::spawn(async move {
-            // user:“手机端远控电脑连接不稳定，频繁断连”+(桥空闲时只有读半边在跑，写半边
+            // 说明：(桥空闲时只有读半边在跑，写半边
             // 不发任何东西：链路层的 Pong 攒在发送队列里，NAT 与移动网络会静默丢掉这条
             // 连接，下一次 RPC 撞上的就是一个死 socket。每 10 秒发一个 WebSocket Ping，
             // 让写方向一直有真实流量，也顺手验证对端还在；发不出去就当场把桥标死)。
@@ -168,6 +202,7 @@ impl CoreRpc {
             keepalive.tick().await;
             loop {
                 tokio::select! {
+                    _ = &mut reader_done => break,
                     job = inbox.recv() => {
                         let Some((method, params, answer)) = job else { break };
                         let id = next_id();
@@ -197,6 +232,12 @@ impl CoreRpc {
             // `is_dead()` 还是 false，上层就不会重建，之后每条 RPC 都报「RPC 通道已关闭」，
             // 一直错到重新配对为止。
             writer_dead.store(true, Ordering::SeqCst);
+            // 说明：(关闭桥时释放 WebSocket 的读写两半，避免重连和回放累积旧套接字)。
+            let _ = tokio::time::timeout(Duration::from_millis(250), sink.close()).await;
+            reader.abort();
+            for (_, sender) in writer_pending.lock().await.drain() {
+                let _ = sender.send(Err(anyhow::anyhow!("与 Core 的 RPC 通道已断开")));
+            }
         });
 
         Ok(Self { jobs, initialized, events, dead })
@@ -235,8 +276,76 @@ impl CoreRpc {
     }
 }
 
+fn socket_buffers_exhausted(error: &tokio_tungstenite::tungstenite::Error) -> bool {
+    matches!(error, tokio_tungstenite::tungstenite::Error::Io(source) if source.raw_os_error() == Some(10055))
+}
+
+/// The frame that asks Core to replay a thread from the position we last applied.
+///
+/// 说明：(只带 `lastSeenSeq` 的 initialize 不会触发回放；
+/// 真正把 journal 取回来的是这条 `thread/resume`)。
+fn resume_request(thread: &str, last_seen_seq: u64) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "thread/resume",
+        "params": {
+            "thread_id": thread,
+            "last_seen_seq": last_seen_seq,
+            // 说明：(桥启动只恢复订阅，后台事件泵负责分页补传)。
+            "include_snapshot": false,
+            "limit": 1,
+            "replay_page_bytes": 64 * 1024,
+        },
+    })
+}
+
 /// Ids only have to be unique per socket; a monotonic value also keeps logs readable.
 fn next_id() -> u64 {
     static COUNTER: AtomicU64 = AtomicU64::new(1);
     COUNTER.fetch_add(1, Ordering::SeqCst)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn historical_disconnect_retries_only_socket_buffer_exhaustion() {
+        assert!(socket_buffers_exhausted(&tokio_tungstenite::tungstenite::Error::Io(
+            std::io::Error::from_raw_os_error(10055),
+        )));
+        assert!(!socket_buffers_exhausted(&tokio_tungstenite::tungstenite::Error::Io(
+            std::io::Error::from_raw_os_error(10061),
+        )));
+    }
+
+    #[tokio::test]
+    async fn historical_disconnect_dropping_core_bridge_closes_its_socket() -> Result<()> {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+        let port = listener.local_addr()?.port();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await?;
+            let mut socket = tokio_tungstenite::accept_async(socket).await?;
+            let initialize = socket.next().await.context("missing initialize")??;
+            assert!(initialize.to_text()?.contains("initialize"));
+            socket.send(Message::Text(r#"{"jsonrpc":"2.0","id":0,"result":{}}"#.into())).await?;
+            let closed = socket.next().await;
+            assert!(matches!(closed, Some(Ok(Message::Close(_))) | Some(Err(_)) | None));
+            Ok::<_, anyhow::Error>(())
+        });
+        let bridge = tokio::time::timeout(Duration::from_secs(3), CoreRpc::connect(port, "")).await??;
+        drop(bridge);
+        tokio::time::timeout(Duration::from_secs(3), server).await???;
+        Ok(())
+    }
+
+    /// 说明：(桥重建时带着上次的位点补一条 thread/resume)。
+    #[test]
+    fn a_rebuilt_bridge_asks_for_the_missed_events() {
+        let frame = resume_request("thread-1", 42);
+        assert_eq!(frame["method"], "thread/resume");
+        assert_eq!(frame["params"]["thread_id"], "thread-1");
+        assert_eq!(frame["params"]["last_seen_seq"], 42);
+    }
 }

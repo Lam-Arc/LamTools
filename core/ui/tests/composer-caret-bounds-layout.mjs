@@ -1,4 +1,4 @@
-// user:“范围不对，光标出格了”+(通过本地浏览器引擎检查主区与辅助输入栏内提示、光标、换行和滚动的边界；不操作桌面应用)。
+// 说明：(通过本地浏览器引擎检查主区与辅助输入栏内提示、光标、换行和滚动的边界；不操作桌面应用)。
 import { createServer } from 'vite'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'

@@ -1,6 +1,6 @@
 """Per-plugin config files under the shared data directory.
 
-user:“配置跟着插件走”+历史通道 ``{data_dir}/plugins/<name>.jsonc`` 仍被
+说明：历史通道 ``{data_dir}/plugins/<name>.jsonc`` 仍被
 imagegen/websearch 使用（收尾方案步骤 3/5 迁到插件自己的 ``data/`` 前
 保持原位）；新代码请用 :mod:`plugin_system.config_store`。
 """
@@ -34,7 +34,7 @@ def read_plugin_config(data_dir: Path | str, plugin_name: str) -> dict[str, Any]
 
 
 def write_plugin_config(data_dir: Path | str, plugin_name: str, config: dict[str, Any]) -> None:
-    # user:“宿主能力补齐和接口完善与文档更新”+(内置插件旧写入方也遵守统一配置文件锁，防止与新门面交错写入)。
+    # 说明：(内置插件旧写入方也遵守统一配置文件锁，防止与新门面交错写入)。
     from .config_store import replace_config_file
     path = plugin_config_path(data_dir, plugin_name)
     replace_config_file(path, config)

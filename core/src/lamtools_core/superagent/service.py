@@ -1,8 +1,6 @@
 """Super-agent 编排：事件 → Inbox → Policy/Eval → Ticket → Assignment → 交付。
 
-user:“尽可能复用现有 Agent Loop、Sub-agent、SQLite、OperationCatalog、CLI、工具与审批系统。
-禁止重新造一套并行调度器”
-+(所以真正排期由注入的 scheduler 完成，生产实现就是 ArrangeManager.create；
+说明：(所以真正排期由注入的 scheduler 完成，生产实现就是 ArrangeManager.create；
 这里只负责业务状态机与权限边界)。
 """
 
@@ -135,10 +133,10 @@ class SuperagentService:
         self.eval_engine = eval_engine or DefaultEvalEngine()
         self.scheduler = scheduler
         self.worktree_manager = worktree_manager
-        # user:“干预执行”+(停下和重试必须真的动到底层排期任务：否则「停下」只是改了个
+        # 说明：(停下和重试必须真的动到底层排期任务：否则「停下」只是改了个
         # 工单字段，任务还在后台跑；重试会把同一张工单叠成好几个任务一起跑)。
         self.job_canceller = job_canceller
-        # user:“将推送分支和创建 PR 变成可控、可追踪、可重试的确定性操作”+(发布走
+        # 说明：(发布走
         # EffectOutbox 的幂等键与先查后建，适配器只负责真的调 git / gh)。
         self.outbox = outbox
         self.github = github
@@ -224,18 +222,14 @@ class SuperagentService:
         result = self.scheduler(ticket)
         job_id = await result if hasattr(result, "__await__") else result
         job_id = str(job_id or "")
-        # 排期过程中 scheduler 可能已经改过工单（建了工作树、记了 assignment），
-        # 所以这里必须重读再写，不能拿旧 revision 去 CAS，否则会把刚写进去的现场覆盖掉。
-        current = await self.get_ticket(ticket.ticket_id)
-        if current is not None:
-            await self._patch_ticket(
-                ticket.ticket_id,
-                stage="running",
-                job_id=job_id or current.job_id,
+        if job_id:
+            await self._patch_ticket_if(
+                ticket.ticket_id, lambda current: current.revision == ticket.revision and current.stage == "open",
+                stage="running", job_id=job_id,
             )
-        await self._audit(
-            f"scheduled:{ticket.ticket_id}", {"job_id": job_id, "stage": "running"}
-        )
+        current = await self.get_ticket(ticket.ticket_id)
+        if current is not None and current.job_id == job_id:
+            await self._audit(f"scheduled:{ticket.ticket_id}", {"job_id": job_id, "stage": current.stage})
         return job_id
 
     # ------------------------------------------------------------------ 查询
@@ -275,7 +269,10 @@ class SuperagentService:
         except (WorktreeError, PermissionError, OSError, ValueError) as exc:
             # 排期失败（例如工作树建不出来）要让工单明确停在 blocked，
             # 而不是抛一个用户看不懂的异常然后工单状态还留在 open。
-            await self._set_stage(ticket_id, "blocked", reason=f"schedule-failed:{exc}")
+            await self._patch_ticket_if(
+                ticket_id, lambda current: current.revision == approved.revision and current.stage == "open",
+                stage="blocked", decision_reason=f"schedule-failed:{exc}",
+            )
             raise
         # 排期会把工单推到 running，返回旧值会让界面显示成还没开工。
         return await self.get_ticket(ticket_id) or approved
@@ -287,8 +284,17 @@ class SuperagentService:
         ticket = await self.get_ticket(ticket_id)
         if ticket is None:
             raise LookupError(f"ticket not found: {ticket_id}")
-        await self._cancel_job(ticket.job_id)
-        return await self._set_stage(ticket_id, "blocked", reason="stopped-by-user")
+        if ticket.stage == "running" and (not ticket.job_id or not await self._cancel_job(ticket.job_id)):
+            raise ValueError("尚未确认任务停止，工单状态未更改")
+        updated = await self._patch_ticket_if(
+            ticket_id, lambda current: current.stage == ticket.stage
+            and current.assignment_id == ticket.assignment_id and current.job_id == ticket.job_id,
+            stage="blocked", decision_reason="stopped-by-user",
+        )
+        if updated is None:
+            raise ConcurrentUpdate("工单已变化，未改动新的执行")
+        await self._audit(f"stage:{ticket_id}", {"stage": "blocked", "reason": "stopped-by-user"})
+        return updated
 
     async def _set_stage(self, ticket_id: str, stage: TicketStage, *, reason: str) -> Ticket:
         updated = await self._patch_ticket(ticket_id, stage=stage, decision_reason=reason)
@@ -332,6 +338,8 @@ class SuperagentService:
         if record is None:
             raise LookupError(f"assignment not found: {assignment_id}")
         assignment = Assignment.from_dict(record)
+        if assignment.status != "running":
+            return assignment
         updated = Assignment.from_dict(
             {
                 **assignment.to_dict(),
@@ -348,8 +356,6 @@ class SuperagentService:
             updated.to_dict(),
             expected_revision=expected_revision,
         )
-        stage: TicketStage = "review" if status == "completed" else "blocked"
-        await self._set_stage(updated.ticket_id, stage, reason=f"assignment-{status}")
         return updated
 
     async def list_assignments(self, ticket_id: str = "") -> list[Assignment]:
@@ -375,8 +381,7 @@ class SuperagentService:
     ) -> HandleResult:
         """用户直接把目标交给 Super-agent。
 
-        user:“让用户能够直接交付复杂目标，由 Super-agent 自主规划、拆解、委派、执行”
-        +(本地用户就是授权主体：他写下的目标可以直接开工，不必先配一个外部事件来源；
+        说明：(本地用户就是授权主体：他写下的目标可以直接开工，不必先配一个外部事件来源；
         仓库范围与推送/PR 按他这一次的明确选择记进工单，事后可查)。
         """
         text = (goal or "").strip()
@@ -388,7 +393,7 @@ class SuperagentService:
             return HandleResult(
                 "rejected", reason=f"invalid-permission-preset:{preset}", policy_version=version
             )
-        # user:“人工审批”+(ask 档要求每一次工具调用都有人在会话里点头；后台工单没有
+        # 说明：(ask 档要求每一次工具调用都有人在会话里点头；后台工单没有
         # 可回答的审批卡，实测会空转到超时。所以这里明确拒绝，并指向真正能用的关口：
         # require_approval 让工单在开工前停下来等人确认)。
         if preset == "ask":
@@ -487,9 +492,13 @@ class SuperagentService:
             model_id=model_id,
             context=context,
         )
-        await self._patch_ticket(
-            ticket_id, assignment_id=assignment.assignment_id, stage="running"
+        updated = await self._patch_ticket_if(
+            ticket_id, lambda current: current.revision == ticket.revision and current.stage == "open",
+            assignment_id=assignment.assignment_id, stage="running", job_id="",
         )
+        if updated is None:
+            await self.finish_assignment(assignment.assignment_id, status="failed", report={"error": "工单已经更换或结束"})
+            raise ConcurrentUpdate("工单已经更换或结束，旧实例未排期")
         return ExecutionPlan(
             ticket_id=ticket_id,
             assignment_id=assignment.assignment_id,
@@ -500,56 +509,100 @@ class SuperagentService:
             permission_preset=ticket.permission_preset or "auto",
         )
 
+    async def bind_scheduled_job(self, ticket_id: str, *, assignment_id: str, job_id: str) -> Ticket:
+        updated = await self._patch_ticket_if(
+            ticket_id, lambda ticket: ticket.stage == "running"
+            and ticket.assignment_id == assignment_id and ticket.job_id in ("", job_id),
+            job_id=job_id,
+        )
+        if updated is None:
+            raise ConcurrentUpdate("工单已经更换或结束，旧任务不得进入执行")
+        return updated
+
+    async def fail_scheduled_job(self, ticket_id: str, *, assignment_id: str, job_id: str, error: str) -> None:
+        updated = await self._patch_ticket_if(
+            ticket_id, lambda current: current.stage == "running"
+            and current.assignment_id == assignment_id and current.job_id == job_id,
+            stage="blocked", decision_reason="schedule-failed",
+            result={"assignment_id": assignment_id, "job_id": job_id, "error": error},
+        )
+        if updated is not None:
+            await self.finish_assignment(
+                assignment_id, status="failed", report={"job_id": job_id, "error": error},
+            )
+
+    async def is_current_execution(self, ticket_id: str, *, assignment_id: str, job_id: str) -> bool:
+        ticket = await self.get_ticket(ticket_id)
+        return bool(
+            ticket and ticket.stage == "running" and not ticket.mandate.revoked
+            and assignment_id and job_id and ticket.assignment_id == assignment_id and ticket.job_id == job_id
+        )
+
     async def record_execution_result(
         self,
         ticket_id: str,
         *,
+        assignment_id: str,
+        job_id: str,
+        occurrence_id: str,
         status: str,
         report: dict[str, Any] | None = None,
         summary: str = "",
         error: str = "",
     ) -> Ticket | None:
-        """把一次执行的结果写回工单。
-
-        user:“监控、处理异常、恢复任务、验证成果并完成交付”+(结果必须落到工单上，
-        否则工单永远停在 running，用户看不到做成了什么、为什么没做成)。
-        """
-        ticket = await self.get_ticket(ticket_id)
-        if ticket is None:
+        """Write an owned attempt's receipt without changing a superseded ticket."""
+        if not all((assignment_id, job_id, occurrence_id)) or status not in {"completed", "failed"}:
+            return None
+        source = await self.store.get(_ASSIGNMENT, assignment_id)
+        if source is None or source.get("ticket_id") != ticket_id:
             return None
         payload = dict(report or {})
         if summary:
-            payload.setdefault("summary", summary)
+            payload["summary"] = summary
         if error:
-            payload.setdefault("error", error)
-        payload.setdefault("finished_at", utcnow().isoformat())
-        if ticket.assignment_id:
-            try:
-                await self.finish_assignment(
-                    ticket.assignment_id, status=status, report=payload
-                )
-            except LookupError:
-                # 执行现场记录丢了也要把工单阶段改对，不能让用户看到一个永远在跑的工单。
-                stage: TicketStage = "review" if status == "completed" else "blocked"
-                await self._set_stage(ticket_id, stage, reason=f"execution-{status}")
-        else:
-            stage = "review" if status == "completed" else "blocked"
-            await self._set_stage(ticket_id, stage, reason=f"execution-{status}")
-        updated = await self._patch_ticket(ticket_id, result=payload)
-        await self._audit(
-            f"result:{ticket_id}",
-            {"status": status, "error": error, "stage": updated.stage},
+            payload["error"] = error
+        payload.update({
+            "assignment_id": assignment_id, "job_id": job_id, "occurrence_id": occurrence_id,
+            "finished_at": utcnow().isoformat(),
+        })
+        assignment = await self.finish_assignment(assignment_id, status=status, report=payload)
+        if (
+            assignment.report.get("job_id") != job_id
+            or assignment.report.get("occurrence_id") != occurrence_id
+        ):
+            return None
+        stage: TicketStage = "review" if assignment.status == "completed" else "blocked"
+        updated = await self._patch_ticket_if(
+            ticket_id,
+            lambda ticket: ticket.stage == "running" and not ticket.mandate.revoked
+            and ticket.assignment_id == assignment_id and ticket.job_id == job_id,
+            stage=stage, decision_reason=f"assignment-{assignment.status}", result=assignment.report,
         )
+        if updated is not None:
+            await self._audit(
+                f"result:{ticket_id}",
+                {"status": assignment.status, "error": assignment.report.get("error", ""), "stage": updated.stage},
+            )
         return updated
 
     async def close_ticket(
         self, ticket_id: str, *, accepted: bool = True, note: str = ""
     ) -> Ticket:
-        """用户验收：收下成果，或明确退回。"""
-        reason = (
-            f"closed-by-user:{note}" if accepted else f"rejected-by-user:{note}"
+        """Close review, but never claim to close an execution still running."""
+        reason = f"closed-by-user:{note}" if accepted else f"rejected-by-user:{note}"
+        ticket = await self.get_ticket(ticket_id)
+        if ticket is None:
+            raise LookupError(f"ticket not found: {ticket_id}")
+        if ticket.stage == "running" and (not ticket.job_id or not await self._cancel_job(ticket.job_id)):
+            raise ValueError("该任务仍在运行，未关闭工单")
+        updated = await self._patch_ticket_if(
+            ticket_id, lambda current: current.assignment_id == ticket.assignment_id and current.job_id == ticket.job_id,
+            stage="closed", decision_reason=reason,
         )
-        return await self._set_stage(ticket_id, "closed", reason=reason)
+        if updated is None:
+            raise ConcurrentUpdate("工单已变化，未关闭新的执行")
+        await self._audit(f"stage:{ticket_id}", {"stage": "closed", "reason": reason})
+        return updated
 
     async def retry_ticket(self, ticket_id: str) -> Ticket:
         """把失败或待验收的工单重新排一次。"""
@@ -558,15 +611,18 @@ class SuperagentService:
             raise LookupError(f"ticket not found: {ticket_id}")
         if ticket.stage == "running":
             raise ValueError("ticket is still running")
-        # 上一轮的任务可能还挂在排期里；不取消就会和新的这一轮抢同一个工作树。
-        await self._cancel_job(ticket.job_id)
-        updated = await self._patch_ticket(
-            ticket_id,
+        # Do not replace an attempt that may still own the scheduled execution.
+        if ticket.job_id and not await self._cancel_job(ticket.job_id):
+            raise ValueError("上一轮排程仍未确认结束，未创建重复任务")
+        updated = await self._patch_ticket_if(
+            ticket_id, lambda current: current.revision == ticket.revision and current.stage == ticket.stage,
             stage="open",
             job_id="",
             assignment_id="",
             decision_reason="retried-by-user",
         )
+        if updated is None:
+            raise ConcurrentUpdate("工单已经变化，未创建重复任务")
         await self._schedule(updated)
         return await self.get_ticket(ticket_id) or updated
 
@@ -576,7 +632,7 @@ class SuperagentService:
     ) -> dict[str, Any]:
         """把工单分支推上去，并按授权决定要不要开 PR。
 
-        user:“未获得明确授权时不推送、不创建 PR”“PR 链接和状态回写工单，用户可在界面
+        说明：“PR 链接和状态回写工单，用户可在界面
         直接查看”“网络超时后能够核对实际结果并安全重试”+(幂等键按 工单+分支+基线 固定，
         重复调用不会建第二个 PR；超时后 EffectOutbox 会先查远端再决定要不要创建)。
         """
@@ -699,25 +755,30 @@ class SuperagentService:
             return "", ""
         return str(info["path"]), str(info["branch"])
 
-    async def _patch_ticket(self, ticket_id: str, **changes: Any) -> Ticket:
+    async def _patch_ticket_if(
+        self, ticket_id: str, eligible: Callable[[Ticket], bool], **changes: Any,
+    ) -> Ticket | None:
         last_error: Exception | None = None
         for _ in range(4):
             ticket = await self.get_ticket(ticket_id)
-            if ticket is None:
-                raise LookupError(f"ticket not found: {ticket_id}")
+            if ticket is None or not eligible(ticket):
+                return None
             data = {**ticket.to_dict(), **changes, "updated_at": utcnow().isoformat()}
             try:
                 stored = await self.store.put(
-                    _TICKET,
-                    ticket_id,
-                    Ticket.from_dict(data).to_dict(),
-                    expected_revision=ticket.revision,
+                    _TICKET, ticket_id, Ticket.from_dict(data).to_dict(), expected_revision=ticket.revision,
                 )
             except ConcurrentUpdate as exc:
                 last_error = exc
                 continue
             return Ticket.from_dict(stored)
         raise ConcurrentUpdate(f"ticket {ticket_id} kept changing: {last_error}")
+
+    async def _patch_ticket(self, ticket_id: str, **changes: Any) -> Ticket:
+        updated = await self._patch_ticket_if(ticket_id, lambda _ticket: True, **changes)
+        if updated is None:
+            raise LookupError(f"ticket not found: {ticket_id}")
+        return updated
 
     async def _remember_ticket(self, inbox_key: str, ticket_id: str) -> None:
         existing = await self.store.get(_INBOX, inbox_key)

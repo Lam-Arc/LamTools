@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import MarkdownRenderer from '../src/components/MarkdownRenderer.vue'
 
-// user:“Sunday也可以实现吗？去实现”+(先验证显式交互块、流式行为与隔离边界)。
+// 说明：(先验证显式交互块、流式行为与隔离边界)。
 const source = '<button onclick="this.textContent=\'done\'">Try</button><script>window.demo=1</script>'
 const fence = (html = source, lang = 'interactive-html') => `\`\`\`${lang}\n${html}\n\`\`\``
 
@@ -22,7 +22,7 @@ describe('inline interactive replies', () => {
   })
 
   it('does not execute ordinary HTML, documents, or partial streaming content', async () => {
-    // user:“测试，提交打包发布”+(各测试变体共用可选 streaming 参数，不由首个对象推断为禁止)。
+    // 说明：(各测试变体共用可选 streaming 参数，不由首个对象推断为禁止)。
     const cases: Array<{ content: string; interactive: boolean; streaming?: boolean }> = [
       { content: fence(), interactive: false },
       { content: fence(source, 'html'), interactive: true },

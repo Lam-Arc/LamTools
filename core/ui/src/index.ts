@@ -74,6 +74,8 @@ export { selectCoreSubAgentRun, selectCoreSubAgentRuns } from '@/agents/subAgent
 export { default as WorkspaceShell } from '@/components/WorkspaceShell.vue';
 export { default as LamToolsApp } from '@/app/LamToolsApp.vue';
 export { default as LeftSidebarShell } from '@/components/LeftSidebarShell.vue';
+// 手机端宿主（core/mobile/src/App.vue）渲染这个顶栏；库入口不导出它，手机端就解析不到。
+export { default as MobileTopBar } from '@/components/MobileTopBar.vue';
 export { default as RailAction } from '@/components/RailAction.vue';
 export { default as SessionSidebar } from '@/components/SessionSidebar.vue';
 export { default as ChatThread } from '@/components/ChatThread.vue';
@@ -84,17 +86,15 @@ export { default as CoreRuntimeMenu } from '@/components/CoreRuntimeMenu.vue';
 export { default as CoreWorkspaceMenu } from '@/components/CoreWorkspaceMenu.vue';
 export { default as CoreModelThinkingMenu } from '@/components/CoreModelThinkingMenu.vue';
 export { default as CoreSubAgentPanel } from '@/components/CoreSubAgentPanel.vue';
-// user:“CoreSubAgentPane，rename to **Split Pane**  分屏”+(公开通用分屏宿主与独立的子代理内容)。
-export { default as CoreSplitPane } from '@/components/CoreSplitPane.vue';
-export { default as CoreSplitWorkspace } from '@/components/CoreSplitWorkspace.vue';
-// user:“辅助对话”+(对话面板与分屏入口可复用，保持独立的小模块)。
+// 说明：(公开通用分屏宿主与独立的子代理内容)。
+// 说明：(对话面板与分屏入口可复用，保持独立的小模块)。
 export { default as CoreAuxiliaryChat } from '@/components/CoreAuxiliaryChat.vue';
 export { createAuxiliaryWorkspace, AuxiliaryWorkspaceKey, type AuxiliaryContext, type AuxiliaryEnvironment } from '@/auxiliary/workspace';
 export { default as CoreSubAgentView } from '@/components/CoreSubAgentView.vue';
-export { useSplitWorkspace } from '@/split/useSplitWorkspace';
-// user:“支持一下”+(插件作者和宿主共用分屏自绘页面的类型契约)。
+export { useWorkspace } from '@/workspace/useWorkspace';
+// 说明：(插件作者和宿主共用分屏自绘页面的类型契约)。
 export type { PluginPageEntry, PluginPageContext, PluginPageModule, PluginPageScope } from '@/plugins/pages';
-export type { SplitTab, SplitPane, SplitNode, SplitState, SplitEdge } from '@/split/layout';
+export type { SplitTab, SplitContent, SurfaceMode, SurfaceFrame } from '@/workspace/types';
 export { default as CoreSubAgentDialog } from '@/components/CoreSubAgentDialog.vue';
 export { default as CoreResourceStats } from '@/components/CoreResourceStats.vue';
 export { default as MarkdownRenderer } from '@/components/MarkdownRenderer.vue';
@@ -468,9 +468,11 @@ export {
   coreAppServerDecision,
   coreDecisionSelectionPlan,
   coreComposerActionMode,
+  corePausedTurnIdFromError,
   coreComposerSendIntent,
   coreComposerSubmissionEffects,
   isCoreActiveTurnStatus,
+  isCorePausedSessionError,
   isCoreGuidableTurnStatus,
   normalizeCoreCommandCatalogItem,
   submitCoreComposerTask,

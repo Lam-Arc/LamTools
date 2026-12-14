@@ -7,7 +7,7 @@ import {
 import { createEmptyStudioDocument } from '../src/themeStudio/schema.ts'
 
 /**
- * user:“可视化主题与布局编辑器”+
+ * 说明：
  * (编译产物是运行端唯一加载的东西：断言选择器权重、尺寸映射、背景与断点输出。)
  */
 const base = (): StudioDocument => createEmptyStudioDocument('custom', new Date('2026-10-29T00:00:00.000Z'))
@@ -100,7 +100,7 @@ describe('主题文档编译', () => {
     }
     const css = compileStudioDocument(document)
     expect(css).toContain('display: none')
-    // user:“Z-index 从 1~9999 一直分层”+(层级就是真实 z-index；未定位元素补 relative 才生效)
+    // 说明：(层级就是真实 z-index；未定位元素补 relative 才生效)
     expect(css).toContain('z-index: 4')
     expect(css).toContain('position: relative')
     expect(css).toContain('font-size: 13px')

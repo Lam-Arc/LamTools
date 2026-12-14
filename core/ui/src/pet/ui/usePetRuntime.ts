@@ -3,7 +3,7 @@
  *
  * 这里只做编排，不做业务规则：物理在 engine，会话在 agent，系统能力在 bridge。
  *
- * user:"ping 环跟桌宠应当是解耦的，它们是两个独立的功能，我只是在这一次设计方案中把它写在一起了"+
+ * 说明：
  * (Ping 的装配整体抽到了 ../ping/usePingRuntime.ts，本文件只负责组合：
  *  提供共享的配置/覆盖层/光标/Agent 通道，并把桌宠能力以可选注入的方式交给 Ping；
  *  摘掉 Ping（不调用 ping.*）不影响桌宠，零宠物时 Ping 也照常工作。)
@@ -31,7 +31,7 @@ import type { AnimationMap } from '../engine/sprite.ts'
 import { createThreePetLayer, type ThreePetLayer } from '../render/threeLayer.ts'
 import type { RenderablePet } from '../render/types.ts'
 import { sundaySkinBytes } from '../assets/sundaySkin.ts'
-// user:“你看看 ping 环 要不也自己做窗口？”+(Ping 运行时已迁到独立窗口，
+// 说明：(Ping 运行时已迁到独立窗口，
 // 桌宠侧只保留类型引用，便于历史组件继续使用 Ping 的公开类型。)
 export type { PingMarker, PingResultPayload, CardState, PingRuntime } from '../ping/usePingRuntime.ts'
 
@@ -67,7 +67,7 @@ const SPRITE_FALLBACK = new Map<string, HTMLCanvasElement>()
 /**
  * 窗口枚举周期。
  *
- * user:“第 1 点就是我怀疑桌宠的建图并不是实时去建的，而是只在桌宠启动后去建”+
+ * 说明：
  * (原来窗口只在启动和 clip 遮挡时枚举；现在三档 zMode 都按这个节奏刷新，
  *  1.2 秒既能跟上窗口开关，也不至于让 EnumWindows 变成负担。)
  */
@@ -76,7 +76,7 @@ const WINDOW_REFRESH_MS = 1200
 /**
  * 会话发现周期。
  *
- * user:“改让桌宠盯所有会话 不只是一个会话”+(全局 /sessions 一条请求就能看到
+ * 说明：(全局 /sessions 一条请求就能看到
  * 所有会话与状态；3 秒一轮既跟得上审批出现的时机，也不至于把本地接口打满。)
  */
 const WATCH_DISCOVERY_MS = 4000
@@ -119,8 +119,8 @@ export function usePetRuntime() {
   // Ping
   // -------------------------------------------------------------------------
 
-  // user:“你看看 ping 环 要不也自己做窗口？”+
-  // user:“卡片即窗口，把 ping 和桌宠拆分开”
+  // 说明：
+  // 说明：
   // +(Ping 运行时、热键、轮盘/标记/标注、会话选择器、会话卡片全部搬到了
   //  独立的 Ping 覆盖层窗口（pet/ui/PingSurface.vue）。桌宠运行时不再创建
   //  或转发任何 Ping 状态；两边只通过宿主事件互通（提示气泡/桌宠动作）。)
@@ -178,7 +178,7 @@ export function usePetRuntime() {
   /**
    * 覆盖层心跳定时器。
    *
-   * user:“从你启动开始就一直是黑屏未响应状态”+(页面活着就每 2 秒报一次，
+   * 说明：(页面活着就每 2 秒报一次，
    * 宿主据此判定这块全屏窗口还有人画；没人画就自动收起，别把桌面锁死。)
    */
   let heartbeatTimer = 0
@@ -337,7 +337,7 @@ export function usePetRuntime() {
   // 启动
   // -------------------------------------------------------------------------
 
-  // user:“启动、退出、隐藏、恢复、休眠/暂停及异常重启路径完整”+(pet-overlay 是
+  // 说明：(pet-overlay 是
   // 配置窗口，应用一启动它就加载并 boot，而 Python 后端冷启动要好几秒；boot 不能
   // 因为一次 "backend not yet started" 就永久失败卡死，必须等后端就绪再继续。)
   async function waitForApiBase(timeoutMs = 60_000): Promise<string> {
@@ -366,7 +366,7 @@ export function usePetRuntime() {
     try {
       await loadConfig()
       if (!config.enabled) {
-        // user:“能独立启用/禁用桌宠模块而不破坏主 UI”+
+        // 说明：
         // (禁用时不留任何窗口、命中区或快捷键；Ping 在自己的窗口里照常工作)
         await bridge.setInputMode('passthrough')
         await bridge.closeOverlay()
@@ -386,7 +386,7 @@ export function usePetRuntime() {
       })
       world.value = created
       await bridge.setZMode(config.zMode)
-      // user:"而且现在又全部穿透了，无法操作"+
+      // 说明：
       // (页面重载时旧实例的 shutdown() 会把输入模式写成 passthrough，
       //  新实例 boot 必须显式复位成 auto；否则窗口一直整层穿透，气泡和角色
       //  都点不到——这不是矩形没上报，是模式还停在 passthrough。)
@@ -411,7 +411,7 @@ export function usePetRuntime() {
       subscribeNativeEvents()
       await refreshWindows(true)
       startLoop()
-      // user:“改让桌宠盯所有会话 不只是一个会话”+(启动先发现一次，之后每 3 秒同步：
+      // 说明：(启动先发现一次，之后每 3 秒同步：
       //  新会话很快被盯上，跑完的会话立刻弹通知；发现失败保留上一轮订阅。)
       void discoverSessions()
       if (!discoveryTimer) {
@@ -462,7 +462,7 @@ export function usePetRuntime() {
    * 默认皮肤：优先用随源码入库的用户皮肤（assets/sunday-skin.png），
    * 取不到再回退到程序生成的 Steve 皮肤。
    *
-   * user:"默认皮肤改为我的皮肤"+"为什么没有内置我的皮肤？"+
+   * 说明："为什么没有内置我的皮肤？"+
    * (用户皮肤必须随源码入库；core/desktop/public 被 .gitignore 忽略，
    *  依赖它会导致 CI 构建的安装包没有这张图。)
    */
@@ -562,7 +562,7 @@ export function usePetRuntime() {
 
   /** 首次启动装一个可直接用的方块人：不需要用户先找素材。 */
   async function ensureBlockyPreset(): Promise<void> {
-    // user:"内置默认就是方块人，你搞个屁的ball？"+
+    // 说明：
     // (旧演示配置里只有一个示例 arc-ball 时，用内置方块人替换它；
     //  示例包不应成为默认角色。用户自己导入的其他角色不动。)
     const onlyExampleBall = petRecords.value.length === 1
@@ -668,7 +668,7 @@ export function usePetRuntime() {
       { x, y },
     )
     void preloadPetAssets(record)
-    // user:“也没有触发审批”+(每只桌宠启动就要有被监听的会话，不能等用户手选。)
+    // 说明：(每只桌宠启动就要有被监听的会话，不能等用户手选。)
     void ensurePetSession(record.id)
     return pet
   }
@@ -725,7 +725,7 @@ export function usePetRuntime() {
         // 鼠标点上的实时命中：有内容的元素立即上报矩形，宿主下一轮轮询就放行。
         hitTestCursorPosition()
       })
-      // user:“你看看 ping 环 要不也自己做窗口？”+(Ping 在自己的窗口里运行；
+      // 说明：(Ping 在自己的窗口里运行；
       // 它需要桌宠侧配合的两件事走宿主事件：提示气泡、桌宠动作。)
       await listen<{ petId?: string; sessionId: string; title: string; body: string }>(
         'pet://ping/notify',
@@ -745,7 +745,7 @@ export function usePetRuntime() {
       // 主界面设置、右键面板、Ping 面板改的是同一份 config.json：收到广播后
       // 重读文件并应用，文件是唯一源。
       await listen('pet://config-changed', () => { void reloadConfigFromDisk() })
-      // user:"点击打开桌宠没反应"+(托盘「打开桌宠」的意图是"让我看见它"：
+      // 说明：(托盘「打开桌宠」的意图是"让我看见它"：
       //  角色被「显隐」藏起来过的，收到这个事件就恢复显示并落盘。)
       await listen('pet://overlay/opened', () => {
         let changed = false
@@ -769,7 +769,7 @@ export function usePetRuntime() {
   /**
    * 桌面窗口 → L2 地形图。
    *
-   * user:“第 1 点就是我怀疑桌宠的建图并不是实时去建的，而是只在桌宠启动后去建”+
+   * 说明：
    * (窗口枚举改成常驻刷新，跟 zMode 无关；本地用几何指纹去重，只有窗口真的
    *  新增/关闭/移动/换层级时才换地形，瓦片图随之重建；windowsRef 每轮都更新，
    *  局部遮挡裁剪跟着窗口走。)
@@ -832,7 +832,7 @@ export function usePetRuntime() {
   }
 
   /**
-   * user:"为什么 L3 默认还是开启？"+(设置面板的 L3 勾选以前只改内存、
+   * 说明：(设置面板的 L3 勾选以前只改内存、
    * 没有落盘，重启后又被旧配置的 true 覆盖；这里统一保存并立即应用。)
    */
   function setUseL3(enabled: boolean): void {
@@ -860,7 +860,7 @@ export function usePetRuntime() {
     debugCanvas = element
   }
 
-  // user:"左下角确实有个诊断，但是我没看见方块人啊"+
+  // 说明：
   // (3D 画布的绘制缓冲一直是 HTML 默认的 300×150；后来又发现 2D 画布也一样：
   //  attachCanvas 在挂载时用 overlay 的初始默认值 1920×1080 定尺寸，真实边界
   //  到来后无人更新——地形线/碰撞框画在下半屏全被裁掉。两层都按覆盖层真实
@@ -955,7 +955,7 @@ export function usePetRuntime() {
       }
       reportInteractiveRects(instance)
       if (config.useL3 && Date.now() - lastL3At > config.perf.l3RefreshMs) void refreshL3()
-      // user:“第 1 点就是我怀疑桌宠的建图并不是实时去建的”+(不再跟 zMode 绑死：
+      // 说明：(不再跟 zMode 绑死：
       //  top / behind / clip 三档都按同一个节奏刷新窗口，建图不再只发生在启动那一刻。)
       if (now - lastWindowsAt > WINDOW_REFRESH_MS) {
         lastWindowsAt = now
@@ -969,7 +969,7 @@ export function usePetRuntime() {
     if (!canvas) return
     const context = canvas.getContext('2d')
     if (!context) return
-    // user:"F2 画布尺寸跟随真实边界"+(2D 画布与 GL 画布都要每帧同步：
+    // 说明：(2D 画布与 GL 画布都要每帧同步：
     //  只在 3D 分支里同步的话，纯 2D 角色永远停在挂载时的默认尺寸，
     //  非默认分辨率的屏幕上右侧与下方内容被裁掉。)
     syncCanvasSizes()
@@ -980,7 +980,7 @@ export function usePetRuntime() {
     if (debug.terrain) {
       context.lineWidth = 2
       for (const segment of instance.terrain.all()) {
-        // user:"屏幕中间这根黄线是谁生成的？不是说了吗？l1黄线只由屏幕边界产生"+
+        // 说明：
         // (黄色只留给 L1 屏幕边界；窗口的竖边/横边是 L2，用蓝色区分，
         //  否则窗口边缘看起来像凭空多出来的 L1 黄线。L3 视觉边缘是绿色。)
         context.strokeStyle = segment.layer === 'L1'
@@ -1002,7 +1002,7 @@ export function usePetRuntime() {
       const pet = instance.get(state.id)
       const x = state.rect.x + offsetX
       const y = state.rect.y + offsetY
-      // user:"左下角确实有个诊断，但是我没看见方块人啊"+
+      // 说明：
       // (3D 渲染列表只认了 GLB 的 'model'，内置方块人的 'blocky' 被漏掉——
       //  方块人从未进入 WebGL 层，3D 层也就永远不启动。两类 3D 角色都要登记。)
       const is3D = state.clip?.type === 'model' || state.clip?.type === 'blocky'
@@ -1079,7 +1079,7 @@ export function usePetRuntime() {
   /**
    * 调试层：判定框 / 交互 Hitbox / 路径 / 速度。
    *
-   * user:"碰撞箱不对，比实际偏高"+
+   * 说明：
    * (调试框必须画在 3D 角色之上，且与点击/穿透使用同一份矩形：
    *  AABB 用引擎的 renderRect，Hitbox 用精灵框归一化，朝向镜像一致。)
    */
@@ -1106,7 +1106,7 @@ export function usePetRuntime() {
       if (debug.colliders) {
         context.strokeStyle = 'rgba(90,220,255,0.9)'
         context.lineWidth = 2
-        // user:"包括寻路，边，判定框全部都与泰拉瑞亚一致"+
+        // 说明：
         // (判定框 = 瓦片尺寸的 AABB 矩形，不再是圆。)
         const box = pet.renderRect()
         context.strokeRect(box.x + offsetX, box.y + offsetY, box.width, box.height)
@@ -1184,7 +1184,7 @@ export function usePetRuntime() {
   }
 
   /** 角色矩形 + 气泡/卡片/轮盘 → Rust 命中区，只在该变时上报。 */
-  // user:"其实应该是除了透明部分都不应该穿过"+
+  // 说明：
   // (穿透判定改成"有内容就接住"：所有标注 data-pet-hit 的可见元素每帧实测矩形
   //  上报；鼠标所在点再用 elementFromPoint 兜底命中一次——没登记过的 UI 只要画
   //  出来了也能接住。透明骨架元素不打标记，底下桌面照常穿透。)
@@ -1226,7 +1226,7 @@ export function usePetRuntime() {
 
   function reportInteractiveRects(instance: PetWorld): void {
     const rects: number[][] = []
-    // user:"碰撞箱不对，比实际偏高"+
+    // 说明：
     // (穿透矩形 = 交互 Hitbox（画出来的粉色框），不再上报整个精灵框：
     //  透明边距不该吃掉鼠标，画出来的框也必须就是能点到的框。)
     for (const rect of instance.interactionRects()) {
@@ -1234,7 +1234,7 @@ export function usePetRuntime() {
     }
     // 轮盘的命中矩形在 Ping 自己的覆盖层窗口里上报（与桌宠窗口互不影响）。
     pushDomInteractiveRects(rects)
-    // user:"而且现在又全部穿透了，无法操作"+
+    // 说明：
     // (矩形只在变化时上报，一旦宿主侧因 capture 超时/窗口重开清空了命中区，
     //  页面这边 key 没变就永远不会补发，窗口会一直整层穿透。至少每秒重发一次，
     //  让命中区自愈；同一矩形只保留一份。)
@@ -1291,7 +1291,7 @@ export function usePetRuntime() {
         error: '',
       },
     ].slice(-8)
-    // user:"默认只展开一个"+(新审批/提问到达时，旧的展开气泡收起；
+    // 说明：(新审批/提问到达时，旧的展开气泡收起；
     //  否则一次注入多条请求会全部展开、互相把对方顶出屏幕。)
     const expanded = bubbles.value.filter(item => item.expanded && !item.dismissed)
     for (const item of expanded.slice(0, Math.max(0, expanded.length - config.bubbles.maxExpanded))) {
@@ -1328,7 +1328,7 @@ export function usePetRuntime() {
     try {
       const host = agents.value
       if (!host) throw new Error('Agent 连接还没准备好')
-      // user:“改让桌宠盯所有会话”+(通道会随订阅计划回收，点气泡时必须能按项目重建。)
+      // 说明：(通道会随订阅计划回收，点气泡时必须能按项目重建。)
       const channel = host.get(bubble.sessionId)
         || host.channel(sessionProjects.get(bubble.sessionId) || null, bubble.sessionId)
       if (bubble.requestId) {
@@ -1355,7 +1355,7 @@ export function usePetRuntime() {
     try {
       const host = agents.value
       if (!host) throw new Error('Agent 连接还没准备好')
-      // user:“改让桌宠盯所有会话”+(审批气泡所在会话可能已经退订：按项目重建通道，
+      // 说明：(审批气泡所在会话可能已经退订：按项目重建通道，
       //  审批仍然回到原请求，不做本地模拟。)
       const channel = host.get(bubble.sessionId)
         || host.channel(sessionProjects.get(bubble.sessionId) || null, bubble.sessionId)
@@ -1380,7 +1380,7 @@ export function usePetRuntime() {
   /**
    * 主窗口是否聚焦。
    *
-   * user:"主窗口聚焦时不显示气泡"+(用户在 Sunday 主界面里工作时，桌宠不再重复
+   * 说明：(用户在 Sunday 主界面里工作时，桌宠不再重复
    * 弹审批/提问气泡；主窗口失焦后下一轮轮询自动恢复显示。)
    */
   async function refreshMainFocus(): Promise<void> {
@@ -1394,7 +1394,7 @@ export function usePetRuntime() {
   /**
    * 保证这只桌宠有一条被监听的会话。
    *
-   * user:“也没有触发审批”+(绑定原来只能靠用户在会话选择器里手选，
+   * 说明：(绑定原来只能靠用户在会话选择器里手选，
    *  petTarget / petChannel 里的“首次兜底”分支没有任何调用点，等于死代码，
    *  于是桌宠一个会话都不看，审批永远到不了桌面。启动时按设计把绑定建起来，
    *  首次使用在 My Project 只建一个默认会话并落盘；串行执行避免重复建会话。)
@@ -1415,7 +1415,7 @@ export function usePetRuntime() {
     /**
    * 桌宠守望：盯所有会话。
    *
-   * user:“改让桌宠盯所有会话 不只是一个会话，自己去考虑边界情况与设计”+
+   * 说明：
    * (发现走全局 /sessions 一条请求。只有“可能弹审批”的会话才常开通道：
    *  正在忙的、绑定到桌宠聊天的、头上还挂着未处理气泡的；订阅数与会话总数无关。
    *  发现失败保留上一轮订阅，绝不因为一次抖动把审批通道全拆了。)
@@ -1473,7 +1473,7 @@ export function usePetRuntime() {
   /**
    * 后端广播 session/updated：马上对一次列表。
    *
-   * user:“改让桌宠盯所有会话”+(一次结束会连着来几条广播，250ms 合并成一次发现，
+   * 说明：(一次结束会连着来几条广播，250ms 合并成一次发现，
    *  完成通知基本是即时的，不必等 3 秒轮询。)
    */
   function scheduleDiscovery(): void {
@@ -1547,7 +1547,7 @@ export function usePetRuntime() {
   /**
    * 轮询所有已订阅通道的审批/提问与回合终态。
    *
-   * user:“改让桌宠盯所有会话 不只是一个会话”+(轮询对象从“宠物绑定”换成
+   * 说明：(轮询对象从“宠物绑定”换成
    * “当前订阅的通道”：守望器决定订阅哪些会话，这里只把它们上面的审批、提问
    * 和终态转成气泡；一只宠物都没绑也能收到。)
    */
@@ -1557,7 +1557,7 @@ export function usePetRuntime() {
     for (const channel of host.list()) {
       const sessionId = channel.sessionId
       if (!channel.ready) {
-        // user:“也没有触发审批”+(通道没就绪就什么都不出，等于静默失效：
+        // 说明：(通道没就绪就什么都不出，等于静默失效：
         //  错误要进运行时报错区，并且按退避自动重开，不能一辈子卡在这一步。)
         const errorText = channel.lastError
         if (errorText && channelErrors.get(sessionId) !== errorText) {
@@ -1575,12 +1575,12 @@ export function usePetRuntime() {
         const policy = decision.isQuestion ? config.bubbles.question : config.bubbles.approval
         const title = decision.title || (decision.isQuestion ? 'Agent 在等你回答' : '需要你的批准')
         const subject = (decision.subject || title.replace(/^需要确认[：:]\s*/, ''))
-          // user:"“”主 Agent 提问：“”给删掉"+(来源已经在左上角，正文不再重复
+          // 说明：(来源已经在左上角，正文不再重复
           //  “主 Agent 提问：/子代理 X 请求授权：”这类归属前缀。)
           .replace(/^(主\s*Agent|子代理\s*[^：:]{1,40})\s*(提问|请求授权|审批)[：:]\s*/i, '')
         const body = decision.detail || ''
         const options = decision.options.map(option => ({ id: option.id, label: option.label, response: option.response }))
-        // user:"左上角显示来源：项目-会话-子代理"+
+        // 说明：
         // (来源行是面包屑：项目名 - 会话名 - 子代理名；拿不到名称就退回 id。
         //  主 Agent 的请求没有第三段。)
         const source = sessionSourceLine(
@@ -1761,7 +1761,7 @@ export function usePetRuntime() {
   /**
    * Ping 窗口发来的桌宠动作（轮盘自定义扇区/设置入口）。
    *
-   * user:“你看看 ping 环 要不也自己做窗口？”+(Ping 独立后，桌面动作仍由桌宠
+   * 说明：(Ping 独立后，桌面动作仍由桌宠
    * 窗口执行；通过宿主事件转交，桌宠没开时静默忽略。)
    */
   function runPingCustomAction(action: string): void {
@@ -1771,7 +1771,7 @@ export function usePetRuntime() {
       case 'toggle-pets':
         for (const record of petRecords.value) togglePetVisible(record.id)
         break
-      // user:“第 1 点就是我怀疑桌宠的建图并不是实时去建的”+(手动刷新也要真的重建
+      // 说明：(手动刷新也要真的重建
       //  地形图：原来只调 L3 视觉边缘，useL3 关闭时等于什么都不做。)
       case 'refresh-terrain': void refreshWindows(true); void refreshL3(); break
       case 'toggle-terrain-lines': debug.terrain = !debug.terrain; break
@@ -2014,7 +2014,7 @@ export function usePetRuntime() {
 
   const pendingBubbleCount = computed(() => bubbles.value.filter(bubble => !bubble.dismissed && bubble.kind === 'actionable').length)
 
-  // user:"存在这些的时候桌宠不要动，保持待机"+
+  // 说明：
   // (审批/提问卡片存在期间，对应桌宠停止自主行为与寻路；卡片全部处理完再恢复。)
   watch(bubbles, () => {
     const instance = world.value

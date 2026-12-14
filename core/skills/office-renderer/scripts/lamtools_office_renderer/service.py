@@ -169,8 +169,6 @@ def render_office(
         return report
     source_path = Path(report.input_path)
     destination_dir = Path(output_dir).expanduser().resolve()
-    pdf_path = destination_dir / f"{source_path.stem}.pdf"
-    pages_dir = destination_dir / f"{source_path.stem}-pages"
     current_hash = sha256_file(source_path)
     if current_hash != report.input_sha256:
         report.structure_status = "failed"
@@ -185,62 +183,80 @@ def render_office(
         return report
     report.backend = selected_backend.info
     try:
-        selected_backend.render_pdf(source_path, pdf_path, timeout=timeout)
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        # All rendering and fallback cleanup happen on names owned by this
+        # invocation. The input and any previous output are never write targets.
+        with tempfile.TemporaryDirectory(prefix=".office-render-", dir=destination_dir) as scratch:
+            stage = Path(scratch)
+            pdf_path = stage / f"{source_path.stem}.pdf"
+            pages_dir = stage / f"{source_path.stem}-pages"
+            try:
+                selected_backend.render_pdf(source_path, pdf_path, timeout=timeout)
+            except OfficeRendererError as exc:
+                if isinstance(exc, OfficeRenderTimeout) or backend != "auto" or selected_backend.info.name != "microsoft_office_com":
+                    raise
+                pdf_path.unlink(missing_ok=True)
+                try:
+                    fallback = select_backend(source_path, requested="libreoffice", discovery_timeout=discovery_timeout)
+                    fallback.render_pdf(source_path, pdf_path, timeout=timeout)
+                    report.backend = fallback.info
+                except OfficeRenderTimeout:
+                    raise
+                except (OfficeBackendUnavailable, OfficeRendererError) as fallback_exc:
+                    raise OfficeRendererError(
+                        f"Microsoft Office failed: {exc}; LibreOffice fallback failed: {fallback_exc}"
+                    ) from fallback_exc
+            if not pdf_path.is_file() or pdf_path.stat().st_size < 5:
+                raise OfficeRendererError("conversion did not produce a PDF")
+            pngs: list[Path] = []
+            try:
+                pngs, diagnostics, visual_issues = inspect_pdf(
+                    pdf_path,
+                    pages_dir,
+                    source_path=source_path,
+                    manifest=checked.manifest,
+                    dpi=dpi,
+                    overlap_tolerance_points=overlap_tolerance_points,
+                )
+            except ImportError as exc:
+                report.visual_status = "unavailable"
+                report.issues.append(OfficeIssue("visual_dependency_unavailable", str(exc)))
+            except Exception as exc:
+                report.visual_status = "failed"
+                report.issues.append(OfficeIssue("visual_inspection_failed", str(exc)))
+            else:
+                report.text_diagnostics = diagnostics
+                report.issues.extend(visual_issues)
+                report.visual_status = "failed" if visual_issues else "passed"
+
+            final_hash = sha256_file(source_path)
+            if final_hash != report.input_sha256:
+                report.structure_status = "failed"
+                report.visual_status = "not_run"
+                report.issues.append(OfficeIssue("source_changed", "source changed while rendering", expected=report.input_sha256, actual=final_hash))
+                return report
+
+            # Report paths, not the input filename, are the output contract.
+            # A fresh publication directory also isolates simultaneous jobs
+            # whose input filenames happen to have the same stem.
+            published = Path(tempfile.mkdtemp(prefix="office-render-", dir=destination_dir))
+            published_pdf = published / pdf_path.name
+            published_pages = published / pages_dir.name
+            try:
+                pdf_path.rename(published_pdf)
+                if pngs:
+                    pages_dir.rename(published_pages)
+            except OSError:
+                # These are the only known paths we created in this new dir.
+                published_pdf.unlink(missing_ok=True)
+                published.rmdir()
+                raise
+            report.pdf_path = normalized_path(published_pdf)
+            report.png_paths = [normalized_path(published_pages / path.name) for path in pngs]
     except OfficeRenderTimeout as exc:
-        pdf_path.unlink(missing_ok=True)
         report.visual_status = "failed"
         report.issues.append(OfficeIssue("render_timeout", str(exc), actual=timeout))
-        return report
-    except OfficeRendererError as exc:
-        pdf_path.unlink(missing_ok=True)
-        if backend == "auto" and selected_backend.info.name == "microsoft_office_com":
-            try:
-                fallback = select_backend(source_path, requested="libreoffice", discovery_timeout=discovery_timeout)
-                fallback.render_pdf(source_path, pdf_path, timeout=timeout)
-                report.backend = fallback.info
-            except OfficeRenderTimeout as fallback_exc:
-                pdf_path.unlink(missing_ok=True)
-                report.visual_status = "failed"
-                report.issues.append(OfficeIssue("render_timeout", str(fallback_exc), actual=timeout))
-                return report
-            except (OfficeBackendUnavailable, OfficeRendererError) as fallback_exc:
-                pdf_path.unlink(missing_ok=True)
-                report.visual_status = "failed"
-                report.issues.append(OfficeIssue("render_failed", f"Microsoft Office failed: {exc}; LibreOffice fallback failed: {fallback_exc}"))
-                return report
-        else:
-            pdf_path.unlink(missing_ok=True)
-            report.visual_status = "failed"
-            report.issues.append(OfficeIssue("render_failed", str(exc)))
-            return report
-    report.pdf_path = normalized_path(pdf_path)
-    final_hash = sha256_file(source_path)
-    if final_hash != report.input_sha256:
-        pdf_path.unlink(missing_ok=True)
-        report.structure_status = "failed"
-        report.visual_status = "not_run"
-        report.pdf_path = None
-        report.issues.append(OfficeIssue("source_changed", "source changed while rendering", expected=report.input_sha256, actual=final_hash))
-        return report
-    try:
-        pngs, diagnostics, visual_issues = inspect_pdf(
-            pdf_path,
-            pages_dir,
-            source_path=source_path,
-            manifest=checked.manifest,
-            dpi=dpi,
-            overlap_tolerance_points=overlap_tolerance_points,
-        )
-    except ImportError as exc:
-        report.visual_status = "unavailable"
-        report.issues.append(OfficeIssue("visual_dependency_unavailable", str(exc)))
-        return report
-    except Exception as exc:
+    except (OfficeRendererError, OSError) as exc:
         report.visual_status = "failed"
-        report.issues.append(OfficeIssue("visual_inspection_failed", str(exc)))
-        return report
-    report.png_paths = [normalized_path(path) for path in pngs]
-    report.text_diagnostics = diagnostics
-    report.issues.extend(visual_issues)
-    report.visual_status = "failed" if visual_issues else "passed"
+        report.issues.append(OfficeIssue("render_failed", str(exc)))
     return report

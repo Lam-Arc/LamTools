@@ -79,7 +79,7 @@ export async function setInteractiveRects(rects: number[][]): Promise<void> {
 /**
  * Ping 会话卡片 = 独立窗口（原生 Acrylic，与主窗口同一套材质）。
  *
- * user:“卡片即窗口，把 ping 和桌宠拆分开”+(卡片不再画在桌宠覆盖层里，
+ * 说明：(卡片不再画在桌宠覆盖层里，
  * 每张卡片一个自己的窗口，桌宠与 Ping 的卡片面解耦。)
  */
 export interface PingCardWindowInput {
@@ -106,7 +106,7 @@ export async function closePingCard(cardId: string): Promise<void> {
 /**
  * Ping 完成后打开 Sunday 本体并切到对应会话。
  *
- * user:“ping完之后用一个合适的大小打开Sunday本体”+(不再开卡片窗口，
+ * 说明：(不再开卡片窗口，
  * 直接复用主窗口的聊天与输入界面。)
  */
 export async function openMainSession(projectId: string | null, sessionId: string): Promise<void> {
@@ -116,7 +116,7 @@ export async function openMainSession(projectId: string | null, sessionId: strin
 /**
  * Ping 独立覆盖层（环/标记/标注/会话选择器）。
  *
- * user:“你看看 ping 环 要不也自己做窗口？”+(Ping 有自己的全屏覆盖层窗口，
+ * 说明：(Ping 有自己的全屏覆盖层窗口，
  * 与桌宠窗口解耦：桌宠禁用或关掉，Ping 入口照常可用。)
  */
 export async function openPingOverlay(): Promise<OverlayBounds> {
@@ -142,11 +142,17 @@ export async function setPingInputMode(mode: 'auto' | 'capture' | 'passthrough')
 /**
  * 独立截图窗口：拍下静态截图并打开专门的框选/标注窗口。
  *
- * user:“重新设计与实现 Ping 的框选工具”+(不再让 Ping 覆盖层吃掉整屏鼠标；
+ * 说明：(不再让 Ping 覆盖层吃掉整屏鼠标；
  * 截图窗口可聚焦、可收键盘、可被看门狗强制收起。)
  */
-export async function openPingCapture(): Promise<OverlayBounds> {
-  return await invoke('pet_ping_capture_open')
+export async function openPingCapture(region?: [number, number, number, number]): Promise<OverlayBounds> {
+  // 说明：(标注层圈完直接进截图编辑器，把选区带过去预置)。
+  return await invoke('pet_ping_capture_open', region ? { region } : {})
+}
+
+/** 标注层预置的选区，屏幕物理像素。 */
+export async function fetchPingCaptureRegion(): Promise<[number, number, number, number] | null> {
+  return await invoke<[number, number, number, number] | null>('pet_ping_capture_region')
 }
 
 export async function fetchPingCaptureFrame(): Promise<CapturedFrame> {
@@ -167,9 +173,54 @@ export async function closePingCapture(): Promise<void> {
 }
 
 /**
+ * 截图取字：把截好的一块图交给 Windows 自带的识别引擎（离线，不联网）。
+ *
+ * 说明：
+ * (识别在 Rust 侧走 Windows.Media.Ocr；这里只负责传图，失败时把宿主的错误码带出来，
+ *  界面才能给出「去装语言包」这类可操作提示，而不是一句含糊的失败。)
+ */
+export interface OcrLine {
+  text: string
+  /** 这一行在图片里的位置 [x, y, width, height]，图片像素。 */
+  bounds: [number, number, number, number]
+}
+
+export interface OcrResult {
+  text: string
+  lines: OcrLine[]
+  language: string
+  image_width: number
+  image_height: number
+  max_image_dimension: number
+  available_languages: string[]
+}
+
+export class OcrFailure extends Error {
+  code: string
+
+  constructor(code: string, message: string) {
+    super(message)
+    this.name = 'OcrFailure'
+    this.code = code
+  }
+}
+
+export async function ocrImage(image: string, language?: string): Promise<OcrResult> {
+  try {
+    return await invoke<OcrResult>('ocr_image', language ? { image, language } : { image })
+  } catch (thrown) {
+    // 宿主把失败包成 {code, message, retriable}：拆开再抛，界面按 code 说话。
+    const candidate = (thrown ?? {}) as Record<string, unknown>
+    const code = typeof candidate.code === 'string' ? candidate.code : 'ocr_failed'
+    const message = typeof candidate.message === 'string' ? candidate.message : String(thrown)
+    throw new OcrFailure(code, message)
+  }
+}
+
+/**
  * 覆盖层心跳：告诉宿主"这块窗口还有人画"。
  *
- * user:“从你启动开始就一直是黑屏未响应状态”+(宿主侧没人画的全屏窗口必须能被
+ * 说明：(宿主侧没人画的全屏窗口必须能被
  * 判死并自动收起，否则用户会被一块盖屏窗口锁在桌面前什么都点不到。)
  */
 export async function overlayHeartbeat(): Promise<void> {
@@ -199,6 +250,18 @@ export async function setZMode(mode: 'top' | 'behind' | 'clip'): Promise<void> {
 
 export async function listMonitors(): Promise<MonitorInfo[]> {
   return await invoke<MonitorInfo[]>('pet_monitors')
+}
+
+/**
+ * 设置标注层圈选热键。
+ * 说明：(和 Ping 共用同一套热键设置与轮询)。
+ */
+export async function notifyOverlaySettingsChanged(): Promise<void> {
+  await invoke('desktop_overlay_settings_changed')
+}
+
+export async function setOverlayCaptureHotkey(accelerator: string | null): Promise<void> {
+  await invoke('desktop_overlay_capture_hotkey_set', { accelerator })
 }
 
 export async function setPingHotkey(accelerator: string | null): Promise<void> {

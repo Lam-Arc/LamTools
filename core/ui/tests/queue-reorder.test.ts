@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { applyCoreAppEvent, hydrateSnapshot, selectCoreQueuedInputs, selectQueueTray } from '../src'
 import type { CoreAppEvent, CoreAppSnapshot } from '../src'
 
-// user:“排队项可拖拽上下移动重新排序”+(重排序以 queue/itemReordered 事件落库，
+// 说明：(重排序以 queue/itemReordered 事件落库，
 //   客户端把它应用到快照并按 position 展示托盘；本轮结束后按新顺序分发)。
 function queuedItem(id: string, seq: number): Record<string, unknown> {
   return { queue_item_id: id, status: 'queued', mode: 'next_turn', input: [{ type: 'text', text: id }], seq }

@@ -6,7 +6,7 @@ import org.json.JSONObject
 /**
  * Rust 与无障碍服务之间的唯一入口。
  *
- * user:“加，安卓控制，上模拟器里把它跑通”+(宿主从 Core 收到一个 JSON 请求，转给这里；
+ * 说明：(宿主从 Core 收到一个 JSON 请求，转给这里；
  * 服务没开就如实说没开，不要让模型看到一个空界面还以为点成功了)。
  *
  * Rust 通过 `call_static_method` 调这两个方法，签名必须和 `device_control.rs` 完全一致；
@@ -35,7 +35,7 @@ object DeviceControlBridge {
   /** 一个请求做一个动作，返回 `{"ok":bool,"result":{...}}` 或 `{"ok":false,"error":"..."}`。 */
   @JvmStatic
   fun action(request: String): String {
-    // user:“读取能力加上”+(通知和无障碍是两套系统授权：无障碍没开不该连通知一起读不到，
+    // 说明：(通知和无障碍是两套系统授权：无障碍没开不该连通知一起读不到，
     // 所以 notifications 直接走监听服务，不经过无障碍)。
     val parsed = try {
       JSONObject(request)

@@ -5,7 +5,7 @@ import type { CoreComposerSendMode } from '@/appServer/workbenchActions.ts'
 /**
  * 消息发送行为偏好（直接引导 / 排队）。
  *
- * user:“设置中可调消息发送后直接引导或排队，默认直接引导，默认为enter，特殊发送为ctrl enter”
+ * 说明：
  * +(读侧（发送控制器）与写侧（设置面板）必须共享同一份状态，做成模块级单例；
  *   持久化沿用 localStorage 偏好键 + settings.update（core.* 命名空间）双写，
  *   与 useAssistantDisplayPreferences 等现有偏好同一套机制。)

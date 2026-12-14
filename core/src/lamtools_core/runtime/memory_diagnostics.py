@@ -51,7 +51,7 @@ def process_memory_sample() -> dict[str, int] | None:
 
 
 class BackendMemoryDiagnostics:
-    # user:“而且刚才为什么内存占用这么多，差不多 14g？”+(定期记录后端自身内存和任务类型，增长时提前留证，不保存任何会话内容)。
+    # 说明：(定期记录后端自身内存和任务类型，增长时提前留证，不保存任何会话内容)。
     def __init__(self) -> None:
         self._last_at: float | None = None
         self._last_bytes = 0

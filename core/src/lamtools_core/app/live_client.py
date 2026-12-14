@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 import logging
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
@@ -21,6 +22,9 @@ logger = logging.getLogger(__name__)
 # the cap.  A finite ceiling is kept rather than "no limit" so one hostile frame
 # cannot exhaust memory.
 CLI_WEBSOCKET_MAX_MESSAGE_BYTES = 256 * 1024 * 1024
+CLI_REQUEST_TIMEOUT_SECONDS = 120
+CLI_EVENT_BACKLOG = 4096
+CLI_EVENT_DEDUPE_SIZE = 8192
 
 
 class CoreAppServerClient:
@@ -42,8 +46,12 @@ class CoreAppServerClient:
         self._ws: Any | None = None
         self._next_id = 1
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
-        self._events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
-        self._seen_event_ids: set[str] = set()
+        # Reserve one slot for a terminal signal even with a full data backlog.
+        self._events: asyncio.Queue[dict[str, Any] | RuntimeError | None] = asyncio.Queue(CLI_EVENT_BACKLOG + 1)
+        self._events_finished = False
+        self._seen_event_ids: OrderedDict[str, None] = OrderedDict()
+        self._connecting: asyncio.Task[Any] | None = None
+        self._closing = False
         self._reader: asyncio.Task[None] | None = None
         # Resync anchor for the server's ``thread/gap`` signal: the thread we are
         # attached to and the highest journal seq we have applied. A gap resumes
@@ -53,21 +61,34 @@ class CoreAppServerClient:
         self._resync_task: asyncio.Task[None] | None = None
 
     async def connect(self, *, thread_id: str | None = None, last_seen_seq: int = 0) -> None:
-        self._ws = await self._connect_websocket()
-        self._reader = asyncio.create_task(self._read_loop())
-        await self.request(
-            "initialize",
-            {
-                "clientInfo": dict(self.client_info),
-                "threadId": thread_id,
-                "lastSeenSeq": last_seen_seq,
-            },
-        )
-        await self.request("initialized", {})
-        if thread_id:
-            self._thread_id = thread_id
-            self._last_seq = max(self._last_seq, _int_value(last_seen_seq, default=0))
-            await self._resume_thread(thread_id=thread_id, last_seen_seq=last_seen_seq)
+        if self._connecting is not None or self._closing or self._ws is not None:
+            raise RuntimeError("App-server client already connected or changing connection")
+        self._connecting = asyncio.current_task()
+        try:
+            if self._events_finished:
+                self._events = asyncio.Queue(CLI_EVENT_BACKLOG + 1)
+                self._events_finished = False
+            self._seen_event_ids.clear()
+            self._thread_id, self._last_seq = thread_id, _int_value(last_seen_seq, default=0)
+            ws = await self._connect_websocket()
+            self._ws = ws
+            self._reader = asyncio.create_task(self._read_loop(ws))
+            await self.request(
+                "initialize",
+                {
+                    "clientInfo": dict(self.client_info),
+                    "threadId": thread_id,
+                    "lastSeenSeq": last_seen_seq,
+                },
+            )
+            await self.request("initialized", {})
+            if thread_id:
+                await self._resume_thread(thread_id=thread_id, last_seen_seq=last_seen_seq)
+        except BaseException:
+            await self.close()
+            raise
+        finally:
+            self._connecting = None
 
     async def request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         result = await self._request_result(method, params)
@@ -75,15 +96,26 @@ class CoreAppServerClient:
         return command_result if isinstance(command_result, dict) else result
 
     async def _request_result(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        if self._ws is None:
+        ws = self._ws
+        if ws is None:
             raise RuntimeError("App-server client is not connected")
         request_id = self._next_id
         self._next_id += 1
-        loop = asyncio.get_running_loop()
-        future: asyncio.Future[dict[str, Any]] = loop.create_future()
+        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = future
-        await self._ws.send_json({"id": request_id, "method": method, "params": params or {}})
-        response = await future
+        try:
+            async with asyncio.timeout(CLI_REQUEST_TIMEOUT_SECONDS):
+                await ws.send_json({"id": request_id, "method": method, "params": params or {}})
+                response = await future
+        except TimeoutError as exc:
+            # A dispatched write may already have executed; never resubmit it.
+            raise RuntimeError(f"App-server request timed out; result unknown: {method}") from exc
+        finally:
+            self._pending.pop(request_id, None)
+            if not future.done():
+                future.cancel()
+            elif not future.cancelled():
+                future.exception()
         if "error" in response:
             error = response["error"]
             message = error.get("message") if isinstance(error, dict) else str(error)
@@ -266,7 +298,7 @@ class CoreAppServerClient:
             },
         )
 
-    async def respond_approval(self, *, thread_id: str, request_id: str, decision: str, guidance: str = "") -> None:
+    async def respond_approval(self, *, thread_id: str, request_id: str, decision: str, guidance: str = "") -> dict[str, Any]:
         response = await self.request(
             "approval.respond",
             {
@@ -281,6 +313,7 @@ class CoreAppServerClient:
         event = response.get("event")
         if isinstance(event, dict):
             await self.put_app_server_event(event)
+        return response
 
     async def resume_turn(self, *, thread_id: str, turn_id: str = "") -> dict[str, Any]:
         return await self.request("turn.resume", {"thread_id": thread_id, "turn_id": turn_id})
@@ -339,27 +372,61 @@ class CoreAppServerClient:
         return response
 
     async def events(self) -> AsyncIterator[dict[str, Any]]:
+        events = self._events
         while True:
-            event = await self._events.get()
-            if event is None:
+            event = await events.get()
+            if not isinstance(event, dict):
+                # Keep the terminal condition visible to another iterator.
+                events.put_nowait(event)
+                if event is not None:
+                    raise event
                 break
             yield event
 
+    def _finish_connection(self, ws: Any, event_error: RuntimeError | None = None) -> None:
+        if ws is not self._ws or self._events_finished:
+            return
+        self._ws = None
+        pending, self._pending = self._pending, {}
+        for future in pending.values():
+            if not future.done():
+                future.set_exception(RuntimeError("App-server connection closed; result unknown"))
+        self._events_finished = True
+        self._events.put_nowait(event_error)
+        resync, self._resync_task = self._resync_task, None
+        if resync is not None and resync is not asyncio.current_task():
+            resync.cancel()
+
     async def close(self) -> None:
-        if self._reader:
-            self._reader.cancel()
-        if self._resync_task is not None and not self._resync_task.done():
-            self._resync_task.cancel()
-        if self._ws is not None and not bool(getattr(self._ws, "closed", False)):
+        if self._closing:
+            return
+        self._closing = True
+        ws = self._ws
+        reader, self._reader = self._reader, None
+        session, self._session = self._session, None
+        connecting = self._connecting
+        current = asyncio.current_task()
+        try:
+            self._finish_connection(ws)
+            if connecting is not None and connecting is not current:
+                connecting.cancel()
+            if reader is not None and reader is not current:
+                reader.cancel()
+                await asyncio.gather(reader, return_exceptions=True)
+            if ws is not None and not bool(getattr(ws, "closed", False)):
+                try:
+                    async with asyncio.timeout(10):
+                        await ws.close()
+                except Exception:
+                    logger.warning("Failed to close app-server websocket", exc_info=True)
+        finally:
             try:
-                await self._ws.close()
-            except Exception:
-                logger.warning("Failed to close app-server websocket", exc_info=True)
-        if self._session is not None and not bool(getattr(self._session, "closed", False)):
-            try:
-                await self._session.close()
+                if session is not None and not bool(getattr(session, "closed", False)):
+                    await session.close()
             except Exception:
                 logger.warning("Failed to close app-server HTTP session", exc_info=True)
+            finally:
+                self._closing = False
 
     async def __aenter__(self) -> "CoreAppServerClient":
         return self
@@ -369,17 +436,32 @@ class CoreAppServerClient:
 
     async def put_app_server_event(self, event: dict[str, Any]) -> None:
         key = app_server_event_dedupe_key(event)
+        if key and key in self._seen_event_ids:
+            return
+        if self._events_finished:
+            return
+        if self._events.qsize() >= CLI_EVENT_BACKLOG:
+            error = RuntimeError("App-server event consumer fell behind; reconnect to resume from the last processed event")
+            ws = self._ws
+            self._finish_connection(ws, error)
+            if ws is not None:
+                try:
+                    async with asyncio.timeout(10):
+                        await ws.close()
+                except Exception:
+                    logger.warning("Failed to close overloaded app-server websocket", exc_info=True)
+            raise error
         if key:
-            if key in self._seen_event_ids:
-                return
-            self._seen_event_ids.add(key)
+            self._seen_event_ids[key] = None
+            if len(self._seen_event_ids) > CLI_EVENT_DEDUPE_SIZE:
+                self._seen_event_ids.popitem(last=False)
         seq = event.get("seq")
         if seq is not None:
             try:
                 self._last_seq = max(self._last_seq, int(seq))
             except (TypeError, ValueError):
                 pass
-        await self._events.put(app_server_event(event))
+        self._events.put_nowait(app_server_event(event))
 
     def _schedule_resync(self) -> None:
         """React to a server ``thread/gap`` by resuming from our own revision."""
@@ -441,35 +523,45 @@ class CoreAppServerClient:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"} if self.token else {}
 
-    async def _read_loop(self) -> None:
-        assert self._ws is not None
-        async for message in self._ws:
-            raw = self._message_payload(message)
-            if raw is None:
-                break
-            if "id" in raw and isinstance(raw["id"], int):
-                future = self._pending.pop(raw["id"], None)
-                if future and not future.done():
-                    future.set_result(raw)
-                continue
-            if raw.get("method") and isinstance(raw.get("params"), dict):
-                if raw["method"] == THREAD_GAP_METHOD:
-                    # The server dropped frames for us; resync from our revision
-                    # instead of surfacing a lossy stream.
-                    self._schedule_resync()
+    async def _read_loop(self, ws: Any) -> None:
+        try:
+            async for message in ws:
+                if self._ws is not ws:
+                    return
+                raw = self._message_payload(message)
+                if raw is None:
+                    break
+                if isinstance(raw.get("id"), int):
+                    future = self._pending.pop(raw["id"], None)
+                    if future and not future.done():
+                        future.set_result(raw)
                     continue
-                await self.put_app_server_event(raw["params"])
-        for future in self._pending.values():
-            if not future.done():
-                future.set_exception(RuntimeError("app-server connection closed"))
-        await self._events.put(None)
+                if raw.get("method") and isinstance(raw.get("params"), dict):
+                    if raw["method"] == THREAD_GAP_METHOD:
+                        self._schedule_resync()
+                        continue
+                    await self.put_app_server_event(raw["params"])
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("App-server websocket reader ended", exc_info=True)
+            self._finish_connection(ws, RuntimeError("App-server event connection ended unexpectedly"))
+        finally:
+            self._finish_connection(ws)
+            if not bool(getattr(ws, "closed", False)):
+                try:
+                    async with asyncio.timeout(10):
+                        await ws.close()
+                except Exception:
+                    logger.warning("Failed to close app-server websocket", exc_info=True)
 
     def _message_payload(self, message: Any) -> dict[str, Any] | None:
         if isinstance(message, dict):
             return message
         data = getattr(message, "data", None)
         if isinstance(data, str):
-            return json.loads(data)
+            decoded = json.loads(data)
+            return decoded if isinstance(decoded, dict) else None
         return None
 
     def _websocket_url(self) -> str:

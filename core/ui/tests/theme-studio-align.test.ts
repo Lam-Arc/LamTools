@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { alignDeltas, distributeDeltas } from '../src/themeStudio/align.ts'
 
 /**
- * user:“对齐分布”+
+ * 说明：
  * (左中右与上中下按整体包围盒对齐；分布只挪中间元素，首尾不动。)
  */
 const boxes = [

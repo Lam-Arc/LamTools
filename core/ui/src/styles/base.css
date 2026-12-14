@@ -83,12 +83,12 @@ textarea::placeholder {
 }
 /* 输入框不做聚焦态：光标闪动即聚焦指示（select 例外——无光标，键盘用户
    需要可见聚焦指示，audit 19 S4）
-   user:“我说取消掉”“统一关闭掉”+(系统给可编辑区域画的黑色焦点框一律取消：
+   说明：“统一关闭掉”+(系统给可编辑区域画的黑色焦点框一律取消：
    输入框、多行输入、CodeMirror 编辑器和 contenteditable 统一不显示焦点框)。 */
 :is(input, textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], .cm-editor.cm-focused, .cm-content, .cm-scroller):is(:focus, :focus-visible) {
   outline: none;
 }
-/* user:“修复输入栏中有时会出现什么什么什么 deleted 的问题”+(用户截图确认是
+/* 说明：(用户截图确认是
    CodeMirror 删除选区时的读屏公告“Selection deleted”漏显示到输入栏：官方隐藏
    只靠 position:fixed + top:-10000px，在 WebView2 里可能失效。这里按视觉隐藏
    的标准写法兜底成 1×1 裁切盒子——读屏仍可播报，界面永不显示)。 */
@@ -99,7 +99,7 @@ textarea::placeholder {
   clip-path: inset(50%);
   pointer-events: none;
 }
-/* user:“合并去重”+(键盘焦点环收成一处：宽度、偏移、颜色都走令牌) */
+/* 说明：(键盘焦点环收成一处：宽度、偏移、颜色都走令牌) */
 :is(select, button, [role="button"], a):focus-visible {
   outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--blue));
   outline-offset: var(--focus-ring-offset, 2px);
@@ -108,7 +108,7 @@ textarea { resize: vertical; line-height: 1.55; }
 h1, h2, h3, p { margin: 0; }
 a { color: var(--blue); text-decoration: none; }
 
-/* user:“在聊天区，如果我想拖动东西，会直接变成选中文字。在编辑台应该禁用选中文字，专注组件的交互”+
+/* 说明：
    (编辑模式开启时 html 挂 studio-editing：拖动组件不触发选字；输入框仍可正常选择/编辑。
     关闭编辑模式或退出编辑器由组件移除类，立即恢复正常文本选择。) */
 html.studio-editing,

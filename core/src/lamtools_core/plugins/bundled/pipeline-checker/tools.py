@@ -1,7 +1,6 @@
 """Pipeline checker tool: compare a host module with its replacement file.
 
-user:“管道完整性的校验，对于那些插件开发者来说，甚至都可以开发一个插件来做”
-+这里就是那颗插件：静态比对导出，不导入任何东西，报缺失和多出来的名字。
+说明：这里就是那颗插件：静态比对导出，不导入任何东西，报缺失和多出来的名字。
 """
 
 from __future__ import annotations

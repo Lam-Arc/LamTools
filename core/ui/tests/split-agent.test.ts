@@ -25,7 +25,7 @@ describe('Split Pane agent origin', () => {
     const wrapper = mount(defineComponent({ setup() { useSplitAgent({ tab: { id: 'a', kind: 'agent', resource: 'child', title: 'same', sessionId: 'source' }, visible: false, messages: [], activeSessionId: 'other', transport: { request } as unknown as LamToolsTransport }); return () => h('div') } }))
     await flushPromises(); expect(request).not.toHaveBeenCalled(); wrapper.unmount()
   })
-  // user:“审查分屏代码，并优化”+(切回来源聊天后不再显示上一次历史读取失败，内容改由实时消息驱动)。
+  // 说明：(切回来源聊天后不再显示上一次历史读取失败，内容改由实时消息驱动)。
   it('clears a stale source-history error once that chat becomes the main session', async () => {
     const request = vi.fn(async () => { throw Error('来源聊天读取失败') })
     const props = reactive({ tab: { id: 'a', kind: 'agent' as const, resource: 'child', title: 'same-name', sessionId: 'source' }, visible: true, messages: [{ id: 'm', role: 'assistant' as const, content: 'live source', timestamp: '' }], activeSessionId: 'other', transport: { request } as unknown as LamToolsTransport })

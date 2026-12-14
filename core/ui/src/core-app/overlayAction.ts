@@ -1,9 +1,7 @@
 /**
  * 手机悬浮环的动作落地。
  *
- * user:“动作落地（v1 范围）：question / note / exclamation：把 Sunday 拉到前台，并把动作和
- * 提示词前缀交给界面，界面把文字填进输入框（不自动发送）…chat：把 Sunday 拉到前台，打开当前
- * 会话…switch：把 Sunday 拉到前台，打开会话选择器”+(拉前台是原生侧做的；这里只负责
+ * 说明：(拉前台是原生侧做的；这里只负责
  * 「界面该变成什么样」，所以每次动作都落到一个具体的界面动作上，没有第二个业务实现)。
  *
  * 为什么是一个安装函数而不是组件逻辑：宿主只发事件，界面才知道输入框在哪。桌面端没有这些
@@ -106,7 +104,7 @@ export function applyOverlayAction(payload: unknown, host: OverlayActionHost): v
     case 'question':
     case 'exclamation':
     case 'note':
-      // user:“不自动发送”+(只填进输入框，用户自己按发送)。
+      // 说明：(只填进输入框，用户自己按发送)。
       host.fillComposer(text || DEFAULT_PROMPTS[action] || '')
       break
     case 'chat':
@@ -178,7 +176,7 @@ export async function installOverlayAction(host: OverlayActionHost): Promise<() 
     console.warn('[sunday] pip: cannot listen for the mode', error)
   }
 
-  // user:“冷启动也要能拿到…如果拿不到就记录待处理，setup 后 emit”+(宿主改了做法：启动早期
+  // 说明：(宿主改了做法：启动早期
   // emit 的事件没人听得到，所以它留在 Rust 侧，这里主动取一次，取到就当作刚发生)。
   try {
     applyPendingActions(await invoke<unknown>('overlay_take_pending'), host)

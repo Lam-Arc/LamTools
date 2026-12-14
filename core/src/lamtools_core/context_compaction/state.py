@@ -1,7 +1,6 @@
 """One durable context view for automatic and manual compaction.
 
-user:“压缩信号有两条路径来触发：一条是自动压缩，另一条是手动/compact”
-+两条入口共用加载和保存，摘要只覆盖视图，不删除原始消息。
+说明：两条入口共用加载和保存，摘要只覆盖视图，不删除原始消息。
 """
 from __future__ import annotations
 
@@ -127,7 +126,7 @@ def rebase_compaction_history(
     runtime_state: dict[str, Any], history: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Renumber a restored transcript and its summary view together."""
-    # user:“修”+(回退或恢复重新编号时，压缩标记必须按原消息身份一起映射，不能误伤后续消息)。
+    # 说明：(回退或恢复重新编号时，压缩标记必须按原消息身份一起映射，不能误伤后续消息)。
     result = deepcopy(runtime_state)
     metadata = result.get("metadata")
     compaction = metadata.get("context_compaction") if isinstance(metadata, dict) else None
@@ -176,7 +175,7 @@ async def persist_compaction(
     extra_messages: list[ChatMessage] | None = None,
 ) -> None:
     """Persist the automatic-compaction metadata without rewriting history."""
-    # user:“去重构吧”+(只提交摘要视图；原始历史始终保留，自动与手动共用事务边界)。
+    # 说明：(只提交摘要视图；原始历史始终保留，自动与手动共用事务边界)。
     original_state = state
     state = deepcopy(state)
     retained_ids = {id(message) for message in result.retained_messages}
@@ -361,7 +360,7 @@ def _validated_compaction_filter(
 ) -> tuple[int, set[int]]:
     boundary = max(_history_seq_set([compaction.get("summary_seq")]), default=0)
     compacted_seqs = _history_seq_set(compaction.get("compacted_history_seqs"))
-    # user:“修”+(加载已有异常会话和恢复旧快照时，都先清除不属于当前编号范围的压缩标记)。
+    # 说明：(加载已有异常会话和恢复旧快照时，都先清除不属于当前编号范围的压缩标记)。
     # Preserve the summary; recover raw rows instead of silently hiding them.
     # Zero may denote a legacy blob store, whose row watermark is unavailable.
     if max_seq is not None and max_seq > 0 and max(boundary, max(compacted_seqs, default=0)) > max_seq:

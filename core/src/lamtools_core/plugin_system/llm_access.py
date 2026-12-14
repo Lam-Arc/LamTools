@@ -1,4 +1,4 @@
-"""user:“继续，把 2 阶段都做完”+(公开实际模型调用、结构化流和估算，固定项目与启动代，复用现有模型/提供方)。"""
+"""说明：(公开实际模型调用、结构化流和估算，固定项目与启动代，复用现有模型/提供方)。"""
 from __future__ import annotations
 
 import asyncio
@@ -85,7 +85,7 @@ class PluginLLMAPI:
         else:
             raise LLMAccessError("llm/route-unavailable", "This direct client is not explicitly bound to the selected model")
         value.timeout = timeout
-        # user:“审查当前代码，然后继续”+(未知客户端不能静默丢弃已注册字段；实际HTTP边界须明确支持后才派发)。
+        # 说明：(未知客户端不能静默丢弃已注册字段；实际HTTP边界须明确支持后才派发)。
         if self._extensions is not None and self._extensions.has_providers() and not getattr(client, "supports_request_extensions", False):
             raise LLMAccessError("llm/extensions-unavailable", "Configured client cannot dispatch registered request extensions")
         return client, value, timeout
@@ -151,7 +151,7 @@ class PluginLLMStream:
                 self._api._cleanup_registered = True
             self._deadline = asyncio.get_running_loop().time() + self._timeout
             self._api._streams.add(self)
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(初始化和读取由独立受管任务持有，关闭先取消并排空，不能遗弃迟到来源或事件)。
+            # 说明：(初始化和读取由独立受管任务持有，关闭先取消并排空，不能遗弃迟到来源或事件)。
             async def initialize():
                 source = self._client.stream(self._request)
                 self._source = await source if inspect.isawaitable(source) else source

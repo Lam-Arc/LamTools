@@ -1,0 +1,273 @@
+{
+  "pymupdf4llm": {
+    "Name": "pymupdf4llm",
+    "Version": "2.2"
+  },
+  "annotated-types": {
+    "Name": "annotated-types",
+    "Version": "0.8.0",
+    "License-Expression": "MIT"
+  },
+  "python-docx": {
+    "Name": "python-docx",
+    "Version": "1.2.0",
+    "License": "MIT"
+  },
+  "annotated-doc": {
+    "Name": "annotated-doc",
+    "Version": "0.0.7",
+    "License-Expression": "MIT"
+  },
+  "starlette": {
+    "Name": "starlette",
+    "Version": "1.10.0",
+    "License-Expression": "BSD-3-Clause"
+  },
+  "typing_extensions": {
+    "Name": "typing_extensions",
+    "Version": "4.16.0",
+    "License-Expression": "PSF-2.0"
+  },
+  "numpy": {
+    "Name": "numpy",
+    "Version": "2.5.5",
+    "License-Expression": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+  },
+  "xlsxwriter": {
+    "Name": "xlsxwriter",
+    "Version": "3.3.4",
+    "License-Expression": "BSD-2-Clause"
+  },
+  "yarl": {
+    "Name": "yarl",
+    "Version": "1.25.1",
+    "License": "Apache-2.0"
+  },
+  "anyio": {
+    "Name": "anyio",
+    "Version": "4.16.0",
+    "License-Expression": "MIT"
+  },
+  "pymupdf_layout": {
+    "Name": "pymupdf_layout",
+    "Version": "2.2"
+  },
+  "typing-inspection": {
+    "Name": "typing-inspection",
+    "Version": "0.4.5",
+    "License-Expression": "MIT"
+  },
+  "idna": {
+    "Name": "idna",
+    "Version": "3.20",
+    "License-Expression": "BSD-3-Clause"
+  },
+  "certifi": {
+    "Name": "certifi",
+    "Version": "2026.11.20",
+    "License": "MPL-2.0"
+  },
+  "psutil": {
+    "Name": "psutil",
+    "Version": "7.2.2",
+    "License": "BSD-3-Clause"
+  },
+  "fastapi": {
+    "Name": "fastapi",
+    "Version": "0.165.0",
+    "License-Expression": "MIT"
+  },
+  "networkx": {
+    "Name": "networkx",
+    "Version": "3.7",
+    "License-Expression": "BSD-3-Clause"
+  },
+  "attrs": {
+    "Name": "attrs",
+    "Version": "26.1.0",
+    "License-Expression": "MIT"
+  },
+  "pydantic_core": {
+    "Name": "pydantic_core",
+    "Version": "2.50.5",
+    "License-Expression": "MIT"
+  },
+  "pycparser": {
+    "Name": "pycparser",
+    "Version": "3.12",
+    "License-Expression": "BSD-3-Clause"
+  },
+  "aiosignal": {
+    "Name": "aiosignal",
+    "Version": "1.4.0",
+    "License": "Apache 2.0"
+  },
+  "protobuf": {
+    "Name": "protobuf",
+    "License": "3-Clause BSD License",
+    "Version": "7.36.2"
+  },
+  "websockets": {
+    "Name": "websockets",
+    "Version": "17.4",
+    "License-Expression": "BSD-3-Clause"
+  },
+  "propcache": {
+    "Name": "propcache",
+    "Version": "0.5.4",
+    "License": "Apache-2.0"
+  },
+  "packaging": {
+    "Name": "packaging",
+    "Version": "26.4",
+    "License-Expression": "Apache-2.0 OR BSD-2-Clause"
+  },
+  "PyYAML": {
+    "Name": "PyYAML",
+    "Version": "6.0.4",
+    "License": "MIT"
+  },
+  "pymupdf": {
+    "Name": "pymupdf",
+    "Version": "2.2",
+    "License": "Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License"
+  },
+  "onnxruntime": {
+    "Name": "onnxruntime",
+    "Version": "1.32.0",
+    "License": "MIT License"
+  },
+  "httpcore": {
+    "Name": "httpcore",
+    "Version": "1.0.9",
+    "License-Expression": "BSD-3-Clause"
+  },
+  "cffi": {
+    "Name": "cffi",
+    "Version": "2.1.1",
+    "License-Expression": "MIT-0"
+  },
+  "h11": {
+    "Name": "h11",
+    "Version": "0.16.0",
+    "License": "MIT"
+  },
+  "lxml": {
+    "Name": "lxml",
+    "Version": "6.2.0",
+    "License": "BSD-3-Clause"
+  },
+  "click": {
+    "Name": "click",
+    "Version": "8.5.1",
+    "License-Expression": "BSD-3-Clause"
+  },
+  "greenlet": {
+    "Name": "greenlet",
+    "Version": "3.5.6",
+    "License-Expression": "MIT AND PSF-2.0"
+  },
+  "aiohappyeyeballs": {
+    "Name": "aiohappyeyeballs",
+    "Version": "2.7.1",
+    "License": "PSF-2.0"
+  },
+  "frozenlist": {
+    "Name": "frozenlist",
+    "Version": "1.8.0",
+    "License": "Apache-2.0"
+  },
+  "python-pptx": {
+    "Name": "python-pptx",
+    "Version": "1.0.2",
+    "License": "MIT"
+  },
+  "python-multipart": {
+    "Name": "python-multipart",
+    "Version": "0.0.34",
+    "License-Expression": "Apache-2.0"
+  },
+  "pypdf": {
+    "Name": "pypdf",
+    "Version": "7.2.0",
+    "License-Expression": "BSD-3-Clause"
+  },
+  "et_xmlfile": {
+    "Name": "et_xmlfile",
+    "Version": "2.0.0",
+    "License": "MIT"
+  },
+  "async-timeout": {
+    "Name": "async-timeout",
+    "Version": "5.0.1",
+    "License": "Apache 2"
+  },
+  "pydantic": {
+    "Name": "pydantic",
+    "Version": "2.14.4",
+    "License-Expression": "MIT"
+  },
+  "SQLAlchemy": {
+    "Name": "SQLAlchemy",
+    "Version": "2.1.9",
+    "License-Expression": "MIT"
+  },
+  "tabulate\r": {
+    "Name": "tabulate\r",
+    "Version": "0.10.0\r",
+    "License-Expression": "MIT\r"
+  },
+  "pillow": {
+    "Name": "pillow",
+    "Version": "13.0.0",
+    "License-Expression": "MIT-CMU"
+  },
+  "cryptography": {
+    "Name": "cryptography",
+    "Version": "50.0.2",
+    "License-Expression": "Apache-2.0 OR BSD-3-Clause"
+  },
+  "exceptiongroup": {
+    "Name": "exceptiongroup",
+    "Version": "1.3.2"
+  },
+  "multidict": {
+    "Name": "multidict",
+    "Version": "7.2.1",
+    "License-Expression": "Apache-2.0"
+  },
+  "uvicorn": {
+    "Name": "uvicorn",
+    "Version": "0.55.0",
+    "License-Expression": "BSD-3-Clause"
+  },
+  "aiosqlite": {
+    "Name": "aiosqlite",
+    "Version": "0.22.1"
+  },
+  "flatbuffers": {
+    "Name": "flatbuffers",
+    "Version": "25.12.19",
+    "License": "Apache 2.0"
+  },
+  "opentelemetry-api": {
+    "Name": "opentelemetry-api",
+    "Version": "1.45.2",
+    "License-Expression": "Apache-2.0"
+  },
+  "openpyxl": {
+    "Name": "openpyxl",
+    "Version": "3.1.5",
+    "License": "MIT"
+  },
+  "aiohttp": {
+    "Name": "aiohttp",
+    "Version": "3.14.5",
+    "License-Expression": "Apache-2.0 AND MIT"
+  },
+  "httpx": {
+    "Name": "httpx",
+    "Version": "0.29.0",
+    "License-Expression": "BSD-3-Clause"
+  }
+}

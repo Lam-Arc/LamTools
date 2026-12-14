@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Integer, delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -17,6 +18,7 @@ from lamtools_core.snapshot import (
     TERMINAL_STATUSES,
     apply_run_item_event_in_place,
     empty_thread_snapshot,
+    is_retired_run_event,
     reconcile_terminal_requests,
     recompute_thread_status,
 )
@@ -119,8 +121,12 @@ class CoreAppSnapshotProjector:
         # item_order bisect insertion matches production order.
         payload["seq"] = event.seq
         core = state.get("core") if isinstance(state.get("core"), dict) else empty_thread_snapshot(event.thread_id)
-        apply_run_item_event_in_place(core, RunItemEvent.from_dict(payload))
+        normalized = RunItemEvent.from_dict(payload)
+        retired = is_retired_run_event(core, normalized.turn_id, normalized.run_id)
+        apply_run_item_event_in_place(core, normalized)
         state["core"] = core
+        if retired:
+            return
         self._sync_turns_from_core(state, only_turn_id=str(payload.get("turn_id") or "") or None)
         self._apply_member_wait_flag(state, payload)
 
@@ -167,6 +173,19 @@ class CoreAppSnapshotProjector:
         turn_id = str(event.turn_id or payload.get("turn_id") or payload.get("turnId") or "").strip()
         if not turn_id:
             return
+        mode = payload.get("session_active_mode")
+        if mode in ("chat", "work", "auto") and "session_active_mode" not in state:
+            state["session_active_mode"] = mode
+            session = state.get("session")
+            if not isinstance(session, dict):
+                session = state["session"] = {}
+            metadata = session.get("metadata")
+            if not isinstance(metadata, dict):
+                metadata = session["metadata"] = {}
+            composer = metadata.get("composer_state")
+            if not isinstance(composer, dict):
+                composer = metadata["composer_state"] = {}
+            composer["active_mode"] = mode
         turns = state.setdefault("turns", {})
         turn = dict(turns.get(turn_id) or {})
         turn.update(
@@ -208,6 +227,7 @@ class CoreAppSnapshotProjector:
         if not turn_id:
             return
         turn = self._turn(state, turn_id)
+        previous_run = str(turn.get("active_run_id") or turn.get("run_id") or "")
         turn.update(payload)
         turn["status"] = str(payload.get("status") or "running")
         turn["seq"] = event.seq
@@ -219,7 +239,17 @@ class CoreAppSnapshotProjector:
             # runtime frames retain the existing terminal-state protection.
             core = state.setdefault("core", empty_thread_snapshot(event.thread_id))
             core_turn = core.setdefault("turns", {}).setdefault(turn_id, {"turn_id": turn_id, "items": []})
-            core_turn.update({"status": "running", "run_id": payload.get("run_id"), "last_seq": event.seq})
+            execution_id = str(payload.get("run_id") or "").strip()
+            old_execution = str(core_turn.get("active_run_id") or previous_run or core_turn.get("run_id") or "")
+            if execution_id:
+                retired = list(core_turn.get("retired_run_ids") or ())
+                if old_execution and old_execution != execution_id and old_execution not in retired:
+                    retired.append(old_execution)
+                core_turn["retired_run_ids"] = retired
+                core_turn["active_run_id"] = execution_id
+                core_turn["run_id"] = execution_id
+                turn["active_run_id"] = execution_id
+            core_turn.update({"status": "running", "last_seq": event.seq})
             core["status"] = "running"
             core.pop("last_error", None)
 
@@ -283,13 +313,13 @@ class CoreAppSnapshotProjector:
         existing = turns.get(turn_id) if isinstance(turns, dict) else None
         terminal = {"completed", "failed", "cancelled", "skipped"}
         if not isinstance(existing, dict) or str(existing.get("status") or "") in terminal:
-            # user:“旧回合错误显示运行中”+(引导事件绝不允许凭空造出一个
+            # 说明：(引导事件绝不允许凭空造出一个
             # 「运行中」的回合：投影里没有这个回合、或它已经有终态时，这条追加输入
             # 不改变任何状态，更不能把 last_seq 顶到最新、让界面把旧回合当成当前的
             # 活动回合去继续引导)。
             return
         turn = self._turn(state, turn_id)
-        # user:“把它作为一个引导信息发进去”+(引导是追加输入，不得覆盖原任务；
+        # 说明：(引导是追加输入，不得覆盖原任务；
         # 早停后重启仍须能分别恢复原任务与未消费的引导)。
         turn.update({key: value for key, value in payload.items()
                      if key not in {"status", "input", "runtime_input"}})
@@ -388,7 +418,7 @@ class CoreAppSnapshotProjector:
         ]
 
     def _apply_queue_reordered(self, state: dict[str, Any], event: AppEventEnvelope) -> None:
-        # user:“排队项可拖拽上下移动重新排序”+(重排序事件携带拖拽后的完整顺序：
+        # 说明：(重排序事件携带拖拽后的完整顺序：
         #   给点名的排队条目写 position 并重排快照列表；没被点名的条目（并发新排队）
         #   必须清掉旧 position，分发与托盘排序才会把它按 seq 垫在已定位条目之后)。
         payload = dict(event.payload or {})
@@ -582,13 +612,36 @@ class SqlAlchemyThreadSnapshotStore:
         item_model: type[Any],
         projector: CoreAppSnapshotProjector | None = None,
         event_model: type[Any] | None = None,
+        rust_db: Any | None = None,
     ) -> None:
         self.snapshot_model = snapshot_model
         self.item_model = item_model
         self.projector = projector or CoreAppSnapshotProjector()
         self.event_model = event_model
+        self._rust_db = rust_db
         # thread_id -> (revision, snapshot_seq, parsed metadata state).
         self._metadata_cache: dict[str, tuple[int, int, dict[str, Any]]] = {}
+
+    def _can_use_rust(self, db: Any) -> Any | None:
+        if (
+            self._rust_db is not None
+            and self._rust_db.is_active
+            and not db.in_transaction()
+            and not getattr(db, "new", None)
+            and not getattr(db, "dirty", None)
+            and not getattr(db, "deleted", None)
+        ):
+            return self._rust_db
+        return None
+
+    async def _finish_rust_result(
+        self, db: AsyncSession, thread_id: str, res: dict[str, Any]
+    ) -> dict[str, Any]:
+        state = res["state"]
+        if res.get("needs_usage_hydration"):
+            await self._hydrate_resource_usage(db, state, thread_id)
+            return self._finish_state(state, res.get("active_turn_id"))
+        return state
 
     def invalidate_metadata_cache(self, thread_id: str | None = None) -> None:
         """Drop the parsed-metadata cache for one thread (or all of them)."""
@@ -596,6 +649,8 @@ class SqlAlchemyThreadSnapshotStore:
             self._metadata_cache.clear()
         else:
             self._metadata_cache.pop(thread_id, None)
+        if self._rust_db is not None and self._rust_db.is_active:
+            self._rust_db.invalidate_thread(thread_id)
 
     def _remember_metadata(
         self, thread_id: str, revision: int, snapshot_seq: int, state: dict[str, Any]
@@ -623,6 +678,9 @@ class SqlAlchemyThreadSnapshotStore:
             turns = core.get("turns")
             if isinstance(turns, dict):
                 core["turns"] = dict(turns)
+            artifacts = core.get("artifacts")
+            if isinstance(artifacts, dict):
+                core["artifacts"] = dict(artifacts)
         turns = copy.get("turns")
         if isinstance(turns, dict):
             copy["turns"] = dict(turns)
@@ -732,11 +790,19 @@ class SqlAlchemyThreadSnapshotStore:
         if (
             isinstance(core, dict)
             and isinstance(cached_core, dict)
-            and core.get("resource_usage_version") == 1
+            and int(core.get("resource_usage_version") or 0) >= RESOURCE_USAGE_VERSION
         ):
-            cached_core["resource_usage_version"] = 1
+            cached_core["resource_usage_version"] = RESOURCE_USAGE_VERSION
+            if isinstance(core.get("turns"), dict):
+                cached_core["turns"] = dict(core["turns"])
+            if isinstance(state.get("turns"), dict):
+                cached_state["turns"] = dict(state["turns"])
 
     async def load(self, db: AsyncSession, thread_id: str) -> dict[str, Any]:
+        rust_db = self._can_use_rust(db)
+        if rust_db is not None:
+            res = await rust_db.call("load_snapshot_full", {"thread_id": thread_id})
+            return await self._finish_rust_result(db, thread_id, res)
         meta = await self._metadata_state(db, thread_id)
         if meta is None:
             return self.projector.empty(thread_id)
@@ -783,12 +849,16 @@ class SqlAlchemyThreadSnapshotStore:
             item["seq"] = item_row.seq
             items[str(item_row.item_id)] = item
             order.append(str(item_row.item_id))
+        await self._hydrate_body_refs(db, thread_id, items)
         core = state.get("core")
         if not isinstance(core, dict):
             core = empty_thread_snapshot(thread_id)
             state["core"] = core
         core["items"] = items
         core["item_order"] = order
+        await self._hydrate_split_artifacts(db, thread_id, state)
+        await self._hydrate_split_turns(db, thread_id, state)
+        core = state["core"]
         decisions = await self._load_open_interactions(db, thread_id)
         core["decisions"] = decisions
         core["interactions"] = decisions
@@ -803,6 +873,10 @@ class SqlAlchemyThreadSnapshotStore:
         full item-table scan and JSON parse here. ``core.items`` is empty by
         design; consumers must not treat this as a complete snapshot.
         """
+        rust_db = self._can_use_rust(db)
+        if rust_db is not None:
+            res = await rust_db.call("load_snapshot_metadata", {"thread_id": thread_id})
+            return await self._finish_rust_result(db, thread_id, res)
         meta = await self._metadata_state(db, thread_id)
         if meta is None:
             return self.projector.empty(thread_id)
@@ -817,6 +891,8 @@ class SqlAlchemyThreadSnapshotStore:
             state["core"] = core
         core.setdefault("items", {})
         core.setdefault("item_order", [])
+        await self._hydrate_split_turns(db, thread_id, state)
+        core = state["core"]
         decisions = await self._load_open_interactions(db, thread_id)
         core["decisions"] = decisions
         core["interactions"] = decisions
@@ -826,8 +902,7 @@ class SqlAlchemyThreadSnapshotStore:
     async def _load_active_plan(self, db: AsyncSession, thread_id: str) -> dict[str, Any] | None:
         """The thread's durable checklist, read straight from the runtime row.
 
-        user:“重启之后想要继续，往往需要发一条用户指令，这样就会让以前的 checklist
-        消失吗？我认为这是不对的”+(checklist 与轮次解耦：快照每次读取都带上
+        说明：(checklist 与轮次解耦：快照每次读取都带上
         runtime 会话行里的权威 task_plan，前端在消息流扫描落空（历史窗口裁剪/
         重启后新指令）时兜底显示，卡不再消失)。
 
@@ -950,24 +1025,63 @@ class SqlAlchemyThreadSnapshotStore:
         Top-level (user) items live inside the metadata row, so they are always
         present; only the per-item conversation rows are bounded.
         """
+        rust_db = self._can_use_rust(db)
+        if rust_db is not None:
+            # 说明：(会话切换的分页、条目预算、决策池与计划在 Rust 单次调用内完成，并命中 64 槽位元数据缓存)。
+            res = await rust_db.call(
+                "load_snapshot_page",
+                {
+                    "thread_id": thread_id,
+                    "before_seq": int(before_seq) if before_seq is not None else None,
+                    "before_item_id": before_item_id,
+                    "item_byte_budget": int(item_byte_budget),
+                },
+            )
+            return await self._finish_rust_result(db, thread_id, res)
         state, core, active_turn_id = await self._page_state(db, thread_id)
         if state is None:
             return self.projector.empty(thread_id)
-        if before_seq is None and before_item_id:
-            before_seq = await self._item_seq(db, thread_id, before_item_id)
+        top_items = state.get("items") if isinstance(state.get("items"), dict) else {}
+        before_core_id = None
+        if before_item_id:
+            if before_item_id in top_items:
+                top_item = top_items.get(before_item_id)
+                raw_seq = (top_item.get("seq") or top_item.get("last_seq")) if isinstance(top_item, dict) else None
+                try:
+                    actual_seq = int(raw_seq) if raw_seq is not None else None
+                except (TypeError, ValueError):
+                    actual_seq = None
+                if actual_seq is None:
+                    top_order = state.get("item_order")
+                    if isinstance(top_order, list) and before_item_id in top_order:
+                        actual_seq = top_order.index(before_item_id) + 1
+            else:
+                actual_seq = await self._item_seq(db, thread_id, before_item_id)
+                if actual_seq is not None:
+                    before_core_id = before_item_id
+            if actual_seq is not None:
+                before_seq = actual_seq
         loaded = await self._load_item_rows(
-            db, thread_id, before_seq=before_seq, item_byte_budget=item_byte_budget
+            db, thread_id, before_seq=before_seq, before_core_id=before_core_id,
+            item_byte_budget=item_byte_budget,
         )
         core["items"] = loaded
-        core["_page_has_older_items"] = await self._has_older_items(
-            db, thread_id, loaded, before_seq=before_seq
-        )
+        await self._hydrate_split_turns(db, thread_id, state)
+        core = state["core"]
+        oldest = min((int(item.get("seq") or 0), item_id) for item_id, item in loaded.items()) if loaded else None
+        core["_page_has_older_items"] = oldest is not None and await self._has_older_items(db, thread_id, oldest=oldest)
+        if core["_page_has_older_items"]:
+            core["_page_loaded_floor"] = list(oldest)
+        if before_core_id is not None:
+            core["_page_before_core_id"] = before_core_id
         # Exact loaded-or-not item total without walking the metadata order:
         # item rows and top-level (user) items are disjoint by construction —
         # ``_persist`` only upserts ``core.items``, so a user message never gets
         # a row here. The page builder needs it for ``total_items`` and would
         # otherwise union two id lists that are as long as the whole thread.
         core["_page_total_items"] = await self._item_row_count(db, thread_id)
+        if before_seq is not None:
+            core["_page_before_seq"] = before_seq
         # 决策池必须随分页快照一起下发：会话重开/断线重连走的是 load_page，
         # 之前只有完整 load 才注入 interactions，客户端只好退回消息树兜底，
         # 桌宠与主界面都会丢掉审批/提问的标题、选项和子代理来源。
@@ -1001,30 +1115,17 @@ class SqlAlchemyThreadSnapshotStore:
         return state, core, active_turn_id
 
     async def _has_older_items(
-        self,
-        db: AsyncSession,
-        thread_id: str,
-        loaded: dict[str, Any],
-        *,
-        before_seq: int | None,
+        self, db: AsyncSession, thread_id: str, *, oldest: tuple[int, str],
     ) -> bool:
-        """Whether any item row exists older than what this read materialized.
-
-        One index probe, so the caller can report ``has_more`` correctly without
-        loading the rest of the thread. An empty read (nothing newer than the
-        cursor) means nothing is left.
-        """
-        if not loaded:
-            return False
-        oldest = min(int(item.get("seq") or 0) for item in loaded.values())
-        stmt = select(self.item_model.item_id).where(
-            self.item_model.thread_id == thread_id,
-            self.item_model.seq < oldest,
-        )
-        if before_seq is not None:
-            stmt = stmt.where(self.item_model.seq < int(before_seq))
-        result = await db.execute(stmt.limit(1))
-        return result.scalar() is not None
+        """One index probe for any row before the oldest loaded composite key."""
+        model = self.item_model
+        seq, item_id = oldest
+        stmt = select(model.item_id).where(
+            model.thread_id == thread_id,
+            model.seq <= seq,
+            (model.seq < seq) | (model.item_id < item_id),
+        ).limit(1)
+        return (await db.execute(stmt)).scalar() is not None
 
     async def _item_seq(self, db: AsyncSession, thread_id: str, item_id: str) -> int | None:
         result = await db.execute(
@@ -1058,6 +1159,13 @@ class SqlAlchemyThreadSnapshotStore:
         """
         if not text_marker:
             return await self.load_metadata(db, thread_id)
+        rust_db = self._can_use_rust(db)
+        if rust_db is not None:
+            res = await rust_db.call(
+                "load_items_by_kind",
+                {"thread_id": thread_id, "text_marker": text_marker, "limit": int(limit)},
+            )
+            return await self._finish_rust_result(db, thread_id, res)
         state = await self.load_metadata(db, thread_id)
         if not state or not state.get("thread_id"):
             return state
@@ -1066,11 +1174,17 @@ class SqlAlchemyThreadSnapshotStore:
             core = {}
             state["core"] = core
         model = self.item_model
+        # 说明：(瘦身条目剥离 payload 后，Python 回退路径优先按 item_type 列精准命中)
+        type_filter = (
+            (model.item_type == text_marker) | model.item_json.like(f'%"{text_marker}"%')
+            if hasattr(model, "item_type")
+            else model.item_json.like(f'%"{text_marker}"%')
+        )
         stmt = (
             select(model)
             .where(
                 model.thread_id == thread_id,
-                model.item_json.like(f'%"{text_marker}"%'),
+                type_filter,
             )
             .order_by(model.seq.asc(), model.item_id.asc())
             .limit(limit)
@@ -1080,6 +1194,7 @@ class SqlAlchemyThreadSnapshotStore:
             item = dict(item_row.item_json or {})
             item["seq"] = item_row.seq
             items[str(item_row.item_id)] = item
+        await self._hydrate_body_refs(db, thread_id, items)
         core["items"] = items
         return state
 
@@ -1094,6 +1209,14 @@ class SqlAlchemyThreadSnapshotStore:
         """
         if not item_id:
             return None
+        rust_db = self._can_use_rust(db)
+        if rust_db is not None:
+            res = await rust_db.call(
+                "resolve_item_seq",
+                {"thread_id": thread_id, "item_id": item_id},
+            )
+            val = res.get("seq")
+            return int(val) if val is not None else None
         seq = await self._item_seq(db, thread_id, item_id)
         if seq is not None:
             return seq
@@ -1142,6 +1265,21 @@ class SqlAlchemyThreadSnapshotStore:
         Returns ``(seq, snapshot)``; a ``None`` seq means the id is not in this
         thread, and an empty page is returned.
         """
+        rust_db = self._can_use_rust(db)
+        if rust_db is not None:
+            res = await rust_db.call(
+                "load_page_around",
+                {
+                    "thread_id": thread_id,
+                    "item_id": item_id,
+                    "item_byte_budget": int(item_byte_budget),
+                },
+            )
+            anchor = res.get("anchor_seq")
+            if anchor is None:
+                return None, self.projector.empty(thread_id)
+            state = await self._finish_rust_result(db, thread_id, res["page"])
+            return int(anchor), state
         seq = await self.resolve_item_seq(db, thread_id, item_id)
         if seq is None:
             return None, self.projector.empty(thread_id)
@@ -1160,6 +1298,7 @@ class SqlAlchemyThreadSnapshotStore:
         thread_id: str,
         *,
         before_seq: int | None,
+        before_core_id: str | None,
         item_byte_budget: int,
     ) -> dict[str, Any]:
         """Newest-first item rows up to the byte budget.
@@ -1174,46 +1313,200 @@ class SqlAlchemyThreadSnapshotStore:
         """
         budget = max(1, int(item_byte_budget))
         model = self.item_model
-        sizes = select(model.seq, model.item_id, func.length(model.item_json)).where(
+        # 说明：(分页字节预算优先采用 _body_ref.byte_len，并在读取时从事件流批量水合瘦身条目)
+        size_expr = func.coalesce(
+            func.cast(func.json_extract(model.item_json, "$._body_ref.byte_len"), Integer),
+            func.length(model.item_json),
+        )
+        sizes = select(model.seq, model.item_id, size_expr).where(
             model.thread_id == thread_id
         )
+        cursor = None
         if before_seq is not None:
-            sizes = sizes.where(model.seq < int(before_seq))
-        sizes = sizes.order_by(model.seq.desc(), model.item_id.desc()).limit(
-            MAX_PAGE_ITEM_ROWS
-        )
-        chosen: list[int] = []
+            cursor = model.seq < int(before_seq)
+            if before_core_id is not None:
+                cursor = (model.seq <= int(before_seq)) & ((model.seq < int(before_seq)) | (model.item_id < before_core_id))
+            sizes = sizes.where(cursor)
+        sizes = sizes.order_by(model.seq.desc(), model.item_id.desc()).limit(MAX_PAGE_ITEM_ROWS)
+        oldest = None
         total = 0
-        for seq, _item_id, size in (await db.execute(sizes)).all():
-            chosen.append(int(seq))
+        for seq, item_id, size in (await db.execute(sizes)).all():
+            oldest = (int(seq), str(item_id))
             total += int(size or 0)
             if total >= budget:
                 break
-        if not chosen:
+        if oldest is None:
             return {}
-        oldest = min(chosen)
+        oldest_seq, oldest_id = oldest
         rows = select(model).where(
             model.thread_id == thread_id,
-            model.seq >= oldest,
+            model.seq >= oldest_seq,
+            (model.seq > oldest_seq) | (model.item_id >= oldest_id),
         )
-        if before_seq is not None:
-            rows = rows.where(model.seq < int(before_seq))
+        if cursor is not None:
+            rows = rows.where(cursor)
         rows = rows.order_by(model.seq.asc(), model.item_id.asc())
         items: dict[str, Any] = {}
         for item_row in (await db.execute(rows)).scalars():
             item = dict(item_row.item_json or {})
             item["seq"] = item_row.seq
             items[str(item_row.item_id)] = item
+        await self._hydrate_body_refs(db, thread_id, items)
         return items
+
+
+    async def _hydrate_body_refs(
+        self, db: AsyncSession, thread_id: str, items: dict[str, Any]
+    ) -> None:
+        # 说明：(Python 回退读取路径从 core_app_events 批量重建含 _body_ref 的瘦身条目)
+        if not items or self.event_model is None:
+            return
+        ref_targets: list[tuple[str, str]] = []
+        max_seq = 0
+        unbounded = False
+        for map_id, val in items.items():
+            if not isinstance(val, dict):
+                continue
+            ref_obj = val.get("_body_ref")
+            if not isinstance(ref_obj, dict):
+                continue
+            target_iid = str(ref_obj.get("item_id") or "").strip() or str(map_id)
+            ref_seq = int(ref_obj.get("last_seq") or 0)
+            if ref_seq > 0:
+                max_seq = max(max_seq, ref_seq)
+            else:
+                unbounded = True
+            ref_targets.append((str(map_id), target_iid))
+        if not ref_targets:
+            return
+
+        unique_iids = list(dict.fromkeys(target_iid for _, target_iid in ref_targets))
+        model = self.event_model
+        recon_state = empty_thread_snapshot(thread_id)
+        for start in range(0, len(unique_iids), 200):
+            chunk = unique_iids[start : start + 200]
+            stmt = (
+                select(model)
+                .where(
+                    model.thread_id == thread_id,
+                    model.item_id.in_(chunk),
+                    model.method == CORE_RUN_ITEM_METHOD,
+                )
+            )
+            if not unbounded and max_seq > 0:
+                stmt = stmt.where(model.seq <= max_seq)
+            stmt = stmt.order_by(model.seq.asc())
+            for event_row in (await db.execute(stmt)).scalars():
+                payload = dict(event_row.payload_json or {})
+                payload["seq"] = event_row.seq
+                payload.setdefault("thread_id", thread_id)
+                if not payload.get("event_id") and getattr(event_row, "event_id", None):
+                    payload["event_id"] = event_row.event_id
+                apply_run_item_event_in_place(recon_state, RunItemEvent.from_dict(payload))
+
+        recon_items = recon_state.get("items")
+        for map_id, target_iid in ref_targets:
+            item_obj = items.get(map_id)
+            if not isinstance(item_obj, dict):
+                continue
+            recon_obj = recon_items.get(target_iid) if isinstance(recon_items, dict) else None
+            if isinstance(recon_obj, dict):
+                for key in ("content", "deltas", "payload", "artifacts"):
+                    if key in recon_obj:
+                        item_obj[key] = deepcopy(recon_obj[key])
+                    else:
+                        item_obj.pop(key, None)
+            item_obj.pop("_body_ref", None)
+
+    async def _has_auxiliary_table(self, db: AsyncSession, table_name: str) -> bool:
+        row = (
+            await db.execute(
+                text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:name LIMIT 1"),
+                {"name": table_name},
+            )
+        ).first()
+        return row is not None
+
+    async def _hydrate_split_artifacts(
+        self, db: AsyncSession, thread_id: str, state: dict[str, Any]
+    ) -> None:
+        # 说明：(Python 读取兜底：回填拆分存盘的 core.artifacts)
+        if not await self._has_auxiliary_table(db, "core_thread_snapshot_artifacts"):
+            return
+        rows = (
+            await db.execute(
+                text(
+                    "SELECT artifact_id, artifact_json FROM core_thread_snapshot_artifacts "
+                    "WHERE thread_id = :tid"
+                ),
+                {"tid": thread_id},
+            )
+        ).all()
+        if not rows:
+            return
+        raw_core = state.get("core")
+        core = dict(raw_core) if isinstance(raw_core, dict) else empty_thread_snapshot(thread_id)
+        state["core"] = core
+        raw_registry = core.get("artifacts")
+        registry = dict(raw_registry) if isinstance(raw_registry, dict) else {}
+        core["artifacts"] = registry
+        for artifact_id, raw_json in rows:
+            aid = str(artifact_id)
+            if aid in registry:
+                continue
+            val = json.loads(raw_json) if isinstance(raw_json, str) else raw_json
+            if isinstance(val, dict):
+                registry[aid] = val
+
+    async def _hydrate_split_turns(
+        self, db: AsyncSession, thread_id: str, state: dict[str, Any]
+    ) -> None:
+        # 说明：(Python 读取兜底：回填拆分存盘的 turns / core.turns)
+        if not await self._has_auxiliary_table(db, "core_thread_snapshot_turns"):
+            return
+        rows = (
+            await db.execute(
+                text(
+                    "SELECT turn_id, core_turn_json, app_turn_json FROM core_thread_snapshot_turns "
+                    "WHERE thread_id = :tid ORDER BY seq ASC, turn_id ASC"
+                ),
+                {"tid": thread_id},
+            )
+        ).all()
+        if not rows:
+            return
+        raw_core = state.get("core")
+        core = dict(raw_core) if isinstance(raw_core, dict) else empty_thread_snapshot(thread_id)
+        state["core"] = core
+        raw_core_turns = core.get("turns")
+        core_turns = dict(raw_core_turns) if isinstance(raw_core_turns, dict) else {}
+        core["turns"] = core_turns
+        raw_app_turns = state.get("turns")
+        app_turns = dict(raw_app_turns) if isinstance(raw_app_turns, dict) else {}
+        state["turns"] = app_turns
+        for turn_id, raw_core, raw_app in rows:
+            tid = str(turn_id)
+            if isinstance(core_turns, dict) and raw_core is not None and tid not in core_turns:
+                c_val = json.loads(raw_core) if isinstance(raw_core, str) else raw_core
+                if isinstance(c_val, dict):
+                    core_turns[tid] = c_val
+            if isinstance(app_turns, dict) and raw_app is not None and tid not in app_turns:
+                a_val = json.loads(raw_app) if isinstance(raw_app, str) else raw_app
+                if isinstance(a_val, dict):
+                    app_turns[tid] = a_val
 
 
     async def _hydrate_resource_usage(self, db: AsyncSession, state: dict[str, Any], thread_id: str) -> None:
         """Recover per-call usage from the journal for pre-history snapshots only."""
         core = state.get("core")
-        if not isinstance(core, dict) or core.get("resource_usage_version") == 1 or self.event_model is None:
+        # 说明：(版本 2 才回填 context_metrics；
+        # 版本 1 的旧会话要再走一遍，才能把漏掉的上下文占用补回来。)
+        if not isinstance(core, dict) or self.event_model is None:
+            return
+        if int(core.get("resource_usage_version") or 0) >= RESOURCE_USAGE_VERSION:
             return
         if not core.get("turns"):
-            core["resource_usage_version"] = 1
+            core["resource_usage_version"] = RESOURCE_USAGE_VERSION
             return
         model = self.event_model
         result = await db.execute(select(model).where(
@@ -1227,12 +1520,8 @@ class SqlAlchemyThreadSnapshotStore:
             payload = dict(event_row.payload_json or {})
             payload["seq"] = event_row.seq
             apply_run_item_event_in_place(usage_state, RunItemEvent.from_dict(payload))
-        for turn_id, resources in usage_state["turns"].items():
-            turn = core.setdefault("turns", {}).setdefault(turn_id, {"turn_id": turn_id})
-            for key in ("usage", "usage_calls", "child_context_metrics"):
-                if key in resources:
-                    turn[key] = resources[key]
-        core["resource_usage_version"] = 1
+        _merge_resource_usage_turns(core, usage_state["turns"], thread_id=thread_id)
+        core["resource_usage_version"] = RESOURCE_USAGE_VERSION
         self.projector._sync_turns_from_core(state)
 
     async def _partial_state(
@@ -1262,7 +1551,7 @@ class SqlAlchemyThreadSnapshotStore:
         seq_map: dict[str, int] = {}
         order = list(core.get("item_order") or [])
         order_set = set(order)
-        # user:“发送耗时原则上不应随历史会话长度显著增长”+(这份全量 item 索引扫描只
+        # 说明：(这份全量 item 索引扫描只
         # 为两件事：修复 item_order 里漏掉的条目、给快照还没见过的新条目按 seq 定位
         # 插入点。批次里没有新条目时两件都不需要，而扫描本身是 O(会话条目数)——
         # 2400 条时每次写入白扫 13ms。一次 COUNT 就能替代“要不要修复”的判断。
@@ -1292,6 +1581,7 @@ class SqlAlchemyThreadSnapshotStore:
                 item = dict(item_row.item_json or {})
                 item["seq"] = item_row.seq
                 items[str(item_row.item_id)] = item
+            await self._hydrate_body_refs(db, thread_id, items)
         core["items"] = items
         core["item_order"] = order
         if needs_anchors:
@@ -1461,6 +1751,10 @@ class SqlAlchemyThreadSnapshotStore:
         event_revision = max((int(event.revision or 0) for event in events), default=0)
         state["revision"] = max(prior_revision, event_revision, len(events))
         await db.execute(delete(self.item_model).where(self.item_model.thread_id == thread_id))
+        # 说明：(全量重建时，拆表里的旧回合必须一起清掉；否则被回退
+        # 的暂停回合会在下次读元数据时复活，服务端一直以为会话还暂停着，用户每次发送
+        # 都得到“有会话处于暂停”)。成果表仍留给读时合并，修补只在拆表里的旧库。
+        await self._clear_split_projection_rows(db, thread_id, include_artifacts=False)
         await self._persist(db, row, state, thread_id)
         await db.flush()
         return state
@@ -1489,9 +1783,43 @@ class SqlAlchemyThreadSnapshotStore:
             row = self.snapshot_model(thread_id=thread_id)
             db.add(row)
         await db.execute(delete(self.item_model).where(self.item_model.thread_id == thread_id))
+        # 说明：(全量重建/回退/恢复写快照时，拆表里的旧回合与旧成果
+        # 必须一起清掉；否则被回退的暂停回合会在下次读元数据时复活，服务端一直以为
+        # 会话还暂停着，用户每次发送都得到“有会话处于暂停”)。
+        await self._clear_split_projection_rows(db, thread_id)
         await self._persist(db, row, state, thread_id)
         await db.flush()
         return state
+
+    async def _clear_split_projection_rows(
+        self, db: AsyncSession, thread_id: str, *, include_artifacts: bool = True,
+    ) -> None:
+        """Drop split rows for a thread before a full-projection rewrite.
+
+        A full projection (rebuild, rollback, restore, fork) replaces the
+        thread's whole projection: every turn it should keep is already in the
+        captured state. The split tables are only an incremental storage
+        detail, so rows left there from a discarded branch would otherwise be
+        merged back on the next read — a rolled-back paused turn then keeps the
+        session paused forever.
+
+        ``include_artifacts`` is off for rebuild: the event log is the only
+        input there, and the read-time merge repairs artifacts an older build
+        left only in the split table. Rollback/restore/fork capture the whole
+        artifact set, so their full write replaces both tables.
+        """
+        tables = (
+            ("core_thread_snapshot_artifacts", "core_thread_snapshot_turns")
+            if include_artifacts
+            else ("core_thread_snapshot_turns",)
+        )
+        for table in tables:
+            if not await self._has_auxiliary_table(db, table):
+                continue
+            await db.execute(
+                text(f"DELETE FROM {table} WHERE thread_id = :tid"),
+                {"tid": thread_id},
+            )
 
     async def _persist(
         self,
@@ -1528,22 +1856,32 @@ class SqlAlchemyThreadSnapshotStore:
         metadata_state = slim_registry_inline_images(metadata_state)
         metadata_state.pop("_item_seq_map", None)
         now = datetime.now()
+        supports_item_type = hasattr(self.item_model, "item_type")
         for item_id, item in items.items():
             seq = int(item.get("seq") or 0) if isinstance(item, dict) else 0
+            item_type = ""
+            if isinstance(item, dict):
+                raw_type = item.get("type") or (
+                    item.get("payload").get("type") if isinstance(item.get("payload"), dict) else ""
+                )
+                item_type = str(raw_type or "").strip()
             existing = await db.get(self.item_model, (thread_id, str(item_id)))
             if existing is None:
-                db.add(
-                    self.item_model(
-                        thread_id=thread_id,
-                        item_id=str(item_id),
-                        seq=seq,
-                        item_json=item,
-                        updated_at=now,
-                    )
-                )
+                kwargs: dict[str, Any] = {
+                    "thread_id": thread_id,
+                    "item_id": str(item_id),
+                    "seq": seq,
+                    "item_json": item,
+                    "updated_at": now,
+                }
+                if supports_item_type:
+                    kwargs["item_type"] = item_type
+                db.add(self.item_model(**kwargs))
             else:
                 existing.seq = seq
                 existing.item_json = item
+                if supports_item_type:
+                    existing.item_type = item_type
                 existing.updated_at = now
         row.snapshot_seq = int(state.get("snapshot_seq") or 0)
         if hasattr(row, "revision"):
@@ -1677,6 +2015,64 @@ def _strip_inline_image_metadata(metadata: Any) -> Any:
 
 
 _REPAIR_STATUSES = frozenset({"running", "waiting", "interrupting", "paused"})
+
+# 版本 1 的回填漏了 context_metrics；升到 2 让旧会话重新回填一次。
+RESOURCE_USAGE_VERSION = 2
+RESOURCE_USAGE_TURN_KEYS = ("usage", "usage_calls", "child_context_metrics", "context_metrics")
+
+
+def _merge_resource_usage_turns(
+    core: dict[str, Any], usage_turns: dict[str, Any], *, thread_id: str,
+) -> None:
+    """Copy the journal-derived usage facts onto the stored turns.
+
+    说明：(上下文占用与 usage 同出一份
+    runtime.metrics；回填时漏掉 context_metrics，资源卡就会退化成“暂无上下文”)。
+    """
+    turns = core.get("turns")
+    if not isinstance(turns, dict):
+        turns = {}
+        core["turns"] = turns
+    for turn_id, resources in usage_turns.items():
+        if not isinstance(resources, dict):
+            continue
+        turn = turns.setdefault(turn_id, {"turn_id": turn_id})
+        if not isinstance(turn, dict):
+            continue
+        for key in RESOURCE_USAGE_TURN_KEYS:
+            if key in resources:
+                turn[key] = resources[key]
+        _report_missing_context_metrics(thread_id, turn_id, turn)
+
+
+def _report_missing_context_metrics(thread_id: str, turn_id: str, turn: Any) -> None:
+    """A turn with usage but no context pressure is a defect, never an empty state.
+
+    说明：(资源卡只读 turn.context_metrics；缺失时界面只能显示“暂无上下文”，
+    没有任何可追的证据。把会话、回合、模型和已有的 usage 键写进错误日志)。
+    """
+    if not isinstance(turn, dict):
+        return
+    context_metrics = turn.get("context_metrics")
+    if isinstance(context_metrics, dict) and context_metrics:
+        return
+    usage = turn.get("usage") if isinstance(turn.get("usage"), dict) else {}
+    calls = turn.get("usage_calls") if isinstance(turn.get("usage_calls"), list) else []
+    if not usage and not calls:
+        return
+    identity = (thread_id, turn_id)
+    if identity in _MISSING_CONTEXT_REPORTED:
+        return
+    if len(_MISSING_CONTEXT_REPORTED) > 256:
+        _MISSING_CONTEXT_REPORTED.clear()
+    _MISSING_CONTEXT_REPORTED.add(identity)
+    logger.error(
+        "context metrics missing after resource usage hydration: thread=%s turn=%s model=%s usage_keys=%s",
+        thread_id, turn_id, str(usage.get("model_id") or "?"), sorted(usage)[:12],
+    )
+
+
+_MISSING_CONTEXT_REPORTED: set[tuple[str, str]] = set()
 
 
 def _projection_needs_repair(state: dict[str, Any], active_turn_id: str | None) -> bool:

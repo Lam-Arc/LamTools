@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(Web胶合只公开原HTTP宿主明确广告地址，不改前端、路由或认证)。"""
+"""说明：(Web胶合只公开原HTTP宿主明确广告地址，不改前端、路由或认证)。"""
 from dataclasses import dataclass
 from urllib.parse import urlsplit,urlunsplit
 

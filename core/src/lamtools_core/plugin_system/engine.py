@@ -1,6 +1,6 @@
 """Engine declarations and the minimal compatibility check.
 
-user:“插件声明自己要什么环境”+宿主公布 Python、应用版本和平台；插件写版本
+说明：宿主公布 Python、应用版本和平台；插件写版本
 约束，安装时比对，不满足就拒绝并说清是哪一条。
 """
 
@@ -98,7 +98,7 @@ def host_engine_info() -> dict[str, str]:
 
 
 def _declared_dependencies(manifest_raw: dict[str, Any], engine_raw: dict[str, Any] | None) -> tuple[str, ...]:
-    # user:“依赖只用于检查，不触发安装”+设计 10.1 的文档形态是顶层
+    # 说明：设计 10.1 的文档形态是顶层
     # ``dependencies``；engine 段里的写法同样接受。
     for source in (manifest_raw.get("dependencies"), (engine_raw or {}).get("dependencies")):
         if isinstance(source, list):

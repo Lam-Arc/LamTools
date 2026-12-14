@@ -1,4 +1,4 @@
-// user:“这个会话已经跑了很久了，不可能没有上下文”+(恢复期间没有助手正文时，也保留后台已有的上下文读数)。
+// 说明：(恢复期间没有助手正文时，也保留后台已有的上下文读数)。
 import { expect, it } from 'vitest'
 import { hydrateSnapshot, selectChatMessages } from '../src/appServer'
 import { buildCoreResourceSummary } from '../src/runtime/resources'

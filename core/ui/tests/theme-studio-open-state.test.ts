@@ -7,7 +7,7 @@ import ThemeStudio from '../src/components/ThemeStudio.vue'
 import { DEFAULT_THEME } from '../src/helpers/theme'
 
 /**
- * user:“我只要切换界面，编辑就自动取消了，那它不是永远不可能编辑到主界面吗”+
+ * 说明：
  * (编辑器挂在应用层而不是设置页：打开状态是全局单例，切到任何界面编辑都不中断；
  *  设置页只留一个入口按钮，不再承载编辑器本身。)
  */

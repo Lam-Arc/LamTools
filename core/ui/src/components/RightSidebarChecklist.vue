@@ -13,11 +13,7 @@
         :class="`is-${step.status}`"
         :data-status="step.status"
       >
-        <span
-          class="right-sidebar-checklist__indicator"
-          :class="{ 'right-sidebar-checklist__indicator--running': step.status === 'running' }"
-          aria-hidden="true"
-        >{{ step.status === 'completed' ? '✓' : step.status === 'failed' ? '!' : '' }}</span>
+        <SundayStatusMark class="right-sidebar-checklist__indicator sunday-task-indicator" :kind="taskStatusKind(step.status)" :size="16" />
         <div class="right-sidebar-checklist__step-body">
           <span class="right-sidebar-checklist__step-title">{{ step.title }}</span>
           <ul v-if="step.deliverables?.length" class="right-sidebar-checklist__deliverables">
@@ -27,14 +23,19 @@
         <span class="right-sidebar-checklist__step-status">{{ statusLabel(step.status) }}</span>
       </div>
     </section>
-    <p v-if="!stepGroups.length" class="right-sidebar-checklist__empty">{{ t("当前没有 checklist") }}</p>
+    <p v-if="!stepGroups.length" class="right-sidebar-checklist__empty"><SundayStatus kind="empty">{{ t("当前没有 checklist") }}</SundayStatus></p>
   </div>
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+// 说明：(侧栏与计划卡共享步骤状态样式)。
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
+import '@/styles/sunday-task-indicator.css'
+import { runtimeStepStatusLabel as statusLabel } from '@/helpers/runtimeStepStatus.ts'
 import { t } from '@/i18n/index.ts'
 
-import type { CoreRuntimeStepGroup, CoreRuntimeStepStatus } from '@/types.ts'
+import type { CoreRuntimeStepGroup } from '@/types.ts'
 
 withDefaults(defineProps<{
   stepGroups?: CoreRuntimeStepGroup[]
@@ -42,15 +43,6 @@ withDefaults(defineProps<{
   stepGroups: () => [],
 })
 
-function statusLabel(status: CoreRuntimeStepStatus): string {
-  return ({
-    pending: '待处理',
-    running: '运行中',
-    completed: '已完成',
-    failed: '失败',
-    skipped: '已跳过',
-  } as Record<CoreRuntimeStepStatus, string>)[status]
-}
 </script>
 
 <style scoped>
@@ -66,30 +58,8 @@ function statusLabel(status: CoreRuntimeStepStatus): string {
   color: color-mix(in srgb, var(--text) 72%, transparent);
 }
 
-.right-sidebar-checklist__step.is-running { color: color-mix(in srgb, var(--green) 78%, var(--text) 22%); }
+.right-sidebar-checklist__step.is-running { color: var(--text); }
 .right-sidebar-checklist__step.is-failed { color: color-mix(in srgb, var(--red) 78%, var(--text) 22%); }
-
-.right-sidebar-checklist__indicator {
-  display: inline-grid;
-  flex: 0 0 16px;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-top: 1px;
-  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
-  border-radius: 50%;
-  color: var(--green);
-  font-size: 11px;
-  line-height: 1;
-}
-.right-sidebar-checklist__indicator--running {
-  border-color: var(--green);
-  animation: right-sidebar-checklist-spin 1.2s linear infinite;
-}
-.right-sidebar-checklist__step.is-failed .right-sidebar-checklist__indicator {
-  border-color: var(--red);
-  color: var(--red);
-}
 
 .right-sidebar-checklist__step-body {
   display: grid;
@@ -122,7 +92,7 @@ function statusLabel(status: CoreRuntimeStepStatus): string {
 .right-sidebar-checklist__deliverables li::before {
   content: '•';
   margin-right: var(--space-1);
-  color: color-mix(in srgb, var(--green) 72%, var(--text) 28%);
+  color: color-mix(in srgb, var(--text) 56%, transparent);
 }
 
 .right-sidebar-checklist__step-status {
@@ -132,7 +102,7 @@ function statusLabel(status: CoreRuntimeStepStatus): string {
   white-space: nowrap;
 }
 .right-sidebar-checklist__step.is-running .right-sidebar-checklist__step-status {
-  color: color-mix(in srgb, var(--green) 76%, var(--text) 24%);
+  color: var(--text);
 }
 .right-sidebar-checklist__step.is-failed .right-sidebar-checklist__step-status {
   color: color-mix(in srgb, var(--red) 76%, var(--text) 24%);
@@ -144,11 +114,4 @@ function statusLabel(status: CoreRuntimeStepStatus): string {
   font-size: 12px;
 }
 
-@keyframes right-sidebar-checklist-spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .right-sidebar-checklist__indicator--running { animation: none; }
-}
 </style>

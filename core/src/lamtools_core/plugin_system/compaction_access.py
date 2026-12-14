@@ -1,4 +1,4 @@
-"""user:“宿主能力补齐和接口完善与文档更新”+(手动压缩固定启动代与目录，等待真实宿主结果，不冒充 DSH 压缩引擎)。"""
+"""说明：(手动压缩固定启动代与目录，等待真实宿主结果，不冒充 DSH 压缩引擎)。"""
 from __future__ import annotations
 
 import asyncio
@@ -58,7 +58,7 @@ class PluginCompactionAPI:
             task = asyncio.current_task()
             cancelling = task.cancelling()
             result = await self._host.compact_now(session_id, expected_revision=expected_revision, work_root=str(self._work_root))
-            # user:“每一个地方 sunday 都有等价或者近似接口”+(桌面压缩会持久记录取消并返回 cancelled；插件调用者自己的取消仍必须传播)。
+            # 说明：(桌面压缩会持久记录取消并返回 cancelled；插件调用者自己的取消仍必须传播)。
             if task.cancelling() > cancelling:
                 raise asyncio.CancelledError
             return result

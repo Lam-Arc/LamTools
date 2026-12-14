@@ -1,0 +1,11 @@
+/* 说明：(统一加载旋转及减少动态效果，保留原有速度差异)。 */
+/* 说明：(聊天、任务部件和侧栏状态的等待圆环使用同一个旋转)。 */
+:where(.sunday-spin, .part-dot--running) { animation: sunday-spin .9s linear infinite; }
+.sunday-spin--fast { animation-duration: .8s; }
+.sunday-spin--slow { animation-duration: 1s; }
+.sunday-spin--task { animation-duration: 1.2s; }
+@keyframes sunday-spin { to { transform: rotate(360deg); } }
+.sunday-motion-preview-reduced :where(.sunday-spin, .part-dot--running) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :where(.sunday-spin, .part-dot--running) { animation: none; }
+}

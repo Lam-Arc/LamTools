@@ -1,4 +1,4 @@
-// user:“插件页再加上插件市场的界面…目前市场就提供一个 QQ robot 和哔哩哔哩”+(验收真实市场加载、安装、更新与失败状态)。
+// 说明：(验收真实市场加载、安装、更新与失败状态)。
 import { mount, flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import PluginMarket from '../src/components/PluginMarket.vue'

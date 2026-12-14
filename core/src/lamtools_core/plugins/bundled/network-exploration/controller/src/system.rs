@@ -1,4 +1,4 @@
-// user:“实现这个插件，也正好实验我们的新插件架构”+(网络修改先留快照，验证失败回滚；检测到外部修改则保留现场，不能覆盖用户设置)。
+// 说明：(网络修改先留快照，验证失败回滚；检测到外部修改则保留现场，不能覆盖用户设置)。
 use crate::{
     powershell,
     state::{Controller, Reply},
@@ -143,7 +143,7 @@ async fn restore(p: Value, before: Value) -> Reply {
     let base = format!("{PREFIX}$b=$a.before;$a=$a.request;");
     let script = match p["kind"].as_str().unwrap() {
         "proxy" => {
-            // user:“fl clash 一关之后，我整个电脑的网就跟爆了一样”+(恢复时先检查旧的本机代理端口是否还活着，死了就关闭系统代理而不是把死端口写回去)。
+            // 说明：(恢复时先检查旧的本机代理端口是否还活着，死了就关闭系统代理而不是把死端口写回去)。
             r#"$key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings';$dead=$false;if($b.enabled -eq 1 -and [string]$b.server -match '^(127\.0\.0\.1|localhost):(\d+)$'){$hostName=[string]$Matches[1];$port=[int]$Matches[2];$client=New-Object Net.Sockets.TcpClient;try{$dead=-not $client.ConnectAsync($hostName,$port).Wait(300)}catch{$dead=$true};$client.Dispose()};if($dead){Set-ItemProperty $key ProxyEnable 0}else{foreach($pair in @(@('enabled','ProxyEnable'),@('server','ProxyServer'),@('bypass','ProxyOverride'))){$v=$b.($pair[0]);if($null -eq $v){Remove-ItemProperty -Path $key -Name $pair[1] -ErrorAction SilentlyContinue}else{Set-ItemProperty -Path $key -Name $pair[1] -Value $v}}};@{ok=$true}|ConvertTo-Json -Compress"#
         }
         "dns" => {
@@ -241,7 +241,7 @@ fn decode_snapshot(value: &Value) -> Reply {
     }
 }
 impl Controller {
-    // user:“修”+(系统代理只指向插件已启动的服务；本机加速不再依赖 Mihomo)。
+    // 说明：(系统代理只指向插件已启动的服务；本机加速不再依赖 Mihomo)。
     fn validate_proxy_target(&self, p: &Value) -> Result<(), String> {
         let port = p["server"]
             .as_str()
@@ -370,7 +370,7 @@ impl Controller {
             .ok_or("没有可恢复的事务")?;
         self.restore_index(index).await
     }
-    // user:“修”+(关闭加速只恢复指向自身端口的事务，不影响独立运行的代理)。
+    // 说明：(关闭加速只恢复指向自身端口的事务，不影响独立运行的代理)。
     pub async fn rollback_accelerator(&mut self) -> Result<(), String> {
         let server = format!("127.0.0.1:{}", self.accelerator.port);
         for index in (0..self.saved.transactions.len()).rev() {
@@ -496,7 +496,7 @@ mod tests {
     use super::*;
     #[test]
     fn proxy_server_accepts_loopback_ports_only() {
-        // user:“本机加速层 你学习一下呗…它该抄就抄”+(本机加速器用临时端口，系统代理仍然只允许回环地址)。
+        // 说明：(本机加速器用临时端口，系统代理仍然只允许回环地址)。
         assert!(validate(&json!({"kind":"proxy","server":"127.0.0.1:17890"})).is_ok());
         assert!(validate(&json!({"kind":"proxy","server":"127.0.0.1:49152"})).is_ok());
         assert!(validate(&json!({"kind":"proxy","server":"10.0.0.1:8080"})).is_err());
@@ -543,7 +543,7 @@ mod tests {
             &json!({"rows":[{"family":2,"servers":["192.168.1.1"],"manual":false}]})
         ));
     }
-    // user:“修”+(本机加速无需订阅；仅允许指向确实由插件启动的监听端口)。
+    // 说明：(本机加速无需订阅；仅允许指向确实由插件启动的监听端口)。
     #[tokio::test]
     async fn regression_proxy_target_accepts_local_accelerator_without_mihomo() {
         let dir = std::env::temp_dir().join(format!("network-target-{}", uuid::Uuid::new_v4()));
@@ -568,7 +568,7 @@ mod tests {
 
     #[tokio::test]
     async fn regression_failed_recovery_keeps_listener_and_unrelated_proxy_is_untouched() {
-        // user:“修”+(快照损坏时也不能停止仍被系统代理使用的服务；测试不读取或改写系统设置)。
+        // 说明：(快照损坏时也不能停止仍被系统代理使用的服务；测试不读取或改写系统设置)。
         let dir = std::env::temp_dir().join(format!("network-stop-{}", uuid::Uuid::new_v4()));
         let mut controller = Controller::new(dir.clone()).unwrap();
         controller.accelerator.start(None).await.unwrap();

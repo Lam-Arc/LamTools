@@ -1,9 +1,19 @@
+<script lang="ts">
+// This settings surface has one desktop-wide store. Keep writes ordered even
+// when switching views destroys and immediately remounts the editor.
+let editorWriteTail = Promise.resolve()
+function enqueueEditorWrite<T>(work: () => Promise<T>): Promise<T> {
+  const result = editorWriteTail.then(work)
+  editorWriteTail = result.then(() => undefined, () => undefined)
+  return result
+}
+</script>
+
 <script setup lang="ts">
 /**
  * 主界面「桌宠」设置页。
  *
- * user:“桌宠设置：在设置里单独放一份，并持久化。这份的持久化是唯一源。包括右键
- * 出来的那个面板，修改之后也应该是去改这个持久化的文件，ping也是同理”+
+ * 说明：
  * (本页只通过 configFile.ts 读写 .lam/pet/config.json；桌宠面板、右键菜单、
  *  Ping 面板写的是同一份文件，所有窗口收到 config-changed 后重读。)
  */
@@ -11,27 +21,40 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { defaultConfig, DEFAULT_PING_PROMPTS, type PetConfigV1, type PingSectorConfig } from '@/pet/config.ts'
 import { hasPetConfigAccess, patchPetConfig, readPetConfig, updatePetConfig } from '@/pet/configFile.ts'
 import PetHotkeyField from '@/pet/ui/PetHotkeyField.vue'
+import UiSelect from '@/components/UiSelect.vue'
+import { petQualityOptions as qualityOptions, petZModeOptions as zModeOptions } from '@/pet/settingsOptions'
 
-const available = hasPetConfigAccess()
+// 说明：(展厅预览使用本地状态，不读取或修改真实桌宠配置)。
+const props = withDefaults(defineProps<{ preview?: boolean }>(), { preview: false })
+const available = props.preview || hasPetConfigAccess()
 const config = reactive<PetConfigV1>(defaultConfig())
-// user:“恢复默认回到 Ctrl+Alt+Space”+(默认值只认 config.ts 一处，界面上不手写 accelerator。)
+// 说明：(默认值只认 config.ts 一处，界面上不手写 accelerator。)
 const defaultHotkey = defaultConfig().ping.hotkey
 const loading = ref(true)
 const saving = ref(false)
 const saved = ref(false)
 const error = ref('')
+let departed = false
+let savingCount = 0
 
-const qualityOptions = [
-  { value: 'low', label: '低（更快，线段更少）' },
-  { value: 'balanced', label: '均衡' },
-  { value: 'high', label: '高（更贴边缘）' },
-] as const
+function beginSaving(): void {
+  savingCount += 1
+  if (departed) return
+  saving.value = true
+  saved.value = false
+  error.value = ''
+}
 
-const zModeOptions = [
-  { value: 'top', label: '置顶（总在窗口之上）' },
-  { value: 'clip', label: '置顶 + 按窗口几何裁剪（推荐）' },
-  { value: 'behind', label: '压到窗口之下（整层被挡）' },
-] as const
+function finishSaving(): void {
+  savingCount -= 1
+  if (!departed) saving.value = savingCount > 0
+}
+
+function markSaved(at: number): void {
+  if (departed || revision !== at || error.value) return
+  saved.value = true
+  window.setTimeout(() => { if (!departed && revision === at) saved.value = false }, 1600)
+}
 
 const bubbleOptions = [
   { value: 'popup', label: '主动弹出' },
@@ -49,22 +72,28 @@ const bubbleRows = [
 const sectors = computed(() => config.ping.sectors)
 
 function report(message: string): void {
-  error.value = message
+  if (departed) console.warn('Pet settings could not be saved after leaving the panel:', message)
+  else error.value = message
 }
 
 async function load(): Promise<void> {
+  if (props.preview) { loading.value = false; return }
   if (!available) {
     loading.value = false
     return
   }
+  const at = revision
   loading.value = true
   try {
+    // A previous instance may still be draining an edit for the same profile.
+    await editorWriteTail
+    if (departed || revision !== at) return
     const next = await readPetConfig()
-    Object.assign(config, next || defaultConfig())
+    if (!departed && revision === at) Object.assign(config, next || defaultConfig())
   } catch (cause) {
-    report(cause instanceof Error ? cause.message : String(cause))
+    if (!departed) report(cause instanceof Error ? cause.message : String(cause))
   } finally {
-    loading.value = false
+    if (!departed) loading.value = false
   }
 }
 
@@ -87,6 +116,7 @@ function mergePatch(target: Record<string, unknown>, patch: Record<string, unkno
 }
 
 function queuePatch(patch: Record<string, unknown>): void {
+  if (props.preview) return
   revision += 1
   pending = mergePatch(pending, patch)
   if (saveTimer) window.clearTimeout(saveTimer)
@@ -98,38 +128,35 @@ async function flush(): Promise<void> {
   const patch = pending
   const at = revision
   pending = {}
-  saving.value = true
-  error.value = ''
+  beginSaving()
   try {
-    await patchPetConfig(patch)
-    if (revision === at) {
-      saved.value = true
-      window.setTimeout(() => { saved.value = false }, 1600)
-    }
+    await enqueueEditorWrite(() => patchPetConfig(patch))
+    markSaved(at)
   } catch (cause) {
     report(cause instanceof Error ? cause.message : String(cause))
   } finally {
-    saving.value = false
+    finishSaving()
   }
 }
 
 async function setEnabled(value: boolean): Promise<void> {
   config.enabled = value
-  saving.value = true
-  error.value = ''
+  if (props.preview) return
+  const at = ++revision
+  beginSaving()
   try {
-    // 先落盘再开关窗口：否则新窗口 boot 时读到的还是旧的 enabled=false，
-    // 会立刻把自己关掉。
-    await patchPetConfig({ enabled: value })
-    const { invoke } = await import('@tauri-apps/api/core')
-    if (value) await invoke('pet_overlay_open')
-    else await invoke('pet_overlay_close')
-    saved.value = true
-    window.setTimeout(() => { saved.value = false }, 1600)
+    await enqueueEditorWrite(async () => {
+      // Persist before opening/closing the overlay, and keep rapid toggles ordered.
+      await patchPetConfig({ enabled: value })
+      const { invoke } = await import('@tauri-apps/api/core')
+      if (value) await invoke('pet_overlay_open')
+      else await invoke('pet_overlay_close')
+    })
+    markSaved(at)
   } catch (cause) {
     report(cause instanceof Error ? cause.message : String(cause))
   } finally {
-    saving.value = false
+    finishSaving()
   }
 }
 
@@ -146,6 +173,7 @@ function setQuality(value: PetConfigV1['quality']): void {
 function setZMode(value: PetConfigV1['zMode']): void {
   config.zMode = value
   queuePatch({ zMode: value })
+  if (props.preview) return
   void import('@tauri-apps/api/core')
     .then(({ invoke }) => invoke('pet_set_z_mode', { mode: value }))
     .catch(() => undefined)
@@ -164,7 +192,7 @@ function setBubbleMax(value: number): void {
 function setPingField(key: string, value: unknown): void {
   ;(config.ping as unknown as Record<string, unknown>)[key] = value
   queuePatch({ ping: { [key]: value } })
-  if (key === 'hotkey') {
+  if (key === 'hotkey' && !props.preview) {
     void import('@tauri-apps/api/core')
       .then(({ invoke }) => invoke('pet_hotkey_set', { accelerator: value }))
       .catch(() => undefined)
@@ -202,6 +230,12 @@ function resetPrompt(sector: PingSectorConfig): void {
 let petPending: Record<string, Record<string, unknown>> = {}
 let petTimer = 0
 function queuePetField(id: string, field: string, value: unknown): void {
+  if (props.preview) {
+    const record = config.pets.find(item => item.id === id)
+    if (record) Object.assign(record, { [field]: value })
+    return
+  }
+  revision += 1
   petPending[id] = { ...(petPending[id] || {}), [field]: value }
   if (petTimer) window.clearTimeout(petTimer)
   petTimer = window.setTimeout(() => { void flushPets() }, 300)
@@ -211,25 +245,25 @@ async function flushPets(): Promise<void> {
   const pendingPets = petPending
   petPending = {}
   if (!Object.keys(pendingPets).length) return
-  saving.value = true
+  const at = revision
+  beginSaving()
   try {
-    const next = await updatePetConfig(latest => ({
+    const next = await enqueueEditorWrite(() => updatePetConfig(latest => ({
       pets: latest.pets.map(record => pendingPets[record.id] ? { ...record, ...pendingPets[record.id] } : record),
-    }))
-    config.pets = next.pets
-    saved.value = true
-    window.setTimeout(() => { saved.value = false }, 1600)
+    })))
+    if (!departed && revision === at) config.pets = next.pets
+    markSaved(at)
   } catch (cause) {
     report(cause instanceof Error ? cause.message : String(cause))
   } finally {
-    saving.value = false
+    finishSaving()
   }
 }
 
 let unlisten: (() => void) | null = null
 onMounted(() => {
   void load()
-  if (!available) return
+  if (!available || props.preview) return
   void import('@tauri-apps/api/event').then(({ listen }) => {
     void listen('pet://config-changed', () => {
       // 自己刚写入的广播不重载，避免覆盖正在编辑的草稿。
@@ -240,9 +274,15 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  departed = true
   if (saveTimer) window.clearTimeout(saveTimer)
   if (petTimer) window.clearTimeout(petTimer)
   unlisten?.()
+  // Draining only unsent changes avoids a second write for an in-flight timer.
+  if (!props.preview) {
+    void flush()
+    void flushPets()
+  }
 })
 </script>
 
@@ -264,9 +304,10 @@ onBeforeUnmount(() => {
         <div class="subhead">
           <span class="muted subhead-title">总开关</span>
         </div>
+        <!-- 说明：(桌宠设置保留即时与防抖保存时机，共用原生复选框配方) -->
         <label class="pet-settings-row">
           <span>启用桌宠</span>
-          <input type="checkbox" :checked="config.enabled" @change="setEnabled(($event.target as HTMLInputElement).checked)">
+          <input class="sunday-checkbox" type="checkbox" :checked="config.enabled" @change="setEnabled(($event.target as HTMLInputElement).checked)">
         </label>
         <p class="pet-settings-hint">关闭后会收起桌宠覆盖层；Ping 独立窗口不受影响。</p>
       </article>
@@ -277,20 +318,17 @@ onBeforeUnmount(() => {
         </div>
         <label class="pet-settings-row">
           <span>真实遮挡模式</span>
-          <select :value="config.zMode" @change="setZMode(($event.target as HTMLSelectElement).value as PetConfigV1['zMode'])">
-            <option v-for="option in zModeOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
+          <!-- 说明：(下拉菜单沿用共享控件，保留桌宠的保存和窗口操作) -->
+          <UiSelect :model-value="config.zMode" :options="[...zModeOptions]" aria-label="真实遮挡模式" :menu-min-width="180" @update:model-value="setZMode($event as PetConfigV1['zMode'])" />
         </label>
         <label class="pet-settings-row">
           <span>L3 视觉边缘识别</span>
-          <input type="checkbox" :checked="config.useL3" @change="setL3(($event.target as HTMLInputElement).checked)">
+          <input class="sunday-checkbox" type="checkbox" :checked="config.useL3" @change="setL3(($event.target as HTMLInputElement).checked)">
         </label>
         <p class="pet-settings-hint">默认关闭：不抓屏、不建视觉地形；需要时再打开。</p>
         <label class="pet-settings-row">
           <span>几何精度</span>
-          <select :value="config.quality" @change="setQuality(($event.target as HTMLSelectElement).value as PetConfigV1['quality'])">
-            <option v-for="option in qualityOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
+          <UiSelect :model-value="config.quality" :options="[...qualityOptions]" aria-label="几何精度" :menu-min-width="180" @update:model-value="setQuality($event as PetConfigV1['quality'])" />
         </label>
       </article>
 
@@ -302,7 +340,7 @@ onBeforeUnmount(() => {
         <div v-for="record in config.pets" :key="record.id" class="pet-settings-row pet-settings-row--pet">
           <span class="pet-settings-name">{{ record.name }}</span>
           <label class="pet-settings-inline">
-            <input type="checkbox" :checked="record.visible" @change="queuePetField(record.id, 'visible', ($event.target as HTMLInputElement).checked)">
+            <input class="sunday-checkbox" type="checkbox" :checked="record.visible" @change="queuePetField(record.id, 'visible', ($event.target as HTMLInputElement).checked)">
             显示
           </label>
           <label class="pet-settings-inline">
@@ -338,7 +376,7 @@ onBeforeUnmount(() => {
         </label>
         <label class="pet-settings-row">
           <span>「对话」自动附当前截图</span>
-          <input type="checkbox" :checked="config.ping.autoAttachScreenshot" @change="setPingField('autoAttachScreenshot', ($event.target as HTMLInputElement).checked)">
+          <input class="sunday-checkbox" type="checkbox" :checked="config.ping.autoAttachScreenshot" @change="setPingField('autoAttachScreenshot', ($event.target as HTMLInputElement).checked)">
         </label>
 
         <div class="pet-settings-sectors">
@@ -347,7 +385,7 @@ onBeforeUnmount(() => {
             <input class="pet-settings-sector-label" :value="sector.label" @change="setSector(index, 'label', ($event.target as HTMLInputElement).value)">
             <input type="color" :value="sector.color" @change="setSector(index, 'color', ($event.target as HTMLInputElement).value)">
             <label class="pet-settings-inline">
-              <input type="checkbox" :checked="sector.enabled" @change="setSector(index, 'enabled', ($event.target as HTMLInputElement).checked)">
+              <input class="sunday-checkbox" type="checkbox" :checked="sector.enabled" @change="setSector(index, 'enabled', ($event.target as HTMLInputElement).checked)">
               启用
             </label>
             <button type="button" class="pet-settings-danger" @click="removeSector(index)">删除</button>
@@ -375,9 +413,7 @@ onBeforeUnmount(() => {
         </div>
         <label v-for="row in bubbleRows" :key="row.key" class="pet-settings-row">
           <span>{{ row.label }}</span>
-          <select :value="config.bubbles[row.key]" @change="setBubble(row.key, ($event.target as HTMLSelectElement).value)">
-            <option v-for="option in bubbleOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
+          <UiSelect :model-value="config.bubbles[row.key]" :options="[...bubbleOptions]" :aria-label="row.label" :menu-min-width="180" @update:model-value="setBubble(row.key, $event)" />
         </label>
         <label class="pet-settings-row">
           <span>最多同时展开</span>
@@ -401,20 +437,20 @@ onBeforeUnmount(() => {
 }
 .pet-settings-hint {
   margin: 0;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
   font-size: 12px;
   line-height: 1.55;
 }
 .pet-settings-state {
   margin-left: 8px;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
 }
 .pet-settings-state--ok {
-  color: var(--success, #4f9d69);
+  color: var(--green);
 }
 .pet-settings-error {
   margin: 0;
-  color: var(--danger, #c0392b);
+  color: var(--red);
   font-size: 12px;
 }
 .pet-settings-row {
@@ -439,16 +475,24 @@ onBeforeUnmount(() => {
   gap: 6px;
   font-size: 12px;
 }
-.pet-settings-row select,
 .pet-settings-row input[type='text'],
 .pet-settings-row input[type='number'] {
   min-width: 180px;
   padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--control);
-  color: var(--control-text);
 }
+/* 说明：(桌宠设置文字输入跟随输入区主题，浅暗主题均使用同一配方)。 */
+.pet-settings-row input[type='text'],
+.pet-settings-row input[type='number'],
+.pet-settings-sector input[type='text'],
+.pet-settings-sector input:not([type]),
+.pet-settings-sector-prompt {
+  border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
+  color: var(--theme-composer-text);
+  caret-color: var(--theme-composer-text);
+}
+.pet-settings-row :deep(.ui-select) { width: 180px; flex: 0 0 180px; }
 .pet-settings-row--pet input[type='number'] {
   min-width: 72px;
   width: 72px;
@@ -465,16 +509,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--theme-main-border);
+  border-radius: var(--radius-sm);
 }
 .pet-settings-sector input[type='text'],
 .pet-settings-sector input:not([type]) {
   padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--control);
-  color: var(--control-text);
 }
 .pet-settings-sector-icon {
   width: 36px;
@@ -487,14 +527,10 @@ onBeforeUnmount(() => {
   flex: 1 0 100%;
   min-height: 44px;
   padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--control);
-  color: var(--control-text);
   font: inherit;
 }
 .pet-settings-danger {
-  color: var(--danger, #c0392b);
+  color: var(--red);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -502,7 +538,7 @@ onBeforeUnmount(() => {
 .pet-settings-reset {
   background: transparent;
   border: none;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
   cursor: pointer;
   font-size: 11px;
 }

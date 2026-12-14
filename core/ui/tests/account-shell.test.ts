@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import AccountShell from '../src/components/AccountShell.vue'
 
 /**
- * user:“页面里头的账号，什么该删的删，适配新体系”+
+ * 说明：
  * 账号页现在是远程连接页：只有一块「设备连接」面板，出票据或扫码。
  * 旧的登录、账号、设备列表、配对码、方案传输都不该再出现。
  */

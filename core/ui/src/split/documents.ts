@@ -1,6 +1,6 @@
 import { computed, effectScope, getCurrentScope, onScopeDispose, reactive, watch, type ComputedRef, type EffectScope } from 'vue'
 import { splitNative } from './native'
-// user:“审查分屏代码，并优化”+(草稿按一次编辑节奏合并写入，长文件连续输入时不再每个按键同步写本机存储)。
+// 说明：(草稿按一次编辑节奏合并写入，长文件连续输入时不再每个按键同步写本机存储)。
 const DRAFT_WRITE_DELAY = 300
 export interface SplitDocumentState { root: string; path: string; content: string; baseline: string; loaded: boolean; loading: boolean; saving: boolean; error: string; recovered: boolean }
 export interface SplitDocumentHandle { doc: SplitDocumentState; dirty: ComputedRef<boolean>; load: () => Promise<void>; save: (path?: string) => Promise<boolean>; flushDraft: () => void; release: () => void }
@@ -14,9 +14,9 @@ export function createSplitDocuments() {
   const detachFlush = () => { if (flushBound && typeof window !== 'undefined') { window.removeEventListener('pagehide', flushPending); flushBound = false } }
   const dispose = () => { flushPending(); scope.stop(); detachFlush() }
   if (getCurrentScope()) onScopeDispose(dispose)
-  // user:“审查分屏代码，并优化”+(最后一个编辑器标签关闭后释放整篇文件内容和它的监听，长会话不再无限累积内存)。
+  // 说明：(最后一个编辑器标签关闭后释放整篇文件内容和它的监听，长会话不再无限累积内存)。
   const documents = new Map<string, SplitDocumentView>()
-  // user:“路径无法访问：文件名、目录名或卷标语法不正确”+(先统一分隔符，再识别盘符、UNC 和 Windows 长路径，避免重复拼接项目目录)。
+  // 说明：(先统一分隔符，再识别盘符、UNC 和 Windows 长路径，避免重复拼接项目目录)。
   const absolute = (root: string, path: string) => {
     const value = path.replace(/\\/g, '/')
     return !value || /^[A-Za-z]:\/|^\//.test(value) ? value : `${root.replace(/\\/g, '/').replace(/\/$/, '')}/${value}`
@@ -59,7 +59,7 @@ export function createSplitDocuments() {
     }
     watch(() => [doc.content, doc.baseline], scheduleDraft)
     async function load() {
-      // user:“修”+(重新打开时刷新已保存文件；共享的未保存草稿不被磁盘内容覆盖)。
+      // 说明：(重新打开时刷新已保存文件；共享的未保存草稿不被磁盘内容覆盖)。
       if (doc.loading || doc.saving || (doc.loaded && dirty.value)) return
       doc.loading = true; doc.loaded = false; doc.error = ''
       try {
@@ -76,7 +76,7 @@ export function createSplitDocuments() {
       if (!doc.root) { doc.error = '此编辑器尚未绑定项目，请先选择项目并在该项目中打开编辑器；当前草稿已保留'; return false }
       if (!doc.loaded) { doc.error = '文件尚未读取完成，不能覆盖保存'; return false }
       path = absolute(doc.root, path)
-      // user:“审查分屏代码，并优化”+(另存为不能接管另一个已打开标签的文件：否则两份内容共用一个草稿键，互相覆盖)。
+      // 说明：(另存为不能接管另一个已打开标签的文件：否则两份内容共用一个草稿键，互相覆盖)。
       const collision = documents.get(identity(root, path, id))
       if (collision && collision !== self()) { doc.error = '这个文件已在另一个标签中打开，请先关闭那个标签再另存为；当前内容已保留'; return false }
       doc.saving = true; doc.error = ''
@@ -84,7 +84,7 @@ export function createSplitDocuments() {
       try {
         await splitNative('split_file_write', { root: doc.root, path, content, original: path === doc.path && doc.path ? doc.baseline : null })
         const previousKey = key
-        // user:“修”+(另存为成功后移除旧路径映射，重新打开原文件必须独立读取)。
+        // 说明：(另存为成功后移除旧路径映射，重新打开原文件必须独立读取)。
         const previousIdentity = identity(root, doc.path, id)
         if (documents.get(previousIdentity) === self()) documents.delete(previousIdentity)
         doc.path = path; doc.baseline = content; doc.recovered = false

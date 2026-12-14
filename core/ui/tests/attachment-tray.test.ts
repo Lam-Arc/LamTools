@@ -87,12 +87,71 @@ describe('AttachmentTray', () => {
     const wrapper = mountChatThread({ props: { messages } });
 
     expect(wrapper.text()).toContain('看附件');
-    // user:“气泡下方不要用行，用小图标可以吗”+(附件以图标引用渲染，文件名在可访问名称与 tooltip 里)
+    // 说明：(附件以图标引用渲染，文件名在可访问名称与 tooltip 里)
     const attachmentButton = wrapper.get('.reference-items .reference-item');
     expect(attachmentButton.attributes('aria-label')).toContain('note.md');
     expect(attachmentButton.attributes('title')).toContain('note.md');
     expect(wrapper.get('.reference-items').classes()).toContain('reference-items--icons');
   });
+
+  it('keeps upload order while stacking consecutive small files between media cards', () => {
+    // 说明：(媒体各占一列；连续小附件每 3 个叠一列，
+    // 第 4 个另起一列但仍夹在原来的图片和视频之间)。
+    const doc = (id: string): CoreAttachment => ({
+      id, filename: `${id}.txt`, label: `${id}.txt`, mime_type: 'text/plain', size: 10,
+      preview_type: 'text', status: 'uploaded',
+    })
+    const media = (id: string, kind: 'image' | 'video'): CoreAttachment => ({
+      id, filename: `${id}.${kind === 'image' ? 'png' : 'mp4'}`, label: `${id}.${kind === 'image' ? 'png' : 'mp4'}`,
+      mime_type: kind === 'image' ? 'image/png' : 'video/mp4', size: 10,
+      preview_type: kind, status: 'uploaded',
+    })
+    const wrapper = mountAttachmentTray({
+      props: {
+        attachments: [
+          media('img', 'image'),
+          doc('a'), doc('b'), doc('c'), doc('d'),
+          media('vid1', 'video'),
+          doc('e'),
+          media('vid2', 'video'),
+        ],
+      },
+    })
+    const columns = wrapper.findAll('.attachment-column')
+    expect(columns.map(column => column.classes().find(name => name.startsWith('attachment-column--')))).toEqual([
+      'attachment-column--media',
+      'attachment-column--stack',
+      'attachment-column--stack',
+      'attachment-column--media',
+      'attachment-column--stack',
+      'attachment-column--media',
+    ])
+    expect(columns.map(column => column.findAll('.attachment-entry').length)).toEqual([1, 3, 1, 1, 1, 1])
+    // 第 4 个附件没有被排到视频后面。
+    expect(columns[2]!.text()).toContain('d.txt')
+  });
+
+  it('lets a lone pill keep its natural height until a media card shares the tray', () => {
+    // 说明：
+    // (没有媒体时不撑高；有媒体时胶囊列才与媒体卡同高并居中)。
+    const pillOnly = mountAttachmentTray({ props: { attachments: [uploaded] } })
+    expect(pillOnly.find('.attachment-tray').classes()).not.toContain('attachment-tray--with-media')
+    expect(pillOnly.findAll('.attachment-column--stack')).toHaveLength(1)
+
+    const withMedia = mountAttachmentTray({
+      props: {
+        attachments: [{
+          ...uploaded,
+          id: 'image-1',
+          filename: 'preview.png',
+          label: 'preview.png',
+          mime_type: 'image/png',
+          preview_type: 'image',
+        }, uploaded],
+      },
+    })
+    expect(withMedia.find('.attachment-tray').classes()).toContain('attachment-tray--with-media')
+  })
 
   it('renders image attachments as thumbnail-only cards', async () => {
     const transport = createFakeTransport({
@@ -114,10 +173,12 @@ describe('AttachmentTray', () => {
       },
     });
 
-    expect(wrapper.find('.attachment-card--image').exists()).toBe(true);
-    expect(wrapper.find('.attachment-copy').exists()).toBe(false);
+    // 说明：(媒体条目直接铺大缩略图，不再显示文字胶囊)。
+    expect(wrapper.find('.attachment-entry--media').exists()).toBe(true);
+    expect(wrapper.find('.attachment-pill').exists()).toBe(false);
+    expect(wrapper.find('.attachment-preview--media').exists()).toBe(true);
     await flushPromises();
-    await vi.waitFor(() => expect(wrapper.find('.attachment-thumbnail').exists()).toBe(true));
-    expect(wrapper.get('.attachment-thumbnail').attributes('src')).toMatch(/^data:image\/png;base64,/);
+    await vi.waitFor(() => expect(wrapper.find('img.attachment-media').exists()).toBe(true));
+    expect(wrapper.get('img.attachment-media').attributes('src')).toMatch(/^data:image\/png;base64,/);
   });
 });

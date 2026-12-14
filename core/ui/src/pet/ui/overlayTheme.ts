@@ -1,7 +1,7 @@
 /**
  * 覆盖层主题：与主界面同一份偏好、同一套主题变量。
  *
- * user:“把样式也对齐，这是第一步”
+ * 说明：
  * +(桌宠覆盖层是独立文档，之前只有一组静态 --pet-glass，不跟主界面主题走。
  *   这里复用 useCoreUiPreferences（与主界面同一个 localStorage 键）、
  *   themeToCSSVars（与 WorkspaceShell 同一个变量生成器）和

@@ -1,6 +1,7 @@
-// user:“可交互式网络工具界面，不需要太专业”+(常用操作直接可用，专业参数收起，真实状态以图表和列表呈现)。
+// 说明：(常用操作直接可用，专业参数收起，真实状态以图表和列表呈现)。
 import { afterEach, expect, it, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
+import UiSelect from "../src/components/UiSelect.vue";
 import NetworkApp from "../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue";
 import QuickPanel from "../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/QuickPanel.vue";
 import { networkStore } from "../../src/lamtools_core/plugins/bundled/network-exploration/ui/store.mjs";
@@ -37,6 +38,15 @@ const state = () => ({
   transactions: [],
   automations: [],
 });
+// 说明：(测试统一从这里进设置，不再假设左栏有代理页)。
+async function openSettings(view, section) {
+  await view.get("[data-settings]").trigger("click");
+  await flushPromises();
+  if (section) {
+    await view.get(`[data-settings-section="${section}"]`).trigger("click");
+    await flushPromises();
+  }
+}
 async function setup(overrides = {}) {
   const snapshot = { ...state(), ...overrides };
   const rpc = vi.fn(async (method) => {
@@ -104,54 +114,55 @@ async function setup(overrides = {}) {
   await flushPromises();
   return { view, rpc };
 }
-it("renders one stat bar and three quick action blocks without raw state", async () => {
-  // user:“首页重做，放三个块和一个 bar，bar 写数值，三个块分别是加速代理下载的快捷操作”+(首页只保留数值条和三个快捷块)。
+it("puts download, acceleration and proxy on the overview as working stations", async () => {
+  // 说明：(三件事都在首屏，且都能直接操作)。
   const { view } = await setup();
-  expect(view.find("[data-stat-bar]").exists()).toBe(true);
   expect(
-    view
-      .findAll("[data-home-block]")
-      .map((block) => block.attributes("data-home-block")),
-  ).toEqual(["acceleration", "proxy", "transfer"]);
-  expect(view.text()).toContain("2.0 MB/s");
-  expect(view.text()).toContain("1.0 MB/s");
-  expect(view.text()).toContain("1 个任务");
+    view.findAll("[data-home-block]").map((row) => row.attributes("data-home-block")),
+  ).toEqual(["transfer", "acceleration", "proxy"]);
+  expect(view.find("[data-home-download]").exists()).toBe(true);
+  expect(view.find("[data-acceleration]").exists()).toBe(true);
+  expect(view.find("[data-home-proxy]").exists()).toBe(true);
+  expect(view.find("[data-network-strip]").exists()).toBe(true);
   expect(view.text()).not.toContain("45678");
   expect(view.find("textarea").exists()).toBe(false);
   expect(view.find("pre").exists()).toBe(false);
 });
-it("writes live numeric values into the home stat bar", async () => {
+it("writes live numeric values into the header", async () => {
+  // 说明：(顶栏只放会变的上传/下载与线路延迟)。
   const { view } = await setup();
   await flushPromises();
-  expect(view.get("[data-stat='download']").text()).toContain("2.0 MB/s");
-  expect(view.get("[data-stat='upload']").text()).toContain("1.0 MB/s");
-  expect(view.get("[data-stat='total']").text()).toContain("14.3 MB");
-  expect(view.get("[data-stat='delay']").text()).toContain("26 ms");
+  const live = view.get(".nx2-top-live").text();
+  expect(live).toContain("2.0 MB/s");
+  expect(live).toContain("1.0 MB/s");
+  expect(live).toContain("26 ms");
 });
-it("keeps exactly home, acceleration, proxy, and downloads in the left navigation", async () => {
-  // user:“左侧分为 4 个：首页、加速、代理和下载”+(只保留这四个入口)。
+it("keeps exactly overview, downloads, interconnect, and diagnostics in the left navigation", async () => {
+  // 说明：(四个平级入口，设置单独一个入口)。
   const { view } = await setup();
   expect(
     view.findAll("[data-page]").map((button) => button.attributes("data-page")),
-  ).toEqual(["home", "overview", "proxy", "transfer"]);
-  expect(view.text()).toContain("首页");
-  expect(view.text()).toContain("加速");
-  expect(view.text()).toContain("代理");
-  expect(view.text()).toContain("下载");
+  ).toEqual(["overview", "transfer", "devices", "diagnose"]);
+  expect(view.text()).toContain("概览");
+  expect(view.text()).toContain("互联");
+  expect(view.text()).toContain("诊断");
+  expect(view.find("[data-settings]").exists()).toBe(true);
 });
-it("navigates from the home block links", async () => {
+it("navigates from the overview shortcuts", async () => {
   const { view } = await setup();
-  await view.get('[data-home-open="proxy"]').trigger("click");
+  await view.get('[data-home-open="devices"]').trigger("click");
   await flushPromises();
-  expect(view.get('[data-page="proxy"]').attributes("aria-current")).toBe(
-    "page",
-  );
+  expect(view.get('[data-page="devices"]').attributes("aria-current")).toBe("page");
+  await view.get('[data-page="overview"]').trigger("click");
+  await flushPromises();
+  await view.get('[data-home-open="transfer"]').trigger("click");
+  await flushPromises();
+  expect(view.get('[data-page="transfer"]').attributes("aria-current")).toBe("page");
 });
 it("saves a subscription while connected by reconnecting automatically", async () => {
-  // user:“添加不了订阅”“把操作傻瓜化”+(保存时自动断开并重连，不要求用户先手动关闭代理)。
+  // 说明：“把操作傻瓜化”+(保存时自动断开并重连，不要求用户先手动关闭代理)。
   const { view, rpc } = await setup();
-  await view.get('[data-page="proxy"]').trigger("click");
-  await flushPromises();
+  await openSettings(view, "proxy");
   const add = view
     .findAll("button")
     .find((button) => button.text().includes("更新订阅"));
@@ -163,27 +174,26 @@ it("saves a subscription while connected by reconnecting automatically", async (
   await view.get("[data-profile-import] form").trigger("submit");
   await flushPromises();
   const methods = rpc.mock.calls.map(([method]) => method);
-  expect(methods).toContain("network-exploration.proxy.stop");
-  expect(rpc).toHaveBeenCalledWith("network-exploration.proxy.config", {
+  expect(methods).toContain("easynet.proxy.stop");
+  expect(rpc).toHaveBeenCalledWith("easynet.proxy.config", {
     subscription: "https://example.com/sub",
   });
-  expect(methods).toContain("network-exploration.proxy.start");
+  expect(methods).toContain("easynet.proxy.start");
   expect(view.text()).toContain("订阅已更新，线路已重新连接");
 });
 it("selects real nodes from a list without asking the user for group names", async () => {
   const { view, rpc } = await setup();
-  await view.get('[data-page="proxy"]').trigger("click");
-  await flushPromises();
+  await openSettings(view, "proxy");
   await view.get('[data-node="Singapore"]').trigger("click");
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.proxy.select", {
+  expect(rpc).toHaveBeenCalledWith("easynet.proxy.select", {
     group: "Auto",
     name: "Singapore",
   });
   expect(view.find('input[name="group"]').exists()).toBe(false);
 });
 it("measures a line group and switches to the fastest reachable node", async () => {
-  // user:“继续进行网络工具插件的开发”+(线路页一键测速并选择最快可达线路，不要求用户逐条点刷新)。
+  // 说明：(线路页一键测速并选择最快可达线路，不要求用户逐条点刷新)。
   const { view, rpc } = await setup();
   const original = rpc.getMockImplementation();
   rpc.mockImplementation(async (method, params) =>
@@ -201,11 +211,10 @@ it("measures a line group and switches to the fastest reachable node", async () 
         }
       : original(method, params),
   );
-  await view.get('[data-page="proxy"]').trigger("click");
-  await flushPromises();
+  await openSettings(view, "proxy");
   await view.get("[data-optimize]").trigger("click");
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.proxy.optimize", {
+  expect(rpc).toHaveBeenCalledWith("easynet.proxy.optimize", {
     group: "Auto",
   });
   expect(view.text()).toContain("已自动选择 Tokyo");
@@ -228,8 +237,7 @@ it("keeps the current line when no measured node is reachable", async () => {
         }
       : original(method, params),
   );
-  await view.get('[data-page="proxy"]').trigger("click");
-  await flushPromises();
+  await openSettings(view, "proxy");
   await view.get("[data-optimize]").trigger("click");
   await flushPromises();
   expect(view.text()).toContain("没有可用线路，已保留当前选择");
@@ -238,17 +246,19 @@ it("keeps the current line when no measured node is reachable", async () => {
   ).toHaveLength(0);
 });
 it("starts a download with the chosen parallel count and speed limit", async () => {
-  // user:“旁边就是配置项，比如并行数量、下载限速”+(开始下载时一并提交，不需要二次设置)。
+  // 说明：(开始下载时一并提交，不需要二次设置)。
   const { view, rpc } = await setup();
   await view.get('[data-page="transfer"]').trigger("click");
   await flushPromises();
   await view.get('input[name="url"]').setValue("https://example.com/file.zip");
-  await view.get('select[aria-label="并行数量"]').setValue("4");
-  await view.get('select[aria-label="下载限速"]').setValue("5242880");
+  await view.get(".nx2-advanced-toggle").trigger("click");
+  await flushPromises();
+  view.get("[data-transfer-connections]").getComponent(UiSelect).vm.$emit("update:modelValue", "4");
+  view.get("[data-transfer-speed]").getComponent(UiSelect).vm.$emit("update:modelValue", "5242880");
   await view.get(".nx-download-composer").trigger("submit");
   await flushPromises();
   expect(rpc).toHaveBeenCalledWith(
-    "network-exploration.transfer.add",
+    "easynet.transfer.add",
     expect.objectContaining({
       url: "https://example.com/file.zip",
       connections: 4,
@@ -257,7 +267,7 @@ it("starts a download with the chosen parallel count and speed limit", async () 
   );
 });
 it("accepts a link dropped into the download box", async () => {
-  // user:“通过一个链接或者拖拽放进来之后，点‘开始下载’”+(拖入链接直接填入，不要求先点新建)。
+  // 说明：(拖入链接直接填入，不要求先点新建)。
   const { view } = await setup();
   await view.get('[data-page="transfer"]').trigger("click");
   await flushPromises();
@@ -278,7 +288,7 @@ it("pauses a download directly from its row", async () => {
   await flushPromises();
   await view.get('[data-task-action="pause"]').trigger("click");
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.transfer.action", {
+  expect(rpc).toHaveBeenCalledWith("easynet.transfer.action", {
     gid: "abc",
     action: "pause",
   });
@@ -286,36 +296,33 @@ it("pauses a download directly from its row", async () => {
 });
 it("turns a web address into a readable diagnostic result", async () => {
   const { view, rpc } = await setup();
-  await view.get('[data-page="overview"]').trigger("click");
+  await view.get('[data-page="diagnose"]').trigger("click");
   await flushPromises();
-  await view
-    .get('input[aria-label="要检查的网站"]')
-    .setValue("https://github.com/");
-  await view.get(".nx-site-check form").trigger("submit");
+  await view.get('input[name="target"]').setValue("https://github.com/");
+  await view.get("[data-diagnose-form]").trigger("submit");
   await flushPromises();
   expect(rpc).toHaveBeenCalledWith(
-    "network-exploration.diagnose",
+    "easynet.diagnose",
     expect.objectContaining({ target: "github.com" }),
   );
   expect(view.text()).toContain("检查通过");
   expect(view.find("pre").exists()).toBe(false);
 });
 it("only enables the proxy switch after a subscription is saved", async () => {
-  // user:“代理的功能挺简单的”+(没有订阅时不给一个点了必然失败的开关)。
+  // 说明：(没有订阅时不给一个点了必然失败的开关)。
   const { view } = await setup({
     proxy: { running: false, config_saved: false },
   });
-  await view.get('[data-page="proxy"]').trigger("click");
-  await flushPromises();
-  expect(view.get("[data-proxy-switch]").attributes("disabled")).toBeDefined();
+  await openSettings(view, "proxy");
+  expect(view.get("[data-proxy-switch] input[role=switch]").attributes("disabled")).toBeDefined();
 });
 it("toggles the proxy directly from the home block", async () => {
-  // user:“三个块分别是加速代理下载的快捷操作”+(代理块直接开关连接，不要求先跳到代理页)。
+  // 说明：(代理块直接开关连接，不要求先跳到代理页)。
   const { view, rpc } = await setup();
-  await view.get("[data-home-proxy]").trigger("click");
+  await view.get('[data-home-proxy] input').setValue(false);
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.proxy.stop", {});
-  expect(view.get('[data-page="home"]').attributes("aria-current")).toBe(
+  expect(rpc).toHaveBeenCalledWith("easynet.proxy.stop", {});
+  expect(view.get('[data-page="overview"]').attributes("aria-current")).toBe(
     "page",
   );
 });
@@ -323,17 +330,19 @@ it("sends a home proxy block without a subscription to the proxy page", async ()
   const { view, rpc } = await setup({
     proxy: { running: false, config_saved: false },
   });
-  await view.get("[data-home-proxy]").trigger("click");
+  // 没订阅时不给按不动的开关，入口就是那个「添加订阅」按钮本身。
+  await view.get('[data-home-block="proxy"] [data-home-proxy]').trigger("click");
   await flushPromises();
-  expect(view.get('[data-page="proxy"]').attributes("aria-current")).toBe(
-    "page",
-  );
+  expect(view.find("[data-settings-page]").exists()).toBe(true);
+  expect(
+    view.get('[data-settings-section="proxy"]').attributes("aria-current"),
+  ).toBe("page");
   expect(rpc.mock.calls.map(([method]) => method)).not.toContain(
-    "network-exploration.proxy.start",
+    "easynet.proxy.start",
   );
 });
 it("starts a download from the home block with a filename derived from the link", async () => {
-  // user:“三个块分别是加速代理下载的快捷操作”+(下载块粘贴链接即可开始，不要求先打开下载页)。
+  // 说明：(下载块粘贴链接即可开始，不要求先打开下载页)。
   const { view, rpc } = await setup();
   await view
     .get("[data-home-download] input")
@@ -341,7 +350,7 @@ it("starts a download from the home block with a filename derived from the link"
   await view.get("[data-home-download]").trigger("submit");
   await flushPromises();
   expect(rpc).toHaveBeenCalledWith(
-    "network-exploration.transfer.add",
+    "easynet.transfer.add",
     expect.objectContaining({
       url: "https://example.com/files/My%20Mod.zip?download=1",
     }),
@@ -349,87 +358,84 @@ it("starts a download from the home block with a filename derived from the link"
   expect(view.get("[data-home-download] input").element.value).toBe("");
 });
 it("starts local acceleration from the home page without a subscription", async () => {
-  // user:“就像是用 watt toolkit 一样，点一下‘一键加速’”“本机加速的意思就是本机加速选线路的事儿，去代理里面”+(首页一键加速只启动本机加速器，不要求订阅，也不跳走)。
+  // 说明：“本机加速的意思就是本机加速选线路的事儿，去代理里面”+(首页一键加速只启动本机加速器，不要求订阅，也不跳走)。
   const { view, rpc } = await setup({
     proxy: { running: false, config_saved: false },
   });
-  await view.get("[data-acceleration]").trigger("click");
+  await view.get("[data-acceleration] input").setValue(true);
   await flushPromises();
-  expect(view.get('[data-page="home"]').attributes("aria-current")).toBe(
+  expect(view.get('[data-page="overview"]').attributes("aria-current")).toBe(
     "page",
   );
-  expect(rpc).toHaveBeenCalledWith("network-exploration.accelerator.start", {});
-  expect(rpc).toHaveBeenCalledWith("network-exploration.system.apply", {
+  expect(rpc).toHaveBeenCalledWith("easynet.accelerator.start", {});
+  expect(rpc).toHaveBeenCalledWith("easynet.system.apply", {
     kind: "proxy",
     server: "127.0.0.1:49152",
   });
   expect(rpc.mock.calls.map(([method]) => method)).not.toContain(
-    "network-exploration.proxy.start",
+    "easynet.proxy.start",
   );
 });
 it("prepares the line fallback when acceleration starts with a subscription", async () => {
-  // user:“加速和代理要不要改成智能进行”+(有订阅时自动拉起线路内核做兜底，但不改系统代理)。
+  // 说明：(有订阅时自动拉起线路内核做兜底，但不改系统代理)。
   const { view, rpc } = await setup({
     proxy: { running: false, config_saved: true },
   });
-  await view.get("[data-acceleration]").trigger("click");
+  await view.get("[data-acceleration] input").setValue(true);
   await flushPromises();
   const methods = rpc.mock.calls.map(([method]) => method);
-  expect(methods).toContain("network-exploration.proxy.start");
-  expect(methods.indexOf("network-exploration.proxy.start")).toBeLessThan(
-    methods.indexOf("network-exploration.accelerator.start"),
+  expect(methods).toContain("easynet.proxy.start");
+  expect(methods.indexOf("easynet.proxy.start")).toBeLessThan(
+    methods.indexOf("easynet.accelerator.start"),
   );
-  expect(rpc).toHaveBeenCalledWith("network-exploration.system.apply", {
+  expect(rpc).toHaveBeenCalledWith("easynet.system.apply", {
     kind: "proxy",
     server: "127.0.0.1:49152",
   });
 });
 it("runs local acceleration from the acceleration page without a subscription", async () => {
-  // user:“本机加速层 你学习一下呗…它该抄就抄”+(加速页只做本机加速，不需要订阅，也没有线路模式切换)。
+  // 说明：(加速页只做本机加速，不需要订阅，也没有线路模式切换)。
   const { view, rpc } = await setup({
     proxy: { running: false, config_saved: false },
   });
-  await view.get('[data-page="overview"]').trigger("click");
-  await flushPromises();
+  await openSettings(view, "acceleration");
   expect(view.find("[data-acceleration-mode]").exists()).toBe(false);
   expect(view.find("[data-line-select]").exists()).toBe(false);
-  await view.get("[data-acceleration]").trigger("click");
+  await view.get('[data-acceleration] input').setValue(true);
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.accelerator.start", {});
-  expect(rpc).toHaveBeenCalledWith("network-exploration.system.apply", {
+  expect(rpc).toHaveBeenCalledWith("easynet.accelerator.start", {});
+  expect(rpc).toHaveBeenCalledWith("easynet.system.apply", {
     kind: "proxy",
     server: "127.0.0.1:49152",
   });
 });
 it("keeps line switching on the proxy page instead of the acceleration page", async () => {
-  // user:“加速页里头不用分什么线路加速，本机加速的意思就是本机加速选线路的事儿，去代理里面”+(加速页不再选线路，线路选择只在代理页)。
+  // 说明：(加速页不再选线路，线路选择只在代理页)。
   const { view, rpc } = await setup();
-  expect(view.get('[data-page="home"]').attributes("aria-current")).toBe(
+  expect(view.get('[data-page="overview"]').attributes("aria-current")).toBe(
     "page",
   );
-  expect(view.text()).toContain("一键加速");
-  await view.get("[data-acceleration]").trigger("click");
+  expect(view.find("[data-acceleration]").exists()).toBe(true);
+  await view.get("[data-acceleration] input").setValue(true);
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.system.apply", {
+  expect(rpc).toHaveBeenCalledWith("easynet.system.apply", {
     kind: "proxy",
     server: "127.0.0.1:49152",
   });
-  await view.get('[data-page="overview"]').trigger("click");
-  await flushPromises();
+  await openSettings(view, "acceleration");
   expect(view.text()).toContain("去代理页管理");
   expect(view.find("[data-node]").exists()).toBe(false);
   expect(view.find("[data-line-select]").exists()).toBe(false);
-  await view.get('[data-page="proxy"]').trigger("click");
-  await flushPromises();
+  await openSettings(view, "proxy");
   await view.get('[data-node="Singapore"]').trigger("click");
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.proxy.select", {
+  expect(rpc).toHaveBeenCalledWith("easynet.proxy.select", {
     group: "Auto",
     name: "Singapore",
   });
 });
 it("formats the real proxy uptime for the home page", () => {
-  // user:“样式示例：不必照抄，只是方向”+(连接时长来自控制器启动时刻，不是伪造的计时)。
+  // 说明：(连接时长来自控制器启动时刻，不是伪造的计时)。
   const now = Date.parse("2026-10-25T12:00:00Z");
   expect(uptime("2026-10-25T10:58:59Z", now)).toBe("01:01:01");
   expect(uptime("", now)).toBe("");
@@ -460,21 +466,19 @@ it("does not claim acceleration is on when the user cancels the system change", 
       ? { cancelled: true }
       : original(method, params),
   );
-  await view.get("[data-acceleration]").trigger("click");
+  await view.get("[data-acceleration] input").setValue(true);
   await flushPromises();
-  expect(view.get("[data-acceleration]").attributes("aria-pressed")).toBe(
-    "false",
-  );
+  expect(view.get("[data-acceleration] input").element.checked).toBe(false);
   expect(view.text()).toContain("已取消操作");
 });
 it("opens the page requested by a quick pill", async () => {
-  // user:“右侧栏…三行 3 个胶囊…易交互”+(侧栏胶囊可以直接落到下载页，不用先开首页再点导航)。
-  sessionStorage.setItem("network-exploration:page", "transfer");
+  // 说明：(侧栏胶囊可以直接落到下载页，不用先开首页再点导航)。
+  sessionStorage.setItem("easynet:page", "transfer");
   const { view } = await setup();
   expect(view.get('[data-page="transfer"]').attributes("aria-current")).toBe(
     "page",
   );
-  expect(sessionStorage.getItem("network-exploration:page")).toBeNull();
+  expect(sessionStorage.getItem("easynet:page")).toBeNull();
 });
 it("renders three quick pills with direct actions", async () => {
   const rpc = vi.fn(async (method) => {
@@ -514,26 +518,26 @@ it("renders three quick pills with direct actions", async () => {
   ).toEqual(["acceleration", "proxy", "download"]);
   await view.get('[data-quick-action="acceleration"]').trigger("click");
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.system.apply", {
+  expect(rpc).toHaveBeenCalledWith("easynet.system.apply", {
     kind: "proxy",
     server: "127.0.0.1:49152",
   });
-  await view.get('[data-quick="proxy"] select').setValue("Singapore");
+  view.get("[data-network-quick-node]").getComponent(UiSelect).vm.$emit("update:modelValue", "Singapore");
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.proxy.select", {
+  expect(rpc).toHaveBeenCalledWith("easynet.proxy.select", {
     group: "Auto",
     name: "Singapore",
   });
   await view.get('[data-quick-action="proxy"]').trigger("click");
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.proxy.stop", {});
+  expect(rpc).toHaveBeenCalledWith("easynet.proxy.stop", {});
   await view
     .get('[data-quick="download"] input')
     .setValue("https://example.com/file.zip");
   await view.get('[data-quick="download"] form').trigger("submit");
   await flushPromises();
   expect(rpc).toHaveBeenCalledWith(
-    "network-exploration.transfer.add",
+    "easynet.transfer.add",
     expect.objectContaining({
       url: "https://example.com/file.zip",
     }),
@@ -562,7 +566,7 @@ it("opens the proxy page when the quick proxy has no subscription", async () => 
   window.addEventListener("sunday:open-plugin-page", opened);
   await view.get('[data-quick-action="proxy"]').trigger("click");
   expect(opened).toHaveBeenCalled();
-  expect(sessionStorage.getItem("network-exploration:page")).toBe("proxy");
+  expect(sessionStorage.getItem("easynet:page")).toBe("proxy");
   window.removeEventListener("sunday:open-plugin-page", opened);
 });
 it("stops quick-panel polling when the window becomes hidden", async () => {
@@ -597,7 +601,7 @@ it("stops quick-panel polling when the window becomes hidden", async () => {
   ).toBe(before);
 });
 
-// user:“修”+(恢复系统代理失败时保留加速服务，避免把电脑留在无效代理端口)。
+// 说明：(恢复系统代理失败时保留加速服务，避免把电脑留在无效代理端口)。
 it("keeps acceleration running when system restoration fails", async () => {
   const { rpc } = await setup({
     accelerator: { running: true, port: 49152 },
@@ -622,16 +626,16 @@ it("keeps acceleration running when system restoration fails", async () => {
   await flushPromises();
   await consumer.vm.session.toggleAcceleration();
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.system.restore", {
+  expect(rpc).toHaveBeenCalledWith("easynet.system.restore", {
     id: "owned",
   });
   expect(rpc.mock.calls.map(([method]) => method)).not.toContain(
-    "network-exploration.accelerator.stop",
+    "easynet.accelerator.stop",
   );
   expect(consumer.vm.session.error).toBe("恢复失败");
 });
 
-// user:“修”+(首页与侧栏把原始参数交给统一下载服务，后台刷新也必须更新首页任务数)。
+// 说明：(首页与侧栏把原始参数交给统一下载服务，后台刷新也必须更新首页任务数)。
 it("unified download entries leave naming and defaults to the backend", async () => {
   const { view, rpc } = await setup();
   await view
@@ -639,7 +643,7 @@ it("unified download entries leave naming and defaults to the backend", async ()
     .setValue("https://example.com/file%ZZ.zip");
   await view.get("[data-home-download]").trigger("submit");
   await flushPromises();
-  expect(rpc).toHaveBeenCalledWith("network-exploration.transfer.add", {
+  expect(rpc).toHaveBeenCalledWith("easynet.transfer.add", {
     url: "https://example.com/file%ZZ.zip",
   });
   const quick = mount(QuickPanel, {

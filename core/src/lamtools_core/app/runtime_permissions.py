@@ -295,7 +295,7 @@ class ResolvedRuntimePermissions:
     def to_dict(self) -> dict[str, Any]:
         return {
             "permission_preset": self.permission_preset,
-            # user:“工具权限是改成 123 级”+(快照明确记录免问线与能力上限，避免恢复时回到工具名单)。
+            # 说明：(快照明确记录免问线与能力上限，避免恢复时回到工具名单)。
             "auto_approve_level": {"ask": 1, "auto": 2, "full_access": 3}[self.permission_preset],
             "available_level": {"read_only": 1, "limited_edit": 2, "full_edit": 3}[self.active_tier],
             "active_tier": self.active_tier,

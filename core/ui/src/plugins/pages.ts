@@ -1,4 +1,4 @@
-/** user:“支持一下”+(每个分屏页面独占 DOM、项目上下文和可中止的生命周期)。 */
+/** 说明：(每个分屏页面独占 DOM、项目上下文和可中止的生命周期)。 */
 import type { PluginRpc } from './types'
 import { consentRpc } from './consent'
 import { pluginAssetUrl } from './assets'
@@ -13,6 +13,8 @@ export interface PluginPageEntry {
   order?: number
   navigation?: boolean
   file_extensions?: readonly string[]
+  /** 说明：(文档标签能调用的已注册插件操作由服务端目录提供)。 */
+  operations?: readonly string[]
 }
 export interface PluginPageScope {
   instanceId: string
@@ -28,6 +30,8 @@ export interface PluginPageContext extends PluginPageScope {
   onVisibilityChange: (listener: (visible: boolean) => void) => () => void
   openPage: (pageId: string) => void
   openFile: (path: string) => void
+  /** 原生目录选择器：插件要一个绝对路径时不必让用户手输。 */
+  pickDirectory: () => Promise<string | null>
   addStyle: (css: string) => () => void
 }
 type Cleanup = () => void | Promise<void>
@@ -35,7 +39,7 @@ export interface PluginPageModule {
   mount: (root: HTMLElement, context: PluginPageContext) => void | Cleanup | Promise<void | Cleanup>
 }
 
-// user:“该修就修，不用停下”+(插件文件页面绑定文件身份，最长后缀优先，多个相同处理器不擅自选择)。
+// 说明：(插件文件页面绑定文件身份，最长后缀优先，多个相同处理器不擅自选择)。
 export const pluginPageKey = (plugin: string, page: string, filePath?: string): string => JSON.stringify(filePath ? [plugin, page, filePath] : [plugin, page])
 export function parsePluginPageKey(resource: string): [string, string] | [string, string, string] | null {
   try {
@@ -60,7 +64,7 @@ export async function loadPluginPageModule(page: PluginPageEntry): Promise<Plugi
 }
 
 export function createPluginPageInstance(host: HTMLElement, page: PluginPageEntry, scope: PluginPageScope, rpc: PluginRpc,
-  options: { loadModule?: typeof loadPluginPageModule; visible?: boolean; openPage?: (id: string) => void; openFile?: (path: string) => void } = {}) {
+  options: { loadModule?: typeof loadPluginPageModule; visible?: boolean; openPage?: (id: string) => void; openFile?: (path: string) => void; pickDirectory?: () => Promise<string | null> } = {}) {
   const bound = { ...scope }
   const controller = new AbortController(), listeners = new Set<(visible: boolean) => void>()
   const styles = new Set<() => void>()
@@ -92,9 +96,13 @@ export function createPluginPageInstance(host: HTMLElement, page: PluginPageEntr
     },
     onVisibilityChange(listener: (value: boolean) => void) { if (disposed) return () => {}; listeners.add(listener); return () => { listeners.delete(listener) } },
     openPage(id: string) { if (!disposed) options.openPage?.(id) },
-    // user:“该修就修，不用停下”+(插件页面可在其项目上下文中打开链接文件)。
+    // 说明：(插件页面可在其项目上下文中打开链接文件)。
     openFile(path: string) { if (!disposed && typeof path === 'string' && path.trim()) options.openFile?.(path) },
-    // user:“它自己的样式好像全部都丢了”+(由宿主统一授权样式并归当前页面实例清理)。
+    async pickDirectory() {
+      if (disposed) return null
+      try { return (await options.pickDirectory?.()) ?? null } catch { return null }
+    },
+    // 说明：(由宿主统一授权样式并归当前页面实例清理)。
     addStyle(css: string) {
       if (disposed) return () => {}
       const remove = attachPluginStyle(root, css, page.plugin)

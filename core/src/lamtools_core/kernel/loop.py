@@ -57,7 +57,11 @@ from lamtools_core.llm import (
 )
 from lamtools_core.llm.cache_diagnostics import record_cache_observation
 from lamtools_core.llm.forensics import runtime_context as forensic_runtime_context
-from lamtools_core.llm.helpers import merge_tool_call_deltas, resolve_tool_calls
+from lamtools_core.llm.helpers import (
+    folded_tool_call_repair_enabled,
+    merge_tool_call_deltas,
+    resolve_tool_calls,
+)
 from lamtools_core.llm.image_payload import MESSAGE_ADDED_AT_STEP
 from lamtools_core.llm.policy import RetryPolicy
 from lamtools_core.llm.session_affinity import provider_session_affinity
@@ -84,6 +88,7 @@ from lamtools_core.runtime import (
     CompletionGate,
     RuntimeCheckpointStore,
     RuntimeState,
+    RuntimeStateConflictError,
     RuntimeStateStore,
     RuntimeToolStep,
     RuntimeTurnInput,
@@ -102,6 +107,9 @@ from lamtools_core.runtime.member_wake import (
     clear_member_wake_streak,
     consume_member_wake_autostart,
 )
+# 说明：(落盘的历史行剥掉内联图片，只保留 image_ref 地址；
+# 4MB 只做常态告警，超大图片等特殊情况仍允许落盘)。
+from lamtools_core.runtime.payload_policy import persistable_message, warn_if_oversized
 from lamtools_core.runtime_owner import LIVE_RUN_STATES, is_own_token, read_owner
 from lamtools_core.tokens import estimate_message_tokens, estimate_text_tokens
 from lamtools_core.tool import ToolCall, ToolResult
@@ -240,7 +248,7 @@ def _retained_history_messages(
 ) -> list[ChatMessage]:
     """Map request-bound retained copies back to their durable originals.
 
-    user:“图片以原图发送，那么在压缩之后还是以原图追加吗？”+压缩保留的消息如果只是
+    说明：压缩保留的消息如果只是
     请求期的降级副本，必须按 history_seq 找回原始历史，避免图片被 id 过滤掉或把低清副本写回存储。
     """
     originals_by_seq: dict[int, ChatMessage] = {}
@@ -328,7 +336,7 @@ def _strip_internal_message_metadata(messages: list[ChatMessage]) -> list[ChatMe
 def _historical_tail_copy(message: ChatMessage) -> ChatMessage:
     """Store an emitted tail update as an in-place historical message.
 
-    user:“当存在更改时，将更改内容追加到最后，但是不动前面的”+通知只在发出它的那一步位于末尾；
+    说明：通知只在发出它的那一步位于末尾；
     写进持久历史后原地不动，下一步起成为可复用前缀的一部分。
     """
     metadata = message.metadata if isinstance(message.metadata, dict) else {}
@@ -367,6 +375,10 @@ def _repair_incomplete_tool_history(
     # explain a one-off prompt-cache miss ("history was repaired at index N").
     closed_calls: list[dict[str, Any]] = []
     orphan_results: list[dict[str, Any]] = []
+    # Results no pending call can own.  They are parked here -- never rewritten
+    # in place -- so an open tool block keeps the assistant/tool adjacency the
+    # provider requires (see ``flush_deferred_results``).
+    deferred: list[ChatMessage] = []
 
     def close_pending() -> None:
         for call in pending.values():
@@ -412,11 +424,17 @@ def _repair_incomplete_tool_history(
                 "merged_into_previous_user": True,
                 "content_chars": len(content),
             })
-            previous.content = f"{previous.content}\n\n{content}" if content else previous.content
-            previous.metadata = {
-                **dict(previous.metadata or {}),
-                "history_repair": "orphaned_tool_result",
-            }
+            # Rebuild instead of editing in place: this repair also runs on
+            # the live request, whose messages are shared with the persisted
+            # history list, and a request must never rewrite a stored row.
+            repaired[-1] = replace(
+                previous,
+                content=f"{previous.content}\n\n{content}" if content else previous.content,
+                metadata={
+                    **dict(previous.metadata or {}),
+                    "history_repair": "orphaned_tool_result",
+                },
+            )
             return
         orphan_results.append({
             "index": len(repaired),
@@ -433,6 +451,21 @@ def _repair_incomplete_tool_history(
             },
         ))
 
+    def flush_deferred_results() -> None:
+        """Re-label parked orphan results once the tool block is closed.
+
+        They are flushed only after every still-pending call got its answer:
+        rewriting an orphan in place inserted a ``user`` message between the
+        assistant message and the tool results it still owed, which is exactly
+        the shape a provider rejects (2026-11-14: DeepSeek answered such a
+        request with 400 "An assistant message with 'tool_calls' must be
+        followed by tool messages ... insufficient tool messages").
+        """
+        nonlocal deferred
+        parked, deferred = deferred, []
+        for message in parked:
+            keep_orphan_result(message)
+
     for message in messages:
         if message.role == "tool":
             call_id = str(message.tool_call_id or "")
@@ -440,10 +473,13 @@ def _repair_incomplete_tool_history(
                 repaired.append(message)
                 pending.pop(call_id, None)
             else:
-                keep_orphan_result(message)
+                # Parked, never rewritten in place: an orphan result inside an
+                # open tool block would split the assistant/tool adjacency.
+                deferred.append(message)
             continue
         if pending:
             close_pending()
+        flush_deferred_results()
         repaired.append(message)
         if message.role == "assistant":
             pending = {
@@ -453,6 +489,12 @@ def _repair_incomplete_tool_history(
             }
     if pending:
         close_pending()
+    flush_deferred_results()
+    if not closed_calls and not orphan_results:
+        # Nothing was rewritten: hand the caller's list back untouched so a
+        # clean history stays byte-identical for the provider (prompt cache)
+        # and the pre-dispatch guard is a true no-op on every normal step.
+        return messages
     if closed_calls or orphan_results:
         # One warning per repaired load, greppable as [kernel:history-repair].
         # Only counts, ids and positions are logged — never message content.
@@ -532,6 +574,10 @@ class CoreLoopKernel:
     model_context_sink: Callable[[RuntimeState, LLMRequest], Awaitable[None] | None] | None = field(default=None, repr=False)
     _cancel_event: asyncio.Event = field(default_factory=asyncio.Event, init=False, repr=False)
     _run_started_at: float = field(default=0.0, init=False, repr=False)
+    # 说明：(首个模型请求的第一阶段锚定在本回合
+    # 入口，包含状态/历史装载与请求构造；后续步骤从该步入口重新计时)。
+    _model_phase_anchor: float = field(default=0.0, init=False, repr=False)
+    _model_phase_first_index: int = field(default=-1, init=False, repr=False)
     # Monotonic instant the previous model response arrived (0.0 before the
     # run's first call).  Feeds the per-step "gap_since_last_result" log line,
     # which is the only way to tell provider wait apart from the local work
@@ -563,18 +609,19 @@ class CoreLoopKernel:
     # path must persist this list; reloading from the store instead dropped
     # everything the stopped turn had already produced. None outside a run.
     _live_history: list[ChatMessage] | None = field(default=None, init=False, repr=False)
-    # user:“该修修，该重构重构，有必要就重新设计架构或者迁到 Rust”+(准备阶段也能取消，追踪尚未开始时按空值收尾)。
+    # 说明：(准备阶段也能取消，追踪尚未开始时按空值收尾)。
     _run_span: Any | None = field(default=None, init=False, repr=False)
     # Number of leading _live_history entries already present as store rows.
     # The run flushes history incrementally (append-only) instead of rewriting
     # the whole table at loop exit. None = unaligned (request-local compaction
     # rewrote the list) or not a checkpoint store — fall back to full replace.
     _persisted_len: int | None = field(default=None, init=False, repr=False)
+    _execution_identity: tuple[str, str, str] | None = field(default=None, init=False, repr=False)
     # Fire-and-forget finalizers spawned by the external-cancel path so the
     # cancelled turn task exits immediately while persistence continues.
     _background_finalizers: set[asyncio.Task[None]] = field(default_factory=set, init=False, repr=False)
     # Generation of the composer settings patch already applied to this run.
-    # user:“模式、权限、思考强度在下一步生效（即时生效）”+(同一步内重复取到同一个
+    # 说明：(同一步内重复取到同一个
     # 补丁时不再重复应用；新补丁的 generation 更大)。
     _applied_settings_generation: int = field(default=0, init=False, repr=False)
 
@@ -625,53 +672,49 @@ class CoreLoopKernel:
         return False
 
     async def run(self, turn_input: RuntimeTurnInput) -> KernelResult:
+        self._execution_identity = None
         try:
             return await self._run(turn_input)
         except asyncio.CancelledError:
-            # task.cancel() bypasses the cooperative cancel check below.
-            # Terminal persistence runs as a detached task: the turn task must
-            # exit immediately so the registry claim is released and the UI is
-            # never held hostage by a slow write on a huge session (the
-            # Codex-style "ack first, settle in background" contract).
+            # The acknowledgement does not replace the terminal checkpoint. Keep
+            # this run's identity and unflushed suffix outside the mutable kernel.
+            identity = self._execution_identity
             history = self._live_history
+            start = self._persisted_len
             run_span = self._run_span
             self._run_span = None
-            # A pause request tears down a tool that cannot check the pause
-            # event (a long-running command, a blocking write). That is still a
-            # pause: the durable state must stay resumable, not become a
-            # cancellation the user never asked for.
-            if self._is_external_cancelled():
-                self._spawn_external_cancel_persist(turn_input, history, run_span)
-            elif self._external_pause_requested() or self._pause_requested:
-                self._spawn_external_pause_persist(turn_input, history, run_span)
-            else:
-                self._spawn_external_cancel_persist(turn_input, history, run_span)
+            paused = not self._is_external_cancelled() and (
+                self._external_pause_requested() or self._pause_requested
+            )
+            if identity is not None:
+                pending = []
+                history_seq = None
+                if history is not None and start is not None:
+                    pending = [
+                        persistable_message(message.to_dict())
+                        for message in history[start:]
+                        if not self._is_request_local_summary(message) and not message.metadata.get("history_seq")
+                    ]
+                    if pending:
+                        history_seq = next(
+                            (seq for message in reversed(history[:start])
+                             if isinstance(seq := message.metadata.get("history_seq"), int) and seq > 0),
+                            0,
+                        )
+                task = asyncio.create_task(
+                    self._persist_detached_terminal(
+                        identity, paused=paused, tail=pending,
+                        history_seq=history_seq, run_span=run_span,
+                    )
+                )
+                self._track_background_finalizer(task, turn_input, label="pause" if paused else "cancel")
+            elif run_span is not None:
+                self.tracer.end_span(run_span, status="error", attributes={"decision": "cancelled"})
             raise
         finally:
             self._live_history = None
             self._persisted_len = None
-
-    def _spawn_external_cancel_persist(
-        self,
-        turn_input: RuntimeTurnInput,
-        history: list[ChatMessage] | None,
-        run_span: Any | None,
-    ) -> None:
-        task = asyncio.get_running_loop().create_task(
-            self._persist_external_cancellation(turn_input, history=history, run_span=run_span)
-        )
-        self._track_background_finalizer(task, turn_input, label="external-cancel")
-
-    def _spawn_external_pause_persist(
-        self,
-        turn_input: RuntimeTurnInput,
-        history: list[ChatMessage] | None,
-        run_span: Any | None,
-    ) -> None:
-        task = asyncio.get_running_loop().create_task(
-            self._persist_external_pause(turn_input, history=history, run_span=run_span)
-        )
-        self._track_background_finalizer(task, turn_input, label="external-pause")
+            self._execution_identity = None
 
     def _track_background_finalizer(
         self,
@@ -756,7 +799,7 @@ class CoreLoopKernel:
                 state = RuntimeState(session_id=session_id or _new_run_id())
             _logger.info("[kernel:_run] state loaded sid=%s existing=%s", state.session_id, loaded is not None)
 
-        # user:“去重构吧”+(自动与手动共用摘要视图加载，原始消息不随压缩删除)。
+        # 说明：(自动与手动共用摘要视图加载，原始消息不随压缩删除)。
         history = (
             _repair_incomplete_tool_history(
                 await load_compaction_history(self.state_store, state.session_id, state.metadata),
@@ -779,7 +822,15 @@ class CoreLoopKernel:
         # a crashed or failed prior run must not leak into the next run.
         state.run_id = str(turn_input.run_id or "").strip() or _new_run_id()
         turn_id = str(turn_input.turn_id or "").strip() or f"{state.session_id}:turn:{state.run_id}"
+        from lamtools_core.runtime import bind_original_turn_task
+
+        previous_turn_id = str(state.metadata.get("turn_id") or "")
+        bind_original_turn_task(
+            state, turn_id, turn_input.user_message,
+            continuing=turn_input.state is not None and previous_turn_id == turn_id,
+        )
         state.metadata["turn_id"] = turn_id
+        self._execution_identity = (state.session_id, state.run_id, turn_id)
         if "goal_id" in turn_input.metadata:
             goal_id = str(turn_input.metadata.get("goal_id") or "").strip()
             state.metadata.pop("goal_completion", None)
@@ -806,17 +857,8 @@ class CoreLoopKernel:
         state.loop_state = "continue"
         state.position = ""
 
-        # A checkpoint belongs to the accepted agent turn, not to an
-        # individual model/tool step.  Keeping this seam in Kernel means main
-        # and delegated agents cannot accidentally drift into two policies.
-        if self.checkpoint_coordinator is not None:
-            actor_kind = str(turn_input.metadata.get("actor_kind") or "main")
-            _logger.info("[kernel:_run] checkpoint begin_turn sid=%s actor=%s", state.session_id, actor_kind)
-            await self.checkpoint_coordinator.begin_turn(
-                session_id=state.session_id,
-                turn_id=turn_id,
-                actor_kind=actor_kind,
-            )
+        # 说明：(检查点不再创建：
+        # 分叉/回退/编辑都按用户消息的 turn_id 从权威历史表截断，启动不再写整份历史。)
 
         # Start root trace span for this run (after state is loaded so we have ids).
         # Keep a self reference so the external-cancellation path (which unwinds
@@ -895,6 +937,19 @@ class CoreLoopKernel:
         # the cumulative step count across resumes.
         steps_log = state.metadata.get("kernel_steps")
         index = len(steps_log) if isinstance(steps_log, list) else 0
+        # 说明：(一旦本回合
+        # 给出无工具调用的答复，本回合就不再消费引导；见 5.1 与 5.11)。
+        tail_guidance_deferred = False
+        # 说明：(这个回合的第一个请求，其
+        # “整理并发送”从本回合入口计时，而不是从 _stream_model 进入时才开始；
+        # 后续步骤由 _stream_model 在步入口重新锚定)。
+        self._model_phase_anchor = self._run_started_at
+        self._model_phase_first_index = index
+        await self._emit_model_phase(
+            state,
+            response_index=index,
+            phase="request_building",
+        )
         while True:
             step = KernelStep(index=index, state_before=self._copy_state(state))
             steps.append(step)
@@ -924,8 +979,9 @@ class CoreLoopKernel:
                     )
                     break
 
-                await self._consume_guidance(state, turn_input, history, index)
-                # user:“模式、权限、思考强度在下一步生效（即时生效）”+(先落参数组，
+                if not tail_guidance_deferred:
+                    await self._consume_guidance(state, turn_input, history, index)
+                # 说明：(先落参数组，
                 # 再构建下一步的提示词、工具数组与模型请求)。
                 await self._apply_runtime_settings(state, turn_input)
 
@@ -954,7 +1010,7 @@ class CoreLoopKernel:
 
                 # 5.3 Build model request
                 request = await self.kit.build_model_request(state, context)
-                # user:“当存在更改时，将更改内容追加到最后，但是不动前面的”+Kit 把变化生成为尾部通知；这里把它写进持久历史，之后每一步和重启后都留在原位。
+                # 说明：Kit 把变化生成为尾部通知；这里把它写进持久历史，之后每一步和重启后都留在原位。
                 movable_notices = request.metadata.pop("_movable_context_notices", None)
                 runtime_deltas = request.metadata.pop("_runtime_context_delta", None)
                 movable_seeded = bool(
@@ -971,7 +1027,7 @@ class CoreLoopKernel:
                     )
                 if committed_updates or movable_seeded:
                     await self._save_checkpoint(state)
-                # user:“子代理和主代理用一个 id”+(运行时身份保持子会话；缓存路由亲和
+                # 说明：(运行时身份保持子会话；缓存路由亲和
                 # 回到父会话，OpenCode 官方客户端同样让子会话沿用父会话 id。)
                 affinity_metadata = {
                     **(state.metadata or {}),
@@ -990,6 +1046,13 @@ class CoreLoopKernel:
                 # marker) before the request reaches the model — the shared
                 # objects in `history` keep their tags for later compactions.
                 request.messages = _strip_internal_message_metadata(request.messages)
+                # 说明：(真正发出去之前再兜一次：压缩切边、尾部通知、
+                # guidance、旧历史……任何路径只要把 tool 结果和它的 tool_calls 拆开，就在这里排回合法形状。
+                # 干净历史原样返回（同一个 list），不动提示词缓存前缀。)
+                request.messages = _repair_incomplete_tool_history(
+                    request.messages,
+                    session_id=state.session_id,
+                )
                 # Recorded before dispatch so the usage anchor built from the
                 # response can be tied back to exactly what the provider saw.
                 sent_message_count = len(request.messages)
@@ -1070,14 +1133,13 @@ class CoreLoopKernel:
                     run_id=state.run_id,
                     tags=["usage"],
                 ))
-                # user:“该修修”+(模型真实用量由执行循环记账，缺失时保守估算；耗尽立即停止)。
+                # 说明：(模型真实用量由执行循环记账，缺失时保守估算；耗尽立即停止)。
                 run_budget = getattr(self.kit.toolbox, "run_budget", None) if hasattr(self.kit, "toolbox") else None
                 if run_budget is not None:
                     tool_text = json.dumps([{"name": call.name, "arguments": call.arguments} for call in response.tool_calls], ensure_ascii=False)
                     estimate = max(1, (sum(len(str(message.content)) for message in request.messages) + len(response.content or "") + len(tool_text)) // 3)
                     run_budget.record_model_usage(response.usage, estimated_tokens=estimate)
-                # user:“有真实 usage 时使用真实 usage，无真实 usage 使用兜底估算值”
-                # +把上一次成功响应的 prompt tokens 记下来，下一次触发直接用它。
+                # 说明：把上一次成功响应的 prompt tokens 记下来，下一次触发直接用它。
                 self._record_context_usage(state, request, response)
                 if response.thinking and not streamed_response:
                     await self._emit_stream_part(
@@ -1129,6 +1191,12 @@ class CoreLoopKernel:
                 # turn.is_natural_stop in decide_next as a done candidate.
                 if not turn.tool_calls and turn.reply:
                     turn.is_natural_stop = True
+                    # 说明：(无
+                    # 工具调用的答复就是本回合的最终步：当场封口，之后到达的引导
+                    # 归下一回合；队列里已有的引导也不在本步消费，由执行层投递)。
+                    if turn_input.defer_tail_guidance:
+                        self._seal_guidance(turn_input)
+                        tail_guidance_deferred = True
 
                 # 5.6 Emit reply and kit events
                 if turn.reply:
@@ -1256,10 +1324,153 @@ class CoreLoopKernel:
                         ),
                         metadata={"key": "duplicate_input_error", "internal": True},
                     ))
+                # 说明：(提问不再
+                # 进入审批等待门：工具当场闭合；含必答时以 paused 结束本轮，全非
+                # 必答时继续执行后面的步骤。)
+                question_calls = [
+                    (position, call)
+                    for position, call in enumerate(turn.tool_calls)
+                    if call.name == "question" and call.id not in blocked_results
+                ]
+                pause_for_question = False
+                settled_question_ids: set[str] = set()
+                if question_calls:
+                    from lamtools_core.tool.question_spec import has_required, normalize_questions
+
+                    for position, question_call in question_calls:
+                        if question_call.id in settled_question_ids:
+                            continue
+                        settled_question_ids.add(question_call.id)
+                        raw_args = (
+                            question_call.arguments
+                            if isinstance(question_call.arguments, dict)
+                            else {}
+                        )
+                        try:
+                            questions = normalize_questions(raw_args)
+                        except ValueError as exc:
+                            blocked_results[question_call.id] = ToolResult(
+                                call_id=question_call.id,
+                                name=question_call.name,
+                                status="failed",
+                                error=str(exc),
+                            )
+                            tool_results.append(
+                                await self._execute_call_and_writeback(
+                                    state,
+                                    question_call,
+                                    blocked_results=blocked_results,
+                                    step=step,
+                                    index=index,
+                                    history=history,
+                                )
+                            )
+                            continue
+                        group_id = f"{state.session_id}:{state.run_id}:{question_call.id}"
+                        normalized_arguments = dict(raw_args)
+                        normalized_arguments["questions"] = [
+                            dict(item) for item in questions
+                        ]
+                        approval_metadata = (
+                            dict(question_call.metadata.get("approval") or {})
+                            if isinstance(question_call.metadata, dict)
+                            else {}
+                        )
+                        prepared = replace(
+                            question_call,
+                            arguments=normalized_arguments,
+                            requires_approval=False,
+                            metadata={
+                                **dict(question_call.metadata or {}),
+                                "approval": {
+                                    **approval_metadata,
+                                    "tier": "ask_user",
+                                    "blocked": False,
+                                    "requires_approval": False,
+                                    "question_group_id": group_id,
+                                },
+                            },
+                        )
+                        turn.tool_calls[position] = prepared
+                        from lamtools_core.sub_agent_supervisor import current_child_identity
+
+                        identity = current_child_identity()
+                        if identity is not None:
+                            # 说明：(成员提问只写信箱并暂停成员自己；父代理收
+                            # 到唤醒后用 sub_agent_message 回答，用户界面不出现提问卡。)
+                            supervisor, _child_type, _child_name = identity
+                            try:
+                                supervisor.ask_parent(questions)
+                            except BaseException:
+                                # A mailbox failure must not lose the question: the
+                                # member still pauses, and the tool result says so.
+                                pass
+                            tool_results.append(
+                                await self._execute_call_and_writeback(
+                                    state,
+                                    prepared,
+                                    blocked_results=blocked_results,
+                                    step=step,
+                                    index=index,
+                                    history=history,
+                                )
+                            )
+                            pause_for_question = True
+                            continue
+                        group = {
+                            "group_id": group_id,
+                            "call_id": prepared.id,
+                            # 关掉的组要发出"已关闭"的事实，投影靠 run_id + call_id 才能
+                            # 落回同一张卡，否则会凭空多出一张。
+                            "run_id": str(state.run_id or ""),
+                            "questions": questions,
+                            "status": "pending",
+                            "asked_at_ms": int(time_module.time() * 1000),
+                        }
+                        groups = state.metadata.get("question_groups")
+                        if not isinstance(groups, list):
+                            groups = []
+                            state.metadata["question_groups"] = groups
+                        groups.append(group)
+                        state.metadata["question_group"] = group
+                        state.metadata.pop("pending_approval", None)
+                        state.metadata.pop("pending_waiting_request", None)
+                        tool_results.append(
+                            await self._execute_call_and_writeback(
+                                state,
+                                prepared,
+                                blocked_results=blocked_results,
+                                step=step,
+                                index=index,
+                                history=history,
+                            )
+                        )
+                        # 说明：(先落工具事件、再发请求事件：两者共用
+                        # 同一个 item，请求必须最后写，否则会被工具卡覆盖。)
+                        await self._emit_question_group(state, prepared, group)
+                        pause_for_question = pause_for_question or has_required(questions)
+                    if pause_for_question:
+                        # 说明：(必答才阻塞：
+                        # 走内核既有的 paused 收束路径，状态位与用户主动暂停一致，
+                        # 但原因单独记录，恢复逻辑据此区分。)
+                        step.decision = "paused"
+                        # 说明：(必答才停：
+                        # 这不是失败，收束成 wait，再由 error_msg 把状态落成 paused，
+                        # 界面显示「已暂停」而不是「运行失败」。)
+                        final_decision = "wait"
+                        error_msg = "paused"
+                        state.metadata["pause_reason"] = "question"
+                        break
+
+                remaining_tool_calls = [
+                    call for call in turn.tool_calls if call.id not in settled_question_ids
+                ]
                 approval_calls = [
                     call
-                    for call in turn.tool_calls
-                    if call.id not in blocked_results and call.requires_approval
+                    for call in remaining_tool_calls
+                    if call.id not in blocked_results
+                    and call.requires_approval
+                    and call.name != "question"
                 ]
                 #: True when this step's tool calls were fully handled inside
                 #: the approval gate, so the normal parallel/sequential block
@@ -1270,11 +1481,10 @@ class CoreLoopKernel:
                     # parking. The assistant message is already in history; if
                     # these stay unexecuted, history repair later fabricates an
                     # "interrupted" result for work that was never attempted.
-                    for call in [
-                        candidate
-                        for candidate in turn.tool_calls
-                        if candidate.id not in blocked_results and candidate not in approval_calls
-                    ]:
+                    approval_ids = {candidate.id for candidate in approval_calls}
+                    for call in remaining_tool_calls:
+                        if call.id in approval_ids:
+                            continue
                         tool_results.append(
                             await self._execute_call_and_writeback(
                                 state,
@@ -1335,18 +1545,7 @@ class CoreLoopKernel:
                         # globally unambiguous because it is the routing key
                         # for approval.respond.
                         request_id = f"{state.session_id}:{state.run_id}:{waiting_call.id}"
-                        question_args = (
-                            waiting_call.arguments
-                            if waiting_call.name == "question"
-                            and isinstance(waiting_call.arguments, dict)
-                            else {}
-                        )
-                        question_context = str(question_args.get("context") or "").strip()
-                        raw_questions = question_args.get("questions")
-                        questions_payload = raw_questions if isinstance(raw_questions, list) else []
-                        request_kind = (
-                            "question" if waiting_call.name == "question" else "permission"
-                        )
+                        request_kind = "permission"
                         request_options, request_message = self._approval_request_options_and_message(
                             waiting_call
                         )
@@ -1372,12 +1571,6 @@ class CoreLoopKernel:
                                 "message": request_message,
                                 "metadata": dict(waiting_call.metadata),
                                 "options": request_options,
-                                **(
-                                    {"context": question_context}
-                                    if question_context
-                                    else {}
-                                ),
-                                **({"questions": questions_payload} if questions_payload else {}),
                             },
                         }
                         state.metadata["pending_waiting_request"] = {
@@ -1393,15 +1586,15 @@ class CoreLoopKernel:
                             # it produced a card that asked the same question but
                             # offered different (or no) choices.
                             "options": request_options,
-                            **({"context": question_context} if question_context else {}),
-                            **({"questions": questions_payload} if questions_payload else {}),
                         }
                         step.metadata["pending_approval"] = state.metadata["pending_approval"]
                         decision = "wait"
                         step.decision = decision
                         final_decision = decision
                         await self.kit.writeback(
-                            state, turn, tool_results, VerificationResult(passed=True), decision
+                            state, turn,
+                            [result for _, result in self._completed_tool_pairs(turn.tool_calls, tool_results)],
+                            VerificationResult(passed=True), decision,
                         )
                         state.loop_state = decision
                         if self.policy.persist_steps:
@@ -1481,6 +1674,11 @@ class CoreLoopKernel:
                             )
                             await self._save_checkpoint(state)
                         else:
+                            # This path exits before the ordinary post-writeback projection.
+                            # Publish committed checklist changes, never the unapproved call.
+                            await self._emit_checklist_snapshots(
+                                state, turn, tool_results, response_index=index
+                            )
                             await self._emit_tool_waiting_for_approval(
                                 state,
                                 waiting_call,
@@ -1496,37 +1694,38 @@ class CoreLoopKernel:
                 parallel_names = set(self.policy.parallel_tool_names)
                 can_parallelize_named_tools = (
                     bool(parallel_names)
-                    and len(turn.tool_calls) > 1
-                    and all(call.name in parallel_names for call in turn.tool_calls)
+                    and len(remaining_tool_calls) > 1
+                    and all(call.name in parallel_names for call in remaining_tool_calls)
                 )
-                if not approval_batch_handled and (self.policy.parallel_tool_calls or can_parallelize_named_tools) and len(turn.tool_calls) > 1:
-                    # Parallel execution (OpenAI Agents SDK style): emit all
-                    # started events, run concurrently with optional cap,
-                    # then emit finished events and write back in original order.
+                if not approval_batch_handled and (self.policy.parallel_tool_calls or can_parallelize_named_tools) and len(remaining_tool_calls) > 1:
+                    # Every remaining call gets one start, one result and one history entry.
                     preflight = getattr(self.kit, "preflight_tool_calls", None)
                     if callable(preflight):
-                        maybe_blocked = await preflight(state, turn.tool_calls)
+                        maybe_blocked = await preflight(state, remaining_tool_calls)
                         if isinstance(maybe_blocked, dict):
                             blocked_results.update({
                                 str(call_id): result
                                 for call_id, result in maybe_blocked.items()
                                 if isinstance(result, ToolResult)
                             })
-                    for call in turn.tool_calls:
+                    for call in remaining_tool_calls:
                         await self._emit_tool_started(state, call, response_index=index)
-                    executable_calls = [call for call in turn.tool_calls if call.id not in blocked_results]
-                    executed_results = await self._execute_tools_parallel(state, executable_calls, forensic_step=index) if executable_calls else []
-                    # PostToolUse / PostToolUseFailure hooks for parallel execution
-                    executed_results = [
-                        await self._apply_post_tool_hook(state, call, result)
-                        for call, result in zip(executable_calls, executed_results)
-                    ] if executable_calls else []
-                    executed_by_id = {call.id: result for call, result in zip(executable_calls, executed_results)}
-                    tool_results = [
-                        blocked_results.get(call.id) or executed_by_id[call.id]
-                        for call in turn.tool_calls
-                    ]
-                    for call, result in zip(turn.tool_calls, tool_results):
+                    executable_calls = [call for call in remaining_tool_calls if call.id not in blocked_results]
+                    executed_results = (
+                        await self._execute_tools_parallel(state, executable_calls, forensic_step=index)
+                        if executable_calls else []
+                    )
+                    executed_by_id: dict[str, ToolResult] = {}
+                    for call, result in self._completed_tool_pairs(executable_calls, executed_results):
+                        executed_by_id[call.id] = await self._apply_post_tool_hook(state, call, result)
+                    for call in remaining_tool_calls:
+                        result = blocked_results.get(call.id) or executed_by_id.get(call.id)
+                        if result is None:
+                            result = ToolResult(
+                                call_id=call.id, name=call.name, status="failed",
+                                error="工具没有返回与此调用匹配的回执。",
+                            )
+                        tool_results.append(result)
                         step.tool_steps.append(RuntimeToolStep(call=call, result=result))
                         await self._emit_tool_finished(state, call, result, response_index=index)
                         tool_message = await self.kit.format_tool_result_for_model(state, call, result)
@@ -1535,7 +1734,7 @@ class CoreLoopKernel:
                         await self._save_checkpoint(state)
                 elif not approval_batch_handled:
                     # Sequential execution (OpenAI Codex default for shell-safety)
-                    for call_index, call in enumerate(turn.tool_calls):
+                    for call_index, call in enumerate(remaining_tool_calls):
                         await self._emit_tool_started(state, call, response_index=index)
                         if call.id in blocked_results:
                             result = blocked_results[call.id]
@@ -1562,7 +1761,7 @@ class CoreLoopKernel:
                         guidance = await self._collect_guidance(turn_input)
                         if not guidance:
                             continue
-                        remaining_calls = turn.tool_calls[call_index + 1:]
+                        remaining_calls = remaining_tool_calls[call_index + 1:]
                         for skipped_call in remaining_calls:
                             await self._emit_tool_started(state, skipped_call, response_index=index)
                             skipped = ToolResult(
@@ -1590,13 +1789,15 @@ class CoreLoopKernel:
                         ])
                         break
 
-                # user:“直接把这个功能删掉，一点都不要留”+(工具调用不再附加汇报计数、提示或暂停门槛)。
+                # 说明：(工具调用不再附加汇报计数、提示或暂停门槛)。
+                result_pairs = self._completed_tool_pairs(turn.tool_calls, tool_results)
+                tool_results = [result for _, result in result_pairs]
                 payload_reassessment_required = False
                 duplicate_payload_blocked = any(
                     bool(result.metadata.get("duplicate_substantive_payload"))
                     for result in tool_results
                 )
-                for call, result in zip(turn.tool_calls, tool_results):
+                for call, result in result_pairs:
                     matched = payload_matches.get(call.id)
                     if matched is None or result.status in {"failed", "blocked"}:
                         continue
@@ -1678,7 +1879,7 @@ class CoreLoopKernel:
 
                 failed_pairs = [
                     (call, result)
-                    for call, result in zip(turn.tool_calls, tool_results)
+                    for call, result in result_pairs
                     if result.status == "failed"
                 ]
                 if failed_pairs:
@@ -1730,7 +1931,7 @@ class CoreLoopKernel:
                     step.metadata["done_without_final_text"] = True
                     state.metadata["done_without_final_text"] = True
 
-                if decision == "done" and not turn.tool_calls:
+                if decision == "done" and not turn.tool_calls and not tail_guidance_deferred:
                     if await self._consume_guidance(state, turn_input, history, index):
                         decision = "continue"
                         step.metadata["guidance_force_continue"] = True
@@ -1779,11 +1980,11 @@ class CoreLoopKernel:
                 # Completion verification can continue the run. Seal guidance
                 # only after it passes, and catch input arriving while it awaits.
                 #
-                # user:“建立明确的回合结束边界”+(这一步就是结束边界本身：边界之前
+                # 说明：(这一步就是结束边界本身：边界之前
                 # 收下的引导属于本回合，内核继续；边界处没有待处理引导时当场封口，
                 # 之后到达的引导一律改走新回合，绝不再用一次强制 continue 去延长
                 # 一个正在结束的回合)。
-                if decision == "done" and not turn.tool_calls:
+                if decision == "done" and not turn.tool_calls and not tail_guidance_deferred:
                     if await self._consume_guidance(state, turn_input, history, index, finalize=True):
                         decision = "continue"
                         step.metadata["guidance_force_continue"] = True
@@ -1875,7 +2076,7 @@ class CoreLoopKernel:
                     decision=step.decision,
                 )
 
-        # user:“建立明确的回合结束边界，使用原子状态转换解决并发竞争”+(不管这一轮
+        # 说明：(不管这一轮
         # 是正常答完、等你输入、失败、暂停还是被取消，运行一旦停下来就不再消费
         # 引导：在这里统一封口。晚到的引导因此拿到 "closed" 而不是被登记表收下、
         # 再随任务退出悄悄丢掉；调用方据 "closed" 把这段文字交给普通发送链路开新
@@ -1971,12 +2172,13 @@ class CoreLoopKernel:
         previous_status = str(state.status or "")
         previous_owner = read_owner(state.metadata)
         state.status = "running"
-        # A new turn means nothing is waiting to be resumed in this thread: the
-        # user (or the resume watchdog, which clears the descriptor before it
-        # starts) has moved on. Without this, a turn sent by hand while an
-        # auto-resume was armed would be continued a second time later. The
-        # previous failure's explanation goes too — a turn that has not failed
-        # yet must not advertise an old reason.
+        # Consume the interruption only in the real run checkpoint, not
+        # when its supervisor requests acceptance. A manual turn also wins.
+        from lamtools_core.runtime.memory_guard import mark_memory_resume_handled, pending_memory_resume
+
+        interruption = pending_memory_resume(state)
+        if interruption is not None:
+            mark_memory_resume_handled(state, str(interruption.get("turn_id") or ""))
         clear_pending_memory_resume(state)
         clear_failure_detail(state)
         # The automatic member wake has the same "a new turn moves the thread on"
@@ -2071,12 +2273,12 @@ class CoreLoopKernel:
                 for message_id in message.metadata.get("guidance_ids", [])
             }
             if not initial_ids or not set(initial_ids).issubset(known_ids):
-                # user:“作为下一轮的输入时，它应该是以自己本身的清晰度输入”+用户本轮带入的图片
+                # 说明：用户本轮带入的图片
                 # 和下一条工具图片使用同一个计数口径，保证第一次请求仍看原图。
                 _stamp_message_origin(user_msg, state.turn_count)
                 history.append(user_msg)
                 new_messages.append(user_msg)
-        # user:“不是合并成一条消息，是都追加进去，但不是同一条消息”+排队消息保持原样，
+        # 说明：排队消息保持原样，
         # 目标提醒单独成一条，压缩时只剔除提醒。
         reminder = str(turn_input.metadata.get("goal_continuation_text") or "").strip()
         if reminder:
@@ -2123,111 +2325,51 @@ class CoreLoopKernel:
                 steps=len(result.steps),
             )
 
-    async def _persist_external_cancellation(
-        self,
-        turn_input: RuntimeTurnInput,
-        *,
-        history: list[ChatMessage] | None,
-        run_span: Any | None,
+    async def _persist_detached_terminal(
+        self, identity: tuple[str, str, str], *, paused: bool, tail: list[dict],
+        history_seq: int | None, run_span: Any | None,
     ) -> None:
-        state = turn_input.state
-        if state is None:
-            session_id = str(turn_input.metadata.get("session_id") or "")
-            state = await self.state_store.get(session_id) if session_id else None
-        if state is None:
+        session_id, run_id, turn_id = identity
+        state = await self.state_store.get(session_id)
+        target = "paused" if paused else "cancelled"
+        if (
+            state is None or state.run_id != run_id
+            or str((state.metadata or {}).get("turn_id") or "") != turn_id
+            or str(state.status or "") not in {"running", "waiting", "interrupting", "paused", target}
+        ):
+            if run_span is not None:
+                self.tracer.end_span(run_span, status="error", attributes={"decision": "superseded"})
             return
-        expected_run_id = str(turn_input.run_id or "").strip()
-        if expected_run_id and state.run_id != expected_run_id:
-            return
-        state.status = "cancelled"
-        state.loop_state = "failed"
+        state.status = target
+        state.loop_state = "paused" if paused else "failed"
         state.metadata.pop("pending_approval", None)
         state.metadata.pop("pending_waiting_request", None)
-        # Persist what this run already produced. The store holds only the rows
-        # written at run start (the user message); assistant replies and tool
-        # results are still in the live list until loop exit, so reloading from
-        # the store here discarded them and the next message was sent with no
-        # record of the stopped turn. Fall back to the store only when the run
-        # never reached the history load.
-        if history is None:
-            history = await self._load_history(state.session_id)
-        await self._persist_history_tail(state, history)
-
-        # Converge the same terminal tail as the normal finish path (audit 02:
-        # the cancel path previously skipped on_run_end / Stop hook / terminal
-        # event and leaked the run span).
-        result = KernelResult(
-            session_id=state.session_id,
-            run_id=state.run_id,
-            decision="failed",
-            message="",
-            steps=[],
-            state=state,
-            error="cancelled",
-        )
-        await self._finalize_run(state, result, run_span)
-        self._run_span = None
-
-    async def _persist_external_pause(
-        self,
-        turn_input: RuntimeTurnInput,
-        *,
-        history: list[ChatMessage] | None,
-        run_span: Any | None,
-    ) -> None:
-        """Converge a run that was torn down for a pause instead of a cancel.
-
-        The pause request sets the registry pause event, and any in-flight tool
-        that cannot check it is aborted with ``task.cancel()``; both roads must
-        end in the resumable ``paused`` state, never in ``cancelled``. Otherwise
-        the shape mirrors the cancellation path, including persisting the live
-        history tail so the resumed run keeps every finished step.
-        """
-        state = turn_input.state
-        if state is None:
-            session_id = str(turn_input.metadata.get("session_id") or "")
-            state = await self.state_store.get(session_id) if session_id else None
-        if state is None:
-            return
-        expected_run_id = str(turn_input.run_id or "").strip()
-        if expected_run_id and state.run_id != expected_run_id:
-            return
-        state.status = "paused"
-        state.loop_state = "paused"
-        # The parked approval/question descriptors belong to a run that is no
-        # longer executing; the resumed run rebuilds them from the committed
-        # request rows.
-        state.metadata.pop("pending_approval", None)
-        state.metadata.pop("pending_waiting_request", None)
-        if history is None:
-            history = await self._load_history(state.session_id)
         try:
-            await self._persist_history_tail(state, history)
+            atomic_save = getattr(self.state_store, "save_terminal_checkpoint", None)
+            if callable(atomic_save):
+                await atomic_save(
+                    state, tail, expected_run_id=run_id, expected_turn_id=turn_id,
+                    expected_history_seq=history_seq,
+                )
+            else:
+                # Legacy/in-memory stores do not have a transaction boundary.
+                if tail and isinstance(self.state_store, RuntimeCheckpointStore):
+                    await self.state_store.append_history(session_id, tail)
+                await self.state_store.save(state)
+        except RuntimeStateConflictError:
+            _logger.warning("[kernel] terminal checkpoint rejected; execution or history changed sid=%s", session_id)
+            if run_span is not None:
+                self.tracer.end_span(run_span, status="error", attributes={"decision": "superseded"})
+            return
         except Exception:
-            # The app layer settles the paused state itself before this detached
-            # writer runs, so its own write wins and this one can be refused by
-            # the owner guard. That is a race between two writers of the same
-            # parked state, not a failure: only report it when the stored state
-            # does not already say paused.
-            stored = await self.state_store.get(state.session_id)
-            if stored is None or str(getattr(stored, "status", "") or "") != "paused":
-                raise
-            _logger.info(
-                "[kernel] pause state already settled by the app layer sid=%s",
-                state.session_id,
-            )
-
+            if run_span is not None:
+                self.tracer.end_span(run_span, status="error", attributes={"decision": "persistence-failed"})
+            raise
         result = KernelResult(
-            session_id=state.session_id,
-            run_id=state.run_id,
-            decision="failed",
-            message="",
-            steps=[],
-            state=state,
-            error="paused",
+            session_id=session_id, run_id=run_id, decision="failed", message="", steps=[],
+            state=state, error=target,
         )
         await self._finalize_run(state, result, run_span)
-        self._run_span = None
 
     @staticmethod
     def _tool_call_fingerprint(call: ToolCall) -> str:
@@ -2328,6 +2470,18 @@ class CoreLoopKernel:
             f"Failure evidence:\n{json.dumps(evidence, ensure_ascii=False, sort_keys=True, default=str)}"
         )
 
+    @staticmethod
+    def _completed_tool_pairs(
+        calls: list[ToolCall], results: list[ToolResult],
+    ) -> list[tuple[ToolCall, ToolResult]]:
+        by_id = {result.call_id: result for result in results if result.call_id}
+        ordered = []
+        for call in calls:
+            result = by_id.pop(call.id, None)
+            if result is not None:
+                ordered.append((call, result))
+        return ordered
+
     def _observe_repeated_tool_failures(
         self,
         calls: list[ToolCall],
@@ -2340,7 +2494,7 @@ class CoreLoopKernel:
             return {}
         window = max(threshold, int(self.policy.identical_tool_result_window or threshold))
         observation: dict[str, Any] = {}
-        for call, result in zip(calls, results):
+        for call, result in self._completed_tool_pairs(calls, results):
             call_fingerprint = self._tool_call_fingerprint(call)
             if self._is_explicit_input_error(result):
                 explicit_input_errors[call_fingerprint] = result
@@ -2474,8 +2628,12 @@ class CoreLoopKernel:
         self._persisted_len = len(history)
 
     async def _append_durable_messages(self, state: RuntimeState, messages: list[ChatMessage]) -> None:
-        # user:“去重构吧”+(原始消息持续追加，使用存储实际分配的序号锚定摘要视图)。
-        rows = [message.to_dict() for message in messages]
+        # 说明：(原始消息持续追加，使用存储实际分配的序号锚定摘要视图)。
+        # 说明：(内存里的原图仍供紧随其后的请求查看，
+        # 落盘行只保留文字与 image_ref 地址；超过 4MB 的常态上限时记录告警)。
+        rows = [persistable_message(message.to_dict()) for message in messages]
+        for message, row in zip(messages, rows):
+            warn_if_oversized("history", f"{state.session_id}:{message.role}", row)
         await self.state_store.append_history(state.session_id, rows)
         # Production stores return assigned sequences through each row. The
         # high-water fallback keeps legacy test/plugin stores compatible.
@@ -2545,9 +2703,15 @@ class CoreLoopKernel:
                 )
             ]
             self._recompute_compaction_boundary(state, persisted_history)
-            await self.state_store.replace_history(
-                state.session_id, [m.to_dict() for m in persisted_history]
-            )
+            # 说明：(压缩后的整份重写与增量追加走同一条落盘策略：内联图片换成
+            # image_ref 地址，超 4MB 的常态上限记录告警)。
+            replace_rows = [
+                persistable_message(message.to_dict())
+                for message in persisted_history
+            ]
+            for message, row in zip(persisted_history, replace_rows):
+                warn_if_oversized("history", f"{state.session_id}:{message.role}", row)
+            await self.state_store.replace_history(state.session_id, replace_rows)
             # ``replace_history`` assigns fresh row sequence numbers.  The
             # manual-compaction filter set belongs to the old numbering and
             # must not survive a successful rewrite; keeping it until after
@@ -2597,6 +2761,31 @@ class CoreLoopKernel:
         or None when streaming is not available so the caller can fall back."""
         _logger.info("[kernel:_stream_model] starting stream sid=%s run=%s model=%s",
                       state.session_id, state.run_id, request.model)
+        # 说明：(阶段一从本回合入口计时；后续步骤的“整理请求”
+        # 从该步入口重新开始，界面才能看出每段慢在哪)。
+        if response_index != self._model_phase_first_index:
+            self._model_phase_anchor = time_module.monotonic()
+            await self._emit_model_phase(
+                state,
+                response_index=response_index,
+                phase="request_building",
+            )
+        sent_at: float | None = None
+
+        async def _on_request_sent() -> None:
+            nonlocal sent_at
+            sent_at = time_module.monotonic()
+            anchor = self._model_phase_anchor or sent_at
+            await self._emit_model_phase(
+                state,
+                response_index=response_index,
+                phase="request_sent",
+                elapsed_ms=round((sent_at - anchor) * 1000),
+            )
+
+        # The HTTP client calls this after the provider answered with 2xx
+        # headers — i.e. the request really crossed the wire.
+        request.on_request_sent = _on_request_sent
         stream = stream_with_retry(
             self.llm_client,
             request,
@@ -2621,6 +2810,7 @@ class CoreLoopKernel:
         emitted_text = ""
         emitted_thinking = ""
         pending_tool_calls: dict[int, dict] = {}
+        repair_folded_arguments = folded_tool_call_repair_enabled(getattr(self.llm_client, "config", None))
         emitted_tool_call_indexes: set[int] = set()
         emitted_tool_input_arguments: dict[int, str] = {}
         # Some providers send usage in a standalone chunk (usage present but no
@@ -2639,6 +2829,7 @@ class CoreLoopKernel:
         # stalled gateway shows up as a large ttft, never as a large elapsed.
         _dispatch_at = time_module.monotonic()
         _first_event_seen = False
+        _first_token_seen = False
         try:
             stream_iterator = stream.__aiter__()
             while True:
@@ -2653,6 +2844,22 @@ class CoreLoopKernel:
                         "kind=%s ttft=%.2fs",
                         response_index, state.session_id, event.kind,
                         time_module.monotonic() - _dispatch_at,
+                    )
+                # 说明：(思考或正文的第一个可见片段
+                # 才算“首字”；纯 usage / finish 块不结束等待阶段)。
+                if (
+                    not _first_token_seen
+                    and event.kind in {"content_delta", "thinking_delta", "refusal_delta"}
+                    and (event.content or event.refusal)
+                ):
+                    _first_token_seen = True
+                    await self._emit_model_phase(
+                        state,
+                        response_index=response_index,
+                        phase="first_token",
+                        ttft_ms=round(
+                            (time_module.monotonic() - (sent_at if sent_at is not None else _dispatch_at)) * 1000
+                        ),
                     )
                 # Cooperative cancel during streaming: the app-layer Stop
                 # button sets the registry cancel event. Abort the stream
@@ -2684,9 +2891,14 @@ class CoreLoopKernel:
                     pending_usage = event.usage
                 if event.provider_state is not None:
                     provider_state = copy.deepcopy(event.provider_state)
-                route = event.metadata.get("cache_diagnostic_route") if isinstance(event.metadata, dict) else None
+                event_metadata = event.metadata if isinstance(event.metadata, dict) else {}
+                route = event_metadata.get("cache_diagnostic_route")
                 if isinstance(route, dict):
                     cache_diagnostic_route = dict(route)
+                # 说明：(采用该次流式请求实际选中的模型配置)。
+                repair_setting = event_metadata.get("folded_tool_call_repair")
+                if isinstance(repair_setting, bool):
+                    repair_folded_arguments = repair_setting
                 if event.kind == "content_delta" and event.content:
                     accumulated += event.content
                     await self.event_sink.emit(CoreEvent(
@@ -2846,7 +3058,12 @@ class CoreLoopKernel:
 
         # Stream ended without a done event — build response from accumulated data
         merged_tool_calls = terminal_tool_calls or (
-            resolve_tool_calls(pending_tool_calls) if pending_tool_calls else []
+            resolve_tool_calls(
+                pending_tool_calls,
+                repair_folded_arguments=repair_folded_arguments,
+            )
+            if pending_tool_calls
+            else []
         )
         if not accumulated and not thinking and not merged_tool_calls:
             await self._emit_stream_fallback(state, "流式响应未返回内容")
@@ -2929,6 +3146,12 @@ class CoreLoopKernel:
                 content = str(item).strip()
                 metadata = {}
             if content:
+                # 说明：(消费时再取原图，勿把大块编码写回队列或事件。)
+                ids = metadata.get("attachment_ids")
+                if ids and turn_input.guidance_attachments and not metadata.get("user_content"):
+                    parts = await turn_input.guidance_attachments(content, ids)
+                    if parts:
+                        metadata = {**metadata, "user_content": parts}
                 guidance.append((content, metadata))
         return guidance
 
@@ -2950,12 +3173,15 @@ class CoreLoopKernel:
             guidance_id = str(metadata.get("guidance_id") or "")
             if guidance_id and guidance_id in known_ids:
                 continue
-            history.append(ChatMessage(
-                # user:“把它作为一个引导信息发进去”+(带附件的恢复补充也以同一条
+            guidance_message = ChatMessage(
+                # 说明：(带附件的恢复补充也以同一条
                 # 引导入历史，文字仍用于界面显示，内容块用于模型实际读取)。
                 role="user", content=metadata.get("user_content") or content,
                 metadata={"guidance_ids": [guidance_id]} if guidance_id else {},
-            ))
+            )
+            if metadata.get("user_content"):
+                _stamp_message_origin(guidance_message, state.turn_count)
+            history.append(guidance_message)
             if guidance_id:
                 known_ids.add(guidance_id)
             received_events.append(CoreEvent(
@@ -3024,7 +3250,7 @@ class CoreLoopKernel:
     ) -> None:
         """Apply the newest composer parameter group before the next step.
 
-        user:“模式、权限、思考强度在下一步生效（即时生效）”+(运行中的回合在步边界
+        说明：(运行中的回合在步边界
         取走最新值；模型不在此列，仍按回合生效)。
         """
         source = getattr(turn_input, "settings_source", None)
@@ -3137,6 +3363,40 @@ class CoreLoopKernel:
                 await supervisor.report_members_drained()
         except BaseException:
             pass
+
+    async def _emit_model_phase(
+        self,
+        state: RuntimeState,
+        *,
+        response_index: int,
+        phase: str,
+        elapsed_ms: int | None = None,
+        ttft_ms: int | None = None,
+    ) -> None:
+        """Publish one live-only model-request phase fact.
+
+        ``request_building`` / ``request_sent`` / ``first_token`` are UI
+        progress facts, not transcript history: they are transient so a
+        reloaded session never grows synthetic rows from them.
+        """
+        payload: dict[str, Any] = {
+            "phase": phase,
+            "response_index": response_index,
+            "at_ms": int(time_module.time() * 1000),
+        }
+        if elapsed_ms is not None:
+            payload["elapsed_ms"] = max(0, int(elapsed_ms))
+        if ttft_ms is not None:
+            payload["ttft_ms"] = max(0, int(ttft_ms))
+        await self.event_sink.emit(CoreEvent(
+            name="runtime.model_phase",
+            category="progress",
+            payload=payload,
+            session_id=state.session_id,
+            run_id=state.run_id,
+            tags=["model", "phase", phase],
+            metadata={"delivery": "transient"},
+        ))
 
     async def _next_stream_event(self, stream_iterator: Any) -> LLMStreamEvent:
         timeout = self.policy.model_stream_idle_timeout_seconds
@@ -3498,11 +3758,11 @@ class CoreLoopKernel:
             "session_id": state.session_id, "run_id": state.run_id,
             "step": forensic_step,
         })
-        # user:“记忆也应当保存记忆时的精确位置”+(在统一执行入口用真实历史绑定来源，覆盖普通、并行与恢复调用)。
+        # 说明：(在统一执行入口用真实历史绑定来源，覆盖普通、并行与恢复调用)。
         if call.name == "memory":
             from lamtools_core.mem.context import attach_context
             attach_context(call, state, getattr(self, "_live_history", None) or [])
-        # user:“ok，那就这么做”+(将原始档案绑定到当前执行任务，工具参数不能跨会话扩大读取范围)。
+        # 说明：(将原始档案绑定到当前执行任务，工具参数不能跨会话扩大读取范围)。
         async def execute_bound_tool():
             from lamtools_core.tool.context_history import history_scope
             from lamtools_core.plugin_system.tool_extensions import kernel_tool_result_boundary
@@ -3523,7 +3783,7 @@ class CoreLoopKernel:
                 error=f"Tool timed out after {timeout} seconds",
             )
         except Exception as exc:
-            # user:“一次性处理干净 不要留尾巴”+(预算耗尽是运行终止信号，不降级为可重试的工具失败)。
+            # 说明：(预算耗尽是运行终止信号，不降级为可重试的工具失败)。
             if getattr(exc, "budget_exhausted", False):
                 raise
             return ToolResult(
@@ -3661,7 +3921,7 @@ class CoreLoopKernel:
         return await self._apply_owned_pre_tool_hook(state, call)
 
     async def _apply_owned_pre_tool_hook(self, state: RuntimeState, call: ToolCall) -> ToolResult | None:
-        # user:“宿主能力补齐和接口完善与文档更新”+(原审批等待前执行受管守卫，无旧钩子引擎时也不能跳过)。
+        # 说明：(原审批等待前执行受管守卫，无旧钩子引擎时也不能跳过)。
         callback = getattr(getattr(self.kit, "toolbox", None), "pre_tool_call", None)
         if not callable(callback):
             return None
@@ -3781,7 +4041,7 @@ class CoreLoopKernel:
         if self.hook_engine is None:
             return
         cwd = str(result.metadata.get("cwd") or "")
-        project_root = str(result.metadata.get("project_root") or "")
+        project_root = str(result.metadata.get("project_root") or state.metadata.get("work_root") or "")
         decision = await self.hook_engine.run(HookEvent(
             event_name="Stop",
             session_id=state.session_id,
@@ -3804,14 +4064,19 @@ class CoreLoopKernel:
         self,
         state: RuntimeState,
         turn_input: RuntimeTurnInput,
-        user_content: str,
-    ) -> str | None:
+        user_content: str | list[dict[str, Any]],
+    ) -> str | list[dict[str, Any]] | None:
         """运行 UserPromptSubmit hook；返回注入 additional_context 后的
         用户消息（无注入返回 None）。"""
         if self.hook_engine is None:
             return None
         cwd = str(turn_input.metadata.get("cwd") or "")
         project_root = str(turn_input.metadata.get("work_root") or turn_input.metadata.get("project_root") or "")
+        # 说明：(文字钩子只接收文字；补充上下文不能把图片块变成字符串。)
+        prompt_text = user_content if isinstance(user_content, str) else "\n".join(
+            str(part.get("text") or "") for part in user_content
+            if isinstance(part, dict) and part.get("type") in {"text", "input_text"}
+        )
         decision = await self.hook_engine.run(HookEvent(
             event_name="UserPromptSubmit",
             session_id=state.session_id,
@@ -3819,7 +4084,7 @@ class CoreLoopKernel:
             cwd=cwd,
             project_root=project_root,
             metadata=_json_safe_metadata(dict(turn_input.metadata)),
-            user_message=user_content or "",
+            user_message=prompt_text,
         ))
         if decision.status_message:
             await self._emit_hook_status(state, "", decision.status_message)
@@ -3827,6 +4092,8 @@ class CoreLoopKernel:
         # 现在拼入用户消息，随历史持久化后由 build_model_request 带给模型。
         additional = str(decision.additional_context or "").strip()
         if additional:
+            if isinstance(user_content, list):
+                return [*user_content, {"type": "text", "text": additional}]
             return f"{user_content}\n\n{additional}" if user_content else additional
         return None
 
@@ -4093,8 +4360,7 @@ class CoreLoopKernel:
         below the window absorbs the one-request lag. No prefix/anchor matching
         is needed: real usage wins when present, estimate is the fallback.
         """
-        # user:“有真实 usage 时使用真实 usage，无真实 usage 使用兜底估算值”
-        # +只保留最新响应的测量；缺失时立即失效旧值，允许下一次检查使用估算。
+        # 说明：只保留最新响应的测量；缺失时立即失效旧值，允许下一次检查使用估算。
         metrics = state.metadata.setdefault("runtime_context_metrics", {})
         usage = getattr(response, "usage", None)
         try:
@@ -4268,12 +4534,12 @@ class CoreLoopKernel:
         await self._persist_runtime_context_metrics(state, history=history)
         if before_tokens < trigger_tokens:
             return
-        # user:“压缩不是一次性状态”+(每次超过阈值都可以产生压缩信号，不按 run_id 禁用)。
+        # 说明：(每次超过阈值都可以产生压缩信号，不按 run_id 禁用)。
         before_messages = len(request.messages)
         request_messages_before_compaction = list(request.messages)
         allow_previous = request.metadata.get("allow_previous_model_compaction") is not False
-        # user:“压缩时把最新的给它（相当于把后面的所有差异都给合并，修回成一个正版）”+通知不再参与压缩，压缩后顶部会直接换成最新内容。
-        # user:“但是用压缩后自动追加用户消息里面剔除”+目标续跑自动追加的提醒不进入压缩输入。
+        # 说明：通知不再参与压缩，压缩后顶部会直接换成最新内容。
+        # 说明：目标续跑自动追加的提醒不进入压缩输入。
         compaction_messages = compaction_input_messages(request.messages)
         # Prepare new system/runtime baselines on an isolated state. Budget
         # their final representation before fitting; cancellation changes none
@@ -4311,8 +4577,7 @@ class CoreLoopKernel:
         if result is None:
             return
         if result.status == "failed":
-            # user:“无法生成满足模型窗口约束的合法请求时，停止本次调用并明确
-            # 报告原因，保留历史与任务状态，支持后续重试”+(拟合器已经把摘要压到
+            # 说明：(拟合器已经把摘要压到
             # 截断/最小档仍然装不进预算，说明请求本身已超窗：不发送超窗请求，
             # 也不假装成功，直接以明确原因结束本次调用)。
             message = str(
@@ -4335,7 +4600,7 @@ class CoreLoopKernel:
             await self._persist_runtime_context_metrics(state, history=history)
             return
 
-        # user:“去重构吧”+(所有追加内容先进入最终预算检查，合格后才提交摘要与基线)。
+        # 说明：(所有追加内容先进入最终预算检查，合格后才提交摘要与基线)。
         replacement = list(result.replacement_messages)
         if callable(rebuild_movable) and replacement and compaction_messages and replacement[0].role == "system":
             replacement[0] = compaction_messages[0]
@@ -4366,7 +4631,7 @@ class CoreLoopKernel:
                 id(message) for message in request_messages_before_compaction
                 if id(message) not in {id(m) for m in history}
             }
-            # user:“去重构吧”+(历史只接收保留的原始消息；系统前缀不落入历史，完整快照单独追加一次)。
+            # 说明：(历史只接收保留的原始消息；系统前缀不落入历史，完整快照单独追加一次)。
             retained = _retained_history_messages(history, result.retained_messages, request_only_ids)
             history[:] = [*([result.summary_message] if result.summary_message is not None else []), *retained]
             # The source rows stay on disk: compaction is a view over them
@@ -4729,7 +4994,7 @@ class CoreLoopKernel:
         response_index: int | None = None,
     ) -> None:
         """Emit a tool finished event."""
-        # user:“每一个地方 sunday 都有等价或者近似接口”+(最终观察发生在新旧 post 钩子之后，普通工具箱调用与内核调用不重复通知)。
+        # 说明：(最终观察发生在新旧 post 钩子之后，普通工具箱调用与内核调用不重复通知)。
         observer = getattr(getattr(self.kit, "toolbox", None), "observe_tool_result", None)
         if callable(observer):
             from lamtools_core.tool import ToolContext
@@ -4755,7 +5020,7 @@ class CoreLoopKernel:
         )
         await self.event_sink.emit(event)
         if result.artifacts:
-            # user:“该做就做”+(工具产物同时作为交付物事件发出，通道和 UI 不
+            # 说明：(工具产物同时作为交付物事件发出，通道和 UI 不
             # 必只靠扫描 tool.finished 才发现文件)。
             await self.event_sink.emit(CoreEvent(
                 name="deliverables/presented",
@@ -4869,6 +5134,34 @@ class CoreLoopKernel:
         )
         await self.event_sink.emit(event)
 
+    async def _emit_question_group(
+        self,
+        state: RuntimeState,
+        call: ToolCall,
+        group: dict[str, Any],
+    ) -> None:
+        """Publish one question group. The card stays in the transcript."""
+        await self.event_sink.emit(CoreEvent(
+            name="runtime.question_group",
+            category="decision",
+            payload={
+                "group_id": str(group.get("group_id") or ""),
+                "call_id": call.id,
+                "tool_name": call.name,
+                "questions": list(group.get("questions") or []),
+                "context": str(
+                    (call.arguments or {}).get("context")
+                    if isinstance(call.arguments, dict)
+                    else ""
+                ),
+                "status": str(group.get("status") or "pending"),
+                "asked_at_ms": int(group.get("asked_at_ms") or 0),
+            },
+            session_id=state.session_id,
+            run_id=state.run_id,
+            tags=["question"],
+        ))
+
     async def _emit_approval_request(
         self,
         state: RuntimeState,
@@ -4971,7 +5264,7 @@ class CoreLoopKernel:
                 "response": "deny",
             },
         ]
-        # user:“一次性处理干净 不要留尾巴”+(同一个审批选项同时进入聊天卡片和确认面板)。
+        # 说明：(同一个审批选项同时进入聊天卡片和确认面板)。
         approval = call.metadata.get("approval", {})
         if isinstance(approval.get("level"), int) and approval["level"] > 1 and not approval.get("blocked"):
             options.insert(1, {"id": "trust", "label": "批准并信任", "description": "执行这次操作，并将完全相同操作的等级永久降低一级。", "response": "trust"})

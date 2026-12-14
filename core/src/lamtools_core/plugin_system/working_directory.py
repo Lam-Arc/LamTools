@@ -1,10 +1,10 @@
-"""user:“继续，把 2 阶段都做完”+(会话执行目录与原项目分开，固定插件启动代，复用原会话持久化和条件写入)。"""
+"""说明：(会话执行目录与原项目分开，固定插件启动代，复用原会话持久化和条件写入)。"""
 from dataclasses import dataclass
 
 
 def directory_exists(project, path):
     """Host path validation only; this helper does not grant file access."""
-    # user:“继续”+(主代理与插件共用目录校验；检查已观察到的链接，不创建缺失目录)。
+    # 说明：(主代理与插件共用目录校验；检查已观察到的链接，不创建缺失目录)。
     from pathlib import Path
     import stat
     from .filesystem_access import _is_link

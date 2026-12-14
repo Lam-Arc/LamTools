@@ -87,6 +87,12 @@ def runtime_summary_from_event_name(event_name: str, payload: dict[str, Any]) ->
         return "生成最终回复。"
     if event_name == "runtime.reply_delta":
         return str(payload.get("summary") or payload.get("message") or "")
+    if event_name == "runtime.model_phase":
+        return {
+            "request_building": "正在准备模型请求。",
+            "request_sent": "请求已发送，等待模型回应。",
+            "first_token": "模型开始返回内容。",
+        }.get(str(payload.get("phase") or ""), "模型请求进行中。")
     return str(payload.get("summary") or payload.get("message") or event_name)
 
 
@@ -257,6 +263,27 @@ def runtime_fact_to_run_item_events(
         },
     }
 
+    if phase == "runtime.model_phase":
+        model_phase = str(payload.get("phase") or "").strip()
+        if not model_phase:
+            return None
+        phase_payload: dict[str, Any] = {"phase": model_phase}
+        for key in ("response_index", "at_ms", "elapsed_ms", "ttft_ms"):
+            value = payload.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                phase_payload[key] = value
+        # Turn-level live fact: no item_id, so clients must not materialize a
+        # transcript row for it. The app store applies it to the owning turn.
+        return [
+            RunItemEvent(
+                kind="model_phase",
+                item_id="",
+                status="running",
+                payload=phase_payload,
+                **base,
+            )
+        ]
+
     if phase == "runtime.reply_delta":
         text = _text_from_event(fact, payload)
         metrics = (
@@ -343,6 +370,57 @@ def runtime_fact_to_run_item_events(
                     _artifact_payload(fact.thread_id, turn_id, item_id, artifact)
                     for artifact in _artifact_sources(payload)
                 ],
+                **base,
+            )
+        ]
+
+    if phase == "runtime.question_group":
+        # 说明：(提问先以正文清单呈现：用户直接读题、
+        # 直接在输入栏回答；组内控件另行接入，不阻塞这条链路。)
+        questions = payload.get("questions")
+        questions = questions if isinstance(questions, list) else []
+        lines: list[str] = []
+        for index, item in enumerate(questions, start=1):
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            if not title:
+                continue
+            marks = []
+            if bool(item.get("required")):
+                marks.append("必答")
+            kind = str(item.get("type") or "text")
+            marks.append({"single": "单选", "multiple": "多选", "text": "文本"}.get(kind, kind))
+            options = [
+                str(option.get("label") or "").strip()
+                for option in item.get("options") or []
+                if isinstance(option, dict) and str(option.get("label") or "").strip()
+            ]
+            suffix = f"（{'，'.join(marks)}）" if marks else ""
+            option_text = " / ".join(options) if options else "自由输入"
+            lines.append(f"{index}. {title}{suffix}：{option_text}")
+        content = ("需要你回答：" + "\n".join(lines)) if lines else "需要你回答（题目数据缺失）"
+        # 说明：(组关掉之后要发一条同一身份的事件：这里把关闭原因与
+        # 题目上的答案一起投影进分片，界面据此判定"已回答"；没关的仍然是 waiting。)
+        closed_reason = str(payload.get("closed_reason") or "").strip()
+        group_status = str(payload.get("status") or "pending").strip().lower()
+        is_closed = bool(closed_reason) or group_status in {"done", "closed", "completed"}
+        question_payload: dict[str, Any] = {
+            "type": "questionGroup",
+            "content": content,
+            "question_group_id": str(payload.get("group_id") or ""),
+            "questions": list(questions),
+        }
+        if is_closed:
+            question_payload["closed_reason"] = closed_reason or "done"
+        return [
+            RunItemEvent(
+                # 说明：(提问在等用户，它的行状态是 waiting；
+                # 写成 completed 会让卡片一出现就自称已回答——只有真的关闭了才转 completed。)
+                kind="message",
+                item_id=f"{_tool_item_id(fact, payload)}:question",
+                status="completed" if is_closed else "waiting",
+                payload=question_payload,
                 **base,
             )
         ]

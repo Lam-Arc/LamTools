@@ -55,8 +55,10 @@ class PluginContext:
     _service_registry: HostServiceRegistry | None = field(default=None, repr=False)
     _registration_scope: RegistrationScope | None = field(default=None, repr=False)
     _plugin_manifest: Any | None = field(default=None, repr=False)
-    # user:“继续，把 2 阶段都做完”+(执行目录独立于配置/模型/项目根；不改变现有构造参数顺序)。
+    # 说明：(执行目录独立于配置/模型/项目根；不改变现有构造参数顺序)。
     execution_root: Path | None = None
+    # 说明：(Host可为固定注册表探测设置开关、期限与短缓存，不改变目标地址)。
+    registry_probe_options: dict[str, object] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         if self._service_registry is None:
@@ -90,7 +92,7 @@ class PluginContext:
         return self._registration_scope
 
     def register_service(self, key: ServiceKey[T] | str, value: T) -> ServiceRegistration[T]:
-        # user:“宿主能力补齐和接口完善与文档更新”+(服务注册归当前插件启动所有，随停用撤回，不能覆盖其他插件或宿主)。
+        # 说明：(服务注册归当前插件启动所有，随停用撤回，不能覆盖其他插件或宿主)。
         return self._active_registration_scope().register(service_key(key), value)
 
     def bind_service(self, key: ServiceKey[T] | str) -> ServiceRef[T]:
@@ -123,19 +125,19 @@ class PluginContext:
 
     @property
     def deepseek_account(self):
-        # user:“给我把 2 阶段做完，前端除外”+(账户提供方使用固定Platform协议和原授权/凭据，不自动登录或修改用户现有key)。
+        # 说明：(账户提供方使用固定Platform协议和原授权/凭据，不自动登录或修改用户现有key)。
         from .account_access import PluginDeepSeekAccountAPI
         return PluginDeepSeekAccountAPI(self, self._active_registration_scope())
 
     @property
     def web_app(self):
-        # user:“给我把 2 阶段做完，前端除外”+(仅原HTTP宿主可发布Web运行地址，读取不冒充浏览器/静态资源宿主)。
+        # 说明：(仅原HTTP宿主可发布Web运行地址，读取不冒充浏览器/静态资源宿主)。
         from .web_app import PluginWebAppAPI
         return PluginWebAppAPI(self, self._registration_scope)
 
     @property
     def sandbox_policy(self):
-        # user:“给我把 2 阶段做完，前端除外”+(策略沿原会话CAS保存，默认只读，仅供明确使用该沙箱消费者)。
+        # 说明：(策略沿原会话CAS保存，默认只读，仅供明确使用该沙箱消费者)。
         from .sandbox_access import PluginSandboxPolicyAPI
         return PluginSandboxPolicyAPI(self, self._active_registration_scope())
 
@@ -146,7 +148,7 @@ class PluginContext:
 
     @property
     def ssh(self):
-        # user:“给我把 2 阶段做完，前端除外”+(SSH配置和进程生命周期固定当前插件启动代/项目视图)。
+        # 说明：(SSH配置和进程生命周期固定当前插件启动代/项目视图)。
         from .ssh_access import PluginSSHAPI
         scope = self._active_registration_scope()
         key = (scope, str(self.work_root), str(self.execution_root))
@@ -158,7 +160,7 @@ class PluginContext:
 
     @property
     def directory_picker(self):
-        # user:“给我把 2 阶段做完，前端除外”+(稳定browse能力仅提供后端列举/创建，固定项目根与原启动代)。
+        # 说明：(稳定browse能力仅提供后端列举/创建，固定项目根与原启动代)。
         from .directory_picker import PluginDirectoryPickerAPI
         scope = self._active_registration_scope()
         key = (scope, str(self.work_root))
@@ -170,19 +172,19 @@ class PluginContext:
 
     @property
     def directory_picker_controller(self):
-        # user:“第二阶段结束后 就继续开展第三阶段”+(只通过原项目内browse能力提供目录控制器近似)。
+        # 说明：(只通过原项目内browse能力提供目录控制器近似)。
         from .directory_picker_controller import PluginDirectoryPickerController
         return PluginDirectoryPickerController(self, self._active_registration_scope())
 
     @property
     def headless_startup(self):
-        # user:“每一个地方 sunday 都有等价或者近似接口”+(仅原命令行运行提供真实启动事实，桌面不生成虚假任务)。
+        # 说明：(仅原命令行运行提供真实启动事实，桌面不生成虚假任务)。
         from .startup_access import PluginHeadlessStartupAPI
         return PluginHeadlessStartupAPI(self, self._registration_scope)
 
     @property
     def office_to_pdf(self):
-        # user:“给我把 2 阶段做完，前端除外”+(转换限额按插件启动代/执行视图共享，临时数据不持久化)。
+        # 说明：(转换限额按插件启动代/执行视图共享，临时数据不持久化)。
         from .office_access import PluginOfficeAPI
         scope = self._active_registration_scope()
         key = (scope, str(self.work_root), str(self.execution_root))
@@ -194,60 +196,66 @@ class PluginContext:
 
     @property
     def subagent_models(self):
-        # user:“给我把 2 阶段做完，前端除外”+(持久模型政策限定当前插件和父会话，不覆盖原模型路由权威)。
+        # 说明：(持久模型政策限定当前插件和父会话，不覆盖原模型路由权威)。
         from .subagent_models import PluginSubagentModelsAPI
         return PluginSubagentModelsAPI(self, self._active_registration_scope())
 
     @property
     def subagents(self):
-        # user:“继续”+(具名子代理门面复用原监督器和持久邮箱，原项目/插件决定命名空间)。
+        # 说明：(具名子代理门面复用原监督器和持久邮箱，原项目/插件决定命名空间)。
         from .subagent_access import PluginSubagentAPI
         return PluginSubagentAPI(self, self._active_registration_scope())
 
     @property
     def agents(self):
-        # user:“继续，无人值守模式，不要停下来”+(根代理门面复用桌面原会话及循环，不新增执行所有者)。
+        # 说明：(根代理门面复用桌面原会话及循环，不新增执行所有者)。
         from .agent_access import PluginAgentsAPI
         return PluginAgentsAPI(self, self._active_registration_scope())
 
     @property
     def agent_loop(self):
-        # user:“每一个地方 sunday 都有等价或者近似接口”+(循环工厂入口复用已验收根会话控制；不替换原kernel或建立第二执行权威)。
+        # 说明：(循环工厂入口复用已验收根会话控制；不替换原kernel或建立第二执行权威)。
         return self.agents
 
     @property
     def workspace_changes(self):
-        # user:“继续，无人值守模式，不要停下来”+(原项目Git变化只读快照，不读取父仓库或未受管路径)。
+        # 说明：(原项目Git变化只读快照，不读取父仓库或未受管路径)。
         from .workspace_changes import PluginWorkspaceChangesAPI
         return PluginWorkspaceChangesAPI(self, self._active_registration_scope())
 
     @property
+    def plugin_resources(self):
+        # 说明：(进程内读取限定当前插件并复用原资源路由)。
+        from .resource_access import PluginResourceAccess
+        return PluginResourceAccess(self, self._active_registration_scope())
+
+    @property
     def workspace_registry(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(原项目查询固定当前插件项目和启动代)。
+        # 说明：(原项目查询固定当前插件项目和启动代)。
         from .workspace_registry_access import PluginWorkspaceRegistryAPI
         return PluginWorkspaceRegistryAPI(self, self._active_registration_scope())
 
     @property
     def workspace_controller(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(当前项目重命名使用原CAS写入)。
+        # 说明：(当前项目重命名使用原CAS写入)。
         from .workspace_controller import PluginWorkspaceController
         return PluginWorkspaceController(self, self._active_registration_scope())
 
     @property
     def attachments(self):
-        # user:“给我把 2 阶段做完，前端除外”+(受管附件接口固定项目和会话归属)。
+        # 说明：(受管附件接口固定项目和会话归属)。
         from .session_data import PluginAttachmentAPI
         return PluginAttachmentAPI(self.require_service("session_data"), self._active_registration_scope(), self.work_root, "attachments")
 
     @property
     def file_uploads(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(编码写入沿用原会话附件持久化)。
+        # 说明：(编码写入沿用原会话附件持久化)。
         from .file_uploads import PluginFileUploadsAPI
         return PluginFileUploadsAPI(self, self._active_registration_scope())
 
     @property
     def browser_use(self):
-        # user:“每一个地方 sunday 都有等价或者近似接口”+(对应上游独占提供方名称槽，不冒充浏览器操作)。
+        # 说明：(对应上游独占提供方名称槽，不冒充浏览器操作)。
         from .capability_seams import NamedCapabilityAPI
         return NamedCapabilityAPI(self, self._active_registration_scope(), "browser-use")
 
@@ -263,7 +271,7 @@ class PluginContext:
 
     @property
     def mcp_resources(self):
-        # user:“给我把 2 阶段做完，前端除外”+(每个插件/项目视图复用有限资源连接，停用统一回收)。
+        # 说明：(每个插件/项目视图复用有限资源连接，停用统一回收)。
         from .mcp_resources import PluginMcpResourcesAPI
         scope = self._active_registration_scope()
         key = (scope, str(self.work_root))
@@ -280,7 +288,7 @@ class PluginContext:
 
     @property
     def tool_result_pruner(self):
-        # user:“给我把 2 阶段做完，前端除外”+(Unicode裁剪保留富内容，不改历史或伪造压缩重放)。
+        # 说明：(Unicode裁剪保留富内容，不改历史或伪造压缩重放)。
         from .content_access import PluginResultPrunerAPI
         return PluginResultPrunerAPI(self._active_registration_scope())
 
@@ -291,7 +299,7 @@ class PluginContext:
 
     @property
     def session_file_references(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(会话文件候选固定原会话执行目录及可见性)。
+        # 说明：(会话文件候选固定原会话执行目录及可见性)。
         from .session_file_references import PluginSessionFileReferencesAPI
         return PluginSessionFileReferencesAPI(self, self._active_registration_scope())
 
@@ -302,31 +310,31 @@ class PluginContext:
 
     @property
     def ptc_runtime(self):
-        # user:“给我把 2 阶段做完，前端除外”+(程序使用真实Windows Job所有者，明确无DSH SDK桥或隔离承诺)。
+        # 说明：(程序使用真实Windows Job所有者，明确无DSH SDK桥或隔离承诺)。
         from .program_access import PluginProgramAPI
         return PluginProgramAPI(self, self._active_registration_scope())
 
     @property
     def terminals(self):
-        # user:“给我把 2 阶段做完，前端除外”+(交互终端沿用同一受管进程，停用回收)。
+        # 说明：(交互终端沿用同一受管进程，停用回收)。
         from .terminal_access import PluginTerminalsAPI
         return PluginTerminalsAPI(self, self._active_registration_scope())
 
     @property
     def terminal_controller(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(按原会话执行目录提供明确非PTY的受管进程)。
+        # 说明：(按原会话执行目录提供明确非PTY的受管进程)。
         from .terminal_controller import PluginTerminalController
         return PluginTerminalController(self, self._active_registration_scope())
 
     @property
     def authorization(self):
-        # user:“给我把 2 阶段做完，前端除外”+(授权流程与工具审批分开；使用真实凭据提交和双端租约)。
+        # 说明：(授权流程与工具审批分开；使用真实凭据提交和双端租约)。
         from .authorization_access import PluginAuthorizationAPI
         return PluginAuthorizationAPI(self, self._active_registration_scope())
 
     @property
     def types(self):
-        # user:“审查当前代码，然后继续”+(类型注册复用原ServiceKey/ServiceRef的验证和撤回)。
+        # 说明：(类型注册复用原ServiceKey/ServiceRef的验证和撤回)。
         from .host_views import PluginTypesAPI
         return PluginTypesAPI(self, self._active_registration_scope())
 
@@ -379,7 +387,7 @@ class PluginContext:
 
     @property
     def message_feedback(self):
-        # user:“给我把 2 阶段做完，前端除外”+(反馈使用会话持久化和版本控制，不依赖界面)。
+        # 说明：(反馈使用会话持久化和版本控制，不依赖界面)。
         from .session_data import PluginFeedbackAPI
         return PluginFeedbackAPI(self.require_service("session_data"), self._active_registration_scope(), self.work_root, "message-feedback")
 
@@ -390,13 +398,13 @@ class PluginContext:
 
     @property
     def session_references(self):
-        # user:“给我把 2 阶段做完，前端除外”+(跨会话引用须显式选择与有限摘录，不自动泄露或注入)。
+        # 说明：(跨会话引用须显式选择与有限摘录，不自动泄露或注入)。
         from .session_data import PluginSessionReferencesAPI
         return PluginSessionReferencesAPI(self.require_service("session_data"), self._active_registration_scope(), self.work_root, "references")
 
     @property
     def checkpoints(self):
-        # user:“继续，把 2 阶段都做完”+(原检查点操作的受管入口，固定调用时的宿主，保留原恢复范围)。
+        # 说明：(原检查点操作的受管入口，固定调用时的宿主，保留原恢复范围)。
         from .checkpoint_access import PluginCheckpointAPI
         return PluginCheckpointAPI(self, self._active_registration_scope())
 
@@ -406,12 +414,18 @@ class PluginContext:
 
     @property
     def workspace_files(self):
-        # user:“第二阶段结束后 就继续开展第三阶段”+(会话文件控制器绑定原插件启动代，复用原目录和文件系统)。
+        # 说明：(会话文件控制器绑定原插件启动代，复用原目录和文件系统)。
         from .workspace_files import PluginWorkspaceFilesAPI
         return PluginWorkspaceFilesAPI(self, self._active_registration_scope())
 
+    @property
+    def session_controller(self):
+        # 说明：(会话读写绑定原可见性与当前项目)。
+        from .session_controller import PluginSessionController
+        return PluginSessionController(self, self._active_registration_scope())
+
     async def for_session(self, session_id: str) -> "PluginContext":
-        # user:“继续，把 2 阶段都做完”+(按持久目录取得固定执行视图，项目配置仍按原项目解析)。
+        # 说明：(按持久目录取得固定执行视图，项目配置仍按原项目解析)。
         scope = self._active_registration_scope()
         state = await self.working_directory.get(session_id)
         scope.check_open()
@@ -425,7 +439,7 @@ class PluginContext:
 
     @property
     def questions(self):
-        # user:“继续，把 2 阶段都做完”+(普通问答独立于审批，回答者和请求绑定启动代)。
+        # 说明：(普通问答独立于审批，回答者和请求绑定启动代)。
         from .question_access import PluginQuestionAPI
         scope = self._active_registration_scope()
         cached = getattr(self, "_question_access_cache", None)
@@ -436,13 +450,13 @@ class PluginContext:
 
     @property
     def spill_store(self):
-        # user:“继续，把 2 阶段都做完”+(长文本定位返回真实插件数据文件，保存不等于模型读取授权)。
+        # 说明：(长文本定位返回真实插件数据文件，保存不等于模型读取授权)。
         from .spill_access import PluginSpillAPI
         return PluginSpillAPI(self, self._active_registration_scope())
 
     @property
     def jobs(self):
-        # user:“继续，把 2 阶段都做完”+(后台工作按插件启动代与项目视图缓存，停用取消并 join 回调)。
+        # 说明：(后台工作按插件启动代与项目视图缓存，停用取消并 join 回调)。
         from .jobs_access import PluginJobsAPI
         scope = self._active_registration_scope()
         key = (scope, str(self.work_root))
@@ -454,77 +468,94 @@ class PluginContext:
 
     @property
     def job_controller(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(按原会话可见性访问当前插件受管作业)。
+        # 说明：(按原会话可见性访问当前插件受管作业)。
         from .job_controller import PluginJobController
         return PluginJobController(self, self._active_registration_scope())
 
     @property
     def shell_env(self):
-        # user:“继续，把 2 阶段都做完”+(环境注册绑定启动代，共享宿主贡献表，不改变系统环境)。
+        # 说明：(环境注册绑定启动代，共享宿主贡献表，不改变系统环境)。
         from .shell_access import PluginShellEnvironmentAPI
         return PluginShellEnvironmentAPI(self, self._active_registration_scope())
 
     @property
     def shell(self):
-        # user:“继续，把 2 阶段都做完”+(shell 复用受管原生进程，显式命令/超时，不冒充终端或沙箱)。
+        # 说明：(shell 复用受管原生进程，显式命令/超时，不冒充终端或沙箱)。
         from .shell_access import PluginShellAPI
         return PluginShellAPI(self, self._active_registration_scope())
 
     @property
     def plugins(self):
-        # user:“继续，把 2 阶段都做完”+(插件管理使用现有事务，禁止在自己的活跃调用中停止自身)。
+        # 说明：(插件管理使用现有事务，禁止在自己的活跃调用中停止自身)。
         from .management_access import PluginManagementAPI
         return PluginManagementAPI(self, self._active_registration_scope(), "plugin.system")
 
     @property
     def plugin_market(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(只读原市场，不暴露安装操作)。
+        # 说明：(只读原市场，不暴露安装操作)。
         from .market_access import PluginMarketAPI
         return PluginMarketAPI(self, self._active_registration_scope())
 
     @property
+    def plugin_registry_probe(self):
+        # 说明：(只提供固定公共注册表的按需HTTPS连通性探测，不下载或安装包)。
+        from .registry_probe import PluginRegistryProbeAPI
+        scope = self._active_registration_scope()
+        cached = getattr(self, "_plugin_registry_probe_cache", None)
+        if cached is None or cached[0] is not scope:
+            options = self.registry_probe_options
+            cached = (scope, PluginRegistryProbeAPI(
+                self, scope,
+                enabled=options.get("enabled", True),
+                timeout_ms=options.get("timeout_ms", 1500),
+                cache_ttl_ms=options.get("cache_ttl_ms", 300000),
+            ))
+            self._plugin_registry_probe_cache = cached
+        return cached[1]
+
+    @property
     def remote_access(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(只读取本插件真实声明的方法清单)。
+        # 说明：(只读取本插件真实声明的方法清单)。
         from .remote_access import PluginRemoteAccess
         return PluginRemoteAccess(self, self._active_registration_scope())
 
     @property
     def profiles(self):
-        # user:“继续，把 2 阶段都做完”+(运行档读取直接复用当前宿主解析结果，不改审批/工具面)。
+        # 说明：(运行档读取直接复用当前宿主解析结果，不改审批/工具面)。
         from .management_access import PluginManagementAPI
         return PluginManagementAPI(self, self._active_registration_scope(), "profile")
 
     @property
     def approvals(self):
-        # user:“继续，把 2 阶段都做完”+(审批请求绑定启动代和原会话宿主，默认缺少回答者不允许执行)。
+        # 说明：(审批请求绑定启动代和原会话宿主，默认缺少回答者不允许执行)。
         return self.require_service("approval_access").for_scope(self._active_registration_scope())
 
     @property
     def session_query(self):
-        # user:“继续，把 2 阶段都做完”+(会话目录查询绑定当前启动代，复用宿主可见性与有限扫描)。
+        # 说明：(会话目录查询绑定当前启动代，复用宿主可见性与有限扫描)。
         return self.require_service("session_query").for_scope(self._active_registration_scope())
 
     @property
     def goals(self):
-        # user:“继续，把 2 阶段都做完”+(持久目标固定插件与项目，复用实际业务目录)。
+        # 说明：(持久目标固定插件与项目，复用实际业务目录)。
         from .durable_access import PluginDurableAPI
         return PluginDurableAPI(self, self._active_registration_scope(), "goal")
 
     @property
     def schedule(self):
-        # user:“继续，把 2 阶段都做完”+(持久计划使用已有安排 Runner，停用不删除已提交意图)。
+        # 说明：(持久计划使用已有安排 Runner，停用不删除已提交意图)。
         from .durable_access import PluginDurableAPI
         return PluginDurableAPI(self, self._active_registration_scope(), "arrange")
 
     @property
     def llm_extensions(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(模型扩展字段复用原注册/撤回，SDK请求沿真实HTTP接受边界提交)。
+        # 说明：(模型扩展字段复用原注册/撤回，SDK请求沿真实HTTP接受边界提交)。
         from .llm_extensions import PluginLLMExtensionsAPI
         return PluginLLMExtensionsAPI(self, self._active_registration_scope())
 
     @property
     def llm(self):
-        # user:“继续，把 2 阶段都做完”+(实际模型调用绑定当前启动代、项目和宿主客户端，不能用只读目录冒充调用能力)。
+        # 说明：(实际模型调用绑定当前启动代、项目和宿主客户端，不能用只读目录冒充调用能力)。
         from .llm_access import PluginLLMAPI
         scope = self._active_registration_scope()
         service = self.service("model_catalog")
@@ -539,7 +570,7 @@ class PluginContext:
 
     @property
     def processes(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(进程基础工具绑定当前启动代，不暴露未经生命周期验收的 spawn)。
+        # 说明：(进程基础工具绑定当前启动代，不暴露未经生命周期验收的 spawn)。
         from .process_access import PluginProcessAPI
         scope = self._active_registration_scope()
         directory = self.execution_root if self.execution_root is not None else self.work_root
@@ -552,18 +583,18 @@ class PluginContext:
 
     @property
     def permissions(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(权限读侧绑定启动代，不返回策略修改器或批准凭证)。
+        # 说明：(权限读侧绑定启动代，不返回策略修改器或批准凭证)。
         scope = self._active_registration_scope()
         return self.require_service("permission_access").for_scope(scope)
 
     @property
     def compaction(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(手动压缩固定当前插件代与目录，由桌面会话宿主执行)。
+        # 说明：(手动压缩固定当前插件代与目录，由桌面会话宿主执行)。
         return self.require_service("compaction_control").for_scope(self._active_registration_scope(), self.work_root)
 
     @property
     def filesystem(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(文件视图固定当前工作目录和启动代，后续目录变化不改写已有视图)。
+        # 说明：(文件视图固定当前工作目录和启动代，后续目录变化不改写已有视图)。
         from .filesystem_access import PluginFilesystemAPI
         scope = self._active_registration_scope()
         directory = self.execution_root if self.execution_root is not None else self.work_root
@@ -576,7 +607,7 @@ class PluginContext:
 
     @property
     def config(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(配置只能取当前受管启动对应的清单，不能自行指定其他插件路径)。
+        # 说明：(配置只能取当前受管启动对应的清单，不能自行指定其他插件路径)。
         scope = self._active_registration_scope()
         if self._plugin_manifest is None or self._plugin_manifest.name != scope.owner:
             raise LookupError("Managed plugin manifest is unavailable")
@@ -585,19 +616,19 @@ class PluginContext:
 
     @property
     def settings(self):
-        # user:“继续，无人值守模式，不要停下来”+(完整schema校验和secret公开投影基于同一原配置/CAS)。
+        # 说明：(完整schema校验和secret公开投影基于同一原配置/CAS)。
         from .settings_access import PluginSettingsAPI
         return PluginSettingsAPI(self.config, self._active_registration_scope())
 
     @property
     def settings_controller(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(原CAS写入后仅返回脱敏配置)。
+        # 说明：(原CAS写入后仅返回脱敏配置)。
         from .settings_controller import PluginSettingsController
         return PluginSettingsController(self, self._active_registration_scope())
 
     @property
     def credentials(self):
-        # user:“每一个地方 sunday 都有等价或者近似接口”+(凭据只能从宿主私有存储取得当前 owner 的受管视图，不能指定其他插件)。
+        # 说明：(凭据只能从宿主私有存储取得当前 owner 的受管视图，不能指定其他插件)。
         scope = self._active_registration_scope()
         if self._secret_store is None:
             raise LookupError("Host credential store is unavailable")
@@ -605,24 +636,24 @@ class PluginContext:
 
     @property
     def credential_controller(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(批量凭据元数据不返回机密值)。
+        # 说明：(批量凭据元数据不返回机密值)。
         from .credential_controller import PluginCredentialController
         return PluginCredentialController(self, self._active_registration_scope())
 
     @property
     def storage(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(存储命名空间由当前启动代 owner 决定，调用方不能指定另一个插件)。
+        # 说明：(存储命名空间由当前启动代 owner 决定，调用方不能指定另一个插件)。
         return self.require_service("plugin_storage").for_scope(self._active_registration_scope())
 
     @property
     def storage_domain(self):
-        # user:“继续，无人值守模式，不要停下来”+(领域表/全局槽沿用插件私有原存储的事务和版本控制)。
+        # 说明：(领域表/全局槽沿用插件私有原存储的事务和版本控制)。
         from .storage_domain import PluginStorageDomainAPI
         return PluginStorageDomainAPI(self, self._active_registration_scope())
 
     @property
     def otel(self):
-        # user:“继续，无人值守模式，不要停下来”+(显式选择记录和收集端才启用遥测，默认关闭，不自动上传会话)。
+        # 说明：(显式选择记录和收集端才启用遥测，默认关闭，不自动上传会话)。
         from .telemetry_access import PluginTelemetryAPI
         scope = self._active_registration_scope()
         key = (scope, str(self.work_root))
@@ -634,39 +665,39 @@ class PluginContext:
 
     @property
     def models(self):
-        # user:“每一个地方 sunday 都有等价或者近似接口”+(模型读取只返回安全元数据，并保持当前插件代与项目范围)。
+        # 说明：(模型读取只返回安全元数据，并保持当前插件代与项目范围)。
         return self.require_service("model_catalog").for_scope(self._active_registration_scope(), self.work_root)
 
     @property
     def skills(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(技能门面只登记当前受管启动代的内存说明)。
+        # 说明：(技能门面只登记当前受管启动代的内存说明)。
         return self.require_service("skill_extensions").for_scope(self._active_registration_scope())
 
     @property
     def session_skill_catalog(self):
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(技能列表采用原会话目录、注册表及启用状态)。
+        # 说明：(技能列表采用原会话目录、注册表及启用状态)。
         from .session_skill_catalog import PluginSessionSkillCatalog
         return PluginSessionSkillCatalog(self, self._active_registration_scope())
 
     @property
     def commands(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(斜杠命令只登记到当前受管启动代，不能在工厂或停用后泄露注册)。
+        # 说明：(斜杠命令只登记到当前受管启动代，不能在工厂或停用后泄露注册)。
         return self.require_service("command_extensions").for_scope(self._active_registration_scope())
 
     @property
     def prompts(self):
-        # user:“宿主能力补齐和接口完善与文档更新”+(提示词门面绑定当前插件启动代，沿用既有流水线)。
+        # 说明：(提示词门面绑定当前插件启动代，沿用既有流水线)。
         waterfall = self.require_service("system_prompt_waterfall")
         return waterfall.for_scope(self._active_registration_scope())
 
     @property
     def tools(self):
-        # user:“每一个地方 sunday 都有等价或者近似接口”+(工具贡献自动绑定当前插件代际，不要求插件自行维护全局注册表)。
+        # 说明：(工具贡献自动绑定当前插件代际，不要求插件自行维护全局注册表)。
         host = self.require_service("tool_extensions")
         return host.for_scope(self._active_registration_scope())
 
     def require_service(self, name: str) -> Any:
-        # user:“宿主能力补齐和接口完善与文档更新”+(插件显式要求能力，缺失时给出可移植的错误，不能静默伪装成功)。
+        # 说明：(插件显式要求能力，缺失时给出可移植的错误，不能静默伪装成功)。
         value = self.service(name)
         if value is None:
             raise LookupError(f"host service '{name}' is missing; inspect describe_host()")

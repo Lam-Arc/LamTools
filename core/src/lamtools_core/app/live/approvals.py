@@ -1,7 +1,7 @@
 """Approval decisions and durable continuation scheduling."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
 from typing import Any
@@ -190,11 +190,7 @@ async def handle_approval_respond_operation(
             )
         )
     if thread_id and expected_revision is not None:
-        await context.persistence.write(
-            lambda db: context.persistence.assert_revision(
-                db, thread_id, expected_revision
-            )
-        )
+        await context.persistence.assert_revision_atomic(thread_id, expected_revision)
     # Child approvals are queued on the child session: that is also the claim
     # the continuation serializes against, and it keeps two children from
     # blocking each other or a new parent turn.

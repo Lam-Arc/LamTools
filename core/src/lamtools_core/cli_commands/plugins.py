@@ -1,7 +1,7 @@
 """Plugin management, widgets and skill command handlers."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
 import json
@@ -10,7 +10,7 @@ from typing import Any
 
 
 async def cmd_plugin_market(args: argparse.Namespace) -> int:
-    # user:“插件页再加上插件市场的界面”+(CLI 与界面共用市场目录和校验安装流程)。
+    # 说明：(CLI 与界面共用市场目录和校验安装流程)。
     from .connection import _invoke_live
     if args.action == "install" and not args.name:
         raise ValueError("plugin market install requires a name")
@@ -316,6 +316,36 @@ async def cmd_skill_list(args: argparse.Namespace) -> int:
     return 0
 
 
+# 说明：(与技能页同数据源：
+# skill.usage 直接读用量账本，命令行也能看每个技能的调用次数与最近调用时间。)
+async def cmd_skill_usage(args: argparse.Namespace) -> int:
+    from .connection import _invoke_live
+    result = await _invoke_live(args, lambda client: client.request("skill.usage", {}))
+    if args.raw:
+        print(json.dumps(result, ensure_ascii=False), flush=True)
+        return 0
+    skills = result.get("skills") if isinstance(result, dict) else {}
+    summary = result.get("summary") if isinstance(result, dict) else {}
+    if not skills:
+        print("No skill invocations recorded yet.", flush=True)
+        return 0
+    ordered = sorted(
+        skills.items(),
+        key=lambda item: -int(item[1].get("count") or 0) if isinstance(item[1], dict) else 0,
+    )
+    for name, entry in ordered:
+        entry = entry if isinstance(entry, dict) else {}
+        last = entry.get("last_used_at") or "-"
+        print("%s: %d calls (last %s)" % (name, int(entry.get("count") or 0), last), flush=True)
+    if isinstance(summary, dict):
+        print(
+            "Total %d calls across %d skills."
+            % (int(summary.get("total_calls") or 0), int(summary.get("skills_used") or 0)),
+            flush=True,
+        )
+    return 0
+
+
 async def cmd_skill_create(args: argparse.Namespace) -> int:
     from .connection import _invoke_live, _print_live_result
     result = await _invoke_live(
@@ -358,7 +388,7 @@ async def cmd_skill_delete(args: argparse.Namespace) -> int:
     return 0
 
 
-# user:“skill 界面也做成瀑布流，并分组管理”+(分组管理与 GUI 同能力集：
+# 说明：(分组管理与 GUI 同能力集：
 # list/create/rename/delete/assign 全部转发宿主 skill.group.* RPC。)
 async def cmd_skill_group_list(args: argparse.Namespace) -> int:
     from .connection import _invoke_live

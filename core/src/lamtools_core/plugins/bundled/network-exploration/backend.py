@@ -1,4 +1,4 @@
-"""user:“实现这个插件，也正好实验我们的新插件架构”+(宿主仅作生命周期和审批桥接，业务全部交由一个 Rust 控制器)。"""
+"""说明：(宿主仅作生命周期和审批桥接，业务全部交由一个 Rust 控制器)。"""
 from __future__ import annotations
 
 import asyncio
@@ -15,13 +15,22 @@ ROOT = Path(__file__).resolve().parent
 class NetworkRuntime:
     def __init__(self, context):
         self.context = context
-        self.data_dir = Path(context.app_data_dir or context.data_dir or ROOT) / 'plugins' / 'network-exploration' / 'data'
+        self.data_dir = Path(context.app_data_dir or context.data_dir or ROOT) / 'plugins' / 'easynet' / 'data'
         self.process = None
         self._lock = asyncio.Lock()
         self._sequence = 0
         self._stopping = False
         self._engine_lock = asyncio.Lock()
         self._job = None
+        self._protocol_failed = False
+        # 说明：(控制器异常退出后要能自己拉起来，用户不必重启整个应用)。
+        self._context = None
+        self._last_restart = 0.0
+        self._watchdog = None
+        self._shutting_down = False
+        self._proxy_desired = False
+        self._proxy_running = False
+        self._accelerator_port = 0
 
     @property
     def lifecycle_processes(self):
@@ -32,11 +41,14 @@ class NetworkRuntime:
         return {'network_download': self.network_download}
 
     async def network_download(self, call):
-        # user:“把 download 给做成一个工具，传参下载链接，可指定为前台和后台，以及路径”+(薄封装现有 aria2 队列；后台立即返回，前台轮询到结束或超时)。
+        # 说明：(薄封装现有 aria2 队列；后台立即返回，前台轮询到结束或超时)。
         args = call.arguments if isinstance(call.arguments, dict) else {}
-        # user:“修”+(下载参数原样交给 Rust 统一验证和补默认值；工具只管理等待方式)。
+        # 说明：(下载参数原样交给 Rust 统一验证和补默认值；工具只管理等待方式)。
         fields = ('url', 'filename', 'directory', 'connections', 'proxy', 'route', 'sha256', 'bytes_per_second')
-        payload = {key: args[key] for key in fields if key in args}
+        # JSON null means "not supplied": a strict schema exposes every
+        # property, so a model with nothing to say sends null. Forwarding it
+        # made the controller reject the whole download ("限速应为非负整数").
+        payload = {key: args[key] for key in fields if args.get(key) is not None}
         url = payload.get('url', '')
         filename = payload.get('filename', '')
         directory = payload.get('directory', '')
@@ -88,6 +100,7 @@ class NetworkRuntime:
         return ToolResult(call_id=call.id, name=call.name, status='ok', content=json.dumps(result, ensure_ascii=False))
 
     async def start(self, context):
+        self._context = context
         if self.process is not None and self.process.returncode is None:
             return
         if os.name != 'nt':
@@ -108,30 +121,81 @@ class NetworkRuntime:
         if await permissions.wait() != 0:
             raise RuntimeError('无法保护插件凭据目录，未启动网络服务')
         self._stopping = False
+        self._protocol_failed = False
         self.process = await asyncio.create_subprocess_exec(str(binary), str(self.data_dir), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=5 * 1024 * 1024, creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             from .process_job import ProcessJob
             self._job = ProcessJob(self.process.pid)
+            if self._watchdog is None or self._watchdog.done():
+                self._shutting_down = False
+                self._watchdog = asyncio.create_task(self._watch())
             state = await self.call('status', {})
-            # user:“自动通过网络拓展加速（如果需要）”+(启用本机 CONNECT 加速并供宿主分发请求共享，不更改系统代理)。
-            from lamtools_core.distribution import register_accelerator
+            # 说明：(启用本机 CONNECT 加速并供宿主分发请求共享，不更改系统代理)。
             accelerator = await self.call('accelerator.start', {})
-            register_accelerator(self, f"http://127.0.0.1:{int(accelerator['port'])}")
+            self._accelerator_port = int(accelerator.get('port') or 0)
+            self._proxy_running = bool(state.get('proxy', {}).get('running'))
+            self._sync_distribution_route()
             if any(row.get('status') not in {'complete', 'removed'} for row in state.get('downloads', [])):
                 await self.call('transfer.recover', {})
         except BaseException:
             await self.stop()
             raise
 
+    @staticmethod
+    def _needs_restart(message):
+        return any(marker in message for marker in ('未运行', '提前退出', '响应格式无效', '响应不匹配'))
+
+    async def _restart_controller(self):
+        now = time.monotonic()
+        if now - self._last_restart < 20:
+            raise RuntimeError('网络控制器刚刚重启过，请稍后再试')
+        self._last_restart = now
+        context = self._context
+        if context is None:
+            raise RuntimeError('网络控制器未运行，且缺少重启所需的上下文')
+        desired = self._proxy_desired
+        try:
+            await self.stop(context)
+        except RuntimeError:
+            pass
+        await self.start(context)
+        if desired:
+            try:
+                await self._call_once('proxy.start', {})
+            except Exception:  # noqa: BLE001 - 恢复失败不影响控制器已经回来
+                pass
+
+    async def _watch(self):
+        # 说明：(后台静默崩溃时自己恢复，用户看到的只是短暂重连，而不是整个插件变成未就绪)。
+        while not self._shutting_down:
+            await asyncio.sleep(5)
+            try:
+                async with self._lock:
+                    process = self.process
+                    dead = process is None or process.returncode is not None or self._protocol_failed
+                if dead:
+                    await self._restart_controller()
+            except Exception:  # noqa: BLE001 - 看门狗不能把插件带崩
+                continue
+
     async def call(self, method, params):
-        # user:“建议还是集成一下吧，尽量不把这些安装操作留给用户”+(随插件提供并自动准备成熟内核，页面不要求用户安装)。
+        try:
+            return await self._call_once(method, params)
+        except RuntimeError as exc:
+            if not self._needs_restart(str(exc)):
+                raise
+            await self._restart_controller()
+            return await self._call_once(method, params)
+
+    async def _call_once(self, method, params):
+        # 说明：(随插件提供并自动准备成熟内核，页面不要求用户安装)。
         if method in {'proxy.start', 'transfer.add', 'transfer.recover'}:
             from .engine_install import ensure_bundled_engine
             async with self._engine_lock:
                 await ensure_bundled_engine(ROOT, self.data_dir, 'mihomo' if method == 'proxy.start' else 'aria2')
         async with self._lock:
             process = self.process
-            if process is None or process.returncode is not None:
+            if process is None or process.returncode is not None or self._protocol_failed:
                 raise RuntimeError('网络控制器未运行，请重新启用插件；原有状态会保留')
             self._sequence += 1
             request = json.dumps({'id': self._sequence, 'method': method, 'params': params}, ensure_ascii=False).encode() + b'\n'
@@ -141,34 +205,72 @@ class NetworkRuntime:
                 async with asyncio.timeout(90):
                     process.stdin.write(request)
                     await process.stdin.drain()
-                    response = json.loads(await process.stdout.readline())
+                    # 说明：(EOF 是进程退出，非 JSON；异常帧会破坏请求对应关系，必须废弃这条流)。
+                    raw = await process.stdout.readline()
+                    if not raw:
+                        raise RuntimeError('网络控制器提前退出，未返回响应；请检查是否重复启动或控制器状态异常')
+                    try:
+                        response = json.loads(raw)
+                    except (ValueError, UnicodeError) as exc:
+                        raise RuntimeError('网络控制器响应格式无效') from exc
+                    if not isinstance(response, dict) or not ('result' in response or 'error' in response):
+                        raise RuntimeError('网络控制器响应格式无效')
+                    if response.get('id') != self._sequence:
+                        raise RuntimeError('网络控制器响应不匹配')
             except BaseException:
                 # A cancelled read must never leave a response for the next call.
                 # Closing stdin lets Rust restore its owned network settings.
                 if process.stdin:
                     process.stdin.close()
+                self._protocol_failed = True
                 raise
-            if response.get('id') != self._sequence:
-                raise RuntimeError('网络控制器响应不匹配')
             if 'error' in response:
                 raise ValueError(response['error'])
             result = response['result']
-            # user:“自动通过网络拓展加速（如果需要）”+(手动启停加速器时同步宿主路由，避免保留过期端口)。
+            if method == 'proxy.start':
+                self._proxy_desired = True
+                self._proxy_running = True
+                self._sync_distribution_route()
+            elif method == 'proxy.stop':
+                self._proxy_desired = False
+                self._proxy_running = False
+                self._sync_distribution_route()
+            # 说明：(手动启停加速器时同步宿主路由，避免保留过期端口)。
             if method == 'accelerator.start':
-                from lamtools_core.distribution import register_accelerator
-                register_accelerator(self, f"http://127.0.0.1:{int(result['port'])}")
+                self._accelerator_port = int(result.get('port') or 0)
+                self._sync_distribution_route()
             elif method == 'accelerator.stop':
-                from lamtools_core.distribution import clear_accelerator
-                clear_accelerator(self)
+                self._accelerator_port = 0
+                self._sync_distribution_route()
             return result
 
     async def install_engine(self, params):
         from .engine_install import install_engine
         return await install_engine(self.data_dir, params)
 
+    #: 订阅代理的混合端口由 Rust 控制器固定（controller/src/engines.rs 的 mixed-port）。
+    PROXY_MIXED_PORT = 17890
+
+    def _sync_distribution_route(self):
+        # 说明：(加速器优先，其次订阅代理；都没有时清掉，宿主分发按直连走)。
+        from lamtools_core.distribution import clear_local_route, register_local_route
+        if self._accelerator_port > 0:
+            register_local_route(self, f"http://127.0.0.1:{self._accelerator_port}", kind='accelerator')
+        elif self._proxy_running:
+            register_local_route(self, f"http://127.0.0.1:{self.PROXY_MIXED_PORT}", kind='proxy')
+        else:
+            clear_local_route(self)
+
     async def stop(self, context=None):
-        from lamtools_core.distribution import clear_accelerator
-        clear_accelerator(self)
+        from lamtools_core.distribution import clear_local_route
+        clear_local_route(self)
+        self._accelerator_port = 0
+        self._proxy_running = False
+        self._shutting_down = True
+        watchdog = self._watchdog
+        self._watchdog = None
+        if watchdog is not None and not watchdog.done():
+            watchdog.cancel()
         self._stopping = True
         process = self.process
         if process is None or process.returncode is not None:

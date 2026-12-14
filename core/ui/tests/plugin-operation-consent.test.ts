@@ -1,4 +1,4 @@
-// user:“继续”+(自绘页遇到后台审批时，只响应一次真实确认，关闭后不执行)。
+// 说明：(自绘页遇到后台审批时，只响应一次真实确认，关闭后不执行)。
 import { expect, it, vi } from 'vitest'
 import { consentRpc } from '../src/plugins/consent'
 

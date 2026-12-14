@@ -79,6 +79,13 @@ def apply_run_item_event(state: dict[str, Any] | None, event: RunItemEvent) -> d
     return apply_run_item_event_in_place(next_state, event)
 
 
+def is_retired_run_event(state: dict[str, Any], turn_id: str, run_id: str) -> bool:
+    if not turn_id or not run_id:
+        return False
+    turn = (state.get("turns") or {}).get(turn_id)
+    return isinstance(turn, dict) and run_id in (turn.get("retired_run_ids") or ())
+
+
 def apply_run_item_event_in_place(state: dict[str, Any], event: RunItemEvent) -> dict[str, Any]:
     seen = set(state.get("seen_event_ids") or [])
     if event.event_id in seen:
@@ -96,8 +103,14 @@ def apply_run_item_event_in_place(state: dict[str, Any], event: RunItemEvent) ->
     if len(state["seen_event_ids"]) > 2000:
         state["seen_event_ids"] = state["seen_event_ids"][-2000:]
 
+    if is_retired_run_event(state, event.turn_id, event.run_id):
+        return state
     if event.kind == "status":
         status = event.payload.get("status") or event.status
+        # 说明：(“等成员/成员收尾”只是给人看的标注，不是回合状态：回合产出最终答复后就是
+        # 终态，这条标注不能把它重新标成 running，否则唤醒守卫会以为会话永远在跑。
+        # 事件里的 type 字段不落库，按稳定的 item_id 后缀识别。)
+        annotation_only = str(event.item_id or "").endswith(":sub-agent-wait")
         existing_turn = (state.get("turns") or {}).get(event.turn_id) if event.turn_id else None
         existing_status = str(existing_turn.get("status") or "") if isinstance(existing_turn, dict) else ""
         turn = _upsert_turn(state, event)
@@ -107,9 +120,9 @@ def apply_run_item_event_in_place(state: dict[str, Any], event: RunItemEvent) ->
                 turn["usage"] = {**dict(turn.get("usage") or {}), **event.usage}
             _recompute_thread_status(state)
             return state
-        if status:
+        if status and not annotation_only:
             state["status"] = status
-        if turn is not None and status:
+        if turn is not None and status and not annotation_only:
             turn["status"] = status
         if turn is not None and event.usage and not _is_context_metrics_event(event):
             turn["usage"] = {**dict(turn.get("usage") or {}), **event.usage}
@@ -158,7 +171,7 @@ def apply_run_item_event_in_place(state: dict[str, Any], event: RunItemEvent) ->
                 turn["items"].append(event.item_id)
             turn["last_kind"] = event.kind
             turn["last_seq"] = event.seq or state.get("snapshot_seq", 0)
-            if event.run_id:
+            if event.run_id and not nested_child and not turn.get("active_run_id"):
                 turn["run_id"] = event.run_id
             if not nested_child and str(turn.get("status") or "") not in {"failed", "cancelled", "skipped", "paused"}:
                 # Resolving a server request resumes the existing turn; it does
@@ -385,7 +398,7 @@ def _upsert_turn(state: dict[str, Any], event: RunItemEvent) -> dict[str, Any] |
     )
     turn["last_kind"] = event.kind
     turn["last_seq"] = event.seq or state.get("snapshot_seq", 0)
-    if event.run_id:
+    if event.run_id and not turn.get("active_run_id") and not event.parent_item_id:
         turn["run_id"] = event.run_id
     return turn
 
@@ -612,18 +625,30 @@ def _apply_approval_response(state: dict[str, Any], event: RunItemEvent) -> None
 def _interaction_matches(
     item: dict[str, Any], request_id: str, payload: dict[str, Any]
 ) -> bool:
-    candidates = {
-        request_id,
-        str(payload.get("interaction_id") or ""),
-        str(payload.get("tool_call_id") or ""),
-    }
+    def text(value: Any) -> str:
+        return value.strip() if isinstance(value, str) else ""
+
+    existing_tool = text(item.get("tool_call_id"))
+    incoming_tool = text(payload.get("tool_call_id"))
+    existing_ids = {
+        text(item.get("interaction_id")), text(item.get("request_id")),
+    } - {"", existing_tool}
+    incoming_ids = {
+        text(request_id), text(payload.get("interaction_id")), text(payload.get("request_id")),
+    } - {"", incoming_tool}
+    if existing_ids & incoming_ids:
+        return True
+    if existing_ids and incoming_ids:
+        return False  # Distinct authoritative records cannot merge through a provider ID.
+    turn = text(item.get("turn_id"))
+    scope = text(item.get("scope")) or "main"
+    agent = text(item.get("agent_session_id"))
     return bool(
-        {
-            str(item.get("interaction_id") or ""),
-            str(item.get("request_id") or ""),
-            str(item.get("tool_call_id") or ""),
-        }
-        & candidates
+        existing_tool and existing_tool == incoming_tool
+        and turn and turn == text(payload.get("turn_id"))
+        and scope == (text(payload.get("scope")) or "main")
+        and agent == text(payload.get("agent_session_id"))
+        and (scope == "main" or agent)
     )
 
 
@@ -821,7 +846,7 @@ def recompute_thread_status(state: dict[str, Any]) -> None:
     if _latest_active_turn(state) is not None:
         state["status"] = "running"
         return
-    # user:“发送耗时原则上不应随历史会话长度显著增长”+(这里只需要最新的一轮，
+    # 说明：(这里只需要最新的一轮，
     # 排整个回合表是白花 O(n log n)；max 取第一个最大值，与稳定排序取首项等价)。
     turns = [
         turn for turn in (state.get("turns") or {}).values()

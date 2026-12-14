@@ -14,7 +14,7 @@ function element(attributes: Record<string, string>, box: DOMRect, rendered = tr
   return node
 }
 
-// user:“审查分屏代码，并优化”+(设置页常驻的 listbox 只在真正覆盖浏览器时隐藏网页，不能让它永久空白)。
+// 说明：(设置页常驻的 listbox 只在真正覆盖浏览器时隐藏网页，不能让它永久空白)。
 describe('split browser overlay detection', () => {
   it('ignores listboxes and side cards that do not cover the host', () => {
     const host = element({}, rect(0, 0, 400, 300))

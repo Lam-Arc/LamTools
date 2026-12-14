@@ -1,7 +1,7 @@
 /**
  * L3 视觉边缘识别 Worker。
  *
- * user:“L3 重建对主线程性能的影响”+(fitEdges 要逐像素扫描整张截屏，
+ * 说明：(fitEdges 要逐像素扫描整张截屏，
  * 放在渲染线程会掉帧；这里把纯计算搬进 Worker，主线程只接收线段并更新地形。)
  */
 import { fitEdges, QUALITY_PRESETS, type TerrainQuality, type TerrainSegment } from './terrain.ts'

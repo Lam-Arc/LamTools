@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -364,7 +365,7 @@ def strip_unsupported_content(messages: Any, capability: str) -> None:
     cap = (capability or "").strip().lower()
     if cap != "text" or not isinstance(messages, list):
         return
-    image_part_types = {"image_url", "input_image"}
+    image_part_types = {"image_url", "input_image", "image", "inlineData"}
     for message in messages:
         if not isinstance(message, dict):
             continue
@@ -505,6 +506,9 @@ def response_path(profile: dict[str, Any], section: str, key: str, fallback: str
     return str(value) if value else fallback
 
 
+PROVIDER_ROUTE_SCOPE_KEY = "_provider_route_scope"
+
+
 def _provider_state_envelope(
     *,
     protocol: str,
@@ -519,6 +523,9 @@ def _provider_state_envelope(
     if model:
         state["model"] = str(model)
     state.update(values)
+    route_scope = profile.get(PROVIDER_ROUTE_SCOPE_KEY)
+    if isinstance(route_scope, str) and route_scope:
+        state["route_scope"] = route_scope
     return state
 
 
@@ -529,9 +536,11 @@ def _provider_state_matches(
     protocol: str,
     model: str = "",
 ) -> bool:
-    """Only replay opaque state to the protocol/profile/model that produced it."""
+    """Opaque continuation belongs to the actual provider route."""
 
     if not isinstance(state, dict):
+        return False
+    if state.get("route_scope") != profile.get(PROVIDER_ROUTE_SCOPE_KEY):
         return False
     if str(state.get("protocol") or "").strip().lower() != protocol.lower():
         return False
@@ -857,7 +866,8 @@ def update_provider_stream_state(
                         item for item in parts
                         if isinstance(item, dict)
                         and isinstance(item.get("functionCall"), dict)
-                        and item.get("functionCall", {}).get("name") == part.get("functionCall", {}).get("name")
+                        and part["functionCall"].get("id")
+                        and item["functionCall"].get("id") == part["functionCall"]["id"]
                     ),
                     None,
                 )
@@ -899,7 +909,18 @@ def update_provider_stream_state(
                 output=[],
             )
             state = copy.deepcopy(state)
-            state.setdefault("output", []).append(copy.deepcopy(item))
+            output_items = state.setdefault("output", [])
+            item_id = item.get("id")
+            call_id = item.get("call_id")
+            for index, prior in enumerate(output_items):
+                if isinstance(prior, dict) and (
+                    (item_id and item_id == prior.get("id"))
+                    or (call_id and call_id == prior.get("call_id"))
+                ):
+                    output_items[index] = copy.deepcopy(item)
+                    break
+            else:
+                output_items.append(copy.deepcopy(item))
             return state
         if str(chunk.get("type") or "") == "response.function_call_arguments.delta":
             state = current if _provider_state_matches(
@@ -921,7 +942,7 @@ def update_provider_stream_state(
                     item
                     for item in output_items
                     if isinstance(item, dict)
-                    and str(item.get("call_id") or item.get("id") or "") == call_id
+                    and call_id and call_id in {str(item.get("call_id") or ""), str(item.get("id") or "")}
                 ),
                 None,
             )
@@ -1020,9 +1041,22 @@ def build_profiled_openai_request(
     )
     if capability.strip().lower() == "text":
         strip_unsupported_content(payload.get("messages"), capability)
+    request_config = _extra_dict(profile.get("request"))
+    # 说明：(DeepSeek 工具结果的 content 必须是字符串，重放历史时也按此格式发送。)
+    if request_config.get("tool_content_as_text") is True:
+        for message in payload["messages"]:
+            content = message["content"]
+            if message["role"] != "tool" or not isinstance(content, list):
+                continue
+            message["content"] = "\n".join(
+                part["text"]
+                for part in content
+                if isinstance(part, dict)
+                and part.get("type") in {"text", "input_text", "output_text"}
+                and isinstance(part.get("text"), str)
+            )
     variables = {"thinking_budget": thinking_budget}
     apply_request_payload(payload, profile=profile, variables=variables)
-    request_config = _extra_dict(profile.get("request"))
     has_reasoning_profile = isinstance(request_config.get("reasoning"), dict)
     if has_reasoning_profile or thinking_enabled:
         apply_thinking_payload(
@@ -1050,6 +1084,15 @@ def build_profiled_openai_request(
     # level is explicitly off.
     if reasoning_effort and not reasoning_level and effective_level != "off" and not has_reasoning_profile:
         payload["reasoning_effort"] = reasoning_effort
+    # 说明：(watsonx 托管 Chat 的项目和工具选择字段与通用兼容层不同。)
+    if profile.get("transport") == "watsonx-chat":
+        project = str(profile.get("project_id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", project):
+            raise ValueError("IBM watsonx project ID is required")
+        payload["project_id"] = project
+        payload.pop("stream_options", None)
+        if isinstance(payload.get("tool_choice"), str):
+            payload["tool_choice_option"] = payload.pop("tool_choice")
     return {
         "endpoint": endpoint_path(profile, endpoint_fallback, model=request.model, stream=stream),
         "payload": payload,
@@ -1076,6 +1119,8 @@ def build_profiled_responses_request(
 
     chat_payload = build_openai_payload(request, stream=stream)
     messages = chat_payload.pop("messages", [])
+    # 说明：(在转为原生内容块之前过滤不支持的输入，不修改会话里的原始附件。)
+    strip_unsupported_content(messages, capability)
     chat_payload.pop("stream_options", None)
     payload: dict[str, Any] = {
         key: value for key, value in chat_payload.items() if key != "tools"
@@ -1307,6 +1352,21 @@ def normalize_responses_stream_event(event: dict[str, Any], profile: dict[str, A
     if event_type in {"response.reasoning_summary_text.delta", "response.reasoning_text.delta"}:
         content = event.get("delta") or event.get("text") or ""
         return LLMStreamEvent(kind="thinking_delta", content=str(content), raw=event) if content else None
+    # 说明：(Responses 的 item_id 与执行调用 call_id 不同。)
+    if event_type == "response.output_item.added":
+        item = event.get("item")
+        if not isinstance(item, dict) or item.get("type") != "function_call":
+            return None
+        return LLMStreamEvent(
+            kind="tool_call_delta",
+            raw=event,
+            metadata={"tool_calls_delta": [{
+                "index": int(event.get("output_index") or 0),
+                "id": str(item.get("call_id") or item.get("id") or ""),
+                "type": "function",
+                "function": {"name": str(item.get("name") or ""), "arguments": str(item.get("arguments") or "")},
+            }]},
+        )
     if event_type == "response.function_call_arguments.delta":
         delta = str(event.get("delta") or "")
         if not delta:
@@ -1317,7 +1377,7 @@ def normalize_responses_stream_event(event: dict[str, Any], profile: dict[str, A
             raw=event,
             metadata={"tool_calls_delta": [{
                 "index": index,
-                "id": str(event.get("call_id") or event.get("item_id") or ""),
+                "id": str(event.get("call_id") or ""),
                 "type": "function",
                 "function": {"arguments": delta},
             }]},
@@ -1350,8 +1410,10 @@ def build_profiled_gemini_request(
     ``reasoning_effort`` at the root.
     """
 
+    messages = [message.to_dict() for message in request.messages]
+    strip_unsupported_content(messages, capability)
     contents, system_parts = _gemini_contents_from_messages(
-        [message.to_dict() for message in request.messages],
+        messages,
         profile=profile,
         model=request.model,
     )
@@ -1426,6 +1488,7 @@ def _gemini_contents_from_messages(
     model: str = "",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     contents: list[dict[str, Any]] = []
+    native_call_ids: set[str] = set()
     system_parts: list[dict[str, Any]] = []
     tail_system_parts: list[dict[str, Any]] = []
     if not isinstance(messages, list):
@@ -1451,6 +1514,7 @@ def _gemini_contents_from_messages(
             continue
 
         if role == "assistant":
+            native_call_ids.clear()
             if isinstance(profile, dict):
                 restored = _gemini_content_from_state(
                     message.get("provider_state"),
@@ -1458,6 +1522,13 @@ def _gemini_contents_from_messages(
                     model=model,
                 )
                 if restored is not None:
+                    native_call_ids.update(
+                        str(part["functionCall"]["id"])
+                        for part in restored.get("parts") or []
+                        if isinstance(part, dict)
+                        and isinstance(part.get("functionCall"), dict)
+                        and part["functionCall"].get("id")
+                    )
                     contents.append(restored)
                     continue
             for tool_call in message.get("tool_calls") or []:
@@ -1488,7 +1559,12 @@ def _gemini_contents_from_messages(
                     response = {"result": raw_response}
             if not isinstance(response, dict):
                 response = {"result": response}
-            parts = [{"functionResponse": {"name": tool_name, "response": response}}]
+            function_response = {"name": tool_name, "response": response}
+            call_id = str(message.get("tool_call_id") or "")
+            # Echo native IDs only; generated application IDs are not Gemini call IDs.
+            if call_id in native_call_ids:
+                function_response["id"] = call_id
+            parts = [{"functionResponse": function_response}]
             role_name = "user"
         else:
             role_name = "user"
@@ -1619,53 +1695,61 @@ def normalize_gemini_response_with_profile(
     return result
 
 
-def normalize_gemini_stream_event(event: dict[str, Any], profile: dict[str, Any]) -> LLMStreamEvent | None:
+# 说明：(Gemini 单帧的正文、思考、工具及用量均转发。)
+def normalize_gemini_stream_events(
+    event: dict[str, Any],
+    profile: dict[str, Any],
+    *,
+    tool_index_start: int = 0,
+) -> list[LLMStreamEvent]:
     del profile
     if isinstance(event.get("error"), dict):
-        return LLMStreamEvent(
+        return [LLMStreamEvent(
             kind="error",
             error=str(event["error"].get("message") or "Unknown error"),
             raw=event,
-        )
-    content, thinking, tool_calls, finish_reason = _gemini_candidate_values(event)
-    usage = _gemini_usage(event.get("usageMetadata"))
-    if tool_calls:
-        return LLMStreamEvent(
-            kind="tool_call_delta",
-            raw=event,
-            finish_reason=finish_reason if finish_reason != "stop" else None,
-            usage=usage,
-            metadata={"tool_calls_delta": tool_calls},
-        )
+        )]
+    content, thinking, tool_calls, finish_reason = _gemini_candidate_values(
+        event, tool_index_start=tool_index_start,
+    )
+    events = []
     if thinking:
-        return LLMStreamEvent(
-            kind="thinking_delta",
-            content=thinking,
-            raw=event,
-            finish_reason=finish_reason if finish_reason != "stop" else None,
-            usage=usage,
-        )
+        events.append(LLMStreamEvent(kind="thinking_delta", content=thinking, raw=event))
     if content:
-        return LLMStreamEvent(
-            kind="content_delta",
-            content=content,
-            raw=event,
-            finish_reason=finish_reason if finish_reason != "stop" else None,
-            usage=usage,
-        )
-    if usage is not None or finish_reason != "stop":
-        return LLMStreamEvent(kind="finish", finish_reason=finish_reason, usage=usage, raw=event)
-    return None
+        events.append(LLMStreamEvent(kind="content_delta", content=content, raw=event))
+    if tool_calls:
+        events.append(LLMStreamEvent(
+            kind="tool_call_delta", raw=event, metadata={"tool_calls_delta": tool_calls},
+        ))
+    usage = _gemini_usage(event.get("usageMetadata"))
+    candidates = event.get("candidates")
+    if isinstance(candidates, list) and any(isinstance(candidate, dict) and candidate.get("finishReason") for candidate in candidates):
+        events.append(LLMStreamEvent(kind="finish", finish_reason=finish_reason, usage=usage, raw=event))
+    elif usage is not None:
+        events.append(LLMStreamEvent(kind="usage", usage=usage, raw=event))
+    return events
 
 
-def _gemini_candidate_values(response: dict[str, Any]) -> tuple[str, str, list[dict[str, Any]], str]:
+def normalize_gemini_stream_event(event: dict[str, Any], profile: dict[str, Any]) -> LLMStreamEvent | None:
+    """Compatibility wrapper; HTTP streaming dispatches the entire event list."""
+    events = normalize_gemini_stream_events(event, profile)
+    if not events:
+        return None
+    priority = {"error": 0, "tool_call_delta": 1, "thinking_delta": 2, "content_delta": 3, "finish": 4, "usage": 5}
+    primary = min(events, key=lambda event: priority[event.kind])
+    return replace(primary, usage=events[-1].usage, finish_reason=events[-1].finish_reason)
+
+
+def _gemini_candidate_values(
+    response: dict[str, Any], *, tool_index_start: int = 0,
+) -> tuple[str, str, list[dict[str, Any]], str]:
     content = ""
     thinking = ""
     tool_calls: list[dict[str, Any]] = []
     candidates = response.get("candidates")
     if not isinstance(candidates, list):
         candidates = []
-    for candidate_index, candidate in enumerate(candidates):
+    for candidate in candidates:
         if not isinstance(candidate, dict):
             continue
         candidate_content = candidate.get("content") if isinstance(candidate.get("content"), dict) else {}
@@ -1675,9 +1759,10 @@ def _gemini_candidate_values(response: dict[str, Any]) -> tuple[str, str, list[d
                 continue
             if isinstance(part.get("functionCall"), dict):
                 call = part["functionCall"]
+                index = tool_index_start + len(tool_calls)
                 tool_calls.append({
-                    "index": candidate_index,
-                    "id": str(call.get("id") or call.get("name") or ""),
+                    "index": index,
+                    "id": str(call.get("id") or f"gemini-call-{index}"),
                     "type": "function",
                     "function": {
                         "name": str(call.get("name") or ""),
@@ -1751,6 +1836,9 @@ def build_profiled_anthropic_request(
     system_content = ""
     chat_messages: list[dict[str, Any]] = []
     tail_system_messages: list[dict[str, Any]] = []
+    if capability.strip().lower() == "text":
+        messages = [dict(message) for message in messages]
+        strip_unsupported_content(messages, capability)
     for message in messages:
         if message.get("role") == "system":
             if _is_marked_tail_system_message(message):
@@ -1787,9 +1875,6 @@ def build_profiled_anthropic_request(
                 model=model,
             )
         )
-
-    if capability.strip().lower() == "text":
-        strip_unsupported_content(chat_messages, capability)
 
     payload: dict[str, Any] = {
         "model": model,
@@ -1832,6 +1917,14 @@ def build_profiled_anthropic_request(
     ):
         for key in ("temperature", "top_p", "top_k"):
             payload.pop(key, None)
+    # 说明：(Vertex Claude 的模型属于路径，版本属于正文；不改变直连 Messages。)
+    if profile.get("transport") == "vertex-anthropic":
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]*", model):
+            raise ValueError("Invalid Vertex Claude model ID")
+        action = "streamRawPredict" if stream else "rawPredict"
+        payload.pop("model", None)
+        payload.update(anthropic_version="vertex-2023-10-16", stream=stream)
+        return {"endpoint": f"/models/{model}:{action}", "payload": payload}
     return {
         "endpoint": endpoint_path(profile, endpoint_fallback),
         "payload": payload,
@@ -2053,23 +2146,69 @@ def _anthropic_image_block_from_url(url: str) -> dict[str, Any] | None:
     return None
 
 
+# 一次只取一个事件时沿用的优先级：保持旧行为不变（错误 > 工具 > 思考 > 正文）。
+_LEGACY_STREAM_EVENT_PRIORITY = (
+    "error",
+    "tool_call_delta",
+    "thinking_delta",
+    "content_delta",
+    "finish",
+    "usage",
+)
+
+
 def normalize_stream_chunk_with_profile(
     chunk: dict[str, Any],
     profile: dict[str, Any],
 ) -> LLMStreamEvent | None:
+    """Return the single most important event a chunk carries (legacy entry).
+
+    Callers that can consume more than one event per chunk must use
+    ``normalize_stream_chunk_events_with_profile``: 一个 chunk 同时带正文与思考/工具时，
+    这里只会交出一个事件，另一个会被丢弃。
+    """
+    events = normalize_stream_chunk_events_with_profile(chunk, profile)
+    for kind in _LEGACY_STREAM_EVENT_PRIORITY:
+        for event in events:
+            if event.kind != kind:
+                continue
+            if event is events[-1]:
+                return event
+            # 单事件视图沿用旧契约：finish_reason / usage 仍要随这个事件一起交出去。
+            tail = events[-1]
+            return replace(
+                event,
+                finish_reason=event.finish_reason or tail.finish_reason,
+                usage=event.usage if event.usage is not None else tail.usage,
+                metadata={**dict(tail.metadata or {}), **dict(event.metadata or {})},
+            )
+    return None
+
+
+def normalize_stream_chunk_events_with_profile(
+    chunk: dict[str, Any],
+    profile: dict[str, Any],
+) -> list[LLMStreamEvent]:
+    """Return every event one wire chunk carries, in the order the model produced it.
+
+    说明：(OpenAI 兼容网关会把思考尾部与第一段正文、或把整段旁白与
+    tool_call 合并进同一个 chunk。一个 chunk 只产出一个事件，就等于把同一块里的正文
+    静默丢掉，表现为回复开头缺字或整段旁白消失；这里按 思考 → 正文 → 工具 的顺序把
+    全部载荷都交出去)。
+    """
     if "error" in chunk and isinstance(chunk["error"], dict):
         err = chunk["error"]
-        return LLMStreamEvent(
+        return [LLMStreamEvent(
             kind="error",
             error=str(err.get("message", "Unknown error")),
             raw=chunk,
             metadata={"error": err},
-        )
+        )]
 
     finish_reason = get_path(chunk, response_path(profile, "stream_response", "finish_reason", "choices.0.finish_reason"))
     usage = get_path(chunk, response_path(profile, "stream_response", "usage", "usage"))
     if usage and not get_path(chunk, "choices.0.delta") and not finish_reason:
-        return LLMStreamEvent(kind="usage", usage=_usage_from_raw(usage), raw=chunk)
+        return [LLMStreamEvent(kind="usage", usage=_usage_from_raw(usage), raw=chunk)]
 
     # Delta extraction must happen BEFORE the finish_reason check: some
     # providers send the final tool_call arguments fragment in the same
@@ -2077,18 +2216,6 @@ def normalize_stream_chunk_with_profile(
     # that last fragment is silently dropped and the tool-call JSON ends up
     # truncated (→ arguments_parse_error).
     tool_calls_delta = get_path(chunk, response_path(profile, "stream_response", "tool_calls_delta", "choices.0.delta.tool_calls"))
-    if tool_calls_delta:
-        return LLMStreamEvent(
-            kind="tool_call_delta",
-            content="",
-            raw=chunk,
-            finish_reason=str(finish_reason) if finish_reason else None,
-            usage=_usage_from_raw(usage) if usage else None,
-            metadata={
-                "tool_calls_delta": tool_calls_delta,
-                **({"finish_reason": finish_reason} if finish_reason else {}),
-            },
-        )
 
     reasoning = get_path(chunk, response_path(profile, "stream_response", "reasoning_delta", "choices.0.delta.reasoning_content"))
     if reasoning in (None, ""):
@@ -2100,39 +2227,50 @@ def normalize_stream_chunk_with_profile(
         reasoning = get_path(chunk, "choices.0.delta.reasoning")
     if reasoning in (None, ""):
         reasoning = get_path(chunk, "choices.0.delta.thinking")
-    if reasoning:
-        return LLMStreamEvent(
-            kind="thinking_delta",
-            content=str(reasoning),
-            raw=chunk,
-            finish_reason=str(finish_reason) if finish_reason else None,
-            usage=_usage_from_raw(usage) if usage else None,
-            metadata={"finish_reason": finish_reason} if finish_reason else {},
-        )
 
     content = get_path(chunk, response_path(profile, "stream_response", "content_delta", "choices.0.delta.content"))
+
+    # 同一块里的载荷按模型真实的产出顺序排队：先思考，再正文，最后才是工具调用。
+    events: list[LLMStreamEvent] = []
+    if reasoning:
+        events.append(LLMStreamEvent(kind="thinking_delta", content=str(reasoning), raw=chunk))
     if content:
-        return LLMStreamEvent(
-            kind="content_delta",
-            content=str(content),
+        events.append(LLMStreamEvent(kind="content_delta", content=str(content), raw=chunk))
+    if tool_calls_delta:
+        events.append(LLMStreamEvent(
+            kind="tool_call_delta",
+            content="",
             raw=chunk,
+            metadata={"tool_calls_delta": tool_calls_delta},
+        ))
+
+    if events:
+        # finish_reason / usage 只挂在最后一个事件上：同一份用量如果挂在每个事件上，
+        # 下游按事件累计就会重复记账。
+        tail = events[-1]
+        events[-1] = replace(
+            tail,
             finish_reason=str(finish_reason) if finish_reason else None,
             usage=_usage_from_raw(usage) if usage else None,
-            metadata={"finish_reason": finish_reason} if finish_reason else {},
+            metadata={
+                **dict(tail.metadata or {}),
+                **({"finish_reason": finish_reason} if finish_reason else {}),
+            },
         )
+        return events
 
     # A provider finish reason is not the end of the transport.  Usage may be
     # delivered in a later usage-only chunk before [DONE].
     if finish_reason:
-        return LLMStreamEvent(
+        return [LLMStreamEvent(
             kind="finish",
             raw=chunk,
             usage=_usage_from_raw(usage) if usage else None,
             finish_reason=str(finish_reason),
             metadata={"finish_reason": finish_reason},
-        )
+        )]
 
-    return None
+    return []
 
 
 def normalize_response_with_profile(
@@ -2349,10 +2487,12 @@ __all__ = [
     "normalize_anthropic_response_with_profile",
     "normalize_gemini_response_with_profile",
     "normalize_gemini_stream_event",
+    "normalize_gemini_stream_events",
     "normalize_response_with_profile",
     "normalize_responses_response_with_profile",
     "normalize_responses_stream_event",
     "normalize_stream_chunk_with_profile",
+    "normalize_stream_chunk_events_with_profile",
     "reasoning_off_supported",
     "resolve_adapter_profile_from_profiles",
     "response_path",

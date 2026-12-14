@@ -1,6 +1,6 @@
 """Register RPC operations declared by v2 plugins.
 
-user:“插件自己也提供操作”+插件目录里的 operations.jsonc 在启动时挂进同一个
+说明：插件目录里的 operations.jsonc 在启动时挂进同一个
 操作目录，插件禁用后操作自动不可用；重名一律拒绝并记录，不做先装赢。
 
 Handler contract::
@@ -106,7 +106,7 @@ def read_operations(manifest: PluginManifest) -> list[PluginOperationSpec]:
                 raise CapabilityError(manifest.name, "operation entry is missing name")
             if not handler or ":" not in handler:
                 if process_runtime:
-                    # user:“外部进程插件运行时”+(进程插件在 operations.jsonc 里
+                    # 说明：(进程插件在 operations.jsonc 里
                     # 只声明名字，处理函数在子进程里，不需要 Python 模块路径)。
                     handler = f"process:{name}"
                 else:
@@ -169,7 +169,7 @@ def assemble_operations(
 
 
 def _load_handler_module(spec: PluginOperationSpec, module_name: str) -> Any:
-    # user:“该重建就重建”+(工具、操作和后端共享同一模块空间与卸载时机)。
+    # 说明：(工具、操作和后端共享同一模块空间与卸载时机)。
     from .loading import load_module
     return load_module(spec.root, module_name)
 
@@ -206,7 +206,7 @@ def _work_root(request: OperationRequest) -> Path:
 def _process_backend(host: PluginHost, plugin: str) -> Any | None:
     """Return the live process backend for a plugin, if it declares one.
 
-    user:“外部进程插件运行时”+(Node 等插件由宿主托管，操作也走同一条进程，
+    说明：(Node 等插件由宿主托管，操作也走同一条进程，
     不再要求操作实现必须是 Python 模块)。
     """
     from .process_runtime import ProcessBackend, process_runtime_spec
@@ -224,7 +224,7 @@ def _process_backend(host: PluginHost, plugin: str) -> Any | None:
 
 def build_handler(spec: PluginOperationSpec, host: PluginHost, consent: Any = None):
     async def run(request: OperationRequest) -> OperationResult:
-        # user:“继续”+(审批在宿主后台先于导入和执行；自绘面板也不能绕过)。
+        # 说明：(审批在宿主后台先于导入和执行；自绘面板也不能绕过)。
         if spec.permission != "auto_allow":
             if consent is None:
                 return OperationResult(name=spec.name, status="blocked", payload={"error": "操作审批服务不可用"})
@@ -236,10 +236,11 @@ def build_handler(spec: PluginOperationSpec, host: PluginHost, consent: Any = No
             try:
                 value = await backend.call_operation(spec.name, request.payload or {}, request.metadata or {})
             except Exception as exc:  # noqa: BLE001 - a dead process must not kill the catalog
+                # 说明：(外部进程调用失败无法排除它已经提交副作用)。
                 return OperationResult(
                     name=spec.name,
                     status="error",
-                    payload={"error": f"{type(exc).__name__}: {exc}"},
+                    payload={"error": f"{type(exc).__name__}: {exc}", "may_have_changed": True},
                 )
             if isinstance(value, OperationResult):
                 return value
@@ -288,10 +289,14 @@ def build_handler(spec: PluginOperationSpec, host: PluginHost, consent: Any = No
             if inspect.isawaitable(value):
                 value = await value
         except Exception as exc:  # noqa: BLE001
+            payload = {"error": f"{type(exc).__name__}: {exc}"}
+            # 说明：(只传递明确的可能已写入标志，避免客户端误以为失败等于回滚)。
+            if vars(exc).get("may_have_changed") is True:
+                payload["may_have_changed"] = True
             return OperationResult(
                 name=spec.name,
                 status="error",
-                payload={"error": f"{type(exc).__name__}: {exc}"},
+                payload=payload,
             )
         if isinstance(value, OperationResult):
             return value

@@ -1,7 +1,7 @@
 /**
  * 物理：泰拉瑞亚式瓦片物理。
  *
- * user:"包括寻路，边，判定框全部都与泰拉瑞亚一致，先一致，再适配"+
+ * 说明：
  * "所有的行为完全按照《泰拉瑞亚》去对齐，不用考虑既有实现"+
  * (实体是瓦片尺寸的 AABB 判定框（泰拉瑞亚玩家 1.25×2.625 格）；
  *  碰撞 = AABB 对瓦片网格的分轴扫掠：实心瓦四面阻挡、单向板只挡自上而下的
@@ -69,7 +69,7 @@ export interface MotionIntent {
   dragTarget?: Vec2 | null
   /**
    * 穿越地形（用户拖拽）。
-   * user:"我拖住桌宠的时候，不应该有任何一个除了屏幕（也就是 L0 级）的墙壁会挡住它"+
+   * 说明：
    * (拖拽主控期间只受屏幕边界钳制；窗口/手绘线/绳梯等一律不挡。)
    */
   ghost?: boolean
@@ -168,7 +168,7 @@ export function stepBody(
   // 1) 绳梯：身体与绳梯瓦片重叠且有攀爬意图 → 攀爬态（重力暂停）。
   const footCell = grid.worldToCell(body.x, body.y - 1)
   const centerCell = grid.worldToCell(body.x, body.y - body.height / 2)
-  // user:"竖边就像泰拉瑞亚里的绳子一样，或者说是《MC》里的梯子一样"+
+  // 说明：
   // (绳梯穿过窗口顶的单向板时，板瓦本身盖掉了绳梯瓦；向上爬经过板瓦这一段
   //  仍算抓附，才能爬过板顶站上去。)
   // 脚所在的那一格是单向板、下面接着绳梯：绳子从板顶穿下来的最后一段。
@@ -272,7 +272,7 @@ export function stepBody(
     // 下落穿透窗口计时。
     if (body.dropTimer > 0) body.dropTimer = Math.max(0, body.dropTimer - dt)
     if (intent.dropThrough && body.grounded) {
-      // user:"平台可上也可下"+(站在单向板上提交下落：短暂无视单向板，穿下去。)
+      // 说明：(站在单向板上提交下落：短暂无视单向板，穿下去。)
       body.dropTimer = config.dropThroughTime
       body.grounded = false
     }
@@ -290,7 +290,7 @@ export function stepBody(
   }
 
   // 7) 抓挂：头顶贴到单向板下沿 → 吸附。
-  // user:"L1顶部那一条是可以悬挂的"+
+  // 说明：
   // (从梯顶横移到檐下时角色已停在屏幕钳制线，竖直速度是 0；只要头已贴板
   //  或还在上升就允许吸附，不再死磕 vy<0。)
   if (intent.hang && !body.hung && body.hangCooldown <= 0) {

@@ -126,7 +126,7 @@ class SystemPromptWaterfall:
         self._handlers = [entry for entry in self._handlers if entry[2] != str(plugin)]
 
     def assemble(self, context: PromptContext, assembly: PromptAssembly) -> PromptAssembly:
-        # user:“宿主能力补齐和接口完善与文档更新”+(所有变换在副本上提交，失败后主程序可以真正回退未被插件污染的原提示词)。
+        # 说明：(所有变换在副本上提交，失败后主程序可以真正回退未被插件污染的原提示词)。
         context = deepcopy(context)
         assembly = self._contributions.apply(context, deepcopy(assembly))
         for _order, _sequence, plugin, handler in sorted(self._handlers, key=lambda item: (item[0], item[1])):
@@ -149,7 +149,7 @@ class SystemPromptWaterfall:
                         "PromptAssembly or None"
                     )
                 assembly = result
-        # user:“接口完善”+(插件返回损坏的结构必须在回退边界内报错，已交付结果与插件保留的对象分离)。
+        # 说明：(插件返回损坏的结构必须在回退边界内报错，已交付结果与插件保留的对象分离)。
         from .prompt_extensions import _order
         if not isinstance(assembly.text, str) or not isinstance(assembly.sections, list):
             raise TypeError("prompt assembly requires string text and a section list")

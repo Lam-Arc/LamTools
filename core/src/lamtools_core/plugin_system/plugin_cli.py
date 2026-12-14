@@ -1,6 +1,6 @@
 """Manifest-driven CLI contributions for the unified plugin system.
 
-user:“插件自己也提供 CLI 命令”+插件在 plugin.json 的 ``cli.commands`` 里
+说明：插件在 plugin.json 的 ``cli.commands`` 里
 声明一棵 argparse 树，Core 只管装载协议；坏命令跳过并报告，不连坐。
 """
 

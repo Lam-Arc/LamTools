@@ -1,4 +1,4 @@
-// user:“继续”+(所有插件表面复用宿主确认组件；一次审批只响应后台捕获的请求)。
+// 说明：(所有插件表面复用宿主确认组件；一次审批只响应后台捕获的请求)。
 import { h, render } from 'vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import type { PluginRpc } from './types'

@@ -1,4 +1,4 @@
-"""user:“每一个地方 sunday 都有等价或者近似接口”+(插件/父会话模型政策沿用原会话CAS；目录不是授权)。"""
+"""说明：(插件/父会话模型政策沿用原会话CAS；目录不是授权)。"""
 from copy import deepcopy
 
 from lamtools_core.async_tasks import finish_on_cancel
@@ -28,7 +28,7 @@ class PluginSubagentModelsAPI:
         self._root = context.work_root
 
     def _check_binding(self):
-        # user:“复用原宿主权威”+(读取前后使用同一会话宿主与启动代检查，不能向已替换宿主继续派发策略操作)。
+        # 说明：(读取前后使用同一会话宿主与启动代检查，不能向已替换宿主继续派发策略操作)。
         self._scope.check_open()
         if self._context.service("session_data") is not self._host:
             raise _error("host-changed", "Session data host changed")
@@ -69,7 +69,7 @@ class PluginSubagentModelsAPI:
     def _route(self, ref):
         models = self._context.models
         selected = models.resolve(ref)
-        # user:“审查当前代码，然后继续”+(原监督器最终保存wire ID；多提供方同wire不能静默丢失路由身份)。
+        # 说明：(原监督器最终保存wire ID；多提供方同wire不能静默丢失路由身份)。
         rows = models.list()
         if any(row.id != selected.id and (row.model_id in {selected.id, selected.model_id}
                                          or row.id == selected.model_id) for row in rows):

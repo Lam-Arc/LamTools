@@ -1,4 +1,4 @@
-/* user:“专门对小屏或者说分屏状态做一下适配”+(每个页面独立响应可用宽度，保持桌面控件密度与内容可达性)。 */
+/* 说明：(每个页面独立响应可用宽度，保持桌面控件密度与内容可达性)。 */
 .core-app-page {
   container: app-page / inline-size;
   display: flex;
@@ -56,7 +56,7 @@
   .core-app-page .history-time { min-width: 0; flex-basis: 100%; }
 }
 
-/* user:“内容没有为上方标题栏让位”+(手机上的整版界面顶上没有条，浮动返回键占住那一条，
+/* 说明：(手机上的整版界面顶上没有条，浮动返回键占住那一条，
    内容让位；两个变量都由入口或宿主给出，桌面端恒为 0)。 */
 .core-app-page {
   padding-top: var(--full-area-head-inset, 0px);
@@ -72,12 +72,17 @@
   background: var(--theme-main-background, rgba(27, 29, 34, 0.92));
 }
 
-/* user:“清晰展示当前设备、连接状态和运行位置”+(跟着状态栏下来，不挡内容)。 */
+/* 说明：(跟着状态栏下来，不挡内容)。 */
 /* 断线时同一个位置换成橙色提示，不再让人以为还连在电脑上。 */
 .core-remote-badge.is-lost {
   background: color-mix(in srgb, #ff8a3d 18%, transparent);
   color: #ffb089;
   animation: core-remote-lost-pulse 2.4s ease-in-out infinite;
+}
+
+/* 说明：(减少动态效果时保留断线提示，停止持续闪动)。 */
+@media (prefers-reduced-motion: reduce) {
+  .core-remote-badge.is-lost { animation: none; }
 }
 
 @keyframes core-remote-lost-pulse {

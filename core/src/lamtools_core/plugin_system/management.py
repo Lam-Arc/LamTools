@@ -1,4 +1,4 @@
-"""user:“该重建就重建”+(安装、启停、更新和卸载共用同一事务与调用排空流程)。"""
+"""说明：(安装、启停、更新和卸载共用同一事务与调用排空流程)。"""
 from __future__ import annotations
 
 import asyncio
@@ -77,14 +77,14 @@ def refresh_catalogs(host):
 
 
 def validate_conflicts(host, incoming):
-    # user:“该重建就重建”+(冲突必须在导入插件代码之前拒绝，不能安装成功后才静默丢入口)。
+    # 说明：(冲突必须在导入插件代码之前拒绝，不能安装成功后才静默丢入口)。
     from .capabilities import assemble_capabilities
     from .operation_bridge import assemble_operations, read_operations
     manifests = [item for item in host.discover() if item.name != incoming.name]
     manifests.append(incoming)
     errors = [*assemble_capabilities(manifests).errors,
               *assemble_operations(manifests, include_disabled=True).errors]
-    # user:“该重建就重建”+(仅拒绝涉及本次插件的错误，允许修复无关坏插件)。
+    # 说明：(仅拒绝涉及本次插件的错误，允许修复无关坏插件)。
     errors = [item for item in errors if item.get("plugin") == incoming.name]
     for spec in read_operations(incoming):
         for catalog in list(getattr(host, "operation_catalogs", ())):
@@ -95,6 +95,8 @@ def validate_conflicts(host, incoming):
 
 
 async def set_enabled(host, name, enabled):
+    # 说明：(插件开关不得排空或停止内置网络服务)。
+    host.assert_plugin_managed(name)
     manager = supervisor(host)
     async with manager.mutation(name):
         if host.get(name) is None:
@@ -134,7 +136,8 @@ async def uninstall(host, name, keep_data=True):
 
 
 async def reload(host, name):
-    # user:“该修修 如果是架构问题就重构”+(重载也使用同一变更边界，先拒绝新调用再排空旧调用)。
+    host.assert_plugin_managed(name)
+    # 说明：(重载也使用同一变更边界，先拒绝新调用再排空旧调用)。
     manager = supervisor(host)
     async with manager.mutation(name):
         manifest = host.get(name)
@@ -156,7 +159,7 @@ async def reload(host, name):
 
 
 def replacement_recovery(host, manager, name, transaction, was_enabled):
-    # user:“该修修 如果是架构问题就重构”+(恢复按阶段重试；清理未成功时保留事务和备份，不能误报回滚完成)。
+    # 说明：(恢复按阶段重试；清理未成功时保留事务和备份，不能误报回滚完成)。
     restored = False
 
     async def recover():
@@ -197,7 +200,8 @@ async def install_or_update(host, payload, *, update=False):
         raise
     try:
         incoming = load_manifest(directory / "plugin.json")
-        # user:“安装的时候直接从 GitHub 上”+(市场包的清单身份必须与所选发布项完全一致，验证在停止旧插件之前)。
+        host.assert_plugin_managed(incoming.name)
+        # 说明：(市场包的清单身份必须与所选发布项完全一致，验证在停止旧插件之前)。
         if payload.get("expected_name") and incoming.name != payload["expected_name"]:
             raise ValueError("安装包插件名称与市场条目不一致")
         if payload.get("expected_version") and incoming.version != payload["expected_version"]:
@@ -210,7 +214,7 @@ async def install_or_update(host, payload, *, update=False):
         manager = supervisor(host)
         async with manager.mutation(incoming.name):
             existing = host.get(incoming.name)
-            # user:“注意一下插件市场，如果没有或者没做好的话给它做好”+(下载期间其他请求可能已更新插件，替换事务内必须再次阻止降级)。
+            # 说明：(下载期间其他请求可能已更新插件，替换事务内必须再次阻止降级)。
             if existing and payload.get("no_downgrade"):
                 from lamtools_core.update.checker import compare_versions
                 if compare_versions(incoming.version, existing.version) < 0:
@@ -232,7 +236,7 @@ async def install_or_update(host, payload, *, update=False):
                 await manager.stop(name)
                 stopped = True
                 manager.forget(name)
-                # user:“修完打包发布新版本”+(首次安装和更新共用持久事务，后端就绪后才提交)。
+                # 说明：(首次安装和更新共用持久事务，后端就绪后才提交)。
                 io = asyncio.create_task(asyncio.to_thread(host.begin_update if update else host.begin_install, directory))
                 try:
                     transaction = await asyncio.shield(io)

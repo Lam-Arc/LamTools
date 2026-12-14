@@ -10,7 +10,7 @@ CommandRunner = Callable[..., Awaitable[Any]]
 
 
 def _git_directory(call: ToolCall, project_root: Path) -> Path:
-    # user:“继续”+(Git调用只使用送审前固定的cwd；保留原项目根和已有调用目标)。
+    # 说明：(Git调用只使用送审前固定的cwd；保留原项目根和已有调用目标)。
     args = call.arguments if isinstance(call.arguments, dict) else {}
     raw = args.get("cwd")
     if raw is None:
@@ -71,7 +71,7 @@ def make_git_diff_handler(
             return ToolResult(call_id=call.id, name=call.name, status="failed", error=str(error), error_code="git/invalid-cwd")
         args = ["git", "diff"]
         path_str = call.arguments.get("path", "") if isinstance(call.arguments, dict) else ""
-        # user:“继续”+(非法路径类型不能进入原生参数；过滤路径相对已固定的Git目录解释)。
+        # 说明：(非法路径类型不能进入原生参数；过滤路径相对已固定的Git目录解释)。
         if path_str is None:
             path_str = ""
         if type(path_str) is not str:

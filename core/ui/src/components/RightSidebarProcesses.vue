@@ -12,14 +12,14 @@
         :title="loading ? t('刷新中…') : t('刷新')"
         @click="fetchProcesses()"
       >
-        <RotateCw :size="13" :stroke-width="1.8" :class="{ 'is-spinning': loading }" aria-hidden="true" />
+        <RotateCw :size="13" :stroke-width="1.8" :class="{ 'is-spinning sunday-spin sunday-spin--slow': loading }" aria-hidden="true" />
       </button>
     </div>
 
     <div class="core-process-panel__list">
-      <p v-if="errorText" class="core-process-panel__notice is-error" role="alert">{{ errorText }}</p>
-      <p v-else-if="actionError" class="core-process-panel__notice is-error" role="alert">{{ actionError }}</p>
-      <p v-else-if="loading && processes.length === 0" class="core-process-panel__notice" role="status">{{ t("正在读取后台进程…") }}</p>
+      <p v-if="errorText" class="core-process-panel__notice is-error" role="alert"><SundayStatus kind="error">{{ errorText }}</SundayStatus></p>
+      <p v-else-if="actionError" class="core-process-panel__notice is-error" role="alert"><SundayStatus kind="error">{{ actionError }}</SundayStatus></p>
+      <p v-else-if="loading && processes.length === 0" class="core-process-panel__notice" role="status"><SundayStatus kind="loading">{{ t("正在读取后台进程…") }}</SundayStatus></p>
 
       <div v-for="process in processes" :key="process.pid" class="core-process-panel__item" :data-process-pid="process.pid">
         <div class="core-process-panel__row">
@@ -66,11 +66,12 @@
               <span v-if="process.persistent">{{ t("长期驻留（轮次结束后继续运行）") }}</span>
               <span v-else>{{ t("随轮次结束清理") }}</span>
             </p>
-            <div class="core-process-panel__log-tabs" role="tablist" :aria-label="t('进程日志')">
+            <div class="core-process-panel__log-tabs" role="tablist" :aria-label="t('进程日志')" @keydown="onTabGroupKeydown">
               <button
                 type="button"
                 role="tab"
                 :aria-selected="logStream === 'stdout'"
+                :tabindex="logStream === 'stdout' ? 0 : -1"
                 :class="{ active: logStream === 'stdout' }"
                 @click="selectLogStream('stdout')"
               >{{ t("标准输出") }}</button>
@@ -78,6 +79,7 @@
                 type="button"
                 role="tab"
                 :aria-selected="logStream === 'stderr'"
+                :tabindex="logStream === 'stderr' ? 0 : -1"
                 :class="{ active: logStream === 'stderr' }"
                 @click="selectLogStream('stderr')"
               >{{ t("错误输出") }}</button>
@@ -87,13 +89,18 @@
         </Transition>
       </div>
 
-      <p v-if="processes.length === 0 && !loading && !errorText" class="core-process-panel__empty">{{ t("没有正在登记的后台进程") }}</p>
+      <p v-if="processes.length === 0 && !loading && !errorText" class="core-process-panel__empty"><SundayStatus kind="empty">{{ t("没有正在登记的后台进程") }}</SundayStatus></p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+// 说明：(进程刷新使用共享旋转反馈)。
+import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
+// 说明：(进程日志标签使用共享键盘导航)。
+import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { RotateCw, Square, X } from 'lucide-vue-next'
@@ -114,12 +121,14 @@ interface BackgroundProcessItem {
 
 const props = withDefaults(defineProps<{
   title?: string
+  active?: boolean
   requestRpc?: RightSidebarRpc
   sessionId?: string | null
   /** Live backend events; process/changed and command tool activity trigger a refresh. */
   processSignal?: unknown
 }>(), {
   title: 'Background Processes',
+  active: true,
   requestRpc: undefined,
   sessionId: null,
   processSignal: undefined,
@@ -138,6 +147,7 @@ const logState = ref<{ content: string; truncated: boolean; missing: boolean }>(
 const pendingPid = ref(0)
 const nowTick = ref(Date.now())
 let loadRevision = 0
+let logRevision = 0
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let tickTimer: ReturnType<typeof setInterval> | null = null
 let actionErrorTimer: ReturnType<typeof setTimeout> | null = null
@@ -228,6 +238,7 @@ function elapsedLabel(process: BackgroundProcessItem): string {
 function toggleExpanded(process: BackgroundProcessItem): void {
   if (expandedPid.value === process.pid) {
     expandedPid.value = 0
+    logRevision += 1
     return
   }
   expandedPid.value = process.pid
@@ -244,6 +255,9 @@ async function selectLogStream(stream: 'stdout' | 'stderr'): Promise<void> {
 async function fetchLog(process: BackgroundProcessItem, stream: 'stdout' | 'stderr'): Promise<void> {
   const requestRpc = props.requestRpc
   if (!requestRpc || !props.sessionId) return
+  // 说明：(切换进程或日志时只显示当前请求的结果，旧响应不能覆盖新选择)。
+  const revision = ++logRevision
+  logState.value = { content: '', truncated: false, missing: false }
   try {
     const response = await requestRpc('process.log', {
       thread_id: props.sessionId,
@@ -251,16 +265,18 @@ async function fetchLog(process: BackgroundProcessItem, stream: 'stdout' | 'stde
       stream,
       max_bytes: 16384,
     })
+    if (revision !== logRevision) return
     logState.value = {
       content: typeof response?.content === 'string' ? response.content : '',
       truncated: response?.truncated === true,
       missing: response?.missing === true,
     }
   } catch (cause) {
+    if (revision !== logRevision) return
     logState.value = {
       content: cause instanceof Error ? cause.message : String(cause),
       truncated: false,
-      missing: true,
+      missing: false,
     }
   }
 }
@@ -326,25 +342,36 @@ function isProcessSignal(event: unknown): boolean {
 }
 
 watch(() => props.sessionId, () => {
+  logRevision += 1
   expandedPid.value = 0
-  void fetchProcesses()
+  if (props.active) void fetchProcesses()
 })
 watch(() => props.processSignal, (event) => {
-  if (!isProcessSignal(event)) return
+  if (!props.active || !isProcessSignal(event)) return
   const now = Date.now()
   if (now - signalFetchAt < 1500) return
   signalFetchAt = now
   void fetchProcesses()
 })
 
-onMounted(() => {
+// 说明：(后台进程页在隐藏标签中暂停轮询，返回时更新)。
+function syncPolling() {
+  if (pollTimer) clearInterval(pollTimer)
+  if (tickTimer) clearInterval(tickTimer)
+  pollTimer = null
+  tickTimer = null
+  if (!props.active) return
+  nowTick.value = Date.now()
   void fetchProcesses()
   pollTimer = setInterval(() => { void fetchProcesses() }, 4000)
   tickTimer = setInterval(() => { nowTick.value = Date.now() }, 1000)
-})
+}
+onMounted(syncPolling)
+watch(() => props.active, syncPolling)
 
 onBeforeUnmount(() => {
   loadRevision += 1
+  logRevision += 1
   if (pollTimer) clearInterval(pollTimer)
   if (tickTimer) clearInterval(tickTimer)
   if (actionErrorTimer) clearTimeout(actionErrorTimer)
@@ -376,10 +403,10 @@ defineExpose({ fetchProcesses })
   justify-content: center;
   min-width: 26px;
   min-height: 26px;
-  border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
   color: color-mix(in srgb, var(--text) 58%, transparent);
+  border: 0;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -394,14 +421,6 @@ defineExpose({ fetchProcesses })
 .core-process-panel__log-tabs button:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--blue) 75%, transparent);
   outline-offset: 1px;
-}
-
-.core-process-panel__refresh svg.is-spinning {
-  animation: core-process-spin 1s linear infinite;
-}
-
-@keyframes core-process-spin {
-  to { transform: rotate(360deg); }
 }
 
 .core-process-panel__list {
@@ -444,17 +463,17 @@ defineExpose({ fetchProcesses })
   grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: .45rem;
-  border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   padding: 0 .5rem;
   text-align: left;
   font: inherit;
-  cursor: pointer;
   transition:
     background var(--dur-fast) var(--ease-out),
     transform var(--dur-fast) var(--ease-out);
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
 }
 
 .core-process-panel__main:hover {
@@ -523,11 +542,9 @@ defineExpose({ fetchProcesses })
   justify-content: center;
   min-width: 26px;
   min-height: 26px;
-  border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
   color: color-mix(in srgb, var(--text) 58%, transparent);
-  cursor: pointer;
+
 }
 
 .core-process-panel__action:hover:not(:disabled) {
@@ -634,7 +651,6 @@ defineExpose({ fetchProcesses })
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .core-process-panel__refresh svg.is-spinning { animation: none; }
   .core-process-panel__main,
   .core-process-detail-enter-active,
   .core-process-detail-leave-active {

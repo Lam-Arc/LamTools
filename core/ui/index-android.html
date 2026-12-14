@@ -8,13 +8,13 @@
   <!--
     The boot layer's styles are inline on purpose.
 
-    user:“原生窗口底色先挡住白闪，随后 HTML 启动层接管”+(所以这一段不是由打包出来的
+    说明：(所以这一段不是由打包出来的
     CSS 提供：那份 CSS 要等模块脚本下载解析完才生效，而第一个白帧就发生在它之前)。
     Everything below must work before any bundle is parsed, which is why it is here and
     not in a stylesheet.
 
     背景是一张网格渐变（mesh gradient），不是几个彩色圆叠在一起：
-    user:“要的是像苹果或者说谷歌那种，就是很高级的流动感”+(所以用canvas逐像素算一遍
+    说明：(所以用canvas逐像素算一遍
     低分辨率色场再平滑放大——色与色之间是插值出来的连续过渡，没有圆心、没有边、没有
     色带，五个色点只是在很慢地互相游动)。
   -->
@@ -224,7 +224,7 @@
   <!--
     The boot layer lives beside #app, never inside it: Vue empties #app on mount, and the
     whole point of this node is to survive that until the workspace has painted.
-    user:“启动层独立于 #app，Vue 挂载不会清掉它”+(所以是 body 的兄弟节点，不是子节点)。
+    说明：(所以是 body 的兄弟节点，不是子节点)。
   -->
   <div id="boot-screen" class="sunday-boot" role="status" aria-live="polite">
     <canvas id="boot-field" class="sunday-boot__canvas" aria-hidden="true"></canvas>

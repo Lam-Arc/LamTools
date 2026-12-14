@@ -5,6 +5,7 @@ import {
   applyCoreAppEvent,
   createCoreAppServerRuntimeController,
   createCoreAppServerRuntimeState,
+  createCoreWorkbenchProjectionCache,
   hydrateSnapshot,
   selectChatMessages,
   selectCoreWorkbenchMessages,
@@ -14,8 +15,313 @@ import {
   type CoreSyncChangeNotification,
 } from '../src/appServer'
 import { TransportRpcError } from '../src/transport'
+import { pendingKey, pendingWritesFor, rememberPendingWrite, settlePendingWrite } from '../src/appServer/pendingWrites'
 
 describe('core appServer runtime store', () => {
+  it.each([false, true])('updates the submitted question without rebuilding existing messages (paged: %s)', async (paged) => {
+    const runtime = createCoreAppServerRuntimeState()
+    let pushSnapshot!: (value: CoreAppSnapshot) => void
+    const initial = versionedSnapshot(8, 'running', 8)
+    const core = initial.core!
+    core.items = {
+      'old-answer': { item_id: 'old-answer', turn_id: 'old-turn', seq: 2, status: 'completed', payload: { type: 'agentMessage', content: 'Existing answer' } },
+      question: { item_id: 'question', turn_id: 'turn-1', seq: 8, status: 'waiting', payload: { type: 'questionGroup', question_group_id: 'group-1', questions: [{ id: 'choice', title: 'Continue?' }] } },
+    }
+    core.item_order = ['old-answer', 'question']
+    core.turns = {
+      'old-turn': { turn_id: 'old-turn', status: 'completed', items: ['old-answer'], context_metrics: { total_tokens: 20 } },
+      'turn-1': { turn_id: 'turn-1', status: 'waiting', items: ['question'] },
+    }
+    const updated = structuredClone(initial)
+    updated.snapshot_seq = 10
+    updated.seen_event_ids = ['answer-accepted']
+    if (paged) updated.history_page = {
+      char_limit: 4000, character_count: 120, item_count: 2, total_items: 2, has_more: false,
+    }
+    updated.core!.items!.question.status = 'completed'
+    updated.core!.items!.question.payload!.closed_reason = 'user_message'
+    updated.core!.turns!['turn-1'].status = 'running'
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        pushSnapshot = callbacks.onSnapshot
+        return fakeClient(async (method) => {
+          if (method === 'thread/resume') return { snapshot: initial }
+          if (method === 'turn/steer') pushSnapshot(updated)
+          return { applied: true }
+        })
+      },
+    })
+    await controller.connect('thread-1')
+    const cache = createCoreWorkbenchProjectionCache()
+    const before = selectCoreWorkbenchMessages(runtime.state!, { active: true }, cache)
+
+    await controller.steerTurn('thread-1', 'turn-1', 'Continue', 'question-answer')
+
+    const after = selectCoreWorkbenchMessages(runtime.state!, { active: true }, cache)
+    expect(after.map(message => message.id)).toEqual(before.map(message => message.id))
+    expect(after[0]).toBe(before[0])
+    expect(after[1]?.parts).toContainEqual(expect.objectContaining({
+      id: 'question', status: 'completed', metadata: expect.objectContaining({ closed_reason: 'user_message' }),
+    }))
+  })
+
+  it('keeps finalized text from a pushed snapshot when a queued stream fragment arrives', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let receive!: (event: CoreAppEvent) => void
+    let pushSnapshot!: (value: CoreAppSnapshot) => void
+    const initial = versionedSnapshot(8, 'running', 8)
+    const updated = versionedSnapshot(10, 'running', 10)
+    updated.core!.turns = { 'turn-1': { turn_id: 'turn-1', status: 'running', items: ['response-1'] } }
+    updated.core!.items = {
+      'response-1': { item_id: 'response-1', turn_id: 'turn-1', seq: 9, status: 'completed', content: 'Existing answer', payload: { type: 'agentMessage', content: 'Existing answer' } },
+    }
+    updated.core!.item_order = ['response-1']
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        receive = callbacks.onEvent
+        pushSnapshot = callbacks.onSnapshot
+        return fakeClient(async method => method === 'thread/resume' ? { snapshot: initial } : {})
+      },
+      scheduleFrame: callback => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+    receive(runItemDelta('queued-stream', 'Existing answer'))
+    pushSnapshot(updated)
+    frames.shift()?.()
+
+    expect(runtime.state?.core?.items?.['response-1']).toMatchObject({ content: 'Existing answer', status: 'completed' })
+
+    const next = runItemDelta('next-stream', 'Next answer')
+    receive({ ...next, item_id: 'response-2', payload: { ...next.payload, item_id: 'response-2' } })
+    frames.shift()?.()
+    expect(runtime.state?.core?.items?.['response-2']?.content).toBe('Next answer')
+  })
+
+  it('backfills missing event 4 before applying event 5 and drains all replay pages', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    let receive!: (event: CoreAppEvent) => void
+    const frames: Array<() => void> = []
+    const four = { ...runItemEvent('event-4', 4, 4, 'four'), transient: false }
+    const five = { ...runItemEvent('event-5', 5, 5, 'five'), transient: false }
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method !== 'thread/resume') return {}
+      if (params.include_snapshot !== false) return { snapshot: versionedSnapshot(3, 'running', 3) }
+      if (params.last_seen_seq === 3) return { events: [four], has_more: true, next_after_seq: 4 }
+      return { events: [five], has_more: false, next_after_seq: 5 }
+    })
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        receive = callbacks.onEvent
+        return fakeClient(request)
+      },
+      scheduleFrame: callback => frames.push(callback),
+      recoverSequenceGaps: () => true,
+    })
+    await controller.connect('thread-1')
+    receive(five)
+    frames.shift()?.()
+    expect(runtime.state?.snapshot_seq).toBe(3)
+    await vi.waitFor(() => expect(runtime.state?.snapshot_seq).toBe(5))
+    expect(runtime.state?.core?.items?.['response-1']?.content).toBe('fourfive')
+    expect(request.mock.calls.filter(([, params]) => params.include_snapshot === false).map(([, params]) => params.last_seen_seq)).toEqual([3, 4])
+  })
+
+  it('shows remote streaming, guidance, queue and completion in order without a snapshot', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    let onSyncChange: ((change: CoreSyncChangeNotification) => void) | undefined
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        onEvent = callbacks.onEvent
+        onSyncChange = callbacks.onSyncChange
+        return fakeClient(async method => method === 'thread/resume'
+          ? { snapshot: versionedSnapshot(1, 'running', 1) }
+          : {})
+      },
+      scheduleFrame: callback => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+
+    onEvent?.(runItemDelta('stream-a', 'First '))
+    onEvent?.(runItemDelta('stream-b', 'chunk'))
+    frames.shift()?.()
+    expect(runtime.state?.core?.items?.['response-1']?.content).toBe('First chunk')
+
+    const guideId = 'turn-1:user:guide:fixture'
+    const guide = runItemEvent('guidance', 2, 2, '')
+    onSyncChange?.({ thread_id: 'thread-1', revision: 2 })
+    onEvent?.({
+      ...guide,
+      item_id: guideId,
+      payload: {
+        ...guide.payload,
+        item_id: guideId,
+        status: 'completed',
+        payload: { type: 'userMessage', status: 'completed', content: [{ type: 'text', text: 'Guide' }] },
+      },
+    })
+    onSyncChange?.({ thread_id: 'thread-1', revision: 3 })
+    onEvent?.({
+      ...queueEvent('queue/itemAccepted', 'q1', { input: [{ type: 'text', text: 'Next' }] }, 3),
+      revision: 3,
+    })
+    frames.shift()?.()
+
+    expect(selectChatMessages(runtime.state!).flatMap(message => message.parts))
+      .toContainEqual(expect.objectContaining({ item_id: guideId, type: 'guidance', content: 'Guide' }))
+    expect(runtime.state?.queue?.map(item => item.queue_item_id)).toEqual(['q1'])
+    expect(runtime.state?.snapshot_seq).toBe(3)
+
+    onSyncChange?.({ thread_id: 'thread-1', revision: 4 })
+    onEvent?.({ ...runStatusEvent('completed', 'completed'), seq: 4, revision: 4 })
+    frames.shift()?.()
+    expect(runtime.state?.status).toBe('completed')
+    expect(runtime.state?.core?.turns?.['turn-1']?.status).toBe('completed')
+    expect(runtime.state?.snapshot_seq).toBe(4)
+  })
+
+  it('checks saved writes on reopen without resending them', async () => {
+    const threadId = 'thread-1'
+    const now = Date.now()
+    for (const id of ['old-sent', 'old-unconfirmed']) rememberPendingWrite({
+      key: pendingKey(threadId, id), threadId, clientMessageId: id,
+      method: 'turn/start', createdAt: now, expiresAt: now + 60_000,
+    })
+    const received: CoreAppEvent = { event_id: 'receipt', seq: 1, thread_id: threadId,
+      method: 'turn/accepted', client_message_id: 'old-sent', created_at: '', payload: {} }
+    const request = vi.fn(async (method: string, _params: Record<string, unknown>) => {
+      if (method === 'thread/writeReceipts') return { events: [received] }
+      if (method === 'thread/resume') return { snapshot: snapshot(2, 'completed') }
+      return {}
+    })
+    const onResponseEvent = vi.fn()
+    const runtime = createCoreAppServerRuntimeState()
+    const controller = createCoreAppServerRuntimeController(runtime, { onResponseEvent, createClient: () => fakeClient(request) })
+    try {
+      await controller.connect(threadId)
+      await vi.waitFor(() => expect(onResponseEvent).toHaveBeenCalledWith(received))
+      expect(request).toHaveBeenCalledWith('thread/writeReceipts', {
+        thread_id: threadId, client_message_ids: ['old-sent', 'old-unconfirmed'],
+      }, expect.any(Number))
+      expect(request.mock.calls.some(([method]) => method === 'turn/start')).toBe(false)
+      expect(pendingWritesFor(threadId).map(write => write.clientMessageId)).toEqual(['old-unconfirmed'])
+    } finally {
+      controller.disconnect()
+      for (const id of ['old-sent', 'old-unconfirmed']) settlePendingWrite(pendingKey(threadId, id))
+    }
+  })
+
+  it('refreshes a stale historical edit without automatically retrying it', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const request = vi.fn(async (method: string, _params: Record<string, unknown>) => {
+      if (method === 'thread/resume') return { snapshot: snapshot(2, 'completed') }
+      if (method === 'thread/read') return { snapshot: versionedSnapshot(9, 'completed', 9) }
+      if (method === 'turn/replace') throw new TransportRpcError(-32600, 'Revision conflict', { code: 'REVISION_CONFLICT' })
+      return {}
+    })
+    const controller = createCoreAppServerRuntimeController(runtime, { createClient: () => fakeClient(request) })
+    await controller.connect('thread-1')
+    await expect(controller.startTurn('thread-1', 'edited', undefined, {
+      replace_turn_id: 'old', expected_revision: 1,
+    }, 'conflict-edit')).rejects.toThrow()
+    expect(request.mock.calls.filter(([method]) => method === 'turn/replace')).toEqual([
+      ['turn/replace', expect.objectContaining({ expected_revision: 1 }), expect.any(Number)],
+    ])
+    expect(runtime.state?.snapshot_seq).toBe(9)
+  })
+
+  // 说明：(桌面发送携带闲时派发选项，队列编辑被拒时提示未保存)。
+  it('requests desktop queue wake-up and surfaces an edit refused after dispatch', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const request = vi.fn(async (method: string, _params: Record<string, unknown>) => {
+      if (method === 'thread/resume') return { snapshot: snapshot(1, 'completed') }
+      if (method === 'queue/update') return { applied: false, reason: 'queue_item_unavailable', events: [] }
+      return {}
+    })
+    const controller = createCoreAppServerRuntimeController(runtime, { createClient: () => fakeClient(request) })
+    await controller.connect('thread-1')
+    await controller.queueInput('thread-1', 'late text', {}, 'queue-request')
+    expect(request).toHaveBeenCalledWith('queue/create', expect.objectContaining({ dispatch_if_idle: true }), expect.any(Number))
+    await expect(controller.updateQueueInput('thread-1', 'sent-item', 'edited')).rejects.toThrow('修改未保存')
+  })
+
+  // 说明：(编辑提交后重载原会话并接受更低的对话游标，迟到的回执不影响当前会话)。
+  it('reloads a committed replacement once and never reloads a different selected thread', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const reads: string[] = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    const rollback: CoreAppEvent = { event_id: 'rollback-1', thread_id: 'thread-1', seq: 2,
+      method: 'session/rollback', created_at: '', payload: { snapshot_required: true } }
+    const accepted: CoreAppEvent = { event_id: 'accept-1', thread_id: 'thread-1', seq: 3,
+      method: 'turn/accepted', turn_id: 'replacement', created_at: '', payload: { rollback_event_id: 'rollback-1' } }
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        onEvent = callbacks.onEvent
+        return fakeClient(async (method, params) => {
+          if (method === 'turn/replace') return { events: [rollback, accepted] }
+          if (method === 'thread/read') {
+            reads.push(String(params.thread_id))
+            return { snapshot: snapshot(3, 'running') }
+          }
+          if (method === 'thread/resume') return { snapshot: {
+            ...snapshot(reads.length ? 3 : 99, 'running'), thread_id: params.thread_id,
+          } }
+          return {}
+        })
+      },
+    })
+    await controller.connect('thread-1')
+    expect(runtime.state?.snapshot_seq).toBe(99)
+    await controller.startTurn('thread-1', 'changed', undefined, { replace_turn_id: 'old', expected_revision: 0 }, 'edit-request')
+    await vi.waitFor(() => expect(runtime.state?.snapshot_seq).toBe(3))
+    onEvent?.(rollback)
+    expect(reads).toEqual(['thread-1'])
+    await controller.switchThread('thread-2')
+    onEvent?.(accepted)
+    expect(runtime.state?.thread_id).toBe('thread-2')
+    expect(reads).toEqual(['thread-1'])
+  })
+
+  it('acknowledges a queue replay without recreating its deleted item', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const accepted: CoreAppEvent = {
+      event_id: 'queue-accept', thread_id: 'thread-1', item_id: 'deleted-item', seq: 2,
+      method: 'queue/itemAccepted', created_at: '', client_message_id: 'queue-request',
+      payload: { queue_item_id: 'deleted-item', input: [{ type: 'text', text: 'old' }] },
+    }
+    const onResponseEvent = vi.fn()
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      onResponseEvent,
+      createClient: () => fakeClient(async (method) => {
+        if (method === 'queue/create') return { queue_item: null, accepted: true, replayed: true, events: [accepted] }
+        if (method === 'thread/resume') return { snapshot: snapshot(1, 'completed') }
+        return {}
+      }),
+    })
+    await controller.connect('thread-1')
+    await controller.queueInput('thread-1', 'old', {}, 'queue-request')
+    expect(onResponseEvent).toHaveBeenCalledWith(accepted)
+    expect(runtime.state?.queue || []).toEqual([])
+  })
+
+  it('recognizes a persisted guidance receipt without changing old guidance outcomes', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: () => fakeClient(async (method, params) => {
+        if (method !== 'turn/steer') return {}
+        const events = params.client_message_id === 'durable'
+          ? [{ method: 'turn/steered', payload: { guidance_id: 'durable' } }]
+          : []
+        return { applied: true, events }
+      }),
+    })
+    await controller.connect('thread-1')
+    expect((await controller.steerTurn('thread-1', 'turn-1', 'first', 'durable')).serverOwnsRecovery).toBe(true)
+    expect((await controller.steerTurn('thread-1', 'turn-1', 'second', 'legacy')).serverOwnsRecovery).toBeUndefined()
+  })
+
   it('explicit Resume reopens the same turn while preserving completed items', () => {
     const initial = snapshot(2, 'cancelled')
     initial.turns = { 'turn-1': { turn_id: 'turn-1', status: 'cancelled', items: ['complete'] } }
@@ -194,7 +500,7 @@ describe('core appServer runtime store', () => {
     })
     await controller.connect('thread-1')
 
-    // user:“引导在结束边界之后被接收：原回合结束，创建一条真实用户消息并开启新回合”
+    // 说明：
     // +(这段文字已经是新回合里的用户消息：界面既不能报"引导没有生效"，也不能报"已排队")。
     const outcome = await controller.steerTurn('thread-1', 'turn-1', '继续写')
     expect(outcome.applied).toBe(false)
@@ -621,8 +927,8 @@ describe('core appServer runtime store', () => {
       { type: 'text', text: '请 ' },
       { type: 'skill', name: 'reviewer', source_text: '/reviewer' },
     ])
-    const commands = await controller.listCommands('E:\\LamTools')
-    const result = await controller.executeCommand('thread-1', 'compact', 'E:\\LamTools', '创建发布计划')
+    const commands = await controller.listCommands('D:\\Example')
+    const result = await controller.executeCommand('thread-1', 'compact', 'D:\\Example', '创建发布计划')
     const guided = await controller.guideQueueInput('thread-1', 'turn-1', 'queue-1', 'updated guidance')
 
     expect(calls[0].method).toBe('turn/start')
@@ -639,7 +945,7 @@ describe('core appServer runtime store', () => {
         thread_id: 'thread-1',
         command: 'compact',
         arguments: '创建发布计划',
-        work_root: 'E:\\LamTools',
+        work_root: 'D:\\Example',
         expected_revision: 0,
       },
     })

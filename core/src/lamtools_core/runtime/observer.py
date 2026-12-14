@@ -1,7 +1,6 @@
 """Managed observer scripts that emit durable Arrange signals over JSON Lines.
 
-user:“Observer 可靠事件投递、ACK、去重与重放；Observer 正常退出与失败重启策略”
-+(v1 协议原样保留但只保证尽力而为；v2 在宿主事务提交之后回 ACK，观察器只有收到
+说明：(v1 协议原样保留但只保证尽力而为；v2 在宿主事务提交之后回 ACK，观察器只有收到
 ACK 才能推进自己的游标，从而做到“重复投递可以，丢事件不可以”)。
 """
 
@@ -206,8 +205,7 @@ def _spawn_observer_child(
 ) -> _ChildHandle:
     """创建观察器子进程。
 
-    user:“实现进程创建阶段原子加入 Job Object，消除 spawn 后再登记的竞态窗口”
-    +(优先用 CreateProcessW + PROC_THREAD_ATTRIBUTE_JOB_LIST；不可用时退回
+    说明：(优先用 CreateProcessW + PROC_THREAD_ATTRIBUTE_JOB_LIST；不可用时退回
     asyncio 并在 spawn 后补登记，同时明确标记降级)。
     """
     if os.name == "nt":
@@ -416,7 +414,7 @@ class ObserverSupervisor:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 — 循环级自愈
-                # user:“后台调度器异常自愈及健康检查”+(一次数据库抖动不能让
+                # 说明：(一次数据库抖动不能让
                 # 整个观察器监管永久停摆；记录、退避、继续)。
                 self._consecutive_failures += 1
                 self._last_error = f"{type(exc).__name__}: {exc}"
@@ -498,7 +496,7 @@ class ObserverSupervisor:
             name=f"arrange-observer:{job.id}",
         )
         previous = self._states.get(job.id) or _RuntimeState()
-        # user:“父子进程残留”+(登记到 kill-on-close job：宿主被强杀时
+        # 说明：(登记到 kill-on-close job：宿主被强杀时
         # job 句柄随之关闭，子进程树被系统回收)。
         job_handle = assign_kill_on_close_job(process)
         self._processes[job.id] = _ObserverProcess(
@@ -537,7 +535,7 @@ class ObserverSupervisor:
             return
         restart_policy = str(job.observer.get("restart") or "always")
         if restart_policy == "on-failure" and return_code == 0:
-            # user:“Observer 正常退出与失败重启策略”+(on-failure 的语义是
+            # 说明：(on-failure 的语义是
             # 只在失败时重启；正常退出是终态，必须写进持久层，否则下一轮
             # reconcile 会把它当 desired 又拉起来，形成热循环)。
             self._set_state(
@@ -796,11 +794,15 @@ def _terminate_tree(process: asyncio.subprocess.Process) -> None:
         return
     if os.name == "nt":
         try:
+            # 说明：(收尸用的 taskkill 也不许弹窗)。
+            from lamtools_core.win_spawn import hidden_kwargs
+
             subprocess.run(
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
                 capture_output=True,
                 timeout=5,
                 check=False,
+                **hidden_kwargs(),
             )
             return
         except (OSError, subprocess.TimeoutExpired):

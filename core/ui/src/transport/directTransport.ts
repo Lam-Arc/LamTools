@@ -61,6 +61,7 @@ export class DirectHttpTransport {
         headers: { ...this.defaultHeaders, ...(input.headers || {}) },
         body: input.body as unknown as BodyInit | undefined,
         signal: controller.signal,
+        ...(input.cache ? { cache: input.cache } : {}),
       }).then(async (response) => {
         const buffer = await response.arrayBuffer()
         const headers: Record<string, string> = {}
@@ -118,7 +119,7 @@ export class DirectTransport implements LamToolsTransport {
     this.createSocket = options.webSocketFactory || ((url) => new WebSocket(url))
   }
 
-  // user:“辅助对话”+(共享连接配置和认证，独立拥有请求、事件订阅与关闭生命周期)。
+  // 说明：(共享连接配置和认证，独立拥有请求、事件订阅与关闭生命周期)。
   fork(): DirectTransport { return new DirectTransport({ ...this.options }) }
 
   async connect(): Promise<void> {
@@ -208,7 +209,8 @@ export class DirectTransport implements LamToolsTransport {
     this.connectPromise = null
     const socket = this.socket
     this.socket = null
-    this.rejectPending(new Error('LamTools transport closed'))
+    // 说明：(关闭连接上的在途请求仍可能已经执行，由回执核对确认)。
+    this.rejectPending(new TransportDisconnectedError())
     rejectConnect?.(new Error('LamTools transport closed during connect'))
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close()
     this.setState('disconnected')

@@ -1,4 +1,4 @@
-"""user:“第二阶段结束后 就继续开展第三阶段”+(一元Remote结果按明确选择传原始字节附件，结果有界且失败不发送半份响应)。"""
+"""说明：(一元Remote结果按明确选择传原始字节附件，结果有界且失败不发送半份响应)。"""
 import json
 import math
 import secrets
@@ -63,7 +63,7 @@ def encode_remote_response(status, payload, *, limits):
         ancestors.add(id(value))
         try:
             if record:
-                # user:“第二阶段结束后 就继续开展第三阶段”+(原会话SDK记录按字段进入同一限额/循环检测，不能先asdict无界深拷贝或冒充DSH字段)。
+                # 说明：(原会话SDK记录按字段进入同一限额/循环检测，不能先asdict无界深拷贝或冒充DSH字段)。
                 result = {}
                 for field in fields(value):
                     charge(field.name)
@@ -101,5 +101,5 @@ def encode_remote_response(status, payload, *, limits):
         parts.append(f"--{boundary}--\r\n".encode())
         return Response(b"".join(parts), status_code=status, media_type="multipart/form-data; boundary=" + boundary)
     except (ValueError, TypeError, UnicodeError, RecursionError, OverflowError):
-        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(在任何响应发送前完成投影和限额检查，错误只公开稳定代码，不带业务值或半份二进制)。
+        # 说明：(在任何响应发送前完成投影和限额检查，错误只公开稳定代码，不带业务值或半份二进制)。
         return JSONResponse({"error": {"code": "gateway/invalid-result", "message": "Remote result is invalid or exceeds limits"}}, status_code=502)

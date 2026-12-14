@@ -103,13 +103,11 @@
   flex: 0 0 var(--sidebar-row-height);
   width: var(--sidebar-row-height);
   height: var(--sidebar-row-height);
-  border: 0;
-  border-radius: var(--sidebar-row-radius);
   background: transparent;
   color: color-mix(in srgb, var(--theme-control-text) 66%, transparent);
   display: grid;
   place-items: center;
-  cursor: pointer;
+
 }
 .sidebar-search-toggle:hover,
 .sidebar-search-toggle:focus-visible {
@@ -183,14 +181,14 @@
   width: 22px;
   height: 22px;
   margin-right: var(--space-1);
-  border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sidebar-text-muted);
   display: grid;
   place-items: center;
-  cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
 }
 .sidebar-section-toggle:hover,
 .sidebar-section-toggle:focus-visible {
@@ -231,9 +229,6 @@
 .conversation.is-dragging {
   opacity: 1;
   cursor: grabbing;
-}
-.sidebar-sort-move {
-  transition: transform var(--dur-base) var(--ease-out);
 }
 .project-row,
 .session-row {
@@ -295,12 +290,12 @@
 .project-menu-button {
   flex: 0 0 auto;
 }
-/* user:“把“新建会话”按钮放在项目最右侧，它的左侧是“三个点更多”按钮”+
+/* 说明：按钮放在项目最右侧，它的左侧是“三个点更多”按钮”+
    (行内最右常驻该项目的“新建会话”图标；「···」浮层整体让出这一格，悬停时贴在它左侧)。 */
 .project-row.has-project-new-session .project-btns {
   right: calc(var(--sidebar-icon-size) + var(--sidebar-item-gap));
 }
-/* user:“新建会话的那个图标，可以把它稍微调小一点吗？再换一个更圆润一点的图标”+
+/* 说明：
    (新建入口换成圆形气泡加号，图标比同排的「···」小一档，按钮的点击范围保持不变)。 */
 .project-action.project-new-session svg {
   width: 15px;
@@ -358,8 +353,7 @@
 @media (prefers-reduced-motion: reduce) {
   .sidebar-search-wrap,
   .sidebar-search,
-  .project-btns,
-  .sidebar-sort-move {
+  .project-btns {
     transition: none;
   }
 }
@@ -369,12 +363,15 @@
   display: grid;
   gap: var(--sidebar-row-gap);
 }
+/* 说明：
+   (行的右缩进由外层统一给出（项目块 8px、最近列表 8px），会话行不再另加右内边距：
+    否则项目行最右的 ⊕、会话行的状态环、标题省略号会分别落在三条不同的竖线上。) */
 .conversation {
   width: 100%; min-width: 0;
   border: 0;
   border-radius: var(--sidebar-row-radius);
   background: transparent;
-  padding: 0 10px 0 var(--space-2);
+  padding: 0 0 0 var(--space-2);
   height: var(--sidebar-row-height);
   min-height: var(--sidebar-row-height);
   display: flex;
@@ -428,20 +425,32 @@
     transparent 100%
   );
 }
-.conversation:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--blue) 75%, transparent);
+/* 会话选中是独立的静态胶囊。项目组、最近列表共享轮廓，焦点另画。 */
+.conversation.active {
+  isolation: isolate;
+  color: var(--sidebar-text-primary);
+}
+.conversation.active:has(> button.conversation-select:enabled:not([inert], [aria-disabled="true"])):not([inert], [inert] *, [aria-disabled="true"]) {
+  /* 纵向列表用浅色层标出当前行，不反转主题前景和底色。 */
+  &::before {
+    /* 只缩绘制层；保留行、按钮和键盘焦点的实际几何。 */
+    inset: var(--session-plate-inset, 3px) calc(-1 * var(--space-2) - 3px);
+    border-radius: calc(var(--sidebar-row-height) / 2);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+.conversation.active:has(.conversation-main > span) { --session-plate-inset: 1px; }
+.conversation.active .conversation-main > span { position: relative; bottom: 2px; color: color-mix(in srgb, currentColor 78%, transparent); }
+.conversation-select:focus-visible {
+  outline: 2px solid currentColor;
   outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
-.conversation.active::before {
-  background: linear-gradient(
-    90deg,
-    transparent 0,
-    var(--sidebar-selected-fill) var(--sidebar-hover-fade-left),
-    var(--sidebar-selected-fill) calc(100% - var(--sidebar-hover-fade-right)),
-    transparent 100%
-  );
+@media (forced-colors: active) {
+  .conversation.active::before { outline: 2px solid Highlight; outline-offset: -2px; }
 }
-.conversation.active { color: var(--sidebar-text-primary); }
 .conversation-main {
   flex: 1 1 auto;
   width: 0;
@@ -496,34 +505,46 @@
   display: block; margin-top: 0;
   color: var(--sidebar-text-muted); font-size: var(--sidebar-meta-text-size);
 }
+/* 说明：
+   (尾部是固定 18px 的图标槽（= --sidebar-icon-size），槽内内容居中，
+    所以状态环和项目行的 ⊕ 共用一条中心轴。这个槽即使当前行没有状态也保留：
+    否则会话开始/结束运行会让标题的可截断宽度横向跳动。) */
 .conversation-actions {
   position: relative;
-  min-width: 22px;
-  min-height: 22px;
+  flex: 0 0 var(--sidebar-icon-size);
+  width: var(--sidebar-icon-size);
+  min-width: 0;
+  min-height: var(--sidebar-icon-size);
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
 }
+/* 状态与「···」同时出现时并排放在同一槽里，槽再让出宽度。 */
 .conversation-actions:has(.session-menu-button) {
-  min-width: 44px;
-  min-height: 44px;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: var(--sidebar-icon-size);
   gap: 2px;
 }
 .session-menu-button {
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  min-height: 36px;
+  /* 说明：(
+     「···」的点击区比图标槽宽一档，用等量负边距把它压在同一个中心轴上：
+     既不挤动标题，悬停底衬也不会越出侧栏内边距)。 */
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  margin-inline: calc((var(--sidebar-icon-size) - 28px) / 2);
   padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sidebar-text-muted);
-  cursor: pointer;
   display: grid;
   place-items: center;
   transition: background .14s ease, color .14s ease;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
 }
 .session-menu-button:hover,
 .session-menu-button:focus-visible {
@@ -539,80 +560,29 @@
   height: var(--sidebar-icon-size);
   stroke-width: 1.8;
 }
-.conversation-actions:has(.session-menu-button) .conversation-status {
-  position: static;
-}
 .session-status {
   flex: 0 0 auto;
 }
+/* 说明：
+   (状态不再用 absolute + right:7px 贴在尾部空列里，而是始终落在图标槽中心，
+    和项目行的 ⊕ 同一条轴；是否显示「···」也不再改变它的位置。) */
 .conversation-status {
-  position: absolute;
-  right: 7px;
+  position: static;
   transition: opacity .12s ease;
 }
 
-/* Session status indicators — 点色以 backdrop area 文字为底，靠动画/混合区分状态 */
+/* 说明：(图标共用原位置，悬停菜单和读屏状态仍由会话行管理)。 */
 .conversation .status {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-backdrop-text) 54%, transparent);
-  box-shadow: none;
-  justify-self: end;
-}
-/* 运行中：spinner 转圈——复用发送后等待回复的绿色圆环（stream-spinner）配方 */
-.conversation .status.running {
-  width: 9px; height: 9px;
-  border: 2px solid color-mix(in srgb, var(--theme-backdrop-text) 14%, transparent);
-  border-top-color: var(--green);
-  background: transparent;
-  border-radius: 50%;
-  box-shadow: none;
-  animation: stream-spin .9s linear infinite;
-}
-.conversation .status.completed {
-  background: var(--theme-backdrop-text);
-  box-shadow: none;
-}
-.conversation .status.failed {
-  background: color-mix(in srgb, var(--theme-backdrop-text) 30%, var(--red) 70%);
-  box-shadow: none;
-}
-.conversation .status.waiting,
-.conversation .status.sub_agents {
-  background: color-mix(in srgb, var(--theme-backdrop-text) 30%, var(--orange) 70%);
-  box-shadow: none;
-  /* 等待 = 呼吸（区别于 running 的转圈）。sub_agents（主代理已结束、子代理仍在
-     运行）共用等待配方：它比运行中安静，且必须读作"主代理停了"。 */
-  animation: status-breathe 1.6s ease-in-out infinite;
-}
-/* 已暂停：暂停图标。不再是色点——它是"停在这里等你"的图形语言，与
-   运行的转圈、等待的呼吸都不重复。 */
-.conversation .status.paused {
-  width: 13px;
-  height: 13px;
-  background: transparent;
-  color: color-mix(in srgb, var(--theme-backdrop-text) 78%, transparent);
+  width: 16px;
+  height: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  animation: none;
+  justify-self: end;
+  color: var(--theme-backdrop-text);
+  --sunday-state-ink: var(--theme-backdrop-text);
 }
-.conversation .status.idle {
-  background: color-mix(in srgb, var(--theme-backdrop-text) 54%, transparent);
-}
-@keyframes status-breathe {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: .62;
-    transform: scale(.86);
-  }
-}
-/* 运行态 spinner 与等待回复的 stream-spinner 同源——后者本就无视 reduced-motion 始终转动，
-   此处保持一致，避免系统开"减少动画"时侧栏运行点静止而聊天区等待圆环仍转的割裂。 */
+.conversation .status.failed { color: var(--red); }
 
 /* Sidebar empty state */
 .sidebar-empty {
@@ -620,21 +590,6 @@
   text-align: center;
   color: var(--sidebar-text-muted);
   font-size: var(--sidebar-text-size);
-}
-.sidebar-empty-projects p {
-  margin: 0 0 var(--space-2);
-}
-.sidebar-empty-backdrop {
-  width: 100%;
-  color: color-mix(in srgb, var(--theme-backdrop-text) 7%, transparent);
-  font-size: 280px;
-  font-weight: 800;
-  letter-spacing: calc(-0.035em + 2px);
-  line-height: .96;
-  text-align: right;
-  transform: translateX(calc(var(--space-4) + 72px));
-  user-select: none;
-  writing-mode: vertical-rl;
 }
 .sidebar-search-empty p {
   margin: 0 0 var(--space-2);
@@ -683,6 +638,13 @@
   .project-action {
     min-width: 44px;
     min-height: 44px;
+  }
+  /* 说明：
+     (这一档里项目的 ⊕ 被放大成 44px 触摸靶，会话尾部图标槽要同步放大，
+      两边的中心轴才继续重合。) */
+  .conversation-actions {
+    flex-basis: 44px;
+    width: 44px;
   }
   .project-btns {
     flex-basis: 44px;
@@ -781,4 +743,32 @@
   .full-area-sidebar-nav__item {
     transition: none;
   }
+}
+/* =========================================================================
+   Agent 纵向标签轴 + 选中会话与内容区的连接处
+   ========================================================================= */
+/* 说明：
+   (轴顶端只放一枚根入口，和下面的项目/会话共用同一列左边距：靠对齐与留白拉开层级，不套背景块)。 */
+.session-sidebar-axis {
+  display: flex;
+  align-items: center;
+  min-height: var(--sidebar-row-height);
+  padding: 0 var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
+/* 说明：
+   (项目会话挂在 .project-block > .conversation-list 里，「最近」直接挂在 .conversation-items 里；
+    两边容器各自带了不同的内边距，「同一栏里的选中行」于是右缘不一致。这里把两个容器的横向几何对齐)。 */
+.conversation-list,
+.sidebar-section .conversation-items {
+  padding-left: 0;
+  padding-right: 0;
+  margin-inline: 0;
+}
+/* 说明：
+   (「最近」的行不在项目块里，缺了那 8px 缩进；补上之后两种列表的行盒子同宽，
+    尾部图标槽与标题截断位置才对得齐。) */
+.sidebar-section[data-sidebar-section="recent"] > .conversation-items {
+  padding: 0 var(--space-2);
 }

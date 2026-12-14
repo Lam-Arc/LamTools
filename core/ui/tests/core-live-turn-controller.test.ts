@@ -1,4 +1,4 @@
-// user:“测试，提交打包发布”+(补齐测试替身的暂停和终止接口，保持正式控制契约)。
+// 说明：(补齐测试替身的暂停和终止接口，保持正式控制契约)。
 import { ref } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { useCoreLiveTurnController } from '../src/composables'
@@ -30,14 +30,14 @@ describe('useCoreLiveTurnController', () => {
 
     const started = await controller.startActiveTurn(
       [{ type: 'text', text: 'write a document' }],
-      'E:\\LamTools',
+      'D:\\Example',
       { thinking_enabled: true },
     )
 
     expect(started).toBe(true)
     expect(calls).toEqual([
       'connect:thread-1',
-      'start:thread-1:[{"type":"text","text":"write a document"}]:E:\\LamTools:true',
+      'start:thread-1:[{"type":"text","text":"write a document"}]:D:\\Example:true',
     ])
     expect(controller.isActiveThreadConnected.value).toBe(true)
   })

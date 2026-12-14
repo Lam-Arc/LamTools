@@ -1,11 +1,11 @@
 """Session permission changes and live runtime control updates."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 from typing import Any
 from ..live_protocol import INVALID_REQUEST, rpc_error, rpc_result
-from ..runtime_permissions import normalize_permission_preset, with_session_runtime_preferences
+from ..runtime_permissions import normalize_permission_preset
 from .context import CoreLiveContext, CoreLiveOperationOutcome
 
 
@@ -17,7 +17,7 @@ async def release_pending_approval_for_preset(
 ) -> str:
     """Auto-release a parked tool approval when the new preset covers it.
 
-    user:“模式、权限、思考强度在下一步生效（即时生效）”+(权限变化除了刷新审批门，
+    说明：(权限变化除了刷新审批门，
     还要放行已经停在卡片上的工具；这条规则由权限设置与输入参数组共用)。
     """
     from lamtools_core.tool.operation_levels import pending_auto_approvable
@@ -105,10 +105,7 @@ async def handle_session_permissions_set_operation(
         return CoreLiveOperationOutcome(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="session not found")
         )
-    metadata = with_session_runtime_preferences(
-        record.metadata,
-        permission_preset=preset,
-    )
+    metadata = {"runtime_preferences": {"permission_preset": preset}}
     patch = getattr(session_store, "patch", None)
     if not callable(patch):
         return CoreLiveOperationOutcome(

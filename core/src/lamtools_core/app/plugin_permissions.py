@@ -1,4 +1,4 @@
-"""user:“每一个地方 sunday 都有等价或者近似接口”+(权限读侧复用既有预设规则和会话可见性，不生成授权或改变运行策略)。"""
+"""说明：(权限读侧复用既有预设规则和会话可见性，不生成授权或改变运行策略)。"""
 from __future__ import annotations
 
 from lamtools_core.plugin_system.permission_access import (
@@ -43,7 +43,7 @@ class PluginPermissionService:
             raise PermissionAccessError("permissions/unavailable", "Host provides no read-only session store")
         try:
             record = await reader(session_id)
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(等待原存储后再核对同一宿主，不能发布失效的权限偏好快照)。
+            # 说明：(等待原存储后再核对同一宿主，不能发布失效的权限偏好快照)。
             self._context()
             if record is None:
                 raise PermissionAccessError("permissions/not-found", "Session is unknown or unavailable")

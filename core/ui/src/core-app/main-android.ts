@@ -1,11 +1,15 @@
 import { createApp } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { createLamToolsRuntime, LamToolsApp } from '@/index.ts'
+import { createLamToolsRuntime } from '@/index.ts'
 import { createIpcTransport } from '@/transport/ipcTransport.ts'
 import { createRemoteTransport } from '@/transport/remoteTransport.ts'
-import { ensureRemote, readTicket, remoteStatus } from '@/app/remoteSession.ts'
+import { ensureRemote, readKeepAlivePref, readTicket, remoteStatus } from '@/app/remoteSession.ts'
+import { isUsable } from '@/app/remoteReconnect.ts'
 import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
+import LamToolsApp from '@/app/LamToolsApp.vue'
+import { desktopWorkbenchOwnership } from './androidRemoteFlow.ts'
+import '@/styles/android-frame.css'
 
 /**
  * Android entry point.
@@ -23,21 +27,22 @@ import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
  * the same files would be a second source of truth for one decision.
  */
 
-// user:“手机仍可独立运行自己的本地 Core，两种模式可切换”+(宿主状态决定这一层用哪条
+// 说明：(宿主状态决定这一层用哪条
 // 通道：连着电脑就用隧道，没连就用本机 Core 的 IPC。界面是同一套，不复制)。
 const transport = createIpcTransport()
 
-const capabilities: import('@/app/runtime.ts').RuntimeCapabilities = {
-  // No DOM file input on Android: the answer comes from the system document picker.
-  // `files.pickPaths` is the same contract desktop uses; the host copies the chosen
-  // document into the guest's own directory and answers its in-guest path, which the
-  // shared attachment code then registers with the Python core.
-  // user:“使用 Android SAF 桥接现有 Python Core 附件接口”+(所以这里只提供路径来源；
-  // 不虚报字节通道)。
+const localCapabilities: import('@/app/runtime.ts').RuntimeCapabilities = {
+  // The native picker stages files inside this phone's Core guest. Its paths are
+  // valid only when that Core is also the attachment destination.
   filePicker: false,
   notifications: false,
   desktopWindow: false,
   files: {
+    async pickPathBatch(options = {}) {
+      return invoke<{ files: { name: string; path: string }[]; failed: { name: string; reason: string }[] }>(
+        'pick_attachment_selection', { source: options.source ?? 'file', accept: options.accept ?? '' },
+      )
+    },
     async pickPaths(options: { source?: 'file' | 'photos' | 'camera'; multiple?: boolean; accept?: string } = {}) {
       // `multiple` is part of the shared contract but the Android picker always allows
       // several files, so it is not forwarded: an option that does nothing would be a
@@ -59,7 +64,7 @@ function describeError(error: unknown): string {
   return String(error)
 }
 
-// user:“重新安装你发的新安装包之后，这个问题仍旧存在”+(分屏几何存在 localStorage 里，
+// 说明：(分屏几何存在 localStorage 里，
 // 重装 APK 不清应用数据，所以坏状态会一直带下去；启动时直接丢掉它，让分屏回默认)。
 function clearStaleSplitState(): void {
   try {
@@ -77,7 +82,7 @@ function clearStaleSplitState(): void {
 /**
  * 给数据通道加一道闸。
  *
- * user:“进去的时候加载界面居然要加载 30 秒”“我定的要求是 5 秒以内”+(核心启动要几秒，
+ * 说明：“我定的要求是 5 秒以内”+(核心启动要几秒，
  * 界面不该干等它：先把界面挂出来，请求在这里排队，等核心能回答的那一刻再发出去)。
  */
 function gateTransport<T extends object>(base: T, ready: Promise<unknown>): T {
@@ -98,10 +103,10 @@ function gateTransport<T extends object>(base: T, ready: Promise<unknown>): T {
 
 /** 挂载前连通道，允许重试。
  *
- *  user:“类似的时序问题不要再犯，检查”+(以前只连一次，一次失败整层报「界面启动失败」
+ *  说明：(以前只连一次，一次失败整层报「界面启动失败」
  *  退出；事件通道在 Activity 重建后可能还没就绪，等一会儿再连就好了)。 */
 async function connectWithRetry(target: { connect(): Promise<void> }, attempts = 5): Promise<void> {
-  // user:“类似的时序问题不要再犯，检查”+(以前挂载前只连一次，失败就整层报「界面启动
+  // 说明：(以前挂载前只连一次，失败就整层报「界面启动
   // 失败」退出；事件通道在 Activity 重建后可能还没就绪，等一会儿再连就好了)。
   let lastError: unknown
   for (let index = 0; index < attempts; index += 1) {
@@ -134,17 +139,16 @@ function startCoreOnce(attempts = 3): Promise<unknown> {
 
 /** The wait before the first paint, reported honestly.
  *
- *  user:“从点击图标到进入工作台，全程有反馈：原生窗口底色先挡住白闪，随后 HTML 启动层
- *  接管，显示品牌标记、动画和三阶段文字”+(这里就是「随后接管」：启动层挂在 #app 外面，
+ *  说明：(这里就是「随后接管」：启动层挂在 #app 外面，
  *  Vue 挂载清不掉它，只有首屏真的有内容了才淡出)。 */
 /** 隧道真的连上时切过去，一次而已。
  *
- *  user:“类似的时序问题不要再犯，检查”+(以前只等启动时那一次拨号的 promise：拨号晚于
+ *  说明：(以前只等启动时那一次拨号的 promise：拨号晚于
  *  预算就再也没人切了，于是隧道已经连着，界面还停在本机、空着。这里改成听宿主的连接
  *  事件——只要有配对的票据、还没切过、用户也没主动选本机，就连上即切)。
  */
 function switchToRemote(peer: string, alreadyRemote: () => boolean): void {
-  if (!peer) return
+  if (!peer || desktopWorkbenchOwnership.blocksAutomaticSwitch()) return
   if (alreadyRemote()) return
   if (!readTicket()) return
   try {
@@ -158,7 +162,7 @@ function switchToRemote(peer: string, alreadyRemote: () => boolean): void {
 
 /** 连不上就过一会儿再试，直到连上或用户自己选回本机。
  *
- *  user:“显示和电脑断联了”“第一次连上后面就连不上”+(以前启动时只拨一次，20 秒没拨通
+ *  说明：“第一次连上后面就连不上”+(以前启动时只拨一次，20 秒没拨通
  *  就再也不试了，界面永远停在本机；电脑重启、换网之后手机只能重开应用。这里失败就退避
  *  重试，回到前台也再给一次，读到票据消失（用户主动选本机）才停)。
  */
@@ -169,18 +173,24 @@ async function keepRemoteAlive(alreadyRemote: () => boolean): Promise<void> {
   remoteLoopRunning = true
   let delay = 3_000
   try {
-    // user:“显示和电脑断联了”+(以前一连上就退出循环，远程期间再断线就没人重连；
+    // 说明：(以前一连上就退出循环，远程期间再断线就没人重连；
     // 只要还记着票据（用户没主动选本机），就一直守着。连着的时候只是隔一会儿确认一次)。
     while (readTicket()) {
+      if (!alreadyRemote() && desktopWorkbenchOwnership.blocksAutomaticSwitch()) return
       const peer = await ensureRemote(25_000)
       if (peer) {
-        if (!alreadyRemote()) {
-          switchToRemote(peer, alreadyRemote)
-          return
+        // 说明：(隧道通了但电脑上的 Core 没起来时，
+        // 继续留在本机，不能为了「看起来连上了」把界面切过去)。
+        const status = await remoteStatus()
+        if (isUsable(status)) {
+          if (!alreadyRemote()) {
+            switchToRemote(peer, alreadyRemote)
+            return
+          }
+          delay = 3_000
+          await new Promise((resolve) => window.setTimeout(resolve, 15_000))
+          continue
         }
-        delay = 3_000
-        await new Promise((resolve) => window.setTimeout(resolve, 15_000))
-        continue
       }
       await new Promise((resolve) => window.setTimeout(resolve, delay))
       delay = Math.min(delay * 2, 30_000)
@@ -218,9 +228,12 @@ async function boot(): Promise<void> {
       if (!readTicket()) return
       void keepRemoteAlive(() => usingRemote)
     })
-    await listen<{ phase?: string }>('p2p-progress', (event) => {
-      if (event.payload?.phase !== 'connected') return
+    await listen<{ phase?: string; ownedDesktopDial?: boolean }>('p2p-progress', (event) => {
+      // An explicit remote desktop screen owns its own result. Never treat its
+      // late progress as a startup/automatic workbench switch after it closes.
+      if (event.payload?.phase !== 'connected' || event.payload.ownedDesktopDial === true) return
       void remoteStatus().then((status) => {
+        if (!isUsable(status)) return
         switchToRemote(status?.peer ?? '', () => usingRemote)
       })
     })
@@ -229,7 +242,7 @@ async function boot(): Promise<void> {
   }
 
   // 拨号和启动核心同时进行：连电脑要花的时间藏在核心启动里，不额外占用首屏。
-  // user:“从点击这个应用到我进界面，我定的要求是 5 秒以内”+(所以这两件事不能排队)。
+  // 说明：(所以这两件事不能排队)。
   // 后台拨号不占界面时间，预算给足；连上了再重开一次切过去。
   const remoteAttempt = ensureRemote(20_000)
   // 启动核心不再挡在挂载前面：核心慢几秒，界面就先出来，数据等它。
@@ -242,15 +255,22 @@ async function boot(): Promise<void> {
 
     // 已经连着电脑就整条走隧道；连着的时候上面那次拨号已经成功；连不上就从这里拿到
     // null，界面用本机 Core，不再等第二次。
-    // user:“我定的要求是 5 秒以内”+(界面永远不等拨号：宿主要是已经连着电脑就整条走隧道，
+    // 说明：(界面永远不等拨号：宿主要是已经连着电脑就整条走隧道，
     // 否则先用本机把界面挂出来，拨号在后台继续，连上了再重开一次切过去)。
     const knownRemote = await remoteStatus()
-    // 正在拨号不算连上：那时隧道还没建好，整条走隧道只会读一次空一次。
-    const peer: string | null = knownRemote?.connected && !knownRemote.connecting
-      ? (knownRemote.peer ?? '')
-      : null
+    // 说明：(有配对票据且
+    // 用户没关掉时，把连接放进前台服务，系统不会在后台把它随手冻结；没有票据就
+    // 不展示一条无意义通知)。
+    try {
+      await invoke('connection_service_set', { enabled: Boolean(readTicket()) && readKeepAlivePref() })
+    } catch {
+      // 老宿主没有这个命令：连接照常可用，只是没有后台保活。
+    }
+    // 说明：(宿主给的四层结论是唯一依据；隧道在、
+    // Core 没起来或会话没恢复，都先用本机，不能拿着一半的连接去读数据)。
+    const peer = isUsable(knownRemote) && knownRemote?.peer ? knownRemote.peer : null
     usingRemote = peer !== null
-    // user:“我切到本机之后它又变回去了”+(设备页以前拿隧道状态猜界面用的是哪一端：
+    // 说明：(设备页以前拿隧道状态猜界面用的是哪一端：
     //  隧道连着就显示「当前：电脑」，可界面可能是启动时选的本机，两个说法互相矛盾。
     //  这里把界面的实际选择记下来，设备页照它显示)。
     try {
@@ -259,12 +279,21 @@ async function boot(): Promise<void> {
       // 存储不可用只是少了这条提示，不影响连接。
     }
     // 拨号结果回来得晚也照样切；同时常驻重连循环，远程期间断线也能自己恢复。
-    void remoteAttempt.then((late) => {
-      if (late && !usingRemote) switchToRemote(late, () => usingRemote)
+    void remoteAttempt.then(async (late) => {
+      if (!late || usingRemote) return
+      const status = await remoteStatus()
+      if (isUsable(status)) switchToRemote(late, () => usingRemote)
     })
     void keepRemoteAlive(() => usingRemote)
-    const activeTransport = peer === null ? gateTransport(transport, coreReady) : createRemoteTransport()
-    if (peer !== null) capabilities.remote = { peer }
+    const activeTransport = peer === null ? gateTransport(transport, coreReady) : createRemoteTransport(peer)
+    // The PC cannot read this phone's guest path. Wry handles the shared DOM
+    // picker with Android's system chooser and returns actual File objects.
+    const capabilities = peer === null ? localCapabilities : {
+      ...localCapabilities,
+      filePicker: true,
+      files: undefined,
+      remote: { peer },
+    }
     const runtime = createLamToolsRuntime({
       transport: activeTransport,
       platform: 'mobile',
@@ -274,16 +303,21 @@ async function boot(): Promise<void> {
     // The window is edge to edge, so nothing resizes when the keyboard opens and nothing
     // reserves the status bar. The host publishes both heights; the shared layout already
     // reads these two variables, so there is no second layout engine here.
-    // user:“内容没有为上方标题栏让位（会与手机上方的 bar 重叠）”+(状态栏那一截由宿主
+    // 说明：(状态栏那一截由宿主
     // 报上来，界面自己留位，不再压到系统栏下面)。
-    const applyInsets = (payload: { keyboard?: unknown; top?: unknown } | undefined) => {
+    const applyInsets = (payload: { keyboard?: unknown; top?: unknown; bottom?: unknown } | undefined) => {
       const root = document.documentElement
       const height = Number(payload?.keyboard ?? 0)
       const top = Number(payload?.top ?? 0)
+      const bottom = Number(payload?.bottom ?? 0)
       if (!Number.isFinite(height) || height <= 0) root.style.removeProperty('--native-keyboard-inset')
       else root.style.setProperty('--native-keyboard-inset', `${height}px`)
       if (!Number.isFinite(top) || top <= 0) root.style.removeProperty('--native-safe-area-top')
       else root.style.setProperty('--native-safe-area-top', `${top}px`)
+      // 说明：(底部安全区也由宿主报上来；
+      //  WebView 里的 env(safe-area-inset-bottom) 在这里恒为 0，不能只靠它)。
+      if (!Number.isFinite(bottom) || bottom <= 0) root.style.removeProperty('--native-safe-area-bottom')
+      else root.style.setProperty('--native-safe-area-bottom', `${bottom}px`)
     }
     await listen<{ keyboard?: unknown; top?: unknown }>('insets', (event) => {
       applyInsets(event.payload)
@@ -292,18 +326,23 @@ async function boot(): Promise<void> {
     // Without this read the interface starts with an empty safe-area variable and lays
     // its top controls under the status bar or the notch.
     try {
-      applyInsets(await invoke<{ keyboard?: unknown; top?: unknown }>('window_insets'))
+      applyInsets(await invoke<{ keyboard?: unknown; top?: unknown; bottom?: unknown }>('window_insets'))
     } catch (error) {
       console.warn('[sunday] insets: cannot read the first values', describeError(error))
     }
 
-    // user:“大问题，返回不可用，我被困在设置页面了”+(系统返回键先问界面：界面能关掉
+    // 说明：(系统返回键先问界面：界面能关掉
     // 当前整版视图就关，关不了才让宿主把任务放到后台。判断只有界面做得出来。
     await listen('back-request', () => {
       const handled = !window.dispatchEvent(new CustomEvent('sunday:back', { cancelable: true }))
       if (!handled) void invoke('app_background')
     })
-    const app = createApp(LamToolsApp, { runtime })
+    // 说明：(文件和工作区使用普通壳，只有带播放器的包才提供远程桌面入口)。
+    // The wrapper owns both desktop actions and the one-shot desktop handoff.
+    // A build without media must not expose any of them, even with a paired peer.
+    const app = import.meta.env.VITE_SUNDAY_ANDROID_MEDIA
+      ? createApp((await import('./AndroidApp.vue')).default, { runtime })
+      : createApp(LamToolsApp, { runtime })
     const reportPaintError = (message: string) => {
       if (!document.getElementById('app')?.textContent?.trim()) {
         screen.fail(`界面加载失败。

@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(原会话政策CAS与官方Windows文件写隔离接到原Job；不把进程回收当文件隔离)。"""
+"""说明：(原会话政策CAS与官方Windows文件写隔离接到原Job；不把进程回收当文件隔离)。"""
 from copy import deepcopy
 import json
 import math
@@ -36,7 +36,7 @@ class PluginSandboxPolicyAPI:
         self._directory_host = context.working_directory._host
 
     def _check_binding(self):
-        # user:“复用原宿主权威”+(等待前后复核同一会话/目录宿主及启动代，读取失效时不能继续发布或派发政策写入)。
+        # 说明：(等待前后复核同一会话/目录宿主及启动代，读取失效时不能继续发布或派发政策写入)。
         self._scope.check_open()
         if self._context.service("session_data") is not self._host or self._context.service("working_directory") is not self._directory_host:
             raise SandboxAccessError("sandbox/host-changed", "Policy session host changed")
@@ -58,7 +58,7 @@ class PluginSandboxPolicyAPI:
             if not directory_exists(self._root, path):
                 raise SandboxAccessError("sandbox/missing-directory", "Bound execution directory is unavailable")
         else:
-            # user:“复用现有宿主权威”+(使用同次原会话读取的目录/修订，避免政策和目录取自不同快照)。
+            # 说明：(使用同次原会话读取的目录/修订，避免政策和目录取自不同快照)。
             state = self._directory_host._state(self._scope, record, revision)
             if not state.exists:
                 raise SandboxAccessError("sandbox/missing-directory", "Session execution directory is unavailable")
@@ -137,7 +137,7 @@ class PluginSandboxAPI:
             argv = [str(self._processes.resolve_executable(argv[0])), *argv[1:]]
             confined = policy["mode"] != "danger-full-access"
             node, runner = self._runtime() if confined else (None, None)
-            # user:“不能用空壳、未安装提供方或静态扫描冒充兼容”+(实际调用已安装的官方限制令牌runner，不可用时绝不执行原argv)。
+            # 说明：(实际调用已安装的官方限制令牌runner，不可用时绝不执行原argv)。
             with tempfile.TemporaryDirectory(prefix="sunday-sandbox-") as directory:
                 if confined and Path(directory).is_relative_to(Path(policy["workspace_root"])):
                     raise SandboxAccessError("sandbox/unsupported-path", "Private temp root must be outside the workspace")

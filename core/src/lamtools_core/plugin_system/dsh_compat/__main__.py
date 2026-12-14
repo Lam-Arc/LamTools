@@ -1,6 +1,6 @@
 """Offline analysis is the default; --output explicitly creates a port folder.
 
-user:“分步做”+(CLI 把分析、生成目录和对照表生成分开，返回待移植状态供 agent 接续)。
+说明：(CLI 把分析、生成目录和对照表生成分开，返回待移植状态供 agent 接续)。
 """
 
 import argparse

@@ -1,12 +1,12 @@
 """Goal continuation reminder helpers.
 
-user:“有 goal 生效时，模型主动结束回合和起一个新的回合并追加：存在目标：xxx 未完成，请继续”
-+目标仍激活时，回合自然结束就起新回合；提醒单独成一条消息，与排队消息一起进入同一回合。
-user:“但是用压缩后自动追加用户消息里面剔除”+提醒带标记，压缩输入会跳过它。
+说明：目标仍激活时，回合自然结束就起新回合；提醒单独成一条消息，与排队消息一起进入同一回合。
+说明：提醒带标记，压缩输入会跳过它。
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from lamtools_core.llm import ChatMessage
@@ -14,9 +14,22 @@ from lamtools_core.llm import ChatMessage
 GOAL_CONTINUATION_KEY = "goal_continuation"
 
 
-def goal_continuation_text(objective: str) -> str:
-    """Return the fixed reminder appended to the next turn."""
-    return f"存在目标：{str(objective or '').strip()} 未完成，请继续。"
+def goal_continuation_text(
+    objective: str, completion_criteria: Iterable[str] = ()
+) -> str:
+    """Return the reminder appended to the next turn, or "" without an objective.
+
+    说明：(标准没有外部校验，但要随提醒回到模型眼前，否则它没法判断该不该收口)。
+    """
+    clean = str(objective or "").strip()
+    if not clean:
+        return ""
+    reminder = f"存在目标：{clean} 未完成，请继续。"
+    criteria = [str(item or "").strip() for item in completion_criteria]
+    criteria = [item for item in criteria if item]
+    if criteria:
+        reminder += "完成标准：" + "；".join(criteria)
+    return reminder
 
 
 def goal_continuation_message(reminder: str) -> ChatMessage:

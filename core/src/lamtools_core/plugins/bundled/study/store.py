@@ -6,6 +6,7 @@ import difflib
 import hashlib
 import hmac
 import json
+import logging
 import re
 import sqlite3
 import uuid
@@ -14,17 +15,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from lamtools_core.markdown_links import parse_wikilinks
+
 from .note_vault import (
+    canonical_body,
     content_hash as note_content_hash,
     normalize_relative_path,
+    note_recovery_pending,
     read_document,
+    reconcile_note_change,
     resolve_document_path,
+    stage_note_change,
     vault_root,
     write_document,
 )
 
 
-WIKILINK_RE = re.compile(r'\[\[([^\]\r\n]+)\]\]')
+_logger = logging.getLogger(__name__)
 
 
 def identifier() -> str:
@@ -286,12 +293,12 @@ class StudyStore:
             return {'integrity_check': integrity, 'foreign_key_check': foreign_keys}
 
     @contextmanager
-    def db(self, *, write: bool = True):
+    def db(self, *, write: bool = True, note_io: bool = False):
         db = sqlite3.connect(self.path, timeout=15)
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA journal_mode=WAL')
-        db.execute('PRAGMA synchronous=NORMAL')
+        db.execute('PRAGMA synchronous=FULL' if note_io else 'PRAGMA synchronous=NORMAL')
         db.execute('PRAGMA busy_timeout=15000')
         try:
             db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
@@ -299,9 +306,45 @@ class StudyStore:
             db.commit()
         except BaseException:
             db.rollback()
+            if note_io:
+                self._finish_note_io(db)
             raise
+        else:
+            if note_io:
+                self._finish_note_io(db)
         finally:
             db.close()
+
+    def _finish_note_io(self, db: sqlite3.Connection) -> None:
+        # Commit (or rollback) already happened. Inspect durable reality under
+        # a fresh writer lock; cleanup failure must not change the RPC outcome.
+        try:
+            db.execute('BEGIN IMMEDIATE')
+            self._reconcile_note_io(db)
+            db.commit()
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            try:
+                db.rollback()
+            except sqlite3.Error:
+                pass
+            _logger.warning("[study] deferred note recovery: %s", type(exc).__name__)
+
+    def _reconcile_note_io(self, db: sqlite3.Connection) -> None:
+        def lookup(note_id: str, path: str) -> tuple[int, str] | None:
+            row = db.execute(
+                'SELECT path, revision, content_hash FROM study_notes '
+                'WHERE scope_key=? AND id=? AND deleted_at IS NULL',
+                (self.scope.key, note_id),
+            ).fetchone()
+            if row is None:
+                return None
+            if row['path'] != path:
+                return (-1, '')
+            return int(row['revision']), str(row['content_hash'])
+        try:
+            reconcile_note_change(vault_root(self.path, self.scope.key), lookup)
+        except (OSError, ValueError) as exc:
+            raise StudyNoteError('NOTE_RECOVERY_REQUIRED', '笔记保存恢复遇到冲突；原文件未猜测覆盖。') from exc
 
     def rows(self, db, kind: str) -> list[dict]:
         return [StudyStore._defaults(kind, json.loads(r['data'])) for r in db.execute(
@@ -1335,64 +1378,7 @@ class StudyStore:
                               (self.scope.key, min(100, max(1, limit)))).fetchall()
             return {'events': [{'id': r['id'], 'kind': r['kind'], 'payload': json.loads(r['payload_json']), 'created_at': r['created_at']} for r in rows]}
 
-    @staticmethod
-    def _parse_wikilinks(markdown: str) -> list[dict[str, str]]:
-        """Extract links outside Markdown fenced and inline code spans."""
-        links: list[dict[str, str]] = []
-        fence_char = ''
-        fence_length = 0
-        for line in markdown.splitlines():
-            stripped = line.lstrip(' \t')
-            indent = len(line) - len(stripped)
-            fence = re.match(r'(`{3,}|~{3,})', stripped) if indent <= 3 else None
-            if fence_char:
-                if (
-                    fence and fence.group(1)[0] == fence_char
-                    and len(fence.group(1)) >= fence_length
-                    and stripped[fence.end():].strip() == ''
-                ):
-                    fence_char = ''
-                    fence_length = 0
-                continue
-            if fence:
-                fence_char = fence.group(1)[0]
-                fence_length = len(fence.group(1))
-                continue
-            # CommonMark treats a top-level line indented by four spaces or
-            # one tab as code. Keep wikilink-looking examples literal there.
-            if re.match(r'^(?: {4}| {0,3}\t)', line):
-                continue
-
-            # Backtick code spans may contain any number of backticks; only a
-            # closing run of the same length ends the span.
-            visible: list[str] = []
-            index = 0
-            while index < len(line):
-                if line[index] != '`':
-                    visible.append(line[index])
-                    index += 1
-                    continue
-                end = index + 1
-                while end < len(line) and line[end] == '`':
-                    end += 1
-                marker = line[index:end]
-                close = line.find(marker, end)
-                if close < 0:
-                    visible.append(marker)
-                    index = end
-                    continue
-                visible.append(' ' * (close + len(marker) - index))
-                index = close + len(marker)
-
-            for match in WIKILINK_RE.finditer(''.join(visible)):
-                expression = match.group(1).strip()
-                target, separator, label = expression.partition('|')
-                target = target.strip()
-                if not target:
-                    continue
-                label = label.strip() if separator else target
-                links.append({'target': target, 'label': label or target})
-        return links
+    _parse_wikilinks = staticmethod(parse_wikilinks)
 
     def _note_link_index(self, db) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
         """Build scoped note link and backlink views from the current rows.
@@ -1701,15 +1687,8 @@ class StudyStore:
         }
 
     @staticmethod
-    def _changed_intervals(old: str, new: str) -> list[tuple[int, int]]:
-        intervals: list[tuple[int, int]] = []
-        for tag, i1, i2, _j1, _j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
-            if tag == 'equal':
-                continue
-            # Insertions occupy a zero-width point. Represent them as one code
-            # point when possible so an insertion inside a lock is rejected.
-            intervals.append((i1, i2 if i2 > i1 else i1))
-        return intervals
+    def _changed_intervals(opcodes: list[tuple[str, int, int, int, int]]) -> list[tuple[int, int]]:
+        return [(start, end) for tag, start, end, _new_start, _new_end in opcodes if tag != 'equal']
 
     @staticmethod
     def _utf16_len(value: str) -> int:
@@ -1745,15 +1724,13 @@ class StudyStore:
         return False
 
     @staticmethod
-    def _map_offset(opcodes: list[tuple[str, int, int, int, int]], offset: int, *, end: bool) -> int:
-        for tag, i1, i2, j1, j2 in opcodes:
-            if offset < i1:
-                return j1
-            if i1 <= offset <= i2:
-                if tag == 'equal':
-                    return j1 + (offset - i1)
-                return j2 if end else j1
-        return opcodes[-1][4] if opcodes else offset
+    def _unchanged_lock_anchor(
+        opcodes: list[tuple[str, int, int, int, int]], start: int, end: int,
+    ) -> tuple[int, int] | None:
+        for tag, i1, i2, j1, _j2 in opcodes:
+            if tag == 'equal' and i1 <= start < end <= i2:
+                return j1 + start - i1, j1 + end - i1
+        return None
 
     def _note_resource_ids(self, db, note_id: str) -> list[str]:
         row = db.execute(
@@ -1999,7 +1976,13 @@ class StudyStore:
         if action.startswith('task_') or action.startswith('curate_'):
             return self._curation_tasks(p)
         reads = {'raw_list', 'raw_get', 'resource_list', 'resource_get', 'list', 'tree', 'get', 'graph', 'backlinks', 'task_get'}
-        with self.db(write=action not in reads) as db:
+        note_io = action in ('create', 'update')
+        uses_note_file = action in ('create', 'update', 'list', 'tree', 'get', 'lock_range', 'unlock_range', 'graph', 'backlinks')
+        root = vault_root(self.path, self.scope.key)
+        recover = uses_note_file and note_recovery_pending(root)
+        with self.db(write=action not in reads or recover, note_io=note_io) as db:
+            if note_io or recover:
+                self._reconcile_note_io(db)
             self._migrate_note_blocks(db)
             if action == 'raw_capture':
                 if writer != 'user' or p.get('_trusted_capture') is not self:
@@ -2162,19 +2145,12 @@ class StudyStore:
                 parent_id = self._validate_parent(db, note_id, str(p.get('parent_id') or ''))
                 existing = {str(row['path']) for row in db.execute("SELECT path FROM study_notes WHERE scope_key=? AND deleted_at IS NULL AND path<>''", (self.scope.key,))}
                 path = normalize_relative_path(p.get('path'), title=title, note_id=note_id, existing=existing)
-                body = str(p.get('body_md') or '')
+                body = canonical_body(str(p.get('body_md') or ''))
                 metadata = {'id': note_id, 'title': title, 'parent_id': parent_id or None,
                             'resource_ids': resource_ids, 'resource_refs': self._resource_refs(db, resource_ids), 'revision': 1}
-                document = write_document(vault_root(self.path, self.scope.key), path, metadata, body,
-                                          replace=False)
-                try:
-                    db.execute('INSERT INTO study_notes(scope_key,id,title,revision,source_json,deleted_at,path,parent_id,content_hash) VALUES(?,?,?,?,?,NULL,?,?,?)',
-                               (self.scope.key, note_id, title, 1, json.dumps({'resource_ids': resource_ids}), path, parent_id, document.content_hash))
-                except Exception:
-                    # The path did not exist before this create. Compensate the
-                    # cross-medium write if the SQLite index cannot commit.
-                    resolve_document_path(vault_root(self.path, self.scope.key), path).unlink(missing_ok=True)
-                    raise
+                document = stage_note_change(root, path, metadata, body, before_index=None)
+                db.execute('INSERT INTO study_notes(scope_key,id,title,revision,source_json,deleted_at,path,parent_id,content_hash) VALUES(?,?,?,?,?,NULL,?,?,?)',
+                           (self.scope.key, note_id, title, 1, json.dumps({'resource_ids': resource_ids}), path, parent_id, document.content_hash))
                 return {'note_id': note_id, 'revision': 1, 'content_hash': document.content_hash, 'path': path}
             if action == 'update':
                 note_id = str(p.get('note_id') or '')
@@ -2192,13 +2168,14 @@ class StudyStore:
                         raise StudyNoteError('CONTENT_HASH_CONFLICT', content_hash=current.content_hash)
                 if p.get('expected_revision') != row['revision']: raise StudyNoteError('REVISION_CONFLICT')
                 if p.get('expected_content_hash') != current.content_hash: raise StudyNoteError('CONTENT_HASH_CONFLICT', content_hash=current.content_hash)
-                body = str(p.get('body_md') or '')
+                body = canonical_body(str(p.get('body_md') or ''))
                 resource_ids = self._validate_resources(db, p.get('resource_ids'))
                 title = str(p.get('title') if p.get('title') is not None else row['title']).strip()
                 if not title: raise ValueError('Note title is required')
                 parent_id = self._validate_parent(db, note_id, str(p.get('parent_id') if p.get('parent_id') is not None else row['parent_id']))
-                changes = self._changed_intervals(current.content, body)
                 locks = db.execute("SELECT * FROM study_note_locks WHERE scope_key=? AND note_id=? AND state IN ('active','orphaned')", (self.scope.key, note_id)).fetchall()
+                opcodes = difflib.SequenceMatcher(None, current.content, body, autojunk=False).get_opcodes() if locks else []
+                changes = self._changed_intervals(opcodes)
                 if writer == 'agent':
                     overlaps = []
                     for lock in locks:
@@ -2216,42 +2193,29 @@ class StudyStore:
                 revision = int(row['revision']) + 1
                 metadata = {'id': note_id, 'title': title, 'parent_id': parent_id or None,
                             'resource_ids': resource_ids, 'resource_refs': self._resource_refs(db, resource_ids), 'revision': revision}
-                document = write_document(vault_root(self.path, self.scope.key), str(row['path']), metadata, body)
-                try:
-                    db.execute('UPDATE study_notes SET title=?,revision=?,source_json=?,parent_id=?,content_hash=? WHERE scope_key=? AND id=?',
-                               (title, revision, json.dumps({'resource_ids': resource_ids}), parent_id, document.content_hash, self.scope.key, note_id))
-                except Exception:
-                    # Restore the previous canonical document before allowing
-                    # the database transaction to roll back.
-                    old_ids = self._note_resource_ids(db, note_id)
-                    old_metadata = {**self._note_metadata(row, old_ids), 'resource_refs': self._resource_refs(db, old_ids)}
-                    write_document(vault_root(self.path, self.scope.key), str(row['path']), old_metadata, current.content)
-                    raise
-                if writer == 'user' and locks:
-                    opcodes = difflib.SequenceMatcher(None, current.content, body, autojunk=False).get_opcodes()
-                    try:
-                        for lock in locks:
-                            old_start = self._utf16_to_cp(current.content, int(lock['start_offset']))
-                            old_end = self._utf16_to_cp(current.content, int(lock['end_offset']))
-                            old_quote = str(lock['quote'] or '')
-                            candidates = [match.start() for match in re.finditer(re.escape(old_quote), body)] if old_quote else []
-                            if len(candidates) == 1:
-                                start, end = candidates[0], candidates[0] + len(old_quote)
-                                reanchored = True
-                            else:
-                                start = self._map_offset(opcodes, old_start, end=False)
-                                end = self._map_offset(opcodes, old_end, end=True)
-                                reanchored = not self._lock_overlaps(old_start, old_end, changes)
-                            start, end = max(0, min(start, len(body))), max(0, min(end, len(body)))
-                            state = 'active' if reanchored and end > start and body[start:end] else 'orphaned'
-                            db.execute('UPDATE study_note_locks SET start_offset=?,end_offset=?,quote=?,prefix=?,suffix=?,state=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE scope_key=? AND id=?',
-                                       (self._cp_to_utf16(body, start), self._cp_to_utf16(body, end), body[start:end],
-                                        body[max(0,start-32):start], body[end:end+32], state, self.scope.key, lock['id']))
-                    except Exception:
-                        old_ids = self._note_resource_ids(db, note_id)
-                        write_document(vault_root(self.path, self.scope.key), str(row['path']),
-                                       {**self._note_metadata(row, old_ids), 'resource_refs': self._resource_refs(db, old_ids)}, current.content)
-                        raise
+                document = stage_note_change(
+                    root, str(row['path']), metadata, body,
+                    before_index=(int(row['revision']), str(row['content_hash'])),
+                    expected_body_hash=current.content_hash,
+                )
+                db.execute('UPDATE study_notes SET title=?,revision=?,source_json=?,parent_id=?,content_hash=? WHERE scope_key=? AND id=?',
+                           (title, revision, json.dumps({'resource_ids': resource_ids}), parent_id, document.content_hash, self.scope.key, note_id))
+                for lock in locks:
+                    old_start = self._utf16_to_cp(current.content, int(lock['start_offset']))
+                    old_end = self._utf16_to_cp(current.content, int(lock['end_offset']))
+                    quote = str(lock['quote'] or '')
+                    anchor = self._unchanged_lock_anchor(opcodes, old_start, old_end)
+                    if anchor is None or body[anchor[0]:anchor[1]] != quote:
+                        start = body.find(quote) if quote else -1
+                        anchor = (start, start + len(quote)) if start >= 0 and body.find(quote, start + 1) < 0 else None
+                    if anchor is None:
+                        db.execute("UPDATE study_note_locks SET start_offset=0,end_offset=0,state='orphaned',revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE scope_key=? AND id=?",
+                                   (self.scope.key, lock['id']))
+                    else:
+                        start, end = anchor
+                        db.execute("UPDATE study_note_locks SET start_offset=?,end_offset=?,prefix=?,suffix=?,state='active',revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE scope_key=? AND id=?",
+                                   (self._cp_to_utf16(body, start), self._cp_to_utf16(body, end),
+                                    body[max(0, start-32):start], body[end:end+32], self.scope.key, lock['id']))
                 return {'note_id': note_id, 'revision': revision, 'content_hash': document.content_hash}
             if action in ('lock_range', 'unlock_range'):
                 if writer != 'user': raise StudyNoteError('NOTE_LOCK_FORBIDDEN', 'Only the user can manage note locks')
@@ -2260,7 +2224,7 @@ class StudyStore:
                 if not row: raise StudyNoteError('UNKNOWN_NOTE')
                 if action == 'unlock_range':
                     lock_id = str(p.get('lock_id') or '')
-                    changed = db.execute("UPDATE study_note_locks SET state='released',revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE scope_key=? AND note_id=? AND id=? AND state='active'", (self.scope.key, note_id, lock_id)).rowcount
+                    changed = db.execute("UPDATE study_note_locks SET state='released',revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE scope_key=? AND note_id=? AND id=? AND state IN ('active','orphaned')", (self.scope.key, note_id, lock_id)).rowcount
                     if not changed: raise StudyNoteError('UNKNOWN_NOTE_LOCK')
                     return {'note_id': note_id, 'lock_id': lock_id, 'unlocked': True}
                 document = self._document(row)

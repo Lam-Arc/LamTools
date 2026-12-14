@@ -1,5 +1,6 @@
 <template>
-  <div ref="settingsPageEl" class="settings-page" :class="{ 'settings-page--no-nav': props.hideNav }" :style="settingsThemeStyle">
+  <div ref="settingsPageEl" class="settings-page" :class="{ 'settings-page--no-nav': props.hideNav }" :style="settingsThemeStyle"
+    :data-section-nav="hasSectionNav ? '' : undefined">
     <!-- Sidebar (hidden when the host renders the nav in the workspace drawer) -->
     <aside v-if="!props.hideNav" class="settings-sidebar">
       <div class="settings-brand">
@@ -38,7 +39,8 @@
     </aside>
 
     <!-- Main content (the page's own scroller) -->
-    <main ref="settingsMainEl" class="settings-main" :class="{ 'settings-main--models': activeSection === 'models' }">
+    <main ref="settingsMainEl" class="settings-main" :class="{ 'settings-main--models': activeSection === 'models' }"
+      :aria-label="hasSectionNav ? sections.find(section => section.id === activeSection)?.label : undefined">
       <slot name="notice" />
       <!-- The owning settings surface guards section changes before its
            conditional editors are unmounted. -->
@@ -58,7 +60,8 @@ import { t } from '@/i18n/index.ts'
  * Left sidebar with navigation + right content area.
  * Product provides sections array and slot content per section.
  */
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import '@/styles/section-heading.css'
 import { gsap } from 'gsap'
 import { ArrowLeft, Circle, type LucideIcon } from 'lucide-vue-next'
 import { settingsSectionIcon, type SettingsSection } from '@/components/settingsSections.ts'
@@ -78,6 +81,7 @@ const props = withDefaults(
     initialSection?: string
     /** Hide the built-in left nav: the host renders it in the workspace drawer. */
     hideNav?: boolean
+    externalSectionNav?: boolean
     /** Controlled section from the host's drawer nav; synced one-way in. */
     activeSection?: string
     beforeSectionChange?: (id: string, proceed: () => void) => void
@@ -101,6 +105,8 @@ const activeSection = ref(
     ? props.initialSection
     : (props.sections[0]?.id || ''),
 )
+// 说明：(内置或宿主导航已显示分区名时，正文以业务内容起笔)。
+const hasSectionNav = computed(() => !props.hideNav || props.externalSectionNav)
 const settingsPageEl = ref<HTMLElement | null>(null)
 const settingsNavEl = ref<HTMLElement | null>(null)
 const settingsMainEl = ref<HTMLElement | null>(null)

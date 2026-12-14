@@ -1,5 +1,5 @@
 <script setup>
-// user:“示例：不必照抄，只是方向”+(网速趋势作为主要图形，只绘制真实采样，空数据不伪造曲线)。
+// 说明：(网速趋势作为主要图形，只绘制真实采样，空数据不伪造曲线)。
 import { computed, useId } from "vue";
 import { ArrowDown, ArrowUp, Activity } from "lucide-vue-next";
 import { rate, bytes } from "./session.mjs";

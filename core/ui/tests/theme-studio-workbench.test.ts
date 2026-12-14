@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ThemeStudio from '../src/components/ThemeStudio.vue'
+import UiSelect from '../src/components/UiSelect.vue'
 import { UI_REGISTRY } from '../src/uiRegistry/registry.ts'
 import { STUDIO_PREVIEW_STYLE_ID, STUDIO_STYLE_ID } from '../src/themeStudio/runtime.ts'
 import { applyStoredPublishedTheme } from '../src/themeStudio/bootstrap.ts'
 
 /**
- * user:“可视化主题与布局编辑器”+
+ * 说明：
  * (工作台要能列出全部可编辑元素、选中后改属性立即预览、发布后落到正式样式并持久化。)
  */
 const previewStyle = () => document.querySelector<HTMLStyleElement>(`style[data-ui-theme-studio="${STUDIO_PREVIEW_STYLE_ID}"]`)
@@ -121,7 +122,7 @@ describe('编辑器界面控制', () => {
     document.querySelectorAll('style[data-ui-theme-studio]').forEach((node) => node.remove())
   })
 
-  // user:“图层和元素按钮应当为图层和属性按钮”“点图层按钮不要同时把图层和属性调出来，点属性按钮也一样”+
+  // 说明：“点图层按钮不要同时把图层和属性调出来，点属性按钮也一样”+
   // (图层键只开左侧图层卡；属性键只开右侧属性卡；两张卡各自开关，互不联动)
   it('图层卡与属性卡各自开关，互不联动', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -151,7 +152,7 @@ describe('编辑器界面控制', () => {
     wrapper.unmount()
   })
 
-  // user:“编辑器状态下，若编辑模式未打开则保持正常交互”+
+  // 说明：
   // (编辑模式开着才接管画布点击；关掉后界面点击穿透，业务动作照常、选中态不再变化。)
   it('编辑模式默认开启，关闭后界面恢复正常交互', async () => {
     const target = document.createElement('button')
@@ -181,7 +182,7 @@ describe('编辑器界面控制', () => {
     target.remove()
   })
 
-  // user:“并加一个编辑模式的开关和一个取消（不保存退出）”+
+  // 说明：
   // (取消=不保存退出：丢弃未发布草稿、清掉预览并关闭编辑器，不写任何存储。)
   it('取消不保存退出：丢弃未发布修改并关闭编辑器', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -200,8 +201,7 @@ describe('编辑器界面控制', () => {
     wrapper.unmount()
   })
 
-  // user:“工具条精简，按钮：开关键|图层卡 元素卡| 撤销 重做|磁铁 辅助线|取消 确认，
-  //  每一个都是单独的键，不写文字，用图标表示”+
+  // 说明：
   // (工具条只剩图标键，按竖线分组；导入/导出/恢复默认移到图层卡底部。)
   it('工具条精简为分组图标键，不写文字', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -234,7 +234,7 @@ describe('编辑器界面控制', () => {
     wrapper.unmount()
   })
 
-  // user:“那个正在预览真实界面那个话，用一个小胶囊，下边不圆角，贴住控件 bar 的上沿，低透玻璃样式”+
+  // 说明：
   // (胶囊是工具条外层的第一个子节点，跟着 bar 一起移动，低透玻璃底)
   it('预览提示是贴在工具条上沿的低透玻璃胶囊', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -247,7 +247,7 @@ describe('编辑器界面控制', () => {
     wrapper.unmount()
   })
 
-  // user:“我希望左侧的元素卡和右侧的图层卡，以及底下的工具条，全部都可以被拖动”+
+  // 说明：
   // (标题栏/工具条空白处是拖拽手柄；拖拽后写入 left/top，按按钮不会误触发整卡拖动)
   it('图层卡、属性卡和工具条都能拖动，按按钮不误拖', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -291,7 +291,7 @@ describe('编辑器界面控制', () => {
     wrapper.unmount()
   })
 
-  // user:“确认带反馈动画”+(点确认立即发布，按钮打勾脉冲，动画结束才关闭编辑器)
+  // 说明：(点确认立即发布，按钮打勾脉冲，动画结束才关闭编辑器)
   it('确认发布先落地并播放反馈动画，再关闭编辑器', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
@@ -307,7 +307,7 @@ describe('编辑器界面控制', () => {
     wrapper.unmount()
   })
 
-  // user:“下方的 bar ，均用低透玻璃样式”+(编辑器的左右栏、底部工具条和浮动控件全部
+  // 说明：(编辑器的左右栏、底部工具条和浮动控件全部
   //  复用 .optical-glass--low-trans 低透玻璃底座，不再用实心面板。)
   it('左右栏、底部工具条与浮动控件都挂在低透玻璃上', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -325,7 +325,7 @@ describe('编辑器界面控制', () => {
     wrapper.unmount()
   })
 
-  // user:“而且为什么这个点了发布之后 它的修改不生效啊”+
+  // 说明：
   // (发布后关闭编辑器样式必须还在；重启后由启动逻辑从本地存储恢复。)
   it('发布后关闭编辑器样式仍在，重启可由启动逻辑恢复', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -361,7 +361,7 @@ describe('编辑器交互补齐', () => {
     document.querySelectorAll('style[data-ui-theme-studio]').forEach((node) => node.remove())
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §3.3/§3.5：Esc 先清多选再取消选中)
+  // 说明：(方案 §3.3/§3.5：Esc 先清多选再取消选中)
 
   it('Esc 先退出多选，再取消选中', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -382,7 +382,7 @@ describe('编辑器交互补齐', () => {
     wrapper.unmount()
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §3.1 吸附开关：关闭时拖动不吸附、不保存吸附关系)
+  // 说明：(方案 §3.1 吸附开关：关闭时拖动不吸附、不保存吸附关系)
   it('吸附开关控制拖动吸附', async () => {
     const target = document.createElement('div')
     target.dataset.uiId = 'shell.app-rail'
@@ -410,7 +410,7 @@ describe('编辑器交互补齐', () => {
     target.remove()
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §3.3 悬停细框提示，不改选中)
+  // 说明：(方案 §3.3 悬停细框提示，不改选中)
   it('悬停画细框提示，离开即消失', async () => {
     const target = document.createElement('div')
     target.dataset.uiId = 'shell.app-rail'
@@ -429,7 +429,7 @@ describe('编辑器交互补齐', () => {
     target.remove()
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §3.4：子中心到直接父中心细虚线，父容器青绿轮廓)
+  // 说明：(方案 §3.4：子中心到直接父中心细虚线，父容器青绿轮廓)
   it('选中时画父容器轮廓与父子中心虚线', async () => {
     const parent = document.createElement('div')
     parent.dataset.uiId = 'shell.root'
@@ -453,7 +453,7 @@ describe('编辑器交互补齐', () => {
     parent.remove()
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §3.3：模板编辑紫色样本实线+同模板实例虚线)
+  // 说明：(方案 §3.3：模板编辑紫色样本实线+同模板实例虚线)
   it('选中模板时样本画紫框，其余实例画虚线', async () => {
     const samples: HTMLElement[] = []
     for (const index of [0, 1, 2]) {
@@ -475,7 +475,7 @@ describe('编辑器交互补齐', () => {
     samples.forEach((node) => node.remove())
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §3.1 图层树搜索与折叠)
+  // 说明：(方案 §3.1 图层树搜索与折叠)
   it('图层树支持搜索过滤与分组折叠', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
@@ -498,7 +498,7 @@ describe('编辑器交互补齐', () => {
     wrapper.unmount()
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §9.4 辅助标注层独立显示开关)
+  // 说明：(方案 §9.4 辅助标注层独立显示开关)
   it('辅助线开关隐藏全部画布覆盖层', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
@@ -515,17 +515,19 @@ describe('编辑器补齐：属性面板与流程', () => {
     document.querySelectorAll('style[data-ui-theme-studio]').forEach((node) => node.remove())
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §4.3：宽高各自有模式，fill/hug/固定，可配 min/max)
+  // 说明：(方案 §4.3：宽高各自有模式，fill/hug/固定，可配 min/max)
   it('尺寸面板：模式与数值编译进样式', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
     await wrapper.get('[data-studio-node="shell.app-rail"]').trigger('click')
 
-    await wrapper.get('[data-studio-size-mode="width"]').setValue('fill')
+    wrapper.get('[data-studio-size-mode="width"]').getComponent(UiSelect).vm.$emit('update:modelValue', 'fill')
+    await flushPromises()
     await flushPromises()
     expect(previewStyle()?.textContent).toContain('width: 100%')
 
-    await wrapper.get('[data-studio-size-mode="width"]').setValue('fixed')
+    wrapper.get('[data-studio-size-mode="width"]').getComponent(UiSelect).vm.$emit('update:modelValue', 'fixed')
+    await flushPromises()
     await wrapper.get('[data-studio-size-value="width"]').setValue('240')
     await flushPromises()
     expect(previewStyle()?.textContent).toContain('width: 240px')
@@ -534,13 +536,14 @@ describe('编辑器补齐：属性面板与流程', () => {
     await flushPromises()
     expect(previewStyle()?.textContent).toContain('min-width: 120px')
 
-    await wrapper.get('[data-studio-size-mode="width"]').setValue('')
+    wrapper.get('[data-studio-size-mode="width"]').getComponent(UiSelect).vm.$emit('update:modelValue', '')
+    await flushPromises()
     await flushPromises()
     expect(previewStyle()?.textContent || '').not.toContain('width: 240px')
     wrapper.unmount()
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §8.1：背景透明度与组件整体透明度分离)
+  // 说明：(方案 §8.1：背景透明度与组件整体透明度分离)
   it('背景透明度独立编译，不混入组件透明度', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
@@ -554,18 +557,18 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §8.2：fit 六种齐全，fixed 也要可选)
+  // 说明：(方案 §8.2：fit 六种齐全，fixed 也要可选)
   it('适配方式选项包含 fixed', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
     await wrapper.get('[data-studio-node="shell.main"]').trigger('click')
     await flushPromises()
-    const values = wrapper.get('[data-studio-asset-fit]').findAll('option').map((option) => option.element.value)
+    const values = wrapper.get('[data-studio-asset-fit]').getComponent(UiSelect).props('options').map(option => option.value)
     expect(values).toEqual(['fixed', 'contain', 'cover', 'stretch', 'tile', 'nineSlice'])
     wrapper.unmount()
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §10.1 自动保存草稿：重开恢复，取消/发布清除)
+  // 说明：(方案 §10.1 自动保存草稿：重开恢复，取消/发布清除)
   it('草稿自动保存：重开编辑器恢复，取消后清除', async () => {
     let wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
@@ -601,7 +604,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“按这个设计方案审…补齐”+(独立审查 P0 回归守卫：消息/会话实例常因虚拟列表或
+  // 说明：(独立审查 P0 回归守卫：消息/会话实例常因虚拟列表或
   //  未打开的页面而不在 DOM 里，发布不得按 DOM 判孤立误删合法覆盖。)
   it('发布不删除界面上暂不存在的实例覆盖', async () => {
     const node = document.createElement('div')
@@ -614,7 +617,8 @@ describe('编辑器补齐：属性面板与流程', () => {
     node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     await flushPromises()
     // 默认是模板作用域；显式切到“此实例”才写这一条。
-    await wrapper.get('[data-studio-scope]').setValue('instance')
+    wrapper.get('[data-studio-scope]').getComponent(UiSelect).vm.$emit('update:modelValue', 'instance')
+    await wrapper.vm.$nextTick()
     await wrapper.get('[data-studio-field="color"]').setValue('#0a0b0c')
     await flushPromises()
 
@@ -627,11 +631,11 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“按这个设计方案审…补齐”+(独立审查 P1：导入失败必须给提示，非法文档不进草稿)
+  // 说明：(独立审查 P1：导入失败必须给提示，非法文档不进草稿)
   it('导入非法主题文件给出明确错误', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
-    const input = wrapper.get('input[accept="application/json,.json"]').element as HTMLInputElement
+    const input = wrapper.get('input[type="file"]').element as HTMLInputElement
 
     const broken = new File(['{"schemaVersion":99}'], 'broken.json', { type: 'application/json' })
     Object.defineProperty(input, 'files', { value: [broken] })
@@ -642,7 +646,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“按这个设计方案审…补齐”+(独立审查 P2：拖拽中 Esc 废弃本次拖拽，不提交位移)
+  // 说明：(独立审查 P2：拖拽中 Esc 废弃本次拖拽，不提交位移)
   it('拖拽中按 Esc 废弃本次拖拽', async () => {
     const target = document.createElement('div')
     target.dataset.uiId = 'shell.app-rail'
@@ -664,7 +668,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     target.remove()
   })
 
-  // user:“按这个设计方案审…补齐”+(独立审查 P2：恢复默认不可回退，需要确认)
+  // 说明：(独立审查 P2：恢复默认不可回退，需要确认)
   it('恢复默认需确认后才清空', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
@@ -684,7 +688,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“按这个设计方案审…补齐”+(独立审查 P1：浏览态辅助覆盖层全部消失)
+  // 说明：(独立审查 P1：浏览态辅助覆盖层全部消失)
   it('关闭编辑模式后父容器与模板标注消失', async () => {
     const parent = document.createElement('div')
     parent.dataset.uiId = 'shell.root'
@@ -707,7 +711,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     parent.remove()
   })
 
-  // user:“按这个设计方案审…补齐”+(独立审查可用性项：关闭但保留草稿的入口)
+  // 说明：(独立审查可用性项：关闭但保留草稿的入口)
   it('关闭保留草稿：草稿留在本地，重开还在', async () => {
     let wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
@@ -728,7 +732,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“在聊天区，如果我想拖动东西，会直接变成选中文字。在编辑台应该禁用选中文字，专注组件的交互”+
+  // 说明：
   // (编辑模式开启时给 html 挂 studio-editing，全局禁用文本选择；关闭或退出编辑器立即恢复。)
   it('编辑模式开启时禁用文本选择，关闭与退出后恢复', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -747,7 +751,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     expect(document.documentElement.classList.contains('studio-editing')).toBe(false)
   })
 
-  // user:“添加图片应该是一个按钮。如果成功添加图片之后，该按钮应换成图片的小号预览，点击即可更换图片”+
+  // 说明：
   // (无素材时显示「选择图片」按钮；有素材后按钮换成缩略图，点缩略图直接打开文件选择换图。)
   it('素材按钮：无图显示文案，有图换成小号预览且点击可更换', async () => {
     localStorage.setItem('sunday.themeStudio.draft.v1', JSON.stringify({
@@ -795,7 +799,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“图片和颜色应该有优先级，即内部层级关系：图片应该在颜色的上面，但又在文字的下面”+
+  // 说明：
   // (颜色铺底、图片覆盖其上、文字属于内容层永远最上；图片背景同时保留底色。)
   it('图片背景保留底色：颜色在下、图片在上', async () => {
     localStorage.setItem('sunday.themeStudio.draft.v1', JSON.stringify({
@@ -838,7 +842,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“有一些样式，它的背景颜色不是纯色而是透明，而且那个背景色除了可直接选色，也应该和主题 token 关联上吧”+
+  // 说明：
   // (背景颜色支持：自定义色 / 透明 / 主题令牌（跟随主题预设自动变化），并保留与图片的分层。)
   it('背景颜色支持主题令牌与透明', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -846,18 +850,18 @@ describe('编辑器补齐：属性面板与流程', () => {
     await wrapper.get('[data-studio-node="shell.sidebar"]').trigger('click')
     await flushPromises()
 
-    await wrapper.get('[data-studio-color-token]').setValue('main-background')
+    wrapper.get('[data-studio-color-token]').getComponent(UiSelect).vm.$emit('update:modelValue', 'main-background')
     await flushPromises()
     expect(previewStyle()?.textContent).toContain('background-color: var(--theme-main-background)')
     // 选令牌时自定义色盘停用，避免两套颜色同时生效的歧义。
     expect((wrapper.get('[data-studio-field="background"]').element as HTMLInputElement).disabled).toBe(true)
 
-    await wrapper.get('[data-studio-color-token]').setValue('transparent')
+    wrapper.get('[data-studio-color-token]').getComponent(UiSelect).vm.$emit('update:modelValue', 'transparent')
     await flushPromises()
     expect(previewStyle()?.textContent).toContain('background-color: transparent')
 
     // 切回自定义颜色后色盘可用，取色立即生效。
-    await wrapper.get('[data-studio-color-token]').setValue('')
+    wrapper.get('[data-studio-color-token]').getComponent(UiSelect).vm.$emit('update:modelValue', '')
     await flushPromises()
     expect((wrapper.get('[data-studio-field="background"]').element as HTMLInputElement).disabled).toBe(false)
     await wrapper.get('[data-studio-field="background"]').setValue('#123123')
@@ -866,7 +870,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“图片和颜色应该有优先级……”+(令牌底色同样铺在图片下面)
+  // 说明：(令牌底色同样铺在图片下面)
   it('图片背景可以搭配主题令牌底色', async () => {
     localStorage.setItem('sunday.themeStudio.draft.v1', JSON.stringify({
       schemaVersion: 1,
@@ -905,7 +909,7 @@ describe('编辑器补齐：属性面板与流程', () => {
   it('非法颜色令牌在导入时被拒绝', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()
-    const input = wrapper.get('input[accept="application/json,.json"]').element as HTMLInputElement
+    const input = wrapper.get('input[type="file"]').element as HTMLInputElement
     const evilDoc = {
       schemaVersion: 1,
       themeId: 'evil',
@@ -923,8 +927,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“一个样式最开始是什么颜色，就应该让它显示为什么颜色。除非我单独去设置，
-  //  不然我上完图再把图撤了，就会发生突变”+
+  // 说明：
   // (撤图不能留下任何伪造的底色规则：没设过底色→完全回到原样；设过→原样保留。)
   it('撤掉图片后：没设过底色就恢复原始外观，不留残留规则', async () => {
     localStorage.setItem('sunday.themeStudio.draft.v1', JSON.stringify({
@@ -962,7 +965,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“除非我单独去设置”+(设过底色：撤图后保留那个底色，图片层拿掉)
+  // 说明：(设过底色：撤图后保留那个底色，图片层拿掉)
   it('撤掉图片后：设过的底色原样保留', async () => {
     localStorage.setItem('sunday.themeStudio.draft.v1', JSON.stringify({
       schemaVersion: 1,
@@ -997,7 +1000,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“一个样式最开始是什么颜色，就应该让它显示为什么颜色”+(导入主题里带的渐变底，上图再撤图要原样回来)
+  // 说明：(导入主题里带的渐变底，上图再撤图要原样回来)
   it('撤掉图片后：原有渐变背景原样恢复', async () => {
     localStorage.setItem('sunday.themeStudio.draft.v1', JSON.stringify({
       schemaVersion: 1,
@@ -1041,7 +1044,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“那个间距是干啥的？为什么我调了半天也没有反应呢？”+
+  // 说明：
   // (gap 只对 flex/grid 生效；块级容器改用子项外边距，保证间距一定看得见效果。)
   it('间距：flex 容器走 gap，块级容器走子项外边距', async () => {
     const flexTarget = document.createElement('div')
@@ -1074,7 +1077,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     blockTarget.remove()
   })
 
-  // user:“我不是说过图像不被容器裁切吗”+
+  // 说明：
   // (允许溢出组件=图片按原始尺寸居中绘制、超出组件边界的部分可见，文字仍在最上层。)
   it('允许溢出组件：图片按原始尺寸外绘，不再被裁切', async () => {
     localStorage.setItem('sunday.themeStudio.draft.v1', JSON.stringify({
@@ -1122,7 +1125,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“我编辑了一个会话名称，那么所有的会话名称最好都与它一致，同时一起改变”+
+  // 说明：
   // (内部同类元素登记为模板：会话名称/项目名称/项目行，改一处全部同步。)
   it('会话名称、项目名称、项目行都是可共享编辑的模板', async () => {
     const sessionTitle = document.createElement('span')
@@ -1145,7 +1148,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     sessionTitle.remove()
   })
 
-  // user:“按理说我编辑了一个会话行，所有的会话行都会被应用成一样的东西”+
+  // 说明：
   // (点实例默认写模板，所有同类一起变；要改单条时从作用域下拉显式切“此实例”。)
   it('点击实例默认编辑模板，同类一起变；切到此实例才只改一条', async () => {
     const first = document.createElement('div')
@@ -1169,7 +1172,8 @@ describe('编辑器补齐：属性面板与流程', () => {
     expect(css).not.toContain('[data-ui-instance="session:s1"]')
 
     // 显式切到“此实例”后，才只写这一条。
-    await wrapper.get('[data-studio-scope]').setValue('instance')
+    wrapper.get('[data-studio-scope]').getComponent(UiSelect).vm.$emit('update:modelValue', 'instance')
+    await wrapper.vm.$nextTick()
     await wrapper.get('[data-studio-field="color"]').setValue('#111213')
     await flushPromises()
     expect(previewStyle()?.textContent).toContain('[data-ui-instance="session:s1"]')
@@ -1178,7 +1182,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     second.remove()
   })
 
-  // user:“为什么没有拉伸拖拽功能，比如……会话列表中的某一项有点太大了，我想把它缩小一下”+
+  // 说明：
   // (选中可调尺寸的元素出现边线手柄：拖动手柄实时改尺寸，松手写进当前作用域。)
   it('边界手柄拖拽改尺寸，松手写入样式', async () => {
     const target = document.createElement('div')
@@ -1212,7 +1216,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“添加的图像应该可以裁切、位移、缩放等等”+(适配方式=裁切；这里补位置与缩放)
+  // 说明：(适配方式=裁切；这里补位置与缩放)
   it('背景图片支持位置与缩放', async () => {
     localStorage.setItem('sunday.themeStudio.draft.v1', JSON.stringify({
       schemaVersion: 1,
@@ -1250,7 +1254,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“把图片的编辑器给做成九宫格裁切，九宫格可拖动，九宫格就代表了这个图片实际显示进去的是什么部分”+
+  // 说明：
   // (面板里显示整图预览+三等分参考线；整块九宫格=组件实际显示区域，拖动它平移取景。
   //  帧 220×150、素材 200×100、cover、1×：横向溢出 80px，右移 40px = 位置从 50% 挪到 0%。)
   it('九宫格裁切器：跟随组件真实比例，拖动改变图片实际显示的部分', async () => {
@@ -1297,7 +1301,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     stage.remove()
   })
 
-  // user:“不点击双栏键时，右键点击任何一个组件，会在它的旁边找一个位置展开小版右栏，就是不能遮挡那个组件”+
+  // 说明：
   // (小版右栏出现在元素右侧；点双栏键展开完整双栏时小版收起。)
   it('右键组件展开不遮挡的小版右栏', async () => {
     const target = document.createElement('div')
@@ -1326,7 +1330,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     target.remove()
   })
 
-  // user:“在编辑状态下，应该禁用掉原有的交互，比如说拖动会话栏排序”+
+  // 说明：
   // (mousedown/dragstart 在捕获层被拦，组件自身的拖拽排序不会启动；关闭编辑模式即恢复。)
   it('编辑模式屏蔽组件自身的拖拽排序交互', async () => {
     const target = document.createElement('div')
@@ -1352,7 +1356,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     target.remove()
   })
 
-  // user:“把布局规则变量给统一……不要再有写死的值和无法被改变的值”+
+  // 说明：
   // (会话抽屉改宽度=写 --layout-sidebar-width 变量，主区域等派生位置自动跟随)
   it('外壳容器改尺寸写入布局变量，而不是写死元素宽度', async () => {
     const target = document.createElement('div')
@@ -1378,7 +1382,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     target.remove()
   })
 
-  // user:“装文字它本身就是一个容器，它是可以被拖动拉伸的，就像 PPT 里面一样”+
+  // 说明：
   // (文字容器同样有把柄：拉伸写模板宽度，所有同类文字一起变)
   it('文字容器可调尺寸，写的是文字节点本身的尺寸', async () => {
     const target = document.createElement('div')
@@ -1402,7 +1406,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     target.remove()
   })
 
-  // user:“我认为主区和分屏本质是一个容器”+
+  // 说明：
   // (拖分屏主面板宽度=写内容区变量，主区/输入栏一起跟随)
   it('分屏主面板改尺寸写入内容区布局变量', async () => {
     const target = document.createElement('div')
@@ -1424,7 +1428,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     target.remove()
   })
 
-  // user:“它应该是相对原版做了什么调整……比如 X+1 Y-2”+
+  // 说明：
   // (消息行高度改的是“在自身实际高度后叠加的增量”，不写绝对高度、不压平内容)
   it('消息流子项调高度存增量，不写绝对高度', async () => {
     const target = document.createElement('div')
@@ -1449,7 +1453,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     target.remove()
   })
 
-  // user:“如果它超出了父节点的位置，那要把父节点也自动撑大”+
+  // 说明：
   // (子级放大越界 → 父级最小尺寸按溢出量增加)
   it('子节点越界时父节点自动撑大', async () => {
     const parent = document.createElement('div')
@@ -1479,7 +1483,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     parent.remove()
   })
 
-  // user:“在父节点缩小的时候，也要把子节点自动缩回去”+
+  // 说明：
   // (父级缩小后，子级的位移被夹回父级范围内)
   it('父节点缩小后子节点位移自动回缩', async () => {
     localStorage.setItem('sunday.themeStudio.draft.v1', JSON.stringify({
@@ -1519,7 +1523,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     parent.remove()
   })
 
-  // user:“桌面壳作为底层容器 不应该有任何容器能够超出它”+
+  // 说明：
   // (拖动和拉尺寸都以 shell.root 的矩形为最终边界，越界会被夹回来)
   it('拖动与拉尺寸都不能超出桌面壳', async () => {
     const shell = document.createElement('div')
@@ -1569,7 +1573,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     shell.remove()
   })
 
-  // user:“我开分屏的时候是不是会导致界面缩小？缩小之后，如果消息流写了一个绝对数值，那肯定就超出了”+
+  // 说明：
   // (消息流宽度写成“填满所在屏 + 上限”，分屏变窄自动跟随，不写死绝对宽度)
   it('消息流宽度写成填满加上限，分屏变窄不溢出', async () => {
     const target = document.createElement('div')
@@ -1595,7 +1599,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     target.remove()
   })
 
-  // user:“在使用时，如果是由于响应式变化导致的收缩，这个是不要永久存的”+
+  // 说明：
   // (运行期窗口变化只更新覆盖层，不往草稿/存储写任何值)
   it('运行期响应式变化不回写主题', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -1616,7 +1620,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“子容器应当是相对于父容器的某一个边……在兜底呢，就是距离不得小于 0”+
+  // 说明：
   // (左/上越界：父级不向左上生长，回夹子级位移，与父边距离归 0)
   it('子节点从左侧越界时回夹到位移距离为 0', async () => {
     localStorage.setItem('sunday.themeStudio.draft.v1', JSON.stringify({
@@ -1656,7 +1660,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     parent.remove()
   })
 
-  // user:“子容器应当是相对于父容器的某一个边或者某几个边，设定距离，而兜底就是距离不得小于 0”+
+  // 说明：
   // (方案 §4.4：锚点编译成相对父边的绝对边距；父容器自动成为定位宿主)
   it('锚点：相对父容器边设定距离，父容器成为定位宿主', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -1664,9 +1668,11 @@ describe('编辑器补齐：属性面板与流程', () => {
     await wrapper.get('[data-studio-node="template.message"]').trigger('click')
     await flushPromises()
 
-    await wrapper.get('[data-studio-anchor-edge="h"]').setValue('left')
+    wrapper.get('[data-studio-anchor-edge="h"]').getComponent(UiSelect).vm.$emit('update:modelValue', 'left')
+    await flushPromises()
     await wrapper.get('[data-studio-anchor-offset="h"]').setValue('12')
-    await wrapper.get('[data-studio-anchor-edge="v"]').setValue('top')
+    wrapper.get('[data-studio-anchor-edge="v"]').getComponent(UiSelect).vm.$emit('update:modelValue', 'top')
+    await flushPromises()
     await wrapper.get('[data-studio-anchor-offset="v"]').setValue('8')
     await flushPromises()
 
@@ -1680,7 +1686,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“贴近父级边界 → 预览边界锚点；释放后保留该边距”+(方案 §4.5 拖拽推断)
+  // 说明：(方案 §4.5 拖拽推断)
   it('拖动贴住父边松手后保存为边锚点', async () => {
     const parent = document.createElement('div')
     parent.dataset.uiId = 'shell.sidebar'
@@ -1710,7 +1716,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     parent.remove()
   })
 
-  // user:“只经过吸附线不松手、或用户禁用吸附时 → 不保存关系”+(禁吸附时只存位移)
+  // 说明：(禁吸附时只存位移)
   it('禁用吸附时不生成锚点，只保存位移', async () => {
     const parent = document.createElement('div')
     parent.dataset.uiId = 'shell.sidebar'
@@ -1740,7 +1746,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     parent.remove()
   })
 
-  // user:“滚轮每格 ±1px，按 Shift 每格 ±8px；双击标记直接输入数值”+(方案 §5.2 间距胶囊)
+  // 说明：(方案 §5.2 间距胶囊)
   it('间距胶囊：滚轮微调父级行距，Shift 加速，双击可直接输入', async () => {
     const parent = document.createElement('div')
     parent.dataset.uiId = 'shell.sidebar'
@@ -1780,7 +1786,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     parent.remove()
   })
 
-  // user:“Z-index 从 1~9999 一直分层，100 个 z 为一层”+
+  // 说明：
   // (层级写进真实的 z-index；未自带定位的元素自动补 position: relative，堆叠才生效)
   it('层级写真实 z-index，未定位元素自动成为定位元素', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -1797,7 +1803,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“这个图层应该像 PS 一样可单独编辑，显隐/锁定等”+
+  // 说明：
   // (eye=只在编辑器隐藏；lock=画布上不响应点选/拖动)
   it('图层显隐与锁定只影响编辑器', async () => {
     const target = document.createElement('div')
@@ -1831,7 +1837,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     target.remove()
   })
 
-  // user:“父子是父子，层级是层级，不要混为一谈”+
+  // 说明：
   // (图层视图按 z 从高到低排序、按 100 一层分组；拖拽重排就是改 z)
   it('图层视图按 z 排序分带，拖拽重排直接改 z', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -1852,7 +1858,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     const bands = wrapper.findAll('.studio-layer-band').map((node) => node.text())
     expect(bands[0]).toContain('第 4 层')
     expect(bands[1]).toContain('第 3 层')
-    // user:“auto不要单开，挂在对应的图层内”+(没有真实 z 的元素归入第 1 层，不再单独成组)
+    // 说明：(没有真实 z 的元素归入第 1 层，不再单独成组)
     expect(bands.at(-1)).toContain('第 1 层')
 
     // 把消息行拖到会话行之上：z = 目标 z + 1，重新排序后它排最前。
@@ -1866,7 +1872,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“怎么全是未分层？我们前端不可能全是 0 层”+
+  // 说明：
   // (未覆盖时图层列表读取页面里元素的真实计算 z，按真实值分带排序)
   it('图层视图显示元素真实的计算 z，而不是一律 0', async () => {
     const main = document.createElement('div')
@@ -1893,7 +1899,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     rail.remove()
   })
 
-  // user:“怎么可能有一个东西它是没有层级的呢”+
+  // 说明：
   // (z:auto 是相对分层：按文档顺序绘制，面板显示“自动 · #序号”，后绘制的排在前面)
   it('auto 层按文档顺序显示相对层级', async () => {
     const first = document.createElement('div')
@@ -1909,7 +1915,7 @@ describe('编辑器补齐：属性面板与流程', () => {
 
     const sidebarRow = wrapper.get('[data-studio-layer-row="shell.sidebar"]')
     const railRow = wrapper.get('[data-studio-layer-row="shell.right-rail"]')
-    // user:“层级写为 auto12345 层”+(auto 子层的层级列直接写 auto+顺序号)
+    // 说明：(auto 子层的层级列直接写 auto+顺序号)
     expect((sidebarRow.get('[data-studio-layer-input]').element as HTMLInputElement).value).toMatch(/^auto\d+$/)
     expect((railRow.get('[data-studio-layer-input]').element as HTMLInputElement).value).toMatch(/^auto\d+$/)
     // 后出现在文档里的元素绘制在上 → 相对层级更高、排在更前。
@@ -1920,7 +1926,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     second.remove()
   })
 
-  // user:“那这个 auto 元素我知道它是分在哪一块儿了吗？”+
+  // 说明：
   // (自动层的“块”=最近的已登记父容器：行内标注它在哪个容器里、排第几位)
   it('auto 层标注所属容器与顺序', async () => {
     const parent = document.createElement('div')
@@ -1939,13 +1945,13 @@ describe('编辑器补齐：属性面板与流程', () => {
     const row = wrapper.get('[data-studio-layer-row="shell.sidebar-items"]')
     expect((row.get('[data-studio-layer-input]').element as HTMLInputElement).value).toMatch(/^auto\d+$/)
     expect(row.text()).toContain('在「会话列表」内')
-    // user:“有没有可能它的父层级是固定的？”+(父层固定 z 时一并标出，子元素被约束在这一块内)
+    // 说明：(父层固定 z 时一并标出，子元素被约束在这一块内)
     expect(row.text()).toContain('父层 z=20')
     wrapper.unmount()
     parent.remove()
   })
 
-  // user:“auto不要单开，挂在对应的图层内，层级写为 auto12345 层”+
+  // 说明：
   // (auto 子层归入父层所在的层带，带内排在显式层之后；层级列写 auto+序号)
   it('auto 子层归入父层所在层带', async () => {
     const parent = document.createElement('div')
@@ -1972,7 +1978,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     parent.remove()
   })
 
-  // user:“图层可折叠”+(每个层带都能收起/展开，收起后只留层带标题)
+  // 说明：(每个层带都能收起/展开，收起后只留层带标题)
   it('图层带可折叠', async () => {
     const parent = document.createElement('div')
     parent.dataset.uiId = 'shell.sidebar'
@@ -1996,7 +2002,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     parent.remove()
   })
 
-  // user:“比如说会话行和消息行……它是 auto 在哪儿的？……那就再细分一层，把它挂在那个会话抽屉底下”+
+  // 说明：
   // (同一层带里 auto 行按最近的已登记父容器逐级缩进：会话抽屉 → 会话列表 → 项组 → 会话行 → 会话名称)
   it('auto 行挂在父容器行下面，形成缩进层级', async () => {
     const drawer = document.createElement('div')
@@ -2043,7 +2049,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     drawer.remove()
   })
 
-  // user:“输入层级数值的时候 不要让它直接变，摁回车，或者说是点其他地方保存了再变”+
+  // 说明：
   // (层级输入只在回车/失焦时提交，边打字不会边跳层)
   it('层级输入在打字时不生效，回车或失焦才提交', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
@@ -2070,7 +2076,7 @@ describe('编辑器补齐：属性面板与流程', () => {
     wrapper.unmount()
   })
 
-  // user:“按这个设计方案审…补齐”+(方案 §8.5：按内容嗅探校验格式，SVG 拒绝脚本)
+  // 说明：(方案 §8.5：按内容嗅探校验格式，SVG 拒绝脚本)
   it('导入素材拒绝未知格式与带脚本的 SVG', async () => {
     const wrapper = mount(ThemeStudio, { attachTo: document.body, global: { stubs: { teleport: true } } })
     await flushPromises()

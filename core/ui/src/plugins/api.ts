@@ -120,7 +120,7 @@ export async function refreshPluginUIWidgets(
 
 /** Refresh enabled plugin modes and register the bundled component loaders. */
 export async function refreshPluginUIModes(requestRpc: PluginRpc): Promise<PluginUIEntry[]> {
-  // user:“注册到模式切换，类似 study 和 workflow”+新插件系统的模式描述
+  // 说明：新插件系统的模式描述
   // 和旧插件同形，两边都取，按 pluginId:id 去重。
   const [legacyResult, systemResult] = await Promise.allSettled([
     listPluginUI(requestRpc),

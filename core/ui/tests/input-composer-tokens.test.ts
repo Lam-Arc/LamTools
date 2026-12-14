@@ -48,7 +48,7 @@ const sessionSidebarPath = resolve(packageRoot, 'src/styles/session-sidebar.css'
 const themeEditorPath = resolve(packageRoot, 'src/styles/theme-editor.css')
 const subAgentEditorPath = resolve(packageRoot, 'src/components/CoreSubAgentEditor.vue')
 const uiSelectPath = resolve(packageRoot, 'src/components/UiSelect.vue')
-// user:“还有大文件拆分”+(消息编辑样式在 chat-thread 分片里，规则断言逐个分片查找)
+// 说明：(消息编辑样式在 chat-thread 分片里，规则断言逐个分片查找)
 const chatThreadPartPaths = ['shell', 'tools', 'cards', 'process', 'reasoning', 'editing']
   .map((part) => resolve(packageRoot, `src/styles/chat-thread-${part}.css`))
 function findChatThreadRule(selector: RegExp): CssRule {

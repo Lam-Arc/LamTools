@@ -19,7 +19,7 @@ export interface CoreResourceSummary {
 }
 
 export function buildCoreResourceSummary(
-  // user:“测试，提交打包发布”+(资源汇总只读取消息身份和元数据，兼容服务端投影与界面消息的不同正文结构)。
+  // 说明：(资源汇总只读取消息身份和元数据，兼容服务端投影与界面消息的不同正文结构)。
   messages: Array<Pick<CoreMessage, 'metadata' | 'id'> & { parts?: unknown[] }>,
   modelContextWindow?: number | null,
 ): CoreResourceSummary | null {
@@ -37,7 +37,7 @@ export function buildCoreResourceSummary(
   // whenever it is the newest thing we know.
   let providerPromptTokens = -1
   let authoritativeSource: 'estimate' | 'provider' | null = null
-  // user:“右侧的那个卡片实时显示的应该是 context window 的数值”
+  // 说明：
   // +只消费后端最新占用快照，不从更旧的模型/压缩周期捞回已失效的 usage。
   for (const record of contextRecords.slice(-1)) {
     current = latestNumber(current,
@@ -61,7 +61,7 @@ export function buildCoreResourceSummary(
       authoritativeSource = record.context_measurement_source === 'usage' ? 'provider' : 'estimate'
     }
   }
-  // user:“有真实 usage 时使用真实 usage，无真实 usage 使用兜底估算值”
+  // 说明：
   // +卡片和压缩触发使用同一个 context window 数值；压缩不是一次性状态，
   // 历史压缩记录不会覆盖当前值。
   let contextSource: 'estimate' | 'provider' = authoritativeSource ?? 'estimate'
@@ -225,7 +225,7 @@ function collectMetricRecords(
     if (!metrics) continue
     const turnId = String(metadata?.sourcePartId || (typeof message.id === 'string' ? assistantSegmentTurnId(message.id) : ''))
     if (turnId) {
-      // user:“右侧的那个卡片实时显示的应该是 context window 的数值”
+      // 说明：
       // +同一回复的后续片段携带更新快照时替换旧值，费用统计仍按调用去重。
       if (kind === 'contextMetrics') {
         const existingIndex = contextTurnIndexes.get(turnId)

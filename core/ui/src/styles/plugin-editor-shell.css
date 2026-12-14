@@ -1,7 +1,7 @@
-/* user:“还有大文件拆分”+(从 CorePluginSystemEditor.vue 的 scoped 样式块拆出：页头、安装托盘与提示条；
+/* 说明：(从 CorePluginSystemEditor.vue 的 scoped 样式块拆出：页头、安装托盘与提示条；
    四个文件按原顺序引入，作用域与层叠顺序保持不变)。 */
 .plugin-page {
-  /* user:“那同步底下的那个输入 也要上移呀 不要留太大的空白”+
+  /* 说明：
      页头—搜索—卡片之间收紧；安装托盘收起时不再占网格行。 */
   gap: var(--space-3);
   container: plugin-page / inline-size;
@@ -21,21 +21,9 @@
 
 /* ── 页头 ─────────────────────────────────────────────────────────────── */
 /* 标题只留“插件”两个字：紧凑一行，剩下的信息交给右侧状态和卡片本身。 */
-.plugin-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-}
 
-.plugin-hero-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: -.01em;
-}
+
+
 
 .plugin-hero-actions {
   display: flex;
@@ -251,7 +239,7 @@
   height: 34px;
   border: 0;
   background: transparent;
-  /* user:“调查所有样式”+(文本输入统一走输入区令牌，不再借插件面板的主文字色) */
+  /* 说明：(文本输入统一走输入区令牌，不再借插件面板的主文字色) */
   color: var(--theme-composer-text);
   font: inherit;
   font-size: 12.5px;

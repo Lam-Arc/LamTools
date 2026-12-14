@@ -1,7 +1,7 @@
 """Server startup, maintenance, setup and update commands."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
 import httpx
@@ -62,7 +62,7 @@ async def cmd_serve(args: argparse.Namespace) -> int:
     reasoning_level = getattr(args, "reasoning_level", "")
     if reasoning_level:
         app_kwargs["reasoning_level"] = reasoning_level
-    # user:“给我把 2 阶段做完，前端除外”+(已有HTTP前端启动者提供真实配置地址；端口0尚未知，不生成虚假广告地址)。
+    # 说明：(已有HTTP前端启动者提供真实配置地址；端口0尚未知，不生成虚假广告地址)。
     if args.frontend_dir and 0 < args.port <= 65535:
         public_host = "127.0.0.1" if bind_host == "0.0.0.0" else "::1" if bind_host == "::" else bind_host
         public_host = f"[{public_host}]" if ":" in public_host else public_host
@@ -183,6 +183,8 @@ async def cmd_maintenance_prune_checkpoints(args: argparse.Namespace) -> int:
             db_path,
             apply=bool(args.apply),
             keep_recent=int(args.keep_recent or 1),
+            allow_non_dev=bool(getattr(args, "allow_installed", False)),
+            backup=not bool(getattr(args, "no_backup", False)),
         )
     except MaintenanceScopeError as exc:
         print(

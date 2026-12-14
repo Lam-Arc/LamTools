@@ -22,7 +22,7 @@ function mountEditor(overrides: Record<string, unknown> = {}) {
 }
 
 describe('主题区域编辑器', () => {
-  // user:“色彩渐变图像作为一个 mark 节点，然后玻璃应该单独作为一个 preference 节点”
+  // 说明：
   it('填充节点只有纯色/渐变/图片，纯色只呈现一个颜色', () => {
     const wrapper = mountEditor()
     expect(wrapper.findAll('[data-theme-fill-mode]').map((node) => node.attributes('data-theme-fill-mode')))

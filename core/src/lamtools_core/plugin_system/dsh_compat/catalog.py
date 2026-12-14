@@ -1,6 +1,6 @@
 """Pinned upstream inventory; candidate mappings are not working adapters.
 
-user:“每一个地方 sunday 都有等价或者近似接口”+(完整记录逐项目标与缺口，后续逐项通过行为验收再升级兼容状态)。
+说明：(完整记录逐项目标与缺口，后续逐项通过行为验收再升级兼容状态)。
 """
 
 import json
@@ -15,7 +15,7 @@ def render_matrix() -> str:
     catalog = load_surface()
     lines = [
         "# DSH → Sunday 宿主能力对照", "",
-        'user:“每一个地方 sunday 都有等价或者近似接口”+(以固定上游版本逐项补齐，候选位置不代表已经兼容)。', "",
+        '说明：(以固定上游版本逐项补齐，候选位置不代表已经兼容)。', "",
         f'上游提交：`{catalog["upstreamCommit"]}`。', "",
         "来源：[官方能力目录](" + catalog["source"] + ")。", "",
         "本表由 `python scripts/dsh_compat.py --matrix` 生成；修改同包 surface.json 后同步生成。", "",

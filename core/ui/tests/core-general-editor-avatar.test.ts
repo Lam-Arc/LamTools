@@ -8,7 +8,7 @@ import {
 } from '../src/composables/useAssistantDisplayPreferences'
 
 /**
- * user:“助手头像那块别填链接 上传，裁切”+(头像入口不再是图片地址输入框：
+ * 说明：(头像入口不再是图片地址输入框：
  * 选本地图片 → 拖动/缩放裁切 → 应用后把裁成正方形的头像直接存进显示偏好)
  */
 describe('CoreGeneralEditor assistant avatar upload', () => {

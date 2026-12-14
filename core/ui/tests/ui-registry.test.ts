@@ -4,7 +4,7 @@ import { resolve, relative } from 'node:path'
 import { UI_REGISTRY } from '../src/uiRegistry/registry.ts'
 
 /**
- * user:“想清楚再动手，写清单逐项打勾，不要出错”+
+ * 说明：
  * (注册表是编辑器的地基：标识重复、父级断开、重构后失联都必须在测试里先报出来。)
  */
 const srcRoot = resolve(process.cwd(), 'src')
@@ -58,7 +58,7 @@ describe('可编辑元素注册表', () => {
   })
 
   it('文字类样式类型标识挂在文字节点本身，不挂在包裹按钮上', () => {
-    // user:“我对项目名称进行了字号修改和文字颜色修改，但是并没有生效”+
+    // 说明：
     // (文字节点有自己的字号/颜色规则；标识挂在外层按钮上只能被继承，压不过显式样式。)
     const source = vueSources.get('components/SessionSidebar.vue')
     expect(source).toBeTruthy()
@@ -66,7 +66,7 @@ describe('可编辑元素注册表', () => {
     expect(source!).toMatch(/<strong class="session-title" data-ui-template="template\.session-title">/)
   })
 
-  // user:“这个图层应该像 PS 一样可单独编辑”+(除桌面壳外每个元素都能设层级 z)
+  // 说明：(除桌面壳外每个元素都能设层级 z)
   it('除桌面壳外全部元素都开放层级', () => {
     for (const entry of UI_REGISTRY) {
       if (entry.protection === 'protected') continue

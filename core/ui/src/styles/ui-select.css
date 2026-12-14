@@ -1,0 +1,258 @@
+/* 说明：(主应用和独立插件共用同一份下拉样式)。 */
+.ui-select {
+  /* 箭头槽位：触发器右侧必须按「内缩 + 箭头宽 + 间隙」预留，
+     否则短标签（尤其 CJK，如「自动」）会被箭头压住。 */
+  --ui-select-arrow-inset: 11px;
+  --ui-select-arrow-size: 7px;
+  --ui-select-arrow-gap: var(--space-1);
+  position: relative;
+  min-width: 0;
+}
+
+.ui-select-trigger {
+  width: 100%;
+  min-height: 32px;
+  border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--theme-control-text, #f4f1ec)) 12%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--settings-control-solid, var(--theme-control-solid, #242424)) 70%, transparent);
+  color: var(--settings-control-text, var(--theme-control-text, #f4f1ec));
+  padding: 0 calc(var(--ui-select-arrow-inset) + var(--ui-select-arrow-size) + var(--ui-select-arrow-gap)) 0 var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  text-align: left;
+  font-size: 13px;
+}
+
+.ui-select-trigger:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ui-select-trigger span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ui-select-arrow {
+  position: absolute;
+  right: var(--ui-select-arrow-inset);
+  top: 50%;
+  width: var(--ui-select-arrow-size);
+  height: var(--ui-select-arrow-size);
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: .7;
+  transform: translateY(-65%) rotate(45deg);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.ui-select.open .ui-select-arrow {
+  transform: translateY(-35%) rotate(225deg);
+}
+
+.ui-select-menu {
+  /* 传送到 body 的浮层：fixed 定位，坐标/宽高由脚本按视口算好，
+     任何 overflow 祖先都裁不到它。 */
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: var(--ui-select-layer, var(--z-popover, 60));
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: var(--radius);
+  /* 菜单是 control area；settings 预览优先使用作用域内实色 token，
+     其他上下文回退到 control 主题，不跨用 main/composer 文字色。 */
+  background: var(--settings-control-solid, var(--theme-control-background, #242424));
+  color: var(--settings-control-text, var(--theme-control-text, #f4f1ec));
+  box-shadow: var(--shadow-md);
+  padding: 6px;
+  display: grid;
+  gap: 4px;
+  transform-origin: top;
+}
+.ui-select-menu--up {
+  transform-origin: bottom;
+}
+
+.ui-select-group {
+  display: grid;
+  gap: 2px;
+}
+
+.ui-select-group + .ui-select-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.ui-select-group-label {
+  padding: 4px 9px 3px;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ui-select-option {
+  min-height: 30px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  padding: 5px 9px;
+  display: block;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  position: relative;
+}
+.ui-select-option::before {
+  content: ""; position: absolute; inset: 0;
+  border-radius: 0; background: transparent; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,.2) 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), rgba(0,0,0,.2) 100%);
+  mask-image: linear-gradient(to right, rgba(0,0,0,.2) 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), rgba(0,0,0,.2) 100%);
+}
+.ui-select-option:hover::before,
+.ui-select-option:focus-visible::before {
+  background: color-mix(in srgb, currentColor var(--alpha-hover), transparent);
+}
+.ui-select-option:focus-visible { outline: none; }
+.ui-select-option.active::before {
+  background: color-mix(in srgb, currentColor var(--alpha-active), transparent);
+}
+
+.ui-select-option.active.active-accent {
+  background: transparent;
+  color: var(--green, #32d17d);
+}
+
+.ui-select-option.separator-before {
+  position: relative;
+  margin-top: 7px;
+}
+
+.ui-select-option.separator-before::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  top: -4px;
+  height: 1px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.ui-select-option.disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-select-arrow {
+    transition: none;
+  }
+
+}
+
+.ui-select-search-row {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  background: inherit;
+  padding-block: 2px 6px;
+}
+.ui-select-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding-inline: 8px;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+.ui-select-menu--search { scroll-padding-top: 44px; }
+
+/* 说明：(大目录固定搜索，列表展示域名或命中项，不让长 ID 撑破窄窗。) */
+.ui-select-menu--directory {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding-top: 56px;
+}
+.ui-select-menu--directory .ui-select-search-row {
+  display: flex;
+  align-items: center;
+  padding: 4px 2px 8px;
+}
+.ui-select-menu--directory .ui-select-search-row > svg,
+.ui-select-menu--directory .ui-select-search-row > span {
+  position: absolute;
+  pointer-events: none;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+}
+.ui-select-menu--directory .ui-select-search-row > svg { left: 13px; }
+.ui-select-menu--directory .ui-select-search-row > span {
+  right: 13px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ui-select-menu--directory .ui-select-search {
+  min-height: 38px;
+  padding-inline: 33px 46px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  outline: none;
+}
+.ui-select-menu--directory .ui-select-search::placeholder { color: color-mix(in srgb, currentColor 68%, transparent); }
+.ui-select-menu--directory .ui-select-search:focus { border-color: color-mix(in srgb, currentColor 40%, transparent); }
+.ui-select-menu--directory .ui-select-group { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.ui-select-menu--directory .ui-select-group-label { font-weight: 500; padding-block: 7px 4px; }
+.ui-select-menu--directory .ui-select-option {
+  min-height: 36px;
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  scroll-margin-top: 4px;
+}
+.ui-select-menu--directory .ui-select-option::before { display: none; }
+.ui-select-menu--directory .ui-select-option:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+.ui-select-menu--directory .ui-select-option.active { background: color-mix(in srgb, currentColor 10%, transparent); }
+.ui-select-menu--directory .ui-select-option:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
+.ui-select-caption { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ui-select-caption > span, .ui-select-option[data-secondary]::after {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ui-select-caption::after, .ui-select-option[data-secondary]::after {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+}
+.ui-select-caption::after { content: attr(data-meta); font-variant-numeric: tabular-nums; }
+.ui-select-option[data-secondary]::after { display: block; content: attr(data-secondary); margin-top: 2px; }
+.ui-select-more { border: 0; background: transparent; color: inherit; font: inherit; padding: 10px; }
+.ui-select-menu--inline {
+  position: relative;
+  z-index: auto;
+  inset: auto;
+  height: 100%;
+  max-height: none;
+  border: none;
+  padding: 0 8px 0 0;
+  border-radius: 0;
+  background: var(--settings-main-solid, var(--theme-main-background));
+  color: inherit;
+  box-shadow: none;
+}
+.ui-select-menu--inline .ui-select-search-row { top: 0; }

@@ -7,3 +7,23 @@
 *.py text eol=lf
 *.kts text eol=lf
 core/android-runtime/tools/* text eol=lf
+
+# Sunday M release inputs: keep locally staged files identical to Git and CI.
+core/android-host/** text=auto eol=lf
+core/android-runtime/** text=auto eol=lf
+core/src/** text=auto eol=lf
+core/config/** text=auto eol=lf
+core/skills/** text=auto eol=lf
+core/p2p/** text=auto eol=lf
+core/p2p-status/** text=auto eol=lf
+core/ui/** text=auto eol=lf
+core/mobile/src-tauri/icons/android/** text=auto eol=lf
+vendor/sunday-control-wake/** text=auto eol=lf
+*.bcmap binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.pfb binary
+*.png binary
+*.ico binary
+*.icns binary

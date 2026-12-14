@@ -5,15 +5,17 @@
         v-if="open"
         ref="backdropEl"
         class="core-confirm__backdrop"
-        @keydown.esc.prevent="cancel"
+        @keydown.esc.prevent.stop="cancel"
       >
         <section
           ref="dialogEl"
           class="core-confirm"
+          :class="{ 'core-confirm--input-feedback': input && inputFeedback }"
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"
           :aria-busy="loading"
+          @keydown.tab="trapDialogTab"
         >
           <span :id="titleId" class="core-confirm__title">{{ title }}</span>
           <input
@@ -23,6 +25,9 @@
             :value="inputValue"
             :placeholder="inputPlaceholder"
             :aria-label="title"
+            :aria-describedby="inputFeedback && (error || detail) ? feedbackId : undefined"
+            :aria-invalid="inputFeedback && Boolean(error) ? true : undefined"
+            :disabled="inputFeedback && loading"
             spellcheck="false"
             @input="$emit('update:inputValue', ($event.target as HTMLInputElement).value)"
             @keydown.enter.prevent="confirm"
@@ -34,9 +39,13 @@
             :class="{ 'core-confirm__detail--error': Boolean(error) }"
             :title="error || detail"
           >{{ error || detail }}</span>
+          <p v-if="input && inputFeedback && (error || detail)" :id="feedbackId" class="core-confirm__input-feedback"
+            :class="{ 'core-confirm__input-feedback--error': Boolean(error) }" :role="error ? 'alert' : undefined">
+            {{ error || detail }}
+          </p>
           <span class="core-confirm__spacer" aria-hidden="true"></span>
           <span class="core-confirm__actions">
-            <button type="button" class="core-confirm__cancel" :disabled="loading" @click="cancel">{{ t("取消") }}</button>
+            <button ref="cancelButtonEl" type="button" class="core-confirm__cancel" :disabled="loading" @click="cancel">{{ t("取消") }}</button>
             <button v-if="discardLabel" type="button" class="core-confirm__cancel" :disabled="loading" @click="$emit('discard')">{{ discardLabel }}</button>
             <button
               ref="confirmButtonEl"
@@ -57,6 +66,7 @@ import { t } from '@/i18n/index.ts'
 
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useOutsidePointerDismiss } from '@/composables/useOutsidePointerDismiss.ts'
+import { trapDialogTab } from '@/composables/trapDialogTab.ts'
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -68,6 +78,8 @@ const props = withDefaults(defineProps<{
   input?: boolean
   inputValue?: string
   inputPlaceholder?: string
+  /** Opt in to readable details and errors below the input. */
+  inputFeedback?: boolean
   /** Additional caller-controlled guard for confirmations that require a delay. */
   confirmDisabled?: boolean
   loading?: boolean
@@ -93,9 +105,11 @@ const emit = defineEmits<{
 
 const instanceId = useId()
 const titleId = `core-confirm-title-${instanceId}`
+const feedbackId = 'core-confirm-feedback-' + instanceId
 const backdropEl = ref<HTMLElement | null>(null)
 const dialogEl = ref<HTMLElement | null>(null)
 const confirmButtonEl = ref<HTMLButtonElement | null>(null)
+const cancelButtonEl = ref<HTMLButtonElement | null>(null)
 const inputEl = ref<HTMLInputElement | null>(null)
 let restoreFocus: HTMLElement | null = null
 
@@ -103,7 +117,10 @@ watch(() => props.open, async open => {
   if (open) {
     restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     await nextTick()
+    // 说明：(快速关闭时不抢焦点，确认不可用时聚焦可用的取消按钮)。
+    if (!props.open) return
     if (props.input) inputEl.value?.focus()
+    else if (!props.loading && props.confirmDisabled) cancelButtonEl.value?.focus()
     else confirmButtonEl.value?.focus()
   } else {
     restoreFocus?.focus()
@@ -158,6 +175,17 @@ useOutsidePointerDismiss({
   color: var(--text);
 }
 
+.core-confirm--input-feedback {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-items: start;
+  gap: var(--space-2, 8px); width: min(360px, 100%); padding: var(--space-4, 16px); border-radius: 20px;
+}
+.core-confirm--input-feedback .core-confirm__title { font-size: 16px; }
+.core-confirm--input-feedback .core-confirm__input { height: 44px; font-size: 16px; }
+.core-confirm--input-feedback .core-confirm__spacer { display: none; }
+.core-confirm--input-feedback .core-confirm__actions { justify-self: end; }
+.core-confirm--input-feedback .core-confirm__actions button { min-height: 44px; }
+.core-confirm__input-feedback { margin: 0; overflow-wrap: anywhere; font-size: 13px; color: color-mix(in srgb, var(--text) 70%, transparent); }
+.core-confirm__input-feedback--error { color: var(--theme-danger, #ff626e); }
 .core-confirm__title {
   flex: 0 0 auto;
   font-size: 13px;

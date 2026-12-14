@@ -9,17 +9,19 @@ import android.graphics.ImageFormat
 import android.hardware.Camera
 import android.os.Bundle
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
  * 实时扫码：相机预览的每一帧亮度面直接交给 Rust 的同一个二维码解码器。
  *
- * user:“扫码还要靠拍照，而不是直接调用摄像头权限扫描识别”+(原来是拉起系统相机拍照、
+ * 说明：(原来是拉起系统相机拍照、
  * 落盘、再由 Rust 读图；现在相机预览常开，识别到就自动返回，不再有拍照这一步)。
  *
  * 用系统自带的 `android.hardware.Camera`，不引入 CameraX/ZXing：设备上少两个依赖，
@@ -69,7 +71,46 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCallbac
         FrameLayout.LayoutParams.MATCH_PARENT,
         FrameLayout.LayoutParams.WRAP_CONTENT,
         Gravity.TOP or Gravity.CENTER_HORIZONTAL,
-      ).apply { topMargin = 96 },
+      ).apply { topMargin = statusBarHeight() + dp(72) },
+    )
+    // 说明：
+    // (全屏相机页只画了取景框，没有任何可见出口；左上角给一个常显的返回键，
+    //  点它等同取消扫码，不去赌系统返回手势。)
+    val topBar = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(dp(4), 0, dp(12), 0)
+    }
+    // 相机画面可能很亮：返回键要自带半透明圆底，白字直接压在预览上会看不见。
+    val back = TextView(this).apply {
+      text = "←"
+      setTextColor(Color.WHITE)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+      gravity = Gravity.CENTER
+      background = android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.OVAL
+        setColor(Color.argb(150, 0, 0, 0))
+      }
+      isClickable = true
+      contentDescription = "返回"
+      setOnClickListener { finishCancelled() }
+    }
+    val size = dp(44)
+    topBar.addView(back, LinearLayout.LayoutParams(size, size))
+    val title = TextView(this).apply {
+      text = "扫码连接电脑"
+      setTextColor(Color.WHITE)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+      setShadowLayer(4f, 0f, 1f, Color.BLACK)
+    }
+    topBar.addView(title)
+    root.addView(
+      topBar,
+      FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.MATCH_PARENT,
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        Gravity.TOP,
+      ).apply { topMargin = statusBarHeight() },
     )
     setContentView(root)
 
@@ -122,7 +163,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCallbac
       if (parameters.supportedFocusModes?.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE) == true) {
         parameters.focusMode = Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE
       }
-      // user:“这个相机有问题，显示的时候可能是什么方向没对上”+(传感器方向 90° 的手机
+      // 说明：(传感器方向 90° 的手机
       // 不设显示方向时画面是横躺的；按「传感器方向 - 屏幕旋转」转正，界面拿到的就是
       // 竖着的画面，和人举着手机看到的一致)。
       val info = Camera.CameraInfo()
@@ -159,7 +200,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCallbac
   /**
    * 预览面按「转正之后」的比例贴合屏幕，多出来的部分留给黑底。
    *
-   * user:“显示有问题”+(转正后画面是竖的，如果把 SurfaceView 拉满整屏就会被横向拉长；
+   * 说明：(转正后画面是竖的，如果把 SurfaceView 拉满整屏就会被横向拉长；
    * 这里按旋转后的宽高算一个等比尺寸，居中放)。
    */
   private fun fitPreview() {
@@ -227,6 +268,13 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCallbac
   override fun onResume() {
     super.onResume()
     if (surfaceView?.holder?.surface?.isValid == true) startCamera()
+  }
+
+  private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+  private fun statusBarHeight(): Int {
+    val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+    return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
   }
 
   private fun stopCamera() {

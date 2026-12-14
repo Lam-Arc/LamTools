@@ -10,7 +10,7 @@ export const THINKING_RANKS: Record<string, number> = {
 
 type ColourStop = { at: number; colour: string }
 
-// user:“已有条为绿色，中青蓝，高蓝，极高蓝紫，最高紫”+(每个思考等级一个固定颜色，低到高走冷色阶梯，不做整条渐变)。
+// 说明：(每个思考等级一个固定颜色，低到高走冷色阶梯，不做整条渐变)。
 const THINKING_STOPS: ColourStop[] = [
   { at: 0, colour: '#9aa0a8' },
   { at: 0.2, colour: '#6fbf95' },

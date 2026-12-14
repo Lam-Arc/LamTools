@@ -82,7 +82,7 @@ def create_skill_runtime(
             max_content_chars=max_content_chars,
             sample_files=sample_files,
             root_modes=plugin_skill_modes,
-            # user:“宿主能力补齐和接口完善与文档更新”+(模型、命令与管理视图复用同一技能注册表，内存贡献不增加目录权限)。
+            # 说明：(模型、命令与管理视图复用同一技能注册表，内存贡献不增加目录权限)。
             runtime_skills=runtime_skills,
         ),
     )

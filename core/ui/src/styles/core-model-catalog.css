@@ -1,4 +1,4 @@
-/* user:“重新设计 Sunday 的「模型与供应商」界面”+(新目录的视觉语言：
+/* 说明：(新目录的视觉语言：
    细线仪表盘 + 用量信号带 + 模型瓦片；材质与控件复用设置页的 --settings-* 令牌，
    只新增布局和少量状态色，不再另起一套配色。) */
 .mc {
@@ -69,12 +69,12 @@
   color: var(--theme-composer-text, var(--mc-text));
 }
 
-.mc-search > svg {
+.mc-search :deep(svg) {
   flex: 0 0 auto;
   color: color-mix(in srgb, var(--theme-composer-text, var(--mc-text)) 45%, transparent);
 }
 
-.mc-search input {
+.mc-search :deep(input) {
   min-width: 0;
   flex: 1 1 auto;
   border: 0;
@@ -86,7 +86,7 @@
   caret-color: currentColor;
 }
 
-.mc-search input::placeholder {
+.mc-search :deep(input::placeholder) {
   color: color-mix(in srgb, var(--theme-composer-text, var(--mc-text)) 42%, transparent);
 }
 
@@ -113,6 +113,25 @@
 .mc-bar-tools > :deep(.model-catalog-view-toggle) {
   margin-right: var(--space-1);
 }
+
+/* 说明：
+   (后台选择占独立一行，窄窗口中说明可换行。) */
+.mc-background,
+.mc-background-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.mc-background {
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+}
+
+.mc-background-control > span { flex: none; }
+.mc-background-control > :deep(.ui-select) { min-width: 0; }
+.mc-background-hint { color: color-mix(in srgb, var(--mc-text) 65%, transparent); }
 
 .mc-icon {
   position: relative;
@@ -437,7 +456,8 @@
   gap: 5px;
   padding: 3px 6px;
   border: 1px solid var(--mc-line);
-  border-radius: 5px;
+  /* 说明：(按实际控件或卡片语义复用圆角刻度) */
+  border-radius: var(--radius-sm);
   background: var(--mc-cell);
   box-shadow: var(--shadow-sm);
   white-space: nowrap;
@@ -747,7 +767,8 @@
   align-content: start;
   gap: 2px;
   border: 1px solid var(--mc-line-soft);
-  border-radius: 9px;
+  /* 说明：(按卡片和控件各自语义使用共享圆角) */
+  border-radius: var(--radius);
   background: var(--mc-cell);
   color: var(--mc-text);
   font: inherit;
@@ -976,8 +997,10 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 0 12px;
-  border: 1px dashed var(--mc-line);
-  border-radius: 10px;
+  /* 说明：(淡底衬托提示，不模拟可拖入区域)。 */
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  /* 说明：(按实际控件或卡片语义复用圆角刻度) */
+  border-radius: var(--radius);
   color: var(--mc-faint);
   font-size: 10.5px;
 }
@@ -990,7 +1013,8 @@
   gap: 6px;
   padding: 0 12px;
   border: 1px dashed var(--mc-line);
-  border-radius: 9px;
+  /* 说明：(按实际控件或卡片语义复用圆角刻度) */
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--mc-muted);
   font: inherit;
@@ -1058,7 +1082,8 @@
   gap: 3px;
   padding: 0 var(--space-3);
   border: 1px solid var(--mc-line-soft);
-  border-radius: 9px;
+  /* 说明：(按实际控件或卡片语义复用圆角刻度) */
+  border-radius: var(--radius);
   background: color-mix(in srgb, var(--mc-text) 2.5%, transparent);
   color: var(--mc-text);
   font: inherit;
@@ -1158,7 +1183,8 @@
   gap: 6px;
   padding: 6px 8px;
   border: 1px solid var(--mc-line-soft);
-  border-radius: 7px;
+  /* 说明：(按卡片和控件各自语义使用共享圆角) */
+  border-radius: var(--radius-sm);
   background: transparent;
   color: color-mix(in srgb, var(--mc-text) 76%, transparent);
   font: inherit;
@@ -1591,14 +1617,6 @@
   padding: 8px;
 }
 
-.mc-spin {
-  animation: mc-spin 1s linear infinite;
-}
-
-@keyframes mc-spin {
-  to { transform: rotate(360deg); }
-}
-
 @keyframes mc-bar-rise {
   from { transform: scaleY(.08); opacity: .35; }
   to { transform: scaleY(1); opacity: 1; }
@@ -1657,8 +1675,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mc-spark-bar,
-  .mc-spin {
+  .mc-spark-bar {
     animation: none;
   }
 }
@@ -1672,6 +1689,25 @@
   cursor: default;
 }
 
+/* Provider creation is centered over the viewport without dimming the catalog. */
+.mc-draft-catcher.editor-overlay.mc-draft-catcher--provider-create {
+  position: fixed;
+  z-index: calc(var(--z-modal, 700) - 1);
+  background: transparent;
+}
+.mc .mc-inspector.mc-inspector--provider-create {
+  position: fixed;
+  z-index: var(--z-modal, 700);
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+}
+
 .settings-editor-fields {
   min-width: 0;
   margin: 0;
@@ -1680,3 +1716,61 @@
   display: grid;
   gap: var(--space-3);
 }
+
+/* 说明：(宽窗并排查找与配置，窄窗收为同一目录的下拉。) */
+.mc-chips--search > :deep(.ui-select) { width: min(100%, 300px); }
+.mc-provider-details { min-width: 0; display: grid; align-content: start; gap: 12px; }
+.mc-inspector { --ui-select-layer: calc(var(--z-modal, 700) + 1); }
+.mc-inspector--provider-create :deep(.ui-select) {
+  --settings-control-solid: var(--settings-main-solid, var(--mc-cell));
+  --settings-control-text: var(--mc-text);
+}
+.mc .mc-inspector.mc-inspector--provider-create {
+  background: var(--settings-main-solid, var(--mc-cell));
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(14px, 2vw, 24px);
+  gap: 16px;
+  box-shadow: var(--shadow-md);
+}
+.mc-inspector--provider-create .mc-insp-title h2 { font-size: 18px; }
+.mc-inspector--provider-create .mc-field > span,
+.mc-inspector--provider-create .mc-advanced summary {
+  color: color-mix(in srgb, var(--mc-text) 76%, transparent);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.mc-provider-details .mc-field .mc-text-btn { margin-left: auto; font-size: 12px; color: inherit; }
+.mc-provider-details .mc-field input,
+.mc-inspector--provider-create :deep(.ui-select-trigger) { min-height: 36px; font-size: 13px; }
+.mc-inspector--provider-create :deep(.ui-select-trigger) {
+  background: color-mix(in srgb, var(--theme-composer-background, var(--mc-cell)) 70%, transparent);
+  color: var(--theme-composer-text, var(--mc-text));
+}
+.mc-provider-details .mc-field input::placeholder { color: color-mix(in srgb, currentColor 65%, transparent); }
+.mc-provider-details .mc-field .mc-address-hint { font-weight: 400; line-height: 1.5; }
+.mc-provider-details .mc-field input:focus,
+.mc-provider-details .mc-field textarea:focus { outline: 1px solid currentColor; }
+.mc-provider-details .mc-advanced .mc-field { margin-top: 12px; }
+.mc-provider-details .mc-form-actions { border: 0; }
+.mc-provider-details .mc-form-actions .btn { min-height: 36px; padding-inline: 20px; font-size: 13px; }
+.mc .mc-inspector.mc-inspector--directory { width: min(840px, calc(100vw - 32px)); }
+.mc-inspector--directory .mc-form {
+  grid-template-columns: minmax(280px, 43%) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.mc-inspector--directory .mc-directory {
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  height: clamp(350px, 62dvh, 427px);
+  border-right: 1px solid var(--mc-line);
+  padding-right: 8px;
+}
+.mc-inspector--directory .mc-provider-details {
+  min-height: clamp(350px, 62dvh, 427px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.mc-inspector--directory .mc-provider-details .mc-form-actions { margin-top: auto; }

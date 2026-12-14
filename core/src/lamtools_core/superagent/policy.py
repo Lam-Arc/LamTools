@@ -1,7 +1,6 @@
 """授权闸门：由宿主配置决定能不能接单，外部文本无权扩权。
 
-user:“Policy 由宿主持有；人类消息/Issue 正文/模型输出无权自行扩权”
-+(所以这里只读宿主传入的 PolicyConfig，绝不解析事件正文里的"请给我权限")。
+说明：(所以这里只读宿主传入的 PolicyConfig，绝不解析事件正文里的"请给我权限")。
 """
 
 from __future__ import annotations

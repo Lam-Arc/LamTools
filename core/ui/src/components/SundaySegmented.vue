@@ -4,18 +4,20 @@
     class="sunday-segmented"
     role="radiogroup"
     :aria-label="label"
+    :aria-disabled="disabled || undefined"
+    @keydown="!disabled && onRadioGroupKeydown($event)"
   >
-    <span ref="indicatorEl" class="sunday-segmented__indicator" aria-hidden="true" />
+    <span v-show="hasSelection" ref="indicatorEl" class="sunday-segmented__indicator" aria-hidden="true" />
     <button
-      v-for="(option, index) in options"
+      v-for="option in options"
       :key="option.value"
       class="sunday-segmented__item"
       type="button"
       role="radio"
+      :disabled="disabled"
       :aria-checked="option.value === modelValue"
-      :tabindex="option.value === modelValue ? 0 : -1"
+      :tabindex="option.value === entryValue ? 0 : -1"
       @click="select(option.value)"
-      @keydown="onKeydown($event, index)"
     >
       {{ option.label }}
     </button>
@@ -23,7 +25,9 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+// 说明：(分段控件与主题单选组共用键盘导航)。
+import { onRadioGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 
 defineOptions({ name: 'SundaySegmented' })
 
@@ -31,6 +35,7 @@ const props = defineProps<{
   modelValue: string
   options: Array<{ value: string; label: string }>
   label: string
+  disabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -39,6 +44,9 @@ const emit = defineEmits<{
 
 const rootEl = ref<HTMLElement | null>(null)
 const indicatorEl = ref<HTMLElement | null>(null)
+// 说明：(选项动态变化导致当前值缺失时，仍可用键盘进入，且不显示错误的选中指示)。
+const hasSelection = computed(() => props.options.some(option => option.value === props.modelValue))
+const entryValue = computed(() => hasSelection.value ? props.modelValue : props.options[0]?.value)
 
 let observer: ResizeObserver | null = null
 let readyFrame = 0
@@ -77,26 +85,12 @@ function focusValue(value: string): void {
 }
 
 function select(value: string): void {
+  if (props.disabled) return
   if (value !== props.modelValue) emit('update:modelValue', value)
   void nextTick(() => {
     layout()
     focusValue(value)
   })
-}
-
-function onKeydown(event: KeyboardEvent, index: number): void {
-  const last = props.options.length - 1
-  let next = index
-
-  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = index === last ? 0 : index + 1
-  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = index === 0 ? last : index - 1
-  else if (event.key === 'Home') next = 0
-  else if (event.key === 'End') next = last
-  else return
-
-  event.preventDefault()
-  const option = props.options[next]
-  if (option) select(option.value)
 }
 
 onMounted(() => {
@@ -108,7 +102,7 @@ onMounted(() => {
     if (rootEl.value) observer.observe(rootEl.value)
   }
 
-  // user:“不要留尾巴”+(字体接口不是每个运行环境都有，缺失时跳过这次重排)
+  // 说明：(字体接口不是每个运行环境都有，缺失时跳过这次重排)
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     void document.fonts.ready.then(() => layout())
   }
@@ -120,7 +114,7 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => props.modelValue,
+  () => [props.modelValue, ...props.options.flatMap(option => [option.value, option.label])],
   () => {
     void nextTick(() => layout())
   },

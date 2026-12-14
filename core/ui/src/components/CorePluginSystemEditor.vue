@@ -1,13 +1,14 @@
 <template>
-  <!-- user:“重做一下插件页面，精致高级、高可交互性，动画流畅自然”+
+  <!-- 说明：
        插件页是一块可搜索、可筛选、可展开的工作台：每张卡片承载一个插件的
        身份、运行状态、能力和入口；安装、依赖、配置、卸载都在卡片内完成，
        诊断信息收在页尾折叠区，不再把所有控件平铺成一行。 -->
   <section ref="pageEl" class="settings-panel plugin-page">
-    <!-- user:“上方那个标题只用保留两个字‘插件’，而且字号不用太大，以简洁为主”+
+    <!-- 说明：
          页头只留标题与右侧操作，不再放图标和说明句。 -->
-    <header class="plugin-hero">
-      <h1 class="plugin-hero-title">{{ t("插件") }}</h1>
+    <!-- 说明：(插件页与其他整版页面共用标题与内容面板)。 -->
+    <header class="sunday-page-heading">
+      <h1 class="sunday-page-title" data-section-heading>{{ t("插件") }}</h1>
 
       <div class="plugin-hero-actions">
         <div class="plugin-stats">
@@ -39,11 +40,11 @@
           :title="t('刷新')"
           @click="fetchPlugins()"
         >
-          <RefreshCw :size="15" :class="{ spin: refreshing }" aria-hidden="true" />
+          <RefreshCw :size="15" :class="{ 'spin sunday-spin sunday-spin--slow': refreshing }" aria-hidden="true" />
         </button>
       </div>
     </header>
-    <!-- user:“插件页再加上插件市场的界面”+(市场与已安装并列，原有管理功能保持可达)。 -->
+    <!-- 说明：(市场与已安装并列，原有管理功能保持可达)。 -->
     <SundaySegmented v-model="pluginSection" :options="[{ value: 'installed', label: t('已安装') }, { value: 'market', label: t('插件市场') }]" :label="t('插件页面')" />
     <PluginMarket v-if="pluginSection === 'market'" :request-rpc="props.requestRpc" @changed="fetchPlugins" />
     <div v-show="pluginSection === 'installed'">
@@ -60,7 +61,7 @@
               <p>{{ t("本地目录、压缩包或链接，三种来源共用一条流程。") }}</p>
             </div>
             <span v-if="installBusy" class="install-busy" role="status">
-              <LoaderCircle :size="13" class="spin" aria-hidden="true" />
+              <SundayStatusMark kind="loading" :size="18" />
               {{ t("处理中…") }}
             </span>
           </div>
@@ -125,22 +126,21 @@
 
     <div v-if="error || notice || restartRequired" class="plugin-feedback-stack" aria-live="polite">
       <p v-if="error" class="plugin-feedback is-error" role="alert">
-        <CircleAlert :size="14" :stroke-width="1.9" aria-hidden="true" />
+        <SundayStatusMark kind="error" :size="18" />
         <span>{{ error }}</span>
         <button class="feedback-dismiss" type="button" :aria-label="t('关闭')" @click="error = ''">
           <X :size="13" aria-hidden="true" />
         </button>
       </p>
       <p v-if="notice" class="plugin-feedback" :class="noticeTone === 'warning' ? 'is-warning' : 'is-success'" role="status">
-        <Info v-if="noticeTone === 'warning'" :size="14" :stroke-width="1.9" aria-hidden="true" />
-        <CircleCheck v-else :size="14" :stroke-width="1.9" aria-hidden="true" />
+        <SundayStatusMark :kind="noticeTone === 'warning' ? 'notice' : 'success'" :size="18" />
         <span>{{ notice }}</span>
         <button class="feedback-dismiss" type="button" :aria-label="t('关闭')" @click="notice = ''">
           <X :size="13" aria-hidden="true" />
         </button>
       </p>
       <p v-if="restartRequired" class="plugin-feedback is-warning" role="status">
-        <Info :size="14" :stroke-width="1.9" aria-hidden="true" />
+        <SundayStatusMark kind="notice" :size="18" />
         <span>{{ t('插件代码已更新，重启应用后模块覆盖和全局脚本将生效。') }}</span>
         <button class="feedback-dismiss" type="button" :aria-label="t('关闭')" @click="restartRequired = false">
           <X :size="13" aria-hidden="true" />
@@ -149,24 +149,13 @@
     </div>
 
     <div class="plugin-toolbar">
-      <div class="plugin-search">
-        <Search :size="15" :stroke-width="1.9" class="plugin-search-icon" aria-hidden="true" />
-        <input
-          ref="searchInputEl"
-          v-model="query"
-          data-plugin-search
-          type="text"
-          :placeholder="t('搜索插件、能力或路径')"
-          :aria-label="t('搜索插件、能力或路径')"
-          spellcheck="false"
-          autocomplete="off"
-          @keydown.esc="clearSearch"
-        />
+      <!-- 说明：(插件搜索保留快捷键、清除和原有外观)。 -->
+      <LibrarySearchField ref="searchInputEl" v-model="query" class="plugin-search" type="text" :label="t('搜索插件、能力或路径')" :icon-size="15" :icon-stroke-width="1.9" icon-class="plugin-search-icon" :input-attrs="{ 'data-plugin-search': '', spellcheck: 'false', autocomplete: 'off' }" @keydown.esc="clearSearch">
         <button v-if="query" class="plugin-search-clear" type="button" :aria-label="t('清除搜索')" @click="clearSearch">
           <X :size="13" aria-hidden="true" />
         </button>
         <kbd v-else class="plugin-search-key" aria-hidden="true">/</kbd>
-      </div>
+      </LibrarySearchField>
 
       <div class="plugin-filters" role="group" :aria-label="t('筛选插件')">
         <button
@@ -188,7 +177,7 @@
     </div>
 
     <div v-if="loading" class="plugin-grid plugin-grid--skeleton" aria-hidden="true">
-      <article v-for="index in 3" :key="index" class="plugin-card plugin-skeleton">
+      <article v-for="index in 3" :key="index" class="plugin-card plugin-skeleton sunday-page-panel">
         <div class="skeleton-head">
           <span class="skeleton-block"></span>
           <span class="skeleton-lines">
@@ -204,7 +193,7 @@
     </div>
 
     <div v-else-if="!plugins.length && error" class="plugin-empty">
-      <span class="plugin-empty-mark is-error" aria-hidden="true"><CircleAlert :size="20" :stroke-width="1.6" /></span>
+      <SundayStatusMark kind="error" />
       <h2>{{ t("无法加载插件") }}</h2>
       <p>{{ t("检查后台连接后再试一次。") }}</p>
       <button class="btn btn--primary" type="button" data-retry-load @click="fetchPlugins()">
@@ -214,7 +203,7 @@
     </div>
 
     <div v-else-if="!plugins.length" class="plugin-empty">
-      <span class="plugin-empty-mark" aria-hidden="true"><Puzzle :size="20" :stroke-width="1.6" /></span>
+      <SundayStatusMark kind="empty" />
       <h2>{{ t("还没有插件") }}</h2>
       <p>{{ t("在插件根目录放一个只有 name 和 version 的 plugin.json 就会出现。") }}</p>
       <button class="btn btn--primary" type="button" @click="toggleInstall">
@@ -224,7 +213,7 @@
     </div>
 
     <div v-else-if="!filteredPlugins.length" class="plugin-empty">
-      <span class="plugin-empty-mark" aria-hidden="true"><SearchX :size="20" :stroke-width="1.6" /></span>
+      <SundayStatusMark kind="empty" />
       <h2>{{ t("没有匹配的插件") }}</h2>
       <p>{{ t("换个关键词，或清除筛选条件。") }}</p>
       <button class="btn btn--secondary" type="button" data-clear-filters @click="clearFilters">
@@ -244,7 +233,7 @@
       <article
         v-for="plugin in column"
         :key="plugin.name"
-        class="plugin-card"
+        class="plugin-card sunday-page-panel"
         :class="{
           'is-disabled': !plugin.enabled,
           'is-attention': needsAttention(plugin),
@@ -266,20 +255,17 @@
               <span class="plugin-root" :title="plugin.root">{{ plugin.root }}</span>
             </div>
           </div>
-          <button
+          <!-- 说明：(插件开关使用共享控件并保留忙碌提示和失败回退) -->
+          <SundaySwitch
             class="plugin-switch"
-            type="button"
-            role="switch"
-            :aria-checked="plugin.enabled"
-            :aria-label="plugin.enabled ? t('禁用 {0}', { 0: plugin.name }) : t('启用 {0}', { 0: plugin.name })"
+            :model-value="plugin.enabled"
+            :label="plugin.enabled ? t('禁用 {0}', { 0: plugin.name }) : t('启用 {0}', { 0: plugin.name })"
             :data-toggle-for="plugin.name"
             :disabled="busy === plugin.name"
-            @click="toggle(plugin)"
+            @update:model-value="toggle(plugin)"
           >
-            <span class="plugin-switch-thumb">
-              <LoaderCircle v-if="busy === plugin.name" :size="11" :stroke-width="2.4" class="spin" aria-hidden="true" />
-            </span>
-          </button>
+            <template #thumb><LoaderCircle v-if="busy === plugin.name" :size="11" :stroke-width="2.4" class="spin sunday-spin sunday-spin--slow" aria-hidden="true" /></template>
+          </SundaySwitch>
         </header>
 
         <p class="plugin-description" :class="{ 'is-empty': !plugin.description }">
@@ -350,10 +336,10 @@
             type="button"
             :data-open-plugin-page="page.id"
             :disabled="!splitWorkspace || !plugin.enabled || busy === plugin.name"
-            :title="t('分屏打开 {0}', { 0: page.title })"
-            @click="splitWorkspace?.openPluginPage(page)"
+            :title="t(props.openPageInBrowser ? '在 Browser 中打开 {0}' : '分屏打开 {0}', { 0: page.title })"
+            @click="splitWorkspace?.openPluginPage(page, undefined, { browser: props.openPageInBrowser })"
           >
-            <LayoutPanelLeft :size="12" :stroke-width="1.9" aria-hidden="true" />
+            <component :is="props.openPageInBrowser ? AppWindow : LayoutPanelLeft" :size="12" :stroke-width="1.9" aria-hidden="true" />
             <span>{{ page.title }}</span>
           </button>
         </div>
@@ -378,7 +364,7 @@
             :disabled="depsBusy === plugin.name"
             @click="checkDeps(plugin)"
           >
-            <LoaderCircle v-if="depsBusy === plugin.name" :size="13" class="spin" aria-hidden="true" />
+            <LoaderCircle v-if="depsBusy === plugin.name" :size="13" class="spin sunday-spin sunday-spin--slow" aria-hidden="true" />
             <PackageCheck v-else :size="13" :stroke-width="1.9" aria-hidden="true" />
             <span>{{ t("依赖") }}</span>
           </button>
@@ -511,6 +497,8 @@
     </section>
 
     <PluginSystemContributions :request-rpc="props.requestRpc" region="settings" />
+    <!-- 说明：(卡片已展示的窗口不重复列出，没有卡片的入口仍可使用)。 -->
+    <PluginWindowLauncher :windows="unmatchedWindows" @open="openWindow" />
 
     <CoreConfirmDialog
       :open="Boolean(pendingUninstall)"
@@ -527,29 +515,28 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import LibrarySearchField from '@/components/LibrarySearchField.vue'
+// 说明：(插件管理加载反馈使用共享旋转动效)。
+import '@/styles/sunday-spinner.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, type Component } from 'vue'
 import {
   AppWindow,
   Check,
   ChevronDown,
-  CircleAlert,
-  CircleCheck,
   Copy,
   FileArchive,
   FileCode2,
   FolderOpen,
-  Info,
   LayoutPanelLeft,
   Link2,
   LoaderCircle,
   PackageCheck,
   Plug,
   Plus,
-  Puzzle,
   RefreshCw,
   RotateCw,
   Search,
-  SearchX,
   Server,
   ShieldAlert,
   ShieldCheck,
@@ -563,14 +550,16 @@ import {
 
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import SundaySegmented from '@/components/SundaySegmented.vue'
+import SundaySwitch from '@/components/SundaySwitch.vue'
 import PluginMarket from '@/components/PluginMarket.vue'
 import PluginConfigPanel from '@/components/PluginConfigPanel.vue'
 import PluginSystemContributions from '@/components/PluginSystemContributions.vue'
+import PluginWindowLauncher from '@/components/PluginWindowLauncher.vue'
 import { copyText } from '@/helpers/clipboard.ts'
 import { t } from '@/i18n/index.ts'
 import { contributionState, setPluginPageEntries, ensureContributions } from '@/plugins/contributions'
 import { openPluginWindow, type PluginWindowTarget } from '@/helpers/pluginWindow.ts'
-import { useOptionalSplitWorkspace } from '@/split/useSplitWorkspace'
+import { useOptionalWorkspace } from '@/workspace/context'
 
 interface PluginSystemCapabilities {
   tools: string[]
@@ -626,9 +615,11 @@ interface CapabilityChip {
   icon: Component
 }
 
-const props = defineProps<{ requestRpc: PluginSystemRpc }>()
+// 说明：(展厅可接管窗口操作，正式应用默认使用桌面窗口入口)。
+// 说明：(插件管理标签中的页面入口走主 Browser 标签栏)。
+const props = defineProps<{ requestRpc: PluginSystemRpc; openWindow?: (target: PluginWindowTarget) => Promise<boolean>; openPageInBrowser?: boolean }>()
 const pluginSection = ref('installed')
-const splitWorkspace = useOptionalSplitWorkspace()
+const splitWorkspace = useOptionalWorkspace()
 
 const CAPABILITY_META: Array<{ key: keyof PluginSystemCapabilities; label: string; icon: Component }> = [
   { key: 'tools', label: '工具', icon: Wrench },
@@ -668,6 +659,10 @@ const depsReport = ref<Record<string, string>>({})
 const depsBusy = ref('')
 const plugins = ref<PluginSystemEntry[]>([])
 const windows = ref<PluginSystemWindow[]>([])
+const unmatchedWindows = computed(() => {
+  const names = new Set(plugins.value.map(plugin => plugin.name))
+  return windows.value.filter(window => !names.has(window.plugin))
+})
 const configuring = ref('')
 const loadErrors = ref<PluginSystemError[]>([])
 const loading = ref(true)
@@ -684,7 +679,7 @@ const copiedPlugin = ref('')
 const pendingUninstall = ref<PluginSystemEntry | null>(null)
 const uninstallError = ref('')
 const uninstalling = ref(false)
-const searchInputEl = ref<HTMLInputElement | null>(null)
+const searchInputEl = ref<InstanceType<typeof LibrarySearchField> | null>(null)
 const installInputEl = ref<HTMLInputElement | null>(null)
 const pageEl = ref<HTMLElement | null>(null)
 const columnCount = ref(1)
@@ -714,7 +709,7 @@ const filteredPlugins = computed(() => {
   })
 })
 
-// user:“插件你最好贴紧一点。比如说，你这里面那个 broken 应该是和上面那个贴着的”+
+// 说明：
 // 每列独立向下堆叠，卡片高度不同时不会在短卡片下面空出整行。
 const pluginColumns = computed<PluginSystemEntry[][]>(() => {
   const count = Math.max(1, Math.min(columnCount.value, filteredPlugins.value.length || 1))
@@ -891,7 +886,7 @@ async function openWindow(target: PluginSystemWindow): Promise<void> {
   notice.value = ''
   error.value = ''
   try {
-    const opened = await openPluginWindow(target as PluginWindowTarget)
+    const opened = await (props.openWindow || openPluginWindow)(target as PluginWindowTarget)
     if (!opened) {
       noticeTone.value = 'warning'
       notice.value = t('当前环境没有桌面窗口，插件窗口只能在桌面端打开。')
@@ -941,7 +936,7 @@ async function fetchPlugins(): Promise<void> {
 async function retry(plugin: PluginSystemEntry): Promise<void> {
   busy.value = plugin.name
   try {
-    // user:“该重建就重建”+(重试或开关均保留宿主返回的重启提示)。
+    // 说明：(重试或开关均保留宿主返回的重启提示)。
     const result = await props.requestRpc('plugin.system.enable', { name: plugin.name }) as { restart_required?: boolean }
     restartRequired.value ||= result.restart_required === true
     await fetchPlugins()

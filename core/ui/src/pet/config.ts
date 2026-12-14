@@ -1,7 +1,7 @@
 /**
  * 桌宠配置：带版本号、可迁移、可持久化。
  *
- * user:“用户配置与默认值具有明确版本号，可从旧版迁移/初始化”+
+ * 说明：
  * (所有默认值集中在这里，写进技术文档，不在交互语义上偷偷改。
  *  桌宠右键临时会话切换明确不落盘。)
  */
@@ -53,6 +53,31 @@ export interface PingConfig {
   target: { projectId: string | null; sessionId: string | null }
 }
 
+export interface OverlayDanmakuConfig {
+  /** 弹幕倍速，1 是默认。 */
+  speed: number
+  /** 弹幕字体族，空串表示跟随系统默认。 */
+  fontFamily: string
+  /** 弹幕字号（CSS 像素）。 */
+  fontSize: number
+}
+
+export interface OverlayConfig {
+  /**
+   * 圈选批注的全局热键，空串表示解绑。
+   *
+   * 说明：
+   * (屏幕上不再常驻圈选按钮，按键即进框选)。
+   */
+  captureHotkey: string
+  /**
+   * 弹幕显示参数。
+   *
+   * 说明：(交互层的弹幕外观跟着这份配置走)。
+   */
+  danmaku: OverlayDanmakuConfig
+}
+
 export type BubblePolicy = 'popup' | 'badge' | 'silent'
 
 export interface BubbleConfig {
@@ -96,6 +121,8 @@ export interface PetConfigV1 {
     velocity: boolean
   }
   ping: PingConfig
+  /** 桌面标注层：圈选入口走全局热键，和 Ping 同一套配置方式。 */
+  overlay: OverlayConfig
   bubbles: BubbleConfig
   pets: PetRecordConfig[]
   /** 内置方块人预设是否已经装过一次；用户删掉后不再自动加回来。 */
@@ -113,7 +140,7 @@ export interface PetConfigV1 {
   }
 }
 
-// user:“提问就是发一个图和“？”，注意就是发一个“！”，记录就是发一个图和“记录”，
+// 说明：，注意就是发一个“！”，记录就是发一个图和“记录”，
 // 不要带那么多有的没的”+(发送文字就是扇区符号本身，不再拼长提示词。)
 export const DEFAULT_PING_PROMPTS = {
   question: '？',
@@ -137,11 +164,15 @@ export function defaultConfig(): PetConfigV1 {
     version: PET_CONFIG_VERSION,
     enabled: true,
     quality: 'balanced',
-    // user:"默认关闭啦 l3"+(L3 视觉边缘识别默认关闭：不抓屏、不建视觉地形；
+    // 说明：(L3 视觉边缘识别默认关闭：不抓屏、不建视觉地形；
     // 需要时在设置里手动打开。)
     useL3: false,
     zMode: 'top',
     debugOverlay: { terrain: false, colliders: false, path: false, velocity: false },
+    overlay: {
+      captureHotkey: 'Ctrl+Alt+A',
+      danmaku: { speed: 1, fontFamily: '', fontSize: 24 },
+    },
     ping: {
       hotkey: 'Ctrl+Alt+Space',
       radius: 132,
@@ -195,6 +226,11 @@ export function migrateConfig(raw: unknown): MigrationResult {
       sectors: mergeSectors(base.ping.sectors, input.ping?.sectors),
       target: { ...base.ping.target, ...(input.ping?.target || {}) },
     },
+    overlay: {
+      ...base.overlay,
+      ...(input.overlay || {}),
+      danmaku: { ...base.overlay.danmaku, ...((input.overlay || {}).danmaku || {}) },
+    },
     bubbles: { ...base.bubbles, ...(input.bubbles || {}) },
     pets: Array.isArray(input.pets) ? input.pets.map(normalizePetRecord).filter(Boolean) as PetRecordConfig[] : [],
     presetInstalled: input.presetInstalled === true,
@@ -207,7 +243,7 @@ export function migrateConfig(raw: unknown): MigrationResult {
     version: PET_CONFIG_VERSION,
   }
   if (fromVersion < 2) {
-    // user:"为什么 L3 默认还是开启？"+(v1 的默认值是开，旧配置里的 true 不是
+    // 说明：(v1 的默认值是开，旧配置里的 true 不是
     // 用户的主动选择；v2 起默认关闭，迁移时统一关掉，需要时可在设置里重新打开。)
     config.useL3 = false
   }

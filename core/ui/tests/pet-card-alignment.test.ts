@@ -1,7 +1,7 @@
 /**
  * Ping 会话卡片与主界面行为同源验收。
  *
- * user:“全部都不要新建，样式待会单独说明，现在先去给其他的对齐”
+ * 说明：
  * +(会话卡片的行为——审批映射、消息渲染、输入区、分叉/回退/编辑——必须复用
  *   主内容区已有的实现，不允许在卡片里再维护一套简化版；样式本轮不动。)
  *
@@ -249,7 +249,7 @@ describe('覆盖层样式与主界面同源', () => {
     expect(source, '不再硬编码卡片底色').not.toContain('rgba(20, 22, 28')
   })
 
-  // user:“先原状复刻”+(卡片窗口的聊天面板与主界面主内容面板同一组声明：
+  // 说明：(卡片窗口的聊天面板与主界面主内容面板同一组声明：
   // 主区域底色/图片层/玻璃滤镜/边框/文字色全部读主题变量。)
   it('卡片即窗口：独立入口、无原生边框、主面板配方', () => {
     const card = readFileSync(resolve(uiRoot, 'pet/ui/SessionCard.vue'), 'utf8')
@@ -269,10 +269,10 @@ describe('覆盖层样式与主界面同源', () => {
     const cardHtml = readFileSync(resolve(uiRoot, '../../desktop/card.html'), 'utf8')
     expect(cardHtml).toContain('pingCard.ts')
     const rust = readFileSync(resolve(uiRoot, '../../desktop/src-tauri/src/pet/cards.rs'), 'utf8')
-    // user:“低透玻璃的磨砂没有做出来”“关键是模糊”+(卡片窗口与主窗口同一材质：
+    // 说明：“关键是模糊”+(卡片窗口与主窗口同一材质：
     // 原生 Acrylic 负责模糊桌面。)
     expect(rust).toContain('Effect::Acrylic')
-    // user:“不要再自作聪明了”“圆不圆角你就看 Sunday 本身是什么样”+(卡片窗口
+    // 说明：“圆不圆角你就看 Sunday 本身是什么样”+(卡片窗口
     // 照搬主窗口建窗参数：无边框、透明、透明背景色、系统阴影、创建即可见；
     // 不再手动清 Win32 样式、不强制重绘、不自定义窗口圆角。)
     expect(rust).toContain('.decorations(false)')
@@ -289,13 +289,13 @@ describe('覆盖层样式与主界面同源', () => {
     const petMod = readFileSync(resolve(uiRoot, '../../desktop/src-tauri/src/pet/mod.rs'), 'utf8')
     expect(petMod).toContain('pet_open_ping_card')
     expect(petMod).toContain('pet_close_ping_card')
-    // user:“环出现了，但是我把它选中到对话之后，没有任何的窗口打开”+
+    // 说明：
     // (卡片命令必须 async：同步命令在 WebView2 IPC 线程里建/关窗口会死锁。)
     expect(petMod).toMatch(/pub async fn pet_open_ping_card/)
     expect(petMod).toMatch(/pub async fn pet_show_ping_card/)
     expect(petMod).toMatch(/pub async fn pet_close_ping_card/)
     const pingSurface = readFileSync(resolve(uiRoot, 'pet/ui/PingSurface.vue'), 'utf8')
-    // user:“ping完之后用一个合适的大小打开Sunday本体…这样最大程度复用”+
+    // 说明：
     // (Ping 不再管理卡片窗口：发送/对话都直接唤起主窗口。)
     const pingRuntime = readFileSync(resolve(uiRoot, 'pet/ping/usePingRuntime.ts'), 'utf8')
     expect(pingRuntime).toContain('openMainSession')
@@ -303,18 +303,18 @@ describe('覆盖层样式与主界面同源', () => {
     expect(pingSurface).not.toContain('closePingCard')
   })
 
-  // user:“你看看 ping 环 要不也自己做窗口？”+(Ping 有自己的全屏覆盖层窗口：
+  // 说明：(Ping 有自己的全屏覆盖层窗口：
   // 环/标记/标注/选择器 + 运行时 + 热键都在那里；桌宠运行时不再创建 Ping。)
   it('Ping 环独立成窗口，桌宠不再持有 Ping 运行时', () => {
     const surface = readFileSync(resolve(uiRoot, 'pet/ui/PingSurface.vue'), 'utf8')
     expect(surface).toContain('createPingRuntime')
     expect(surface).toContain('PingRing')
     expect(surface).toContain('PingMarkerFx')
-    // user:“重新设计与实现 Ping 的框选工具”+(框选移出覆盖层，改为独立截图窗口。)
+    // 说明：(框选移出覆盖层，改为独立截图窗口。)
     expect(surface).toContain('openCapture')
     expect(surface).toContain('attachNativeEvents')
     expect(surface).toContain('showPingOverlay')
-    // user:“通过 ping 环切到目标会话那一项，是不是还依赖着桌宠的那个窗口了？”
+    // 说明：
     // +(选择器在 Ping 窗口内打开：命中矩形必须等面板渲染完再上报，否则面板
     //  看得见却点不到（窗口在面板区域仍是穿透）。)
     expect(surface).toContain('nextTick')
@@ -335,7 +335,7 @@ describe('覆盖层样式与主界面同源', () => {
     expect(rust).toContain('pet_ping_set_interactive_rects')
   })
 
-  // user:“输入框的位置没对上”+(嵌入式输入栏由托管方负责和卡片内容对齐：
+  // 说明：(嵌入式输入栏由托管方负责和卡片内容对齐：
   // 与辅助对话同一套外边距/宽度规则，输入卡不再贴住卡片边缘。)
   it('输入栏按辅助对话同一套托管规则与卡片内容对齐', () => {
     const source = readFileSync(resolve(uiRoot, 'pet/ui/SessionCard.vue'), 'utf8')

@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(目录选择提供本地browse后端，复用原路径规则，不调用系统对话框)。"""
+"""说明：(目录选择提供本地browse后端，复用原路径规则，不调用系统对话框)。"""
 import os
 import re
 from pathlib import Path

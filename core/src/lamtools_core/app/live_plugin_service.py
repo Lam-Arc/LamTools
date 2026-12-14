@@ -18,7 +18,7 @@ class LiveTurnService:
         self._context_factory = context_factory
 
     async def _execute(self, name: str, params: dict[str, Any]) -> tuple[Any, Any]:
-        # user:“该修修，相关插件也要修”+(插件与桌面共用会话串行入口，不能绕过启动和恢复的所有权保护)。
+        # 说明：(插件与桌面共用会话串行入口，不能绕过启动和恢复的所有权保护)。
         context = self._context_factory()
         outcome = await context.host.execute(name, request_id=None, params=params, context=context)
         return context, outcome
@@ -45,7 +45,7 @@ class LiveTurnService:
     def _turn_ids(result: dict[str, Any], payload: dict[str, Any]) -> tuple[str, str]:
         runtime_start = payload.get("runtime_start")
         runtime_start = runtime_start if isinstance(runtime_start, dict) else {}
-        # user:“该修修，相关插件也要修”+(重复投递返回原回合身份，插件不能把已接收消息误判为无目标)。
+        # 说明：(重复投递返回原回合身份，插件不能把已接收消息误判为无目标)。
         events = payload.get("events") or []
         receipt = next((item for item in events if isinstance(item, dict) and item.get("turn_id")), {})
         turn_id = str(
@@ -105,7 +105,7 @@ class LiveTurnService:
         context = self._context_factory()
 
         async def deliver_once():
-            # user:“该修修，相关插件也要修”+(插件断线重投仍返回原接收记录，不能把同一消息再次当作运行中引导)。
+            # 说明：(插件断线重投仍返回原接收记录，不能把同一消息再次当作运行中引导)。
             persistence = getattr(context, "persistence", None)
             factory = getattr(context, "session_factory", None)
             if persistence is not None and factory is not None:
@@ -191,8 +191,7 @@ class LiveTurnService:
                             "run_id": "",
                             "result": payload,
                         }
-                    # user:“引导在结束边界之后被接收：原回合结束，创建一条真实的用户
-                    # 消息并开启新回合”+(宿主已经把这条文字建成新回合：这里必须就此
+                    # 说明：(宿主已经把这条文字建成新回合：这里必须就此
                     # 收尾，绝不能再走一遍 turn.start / steer，否则同一段文字会第二次
                     # 进入新回合)。
                     if payload.get("submitted"):
@@ -278,7 +277,7 @@ class LiveTurnService:
         return last or {"ok": False, "error": "目标会话没有接受消息"}
 
     async def active_turn(self, *, thread_id: str) -> dict[str, Any]:
-        # user:“现在怎么无论回合是否开启，都作为引导信息发出去了？”+(以桌面
+        # 说明：(以桌面
         # 实际渲染的快照为准，避免登记表残留把空闲消息误判成引导)。
         """Return the turn the Sunday UI would consider active right now.
 

@@ -53,7 +53,7 @@ describe('CoreQueuedInputTray', () => {
     expect(wrapper.findAll('button.core-queued-input-action').every(button => button.attributes('disabled') !== undefined)).toBe(true)
   })
 
-  // user:“排队项可拖拽上下移动重新排序”+(按住行拖到目标行松手：按落点在目标行的
+  // 说明：(按住行拖到目标行松手：按落点在目标行的
   //   上/下半区决定插到它之前还是之后，提交一份完整新顺序；拖回原位不提交)。
   afterEach(() => {
     vi.restoreAllMocks()

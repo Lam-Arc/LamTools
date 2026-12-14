@@ -161,6 +161,8 @@ export function useCoreAutoFollowScroll(
   let sentinelVisible = true
   let lastScrollTop = elementRef.value ? normalizedScrollTop(elementRef.value) : 0
   let lastScrollHeight = elementRef.value?.scrollHeight ?? 0
+  let lastViewportHeight = elementRef.value?.clientHeight ?? 0
+  let alignedSentinelTop: number | null = null
 
   function isNearBottom(): boolean {
     if (sentinelRef?.value) return sentinelVisible
@@ -173,6 +175,7 @@ export function useCoreAutoFollowScroll(
     // the bottom will re-enable via the follow-up scroll event.
     if (event.deltaY < 0) {
       programmatic = false
+      alignedSentinelTop = null
       autoFollow.value = false
       atBottom.value = false
     }
@@ -187,14 +190,15 @@ export function useCoreAutoFollowScroll(
     if (sentinelRef?.value) {
       const movedUp = currentScrollTop < lastScrollTop - 0.5
       const contentShrank = Boolean(el && el.scrollHeight < lastScrollHeight - 0.5)
+      const viewportChanged = el?.clientHeight !== lastViewportHeight
+      const landedAtSentinel = alignedSentinelTop !== null && Math.abs(currentScrollTop - alignedSentinelTop) < 0.5
+      alignedSentinelTop = null
       lastScrollTop = currentScrollTop
       lastScrollHeight = el?.scrollHeight ?? 0
+      lastViewportHeight = el?.clientHeight ?? 0
       if (programmatic) programmatic = false
-      // A bottom-directed programmatic scroll never moves upward. Therefore an
-      // upward position change must win immediately even if a stale
-      // programmatic marker is waiting to be consumed (for example, the user
-      // grabs the scrollbar before the browser dispatches the write's event).
-      if (movedUp && !contentShrank) {
+      // 说明：(视口变高时，重新对齐底部可能向上移动；实际滚离对齐点仍然退出跟随)。
+      if (movedUp && !contentShrank && !viewportChanged && !landedAtSentinel) {
         autoFollow.value = false
         atBottom.value = false
       } else if (sentinelVisible) {
@@ -249,6 +253,7 @@ export function useCoreAutoFollowScroll(
         inline: 'nearest',
         behavior: effectiveSmooth ? 'smooth' : 'auto',
       })
+      alignedSentinelTop = effectiveSmooth ? null : normalizedScrollTop(el)
       autoFollow.value = true
       atBottom.value = true
       await (options.afterFrame?.() ?? afterFrame())
@@ -256,6 +261,7 @@ export function useCoreAutoFollowScroll(
       if (el.scrollHeight !== initialScrollHeight) {
         programmatic = true
         sentinel.scrollIntoView({ block: 'end', inline: 'nearest', behavior: 'auto' })
+        alignedSentinelTop = normalizedScrollTop(el)
       }
       return
     }
@@ -289,9 +295,11 @@ export function useCoreAutoFollowScroll(
     // 易错点 8/18: discard any in-flight scroll, restore intent & position.
     seq++
     programmatic = false
+    alignedSentinelTop = null
     sentinelVisible = true
     lastScrollTop = elementRef.value ? normalizedScrollTop(elementRef.value) : 0
     lastScrollHeight = elementRef.value?.scrollHeight ?? 0
+    lastViewportHeight = elementRef.value?.clientHeight ?? 0
     autoFollow.value = true
     atBottom.value = true
   }
@@ -300,12 +308,15 @@ export function useCoreAutoFollowScroll(
   // only render a sentinel and pass its ref; plugin chat surfaces therefore
   // cannot drift into a second observer implementation.
   let sentinelObserver: IntersectionObserver | null = null
+  let viewportObserver: ResizeObserver | null = null
   let observerGeneration = 0
   const stopSentinelWatch = sentinelRef
     ? watch([elementRef, sentinelRef], ([root, target]) => {
       const generation = ++observerGeneration
       sentinelObserver?.disconnect()
       sentinelObserver = null
+      viewportObserver?.disconnect()
+      viewportObserver = null
       if (typeof IntersectionObserver === 'undefined' || !root || !target) return
       sentinelObserver = new IntersectionObserver((entries) => {
         if (generation !== observerGeneration
@@ -323,6 +334,13 @@ export function useCoreAutoFollowScroll(
         threshold: [0, CORE_SCROLL_SENTINEL_VISIBLE_RATIO],
       })
       sentinelObserver.observe(target as Element)
+      // 说明：(小栏展开或折叠改变视口时，只把原先跟随到底的视图重新贴到底部)。
+      if (typeof ResizeObserver !== 'undefined') {
+        viewportObserver = new ResizeObserver(() => {
+          if (generation === observerGeneration && autoFollow.value) void scrollToBottom()
+        })
+        viewportObserver.observe(root as Element)
+      }
     }, { immediate: true, flush: 'post' })
     : undefined
 
@@ -331,6 +349,8 @@ export function useCoreAutoFollowScroll(
       observerGeneration++
       sentinelObserver?.disconnect()
       sentinelObserver = null
+      viewportObserver?.disconnect()
+      viewportObserver = null
       stopSentinelWatch?.()
     })
   }

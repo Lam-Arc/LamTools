@@ -1,9 +1,10 @@
 """Composer command execution, including controlled context compaction."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
+import hashlib
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -15,7 +16,6 @@ from lamtools_core.composer_commands import (
     normalize_command_name,
 )
 from lamtools_core.event import RunItemEvent
-from sqlalchemy.ext.asyncio import AsyncSession
 from ..command_execution import execute_command_action
 from ..event_store import AppEventEnvelope, CORE_RUN_ITEM_METHOD
 from ..live_member import DefaultCoreLiveMemberHooks
@@ -53,7 +53,7 @@ async def handle_command_execute_operation(
         if isinstance(item, dict) and normalize_command_name(item.get("name"))
     }
     definition = catalog.get(command)
-    # user:“宿主能力补齐和接口完善与文档更新”+(已撤回或冲突的动态命令不能落到旧 actions 的同名处理器)。
+    # 说明：(已撤回或冲突的动态命令不能落到旧 actions 的同名处理器)。
     plugin_context = getattr(context.operations, "plugin_context", None)
     owned_commands = plugin_context.service("command_extensions") if plugin_context is not None else None
     if definition is None and owned_commands is not None and command in owned_commands.known_names:
@@ -94,9 +94,10 @@ async def handle_command_execute_operation(
         # the action.  The live host serializes ordinary commands for this
         # session, while compact uses the runtime registry because it must
         # remain cancellable by turn.cancel.
-        await context.persistence.write(
-            lambda db: context.persistence.assert_revision(db, thread_id, expected_revision)
-        )
+        if command != "compact":
+            await context.persistence.write(
+                lambda db: context.persistence.assert_revision(db, thread_id, expected_revision)
+            )
         if command == "compact":
             result, snapshot = await _execute_compact_live_command(
                 context=context,
@@ -104,6 +105,7 @@ async def handle_command_execute_operation(
                 work_root=work_root,
                 actions=actions,
                 params={**params, "arguments": arguments},
+                expected_revision=expected_revision,
             )
         else:
             result = await _execute_live_command_action(
@@ -183,7 +185,7 @@ async def _execute_live_command_action(
     on_event: Callable[[dict[str, Any]], Any] | None = None,
     prefer_operation: bool = False,
 ) -> dict[str, Any]:
-    # user:“宿主能力补齐和接口完善与文档更新”+(目录已选择受管命令时必须走其令牌与租约检查，不能被旧 actions 同名处理器抢占)。
+    # 说明：(目录已选择受管命令时必须走其令牌与租约检查，不能被旧 actions 同名处理器抢占)。
     if command in actions and not prefer_operation:
         return await execute_command_action(
             command=command,
@@ -219,12 +221,16 @@ async def _execute_compact_live_command(
     work_root: str,
     actions: dict[str, Any],
     params: dict[str, Any],
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
+    expected_revision: int | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     from .context import SessionBusyError
     ids = _compact_command_ids(
         thread_id,
         client_command_id=str(params.get("client_command_id") or params.get("clientCommandId") or ""),
     )
+    replay = await _replay_compaction(context, thread_id, ids, params)
+    if replay is not None:
+        return replay
     registry = context.host.runtime_task_registry
     if not registry.accept_run(thread_id, ids["run_id"], turn_id=ids.get("turn_id") or ""):
         raise SessionBusyError(
@@ -239,6 +245,7 @@ async def _execute_compact_live_command(
         actions=actions,
         params=params,
         ids=ids,
+        expected_revision=expected_revision,
     ))
     if not registry.register(
         thread_id, operation_task, run_id=ids["run_id"], turn_id=ids.get("turn_id") or ""
@@ -260,120 +267,103 @@ async def _execute_compact_live_command(
         registry.release_run(thread_id, run_id=ids["run_id"])
 
 
+async def _compact_snapshot(context: CoreLiveContext, thread_id: str, params: dict[str, Any]) -> dict[str, Any]:
+    if params.get("include_snapshot") is False or params.get("includeSnapshot") is False:
+        return {}
+    from .params import _load_snapshot_outside_write_lock
+    return await _load_snapshot_outside_write_lock(context, thread_id)
+
+
+async def _replay_compaction(context, thread_id, ids, params, *, just_claimed: bool = False):
+    async with context.session_factory() as db:
+        last = await context.persistence.find_turn_event(
+            db, thread_id=thread_id, turn_id=ids["turn_id"], run_id=ids["run_id"], terminal_only=True,
+        )
+        if last is None:
+            started = await context.persistence.find_turn_event(
+                db, thread_id=thread_id, turn_id=ids["turn_id"], run_id=ids["run_id"],
+            )
+            if started is None:
+                return None
+    if last is None:
+        active = not just_claimed and context.host.runtime_task_registry.active_run_id(thread_id) == ids["run_id"]
+        result = {
+            "status": "running" if active else "outcome_unknown",
+            "reason": "already_started" if active else "previous_attempt_has_no_terminal_receipt",
+        }
+    else:
+        raw_payload = last.payload.get("payload")
+        payload = raw_payload if isinstance(raw_payload, dict) else {}
+        raw = payload.get("compaction_receipt")
+        result = dict(raw) if isinstance(raw, dict) else {
+            "status": last.payload.get("status") or "outcome_unknown",
+        }
+        if result.get("status") in {"failed", "error"}:
+            raise RuntimeError(str(result.get("error") or payload.get("message") or "上下文压缩未完成"))
+    return {**result, "replayed": True}, await _compact_snapshot(context, thread_id, params)
+
+
 async def _execute_claimed_compact_live_command(
-    *,
-    context: CoreLiveContext,
-    thread_id: str,
-    work_root: str,
-    actions: dict[str, Any],
-    params: dict[str, Any],
-    ids: dict[str, str],
+    *, context: CoreLiveContext, thread_id: str, work_root: str, actions: dict[str, Any],
+    params: dict[str, Any], ids: dict[str, str], expected_revision: int | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     from .params import _command_arguments
-    _, snapshot = await _persist_command_run_item(
-        context=context,
-        event=_compact_command_event(thread_id, {}, ids=ids, status="running"),
-    )
+    running = _compact_command_event(thread_id, {}, ids=ids, status="running")
+    running.event_id = f"{ids['run_id']}:accepted"
+    try:
+        saved = await _persist_compaction_events(context, [running], expected_revision=expected_revision)
+    except RevisionConflictError:
+        replay = await _replay_compaction(context, thread_id, ids, params, just_claimed=True)
+        if replay is None:
+            raise
+        return replay
+    if not saved:
+        replay = await _replay_compaction(context, thread_id, ids, params, just_claimed=True)
+        if replay is None:
+            raise RuntimeError("未能确认原压缩请求，没有重复执行")
+        return replay
 
-    terminal_emitted = False
-    latest_snapshot = snapshot
-    persisted_content_length = 0
+    final_progress: dict[str, Any] = {}
 
     async def on_event(payload: dict[str, Any]) -> None:
-        nonlocal terminal_emitted, latest_snapshot, persisted_content_length
-        business_status = str(payload.get("status") or "running")
-        cancelled = business_status == "cancelled" or str(payload.get("reason") or "") == "cancelled"
-        event_status = (
-            "cancelled"
-            if cancelled
-            else "failed"
-            if business_status in {"failed", "error"}
-            else "completed"
-            if business_status in {"compacted", "not_needed"}
-            else "running"
+        status = str(payload.get("status") or "running")
+        if status in {"failed", "error", "cancelled", "compacted", "not_needed"} or payload.get("reason") == "cancelled":
+            final_progress.clear()
+            final_progress.update(payload)
+            return
+        if payload.get("delta") or payload.get("phase") or payload.get("segment"):
+            # Progress is live, replaceable data, not another copy of the conversation.
+            await _publish_transient_compaction_delta(context=context, thread_id=thread_id, ids=ids, payload=payload)
+
+    async def settle(result: dict[str, Any]) -> None:
+        from lamtools_core.async_tasks import finish_on_cancel
+        status = str(result.get("status") or "completed")
+        event_status = "cancelled" if status == "cancelled" else "failed" if status in {"error", "failed"} else "completed"
+        summary = _compact_command_event(thread_id, result, ids=ids, status=event_status)
+        summary.event_id = f"{ids['run_id']}:summary"
+        terminal = _compact_command_terminal_event(
+            thread_id, ids=ids, status=event_status, error=str(result.get("error") or result.get("message") or ""),
+            receipt=result,
         )
-        delta = str(payload.get("delta") or "")
-        content = str(payload.get("content") or "")
-        if event_status == "running" and delta:
-            await _publish_transient_compaction_delta(
-                context=context,
-                thread_id=thread_id,
-                ids=ids,
-                payload=payload,
-            )
-            if len(content) - persisted_content_length < 64:
-                return
-            payload = {key: value for key, value in payload.items() if key != "delta"}
-            persisted_content_length = len(content)
-        _, latest_snapshot = await _persist_command_run_item(
-            context=context,
-            event=_compact_command_event(
-                thread_id,
-                payload,
-                ids=ids,
-                status=event_status,
-            ),
-        )
-        if event_status in {"completed", "failed", "cancelled"} and not terminal_emitted:
-            _, latest_snapshot = await _persist_command_run_item(
-                context=context,
-                event=_compact_command_terminal_event(
-                    thread_id,
-                    ids=ids,
-                    status=event_status,
-                    error=str(payload.get("error") or payload.get("message") or ""),
-                ),
-            )
-            terminal_emitted = True
+        await finish_on_cancel(_persist_compaction_events(context, [summary, terminal]), name=f"compact-terminal:{thread_id}")
 
     try:
         result = await _execute_live_command_action(
-            context=context,
-            command="compact",
-            thread_id=thread_id,
-            work_root=work_root,
-            actions=actions,
-            params=params,
-            arguments=_command_arguments(params),
-            on_event=on_event,
+            context=context, command="compact", thread_id=thread_id, work_root=work_root,
+            actions=actions, params=params, arguments=_command_arguments(params), on_event=on_event,
         )
     except asyncio.CancelledError:
-        cancelled_result = {
-            "status": "cancelled",
-            "reason": "cancelled",
-            "message": "上下文压缩已取消",
-        }
-        if not terminal_emitted:
-            await on_event(cancelled_result)
-        return cancelled_result, latest_snapshot
-    except BaseException as exc:
-        await _persist_command_run_item(
-            context=context,
-            event=_compact_command_event(
-                thread_id,
-                {"error": str(exc)},
-                ids=ids,
-                status="failed",
-            ),
-        )
-        await _persist_command_run_item(
-            context=context,
-            event=_compact_command_terminal_event(
-                thread_id, ids=ids, status="failed", error=str(exc)
-            ),
-        )
+        result = {"status": "cancelled", "reason": "cancelled", "message": "上下文压缩已取消"}
+        await settle(result)
+    except Exception as exc:
+        await settle({"status": "failed", "error": str(exc)})
         raise
-    if terminal_emitted:
-        return result, latest_snapshot
-    _, snapshot = await _persist_command_run_item(
-        context=context,
-        event=_compact_command_event(thread_id, result, ids=ids, status="completed"),
-    )
-    _, snapshot = await _persist_command_run_item(
-        context=context,
-        event=_compact_command_terminal_event(thread_id, ids=ids, status="completed"),
-    )
-    return result, snapshot
+    else:
+        result = {**final_progress, **result, "status": result.get("status") or final_progress.get("status") or "completed"}
+        await settle(result)
+        if result.get("status") in {"failed", "error"}:
+            raise RuntimeError(str(result.get("error") or result.get("message") or "上下文压缩未完成"))
+    return result, await _compact_snapshot(context, thread_id, params)
 
 
 async def _publish_transient_compaction_delta(
@@ -399,23 +389,26 @@ async def _publish_transient_compaction_delta(
     ))
 
 
-async def _persist_command_run_item(
-    *, context: CoreLiveContext, event: RunItemEvent
-) -> tuple[AppEventEnvelope, dict[str, Any]]:
-    from .events import _append_run_item
-    async def write(db: AsyncSession):
-        envelope = await _append_run_item(db, context=context, event=event)
-        return envelope, await context.persistence.load(db, event.thread_id)
-
-    envelope, snapshot = await context.persistence.write(write)
-    await context.hub.publish(envelope)
-    return envelope, snapshot
+async def _persist_compaction_events(
+    context: CoreLiveContext, events: list[RunItemEvent], *, expected_revision: int | None = None,
+) -> list[AppEventEnvelope]:
+    envelopes = await context.persistence.append_batch_atomic(
+        run_item_events=events, expected_revision=expected_revision,
+        revision_thread_id=events[0].thread_id, only_new=True, return_state=False,
+    )
+    for envelope in envelopes:
+        await context.hub.publish(envelope)
+    return envelopes
 
 
 def _compact_command_ids(thread_id: str, *, client_command_id: str = "") -> dict[str, str]:
     suffix = client_command_id.strip()
-    if not suffix or len(suffix) > 64 or not suffix.isalnum():
+    if not suffix:
         suffix = uuid.uuid4().hex[:12]
+    elif len(suffix) > 256 or any(ord(c) < 32 for c in suffix):
+        raise ValueError("invalid client_command_id")
+    elif len(suffix) > 64 or not suffix.isalnum():
+        suffix = "cid-" + hashlib.sha256(suffix.encode("utf-8")).hexdigest()[:32]
     run_id = f"{thread_id}:command:compact:{suffix}"
     return {"run_id": run_id, "turn_id": run_id, "item_id": f"{run_id}:summary"}
 
@@ -485,11 +478,16 @@ def _compact_command_terminal_event(
     ids: dict[str, str],
     status: str,
     error: str = "",
+    receipt: dict[str, Any] | None = None,
 ) -> RunItemEvent:
+    keys = ("status", "reason", "message", "error", "content", "summary", "before_tokens",
+            "after_tokens", "limit_tokens", "compacted_messages", "retained_messages", "session_id", "trigger", "label")
+    evidence = {key: value[:65536] if isinstance(value, str) else value
+                for key in keys if isinstance((value := (receipt or {}).get(key)), (str, int, float, bool))}
     return RunItemEvent(
         kind="status",
         thread_id=thread_id,
-        event_id=f"compact:{status}-status:{uuid.uuid4().hex[:16]}",
+        event_id=f"{ids['run_id']}:terminal",
         run_id=ids["run_id"],
         turn_id=ids["turn_id"],
         status=status,
@@ -498,6 +496,7 @@ def _compact_command_terminal_event(
             "status": status,
             "raw_end_reason": "command_failed" if status == "failed" else status,
             "message": error,
+            "compaction_receipt": evidence,
         },
         source="command.execute",
         metadata={"command": "compact"},

@@ -1,6 +1,6 @@
 """安卓设备控制：让 Sunday 读屏、点按、滑动、输入、返回桌面、打开应用。
 
-user:“加，安卓控制，上模拟器里把它跑通”+(工具跑在 guest 的 Python Core 里，碰不到 Tauri
+说明：(工具跑在 guest 的 Python Core 里，碰不到 Tauri
 和 Kotlin，所以宿主会开一条本机回环通道并把端口与令牌写进 guest 的 userdata；这里只负责
 把模型的动作翻译成一条请求)。
 
@@ -33,7 +33,7 @@ ACTIONS = frozenset(
         "global",
         "open_app",
         "list_apps",
-        # user:“读取能力加上”+(截图给模型自己看界面/验证码图片，通知给模型自己读短信与推送)。
+        # 说明：(截图给模型自己看界面/验证码图片，通知给模型自己读短信与推送)。
         "screenshot",
         "notifications",
     }
@@ -171,7 +171,7 @@ def make_android_use_handler():
                 metadata={"count": len(apps)},
             )
         if action == "screenshot":
-            # user:“读取能力加上”+(把画面原样交给模型自己看；缩放压缩在手机侧做完，
+            # 说明：(把画面原样交给模型自己看；缩放压缩在手机侧做完，
             # 原图只挂在 model_image_data_url 上，不落盘)。
             data = str(result.get("image_base64") or "")
             if not data:

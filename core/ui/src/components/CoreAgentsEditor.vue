@@ -15,8 +15,9 @@
     />
     <p v-if="error" class="core-agents-error" role="alert">{{ error }}</p>
     <div class="core-agents-actions">
-      <button type="button" class="btn-cancel" :disabled="loading" @click="emit('close')">{{ t("取消") }}</button>
-      <button type="submit" class="btn-primary-sm" data-agents-save :disabled="loading">{{ loading ? t("保存中") : t("保存") }}</button>
+      <!-- 说明：(保存和取消使用共享按钮，保留紧凑尺寸与主题材质)。 -->
+      <button type="button" class="btn btn--ghost btn--sm" :disabled="loading" @click="emit('close')">{{ t("取消") }}</button>
+      <button type="submit" class="btn btn--primary btn--material btn--sm" data-agents-save :disabled="loading">{{ loading ? t("保存中") : t("保存") }}</button>
     </div>
   </form>
 </template>
@@ -73,16 +74,20 @@ function save() {
 .icon-btn {
   width: 28px;
   height: 28px;
-  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--theme-main-text, currentColor) 8%, transparent);
   color: var(--theme-main-text, currentColor);
   font-size: 18px;
   line-height: 1;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
 }
 
 .core-agents-actions {
   justify-content: flex-end;
 }
+/* 说明：(取消按钮保留原有细边框)。 */
+.core-agents-actions .btn--ghost { border-color: color-mix(in srgb, var(--theme-main-text, var(--text)) 14%, transparent); }
 
 .core-agents-editor textarea {
   box-sizing: border-box;

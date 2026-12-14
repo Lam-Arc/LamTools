@@ -54,7 +54,7 @@ describe('盒面 UV', () => {
   })
 
   it('+X 是角色左侧、-X 是角色右侧（侧脸与皮肤左右不镜像）', () => {
-    // user:"你没有发现你的面向方向左右搞反了吗"+
+    // 说明：
     // (骨架把左臂放在 +X、右臂放在 -X；展开图的左右必须对应到 -X/+X。)
     const head = boxFaceUvs(skinBoxes('steve').head, 64, 64)
     expect(head.rects[0].u0).toBeCloseTo(16 / 64, 6) // +X 取皮肤左脸
@@ -99,7 +99,7 @@ describe('动作姿态', () => {
   })
 
   it('休息是坐姿：腿向前伸且外分，身体坐到低处（腿不能被身体挡住）', () => {
-    // user:"而且休息的时候为什么没有腿"+(绕 +X 转是往后折，正面看不见；改向前。)
+    // 说明：(绕 +X 转是往后折，正面看不见；改向前。)
     const rest = blockyPose('rest', 0)
     expect(rest.legLeft.x).toBeLessThan(-1)
     expect(rest.legRight.x).toBeLessThan(-1)
@@ -126,7 +126,7 @@ describe('动作姿态', () => {
   })
 
   it('走路周期固定，不随移动速度倍速', () => {
-    // user:"同时不要给走路动画开倍速，我从来没有说过有这一项吧"
+    // 说明：
     const a = blockyPose('walk', 100)
     const b = blockyPose('walk', 100)
     expect(a.legLeft.x).toBeCloseTo(b.legLeft.x, 10)

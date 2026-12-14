@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import '@/styles/sunday-motion.css'
 import { t } from '@/i18n/index.ts'
 
+import { Search } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 defineOptions({ name: 'UiSelect' })
@@ -9,6 +12,12 @@ type SelectOption = {
   value: string
   label: string
   selectedLabel?: string
+  secondary?: string
+  meta?: string
+  keywords?: string
+  matchDetail?: (terms: string[]) => string | undefined
+  match?: string
+  utility?: boolean
   group?: string
   disabled?: boolean
   selected?: boolean
@@ -21,6 +30,9 @@ const props = withDefaults(defineProps<{
   options: SelectOption[]
   placeholder?: string
   ariaLabel?: string
+  searchPlaceholder?: string
+  directory?: boolean
+  inline?: boolean
   /**
    * Direction the menu prefers: 'down' (default) or 'up'. The menu flips to the
    * other side whenever the preferred one cannot hold it.
@@ -46,12 +58,15 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
+  'select-match': [value: string]
 }>()
 
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
 const triggerEl = ref<HTMLButtonElement | null>(null)
 const menuEl = ref<HTMLElement | null>(null)
+const searchEl = ref<HTMLInputElement | null>(null)
+const search = ref('')
 
 type MenuPlacement = {
   up: boolean
@@ -93,7 +108,8 @@ const menuVars = ref<Record<string, string>>({})
  * Copy the resolved values off the trigger at open time so the floating menu
  * keeps exactly the colours it had while rendered in place.
  */
-const MENU_SCOPED_VARS = ['--settings-control-solid', '--settings-control-text'] as const
+// 说明：(传送菜单时保留所在区域的配色与层级，避免被全屏编辑器遮住)
+const MENU_SCOPED_VARS = ['--settings-control-solid', '--settings-control-text', '--ui-select-layer'] as const
 
 function readScopedVars(): Record<string, string> {
   const element = triggerEl.value
@@ -173,6 +189,7 @@ function stopTrackingViewport(): void {
 }
 
 async function openMenu(): Promise<void> {
+  search.value = ''
   menuVars.value = readScopedVars()
   naturalHeight.value = props.menuMaxHeight
   prepared.value = false
@@ -180,9 +197,12 @@ async function openMenu(): Promise<void> {
   open.value = true
   startTrackingViewport()
   await nextTick()
+  if (!open.value) return
   naturalHeight.value = measureMenu()
   placement.value = resolvePlacement(naturalHeight.value)
   prepared.value = true
+  await nextTick()
+  if (open.value) (searchEl.value || enabledOptions()[0])?.focus()
 }
 
 function closeMenu(): void {
@@ -191,15 +211,29 @@ function closeMenu(): void {
   stopTrackingViewport()
 }
 
+// 说明：(保存或加载导致控件禁用时立即关闭浮层，防止继续选择)。
+watch(() => props.disabled, disabled => {
+  if (disabled && open.value) closeMenu()
+}, { flush: 'sync' })
+
 watch(
   () => props.options,
   () => {
     if (!open.value) return
+    // 说明：(选项异步消失或禁用时保留键盘入口，不自动改变选中值)。
+    const focused = document.activeElement instanceof HTMLButtonElement && menuEl.value?.contains(document.activeElement)
+      ? document.activeElement : null
     void nextTick(() => {
+      if (!open.value) return
       naturalHeight.value = measureMenu()
       placement.value = resolvePlacement(naturalHeight.value)
+      if (focused && (!focused.isConnected || focused.disabled)
+        && (document.activeElement === focused || document.activeElement === document.body)) {
+        ;(enabledOptions()[0] || searchEl.value || triggerEl.value)?.focus()
+      }
     })
   },
+  { deep: true },
 )
 
 const selectedLabel = computed(() => {
@@ -210,15 +244,60 @@ const selectedLabel = computed(() => {
 /** 触发器的状态类：强制侧与非强制侧（打开时按视口定）都如实反映。 */
 const rootClasses = computed(() => ({
   open: open.value,
+  'ui-select--inline': props.inline,
   'ui-select--up': placement.value.up,
   'ui-select--right': props.menuAlign === 'right' || (!props.menuAlign && placement.value.alignRight),
 }))
 
+// 说明：(大量供应商时支持按名称和 ID 查找，仅在传入搜索占位时启用)。
+const visibleOptions = computed<SelectOption[]>(() => {
+  const terms = props.searchPlaceholder ? search.value.trim().toLowerCase().split(/\s+/).filter(Boolean) : []
+  if (!terms.length) return props.options
+  const primary: SelectOption[] = []
+  const matches: SelectOption[] = []
+  for (const option of props.options) {
+    const text = option.keywords || [option.label, option.value].join(' ').toLowerCase()
+    if (terms.every(term => text.includes(term))) {
+      primary.push(option)
+    } else {
+      const match = option.matchDetail?.(terms)
+      if (match) matches.push({ ...option, secondary: match, match })
+    }
+  }
+  if (!props.directory) return primary
+  const query = terms.join(' ')
+  const exact = (item: SelectOption) => [item.label, item.value, item.match].some(text => text?.toLowerCase() === query)
+  const byExact = (a: SelectOption, b: SelectOption) => Number(exact(b)) - Number(exact(a))
+  return primary.sort(byExact).concat(matches.sort(byExact))
+})
+const resultCount = computed(() => visibleOptions.value.filter(option => !option.utility).length)
+
+// 说明：(只绘制首批结果，滚动续载；保留键盘操作的入口。)
+const chunk = 40
+const limit = ref(chunk)
+watch([search, open, () => props.inline, () => props.options], () => {
+  if (!props.directory) return
+  limit.value = chunk
+  if (menuEl.value) menuEl.value.scrollTop = 0
+})
+watch(() => props.inline, () => { if (open.value) closeMenu() })
+function loadMore() {
+  const el = menuEl.value
+  if (props.directory && el && limit.value < visibleOptions.value.length
+    && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) limit.value += chunk
+}
+async function moreByKeyboard() {
+  const before = enabledOptions().length
+  limit.value += chunk
+  await nextTick()
+  enabledOptions()[before]?.focus()
+}
+
 const groupedOptions = computed(() => {
   const groups: Array<{ group: string; options: SelectOption[] }> = []
   const indexByGroup = new Map<string, number>()
-  for (const option of props.options) {
-    const group = option.group || ''
+  for (const option of props.directory ? visibleOptions.value.slice(0, limit.value) : visibleOptions.value) {
+    const group = props.directory && search.value.trim() ? '' : option.group || ''
     let index = indexByGroup.get(group)
     if (index === undefined) {
       index = groups.length
@@ -236,10 +315,61 @@ function toggle() {
   else void openMenu()
 }
 
+// 说明：(共享下拉提供一致的键盘操作，禁用项不能获得焦点或被选择)
+function enabledOptions(): HTMLButtonElement[] {
+  return Array.from(menuEl.value?.querySelectorAll<HTMLButtonElement>('.ui-select-option:not(:disabled)') ?? [])
+}
+
+function onMenuKeydown(event: KeyboardEvent): void {
+  if (event.isComposing) return
+  // 说明：(Tab 从触发器的位置继续前进，浮层关闭且不困住键盘焦点)
+  if (event.key === 'Tab') {
+    if (props.inline) return
+    triggerEl.value?.focus()
+    closeMenu()
+    return
+  }
+  if (event.key === 'Escape') {
+    if (props.inline && !search.value) return
+    if (props.inline) { search.value = ''; searchEl.value?.focus() }
+    event.preventDefault()
+    event.stopPropagation()
+    closeMenu()
+    triggerEl.value?.focus()
+    return
+  }
+  const inSearch = event.target === searchEl.value
+  if (inSearch && event.key === 'Enter') {
+    // A search field must never submit the surrounding settings form.
+    event.preventDefault()
+    if (props.directory) enabledOptions()[0]?.click()
+    return
+  }
+  if (inSearch && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  const options = enabledOptions()
+  if (!options.length) return
+  const current = options.indexOf(document.activeElement as HTMLButtonElement)
+  let index: number
+  if (event.key === 'ArrowDown') index = (current + 1) % options.length
+  else if (event.key === 'ArrowUp' && current === 0 && searchEl.value) {
+    event.preventDefault()
+    searchEl.value.focus()
+    return
+  } else if (event.key === 'ArrowUp') index = (current <= 0 ? options.length : current) - 1
+  else if (event.key === 'Home') index = 0
+  else if (event.key === 'End') index = options.length - 1
+  else return
+  event.preventDefault()
+  options[index]?.focus()
+}
+
 function selectOption(option: SelectOption) {
-  if (option.disabled) return
+  if (props.disabled || option.disabled) return
   emit('update:modelValue', option.value)
+  if (option.match) emit('select-match', option.match)
+  if (props.inline) return
   closeMenu()
+  triggerEl.value?.focus()
 }
 
 function onPointerDown(event: PointerEvent) {
@@ -264,214 +394,85 @@ onUnmounted(() => {
 <template>
   <div ref="root" class="ui-select" :class="rootClasses">
     <button
+      v-if="!inline"
       ref="triggerEl"
-      class="ui-select-trigger"
+      class="ui-select-trigger" :class="{ 'has-choices': options.some(option => !option.disabled) }"
       type="button"
       :disabled="disabled"
       :aria-label="ariaLabel || t('当前选择：{0}', { 0: selectedLabel })"
+      :title="directory ? selectedLabel : undefined"
       :aria-expanded="open"
       @click="toggle"
+      @keydown.esc="open && onMenuKeydown($event)"
+      @keydown.tab="open && closeMenu()"
     >
       <span>{{ selectedLabel }}</span>
       <span v-if="!hideArrow" class="ui-select-arrow"></span>
     </button>
     <!-- 菜单传送到 body：卡片（整版界面滚动区、右栏玻璃面）都有 overflow，
          就地展开会被裁掉。坐标按触发器实算，仍贴着触发器出现。 -->
-    <Teleport to="body">
-      <div
-        v-if="open"
-        ref="menuEl"
-        class="ui-select-menu"
-        :class="{ 'ui-select-menu--up': placement.up }"
-        :style="menuStyle"
-      >
-        <div v-for="group in groupedOptions" :key="group.group || 'default'" class="ui-select-group">
-          <div v-if="group.group" class="ui-select-group-label">{{ group.group }}</div>
+    <Teleport to="body" :disabled="inline">
+      <!-- 说明：(真实下拉使用共有浮层开合，关闭时立即退出交互)。 -->
+      <Transition name="sunday-motion-fade" @before-leave="el => el.setAttribute('inert', '')">
+        <div
+          v-if="open || inline"
+          ref="menuEl"
+          class="ui-select-menu sunday-motion-popover"
+          :class="{ 'ui-select-menu--up': placement.up, 'ui-select-menu--search': searchPlaceholder, 'ui-select-menu--inline': inline, 'ui-select-menu--directory': directory }"
+          :style="inline ? undefined : menuStyle"
+          @scroll="loadMore"
+          @keydown="onMenuKeydown"
+        >
+          <div v-if="searchPlaceholder" class="ui-select-search-row">
+            <Search v-if="directory" :size="15" aria-hidden="true" />
+            <input
+              ref="searchEl"
+              v-model="search"
+              class="ui-select-search"
+              type="search"
+              :placeholder="searchPlaceholder"
+              :aria-label="searchPlaceholder"
+              autocomplete="off"
+              :disabled="disabled"
+            />
+            <span v-if="directory && resultCount" role="status">{{ resultCount }}</span>
+          </div>
+          <div v-if="searchPlaceholder && !visibleOptions.length" class="ui-select-group-label" role="status"><SundayStatus kind="empty">{{ t('无匹配结果') }}</SundayStatus></div>
+          <div v-for="group in groupedOptions" :key="group.group || 'default'" class="ui-select-group">
+            <div v-if="group.group" class="ui-select-group-label">{{ group.group }}</div>
+            <button
+              v-for="option in group.options"
+              :key="option.value"
+              class="ui-select-option"
+              :class="{
+                active: option.selected ?? option.value === modelValue,
+                'active-accent': option.activeAccent,
+                'separator-before': option.separatorBefore,
+                disabled: option.disabled,
+              }"
+              type="button"
+              :disabled="disabled || option.disabled"
+              :aria-pressed="directory ? option.value === modelValue : undefined"
+              :data-option-id="directory ? option.value : undefined"
+              :data-secondary="option.secondary"
+              :title="directory ? [option.label, option.secondary].filter(Boolean).join(' · ') : undefined"
+              :tabindex="directory ? -1 : undefined"
+              @click="selectOption(option)"
+            >
+              <span v-if="directory" class="ui-select-caption" :data-meta="option.meta"><span>{{ option.label }}</span></span>
+              <template v-else>{{ option.label }}</template>
+            </button>
+          </div>
           <button
-            v-for="option in group.options"
-            :key="option.value"
-            class="ui-select-option"
-            :class="{
-              active: option.selected ?? option.value === modelValue,
-              'active-accent': option.activeAccent,
-              'separator-before': option.separatorBefore,
-              disabled: option.disabled,
-            }"
+            v-if="directory && limit < visibleOptions.length"
             type="button"
-            @click="selectOption(option)"
-          >
-            {{ option.label }}
-          </button>
+            class="ui-select-more"
+            @click="moreByKeyboard"
+          >{{ t('显示更多') }}</button>
         </div>
-      </div>
+      </Transition>
     </Teleport>
   </div>
 </template>
 
-<style scoped>
-.ui-select {
-  /* 箭头槽位：触发器右侧必须按「内缩 + 箭头宽 + 间隙」预留，
-     否则短标签（尤其 CJK，如「自动」）会被箭头压住。 */
-  --ui-select-arrow-inset: 11px;
-  --ui-select-arrow-size: 7px;
-  --ui-select-arrow-gap: var(--space-1);
-  position: relative;
-  min-width: 0;
-}
-
-.ui-select-trigger {
-  width: 100%;
-  min-height: 32px;
-  border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--theme-control-text, #f4f1ec)) 12%, transparent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--settings-control-solid, var(--theme-control-solid, #242424)) 70%, transparent);
-  color: var(--settings-control-text, var(--theme-control-text, #f4f1ec));
-  padding: 0 calc(var(--ui-select-arrow-inset) + var(--ui-select-arrow-size) + var(--ui-select-arrow-gap)) 0 var(--space-2);
-  display: inline-flex;
-  align-items: center;
-  text-align: left;
-  font-size: 13px;
-}
-
-.ui-select-trigger:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.ui-select-trigger span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ui-select-arrow {
-  position: absolute;
-  right: var(--ui-select-arrow-inset);
-  top: 50%;
-  width: var(--ui-select-arrow-size);
-  height: var(--ui-select-arrow-size);
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  opacity: .7;
-  transform: translateY(-65%) rotate(45deg);
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-
-.ui-select.open .ui-select-arrow {
-  transform: translateY(-35%) rotate(225deg);
-}
-
-.ui-select-menu {
-  /* 传送到 body 的浮层：fixed 定位，坐标/宽高由脚本按视口算好，
-     任何 overflow 祖先都裁不到它。 */
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: var(--z-popover, 60);
-  max-height: 320px;
-  overflow: auto;
-  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-  border-radius: var(--radius);
-  /* 菜单是 control area；settings 预览优先使用作用域内实色 token，
-     其他上下文回退到 control 主题，不跨用 main/composer 文字色。 */
-  background: var(--settings-control-solid, var(--theme-control-background, #242424));
-  color: var(--settings-control-text, var(--theme-control-text, #f4f1ec));
-  box-shadow: var(--shadow-md);
-  padding: 6px;
-  display: grid;
-  gap: 4px;
-  /* 弹出入场：scale+淡入（popover-in 与项目菜单同源） */
-  animation: popover-in var(--dur-base) var(--ease-out);
-  transform-origin: top;
-}
-.ui-select-menu--up {
-  transform-origin: bottom;
-}
-
-.ui-select-group {
-  display: grid;
-  gap: 2px;
-}
-
-.ui-select-group + .ui-select-group {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-}
-
-.ui-select-group-label {
-  padding: 4px 9px 3px;
-  color: color-mix(in srgb, currentColor 72%, transparent);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.35;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ui-select-option {
-  min-height: 30px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  padding: 5px 9px;
-  display: block;
-  text-align: left;
-  font-size: 13px;
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  position: relative;
-}
-.ui-select-option::before {
-  content: ""; position: absolute; inset: 0;
-  border-radius: 0; background: transparent; pointer-events: none;
-  -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,.2) 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), rgba(0,0,0,.2) 100%);
-  mask-image: linear-gradient(to right, rgba(0,0,0,.2) 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), rgba(0,0,0,.2) 100%);
-}
-.ui-select-option:hover::before {
-  background: color-mix(in srgb, currentColor var(--alpha-hover), transparent);
-}
-.ui-select-option.active::before {
-  background: color-mix(in srgb, currentColor var(--alpha-active), transparent);
-}
-
-.ui-select-option.active.active-accent {
-  background: transparent;
-  color: var(--green, #32d17d);
-}
-
-.ui-select-option.separator-before {
-  position: relative;
-  margin-top: 7px;
-}
-
-.ui-select-option.separator-before::after {
-  content: '';
-  position: absolute;
-  left: 9px;
-  right: 9px;
-  top: -4px;
-  height: 1px;
-  background: color-mix(in srgb, currentColor 16%, transparent);
-}
-
-.ui-select-option.disabled {
-  opacity: .45;
-  cursor: default;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ui-select-arrow {
-    transition: none;
-  }
-
-  .ui-select-menu {
-    animation: none;
-  }
-}
-</style>
+<style scoped src="../styles/ui-select.css"></style>

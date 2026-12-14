@@ -1,6 +1,6 @@
 """Composer command bridge for v2 plugins.
 
-user:“五类是斜杠命令”+v2 插件声明的命令要进同一张命令表，执行时仍然走
+说明：v2 插件声明的命令要进同一张命令表，执行时仍然走
 ``operation``，不引入第二套执行通道。
 """
 

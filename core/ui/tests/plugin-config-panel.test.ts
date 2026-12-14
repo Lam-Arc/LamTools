@@ -86,7 +86,7 @@ describe('plugin config panel', () => {
     const numberInput = wrapper.find('input[type="number"]')
     await numberInput.setValue('3')
     await wrapper.find('input[type="checkbox"]').setValue(true)
-    // user:“配置界面里面自带的那些样式……比如选中键、下拉框之类的”+
+    // 说明：
     // 枚举下拉改用 UiSelect，选项通过同一个 v-model 事件写入。
     wrapper.getComponent(UiSelect).vm.$emit('update:modelValue', 'safe')
     await flushPromises()

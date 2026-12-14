@@ -1,0 +1,156 @@
+/* A flat action surface means “I can act here”. Opt a button into .sunday-action or put
+   .sunday-action-group on ONE compact shell around the actual controls.
+   No panel, list row, text label, indicator or option inside gets an extra surface.
+   Sizes, corners, focus rings, selected marks and event handling stay local. */
+:is(
+  button.sunday-action, button[data-materials-sort],
+  select.lf-sort, select.materials-project-filter,
+  :where(.lf-sort, .materials-project-filter, .settings-root, .arrange-view)
+    button.ui-select-trigger.has-choices:not(.sunday-action-group *),
+  button[data-model-filter-toggle]:not(.is-on),
+  button.library-back, button.library-button:not(.library-button--primary, .library-button--danger),
+  .library-surface button.wiki-head-btn, .library-local-files .lf-dialog-actions > button.lf-btn:not(.lf-btn-danger),
+  .library-local-files .lf-banner > button.lf-btn,
+  .device-cards__toolbar > button.home-add-trigger,
+  button.device-pill, button.device-page__button:not(.is-primary), button.device-page__refresh,
+  button.transfer-panel__refresh, button.transfer-row__button,
+  .mobile-settings-detail > button, .settings-root button.mobile-overlay-action,
+  .settings-root .subhead-actions > button.btn--ghost:not(.btn--danger),
+  :where(.settings-root, .market, .arrange-view) button.btn--secondary,
+  .arrange-view button.arrange-back, .arrange-view button.quiet-button:not(.danger),
+  button.browser-home-action, button.core-start-page-action.secondary,
+  button.core-project-browse, button.core-project-cancel, button.core-project-picker-cancel,
+  button.fb-tree-up, button.fb-btn-cancel
+):enabled:not([inert], [inert] *, [aria-disabled="true"], [aria-disabled="true"] *),
+:is(
+  .sunday-action-group, .settings-root .sunday-segmented, .settings-root .model-catalog-view-toggle,
+  .arrange-view .form-tabs
+):not([inert], [inert] *, [aria-disabled="true"], [aria-disabled="true"] *):has(
+  > :is(button:enabled, input:enabled:read-write):not([inert], [aria-disabled="true"], [hidden])
+),
+:is(.split-file-search > input, input.wiki-filter, .settings-root .resource-search > input):enabled:read-write:not(
+  [inert], [inert] *, [aria-disabled="true"], [aria-disabled="true"] *
+) {
+  background: var(--theme-raised-face, var(--theme-main-solid));
+  border-color: transparent;
+  &:is(select, .ui-select-trigger) { color: var(--theme-main-text); }
+  /* Keep the shared flat face opaque on pointer and touch, including
+     sticky :hover after tapping a mobile button. Never move a hit target. */
+  &:is(button):active {
+    background: color-mix(in srgb, var(--theme-main-text) 9%, var(--theme-raised-face, var(--theme-main-solid)));
+  }
+  @media (hover: hover) {
+    &:is(button):hover:not(:active) {
+      background: color-mix(in srgb, var(--theme-main-text) 5%, var(--theme-raised-face, var(--theme-main-solid)));
+    }
+  }
+  &:where(input, :has(> input)):focus-within {
+    border-color: color-mix(in srgb, var(--theme-main-text) 38%, transparent);
+  }
+  @media (forced-colors: active) {
+    border-color: ButtonText;
+    box-shadow: none;
+  }
+}
+
+/* The composer and control regions may use a palette opposite to the page.
+   Switch the ink on search fields, not on the actual chat composer. */
+:is(.sunday-action-group, .resource-search, .split-file-search):has(> input:enabled:read-write) {
+  --theme-composer-text: var(--theme-main-text);
+}
+.settings-root .model-catalog-view-toggle:not([inert] *):has(> button:enabled) {
+  --text: var(--theme-main-text);
+}
+.mobile-settings-detail > button { border-radius: 50%; }
+.library-local-files .lf-nav,
+.library-local-files .lf-actions { border-radius: var(--radius-sm); }
+/* Only compact, actionable strips get the action surface. Section headings and empty
+   collections stay on the page, outside the rail's button groups. */
+.library-home .library-sections.sunday-action-group {
+  width: fit-content;
+  max-width: 100%;
+  align-self: flex-start;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: calc(var(--radius-sm) + var(--space-1));
+}
+.library-sections.sunday-action-group > button { flex: none; white-space: nowrap; }
+.library-local-files .lf-chips.sunday-action-group {
+  padding: 2px;
+  border-radius: 14px;
+}
+.library-local-files .lf-rail-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+}
+.library-local-files .lf-rail-options:not(:has(> button)) { display: none; }
+.library-local-files .lf-rail-heading > .sunday-action { color: var(--theme-main-text); opacity: 1; }
+.library-local-files .lf-search :is(input, .lf-clear) { color: var(--theme-main-text); }
+.library-local-files .lf-search input::placeholder {
+  color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
+}
+
+/* Swap the page's ink and surface, never the pixels of the icon.
+   Keep the existing focus outlines and segmented indicator motion. A file
+   row, checkbox, transfer selection or status is not a navigation choice. */
+:is(
+  .sunday-page-tabs, .library-surface .filter-tabs, .library-view-toggle,
+  .lf-chips, .lf-scope, .lf-view-switch,
+  .settings-root .model-catalog-view-toggle, .arrange-view .form-tabs
+) > button:enabled:is(.active, .is-active, [aria-selected="true"]):not([aria-disabled="true"], [inert] *) {
+  background: var(--theme-main-text);
+  color: var(--theme-raised-face, var(--theme-main-solid));
+  box-shadow: none;
+}
+.settings-root .sunday-segmented {
+  --sunday-signal: var(--theme-main-text);
+  --sunday-signal-ink: var(--theme-raised-face, var(--theme-main-solid));
+}
+/* A vertical list keeps its ink and weight. Only the row fill changes.
+   The narrow settings strip is horizontal; keep its segmented selection. */
+.library-local-files .lf-rail-options > button.lf-rail-item.active:enabled:not([aria-disabled="true"], [inert] *),
+.settings-root:not(.settings-surface--narrow) .settings-nav > button.active:enabled:not([aria-disabled="true"], [inert] *) {
+  background: color-mix(in srgb, var(--theme-main-text) 10%, transparent);
+  color: var(--theme-main-text);
+  box-shadow: none;
+}
+.settings-root.settings-surface--narrow .settings-nav > button.active:enabled:not([aria-disabled="true"], [inert] *) {
+  background: var(--theme-backdrop-text);
+  color: var(--theme-sidebar-raised-face, var(--theme-backdrop-solid));
+}
+
+
+/* In the library the host bar is the navigation row, not a second title. */
+.thread-header.library-header > .full-area-band-actions {
+  flex: 1;
+  min-width: 0;
+  margin-inline-start: 0;
+}
+.library-header .full-area-actions { flex: 0 1 auto; min-width: 0; overflow-x: auto; }
+:is(.library-nav, .lf-capsule, .lf-dock > .lf-search, .lf-dock > .lf-batchbar).sunday-action-group {
+  background: color-mix(in srgb, var(--theme-main-text) 6%, var(--theme-main-solid));
+  box-sizing: border-box;
+}
+
+/* Keep the opted-in browser search in the same flat family. Its older
+   container shadow is distinct from the chooser popover, which stays intact. */
+form.browser-home-search.sunday-action-group { box-shadow: none; }
+
+/* Keep each label within its actual hit target in the existing scroll strip.
+   Do not let the project filter squeeze a narrow search field down to an icon. */
+.settings-surface--narrow .settings-nav > button { flex: none; min-width: max-content; }
+@media (max-width: 600px) {
+  .library-home--mobile .materials-tools { flex-wrap: wrap; justify-content: flex-start; }
+  .library-home--mobile .materials-tools .materials-search { flex: 1 1 148px; }
+  .library-home--mobile .materials-tools :is(.materials-search, .ui-select-trigger, .materials-new, .icon-button) {
+    min-height: 44px;
+  }
+  .library-home--mobile .materials-tools .icon-button,
+  .library-home--mobile .materials-tools .library-view-toggle > button { min-width: 44px; }
+  .library-home--mobile .materials-tools .library-view-toggle { height: 50px; }
+}

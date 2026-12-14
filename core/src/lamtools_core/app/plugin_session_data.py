@@ -1,4 +1,4 @@
-"""user:“给我把 2 阶段做完，前端除外”+(公开真实附件、标题修订和最新会话投影，不复制持久权威或暴露原始元数据)。"""
+"""说明：(公开真实附件、标题修订和最新会话投影，不复制持久权威或暴露原始元数据)。"""
 from pathlib import Path
 
 from lamtools_core.attachment import AttachmentService
@@ -11,7 +11,7 @@ from .session_autotitle import is_default_title
 
 
 def _title_info(record):
-    # user:“审查当前代码，然后继续”+(历史标题也受公开读取限额约束；原完整标题保留在持久权威中)。
+    # 说明：(历史标题也受公开读取限额约束；原完整标题保留在持久权威中)。
     return {"title": record.title[:1024], "title_truncated": len(record.title) > 1024}
 
 
@@ -21,7 +21,7 @@ class PluginSessionDataService:
         self._store = sessions._context().host.session_store
 
     def _context(self):
-        # user:“复用原宿主权威”+(共享会话数据入口统一检查并规范原宿主错误，供读取前后和只读发布前复用)。
+        # 说明：(共享会话数据入口统一检查并规范原宿主错误，供读取前后和只读发布前复用)。
         try:
             context = self._sessions._context()
         except SessionError as error:

@@ -29,7 +29,9 @@ from pathlib import Path
 from .id_validation import validate_config_id
 from typing import Any
 
-from lamtools_core.config.root import core_config_dir, legacy_user_config_dir
+from lamtools_core.config.root import (
+    core_config_dir, file_signatures, legacy_user_config_dir, ordered_jsonc_files, writable_config_source,
+)
 from lamtools_core.llm.profiles import load_jsonc
 
 PROVIDERS_SUBDIR = "providers"
@@ -192,27 +194,10 @@ class ProviderStore:
         return dirs
 
     def _candidate_files(self, work_root: str | None) -> list[Path]:
-        seen: set[Path] = set()
-        results: list[Path] = []
-        for directory in self._candidate_dirs(work_root):
-            if not directory.is_dir():
-                continue
-            for path in sorted(directory.glob("*.jsonc")):
-                resolved = path.resolve()
-                if resolved not in seen and resolved.is_file():
-                    seen.add(resolved)
-                    results.append(resolved)
-        return results
+        return ordered_jsonc_files(self._candidate_dirs(work_root))
 
     def _signature(self, work_root: str | None) -> tuple[tuple[str, int, int], ...]:
-        entries: list[tuple[str, int, int]] = []
-        for path in self._candidate_files(work_root):
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            entries.append((str(path), stat.st_mtime_ns, stat.st_size))
-        return tuple(entries)
+        return file_signatures(self._candidate_files(work_root))
 
     # -- parse -----------------------------------------------------------
 
@@ -267,6 +252,9 @@ class ProviderStore:
     async def get(self, provider_ref: str, *, work_root: str | None = None) -> ProviderConfig | None:
         return await asyncio.to_thread(self.get_sync, provider_ref, work_root=work_root)
 
+    def get_by_id(self, record_id: str, *, work_root: str | None = None) -> ProviderConfig | None:
+        return self._load_map(work_root).get(str(record_id or "").strip())
+
     def get_sync(self, provider_ref: str, *, work_root: str | None = None) -> ProviderConfig | None:
         if not provider_ref:
             return None
@@ -313,6 +301,17 @@ class ProviderStore:
         return providers
 
     # -- write -----------------------------------------------------------
+
+    def deletion_target(
+        self, record: ProviderConfig, *, work_root: str | None, requested_scope: str = "",
+    ) -> tuple[Path, str]:
+        path, scope = writable_config_source(record.source_path, PROVIDERS_SUBDIR, work_root)
+        if requested_scope and requested_scope != scope:
+            raise ValueError("配置位于不同的作用域，未删除")
+        current = self._parse(path)
+        if current is None or current.id != record.id:
+            raise ValueError("配置记录已经变化，请刷新后重试")
+        return path, scope
 
     @staticmethod
     def write_path(provider_id: str, *, scope: str, work_root: str | None) -> Path:

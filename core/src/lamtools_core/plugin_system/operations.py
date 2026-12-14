@@ -1,6 +1,6 @@
 """RPC operations for the redesigned plugin system.
 
-user:“插件页能看到它”+先只暴露列表、启停和卸载，安装与能力装配在后续步骤接。
+说明：先只暴露列表、启停和卸载，安装与能力装配在后续步骤接。
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from .capabilities import CapabilityError, assemble_capabilities
 from .config_store import (
     ConfigError, read_config_snapshot, save_config_values,
 )
-from .host import PluginHost
+from .host import EASYNET_ID, PluginHost
 from .settings import read_config
 from .ui import assemble_ui
 
@@ -149,13 +149,14 @@ def _agent_payload(agent: Any) -> dict[str, Any]:
 
 def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHost) -> None:
     """Register the preview surface used by the plugin page."""
-    # user:“插件页再加上插件市场的界面”+(市场和已安装插件共用宿主操作目录)。
+    # 说明：(市场和已安装插件共用宿主操作目录)。
     from .market import register_market_operations
     register_market_operations(catalog, host)
 
     async def list_plugins(request: OperationRequest) -> OperationResult:
         del request
-        plugins = host.discover()
+        # 说明：(只在插件管理中列出可管理的插件)。
+        plugins = [plugin for plugin in host.discover() if plugin.name != EASYNET_ID]
         assembly = assemble_capabilities(plugins)
         return OperationResult(
             name="plugin.system.list",
@@ -204,6 +205,13 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
         manifests = host.runtime_manifests()
         assembly = assemble_ui(manifests)
         roots = {manifest.name: manifest.root for manifest in manifests}
+        # 说明：(HTML 页面只能通过宿主调用本插件已登记的操作)。
+        page_operations: dict[str, list[str]] = {}
+        if any(page.entry.suffix.lower() == ".html" for page in assembly.pages):
+            for name in catalog.registered():
+                owner = catalog.owner_of(name)
+                if owner.startswith("plugin:"):
+                    page_operations.setdefault(owner.removeprefix("plugin:"), []).append(name)
         return OperationResult(
             name="plugin.system.ui",
             payload={
@@ -216,11 +224,12 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
                     for asset in assembly.scripts
                 ],
                 "regions": [_region_payload(region, roots) for region in assembly.regions],
-                # user:“支持一下”+(只发布已启用插件的页面标识和受控资源地址)。
+                # 说明：(只发布已启用插件的页面标识和受控资源地址)。
                 "pages": [
                     {"plugin": page.plugin, "id": page.id, "title": page.title, "order": page.order, "navigation": page.navigation,
                      "version": next(manifest.version for manifest in manifests if manifest.name == page.plugin),
-                     "entry_url": _asset_url(page.plugin, roots.get(page.plugin), page.entry), "file_extensions": list(page.file_extensions)}
+                     "entry_url": _asset_url(page.plugin, roots.get(page.plugin), page.entry), "file_extensions": list(page.file_extensions),
+                     **({"operations": page_operations.get(page.plugin, [])} if page.entry.suffix.lower() == ".html" else {})}
                     for page in assembly.pages
                 ],
                 "windows": [
@@ -234,7 +243,7 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
                     }
                     for window in assembly.windows
                 ],
-                # user:“注册到模式切换，类似 study 和 workflow”+模式描述和旧
+                # 说明：模式描述和旧
                 # 插件同形，前端沿用同一张加载表，后端只负责声明。
                 "modes": [
                     {
@@ -319,9 +328,9 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
             return OperationResult(
                 name=request.name, status="error", payload={"error": exc.message}
             )
-        # user:“内置插件配置走共享数据目录”+打包态 bundled 目录只读，
+        # 说明：打包态 bundled 目录只读，
         # 值落在 {data_dir}/plugins/<name>.jsonc（与核心读取方同一处）。
-        # user:“宿主能力补齐和接口完善与文档更新”+(管理入口和插件读取同一快照/路径/修订，不把 JSONC 或坏文件当作空配置)。
+        # 说明：(管理入口和插件读取同一快照/路径/修订，不把 JSONC 或坏文件当作空配置)。
         try:
             snapshot = read_config_snapshot(manifest, data_dir=Path(host.state.path).parent)
         except ConfigError as error:
@@ -337,14 +346,14 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
                 "revision": snapshot.revision,
                 "validation_level": snapshot.validation.level,
                 "validation_problems": list(snapshot.validation.problems),
-                # user:“缺一个方式告诉模型配置在哪”+路径随读取一起返回，
+                # 说明：路径随读取一起返回，
                 # agent 不必再猜副本位置。
                 "path": str(config_file),
                 "schema": snapshot.schema,
                 "has_schema": spec.schema is not None,
-                # user:“每一个插件都应该有配置面板”+自定义面板按插件自己的脚本
+                # 说明：自定义面板按插件自己的脚本
                 # 挂载，没有脚本时前端用默认表单；两种情况身份信息都由宿主补。
-                # user:“该重建就重建”+(后端失败时仍能用默认表单修复配置)。
+                # 说明：(后端失败时仍能用默认表单修复配置)。
                 "panel_url": _asset_url(name, manifest.root, spec.panel) if host.available(name) else None,
                 "has_panel": spec.panel is not None and host.available(name),
             },
@@ -389,7 +398,7 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
             return OperationResult(
                 name=request.name, status="error", payload={"error": "name is required"}
             )
-        # user:“插件可以有自己的后端”+开关插件时同步启停后端，工具面和
+        # 说明：开关插件时同步启停后端，工具面和
         # 后台任务一起回来或一起消失。
         changed, backend_error = await apply_plugin_enablement(host, name, enabled)
         if not changed:
@@ -400,7 +409,7 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
             )
         payload_out: dict[str, Any] = {"name": name, "enabled": enabled}
         payload_out["available"] = host.available(name)
-        # user:“该重建就重建”+(模块覆盖和界面脚本的开关需要提示重启边界)。
+        # 说明：(模块覆盖和界面脚本的开关需要提示重启边界)。
         manifest = host.get(name)
         payload_out["restart_required"] = bool(manifest and (manifest.raw.get("overrides") or manifest.raw.get("ui")))
         if backend_error:
@@ -432,7 +441,7 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
     async def reload_plugin(request: OperationRequest) -> OperationResult:
         """Stop, unload and reload one plugin's code without restarting Core.
 
-        user:“该做就做”+(改插件代码后显式重载；模块缓存、后端实例和操作
+        说明：(改插件代码后显式重载；模块缓存、后端实例和操作
         目录一起换代，不要求用户重启整个应用)。
         """
         name = str(request.payload.get("name") or "").strip()
@@ -447,7 +456,7 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
         if manager is None:
             return OperationResult(name=request.name, status="error", payload={"error": "plugin supervisor is not available"})
 
-        # user:“该修修 如果是架构问题就重构”+(RPC 只负责结果转换，重载统一交给生命周期管理)。
+        # 说明：(RPC 只负责结果转换，重载统一交给生命周期管理)。
         from .management import reload
         try:
             return OperationResult(name=request.name, payload=await reload(host, name))
@@ -470,7 +479,7 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
     catalog.register("plugin.system.uninstall", uninstall_plugin, owner=OWNER)
 
     async def behavior_table(request: OperationRequest) -> OperationResult:
-        # user:“行为表插件页可查”+条目要么是可替换模块，要么是内核。
+        # 说明：条目要么是可替换模块，要么是内核。
         payload_in = request.payload if isinstance(request.payload, dict) else {}
         from .behavior_table import build_behavior_table, query_behavior_table
         from .import_map import frontend_dir
@@ -488,7 +497,7 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
         )
 
     catalog.register("plugin.system.behavior", behavior_table, owner=OWNER)
-    # user:“插件自己也提供操作”+v2 插件在 operations.jsonc 里声明的 RPC 面
+    # 说明：v2 插件在 operations.jsonc 里声明的 RPC 面
     # 在启动时挂进来，禁用插件后这些操作自动不可用。
     from .operation_bridge import register_plugin_operations
 

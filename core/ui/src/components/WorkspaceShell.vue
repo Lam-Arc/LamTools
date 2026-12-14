@@ -6,6 +6,9 @@
       shellClass,
       composerShellClass,
       {
+        'workspace-shell--compact-chrome': compactChrome,
+        'workspace-shell--single-column': desktopSingleColumn,
+        'workspace-shell--no-app-rail': props.hideAppRail,
         'workspace-shell--empty-session': emptySession,
         'workspace-shell--full-bleed': mainContentFullBleed,
         'workspace-shell--workflow': workflowMode,
@@ -16,7 +19,7 @@
     ]"
     :data-workflow-composer-state="workflowMode ? composerActionMode : undefined"
     :data-workflow-composer-has-value="workflowMode ? String(workflowComposerHasValue) : undefined"
-    :style="{ ...shellStyle, ...composerLayoutStyle }"
+    :style="{ ...shellStyle, ...composerLayoutStyle, '--workspace-root-actions-inset': rootActionsInset }"
     @pointerdown="onSwipePointerDown"
     @pointermove="onSwipePointerMove"
     @pointerup="onSwipePointerUp"
@@ -32,17 +35,18 @@
     <CoreToastHost />
 
     <button
-      v-if="isNarrowViewport && (leftOpen || rightOpen)"
-      class="mobile-drawer-backdrop"
+      v-if="desktopLeftDrawerOverlayShown || (isNarrowViewport && ((leftDrawerAvailable && leftOpen) || rightOpen))"
+      :class="desktopLeftDrawerOverlayShown ? 'desktop-sidebar-backdrop' : 'mobile-drawer-backdrop'"
+      :data-desktop-sidebar-backdrop="desktopLeftDrawerOverlayShown ? '' : undefined"
       type="button"
       :aria-label="t('关闭面板')"
-      @click="closeDrawers"
+      @click="desktopLeftDrawerOverlayShown ? closeLeftDrawer() : closeDrawers()"
     ></button>
 
     <!-- Phones have no hover edge: one visible control opens the drawer, and it leaves
          as soon as the drawer is open. -->
     <button
-      v-if="showDrawerToggle && isNarrowViewport && !leftOpen"
+      v-if="showDrawerToggle && isNarrowViewport && leftDrawerAvailable && !leftOpen"
       class="mobile-drawer-toggle"
       type="button"
       data-mobile-drawer-toggle
@@ -53,18 +57,65 @@
       <PanelLeft :size="18" :stroke-width="1.8" aria-hidden="true" />
     </button>
 
-    <!-- Edge hover triggers -->
+    <!-- 说明：
+         (左栏常驻：容器占住 --rail-width 这一列，内部只放应用导航；
+          项目侧栏仍由按钮控制，唤出热区挪到左栏右缘)。 -->
     <div
-      class="edge edge-left"
+      v-if="!props.hideAppRail"
+      class="workspace-left-rail"
+      data-app-rail-shell
       :inert="rightDrawerModal || undefined"
-      role="button"
-      tabindex="0"
-      :aria-label="t('打开左侧会话栏')"
-      @mouseenter="!leftPinned && !collapseLeftSidebar && openLeftDrawer()"
-      @focus="!leftPinned && !collapseLeftSidebar && openLeftDrawer()"
-      @keydown.enter.prevent="!collapseLeftSidebar && openLeftDrawer()"
-      @keydown.space.prevent="!collapseLeftSidebar && openLeftDrawer()"
+      @mouseleave="onLeftSurfaceLeave"
+    >
+      <div
+        class="edge edge-left"
+        role="button"
+        tabindex="0"
+        :aria-label="t(compactChrome ? '主导航' : '打开左侧栏')"
+        @mouseenter="!compactChrome && !leftPinned && !collapseLeftSidebar && openLeftDrawer()"
+        @focus="!compactChrome && !leftPinned && !collapseLeftSidebar && openLeftDrawer()"
+        @keydown.enter.prevent="!compactChrome && !collapseLeftSidebar && openLeftDrawer()"
+        @keydown.space.prevent="!compactChrome && !collapseLeftSidebar && openLeftDrawer()"
+      ></div>
+      <div class="workspace-left-rail-content">
+        <slot name="app-rail" />
+        <PluginSystemContributions v-if="props.pluginRpc" :request-rpc="props.pluginRpc" region="appRail" />
+      </div>
+    </div>
+    <!-- 说明：(项目侧栏的唤出入口挪到左栏右缘的窄热区：
+         指针贴上去就展开，和旧版“贴左边缘展开”的手感一致)。 -->
+    <div
+      v-if="!props.hideAppRail && compactChrome && !collapseLeftSidebar && !leftDrawerShown && !desktopLeftOverlay"
+      class="workspace-rail-seam"
+      data-app-rail-seam
+      aria-hidden="true"
+      @mouseenter="openLeftDrawer"
     ></div>
+    <div
+      v-if="$slots['root-entry'] || $slots['root-utilities']"
+      ref="rootAnchor"
+      class="core-root-bento-anchor"
+      data-ws2-root-anchor
+    >
+      <!-- 说明：(左上角同一按钮明确显示打开和收起状态)。 -->
+      <button
+        v-if="compactChrome && !collapseLeftSidebar && (desktopLeftOverlay || !requireLeftSidebar)"
+        ref="projectSidebarToggle"
+        class="btn btn--ghost project-sidebar-toggle"
+        type="button"
+        data-project-sidebar-toggle
+        :aria-controls="leftDrawerId"
+        :aria-expanded="leftDrawerShown"
+        :aria-label="projectSidebarToggleLabel"
+        :title="projectSidebarToggleLabel"
+        @click="toggleLeftDrawer"
+      >
+        <PanelLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
+      </button>
+      <!-- 说明：(优先放左下角，侧栏不可见时才回到可触及的入口)。 -->
+      <slot v-if="!leftDrawerShown && !desktopSingleColumn" name="root-utilities" />
+      <slot v-if="!desktopSingleColumn" name="root-entry" />
+    </div>
     <div
       v-if="showRightPanel"
       class="edge edge-right"
@@ -77,15 +128,14 @@
       @keydown.space.prevent="openRightDrawer"
     ></div>
 
-    <!-- ===== App Rail（最左竖栏：整界面导航，常驻） ===== -->
-    <slot name="app-rail" />
-    <PluginSystemContributions v-if="props.pluginRpc" :request-rpc="props.pluginRpc" region="appRail" />
-
     <!-- ===== Left Drawer ===== -->
+    <!-- 说明：(手机端会话列表/项目切换/项目管理/插件/远程都已由
+         L1、环境项目面板和设置承载；这里只给桌面渲染，手机不再生成抽屉 DOM)。 -->
     <LeftSidebarShell
+      v-if="props.platform !== 'mobile'"
       :id="leftDrawerId"
-      :open="leftOpen && !collapseLeftSidebar"
-      :pinned="leftPinned"
+      :open="leftDrawerShown"
+      :pinned="leftPinned && !desktopLeftOverlay"
       :title="sidebarTitle"
       :show-sidebar-header="showSidebarHeader"
       :show-default-header-action="showSidebarHeaderAction"
@@ -94,7 +144,7 @@
       :show-settings-action="showSidebarSettingsAction"
       @close="closeDrawers"
       @toggle-pinned="onSidebarTogglePinned"
-      @mouseleave="onLeftDrawerLeave"
+      @mouseleave="onLeftSurfaceLeave"
       @new-session="$emit('new-session')"
       @settings="$emit('settings')"
       @plugins="$emit('plugins')"
@@ -104,6 +154,10 @@
         <slot name="sidebar-header-action" />
       </template>
       <template v-if="$slots.primary" #primary>
+        <!-- 说明：(复用模式切换菜单，设备入口沿用抽屉页脚。) -->
+        <div v-if="desktopSingleColumn && $slots['root-entry']" class="drawer-mode">
+          <slot name="root-entry" />
+        </div>
         <slot name="primary" />
       </template>
       <template #sidebar-body>
@@ -116,12 +170,22 @@
         />
       </template>
       <template #sidebar-footer>
+        <slot v-if="leftDrawerShown" name="root-utilities" />
         <slot v-if="$slots['sidebar-footer']" name="sidebar-footer" />
         <LeftPluginDock v-if="props.pluginRpc" :request-rpc="props.pluginRpc" />
       </template>
     </LeftSidebarShell>
 
-    <!-- user:“让左侧栏和主内容区中间的边界可以被拖动”+(会话栏与聊天卡之间那条缝
+    <!-- 说明：
+         (这一层只是把那条 3px 的缝填成两侧同色：它不吃指针、不参与布局，
+          上下两端贴着标题栏与底边，于是整条缝消失；选中行的高亮再由 .session-fusion 跨过去)。 -->
+    <div class="session-seam" data-session-seam aria-hidden="true"></div>
+    <!-- 说明：
+         (连接处必须画在聊天卡之上，所以这一层在壳上：几何由会话栏量出来写进变量，这里只负责画。
+          装饰可被主题关掉/换掉：见 --session-fusion-plate-display 等令牌)。 -->
+    <div class="session-fusion" data-session-fusion-plate aria-hidden="true"></div>
+
+    <!-- 说明：(会话栏与聊天卡之间那条缝
          就是宽度把手：拖动改宽度、双击回默认档，键盘左右键逐档微调)。 -->
     <div
       v-if="sidebarResizable"
@@ -131,7 +195,7 @@
       aria-orientation="vertical"
       :aria-label="t('拖动调整左侧栏宽度')"
       :aria-valuemin="LEFT_DRAWER_WIDTH_MIN"
-      :aria-valuemax="LEFT_DRAWER_WIDTH_MAX"
+      :aria-valuemax="maxLeftWidth"
       :aria-valuenow="sidebarResizeValue"
       tabindex="0"
       @pointerdown="startSidebarResize"
@@ -146,7 +210,7 @@
         'workspace-main--no-composer': hideComposer,
         'workspace-main--no-header': hideMainHeader,
       }"
-      :inert="rightDrawerModal || undefined"
+      :inert="rightDrawerModal || desktopLeftDrawerOverlayShown || undefined"
     >
       <div class="workspace-runtime-overlay">
         <slot name="runtime-overlay" />
@@ -157,7 +221,7 @@
         :request-rpc="props.pluginRpc"
         region="titlebar"
       />
-      <!-- user:“replace 换主区”+有接管者时默认内容让位（保持挂载，隐藏即可）。 -->
+      <!-- 说明：有接管者时默认内容让位（保持挂载，隐藏即可）。 -->
       <div v-show="!isRegionReplaced('main')" class="workspace-main-default">
         <slot name="main-content">
         <section class="thread">
@@ -171,6 +235,12 @@
         region="main"
       />
     </main>
+
+    <!-- 说明：(标签页抽屉放在主区之外，绘制和命中均在工作区浮窗上方)。 -->
+    <div v-if="$slots['workspace-overlays']" class="workspace-chrome-overlays">
+      <slot name="workspace-overlays" />
+    </div>
+    <slot name="window-controls" :single-column="desktopSingleColumn" />
 
     <!-- ===== Floating Composer ===== -->
     <ComposerBar
@@ -187,8 +257,8 @@
       :data-workflow-composer="workflowMode ? 'true' : undefined"
       :data-workflow-composer-state="workflowMode ? composerActionMode : undefined"
       :data-workflow-composer-has-value="workflowMode ? String(workflowComposerHasValue) : undefined"
-      :inert="rightDrawerModal || undefined"
-      variant="floating"
+      :inert="rightDrawerModal || desktopLeftDrawerOverlayShown || undefined"
+      :variant="composerCompact ? 'compact' : 'floating'"
       :placeholder="defaultUiText(composerPlaceholder, '输入内容...')"
       :disabled="composerDisabled"
       :action-mode="composerActionMode"
@@ -210,6 +280,9 @@
       </template>
       <template #status>
         <slot v-if="!workflowMode" name="composer-status" />
+      </template>
+      <template #attachments>
+        <slot v-if="!workflowMode" name="composer-attachments" />
       </template>
       <template #textarea>
         <slot name="composer-textarea">
@@ -298,6 +371,8 @@ import { t } from '@/i18n/index.ts'
  */
 import { gsap } from 'gsap'
 import { computed, nextTick, onMounted, onUnmounted, ref, toRef, useId, watch } from 'vue'
+import { MOTION, shouldSkipMotion } from '@/motion/presets'
+import type { WorkspaceLayout } from '@/workspace'
 import { PanelLeft } from 'lucide-vue-next'
 import { useComposerLayout } from '@/composables/useComposerLayout.ts'
 import {
@@ -306,14 +381,18 @@ import {
   LEFT_DRAWER_WIDTH_STEP,
   useShellLayout,
 } from '@/composables/useShellLayout.ts'
+import { useOverlayGuard } from '@/split/browserOverlays'
 import type { ThemeData } from '@/composables/useShellLayout.ts'
 import ComposerBar from '@/components/ComposerBar.vue'
 import CoreSendStopButton from '@/components/CoreSendStopButton.vue'
 import CoreToastHost from '@/components/CoreToastHost.vue'
 import LeftSidebarShell from '@/components/LeftSidebarShell.vue'
+import { useComposerColumn } from '@/composables/useComposerColumn'
 
 const props = withDefaults(
   defineProps<{
+    compactChrome?: boolean
+    requireLeftSidebar?: boolean
     productName: string
     pluginRpc?: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
     sidebarTitle?: string
@@ -322,6 +401,10 @@ const props = withDefaults(
     showSidebarSearchAction?: boolean
     showSidebarPluginsAction?: boolean
     showSidebarSettingsAction?: boolean
+    /** Runtime platform（desktop / mobile）：窄窗的移动端语义只对 mobile 生效。 */
+    platform?: string
+    /** 输入栏是否收起成单行胶囊（由宿主按“没字、没附件、没在跑、没聚焦”决定）。 */
+    composerCompact?: boolean
     storageKey?: string
     density?: 'compact' | 'standard' | 'loose'
     contentWidth?: number
@@ -366,6 +449,8 @@ const props = withDefaults(
      * 先离开抽屉本体，此时不能按“离开竖栏”收起它。
      */
     rightPanelHold?: boolean
+    /** 说明：(撤掉应用窄列，项目抽屉继续独立显示)。 */
+    hideAppRail?: boolean
   }>(),
   {
     storageKey: 'lamtools.ui',
@@ -432,11 +517,14 @@ const rightDrawerId = `${drawerId}-right-drawer`
 
 const {
   leftOpen,
+  leftDrawerShown,
   rightOpen,
   leftPinned,
   rightPinned,
   rightRetracting,
   isNarrowViewport,
+  desktopLeftOverlay,
+  desktopSingleColumn,
   shellClass,
   shellStyle,
   rightDrawerModal,
@@ -449,13 +537,18 @@ const {
   onLeftDrawerLeave,
   onRightDrawerLeave: closeRightDrawer,
   openLeftDrawer,
+  toggleLeftDrawer,
   openRightDrawer,
   closeDrawers,
   setSidebarCollapsed,
-  leftWidth,
+  effectiveLeftWidth,
+  maxLeftWidth,
   setLeftWidth,
   resetLeftWidth,
 } = useShellLayout({
+  platform: props.platform,
+  compactChrome: props.compactChrome,
+  requiresLeftDrawer: () => Boolean(props.requireLeftSidebar),
   storageKey: props.storageKey,
   density: props.density,
   contentWidth: props.contentWidth,
@@ -463,11 +556,39 @@ const {
   showRightPanel: props.showRightPanel,
 })
 
+const projectSidebarToggle = ref<HTMLButtonElement | null>(null)
+const desktopLeftDrawerOverlayShown = computed(() => desktopLeftOverlay.value && leftDrawerShown.value)
+// 说明：(网页原生窗口不能盖住抽屉，关闭或离开窄屏立即释放。)
+const glassGuard = useOverlayGuard()
+watch(() => desktopSingleColumn.value && desktopLeftDrawerOverlayShown.value, shown => {
+  if (shown) glassGuard.open('narrow-sidebar')
+  else glassGuard.close()
+}, { immediate: true })
+const projectSidebarToggleLabel = computed(() => props.requireLeftSidebar
+  ? t(leftDrawerShown.value ? '关闭面板' : '打开左侧栏')
+  : t(leftDrawerShown.value ? '收起项目侧栏' : '打开项目侧栏'))
+watch(desktopLeftDrawerOverlayShown, (shown) => {
+  if (shown || !desktopLeftOverlay.value) return
+  const focused = document.activeElement
+  if (focused?.closest('.drawer-left, [data-desktop-sidebar-backdrop]')) {
+    void nextTick(() => projectSidebarToggle.value?.focus())
+  }
+})
+// 说明：(手机不再有会话侧栏：抽屉 DOM、左上角抽屉键、遮罩与左滑手势
+// 一起收口；会话列表由 L1 列表页承载，桌面端保持原样)。
+const leftDrawerAvailable = computed(() => props.platform !== 'mobile')
+
 watch(
   () => props.collapseLeftSidebar,
   (collapsed) => setSidebarCollapsed(Boolean(collapsed)),
   { immediate: true },
 )
+
+function onLeftSurfaceLeave(event: MouseEvent): void {
+  const next = event.relatedTarget
+  if (next instanceof Element && next.closest('.workspace-left-rail, .drawer-left')) return
+  onLeftDrawerLeave()
+}
 
 const rightDrawerRef = ref<HTMLElement | null>(null)
 
@@ -491,16 +612,76 @@ watch(
 )
 
 const shellElement = ref<HTMLElement | null>(null)
+const rootAnchor = ref<HTMLElement | null>(null)
+const rootActionsInset = ref<string>()
+watch(rootAnchor, (anchor, _old, cleanup) => {
+  if (!anchor) { rootActionsInset.value = undefined; return }
+  const measure = () => { rootActionsInset.value = `${Math.ceil(anchor.getBoundingClientRect().right)}px` }
+  measure()
+  if (typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(measure)
+  observer.observe(anchor)
+  cleanup(() => observer.disconnect())
+}, { flush: 'post' })
 
-/* user:“让左侧栏和主内容区中间的边界可以被拖动”+
+let layoutMotionId = 0
+let layoutAnimations: Animation[] = []
+// 只移动 Agent 主区与输入框，保留布局提交和原生网页原逻辑。
+async function switchWorkspaceLayout(from: WorkspaceLayout, to: WorkspaceLayout, apply: () => void) {
+  if (desktopSingleColumn.value && leftDrawerShown.value) closeLeftDrawer()
+  const id = ++layoutMotionId
+  layoutAnimations.forEach(animation => animation.cancel())
+  layoutAnimations = []
+  const root = shellElement.value
+  if (!root || from === to || shouldSkipMotion() || typeof root.animate !== 'function') { apply(); return }
+
+  const leaving = from === 'agent'
+  if (!leaving) {
+    apply()
+    await nextTick()
+    if (id !== layoutMotionId) return
+  }
+  const preset = MOTION.workspace
+  const play = (selector: string, displacement: (element: HTMLElement) => string) => {
+    const element = root.querySelector<HTMLElement>(selector)
+    if (!element || !element.getClientRects().length || getComputedStyle(element).visibility === 'hidden') return
+    const rest = { translate: '0 0', opacity: 1 }
+    const offset = { translate: displacement(element), opacity: 0 }
+    layoutAnimations.push(element.animate(leaving ? [rest, offset] : [offset, rest], {
+      duration: leaving ? preset.exitMs : preset.enterMs,
+      easing: leaving ? preset.exitEase : preset.enterEase,
+      fill: 'both',
+    }))
+  }
+  play('.workspace-main', () => `0 ${preset.mainTravel}px`)
+  play('.floating-composer', () => `0 ${preset.mainTravel}px`)
+  // 说明：(侧栏由 .open 的真实切换驱动，不在布局动画结束时闪回)。
+  await Promise.allSettled(layoutAnimations.map(animation => animation.finished))
+  if (id !== layoutMotionId) return
+  if (leaving) { apply(); await nextTick() }
+  if (id !== layoutMotionId) return
+  layoutAnimations.forEach(animation => animation.cancel())
+  layoutAnimations = []
+}
+onUnmounted(() => {
+  layoutMotionId++
+  layoutAnimations.forEach(animation => animation.cancel())
+})
+// 说明：
+// (把主区的实测矩形写成 --composer-measured-left/width，CSS 优先读它们；分屏/主内容=浏览器/聚焦全屏都覆盖)。
+useComposerColumn(shellElement)
+
+/* 说明：
    (分界线把手贴在会话栏右缘：拖动改宽度，松手落盘，双击回默认档。
     拖拽期间在 body 上挂类，越过聊天区也不会把别人的文字选中)。 */
 const SIDEBAR_RESIZE_BODY_CLASS = 'sidebar-is-resizing'
 // 只给固定住的会话栏拖宽度：未固定时它是悬停浮出的，指针一离开就收回，拖不稳。
 const sidebarResizable = computed(
-  () => leftOpen.value && leftPinned.value && !props.collapseLeftSidebar && !isNarrowViewport.value,
+  () => leftOpen.value && leftPinned.value && !props.collapseLeftSidebar
+    && !isNarrowViewport.value && !desktopLeftOverlay.value,
 )
-const sidebarResizeValue = computed(() => leftWidth.value ?? undefined)
+// 说明：(侧栏拖动与无障碍数值使用当前显示宽度)。
+const sidebarResizeValue = computed(() => effectiveLeftWidth.value ?? undefined)
 
 type SidebarResizeState = { pointerId: number; startX: number; startWidth: number }
 let sidebarResize: SidebarResizeState | null = null
@@ -508,15 +689,13 @@ let sidebarResize: SidebarResizeState | null = null
 function currentSidebarWidth(): number {
   const drawer = shellElement.value?.querySelector<HTMLElement>('.drawer-left')
   // 首帧或测试环境量不到布局时，回落到已保存的宽度，拖动仍从同一个数开始。
-  return Math.round(drawer?.getBoundingClientRect().width || leftWidth.value || 0)
+  return Math.round(drawer?.getBoundingClientRect().width || effectiveLeftWidth.value || 0)
 }
 
 function startSidebarResize(event: PointerEvent): void {
   if (event.button !== 0) return
   const startWidth = currentSidebarWidth()
   if (startWidth <= 0) return
-  // 先把当前宽度定成用户值：拖动途中窗口跨断点换档，不能把宽度拽回去。
-  setLeftWidth(startWidth)
   sidebarResize = { pointerId: event.pointerId, startX: event.clientX, startWidth }
   document.body.classList.add(SIDEBAR_RESIZE_BODY_CLASS)
   window.addEventListener('pointermove', onSidebarResizeMove)
@@ -785,7 +964,7 @@ function onSwipePointerUp(event: PointerEvent): void {
     Math.abs(deltaX) < Math.abs(deltaY) * SWIPE_AXIS_RATIO
   ) return
 
-  if (deltaX > 0) openLeftDrawer()
+  if (deltaX > 0 && leftDrawerAvailable.value) openLeftDrawer()
   if (deltaX < 0 && props.showRightPanel) openRightDrawer()
 }
 
@@ -797,7 +976,7 @@ function onSwipePointerCancel(): void {
   }
 }
 
-// user:“点远程连接后看起来没反应”+(底部图标排开的是整版界面，手机上抽屉还盖在上面；
+// 说明：(底部图标排开的是整版界面，手机上抽屉还盖在上面；
 // 打开视图时把抽屉收起来，用户才看得到结果)。
 function closeLeftDrawer(): void {
   leftOpen.value = false
@@ -825,10 +1004,13 @@ watch(() => props.contentWidth, (val) => {
 })
 
 defineExpose({
+  desktopSingleColumn,
+  switchWorkspaceLayout,
   leftPinned,
   closeLeftDrawer,
   rightPinned,
   openLeftDrawer,
+  toggleLeftDrawer,
   toggleLeftPinned,
   toggleRightPinned,
   resetComposerLayout: composerLayout.resetForSession,

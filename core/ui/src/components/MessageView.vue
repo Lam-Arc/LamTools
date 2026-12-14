@@ -18,11 +18,19 @@
       <!-- User message -->
       <div v-else-if="msg.role === 'user'" class="user-row" data-role="user">
         <div class="user-stack" :class="{ 'user-stack--editing': editingMessageId === msg.id }">
-          <div v-if="editingMessageId === msg.id" class="user-bubble user-bubble--editing">
+          <CoreMessageSurface
+            v-if="editingMessageId === msg.id"
+            class="user-bubble user-bubble--editing message-bubble message-bubble--user"
+            :shape="bubbleShape"
+            :fill="userBubbleFill"
+            :glass="false"
+            tone="user"
+          >
             <AutoTextarea
               ref="editInputRef"
               v-model="editDraft"
               class="user-edit-input"
+              :readonly="editSubmitting"
               :min-rows="2"
               :max-rows="6"
               :aria-label="t('编辑消息')"
@@ -35,20 +43,30 @@
                 type="button"
                 class="user-edit-button user-edit-button--primary"
                 data-user-edit-confirm
+                :disabled="editSubmitting"
                 @click="confirmEditMessage(msg)"
               >{{ t("发送") }}</button>
               <button
                 type="button"
                 class="user-edit-button"
                 data-user-edit-cancel
+                :disabled="editSubmitting"
                 @click="cancelEditMessage"
               >{{ t("取消") }}</button>
             </div>
-          </div>
+          </CoreMessageSurface>
           <template v-else>
-            <div class="user-bubble" :class="{ 'user-bubble--folded': isUserBubbleFolded(msg) }" data-context-selection-scope>
-              <!-- user:“更适配新的UI”+(辅助对话的引用在原文栏展示，气泡保留真实语义文本供后续选文定位)。 -->
-              <!-- user:“令用户气泡过长时自动折叠”+(超长消息默认只留 6 行并向下渐隐，
+            <CoreMessageSurface
+              class="user-bubble message-bubble message-bubble--user"
+              :class="{ 'user-bubble--folded': isUserBubbleFolded(msg) }"
+              :shape="bubbleShape"
+              :glass="bubbleGlass"
+              :fill="userBubbleFill"
+              tone="user"
+              data-context-selection-scope
+            >
+              <!-- 说明：(辅助对话的引用在原文栏展示，气泡保留真实语义文本供后续选文定位)。 -->
+              <!-- 说明：(超长消息默认只留 6 行并向下渐隐，
                    右下角按钮展开/收起；折叠只是展示层，选区与复制仍拿到完整原文)。 -->
               <div class="user-bubble-text">
                 <UserReferenceText :text="msg.content" :folded-prefix="typeof msg.metadata?.auxiliary_reference_prefix === 'string' ? msg.metadata.auxiliary_reference_prefix : undefined" />
@@ -61,7 +79,7 @@
                 :aria-expanded="isUserBubbleFolded(msg) ? 'false' : 'true'"
                 @click="toggleUserBubbleFold(msg)"
               >{{ isUserBubbleFolded(msg) ? t("展开") : t("收起") }}</button>
-            </div>
+            </CoreMessageSurface>
           </template>
           <ReferenceItems
             compact
@@ -156,7 +174,7 @@
               <img v-if="assistantAvatarSrc" :src="assistantAvatarSrc" alt="" />
               <span v-else class="assistant-avatar__initial">{{ assistantInitial }}</span>
             </span>
-            <!-- user:“支持自定义 Assistant 显示名称和头像”+(名称/头像来自显示偏好，空值回落默认) -->
+            <!-- 说明：(名称/头像来自显示偏好，空值回落默认) -->
             <span class="assistant-label">{{ assistantDisplayName }}</span>
             <span
               v-if="assistantTimestamp"
@@ -172,21 +190,22 @@
               v-if="isLiveMessage(msg) && !isInitialWaitingMessage(msg) && isCompactionOnlyMessage(msg)"
               class="assistant-live-state"
             >
-              <span class="stream-spinner" />
+              <SundayStatusMark kind="loading" :size="15" />
               {{ liveStatusText(msg) }}
             </span>
+            <!-- 说明：(过程摘要同步暴露实际展开状态)。 -->
             <button
               v-if="(isLiveMessage(msg) || processSummary(msg).count > 0) && !isCompactionOnlyMessage(msg)"
               type="button"
               class="process-summary"
+              :aria-expanded="isProcessExpanded(msg)"
               @click="emit('toggle-process', msg.id)"
             >
+              <SundayStatusMark class="process-summary-icon" :kind="processBarStatus(msg)" :size="15" />
               <span v-if="isLiveMessage(msg) && !isInitialWaitingMessage(msg)" class="process-summary-state">
-                <span class="stream-spinner" />
                 <span>{{ liveStatusText(msg) }}</span>
               </span>
               <span v-if="isLiveMessage(msg) && liveDetailText(msg)" class="process-summary-detail">{{ liveDetailText(msg) }}</span>
-              <span class="process-summary-icon" :class="processBarStatus(msg)" />
               <span v-if="!isLiveMessage(msg)" class="process-summary-text">{{ processSummary(msg).text }}</span>
             </button>
           </div>
@@ -206,20 +225,30 @@
           </div>
 
           <div v-if="mobileRuntimeWarnings.length" class="mobile-runtime-warning" role="status">
-            <span class="mobile-runtime-warning__label">{{ t("扩展提示") }}</span>
+            <span class="mobile-runtime-warning__label"><SundayStatusMark kind="notice" :size="16" /> {{ t("扩展提示") }}</span>
             <span v-for="warning in mobileRuntimeWarnings" :key="warning">{{ warning }}</span>
           </div>
 
           <div v-if="terminalErrorText(msg)" class="assistant-terminal-error" role="alert">
-            <span class="assistant-terminal-error__label">{{ t("运行失败") }}</span>
+            <span class="assistant-terminal-error__label"><SundayStatusMark kind="error" :size="16" /> {{ t("运行失败") }}</span>
             <span>{{ terminalErrorText(msg) }}</span>
           </div>
 
-          <div v-if="isInitialWaitingMessage(msg)" class="initial-waiting-indicator" :aria-label="t('请求中')">
-            <span v-if="shouldShowShallowThinkingPending(msg)" class="shallow-thinking-pending" role="status" aria-live="polite">
+          <!-- 说明：(同一个等待位按阶段换动画：三段小格前移=正在
+               整理并发出；单点慢呼吸+光环=已送达，等模型开口)。 -->
+          <div
+            v-if="isInitialWaitingMessage(msg)"
+            class="initial-waiting-indicator"
+            :data-phase="modelRequestPhase(msg)"
+            :aria-label="modelRequestPhaseLabel(msg)"
+          >
+            <span v-if="shouldShowShallowThinkingPending(msg)" class="shallow-thinking-pending" :data-phase="modelRequestPhase(msg)" role="status" aria-live="polite">
               shallow thinking<span class="shallow-thinking-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
             </span>
-            <span v-else class="stream-spinner" />
+            <span v-else class="request-phase" :data-phase="modelRequestPhase(msg)" aria-hidden="true">
+              <span class="request-phase__send"><span></span><span></span><span></span></span>
+              <span class="request-phase__wait"><span></span></span>
+            </span>
           </div>
 
           <!-- One process renderer for both live and completed messages. The
@@ -230,7 +259,7 @@
               class="process-step process-step--reasoning shallow-thinking-pending-row"
             >
               <div class="reasoning-body reasoning-body--pending">
-                <span class="shallow-thinking-pending" role="status" aria-live="polite">
+                <span class="shallow-thinking-pending" :data-phase="modelRequestPhase(msg)" role="status" aria-live="polite">
                   shallow thinking<span class="shallow-thinking-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
                 </span>
               </div>
@@ -260,12 +289,15 @@
                       :aria-label="group.summary"
                       @click="toggleGroupExpand(processGroupId(group))"
                     >
-                      <component
-                        :is="processIcon(processGroupCurrentPart(group))"
+                      <ProcessIcon
                         class="process-card-state-icon"
                         :class="processIconStateClass(processGroupCurrentPart(group))"
-                        :size="15"
-                        :stroke-width="1.8"
+                        :part-type="processGroupCurrentPart(group).partType"
+                        :tool-name="processGroupCurrentPart(group).toolName"
+                        :label="processGroupCurrentPart(group).label"
+                        :args="processGroupCurrentPart(group).toolArgs"
+                        :result="processGroupCurrentPart(group).toolError || processGroupCurrentPart(group).toolResult"
+                        :status="processGroupCurrentPart(group).status"
                         aria-hidden="true"
                       />
                       <Transition name="process-caption" mode="out-in">
@@ -303,17 +335,23 @@
                             :aria-label="processAccessibleLabel(part)"
                             @click="togglePartExpand(part, isLiveMessage(msg))"
                           >
-                            <component :is="processIcon(part)" class="process-card-state-icon" :class="processIconStateClass(part)" :size="15" :stroke-width="1.8" aria-hidden="true" />
+                            <ProcessIcon class="process-card-state-icon" :class="processIconStateClass(part)" :kind="processIconKindOverride(part)" :part-type="part.partType" :tool-name="part.toolName" :label="processIconLabel(part)" :args="processIconArgs(part)" :result="part.toolError || part.toolResult" :status="part.status" aria-hidden="true" />
                             <Transition name="process-caption" mode="out-in">
                               <span :key="processTitleSnapshot(part)" v-beam="part.status === 'running'" class="process-step-title process-card-preview">{{ processTitleSnapshot(part) }}</span>
                             </Transition>
+                              <span class="process-card-chevron" :class="{ 'is-expanded': isPartExpanded(part, isLiveMessage(msg)) }" aria-hidden="true">
+                                <component :is="ProcessChevron" v-if="ProcessChevron" :expanded="isPartExpanded(part, isLiveMessage(msg))" :size="13" />
+                              </span>
                             <span v-if="reasoningDuration(part)" class="reasoning-duration">{{ reasoningDuration(part) }}</span>
                           </button>
                           <Transition :css="false" @enter="panelEnter" @leave="panelLeave">
                           <div
                             v-if="isPartExpanded(part, isLiveMessage(msg))"
                             class="reasoning-body"
-                            :class="processCardBodyStateClass(part, isLiveMessage(msg))"
+                            :class="[processCardBodyStateClass(part, isLiveMessage(msg)), { 'process-card-body--masked': processBodyMaskIds.has(part.id) }]"
+                            v-process-body="{ partId: part.id, preview: isProcessBodyPreview(part, isLiveMessage(msg)), running: part.status === 'running' }"
+                            @pointerdown="markProcessBodyPointerDown(part.id, $event)"
+                            @scroll="onProcessBodyScroll(part.id, $event)"
                             @click="promotePartCard(part.id, $event)"
                           >
                             <slot name="reasoning-content" :content="part.content ?? ''" :live="isLiveMessage(msg)">
@@ -332,27 +370,39 @@
                           <button
                             type="button"
                             class="tool-card-header process-card-header"
-                            :class="[{ 'has-detail': hasToolDisplay(part), 'has-flag': Boolean(toolRowFlagTone(part)), 'process-tool-row': !isCommandTool(part), 'tool-card-header--command': isCommandTool(part) }, toolColorClass(part)]"
+                            :class="[{ 'has-detail': hasToolDisplay(part), 'has-flag': Boolean(toolRowFlagTone(part)), 'process-tool-row': !isCommandTool(part), 'tool-card-header--command': isCommandTool(part), 'process-row--failed': toolRowFlagTone(part) === 'bad' }, toolColorClass(part)]"
                             :aria-expanded="isSubAgentToolRow(part) ? undefined : (hasToolDisplay(part) ? shouldShowToolBody(part, isLiveMessage(msg)) : undefined)"
                             :aria-label="processAccessibleLabel(part)"
                             :disabled="subAgentRowsInert && isSubAgentToolRow(part)"
                             @click="activateToolRow(part, isLiveMessage(msg))"
                           >
-                            <component :is="processIcon(part)" class="process-card-state-icon" :class="processIconStateClass(part)" :size="15" :stroke-width="1.8" aria-hidden="true" />
+                            <ProcessIcon class="process-card-state-icon" :class="processIconStateClass(part)" :kind="processIconKindOverride(part)" :part-type="part.partType" :tool-name="part.toolName" :label="processIconLabel(part)" :args="processIconArgs(part)" :result="part.toolError || part.toolResult" :status="part.status" aria-hidden="true" />
                             <Transition name="process-caption" mode="out-in">
                               <span :key="processTitleSnapshot(part)" v-beam="part.status === 'running'" class="process-step-title tool-row-summary process-card-preview">{{ processTitleSnapshot(part) }}</span>
                             </Transition>
+                              <span class="process-card-chevron" :class="{ 'is-expanded': isPartExpanded(part, isLiveMessage(msg)) }" aria-hidden="true">
+                                <component :is="ProcessChevron" v-if="ProcessChevron" :expanded="isPartExpanded(part, isLiveMessage(msg))" :size="13" />
+                              </span>
                             <span
                               v-if="toolRowFlagTone(part)"
                               class="process-tool-flag"
                               :class="`process-tool-flag--${toolRowFlagTone(part)}`"
-                            ><template v-if="toolRowFlagTone(part) === 'stat'"><span class="process-tool-flag-add">+{{ toolRowFlagStat(part).added }}</span><span class="process-tool-flag-del">−{{ toolRowFlagStat(part).removed }}</span></template><template v-else><component :is="toolRowFlagIcon(part)" v-if="toolRowFlagIcon(part)" class="process-tool-flag-icon" :size="12" :stroke-width="2.2" aria-hidden="true" /><span v-if="toolRowFlagText(part)">{{ toolRowFlagText(part) }}</span></template></span>
+                            ><template v-if="toolRowFlagTone(part) === 'stat'"><span class="process-tool-flag-add">+{{ toolRowFlagStat(part).added }}</span><span class="process-tool-flag-del">−{{ toolRowFlagStat(part).removed }}</span></template><template v-else><span v-if="toolRowFlagText(part)" class="process-tool-flag-text">{{ toolRowFlagText(part) }}</span></template></span>
                           </button>
+                          <ProcessMediaPreview
+                            v-if="mediaFilesOf(part).length"
+                            :files="mediaFilesOf(part)"
+                            @preview="(file) => openArtifactPreview(part, file)"
+                            @select="(file) => retryArtifactPreview(part, file)"
+                          />
                           <Transition :css="false" @enter="panelEnter" @leave="panelLeave">
                           <div
                             v-if="shouldShowToolBody(part, isLiveMessage(msg))"
                             class="tool-card-body"
-                            :class="[{ 'tool-card-body--row': !isCommandTool(part) }, processCardBodyStateClass(part, isLiveMessage(msg))]"
+                            :class="[{ 'tool-card-body--row': !isCommandTool(part) }, processCardBodyStateClass(part, isLiveMessage(msg)), { 'process-card-body--masked': processBodyMaskIds.has(part.id) }]"
+                            v-process-body="{ partId: part.id, preview: isProcessBodyPreview(part, isLiveMessage(msg)), running: part.status === 'running' }"
+                            @pointerdown="markProcessBodyPointerDown(part.id, $event)"
+                            @scroll="onProcessBodyScroll(part.id, $event)"
                             @click="promotePartCard(part.id, $event)"
                           >
                             <pre v-if="displayToolError(part)" class="tool-output tool-output--error">{{ displayToolError(part) }}</pre>
@@ -401,16 +451,24 @@
                               </div>
                               <pre class="tool-output-content" :class="{ 'tool-output-content--wrap': isToolWrapEnabled(part.id) }" @click="toggleToolWrap(part.id)">{{ displayToolInputPreview(part) }}</pre>
                             </div>
-                            <div v-else-if="displayToolResult(part) && isCommandTool(part)" class="command-output">
+                            <div v-else-if="isCommandTool(part)" class="command-output">
                               <div class="command-terminal-chrome" aria-hidden="true">
                                 <span class="command-terminal-light command-terminal-light--close" />
                                 <span class="command-terminal-light command-terminal-light--minimize" />
                                 <span class="command-terminal-light command-terminal-light--maximize" />
                                 <span class="command-terminal-title">run command</span>
+                                <span class="command-terminal-lang">shell</span>
+                                <button
+                                  type="button"
+                                  class="command-terminal-copy"
+                                  :title="copiedActionId === `command:${part.id}` ? t('已复制') : t('复制命令与输出')"
+                                  :aria-label="copiedActionId === `command:${part.id}` ? t('已复制') : t('复制命令与输出')"
+                                  @click.stop="copyCommandBlock(part)"
+                                >{{ copiedActionId === `command:${part.id}` ? t('已复制') : t('复制') }}</button>
                               </div>
                               <div class="command-terminal-body">
                                 <strong class="command-output-command">$ {{ commandDisplayText(part) }}</strong>
-                                <pre class="command-output-result">{{ commandOutputText(part) }}</pre>
+                                <pre class="command-output-result">{{ commandOutputText(part) || (part.status === 'running' ? t("运行中…") : '') }}</pre>
                               </div>
                             </div>
                             <div v-else-if="displayToolResult(part)" class="tool-output">
@@ -419,33 +477,16 @@
                               </div>
                               <pre class="tool-output-content">{{ toolOutputContent(part) }}</pre>
                             </div>
-                            <div v-if="imageArtifacts(part).length" class="tool-image-row">
-                              <figure
-                                v-for="artifact in imageArtifacts(part)"
-                                :key="artifactKey(artifact)"
-                                class="tool-image-card"
-                                :class="{ 'tool-image-card--placeholder': !imageSrc(artifact) }"
-                                :ref="(element) => registerImageCard(element, artifact)"
-                                @click="openImagePreview(artifact)"
-                              >
-                                <img v-if="imageSrc(artifact)" :src="imageSrc(artifact)" :alt="imageAlt(artifact)" loading="lazy" />
-                                <div v-else class="tool-image-placeholder">
-                                  <ImageIcon :size="18" :stroke-width="1.7" aria-hidden="true" />
-                                  <span class="tool-image-placeholder__name">{{ imageAlt(artifact) }}</span>
-                                  <span v-if="artifactSizeLabel(artifact)" class="tool-image-placeholder__size">{{ artifactSizeLabel(artifact) }}</span>
-                                  <button
-                                    v-if="artifactLoadFailedFor(artifact)"
-                                    type="button"
-                                    class="tool-image-placeholder__retry"
-                                    @click.stop="retryArtifactSource(artifact)"
-                                  >{{ t("图片暂时取不到，重试") }}</button>
-                                </div>
-                              </figure>
-                            </div>
                             <!-- 兜底明细只在既无错误块、也无任何结果块（命中清单/网页卡/文件 diff/
                                  测试卡/输入预览/终端窗/通用结果，凡有结果文本必有其一）时才补位；
                                  图片行另起一条 v-if 链，这条曾与它们并存，同一段内容被画两遍。 -->
-                            <pre v-else-if="!isContentSearchTool(part) && !isWebFetchTool(part) && !displayToolInputPreview(part) && !displayToolError(part) && !displayToolResult(part) && readableProcessDetail(part)" class="tool-output">{{ readableProcessDetail(part) }}</pre>
+<div v-else-if="searchPills(part).length" class="tool-pill-row">
+                              <ProcessResultPills :results="searchPills(part)" />
+                            </div>
+                            <div v-else-if="kvEntries(part).length" class="tool-pill-row">
+                              <ProcessKvPill :entries="kvEntries(part)" :status="kvStatus(part)" :duration-ms="kvDurationMs(part)" />
+                            </div>
+                                                        <pre v-else-if="!isContentSearchTool(part) && !isWebFetchTool(part) && !displayToolInputPreview(part) && !displayToolError(part) && !displayToolResult(part) && readableProcessDetail(part)" class="tool-output">{{ readableProcessDetail(part) }}</pre>
                           </div>
                           </Transition>
                         </div>
@@ -487,17 +528,23 @@
                       :aria-label="processAccessibleLabel(group.part)"
                       @click="togglePartExpand(group.part, isLiveMessage(msg))"
                     >
-                      <component :is="processIcon(group.part)" class="process-card-state-icon" :class="processIconStateClass(group.part)" :size="15" :stroke-width="1.8" aria-hidden="true" />
+                      <ProcessIcon class="process-card-state-icon" :class="processIconStateClass(group.part)" :kind="processIconKindOverride(group.part)" :part-type="group.part.partType" :tool-name="group.part.toolName" :label="processIconLabel(group.part)" :args="processIconArgs(group.part)" :result="group.part.toolError || group.part.toolResult" :status="group.part.status" aria-hidden="true" />
                       <Transition name="process-caption" mode="out-in">
                         <span :key="processTitleSnapshot(group.part)" v-beam="group.part.status === 'running'" class="process-step-title process-card-preview">{{ processTitleSnapshot(group.part) }}</span>
                       </Transition>
+                        <span class="process-card-chevron" :class="{ 'is-expanded': isPartExpanded(group.part, isLiveMessage(msg)) }" aria-hidden="true">
+                          <component :is="ProcessChevron" v-if="ProcessChevron" :expanded="isPartExpanded(group.part, isLiveMessage(msg))" :size="13" />
+                        </span>
                       <span v-if="reasoningDuration(group.part)" class="reasoning-duration">{{ reasoningDuration(group.part) }}</span>
                     </button>
                     <Transition :css="false" @enter="panelEnter" @leave="panelLeave">
                     <div
                       v-if="isPartExpanded(group.part, isLiveMessage(msg))"
                       class="reasoning-body"
-                      :class="processCardBodyStateClass(group.part, isLiveMessage(msg))"
+                      :class="[processCardBodyStateClass(group.part, isLiveMessage(msg)), { 'process-card-body--masked': processBodyMaskIds.has(group.part.id) }]"
+                      v-process-body="{ partId: group.part.id, preview: isProcessBodyPreview(group.part, isLiveMessage(msg)), running: group.part.status === 'running' }"
+                      @pointerdown="markProcessBodyPointerDown(group.part.id, $event)"
+                      @scroll="onProcessBodyScroll(group.part.id, $event)"
                       @click="promotePartCard(group.part.id, $event)"
                     >
                       <slot name="reasoning-content" :content="group.part.content ?? ''" :live="isLiveMessage(msg)">
@@ -517,28 +564,40 @@
                     <button
                       type="button"
                       class="tool-card-header process-card-header"
-                      :class="[{ 'has-detail': hasToolDisplay(group.part), 'has-flag': Boolean(toolRowFlagTone(group.part)), 'process-tool-row': !isCommandTool(group.part), 'tool-card-header--command': isCommandTool(group.part) }, toolColorClass(group.part)]"
+                      :class="[{ 'has-detail': hasToolDisplay(group.part), 'has-flag': Boolean(toolRowFlagTone(group.part)), 'process-tool-row': !isCommandTool(group.part), 'tool-card-header--command': isCommandTool(group.part), 'process-row--failed': toolRowFlagTone(group.part) === 'bad' }, toolColorClass(group.part)]"
                       :aria-expanded="isSubAgentToolRow(group.part) ? undefined : (!isCommandTool(group.part) && hasToolDisplay(group.part) ? shouldShowToolBody(group.part, isLiveMessage(msg)) : undefined)"
                       :aria-label="processAccessibleLabel(group.part)"
                       :disabled="subAgentRowsInert && isSubAgentToolRow(group.part)"
                       @click="activateToolRow(group.part, isLiveMessage(msg))"
                     >
-                      <component :is="processIcon(group.part)" class="process-card-state-icon" :class="processIconStateClass(group.part)" :size="15" :stroke-width="1.8" aria-hidden="true" />
+                      <ProcessIcon class="process-card-state-icon" :class="processIconStateClass(group.part)" :kind="processIconKindOverride(group.part)" :part-type="group.part.partType" :tool-name="group.part.toolName" :label="processIconLabel(group.part)" :args="processIconArgs(group.part)" :result="group.part.toolError || group.part.toolResult" :status="group.part.status" aria-hidden="true" />
                       <Transition name="process-caption" mode="out-in">
                         <span :key="processTitleSnapshot(group.part)" v-beam="group.part.status === 'running'" class="process-step-title tool-row-summary process-card-preview">{{ processTitleSnapshot(group.part) }}</span>
                       </Transition>
+                        <span class="process-card-chevron" :class="{ 'is-expanded': isPartExpanded(group.part, isLiveMessage(msg)) }" aria-hidden="true">
+                          <component :is="ProcessChevron" v-if="ProcessChevron" :expanded="isPartExpanded(group.part, isLiveMessage(msg))" :size="13" />
+                        </span>
                       <span
                         v-if="toolRowFlagTone(group.part)"
                         class="process-tool-flag"
                         :class="`process-tool-flag--${toolRowFlagTone(group.part)}`"
-                      ><template v-if="toolRowFlagTone(group.part) === 'stat'"><span class="process-tool-flag-add">+{{ toolRowFlagStat(group.part).added }}</span><span class="process-tool-flag-del">−{{ toolRowFlagStat(group.part).removed }}</span></template><template v-else><component :is="toolRowFlagIcon(group.part)" v-if="toolRowFlagIcon(group.part)" class="process-tool-flag-icon" :size="12" :stroke-width="2.2" aria-hidden="true" /><span v-if="toolRowFlagText(group.part)">{{ toolRowFlagText(group.part) }}</span></template></span>
+                      ><template v-if="toolRowFlagTone(group.part) === 'stat'"><span class="process-tool-flag-add">+{{ toolRowFlagStat(group.part).added }}</span><span class="process-tool-flag-del">−{{ toolRowFlagStat(group.part).removed }}</span></template><template v-else><span v-if="toolRowFlagText(group.part)" class="process-tool-flag-text">{{ toolRowFlagText(group.part) }}</span></template></span>
                     </button>
+                    <ProcessMediaPreview
+                      v-if="mediaFilesOf(group.part).length"
+                      :files="mediaFilesOf(group.part)"
+                      @preview="(file) => openArtifactPreview(group.part, file)"
+                      @select="(file) => retryArtifactPreview(group.part, file)"
+                    />
                     <span v-if="!displayToolInputPreview(group.part) && !hasToolDisplay(group.part) && !group.part.toolArgs && readableProcessDetail(group.part)" class="process-step-detail">{{ readableProcessDetail(group.part) }}</span>
                     <Transition :css="false" @enter="panelEnter" @leave="panelLeave">
                     <div
                       v-if="shouldShowToolBody(group.part, isLiveMessage(msg))"
                       class="tool-card-body"
-                      :class="[{ 'tool-card-body--row': !isCommandTool(group.part) }, processCardBodyStateClass(group.part, isLiveMessage(msg))]"
+                      :class="[{ 'tool-card-body--row': !isCommandTool(group.part) }, processCardBodyStateClass(group.part, isLiveMessage(msg)), { 'process-card-body--masked': processBodyMaskIds.has(group.part.id) }]"
+                      v-process-body="{ partId: group.part.id, preview: isProcessBodyPreview(group.part, isLiveMessage(msg)), running: group.part.status === 'running' }"
+                      @pointerdown="markProcessBodyPointerDown(group.part.id, $event)"
+                      @scroll="onProcessBodyScroll(group.part.id, $event)"
                       @click="promotePartCard(group.part.id, $event)"
                     >
                       <pre v-if="displayToolError(group.part)" class="tool-output tool-output--error">{{ displayToolError(group.part) }}</pre>
@@ -589,46 +648,37 @@
                         <pre class="tool-output-content" :class="{ 'tool-output-content--wrap': isToolWrapEnabled(group.part.id) }" @click="toggleToolWrap(group.part.id)">{{ displayToolInputPreview(group.part) }}</pre>
                       </div>
                       <!-- Non-file tools: plain code block -->
-                      <div v-else-if="displayToolResult(group.part) && isCommandTool(group.part)" class="command-output">
+                      <div v-else-if="isCommandTool(group.part)" class="command-output">
                         <div class="command-terminal-chrome" aria-hidden="true">
                           <span class="command-terminal-light command-terminal-light--close" />
                           <span class="command-terminal-light command-terminal-light--minimize" />
                           <span class="command-terminal-light command-terminal-light--maximize" />
                           <span class="command-terminal-title">run command</span>
+                          <span class="command-terminal-lang">shell</span>
+                          <button
+                            type="button"
+                            class="command-terminal-copy"
+                            :title="copiedActionId === `command:${group.part.id}` ? t('已复制') : t('复制命令与输出')"
+                            :aria-label="copiedActionId === `command:${group.part.id}` ? t('已复制') : t('复制命令与输出')"
+                            @click.stop="copyCommandBlock(group.part)"
+                          >{{ copiedActionId === `command:${group.part.id}` ? t('已复制') : t('复制') }}</button>
                         </div>
                         <div class="command-terminal-body">
                           <strong class="command-output-command">$ {{ commandDisplayText(group.part) }}</strong>
-                          <pre class="command-output-result">{{ commandOutputText(group.part) }}</pre>
+                          <pre class="command-output-result">{{ commandOutputText(group.part) || (group.part.status === 'running' ? t("运行中…") : '') }}</pre>
                         </div>
+                      </div>
+                      <div v-else-if="searchPills(group.part).length" class="tool-pill-row">
+                        <ProcessResultPills :results="searchPills(group.part)" />
+                      </div>
+                      <div v-else-if="kvEntries(group.part).length" class="tool-pill-row">
+                        <ProcessKvPill :entries="kvEntries(group.part)" :status="kvStatus(group.part)" :duration-ms="kvDurationMs(group.part)" />
                       </div>
                       <div v-else-if="displayToolResult(group.part) && !isFileTool(group.part)" class="tool-output">
                         <div v-if="toolMetaItems(group.part).length > 0" class="tool-output-meta">
                           <span v-for="item in toolMetaItems(group.part)" :key="item">{{ item }}</span>
                         </div>
                           <pre class="tool-output-content" :class="{ 'tool-output-content--wrap': isToolWrapEnabled(group.part.id) }" @click="toggleToolWrap(group.part.id)">{{ toolOutputContent(group.part) }}</pre>
-                      </div>
-                      <div v-if="imageArtifacts(group.part).length" class="tool-image-row">
-                        <figure
-                          v-for="artifact in imageArtifacts(group.part)"
-                          :key="artifactKey(artifact)"
-                          class="tool-image-card"
-                          :class="{ 'tool-image-card--placeholder': !imageSrc(artifact) }"
-                          :ref="(element) => registerImageCard(element, artifact)"
-                          @click="openImagePreview(artifact)"
-                        >
-                          <img v-if="imageSrc(artifact)" :src="imageSrc(artifact)" :alt="imageAlt(artifact)" loading="lazy" />
-                          <div v-else class="tool-image-placeholder">
-                            <ImageIcon :size="18" :stroke-width="1.7" aria-hidden="true" />
-                            <span class="tool-image-placeholder__name">{{ imageAlt(artifact) }}</span>
-                            <span v-if="artifactSizeLabel(artifact)" class="tool-image-placeholder__size">{{ artifactSizeLabel(artifact) }}</span>
-                            <button
-                              v-if="artifactLoadFailedFor(artifact)"
-                              type="button"
-                              class="tool-image-placeholder__retry"
-                              @click.stop="retryArtifactSource(artifact)"
-                            >{{ t("图片暂时取不到，重试") }}</button>
-                          </div>
-                        </figure>
                       </div>
                       <!-- 同上：既无错误块也无任何结果块时才补兜底明细。 -->
                       <pre v-else-if="!isContentSearchTool(group.part) && !isWebFetchTool(group.part) && !displayToolInputPreview(group.part) && !displayToolError(group.part) && !displayToolResult(group.part) && readableProcessDetail(group.part)" class="tool-output">{{ readableProcessDetail(group.part) }}</pre>
@@ -655,10 +705,14 @@
                     class="process-guidance"
                   >
                     <div class="user-guide-label" data-user-guide-label>{{ t("引导") }}</div>
-                    <div
-                      class="user-bubble"
+                    <CoreMessageSurface
+                      class="user-bubble message-bubble message-bubble--user"
                       :class="{ 'user-bubble--pending': isPendingGuidancePart(group.part) }"
-                    >{{ group.part.content }}</div>
+                      :shape="bubbleShape"
+                      :fill="userBubbleFill"
+                      :glass="false"
+                      tone="user"
+                    >{{ group.part.content }}</CoreMessageSurface>
                   </div>
 
                   <div v-else-if="group.part.partType === 'error'" class="process-step process-step--error">
@@ -734,8 +788,11 @@
                       <span v-if="decisionStatusLabel(group.part)" class="decision-card-status">{{ decisionStatusLabel(group.part) }}</span>
                     </div>
                     <p class="decision-card-title">{{ decisionTitle(group.part) }}</p>
-                    <p v-if="decisionDetail(group.part)" class="decision-card-detail">{{ decisionDetail(group.part) }}</p>
-                    <ol v-if="group.part.status === 'pending' && decisionOptions(group.part).length > 0" class="decision-options">
+                    <p
+                      v-if="decisionQuestions(group.part).length === 0 && decisionDetail(group.part)"
+                      class="decision-card-detail"
+                    >{{ decisionDetail(group.part) }}</p>
+                    <ol v-if="decisionQuestions(group.part).length === 0 && group.part.status === 'pending' && decisionOptions(group.part).length > 0" class="decision-options">
                       <li v-for="(option, index) in decisionOptions(group.part)" :key="option.id" class="decision-option-group">
                         <span class="decision-option-index" aria-hidden="true">{{ index + 1 }}</span>
                         <button
@@ -753,7 +810,7 @@
                         <span v-if="option.description" class="decision-option-desc">{{ option.description }}</span>
                       </li>
                     </ol>
-                    <details v-if="!decisionsDisabled && canGuideDecision(group.part)" class="decision-guide">
+                    <details v-if="decisionQuestions(group.part).length === 0 && !decisionsDisabled && canGuideDecision(group.part)" class="decision-guide">
                       <summary class="decision-guide-toggle">{{ t("其他处理方式") }}</summary>
                       <div class="decision-guide-fields">
                         <textarea
@@ -841,12 +898,12 @@
                       :aria-label="compactionAccessibleLabel(group.part)"
                       @click="canToggleCompaction(group.part) && toggleToolExpand(group.part.id)"
                     >
-                      <component
-                        :is="processIcon(group.part)"
+                      <ProcessIcon
                         class="process-card-state-icon"
                         :class="compactionIconStateClass(group.part)"
-                        :size="15"
-                        :stroke-width="1.8"
+                        :part-type="group.part.partType"
+                        :label="group.part.label"
+                        :status="group.part.status"
                         aria-hidden="true"
                       />
                       <Transition name="process-caption" mode="out-in">
@@ -874,35 +931,62 @@
 
           </template>
 
-          <!-- user:“支持开启或关闭自动气泡拆分”+(正文是唯一渲染入口：过程区在上、结论在下；
+          <!-- 说明：
+               +(问在正文之前的卡片排在这里：过程区之下、正文之上。) -->
+          <div v-if="questionPartsSplit(msg).before.length > 0" class="question-group-block">
+            <CoreQuestionGroup
+              v-for="part in questionPartsSplit(msg).before"
+              :key="questionGroupKey(part)"
+              :part="part"
+              :disabled="decisionsDisabled"
+              @submit="onQuestionSubmit"
+              @skip="onQuestionSkip(part)"
+            />
+          </div>
+
+          <!-- 说明：(正文是唯一渲染入口：过程区在上、结论在下；
                拆分只发生在这里，多个气泡底层仍是一条消息、一份 parts，不改会话历史) -->
-          <!-- user:“支持开启或关闭自动气泡拆分”+(无 parts 的消息仍保留结论容器，
+          <!-- 说明：(无 parts 的消息仍保留结论容器，
                与改造前的回落分支保持一致；有 content 或外部插槽时同样渲染) -->
           <div v-if="answerContent(msg) || $slots['assistant-content'] || !msg.parts?.length" class="assistant-answer" data-part="conclusion">
             <slot v-if="$slots['assistant-content']" name="assistant-content" :content="answerContent(msg)" :live="isLiveMessage(msg)">
               <MarkdownRenderer class="part-text-content" :content="answerContent(msg)" :streaming="isLiveMessage(msg)" :auto-plot-math="autoPlotMath" :interactive="true" />
             </slot>
             <template v-else-if="answerBubbleParts.length > 1 || answerBubblesVisible">
-              <div
+              <CoreMessageSurface
                 v-for="(bubble, index) in answerBubbleParts"
                 :key="bubble.key"
-                :class="[
-                  'assistant-bubble',
-                  {
-                    'assistant-bubble--boxed': answerBubblesVisible,
-                    'optical-glass': answerBubblesVisible,
-                    'optical-glass--low-trans': answerBubblesVisible,
-                  },
-                ]"
+                class="assistant-bubble"
+                :class="{
+                  'assistant-bubble--boxed message-bubble message-bubble--assistant': answerBubblesVisible,
+                }"
+                :surface="answerBubblesVisible"
+                :glass="answerBubblesVisible && bubbleGlass"
+                :shape="bubbleShape"
+                :fill="assistantBubbleFill"
+                tone="assistant"
                 :data-assistant-bubble="String(index)"
                 data-context-selection-scope
               >
                 <MarkdownRenderer class="part-text-content" :content="bubble.content" :streaming="isLiveMessage(msg)" :auto-plot-math="autoPlotMath" :interactive="true" />
-              </div>
+              </CoreMessageSurface>
             </template>
             <MarkdownRenderer v-else class="part-text-content" :content="answerContent(msg)" :streaming="isLiveMessage(msg)" :auto-plot-math="autoPlotMath" :interactive="true" />
           </div>
 
+
+          <!-- 说明：
+               +(问在正文之后的卡片排在这里；仍然不放进可折叠的过程流，任何折叠状态都可见。) -->
+          <div v-if="questionPartsSplit(msg).after.length > 0" class="question-group-block">
+            <CoreQuestionGroup
+              v-for="part in questionPartsSplit(msg).after"
+              :key="questionGroupKey(part)"
+              :part="part"
+              :disabled="decisionsDisabled"
+              @submit="onQuestionSubmit"
+              @skip="onQuestionSkip(part)"
+            />
+          </div>
 
           <!-- 本轮 artifact 产出统一挂到消息结尾；父级抑制避免子代理嵌套重复。 -->
           <Transition :css="false" @enter="artifactsEnter" @leave="fadeSlideLeave">
@@ -916,6 +1000,7 @@
               side="left"
               :heading="t('本轮产出')"
               :aria-label="t('本轮产出')"
+              fold-all
             />
           </Transition>
 
@@ -982,44 +1067,29 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { referenceSpans } from '@/composer/fileReferences'
 import { inferredKind } from '@/artifacts/model'
 
 import { t, uiLanguage } from '@/i18n/index.ts'
 
-import type { CoreAttachment, CoreMessage, MessagePart, ToolArtifact } from '@/types.ts'
+import type { CoreAttachment, CoreMessage, CoreMessageEditBasis, CoreMessageEditRequest, MessagePart, ToolArtifact } from '@/types.ts'
 import type { LamToolsTransport, TransportHttpResponse } from '@/transport/index.ts'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type DirectiveBinding } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type Component, type DirectiveBinding } from 'vue'
 import { gsap } from 'gsap'
 import {
-  Brain,
   Check,
   CircleHelp,
   Copy,
-  FilePenLine,
-  FileText,
-  Folder,
-  GitBranch,
   GitFork,
-  Globe,
   Hourglass,
-  Image as ImageIcon,
   Info,
-  Inbox,
-  Minimize2,
   Pencil,
-  Power,
-  PowerOff,
-  Search,
-  Send,
-  Terminal,
-  TriangleAlert,
   Undo2,
-  UserRoundPlus,
-  Wrench,
   X,
   type LucideIcon,
 } from 'lucide-vue-next'
+import CoreQuestionGroup from '@/components/CoreQuestionGroup.vue'
 import {
   assistantSegmentTurnId,
   // Decision presentation/selection semantics live in `pendingDecisions.ts` so
@@ -1036,7 +1106,7 @@ import { coreSubAgentRef, type CoreSubAgentRef } from '@/agents/subAgentProjecti
 import { formatSubAgentElapsed, normalizeSubAgentType } from '@/agents/subAgentDisplay.ts'
 import { copyText } from '@/helpers/clipboard.ts'
 import { autoGrowTextarea } from '@/helpers/autoGrowTextarea.ts'
-import { workspaceRelativePath } from '@/helpers/workspacePath.ts'
+import { artifactSourcePath } from '@/helpers/artifactSource.ts'
 import { useOutsidePointerDismiss } from '@/composables/useOutsidePointerDismiss.ts'
 import { useNarrowViewport } from '@/composables/useNarrowViewport.ts'
 import { useProcessSummaryClock } from '@/composables/useProcessSummaryClock.ts'
@@ -1049,95 +1119,25 @@ import { splitAssistantBubbles, type AssistantBubble } from '@/helpers/assistant
 import { userBubbleShouldFold } from '@/helpers/userBubbleFold.ts'
 import CoreSystemEventRow from '@/components/CoreSystemEventRow.vue'
 import { isCoreSystemEvent, type CoreSystemEvent } from '@/appServer/systemEvents.ts'
-// user:“合并去重”+(消息附件已统一走 ReferenceItems 图标引用，附件卡导入已无调用方，删除)
+// 说明：(消息附件已统一走 ReferenceItems 图标引用，附件卡导入已无调用方，删除)
 import ReferenceItems from '@/components/ReferenceItems.vue'
 import UserReferenceText from '@/components/UserReferenceText.vue'
+import CoreMessageSurface from '@/components/CoreMessageSurface.vue'
 import { artifactListingReference, artifactPathsInText, normalizeArtifactReference, shouldListTurnArtifact, workspaceRelativeFromReportPath } from '@/artifacts/model.ts'
 import { isNativeContextTarget, openContextMenu } from '@/components/context-menu/context-menu.ts'
 import type { ContextMenuEntry } from '@/components/context-menu/types.ts'
 import MessageView from '@/components/MessageView.vue'
+import ProcessIcon, { ProcessChevron } from '@/components/process/ProcessIcon.vue'
+import ProcessMediaPreview from '@/components/process/ProcessMediaPreview.vue'
+
+import ProcessResultPills from '@/components/process/ProcessResultPills.vue'
+
+import ProcessKvPill from '@/components/process/ProcessKvPill.vue'
 import { autoFollowScrollDirective as vAutoFollowScroll } from '@/directives/autoFollowScroll.ts'
 import { panelEnter, panelLeave } from '@/motion/expandPanel.ts'
 import { fadeSlideEnter, fadeSlideLeave } from '@/motion/fadeSlide.ts'
 
-/**
- * 运行态标题流光（工具行 / sub-agent 行通用）：v-beam 挂在标题元素上，
- * 给 running 态文字添加「文字本身渐变流动」效果。
- * WebView2 下纯 CSS animation（left/transform/background-position 均无效）不触发重绘，
- * 只有每帧直接写内联样式才可靠。
- */
-const flowEls = new Set<HTMLElement>()
-let flowRaf = 0
-let flowPos = 200
-let flowLast = 0
-let flowSkip = 0
-const FLOW_SPEED = 0.036 // %/毫秒：background-size 200%，一次循环 200/0.036 ≈ 5.6s
-
-function parseColorToRgb(color: string): [number, number, number] {
-  // 用临时元素让浏览器把任意颜色格式归一化为 rgb/rgba
-  const probe = document.createElement('div')
-  probe.style.color = color
-  document.body.appendChild(probe)
-  const computed = window.getComputedStyle(probe).color
-  probe.remove()
-  const m = computed.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
-  return m ? [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)] : [242, 239, 235]
-}
-
-function flowTick(ts: number) {
-  // Re-arm unconditionally so the rAF chain can never stall; only the style
-  // write is throttled (~20fps = every 3rd frame). Conditional re-arming
-  // (skip this frame unless counter % 3 === 0) deadlocks on the first tick
-  // because frame 1 never re-arms frame 2.
-  flowRaf = requestAnimationFrame(flowTick)
-  flowSkip += 1
-  if (flowSkip % 3 !== 0) return
-  if (flowLast) flowPos -= (ts - flowLast) * FLOW_SPEED
-  flowLast = ts
-  if (flowPos < 0) flowPos = 200
-  for (const el of flowEls) el.style.backgroundPositionX = `${flowPos}%`
-}
-function mountFlowText(el: HTMLElement): void {
-    if (flowEls.has(el)) return
-    // prefers-reduced-motion：不注入流光，标题保持静态（无动效回退）
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    // 避免 color-mix（旧版 WebView2/Chromium<111 不支持），用 JS 算出主题文字色的 RGB
-    const themeText = window.getComputedStyle(el).getPropertyValue('--theme-main-text').trim() || '#f2efeb'
-    const [r, g, b] = parseColorToRgb(themeText)
-    el.style.setProperty('--flow-r', String(r))
-    el.style.setProperty('--flow-g', String(g))
-    el.style.setProperty('--flow-b', String(b))
-    el.classList.add('flow-text')
-    el.style.backgroundPositionX = '200%'
-    flowEls.add(el)
-    if (flowEls.size === 1) flowRaf = requestAnimationFrame(flowTick)
-}
-
-function unmountFlowText(el: HTMLElement): void {
-    el.classList.remove('flow-text')
-    el.style.backgroundPositionX = ''
-    el.style.removeProperty('--flow-r')
-    el.style.removeProperty('--flow-g')
-    el.style.removeProperty('--flow-b')
-    flowEls.delete(el)
-    if (flowEls.size === 0 && flowRaf) {
-      cancelAnimationFrame(flowRaf)
-      flowRaf = 0
-    }
-}
-
-const vBeam = {
-  mounted(el: HTMLElement, binding: DirectiveBinding<boolean | undefined>) {
-    if (binding.value !== false) mountFlowText(el)
-  },
-  updated(el: HTMLElement, binding: DirectiveBinding<boolean | undefined>) {
-    if (binding.value === false) unmountFlowText(el)
-    else mountFlowText(el)
-  },
-  unmounted(el: HTMLElement) {
-    unmountFlowText(el)
-  },
-}
+import { runningTitleBeam as vBeam } from '@/motion/runningTitleBeam'
 
 defineOptions({ name: 'MessageView', inheritAttrs: false })
 
@@ -1153,6 +1153,8 @@ const props = withDefaults(
     /** Single message rendered by this component (stable reference from the projection cache). */
     msg: CoreMessage
     assistantLabel?: string
+    /** 说明：(展厅在当前实例切换气泡，无须改写会话偏好)。 */
+    assistantBubbleAppearance?: 'boxed' | 'plain'
     /** Set of message ids whose process section is expanded */
     processExpandedIds?: Set<string>
     /** Show hover actions (copy / fork / roll back) under assistant replies */
@@ -1171,6 +1173,7 @@ const props = withDefaults(
     turnStatus?: string
     /** 位于最后一次上下文压缩之前、因而不再提供编辑/分叉/回退的消息 id。 */
     lockedMessageIds?: Set<string>
+    readEditBasis?: () => CoreMessageEditBasis | undefined
     /** 挂载时播放入场动效（新消息淡入；初始批次/历史加载不播）。
         注意不能做成 directive：本组件多根（div + Teleport），运行时 directive 不生效。 */
     motionEnter?: boolean
@@ -1179,7 +1182,7 @@ const props = withDefaults(
     suppressArtifactsPanel?: boolean
   /** 面板内部：子代理行明确不可点（面板不消费"打开子代理"事件，别让用户以为点了没反应）。 */
   subAgentRowsInert?: boolean
-  /** user:“多界面分屏”+(来源聊天之外不允许向当前聊天误发审批决定)。 */
+  /** 说明：(来源聊天之外不允许向当前聊天误发审批决定)。 */
   decisionsDisabled?: boolean
     /** Automatically plot supported display-math formulas in final answers. */
     autoPlotMath?: boolean
@@ -1206,10 +1209,79 @@ const emit = defineEmits<{
   'decision-select': [payload: { partId: string; option: DecisionOption; response: string }]
   'fork-message': [payload: AssistantActionPayload]
   'rollback-message': [payload: AssistantActionPayload]
-  'edit-message': [payload: EditMessagePayload]
+  'edit-message': [payload: CoreMessageEditRequest]
   /** 打开右侧子代理分屏：只带身份，由壳体从当前消息投影里解析出运行。 */
   'open-sub-agent': [ref: CoreSubAgentRef]
+  'question-submit': [payload: { partId: string; groupId: string; text: string; answers: Record<string, string> }]
+  'question-skip': [payload: { partId: string; groupId: string }]
 }>()
+
+function questionParts(msg: CoreMessage): MessagePart[] {
+  // 同一问组被重复投影时只留一张卡：用组 id 去重，避免"已回答的那张 + 又冒出一张未回答的"。
+  const seen = new Set<string>()
+  const result: MessagePart[] = []
+  for (const part of msg.parts || []) {
+    if (part.partType !== 'questionGroup') continue
+    const key = questionGroupId(part) || part.id
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(part)
+  }
+  return result
+}
+
+/** 卡片的稳定身份：问组 id 优先，换了分片 id 也不会被当成新卡重新挂载。 */
+function questionGroupKey(part: MessagePart): string {
+  return questionGroupId(part) || part.id
+}
+
+/**
+ * 说明：
+ * +(卡片按自己在分片序列里的位置落位：排在正文分片之前就问的放正文前，
+ * 之后问的放正文后。回合恢复后正文继续变长，卡片也不会被挤到最下面。)
+ */
+function questionPartsSplit(msg: CoreMessage): { before: MessagePart[]; after: MessagePart[] } {
+  const parts = msg.parts || []
+  const answerId = msg.answerPart?.id
+  const answerIndex = answerId ? parts.findIndex(part => part.id === answerId) : -1
+  // 说明：(卡片停在它打断正文的那个接缝上：
+  // 有最终答案分片时排在它之前；还没有分片时（问完那一刻）排在正文之后，也就是紧挨着
+  // 你提交的那条回答上方。两处换算都不改变语义，重挂载的问题由卡片按问组 id 记住已答状态解决。)
+  const seamIndex = answerIndex >= 0 ? answerIndex : -1
+  const before: MessagePart[] = []
+  const after: MessagePart[] = []
+  parts.forEach((part, index) => {
+    if (part.partType !== 'questionGroup') return
+    if (index < seamIndex) before.push(part)
+    else after.push(part)
+  })
+  return { before, after }
+}
+
+function decisionQuestions(part: MessagePart): unknown[] {
+  const meta = (part.metadata || {}) as Record<string, unknown>
+  return Array.isArray(meta.questions) ? meta.questions : []
+}
+
+function onQuestionSubmit(payload: {
+  partId: string
+  groupId: string
+  text: string
+  answers: Record<string, string>
+}) {
+  // 说明：(只读会话不向当前会话转发回答)。
+  if (!props.decisionsDisabled) emit('question-submit', payload)
+}
+
+function questionGroupId(part: MessagePart): string {
+  const meta = (part.metadata || {}) as Record<string, unknown>
+  return String(meta.question_group_id || meta.group_id || '')
+}
+
+function onQuestionSkip(part: MessagePart) {
+  // 说明：(只读会话同样不向当前会话转发跳过)。
+  if (!props.decisionsDisabled) emit('question-skip', { partId: part.id, groupId: questionGroupId(part) })
+}
 
 function openSubAgentPane(part: MessagePart): void {
   emit('open-sub-agent', coreSubAgentRef(part))
@@ -1218,13 +1290,22 @@ function openSubAgentPane(part: MessagePart): void {
 const assistantTimestamp = computed(() => formatAssistantTimestamp(props.msg.timestamp))
 
 
-// user:“Assistant 可选择是否使用消息气泡”“支持自定义 Assistant 显示名称和头像”
+// 说明：“支持自定义 Assistant 显示名称和头像”
 // +(显示偏好放在模块级共享状态里：设置面板一改，这里立刻跟着重渲染，
 // 既不用改 ChatThread 的 props，也不进入消息协议与会话历史)。
-const answerBubblesVisible = computed(() => assistantDisplayPreferences.bubblesEnabled)
+// 说明：(外观参数来自显示偏好，
+// 用户与助手气泡共用形状/玻璃，填充色各用各的；空色继续用主题角色色)
+const bubbleShape = computed(() => assistantDisplayPreferences.bubbleShape)
+const bubbleGlass = computed(() => assistantDisplayPreferences.bubbleGlass)
+const userBubbleFill = computed(() => assistantDisplayPreferences.bubbleUserColor)
+const assistantBubbleFill = computed(() => assistantDisplayPreferences.bubbleAssistantColor)
+
+const answerBubblesVisible = computed(() => props.assistantBubbleAppearance
+  ? props.assistantBubbleAppearance === 'boxed'
+  : assistantDisplayPreferences.bubblesEnabled)
 const assistantAvatarSrc = computed(() => assistantDisplayPreferences.avatar.trim())
 const assistantAvatarVisible = computed(() => assistantAvatarSrc.value !== '' || answerBubblesVisible.value)
-// user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
+// 说明：
 // (尺寸直接以 px 生效；圆角率 100 对应 50% 半径＝圆形，0 为方形)
 const assistantAvatarStyle = computed<Record<string, string>>(() => ({
   '--assistant-avatar-size': `${assistantDisplayPreferences.avatarSize}px`,
@@ -1234,7 +1315,7 @@ const assistantDisplayName = computed(() => assistantDisplayPreferences.name.tri
 const assistantInitial = computed(() => (assistantDisplayName.value.trim().charAt(0) || 'A').toUpperCase())
 
 /**
- * user:“支持开启或关闭自动气泡拆分”+(拆分只发生在展示层：结果按气泡顺序渲染，
+ * 说明：(拆分只发生在展示层：结果按气泡顺序渲染，
  * 底层仍是同一条消息的同一段 answerText；思考、工具调用、执行进度依旧留在过程区)。
  */
 const answerBubbleParts = computed<AssistantBubble[]>(() => {
@@ -1332,13 +1413,6 @@ interface AssistantActionPayload {
   content: string
 }
 
-interface EditMessagePayload {
-  turnId: string
-  content: string
-  /** 原消息附件（已上传，随编辑重新发送，无需重新上传） */
-  attachments?: CoreAttachment[]
-}
-
 const decisionGuideDrafts = ref<Record<string, string>>({})
 
 // ── Helpers ──
@@ -1397,6 +1471,8 @@ function partMemo(part: MessagePart, live: boolean): unknown[] {
     live,
     props.autoPlotMath,
     fullyExpandedPartIds.value.has(part.id),
+    // 遮罩类由测量结果驱动，漏了它一级展开溢出时类名不会更新
+    processBodyMaskIds.value.has(part.id),
     processTitleSnapshot(part),
     toolExpandedIds.value.has(part.id),
     isToolWrapEnabled(part.id),
@@ -1435,17 +1511,169 @@ function togglePartExpand(part: MessagePart, live = false) {
   }
 }
 
+// 说明：
+//   (pointerdown 记起点、click 时比位移；有选区直接放弃；点按钮/链接的老守卫保留)
+const processBodyPointerDown = new Map<string, { x: number; y: number }>()
+/** 位移小于这个像素数才算「点击」，达到即视为拖拽/划选 */
+const PROCESS_CARD_CLICK_SLOP = 4
+
+function markProcessBodyPointerDown(partId: string, event: PointerEvent | MouseEvent) {
+  const x = Number(event?.clientX)
+  const y = Number(event?.clientY)
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return
+  processBodyPointerDown.set(partId, { x, y })
+}
+
 function promotePartCard(partId: string, event: MouseEvent) {
   const target = event.target instanceof Element ? event.target : null
   if (target?.closest('button, a, input, textarea, select, [role="button"]')) return
-  if (!userExpandedPartIds.value.has(partId) || fullyExpandedPartIds.value.has(partId)) return
-  fullyExpandedPartIds.value = new Set([...fullyExpandedPartIds.value, partId])
+  // 说明：(选完一段话顺手把卡片切掉最烦人，有选区就不响应)
+  const selected = typeof window !== 'undefined' && window.getSelection ? window.getSelection()?.toString().trim() : ''
+  if (selected) return
+  const down = processBodyPointerDown.get(partId)
+  processBodyPointerDown.delete(partId)
+  if (down) {
+    const x = Number(event.clientX)
+    const y = Number(event.clientY)
+    if (Number.isFinite(x) && Number.isFinite(y) && Math.hypot(x - down.x, y - down.y) >= PROCESS_CARD_CLICK_SLOP) return
+  }
+  // 只有一级展开的正文才响应「点内容区」，标题栏的折叠归 togglePartExpand
+  if (!userExpandedPartIds.value.has(partId)) return
+  // 说明：(内容区点击在 preview ↔ expanded 之间来回切，不再只升不降)
+  const next = new Set(fullyExpandedPartIds.value)
+  if (next.has(partId)) next.delete(partId)
+  else next.add(partId)
+  fullyExpandedPartIds.value = next
 }
 
 function processCardBodyStateClass(part: MessagePart, live = false): string {
   return isPartExpanded(part, live) && fullyExpandedPartIds.value.has(part.id)
     ? 'process-card-body--expanded'
     : 'process-card-body--preview'
+}
+
+/** 正文是否停在一级展开（6 行）；二级展开返回 false。 */
+function isProcessBodyPreview(part: MessagePart, live = false): boolean {
+  return !(isPartExpanded(part, live) && fullyExpandedPartIds.value.has(part.id))
+}
+
+// 说明：
+//   (只有一级展开且内容实际溢出时才挂 .process-card-body--masked；二级展开不加、没溢出也不加)
+const processBodyMaskIds = ref<Set<string>>(new Set())
+/** partId → 当前挂遮罩的那个节点，卸载时据此判断该不该撤掉遮罩 */
+const processBodyMaskOwners = new Map<string, HTMLElement>()
+/** 每个正文节点的测量状态：preview/running 决定要不要跟随到底部 */
+const processBodyStates = new WeakMap<HTMLElement, ProcessBodyState>()
+const processBodyObservers = new WeakMap<HTMLElement, ResizeObserver>()
+const processBodyMutationObservers = new WeakMap<HTMLElement, MutationObserver>()
+/** 底部锚定：false = 用户手动上滚过，不再强行拉回；滚回底部才恢复 */
+const processBodyAnchored = new Map<string, boolean>()
+/** 距底部多少像素内算「还贴在底部」 */
+const PROCESS_BODY_BOTTOM_SLACK = 24
+/** 工具正文真正滚动的内层容器：外层没超高度也要能给出遮罩 */
+const PROCESS_BODY_SCROLL_SELECTOR = '.diff-lines, .test-result-output, .tool-output-content, .command-output-result, .tool-output'
+
+interface ProcessBodyState {
+  partId: string
+  preview: boolean
+  running: boolean
+}
+
+interface ProcessBodyBinding {
+  partId: string
+  preview: boolean
+  running: boolean
+}
+
+function setProcessBodyMasked(partId: string, masked: boolean, el: HTMLElement) {
+  const has = processBodyMaskIds.value.has(partId)
+  if (!masked) {
+    // 同一 part 重新挂载的新节点已经接管，别把它刚挂上的遮罩撤掉
+    if (processBodyMaskOwners.get(partId) !== el) return
+    processBodyMaskOwners.delete(partId)
+  } else {
+    processBodyMaskOwners.set(partId, el)
+  }
+  if (has === masked) return
+  const next = new Set(processBodyMaskIds.value)
+  if (masked) next.add(partId)
+  else next.delete(partId)
+  processBodyMaskIds.value = next
+}
+
+function processBodyOverflowing(el: HTMLElement): boolean {
+  if (el.scrollHeight > el.clientHeight + 1) return true
+  for (const child of el.querySelectorAll<HTMLElement>(PROCESS_BODY_SCROLL_SELECTOR)) {
+    if (child.scrollHeight > child.clientHeight + 1) return true
+  }
+  return false
+}
+
+function measureProcessBody(el: HTMLElement) {
+  const state = processBodyStates.get(el)
+  if (!state) return
+  const overflowing = processBodyOverflowing(el)
+  setProcessBodyMasked(state.partId, state.preview && overflowing, el)
+  if (!state.preview || !state.running || !overflowing) return
+  if (processBodyAnchored.get(state.partId) === false) return
+  // 说明：
+  //   (内容长高就贴到最新一行；用户上滚过就不再拉回)
+  el.scrollTop = el.scrollHeight
+}
+
+function onProcessBodyScroll(partId: string, event: Event) {
+  const el = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  if (!el) return
+  // 说明：(离开底部超过 24px 记脱离，滚回底部再恢复锚定)
+  const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+  processBodyAnchored.set(partId, distance <= PROCESS_BODY_BOTTOM_SLACK)
+}
+
+function mountProcessBody(el: HTMLElement, value: ProcessBodyBinding) {
+  const state = processBodyStates.get(el)
+  if (state) {
+    state.preview = value.preview
+    state.running = value.running
+  } else {
+    processBodyStates.set(el, { partId: value.partId, preview: value.preview, running: value.running })
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(() => measureProcessBody(el))
+      observer.observe(el)
+      processBodyObservers.set(el, observer)
+    }
+    // 流式输出的内容是往节点里追加的，容器自身尺寸不变，只能盯 DOM 变化
+    if (typeof MutationObserver !== 'undefined') {
+      const mutations = new MutationObserver(() => measureProcessBody(el))
+      mutations.observe(el, { childList: true, subtree: true, characterData: true })
+      processBodyMutationObservers.set(el, mutations)
+    }
+  }
+  measureProcessBody(el)
+}
+
+function releaseProcessBody(el: HTMLElement) {
+  const state = processBodyStates.get(el)
+  processBodyObservers.get(el)?.disconnect()
+  processBodyObservers.delete(el)
+  processBodyMutationObservers.get(el)?.disconnect()
+  processBodyMutationObservers.delete(el)
+  processBodyStates.delete(el)
+  if (!state) return
+  processBodyAnchored.delete(state.partId)
+  setProcessBodyMasked(state.partId, false, el)
+}
+
+/** 过程卡正文：量溢出挂遮罩，running 的一级展开跟随到底部。 */
+const vProcessBody = {
+  mounted(el: HTMLElement, binding: DirectiveBinding<ProcessBodyBinding>) {
+    mountProcessBody(el, binding.value)
+  },
+  updated(el: HTMLElement, binding: DirectiveBinding<ProcessBodyBinding>) {
+    mountProcessBody(el, binding.value)
+  },
+  unmounted(el: HTMLElement) {
+    releaseProcessBody(el)
+  },
 }
 
 function toggleGroupExpand(groupId: string) {
@@ -1633,7 +1861,7 @@ function messageAttachments(message: CoreMessage): CoreAttachment[] {
   const records = attachmentParts(message)
     .map(part => attachmentFromPart(part))
     .filter((attachment): attachment is CoreAttachment => attachment !== null)
-  // user:“气泡下方不要用行，用小图标可以吗”+(恢复的纯路径消息也能重建附件图标)。
+  // 说明：(恢复的纯路径消息也能重建附件图标)。
   for (const span of referenceSpans(message.content || '')) {
     if (records.some(r => r.path?.replace(/\\/g, '/') === span.path)) continue
     const kind = inferredKind('file', span.name)
@@ -1653,8 +1881,12 @@ function isToolWrapEnabled(partId: string): boolean {
 }
 
 function hasToolDisplay(part: MessagePart): boolean {
+  // 说明：(命令刚发出去、还没有结果时也要能展开，
+  // 展开后先看正在跑的那条命令，不能因为"暂时没有输出"就整行点不动。)
+  const runningCommand = isCommandTool(part) && Boolean(commandDisplayText(part))
   if (
     part.status === 'running'
+    && !runningCommand
     && !part.toolResult
     && !part.toolError
     && !part.inputPreview?.content
@@ -1780,6 +2012,21 @@ function commandElapsedLabel(part: MessagePart): string {
   return seconds >= 1 ? `${seconds}s` : ''
 }
 
+/**
+ * 说明：(终端窗头补上 shell 标签与
+ * 复制入口，复制的是"命令 + 输出"整段，便于把失败现场直接贴出去。)
+ */
+function copyCommandBlock(part: MessagePart): void {
+  const payload = [`$ ${commandDisplayText(part)}`, commandOutputText(part)]
+    .filter(text => Boolean(String(text || '').trim()))
+    .join('\n')
+  if (!payload) return
+  void Promise.resolve(copyText(payload)).catch(() => {})
+  copiedActionId.value = `command:${part.id}`
+  if (copiedActionTimer) clearTimeout(copiedActionTimer)
+  copiedActionTimer = setTimeout(() => { copiedActionId.value = '' }, 1400)
+}
+
 function commandExitCode(part: MessagePart): number | null {
   const meta = (part.metadata || {}) as Record<string, unknown>
   const raw = meta.exit_code ?? meta.exitCode
@@ -1820,14 +2067,7 @@ function toolRowFlagTone(part: MessagePart): ToolRowFlagTone | '' {
   return fileDiffStat(part) ? 'stat' : ''
 }
 
-// user:“工具行那个✔和✕，用图标，不要纯勾纯 x”+(成败标记改用 Check/X 图标，文字只保留结论)。
-function toolRowFlagIcon(part: MessagePart): LucideIcon | null {
-  const tone = toolRowFlagTone(part)
-  if (tone === 'good') return Check
-  if (tone === 'bad') return X
-  return null
-}
-
+// 说明：(成败标记改用 Check/X 图标，文字只保留结论)。
 function toolRowFlagText(part: MessagePart): string {
   const memory = memoryRowDirection(part)
   if (memory) return memory === 'read' ? t("读") : t("写")
@@ -2033,6 +2273,19 @@ function shouldShowShallowThinkingPending(msg: CoreMessage): boolean {
     && !hasAnswerContent(msg)
 }
 
+/**
+ * 说明：(阶段由后端实时事实推进；没有阶段标记时按阶段一
+ * 处理，因为消息刚发出、请求还没确认送达)。
+ */
+function modelRequestPhase(msg: CoreMessage): 'sending' | 'waiting' {
+  const phase = String((msg.metadata as Record<string, unknown> | undefined)?.modelPhase || '')
+  return phase === 'request_sent' || phase === 'first_token' ? 'waiting' : 'sending'
+}
+
+function modelRequestPhaseLabel(msg: CoreMessage): string {
+  return modelRequestPhase(msg) === 'waiting' ? t("等待模型回应") : t("正在发送请求")
+}
+
 function hasReasoningContent(msg: CoreMessage): boolean {
   return processParts(msg).some(part => (
     part.partType === 'reasoning'
@@ -2166,6 +2419,10 @@ function isProcessExpanded(msg: CoreMessage): boolean {
   // 若按完成态折叠，用户正看着的那段过程文字会当场收进卡里——回合还在跑就保持
   // 展开，回合结束后仍旧回落到完成态折叠。
   if (isActiveTurnMessage(msg)) return true
+  // 说明：(折叠是「这一轮正常跑完」
+  // 的结论：暂停、中断、失败都保持展开，别让内容在用户还想看的时候收走。)
+  const turnStatus = String((props.msg.metadata as Record<string, unknown> | undefined)?.turnStatus || '')
+  if (turnStatus && turnStatus !== 'completed' && turnStatus !== 'idle') return true
   // Compaction is already a concise status row. Keep it visible so native
   // summary deltas and the terminal result are never hidden by a second,
   // redundant process disclosure.
@@ -2255,11 +2512,12 @@ function answerContent(msg: CoreMessage): string {
 
 const editingMessageId = ref('')
 const editDraft = ref('')
+const editSubmitting = ref(false)
 const editInputRef = ref<{ focus: () => void } | null>(null)
 
 // ── User bubble auto-fold ──
 
-// user:“令用户气泡过长时自动折叠”+(长消息默认折叠，展开与否按消息 id 记忆；
+// 说明：(长消息默认折叠，展开与否按消息 id 记忆；
 // 折叠只是展示层裁剪，复制/编辑/另开等动作继续使用完整原文)。
 const userBubbleExpandedIds = ref<Set<string>>(new Set())
 
@@ -2319,7 +2577,10 @@ function userActionPayload(msg: CoreMessage): AssistantActionPayload {
   return { turnId: userTurnId(msg), content: String(msg.content || '') }
 }
 
+// 说明：(点击编辑时记住版本，点击发送时沿用它)。
+let editBasis: CoreMessageEditBasis | undefined
 function startEditMessage(msg: CoreMessage) {
+  editBasis = props.readEditBasis?.()
   editDraft.value = String(msg.content || '')
   editingMessageId.value = msg.id
   // 打开编辑即落好光标，不必再点一次输入框
@@ -2327,21 +2588,31 @@ function startEditMessage(msg: CoreMessage) {
 }
 
 function cancelEditMessage() {
+  if (editSubmitting.value) return
+  editBasis = undefined
   editingMessageId.value = ''
   editDraft.value = ''
 }
 
 function confirmEditMessage(msg: CoreMessage) {
   const content = editDraft.value.trim()
-  if (!content) return
+  if (!content || editSubmitting.value) return
+  // 说明：(真实会话等待回执，失败或冲突时原稿仍在编辑器里)。
+  const awaitReceipt = Boolean(props.readEditBasis)
+  editSubmitting.value = awaitReceipt
   emit('edit-message', {
     turnId: userTurnId(msg),
     content,
+    ...(editBasis ? { basis: editBasis } : {}),
+    ...(awaitReceipt ? { onSettled: (accepted: boolean) => {
+      editSubmitting.value = false
+      if (accepted) cancelEditMessage()
+    } } : {}),
     attachments: attachmentParts(msg)
       .map(part => attachmentFromPart(part))
       .filter((attachment): attachment is CoreAttachment => attachment !== null),
   })
-  cancelEditMessage()
+  if (!awaitReceipt) cancelEditMessage()
 }
 
 // ── Assistant reply hover actions ──
@@ -2449,27 +2720,26 @@ function processGroupCurrentPart(group: PartGroupProcessGroup): MessagePart {
     || group.parts[group.parts.length - 1]
 }
 
-function processIcon(part: MessagePart): LucideIcon {
-  if (part.status === 'error') return TriangleAlert
-  if (part.status === 'pending') return Hourglass
-  if (part.partType === 'reasoning') return Brain
-  if (part.partType === 'compaction') return Minimize2
-  const subAgentEvent = subAgentEventKind(part)
-  if (subAgentEvent === 'created') return UserRoundPlus
-  if (subAgentEvent === 'enabled') return Power
-  if (subAgentEvent === 'closed') return PowerOff
-  if (subAgentEvent === 'message_sent') return Send
-  if (subAgentEvent === 'message_received') return Inbox
-  const name = String(part.toolName || part.label || '').toLowerCase()
-  if (/command|shell|exec|bash|powershell|run|npm|python/.test(name)) return Terminal
-  if (/write|edit|patch|apply|create/.test(name)) return FilePenLine
-  if (/read|cat|get-content|open/.test(name)) return FileText
-  if (/list|ls|dir/.test(name)) return Folder
-  if (/grep|rg|search|find|glob/.test(name)) return Search
-  if (/fetch|browser|http|web/.test(name)) return Globe
-  if (/git|commit|branch/.test(name)) return GitBranch
-  if (/question|ask|decision/.test(name)) return CircleHelp
-  return Wrench
+/**
+ * 子代理事件行按事件类型取图形（创建 / 启用 / 关闭 / 收发消息各有专属图标），
+ * 其余行照旧按工具名与部件类型判定。
+ */
+/**
+ * 子代理事件行的图形按事件类型区分：把事件当成 lifecycle/action 交给图标解析，
+ * 创建 / 启用 / 关闭 / 收发消息各走各的图形，不再一律画成"新建成员"。
+ */
+function processIconArgs(part: MessagePart): unknown {
+  const event = subAgentEventKind(part)
+  if (!event) return part.toolArgs
+  return { ...(part.toolArgs || {}), lifecycle_action: event, action: event }
+}
+
+function processIconKindOverride(part: MessagePart): 'subagent' | undefined {
+  return subAgentEventKind(part) ? 'subagent' : undefined
+}
+
+function processIconLabel(part: MessagePart): string {
+  return subAgentEventKind(part) || String(part.label || '')
 }
 
 function processIconStateClass(part: MessagePart): string {
@@ -2596,6 +2866,8 @@ function processActionTitle(name: string, target: string): string {
   if (/list|ls|dir/.test(name)) return target ? t("列出 {0}", { 0: target }) : t("列出目录")
   if (/grep|rg|search|find|glob/.test(name)) return target ? t("搜索 {0}", { 0: target }) : t("搜索内容")
   if (/write|create/.test(name)) return target ? t("创建 {0}", { 0: target }) : t("创建文件")
+  // 说明：（移动/重命名是常见动作，行标题不该退回成 move_files 这样的裸工具名）。
+  if (/move|rename/.test(name)) return target ? t("移动 {0}", { 0: target }) : t("移动文件")
   if (/edit|patch|apply/.test(name)) return target ? t("编辑 {0}", { 0: target }) : t("编辑文件")
   if (/fetch|browser|http/.test(name)) return target ? t("获取网页 {0}", { 0: target }) : t("获取网页")
   if (/delete|remove/.test(name)) return target ? t("删除 {0}", { 0: target }) : t("删除内容")
@@ -2996,47 +3268,122 @@ function compactionAccessibleLabel(part: MessagePart): string {
   return detail ? `${compactionTitle(part)}，${detail}` : compactionTitle(part)
 }
 
-function artifactPath(artifact: { uri?: string; artifact_id?: string; metadata?: Record<string, unknown> }): string {
-  let path = typeof artifact.uri === 'string' && artifact.uri
-    ? artifact.uri
-    : (typeof (artifact as { path?: string }).path === 'string' ? String((artifact as { path?: string }).path) : '')
-  if (props.projectId && artifact.artifact_id) {
-    const query = path ? `?path=${encodeURIComponent(path)}` : ''
-    return `/projects/${encodeURIComponent(props.projectId)}/artifacts/${encodeURIComponent(artifact.artifact_id)}/file${query}`
-  }
-  if (path.startsWith('attachment://')) {
-    return `/attachments/${encodeURIComponent(path.slice('attachment://'.length))}/download`
-  }
-  if (props.projectId && path.startsWith('workspace://')) path = path.slice('workspace://'.length)
-  if (props.projectId && path) {
-    return `/projects/${encodeURIComponent(props.projectId)}/files/raw?path=${encodeURIComponent(path)}`
-  }
-  return ''
+function artifactPath(artifact: { uri?: string; path?: string; artifact_id?: string; metadata?: Record<string, unknown> }): string {
+  // 说明：(路径解析统一交给 artifactSource：附件库的绝对存储
+  // 路径、没有项目上下文时的相对路径都有兜底通道，不再解析成空串让人只看到"取不到"。)
+  return artifactSourcePath(artifact, { projectId: props.projectId, workRoot: props.workRoot })
 }
 
 function imageSrc(artifact: { uri?: string; path?: string; artifact_id?: string; availability?: string; metadata?: Record<string, unknown> }): string {
   // read_file 图片结果：只有内联的 base64 data URL 才直接内联渲染；被换成引用的
-  // 条目没有内联正文，落到下面的按需取字节（path/uri → 本地文件或 HTTP）。
+  // 条目没有内联正文，落到按需取字节（见 loadArtifactSource）。
   const dataUrl = inlineImageDataUrl(artifact)
   if (dataUrl) return dataUrl
-  let path = typeof artifact.uri === 'string' ? artifact.uri : (artifact.path || '')
-  if (path.startsWith('workspace://')) path = path.slice('workspace://'.length)
-  // Tauri 桌面端：work_root 内相对路径（.lam/artifacts/...）直接读本地文件
-  // （asset protocol），不绕后端 HTTP——新旧消息的 uri 均为无前缀相对路径
-  const localFileSrc = (window as { __LAMTOOLS_FILE_SRC__?: (abs: string) => string }).__LAMTOOLS_FILE_SRC__
-  const relative = workspaceRelativePath(path)
-  if (
-    typeof localFileSrc === 'function'
-    && props.workRoot
-    && relative
-    && !relative.startsWith('attachment://')
-    && !/^https?:\/\//i.test(relative)
-  ) {
-    const abs = `${String(props.workRoot).replace(/\\+$/, '')}\\${relative.replace(/\//g, '\\')}`
-    const src = localFileSrc(abs)
-    if (src) return src
-  }
   return artifactUrls[artifactKey(artifact)] || ''
+}
+
+/**
+ * 结构化结果才换容器：结果本身是 JSON 对象/数组时才认，散文与日志继续走原文。
+ * 说明：(只有真的带 title+url 的结果才转胶囊，避免把普通文本硬拆成卡片。)
+ */
+function parsedToolJson(part: MessagePart): unknown {
+  const raw = displayToolResult(part)
+  if (!raw) return null
+  const text = raw.trim()
+  if (!text.startsWith('{') && !text.startsWith('[')) return null
+  if (text.length > 20000) return null
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return null
+  }
+}
+
+function searchPills(part: MessagePart): Array<{ title: string; url: string; snippet?: string }> {
+  const value = parsedToolJson(part)
+  if (!Array.isArray(value) || value.length === 0) return []
+  const results: Array<{ title: string; url: string; snippet?: string }> = []
+  for (const item of value.slice(0, 20)) {
+    if (!item || typeof item !== 'object') return []
+    const row = item as Record<string, unknown>
+    const title = String(row.title || row.name || '').trim()
+    const url = String(row.url || row.link || row.href || '').trim()
+    if (!title || !url) return []
+    const snippet = String(row.snippet || row.description || row.summary || '').trim()
+    results.push({ title, url, ...(snippet ? { snippet } : {}) })
+  }
+  return results
+}
+
+/** 说明：(扁平 JSON 才转键值胶囊。) */
+function kvEntries(part: MessagePart): Array<{ key: string; value: string }> {
+  const value = parsedToolJson(part)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return []
+  const entries: Array<{ key: string; value: string }> = []
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (raw !== null && typeof raw === 'object') return []
+    const text = String(raw ?? '').trim()
+    if (!text || text.length > 120) return []
+    entries.push({ key, value: text })
+  }
+  return entries.length > 0 && entries.length <= 8 ? entries : []
+}
+
+function kvStatus(part: MessagePart): 'success' | 'error' | 'running' {
+  if (part.status === 'error') return 'error'
+  if (part.status === 'running') return 'running'
+  return 'success'
+}
+
+function kvDurationMs(part: MessagePart): number | undefined {
+  const start = part.startedAt ? new Date(part.startedAt).getTime() : Number.NaN
+  const end = part.completedAt ? new Date(part.completedAt).getTime() : Number.NaN
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return undefined
+  return Math.max(0, end - start)
+}
+
+const MEDIA_MIME_RE = /^(image|video|audio)\//
+const MEDIA_EXT_RE = /\.(png|jpe?g|webp|gif|svg|mp4|webm|mov|m4v|mp3|wav|m4a|ogg|flac|pdf)$/i
+
+function isMediaArtifact(artifact: ToolArtifact): boolean {
+  const mime = String(artifact.mime_type || '').toLowerCase()
+  if (MEDIA_MIME_RE.test(mime) || mime === 'application/pdf') return true
+  return MEDIA_EXT_RE.test(String(artifact.uri || artifact.path || ''))
+}
+
+/**
+ * 说明：(读文件行的图片/音视频/PDF 直接挂在标题下面，
+ * 不再藏在展开体里；地址解析与灯箱都复用既有通道，坏图走徽章降级。)
+ */
+function mediaFilesOf(part: MessagePart): Array<{ path: string; name?: string; mime?: string; sizeLabel?: string; url?: string; error?: boolean }> {
+  const files: Array<{ path: string; name?: string; mime?: string; sizeLabel?: string; url?: string; error?: boolean }> = []
+  for (const artifact of part.artifacts || []) {
+    if (!isMediaArtifact(artifact)) continue
+    const key = artifactKey(artifact)
+    if (!key) continue
+    const failed = artifactLoadFailedFor(artifact)
+    files.push({
+      path: key,
+      name: imageAlt(artifact),
+      mime: String(artifact.mime_type || ''),
+      sizeLabel: artifactSizeLabel(artifact) || undefined,
+      url: failed ? '' : imageSrc(artifact),
+      error: failed,
+    })
+  }
+  return files
+}
+
+/** 缩略图点开：走既有的图片灯箱通道，取字节与降级都由它负责。 */
+function openArtifactPreview(part: MessagePart, file: { path?: string }): void {
+  const artifact = (part.artifacts || []).find(item => artifactKey(item) === file.path)
+  if (artifact) void openImagePreview(artifact)
+}
+
+/** 降级徽章被点：重新取一次字节，失败仍留在降级态。 */
+function retryArtifactPreview(part: MessagePart, file: { path?: string }): void {
+  const artifact = (part.artifacts || []).find(item => artifactKey(item) === file.path)
+  if (artifact) retryArtifactSource(artifact)
 }
 
 function imageAlt(artifact: { name?: string; uri?: string }): string {
@@ -3084,9 +3431,14 @@ async function verifyReportPaths(): Promise<void> {
       const response = await props.transport.request<TransportHttpResponse>({
         kind: 'http',
         method: 'GET',
-        path: `/projects/${encodeURIComponent(projectId)}/files/content?path=${encodeURIComponent(reference)}`,
+        path: `/projects/${encodeURIComponent(projectId)}/files/exists?path=${encodeURIComponent(reference)}`,
       })
-      const exists = response.status >= 200 && response.status < 300
+      // 说明：(存在性要在任意文件类型上成立；读取正文接口
+      // 对二进制返回 422，会把图片、PDF、Office 误判成不存在)。
+      let exists = false
+      if (response.status >= 200 && response.status < 300) {
+        try { exists = JSON.parse(new TextDecoder().decode(response.body)).exists === true } catch { exists = false }
+      }
       reportPathStates.value = { ...reportPathStates.value, [reference]: exists ? 'exists' : 'missing' }
     } catch {
       // 网络/传输失败不算"不存在"：放掉这次，下次内容变化时再问。
@@ -4315,15 +4667,15 @@ function formatSeconds(ms: number): string {
   return String(Math.max(1, Math.round(ms / 1000)))
 }
 
-function processBarStatus(msg: CoreMessage): string {
-  if (isLiveMessage(msg)) return 'part-dot--running'
+function processBarStatus(msg: CoreMessage): 'loading' | 'success' | 'error' {
+  if (isLiveMessage(msg)) return 'loading'
   const parts = processParts(msg)
   const hasError = parts.some(p => p.status === 'error')
-  if (hasError) return 'part-dot--error'
-  if (answerContent(msg)) return 'part-dot--completed'
+  if (hasError) return 'error'
+  if (answerContent(msg)) return 'success'
   const allDone = parts.every(p => p.status === 'completed' || p.status === 'error' || p.partType === 'text')
-  if (allDone) return 'part-dot--completed'
-  return 'part-dot--running'
+  if (allDone) return 'success'
+  return 'loading'
 }
 
 // ── Context tools ──
@@ -4443,20 +4795,19 @@ function formatContextSummary(c: ContextCounts): string {
 .process-tool-flag--stat { gap: 5px; padding-left: 8px; }
 .process-tool-flag-add { color: color-mix(in srgb, var(--green) 78%, var(--theme-main-text, #fff) 22%); }
 .process-tool-flag-del { color: color-mix(in srgb, var(--red) 78%, var(--theme-main-text, #fff) 22%); }
-.tool-card-header.has-flag {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas:
-    "marker title flag"
-    ". args flag";
-}
 .tool-card-header.has-flag .process-tool-flag {
-  grid-area: flag;
+  grid-area: meta;
+  justify-self: end;
+  white-space: nowrap;
   margin-left: 0;
   padding-left: 0;
 }
 
-/* 折叠组头的步骤计数：第三列小字，展开后随行列表一并隐藏。 */
+/* 说明：(步骤计数与折叠箭头
+   都贴住右侧，各自占一列 max-content，长标题只能挤压中间那列，不能把它们挤没。) */
 .process-group-count {
+  grid-area: meta;
+  justify-self: end;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 45%, transparent);
   font-size: 11px;
   font-variant-numeric: tabular-nums;

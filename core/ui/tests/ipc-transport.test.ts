@@ -24,7 +24,7 @@ function harness() {
 }
 
 /**
- * user:“手机版发一条消息之后它不会回我……等一段时间把软件退出再重进才行”+
+ * 说明：
  * (手机本地 Core 的通道必须像直连一样，把 notification 的 params 拆出来。
  * 整帧塞进 params 时事件没有 thread_id / seq / payload，界面会静默丢掉每条
  * 直播事件，只有重启后 HTTP 拉历史才看得到回复。)

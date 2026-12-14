@@ -12,11 +12,13 @@ import { DEFAULT_THEME } from '@/helpers/theme.ts'
 export type DensityMode = 'compact' | 'standard' | 'loose'
 export type { ThemeData, ThemeCSSVars }
 
-/* user:“让左侧栏和主内容区中间的边界可以被拖动”+(会话栏宽度由用户拖定：
+/* 说明：(会话栏宽度由用户拖定：
    默认档位仍由样式表按窗口宽度给，拖过之后以用户值为准；键盘微调一档 16px)。 */
 export const LEFT_DRAWER_WIDTH_MIN = 160
 export const LEFT_DRAWER_WIDTH_MAX = 480
 export const LEFT_DRAWER_WIDTH_STEP = 16
+// Match the existing compact desktop tier in layout.css / workspace-shell.css.
+const COMPACT_DESKTOP_WIDTH = 820
 
 /**
  * How long `.drawer-right` takes to retract. Must stay equal to the
@@ -28,6 +30,8 @@ export const RIGHT_DRAWER_RETRACT_MS = 180
 export interface ShellLayoutOptions {
   /** localStorage key prefix for the consuming member product */
   storageKey: string
+  compactChrome?: boolean
+  requiresLeftDrawer?: () => boolean
   /** Initial density */
   density?: DensityMode
   /** Initial content width (560–1120) */
@@ -36,13 +40,18 @@ export interface ShellLayoutOptions {
   theme?: ThemeData
   /** Whether the right panel is visible at all */
   showRightPanel?: boolean
+  /** Runtime platform; phones and compact desktop windows have distinct navigation. */
+  platform?: string
   /** Callback when settings button is clicked */
   onSettings?: () => void
 }
 
 export function useShellLayout(options: ShellLayoutOptions) {
+  const mobilePlatform = options.platform === 'mobile'
   // --- state ---
-  const leftOpen = ref(true)
+  // 说明：(窄桌面使用独立的临时开合；宽窗的手动选择仍保留)。
+  const dockedLeftOpen = ref(true)
+  const overlayLeftOpen = ref(false)
   const rightOpen = ref(false)
   const leftPinned = ref(true)
   const rightPinned = ref(false)
@@ -54,11 +63,35 @@ export function useShellLayout(options: ShellLayoutOptions) {
   const contentWidth = ref(options.contentWidth ?? 780)
   /* 用户拖定的会话栏宽度（px）；null 表示继续跟随样式表按窗口给出的默认档位。 */
   const leftWidth = ref<number | null>(null)
+  const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
+  const desktopLeftOverlay = computed(() => !mobilePlatform && Boolean(options.compactChrome)
+    && viewportWidth.value > 0 && viewportWidth.value <= COMPACT_DESKTOP_WIDTH)
+  // 说明：(桌面小窗跟右上远程入口使用同一断点；不影响手机和中等宽度临时侧栏。)
+  const desktopSingleColumn = computed(() => desktopLeftOverlay.value && viewportWidth.value <= 640)
+  const leftOpen = computed({
+    get: () => desktopLeftOverlay.value ? overlayLeftOpen.value : dockedLeftOpen.value,
+    set: (open: boolean) => {
+      // 窄屏：(页面暂时隐藏侧栏时，不改写桌面侧栏开合状态)。
+      if (!mobilePlatform && sidebarCollapsed.value) return
+      if (desktopLeftOverlay.value) overlayLeftOpen.value = open
+      else dockedLeftOpen.value = open
+    },
+  })
+  watch(desktopLeftOverlay, () => { overlayLeftOpen.value = false }, { flush: 'sync' })
+  // 说明：(桌面侧栏只在显示时按窗口收窄，放大后恢复原宽度)。
+  const maxLeftWidth = computed(() => viewportWidth.value > 0
+    ? Math.min(LEFT_DRAWER_WIDTH_MAX, Math.max(LEFT_DRAWER_WIDTH_MIN, viewportWidth.value - 360))
+    : LEFT_DRAWER_WIDTH_MAX)
+  const effectiveLeftWidth = computed(() => leftWidth.value === null ? null : Math.min(leftWidth.value, maxLeftWidth.value))
   const theme = ref<ThemeData>(options.theme ?? { ...DEFAULT_THEME })
 
   // --- shell class ---
+  // 说明：(设置等把导航放在会话侧栏的页面需要保留该栏)。
+  const leftDrawerShown = computed(() => !sidebarCollapsed.value
+    && (leftOpen.value || (!desktopLeftOverlay.value && Boolean(options.requiresLeftDrawer?.()))))
   const shellClass = computed(() => ({
-    'left-open': leftOpen.value && !sidebarCollapsed.value,
+    'left-open': leftDrawerShown.value && !desktopLeftOverlay.value,
+    'workspace-shell--left-overlay': desktopLeftOverlay.value,
     'right-open': rightOpen.value,
     'right-pinned': rightPinned.value,
     [`density-${density.value}`]: true,
@@ -68,21 +101,6 @@ export function useShellLayout(options: ShellLayoutOptions) {
 
   /** True whenever the right rail occupies the workspace. */
   const rightDrawerShown = computed(() => rightOpen.value)
-
-  // The native title bar lives outside `.workspace-shell`, so mirror only the
-  // two live main-surface insets to :root for title-bar extensions such as
-  // Workflow tabs. This keeps them aligned while drawers open, close or pin.
-  const titlebarMainInsets = computed(() => {
-    // 右侧抽屉只剩贴边图标竖栏，宽度恒等于 --right-rail-width。
-    const rightWidth = 46
-    return {
-      // 拖过宽度后不能再交给 --sidebar-width：它在 :root 只能解析出默认档。
-      left: !leftOpen.value
-        ? '18px'
-        : leftWidth.value !== null ? `${leftWidth.value}px` : 'var(--sidebar-width)',
-      right: (rightOpen.value && rightPinned.value) ? `${rightWidth}px` : '18px',
-    }
-  })
 
   // --- shell CSS variables ---
   const shellStyle = computed(() => {
@@ -94,9 +112,9 @@ export function useShellLayout(options: ShellLayoutOptions) {
     const titlebarBg = stops.length > 0 ? (stops[0].color || '#111111') : '#111111'
     return {
       '--content-width': `${Math.min(1120, Math.max(560, contentWidth.value))}px`,
-      // 用户拖定的宽度内联在 shell 上，盖过样式表里的三档默认值；手机抽屉不吃它。
-      ...(leftWidth.value !== null && !isNarrowViewport.value
-        ? { '--sidebar-width': `${leftWidth.value}px` }
+      // 用户拖定的宽度只用于占据布局的桌面栏，不改变浮层宽度。
+      ...(effectiveLeftWidth.value !== null && !isNarrowViewport.value && !desktopLeftOverlay.value
+        ? { '--sidebar-width': `${effectiveLeftWidth.value}px` }
         : {}),
       '--theme-titlebar-bg': titlebarBg,
       ...cssVars,
@@ -127,24 +145,14 @@ export function useShellLayout(options: ShellLayoutOptions) {
     { immediate: true },
   )
 
-  watch(
-    titlebarMainInsets,
-    ({ left, right }) => {
-      if (typeof document === 'undefined') return
-      document.documentElement.style.setProperty('--titlebar-main-left', left)
-      document.documentElement.style.setProperty('--titlebar-main-right', right)
-    },
-    { immediate: true },
-  )
-
   /* 拖出来的宽度按视口收口：给聊天区至少留 360px，窄窗口也不会把主区挤没。 */
   function clampLeftWidth(value: number): number {
-    const viewport = typeof window === 'undefined' ? 0 : window.innerWidth
-    const maxByViewport = viewport > 0
-      ? Math.max(LEFT_DRAWER_WIDTH_MIN, viewport - 360)
-      : LEFT_DRAWER_WIDTH_MAX
-    const upper = Math.min(LEFT_DRAWER_WIDTH_MAX, maxByViewport)
+    const upper = maxLeftWidth.value
     return Math.round(Math.min(Math.max(value, LEFT_DRAWER_WIDTH_MIN), upper))
+  }
+
+  function syncViewportWidth() {
+    viewportWidth.value = window.innerWidth
   }
 
   function setLeftWidth(value: number | null): void {
@@ -159,9 +167,11 @@ export function useShellLayout(options: ShellLayoutOptions) {
   // --- drawer controls ---
   function setSidebarCollapsed(collapsed: boolean) {
     sidebarCollapsed.value = collapsed
+    if (collapsed) overlayLeftOpen.value = false
   }
 
   function toggleLeftPinned() {
+    if (desktopLeftOverlay.value) return
     leftPinned.value = !leftPinned.value
     if (leftPinned.value) leftOpen.value = true
   }
@@ -172,7 +182,7 @@ export function useShellLayout(options: ShellLayoutOptions) {
   }
 
   function onLeftDrawerLeave() {
-    if (!leftPinned.value) leftOpen.value = false
+    if (!options.compactChrome && !leftPinned.value) leftOpen.value = false
   }
 
   function onRightDrawerLeave() {
@@ -236,10 +246,11 @@ export function useShellLayout(options: ShellLayoutOptions) {
     // bypassed their open state and coupled this composable to their DOM,
     // audit 19 S3).
     if (
+      !options.compactChrome &&
       !leftPinned.value &&
       leftOpen.value &&
       !target.closest('.drawer-left') &&
-      !target.closest('.edge-left') &&
+      !target.closest('.workspace-left-rail') &&
       // 拖分界线不算“点在抽屉外”，否则会话栏会在拖动开始的一瞬间收起。
       !target.closest('.sidebar-resize-handle')
     ) {
@@ -264,11 +275,17 @@ export function useShellLayout(options: ShellLayoutOptions) {
   }
 
   function onKeydown(event: KeyboardEvent) {
+    // A desktop overlay can be dismissed even while a sidebar field has focus.
+    if (desktopLeftOverlay.value && leftDrawerShown.value && event.key === 'Escape'
+        && !event.isComposing && !event.defaultPrevented && !event.repeat) {
+      leftOpen.value = false
+      return
+    }
     // Never hijack keys while the user is typing (IME composition, input
     // fields) or when a repeat is held (audit 19 S3).
     if (event.repeat || isTypingTarget(event.target)) return
     // Ctrl+Tab → toggle left drawer
-    if (event.ctrlKey && event.key.toLowerCase() === 'tab') {
+    if (!options.compactChrome && event.ctrlKey && event.key.toLowerCase() === 'tab') {
       event.preventDefault()
       if (leftPinned.value) {
         leftPinned.value = false
@@ -288,7 +305,7 @@ export function useShellLayout(options: ShellLayoutOptions) {
     if (event.key === 'Escape') {
       if (isNarrowViewport.value) closeDrawers()
       else {
-        if (!leftPinned.value) leftOpen.value = false
+        if (!options.compactChrome && !leftPinned.value) leftOpen.value = false
         if (!rightPinned.value) rightOpen.value = false
       }
       return
@@ -296,9 +313,12 @@ export function useShellLayout(options: ShellLayoutOptions) {
   }
 
   let narrowMediaQuery: MediaQueryList | undefined
+  // Keep the old phone gestures/breakpoint on mobile only. The desktop overlay
+  // is separately controlled by the existing project sidebar button.
   function syncViewportMode(event: MediaQueryList | MediaQueryListEvent) {
+    if (!mobilePlatform) return
     const wasNarrow = isNarrowViewport.value
-    isNarrowViewport.value = event.matches
+    isNarrowViewport.value = mobilePlatform && event.matches
     if (event.matches === wasNarrow) return
     if (!event.matches) {
       leftPinned.value = true
@@ -320,6 +340,8 @@ export function useShellLayout(options: ShellLayoutOptions) {
   onMounted(() => {
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeydown)
+    syncViewportWidth()
+    if (!mobilePlatform) window.addEventListener('resize', syncViewportWidth)
     narrowMediaQuery = window.matchMedia?.('(max-width: 640px)')
     if (narrowMediaQuery) {
       syncViewportMode(narrowMediaQuery)
@@ -334,10 +356,9 @@ export function useShellLayout(options: ShellLayoutOptions) {
   })
 
   onUnmounted(() => {
-    document.documentElement.style.removeProperty('--titlebar-main-left')
-    document.documentElement.style.removeProperty('--titlebar-main-right')
     document.removeEventListener('pointerdown', onPointerDown)
     document.removeEventListener('keydown', onKeydown)
+    if (!mobilePlatform) window.removeEventListener('resize', syncViewportWidth)
     if (narrowMediaQuery) {
       if (typeof narrowMediaQuery.removeEventListener === 'function') {
         narrowMediaQuery.removeEventListener('change', syncViewportMode)
@@ -363,7 +384,9 @@ export function useShellLayout(options: ShellLayoutOptions) {
       if (saved.density) density.value = saved.density
       if (saved.contentWidth) contentWidth.value = saved.contentWidth
       if (typeof saved.leftWidth === 'number' && Number.isFinite(saved.leftWidth)) {
-        leftWidth.value = clampLeftWidth(saved.leftWidth)
+        leftWidth.value = mobilePlatform
+          ? clampLeftWidth(saved.leftWidth)
+          : Math.round(Math.min(LEFT_DRAWER_WIDTH_MAX, Math.max(LEFT_DRAWER_WIDTH_MIN, saved.leftWidth)))
       }
       if (saved.theme) theme.value = migrateThemeDefaults({ ...DEFAULT_THEME, ...saved.theme })
     } catch {
@@ -390,14 +413,19 @@ export function useShellLayout(options: ShellLayoutOptions) {
   return {
     // state
     leftOpen,
+    leftDrawerShown,
     rightOpen,
     leftPinned,
     rightPinned,
     rightRetracting,
     isNarrowViewport,
+    desktopLeftOverlay,
+    desktopSingleColumn,
     density,
     contentWidth,
     leftWidth,
+    effectiveLeftWidth,
+    maxLeftWidth,
     theme,
     // computed
     shellClass,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 from collections.abc import Awaitable, Callable
@@ -12,12 +13,18 @@ from typing import Any
 from lamtools_core.event import CoreEvent
 from lamtools_core.llm import ChatMessage
 from lamtools_core.llm.image_payload import MESSAGE_ADDED_AT_STEP
-from lamtools_core.runtime import RuntimeCheckpointStore, RuntimeState, RuntimeStateConflictError, RuntimeStateStore
+from lamtools_core.runtime import RuntimeState, RuntimeStateConflictError, RuntimeStateStore
 
 from .operation_catalog import OperationResult
 
 
 PersistRunItems = Callable[[list[Any]], Awaitable[dict[str, Any] | None]]
+CommitReceipt = Callable[[dict[str, Any] | None], None]
+PersistWithReceipt = Callable[[list[Any], CommitReceipt, bool], Awaitable[dict[str, Any] | None]]
+
+
+class ApprovalDecisionAlreadyCommitted(RuntimeError):
+    """The persisted decision has already consumed this request."""
 RunItemsFactory = Callable[[list[CoreEvent]], list[Any]]
 SnapshotFactory = Callable[[list[CoreEvent]], dict[str, Any]]
 
@@ -37,6 +44,7 @@ class ApprovalResolutionLifecycle:
     persist_run_items: PersistRunItems
     run_items_from_events: RunItemsFactory
     snapshot_from_events: SnapshotFactory
+    persist_with_receipt: PersistWithReceipt | None = None
     decision_durable: bool = field(default=False, init=False)
     decision_event: CoreEvent = field(init=False)
     decision_run_items: list[Any] = field(default_factory=list, init=False)
@@ -123,12 +131,44 @@ class ApprovalResolutionLifecycle:
     async def persist_decision(self) -> OperationResult | None:
         self.decision_run_items = self.run_items_from_events([self.decision_event])
         try:
-            snapshot = await self.persist_run_items(self.decision_run_items)
-        except BaseException as exc:
+            if self.persist_with_receipt is not None:
+                snapshot = await self.persist_with_receipt(self.decision_run_items, self._mark_decision_committed, True)
+            else:
+                snapshot = await self.persist_run_items(self.decision_run_items)
+        except asyncio.CancelledError:
+            # A cancelled worker cannot reopen a decision whose commit may
+            # already have happened. Turn control or recovery owns the next state.
+            raise
+        except ApprovalDecisionAlreadyCommitted:
+            return OperationResult(
+                name=self.operation_name,
+                status="error",
+                payload={"thread_id": self.thread_id, "error": "approval already decided"},
+            )
+        except Exception as exc:
+            if self.decision_durable:
+                return None
             return await self._restore_retryable_pending(exc)
-        self.decision_durable = True
-        self.decision_snapshot = snapshot or self.snapshot_from_events([self.decision_event])
+        if not self.decision_durable:
+            self._mark_decision_committed(snapshot)
+        if self.decision_snapshot is None:
+            self.decision_snapshot = self.snapshot_from_events([self.decision_event])
         return None
+
+    def _mark_decision_committed(self, snapshot: dict[str, Any] | None) -> None:
+        self.decision_durable = True
+        self.decision_snapshot = snapshot
+
+    async def settle_failed_admission(self, exc: Exception) -> OperationResult:
+        """Admission failed before tool dispatch. Preserve the recorded answer."""
+        try:
+            return await self.finalize_failure(exc, failure_origin="approval_admission")
+        except RuntimeStateConflictError:
+            return OperationResult(
+                name=self.operation_name,
+                status="error",
+                payload={"thread_id": self.thread_id, "error": "approval continuation was superseded"},
+            )
 
     async def clear_pending_for_execution(self) -> None:
         self._require_durable_decision()
@@ -138,15 +178,14 @@ class ApprovalResolutionLifecycle:
         await self._commit_state(candidate)
 
     async def persist_tool_history(self, tool_history: ChatMessage) -> None:
-        # user:“作为下一轮的输入时，它应该是以自己本身的清晰度输入”+审批恢复写入的工具结果
-        # 与内核写入的工具结果使用同一个计数口径，紧接的续跑请求仍看原图。
-        if not isinstance(tool_history.metadata, dict):
-            tool_history.metadata = {}
-        tool_history.metadata.setdefault(
-            MESSAGE_ADDED_AT_STEP, int(self.state.turn_count)
-        )
+        await self.persist_tool_history_batch([tool_history])
+
+    async def persist_tool_history_batch(self, tool_results: list[ChatMessage]) -> None:
+        if not tool_results:
+            return
+        # The whole batch and its durable once-per-call receipt travel together.
         candidate = deepcopy(self.state)
-        await self._commit_state(candidate, tool_history=tool_history)
+        await self._commit_state(candidate, tool_results=tool_results)
 
     async def finalize_cancelled(self) -> OperationResult:
         self._require_durable_decision()
@@ -273,10 +312,24 @@ class ApprovalResolutionLifecycle:
         message: str,
     ) -> OperationResult:
         terminal_run_items = self.run_items_from_events(events)
+        terminal_committed = False
+        snapshot: dict[str, Any] | None = None
+
+        def committed(value: dict[str, Any] | None) -> None:
+            nonlocal terminal_committed, snapshot
+            terminal_committed = True
+            snapshot = value
+
         try:
-            snapshot = await self.persist_run_items(terminal_run_items)
-        except BaseException as exc:
-            return await self._terminal_persistence_failed(exc, message=message)
+            if self.persist_with_receipt is not None:
+                snapshot = await self.persist_with_receipt(terminal_run_items, committed, False)
+            else:
+                snapshot = await self.persist_run_items(terminal_run_items)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if not terminal_committed:
+                return await self._terminal_persistence_failed(exc, message=message)
         if snapshot is None:
             snapshot = self.snapshot_from_events([self.decision_event, *events])
         return OperationResult(
@@ -336,13 +389,18 @@ class ApprovalResolutionLifecycle:
             },
         )
 
-    async def _commit_state(self, candidate: RuntimeState, *, tool_history: ChatMessage | None = None) -> None:
+    async def _commit_state(
+        self, candidate: RuntimeState, *, tool_history: ChatMessage | None = None,
+        tool_results: list[ChatMessage] | None = None,
+    ) -> None:
+        pending = [*([tool_history] if tool_history is not None else []), *(tool_results or [])]
         try:
-            await self._save_state_once(candidate, tool_history=tool_history)
+            await self._save_state_once(candidate, tool_results=pending)
         except RuntimeStateConflictError:
-            latest = await self.state_store.get(self.thread_id)
-            if latest is None:
+            latest = await self.state_store.get(self.state.session_id)
+            if not self._owns_unchanged_approval(latest):
                 raise
+            assert latest is not None
             # Merge onto the winning state instead of wholesale-replacing its
             # metadata. Approval resolution only owns a small set of keys
             # (pending_approval / pending_waiting_request / approval_resolution)
@@ -356,14 +414,62 @@ class ApprovalResolutionLifecycle:
             latest.status = candidate.status
             latest.loop_state = candidate.loop_state
             candidate = latest
-            await self._save_state_once(candidate, tool_history=tool_history)
+            await self._save_state_once(candidate, tool_results=pending)
         self.state = candidate
 
-    async def _save_state_once(self, state: RuntimeState, *, tool_history: ChatMessage | None) -> None:
-        if tool_history is not None and isinstance(self.state_store, RuntimeCheckpointStore):
-            await self.state_store.append_history(self.thread_id, [tool_history.to_dict()])
-            await self.state_store.save(state)
+    def _owns_unchanged_approval(self, latest: RuntimeState | None) -> bool:
+        if (
+            latest is None or latest.session_id != self.state.session_id
+            or not self.state.run_id or latest.run_id != self.state.run_id
+            or latest.status != self.state.status or latest.loop_state != self.state.loop_state
+            or not self.request_id
+        ):
+            return False
+        for key in _APPROVAL_OWNED_METADATA_KEYS:
+            if latest.metadata.get(key) != self.state.metadata.get(key):
+                return False
+        pending = latest.metadata.get("pending_approval")
+        if isinstance(pending, dict):
+            call = pending.get("tool_call")
+            legacy_id = call.get("id") if isinstance(call, dict) else ""
+            return str(pending.get("request_id") or legacy_id or "") == self.request_id
+        resolution = latest.metadata.get("approval_resolution")
+        return isinstance(resolution, dict) and resolution.get("request_id") == self.request_id
+
+    async def _save_state_once(self, state: RuntimeState, *, tool_results: list[ChatMessage]) -> None:
+        messages: list[dict[str, Any]] = []
+        if tool_results:
+            turn = str(state.metadata.get("turn_id") or state.run_id or "").strip()
+            if not state.run_id or not turn:
+                raise RuntimeError("approval result has no stable run and turn identity")
+            old = state.metadata.get("approval_history_receipt")
+            scope = (state.run_id, turn)
+            ids = (
+                {item for item in old.get("call_ids", []) if isinstance(item, str)}
+                if isinstance(old, dict) and (old.get("run_id"), old.get("turn_id")) == scope
+                and isinstance(old.get("call_ids"), list) else set()
+            )
+            for result in tool_results:
+                call_id = str(result.tool_call_id or "").strip()
+                if not call_id:
+                    raise ValueError("approval history result must name its tool call")
+                if call_id in ids:
+                    continue
+                ids.add(call_id)
+                message = result.to_dict()
+                metadata = dict(message.get("metadata") or {})
+                metadata.setdefault(MESSAGE_ADDED_AT_STEP, int(state.turn_count))
+                message["metadata"] = metadata
+                messages.append(message)
+            state.metadata["approval_history_receipt"] = {
+                "run_id": scope[0], "turn_id": scope[1], "call_ids": sorted(ids),
+            }
+        save_checkpoint = getattr(self.state_store, "save_approval_checkpoint", None)
+        if callable(save_checkpoint):
+            await save_checkpoint(state, messages)
             return
+        if messages:
+            raise RuntimeError("this runtime store cannot atomically save approval results")
         await self.state_store.save(state)
 
     def _set_resolution_metadata(

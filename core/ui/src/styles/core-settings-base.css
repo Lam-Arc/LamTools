@@ -1,6 +1,6 @@
-/* user:“还有大文件拆分，以及你的分类是否覆盖了所有样式”+(由 core-settings.css 按区块拆出：基础行、通用控件与响应式；
+/* 说明：(由 core-settings.css 按区块拆出：基础行、通用控件与响应式；
    各分片按原文件顺序挂到 CoreSettings.vue 的多个 <style scoped src>，层叠顺序与拆分前一致)。 */
-/* user:“专门对小屏或者说分屏状态做一下适配”+(按页面实际宽度调整布局，宽窗口中的窄分屏也能独立折叠)。 */
+/* 说明：(按页面实际宽度调整布局，宽窗口中的窄分屏也能独立折叠)。 */
 
 .settings-editor-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* ── 上下文与记忆 (global context) editor ── */
@@ -52,18 +52,6 @@
   gap: 10px;
   margin-bottom: 10px;
   flex-wrap: wrap;
-}
-
-.dream-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-
-.dream-toggle-label {
-  font-size: 13px;
-  font-weight: 500;
 }
 
 .dream-min-turns {
@@ -167,7 +155,7 @@
   gap: 8px;
 }
 
-/* user:“合并去重”+(按钮的角色样式由 sunday-controls.css 的 .btn 基件统一提供，
+/* 说明：(按钮的角色样式由 sunday-controls.css 的 .btn 基件统一提供，
    设置页不再重复定义 primary 与 quiet)。 */
 
 .config-form {
@@ -438,14 +426,14 @@
   margin-top: 12px;
 }
 
-/* user:“可视化主题与布局编辑器”+(界面分区的编辑器入口卡片) */
+/* 说明：(界面分区的编辑器入口卡片) */
 .studio-entry { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .studio-entry-copy p { margin: 4px 0 0; color: var(--muted); font-size: var(--type-sm, 12px); line-height: 1.5; }
-/* user:“编辑布局是实验性功能”+(入口与通用设置使用同一种“实验性”标记样式) */
+/* 说明：(入口与通用设置使用同一种“实验性”标记样式) */
 .studio-entry-title { display: flex; align-items: center; gap: var(--space-2); }
 .studio-entry-badge { flex: 0 0 auto; padding: 1px var(--space-2); border-radius: 999px; background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) var(--alpha-hover), transparent); color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 65%, transparent); font-size: 10px; line-height: 1.6; }
 
-/* user:“重新设计模型与供应商界面”+(设置页铺满整版界面，目录才能像工作台一样占住窗口。) */
+/* 说明：(设置页铺满整版界面，目录才能像工作台一样占住窗口。) */
 .settings-root {
   height: 100%;
   min-height: 0;

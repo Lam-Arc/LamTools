@@ -7,7 +7,7 @@ import {
 } from '../src/appServer'
 
 /**
- * user:“内存：长时间使用保持有界，不随浏览过的消息数量无限增长”
+ * 说明：
  *
  * The projection cache is keyed by item/message id and only ever grows as the
  * user browses history. Without a bound, paging back through a long session

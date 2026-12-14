@@ -13,7 +13,7 @@ import {
 } from '../src/composer/execution'
 
 describe('core composer execution helpers', () => {
-  // user:“停用的在前端输入框里选择的时候就不显示了”+(停用模型不进选择器，两种视图都一样。)
+  // 说明：(停用模型不进选择器，两种视图都一样。)
   it('drops disabled models from the selectable options', () => {
     const models = [
       { id: 'model-on', provider_id: 'provider-1', model_id: 'on', display_name: 'On' },

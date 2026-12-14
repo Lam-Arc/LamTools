@@ -1,7 +1,7 @@
 /**
  * 主题文档模型（v1）。
  *
- * user:“可视化主题与布局编辑器”+
+ * 说明：
  * (编辑器保存的是声明式的布局与外观规则，不是整屏绝对坐标；文档必须带版本，
  *  能被校验、能迁移，并且只引用注册表里登记过的元素。)
  */
@@ -27,13 +27,13 @@ export interface StudioSize {
 export interface StudioSpacing {
   gap?: number
   /**
-   * user:“它这个东西应该是相对原版做了什么调整，不能把它做成一个绝对的数值，而是比如说 X+1 Y-2”+
+   * 说明：
    * (变长列表里每项的高度调整是相对增量：在自身实际高度后面叠加 N 像素，
    *  不写绝对高度、不把内容压平；负值等于收紧。)
    */
   blockExtra?: number
   /**
-   * user:“那个间距是干啥的？为什么我调了半天也没有反应呢？”+
+   * 说明：
    * (gap 只对 flex/grid 生效；块级容器改用子项外边距（margin-block-start），
    *  保证“间距”在两类容器上都有实际效果。未设置时按 gap 编译。)
    */
@@ -45,7 +45,7 @@ export interface StudioSpacing {
 export type StudioBackgroundFit = 'fixed' | 'contain' | 'cover' | 'stretch' | 'nineSlice' | 'tile'
 
 /**
- * user:“有些样式背景颜色不是纯色而是透明，而且那个背景色除了可直接选色，也应该和主题 token 关联上”+
+ * 说明：
  * (背景颜色可以是自定义色、透明，或绑定主题令牌：令牌编译成 var(--theme-*)，
  *  跟随主题预设自动变化；白名单限定可绑令牌，杜绝借字段注入任意 CSS。)
  */
@@ -61,7 +61,7 @@ export const STUDIO_COLOR_TOKENS = [
 export type StudioColorToken = typeof STUDIO_COLOR_TOKENS[number]
 
 /**
- * user:“把布局规则变量给统一……不要再有写死的值和无法被改变的值”+
+ * 说明：
  * (布局几何全部收敛到这几条变量：编辑器改尺寸写变量，主区域/输入栏等
  *  由变量派生的位置自动跟随，不再出现元素改了而布局不动的情况。)
  */
@@ -72,7 +72,7 @@ export const LAYOUT_VARIABLES = [
   '--layout-titlebar-height',
   '--layout-composer-height',
   '--layout-bottom-inset',
-  // user:“我认为主区和分屏本质是一个容器”+(分屏主面板宽度也是内容区的几何，同属布局变量)
+  // 说明：(分屏主面板宽度也是内容区的几何，同属布局变量)
   '--layout-split-primary-width',
 ] as const
 
@@ -98,7 +98,7 @@ export interface StudioBackground {
   assetRef?: string
   fit?: StudioBackgroundFit
   /**
-   * user:“添加的图像应该可以裁切、位移、缩放等等”+
+   * 说明：
    * (位置=背景焦点百分比（默认 50/50 居中）；缩放=相对原始尺寸的倍数，
    *  裁切交给 fit（cover/contain/九宫格），三者互不干扰。)
    */
@@ -107,7 +107,7 @@ export interface StudioBackground {
   scale?: number
   overflow?: StudioBackgroundOverflow
   /**
-   * user:“我不是说过图像不被容器裁切吗”+
+   * 说明：
    * (本地外绘需要元素成为定位宿主；编辑器在开启溢出时探测元素的 computed position，
    *  原本是 static 才记下这个标记，编译时补 position: relative，绝不覆盖已有定位。)
    */
@@ -128,7 +128,7 @@ export interface StudioText {
 export type StudioAnchorEdge = 'left' | 'right' | 'top' | 'bottom' | 'centerX' | 'centerY'
 
 /**
- * user:“子容器应当是相对于父容器的某一个边或者某几个边，设定距离，而在兜底呢，就是距离不得小于 0”+
+ * 说明：
  * (方案 §4.4：锚点明确引用目标对象的边/中心线，不能只存“相距某某 px”；
  *  单轴最多一个锚点，避免过约束与环形依赖，偏移量不得为负。)
  */
@@ -155,8 +155,7 @@ export interface StudioNodeStyle {
   text?: StudioText
   opacity?: number
   /**
-   * user:“我想的是 Z-index 从 1~9999 一直分层，然后 100 个 z 为一层，上限约 100 层……
-   *  这个图层应该像 PS 一样可单独编辑，显隐/锁定等”+
+   * 说明：
    * (层 = 100 个 z 一段：第 N 层占 (N-1)*100+1 ~ N*100；层内 100 个位置防止同容器打架。
    *  显隐/锁定是编辑器会话状态，不进主题文档、不影响发布。)
    */

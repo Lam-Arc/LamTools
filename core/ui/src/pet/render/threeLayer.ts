@@ -1,7 +1,7 @@
 /**
  * Three.js 渲染层：GLB/glTF 角色的真实加载与动画播放。
  *
- * user:“补齐 GLB/glTF 角色渲染与动画播放”+“角色的世界位置和速度由现有物理系统控制，
+ * 说明：“角色的世界位置和速度由现有物理系统控制，
  * 渲染器只负责正确表现角色和动画”+
  * (一个透明 WebGL 画布铺在覆盖层上，每只 3D 宠物用自己的矩形做视口与裁剪，
  *  位置永远来自引擎的 renderState，这一层不参与任何物理。)
@@ -365,8 +365,8 @@ export async function createThreePetLayer(deps: ThreeLayerDeps): Promise<ThreePe
 
   function cameraFor(THREEJS: typeof import('three'), width: number, height: number): import('three').OrthographicCamera {
     const aspect = width / Math.max(1, height)
-    // user:"出现了，但是没有下半身"+
-    // user:"碰撞箱不对，比实际偏高"+
+    // 说明：
+    // 说明：
     // (正交相机改为脚底锚定：可见区间 [0, 1.05]，脚底(世界 y=0)正好落在精灵框
     //  底边——即物理判定框的底边；头顶留 5% 余量给动画。以前上下各留 5%，
     //  角色整体悬空约 8px，看起来像"判定框比角色低/角色比实际偏高"。
@@ -390,11 +390,10 @@ export async function createThreePetLayer(deps: ThreeLayerDeps): Promise<ThreePe
         const slot = slots.get(pet.id)
         if (!slot || slot.kind !== 'blocky') continue
         slot.facing = pet.facing
-        // user:"向右走的时候是朝前的，向左走的时候是朝后的"+
+        // 说明：
         // (0/π 只会在正面/背面之间翻转，横着走永远是正脸。侧视卷轴应该是
         //  ±π/2：脸(皮肤 +Z 面)转向行进方向，看到的是侧面。)
-        // user:"在行走攀爬的时候冲着左右两侧没有问题，但是站着的时候，或者空闲的时候，
-        //  或者其他动作的时候，不应该冲着屏幕吗？"+
+        // 说明：
         // (只有移动姿态（行走/攀爬）侧脸朝行进方向；其余动作一律正脸朝观众。)
         const sideFacing = pet.actionId === 'walk' || pet.actionId === 'climb'
         slot.pivot.rotation.y = sideFacing ? (pet.facing < 0 ? -Math.PI / 2 : Math.PI / 2) : 0
@@ -413,8 +412,7 @@ export async function createThreePetLayer(deps: ThreeLayerDeps): Promise<ThreePe
       if (!slot) slot = createSlot(pet.id, key) || undefined
       if (!slot) continue
       slot.facing = pet.facing
-      // user:"在行走攀爬的时候冲着左右两侧没有问题，但是站着的时候，或者空闲的时候，
-      //  或者其他动作的时候，不应该冲着屏幕吗？"+
+      // 说明：
       // (只有移动姿态（行走/攀爬）侧脸朝行进方向；其余动作一律正脸朝观众。
       //  行进方向侧视见上一处注释：±π/2 才是侧面。)
       const sideFacing = pet.actionId === 'walk' || pet.actionId === 'climb'
@@ -441,7 +439,7 @@ export async function createThreePetLayer(deps: ThreeLayerDeps): Promise<ThreePe
       const pet = byId.get(petId)
       if (!pet || !pet.visible) continue
       let box = modelTargetBox(pet.rect, pet.clip)
-      // user:"依旧会超出显示框，你给显示框做成自适应或者调大点"+
+      // 说明：
       // (方块人的疑问动作会把手臂举到精灵框外，WebGL 裁剪会切掉手；绘制视口
       //  横向加宽 40%，只改裁剪区，物理判定框/点击域仍是原精灵框。)
       if (pet.clip?.type === 'blocky') {

@@ -11,8 +11,7 @@ import android.widget.Toast
 /**
  * The host's side of the floating ring and the small window.
  *
- * user:“手机悬浮环：可拖动的悬浮按钮 + 操作态 + 任意处长按浮出 Pin 环 + 滑动选择 + 扇区
- * 动作落地”+(所以这里只回答三件事：能不能画悬浮窗、开/关悬浮服务、进小窗；环怎么画、
+ * 说明：(所以这里只回答三件事：能不能画悬浮窗、开/关悬浮服务、进小窗；环怎么画、
  * 选哪个扇区全部在 [SundayOverlayService] 与 [OverlayRingView] 里)。
  *
  * Rust reaches this object through `#[no_mangle]` symbols; every `external fun` below has
@@ -40,7 +39,7 @@ object OverlayBridge {
   /**
    * One state report: permission, whether the service is alive, whether the user wants it.
    *
-   * user:“回到应用在 onResume 重查并 emit overlay-permission，界面据此刷新状态”+
+   * 说明：
    * (所以三件事一起报：只报权限的话，界面就不知道服务已经被系统杀掉了)。
    */
   @JvmStatic external fun nativeState(granted: Boolean, running: Boolean, wanted: Boolean)
@@ -96,7 +95,7 @@ object OverlayBridge {
   /**
    * Enters the small window, or brings the app forward when the device cannot.
    *
-   * user:“优先进入画中画（PiP），进不去时把 Sunday 自身切回前台”+(所以拒绝路径不是静默
+   * 说明：(所以拒绝路径不是静默
    * 返回 false：用户必须看到一句「当前设备不支持小窗」，并且应用回到前台而不是停在小窗按钮)。
    */
   @JvmStatic

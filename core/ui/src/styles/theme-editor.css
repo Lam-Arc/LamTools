@@ -175,7 +175,7 @@
   overflow-y: auto;
   border: 1px solid var(--theme-main-border, color-mix(in srgb, var(--settings-main-text, #fff) 12%, transparent));
   border-radius: var(--radius);
-  /* user:“加模糊就行，底色不用变”+
+  /* 说明：
      (弹出面板保持原来的底色，只补一层毛玻璃模糊，压住后面透出来的文字) */
   background: var(--settings-card-background, var(--settings-main-background, var(--theme-main-background)));
   -webkit-backdrop-filter: blur(var(--optical-glass-blur, 8px)) saturate(var(--optical-glass-saturation, 1.14));
@@ -353,7 +353,7 @@
   border-color: var(--settings-control-text, var(--theme-control-text));
 }
 
-/* user:“将主题的色彩设置改成 纯色/渐变/玻璃……图片，选择后再对应编辑模式”+
+/* 说明：
    (区域编辑器顶部先选样式；选中项用控制区实色+文字色，未选中保持透明。) */
 .theme-fill-modes,
 .theme-glass-levels {
@@ -391,7 +391,7 @@
   font-weight: 650;
 }
 
-/* user:“玻璃应该单独作为一个 preference 节点”+(玻璃材质与填充分开成两块：标签 + 三档) */
+/* 说明：(玻璃材质与填充分开成两块：标签 + 三档) */
 .theme-glass-preference {
   display: grid;
   gap: var(--space-2);

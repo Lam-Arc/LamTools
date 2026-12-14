@@ -267,7 +267,7 @@ describe('Ping 解耦与零宠物可用', () => {
     ping.openRing(960, 540)
     expect(ping.ring.visible).toBe(true)
     // 默认 6 个启用扇区，全部来自 config.ping.sectors，数量不硬编码。
-    // user:“把“切换会话”放在最右边”+(切换会话固定在正右方扇区，其余保持相对顺序)。
+    // 说明：放在最右边”+(切换会话固定在正右方扇区，其余保持相对顺序)。
     expect(ping.ring.sectors.map(sector => sector.id)).toEqual([
       'question', 'switch', 'exclamation', 'note', 'select', 'chat',
     ])
@@ -305,7 +305,7 @@ describe('Ping 解耦与零宠物可用', () => {
     } as PetBindingsState)
     const target1 = await explicit.pingTarget()
     expect(target1).toMatchObject({ projectId: 'proj-1', sessionId: 'sess-1', source: 'explicit' })
-    // user:“默认会话的名字就叫“ping””+(插件会话不能当目标：历史配置里的
+    // 说明：”+(插件会话不能当目标：历史配置里的
     // workflow 目标会被丢弃，回到 My Project 的默认 ping 会话。)
     const stale = new PetAgentHost(client, {
       pets: {},
@@ -340,7 +340,7 @@ describe('Ping 解耦与零宠物可用', () => {
     expect(ping.ensureCard(null, 'sess-2')).toBe(ping.cards.get('sess-2'))
     expect(ping.cards.size).toBe(2)
     // 轮盘内「切换会话」：写回 host 路由 + 配置持久化。
-    // user:“ping完之后用一个合适的大小打开Sunday本体”+(切换目标不再开卡片窗口。)
+    // 说明：(切换目标不再开卡片窗口。)
     const host = new PetAgentHost({} as PetAgentClient, { pets: {}, ping: { projectId: null, sessionId: null } })
     const depsPing = createPingRuntime(makeDeps({
       config,
@@ -385,8 +385,8 @@ describe('Ping 解耦与零宠物可用', () => {
 })
 
 describe('3D 相机取景', () => {
-  // user:"出现了，但是没有下半身"+"渲染器只负责正确表现角色"+
-  // user:"碰撞箱不对，比实际偏高"+
+  // 说明："渲染器只负责正确表现角色"+
+  // 说明：
   // (竖直可见区间固定 [0,1.05]（半高 0.525）：脚底贴精灵框底边，和物理 AABB
   //  的脚底同一锚点；头顶留 5% 余量。水平半宽必须与竖直同比例，否则"全身入画"
   //  修复会带来固定 ~10% 的横向拉伸；窄框保底可见宽 0.5，

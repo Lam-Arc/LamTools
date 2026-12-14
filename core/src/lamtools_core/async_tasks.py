@@ -11,7 +11,7 @@ T = TypeVar("T")
 
 
 async def finish_on_cancel(work: Coroutine[Any, Any, T], *, name: str) -> T:
-    # user:“该修修，相关插件也要修”+(请求断线和重复取消不能截断已开始的提交与启动交接；保留调用者的取消结果)。
+    # 说明：(请求断线和重复取消不能截断已开始的提交与启动交接；保留调用者的取消结果)。
     task = asyncio.create_task(work, name=name)
     try:
         return await asyncio.shield(task)

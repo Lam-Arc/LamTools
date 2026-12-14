@@ -2,7 +2,7 @@
   <Teleport to="body">
     <div class="studio-root" data-theme-studio>
       <!--
-        user:“父子是父子，层级是层级，不要混为一谈”+
+        说明：
         (左侧拆成两个独立视图：「元素」=父子结构树，纯层级结构；
          「图层」=按 z 排序的 PS 式图层列表，显隐/锁定/重排只属于图层。)
       -->
@@ -15,7 +15,7 @@
         :inert="!treeOpen"
         aria-label="图层"
       >
-        <!-- user:“左侧的元素卡和右侧的图层卡，以及底下的工具条，全部都可以被拖动”+(标题栏整条是拖拽手柄，按钮/页签不触发拖动) -->
+        <!-- 说明：(标题栏整条是拖拽手柄，按钮/页签不触发拖动) -->
         <header class="studio-head" data-studio-drag-handle @pointerdown="startFloatingDrag('tree', $event)">
           <span class="studio-grip" data-studio-drag-grip aria-hidden="true">
             <svg viewBox="0 0 10 16"><circle cx="3" cy="3" r="1.1" /><circle cx="7" cy="3" r="1.1" /><circle cx="3" cy="8" r="1.1" /><circle cx="7" cy="8" r="1.1" /><circle cx="3" cy="13" r="1.1" /><circle cx="7" cy="13" r="1.1" /></svg>
@@ -61,7 +61,7 @@
           </div>
           <!--
             图层视图：按 z 层带从高到低排列，每带可折叠；
-            user:“auto不要单开，挂在对应的图层内，层级写为 auto12345 层”+
+            说明：
             (auto 子层归入父层所在的层带，层级列直接写 auto+顺序号，不再单独成组)
           -->
           <div v-else class="studio-steps" data-studio-layers>
@@ -89,7 +89,7 @@
                 @click="select(row.id, false)"
               >
                 <span class="studio-tree-actions">
-                  <!-- user:“那就再细分一层，把它挂在那个会话抽屉底下”+(父容器左边的箭头收起/展开它下面的自动子层) -->
+                  <!-- 说明：(父容器左边的箭头收起/展开它下面的自动子层) -->
                   <button
                     v-if="row.hasAutoChildren"
                     class="studio-layer-caret"
@@ -102,6 +102,8 @@
                   <span v-else class="studio-layer-caret is-empty" aria-hidden="true" />
                   <button class="studio-tree-action" type="button" :data-studio-eye="row.id" :aria-label="t('显示/隐藏图层')" :aria-pressed="!editorHidden.has(row.id)" @click.stop="toggleEditorHidden(row.id)">{{ editorHidden.has(row.id) ? '○' : '●' }}</button>
                   <button class="studio-tree-action" type="button" :data-studio-lock="row.id" :aria-label="t('锁定/解锁图层')" :aria-pressed="editorLocked.has(row.id)" @click.stop="toggleEditorLocked(row.id)">{{ editorLocked.has(row.id) ? '▣' : '□' }}</button>
+                  <!-- 说明：(方案 §9.3；只影响编辑器可见性，不进主题) -->
+                  <button class="studio-tree-action" type="button" :data-studio-solo="row.id" :aria-label="t('独显图层')" :aria-pressed="soloId === row.id" @click.stop="toggleEditorSolo(row.id)">{{ soloId === row.id ? '◉' : '◎' }}</button>
                 </span>
                 <span class="studio-layer-copy">
                   <span class="studio-tree-label">{{ t(row.label) }}</span>
@@ -124,7 +126,7 @@
           </div>
         </div>
         <!--
-          user:“工具条精简，按钮：开关键|图层卡 元素卡| 撤销 重做|磁铁 辅助线|取消 确认”+
+          说明：
           (导入/导出/恢复默认不再占底部工具条，收进元素卡底部的图标行；状态只在这里显示。)
         -->
         <footer class="studio-panel-footer" data-studio-secondary>
@@ -134,12 +136,15 @@
           <button class="studio-tool-icon" type="button" data-studio-export :aria-label="t('导出')" :title="t('导出')" @click="exportDocument">
             <svg class="studio-icon-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12V4.5" /><path d="m4.5 8 3.5-3.5L11.5 8" /><path d="M2.5 13.5h11" /></svg>
           </button>
+          <button class="studio-tool-icon" type="button" data-studio-history :aria-label="t('发布历史')" :title="t('发布历史')" @click="historyOpen = !historyOpen">
+            <svg class="studio-icon-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2 1.4" /></svg>
+          </button>
           <button class="studio-tool-icon" type="button" data-studio-reset :aria-label="t('恢复默认')" :title="t('恢复默认')" @click="resetConfirm = true">
             <svg class="studio-icon-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6.5a5 5 0 1 1 .6 4.6" /><path d="M3 2.8v3.7h3.7" /></svg>
           </button>
           <span class="studio-spacer" />
           <span class="studio-status">{{ store.dirty.value ? t('有未发布修改') : t('已同步') }}</span>
-          <input ref="importEl" type="file" accept="application/json,.json" hidden @change="importDocument" />
+          <input ref="importEl" type="file" accept=".sunday-theme,application/zip,application/json,.json" hidden @change="importDocument" />
         </footer>
       </aside>
 
@@ -151,6 +156,8 @@
         aria-hidden="true"
       >
         <div ref="outlineEl" class="studio-outline" :class="{ 'is-visible': Boolean(selectedId) }" />
+        <!-- 说明：(方案 §3.5：在空白处拖出矩形，命中即进多选) -->
+        <div v-if="marqueeBox" class="studio-marquee" data-studio-marquee :style="rectStyle(marqueeBox)" />
         <div
           v-for="rect in extraRects"
           :key="`${rect.left}-${rect.top}-${rect.width}`"
@@ -170,7 +177,7 @@
           class="studio-template-sibling"
           :style="rectStyle(rect)"
         />
-        <!-- user:“为什么没有拉伸拖拽功能……我想把它缩小一下”+(八个边界手柄，拖拽实时预览) -->
+        <!-- 说明：(八个边界手柄，拖拽实时预览) -->
         <div v-if="resizeBox" class="studio-resize-frame" :style="rectStyle(resizeBox)">
           <span
             v-for="dir in RESIZE_DIRS"
@@ -181,9 +188,49 @@
             @pointerdown="onResizePointerDown(dir, $event)"
           />
         </div>
-        <!-- user:“点任意同级项间的标记，实际编辑的是父级列表 gap”+(间距胶囊：滚轮 ±1/Shift ±8/双击输入) -->
+        <!--
+          说明：(方案 §5.3)
+        -->
+        <svg v-if="gapAnnotation" class="studio-gap-annotation" aria-hidden="true">
+          <path :d="gapAnnotation.path" />
+        </svg>
         <div
-          v-if="spacingTarget && gapPillPos"
+          v-if="gapAnnotation"
+          class="studio-gap-hit"
+          data-studio-gap-pill
+          :data-studio-gap-level="gapAnnotation.level"
+          :style="{
+            left: `${gapAnnotation.hit.left}px`,
+            top: `${gapAnnotation.hit.top}px`,
+            width: `${gapAnnotation.hit.width}px`,
+            height: `${gapAnnotation.hit.height}px`,
+          }"
+          :title="t('滚轮 ±1，Shift ±8，双击输入')"
+          @wheel.prevent="onGapWheel"
+          @dblclick="startGapEditing"
+        />
+        <div
+          v-if="gapAnnotation"
+          class="studio-gap-pill"
+          :data-studio-gap-label="gapAnnotation.level"
+          :style="{ left: `${gapAnnotation.label.x}px`, top: `${gapAnnotation.label.y}px`, transform: gapAnnotation.label.anchor === 'middle' ? 'translate(-50%, -100%)' : 'translate(0, -50%)' }"
+        >
+          <template v-if="!gapEditing">{{ Math.round(gapVisible) }}</template>
+          <input
+            v-else
+            ref="gapInputEl"
+            type="number"
+            min="0"
+            :value="spacingTarget?.gap ?? 0"
+            data-studio-gap-input
+            :aria-label="t('间距')"
+            @blur="commitGapInput"
+            @keydown.enter="commitGapInput"
+          />
+        </div>
+        <!-- 没有同级参照（首个子项）时退回原来的胶囊，仍可改父级间距。 -->
+        <div
+          v-else-if="spacingTarget && gapPillPos"
           class="studio-gap-pill"
           data-studio-gap-pill
           :style="{ left: `${gapPillPos.left}px`, top: `${gapPillPos.top}px` }"
@@ -207,6 +254,7 @@
         <div ref="guideXEl" class="studio-guide studio-guide--x" />
         <div ref="guideYEl" class="studio-guide studio-guide--y" />
         <div v-if="dragHint" class="studio-drag-hint">{{ dragHint }}</div>
+        <div v-if="notice" class="studio-drag-hint studio-notice" data-studio-notice>{{ notice }}</div>
         <div v-if="selectedIds.length > 1" class="studio-align-bar optical-glass optical-glass--low-trans" role="toolbar" :aria-label="t('对齐与分布')">
           <button class="studio-btn" type="button" data-studio-align="left" @click="applyAlign('left')">{{ t('左对齐') }}</button>
           <button class="studio-btn" type="button" data-studio-align="centerX" @click="applyAlign('centerX')">{{ t('水平居中') }}</button>
@@ -217,6 +265,46 @@
           <button class="studio-btn" type="button" data-studio-align="distributeX" @click="applyAlign('distributeX')">{{ t('水平分布') }}</button>
           <button class="studio-btn" type="button" data-studio-align="distributeY" @click="applyAlign('distributeY')">{{ t('垂直分布') }}</button>
         </div>
+      </div>
+
+      <div v-if="preflightIssues.length" class="studio-preflight optical-glass optical-glass--low-trans" data-studio-preflight role="alertdialog" aria-label="发布前检查">
+        <header class="studio-preflight-head">
+          <strong>{{ t('发布前检查') }}</strong>
+          <button class="studio-icon-btn" type="button" data-studio-preflight-close :aria-label="t('关闭')" @click="preflightIssues = []">×</button>
+        </header>
+        <ul>
+          <li v-for="issue in preflightIssues" :key="`${issue.id}:${issue.kind}`" :data-studio-preflight-issue="issue.kind">
+            <span>{{ issue.message }}</span>
+          </li>
+        </ul>
+        <p v-if="blockingCount" class="studio-hint">{{ t('有溢出或关键入口不可达，先修好再发布。') }}</p>
+        <button v-else class="library-button library-button--primary" type="button" data-studio-preflight-continue @click="publishNow">{{ t('仍然发布') }}</button>
+      </div>
+
+      <div v-if="pendingImport" class="studio-preflight optical-glass optical-glass--low-trans" data-studio-import-confirm role="dialog" aria-label="导入主题">
+        <header class="studio-preflight-head">
+          <strong>{{ t('导入主题包') }}</strong>
+          <button class="studio-icon-btn" type="button" :aria-label="t('关闭')" @click="pendingImport = null">×</button>
+        </header>
+        <p class="studio-hint">{{ pendingImport.name }}</p>
+        <p class="studio-hint">{{ t('素材 {0} 个；导入只进草稿，不会直接覆盖已发布主题。', { 0: pendingImport.document.assets.length }) }}</p>
+        <button class="library-button library-button--primary" type="button" data-studio-import-apply @click="applyPendingImport">{{ t('导入到草稿') }}</button>
+      </div>
+
+      <div v-if="historyOpen" class="studio-history optical-glass optical-glass--low-trans" data-studio-history-panel>
+        <header class="studio-preflight-head">
+          <strong>{{ t('发布历史') }}</strong>
+          <button class="studio-icon-btn" type="button" data-studio-history-close :aria-label="t('关闭')" @click="historyOpen = false">×</button>
+        </header>
+        <p v-if="!store.history.value.length" class="studio-hint">{{ t('还没有上一版。发布一次之后这里会留下旧版本。') }}</p>
+        <ul v-else>
+          <li v-for="(entry, index) in store.history.value" :key="entry.at">
+            <button class="studio-secondary" type="button" :data-studio-history-restore="index" @click="restoreHistoryEntry(index)">{{ t('回到这一版') }}</button>
+            <span class="studio-history-time">{{ formatHistoryTime(entry.at) }}</span>
+            <span class="studio-history-summary">{{ summarizeHistoryEntry(entry) }}</span>
+          </li>
+        </ul>
+        <button class="studio-secondary" type="button" data-studio-safe-recover @click="safeRecover">{{ t('安全恢复（清掉自定义主题）') }}</button>
       </div>
 
       <aside
@@ -240,13 +328,8 @@
 
         <div class="studio-body">
         <div class="studio-scope">
-          <select :value="scope" class="studio-select" data-studio-scope @change="setScope">
-            <option value="base">{{ selectedIsTemplate ? t('模板样式') : t('基础样式') }}</option>
-            <option v-if="instanceKey" value="instance">{{ t('此实例') }} · {{ instanceKey }}</option>
-            <option v-for="item in store.draft.value.breakpoints" :key="item.id" :value="item.id">
-              {{ t('窄于') }} {{ item.maxWidth }}px
-            </option>
-          </select>
+          <!-- 说明：(范围切换使用共享下拉，实例与断点仍保持独立) -->
+          <UiSelect :model-value="scope" :options="scopeOptions" class="studio-select" data-studio-scope :aria-label="t('编辑范围')" :menu-min-width="180" @update:model-value="setScope" />
           <button class="studio-secondary" type="button" data-studio-add-breakpoint @click="addBreakpoint">{{ t('按当前宽度加断点') }}</button>
           <button v-if="scope !== 'base' && scope !== 'instance'" class="studio-secondary" type="button" data-studio-remove-breakpoint @click="removeBreakpoint">{{ t('删除这个断点') }}</button>
           <p v-if="scope !== 'base' && scope !== 'instance'" class="studio-hint">{{ t('正在编辑窄屏覆盖，只影响该宽度以下。') }}</p>
@@ -269,26 +352,24 @@
             <div class="studio-color-row">
               <input type="color" :value="backgroundColor" :disabled="backgroundToken !== ''" data-studio-field="background" @input="updateBackground($event)" />
               <!--
-                user:“那个背景色除了可直接选色，也应该和主题 token 关联上”+
+                说明：
                 (颜色来源：自定义色 / 透明 / 主题令牌；令牌跟随主题预设自动变化，选令牌时色盘停用。)
               -->
-              <select class="studio-select" :value="backgroundToken" data-studio-color-token :aria-label="t('背景颜色')" @change="updateBackgroundToken">
-                <option value="">{{ t('自定义颜色') }}</option>
-                <option v-for="option in COLOR_TOKEN_OPTIONS" :key="option.value" :value="option.value">{{ t(option.label) }}</option>
-              </select>
+              <UiSelect class="studio-select" :model-value="backgroundToken" :options="backgroundTokenOptions" data-studio-color-token :aria-label="t('背景颜色')" :menu-min-width="180" @update:model-value="updateBackgroundToken" />
             </div>
           </label>
 
           <label v-if="allows('background')" class="studio-field">
             <span>{{ t('背景透明度') }} {{ percent(backgroundOpacity) }}</span>
-            <input type="range" min="0" max="1" step="0.05" :value="backgroundOpacity" data-studio-field="background-opacity" :aria-label="t('背景透明度')" @input="updateBackgroundOpacity($event)" />
+            <!-- 说明：(背景透明度沿用原来的即时预览和独立字段) -->
+            <SundayRange bare :model-value="backgroundOpacity" :min="0" :max="1" :step="0.05" :decimals="2" :label="t('背景透明度')" :input-attrs="{ 'data-studio-field': 'background-opacity' }" @input="updateBackgroundOpacity($event)" />
           </label>
 
           <div v-if="allows('background')" class="studio-field">
             <span>{{ t('背景素材') }}</span>
             <div class="studio-asset-row">
               <!--
-                user:“添加图片应该是一个按钮。如果成功添加图片之后，该按钮应换成图片的小号预览，点击即可更换图片”+
+                说明：
                 (无素材=「选择图片」按钮；有素材=同一按钮位置换成像素材缩略片，点它直接换图；清除仍然分开。)
               -->
               <button
@@ -310,15 +391,9 @@
               </button>
               <button v-if="hasAsset" class="studio-secondary" type="button" data-studio-clear-asset @click="clearAsset">{{ t('清除') }}</button>
             </div>
-            <select :value="assetFit" class="studio-select" data-studio-asset-fit :disabled="!hasAsset" :aria-label="t('背景素材')" @change="updateFit">
-              <option value="fixed">fixed</option>
-              <option value="contain">contain</option>
-              <option value="cover">cover</option>
-              <option value="stretch">stretch</option>
-              <option value="tile">tile</option>
-              <option value="nineSlice">nineSlice</option>
-            </select>
-            <!-- user:“添加的图像应该可以裁切、位移、缩放等等”+(裁切=上面的适配方式；这里补位置与缩放) -->
+            <!-- 说明：(素材适应方式复用共享菜单，保留完整模式与预览) -->
+            <UiSelect :model-value="assetFit" :options="assetFitOptions" class="studio-select" data-studio-asset-fit :disabled="!hasAsset" :aria-label="t('背景素材')" :menu-min-width="160" @update:model-value="updateFit" />
+            <!-- 说明：(裁切=上面的适配方式；这里补位置与缩放) -->
             <div v-if="hasAsset" class="studio-field studio-field--pair">
               <span>{{ t('图片位置') }}</span>
               <input type="number" min="0" max="100" :value="activeBackground?.positionX ?? 50" data-studio-bg-pos="x" :aria-label="t('横向位置')" @input="updateBackgroundPosition('x', $event)" />
@@ -329,7 +404,7 @@
               <input type="number" min="0.1" max="4" step="0.1" :value="backgroundScale" data-studio-bg-scale :aria-label="t('图片缩放')" @input="updateBackgroundScale($event)" />
             </label>
             <!--
-              user:“把图片的编辑器给做成九宫格裁切，九宫格可拖动，九宫格就代表了这个图片实际显示进去的是什么部分”+
+              说明：
               (整图预览 + 三等分参考线；整块区域=组件实际显示范围，拖动它选择显示哪一段。
                拖动只改取景（位置百分比），松手才提交；缩放数值在上方联动。)
             -->
@@ -350,14 +425,16 @@
             </div>
             <label v-if="hasAsset" class="studio-field studio-field--row">
               <span>{{ t('允许溢出组件') }}</span>
-              <input type="checkbox" :checked="assetOverflow === 'local-visible'" data-studio-asset-overflow @change="updateOverflow" />
+              <!-- 说明：(图片溢出选项共用复选框并保留原有预览更新) -->
+              <input class="sunday-checkbox" type="checkbox" :checked="assetOverflow === 'local-visible'" data-studio-asset-overflow @change="updateOverflow" />
             </label>
             <input ref="assetEl" type="file" accept="image/*" hidden @change="importAsset" />
           </div>
 
           <label v-if="allows('opacity')" class="studio-field">
             <span>{{ t('透明度') }} {{ percent(styleOf('opacity', 1)) }}</span>
-            <input type="range" min="0" max="1" step="0.05" :value="styleOf('opacity', 1)" data-studio-field="opacity" @input="updateNumber('opacity', $event)" />
+            <!-- 说明：(整体透明度继续与背景透明度分别更新) -->
+            <SundayRange bare :model-value="Number(styleOf('opacity', 1))" :min="0" :max="1" :step="0.05" :decimals="2" :label="t('透明度')" :input-attrs="{ 'data-studio-field': 'opacity' }" @input="updateNumber('opacity', $event)" />
           </label>
 
           <div v-if="allows('position')" class="studio-field studio-field--pair">
@@ -367,29 +444,18 @@
           </div>
 
           <!--
-            user:“所有的布局实际上都是父子容器的关系，子容器应当是相对于父容器的某一个边或者某几个边设定距离，
-            而兜底就是距离不得小于 0”+(方案 §4.4：锚点引用父容器的具体边，距离非负；相对数值随父容器响应式变化)
+            说明：(方案 §4.4：锚点引用父容器的具体边，距离非负；相对数值随父容器响应式变化)
           -->
           <div v-if="allows('position')" class="studio-field" data-studio-anchors>
             <span>{{ t('锚点') }}</span>
             <div class="studio-size-row">
               <span class="studio-size-axis">{{ t('横向') }}</span>
-              <select class="studio-select" :value="anchorOf('h')?.edge ?? ''" data-studio-anchor-edge="h" :aria-label="t('横向锚点')" @change="updateAnchorEdge('h', $event)">
-                <option value="">{{ t('不锚定') }}</option>
-                <option value="left">{{ t('左') }}</option>
-                <option value="centerX">{{ t('水平居中') }}</option>
-                <option value="right">{{ t('右') }}</option>
-              </select>
+              <UiSelect class="studio-select" :model-value="anchorOf('h')?.edge ?? ''" :options="anchorOptions.h" data-studio-anchor-edge="h" :aria-label="t('横向锚点')" :menu-min-width="160" @update:model-value="updateAnchorEdge('h', $event)" />
               <input type="number" min="0" :value="anchorOf('h')?.offset ?? 0" data-studio-anchor-offset="h" :aria-label="t('横向距离')" :disabled="!anchorOf('h')" @input="updateAnchorOffset('h', $event)" />
             </div>
             <div class="studio-size-row">
               <span class="studio-size-axis">{{ t('纵向') }}</span>
-              <select class="studio-select" :value="anchorOf('v')?.edge ?? ''" data-studio-anchor-edge="v" :aria-label="t('纵向锚点')" @change="updateAnchorEdge('v', $event)">
-                <option value="">{{ t('不锚定') }}</option>
-                <option value="top">{{ t('上') }}</option>
-                <option value="centerY">{{ t('垂直居中') }}</option>
-                <option value="bottom">{{ t('下') }}</option>
-              </select>
+              <UiSelect class="studio-select" :model-value="anchorOf('v')?.edge ?? ''" :options="anchorOptions.v" data-studio-anchor-edge="v" :aria-label="t('纵向锚点')" :menu-min-width="160" @update:model-value="updateAnchorEdge('v', $event)" />
               <input type="number" min="0" :value="anchorOf('v')?.offset ?? 0" data-studio-anchor-offset="v" :aria-label="t('纵向距离')" :disabled="!anchorOf('v')" @input="updateAnchorOffset('v', $event)" />
             </div>
             <p class="studio-hint">{{ t('锚点=到父容器某条边的距离，不会小于 0。') }}</p>
@@ -405,17 +471,13 @@
             <input type="number" min="0" max="64" :value="draftGap" data-studio-field="gap" @input="updateGap($event)" />
           </label>
 
-          <!-- user:“按这个设计方案审…补齐”+(方案 §4.3：宽高各自有模式 fill/hug/固定，可配最小/最大) -->
+          <!-- 说明：(方案 §4.3：宽高各自有模式 fill/hug/固定，可配最小/最大) -->
           <div v-if="allows('size')" class="studio-field" data-studio-size>
             <span>{{ t('尺寸') }}</span>
             <div v-for="axis in (['width', 'height'] as const)" :key="axis" class="studio-size-row">
               <span class="studio-size-axis">{{ axis === 'width' ? t('宽度') : t('高度') }}</span>
-              <select class="studio-select" :value="sizeModeOf(axis)" :data-studio-size-mode="axis" :aria-label="axis === 'width' ? t('宽度') : t('高度')" @change="updateSizeMode(axis, $event)">
-                <option value="">{{ t('未设置') }}</option>
-                <option value="fill">{{ t('填充') }}</option>
-                <option value="hug">{{ t('内容适配') }}</option>
-                <option value="fixed">{{ t('固定值') }}</option>
-              </select>
+              <!-- 说明：(尺寸与锚点选择共用下拉，保留各轴独立的预览行为) -->
+              <UiSelect class="studio-select" :model-value="sizeModeOf(axis)" :options="sizeModeOptions" :data-studio-size-mode="axis" :aria-label="axis === 'width' ? t('宽度') : t('高度')" :menu-min-width="160" @update:model-value="updateSizeMode(axis, $event)" />
               <input v-if="sizeModeOf(axis) === 'fixed'" type="number" :value="sizeValueOf(axis)" :data-studio-size-value="axis" :aria-label="t('固定值')" @input="updateSizeValue(axis, $event)" />
               <input type="number" min="0" :value="sizeBoundOf(axis, 'min')" :data-studio-size-min="axis" :aria-label="t('最小')" placeholder="min" @input="updateSizeBound(axis, 'min', $event)" />
               <input type="number" min="0" :value="sizeBoundOf(axis, 'max')" :data-studio-size-max="axis" :aria-label="t('最大')" placeholder="max" @input="updateSizeBound(axis, 'max', $event)" />
@@ -429,13 +491,14 @@
 
           <label v-if="allows('layer')" class="studio-field">
             <span>{{ t('层级') }} z={{ draftLayer }} · {{ t('第 {0} 层', { 0: Math.max(1, Math.ceil(draftLayer / 100)) }) }}</span>
-            <!-- user:“输入层级数值的时候 不要让它直接变，摁回车，或者点其他地方保存了再变”+(只在回车/失焦时提交，避免边输入边跳层) -->
+            <!-- 说明：(只在回车/失焦时提交，避免边输入边跳层) -->
             <input type="number" min="0" max="9999" :value="draftLayer" data-studio-field="layer" @change="updateLayer($event)" />
           </label>
 
           <label v-if="allows('visibility')" class="studio-field studio-field--row">
             <span>{{ t('显示') }}</span>
-            <input type="checkbox" :checked="draftVisibility" data-studio-field="visibility" @change="updateVisibility($event)" />
+            <!-- 说明：(显隐选项共用复选框并保留原有预览更新) -->
+            <input class="sunday-checkbox" type="checkbox" :checked="draftVisibility" data-studio-field="visibility" @change="updateVisibility($event)" />
           </label>
 
           <button class="studio-secondary" type="button" @click="clearSelected">{{ t('清除这个组件的修改') }}</button>
@@ -446,7 +509,7 @@
       </aside>
 
       <div ref="toolbarEl" class="studio-toolbar-wrap" data-studio-toolbar-float :style="floatingStyle('bar')">
-        <!-- user:“那个正在预览真实界面那个话，用一个小胶囊，下边不圆角，贴住控件 bar 的上沿，低透玻璃样式”+(提示胶囊跟着工具条走，下沿与 bar 上沿对接) -->
+        <!-- 说明：(提示胶囊跟着工具条走，下沿与 bar 上沿对接) -->
         <p class="studio-canvas-hint optical-glass optical-glass--low-trans">{{ editMode ? t('正在预览真实界面，修改会立即生效。') : t('编辑模式已关闭，界面可正常操作。') }}</p>
       <footer
         class="studio-toolbar optical-glass optical-glass--low-trans"
@@ -455,9 +518,7 @@
         @pointerdown="startFloatingDrag('bar', $event)"
       >
         <!--
-          user:“我希望左侧的元素卡和右侧的图层卡，以及底下的工具条，全部都可以被拖动，同时工具条精简，
-          按钮：开关键|图层卡 元素卡| 撤销 重做|磁铁 辅助线|取消 确认，每一个都是单独的键，不写文字，
-          用图标表示，确认带反馈动画，|表示需要竖线分割”+
+          说明：
           (工具条只剩图标键：编辑开关｜图层/元素卡｜撤销/重做｜吸附/辅助线｜取消/确认；拖动条整条可拖)
         -->
         <span class="studio-grip studio-grip--bar" data-studio-drag-grip aria-hidden="true">
@@ -527,7 +588,7 @@
         <button class="studio-tool-icon" type="button" data-studio-cancel :aria-label="t('不保存修改并退出')" :title="t('取消')" @click="cancelEdit">
           <svg class="studio-icon-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
         </button>
-        <!-- user:“确认带反馈动画”+(先落地发布，按钮打勾脉冲一下再关闭编辑器) -->
+        <!-- 说明：(先落地发布，按钮打勾脉冲一下再关闭编辑器) -->
         <button
           class="studio-tool-icon studio-tool-icon--confirm"
           :class="{ 'is-confirmed': publishFeedback === 'confirmed' }"
@@ -555,6 +616,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayRange from '@/components/SundayRange.vue'
+import UiSelect from '@/components/UiSelect.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '@/i18n/index.ts'
 import { UI_REGISTRY, type UiProtectionLevel, type UiRegistryEntry } from '@/uiRegistry/index.ts'
@@ -565,12 +628,17 @@ import { alignDeltas, distributeDeltas } from '@/themeStudio/align.ts'
 import { THEME_STUDIO_DRAFT_STORAGE_KEY, THEME_STUDIO_STORAGE_KEY } from '@/themeStudio/constants.ts'
 import { migrateStudioDocument } from '@/themeStudio/migrate.ts'
 import { validateStudioDocument } from '@/themeStudio/validate.ts'
+import { buildGapAnnotation, measureGap, type GapAnnotation } from '@/themeStudio/annotation.ts'
+import { buildThemePackage, looksLikeThemePackage, readThemeDocumentJson, readThemePackage, ThemePackageError } from '@/themeStudio/package.ts'
+import { PREFLIGHT_WIDTHS, blockingIssues, collectIssues, scanShellWidths, type PreflightIssue, type PreflightTarget } from '@/themeStudio/preflight.ts'
+import { localStorageHistory, summarizeHistoryEntry } from '@/themeStudio/history.ts'
+import { enterSafeThemeMode, exitSafeThemeMode, recoverThemeStorage } from '@/themeStudio/bootstrap.ts'
 import { useThemeStudio } from '@/composables/useThemeStudio.ts'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 
 /**
- * user:“可视化主题与布局编辑器”+
+ * 说明：
  * (三栏工作台：左侧图层、中间真实界面实时预览、右侧属性。
  *  编辑只写草稿并预览，发布会落盘；业务入口只能改外观。)
  */
@@ -578,37 +646,39 @@ const emit = defineEmits<{ close: [] }>()
 
 const STORAGE_KEY = THEME_STUDIO_STORAGE_KEY
 
-// user:“编辑器状态下两个左右栏不要常驻，用一个点击可打开收起的圆形图标”+
-// user:“点图层按钮不要同时把图层和属性调出来，点属性按钮也一样”+
+// 说明：
+// 说明：
 // (左右两张卡各自开关：图层=左侧图层/元素卡，属性=右侧属性卡，互不联动)
 const treeOpen = ref(false)
 const propsOpen = ref(false)
 const editMode = ref(true)
 // 打开状态是应用级单例；编辑器内任何关闭路径都同步回全局。
 const { studioOpen } = useThemeStudio()
-// user:“按这个设计方案审…补齐”+(方案 §3.1 吸附开关与 §9.4 辅助标注层开关，都是编辑会话状态，不进主题文档)
+// 说明：(方案 §3.1 吸附开关与 §9.4 辅助标注层开关，都是编辑会话状态，不进主题文档)
 const snapEnabled = ref(true)
 const overlaysVisible = ref(true)
 const resetConfirm = ref(false)
-// user:“不点击双栏键时，右键点击任何一个组件，会在它的旁边找一个位置展开小版右栏，就是不能遮挡那个组件”+
+// 说明：
 // (小版右栏=完整属性面板的紧凑浮层，定位在目标元素旁边；双栏展开或 Esc/点空白即收起。)
 const miniInspector = ref(false)
 const miniStyle = ref<Record<string, string> | undefined>(undefined)
 const miniEl = ref<HTMLElement | null>(null)
-// user:“我希望左侧的元素卡和右侧的图层卡，以及底下的工具条，全部都可以被拖动”+
+// 说明：
 // (三块浮层各自记住拖拽后的位置，只在本次编辑会话里有效，不写进主题文档。)
 type FloatingCard = 'tree' | 'props' | 'bar'
 interface FloatingPoint { x: number; y: number }
 const treeEl = ref<HTMLElement | null>(null)
 const toolbarEl = ref<HTMLElement | null>(null)
 const floatingPositions = ref<Record<FloatingCard, FloatingPoint | null>>({ tree: null, props: null, bar: null })
-// user:“确认带反馈动画”+(发布成功后按钮先打勾脉冲，再关闭编辑器)
+// 说明：(发布成功后按钮先打勾脉冲，再关闭编辑器)
 const publishFeedback = ref<'idle' | 'confirmed'>('idle')
 let publishCloseTimer = 0
-// user:“这个图层应该像 PS 一样可单独编辑，显隐/锁定等”+
+// 说明：
 // (eye=只在编辑器里隐藏该层，不写主题；lock=禁止画布上的点选/拖动/改尺寸。)
 const editorHidden = ref<Set<string>>(new Set())
 const editorLocked = ref<Set<string>>(new Set())
+// 说明：(方案 §9.3：只作用于编辑器会话)
+const soloId = ref<string | null>(null)
 let editorStateStyleEl: HTMLStyleElement | null = null
 
 function toggleEditorHidden(id: string): void {
@@ -625,9 +695,41 @@ function toggleEditorLocked(id: string): void {
   editorLocked.value = next
 }
 
+function soloScope(id: string): Set<string> {
+  const scope = new Set<string>([id])
+  let parent = UI_REGISTRY.find((entry) => entry.id === id)?.parent
+  while (parent) {
+    scope.add(parent)
+    parent = UI_REGISTRY.find((entry) => entry.id === parent)?.parent
+  }
+  for (const entry of UI_REGISTRY) {
+    let ancestor = entry.parent
+    while (ancestor) {
+      if (ancestor === id) {
+        scope.add(entry.id)
+        break
+      }
+      ancestor = UI_REGISTRY.find((item) => item.id === ancestor)?.parent
+    }
+  }
+  return scope
+}
+
+function toggleEditorSolo(id: string): void {
+  soloId.value = soloId.value === id ? null : id
+}
+
 function syncEditorStateStyles(): void {
   if (!editorStateStyleEl) return
-  const rules = [...editorHidden.value].map((id) => {
+  const hidden = new Set(editorHidden.value)
+  // 独显：只留当前图层与它的祖先/后代，其余全部隐藏；退出编辑器即恢复。
+  if (soloId.value) {
+    const scope = soloScope(soloId.value)
+    for (const entry of UI_REGISTRY) {
+      if (!scope.has(entry.id)) hidden.add(entry.id)
+    }
+  }
+  const rules = [...hidden].map((id) => {
     const kind = UI_REGISTRY.find((entry) => entry.id === id)?.kind
     return kind === 'template'
       ? `[data-ui-template="${id}"] { visibility: hidden }`
@@ -637,6 +739,7 @@ function syncEditorStateStyles(): void {
 }
 
 watch(editorHidden, syncEditorStateStyles)
+watch(soloId, syncEditorStateStyles)
 
 function isEditorLocked(id: string | null | undefined): boolean {
   return Boolean(id && editorLocked.value.has(id))
@@ -664,12 +767,13 @@ const assetUrls = ref<Record<string, string>>({})
 const assetEl = ref<HTMLInputElement | null>(null)
 const store = createStudioStore({
   storage,
+  history: localStorageHistory(),
   themeId: 'studio',
   applyOptions: { assetUrl: (id) => assetUrls.value[id] || null },
 })
 const errors = store.errors
 
-// user:“按这个设计方案审…补齐”+(方案 §10.1 自动保存草稿：编辑写 localStorage，重开接着改；
+// 说明：(方案 §10.1 自动保存草稿：编辑写 localStorage，重开接着改；
 //  发布/取消/恢复默认清除。坏草稿直接丢弃，绝不影响已发布主题。)
 // 防抖写入：滑块/数字微调时不逐次全量序列化；卸载时冲刷最后一次。
 let suppressAutosave = false
@@ -723,7 +827,7 @@ watch([editMode, overlaysVisible], () => {
   void nextTick(() => syncOutline())
 })
 
-// user:“在聊天区，如果我想拖动东西，会直接变成选中文字。在编辑台应该禁用选中文字，专注组件的交互”+
+// 说明：
 // (编辑模式期间给 html 挂 studio-editing，全局禁用文本选择；关闭编辑模式或退出编辑器立即移除。)
 watch(editMode, (locked) => {
   if (typeof document === 'undefined') return
@@ -761,17 +865,17 @@ const guideXEl = ref<HTMLElement | null>(null)
 const guideYEl = ref<HTMLElement | null>(null)
 const importEl = ref<HTMLInputElement | null>(null)
 
-// user:“按这个设计方案审…补齐”+(方案 §3.3/§3.4：悬停细框、父容器青绿轮廓、父子中心虚线、模板紫框与实例虚线)
+// 说明：(方案 §3.3/§3.4：悬停细框、父容器青绿轮廓、父子中心虚线、模板紫框与实例虚线)
 interface Rect { top: number; left: number; width: number; height: number }
 const hoverBox = ref<Rect | null>(null)
 const parentBox = ref<Rect | null>(null)
 const parentLink = ref<{ x1: number; y1: number; x2: number; y2: number } | null>(null)
 const templateSampleBox = ref<Rect | null>(null)
 const templateSiblingBoxes = ref<Rect[]>([])
-// user:“为什么没有拉伸拖拽功能……我想把它缩小一下”+
+// 说明：
 // (选中可调尺寸的元素时显示八个边界手柄；拖动实时预览，松手才写进当前作用域。)
 const resizeBox = ref<Rect | null>(null)
-// user:“点任意同级项间的标记，实际编辑的是父级列表 gap；滚轮 ±1、Shift ±8、双击输入”+
+// 说明：
 // (方案 §5.2 的间距胶囊：悬在选中元素旁边，改的是父级容器的行距，所有同级一起变)
 const gapPillPos = ref<{ left: number; top: number } | null>(null)
 const gapEditing = ref(false)
@@ -839,7 +943,7 @@ function onResizePointerMove(event: PointerEvent): void {
   if (state.dir.includes('n')) height = state.startH - dy
   width = Math.max(8, width)
   height = Math.max(8, height)
-  // user:“桌面壳作为底层容器 不应该有任何容器能够超出它”+(拉尺寸最远到外壳右/下边)
+  // 说明：(拉尺寸最远到外壳右/下边)
   const shell = shellRect()
   if (shell) {
     const rect = state.el.getBoundingClientRect()
@@ -863,7 +967,7 @@ function onResizePointerUp(): void {
   state.el.style.height = ''
   const axisWidth = state.dir.includes('e') || state.dir.includes('w')
   const axisHeight = state.dir.includes('n') || state.dir.includes('s')
-  // user:“把布局规则变量给统一”+
+  // 说明：
   // (外壳级容器改尺寸=改变量：会话抽屉宽度一变，主区域/输入栏的 left/right 自动跟随。)
   const mapping = LAYOUT_SIZE_VARIABLES[state.id]
   if (mapping) {
@@ -897,7 +1001,7 @@ function onResizePointerUp(): void {
   }
   if (axisHeight) {
     if (isFlowItem(state.id)) {
-      // user:“它应该是相对原版做了什么调整……比如 X+1 Y-2”+
+      // 说明：
       // (变长列表的高度调整存增量：在每项实际高度后叠加 N，绝不写绝对高度)
       nextStyle.spacing = {
         ...(style.spacing || {}),
@@ -932,7 +1036,7 @@ function rectStyle(rect: Rect): Record<string, string> {
 }
 
 /**
- * user:“桌面壳作为底层容器 不应该有任何容器能够超出它”+
+ * 说明：
  * (shell.root 是最终边界：拖动、拉尺寸、父级撑大、锚点与位移输入都以它兜底。)
  */
 function shellRect(): DOMRect | null {
@@ -1002,17 +1106,51 @@ const flatEntries = computed<TreeEntry[]>(() => {
   return rows
 })
 
-// user:“按这个设计方案审…补齐”+(方案 §3.1：图层树搜索过滤 + 分组折叠；搜索时忽略折叠状态)
+// 说明：(方案 §3.1：图层树搜索过滤 + 分组折叠；搜索时忽略折叠状态)
 const treeQuery = ref('')
 const collapsedGroups = ref<Set<string>>(new Set())
-// user:“父子是父子，层级是层级”+(左侧两个视图：元素=父子结构树；图层=按 z 排序的层列表)
+// 说明：(左侧两个视图：元素=父子结构树；图层=按 z 排序的层列表)
 const layerView = ref<'elements' | 'layers'>('elements')
 let draggingLayerId: string | null = null
 
-// user:“怎么可能有一个东西它是没有层级的呢”+
+// 说明：
 // (每个元素都有层：显式 z 是绝对分层；z:auto 是相对分层——在其层叠上下文里按文档顺序绘制。
 //  面板把两者分开表达：显式层显示数字，auto 层显示文档顺序序号。)
 const domVersion = ref(0)
+
+/** 选中元素与上一个同级之间的可见间距（屏幕 px）；没有同级参照时退回父级 gap。 */
+function visibleGapOf(element: HTMLElement): { gap: number; band: ReturnType<typeof measureGap> } {
+  const parent = element.parentElement
+  if (!parent) return { gap: spacingTarget.value?.gap ?? 0, band: null }
+  const siblings = [...parent.children].filter(
+    (node): node is HTMLElement => node instanceof HTMLElement && Boolean(node.dataset.uiId || node.dataset.uiTemplate),
+  )
+  const index = siblings.indexOf(element)
+  if (index <= 0) return { gap: spacingTarget.value?.gap ?? 0, band: null }
+  const previous = siblings[index - 1].getBoundingClientRect()
+  const current = element.getBoundingClientRect()
+  const band = measureGap(
+    { left: previous.left, top: previous.top, width: previous.width, height: previous.height },
+    { left: current.left, top: current.top, width: current.width, height: current.height },
+  )
+  return { gap: band ? band.gap : spacingTarget.value?.gap ?? 0, band }
+}
+
+const gapVisible = computed(() => {
+  void domVersion.value
+  const element = editMode.value && overlaysVisible.value ? targetElement() : null
+  return element ? visibleGapOf(element).gap : spacingTarget.value?.gap ?? 0
+})
+
+// 说明：(方案 §5.3；等级按可见间距选)
+const gapAnnotation = computed<GapAnnotation | null>(() => {
+  void domVersion.value
+  if (!editMode.value || !overlaysVisible.value || !spacingTarget.value) return null
+  const element = targetElement()
+  if (!element) return null
+  const { band } = visibleGapOf(element)
+  return band ? buildGapAnnotation({ ...band, scale: 1 }) : null
+})
 
 function elementForEntry(id: string): HTMLElement | null {
   const kind = UI_REGISTRY.find((entry) => entry.id === id)?.kind
@@ -1039,7 +1177,7 @@ function effectiveLayer(id: string): { z: number | null; auto: boolean; order: n
   if (Number.isFinite(computed)) {
     return { z: computed, auto: false, order: 0, band: Math.max(1, Math.ceil(computed / 100)), containerId: null, containerLabel: null, parentZ: null, parentAuto: false }
   }
-  // user:“auto不要单开，挂在对应的图层内，层级写为 auto12345 层”+
+  // 说明：
   // (z:auto=父层块里的自动子层：归到父层所在的层带，不再单独成组)
   const context = autoContextOf(element)
   const band = context.z !== null ? Math.max(1, Math.ceil(context.z / 100)) : 1
@@ -1056,7 +1194,7 @@ function effectiveLayer(id: string): { z: number | null; auto: boolean; order: n
 }
 
 /**
- * user:“有没有可能它的父层级是固定的？”+
+ * 说明：
  * (父容器若已有固定 z / 形成层叠上下文，auto 子元素永远被约束在父层这一块里；
  *  自动层的“块”= 最近的已登记父容器，连同父层自身的 z 一起展示。)
  */
@@ -1082,14 +1220,14 @@ function autoLayerMeta(row: { containerLabel: string | null; parentZ: number | n
 
 function layerValueText(row: { z: number | null; auto: boolean; order: number }): string {
   if (!row.auto) return row.z === null ? '' : String(row.z)
-  // user:“层级写为 auto12345 层”+(auto 子层的层级列直接写 auto+顺序号)
+  // 说明：(auto 子层的层级列直接写 auto+顺序号)
   return row.order > 0 ? `auto${row.order}` : 'auto'
 }
 
 function updateLayerValue(id: string, event: Event): void {
   const input = event.target as HTMLInputElement
   const raw = input.value.trim()
-  // user:“auto不要单开，挂在对应的图层内”+(输入 auto 或清空=撤销覆盖，回到相对分层)
+  // 说明：(输入 auto 或清空=撤销覆盖，回到相对分层)
   if (raw === '' || /^auto/i.test(raw)) {
     const style = styleAt(id)
     if (style.layer !== undefined) {
@@ -1136,7 +1274,7 @@ const layerRows = computed(() => {
       ...effectiveLayer(entry.id),
     }))
     .sort((left, right) => {
-      // user:“auto不要单开，挂在对应的图层内”+
+      // 说明：
       // (先按层带从高到低；同一带内显式层在前、auto 子层随后，各自按 z / 文档顺序从后往前)
       if (left.band !== right.band) return right.band - left.band
       if (left.auto !== right.auto) return left.auto ? 1 : -1
@@ -1144,7 +1282,7 @@ const layerRows = computed(() => {
       return right.order - left.order || left.id.localeCompare(right.id)
     })
 
-  // user:“比如说会话行和消息行……它是 auto 在哪儿的？……那就再细分一层，把它挂在那个会话抽屉底下”+
+  // 说明：
   // (同一层带里，auto 行挂到它最近的已登记父容器行下面，形成真实的嵌套；
   //  父容器自己也在同一层带时才嵌套，跨层带或找不到父容器时留在带内顶层。)
   type BaseRow = (typeof rows)[number]
@@ -1174,7 +1312,7 @@ const layerRows = computed(() => {
     previousBand = row.band
     const children = childrenOf.get(row.id)
     flat.push({ ...row, depth, bandHeader, hasAutoChildren: Boolean(children?.length) })
-    // user:“图层可折叠”+(每块自动子层也能单独收起)
+    // 说明：(每块自动子层也能单独收起)
     if (children && !collapsedAuto.value.has(row.id)) {
       for (const child of children) pushRow(child, depth + 1)
     }
@@ -1183,7 +1321,7 @@ const layerRows = computed(() => {
   // 搜索把父容器过滤掉、或异常数据没有落点时，剩余行仍要显示出来。
   for (const row of rows) if (!placed.has(row.id)) pushRow(row, 0)
 
-  // user:“图层可折叠”+(收起后只留层带标题，展开恢复该层的全部行)
+  // 说明：(收起后只留层带标题，展开恢复该层的全部行)
   return flat.filter((row) => row.bandHeader || !collapsedBands.value.has(row.band))
 })
 
@@ -1202,9 +1340,9 @@ function toggleCollapse(id: string): void {
   collapsedGroups.value = next
 }
 
-// user:“图层可折叠”+(每个 z 层带可单独收起/展开，状态在本次编辑内保持)
+// 说明：(每个 z 层带可单独收起/展开，状态在本次编辑内保持)
 const collapsedBands = ref<Set<number>>(new Set())
-// user:“那就再细分一层，把它挂在那个会话抽屉底下”+(父容器下的自动子层也能整体收起)
+// 说明：(父容器下的自动子层也能整体收起)
 const collapsedAuto = ref<Set<string>>(new Set())
 
 function toggleAutoGroup(id: string): void {
@@ -1239,6 +1377,11 @@ const visibleEntries = computed<TreeEntry[]>(() => {
 
 const selectedEntry = computed(() => UI_REGISTRY.find((entry) => entry.id === selectedId.value) || null)
 const scope = ref<'base' | string>('base')
+const scopeOptions = computed(() => [
+  { value: 'base', label: selectedIsTemplate.value ? t('模板样式') : t('基础样式') },
+  ...(instanceKey.value ? [{ value: 'instance', label: `${t('此实例')} · ${instanceKey.value}` }] : []),
+  ...store.draft.value.breakpoints.map(item => ({ value: item.id, label: `${t('窄于')} ${item.maxWidth}px` })),
+])
 const selectedIsTemplate = computed(() => selectedEntry.value?.kind === 'template')
 
 const draftNode = computed<StudioNodeStyle>(() => {
@@ -1260,12 +1403,13 @@ const draftNode = computed<StudioNodeStyle>(() => {
 const activeBackground = computed(() => draftNode.value.background)
 // 素材层是否存在只看引用本身：底色和图片是两层，各自独立，互不覆盖。
 const hasAsset = computed(() => Boolean(activeBackground.value?.assetRef))
-// user:“如果成功添加图片之后，该按钮应换成图片的小号预览”+(缩略图取已导入素材的 data URL)
+// 说明：(缩略图取已导入素材的 data URL)
 const assetPreviewUrl = computed(() => {
   const assetRef = hasAsset.value ? activeBackground.value?.assetRef : undefined
   return assetRef ? assetUrls.value[assetRef] || null : null
 })
 const assetFit = computed(() => activeBackground.value?.fit ?? 'cover')
+const assetFitOptions = ['fixed', 'contain', 'cover', 'stretch', 'tile', 'nineSlice'].map(value => ({ value, label: value }))
 const assetOverflow = computed(() => activeBackground.value?.overflow ?? 'clipped')
 const backgroundColor = computed(() => {
   // 底色在任何背景类型下都保留（图片背景时它铺在图片下面）。
@@ -1281,9 +1425,10 @@ const COLOR_TOKEN_OPTIONS: Array<{ value: StudioColorToken; label: string }> = [
   { value: 'control-background', label: '控件底色' },
 ]
 const backgroundToken = computed(() => draftNode.value.background?.colorToken ?? '')
+// 说明：(令牌选择沿用共享下拉并保留自定义颜色的空值)
+const backgroundTokenOptions = computed(() => [{ value: '', label: t('自定义颜色') }, ...COLOR_TOKEN_OPTIONS.map(option => ({ value: option.value, label: t(option.label) }))])
 
-function updateBackgroundToken(event: Event): void {
-  const token = (event.target as HTMLSelectElement).value
+function updateBackgroundToken(token: string): void {
   const current: StudioBackground = draftNode.value.background ?? { type: 'solid' }
   // 令牌优先于自定义色（编译层保证），所以切换令牌不动多余字段：
   // 切回“自定义颜色”时之前选的色还在，不会丢。
@@ -1342,6 +1487,12 @@ function percent(value: string | number): string {
 }
 
 // —— 边锚点（方案 §4.4）：相对父容器某条边的距离，兜底距离非负 ——
+const anchorOptions = computed(() => ({
+  h: [{ value: '', label: t('不锚定') }, { value: 'left', label: t('左') }, { value: 'centerX', label: t('水平居中') }, { value: 'right', label: t('右') }],
+  v: [{ value: '', label: t('不锚定') }, { value: 'top', label: t('上') }, { value: 'centerY', label: t('垂直居中') }, { value: 'bottom', label: t('下') }],
+}))
+const sizeModeOptions = computed(() => [{ value: '', label: t('未设置') }, { value: 'fill', label: t('填充') }, { value: 'hug', label: t('内容适配') }, { value: 'fixed', label: t('固定值') }])
+
 const ANCHOR_AXIS_EDGES = {
   h: ['left', 'right', 'centerX'],
   v: ['top', 'bottom', 'centerY'],
@@ -1352,8 +1503,8 @@ function anchorOf(axis: 'h' | 'v'): StudioNodeAnchor | undefined {
   return anchors.find((anchor) => (ANCHOR_AXIS_EDGES[axis] as readonly string[]).includes(anchor.edge))
 }
 
-function updateAnchorEdge(axis: 'h' | 'v', event: Event): void {
-  const edge = (event.target as HTMLSelectElement).value as StudioAnchorEdge | ''
+function updateAnchorEdge(axis: 'h' | 'v', value: string): void {
+  const edge = value as StudioAnchorEdge | ''
   const existing = anchorOf(axis)
   const rest = (draftNode.value.anchors || []).filter((anchor) => !(ANCHOR_AXIS_EDGES[axis] as readonly string[]).includes(anchor.edge))
   const anchors = edge
@@ -1419,7 +1570,7 @@ function commitGapInput(event: Event): void {
 function select(id: string, additive = false): void {
   if (!additive) {
     extraIds.value = []
-    // user:“写好清单，逐项打勾”+(退回基础样式，别让作用域停在一个已经没有目标的实例上)
+    // 说明：(退回基础样式，别让作用域停在一个已经没有目标的实例上)
     if (scope.value === 'instance') scope.value = 'base'
     instanceKey.value = null
     instanceElement.value = null
@@ -1439,7 +1590,7 @@ function selectInstance(host: HTMLElement): boolean {
   const key = host.dataset.uiInstance || ''
   const templateId = host.dataset.uiTemplate || ''
   if (!key || !templateId) return false
-  // user:“我编辑了一个会话行，所有的会话行都会被应用成一样的东西”+
+  // 说明：
   // (默认作用域是样式类型/模板：点任意一条改的是全部同类；要改单条再从下拉显式切“此实例”。)
   extraIds.value = []
   instanceKey.value = key
@@ -1460,7 +1611,7 @@ function elementOf(id: string): HTMLElement | null {
 }
 
 function applyAlign(mode: 'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom' | 'distributeX' | 'distributeY'): void {
-  // user:“写好清单，逐项打勾”+(实例一次只有一个目标，没有对齐基准，这里直接不写，避免误改基础样式)
+  // 说明：(实例一次只有一个目标，没有对齐基准，这里直接不写，避免误改基础样式)
   if (scope.value === 'instance') return
   const ids = selectedIds.value.filter(allowPosition)
   if (ids.length < 2) return
@@ -1503,7 +1654,7 @@ function styleAt(id: string): StudioNodeStyle {
 function writeStyle(id: string, style: StudioNodeStyle): void {
   const template = UI_REGISTRY.find((entry) => entry.id === id)?.kind === 'template'
   if (scope.value === 'instance') {
-    // user:“模板之上允许单个实例覆盖”+(实例只写这一条，模板保持原样)
+    // 说明：(实例只写这一条，模板保持原样)
     if (instanceKey.value && template) store.setInstanceNode(instanceKey.value, id, style)
     return
   }
@@ -1544,11 +1695,10 @@ function refreshPreview(): void {
   })
 }
 
-function setScope(event: Event): void {
-  const value = (event.target as HTMLSelectElement).value
+function setScope(value: string): void {
   if (value === 'instance' && !instanceKey.value) return
   scope.value = value === 'instance' ? 'instance' : value
-  // user:“写好清单，逐项打勾”+(离开实例作用域就把实例标识一起清掉，别让下拉停在空目标上)
+  // 说明：(离开实例作用域就把实例标识一起清掉，别让下拉停在空目标上)
   if (scope.value !== 'instance') {
     instanceKey.value = null
     instanceElement.value = null
@@ -1578,13 +1728,13 @@ function updateColor(key: 'color', event: Event): void {
 function updateBackground(event: Event): void {
   const value = (event.target as HTMLInputElement).value
   const current = draftNode.value.background
-  // user:“图片和颜色应该有优先级……”+(颜色是图片下面的底：有图时换色只换底，不把图片弄丢；
+  // 说明：(颜色是图片下面的底：有图时换色只换底，不把图片弄丢；
   //  显式选色同时清掉渐变与令牌——这是“单独设置”的意思。)
   const next = { ...(current || {}), color: value, colorToken: undefined, stops: undefined, angle: undefined }
   patch({ background: { ...next, type: current?.assetRef ? 'asset' : 'solid' } })
 }
 
-// user:“按这个设计方案审…补齐”+(方案 §8.1：背景自身透明度，与组件整体透明度分开)
+// 说明：(方案 §8.1：背景自身透明度，与组件整体透明度分开)
 const backgroundOpacity = computed(() => draftNode.value.background?.opacity ?? 1)
 
 function updateBackgroundOpacity(event: Event): void {
@@ -1598,7 +1748,7 @@ function updateNumber(key: 'opacity' | 'radius' | 'layer', event: Event): void {
 
 function updateGap(event: Event): void {
   const value = Number((event.target as HTMLInputElement).value)
-  // user:“那个间距是干啥的？为什么我调了半天也没有反应呢？”+
+  // 说明：
   // (gap 只对 flex/grid 生效；块级容器改走子项外边距，保证调了就有变化。)
   const element = targetElement()
   const display = element ? getComputedStyle(element).display : ''
@@ -1610,14 +1760,13 @@ function updateGap(event: Event): void {
 }
 
 // —— 尺寸模式编辑（方案 §4.3）：宽/高各自 fill/hug/固定 + 最小/最大 ——
-// user:“把布局规则变量给统一……不要再有写死的值和无法被改变的值”+
+// 说明：
 // (外壳级尺寸全部落成布局变量：改抽屉宽度=改变量，主区域等派生位置自动跟随。)
 const LAYOUT_SIZE_VARIABLES: Record<string, { variable: string; axis: 'width' | 'height' }> = {
   'shell.app-rail': { variable: '--layout-rail-width', axis: 'width' },
   'shell.left-drawer': { variable: '--layout-sidebar-width', axis: 'width' },
   'shell.right-drawer': { variable: '--layout-right-drawer-width', axis: 'width' },
-  'shell.titlebar': { variable: '--layout-titlebar-height', axis: 'height' },
-  // user:“我认为主区和分屏本质是一个容器”+(分屏主面板宽度写内容区变量，主区/输入栏一起跟随)
+  // 说明：(分屏主面板宽度写内容区变量，主区/输入栏一起跟随)
   'shell.split': { variable: '--layout-split-primary-width', axis: 'width' },
 }
 
@@ -1627,11 +1776,11 @@ function layoutVariableFor(axis: 'width' | 'height'): string | null {
   return mapping && mapping.axis === axis ? mapping.variable : null
 }
 
-// user:“在那些长度不等的容器里面，用绝对数值相加，而不是统一数值，比如说会话消息流”+
+// 说明：
 // (消息流/会话流的子项高度各不相同：高度调整写成“最小高度”，
 //  每项保留自己的实际高度，间距在各自高度上叠加，绝不把所有项压成同一个固定高度。)
 const FLOW_ITEM_TEMPLATES = new Set(['template.message', 'template.conversation', 'shell.sidebar-items'])
-// user:“我开分屏的时候是不是会导致界面缩小？缩小之后，如果消息流写了一个绝对数值，那肯定就超出了”+
+// 说明：
 // (消息流宽度=填满所在屏 + 上限，屏幕变窄自动跟随，绝不写死绝对宽度)
 const FLOW_WIDTH_IDS = new Set([...FLOW_ITEM_TEMPLATES, 'chat.thread'])
 
@@ -1643,8 +1792,7 @@ function isFlowWidth(id: string | null): boolean {
   return Boolean(id && FLOW_WIDTH_IDS.has(id))
 }
 
-// user:“子节点的形状体积改变应该同步。如果它超出了父节点的位置，那要把父节点也自动撑大，
-//  同理，在父节点缩小的时候，也要把子节点自动缩回去”+(编辑提交后用真实测量做一次父子尺寸同步)
+// 说明：(编辑提交后用真实测量做一次父子尺寸同步)
 function registeredIdOf(element: Element | null): string | null {
   const el = element as HTMLElement | null
   const id = el?.dataset.uiId || el?.dataset.uiTemplate
@@ -1652,7 +1800,7 @@ function registeredIdOf(element: Element | null): string | null {
 }
 
 /**
- * user:“桌面壳作为底层容器 不应该有任何容器能够超出它”+
+ * 说明：
  * (元素已经越出 shell.root 时，按它当前使用的定位方式往回拉：
  *  有锚点的轴改锚点距离，没有锚点的轴改位移；外壳本身永远不动。)
  */
@@ -1743,7 +1891,7 @@ function growParentToFit(): void {
   const overflowTop = Math.max(0, Math.ceil(parentRect.top - childRect.top))
   if (overflowRight === 0 && overflowBottom === 0 && overflowLeft === 0 && overflowTop === 0) return
 
-  // user:“桌面壳作为底层容器 不应该有任何容器能够超出它”+
+  // 说明：
   // (父级最多长到外壳边缘；再超出就只能把子级拉回来。)
   const growRight = shell
     ? Math.min(overflowRight, Math.max(0, Math.floor(shell.right - parentRect.right)))
@@ -1841,7 +1989,7 @@ function layoutVariablePx(variable: string): number | null {
   return Number.isFinite(value) ? value : null
 }
 
-// user:“桌面壳作为底层容器 不应该有任何容器能够超出它”+(布局变量同样不能写出超过外壳的宽/高)
+// 说明：(布局变量同样不能写出超过外壳的宽/高)
 function clampLayoutSize(axis: 'width' | 'height', value: number): number {
   const shell = shellRect()
   if (!shell) return Math.round(value)
@@ -1883,7 +2031,7 @@ function sizeBoundOf(axis: 'width' | 'height', bound: 'min' | 'max'): number | u
 }
 
 function writeSizeDimension(axis: 'width' | 'height', dimension: StudioDimension | undefined): void {
-  // user:“桌面壳作为底层容器 不应该有任何容器能够超出它”+
+  // 说明：
   // (固定尺寸最多到外壳的宽/高；超出的部分由位置回夹兜底)
   const shell = shellRect()
   if (dimension?.mode === 'fixed' && dimension.value !== undefined && shell) {
@@ -1897,8 +2045,7 @@ function writeSizeDimension(axis: 'width' | 'height', dimension: StudioDimension
   pullSelectedInsideShell()
 }
 
-function updateSizeMode(axis: 'width' | 'height', event: Event): void {
-  const mode = (event.target as HTMLSelectElement).value
+function updateSizeMode(axis: 'width' | 'height', mode: string): void {
   const variable = layoutVariableFor(axis)
   if (variable) {
     // 布局变量驱动的轴：清空=删变量；固定值=写变量；其余模式退回元素尺寸。
@@ -1989,7 +2136,7 @@ function toDataUrl(file: File): Promise<string> {
   })
 }
 
-// user:“按这个设计方案审…补齐”+(方案 §8.5 内容嗅探：按文件头识别格式，不信任后缀；
+// 说明：(方案 §8.5 内容嗅探：按文件头识别格式，不信任后缀；
 //  SVG 额外拒绝脚本，且只作为 CSS image 渲染，从不注入 DOM。)
 function sniffImageMime(buffer: ArrayBuffer): 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'image/svg+xml' | null {
   const bytes = new Uint8Array(buffer.slice(0, 16))
@@ -2036,7 +2183,7 @@ async function importAsset(event: Event): Promise<void> {
 }
 
 function clearAsset(): void {
-  // user:“一个样式最开始是什么颜色……上完图再把图撤了，就会发生突变”+
+  // 说明：
   // (撤图只摘掉图片层：设过的底色/令牌/渐变原样恢复；什么都没设过就整条背景覆盖移除，
   //  组件自己的原生样式原样显示，绝不留 background-image:none 这类伪造规则。)
   const current = draftNode.value.background
@@ -2056,18 +2203,18 @@ function clearAsset(): void {
   patch({ background: { ...(rest as unknown as StudioBackground), type: hasBase ? 'solid' : 'gradient' } })
 }
 
-function updateFit(event: Event): void {
-  patch({ background: { ...(activeBackground.value || { type: 'asset' }), type: 'asset', fit: (event.target as HTMLSelectElement).value as never } })
+function updateFit(value: string): void {
+  patch({ background: { ...(activeBackground.value || { type: 'asset' }), type: 'asset', fit: value as never } })
 }
 
-// user:“添加的图像应该可以裁切、位移、缩放等等”+(位置=焦点百分比，缩放=相对原始尺寸的倍数)
+// 说明：(位置=焦点百分比，缩放=相对原始尺寸的倍数)
 const backgroundScale = computed(() => activeBackground.value?.scale ?? 1)
 
-// user:“把图片的编辑器给做成九宫格裁切，九宫格可拖动，九宫格就代表了这个图片实际显示进去的是什么部分”+
+// 说明：
 // (整块九宫格=组件实际显示范围；拖动它平移取景，实时映射到位置百分比，松手提交一次。)
 const cropEl = ref<HTMLElement | null>(null)
 const cropLivePosition = ref<{ x: number; y: number } | null>(null)
-// user:“九宫格应该跟图像实际显示范围挂钩”+
+// 说明：
 // (取景框的宽高比 = 目标元素实际渲染的宽高比，九宫格里看到的就是组件里真正显示的画面。)
 const cropAspect = ref<number | null>(null)
 const cropFrameStyle = computed<Record<string, string>>(() => {
@@ -2142,6 +2289,7 @@ function onCropPointerDown(event: PointerEvent): void {
   cropLivePosition.value = { x: cropDrag.baseX, y: cropDrag.baseY }
   window.addEventListener('pointermove', onCropPointerMove)
   window.addEventListener('pointerup', onCropPointerUp, { once: true })
+  window.addEventListener('pointercancel', cancelCropPointerDrag, { once: true })
 }
 
 function onCropPointerMove(event: PointerEvent): void {
@@ -2155,12 +2303,18 @@ function onCropPointerMove(event: PointerEvent): void {
   cropLivePosition.value = { x, y }
 }
 
-function onCropPointerUp(): void {
+function cancelCropPointerDrag(): void {
   window.removeEventListener('pointermove', onCropPointerMove)
-  const drag = cropDrag
-  const live = cropLivePosition.value
+  window.removeEventListener('pointerup', onCropPointerUp)
+  window.removeEventListener('pointercancel', cancelCropPointerDrag)
   cropDrag = null
   cropLivePosition.value = null
+}
+
+function onCropPointerUp(): void {
+  const drag = cropDrag
+  const live = cropLivePosition.value
+  cancelCropPointerDrag()
   if (!drag || !live) return
   if (live.x !== drag.baseX || live.y !== drag.baseY) {
     patch({
@@ -2215,7 +2369,7 @@ function updateSlice(side: 'top' | 'right' | 'bottom' | 'left', event: Event): v
 function updateOverflow(event: Event): void {
   const checked = (event.target as HTMLInputElement).checked
   const element = targetElement()
-  // user:“我不是说过图像不被容器裁切吗”+(外绘需要定位宿主：只在元素原本是 static 时补 relative，
+  // 说明：(外绘需要定位宿主：只在元素原本是 static 时补 relative，
   //  已有定位的元素绝不覆盖，否则会打乱 fixed/absolute 布局。)
   const needsHost = checked && element ? getComputedStyle(element).position === 'static' : false
   patch({
@@ -2229,7 +2383,7 @@ function updateOverflow(event: Event): void {
 }
 
 function clearSelected(): void {
-  // user:“写好清单，逐项打勾”+(在哪个作用域清除就只清哪个作用域，实例不能顺手删掉模板那一条)
+  // 说明：(在哪个作用域清除就只清哪个作用域，实例不能顺手删掉模板那一条)
   if (scope.value === 'instance') {
     if (instanceKey.value) store.removeInstanceNode(instanceKey.value)
     refreshPreview()
@@ -2336,18 +2490,18 @@ function syncAuxiliaryOverlays(): void {
 }
 
 function onDocumentPointer(event: MouseEvent): void {
-  // user:“不点击双栏键时，右键点击任何一个组件……展开小版右栏”+(点面板外的空白处就收起小版右栏)
+  // 说明：(点面板外的空白处就收起小版右栏)
   if (miniInspector.value) {
     const target = event.target as Element | null
     if (!target?.closest('[data-studio-mini-inspector]')) miniInspector.value = false
   }
-  // user:“编辑器状态下，若编辑模式未打开则保持正常交互”+
+  // 说明：
   // (编辑模式关闭时不拦截任何点击，界面元素照常响应业务动作。)
   if (!editMode.value) return
   const target = event.target as Element | null
   const host = target?.closest<HTMLElement>('[data-ui-id], [data-ui-template]')
   if (!host) return
-  // user:“锁定”+(锁定的图层在画布上不响应点选)
+  // 说明：(锁定的图层在画布上不响应点选)
   if (isEditorLocked(host.dataset.uiId || host.dataset.uiTemplate)) {
     event.preventDefault()
     event.stopPropagation()
@@ -2365,11 +2519,101 @@ function closeEditor(): void {
   emit('close')
 }
 
-// user:“确认带反馈动画”+(先落地发布，给确认键一个打勾脉冲反馈，再关闭编辑器)
+const preflightIssues = ref<PreflightIssue[]>([])
+const blockingCount = computed(() => blockingIssues(preflightIssues.value).length)
+
+/**
+ * 元素是否被滚动/裁剪容器收着：这类内容超出外壳是正常的滚动，不是布局溢出。
+ * 从元素往上找到外壳为止，任何一层 overflow 不是 visible 就算收着。
+ */
+function clippedByScrollContainer(node: HTMLElement, shell: HTMLElement): boolean {
+  let parent = node.parentElement
+  while (parent && parent !== shell && parent !== document.body) {
+    const style = getComputedStyle(parent)
+    if (/(auto|scroll|hidden|clip)/.test(`${style.overflowX} ${style.overflowY}`)) return true
+    parent = parent.parentElement
+  }
+  return false
+}
+
+/**
+ * 量一遍已登记元素。
+ * - 模板（消息、会话行）是滚动内容，不参与布局溢出检查；
+ * - display/visibility 明确隐藏的元素是刻意的界面状态，不算问题；
+ * - 被滚动容器收着的元素同样跳过。
+ */
+function measurePreflightTargets(shell: HTMLElement): PreflightTarget[] {
+  const shellRectValue = shell.getBoundingClientRect()
+  const byId = new Map<string, PreflightTarget>()
+  for (const node of document.querySelectorAll<HTMLElement>('[data-ui-id], [data-ui-template]')) {
+    const id = node.dataset.uiId || node.dataset.uiTemplate || ''
+    if (!id) continue
+    const entry = UI_REGISTRY.find((item) => item.id === id)
+    if (!entry || entry.kind === 'template') continue
+    const computed = getComputedStyle(node)
+    if (computed.display === 'none' || computed.visibility === 'hidden') continue
+    if (node !== shell && clippedByScrollContainer(node, shell)) continue
+    const rect = node.getBoundingClientRect()
+    // 整块在外壳之外的，是收起抽屉这类界面状态；只报「有一部分露在外面」的真实溢出。
+    const outside = rect.left + rect.width <= shellRectValue.left
+      || rect.left >= shellRectValue.left + shellRectValue.width
+      || rect.top + rect.height <= shellRectValue.top
+      || rect.top >= shellRectValue.top + shellRectValue.height
+    if (node !== shell && outside) continue
+    const candidate: PreflightTarget = {
+      id,
+      label: entry.label,
+      protection: entry.protection,
+      editableSize: entry.properties.includes('size'),
+      rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+    }
+    const existing = byId.get(id)
+    if (!existing || candidate.rect.width * candidate.rect.height < existing.rect.width * existing.rect.height) {
+      byId.set(id, candidate)
+    }
+  }
+  return [...byId.values()]
+}
+
+/**
+ * 说明：
+ * (同步压外壳宽度取样，浏览器不画中间态；异常也会恢复原宽度。)
+ */
+function runPreflight(): PreflightIssue[] {
+  const shell = document.querySelector<HTMLElement>('[data-ui-id="shell.root"]')
+  if (!shell) return []
+  try {
+    const samples = scanShellWidths(shell, PREFLIGHT_WIDTHS, () => {
+      const rect = shell.getBoundingClientRect()
+      return {
+        shell: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        targets: measurePreflightTargets(shell),
+      }
+    })
+    return collectIssues(samples)
+  } catch {
+    // 量不到就跳过检查，不让检查本身挡住发布。
+    return []
+  }
+}
+
+// 说明：(先落地发布，给确认键一个打勾脉冲反馈，再关闭编辑器)
 function confirmPublish(): void {
   if (publishFeedback.value === 'confirmed') return
+  const issues = runPreflight()
+  preflightIssues.value = issues
+  if (blockingIssues(issues).length) return
+  // 只有触控过小的提醒：等用户点「仍然发布」。
+  if (issues.length) return
+  publishNow()
+}
+
+function publishNow(): void {
+  preflightIssues.value = []
   const result = store.publish()
   if (!result.ok) return
+  // 用户重新发布了一版可用主题：安全模式到此为止，下次启动照常加载。
+  exitSafeThemeMode()
   clearDraftStorage()
   publishFeedback.value = 'confirmed'
   publishCloseTimer = window.setTimeout(() => {
@@ -2379,7 +2623,38 @@ function confirmPublish(): void {
   }, 420)
 }
 
-// user:“按这个设计方案审…补齐”+(方案 §10.1 恢复默认同时清掉自动保存的草稿)
+const historyOpen = ref(false)
+
+function formatHistoryTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+// 说明：(回滚只把那一版放回草稿，确认后再发布)
+function restoreHistoryEntry(index: number): void {
+  if (!store.restoreHistory(index)) return
+  historyOpen.value = false
+  showNotice(t('已回到这一版，确认后发布'))
+  void nextTick(() => {
+    syncOutline()
+    domVersion.value += 1
+  })
+}
+
+// 说明：
+// (先清内存里的自定义主题，再删存储与样式；最后落安全标记，下次启动也不加载。)
+function safeRecover(): void {
+  historyOpen.value = false
+  clearDraftStorage()
+  store.reset()
+  recoverThemeStorage()
+  enterSafeThemeMode()
+  closeEditor()
+}
+
+// 说明：(方案 §10.1 恢复默认同时清掉自动保存的草稿)
 // CoreConfirmDialog 是受控组件：确认后要自己收起对话框。
 function confirmReset(): void {
   resetConfirm.value = false
@@ -2391,7 +2666,7 @@ function onResetDefault(): void {
   clearDraftStorage()
 }
 
-// user:“并加一个编辑模式的开关和一个取消（不保存退出）”+
+// 说明：
 // (取消=不保存退出：丢弃未发布草稿并关闭编辑器，不写任何存储。)
 function cancelEdit(): void {
   store.discard()
@@ -2399,7 +2674,7 @@ function cancelEdit(): void {
   closeEditor()
 }
 
-// user:“点图层按钮不要同时把图层和属性调出来，点属性按钮也一样”+
+// 说明：
 // (图层键只开左侧图层卡并切到图层视图；属性键只开右侧属性卡，两张卡各管各的。)
 function toggleTree(): void {
   treeOpen.value = !treeOpen.value
@@ -2440,7 +2715,7 @@ function placeMiniInspector(target: HTMLElement): void {
 }
 
 /**
- * user:“我希望左侧的元素卡和右侧的图层卡，以及底下的工具条，全部都可以被拖动”+
+ * 说明：
  * (拖拽手柄=面板标题栏/工具条空白处；按钮、输入框、页签照常点击，不触发整卡拖动。)
  */
 function floatingElement(card: FloatingCard): HTMLElement | null {
@@ -2552,7 +2827,7 @@ function onDocumentContextMenu(event: MouseEvent): void {
   void nextTick(() => placeMiniInspector(target))
 }
 
-// user:“在编辑状态下，应该禁用掉原有的交互，比如说拖动会话栏排序”+
+// 说明：
 // (mousedown / dragstart 在捕获层拦掉：组件自己的拖拽排序等不再启动。)
 function onBusinessInputCapture(event: Event): void {
   if (!editMode.value) return
@@ -2562,43 +2837,59 @@ function onBusinessInputCapture(event: Event): void {
   event.stopPropagation()
 }
 
-function exportDocument(): void {
-  const blob = new Blob([JSON.stringify(store.draft.value, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `sunday-theme-v${THEME_STUDIO_SCHEMA_VERSION}.json`
-  anchor.click()
-  URL.revokeObjectURL(url)
+// 说明：(方案 §10.3)
+async function exportDocument(): Promise<void> {
+  try {
+    const bytes = await buildThemePackage(store.draft.value)
+    const blob = new Blob([bytes.slice().buffer], { type: 'application/zip' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `sunday-theme-v${THEME_STUDIO_SCHEMA_VERSION}.sunday-theme`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  } catch (cause) {
+    errors.value = [{ path: '', message: cause instanceof Error ? cause.message : t('导出失败') }]
+  }
 }
 
 function pickImport(): void {
   importEl.value?.click()
 }
 
+// 说明：
+// (先落到待确认面板；确认后只进草稿，发布仍由人决定。)
+const pendingImport = ref<{ document: StudioDocument; name: string } | null>(null)
+
 async function importDocument(event: Event): Promise<void> {
-  const file = (event.target as HTMLInputElement).files?.[0]
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
   if (!file) return
-  if (file.size > 4_000_000) {
+  if (file.size > 8_000_000) {
     errors.value = [{ path: '', message: t('主题文件过大，请检查是否误选了其他文件') }]
     return
   }
   try {
-    // user:“按这个设计方案审…补齐”+(独立审查 P1：导入失败必须给提示，非法文档不进草稿、不静默)
-    const migrated = migrateStudioDocument(JSON.parse(await file.text()))
-    if (!migrated.ok) {
-      errors.value = [{ path: '', message: migrated.error }]
-      return
-    }
-    const validation = validateStudioDocument(migrated.document)
-    if (!validation.ok) {
-      errors.value = validation.errors
-      return
-    }
-    store.replaceDraft(migrated.document)
-  } catch {
-    errors.value = [{ path: '', message: t('文件不是有效的主题 JSON') }]
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const document = looksLikeThemePackage(bytes)
+      ? (await readThemePackage(bytes)).document
+      : readThemeDocumentJson(new TextDecoder().decode(bytes))
+    pendingImport.value = { document, name: file.name }
+  } catch (cause) {
+    errors.value = [{
+      path: '',
+      message: cause instanceof ThemePackageError ? cause.message : t('文件不是有效的主题包'),
+    }]
   }
+}
+
+function applyPendingImport(): void {
+  const pending = pendingImport.value
+  pendingImport.value = null
+  if (!pending) return
+  store.replaceDraft(pending.document)
+  showNotice(t('已导入到草稿，确认后发布'))
 }
 
 function snapTargetsFor(element: HTMLElement): { x: number[]; y: number[] } {
@@ -2626,15 +2917,108 @@ function showGuides(x: number | null, y: number | null): void {
   }
 }
 
+// 说明：(方案 §3.5：在空白处拖出矩形，命中即进多选；拖选不抢按钮与浮层的点击)
+interface MarqueeState {
+  startX: number
+  startY: number
+  pointerId: number
+  additive: boolean
+}
+let marqueeState: MarqueeState | null = null
+const marqueeBox = ref<Rect | null>(null)
+
+function startMarquee(event: PointerEvent): void {
+  marqueeState = {
+    startX: event.clientX,
+    startY: event.clientY,
+    pointerId: event.pointerId,
+    additive: event.ctrlKey || event.metaKey,
+  }
+  marqueeBox.value = { left: event.clientX, top: event.clientY, width: 0, height: 0 }
+  window.addEventListener('pointermove', onMarqueeMove)
+  window.addEventListener('pointerup', onMarqueeUp, { once: true })
+  window.addEventListener('pointercancel', cancelMarquee, { once: true })
+  event.preventDefault()
+}
+
+function onMarqueeMove(event: PointerEvent): void {
+  const state = marqueeState
+  if (!state) return
+  marqueeBox.value = {
+    left: Math.min(state.startX, event.clientX),
+    top: Math.min(state.startY, event.clientY),
+    width: Math.abs(event.clientX - state.startX),
+    height: Math.abs(event.clientY - state.startY),
+  }
+}
+
+function marqueeHits(rect: Rect): string[] {
+  const hits: string[] = []
+  const seen = new Set<string>()
+  for (const node of document.querySelectorAll<HTMLElement>('[data-ui-id], [data-ui-template]')) {
+    const id = node.dataset.uiId || node.dataset.uiTemplate || ''
+    if (!id || seen.has(id) || isEditorLocked(id)) continue
+    const box = node.getBoundingClientRect()
+    if (box.width < 1 || box.height < 1) continue
+    if (box.right < rect.left || box.left > rect.left + rect.width) continue
+    if (box.bottom < rect.top || box.top > rect.top + rect.height) continue
+    seen.add(id)
+    hits.push(id)
+  }
+  return hits
+}
+
+function onMarqueeUp(): void {
+  const state = marqueeState
+  const rect = marqueeBox.value
+  marqueeState = null
+  marqueeBox.value = null
+  window.removeEventListener('pointermove', onMarqueeMove)
+  window.removeEventListener('pointercancel', cancelMarquee)
+  if (!state || !rect) return
+  // 没拖动就只是点了一下空白：不改选中，避免误清。
+  if (rect.width < 3 && rect.height < 3) return
+  const hits = marqueeHits(rect)
+  if (!hits.length) {
+    if (!state.additive) {
+      selectedId.value = null
+      extraIds.value = []
+    }
+    return
+  }
+  const merged = state.additive ? [...new Set([...selectedIds.value, ...hits])] : hits
+  const [first, ...rest] = merged
+  selectedId.value = first ?? null
+  extraIds.value = rest
+  if (scope.value === 'instance') scope.value = 'base'
+  instanceKey.value = null
+  instanceElement.value = null
+  void nextTick(() => syncOutline())
+}
+
+function cancelMarquee(): void {
+  marqueeState = null
+  marqueeBox.value = null
+  window.removeEventListener('pointermove', onMarqueeMove)
+  window.removeEventListener('pointercancel', cancelMarquee)
+}
+
 function onPointerDown(event: PointerEvent): void {
   // 浏览态不进入拖拽：编辑模式关闭时按住元素就是普通按压。
   if (!editMode.value) return
-  // user:“装文字它本身就是一个容器，它是可以被拖动拉伸的”+(样式类型/模板同样可拖)
+  // 说明：(样式类型/模板同样可拖)
   const target = (event.target as Element | null)?.closest<HTMLElement>('[data-ui-id], [data-ui-template]')
-  if (!target) return
+  if (!target) {
+    if (event.button !== 0) return
+    const element = event.target as Element | null
+    // 按钮、输入框、浮层与编辑器自己的手柄都自己管指针；只有真正的界面空白处才起框选。
+    if (element?.closest('button, input, select, textarea, a, [data-theme-studio]')) return
+    startMarquee(event)
+    return
+  }
   const id = target.dataset.uiId || target.dataset.uiTemplate || ''
   if (!id) return
-  // user:“锁定”+(锁定的图层不参与点选与拖动)
+  // 说明：(锁定的图层不参与点选与拖动)
   if (isEditorLocked(id)) {
     event.preventDefault()
     event.stopPropagation()
@@ -2687,7 +3071,7 @@ function onPointerMove(event: PointerEvent): void {
   if (!state.moved && Math.hypot(dx, dy) < 3) return
   state.moved = true
   const next: Offset = { x: state.base.x + dx, y: state.base.y + dy }
-  // user:“按这个设计方案审…补齐”+(方案 §3.1 吸附开关：关闭时只做限幅，不吸附、不画参考线)
+  // 说明：(方案 §3.1 吸附开关：关闭时只做限幅，不吸附、不画参考线)
   const outcome = snapEnabled.value
     ? snapOffset(state.box, next, snapTargetsFor(state.el))
     : {
@@ -2718,12 +3102,12 @@ function onPointerUp(): void {
   showGuides(null, null)
   if (!state) return
   if (state.moved && dragOffset) {
-    // user:“桌面壳作为底层容器 不应该有任何容器能够超出它”+
+    // 说明：
     // (先把本次位移夹回外壳，再按贴边推断锚点，避免存出到壳外的位置)
     dragOffset = clampOffsetToShell(state.el, dragOffset)
     state.el.style.translate = `${dragOffset.x}px ${dragOffset.y}px`
-    // user:“写好清单，逐项打勾”+(拖动也按当前作用域写，别在窄屏或实例里改到基础样式)
-    // user:“贴近父级边界 → 预览边界锚点；释放后保留该边距”+(方案 §4.5 拖拽推断)
+    // 说明：(拖动也按当前作用域写，别在窄屏或实例里改到基础样式)
+    // 说明：(方案 §4.5 拖拽推断)
     const inferred = snapEnabled.value ? inferParentAnchors(state.el) : null
     if (inferred) {
       const style = styleAt(state.id)
@@ -2750,7 +3134,7 @@ function onPointerUp(): void {
   dragOffset = null
   void nextTick(() => {
     syncOutline()
-    // user:“如果它超出了父节点的位置，那要把父节点也自动撑大”+(拖动越界同样撑大父级)
+    // 说明：(拖动越界同样撑大父级)
     growParentToFit()
   })
 }
@@ -2760,7 +3144,7 @@ function anchorAxis(edge: StudioAnchorEdge): 'x' | 'y' {
 }
 
 /**
- * user:“贴近父级边界 → 预览边界锚点；释放后保留该边距”+
+ * 说明：
  * (方案 §4.5：松手时若贴住父容器的边/中心线，就把这次关系存成边锚点；
  *  只经过不松手、禁用吸附、或父级未登记时不保存关系。)
  */
@@ -2803,13 +3187,59 @@ function updateOffset(axis: 'x' | 'y', event: Event): void {
   pullSelectedInsideShell()
 }
 
+// 说明：(方案 §3.5：复制的是样式，不是实例；模板样式只能贴到同类模板)
+let styleClipboard: { style: StudioNodeStyle; template: boolean } | null = null
+const notice = ref('')
+let noticeTimer = 0
+
+function showNotice(value: string): void {
+  notice.value = value
+  if (noticeTimer) window.clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => {
+    noticeTimer = 0
+    notice.value = ''
+  }, 1600)
+}
+
+function isTemplateId(id: string): boolean {
+  return UI_REGISTRY.find((entry) => entry.id === id)?.kind === 'template'
+}
+
+function copySelectedStyle(): void {
+  if (!selectedId.value) return
+  styleClipboard = {
+    style: JSON.parse(JSON.stringify(styleAt(selectedId.value))) as StudioNodeStyle,
+    template: isTemplateId(selectedId.value),
+  }
+  showNotice(t('已复制样式'))
+}
+
+function pasteStyleToSelection(): void {
+  if (!styleClipboard || !selectedId.value) return
+  if (styleClipboard.template !== isTemplateId(selectedId.value)) {
+    showNotice(t('模板样式只能贴到同类模板'))
+    return
+  }
+  writeStyle(selectedId.value, JSON.parse(JSON.stringify(styleClipboard.style)) as StudioNodeStyle)
+  if (scope.value !== 'base') refreshPreview()
+  showNotice(t('已粘贴样式'))
+  void nextTick(() => {
+    syncOutline()
+    domVersion.value += 1
+  })
+}
+
 function onKeydown(event: KeyboardEvent): void {
   // 浏览态方向键还给界面（滚动、光标移动等），不做元素微调。
   if (!editMode.value) return
-  // user:“按这个设计方案审…补齐”+(方案 §3.3：Esc 先退出多选，再取消选中)
+  // 说明：(方案 §3.3：Esc 先退出多选，再取消选中)
   if (event.key === 'Escape') {
     if (miniInspector.value) {
       miniInspector.value = false
+      return
+    }
+    if (marqueeState) {
+      cancelMarquee()
       return
     }
     if (dragState) {
@@ -2831,6 +3261,21 @@ function onKeydown(event: KeyboardEvent): void {
     }
     void nextTick(() => syncOutline())
     return
+  }
+  const focusTarget = event.target as HTMLElement | null
+  const inField = Boolean(focusTarget && ['INPUT', 'TEXTAREA', 'SELECT'].includes(focusTarget.tagName))
+  if (!inField && (event.ctrlKey || event.metaKey) && !event.altKey) {
+    const key = event.key.toLowerCase()
+    if (key === 'c' && selectedId.value) {
+      event.preventDefault()
+      copySelectedStyle()
+      return
+    }
+    if (key === 'v' && styleClipboard && selectedId.value) {
+      event.preventDefault()
+      pasteStyleToSelection()
+      return
+    }
   }
   if (!selectedId.value || !allowsId(selectedId.value, 'position')) return
   const target = event.target as HTMLElement | null
@@ -2887,7 +3332,12 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelCropPointerDrag()
   flushPendingAutosave()
+  if (noticeTimer) {
+    window.clearTimeout(noticeTimer)
+    noticeTimer = 0
+  }
   if (publishCloseTimer) {
     window.clearTimeout(publishCloseTimer)
     publishCloseTimer = 0
@@ -2918,6 +3368,8 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: var(--z-fullscreen, 900);
+  /* 说明：(传送的下拉菜单与全屏编辑器同层，避免被遮住) */
+  --ui-select-layer: var(--z-fullscreen, 900);
   pointer-events: none;
   /* 编辑器挂在 body 下，主区域主题变量够不到；玻璃着色取主区域面色，别退到默认象牙色。 */
   --optical-glass-surface: var(--theme-main-background, #1b1d22);
@@ -3030,7 +3482,7 @@ onBeforeUnmount(() => {
   cursor: grab;
 }
 .studio-layer-item:active { cursor: grabbing; }
-/* user:“那就再细分一层，把它挂在那个会话抽屉底下”+(缩进行前的小箭头=自动子层开关) */
+/* 说明：(缩进行前的小箭头=自动子层开关) */
 .studio-layer-caret {
   width: 14px;
   height: 18px;
@@ -3322,7 +3774,6 @@ onBeforeUnmount(() => {
   object-fit: cover;
   display: block;
 }
-.studio-select { height: 28px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent); border-radius: var(--radius-sm, 6px); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); }
 .studio-field--pair { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px; }
 .studio-color-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; }
 .studio-color-row input[type='color'] { width: 44px; }
@@ -3350,7 +3801,7 @@ onBeforeUnmount(() => {
   background-size: 33.333% 33.333%;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 42%, transparent);
 }
-/* user:“那个正在预览真实界面那个话，用一个小胶囊，下边不圆角，贴住控件 bar 的上沿，低透玻璃样式”+
+/* 说明：
    (胶囊挂在工具条外层的正上方，跟着工具条一起拖动；下沿直角并压住 bar 上边 2px，看起来是同一个控件。) */
 .studio-canvas-hint {
   position: relative;
@@ -3364,6 +3815,8 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   pointer-events: none;
 }
+.studio-select.ui-select { width: 100%; min-width: 0; }
+.studio-select :deep(.ui-select-trigger) { min-height: 28px; font-size: var(--type-xs, 11px); }
 .studio-field {
   display: flex;
   flex-direction: column;
@@ -3371,7 +3824,7 @@ onBeforeUnmount(() => {
   font-size: var(--type-sm, 12px);
 }
 .studio-field--row { flex-direction: row; align-items: center; justify-content: space-between; }
-/* user:“使用统一的组件与样式体系”+(编辑器里的输入框同样走输入区令牌，不自成一套) */
+/* 说明：(编辑器里的输入框同样走输入区令牌，不自成一套) */
 .studio-field input[type='color'] { height: 28px; padding: 0; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent); border-radius: var(--radius-sm, 6px); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); }
 .studio-field input[type='number'] { height: 28px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent); border-radius: var(--radius-sm, 6px); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); caret-color: var(--theme-composer-text); }
 .studio-secondary {
@@ -3435,7 +3888,7 @@ onBeforeUnmount(() => {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* user:“确认带反馈动画”+(发布成功打勾后脉冲一次，再把编辑器收起) */
+/* 说明：(发布成功打勾后脉冲一次，再把编辑器收起) */
 .studio-tool-icon--confirm {
   background: var(--theme-control-background, #fbf7f0);
   color: var(--theme-control-text, #2e3138);
@@ -3508,5 +3961,94 @@ onBeforeUnmount(() => {
 .studio-btn--primary { background: var(--theme-control-background, #fbf7f0); color: var(--theme-control-text, #2e3138); }
 .studio-spacer { width: 8px; }
 .studio-status { color: var(--muted, #a7a29b); font-size: var(--type-2xs, 10px); }
-</style>
 
+/* ── 框选、三级间距标注、发布前检查、发布历史 ─────────────────────────── */
+.studio-marquee {
+  position: fixed;
+  border: 1px solid var(--blue, #79bcff);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--blue, #79bcff) 12%, transparent);
+  pointer-events: none;
+}
+.studio-gap-annotation {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.studio-gap-annotation path {
+  fill: none;
+  stroke: var(--blue, #79bcff);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.studio-gap-hit {
+  position: fixed;
+  border-radius: 4px;
+  cursor: ns-resize;
+  pointer-events: auto;
+}
+.studio-gap-hit:hover { background: color-mix(in srgb, var(--blue, #79bcff) 10%, transparent); }
+.studio-gap-pill[data-studio-gap-label='segment'] { opacity: 0.82; }
+.studio-notice { top: 76px; }
+.studio-canvas.is-browsing .studio-marquee,
+.studio-canvas.is-browsing .studio-gap-annotation,
+.studio-canvas.is-browsing .studio-gap-hit { display: none; }
+.studio-canvas.is-overlay-hidden .studio-gap-annotation,
+.studio-canvas.is-overlay-hidden .studio-gap-hit { display: none; }
+.studio-preflight,
+.studio-history {
+  position: fixed;
+  left: 50%;
+  bottom: 88px;
+  transform: translateX(-50%);
+  z-index: 3;
+  width: min(520px, calc(100vw - 32px));
+  max-height: 44vh;
+  overflow: auto;
+  padding: var(--space-3, 12px);
+  border-radius: var(--radius-lg, 18px);
+  color: var(--theme-main-text, #f2efeb);
+  pointer-events: auto;
+}
+.studio-history {
+  left: auto;
+  right: 16px;
+  bottom: 72px;
+  transform: none;
+  width: 300px;
+}
+.studio-preflight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+  margin-bottom: var(--space-2, 8px);
+}
+.studio-preflight ul,
+.studio-history ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 var(--space-2, 8px);
+  padding: 0;
+  list-style: none;
+}
+.studio-preflight li {
+  font-size: var(--type-2xs, 10px);
+  line-height: 1.5;
+}
+.studio-preflight li[data-studio-preflight-issue='touch-target'] { opacity: 0.72; }
+.studio-history li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  align-items: center;
+  font-size: var(--type-2xs, 10px);
+}
+.studio-history-time { color: color-mix(in srgb, var(--theme-main-text, #f2efeb) 62%, transparent); }
+.studio-history-summary { grid-column: 1 / -1; opacity: 0.72; }
+</style>

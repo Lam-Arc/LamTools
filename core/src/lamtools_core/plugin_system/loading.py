@@ -1,4 +1,4 @@
-"""user:“该重建就重建”+(每个插件独立模块空间，更新不复用旧模块或字节码)。"""
+"""说明：(每个插件独立模块空间，更新不复用旧模块或字节码)。"""
 from __future__ import annotations
 import hashlib
 import importlib

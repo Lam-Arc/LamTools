@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createCoreAppServerRuntimeController, createCoreAppServerRuntimeState } from '../src/appServer/store.ts'
 import type { CoreAppEvent, CoreAppSnapshot } from '../src/appServer/protocol.ts'
 
-// user:“界面上的引导队列里面，还是有一条”+(已发送条目必须随实时通知移除，不能等下一份快照)。
+// 说明：(已发送条目必须随实时通知移除，不能等下一份快照)。
 describe('live queue consumption', () => {
   it.each(['queue/itemDispatched', 'queue/itemDeleted'])('removes consumed reminders on %s', async (method) => {
     let receive!: (event: CoreAppEvent) => void

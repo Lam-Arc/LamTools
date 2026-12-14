@@ -5,7 +5,7 @@ import { t } from '@/i18n'
 
 const props = defineProps<{ source: string; title: string; variant: string }>()
 const draft = ref(props.source), editing = ref(false), status = ref('')
-// user:“总的来说就是样式块”+(成稿块支持本地编辑和复制，不将展示按钮当作发信或后台授权)。
+// 说明：(成稿块支持本地编辑和复制，不将展示按钮当作发信或后台授权)。
 async function copy() {
   try { await copyText(draft.value); status.value = t('已复制') }
   catch { status.value = t('复制失败') }

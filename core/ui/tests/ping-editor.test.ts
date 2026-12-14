@@ -1,12 +1,12 @@
 /**
  * Ping 工作台纯逻辑：环几何、菜单树、配置归一化。
  *
- * user:“一级完整环；二级、三级是局部同心弧形环带”+
+ * 说明：
  * “长文本截断但悬停可显示全文，文字跟随各自扇区角度”+
  * “最多三级”“模拟绝不发送真实 Agent 消息”
  */
 import { describe, expect, it } from 'vitest'
-import { defaultPingSectors, type PingSectorConfig } from '@/pet/config.ts'
+import { defaultConfig, defaultPingSectors, migrateConfig, type PingSectorConfig } from '@/pet/config.ts'
 import {
   arcAtPoint,
   buildRingEditorGeometry,
@@ -23,7 +23,6 @@ import {
   pingSubtreeHeight,
   reparentPingSector,
 } from '@/pet/ping/editorTree.ts'
-import { defaultPingConfig, normalizePingConfig } from '@/pet/pingConfigRepository.ts'
 
 function sectors(): PingSectorConfig[] {
   return defaultPingSectors().map(sector => ({ ...sector, prompt: sector.prompt }))
@@ -159,34 +158,30 @@ describe('Ping 菜单树', () => {
   })
 })
 
-describe('Ping 配置归一化', () => {
-  it('默认独立启用、尊重菜单顺序，并被旧配置迁移补齐', () => {
-    const config = defaultPingConfig()
-    expect(config.enabled).toBe(true)
-    expect(config.autoPlaceSwitch).toBe(true)
-    const migrated = normalizePingConfig({ hotkey: 'Ctrl+Alt+P' })
-    expect(migrated.enabled).toBe(true)
-    expect(migrated.autoPlaceSwitch).toBe(true)
-  })
-
-  it('旧配置缺少 enabled 时补 true，并保留自定义扇区', () => {
-    const next = normalizePingConfig({
+describe('当前桌宠设置中的 Ping 配置', () => {
+  it('旧配置使用唯一默认热键，迁移不影响已有热键或自定义扇区', () => {
+    const old = migrateConfig({ ping: {
       hotkey: 'Ctrl+Alt+P',
       sectors: [{ id: 'x', label: 'X', icon: 'X', kind: 'custom', color: '#fff', enabled: true }],
-    })
-    expect(next.enabled).toBe(true)
-    expect(next.hotkey).toBe('Ctrl+Alt+P')
-    expect(next.sectors.some(sector => sector.id === 'x')).toBe(true)
+    } }).config.ping
+    expect(old.hotkey).toBe('Ctrl+Alt+P')
+    expect(old.autoAttachScreenshot).toBe(defaultConfig().ping.autoAttachScreenshot)
+    expect(old.sectors.some(sector => sector.id === 'x')).toBe(true)
+  })
+
+  it('桌宠开关与覆盖层的 Ping 快捷键配置不共用一个字段', () => {
+    const { config } = migrateConfig({ enabled: false, ping: { hotkey: 'Ctrl+Alt+P' } })
+    expect(config.enabled).toBe(false)
+    expect(config.ping.hotkey).toBe('Ctrl+Alt+P')
   })
 })
 
 describe('设置入口与动作编辑规则', () => {
-  it('设置菜单同时存在独立的 pet 与 ping 项', async () => {
+  it('主设置只保留一个包含 Ping 的桌宠分区', async () => {
     const { CORE_SETTINGS_SECTIONS } = await import('@/components/settingsSections.ts')
     const ids = CORE_SETTINGS_SECTIONS.map(section => section.id)
-    expect(ids).toContain('pet')
-    expect(ids).toContain('ping')
-    expect(ids.indexOf('pet')).not.toBe(ids.indexOf('ping'))
+    expect(ids.filter(id => id === 'pet')).toHaveLength(1)
+    expect(ids).not.toContain('ping')
   })
 
   it('动作 ID 稳定、单图静态、多图序列帧', async () => {

@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
-import { useSplitWorkspace } from '../src/split/useSplitWorkspace'
-import { restoreSplitState } from '../src/split/layout'
+import { useSplitWorkspace } from '../src/workspace/context'
+import { restoreSplitState } from '../src/workspace/types'
 import { createAuxiliaryWorkspace } from '../src/auxiliary/workspace'
 import { useAuxiliaryChat } from '../src/auxiliary/useAuxiliaryChat'
 import { DirectTransport } from '../src/transport/directTransport'
 import CoreAuxiliaryChat from '../src/components/CoreAuxiliaryChat.vue'
 import { AuxiliaryWorkspaceKey } from '../src/auxiliary/workspace'
 import { createWorkbench } from '../src/workbench/createWorkbench'
-import type { SplitTab } from '../src/split/layout'
+import type { SplitTab } from '../src/workspace/types'
 import type { LamToolsTransport } from '../src/transport'
 
 vi.mock('../src/workbench/createWorkbench', () => ({ createWorkbench: vi.fn() }))
@@ -37,7 +37,7 @@ function chat(tab: SplitTab, env = environment()) {
   const wrapper = mount(defineComponent({ setup() { controller = useAuxiliaryChat(tab, env); return () => h('div') } })); wrappers.push(wrapper)
   return { controller, env }
 }
-// user:“搭配这个测评，实现”辅助对话”功能”+(独立侧屏聊天保留原文、草稿和来源，不切换或关闭主聊天)。
+// 说明：辅助对话”功能”+(独立侧屏聊天保留原文、草稿和来源，不切换或关闭主聊天)。
 describe('auxiliary conversation acceptance', () => {
   it('opens and restores a conversation alongside the main area without creating a main tab', async () => {
     let workspace!: ReturnType<typeof createAuxiliaryWorkspace>, split!: ReturnType<typeof useSplitWorkspace>

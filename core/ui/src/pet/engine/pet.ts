@@ -4,7 +4,7 @@
  * 组合关系：物理（瓦片 AABB 判定框 + 重力积分）+ Action 执行器 + 泰拉瑞亚式
  * 瓦片寻路跟随 + 自主行为 + 精灵帧。
  *
- * user:"包括寻路，边，判定框全部都与泰拉瑞亚一致，先一致，再适配"+
+ * 说明：
  * (判定框 = 瓦片尺寸的 AABB；移动决策 = 沿瓦片路标走/跳/下落/攀爬/挂，
  *  泰拉瑞亚 NPC 语义：路走不通就重新寻路，卡住由看门狗兜底。)
  */
@@ -186,7 +186,7 @@ export class PetInstance {
   /**
    * 有等待用户处理的审批/提问：停止自主行为与寻路，原地待机。
    *
-   * user:"存在这些的时候桌宠不要动，保持待机"+"偶尔动一下就行了，
+   * 说明："偶尔动一下就行了，
    * 为什么我感觉他永远都处在探索状态"+
    * (卡片存在期间不允许自主选靶/沿旧路径继续走；清空目标与路标，切到疑问动作。
    *  用户抓取仍然优先，松手后继续保持待机。)
@@ -209,7 +209,7 @@ export class PetInstance {
 
   /** 用户开始抓取：立即交出控制权，保留当前速度。 */
   startDrag(point: Vec2): void {    this.userDragging = true
-    // user:"碰撞箱不对，比实际偏高"+
+    // 说明：
     // (抓取以"鼠标到脚底"的偏移为锚：在角色哪个位置按下，就抓着那个位置走，
     //  不能把脚底直接弹到光标上——否则一抓起角色就整体上跳一个身高。)
     this.dragOffset = { x: point.x - this.body.x, y: point.y - this.body.y }
@@ -257,7 +257,7 @@ export class PetInstance {
   /**
    * 交互 Hitbox 的世界矩形（与绘制、穿透上报同源）。
    *
-   * user:"碰撞箱不对，比实际偏高"+
+   * 说明：
    * (角色没有启用任何 Hitbox 时退回整个精灵框，至少保证能点到、能拖动；
    *  有 Hitbox 时点击域严格等于画出来的粉色框。)
    */
@@ -407,7 +407,7 @@ export class PetInstance {
       ? { dragTarget: this.dragTarget, ghost: true }
       : { ...(resolved?.intent || {}) }
     if (!this.userDragging && this.dropIntent && this.body.grounded) {
-      // user:"平台可上也可下"+(站在单向板上、下一个路标在下方：提交下落穿过。)
+      // 说明：(站在单向板上、下一个路标在下方：提交下落穿过。)
       intent.dropThrough = true
     }
     if (intent.faceGoal && actionGoal) {
@@ -504,7 +504,7 @@ export class PetInstance {
       }
       const dx = wp.x - this.body.x
       const dy = wp.y - this.body.y
-      // user:"L1墙可沿边缘攀爬，就像梯子"+
+      // 说明：
       // (屏幕边缘的绳梯在墙里：角色中心被边界钳住对不齐梯子中线，
       //  只要身体贴到梯瓦就算抓附，路标判定也不再要求水平对齐。)
       const onLadderNow = tiles.bodyTouchesLadder(this.body.x, this.body.y)
@@ -563,7 +563,7 @@ export class PetInstance {
       // 上行路标 = 跳跃边（泰拉瑞亚 NPC：遇到高台就跳）。
       if (dy < -TILE_SIZE * 0.5) {
         if (fromLadder) {
-          // user:"竖边就像泰拉瑞亚里的绳子一样"+
+          // 说明：
           // (绳梯顶端接窗口顶平台：还没爬到板顶高度时继续爬，别横向对齐把攀爬
           //  意图清掉——半空脱手会掉回楼下。屏幕边缘的梯子用钳到边界内的 x。)
           this.executor.request('climb')
@@ -571,7 +571,7 @@ export class PetInstance {
           this.dropIntent = false
           return
         }
-        // user:"包括寻路，边，判定框全部都与泰拉瑞亚一致"+
+        // 说明：
         // (瓦片路标里"更高的站瓦"就是跳跃边：直接带着水平速度起跳，空中朝
         //  路标修正。先横移对齐再起跳会在窄平台边缘走出去掉下去——A* 认为
         //  能跳过去、执行却走着掉下去，两边语义不一致。)
@@ -596,7 +596,7 @@ export class PetInstance {
         }
         const dropDir = Math.sign(cell.col - fromCell.col) || Math.sign(dx)
         if (dropDir !== 0) {
-          // user:"包括寻路，边，判定框全部都与泰拉瑞亚一致"+
+          // 说明：
           // (路标在下方：朝落差方向持续迈步，直到真的走出支撑范围掉落。
           //  不能按 |dx| 来回切"走向路标/走落差"——站在窄墙顶上会左右抖动
           //  永远走不出去；以前 48px 瓦片时墙顶宽一格的抖动幅度刚好能掉下去，
@@ -633,7 +633,7 @@ export class PetInstance {
     this.steerGoal = null
     this.dropIntent = false
     if (wasBehavior) this.behavior.onArrived(now)
-    // user:"为什么它都已经停在那里，也没有其他寻路目标点，但它依旧处于 walk 状态？"+
+    // 说明：
     // (到达后必须真的切到 idle：walk 优先级更高，普通请求会被挡住。)
     this.executor.request('idle', { interrupt: true })
   }

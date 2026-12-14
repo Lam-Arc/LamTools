@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ThemeStudio from '../src/components/ThemeStudio.vue'
+import UiSelect from '../src/components/UiSelect.vue'
 import { createStudioStore } from '../src/themeStudio/store.ts'
 import {
   compileStudioDocument,
@@ -14,7 +15,7 @@ import {
 import { STUDIO_PREVIEW_STYLE_ID } from '../src/themeStudio/runtime.ts'
 
 /**
- * user:“写好清单，逐项打勾”“模板之上允许单个实例覆盖”+
+ * 说明：“模板之上允许单个实例覆盖”+
  * (模板改一处影响全部；实例只改这一条消息或这一个会话。
  *  实例规则排在模板之后靠书写顺序取胜，校验不许指向没登记的模板，
  *  编辑器点中某一条时只能写这一条，不许悄悄改到模板上。)
@@ -127,8 +128,8 @@ describe('实例级覆盖的工作台行为', () => {
 
     node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     await flushPromises()
-    // user:“我编辑了一个会话行，所有的会话行都会被应用成一样的东西”+默认模板作用域。
-    expect((wrapper.get('[data-studio-scope]').element as HTMLSelectElement).value).toBe('base')
+    // 说明：默认模板作用域。
+    expect(wrapper.get('[data-studio-scope]').getComponent(UiSelect).props('modelValue')).toBe('base')
     await wrapper.get('[data-studio-field="color"]').setValue('#123456')
     await flushPromises()
     const templateCss = previewStyle()?.textContent || ''
@@ -136,7 +137,8 @@ describe('实例级覆盖的工作台行为', () => {
     expect(templateCss).not.toContain('[data-ui-instance="message:m1"]')
 
     // 显式切到“此实例”后，才只写这一条。
-    await wrapper.get('[data-studio-scope]').setValue('instance')
+    wrapper.get('[data-studio-scope]').getComponent(UiSelect).vm.$emit('update:modelValue', 'instance')
+    await wrapper.vm.$nextTick()
     await wrapper.get('[data-studio-field="color"]').setValue('#0a0b0c')
     await flushPromises()
     const css = previewStyle()?.textContent || ''
@@ -154,7 +156,8 @@ describe('实例级覆盖的工作台行为', () => {
 
     node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     await flushPromises()
-    await wrapper.get('[data-studio-scope]').setValue('instance')
+    wrapper.get('[data-studio-scope]').getComponent(UiSelect).vm.$emit('update:modelValue', 'instance')
+    await wrapper.vm.$nextTick()
     await wrapper.get('[data-studio-field="color"]').setValue('#0a0b0c')
     await flushPromises()
 
@@ -178,12 +181,13 @@ describe('实例级覆盖的工作台行为', () => {
 
     node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     await flushPromises()
-    await wrapper.get('[data-studio-scope]').setValue('instance')
-    expect((wrapper.get('[data-studio-scope]').element as HTMLSelectElement).value).toBe('instance')
+    wrapper.get('[data-studio-scope]').getComponent(UiSelect).vm.$emit('update:modelValue', 'instance')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('[data-studio-scope]').getComponent(UiSelect).props('modelValue')).toBe('instance')
 
     await wrapper.get('[data-studio-node="shell.sidebar"]').trigger('click')
     await flushPromises()
-    expect((wrapper.get('[data-studio-scope]').element as HTMLSelectElement).value).toBe('base')
+    expect(wrapper.get('[data-studio-scope]').getComponent(UiSelect).props('modelValue')).toBe('base')
 
     await wrapper.get('[data-studio-field="color"]').setValue('#776655')
     await flushPromises()

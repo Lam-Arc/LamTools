@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
@@ -65,8 +66,8 @@ class RuntimeEventStore(Protocol):
 class InMemoryRuntimeEventStore:
     """Simple in-memory implementation of RuntimeEventStore."""
 
-    def __init__(self) -> None:
-        self._events: list[RuntimeEventRecord] = []
+    def __init__(self, *, max_events: int | None = None) -> None:
+        self._events: deque[RuntimeEventRecord] = deque(maxlen=max_events)
         # Monotonic high-water mark for sequence allocation. Deriving the next
         # sequence from len(self._events) alone is wrong after the hub trims
         # old events: kept records retain their original (high) sequences while
@@ -103,9 +104,10 @@ class InMemoryRuntimeEventStore:
         if session_id is None:
             self._events.clear()
         else:
-            self._events = [
-                e for e in self._events if e.session_id != session_id
-            ]
+            self._events = deque(
+                (event for event in self._events if event.session_id != session_id),
+                maxlen=self._events.maxlen,
+            )
 
 
 __all__ = [

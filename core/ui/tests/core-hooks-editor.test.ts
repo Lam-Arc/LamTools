@@ -1,4 +1,4 @@
-// user:“hook 界面自行设计”+钩子页重构验收：事件徽标卡片墙、事件筛选、
+// 说明：钩子页重构验收：事件徽标卡片墙、事件筛选、
 // 信任/取消信任与删除动作不回退。
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'

@@ -1,10 +1,17 @@
+import { directorySnapshot, type DirectoryWire, type DirectoryRow, type DirectoryModel } from './provider-directory.ts'
+import * as catalogs from './provider-model-snapshots.ts'
+import type { PublishedModel } from './provider-model-snapshots.ts'
+
 export type ProviderPresetGroup = 'standard' | 'free'
 
 export type ProviderPresetModel = {
   modelId: string
+  modelIdAliases?: readonly string[]
   displayName: string
   contextWindow: number
   maxOutputTokens: number
+  upstreamMaxOutputTokens?: number
+  enabled?: boolean
   thinkingSupported: boolean
   thinkingBudget: number
   temperature: number
@@ -26,6 +33,9 @@ export type ProviderPreset = {
   modelCatalogIds?: readonly string[]
   /** Some OpenAI-compatible APIs require an account-specific base URL. */
   baseUrlEditable?: boolean
+  deploymentRequired?: boolean
+  tenantField?: 'sap-resource-group' | 'watsonx-project'
+  directory?: { modelCount: number; protocols: string[]; needsSetup: boolean; toolSupport: boolean }
   extra?: Record<string, unknown>
   defaultApiKey?: string
   defaultModelId: string
@@ -48,63 +58,137 @@ export function providerPresetModelExtra(model: ProviderPresetModel): Record<str
   return extra
 }
 
-/** The OpenCode model-list APIs return IDs only, so leave unknown context unset. */
-function openCodeFreeModel(
-  modelId: string,
-  displayName: string,
-  extra: Record<string, unknown> = { capability: 'text' },
-): ProviderPresetModel {
+// 说明：(保留上游硬上限，预设保存半额，并限制思考预算。)
+function publishedModels(rows: readonly PublishedModel[], enabledIds: readonly string[], nativeMessages = false): ProviderPresetModel[] {
+  const enabled = new Set(enabledIds)
+  return rows.map(([modelId, displayName, contextWindow, upstreamMaxOutputTokens, inputs, reasoning, protocol]) => {
+    const maxOutputTokens = Math.floor(upstreamMaxOutputTokens / 2)
+    const adaptiveThinking = /^claude-(?:(?:opus|sonnet)-4-[6789]|(?:opus|sonnet|haiku|fable|mythos)-5)(?:-|$)/.test(modelId)
+    const profile = protocol === 'responses' ? 'openai-responses'
+      : protocol === 'messages' || nativeMessages ? (adaptiveThinking ? 'anthropic-adaptive' : 'anthropic-messages')
+      : protocol === 'generate-content' ? 'gemini' : undefined
+    return {
+      modelId, displayName, contextWindow, maxOutputTokens, upstreamMaxOutputTokens,
+      enabled: enabled.has(modelId),
+      thinkingSupported: reasoning,
+      thinkingBudget: reasoning ? Math.min(8_192, Math.floor(maxOutputTokens / 2)) : 0,
+      temperature: 0.7,
+      extra: {
+        capability: inputs.some(input => input !== 'text') ? 'multimodal' : 'text',
+        input_modalities: [...inputs],
+        ...(profile ? { adapter_profile_id: profile } : {}),
+        ...(nativeMessages ? { adapter_profile_override: { auth: 'x-api-key', endpoint: '/messages' } } : {}),
+      },
+    }
+  })
+}
+
+export function providerPresetModelPayload(model: ProviderPresetModel, defaultModelId: string) {
+  const extra = providerPresetModelExtra(model)
   return {
-    modelId,
-    displayName,
-    contextWindow: 0,
-    maxOutputTokens: 4096,
-    thinkingSupported: true,
-    thinkingBudget: 4096,
-    temperature: 0.7,
+    provider_id: '',
+    model_id: model.modelId,
+    display_name: model.displayName,
+    context_window: model.contextWindow,
+    max_output_tokens: model.maxOutputTokens,
+    thinking_supported: model.thinkingSupported,
+    thinking_budget: model.thinkingBudget,
+    temperature: model.temperature,
+    enabled: model.enabled !== false,
+    is_default: model.enabled !== false && model.modelId === defaultModelId,
+    capability: extra.capability === 'multimodal' ? 'multimodal' as const : 'text' as const,
     extra,
   }
 }
 
-// Official model-list snapshots fetched on 2026-10-13. Keep these separate from
-// each preset's `models`, which are the models directly created for the user.
-const OPENCODE_ZEN_SUPPORTED_MODEL_IDS = [
-  'big-pickle', 'ling-3.1-flash-free', 'cat-jam-free', 'mimo-v2.6-flash-free',
-  'muse-spark-1.2-contributor-free', 'muse-spark-1.3-contributor-free',
-  'nemotron-3.5-lightning-free', 'jev-1.13-free', 'step-5-preview-free',
-  'longcat-2.5-preview-free', 'space-bunny-free', 'claude-fable-5',
-  'jev-1.13', 'claude-fable-5-1', 'claude-haiku-4-5', 'claude-haiku-5-5',
-  'claude-opus-4-5', 'claude-opus-4-6', 'claude-opus-4-7', 'claude-opus-4-8',
-  'claude-opus-5', 'claude-opus-5-5', 'claude-opus-5-5-backup',
-  'claude-sonnet-4-5', 'claude-sonnet-4-6', 'claude-sonnet-5', 'claude-sonnet-5-5',
-  'deepseek-v4-flash', 'deepseek-v4.1-flash', 'deepseek-v4-pro', 'gemini-3-flash',
-  'gemini-3.1-pro', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash',
-  'gemini-3.7-flash', 'gemini-3.8-flash', 'glm-5', 'glm-5.1', 'glm-5.2', 'glm-5.3',
-  'glm-5.3-flash', 'gpt-5', 'gpt-5-codex', 'gpt-5-nano', 'gpt-5.1',
-  'gpt-5.1-codex', 'gpt-5.1-codex-max', 'gpt-5.1-codex-mini', 'gpt-5.2',
-  'gpt-5.2-codex', 'gpt-5.3-codex', 'gpt-5.3-codex-spark', 'gpt-5.4',
-  'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-5.4-pro', 'gpt-5.5', 'gpt-5.5-pro',
-  'gpt-5.6-luna', 'gpt-5.6-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6.1-sol',
-  'gpt-6-luna', 'gpt-5.6-terra', 'grok-4.5', 'grok-4.6', 'grok-4.7',
-  'grok-build-0.1', 'kimi-k2.5', 'kimi-k2.6', 'kimi-k2.7-code', 'kimi-k3',
-  'minimax-m2.5', 'minimax-m2.7', 'minimax-m3', 'muse-spark-1.2',
-  'muse-spark-1.3', 'mistral-large-4', 'qwen3.5-plus', 'qwen3.6-plus',
-  'qwen3.8-flash', 'qwen3.8-max',
-] as const
+export function inferredModelExtra(model: InferredModel): Record<string, unknown> {
+  // A parameter hint is not evidence that the entered model uses this request protocol.
+  if (!model.providerMatch) return {}
+  const { adapter_profile_id, adapter_profile_override } = providerPresetModelExtra(model)
+  return {
+    ...(adapter_profile_id ? { adapter_profile_id } : {}),
+    ...(adapter_profile_override ? { adapter_profile_override } : {}),
+  }
+}
 
-const OPENCODE_GO_SUPPORTED_MODEL_IDS = [
-  'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'deepseek-flash',
-  'deepseek-v4.1-flash', 'deepseek-v4-pro', 'glm-5.1', 'glm-5.2', 'glm-5.3',
-  'grok-4.6', 'grok-4.7', 'muse-spark-1.2-contributor',
-  'muse-spark-1.3-contributor', 'glm-5.3-flash', 'omen-alpha', 'gpt-5.6-luna',
-  'gpt-6-luna', 'claude-haiku-5-5', 'hy3', 'hy4-preview', 'kimi-k2.6',
-  'kimi-k2.7-code', 'kimi-k3', 'mimo-v2.5', 'mimo-v2.6-flash', 'mimo-v2.5-pro',
-  'mimo-v2.6-pro', 'minimax-m2.5', 'minimax-m2.7', 'minimax-m3', 'space-bunny',
-  'longcat-2.0', 'longcat-2.5-preview-free', 'step-5-preview-free', 'cat-jam-free',
-  'qwen3.6-plus', 'qwen3.7-max', 'qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-plus',
-] as const
+// 说明：(目录模型按声明协议绑定，兼容网关不得凭模型名改写协议。)
+const directoryProfiles: Record<DirectoryWire, string> = {
+  chat: 'openai-compatible', responses: 'openai-responses', messages: 'anthropic-messages', gemini: 'gemini',
+}
 
-export const PROVIDER_PRESETS: ProviderPreset[] = [
+function wireOverride(id: string, wire: DirectoryWire) {
+  if (id === 'azure') return { auth: 'api-key' }
+  if (id === 'sap-ai-core') return { auth: 'bearer', transport: 'sap-responses' }
+  if (id === 'watsonx') return { auth: 'bearer', transport: 'watsonx-chat' }
+  if (id === 'google-vertex-anthropic') return {
+    auth: 'bearer', transport: 'vertex-anthropic', request: { omit_sampling_always: true },
+  }
+  if (id === 'amazon-bedrock') return { auth: 'bearer' }
+  if (wire === 'messages') return { auth: 'x-api-key', endpoint: '/messages' }
+  if (wire === 'gemini') return {
+    auth: id === 'google-vertex' ? 'bearer' : 'x-goog-api-key',
+    endpoint: '/models/{model}:generateContent',
+    stream_endpoint: '/models/{model}:streamGenerateContent?alt=sse',
+  }
+  return undefined
+}
+
+function directoryModel(id: string, entry: DirectoryModel, enabled: boolean): ProviderPresetModel {
+  const [modelId, displayName, contextWindow, upstreamMaxOutputTokens, inputs, thinkingSupported, wire, tools] = entry
+  const maxOutputTokens = Math.floor(upstreamMaxOutputTokens / 2)
+  const override = wireOverride(id, wire)
+  let profile = directoryProfiles[wire]
+  if (id === 'google-vertex-anthropic' && /^claude-(?:opus|sonnet|haiku|fable)-(?:4-[6789]|5)(?:[-@]|$)/.test(modelId)) {
+    profile = 'anthropic-adaptive'
+  }
+  if (wire === 'chat') {
+    if (/^(moonshotai|kimi-code-plan)(-|$)/.test(id)) profile = 'kimi'
+    if (/^(zai|zhipuai)(-|$)/.test(id)) profile = 'glm'
+    if (/^alibaba(-|$)/.test(id) && /^(qwen|qwq)/i.test(modelId)) profile = 'qwen'
+  }
+  return {
+    modelId, displayName, contextWindow, maxOutputTokens, upstreamMaxOutputTokens,
+    enabled, thinkingSupported, thinkingBudget: thinkingSupported ? Math.min(8_192, Math.floor(maxOutputTokens / 2)) : 0,
+    temperature: 0.7,
+    extra: {
+      adapter_profile_id: profile, ...(override && { adapter_profile_override: override }),
+      input_modalities: [...inputs], capability: inputs.includes('image') ? 'multimodal' : 'text',
+      tool_call: tools,
+    },
+  }
+}
+
+// Persist a small starter set, not hundreds of model records on every gateway.
+// Additional exact model IDs at the selected endpoint retain their own wire profile.
+function directoryPreset([id, name, baseUrl, docsUrl, wire, entries]: DirectoryRow): ProviderPreset {
+  const mixed = entries.some(entry => entry[6] !== wire)
+  const override = mixed ? undefined : wireOverride(id, wire)
+  // 说明：(目录与启用分开，精选为空时不能猜一个默认型号。)
+  const models = (directorySnapshot.starters[id] ?? []).flatMap(modelId => {
+    const entry = entries.find(row => row[0] === modelId)
+    return entry && entry[7] ? [directoryModel(id, entry, true)] : []
+  })
+  return {
+    id, name, label: name, group: 'standard', docsUrl, baseUrl,
+    modelCatalogIds: entries.map(([modelId]) => modelId),
+    directory: {
+      modelCount: entries.length,
+      protocols: [...new Set([wire, ...entries.map(item => item[6])])],
+      needsSetup: baseUrl.includes('{') || id === 'azure',
+      toolSupport: entries.some(item => item[7]),
+    },
+    baseUrlEditable: baseUrl.includes('{') || baseUrl.startsWith('http://'),
+    apiType: wire === 'chat' ? 'openai' : wire === 'messages' ? 'anthropic' : wire,
+    adapterProfile: directoryProfiles[wire],
+    ...(override && { extra: { adapter_profile_override: override } }),
+    ...(id === 'azure' && { deploymentRequired: true }),
+    ...(id === 'sap-ai-core' && { tenantField: 'sap-resource-group' as const }),
+    ...(id === 'watsonx' && { tenantField: 'watsonx-project' as const }),
+    defaultModelId: models[0]?.modelId ?? '', models,
+  }
+}
+
+const curatedPresets: ProviderPreset[] = [
   {
     id: 'openai',
     label: 'OpenAI',
@@ -112,19 +196,9 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     group: 'standard',
     apiType: 'openai',
     baseUrl: 'https://api.openai.com/v1',
-    adapterProfile: 'openai-chat',
-    defaultModelId: 'gpt-4.1',
-    models: [
-      {
-        modelId: 'gpt-4.1',
-        displayName: 'GPT-4.1',
-        contextWindow: 1047576,
-        maxOutputTokens: 32768,
-        thinkingSupported: false,
-        thinkingBudget: 10000,
-        temperature: 0.7,
-      },
-    ],
+    adapterProfile: 'openai-responses',
+    defaultModelId: 'gpt-6.2-sol',
+    models: publishedModels(catalogs.openAI, ['gpt-6.2-sol', 'gpt-6-luna']),
   },
   {
     id: 'anthropic',
@@ -134,18 +208,8 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     apiType: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
     adapterProfile: 'anthropic-messages',
-    defaultModelId: 'claude-sonnet-4-5',
-    models: [
-      {
-        modelId: 'claude-sonnet-4-5',
-        displayName: 'Claude Sonnet 4.5',
-        contextWindow: 200000,
-        maxOutputTokens: 8192,
-        thinkingSupported: true,
-        thinkingBudget: 10000,
-        temperature: 0.7,
-      },
-    ],
+    defaultModelId: 'claude-sonnet-5-5',
+    models: publishedModels(catalogs.anthropic, ['claude-sonnet-5-5', 'claude-haiku-5-5'], true),
   },
   {
     id: 'deepseek',
@@ -156,28 +220,13 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     baseUrl: 'https://api.deepseek.com',
     adapterProfile: 'deepseek-chat',
     defaultModelId: 'deepseek-flash',
-    models: [
-      {
-        modelId: 'deepseek-flash',
-        displayName: 'DeepSeek-V4.1-Flash',
-        contextWindow: 1000000,
-        maxOutputTokens: 393216,
-        thinkingSupported: true,
-        thinkingBudget: 10000,
-        temperature: 0.7,
-        extra: { capability: 'multimodal' },
-      },
-      {
-        modelId: 'deepseek-v4-pro',
-        displayName: 'DeepSeek-V4-Pro-0813',
-        contextWindow: 1000000,
-        maxOutputTokens: 393216,
-        thinkingSupported: true,
-        thinkingBudget: 10000,
-        temperature: 0.7,
-        extra: { capability: 'text' },
-      },
-    ],
+    // https://api-docs.deepseek.com/quick_start/pricing/
+    models: publishedModels([
+      ['deepseek-flash', 'DeepSeek V4.1 Flash', 1_000_000, 393_216, ['text', 'image'], true],
+      ['deepseek-v4-pro', 'DeepSeek V4 Pro', 1_000_000, 393_216, ['text'], true],
+    ], ['deepseek-flash', 'deepseek-v4-pro']).map(model =>
+      model.modelId === 'deepseek-flash' ? { ...model, modelIdAliases: ['deepseek-v4.1-flash'] } : model,
+    ),
   },
   {
     id: 'zhipu',
@@ -187,18 +236,8 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     apiType: 'openai',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     adapterProfile: 'openai-chat',
-    defaultModelId: 'glm-4.5',
-    models: [
-      {
-        modelId: 'glm-4.5',
-        displayName: 'GLM-4.5',
-        contextWindow: 128000,
-        maxOutputTokens: 16384,
-        thinkingSupported: true,
-        thinkingBudget: 10000,
-        temperature: 0.7,
-      },
-    ],
+    defaultModelId: 'glm-5.3',
+    models: publishedModels(catalogs.zhipu, ['glm-5.3', 'glm-5.3-flash']),
   },
   {
     id: 'xfyun-coding',
@@ -208,28 +247,34 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     apiType: 'openai',
     baseUrl: 'https://maas-coding-api.cn-huabei-1.xf-yun.com/v2',
     adapterProfile: 'xfyun-coding-plan',
-    defaultModelId: 'xopkimik26',
+    defaultModelId: 'astron-code-latest',
+    // The plan publishes a shared recommended configuration. Per-route ceilings are not disclosed.
     models: [
-      { modelId: 'xsparkx2', displayName: 'Spark X2', contextWindow: 128000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xsparkx2agent', displayName: 'Spark-X2-Agent', contextWindow: 256000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xsparkx2flash', displayName: 'Spark-X2-Flash', contextWindow: 256000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'auto', displayName: 'Auto', contextWindow: 200000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopglm5', displayName: 'GLM-5', contextWindow: 200000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopglm51', displayName: 'GLM-5.1', contextWindow: 200000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopglm52', displayName: 'GLM-5.2', contextWindow: 500000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopglmv47flash', displayName: 'GLM-4.7-Flash', contextWindow: 128000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopkimik26', displayName: 'Kimi-K2.6', contextWindow: 256000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopkimik25', displayName: 'KIMI-K2.5', contextWindow: 128000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xminimaxm25', displayName: 'MiniMax-M2.5', contextWindow: 128000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopdeepseekv32', displayName: 'DeepSeek-V3.2', contextWindow: 128000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopdeepseekv4pro', displayName: 'DeepSeek-V4-Pro', contextWindow: 1000000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopdeepseekv4flash', displayName: 'DeepSeek-V4-Flash', contextWindow: 1000000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopdeepseekv4flash0731', displayName: 'DeepSeek-V4-Flash-0731', contextWindow: 1000000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopqwen36v35b', displayName: 'Qwen3.6-35B-A3B', contextWindow: 128000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopqwen35v35b', displayName: 'Qwen3.5-35B-A3B', contextWindow: 128000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xop3qwencodernext', displayName: 'Qwen3-Coder-Next-FP8', contextWindow: 256000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-      { modelId: 'xopqwen35397b', displayName: 'Qwen3.5-397B-A17B', contextWindow: 256000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7 },
-    ],
+      ['astron-code-latest', 'Astron Code Latest'],
+      ['xsparkx2', 'Spark X2'],
+      ['xsparkx2agent', 'Spark-X2-Agent'],
+      ['xsparkx2flash', 'Spark-X2-Flash'],
+      ['xopglm5', 'GLM-5'],
+      ['xopglm51', 'GLM-5.1'],
+      ['xopglm52', 'GLM-5.2'],
+      ['xopglmv47flash', 'GLM-4.7-Flash'],
+      ['xopkimik26', 'Kimi-K2.6'],
+      ['xopkimik25', 'KIMI-K2.5'],
+      ['xminimaxm25', 'MiniMax-M2.5'],
+      ['xopdeepseekv32', 'DeepSeek-V3.2'],
+      ['xopdeepseekv4pro', 'DeepSeek-V4-Pro'],
+      ['xopdeepseekv4flash', 'DeepSeek-V4-Flash'],
+      ['xopdeepseekv4flash0731', 'DeepSeek-V4-Flash-0731'],
+      ['xopqwen36v35b', 'Qwen3.6-35B-A3B'],
+      ['xopqwen35v35b', 'Qwen3.5-35B-A3B'],
+      ['xop3qwencodernext', 'Qwen3-Coder-Next-FP8'],
+      ['xopqwen35397b', 'Qwen3.5-397B-A17B'],
+    ].map(([modelId, displayName]) => ({
+      modelId, displayName, enabled: modelId === 'astron-code-latest',
+      contextWindow: 92_160, maxOutputTokens: 16_384,
+      thinkingSupported: true, thinkingBudget: 8_192, temperature: 0.7,
+      extra: { adapter_profile_id: 'xfyun-coding-plan', capability: 'text' },
+    })),
   },
   {
     id: 'opencode-zen',
@@ -240,23 +285,11 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     baseUrl: 'https://opencode.ai/inference/v1',
     adapterProfile: 'openai-chat',
     apiKeyUrl: 'https://opencode.ai/auth',
-    docsUrl: 'https://opencode.ai/docs/zen/',
+    docsUrl: 'https://opencode.ai/docs/console/models/',
     modelCatalogUrl: 'https://opencode.ai/inference/v1/models',
-    modelCatalogIds: OPENCODE_ZEN_SUPPORTED_MODEL_IDS,
+    modelCatalogIds: catalogs.opencodeZenIds,
     defaultModelId: 'deepseek-v4.1-flash',
-    models: [
-      { modelId: 'deepseek-v4.1-flash', displayName: 'DeepSeek V4.1 Flash', contextWindow: 1000000, maxOutputTokens: 131072, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'multimodal', adapter_profile_id: 'deepseek-chat' } },
-      { modelId: 'big-pickle', displayName: 'Big Pickle (Free)', contextWindow: 400000, maxOutputTokens: 16384, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-      openCodeFreeModel('ling-3.1-flash-free', 'Ling 3.1 Flash Free'),
-      openCodeFreeModel('cat-jam-free', 'Cat Jam Free'),
-      openCodeFreeModel('mimo-v2.6-flash-free', 'MiMo-V2.6-Flash Free'),
-      openCodeFreeModel('muse-spark-1.2-contributor-free', 'Muse Spark 1.2 Contributor Free', { capability: 'multimodal', adapter_profile_id: 'openai-responses' }),
-      openCodeFreeModel('muse-spark-1.3-contributor-free', 'Muse Spark 1.3 Contributor Free', { capability: 'multimodal', adapter_profile_id: 'openai-responses' }),
-      { modelId: 'nemotron-3.5-lightning-free', displayName: 'Nemotron 3.5 Lightning Free', contextWindow: 1048576, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-      openCodeFreeModel('step-5-preview-free', 'Step 5 Preview Free'),
-      openCodeFreeModel('longcat-2.5-preview-free', 'LongCat 2.5 Preview Free'),
-      openCodeFreeModel('space-bunny-free', 'Space Bunny Free'),
-    ],
+    models: publishedModels(catalogs.opencodeZen, ['deepseek-v4.1-flash', 'claude-sonnet-5-5']),
   },
   {
     id: 'opencode-go',
@@ -267,42 +300,11 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     baseUrl: 'https://opencode.ai/inference/go/v1',
     adapterProfile: 'openai-chat',
     apiKeyUrl: 'https://opencode.ai/auth',
-    docsUrl: 'https://opencode.ai/docs/go/',
+    docsUrl: 'https://opencode.ai/docs/console/go/',
     modelCatalogUrl: 'https://opencode.ai/inference/go/v1/models',
-    modelCatalogIds: OPENCODE_GO_SUPPORTED_MODEL_IDS,
+    modelCatalogIds: catalogs.opencodeGoIds,
     defaultModelId: 'deepseek-v4.1-flash',
-    models: [
-      { modelId: 'deepseek-v4.1-flash', displayName: 'DeepSeek V4.1 Flash', contextWindow: 1000000, maxOutputTokens: 131072, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'multimodal', adapter_profile_id: 'deepseek-chat' } },
-      openCodeFreeModel('longcat-2.5-preview-free', 'LongCat 2.5 Preview Free'),
-      openCodeFreeModel('step-5-preview-free', 'Step 5 Preview Free'),
-      openCodeFreeModel('cat-jam-free', 'Cat Jam Free'),
-    ],
-  },
-  {
-    id: 'opencode-free',
-    label: 'OpenCode Free',
-    name: 'OpenCode Free',
-    group: 'free',
-    apiType: 'openai',
-    baseUrl: 'https://opencode.ai/inference/v1',
-    adapterProfile: 'openai-chat',
-    apiKeyUrl: 'https://opencode.ai/auth',
-    docsUrl: 'https://opencode.ai/docs/zen/',
-    modelCatalogUrl: 'https://opencode.ai/inference/v1/models',
-    modelCatalogIds: OPENCODE_ZEN_SUPPORTED_MODEL_IDS,
-    defaultModelId: 'big-pickle',
-    models: [
-      { modelId: 'big-pickle', displayName: 'Big Pickle (Free)', contextWindow: 400000, maxOutputTokens: 16384, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-      openCodeFreeModel('ling-3.1-flash-free', 'Ling 3.1 Flash Free'),
-      openCodeFreeModel('cat-jam-free', 'Cat Jam Free'),
-      openCodeFreeModel('mimo-v2.6-flash-free', 'MiMo-V2.6-Flash Free'),
-      openCodeFreeModel('muse-spark-1.2-contributor-free', 'Muse Spark 1.2 Contributor Free', { capability: 'multimodal', adapter_profile_id: 'openai-responses' }),
-      openCodeFreeModel('muse-spark-1.3-contributor-free', 'Muse Spark 1.3 Contributor Free', { capability: 'multimodal', adapter_profile_id: 'openai-responses' }),
-      { modelId: 'nemotron-3.5-lightning-free', displayName: 'Nemotron 3.5 Lightning Free', contextWindow: 1048576, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-      openCodeFreeModel('step-5-preview-free', 'Step 5 Preview Free'),
-      openCodeFreeModel('longcat-2.5-preview-free', 'LongCat 2.5 Preview Free'),
-      openCodeFreeModel('space-bunny-free', 'Space Bunny Free'),
-    ],
+    models: publishedModels(catalogs.opencodeGo, ['deepseek-v4.1-flash', 'glm-5.3-flash']),
   },
   {
     id: 'command-code',
@@ -314,18 +316,10 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     adapterProfile: 'openai-chat',
     apiKeyUrl: 'https://commandcode.ai/settings/keys',
     docsUrl: 'https://commandcode.ai/docs/provider',
-    defaultModelId: 'deepseek/deepseek-v4-flash',
-    models: [
-      { modelId: 'deepseek/deepseek-v4-pro', displayName: 'DeepSeek V4 Pro', contextWindow: 1000000, maxOutputTokens: 131072, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text', adapter_profile_id: 'deepseek-chat' } },
-      { modelId: 'deepseek/deepseek-v4-flash', displayName: 'DeepSeek V4 Flash', contextWindow: 1000000, maxOutputTokens: 131072, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'multimodal', adapter_profile_id: 'deepseek-chat' } },
-      { modelId: 'deepseek/deepseek-v4.1-flash', displayName: 'DeepSeek V4.1 Flash', contextWindow: 1000000, maxOutputTokens: 131072, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'multimodal', adapter_profile_id: 'deepseek-chat' } },
-      { modelId: 'Qwen/Qwen3.8-Max', displayName: 'Qwen 3.8 Max', contextWindow: 1000000, maxOutputTokens: 131072, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'multimodal', adapter_profile_id: 'qwen' } },
-      { modelId: 'Qwen/Qwen3.8-Omni-Flash', displayName: 'Qwen 3.8 Omni Flash', contextWindow: 1000000, maxOutputTokens: 65536, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'multimodal', adapter_profile_id: 'qwen' } },
-      { modelId: 'Qwen/Qwen3.7-Plus', displayName: 'Qwen 3.7 Plus', contextWindow: 1000000, maxOutputTokens: 131072, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'multimodal', adapter_profile_id: 'qwen' } },
-      { modelId: 'zai-org/GLM-5.3', displayName: 'GLM-5.3', contextWindow: 1000000, maxOutputTokens: 131072, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text', adapter_profile_id: 'glm' } },
-      { modelId: 'z-ai/glm-5.3-flash', displayName: 'GLM-5.3 Flash', contextWindow: 1048576, maxOutputTokens: 131072, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text', adapter_profile_id: 'glm' } },
-      { modelId: 'z-ai/glm-5.3-flashx', displayName: 'GLM-5.3 FlashX', contextWindow: 1000000, maxOutputTokens: 131072, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text', adapter_profile_id: 'glm' } },
-    ],
+    modelCatalogUrl: 'https://api.commandcode.ai/provider/v1/models',
+    modelCatalogIds: catalogs.commandCodeIds,
+    defaultModelId: 'deepseek/deepseek-v4.1-flash',
+    models: publishedModels(catalogs.commandCode, ['deepseek/deepseek-v4.1-flash', 'Qwen/Qwen3.8-Max']),
   },
   {
     id: 'command-code-free',
@@ -337,28 +331,21 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     adapterProfile: 'openai-chat',
     apiKeyUrl: 'https://commandcode.ai/settings/keys',
     docsUrl: 'https://commandcode.ai/docs/provider',
-    defaultModelId: 'poolside/laguna-s-2.1-free',
-    models: [
-      { modelId: 'poolside/laguna-s-2.1-free', displayName: 'Laguna S 2.1 (Free)', contextWindow: 256000, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-      { modelId: 'inclusionai/ling-3.0-flash-sante:free', displayName: 'Ling 3.0 Flash Sante (Free)', contextWindow: 262144, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-    ],
+    defaultModelId: 'stealth/glyph-cluster:free',
+    models: publishedModels(catalogs.commandCodeFree, ['stealth/glyph-cluster:free']),
   },
   {
     id: 'sambanova-free',
-    label: 'SambaNova Free',
+    label: 'SambaNova Cloud',
     name: 'SambaNova Cloud',
-    group: 'free',
+    group: 'standard',
     apiType: 'openai',
     baseUrl: 'https://api.sambanova.ai/v1',
     adapterProfile: 'openai-chat',
     apiKeyUrl: 'https://cloud.sambanova.ai/',
     docsUrl: 'https://docs.sambanova.ai/docs/en/get-started/api-keys-urls',
-    defaultModelId: 'DeepSeek-V3.1',
-    models: [
-      { modelId: 'DeepSeek-V3.1', displayName: 'DeepSeek-V3.1', contextWindow: 131072, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text', adapter_profile_id: 'deepseek-chat' } },
-      { modelId: 'Meta-Llama-3.3-70B-Instruct', displayName: 'Llama 3.3 70B Instruct', contextWindow: 131072, maxOutputTokens: 32768, thinkingSupported: false, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-      { modelId: 'gpt-oss-120b', displayName: 'GPT OSS 120B', contextWindow: 131072, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-    ],
+    defaultModelId: 'gpt-oss-120b',
+    models: publishedModels(catalogs.sambaNova, ['gpt-oss-120b', 'MiniMax-M3.1-Flash']),
   },
   {
     id: 'groq-free',
@@ -371,11 +358,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     apiKeyUrl: 'https://console.groq.com/keys',
     docsUrl: 'https://console.groq.com/docs/openai',
     defaultModelId: 'openai/gpt-oss-120b',
-    models: [
-      { modelId: 'openai/gpt-oss-120b', displayName: 'GPT OSS 120B', contextWindow: 131072, maxOutputTokens: 65536, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-      { modelId: 'openai/gpt-oss-20b', displayName: 'GPT OSS 20B', contextWindow: 131072, maxOutputTokens: 65536, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-      { modelId: 'qwen/qwen3.8-27b', displayName: 'Qwen 3.8 27B', contextWindow: 131072, maxOutputTokens: 32768, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text', adapter_profile_id: 'qwen' } },
-    ],
+    models: publishedModels(catalogs.groq, ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b']),
   },
   {
     id: 'google-gemini-free',
@@ -388,26 +371,21 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     apiKeyUrl: 'https://aistudio.google.com/apikey',
     docsUrl: 'https://ai.google.dev/gemini-api/docs/openai',
     defaultModelId: 'gemini-3.8-flash',
-    models: [
-      { modelId: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', contextWindow: 1048576, maxOutputTokens: 65536, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'multimodal' } },
-      { modelId: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash Lite', contextWindow: 1048576, maxOutputTokens: 65536, thinkingSupported: true, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'multimodal' } },
-    ],
+    models: publishedModels(catalogs.gemini, ['gemini-3.8-flash', 'gemini-3.5-flash-lite']),
   },
   {
     id: 'cloudflare-workers-ai-free',
-    label: 'Cloudflare Workers AI Free',
+    label: 'Cloudflare Workers AI',
     name: 'Cloudflare Workers AI',
-    group: 'free',
+    group: 'standard',
     apiType: 'openai',
     baseUrl: 'https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1',
     baseUrlEditable: true,
     adapterProfile: 'openai-chat',
     apiKeyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
     docsUrl: 'https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/',
-    defaultModelId: '@cf/meta/llama-3.1-8b-instruct',
-    models: [
-      { modelId: '@cf/meta/llama-3.1-8b-instruct', displayName: 'Llama 3.1 8B Instruct', contextWindow: 131072, maxOutputTokens: 8192, thinkingSupported: false, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text' } },
-    ],
+    defaultModelId: '@cf/openai/gpt-oss-120b',
+    models: publishedModels(catalogs.cloudflare, ['@cf/openai/gpt-oss-120b', '@cf/google/gemma-4-26b-a4b-it']),
   },
   {
     id: 'openrouter-free',
@@ -420,8 +398,131 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     apiKeyUrl: 'https://openrouter.ai/settings/keys',
     docsUrl: 'https://openrouter.ai/docs/api-reference/overview',
     defaultModelId: 'openrouter/free',
-    models: [
-      { modelId: 'openrouter/free', displayName: 'Free Models Router', contextWindow: 200000, maxOutputTokens: 32768, thinkingSupported: false, thinkingBudget: 10000, temperature: 0.7, extra: { capability: 'text', dynamic_catalog: true } },
-    ],
+    // The free router chooses a model per request, so it has no fixed context or output ceiling.
+    models: [{
+      modelId: 'openrouter/free', displayName: 'Free Models Router', contextWindow: 0,
+      maxOutputTokens: 4_096, thinkingSupported: false, thinkingBudget: 0, temperature: 0.7,
+      enabled: true, extra: { capability: 'multimodal', dynamic_catalog: true },
+    }],
   },
 ]
+
+
+export const PROVIDER_PRESETS = [...curatedPresets, ...directorySnapshot.rows.map(directoryPreset)]
+const directoryById = new Map(directorySnapshot.rows.map(row => [row[0], row]))
+// 说明：(手动选中的型号优先，不额外启用第三个型号。)
+export function presetWithDefaultModel(preset: ProviderPreset, modelId: string): ProviderPreset {
+  if (!modelId || preset.deploymentRequired || modelId === preset.defaultModelId) return preset
+  const existing = preset.models.find(item => item.modelId === modelId)
+  if (!existing) {
+    const exact = directoryById.get(preset.id)?.[5].find(entry => entry[0] === modelId)
+    if (!exact) return preset
+    const models = [directoryModel(preset.id, exact, true), ...preset.models.slice(0, 1)]
+    return { ...preset, defaultModelId: modelId, models }
+  }
+  const models = preset.models.map(item => {
+    if (item === existing) return { ...item, enabled: true }
+    if (item.enabled && item.modelId !== preset.defaultModelId) return { ...item, enabled: false }
+    return item
+  })
+  return { ...preset, defaultModelId: modelId, models }
+}
+
+const directoryByRoot = new Map<string, DirectoryRow[]>()
+for (const row of directorySnapshot.rows) {
+  const key = providerScopeKey(row[2])
+  if (key && !row[2].includes('{')) directoryByRoot.set(key, [...(directoryByRoot.get(key) ?? []), row])
+}
+
+// 说明：(保留版本号和具体变体，只规整 ID 的常用写法。)
+function normalizeModelId(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s_]+/g, '-')
+    .replace(/(^|\/)deepseek-?v?(\d+(?:\.\d+)?)-?flash(?=$|[:-])/, '$1deepseek-v$2-flash')
+}
+
+interface InferredModel extends ProviderPresetModel {
+  /** The full ID or a declared alias matches the provider at this base URL. */
+  providerMatch: boolean
+}
+
+function providerScopeKey(value: string): string | undefined {
+  try {
+    // URL normalizes the host; the provider's path remains case-sensitive.
+    return new URL(value.trim()).href.replace(/\/+$/, '')
+  } catch {
+    return undefined
+  }
+}
+
+function asParameterHint(model: ProviderPresetModel): InferredModel {
+  const { capability, input_modalities } = model.extra ?? {}
+  return {
+    ...model, providerMatch: false,
+    extra: {
+      ...(capability === 'text' || capability === 'multimodal' ? { capability } : {}),
+      ...(Array.isArray(input_modalities) ? { input_modalities } : {}),
+    },
+  }
+}
+
+// Newly available models stay in the searchable index until the user chooses one.
+// Never infer a tenant or transport from the model ID alone.
+export function installedDirectory(provider?: {
+  id: string, api_type?: string, base_url?: string, extra?: Record<string, unknown> | null
+}): ProviderPreset | undefined {
+  if (!provider?.base_url) return
+  const root = providerScopeKey(provider.base_url)
+  const saved = provider.extra?.model_directory_id
+  const matches = PROVIDER_PRESETS.filter(p => p.directory && !p.deploymentRequired
+    && p.tenantField !== 'sap-resource-group' && p.apiType === provider.api_type
+    && (!provider.extra?.adapter_profile_id || provider.extra.adapter_profile_id === p.adapterProfile)
+    && (saved ? saved === p.id : !p.baseUrlEditable && root && providerScopeKey(p.baseUrl) === root))
+  if (matches.length === 1) return matches[0]
+}
+
+export function inferKnownModel(modelId: string, baseUrl = '', directory?: ProviderPreset): InferredModel | undefined {
+  const exactId = modelId.trim()
+  if (!exactId) return undefined
+  if (directory?.directory) {
+    const entry = directoryById.get(directory.id)?.[5].find(row => row[0] === exactId)
+    if (entry) return { ...directoryModel(directory.id, entry, true), providerMatch: true }
+  }
+  const url = providerScopeKey(baseUrl)
+  const scopedModels = curatedPresets
+    .filter(preset => url !== undefined && providerScopeKey(preset.baseUrl) === url)
+    .flatMap(preset => preset.models)
+  const exact = scopedModels.find(model => model.modelId === exactId)
+    ?? scopedModels.find(model => model.modelIdAliases?.includes(exactId))
+  if (exact) return { ...exact, providerMatch: true }
+  const matches = (url && directoryByRoot.get(url)) || []
+  const sameOrigin = matches.flatMap(([id, , , , , rows]) => {
+    const entry = rows.find(item => item[0] === exactId)
+    return entry ? [directoryModel(id, entry, true)] : []
+  })
+  if (sameOrigin.length && sameOrigin.every(item =>
+    item.extra?.adapter_profile_id === sameOrigin[0].extra?.adapter_profile_id,
+  )) return { ...sameOrigin[0], providerMatch: true }
+
+  // Case/spelling variations, namespace tails and gateway suffixes can inform
+  // limits and capabilities, but cannot select a model-specific protocol.
+  const id = normalizeModelId(exactId)
+  const unwrapped = id.replace(/(?::(?:free|nitro|floor|online)|-free)$/, '')
+  const catalogModels = curatedPresets.flatMap(preset => preset.models)
+    .filter(model => model.upstreamMaxOutputTokens)
+
+  for (const candidateId of new Set([id, unwrapped])) {
+    const findById = (models: ProviderPresetModel[]) => models.find(model => normalizeModelId(model.modelId) === candidateId)
+    const modelKey = candidateId.split('/').at(-1)
+    const findByModelKey = (models: ProviderPresetModel[]) => models.find(model =>
+      normalizeModelId(model.modelId).split('/').at(-1) === modelKey,
+    )
+    const scoped = findById(scopedModels) ?? findByModelKey(scopedModels)
+      ?? scopedModels.find(model => model.modelIdAliases?.some(alias => {
+        const aliasId = normalizeModelId(alias)
+        return aliasId === candidateId || aliasId.split('/').at(-1) === modelKey
+      }))
+    const hint = scoped ?? findById(catalogModels) ?? findByModelKey(catalogModels)
+    if (hint) return asParameterHint(hint)
+  }
+  return undefined
+}

@@ -1,0 +1,7 @@
+/* 说明：(计划与侧栏共享同一状态标记；紧凑卡仍然显示实际步数)。 */
+.sunday-task-indicator {
+  --sunday-state-ink: var(--text, var(--theme-backdrop-text));
+  margin-block-start: 1px;
+}
+.sunday-task-indicator[data-sunday-state="error"] { color: var(--red); }
+.sunday-task-indicator[data-sunday-state="notice"] { opacity: .68; }

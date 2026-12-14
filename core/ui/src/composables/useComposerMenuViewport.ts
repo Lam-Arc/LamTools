@@ -12,7 +12,7 @@ export function useComposerMenuViewport(root: Ref<HTMLElement | null>, panel?: R
     const anchor = element.getBoundingClientRect()
     bottom.value = Math.max(0, window.innerHeight - anchor.top + gap)
     if (panel?.value) {
-      // user:“被异常截断了”+(顶层菜单按窗口坐标定位，脱离输入栏与分屏的裁切；靠近窗口上缘时向下展开)。
+      // 说明：(顶层菜单按窗口坐标定位，脱离输入栏与分屏的裁切；靠近窗口上缘时向下展开)。
       const popup = panel.value, margin = 12
       const width = popup.getBoundingClientRect().width
       const left = Math.max(margin, Math.min(window.innerWidth - width - margin, anchor.left + anchor.width / 2 - width / 2))

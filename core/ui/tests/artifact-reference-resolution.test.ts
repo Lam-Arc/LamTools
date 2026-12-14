@@ -4,14 +4,14 @@ import MarkdownRenderer from '../src/components/MarkdownRenderer.vue'
 import ReferenceItems from '../src/components/ReferenceItems.vue'
 import { contextMenuState, closeContextMenu } from '../src/components/context-menu/context-menu'
 
-const root = 'E:/LamTools/MyProject'
+const root = 'D:/Example/MyProject'
 const wrong = `${root}/krea_ref01_00001_.png`
 const actual = `${root}/.lam/artifacts/images/krea_ref01_00001_.png`
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
 const mounted: ReturnType<typeof mount>[] = []
 afterEach(() => { mounted.splice(0).forEach(w => w.unmount()); closeContextMenu(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-// user:“引用的地址可能不对”+(链接、图片、成果预览均使用后台核实的成果路径)。
+// 说明：(链接、图片、成果预览均使用后台核实的成果路径)。
 describe('artifact-backed file references', () => {
   it('corrects link targets before clicking and opens the resolved path', async () => {
     const request = vi.fn(async input => ({ status: 200, headers: {}, body: bytes(input.path.startsWith('/files/resolve-reference') ? { path: actual } : { status: 'opened' }) }))
@@ -71,7 +71,7 @@ describe('artifact-backed file references', () => {
   })
 
   it('leaves a missing auto file reference as its original text instead of a link', async () => {
-    // user:“在自动渲染成 文件 link 的时候，如果找不到就不渲染，显示原文即可”+
+    // 说明：
     // (模型输出不完整路径时不再出现“文件不存在”的红色链接)。
     const request = vi.fn(async () => ({ status: 404, headers: {}, body: bytes({ detail: '原文件不存在' }) }))
     const wrapper = mount(MarkdownRenderer, { props: { content: `@"${wrong}"` }, global: { provide: { 'lamtools-reference-transport': { request }, 'lamtools-reference-root': () => root } } })
@@ -82,7 +82,7 @@ describe('artifact-backed file references', () => {
   })
 
   it('leaves a missing Markdown file link as its label text', async () => {
-    // user:“只渲染两种……且有文件”+(显式 Markdown 链接也要核实存在，失败就退回链接文字)。
+    // 说明：(显式 Markdown 链接也要核实存在，失败就退回链接文字)。
     const request = vi.fn(async () => ({ status: 404, headers: {}, body: bytes({ detail: '原文件不存在' }) }))
     const wrapper = mount(MarkdownRenderer, { props: { content: `[缺失](${wrong})` }, global: { provide: { 'lamtools-reference-transport': { request }, 'lamtools-reference-root': () => root } } })
     mounted.push(wrapper)
@@ -93,7 +93,7 @@ describe('artifact-backed file references', () => {
   })
 
   it('falls back to the default app when split preview is unavailable', async () => {
-    // user:“没有浮窗预览这一说，砍掉”+(分屏不可用时直接交给系统默认应用，不再弹居中预览浮层)。
+    // 说明：(分屏不可用时直接交给系统默认应用，不再弹居中预览浮层)。
     const request = vi.fn(async input => ({
       status: 200,
       headers: {},

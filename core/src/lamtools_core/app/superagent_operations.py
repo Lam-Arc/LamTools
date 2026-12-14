@@ -1,6 +1,6 @@
 """Super-agent 操作面（HTTP / CLI 共用同一套 OperationCatalog）。
 
-user:“CLI 先行，最小可用实现优先”“界面只消费这些 API”
+说明：“界面只消费这些 API”
 +(所以这里只做操作注册；Tauri 面板之后只读这些返回值，不自己写业务逻辑)。
 """
 
@@ -78,7 +78,7 @@ def register_superagent_operations(
     async def superagent_goal_submit(request: OperationRequest) -> OperationResult:
         """用户直接把目标交给 Super-agent。
 
-        user:“让用户能够直接交付复杂目标”+(界面只需要把目标、仓库和授权范围送进来，
+        说明：(界面只需要把目标、仓库和授权范围送进来，
         建工单、开工作树、排期全部复用既有能力，不在这里写第二套逻辑)。
         """
         payload = dict(request.payload)
@@ -167,7 +167,7 @@ def register_superagent_operations(
     async def superagent_ticket_publish(request: OperationRequest) -> OperationResult:
         """推送工单分支并按授权开 PR。
 
-        user:“未获得明确授权时不推送、不创建 PR”“PR 链接和状态回写工单”+(授权来自
+        说明：“PR 链接和状态回写工单”+(授权来自
         工单自己的 mandate，不是这次请求的参数：请求里写「请推送」不会扩权)。
         """
         payload = dict(request.payload)

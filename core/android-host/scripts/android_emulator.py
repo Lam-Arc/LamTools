@@ -95,7 +95,7 @@ def sdk() -> Path | None:
     for candidate in (
         os.environ.get("ANDROID_HOME"),
         os.environ.get("ANDROID_SDK_ROOT"),
-        r"E:\Environment\AndroidSDK",
+        str(Path.home() / "Android" / "Sdk"),
         str(Path.home() / "Android/Sdk"),
         "/usr/local/lib/android/sdk",
     ):

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import { computed, ref, useId, watch } from 'vue'
 
 import { t } from '@/i18n/index.ts'
 
-import { Goal } from 'lucide-vue-next'
+import { ChevronDown } from 'lucide-vue-next'
 import type { CoreGoal } from '@/durable/types.ts'
 
 export interface CoreQueuedInputTrayItem {
@@ -33,6 +34,14 @@ const emit = defineEmits<{
   reorder: [items: CoreQueuedInputTrayItem[]]
 }>()
 
+// 说明：(按实际行数显示按钮，收起时保留目标或首条排队消息)。
+const folded = ref(false)
+const rowsId = useId()
+const hasMultipleRows = computed(() => props.items.length + Number(Boolean(props.goal)) > 1)
+watch(hasMultipleRows, multiple => {
+  if (!multiple) folded.value = false
+})
+
 function inputValue(event: Event): string {
   return (event.target as HTMLInputElement | null)?.value ?? ''
 }
@@ -41,7 +50,7 @@ function isSubmitting(itemId: string): boolean {
   return props.submittingIds?.has(itemId) === true
 }
 
-// user:“排队项可拖拽上下移动重新排序”+(行内 HTML5 拖拽：按住行拖到目标位置，
+// 说明：(行内 HTML5 拖拽：按住行拖到目标位置，
 //   上下半区决定插到目标行之前还是之后；松手提交一份完整新顺序，顺序没变不提交)。
 const draggingId = ref('')
 /** 拖拽悬停目标：id + 是否插到该行之前，用来画插入线。 */
@@ -103,95 +112,111 @@ function onDragEnd(): void {
 <template>
   <div
     v-if="goal || items.length"
-    class="core-queued-input-tray core-guidance-queue-panel optical-glass optical-glass--low-trans"
+    class="core-queued-input-tray core-guidance-queue-panel composer-surface message-surface-edge"
     :data-status="goal?.status"
+    role="group"
     :aria-label="t('目标与待发送输入')"
   >
-    <div v-if="goal" class="core-queued-goal-row" :data-status="goal.status" role="status">
-      <span class="core-queued-goal-icon" aria-hidden="true"><Goal :size="13" :stroke-width="1.8" /></span>
-      <span class="core-queued-goal-objective">{{ goal.objective }}</span>
-      <span class="core-queued-goal-status">{{ goal.status === 'blocked' ? t("已暂停") : t("进行中") }}</span>
-      <button type="button" class="core-queued-goal-cancel" @click="emit('cancel-goal', goal)">{{ t("取消") }}</button>
-    </div>
-    <div
-      v-for="(item, index) in items"
-      :key="item.id"
-      class="core-queued-input-row"
-      :class="{
-        'is-editing': editingId === item.id,
-        'is-dragging': draggingId === item.id,
-        'is-drop-before': dropHint?.id === item.id && dropHint.before,
-        'is-drop-after': dropHint?.id === item.id && !dropHint.before,
-      }"
-      :draggable="canDrag(item)"
-      :aria-label="t('排队项，可拖拽调整顺序')"
-      @dragstart="onDragStart(item, $event)"
-      @dragover="onDragOver(item, $event)"
-      @dragleave="onDragLeave(item)"
-      @drop="onDrop(item, $event)"
-      @dragend="onDragEnd"
+    <button
+      v-if="hasMultipleRows"
+      class="core-queued-input-fold"
+      type="button"
+      :aria-label="folded ? t('展开') : t('折叠')"
+      :aria-controls="rowsId"
+      :aria-expanded="!folded"
+      @click="folded = !folded"
     >
-      <div class="core-queued-input-copy">
-        <span class="core-queued-input-status" :title="t('拖拽调整顺序')">{{ item.position || index + 1 }}.</span>
-        <input
-          v-if="editingId === item.id"
-          :value="draft"
-          class="core-queued-input-edit"
-          :data-queued-input-edit="item.id"
-          @input="emit('update:draft', inputValue($event))"
-          @blur="emit('save', item)"
-          @keydown.enter.prevent="emit('save', item)"
-          @keydown.esc.prevent="emit('cancel')"
-        />
-        <span v-else class="core-queued-input-text">{{ item.text }}</span>
+      <ChevronDown :size="12" :stroke-width="2" aria-hidden="true" />
+    </button>
+    <div :id="rowsId" class="core-queued-input-rows">
+      <div v-if="goal" class="core-queued-goal-row" :data-status="goal.status" role="status">
+        <span class="core-queued-goal-icon" aria-hidden="true"><SundayStatusMark :kind="goal.status === 'blocked' ? 'paused' : 'loading'" :size="15" /></span>
+        <span class="core-queued-goal-objective">{{ goal.objective }}</span>
+        <span class="core-queued-goal-status">{{ goal.status === 'blocked' ? t("已暂停") : t("进行中") }}</span>
+        <button type="button" class="core-queued-goal-cancel" @click="emit('cancel-goal', goal)">{{ t("取消") }}</button>
       </div>
-      <div class="core-queued-input-actions">
-        <!-- 折叠态：省略号指示器 -->
-        <button class="core-queued-input-ellipsis" tabindex="-1" aria-hidden="true">
-          <svg viewBox="0 0 16 4" aria-hidden="true" class="ellipsis-icon">
-            <circle cx="2" cy="2" r="1.5" fill="currentColor" />
-            <circle cx="8" cy="2" r="1.5" fill="currentColor" />
-            <circle cx="14" cy="2" r="1.5" fill="currentColor" />
-          </svg>
-        </button>
-        <!-- 展开态：三个操作按钮 -->
-        <div class="core-queued-input-buttons">
-          <button
-            class="core-queued-input-action core-queued-input-delete"
-            type="button"
-            :disabled="item.status === 'dispatching' || isSubmitting(item.id)"
-            :title="t('删除')"
-            :aria-label="t('删除待发送内容')"
-            @click="emit('delete', item)"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M18 6 6 18M6 6l12 12" />
+      <div
+        v-for="(item, index) in items"
+        v-show="!folded || (!goal && index === 0)"
+        :key="item.id"
+        class="core-queued-input-row"
+        :class="{
+          'is-editing': editingId === item.id,
+          'is-dragging': draggingId === item.id,
+          'is-drop-before': dropHint?.id === item.id && dropHint.before,
+          'is-drop-after': dropHint?.id === item.id && !dropHint.before,
+        }"
+        :draggable="canDrag(item)"
+        :aria-label="t('排队项，可拖拽调整顺序')"
+        @dragstart="onDragStart(item, $event)"
+        @dragover="onDragOver(item, $event)"
+        @dragleave="onDragLeave(item)"
+        @drop="onDrop(item, $event)"
+        @dragend="onDragEnd"
+      >
+        <div class="core-queued-input-copy">
+          <span class="core-queued-input-status" :title="t('拖拽调整顺序')">{{ item.position || index + 1 }}.</span>
+          <input
+            v-if="editingId === item.id"
+            :value="draft"
+            class="core-queued-input-edit"
+            :data-queued-input-edit="item.id"
+            @input="emit('update:draft', inputValue($event))"
+            @blur="emit('save', item)"
+            @keydown.enter.prevent="emit('save', item)"
+            @keydown.esc.prevent="emit('cancel')"
+          />
+          <span v-else class="core-queued-input-text">{{ item.text }}</span>
+        </div>
+        <div class="core-queued-input-actions">
+          <!-- 折叠态：省略号指示器 -->
+          <!-- 说明：(省略号只是装饰，不应成为可点击或提交表单的控件)。 -->
+          <span class="core-queued-input-ellipsis" aria-hidden="true">
+            <svg viewBox="0 0 16 4" aria-hidden="true" class="ellipsis-icon">
+              <circle cx="2" cy="2" r="1.5" fill="currentColor" />
+              <circle cx="8" cy="2" r="1.5" fill="currentColor" />
+              <circle cx="14" cy="2" r="1.5" fill="currentColor" />
             </svg>
-          </button>
-          <button
-            class="core-queued-input-action"
-            type="button"
-            :disabled="item.status !== 'queued' || isSubmitting(item.id)"
-            :title="t('编辑')"
-            :aria-label="t('编辑待发送内容')"
-            @click="emit('edit', item)"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4 11.5-11.5Z" />
-            </svg>
-          </button>
-          <button
-            class="core-queued-input-action"
-            type="button"
-            :disabled="!canGuide || item.status !== 'queued' || isSubmitting(item.id)"
-            :aria-label="t('作为引导发送')"
-            @click="emit('guide', item)"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 19V5M5 12l7-7 7 7" />
-            </svg>
-          </button>
+          </span>
+          <!-- 展开态：三个操作按钮 -->
+          <div class="core-queued-input-buttons">
+            <button
+              class="core-queued-input-action core-queued-input-delete"
+              type="button"
+              :disabled="item.status === 'dispatching' || isSubmitting(item.id)"
+              :title="t('删除')"
+              :aria-label="t('删除待发送内容')"
+              @click="emit('delete', item)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
+            <button
+              class="core-queued-input-action"
+              type="button"
+              :disabled="item.status !== 'queued' || isSubmitting(item.id)"
+              :title="t('编辑')"
+              :aria-label="t('编辑待发送内容')"
+              @click="emit('edit', item)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4 11.5-11.5Z" />
+              </svg>
+            </button>
+            <button
+              class="core-queued-input-action"
+              type="button"
+              :disabled="!canGuide || item.status !== 'queued' || isSubmitting(item.id)"
+              :aria-label="t('作为引导发送')"
+              @click="emit('guide', item)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 19V5M5 12l7-7 7 7" />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -202,19 +227,68 @@ function onDragEnd(): void {
 /* ===== Goal and queued input panel, attached to the composer ===== */
 
 .core-queued-input-tray {
-  --text: var(--theme-composer-text);
-  --optical-glass-surface: var(--theme-composer-background);
-  --optical-glass-overlay: transparent;
+  /* 说明：(用输入区同色的半透明底板和背景模糊，让前景文字保持清晰)。 */
+  --composer-surface-fill: color-mix(in srgb, var(--theme-composer-solid, var(--theme-composer-background)) 68%, transparent);
+  --composer-surface-image: none;
+  --composer-surface-filter: blur(var(--space-3));
   position: relative;
   margin: 0;
-  overflow: hidden;
-  /* user:“只在上面拼接一个下方不是圆角的矩形，上边是圆角”+(托盘只开上圆角，
+  /* 说明：(托盘只开上圆角，
      下方直角贴在输入栏上沿；宽度由输入栏上方的共享挂载点收窄)。 */
-  border-radius: var(--composer-radius) var(--composer-radius) 0 0;
+  border-radius: var(--composer-radius, var(--radius-lg)) var(--composer-radius, var(--radius-lg)) 0 0;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .core-queued-input-tray {
+    --composer-surface-fill: color-mix(in srgb, var(--theme-composer-solid, var(--theme-composer-background)) 90%, transparent);
+  }
+}
+
+.core-queued-input-rows {
+  max-height: min(30dvh, 192px);
+  overflow: auto;
+  border-radius: inherit;
+}
+
+.core-queued-input-fold {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-5);
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 70%, transparent);
+  cursor: pointer;
+}
+
+/* 说明：(胶囊缩到 24×16px，外层仍有 32×24px 点击范围)。 */
+.core-queued-input-fold::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: var(--space-1);
+  border: 1px solid color-mix(in srgb, var(--text) var(--alpha-active), transparent);
+  border-radius: inherit;
+  background: var(--theme-composer-solid, var(--theme-composer-background));
+}
+
+.core-queued-input-fold:hover { color: var(--text); }
+.core-queued-input-fold[aria-expanded='false'] svg { transform: rotate(180deg); }
+
+/* 说明：(小栏侧边直接接到输入栏上沿，底边由输入栏统一描绘)。 */
+.core-queued-input-tray.message-surface-edge::before {
+  padding-bottom: 0;
 }
 
 .core-queued-input-tray[data-status='blocked'] {
-  --optical-glass-overlay: color-mix(in srgb, var(--orange) 10%, transparent);
+  --composer-surface-status-tint: color-mix(in srgb, var(--orange) 10%, transparent);
 }
 
 .core-queued-goal-row {
@@ -356,7 +430,7 @@ function onDragEnd(): void {
               border-radius 200ms ease 50ms;
 }
 
-/* user:“做吧”+(键盘进入队列操作区时，同样展开并显示操作按钮)。 */
+/* 说明：(键盘进入队列操作区时，同样展开并显示操作按钮)。 */
 .core-queued-input-actions:hover,
 .core-queued-input-actions:focus-within {
   width: 92px;
@@ -390,7 +464,8 @@ function onDragEnd(): void {
   height: 4px;
 }
 
-.core-queued-input-actions:hover .core-queued-input-ellipsis {
+.core-queued-input-actions:hover .core-queued-input-ellipsis,
+.core-queued-input-actions:focus-within .core-queued-input-ellipsis {
   opacity: 0;
   pointer-events: none;
   transition: opacity 80ms ease;

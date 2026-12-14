@@ -1,7 +1,6 @@
 """用本机 gh 与 git 执行推送和开 PR：先查后建、可重试、可追踪。
 
-user:“将推送分支和创建 PR 变成可控、可追踪、可重试的确定性操作，而不是完全依赖模型
-执行 shell 命令”“根据仓库、源分支、目标分支查询已有 PR，避免重复创建”“网络超时后能够
+说明：“根据仓库、源分支、目标分支查询已有 PR，避免重复创建”“网络超时后能够
 核对实际结果并安全重试”“复用现有 GitHub CLI/API、认证和权限机制”
 +(所以这里不建第二套 GitHub 客户端：认证交给本机 gh，写操作只有 git push 与 gh pr
 create，重复判断交给 EffectOutbox 的幂等键 + 本模块的 lookup)。
@@ -54,12 +53,17 @@ async def _default_runner(args: list[str], cwd: str, timeout: float) -> tuple[in
     executable = shutil.which(args[0])
     if executable is None:
         raise GithubError(f"command not found on this machine: {args[0]}")
+    # 说明：(gh 每次调用都不许弹控制台；
+    # stdout/stderr 仍走管道解析)。
+    from lamtools_core.win_spawn import hidden_kwargs
+
     process = await asyncio.create_subprocess_exec(
         executable,
         *args[1:],
         cwd=cwd,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        **hidden_kwargs(),
     )
     try:
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)

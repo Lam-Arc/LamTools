@@ -1,6 +1,6 @@
 //! Reading a ticket back off a photo.
 //!
-//! user:“设备配对：支持二维码、配对码等简单方式”+(桌面出码，手机用相机扫回来)。
+//! 说明：(桌面出码，手机用相机扫回来)。
 //!
 //! Decoding lives next to encoding so both sides share one dependency story: the phone
 //! captures a JPEG through the system camera, this reads it, and the caller gets the same
@@ -12,7 +12,7 @@ use anyhow::{bail, Context, Result};
 
 /// Decodes a QR code straight from one luminance frame.
 ///
-/// user:“扫码还要靠拍照，而不是直接调用摄像头权限扫描识别”+(相机预览的 NV21 亮度面
+/// 说明：(相机预览的 NV21 亮度面
 /// 直接交给同一个解码器，不再走拍照、落盘、再读图那一路)。
 pub fn decode_qr_luma(width: usize, height: usize, luma: &[u8]) -> Option<String> {
     if width == 0 || height == 0 || luma.len() < width * height {

@@ -1,4 +1,4 @@
-"""user:“继续，无人值守模式，不要停下来”+(表和全局槽复用原SQLite KV的单记录事务/修订，不新增数据库或异步持久权威)。"""
+"""说明：(表和全局槽复用原SQLite KV的单记录事务/修订，不新增数据库或异步持久权威)。"""
 import copy
 import inspect
 import logging
@@ -87,7 +87,7 @@ class StorageDomain:
         event = {"name": self._name, "revision": stored.revision}
         for token, registration in tuple(self._observers.get(self._identity, {}).items()):
             scope, callback = registration
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(前一个同步通知可能撤回后续观察者或关闭句柄，调用前复核原注册令牌，已提交数据仍保留)。
+            # 说明：(前一个同步通知可能撤回后续观察者或关闭句柄，调用前复核原注册令牌，已提交数据仍保留)。
             if not scope.accepting or self._observers.get(self._identity, {}).get(token) is not registration:
                 continue
             try:

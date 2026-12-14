@@ -7,7 +7,7 @@ export function escapeBlockText(value: string): string {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
 }
 
-// user:“辅助说明块呢？总的来说就是样式块”+(统一语义块协议，分隔符不匹配代码围栏中的示例)。
+// 说明：(统一语义块协议，分隔符不匹配代码围栏中的示例)。
 export function messageStyleExtension(renderBody: (source: string) => string, editable: boolean, restoreSource: (source: string) => string): TokenizerAndRendererExtension {
   return {
     name: 'sundayStyleBlock', level: 'block',

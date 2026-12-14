@@ -1,4 +1,4 @@
-// user:“该重建就重建”+(插件开关是用户意图，界面必须另外显示后端就绪和失败原因)。
+// 说明：(插件开关是用户意图，界面必须另外显示后端就绪和失败原因)。
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import CorePluginSystemEditor from '../src/components/CorePluginSystemEditor.vue'

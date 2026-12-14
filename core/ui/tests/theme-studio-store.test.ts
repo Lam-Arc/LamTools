@@ -3,7 +3,7 @@ import { createStudioStore, type StudioStorage } from '../src/themeStudio/store.
 import { STUDIO_STYLE_ID } from '../src/themeStudio/runtime.ts'
 
 /**
- * user:“未保存草稿不影响运行主题”“主题保存、导入导出与恢复机制”+
+ * 说明：“主题保存、导入导出与恢复机制”+
  * (草稿改完不生效；发布通过校验才落到界面；坏草稿发布被拒且保留草稿。)
  */
 function fakeStorage(initial: unknown = null): StudioStorage & { value: unknown } {
@@ -153,7 +153,7 @@ describe('主题草稿与发布', () => {
     store.dispose()
   })
 
-  // user:“并加一个编辑模式的开关和一个取消（不保存退出）”+
+  // 说明：
   // (取消=不保存退出：草稿回滚到已发布版本并清空历史，未发布改动全部丢弃。)
   it('取消草稿会回滚到已发布版本并清历史', () => {
     const root = container()
@@ -169,7 +169,7 @@ describe('主题草稿与发布', () => {
     store.dispose()
   })
 
-  // user:“而且为什么这个点了发布之后 它的修改不生效啊”+
+  // 说明：
   // (已发布的主题样式是长期生效的运行面，关闭编辑器不能把它一起拆掉。)
   it('关闭编辑器不移除已发布样式', () => {
     const root = container()

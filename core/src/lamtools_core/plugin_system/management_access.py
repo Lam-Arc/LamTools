@@ -1,4 +1,4 @@
-"""user:“继续，把 2 阶段都做完”+(管理门面沿用原操作目录、启停事务及运行档解析，不创建第二个宿主权威)。"""
+"""说明：(管理门面沿用原操作目录、启停事务及运行档解析，不创建第二个宿主权威)。"""
 from .durable_access import _json
 
 
@@ -26,7 +26,7 @@ class PluginManagementAPI:
                 result = await catalog.execute(name, _json(payload), metadata={"source": "plugin-sdk", "plugin": self._scope.owner})
             except Exception:
                 raise HostOperationError("host/operation-failed", "Native management operation failed") from None
-            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(只读管理结果发布前复核原目录和启动代；启停重载仍按原管理器提交事实结算)。
+            # 说明：(只读管理结果发布前复核原目录和启动代；启停重载仍按原管理器提交事实结算)。
             if action in {"list", "resolve"}:
                 self._scope.check_open()
                 if self._context.resolved_operation_catalog() is not catalog:

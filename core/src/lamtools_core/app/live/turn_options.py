@@ -1,7 +1,7 @@
 """Frozen runtime options, permissions and resource configuration."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import inspect
 import sys
@@ -73,7 +73,23 @@ async def _latest_persisted_active_mode(*, context: "CoreLiveContext", thread_id
     return None
 
 
-async def _resolve_turn_approval_policy(*, context: "CoreLiveContext", params: dict[str, Any]) -> dict[str, Any]:
+def _select_turn_active_mode(
+    *, params: dict[str, Any], session_metadata: Mapping[str, Any], accepted_mode: str | None,
+) -> tuple[dict[str, Any], str | None]:
+    """Choose without writes; only a real accepted user turn can pin the mode."""
+    from ..composer_state import normalize_composer_active_mode
+
+    if session_metadata.get("ui_surface") == "auxiliary":
+        # Auxiliary surfaces retain their mandatory server-side policy.
+        return params, None
+    requested = params.get("active_mode", params.get("activeMode"))
+    mode = normalize_composer_active_mode(accepted_mode if accepted_mode is not None else requested)
+    return {**params, "active_mode": mode}, mode
+
+
+async def _resolve_turn_approval_policy(
+    *, context: "CoreLiveContext", params: dict[str, Any], persist_defaults: bool = True,
+) -> dict[str, Any]:
     """Resolve approval policy, tier configuration, and loadtools mode for a turn.
 
     Returns dict with keys: approval_policy, active_tier, tier_tools, active_mode, load_tools
@@ -145,7 +161,7 @@ async def _resolve_turn_approval_policy(*, context: "CoreLiveContext", params: d
                         global_controls=global_value or global_controls,
                     )
                     patch = getattr(session_store, "patch", None)
-                    if callable(patch):
+                    if persist_defaults and callable(patch):
                         patched = patch(thread_id, metadata=canonical)
                         if inspect.isawaitable(patched):
                             await patched
@@ -179,10 +195,10 @@ async def _resolve_turn_approval_policy(*, context: "CoreLiveContext", params: d
         base_outside = preferences["base_allow_access_outside_workdir"]
 
     tier_tools = _load_tier_tools(context)
-    # user:“工具组可以用consider模式（只读）”+(辅助会话由服务端固定模式，客户端或全局完全访问不能扩大能力)。
+    # 说明：(辅助会话由服务端固定模式，客户端或全局完全访问不能扩大能力)。
     auxiliary = session_metadata.get("ui_surface") == "auxiliary"
     if auxiliary:
-        preset, base_tier, active_mode = "ask", "read_only", "consider"
+        preset, base_tier, active_mode = "ask", "read_only", "chat"
     permissions = resolve_session_permissions(
         preset=preset,
         base_tier=base_tier,
@@ -286,37 +302,6 @@ def _queue_runtime_snapshot(item: dict[str, Any]) -> dict[str, Any]:
         "tier_tools": None,
         "approval_policy": "require",
         "allow_access_outside_workdir": False,
-    }
-
-
-async def _resolve_imagegen_config(*, context: "CoreLiveContext") -> dict[str, Any]:
-    """Resolve generate_image runtime config from the core.imagegen settings namespace.
-
-    Independent of the approval-policy resolution so explicit per-turn
-    approval overrides (e.g. CLI --auto-approve) still apply imagegen settings.
-    Missing/invalid settings → disabled (the tool is hidden from the model).
-    """
-    default: dict[str, Any] = {"enabled": False, "api_url": "", "api_key": "", "model": ""}
-    if not context.operations.has("settings.get"):
-        return default
-    try:
-        result = await context.operations.execute(
-            "settings.get",
-            {"namespace": "core.imagegen"},
-            metadata={"source": "core_live"},
-        )
-    except Exception:
-        return default
-    if result.status != "ok":
-        return default
-    value = result.payload.get("value") if isinstance(result.payload, dict) else None
-    if not isinstance(value, dict):
-        return default
-    return {
-        "enabled": bool(value.get("enabled")),
-        "api_url": str(value.get("api_url") or "").strip(),
-        "api_key": str(value.get("api_key") or "").strip(),
-        "model": str(value.get("model") or "").strip(),
     }
 
 

@@ -1,4 +1,4 @@
-"""user:“宿主能力补齐和接口完善与文档更新”+(新凭据门面绑定插件启动代，元数据查询与明确读取值分离，保留原凭据格式)。"""
+"""说明：(新凭据门面绑定插件启动代，元数据查询与明确读取值分离，保留原凭据格式)。"""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ class PluginCredentials:
         try:
             return getattr(self._store, method)(self._owner, *args)
         except SecretStoreError as error:
-            # user:“接口完善”+(默认异常堆栈也不能重新带出底层凭据载荷)。
+            # 说明：(默认异常堆栈也不能重新带出底层凭据载荷)。
             raise CredentialError(error.code, "Credential store operation failed") from None
 
     def describe(self, key: str) -> CredentialInfo:
@@ -53,7 +53,7 @@ class PluginCredentials:
         return CredentialInfo(configured, "plugin-store" if configured else None)
 
     def describe_many(self, refs: list[str]) -> dict[str, CredentialInfo]:
-        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(一次读取原所有者键快照，批量状态不读取凭据明文)。
+        # 说明：(一次读取原所有者键快照，批量状态不读取凭据明文)。
         if type(refs) is not list or len(refs) > 64:
             raise CredentialError("credentials/invalid-ref", "Use at most 64 credential identifiers")
         names = [self._key(ref) for ref in refs]
@@ -68,7 +68,7 @@ class PluginCredentials:
 
     @staticmethod
     def _value(value):
-        # user:“复用原宿主权威”+(控制器预检与原凭据写入使用同一值校验)。
+        # 说明：(控制器预检与原凭据写入使用同一值校验)。
         try:
             valid = isinstance(value, str) and bool(value.strip()) and len(value.encode("utf-8")) <= 64 * 1024
         except UnicodeError:
@@ -85,7 +85,7 @@ class PluginCredentials:
         self._call("delete", self._key(key))
 
     def compare_exchange(self, key: str, *, expected: str | None, value: str | None) -> bool:
-        # user:“接口完善与文档更新”+(明确值条件更新沿原加密凭据与所有者范围，不提供任意回调或DSH record转换)。
+        # 说明：(明确值条件更新沿原加密凭据与所有者范围，不提供任意回调或DSH record转换)。
         key = self._key(key)
         for item in (expected, value):
             try:

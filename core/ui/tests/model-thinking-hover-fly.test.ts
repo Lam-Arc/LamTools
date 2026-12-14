@@ -7,7 +7,7 @@ import Slider from '../src/components/ThinkingIntensitySlider.vue'
 /**
  * 思考等级悬浮条与开卡飞入编排。
  *
- * user:“悬浮条是你要实现的”“我不建议你单独做一个悬浮条，而是直接用卡片右侧的那个思考等级把它给放倒”
+ * 说明：“我不建议你单独做一个悬浮条，而是直接用卡片右侧的那个思考等级把它给放倒”
  * +(悬浮条就是卡片里那条思考强度滑条本身：悬浮触发按钮的思考等级时卡片隐藏、滑条放倒在按钮上方，可直接调级；
  *   点击后滑条先逆时针转正、再向右滑回卡内原位，滑动过程中把卡片划出来)。
  *
@@ -100,7 +100,7 @@ describe('思考等级悬浮条（卡片滑条放倒）', () => {
 
     const panel = wrapper.get('.core-model-thinking-menu__panel')
     expect(panel.classes()).toContain('is-hover-preview')
-    // user:“悬浮状态下调小一点”+(悬浮态滑条挂 is-laid 收短，落位后还原)。
+    // 说明：(悬浮态滑条挂 is-laid 收短，落位后还原)。
     const wrapEl = wrapper.get('.core-model-thinking-menu__slider-wrap')
     expect(wrapEl.classes()).toContain('is-laid')
     // 卡片本体已挂载（滑条就住在里面），但处于悬浮预览态，卡片不可见。
@@ -111,7 +111,7 @@ describe('思考等级悬浮条（卡片滑条放倒）', () => {
     expect(Number(gsap.getProperty(wrap, 'rotation'))).toBe(90)
     const dx = Number(gsap.getProperty(wrap, 'x'))
     const dy = Number(gsap.getProperty(wrap, 'y'))
-    // user:“旋转的圆心应该是绕着那个条最左侧，也就是左边或者竖着下边的那个圆的圆心，而不是绝对的圆心”
+    // 说明：
     // +(位移以端头圆心为基准摆放：条的可见中心 = 端头圆心位置 + 半长偏移；
     //   轨道胶囊端头半径 13px，端头圆心在滑轨底端上方 13px 处)。
     const CAP_RADIUS = 13

@@ -1,4 +1,4 @@
-// user:“该调的模块就是该写的东西”+(区域自绘与分屏共用 mount/cleanup 生命周期)。
+// 说明：(区域自绘与分屏共用 mount/cleanup 生命周期)。
 import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 const hooks = vi.hoisted(() => ({ cleanup: vi.fn(), start: vi.fn() }))

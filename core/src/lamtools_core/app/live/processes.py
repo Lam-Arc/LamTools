@@ -1,8 +1,9 @@
 """Background process inspection, termination and log reads."""
 from __future__ import annotations
 
-# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
+import asyncio
 import os
 import uuid
 from datetime import datetime, timezone
@@ -80,7 +81,15 @@ async def handle_process_kill_operation(
     if pid <= 0:
         return _invalid_pid_response(request_id, params.get("pid"))
     registry = _background_process_registry_of(context)
-    outcome = registry.kill(thread_id, pid)
+    outcome = await asyncio.to_thread(registry.kill, thread_id, pid)
+    if outcome in {"stopping", "stop_failed"}:
+        return CoreLiveOperationOutcome(
+            response=rpc_error(
+                request_id, code=INVALID_REQUEST,
+                message="进程正在停止" if outcome == "stopping" else "暂未确认进程退出，已保留记录，可重试",
+                data={"code": "PROCESS_STOPPING" if outcome == "stopping" else "PROCESS_STOP_FAILED", "pid": pid},
+            )
+        )
     if outcome == "not_owned":
         return CoreLiveOperationOutcome(
             response=rpc_error(
