@@ -88,6 +88,7 @@ from lamtools_core.runtime import (
     CompletionGate,
     RuntimeCheckpointStore,
     RuntimeState,
+    RuntimeStateConflictError,
     RuntimeStateStore,
     RuntimeToolStep,
     RuntimeTurnInput,
@@ -616,6 +617,7 @@ class CoreLoopKernel:
     # the whole table at loop exit. None = unaligned (request-local compaction
     # rewrote the list) or not a checkpoint store — fall back to full replace.
     _persisted_len: int | None = field(default=None, init=False, repr=False)
+    _execution_identity: tuple[str, str, str] | None = field(default=None, init=False, repr=False)
     # Fire-and-forget finalizers spawned by the external-cancel path so the
     # cancelled turn task exits immediately while persistence continues.
     _background_finalizers: set[asyncio.Task[None]] = field(default_factory=set, init=False, repr=False)
@@ -671,53 +673,49 @@ class CoreLoopKernel:
         return False
 
     async def run(self, turn_input: RuntimeTurnInput) -> KernelResult:
+        self._execution_identity = None
         try:
             return await self._run(turn_input)
         except asyncio.CancelledError:
-            # task.cancel() bypasses the cooperative cancel check below.
-            # Terminal persistence runs as a detached task: the turn task must
-            # exit immediately so the registry claim is released and the UI is
-            # never held hostage by a slow write on a huge session (the
-            # Codex-style "ack first, settle in background" contract).
+            # The acknowledgement does not replace the terminal checkpoint. Keep
+            # this run's identity and unflushed suffix outside the mutable kernel.
+            identity = self._execution_identity
             history = self._live_history
+            start = self._persisted_len
             run_span = self._run_span
             self._run_span = None
-            # A pause request tears down a tool that cannot check the pause
-            # event (a long-running command, a blocking write). That is still a
-            # pause: the durable state must stay resumable, not become a
-            # cancellation the user never asked for.
-            if self._is_external_cancelled():
-                self._spawn_external_cancel_persist(turn_input, history, run_span)
-            elif self._external_pause_requested() or self._pause_requested:
-                self._spawn_external_pause_persist(turn_input, history, run_span)
-            else:
-                self._spawn_external_cancel_persist(turn_input, history, run_span)
+            paused = not self._is_external_cancelled() and (
+                self._external_pause_requested() or self._pause_requested
+            )
+            if identity is not None:
+                pending = []
+                history_seq = None
+                if history is not None and start is not None:
+                    pending = [
+                        persistable_message(message.to_dict())
+                        for message in history[start:]
+                        if not self._is_request_local_summary(message) and not message.metadata.get("history_seq")
+                    ]
+                    if pending:
+                        history_seq = next(
+                            (seq for message in reversed(history[:start])
+                             if isinstance(seq := message.metadata.get("history_seq"), int) and seq > 0),
+                            0,
+                        )
+                task = asyncio.create_task(
+                    self._persist_detached_terminal(
+                        identity, paused=paused, tail=pending,
+                        history_seq=history_seq, run_span=run_span,
+                    )
+                )
+                self._track_background_finalizer(task, turn_input, label="pause" if paused else "cancel")
+            elif run_span is not None:
+                self.tracer.end_span(run_span, status="error", attributes={"decision": "cancelled"})
             raise
         finally:
             self._live_history = None
             self._persisted_len = None
-
-    def _spawn_external_cancel_persist(
-        self,
-        turn_input: RuntimeTurnInput,
-        history: list[ChatMessage] | None,
-        run_span: Any | None,
-    ) -> None:
-        task = asyncio.get_running_loop().create_task(
-            self._persist_external_cancellation(turn_input, history=history, run_span=run_span)
-        )
-        self._track_background_finalizer(task, turn_input, label="external-cancel")
-
-    def _spawn_external_pause_persist(
-        self,
-        turn_input: RuntimeTurnInput,
-        history: list[ChatMessage] | None,
-        run_span: Any | None,
-    ) -> None:
-        task = asyncio.get_running_loop().create_task(
-            self._persist_external_pause(turn_input, history=history, run_span=run_span)
-        )
-        self._track_background_finalizer(task, turn_input, label="external-pause")
+            self._execution_identity = None
 
     def _track_background_finalizer(
         self,
@@ -825,7 +823,15 @@ class CoreLoopKernel:
         # a crashed or failed prior run must not leak into the next run.
         state.run_id = str(turn_input.run_id or "").strip() or _new_run_id()
         turn_id = str(turn_input.turn_id or "").strip() or f"{state.session_id}:turn:{state.run_id}"
+        from lamtools_core.runtime import bind_original_turn_task
+
+        previous_turn_id = str(state.metadata.get("turn_id") or "")
+        bind_original_turn_task(
+            state, turn_id, turn_input.user_message,
+            continuing=turn_input.state is not None and previous_turn_id == turn_id,
+        )
         state.metadata["turn_id"] = turn_id
+        self._execution_identity = (state.session_id, state.run_id, turn_id)
         if "goal_id" in turn_input.metadata:
             goal_id = str(turn_input.metadata.get("goal_id") or "").strip()
             state.metadata.pop("goal_completion", None)
@@ -1329,10 +1335,14 @@ class CoreLoopKernel:
                     if call.name == "question" and call.id not in blocked_results
                 ]
                 pause_for_question = False
+                settled_question_ids: set[str] = set()
                 if question_calls:
                     from lamtools_core.tool.question_spec import has_required, normalize_questions
 
                     for position, question_call in question_calls:
+                        if question_call.id in settled_question_ids:
+                            continue
+                        settled_question_ids.add(question_call.id)
                         raw_args = (
                             question_call.arguments
                             if isinstance(question_call.arguments, dict)
@@ -1455,9 +1465,12 @@ class CoreLoopKernel:
                         state.metadata["pause_reason"] = "question"
                         break
 
+                remaining_tool_calls = [
+                    call for call in turn.tool_calls if call.id not in settled_question_ids
+                ]
                 approval_calls = [
                     call
-                    for call in turn.tool_calls
+                    for call in remaining_tool_calls
                     if call.id not in blocked_results
                     and call.requires_approval
                     and call.name != "question"
@@ -1471,11 +1484,10 @@ class CoreLoopKernel:
                     # parking. The assistant message is already in history; if
                     # these stay unexecuted, history repair later fabricates an
                     # "interrupted" result for work that was never attempted.
-                    for call in [
-                        candidate
-                        for candidate in turn.tool_calls
-                        if candidate.id not in blocked_results and candidate not in approval_calls
-                    ]:
+                    approval_ids = {candidate.id for candidate in approval_calls}
+                    for call in remaining_tool_calls:
+                        if call.id in approval_ids:
+                            continue
                         tool_results.append(
                             await self._execute_call_and_writeback(
                                 state,
@@ -1536,18 +1548,7 @@ class CoreLoopKernel:
                         # globally unambiguous because it is the routing key
                         # for approval.respond.
                         request_id = f"{state.session_id}:{state.run_id}:{waiting_call.id}"
-                        question_args = (
-                            waiting_call.arguments
-                            if waiting_call.name == "question"
-                            and isinstance(waiting_call.arguments, dict)
-                            else {}
-                        )
-                        question_context = str(question_args.get("context") or "").strip()
-                        raw_questions = question_args.get("questions")
-                        questions_payload = raw_questions if isinstance(raw_questions, list) else []
-                        request_kind = (
-                            "question" if waiting_call.name == "question" else "permission"
-                        )
+                        request_kind = "permission"
                         request_options, request_message = self._approval_request_options_and_message(
                             waiting_call
                         )
@@ -1573,12 +1574,6 @@ class CoreLoopKernel:
                                 "message": request_message,
                                 "metadata": dict(waiting_call.metadata),
                                 "options": request_options,
-                                **(
-                                    {"context": question_context}
-                                    if question_context
-                                    else {}
-                                ),
-                                **({"questions": questions_payload} if questions_payload else {}),
                             },
                         }
                         state.metadata["pending_waiting_request"] = {
@@ -1594,15 +1589,15 @@ class CoreLoopKernel:
                             # it produced a card that asked the same question but
                             # offered different (or no) choices.
                             "options": request_options,
-                            **({"context": question_context} if question_context else {}),
-                            **({"questions": questions_payload} if questions_payload else {}),
                         }
                         step.metadata["pending_approval"] = state.metadata["pending_approval"]
                         decision = "wait"
                         step.decision = decision
                         final_decision = decision
                         await self.kit.writeback(
-                            state, turn, tool_results, VerificationResult(passed=True), decision
+                            state, turn,
+                            [result for _, result in self._completed_tool_pairs(turn.tool_calls, tool_results)],
+                            VerificationResult(passed=True), decision,
                         )
                         state.loop_state = decision
                         if self.policy.persist_steps:
@@ -1682,6 +1677,11 @@ class CoreLoopKernel:
                             )
                             await self._save_checkpoint(state)
                         else:
+                            # This path exits before the ordinary post-writeback projection.
+                            # Publish committed checklist changes, never the unapproved call.
+                            await self._emit_checklist_snapshots(
+                                state, turn, tool_results, response_index=index
+                            )
                             await self._emit_tool_waiting_for_approval(
                                 state,
                                 waiting_call,
@@ -1697,37 +1697,38 @@ class CoreLoopKernel:
                 parallel_names = set(self.policy.parallel_tool_names)
                 can_parallelize_named_tools = (
                     bool(parallel_names)
-                    and len(turn.tool_calls) > 1
-                    and all(call.name in parallel_names for call in turn.tool_calls)
+                    and len(remaining_tool_calls) > 1
+                    and all(call.name in parallel_names for call in remaining_tool_calls)
                 )
-                if not approval_batch_handled and (self.policy.parallel_tool_calls or can_parallelize_named_tools) and len(turn.tool_calls) > 1:
-                    # Parallel execution (OpenAI Agents SDK style): emit all
-                    # started events, run concurrently with optional cap,
-                    # then emit finished events and write back in original order.
+                if not approval_batch_handled and (self.policy.parallel_tool_calls or can_parallelize_named_tools) and len(remaining_tool_calls) > 1:
+                    # Every remaining call gets one start, one result and one history entry.
                     preflight = getattr(self.kit, "preflight_tool_calls", None)
                     if callable(preflight):
-                        maybe_blocked = await preflight(state, turn.tool_calls)
+                        maybe_blocked = await preflight(state, remaining_tool_calls)
                         if isinstance(maybe_blocked, dict):
                             blocked_results.update({
                                 str(call_id): result
                                 for call_id, result in maybe_blocked.items()
                                 if isinstance(result, ToolResult)
                             })
-                    for call in turn.tool_calls:
+                    for call in remaining_tool_calls:
                         await self._emit_tool_started(state, call, response_index=index)
-                    executable_calls = [call for call in turn.tool_calls if call.id not in blocked_results]
-                    executed_results = await self._execute_tools_parallel(state, executable_calls, forensic_step=index) if executable_calls else []
-                    # PostToolUse / PostToolUseFailure hooks for parallel execution
-                    executed_results = [
-                        await self._apply_post_tool_hook(state, call, result)
-                        for call, result in zip(executable_calls, executed_results)
-                    ] if executable_calls else []
-                    executed_by_id = {call.id: result for call, result in zip(executable_calls, executed_results)}
-                    tool_results = [
-                        blocked_results.get(call.id) or executed_by_id[call.id]
-                        for call in turn.tool_calls
-                    ]
-                    for call, result in zip(turn.tool_calls, tool_results):
+                    executable_calls = [call for call in remaining_tool_calls if call.id not in blocked_results]
+                    executed_results = (
+                        await self._execute_tools_parallel(state, executable_calls, forensic_step=index)
+                        if executable_calls else []
+                    )
+                    executed_by_id: dict[str, ToolResult] = {}
+                    for call, result in self._completed_tool_pairs(executable_calls, executed_results):
+                        executed_by_id[call.id] = await self._apply_post_tool_hook(state, call, result)
+                    for call in remaining_tool_calls:
+                        result = blocked_results.get(call.id) or executed_by_id.get(call.id)
+                        if result is None:
+                            result = ToolResult(
+                                call_id=call.id, name=call.name, status="failed",
+                                error="工具没有返回与此调用匹配的回执。",
+                            )
+                        tool_results.append(result)
                         step.tool_steps.append(RuntimeToolStep(call=call, result=result))
                         await self._emit_tool_finished(state, call, result, response_index=index)
                         tool_message = await self.kit.format_tool_result_for_model(state, call, result)
@@ -1736,7 +1737,7 @@ class CoreLoopKernel:
                         await self._save_checkpoint(state)
                 elif not approval_batch_handled:
                     # Sequential execution (OpenAI Codex default for shell-safety)
-                    for call_index, call in enumerate(turn.tool_calls):
+                    for call_index, call in enumerate(remaining_tool_calls):
                         await self._emit_tool_started(state, call, response_index=index)
                         if call.id in blocked_results:
                             result = blocked_results[call.id]
@@ -1763,7 +1764,7 @@ class CoreLoopKernel:
                         guidance = await self._collect_guidance(turn_input)
                         if not guidance:
                             continue
-                        remaining_calls = turn.tool_calls[call_index + 1:]
+                        remaining_calls = remaining_tool_calls[call_index + 1:]
                         for skipped_call in remaining_calls:
                             await self._emit_tool_started(state, skipped_call, response_index=index)
                             skipped = ToolResult(
@@ -1792,12 +1793,14 @@ class CoreLoopKernel:
                         break
 
                 # user:“直接把这个功能删掉，一点都不要留”+(工具调用不再附加汇报计数、提示或暂停门槛)。
+                result_pairs = self._completed_tool_pairs(turn.tool_calls, tool_results)
+                tool_results = [result for _, result in result_pairs]
                 payload_reassessment_required = False
                 duplicate_payload_blocked = any(
                     bool(result.metadata.get("duplicate_substantive_payload"))
                     for result in tool_results
                 )
-                for call, result in zip(turn.tool_calls, tool_results):
+                for call, result in result_pairs:
                     matched = payload_matches.get(call.id)
                     if matched is None or result.status in {"failed", "blocked"}:
                         continue
@@ -1879,7 +1882,7 @@ class CoreLoopKernel:
 
                 failed_pairs = [
                     (call, result)
-                    for call, result in zip(turn.tool_calls, tool_results)
+                    for call, result in result_pairs
                     if result.status == "failed"
                 ]
                 if failed_pairs:
@@ -2172,12 +2175,13 @@ class CoreLoopKernel:
         previous_status = str(state.status or "")
         previous_owner = read_owner(state.metadata)
         state.status = "running"
-        # A new turn means nothing is waiting to be resumed in this thread: the
-        # user (or the resume watchdog, which clears the descriptor before it
-        # starts) has moved on. Without this, a turn sent by hand while an
-        # auto-resume was armed would be continued a second time later. The
-        # previous failure's explanation goes too — a turn that has not failed
-        # yet must not advertise an old reason.
+        # Consume the interruption only in the real run checkpoint, not
+        # when its supervisor requests acceptance. A manual turn also wins.
+        from lamtools_core.runtime.memory_guard import mark_memory_resume_handled, pending_memory_resume
+
+        interruption = pending_memory_resume(state)
+        if interruption is not None:
+            mark_memory_resume_handled(state, str(interruption.get("turn_id") or ""))
         clear_pending_memory_resume(state)
         clear_failure_detail(state)
         # The automatic member wake has the same "a new turn moves the thread on"
@@ -2324,111 +2328,51 @@ class CoreLoopKernel:
                 steps=len(result.steps),
             )
 
-    async def _persist_external_cancellation(
-        self,
-        turn_input: RuntimeTurnInput,
-        *,
-        history: list[ChatMessage] | None,
-        run_span: Any | None,
+    async def _persist_detached_terminal(
+        self, identity: tuple[str, str, str], *, paused: bool, tail: list[dict],
+        history_seq: int | None, run_span: Any | None,
     ) -> None:
-        state = turn_input.state
-        if state is None:
-            session_id = str(turn_input.metadata.get("session_id") or "")
-            state = await self.state_store.get(session_id) if session_id else None
-        if state is None:
+        session_id, run_id, turn_id = identity
+        state = await self.state_store.get(session_id)
+        target = "paused" if paused else "cancelled"
+        if (
+            state is None or state.run_id != run_id
+            or str((state.metadata or {}).get("turn_id") or "") != turn_id
+            or str(state.status or "") not in {"running", "waiting", "interrupting", "paused", target}
+        ):
+            if run_span is not None:
+                self.tracer.end_span(run_span, status="error", attributes={"decision": "superseded"})
             return
-        expected_run_id = str(turn_input.run_id or "").strip()
-        if expected_run_id and state.run_id != expected_run_id:
-            return
-        state.status = "cancelled"
-        state.loop_state = "failed"
+        state.status = target
+        state.loop_state = "paused" if paused else "failed"
         state.metadata.pop("pending_approval", None)
         state.metadata.pop("pending_waiting_request", None)
-        # Persist what this run already produced. The store holds only the rows
-        # written at run start (the user message); assistant replies and tool
-        # results are still in the live list until loop exit, so reloading from
-        # the store here discarded them and the next message was sent with no
-        # record of the stopped turn. Fall back to the store only when the run
-        # never reached the history load.
-        if history is None:
-            history = await self._load_history(state.session_id)
-        await self._persist_history_tail(state, history)
-
-        # Converge the same terminal tail as the normal finish path (audit 02:
-        # the cancel path previously skipped on_run_end / Stop hook / terminal
-        # event and leaked the run span).
-        result = KernelResult(
-            session_id=state.session_id,
-            run_id=state.run_id,
-            decision="failed",
-            message="",
-            steps=[],
-            state=state,
-            error="cancelled",
-        )
-        await self._finalize_run(state, result, run_span)
-        self._run_span = None
-
-    async def _persist_external_pause(
-        self,
-        turn_input: RuntimeTurnInput,
-        *,
-        history: list[ChatMessage] | None,
-        run_span: Any | None,
-    ) -> None:
-        """Converge a run that was torn down for a pause instead of a cancel.
-
-        The pause request sets the registry pause event, and any in-flight tool
-        that cannot check it is aborted with ``task.cancel()``; both roads must
-        end in the resumable ``paused`` state, never in ``cancelled``. Otherwise
-        the shape mirrors the cancellation path, including persisting the live
-        history tail so the resumed run keeps every finished step.
-        """
-        state = turn_input.state
-        if state is None:
-            session_id = str(turn_input.metadata.get("session_id") or "")
-            state = await self.state_store.get(session_id) if session_id else None
-        if state is None:
-            return
-        expected_run_id = str(turn_input.run_id or "").strip()
-        if expected_run_id and state.run_id != expected_run_id:
-            return
-        state.status = "paused"
-        state.loop_state = "paused"
-        # The parked approval/question descriptors belong to a run that is no
-        # longer executing; the resumed run rebuilds them from the committed
-        # request rows.
-        state.metadata.pop("pending_approval", None)
-        state.metadata.pop("pending_waiting_request", None)
-        if history is None:
-            history = await self._load_history(state.session_id)
         try:
-            await self._persist_history_tail(state, history)
+            atomic_save = getattr(self.state_store, "save_terminal_checkpoint", None)
+            if callable(atomic_save):
+                await atomic_save(
+                    state, tail, expected_run_id=run_id, expected_turn_id=turn_id,
+                    expected_history_seq=history_seq,
+                )
+            else:
+                # Legacy/in-memory stores do not have a transaction boundary.
+                if tail and isinstance(self.state_store, RuntimeCheckpointStore):
+                    await self.state_store.append_history(session_id, tail)
+                await self.state_store.save(state)
+        except RuntimeStateConflictError:
+            _logger.warning("[kernel] terminal checkpoint rejected; execution or history changed sid=%s", session_id)
+            if run_span is not None:
+                self.tracer.end_span(run_span, status="error", attributes={"decision": "superseded"})
+            return
         except Exception:
-            # The app layer settles the paused state itself before this detached
-            # writer runs, so its own write wins and this one can be refused by
-            # the owner guard. That is a race between two writers of the same
-            # parked state, not a failure: only report it when the stored state
-            # does not already say paused.
-            stored = await self.state_store.get(state.session_id)
-            if stored is None or str(getattr(stored, "status", "") or "") != "paused":
-                raise
-            _logger.info(
-                "[kernel] pause state already settled by the app layer sid=%s",
-                state.session_id,
-            )
-
+            if run_span is not None:
+                self.tracer.end_span(run_span, status="error", attributes={"decision": "persistence-failed"})
+            raise
         result = KernelResult(
-            session_id=state.session_id,
-            run_id=state.run_id,
-            decision="failed",
-            message="",
-            steps=[],
-            state=state,
-            error="paused",
+            session_id=session_id, run_id=run_id, decision="failed", message="", steps=[],
+            state=state, error=target,
         )
         await self._finalize_run(state, result, run_span)
-        self._run_span = None
 
     @staticmethod
     def _tool_call_fingerprint(call: ToolCall) -> str:
@@ -2529,6 +2473,18 @@ class CoreLoopKernel:
             f"Failure evidence:\n{json.dumps(evidence, ensure_ascii=False, sort_keys=True, default=str)}"
         )
 
+    @staticmethod
+    def _completed_tool_pairs(
+        calls: list[ToolCall], results: list[ToolResult],
+    ) -> list[tuple[ToolCall, ToolResult]]:
+        by_id = {result.call_id: result for result in results if result.call_id}
+        ordered = []
+        for call in calls:
+            result = by_id.pop(call.id, None)
+            if result is not None:
+                ordered.append((call, result))
+        return ordered
+
     def _observe_repeated_tool_failures(
         self,
         calls: list[ToolCall],
@@ -2541,7 +2497,7 @@ class CoreLoopKernel:
             return {}
         window = max(threshold, int(self.policy.identical_tool_result_window or threshold))
         observation: dict[str, Any] = {}
-        for call, result in zip(calls, results):
+        for call, result in self._completed_tool_pairs(calls, results):
             call_fingerprint = self._tool_call_fingerprint(call)
             if self._is_explicit_input_error(result):
                 explicit_input_errors[call_fingerprint] = result
@@ -3196,6 +3152,12 @@ class CoreLoopKernel:
                 content = str(item).strip()
                 metadata = {}
             if content:
+                # (消费时再取原图，勿把大块编码写回队列或事件。)
+                ids = metadata.get("attachment_ids")
+                if ids and turn_input.guidance_attachments and not metadata.get("user_content"):
+                    parts = await turn_input.guidance_attachments(content, ids)
+                    if parts:
+                        metadata = {**metadata, "user_content": parts}
                 guidance.append((content, metadata))
         return guidance
 
@@ -3217,12 +3179,15 @@ class CoreLoopKernel:
             guidance_id = str(metadata.get("guidance_id") or "")
             if guidance_id and guidance_id in known_ids:
                 continue
-            history.append(ChatMessage(
+            guidance_message = ChatMessage(
                 # user:“把它作为一个引导信息发进去”+(带附件的恢复补充也以同一条
                 # 引导入历史，文字仍用于界面显示，内容块用于模型实际读取)。
                 role="user", content=metadata.get("user_content") or content,
                 metadata={"guidance_ids": [guidance_id]} if guidance_id else {},
-            ))
+            )
+            if metadata.get("user_content"):
+                _stamp_message_origin(guidance_message, state.turn_count)
+            history.append(guidance_message)
             if guidance_id:
                 known_ids.add(guidance_id)
             received_events.append(CoreEvent(
@@ -4082,7 +4047,7 @@ class CoreLoopKernel:
         if self.hook_engine is None:
             return
         cwd = str(result.metadata.get("cwd") or "")
-        project_root = str(result.metadata.get("project_root") or "")
+        project_root = str(result.metadata.get("project_root") or state.metadata.get("work_root") or "")
         decision = await self.hook_engine.run(HookEvent(
             event_name="Stop",
             session_id=state.session_id,
@@ -4105,14 +4070,19 @@ class CoreLoopKernel:
         self,
         state: RuntimeState,
         turn_input: RuntimeTurnInput,
-        user_content: str,
-    ) -> str | None:
+        user_content: str | list[dict[str, Any]],
+    ) -> str | list[dict[str, Any]] | None:
         """运行 UserPromptSubmit hook；返回注入 additional_context 后的
         用户消息（无注入返回 None）。"""
         if self.hook_engine is None:
             return None
         cwd = str(turn_input.metadata.get("cwd") or "")
         project_root = str(turn_input.metadata.get("work_root") or turn_input.metadata.get("project_root") or "")
+        # (文字钩子只接收文字；补充上下文不能把图片块变成字符串。)
+        prompt_text = user_content if isinstance(user_content, str) else "\n".join(
+            str(part.get("text") or "") for part in user_content
+            if isinstance(part, dict) and part.get("type") in {"text", "input_text"}
+        )
         decision = await self.hook_engine.run(HookEvent(
             event_name="UserPromptSubmit",
             session_id=state.session_id,
@@ -4120,7 +4090,7 @@ class CoreLoopKernel:
             cwd=cwd,
             project_root=project_root,
             metadata=_json_safe_metadata(dict(turn_input.metadata)),
-            user_message=user_content or "",
+            user_message=prompt_text,
         ))
         if decision.status_message:
             await self._emit_hook_status(state, "", decision.status_message)
@@ -4128,6 +4098,8 @@ class CoreLoopKernel:
         # 现在拼入用户消息，随历史持久化后由 build_model_request 带给模型。
         additional = str(decision.additional_context or "").strip()
         if additional:
+            if isinstance(user_content, list):
+                return [*user_content, {"type": "text", "text": additional}]
             return f"{user_content}\n\n{additional}" if user_content else additional
         return None
 

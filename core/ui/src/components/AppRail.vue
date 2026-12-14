@@ -1,7 +1,10 @@
 <template>
-  <nav class="app-rail" data-app-rail data-ui-id="shell.app-rail" :aria-label="t('主导航')">
+  <!-- (只有更新和设备时，复用窗口工具区的胶囊与按钮)。 -->
+  <nav :class="utilitiesOnly ? 'window-control-capsule window-utility-controls' : 'app-rail'"
+    :data-app-rail="utilitiesOnly ? undefined : ''" :data-titlebar-utilities="utilitiesOnly ? '' : undefined"
+    :data-ui-id="utilitiesOnly ? 'shell.window-utilities' : 'shell.app-rail'" :aria-label="t(utilitiesOnly ? '更新与设备' : '主导航')">
     <button
-      v-for="item in topItems"
+      v-for="item in visibleTopItems"
       :key="item.id"
       class="app-rail__button"
       type="button"
@@ -20,7 +23,7 @@
     <!-- user:“左竖栏多余的插件提供的按钮折叠进一个···，悬浮时再右侧弹一个透明抽屉”
          +(插件导航按钮一个都不常驻：竖栏只保留“···”，悬浮/键盘聚焦时从竖栏右侧弹出低透玻璃抽屉
          列出全部插件页面；条目仍可左键打开、右键选择分屏)。 -->
-    <div v-if="pluginPages.length" ref="moreWrap" class="app-rail__more-wrap" data-rail-plugin-more-wrap @mouseenter="openMoreDrawer"
+    <div v-if="!utilitiesOnly && pluginPages.length" ref="moreWrap" class="app-rail__more-wrap" data-rail-plugin-more-wrap @mouseenter="openMoreDrawer"
       @mouseleave="scheduleCloseMoreDrawer" @focusin="openMoreDrawer" @focusout="onMoreFocusOut">
       <button
         class="app-rail__button"
@@ -60,13 +63,14 @@
         </button>
       </div>
     </div>
-    <span class="app-rail__spacer" aria-hidden="true"></span>
+    <span v-if="!utilitiesOnly" class="app-rail__spacer" aria-hidden="true"></span>
     <!-- 更新入口：只在真有新版本时出现，就在远程连接上方。它是这里唯一「有事可做」的
          一枚，所以给一层柔和的圆角底座，和上面纯图标的导航区分开。 -->
     <button
       v-if="updateAvailable"
       ref="updateButton"
-      class="app-rail__button app-rail__update"
+      :class="[utilitiesOnly ? 'window-control-button' : 'app-rail__button', { 'app-rail__update': !utilitiesOnly && updateAvailable }]"
+      :data-update-available="utilitiesOnly ? '' : undefined"
       type="button"
       :aria-label="updateLabel || t('有新版本可用')"
       :title="updateLabel || t('有新版本可用')"
@@ -83,16 +87,17 @@
       />
     </button>
     <button
-      class="app-rail__button"
+      :class="utilitiesOnly ? 'window-control-button' : 'app-rail__button app-rail__remote'"
       type="button"
-      :aria-label="t('远程连接')"
-      :title="t('远程连接')"
+      :aria-label="t(utilitiesOnly ? '远程连接' : '远程桌面')"
+      :title="t(utilitiesOnly ? '远程连接' : '远程桌面')"
       :aria-pressed="props.active === 'account'"
       data-rail-entry="account"
       @click="emit('open', 'account')"
       @contextmenu.prevent="openSplitMenu($event, 'account')"
     >
       <MonitorSmartphone :size="18" :stroke-width="1.8" aria-hidden="true" />
+      <span v-if="!utilitiesOnly" aria-hidden="true">{{ t('远程桌面') }}</span>
     </button>
   </nav>
 </template>
@@ -125,6 +130,8 @@ import { BookOne, Receive } from '@icon-park/vue-next'
 export type AppRailView = 'chat' | 'arrange' | 'library' | 'plugins' | 'settings' | 'account'
 
 const props = defineProps<{
+  /** (窗口工具组仅显示更新和设备)。 */
+  utilitiesOnly?: boolean
   /** 当前所处的整界面分区；'chat' 表示在聊天界面。 */
   active?: AppRailView
   activePluginPage?: string
@@ -137,6 +144,8 @@ const props = defineProps<{
   /** 悬停/读屏说明，含版本号与当前状态；由宿主按更新状态生成。 */
   updateLabel?: string
 }>()
+
+const visibleTopItems = computed(() => props.utilitiesOnly ? [] : topItems)
 
 const emit = defineEmits<{
   open: [view: AppRailView]
@@ -221,7 +230,7 @@ function openPluginSplitMenu(event: MouseEvent, page: PluginPageEntry) {
 
 // user:“可以在分屏开一个库、设置等”+(导航保留普通点击，分屏操作通过统一右键菜单进入)。
 function openSplitMenu(event: MouseEvent, view: AppRailView) {
-  if (view === 'chat') return
+  if (props.utilitiesOnly || view === 'chat') return
   openContextMenu({ event, ariaLabel: t('在分屏中打开'), items: [
     { label: t('在右侧分屏中打开'), action: () => emit('open-split', view, 'right') },
     { label: t('在下方分屏中打开'), action: () => emit('open-split', view, 'bottom') },
@@ -256,3 +265,8 @@ const topItems: RailEntry[] = [
   { id: 'settings', get label() { return t("设置") }, icon: Settings },
 ]
 </script>
+
+<style scoped>
+.app-rail__remote { flex-direction: column; gap: 2px; width: 44px; max-width: 100%; height: 46px; white-space: nowrap;
+  font: inherit; font-size: 10px; font-weight: 650; line-height: 1.1; }
+</style>

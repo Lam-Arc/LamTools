@@ -11,11 +11,14 @@ import json
 import logging
 import os
 import sys
-from ctypes import POINTER, c_char_p, c_size_t, c_uint8, c_uint64, c_void_p
+from ctypes import POINTER, c_char_p, c_size_t, c_uint8, c_uint32, c_uint64, c_void_p
+from functools import lru_cache
 from pathlib import Path
 import threading
 from typing import Any
 from weakref import WeakKeyDictionary
+
+CORE_DB_FFI_VERSION = 1
 
 _logger = logging.getLogger("lamtools_core.db.rust")
 
@@ -63,14 +66,53 @@ def _candidate_library_paths() -> list[Path]:
     return candidates
 
 
+def _source_fingerprint(workspace: Path) -> int:
+    crate = workspace / "crates" / "sunday-core-db"
+    paths = [workspace / "Cargo.lock", crate / "Cargo.toml", crate / "build.rs", *(crate / "src").rglob("*.rs")]
+    fingerprint = 0xcbf29ce484222325
+    for path in sorted(paths, key=lambda item: item.relative_to(workspace).as_posix()):
+        label = path.relative_to(workspace).as_posix().encode("utf-8")
+        raw = path.read_bytes().replace(b"\r\n", b"\n")
+        for value in label + b"\0" + raw + b"\0":
+            fingerprint = ((fingerprint ^ value) * 0x100000001b3) & 0xffffffffffffffff
+    return fingerprint
+
+
+@lru_cache(maxsize=1)
+def _development_build_id() -> int | None:
+    if getattr(sys, "frozen", False):
+        return None
+    for parent in Path(__file__).resolve().parents:
+        workspace = parent / "sunday-core"
+        if (workspace / "crates" / "sunday-core-db" / "Cargo.toml").is_file():
+            try:
+                return _source_fingerprint(workspace)
+            except OSError:
+                _logger.warning("[db:rust] cannot verify the development native build", exc_info=True)
+                return -1
+    return None
+
+
 def _load_native_library() -> ctypes.CDLL | None:
     if os.environ.get("LAMTOOLS_DISABLE_RUST_DB", "").strip() == "1":
         return None
+    expected_build = _development_build_id()
     for path in _candidate_library_paths():
         if not path.is_file():
             continue
         try:
             lib = ctypes.CDLL(str(path))
+            lib.sunday_core_db_ffi_version.argtypes = []
+            lib.sunday_core_db_ffi_version.restype = c_uint32
+            if lib.sunday_core_db_ffi_version() != CORE_DB_FFI_VERSION:
+                _logger.warning("[db:rust] ignoring incompatible native contract at %s; rebuild with this Core", path)
+                continue
+            if expected_build is not None:
+                lib.sunday_core_db_source_fingerprint.argtypes = []
+                lib.sunday_core_db_source_fingerprint.restype = c_uint64
+                if lib.sunday_core_db_source_fingerprint() != expected_build:
+                    _logger.warning("[db:rust] ignoring a native build from different sources at %s; rebuild with this Core", path)
+                    continue
             lib.sunday_core_db_open.argtypes = [c_char_p]
             lib.sunday_core_db_open.restype = c_uint64
             lib.sunday_core_db_close.argtypes = [c_uint64]
@@ -86,8 +128,8 @@ def _load_native_library() -> ctypes.CDLL | None:
             lib.sunday_core_db_free.argtypes = [c_void_p, c_size_t]
             lib.sunday_core_db_free.restype = None
             return lib
-        except OSError:
-            _logger.warning("[db:rust] failed to load native library at %s", path, exc_info=True)
+        except (AttributeError, OSError):
+            _logger.warning("[db:rust] native library is unavailable or predates the current bridge at %s", path)
     return None
 
 

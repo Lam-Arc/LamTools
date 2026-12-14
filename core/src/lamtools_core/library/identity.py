@@ -25,12 +25,17 @@ _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
 _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 
+class _FileTime(ctypes.Structure):
+    # (Win32 FILETIME 是两个 DWORD，保持后续卷号和文件 ID 的原生偏移)。
+    _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
+
+
 class _ByHandleFileInformation(ctypes.Structure):
     _fields_ = [
         ("dwFileAttributes", ctypes.c_uint32),
-        ("ftCreationTime", ctypes.c_uint64),
-        ("ftLastAccessTime", ctypes.c_uint64),
-        ("ftLastWriteTime", ctypes.c_uint64),
+        ("ftCreationTime", _FileTime),
+        ("ftLastAccessTime", _FileTime),
+        ("ftLastWriteTime", _FileTime),
         ("dwVolumeSerialNumber", ctypes.c_uint32),
         ("nFileSizeHigh", ctypes.c_uint32),
         ("nFileSizeLow", ctypes.c_uint32),
@@ -60,6 +65,13 @@ class FileIdentity:
     def weak(self) -> bool:
         return self.identity_kind != "fileid"
 
+    @property
+    def legacy_windows_key(self) -> str:
+        """Reconstruct the key written with the old misaligned Win32 fields."""
+        if self.weak:
+            return ""
+        return f"{self.size >> 32:08x}:{self.file_id[-8:]}00000000"
+
     def to_asset_fields(self) -> dict[str, object]:
         return {
             "identity_key": self.identity_key,
@@ -76,21 +88,47 @@ class FileIdentity:
         }
 
 
+def _anchor_windows_path(path: str) -> str:
+    drive, separator, rest = os.path.splitroot(path)
+    if separator and not drive:
+        raise ValueError("请填写带盘符或网络共享名称的完整路径")
+    if not drive or separator:
+        return path
+    volume = drive.replace("/", "\\").removeprefix("\\\\?\\")
+    if len(volume) == 2 and volume[0].isascii() and volume[0].isalpha() and volume[1] == ":":
+        if rest:
+            raise ValueError("盘符与文件夹之间需要路径分隔符，例如 C:\\Windows")
+        return drive + "\\"
+    if not rest:
+        if volume.upper().startswith("UNC\\"):
+            parts = volume[4:].split("\\")
+        elif volume.startswith("\\\\"):
+            parts = volume[2:].split("\\")
+        else:
+            parts = []
+        if len(parts) == 2 and all(parts) and parts[0] not in {".", "?"}:
+            return drive + "\\"
+    return path
+
+
 def normalize_path(path: str | os.PathLike[str]) -> str:
-    """转成绝对路径并去掉末尾分隔符；不解析大小写，也不要求文件存在。"""
+    """转为绝对路径，保留磁盘和共享目录根部的分隔符。"""
     raw = os.fspath(path).strip().strip('"')
     if not raw:
         raise ValueError("empty path")
     expanded = os.path.expandvars(os.path.expanduser(raw))
-    normalized = os.path.abspath(expanded).rstrip("\\/")
+    # (裸盘符、绝对盘符和网络共享根目录使用明确且一致的路径)。
+    if os.name == "nt":
+        expanded = _anchor_windows_path(expanded)
+    normalized = os.path.normpath(os.path.abspath(expanded))
     # 资源管理器与文件对话框给的是长路径，但环境变量/临时目录可能带 8.3
     # 短名（ADMINI~1）；统一成长名，否则同一个文件会得到两个不同的查表键。
     if os.name == "nt":
         try:
             buffer = ctypes.create_unicode_buffer(32768)
             length = ctypes.windll.kernel32.GetLongPathNameW(normalized, buffer, 32768)  # type: ignore[attr-defined]
-            if length:
-                normalized = buffer.value.rstrip("\\/")
+            if 0 < length < len(buffer):
+                normalized = os.path.normpath(_anchor_windows_path(buffer.value))
         except (AttributeError, OSError):
             pass
     return normalized

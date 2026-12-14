@@ -4,10 +4,10 @@
         改成读字节自己解码，等宽正文 + 明确的失败原因)。 -->
   <div class="preview-text" data-preview-text>
     <div v-if="!ready && !failure" class="preview-text__status" role="status">
-      <span class="preview-text__spinner" aria-hidden="true" />
-      <span>正在载入文本…</span>
+      <SundayStatus kind="loading">正在载入文本…</SundayStatus>
     </div>
     <p v-if="failure" class="preview-text__error" role="alert">
+      <SundayStatusMark kind="error" :size="36" />
       <span>{{ failure }}</span>
       <button type="button" @click="reload">重试</button>
     </p>
@@ -16,6 +16,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 /**
  * 灯箱里的只读文本查看器（txt / json / csv / 日志…）。
  *
@@ -107,19 +109,6 @@ defineExpose({ reload })
   pointer-events: none;
 }
 
-.preview-text__spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
-  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
-  border-radius: 50%;
-  animation: preview-text-spin 900ms linear infinite;
-}
-
-@keyframes preview-text-spin {
-  to { transform: rotate(360deg); }
-}
-
 .preview-text__error {
   display: flex;
   flex: 1 1 auto;
@@ -146,7 +135,4 @@ defineExpose({ reload })
   cursor: pointer;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .preview-text__spinner { animation-duration: 0ms; }
-}
 </style>

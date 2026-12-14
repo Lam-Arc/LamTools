@@ -12,11 +12,34 @@
 pub use iroh;
 
 pub mod events;
+pub mod codec;
+pub mod crossdesk_signal;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+pub mod crossdesk_windows;
 pub mod identity;
 pub mod gate;
 pub mod link;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod relay_control_wake;
+pub mod mobile_diagnostics;
+pub mod minirtc_render;
+pub mod minirtc_session;
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64"), all(target_os = "android", target_arch = "aarch64")))]
+pub mod minirtc_loader;
+pub mod minirtc_signal;
+#[cfg(any(target_os = "windows", target_os = "android"))]
+pub mod minirtc_presentation;
+pub mod minirtc_control;
+pub mod minirtc_managed;
+mod minirtc_local_signal;
+pub mod native_media_wire;
+pub mod native_media_codec;
+#[cfg(feature = "experimental_media_datagrams")]
+pub mod native_media_datagram;
 pub mod pair;
 pub mod recovery;
+#[cfg(any(windows, test))]
+pub mod remote_desktop;
 pub mod proxy;
 pub mod qr;
 pub mod rpc;
@@ -24,6 +47,7 @@ pub mod scan;
 pub mod state;
 pub mod ticket;
 pub mod transfer;
+pub mod file_push;
 pub mod trust;
 pub mod watch;
 
@@ -44,3 +68,6 @@ pub use scan::{decode_qr_luma, scan_qr_file};
 pub use ticket::{decode_any_ticket, decode_ticket, encode_ticket};
 pub use trust::{TrustStore, TrustedDevice};
 pub use watch::{PendingSend, ReliableSend, WatchOptions};
+
+#[cfg(any(windows, target_os = "android"))]
+pub mod restore_wake;

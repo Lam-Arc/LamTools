@@ -3,6 +3,8 @@ from __future__ import annotations
 
 # user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
+import hashlib
+import json
 import uuid
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +20,24 @@ from ..queue_state import (
 )
 from ..turn_acceptance import QUEUE_ITEM_ACCEPTED_METHODS
 from ..steering import GUIDANCE_HANDOFF_IDS
+from ..persistence_host import RevisionConflictError
 from .context import CoreLiveContext, CoreLiveOperationOutcome
+
+def _queue_operation_event_id(thread_id: str, action: str, client_id: str) -> str:
+    value = json.dumps([thread_id, action, client_id], ensure_ascii=False, separators=(",", ":"))
+    return "queue-admission:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _plan_queue_order(snapshot: dict[str, Any], order: list[Any]) -> list[str] | None:
+    queued = [item for item in snapshot.get("queue") or [] if isinstance(item, dict)]
+    current = [str(item.get("queue_item_id") or "") for item in sorted(queued, key=queue_order_key)]
+    kept = set(current)
+    requested = list(dict.fromkeys(
+        item_id for entry in order if (item_id := str(entry or "").strip()) in kept
+    ))
+    seen = set(requested)
+    proposed = [*requested, *(item_id for item_id in current if item_id not in seen)]
+    return None if proposed == current else proposed
 
 
 async def handle_queue_create_operation(
@@ -108,11 +127,21 @@ async def handle_queue_create_operation(
                     method="queue/itemAccepted",
                     item_id=queue_item_id,
                     client_message_id=client_message_id,
+                    event_id=_queue_operation_event_id(thread_id, "accept", client_message_id),
                     payload={**payload, **materialized.payload_extra},
                 )
             )
-            envelopes = await context.persistence.append_batch_atomic(app_events=[ev_input])
-            event = envelopes[0]
+            envelopes = await context.persistence.append_batch_atomic(app_events=[ev_input], only_new=True)
+            if envelopes:
+                event = envelopes[0]
+            else:
+                async with context.session_factory() as db:
+                    event = await context.persistence.find_client_event(
+                        db, thread_id=thread_id, client_message_id=client_message_id, methods=QUEUE_ITEM_ACCEPTED_METHODS,
+                    )
+                if event is None:
+                    raise RuntimeError("Cannot confirm original queue item; nothing was added")
+                materialized = None
     else:
         async def write(db: AsyncSession):
             existing = await context.persistence.find_client_event(
@@ -148,6 +177,7 @@ async def handle_queue_create_operation(
                     method="queue/itemAccepted",
                     item_id=queue_item_id,
                     client_message_id=client_message_id,
+                    event_id=_queue_operation_event_id(thread_id, "accept", client_message_id),
                     payload={**payload, **materialized.payload_extra},
                 ),
             )
@@ -361,7 +391,7 @@ async def handle_queue_guidance_operation(
 ) -> CoreLiveOperationOutcome:
     from .events import _app_event_input
     from .params import _expected_revision, _include_snapshot_param, _load_snapshot_outside_write_lock
-    from .steering import _activate_stored_guidance, _reference_input
+    from .steering import _activate_stored_guidance, _guidance_metadata, _reference_input
     thread_id = str(params.get("thread_id") or params.get("threadId") or params.get("session_id") or "").strip()
     turn_id = str(params.get("turn_id") or params.get("turnId") or "").strip()
     queue_item_id = str(params.get("queue_item_id") or params.get("queueItemId") or "").strip()
@@ -410,13 +440,18 @@ async def handle_queue_guidance_operation(
             # 引导把排队条目转成两枚追加事件（turn/steered + itemDeleted）并在内存
             # 注册表登记，不读改写共享的持久字段。活跃回合持续追加事件会让客户端修订
             # 号落后，CAS 会把合法的引导打成修订冲突（2026-10-12，同 queue.create）。
-            runtime_items = await _reference_input(db, plan.runtime_input_items)
+            # (队列转引导也保留已登记 ID，不复制图片。)
+            try:
+                runtime_items = await _reference_input(db, plan.runtime_input_items, thread_id)
+            except ValueError as exc:
+                return "invalid_attachment", str(exc), plan
             guidance_text = input_items_text(runtime_items)
             guidance_status = context.host.runtime_task_registry.accept_guidance(
                 thread_id,
                 guidance_text,
                 run_id=turn_id,
                 guidance_id=client_message_id,
+                metadata=_guidance_metadata(runtime_items),
                 ready=False,
             )
             if guidance_status not in {"accepted", "duplicate"}:
@@ -451,6 +486,8 @@ async def handle_queue_guidance_operation(
             )
         raise
     outcome_kind, payload, plan = write_result
+    if outcome_kind == "invalid_attachment":
+        return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message=payload))
     if outcome_kind == "existing":
         _activate_stored_guidance(context, payload)
     elif outcome_kind == "applied":
@@ -510,103 +547,81 @@ async def handle_queue_reorder_operation(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="thread_id and order are required")
         )
     try:
-        _expected_revision(params)  # 形状校验；重排序是幂等追加，见 write 说明
+        expected_revision = _expected_revision(params)
     except ValueError as exc:
         return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc)))
     client_message_id = str(params.get("client_message_id") or params.get("clientMessageId") or uuid.uuid4().hex)
 
-    if getattr(context.persistence, "can_use_rust_write", False):
-        from .events import _app_event_input
-        async with context.session_factory() as db:
-            existing = await context.persistence.find_client_event(
-                db,
-                thread_id=thread_id,
-                client_message_id=client_message_id,
-                methods={"queue/itemReordered"},
-            )
+    async def existing_receipt(db: AsyncSession) -> AppEventEnvelope | None:
+        return await context.persistence.find_client_event(
+            db, thread_id=thread_id, client_message_id=client_message_id,
+            methods={"queue/itemReordered", "queue/reorderUnchanged"},
+        )
+
+    def reorder_event(new_order: list[str] | None) -> AppEventInput:
+        return AppEventInput(
+            thread_id=thread_id, method="queue/itemReordered" if new_order is not None else "queue/reorderUnchanged",
+            client_message_id=client_message_id,
+            event_id=_queue_operation_event_id(thread_id, "reorder", client_message_id),
+            payload={"type": "queue", **({"order": new_order} if new_order is not None else {})},
+        )
+
+    try:
+        if getattr(context.persistence, "can_use_rust_write", False):
+            from .events import _app_event_input
+            async with context.session_factory() as db:
+                existing = await existing_receipt(db)
+                if existing is None:
+                    observed = await context.persistence.assert_revision(db, thread_id, expected_revision)
+                    new_order = _plan_queue_order(await context.persistence.load_metadata(db, thread_id), order)
             if existing is not None:
                 outcome_kind, payload = "existing", existing
             else:
-                snapshot = await context.persistence.load_metadata(db, thread_id)
-                queued_items = [item for item in (snapshot.get("queue") or []) if isinstance(item, dict)]
-                current_order = [
-                    str(item.get("queue_item_id") or "") for item in sorted(queued_items, key=queue_order_key)
-                ]
-                still_queued = set(current_order)
-                requested: list[str] = []
-                seen: set[str] = set()
-                for entry in order:
-                    queue_item_id = str(entry or "").strip()
-                    if queue_item_id in still_queued and queue_item_id not in seen:
-                        requested.append(queue_item_id)
-                        seen.add(queue_item_id)
-                ordered = [*requested, *[item_id for item_id in current_order if item_id not in seen]]
-                if ordered == current_order:
-                    outcome_kind, payload = "unchanged", None
+                envelopes = await context.persistence.append_batch_atomic(
+                    app_events=[_app_event_input(reorder_event(new_order))], only_new=True,
+                    expected_revision=observed, revision_thread_id=thread_id,
+                )
+                if envelopes:
+                    outcome_kind, payload = ("unchanged" if new_order is None else "applied"), envelopes[0]
                 else:
-                    ev_input = _app_event_input(
-                        AppEventInput(
-                            thread_id=thread_id,
-                            method="queue/itemReordered",
-                            client_message_id=client_message_id,
-                            payload={"type": "queue", "order": ordered},
-                        )
-                    )
-                    envelopes = await context.persistence.append_batch_atomic(app_events=[ev_input])
-                    outcome_kind, payload = "applied", envelopes[0]
-    else:
-        async def write(db: AsyncSession) -> tuple[str, AppEventEnvelope | None]:
-            existing = await context.persistence.find_client_event(
-                db,
-                thread_id=thread_id,
-                client_message_id=client_message_id,
-                methods={"queue/itemReordered"},
-            )
-            if existing is not None:
-                return "existing", existing
-            # 重排序只需要队列（元数据行），不需要装配全部会话条目。
-            snapshot = await context.persistence.load_metadata(db, thread_id)
-            queued_items = [item for item in (snapshot.get("queue") or []) if isinstance(item, dict)]
-            current_order = [
-                str(item.get("queue_item_id") or "") for item in sorted(queued_items, key=queue_order_key)
-            ]
-            still_queued = set(current_order)
-            requested: list[str] = []
-            seen: set[str] = set()
-            for entry in order:
-                queue_item_id = str(entry or "").strip()
-                # 请求里多出来的 id（并发删除/分发/引导）直接忽略，不让幽灵 id 混进事件。
-                if queue_item_id in still_queued and queue_item_id not in seen:
-                    requested.append(queue_item_id)
-                    seen.add(queue_item_id)
-            # 没被点名的条目（并发新排队）保持当前相对次序垫底。
-            ordered = [*requested, *[item_id for item_id in current_order if item_id not in seen]]
-            if ordered == current_order:
-                return "unchanged", None
-            event = await _append_app_event(
-                db,
-                context=context,
-                event=AppEventInput(
-                    thread_id=thread_id,
-                    method="queue/itemReordered",
-                    client_message_id=client_message_id,
-                    payload={"type": "queue", "order": ordered},
-                ),
-            )
-            return "applied", event
+                    async with context.session_factory() as db:
+                        payload = await existing_receipt(db)
+                    if payload is None:
+                        raise RuntimeError("Cannot confirm original queue reorder")
+                    outcome_kind = "existing"
+        else:
+            async def write(db: AsyncSession) -> tuple[str, AppEventEnvelope | None]:
+                existing = await existing_receipt(db)
+                if existing is not None:
+                    return "existing", existing
+                await context.persistence.assert_revision(db, thread_id, expected_revision)
+                proposed = _plan_queue_order(await context.persistence.load_metadata(db, thread_id), order)
+                event = await _append_app_event(db, context=context, event=reorder_event(proposed))
+                return ("unchanged" if proposed is None else "applied"), event
 
-        outcome_kind, payload = await context.persistence.write(write)
+            outcome_kind, payload = await context.persistence.write(write)
+    except RevisionConflictError as exc:
+        async with context.session_factory() as db:
+            existing = await existing_receipt(db)
+        if existing is None:
+            return CoreLiveOperationOutcome(response=rpc_error(
+                request_id, code=INVALID_REQUEST, message="队列已变化，请刷新后再调整顺序", data=exc.data,
+            ))
+        outcome_kind, payload = "existing", existing
+    if outcome_kind == "existing" and payload is not None and payload.method == "queue/reorderUnchanged":
+        outcome_kind = "existing_unchanged"
     event = payload
     applied = outcome_kind == "applied"
-    if applied and event is not None:
+    if outcome_kind in {"applied", "unchanged"} and event is not None:
         await context.hub.publish(event)
     response_payload: dict[str, Any] = {
         # 与 queue.update 保持一致：只有真正追加了事件才算 applied；重试与顺序未变
         # 分别返回 already_applied / unchanged，客户端不能靠 reason 猜。
         "applied": applied,
-        "reason": {"applied": "", "existing": "already_applied", "unchanged": "unchanged"}[outcome_kind],
+        "reason": {"applied": "", "existing": "already_applied", "unchanged": "unchanged",
+                   "existing_unchanged": "unchanged"}[outcome_kind],
         # 重试要带回第一次写入的事件；unchanged 没有事件。
-        "events": [event.to_dict()] if event is not None else [],
+        "events": [event.to_dict()] if event is not None and outcome_kind not in {"unchanged", "existing_unchanged"} else [],
     }
     if _include_snapshot_param(params):
         response_payload["snapshot"] = await _load_snapshot_outside_write_lock(context, thread_id)

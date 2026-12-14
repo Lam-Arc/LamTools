@@ -10,28 +10,29 @@ from typing import Any
 from lamtools_core.runtime import normalize_run_id
 from ..event_store import AppEventEnvelope, AppEventInput
 from ..live_protocol import INVALID_REQUEST, rpc_error, rpc_result
-from ..queue_state import input_items_text, latest_active_turn_id
+from ..queue_state import input_item_attachment_ids, input_items_text, latest_active_turn_id
 from ..steering import pending_steering
 from .context import CoreLiveContext, CoreLiveOperationOutcome
 
 
-async def _reference_input(db: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    # user:“不再直接上传附件本身到请求，而且替换为一个绝对路径在用户消息中”
-    # +(从已登记附件解析路径，排队和引导使用相同的可持久化文字引用)。
+async def _reference_input(db: Any, items: list[dict[str, Any]], thread_id: str) -> list[dict[str, Any]]:
+    # (先核对当前会话，事件保留可持久化地址，交给模型时按 ID 取图。)
     from ..core_db import CoreAttachment
     result = [dict(item) for item in items]
     text = input_items_text(items)
-    for item in items:
-        if item.get("type") != "attachment":
-            continue
-        attachment_id = str(item.get("attachment_id") or item.get("attachmentId") or item.get("id") or "")
+    for attachment_id in input_item_attachment_ids(items):
         record = await db.get(CoreAttachment, attachment_id)
-        if record is None:
+        if record is None or record.session_id != thread_id:
             raise ValueError("Attachment not found: " + attachment_id)
         path = Path(record.storage_path).resolve().as_posix()
         if path not in text and str(Path(record.storage_path).resolve()) not in text:
             result.append({"type": "text", "text": "\n@" + json.dumps(path, ensure_ascii=False)})
     return result
+
+
+def _guidance_metadata(items: list[dict[str, Any]]) -> dict[str, Any]:
+    ids = input_item_attachment_ids(items)
+    return {"attachment_ids": ids} if ids else {}
 
 
 def _activate_stored_guidance(context: "CoreLiveContext", event: AppEventEnvelope) -> None:
@@ -42,6 +43,7 @@ def _activate_stored_guidance(context: "CoreLiveContext", event: AppEventEnvelop
         registry.accept_guidance(
             event.thread_id, str(event.payload.get("runtime_text") or input_items_text(event.payload.get("runtime_input") or event.payload.get("input") or [])),
             run_id=str(event.turn_id or ""), guidance_id=guidance_id,
+            metadata=_guidance_metadata(event.payload.get("runtime_input") or event.payload.get("input") or []),
         )
     registry.publish_guidance(event.thread_id, run_id=str(event.turn_id or ""), guidance_id=guidance_id)
 
@@ -342,26 +344,54 @@ async def handle_turn_steer_operation(
     turn_id = str(params.get("turn_id") or params.get("turnId") or "").strip()
     client_message_id = str(params.get("client_message_id") or params.get("clientMessageId") or uuid.uuid4().hex)
     input_items = params.get("input") if isinstance(params.get("input"), list) else params.get("input_items")
-    if not thread_id or not turn_id or not isinstance(input_items, list):
+    if not thread_id or not turn_id:
         return CoreLiveOperationOutcome(
-            response=rpc_error(request_id, code=INVALID_REQUEST, message="thread_id, turn_id and input are required")
+            response=rpc_error(request_id, code=INVALID_REQUEST, message="thread_id and turn_id are required")
+        )
+    include_snapshot = _include_snapshot_param(params)
+
+    async def replay_if_received() -> CoreLiveOperationOutcome | None:
+        async with context.session_factory() as receipt_db:
+            original = await context.persistence.find_client_event(
+                receipt_db, thread_id=thread_id, client_message_id=client_message_id, methods={"turn/steered"},
+            )
+        if original is not None:
+            _activate_stored_guidance(context, original)
+            result = {"applied": True, "reason": "already_applied", "events": [original.to_dict()]}
+        else:
+            delivered = await _submitted_receipt(context=context, thread_id=thread_id, client_message_id=client_message_id)
+            if delivered is None:
+                return None
+            result = {"applied": False, **delivered, "reason": "already_queued" if delivered.get("queued") else "already_submitted"}
+        if include_snapshot:
+            result["snapshot"] = await _load_snapshot_outside_write_lock(context, thread_id)
+        return CoreLiveOperationOutcome(response=rpc_result(request_id, result))
+
+    prior = await replay_if_received()
+    if prior is not None:
+        return prior
+    if not isinstance(input_items, list):
+        return CoreLiveOperationOutcome(
+            response=rpc_error(request_id, code=INVALID_REQUEST, message="steer input is required")
         )
     try:
         _expected_revision(params)  # Validate the optional event cursor only.
     except ValueError as exc:
         return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc)))
-    async with context.session_factory() as db:
-        try:
-            runtime_items = await _reference_input(db, input_items)
-        except ValueError as exc:
-            return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc)))
+    try:
+        async with context.session_factory() as db:
+            runtime_items = await _reference_input(db, input_items, thread_id)
+    except ValueError as exc:
+        prior = await replay_if_received()
+        if prior is not None:
+            return prior
+        return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc)))
     text = input_items_text(runtime_items)
     if not text:
         return CoreLiveOperationOutcome(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="steer input must include text")
         )
     guidance_accepted = False
-    include_snapshot = _include_snapshot_param(params)
 
     async def write(db):
         nonlocal guidance_accepted
@@ -395,6 +425,7 @@ async def handle_turn_steer_operation(
             text,
             run_id=turn_id,
             guidance_id=client_message_id,
+            metadata=_guidance_metadata(runtime_items),
             ready=False,
         )
         if guidance_status not in {"accepted", "duplicate"}:
@@ -482,16 +513,6 @@ async def handle_turn_steer_operation(
             "reason": "already_applied",
             "events": [payload.to_dict()],
         }
-        if snapshot is not None:
-            response_payload["snapshot"] = snapshot
-        return CoreLiveOperationOutcome(response=rpc_result(request_id, response_payload))
-    if outcome_kind == "mismatch":
-        response_payload = {"applied": False, "reason": "active_turn_mismatch", "events": []}
-        if snapshot is not None:
-            response_payload["snapshot"] = snapshot
-        return CoreLiveOperationOutcome(response=rpc_result(request_id, response_payload))
-    if outcome_kind == "run_not_active":
-        response_payload = {"applied": False, "reason": "run_not_active", "events": []}
         if snapshot is not None:
             response_payload["snapshot"] = snapshot
         return CoreLiveOperationOutcome(response=rpc_result(request_id, response_payload))

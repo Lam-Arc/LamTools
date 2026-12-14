@@ -35,14 +35,21 @@ from __future__ import annotations
 
 import contextlib
 import os
+import tempfile
+from collections import Counter
+from functools import wraps
+from threading import local
 import shutil
 import sys
 import time
+from threading import RLock
+from uuid import uuid4
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from lamtools_core.config.root import core_config_dir
+from lamtools_core.runtime.single_instance import SchedulerLease
 from lamtools_core.tool.workspace import is_within_path
 
 SCOPE_GLOBAL = "global"
@@ -72,7 +79,9 @@ MAX_CORE_READ_CHARS = 100_000
 MAX_CORE_PROMPT_CHARS = 4_000
 
 #: Paths the tool and RPC refuse to write to / delete / rename.
-RESERVED_NAMES: frozenset[str] = frozenset({INDEX_FILENAME})
+_PRIVACY_REVISION_NAME = ".turn-privacy"
+_PROMPT_PRIVACY_LOCK = RLock()
+RESERVED_NAMES: frozenset[str] = frozenset({INDEX_FILENAME, _PRIVACY_REVISION_NAME})
 
 #: Hard cap for a single ``read`` so a runaway file cannot flood the context.
 MAX_READ_CHARS = 200_000
@@ -264,6 +273,31 @@ def read_memory(scope: str, work_root: str | Path | None, path: str) -> str:
     return text
 
 
+_MEMORY_MUTATIONS = local()
+
+
+def _serialize_memory_mutation(func):
+    @wraps(func)
+    def locked(scope, work_root, *args, **kwargs):
+        root = _memory_root(_normalize_scope(scope), work_root).resolve()
+        key = os.path.normcase(str(root))
+        active = getattr(_MEMORY_MUTATIONS, "active", ())
+        if key in active:
+            return func(scope, work_root, *args, **kwargs)
+        lease = SchedulerLease(root / ".locks" / "tier-writes.lock")
+        if not lease.acquire():
+            raise MemoryConflictError("memory is being updated; retry from the latest content")
+        _MEMORY_MUTATIONS.active = (*active, key)
+        try:
+            return func(scope, work_root, *args, **kwargs)
+        finally:
+            _MEMORY_MUTATIONS.active = active
+            lease.release()
+
+    return locked
+
+
+@_serialize_memory_mutation
 def write_memory(scope: str, work_root: str | Path | None, path: str, content: str) -> MemoryEntry:
     relative = _require_relative(path)
     if relative == CORE_FILENAME:
@@ -278,7 +312,10 @@ def write_memory(scope: str, work_root: str | Path | None, path: str, content: s
     return _entry_for(target, _memory_root(scope, work_root).resolve(), is_dir=False)
 
 
-def append_memory(scope: str, work_root: str | Path | None, path: str, content: str) -> MemoryEntry:
+@_serialize_memory_mutation
+def append_memory(
+    scope: str, work_root: str | Path | None, path: str, content: str, *, once: bool = False
+) -> MemoryEntry:
     relative = _require_relative(path)
     if relative == CORE_FILENAME:
         existing = read_core_document(scope, work_root)
@@ -289,13 +326,16 @@ def append_memory(scope: str, work_root: str | Path | None, path: str, content: 
     target = resolve_memory_path(scope, work_root, relative)
     if target.is_dir():
         raise MemoryPathError(f"'{path}' is a directory")
-    existing = ""
-    if target.is_file():
-        try:
-            existing = target.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            existing = ""
+    try:
+        existing = target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        existing = ""  # Only nonexistence is an empty document.
+    except (OSError, UnicodeDecodeError) as exc:
+        raise MemoryError(f"could not read memory file before append: {exc}") from exc
     addition = str(content or "")
+    if once and addition.strip() and ("\n" + addition.strip() + "\n") in ("\n" + existing.strip() + "\n"):
+        refresh_index(scope, work_root)
+        return _entry_for(target, _memory_root(scope, work_root).resolve(), is_dir=False)
     if existing and not existing.endswith("\n"):
         existing += "\n"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -304,6 +344,7 @@ def append_memory(scope: str, work_root: str | Path | None, path: str, content: 
     return _entry_for(target, _memory_root(scope, work_root).resolve(), is_dir=False)
 
 
+@_serialize_memory_mutation
 def edit_memory(
     scope: str,
     work_root: str | Path | None,
@@ -354,6 +395,32 @@ def edit_memory(
     return _entry_for(target, _memory_root(scope, work_root).resolve(), is_dir=False)
 
 
+def prompt_privacy_lock():
+    return _PROMPT_PRIVACY_LOCK
+
+
+def prompt_privacy_revision(scope: str, work_root: str | Path | None) -> list[int] | None:
+    try:
+        info = (_memory_root(scope, work_root) / _PRIVACY_REVISION_NAME).stat()
+        return [info.st_mtime_ns, info.st_ino]
+    except FileNotFoundError:
+        return []
+    except (OSError, MemoryError):
+        return None  # Cannot establish a safe prompt view for this scope.
+
+
+@contextlib.contextmanager
+def _forgetting(scope: str, work_root: str | Path | None):
+    with _PROMPT_PRIVACY_LOCK:
+        path = _memory_root(scope, work_root) / _PRIVACY_REVISION_NAME
+        # Advance around the write for readers in other processes. If storage is
+        # unavailable before deletion, the requested mutation has not succeeded.
+        _atomic_write(path, uuid4().hex)
+        yield
+        _atomic_write(path, uuid4().hex)
+
+
+@_serialize_memory_mutation
 def delete_memory(scope: str, work_root: str | Path | None, path: str) -> str:
     relative = _clean_relative(path)
     if relative == CORE_FILENAME:
@@ -364,16 +431,18 @@ def delete_memory(scope: str, work_root: str | Path | None, path: str) -> str:
     target = resolve_memory_path(scope, work_root, path)
     if target == _memory_root(scope, work_root).resolve():
         raise MemoryPathError("refusing to delete the memory root")
-    if target.is_dir():
-        shutil.rmtree(target)
-    elif target.is_file():
-        target.unlink()
-    else:
+    if not (target.is_dir() or target.is_file()):
         raise MemoryNotFoundError(f"memory entry not found: {path}")
-    refresh_index(scope, work_root)
+    with _forgetting(scope, work_root):
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+        refresh_index(scope, work_root)
     return path
 
 
+@_serialize_memory_mutation
 def rename_memory(scope: str, work_root: str | Path | None, path: str, new_path: str) -> str:
     if _clean_relative(path) == CORE_FILENAME:
         raise MemoryReservedError(
@@ -454,6 +523,7 @@ def _snapshot_core_document(scope: str, work_root: str | Path | None, text: str)
             continue
 
 
+@_serialize_memory_mutation
 def write_core_document(
     scope: str,
     work_root: str | Path | None,
@@ -469,7 +539,12 @@ def write_core_document(
     """
     normalized = _normalize_scope(scope)
     target = core_file_path(normalized, work_root)
-    previous = read_core_document(normalized, work_root)
+    try:
+        previous = target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        previous = ""
+    except (OSError, UnicodeDecodeError) as exc:
+        raise MemoryError(f"could not read core memory before replacement: {exc}") from exc
     if expected is not None and previous != expected:
         raise MemoryConflictError(
             "core memory changed while it was being updated; retry from the latest content"
@@ -487,9 +562,11 @@ def write_core_document(
     return _entry_for(target, _memory_root(normalized, work_root).resolve(), is_dir=False)
 
 
+@_serialize_memory_mutation
 def clear_core_document(scope: str, work_root: str | Path | None) -> str:
     """Empty the core document (the version history stays)."""
-    write_core_document(scope, work_root, "")
+    with _forgetting(scope, work_root):
+        write_core_document(scope, work_root, "")
     return str(core_file_path(scope, work_root))
 
 
@@ -525,6 +602,7 @@ def list_core_versions(
     return entries
 
 
+@_serialize_memory_mutation
 def restore_core_version(
     scope: str, work_root: str | Path | None, version: str
 ) -> MemoryEntry:
@@ -573,38 +651,48 @@ def core_text_for_prompt(
     return text[:keep].rstrip() + note
 
 
+def _pinned_regions(content: str):
+    raw = str(content or "")
+    cursor = 0
+    while (start := raw.find(CORE_PINNED_START, cursor)) >= 0:
+        body_start = start + len(CORE_PINNED_START)
+        body_end = raw.find(CORE_PINNED_END, body_start)
+        if body_end < 0:
+            return
+        end = body_end + len(CORE_PINNED_END)
+        yield start, end, raw[body_start:body_end]
+        cursor = end
+
+
 def pinned_blocks(content: str) -> list[str]:
-    """Return the bodies of the user's pinned regions, in document order."""
-    blocks: list[str] = []
-    rest = str(content or "")
-    while True:
-        start = rest.find(CORE_PINNED_START)
-        if start < 0:
-            break
-        end = rest.find(CORE_PINNED_END, start)
-        if end < 0:
-            break
-        body = rest[start + len(CORE_PINNED_START):end].strip()
-        if body:
-            blocks.append(body)
-        rest = rest[end + len(CORE_PINNED_END):]
-    return blocks
+    """The public API returns the trimmed, nonempty user-pinned block bodies."""
+    return [body.strip() for _, _, body in _pinned_regions(content) if body.strip()]
 
 
 def merge_core_document(current: str, proposed: str) -> str:
-    """Merge an automated rewrite with the text the user pinned.
-
-    Dreaming may reorganise, compress and correct everything else in the
-    document — that is how contradictions get resolved instead of accumulating —
-    but pinned regions are carried over verbatim, so an explicit "keep this"
-    never depends on the model remembering to keep it.
-    """
-    text = str(proposed or "").strip()
-    for block in pinned_blocks(current):
-        if block in text:
-            continue
-        pinned = f"{CORE_PINNED_START}\n{block}\n{CORE_PINNED_END}"
-        text = f"{text}\n\n{pinned}" if text else pinned
+    """Keep each original marked region, even when its text appears elsewhere."""
+    current = str(current or "")
+    proposed = str(proposed or "")
+    originals = [current[start:end] for start, end, _ in _pinned_regions(current)]
+    remaining = Counter(originals)
+    chunks = []
+    offset = 0
+    for start, end, body in _pinned_regions(proposed):
+        chunks.append(proposed[offset:start])
+        candidate = proposed[start:end]
+        if remaining[candidate]:
+            chunks.append(candidate)
+            remaining[candidate] -= 1
+        else:
+            # An automated rewrite cannot create or change a user pin.
+            chunks.append(body)
+        offset = end
+    chunks.append(proposed[offset:])
+    text = "".join(chunks).strip()
+    for original in originals:
+        if remaining[original]:
+            text = f"{text}\n\n{original}" if text else original
+            remaining[original] -= 1
     return (text + "\n") if text else ""
 
 
@@ -822,30 +910,27 @@ def reveal_memory(scope: str, work_root: str | Path | None) -> str:
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    """Replace *path* atomically (tmp file + fsync + rename).
-
-    Windows can briefly reject the replace while another process (an indexer,
-    a scanner, a second agent turn) holds either file open. Keep the original
-    intact and retry only the known sharing/access-denied errors (audit 11);
-    surface the final error if the file stays unavailable.
-    """
+    """Publish a unique temporary file without risking another writer's bytes."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    with tmp.open("w", encoding="utf-8") as handle:
-        handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
-    retry_delays = (0.025, 0.05, 0.1, 0.2) if sys.platform == "win32" else ()
-    for delay in (*retry_delays, None):
-        try:
-            os.replace(tmp, path)
-            return
-        except OSError as exc:
-            if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
-                with contextlib.suppress(OSError):
-                    tmp.unlink(missing_ok=True)
-                raise
-            time.sleep(delay)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(temporary)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        retry_delays = (0.025, 0.05, 0.1, 0.2) if sys.platform == "win32" else ()
+        for delay in (*retry_delays, None):
+            try:
+                os.replace(tmp, path)
+                return
+            except OSError as exc:
+                if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                time.sleep(delay)
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
 
 
 __all__ = [

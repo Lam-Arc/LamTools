@@ -8,12 +8,10 @@ injected into every request).
 Design rules this module implements:
 
 * **Incremental.**  A per-session cursor (``.dreaming/state.json``) means only
-  turns that were never digested are sent to the model.  Length is used only to
-  pace the turn-end trigger — the periodic sweep digests short turns too, so a
-  brief but important statement is never dropped.
-* **Cheap.**  Short small talk still goes through the model only on the sweep's
-  schedule, per-tier passes are throttled, one pass is one model call with
-  bounded input and output.
+  newly committed, successful user turns are sent to the model. Unresolved
+  turns form a cursor barrier; terminal failures never supply memory.
+* **Cheap.** Automatic passes are batched by the existing periodic sweep.
+  Each sweep allows one model attempt, with bounded incremental input/output.
 * **Evolvable, not append-only.**  The pass rewrites ``memory.md`` as a whole so
   contradictions get resolved instead of piling up, with two guards: regions the
   user pinned between ``memory:keep`` markers are carried over verbatim, and every
@@ -29,7 +27,6 @@ Design rules this module implements:
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 from datetime import datetime, timezone
@@ -40,21 +37,14 @@ from lamtools_core.llm import ChatMessage, LLMRequest
 from lamtools_core.llm.retry import complete_with_retry
 from lamtools_core.mem import library as memory_library
 from lamtools_core.mem import settings as memory_settings
+from lamtools_core.runtime.single_instance import SchedulerLease
 
 # ---------------------------------------------------------------------------
 # Budgets and thresholds (engineering defaults; the PRD leaves them open)
 # ---------------------------------------------------------------------------
 
-#: Only decides *when* the turn-end trigger fires — it never decides whether the
-#: information is worth keeping. The periodic sweep ignores it, so a short but
-#: important turn is digested a few minutes later instead of being dropped.
-DREAM_MIN_NEW_CHARS = 240
-
-#: Per-tier throttle between two passes.
-DREAM_MIN_INTERVAL_SECONDS = 900.0
-
-#: Per-session throttle, so a rapid multi-turn burst becomes one pass.
-DREAM_SESSION_COOLDOWN_SECONDS = 300.0
+#: Automatic passes are batched on the existing supervisor (no per-turn call).
+DREAM_MIN_INTERVAL_SECONDS = 1_800.0
 
 #: Bounds on one pass.
 DREAM_MAX_NEW_CHARS = 12_000
@@ -69,13 +59,12 @@ DREAM_MAX_MEMORIES_PER_SCOPE = 8
 DREAM_MAX_CORE_CHARS = memory_library.MAX_CORE_PROMPT_CHARS
 
 DREAM_CALL_TIMEOUT_SECONDS = 180.0
-DREAM_LOCK_STALE_SECONDS = 600.0
-DREAM_SWEEP_SECONDS = 600.0
+DREAM_SWEEP_SECONDS = DREAM_MIN_INTERVAL_SECONDS
 
 STATE_DIRNAME = ".dreaming"
 STATE_FILENAME = "state.json"
-LOCK_FILENAME = "lock"
-PROMPT_VERSION = 1
+LOCK_FILENAME = "lease-v2"
+PROMPT_VERSION = 2
 MAX_FORGOTTEN_ENTRIES = 200
 
 #: Model output paths that would corrupt the library are refused outright.
@@ -215,51 +204,19 @@ def dreaming_enabled() -> bool:
 # ---------------------------------------------------------------------------
 
 
-def acquire_dream_lock(scope: str, work_root: str | Path | None) -> Path | None:
-    """Take the tier lock, or return None when another pass holds it."""
+def acquire_dream_lock(scope: str, work_root: str | Path | None) -> SchedulerLease | None:
+    """The process-owned handle, not the age of a pathname, owns this pass."""
     try:
         root = memory_library.memory_root(scope, work_root)
     except memory_library.MemoryError:
         return None
-    lock = root / STATE_DIRNAME / LOCK_FILENAME
-    try:
-        lock.parent.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        return None
-
-    def _create() -> int:
-        return os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-
-    try:
-        handle = _create()
-    except FileExistsError:
-        try:
-            age = time.time() - lock.stat().st_mtime
-        except OSError:
-            return None
-        if age <= DREAM_LOCK_STALE_SECONDS:
-            return None
-        # A pass that died without releasing the lock must not stop every later
-        # pass: the lock is a mutual-exclusion hint, not a permanent token.
-        try:
-            lock.unlink(missing_ok=True)
-            handle = _create()
-        except OSError:
-            return None
-    except OSError:
-        return None
-    with os.fdopen(handle, "w", encoding="utf-8") as stream:
-        stream.write(f"{os.getpid()} {time.time()}")
-    return lock
+    lease = SchedulerLease(root / STATE_DIRNAME / LOCK_FILENAME)
+    return lease if lease.acquire() else None
 
 
-def release_dream_lock(lock: Path | None) -> None:
-    if lock is None:
-        return
-    try:
-        lock.unlink(missing_ok=True)
-    except OSError:  # pragma: no cover - defensive
-        return
+def release_dream_lock(lock: SchedulerLease | None) -> None:
+    if lock is not None:
+        lock.release()
 
 
 # ---------------------------------------------------------------------------
@@ -267,37 +224,84 @@ def release_dream_lock(lock: Path | None) -> None:
 # ---------------------------------------------------------------------------
 
 
-def select_undreamt_turns(
-    items: list[dict[str, Any]] | None, last_seq: int = 0
+async def _committed_delta(
+    context: Any, thread_id: str, last_seq: int,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Return the turns after the cursor, plus the (never decreasing) cursor."""
-    cursor = int(last_seq or 0)
+    """Read user prompts and matching durable *turn* terminals, not live excerpts.
+
+    The user item seq stays the cursor, including for existing installations.
+    An unresolved turn is a barrier: a later turn cannot move the cursor over it.
+    """
+    from lamtools_core.app.thread_outline import build_thread_outline
+    from lamtools_core.turn.model import TERMINAL_TURN_STATUSES
+
+    cursor = last_seq
     turns: list[dict[str, Any]] = []
-    for item in items or []:
-        if not isinstance(item, dict):
-            continue
-        try:
-            seq = int(item.get("seq") or 0)
-        except (TypeError, ValueError):
-            seq = 0
-        if seq <= int(last_seq or 0):
-            cursor = max(cursor, seq)
-            continue
-        prompt = str(item.get("prompt") or "").strip()
-        response = str(
-            item.get("response_excerpt") or item.get("response") or ""
-        ).strip()
-        if not prompt and not response:
-            cursor = max(cursor, seq)
-            continue
-        turns.append(
-            {
-                "seq": seq,
-                "prompt": prompt[:DREAM_MAX_TURN_CHARS],
-                "response": response[:DREAM_MAX_TURN_CHARS],
-            }
+    async with context.session_factory() as db:
+        store = context.persistence
+        snapshot = await store.load_metadata(db, thread_id)
+        # Metadata contains the outer user items. Never hydrate the historical
+        # agentMessage/tool rows: the committed event itself carries the answer.
+        users = {}
+        for key, item in (snapshot.get("items") or {}).items():
+            if not isinstance(item, dict) or item.get("type") != "userMessage":
+                continue
+            if item.get("parent_item_id") or item.get("origin") or item.get("role") == "system":
+                continue
+            seq = item.get("seq")
+            if type(seq) is not int or seq < 1:
+                # A synthetic order-list position is not a durable cursor.
+                return [], last_seq
+            if seq > last_seq:
+                users[key] = item
+        if not users:
+            return [], last_seq
+        outline = build_thread_outline(
+            {"items": users, "turns": snapshot.get("turns", {})},
+            thread_id=thread_id, char_limit=DREAM_MAX_TURN_CHARS,
         )
-        cursor = max(cursor, seq)
+        for item in outline["items"][:DREAM_MAX_TURNS]:
+            turn_id = item["turn_id"]
+            if not turn_id:
+                break
+            # The control mirror may say "completed" on a tool approval.
+            # terminal_only reads the actual, typed turn event (Python/Rust).
+            opts = {}
+            current = (snapshot.get("turns") or {}).get(turn_id) or {}
+            start_seq = item["seq"]
+            if current.get("resumed"):
+                # Late frames also update the projected run_id. Read the exact
+                # immutable Resume event, not that mirror, to identify the run.
+                start = await store.find_turn_event(db, thread_id=thread_id, turn_id=turn_id, method="turn/started")
+                if (not start or start.method != "turn/started" or start.turn_id != turn_id
+                        or not start.payload.get("resumed") or not start.payload.get("run_id")):
+                    break
+                start_seq = start.seq
+                opts["run_id"] = start.payload["run_id"]
+            event = await store.find_turn_event(
+                db, thread_id=thread_id, turn_id=turn_id, terminal_only=True, **opts,
+            )
+            if (event is None or event.turn_id != turn_id or event.thread_id != thread_id
+                    or event.parent_item_id or event.seq <= start_seq):
+                break
+            record = event.payload
+            body = record.get("payload") or {}
+            status = record.get("status")
+            if (record.get("kind") != "status" or body.get("type") != "turn"
+                    or body.get("sub_agent") or body.get("status", status) != status
+                    or (opts and record.get("run_id") != opts["run_id"])):
+                break
+            if status == "error":  # legacy typed terminal failure
+                status = "failed"
+            if status == "interrupted" and current.get("status") in {"failed", "cancelled"}:
+                status = current["status"]
+            if status not in TERMINAL_TURN_STATUSES:
+                break  # ambiguous legacy interruption may still resume
+            cursor = item["seq"]
+            if status == "completed":
+                response = str(body.get("message") or "").strip()[:DREAM_MAX_TURN_CHARS]
+                if item["prompt"] or response:
+                    turns.append({"seq": cursor, "prompt": item["prompt"], "response": response})
     return turns, cursor
 
 
@@ -429,7 +433,9 @@ def build_dream_messages(
         if tier == memory_library.SCOPE_PROJECT
         else ""
     )
-    global_core = core_before[memory_library.SCOPE_GLOBAL]
+    global_core, _ = scrub_secrets(core_before[memory_library.SCOPE_GLOBAL])
+    project_core, _ = scrub_secrets(project_core)
+    index, _ = scrub_secrets(index)
 
     forgotten = state.get("forgotten") or []
     forgotten_lines = (
@@ -446,17 +452,18 @@ def build_dream_messages(
     for turn in turns:
         transcript.append(f"[turn seq {turn.get('seq')}]")
         if turn.get("prompt"):
-            transcript.append(f"User: {turn['prompt']}")
+            prompt, _ = scrub_secrets(str(turn["prompt"]))
+            if prompt:
+                transcript.append(f"User: {prompt}")
         if turn.get("response"):
-            transcript.append(f"Assistant: {turn['response']}")
+            response, _ = scrub_secrets(str(turn["response"]))
+            if response:
+                transcript.append(f"Assistant: {response}")
     transcript_text = "\n".join(transcript)
 
     sections = [
-        "## Scope",
-        f"session: {session_id}",
-        f"project root: {work_root}"
-        if tier == memory_library.SCOPE_PROJECT
-        else "project root: (none — global scope only)",
+        "## Existing global cognition (memory.md)",
+        _bound_text(global_core.strip(), 2_000) if global_core.strip() else "(empty)",
         "",
         "## Existing project core cognition (memory.md)",
         _bound_text(project_core.strip(), 4_000) if project_core.strip() else "(empty)",
@@ -464,20 +471,19 @@ def build_dream_messages(
         "## Project memory index (file titles only)",
         _bound_text(index.strip(), DREAM_MAX_INDEX_CHARS) if index.strip() else "(empty)",
         "",
-        "## Existing global cognition (memory.md)",
-        _bound_text(global_core.strip(), 2_000) if global_core.strip() else "(empty)",
-        "",
         "## 已被用户删除或要求忘记（不要恢复 / forgotten — never restore）",
         forgotten_lines,
         "",
+        "project scope" if tier == memory_library.SCOPE_PROJECT else "global scope only",
         "## New conversation turns to digest",
         transcript_text or "(empty)",
         "",
         "Return the JSON object only.",
     ]
+    outbound, _ = scrub_secrets("\n".join(sections))
     return [
         ChatMessage(role="system", content=DREAM_SYSTEM_PROMPT),
-        ChatMessage(role="user", content="\n".join(sections)),
+        ChatMessage(role="user", content=outbound),
     ]
 
 
@@ -520,10 +526,7 @@ def _apply_core_document(
     merged = memory_library.merge_core_document(expected, text)
     if merged == expected:
         return False
-    try:
-        memory_library.write_core_document(scope, work_root, merged, expected=expected)
-    except memory_library.MemoryConflictError:
-        return False
+    memory_library.write_core_document(scope, work_root, merged, expected=expected)
     return True
 
 
@@ -574,13 +577,10 @@ def _apply_memories(
         if path in forgotten or not forgotten.isdisjoint(path.parents):
             continue
         mode = str(item.get("mode") or "write").strip().lower()
-        try:
-            if mode == "append":
-                memory_library.append_memory(scope, work_root, relative, content + "\n")
-            else:
-                memory_library.write_memory(scope, work_root, relative, content + "\n")
-        except memory_library.MemoryError:
-            continue
+        if mode == "append":
+            memory_library.append_memory(scope, work_root, relative, content + "\n", once=True)
+        else:
+            memory_library.write_memory(scope, work_root, relative, content + "\n")
         written.append({"scope": scope, "path": relative})
     return written
 
@@ -591,7 +591,20 @@ def apply_dream_output(
     output: dict[str, Any],
     core_before: dict[str, str] | None = None,
 ) -> list[dict[str, str]]:
-    """Write one validated pass.  Called only after the JSON parsed."""
+    """Reject malformed output before it can acknowledge a conversation cursor."""
+    keys = ("global", "project")
+    if not any(key in output for key in keys):
+        raise ValueError("dream output has no memory section")
+    for key in keys:
+        if key not in output:
+            continue
+        section = output[key]
+        if not isinstance(section, dict):
+            raise ValueError("dream output memory section must be an object")
+        if any(field in section and not isinstance(section[field], str) for field in ("core", "core_auto")):
+            raise ValueError("dream output core must be text")
+        if "memories" in section and not isinstance(section["memories"], list):
+            raise ValueError("dream output memories must be a list")
     if core_before is None:
         core_before = _read_core_documents(work_root)
     written: list[dict[str, str]] = []
@@ -631,9 +644,17 @@ def apply_dream_output(
 #: One pass at a time inside the process. The per-tier file lock only guards
 #: same-tier passes across processes; two sessions in two different projects can
 #: still write the *global* tier at once, so the process also serializes them.
-#: A plain flag (not an asyncio.Lock) keeps this loop-agnostic for tests and for
-#: hosts that run more than one event loop.
+#: The settings generation guard serializes the claim across in-process loops.
 _PASS_ACTIVE = False
+
+
+class _RetiredDreamPass(Exception):
+    """The setting changed before the already-prepared request could start."""
+
+
+def _discarded_pass(attempted: bool = False) -> dict[str, Any]:
+    reason = "settings_changed" if dreaming_enabled() else "disabled"
+    return {"status": "skipped", "reason": reason, "written": [], "model_attempted": attempted}
 
 
 async def dream_session(
@@ -646,14 +667,16 @@ async def dream_session(
     scope: str | None = None,
     force: bool = False,
     now: float | None = None,
+    examined_through: int = 0,
+    _generation: int | None = None,
 ) -> dict[str, Any]:
     """Digest *turns* for one session.
 
     Returns ``{"status": applied|skipped|failed, "reason": str, "written": [...]}``.
     """
-    # user:“关闭后…取消尚未完成的自动整理任务，避免关闭后继续写入”+(开关在任何写入前再确认一次)。
-    if not dreaming_enabled():
-        return {"status": "skipped", "reason": "disabled", "written": []}
+    generation = _generation if _generation is not None else memory_settings.memory_enable_generation()
+    if generation is None:
+        return _discarded_pass()
 
     tier = (
         memory_library.SCOPE_PROJECT
@@ -662,22 +685,15 @@ async def dream_session(
     )
     root = work_root if tier == memory_library.SCOPE_PROJECT else None
 
-    kept, cursor = truncate_turns(turns)
-    if not kept:
-        return {"status": "skipped", "reason": "no_new_turns", "written": []}
-
-    state = load_state(tier, root)
-    current = float(now if now is not None else time.time())
-    if not force:
-        last = _parse_iso(state.get("last_dream_at"))
-        if last and current - last < DREAM_MIN_INTERVAL_SECONDS:
-            return {"status": "skipped", "reason": "cooldown", "written": []}
-
     global _PASS_ACTIVE
-    if _PASS_ACTIVE:
-        return {"status": "skipped", "reason": "busy", "written": []}
-    # No await between the check and the claim: on one event loop this is atomic.
-    _PASS_ACTIVE = True
+    with memory_settings.guard_memory_generation(generation) as current:
+        if not current:
+            return _discarded_pass()
+        if not turns and not examined_through:
+            return {"status": "skipped", "reason": "no_new_turns", "written": []}
+        if _PASS_ACTIVE:
+            return {"status": "skipped", "reason": "busy", "written": []}
+        _PASS_ACTIVE = True
     try:
         return await _run_pass(
             llm_client=llm_client,
@@ -685,8 +701,11 @@ async def dream_session(
             tier=tier,
             root=root,
             session_id=session_id,
-            kept=kept,
-            cursor=cursor,
+            turns=turns,
+            examined_through=examined_through,
+            generation=generation,
+            force=force,
+            now=now,
         )
     finally:
         _PASS_ACTIVE = False
@@ -699,14 +718,41 @@ async def _run_pass(
     tier: str,
     root: str | Path | None,
     session_id: str,
-    kept: list[dict[str, Any]],
-    cursor: int,
+    turns: list[dict[str, Any]],
+    examined_through: int,
+    generation: int,
+    force: bool,
+    now: float | None,
 ) -> dict[str, Any]:
     """The part of a pass that talks to the model and writes state."""
-    lock = acquire_dream_lock(tier, root)
+    with memory_settings.guard_memory_generation(generation) as current:
+        if not current:
+            return _discarded_pass()
+        lock = acquire_dream_lock(tier, root)
     if lock is None:
         return {"status": "skipped", "reason": "busy", "written": []}
+    attempted = False
     try:
+        # Another trigger/process may have committed the same delta while we
+        # loaded its terminal events. Recheck under the existing tier lock.
+        state = load_state(tier, root)
+        last_seq = int(state["sessions"].get(session_id, {}).get("last_seq") or 0)
+        pending = [turn for turn in turns if turn["seq"] > last_seq]
+        kept, cursor = truncate_turns(pending)
+        if len(kept) == len(pending):
+            cursor = max(cursor, examined_through)
+        if not kept:
+            with memory_settings.guard_memory_generation(generation) as current:
+                if not current:
+                    return _discarded_pass()
+                if cursor > last_seq:
+                    state["sessions"][session_id] = {**state["sessions"].get(session_id, {}), "last_seq": cursor}
+                    save_state(tier, root, state)
+            return {"status": "skipped", "reason": "no_new_turns", "written": []}
+        last = _parse_iso(state.get("last_dream_at"))
+        current = now if now is not None else time.time()
+        if not force and last and current - last < DREAM_MIN_INTERVAL_SECONDS:
+            return {"status": "skipped", "reason": "cooldown", "written": []}
         core_before = _read_core_documents(root)
         messages = build_dream_messages(
             work_root=root,
@@ -726,36 +772,59 @@ async def _run_pass(
                 "_memory_dream": PROMPT_VERSION,
             },
         )
+        class CurrentModel:
+            async def complete(self, model_request: LLMRequest):
+                # The retry helper schedules completion in another task. Check
+                # at that actual entry, not just before it queues the call.
+                nonlocal attempted
+                with memory_settings.guard_memory_generation(generation) as current:
+                    if not current:
+                        raise _RetiredDreamPass
+                    attempted = True
+                    call = llm_client.complete(model_request)
+                return await call
+
         response = await complete_with_retry(
-            llm_client,
+            CurrentModel(),
             request,
             max_attempts=1,
             timeout_seconds=DREAM_CALL_TIMEOUT_SECONDS,
         )
-        if not dreaming_enabled():
-            return {"status": "skipped", "reason": "disabled", "written": []}
+        with memory_settings.guard_memory_generation(generation) as current:
+            if not current:
+                return _discarded_pass(attempted)
         output = parse_dream_output(getattr(response, "content", "") or "")
-        written = apply_dream_output(work_root=root, output=output, core_before=core_before)
+        # Commit the output and cursor under the same lock used by the switch.
+        # A switch persisted before this section can retire it; nothing awaits
+        # inside this section or holds the switch while waiting on the model.
+        with memory_settings.guard_memory_generation(generation) as current:
+            if not current:
+                return _discarded_pass(attempted)
+            written = apply_dream_output(work_root=root, output=output, core_before=core_before)
 
-        # Re-read before writing the cursor: a delete may have added a tombstone
-        # while the model was running, and that must not be clobbered.
-        latest = load_state(tier, root)
-        sessions = dict(latest.get("sessions") or {})
-        sessions[session_id] = {"last_seq": cursor, "dreamt_at": _now_iso()}
-        latest["sessions"] = sessions
-        latest["last_dream_at"] = _now_iso()
-        latest["last_error"] = ""
-        latest["prompt_version"] = PROMPT_VERSION
-        save_state(tier, root, latest)
-        return {"status": "applied", "reason": "", "written": written, "turns": len(kept)}
+            # Re-read before writing the cursor to preserve any new tombstone.
+            latest = load_state(tier, root)
+            sessions = dict(latest.get("sessions") or {})
+            sessions[session_id] = {"last_seq": cursor, "dreamt_at": _now_iso()}
+            latest["sessions"] = sessions
+            latest["last_dream_at"] = _now_iso()
+            latest["last_error"] = ""
+            latest["prompt_version"] = PROMPT_VERSION
+            save_state(tier, root, latest)
+        return {"status": "applied", "reason": "", "written": written, "turns": len(kept), "model_attempted": attempted}
+    except _RetiredDreamPass:
+        return _discarded_pass(attempted)
     except Exception as exc:  # noqa: BLE001 - a failed pass must never break the app
-        try:
-            failed = load_state(tier, root)
-            failed["last_error"] = f"{type(exc).__name__}: {exc}"[:500]
-            save_state(tier, root, failed)
-        except (OSError, memory_library.MemoryError):
-            pass
-        return {"status": "failed", "reason": str(exc), "written": []}
+        with memory_settings.guard_memory_generation(generation) as current:
+            if not current:
+                return _discarded_pass(attempted)
+            try:
+                failed = load_state(tier, root)
+                failed["last_error"] = f"{type(exc).__name__}: {exc}"[:500]
+                save_state(tier, root, failed)
+            except (OSError, memory_library.MemoryError):
+                pass
+        return {"status": "failed", "reason": str(exc), "written": [], "model_attempted": attempted}
     finally:
         release_dream_lock(lock)
 
@@ -764,31 +833,23 @@ async def _run_pass(
 # Triggers (turn end, periodic sweep, manual request)
 # ---------------------------------------------------------------------------
 
-_LAST_ATTEMPT: dict[str, float] = {}
 _SUPERVISOR: "DreamSupervisor | None" = None
+_MISSING_MODEL_NOTIFIED = False
 
 
-async def _load_outline_snapshot(context: Any, thread_id: str) -> dict[str, Any]:
-    async with context.session_factory() as db:
-        loader = getattr(context.persistence, "load_items_by_kind", None)
-        if callable(loader):
-            return await loader(db, thread_id, text_marker="agentMessage")
-        return await context.persistence.load(db, thread_id)
-
-
-async def _session_work_root(context: Any, thread_id: str) -> str:
+async def _session_metadata(context: Any, thread_id: str) -> dict[str, Any]:
     store = getattr(getattr(context, "host", None), "session_store", None)
     if store is None:
-        return ""
+        return {}
     try:
         session = await store.get(thread_id)
     except Exception:  # noqa: BLE001 - a missing session simply has no project
-        return ""
+        return {}
     metadata = getattr(session, "metadata", None)
-    return str((metadata or {}).get("work_root") or "") if isinstance(metadata, dict) else ""
+    return metadata if isinstance(metadata, dict) else {}
 
 
-def _background_model_id() -> str:
+def _background_model_id(current_chat_model: str = "") -> str:
     from lamtools_core.config.model_selection import (
         SCENE_BACKGROUND,
         ModelResolutionError,
@@ -796,13 +857,20 @@ def _background_model_id() -> str:
         resolve_scene_model,
     )
 
+    #
+    # (兜底也失败才提醒，同一次连续不可用只提示一次。)
+    global _MISSING_MODEL_NOTIFIED
     try:
-        return resolve_scene_model(SCENE_BACKGROUND).model_id
+        model_id = resolve_scene_model(SCENE_BACKGROUND, current_chat_model=current_chat_model).model_id
     except ModelResolutionError:
-        record_model_notice(
-            "后台任务没有可用模型，已跳过记忆整理；请先添加供应商/模型"
-        )
+        if not _MISSING_MODEL_NOTIFIED:
+            record_model_notice(
+                "记忆整理需要可用模型。请在「设置 → 模型与供应商」选择后台模型，或先用可用模型聊一次。"
+            )
+            _MISSING_MODEL_NOTIFIED = True
         return ""
+    _MISSING_MODEL_NOTIFIED = False
+    return model_id
 
 
 async def maybe_dream_after_turn(
@@ -812,19 +880,24 @@ async def maybe_dream_after_turn(
     work_root: str = "",
     force: bool = False,
     ignore_size_gate: bool = False,
+    _generation: int | None = None,
 ) -> dict[str, Any]:
-    """Best-effort pass after a turn: cheap checks first, model only if worth it.
-
-    ``force`` skips throttling (manual request); ``ignore_size_gate`` lets the
-    periodic sweep digest a short turn that the immediate trigger deferred.
+    """The common entry point. Automatic turn-end hints do no IO or model work;
+    the periodic sweep coalesces them. Explicit requests bypass cadence only.
     """
-    if not dreaming_enabled():
-        return {"status": "skipped", "reason": "disabled", "written": []}
+    if not (force or ignore_size_gate):
+        return {"status": "skipped", "reason": "waiting_for_sweep", "written": []}
+    generation = _generation if _generation is not None else memory_settings.memory_enable_generation()
+    if generation is None:
+        return _discarded_pass()
     llm_client = getattr(getattr(context, "host", None), "llm_client", None)
     if llm_client is None:
         return {"status": "skipped", "reason": "no_model", "written": []}
 
-    root = str(work_root or "").strip() or await _session_work_root(context, thread_id)
+    root = str(work_root or "").strip()
+    session_metadata = await _session_metadata(context, thread_id) if not root else None
+    if session_metadata is not None:
+        root = str(session_metadata.get("work_root") or "").strip()
     tier = memory_library.SCOPE_PROJECT if root else memory_library.SCOPE_GLOBAL
     state = load_state(tier, root or None)
     now = time.time()
@@ -832,53 +905,38 @@ async def maybe_dream_after_turn(
         last = _parse_iso(state.get("last_dream_at"))
         if last and now - last < DREAM_MIN_INTERVAL_SECONDS:
             return {"status": "skipped", "reason": "cooldown", "written": []}
-        if now - _LAST_ATTEMPT.get(thread_id, 0.0) < DREAM_SESSION_COOLDOWN_SECONDS:
-            return {"status": "skipped", "reason": "session_cooldown", "written": []}
-
-    from lamtools_core.app.thread_outline import build_thread_outline
-
+    last_seq = int(state["sessions"].get(thread_id, {}).get("last_seq") or 0)
     try:
-        snapshot = await _load_outline_snapshot(context, thread_id)
-    except Exception as exc:  # noqa: BLE001 - never break the turn
-        return {"status": "failed", "reason": f"outline unavailable: {exc}", "written": []}
-    outline = build_thread_outline(snapshot, thread_id=thread_id, char_limit=DREAM_MAX_TURN_CHARS)
-    last_seq = int((state.get("sessions") or {}).get(thread_id, {}).get("last_seq") or 0)
-    turns, _ = select_undreamt_turns(outline.get("items") or [], last_seq)
-    if not turns:
+        turns, cursor = await _committed_delta(context, thread_id, last_seq)
+    except Exception as exc:  # noqa: BLE001 - never break a turn
+        return {"status": "failed", "reason": f"turns unavailable: {exc}", "written": []}
+    with memory_settings.guard_memory_generation(generation) as current:
+        if not current:
+            return _discarded_pass()
+    if not turns and cursor <= last_seq:
         return {"status": "skipped", "reason": "no_new_turns", "written": []}
-    if not (force or ignore_size_gate):
-        new_chars = sum(
-            len(turn.get("prompt") or "") + len(turn.get("response") or "")
-            for turn in turns
-        )
-        if new_chars < DREAM_MIN_NEW_CHARS:
-            # Not dropped: the cursor stays put and the sweep picks it up.
-            return {"status": "skipped", "reason": "waiting_for_more", "written": []}
-
-    model_id = _background_model_id()
-    if not model_id:
-        return {"status": "skipped", "reason": "no_model", "written": []}
-    # Only a pass that really runs counts against the session cooldown; a
-    # deferred short turn must stay reachable by the next sweep.
-    _LAST_ATTEMPT[thread_id] = now
+    model_id = ""
+    if turns:
+        if session_metadata is None:
+            session_metadata = await _session_metadata(context, thread_id)
+        model_id = _background_model_id(str(session_metadata.get("model_id") or "").strip())
+        if not model_id:
+            return {"status": "skipped", "reason": "no_model", "written": []}
     return await dream_session(
         llm_client=llm_client,
         model_id=model_id,
         work_root=root or None,
         session_id=thread_id,
         turns=turns,
+        examined_through=cursor,
         force=force,
         now=now,
+        _generation=generation,
     )
 
 
 class DreamSupervisor:
-    """Periodic safety net for sessions whose turn-end pass never ran.
-
-    A turn-end pass is the normal path; this loop exists so a crash, a restart
-    or a host without the live turn tail still catches up (PRD 5.2: "不应长期积压
-    导致记忆明显落后于实际情况").
-    """
+    """The sole automatic trigger; the same loop also serves explicit requests."""
 
     def __init__(self, *, context: Any, poll_seconds: float = DREAM_SWEEP_SECONDS) -> None:
         self._context = context
@@ -886,7 +944,8 @@ class DreamSupervisor:
         self._task: Any = None
         self._wake: Any = None
         self._stopping = False
-        self._manual_root = ""
+        self._manual_request: tuple[str, int] | None = None
+        self._last_checked = ""
 
     async def start(self) -> None:
         global _SUPERVISOR
@@ -914,11 +973,15 @@ class DreamSupervisor:
         if _SUPERVISOR is self:
             _SUPERVISOR = None
 
-    def kick(self, work_root: str = "") -> None:
+    def kick(self, work_root: str = "") -> bool:
         """Ask for a pass soon (manual "整理记忆" request)."""
-        self._manual_root = str(work_root or "")
+        generation = memory_settings.memory_enable_generation()
+        if generation is None:
+            return False
+        self._manual_request = (str(work_root or ""), generation)
         if self._wake is not None:
             self._wake.set()
+        return True
 
     async def _run(self) -> None:
         import asyncio
@@ -931,17 +994,27 @@ class DreamSupervisor:
             except asyncio.CancelledError:
                 raise
             self._wake.clear()
+            wanted, self._manual_request = self._manual_request, None
             try:
-                await self._sweep(force=bool(self._manual_root))
+                if wanted is None:
+                    await self._sweep()
+                else:
+                    root, generation = wanted
+                    await self._sweep(force=True, wanted=root, _generation=generation)
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 - the loop must survive its own bugs
                 continue
-            self._manual_root = ""
 
-    async def _sweep(self, *, force: bool = False) -> None:
-        if not dreaming_enabled():
+    async def _sweep(
+        self, *, force: bool = False, wanted: str = "", _generation: int | None = None,
+    ) -> None:
+        generation = _generation if _generation is not None else memory_settings.memory_enable_generation()
+        if generation is None:
             return
+        with memory_settings.guard_memory_generation(generation) as current:
+            if not current:
+                return
         store = getattr(getattr(self._context, "host", None), "session_store", None)
         if store is None:
             return
@@ -955,29 +1028,38 @@ class DreamSupervisor:
             key=lambda item: str(getattr(item, "updated_at", "") or ""),
             reverse=True,
         )
-        wanted = self._manual_root
-        for session in sessions[:10]:
+        if wanted:
+            sessions = [s for s in sessions if (getattr(s, "metadata", {}) or {}).get("work_root") == wanted]
+        # Resume after the last checked session. A perpetually busy recent
+        # project or a failing model must not strand an older session forever.
+        if not force and self._last_checked:
+            offset = next((i + 1 for i, s in enumerate(sessions)
+                           if getattr(s, "id", "") == self._last_checked), 0)
+            sessions = sessions[offset:] + sessions[:offset]
+        for session in (sessions if force else sessions[:10]):
+            with memory_settings.guard_memory_generation(generation) as current:
+                if not current:
+                    return
             thread_id = str(getattr(session, "id", "") or "")
             if not thread_id:
                 continue
             metadata = getattr(session, "metadata", None)
             root = str((metadata or {}).get("work_root") or "") if isinstance(metadata, dict) else ""
-            if wanted and root != wanted:
-                continue
+            if not force:
+                self._last_checked = thread_id
             try:
                 result = await maybe_dream_after_turn(
                     context=self._context,
                     thread_id=thread_id,
                     work_root=root,
                     force=force,
-                    # A short but important turn must not be lost: the sweep
-                    # digests it even though the immediate trigger deferred it.
                     ignore_size_gate=True,
+                    _generation=generation,
                 )
             except Exception:  # noqa: BLE001
                 continue
-            if result.get("status") == "applied":
-                # One applied pass per sweep keeps background cost predictable.
+            if result.get("model_attempted"):
+                # A provider failure still spent this sweep's single attempt.
                 break
 
 
@@ -1011,8 +1093,7 @@ def request_dream(work_root: str = "") -> bool:
     supervisor = _SUPERVISOR
     if supervisor is None:
         return False
-    supervisor.kick(work_root)
-    return True
+    return supervisor.kick(work_root)
 
 
 __all__ = [
@@ -1021,8 +1102,6 @@ __all__ = [
     "DREAM_MAX_NEW_CHARS",
     "DREAM_MAX_TURNS",
     "DREAM_MIN_INTERVAL_SECONDS",
-    "DREAM_MIN_NEW_CHARS",
-    "DREAM_SESSION_COOLDOWN_SECONDS",
     "DreamSupervisor",
     "PROMPT_VERSION",
     "acquire_dream_lock",
@@ -1039,7 +1118,6 @@ __all__ = [
     "request_dream",
     "save_state",
     "scrub_secrets",
-    "select_undreamt_turns",
     "start_memory_dream_supervisor",
     "stop_memory_dream_supervisor",
     "truncate_turns",

@@ -7,6 +7,8 @@ from lamtools_core.llm.reasoning import coerce_reasoning_level
 
 from ..composer_state import (
     COMPOSER_ACTIVE_MODES,
+    COMPOSER_STATE_KEY,
+    composer_state_from_metadata,
     composer_state_patch,
     live_composer_patch,
     with_composer_state,
@@ -113,17 +115,25 @@ async def handle_session_composer_set_operation(
     # 改权限都不会提前锁死，模式也不可能被中途换掉。)
     raw_mode = None
 
+    registry = getattr(context.host, "runtime_task_registry", None)
+    active_run_id = registry.active_run_id(thread_id) if registry is not None else None
+    raw_model = _first_present(params.get("model_id"), params.get("modelId"))
     composer = composer_state_patch(
         record.metadata,
         active_mode=raw_mode,
-        model_id=_first_present(params.get("model_id"), params.get("modelId")),
+        model_id=raw_model,
         reasoning_level=raw_level,
         shallow_thinking_enabled=raw_shallow,
         permission_preset=raw_preset,
     )
     # 组里不带模式，with_composer_state 因此不会把默认模式写进会话。
     composer.pop("active_mode", None)
-    metadata = with_composer_state(record.metadata, composer)
+    candidate = with_composer_state(record.metadata, composer)
+    metadata: dict[str, Any] = {COMPOSER_STATE_KEY: candidate[COMPOSER_STATE_KEY]}
+    if raw_model is not None:
+        metadata["model_id"] = composer["model_id"]
+    if raw_preset is not None:
+        metadata["runtime_preferences"] = {"permission_preset": normalize_permission_preset(raw_preset)}
 
     patch = getattr(session_store, "patch", None)
     if not callable(patch):
@@ -156,9 +166,10 @@ async def handle_session_composer_set_operation(
     )
 
     # user:“不要提交、推送、发布、重启健康应用、操作无关会话或修改用户密钥”+(模型选择不连带处理无关审批)。
+    composer = composer_state_from_metadata(updated.metadata)
     approval_status = await release_pending_approval_for_preset(
         context=context, thread_id=thread_id, preset=composer["permission_preset"],
-    ) if release_approvals else None
+    ) if release_approvals and raw_preset is not None else None
 
     raw_apply = _first_present(
         params.get("apply_to_running"),
@@ -166,17 +177,15 @@ async def handle_session_composer_set_operation(
     )
     apply_to_running = raw_apply is not False
     applied_to_run = False
-    if apply_to_running:
-        registry = getattr(context.host, "runtime_task_registry", None)
-        active_run_id = registry.active_run_id(thread_id) if registry is not None else None
-        if active_run_id:
-            applied_to_run = bool(
-                registry.update_settings(
-                    thread_id,
-                    live_composer_patch(composer),
-                    run_id=active_run_id,
-                )
-            )
+    live_settings = live_composer_patch(composer)
+    explicitly_changed = {
+        "reasoning_level": raw_level,
+        "shallow_thinking_enabled": raw_shallow,
+        "permission_preset": raw_preset,
+    }
+    live_settings = {key: val for key, val in live_settings.items() if explicitly_changed[key] is not None}
+    if apply_to_running and registry is not None and active_run_id and live_settings:
+        applied_to_run = bool(registry.update_settings(thread_id, live_settings, run_id=active_run_id))
 
     return CoreLiveOperationOutcome(
         response=rpc_result(

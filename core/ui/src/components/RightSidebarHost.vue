@@ -64,48 +64,19 @@
 <script setup lang="ts">
 import { t } from '@/i18n/index.ts'
 
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
-import { Bot, BookOpen, Gauge, Globe, ListChecks, ListTodo, Puzzle } from 'lucide-vue-next'
-import RightSidebarChecklist from '@/components/RightSidebarChecklist.vue'
-import RightSidebarWebSearch from '@/components/RightSidebarWebSearch.vue'
-import { contributionsFor, ensureContributions, pluginEnabled, type PluginRegionContribution } from '@/plugins/contributions.ts'
-import PluginRegionBlocks from '@/components/PluginRegionBlocks.vue'
-import RightSidebarRag from '@/components/RightSidebarRag.vue'
-import RightSidebarProcesses from '@/components/RightSidebarProcesses.vue'
-import CoreResourceStats from '@/components/CoreResourceStats.vue'
-import CoreSubAgentPanel from '@/components/CoreSubAgentPanel.vue'
-import { reconcileCoreSubAgentRun, selectCoreSubAgentRuns } from '@/agents/subAgentProjection.ts'
-import { subAgentRunIdentity } from '@/agents/subAgentDisplay.ts'
-import { resolveChecklistGroups } from '@/runtime/checklist.ts'
-import type {
-  RightSidebarPluginContribution,
-  RightSidebarRpc,
-} from '@/right-sidebar/types.ts'
-import type { CoreMessage, CoreSubAgentRun, CoreSubAgentDurableRecord } from '@/types.ts'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ensureContributions } from '@/plugins/contributions'
+import { useWorkspaceToolModules, type WorkspaceToolContext, type WorkspaceToolModule } from '@/right-sidebar/useWorkspaceToolModules'
+import type { CoreSubAgentRun } from '@/types'
 import type { LamToolsTransport } from '@/transport/index.ts'
 
 // 竖栏悬停出卡：图标竖栏常驻贴边，指针进入竖栏（图标或图标之间的空白）即在其
 // 左侧浮出对应模块的高透玻璃卡；指针移进卡片保持显示，两侧都离开才收起。
 // 壳层传入的绑定按 props 声明承接，避免回落成根元素上的 DOM 属性。
-const props = defineProps<{
-  projectId?: string | null
-  workRoot?: string | null
-  sessionId?: string | null
-  requestRpc?: RightSidebarRpc
+const props = defineProps<WorkspaceToolContext & {
   transport?: LamToolsTransport
-  messages?: CoreMessage[]
-  /** 快照带回的持久 checklist 计划（runtime 行的 task_plan）：消息扫描落空时兜底。 */
-  taskPlan?: unknown
-  memberStatuses?: Record<string, string>
-  memberStatusRecords?: Record<string, CoreSubAgentDurableRecord>
-  subAgentDurableRecords?: Record<string, CoreSubAgentDurableRecord>
-  contextWindow?: number | null
-  processSignal?: unknown
   activePluginId?: string | null
   activeModeId?: string | null
-  pluginContributions?: RightSidebarPluginContribution[]
-  /** 已删除（后端删掉监督者记录）的子代理身份：列表不再为它们占位。 */
-  hiddenSubAgentIdentities?: readonly string[]
 }>()
 
 const emit = defineEmits<{
@@ -116,14 +87,6 @@ const emit = defineEmits<{
   /** 面板里删除了某个已结束的子代理：那一次调用由壳层发，列表不直接发 RPC。 */
   'delete-sub-agent': [run: CoreSubAgentRun]
 }>()
-
-interface RailModule {
-  id: string
-  title: string
-  icon: Component
-  component: Component
-  componentProps: Record<string, unknown>
-}
 
 const hoverModuleId = ref<string | null>(null)
 /** 指针在竖栏列内（含图标之间的空白），不要求正好落在某个图标上。 */
@@ -190,11 +153,7 @@ const railSpanStyle = computed<Record<string, string> | undefined>(() => (
 ))
 
 onMounted(() => {
-  if (props.requestRpc) {
-    void ensureContributions(props.requestRpc).then(() => {
-      websearchEnabled.value = pluginEnabled('websearch')
-    })
-  }
+  if (props.requestRpc) void ensureContributions(props.requestRpc)
   if (typeof ResizeObserver === 'undefined' || !railRef.value) return
   // 只用回调带来的尺寸，不在观察回调里读 offsetHeight 触发同步重排。
   railObserver = new ResizeObserver((entries) => {
@@ -213,148 +172,12 @@ onBeforeUnmount(() => {
 
 watch(cardVisible, (visible) => emit('hover-change', visible))
 
-const subAgentRuns = computed(() => {
-  const hidden = props.hiddenSubAgentIdentities ?? []
-  const runs = selectCoreSubAgentRuns(props.messages ?? []).map(run => {
-    const name = run.name.trim().toLowerCase()
-    return reconcileCoreSubAgentRun(run, props.memberStatusRecords?.[name] ?? props.memberStatuses?.[name],
-      props.subAgentDurableRecords?.[name])
-  })
-  if (hidden.length === 0) return runs
-  const dismissed = new Set(hidden)
-  return runs.filter(run => !dismissed.has(subAgentRunIdentity(run)))
-})
-const checklistGroups = computed(() => resolveChecklistGroups(props.messages ?? [], props.taskPlan))
-
-function openSubAgent(subSessionId: string): void {
-  const run = subAgentRuns.value.find(item => item.subSessionId === subSessionId)
-  if (!run) return
-  // 右栏点开 = 打开右侧子代理分屏（与主线程里点委派工具条同一条路）。
-  emit('open-sub-agent', run)
-}
-
-function deleteSubAgent(run: CoreSubAgentRun): void {
-  emit('delete-sub-agent', run)
-}
-
-// user:“右栏面板跟着插件走”+联网搜索模块的存在由 websearch 插件启停决定。
-// 未知时乐观显示：面板在查到“插件停用”前保持可见（含无 RPC 的测试环境）。
-const websearchEnabled = ref(true)
-
-// user:“右侧栏可以添加图标注册一个项”+插件的 right 贡献注册成 rail 项：
-// 图标用插件名首字母占位，悬停卡渲染该贡献的块与动作；replace 接管者除外
-// （它整块接管抽屉本体，不走 rail）。
-const pluginRailModules = computed<RailModule[]>(() => {
-  const items: RailModule[] = []
-  // 声明式贡献（plugin.system.ui 的 right 区域）：图标占位，卡渲染块与动作。
-  contributionsFor('right')
-    .filter((item: PluginRegionContribution) => !item.replace)
-    .forEach((item: PluginRegionContribution, index: number) => {
-      items.push({
-        id: `plugin-${item.plugin}-${index}`,
-        title: item.plugin,
-        icon: Puzzle,
-        component: PluginRegionBlocks,
-        componentProps: {
-          regions: [item],
-          requestRpc: props.requestRpc,
-        },
-      })
-    })
-  // 进程内贡献（随包模式宿主自带组件）：直接入栏。
-  for (const entry of props.pluginContributions ?? []) {
-    if (!entry.component) continue
-    items.push({
-      id: `plugin-${entry.id}`,
-      title: entry.title,
-      icon: entry.icon ?? Puzzle,
-      component: entry.component,
-      componentProps: entry.componentProps ?? {},
-    })
-  }
-  return items
+const railModules = useWorkspaceToolModules(() => props, {
+  openSubAgent: run => emit('open-sub-agent', run),
+  deleteSubAgent: run => emit('delete-sub-agent', run),
 })
 
-const railModules = computed<RailModule[]>(() => ([
-  {
-    id: 'checklist',
-    title: 'Checklist',
-    icon: ListChecks,
-    component: RightSidebarChecklist,
-    // 步骤组与运行组合同样按消息全量扫描；用 getter 让它们在卡真正挂载时才求值，
-    // 竖栏图标列表每帧读 railModules 不会再带着这些扫描一起跑。
-    get componentProps() {
-      return { stepGroups: checklistGroups.value }
-    },
-  },
-  {
-    id: 'resources',
-    title: 'Resources',
-    icon: Gauge,
-    component: CoreResourceStats,
-    componentProps: {
-      messages: props.messages,
-      contextWindow: props.contextWindow,
-    },
-  },
-  {
-    id: 'sub-agents',
-    title: 'Sub Agents',
-    icon: Bot,
-    component: CoreSubAgentPanel,
-    // 隐藏时不应重跑子代理投影：getter 只在卡片可见（v-bind 展开时）求值，
-    // 关闭状态下的每帧全量 selectCoreSubAgentRuns 因此消失。
-    get componentProps() {
-      return {
-        runs: subAgentRuns.value,
-        activeSubAgentId: '',
-        loading: false,
-        errorText: '',
-        onOpen: openSubAgent,
-        onDelete: deleteSubAgent,
-      }
-    },
-  },
-  {
-    id: 'web-search',
-    title: 'Web Search',
-    icon: Globe,
-    component: RightSidebarWebSearch,
-    componentProps: {
-      requestRpc: props.requestRpc,
-      projectId: props.projectId,
-      workRoot: props.workRoot,
-      widgetEntry: null,
-    },
-  },
-  {
-    id: 'processes',
-    title: 'Background Processes',
-    icon: ListTodo,
-    component: RightSidebarProcesses,
-    componentProps: {
-      requestRpc: props.requestRpc,
-      sessionId: props.sessionId,
-      processSignal: props.processSignal,
-    },
-  },
-  {
-    id: 'rag',
-    title: 'RAG',
-    icon: BookOpen,
-    component: RightSidebarRag,
-    componentProps: {
-      requestRpc: props.requestRpc,
-      projectId: props.projectId,
-      workRoot: props.workRoot,
-      widgetEntry: null,
-    },
-  },
-] as RailModule[])
-  .filter((module) => module.id !== 'web-search' || websearchEnabled.value)
-  .concat(pluginRailModules.value))
-
-const activeModule = computed<RailModule | null>(() => (
+const activeModule = computed<WorkspaceToolModule | null>(() => (
   cardVisible.value
     ? railModules.value.find(module => module.id === hoverModuleId.value) ?? null
     : null

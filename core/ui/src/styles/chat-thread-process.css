@@ -168,6 +168,8 @@
 
 /* Thinking/tool titles share one compact recipe. Reasoning keeps its sampled
    semantic tail; tool titles stay as stable action-and-target labels. */
+/* (普通工具和命令共用这一行的列定义，独立挂载时也对齐图标、文字、状态和箭头)。 */
+.tool-card-header.process-card-header,
 .thread .process-card-header {
   display: grid;
   /* user:“右对齐，同时不要被挤到”+(中间文字列可压缩，行尾的标记与箭头各占 max-content，
@@ -458,9 +460,7 @@
 }
 
 .sub-line-block .tool-card-header {
-  grid-template-columns: auto minmax(0, 1fr);
   column-gap: 5px;
-  row-gap: 3px;
 }
 
 .sub-line-block .tool-card-body {

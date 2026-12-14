@@ -2294,6 +2294,7 @@ function onCropPointerDown(event: PointerEvent): void {
   cropLivePosition.value = { x: cropDrag.baseX, y: cropDrag.baseY }
   window.addEventListener('pointermove', onCropPointerMove)
   window.addEventListener('pointerup', onCropPointerUp, { once: true })
+  window.addEventListener('pointercancel', cancelCropPointerDrag, { once: true })
 }
 
 function onCropPointerMove(event: PointerEvent): void {
@@ -2307,12 +2308,18 @@ function onCropPointerMove(event: PointerEvent): void {
   cropLivePosition.value = { x, y }
 }
 
-function onCropPointerUp(): void {
+function cancelCropPointerDrag(): void {
   window.removeEventListener('pointermove', onCropPointerMove)
-  const drag = cropDrag
-  const live = cropLivePosition.value
+  window.removeEventListener('pointerup', onCropPointerUp)
+  window.removeEventListener('pointercancel', cancelCropPointerDrag)
   cropDrag = null
   cropLivePosition.value = null
+}
+
+function onCropPointerUp(): void {
+  const drag = cropDrag
+  const live = cropLivePosition.value
+  cancelCropPointerDrag()
   if (!drag || !live) return
   if (live.x !== drag.baseX || live.y !== drag.baseY) {
     patch({
@@ -3330,6 +3337,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelCropPointerDrag()
   flushPendingAutosave()
   if (noticeTimer) {
     window.clearTimeout(noticeTimer)

@@ -53,6 +53,17 @@ SLOW_CHECKOUT_WARNING_SECONDS = 2.0
 SAMPLE_INTERVAL_SECONDS = 1.0
 
 _WAIT_SAMPLES = 4096
+# Paths whose frames never identify the caller: the SQLAlchemy/aiosqlite stack
+# and this module's own listener are plumbing, not the holder of a connection.
+_FRAMEWORK_PATH_MARKERS = (
+    "/sqlalchemy/",
+    "/aiosqlite/",
+    "/asyncio/",
+    "/anyio/",
+    "/starlette/",
+    "/uvicorn/",
+    "/greenlet/",
+)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -293,15 +304,37 @@ class PoolTelemetry:
         )
 
     def _checkout_site(self) -> str:
-        """Where the connection was taken: file:line in function, innermost last."""
+        """Where the connection was taken: file:line in function, innermost last.
+
+        Framework frames are deliberately excluded. Keeping only ``lamtools_core``
+        frames made the pool's own ``_on_checkout`` listener the innermost entry,
+        so every long-hold warning named ``db_pool.py:240 in _on_checkout`` while
+        the code that actually held the connection was never shown (2026-11-26:
+        17 warnings, one connection held 176 s, none pointed at a holder).
+        """
         if not self.capture_sites:
             return ""
-        frames = [
-            frame
-            for frame in traceback.extract_stack(limit=14)[:-1]
+        own = os.path.normcase(os.path.abspath(__file__))
+        frames = []
+        for frame in traceback.extract_stack(limit=30)[:-1]:
+            try:
+                if os.path.normcase(os.path.abspath(frame.filename)) == own:
+                    continue
+            except (OSError, ValueError):
+                pass
+            path = frame.filename.replace("\\", "/")
+            if any(marker in path for marker in _FRAMEWORK_PATH_MARKERS):
+                continue
+            frames.append(frame)
+        # Prefer this project's frames: a deep async stack is mostly anyio /
+        # sqlalchemy plumbing, and a fixed innermost window would otherwise
+        # report the framework instead of the code that took the connection.
+        app_frames = [
+            frame for frame in frames
             if "lamtools_core" in frame.filename.replace("\\", "/")
         ]
-        picked = frames[-8:] if self.capture_stacks else frames[-4:]
+        usable = app_frames or frames
+        picked = usable[-8:] if self.capture_stacks else usable[-4:]
         return " <- ".join(
             f"{os.path.basename(frame.filename)}:{frame.lineno} in {frame.name}"
             for frame in picked

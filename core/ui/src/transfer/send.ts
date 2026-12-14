@@ -19,6 +19,7 @@ export interface TransferTarget {
   name: string
   /** 在可信名单里（配过对、或已被允许）。 */
   trusted: boolean
+  receivesOrdinaryFiles?: boolean
   /** 此刻在线（宿主 devices[] 里有它）。 */
   online: boolean
   /** 当前这台设备走的是直连还是中继；unknown 表示还在判定。 */
@@ -85,7 +86,7 @@ export function sendEligibility(target: TransferTarget | null | undefined, paylo
   if (!target.online) {
     return { allowed: false, reason: t('这台设备当前离线，等它连上再发。'), warning: '' }
   }
-  if (target.hasTicket === false) {
+  if (target.hasTicket === false && !target.receivesOrdinaryFiles) {
     // 名单里有它、也真的在线，但本机没有可拨的票：诚实说明要重扫，而不是发出去再失败。
     return { allowed: false, reason: t('这台设备没有地址票，先在「设备连接」里重新扫码配对。'), warning: '' }
   }
@@ -106,7 +107,7 @@ export function sendEligibility(target: TransferTarget | null | undefined, paylo
  */
 export function mergeTransferTargets(
   trusted: Array<{ id?: unknown; name?: unknown }>,
-  online: Array<{ id?: unknown; name?: unknown; path?: unknown }>,
+  online: Array<{ id?: unknown; name?: unknown; path?: unknown; receivesOrdinaryFiles?: unknown }>,
   hasTicket?: (id: string) => boolean,
 ): TransferTarget[] {
   const seen = new Map<string, TransferTarget>()
@@ -125,6 +126,7 @@ export function mergeTransferTargets(
     const existing = seen.get(id)
     if (existing) {
       existing.online = true
+      existing.receivesOrdinaryFiles = device.receivesOrdinaryFiles === true
       existing.path = path
       if (name) existing.name = name
     } else {

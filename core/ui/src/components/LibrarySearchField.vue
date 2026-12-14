@@ -1,5 +1,5 @@
 <template>
-  <div class="library-search">
+  <div class="library-search sunday-action-group">
     <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(资料、记忆与方案共享原生搜索框，保留各页面的标签和查询行为)。 -->
     <Search :size="iconSize ?? 14" :stroke-width="iconStrokeWidth ?? 1.8" :class="iconClass" aria-hidden="true" />
     <input ref="input" v-bind="inputAttrs" v-model="model" :type="type ?? 'search'" :placeholder="placeholder || label" :aria-label="label" />

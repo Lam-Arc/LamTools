@@ -126,6 +126,7 @@ const props = withDefaults(
      *  buttons. Chat wants that; a document reader navigating its own `.md`
      *  links must keep the original anchors. */
     fileReferences?: boolean
+    wikilinks?: boolean
     /** Only assistant reply surfaces may run explicit interactive-html fences. */
     interactive?: boolean
   }>(),
@@ -134,6 +135,7 @@ const props = withDefaults(
     autoPlotMath: false,
     streaming: false,
     fileReferences: true,
+    wikilinks: false,
     interactive: false,
   },
 )
@@ -580,6 +582,37 @@ function copyButtonHtml(source: string): string {
 // diagrams, Study fenced SVG, automatic math plots — is left out (mermaid and
 // svg stay plain code blocks, formulas stay plain formulas). Those appear once,
 // in the authoritative end-of-stream render.
+function renderWikiLinkNodes(root: HTMLElement): void {
+  // (在可读正文中链接到笔记或附件，代码和示例保留原样)。
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const textNodes: Text[] = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.textContent?.includes('[[') && !node.parentElement?.closest('a, code, pre, script, style, [data-no-linkify]')) {
+      textNodes.push(node as Text)
+    }
+  }
+  for (const node of textNodes) {
+    const value = node.data
+    const fragment = document.createDocumentFragment()
+    let end = 0
+    for (const match of value.matchAll(/\[\[([^\]\r\n]+)\]\]/g)) {
+      const [reference, alias] = match[1].split('|', 2)
+      const target = reference.trim()
+      if (!target) continue
+      fragment.append(value.slice(end, match.index))
+      const anchor = document.createElement('a')
+      anchor.href = `#library-note=${encodeURIComponent(target)}`
+      anchor.textContent = alias?.trim() || target
+      fragment.append(anchor)
+      end = match.index + match[0].length
+    }
+    if (end) {
+      fragment.append(value.slice(end))
+      node.replaceWith(fragment)
+    }
+  }
+}
+
 function renderSegmentHtml(source: string, heavy: boolean, progressive = false): string {
   try {
     const math = protectMath(source, heavy)
@@ -599,6 +632,7 @@ function renderSegmentHtml(source: string, heavy: boolean, progressive = false):
     const host = document.createElement('div')
     host.innerHTML = clean
     adoptRawLocalImages(host)
+    if (props.wikilinks) renderWikiLinkNodes(host)
     linkifyTextNodes(host)
     if (props.fileReferences) renderFileReferenceNodes(host, referenceActions.absolute(''))
     return host.innerHTML
@@ -1113,7 +1147,7 @@ const renderedHtml = computed(() => {
   // toggles and re-renders (part auto-collapse, process groups) re-run this
   // computed with unchanged content; re-parsing marked + sanitizing on every
   // toggle made those interactions produce ~60ms long tasks on large messages.
-  const cacheKey = `${referenceActions.absolute('')}:${uiLanguage.value}:${props.mermaid ? 'm1' : 'm0'}:${props.autoPlotMath ? 'p1' : 'p0'}:${props.fileReferences ? 'f1' : 'f0'}:${props.interactive ? 'i1' : 'i0'}:${props.content}`
+  const cacheKey = `${referenceActions.absolute('')}:${uiLanguage.value}:${props.mermaid ? 'm1' : 'm0'}:${props.autoPlotMath ? 'p1' : 'p0'}:${props.fileReferences ? 'f1' : 'f0'}:${props.interactive ? 'i1' : 'i0'}:${props.wikilinks ? 'w1' : 'w0'}:${props.content}`
   const cached = getCachedMarkdown(cacheKey)
   if (cached) {
     mermaidBlocks.length = 0
@@ -1571,6 +1605,8 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   /* user:“消息区的内容渲染要更加紧凑，比如md的自动渲染，不要刻意留白或换行”+
      (正文行高收到 1.45；块与块之间只留最小的呼吸位，不再用大段 margin 撑开)。 */
   line-height: 1.45;
+  /* (不把生成的 HTML 标签间换行显示成空行；显式换行和代码块仍由各自标签处理)。 */
+  white-space: normal;
   color: var(--theme-main-text, #eee);
   word-break: break-word;
 }

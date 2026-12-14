@@ -79,7 +79,7 @@
           <span>{{ option.label }}</span>
           <span v-if="option.value === activeMode" class="core-runtime-menu__check" aria-hidden="true">✓</span>
         </button>
-        <div v-if="modeOptions.length === 0" class="core-runtime-menu__empty">{{ t("当前模式由插件提供") }}</div>
+        <div v-if="modeOptions.length === 0" class="core-runtime-menu__empty"><SundayStatus kind="empty">{{ t("当前模式由插件提供") }}</SundayStatus></div>
       </section>
 
       <section
@@ -116,6 +116,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import { focusMenuItems } from '@/composables/focusMenuItems'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -278,14 +280,7 @@ function onMenuKeydown(event: KeyboardEvent): void {
     parameterCard.value?.querySelector<HTMLButtonElement>(`[data-runtime-section="${activeSection.value}"]`)?.focus({ preventScroll: true })
     return
   }
-  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-  const card = inSubmenu ? submenuCard.value : parameterCard.value
-  const options = [...(card?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || [])]
-  if (!options.length) return
-  event.preventDefault()
-  const current = options.indexOf(document.activeElement as HTMLButtonElement)
-  const index = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : event.key === 'ArrowDown' ? (current + 1 + options.length) % options.length : (current - 1 + options.length) % options.length
-  options[index]?.focus({ preventScroll: true })
+  focusMenuItems(event, inSubmenu ? submenuCard.value : parameterCard.value, 'button:not(:disabled)')
 }
 
 function onPointerDown(event: PointerEvent): void {

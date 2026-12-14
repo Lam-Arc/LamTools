@@ -116,7 +116,6 @@ async def run_core_cli_task(
     core_db_path = _resolve_core_db(options.core_db)
     thread_id = _resolve_thread_id(options.thread_id)
     run_dir.mkdir(parents=True, exist_ok=True)
-    work_root.mkdir(parents=True, exist_ok=True)
 
     # user:“复用现有宿主权威”+(先保留显式模型，缺省才解析运行档场景；同一结果用于后续配置加载与运行)。
     resolved_model_id = options.model_id
@@ -236,18 +235,14 @@ async def run_core_cli_task(
     # user:“完成真实接口、参数/错误、作用域、取消/清理”+(数据库取得后整个原CLI初始化进入同一清理范围，不能只保护kernel运行阶段)。
     try:
 
-        # Establish/read the Session before resolving runtime permissions.  Global
-        # runtimeControls initialize new Sessions only; an existing Session owns
-        # its persisted preference until the caller explicitly changes it.
-        _, session, _ = await core_db.project_store.ensure_session(
-            work_root,
-            thread_id,
-            title=options.message,
+        # Resolve the stored workspace in the same write transaction that
+        # checks the current live owner; continuing never changes its binding.
+        project, session, _ = await core_db.project_store.ensure_session(
+            work_root, thread_id, title=options.message, reject_live_owner=True,
         )
-        # One session has one runtime; a second process writing the same row would
-        # interleave two runs.  Refuse when another live process owns it, and let a
-        # row left behind by a crashed run be adopted (the kernel marks the takeover
-        # in state metadata on its first save).
+        work_root = Path(project.work_root)
+        # Recheck before configuring run-local plugins. This guard is not
+        # a cross-process reservation of a future kernel execution.
         live_owner = await core_db.runtime_state_store.live_owner(thread_id)
         if live_owner:
             raise RuntimeError(

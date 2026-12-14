@@ -14,6 +14,8 @@
 //!
 //! 这一层不碰网络、不碰进程：它只是把「一行」这件事定死，两端各引一份同一实现。
 
+pub mod inbox;
+
 use serde::{Deserialize, Serialize};
 
 /// 状态行的版本前缀。
@@ -22,6 +24,22 @@ use serde::{Deserialize, Serialize};
 /// 猜分隔符。以后字段大改就换成 `/2`，老宿主会因为版本不认识而报错，而不是把新字段当
 /// 旧字段用。
 pub const PREFIX: &str = "SUNDAY-P2P/1 ";
+
+// (桌面宿主与传输进程共用远桌授权目录名)。
+pub const DESKTOP_GRANTS_DIR: &str = "desktop-grants";
+
+// (宿主生成的短时邀请只用于授权一次桌面连接)。
+pub const DESKTOP_INVITES_DIR: &str = "desktop-invites";
+pub const DESKTOP_INVITE_LENGTH: usize = 32;
+
+pub fn valid_desktop_invite(token: &str) -> bool {
+    token.len() == DESKTOP_INVITE_LENGTH && token.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+pub fn live_desktop_invite(file: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(file).is_ok_and(|metadata| metadata.is_file()
+        && metadata.modified().is_ok_and(|time| time.elapsed().is_ok_and(|age| age < std::time::Duration::from_secs(600))))
+}
 
 /// 一条状态。
 ///
@@ -42,9 +60,13 @@ pub enum StatusEvent {
     Peer {
         peer: String,
         #[serde(default)]
+        link_id: u64,
+        #[serde(default)]
         name: String,
         #[serde(default)]
         trusted: bool,
+        #[serde(default)]
+        receives_ordinary_files: bool,
         /// `direct` / `relay` / `unknown`；还没判定出来是空串。
         #[serde(default)]
         path: String,
@@ -52,15 +74,23 @@ pub enum StatusEvent {
     /// 一条连接收掉了。
     PeerClosed {
         peer: String,
+        #[serde(default)]
+        link_id: u64,
         /// 空表示对端正常断开；否则是收掉它的原因。
         #[serde(default)]
         reason: String,
     },
     /// 对端在这条连接上完成了 `initialize`：业务真的可用了。
-    Session { peer: String },
+    Session {
+        peer: String,
+        #[serde(default)]
+        link_id: u64,
+    },
     /// 这条连接走的路径变了（直连打洞成功、退回中继，或者反过来）。
     Path {
         peer: String,
+        #[serde(default)]
+        link_id: u64,
         path: String,
         /// 发出这条状态时选中路径的往返延迟（毫秒）；还没选中路径时是 0。
         #[serde(default)]
@@ -105,6 +135,8 @@ pub enum StatusEvent {
     },
     /// Core 这一层的事实（宿主用它决定是否降级，不用自己去猜）。
     Core { state: String },
+    // (用现有状态通道返回桌面客户端启动结果)。
+    DesktopOpened { request: u64, error: Option<String> },
 }
 
 /// 解析一条状态行失败的原因。
@@ -129,6 +161,15 @@ impl std::fmt::Display for StatusError {
 
 impl std::error::Error for StatusError {}
 
+// Only commands sent down the trusted local desktop host's existing pipe.
+// Not accepted as P2P messages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PhoneFileCommand {
+    Send { id: String, peer: String, source: std::path::PathBuf, name: String },
+    Cancel { id: String, peer: String },
+}
+
 impl StatusEvent {
     /// 这一条该打印成的那一行（含版本前缀与换行）。
     pub fn render(&self) -> String {
@@ -149,6 +190,7 @@ impl StatusEvent {
             Self::Transfer { .. } => "transfer",
             Self::Received { .. } => "received",
             Self::Core { .. } => "core",
+            Self::DesktopOpened { .. } => "desktop_opened",
         }
     }
 }
@@ -183,6 +225,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn incident_closure_status_preserves_link_id_and_reads_legacy_messages() {
+        let close = StatusEvent::PeerClosed {
+            peer: "device".into(), link_id: 5, reason: "peer_closed_normally".into(),
+        };
+        assert_eq!(parse_line(&close.render()).unwrap().unwrap(), close);
+        let legacy = r#"SUNDAY-P2P/1 {"event":"peer_closed","peer":"device"}"#;
+        assert_eq!(parse_line(legacy).unwrap().unwrap(), StatusEvent::PeerClosed {
+            peer: "device".into(), link_id: 0, reason: String::new(),
+        });
+    }
+
+    #[test]
     fn relay_stability_preserves_startup_error_in_status_channel() {
         let event = StatusEvent::StartupFailed { message: "自定义中继地址无效".into() };
         assert_eq!(parse_line(&event.render()).unwrap().unwrap(), event);
@@ -201,19 +255,24 @@ mod tests {
             },
             StatusEvent::Peer {
                 peer: "node-id".to_owned(),
+                link_id: 5,
                 name: "我的电脑".to_owned(),
                 trusted: true,
+                receives_ordinary_files: true,
                 path: "direct".to_owned(),
             },
             StatusEvent::PeerClosed {
                 peer: "node-id".to_owned(),
+                link_id: 5,
                 reason: "device_revoked".to_owned(),
             },
             StatusEvent::Session {
                 peer: "node-id".to_owned(),
+                link_id: 5,
             },
             StatusEvent::Path {
                 peer: "node-id".to_owned(),
+                link_id: 5,
                 path: "relay".to_owned(),
                 rtt_ms: 42,
             },

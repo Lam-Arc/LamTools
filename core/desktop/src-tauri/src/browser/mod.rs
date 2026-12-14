@@ -110,6 +110,8 @@ pub struct BrowserRuntime {
     /// 切换标签时靠它把同组的其它网页收起；浮窗/不同分屏各是一组，互不影响)。
     pub groups: HashMap<String, String>,
     pub fullscreen: Option<String>,
+    #[cfg(windows)]
+    window_was_fullscreen: bool,
     /// user:“权限默认全部拒绝”+(站点授权只由 Rust 记，前端只能发起「允许本次/允许该站点」)。
     pub permissions: security::PermissionStore,
     /// 等用户确认的权限请求：持有 deferral 才能在确认后放行。
@@ -147,6 +149,8 @@ impl BrowserRuntime {
             bounds: HashMap::new(),
             groups: HashMap::new(),
             fullscreen: None,
+            #[cfg(windows)]
+            window_was_fullscreen: false,
             // user:“授权表落盘”+(启动时从 `<lam_home>/core/config/browser-permissions.json` 读回)。
             permissions: security::PermissionStore::load(),
             pending_permissions: HashMap::new(),
@@ -553,6 +557,7 @@ pub fn browser_close(app: AppHandle, webview: tauri::Webview, tab: String) -> Re
     url_policy::require_main(&webview)?;
     #[cfg(windows)]
     {
+        let _ = apply_fullscreen(&app, &tab, false);
         let _ = compositor::close_tab(&app, &tab);
     }
     #[cfg(not(windows))]
@@ -1063,9 +1068,57 @@ pub fn browser_fullscreen(
 ) -> Result<(), BrowserError> {
     url_policy::require_main(&webview)?;
     with_runtime(|rt| rt.tabs.get(&tab).map(|_| ()))?;
+    #[cfg(windows)]
+    if !on {
+        return exit_player_fullscreen(&app, &tab);
+    }
     apply_fullscreen(&app, &tab, on)
 }
 
+#[cfg(windows)]
+fn exit_player_fullscreen(app: &AppHandle, tab: &str) -> Result<(), BrowserError> {
+    let is_owner = with_runtime(|rt| Ok(rt.fullscreen.as_deref() == Some(tab)))?;
+    if is_owner {
+        compositor::eval(app, tab, "if (document.fullscreenElement) document.exitFullscreen()")?;
+    }
+    Ok(())
+}
+
+//
+// (Windows 网页由合成层承载。窗口切换全屏，原标签继续使用同一个网页和输入宿主)。
+#[cfg(windows)]
+pub fn apply_fullscreen(app: &AppHandle, tab: &str, on: bool) -> Result<(), BrowserError> {
+    let previous = with_runtime(|rt| {
+        let valid = if on {
+            rt.tabs.get(tab).is_ok() && rt.fullscreen.is_none()
+        } else {
+            rt.fullscreen.as_deref() == Some(tab)
+        };
+        Ok(valid.then_some(rt.window_was_fullscreen))
+    })?;
+    let Some(previous) = previous else {
+        return Ok(());
+    };
+
+    let window = app.get_webview_window("main")
+        .ok_or_else(|| BrowserError::internal("找不到浏览器主窗口"))?;
+    let current = window.is_fullscreen()
+        .map_err(|error| BrowserError::internal(format!("读取窗口全屏状态失败：{error}")))?;
+    let target = on || previous;
+    if target != current {
+        window.set_fullscreen(target)
+            .map_err(|error| BrowserError::internal(format!("切换播放器全屏失败：{error}")))?;
+    }
+    with_runtime(|rt| {
+        rt.fullscreen = on.then(|| tab.to_owned());
+        rt.window_was_fullscreen = on && current;
+        Ok(())
+    })?;
+    emit_fullscreen(app, FullscreenPayload { tab: tab.to_owned(), fullscreen: on });
+    Ok(())
+}
+
+#[cfg(not(windows))]
 /// 进入/退出网页全屏。进入时把该 webview 撑满窗口，退出时还原上次 bounds。
 pub fn apply_fullscreen(app: &AppHandle, tab: &str, on: bool) -> Result<(), BrowserError> {
     let view = view_for(app, tab)?;

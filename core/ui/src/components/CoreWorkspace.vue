@@ -286,15 +286,8 @@ const liveComposedFloatHoles = computed(() => workspaceFloatCutouts(controller.f
  */
 function onCloseTab(entry: (typeof areas.value)[number], surfaceId: string) {
   const tab = entry.tabs.find(item => item.id === surfaceId)
-  if (!tab) return
-  const isLastMainBrowser = entry.area.role === 'main'
-    && tab.kind === 'browser'
-    && entry.tabs.filter(item => item.kind === 'browser').length <= 1
-  // user:“分屏最后一个标签关掉后为什么分屏不消失”+
-  // (主区浏览器关闭最后一个网页标签时保留空白新标签；辅助分屏关闭最后一个标签时直接由引擎收拢销毁该分屏)。
-  controller.closeTab(entry.area.id, tab, () => {
-    if (isLastMainBrowser) controller.add('browser', '', '新标签', entry.area.id)
-  })
+  // (标签条与其他关闭入口共用工作区的首页回退)。
+  if (tab) controller.closeTab(entry.area.id, tab)
 }
 
 function emitShellStyle() {
@@ -686,6 +679,7 @@ watch(
       :rect="entry.geometry?.rect ?? { x: 0, y: 0, width: 0, height: 0 }"
       :content-rect="entry.geometry?.contentRect ?? { x: 0, y: 0, width: 0, height: 0 }"
       :tabs="entry.tabs"
+      :browser-workspace="entry.area.role === 'main' && controller.state.layout === 'browser'"
       :active-id="entry.area.active"
       :compact="controller.model.value.prefs.compact"
       :tabbar="entry.geometry?.chrome.tabbar ?? 'full'"

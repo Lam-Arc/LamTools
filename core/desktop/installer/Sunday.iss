@@ -11,6 +11,9 @@
 #ifndef OutputDir
   #error OutputDir must be supplied by build-installer.ps1
 #endif
+#ifndef BackendExecutable
+  #error BackendExecutable must be the verified backend copy supplied by build-installer.ps1
+#endif
 #ifndef AppIcon
   #error AppIcon must be supplied by build-installer.ps1
 #endif
@@ -132,6 +135,9 @@ chinesesimp.UninstalledAll=%1 已成功卸载。
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加选项："; Flags: unchecked
+#ifdef LibreOfficeMsi
+Name: "office"; Description: "安装 LibreOffice 以预览和编辑 Office 文档"; GroupDescription: "附加选项："; Flags: unchecked; Check: NeedsLibreOffice
+#endif
 
 [InstallDelete]
 ; Replace implementation files while deliberately preserving .lam and
@@ -142,6 +148,9 @@ Type: files; Name: "{app}\lamcore.exe"
 Type: filesandordirs; Name: "{app}\lamcore-backend"
 Type: filesandordirs; Name: "{app}\LamCore"
 Type: filesandordirs; Name: "{app}\sunday-backend"
+; Retire the obsolete one-shot maintenance entry on upgrade. No user data paths.
+Type: files; Name: "{app}\cleanup-constant-db.ps1"
+Type: files; Name: "{app}\cleanup_constant_db.py"
 ; 旧版 LamCore/LamTools Core 的快捷方式不再由旧卸载器清理，这里一并移除。
 Type: filesandordirs; Name: "{userprograms}\LamTools Core"
 Type: filesandordirs; Name: "{userprograms}\LamCore"
@@ -161,22 +170,28 @@ Source: "sunday-release-files.ps1"; Flags: dontcopy
 ; 安装时只做加载，不在用户机器上调用 csc。
 Source: "{#RestartManagerDll}"; Flags: dontcopy
 Source: "{#SourceDir}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; user:“sunday-p2p.exe 纳入正式构建与安装”+(远程连接跑在它里面；缺了它，装好的用户点
 ; 「生成配对二维码」只会得到一句“找不到传输程序”。)
 Source: "{#SourceDir}\sunday-p2p.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}\sunday-backend\*"; DestDir: "{app}\sunday-backend"; Flags: ignoreversion recursesubdirs createallsubdirs
-; user:“在这一次的 setup 里头再打一个清理脚本”+(随安装包分发；安装后位于应用
-; 目录，默认清理本目录 .lam\core.db，停进程后剥历史内联图片并压缩同步日志)。
-Source: "{#SourceDir}\cleanup-constant-db.ps1"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}\cleanup_constant_db.py"; DestDir: "{app}"; Flags: ignoreversion
+
+Source: "{#SourceDir}\sunday-backend\*"; DestDir: "{app}\sunday-backend"; Excludes: "SundayCore.exe,LamCore.exe,sunday-core.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BackendExecutable}"; DestDir: "{app}\sunday-backend"; DestName: "sunday-core.exe"; Flags: ignoreversion
 Source: "{#WebView2Bootstrapper}"; DestDir: "{tmp}"; DestName: "MicrosoftEdgeWebView2Setup.exe"; Flags: deleteafterinstall; Check: NeedsWebView2
+#ifdef LibreOfficeMsi
+Source: "{#LibreOfficeMsi}"; DestDir: "{tmp}"; DestName: "Sunday-LibreOffice.msi"; Flags: deleteafterinstall nocompression; Tasks: office; Check: NeedsLibreOffice
+Source: "{#LibreOfficeNotice}"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 
 [Icons]
-Name: "{group}\Sunday"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
-Name: "{autodesktop}\Sunday"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Sunday"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; IconIndex: 0; WorkingDir: "{app}"
+Name: "{autodesktop}\Sunday"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; IconIndex: 0; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebView2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "正在安装 Microsoft Edge WebView2 Runtime..."; Flags: runhidden waituntilterminated; Check: NeedsWebView2
+#ifdef LibreOfficeMsi
+Filename: "{sys}\msiexec.exe"; Parameters: "/i ""{tmp}\Sunday-LibreOffice.msi"" /passive /norestart REGISTER_NO_MSO_TYPES=1"; StatusMsg: "正在安装 LibreOffice…"; Flags: shellexec waituntilterminated; Verb: "runas"; Tasks: office; Check: NeedsLibreOffice
+#endif
 Filename: "{app}\{#AppExeName}"; Description: "启动 Sunday"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [Code]
@@ -206,6 +221,15 @@ var
   ReleaseBlockedSharing: Integer;
   ReleaseBlockedPermission: Integer;
   ReleaseAttributeFixed: Integer;
+
+// (已有 LibreOffice 时复用，缺少时安装包提供可选离线安装)。
+#ifdef LibreOfficeMsi
+function NeedsLibreOffice(): Boolean;
+begin
+  Result := not FileExists(ExpandConstant('{commonpf64}\LibreOffice\program\soffice.com')) and
+    not FileExists(ExpandConstant('{commonpf32}\LibreOffice\program\soffice.com'));
+end;
+#endif
 
 function StripOuterQuotes(Value: String): String;
 begin

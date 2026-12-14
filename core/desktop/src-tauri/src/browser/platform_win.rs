@@ -127,7 +127,7 @@ mod imp {
     use windows::core::{BOOL, HSTRING, PWSTR};
     use windows::core::Interface;
     use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_ESCAPE};
     use windows::Win32::UI::Shell::SHCreateMemStream;
 
     use crate::browser::favicon;
@@ -568,6 +568,16 @@ mod imp {
             }
         }
         let key_down = kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+        // (网页持有键盘焦点时，Esc 也能退出播放器全屏)。
+        if key_down && key == u32::from(VK_ESCAPE.0) {
+            let is_fullscreen = super::super::with_runtime(|rt| Ok(rt.fullscreen.as_deref() == Some(tab)))
+                .unwrap_or(false);
+            if is_fullscreen {
+                let _ = unsafe { args.SetHandled(true) };
+                let _ = super::super::exit_player_fullscreen(app, tab);
+                return;
+            }
+        }
         let Some(shortcut) = shortcut::resolve(key, ctrl_down(), key_down) else { return };
         // user:“回调在 UI 线程，不能阻塞”+(先同步 SetHandled(true)，真正的动作丢到异步任务里)。
         // SAFETY: SetHandled 只写事件参数。

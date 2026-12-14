@@ -93,6 +93,7 @@ import { ArrowUp } from 'lucide-vue-next'
 import type { LamToolsTransport, TransportHttpResponse } from '@/transport/index.ts'
 import { useOutsidePointerDismiss } from '@/composables/useOutsidePointerDismiss.ts'
 import { trapDialogTab } from '@/composables/trapDialogTab.ts'
+import { parentFileLocation } from '@/helpers/fileLocation'
 
 const FbTreeItem = defineAsyncComponent(() => import('@/components/FbTreeItem.vue'))
 
@@ -198,16 +199,6 @@ useOutsidePointerDismiss({
   onDismiss: cancel,
 })
 
-function getParentPath(path: string): string {
-  const trimmed = path.replace(/[\\/]+$/, '')
-  const parts = trimmed.split(/[/\\]/)
-  if (parts.length <= 1) return ''
-  parts.pop()
-  // On Windows, C:\ stays as-is; on Unix, / or empty
-  if (parts.length === 1 && parts[0].length === 2 && parts[0][1] === ':') return parts[0] + '\\'
-  return parts.join(parts[0] === '' ? '/' : '\\')
-}
-
 async function loadEntries() {
   loading.value = true
   error.value = ''
@@ -242,7 +233,9 @@ function onNavigate(path: string) {
 }
 
 function goUp() {
-  treePath.value = getParentPath(treePath.value)
+  // (向上导航保留磁盘和共享根目录的分隔符)。
+  treePath.value = parentFileLocation(treePath.value)
+  selectedPath.value = ''
   loadEntries()
 }
 
@@ -459,9 +452,10 @@ function confirm() {
 }
 
 .fb-btn-select {
-  border: 1px solid var(--blue);
-  background: var(--blue);
-  color: var(--theme-main-solid, #111111);
+  /* (文件夹选择器确认按钮使用中性控制配色)。 */
+  border: 1px solid var(--library-selection-edge);
+  background: var(--library-selection-fill);
+  color: var(--theme-main-text);
 }
 
 .fb-btn-select:hover:not(:disabled) {

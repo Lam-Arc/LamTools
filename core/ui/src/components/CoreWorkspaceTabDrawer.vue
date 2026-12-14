@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * user:“agent 界面下分屏键替换后标签抽屉 / 无需搜索，标签页抽屉需要你自行设计实现 / 替换掉右上角的分屏键”+
  * (替换右上角原分屏键为统一工作区标签页抽屉：汇总分屏区标签、浮层与已收起窗口，支持一键切换、浮起/固定/恢复/关闭与新建网页)。
@@ -282,7 +283,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-else class="ws2-tab-drawer__empty">
-        <span>{{ t('暂无已打开的标签页') }}</span>
+        <span><SundayStatus kind="empty">{{ t('暂无已打开的标签页') }}</SundayStatus></span>
       </div>
 
       <div v-if="splitPaneCount > 0" class="ws2-tab-drawer__foot">

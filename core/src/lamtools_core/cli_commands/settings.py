@@ -106,52 +106,56 @@ async def cmd_models_show(args: argparse.Namespace) -> int:
 
 
 async def cmd_models_set(args: argparse.Namespace) -> int:
-
+    import math
     from .config import _get_model_store
+
     store = _get_model_store()
-    model = store.get_sync(args.model_id, work_root=args.work_root or None)
-    if model is None:
-        print(f"[models] not found: {args.model_id}", file=sys.stderr)
+    root = args.work_root or None
+    try:
+        field, value = args.field, args.value
+        if field == "is_default":
+            choices = {"1": True, "true": True, "yes": True, "0": False, "false": False, "no": False}
+            normalized = value.strip().lower()
+            if normalized not in choices:
+                raise ValueError("is_default must be true or false")
+            path = store.set_default(args.model_id, scope=args.scope, work_root=root, selected=choices[normalized])
+        else:
+            model, scope = store.record_for_edit(args.model_id, scope=args.scope, work_root=root)
+            if field == "capability":
+                if value not in ("text", "multimodal", ""):
+                    raise ValueError("capability must be text, multimodal, or empty")
+                replacement = value
+            elif field == "adapter_profile_id":
+                replacement = value
+            elif field in ("context_window", "max_output_tokens"):
+                replacement = int(value)
+                if replacement < 0 or (field == "max_output_tokens" and replacement == 0):
+                    raise ValueError(f"{field} is outside its valid range")
+            elif field == "temperature":
+                replacement = float(value)
+                if not math.isfinite(replacement):
+                    raise ValueError("temperature must be finite")
+            else:
+                raise ValueError(f"unsupported field: {field}")
+            path = store.write(
+                replace(model, **{field: replacement}), scope=scope, work_root=root, original=model,
+            )
+    except (OSError, ValueError) as exc:
+        print(f"[models] {exc}", file=sys.stderr)
         return 1
-    field = args.field
-    value = args.value
-    if field == "capability":
-        if value not in ("text", "multimodal", ""):
-            print(f"[models] capability must be 'text', 'multimodal', or ''", file=sys.stderr)
-            return 1
-        model = replace(model, capability=value)
-    elif field == "is_default":
-        model = replace(model, is_default=value.lower() in ("1", "true", "yes"))
-    elif field == "adapter_profile_id":
-        model = replace(model, adapter_profile_id=value)
-    elif field == "context_window":
-        model = replace(model, context_window=int(value))
-    elif field == "max_output_tokens":
-        model = replace(model, max_output_tokens=int(value))
-    elif field == "temperature":
-        model = replace(model, temperature=float(value))
-    else:
-        print(f"[models] unsupported field: {field}", file=sys.stderr)
-        return 1
-    path = store.write(model, scope=args.scope, work_root=args.work_root or None)
-    print(f"[models] set {field}={value} for {model.model_id} -> {path}")
+    print(f"[models] set {field}={value} for {args.model_id} -> {path}")
     return 0
 
 
 async def cmd_models_default(args: argparse.Namespace) -> int:
-
     from .config import _get_model_store
-    store = _get_model_store()
-    model = store.get_sync(args.model_id, work_root=args.work_root or None)
-    if model is None:
-        print(f"[models] not found: {args.model_id}", file=sys.stderr)
+
+    try:
+        path = _get_model_store().set_default(args.model_id, scope=args.scope, work_root=args.work_root or None)
+    except (OSError, ValueError) as exc:
+        print(f"[models] {exc}", file=sys.stderr)
         return 1
-    # Clear other defaults first.
-    for existing in store.list_sync(work_root=args.work_root or None):
-        if existing.id != model.id and existing.is_default:
-            store.write(replace(existing, is_default=False), scope=args.scope, work_root=args.work_root or None)
-    path = store.write(replace(model, is_default=True), scope=args.scope, work_root=args.work_root or None)
-    print(f"[models] default set to {model.model_id} -> {path}")
+    print(f"[models] default set to {args.model_id} -> {path}")
     return 0
 
 

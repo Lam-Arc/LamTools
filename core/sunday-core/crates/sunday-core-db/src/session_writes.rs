@@ -262,23 +262,45 @@ fn canonicalize_project_metadata(
 fn merge_runtime_preferences(
     existing: &Map<String, Value>,
     requested: &Map<String, Value>,
-) -> Map<String, Value> {
-    if requested.contains_key("runtime_preferences") {
-        return requested.clone();
+) -> Result<Map<String, Value>, DbError> {
+    let mut out = existing.clone();
+    out.extend(requested.clone());
+    let previous = existing.get("runtime_preferences").and_then(Value::as_object);
+    let request = requested.get("runtime_preferences").and_then(Value::as_object);
+    let base_tier = previous
+        .and_then(|prefs| prefs.get("base_tier"))
+        .and_then(Value::as_str)
+        .filter(|value| matches!(*value, "read_only" | "limited_edit" | "full_edit"))
+        .unwrap_or("full_edit");
+    let base_outside = previous
+        .and_then(|prefs| prefs.get("base_allow_access_outside_workdir"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let mut preset = previous
+        .and_then(|prefs| prefs.get("permission_preset"))
+        .and_then(Value::as_str)
+        .filter(|value| matches!(*value, "ask" | "auto" | "full_access"))
+        .unwrap_or("ask")
+        .to_string();
+    if let Some(value) = request.and_then(|prefs| prefs.get("permission_preset")) {
+        if value.is_null() {
+            preset = "ask".into();
+        } else {
+            preset = value.as_str().unwrap_or("").trim().to_ascii_lowercase();
+            if !matches!(preset.as_str(), "ask" | "auto" | "full_access") {
+                return Err(DbError::Invalid("invalid session permission preset".into()));
+            }
+        }
     }
-    let mut out = requested.clone();
-    if let Some(rp) = existing.get("runtime_preferences") {
-        out.insert("runtime_preferences".into(), rp.clone());
-    } else {
-        out.insert(
-            "runtime_preferences".into(),
-            json!({
-                "allow_access_outside_workdir": false,
-                "permission_preset": "ask",
-            }),
-        );
-    }
-    out
+    out.insert(
+        "runtime_preferences".into(),
+        json!({
+            "base_tier": base_tier,
+            "base_allow_access_outside_workdir": base_outside,
+            "permission_preset": preset,
+        }),
+    );
+    Ok(out)
 }
 
 pub fn session_update(engine: &DbEngine, req: &Value) -> Result<Value, DbError> {
@@ -344,7 +366,7 @@ pub fn session_update(engine: &DbEngine, req: &Value) -> Result<Value, DbError> 
         }
         let existing_meta = existing_meta_val.as_object().cloned().unwrap_or_default();
         let mut merged_meta = canonicalize_project_metadata(&existing_meta, &req_metadata)?;
-        merged_meta = merge_runtime_preferences(&existing_meta, &merged_meta);
+        merged_meta = merge_runtime_preferences(&existing_meta, &merged_meta)?;
         let merged_meta_val = Value::Object(merged_meta);
         let new_rev = current_rev + 1;
 
@@ -496,7 +518,7 @@ pub fn session_patch(engine: &DbEngine, req: &Value) -> Result<Value, DbError> {
         let cur_meta = cur_meta_val.as_object().cloned().unwrap_or_default();
         let new_meta = if let Some(ref req_m) = req_metadata_opt {
             let mut m = canonicalize_project_metadata(&cur_meta, req_m)?;
-            m = merge_runtime_preferences(&cur_meta, &m);
+            m = merge_runtime_preferences(&cur_meta, &m)?;
             m
         } else {
             cur_meta
@@ -747,23 +769,18 @@ pub fn session_delete(engine: &DbEngine, req: &Value) -> Result<Value, DbError> 
         }
 
         let mut att_ids_to_del: Vec<String> = Vec::new();
-        let mut unlink_paths: Vec<String> = Vec::new();
         for chunk in owned_ids.chunks(400) {
             let placeholders = vec!["?"; chunk.len()].join(",");
             let sql = format!(
-                "SELECT id, storage_path FROM core_attachments WHERE session_id IN ({placeholders})"
+                "SELECT id FROM core_attachments WHERE session_id IN ({placeholders})"
             );
             let mut stmt = conn.prepare(&sql)?;
             let p: Vec<&dyn rusqlite::ToSql> = chunk.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
             let mut rows = stmt.query(p.as_slice())?;
             while let Some(r) = rows.next()? {
                 let aid: String = r.get(0)?;
-                let spath: String = r.get(1)?;
                 if !referenced_att_ids.contains(&aid) {
                     att_ids_to_del.push(aid);
-                    if !spath.is_empty() {
-                        unlink_paths.push(spath);
-                    }
                 }
             }
         }
@@ -814,10 +831,10 @@ pub fn session_delete(engine: &DbEngine, req: &Value) -> Result<Value, DbError> 
         delete_where_in(conn, "core_arrange_occurrences", "job_id", &arrange_job_ids)?;
         delete_where_in(conn, "core_arrange_jobs", "thread_id", &owned_ids)?;
 
-        Ok(Some((owned_ids, unlink_paths, cid)))
+        Ok(Some((owned_ids, cid)))
     })?;
 
-    let Some((owned_ids, unlink_paths, cid)) = out else {
+    let Some((owned_ids, cid)) = out else {
         return Ok(json!({ "deleted": false, "unlink_paths": [], "change_ids": [] }));
     };
 
@@ -832,7 +849,8 @@ pub fn session_delete(engine: &DbEngine, req: &Value) -> Result<Value, DbError> 
     Ok(json!({
         "deleted": true,
         "owned_ids": owned_ids,
-        "unlink_paths": unlink_paths,
+        // Kept empty for callers from before the logical-only delete contract.
+        "unlink_paths": [],
         "change_ids": change_ids,
     }))
 }

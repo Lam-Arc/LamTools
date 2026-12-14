@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from lamtools_core.tool.optional_arguments import optional_string
+
 QUESTION_TYPES = ("single", "multiple", "text")
 MAX_QUESTIONS = 10
 MAX_TITLE = 4000
@@ -134,6 +136,18 @@ def _question(raw: dict[str, Any], index: int) -> dict[str, Any]:
         # user:“选项不存在时自动退化为纯文本交互”+(没有可选项就不能展示选择控件。)
         raw_type = "text"
     required = raw.get("required", True)
+    # A strict tool schema advertises every property, so "not supplied" arrives
+    # as JSON null — or as the literal word "null" a model writes instead of
+    # omitting the key. Both mean "use the default", not "false". A quoted
+    # "true"/"false" is the same JSON mistake in string form and is accepted.
+    if required is None:
+        required = True
+    elif isinstance(required, str):
+        lowered = required.strip().lower()
+        if lowered in {"true", "false"}:
+            required = lowered == "true"
+        elif not optional_string(required):
+            required = True
     if not isinstance(required, bool):
         raise ValueError(f"questions[{index}].required must be a boolean")
     return {

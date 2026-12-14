@@ -60,6 +60,30 @@ class RuntimeState:
         return d
 
 
+def bind_original_turn_task(
+    state: RuntimeState, turn_id: str, user_message: str | None, *, continuing: bool,
+) -> None:
+    """Bind one original request to a logical turn, not to the conversation."""
+    metadata = state.metadata
+    if continuing and metadata.get("original_user_turn_id") == turn_id:
+        return
+    metadata.pop("original_user_message", None)
+    metadata["original_user_turn_id"] = turn_id
+    if not continuing and isinstance(user_message, str) and user_message:
+        metadata["original_user_message"] = user_message
+
+
+def original_turn_task(state: RuntimeState | None) -> str:
+    if state is None:
+        return ""
+    metadata = state.metadata or {}
+    turn_id = metadata.get("turn_id")
+    if not turn_id or metadata.get("original_user_turn_id") != turn_id:
+        # Old unbound checkpoints could contain the very first session task.
+        return ""
+    return str(metadata.get("original_user_message") or "")
+
+
 @dataclass
 class RuntimeToolStep:
     call: ToolCall
@@ -101,6 +125,10 @@ class RuntimeTurnInput:
     # The callable returns ``(generation, patch)`` or ``None`` when nothing
     # newer than the caller's applied generation exists.
     settings_source: Callable[[int], tuple[int, dict[str, Any]] | None] | None = field(
+        default=None, repr=False, compare=False
+    )
+    # (仅在当前运行收到引导时解析；发布事件和持久存储不放像素。)
+    guidance_attachments: Callable[[str, list[str]], Awaitable[list[dict[str, Any]] | None]] | None = field(
         default=None, repr=False, compare=False
     )
 
@@ -250,6 +278,12 @@ class InMemoryRuntimeStateStore:
 
     async def replace_history(self, session_id: str, messages: list[dict[str, Any]]) -> None:
         self._history[session_id] = [deepcopy(msg) for msg in messages]
+
+    async def save_approval_checkpoint(
+        self, state: RuntimeState, messages: list[dict[str, Any]],
+    ) -> None:
+        await self.append_history(state.session_id, messages)
+        self._states[state.session_id] = state
 
     async def save_compaction(self, state: RuntimeState, messages: list[dict[str, Any]]) -> None:
         # user:“去重构吧”+(内存存储与 SQLite 使用相同的摘要和基线提交边界)。

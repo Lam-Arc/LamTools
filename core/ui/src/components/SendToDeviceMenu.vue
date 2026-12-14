@@ -6,7 +6,7 @@
     </header>
     <p class="send-menu__file" :title="props.path">{{ displayName }}</p>
 
-    <p v-if="error" class="send-menu__error" role="alert">{{ error }}</p>
+    <p v-if="error" class="send-menu__error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
     <p v-else-if="loading" class="send-menu__note">{{ t('正在读取设备…') }}</p>
 
     <ul v-else-if="rows.length" class="send-menu__list">
@@ -33,6 +33,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, ref } from 'vue'
@@ -114,7 +115,7 @@ async function load(): Promise<void> {
     paired.value = (props.previewServices?.devices ?? readDevices)()
     const trusted = (await invoke('p2p_devices')) as { devices?: Array<{ id?: unknown; name?: unknown }> } | null
     const status = (await invoke('p2p_status')) as
-      | { devices?: Array<{ id?: unknown; name?: unknown; path?: unknown }> }
+      | { devices?: Array<{ id?: unknown; name?: unknown; path?: unknown; receivesOrdinaryFiles?: unknown }> }
       | null
     const targets = mergeTransferTargets(
       Array.isArray(trusted?.devices) ? trusted.devices : [],
@@ -147,7 +148,10 @@ async function send(target: TransferTarget): Promise<void> {
   sending.value = target.id
   error.value = ''
   try {
-    const sent = await sendFileToDevice(invoke, { path: props.path, name: displayName.value, ticket: row.ticket })
+    const sent = await sendFileToDevice(invoke, {
+      path: props.path, name: displayName.value, ticket: row.ticket,
+      expectedPeer: target.receivesOrdinaryFiles ? target.id : undefined,
+    })
     const recordSource = props.previewServices?.sent ?? trackSendSource
     recordSource(sent.transferId, props.path)
     emit('sent', { transferId: sent.transferId, deviceId: target.id, path: props.path, name: displayName.value })

@@ -9,6 +9,7 @@
         :key="frameKey"
         ref="mediaEl"
         class="preview-media__video"
+        :crossorigin="crossOrigin"
         :src="src"
         controls
         playsinline
@@ -18,10 +19,10 @@
         @error="onError"
       />
       <div v-if="!ready && !failure" class="preview-media__status" role="status">
-        <span class="preview-media__spinner" aria-hidden="true" />
-        <span>正在载入视频…</span>
+        <SundayStatus kind="loading">正在载入视频…</SundayStatus>
       </div>
       <p v-if="failure" class="preview-media__error" role="alert">
+        <SundayStatusMark kind="error" :size="20" />
         <span>{{ failure }}</span>
         <button type="button" @click="reload">重试</button>
       </p>
@@ -34,6 +35,7 @@
           :key="frameKey"
           ref="mediaEl"
           class="preview-media__audio"
+          :crossorigin="crossOrigin"
           :src="src"
           controls
           preload="metadata"
@@ -42,6 +44,7 @@
           @error="onError"
         />
         <p v-if="failure" class="preview-media__error" role="alert">
+          <SundayStatusMark kind="error" :size="20" />
           <span>{{ failure }}</span>
           <button type="button" @click="reload">重试</button>
         </p>
@@ -51,6 +54,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 /**
  * 灯箱里的音视频播放器（原生 `<video>` / `<audio>`）。
  *
@@ -61,6 +66,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 const props = withDefaults(defineProps<{
   src: string
+  // (Library 播放器允许通过原生 Range 请求从本机后台播放)。
+  crossOrigin?: 'anonymous'
   mime: string
   title?: string
   /** 多久还没拿到元数据算失败；测试里可以调小。 */
@@ -198,19 +205,6 @@ defineExpose({ reload })
   pointer-events: none;
 }
 
-.preview-media__spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
-  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
-  border-radius: 50%;
-  animation: preview-media-spin 900ms linear infinite;
-}
-
-@keyframes preview-media-spin {
-  to { transform: rotate(360deg); }
-}
-
 .preview-media__error {
   position: absolute;
   left: 50%;
@@ -242,7 +236,4 @@ defineExpose({ reload })
   cursor: pointer;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .preview-media__spinner { animation-duration: 0ms; }
-}
 </style>

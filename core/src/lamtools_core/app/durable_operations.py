@@ -351,7 +351,7 @@ def register_durable_operations(
                 session_strategy=session_strategy,
                 model_id=model_id,
             )
-        except (LookupError, TypeError, ValueError) as exc:
+        except (LookupError, RuntimeError, TypeError, ValueError) as exc:
             return _error(request, exc)
         return OperationResult(name=request.name, payload={"job": job_payload(job)})
 

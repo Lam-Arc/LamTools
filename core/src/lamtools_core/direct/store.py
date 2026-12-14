@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from lamtools_core.runtime.single_instance import SchedulerLease
+
 _CALL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
@@ -179,27 +181,43 @@ class DirectCallStore:
         path.unlink()
         return True
 
+    def claim(self, call_id: str, *, new: bool = False) -> SchedulerLease | None:
+        try:
+            record_path = self._path(call_id)
+        except ValueError:
+            return None
+        path = self.root / ".leases" / f"{record_path.stem}.lock"
+        if not new and not path.is_file():
+            # Previous versions didn't register a writer: an incomplete old
+            # record could still be running in an older process.
+            return None
+        lease = SchedulerLease(path)
+        return lease if lease.acquire() else None
+
     def recover(self) -> int:
-        """把上次进程留下的未完成记录标成中断，避免界面永远转圈。"""
+        """Only the host startup recovers unfinished records no writer owns."""
         count = 0
-        if not self.root.is_dir():
-            return 0
-        # 逐文件扫全量：走 list 的 limit 会把更早的 queued/running 记录漏在外面，
-        # 界面就永远停在运行中。
         for path in self.root.glob("*.json"):
+            call_id = path.stem
+            record = self.get(call_id)
+            if record is None or record.finished:
+                continue
+            lease = self.claim(call_id)
+            if lease is None:
+                continue
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if not isinstance(data, dict):
-                continue
-            record = DirectCallRecord.from_dict(data)
-            if record.status in ("queued", "running"):
+                # Re-read after acquiring the old writer's lease, which may
+                # have finished or removed the record while we were scanning.
+                record = self.get(call_id)
+                if record is None or record.finished:
+                    continue
                 record.status = "failed"
                 record.error = "应用重启，任务已中断"
                 record.finished_at = _now()
                 self.save(record)
                 count += 1
+            finally:
+                lease.release()
         return count
 
 

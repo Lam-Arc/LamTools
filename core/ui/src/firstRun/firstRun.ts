@@ -13,6 +13,11 @@ export const FIRST_RUN_STORAGE_KEY = 'lamtools.core.first-run.v1'
 
 export type FirstRunStage = 'provider' | 'workspace' | 'message' | 'done'
 
+// (项目和当前会话须来自同一个工作目录。)
+export function hasFirstRunProjectSession(projects: ReadonlyArray<{ workRoot: string }>, sessionRoot: unknown): boolean {
+  return typeof sessionRoot === 'string' && projects.some(project => project.workRoot === sessionRoot)
+}
+
 export interface FirstRunState {
   hasProvider: boolean
   hasProject: boolean
@@ -46,6 +51,8 @@ export function firstRunProgress(state: FirstRunState): FirstRunProgress {
 
 export interface FirstRunMemory {
   version: 1
+  started?: boolean
+  setupCompleted?: boolean
   /** 三步都走完。 */
   completed: boolean
   /** 用户手动收起：不再打扰，但也不算走完。 */
@@ -81,8 +88,10 @@ export function readFirstRunMemory(storage: FirstRunStorage | null = storageOrNu
     if (!value || typeof value !== 'object') return { ...DEFAULT_MEMORY }
     return {
       version: 1,
+      started: value.started === true,
       completed: value.completed === true,
       dismissed: value.dismissed === true,
+      setupCompleted: value.setupCompleted === true,
       updatedAt: Number(value.updatedAt) || 0,
     }
   } catch {
@@ -115,11 +124,17 @@ export function isFirstRunClosed(memory: FirstRunMemory): boolean {
   return memory.completed || memory.dismissed
 }
 
-/**
- * 老用户不打扰：本次启动前就已经有会话，说明他们早就过了这一关。
- * 新装用户第一次进来时还没有会话，清单才会出现。
- */
-export function shouldStartFirstRun(hasExistingSessions: boolean): boolean {
-  if (hasExistingSessions) return false
-  return !isFirstRunClosed(readFirstRunMemory())
+/** 已有会话时，只继续本机已经开始但尚未完成的引导。 */
+export function shouldStartFirstRun(hasExistingSessions: boolean, memory = readFirstRunMemory()): boolean {
+  return (!hasExistingSessions || memory.started === true) && !isFirstRunClosed(memory)
+}
+
+// (等启动数据读完再判断；继续上次未完成的引导，已有会话的老用户直接进入工作台。)
+export function firstRunVisibleAfterStartup(
+  startup: { projects: boolean; sessions: boolean; models: boolean },
+  hasExistingSessions: boolean,
+  memory: FirstRunMemory,
+): boolean {
+  return startup.projects && startup.sessions && startup.models
+    && shouldStartFirstRun(hasExistingSessions, memory)
 }

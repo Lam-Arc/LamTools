@@ -90,12 +90,15 @@
         <div v-if="cacheTrend.some(point => point.rate < 0)" class="core-resource-cache-note">{{ t("灰线：未上报缓存") }}</div>
       </template>
     </template>
-    <div v-else class="core-resource-empty">{{ t("暂无资源统计。") }}</div>
+    <div v-else class="core-resource-empty"><SundayStatus kind="empty">{{ t("暂无资源统计。") }}</SundayStatus></div>
   </section>
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
+import { assistantSegmentTurnId } from '@/appServer/selectors.ts'
+import { reportMissingContext } from '@/runtime/resourceDiagnostics.ts'
 
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { gsap } from 'gsap'
@@ -109,7 +112,8 @@ import {
 
 const props = withDefaults(defineProps<{
   /** 缺省为空：宿主没有会话消息时资源卡仍要能挂载（显示暂无统计）。 */
-  messages?: Array<Pick<CoreMessage, 'metadata' | 'id'> & Partial<Pick<CoreMessage, 'parts'>>>
+  messages?: Array<Pick<CoreMessage, 'metadata' | 'id'> & Partial<Pick<CoreMessage, 'parts' | 'role'>>>
+  sessionId?: string | null
   contextWindow?: number | null
   variant?: 'panel' | 'composer'
   title?: string
@@ -121,6 +125,33 @@ const props = withDefaults(defineProps<{
 })
 
 const summary = computed(() => buildCoreResourceSummary(props.messages, props.contextWindow))
+//
+// (没有上下文占用时卡片只能显示“暂无上下文”；把回合、模型和已有指标键写进
+//  前端日志，免得界面看着正常、原因却查不出来。同一份消息只报一次。)
+// (已有助理回复却完全没有用量也要报错；空会话和等待占位不产生故障日志)。
+const latestAssistant = computed(() => {
+  for (let index = props.messages.length - 1; index >= 0; index--) {
+    const message = props.messages[index]
+    if (message.metadata?.live === true || message.id.startsWith('assistant:waiting:')) continue
+    if (message.role === 'assistant' || (!message.role && assistantSegmentTurnId(message.id))) return message
+  }
+})
+watch([summary, latestAssistant, () => props.sessionId], ([value, message, sessionId]) => {
+  if (value?.hasContext || !message) return
+  const metadata = message.metadata ?? {}
+  const usageMetrics = (metadata.usageMetrics ?? {}) as Record<string, unknown>
+  reportMissingContext({
+    surface: `resources:${props.variant}`,
+    sessionId,
+    messageId: message.id,
+    turnId: assistantSegmentTurnId(message.id),
+    messageCount: props.messages.length,
+    contextWindow: props.contextWindow ?? null,
+    hasContextMetrics: Boolean(metadata.contextMetrics ?? metadata.processMetrics),
+    hasUsageMetrics: Boolean(metadata.usageMetrics),
+    usageKeys: Object.keys(usageMetrics).slice(0, 16),
+  })
+}, { immediate: true })
 const resourceStyle = computed(() => ({
   '--core-resource-used': String(summary.value?.currentRatio ?? 0),
   '--core-resource-threshold': `${((summary.value?.thresholdRatio ?? CORE_CONTEXT_COMPACTION_TRIGGER_RATIO) * 100).toFixed(2)}%`,

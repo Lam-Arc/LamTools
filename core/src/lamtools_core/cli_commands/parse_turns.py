@@ -4,7 +4,6 @@ from __future__ import annotations
 # user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
-import os
 
 
 def register_run(sub: argparse._SubParsersAction) -> None:
@@ -95,13 +94,11 @@ def register_run_local(sub: argparse._SubParsersAction) -> None:
 
 
 def register_watch(sub: argparse._SubParsersAction) -> None:
-    from .connection import _positive_timeout_or_none
+    from .connection import _add_live_connection_arguments, _positive_timeout_or_none
     from .task import cmd_watch
     watch = sub.add_parser("watch", help="Watch a Core app-server thread")
     watch.add_argument("thread_id")
-    watch.add_argument("--base-url", default=os.environ.get("LAMTOOLS_CORE_API_URL", "http://127.0.0.1:5172"))
-    watch.add_argument("--ws-path", default=os.environ.get("LAMTOOLS_CORE_WS_PATH", "/api/core/app-server"))
-    watch.add_argument("--token", default=os.environ.get("LAMTOOLS_CORE_TOKEN", ""))
+    _add_live_connection_arguments(watch)
     watch.add_argument("--raw", action="store_true")
     watch.add_argument("--verbose", action="store_true")
     watch.add_argument("--heartbeat-interval", type=int, default=30)
@@ -288,6 +285,7 @@ def register_approval(sub: argparse._SubParsersAction) -> None:
     approval_respond = approval_sub.add_parser("respond", help="Respond to a pending Core approval")
     approval_respond.add_argument("thread_id")
     approval_respond.add_argument("action", choices=("approve", "deny", "guide"))
+    approval_respond.add_argument("--request-id", required=True, help="Exact approval request ID from its live event")
     approval_respond.add_argument("response", nargs="*")
     _add_live_connection_arguments(approval_respond)
     approval_respond.add_argument("--raw", action="store_true")

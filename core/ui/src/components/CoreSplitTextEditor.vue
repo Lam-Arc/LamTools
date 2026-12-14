@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EditorState } from '@codemirror/state'
 import { EditorView, drawSelection, highlightActiveLine, keymap } from '@codemirror/view'
@@ -86,8 +88,8 @@ onBeforeUnmount(() => {
 <template>
   <div class="split-editor">
     <div class="split-content-toolbar"><input v-model="savePath" aria-label="文件保存路径" placeholder="项目内路径，例如 notes.md" spellcheck="false" /><button class="split-icon-button" type="button" title="重新读取文件" aria-label="重新读取文件" :disabled="doc.loading || doc.saving || !doc.loaded || dirty" @click="reload"><RefreshCw :size="14" /></button><button class="split-icon-button" type="button" title="保存 · Ctrl+S" aria-label="保存文件" :disabled="doc.loading || doc.saving || !doc.loaded" @click="save"><Save :size="15" /></button></div>
-    <p v-if="doc.error" class="split-content-error" role="alert">{{ doc.error }}<button v-if="!doc.loaded && !doc.loading" class="split-text-button" @click="reload">重试</button></p>
-    <p v-if="doc.loading" class="split-content-notice" role="status">正在打开文件…</p>
+    <p v-if="doc.error" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ doc.error }}<button v-if="!doc.loaded && !doc.loading" class="split-text-button" @click="reload">重试</button></p>
+    <p v-if="doc.loading" class="split-content-notice" role="status"><SundayStatus kind="loading">正在打开文件…</SundayStatus></p>
     <div ref="host" class="split-code-editor" :inert="!doc.loaded || undefined"></div>
     <footer class="split-content-status"><span>{{ filename }}</span><span>{{ dirty ? '未保存' : '已保存' }} · UTF-8</span></footer>
     <CoreConfirmDialog :open="Boolean(pending)" title="保存修改？" :detail="filename" :error="doc.error" :loading="doc.saving" confirm-label="保存并关闭" discard-label="不保存并关闭" @confirm="save" @cancel="pending = null" @discard="discard" />

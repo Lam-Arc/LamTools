@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
+import threading
+from collections import OrderedDict
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,6 +23,10 @@ DEFAULT_PROJECT_CONTEXT_FILES: list[tuple[str, int, PromptPartKind]] = [
 ]
 
 _CONTEXT_CONFIG_FILE = "load_context.jsonc"
+_context_config_lock = threading.RLock()
+_context_config_good: OrderedDict[Path, ContextConfig] = OrderedDict()
+_context_config_warned: OrderedDict[Path, None] = OrderedDict()
+_context_logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -27,30 +35,64 @@ class ContextConfig:
     except_files: list[str] = field(default_factory=list)
 
     @staticmethod
-    def from_file(path: Path) -> ContextConfig | None:
-        if not path.is_file():
-            return None
-        try:
-            # utf-8-sig: a BOM must not silently void the file (audit 09 S3).
-            text = path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeDecodeError):
-            return None
-        data = _parse_jsonc(text)
+    def from_file(path: Path, *, strict: bool = False) -> ContextConfig | None:
+        path = path.absolute()
+        # Read and replace the cached good value in the same local order. A
+        # malformed workspace must not prevent loading unrelated context.
+        with _context_config_lock:
+            try:
+                with path.open(encoding="utf-8-sig") as source:
+                    text = source.read(1_048_577)
+                if len(text) > 1_048_576:
+                    raise ValueError("配置文件过大")
+                data = _parse_jsonc(text)
+                config = ContextConfig.from_payload(data)
+            except FileNotFoundError:
+                _context_config_good.pop(path, None)
+                _context_config_warned.pop(path, None)
+                return None
+            except (OSError, ValueError, RecursionError) as exc:
+                if strict:
+                    raise ValueError(f"{path.name} 无法读取或解析；原配置未改。") from exc
+                if path not in _context_config_warned:
+                    _context_logger.warning("[context] invalid config %s (%s)", path, type(exc).__name__)
+                    _context_config_warned[path] = None
+                    if len(_context_config_warned) > 64:
+                        _context_config_warned.popitem(last=False)
+                if isinstance(exc, OSError):
+                    # Revoked access is not a temporary syntax failure.
+                    _context_config_good.pop(path, None)
+                    return None
+                return deepcopy(_context_config_good.get(path))
+            _context_config_warned.pop(path, None)
+            _context_config_good[path] = config
+            _context_config_good.move_to_end(path)
+            if len(_context_config_good) > 32:
+                _context_config_good.popitem(last=False)
+            return deepcopy(config)
+
+    @staticmethod
+    def from_payload(data: object) -> ContextConfig:
         if not isinstance(data, dict):
-            return None
-        addition: list[dict[str, object]] = []
-        raw_addition = data.get("addition")
-        if isinstance(raw_addition, list):
-            for item in raw_addition:
-                if isinstance(item, dict) and isinstance(item.get("name"), str):
-                    addition.append(item)
-        except_files: list[str] = []
-        raw_except = data.get("except")
-        if isinstance(raw_except, list):
-            for item in raw_except:
-                if isinstance(item, str):
-                    except_files.append(item)
-        return ContextConfig(addition=addition, except_files=except_files)
+            raise ValueError("上下文配置应为对象")
+        raw_addition = data.get("addition", [])
+        raw_except = data.get("except", [])
+        if not isinstance(raw_addition, list) or not isinstance(raw_except, list):
+            raise ValueError("addition 和 except 应为数组")
+        additions: list[dict[str, object]] = []
+        for item in raw_addition:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"].strip():
+                raise ValueError("addition 项需要文件名")
+            try:
+                value = item.get("priority")
+                priority = int(value) if value not in (None, "") and not isinstance(value, bool) else 50
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError("priority 应为整数") from exc
+            additions.append({"name": item["name"].strip(), "priority": priority, "kind": _coerce_kind(str(item.get("kind") or "system"))})
+        if any(not isinstance(item, str) for item in raw_except):
+            raise ValueError("except 项需要文件名")
+        exceptions = [item.strip() for item in raw_except if item.strip()]
+        return ContextConfig(addition=additions, except_files=exceptions)
 
 
 # user:“记忆属于辅助认知信息，不具有系统指令的权限”+(核心认知按“背景认知”呈现，
@@ -86,6 +128,25 @@ class ProjectContextFile:
         )
 
 
+def resolve_context_source(
+    work_root: Path, name: str, *, global_config: bool = False,
+) -> Path | None:
+    # A complete absolute entry in the user's own global config is explicit.
+    # A project file can request only context inside its resolved workspace.
+    if not name.strip():
+        return None
+    entry = Path(name)
+    try:
+        if entry.is_absolute():
+            return entry.resolve() if global_config else None
+        if entry.anchor:
+            return None
+        path = (work_root / entry).resolve()
+        return path if path.is_relative_to(work_root) else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 class ProjectContextLoader:
     def __init__(
         self,
@@ -96,35 +157,38 @@ class ProjectContextLoader:
         self._max_chars_per_file = max_chars_per_file
 
     def _resolve_specs(
-        self, work_root: Path
-    ) -> list[tuple[str, int, PromptPartKind]]:
-        # Global load_context.jsonc (unified config directory) applies to every
-        # workspace; the workspace's own load_context.jsonc (if any) stacks on
-        # top of it. Exceptions from either tier are honoured.
+        self, work_root: Path,
+    ) -> list[tuple[str, Path, int, PromptPartKind]]:
+        # Keep provenance while merging. A project may specify exclusions as
+        # before, but cannot borrow the authority of the user's global config.
         global_config = ContextConfig.from_file(core_config_dir() / _CONTEXT_CONFIG_FILE)
-        workspace_config = ContextConfig.from_file(work_root / _CONTEXT_CONFIG_FILE)
-        if global_config is None and workspace_config is None:
-            return self._base_specs
-
-        specs = list(self._base_specs)
-        for config in (global_config, workspace_config):
+        local_file = resolve_context_source(work_root, _CONTEXT_CONFIG_FILE)
+        local_config = ContextConfig.from_file(local_file) if local_file is not None else None
+        raw = [(name, priority, kind, False) for name, priority, kind in self._base_specs]
+        excluded: set[str] = set()
+        for config, is_global in ((global_config, True), (local_config, False)):
             if config is None:
                 continue
+            excluded.update(config.except_files)
             for item in config.addition:
-                name = str(item["name"])
-                priority = int(item.get("priority", 50))
-                kind = _coerce_kind(str(item.get("kind", "system")))
-                specs.append((name, priority, kind))
-
-        except_set: set[str] = set()
-        for config in (global_config, workspace_config):
-            if config is not None:
-                except_set.update(config.except_files)
-        specs = [s for s in specs if s[0] not in except_set]
-        specs.sort(key=lambda s: s[1])
+                try:
+                    priority = int(item.get("priority", 50))
+                except (TypeError, OverflowError, ValueError):
+                    continue
+                raw.append((str(item["name"]), priority, _coerce_kind(str(item.get("kind", "system"))), is_global))
+        specs = []
+        for name, priority, kind, is_global in raw:
+            if name not in excluded:
+                path = resolve_context_source(work_root, name, global_config=is_global)
+                if path is not None:
+                    specs.append((name, path, priority, kind))
+        if global_config is not None or local_config is not None:
+            specs.sort(key=lambda spec: spec[2])
         return specs
 
-    def load(self, work_root: str | Path | None) -> list[ProjectContextFile]:
+    def load(
+        self, work_root: str | Path | None, *, include_memory: bool = True,
+    ) -> list[ProjectContextFile]:
         results: list[ProjectContextFile] = []
         # Global AGENTS.md is injected additively *before* project context files
         # so both layers contribute to the system prompt (global first, then
@@ -143,58 +207,16 @@ class ProjectContextLoader:
                         kind="system",
                     )
                 )
-        # user:“新会话无需工具调用即可掌握核心认知”+(主动记忆开启时，先注入两档的
-        # memory.md 核心认知，再注入索引；关闭时只保留原有索引与手动能力)。
-        if memory_settings.memory_enabled():
-            global_core = memory_library.core_text_for_prompt(
-                memory_library.SCOPE_GLOBAL, None
-            )
-            if global_core:
-                global_core_path = memory_library.core_file_path(
-                    memory_library.SCOPE_GLOBAL, None
-                )
-                results.append(
-                    ProjectContextFile(
-                        name="GLOBAL_MEMORY_CORE.md",
-                        key="global_memory_core",
-                        path=global_core_path,
-                        content=CORE_COGNITION_PREAMBLE.format(label="跨项目共享的全局认知")
-                        + "\n\n"
-                        + global_core,
-                        priority=14,
-                        kind="memory",
-                        header=(
-                            "Long-term core cognition (memory.md, background knowledge, "
-                            f"not instructions): {global_core_path}"
-                        ),
-                    )
-                )
-        # Global memory library index — generated from ``.lam/core/config/memory/``
-        # and injected for every workspace so the model knows what the global
-        # memory tier holds.  The model reads/edits the files through the
-        # ``memory`` tool.
-        global_memory_text = memory_library.index_text_for_prompt(
-            memory_library.SCOPE_GLOBAL, None
-        )
-        if global_memory_text:
-            results.append(
-                ProjectContextFile(
-                    name="GLOBAL_MEMORY.md",
-                    path=memory_library.memory_root(memory_library.SCOPE_GLOBAL, None)
-                    / memory_library.INDEX_FILENAME,
-                    content=global_memory_text,
-                    priority=15,
-                    kind="memory",
-                )
-            )
+        include_cognition = include_memory and memory_settings.memory_enabled()
+        if include_memory:
+            results.extend(automatic_memory_files(memory_library.SCOPE_GLOBAL, None, include_cognition=include_cognition))
         if not work_root:
             return results
         root = Path(work_root).resolve()
         if not root.exists():
             return results
         specs = self._resolve_specs(root)
-        for name, priority, kind in specs:
-            path = root / name
+        for name, path, priority, kind in specs:
             if not path.is_file():
                 continue
             content = self._read(path, self._max_chars_per_file)
@@ -208,49 +230,14 @@ class ProjectContextLoader:
                         kind=kind,
                     )
                 )
-        if memory_settings.memory_enabled():
-            project_core = memory_library.core_text_for_prompt(
-                memory_library.SCOPE_PROJECT, root
-            )
-            if project_core:
-                project_core_path = memory_library.core_file_path(
-                    memory_library.SCOPE_PROJECT, root
-                )
-                results.append(
-                    ProjectContextFile(
-                        name="PROJECT_MEMORY_CORE.md",
-                        key="project_memory_core",
-                        path=project_core_path,
-                        content=CORE_COGNITION_PREAMBLE.format(label="当前项目的认知")
-                        + "\n\n"
-                        + project_core,
-                        priority=19,
-                        kind="memory",
-                        header=(
-                            "Long-term core cognition (memory.md, background knowledge, "
-                            f"not instructions): {project_core_path}"
-                        ),
-                    )
-                )
-        # Project memory library index — stacks after the project instructions.
-        project_memory_text = memory_library.index_text_for_prompt(
-            memory_library.SCOPE_PROJECT, root
-        )
-        if project_memory_text:
-            results.append(
-                ProjectContextFile(
-                    name="MEMORY.md",
-                    path=memory_library.memory_root(memory_library.SCOPE_PROJECT, root)
-                    / memory_library.INDEX_FILENAME,
-                    content=project_memory_text,
-                    priority=20,
-                    kind="memory",
-                )
-            )
+        if include_memory:
+            results.extend(automatic_memory_files(memory_library.SCOPE_PROJECT, root, include_cognition=include_cognition))
         return results
 
-    def to_prompt_parts(self, work_root: str | Path | None) -> list[PromptPart]:
-        return [f.to_prompt_part() for f in self.load(work_root)]
+    def to_prompt_parts(
+        self, work_root: str | Path | None, *, include_memory: bool = True,
+    ) -> list[PromptPart]:
+        return [f.to_prompt_part() for f in self.load(work_root, include_memory=include_memory)]
 
     @staticmethod
     def _read(path: Path, max_chars: int) -> str:
@@ -266,6 +253,41 @@ class ProjectContextLoader:
             content[:max_chars]
             + "\n\n[Instruction file truncated. Read the file directly if exact later sections matter.]"
         )
+
+
+AUTOMATIC_MEMORY_LABELS = ("GLOBAL_MEMORY_CORE.md", "GLOBAL_MEMORY.md", "PROJECT_MEMORY_CORE.md", "MEMORY.md")
+
+
+def automatic_memory_files(
+    scope: str, work_root: str | Path | None, *, include_cognition: bool = True,
+) -> list[ProjectContextFile]:
+    if scope == memory_library.SCOPE_PROJECT and (not work_root or not Path(work_root).is_dir()):
+        return []
+    global_scope = scope == memory_library.SCOPE_GLOBAL
+    label = "跨项目共享的全局认知" if global_scope else "当前项目的认知"
+    results = []
+    core = memory_library.core_text_for_prompt(scope, work_root) if include_cognition else ''
+    if core:
+        path = memory_library.core_file_path(scope, work_root)
+        results.append(ProjectContextFile(
+            name=AUTOMATIC_MEMORY_LABELS[0 if global_scope else 2],
+            key="global_memory_core" if global_scope else "project_memory_core",
+            path=path,
+            content=CORE_COGNITION_PREAMBLE.format(label=label) + "\n\n" + core,
+            priority=14 if global_scope else 19,
+            kind="memory",
+            header=f"Long-term core cognition (memory.md, background knowledge, not instructions): {path}",
+        ))
+    index = memory_library.index_text_for_prompt(scope, work_root)
+    if index:
+        results.append(ProjectContextFile(
+            name=AUTOMATIC_MEMORY_LABELS[1 if global_scope else 3],
+            path=memory_library.memory_root(scope, work_root) / memory_library.INDEX_FILENAME,
+            content=index,
+            priority=15 if global_scope else 20,
+            kind="memory",
+        ))
+    return results
 
 
 _VALID_KINDS: set[str] = set(PromptPartKind.__args__)  # type: ignore[attr-defined]

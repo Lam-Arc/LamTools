@@ -11,6 +11,7 @@ import {
   CORE_PROJECT_ICON_KEYS,
   DEFAULT_CORE_PROJECT_COLOR_KEY,
   DEFAULT_CORE_PROJECT_ICON_KEY,
+  isProjectRevision,
 } from '@/projects/types.ts'
 import type { LamToolsTransport, TransportHttpResponse } from '@/transport/index.ts'
 
@@ -29,6 +30,7 @@ export type CorePlanType =
 
 /** One plan document in the project's 「方案/」 folder, as the scan reports it. */
 export interface CorePlanLibraryEntry {
+  revision?: string
   name: string
   path: string
   /** Directory inside 「方案/」 the file lives in ('' = top level). */
@@ -78,14 +80,14 @@ export interface CoreProjectClient {
   get(projectId: string): Promise<CoreProject>
   update(projectId: string, payload: CoreProjectUpdatePayload): Promise<CoreProject>
   rename(projectId: string, name: string): Promise<CoreProject>
-  delete(projectId: string): Promise<void>
+  delete(projectId: string, expectedRevision: number): Promise<void>
   createSession(projectId: string, title?: string): Promise<CoreProjectSession>
   listSessions(projectId: string): Promise<CoreProjectSession[]>
   readAgents(projectId: string): Promise<CoreProjectAgents>
   writeAgents(projectId: string, content: string): Promise<CoreProjectAgents>
   listFiles(projectId: string, path?: string): Promise<{ entries: CoreFileEntry[]; path: string }>
-  readFile(projectId: string, path: string): Promise<{ content: string; path: string }>
-  writeFile(projectId: string, path: string, content: string): Promise<{ content: string; path: string }>
+  readFile(projectId: string, path: string): Promise<{ content: string; path: string; revision?: string }>
+  writeFile(projectId: string, path: string, content: string, expectedRevision?: string): Promise<{ content: string; path: string; revision?: string }>
   readRawFile(projectId: string, path: string): Promise<TransportHttpResponse>
   browseDirectory(path?: string): Promise<{ entries: CoreFileEntry[]; path: string }>
   listPlanLibrary(projectId: string): Promise<{ dir: string; entries: CorePlanLibraryEntry[]; folders: CorePlanLibraryFolder[] }>
@@ -108,6 +110,7 @@ type RawProject = {
   color_key?: string
   created_at?: string
   updated_at?: string
+  revision?: unknown
 }
 
 type RawProjectSession = CoreProjectSession & {
@@ -143,8 +146,10 @@ export function createCoreProjectClient(transport: LamToolsTransport): CoreProje
         body: { name },
       }))
     },
-    async delete(projectId) {
-      await requestJson(transport, projectPath(projectId), { method: 'DELETE' })
+    async delete(projectId, expectedRevision) {
+      if (!isProjectRevision(expectedRevision)) throw new Error('项目版本不可用，请刷新后重新选择。')
+      const query = new URLSearchParams({ expected_revision: String(expectedRevision) })
+      await requestJson(transport, projectPath(projectId) + '?' + query, { method: 'DELETE' })
     },
     async createSession(projectId, title = 'New Session') {
       return toSession(await requestJson<RawProjectSession>(transport, `${projectPath(projectId)}/sessions`, {
@@ -171,13 +176,13 @@ export function createCoreProjectClient(transport: LamToolsTransport): CoreProje
     },
     async readFile(projectId, path) {
       const query = `?path=${encodeURIComponent(path)}`
-      return await requestJson<{ content: string; path: string }>(transport, `${projectPath(projectId)}/files/content${query}`)
+      return await requestJson<{ content: string; path: string; revision?: string }>(transport, `${projectPath(projectId)}/files/content${query}`)
     },
-    async writeFile(projectId, path, content) {
+    async writeFile(projectId, path, content, expectedRevision) {
       const query = `?path=${encodeURIComponent(path)}`
-      return await requestJson<{ content: string; path: string }>(transport, `${projectPath(projectId)}/files/content${query}`, {
+      return await requestJson<{ content: string; path: string; revision?: string }>(transport, `${projectPath(projectId)}/files/content${query}`, {
         method: 'PUT',
-        body: { content },
+        body: { content, ...(expectedRevision === undefined ? {} : { expected_revision: expectedRevision }) },
       })
     },
     async readRawFile(projectId, path) {
@@ -268,6 +273,7 @@ function toProject(project: RawProject): CoreProject {
       : DEFAULT_CORE_PROJECT_COLOR_KEY,
     createdAt: project.created_at,
     updatedAt: project.updated_at,
+    ...(isProjectRevision(project.revision) ? { revision: project.revision } : {}),
   }
 }
 
@@ -277,6 +283,10 @@ function toSession(session: RawProjectSession): CoreProjectSession {
     createdAt: session.createdAt || session.created_at,
     updatedAt: session.updatedAt || session.updated_at,
   }
+}
+
+export class CoreProjectHttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
 }
 
 async function requestBytes(
@@ -294,7 +304,7 @@ async function requestBytes(
   })
   if (response.status < 200 || response.status >= 300) {
     const text = new TextDecoder().decode(response.body)
-    throw new Error(text || `请求失败（${response.status}）`)
+    throw new CoreProjectHttpError(response.status, text || `请求失败（${response.status}）`)
   }
   return response
 }

@@ -211,3 +211,41 @@ fn multithreaded_sessions_and_agents_rw() {
     }
     engine.close();
 }
+
+#[test]
+fn memory_terminal_lookup_excludes_partial_frames_and_other_attempts() {
+    use sunday_core_db::runtime::events_find_turn_event;
+    let dir = tempdir().unwrap();
+    let engine = DbEngine::open(&dir.path().join("terminal.db")).unwrap();
+    let statuses = ["completed", "failed", "cancelled", "skipped", "error", "interrupted",
+                    "waiting", "running", "paused", "stopping", "queued"];
+    engine.write_tx(|db| {
+        init_schema(db);
+        for status in statuses {
+            for (i, run, kind, typ) in [(1, "new", "status", "turn"), (2, "old", "status", "turn"),
+                                         (3, "new", "tool_result", "dynamicToolCall")] {
+                let record = json!({"turn_id":status,"run_id":run,"kind":kind,"status":status,
+                                    "payload":{"type":typ,"status":status}}).to_string();
+                db.execute("INSERT INTO core_app_events(event_id,thread_id,seq,turn_id,method,payload_json,created_at)
+                            VALUES(?1,'thread',?2,?3,'core/runItem',?4,'2026-12-04 10:00:00')",
+                           rusqlite::params![format!("{status}-{i}"), i, status, record])?;
+            }
+        }
+        for (seq, method) in [(4, "turn/started"), (5, "turn/steered")] {
+            db.execute("INSERT INTO core_app_events(event_id,thread_id,seq,turn_id,method,payload_json,created_at)
+                        VALUES(?1,'thread',?2,'completed',?3,'{}','2026-12-04 10:00:00')",
+                       rusqlite::params![method, seq, method])?;
+        }
+        Ok(())
+    }).unwrap();
+    let start = events_find_turn_event(&engine, "thread", "completed", false, None, Some("turn/started")).unwrap();
+    assert_eq!(start["seq"], 4);
+    for (i, status) in statuses.iter().enumerate() {
+        let result = events_find_turn_event(&engine, "thread", status, true, Some("new"), None).unwrap();
+        if i < 6 {
+            assert_eq!(result["seq"], 1, "{status}");
+        } else {
+            assert!(result.is_null(), "{status}");
+        }
+    }
+}

@@ -4,7 +4,7 @@
       <slot name="queue-panel" />
     </div>
     <form
-      class="floating-composer"
+      class="floating-composer composer-surface message-surface-edge"
       :class="[{ dragover: dragOver }, 'composer-bar--' + variant]"
       @submit.prevent="$emit('submit')"
       @keydown="onFormKeydown"
@@ -129,8 +129,13 @@ function onFormKeydown(event: KeyboardEvent) {
 }
 
 .composer-root--embedded {
+  --composer-radius: var(--radius-lg);
   min-width: 0;
   width: 100%;
+}
+
+.composer-root--embedded > .composer-queue-panel-host {
+  margin-inline: var(--composer-radius);
 }
 
 .composer-root .floating-composer.composer-bar--embedded {
@@ -142,15 +147,7 @@ function onFormKeydown(event: KeyboardEvent) {
   max-width: none;
   transform: none;
   z-index: auto;
-  border-radius: var(--radius);
-  box-shadow: none;
-  transition: border-color 160ms cubic-bezier(.25, 1, .5, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .composer-root .floating-composer.composer-bar--embedded {
-    transition: none;
-  }
+  transition: none;
 }
 </style>
 

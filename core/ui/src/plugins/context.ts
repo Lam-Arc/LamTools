@@ -105,7 +105,8 @@ export interface CorePluginModeContext {
   selectedModelId: Ref<string>
   permissionPreset: Ref<string>
   composerText: Ref<string>
-  ensureRightPanelOpen: () => void
+  /** (旧宿主可保留右栏钩子，桌面 Browser 不再打开右侧栏)。 */
+  ensureRightPanelOpen?: () => void
   lastEvent: Ref<CoreAppEvent | null>
   chat: CorePluginChatContext
   /** Capabilities declared by the host for the active mode; see PluginUIEntry. */

@@ -7,7 +7,7 @@
     <div
       ref="frameEl"
       class="cu-screen-frame"
-      :style="{ clipPath: frameClip, webkitClipPath: frameClip }"
+      :style="{ clipPath: frameClip }"
       aria-hidden="true"
     />
 
@@ -16,9 +16,36 @@
     <div class="cu-bar-slot">
       <div ref="barEl" class="cu-bar" role="status">
         <span class="cu-bar-ring" aria-hidden="true" />
+        <!-- (外部设备在左，Sunday 机器人紧随其后)。 -->
+        <span v-if="sources.length" class="cu-bar-sources">
+          <template v-for="source in sources" :key="source">
+            <button
+              v-if="sources.length > 1"
+              class="cu-bar-btn"
+              type="button"
+              :data-control-source="source"
+              :title="'仅结束' + sourceLabels[source]"
+              :aria-label="'仅结束' + sourceLabels[source]"
+              :disabled="source === 'sunday' ? agentStopping : externalStopping"
+              @click="emit('stopSource', source)"
+            >
+              <component :is="sourceIcons[source]" :size="14" aria-hidden="true" />
+            </button>
+            <span v-else :data-control-source="source" role="img" :aria-label="sourceLabels[source]">
+              <component :is="sourceIcons[source]" :size="14" aria-hidden="true" />
+            </span>
+          </template>
+        </span>
         <span class="cu-bar-text">{{ label }}</span>
         <!-- user:“只留一个结束”+(胶囊里只保留结束按钮。) -->
-        <button type="button" class="cu-bar-btn" title="结束" aria-label="结束" @click="emit('stop')">
+        <button
+          type="button"
+          class="cu-bar-btn"
+          :title="stopping ? '正在停止' : sources.length > 1 ? '全部结束' : '结束'"
+          :aria-label="stopping ? '正在停止' : sources.length > 1 ? '全部结束' : '结束'"
+          :disabled="stopping"
+          @click="emit('stop')"
+        >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
               d="M6.6 6.6l10.8 10.8M17.4 6.6L6.6 17.4"
@@ -39,20 +66,33 @@
  * 屏幕级状态胶囊：整圈 2px 呼吸流光边框 + 贴顶小胶囊。
  * 只画界面，不连后端、不做业务判断；覆盖层和预览页共用这一份。
  */
+import { Bot, Monitor, Smartphone } from 'lucide-vue-next'
+import type { ControlSource } from './controlSources'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 withDefaults(
   defineProps<{
     label?: string
     paused?: boolean
+    sources?: ControlSource[]
+    stopping?: boolean
+    agentStopping?: boolean
+    externalStopping?: boolean
   }>(),
   {
-    label: '正在控制电脑',
+    label: '正在控制你的电脑',
+    sources: () => ['sunday'],
     paused: false,
   },
 )
 
-const emit = defineEmits<{ (event: 'stop'): void }>()
+const sourceIcons = { phone: Smartphone, computer: Monitor, sunday: Bot }
+const sourceLabels = { phone: '手机远控', computer: '外部电脑远控', sunday: 'Sunday 操控' }
+
+const emit = defineEmits<{
+  (event: 'stop'): void
+  (event: 'stopSource', source: ControlSource): void
+}>()
 
 /** 覆盖层要按胶囊位置开点击区域，所以把节点交给调用方量矩形。 */
 const barEl = ref<HTMLDivElement | null>(null)
@@ -222,6 +262,14 @@ defineExpose({ barEl })
   opacity: 0.45;
 }
 
+.cu-bar-sources {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1, 4px);
+}
+
+.cu-bar-sources svg { display: block; }
+
 .cu-bar-text {
   white-space: nowrap;
 }
@@ -247,7 +295,9 @@ defineExpose({ barEl })
   display: block;
 }
 
-.cu-bar-btn:hover {
+.cu-bar-btn:disabled { opacity: 0.55; cursor: wait; }
+
+.cu-bar-btn:not(:disabled):hover {
   background: rgba(208, 90, 90, 0.3);
   color: #ffffff;
 }

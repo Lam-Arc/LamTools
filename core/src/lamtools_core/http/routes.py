@@ -7,6 +7,7 @@ import inspect
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -21,13 +22,20 @@ from lamtools_core.export import ConversationExportService
 from lamtools_core.export.serializers import full_to_zip, handoff_to_json, transcript_to_jsonl, transcript_to_markdown, transcript_to_text
 
 from ..app.operation_catalog import OperationCatalog
+from ..plugin_system.file_lock import FileLockBusy
 from ..app.plan_library import (
+    PlanLibraryConflict,
+    read_project_text_file,
+    write_project_text_file,
     PLAN_LIBRARY_DIRNAME,
+    PlanLibraryConflict,
     PlanLibraryError,
     create_folder,
     create_plan,
     delete_folder,
     import_plan,
+    read_project_text_file,
+    write_project_text_file,
     list_plan_folders,
     move_plan,
     rename_plan,
@@ -35,7 +43,7 @@ from ..app.plan_library import (
     set_plan_favorite,
     set_plan_meta,
 )
-from ..app.project_store import ActiveProjectSessionsError, CoreProjectStore
+from ..app.project_store import ActiveProjectSessionsError, CoreProjectStore, ProjectRevisionConflictError
 from ..app.session_items import SessionItemsError
 from ..app.project_visuals import DEFAULT_PROJECT_COLOR_KEY, DEFAULT_PROJECT_ICON_KEY
 from ..provider import ProviderConfig, ProviderRegistry
@@ -228,8 +236,9 @@ def create_core_router(
         active = computer_session.current()
         # user:“结束并非结束回合，而是返回一个用户结束了你的computer use”+
         # (结束或失败的任务不再算 active：覆盖层和胶囊要立刻收掉。)
-        running = active is not None and active.state in {"running", "paused"}
-        return {"active": running, "session": active.status() if active else None}
+        snapshot = active.status() if active else None
+        return {"active": snapshot is not None and snapshot["state"] in computer_session.ACTIVE_STATES,
+                "session": snapshot}
 
     @router.post("/computer-use/control")
     async def computer_use_control(payload: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -238,6 +247,9 @@ def create_core_router(
 
         body = payload or {}
         action = str(body.get("action") or "").strip().lower()
+        task_id = body.get("task_id")
+        if action == "stop" and (not isinstance(task_id, str) or not task_id):
+            raise HTTPException(status_code=400, detail="结束桌面任务需要 task_id")
         active = computer_session.current()
         if active is None:
             raise HTTPException(status_code=404, detail="没有正在运行的桌面任务")
@@ -247,12 +259,15 @@ def create_core_router(
             elif action == "resume":
                 active.resume()
             elif action == "stop":
+                if active.task_id != task_id:
+                    raise HTTPException(status_code=409, detail="桌面任务已切换")
                 active.stop(str(body.get("reason") or "用户从界面结束"))
             else:
                 raise HTTPException(status_code=400, detail=f"不支持的 action: {action}")
         except GuardError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return {"active": True, "session": active.status()}
+        snapshot = active.status()
+        return {"active": snapshot["state"] in computer_session.ACTIVE_STATES, "session": snapshot}
 
     # user:“AI 直接在屏幕上标记、绘制、互动：箭头、框选、高亮、涂鸦、文字…
     # 用户能直接点击、圈选、批注，与 Agent 实时互动”+(覆盖层页面读标注状态，
@@ -709,9 +724,16 @@ def create_core_router(
         return project.to_dict()
 
     @router.delete("/projects/{project_id}", status_code=204)
-    async def delete_project(project_id: str) -> Response:
+    async def delete_project(project_id: str, expected_revision: int | None = None) -> Response:
+        # pass the same revision to the existing store transaction.
+        if expected_revision is not None and expected_revision < 1:
+            raise HTTPException(status_code=422, detail="Invalid project revision")
         try:
-            deleted = await require_project_store().delete_with_sessions(project_id)
+            deleted = await require_project_store().delete_with_sessions(
+                project_id, expected_revision=expected_revision,
+            )
+        except ProjectRevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail="项目已修改，请刷新后重新确认删除") from exc
         except ActiveProjectSessionsError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         if not deleted:
@@ -731,6 +753,8 @@ def create_core_router(
             session = await require_project_store().create_session(project_id, title=body.title)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="Project not found") from exc
+        except OSError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return session.to_dict()
 
     @router.get("/projects/{project_id}/agents-md")
@@ -774,6 +798,11 @@ def create_core_router(
             target.relative_to(root)
         except ValueError:
             raise HTTPException(status_code=403, detail="Path escapes project root")
+        # (打开兜底项目文件列表时即恢复根目录。)
+        try:
+            store.restore_fallback_workspace(root)
+        except OSError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         if not target.exists():
             raise HTTPException(status_code=404, detail="Path not found")
         if not target.is_dir():
@@ -814,31 +843,31 @@ def create_core_router(
             raise HTTPException(status_code=403, detail="Path escapes project root") from None
         return {"exists": target.is_file()}
 
+    def project_text_error(error: Exception):
+        if isinstance(error, (PlanLibraryConflict, FileLockBusy)):
+            return HTTPException(status_code=409, detail="文件已修改或正在保存，你的草稿未覆盖原文件")
+        if isinstance(error, FileNotFoundError):
+            return HTTPException(status_code=404, detail="File not found")
+        if isinstance(error, IsADirectoryError):
+            return HTTPException(status_code=400, detail="Path is not a file")
+        if isinstance(error, UnicodeError):
+            return HTTPException(status_code=422, detail="File is not valid UTF-8 text")
+        if isinstance(error, (PermissionError, ValueError)):
+            return HTTPException(status_code=403, detail="Path is outside the project or cannot be accessed")
+        return HTTPException(status_code=500, detail="Project file operation failed")
+
     @router.get("/projects/{project_id}/files/content")
     async def read_project_file_content(project_id: str, path: str) -> dict[str, str]:
         if not path:
             raise HTTPException(status_code=400, detail="path is required")
-        store = require_project_store()
-        project = await store.get(project_id)
+        project = await require_project_store().get(project_id)
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
-        root = Path(project.work_root)
-        target = (root / path).resolve()
         try:
-            target.relative_to(root)
-        except ValueError:
-            raise HTTPException(status_code=403, detail="Path escapes project root")
-        if not target.exists():
-            raise HTTPException(status_code=404, detail="File not found")
-        if not target.is_file():
-            raise HTTPException(status_code=400, detail="Path is not a file")
-        try:
-            content = target.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            raise HTTPException(status_code=422, detail="File is not valid UTF-8 text")
-        except PermissionError:
-            raise HTTPException(status_code=403, detail="Permission denied")
-        return {"content": content, "path": path}
+            return await asyncio.to_thread(read_project_text_file, project.work_root, path)
+        except (OSError, ValueError) as error:
+            raise project_text_error(error) from None
+
 
     @router.get("/projects/{project_id}/files/raw")
     async def read_project_file_raw(project_id: str, path: str):
@@ -865,27 +894,23 @@ def create_core_router(
         if not path:
             raise HTTPException(status_code=400, detail="path is required")
         content = body.get("content")
-        if content is None:
-            raise HTTPException(status_code=400, detail="content is required")
-        store = require_project_store()
-        project = await store.get(project_id)
+        if type(content) is not str:
+            raise HTTPException(status_code=400, detail="content must be text")
+        revision = body.get("expected_revision")
+        if "expected_revision" in body and (
+            not isinstance(revision, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", revision) is None
+        ):
+            raise HTTPException(status_code=400, detail="expected_revision is invalid")
+        project = await require_project_store().get(project_id)
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
-        root = Path(project.work_root)
-        target = (root / path).resolve()
         try:
-            target.relative_to(root)
-        except ValueError:
-            raise HTTPException(status_code=403, detail="Path escapes project root")
-        if not target.exists():
-            raise HTTPException(status_code=404, detail="File not found")
-        if not target.is_file():
-            raise HTTPException(status_code=400, detail="Path is not a file")
-        try:
-            target.write_text(content, encoding="utf-8")
-        except PermissionError:
-            raise HTTPException(status_code=403, detail="Permission denied")
-        return {"content": content, "path": path}
+            return await asyncio.to_thread(
+                write_project_text_file, project.work_root, path, content, expected_revision=revision,
+            )
+        except (OSError, ValueError, PlanLibraryConflict, FileLockBusy) as error:
+            raise project_text_error(error) from None
+
 
     # ==================================================================
     # Plan library routes (方案/ folder — the library lists what is on disk)
@@ -917,6 +942,8 @@ def create_core_router(
                 plan_type=str(body.get("type") or ""),
                 topic=str(body.get("topic") or ""),
             )
+        except PlanLibraryConflict as cause:
+            raise project_text_error(cause) from None
         except PlanLibraryError as cause:
             raise HTTPException(status_code=400, detail=str(cause)) from cause
         return {"entry": entry}
@@ -930,6 +957,8 @@ def create_core_router(
         try:
             # path 是库内相对目录：`归档` 就是一级，`归档/这一期` 再深一层。
             folder = create_folder(project.work_root, str(body.get("path") or ""))
+        except PlanLibraryConflict as cause:
+            raise project_text_error(cause) from None
         except PlanLibraryError as cause:
             raise HTTPException(status_code=400, detail=str(cause)) from cause
         return {"folder": folder}
@@ -942,6 +971,8 @@ def create_core_router(
             raise HTTPException(status_code=404, detail="Project not found")
         try:
             delete_folder(project.work_root, path)
+        except PlanLibraryConflict as cause:
+            raise project_text_error(cause) from None
         except PlanLibraryError as cause:
             raise HTTPException(status_code=400, detail=str(cause)) from cause
         return {"deleted": path}
@@ -954,6 +985,8 @@ def create_core_router(
             raise HTTPException(status_code=404, detail="Project not found")
         try:
             entry = rename_plan(project.work_root, str(body.get("path") or ""), str(body.get("name") or ""))
+        except PlanLibraryConflict as cause:
+            raise project_text_error(cause) from None
         except PlanLibraryError as cause:
             raise HTTPException(status_code=400, detail=str(cause)) from cause
         return {"entry": entry}
@@ -966,6 +999,8 @@ def create_core_router(
             raise HTTPException(status_code=404, detail="Project not found")
         try:
             entry = move_plan(project.work_root, str(body.get("path") or ""), folder=str(body.get("folder") or ""))
+        except PlanLibraryConflict as cause:
+            raise project_text_error(cause) from None
         except PlanLibraryError as cause:
             raise HTTPException(status_code=400, detail=str(cause)) from cause
         return {"entry": entry}
@@ -978,6 +1013,8 @@ def create_core_router(
             raise HTTPException(status_code=404, detail="Project not found")
         try:
             entry = set_plan_favorite(project.work_root, str(body.get("path") or ""), favorite=bool(body.get("favorite")))
+        except PlanLibraryConflict as cause:
+            raise HTTPException(status_code=409, detail=str(cause)) from cause
         except PlanLibraryError as cause:
             raise HTTPException(status_code=400, detail=str(cause)) from cause
         return {"entry": entry}
@@ -1000,6 +1037,8 @@ def create_core_router(
                 summary=body.get("summary"),
                 related_sessions=[str(item) for item in related] if isinstance(related, list) else None,
             )
+        except PlanLibraryConflict as cause:
+            raise HTTPException(status_code=409, detail=str(cause)) from cause
         except PlanLibraryError as cause:
             raise HTTPException(status_code=400, detail=str(cause)) from cause
         return {"entry": entry}
@@ -1016,6 +1055,8 @@ def create_core_router(
                 str(body.get("path") or ""),
                 folder=str(body.get("folder") or ""),
             )
+        except PlanLibraryConflict as cause:
+            raise project_text_error(cause) from None
         except PlanLibraryError as cause:
             raise HTTPException(status_code=400, detail=str(cause)) from cause
         return {"entry": entry}
@@ -1079,7 +1120,13 @@ def create_core_router(
     async def browse_directory(path: str = "") -> dict[str, Any]:
         if not path:
             return _browse_root()
-        target = Path(path)
+        from ..library.identity import normalize_path
+
+        # (目录选择器里输入的盘符也应定位实际磁盘根目录)。
+        try:
+            target = Path(await asyncio.to_thread(normalize_path, path))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not target.exists():
             raise HTTPException(status_code=404, detail="Path not found")
         if not target.is_dir():

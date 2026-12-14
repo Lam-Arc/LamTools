@@ -1,11 +1,11 @@
 <template>
   <section class="settings-panel">
     <header class="settings-title">
-      <h1>{{ t("通用") }}</h1>
+      <h1 data-section-heading>{{ t("通用") }}</h1>
       <p>{{ t("设置界面语言、网络连接与运行偏好。") }}</p>
     </header>
 
-    <p v-if="error" class="general-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="general-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
 
     <article class="setting-card">
       <div class="subhead"><span class="muted subhead-title">{{ t("界面语言") }}</span></div>
@@ -41,7 +41,7 @@
         />
       </label>
       <p v-if="savedField === 'proxy'" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -65,7 +65,7 @@
         />
       </label>
       <p v-if="savedField === 'no_proxy'" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -89,7 +89,7 @@
         />
       </label>
       <p v-if="savedField === 'ca_cert'" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -160,7 +160,7 @@
         />
       </label>
       <p v-if="memoryResumeSaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <!-- user:“设置中新增：主动记忆（Memory）…默认状态：开启”+(一个开关同时控制
@@ -181,7 +181,7 @@
       </div>
       <p class="general-hint">{{ t("在「记忆」里可以查看与编辑两档的核心认知（memory.md），并查看上次自动整理时间。") }}</p>
       <p v-if="memoryActiveSaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <!-- user:“直接enter是引导还是排队的切换在设置通用页面中加上”+
@@ -191,19 +191,17 @@
       <div class="subhead">
         <span class="muted subhead-title">{{ t("Enter 发送方式") }}</span>
       </div>
-      <div class="general-toggle-row">
-        <p class="general-hint general-hint--inline">{{ t("打开时直接按 Enter 会把消息立即交给当前回合；关闭时直接按 Enter 先进入输入队列，本轮结束后按顺序发出。Ctrl+Enter 永远执行另一种。会话空闲时两个键都开新回合，两个键都不会改动已排队的项。") }}</p>
-        <SundaySwitch
-          :model-value="sendBehaviorIsGuide"
-          :disabled="loading"
-          :label="t('Enter 直接引导')"
-          data-send-behavior-switch
-          @update:model-value="toggleSendBehavior"
-        />
-      </div>
-      <p class="general-hint" data-send-behavior-summary>{{ sendBehaviorSummary }}</p>
+      <SundaySegmented
+        :model-value="sendBehaviorIsGuide ? 'guide' : 'queue'"
+        :options="sendBehaviorOptions"
+        :disabled="loading"
+        :label="t('Enter 发送方式')"
+        data-send-behavior-switch
+        @update:model-value="toggleSendBehavior($event === 'guide')"
+      />
+      <p class="general-hint" data-send-behavior-summary>{{ t("Ctrl+Enter 使用另一种方式。空闲时，两种按法都会开始新一轮。") }}</p>
       <p v-if="sendBehaviorSaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -212,25 +210,6 @@
         <div class="subhead-actions">
           <button class="btn btn--ghost" type="button" :disabled="loading || assistantDisplayBusy" @click="saveAssistantIdentity">{{ t("保存") }}</button>
         </div>
-      </div>
-      <p class="general-hint">{{ t("只影响界面显示：是否用气泡、是否自动拆分，以及显示的名称与头像；对话记录、上下文和消息协议都不变。") }}</p>
-      <div class="general-toggle-row">
-        <p class="general-hint general-hint--inline">{{ t("Assistant 可选择是否使用消息气泡，开启后回复以气泡呈现，关闭时保持无边框正文。") }}</p>
-        <SundaySwitch
-          :model-value="assistantAppearance.bubblesEnabled"
-          :disabled="loading || assistantDisplayBusy"
-          :label="t('使用消息气泡')"
-          @update:model-value="toggleAssistantBubbles"
-        />
-      </div>
-      <div class="general-toggle-row">
-        <p class="general-hint general-hint--inline">{{ t("自动气泡拆分会把一条长回复按段落与标题拆成多个气泡；代码块、公式和表格保持完整，关闭后整条回复只显示为一个气泡。") }}</p>
-        <SundaySwitch
-          :model-value="assistantAppearance.splitEnabled"
-          :disabled="loading || assistantDisplayBusy"
-          :label="t('自动气泡拆分')"
-          @update:model-value="toggleAssistantSplit"
-        />
       </div>
       <p class="general-hint">{{ t("显示名称：留空时使用默认名称（Assistant）。") }}</p>
       <label class="field">
@@ -281,7 +260,7 @@
         />
       </div>
       <p v-if="assistantDisplaySaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card" data-experimental-preview>
@@ -305,12 +284,14 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { Check } from 'lucide-vue-next'
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
+import SundaySegmented from '@/components/SundaySegmented.vue'
 import SundayRange from '@/components/SundayRange.vue'
 import AssistantAvatarField from '@/components/AssistantAvatarField.vue'
 import { UI_LANGUAGES, uiLanguage, saveUiLanguage } from '@/i18n/index.ts'
@@ -360,9 +341,10 @@ async function changeLanguage(locale: string) {
 //   启动读库也不能盖掉用户在读完之前的操作。)
 const sendBehavior = coreSendBehaviorModeRef
 const sendBehaviorIsGuide = computed(() => sendBehavior.value === 'guide')
-const sendBehaviorSummary = computed(() => sendBehaviorIsGuide.value
-  ? t("当前：Enter 直接引导，Ctrl+Enter 排队")
-  : t("当前：Enter 排队，Ctrl+Enter 直接引导"))
+const sendBehaviorOptions = computed(() => [
+  { value: 'guide', label: t('交给当前回合') },
+  { value: 'queue', label: t('加入队列') },
+])
 const sendBehaviorSaved = ref(false)
 
 /** 最近一次确认写进后端（或读到）的模式：写失败时界面退回这里。 */
@@ -530,16 +512,6 @@ async function fetchAssistantAppearance(): Promise<void> {
     syncAssistantDrafts()
     error.value = e instanceof Error ? e.message : String(e)
   }
-}
-
-function toggleAssistantBubbles(next: boolean): void {
-  if (assistantDisplayBusy.value) return
-  void persistAssistantAppearance({ bubblesEnabled: next })
-}
-
-function toggleAssistantSplit(next: boolean): void {
-  if (assistantDisplayBusy.value) return
-  void persistAssistantAppearance({ splitEnabled: next })
 }
 
 async function saveAssistantIdentity(): Promise<boolean> {

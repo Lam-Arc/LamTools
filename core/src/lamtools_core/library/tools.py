@@ -11,9 +11,11 @@ from __future__ import annotations
 from typing import Any, Awaitable, Callable
 
 from lamtools_core.tool import ToolCall, ToolResult, ToolSpec
-from lamtools_core.tool.permission import AUTO_ALLOW
+from lamtools_core.tool.permission import ASK_USER, AUTO_ALLOW
 
 LIBRARY_FILES_TOOL_NAME = "library_files"
+LIBRARY_MOVE_TOOL_NAME = "library_files_move"
+LIBRARY_NOTE_SAVE_TOOL_NAME = "library_note_save"
 
 _OPERATION_EXECUTOR = Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[Any]]
 
@@ -25,7 +27,8 @@ _DESCRIPTION = (
     "Actions: search (关键词/类型/范围/大小/时间/排序，返回带路径与资产信息的结果)；"
     "stat (看一个文件的属性与资产信息)；list_assets (按标签、最低评分、收藏或集合筛选已管理资产)；"
     "collect (对若干路径设置收藏/评分/标签/备注，或用 collection_id/new_collection 加入集合)；"
-    "collections (列出现有集合)；locate (在资源管理器中定位)；open (用系统默认程序打开)。"
+    "collections (列出现有集合)；preview (读取文本或查看媒体预览信息)；locate (在资源管理器中定位)；open (用系统默认程序打开)。"
+    "read_note (读取笔记库中指定 Markdown 的正文、版本和关联。root 是笔记库绝对目录，path 是库内相对路径)。"
 )
 
 _SCHEMA: dict[str, Any] = {
@@ -34,7 +37,7 @@ _SCHEMA: dict[str, Any] = {
     "properties": {
         "action": {
             "type": "string",
-            "enum": ["search", "stat", "list_assets", "collect", "collections", "locate", "open"],
+            "enum": ["search", "stat", "list_assets", "collect", "collections", "preview", "locate", "open", "read_note"],
             "description": "要执行的动作。",
         },
         "query": {"type": "string", "description": "搜索词；支持 Everything 表达式，如 *.png、size:>1gb、dm:7days。"},
@@ -54,7 +57,9 @@ _SCHEMA: dict[str, Any] = {
         },
         "descending": {"type": "boolean", "description": "是否倒序。"},
         "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "返回多少条，默认 30。"},
-        "path": {"type": "string", "description": "stat/locate/open 的目标文件或目录。"},
+        "path": {"type": "string", "description": "目标文件或目录；read_note 使用笔记库相对路径。"},
+        "root": {"type": "string", "description": "read_note 的笔记库绝对目录。"},
+        "offset": {"type": "integer", "minimum": 0, "description": "read_note 从第几个字符继续读取。"},
         "paths": {"type": "array", "items": {"type": "string"}, "description": "collect 要处理的文件路径。"},
         "tags": {
             "type": "array",
@@ -81,6 +86,39 @@ def library_tool_spec() -> ToolSpec:
         input_schema=_SCHEMA,
         permission=AUTO_ALLOW,
         metadata={"category": "library", "display": "资料库"},
+    )
+
+
+def library_move_tool_spec() -> ToolSpec:
+    # (Agent 移动沿用本机文件操作和已有审批，同名默认保留两份)。
+    return ToolSpec(
+        name=LIBRARY_MOVE_TOOL_NAME,
+        description="移动选中的本机文件至一个已有或新建的绝对目录。同名文件自动改名，不覆盖。须经用户批准。",
+        input_schema={
+            "type": "object", "additionalProperties": False,
+            "properties": {
+                "paths": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string"}},
+                "target_dir": {"type": "string", "description": "目标绝对路径"},
+            },
+            "required": ["paths", "target_dir"],
+        },
+        permission=ASK_USER,
+        metadata={"category": "library", "display": "移动本机文件"},
+    )
+
+
+def library_note_save_tool_spec() -> ToolSpec:
+    # (现有笔记经库保存，复用版本检查和原有写入权限档位)。
+    return ToolSpec(
+        name=LIBRARY_NOTE_SAVE_TOOL_NAME,
+        description="保存已经读取过的 Markdown 笔记。提供笔记库 root、相对 path、read_note 返回的 revision 和完整新正文。冲突时重读，保留未要求修改的段落。",
+        input_schema={
+            "type": "object", "additionalProperties": False,
+            "properties": {key: {"type": "string"} for key in ("root", "path", "revision", "content")},
+            "required": ["root", "path", "revision", "content"],
+        },
+        permission=ASK_USER,
+        metadata={"category": "library", "display": "保存笔记"},
     )
 
 
@@ -140,6 +178,22 @@ def make_library_files_handler(execute_operation: _OPERATION_EXECUTOR):
     async def handler(call: ToolCall) -> ToolResult:
         args = _args(call)
         action = str(args.get("action") or "").strip().lower()
+        if action == "read_note":
+            root, path = args.get("root"), args.get("path")
+            if not isinstance(root, str) or not root or not isinstance(path, str) or not path:
+                return _failed(call, "read_note 需要笔记库 root 和相对 path")
+            data = _unwrap(await execute_operation("libraryfs.notes.read", {"root": root, "path": path}, _metadata(call)))
+            if data.get("error") or not data.get("revision"):
+                return _failed(call, str(data.get("error") or "笔记无法读取"))
+            content = str(data.get("content") or "")
+            offset = max(0, int(args.get("offset") or 0))
+            end = offset + 16_000
+            return ToolResult(
+                call_id=call.id, name=call.name, status="ok", content=content[offset:end],
+                metadata={"path": data.get("path"), "revision": data["revision"], "length": len(content),
+                          "next_offset": end if end < len(content) else None,
+                          "links": data.get("links", []), "backlinks": data.get("backlinks", [])},
+            )
         if action == "search":
             payload = {
                 "query": str(args.get("query") or ""),
@@ -149,6 +203,9 @@ def make_library_files_handler(execute_operation: _OPERATION_EXECUTOR):
                 "size_min": args.get("size_min"),
                 "size_max": args.get("size_max"),
                 "modified_within_days": args.get("modified_within_days"),
+                "tags": args.get("tags") or [],
+                "rating_min": int(args.get("rating_min") or 0),
+                "favorite_only": bool(args.get("favorite_only")),
                 "sort": str(args.get("sort") or "relevance"),
                 "descending": bool(args.get("descending")),
                 "limit": int(args.get("limit") or 30),
@@ -161,18 +218,30 @@ def make_library_files_handler(execute_operation: _OPERATION_EXECUTOR):
             lines = [_format_item(item) for item in items]
             total = data.get("total")
             header = f"{len(lines)} shown" + (f" / {total} total" if total is not None else "")
+            if data.get("search_notice"):
+                header += " · " + data["search_notice"]
             return ToolResult(
                 call_id=call.id,
                 name=call.name,
                 status="ok",
                 content=header + ("\n" + "\n".join(lines) if lines else "\n(no results)"),
-                metadata={"items": items[:60], "total": total},
+                metadata={"items": items[:60], "total": total, "source": data.get("source"),
+                          "total_exact": data.get("total_exact"), "search_notice": data.get("search_notice")},
             )
-        if action == "stat":
+        if action in {"stat", "preview"}:
             path = str(args.get("path") or "").strip()
             if not path:
-                return _failed(call, "stat 需要 path")
-            data = _unwrap(await execute_operation("libraryfs.stat", {"path": path}, _metadata(call)))
+                return _failed(call, f"{action} 需要 path")
+            data = _unwrap(await execute_operation(f"libraryfs.{action}", {"path": path}, _metadata(call)))
+            if action == "preview":
+                if data.get("error"):
+                    return _failed(call, str(data["error"]))
+                text = str(data.get("text") or "")
+                return ToolResult(
+                    call_id=call.id, name=call.name, status="ok",
+                    content=text[:16_000] if text else f"{data.get('name', path)} | {data.get('mime', '')}",
+                    metadata={key: data[key] for key in ("path", "kind", "mime", "size") if key in data},
+                )
             item = data.get("item") or {}
             if not item:
                 return _failed(call, str(data.get("error") or "文件不存在"))
@@ -282,10 +351,46 @@ def make_library_files_handler(execute_operation: _OPERATION_EXECUTOR):
                 status="ok",
                 content=("located " if action == "locate" else "opened ") + path,
             )
-        return _failed(call, "action 必须是 search、stat、list_assets、collect、collections、locate 或 open")
+        return _failed(call, "未知的资料库操作")
 
     return handler
 
 
 def library_tool_handlers(execute_operation: _OPERATION_EXECUTOR) -> dict[str, Callable[[ToolCall], Awaitable[ToolResult]]]:
-    return {LIBRARY_FILES_TOOL_NAME: make_library_files_handler(execute_operation)}
+    async def save_note(call: ToolCall) -> ToolResult:
+        args = _args(call)
+        if not all(isinstance(args.get(key), str) and args[key] for key in ("root", "path", "revision")) or not isinstance(args.get("content"), str):
+            return _failed(call, "保存笔记需要 root、相对 path、已读取的 revision 和完整正文")
+        result = _unwrap(await execute_operation("libraryfs.notes.save", args, _metadata(call)))
+        if result.get("error") or not result.get("revision"):
+            return _failed(call, str(result.get("error") or "笔记未保存"))
+        return ToolResult(call_id=call.id, name=call.name, status="ok", content="笔记已保存", metadata=result)
+
+    async def move(call: ToolCall) -> ToolResult:
+        from pathlib import Path
+
+        args = _args(call)
+        paths = args.get("paths")
+        target = str(args.get("target_dir") or "")
+        if (not isinstance(paths, list) or not 1 <= len(paths) <= 200
+                or not Path(target).is_absolute()
+                or any(not isinstance(path, str) or not Path(path).is_absolute() for path in paths)):
+            return _failed(call, "请提供源文件和目标目录的绝对路径")
+        data = _unwrap(await execute_operation("libraryfs.file.operate", {
+            "op": "move", "paths": paths, "target_dir": target, "conflict": "rename",
+        }, _metadata(call)))
+        if data.get("error"):
+            return _failed(call, str(data["error"]))
+        if not data.get("ok") and data.get("failed"):
+            return _failed(call, str((data.get("items") or [{}])[0].get("message") or "没有成功移动文件"))
+        return ToolResult(
+            call_id=call.id, name=call.name, status="ok",
+            content=f"成功 {data.get('ok', 0)} 项，跳过 {data.get('skipped', 0)} 项，失败 {data.get('failed', 0)} 项",
+            metadata=data,
+        )
+
+    return {
+        LIBRARY_FILES_TOOL_NAME: make_library_files_handler(execute_operation),
+        LIBRARY_MOVE_TOOL_NAME: move,
+        LIBRARY_NOTE_SAVE_TOOL_NAME: save_note,
+    }

@@ -53,7 +53,11 @@ export function useBrowserDownloadHandoff(options: { requestRpc: RequestRpc; toa
   const tracked = new Map<string, Tracked>()
   let ticker: ReturnType<typeof setInterval> | null = null
   let started = false
+  let lifetime = 0
+  let progressRequest: object | null = null
+  let progressAgain = false
 
+  const isCurrent = (owner: number) => started && owner === lifetime
   const key = (tab: string, url: string) => `${tab}\u0000${url}`
 
   function settle(tab: string, url: string, headers: Headers | null) {
@@ -79,11 +83,9 @@ export function useBrowserDownloadHandoff(options: { requestRpc: RequestRpc; toa
     if (!hasSplitNative()) return false
     let ready = false
     try {
-      const listing = (await options.requestRpc('plugin.system.list', {})) as
-        | { plugins?: Array<{ id?: string; name?: string; enabled?: boolean; available?: boolean; backend?: { state?: string } }> }
-        | undefined
-      const plugin = (listing?.plugins || []).find((row) => row.id === 'easynet' || row.name === 'easynet')
-      ready = Boolean(plugin?.enabled && plugin?.available && plugin?.backend?.state === 'ready')
+      // (下载接管直接检查内置服务，不依赖插件列表)。
+      const status = (await options.requestRpc('easynet.status', {})) as { downloads?: unknown } | undefined
+      ready = Array.isArray(status?.downloads)
     } catch {
       ready = false
     }
@@ -95,48 +97,65 @@ export function useBrowserDownloadHandoff(options: { requestRpc: RequestRpc; toa
   }
 
   // ── 进度：只在有任务在跑的时候轮询，全部结束就停 ──────────────────
-  async function pushProgress(): Promise<void> {
-    if (!tracked.size) {
+  async function pushProgress(refreshAfterCurrent = false): Promise<void> {
+    if (!started || !tracked.size) {
       stopTicker()
       return
     }
-    let tasks: Array<Record<string, unknown>> = []
-    try {
-      const status = (await options.requestRpc('easynet.status', {})) as { downloads?: Array<Record<string, unknown>> } | undefined
-      tasks = Array.isArray(status?.downloads) ? status!.downloads! : []
-    } catch {
-      // 插件暂时不可用：这一轮不更新，下一轮再试；不伪造进度。
+    if (progressRequest) {
+      // A new handoff or action deserves a fresh snapshot, but ticks must not
+      // enqueue extra work while the same RPC is still outstanding.
+      if (refreshAfterCurrent) progressAgain = true
       return
     }
-    const rows: ProgressRow[] = []
-    for (const [gid, meta] of tracked) {
-      const task = tasks.find((row) => row?.gid === gid)
-      if (!task) {
-        rows.push({ gid, tab: meta.tab, filename: meta.filename, status: 'gone', completed: 0, total: 0, speed: 0, errorText: '', directory: meta.directory })
-        continue
+    const request = {}
+    progressRequest = request
+    try {
+      const status = (await options.requestRpc('easynet.status', {})) as { downloads?: Array<Record<string, unknown>> } | undefined
+      // A stopped lifetime or a snapshot requested before a new task/action
+      // cannot remove that task or stop the ticker that now belongs to it.
+      if (progressRequest !== request || progressAgain || !Array.isArray(status?.downloads)) return
+      const tasks = status.downloads
+      const rows: ProgressRow[] = []
+      for (const [gid, meta] of tracked) {
+        const task = tasks.find((row) => row?.gid === gid)
+        if (!task) {
+          rows.push({ gid, tab: meta.tab, filename: meta.filename, status: 'gone', completed: 0, total: 0, speed: 0, errorText: '', directory: meta.directory })
+          continue
+        }
+        rows.push({
+          gid,
+          tab: meta.tab,
+          filename: String(task.filename || meta.filename),
+          status: String(task.status || ''),
+          completed: Number(task.completedLength || 0),
+          total: Number(task.totalLength || 0),
+          speed: Number(task.downloadSpeed || 0),
+          errorText: String(task.errorText || ''),
+          directory: String(task.directory || meta.directory),
+        })
+        if (task.filename) meta.filename = String(task.filename)
+        if (task.directory) meta.directory = String(task.directory)
       }
-      rows.push({
-        gid,
-        tab: meta.tab,
-        filename: String(task.filename || meta.filename),
-        status: String(task.status || ''),
-        completed: Number(task.completedLength || 0),
-        total: Number(task.totalLength || 0),
-        speed: Number(task.downloadSpeed || 0),
-        errorText: String(task.errorText || ''),
-        directory: String(task.directory || meta.directory),
-      })
-      if (task.filename) meta.filename = String(task.filename)
-      if (task.directory) meta.directory = String(task.directory)
+      window.dispatchEvent(new CustomEvent('sunday:easynet-download-progress', { detail: { tasks: rows } }))
+      if (progressRequest === request && !progressAgain && !rows.some(row => ACTIVE_STATES.has(row.status))) stopTicker()
+    } catch {
+      // Leave the timer running after a transient RPC failure or timeout.
+    } finally {
+      if (progressRequest === request) {
+        progressRequest = null
+        if (progressAgain) {
+          progressAgain = false
+          void pushProgress()
+        }
+      }
     }
-    window.dispatchEvent(new CustomEvent('sunday:easynet-download-progress', { detail: { tasks: rows } }))
-    if (!rows.some((row) => ACTIVE_STATES.has(row.status))) stopTicker()
   }
 
   function startTicker() {
-    if (ticker) return
-    void pushProgress()
-    ticker = setInterval(() => { void pushProgress() }, TICK_MS)
+    if (!started || !tracked.size) return
+    if (!ticker) ticker = setInterval(() => { void pushProgress() }, TICK_MS)
+    void pushProgress(true)
   }
 
   function stopTicker() {
@@ -146,14 +165,16 @@ export function useBrowserDownloadHandoff(options: { requestRpc: RequestRpc; toa
   }
 
   async function handoff(tab: string, url: string) {
+    const owner = lifetime
     // 先挂等待，再发命令：命令的结果走事件回来，命令本身不阻塞。
     const waiting = waitHeaders(tab, url)
     try {
       await browserDownloadHeaders(tab, url)
     } catch {
-      settle(tab, url, null)
+      if (isCurrent(owner)) settle(tab, url, null)
     }
     const headers = await waiting
+    if (!isCurrent(owner)) return
     const payload: Record<string, string> = {}
     if (headers?.cookie) payload.Cookie = headers.cookie
     if (headers?.userAgent) payload['User-Agent'] = headers.userAgent
@@ -163,6 +184,7 @@ export function useBrowserDownloadHandoff(options: { requestRpc: RequestRpc; toa
         source: 'browser',
         headers: payload,
       })) as { gid?: string; filename?: string; directory?: string } | undefined
+      if (!isCurrent(owner)) return
       const gid = String(result?.gid || '')
       if (gid) {
         tracked.set(gid, {
@@ -179,6 +201,7 @@ export function useBrowserDownloadHandoff(options: { requestRpc: RequestRpc; toa
         }),
       )
     } catch (error) {
+      if (!isCurrent(owner)) return
       // 接管没成功就让原生下载走一遍：用户至少还能拿到文件，并知道为什么换了通道。
       const reason = message(error)
       try {
@@ -194,22 +217,30 @@ export function useBrowserDownloadHandoff(options: { requestRpc: RequestRpc; toa
     const detail = (event as CustomEvent<{ gid?: string; action?: string }>).detail
     const gid = String(detail?.gid || '')
     const action = String(detail?.action || '')
-    if (!gid || !action) return
+    if (!started || !gid || !action) return
+    const owner = lifetime
     try {
       await options.requestRpc('easynet.transfer.action', { gid, action })
     } catch (error) {
-      options.toast('error', `操作没生效：${message(error)}`)
+      if (isCurrent(owner)) options.toast('error', `操作没生效：${message(error)}`)
     }
-    void pushProgress()
+    if (isCurrent(owner)) startTicker()
   }
 
   async function start(): Promise<void> {
     if (started || !hasSplitNative()) return
     started = true
-    stops.push(await subscribeBrowserDownloadRequests(({ tab, url }) => { void handoff(tab, url) }))
-    stops.push(await subscribeBrowserDownloadHeaders(({ tab, url, cookie, userAgent }) => {
-      settle(tab, url, { cookie, userAgent })
-    }))
+    const owner = ++lifetime
+    const offRequests = await subscribeBrowserDownloadRequests(({ tab, url }) => {
+      if (isCurrent(owner)) void handoff(tab, url)
+    })
+    if (!isCurrent(owner)) { offRequests(); return }
+    stops.push(offRequests)
+    const offHeaders = await subscribeBrowserDownloadHeaders(({ tab, url, cookie, userAgent }) => {
+      if (isCurrent(owner)) settle(tab, url, { cookie, userAgent })
+    })
+    if (!isCurrent(owner)) { offHeaders(); return }
+    stops.push(offHeaders)
     window.addEventListener('sunday:easynet-download-action', onAction)
     await syncTakeover()
   }
@@ -217,8 +248,13 @@ export function useBrowserDownloadHandoff(options: { requestRpc: RequestRpc; toa
   function stop(): void {
     started = false
     window.removeEventListener('sunday:easynet-download-action', onAction)
-    for (const entry of pending.values()) clearTimeout(entry.timer)
+    for (const entry of pending.values()) {
+      clearTimeout(entry.timer)
+      entry.resolve(null)
+    }
     pending.clear()
+    progressAgain = false
+    progressRequest = null
     stopTicker()
     for (const off of stops.splice(0)) off()
   }

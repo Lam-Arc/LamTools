@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, Globe, MoreHorizontal, PictureInPicture2, Plus, RotateCw, Search, Square, X, ZoomIn, ZoomOut } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, MoreHorizontal, PictureInPicture2, Plus, RotateCw, Search, Square, X, ZoomIn, ZoomOut } from 'lucide-vue-next'
 import { browserNative, forgetBrowserTab, hasSplitNative, subscribeBrowserEvents, webviewBoundsArgs, type BrowserNativeEvent } from '@/split/native'
 import { hostBlockedByOverlay, obscuresHostNode } from '@/split/browserOverlay'
 import { browserVisible, layoutPhaseOfController, serializeBounds, type BrowserLayoutPhase } from '@/split/browserVisibility'
@@ -20,7 +22,7 @@ import { canRebuildLostTab, nativeTabLost } from '@/split/browserRecovery'
 // user:“browser 首页 UI参考，核心仅为中间的输入栏，上方的网址栏和标签页，其余均为可选自定义组件或不实现”+
 // (首页只在“这个标签没有可见网页”时出现；判据与问候语时段都在 browserHome，组件只负责画)。
 import BrowserHomeView from './BrowserHomeView.vue'
-import { browserHomeVisible } from '@/split/browserHome'
+import { browserHomeVisible, type BrowserHomeShortcuts } from '@/split/browserHome'
 // user:“悬浮窗：可拖动、可缩放的小窗…原生 webview 没有圆角与阴影，所以浮窗外观要用 DOM 边框 + 内缩”+
 // (形态与矩形的算术全在 surfaceModes：这里只把结论变成一次 CSS 定位和一次 browser_bounds)。
 import { defaultFloatFrame, exclusiveSurfaceOwners, fitFloatFrame, moveFloatFrame, normalizeZoom, resizeFloatFrame, surfaceAvailability, zoomPercent, type SurfaceFrame, type SurfaceMode } from '@/workspace/surface'
@@ -43,7 +45,7 @@ export interface SplitBrowserServices {
   openExternal: (url: string) => Promise<void>
 }
 // user:“交互测试”“支持一下”+(可注入隔离浏览器服务；可选的 pane/controller 让浏览器自己能开新标签)。
-const props = defineProps<{ tab: SplitTab; visible: boolean; services?: SplitBrowserServices; pane?: string; controller?: WorkspaceController }>()
+const props = defineProps<{ tab: SplitTab; visible: boolean; services?: SplitBrowserServices; pane?: string; controller?: WorkspaceController; homeShortcuts?: BrowserHomeShortcuts }>()
 // user:“快速精准高效的解决”+(导航和缩放写回同一份可恢复的标签记录)。
 function updateTab(patch: Partial<Pick<SplitTab, 'resource' | 'title' | 'zoom'>>) {
   if (props.controller?.updateTabMetadata) props.controller.updateTabMetadata(props.tab.id, patch)
@@ -58,6 +60,9 @@ const services: SplitBrowserServices = props.services ?? {
 // user:“浏览器地址栏里显示出 [object Object]”+(地址栏只收字符串：标签上万一带着对象/数字，
 // 输入框回落成空字符串，绝不把 String(对象) 的结果贴到地址栏里；标题同理)。
 const address = ref(addressText(props.tab.resource)), host = ref<HTMLElement | null>(null), error = ref(''), retriable = ref(false)
+// (播放器全屏沿用当前网页，只切换宿主矩形与输入坐标)。
+const fullscreenBrowser = ref<string | null>(null)
+const playerFullscreen = computed(() => fullscreenBrowser.value === props.tab.id)
 // user:“我怎么把页面交给agent？有UI吗？”+(用户动过这个网页后它归人：页眉显示「交回给 Agent」，
 // 点了就把控制权还给 Agent；不点也行，静默 45 秒会自动交还)。
 const owner = ref<'agent' | 'human'>('agent')
@@ -262,7 +267,8 @@ function easyNetOpen(task: EasyNetTask) {
 }
 function openEasyNetDownloads() {
   try { sessionStorage.setItem('easynet:page', 'transfer') } catch { /* 没有 sessionStorage 也照样能跳 */ }
-  window.dispatchEvent(new CustomEvent('sunday:open-plugin-page', { detail: { plugin: 'easynet', id: 'network' } }))
+  // (下载详情进入正式网络应用)。
+  window.dispatchEvent(new CustomEvent('sunday:open-app-page', { detail: { view: 'easynet' } }))
 }
 onMounted(() => window.addEventListener('sunday:easynet-download-progress', onEasyNetProgress))
 onBeforeUnmount(() => window.removeEventListener('sunday:easynet-download-progress', onEasyNetProgress))
@@ -487,6 +493,14 @@ const groupId = computed(() => {
     : `surface:${props.tab.id}`
 })
 function options() {
+  if (playerFullscreen.value) {
+    const args = webviewBoundsArgs({
+      surfaceId: props.tab.id,
+      contentRect: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
+      visible: true,
+    }, window.devicePixelRatio || 1)
+    return { ...args, surfaceId: props.tab.id, physical: true, isFloat: isFloatSurface.value, stackIndex: stackIndex.value, group: groupId.value }
+  }
   // user:“矩形唯一来源 + 越界不变量 + 单一可见性判定”+(V2-C1b：contentRect 来自引擎；
   // 越界用 clampToHost 求交并报 overflow；visible 只由 browserVisible 决定
   // ——浮层计数来自单一登记口，浮窗拖动（floating）不让位。)
@@ -506,7 +520,7 @@ function options() {
   const overlayCount = isComposed.value ? 0 : (overlayDepth() + (contextMenuState.open ? 1 : 0))
   // user:“首页显示期间必须保证该标签没有可见 webview / 置底先让开 / 有浮层压在宿主机上”+
   // (DirectComposition 模式下菜单不隐藏网页；但浮层或分隔条拖拽期间隐藏实时网页并展示模糊冻结帧，松手立刻恢复)。
-  const areaVisible = props.visible && !floatBehind.value && !homeVisible.value && !dragYield.value && (isComposed.value || !hostBlockedByOverlay(host.value))
+  const areaVisible = !fullscreenBrowser.value && props.visible && !floatBehind.value && !homeVisible.value && !dragYield.value && (isComposed.value || !hostBlockedByOverlay(host.value))
   const visible = rect ? browserVisible({ rect, areaVisible, overlayCount, phase: isComposed.value ? 'idle' : visibilityPhase() }) : false
   const dpr = typeof window === 'undefined' ? 1 : (window.devicePixelRatio || 1)
   // user:“下发改用 webviewBoundsArgs”+(CSS px × dpr 只在这一处乘；physical=true 告诉命令层别再造二次换算)。
@@ -586,6 +600,12 @@ async function sync() {
   finally { syncing = false; if (needsSync) { needsSync = false; void sync() } }
 }
 function applyEvent(payload: BrowserNativeEvent) {
+  if (!disposed && payload.fullscreen !== undefined) {
+    if (payload.fullscreen) fullscreenBrowser.value = payload.id
+    else if (!payload.id || fullscreenBrowser.value === payload.id) fullscreenBrowser.value = null
+    queueSync()
+    return
+  }
   if (disposed || payload.id !== props.tab.id) return
   // user:“地址栏下方出现 [object Object] 文本”+(事件里的 message 也可能被塞成对象：
   //  入口处就折成一句话，界面永远拿不到对象)。
@@ -833,6 +853,14 @@ function onSurfaceEscape(event: KeyboardEvent) {
 // user:“常用快捷键”+(只在 Sunday 界面有焦点时生效；网页获得焦点后按键进入网页，这是 M1 的已知限制)。
 // user:“聚焦是一个无意义功能，移除”+(移除聚焦全屏快捷键，保留网页查找与地址栏快捷键)。
 function onKeydown(event: KeyboardEvent) {
+  if (fullscreenBrowser.value) {
+    if (playerFullscreen.value && event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      void services.call(props.tab.id, 'fullscreen', { on: false }).catch(cause => { error.value = errorText(cause) })
+    }
+    return
+  }
   if (!props.visible) return
   if (event.key === 'Escape' && surface.value !== 'split') { event.preventDefault(); event.stopPropagation(); exitSurface(); return }
   if (!event.ctrlKey) return
@@ -998,8 +1026,8 @@ function routeMouseInput(kind: number, event: MouseEvent, wheelDelta = 0) {
   const r = host.value?.getBoundingClientRect()
   if (!r || r.width <= 0 || r.height <= 0) return
   const dpr = typeof window === 'undefined' ? 1 : (window.devicePixelRatio || 1)
-  const x = Math.round((event.clientX - r.left) * dpr)
-  const y = Math.round((event.clientY - r.top) * dpr)
+  const x = Math.round((event.clientX - (playerFullscreen.value ? 0 : r.left)) * dpr)
+  const y = Math.round((event.clientY - (playerFullscreen.value ? 0 : r.top)) * dpr)
   let vk = 0
   if (event.buttons & 1) vk |= 0x0001
   if (event.buttons & 2) vk |= 0x0002
@@ -1097,14 +1125,14 @@ function onHostWheel(event: WheelEvent) {
       <button class="split-text-button" type="button" @click="decidePermission('allow', 'site')">该站点始终允许</button>
       <button class="split-text-button" type="button" @click="decidePermission('deny', 'once')">拒绝</button>
     </div>
-    <p v-if="noticeLabel" class="split-browser-notice" role="status">{{ noticeLabel }}</p>
+    <p v-if="noticeLabel" class="split-browser-notice" role="status"><SundayStatus kind="notice">{{ noticeLabel }}</SundayStatus></p>
     <div v-if="downloadsOpen" class="split-browser-downloads" role="region" aria-label="下载列表">
-      <p v-if="!downloads.length && !easyNetTasks.length" class="split-browser-downloads-empty">还没有下载</p>
+      <p v-if="!downloads.length && !easyNetTasks.length" class="split-browser-downloads-empty"><SundayStatus kind="empty">还没有下载</SundayStatus></p>
       <!-- user:“下载进度不镜像本身就是反直觉且不原生，改掉”+(接管的任务和原生下载一样有进度与操作)。 -->
       <div v-for="task in easyNetTasks" :key="task.gid" class="split-browser-download-net">
         <div class="split-browser-download-row">
           <span class="split-browser-download-name" :title="task.filename">{{ task.filename }}</span>
-          <span class="split-browser-download-state">{{ easyNetLabel(task.status) }}<template v-if="task.status === 'active' && task.speed"> · {{ easyNetSpeed(task.speed) }}</template></span>
+          <span class="split-browser-download-state"><SundayStatusMark :kind="taskStatusKind(task.status)" :size="14" /> {{ easyNetLabel(task.status) }}<template v-if="task.status === 'active' && task.speed"> · {{ easyNetSpeed(task.speed) }}</template></span>
           <span class="split-browser-download-percent">{{ easyNetPercent(task) }}%</span>
         </div>
         <div class="split-browser-download-track" role="progressbar" :aria-valuenow="easyNetPercent(task)" aria-valuemin="0" aria-valuemax="100" :aria-label="task.filename"><span :style="{ width: `${easyNetPercent(task)}%` }" /></div>
@@ -1132,16 +1160,17 @@ function onHostWheel(event: WheelEvent) {
       <button class="split-icon-button" type="button" title="下一个" aria-label="下一个" @click="findStep('next')"><ChevronDown :size="14" /></button>
       <button class="split-icon-button" type="button" title="关闭查找" aria-label="关闭查找" @click="closeFind"><X :size="12" /></button>
     </div>
-    <p v-if="errorLabel" class="split-content-error" role="alert">{{ errorLabel }}<button v-if="retriable" class="split-text-button" type="button" @click="navigate">重试</button><button v-if="certificateHost" class="split-text-button" type="button" @click="continueCertificate">继续访问（不推荐）</button><button class="split-text-button" type="button" :disabled="checkingNetwork" @click="checkBrowserNetwork">{{ checkingNetwork ? '检查中…' : '检查网络' }}</button></p>
+    <p v-if="errorLabel" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ errorLabel }}<button v-if="retriable" class="split-text-button" type="button" @click="navigate">重试</button><button v-if="certificateHost" class="split-text-button" type="button" @click="continueCertificate">继续访问（不推荐）</button><button class="split-text-button" type="button" :disabled="checkingNetwork" @click="checkBrowserNetwork">{{ checkingNetwork ? '检查中…' : '检查网络' }}</button></p>
     <!-- user:“网络正常，但目标网站无响应”+(结论只显示 EasyNet 测到的结果与建议，不在这里编)。 -->
-    <p v-if="networkHint" class="split-browser-notice" role="status">{{ networkHint }}</p>
+    <p v-if="networkHint" class="split-browser-notice" role="status"><SundayStatus kind="notice">{{ networkHint }}</SundayStatus></p>
     <!-- user:“当浏览器标签没有地址时，在 pane 内渲染一张首页而不是空白”+
          (首页显示期间这个标签**没有**原生 webview：要么还没创建，要么上次建失败退回来了，
           所以这里画的 DOM 一定不会被原生网页盖住；进站后首页自己消失，网页照旧由 Rust 建出来)。 -->
+    <Teleport to="body" :disabled="!playerFullscreen">
     <div
       ref="host"
       class="split-browser-host"
-      :class="{ 'is-composed-live': composedVisible && created && visible && !homeVisible && !overlayYield }"
+      :class="{ 'is-player-fullscreen': playerFullscreen, 'is-composed-live': composedVisible && created && visible && !homeVisible && !overlayYield }"
       @pointermove="onHostPointerMove"
       @pointerdown="onHostPointerDown"
       @pointerup="onHostPointerUp"
@@ -1152,17 +1181,19 @@ function onHostWheel(event: WheelEvent) {
            (网页让位是有意的：原生 webview 永远在 DOM 之上，菜单要能看见就必须让它先退。
             但空出来的宿主区不能是一片“加载失败”的空白 —— 铺一层与主题一致的底色 + 一行很轻的说明，
             菜单一关就撤掉，网页下一帧照旧回来)。 -->
-      <div v-if="overlayYield" class="split-browser-yield" data-browser-yield role="status">
+      <div v-if="overlayYield && !playerFullscreen" class="split-browser-yield" data-browser-yield role="status">
         <img v-if="frozenPreview" class="split-browser-frozen" :src="frozenPreview" alt="" aria-hidden="true" />
         <span v-if="title || hostname(address)" class="split-browser-yield-title">{{ title || hostname(address) }}</span>
         <small>{{ visibilityPhase() === 'draggingTab' ? t('拖拽标签时网页暂时让位') : dragYield ? t('拖动时网页暂时冻结') : t('菜单打开时网页暂时让位') }}</small>
       </div>
-      <BrowserHomeView v-if="homeVisible" ref="homeRef" :controller="controller" :pane="pane" :busy="loading" @submit="submitFromHome">
+      <BrowserHomeView v-if="homeVisible" ref="homeRef" :controller="controller" :pane="pane" :busy="loading" :shortcuts="homeShortcuts" @submit="submitFromHome">
         <!-- 自定义组件扩展位：卡片类组件（参考图里的 Explore / 天气 / 便签）由外层挂进来，首页自己不做假卡片。 -->
         <template #cards><slot name="home-cards" /></template>
       </BrowserHomeView>
-      <div v-else-if="!created" class="split-empty"><Globe :size="26" :stroke-width="1.2" /><span>在这里打开网页，继续手边的工作</span></div>
+      <div v-else-if="!created" class="split-empty"><SundayStatusMark kind="empty" :size="40" /><span>在这里打开网页，继续手边的工作</span></div>
+      <slot v-if="playerFullscreen" name="fullscreen-preview" />
     </div>
+    </Teleport>
     <!-- user:“悬浮窗：可拖动、可缩放的小窗…原生 webview 没有圆角与阴影，所以浮窗外观要用 DOM 边框 + 内缩”+
          (缩放角必须落在网页矩形之外：原生网页永远画在 DOM 之上，落在网页里的把手会被它整个盖掉、点都点不到)。 -->
     <span v-if="surface === 'float'" class="split-browser-resize" title="拖动调整大小" aria-label="拖动调整大小" @pointerdown.prevent="beginSurfaceGesture($event, 'resize')"></span>
@@ -1186,6 +1217,10 @@ function onHostWheel(event: WheelEvent) {
 /* user:“在网页区域显示一层与主题一致的占位背景 + 一行很轻的提示”+(全令牌，不加新颜色)。 */
 .split-browser-host { position: relative; }
 .split-browser-host.is-composed-live { background: transparent !important; }
+.split-browser-host.is-player-fullscreen { position: fixed; inset: 0; z-index: var(--z-fullscreen); pointer-events: auto; background: transparent !important; }
+:global(html:has(> body > .is-player-fullscreen)),
+:global(body:has(> .is-player-fullscreen)) { background: transparent !important; }
+:global(body:has(> .is-player-fullscreen) > :not(.is-player-fullscreen)) { visibility: hidden !important; opacity: 0 !important; }
 .split-browser-yield { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-1); padding: var(--space-4); text-align: center; background: var(--theme-main-background); color: color-mix(in srgb, var(--theme-main-text) 58%, transparent); font-size: 12px; pointer-events: none; overflow: hidden; }
 .split-browser-frozen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(8px) brightness(0.82); transform: scale(1.03); pointer-events: none; }
 .split-browser-yield-title, .split-browser-yield small { position: relative; z-index: 1; }

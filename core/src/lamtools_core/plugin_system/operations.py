@@ -16,7 +16,7 @@ from .capabilities import CapabilityError, assemble_capabilities
 from .config_store import (
     ConfigError, read_config_snapshot, save_config_values,
 )
-from .host import PluginHost
+from .host import EASYNET_ID, PluginHost
 from .settings import read_config
 from .ui import assemble_ui
 
@@ -155,7 +155,8 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
 
     async def list_plugins(request: OperationRequest) -> OperationResult:
         del request
-        plugins = host.discover()
+        # (只在插件管理中列出可管理的插件)。
+        plugins = [plugin for plugin in host.discover() if plugin.name != EASYNET_ID]
         assembly = assemble_capabilities(plugins)
         return OperationResult(
             name="plugin.system.list",
@@ -204,6 +205,13 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
         manifests = host.runtime_manifests()
         assembly = assemble_ui(manifests)
         roots = {manifest.name: manifest.root for manifest in manifests}
+        # (HTML 页面只能通过宿主调用本插件已登记的操作)。
+        page_operations: dict[str, list[str]] = {}
+        if any(page.entry.suffix.lower() == ".html" for page in assembly.pages):
+            for name in catalog.registered():
+                owner = catalog.owner_of(name)
+                if owner.startswith("plugin:"):
+                    page_operations.setdefault(owner.removeprefix("plugin:"), []).append(name)
         return OperationResult(
             name="plugin.system.ui",
             payload={
@@ -220,7 +228,8 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
                 "pages": [
                     {"plugin": page.plugin, "id": page.id, "title": page.title, "order": page.order, "navigation": page.navigation,
                      "version": next(manifest.version for manifest in manifests if manifest.name == page.plugin),
-                     "entry_url": _asset_url(page.plugin, roots.get(page.plugin), page.entry), "file_extensions": list(page.file_extensions)}
+                     "entry_url": _asset_url(page.plugin, roots.get(page.plugin), page.entry), "file_extensions": list(page.file_extensions),
+                     **({"operations": page_operations.get(page.plugin, [])} if page.entry.suffix.lower() == ".html" else {})}
                     for page in assembly.pages
                 ],
                 "windows": [

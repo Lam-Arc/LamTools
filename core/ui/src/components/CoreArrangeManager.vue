@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
 const splitKeyboardActive = useSplitKeyboardScope()
 
@@ -9,8 +11,6 @@ import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowLeft,
-  CalendarClock,
-  CircleAlert,
   Clock3,
   Plus,
   Radar,
@@ -29,6 +29,7 @@ const props = defineProps<{
   requestRpc: CoreDurableRequest
   /** Desktop sends the actions into the header band; phones render them in place. */
   bandActions?: boolean
+  mobile?: boolean
 }>()
 const emit = defineEmits<{
   back: []
@@ -477,76 +478,83 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
-  <div class="arrange-view" :aria-busy="loading && view === 'list'">
+  <div class="arrange-view" :class="{ 'arrange-view--mobile': mobile, 'arrange-view--band': bandActions }" :aria-busy="loading && view === 'list'">
     <main class="arrange-page full-area-column">
-      <FullAreaActions :to-band="bandActions">
-        <template v-if="view === 'list'">
-          <button class="icon-button" type="button" :disabled="loading" :aria-label="t('刷新')" :title="t('刷新')" @click="loadJobs">
-            <RotateCw :size="14" :stroke-width="1.8" aria-hidden="true" />
+      <div class="arrange-local-header">
+        <!-- (任务首页由底栏切换，进入内页才显示返回)。 -->
+        <div class="arrange-mobile-head">
+          <!-- (任务标签用独立页眉，表单可点返回，列表交给标签栏关闭)。 -->
+          <button v-if="view !== 'list' || (!mobile && bandActions)" class="arrange-back" type="button" :aria-label="t('返回')" :title="t('返回')" @click="onBackClick">
+            <ArrowLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
           </button>
-          <button class="primary-button" type="button" @click="openCreateForm()">{{ t("创建定时任务") }}</button>
-        </template>
-        <button
-          v-else-if="view === 'create'"
-          class="primary-button"
-          type="button"
-          :disabled="formSubmitting || !formInstruction.trim() || !scheduleReady || !formModelId"
-          @click="submitForm"
-        >{{ formSubmitting ? t("创建中…") : t("创建定时任务") }}</button>
-        <template v-else-if="editingJob">
+          <div v-if="view === 'list'" class="arrange-head-copy">
+            <h1 class="arrange-title">{{ t("定时任务") }}</h1>
+            <p v-if="!schedulerNotice || !mobile" class="arrange-subtitle">{{ t("按计划运行任务，或在需要时随时执行。") }}</p>
+          </div>
+          <p v-else-if="view === 'create'" class="arrange-crumb">{{ t("定时任务") }}<span class="crumb-sep" aria-hidden="true">›</span>{{ t("新建任务") }}</p>
+          <p v-else class="arrange-crumb">{{ t("定时任务") }}<span class="crumb-sep" aria-hidden="true">›</span> {{ editingJob ? truncateTitle(displayTitle(editingJob)) : '' }}</p>
+        </div>
+        <FullAreaActions v-if="view !== 'create' || mobile" :to-band="bandActions">
+          <template v-if="view === 'list'">
+            <button class="icon-button" type="button" :disabled="loading" :aria-label="t('刷新')" :title="t('刷新')" @click="loadJobs">
+              <RotateCw :size="14" :stroke-width="1.8" aria-hidden="true" />
+            </button>
+            <button class="primary-button" type="button" @click="openCreateForm()">
+              <Plus v-if="mobile" :size="17" aria-hidden="true" />
+              {{ t("创建定时任务") }}
+            </button>
+          </template>
           <button
+            v-else-if="view === 'create'"
             class="primary-button"
             type="button"
             :disabled="formSubmitting || !formInstruction.trim() || !scheduleReady || !formModelId"
             @click="submitForm"
-          >{{ formSubmitting ? t("保存中…") : t("保存") }}</button>
-          <button
-            v-if="['scheduled', 'waiting', 'running'].includes(editingJob.status)"
-            class="quiet-button"
-            type="button"
-            :disabled="busyIds.has(editingJob.id)"
-            @click="changeStatus(editingJob, 'pause')"
-          >{{ t("暂停") }}</button>
-          <button
-            v-else-if="editingJob.status === 'paused'"
-            class="quiet-button"
-            type="button"
-            :disabled="busyIds.has(editingJob.id)"
-            @click="changeStatus(editingJob, 'resume')"
-          >{{ t("恢复") }}</button>
-          <button
-            v-if="!terminal.has(editingJob.status)"
-            class="quiet-button danger"
-            type="button"
-            :disabled="busyIds.has(editingJob.id)"
-            @click="changeStatus(editingJob, 'cancel')"
-          >{{ t("取消任务") }}</button>
-        </template>
-      </FullAreaActions>
-
-      <div class="arrange-mobile-head">
-        <button class="arrange-back" type="button" :aria-label="t('返回')" :title="t('返回')" @click="onBackClick">
-          <ArrowLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
-        </button>
-        <div v-if="view === 'list'" class="arrange-head-copy">
-          <h1 class="arrange-title">{{ t("定时任务") }}</h1>
-          <p class="arrange-subtitle">{{ t("按计划运行任务，或在需要时随时执行。") }}</p>
-        </div>
-        <p v-else-if="view === 'create'" class="arrange-crumb">{{ t("定时任务") }}<span class="crumb-sep" aria-hidden="true">›</span>{{ t("新建任务") }}</p>
-        <p v-else class="arrange-crumb">{{ t("定时任务") }}<span class="crumb-sep" aria-hidden="true">›</span> {{ editingJob ? truncateTitle(displayTitle(editingJob)) : '' }}</p>
+          >{{ formSubmitting ? t("创建中…") : t("创建定时任务") }}</button>
+          <template v-else-if="editingJob">
+            <button
+              class="primary-button"
+              type="button"
+              :disabled="formSubmitting || !formInstruction.trim() || !scheduleReady || !formModelId"
+              @click="submitForm"
+            >{{ formSubmitting ? t("保存中…") : t("保存") }}</button>
+            <button
+              v-if="['scheduled', 'waiting', 'running'].includes(editingJob.status)"
+              class="quiet-button"
+              type="button"
+              :disabled="busyIds.has(editingJob.id)"
+              @click="changeStatus(editingJob, 'pause')"
+            >{{ t("暂停") }}</button>
+            <button
+              v-else-if="editingJob.status === 'paused'"
+              class="quiet-button"
+              type="button"
+              :disabled="busyIds.has(editingJob.id)"
+              @click="changeStatus(editingJob, 'resume')"
+            >{{ t("恢复") }}</button>
+            <button
+              v-if="!terminal.has(editingJob.status)"
+              class="quiet-button danger"
+              type="button"
+              :disabled="busyIds.has(editingJob.id)"
+              @click="changeStatus(editingJob, 'cancel')"
+            >{{ t("取消任务") }}</button>
+          </template>
+        </FullAreaActions>
       </div>
 
       <!-- 列表 -->
       <template v-if="view === 'list'">
         <!-- user:“这个组内的 UI 设计与风格”+(定时任务的模板、任务卡与提示使用共享页面样式)。 -->
         <p v-if="schedulerNotice" class="arrange-notice sunday-page-status" role="status">
-          <CircleAlert :size="14" :stroke-width="1.8" aria-hidden="true" />
+          <SundayStatusMark kind="notice" :size="18" />
           <span>{{ schedulerNotice }}</span>
         </p>
 
-        <p v-if="loading" class="arrange-loading" role="status">{{ t("正在读取定时任务…") }}</p>
+        <p v-if="loading" class="arrange-loading" role="status"><SundayStatus kind="loading">{{ t("正在读取定时任务…") }}</SundayStatus></p>
 
         <div v-else-if="error" class="arrange-error sunday-page-status sunday-page-status--error" role="alert">
+          <SundayStatusMark kind="error" :size="18" />
           <span>{{ error }}</span>
           <button class="btn btn--secondary btn--sm" type="button" @click="loadJobs">{{ t("重试") }}</button>
         </div>
@@ -564,13 +572,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           </div>
 
           <section class="arrange-section">
-            <h3 class="section-label">{{ t("已创建任务") }}</h3>
+            <h3 v-if="jobs.length || !mobile" class="section-label">{{ t("已创建任务") }}</h3>
             <div v-if="jobs.length === 0" class="full-area-empty" data-arrange-empty>
-              <span class="full-area-empty-icon" aria-hidden="true"><CalendarClock :size="18" :stroke-width="1.8" /></span>
+              <SundayStatusMark class="full-area-empty-icon" kind="empty" />
               <h2 class="full-area-empty-title">{{ t("还没有定时任务") }}</h2>
-              <p class="full-area-empty-hint">{{ t("定时任务是一句交给 Agent 的长期指令：到点它会自己开工，跑完把结果留在会话里。 点右上角「创建定时任务」，或直接在聊天里说「每天九点把 XX 做一遍」。") }}</p>
+              <p v-if="!mobile" class="full-area-empty-hint">{{ t("定时任务是一句交给 Agent 的长期指令：到点它会自己开工，跑完把结果留在会话里。 点右上角「创建定时任务」，或直接在聊天里说「每天九点把 XX 做一遍」。") }}</p>
             </div>
-            <p v-else-if="filteredJobs.length === 0" class="tab-empty">{{ t("这个状态下暂无任务。") }}</p>
+            <p v-else-if="filteredJobs.length === 0" class="tab-empty"><SundayStatus kind="empty">{{ t("这个状态下暂无任务。") }}</SundayStatus></p>
             <div v-else class="card-list" role="list">
               <article
                 v-for="job in filteredJobs"
@@ -586,7 +594,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 <p class="card-desc">{{ instruction(job) }}</p>
                 <footer class="card-foot">
                   <span class="status-chip" :style="{ color: statusColor(job.status) }">
-                    <span class="status-dot" :style="{ background: statusColor(job.status) }" aria-hidden="true" />
+                    <SundayStatusMark :kind="taskStatusKind(job.status)" :size="15" />
                     {{ statusLabel(job.status) }}
                   </span>
                   <span class="schedule-chip">
@@ -622,7 +630,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <p>{{ view === 'create' ? t("配置任务的执行时间、指令和运行方式。") : t("调整此任务的执行时间、指令和运行方式。") }}</p>
         </header>
 
-        <div class="form-tabs" role="tablist" :aria-label="t('任务页签')" @keydown="onTabGroupKeydown">
+        <div v-if="view === 'edit' || mobile" class="form-tabs" role="tablist" :aria-label="t('任务页签')" @keydown="onTabGroupKeydown">
           <button type="button" role="tab" :aria-selected="formTab === 'settings'" :tabindex="formTab === 'settings' ? 0 : -1" :class="{ active: formTab === 'settings' }" @click="formTab = 'settings'">{{ t("设置") }}</button>
           <button type="button" role="tab" :aria-selected="formTab === 'history'" :tabindex="formTab === 'history' ? 0 : -1" :class="{ active: formTab === 'history' }" @click="openHistoryTab">{{ t("历史") }}</button>
         </div>
@@ -631,7 +639,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <div v-if="view === 'edit' && editingJob" class="form-field">
             <span class="field-label">{{ t("状态") }}</span>
             <span class="status-chip" :style="{ color: statusColor(editingJob.status) }">
-              <span class="status-dot" :style="{ background: statusColor(editingJob.status) }" aria-hidden="true" />
+              <SundayStatusMark :kind="taskStatusKind(editingJob.status)" :size="15" />
               {{ statusLabel(editingJob.status) }}
             </span>
             <p v-if="editingJob.last_error" class="form-error">{{ editingJob.last_error }}</p>
@@ -741,16 +749,25 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           </div>
 
           <div v-if="error" class="form-error" role="alert">{{ error }}</div>
+          <!-- (桌面表单的主按钮放在字段末尾，填完即可提交)。 -->
+          <footer v-if="view === 'create' && !mobile" class="arrange-create-actions">
+            <button
+              class="primary-button"
+              type="button"
+              :disabled="formSubmitting || !formInstruction.trim() || !scheduleReady || !formModelId"
+              @click="submitForm"
+            >{{ formSubmitting ? t("创建中…") : t("创建定时任务") }}</button>
+          </footer>
         </div>
 
         <div v-else class="history-panel">
           <p v-if="view === 'create'" class="tab-empty">{{ t("任务创建后，这里会显示每次运行的时间与结果。") }}</p>
-          <p v-else-if="historyLoading" class="tab-empty" role="status">{{ t("读取运行记录…") }}</p>
-          <p v-else-if="!currentOccurrences || currentOccurrences.length === 0" class="tab-empty">{{ t("还没有运行记录。") }}</p>
+          <p v-else-if="historyLoading" class="tab-empty" role="status"><SundayStatus kind="loading">{{ t("读取运行记录…") }}</SundayStatus></p>
+          <p v-else-if="!currentOccurrences || currentOccurrences.length === 0" class="tab-empty"><SundayStatus kind="empty">{{ t("还没有运行记录。") }}</SundayStatus></p>
           <template v-else>
             <div v-for="occ in currentOccurrences" :key="occ.id" class="history-item">
               <span class="history-time">{{ formatTime(occ.scheduled_at) }}</span>
-              <span class="history-status" :class="occ.status">{{ occ.status === 'completed' ? t("完成") : occ.status === 'failed' ? t("失败") : occ.status }}</span>
+              <span class="history-status" :class="occ.status"><SundayStatusMark :kind="taskStatusKind(occ.status)" :size="14" /> {{ occ.status === 'completed' ? t("完成") : occ.status === 'failed' ? t("失败") : occ.status }}</span>
               <span v-if="occ.attempt_count > 1" class="history-attempts">×{{ occ.attempt_count }}</span>
               <span v-if="occ.last_error" class="history-error">{{ occ.last_error }}</span>
             </div>
@@ -773,6 +790,12 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
 .arrange-page {
   padding: var(--space-4) 0 var(--space-5);
+}
+
+.arrange-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-2);
 }
 
 /* 手机没有顶部条，标题与返回键留在版面里；桌面由顶部条承担。 */
@@ -808,6 +831,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
 h1 { margin: 0 0 2px; font-size: 17px; font-weight: 700; letter-spacing: 0; }
 .arrange-title { font-size: 17px; }
+.arrange-view--mobile .arrange-title { font-size: 32px; line-height: 1.18; letter-spacing: -.035em; }
+.arrange-view--mobile .arrange-back { width: 44px; height: 44px; margin: 0; }
+.arrange-view--mobile .arrange-mobile-head { align-items: center; }
+.arrange-view--mobile :is(.primary-button, .icon-button) { min-height: 44px; }
 .arrange-subtitle { margin: 0; font-size: 12px; color: color-mix(in srgb, var(--text) 62%, transparent); }
 .arrange-crumb { margin: 4px 0 0; font-size: 13px; color: color-mix(in srgb, var(--text) 62%, transparent); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb-sep { margin: 0 2px; color: color-mix(in srgb, var(--text) 40%, transparent); }
@@ -865,7 +892,6 @@ button { font: inherit; }
 
 .card-foot { display: flex; align-items: center; gap: var(--space-3); margin-top: 2px; min-width: 0; }
 .status-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; flex: 0 0 auto; }
-.status-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .schedule-chip {
   display: inline-flex;
   align-items: center;
@@ -1061,9 +1087,18 @@ button:disabled { cursor: default; opacity: .5; }
 
 /* 桌面：标题与返回键由顶部条承担，手机头整块收起。 */
 @container app-page (min-width: 641px) {
-  .arrange-mobile-head {
+  .arrange-view--band .arrange-mobile-head {
     display: none;
   }
+  /* (桌面任务页把标题、主要操作和状态筛选放在不同的视觉位置)。 */
+  .arrange-view:not(.arrange-view--band, .arrange-view--mobile) .arrange-local-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+  .arrange-view:not(.arrange-view--band, .arrange-view--mobile) .arrange-mobile-head { margin-bottom: 0; }
 }
 
 @container app-page (max-width: 700px) {

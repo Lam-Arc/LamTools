@@ -1,28 +1,9 @@
 <template>
   <section class="mobile-chat-list" data-mobile-chat-list aria-label="聊天">
+    <!-- (从运行环境、主操作到项目列表依次展开)。 -->
     <header class="mobile-chat-list__head">
       <h1 class="mobile-chat-list__title">{{ t('聊天') }}</h1>
-      <div class="mobile-chat-list__actions">
-        <button
-          type="button"
-          class="mobile-chat-list__action"
-          :aria-label="query ? t('关闭搜索') : t('搜索会话')"
-          :aria-expanded="searchOpen"
-          data-mobile-chat-search-toggle
-          @click="toggleSearch"
-        >
-          <Search :size="19" :stroke-width="1.9" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="mobile-chat-list__action"
-          :aria-label="t('新建会话')"
-          data-mobile-chat-new
-          @click="emit('create')"
-        >
-          <Plus :size="20" :stroke-width="2" aria-hidden="true" />
-        </button>
-      </div>
+      <slot name="tools" />
     </header>
 
     <!-- user:“项目不应该和环境放在一个选项内”+(这一行只说运行在哪台设备上，点它只换环境；
@@ -38,19 +19,43 @@
       <ChevronDown :size="13" :stroke-width="2" aria-hidden="true" />
     </button>
 
-    <label v-show="searchOpen" class="mobile-chat-list__search">
-      <Search :size="15" :stroke-width="1.9" aria-hidden="true" />
-      <input
-        ref="searchEl"
-        v-model="query"
-        type="search"
-        :placeholder="t('搜索会话')"
-        :aria-label="t('搜索会话')"
-        data-mobile-chat-search
+    <div v-if="props.groups.length" class="mobile-chat-list__actions">
+      <div class="mobile-chat-list__search">
+        <button
+          type="button"
+          class="mobile-chat-list__search-icon"
+          :aria-label="t('搜索会话')"
+          data-mobile-chat-search-toggle
+          @click="searchEl?.focus()"
+        >
+          <Search :size="17" :stroke-width="1.9" aria-hidden="true" />
+        </button>
+        <input
+          ref="searchEl"
+          v-model="query"
+          type="search"
+          :placeholder="t('搜索会话')"
+          :aria-label="t('搜索会话')"
+          data-mobile-chat-search
+        >
+      </div>
+      <button
+        type="button"
+        class="mobile-chat-list__primary"
+        data-mobile-chat-new
+        @click="emit('create')"
       >
-    </label>
+        <Plus :size="18" :stroke-width="2" aria-hidden="true" />
+        {{ t('新建会话') }}
+      </button>
+    </div>
 
-    <div class="mobile-chat-list__scroll">
+    <div class="mobile-chat-list__scroll" :class="{ 'is-empty': !props.groups.length }">
+      <div v-if="!props.groups.length" class="mobile-chat-list__welcome">
+        <span class="mobile-chat-list__welcome-icon"><FolderPlus :size="27" :stroke-width="1.55" aria-hidden="true" /></span>
+        <h2>{{ t('还没有项目') }}</h2>
+        <p>{{ t('项目保存工作目录、会话和运行配置。') }}</p>
+      </div>
       <template v-if="pinnedEntries.length">
         <h2 class="mobile-chat-list__section">{{ t('置顶') }}</h2>
         <div v-for="entry in pinnedEntries" :key="`pin-${entry.id}`" class="mobile-chat-row">
@@ -58,6 +63,7 @@
             type="button"
             class="mobile-chat-card"
             :class="{ 'is-active': entry.id === props.activeSessionId }"
+            :aria-current="entry.id === props.activeSessionId ? 'true' : undefined"
             :data-mobile-chat-session="entry.id"
             @click="openEntry(entry.id)"
             @pointerdown="startPress(entry.id, $event)"
@@ -102,11 +108,11 @@
             :data-mobile-chat-group-head="group.id"
             :aria-expanded="!isCollapsed(group.id)"
             @click="toggleGroup(group.id)"
-            @pointerdown="startGroupPress(group.id, $event)"
+            @pointerdown="startGroupPress(group.id, $event, group.revision, group.name)"
             @pointerup="cancelGroupPress"
             @pointerleave="cancelGroupPress"
             @pointercancel="cancelGroupPress"
-            @contextmenu.prevent="emit('project-menu', group.id, $event)"
+            @contextmenu.prevent="emit('project-menu', group.id, $event, group.revision, group.name)"
           >
             <ChevronRight
               class="mobile-chat-group__chevron"
@@ -115,6 +121,7 @@
               :stroke-width="2"
               aria-hidden="true"
             />
+            <ProjectVisualIcon :icon-key="group.iconKey" :color-key="group.colorKey" :size="26" :icon-size="16" />
             <span class="mobile-chat-group__name">{{ group.name || t('未命名项目') }}</span>
             <span v-if="group.id === props.activeProjectId" class="mobile-chat-group__current">{{ t('当前') }}</span>
             <span class="mobile-chat-group__count">{{ groupSessions(group).length }}</span>
@@ -135,7 +142,7 @@
             :aria-label="t('项目设置')"
             :title="t('项目设置')"
             :data-mobile-project-more="group.id"
-            @click.stop="emit('project-menu', group.id, $event)"
+            @click.stop="emit('project-menu', group.id, $event, group.revision, group.name)"
           >
             <MoreHorizontal :size="16" :stroke-width="2" aria-hidden="true" />
           </button>
@@ -147,6 +154,7 @@
               type="button"
               class="mobile-chat-card"
               :class="{ 'is-active': entry.id === props.activeSessionId }"
+              :aria-current="entry.id === props.activeSessionId ? 'true' : undefined"
               :data-mobile-chat-session="entry.id"
               @click="openEntry(entry.id)"
               @pointerdown="startPress(entry.id, $event)"
@@ -158,10 +166,12 @@
               <span class="mobile-chat-card__avatar" aria-hidden="true">{{ entry.initial }}</span>
               <span class="mobile-chat-card__body">
                 <span class="mobile-chat-card__title">{{ entry.title }}</span>
-                <span class="mobile-chat-card__sub" :data-status="entry.status || undefined">{{ entry.subtitle }}</span>
+                <span class="mobile-chat-card__sub" :data-status="entry.status || undefined">
+                  <SundayStatusMark v-if="entry.hasStatus" :kind="taskStatusKind(entry.status?.toLowerCase() || '')" :size="15" />
+                  <span>{{ entry.subtitle }}</span>
+                </span>
               </span>
               <span class="mobile-chat-card__time">{{ entry.time }}</span>
-              <span v-if="entry.running" class="mobile-chat-card__dot" aria-hidden="true"></span>
             </button>
             <button
               type="button"
@@ -174,15 +184,16 @@
               <MoreHorizontal :size="16" :stroke-width="2" aria-hidden="true" />
             </button>
           </div>
-          <p v-if="!groupSessions(group).length" class="mobile-chat-group__empty">{{ t('还没有会话') }}</p>
+          <p v-if="!groupSessions(group).length" class="mobile-chat-group__empty"><SundayStatusMark kind="empty" :size="15" /> {{ t('还没有会话') }}</p>
         </template>
       </section>
 
-      <p v-if="!visibleGroups.length" class="mobile-chat-list__empty">
-        {{ query ? t('没有匹配的会话') : (props.groups.length ? t('还没有会话') : t('还没有项目')) }}
+      <p v-if="query && !visibleGroups.length" class="mobile-chat-list__empty" role="status">
+        <SundayStatusMark kind="empty" :size="18"/> {{ t('没有匹配的会话') }}
       </p>
 
       <button
+        v-if="!query"
         type="button"
         class="mobile-chat-list__new-project"
         data-mobile-chat-create-project
@@ -196,9 +207,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { ChevronDown, ChevronRight, MonitorSmartphone, MoreHorizontal, Plus, Search } from 'lucide-vue-next'
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { ChevronDown, ChevronRight, FolderPlus, MonitorSmartphone, MoreHorizontal, Plus, Search } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
+import ProjectVisualIcon from '@/components/ProjectVisualIcon.vue'
 
 /**
  * user:“聊天优先：用户首先看到会话”+“首页从上到下：标题、搜索、新建、置顶、普通会话”+
@@ -213,7 +226,10 @@ interface SessionLike {
 }
 interface GroupLike {
   id: string
+  revision?: number
   name?: string
+  iconKey?: string
+  colorKey?: string
   sessions: SessionLike[]
 }
 
@@ -236,7 +252,7 @@ const emit = defineEmits<{
   /** 用户在某条项目标题上点「+」：在那一组里新建会话。 */
   'create-session': [projectId: string]
   'session-menu': [sessionId: string, event: Event]
-  'project-menu': [projectId: string, event: Event]
+  'project-menu': [projectId: string, event: Event, revision?: number, name?: string]
 }>()
 
 // user:“项目设置和‘更多’在哪里去进入？”+(长按菜单保留为快捷手势，但长按抬手之后浏览器还会补发
@@ -268,18 +284,8 @@ function startPress(sessionId: string, event: PointerEvent): void {
 }
 onBeforeUnmount(cancelPress)
 
-const searchOpen = ref(false)
 const query = ref('')
 const searchEl = ref<HTMLInputElement | null>(null)
-
-function toggleSearch() {
-  searchOpen.value = !searchOpen.value
-  if (searchOpen.value) {
-    void nextTick(() => searchEl.value?.focus())
-  } else {
-    query.value = ''
-  }
-}
 
 // 宿主给了置顶列表就以它为准（置顶/取消置顶后立刻重排）；没给才回落到本地存储。
 const pinnedIds = computed(() => {
@@ -302,7 +308,7 @@ interface Entry {
   initial: string
   time: string
   status?: string
-  running: boolean
+  hasStatus: boolean
 }
 
 function relativeTime(value?: string): string {
@@ -324,6 +330,7 @@ function statusText(status?: string): string {
   if (value === 'waiting' || value === 'pending') return t('等待你确认')
   if (value === 'sub_agents') return t('子代理执行中')
   if (value === 'paused') return t('已暂停')
+  if (value === 'completed' || value === 'done') return t('已完成')
   if (value === 'failed' || value === 'error') return t('执行失败')
   return ''
 }
@@ -344,7 +351,7 @@ const allEntries = computed<Entry[]>(() => {
         initial: (title || group.name || '?').slice(0, 1).toUpperCase(),
         time: relativeTime(session.updatedAt),
         status: session.status,
-        running: statusText(session.status) !== '',
+        hasStatus: statusText(session.status) !== '',
       })
     }
   }
@@ -409,12 +416,12 @@ function cancelGroupPress(): void {
   }
 }
 // 轻点是收起/展开，长按才是项目菜单：两种手势不能互相抢。
-function startGroupPress(projectId: string, event: PointerEvent): void {
+function startGroupPress(projectId: string, event: PointerEvent, revision?: number, name?: string): void {
   cancelGroupPress()
   groupPressTimer = setTimeout(() => {
     groupPressTimer = null
     longPressFired()
-    emit('project-menu', projectId, event)
+    emit('project-menu', projectId, event, revision, name)
   }, 450)
 }
 onBeforeUnmount(cancelGroupPress)
@@ -422,8 +429,11 @@ onBeforeUnmount(cancelGroupPress)
 
 <style scoped>
 .mobile-chat-list {
+  --mobile-ink: var(--theme-main-text);
+  /* (标题、搜索、项目沿同一阅读栏排列；手机保持满幅)。 */
+  --mobile-gutter: max(clamp(16px, 5%, 32px), calc((100% - 880px) / 2));
   position: fixed;
-  inset: var(--native-safe-area-top, 0px) 0 calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom)) 0;
+  inset: var(--mobile-header-offset, var(--native-safe-area-top, 0px)) 0 calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px) 0;
   z-index: var(--z-main-surface);
   display: flex;
   flex-direction: column;
@@ -436,52 +446,62 @@ onBeforeUnmount(cancelGroupPress)
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 10px var(--space-4) 6px;
+  padding: var(--space-4) var(--mobile-gutter) var(--space-2);
 }
 
 .mobile-chat-list__title {
   margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1.2;
+  font-size: 32px;
+  font-weight: 720;
+  line-height: 1.18;
+  letter-spacing: -.035em;
 }
 
 .mobile-chat-list__actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  padding: var(--space-4) var(--mobile-gutter) var(--space-3);
 }
 
-.mobile-chat-list__action {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
+.mobile-chat-list__primary,
+.mobile-chat-list__new-project {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--theme-control-solid, var(--theme-control-background));
+  color: var(--theme-control-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.mobile-chat-list__action:active {
-  background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
+.mobile-chat-list :is(button, input):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
-/* user:“建议顶部结构：本机 Android / 默认项目 ▾”+(一行上下文，点开环境与项目面板)。 */
 .mobile-chat-list__context {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   align-self: flex-start;
-  max-width: calc(100% - var(--space-4) * 2);
-  margin: 0 var(--space-4) 8px;
-  padding: 4px 10px;
-  border: 0;
+  min-height: 44px;
+  max-width: calc(100% - var(--mobile-gutter) * 2);
+  margin: 0 var(--mobile-gutter);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--theme-main-border);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-main-text) 7%, transparent);
-  color: color-mix(in srgb, var(--theme-main-text) 72%, transparent);
+  background: var(--theme-main-soft-background);
+  color: var(--mobile-ink);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
@@ -489,39 +509,40 @@ onBeforeUnmount(cancelGroupPress)
 }
 
 .mobile-chat-list__env {
-  color: color-mix(in srgb, var(--theme-main-text) 52%, transparent);
-}
-
-.mobile-chat-list__context-sep {
-  color: color-mix(in srgb, var(--theme-main-text) 32%, transparent);
-}
-
-.mobile-chat-list__project {
-  max-width: 42vw;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--theme-main-text);
-  font-weight: 600;
 }
 
 .mobile-chat-list__search {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  margin: 0 var(--space-4) 6px;
-  padding: 0 var(--space-3);
-  height: 40px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-main-text) 7%, transparent);
-  color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
+  min-height: 44px;
+  border: 1px solid var(--theme-main-border);
+  border-radius: var(--radius);
+  background: var(--theme-main-soft-background);
+  color: color-mix(in srgb, var(--mobile-ink) 70%, transparent);
+}
+
+.mobile-chat-list__search-icon {
+  display: grid;
+  flex: 0 0 44px;
+  place-items: center;
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }
 
 .mobile-chat-list__search input {
   flex: 1;
   min-width: 0;
   border: 0;
-  outline: 0;
+  min-height: 44px;
+  padding: 0 var(--space-2) 0 0;
   background: transparent;
   color: var(--theme-main-text);
   font: inherit;
@@ -532,8 +553,50 @@ onBeforeUnmount(cancelGroupPress)
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 var(--space-3) var(--space-4);
+  padding: 0 var(--mobile-gutter) var(--space-4);
   -webkit-overflow-scrolling: touch;
+}
+
+.mobile-chat-list__scroll.is-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  padding-block: var(--space-5);
+}
+
+.mobile-chat-list__welcome {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  max-width: 26ch;
+  text-align: center;
+}
+
+.mobile-chat-list__welcome-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--theme-main-border);
+  border-radius: var(--radius-lg);
+  background: var(--theme-main-soft-background);
+}
+
+.mobile-chat-list__welcome h2,
+.mobile-chat-list__welcome p {
+  margin: 0;
+}
+
+.mobile-chat-list__welcome h2 {
+  font-size: 23px;
+}
+
+.mobile-chat-list__welcome p {
+  color: color-mix(in srgb, var(--mobile-ink) 70%, transparent);
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 .mobile-chat-list__section {
@@ -543,6 +606,7 @@ onBeforeUnmount(cancelGroupPress)
   font-weight: 600;
 }
 
+.mobile-chat-card:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .mobile-chat-card {
   position: relative;
   display: grid;
@@ -564,8 +628,26 @@ onBeforeUnmount(cancelGroupPress)
   -webkit-tap-highlight-color: transparent;
 }
 
-.mobile-chat-card:active,
-.mobile-chat-card.is-active {
+.mobile-chat-row:has(> .mobile-chat-card.is-active:enabled:not([inert], [aria-disabled="true"])):not([inert], [inert] *, [aria-disabled="true"]) {
+  /* 背景与点击区解耦：双行内容、64px 行与右侧按钮都不移动。 */
+  position: relative;
+  isolation: isolate;
+  border-radius: 32px;
+  /* 纵向列表不反色，头像、时间和状态继承原语义。 */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 4px -2px;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--theme-main-text) 10%, transparent);
+  }
+}
+@media (forced-colors: active) {
+  .mobile-chat-row:has(> .mobile-chat-card.is-active:enabled:not([inert], [aria-disabled="true"])):not([inert], [inert] *, [aria-disabled="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+.mobile-chat-card:active:not(.is-active) {
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
 }
 
@@ -596,27 +678,24 @@ onBeforeUnmount(cancelGroupPress)
   font-weight: 600;
 }
 
+/* (标记与状态共用基线；不在时间和更多按钮旁再浮一颗状态点)。 */
 .mobile-chat-card__sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: color-mix(in srgb, var(--theme-main-text) 76%, transparent);
+}
+.mobile-chat-card__sub > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  color: color-mix(in srgb, var(--theme-main-text) 58%, transparent);
 }
-
-.mobile-chat-card__sub[data-status='running'],
-.mobile-chat-card__sub[data-status='sub_agents'] {
-  color: var(--green);
-}
-
-.mobile-chat-card__sub[data-status='waiting'],
-.mobile-chat-card__sub[data-status='pending'] {
-  color: var(--orange);
-}
-
 .mobile-chat-card__sub[data-status='failed'],
 .mobile-chat-card__sub[data-status='error'] {
-  color: var(--red);
+  color: color-mix(in srgb, var(--red) 54%, var(--theme-main-text));
 }
 
 .mobile-chat-card__time {
@@ -627,15 +706,6 @@ onBeforeUnmount(cancelGroupPress)
   font-variant-numeric: tabular-nums;
 }
 
-.mobile-chat-card__dot {
-  position: absolute;
-  right: 10px;
-  bottom: 12px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--green);
-}
 
 /* 每行 = 会话卡片 + 右侧 ⋯；⋯ 常显，长按只是快捷方式。 */
 .mobile-chat-row {
@@ -654,8 +724,8 @@ onBeforeUnmount(cancelGroupPress)
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 38px;
-  min-height: 38px;
+  width: 44px;
+  min-height: 44px;
   align-self: center;
   padding: 0;
   border: 0;
@@ -685,7 +755,11 @@ onBeforeUnmount(cancelGroupPress)
 
 /* 项目分组：一条可折叠的父级标题，会话挂在它下面。 */
 .mobile-chat-group {
-  margin-top: var(--space-2);
+  margin-block: var(--space-2);
+  padding: var(--space-1);
+  border: 1px solid var(--theme-main-border);
+  border-radius: var(--radius-lg);
+  background: var(--theme-main-soft-background);
 }
 
 .mobile-chat-group__head {
@@ -693,14 +767,14 @@ onBeforeUnmount(cancelGroupPress)
   align-items: center;
   gap: 6px;
   width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius);
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 78%, transparent);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -746,27 +820,25 @@ onBeforeUnmount(cancelGroupPress)
 }
 
 .mobile-chat-group__empty {
-  margin: 2px var(--space-2) var(--space-1);
-  color: color-mix(in srgb, var(--theme-main-text) 45%, transparent);
+  margin: 0 var(--space-3) var(--space-2);
+  color: color-mix(in srgb, var(--mobile-ink) 66%, transparent);
   font-size: 12px;
 }
 
 .mobile-chat-list__new-project {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
   width: 100%;
-  min-height: 44px;
   margin: var(--space-4) 0 var(--space-2);
-  box-sizing: border-box;
-  border: 1px dashed color-mix(in srgb, var(--theme-main-text) 22%, transparent);
-  border-radius: var(--radius);
+}
+
+.mobile-chat-list__scroll.is-empty .mobile-chat-list__new-project {
+  width: auto;
+  padding-inline: var(--space-5);
+}
+
+.mobile-chat-list__scroll:not(.is-empty) .mobile-chat-list__new-project {
+  border-color: var(--theme-main-border);
   background: transparent;
-  color: color-mix(in srgb, var(--theme-main-text) 70%, transparent);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
+  color: var(--mobile-ink);
 }
 
 .mobile-chat-list__empty {

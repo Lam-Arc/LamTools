@@ -45,7 +45,10 @@ class NetworkRuntime:
         args = call.arguments if isinstance(call.arguments, dict) else {}
         # user:“修”+(下载参数原样交给 Rust 统一验证和补默认值；工具只管理等待方式)。
         fields = ('url', 'filename', 'directory', 'connections', 'proxy', 'route', 'sha256', 'bytes_per_second')
-        payload = {key: args[key] for key in fields if key in args}
+        # JSON null means "not supplied": a strict schema exposes every
+        # property, so a model with nothing to say sends null. Forwarding it
+        # made the controller reject the whole download ("限速应为非负整数").
+        payload = {key: args[key] for key in fields if args.get(key) is not None}
         url = payload.get('url', '')
         filename = payload.get('filename', '')
         directory = payload.get('directory', '')

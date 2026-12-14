@@ -18,7 +18,12 @@ from typing import Any
 
 from .engine import check_engine, read_engine
 from .manifest import MANIFEST_FILENAME, PluginManifest, PluginManifestError, load_manifest
+from .paths import bundled_plugins_dir
 from .state import PluginStateStore
+
+
+# (只有 Sunday 随包的 EasyNet 能注册该身份)。
+EASYNET_ID = "easynet"
 
 
 class PluginHost:
@@ -37,6 +42,7 @@ class PluginHost:
     ) -> None:
         self.roots = [Path(root) for root in roots]
         self.state = PluginStateStore(state_path)
+        self._unmanaged_contexts: dict[str, object] = {}
         #: Load errors for the most recent discovery, surfaced by the plugin page.
         self.errors: list[dict[str, Any]] = []
         self._cache: tuple[tuple[Any, ...], list[PluginManifest], list[dict[str, Any]]] | None = None
@@ -111,6 +117,11 @@ class PluginHost:
                         }
                     )
                     continue
+                if manifest.name == EASYNET_ID:
+                    if manifest.root != bundled_plugins_dir().resolve() / "network-exploration":
+                        continue
+                    found[manifest.name] = replace(manifest, enabled=True)
+                    continue
                 if manifest.name in found:
                     # Conflicts are explicit: keep the first root in scan order
                     # and report the loser instead of silently overwriting it.
@@ -142,6 +153,7 @@ class PluginHost:
         return next((item for item in self.discover() if item.name == name), None)
 
     def enable(self, name: str) -> bool:
+        self.assert_plugin_managed(name)
         if self.get(name) is None:
             return False
         self.state.set_enabled(name, True)
@@ -149,6 +161,7 @@ class PluginHost:
         return True
 
     def disable(self, name: str) -> bool:
+        self.assert_plugin_managed(name)
         if self.get(name) is None:
             return False
         self.state.set_enabled(name, False)
@@ -174,6 +187,7 @@ class PluginHost:
         if not manifest_path.is_file():
             raise PluginManifestError(manifest_path, "plugin.json is missing")
         manifest = load_manifest(manifest_path)
+        self.assert_plugin_managed(manifest.name)
         problems = check_engine(read_engine(manifest))
         if problems:
             raise ValueError(
@@ -228,8 +242,13 @@ class PluginHost:
         self.state.forget(name)
         self._invalidate()
 
+    @staticmethod
+    def assert_plugin_managed(name: str) -> None:
+        if name == EASYNET_ID:
+            raise ValueError("EasyNet 随 Sunday 提供，请通过设置管理网络功能。")
+
     def _assert_mutable(self, manifest: PluginManifest) -> None:
-        from .paths import bundled_plugins_dir
+        self.assert_plugin_managed(manifest.name)
         if manifest.root.parent == bundled_plugins_dir().resolve():
             raise ValueError(f"plugin '{manifest.name}' is bundled; update the application")
 

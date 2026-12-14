@@ -1,12 +1,15 @@
 import { createApp } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { createLamToolsRuntime, LamToolsApp } from '@/index.ts'
+import { createLamToolsRuntime } from '@/index.ts'
 import { createIpcTransport } from '@/transport/ipcTransport.ts'
 import { createRemoteTransport } from '@/transport/remoteTransport.ts'
 import { ensureRemote, readKeepAlivePref, readTicket, remoteStatus } from '@/app/remoteSession.ts'
 import { isUsable } from '@/app/remoteReconnect.ts'
 import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
+import AndroidApp from './AndroidApp.vue'
+import { desktopWorkbenchOwnership } from './androidRemoteFlow.ts'
+import '@/styles/platform/android-frame.css'
 
 /**
  * Android entry point.
@@ -28,17 +31,18 @@ import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
 // 通道：连着电脑就用隧道，没连就用本机 Core 的 IPC。界面是同一套，不复制)。
 const transport = createIpcTransport()
 
-const capabilities: import('@/app/runtime.ts').RuntimeCapabilities = {
-  // No DOM file input on Android: the answer comes from the system document picker.
-  // `files.pickPaths` is the same contract desktop uses; the host copies the chosen
-  // document into the guest's own directory and answers its in-guest path, which the
-  // shared attachment code then registers with the Python core.
-  // user:“使用 Android SAF 桥接现有 Python Core 附件接口”+(所以这里只提供路径来源；
-  // 不虚报字节通道)。
+const localCapabilities: import('@/app/runtime.ts').RuntimeCapabilities = {
+  // The native picker stages files inside this phone's Core guest. Its paths are
+  // valid only when that Core is also the attachment destination.
   filePicker: false,
   notifications: false,
   desktopWindow: false,
   files: {
+    async pickPathBatch(options = {}) {
+      return invoke<{ files: { name: string; path: string }[]; failed: { name: string; reason: string }[] }>(
+        'pick_attachment_selection', { source: options.source ?? 'file', accept: options.accept ?? '' },
+      )
+    },
     async pickPaths(options: { source?: 'file' | 'photos' | 'camera'; multiple?: boolean; accept?: string } = {}) {
       // `multiple` is part of the shared contract but the Android picker always allows
       // several files, so it is not forwarded: an option that does nothing would be a
@@ -145,7 +149,7 @@ function startCoreOnce(attempts = 3): Promise<unknown> {
  *  事件——只要有配对的票据、还没切过、用户也没主动选本机，就连上即切)。
  */
 function switchToRemote(peer: string, alreadyRemote: () => boolean): void {
-  if (!peer) return
+  if (!peer || desktopWorkbenchOwnership.blocksAutomaticSwitch()) return
   if (alreadyRemote()) return
   if (!readTicket()) return
   try {
@@ -173,6 +177,7 @@ async function keepRemoteAlive(alreadyRemote: () => boolean): Promise<void> {
     // user:“显示和电脑断联了”+(以前一连上就退出循环，远程期间再断线就没人重连；
     // 只要还记着票据（用户没主动选本机），就一直守着。连着的时候只是隔一会儿确认一次)。
     while (readTicket()) {
+      if (!alreadyRemote() && desktopWorkbenchOwnership.blocksAutomaticSwitch()) return
       const peer = await ensureRemote(25_000)
       if (peer) {
         // user:“只有业务真正可用才显示已连接”+(隧道通了但电脑上的 Core 没起来时，
@@ -224,8 +229,10 @@ async function boot(): Promise<void> {
       if (!readTicket()) return
       void keepRemoteAlive(() => usingRemote)
     })
-    await listen<{ phase?: string }>('p2p-progress', (event) => {
-      if (event.payload?.phase !== 'connected') return
+    await listen<{ phase?: string; ownedDesktopDial?: boolean }>('p2p-progress', (event) => {
+      // An explicit remote desktop screen owns its own result. Never treat its
+      // late progress as a startup/automatic workbench switch after it closes.
+      if (event.payload?.phase !== 'connected' || event.payload.ownedDesktopDial === true) return
       void remoteStatus().then((status) => {
         if (!isUsable(status)) return
         switchToRemote(status?.peer ?? '', () => usingRemote)
@@ -262,7 +269,7 @@ async function boot(): Promise<void> {
     }
     // user:“只有业务真正可用才显示已连接”+(宿主给的四层结论是唯一依据；隧道在、
     // Core 没起来或会话没恢复，都先用本机，不能拿着一半的连接去读数据)。
-    const peer: string | null = isUsable(knownRemote) ? (knownRemote?.peer ?? '') : null
+    const peer = isUsable(knownRemote) && knownRemote?.peer ? knownRemote.peer : null
     usingRemote = peer !== null
     // user:“我切到本机之后它又变回去了”+(设备页以前拿隧道状态猜界面用的是哪一端：
     //  隧道连着就显示「当前：电脑」，可界面可能是启动时选的本机，两个说法互相矛盾。
@@ -279,8 +286,15 @@ async function boot(): Promise<void> {
       if (isUsable(status)) switchToRemote(late, () => usingRemote)
     })
     void keepRemoteAlive(() => usingRemote)
-    const activeTransport = peer === null ? gateTransport(transport, coreReady) : createRemoteTransport()
-    if (peer !== null) capabilities.remote = { peer }
+    const activeTransport = peer === null ? gateTransport(transport, coreReady) : createRemoteTransport(peer)
+    // The PC cannot read this phone's guest path. Wry handles the shared DOM
+    // picker with Android's system chooser and returns actual File objects.
+    const capabilities = peer === null ? localCapabilities : {
+      ...localCapabilities,
+      filePicker: true,
+      files: undefined,
+      remote: { peer },
+    }
     const runtime = createLamToolsRuntime({
       transport: activeTransport,
       platform: 'mobile',
@@ -324,7 +338,7 @@ async function boot(): Promise<void> {
       const handled = !window.dispatchEvent(new CustomEvent('sunday:back', { cancelable: true }))
       if (!handled) void invoke('app_background')
     })
-    const app = createApp(LamToolsApp, { runtime })
+    const app = createApp(AndroidApp, { runtime })
     const reportPaintError = (message: string) => {
       if (!document.getElementById('app')?.textContent?.trim()) {
         screen.fail(`界面加载失败。

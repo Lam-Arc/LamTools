@@ -1,166 +1,247 @@
 <template>
   <div class="cu-root" :class="{ 'cu-root--paused': paused }">
-    <!-- user:“现在那个正在操作桌面的卡片太臃肿了…把它改成在紧贴屏幕上方只有一个很小的
-         胶囊…用浏览器让我看一下效果”+(覆盖层本身就是整块屏幕，胶囊和 2px 流光都由
-         共享的胶囊组件画在最外沿。) -->
     <ComputerUseCapsule
+      v-if="sources.length"
       ref="capsuleRef"
-      :label="paused ? '已暂停操作' : '正在控制电脑'"
+      :sources="sources"
+      :label="label"
+      :stopping="!canStop"
+      :agent-stopping="agentStopping"
+      :external-stopping="externalStopping"
       :paused="paused"
-      @stop="stop"
+      @stop="stopAll"
+      @stop-source="stop"
     />
-
-    <!-- user:“给 Agent 一套鼠标样式，渐变彩填充加 2px 纯白边线”+
-         (这是 Agent 自己的光标，不跟随真实鼠标，只标出它下一步要动的位置。) -->
     <ComputerUseCursor v-if="cursorPoint" :x="cursorPoint[0]" :y="cursorPoint[1]" />
   </div>
 </template>
 
 <script setup lang="ts">
-/**
- * user:“覆盖层说明 Sunday 正在操作你的电脑，esc 或点击此处以停止”+
- * (Esc 由 Rust 侧全局检测；这里只负责离开请求、Agent 光标和点击区域上报)。
- */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { invoke } from '@tauri-apps/api/core'
+import { windowsNativeMediaEnabled } from '@/remote-desktop/windows-native-media'
+import { externalControlIcon, readExternalControl, type ControlSource, type ExternalControl } from './controlSources'
+import {
+  ESCAPE_EVENT, REQUEST_TIMEOUT_MS, WINDOW_PREFIX, isTaskId, readSnapshot, type ComputerUseStatus,
+} from './computerUseStatus'
 import ComputerUseCapsule from './ComputerUseCapsule.vue'
 import ComputerUseCursor from './ComputerUseCursor.vue'
 
-interface OverlayStatus {
-  state?: string
-  goal?: string
-  steps?: number
-  max_steps?: number
-  cursor?: [number, number] | null
-  pause_reason?: string
-}
-
 const POLL_MS = 900
-const status = ref<OverlayStatus | null>(null)
+const nativeLabel = getCurrentWebviewWindow().label
+const overlayId = nativeLabel.startsWith(WINDOW_PREFIX) ? nativeLabel.slice(WINDOW_PREFIX.length) : ''
+const taskId = isTaskId(overlayId) ? overlayId : null
+const agentActive = ref(taskId !== null)
+const status = ref<ComputerUseStatus | null>(null)
+const external = ref<ExternalControl | null>(null)
+const externalIcon = ref<'phone' | 'computer'>('computer')
+const agentRequest = ref(false)
+const externalStopping = ref(false)
+const agentUnconfirmed = ref(false)
+const externalUnconfirmed = ref(false)
 const capsuleRef = ref<InstanceType<typeof ComputerUseCapsule> | null>(null)
-let timer: ReturnType<typeof setInterval> | null = null
-let base: string | null = null
+let timer: ReturnType<typeof setInterval> | undefined
+let base: string | undefined
 let disposed = false
+let polling = false
+let closing = false
+let shown = false
+let remoteEnabled = false
+let revision = 0
 
-const paused = computed(() => status.value?.state === 'paused')
-
-const cursor = computed<[number, number] | null>(() => {
-  const point = status.value?.cursor
-  if (!point || point.length !== 2) return null
-  return point
+const sources = computed<ControlSource[]>(() => {
+  const list: ControlSource[] = []
+  if (external.value) list.push(externalIcon.value)
+  if (agentActive.value) list.push('sunday')
+  return list
 })
-
-/** 后端给的是物理像素，转成覆盖层里的 CSS 坐标。 */
+const paused = computed(() => !external.value && status.value?.state === 'paused')
+const agentStopping = computed(() => agentRequest.value || (status.value?.state === 'stopping' && !agentUnconfirmed.value))
+const canStop = computed(() => (agentActive.value && !agentStopping.value) || (external.value && !externalStopping.value))
+const label = computed(() => {
+  if (agentRequest.value || externalStopping.value) return '正在停止…'
+  if (agentUnconfirmed.value || externalUnconfirmed.value) return '未确认停止，可重试'
+  if (!external.value && agentStopping.value) return '正在停止…'
+  return paused.value ? '已暂停操作' : '正在控制你的电脑'
+})
 const cursorPoint = computed<[number, number] | null>(() => {
-  const point = cursor.value
-  if (!point) return null
+  const point = status.value?.cursor
+  if (!point || point.length !== 2 || !agentActive.value) return null
   const ratio = window.devicePixelRatio || 1
   return [point[0] / ratio, point[1] / ratio]
 })
 
-async function tauriInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  const module = await import('@tauri-apps/api/core')
-  return await module.invoke<T>(command, args)
-}
-
-async function resolveBase(): Promise<string> {
-  if (base !== null) return base
-  try {
-    base = await tauriInvoke<string>('get_api_base')
-  } catch {
-    base = ''
-  }
-  return base
+async function agentSnapshot(stopId?: string) {
+  base ||= await invoke<string>('get_api_base')
+  const action = stopId ? 'control' : 'status'
+  const response = await fetch(`${base}/api/core/computer-use/${action}`, {
+    ...(stopId ? {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'stop', task_id: stopId }),
+    } : {}),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  })
+  if (!response.ok) throw Error('电脑操控状态不可用')
+  return readSnapshot(await response.json())
 }
 
 async function poll(): Promise<void> {
-  if (disposed) return
+  if (disposed || polling || agentRequest.value || externalStopping.value) return
+  polling = true
+  const before = revision
   try {
-    const origin = await resolveBase()
-    const response = await fetch(`${origin}/api/core/computer-use/status`)
-    if (!response.ok) return
-    const data = (await response.json()) as { active?: boolean; session?: OverlayStatus | null }
-    if (!data.active || !data.session) {
-      // 任务结束或后端重启：覆盖层没有继续存在的理由。
-      await closeOverlay()
+    const [agent, remote] = await Promise.allSettled([
+      taskId && agentActive.value ? agentSnapshot() : null,
+      remoteEnabled ? readExternalControl() : null,
+    ])
+    if (disposed || before !== revision) return
+    if (remote.status === 'fulfilled') {
+      const next = remote.value
+      if (next?.id !== external.value?.id) externalUnconfirmed.value = false
+      if (next && (next.peer !== external.value?.peer || next.deviceType !== external.value?.deviceType)) {
+        externalIcon.value = next.deviceType ?? 'computer'
+        if (!next.deviceType) {
+          void externalControlIcon(next.peer).then(icon => {
+            if (!disposed && external.value?.id === next.id && !external.value.deviceType) externalIcon.value = icon
+          }).catch(() => {})
+        }
+      }
+      external.value = next
+    }
+    if (agent.status === 'rejected') {
+      base = undefined
+      if (status.value?.state === 'stopping') agentUnconfirmed.value = true
+    } else if (agent.value && (agent.value.session === null || agent.value.session.task_id === taskId)) {
+      const next = agent.value
+      // Do not let a stale "running" response undo a confirmed stop request.
+      if (!next.active || status.value?.state !== 'stopping' || next.session?.state === 'stopping') {
+        status.value = next.session
+        agentActive.value = next.active
+        if (!next.active || next.session?.state === 'stopping') agentUnconfirmed.value = false
+      }
+    }
+    await closeIfFinished()
+  } finally {
+    polling = false
+  }
+}
+
+// A click takes a snapshot of its owner(s). A later task or peer never inherits the request.
+async function stopAgent(id: string) {
+  agentRequest.value = true
+  agentUnconfirmed.value = false
+  try {
+    const reply = await agentSnapshot(id)
+    if (disposed) return
+    if (reply?.session?.task_id !== id || (reply.active && reply.session.state !== 'stopping')) {
+      agentUnconfirmed.value = true
       return
     }
-    status.value = data.session
-    await reportCapsuleRect()
+    status.value = reply.session
+    agentActive.value = reply.active
   } catch {
-    // 后端还没起来或正在重启，保持当前画面。
-  }
-}
-
-/**
- * 把胶囊的实际位置报给 Rust：只有这块矩形吃鼠标，屏幕其余部分继续穿透。
- * 胶囊贴在上沿正中，窗口尺寸或缩放变化时也要重新量。
- */
-async function reportCapsuleRect(): Promise<void> {
-  const element = capsuleRef.value?.barEl
-  if (!element) return
-  const box = element.getBoundingClientRect()
-  const ratio = window.devicePixelRatio || 1
-  const rect: [number, number, number, number] = [
-    box.left * ratio,
-    box.top * ratio,
-    box.width * ratio,
-    box.height * ratio,
-  ]
-  try {
-    await tauriInvoke('computer_use_overlay_set_rects', { rects: [rect] })
-  } catch {
-    // 覆盖层窗口还没就绪时忽略。
-  }
-}
-
-// user:“结束并非结束回合，而是返回一个用户结束了你的 computer use”+
-// (这里只发结束请求并收掉覆盖层，回合怎么走由后端把结果交还给 Agent 决定。)
-async function stop(): Promise<void> {
-  try {
-    const origin = await resolveBase()
-    await fetch(`${origin}/api/core/computer-use/control`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'stop', reason: '用户点了胶囊上的结束' }),
-    })
+    base = undefined
+    agentUnconfirmed.value = true
   } finally {
-    await closeOverlay()
+    agentRequest.value = false
   }
 }
 
-async function closeOverlay(): Promise<void> {
-  disposed = true
-  if (timer !== null) clearInterval(timer)
+async function stopExternal(id: string) {
+  externalStopping.value = true
+  externalUnconfirmed.value = false
   try {
-    await tauriInvoke('computer_use_overlay_close')
+    const reply = await invoke<{ state: string }>('native_remote_desktop_host', { id, allow: false })
+    if (disposed || external.value?.id !== id) return
+    if (reply?.state === 'ended') external.value = null
+    else externalUnconfirmed.value = true
   } catch {
-    // 窗口已经关掉时不用再报。
+    externalUnconfirmed.value = true
+  } finally {
+    externalStopping.value = false
   }
 }
 
-function onResize(): void {
-  void reportCapsuleRect()
+async function stop(source?: ControlSource) {
+  if (disposed || closing) return
+  const agent = (!source || source === 'sunday') && agentActive.value && !agentStopping.value ? taskId : null
+  const remote = (!source || source === externalIcon.value) && !externalStopping.value ? external.value : null
+  if (!agent && !remote) return
+  revision++
+  await Promise.all([agent ? stopAgent(agent) : null, remote ? stopExternal(remote.id) : null])
+  await closeIfFinished()
 }
 
-onMounted(() => {
-  void (async () => {
-    await resolveBase()
-    await poll()
-    try {
-      await tauriInvoke('computer_use_overlay_ready')
-    } catch {
-      // 页面先渲染后显示，失败就等下一轮轮询。
-    }
-    await reportCapsuleRect()
-    window.addEventListener('resize', onResize)
-    timer = setInterval(() => void poll(), POLL_MS)
-  })()
+function stopAll() { void stop() }
+
+async function closeIfFinished() {
+  // The main window alone closes the reusable external-only label. A delayed
+  // close from that WebView must never tear down a replacement session.
+  if (!taskId || agentActive.value || external.value || disposed || closing) return
+  closing = true
+  try {
+    await invoke('computer_use_overlay_close', { taskId: overlayId })
+    disposed = true
+    if (timer !== undefined) clearInterval(timer)
+  } catch {
+    // Retry after the next poll.
+  } finally {
+    closing = false
+  }
+}
+
+async function reportCapsuleRect() {
+  const box = capsuleRef.value?.barEl?.getBoundingClientRect()
+  const ratio = window.devicePixelRatio || 1
+  const rects = box ? [[box.left * ratio, box.top * ratio, box.width * ratio, box.height * ratio]] : []
+  try {
+    await invoke('computer_use_overlay_set_rects', { taskId: overlayId, rects })
+  } catch {
+    // Native initialization may still be in progress.
+  }
+}
+
+async function showOverlay() {
+  if (disposed || shown || !sources.value.length) return
+  await nextTick()
+  await reportCapsuleRect()
+  if (disposed) return
+  try {
+    await invoke('computer_use_overlay_ready', { taskId: overlayId })
+    shown = true
+  } catch {
+    // Retry on the next tick, after the native window is configured.
+  }
+}
+
+onMounted(async () => {
+  if (!taskId && overlayId !== 'external') return
+  window.addEventListener(ESCAPE_EVENT, stopAll)
+  window.addEventListener('resize', reportCapsuleRect)
+  remoteEnabled = await windowsNativeMediaEnabled()
+  if (disposed) return
+  void poll()
+  void showOverlay()
+  timer = setInterval(() => {
+    void poll()
+    void showOverlay()
+  }, POLL_MS)
 })
 
 onBeforeUnmount(() => {
   disposed = true
-  window.removeEventListener('resize', onResize)
-  if (timer !== null) clearInterval(timer)
+  window.removeEventListener(ESCAPE_EVENT, stopAll)
+  window.removeEventListener('resize', reportCapsuleRect)
+  if (timer !== undefined) clearInterval(timer)
+})
+
+watch([label, sources], async () => {
+  await nextTick()
+  if (disposed) return
+  if (!shown) await showOverlay()
+  else await reportCapsuleRect()
 })
 </script>
 

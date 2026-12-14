@@ -113,7 +113,10 @@ function iconFor(kind: string) {
 }
 
 .mobile-tabs__sheet {
-  width: 100%;
+  /* (横屏底部面板按内容限宽，背景仍挡住整屏)。 */
+  box-sizing: border-box;
+  inline-size: min(100%, 560px);
+  margin-inline: auto;
   max-height: 70vh;
   display: flex;
   flex-direction: column;

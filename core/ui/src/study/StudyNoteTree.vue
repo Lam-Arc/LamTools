@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, defineComponent, h, nextTick, ref, type PropType, type VNode } from 'vue'
@@ -120,9 +121,9 @@ const TreeRows = defineComponent({
         <RefreshCw :size="14" aria-hidden="true" />
       </button>
     </header>
-    <p v-if="error" class="study-note-tree-error" role="alert">{{ error }}</p>
-    <p v-else-if="loading && !tree.length" class="study-note-tree-status" role="status">{{ t("加载中…") }}</p>
-    <p v-else-if="!tree.length" class="study-note-tree-status">{{ t("还没有 Markdown 笔记。") }}</p>
+    <p v-if="error" class="study-note-tree-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+    <p v-else-if="loading && !tree.length" class="study-note-tree-status" role="status"><SundayStatus kind="loading">{{ t("加载中…") }}</SundayStatus></p>
+    <p v-else-if="!tree.length" class="study-note-tree-status"><SundayStatus kind="empty">{{ t("还没有 Markdown 笔记。") }}</SundayStatus></p>
     <TreeRows v-else :nodes="roots" />
   </nav>
 </template>

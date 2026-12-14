@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(Ping 设置复用共享复选框并保持原有即时操作与保存时机)。
 /**
  * 主界面「Ping」设置页 / 工作台。
@@ -539,7 +540,7 @@ onBeforeUnmount(() => {
             <span class="ping-menu__label">{{ node.sector.label }}</span>
             <span v-if="node.children.length" class="ping-menu__count">{{ node.children.length }}</span>
           </button>
-          <div v-if="!nodes.length" class="ping-menu__empty">还没有 Ping 项，先添加一个。</div>
+          <div v-if="!nodes.length" class="ping-menu__empty"><SundayStatus kind="empty">还没有 Ping 项，先添加一个。</SundayStatus></div>
           <p class="ping-menu__hint">拖动排序；按住 Ctrl 拖到某行可成为它的子项（最多三级）。</p>
         </div>
         <div class="ping-menu__tools">

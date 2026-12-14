@@ -114,6 +114,25 @@
   margin-right: var(--space-1);
 }
 
+/*
+   (后台选择占独立一行，窄窗口中说明可换行。) */
+.mc-background,
+.mc-background-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.mc-background {
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+}
+
+.mc-background-control > span { flex: none; }
+.mc-background-control > :deep(.ui-select) { min-width: 0; }
+.mc-background-hint { color: color-mix(in srgb, var(--mc-text) 65%, transparent); }
+
 .mc-icon {
   position: relative;
   width: 30px;
@@ -978,7 +997,8 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 0 12px;
-  border: 1px dashed var(--mc-line);
+  /* (淡底衬托提示，不模拟可拖入区域)。 */
+  background: color-mix(in srgb, currentColor 4%, transparent);
   /* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(按实际控件或卡片语义复用圆角刻度) */
   border-radius: var(--radius);
   color: var(--mc-faint);
@@ -1669,6 +1689,25 @@
   cursor: default;
 }
 
+/* Provider creation is centered over the viewport without dimming the catalog. */
+.mc-draft-catcher.editor-overlay.mc-draft-catcher--provider-create {
+  position: fixed;
+  z-index: calc(var(--z-modal, 700) - 1);
+  background: transparent;
+}
+.mc .mc-inspector.mc-inspector--provider-create {
+  position: fixed;
+  z-index: var(--z-modal, 700);
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+}
+
 .settings-editor-fields {
   min-width: 0;
   margin: 0;
@@ -1677,3 +1716,61 @@
   display: grid;
   gap: var(--space-3);
 }
+
+/* (宽窗并排查找与配置，窄窗收为同一目录的下拉。) */
+.mc-chips--search > :deep(.ui-select) { width: min(100%, 300px); }
+.mc-provider-details { min-width: 0; display: grid; align-content: start; gap: 12px; }
+.mc-inspector { --ui-select-layer: calc(var(--z-modal, 700) + 1); }
+.mc-inspector--provider-create :deep(.ui-select) {
+  --settings-control-solid: var(--settings-main-solid, var(--mc-cell));
+  --settings-control-text: var(--mc-text);
+}
+.mc .mc-inspector.mc-inspector--provider-create {
+  background: var(--settings-main-solid, var(--mc-cell));
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(14px, 2vw, 24px);
+  gap: 16px;
+  box-shadow: var(--shadow-md);
+}
+.mc-inspector--provider-create .mc-insp-title h2 { font-size: 18px; }
+.mc-inspector--provider-create .mc-field > span,
+.mc-inspector--provider-create .mc-advanced summary {
+  color: color-mix(in srgb, var(--mc-text) 76%, transparent);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.mc-provider-details .mc-field .mc-text-btn { margin-left: auto; font-size: 12px; color: inherit; }
+.mc-provider-details .mc-field input,
+.mc-inspector--provider-create :deep(.ui-select-trigger) { min-height: 36px; font-size: 13px; }
+.mc-inspector--provider-create :deep(.ui-select-trigger) {
+  background: color-mix(in srgb, var(--theme-composer-background, var(--mc-cell)) 70%, transparent);
+  color: var(--theme-composer-text, var(--mc-text));
+}
+.mc-provider-details .mc-field input::placeholder { color: color-mix(in srgb, currentColor 65%, transparent); }
+.mc-provider-details .mc-field .mc-address-hint { font-weight: 400; line-height: 1.5; }
+.mc-provider-details .mc-field input:focus,
+.mc-provider-details .mc-field textarea:focus { outline: 1px solid currentColor; }
+.mc-provider-details .mc-advanced .mc-field { margin-top: 12px; }
+.mc-provider-details .mc-form-actions { border: 0; }
+.mc-provider-details .mc-form-actions .btn { min-height: 36px; padding-inline: 20px; font-size: 13px; }
+.mc .mc-inspector.mc-inspector--directory { width: min(840px, calc(100vw - 32px)); }
+.mc-inspector--directory .mc-form {
+  grid-template-columns: minmax(280px, 43%) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.mc-inspector--directory .mc-directory {
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  height: clamp(350px, 62dvh, 427px);
+  border-right: 1px solid var(--mc-line);
+  padding-right: 8px;
+}
+.mc-inspector--directory .mc-provider-details {
+  min-height: clamp(350px, 62dvh, 427px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.mc-inspector--directory .mc-provider-details .mc-form-actions { margin-top: auto; }

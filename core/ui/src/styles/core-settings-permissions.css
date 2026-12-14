@@ -137,6 +137,7 @@
   max-width: 620px;
 }
 
+/* (未选项跟随主页面，选中项才使用反色，悬停时仍能阅读)。 */
 .permission-choice {
   position: relative;
   min-width: 0;
@@ -146,16 +147,16 @@
   align-content: start;
   gap: var(--space-2);
   padding: var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--permission-control-text) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--permission-main-text) 12%, transparent);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--permission-control-solid) 72%, transparent);
-  color: var(--permission-control-text);
+  background: color-mix(in srgb, var(--permission-main-text) 4%, transparent);
+  color: var(--permission-main-text);
   text-align: left;
   transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 
 .permission-choice:hover {
-  background: color-mix(in srgb, var(--permission-control-text) var(--alpha-hover), transparent);
+  background: color-mix(in srgb, var(--permission-main-text) var(--alpha-hover), transparent);
 }
 
 .permission-choice:active {
@@ -163,8 +164,9 @@
 }
 
 .permission-choice.is-selected {
-  border-color: color-mix(in srgb, var(--blue) 42%, transparent);
-  background: color-mix(in srgb, var(--blue) var(--alpha-active), var(--permission-control-solid));
+  border-color: var(--permission-control-solid);
+  background: var(--permission-control-solid);
+  color: var(--permission-control-text);
 }
 
 .permission-choice-state {
@@ -172,17 +174,16 @@
   height: 20px;
   display: inline-grid;
   place-items: center;
-  border: 1px solid color-mix(in srgb, var(--permission-control-text) 28%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 36%, transparent);
   border-radius: 999px;
-  color: var(--blue);
   font-size: 12px;
   font-weight: 760;
   line-height: 1;
 }
 
 .permission-choice.is-selected .permission-choice-state {
-  border-color: color-mix(in srgb, var(--blue) 72%, transparent);
-  background: color-mix(in srgb, var(--blue) 18%, transparent);
+  border-color: color-mix(in srgb, currentColor 72%, transparent);
+  background: color-mix(in srgb, currentColor var(--alpha-active), transparent);
 }
 
 .permission-choice-copy {
@@ -193,7 +194,7 @@
 
 .permission-choice-copy strong {
   overflow: hidden;
-  color: var(--permission-control-text);
+  color: inherit;
   font-size: 13px;
   font-weight: 700;
   text-overflow: ellipsis;
@@ -201,7 +202,7 @@
 }
 
 .permission-choice-copy small {
-  color: color-mix(in srgb, var(--permission-control-text) 62%, transparent);
+  color: color-mix(in srgb, currentColor 74%, transparent);
   font-size: 11px;
   line-height: 1.45;
 }

@@ -12,6 +12,7 @@
   },
   "match_model": ["deepseek"],
   "request": {
+    "tool_content_as_text": true,
     "reasoning": {
       "cleanup": [
         "thinking",

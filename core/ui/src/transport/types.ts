@@ -81,6 +81,7 @@ export interface TransportMessage {
 }
 
 export interface LamToolsTransport {
+  readonly supportsSequenceReplay?: boolean
   /** user:“辅助对话”+(侧屏使用独立连接，订阅和关闭都不影响主聊天)。 */
   fork?(): LamToolsTransport
   connect(): Promise<void>

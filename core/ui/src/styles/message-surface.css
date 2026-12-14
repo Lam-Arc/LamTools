@@ -63,15 +63,23 @@
   isolation: isolate;
 }
 
-/* 方向性 1px 玻璃边：一圈锥形渐变，顶部/左侧白（迎光），底部/右侧极淡深灰（厚度），
-   其余角度平滑过渡；用遮罩扣掉内部，只留 1px 环，不做整圈黑色描边。 */
-.message-surface__body::before {
+/* 气泡、输入栏与小栏共用贴合底板轮廓的描边层。 */
+:is(.message-surface__body, .message-surface-edge)::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: 0;
-  padding: 1px;
   border-radius: inherit;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* 消息气泡的方向性 1px 玻璃边。 */
+.message-surface__body::before {
+  padding: 1px;
   /* user:“按对角线”+(锥形渐变从右上角方向起算：0° 右上、90° 右下、180° 左下；
      深灰覆盖右侧与底部，白色覆盖左侧与顶部，两处分界正好落在两个几何角上，
      宽胶囊与窄气泡都对齐；--message-surface-edge-angle 由组件按宽高比写入)。 */
@@ -85,11 +93,6 @@
     var(--message-surface-edge-light) 352deg,
     var(--message-surface-edge-mid) 360deg
   );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  pointer-events: none;
 }
 
 .message-surface__body > * {
@@ -141,3 +144,28 @@
     background-color: color-mix(in srgb, var(--theme-main-solid) 78%, var(--message-surface-color));
   }
 }
+
+/* 只替换正文。远控浮栏、键盘、统计面板也复用 CoreMessageSurface，
+   但没有 message-bubble 标记，继续使用各自的材质与半径。 */
+.message-bubble.message-surface {
+  --message-surface-radius: 28px;
+  --message-surface-padding: 16px 22px;
+  --message-surface-shadow: none;
+  --message-surface-fill-image: none;
+}
+.message-bubble.message-surface--capsule {
+  --message-surface-radius: 24px;
+  --message-surface-padding: 12px 20px;
+}
+/* 不为短句和长文测行数。单行高度小于直径，浏览器自动钳制为半高。 */
+.message-bubble > .message-surface__body::before { content: none; }
+@media (forced-colors: active) {
+  .message-bubble { outline: 1px solid CanvasText; }
+  .message-bubble:focus-within { outline: 2px solid Highlight; }
+}
+
+/* Markdown 渲染器在块后留换行。只合并块间空白，保留段落内部换行和段距。 */
+.assistant-bubble--boxed .markdown-renderer > .markdown-renderer__content { white-space: normal; }
+.assistant-bubble--boxed .markdown-renderer > .markdown-renderer__content > p { white-space: pre-wrap; }
+.assistant-bubble--boxed .markdown-renderer > .markdown-renderer__content > :first-child { margin-top: 0; }
+.assistant-bubble--boxed .markdown-renderer > .markdown-renderer__content > :last-child { margin-bottom: 0; }

@@ -3288,10 +3288,16 @@ def bound_child_identity(
 _MEMBER_EVENT_NOTIFIER: Callable[[], None] | None = None
 
 
-def set_member_event_notifier(notifier: Callable[[], None] | None) -> None:
+def set_member_event_notifier(notifier: Callable[[], None] | None) -> Callable[[], None]:
     global _MEMBER_EVENT_NOTIFIER
     _MEMBER_EVENT_NOTIFIER = notifier
 
+    def unsubscribe() -> None:
+        global _MEMBER_EVENT_NOTIFIER
+        if _MEMBER_EVENT_NOTIFIER is notifier:
+            _MEMBER_EVENT_NOTIFIER = None
+
+    return unsubscribe
 
 def _notify_member_event() -> None:
     notifier = _MEMBER_EVENT_NOTIFIER

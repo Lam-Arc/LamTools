@@ -861,11 +861,16 @@ export interface ThemeCSSVars {
   '--theme-backdrop-window': string
   '--theme-main-background': string
   '--theme-main-text': string
+  '--theme-state-ink': string
+  '--theme-raised-face': string
+  '--theme-sidebar-raised-face': string
   '--theme-main-solid': string
   '--theme-main-soft-background': string
   '--theme-main-subtle-background': string
   '--theme-main-sunken-background': string
   '--theme-main-border': string
+  '--theme-chat-list-border': string
+  '--theme-chat-secondary-fill': string
   /* user:“填充底色采用墨黑色/石英白”+“此四控件与其左侧的可拖拽空白区域，使用深灰色底”+
      (胶囊/圆底填充按明暗给墨黑或石英白；整簇底色两档都保持深灰)。 */
   '--theme-window-capsule-fill': string
@@ -908,13 +913,29 @@ export function relativeLuminance(hex: string): number {
   return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
 }
 
+// 取所在区域真实底色与文字色，保留主题色相。生成十六进制以供气泡颜色选择器同步读取。
+function raisedFace(surface: string, text: string): string {
+  const bg = relativeLuminance(surface)
+  const ink = relativeLuminance(text)
+  const amount = bg > ink ? 0.055 : 0.08
+  const face = '#' + [1, 3, 5].map(i => {
+    const a = parseInt(surface.slice(i, i + 2), 16)
+    const b = parseInt(text.slice(i, i + 2), 16)
+    return Math.round(a + (b - a) * amount).toString(16).padStart(2, '0')
+  }).join('')
+  // 接近可读性边界的自选配色不再向字色靠拢。
+  const luma = relativeLuminance(face)
+  return (Math.max(luma, ink) + 0.05) / (Math.min(luma, ink) + 0.05) >= 4.5 ? face : surface
+}
+
 export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
   const lightMain = relativeLuminance(theme.mainText) < 0.45
   const lightComposer = relativeLuminance(theme.composerText) < 0.45
   const lightControl = relativeLuminance(theme.controlText) < 0.45
+  const sundayDark = themesEqual(theme, SUNDAY_DARK_THEME)
   const mainBorder = themesEqual(theme, SUNDAY_LIGHT_THEME)
     ? '#D2D8E6'
-    : themesEqual(theme, SUNDAY_DARK_THEME)
+    : sundayDark
       ? '#818289'
       : lightMain ? 'rgba(31, 31, 31, 0.10)' : 'rgba(255, 255, 255, 0.10)'
   return {
@@ -928,11 +949,18 @@ export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
     '--theme-backdrop-window': themeBackdropWindow(theme),
     '--theme-main-background': themeAreaBackground(theme, 'main'),
     '--theme-main-text': theme.mainText,
+    // (三态图形使用中性墨色；与按钮和强调色解耦)。
+    '--theme-state-ink': lightMain ? '#0a0a0a' : '#f5f5f5',
+    '--theme-raised-face': raisedFace(theme.mainStops[0]?.color || '#111111', theme.mainText),
+    '--theme-sidebar-raised-face': raisedFace(theme.backdropStops[0]?.color || '#202020', theme.backdropText),
     '--theme-main-solid': theme.mainStops[0]?.color || '#111111',
     '--theme-main-soft-background': lightMain ? 'rgba(255, 254, 250, 0.78)' : 'rgba(255, 255, 255, 0.045)',
     '--theme-main-subtle-background': lightMain ? 'rgba(255, 254, 250, 0.52)' : 'rgba(255, 255, 255, 0.028)',
     '--theme-main-sunken-background': lightMain ? 'rgba(31, 31, 31, 0.06)' : 'rgba(0, 0, 0, 0.32)',
     '--theme-main-border': mainBorder,
+    // 仅 Sunday 深色聊天列表以面色分层；不改通用边线、选中反色与键盘轮廓。
+    '--theme-chat-list-border': sundayDark ? 'transparent' : mainBorder,
+    '--theme-chat-secondary-fill': sundayDark ? 'var(--theme-main-soft-background)' : 'transparent',
     // user:“胶囊边框采用与图标同色适应明暗主题1.5px，填充底色采用墨黑色/石英白”+
     // “右上那个组的背景，你考虑过深浅变化吗？”+
     // (描边走 currentColor，随图标色；填充按明暗给墨黑/石英白。

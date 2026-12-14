@@ -15,35 +15,33 @@
  * 材质配方在 styles/message-surface.css，这里只把 props 翻译成类名与 CSS 变量。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { relativeLuminance } from '@/helpers/theme.ts'
 import { messageSurfaceEdgeAngle } from '@/helpers/messageSurfaceAngle.ts'
 
 const props = withDefaults(
   defineProps<{
     /** card=28px 圆角卡片；capsule=两端全圆的胶囊 */
     shape?: 'card' | 'capsule'
-    /** 填充颜色：任意 CSS 颜色；留空用角色默认色（用户淡粉 / 助手淡蓝） */
+    /** 填充颜色：任意 CSS 颜色；留空使用主题角色色 */
     fill?: string
     /** 是否玻璃：开=毛玻璃，关=实色填充 */
     glass?: boolean
     /** 是否套材质；关闭时只渲染容器，不产生任何气泡外观 */
     surface?: boolean
-    /** 角色默认色：不依赖外层类名，类名缺失或构建缓存过期时也不会退回灰色 */
+    /** 仅用户 / 助手气泡使用平面填充；工具栏等仍走原有玻璃材质 */
     tone?: 'user' | 'assistant' | ''
   }>(),
   { shape: 'card', fill: '', glass: true, surface: true, tone: '' },
 )
 
-const toneColor = computed(() => {
-  if (props.tone === 'user') return 'var(--message-bubble-user-color, #f2a3b7)'
-  if (props.tone === 'assistant') return 'var(--message-bubble-assistant-color, #a7c6f5)'
-  return ''
-})
-
 const surfaceStyle = computed(() => {
-  const style: Record<string, string> = {}
-  if (props.fill) style['--message-surface-fill'] = props.fill
-  if (toneColor.value) style['--message-surface-color'] = toneColor.value
-  return Object.keys(style).length > 0 ? style : undefined
+  if (!props.fill) return undefined
+  const style: Record<string, string> = { '--message-surface-fill': props.fill }
+  // 设置页的自选实色不能与当前主题文字撞色；Markdown 也从局部变量读色。
+  if (props.tone && /^#[0-9a-f]{6}$/i.test(props.fill)) {
+    style['--theme-main-text'] = relativeLuminance(props.fill) > 0.179 ? '#000000' : '#ffffff'
+  }
+  return style
 })
 
 const surfaceEl = ref<HTMLElement | null>(null)
@@ -58,7 +56,8 @@ function syncEdgeAngle(): void {
 }
 
 onMounted(() => {
-  if (!props.surface) return
+  // 消息没有斜面反光，不为每条消息读布局或注册尺寸观察器。
+  if (!props.surface || props.tone) return
   syncEdgeAngle()
   if (typeof ResizeObserver === 'undefined') return
   resizeObserver = new ResizeObserver(syncEdgeAngle)

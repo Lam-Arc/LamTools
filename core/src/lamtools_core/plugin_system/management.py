@@ -95,6 +95,8 @@ def validate_conflicts(host, incoming):
 
 
 async def set_enabled(host, name, enabled):
+    # (插件开关不得排空或停止内置网络服务)。
+    host.assert_plugin_managed(name)
     manager = supervisor(host)
     async with manager.mutation(name):
         if host.get(name) is None:
@@ -134,6 +136,7 @@ async def uninstall(host, name, keep_data=True):
 
 
 async def reload(host, name):
+    host.assert_plugin_managed(name)
     # user:“该修修 如果是架构问题就重构”+(重载也使用同一变更边界，先拒绝新调用再排空旧调用)。
     manager = supervisor(host)
     async with manager.mutation(name):
@@ -197,6 +200,7 @@ async def install_or_update(host, payload, *, update=False):
         raise
     try:
         incoming = load_manifest(directory / "plugin.json")
+        host.assert_plugin_managed(incoming.name)
         # user:“安装的时候直接从 GitHub 上”+(市场包的清单身份必须与所选发布项完全一致，验证在停止旧插件之前)。
         if payload.get("expected_name") and incoming.name != payload["expected_name"]:
             raise ValueError("安装包插件名称与市场条目不一致")

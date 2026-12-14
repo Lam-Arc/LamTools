@@ -43,6 +43,7 @@ function readValue(value: unknown): Record<string, unknown> {
 }
 
 async function persist(patch: Partial<AssistantDisplayPreferences>): Promise<void> {
+  if (busy.value) return
   const previous = assistantDisplaySnapshot()
   setAssistantDisplayPreferences(patch)
   saving.value = true
@@ -87,7 +88,7 @@ onMounted(async () => {
   try {
     const value = readValue(await props.requestRpc('settings.get', { namespace: ASSISTANT_DISPLAY_NAMESPACE }))
     const normalized = normalizeAssistantDisplayPreferences(value)
-    if (Object.keys(normalized).length > 0) setAssistantDisplayPreferences(normalized)
+    if (!saving.value && !saved.value && Object.keys(normalized).length > 0) setAssistantDisplayPreferences(normalized)
   } catch {
     // 读不到就沿用本地偏好，不影响其它界面设置
   }
@@ -97,15 +98,27 @@ onMounted(async () => {
 <template>
   <article class="setting-card bubble-appearance" data-bubble-appearance>
     <div class="subhead">
-      <span class="muted subhead-title">{{ t("气泡外观") }}</span>
+      <span class="muted subhead-title">{{ t("消息气泡") }}</span>
       <div class="subhead-actions">
         <span v-if="saving" class="bubble-appearance-status">{{ t("保存中…") }}</span>
         <span v-else-if="saved" class="bubble-appearance-status bubble-appearance-status--saved">{{ t("已保存") }}</span>
       </div>
     </div>
-    <p class="bubble-appearance-hint">{{ t("用户与助手气泡共用：形状、玻璃与填充色只影响界面显示，不改变消息内容与上下文。") }}</p>
     <div class="bubble-appearance-row">
-      <p class="bubble-appearance-hint">{{ t("形状：卡片为 28px 大圆角，胶囊为两端全圆。") }}</p>
+      <span>{{ t("使用消息气泡") }}</span>
+      <SundaySwitch :label="t('使用消息气泡')" :model-value="appearance.bubblesEnabled"
+        :disabled="busy" @update:model-value="persist({ bubblesEnabled: $event })" />
+    </div>
+    <div v-if="appearance.bubblesEnabled" class="bubble-appearance-row">
+      <span>{{ t("自动气泡拆分") }}</span>
+      <SundaySwitch :label="t('自动气泡拆分')" :model-value="appearance.splitEnabled"
+        :disabled="busy" @update:model-value="persist({ splitEnabled: $event })" />
+    </div>
+    <details class="bubble-appearance-advanced">
+      <summary>{{ t("形状与颜色") }}</summary>
+      <div class="bubble-appearance-fields">
+    <div class="bubble-appearance-row">
+      <p class="bubble-appearance-hint">{{ t("单行两端全圆，多行保持固定圆角。卡片为 28px，胶囊为 24px。") }}</p>
       <SundaySegmented
         :model-value="appearance.bubbleShape"
         :options="shapeOptions"
@@ -145,6 +158,8 @@ onMounted(async () => {
       />
       <button class="btn btn--ghost" type="button" :disabled="busy || !appearance.bubbleAssistantColor" @click="resetColor('assistant')">{{ t("默认") }}</button>
     </div>
+      </div>
+    </details>
     <p v-if="error" class="bubble-appearance-error" role="alert">{{ error }}</p>
   </article>
 </template>
@@ -162,6 +177,8 @@ onMounted(async () => {
   line-height: 1.6;
 }
 
+.bubble-appearance-advanced > summary { cursor: pointer; min-height: 32px; align-content: center; }
+.bubble-appearance-fields { display: grid; gap: var(--space-3); padding-block-start: var(--space-2); }
 .bubble-appearance-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

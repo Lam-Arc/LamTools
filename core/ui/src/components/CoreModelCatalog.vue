@@ -2,11 +2,11 @@
   <div
     ref="catalogEl"
     class="mc"
-    :class="{ 'mc--inspector': inspectorOpen, 'mc--overlay': overlayInspector, 'mc--narrow': narrowCatalog }"
+    :class="{ 'mc--inspector': inspectorOpen && !creatingProvider, 'mc--overlay': overlayInspector, 'mc--narrow': narrowCatalog }"
     data-model-catalog
   >
     <!-- ── 命令条：搜索 / 视图 / 筛选 / 探测 ─────────────────────────── -->
-    <header class="mc-bar">
+    <header class="mc-bar" :inert="draft ? true : undefined">
       <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(模型搜索复用结构，保留结果数量与原尺寸)。 -->
       <LibrarySearchField v-model.trim="query" class="mc-search" :label="t('搜索模型或供应商')" :icon-stroke-width="1.9" :input-attrs="{ 'data-model-catalog-search': '' }">
         <span v-if="query" class="mc-search-total">{{ visibleModelCount }}</span>
@@ -34,6 +34,7 @@
           type="button"
           :disabled="probing"
           :aria-label="t('检测连接')"
+          :class="{ 'sunday-action': Boolean(rpc) }"
           data-model-probe
           @click="probeAll(true)"
         >
@@ -43,6 +44,26 @@
           <Plus :size="14" :stroke-width="2.2" aria-hidden="true" />
           <span>{{ t('供应商') }}</span>
         </button>
+      </div>
+
+      <!--
+           (在模型与供应商页直接选择后台模型，并说明聊天模型兜底。) -->
+      <div v-if="rpc" class="mc-background">
+        <div class="mc-background-control">
+          <span>{{ t('后台模型') }}</span>
+          <UiSelect
+            data-background-model
+            :model-value="backgroundModelId ?? ''"
+            :options="backgroundModelOptions"
+            :directory="backgroundModelOptions.length > 8"
+            :search-placeholder="backgroundModelOptions.length > 8 ? t('搜索模型或供应商') : undefined"
+            :aria-label="t('后台模型')"
+            :disabled="backgroundModelId === null || backgroundModelBusy"
+            @update:model-value="syncBackgroundModel"
+          />
+        </div>
+        <span v-if="backgroundModelError" class="mc-error" role="alert">{{ backgroundModelError }}</span>
+        <span v-else class="mc-background-hint">{{ t('后台模型不可用时，使用当前或最近的聊天模型。') }}</span>
       </div>
 
       <div v-if="filtersOpen" class="mc-filter-pop" data-model-filter-pop>
@@ -87,7 +108,16 @@
     </header>
 
     <!-- ── 供应商筛选轨 ───────────────────────────────────────────── -->
-    <nav class="mc-chips" :aria-label="t('按供应商筛选')">
+    <nav v-if="providers.length > 8" class="mc-chips mc-chips--search" :aria-label="t('按供应商筛选')">
+      <UiSelect
+        v-model="providerFilter"
+        :options="[{ value: 'all', label: t('全部') }, ...providerOptions]"
+        :search-placeholder="t('搜索供应商')"
+        :aria-label="t('按供应商筛选')"
+        directory
+      />
+    </nav>
+    <nav v-else class="mc-chips" :aria-label="t('按供应商筛选')">
       <button
         class="mc-chip mc-chip--all"
         :class="{ 'is-on': providerFilter === 'all' }"
@@ -160,12 +190,12 @@
     </section>
 
     <div v-if="noticeText" class="mc-notice" role="status">
-      <span>{{ noticeText }}</span>
+      <span><SundayStatus kind="notice">{{ noticeText }}</SundayStatus></span>
       <button class="mc-icon mc-icon--xs" type="button" @click="noticeText = ''"><X :size="12" aria-hidden="true" /></button>
     </div>
 
     <!-- ── 模型墙 ─────────────────────────────────────────────────── -->
-    <div ref="wallEl" class="mc-wall">
+    <div ref="wallEl" class="mc-wall" :inert="draft ? true : undefined">
       <template v-if="providers.length">
         <section
           v-for="shelf in shelves"
@@ -327,7 +357,7 @@
           </div>
 
           <div v-else class="mc-shelf-empty">
-            <span>{{ query || activeFilterCount ? t('没有匹配的模型') : t('还没有模型') }}</span>
+            <SundayStatus kind="empty">{{ query || activeFilterCount ? t('没有匹配的模型') : t('还没有模型') }}</SundayStatus>
             <button v-if="shelf.provider && !query" class="mc-text-btn" type="button" @click="openModelCreate(shelf.provider.id)">
               {{ t('添加模型') }}
             </button>
@@ -388,6 +418,7 @@
     <div
       v-if="draft"
       class="mc-draft-catcher editor-overlay"
+      :class="{ 'mc-draft-catcher--provider-create': creatingProvider }"
       aria-hidden="true"
       @pointerdown="requestDraftDismiss"
     />
@@ -397,14 +428,21 @@
       v-if="inspectorOpen"
       ref="inspectorEl"
       class="mc-inspector"
-      :style="overlayInspector ? overlayInspectorStyle : undefined"
-      :aria-label="t('详情')"
+      :class="{ 'mc-inspector--provider-create': creatingProvider, 'mc-inspector--directory': creatingProvider && wideDirectory }"
+      :style="overlayInspector && !creatingProvider ? overlayInspectorStyle : undefined"
+      :aria-label="draft ? undefined : t('详情')"
+      :role="draft ? 'dialog' : undefined"
+      :aria-modal="draft ? true : undefined"
+      :aria-labelledby="draft ? draftTitleId : undefined"
+      :tabindex="draft ? -1 : undefined"
+      @keydown.tab="draft && trapDialogTab($event)"
+      @keydown.esc="onInspectorEscape"
     >
       <template v-if="draft">
         <header class="mc-insp-head">
           <div class="mc-insp-title">
-            <span class="mc-insp-kicker">{{ draftKicker }}</span>
-            <h2>{{ draftTitle }}</h2>
+            <span v-if="!creatingProvider" class="mc-insp-kicker">{{ draftKicker }}</span>
+            <h2 :id="draftTitleId">{{ draftTitle }}</h2>
           </div>
           <button class="mc-icon mc-icon--xs editor-popover-close" type="button" :aria-label="t('关闭')" @click="requestCloseDraft">
             <X :size="14" aria-hidden="true" />
@@ -416,89 +454,121 @@
 
         <!-- 供应商编辑 -->
         <form v-if="draft.kind === 'provider'" class="mc-form" :data-provider-form="draft.mode" @submit.prevent="saveDraft">
-          <template v-if="draft.mode === 'create'">
-            <label class="mc-field">
-              <span>{{ t('官方模板') }}</span>
-              <UiSelect
-                :model-value="draft.presetId"
-                :options="presetOptions"
-                data-provider-preset
-                :placeholder="t('自定义')"
-                :aria-label="t('官方模板')"
-                @update:model-value="applyPreset"
-              />
-            </label>
-            <button
-              v-if="draftPreset?.apiKeyUrl"
-              class="mc-text-btn mc-text-btn--start"
-              type="button"
-              data-provider-api-key-link
-              @click="openPresetKeyPage"
-            >
-              {{ t('去申请 API Key') }} <ArrowUpRight :size="12" aria-hidden="true" />
-            </button>
-          </template>
+          <div v-if="draft.mode === 'create'" class="mc-field mc-directory">
+            <span v-if="!wideDirectory">{{ t('供应商') }}</span>
+            <UiSelect
+              :model-value="draft.presetId"
+              :options="presetOptions"
+              :inline="wideDirectory"
+              directory
+              data-provider-preset
+              :menu-min-width="390"
+              :menu-max-height="420"
+              :search-placeholder="t('搜索供应商、网址或模型 ID')"
+              :aria-label="t('供应商')"
+              :disabled="saving"
+              @update:model-value="applyPreset"
+              @select-match="draft.presetModelId = $event"
+            />
+          </div>
 
-          <label class="mc-field">
-            <span>{{ t('名称') }}</span>
-            <input v-model.trim="draft.name" data-provider-name required :placeholder="t('例如：OpenCode Go')" />
-          </label>
-          <label class="mc-field">
-            <span>{{ t('接口地址') }}</span>
-            <input v-model.trim="draft.baseUrl" data-provider-base-url type="url" required placeholder="https://api.example.com/v1" />
-          </label>
-          <label class="mc-field">
-            <span>API Key</span>
-            <span class="mc-input-row">
-              <input
-                v-model.trim="draft.apiKey"
-                data-provider-api-key
-                :type="showKey ? 'text' : 'password'"
-                autocomplete="new-password"
-                :required="draft.mode === 'create' && !draft.hasStoredKey"
-                :placeholder="draft.hasStoredKey ? t('留空可保留现有密钥') : 'sk-…'"
+          <div class="mc-provider-details">
+            <label class="mc-field">
+              <span>{{ t('名称') }}</span>
+              <input v-model.trim="draft.name" data-provider-name required :placeholder="t('例如：OpenCode Go')" />
+            </label>
+            <label class="mc-field">
+              <span>{{ t('接口地址') }}</span>
+              <input v-model.trim="draft.baseUrl" data-provider-base-url type="url" required placeholder="https://api.example.com/v1" />
+              <span v-if="hasProviderUrlPlaceholder(draft.baseUrl)" class="mc-address-hint">{{ t('请将接口地址中的占位符替换为实际值') }}</span>
+            </label>
+            <label v-if="draftPreset?.deploymentRequired" class="mc-field">
+              <span>{{ t('部署名称') }}</span>
+              <input v-model.trim="draft.deploymentName" data-provider-deployment required :placeholder="t('填写服务商控制台中的部署名称')" />
+            </label>
+            <label v-if="draftPreset?.tenantField" class="mc-field">
+              <span>{{ tenantLabel(draftPreset) }}</span>
+              <input v-model.trim="draft.tenantValue" required data-provider-tenant :placeholder="tenantLabel(draftPreset)" />
+              <span v-if="draft.tenantValue && !validTenant(draft.tenantValue)" class="mc-address-hint">{{ t('以字母或数字开头，可含点、下划线和短横线，最多 128 位') }}</span>
+            </label>
+            <div class="mc-field">
+              <span>{{ credentialLabel(draftPreset) }}
+                <button
+                  v-if="draftPreset?.apiKeyUrl"
+                  class="mc-text-btn"
+                  type="button"
+                  data-provider-api-key-link
+                  @click.prevent="openPresetKeyPage"
+                >
+                  {{ t('获取 API Key') }} <ArrowUpRight :size="12" aria-hidden="true" />
+                </button>
+              </span>
+              <span class="mc-input-row">
+                <input
+                  v-model.trim="draft.apiKey"
+                  data-provider-api-key
+                  :aria-label="credentialLabel(draftPreset)"
+                  :type="showKey ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  :required="draft.mode === 'create' && !draft.hasStoredKey"
+                  :placeholder="draft.hasStoredKey ? t('留空可保留现有密钥') : 'sk-…'"
+                />
+                <button
+                  class="mc-icon mc-icon--xs"
+                  type="button"
+                  :aria-label="showKey ? t('隐藏密钥') : t('显示密钥')"
+                  @click="showKey = !showKey"
+                >
+                  <Eye v-if="showKey" :size="13" aria-hidden="true" />
+                  <EyeOff v-else :size="13" aria-hidden="true" />
+                </button>
+              </span>
+            </div>
+            <div v-if="draftPreset && !draftPreset.deploymentRequired && draftModelOptions.length" class="mc-field">
+              <span>{{ t('默认模型') }}</span>
+              <UiSelect
+                :model-value="draft.presetModelId || draftPreset.defaultModelId"
+                :options="draftModelOptions"
+                :search-placeholder="t('搜索模型 ID')"
+                :aria-label="t('默认模型')"
+                :disabled="saving"
+                data-provider-model
+                :placeholder="t('选择模型')"
+                directory
+                @update:model-value="draft.presetModelId = $event"
               />
-              <button
-                class="mc-icon mc-icon--xs"
-                type="button"
-                :aria-label="showKey ? t('隐藏密钥') : t('显示密钥')"
-                @click="showKey = !showKey"
-              >
-                <Eye v-if="showKey" :size="13" aria-hidden="true" />
-                <EyeOff v-else :size="13" aria-hidden="true" />
+            </div>
+
+            <details class="mc-advanced">
+              <summary>{{ t('高级') }}</summary>
+              <label class="mc-field">
+                <span>{{ t('每月额度') }} <small>USD</small></span>
+                <input v-model="draft.budget" data-provider-budget type="number" min="0" step="1" :placeholder="t('不设额度')" />
+              </label>
+              <label class="mc-field">
+                <span>{{ t('接口类型') }}</span>
+                <UiSelect
+                  :model-value="draft.apiType"
+                  :options="apiTypeOptions"
+                  data-provider-api-type
+                  :disabled="!!draftPreset || saving"
+                  direction="up"
+                  :aria-label="t('接口类型')"
+                  @update:model-value="draft.apiType = $event"
+                />
+              </label>
+              <label class="mc-field">
+                <span>{{ t('适配参数 JSON') }}</span>
+                <textarea v-model="draft.extraJson" rows="4" spellcheck="false" placeholder="{}" />
+              </label>
+            </details>
+
+            <footer class="mc-form-actions">
+              <button class="btn btn--primary" type="submit" :disabled="saving" data-provider-submit>
+                {{ draft.mode === 'create' ? t('添加并检测') : t('保存并检测') }}
               </button>
-            </span>
-          </label>
-          <label class="mc-field">
-            <span>{{ t('每月额度') }} <small>USD</small></span>
-            <input v-model="draft.budget" data-provider-budget type="number" min="0" step="1" :placeholder="t('不设额度')" />
-          </label>
-
-          <details class="mc-advanced">
-            <summary>{{ t('高级') }}</summary>
-            <label class="mc-field">
-              <span>{{ t('接口类型') }}</span>
-              <UiSelect
-                :model-value="draft.apiType"
-                :options="apiTypeOptions"
-                data-provider-api-type
-                direction="up"
-                :aria-label="t('接口类型')"
-                @update:model-value="draft.apiType = $event"
-              />
-            </label>
-            <label class="mc-field">
-              <span>{{ t('适配参数 JSON') }}</span>
-              <textarea v-model="draft.extraJson" rows="4" spellcheck="false" placeholder="{}" />
-            </label>
-          </details>
-
-          <footer class="mc-form-actions">
-            <button class="mc-text-btn" type="button" @click="closeDraftNow">{{ t('取消') }}</button>
-            <button class="btn btn--primary" type="submit" :disabled="saving" data-provider-submit>
-              {{ draft.mode === 'create' ? t('添加并检测') : t('保存并检测') }}
-            </button>
-          </footer>
+            </footer>
+          </div>
         </form>
 
         <!-- 模型编辑 -->
@@ -507,6 +577,20 @@
             <span>{{ t('显示名称') }}</span>
             <input v-model.trim="draft.displayName" data-model-display-name :placeholder="t('留空时使用模型 ID')" />
           </label>
+          <!-- (其余可检索、手选添加，仍可直接手输 ID。) -->
+          <div v-if="availableDirectoryModels.length" class="mc-field">
+            <span>{{ t('选择模型') }}</span>
+            <UiSelect
+              data-model-directory
+              :model-value="draft.modelId"
+              :options="availableDirectoryModels"
+              directory
+              :aria-label="t('选择模型')"
+              :placeholder="t('搜索模型 ID')"
+              :search-placeholder="t('搜索模型 ID')"
+              @update:model-value="draft.modelId = $event"
+            />
+          </div>
           <label class="mc-field">
             <span>{{ t('模型 ID') }}</span>
             <input v-model.trim="draft.modelId" data-model-id required placeholder="deepseek-v4.1-flash" />
@@ -516,6 +600,8 @@
             <UiSelect
               :model-value="draft.providerId"
               :options="providerOptions"
+              :directory="providers.length > 8"
+              :search-placeholder="providers.length > 8 ? t('搜索供应商') : undefined"
               data-model-provider-id
               :disabled="draft.mode === 'update'"
               :aria-label="t('供应商')"
@@ -555,11 +641,11 @@
           <div class="mc-field-grid">
             <label class="mc-field">
               <span>{{ t('上下文') }}</span>
-              <input v-model.number="draft.contextWindow" data-model-context type="number" min="0" step="1000" />
+              <input v-model.number="draft.contextWindow" data-model-context type="number" min="0" step="1" />
             </label>
             <label class="mc-field">
               <span>{{ t('最大输出') }}</span>
-              <input v-model.number="draft.maxOutputTokens" data-model-max-output type="number" min="0" step="512" />
+              <input v-model.number="draft.maxOutputTokens" data-model-max-output type="number" min="0" step="1" />
             </label>
             <label class="mc-field">
               <span>{{ t('温度') }}</span>
@@ -573,7 +659,7 @@
 
           <label v-if="draft.thinkingSupported" class="mc-field">
             <span>{{ t('推理预算') }}</span>
-            <input v-model.number="draft.thinkingBudget" type="number" min="0" step="1024" />
+            <input v-model.number="draft.thinkingBudget" type="number" min="0" step="1" />
           </label>
 
           <div class="mc-field-grid mc-field-grid--price">
@@ -605,7 +691,6 @@
           </details>
 
           <footer class="mc-form-actions">
-            <button class="mc-text-btn" type="button" @click="closeDraftNow">{{ t('取消') }}</button>
             <button class="btn btn--primary" type="submit" :disabled="saving" data-model-submit>
               {{ draft.mode === 'create' ? t('添加模型') : t('保存') }}
             </button>
@@ -630,7 +715,6 @@
             <span v-if="!models.length" class="mc-muted">{{ t('暂无可添加的模型') }}</span>
           </div>
           <footer class="mc-form-actions">
-            <button class="mc-text-btn" type="button" @click="closeDraftNow">{{ t('取消') }}</button>
             <button class="btn btn--primary" type="button" data-model-group-members-save :disabled="saving" @click="saveGroupMembers">
               {{ t('保存分组') }}
             </button>
@@ -644,7 +728,6 @@
             <input v-model.trim="draft.name" data-model-group-name required maxlength="80" :placeholder="t('例如：Free')" />
           </label>
           <footer class="mc-form-actions">
-            <button class="mc-text-btn" type="button" @click="closeDraftNow">{{ t('取消') }}</button>
             <button class="btn btn--primary" type="submit" :disabled="saving">{{ t('创建') }}</button>
           </footer>
         </form>
@@ -803,10 +886,12 @@
         </footer>
       </template>
     </aside>
+    <SettingsDraftDialog v-if="standaloneDraftGuard" :guard="standaloneDraftGuard" />
   </div>
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(模型检测使用共享旋转动效)。
 import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
@@ -818,7 +903,7 @@ import { t } from '@/i18n/index.ts'
  * 收进同一张目录；顶部是调用用量信号带，中间按供应商/分组铺模型瓦片，右侧检查器
  * 兼顾查看与编辑；兜底模型只留一个小标记，不再占据页首。)
  */
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, useId, watch } from 'vue'
 import { gsap } from 'gsap'
 import {
   ArrowUpRight,
@@ -838,11 +923,18 @@ import {
 import CoreModelCatalogViewToggle from '@/components/CoreModelCatalogViewToggle.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
 import UiSelect from '@/components/UiSelect.vue'
+import SettingsDraftDialog from '@/components/SettingsDraftDialog.vue'
+import { trapDialogTab } from '@/composables/trapDialogTab.ts'
 import SundaySegmented from '@/components/SundaySegmented.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import { createSettingsDraftGuard, useSettingsDraft } from '@/composables/useSettingsDraftGuard.ts'
 import { openExternalUrl } from '@/helpers/openUrl.ts'
-import { PROVIDER_PRESETS, providerPresetModelExtra, type ProviderPreset } from '@/data/provider-presets.ts'
+import { inferKnownModel, inferredModelExtra, installedDirectory, presetWithDefaultModel, PROVIDER_PRESETS, type ProviderPreset } from '@/data/provider-presets.ts'
+import { withProviderPresetModels } from '@/data/providerSetup'
+import {
+  credentialLabel, explicitManualProfile, manualProfileDefaults, hasProviderUrlPlaceholder, initialTenant,
+  providerBrowseOptions, providerModelOptions, PROVIDER_API_TYPES, tenantLabel, validTenant,
+} from '@/helpers/providerTemplateEntry'
 import type { CoreModelCatalogView } from '@/composer/execution.ts'
 import type {
   CoreModelPricing,
@@ -915,6 +1007,9 @@ type Draft =
       mode: 'create' | 'update'
       id?: string
       presetId: string
+      presetModelId: string
+      deploymentName: string
+      tenantValue: string
       name: string
       apiType: string
       baseUrl: string
@@ -966,6 +1061,7 @@ const hoverBar = ref(-1)
 
 const selection = ref<Selection | null>(null)
 const draft = ref<Draft | null>(null)
+const creatingProvider = computed(() => draft.value?.kind === 'provider' && draft.value.mode === 'create')
 const draftError = ref('')
 const saving = ref(false)
 const showKey = ref(false)
@@ -977,6 +1073,7 @@ const catalogWidth = ref(0)
 /** Below this width the inspector overlays the wall instead of eating a column. */
 const INSPECTOR_COLUMN_MIN_WIDTH = 1180
 const overlayInspector = computed(() => catalogWidth.value > 0 && catalogWidth.value < INSPECTOR_COLUMN_MIN_WIDTH)
+const wideDirectory = computed(() => catalogWidth.value >= 640)
 const narrowCatalog = computed(() => catalogWidth.value > 0 && catalogWidth.value < 800)
 const overlayTop = ref(180)
 const overlayRight = ref(18)
@@ -1015,6 +1112,30 @@ function updateOverlayGeometry(): void {
   overlayRight.value = Math.max(8, Math.round(window.innerWidth - rect.right))
 }
 const inspectorEl = ref<HTMLElement | null>(null)
+const draftTitleId = useId()
+let draftReturnFocus: HTMLElement | null = null
+watch(() => Boolean(draft.value), async (open) => {
+  if (open) {
+    draftReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    await nextTick()
+    if (draft.value) {
+      const directory = inspectorEl.value?.querySelector<HTMLInputElement>('[data-provider-preset] .ui-select-search')
+      ;(directory || inspectorEl.value)?.focus({ preventScroll: true })
+    }
+  } else {
+    const target = draftReturnFocus
+    draftReturnFocus = null
+    await nextTick()
+    if (!draft.value && target?.isConnected) target.focus({ preventScroll: true })
+  }
+})
+function onInspectorEscape(event: KeyboardEvent): void {
+  if (!draft.value || event.defaultPrevented) return
+  event.preventDefault()
+  event.stopPropagation()
+  requestCloseDraft()
+}
+
 const serverTracked = ref(false)
 
 const rangeOptions: Array<{ value: ModelCatalogRange; label: string }> = [
@@ -1051,10 +1172,7 @@ function outputGlyph(model: CoreSettingsModel): string {
   return type === 'image' ? '图' : type === 'video' ? '影' : type === 'audio' ? '音' : ''
 }
 
-const apiTypeOptions = [
-  { value: 'openai', label: 'OpenAI compatible' },
-  { value: 'anthropic', label: 'Anthropic' },
-]
+const apiTypeOptions = PROVIDER_API_TYPES
 
 const capabilityFilterOptions = computed(() => [
   { value: 'all', get label() { return t('全部能力') } },
@@ -1086,8 +1204,8 @@ const providerOptions = computed(() => props.providers.map(provider => ({
 })))
 
 const presetOptions = computed(() => [
-  { value: '', get label() { return t('自定义') } },
-  ...PROVIDER_PRESETS.map(preset => ({ value: preset.id, label: preset.label })),
+  { value: '', label: t('自定义接口'), utility: true },
+  ...providerBrowseOptions(PROVIDER_PRESETS),
 ])
 
 const quickPresets = computed(() => PROVIDER_PRESETS.filter(preset =>
@@ -1099,6 +1217,8 @@ const draftPreset = computed<ProviderPreset | null>(() => {
   if (current?.kind !== 'provider' || !current.presetId) return null
   return PROVIDER_PRESETS.find(item => item.id === current.presetId) || null
 })
+
+const draftModelOptions = computed(() => providerModelOptions(draftPreset.value))
 
 const totals = computed(() => usage.value?.totals || {
   calls: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, tokens: 0,
@@ -1369,9 +1489,7 @@ function capabilityTitle(model: CoreSettingsModel): string {
 }
 
 function apiTypeLabel(apiType?: string): string {
-  if (apiType === 'anthropic') return 'Anthropic'
-  if (apiType === 'openai') return 'OpenAI compatible'
-  return apiType || t('自定义接口')
+  return apiTypeOptions.find(option => option.value === apiType)?.label || apiType || t('自定义接口')
 }
 
 function hostOf(url?: string): string {
@@ -1444,6 +1562,39 @@ function sparkPath(modelId: string): string {
 // ── 数据加载 ──────────────────────────────────────────────────────
 
 const rpc = computed<Rpc | null>(() => props.requestRpc || null)
+const backgroundModelId = ref<string | null>(null)
+const backgroundModelBusy = ref(false)
+const backgroundModelError = ref('')
+const backgroundModelOptions = computed(() => {
+  const options = props.models
+    .filter((model) => model.enabled !== false && outputTypeOf(model) === 'text' &&
+      props.providers.some((provider) => provider.id === model.provider_id))
+    .map((model) => ({ value: model.id, label: `${modelName(model)} · ${providerName(model.provider_id)}`, disabled: false }))
+  const saved = backgroundModelId.value
+  if (saved && !options.some((option) => option.value === saved)) {
+    options.unshift({ value: saved, label: `${saved} · ${t('不可用')}`, disabled: true })
+  }
+  return [{ value: '', label: t('跟随聊天模型'), disabled: false }, ...options]
+})
+
+async function syncBackgroundModel(modelId?: string): Promise<void> {
+  if (!rpc.value || backgroundModelBusy.value) return
+  backgroundModelBusy.value = true
+  backgroundModelError.value = ''
+  try {
+    const method = 'config.models.background'
+    const result = modelId === undefined
+      ? await rpc.value(method)
+      : await rpc.value(method, { model_id: modelId })
+    if (typeof result.model_id === 'string') backgroundModelId.value = result.model_id
+  } catch (error) {
+    backgroundModelError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    backgroundModelBusy.value = false
+  }
+}
+
+watch(rpc, () => { void syncBackgroundModel() }, { immediate: true })
 
 async function loadUsage(): Promise<void> {
   if (!rpc.value) return
@@ -1549,8 +1700,9 @@ const draftLabel = computed(() => {
   return t('分组')
 })
 
+const standaloneDraftGuard = props.draftGuard ? undefined : createSettingsDraftGuard()
 const settingsDraft = useSettingsDraft<Draft | null>({
-  guard: props.draftGuard,
+  guard: props.draftGuard ?? standaloneDraftGuard,
   section: 'models',
   label: () => draftLabel.value,
   read: () => draft.value,
@@ -1613,6 +1765,9 @@ function openProviderCreate(presetId?: string): void {
     kind: 'provider',
     mode: 'create',
     presetId: preset?.id || '',
+    presetModelId: '',
+    deploymentName: '',
+    tenantValue: initialTenant(preset),
     name: preset?.name || '',
     apiType: preset?.apiType || 'openai',
     baseUrl: preset?.baseUrl || '',
@@ -1634,6 +1789,9 @@ function openProviderEdit(provider: CoreSettingsProvider): void {
     mode: 'update',
     id: provider.id,
     presetId: '',
+    presetModelId: '',
+    deploymentName: '',
+    tenantValue: '',
     name: provider.name || provider.id,
     apiType: provider.api_type || 'openai',
     baseUrl: provider.base_url || '',
@@ -1645,6 +1803,14 @@ function openProviderEdit(provider: CoreSettingsProvider): void {
   showKey.value = false
 }
 
+type ModelDraft = Extract<Draft, { kind: 'model' }>
+type SuggestedModelFields = Pick<ModelDraft, 'capability' | 'contextWindow' | 'maxOutputTokens' | 'thinkingSupported' | 'thinkingBudget'>
+const defaultModelFields: SuggestedModelFields = {
+  capability: 'text', contextWindow: 128_000, maxOutputTokens: 16_384,
+  thinkingSupported: false, thinkingBudget: 10_000,
+}
+const suggestedFieldsByDraft = new WeakMap<ModelDraft, SuggestedModelFields>()
+
 function openModelCreate(providerId: string): void {
   openDraft({
     kind: 'model',
@@ -1652,15 +1818,11 @@ function openModelCreate(providerId: string): void {
     providerId,
     modelId: '',
     displayName: '',
-    capability: 'text',
+    ...defaultModelFields,
     outputType: 'text',
     enabled: true,
     isDefault: false,
-    contextWindow: 128000,
-    maxOutputTokens: 16384,
     temperature: 0.7,
-    thinkingSupported: false,
-    thinkingBudget: 10000,
     priceInput: '',
     priceOutput: '',
     priceCacheRead: '',
@@ -1668,6 +1830,44 @@ function openModelCreate(providerId: string): void {
     extraJson: '{}',
   })
 }
+
+const modelDirectory = computed(() => {
+  const current = draft.value
+  if (current?.kind !== 'model' || current.mode !== 'create') return
+  return installedDirectory(props.providers.find(item => item.id === current.providerId))
+})
+const availableDirectoryModels = computed(() => {
+  const current = draft.value
+  if (!modelDirectory.value || current?.kind !== 'model') return []
+  const installed = new Set(props.models.filter(m => m.provider_id === current.providerId).map(m => m.model_id))
+  return providerModelOptions(modelDirectory.value).filter(option => !installed.has(option.value))
+})
+
+function knownDraftModel(current: ModelDraft) {
+  const provider = props.providers.find(item => item.id === current.providerId)
+  return inferKnownModel(current.modelId, provider?.base_url, modelDirectory.value)
+}
+
+// (新建时按模型 ID 预填，保留手动修改的字段。)
+watch(() => draft.value?.kind === 'model' ? [draft.value.modelId, draft.value.providerId] : undefined, () => {
+  const current = draft.value
+  if (current?.kind !== 'model' || current.mode !== 'create') return
+  const lastSuggestedModelFields = suggestedFieldsByDraft.get(current) ?? { ...defaultModelFields }
+  suggestedFieldsByDraft.set(current, lastSuggestedModelFields)
+  const known = knownDraftModel(current)
+  const next: SuggestedModelFields = known ? {
+    capability: known.extra?.capability === 'multimodal' ? 'multimodal' : 'text',
+    contextWindow: known.contextWindow, maxOutputTokens: known.maxOutputTokens,
+    thinkingSupported: known.thinkingSupported, thinkingBudget: known.thinkingBudget,
+  } : defaultModelFields
+  function suggest<K extends keyof SuggestedModelFields>(key: K) {
+    if (currentFields[key] !== lastSuggestedModelFields[key]) return
+    currentFields[key] = next[key]
+    lastSuggestedModelFields[key] = next[key]
+  }
+  const currentFields: SuggestedModelFields = current
+  for (const key of Object.keys(defaultModelFields) as Array<keyof SuggestedModelFields>) suggest(key)
+})
 
 function openModelEdit(model: CoreSettingsModel): void {
   const pricing = model.pricing || {}
@@ -1706,15 +1906,21 @@ function openGroupMembers(group: CoreSettingsModelGroup): void {
 }
 
 function applyPreset(presetId: string): void {
-  if (draft.value?.kind !== 'provider') return
+  if (draft.value?.kind !== 'provider' || draft.value.presetId === presetId) return
   draft.value.presetId = presetId
+  draft.value.presetModelId = ''
   const preset = PROVIDER_PRESETS.find(item => item.id === presetId)
-  if (!preset) return
-  draft.value.name = preset.name
-  draft.value.apiType = preset.apiType
-  draft.value.baseUrl = preset.baseUrl
-  draft.value.apiKey = preset.defaultApiKey || ''
-  draft.value.extraJson = JSON.stringify({ ...(preset.extra || {}), ...(preset.adapterProfile ? { adapter_profile_id: preset.adapterProfile } : {}) }, null, 2)
+  // (切换连接时不沿用另一家的地址、适配或密钥)。
+  draft.value.name = preset?.name || ''
+  draft.value.apiType = preset?.apiType || 'openai'
+  draft.value.baseUrl = preset?.baseUrl || ''
+  draft.value.apiKey = preset?.defaultApiKey || ''
+  draft.value.deploymentName = ''
+  draft.value.tenantValue = initialTenant(preset)
+  showKey.value = Boolean(preset?.defaultApiKey)
+  draft.value.extraJson = preset
+    ? JSON.stringify({ ...(preset.extra || {}), ...(preset.adapterProfile ? { adapter_profile_id: preset.adapterProfile } : {}) }, null, 2)
+    : '{}'
 }
 
 async function openPresetKeyPage(): Promise<void> {
@@ -1762,10 +1968,48 @@ async function saveProviderDraft(current: Extract<Draft, { kind: 'provider' }>):
     draftError.value = t('名称和接口地址不能为空')
     return false
   }
+  if (hasProviderUrlPlaceholder(current.baseUrl)) {
+    draftError.value = t('请将接口地址中的占位符替换为实际值')
+    return false
+  }
+  const preset = PROVIDER_PRESETS.find(item => item.id === current.presetId)
+  if (preset?.deploymentRequired && !current.deploymentName.trim()) {
+    draftError.value = t('请填写部署名称')
+    return false
+  }
+  if (preset?.directory && !preset.deploymentRequired && !preset.defaultModelId && !current.presetModelId) {
+    draftError.value = t('选择模型')
+    return false
+  }
+  if (preset?.tenantField && !validTenant(current.tenantValue)) {
+    draftError.value = t('请填写必填输入：{0}', { 0: tenantLabel(preset) })
+    return false
+  }
   const extra = parseJsonObject(current.extraJson)
   if (extra === null) {
     draftError.value = t('适配参数必须是 JSON 对象')
     return false
+  }
+  // (更新是部分合并；切换协议时需显式覆盖原配置。)
+  const previous = current.mode === 'update' && props.providers.find(provider => provider.id === current.id)
+  if (previous && (previous.base_url !== current.baseUrl.trim() || (previous.api_type || 'openai') !== current.apiType)) {
+    delete extra.model_directory_id
+  }
+  if (previous && (previous.api_type || 'openai') !== current.apiType) {
+    const defaults = manualProfileDefaults(current.apiType, current.baseUrl)
+    // Clear stale routing values on a switch, without dropping new manual settings.
+    for (const key of ['adapter_profile_override', 'request_body', 'reasoning'] as const) {
+      if (JSON.stringify(extra[key]) === JSON.stringify(previous.extra?.[key]) || !extra[key]) {
+        extra[key] = key === 'adapter_profile_override' ? defaults.adapter_profile_override ?? {} : {}
+      }
+    }
+    extra.adapter_profile_id ||= defaults.adapter_profile_id || ''
+  } else if (!preset && current.mode === 'create' && !extra.adapter_profile_id) {
+    const defaults = manualProfileDefaults(current.apiType, current.baseUrl)
+    if (defaults.adapter_profile_id) extra.adapter_profile_id = defaults.adapter_profile_id
+    if (defaults.adapter_profile_override) {
+      extra.adapter_profile_override = { ...defaults.adapter_profile_override, ...(extra.adapter_profile_override || {}) }
+    }
   }
   const budget = Number(current.budget)
   if (current.budget.trim() && (!Number.isFinite(budget) || budget < 0)) {
@@ -1784,23 +2028,14 @@ async function saveProviderDraft(current: Extract<Draft, { kind: 'provider' }>):
     extra,
     ...(current.apiKey.trim() ? { api_key: current.apiKey.trim() } : {}),
   }
-  const preset = PROVIDER_PRESETS.find(item => item.id === current.presetId)
-  if (current.mode === 'create' && preset) {
-    if (preset.group === 'free') payload.model_group_name = 'Free'
-    payload.models = preset.models.map(model => ({
-      provider_id: '',
-      model_id: model.modelId,
-      display_name: model.displayName,
-      context_window: model.contextWindow,
-      max_output_tokens: model.maxOutputTokens,
-      thinking_supported: model.thinkingSupported,
-      thinking_budget: model.thinkingBudget,
-      temperature: model.temperature,
-      is_default: model.modelId === preset.defaultModelId,
-      extra: providerPresetModelExtra(model),
-    }))
-  }
-  const ok = await persist(current.mode === 'create' ? 'create-provider' : 'update-provider', payload as unknown as Record<string, unknown>)
+  const configured = current.mode === 'create' && preset
+    ? withProviderPresetModels(
+      payload, presetWithDefaultModel(preset, current.presetModelId),
+      preset.deploymentRequired ? current.deploymentName.trim() : undefined,
+      preset.tenantField ? current.tenantValue : undefined,
+    )
+    : payload
+  const ok = await persist(current.mode === 'create' ? 'create-provider' : 'update-provider', configured as unknown as Record<string, unknown>)
   if (ok) {
     void loadStatus()
     if (current.mode === 'update' && current.id) void probeProvider(current.id)
@@ -1832,6 +2067,8 @@ async function saveModelDraft(current: Extract<Draft, { kind: 'model' }>): Promi
   if (cache !== undefined) pricing.cache_read_per_1m = cache
   const hasPricing = Object.keys(pricing).length > 0
   if (hasPricing) pricing.currency = 'USD'
+  const known = current.mode === 'create' ? knownDraftModel(current) : undefined
+  const provider = props.providers.find(item => item.id === current.providerId)
 
   const payload: CoreSettingsModelPayload = {
     ...(current.recordId ? { model_record_id: current.recordId } : {}),
@@ -1848,7 +2085,8 @@ async function saveModelDraft(current: Extract<Draft, { kind: 'model' }>): Promi
     notes: current.notes,
     enabled: current.enabled,
     is_default: current.enabled ? current.isDefault : false,
-    extra,
+    extra: known && (modelDirectory.value || !explicitManualProfile(provider?.api_type || ''))
+      ? { ...inferredModelExtra(known), ...extra } : extra,
     ...(hasPricing ? { pricing } : {}),
   }
   const ok = await persist(current.mode === 'create' ? 'create-model' : 'update-model', payload as unknown as Record<string, unknown>)

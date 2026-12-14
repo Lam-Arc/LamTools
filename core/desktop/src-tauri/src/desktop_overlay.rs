@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl,
 };
 
 use crate::pet::browser_args_from_env;
@@ -218,7 +218,7 @@ pub async fn desktop_overlay_open(app: AppHandle) -> Result<OverlayBounds, Strin
     }
 
     let bounds = platform::virtual_screen_bounds()?;
-    let window = WebviewWindowBuilder::new(&app, OVERLAY_LABEL, WebviewUrl::App("overlay.html".into()))
+    let window = crate::shell_window(&app, OVERLAY_LABEL, WebviewUrl::App("overlay.html".into()))
         .title("Sunday Overlay")
         .decorations(false)
         .resizable(false)

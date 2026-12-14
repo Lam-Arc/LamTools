@@ -1,0 +1,13 @@
+/* Sizing and interaction shared by the two stages of the same remote sheet. */
+.rd-page {
+  --rd-fg:var(--theme-main-text,#222824); --rd-bg:var(--theme-main-background,#fafbf8);
+  --rd-line:var(--theme-main-border,#d3d9d0);
+  --rd-muted:color-mix(in srgb,var(--rd-fg) 76%,var(--rd-bg));
+  --rd-tint:color-mix(in srgb,var(--rd-fg) 6%,var(--rd-bg));
+  --rd-gutter:clamp(16px,4vw,32px);
+  position:fixed;inset:0;display:flex;flex-direction:column;background:var(--rd-bg);color:var(--rd-fg);
+  font-family:inherit;color-scheme:inherit;isolation:isolate;
+}
+.rd-page :is(button,summary) {font-family:inherit;cursor:pointer;touch-action:manipulation;}
+.rd-page h2{margin:0;font-size:22px;font-weight:650;line-height:1.4;letter-spacing:0;overflow-wrap:anywhere;}
+.rd-page :is(button,summary,textarea):focus-visible{outline:2px solid var(--rd-fg);outline-offset:2px;}

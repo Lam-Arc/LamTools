@@ -21,14 +21,15 @@
 
       <!-- user:“项目不应该和环境放在一个选项内”+(这张面板只说“在哪台设备上跑”；
            项目是会话列表里可折叠的父级，不再和这里混在一起)。 -->
-      <button type="button" class="mobile-context__row is-active" :aria-current="'true'" data-mobile-context-env>
+      <!-- (当前设备是状态行，只有连接行可以点击)。 -->
+      <div class="mobile-context__row is-active" aria-current="true" data-mobile-context-env>
         <MonitorSmartphone :size="18" :stroke-width="1.8" aria-hidden="true" />
         <span class="mobile-context__row-body">
           <span class="mobile-context__row-title">{{ props.environmentName || t('本机 Android') }}</span>
-          <span class="mobile-context__row-sub">{{ t('Agent 在这台设备上执行') }}</span>
+          <span class="mobile-context__row-sub">{{ t('当前') }}</span>
         </span>
         <Check :size="16" :stroke-width="2.2" aria-hidden="true" />
-      </button>
+      </div>
       <!-- user:“连接的入口在哪里？点击选择环境应该提供入口，这样才够直觉”+
            (选环境的面板里直接给一条可点的「连接电脑」：扫码/粘贴票据 → 设置里的设备连接页；已连上时同一行改成「管理连接」)。 -->
       <button
@@ -44,9 +45,6 @@
         </span>
         <ChevronRight :size="16" :stroke-width="2" aria-hidden="true" />
       </button>
-      <p class="mobile-context__hint" data-mobile-context-remote-hint>
-        {{ t('远程电脑接入后，会在这里列出它的设备。') }}
-      </p>
     </section>
   </div>
 </template>
@@ -92,6 +90,10 @@ const emit = defineEmits<{
 }
 
 .mobile-context__sheet {
+  /* (横屏底部面板按内容限宽，背景仍挡住整屏)。 */
+  box-sizing: border-box;
+  inline-size: min(100%, 560px);
+  margin-inline: auto;
   position: relative;
   z-index: 1;
   max-height: 78vh;
@@ -113,6 +115,10 @@ const emit = defineEmits<{
   min-height: 44px;
 }
 
+.mobile-context__head > strong {
+  font-size: 20px;
+}
+
 .mobile-context__close {
   display: grid;
   place-items: center;
@@ -129,7 +135,8 @@ const emit = defineEmits<{
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  min-height: 48px;
+  box-sizing: border-box;
+  min-height: 56px;
   padding: 6px var(--space-2);
   border: 0;
   border-radius: var(--radius);
@@ -137,9 +144,10 @@ const emit = defineEmits<{
   color: inherit;
   text-align: left;
   font: inherit;
-  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+
+button.mobile-context__row { cursor: pointer; }
 
 .mobile-context__row.is-active {
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
@@ -165,10 +173,4 @@ const emit = defineEmits<{
   color: color-mix(in srgb, var(--theme-main-text) 55%, transparent);
 }
 
-.mobile-context__hint {
-  margin: var(--space-1) var(--space-2);
-  color: color-mix(in srgb, var(--theme-main-text) 45%, transparent);
-  font-size: 12px;
-  line-height: 1.45;
-}
 </style>

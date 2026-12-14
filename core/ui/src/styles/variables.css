@@ -4,6 +4,8 @@
  * Both products were already byte-identical; this is the canonical copy.
  */
 :root {
+  /* 已有控件兼容值；主题面仅表达填充色，选中与键盘焦点不靠投影。 */
+  --capsule-relief: none;
   --yellow: #d2ab00; /* Study: passed, medium mastery. */
   --study-mark-light: #002fa7; /* Klein blue: persistent mark text/icon on light themes. */
   --study-mark-dark: #ffea00; /* Bright yellow: persistent mark text/icon on dark themes. */
@@ -141,17 +143,17 @@
   --interaction-thumb-sm: 14px;
   --interaction-progress-height: 6px;
   /* user:“不再留拖拽的空位，而是非交互区域均可拖拽”+
-     (右上角一簇只剩标签抽屉圆底 + 三键胶囊；拖窗改由标题带的空白区域承担)。 */
+     (右上角一簇只剩标签抽屉圆底 + 三个独立窗控；拖窗改由标题带的空白区域承担)。 */
   --window-control-gap: 4px;
   --window-capsule-pad: 2px;
   /* user:“大小一致化，胶囊多大圆就多大”+
      (胶囊外高 = 三键高 + 内边距 + 1px 描边；圆形抽屉键取同一个直径)。 */
   --window-capsule-size: calc(var(--window-control-size) + var(--window-capsule-pad) * 2 + 2px);
   --window-cluster-height: calc(var(--window-capsule-size) + var(--space-1));
-  /* 宽度公式把描边与左右内边距算进去，免得标题带让位不够。 */
+  /* (三键之间两段间隔，不再预留共同底板的描边和内边距。) */
   --window-cluster-width: calc(
     var(--window-capsule-size) + var(--window-control-gap) +
-      var(--window-control-size) * 3 + var(--window-capsule-pad) * 2 + 2px + var(--space-2) * 2
+      var(--window-control-size) * 3 + var(--window-control-gap) * 2 + var(--space-2) * 2
   );
   /* 右侧栏收起时长：面板先以此时长收回，抬升的层级在收回结束后才下移。
      与 useShellLayout.ts 的 RIGHT_DRAWER_RETRACT_MS 必须一致。 */

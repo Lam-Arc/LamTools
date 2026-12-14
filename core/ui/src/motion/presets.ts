@@ -31,6 +31,8 @@ export function shouldSkipMotion(): boolean {
 }
 
 export const MOTION = {
+  /** (工作区切换只动画化 Agent 表面)。 */
+  workspace: { exitMs: 180, enterMs: 210, mainTravel: 40, exitEase: 'ease-in', enterEase: 'ease-out' },
   /** 列表项、产出块：短距离上移淡入。 */
   fade: { duration: 0.22, y: 8, ease: 'power2.out' },
   /** 菜单、浮层：带一点过冲的弹出。 */

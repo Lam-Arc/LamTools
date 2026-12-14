@@ -9,7 +9,7 @@
 //! 不自定义窗口圆角。页面自己画卡片外观和输入栏，原生长什么样由系统决定。)
 
 use tauri::window::{Effect, EffectsBuilder};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl};
 
 /// 卡片窗口标签前缀；卡片 id（会话 id）跟在后面。
 const LABEL_PREFIX: &str = "ping-card-";
@@ -62,7 +62,7 @@ pub fn open(
     // decorations=false / transparent / 透明背景色 / shadow=true / 创建即可见。
     // user:“为什么 Sunday 不会有这个东西”+(主窗口没有原生标题栏的配方直接照抄，
     // 不再用桌宠覆盖层的隐藏创建 + 无阴影方案。)
-    let window = WebviewWindowBuilder::new(app, label.clone(), WebviewUrl::App(url.into()))
+    let window = crate::shell_window(app, label.clone(), WebviewUrl::App(url.into()))
         .title("Sunday")
         .transparent(true)
         .background_color(tauri::window::Color(0, 0, 0, 0))

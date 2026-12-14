@@ -22,16 +22,18 @@ def _add_live_connection_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--token", default=os.environ.get("LAMTOOLS_CORE_TOKEN", ""))
 
 
-def _add_live_connection_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--base-url", default=os.environ.get("LAMTOOLS_CORE_API_URL", "http://127.0.0.1:5172"))
-    parser.add_argument("--ws-path", default=os.environ.get("LAMTOOLS_CORE_WS_PATH", "/api/core/app-server"))
-    parser.add_argument("--token", default=os.environ.get("LAMTOOLS_CORE_TOKEN", ""))
+_add_live_connection_arguments = _add_live_connection_args
 
 
-async def _invoke_live(args: argparse.Namespace, operation: Any) -> dict[str, Any]:
+async def _invoke_live(
+    args: argparse.Namespace, operation: Any, *, thread_id: str | None = None,
+) -> dict[str, Any]:
     client = CoreAppServerClient(args.base_url, path=args.ws_path, token=args.token)
     try:
-        await client.connect()
+        if thread_id is None:
+            await client.connect()
+        else:
+            await client.connect(thread_id=thread_id)
         return await operation(client)
     finally:
         await client.close()
@@ -42,6 +44,21 @@ def _print_live_result(args: argparse.Namespace, result: dict[str, Any], message
         print(json.dumps(result, ensure_ascii=False), flush=True)
     else:
         print(message, flush=True)
+
+
+def _print_queue_receipt(
+    args: argparse.Namespace, result: dict[str, Any], *, method: str, success: str,
+) -> int:
+    reason = str(result.get("reason") or "")
+    if reason in {"already_applied", "unchanged"} or result.get("replayed") is True:
+        _print_live_result(args, result, "unchanged" if reason == "unchanged" else "already applied")
+        return 0
+    events = result.get("events") or []
+    arrived = any(isinstance(event, dict) and event.get("method") == method for event in events)
+    accepted = bool(result.get("accepted") is True or result.get("applied") is True
+                    or (result.get("applied") is not False and arrived))
+    _print_live_result(args, result, success if accepted else f"not applied: {reason or 'receipt missing'}")
+    return 0 if accepted else 1
 
 
 def _positive_timeout_or_none(value: str) -> float | None:

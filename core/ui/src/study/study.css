@@ -213,7 +213,6 @@
 .study-note-relation-graph { --text: var(--theme-backdrop-text); display: flex; flex-direction: column; min-height: 0; padding: var(--space-2); color: var(--text); }
 .study-note-relation-graph-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-2); color: var(--text); font-size: 12px; font-weight: 700; }
 .study-note-relation-graph-head span { display: inline-flex; align-items: center; gap: var(--space-1); }
-.study-note-graph-loading { animation: study-note-spin .8s linear infinite; }
 .study-note-graph-body { display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; overflow: auto; }
 .study-note-graph-svg { display: block; width: 100%; min-height: 104px; overflow: visible; color: var(--text); }
 .study-note-graph-svg-edge line { stroke: color-mix(in srgb, var(--text) 30%, transparent); stroke-width: 1.2; stroke-dasharray: 3 3; }
@@ -231,7 +230,6 @@
 .study-note-graph-error { color: var(--red); }
 .study-note-header-chat { flex: 0 0 auto; }
 .study-note-header-path { max-width: 20vw; overflow: hidden; color: color-mix(in srgb, var(--theme-main-text) 48%, transparent); font: 11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
-@keyframes study-note-spin { to { transform: rotate(360deg); } }
 @media (max-width: 720px) {
   .study-note-document-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .study-note-outline { position: static; display: flex; flex-direction: row; overflow: auto; border-right: 0; border-bottom: 1px solid color-mix(in srgb, var(--theme-main-text) 10%, transparent); }
@@ -240,6 +238,5 @@
   .study-note-header-path { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .study-note-graph-loading { animation: none; }
   .study-note-tree-row, .study-note-outline-link, .study-note-graph-node, .study-note-graph-edge { transition: none; }
 }

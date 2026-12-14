@@ -58,3 +58,35 @@ export function createPreviewTransport(options: PreviewTransportOptions = {}): P
     },
   }
 }
+
+// (分段读取 PDF，并核对后台返回的文件大小与范围)。
+export type PreviewRangeReader = (begin: number, end: number, signal: AbortSignal) => Promise<Uint8Array>
+
+// One reader per PDF viewer load. Even equally sized revisions must not share PDF.js page bytes.
+export function createPreviewRangeReader(
+  transport: LamToolsTransport | undefined, path: string, size: number,
+): PreviewRangeReader {
+  let revision: string | undefined
+  let failed = false
+  const changed = () => new Error('PDF 已变化，或无法确认文件版本。请重试或用默认应用打开。')
+  return async (begin, end, signal) => {
+    if (failed) throw changed()
+    if (!transport) throw new Error('预览通道未就绪')
+    const response = await transport.request<TransportHttpResponse>({
+      kind: 'http', method: 'GET', path, headers: { Range: `bytes=${begin}-${end - 1}` }, signal,
+      cache: 'no-store', timeoutMs: 30_000,
+    })
+    if (signal.aborted) throw signal.reason ?? new DOMException('PDF read aborted', 'AbortError')
+    const header = (key: string) => Object.entries(response.headers)
+      .find(([name]) => name.toLowerCase() === key)?.[1]?.trim()
+    const etag = header('etag')
+    if (failed || response.status !== 206 || header('content-range') !== `bytes ${begin}-${end - 1}/${size}`
+        || response.body.byteLength !== end - begin || !etag || !/^"[^"]+"$/.test(etag)
+        || (revision !== undefined && revision !== etag)) {
+      failed = true
+      throw changed()
+    }
+    revision = etag
+    return response.body
+  }
+}

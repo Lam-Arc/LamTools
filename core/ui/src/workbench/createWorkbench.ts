@@ -214,6 +214,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
   }
 
   const runtimeController = createCoreAppServerRuntimeController(runtime, {
+    recoverSequenceGaps: () => activeTransport.value?.supportsSequenceReplay === true,
     hydrateSnapshot,
     onSessionCreated: () => { void refreshSessions() },
     onResponseEvent: (event) => onSubmissionEvent?.(event),

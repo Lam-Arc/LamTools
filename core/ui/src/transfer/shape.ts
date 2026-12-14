@@ -37,6 +37,8 @@ export interface TransferRow {
   active: boolean
   /** 失败/取消之后还能再发一次（只有发送侧能重试，接收侧重试没有意义）。 */
   retryable: boolean
+  expectedPeer?: string
+  saveState?: 'ready' | 'saving' | 'saved'
 }
 
 /** 一条已落盘的文件。字段与宿主 `p2p_status.received[]` 对齐。 */
@@ -114,6 +116,9 @@ export function normalizeTransfers(raw: unknown): TransferRow[] {
       path: textOf(entry.path),
       source: textOf(entry.source),
       active: ACTIVE_STATES.has(state),
+      expectedPeer: textOf(entry.expectedPeer) || undefined,
+      saveState: entry.saveState === 'ready' || entry.saveState === 'saving' || entry.saveState === 'saved'
+        ? entry.saveState : undefined,
       // 只有「本端发出去的、已经停下来的」才有重试的意义：接收侧重试等于让对方重发。
       retryable: direction === 'send' && (state === 'failed' || state === 'cancelled'),
     })

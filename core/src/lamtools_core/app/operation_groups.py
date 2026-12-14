@@ -48,9 +48,11 @@ CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     # user:“先记到方案，再完成这个PRD”+(Library 的本机文件、资产与集合也走同一个
     # live RPC；不登记就会被实时通道当成未知方法)。
     "libraryfs.status",
+    "libraryfs.start_engine",
     "libraryfs.setup",
     "libraryfs.roots",
     "libraryfs.search",
+    "libraryfs.search.cancel",
     "libraryfs.browse",
     "libraryfs.stat",
     "libraryfs.preview",
@@ -70,6 +72,12 @@ CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     "libraryfs.file.operate",
     "libraryfs.open",
     "libraryfs.reveal",
+    # (原目录笔记通过同一实时入口访问)。
+    "libraryfs.notes.list",
+    "libraryfs.notes.read",
+    "libraryfs.notes.save",
+    "libraryfs.asset.link",
+    "libraryfs.duplicates",
     # user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
     # +(调用台走同一个 live RPC；不登记就会在实时通道里被当成未知方法。)
     "direct.catalog",
@@ -96,6 +104,8 @@ CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     "config.provider.update",
     "config.provider.delete",
     "config.models.list",
+    # (设置页可通过桌面实时连接保存后台模型。)
+    "config.models.background",
     "config.models.usage",
     "config.model.create",
     "config.model.create_with_provider",

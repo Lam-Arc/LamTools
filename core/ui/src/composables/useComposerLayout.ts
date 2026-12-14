@@ -57,7 +57,7 @@ function readSafeAreaBottom(): number {
   probe.style.position = 'fixed'
   probe.style.visibility = 'hidden'
   probe.style.pointerEvents = 'none'
-  probe.style.height = 'env(safe-area-inset-bottom, 0px)'
+  probe.style.height = 'var(--safe-area-bottom, env(safe-area-inset-bottom, 0px))'
   document.body.appendChild(probe)
   try {
     const value = Number.parseFloat(window.getComputedStyle(probe).height)
@@ -83,6 +83,7 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
   const safeAreaBottom = ref(0)
   // A useful first-frame fallback before ResizeObserver can measure the card.
   const composerHeight = ref(120)
+  const queueHeight = ref(0)
 
   const viewportOpen = computed(() => options.viewportOpen.value)
   const sessionKey = computed(() => options.sessionKey.value)
@@ -125,16 +126,18 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
   }))
   const style = computed<Record<string, string>>(() => ({
     '--keyboard-inset': `${keyboardInset.value}px`,
-    // Keep the CSS env() expression live for devices whose safe-area value can
-    // change after rotation. The numeric ref is exposed in state for callers
-    // and tests that need the measured value.
-    '--safe-area-bottom': 'env(safe-area-inset-bottom, 0px)',
+    // (继承根上的安全区，
+    // 不用 WebView 中常为零的 env() 覆盖宿主的真实手势栏高度)。
     // `--native-keyboard-inset` is published by a host whose window does not
     // shrink with the keyboard (the Android shell runs edge-to-edge), where the
     // viewport measurement above cannot see it. Keep this expression in step
     // with the stylesheet default in workspace-shell.css.
     '--composer-bottom-offset': 'calc(max(var(--keyboard-inset), var(--native-keyboard-inset, 0px), var(--safe-area-bottom)) + var(--shell-bottom-inset, 6px))',
     '--composer-height': `${composerHeight.value}px`,
+    // (滚动区给小栏的实际高度及向上伸出的折叠按钮让位)。
+    '--composer-queue-clearance': queueHeight.value
+      ? `calc(${queueHeight.value}px + var(--composer-rest-bottom, 16px) + var(--space-4, 16px))`
+      : '0px',
   }))
   const shellClass = computed(() => `workspace-shell--composer-${placement.value}`)
   const rootClass = computed(() => `composer-root--composer-${placement.value}`)
@@ -175,18 +178,16 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
   }
 
   let observedComposer: HTMLElement | null = null
+  let observedQueue: HTMLElement | null = null
   let resizeObserver: ResizeObserver | null = null
   let mutationObserver: MutationObserver | null = null
   let measureFrame: number | undefined
 
   function measureComposer(): void {
-    const composer = options.root.value?.querySelector<HTMLElement>('.floating-composer') ?? null
-    if (!composer) {
-      composerHeight.value = 0
-      return
-    }
-    const height = composer.getBoundingClientRect().height
+    const height = observedComposer?.getBoundingClientRect().height ?? 0
+    if (!observedComposer) composerHeight.value = 0
     if (height > 0 && Number.isFinite(height)) composerHeight.value = Math.ceil(height)
+    queueHeight.value = Math.ceil(observedQueue?.getBoundingClientRect().height ?? 0)
   }
 
   function scheduleMeasure(): void {
@@ -204,21 +205,22 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
   }
 
   function observeComposer(): void {
-    const composer = options.root.value?.querySelector<HTMLElement>('.floating-composer') ?? null
-    if (composer === observedComposer) return
+    const root = options.root.value
+    const composer = root?.querySelector<HTMLElement>(':scope > .composer-root > .floating-composer')
+      ?? root?.querySelector<HTMLElement>('.floating-composer') ?? null
+    const queue = composer?.parentElement?.querySelector<HTMLElement>(':scope > .composer-queue-panel-host') ?? null
+    if (composer === observedComposer && queue === observedQueue) return
 
     resizeObserver?.disconnect()
     resizeObserver = null
     observedComposer = composer
-    if (!composer) {
-      composerHeight.value = 0
-      return
-    }
-    if (typeof ResizeObserver === 'undefined') return
+    observedQueue = queue
+    if (!composer || typeof ResizeObserver === 'undefined') return
 
     // user:“尾部消息被遮挡”+(下一帧同步输入框的高度，避免在尺寸通知里同步改变消息区布局)。
     resizeObserver = new ResizeObserver(scheduleMeasure)
     resizeObserver.observe(composer)
+    if (queue) resizeObserver.observe(queue)
   }
 
   function onViewportChange(): void {

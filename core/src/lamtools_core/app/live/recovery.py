@@ -480,7 +480,10 @@ async def _active_turn_awaits_user_decision(*, context: "CoreLiveContext", threa
 def _turn_execution_id(snapshot: dict[str, Any], turn_id: str) -> str:
     turn = (snapshot.get("turns") or {}).get(turn_id) or {}
     core_turn = ((snapshot.get("core") or {}).get("turns") or {}).get(turn_id) or {}
-    return str(turn.get("run_id") or core_turn.get("run_id") or turn_id)
+    return str(
+        core_turn.get("active_run_id") or turn.get("active_run_id")
+        or turn.get("run_id") or core_turn.get("run_id") or turn_id
+    )
 
 
 def _turn_is_terminal(snapshot: dict[str, Any], turn_id: str) -> bool:

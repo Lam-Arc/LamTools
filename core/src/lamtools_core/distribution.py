@@ -180,10 +180,13 @@ def download_file(
                 continue
             if cancel:
                 cancel()
-            actual = digest
-            if expected_sha256 and actual.lower() != expected_sha256.lower():
-                raise ValueError(f"sha256 mismatch: expected {expected_sha256}, got {actual}")
-            return {"bytes": received, "sha256": actual}
+            # (代理或 GitHub API 可能成功返回错误内容：丢弃后试下一条路径，所有路径都必须通过原校验值。)
+            if expected_sha256 and digest.lower() != expected_sha256.lower():
+                target.unlink(missing_ok=True)
+                if index + 1 < len(attempts):
+                    continue
+                raise ValueError(f"sha256 mismatch: expected {expected_sha256}, got {digest}")
+            return {"bytes": received, "sha256": digest}
     except BaseException:
         target.unlink(missing_ok=True)
         raise

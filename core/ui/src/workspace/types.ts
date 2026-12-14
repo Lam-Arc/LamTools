@@ -35,6 +35,8 @@ export interface SplitTab {
   resource: string
   sessionId?: string
   root?: string
+  /** 库内相对路径，用于 Agent 会话结束后刷新固定的笔记预览。 */
+  notePath?: string
   projectId?: string
   context?: AuxiliaryContext
   modelId?: string

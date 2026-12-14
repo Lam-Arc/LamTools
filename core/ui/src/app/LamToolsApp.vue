@@ -1,24 +1,26 @@
 <template>
+  <RemoteControlConsent v-if="appRuntime.platform === 'desktop' && appRuntime.capabilities.desktopWindow" />
   <div v-if="backendCrashed" class="core-status-banner" role="alert" data-backend-crashed-banner>
-    <span class="core-status-banner-text">{{ t("后端进程已停止响应（可能已崩溃）。请重启应用以恢复。") }}</span>
+    <span class="core-status-banner-text"><SundayStatusMark kind="error" :size="18" /> {{ t("后端进程已停止响应（可能已崩溃）。请重启应用以恢复。") }}</span>
   </div>
 
 
 
   <OnboardingWizard
-    v-if="showOnboarding"
-    :providers="availableProviders"
-    :models="availableModels"
-    :default-model-id="defaultModelId"
+    v-if="showOnboarding || firstRunSetupVisible"
     :theme="theme"
-    :loading="wizardLoading"
-    :error="wizardError"
-    @create-provider="onboardingCreateProvider"
+    :first-run="firstRunSetupVisible"
+    :model-ready="hasConfiguredProvider"
+    :save-language="saveOnboardingLanguage"
+    :save="onboardingCreateProvider"
+    :load-preferences="loadOnboardingPreferences"
+    :save-preferences="saveOnboardingPreferences"
     @skip="skipOnboarding"
     @finish="finishOnboarding"
   />
   <WorkspaceShell
     ref="shellRef"
+    :inert="(showOnboarding || firstRunSetupVisible) || undefined"
     product-name="Sunday"
     sidebar-title="Sunday"
     :plugin-rpc="requestConfigOperation"
@@ -27,9 +29,9 @@
     :require-left-sidebar="Boolean(sidebarNavView)"
     :class="{
       'workspace-shell--mobile-chat-detail': mobileChatHeaderOpen,
-      'workspace-shell--split': splitEnabled && !workspace.state.hidden && !fullAreaView && !activePluginMode && appRuntime.platform !== 'mobile',
-      'workspace-shell--main-replaced': splitEnabled && !workspace.state.hidden && !fullAreaView && !activePluginMode && appRuntime.platform !== 'mobile' && Boolean(workspace.state.mainTab),
-      'workspace-shell--browser-live': splitEnabled && !workspace.state.hidden && !fullAreaView && !activePluginMode && appRuntime.platform !== 'mobile' && (workspace.tabs.value.some(e => e.tab.kind === 'browser' && Boolean(e.tab.resource)) || workspace.floats.value.some(f => f.tab.kind === 'browser' && Boolean(f.tab.resource))),
+      'workspace-shell--split': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible,
+      'workspace-shell--main-replaced': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible && Boolean(workspace.state.mainTab),
+      'workspace-shell--browser-live': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible && (workspace.tabs.value.some(e => e.tab.kind === 'browser' && Boolean(e.tab.resource)) || workspace.floats.value.some(f => f.tab.kind === 'browser' && Boolean(f.tab.resource))),
     }"
     :style="[appRuntime.platform === 'mobile' ? {} : splitShellStyle, fullAreaMobileHeadStyle]"
     :storage-key="settingsStorageKey"
@@ -41,12 +43,11 @@
     :show-sidebar-search-action="false"
     :show-sidebar-plugins-action="false"
     :show-sidebar-settings-action="false"
-    :collapse-left-sidebar="appRuntime.platform === 'mobile' ? true : Boolean((fullAreaView && !sidebarNavView) || (!fullAreaView && !activePluginMode && splitEnabled && !workspace.state.hidden && workspace.state.layout === 'browser'))"
+    :collapse-left-sidebar="appRuntime.platform === 'mobile' || Boolean(fullAreaView && !sidebarNavView)"
     :hide-main-header="Boolean(sidebarNavView)"
     :show-drawer-toggle="!fullAreaView && !splitEnabled && appRuntime.platform !== 'mobile'"
-    :show-right-panel="appRuntime.platform !== 'mobile'"
-    :show-right-panel-header="false"
-    :right-panel-hold="rightSidebarHold"
+    :show-right-panel="false"
+    hide-app-rail
     :main-content-full-bleed="activePluginMode?.pluginId === 'workflow'"
     :workflow-mode="activePluginMode?.pluginId === 'workflow'"
     :composer-has-value="Boolean(composerText.trim())"
@@ -65,7 +66,6 @@
     @focusin.capture="activateSplitMain"
     @new-session="handleShellNewSession"
     @update:left-open="onLeftDrawerChange"
-    @update:right-pinned="syncRightPinned"
     @settings="openSettings"
     @plugins="openPlugins"
     @search="openSearch"
@@ -73,30 +73,11 @@
     @composer-terminate="requestComposerTerminate"
     @composer-drop="handleComposerDrop"
   >
-    <template v-if="appRuntime.platform !== 'mobile'" #window-controls>
+    <template v-if="appRuntime.platform !== 'mobile'" #window-controls="{ singleColumn }">
       <WindowControls :show-in-preview="props.showPreviewTitleBar">
-        <CoreWorkspaceTabDrawer :controller="workspace" />
+        <!-- (不在窄窗另设远程桌面文字键，复用设备连接入口)。 -->
+        <CoreWorkspaceTabDrawer v-if="!singleColumn" :controller="workspace" />
       </WindowControls>
-    </template>
-    <template v-if="appRuntime.platform !== 'mobile' && !sidebarNavView && !fullAreaView && !activePluginMode" #root-entry>
-      <CoreContentRoot :controller="workspace" variant="axis" />
-    </template>
-    <template v-if="appRuntime.platform !== 'mobile'" #app-rail>
-      <AppRail
-        ref="appRailRef"
-        :active="railActiveView"
-        :active-plugin-page="fullAreaView === 'plugin' ? mainPluginPage ? `${mainPluginPage.plugin}:${mainPluginPage.id}` : '' : ''"
-        :update-available="updateStatus === 'update_available'"
-        :update-action="updateRailAction"
-        :update-busy="updateInstallState === 'downloading'"
-        :update-label="updateRailLabel"
-        @open="onRailOpen"
-        @open-split="openRailSplit"
-        @open-plugin-page="openMainPluginPage"
-        @split-plugin-page="openPluginPageSplit"
-        @update="onRailUpdate"
-      />
-      <!-- 更新卡片：点竖栏那枚图标后从它身上长出来（动效在组件内部，走 GSAP）。 -->
       <CoreUpdateCard
         v-if="updateCardOpen"
         :origin="updateRailOrigin"
@@ -112,6 +93,23 @@
         @cancel="onUpdateCardCancel"
         @closed="onUpdateCardClosed"
       />
+    </template>
+    <template v-if="appRuntime.platform !== 'mobile'" #root-utilities>
+      <!-- (外壳将同一组设备与更新操作放在会话栏页脚)。 -->
+      <AppRail
+        ref="appRailRef"
+        utilities-only
+        :active="fullAreaView === 'account' || fullAreaView === 'remote-desktop' ? 'account' : undefined"
+        :update-available="showUpdateShortcut"
+        :update-action="updateRailAction"
+        :update-busy="updateInstallState === 'downloading'"
+        :update-label="updateRailLabel"
+        @open="openRemoteDesktopFromRail"
+        @update="onRailUpdate"
+      />
+    </template>
+    <template v-if="appRuntime.platform !== 'mobile' && !sidebarNavView && !fullAreaView" #root-entry>
+      <CoreContentRoot :controller="workspace" :browser-entries="browserWorkspaceMenu" :select-layout="selectDesktopLayout" variant="axis" />
     </template>
 
     <template #primary>
@@ -220,11 +218,6 @@
         @rename-session="renameSessionFromSidebar"
         @export-session="exportSession"
       >
-        <template #empty>
-          <div class="sidebar-empty-projects" data-sidebar-empty-projects>
-            <div v-if="!activePluginMode" class="sidebar-empty-backdrop" aria-hidden="true">{{ t("暂无") }}</div>
-          </div>
-        </template>
         <!-- 桌面：全局搜索、资料库、定时任务、插件并作一排同规格图标。 -->
       </SessionSidebar>
     </template>
@@ -253,9 +246,11 @@
           v-if="!sidebarNavView"
           class="thread-header full-area-header"
           data-full-area-header
+          :class="{ 'library-header': fullAreaView === 'library' }"
           @pointerdown="startWindowDragFromBlank"
         >
           <button
+            v-if="fullAreaView !== 'library'"
             type="button"
             class="full-area-back"
             :title="t('返回会话（Esc）')"
@@ -265,7 +260,7 @@
           >
             <ArrowLeft :size="15" :stroke-width="1.8" aria-hidden="true" />
           </button>
-          <div class="full-area-heading">
+          <div v-if="fullAreaView !== 'remote-desktop' && fullAreaView !== 'library'" class="full-area-heading">
             <h1 data-full-area-title>{{ fullAreaHeading.title }}</h1>
             <span>{{ fullAreaHeading.subtitle }}</span>
           </div>
@@ -302,7 +297,7 @@
       </div>
       <!-- 手机没有顶部条：整版界面的返回键浮动在左上角，内容由 --full-area-head-inset 让位。 -->
       <button
-        v-if="appRuntime.platform === 'mobile' && fullAreaView"
+        v-if="appRuntime.platform === 'mobile' && fullAreaView && !['arrange', 'library', 'settings'].includes(fullAreaView)"
         type="button"
         class="full-area-back full-area-mobile-back"
         :title="t('返回会话')"
@@ -328,7 +323,9 @@
         @create-project="openMobileProjectCreate"
         @session-menu="openMobileSessionMenu"
         @project-menu="openMobileProjectMenu"
-      />
+      >
+        <template #tools><slot name="mobile-chat-tools" /></template>
+      </MobileChatList>
       <!-- 整版界面：搜索 / 资料库 / 定时任务 互斥地占住聊天区域，返回或 Esc 退出。 -->
       <CoreSplitPluginPage v-if="fullAreaView === 'plugin' && mainPluginTab" :tab="mainPluginTab" :visible="true"
         :work-root="currentWorkRoot()" :request-rpc="requestConfigOperation" @open-page="openRelatedPluginPage" @open-file="openMainPluginFile" />
@@ -345,6 +342,7 @@
       </div>
       <CoreStartPage
         v-if="!fullAreaView && !activePluginMode && showCoreStartPage"
+        v-show="!mobileChatListOpen"
         :has-project="projects.length > 0"
         :recent-projects="recentCoreProjects"
         @new-project="openProjectCreate()"
@@ -354,7 +352,7 @@
       />
       <template v-else-if="!fullAreaView && (!activePluginMode || pluginUsesCoreThread)">
         <ChatOutlineNavigator
-          v-if="!isEmptySession"
+          v-if="!isEmptySession && !mobileChatListOpen"
           ref="outlineNavigator"
           :session-id="activeSessionId"
           :messages="messages"
@@ -367,6 +365,7 @@
         <section
           ref="threadScrollEl"
           class="thread"
+          :inert="mobileChatListOpen || undefined"
           :data-source-session-id="activeSessionId || undefined"
           :class="{ 'thread--empty-session': isEmptySession }"
           @scroll.passive="handleThreadScroll"
@@ -387,7 +386,7 @@
               role="status"
               aria-live="polite"
             >
-              <LoaderCircle class="thread-history-cap-icon" :size="14" :stroke-width="1.8" aria-hidden="true" />
+              <SundayStatusMark kind="loading" :size="16" />
               <span>{{ t("正在加载更早消息") }}</span>
             </div>
           </Transition>
@@ -475,16 +474,16 @@
       <!-- 手机不再借用分屏槽：它有自己的整页容器（single page = one screen）。 -->
       <div
         v-if="appRuntime.platform !== 'mobile'"
-        v-show="!fullAreaView && !activePluginMode"
+        v-show="desktopWorkspaceVisible"
         class="split-slot"
         :class="{ 'split-slot--open': splitEnabled }"
       >
         <!-- user:“注意出入口，进来页之后要能切、能返回”+(页面从会话栏下面开始，
              返回与标签抽屉都在那条栏上；页内不再压一枚浮动返回键抢内容)。 -->
         <!-- user:“同时开启 browser 时无法切到别的页面”+(保持 CoreWorkspace 常驻并用 v-show 控制显隐，避免切回 Browser 时丢失几何尺寸测量而白屏；整版页面时置 visible=false 让原生网页同步让出层级) -->
-        <CoreWorkspace v-show="splitEnabled && !fullAreaView && !activePluginMode" :controller="workspace" :work-root="splitWorkRoot" :dirty="splitDirtyTabs" @geometry="splitShellStyle = $event">
+        <CoreWorkspace v-show="splitEnabled && desktopWorkspaceVisible" :controller="workspace" :work-root="splitWorkRoot" :dirty="splitDirtyTabs" @geometry="splitShellStyle = $event">
         <template #default="{ tab, pane, visible }">
-          <CoreSplitContent v-if="tab && !(pane === 'main' && tab.kind === 'agent')" :key="tab.id" :tab="tab" :pane="pane" :visible="visible && splitEnabled && !fullAreaView && !activePluginMode" :controller="workspace" :documents="splitDocuments" :bindings="pageBindings" :work-root="splitWorkRoot" :transport="transport" :messages="messages" :active-session-id="activeSessionId || ''" :member-statuses="sessionActivity.memberStatuses" :member-status-records="sessionActivity.memberStatusRecords" :durable-records="effectiveSubAgentRecords" :member-wait-known="sessionActivity.memberWaitKnown" :running-member-names="sessionActivity.runningMemberNames" :main-running="activeTurnRunning" @dirty="setSplitDirty" @decision-select="handlePendingDecisionSelect" @open-sub-agent="openSubAgentPane" />
+          <CoreSplitContent v-if="tab && !(pane === 'main' && tab.kind === 'agent')" :key="tab.id" :tab="tab" :pane="pane" :visible="visible && splitEnabled && desktopWorkspaceVisible" :controller="workspace" :documents="splitDocuments" :bindings="pageBindings" :browser-tools="browserToolModules" :browser-home-shortcuts="browserHomeShortcuts" :work-root="splitWorkRoot" :transport="transport" :messages="messages" :active-session-id="activeSessionId || ''" :member-statuses="sessionActivity.memberStatuses" :member-status-records="sessionActivity.memberStatusRecords" :durable-records="effectiveSubAgentRecords" :member-wait-known="sessionActivity.memberWaitKnown" :running-member-names="sessionActivity.runningMemberNames" :main-running="activeTurnRunning" @dirty="setSplitDirty" @decision-select="handlePendingDecisionSelect" @open-sub-agent="openSubAgentPane" />
         </template>
         </CoreWorkspace>
       </div>
@@ -555,6 +554,7 @@
         :error="projectCreateError"
         :transport="transport"
         :local-only="appRuntime.capabilities.localProjects?.value === true"
+        compact
         @submit="createProject"
         @cancel="closeProjectCreate"
       />
@@ -589,20 +589,6 @@
     </template>
 
     <template #composer-queue-panel>
-      <!-- user:“配置好你的 API key ，新建第一个项目与会话，发送第一条消息，就完事了”+
-           (开工清单贴在输入框上方：三格走完自己收起来，不挡内容也不讲功能)。 -->
-      <FirstRunChecklist
-        v-if="firstRunVisible"
-        :visible="firstRunVisible"
-        :has-provider="hasConfiguredProvider"
-        :has-project="projects.length > 0"
-        :has-session="coreSessions.length > 0"
-        :first-message-sent="firstRunMessageSent"
-        @action="firstRunAct"
-        @dismiss="firstRunDismiss"
-        @pick-example="firstRunPickExample"
-        @finished="firstRunFinish"
-      />
       <!-- user:“你悬浮的胶囊应该在它的上方，它不存在时在输入栏的上方”+(发送状态胶囊
            与目标/排队托盘共用输入栏上沿的同一挂载点，胶囊排在最上面)。 -->
       <CoreSubmissionStatus
@@ -709,29 +695,7 @@
       </CoreExecutionControls>
     </template>
 
-    <template #right-panel>
-      <RightSidebarHost
-        :project-id="activeProjectId"
-        :work-root="activeProject?.workRoot || null"
-        :session-id="activeSessionId"
-        :request-rpc="requestConfigOperation"
-        :transport="transport"
-        :messages="messages"
-        :task-plan="snapshot?.core?.task_plan"
-        :context-window="executionControls.activeModel.value?.context_window"
-        :process-signal="lastWorkbenchEvent"
-        :active-plugin-id="activePluginMode?.pluginId || null"
-        :active-mode-id="activePluginMode?.id || null"
-        :plugin-contributions="activePluginSidebarContributions"
-        :hidden-sub-agent-identities="dismissedSubAgentIdentities"
-        :member-statuses="sessionActivity.memberStatuses"
-        :member-status-records="sessionActivity.memberStatusRecords"
-        :sub-agent-durable-records="effectiveSubAgentRecords"
-        @open-sub-agent="openSubAgentPane"
-        @delete-sub-agent="deleteSubAgentRun"
-        @hover-change="rightSidebarHold = $event"
-      />
-    </template>
+
   </WorkspaceShell>
 
   <!-- user:“一级入口收敛为四项，底部常驻”+(手机底部导航：对话 / 工作区 / 任务 / 设置；
@@ -838,7 +802,9 @@
 </template>
 
 <script setup lang="ts">
-import { encodeMultipartFile } from '@/composer/upload'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import RemoteControlConsent from '@/components/RemoteControlConsent.vue'
+import { encodeMultipartFile, RemoteUploadFileTooLargeError } from '@/composer/upload'
 import ReferenceItems from '@/components/ReferenceItems.vue'
 import AttachmentTray from '@/components/AttachmentTray.vue'
 import InlineFileComposer, { type ComposerEditorHandle } from '@/components/InlineFileComposer.vue'
@@ -850,7 +816,7 @@ import { t } from '@/i18n/index.ts'
 // 网页本身永远拿不到 Tauri IPC)。
 import { startBrowserAgentBridge } from '@/browser/agentBridge'
 
-import { loadUiLanguage } from '@/i18n/index.ts'
+import { loadUiLanguage, saveUiLanguage, type UiLanguage } from '@/i18n/index.ts'
 // user:“网页收不起来”+(收起/关页由宿主按自己的 key 记账执行，界面这里只发命令)。
 import { invoke } from '@tauri-apps/api/core'
 import {
@@ -870,17 +836,20 @@ import {
   Bot,
   ArrowLeft,
   Check,
+  CalendarClock,
   ChevronDown,
   ChevronUp,
   ClipboardPaste,
   Copy,
   FolderOpen,
+  Gauge,
   Globe,
   LoaderCircle,
+  LibraryBig,
+  Monitor,
   MonitorPlay,
   MonitorSmartphone,
   PanelLeft,
-  PanelRight,
   Plus,
   Scissors,
   Search,
@@ -903,12 +872,13 @@ import { startWindowDragFromBlank } from '@/composables/useWindowDrag.ts'
 import { createModeSessionState } from '@/sessions/mode-state.ts'
 import {
   buildCoreProjectGroups,
+  isProjectRevision,
   type CoreProject,
   type CoreProjectColorKey,
   type CoreProjectCreatePayload,
   type CoreProjectIconKey,
 } from '@/projects/types.ts'
-import { createCoreProjectClient } from '@/projects/client.ts'
+import { CoreProjectHttpError, createCoreProjectClient } from '@/projects/client.ts'
 import { createCoreProjectWorkspaceActions } from '@/projects/workspace.ts'
 import {
   lockedMessageIdsBeforeCompaction,
@@ -964,9 +934,9 @@ interface MobileTabItem {
 import MobileSessionSettings from '@/components/MobileSessionSettings.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import { useComputerUseOverlay } from '@/computerUse/useComputerUseOverlay'
-import AppRail, { type AppRailView } from '@/components/AppRail.vue'
-import FirstRunChecklist from '@/components/FirstRunChecklist.vue'
-import { firstRunStage, isFirstRunClosed, readFirstRunMemory, writeFirstRunMemory } from '@/firstRun/firstRun.ts'
+import AppRail from '@/components/AppRail.vue'
+import { firstRunVisibleAfterStartup, isFirstRunClosed, readFirstRunMemory, writeFirstRunMemory } from '@/firstRun/firstRun.ts'
+import { loadAgentPreferences, saveAgentPreferences, type FirstRunAgentPreferences } from '@/firstRun/agentPreferences.ts'
 import CoreUpdateCard from '@/components/CoreUpdateCard.vue'
 import CoreExecutionControls from '@/components/CoreExecutionControls.vue'
 import CoreRunModeCapsule from '@/components/CoreRunModeCapsule.vue'
@@ -990,6 +960,9 @@ import type { MarkAnchor } from '@/study/types.ts'
 import { selectionEvents } from '@/study/annotations.ts'
 import { openContextMenu } from '@/components/context-menu/context-menu.ts'
 import type { ContextMenuEntry } from '@/components/context-menu/types.ts'
+import type { BrowserHomeShortcuts } from '@/split/browserHome'
+import { EASYNET_PAGE, isEasyNetPage } from '@/split/easyNetPage'
+import PluginIcon from '@/icons/PluginIcon.vue'
 import OnboardingWizard from '@/components/OnboardingWizard.vue'
 import FullAreaSidebarNav from '@/components/FullAreaSidebarNav.vue'
 import { CORE_SETTINGS_SECTIONS, PLUGIN_SHELL_SECTIONS, PROJECT_SETTINGS_SECTIONS } from '@/components/settingsSections.ts'
@@ -997,6 +970,7 @@ import { installOverlayAction } from '@/core-app/overlayAction.ts'
 import SearchShell, { type SearchCommand, type StudySearchHit } from '@/components/SearchShell.vue'
 import { type PlanAction, type PlanLaunchSource } from '@/components/PlanLibraryView.vue'
 import { buildPlanLaunchPrompt, type PlanLaunchAction } from '@/app/planLaunch.ts'
+import { noteAgentDraft, openAgentNotePreview, type NoteAgentLaunch } from '@/app/noteAgentLaunch'
 import type {
   CoreSettingsModelPayload,
   CoreSettingsProviderPayload,
@@ -1005,7 +979,7 @@ import SundayLogo from '@/components/SundayLogo.vue'
 import RuntimeChecklistCard from '@/components/RuntimeChecklistCard.vue'
 import SessionSidebar, { type SessionExportFormat } from '@/components/SessionSidebar.vue'
 import WorkspaceShell from '@/components/WorkspaceShell.vue'
-import RightSidebarHost from '@/components/RightSidebarHost.vue'
+import { useWorkspaceToolModules } from '@/right-sidebar/useWorkspaceToolModules'
 import CoreAppPage from '@/components/CoreAppPage.vue'
 import { useCorePageBindings } from '@/app/useCorePageBindings'
 import CoreWorkspace from '@/components/CoreWorkspace.vue'
@@ -1013,6 +987,7 @@ import CoreWorkspaceTabDrawer from '@/components/CoreWorkspaceTabDrawer.vue'
 import CoreContentRoot from '@/components/CoreContentRoot.vue'
 import CoreSplitContent from '@/components/CoreSplitContent.vue'
 import { useWorkspace } from '@/workspace/useWorkspace'
+import type { WorkspaceLayout } from '@/workspace'
 import { openFileInSplit, openFileWithDefaultApp } from '@/split/openFile'
 // user:“入口藏得深…会话里的链接可直接打开内置浏览器”+(四处入口共用同一套判定与同一个 opener)。
 import { openLinkInCurrentPage, registerBrowserEntry } from '@/browser/entry'
@@ -1104,6 +1079,7 @@ type RawModelGroup = {
 const props = defineProps<{
   runtime: LamToolsRuntime
   showPreviewTitleBar?: boolean
+  mobileDialogOpen?: boolean
 }>()
 const emit = defineEmits<{
   'left-drawer-change': [value: boolean]
@@ -1235,7 +1211,7 @@ useSessionCompletionNotices({
 
 // user:“我不是说这个胶囊放在屏幕的最上方，紧贴屏幕上面吗？还有那个流光边框”+
 // (胶囊和流光画在覆盖层窗口里，主窗口只留开合联动，不再自己画一条贴在应用窗口上的条。)
-useComputerUseOverlay()
+useComputerUseOverlay(appRuntime.platform === 'desktop' && appRuntime.capabilities.desktopWindow)
 
 const showProjectCreate = ref(false)
 const projectCreateLoading = ref(false)
@@ -1295,28 +1271,46 @@ const agentsLoading = ref(false)
 const agentsSaving = ref(false)
 const agentsError = ref('')
 const shellRef = ref<InstanceType<typeof WorkspaceShell> | null>(null)
-const rightPinned = ref(false)
 
 function toggleProjectSidebar() {
+  // (会话侧栏只在 Agent 可用，Browser 用标签管理打开的内容)。
+  if (appRuntime.platform !== 'mobile' && workspace.state.layout === 'browser') return
   shellRef.value?.toggleLeftDrawer()
 }
-function toggleRightPinned() {
-  shellRef.value?.toggleRightPinned()
+
+// (手动切换及打开 Browser 应用共用退场，再提交目标布局)。
+function changeDesktopWorkspace(target: WorkspaceLayout, action: () => void) {
+  const from = workspace.state.layout
+  const initialPage = fullAreaView.value
+  const apply = () => {
+    if (fullAreaView.value !== initialPage) return
+    action()
+  }
+  if (appRuntime.platform === 'mobile' || !shellRef.value || initialPage) apply()
+  else void shellRef.value.switchWorkspaceLayout(from, target, apply)
 }
-function syncRightPinned(value: boolean) {
-  rightPinned.value = value
+function selectDesktopLayout(target: WorkspaceLayout) {
+  changeDesktopWorkspace(target, () => workspace.setLayout(target))
 }
 const settingsStorageKey = 'lamtools.core.ui'
 /** Section the settings surface opens on; the rail's account entry targets it. */
 const settingsSection = ref<string | undefined>(undefined)
-const settingsRef = ref<{ requestNavigation: (proceed: () => void) => void; requestSection: (id: string) => void } | null>(null)
+const settingsPairOnOpen = ref(false)
+const requestedDeviceDesktop = ref('')
+const settingsRef = ref<{ requestNavigation: (proceed: () => void) => void; requestSection: (id: string) => void; handleMobileBack: () => boolean } | null>(null)
 const projectSettingsRef = ref<{ requestNavigation: (proceed: () => void) => void; requestSection: (id: string) => void } | null>(null)
 // 整版界面状态：搜索 / 资料库 / 定时任务 互斥地占住聊天区域，返回或 Esc 退出；
 // 打开同一个入口相当于退出（与旧浮层的开合直觉一致）。
-type FullAreaViewId = 'library' | 'direct' | 'search' | 'arrange' | 'settings' | 'plugins' | 'account' | 'project' | 'plugin'
+type FullAreaViewId = 'library' | 'direct' | 'search' | 'arrange' | 'settings' | 'plugins' | 'account' | 'project' | 'plugin' | 'remote-desktop'
 const fullAreaView = ref<FullAreaViewId | null>(null)
+watch([fullAreaView, settingsSection], ([view, section]) => {
+  if (view !== 'settings' || section !== 'account') settingsPairOnOpen.value = false
+  if (view !== 'remote-desktop') requestedDeviceDesktop.value = ''
+})
 // user:“返回不可用，我被困在设置页面了”+(系统返回先关整版界面，界面没得关才交给后台)。
 function handleSystemBack(event: Event): void {
+  // (宿主弹窗先处理返回，底下的页面不跳转)。
+  if (event.defaultPrevented || props.mobileDialogOpen) return
   // L3 会话信息页 / 重命名表单开着：先关它们。
   if (mobileRenameSessionId.value) {
     event.preventDefault()
@@ -1361,7 +1355,9 @@ onUnmounted(() => window.removeEventListener('sunday:back', handleSystemBack))
 // 浮动的返回键，内容让出这一条，连同状态栏一起让)。
 const fullAreaMobileHeadStyle = computed(() => ({
   '--full-area-head-inset': appRuntime.platform === 'mobile' && fullAreaView.value
-    ? 'calc(var(--native-safe-area-top, 0px) + 46px)'
+    ? ['arrange', 'library', 'settings'].includes(fullAreaView.value)
+      ? 'var(--native-safe-area-top, 0px)'
+      : 'calc(var(--native-safe-area-top, 0px) + 46px)'
     : '0px',
 }))
 // user:“实现这个插件，也正好实验我们的新插件架构”+(主界面与分屏使用相同的自绘页面加载器；服务不属于页面)。
@@ -1370,10 +1366,35 @@ const mainPluginTab = computed<SplitTab | null>(() => mainPluginPage.value ? {
   id: 'main-plugin-page', kind: 'plugin', title: mainPluginPage.value.title,
   resource: pluginPageKey(mainPluginPage.value.plugin, mainPluginPage.value.id), root: currentWorkRoot(),
 } : null)
-function openMainPluginPage(page: PluginPageEntry) { requestSettingsNavigation(() => { mainPluginPage.value = page; fullAreaView.value = 'plugin' }) }
+function openMainPluginPage(page: PluginPageEntry) {
+  requestSettingsNavigation(() => {
+    if (appRuntime.platform !== 'mobile') {
+      // (插件导航复用主区标签，切走时保留页面和项目绑定)。
+      changeDesktopWorkspace('browser', () => {
+        fullAreaView.value = null
+        workspace.openPluginPage(page, undefined, { browser: true })
+      })
+      return
+    }
+    mainPluginPage.value = page
+    fullAreaView.value = 'plugin'
+  })
+}
 function openRelatedPluginPage(target: { plugin: string; id: string }) {
+  // (以前的快捷入口仍能导航到正式应用)。
+  if (isEasyNetPage(target)) { void openEasyNet(); return }
   const page = contributionState().pages.find(page => page.plugin === target.plugin && page.id === target.id)
   if (page) openMainPluginPage(page)
+}
+async function openEasyNet() {
+  if (appRuntime.platform === 'mobile') return
+  if (!contributionState().loaded) await ensureContributions(requestConfigOperation)
+  const page = contributionState().pages.find(isEasyNetPage)
+  if (page) {
+    openMainPluginPage(page)
+    window.dispatchEvent(new Event('sunday:network-plugin-page'))
+  }
+  else showToast('error', t('EasyNet 暂不可用，请检查 Sunday 的网络服务'))
 }
 // user:“该修就修，不用停下”+(主界面插件链接也使用挂载时绑定的项目打开文件)。
 async function openMainPluginFile(path: string, scope: {workRoot: string; projectId?: string; sessionId?: string}) {
@@ -1409,6 +1430,7 @@ onBeforeUnmount(() => window.removeEventListener('sunday:open-plugin-page', onPl
 const OPEN_APP_PAGE_ALLOWED: FullAreaViewId[] = ['account', 'library', 'settings', 'direct', 'arrange', 'search', 'plugins', 'project']
 function onOpenAppPage(event: Event) {
   const view = (event as CustomEvent<{ view?: string }>).detail?.view
+  if (view === 'easynet') { void openEasyNet(); return }
   if (typeof view === 'string' && (OPEN_APP_PAGE_ALLOWED as string[]).includes(view)) openFullArea(view as FullAreaViewId)
 }
 onMounted(() => window.addEventListener('sunday:open-app-page', onOpenAppPage))
@@ -1516,10 +1538,6 @@ void listen<{ tab?: string }>('lamtools://browser-closed', ({ payload }) => {
   workspace.closeTab(place.kind === 'area' ? place.areaId : 'float', entry.tab)
 }).then(unlisten => { stopBrowserClosed = unlisten })
 onBeforeUnmount(() => { stopBrowserClosed?.() })
-function openPluginPageSplit(page: PluginPageEntry, edge: 'right' | 'bottom') {
-  const pane = workspace.split(workspace.state.activePane, edge)
-  if (pane) workspace.openPluginPage(page, pane)
-}
 const showSearch = computed(() => fullAreaView.value === 'search')
 const showArrange = computed(() => fullAreaView.value === 'arrange')
 const showLibrary = computed(() => fullAreaView.value === 'library')
@@ -1553,7 +1571,7 @@ const arrangeHeading = ref<{ title: string; subtitle: string } | null>(null)
 
 const arrangeRef = ref<{ handleBack?: () => boolean } | null>(null)
 const libraryHeading = ref<{ title: string; subtitle: string } | null>(null)
-const libraryRef = ref<{ handleBack?: () => boolean } | null>(null)
+const libraryRef = ref<{ handleBack?: () => boolean; requestNavigation?: (proceed: () => void) => void } | null>(null)
 watch(showArrange, (active) => {
   if (!active) arrangeHeading.value = null
 })
@@ -1563,6 +1581,7 @@ watch(showLibrary, (active) => {
 // 顶部标题（整版界面）：标题与说明跟着当前界面走，不再停留在会话标题上。
 const fullAreaHeading = computed<{ title: string; subtitle: string }>(() => {
   switch (fullAreaView.value) {
+    case 'remote-desktop': return { title: t('远程桌面'), subtitle: '' }
     case 'plugin': return { title: mainPluginPage.value?.title || t('插件'), subtitle: '' }
     case 'search':
       return { get title() { return t("搜索") }, get subtitle() { return t("跨项目查找会话、消息、方案与文件。") } }
@@ -1597,41 +1616,115 @@ function onFullAreaBack(): void {
   }
   if (showArrange.value && arrangeRef.value?.handleBack?.()) return
   if (showLibrary.value && libraryRef.value?.handleBack?.()) return
+  if (showSettings.value && settingsRef.value?.handleMobileBack()) return
   closeFullArea()
 }
 function openFullArea(view: FullAreaViewId): void {
+  if (appRuntime.platform !== 'mobile' && isBrowserAppPage(view)) {
+    openBrowserAppPage(view)
+    return
+  }
   requestSettingsNavigation(() => { fullAreaView.value = fullAreaView.value === view ? null : view })
 }
+
+// (所有桌面普通入口走同一个工作区动作)。
+const browserPageTitles = { arrange: '定时任务', settings: '设置', plugins: '插件', library: '资料库', 'remote-desktop': '远程桌面' } as const
+type BrowserAppPage = keyof typeof browserPageTitles
+function isBrowserAppPage(view: string): view is BrowserAppPage {
+  return Object.hasOwn(browserPageTitles, view)
+}
+function openBrowserAppPage(view: BrowserAppPage): void {
+  requestSettingsNavigation(() => {
+    changeDesktopWorkspace('browser', () => {
+      fullAreaView.value = null
+      workspace.openBrowserTab('page', view, t(browserPageTitles[view]))
+    })
+  })
+}
+
+// (应用、会话工具和插件共用左上角工作区菜单)。
+const browserToolModules = useWorkspaceToolModules(() => ({
+  projectId: activeProjectId.value,
+  workRoot: activeProject.value?.workRoot || null,
+  sessionId: activeSessionId.value,
+  requestRpc: requestConfigOperation,
+  messages: messages.value,
+  taskPlan: snapshot.value?.core?.task_plan,
+  contextWindow: executionControls.activeModel.value?.context_window,
+  processSignal: lastWorkbenchEvent.value,
+  pluginContributions: activePluginSidebarContributions.value,
+  hiddenSubAgentIdentities: dismissedSubAgentIdentities.value,
+  memberStatuses: sessionActivity.value.memberStatuses,
+  memberStatusRecords: sessionActivity.value.memberStatusRecords,
+  subAgentDurableRecords: effectiveSubAgentRecords.value,
+}), { openSubAgent: openSubAgentPane, deleteSubAgent: deleteSubAgentRun }, true)
+// (首页快捷入口与工作区菜单共享标签路由)。
+const browserHomeShortcuts = computed<BrowserHomeShortcuts>(() => {
+  const layoutItems = [
+    { id: 'arrange', icon: CalendarClock },
+    { id: 'settings', icon: Settings },
+    // (新标签页和菜单共用自绘插件图标)。
+    { id: 'plugins', icon: PluginIcon },
+    { id: 'library', icon: LibraryBig },
+  ] as const
+  return {
+    apps: [
+      ...layoutItems.map(({ id, icon }) => ({ id, label: t(browserPageTitles[id]), icon, action: () => openBrowserAppPage(id) })),
+      ...(commandShellPlatform === 'windows' || contributionState().pages.some(isEasyNetPage)
+        ? [{ id: EASYNET_PAGE.plugin, label: EASYNET_PAGE.title, icon: Gauge, action: () => { void openEasyNet() } }]
+        : []),
+      // (Windows 桌面用户从 Browser 应用直接连接)。
+      ...(commandShellPlatform === 'windows'
+        ? [{ id: 'remote-desktop', label: t(browserPageTitles['remote-desktop']), icon: Monitor, action: () => openBrowserAppPage('remote-desktop') }]
+        : []),
+    ],
+    plugins: contributionState().pages.filter(page => page.navigation && !isEasyNetPage(page)).map(page => ({
+      id: `${page.plugin}:${page.id}`, label: page.title, icon: PluginIcon, action: () => openMainPluginPage(page),
+    })),
+  }
+})
+const browserWorkspaceMenu = computed<ContextMenuEntry[]>(() => {
+  const { apps, plugins } = browserHomeShortcuts.value
+  const menuEntry = (item: BrowserHomeShortcuts['apps'][number]) => ({
+    ...item, attributes: { 'data-browser-menu-entry': item.id },
+  })
+  const items: ContextMenuEntry[] = [
+    { type: 'label', label: t('Browser 应用') },
+    ...apps.map(menuEntry),
+    {
+      type: 'submenu', label: t('会话工具'), attributes: { 'data-browser-menu-group': 'tools' },
+      children: browserToolModules.value.map(module => ({
+        id: module.id, label: module.title, icon: module.icon,
+        attributes: { 'data-browser-menu-entry': `tool:${module.id}` },
+        // (菜单直接打开分屏，保留当前页面)。
+        action: () => {
+          if (!fullAreaView.value) return void workspace.openToolSplit(module.id, module.title)
+          requestSettingsNavigation(() => {
+            if (workspace.openToolSplit(module.id, module.title)) fullAreaView.value = null
+          })
+        },
+      })),
+    },
+  ]
+  if (plugins.length) items.push({
+    type: 'submenu', label: t('插件页面'), attributes: { 'data-browser-menu-group': 'plugin-pages' },
+    children: plugins.map(menuEntry),
+  })
+  return items
+})
 function closeFullArea(): void {
   requestSettingsNavigation(() => { fullAreaView.value = null })
 }
 function requestSettingsNavigation(proceed: () => void): void {
   if (showSettings.value && settingsRef.value) settingsRef.value.requestNavigation(proceed)
   else if (showProjectView.value && projectSettingsRef.value) projectSettingsRef.value.requestNavigation(proceed)
+  else if (showLibrary.value && libraryRef.value?.requestNavigation) libraryRef.value.requestNavigation(proceed)
   else proceed()
 }
 
-// 最左竖栏：整界面导航。当前分区高亮；点开的视图即“整个界面切走”的状态
-// （外壳据此折叠会话栏）。
-const railActiveView = computed<AppRailView>(() => {
-  const view = fullAreaView.value
-  // 项目设置是聊天所在项目的内页，竖栏仍停在聊天区。'search' 同理。
-  // user:“去把模型调用台从左竖栏 apprail 中移除”+(竖栏已没有调用台这一格，遗留的旧入口按聊天区显示)。
-  if (!view || view === 'search' || view === 'project' || view === 'plugin' || view === 'direct') return 'chat'
-  return view
-})
-function openRailSplit(view: AppRailView, edge: 'right' | 'bottom' = 'right') {
-  if (view === 'chat') return
-  const pane = workspace.split(workspace.state.activePane, edge)
-  if (pane) workspace.add('page', view, ({ library: t('资料库'), settings: t('设置'), arrange: t('定时任务'), plugins: t('插件'), account: t('远程连接') })[view], pane)
-}
 // user:“主导航入口：点击直接开一块分屏并创建浏览器标签（已有分屏则激活/聚焦那块屏，不重复建）”+
 // (入口只做一件事：把「开浏览器」翻成布局动作；失败一律回一句可读原因，不留点了没反应的按钮)。
 let disposeBrowserEntry: (() => void) | null = null
-function findBrowserTab(): { pane: string; tab: SplitTab } | null {
-  const found = workspace.tabs.value.find(entry => entry.tab.kind === 'browser')
-  return found ? { pane: found.pane, tab: found.tab } : null
-}
 // user:“浏览器/悬浮浏览器从其中删除，已有其它入口”+
 // (竖栏不再有这两枚，本文件只保留打开动作给快捷键与命令面板复用)。
 function browserTabTitle(url: string): string {
@@ -1641,6 +1734,26 @@ function browserTabTitle(url: string): string {
 function openBrowserTarget(target: { url: string; title?: string; reuse?: boolean }): { ok: boolean; reason: string } {
   const url = String(target.url || '')
   const title = target.title || browserTabTitle(url)
+  if (appRuntime.platform !== 'mobile') {
+    // (网页链接与内置页面共用 Browser 主标签栏)。
+    let result = { ok: true, reason: '' }
+    requestSettingsNavigation(() => {
+      fullAreaView.value = null
+      const main = workspace.state.panes.main
+      const current = main?.tabs.find(tab => tab.id === main.activeTab && tab.kind === 'browser')
+      if (url && target.reuse && current) {
+        workspace.show('main')
+        void browserNative(current.id, 'navigate', { url }).catch(() => { workspace.openBrowserTab('browser', url, title) })
+        return
+      }
+      if (!url) {
+        const found = current ?? main?.tabs.find(tab => tab.kind === 'browser')
+        if (found) { workspace.setLayout('browser'); workspace.activate('main', found.id); return }
+      }
+      if (!workspace.openBrowserTab('browser', url, title)) result = { ok: false, reason: t('当前窗口太小，无法分屏') }
+    })
+    return result
+  }
   const panes = Object.keys(workspace.state.panes)
   // 1) 还没有分屏：直接建一块（容量检查在 add 里，放不下就返回原因，不假装成功）。
   if (!panes.length) {
@@ -1648,7 +1761,7 @@ function openBrowserTarget(target: { url: string; title?: string; reuse?: boolea
     return created ? { ok: true, reason: '' } : { ok: false, reason: t('当前窗口太小，无法分屏') }
   }
   workspace.state.hidden = false
-  const existing = findBrowserTab()
+  const existing = workspace.tabs.value.find(entry => entry.tab.kind === 'browser')
   // 2) 已经有浏览器屏：激活它，不重复建；带链接时按「当前页 / 新标签」分流。
   if (existing) {
     workspace.activate(existing.pane, existing.tab.id)
@@ -1688,8 +1801,10 @@ function cycleActiveSurface(): void {
   if (active?.tab.kind === 'browser') workspace.setSurfaceMode(active.tab.id, 'float')
 }
 function openBrowserFromRail(): void {
-  const result = openBrowserTarget({ url: '' })
-  if (!result.ok) showToast('notice', result.reason, 5000)
+  changeDesktopWorkspace('browser', () => {
+    const result = openBrowserTarget({ url: '' })
+    if (!result.ok) showToast('notice', result.reason, 5000)
+  })
 }
 // user:“命令面板：在当前页打开链接”+(面板不弹输入框：读剪贴板里的链接，落在当前这块浏览器屏)。
 async function openLinkFromClipboard(): Promise<void> {
@@ -1702,18 +1817,6 @@ async function openLinkFromClipboard(): Promise<void> {
   }
   const result = openLinkInCurrentPage(text)
   if (!result.ok) showToast('notice', result.reason, 5000)
-}
-function onRailOpen(view: AppRailView): void {
-  if (view === 'chat') {
-    closeFullArea()
-    workspace.setLayout('agent')
-    return
-  }
-  if (view === 'account') {
-    openAccount()
-    return
-  }
-  openFullArea(view)
 }
 
 // 侧栏顶部的模式下拉（Codex 里产品名的位置）：Agent / Study / Workflow。
@@ -1758,6 +1861,8 @@ function isTextEntryTarget(target: EventTarget | null): boolean {
 }
 
 function handleGlobalSearchKeydown(event: KeyboardEvent): void {
+  // (配置表单打开时，工作台快捷键不跳转到其它页面。)
+  if (showOnboarding.value || firstRunSetupVisible.value) return
   if (!(event.ctrlKey || event.metaKey)) return
   const key = event.key.toLowerCase()
   if (key === 'k') {
@@ -1799,8 +1904,6 @@ function handleGlobalSearchKeydown(event: KeyboardEvent): void {
 
 }
 const showOnboarding = ref(false)
-const wizardLoading = ref(false)
-const wizardError = ref('')
 // Rust 监视线程发现后端进程退出时置位，顶部横幅提示（audit 20 S3）。
 const backendCrashed = ref(false)
 const lastEvent = workbench.lastEvent
@@ -1923,7 +2026,6 @@ const composerSendDisabled = computed(() => {
 
 
 // 右侧栏悬停卡正占着区域：壳层据此在指针移向卡片时不收竖栏。
-const rightSidebarHold = ref(false)
 
 // 从方案发起任务：待选项目；选定后预制提示词而不是直接发送。
 const pendingPlanLaunch = ref<(PlanLaunchSource & { action: PlanLaunchAction }) | null>(null)
@@ -1941,6 +2043,31 @@ function startPlanFromLibrary(source: PlanLaunchSource): void {
  *  再给这份方案开一个专属会话并预制带上下文的提示词。 */
 function startPlanActionFromLibrary(payload: PlanLaunchSource & { action: PlanAction }): void {
   pendingPlanLaunch.value = payload
+}
+
+let openingNoteAgent = false
+// (保留会话草稿，准备带笔记定位的任务并交还发送权)。
+async function openLibraryNoteAgent(note: NoteAgentLaunch): Promise<void> {
+  if (openingNoteAgent) return
+  openingNoteAgent = true
+  try {
+    if (activeAppModeKey.value !== 'core:agent') await switchModeSession('core:agent')
+    if (!activeSessionId.value) await createStartPageSession()
+    if (!activeSessionId.value) {
+      showToast('error', t('先打开一个 Agent 会话'))
+      return
+    }
+    workspace.setLayout('agent')
+    closeFullArea()
+    if (!openAgentNotePreview(workspace, note)) showToast('error', t('当前窗口放不下笔记分屏'))
+    composerText.value = [composerText.value.trimEnd(), noteAgentDraft(note)].filter(Boolean).join('\n\n')
+    void nextTick(resizeComposerTextarea)
+    focusComposer(composerText.value.length)
+  } catch (error) {
+    showToast('error', messageFromError(error))
+  } finally {
+    openingNoteAgent = false
+  }
 }
 
 /** 选定项目后：切到该项目、新建会话，预制对应动作的提示词，并把方案与会话
@@ -2009,16 +2136,15 @@ async function uploadArtifactFiles(folder: string): Promise<void> {
   if (!projectId) throw new Error(t("先在左侧选择一个项目"))
   const picker = appRuntime.capabilities.files
   if (!picker) throw new Error(t("当前环境不支持文件选择"))
-  // 资料库上传这条要的是字节，安卓的 SAF 选择器只给路径：这条路在安卓上不可用，
-  // 说清楚原因，而不是抛一个 TypeError。
+  // 资料库上传复用字节上传。同机 Android 只提供 SAF 路径，不能用字节上传。
   if (!picker.pick) throw new Error(t("当前平台暂不支持从资料库上传文件"))
   const files = await picker.pick({ source: 'file', multiple: true })
   if (!files?.length) return
   const query = folder ? `?folder=${encodeURIComponent(folder)}` : ''
   const failures: string[] = []
   for (const file of files) {
-    const multipart = await encodeMultipartFile(file)
     try {
+      const multipart = await encodeMultipartFile(file, { remote: Boolean(appRuntime.capabilities.remote) })
       const response = await appRuntime.request({
         kind: 'http',
         method: 'POST',
@@ -2045,8 +2171,12 @@ const modelGroupsRevision = ref<number | undefined>(undefined)
 const modelCatalogView = ref<CoreModelCatalogView>('provider')
 const defaultModelId = ref('')
 
-/** 有没有配过模型：开工清单第一格，以及引导讲“怎么配”还是“在哪换”都看它。 */
-const hasConfiguredProvider = computed(() => availableProviders.value.some(provider => provider.has_api_key === true))
+// (完成配置这一步需要一个可选的聊天模型和它所属服务的密钥。)
+const configuredChatModels = computed(() => availableModels.value.filter(model =>
+  model.enabled !== false && (!model.capability || model.capability === 'text' || model.capability === 'multimodal')
+  && availableProviders.value.some(provider => provider.id === model.provider_id && provider.has_api_key === true),
+))
+const hasConfiguredProvider = computed(() => configuredChatModels.value.length > 0)
 
 // user:“dev 界面一直卡在加载中”+(coreSessions 必须在使用之前声明：下面的开工清单计算属性在 setup 期
 // 就会被求值，声明放到后面会触发 TDZ「Cannot access coreSessions before initialization」，
@@ -2058,66 +2188,15 @@ const coreSessions = computed(() => sessions.value.filter((session) => !isIntern
 // +(不讲课：清单只认三件真实结果，三格打完自己收起来)。
 const firstRunMemoryState = ref(readFirstRunMemory())
 const firstRunClosed = ref(isFirstRunClosed(firstRunMemoryState.value))
-const firstRunMessageSent = ref(false)
-const firstRunVisible = computed(() => !showOnboarding.value && !firstRunClosed.value)
-const firstRunState = computed(() => ({
-  hasProvider: hasConfiguredProvider.value,
-  hasProject: projects.value.length > 0,
-  hasSession: coreSessions.value.length > 0,
-  firstMessageSent: firstRunMessageSent.value,
-}))
-const firstRunStageValue = computed(() => firstRunStage(firstRunState.value))
-
-// 一到“走完”就落盘：哪怕用户立刻切走、庆祝条被卸载，下次也不会再弹。
-watch(firstRunStageValue, (stage) => {
-  if (stage !== 'done') return
-  firstRunMemoryState.value = writeFirstRunMemory({ completed: true })
-})
-
-// 当前会话里出现过用户消息就算说过第一句话。用 workbench.messages 而不是解构后的
-// messages：这块声明在 messages 解构之前，直接 watch 会撞上暂时性死区。
-watch(workbench.messages, (list) => {
-  if (firstRunMessageSent.value) return
-  if (list.some(message => message.role === 'user')) firstRunMessageSent.value = true
-})
-
-function firstRunAct(): void {
-  const stage = firstRunStageValue.value
-  if (stage === 'provider') {
-    void reopenOnboarding()
-    return
-  }
-  if (stage === 'workspace') {
-    if (projects.value.length === 0) openProjectCreate()
-    else void createStartPageSession()
-    return
-  }
-  if (stage === 'message') {
-    if (!composerText.value.trim()) composerText.value = t("你好，先介绍一下你能做什么")
-    void nextTick(() => {
-      composerTextareaEl.value?.focus()
-      composerTextareaEl.value?.setSelectionRange(composerText.value.length, composerText.value.length)
-    })
-  }
-}
-
-function firstRunPickExample(text: string): void {
-  composerText.value = text
-  void nextTick(() => {
-    composerTextareaEl.value?.focus()
-    composerTextareaEl.value?.setSelectionRange(text.length, text.length)
-  })
-}
-
+const firstRunEligible = ref(false)
+// (首次启动先走配置，完成后才显示项目与会话提示。)
+const firstRunSetupVisible = computed(() => firstRunEligible.value && !firstRunClosed.value
+  && (!firstRunMemoryState.value.setupCompleted || !hasConfiguredProvider.value))
 function firstRunDismiss(): void {
   firstRunMemoryState.value = writeFirstRunMemory({ dismissed: true })
   firstRunClosed.value = true
 }
 
-function firstRunFinish(): void {
-  firstRunMemoryState.value = writeFirstRunMemory({ completed: true })
-  firstRunClosed.value = true
-}
 const permissionMode = ref<'read_only' | 'limited_edit' | 'full_edit'>('full_edit')
 const defaultPermissionPreset = ref<CorePermissionPreset>('ask')
 const allowAccessOutsideWorkdir = ref(false)
@@ -2136,6 +2215,16 @@ const startupLoad = ref({
   permission: false,
   pluginModes: false,
 })
+// (首次引导留在输入框上方，启动时只判定一次，建好会话后继续到发消息。)
+watch(() => appRuntime.platform === 'desktop' && startupLoad.value.projects && startupLoad.value.sessions && startupLoad.value.models, (ready) => {
+  if (!ready) return
+  firstRunEligible.value = firstRunVisibleAfterStartup(
+    startupLoad.value, coreSessions.value.length > 0, firstRunMemoryState.value,
+  )
+  if (firstRunEligible.value && !firstRunMemoryState.value.started) {
+    firstRunMemoryState.value = writeFirstRunMemory({ started: true })
+  }
+}, { once: true })
 /** 模型还没读到过：菜单该说「正在加载」，而不是断言「暂无」。 */
 const modelsPending = computed(() => !startupLoad.value.models)
 const { pendingAttachments, attachmentInputItems, hasBlockingFailure, addProcessing, addUploaded, markFailed, removeAttachment, clearAttachments, removeSubmittedAttachments, setSession: setAttachmentSession } = usePendingAttachments()
@@ -2399,7 +2488,8 @@ const composerStopTitle = computed(() => (
 
 // 助手刚写完方案时，打开着的资料库自动刷新列表（回合收束即为信号）。
 watch(activeTurnRunning, (running, previous) => {
-  if (!running && previous && showLibrary.value) libraryRefreshTick.value += 1
+  // (常驻的资料库标签也收到任务完成后的刷新信号)。
+  if (!running && previous) libraryRefreshTick.value += 1
 })
 const rollbackActiveTurn = computed(() => ['running', 'waiting'].includes(latestStatus.value))
 
@@ -2752,14 +2842,14 @@ function openMobileProjectCreate(): void {
 }
 // user:“每个环境下支持新建和重命名项目、查看项目会话、项目排序与置顶、归档及删除”+
 // (手机没有抽屉：长按项目行把项目管理接在这里，设置页与删除都沿用现有实现)。
-function openMobileProjectMenu(projectId: string, event: Event): void {
+function openMobileProjectMenu(projectId: string, event: Event, revision?: number, name?: string): void {
   openContextMenu({
     event: event as MouseEvent,
     ariaLabel: t('项目操作'),
     items: [
       { label: t('项目设置'), action: () => { mobileContextOpen.value = false; openProjectActions(projectId) } },
       { label: t('重命名项目'), action: () => { mobileContextOpen.value = false; openProjectRename(projectId) } },
-      { label: t('删除项目'), action: () => { mobileContextOpen.value = false; deleteProject(projectId) } },
+      { label: t('删除项目'), action: () => { mobileContextOpen.value = false; deleteProject(projectId, revision, name) } },
     ],
   })
 }
@@ -2835,7 +2925,8 @@ function onMobileNavSelect(key: MobileNavKey): void {
   mobileSessionSettingsOpen.value = false
   mobileRenameSessionId.value = null
   if (key === 'chat') {
-    if (fullAreaView.value) onFullAreaBack()
+    if (showSettings.value) closeFullArea()
+    else if (fullAreaView.value) onFullAreaBack()
     mobileChatSurface.value = 'list'
     return
   }
@@ -3054,6 +3145,9 @@ const stepGroups = computed(() => resolveChecklistGroups(messages.value, snapsho
 const splitStorageKey = computed(() => `${settingsStorageKey}:split-workspace`)
 const splitWorkRoot = computed(() => currentWorkRoot() || activeProject.value?.workRoot || selectedProject.value?.workRoot || '')
 const workspace = useWorkspace(splitStorageKey, splitWorkRoot, computed(() => activeProjectId.value ?? selectedProjectId.value), {
+  singleColumn: () => shellRef.value?.desktopSingleColumn === true,
+  // Mobile can switch transports in this same mount; desktop's local Core change reloads the shell.
+  canReuseFileTabs: () => appRuntime.platform === 'desktop' && !appRuntime.capabilities.remote,
   onInsufficient: () => showToast('error', t('当前窗口太小，无法分屏')),
 })
 // user:“搭配这个测评，实现”辅助对话”功能”+(独立侧屏承接自由对话与选文追问，不切换主区会话)。
@@ -3073,6 +3167,11 @@ function setSplitDirty(id: string, value: boolean) { if (value) splitDirtyTabs.v
 // user:“这是什么情况”+(panes 始终包含 main，只应统计除 main 之外的辅助分屏数量；没有辅助分屏、浮层且主区为 Agent 时不启用分屏宽度锁定，让主区自然铺满 100%)
 const splitPaneCount = computed(() => Object.keys(workspace.state.panes).filter(id => id !== 'main').length)
 const splitEnabled = computed(() => splitPaneCount.value > 0 || workspace.floats.value.length > 0 || Boolean(workspace.state.mainTab))
+// (从 Study、Workflow 等插件模式进入 Browser 时也能看到标签，回去保留原页面)。
+// (插件模式也显示已打开的会话工具分屏)。
+const desktopWorkspaceVisible = computed(() => appRuntime.platform !== 'mobile' && !fullAreaView.value
+  && (!activePluginMode.value || workspace.state.layout === 'browser'
+    || workspace.tabs.value.some(({ tab, pane }) => pane !== 'main' && pane !== 'float' && tab.kind === 'page' && tab.resource.startsWith('tool:'))))
 const mobilePageTabs = computed<MobileTabItem[]>(() => workspace.tabs.value
   .filter((entry) => entry.tab.kind !== 'agent')
   .map((entry) => ({
@@ -3316,7 +3415,6 @@ provideCorePluginModeContext({
   selectedModelId,
   permissionPreset,
   composerText,
-  ensureRightPanelOpen,
   lastEvent,
   chat: {
     hasMoreHistory,
@@ -3517,27 +3615,42 @@ function closeProjectCreate() {
 async function createProject(payload: CoreProjectCreatePayload) {
   projectCreateLoading.value = true
   projectCreateError.value = ''
+  let createdSessionId: string | undefined
   try {
-    const created = await projectWorkspace.createProject(payload)
+    // (已保存的项目先关闭创建表单，会话连接失败时只重试打开。)
+    const created = await projectWorkspace.createProject(payload, { openSession: false })
     selectedProjectId.value = created.project.id
     rememberRecentProject(created.project)
     showProjectCreate.value = false
-    // The core answers a create with the session it just made. Opening it is what the
-    // user asked for by pressing 创建项目; leaving them on the start screen was the
-    // Android symptom where the project existed but nothing opened.
-    if (created.session) {
-      await selectSession(created.session.id)
-    }
+    createdSessionId = created.session.id
   } catch (error) {
     projectCreateError.value = messageFromError(error)
   } finally {
     projectCreateLoading.value = false
   }
+  if (createdSessionId) await openCreatedProjectSession(createdSessionId)
+}
+
+async function openCreatedProjectSession(sessionId: string) {
+  const previousSessionId = activeSessionId.value
+  try {
+    showAgentForSession()
+    await selectSession(sessionId)
+  } catch (error) {
+    if (activeSessionId.value === sessionId) {
+      activeSessionId.value = previousSessionId
+      if (previousSessionId && previousSessionId !== sessionId) {
+        void selectSession(previousSessionId).catch(cause => setLoadError(messageFromError(cause)))
+      }
+    }
+    showToast('error', t('无法打开会话：{0}', { 0: messageFromError(error) }), 8000)
+  }
 }
 
 async function createProjectSession(projectId: string) {
   try {
-    await projectWorkspace.createProjectSession(projectId)
+    const session = await projectWorkspace.createProjectSession(projectId, { openSession: false })
+    if (session) await openCreatedProjectSession(session.id)
   } catch (error) {
     composerErrorText.value = messageFromError(error)
   }
@@ -3584,7 +3697,7 @@ async function openRecentProject(projectId: string): Promise<void> {
     .filter((item) => item.metadata?.work_root === project.workRoot)
     .sort((left, right) => String(right.updatedAt || right.createdAt).localeCompare(String(left.updatedAt || left.createdAt)))[0]
   if (session) {
-    await selectSession(session.id)
+    await openCreatedProjectSession(session.id)
   } else {
     await createProjectSession(project.id)
   }
@@ -3637,24 +3750,33 @@ async function renameProject(nameFromEditor?: string) {
   }
 }
 
-function deleteProject(projectId: string) {
-  const project = projects.value.find((item) => item.id === projectId)
-  if (!project) return
+function deleteProject(projectId: string, revision?: number, name?: string) {
+  if (projectActionLoading.value) return
+  if (!isProjectRevision(revision)) {
+    showToast('error', t('未取得项目版本，无法删除。请刷新项目列表；若仍缺失，请更新项目服务。'))
+    void refreshProjects().catch(() => {})
+    return
+  }
   askConfirm({
     get title() { return t("删除项目及会话记录？") },
-    detail: project.name,
-    action: () => performDeleteProject(project),
+    detail: name,
+    // Do not refresh here: the revision being confirmed is the one on the card.
+    action: () => performDeleteProject(projectId, revision),
   })
 }
 
-async function performDeleteProject(project: CoreProject) {
+async function performDeleteProject(projectId: string, expectedRevision: number) {
+  if (projectActionLoading.value) return
   projectActionLoading.value = true
   projectActionError.value = ''
   try {
-    const deleted = await projectWorkspace.deleteProject(project.id)
-    if (!deleted) return
-    if (selectedProjectId.value === project.id) selectedProjectId.value = null
-    if (agentsProjectId.value === project.id) { agentsProjectId.value = null; agentsContent.value = '' }
+    const deleted = await projectWorkspace.deleteProject(projectId, expectedRevision)
+    if (!deleted) {
+      showToast('error', t('项目已不在当前列表，没有删除。'))
+      return
+    }
+    if (selectedProjectId.value === projectId) selectedProjectId.value = null
+    if (agentsProjectId.value === projectId) { agentsProjectId.value = null; agentsContent.value = '' }
     if (fullAreaView.value === 'project') closeFullArea()
     if (deleted.wasActive) {
       workbench.disconnect()
@@ -3663,7 +3785,20 @@ async function performDeleteProject(project: CoreProject) {
       if (coreSessions.value[0]) await selectSession(coreSessions.value[0].id)
     }
   } catch (error) {
-    projectActionError.value = messageFromError(error)
+    if (error instanceof CoreProjectHttpError && error.status === 409) {
+      const changed = t('项目已变化，没有删除。请重新选择后再确认。')
+      projectActionError.value = changed
+      showToast('error', changed)
+      const [projectsRefresh] = await Promise.allSettled([refreshProjects(), refreshSessions()])
+      if (projectsRefresh.status === 'rejected') {
+        const notRefreshed = t('项目未删除，列表暂未刷新。请刷新后重新选择。')
+        projectActionError.value = notRefreshed
+        showToast('error', notRefreshed)
+      }
+    } else {
+      projectActionError.value = messageFromError(error)
+      showToast('error', projectActionError.value)
+    }
   } finally {
     projectActionLoading.value = false
   }
@@ -3887,6 +4022,7 @@ async function selectSession(id: string) {
 
 // ── 全局搜索跳转（SearchShell 会话命中 → 打开会话 + 消息锚点定位）──
 async function jumpToSearchedMessage(sessionId: string, messageId: string): Promise<void> {
+  showAgentForSession()
   if (activeSessionId.value !== sessionId) {
     await selectSession(sessionId)
   }
@@ -3902,6 +4038,7 @@ async function jumpToStudySearchHit(hit: StudySearchHit): Promise<void> {
   }
   const mode = appModes.value.find(candidate => candidate.pluginId === 'study')
   if (!mode) return
+  showAgentForSession()
   await selectAppMode(mode)
   await nextTick()
   window.dispatchEvent(new CustomEvent('lamtools:study-search-hit', { detail: hit }))
@@ -4270,6 +4407,8 @@ async function uploadFiles(files: FileList | (File | { path: string; name: strin
     return
   }
   const projectId = activeProjectId.value
+  const pluginMode = activePluginMode.value
+  const remote = Boolean(appRuntime.capabilities.remote)
   const values = Array.from(files as ArrayLike<File | { path: string; name: string }>)
   const slots = values.map(file => ({ file, id: `processing:${crypto.randomUUID()}`, path: `pending://${crypto.randomUUID()}/${file.name}` }))
   const editor = composerTextareaEl.value
@@ -4297,9 +4436,9 @@ async function uploadFiles(files: FileList | (File | { path: string; name: strin
   for (const slot of slots) {
     const file = slot.file
     try {
-      const projectQuery = !activePluginMode.value && projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''
+      const projectQuery = !pluginMode && projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''
       const nativePath = (file as File & { path?: string }).path
-      const multipart = !nativePath ? await encodeMultipartFile(file as File) : null
+      const multipart = !nativePath ? await encodeMultipartFile(file as File, { remote }) : null
       const response = await appRuntime.request({
         kind: 'http', method: 'POST',
         path: `/sessions/${encodeURIComponent(sessionId)}/attachments${nativePath ? '/reference' : ''}${projectQuery}`,
@@ -4316,7 +4455,9 @@ async function uploadFiles(files: FileList | (File | { path: string; name: strin
       failedReferenceSources.set(slot.path, file)
       if (activeSessionId.value === sessionId && pendingAttachments.value.some(a => a.id === slot.id)) {
         markFailed(slot.id, file.name, messageFromError(error))
-        composerErrorText.value = t("附件上传失败：{0}", { 0: file.name })
+        composerErrorText.value = error instanceof RemoteUploadFileTooLargeError
+          ? `${file.name}：${error.message}`
+          : t("附件上传失败：{0}", { 0: file.name })
       }
     }
   }
@@ -4358,26 +4499,34 @@ async function chooseAttachments(source: RuntimeFileSource = 'file') {
     composerErrorText.value = t("当前环境不支持附件选择")
     return
   }
+  const sessionId = activeSessionId.value
+  const projectId = activeProjectId.value
+  const workspaceId = appRuntime.workspaceControl?.activeId.value
+  const pluginMode = activePluginMode.value
+  const stillHere = () => activeSessionId.value === sessionId && activeProjectId.value === projectId
+    && appRuntime.workspaceControl?.activeId.value === workspaceId && activePluginMode.value === pluginMode
+  const options = {
+    source,
+    multiple: source !== 'camera',
+    accept: source === 'photos' || source === 'camera' ? 'image/*' : undefined,
+  }
   try {
-    // user:“恢复 Android 上桌面已有的附件能力”+(有原文件路径就走同一个 reference 接口，
-    // 不再只限桌面；没有路径的环境才退回字节上传)。
-    if (picker.pickPaths) {
-      const paths = await picker.pickPaths({
-        source,
-        multiple: source !== 'camera',
-        accept: source === 'photos' || source === 'camera' ? 'image/*' : undefined,
-      })
-      if (paths?.length) await uploadFiles(paths.map(path => ({ path, name: path.split(/[\\/]/).pop() || path })))
-      return
-    }
-    if (!picker.pick) throw new Error(t("当前环境没有文件选择通道"))
-    const files = await picker.pick({
-      source,
-      multiple: source !== 'camera',
-      accept: source === 'photos' || source === 'camera' ? 'image/*' : undefined,
-    })
+    if (!sessionId) throw new Error(t("请先选择会话"))
+    const batch = picker.pickPathBatch ? await picker.pickPathBatch(options) : null
+    const files = batch ? batch.files : picker.pickPaths
+      ? (await picker.pickPaths(options))?.map(path => ({ path, name: path.split(/[\\/]/).pop() || path }))
+      : await picker.pick?.(options)
+    if (!stillHere()) return
+    if (!batch && !picker.pickPaths && !picker.pick) throw new Error(t("当前环境没有文件选择通道"))
     if (files?.length) await uploadFiles(files)
+    if (stillHere() && batch?.failed.length) {
+      const samples = batch.failed.slice(0, 3).map(file => file.name + '：' + file.reason)
+      const remaining = batch.failed.length - samples.length
+      const details = samples.join('；') + (remaining ? t("；另有 {0} 个文件未导入", { 0: remaining }) : '')
+      composerErrorText.value = t("部分附件未导入：{0}", { 0: details })
+    }
   } catch (error) {
+    if (!stillHere()) return
     const message = messageFromError(error)
     composerErrorText.value = message === '设备拒绝了您的请求'
       ? message
@@ -4667,80 +4816,55 @@ async function persistSettingsCatalog(operation: import('@/components/CoreSettin
 
 // ---- 首次启动引导 ----
 
-async function checkOnboarding(): Promise<boolean> {
-  try {
-    const result = await requestConfigOperation('settings.get', { namespace: 'core.onboarding' })
-    const value = result.value && typeof result.value === 'object' ? result.value as Record<string, unknown> : {}
-    if (value.completed === true) return false
-  } catch {
-    return false // 配置服务不可用时 fail-open，不阻塞老用户
+async function onboardingCreateProvider(payload: CoreSettingsProviderPayload & { onboarding_request_id?: string }) {
+  // (直接采用保存回执；刷新列表或建分组失败时不重复添加供应商。)
+  const result = await appRuntime.requestRpc('config.provider.create', { ...payload })
+  const provider = result.provider as RawProvider
+  const models = result.models as RawModel[]
+  availableProviders.value = [...availableProviders.value.filter(item => item.id !== provider.id), provider]
+  const createdIds = new Set(models.map(model => model.id))
+  availableModels.value = [...availableModels.value.filter(model => !createdIds.has(model.id)), ...models]
+  const seedModelId = payload.models?.find(model => model.is_default)?.model_id
+  // (重试按实际保存状态，不把用户已停用的型号选回当前会话。)
+  const seed = models.find(model => model.enabled !== false && model.model_id === seedModelId)
+  if (!defaultModelId.value && seed) defaultModelId.value = seed.id
+  setRuntimeStatus(t("供应商已添加"))
+  if (payload.model_group_name) {
+    void ensureCreatedModelsInGroup(payload.model_group_name, result)
+      .catch(error => setLoadError(messageFromError(error)))
   }
-  if (availableProviders.value.some((provider) => provider.has_api_key)) return false
+}
+
+function reopenOnboarding() {
   showOnboarding.value = true
-  // 弹过一次就算“谈过”：立即标记 completed，下次不再自动弹出
-  // （除非用户通过“再次显示引导”主动清除标记）。
-  try {
-    await requestConfigOperation('settings.update', {
-      namespace: 'core.onboarding',
-      value: { completed: true, version: 1, completed_at: new Date().toISOString() },
-    })
-  } catch {
-    // 标记失败不阻塞引导展示
-  }
-  return true
 }
 
-async function skipOnboarding() {
+function skipOnboarding() {
+  if (firstRunSetupVisible.value) firstRunDismiss()
   showOnboarding.value = false
-  // 跳过也算谈过：与 checkOnboarding 的自动标记保持一致。
-  try {
-    await requestConfigOperation('settings.update', {
-      namespace: 'core.onboarding',
-      value: { completed: true, version: 1, completed_at: new Date().toISOString() },
-    })
-  } catch {
-    // 标记失败不阻塞进入主界面
-  }
 }
 
-async function onboardingCreateProvider(payload: CoreSettingsProviderPayload) {
-  wizardError.value = ''
-  wizardLoading.value = true
+// (代理偏好落到全局设置，新人引导本地只保存完成状态。)
+function loadOnboardingPreferences() {
+  return loadAgentPreferences(requestConfigOperation)
+}
+
+// (未配置模型时也可立即保存并切换界面语言。)
+function saveOnboardingLanguage(locale: UiLanguage) {
+  return saveUiLanguage(requestConfigOperation, locale)
+}
+
+async function saveOnboardingPreferences(next: FirstRunAgentPreferences, saved: FirstRunAgentPreferences) {
   try {
-    loadError.value = null
-    const result = await requestConfigOperation('config.provider.create', payload as unknown as Record<string, unknown>)
-    await loadModelOptions()
-    if (payload.model_group_name) await ensureCreatedModelsInGroup(payload.model_group_name, result)
-    setRuntimeStatus(t("供应商已添加"))
-  } catch (error) {
-    wizardError.value = error instanceof Error ? error.message : String(error)
+    await saveAgentPreferences(requestConfigOperation, next, saved)
   } finally {
-    wizardLoading.value = false
+    defaultPermissionPreset.value = saved.permissionPreset
   }
 }
 
-async function finishOnboarding() {
+function finishOnboarding() {
+  if (firstRunSetupVisible.value) firstRunMemoryState.value = writeFirstRunMemory({ setupCompleted: true })
   showOnboarding.value = false
-  try {
-    await requestConfigOperation('settings.update', {
-      namespace: 'core.onboarding',
-      value: { completed: true, version: 1, completed_at: new Date().toISOString() },
-    })
-  } catch {
-    // 标记失败不阻塞进入主界面
-  }
-}
-
-async function reopenOnboarding() {
-  try {
-    await requestConfigOperation('settings.update', {
-      namespace: 'core.onboarding',
-      value: { completed: false },
-    })
-  } catch {
-    // 忽略：标记清除失败仍允许重开引导
-  }
-  showOnboarding.value = true
 }
 
 async function updateProvider(payload: CoreSettingsProviderPayload) {
@@ -5026,10 +5150,12 @@ function installUpdateNow() {
 }
 
 // ── 更新卡片 ──
-// 竖栏那枚图标只负责开门：点它打开卡片，真正的动作（下载 → 自动安装 → 自动重启）
+// 窗口工具区的更新按钮只负责开门：真正的动作（下载 → 自动安装 → 自动重启）
 // 在卡片里走完。卡片从这里长出来，所以宿主把它按住的按钮元素交给它。
 const appRailRef = ref<{ updateButton?: HTMLElement | null } | null>(null)
 const updateCardOpen = ref(false)
+const showUpdateShortcut = computed(() => updateStatus.value === 'update_available' || updateCardOpen.value
+  || ['downloading', 'downloaded', 'installing'].includes(updateInstallState.value))
 /** 本轮的下载是否来自卡片：只有它才在下载完成后自动安装。 */
 const updateAutoInstall = ref(false)
 const updateRailOrigin = computed(() => appRailRef.value?.updateButton ?? null)
@@ -5042,7 +5168,7 @@ const updateCardState = computed<'idle' | 'downloading' | 'downloaded' | 'instal
 })
 
 /**
- * 竖栏那一枚图标被点击：开门，不再当场开始下载。
+ * 点击窗口工具区的更新按钮打开卡片。
  *
  * user:“再次点更新键后的卡片继承进度”+(开门先问一次主机：后台还在下载就接着显示同一条
  * 进度，已经下好就变成「立即安装」；不需要再点一次「更新」，也不会从 0 重来。)
@@ -5264,6 +5390,7 @@ function handleShellNewSession(): void {
 
 function handleSidebarSession(id: string): void {
   requestSettingsNavigation(() => {
+    if (shellRef.value?.desktopSingleColumn) shellRef.value.closeLeftDrawer()
     const action = activePluginSurface.value?.sidebar?.onSelectSession
     if (action) {
       void Promise.resolve(action(id)).catch((error) => {
@@ -5292,6 +5419,7 @@ function handleSidebarProject(id: string): void {
 }
 
 function handleSidebarNewSession(projectGroupId: string): void {
+  if (shellRef.value?.desktopSingleColumn) shellRef.value.closeLeftDrawer()
   const action = activePluginSurface.value?.sidebar?.onNewSession
   if (action) {
     void Promise.resolve(action(projectGroupId)).catch((error) => {
@@ -5302,22 +5430,27 @@ function handleSidebarNewSession(projectGroupId: string): void {
   void createProjectSession(projectGroupId)
 }
 
-function openSettings(section?: string): void {
+function openSettings(section?: string, pairOnOpen = false): void {
   if (showSettings.value && section) {
     settingsRef.value?.requestSection(section)
     return
   }
   requestSettingsNavigation(() => {
     settingsSection.value = section
+    settingsPairOnOpen.value = section === 'account' && pairOnOpen === true
     fullAreaView.value = fullAreaView.value === 'settings' ? null : 'settings'
   })
 }
 
 // 竖栏最后那一枚：远程连接是独立整版界面，不再有账号登录。
 function openAccount(): void {
-  openFullArea('account')
+  openFullArea(appRuntime.platform === 'desktop' ? 'remote-desktop' : 'account')
 }
-
+function openRemoteDesktopFromRail(): void {
+  if (shellRef.value?.desktopSingleColumn) shellRef.value.closeLeftDrawer()
+  if (commandShellPlatform === 'windows') openBrowserAppPage('remote-desktop')
+  else openAccount()
+}
 function openSearch(): void {
   openFullArea('search')
 }
@@ -5340,7 +5473,7 @@ const projectSettingsSection = ref<string | undefined>(undefined)
 
 function openPlugins(section?: string): void {
   pluginsBackToSettings.value = false
-  pluginsSection.value = section
+  if (section || appRuntime.platform === 'mobile') pluginsSection.value = section
   openFullArea('plugins')
 }
 // user:“插件与远程收进设置”+(手机设置里的插件分区：进入同一个插件页，返回落在设置)。
@@ -5357,7 +5490,13 @@ function openPluginsFromSearch(target: { section: 'plugins' | 'skills' | 'hooks'
 /** A task hit with no message to land on: open it like the sidebar does. */
 function openSessionFromSearch(sessionId: string): void {
   closeFullArea()
+  showAgentForSession()
   void selectSession(sessionId)
+}
+
+// (搜索会话与新建任务回到 Agent，已经打开的 Browser 标签继续保留)。
+function showAgentForSession(): void {
+  if (appRuntime.platform !== 'mobile' && workspace.state.layout === 'browser') selectDesktopLayout('agent')
 }
 
 /**
@@ -5395,16 +5534,21 @@ const searchCommands = computed<SearchCommand[]>(() => {
     { id: 'new-task', get label() { return t("新任务") }, group: '建议', shortcut: 'Ctrl+N', icon: Plus, run: () => void createStartPageSession() },
     { id: 'open-workspace', get label() { return t("打开工作区") }, group: '建议', shortcut: 'Ctrl+O', icon: FolderOpen, run: () => { showProjectPicker.value = true } },
     { id: 'settings', get label() { return t("设置") }, group: '建议', icon: Settings, run: () => openSettings() },
-    { id: 'toggle-sidebar', get label() { return t("切换侧栏") }, group: '面板', shortcut: 'Ctrl+B', icon: PanelLeft, run: toggleProjectSidebar },
   ]
+  if (workspace.state.layout === 'agent' || appRuntime.platform === 'mobile') {
+    commands.push({ id: 'toggle-sidebar', label: t('切换侧栏'), group: '面板', shortcut: 'Ctrl+B', icon: PanelLeft, run: toggleProjectSidebar })
+  }
   if (appRuntime.platform !== 'mobile') {
+    // (从桌面命令面板打开实际远控页面)。
+    if (appRuntime.platform === 'desktop' && appRuntime.capabilities.desktopWindow) {
+      commands.push({ id: 'open-remote-desktop', label: t('远程桌面'), group: '面板', icon: Globe, run: () => openFullArea('remote-desktop') })
+    }
     commands.push(
       
       { id: 'auxiliary-chat', label: t('辅助对话'), group: '面板', icon: Columns2, run: () => { auxiliaryWorkspace.open() } },
       { id: 'split-right', label: t('向右分屏'), group: '面板', icon: Columns2, run: () => { workspace.split(workspace.state.activePane, 'right') } },
       { id: 'split-bottom', label: t('向下分屏'), group: '面板', icon: Columns2, run: () => { workspace.split(workspace.state.activePane, 'bottom') } },
       { id: 'split-toggle', label: t('收起 / 恢复分屏'), group: '面板', icon: Columns2, run: () => workspace.toggle() },
-      { id: 'toggle-right-panel', get label() { return t("切换右侧栏") }, group: '面板', icon: PanelRight, run: () => toggleRightPinned() },
       { id: 'open-browser', label: t('打开浏览器'), group: '面板', icon: Globe, run: () => openBrowserFromRail() },
       { id: 'open-browser-float', label: t('悬浮浏览器'), group: '面板', icon: PictureInPicture2, run: () => openBrowserFloatFromRail() },
       { id: 'open-link-in-browser', label: t('在当前页打开链接'), group: '面板', icon: Globe, run: () => void openLinkFromClipboard() },
@@ -5416,10 +5560,6 @@ const searchCommands = computed<SearchCommand[]>(() => {
 function closePlugins(): void {
   closeFullArea()
   void refreshPluginModes()
-}
-
-function ensureRightPanelOpen(): void {
-  if (!rightPinned.value) toggleRightPinned()
 }
 
 watch(pluginModes, () => {
@@ -5625,13 +5765,6 @@ watch([activeSessionId, messages, latestStatus], ([threadId]) => {
   void refreshGoal(threadId)
 })
 
-// Sync pin state from WorkspaceShell when it mounts
-watch(shellRef, (shell) => {
-  if (shell) {
-    rightPinned.value = shell.rightPinned
-  }
-})
-
 function openLeftSidebar(): void {
   shellRef.value?.openLeftDrawer()
 }
@@ -5653,16 +5786,24 @@ const pageBindings = useCorePageBindings({
   createModelWithProvider, createProvider, currentWorkRoot, defaultPermissionPreset, deleteModel, deleteModelGroup,
   deleteProvider, density, effectiveThemeMode, handleCapabilitiesChanged, jumpToSearchedMessage, jumpToStudySearchHit,
   lastWorkbenchEvent, libraryHeading, libraryRef, libraryRefreshTick, modelCatalogView, modelGroups,
-  openFileFromSearch, openLibraryProjectFile, openPluginsFromSearch, openPluginsFromSettings, openSessionFromSearch, persistSettingsCatalog, pluginsSection, projectActionError,
+  openDeviceConnection: () => openSettings('account', true),
+  openDeviceDesktop: (device) => requestSettingsNavigation(() => {
+    requestedDeviceDesktop.value = device.id
+    fullAreaView.value = 'remote-desktop'
+  }),
+  requestedDeviceDesktop,
+  consumeDeviceDesktop: () => { requestedDeviceDesktop.value = '' },
+  openFileFromSearch, openLibraryProjectFile, openLibraryNoteAgent, openPluginsFromSearch, openPluginsFromSettings, openSessionFromSearch, persistSettingsCatalog, pluginsSection, projectActionError,
   projectActionLoading, projectClient, projectNameDraft, projectSettingsRef, projectSettingsSection, projectSettingsSessionId,
   refreshAgentsContent, renameProject, reopenOnboarding, requestConfigOperation, saveAgents, searchCommands,
   selectedProject, selectedProjectId, sessions, setDefaultModel, setModelGroupMembers, settingsRef,
-  pickPlanImportFile, settingsSection, startPlanFromLibrary, startPlanActionFromLibrary, theme, themeMode, themeSchedule,
+  pickPlanImportFile, settingsSection, settingsPairOnOpen, startPlanFromLibrary, startPlanActionFromLibrary, theme, themeMode, themeSchedule,
   transport, uiPreferences, updateAllowAccessOutsideWorkdir, updateModel, updateModelCatalogView, updateModelGroup,
   updatePermissionPreset, updateProjectVisual, updateProvider, updateState, uploadArtifactFiles
 })
 
 defineExpose({
+  openAccount,
   openLeftSidebar,
   cycleAppMode,
   selectAppModeByKey,
@@ -5712,14 +5853,7 @@ onMounted(() => {
     threadScroll.reset()
     void threadScroll.scrollToBottom(true)
   }, { immediate: true })
-  void loadInitialData().then(async () => {
-    await checkOnboarding()
-    // 老用户不打扰：启动时已经有会话，说明早就过了开工这一关。
-    if (coreSessions.value.length > 0) {
-      firstRunMemoryState.value = writeFirstRunMemory({ completed: true })
-      firstRunClosed.value = true
-    }
-  })
+  void loadInitialData()
   // user:“类似的时序问题不要再犯，检查”+(手机从后台回来时隧道可能已经断了、数据可能
   // 还是启动前那份：给没读到的启动数据一次立刻补齐的机会，而不是等用户重开应用)。
   document.addEventListener('visibilitychange', () => {
@@ -5801,6 +5935,7 @@ onUnmounted(() => {
 @import '../styles/theme-editor.css';
 @import '../styles/library-surface.css';
 @import '../styles/sunday-controls.css';
+@import '../styles/raised-actions.css';
 
 .plugin-mode-surface {
   flex: 1 1 auto;
@@ -5984,37 +6119,9 @@ onUnmounted(() => {
   line-height: 1;
   will-change: transform, opacity;
 }
-.thread-history-cap-icon {
-  flex: 0 0 auto;
-  animation: thread-history-cap-spin 0.9s linear infinite;
-  will-change: transform;
-}
-
-.thread-bottom-sentinel {
-  width: 100%;
-  height: 1px;
-  margin-block-start: calc(-1 * var(--space-4, 16px));
-  transform: translateY(calc(
-    var(--composer-bottom-offset, 0px) +
-    var(--composer-rest-bottom, 16px) +
-    var(--composer-clearance, 24px) - 1px
-  ));
-  pointer-events: none;
-}
-
 /* ── 子代理分屏 ──
    几何全部由壳层的 --main-right 推导：主聊天卡与输入栏一起变窄，子代理卡
    贴在让出来的右侧（见 workspace-shell.css 与 CoreSubAgentPane.vue）。 */
-@keyframes thread-history-cap-spin {
-  to { transform: rotate(360deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .thread-history-cap-icon {
-    animation: none;
-    will-change: auto;
-  }
-}
-
 /* ── "回到最新" floating affordance ──
    Anchored to the bottom of the .thread scroll container via sticky
    positioning (the .workspace-main ancestor is itself position:fixed,
@@ -6025,7 +6132,8 @@ onUnmounted(() => {
   --text: var(--theme-main-text);
   --optical-glass-overlay: transparent;
   position: sticky;
-  bottom: var(--space-2, 8px);
+  /* (让回到最新消息按钮留在淡出带之上，保持图标清晰)。 */
+  bottom: max(var(--space-2, 8px), var(--thread-bottom-fade, 0px));
   justify-self: center;
   z-index: var(--z-edge-trigger, 35);
   display: inline-flex;

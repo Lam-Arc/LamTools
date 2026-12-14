@@ -86,6 +86,7 @@ def _build_interrupted_tool_event(
     thread_id: str,
     turn_id: str,
     item_id: str,
+    execution_id: str,
     reason: str = "unexpected_shutdown",
     message: str = "已中断",
 ) -> RunItemEvent:
@@ -99,8 +100,8 @@ def _build_interrupted_tool_event(
     return RunItemEvent(
         kind="tool_result",
         thread_id=thread_id,
-        event_id=f"{item_id}:{reason}",
-        run_id=turn_id,
+        event_id=_terminal_event_id(thread_id, turn_id, execution_id, f"{item_id}:{reason}"),
+        run_id=execution_id,
         turn_id=turn_id,
         item_id=item_id,
         status="cancelled",
@@ -251,28 +252,6 @@ async def _persist_cancelled_runtime_state(
     await _patch_runtime_state(store, thread_id, mutate=_mark_cancelled)
 
 
-async def _reconcile_cancelled_runtime_state(
-    *, context: CoreLiveContext, thread_id: str, snapshot: dict[str, Any]
-) -> None:
-    core = snapshot.get("core")
-    projected_status = str(core.get("status") or "") if isinstance(core, dict) else ""
-    if projected_status != "cancelled" and str(snapshot.get("status") or "") != "cancelled":
-        return
-    store = context.runtime_state_store
-    if store is None:
-        return
-
-    def _mark_cancelled(state: Any) -> None:
-        if state.status == "cancelled":
-            return
-        state.status = "cancelled"
-        state.loop_state = "failed"
-        state.metadata.pop("pending_approval", None)
-        state.metadata.pop("pending_waiting_request", None)
-
-    await _patch_runtime_state(store, thread_id, mutate=_mark_cancelled)
-
-
 async def _active_thread_ids(*, context: "CoreLiveContext") -> list[str]:
     """Thread ids whose snapshot still holds a non-terminal turn."""
     from .background import _logger
@@ -326,6 +305,7 @@ async def _close_active_turns(
                     thread_id=thread_id,
                     turn_id=active,
                     item_id=item_id,
+                    execution_id=execution_id,
                     reason=reason,
                     message=message,
                 ),

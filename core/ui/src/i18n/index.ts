@@ -1,8 +1,8 @@
 import { readonly, ref } from 'vue'
-import simplified from './locales/zh-CN.json'
-import traditional from './locales/zh-TW.json'
-import japanese from './locales/ja.json'
-import english from './locales/en.json'
+import simplified from '@/i18n/locales/zh-CN.json'
+import traditional from '@/i18n/locales/zh-TW.json'
+import japanese from '@/i18n/locales/ja.json'
+import english from '@/i18n/locales/en.json'
 
 export const UI_LANGUAGES = [
   { value: 'zh-CN', label: '简体中文' },

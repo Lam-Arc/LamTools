@@ -44,6 +44,7 @@
 </template>
 
 <script setup lang="ts">
+import { focusMenuItems } from '@/composables/focusMenuItems'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -111,13 +112,7 @@ function selectOption(id: string): void {
 
 // user:“确保视觉、功能和交互不退化”+(工作环境菜单支持方向键及首尾跳转)。
 function onMenuKeydown(event: KeyboardEvent): void {
-  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-  const options = [...(card.value?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') || [])]
-  if (!options.length) return
-  event.preventDefault()
-  const current = options.indexOf(document.activeElement as HTMLButtonElement)
-  const index = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : event.key === 'ArrowDown' ? (current + 1 + options.length) % options.length : (current - 1 + options.length) % options.length
-  options[index]?.focus({ preventScroll: true })
+  focusMenuItems(event, card.value, '[role="menuitemradio"]')
 }
 
 function onPointerDown(event: PointerEvent): void {

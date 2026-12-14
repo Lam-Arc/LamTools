@@ -32,7 +32,7 @@ export interface TransferBook {
   fresh: (row: ReceivedRow) => boolean
   refresh: () => Promise<void>
   applySnapshot: (raw: unknown) => void
-  cancel: (id: string) => Promise<void>
+  cancel: (id: string, owner?: { expectedPeer: string; direction: TransferRow['direction'] }) => Promise<void>
   reveal: (path: string) => Promise<void>
   attach: () => Promise<() => void>
 }
@@ -83,10 +83,10 @@ export function useTransferBook(options: TransferBookOptions = {}): TransferBook
   }
 
   /** 取消一条在传的传输：宿主负责让发送进程停下来。 */
-  async function cancel(id: string): Promise<void> {
+  async function cancel(id: string, owner?: { expectedPeer: string; direction: TransferRow['direction'] }): Promise<void> {
     if (!id) return
     try {
-      await invokeHost('p2p_cancel_transfer', { id })
+      await invokeHost('p2p_cancel_transfer', { id, ...owner })
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : String(cause)
       return

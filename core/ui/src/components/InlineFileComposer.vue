@@ -82,7 +82,12 @@ class FileWidget extends WidgetType {
     span.replaceChildren(badge)
     span.dataset.status = this.status
     if (this.status === 'uploading') span.setAttribute('aria-busy', 'true')
-    span.addEventListener('mousedown', e => { e.preventDefault(); if (this.status === 'failed') emit('retry-file', this.path); else if (!this.path.startsWith('pending://')) emit('preview-file', this.path) })
+    span.addEventListener('mousedown', e => {
+      if (e.button !== 0) return // The context menu must not open or retry the file.
+      e.preventDefault()
+      if (this.status === 'failed') emit('retry-file', this.path)
+      else if (!this.path.startsWith('pending://')) emit('preview-file', this.path)
+    })
     span.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); referenceActions.menu(e, this.path) })
     return span
   }

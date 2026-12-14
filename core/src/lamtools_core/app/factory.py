@@ -212,7 +212,7 @@ def add_spa_fallback(
 ) -> None:
     """Register the SPA catch-all route — call *after* all API routes.
 
-    Every unmatched GET request returns ``index.html`` (or ``index-core.html``)
+    Every unmatched non-API GET returns ``index.html`` (or ``index-core.html``)
     so that Vue Router (history mode) can handle client-side navigation.
 
     user:“前端模块替换”+返回页面前把插件覆盖合并进 import map，注入位置
@@ -229,7 +229,9 @@ def add_spa_fallback(
     _index_html = index_path.read_text(encoding="utf-8")
 
     @app.get("/{filename:path}", include_in_schema=False, response_model=None)
-    async def _spa_fallback(filename: str) -> HTMLResponse | FileResponse:
+    async def _spa_fallback(filename: str) -> HTMLResponse | FileResponse | JSONResponse:
+        if filename == "api" or filename.startswith("api/"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404, headers=NO_STORE_HEADERS)
         # Try to serve as a static file first (non-/assets files like favicon).
         # ``filename`` is client-controlled, so containment-check it against the
         # frontend root — a raw ``resolved / filename`` join allows ``..`` /

@@ -122,6 +122,28 @@ body:has(.workspace-shell--browser-live),
   padding-left: var(--ws2-bento-root-width, 112px);
 }
 
+/* (标签从左上工具区实际边缘开始，更新图标显隐时同步收放)。 */
+.workspace-shell.workspace-shell--no-app-rail .core-root-bento-anchor {
+  left: var(--space-3);
+}
+/* (页脚与收起入口沿用相同的图标热区)。 */
+.workspace-shell--no-app-rail :is(.drawer-footer, .core-root-bento-anchor) .window-utility-controls {
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.drawer-footer .window-utility-controls [data-rail-entry="account"] { order: -1; }
+.workspace-shell.workspace-shell--no-app-rail .ws2-area__tabs--with-root {
+  padding-left: max(0px, calc(var(--workspace-root-actions-inset, 112px) + var(--space-1) - var(--ws2-tab-left-from-window, 0px)));
+}
+.workspace-shell.workspace-shell--no-app-rail:not(.left-open) .thread-header[data-session-header] {
+  padding-left: calc(var(--workspace-root-actions-inset, 112px) + var(--space-3));
+}
+.workspace-shell--no-app-rail:not(.left-open) [data-full-area-header] {
+  padding-left: max(var(--space-4), calc(var(--workspace-root-actions-inset, 0px) + var(--space-2)));
+}
+
 .ws2-area__content {
   position: absolute;
   box-sizing: border-box;

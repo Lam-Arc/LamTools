@@ -38,8 +38,13 @@ export function useCorePageBindings(context: {
   libraryRefreshTick: any
   modelCatalogView: any
   modelGroups: any
+  openDeviceConnection: () => void
+  openDeviceDesktop: (device: import('./remoteSession').PairedDevice) => void
+  requestedDeviceDesktop: import('vue').Ref<string>
+  consumeDeviceDesktop: () => void
   openFileFromSearch: any
   openLibraryProjectFile: (path: string, scope: { workRoot: string; projectId?: string }) => Promise<void>
+  openLibraryNoteAgent: (note: import('./noteAgentLaunch').NoteAgentLaunch) => Promise<void>
   openPluginsFromSearch: any
   openPluginsFromSettings: any
   openSessionFromSearch: any
@@ -65,6 +70,7 @@ export function useCorePageBindings(context: {
   setModelGroupMembers: any
   settingsRef: any
   settingsSection: any
+  settingsPairOnOpen: Readonly<{ value: boolean }>
   startPlanFromLibrary: any
   startPlanActionFromLibrary: any
   pickPlanImportFile: any
@@ -91,6 +97,7 @@ export function useCorePageBindings(context: {
     ref: (instance: unknown) => { arrangeRef.value = instance as typeof arrangeRef.value },
     'class': 'full-area-view',
     'bandActions': appRuntime.platform !== 'mobile',
+    'mobile': appRuntime.platform === 'mobile',
     'workRoot': currentWorkRoot(),
     'requestRpc': unref(requestConfigOperation),
     'onBack': unref(closeFullArea),
@@ -131,6 +138,7 @@ export function useCorePageBindings(context: {
     'artifactSignal': unref(lastWorkbenchEvent),
     'uploadFiles': unref(uploadArtifactFiles),
     'openProjectFile': openLibraryProjectFile,
+    'onNoteAgent': context.openLibraryNoteAgent,
     'refreshSignal': unref(libraryRefreshTick),
     'platform': appRuntime.platform,
     'onBack': unref(closeFullArea),
@@ -140,6 +148,7 @@ export function useCorePageBindings(context: {
     'onHeading': ($event: any) => { libraryHeading.value = $event }
   },
   settings: {
+    openDeviceDesktop: context.openDeviceDesktop,
     ref: (instance: unknown) => { settingsRef.value = instance as typeof settingsRef.value },
     'class': 'full-area-view full-area-wide',
     'models': unref(availableModels),
@@ -148,6 +157,7 @@ export function useCorePageBindings(context: {
     'catalogView': unref(modelCatalogView),
     'section': unref(settingsSection),
     'activeSection': unref(settingsSection),
+    'pairOnOpen': context.settingsPairOnOpen.value,
     'persistCatalog': unref(persistSettingsCatalog),
     'hideNav': appRuntime.platform !== 'mobile',
     'density': unref(density),
@@ -222,6 +232,11 @@ export function useCorePageBindings(context: {
     'onSectionChange': ($event: any) => { pluginsSection.value = $event },
     'onClose': unref(closeFullArea)
   },
+  'remote-desktop': {
+    openDeviceConnection: context.openDeviceConnection,
+    requestedDeviceId: unref(context.requestedDeviceDesktop),
+    consumeDeviceRequest: context.consumeDeviceDesktop
+  },
   account: {
     'class': 'full-area-view',
     // RemoteConnectionPanel 靠它区分「出码 / 扫码」；缺了手机就落回桌面分支、没有扫码键。
@@ -254,6 +269,7 @@ export function useCorePageBindings(context: {
     'projectActionError': unref(projectActionError),
     'activeSection': unref(projectSettingsSection),
     'hideNav': appRuntime.platform !== 'mobile',
+    'externalSectionNav': appRuntime.platform !== 'mobile',
     'onSectionChange': ($event: any) => { projectSettingsSection.value = $event },
     'onClose': unref(closeProjectSettings),
     'onRenameProject': unref(renameProject),

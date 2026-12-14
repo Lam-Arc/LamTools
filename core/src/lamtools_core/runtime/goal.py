@@ -13,9 +13,10 @@ from typing import Any, Literal, Protocol, runtime_checkable
 import uuid
 
 
-GoalStatus = Literal["active", "blocked", "archived"]
+GoalStatus = Literal["pending", "active", "blocked", "archived"]
 _TERMINAL_STATUSES: frozenset[GoalStatus] = frozenset({"archived"})
 _ALLOWED_TRANSITIONS: dict[GoalStatus, frozenset[GoalStatus]] = {
+    "pending": frozenset({"active", "archived"}),
     "active": frozenset({"blocked", "archived"}),
     "blocked": frozenset({"active", "archived"}),
     "archived": frozenset(),
@@ -71,6 +72,8 @@ class InMemoryGoalStore:
     async def insert(self, goal: Goal) -> Goal:
         if goal.id in self._goals:
             raise ValueError(f"Goal already exists: {goal.id}")
+        if any(row.thread_id == goal.thread_id and row.status != "archived" for row in self._goals.values()):
+            raise ValueError("A goal is already saved for this thread")
         self._goals[goal.id] = deepcopy(goal)
         return deepcopy(goal)
 
@@ -111,6 +114,7 @@ class GoalManager:
         completion_criteria: list[str] | tuple[str, ...] = (),
         metadata: dict[str, Any] | None = None,
         goal_id: str = "",
+        awaiting_admission: bool = False,
     ) -> Goal:
         clean_thread = str(thread_id or "").strip()
         clean_objective = str(objective or "").strip()
@@ -132,15 +136,48 @@ class GoalManager:
                 f"{live[0].id}. Complete, block, or cancel it first."
             )
         now = _utcnow()
+        identifier = str(goal_id or "").strip() or f"goal_{uuid.uuid4().hex}"
+        details = deepcopy(metadata or {})
+        if awaiting_admission:
+            details["initial_turn_id"] = f"{clean_thread}:goal:{identifier}"
         return await self.store.insert(Goal(
-            id=str(goal_id or "").strip() or f"goal_{uuid.uuid4().hex}",
+            id=identifier,
             thread_id=clean_thread,
             objective=clean_objective,
             completion_criteria=criteria,
-            metadata=deepcopy(metadata or {}),
+            status="pending" if awaiting_admission else "active",
+            status_reason="等待回合启动" if awaiting_admission else "",
+            metadata=details,
             created_at=now,
             updated_at=now,
         ))
+
+    async def confirm_turn_start(self, goal: Goal, turn_id: str, *, resume: bool = False) -> Goal:
+        """Promote the observed pending record only as its original turn enters execution."""
+        current = await self.store.get(goal.id)
+        if current is None or current.thread_id != goal.thread_id:
+            raise LookupError("Goal no longer belongs to the active conversation")
+        if current.status == "archived":
+            raise ValueError("Goal was cancelled before execution")
+        if goal.status == "pending":
+            if (current.status != "pending" or current.revision != goal.revision
+                    or current.metadata.get("initial_turn_id") != turn_id):
+                raise ValueError("Goal startup was already accepted or changed")
+            next_goal = replace(current, status="active", status_reason="", updated_at=_utcnow(), revision=current.revision + 1)
+            return await self.store.replace(next_goal, expected_revision=current.revision)
+        if not resume and current.metadata.get("initial_turn_id") and current.metadata.get("initial_turn_id") == turn_id:
+            raise ValueError("Goal original turn was already accepted")
+        if current.status == "blocked":
+            next_goal = replace(current, status="active", status_reason="", updated_at=_utcnow(), revision=current.revision + 1)
+            return await self.store.replace(next_goal, expected_revision=current.revision)
+        return current
+
+    async def note_start_failure(self, goal_id: str, turn_id: str, reason: str) -> None:
+        current = await self.store.get(goal_id)
+        if current is None or current.status != "pending" or current.metadata.get("initial_turn_id") != turn_id:
+            return
+        updated = replace(current, status_reason=reason[:500], updated_at=_utcnow(), revision=current.revision + 1)
+        await self.store.replace(updated, expected_revision=current.revision)
 
     async def get(self, goal_id: str) -> Goal | None:
         return await self.store.get(str(goal_id or "").strip())

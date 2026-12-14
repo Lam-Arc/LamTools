@@ -7,7 +7,7 @@ use crate::repair::{
     projection_needs_repair, prune_orphan_turns, reconcile_status, sha256_hex,
     strip_inline_image_copies,
 };
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::sync::atomic::Ordering;
 
@@ -57,7 +57,14 @@ fn hydrate_usage_in_place_conn(
     let Some(core) = state.get_mut("core").and_then(|c| c.as_object_mut()) else {
         return Ok(false);
     };
-    if core.get("resource_usage_version").and_then(|v| v.as_i64()) == Some(1) {
+    // (版本 2 才回填 context_metrics；
+    // 版本 1 的旧会话要再走一遍，才能把漏掉的上下文占用补回来。)
+    if core
+        .get("resource_usage_version")
+        .and_then(|v| v.as_i64())
+        .map(|v| v >= 2)
+        .unwrap_or(false)
+    {
         return Ok(false);
     }
     let has_turns = core
@@ -66,7 +73,7 @@ fn hydrate_usage_in_place_conn(
         .map(|m| !m.is_empty())
         .unwrap_or(false);
     if !has_turns {
-        core.insert("resource_usage_version".into(), json!(1));
+        core.insert("resource_usage_version".into(), json!(2));
         return Ok(true);
     }
 
@@ -124,7 +131,7 @@ fn hydrate_usage_in_place_conn(
                         .entry(tid.clone())
                         .or_insert_with(|| json!({ "turn_id": tid }));
                     if let Some(turn_obj) = turn_val.as_object_mut() {
-                        for key in ["usage", "usage_calls", "child_context_metrics"] {
+                        for key in ["usage", "usage_calls", "child_context_metrics", "context_metrics"] {
                             if let Some(val) = res_obj.get(key) {
                                 turn_obj.insert(key.to_string(), val.clone());
                             }
@@ -134,8 +141,36 @@ fn hydrate_usage_in_place_conn(
             }
         }
     }
+    if let Some(core_obj) = state.get("core").and_then(|c| c.as_object()) {
+        if let Some(turns) = core_obj.get("turns").and_then(|t| t.as_object()) {
+            for (tid, turn) in turns {
+                let has_context = turn
+                    .get("context_metrics")
+                    .and_then(|v| v.as_object())
+                    .map(|m| !m.is_empty())
+                    .unwrap_or(false);
+                let has_usage = turn
+                    .get("usage")
+                    .and_then(|v| v.as_object())
+                    .map(|m| !m.is_empty())
+                    .unwrap_or(false)
+                    || turn
+                        .get("usage_calls")
+                        .and_then(|v| v.as_array())
+                        .map(|a| !a.is_empty())
+                        .unwrap_or(false);
+                if !has_context && has_usage {
+                    // (stderr 进 backend.log。)
+                    eprintln!(
+                        "context metrics missing after resource usage hydration: thread={} turn={}",
+                        thread_id, tid
+                    );
+                }
+            }
+        }
+    }
     if let Some(core_obj) = state.get_mut("core").and_then(|c| c.as_object_mut()) {
-        core_obj.insert("resource_usage_version".into(), json!(1));
+        core_obj.insert("resource_usage_version".into(), json!(2));
     }
     crate::projector::sync_turns_from_core(state, None);
     Ok(true)
@@ -501,78 +536,55 @@ fn load_item_rows_bounded(
     conn: &Connection,
     thread_id: &str,
     before_seq: Option<i64>,
+    before_core_id: Option<&str>,
     item_byte_budget: i64,
-) -> Result<(Map<String, Value>, Option<i64>), DbError> {
+) -> Result<(Map<String, Value>, Option<(i64, String)>), DbError> {
     let budget = item_byte_budget.max(1);
-    let mut chosen_oldest: Option<i64> = None;
+    let mut chosen_oldest: Option<(i64, String)> = None;
     let mut total: i64 = 0;
-
-    if let Some(bs) = before_seq {
-        let mut stmt = conn.prepare_cached(
-            "SELECT seq, COALESCE(CAST(json_extract(item_json, '$._body_ref.byte_len') AS INTEGER), length(item_json), 0) \
-             FROM core_thread_snapshot_items \
-             WHERE thread_id = ?1 AND seq < ?2 ORDER BY seq DESC, item_id DESC LIMIT ?3",
-        )?;
-        let mut rows = stmt.query(params![thread_id, bs, MAX_PAGE_ITEM_ROWS])?;
+    {
+        let mut stmt = conn.prepare_cached(if before_seq.is_some() {
+            "SELECT seq, item_id, COALESCE(CAST(json_extract(item_json, '$._body_ref.byte_len') AS INTEGER), length(item_json), 0) \
+             FROM core_thread_snapshot_items WHERE thread_id = ?1 AND seq <= ?2 \
+             AND (seq < ?2 OR item_id < ?3) ORDER BY seq DESC, item_id DESC LIMIT ?4"
+        } else {
+            "SELECT seq, item_id, COALESCE(CAST(json_extract(item_json, '$._body_ref.byte_len') AS INTEGER), length(item_json), 0) \
+             FROM core_thread_snapshot_items WHERE thread_id = ?1 ORDER BY seq DESC, item_id DESC LIMIT ?2"
+        })?;
+        let mut rows = if let Some(bs) = before_seq {
+            stmt.query(params![thread_id, bs, before_core_id, MAX_PAGE_ITEM_ROWS])?
+        } else {
+            stmt.query(params![thread_id, MAX_PAGE_ITEM_ROWS])?
+        };
         while let Some(row) = rows.next()? {
-            let seq: i64 = row.get(0)?;
-            let sz: i64 = row.get(1)?;
-            chosen_oldest = Some(match chosen_oldest {
-                Some(prev) => prev.min(seq),
-                None => seq,
-            });
-            total += sz;
-            if total >= budget {
-                break;
-            }
-        }
-    } else {
-        let mut stmt = conn.prepare_cached(
-            "SELECT seq, COALESCE(CAST(json_extract(item_json, '$._body_ref.byte_len') AS INTEGER), length(item_json), 0) \
-             FROM core_thread_snapshot_items \
-             WHERE thread_id = ?1 ORDER BY seq DESC, item_id DESC LIMIT ?2",
-        )?;
-        let mut rows = stmt.query(params![thread_id, MAX_PAGE_ITEM_ROWS])?;
-        while let Some(row) = rows.next()? {
-            let seq: i64 = row.get(0)?;
-            let sz: i64 = row.get(1)?;
-            chosen_oldest = Some(match chosen_oldest {
-                Some(prev) => prev.min(seq),
-                None => seq,
-            });
-            total += sz;
+            chosen_oldest = Some((row.get(0)?, row.get(1)?));
+            total += row.get::<_, i64>(2)?;
             if total >= budget {
                 break;
             }
         }
     }
 
-    let Some(oldest) = chosen_oldest else {
+    let Some((oldest_seq, oldest_id)) = chosen_oldest.as_ref() else {
         return Ok((Map::new(), None));
     };
-
-    let mut items = if let Some(bs) = before_seq {
-        let mut stmt = conn.prepare_cached(
-            "SELECT item_id, seq, item_json FROM core_thread_snapshot_items \
-             WHERE thread_id = ?1 AND seq >= ?2 AND seq < ?3 ORDER BY seq ASC, item_id ASC",
-        )?;
-        let rows = stmt.query(params![thread_id, oldest, bs])?;
-        collect_item_rows(rows)?
+    let mut stmt = conn.prepare_cached(if before_seq.is_some() {
+        "SELECT item_id, seq, item_json FROM core_thread_snapshot_items \
+         WHERE thread_id = ?1 AND seq >= ?2 AND (seq > ?2 OR item_id >= ?3) \
+         AND seq <= ?4 AND (seq < ?4 OR item_id < ?5) ORDER BY seq ASC, item_id ASC"
     } else {
-        let mut stmt = conn.prepare_cached(
-            "SELECT item_id, seq, item_json FROM core_thread_snapshot_items \
-             WHERE thread_id = ?1 AND seq >= ?2 ORDER BY seq ASC, item_id ASC",
-        )?;
-        let rows = stmt.query(params![thread_id, oldest])?;
-        collect_item_rows(rows)?
+        "SELECT item_id, seq, item_json FROM core_thread_snapshot_items \
+         WHERE thread_id = ?1 AND seq >= ?2 AND (seq > ?2 OR item_id >= ?3) \
+         ORDER BY seq ASC, item_id ASC"
+    })?;
+    let rows = if let Some(bs) = before_seq {
+        stmt.query(params![thread_id, oldest_seq, oldest_id, bs, before_core_id])?
+    } else {
+        stmt.query(params![thread_id, oldest_seq, oldest_id])?
     };
-    let min_loaded_seq = items
-        .values()
-        .filter_map(|v| v.get("seq").and_then(|s| s.as_i64()))
-        .min();
+    let mut items = collect_item_rows(rows)?;
     hydrate_body_refs_conn(conn, thread_id, &mut items)?;
-
-    Ok((items, min_loaded_seq))
+    Ok((items, chosen_oldest))
 }
 
 fn finish_assembled(
@@ -862,35 +874,32 @@ pub fn load_snapshot_page(
             }));
         };
         let mut resolved_before_seq = before_seq.filter(|&s| s > 0);
-        if resolved_before_seq.is_none() {
-            if let Some(bid) = before_item_id.filter(|s| !s.is_empty()) {
-                resolved_before_seq = item_seq(conn, thread_id, bid)?;
+        let mut before_core_id = None;
+        if let Some(bid) = before_item_id.filter(|s| !s.is_empty()) {
+            if let Some(item) = meta.state.get("items").and_then(|items| items.get(bid)) {
+                let seq = item.get("seq").and_then(|v| v.as_i64()).filter(|seq| *seq != 0)
+                    .or_else(|| item.get("last_seq").and_then(|v| v.as_i64()))
+                    .or_else(|| meta.state.get("item_order").and_then(|v| v.as_array())
+                        .and_then(|order| order.iter().position(|id| id.as_str() == Some(bid)))
+                        .map(|i| (i + 1) as i64));
+                resolved_before_seq = seq.or(resolved_before_seq);
+            } else if let Some(seq) = item_seq(conn, thread_id, bid)? {
+                resolved_before_seq = Some(seq);
+                before_core_id = Some(bid);
             }
         }
-        let (loaded_items, min_loaded_seq) =
-            load_item_rows_bounded(conn, thread_id, resolved_before_seq, item_byte_budget)?;
-
-        let has_older = match min_loaded_seq {
-            None => false,
-            Some(oldest) => {
-                if let Some(bs) = resolved_before_seq {
-                    conn.query_row(
-                        "SELECT 1 FROM core_thread_snapshot_items \
-                         WHERE thread_id = ?1 AND seq < ?2 AND seq < ?3 LIMIT 1",
-                        params![thread_id, oldest, bs],
-                        |r| r.get::<_, i64>(0),
-                    )
-                    .is_ok()
-                } else {
-                    conn.query_row(
-                        "SELECT 1 FROM core_thread_snapshot_items \
-                         WHERE thread_id = ?1 AND seq < ?2 LIMIT 1",
-                        params![thread_id, oldest],
-                        |r| r.get::<_, i64>(0),
-                    )
-                    .is_ok()
-                }
-            }
+        let (loaded_items, oldest) = load_item_rows_bounded(
+            conn, thread_id, resolved_before_seq, before_core_id, item_byte_budget,
+        )?;
+        let has_older = if let Some((seq, item_id)) = &oldest {
+            conn.query_row(
+                "SELECT 1 FROM core_thread_snapshot_items WHERE thread_id = ?1 \
+                 AND seq <= ?2 AND (seq < ?2 OR item_id < ?3) LIMIT 1",
+                params![thread_id, seq, item_id],
+                |r| r.get::<_, i64>(0),
+            ).optional()?.is_some()
+        } else {
+            false
         };
 
         let total_items: i64 = conn
@@ -926,6 +935,12 @@ pub fn load_snapshot_page(
                     .or_insert_with(|| json!([]));
                 core_obj.insert("items".into(), Value::Object(loaded_items));
                 core_obj.insert("_page_has_older_items".into(), json!(has_older));
+                if has_older {
+                    core_obj.insert("_page_loaded_floor".into(), json!(oldest));
+                }
+                if let Some(id) = before_core_id {
+                    core_obj.insert("_page_before_core_id".into(), json!(id));
+                }
                 core_obj.insert("_page_total_items".into(), json!(total_items));
             }
         }

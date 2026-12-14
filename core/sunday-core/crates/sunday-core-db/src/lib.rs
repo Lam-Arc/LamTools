@@ -251,7 +251,9 @@ fn dispatch(engine: &DbEngine, op: &str, req: &Value) -> Result<Value, DbError> 
                 .get("terminal_only")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-            runtime::events_find_turn_event(engine, tid, turn_id, terminal_only)
+            let run_id = req.get("run_id").and_then(|v| v.as_str());
+            let method = req.get("method").and_then(|v| v.as_str());
+            runtime::events_find_turn_event(engine, tid, turn_id, terminal_only, run_id, method)
         }
         "events_find_client_event" => {
             let tid = req
@@ -330,6 +332,17 @@ fn dispatch(engine: &DbEngine, op: &str, req: &Value) -> Result<Value, DbError> 
 }
 
 /// Open a `DbEngine` for `db_path` (UTF-8) and return a positive handle, or 0 on error.
+/// Bump when the native call contract or a required RPC behavior changes.
+#[no_mangle]
+pub extern "C" fn sunday_core_db_ffi_version() -> u32 {
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn sunday_core_db_source_fingerprint() -> u64 {
+    env!("SUNDAY_CORE_DB_SOURCE_ID").parse().expect("valid source fingerprint")
+}
+
 #[no_mangle]
 pub extern "C" fn sunday_core_db_open(db_path: *const c_char) -> u64 {
     if db_path.is_null() {

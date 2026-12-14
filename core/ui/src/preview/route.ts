@@ -110,6 +110,13 @@ const LOCAL_RENDERERS: Record<string, PreviewLocalRenderer> = {
   pptx: 'pptx',
 }
 
+const LEGACY_OFFICE_EXTENSIONS = new Set(['doc', 'docm', 'rtf', 'odt', 'xls', 'ods', 'ppt', 'pptm', 'odp'])
+
+export function isOfficePath(path: string): boolean {
+  const extension = fileExtension(path)
+  return Object.hasOwn(LOCAL_RENDERERS, extension) || LEGACY_OFFICE_EXTENSIONS.has(extension)
+}
+
 /**
  * 浏览器原生看不了、现在也没有本地渲染器的类型：说明原因，别假装能看。
  *

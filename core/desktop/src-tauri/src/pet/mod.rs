@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl};
 
 pub const OVERLAY_LABEL: &str = "pet-overlay";
 /// Ping 独立覆盖层窗口：环/标记/标注/会话选择器，与桌宠覆盖层解耦。
@@ -347,7 +347,7 @@ fn open_overlay_window(app: &AppHandle) -> Result<OverlayBounds, String> {
             std::thread::sleep(Duration::from_millis(350 * attempt as u64));
             eprintln!("[pet] retrying overlay window build (attempt {})", attempt + 1);
         }
-        let mut builder = WebviewWindowBuilder::new(app, OVERLAY_LABEL, overlay_url())
+        let mut builder = crate::shell_window(app, OVERLAY_LABEL, overlay_url())
             .title("Sunday Pet")
             .decorations(false)
             .resizable(false)
@@ -454,7 +454,7 @@ pub fn ensure_ping_overlay(app: &AppHandle) -> Result<OverlayBounds, String> {
         let _ = window.destroy();
         std::thread::sleep(Duration::from_millis(120));
     }
-    let builder = WebviewWindowBuilder::new(app, PING_OVERLAY_LABEL, WebviewUrl::App("ping.html".into()))
+    let builder = crate::shell_window(app, PING_OVERLAY_LABEL, WebviewUrl::App("ping.html".into()))
         .title("Sunday Ping")
         .decorations(false)
         .resizable(false)
@@ -1655,7 +1655,7 @@ pub async fn pet_ping_capture_open(
                 .map_err(|_| "capture region lock failed".to_string())? = preset;
         }
 
-        let builder = WebviewWindowBuilder::new(
+        let builder = crate::shell_window(
             &app,
             PING_CAPTURE_LABEL,
             WebviewUrl::App("capture.html".into()),

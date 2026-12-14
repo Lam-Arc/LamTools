@@ -4,7 +4,7 @@
       <!-- user:“现在不再需要登录/账号了……改为 Sunday / Sunday M 远程连接功能”+
            (这一页只做一件事：让手机连上电脑，或者让电脑接受手机。标题与返回键
            由整版页面顶部条统一提供，页面内不再重复一份)。 -->
-      <RemoteConnectionPanel :platform="props.appRuntime?.platform" :services="props.remoteServices" />
+      <RemoteConnectionPanel :platform="props.appRuntime?.platform" :services="props.remoteServices" :hide-title="props.bandActions" :pair-on-open="props.pairOnOpen" />
     </main>
   </div>
 </template>
@@ -17,6 +17,9 @@ import { settingsThemeVars } from '@/helpers/settingsTheme.ts'
 import type { RemoteConnectionServices } from '@/components/remoteConnectionServices.ts'
 
 const props = defineProps<{
+  /** (整版标题由桌面页头提供，独立预览仍显示标题)。 */
+  bandActions?: boolean
+  pairOnOpen?: boolean
   theme?: ThemeData | null
   /** 只用来决定面板是「出码」还是「扫码」。 */
   appRuntime?: { platform?: 'desktop' | 'mobile' | 'web' }

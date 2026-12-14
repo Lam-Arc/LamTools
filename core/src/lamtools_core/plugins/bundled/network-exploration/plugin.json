@@ -15,9 +15,9 @@
     "pages": [
       {
         "id": "network",
-        "entry": "./ui/page.mjs",
+        "entry": "./ui/index.html",
         "title": "EasyNet",
-        "navigation": true,
+        "navigation": false,
         "order": 40
       }
     ],

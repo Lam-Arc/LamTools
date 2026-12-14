@@ -425,20 +425,32 @@
     transparent 100%
   );
 }
-.conversation:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--blue) 75%, transparent);
+/* 会话选中是独立的静态胶囊。项目组、最近列表共享轮廓，焦点另画。 */
+.conversation.active {
+  isolation: isolate;
+  color: var(--sidebar-text-primary);
+}
+.conversation.active:has(> button.conversation-select:enabled:not([inert], [aria-disabled="true"])):not([inert], [inert] *, [aria-disabled="true"]) {
+  /* 纵向列表用浅色层标出当前行，不反转主题前景和底色。 */
+  &::before {
+    /* 只缩绘制层；保留行、按钮和键盘焦点的实际几何。 */
+    inset: var(--session-plate-inset, 3px) calc(-1 * var(--space-2) - 3px);
+    border-radius: calc(var(--sidebar-row-height) / 2);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+.conversation.active:has(.conversation-main > span) { --session-plate-inset: 1px; }
+.conversation.active .conversation-main > span { position: relative; bottom: 2px; color: color-mix(in srgb, currentColor 78%, transparent); }
+.conversation-select:focus-visible {
+  outline: 2px solid currentColor;
   outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
-.conversation.active::before {
-  background: linear-gradient(
-    90deg,
-    transparent 0,
-    var(--sidebar-selected-fill) var(--sidebar-hover-fade-left),
-    var(--sidebar-selected-fill) calc(100% - var(--sidebar-hover-fade-right)),
-    transparent 100%
-  );
+@media (forced-colors: active) {
+  .conversation.active::before { outline: 2px solid Highlight; outline-offset: -2px; }
 }
-.conversation.active { color: var(--sidebar-text-primary); }
 .conversation-main {
   flex: 1 1 auto;
   width: 0;
@@ -559,66 +571,18 @@
   transition: opacity .12s ease;
 }
 
-/* Session status indicators — 点色以 backdrop area 文字为底，靠动画/混合区分状态 */
+/* (图标共用原位置，悬停菜单和读屏状态仍由会话行管理)。 */
 .conversation .status {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-backdrop-text) 54%, transparent);
-  box-shadow: none;
-  justify-self: end;
-}
-/* 运行中：spinner 转圈——复用发送后等待回复的绿色圆环（stream-spinner）配方 */
-.conversation .status.running {
-  width: 9px; height: 9px;
-  border: 2px solid color-mix(in srgb, var(--theme-backdrop-text) 14%, transparent);
-  border-top-color: var(--green);
-  background: transparent;
-  border-radius: 50%;
-  box-shadow: none;
-}
-.conversation .status.completed {
-  background: var(--theme-backdrop-text);
-  box-shadow: none;
-}
-.conversation .status.failed {
-  background: color-mix(in srgb, var(--theme-backdrop-text) 30%, var(--red) 70%);
-  box-shadow: none;
-}
-.conversation .status.waiting,
-.conversation .status.sub_agents {
-  background: color-mix(in srgb, var(--theme-backdrop-text) 30%, var(--orange) 70%);
-  box-shadow: none;
-  /* 等待 = 呼吸（区别于 running 的转圈）。sub_agents（主代理已结束、子代理仍在
-     运行）共用等待配方：它比运行中安静，且必须读作"主代理停了"。 */
-  animation: status-breathe 1.6s ease-in-out infinite;
-}
-/* 已暂停：暂停图标。不再是色点——它是"停在这里等你"的图形语言，与
-   运行的转圈、等待的呼吸都不重复。 */
-.conversation .status.paused {
-  width: 13px;
-  height: 13px;
-  background: transparent;
-  color: color-mix(in srgb, var(--theme-backdrop-text) 78%, transparent);
+  width: 16px;
+  height: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  animation: none;
+  justify-self: end;
+  color: var(--theme-backdrop-text);
+  --sunday-state-ink: var(--theme-backdrop-text);
 }
-.conversation .status.idle {
-  background: color-mix(in srgb, var(--theme-backdrop-text) 54%, transparent);
-}
-@keyframes status-breathe {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: .62;
-    transform: scale(.86);
-  }
-}
-
+.conversation .status.failed { color: var(--red); }
 
 /* Sidebar empty state */
 .sidebar-empty {
@@ -626,21 +590,6 @@
   text-align: center;
   color: var(--sidebar-text-muted);
   font-size: var(--sidebar-text-size);
-}
-.sidebar-empty-projects p {
-  margin: 0 0 var(--space-2);
-}
-.sidebar-empty-backdrop {
-  width: 100%;
-  color: color-mix(in srgb, var(--theme-backdrop-text) 7%, transparent);
-  font-size: 280px;
-  font-weight: 800;
-  letter-spacing: calc(-0.035em + 2px);
-  line-height: .96;
-  text-align: right;
-  transform: translateX(calc(var(--space-4) + 72px));
-  user-select: none;
-  writing-mode: vertical-rl;
 }
 .sidebar-search-empty p {
   margin: 0 0 var(--space-2);
@@ -807,37 +756,6 @@
   padding: 0 var(--space-2);
   margin-bottom: var(--space-1);
 }
-
-/* user:“当前选中的会话与右侧内容区形成连续轮廓：选中项背景与内容区一致/连续”+
-   (选中行改成一块实底，颜色和连接处同源：深浅主题都由 --theme-main-text 与 --theme-main-background 混出，
-    不用 rgba 白，也不写死 hex。右缘一直铺到会话栏内边，再由壳上的连接处铺到聊天卡，
-    两者同色，所以看起来是一块面而不是两个并排的卡片)。 */
-.conversation.is-fused {
-  color: var(--sidebar-text-primary);
-}
-.conversation.is-fused::before {
-  right: calc(var(--space-2) * -1 - var(--session-fusion-row-bleed, 0px));
-  border-radius: var(--sidebar-row-radius) 0 0 var(--sidebar-row-radius);
-  background: var(--session-fusion-fill);
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-
-/* user:“选中态用背景 + 少量强调（例如左侧 2px 指示条），不靠强色块”+
-   (强调只留一条短竖条：宽度、颜色都是令牌，换成 0 就是关掉)。 */
-.conversation.is-fused::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 0;
-  width: var(--session-fusion-indicator-width);
-  height: calc(100% - var(--space-2) * 2);
-  transform: translateY(-50%);
-  border-radius: var(--radius-sm);
-  background: var(--session-fusion-indicator);
-  pointer-events: none;
-}
-
 
 /* user:“底部「最近 / 新会话 MyProject」那一行的高亮块没有顶到侧栏右缘，比上面那个窄一截”+
    (项目会话挂在 .project-block > .conversation-list 里，「最近」直接挂在 .conversation-items 里；

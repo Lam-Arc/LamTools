@@ -906,6 +906,7 @@ class CoreArtifact(CoreDbBase):
     __table_args__ = (
         UniqueConstraint("project_id", "normalized_path", name="uq_core_artifact_project_path"),
         Index("idx_core_artifacts_project_created", "project_id", "created_at"),
+        Index("idx_core_artifacts_turn_receipts", "project_id", "thread_id", "turn_id", "deleted", "created_at", "id"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -1137,7 +1138,7 @@ class SqlAlchemyRuntimeStateStore:
     async def patch(
         self,
         session_id: str,
-        mutate: Callable[[RuntimeState], None],
+        mutate: Callable[[RuntimeState], None | bool],
     ) -> RuntimeState | None:
         """Load-mutate-save one state row inside the write transaction.
 
@@ -1160,7 +1161,8 @@ class SqlAlchemyRuntimeStateStore:
                     row.get("runtime_state_json"),
                     row.get("pending_approval_json"),
                 )
-                mutate(state)
+                if mutate(state) is False:
+                    return None
                 refresh_owner(state.metadata)
                 state_payload, pending_payload = _runtime_state_payloads(state)
                 now = datetime.now()
@@ -1194,7 +1196,8 @@ class SqlAlchemyRuntimeStateStore:
                 if row is None:
                     return None
                 state = _state_from_row(row)
-                mutate(state)
+                if mutate(state) is False:
+                    return None
                 refresh_owner(state.metadata)
                 state_payload, pending_payload = _runtime_state_payloads(state)
                 next_revision = int(row.revision or 0) + 1
@@ -1512,6 +1515,27 @@ class SqlAlchemyRuntimeStateStore:
             )
 
 
+    async def save_approval_checkpoint(
+        self, state: RuntimeState, messages: list[dict[str, Any]],
+    ) -> None:
+        """Commit only to the observed approval session, with its result."""
+        change_id = await self._save(
+            state, history=None, append_messages=messages, require_current_revision=True,
+        )
+        await self._publish_sync_change(change_id)
+
+    async def save_terminal_checkpoint(
+        self, state: RuntimeState, messages: list[dict[str, Any]], *,
+        expected_run_id: str, expected_turn_id: str, expected_history_seq: int | None,
+    ) -> None:
+        """Commit a detached terminal run and its suffix against the same stored owner."""
+        change_id = await self._save(
+            state, history=None, append_messages=messages, require_current_revision=True,
+            expected_execution=(expected_run_id, expected_turn_id),
+            expected_history_seq=expected_history_seq,
+        )
+        await self._publish_sync_change(change_id)
+
     async def save_compaction(self, state: RuntimeState, messages: list[dict[str, Any]]) -> None:
         """Commit a context view and its new baseline in one transaction."""
         change_id = await self._save(state, history=None, append_messages=messages)
@@ -1732,26 +1756,16 @@ class SqlAlchemyRuntimeStateStore:
         整个读改写复用 store.patch 的事务与 revision 条件更新，没有为落后写入开口子；
         别的进程还活着时一律不动它)。
         """
-        from lamtools_core.runtime_owner import (
-            LIVE_RUN_STATES,
-            is_own_token,
-            owner_is_live,
-            read_owner,
-        )
+        from lamtools_core.runtime_owner import LIVE_RUN_STATES, owner_is_live, read_owner
 
         rust_db = self._active_rust_db()
         if rust_db is not None:
             raw_rows = await rust_db.call("runtime_list_live_status_rows")
-            candidates: list[str] = []
-            for row in raw_rows:
-                payload = row.get("runtime_state_json") if isinstance(row.get("runtime_state_json"), dict) else {}
-                metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
-                if _has_pending_decision(payload, row.get("pending_approval_json")):
-                    continue
-                owner = read_owner(metadata)
-                if owner and not is_own_token(owner) and owner_is_live(owner):
-                    continue
-                candidates.append(str(row.get("thread_id") or ""))
+            candidates = [
+                (str(row.get("thread_id") or ""), row.get("revision"),
+                 row.get("runtime_state_json"), row.get("pending_approval_json"))
+                for row in raw_rows
+            ]
         else:
             async with self.session_factory() as db:
                 rows = (
@@ -1763,39 +1777,54 @@ class SqlAlchemyRuntimeStateStore:
                         )
                     )
                 ).scalars().all()
-
-            candidates = []
-            for row in rows:
-                payload = row.runtime_state_json if isinstance(row.runtime_state_json, dict) else {}
-                metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
-                # user:“人工审批”+(停在用户决定上的会话不算失效占用：审批是持久的，重启之后
-                # 用户还要能回答它。回收它会连审批一起清掉，等于把用户正要点的卡片吞了)。
-                if _has_pending_decision(payload, row.pending_approval_json):
-                    continue
-                owner = read_owner(metadata)
-                # 另一个进程还活着并且正握着这个会话：绝不回收。
-                if owner and not is_own_token(owner) and owner_is_live(owner):
-                    continue
-                candidates.append(row.thread_id)
+            candidates = [
+                (row.thread_id, row.revision, row.runtime_state_json, row.pending_approval_json)
+                for row in rows
+            ]
 
         released = 0
-        for thread_id in candidates:
-            def _release(state: Any) -> None:
+        for thread_id, revision, payload, pending in candidates:
+            if not thread_id or not isinstance(payload, dict) or _has_pending_decision(payload, pending):
+                continue
+            metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+            owner = read_owner(metadata)
+            status = str(payload.get("status") or "")
+            run_id = str(payload.get("run_id") or "")
+            turn_id = str(metadata.get("turn_id") or "")
+            if status not in LIVE_RUN_STATES or owner_is_live(owner):
+                continue
+            if revision is None and not run_id:
+                # An older Rust host may omit the revision; a missing run
+                # identity then provides no evidence for a destructive repair.
+                continue
+
+            def _release(state: RuntimeState) -> bool:
+                if revision is not None and getattr(state, "_runtime_store_revision", None) != int(revision):
+                    return False
+                current = state.metadata
+                if (
+                    str(state.run_id or "") != run_id or str(state.status or "") != status
+                    or str(current.get("turn_id") or "") != turn_id
+                    or read_owner(current) != owner
+                    or _has_pending_decision({"metadata": current}, None)
+                    or owner_is_live(read_owner(current))
+                ):
+                    return False
                 state.status = "cancelled"
                 state.loop_state = "failed"
-                if isinstance(state.metadata, dict):
-                    state.metadata["cancellation_reason"] = reason
-                    state.metadata.pop("pending_approval", None)
-                    state.metadata.pop("pending_waiting_request", None)
+                current["cancellation_reason"] = reason
+                return True
 
             try:
-                await self.patch(thread_id, _release)
-            except BaseException:
+                result = await self.patch(thread_id, _release)
+            except RuntimeStateConflictError:
+                continue  # A new writer won against the observed revision.
+            except Exception:
                 _logger.exception(
                     "[runtime-state] failed to release orphaned session=%s", thread_id
                 )
                 continue
-            released += 1
+            released += result is not None
         if released:
             _logger.warning(
                 "[runtime-state] released %d orphaned run(s) reason=%s", released, reason
@@ -1805,6 +1834,9 @@ class SqlAlchemyRuntimeStateStore:
     async def _save(
         self, state: RuntimeState, *, history: list[dict[str, Any]] | None,
         append_messages: list[dict[str, Any]] | None = None,
+        require_current_revision: bool = False,
+        expected_execution: tuple[str, str] | None = None,
+        expected_history_seq: int | None = None,
     ) -> str | None:
         # Claim this run as the session's owner (and refresh the heartbeat) so a
         # concurrent process can tell a live writer from a crashed one.
@@ -1813,7 +1845,10 @@ class SqlAlchemyRuntimeStateStore:
         state_payload, pending_payload = _runtime_state_payloads(state)
         expected_revision = getattr(state, "_runtime_store_revision", None)
         now = datetime.now()
-        rust_db = self._active_rust_db()
+        # The legacy Rust runtime_save deliberately adopts stale terminal rows.
+        # Use the same SQLite transaction path for strict checkpoints until
+        # an independently versioned Rust ABI can enforce the same invariant.
+        rust_db = None if require_current_revision else self._active_rust_db()
         if rust_db is not None:
             now_str = now.strftime("%Y-%m-%d %H:%M:%S.%f")
             change_uuid = f"sync_{uuid.uuid4().hex}"
@@ -1894,9 +1929,25 @@ class SqlAlchemyRuntimeStateStore:
             )
 
         async def write(db):
+            row = await db.get(CoreRuntimeSession, state.session_id)
+            if require_current_revision and (
+                row is None or expected_revision is None
+                or int(row.revision or 0) != int(expected_revision)
+            ):
+                raise RuntimeStateConflictError(f"Session revision conflict for {state.session_id}")
+            if expected_execution is not None:
+                before = row.runtime_state_json or {}
+                actual = (str(before.get("run_id") or ""), str((before.get("metadata") or {}).get("turn_id") or ""))
+                if actual != expected_execution:
+                    raise RuntimeStateConflictError(f"Terminal run identity changed for {state.session_id}")
+            if expected_history_seq is not None:
+                current_seq = (await db.execute(select(func.coalesce(func.max(CoreHistoryEntry.seq), 0)).where(
+                    CoreHistoryEntry.thread_id == state.session_id,
+                ))).scalar_one()
+                if int(current_seq) != expected_history_seq:
+                    raise RuntimeStateConflictError(f"Terminal history anchor changed for {state.session_id}")
             if append_messages:
                 await self._append_history_rows(db, state.session_id, append_messages)
-            row = await db.get(CoreRuntimeSession, state.session_id)
             if row is None:
                 if expected_revision not in {None, 0}:
                     # The row disappeared under us (session deleted or rolled
@@ -2066,6 +2117,11 @@ class SqlAlchemyGoalStore:
         async def write(db):
             if await db.get(CoreGoal, goal.id) is not None:
                 raise ValueError(f"Goal already exists: {goal.id}")
+            existing = await db.scalar(select(CoreGoal.id).where(
+                CoreGoal.thread_id == goal.thread_id, CoreGoal.status != "archived",
+            ).limit(1))
+            if existing is not None:
+                raise ValueError("A goal is already saved for this thread")
             db.add(_goal_row(goal))
             await db.flush()
             return goal
@@ -3019,6 +3075,10 @@ async def open_core_app_db(
                 # 版本号已经是当前值、但库来自旧代码或旧备份时，缺的列照样要补上。
                 async with _database_startup_phase("late-column checks and repairs"):
                     await _ensure_late_columns(connection)
+                    await connection.run_sync(lambda conn: next(
+                        index for index in CoreArtifact.__table__.indexes
+                        if index.name == "idx_core_artifacts_turn_receipts"
+                    ).create(conn, checkfirst=True))
                 # create_all does not add indexes to an already existing table.
                 async with _database_startup_phase("client message lookup index"):
                     await connection.run_sync(lambda conn: next(

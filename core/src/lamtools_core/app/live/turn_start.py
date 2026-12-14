@@ -9,6 +9,7 @@ import uuid
 from typing import Any
 from ..event_store import AppEventInput
 from ..live_protocol import INVALID_REQUEST, rpc_error, rpc_result
+from ..persistence_host import RevisionConflictError
 from ..queue_state import latest_active_turn_id
 from ..runtime_permissions import overlay_runtime_permissions
 from ..steering import GUIDANCE_HANDOFF_IDS
@@ -61,7 +62,7 @@ async def handle_turn_resume_operation(
     from .interactions import _close_open_interactions
     from .params import _expected_revision, _thread_id_from_params
     from .runtime_tasks import _mirror_turn_started, _start_runtime_task
-    from .turn_options import _resolve_imagegen_config, _resolve_turn_approval_policy
+    from .turn_options import _resolve_turn_approval_policy
     from .turn_pause import _resume_session_members
     thread_id = _thread_id_from_params(params)
     requested = str(params.get("turn_id") or params.get("turnId") or "")
@@ -83,7 +84,6 @@ async def handle_turn_resume_operation(
         await asyncio.gather(*(asyncio.shield(task) for task in pending), return_exceptions=True)
     client_id = str(params.get("client_message_id") or params.get("clientMessageId") or uuid.uuid4().hex)
     resolved = await _resolve_turn_approval_policy(context=context, params={"thread_id": thread_id})
-    imagegen_config = await _resolve_imagegen_config(context=context)
     # The text typed while the turn was paused. It rides the same turn as a
     # supplementary user input, which is the whole point of sending instead of
     # pressing Continue: one action, and the model sees both.
@@ -182,7 +182,7 @@ async def handle_turn_resume_operation(
                 state.metadata.get("goal_id", "") if state is not None
                 and str(state.metadata.get("turn_id") or state.run_id) == turn_id else ""
             ),
-            "origin": "turn_resume", "imagegen_config": imagegen_config, "work_root": latest.get("work_root") or resolved.get("work_root") or "",
+            "origin": "turn_resume", "work_root": latest.get("work_root") or resolved.get("work_root") or "",
         }
         return event, runtime_start
 
@@ -278,8 +278,7 @@ async def handle_turn_start_operation(
     from .runtime_tasks import _auto_title_session, _fail_runtime_start, _mirror_turn_started, _start_runtime_task
     from .terminal_state import _paused_turn_id
     from .turn_options import (
-        _fix_session_active_mode,
-        _resolve_imagegen_config,
+        _select_turn_active_mode,
         _resolve_turn_approval_policy,
         _runtime_snapshot_with_turn_options,
     )
@@ -296,10 +295,24 @@ async def handle_turn_start_operation(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="thread_id and input are required")
         )
     # user:“手动终止后才能继续”+(失败收尾遇到暂时性数据库故障时，下次发送先补写终态，无需手动终止)。
-    for (pending_thread, pending_turn), failure_message in list(context.host.pending_terminal_failures.items()):
-        if pending_thread == thread_id and not context.host.runtime_task_registry.active_run_id(thread_id):
-            await _fail_runtime_start(context=context, thread_id=thread_id,
-                                      turn_id=pending_turn, message=failure_message)
+    from .terminal_repair_ledger import TerminalRepairDeferred, TerminalRepairObsolete
+
+    repairs = context.host.pending_terminal_failures
+    if not context.host.runtime_task_registry.active_run_id(thread_id):
+        ledger = context.host.terminal_repair_ledger
+        durable = await asyncio.to_thread(ledger.for_thread, thread_id) if ledger is not None else {}
+        pending = {**durable, **{key: value for key, value in repairs.items() if key[0] == thread_id}}
+        for key, failure_message in pending.items():
+            _, pending_turn, pending_attempt = key
+            if context.host.runtime_task_registry.active_run_id(thread_id):
+                break
+            try:
+                await _fail_runtime_start(
+                    context=context, thread_id=thread_id, turn_id=pending_turn,
+                    run_id=pending_attempt, message=failure_message, repair_only=True,
+                )
+            except (TerminalRepairDeferred, TerminalRepairObsolete):
+                continue
     try:
         expected_revision = _expected_revision(params)
     except ValueError as exc:
@@ -320,7 +333,23 @@ async def handle_turn_start_operation(
     # Running toolboxes refresh these fields from the session before each tool
     # boundary, while the remaining runtime options stay turn-scoped.
     # user:“全修”+(历史替换校验前只读旧会话配置，缺省值初始化不能改变需要校验的版本)。
-    edit_options = {"persist_defaults": False} if replaced_turn_id else {}
+    async def replay_acceptance(accepted):
+        result: dict[str, Any] = {"events": [accepted.to_dict()]}
+        if _include_snapshot_param(params):
+            refreshed = await _load_snapshot_outside_write_lock(context, thread_id)
+            if refreshed is not None:
+                result["snapshot"] = refreshed
+        return CoreLiveOperationOutcome(response=rpc_result(request_id, result), notify_events=[accepted])
+
+    async with context.session_factory() as read_db:
+        known = await context.persistence.find_client_event(
+            read_db, thread_id=thread_id, client_message_id=client_message_id, methods=TURN_ACCEPTED_METHODS,
+        )
+        accepted_mode = None if known is not None else await context.persistence.first_accepted_mode(read_db, thread_id)
+    if known is not None:
+        return await replay_acceptance(known)
+
+    edit_options = {"persist_defaults": False}
     try:
         resolved = await _resolve_turn_approval_policy(
             context=context, params={**params, "thread_id": thread_id}, **edit_options,
@@ -334,16 +363,12 @@ async def handle_turn_start_operation(
     from ..composer_state import inherit_composer_params
 
     _t_resolved = time_module.perf_counter()
+    raw_requested_mode = params.get("active_mode", params.get("activeMode"))
     params = inherit_composer_params(params, resolved.get("session_metadata") or {})
-    # user:“发送第一条消息时，定下该会话模式；新建会话时选择好，就不可变动了”
-    # +(模式只在会话第一次发消息时写一次；已定过的会话忽略本轮请求值，回合、
-    # 验收事件与运行时快照都用会话里存的那个模式。)
-    params, fixed_active_mode = await _fix_session_active_mode(
-        context=context,
-        thread_id=thread_id,
-        params=params,
-        session_metadata=resolved.get("session_metadata") or {},
-        **edit_options,
+    if accepted_mode is None and not turn_origin and raw_requested_mode is None:
+        params.pop('active_mode', None)  # old abandoned draft modes must not become the default
+    params, fixed_active_mode = _select_turn_active_mode(
+        params=params, session_metadata=resolved.get("session_metadata") or {}, accepted_mode=accepted_mode,
     )
     if fixed_active_mode is not None:
         resolved["active_mode"] = fixed_active_mode
@@ -427,6 +452,19 @@ async def handle_turn_start_operation(
                     },
                 )
             )
+        revision_before_mode = await context.persistence.current_revision(db, thread_id) if use_atomic_append else None
+        current_mode = await context.persistence.first_accepted_mode(db, thread_id)
+        if current_mode != accepted_mode and fixed_active_mode is not None:
+            _, current_choice = _select_turn_active_mode(
+                params=params, session_metadata=resolved.get("session_metadata") or {}, accepted_mode=current_mode,
+            )
+            if current_choice != fixed_active_mode:
+                return CoreLiveOperationOutcome(response=rpc_error(
+                    request_id, code=INVALID_REQUEST, message="会话模式已由先接收的消息确定，请重发此消息",
+                    data={"code": "SESSION_MODE_CHANGED"},
+                ))
+        pin_mode = fixed_active_mode if not turn_origin and current_mode is None else None
+        mode_revision = revision_before_mode if pin_mode is not None else None
         prior_item_order = snapshot.get("item_order") if isinstance(snapshot, dict) else None
         is_first_message = not prior_item_order
         if not context.host.runtime_task_registry.accept_run(thread_id, turn_id, turn_id=turn_id):
@@ -482,6 +520,7 @@ async def handle_turn_start_operation(
                 turn_payload_extra={
                     **materialized.turn_payload_extra,
                     "runtime_snapshot": turn_runtime_snapshot,
+                    **({"session_active_mode": pin_mode} if pin_mode is not None else {}),
                     **({"origin": turn_origin} if turn_origin else {}),
                     **({"replaces_turn_id": replaced_turn_id, "rollback_event_id": rollback_events[0].event_id}
                        if rollback_events else {}),
@@ -503,6 +542,8 @@ async def handle_turn_start_operation(
                 envelopes = await context.persistence.append_batch_atomic(
                     app_events=[_app_event_input(plan.turn_accepted), _app_event_input(plan.user_item)],
                     run_item_events=[plan.running_status],
+                    **({"expected_revision": mode_revision, "revision_thread_id": thread_id}
+                       if mode_revision is not None else {}),
                 )
             else:
                 envelopes = await context.persistence.append_batch(
@@ -527,6 +568,17 @@ async def handle_turn_start_operation(
                     write_result = await _run_turn_acceptance(read_db, use_atomic_append=True)
         else:
             write_result = await context.persistence.write(_run_turn_acceptance)
+    except RevisionConflictError as exc:
+        async with context.session_factory() as check_db:
+            prior = await context.persistence.find_client_event(
+                check_db, thread_id=thread_id, client_message_id=client_message_id, methods=TURN_ACCEPTED_METHODS,
+            )
+        if prior is not None:
+            return await replay_acceptance(prior)
+        return CoreLiveOperationOutcome(response=rpc_error(
+            request_id, code=INVALID_REQUEST, message="会话已更新，本条消息没有接收，请刷新后重试",
+            data={"code": "REVISION_CONFLICT", "current_revision": exc.current_revision},
+        ))
     except (LookupError, ValueError) as exc:
         if not replaced_turn_id:
             raise
@@ -542,15 +594,7 @@ async def handle_turn_start_operation(
     response_snapshot: dict[str, Any] | None = None
     outcome_kind, accepted, user, running, materialized, is_first_message, rollback_events = write_result
     if outcome_kind == "existing":
-        if include_snapshot:
-            response_snapshot = await _load_snapshot_outside_write_lock(context, thread_id)
-        response_payload: dict[str, Any] = {"events": [accepted.to_dict()]}
-        if response_snapshot is not None:
-            response_payload["snapshot"] = response_snapshot
-        return CoreLiveOperationOutcome(
-            response=rpc_result(request_id, response_payload),
-            notify_events=[accepted],
-        )
+        return await replay_acceptance(accepted)
 
     # Best-effort: generate a short title from the first user message.
     if is_first_message and context.host.llm_client and prepared.runtime_text:
@@ -562,7 +606,8 @@ async def handle_turn_start_operation(
             model_id=str(params.get("model_id") or params.get("modelId") or "").strip(),
         ))
 
-    imagegen_config = await _resolve_imagegen_config(context=context)
+    # The toolbox reads imagegen credentials from the app's private config.
+    # Never embed even a masked settings snapshot in the turn acceptance.
     _t_assembled = time_module.perf_counter()
     runtime_start = {
         "thread_id": thread_id,
@@ -580,7 +625,6 @@ async def handle_turn_start_operation(
         "allow_access_outside_workdir": turn_runtime_snapshot["allow_access_outside_workdir"],
         "permission_preset": turn_runtime_snapshot["permission_preset"],
         "runtime_snapshot": turn_runtime_snapshot,
-        "imagegen_config": imagegen_config,
         "model_id": str(params.get("model_id") or params.get("modelId") or ""),
         "reasoning_level": str(params.get("reasoning_level") or params.get("reasoningLevel") or ""),
         "thinking_enabled": params.get("thinking_enabled") if isinstance(params.get("thinking_enabled"), bool) else None,

@@ -5,14 +5,14 @@
     :data-state="hasProject ? 'project-no-session' : 'no-project'"
     data-core-start-page
   >
-    <div class="core-start-page-backdrop" aria-hidden="true">{{ t("准备开干！") }}</div>
     <div class="core-start-page-content">
-      <p class="core-start-page-kicker">Sunday</p>
+      <!-- (入口用目录图标和真正可操作的按钮说明下一步)。 -->
+      <span class="core-start-page-icon"><FolderOpen :size="28" :stroke-width="1.65" aria-hidden="true" /></span>
       <h1>{{ hasProject ? t("从一个新会话开始") : t("先选一个工作目录") }}</h1>
       <p class="core-start-page-description">
         {{ hasProject
           ? t("当前项目还没有可用会话。新建会话后即可开始工作。")
-          : t("项目保存工作目录、会话和运行配置。你也可以打开已使用过的目录。") }}
+          : t("项目保存工作目录、会话和运行配置。") }}
       </p>
 
       <div class="core-start-page-actions">
@@ -22,20 +22,20 @@
           type="button"
           data-start-new-session
           @click="emit('new-session')"
-        >{{ t("新建会话") }}</button>
+        ><Plus :size="16" aria-hidden="true" />{{ t("新建会话") }}</button>
         <button
           v-else
           class="core-start-page-action primary"
           type="button"
           data-start-new-project
           @click="emit('new-project')"
-        >{{ t("新建项目") }}</button>
+        ><Plus :size="16" aria-hidden="true" />{{ t("新建项目") }}</button>
         <button
+          v-if="hasProject"
           class="core-start-page-action secondary"
           type="button"
           data-start-select-project
-          :disabled="!hasProject"
-          :title="hasProject ? t('选择已登记项目') : t('暂无已登记项目')"
+          :title="t('选择已登记项目')"
           @click="emit('select-project')"
         >{{ t("选择项目") }}</button>
       </div>
@@ -67,6 +67,7 @@
 
 <script setup lang="ts">
 import { t } from '@/i18n/index.ts'
+import { FolderOpen, Plus } from 'lucide-vue-next'
 
 export interface CoreRecentProject {
   id: string
@@ -116,35 +117,20 @@ function formatOpenedAt(value: string): string {
   color: var(--text);
 }
 
-.core-start-page-backdrop {
-  position: absolute;
-  z-index: -1;
-  top: 38%;
-  left: 50%;
-  width: max-content;
-  max-width: 100%;
-  color: color-mix(in srgb, var(--text) 7%, transparent);
-  font-size: clamp(56px, 11vw, 144px);
-  font-weight: 800;
-  letter-spacing: calc(-0.035em + 2px);
-  line-height: .96;
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-  user-select: none;
-  white-space: nowrap;
-}
-
 .core-start-page-content {
-  width: min(100%, 540px);
+  width: min(100%, 430px);
   padding: var(--space-5);
-  transform: translateY(calc(var(--space-6) + var(--space-6)));
 }
 
-.core-start-page-kicker {
-  margin: 0 0 var(--space-2);
-  color: color-mix(in srgb, var(--text) 58%, transparent);
-  font-size: 13px;
-  font-weight: 620;
+.core-start-page-icon {
+  display: grid;
+  width: 56px;
+  height: 56px;
+  place-items: center;
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--theme-main-border);
+  border-radius: var(--radius-lg);
+  background: var(--theme-main-soft-background);
 }
 
 .core-start-page h1 {
@@ -172,6 +158,9 @@ function formatOpenedAt(value: string): string {
 }
 
 .core-start-page-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   min-height: 38px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -288,19 +277,8 @@ function formatOpenedAt(value: string): string {
 
 @media (max-width: 640px) {
   .core-start-page { padding: var(--space-4); }
-  .core-start-page-content {
-    padding: var(--space-4);
-    transform: none;
-  }
-  .core-start-page-backdrop {
-    top: 50%;
-    font-size: clamp(44px, 13vw, 76px);
-  }
+  .core-start-page-content { padding: var(--space-4); }
   .core-start-page-recent-time { display: none; }
-}
-
-@media (max-width: 420px) {
-  .core-start-page-backdrop { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

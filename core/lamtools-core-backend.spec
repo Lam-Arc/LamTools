@@ -25,7 +25,17 @@ _IS_WINDOWS = os.name == "nt"
 if _IS_WINDOWS:
     import subprocess
     import sys
-    subprocess.run([sys.executable, str(_PROJECT_ROOT.parent / "scripts" / "prepare-network-plugin.py")], check=True)
+    # MSVC otherwise embeds the builder's Cargo registry in AWS-LC diagnostics.
+    _network_env = os.environ.copy()
+    _registry = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "registry"
+    _flag = "CFLAGS_x86_64_pc_windows_msvc"
+    if " " not in str(_registry) and not os.environ.get(_flag) and not os.environ.get("CFLAGS"):
+        _network_env[_flag] = f"/experimental:deterministic /pathmap:{_registry}=/cargo/registry"
+    subprocess.run(
+        [sys.executable, str(_PROJECT_ROOT.parent / "scripts" / "prepare-network-plugin.py")],
+        env=_network_env,
+        check=True,
+    )
 else:
     _EXCLUDED_BUNDLED_PLUGINS.add("network-exploration")
 _BACKEND_NAME = "SundayCore.exe" if _IS_WINDOWS else "SundayCore"
@@ -153,12 +163,16 @@ for _skill_file in sorted(_BUILTIN_SKILLS_ROOT.rglob("*")):
 for _plugin_dir in sorted(_BUNDLED_PLUGINS_ROOT.iterdir()):
     if not _plugin_dir.is_dir() or _plugin_dir.name in _EXCLUDED_BUNDLED_PLUGINS:
         continue
-    _datas.append(
-        (
-            str(_plugin_dir),
-            f"resources/plugins/bundled/{_plugin_dir.name}",
-        )
-    )
+    # (安装包保留控制器和引擎，排除本地调试缓存及旧副本)。
+    for _directory, _subdirs, _files in os.walk(_plugin_dir):
+        _subdirs[:] = sorted(name for name in _subdirs
+                             if name not in {"target", "node_modules", "__pycache__", ".git"})
+        _source_dir = Path(_directory)
+        _destination = Path("resources/plugins/bundled") / _plugin_dir.name / _source_dir.relative_to(_plugin_dir)
+        for _name in sorted(_files):
+            if _name.casefold().endswith((".pyc", ".pyo")) or ".exe.previous-" in _name.casefold():
+                continue
+            _datas.append((str(_source_dir / _name), str(_destination)))
 
 # ---------------------------------------------------------------------------
 # Hidden imports — every submodule reachable in lamtools_core
@@ -223,7 +237,6 @@ _hiddenimports = [
     "lamtools_core.context_compaction",
     "lamtools_core.skills",
     "lamtools_core.sub_agent",
-    "lamtools_core.sub_session",
     # 更新脚本用 --compact-sync-journal 调用；入口在函数内导入，显式列出来避免漏打包。
     "lamtools_core.sync_journal_maintenance",
     "lamtools_core.tokens",
@@ -318,10 +331,11 @@ _hiddenimports = [
     "lamtools_core.member.manifest",
     "lamtools_core.member.registry",
 
-    # === plugins/ submodules ===
-    "lamtools_core.plugins.engine",
-    "lamtools_core.plugins.hook_config",
-    "lamtools_core.plugins.context",
+    # === bundled plugin handlers ===
+    # The plugin host lives in lamtools_core.plugin_system and is reached
+    # through ordinary imports. Do not pin the retired lamtools_core.plugins.*
+    # names here: the frozen build reports each as "Hidden import not found"
+    # (ten such lines in the 2026-11-16 log), burying real missing modules.
     # Manifest-declared plugin handlers are imported dynamically and therefore
     # must be explicit PyInstaller roots. Copying plugin data alone does not
     # make this Python module importable from the frozen application.
@@ -332,12 +346,6 @@ _hiddenimports = [
     "lamtools_core.plugins.bundled.study.exams",
     "lamtools_core.plugins.bundled.study.marks",
     "lamtools_core.plugins.bundled.study.lexicon",
-    "lamtools_core.plugins.lifecycle",
-    "lamtools_core.plugins.models",
-    "lamtools_core.plugins.operations",
-    "lamtools_core.plugins.operations_loader",
-    "lamtools_core.plugins.registry",
-    "lamtools_core.plugins.trust",
     # === project/ submodules ===
 
     # === run_event/ submodules ===
@@ -431,6 +439,46 @@ a = Analysis(
     optimize=0,
 )
 
+def _frozen_metadata(rows, project_file, work_dir):
+    """Keep plugin version discovery, not pip's editable checkout URL or stale version."""
+    import tomllib
+
+    project = tomllib.loads(project_file.read_text(encoding="utf-8"))["project"]
+    assert project["name"] == "lamtools-core"
+    dist = f"lamtools_core-{project['version']}.dist-info"
+    metadata = [
+        "Metadata-Version: 2.4",
+        f"Name: {project['name']}",
+        f"Version: {project['version']}",
+        f"Summary: {project['description']}",
+        f"Requires-Python: {project['requires-python']}",
+    ]
+    metadata.extend(f"Requires-Dist: {req}" for req in project["dependencies"])
+    for extra, requirements in project.get("optional-dependencies", {}).items():
+        metadata.append(f"Provides-Extra: {extra}")
+        for requirement in requirements:
+            req, _, marker = requirement.partition(";")
+            prefix = f"({marker.strip()}) and " if marker else ""
+            metadata.append(f"Requires-Dist: {req.strip()}; {prefix}extra == '{extra}'")
+
+    original = Path(work_dir) / dist / "METADATA"
+    original.parent.mkdir(parents=True, exist_ok=True)
+    original.write_text("\n".join(metadata) + "\n\n", encoding="utf-8", newline="\n")
+    kept = [(f"{dist}/METADATA", str(original), "DATA")]
+    for target, source, kind in rows:
+        directory, _, name = target.replace("\\", "/").partition("/")
+        if directory.lower().endswith(".dist-info") and name.lower() == "direct_url.json":
+            continue
+        if directory.lower().startswith("lamtools_core-") and directory.lower().endswith(".dist-info"):
+            # Metadata about editable installs and wheel contents does not apply
+            # to a frozen executable. Preserve licenses and any entry points.
+            if name.lower() in {"metadata", "installer", "record", "wheel", "requested"}:
+                continue
+            target = f"{dist}/{name}"
+        kept.append((target, source, kind))
+    return kept
+
+
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -456,7 +504,7 @@ exe = EXE(
 coll = COLLECT(
     exe,
     a.binaries,
-    a.datas,
+    _frozen_metadata(a.datas, _PROJECT_ROOT / "pyproject.toml", workpath),
     strip=False,
     upx=_USE_UPX,
     upx_exclude=[],

@@ -128,6 +128,7 @@ export interface CoreAppServerRuntimeControllerOptions<
   reconnectBaseMs?: number
   reconnectMaxMs?: number
   scheduleFrame?: (callback: () => void) => unknown
+  recoverSequenceGaps?: () => boolean
   onSessionCreated?: () => void
   onSessionUpdated?: (session: { title?: string }) => void
   /** user:“做吧”+(命令响应里的回执也须确认对应提交，包括已切走的聊天)。 */
@@ -174,7 +175,13 @@ export function createCoreAppServerRuntimeController<
   const receivedEventIds = new Set<string>()
   // Threads with a gap-driven resume in flight. Non-reactive on purpose: it
   // only guards the reaction, never the rendered state.
-  const gapResyncs = new Set<string>()
+  const gapResyncs = new Map<string, {
+    through: number
+    snapshotRequired: boolean
+    client: Client
+    connectionGeneration: number
+    selectionGeneration: number
+  }>()
   const uncertainResumes = new Map<string, string>()
   const pendingNotices = new Map<string, string>()
   let threadSwitchQueue: Promise<void> = Promise.resolve()
@@ -319,6 +326,11 @@ export function createCoreAppServerRuntimeController<
     isCurrent: () => boolean,
     switchOptions: CoreAppServerThreadSwitchOptions,
   ): void {
+    // (首屏已从本地或持久记录显示时，只附接实时订阅和增量)。
+    if (isCurrent() && options.recoverSequenceGaps?.() && runtime.state?.thread_id === threadId) {
+      scheduleGapResync({ thread_id: threadId, reason: 'attach' })
+      return
+    }
     void (async () => {
       try {
         const response = await requestWithTimeoutRetry(client, 'thread/resume', {
@@ -344,21 +356,36 @@ export function createCoreAppServerRuntimeController<
    * a burst that lands inside one in-flight resume must not stack duplicates
    * (the running resume already covers everything up to the newest sequence).
    */
-  function scheduleGapResync(gap: CoreThreadGapNotification): void {
+  function scheduleGapResync(gap: CoreThreadGapNotification, through = 0): void {
     const threadId = runtime.activeThreadId
     const client = runtime.client
     if (!threadId || !client) return
     const announced = typeof gap?.thread_id === 'string' ? gap.thread_id : ''
+    const announcedThrough = Number(gap.through_seq || 0)
+    if (Number.isSafeInteger(announcedThrough)) through = Math.max(through, announcedThrough)
     // A gap can only concern the thread we are subscribed to; a report about
     // another thread says nothing about the one on screen. An empty id (the
     // server publishes one when it has no subscription) still means "resume".
     if (announced && announced !== threadId) return
-    if (gapResyncs.has(threadId)) return
-    const generation = threadSelectionGeneration
-    const isCurrent = () => threadSelectionGeneration === generation && runtime.client === client
-    gapResyncs.add(threadId)
+    const selectionGeneration = threadSelectionGeneration
+    const connectionGeneration = runtime.connectionGeneration
+    const ongoing = gapResyncs.get(threadId)
+    if (ongoing?.client === client && ongoing.selectionGeneration === selectionGeneration
+      && ongoing.connectionGeneration === connectionGeneration) {
+      ongoing.through = Math.max(ongoing.through, through)
+      ongoing.snapshotRequired ||= gap.snapshot_required === true
+      return
+    }
+    const isCurrent = () => threadSelectionGeneration === selectionGeneration
+      && runtime.connectionGeneration === connectionGeneration && runtime.client === client
+    const repair = { through, snapshotRequired: gap.snapshot_required === true, client, selectionGeneration, connectionGeneration }
+    gapResyncs.set(threadId, repair)
     void (async () => {
       try {
+        if (options.recoverSequenceGaps?.() && runtime.state?.thread_id === threadId) {
+          await replayRemoteEvents(client, threadId, isCurrent, repair)
+          return
+        }
         const response = await client.request('thread/resume', {
           thread_id: threadId,
           last_seen_seq: lastSeenSeq(),
@@ -369,9 +396,39 @@ export function createCoreAppServerRuntimeController<
         if (!isCurrent()) return
         runtime.lastError = error instanceof Error ? error.message : String(error)
       } finally {
-        gapResyncs.delete(threadId)
+        if (gapResyncs.get(threadId) === repair) gapResyncs.delete(threadId)
       }
     })()
+  }
+
+  //
+  // (每页从上次完成的位置补起；日志已过期或单条过大时才用有界快照恢复。)
+  async function replayRemoteEvents(client: Client, threadId: string, isCurrent: () => boolean, repair: { through: number; snapshotRequired: boolean }) {
+    let cursor = lastSeenSeq()
+    while (isCurrent()) {
+      const response = await client.request('thread/resume', {
+        thread_id: threadId, last_seen_seq: cursor, include_snapshot: false, replay_page_bytes: 256 * 1024,
+      }, 60_000)
+      if (!isCurrent()) return
+      const next = Number(response.next_after_seq ?? cursor)
+      if (repair.snapshotRequired || response.snapshot_required === true || (next <= cursor && (response.has_more === true || repair.through > cursor))) {
+        repair.snapshotRequired = false
+        const snapshot = await client.request('thread/resume', { thread_id: threadId, page_bytes: 256 * 1024 }, 60_000)
+        if (!isCurrent()) return
+        if (isCoreAppSnapshot(snapshot.snapshot)) {
+          hydrate(snapshot.snapshot as Snapshot, { mergePaged: true })
+          applyResponse({ ...snapshot, snapshot: undefined })
+        }
+        const recovered = lastSeenSeq()
+        if (recovered <= cursor || repair.through <= recovered) return
+        cursor = recovered
+        continue
+      }
+      applyResponse(response)
+      if (response.has_more !== true && repair.through <= next) return
+      if (!Number.isSafeInteger(next) || next <= cursor) return
+      cursor = next
+    }
   }
 
   async function openClient(threadId?: string, switchOptions: CoreAppServerThreadSwitchOptions = {}) {
@@ -402,6 +459,14 @@ export function createCoreAppServerRuntimeController<
         await loadPersistedThread(attached, threadId, isCurrent)
         startBackgroundAttach(attached, threadId, isCurrent, switchOptions)
       } else {
+        if (options.recoverSequenceGaps?.() && runtime.state?.thread_id === threadId) {
+          if (!isCurrent()) return
+          // (旧会话仍在时重连只补增量，保留屏幕上的内容)。
+          scheduleGapResync({ thread_id: threadId, reason: 'reconnect' } as CoreThreadGapNotification)
+          runtime.reconnectAttempt = 0
+          runtime.lastError = ''
+          return
+        }
         const response = await attached.request('thread/resume', { thread_id: threadId, last_seen_seq: lastSeenSeq() }, 60_000)
         if (!isCurrent()) return
         applyResponse(response)
@@ -521,7 +586,9 @@ export function createCoreAppServerRuntimeController<
       adoptResolvedRequestStates(current, incoming)
       return
     }
-    if (!sessionStateStore.applySnapshot(incoming)) return
+    // (提交后接收会话快照时，复用内容未变的历史条目及其渲染数据。)
+    const reconciled = current ? reuseSnapshotData(current, incoming) : incoming
+    if (!sessionStateStore.applySnapshot(reconciled)) return
     for (const id of [
       ...(incoming.core?.seen_event_ids ?? []),
       ...(incoming.seen_event_ids ?? []),
@@ -553,6 +620,9 @@ export function createCoreAppServerRuntimeController<
   ): boolean {
     const current = runtime.state
     if (!current || current.thread_id !== event.thread_id) return false
+    // (实时包不能把位点越过缺失事件)。
+    const seq = Number(event.seq || 0)
+    if (!options.allowSequenceRegression && recoverRemoteGap(seq, event.thread_id)) return false
     if (!sessionStateStore.get(event.thread_id)) sessionStateStore.applySnapshot(current)
     const result = sessionStateStore.applyEvent(
       event,
@@ -565,6 +635,12 @@ export function createCoreAppServerRuntimeController<
     )
     if (!result.applied || !result.state) return false
     runtime.state = result.state.snapshot as Snapshot
+    return true
+  }
+
+  function recoverRemoteGap(seq: number, threadId: string): boolean {
+    if (!options.recoverSequenceGaps?.() || !Number.isSafeInteger(seq) || seq <= lastSeenSeq() + 1) return false
+    scheduleGapResync({ thread_id: threadId, reason: 'sequence_gap' } as CoreThreadGapNotification, seq)
     return true
   }
 
@@ -644,7 +720,9 @@ export function createCoreAppServerRuntimeController<
       return
     }
     if (event.method === 'session/updated') {
-      applyRuntimeEvent(event, { allowSequenceRegression: true })
+      if (runtime.state?.thread_id === event.thread_id && !recoverRemoteGap(Number(event.seq || 0), event.thread_id)) {
+        applyRuntimeEvent(event, { allowSequenceRegression: true })
+      }
       const session = (event.payload as { session?: { title?: string } } | null)?.session || {}
       options.onSessionUpdated?.(session)
       return
@@ -668,6 +746,8 @@ export function createCoreAppServerRuntimeController<
         }
         return
       }
+      // (先应用已收到的输出与引导，再推进队列或回合的事件序号)。
+      flushPendingEvents()
       applyRuntimeEvent(event)
     }
   }
@@ -689,12 +769,16 @@ export function createCoreAppServerRuntimeController<
       scheduleFrame(flushFrame)
       return
     }
+    flushPendingEvents()
+  }
+
+  function flushPendingEvents() {
     const events = pendingEvents.splice(0)
     // Coalesce same-frame deltas for the same item. On very large threads
     // (thousands of items) each apply() copies the whole items map — doing
     // that once per frame instead of once per incoming chunk keeps the
     // frame budget flat. (A/B: removing it made big-thread streaming worse.)
-    for (const pending of coalesceRunItemEvents(events)) {
+    for (const pending of coalesceRunItemEvents(events, options.recoverSequenceGaps?.())) {
       applyRuntimeEvent(pending)
     }
   }
@@ -705,6 +789,7 @@ export function createCoreAppServerRuntimeController<
         if (isRecord(event) && typeof event.method === 'string') options.onResponseEvent?.(event as unknown as CoreAppEvent)
       }
     }
+    if (runtime.state && applyEvents && Array.isArray(response.events)) flushPendingEvents()
     const snapshot = response.snapshot
     if (isCoreAppSnapshot(snapshot)) {
       hydrate(snapshot as Snapshot)
@@ -1265,7 +1350,7 @@ function runItemEventId(event: CoreAppEvent): string {
       : ''
 }
 
-function coalesceRunItemEvents(events: CoreAppEvent[]): CoreAppEvent[] {
+function coalesceRunItemEvents(events: CoreAppEvent[], preserveSequences = false): CoreAppEvent[] {
   const result: CoreAppEvent[] = []
   for (const event of events) {
     const value = isRecord(event.payload) ? event.payload : {}
@@ -1280,6 +1365,7 @@ function coalesceRunItemEvents(events: CoreAppEvent[]): CoreAppEvent[] {
     const lastInner = lastValue && isRecord(lastValue.payload) ? lastValue.payload : null
     const mergeable = lastValue !== null
       && lastInner !== null
+      && (!preserveSequences || (!event.seq && !last.seq))
       && (typeof lastValue.item_id === 'string' ? lastValue.item_id : last.item_id || '') === itemId
       && (typeof lastValue.kind === 'string' ? lastValue.kind : '') === kind
       && typeof lastInner.delta === 'string'
@@ -1319,6 +1405,52 @@ function isSubAgentChildItem(item: CoreRuntimeItem): boolean {
   if (item.parent_item_id) return true
   const payload = isRecord(item.payload) ? item.payload : {}
   return isRecord(payload.sub_agent)
+}
+
+/**
+ * (暂停把没写完的回答整段丢掉——内核停下时不落半截
+ * 答案，继续时向模型重新要这一步。只有瞬时直播帧（服务端不分配 seq、也不会回放）会把那
+ * 半截正文留在客户端；继续后新回答又从头流一遍，两段拼在同一段回复里，同一段话就显示
+ * 了两遍。这里把“还没被任何持久事件锚定”的条目认成直播条目，暂停/继续时撤掉；只要真实
+ * 事件（有 seq）落过库，这个标记就会清掉，已提交的工具和正文永远不动。)
+ */
+function liveItemIdsOfTurn(
+  core: CoreRuntimeSnapshot | undefined,
+  turnId: string,
+  keepRunId = '',
+): Set<string> {
+  const ids = new Set<string>()
+  const items = core?.items ?? {}
+  for (const itemId of core?.turns?.[turnId]?.items ?? []) {
+    if (items[itemId]?.transient !== true) continue
+    // “继续”时新执行可能已经先流了几帧：它们属于这次执行，不能连带撤掉。
+    if (keepRunId && itemId.startsWith(`${keepRunId}:`)) continue
+    ids.add(itemId)
+  }
+  return ids
+}
+
+/** Remove the named live-only items from a runtime snapshot projection. */
+function withoutLiveItems(
+  core: CoreRuntimeSnapshot,
+  dropped: Set<string>,
+): CoreRuntimeSnapshot {
+  if (dropped.size === 0) return core
+  const items = { ...(core.items ?? {}) }
+  for (const itemId of dropped) delete items[itemId]
+  const turns = { ...(core.turns ?? {}) }
+  for (const [turnId, turn] of Object.entries(turns)) {
+    const turnItems = turn?.items ?? []
+    if (turnItems.some(itemId => dropped.has(itemId))) {
+      turns[turnId] = { ...turn, items: turnItems.filter(itemId => !dropped.has(itemId)) }
+    }
+  }
+  return {
+    ...core,
+    items,
+    turns,
+    item_order: (core.item_order ?? []).filter(itemId => !dropped.has(itemId)),
+  }
 }
 
 /** Request facts a restated/ending event may not erase with an empty value. */
@@ -1483,6 +1615,21 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
       }
       if (closedItems) items = closedItems
     }
+    if (turnId && status === 'paused') {
+      // (暂停后这半截回答在新执行里会重新生成：
+      // 只撤掉直播条目，已提交的工具/正文原样保留。)
+      const liveIds = liveItemIdsOfTurn(currentCore, turnId)
+      if (liveIds.size > 0) {
+        const nextItems = { ...(items ?? {}) }
+        for (const liveId of liveIds) delete nextItems[liveId]
+        items = nextItems
+        itemOrder = (itemOrder ?? currentCore.item_order ?? []).filter(id => !liveIds.has(id))
+        const pausedTurn = turns[turnId]
+        if (pausedTurn) {
+          turns[turnId] = { ...pausedTurn, items: (pausedTurn.items ?? []).filter(id => !liveIds.has(id)) }
+        }
+      }
+    }
     return {
       ...snapshot,
       // The flattened status follows the runtime, exactly like the server's
@@ -1572,6 +1719,10 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
   // anchor": keep the item's existing seq, or leave it unset (sorts last
   // within the turn) until a real completion event lands.
   const realSeq = typeof event.seq === 'number' && event.seq > 0 ? event.seq : undefined
+  // (已落库的最终正文可能先于排队的流式片段到达，迟到片段不能再次追加。)
+  if (realSeq === undefined && delta !== undefined && existing.seq && isTerminalItemStatus(existing.status)) {
+    return snapshot
+  }
   // Identity and presentation facts are write-once for a live request: a
   // restated or ending event with `options: []` (or an empty title/message)
   // must not erase what the card originally carried. This mirrors the server
@@ -1610,6 +1761,10 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
   } else if (content !== undefined) {
     item.content = content
   }
+  // (瞬时直播帧没有持久 seq：它产生的条目服务端不可
+  // 回放，暂停/继续时要能识别并撤掉；真实事件（有 seq）落库后清掉这个标记。)
+  if (realSeq === undefined) item.transient = true
+  else delete item.transient
   items[itemId] = item
 
   // Tool results carry artifacts on the runItem event TOP level (RunItemEvent
@@ -1847,19 +2002,54 @@ export function mergeCoreHistorySnapshot<T extends CoreAppSnapshot>(current: T, 
  * items and turns are the union of the current state and the page.
  */
 export function mergeCoreNewestSnapshot<T extends CoreAppSnapshot>(current: T, page: T): T {
-  const merged = mergeCoreHistorySnapshot(current, page)
+  // (最新一页更新同一张提问卡，并复用未改变的历史数据。)
+  const newest = reuseSnapshotData(current, page)
+  const merged = mergeCoreHistorySnapshot(newest, current)
   return {
-    ...page,
+    ...newest,
     items: merged.items,
     item_order: merged.item_order,
     turns: merged.turns,
-    core: page.core ? {
-      ...page.core,
-      items: merged.core?.items ?? page.core.items,
-      item_order: merged.core?.item_order ?? page.core.item_order,
-      turns: merged.core?.turns ?? page.core.turns,
+    core: newest.core ? {
+      ...newest.core,
+      items: merged.core?.items ?? newest.core.items,
+      item_order: merged.core?.item_order ?? newest.core.item_order,
+      turns: merged.core?.turns ?? newest.core.turns,
     } : merged.core,
   }
+}
+
+// Snapshot data is JSON. The incoming value defines which fields and rows exist.
+function reuseSnapshotData<T>(current: unknown, incoming: T): T {
+  if (Object.is(current, incoming)) return incoming
+  if (Array.isArray(current) && Array.isArray(incoming)) {
+    let updated: unknown[] | undefined
+    let unchanged = current.length === incoming.length
+    for (let index = 0; index < incoming.length; index++) {
+      const value = reuseSnapshotData(current[index], incoming[index])
+      unchanged &&= Object.is(value, current[index])
+      if (!Object.is(value, incoming[index])) {
+        updated ??= incoming.slice()
+        updated[index] = value
+      }
+    }
+    return (unchanged ? current : updated ?? incoming) as T
+  }
+  if (!isRecord(current) || !isRecord(incoming)) return incoming
+  const keys = Object.keys(incoming)
+  let unchanged = Object.keys(current).length === keys.length
+  let updated: Record<string, unknown> | undefined
+  for (const key of keys) {
+    const existed = Object.hasOwn(current, key)
+    const previous = existed ? current[key] : undefined
+    const value = reuseSnapshotData(previous, incoming[key])
+    unchanged &&= existed && Object.is(value, previous)
+    if (!Object.is(value, incoming[key])) {
+      updated ??= { ...incoming }
+      updated[key] = value
+    }
+  }
+  return (unchanged ? current : updated ?? incoming) as T
 }
 
 function applyAppEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): CoreAppSnapshot {
@@ -1886,7 +2076,7 @@ function applyAppEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): CoreAppS
         ? { runtime_snapshot: payload.runtime_snapshot }
         : {}),
     }
-    const core = snapshot.core && event.method === 'turn/started' && payload.resumed === true
+    let core = snapshot.core && event.method === 'turn/started' && payload.resumed === true
       ? {
           ...snapshot.core,
           status: 'running' as const,
@@ -1897,6 +2087,11 @@ function applyAppEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): CoreAppS
           } },
         }
       : snapshot.core
+    // (继续会重跑被打断的那一步：即使暂停事件丢了，
+    // 也要把上一个执行留下的半截直播正文撤掉，并且不能误伤这次执行已经流出的帧。)
+    if (core && event.method === 'turn/started' && payload.resumed === true) {
+      core = withoutLiveItems(core, liveItemIdsOfTurn(core, turnId, String(payload.run_id || '')))
+    }
     return { ...snapshot, core, turns, status: 'running' }
   }
 

@@ -62,6 +62,8 @@ export interface CoreThreadGapNotification {
   thread_id?: string
   reason?: string
   dropped?: number
+  through_seq?: number
+  snapshot_required?: boolean
 }
 
 export interface CoreAppServerClientOptions {

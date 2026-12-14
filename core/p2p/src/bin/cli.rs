@@ -11,7 +11,15 @@ use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use sunday_p2p::pair::{self, PairingGrants};
 use sunday_p2p::{Client, Identity, PathKind, ServerLink, StatusEvent, TrustStore};
+use sunday_p2p::link::ServerHandshake;
 use tokio::sync::Mutex;
+
+#[cfg(windows)]
+mod windows_media_viewer;
+#[cfg(windows)]
+mod wallpaper_thumbnail;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod crossdesk_owner;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -19,6 +27,16 @@ async fn main() -> Result<()> {
     match args.next().as_deref() {
         Some("serve") => serve(args.collect()).await,
         Some("call") => call(args.collect()).await,
+        #[cfg(windows)]
+        Some("windows-media-viewer") => {
+            let flags = parse(args.collect())?;
+            windows_media_viewer::view(&flags.dir).await.map_err(|_| anyhow::anyhow!("Windows native viewer ended"))
+        }
+        #[cfg(windows)]
+        Some("windows-media-control") => {
+            let flags = parse(args.collect())?;
+            windows_media_viewer::control(&flags.dir).await.map_err(|_| anyhow::anyhow!("Windows native control failed"))
+        }
         Some("qr") => qr(args.collect()),
         Some("scan") => scan(args.collect()),
         Some("devices") => devices(args.collect()),
@@ -26,8 +44,19 @@ async fn main() -> Result<()> {
         Some("confirm") => confirm(args.collect()),
         Some("reject") => reject(args.collect()),
         Some("revoke") => revoke(args.collect()),
+        Some("revoke-remote-control") => revoke_remote_control(args.collect()),
+        Some("grant-clipboard") => change_remote_clipboard(args.collect(), true),
+        Some("revoke-clipboard") => change_remote_clipboard(args.collect(), false),
+        Some("grant-invite-share") => change_invite_share(args.collect(), true),
+        Some("revoke-invite-share") => change_invite_share(args.collect(), false),
+        Some("allow") => allow(args.collect()),
         Some("watch") => watch(args.collect()).await,
         Some("send") => send(args.collect()).await,
+        Some("desktop-id") => {
+            let flags = parse(args.collect())?;
+            println!("{}", Identity::load_or_create(&flags.dir)?.secret().public());
+            Ok(())
+        }
         _ => {
             println!("{}", USAGE);
             Ok(())
@@ -43,15 +72,10 @@ const USAGE: &str = "sunday-p2p serve --dir <dir> --name <name> [--receive <dir>
                      sunday-p2p qr --ticket <ticket>\n\
                      sunday-p2p scan --file <image>\n\
                      sunday-p2p devices --dir <dir>\n\
+                     sunday-p2p desktop-id --dir <dir>\n\
                      sunday-p2p revoke --dir <dir> --id <device>\n\
                      sunday-p2p watch --dir <dir> --ticket <ticket> [--core-port <port>] [--repeat <seconds>] [--attempts <n>]
                                         [--thread <id>] [--send-key <idempotency-key>] [--send-method ping] [--send-params '{}']";
-
-/// 配对二维码的有效期。
-///
-/// user:“二维码是短时、一次性的配对授权：有效期明确（建议 ≤5 分钟）”+(过期就必须重新生成，
-/// 用户不需要记住任何状态；一次性由 `pair::PairingGrants` 记在盘上)。
-const PAIRING_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// 每条状态既打旧格式（别的脚本还在读），也打一条带版本前缀的结构化行。
 ///
@@ -64,6 +88,8 @@ fn status(event: StatusEvent) {
 }
 
 struct Flags {
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    original_owner: Option<Arc<crossdesk_owner::WindowsBroker>>,
     dir: PathBuf,
     name: String,
     ticket: String,
@@ -77,6 +103,8 @@ struct Flags {
     file: String,
     /// `revoke --id` 要移除的设备。
     id: String,
+    request_id: String,
+    allow_remote_control: bool,
     /// `watch` 最多重连几次。
     attempts: u32,
     /// `watch` 在看哪条会话（重连后按会话查日志）。
@@ -103,6 +131,8 @@ struct Flags {
 
 fn parse(args: Vec<String>) -> Result<Flags> {
     let mut flags = Flags {
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        original_owner: None,
         dir: PathBuf::from("."),
         name: hostname(),
         ticket: String::new(),
@@ -114,6 +144,8 @@ fn parse(args: Vec<String>) -> Result<Flags> {
         repeat: 0,
         file: String::new(),
         id: String::new(),
+        request_id: String::new(),
+        allow_remote_control: false,
         attempts: 20,
         thread: String::new(),
         send_key: String::new(),
@@ -139,6 +171,10 @@ fn parse(args: Vec<String>) -> Result<Flags> {
             "--repeat" => flags.repeat = value()?.parse()?,
             "--file" => flags.file = value()?,
             "--id" => flags.id = value()?,
+            "--request-id" => flags.request_id = value()?,
+            // An old sidecar refuses this before touching persisted trust.
+            "--receipt-v2" => (),
+            "--allow-remote-control" => flags.allow_remote_control = true,
             "--attempts" => flags.attempts = value()?.parse()?,
             "--thread" => flags.thread = value()?,
             "--send-key" => flags.send_key = value()?,
@@ -151,6 +187,8 @@ fn parse(args: Vec<String>) -> Result<Flags> {
             other => bail!("unknown flag {other}"),
         }
     }
+    anyhow::ensure!(!flags.method.starts_with("crossdesk/") && !flags.send_method.starts_with("crossdesk/"),
+                    "Original remote commands belong to the paired native owner");
     Ok(flags)
 }
 
@@ -225,21 +263,62 @@ fn clock() -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}Z")
 }
 
+type OwnerDetached = Box<dyn FnOnce() + Send>;
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum LocalPasswordAction { Read, Open, View }
+type LocalPasswordSetup = Box<dyn Fn(u64, LocalPasswordAction) + Send>;
+type LocalWallpaperRead = Box<dyn Fn(u64) + Send>;
+
 fn read_desktop_commands(
     input: impl BufRead,
-    renew: tokio::sync::mpsc::Sender<()>,
+    renew: tokio::sync::mpsc::Sender<bool>,
     cancel: Option<tokio::sync::mpsc::Sender<String>>,
+    mut desktop: impl FnMut(u64, String, Option<String>),
+    phone_files: Option<tokio::sync::mpsc::Sender<sunday_p2p_status::PhoneFileCommand>>,
+    owner_detached: Option<OwnerDetached>,
+    local_password_setup: Option<LocalPasswordSetup>,
+    local_wallpaper_read: Option<LocalWallpaperRead>,
 ) {
     for line in input.lines().map_while(Result::ok) {
-        if line == "renew-ticket" {
-            let _ = renew.try_send(());
+        if line == "renew-ticket" || line == "rotate-consumed-ticket" {
+            let _ = renew.blocking_send(line == "renew-ticket");
         } else if let (Some(value), Some(cancel)) = (line.strip_prefix("cancel-receive "), &cancel)
         {
             if let Ok(id) = serde_json::from_str::<String>(value) {
                 let _ = cancel.blocking_send(id);
             }
+        } else if let (Some(command), Some(phone_files)) = (line.strip_prefix("ordinary-file-to-phone "), &phone_files) {
+            if let Ok(job) = serde_json::from_str::<sunday_p2p_status::PhoneFileCommand>(command) {
+                let _ = phone_files.blocking_send(job);
+            }
+        } else if let Some(command) = line.strip_prefix("crossdesk-local-password-v1 ") {
+            // Desktop parent pipe only. No endpoint, password, identity, or
+            // network RPC shares this vocabulary.
+            if let Some(callback) = &local_password_setup {
+                if let Some((action, id)) = command.split_once(' ') {
+                    if let Ok(request) = id.parse::<u64>() {
+                        if request == 0 { continue; }
+                        let action = match action {
+                            "read" => LocalPasswordAction::Read, "open" => LocalPasswordAction::Open,
+                            "view" => LocalPasswordAction::View, _ => continue,
+                        };
+                        callback(request, action);
+                    }
+                }
+            }
+        } else if let Some(id) = line.strip_prefix("desktop-local-wallpaper-v1 ") {
+            if let (Some(callback), Ok(request)) = (&local_wallpaper_read, id.parse::<u64>()) {
+                if request != 0 { callback(request); }
+            }
+        } else if let Some(command) = line.strip_prefix("desktop-connect ") {
+            if let Ok((request, peer, invite)) = serde_json::from_str::<(u64, String, Option<String>)>(command) {
+                desktop(request, peer, invite);
+            } else if let Ok((request, peer)) = serde_json::from_str::<(u64, String)>(command) {
+                desktop(request, peer, None);
+            }
         }
     }
+    if let Some(close) = owner_detached { close(); }
 }
 
 #[cfg(test)]
@@ -247,8 +326,9 @@ fn read_desktop_commands(
 fn only_renew_commands_request_a_new_pairing_code() {
     // user:“三项全做”+(桌面的重新生成请求进入运行中的传输进程，其他输入不触发换码)。
     let (send, mut receive) = tokio::sync::mpsc::channel(2);
-    read_desktop_commands(&b"other\r\nrenew-ticket\r\n"[..], send, None);
-    assert_eq!(receive.try_recv(), Ok(()));
+    read_desktop_commands(&b"other\r\nrenew-ticket\r\nrotate-consumed-ticket\r\n"[..], send, None, |_, _, _| {}, None, None, None, None);
+    assert_eq!(receive.try_recv(), Ok(true));
+    assert_eq!(receive.try_recv(), Ok(false));
     assert_eq!(
         receive.try_recv(),
         Err(tokio::sync::mpsc::error::TryRecvError::Disconnected)
@@ -263,15 +343,74 @@ fn remote_repair_desktop_cancel_command_preserves_the_transfer_id() {
         &b"cancel-receive broken\ncancel-receive \"original-id\"\n"[..],
         renew,
         Some(cancel),
+        |_, _, _| {},
+        None,
+        None,
+        None,
+        None,
     );
     assert_eq!(requests.try_recv().unwrap(), "original-id");
     assert!(requests.try_recv().is_err());
 }
 
+#[test]
+fn ordinary_file_command_keeps_the_phone_identity_and_selected_source() {
+    use sunday_p2p_status::PhoneFileCommand;
+    let (renew, _renew_rx) = tokio::sync::mpsc::channel(1);
+    let (send, mut files) = tokio::sync::mpsc::channel(2);
+    let choice = PhoneFileCommand::Send {
+        id: "synthetic-job".into(), peer: "authenticated-phone".into(),
+        source: PathBuf::from("C:/fixture/synthetic.bin"), name: "合成.bin".into(),
+    };
+    let encoded = serde_json::to_string(&choice).unwrap();
+    let line = format!("ordinary-file-to-phone {encoded}\n");
+    read_desktop_commands(line.as_bytes(), renew, None, |_,_,_| {}, Some(send), None, None, None);
+    assert_eq!(files.try_recv().unwrap(), choice);
+    assert!(files.try_recv().is_err());
+}
+
+mod ordinary_file_to_phone;
+
+#[cfg(windows)]
+mod native_media_host;
+
 async fn serve(args: Vec<String>) -> Result<()> {
-    let flags = parse(args)?;
+    #[allow(unused_mut)]
+    let mut flags = parse(args)?;
+    let original_backend = std::env::var("SUNDAY_REMOTE_BACKEND").as_deref() == Ok("crossdesk-original");
+    #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+    if original_backend { bail!("Original native host is not packaged on this platform"); }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    if original_backend {
+        // This qualification host must be explicitly launched by its local
+        // owner with its own bundled receipt and a fresh project profile.
+        let ((host, port), tunnel, deployment) = crossdesk_owner::project_endpoint()?;
+        let profile = PathBuf::from(std::env::var_os("SUNDAY_CROSSDESK_PROFILE").context("Missing original host profile")?);
+        anyhow::ensure!(flags.core_port != 0
+            && std::env::var("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN").is_ok_and(|v| !v.is_empty()),
+            "CrossDesk requires the current private Core pairing bridge");
+        let native = sunday_p2p::crossdesk_windows::CrossDeskWindowsHost::start_in_deployment(
+            &profile, &host, port, deployment)?;
+        flags.original_owner = Some(crossdesk_owner::WindowsBroker::start(native, flags.core_port, &flags.core_token,
+            std::env::var("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN").context("Missing local bridge")?, tunnel, deployment)?);
+    }
     let identity = Identity::load_or_create(&flags.dir)?;
-    let startup = tokio::time::timeout(std::time::Duration::from_secs(15), identity.endpoint())
+    #[cfg(windows)]
+    let native_media = !original_backend && native_media_host::enabled() && flags.core_port != 0
+        && std::env::var("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN").is_ok_and(|v| !v.is_empty());
+    #[cfg(windows)]
+    let bind = {
+        let mut protocols = vec![sunday_p2p::ALPN.to_vec()];
+        if native_media {
+            protocols.push(sunday_p2p::native_media_wire::MEDIA_ALPN.to_vec());
+        } else if !original_backend && !native_media_host::enabled() {
+            protocols.push(sunday_p2p::remote_desktop::ALPN.to_vec());
+        }
+        identity.endpoint_with_protocols(protocols)
+    };
+    #[cfg(not(windows))]
+    let bind = identity.endpoint();
+    let startup = tokio::time::timeout(std::time::Duration::from_secs(15), bind)
         .await
         .context("传输端点初始化超时，请检查本机网络")
         .and_then(std::convert::identity);
@@ -284,12 +423,15 @@ async fn serve(args: Vec<String>) -> Result<()> {
     };
     // 出票前等中继就绪，否则票据里只有当时的局域网地址。
     let addr = sunday_p2p::dialable_addr(&endpoint, std::time::Duration::from_secs(10)).await;
-    // user:“票据不可伪造（绑定节点身份/公钥）、不可重放到其它设备”+(签名用这台机器的节点
-    // 私钥，校验用票据里同一个节点 id 的公钥；票据里还有一次性随机数与过期时间)。
-    let ticket = pair::issue(identity.secret(), &addr, PAIRING_TTL, pair::now())?;
     // user:“用过即失效”+(一次性记录和可信名单一样落在自己的目录里，进程重启也记得)。
-    let trust = Arc::new(Mutex::new(TrustStore::load(&flags.dir)?));
-    let grants = Arc::new(Mutex::new(PairingGrants::load(&flags.dir)?));
+    let (trust, grants, ticket) = {
+        let _state = pair::state_lock(&flags.dir)?;
+        let mut trust = TrustStore::load(&flags.dir)?;
+        let mut grants = PairingGrants::load(&flags.dir)?;
+        grants.finish_decisions(&mut trust)?;
+        let ticket = grants.current_invitation(&addr, pair::now(), false)?;
+        (Arc::new(Mutex::new(trust)), Arc::new(Mutex::new(grants)), ticket)
+    };
     println!("NAME {}", flags.name);
     println!("ID {}", endpoint.id());
     println!("TICKET {}", ticket.text);
@@ -298,14 +440,8 @@ async fn serve(args: Vec<String>) -> Result<()> {
         ticket: ticket.text.clone(),
         expires_at: ticket.expires_at,
     });
-    // user:“票据就是完整控制权”+(拿到它的人可以调用 Core 的任何 RPC，包括执行工具。
-    // 日志会被复制出去排障，所以默认只记前缀；要用日志里的票据做实验时显式开环境变量)。
-    let logged_ticket = if std::env::var("SUNDAY_P2P_LOG_TICKET").ok().as_deref() == Some("1") {
-        ticket.text.clone()
-    } else {
-        format!("{}…", &ticket.text[..ticket.text.len().min(24)])
-    };
-    diary(&flags.dir, &format!("TICKET {logged_ticket}"));
+    // A long-lived code is a local pairing credential, not a diagnostic value.
+    diary(&flags.dir, "PAIRING INVITE READY");
     for line in sunday_p2p::relay_summary(&endpoint) {
         println!("RELAY {line}");
         status(StatusEvent::Relay {
@@ -314,6 +450,12 @@ async fn serve(args: Vec<String>) -> Result<()> {
         diary(&flags.dir, &format!("RELAY {line}"));
     }
     let receive_transfers = sunday_p2p::transfer::ReceiveTransfers::default();
+    let phones = ordinary_file_to_phone::Phones::default();
+    let (phone_files_pipe, mut phone_jobs) = tokio::sync::mpsc::channel(16);
+    let outgoing = phones.clone();
+    tokio::spawn(async move {
+        while let Some(job) = phone_jobs.recv().await { outgoing.dispatch(job); }
+    });
     let (cancel, mut cancel_requests) = tokio::sync::mpsc::channel::<String>(32);
     let cancellations = receive_transfers.clone();
     tokio::spawn(async move {
@@ -321,56 +463,70 @@ async fn serve(args: Vec<String>) -> Result<()> {
             let _ = cancellations.cancel_receiving(&id);
         }
     });
-    // user:“三项全做”+(网络地址变化或用户点重新生成时使用同一套换码逻辑，保留在线连接)。
+    // User-initiated replacement, or rotate after a committed single use.
+    // Address changes don't invalidate a still-unused invitation.
     {
         let endpoint = endpoint.clone();
-        let secret = identity.secret().clone();
         let grants = Arc::clone(&grants);
-        let mut current_addr = addr.clone();
-        let mut current = (ticket.nonce.clone(), ticket.expires_at);
-        let (renew, mut renew_requests) = tokio::sync::mpsc::channel(1);
-        std::thread::spawn(move || read_desktop_commands(std::io::stdin().lock(), renew, Some(cancel)));
+        let mut current = ticket.text.clone();
+        let (renew, mut renew_requests) = tokio::sync::mpsc::channel(4);
+        #[cfg(windows)]
+        let desktop = {
+            let mut legacy = desktop_commands(endpoint.clone());
+            move |request, peer, invite| if !original_backend { legacy(request, peer, invite); }
+        };
+        #[cfg(not(windows))]
+        let desktop = |_: u64, _: String, _: Option<String>| {};
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        let owner_detached: Option<OwnerDetached> = flags.original_owner.clone().map(|owner|
+            Box::new(move ||owner.close()) as OwnerDetached);
+        #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+        let owner_detached: Option<OwnerDetached> = None;
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        let local_password_setup: Option<LocalPasswordSetup> = flags.original_owner.clone().map(|owner|
+            Box::new(move |request, action| owner.reply_to_local_password_setup(request, action)) as LocalPasswordSetup);
+        #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+        let local_password_setup: Option<LocalPasswordSetup> = None;
+        #[cfg(windows)]
+        let local_wallpaper_read: Option<LocalWallpaperRead> = {
+            let runtime = tokio::runtime::Handle::current();
+            Some(Box::new(move |request| {
+                runtime.spawn(async move {
+                    let reply = wallpaper_thumbnail::for_local_owner().await.unwrap_or(serde_json::Value::Null);
+                    // Private reply: the desktop owner consumes this before log/status routing.
+                    println!("DESKTOP-WALLPAPER-V1 {} {}", request, reply);
+                });
+            }))
+        };
+        #[cfg(not(windows))]
+        let local_wallpaper_read: Option<LocalWallpaperRead> = None;
+        std::thread::spawn(move || read_desktop_commands(std::io::stdin().lock(), renew,
+            Some(cancel), desktop, Some(phone_files_pipe), owner_detached, local_password_setup, local_wallpaper_read));
         tokio::spawn(async move {
-            use iroh::Watcher as _;
-            let mut watcher = endpoint.watch_addr();
-            loop {
-                let (next_addr, manual) = tokio::select! {
-                    result = watcher.updated() => match result {
-                        Ok(addr) if addr == current_addr => continue,
-                        Ok(addr) => (addr, false),
-                        Err(_) => break,
-                    },
-                    Some(()) = renew_requests.recv() => (endpoint.addr(), true),
-                };
-                let Ok(fresh) = pair::issue(&secret, &next_addr, PAIRING_TTL, pair::now()) else {
-                    continue;
-                };
-                {
+            while let Some(replace) = renew_requests.recv().await {
+                let result = {
                     let mut guard = grants.lock().await;
-                    if let Err(error) = guard.reload_if_stale() {
-                        eprintln!("[sunday-p2p] cannot reload pairing state before rotating: {error}");
+                    (|| {
+                        let _state = guard.directory().context("pairing state has no directory")
+                            .and_then(pair::state_lock)?;
+                        guard.reload_if_stale()?;
+                        guard.current_invitation(&endpoint.addr(), pair::now(), replace)
+                    })()
+                };
+                let fresh = match result {
+                    Ok(fresh) => fresh,
+                    Err(error) => {
+                        eprintln!("[sunday-p2p] cannot refresh pairing invitation: {error}");
                         continue;
                     }
-                    let mut updated = guard.clone();
-                    if manual {
-                        updated.retire(&current.0, current.1);
-                    } else {
-                        updated.retire_after_address_change(&current.0, current.1);
-                    }
-                    if let Err(error) = updated.save() {
-                        eprintln!("[sunday-p2p] cannot persist pairing rotation: {error}");
-                        continue;
-                    }
-                    *guard = updated;
+                };
+                if fresh.text == current {
+                    continue;
                 }
-                current_addr = next_addr;
-                current = (fresh.nonce.clone(), fresh.expires_at);
+                current = fresh.text.clone();
                 println!("TICKET {}", fresh.text);
                 println!("EXPIRES {}", fresh.expires_at);
-                status(StatusEvent::Ticket {
-                    ticket: fresh.text.clone(),
-                    expires_at: fresh.expires_at,
-                });
+                status(StatusEvent::Ticket { ticket: fresh.text, expires_at: fresh.expires_at });
             }
         });
     }
@@ -386,6 +542,18 @@ async fn serve(args: Vec<String>) -> Result<()> {
     });
     let flags = Arc::new(flags);
     let handshake_slots = Arc::new(tokio::sync::Semaphore::new(16));
+    #[cfg(windows)]
+    let desktop_slots = Arc::new(tokio::sync::Semaphore::new(4));
+    #[cfg(windows)]
+    let native_media_slots = native_media_host::MediaSlots::default();
+    #[cfg(windows)]
+    let native_media_profile = if native_media {
+        native_media_host::MediaProfile::configured(endpoint.id())
+    } else {
+        native_media_host::MediaProfile::Encoded
+    };
+    #[cfg(windows)]
+    let native_media_admissions = Arc::new(tokio::sync::Semaphore::new(4));
     let peer_events = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
     loop {
         let permit = Arc::clone(&handshake_slots).acquire_owned().await?;
@@ -396,15 +564,106 @@ async fn serve(args: Vec<String>) -> Result<()> {
         let grants = Arc::clone(&grants);
         let transfers = receive_transfers.clone();
         let peer_events = Arc::clone(&peer_events);
+        let phones = phones.clone();
+        #[cfg(windows)]
+        let desktop_slots = Arc::clone(&desktop_slots);
+        #[cfg(windows)]
+        let native_media_slots = native_media_slots.clone();
+        #[cfg(windows)]
+        let native_media_profile = native_media_profile.clone();
+        #[cfg(windows)]
+        let native_media_admissions = Arc::clone(&native_media_admissions);
         tokio::spawn(async move {
-            let handshake = ServerLink::handshake(&endpoint, incoming, trust, grants, &flags.name);
+            // (远桌连接复用 Sunday M 的监听、中继和设备密钥)。
+            let handshake = async {
+                let connection = incoming.await.context("handshake failed")?;
+                #[cfg(windows)]
+                if native_media && connection.alpn() == sunday_p2p::native_media_wire::MEDIA_ALPN {
+                    if let Ok(slot) = native_media_admissions.try_acquire_owned() {
+                        let dir = flags.dir.clone();
+                        let (port, token) = (flags.core_port, flags.core_token.clone());
+                        let bridge = std::env::var("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN").unwrap_or_default();
+                        tokio::spawn(async move {
+                            let _ = native_media_host::serve_profile(connection, &dir, port, &token, &bridge,
+                                                              &native_media_slots, Some(slot), native_media_profile).await;
+                        });
+                    }
+                    return Ok(None);
+                }
+                #[cfg(windows)]
+                if connection.alpn() == sunday_p2p::remote_desktop::ALPN {
+                    if !experimental_rdp_enabled() {
+                        return Ok(None);
+                    }
+                    if let Ok(slot) = desktop_slots.try_acquire_owned() {
+                        let dir = flags.dir.clone();
+                        tokio::spawn(async move {
+                            let _slot = slot;
+                            let _ = sunday_p2p::remote_desktop::serve(connection, &dir).await;
+                        });
+                    }
+                    return Ok(None);
+                }
+                let phase = ServerLink::handshake_with_approval(&endpoint, connection, trust, Arc::clone(&grants), &flags.name).await?;
+                match phase {
+                    ServerHandshake::Ready(link) if !link.trusted => {
+                        // Rejected legacy links still drain under the original admission permit.
+                        serve_peer(link, &endpoint, flags.clone(), transfers.clone(), peer_events.clone(), phones.clone(), Arc::clone(&grants)).await;
+                        Ok(None)
+                    }
+                    phase => Ok(Some(phase)),
+                }
+            };
             match finish_handshake(permit, std::time::Duration::from_secs(12), handshake).await {
-                Ok(link) => serve_peer(link, flags, transfers, peer_events).await,
+                Ok(Some(ServerHandshake::Ready(link))) => serve_peer(link, &endpoint, flags, transfers, peer_events, phones, grants).await,
+                Ok(Some(ServerHandshake::Waiting(waiting))) => match waiting.finish().await {
+                    Ok(link) => serve_peer(link, &endpoint, flags, transfers, peer_events, phones, grants).await,
+                    Err(_) => {} // Expired/closed pre-admission streams cannot reach Core.
+                },
+                Ok(None) => {},
                 Err(error) => {
                     let line = format!("ACCEPT ERROR {error:#}");
                     eprintln!("{line}");
                     diary(&flags.dir, &line);
                 }
+            }
+        });
+    }
+}
+
+#[cfg(windows)]
+fn experimental_rdp_enabled() -> bool {
+    std::env::var("SUNDAY_ENABLE_EXPERIMENTAL_RDP").ok().as_deref() == Some("1")
+}
+
+#[cfg(windows)]
+fn desktop_commands(endpoint: sunday_p2p::iroh::Endpoint) -> impl FnMut(u64, String, Option<String>) {
+    let tasks = Arc::new(tokio::sync::Semaphore::new(1));
+    let runtime = tokio::runtime::Handle::current();
+    move |request, peer, invite| {
+        if !experimental_rdp_enabled() {
+            status(StatusEvent::DesktopOpened {
+                request, error: Some("Windows RDP 实验未启用".into()),
+            });
+            return;
+        }
+        let Ok(slot) = tasks.clone().try_acquire_owned() else {
+            status(StatusEvent::DesktopOpened { request, error: Some("请先关闭当前远程桌面窗口".into()) });
+            return;
+        };
+        let endpoint = endpoint.clone();
+        runtime.spawn(async move {
+            let _slot = slot;
+            let result = match peer.parse() {
+                Ok(peer) => sunday_p2p::remote_desktop::open(&endpoint, peer, invite.as_deref()).await,
+                Err(_) => Err(anyhow::anyhow!("请输入有效的设备地址")),
+            };
+            match result {
+                Ok(session) => {
+                    status(StatusEvent::DesktopOpened { request, error: None });
+                    let _ = session.await;
+                }
+                Err(error) => status(StatusEvent::DesktopOpened { request, error: Some(error.to_string()) }),
             }
         });
     }
@@ -440,6 +699,94 @@ async fn remote_repair_slow_handshake_does_not_block_another_device() {
     );
     assert!(slow.await.unwrap().is_err());
     assert_eq!(slots.available_permits(), 2);
+}
+
+#[tokio::test]
+async fn invitation_preview_routes_the_same_single_invitation_on_authenticated_loopback() -> Result<()> {
+    use sunday_p2p::iroh::{endpoint::presets, Endpoint, EndpointAddr, RelayMode};
+    use std::{net::Ipv4Addr, time::Duration};
+    tokio::time::timeout(Duration::from_secs(12), async {
+        let dir = PathBuf::from(std::env::var_os("SUNDAY_INVITE_TEST_DIR")
+            .context("explicit synthetic test directory required")?)
+            .join(pair::new_nonce());
+        std::fs::create_dir_all(&dir)?;
+        let local = || {
+            Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled)
+                .clear_ip_transports().bind_addr((Ipv4Addr::LOCALHOST, 0))
+        };
+        let server = local()?.alpns(vec![sunday_p2p::ALPN.to_vec()]).bind().await?;
+        let caller = local()?.bind().await?;
+        let address = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
+        let server_id = server.id().to_string();
+        let caller_id = caller.id().to_string();
+        let mut store = TrustStore::load(&dir)?;
+        store.trust(&caller_id, "Synthetic requesting tablet");
+        assert!(store.set_remote_control(&caller_id, true)); // Explicitly not invite permission.
+        store.save()?;
+        let mut initial_grants = PairingGrants::load(&dir)?;
+        let original = initial_grants.current_invitation(&address, pair::now(), false)?;
+        let grants = Arc::new(Mutex::new(initial_grants));
+        let admission = Arc::new(Mutex::new(store));
+        let flags = Arc::new(parse(vec!["--dir".into(), dir.to_string_lossy().into_owned(),
+            "--name".into(), "Synthetic issuing PC".into()])?);
+        let accept_server = server.clone();
+        let accept_grants = Arc::clone(&grants);
+        let serve = tokio::spawn(async move {
+            let link = ServerLink::accept(&accept_server, admission, Arc::clone(&accept_grants),
+                "Synthetic issuing PC").await?.context("missing loopback link")?;
+            if !link.trusted { bail!("expected authenticated loopback peer"); }
+            serve_peer(link, &accept_server, flags, sunday_p2p::transfer::ReceiveTransfers::default(),
+                PeerEvents::default(), ordinary_file_to_phone::Phones::default(), accept_grants).await;
+            Ok::<_, anyhow::Error>(())
+        });
+        let resume = sunday_p2p::encode_ticket(&address)?;
+        let client = Client::dial(&caller, &resume, "Synthetic requesting tablet").await?;
+        let request = || client.call_with_timeout(pair::INVITE_SHARE_METHOD, serde_json::json!({}), Duration::from_secs(2));
+        let permission = || vec!["--dir".into(), dir.to_string_lossy().into_owned(), "--id".into(), caller_id.clone()];
+
+        let denied = request().await?;
+        // Do not use assert_eq! with a possible ticket in either value.
+        anyhow::ensure!(denied == serde_json::json!({"state":"permission_required"}), "remote-control-only access must be denied");
+        change_invite_share(permission(), true)?;
+        for _ in 0..2 {
+            let round = request().await?;
+            anyhow::ensure!(round["state"] == "ready"
+                && round["issuer"].as_str() == Some(server_id.as_str())
+                && round["ticket"].as_str() == Some(original.text.as_str())
+                && round["expiresAt"].as_u64() == Some(original.expires_at), "preview must match the issuer's single local invitation");
+        }
+        anyhow::ensure!(client.call_with_timeout(pair::INVITE_SHARE_METHOD,
+            serde_json::json!({"unexpected":true}), Duration::from_secs(2)).await.is_err(), "scope must be empty");
+        {
+            // Simulate the existing add-device confirmation after a third
+            // synthetic device scans. Use exactly the production nonce/receipt.
+            let mut state = grants.lock().await;
+            let _disk = pair::state_lock(&dir)?;
+            let mut trust = TrustStore::load(&dir)?;
+            let joining_id = sunday_p2p::iroh::SecretKey::generate().public().to_string();
+            let now = pair::now();
+            assert_eq!(state.request(&original.nonce, &joining_id, "Synthetic new device", original.expires_at, now), pair::PairingRequest::Waiting);
+            let decision = state.pending_for(&joining_id).context("missing confirmation")?.request_id.clone();
+            anyhow::ensure!(state.decide(&mut trust, &joining_id, &decision, true, now)?.is_some(), "single confirmation must consume the published code");
+        }
+        let consumed = request().await?;
+        anyhow::ensure!(consumed == serde_json::json!({"state":"not_ready"}), "consumed invitation must be absent");
+        {
+            let mut state = grants.lock().await;
+            let _disk = pair::state_lock(&dir)?;
+            let next = state.current_invitation(&address, pair::now(), false)?;
+            anyhow::ensure!(next.text != original.text, "only the original consumer can rotate the shared code");
+        }
+        let rotated = request().await?;
+        anyhow::ensure!(rotated["state"] == "ready" && rotated["ticket"].as_str() != Some(original.text.as_str()), "old code must never reappear");
+        change_invite_share(permission(), false)?;
+        let withdrawn = request().await?;
+        anyhow::ensure!(withdrawn == serde_json::json!({"state":"permission_required"}), "withdrawal must take effect on the already-open link");
+        serve.abort();
+        caller.close().await;
+        server.close().await;
+        Ok(())
+    }).await.context("synthetic invitation verification timeout")?
 }
 
 type ThreadState = Arc<std::sync::Mutex<sunday_p2p::events::ThreadCursors>>;
@@ -625,10 +972,18 @@ async fn forward_core_event(
     method: &str,
     params: serde_json::Value,
 ) -> Result<()> {
+    // (远端的大快照通知降为补漏信号，不与正常消息争抢写入)。
+    let (method, params) = if method == "thread/snapshot" && serde_json::to_vec(&params)?.len() > 512 * 1024 {
+        ("thread/gap", serde_json::json!({
+            "thread_id": params["thread_id"], "through_seq": params["snapshot_seq"], "reason": "large_snapshot",
+        }))
+    } else {
+        (method, params)
+    };
     if cursor
         .lock()
         .unwrap_or_else(|error| error.into_inner())
-        .already_delivered(&params)
+        .already_delivered(method, &params)
     {
         return Ok(());
     }
@@ -646,16 +1001,24 @@ async fn forward_core_event(
     cursor
         .lock()
         .unwrap_or_else(|error| error.into_inner())
-        .delivered(&params);
+        .delivered(method, &params);
     Ok(())
 }
 
 async fn serve_peer(
     link: ServerLink,
+    _owned_endpoint: &iroh::Endpoint,
     flags: Arc<Flags>,
     receive_transfers: sunday_p2p::transfer::ReceiveTransfers,
     peer_events: PeerEvents,
+    phones: ordinary_file_to_phone::Phones,
+    invite_grants: Arc<Mutex<PairingGrants>>,
 ) {
+    let invite_issuer = _owned_endpoint.id().to_string();
+    // (状态日志逐条连接关联，包括同一设备重连时尚未收尾的连接)。
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_LINK: AtomicU64 = AtomicU64::new(1);
+    let link_id = (u64::from(std::process::id()) << 32) + NEXT_LINK.fetch_add(1, Ordering::Relaxed);
     let path = link.path();
     println!(
         "PEER {} trusted={} path={}",
@@ -672,14 +1035,19 @@ async fn serve_peer(
             path.as_str()
         ),
     );
+    let target = link.file_push_target();
+    let receives_ordinary_files = target.is_some();
+    let _file_link = link.trusted.then(|| phones.add(link.peer.clone(), link_id, target));
     status(StatusEvent::Peer {
         peer: link.peer.clone(),
+        link_id,
         name: link.peer_name.clone(),
         trusted: link.trusted,
+        receives_ordinary_files,
         path: path.as_str().to_owned(),
     });
     // 打洞可能在握手之后几秒才成功，路径会变：用事件流报变化，不轮询。
-    {
+    if link.trusted {
         let peer = link.peer.clone();
         let dir = flags.dir.clone();
         let log_dir = dir.clone();
@@ -688,6 +1056,7 @@ async fn serve_peer(
             let line = format!("PATH {} path={} rtt={}ms", peer, kind.as_str(), rtt_ms);
             status(StatusEvent::Path {
                 peer: peer.clone(),
+                link_id,
                 path: kind.as_str().to_owned(),
                 rtt_ms,
             });
@@ -695,15 +1064,16 @@ async fn serve_peer(
         });
     }
     if !link.trusted {
-        // user:“允许撤销授权”+(被撤销的设备在握手里已经拿到 trusted=false，这里主动收掉，
-        // 对端会看到「已被撤销」而不是一句看不懂的 closed by peer)。
+        // (电脑仍需确认；
+        // 正常结束本次握手，避免客户端丢失待确认或拒绝的提示，不继续提供任何远程方法)。
         println!("PEER-REJECTED {}", link.peer);
         diary(&flags.dir, &format!("PEER-REJECTED {}", link.peer));
         status(StatusEvent::PeerClosed {
             peer: link.peer.clone(),
+            link_id,
             reason: "device_rejected".to_owned(),
         });
-        link.close();
+        link.finish_denial().await;
         return;
     }
     // 每来一台设备就起一条事件泵：Core 的通知按帧推回给对端。
@@ -743,6 +1113,15 @@ async fn serve_peer(
     let progress_peer = peer.clone();
     let progress_from = link.peer_name.clone();
     let trusted_peer = link.trusted;
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    let original_owner = flags.original_owner.clone();
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    let _signal_worker = original_owner.as_ref().and_then(|owner| {
+        let port = owner.signal_port()?;
+        let owner = Arc::clone(owner);
+        let peer = peer.clone();
+        link.serve_crossdesk_signal(port, Arc::new(move |session| owner.permits_signal(&peer, session)))
+    });
     let sink: sunday_p2p::transfer::ProgressSink =
         Arc::new(move |progress: sunday_p2p::transfer::Progress| {
             println!(
@@ -799,23 +1178,32 @@ async fn serve_peer(
                 );
             }
         });
-    let receiver = Arc::new(sunday_p2p::transfer::Receiver::for_peer(
+    let receiver = sunday_p2p::transfer::Receiver::for_peer(
         receive_root,
         trusted_peer,
         sink,
         receive_transfers,
         peer.clone(),
-    ));
-    let result = link
-        .serve(move |method, params| {
+    );
+    let receiver = Arc::new(receiver.with_desktop_inbox(flags.dir.clone()));
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    let recovery_scope = original_owner.as_ref().filter(|_| trusted_peer).map(|owner| {
+        owner.control_relay_owner(session_peer.clone(), link_id)
+    });
+    let handler = move |method: String, mut params: serde_json::Value| {
             let name = name.clone();
             let core_token = core_token.clone();
             let rpc = rpc.clone();
             let dir = handler_dir.clone();
             let session_peer = session_peer.clone();
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            let original_owner = original_owner.clone();
             let ready = ready.clone();
             let cursor = Arc::clone(&cursor);
             let receiver = Arc::clone(&receiver);
+            let phones = phones.clone();
+            let invite_grants = Arc::clone(&invite_grants);
+            let invite_issuer = invite_issuer.clone();
             async move {
                 // user:“只允许已信任设备互传”+(这条连接在 `serve` 里每条调用前都已经复核
                 // 撤权；`Receiver` 再按握手结论兜一道，未授权时连 offer 都不落盘——拒绝
@@ -827,6 +1215,60 @@ async fn serve_peer(
                     };
                 }
                 match method.as_str() {
+                    pair::INVITE_SHARE_METHOD => {
+                        anyhow::ensure!(trusted_peer && params.as_object().is_some_and(|object| object.is_empty()),
+                            "invalid invite preview request");
+                        invite_preview_reply(&invite_grants, &invite_issuer, &session_peer).await
+                    }
+                    "file-library/send-project-file" | "file-library/send-host-file" => {
+                        anyhow::ensure!(trusted_peer && core_port != 0 && phones.receives_on(&session_peer, link_id),
+                            "这台配对设备没有准备好收件");
+                        let id = params.get("id").and_then(serde_json::Value::as_str)
+                            .filter(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+                            .ok_or_else(|| anyhow::anyhow!("传输编号无效"))?.to_owned();
+                        let path = params.get("path").and_then(serde_json::Value::as_str)
+                            .filter(|value| !value.is_empty() && value.len() <= 4096)
+                            .ok_or_else(|| anyhow::anyhow!("缺少文件路径"))?;
+                        let input = if method == "file-library/send-host-file" {
+                            serde_json::json!({"scope":"host", "path":path})
+                        } else {
+                            let project = params.get("project_id").and_then(serde_json::Value::as_str)
+                                .filter(|value| !value.is_empty() && value.len() <= 128)
+                                .ok_or_else(|| anyhow::anyhow!("缺少原件项目"))?;
+                            serde_json::json!({"project_id":project, "path":path})
+                        };
+                        let body = serde_json::to_vec(&input)?;
+                        let proof = std::env::var("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN")
+                            .context("电脑文件传输宿主未就绪")?;
+                        let (status, _, answer) = tokio::task::spawn_blocking(move || {
+                            sunday_p2p::proxy::call_core_raw(
+                                "127.0.0.1", core_port, &core_token, "POST",
+                                "/api/core/file-library/native/transfer-source",
+                                &[("X-Sunday-Local-Host".to_owned(), proof), ("Content-Type".to_owned(), "application/json".to_owned())],
+                                Some(body),
+                            )
+                        }).await??;
+                        if status != 200 {
+                            let problem: serde_json::Value = serde_json::from_slice(&answer).unwrap_or_default();
+                            bail!("{}", problem["detail"].as_str().unwrap_or("电脑找不到可发送的文件"));
+                        }
+                        let answer: serde_json::Value = serde_json::from_slice(&answer)?;
+                        let source = PathBuf::from(answer["source"].as_str().ok_or_else(|| anyhow::anyhow!("无效的原件回执"))?);
+                        anyhow::ensure!(source.is_absolute() && phones.receives_on(&session_peer, link_id),
+                            "工作设备已切换，未发起传输");
+                        anyhow::ensure!(phones.dispatch(sunday_p2p_status::PhoneFileCommand::Send {
+                            id: id.clone(), peer: session_peer, source,
+                            name: answer["name"].as_str().unwrap_or("").to_owned(),
+                        }), "传输暂未开始：请检查手机在线状态或等待上一笔完成");
+                        Ok(serde_json::json!({"id": id, "requested": true}))
+                    }
+                    #[cfg(windows)]
+                    "remote-desktop/wallpaper-thumbnail" => {
+                        if !trusted_peer || !(params.is_null() || params.as_object().is_some_and(|o| o.is_empty())) {
+                            bail!("Wallpaper thumbnail unavailable");
+                        }
+                        wallpaper_thumbnail::for_authorized_peer(dir, session_peer).await
+                    }
                     "ping" => Ok(serde_json::json!({ "pong": true })),
                     "whoami" => Ok(serde_json::json!({ "device": name })),
                     "echo" => Ok(params),
@@ -839,11 +1281,42 @@ async fn serve_peer(
                         ready.send_replace(true);
                         println!("SESSION {}", session_peer);
                         diary(&dir, &format!("SESSION {session_peer}"));
-                        status(StatusEvent::Session { peer: session_peer.clone() });
+                        status(StatusEvent::Session { peer: session_peer.clone(), link_id });
                         Ok(bridge.initialize_result())
                     }
                     // 介绍完成的确认通知：Core 那边早就不需要了。
                     "initialized" => Ok(serde_json::json!({})),
+                    // (走已配对的原生隧道保存脱敏诊断)。
+                    "diagnostics/mobile-connection" => {
+                        if !trusted_peer || core_port == 0 {
+                            bail!("手机诊断日志接收不可用");
+                        }
+                        let body = serde_json::to_vec(&params)?;
+                        if body.len() > 16 * 1024 {
+                            bail!("手机诊断日志超过单批大小");
+                        }
+                        let (status, _, reply) = tokio::task::spawn_blocking(move || {
+                            sunday_p2p::proxy::call_core_raw(
+                                "127.0.0.1", core_port, &core_token, "POST",
+                                "/api/core/diagnostics/mobile-connection",
+                                &[("Content-Type".to_owned(), "application/json".to_owned())], Some(body),
+                            )
+                        }).await??;
+                        if status != 200 {
+                            bail!("手机诊断日志保存失败（{status}）");
+                        }
+                        Ok(serde_json::from_slice(&reply)?)
+                    }
+                    // Only the four closed native RPCs exist. The peer here
+                    // comes from the authenticated Iroh handshake, never JSON.
+                    // No administrative endpoint has any generic RPC form.
+                    namespace if namespace.starts_with("crossdesk/") => {
+                        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+                        if let Some(owner) = original_owner {
+                            return owner.rpc(trusted_peer, link_id, &session_peer, namespace, &params).await;
+                        }
+                        bail!("Current native owner unavailable")
+                    }
                     // 远程的 Core 调用：把 method/path 原样转给本机 Core。
                     "core_http" => {
                         if core_port == 0 {
@@ -862,6 +1335,10 @@ async fn serve_peer(
                         // user:“连上电脑了之后也没有出现项目”+(界面用相对路径 /projects，
                         // 本机通道在宿主里补了 /api/core 前缀，这条远程转发以前没有补，
                         // 于是电脑上每个这样的请求都是 404)。
+                        anyhow::ensure!(http.bytes().all(|b|b.is_ascii_uppercase()) && !http.is_empty()
+                            && path.starts_with('/') && !path.starts_with("//")
+                            && !path.bytes().any(|b|b <= 0x20 || b==0x7f || b==b'\\'),
+                            "Invalid Core request");
                         let path = if path.starts_with("/api/") {
                             path
                         } else {
@@ -870,19 +1347,43 @@ async fn serve_peer(
                         // user:“远程模式下附件发不出去、图片预览是坏的”+(以前这条只带
                         // JSON 文本，multipart 和图片字节全被当文本毁掉；现在头与字节原样
                         // 透传，回答也按字节带回去)。
-                        let headers: Vec<(String, String)> = params
+                        let mut headers: Vec<(String, String)> = params
                             .get("headers")
                             .and_then(|value| value.as_object())
                             .map(|map| {
                                 map.iter()
                                     .filter_map(|(name, value)| {
-                                        value
-                                            .as_str()
-                                            .map(|text| (name.clone(), text.to_owned()))
+                                        if ["x-sunday-local-host", "x-sunday-remote-bridge", "x-sunday-remote-peer", "x-sunday-file-caller"]
+                                            .iter()
+                                            .any(|key| name.trim().eq_ignore_ascii_case(key)) {
+                                            return None;
+                                        }
+                                        let text = value.as_str()?;
+                                        if name.is_empty() || !name.bytes().all(|b|b.is_ascii_alphanumeric() || b"-_".contains(&b))
+                                            || text.bytes().any(|b|b < 0x20 || b==0x7f) { return None; }
+                                        Some((name.clone(), text.to_owned()))
                                     })
                                     .collect()
                             })
                             .unwrap_or_default();
+                        headers.push(("X-Sunday-File-Caller".to_owned(), "paired".to_owned()));
+                        // Only the transport, not the phone, supplies the authenticated peer for remote control.
+                        if path.starts_with("/api/core/native-remote-desktop/") {
+                            if !trusted_peer || !matches!(
+                                (http.as_str(), path.as_str()),
+                                ("POST", "/api/core/native-remote-desktop/request")
+                                    | ("GET", "/api/core/native-remote-desktop/state")
+                                    | ("GET", "/api/core/native-remote-desktop/frame")
+                                    | ("POST", "/api/core/native-remote-desktop/click")
+                                    | ("POST", "/api/core/native-remote-desktop/stop")
+                            ) {
+                                bail!("远程桌面接口需要受信任设备；授权只能在被控电脑操作");
+                            }
+                            let proof = std::env::var("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN")
+                                .context("这台电脑尚未启用 Sunday 原生远控")?;
+                            headers.push(("X-Sunday-Remote-Bridge".to_owned(), proof));
+                            headers.push(("X-Sunday-Remote-Peer".to_owned(), session_peer.clone()));
+                        }
                         let body = match params.get("body_b64").and_then(|value| value.as_str()) {
                             Some(text) if !text.is_empty() => {
                                 Some(B64.decode(text).context("请求体不是合法的 base64")?)
@@ -919,13 +1420,24 @@ async fn serve_peer(
                             bail!("这台设备没有配置 Core 端口");
                         }
                         remember_thread(&cursor, &params, false);
+                        let history = limit_remote_history(other, &mut params);
                         let bridge = ensure_core_bridge(&rpc, &cursor, core_port, &core_token).await?;
-                        bridge.call(other, params).await
+                        let response = bridge.call(other, params).await?;
+                        if history && serde_json::to_vec(&response)?.len() > 1024 * 1024 {
+                            bail!("这页会话内容过大，无法通过远程连接整页传输");
+                        }
+                        Ok(response)
                     }
                 }
             }
-        })
-        .await;
+        };
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    let result = match recovery_scope {
+        Some(scope) => link.serve_with_control_relay_recovery(_owned_endpoint, scope, handler).await,
+        None => link.serve(handler).await,
+    };
+    #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+    let result = link.serve(handler).await;
     *closed.lock().await = true;
     match result {
         Ok(()) => {
@@ -933,7 +1445,8 @@ async fn serve_peer(
             diary(&log_dir, &format!("PEER-CLOSED {}", peer));
             status(StatusEvent::PeerClosed {
                 peer: peer.clone(),
-                reason: String::new(),
+                link_id,
+                reason: "peer_closed_normally".to_owned(),
             });
         }
         Err(error) => {
@@ -941,10 +1454,36 @@ async fn serve_peer(
             diary(&log_dir, &format!("PEER-ERROR {} {error:#}", peer));
             status(StatusEvent::PeerClosed {
                 peer: peer.clone(),
-                reason: error.to_string(),
+                link_id,
+                reason: format!("{error:#}"),
             });
         }
     }
+}
+
+fn limit_remote_history(method: &str, params: &mut serde_json::Value) -> bool {
+    // (直连和中继统一用小历史页，旧手机也受保护)。
+    if matches!(method, "thread/read" | "thread.read" | "thread/resume" | "thread.resume"
+        | "thread/history" | "thread.history" | "thread/pageAround" | "thread.pageAround") {
+        if let Some(values) = params.as_object_mut() {
+            let bytes = values.get("page_bytes").or_else(|| values.get("pageBytes"))
+                .and_then(serde_json::Value::as_u64).unwrap_or(256 * 1024).min(256 * 1024);
+            values.insert("page_bytes".into(), serde_json::json!(bytes));
+        }
+        return true;
+    }
+    false
+}
+
+#[test]
+fn remote_history_bounds_requested_and_default_pages() {
+    let mut params = serde_json::json!({ "thread_id": "t", "pageBytes": 1_000_000_000 });
+    assert!(limit_remote_history("thread/read", &mut params));
+    assert_eq!(params["page_bytes"], 256 * 1024);
+    let mut params = serde_json::json!({ "thread_id": "t" });
+    assert!(limit_remote_history("thread.history", &mut params));
+    assert_eq!(params["page_bytes"], 256 * 1024);
+    assert!(!limit_remote_history("turn/start", &mut params));
 }
 
 /// 列出可信与被撤销的设备（和桌面宿主读的是同一份 `p2p-trust.json`）。
@@ -972,68 +1511,125 @@ fn pending(args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
-/// 电脑确认一台待确认设备：写可信名单并消费这张票。
 fn confirm(args: Vec<String>) -> Result<()> {
-    let flags = parse(args)?;
-    if flags.id.trim().is_empty() {
-        bail!("--id is required");
-    }
-    let mut store = TrustStore::load(&flags.dir)?;
-    store.reload_if_stale().ok();
-    let mut grants = PairingGrants::load(&flags.dir)?;
-    grants.reload_if_stale().ok();
-    let Some(device) = grants.confirm(flags.id.trim()) else {
-        println!("PENDING NOT FOUND {}", flags.id.trim());
-        return Ok(());
-    };
-    store.allow(&device.id);
-    store.trust(&device.id, &device.name);
-    store.save()?;
-    grants.save()?;
-    println!("CONFIRMED {} {}", device.id, device.name);
-    Ok(())
+    decide_pairing(args, true)
 }
 
-/// 电脑拒绝一台待确认设备：票作废，设备进入撤销名单。
 fn reject(args: Vec<String>) -> Result<()> {
+    decide_pairing(args, false)
+}
+
+fn decide_pairing(args: Vec<String>, accepted: bool) -> Result<()> {
     let flags = parse(args)?;
-    if flags.id.trim().is_empty() {
-        bail!("--id is required");
+    if flags.id.trim().is_empty() || flags.request_id.trim().is_empty() {
+        bail!("缺少当前配对申请，请刷新设备列表");
     }
+    let _state = pair::state_lock(&flags.dir)?;
     let mut store = TrustStore::load(&flags.dir)?;
-    store.reload_if_stale().ok();
     let mut grants = PairingGrants::load(&flags.dir)?;
-    grants.reload_if_stale().ok();
-    let Some(device) = grants.reject(flags.id.trim()) else {
-        println!("PENDING NOT FOUND {}", flags.id.trim());
-        return Ok(());
-    };
-    store.revoke(&device.id);
-    store.save()?;
-    grants.save()?;
-    println!("REJECTED {} {}", device.id, device.name);
+    if grants.decide_with_remote_control(&mut store, flags.id.trim(), flags.request_id.trim(),
+        accepted, accepted && flags.allow_remote_control, pair::now())?.is_none() {
+        bail!("这条配对申请已失效，请刷新设备列表");
+    }
+    println!("{}", if accepted { "CONFIRMED" } else { "REJECTED" });
     Ok(())
 }
 
-/// 撤销一台设备。
-///
-/// user:“用户移除设备后，当前已建立的连接立刻失去操作权限”+(写的还是那份名单文件；
-/// 正在跑的那条连接每次调用前都会按文件时间戳重读，所以撤销对活跃连接是当场生效)。
+fn revoke_remote_control(args: Vec<String>) -> Result<()> {
+    let flags = parse(args)?;
+    let id = flags.id.trim();
+    if id.is_empty() { bail!("--id is required"); }
+    let _state = pair::state_lock(&flags.dir)?;
+    let mut store = TrustStore::load(&flags.dir)?;
+    let mut grants = PairingGrants::load(&flags.dir)?;
+    grants.finish_decisions(&mut store)?;
+    if store.allows_remote_control(id) {
+        store.set_remote_control(id, false);
+        store.save()?;
+    }
+    println!("REMOTE CONTROL REVOKED");
+    Ok(())
+}
+
+async fn invite_preview_reply(
+    grants: &Mutex<PairingGrants>, issuer: &str, authenticated_peer: &str,
+) -> Result<serde_json::Value> {
+    // Serialize the reply while holding the same live worker's grants version.
+    // No invite text goes through stdout, the diary, or the Core proxy.
+    let preview = grants.lock().await.preview_share_invitation(issuer, authenticated_peer, pair::now())?;
+    Ok(match preview {
+        pair::InvitePreview::Ready(ticket) => serde_json::json!({
+            "state": "ready", "issuer": issuer, "ticket": ticket.text, "expiresAt": ticket.expires_at,
+        }),
+        pair::InvitePreview::PermissionRequired => serde_json::json!({ "state": "permission_required" }),
+        pair::InvitePreview::NotReady => serde_json::json!({ "state": "not_ready" }),
+    })
+}
+
+fn change_invite_share(args: Vec<String>, allowed: bool) -> Result<()> {
+    let flags = parse(args)?;
+    let id = flags.id.trim();
+    let _state = pair::state_lock(&flags.dir)?;
+    let mut store = TrustStore::load(&flags.dir)?;
+    PairingGrants::load(&flags.dir)?.finish_decisions(&mut store)?;
+    if !store.set_pairing_invite_share(id, allowed) {
+        bail!("这台设备已不在配对列表中");
+    }
+    store.save()?;
+    println!("INVITE SHARE {}", if allowed { "on" } else { "off" });
+    Ok(())
+}
+
+fn change_remote_clipboard(args: Vec<String>, allowed: bool) -> Result<()> {
+    let flags = parse(args)?;
+    let id = flags.id.trim();
+    if id.is_empty() { bail!("--id is required"); }
+    let _state = pair::state_lock(&flags.dir)?;
+    let mut store = TrustStore::load(&flags.dir)?;
+    PairingGrants::load(&flags.dir)?.finish_decisions(&mut store)?;
+    if !store.set_remote_clipboard(id, allowed) {
+        bail!("设备未获远控权限，或已取消配对");
+    }
+    store.save()?;
+    println!("CLIPBOARD {}", if allowed { "on" } else { "off" });
+    Ok(())
+}
+
 fn revoke(args: Vec<String>) -> Result<()> {
     let flags = parse(args)?;
-    if flags.id.trim().is_empty() {
+    let id = flags.id.trim();
+    if id.is_empty() {
         bail!("--id is required");
     }
+    let _state = pair::state_lock(&flags.dir)?;
     let mut store = TrustStore::load(&flags.dir)?;
-    // 先看一眼宿主有没有刚写过，别把自己的旧副本盖回去。
-    store.reload_if_stale().ok();
-    let changed = store.revoke(flags.id.trim());
+    let mut grants = PairingGrants::load(&flags.dir)?;
+    grants.finish_decisions(&mut store)?;
+    let removed = store.is_trusted(id);
+    let was_revoked = store.is_revoked(id);
+    let changed = store.revoke(id);
     store.save()?;
-    println!(
-        "REVOKED {} {}",
-        flags.id.trim(),
-        if changed { "yes" } else { "no" }
-    );
+    println!("REVOKED {} {}", id, if changed { "yes" } else { "no" });
+    println!("REMOVED {}", if removed { "yes" } else { "no" });
+    println!("KNOWN {}", if removed || was_revoked { "yes" } else { "no" });
+    Ok(())
+}
+
+fn allow(args: Vec<String>) -> Result<()> {
+    let flags = parse(args)?;
+    let id = flags.id.trim();
+    if id.is_empty() {
+        bail!("--id is required");
+    }
+    let _state = pair::state_lock(&flags.dir)?;
+    let mut store = TrustStore::load(&flags.dir)?;
+    let mut grants = PairingGrants::load(&flags.dir)?;
+    grants.finish_decisions(&mut store)?;
+    let allowed = store.allow(id);
+    if allowed {
+        store.save()?;
+    }
+    println!("ALLOWED {}", if allowed { "yes" } else { "no" });
     Ok(())
 }
 

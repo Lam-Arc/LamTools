@@ -1,8 +1,8 @@
 <template>
   <div class="right-sidebar-widget-renderer">
-    <div v-if="loading" class="right-sidebar-widget-state" role="status" aria-live="polite">{{ t("正在加载…") }}</div>
+    <div v-if="loading" class="right-sidebar-widget-state" role="status" aria-live="polite"><SundayStatus kind="loading">{{ t("正在加载…") }}</SundayStatus></div>
     <div v-else-if="error" class="right-sidebar-widget-state right-sidebar-widget-state--error" role="alert">
-      {{ error }}
+      <SundayStatus kind="error">{{ error }}</SundayStatus>
     </div>
     <component
       :is="component"
@@ -60,7 +60,7 @@
           <span>{{ 'text' in block && block.text ? block.text : formatValue('value' in block ? block.value : '') }}</span>
         </template>
       </div>
-      <div v-if="!loading && !error && !snapshot?.blocks?.length && !snapshot?.message" class="right-sidebar-widget-empty">{{ t("暂无可用数据") }}</div>
+      <div v-if="!loading && !error && !snapshot?.blocks?.length && !snapshot?.message" class="right-sidebar-widget-empty"><SundayStatus kind="empty">{{ t("暂无可用数据") }}</SundayStatus></div>
       <div v-if="actions.length" class="right-sidebar-widget-actions">
         <button
           v-for="action in actions"
@@ -85,6 +85,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, ref, watch } from 'vue'

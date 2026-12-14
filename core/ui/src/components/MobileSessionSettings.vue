@@ -119,6 +119,10 @@ const createdLabel = computed(() => formatCreatedAt(props.createdAt))
 }
 
 .mobile-session__page {
+  /* (信息表单和顶栏共用一条阅读栏)。 */
+  width: min(100%, 880px);
+  margin-inline: auto;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   height: 100%;

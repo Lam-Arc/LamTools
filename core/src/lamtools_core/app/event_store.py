@@ -290,28 +290,55 @@ class SqlAlchemyAppEventStore:
     # user:“该修修，相关插件也要修”+(按回合查询最后事件或真实终态，不受会话历史分页上限影响)。
     async def find_turn_event(
         self, db: AsyncSession, *, thread_id: str, turn_id: str,
-        terminal_only: bool = False,
+        terminal_only: bool = False, run_id: str | None = None, method: str | None = None,
     ) -> AppEventEnvelope | None:
         rust_db = self._can_use_rust(db)
         if rust_db is not None:
             row = await rust_db.call(
                 "events_find_turn_event",
-                {"thread_id": thread_id, "turn_id": turn_id, "terminal_only": bool(terminal_only)},
+                {"thread_id": thread_id, "turn_id": turn_id, "terminal_only": bool(terminal_only),
+                 "run_id": run_id, "method": method},
             )
             return self._envelope_from_dict(row) if isinstance(row, dict) else None
         model = self.event_model
         query = select(model).where(model.thread_id == thread_id, model.turn_id == turn_id)
+        if method:
+            query = query.where(model.method == method)
+        if run_id:
+            query = query.where(model.payload_json["run_id"].as_string() == run_id)
         if terminal_only:
             from lamtools_core.turn.model import TERMINAL_TURN_STATUSES
 
             query = query.where(
                 model.method == CORE_RUN_ITEM_METHOD,
                 model.payload_json["kind"].as_string() == "status",
-                model.payload_json["status"].as_string().in_(TERMINAL_TURN_STATUSES),
+                model.payload_json["status"].as_string().in_(TERMINAL_TURN_STATUSES | {"error", "interrupted"}),
                 model.payload_json["payload"]["type"].as_string() == "turn",
             )
         row = await db.scalar(query.order_by(model.seq.desc()).limit(1))
         return self._to_envelope(row) if row is not None else None
+
+    async def first_accepted_mode(self, db: AsyncSession, thread_id: str) -> str | None:
+        """The first real acceptance, not a draft session preference, owns its mode."""
+        from .composer_state import COMPOSER_ACTIVE_MODES
+
+        model = self.event_model
+        payload = model.payload_json
+        chosen = payload["session_active_mode"].as_string()
+        legacy = payload["runtime_snapshot"]["active_mode"].as_string()
+        origin = func.coalesce(payload["origin"].as_string(), "")
+        modes = tuple(COMPOSER_ACTIVE_MODES) + ("consider", "execute")
+        row = (await db.execute(
+            select(chosen, legacy).where(
+                model.thread_id == thread_id,
+                model.method == "turn/accepted",
+                origin == "",
+                chosen.in_(modes) | legacy.in_(modes),
+            ).order_by(model.seq.asc()).limit(1)
+        )).first()
+        if row is None:
+            return None
+        return row[0] if row[0] in modes else row[1]
 
     async def find_client_event(
         self,

@@ -7,24 +7,9 @@
   align-items: flex-start;
   gap: var(--space-2);
   padding: var(--space-6) var(--space-5);
-  border: 1px dashed var(--plugin-border-strong);
+  /* (不再给空态加虚线框和额外图标底板)。 */
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--plugin-text) 2%, transparent);
-}
-
-.plugin-empty-mark {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--plugin-text) 7%, transparent);
-  color: color-mix(in srgb, var(--plugin-text) 62%, transparent);
-}
-
-.plugin-empty-mark.is-error {
-  background: color-mix(in srgb, var(--red) 10%, transparent);
-  color: color-mix(in srgb, var(--red) 70%, var(--plugin-text));
 }
 
 .plugin-empty h2 {

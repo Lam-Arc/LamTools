@@ -13,6 +13,8 @@ export interface PluginPageEntry {
   order?: number
   navigation?: boolean
   file_extensions?: readonly string[]
+  /** (文档标签能调用的已注册插件操作由服务端目录提供)。 */
+  operations?: readonly string[]
 }
 export interface PluginPageScope {
   instanceId: string

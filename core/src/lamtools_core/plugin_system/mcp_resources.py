@@ -6,7 +6,7 @@ import math
 
 from lamtools_core.async_tasks import finish_on_cancel
 from lamtools_core.mcp.client import MCPClient, MCPError
-from lamtools_core.mcp.config import load_mcp_server_configs
+from lamtools_core.mcp.config import load_mcp_server_configs, unique_mcp_servers
 
 
 class McpResourceError(RuntimeError):
@@ -27,7 +27,8 @@ class PluginMcpResourcesAPI:
         if self._context._plugin_manifest is not None:
             from .capabilities import _read_mcp
             files = _read_mcp(self._context._plugin_manifest)
-        return load_mcp_server_configs(self._context.work_root, config_files=files)
+        admitted, _ = unique_mcp_servers(load_mcp_server_configs(self._context.work_root, config_files=files))
+        return tuple(admitted.values())
 
     def servers(self):
         return tuple(config.name for config in self._configs() if config.permission != "hard_block" and config.level != 0)

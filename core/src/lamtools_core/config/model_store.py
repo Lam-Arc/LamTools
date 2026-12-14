@@ -25,6 +25,7 @@ import copy
 import hashlib
 import re
 import sys
+import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,7 +34,9 @@ from .id_validation import validate_config_id
 from typing import Any
 
 from lamtools_core.llm.model_capabilities import Capability, resolve_capability
-from lamtools_core.config.root import core_config_dir, legacy_user_config_dir
+from lamtools_core.config.root import (
+    core_config_dir, file_signatures, legacy_user_config_dir, ordered_jsonc_files, writable_config_source,
+)
 from lamtools_core.llm.profiles import load_jsonc
 
 MODELS_SUBDIR = "models"
@@ -137,6 +140,7 @@ class ModelStore:
         self._cached_signature: tuple[tuple[str, int, int], ...] | None = None
         self._cached_models: dict[str, ModelConfig] | None = None
         self._cached_default: str = ""
+        self._cache_lock = threading.RLock()
 
     # -- discovery --------------------------------------------------------
 
@@ -170,27 +174,65 @@ class ModelStore:
         return dirs
 
     def _candidate_files(self, work_root: str | None) -> list[Path]:
-        seen: set[Path] = set()
-        results: list[Path] = []
-        for directory in self._candidate_dirs(work_root):
-            if not directory.is_dir():
-                continue
-            for path in sorted(directory.glob("*.jsonc")):
-                resolved = path.resolve()
-                if resolved not in seen and resolved.is_file():
-                    seen.add(resolved)
-                    results.append(resolved)
-        return results
+        return ordered_jsonc_files(self._candidate_dirs(work_root))
 
-    def _signature(self, work_root: str | None) -> tuple[tuple[str, int, int], ...]:
-        entries: list[tuple[str, int, int]] = []
-        for path in self._candidate_files(work_root):
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            entries.append((str(path), stat.st_mtime_ns, stat.st_size))
-        return tuple(entries)
+    @staticmethod
+    def _scope_config_dir(scope: str, work_root: str | None) -> Path:
+        if scope == "global":
+            return core_config_dir()
+        if scope == "project" and work_root:
+            return Path(work_root).resolve() / ".lam" / "config"
+        raise ValueError("project scope requires a work root; scope must be project or global")
+
+    def _default_path(self, scope: str, work_root: str | None) -> Path:
+        return self._scope_config_dir(scope, work_root) / "models-default.jsonc"
+
+    @staticmethod
+    def _read_default_path(path: Path) -> str | None:
+        try:
+            value = load_jsonc(path)
+        except (OSError, ValueError):
+            return None
+        raw_default = value.get("model_record_id") if isinstance(value, dict) else None
+        return raw_default.strip() if isinstance(raw_default, str) else None
+
+    def set_default(
+        self, model_record_id: str, *, scope: str, work_root: str | None, selected: bool = True,
+    ) -> Path:
+        import json
+        from .change_notice import mark_self_written
+        from .root import atomic_write_text
+
+        path = self._default_path(scope, work_root)
+        visible_root = work_root if scope == "project" else None
+        with self._cache_lock:
+            models = self._load_map(visible_root)
+            model = models.get(model_record_id.strip())
+            if model is None:
+                raise ValueError(f"model record not found in {scope}: {model_record_id}")
+            if selected and not model.enabled:
+                raise ValueError("不能将已停用的模型设为默认")
+            if not selected and self._cached_default != model.id:
+                return path
+            atomic_write_text(path, json.dumps({"model_record_id": model.id if selected else ""}) + "\n")
+            mark_self_written(path)
+            self._cached_signature = None
+        return path
+
+    def record_for_edit(
+        self, record_id: str, *, work_root: str | None, scope: str = "",
+    ) -> tuple[ModelConfig, str]:
+        """Look up an exact record, but never copy another scope when editing."""
+        if scope:
+            self._scope_config_dir(scope, work_root)
+        model = self.get_by_id(record_id, work_root=None if scope == "global" else work_root)
+        if model is None:
+            raise ValueError(f"model record not found: {record_id}")
+        path, actual_scope = self.deletion_target(model, work_root=work_root, requested_scope=scope)
+        raw = self._parse(path)
+        if raw is None or raw.id != model.id:
+            raise ValueError("配置记录已经变化，请刷新后重试")
+        return raw, actual_scope
 
     # -- parse -----------------------------------------------------------
 
@@ -267,6 +309,9 @@ class ModelStore:
     async def get(self, model_ref: str, *, work_root: str | None = None) -> ModelConfig | None:
         return await asyncio.to_thread(self.get_sync, model_ref, work_root=work_root)
 
+    def get_by_id(self, record_id: str, *, work_root: str | None = None) -> ModelConfig | None:
+        return self._load_map(work_root).get(str(record_id or "").strip())
+
     def get_sync(self, model_ref: str, *, work_root: str | None = None) -> ModelConfig | None:
         if not model_ref:
             return None
@@ -290,52 +335,110 @@ class ModelStore:
         return await asyncio.to_thread(self.default_model_id_sync, work_root=work_root)
 
     def default_model_id_sync(self, *, work_root: str | None = None) -> str:
-        self._load_map(work_root)
-        return self._cached_default
+        with self._cache_lock:
+            self._load_map(work_root)
+            return self._cached_default
 
     # -- internal: cached load ------------------------------------------
 
     def _load_map(self, work_root: str | None) -> dict[str, ModelConfig]:
-        files = self._candidate_files(work_root)
-        from .change_notice import observe_config_files
+        with self._cache_lock:
+            files = self._candidate_files(work_root)
+            global_default = self._default_path("global", None)
+            project_default = self._default_path("project", work_root) if work_root else None
+            markers = [global_default] + ([project_default] if project_default is not None else [])
+            tracked = [*files, *markers]
+            from .change_notice import observe_config_files
 
-        observe_config_files("model", files)
-        sig = self._signature(work_root)
-        if self._cached_signature == sig and self._cached_models is not None:
-            return self._cached_models
-        # Candidate files are ordered built-in → global → explicit → project,
-        # so later entries override earlier ones on a per-model_id basis.
-        models: dict[str, ModelConfig] = {}
-        default_id = ""
-        for path in files:
-            model = self._parse(path)
-            if model is None:
-                continue
-            models[model.id] = model
-            if model.is_default:
-                default_id = default_id or model.id
-        self._cached_signature = sig
-        self._cached_models = models
-        self._cached_default = default_id
-        return models
+            observe_config_files("model", tracked)
+            sig = file_signatures(tracked)
+            if self._cached_signature == sig and self._cached_models is not None:
+                return self._cached_models
+
+            # Files shadow one another only by stable model record ID.
+            models: dict[str, ModelConfig] = {}
+            for path in files:
+                model = self._parse(path)
+                if model is not None:
+                    models[model.id] = model
+
+            project_dir = project_default.parent / MODELS_SUBDIR if project_default is not None else None
+            project_legacy = ""
+            inherited_legacy = ""
+            for model in models.values():
+                if not (model.enabled and model.is_default):
+                    continue
+                if project_dir is not None and Path(model.source_path).parent == project_dir:
+                    project_legacy = project_legacy or model.id
+                else:
+                    inherited_legacy = inherited_legacy or model.id
+
+            default_id = ""
+            for candidate in (
+                (self._read_default_path(project_default) if project_default is not None else None),
+                project_legacy or None,
+                self._read_default_path(global_default),
+                inherited_legacy or None,
+            ):
+                if candidate == "":
+                    break
+                if candidate in models and models[candidate].enabled:
+                    default_id = candidate
+                    break
+            for model in models.values():
+                model.is_default = model.id == default_id
+
+            self._cached_signature = sig
+            self._cached_models = models
+            self._cached_default = default_id
+            return models
 
     # -- write -----------------------------------------------------------
+
+    def deletion_target(
+        self, record: ModelConfig, *, work_root: str | None, requested_scope: str = "",
+    ) -> tuple[Path, str]:
+        path, scope = writable_config_source(record.source_path, MODELS_SUBDIR, work_root)
+        if requested_scope and requested_scope != scope:
+            raise ValueError("配置位于不同的作用域，未删除")
+        current = self._parse(path)
+        if current is None or current.id != record.id:
+            raise ValueError("配置记录已经变化，请刷新后重试")
+        return path, scope
 
     @staticmethod
     def write_path(model_id: str, *, scope: str, work_root: str | None) -> Path:
         validate_config_id("model record", model_id)
-        if scope == "project" and work_root:
-            return Path(work_root).resolve() / ".lam" / "config" / MODELS_SUBDIR / f"{model_id}{MODEL_FILENAME_SUFFIX}"
-        return core_config_dir() / MODELS_SUBDIR / f"{model_id}{MODEL_FILENAME_SUFFIX}"
+        return ModelStore._scope_config_dir(scope, work_root) / MODELS_SUBDIR / f"{model_id}{MODEL_FILENAME_SUFFIX}"
 
-    def write(self, model: ModelConfig, *, scope: str, work_root: str | None) -> Path:
+    def write_managed(
+        self, model: ModelConfig, *, scope: str, work_root: str | None,
+        original: ModelConfig | None = None, default_selection: bool | None = None,
+    ) -> Path:
+        if default_selection is True and not model.enabled:
+            raise ValueError("不能将已停用的模型设为默认")
+        with self._cache_lock:
+            path = self.write(model, scope=scope, work_root=work_root, original=original)
+            if default_selection is not None:
+                self.set_default(model.id, scope=scope, work_root=work_root, selected=default_selection)
+            return path
+
+    def write(
+        self, model: ModelConfig, *, scope: str, work_root: str | None,
+        original: ModelConfig | None = None,
+    ) -> Path:
         if not model.id:
             try:
                 model.id = validate_config_id("model record", model.model_id)
             except ValueError:
                 model.id = make_model_record_id(model.provider_id or model.provider, model.model_id)
         validate_config_id("model record", model.id)
-        path = self.write_path(model.id, scope=scope, work_root=work_root)
+        if original is None:
+            path = self.write_path(model.id, scope=scope, work_root=work_root)
+        else:
+            path, _ = self.deletion_target(original, work_root=work_root, requested_scope=scope)
+            if model.id != original.id or self._parse(path) != original:
+                raise ValueError("配置记录已经变化，请刷新后重试")
         path.parent.mkdir(parents=True, exist_ok=True)
         from lamtools_core.config.root import atomic_write_text
 
@@ -343,8 +446,9 @@ class ModelStore:
         from .change_notice import mark_self_written
 
         mark_self_written(path)
-        self._cached_signature = None  # invalidate cache
-        self._cached_models = None
+        with self._cache_lock:
+            self._cached_signature = None
+            self._cached_models = None
         return path
 
     @staticmethod

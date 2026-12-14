@@ -593,8 +593,8 @@ class CoreLiveConnection:
             if thread_id and key[0] and key[0] != thread_id:
                 continue
             self._outbound_keys.pop(key, None)
-            if len(self._superseded_frames) > 256:
-                self._superseded_frames.clear()
+            # These references remain in the bounded lossy queue. Do not
+            # clear their tombstones; _take_outbound retires them on pop.
             self._superseded_frames.add(id(pending))
 
     def _suppress_duplicate_run_item(self, message: Mapping[str, Any]) -> bool:
@@ -858,9 +858,9 @@ class CoreLiveConnection:
                         self._last_snapshot_sent_at = now
                         await self._send_snapshot(_event_thread_id(event))
                 continue
-            # Non-runItem events must land after any buffered deltas so the
-            # client never observes state out of order.
-            await self._flush_run_item_buffer(control=True)
+            # Flush pending progress without promoting unrelated frames to
+            # the reserved queue. Reliable session events still go first.
+            await self._flush_run_item_buffer()
             await self._send(event_notification(event))
             if event_method in (CORE_RUN_ITEM_METHOD, "session/created", "session/updated"):
                 continue
@@ -895,10 +895,10 @@ class CoreLiveConnection:
         # 客户端看到的顺序不会倒。)
         lane = classify_run_item_delivery(message)
         if lane == RELIABLE:
-            # Reliable state frames go out immediately, ordered after any
-            # buffered lossy frames for the same item.
-            await self._flush_run_item_buffer(control=True)
-            await self._send(message, force_control=True)
+            # Only this exact item's deltas may be needed before its reliable
+            # boundary. Replaceable progress never consumes that queue.
+            await self._flush_run_item_buffer(before=message)
+            await self._send(message)
             return
         if lane == DROP:
             self._record_lossy_drop()
@@ -935,15 +935,34 @@ class CoreLiveConnection:
             self._run_item_flush_task = None
         await self._flush_run_item_buffer()
 
-    async def _flush_run_item_buffer(self, *, control: bool = False) -> None:
+    async def _flush_run_item_buffer(self, *, before: Mapping[str, Any] | None = None) -> None:
         if self._run_item_flush_task is not None:
             self._run_item_flush_task.cancel()
             self._run_item_flush_task = None
-        if not self._run_item_buffer:
-            return
         buffer, self._run_item_buffer = self._run_item_buffer, {}
-        for message in buffer.values():
-            await self._send(message, force_control=control)
+
+        identity = _run_item_identity(before) if before is not None else None
+        prefixes: dict[tuple[str, str, str], dict[str, Any]] = {}
+        if identity is not None:
+            thread_id, item_id = identity
+            identity = (thread_id or self.thread_id or "", item_id)
+            for key, queued in list(self._outbound_keys.items()):
+                if key[:2] == identity and _run_item_has_delta(queued):
+                    self._outbound_keys.pop(key)
+                    self._superseded_frames.add(id(queued))
+                    prefixes[key] = queued
+
+        for key, pending in buffer.items():
+            if identity is not None and key[:2] == identity and _run_item_has_delta(pending):
+                prefix = prefixes.get(key)
+                if prefix is None:
+                    prefixes[key] = pending
+                else:
+                    _merge_run_item_message(prefix, pending)
+            else:
+                await self._send(pending)
+        for prefix in prefixes.values():
+            await self._send(prefix, force_control=True)
 
     async def _send_snapshot(self, thread_id: str) -> None:
         async with self.context.session_factory() as db:
@@ -1506,6 +1525,15 @@ def _run_item_identity(message: Mapping[str, Any]) -> tuple[str, str] | None:
         str(value.get("thread_id") or params.get("thread_id") or ""),
         item_id,
     )
+
+
+def _run_item_has_delta(message: Mapping[str, Any]) -> bool:
+    params = message.get("params")
+    if not isinstance(params, Mapping):
+        return False
+    value = params.get("payload") if isinstance(params.get("payload"), Mapping) else params
+    inner = value.get("payload")
+    return isinstance(inner, Mapping) and isinstance(inner.get("delta"), str)
 
 
 def classify_run_item_delivery(

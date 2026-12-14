@@ -12,6 +12,7 @@
 import { computed, getCurrentScope, hasInjectionContext, onScopeDispose, provide, reactive, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 import type { AuxiliaryContext } from '@/auxiliary/workspace'
 import type { SplitContent, SplitTab } from './types'
+import { pluginPageKey, type PluginPageEntry } from '@/plugins/pages'
 import type { SurfaceMode } from '@/workspace/surface'
 import { WorkspaceKey } from './context'
 import {
@@ -89,6 +90,9 @@ export type CloseGuard = (proceed: () => void) => void
 export interface WorkspaceControllerOptions {
   /** 交互测试用：不读不写本地存档。 */
   persist?: boolean
+  /** Only opt in for hosts with one fixed runtime during this mount. */
+  canReuseFileTabs?: () => boolean
+  singleColumn?: () => boolean
   onInsufficient?: () => void
   limits?: { main: { width: number; height: number }; aux: { width: number; height: number } }
 }
@@ -143,6 +147,7 @@ export function useWorkspace(
   /** 浮层落位预览（= pin 的落地结果，不是估算）。 */
   const pinPreview = ref<{ surfaceId: SurfaceId; rect: Rect; areaId: AreaId } | null>(null)
   let seq = 0
+  let lastBrowserMainTab: string | undefined
 
   const backupKey = () => `${storageKey.value}.prev`
 
@@ -238,8 +243,15 @@ export function useWorkspace(
   // ---------------------------------------------------------------------------
   const limits = options.limits
 
+  // (仅投影主区，不改持久化分屏树、标签和比例；拉宽原样恢复。)
+  const visibleLayout = computed<WorkspaceModel>(() => {
+    const current = model.value
+    if (!options.singleColumn?.() || current.tree.kind === 'leaf') return current
+    const main = areasOf(current).find(area => area.role === 'main')
+    return main ? { ...current, tree: { kind: 'leaf', area: main } } : current
+  })
   const geometry: ComputedRef<WorkspaceGeometry> = computed(() => computeWorkspace(
-    model.value,
+    visibleLayout.value,
     { x: 0, y: 0, width: Math.max(0, bounds.value.width), height: Math.max(0, bounds.value.height) },
     limits ? { limits } : {},
   ))
@@ -356,7 +368,8 @@ export function useWorkspace(
   }
 
   function addWithMetadata(kind: SplitContent, resource: string, title: string | undefined, pane: string | undefined, extra: Partial<SplitTab>): SplitTab | null {
-    const target = pane && areasOf(model.value).some(area => area.id === pane) ? pane : activePane.value
+    const target = options.singleColumn?.() ? mainAreaId()
+      : pane && areasOf(model.value).some(area => area.id === pane) ? pane : activePane.value
     if (!areasOf(model.value).some(area => area.id === target)) return null
     const tab = newTab(kind, resource, title, extra)
     commit(addTab(model.value, target, surfaceRefOf(tab)))
@@ -368,7 +381,7 @@ export function useWorkspace(
   // user:“如果实在*过小*，可以在操作时弹一个错误提示”+(只在用户的分屏命令无法执行时通知宿主)。
   function canCommitSplit(): boolean {
     const { width, height } = currentViewport()
-    if (width >= MIN_SPLIT_VIEWPORT && height >= MIN_SPLIT_VIEWPORT) return true
+    if (!options.singleColumn?.() && width >= MIN_SPLIT_VIEWPORT && height >= MIN_SPLIT_VIEWPORT) return true
     options.onInsufficient?.()
     return false
   }
@@ -471,6 +484,10 @@ export function useWorkspace(
       const next = pane === 'float' || pane === 'parked' ? cloneModel(model.value) : closeTabIn(model.value, pane, tab.id)
       forgetSurface(next, tab.id)
       commit(next)
+      // (任何关闭入口都让最后一个 Browser 标签回到首页)。
+      if (state.layout === 'browser' && pane === mainAreaId() && !panesView.value[pane]?.tabs.some(item => item.kind !== 'agent')) {
+        openBrowserTab('browser', '', '新标签')
+      }
       afterClose?.()
     })
   }
@@ -620,7 +637,7 @@ export function useWorkspace(
   }
 
   /** 还能不能再开一块屏（给根入口的菜单做可用性判断）。 */
-  function canSplit(..._args: unknown[]): boolean { return areasOf(model.value).length < 4 }
+  function canSplit(..._args: unknown[]): boolean { return !options.singleColumn?.() && areasOf(model.value).length < 4 }
 
   function mainAreaId(): string {
     return areasOf(model.value).find(area => area.role === 'main')?.id ?? 'main'
@@ -628,6 +645,7 @@ export function useWorkspace(
 
   // user:“这里也只需要保留agent/browser”+(布局记在工作区，普通标签切换不改变布局和已打开内容的位置)。
   function setLayout(layout: WorkspaceLayout) {
+    if (layout === 'agent' && state.layout === 'browser') lastBrowserMainTab = state.mainTab?.id
     if (model.value.prefs.layout !== layout) {
       commit({ ...model.value, prefs: { ...model.value.prefs, layout } })
     }
@@ -638,10 +656,74 @@ export function useWorkspace(
       return
     }
     const area = panesView.value[pane]
-    const browser = area?.tabs.find(tab => tab.id === area.activeTab && tab.kind === 'browser')
-      ?? area?.tabs.find(tab => tab.kind === 'browser')
+    const browser = area?.tabs.find(tab => tab.id === area.activeTab && tab.kind !== 'agent')
+      ?? area?.tabs.find(tab => tab.id === lastBrowserMainTab)
+      ?? area?.tabs.find(tab => tab.kind !== 'agent')
     if (browser) activate(pane, browser.id)
     else add('browser', '', '新标签', pane)
+  }
+
+  // (系统页面、插件和网页共用 Browser 主区与实例生命周期)。
+  function openBrowserTab(
+    kind: 'page' | 'plugin' | 'browser',
+    resource: string,
+    title: string,
+    scope: { root?: string; projectId?: string; sessionId?: string } = {},
+    reuse = kind !== 'browser',
+  ): SplitTab | null {
+    const pane = mainAreaId()
+    if (state.layout !== 'browser') {
+      commit({ ...model.value, prefs: { ...model.value.prefs, layout: 'browser' } })
+    }
+    show(pane)
+    const tabs = panesView.value[pane]?.tabs ?? []
+    const matches = (tab: SplitTab) => tab.kind === kind && tab.resource === resource
+      && (kind === 'browser' || (tab.root === scope.root && tab.projectId === scope.projectId && tab.sessionId === scope.sessionId))
+    const existing = reuse ? tabs.find(matches) ?? tabsView.value.find(entry => matches(entry.tab))?.tab : undefined
+    if (existing) {
+      // (标签拖去分屏或浮起后，从普通入口仍找回原来的实例)。
+      const place = placeOf(model.value, existing.id)
+      if (place?.kind === 'float') setMain(existing.id)
+      else if (place?.kind === 'area' && place.areaId !== pane) {
+        const index = panesView.value[place.areaId]?.tabs.findIndex(tab => tab.id === existing.id) ?? -1
+        if (index >= 0) commit(moveTabIn(model.value, { areaId: place.areaId, index }, { areaId: pane, index: tabs.length }))
+      }
+      activate(pane, existing.id)
+      return existing
+    }
+    return addWithMetadata(kind, resource, title, pane, { root: scope.root, projectId: scope.projectId, sessionId: scope.sessionId })
+  }
+
+  // (在现有工作区打开或恢复工具分屏)。
+  function openToolSplit(toolId: string, title: string): SplitTab | null {
+    const resource = `tool:${toolId}`
+    if (options.singleColumn?.()) return openBrowserTab('page', resource, title)
+    const isTool = (tab: SplitTab) => tab.kind === 'page' && tab.resource.startsWith('tool:')
+    const matches = (tab: SplitTab) => isTool(tab) && tab.resource === resource
+    const main = mainAreaId()
+    const auxiliaries = Object.values(panesView.value).filter(pane => pane.id !== main)
+    const existingSplit = tabsView.value.find(entry => entry.pane !== main && entry.pane !== 'float' && matches(entry.tab))
+    if (existingSplit) {
+      show(existingSplit.pane)
+      activate(existingSplit.pane, existingSplit.tab.id)
+      return existingSplit.tab
+    }
+
+    const pane = auxiliaries.find(area => area.tabs.some(isTool))?.id
+      ?? auxiliaries.find(area => !area.tabs.length)?.id
+      ?? (canSplit() ? split(main, 'right') : auxiliaries[0]?.id)
+    if (!pane) return null
+    show(pane)
+
+    const existing = tabsView.value.find(entry => matches(entry.tab))?.tab ?? parkedFloats.value.find(matches)
+    if (!existing) return addWithMetadata('page', resource, title, pane, { root: undefined, projectId: undefined })
+
+    const wasMainTab = state.mainTab?.id === existing.id
+    commit(addTab(model.value, pane, surfaceRefOf(existing)))
+    parkedFloats.value = parkedFloats.value.filter(tab => tab.id !== existing.id)
+    if (wasMainTab && state.layout === 'browser' && !state.mainTab) setLayout('browser')
+    activate(pane, existing.id)
+    return existing
   }
 
   /** user:“菜单分两部分：内容类型 / 打开方式（设为主区 / 打开为浮层 / 固定到工作区）”+(设为主区) */
@@ -662,12 +744,16 @@ export function useWorkspace(
   /** 置顶某个浮层（旧入口 frontFloat 的同义实现）。 */
   function frontFloat(surfaceId: string): void { focusFloat(surfaceId) }
 
-  function openPluginPage(page: unknown, pane?: string, scope?: { sessionId?: string; root?: string; filePath?: string; workRoot?: string; projectId?: string }) {
-    const record = (page ?? {}) as { id?: string; label?: string; title?: string }
-    const title = record.label || record.title || record.id || 'plugin'
-    const resource = record.id || title
+  function openPluginPage(page: PluginPageEntry, pane?: string, scope?: { sessionId?: string; root?: string; filePath?: string; workRoot?: string; projectId?: string; browser?: boolean }) {
+    const title = page.title || page.id
+    const resource = pluginPageKey(page.plugin, page.id, scope?.filePath)
+    const bound = { root: scope?.workRoot ?? scope?.root ?? workRoot?.value, projectId: scope?.projectId ?? projectId?.value ?? undefined, sessionId: scope?.sessionId }
+    if (scope?.browser) return openBrowserTab('plugin', resource, title, bound)
     const target = pane && areasOf(model.value).some(area => area.id === pane) ? pane : activePane.value
-    add('plugin', resource, title, target, scope?.sessionId, scope?.root)
+    const existing = panesView.value[target]?.tabs.find(tab => tab.kind === 'plugin' && tab.resource === resource
+      && tab.root === bound.root && tab.projectId === bound.projectId && tab.sessionId === bound.sessionId)
+    if (existing) { activate(target, existing.id); show(target); return existing }
+    return addWithMetadata('plugin', resource, title, target, bound)
   }
 
   function currentViewport(): Rect {
@@ -831,7 +917,7 @@ export function useWorkspace(
   // ---------------------------------------------------------------------------
   // 便捷派生：外壳直接读这些，不再自己算
   // ---------------------------------------------------------------------------
-  const areas = computed(() => areasOf(model.value).map(area => ({
+  const areas = computed(() => areasOf(visibleLayout.value).map(area => ({
     area,
     geometry: geometry.value.areas[area.id],
     tabs: area.tabs.map(id => content.get(id)).filter((tab): tab is SplitTab => Boolean(tab)),
@@ -860,6 +946,9 @@ export function useWorkspace(
     issues,
     insufficient,
     foldDetails,
+    fileScope: () => options.canReuseFileTabs?.()
+      ? { workRoot: workRoot?.value, projectId: projectId?.value }
+      : undefined,
 
     // 几何
     model,
@@ -887,6 +976,8 @@ export function useWorkspace(
     setMain,
     canSplit,
     openInMain,
+    openBrowserTab,
+    openToolSplit,
     setLayout,
     openFloat,
     frontFloat,

@@ -1,98 +1,105 @@
 <template>
   <div
     class="plan-library-view library-surface full-area-view"
+    :class="{ 'library-workspace-page': platform !== 'mobile' }"
     :aria-busy="loading"
     :style="{ '--library-zoom': String(zoom) }"
     @wheel="onZoomWheel"
   >
-    <FullAreaActions :to-band="bandActions">
-      <!-- 编辑：一个「确认」收尾——保存（若有改动）并直接回到阅读 -->
-      <template v-if="mode === 'editor' && selected">
-        <button
-          class="library-button library-button--primary"
-          type="button"
-          :disabled="saving"
-          data-library-editor-confirm
-          @click="confirmEditor"
-        >{{ saving ? t("保存中…") : t("确认") }}</button>
-      </template>
-      <!-- 列表 / 文件夹：工具栏动作；阅读：文档动作 -->
-      <template v-else-if="mode === 'reader' && selected">
-        <button
-          class="library-button library-button--primary"
-          type="button"
-          :disabled="selected.status !== 'ready'"
-          :title="startTitle"
-          data-library-start
-          @click="launchPlan(selected, 'start')"
-        >{{ t("开工") }}</button>
-        <button class="library-button" type="button" @click="openEditor(selected)">{{ t("编辑") }}</button>
-        <button
-          class="library-button library-button--danger"
-          type="button"
-          :data-library-delete="confirmingDelete ? 'confirm' : 'arm'"
-          @click="removeSelected"
-          @blur="confirmingDelete = false"
-        >{{ confirmingDelete ? t("确认删除") : t("删除") }}</button>
-      </template>
-      <template v-else>
-        <button class="icon-button" type="button" :disabled="loading" :aria-label="t('刷新')" :title="t('刷新')" data-library-refresh @click="reload">
-          <RefreshCw :size="14" :stroke-width="1.8" aria-hidden="true" />
+    <!-- (项目、列表、阅读和编辑各自显示当前步骤需要的操作)。 -->
+    <header :class="{ 'library-workspace-header': platform !== 'mobile' }">
+      <div class="library-mobile-head">
+        <button v-if="!atProjectLevel || platform === 'mobile'" class="library-back" type="button" :aria-label="t('返回')" :title="t('返回')" @click="onBackClick">
+          <ArrowLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
         </button>
-        <!-- 资料库跟随项目文件夹：没选项目就没有可写的位置，按钮先别装作能按。 -->
-        <button class="library-button" type="button" :disabled="!activeProjectId" :title="activeProjectId ? '' : t('先进入一个项目的方案')" data-library-create-folder @click="openDialog('create-folder')">{{ t("新建文件夹") }}</button>
-        <button class="library-button" type="button" :disabled="!activeProjectId || !importPlanFile" :title="importPlanFile ? '' : t('当前环境不支持选择文件')" data-library-import @click="importPlanFromFile">{{ t("导入") }}</button>
-        <button class="library-button library-button--primary" type="button" :disabled="!activeProjectId" :title="activeProjectId ? '' : t('先进入一个项目的方案')" data-library-create @click="openDialog('create-plan')">
-          <Plus :size="14" :stroke-width="1.8" aria-hidden="true" />{{ t("新建方案") }}</button>
-      </template>
-    </FullAreaActions>
-
-    <div class="library-mobile-head">
-      <button class="library-back" type="button" :aria-label="t('返回')" :title="t('返回')" @click="onBackClick">
-        <ArrowLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
-      </button>
-      <p v-if="mode === 'reader' && selected" class="library-crumb" data-library-crumb>{{ activeProjectName }}<span class="crumb-sep" aria-hidden="true">›</span> {{ truncateTitle(displayTitle(selected)) }}
-      </p>
-      <!-- 文件夹可以嵌套：面包屑逐层可点，最后一段是当前层。 -->
-      <nav v-else-if="openFolder" class="library-crumb" data-library-crumb :aria-label="t('位置')">
-        <button v-if="projectOptions.length" type="button" class="crumb-link" data-library-crumb-projects @click="leaveProject">{{ t("方案") }}</button>
-        <span v-if="projectOptions.length" class="crumb-sep" aria-hidden="true">›</span>
-        <button type="button" class="crumb-link" @click="goToFolder('')">{{ activeProjectName }}</button>
-        <template v-for="(step, index) in folderTrail" :key="step.dir">
-          <span class="crumb-sep" aria-hidden="true">›</span>
-          <button
-            type="button"
-            class="crumb-link"
-            :class="{ 'crumb-link--current': index === folderTrail.length - 1 }"
-            :aria-current="index === folderTrail.length - 1 ? 'page' : undefined"
-            :data-library-crumb-step="step.dir"
-            @click="goToFolder(step.dir)"
-          >{{ step.name }}</button>
-        </template>
-      </nav>
-      <div v-else class="library-head-copy">
-        <h1 class="library-title">{{ atProjectLevel ? t("方案") : activeProjectName }}</h1>
-        <p class="library-subtitle">{{ atProjectLevel ? t("所有项目的方案都在这里 — 选一个项目进去看。") : t("「{0}」文件夹里的方案 — 点开读全文，就绪后开工。", { 0: dirName }) }}</p>
+        <p v-if="mode !== 'listing' && selected" class="library-crumb" data-library-crumb>{{ activeProjectName }}<template v-if="platform === 'mobile'"><span class="crumb-sep" aria-hidden="true">›</span> {{ truncateTitle(displayTitle(selected)) }}</template>
+        </p>
+        <!-- 文件夹可以嵌套：面包屑逐层可点，最后一段是当前层。 -->
+        <nav v-else-if="openFolder" class="library-crumb" data-library-crumb :aria-label="t('位置')">
+          <button v-if="projectOptions.length" type="button" class="crumb-link" data-library-crumb-projects @click="leaveProject">{{ t("方案") }}</button>
+          <span v-if="projectOptions.length" class="crumb-sep" aria-hidden="true">›</span>
+          <button type="button" class="crumb-link" @click="goToFolder('')">{{ activeProjectName }}</button>
+          <template v-for="(step, index) in folderTrail" :key="step.dir">
+            <span class="crumb-sep" aria-hidden="true">›</span>
+            <button
+              type="button"
+              class="crumb-link"
+              :class="{ 'crumb-link--current': index === folderTrail.length - 1 }"
+              :aria-current="index === folderTrail.length - 1 ? 'page' : undefined"
+              :data-library-crumb-step="step.dir"
+              @click="goToFolder(step.dir)"
+            >{{ step.name }}</button>
+          </template>
+        </nav>
+        <div v-else class="library-head-copy">
+          <h1 v-if="platform === 'mobile'" class="library-title" :data-section-heading="atProjectLevel ? '' : undefined">{{ atProjectLevel ? t('方案') : activeProjectName }}</h1>
+          <h2 v-else class="library-workspace-context">{{ atProjectLevel ? t('按项目浏览方案') : activeProjectName }}</h2>
+        </div>
       </div>
-    </div>
+      <FullAreaActions :to-band="platform === 'mobile' && bandActions">
+        <!-- 编辑：一个「确认」收尾——保存（若有改动）并直接回到阅读 -->
+        <template v-if="mode === 'editor' && selected">
+          <button v-if="platform !== 'mobile'" class="library-button" type="button" @click="requestCloseEditor">{{ t('取消') }}</button>
+          <button
+            class="library-button library-button--primary"
+            type="button"
+            :disabled="saving"
+            data-library-editor-confirm
+            @click="confirmEditor"
+          >{{ saving ? t("保存中…") : t(platform === 'mobile' ? '确认' : '保存') }}</button>
+        </template>
+        <!-- 列表 / 文件夹：工具栏动作；阅读：文档动作 -->
+        <template v-else-if="mode === 'reader' && selected">
+          <button
+            class="library-button library-button--primary"
+            type="button"
+            :disabled="selected.status !== 'ready'"
+            :title="startTitle"
+            data-library-start
+            @click="launchPlan(selected, 'start')"
+          >{{ t("开工") }}</button>
+          <button class="library-button" type="button" @click="openEditor(selected)">{{ t("编辑") }}</button>
+          <button
+            class="library-button library-button--danger"
+            type="button"
+            data-library-delete
+            :disabled="deleting"
+            @click="removeSelected"
+          >{{ t("删除") }}</button>
+        </template>
+        <template v-else>
+          <button v-if="activeProjectId || platform === 'mobile'" class="icon-button" type="button" :disabled="loading" :aria-label="t('刷新')" :title="t('刷新')" data-library-refresh @click="reload">
+            <RefreshCw :size="14" :stroke-width="1.8" aria-hidden="true" />
+          </button>
+          <!-- 资料库跟随项目文件夹：没选项目就没有可写的位置，按钮先别装作能按。 -->
+          <button v-if="activeProjectId || platform === 'mobile'" class="library-button" type="button" :disabled="!activeProjectId" data-library-create-folder @click="openDialog('create-folder')">{{ t("新建文件夹") }}</button>
+          <button v-if="(importPlanFile && activeProjectId) || platform === 'mobile'" class="library-button" type="button" :disabled="!activeProjectId || !importPlanFile" data-library-import @click="importPlanFromFile">{{ t("导入") }}</button>
+          <button v-if="activeProjectId || platform === 'mobile'" class="library-button library-button--primary" type="button" :disabled="!activeProjectId" data-library-create @click="openDialog('create-plan')">
+            <Plus :size="14" :stroke-width="1.8" aria-hidden="true" />{{ t("新建方案") }}</button>
+        </template>
+      </FullAreaActions>
+    </header>
 
     <!-- user:“库本身的全局与项目划分也仅是一个文件划分”+(库根列所有项目；进项目才读写它的「方案/」)。 -->
-    <div v-if="atProjectLevel && projectOptions.length" class="folder-grid" role="list" data-plan-projects>
-      <article
-        v-for="project in projectOptions"
+    <div v-if="atProjectLevel && projectOptions.length" class="library-location-picker" data-plan-projects>
+      <LibrarySearchField v-if="platform !== 'mobile' && projectOptions.length > 1" v-model="projectQuery" :label="t('搜索项目')" />
+      <div class="library-locations">
+      <button
+        v-for="project in visibleProjects"
         :key="project.id"
-        class="folder-card"
-        role="listitem"
-        tabindex="0"
+        class="library-location"
+        type="button"
         :aria-label="t('打开 {0} 的方案', { 0: project.name })"
         :data-plan-project="project.id"
         @click="enterProject(project)"
-        @keydown.enter.prevent="enterProject(project)"
       >
         <span class="folder-card-icon" aria-hidden="true"><Folder :size="18" :stroke-width="1.6" /></span>
         <span class="folder-card-name">{{ project.name }}</span>
-        <span class="folder-card-count">{{ project.id === projectId ? t("当前项目") : t("进入方案") }}</span>
-      </article>
+        <small v-if="project.id === projectId">{{ t('当前项目') }}</small>
+        <ChevronRight :size="16" aria-hidden="true" />
+      </button>
+      </div>
+      <p v-if="!visibleProjects.length" class="full-area-note">{{ t('没有匹配的项目') }}</p>
     </div>
     <p v-else-if="atProjectLevel" class="full-area-note">{{ t("还没有项目 — 先建一个项目，方案会写进它的「方案」文件夹。") }}</p>
 
@@ -111,31 +118,21 @@
       </header>
       <!-- 元数据面板：只改 frontmatter，正文不动。 -->
       <div v-if="metaEditing" class="plan-meta-panel" data-plan-meta-panel>
-        <label class="plan-meta-field">
+        <div class="plan-meta-field">
           <span>{{ t("类型") }}</span>
-          <select v-model="metaDraft.type" data-plan-meta-type>
-            <option value="">{{ t("未分类") }}</option>
-            <option v-for="item in PLAN_TYPE_OPTIONS" :key="item.code" :value="item.code">{{ item.label }}</option>
-          </select>
-        </label>
-        <label class="plan-meta-field">
+          <UiSelect :model-value="metaDraft.type" @update:model-value="metaDraft.type = $event as CorePlanType"
+            :options="[{ value: '', label: t('未分类') }, ...planTypeOptions]" :aria-label="t('类型')" :menu-min-width="150" data-plan-meta-type />
+        </div>
+        <div class="plan-meta-field">
           <span>{{ t("设计状态") }}</span>
-          <select v-model="metaDraft.design_status" data-plan-meta-design>
-            <option value="draft">{{ t("草案") }}</option>
-            <option value="active">{{ t("生效") }}</option>
-            <option value="archived">{{ t("已归档") }}</option>
-            <option value="deprecated">{{ t("已废弃") }}</option>
-          </select>
-        </label>
-        <label class="plan-meta-field">
+          <UiSelect :model-value="metaDraft.design_status" @update:model-value="metaDraft.design_status = $event as PlanLibraryEntry['design_status']"
+            :options="designStatusOptions" :aria-label="t('设计状态')" :menu-min-width="150" data-plan-meta-design />
+        </div>
+        <div class="plan-meta-field">
           <span>{{ t("实施状态") }}</span>
-          <select v-model="metaDraft.impl_status" data-plan-meta-impl>
-            <option value="none">{{ t("未实施") }}</option>
-            <option value="doing">{{ t("实施中") }}</option>
-            <option value="review">{{ t("待验收") }}</option>
-            <option value="accepted">{{ t("已验收") }}</option>
-          </select>
-        </label>
+          <UiSelect :model-value="metaDraft.impl_status" @update:model-value="metaDraft.impl_status = $event as PlanLibraryEntry['impl_status']"
+            :options="implStatusOptions" :aria-label="t('实施状态')" :menu-min-width="150" data-plan-meta-impl />
+        </div>
         <label class="plan-meta-field">
           <span>{{ t("专题") }}</span>
           <input v-model="metaDraft.topic" type="text" :placeholder="t('可选，例如：Sunday Memory')" data-plan-meta-topic />
@@ -144,28 +141,36 @@
           <button class="library-button" type="button" @click="metaEditing = false">{{ t("取消") }}</button>
           <button class="library-button library-button--primary" type="button" :disabled="metaSaving" data-plan-meta-save @click="saveMeta">{{ metaSaving ? t("保存中…") : t("保存信息") }}</button>
         </div>
-        <p v-if="metaError" class="full-area-note full-area-note--error" role="alert">{{ metaError }}</p>
+        <p v-if="metaError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ metaError }}</p>
       </div>
 
       <!-- Agent 动作：都是给方案带上文的一次会话任务，不另建执行系统。 -->
-      <div class="plan-agent-actions" data-plan-actions>
+      <details class="plan-command-details">
+        <summary><MoreHorizontal :size="16" aria-hidden="true" />{{ t('方案操作') }}</summary>
+        <div class="plan-agent-actions" data-plan-actions>
         <button v-for="action in PLAN_ACTIONS" :key="action.id" class="library-button" type="button" :data-plan-action="action.id" :title="action.hint" @click="startPlanAction(action.id)">{{ action.label }}</button>
         <span class="plan-actions-gap" aria-hidden="true" />
         <button class="library-button" type="button" data-plan-export @click="exportPlan">{{ t("导出") }}</button>
         <button class="library-button" type="button" data-plan-copy @click="copyPlanContent">{{ t("复制全文") }}</button>
-      </div>
+        </div>
+      </details>
 
-      <p v-if="contentLoading" class="full-area-note" role="status">{{ t("正在打开…") }}</p>
-      <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert">{{ contentError }}</p>
-      <template v-else>
+      <p v-if="contentLoading" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在打开…") }}</p>
+      <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ contentError }}</p>
+      <div v-else class="plan-reading-layout">
+        <article ref="readerDocEl" class="library-document">
+          <!-- (正文进度取自实际的 Markdown 任务清单)。 -->
+          <div v-if="checklist.total" class="plan-checklist">
+            <div class="plan-checklist-label"><strong>{{ t('清单进度') }}</strong><span>{{ checklist.done }} / {{ checklist.total }}</span></div>
+            <progress :aria-label="t('方案清单进度')" :max="checklist.total" :value="checklist.done" />
+          </div>
+          <MarkdownRenderer :content="documentBody" />
+        </article>
         <nav v-if="toc.length > 1" class="plan-toc" :aria-label="t('文档目录')" data-plan-toc>
           <p class="plan-toc-title">{{ t("目录") }}</p>
           <button v-for="item in toc" :key="item.id" class="plan-toc-link" type="button" :data-plan-toc-item="item.text" @click="scrollToHeading(item.text)">{{ item.text }}</button>
         </nav>
-        <article ref="readerDocEl" class="library-document">
-          <MarkdownRenderer :content="documentBody" />
-        </article>
-      </template>
+      </div>
 
       <section v-if="relatedPlans.length || sessionLinks.length" class="plan-relations" data-plan-relations>
         <p class="plan-toc-title">{{ t("关联") }}</p>
@@ -189,14 +194,14 @@
           <span class="library-editor-path">{{ selected.path }}</span>
         </p>
       </header>
-      <p v-if="editorLoading" class="full-area-note" role="status">{{ t("正在打开…") }}</p>
+      <p v-if="editorLoading" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在打开…") }}</p>
       <template v-else>
         <DocumentEditor ref="editorInput" id-prefix="library-editor" :title="displayTitle(selected)" v-model="draft">
           <template #preview="{ content }">
             <MarkdownRenderer :content="content" />
           </template>
         </DocumentEditor>
-        <p v-if="saveError" class="full-area-note full-area-note--error" role="alert">{{ saveError }}</p>
+        <p v-if="saveError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ saveError }}</p>
       </template>
     </section>
 
@@ -209,40 +214,23 @@
         <LibraryViewToggle v-model="viewMode" data-library-view-toggle />
       </div>
 
-      <!-- 方案筛选：类型 / 专题 / 实施状态与排序；项目根层没有可筛的内容，不显示。 -->
+      <!-- 方案筛选：项目根层没有可筛的内容。 -->
       <div v-if="activeProjectId" class="library-filters" data-plan-filters>
-        <label class="library-filter">
+        <div class="library-filter">
           <span>{{ t("类型") }}</span>
-          <select v-model="typeFilter" data-plan-filter-type>
-            <option value="">{{ t("全部类型") }}</option>
-            <option v-for="item in PLAN_TYPE_OPTIONS" :key="item.code" :value="item.code">{{ item.label }}</option>
-          </select>
-        </label>
-        <label v-if="topicOptions.length" class="library-filter">
+          <UiSelect :model-value="typeFilter" @update:model-value="typeFilter = $event as CorePlanType"
+            :options="[{ value: '', label: t('全部类型') }, ...planTypeOptions]" :aria-label="t('类型')" :menu-min-width="150" data-plan-filter-type />
+        </div>
+        <div v-if="topicOptions.length" class="library-filter">
           <span>{{ t("专题") }}</span>
-          <select v-model="topicFilter" data-plan-filter-topic>
-            <option value="">{{ t("全部专题") }}</option>
-            <option v-for="topic in topicOptions" :key="topic" :value="topic">{{ topic }}</option>
-          </select>
-        </label>
-        <label class="library-filter">
-          <span>{{ t("实施") }}</span>
-          <select v-model="implFilter" data-plan-filter-impl>
-            <option value="">{{ t("全部") }}</option>
-            <option value="none">{{ t("未实施") }}</option>
-            <option value="doing">{{ t("实施中") }}</option>
-            <option value="review">{{ t("待验收") }}</option>
-            <option value="accepted">{{ t("已验收") }}</option>
-          </select>
-        </label>
-        <label class="library-filter">
+          <UiSelect v-model="topicFilter"
+            :options="topicMenuOptions" :aria-label="t('专题')" :menu-min-width="150" data-plan-filter-topic />
+        </div>
+        <div class="library-filter">
           <span>{{ t("排序") }}</span>
-          <select v-model="sortMode" data-plan-sort>
-            <option value="updated">{{ t("最近修改") }}</option>
-            <option value="name">{{ t("名称") }}</option>
-            <option value="type">{{ t("类型") }}</option>
-          </select>
-        </label>
+          <UiSelect :model-value="sortMode" @update:model-value="sortMode = $event as 'updated' | 'name' | 'type'"
+            :options="planSortOptions" :aria-label="t('排序')" :menu-min-width="150" data-plan-sort />
+        </div>
         <button v-if="filtersActive" class="library-link" type="button" data-plan-clear-filters @click="clearPlanFilters">{{ t("清除筛选") }}</button>
       </div>
 
@@ -259,8 +247,25 @@
         >{{ tab.label }}</button>
       </div>
 
-      <p v-if="loading && !entries.length && !folders.length" class="full-area-note" role="status">{{ t("正在读取资料库…") }}</p>
-      <p v-else-if="error" class="full-area-note full-area-note--error" role="alert">
+      <!-- (阶段分布和筛选共用一组控件，切换阶段时保留分布参照)。 -->
+      <section v-if="activeProjectId && !folderTabActive && (phaseOverview.total || implFilter)" class="plan-overview"
+        :aria-label="t('实施进度')" data-plan-overview-progress>
+        <h3>{{ t('实施进度') }}</h3>
+        <div class="plan-phase-labels" role="group" :aria-label="t('按实施状态筛选')">
+          <button v-for="phase in phaseOverview.phases" :key="phase.value" class="library-button plan-phase"
+            :data-plan-phase="phase.value" :aria-pressed="implFilter === phase.value"
+            type="button" @click="implFilter = implFilter === phase.value ? '' : phase.value">
+            <span class="plan-phase-swatch" aria-hidden="true" /><span>{{ phase.label }}</span><strong>{{ phase.count }}</strong>
+          </button>
+        </div>
+        <div v-if="phaseOverview.total" class="plan-phase-track" aria-hidden="true">
+          <span v-for="phase in phaseOverview.phases.filter(item => item.count)" :key="phase.value"
+            :data-impl-tone="phase.value" :style="{ flexGrow: phase.count }" />
+        </div>
+      </section>
+
+      <p v-if="loading && !entries.length && !folders.length" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在读取资料库…") }}</p>
+      <p v-else-if="error" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" />
         {{ error }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button>
       </p>
 
@@ -291,13 +296,13 @@
 
         <!-- ── 空态 ── -->
         <div v-if="folderTabActive && childFolders.length === 0 && !searching" class="full-area-empty" data-folders-empty>
-          <span class="full-area-empty-icon" aria-hidden="true"><Folder :size="18" :stroke-width="1.8" /></span>
+          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
           <h2 class="full-area-empty-title">{{ openFolder ? t("这里还没有子文件夹") : t("创建你的第一个文件夹") }}</h2>
           <p class="full-area-empty-hint">{{ t("创建文件夹，整理资料库中的方案。") }}</p>
           <button class="library-button library-button--primary" type="button" data-folders-create @click="openDialog('create-folder')">{{ t("创建文件夹") }}</button>
         </div>
         <div v-else-if="!openFolder && entries.length === 0" class="full-area-empty" data-library-empty>
-          <span class="full-area-empty-icon" aria-hidden="true"><BookOpen :size="18" :stroke-width="1.8" /></span>
+          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
           <h2 class="full-area-empty-title">{{ t("还没有方案") }}</h2>
           <p class="full-area-empty-hint">{{ t("在聊天里说出你的想法，助手会一边问一边把方案写进「") }}{{ dirName }}{{ t("」文件夹；写好后就出现在这里。 方案是一篇普通的 Markdown 文档，你也可以直接新建一篇来写。") }}</p>
           <button class="library-button library-button--primary" type="button" data-library-empty-create @click="openDialog('create-plan')">{{ t("新建方案") }}</button>
@@ -305,16 +310,16 @@
         <!-- user:“去找四个库中用户体验最差的点，处理掉”+(先分“真没有方案”，再分“没匹配”：
              搜索没命中时给一键清除，不再说库是空的、也不再留白)。 -->
         <div v-else-if="searching && !listEntries.length" class="full-area-empty" data-library-no-results>
-          <span class="full-area-empty-icon" aria-hidden="true"><SearchX :size="18" :stroke-width="1.8" /></span>
+          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
           <h2 class="full-area-empty-title">{{ t("没有匹配的文件") }}</h2>
           <p class="full-area-empty-hint">{{ t("换个关键词，或清除筛选条件。") }}</p>
           <button class="library-button" type="button" data-library-clear-filters @click="clearFilters">{{ t("清除筛选") }}</button>
         </div>
-        <div v-else-if="openFolder && !showFolderGrid && folderEntries.length === 0" class="folder-empty" data-folder-empty>
+        <div v-else-if="openFolder && !showFolderGrid && listEntries.length === 0" class="folder-empty" data-folder-empty>
           <Upload :size="18" :stroke-width="1.6" aria-hidden="true" />
           <p>{{ t("这个文件夹还是空的 — 点右上角「新建方案」，它会建在这里。") }}</p>
         </div>
-        <p v-else-if="!openFolder && filteredEntries.length === 0" class="full-area-note tab-empty" data-library-tab-empty>
+        <p v-else-if="!openFolder && listEntries.length === 0" class="full-area-note tab-empty" data-library-tab-empty>
           {{ activeTab === 'favorites' ? t("还没有收藏的方案 — 在方案卡片的菜单里「添加到收藏」。") : t("这个状态下暂无方案。") }}
         </p>
 
@@ -333,14 +338,11 @@
             @keydown.enter.self.prevent="openEntry(entry)"
             @contextmenu="openEntryMenu($event, entry)"
           >
-            <div class="plan-card-preview">
-              <p class="plan-card-summary">{{ entry.summary || t("还没有摘要 — 打开写第一段。") }}</p>
-              <FileText :size="26" :stroke-width="1.4" aria-hidden="true" class="plan-card-glyph" />
-            </div>
+            <div class="library-card-heading"><FileText :size="16" aria-hidden="true" /><h4 class="plan-card-title">{{ displayTitle(entry) }}</h4></div>
+            <p v-if="entry.summary" class="plan-card-summary">{{ entry.summary }}</p>
             <button class="card-menu-btn" type="button" :aria-label="t('{0} 的操作', { 0: displayTitle(entry) })" @click.stop="openEntryMenu($event, entry)">
               <MoreHorizontal :size="15" :stroke-width="1.8" aria-hidden="true" />
             </button>
-            <h4 class="plan-card-title">{{ displayTitle(entry) }}</h4>
             <div class="plan-card-tags">
               <span class="plan-type-badge plan-type-badge--small" :data-plan-type="entry.type || 'none'">{{ entry.type_label || t('未分类') }}</span>
               <span v-if="entry.topic" class="plan-topic-chip">{{ entry.topic }}</span>
@@ -390,13 +392,11 @@
       <LibraryNameDialog v-if="dialog" v-model="dialog.value" :title="dialogTitle" :field-label="dialog.kind === 'create-folder' ? t('文件夹名称') : t('方案名称')" :placeholder="dialog.kind === 'create-folder' ? t('例如：迭代计划') : t('例如：导出显示进度')" :busy="dialog.busy" :error="dialog.error" :submit-label="dialog.kind === 'rename' ? t('重命名') : t('创建')" :input-attrs="{ 'data-library-dialog-input': dialog.kind }" :submit-attrs="{ 'data-library-dialog-submit': '' }" data-library-dialog @cancel="closeDialog" @submit="submitDialog">
         <!-- 类型可留空：先建一篇空白方案，之后再定也不迟（A11）。 -->
         <template #extra>
-          <label v-if="dialog.kind === 'create-plan'" class="dialog-field">
+          <div v-if="dialog.kind === 'create-plan'" class="dialog-field">
             <span>{{ t("类型（可选）") }}</span>
-            <select v-model="createType" data-library-dialog-type>
-              <option value="">{{ t("未分类 — 先写内容，之后再定") }}</option>
-              <option v-for="item in PLAN_TYPE_OPTIONS" :key="item.code" :value="item.code">{{ item.label }}</option>
-            </select>
-          </label>
+            <UiSelect :model-value="createType" @update:model-value="createType = $event as CorePlanType"
+              :options="[{ value: '', label: t('未分类 — 先写内容，之后再定') }, ...planTypeOptions]" :aria-label="t('类型（可选）')" :menu-min-width="240" data-library-dialog-type />
+          </div>
         </template>
       </LibraryNameDialog>
     </Transition>
@@ -408,13 +408,14 @@
 
     <!-- ── 删除确认 ── -->
     <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(方案删除沿用共享确认框并保留不可恢复的警告)。 -->
-    <LibraryConfirmDialog :open="Boolean(pendingDelete)" :title="t('删除方案')" :aria-label="t('确认删除')" :confirm-label="t('删除')" :confirm-attrs="{ 'data-library-confirm-delete': '' }" data-library-confirm @cancel="pendingDelete = null" @confirm="confirmDelete">
+    <LibraryConfirmDialog :open="Boolean(pendingDelete)" :title="t('删除方案')" :aria-label="t('确认删除')" :confirm-label="t('删除')" :confirm-attrs="{ 'data-library-confirm-delete': '' }" data-library-confirm @cancel="cancelDelete" @confirm="confirmDelete" :busy="deleting" :error="deleteError">
       「{{ pendingDelete ? displayTitle(pendingDelete) : '' }}{{ t("」将被删除，且无法恢复。") }}
     </LibraryConfirmDialog>
   </div>
 </template>
 
 <script setup lang="tsx">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
 const splitKeyboardActive = useSplitKeyboardScope()
 import { t } from '@/i18n/index.ts'
@@ -422,6 +423,7 @@ import LibraryViewToggle from '@/components/LibraryViewToggle.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
 import LibraryConfirmDialog from '@/components/LibraryConfirmDialog.vue'
 import LibraryNameDialog from '@/components/LibraryNameDialog.vue'
+import UiSelect from '@/components/UiSelect.vue'
 
 /**
  * PlanLibraryView — the 资料库 as one full-area view.
@@ -436,13 +438,12 @@ import LibraryNameDialog from '@/components/LibraryNameDialog.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowLeft,
-  BookOpen,
+  ChevronRight,
   FileText,
   Folder,
   MoreHorizontal,
   Plus,
   RefreshCw,
-  SearchX,
   Star,
   Trash2,
   Upload,
@@ -451,6 +452,7 @@ import type { CorePlanLibraryEntry, CorePlanLibraryFolder, CorePlanMetaPatch, Co
 import FullAreaActions from '@/components/FullAreaActions.vue'
 import DocumentEditor from '@/components/DocumentEditor.vue'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
+import { marked } from 'marked'
 import { useLibraryZoom } from '@/composables/useLibraryZoom.ts'
 import { openContextMenu, type ContextMenuEntry } from '@/components/context-menu/index.ts'
 
@@ -469,6 +471,7 @@ const props = defineProps<{
   client: CoreProjectClient
   /** The project whose 「方案/」 folder this library reads. */
   projectId?: string | null
+  platform?: string
   /** Bumped by the host when a turn finishes — the cue to rescan the folder. */
   refreshSignal?: number
   /** Desktop sends actions into the header band; phones render them in place. */
@@ -498,6 +501,12 @@ const rootLabel = computed(() => props.rootLabel || t("资料库"))
  * 有项目清单时先列所有项目的位置，进哪个项目才读写哪个项目的「方案/」)。
  */
 const projectOptions = computed(() => props.projects ?? [])
+const projectQuery = ref('')
+const visibleProjects = computed(() => {
+  const query = projectQuery.value.trim().toLowerCase()
+  return projectOptions.value.filter(project => project.name.toLowerCase().includes(query))
+    .sort((a, b) => Number(b.id === props.projectId) - Number(a.id === props.projectId))
+})
 const activeProjectId = ref(projectOptions.value.length ? '' : (props.projectId ?? ''))
 const atProjectLevel = computed(() => !activeProjectId.value)
 const activeProjectName = computed(() =>
@@ -548,11 +557,13 @@ const content = ref('')
 const contentLoading = ref(false)
 const contentError = ref('')
 const contentUpdatedAt = ref('')
-const confirmingDelete = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
 
 /* ---- 编辑子页：写方案原文，资料库自己的编辑器 ---- */
 const draft = ref('')
 const editorBaseline = ref('')
+const editorRevision = ref<string | null>(null)
 const editorLoading = ref(false)
 const saving = ref(false)
 const saveError = ref('')
@@ -564,6 +575,7 @@ const dirty = computed(() => draft.value !== editorBaseline.value)
 type DialogKind = 'create-plan' | 'create-folder' | 'rename'
 const dialog = ref<{ kind: DialogKind; value: string; error: string; busy: boolean; target?: PlanLibraryEntry } | null>(null)
 const pendingDelete = ref<PlanLibraryEntry | null>(null)
+watch(pendingDelete, () => { deleteError.value = '' })
 
 /** 设计状态四档（PRD §8.1）：草案 / 生效 / 已归档 / 已废弃。 */
 const DESIGN_STATUS_LABELS: Record<PlanLibraryEntry['design_status'], string> = {
@@ -631,6 +643,15 @@ function truncateTitle(text: string): string {
  * 让读者看到的是一篇干净的文档，而不是带着元数据的一大块粗体。
  */
 const documentBody = computed(() => stripPlanChrome(content.value))
+const checklist = computed(() => {
+  const result = { done: 0, total: 0 }
+  marked.walkTokens(marked.lexer(documentBody.value, { gfm: true }), token => {
+    if (token.type !== 'list_item' || !token.task) return
+    result.total++
+    if (token.checked) result.done++
+  })
+  return result
+})
 
 function stripPlanChrome(markdown: string): string {
   let body = markdown
@@ -667,12 +688,22 @@ function shortDate(epochSeconds: number): string {
 }
 
 /* ---- 数据 ---- */
+// Independent generations: a refresh must not cancel the active editor read, and
+// revisiting the same project or path does not make a previous response current.
+let listRequest = 0
+let documentRequest = 0
+
 async function reload(): Promise<void> {
-  if (!activeProjectId.value) return
+  const projectId = activeProjectId.value
+  if (!projectId) return
+  const client = props.client
+  const request = ++listRequest
+  const isCurrent = () => request === listRequest && projectId === activeProjectId.value && client === props.client
   loading.value = true
   error.value = ''
   try {
-    const response = await props.client.listPlanLibrary(activeProjectId.value)
+    const response = await client.listPlanLibrary(projectId)
+    if (!isCurrent()) return
     entries.value = response.entries
     folders.value = response.folders || []
     // 当前这一层可能在别处被删了；别把用户留在一间不存在的房间里。
@@ -685,45 +716,60 @@ async function reload(): Promise<void> {
         clearSelection()
       } else {
         selected.value = fresh
-        void loadContent()
+        if (mode.value === 'reader') void loadContent()
       }
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
+    if (isCurrent()) error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
+  }
+}
+
+function beginDocumentRead(view: 'reader' | 'editor', path: string) {
+  const projectId = activeProjectId.value
+  const client = props.client
+  const request = ++documentRequest
+  return {
+    projectId,
+    client,
+    isCurrent: () => request === documentRequest && projectId === activeProjectId.value
+      && client === props.client && path === selected.value?.path && view === mode.value,
   }
 }
 
 async function loadContent(): Promise<void> {
   const entry = selected.value
-  if (!entry || !activeProjectId.value) return
+  if (!entry || !activeProjectId.value || mode.value !== 'reader') return
+  const { projectId, client, isCurrent } = beginDocumentRead('reader', entry.path)
   contentLoading.value = true
   contentError.value = ''
   try {
-    const response = await props.client.readFile(activeProjectId.value, entry.path)
+    const response = await client.readFile(projectId, entry.path)
+    if (!isCurrent()) return
     content.value = response.content
     contentUpdatedAt.value = updatedLabel(entry.updated_at)
   } catch (cause) {
-    contentError.value = cause instanceof Error ? cause.message : String(cause)
+    if (isCurrent()) contentError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
-    contentLoading.value = false
+    if (isCurrent()) contentLoading.value = false
   }
 }
 
 function openEntry(entry: PlanLibraryEntry): void {
-  confirmingDelete.value = false
   metaEditing.value = false
   readerFrom.value = openFolder.value ? 'folder' : 'listing'
   selected.value = entry
   content.value = ''
   contentError.value = ''
+  contentUpdatedAt.value = ''
   mode.value = 'reader'
   void loadContent()
 }
 
 /** 进编辑子页：写出方案原文，确认后回到阅读页看排版结果。 */
 async function openEditor(entry: PlanLibraryEntry): Promise<void> {
+  if (!activeProjectId.value) return
   readerFrom.value = openFolder.value ? 'folder' : 'listing'
   selected.value = entry
   content.value = ''
@@ -733,18 +779,26 @@ async function openEditor(entry: PlanLibraryEntry): Promise<void> {
   mode.value = 'editor'
   draft.value = ''
   editorBaseline.value = ''
+  editorRevision.value = null
+  const { projectId, client, isCurrent } = beginDocumentRead('editor', entry.path)
+  contentLoading.value = false
   editorLoading.value = true
   editorInput.value?.setPreviewing(false)
   try {
-    const response = await props.client.readFile(activeProjectId.value!, entry.path)
+    const response = await client.readFile(projectId, entry.path)
+    if (!isCurrent()) return
     content.value = response.content
     draft.value = response.content
     editorBaseline.value = response.content
+    editorRevision.value = response.revision || null
+    if (!editorRevision.value) saveError.value = '此版本没有提供文件版本，暂不能安全保存。'
   } catch (cause) {
-    saveError.value = cause instanceof Error ? cause.message : String(cause)
+    if (isCurrent()) saveError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
-    editorLoading.value = false
-    void nextTick(() => editorInput.value?.focus())
+    if (isCurrent()) {
+      editorLoading.value = false
+      void nextTick(() => { if (isCurrent()) editorInput.value?.focus() })
+    }
   }
 }
 
@@ -764,25 +818,36 @@ async function confirmEditor(): Promise<void> {
 async function saveEditor(): Promise<void> {
   const entry = selected.value
   if (!entry || !activeProjectId.value || saving.value || !dirty.value) return
+  if (!editorRevision.value) {
+    saveError.value = '缺少已读取的文件版本，草稿未保存。'
+    return
+  }
+  const { projectId, client, isCurrent } = beginDocumentRead('editor', entry.path)
+  const submitted = draft.value
+  const revision = editorRevision.value
   saving.value = true
   saveError.value = ''
   try {
-    await props.client.writeFile(activeProjectId.value, entry.path, draft.value)
+    const result = await client.writeFile(projectId, entry.path, submitted, revision)
+    if (!isCurrent()) return
+    editorBaseline.value = submitted
+    editorRevision.value = result.revision || null
+    content.value = result.content
+    // If the user kept typing while the request was in flight, leave the new draft open.
+    if (draft.value !== submitted) return
+    await reload()
+    if (!isCurrent()) return
+    const fresh = entries.value.find((item) => item.path === entry.path)
+    if (fresh) selected.value = fresh
+    mode.value = 'reader'
+    contentError.value = ''
+    contentUpdatedAt.value = updatedLabel(selected.value?.updated_at ?? 0)
+    if (fresh) void loadContent()
   } catch (cause) {
-    saveError.value = cause instanceof Error ? cause.message : String(cause)
-    return
+    if (isCurrent()) saveError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
     saving.value = false
   }
-  content.value = draft.value
-  editorBaseline.value = draft.value
-  await reload()
-  // 回到阅读页：保存后该看的是排版结果，而不是刚写完的原文。
-  const fresh = entries.value.find((item) => item.path === entry.path)
-  if (fresh) selected.value = fresh
-  mode.value = 'reader'
-  contentError.value = ''
-  contentUpdatedAt.value = updatedLabel(selected.value?.updated_at ?? 0)
 }
 
 /** 离开编辑页；有未保存内容先问一句。 */
@@ -800,60 +865,59 @@ function discardEditor(): void {
 }
 
 function leaveEditor(): void {
+  const needsReaderLoad = editorLoading.value || (Boolean(saveError.value) && !content.value)
+  documentRequest++
+  editorLoading.value = false
   draft.value = ''
   editorBaseline.value = ''
   saveError.value = ''
   editorInput.value?.setPreviewing(false)
   mode.value = 'reader'
+  if (needsReaderLoad) void loadContent()
 }
 
 function clearSelection(): void {
+  documentRequest++
   selected.value = null
   content.value = ''
+  contentLoading.value = false
   contentError.value = ''
+  contentUpdatedAt.value = ''
+  editorLoading.value = false
   draft.value = ''
   editorBaseline.value = ''
   saveError.value = ''
   pendingDiscard.value = false
-  confirmingDelete.value = false
 }
 
-async function removeSelected(): Promise<void> {
-  const entry = selected.value
-  if (!entry || !activeProjectId.value) return
-  // 两段式确认：第一击蓄势，第二击删除；失焦即解除。
-  if (!confirmingDelete.value) {
-    confirmingDelete.value = true
-    return
-  }
-  confirmingDelete.value = false
-  try {
-    await props.client.deletePlanLibraryFile(activeProjectId.value, entry.path)
-  } catch (cause) {
-    contentError.value = cause instanceof Error ? cause.message : String(cause)
-    return
-  }
-  clearSelection()
-  await reload()
+function removeSelected(): void {
+  if (selected.value && !deleting.value) pendingDelete.value = selected.value
 }
-
-/** 菜单里发起的删除走这个确认框。 */
+function cancelDelete(): void {
+  if (!deleting.value) pendingDelete.value = null
+}
 async function confirmDelete(): Promise<void> {
   const entry = pendingDelete.value
-  if (!entry || !activeProjectId.value) return
-  pendingDelete.value = null
-  error.value = ''
+  const project = activeProjectId.value
+  if (!entry || !project || deleting.value) return
+  deleting.value = true
+  deleteError.value = ''
   try {
-    await props.client.deletePlanLibraryFile(activeProjectId.value, entry.path)
+    await props.client.deletePlanLibraryFile(project, entry.path)
+    if (activeProjectId.value !== project) return
+    if (pendingDelete.value === entry) pendingDelete.value = null
+    if (selected.value?.path === entry.path) {
+      mode.value = 'listing'
+      clearSelection()
+    }
+    await reload()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
-    return
+    if (activeProjectId.value === project && pendingDelete.value === entry) {
+      deleteError.value = cause instanceof Error ? cause.message : String(cause)
+    }
+  } finally {
+    deleting.value = false
   }
-  if (selected.value?.path === entry.path) {
-    mode.value = 'listing'
-    clearSelection()
-  }
-  await reload()
 }
 
 /* ---- 列表筛选 ---- */
@@ -868,12 +932,26 @@ const sortMode = ref<'updated' | 'name' | 'type'>('updated')
 
 const topicOptions = computed(() =>
   [...new Set(entries.value.map(entry => entry.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh')))
+// (方案表单与筛选复用 UiSelect，菜单沿用现有类型和状态)。
+const planTypeOptions = computed(() => PLAN_TYPE_OPTIONS.map(item => ({ value: item.code, label: item.label })))
+const topicMenuOptions = computed(() => [
+  { value: '', label: t('全部专题') },
+  ...topicOptions.value.map(topic => ({ value: topic, label: topic })),
+])
+const implStatusOptions = computed(() => (['none', 'doing', 'review', 'accepted'] as const)
+  .map(value => ({ value, label: t(implStatusLabel(value)) })))
+const designStatusOptions = computed(() => (['draft', 'active', 'archived', 'deprecated'] as const)
+  .map(value => ({ value, label: t(designStatusLabel(value)) })))
+const planSortOptions = computed(() => [
+  { value: 'updated', label: t('最近修改') },
+  { value: 'name', label: t('名称') },
+  { value: 'type', label: t('类型') },
+])
 const filtersActive = computed(() => Boolean(typeFilter.value || topicFilter.value || implFilter.value))
 
 function matchesPlanFilters(entry: PlanLibraryEntry, keyword: string): boolean {
   if (typeFilter.value && entry.type !== typeFilter.value) return false
   if (topicFilter.value && entry.topic !== topicFilter.value) return false
-  if (implFilter.value && entry.impl_status !== implFilter.value) return false
   if (!keyword) return true
   return entry.title.toLowerCase().includes(keyword)
     || entry.summary.toLowerCase().includes(keyword)
@@ -893,20 +971,24 @@ function sortPlanEntries(list: PlanLibraryEntry[]): PlanLibraryEntry[] {
   return sorted
 }
 
-const filteredEntries = computed(() => {
+const matchingEntries = computed(() => {
   const keyword = query.value.trim().toLowerCase()
   let list = entries.value
-  if (activeTab.value === 'favorites') list = list.filter(entry => entry.favorite)
+  if (openFolder.value) list = list.filter(entry => entry.folder === openFolder.value)
+  else if (activeTab.value === 'favorites') list = list.filter(entry => entry.favorite)
   else if (activeTab.value !== 'all' && activeTab.value !== 'folders') {
     list = list.filter(entry => entry.design_status === activeTab.value)
   }
-  return sortPlanEntries(list.filter(entry => matchesPlanFilters(entry, keyword)))
+  return list.filter(entry => matchesPlanFilters(entry, keyword))
 })
 
-const folderEntries = computed(() => {
-  const keyword = query.value.trim().toLowerCase()
-  const list = entries.value.filter(entry => entry.folder === openFolder.value)
-  return sortPlanEntries(list.filter(entry => matchesPlanFilters(entry, keyword)))
+const phaseOverview = computed(() => {
+  const counts = { none: 0, doing: 0, review: 0, accepted: 0 }
+  for (const entry of matchingEntries.value) counts[entry.impl_status]++
+  return {
+    total: matchingEntries.value.length,
+    phases: implStatusOptions.value.map(phase => ({ ...phase, count: counts[phase.value] })),
+  }
 })
 
 function clearPlanFilters(): void {
@@ -923,7 +1005,9 @@ function focusTopic(topic: string): void {
 }
 
 /** 网格 / 列表同一块渲染：文件夹详情看夹内，其余看当前筛选结果。 */
-const listEntries = computed(() => openFolder.value ? folderEntries.value : filteredEntries.value)
+const listEntries = computed(() => sortPlanEntries(implFilter.value
+  ? matchingEntries.value.filter(entry => entry.impl_status === implFilter.value)
+  : matchingEntries.value))
 
 /* ---- 逐层导航：文件夹可以嵌套，openFolder 存库内相对目录（'' = 库根） ---- */
 /** 根上的「文件夹」页签：只列这一层的文件夹，不混方案；搜索时让位给文件结果。 */
@@ -1138,7 +1222,8 @@ async function importPlanFromFile(): Promise<void> {
       }
     }
     if (!created) return
-    await props.client.writeFile(activeProjectId.value, created.path, picked.text)
+    if (!created.revision) throw new Error("无法确认刚建立的方案版本，原文本没有覆盖保存")
+    await props.client.writeFile(activeProjectId.value, created.path, picked.text, created.revision)
     await reload()
     const fresh = entries.value.find(item => item.path === created?.path) ?? created
     openEntry(fresh)
@@ -1392,14 +1477,17 @@ function onKeydown(event: KeyboardEvent): void {
   if (!splitKeyboardActive()) return
   if (event.key !== 'Escape') return
   if (pendingDiscard.value) { pendingDiscard.value = false; return }
-  if (pendingDelete.value) { pendingDelete.value = null; return }
+  if (pendingDelete.value) { cancelDelete(); return }
   if (dialog.value) { closeDialog(); return }
   onBackClick()
 }
 
 watch(
-  () => activeProjectId.value,
+  [activeProjectId, () => props.client],
   () => {
+    listRequest++
+    loading.value = false
+    error.value = ''
     mode.value = 'listing'
     openFolder.value = ''
     clearSelection()
@@ -1407,6 +1495,7 @@ watch(
     folders.value = []
     void reload()
   },
+  { flush: 'sync' },
 )
 
 watch(
@@ -1422,10 +1511,37 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  listRequest++
+  documentRequest++
   document.removeEventListener('keydown', onKeydown)
 })
 
 </script>
+
+<style scoped>
+.plan-overview, .plan-checklist {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--theme-main-border);
+  border-radius: var(--radius);
+  background: var(--theme-main-soft-background);
+}
+.plan-overview h3 { margin: 0; font-size: var(--font-size-sm, .875rem); }
+.plan-phase-labels { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--space-2); }
+.plan-phase { display: flex; justify-content: flex-start; gap: var(--space-2); }
+.plan-phase strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.plan-phase[aria-pressed='true'] { box-shadow: inset 0 0 0 var(--library-selection-width) var(--library-selection-edge); background: var(--library-selection-fill); }
+.plan-phase-swatch { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.plan-phase-track { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 99px; }
+.plan-phase-track > span { flex-basis: 0; background: currentColor; }
+.plan-overview :is([data-plan-phase='none'] .plan-phase-swatch, [data-impl-tone='none']) { opacity: .24; }
+.plan-overview :is([data-plan-phase='doing'] .plan-phase-swatch, [data-impl-tone='doing']) { opacity: .48; }
+.plan-overview :is([data-plan-phase='review'] .plan-phase-swatch, [data-impl-tone='review']) { opacity: .72; }
+.plan-checklist { margin-block-end: var(--space-4); }
+.plan-checklist-label { display: flex; justify-content: space-between; gap: var(--space-2); }
+.plan-checklist progress { width: 100%; height: 8px; accent-color: var(--library-neutral-ink); }
+</style>
 
 <!-- 版面样式（工具栏 / 网格 / 阅读 / 编辑 / 对话框）见 styles/library-surface.css：
      资料库与记忆共用同一套配方，由根元素上的 .library-surface 承载。 -->

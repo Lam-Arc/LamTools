@@ -8,6 +8,8 @@
 //! 判定顺序就是安全边界：撤销记录优先于「已信任」与「首次配对」，否则一台被移除的设备
 //! 只要再扫一次旧码就能回来。
 
+use anyhow::{bail, Result};
+
 use crate::pair::{self, PairingGrants, PairingRequest};
 use crate::trust::TrustStore;
 
@@ -47,7 +49,7 @@ impl Admission {
 
 /// 握手授权：要不要放这台设备进来。
 ///
-/// `pair` 是拨号方带来的配对票原文（`sunday2:` 开头）；已配对设备重连时是 `None`。
+/// `pair` 是拨号方带来的配对票原文（`sunday3:` 或旧的 `sunday2:`）；已配对设备重连时是 `None`。
 /// 会改动 `store` 与 `grants`（新配对写名单、票据记成已用），但不会自己落盘——落盘由调用方
 /// 决定，这样测试可以在内存里跑完整流程。
 pub fn admit(
@@ -62,8 +64,9 @@ pub fn admit(
     let revoked = store.is_revoked(peer);
     let trusted = store.is_trusted(peer);
 
-    // 一张送进来的票只有在这一步才会被检查：签名、有效期、是不是给这台机器的。
-    let presented = pair.map(|text| pair::verify(text, Some(server_id), now));
+    // 一张送进来的票只有在这一步才会被检查：编码、有效期、是不是给这台机器的、
+    // 以及「这台电脑是不是真的发过它」。
+    let presented = pair.map(|text| present(text, grants, server_id, now));
     let valid_ticket = match &presented {
         Some(Ok(ticket)) => Some(ticket.clone()),
         _ => None,
@@ -99,9 +102,12 @@ pub fn admit(
     }
 
     if trusted {
-        // 老用户重连：不要求重新扫码。带了票也要消费掉，否则同一张码还能给第三台设备用。
+        // Existing trusted devices reconnect without consuming the one unused
+        // invitation reserved for a new pairing. Keep legacy-ticket semantics.
         if let Some(ticket) = valid_ticket {
-            grants.consume(&ticket.nonce, ticket.expires_at);
+            if ticket.expires_at != pair::PERSISTENT_INVITE_EXPIRY {
+                grants.consume(&ticket.nonce, ticket.expires_at);
+            }
         }
         // 已经在名单里：任何过期的待确认申请都不该继续展示。
         grants.cancel(peer);
@@ -143,6 +149,27 @@ pub fn admit(
             },
         },
     }
+}
+
+/// 解析并核对一张送进来的配对票。
+///
+/// (新票不带签名，凭据是「这台电脑确实发过这个随机数」：签发时记进
+/// `PairingGrants::record_issued`，这里只认名单里有的。旧版 `sunday2:` 自带签名，走验签
+/// 那条路。两条路的结论一致：不是这台电脑给的票，一律当伪造，不会弹「待确认」打扰用户)。
+fn present(
+    text: &str,
+    grants: &PairingGrants,
+    server_id: &str,
+    now: u64,
+) -> Result<pair::PairingTicket> {
+    let ticket = pair::decode_any(text, now)?;
+    if ticket.addr.id.to_string() != server_id {
+        bail!("这张配对二维码不是给这台电脑的");
+    }
+    if ticket.origin == pair::Origin::Issued && !grants.was_issued(&ticket.nonce) {
+        bail!("这张配对二维码不是这台电脑生成的，请重新生成后再扫");
+    }
+    Ok(ticket)
 }
 
 fn pending_reason() -> String {
@@ -204,11 +231,12 @@ mod tests {
     }
 
     impl Setup {
-        fn ticket(&self, now: u64) -> String {
+        /// 出一张票，并按出票流程记进「本机签发」名单。
+        fn ticket(&mut self, now: u64) -> String {
             let addr = addr_for(&self.secret);
-            issue(&self.secret, &addr, std::time::Duration::from_secs(300), now)
-                .unwrap()
-                .text
+            let ticket = issue(&addr, std::time::Duration::from_secs(300), now).unwrap();
+            self.grants.record_issued(&ticket.nonce, ticket.expires_at);
+            ticket.text
         }
     }
 
@@ -253,7 +281,7 @@ mod tests {
         assert!(!result.is_accepted());
         assert!(!s.store.is_trusted("phone-1"));
         assert_eq!(s.grants.pending_devices().len(), 1);
-        let nonce = pair::verify(&ticket, None, 1_010).unwrap().nonce;
+        let nonce = pair::decode_any(&ticket, 1_010).unwrap().nonce;
         assert!(!s.grants.is_used(&nonce));
 
         // 电脑点了「确认」：写可信名单并消费这张票。
@@ -342,7 +370,6 @@ mod tests {
         let mut s = setup();
         let other = SecretKey::generate();
         let forged = issue(
-            &other,
             &addr_for(&other),
             std::time::Duration::from_secs(300),
             1_000,
@@ -365,6 +392,35 @@ mod tests {
                 ..
             }
         ));
+        assert!(!s.store.is_trusted("phone-1"));
+    }
+
+    /// (新票不带签名，所以「这台电脑没发过这张票」必须当场拒掉，
+    /// 连「待确认」都不能弹：不然任何人都能凭空造一张码来戳这台电脑)。
+    #[test]
+    fn a_ticket_this_computer_never_issued_is_rejected() {
+        let mut s = setup();
+        let addr = addr_for(&s.secret);
+        let mine_but_unissued = issue(&addr, std::time::Duration::from_secs(300), 1_000)
+            .unwrap()
+            .text;
+        let result = admit(
+            &mut s.store,
+            &mut s.grants,
+            &s.server_id,
+            "phone-1",
+            "Phone",
+            Some(&mine_but_unissued),
+            1_010,
+        );
+        match result {
+            Admission::Rejected { code, reason } => {
+                assert_eq!(code, CODE_PAIRING_INVALID);
+                assert!(reason.contains("不是这台电脑生成的"), "unexpected reason: {reason}");
+            }
+            other => panic!("expected a rejection, got {other:?}"),
+        }
+        assert!(s.grants.pending_devices().is_empty());
         assert!(!s.store.is_trusted("phone-1"));
     }
 

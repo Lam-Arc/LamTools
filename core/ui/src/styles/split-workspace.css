@@ -180,7 +180,7 @@
   width: var(--composer-full-width);
   max-width: calc(var(--composer-column-width, 100vw) - var(--space-2) * 2);
   top: auto;
-  bottom: calc(var(--composer-bottom-offset) + var(--space-4));
+  bottom: calc(var(--composer-bottom-offset) + var(--composer-rest-bottom, 16px));
   transform: translateX(-50%);
 }
 /* user:“此处的页眉与标题不见了”+(分屏主区没有普通主区的顶部内边距，标题直接占据一行，消息从下方滚动)。 */
@@ -254,6 +254,11 @@ mark.split-find-hit.is-active { background: color-mix(in srgb, var(--accent, #4f
 .split-preview-body--markdown { padding: var(--space-4) var(--space-5); background: var(--theme-main-background); }
 .split-preview-markdown { max-width: 920px; margin: 0 auto; }
 .split-preview-markdown img { max-width: 100%; height: auto; }
+.split-preview-markdown--note mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--theme-main-text) var(--alpha-active), transparent);
+  border-bottom: 2px solid color-mix(in srgb, var(--theme-main-text) 55%, transparent);
+}
 /* user:“把附件预览给做好”+(项目外的文本附件用只读预览，按等宽正文铺满，不暴露编辑器权限错误)。 */
 .split-preview-body--text { padding: 0; }
 .split-preview-text { min-height: 100%; margin: 0; padding: var(--space-4) var(--space-5); color: var(--text); font-family: var(--font-mono); font-size: 12.5px; line-height: 1.65; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }

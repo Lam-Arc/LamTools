@@ -344,11 +344,13 @@ def _character_page_snapshot(
                 item = raw_items.get(item_id)
                 if not isinstance(item, dict):
                     continue
-                seq = _int_param(item.get("seq") or item.get("last_seq"), default=index)
+                stored_seq = item.get("seq") or item.get("last_seq")
+                seq = _int_param(stored_seq, default=index)
+                sort_index = 0 if stored_seq else index
                 turn_id = _turn_id_of(item_id, item)
                 previous = ordered_by_id.get(item_id)
                 if previous is None:
-                    ordered_by_id[item_id] = (seq, source_rank, index, item_id, turn_id)
+                    ordered_by_id[item_id] = (seq, source_rank, sort_index, item_id, turn_id)
                 else:
                     ordered_by_id[item_id] = (*previous[:4], previous[4] or turn_id)
     else:
@@ -382,10 +384,28 @@ def _character_page_snapshot(
     if before_index is not None:
         ordered = full_order[:before_index]
     elif before_seq is not None or isinstance(core.get("_page_before_seq"), int):
-        eff_before_seq = before_seq if before_seq is not None else core.get("_page_before_seq")
-        ordered = [entry for entry in full_order if entry[0] < eff_before_seq]
+        eff_before_seq = core.get("_page_before_seq", before_seq)
+        composite_id = core.get("_page_before_core_id")
+        ordered = [
+            entry for entry in full_order
+            if entry[0] < eff_before_seq or (
+                composite_id is not None and entry[0] == eff_before_seq and (
+                    entry[1] == 0 or entry[3] < composite_id
+                )
+            )
+        ]
     else:
         ordered = full_order
+    # Top-level anchors are all in the metadata row. Do not let an older
+    # anchor silently carry the serial cursor below unseen intervening rows.
+    loaded_floor = core.get("_page_loaded_floor")
+    if isinstance(loaded_floor, (list, tuple)) and len(loaded_floor) == 2:
+        floor_seq, floor_id = loaded_floor
+        ordered = [entry for entry in ordered if (
+            entry[0] > floor_seq or (
+                entry[0] == floor_seq and entry[1] == 1 and entry[3] >= floor_id
+            )
+        )]
 
     selected: list[tuple[int, int, int, str, str]] = []
     if turn_limit is not None:
@@ -398,8 +418,10 @@ def _character_page_snapshot(
         selected_bytes = 0
         for entry in reversed(ordered):
             turn_key = entry[4] or f"item:{entry[3]}"
-            if turn_key not in selected_turns and len(selected_turns) >= turn_limit:
-                continue
+            if selected and turn_key not in selected_turns and len(selected_turns) >= turn_limit:
+                # This is the next page's first item, not an unrelated item
+                # to skip. A single before cursor represents a contiguous range.
+                break
             item_bytes = _item_bytes(entry[3])
             if selected and selected_bytes + item_bytes > byte_limit:
                 break
@@ -490,6 +512,8 @@ def _character_page_snapshot(
     page_core.pop("_page_has_older_items", None)
     page_core.pop("_page_total_items", None)
     page_core.pop("_page_before_seq", None)
+    page_core.pop("_page_before_core_id", None)
+    page_core.pop("_page_loaded_floor", None)
     page_core["items"] = {
         item_id: _wire(item_id, raw_core_items, wired_core)
         for item_id in selected_ids

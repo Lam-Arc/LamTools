@@ -1,7 +1,7 @@
 <template>
   <section class="settings-panel">
     <header class="settings-title">
-      <h1>{{ t("钩子") }}</h1>
+      <h1 data-section-heading>{{ t("钩子") }}</h1>
       <p>{{ t("管理事件钩子。未信任的 Hook 不会执行，需在此审核后启用。") }}</p>
     </header>
 
@@ -208,7 +208,7 @@
           </div>
         </article>
       </div>
-      <p v-else class="muted hook-filter-empty">{{ t("这个事件下没有 Hook。切回「全部」看看其他事件。") }}</p>
+      <p v-else class="muted hook-filter-empty"><SundayStatus kind="empty">{{ t("这个事件下没有 Hook。切回「全部」看看其他事件。") }}</SundayStatus></p>
     </template>
 
     <CoreConfirmDialog
@@ -222,6 +222,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, ref } from 'vue'

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from lamtools_core.tool import ToolCall, ToolResult
+from lamtools_core.tool.optional_arguments import optional_string
 
 from . import agent as browser_agent
 from .artifacts import save_png
@@ -204,6 +205,24 @@ def _require(args: dict[str, Any], key: str, action: str) -> Any:
     return value
 
 
+def _enum_string(args: dict[str, Any], key: str, default: str) -> str:
+    """Read a string-valued option; null/placeholder words mean *default*.
+
+    A strict schema exposes every property, so a model with nothing to say may
+    send JSON null or the literal word "null".  Any other type is a real
+    mistake and is reported instead of silently coerced — a numeric wait state
+    must not become "present" and change what the tool waits for.
+    """
+    value = args.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise browser_agent.BrowserChannelError(
+            "unsupported", f"{key} 需要字符串，收到 {type(value).__name__}"
+        )
+    return optional_string(value) or default
+
+
 def _instruction(args: dict[str, Any], action: str, *, approved: bool) -> dict[str, Any]:
     instruction: dict[str, Any] = {"op": action}
     if args.get("ref"):
@@ -220,7 +239,19 @@ def _instruction(args: dict[str, Any], action: str, *, approved: bool) -> dict[s
     for key in ("dx", "dy"):
         if args.get(key) is not None:
             instruction[key] = float(args[key])
-    intent = args.get("intent")
+    raw_intent = args.get("intent")
+    if raw_intent is None:
+        intent = ""
+    elif isinstance(raw_intent, str):
+        # A model with no risk to declare may write the literal word "null"
+        # instead of omitting the key; that means "not supplied".
+        intent = optional_string(raw_intent)
+    else:
+        # Only a string or null is a risk declaration. Treating any other type
+        # as "absent" would bypass the high-risk approval gate this field drives.
+        raise browser_agent.BrowserChannelError(
+            "unsupported", f"未知的高风险声明：{raw_intent!r}"
+        )
     if intent:
         if intent not in HIGH_RISK_INTENTS:
             raise browser_agent.BrowserChannelError("unsupported", f"未知的高风险声明：{intent}")
@@ -323,7 +354,7 @@ def handle(call: ToolCall, *, work_root: str | Path = "", approved: bool = False
     if action == "open":
         payload = browser_agent.call(
             "browser_open",
-            {"url": str(_require(args, "url", action)), "profile": str(args.get("profile") or "normal")},
+            {"url": str(_require(args, "url", action)), "profile": _enum_string(args, "profile", "normal")},
             timeout=DEFAULT_TIMEOUTS["open"],
         )
         return {"action": action, "tab": payload.get("tab"), "trust": "host"}
@@ -345,7 +376,7 @@ def handle(call: ToolCall, *, work_root: str | Path = "", approved: bool = False
         tab = str(_require(args, "tab", action))
         payload = browser_agent.call(
             "browser_control",
-            {"tab": tab, "action": str(args.get("controlAction") or "status")},
+            {"tab": tab, "action": _enum_string(args, "controlAction", "status")},
             timeout=DEFAULT_TIMEOUTS["control"],
         )
         return {"action": action, **payload, "trust": "host"}
@@ -356,8 +387,8 @@ def handle(call: ToolCall, *, work_root: str | Path = "", approved: bool = False
             "browser_snapshot",
             {
                 "tab": tab,
-                "mode": str(args.get("mode") or "interactive"),
-                "scope": str(args.get("scope") or "viewport"),
+                "mode": _enum_string(args, "mode", "interactive"),
+                "scope": _enum_string(args, "scope", "viewport"),
                 "maxNodes": int(args.get("maxNodes") or 200),
                 "maxChars": int(args.get("maxChars") or 8000),
             },
@@ -457,9 +488,9 @@ def handle(call: ToolCall, *, work_root: str | Path = "", approved: bool = False
             "browser_wait_for",
             {
                 "tab": tab,
-                "kind": str(args.get("kind") or "load"),
+                "kind": _enum_string(args, "kind", "load"),
                 "value": str(args.get("value") or ""),
-                "state": str(args.get("state") or "present"),
+                "state": _enum_string(args, "state", "present"),
                 "timeoutMs": timeout_ms,
             },
             timeout=min(DEFAULT_TIMEOUTS["waitFor"], timeout_ms / 1000.0 + 8.0),

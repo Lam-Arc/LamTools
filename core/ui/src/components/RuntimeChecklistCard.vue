@@ -39,18 +39,14 @@
 
     <template v-if="expanded">
       <div v-if="previousCompletedStep" class="runtime-checklist-card__previous" data-status="completed">
-        <span class="runtime-checklist-card__indicator sunday-task-indicator" aria-hidden="true">✓</span>
+        <SundayStatusMark class="runtime-checklist-card__indicator sunday-task-indicator" kind="success" :size="16" />
         <span class="runtime-checklist-card__previous-title">{{ t("第") }}{{ stepNumber(previousCompletedStep) }}{{ t("步：") }}{{ previousCompletedStep.title }}</span>
         <span class="runtime-checklist-card__previous-status">{{ t("已完成") }}</span>
       </div>
     </template>
 
     <div v-if="expanded" class="runtime-checklist-card__current" :class="`is-${currentStep.status}`" :data-status="currentStep.status">
-      <span
-        class="runtime-checklist-card__indicator sunday-task-indicator"
-        :class="{ 'runtime-checklist-card__indicator--running sunday-task-indicator--running sunday-spin sunday-spin--task': currentStep.status === 'running' }"
-        aria-hidden="true"
-      >{{ currentStep.status === 'completed' ? '✓' : currentStep.status === 'failed' ? '!' : '' }}</span>
+      <SundayStatusMark class="runtime-checklist-card__indicator sunday-task-indicator" :kind="taskStatusKind(currentStep.status)" :size="16" />
       <div class="runtime-checklist-card__current-body">
         <strong class="runtime-checklist-card__current-title">{{ t("第") }}{{ stepNumber(currentStep) }}{{ t("步：") }}{{ currentStep.title }}</strong>
         <ul v-if="currentStep.deliverables?.length" class="runtime-checklist-card__deliverables">
@@ -82,9 +78,7 @@
           :class="`is-${step.status}`"
           :data-status="step.status"
         >
-          <span class="runtime-checklist-card__indicator sunday-task-indicator" :class="{ 'runtime-checklist-card__indicator--running sunday-task-indicator--running sunday-spin sunday-spin--task': step.status === 'running' }" aria-hidden="true">
-            {{ step.status === 'completed' ? '✓' : '' }}
-          </span>
+          <SundayStatusMark class="runtime-checklist-card__indicator sunday-task-indicator" :kind="taskStatusKind(step.status)" :size="16" />
           <div class="runtime-checklist-card__step-body">
             <span class="runtime-checklist-card__step-title">{{ t("第") }}{{ stepNumber(step) }}{{ t("步：") }}{{ step.title }}</span>
             <ul v-if="step.deliverables?.length" class="runtime-checklist-card__deliverables">
@@ -101,6 +95,7 @@
 
 <script setup lang="ts">
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(计划卡与侧栏共享步骤状态样式)。
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import '@/styles/sunday-task-indicator.css'
 import { runtimeStepStatusLabel as statusLabel } from '@/helpers/runtimeStepStatus.ts'
 import { t } from '@/i18n/index.ts'
@@ -333,7 +328,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
   place-items: center;
 }
 .runtime-checklist-card__compact-icon {
-  color: color-mix(in srgb, var(--green) 78%, var(--text) 22%);
+  color: var(--text);
   font-size: 12px;
   font-weight: 760;
   line-height: 1;
@@ -352,7 +347,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 
 .runtime-checklist-card__status,
 .runtime-checklist-card__current-status {
-  color: color-mix(in srgb, var(--green) 76%, var(--text) 24%);
+  color: var(--text);
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
@@ -419,9 +414,9 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 .runtime-checklist-card__current {
   align-items: flex-start;
   padding: var(--space-2);
-  border: 1px solid color-mix(in srgb, var(--green) 28%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--green) 8%, var(--theme-backdrop-solid));
+  background: color-mix(in srgb, var(--text) 7%, var(--theme-backdrop-solid));
 }
 .runtime-checklist-card__current.is-failed {
   border-color: color-mix(in srgb, var(--red) 42%, transparent);
@@ -441,14 +436,9 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 }
 
 .runtime-checklist-card__current-title {
-  color: color-mix(in srgb, var(--green) 78%, var(--text) 22%);
+  color: var(--text);
   font-size: 13px;
   line-height: 1.4;
-}
-
-.runtime-checklist-card__current.is-failed .runtime-checklist-card__indicator {
-  border-color: var(--red);
-  color: var(--red);
 }
 
 .runtime-checklist-card__deliverables {
@@ -471,7 +461,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 .runtime-checklist-card__deliverables li::before {
   content: '•';
   margin-right: var(--space-1);
-  color: color-mix(in srgb, var(--green) 72%, var(--text) 28%);
+  color: color-mix(in srgb, var(--text) 56%, transparent);
 }
 
 .runtime-checklist-card__details {
@@ -504,11 +494,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 }
 
 .runtime-checklist-card__step.is-running {
-  color: color-mix(in srgb, var(--green) 78%, var(--text) 22%);
-}
-
-.runtime-checklist-card__step.is-completed .runtime-checklist-card__indicator {
-  border-color: color-mix(in srgb, var(--green) 56%, transparent);
+  color: var(--text);
 }
 
 .runtime-checklist-card__step-status {
@@ -519,7 +505,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 }
 
 .runtime-checklist-card__step.is-running .runtime-checklist-card__step-status {
-  color: color-mix(in srgb, var(--green) 76%, var(--text) 24%);
+  color: var(--text);
 }
 
 @media (max-width: 640px) {
@@ -530,7 +516,6 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .runtime-checklist-card__indicator--running,
   .runtime-checklist-card__toggle,
   .runtime-checklist-card:not(.is-expanded) {
     animation: none;

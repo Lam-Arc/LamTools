@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
@@ -343,7 +344,7 @@ onBeforeUnmount(() => {
         </template>
         <MarkdownRenderer v-else-if="content" class="selection-assistant-markdown" :content="content" :mermaid="false" />
         <button v-else-if="!busy" class="btn btn--ghost" @click="invoke">{{ titles[action] }}</button>
-        <p v-if="busy" role="status">{{ t("正在回答…") }}</p><p v-if="error" class="study-error" role="alert">{{ error }}</p>
+        <p v-if="busy" role="status"><SundayStatus kind="loading">{{ t("正在回答…") }}</SundayStatus></p><p v-if="error" class="study-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
       </div>
       <form v-if="action === 'ask'" @submit.prevent="invoke">
         <textarea v-model="question" :aria-label="t('问题')" :placeholder="t('继续问…')" rows="2" maxlength="4000" :disabled="busy" @keydown.ctrl.enter.prevent="invoke" />

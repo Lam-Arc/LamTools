@@ -461,9 +461,12 @@ async def handle_turn_force_reset_operation(
     from .events import _append_run_item
     from .interactions import _close_open_interactions
     from .params import _expected_revision, _thread_id_from_params
-    from .recovery import _latest_turn_id_any_status, _turn_is_terminal
+    from .recovery import _latest_turn_id_any_status, _turn_execution_id, _turn_is_terminal
     from .runtime_tasks import _mirror_turn_status
-    from .terminal_state import _build_interrupted_tool_event, _collect_non_terminal_turn_item_ids, _persist_cancelled_runtime_state
+    from .terminal_state import (
+        _build_interrupted_tool_event, _collect_non_terminal_turn_item_ids,
+        _persist_cancelled_runtime_state, _terminal_event_id,
+    )
     from .turn_pause import _settle_thread_continuations
     thread_id = _thread_id_from_params(params)
     if not thread_id:
@@ -483,6 +486,7 @@ async def handle_turn_force_reset_operation(
         if not turn_id:
             events = []
         else:
+            execution_id = _turn_execution_id(snapshot, turn_id)
             run_items: list[RunItemEvent] = []
             for item_id in _collect_non_terminal_turn_item_ids(snapshot, turn_id):
                 run_items.append(
@@ -490,6 +494,7 @@ async def handle_turn_force_reset_operation(
                         thread_id=thread_id,
                         turn_id=turn_id,
                         item_id=item_id,
+                        execution_id=execution_id,
                         reason="force_reset",
                         message="已中断",
                     )
@@ -500,8 +505,8 @@ async def handle_turn_force_reset_operation(
                     RunItemEvent(
                         kind="status",
                         thread_id=thread_id,
-                        event_id=f"{turn_id}:force_reset",
-                        run_id=turn_id,
+                        event_id=_terminal_event_id(thread_id, turn_id, execution_id, "force_reset"),
+                        run_id=execution_id,
                         turn_id=turn_id,
                         item_id=f"{turn_id}:terminal",
                         status="cancelled",
@@ -530,6 +535,7 @@ async def handle_turn_force_reset_operation(
             if not turn_id:
                 return [], snapshot
             await context.persistence.assert_revision(db, thread_id, expected_revision)
+            execution_id = _turn_execution_id(snapshot, turn_id)
             events: list[AppEventEnvelope] = []
             # 1. Close dangling non-terminal items (half-baked tool_calls etc.)
             # before the turn-level terminal event, so the per-item cancelled
@@ -544,6 +550,7 @@ async def handle_turn_force_reset_operation(
                             thread_id=thread_id,
                             turn_id=turn_id,
                             item_id=item_id,
+                            execution_id=execution_id,
                             reason="force_reset",
                             message="已中断",
                         ),
@@ -560,8 +567,8 @@ async def handle_turn_force_reset_operation(
                     event=RunItemEvent(
                         kind="status",
                         thread_id=thread_id,
-                        event_id=f"{turn_id}:force_reset",
-                        run_id=turn_id,
+                        event_id=_terminal_event_id(thread_id, turn_id, execution_id, "force_reset"),
+                        run_id=execution_id,
                         turn_id=turn_id,
                         # Same identity as the kernel's terminal projection: a
                         # force reset refreshes the turn's single cancel row

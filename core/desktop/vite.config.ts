@@ -1,8 +1,27 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { cpSync, mkdirSync } from 'node:fs'
 import { relative, resolve, sep } from 'path'
 
+const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const UI_SRC = resolve(__dirname, '../ui/src')
+
+// (开发环境使用可编辑的 Wiki 副本，重复启动保留试改内容)。
+function devWikiNotes(): Plugin {
+  return {
+    name: 'lamtools-dev-wiki-notes',
+    apply: 'serve',
+    config() {
+      const wiki = resolve(__dirname, '../../wiki')
+      const notes = resolve(__dirname, '../../.lam/Wiki 示例笔记')
+      mkdirSync(notes, { recursive: true })
+      cpSync(resolve(wiki, 'README.md'), resolve(notes, 'README.md'), { force: false })
+      cpSync(resolve(wiki, 'articles'), resolve(notes, 'articles'), { recursive: true, force: false })
+      return { define: { 'import.meta.env.VITE_LIBRARY_WIKI_NOTES': JSON.stringify(notes) } }
+    },
+  }
+}
 
 /**
  * user:“前端模块替换”+构建保留模块边界：每个 ui/src 源文件一个产物，
@@ -85,8 +104,9 @@ function lamtoolsImportMap(): Plugin {
 }
 
 export default defineConfig({
+  cacheDir: resolve(__dirname, '.vite-cache'),
   base: './',
-  plugins: [vue(), lamtoolsImportMap()],
+  plugins: [vue(), lamtoolsImportMap(), devWikiNotes()],
   resolve: {
     alias: {
       '@vue-flow/background': resolve(__dirname, 'node_modules/@vue-flow/background'),
@@ -150,6 +170,10 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // (Vite 只监视网页源码；Rust 产物留给 Cargo，避免 Windows dev 被大量文件监听拖住)。
+    watch: {
+      ignored: (path) => /(?:^|[\\/])(?:target|src-tauri[\\/]gen)(?:[\\/]|$)/i.test(path),
+    },
     fs: {
       // The desktop shell imports Core UI source directly so Tauri can use
       // the same modules and receive their HMR updates during development.

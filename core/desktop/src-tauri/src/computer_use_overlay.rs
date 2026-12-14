@@ -4,30 +4,35 @@
 //! 4px 的有流动感的黯彩边框以表明此处被操作中”+(覆盖层只负责显示和两个停止入口，
 //! 任务状态和动作都由后端决定，窗口本身不抢焦点、不挡鼠标)。
 
+use std::collections::HashMap;
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
-    Mutex,
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
 };
 use std::thread;
 use std::time::Duration;
 
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
 };
 
 use crate::pet::browser_args_from_env;
 use crate::pet::platform;
 use crate::pet::OverlayBounds;
 
-pub const OVERLAY_LABEL: &str = "computer-use-overlay";
+const WINDOW_PREFIX: &str = "computer-use-overlay-";
+// Only the exact overlay WebView sees this event. Its capsule and Escape share
+// one stop request and one confirmed terminal-state check.
+#[cfg(any(windows, test))]
+const ESCAPE_EVENT: &str = "window.dispatchEvent(new Event('sunday:computer-use-stop'))";
 
-/// 交互矩形与穿透状态。页面把提示条的位置报上来，轮询线程据此决定这一帧
-/// 覆盖层吃不吃鼠标：只有提示条区域可点，其余全部穿透。
-pub struct OverlayState {
+#[derive(Default)]
+struct OverlayStates(Mutex<HashMap<String, Arc<OverlayState>>>);
+
+struct OverlayState {
     rects: Mutex<Vec<[f64; 4]>>,
     ignoring: AtomicBool,
-    /// 建窗代际：每次重新打开加一，上一轮的轮询线程看到代际变了就退出。
-    generation: AtomicU64,
+    configured: AtomicBool,
 }
 
 impl Default for OverlayState {
@@ -35,100 +40,163 @@ impl Default for OverlayState {
         Self {
             rects: Mutex::new(Vec::new()),
             ignoring: AtomicBool::new(true),
-            generation: AtomicU64::new(0),
+            configured: AtomicBool::new(false),
         }
     }
 }
 
-impl OverlayState {
-    /// 建窗代际：旧轮询线程据此退出。
-    fn next_generation(&self) -> u64 {
-        self.generation.fetch_add(1, Ordering::SeqCst) + 1
+fn window_label(task_id: &str) -> Result<String, String> {
+    // An external-only status window has no Agent task. Never put a remote
+    // session identifier in its label or pass this UI tag to the Agent API.
+    if task_id == "external" {
+        return Ok(format!("{WINDOW_PREFIX}external"));
     }
+    if task_id.len() != 12
+        || !task_id
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        return Err("invalid computer use task id".to_string());
+    }
+    Ok(format!("{WINDOW_PREFIX}{task_id}"))
+}
+
+fn overlay_state(app: &AppHandle, label: &str) -> Option<Arc<OverlayState>> {
+    app.try_state::<OverlayStates>()?
+        .0
+        .lock()
+        .ok()?
+        .get(label)
+        .cloned()
 }
 
 #[tauri::command]
-pub async fn computer_use_overlay_open(app: AppHandle) -> Result<OverlayBounds, String> {
-    if app.try_state::<OverlayState>().is_none() {
-        app.manage(OverlayState::default());
-    }
-    let generation = app.state::<OverlayState>().next_generation();
-    if let Some(window) = app.get_webview_window(OVERLAY_LABEL) {
-        let _ = window.destroy();
-        // 与标注层一致：WebView2 刚销毁窗口时偶尔建出半成品，给事件循环一点时间。
-        thread::sleep(Duration::from_millis(120));
-    }
-
+pub async fn computer_use_overlay_open(
+    app: AppHandle,
+    task_id: String,
+) -> Result<OverlayBounds, String> {
+    let label = window_label(&task_id)?;
     let bounds = platform::virtual_screen_bounds()?;
-    let window = WebviewWindowBuilder::new(
-        &app,
-        OVERLAY_LABEL,
-        WebviewUrl::App("computer-use.html".into()),
-    )
-    .title("Sunday Computer Use")
-    .decorations(false)
-    .resizable(false)
-    .maximizable(false)
-    .minimizable(false)
-    .closable(false)
-    .focused(false)
-    .visible(false)
-    .transparent(true)
-    .background_color(tauri::window::Color(0, 0, 0, 0))
-    .shadow(false)
-    .skip_taskbar(true)
-    .additional_browser_args(&browser_args_from_env())
-    .build()
-    .map_err(|error| format!("create computer use overlay failed: {error}"))?;
+    if app.get_webview_window(&label).is_some() {
+        return Ok(bounds);
+    }
+    if app.try_state::<OverlayStates>().is_none() {
+        app.manage(OverlayStates::default());
+    }
+    let state = Arc::new(OverlayState::default());
+    let states = app.state::<OverlayStates>();
+    {
+        let mut all = states
+            .0
+            .lock()
+            .map_err(|_| "computer use state lock failed")?;
+        if all.contains_key(&label) {
+            return Err("computer use overlay is already opening".to_string());
+        }
+        all.insert(label.clone(), state.clone());
+    }
+    let result = build_overlay(&app, &label, &bounds);
+    match result {
+        Ok(window) => {
+            state.configured.store(true, Ordering::SeqCst);
+            start_polling(app.clone(), window, state);
+            Ok(bounds)
+        }
+        Err(error) => {
+            if let Ok(mut all) = states.0.lock() {
+                all.remove(&label);
+            }
+            Err(error)
+        }
+    }
+}
 
-    window
-        .set_position(PhysicalPosition::new(bounds.x, bounds.y))
-        .map_err(|error| error.to_string())?;
-    window
-        .set_size(PhysicalSize::new(
+fn build_overlay(
+    app: &AppHandle,
+    label: &str,
+    bounds: &OverlayBounds,
+) -> Result<WebviewWindow, String> {
+    let window = crate::shell_window(app, label, WebviewUrl::App("computer-use.html".into()))
+        .title("Sunday Computer Use")
+        .decorations(false)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .closable(false)
+        .focused(false)
+        .visible(false)
+        .transparent(true)
+        .background_color(tauri::window::Color(0, 0, 0, 0))
+        .shadow(false)
+        .skip_taskbar(true)
+        .additional_browser_args(&browser_args_from_env())
+        .build()
+        .map_err(|error| format!("create computer use overlay failed: {error}"))?;
+
+    let setup = (|| -> tauri::Result<()> {
+        window.set_position(PhysicalPosition::new(bounds.x, bounds.y))?;
+        window.set_size(PhysicalSize::new(
             bounds.width.max(1) as u32,
             bounds.height.max(1) as u32,
-        ))
-        .map_err(|error| error.to_string())?;
-    let _ = window.set_always_on_top(true);
-    let _ = window.set_ignore_cursor_events(true);
+        ))?;
+        let _ = window.set_always_on_top(true);
+        window.set_ignore_cursor_events(true)
+    })();
+    if let Err(error) = setup {
+        let _ = window.destroy();
+        return Err(format!("initialize computer use overlay failed: {error}"));
+    }
     #[cfg(windows)]
     if let Err(error) = platform::configure_overlay_window(&window) {
         eprintln!("[computer-use] overlay styling skipped: {error}");
     }
 
-    start_polling(app.clone(), generation);
-    Ok(bounds)
+    Ok(window)
 }
 
-/// 页面画出第一帧后调用：到这一步才显示窗口，避免全屏黑块。
+/// 页面画完首帧之后才显示；原生先设置穿透，保证空白屏幕不能吃点击。
 #[tauri::command]
-pub async fn computer_use_overlay_ready(app: AppHandle) -> Result<(), String> {
+pub async fn computer_use_overlay_ready(app: AppHandle, task_id: String) -> Result<(), String> {
+    let label = window_label(&task_id)?;
+    let state = overlay_state(&app, &label).ok_or("computer use overlay is not open")?;
+    if !state.configured.load(Ordering::SeqCst) {
+        return Err("computer use overlay is not configured".to_string());
+    }
     let window = app
-        .get_webview_window(OVERLAY_LABEL)
-        .ok_or_else(|| "computer use overlay is not open".to_string())?;
-    window.show().map_err(|error| error.to_string())?;
-    Ok(())
+        .get_webview_window(&label)
+        .ok_or("computer use overlay is not open")?;
+    window.show().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-pub async fn computer_use_overlay_close(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(OVERLAY_LABEL) {
-        let _ = window.close();
+pub async fn computer_use_overlay_close(app: AppHandle, task_id: String) -> Result<(), String> {
+    let label = window_label(&task_id)?;
+    if let Some(window) = app.get_webview_window(&label) {
+        window.destroy().map_err(|error| error.to_string())?;
+    }
+    if let Some(states) = app.try_state::<OverlayStates>() {
+        states
+            .0
+            .lock()
+            .map_err(|_| "computer use state lock failed")?
+            .remove(&label);
     }
     Ok(())
 }
 
-/// 页面报上来的可点击区域，物理像素屏幕坐标。
+/// 页面报上来的可点击区域，以本窗口客户区左上角为原点，单位为物理像素。
 #[tauri::command]
-pub fn computer_use_overlay_set_rects(app: AppHandle, rects: Vec<[f64; 4]>) -> Result<(), String> {
-    let Some(state) = app.try_state::<OverlayState>() else {
-        return Err("computer use overlay is not open".to_string());
-    };
+pub fn computer_use_overlay_set_rects(
+    app: AppHandle,
+    task_id: String,
+    rects: Vec<[f64; 4]>,
+) -> Result<(), String> {
+    let label = window_label(&task_id)?;
+    let state = overlay_state(&app, &label).ok_or("computer use overlay is not open")?;
     let mut slot = state
         .rects
         .lock()
-        .map_err(|_| "computer use rect lock failed".to_string())?;
+        .map_err(|_| "computer use rect lock failed")?;
     *slot = rects
         .into_iter()
         .filter(|rect| rect[2] > 0.5 && rect[3] > 0.5)
@@ -141,73 +209,98 @@ pub fn computer_use_overlay_heartbeat(app: AppHandle) {
     let _ = app;
 }
 
-fn start_polling(app: AppHandle, generation: u64) {
+fn start_polling(app: AppHandle, window: WebviewWindow, state: Arc<OverlayState>) {
     thread::spawn(move || {
+        #[cfg(windows)]
         let mut esc_was_down = false;
         loop {
-            let Some(state) = app.try_state::<OverlayState>() else {
+            let Some(current) = overlay_state(&app, window.label()) else {
                 break;
             };
-            if state.generation.load(Ordering::SeqCst) != generation {
+            if !Arc::ptr_eq(&current, &state) {
                 break;
             }
-            let Some(window) = app.get_webview_window(OVERLAY_LABEL) else {
-                break;
-            };
             if !window.is_visible().unwrap_or(false) {
                 thread::sleep(Duration::from_millis(120));
                 continue;
             }
             #[cfg(windows)]
             {
-                let esc = platform::escape_down();
-                if esc && !esc_was_down {
-                    // 先关窗再上报：后端没响应时不能让整屏覆盖层继续盖着桌面。
-                    let _ = window.close();
-                    let handle = app.clone();
-                    thread::spawn(move || request_stop(&handle, "用户按 Esc 停止"));
-                    break;
-                }
-                esc_was_down = esc;
-                update_click_through(&app, &window);
+                handle_escape(&window, &mut esc_was_down, platform::escape_down());
+                update_click_through(&state, &window);
             }
             thread::sleep(Duration::from_millis(90));
         }
     });
 }
 
+#[cfg(any(windows, test))]
+fn handle_escape(window: &WebviewWindow, was_down: &mut bool, down: bool) {
+    if down && !*was_down {
+        let _ = window.eval(ESCAPE_EVENT);
+    }
+    *was_down = down;
+}
+
 #[cfg(windows)]
-fn update_click_through(app: &AppHandle, window: &tauri::WebviewWindow) {
-    let Some(state) = app.try_state::<OverlayState>() else {
-        return;
-    };
-    let rects = state.rects.lock().map(|value| value.clone()).unwrap_or_default();
-    let (cx, cy) = platform::cursor_position().unwrap_or((-1, -1));
-    let inside = rects.iter().any(|rect| {
-        let (x, y, w, h) = (rect[0], rect[1], rect[2], rect[3]);
-        (cx as f64) >= x && (cx as f64) <= x + w && (cy as f64) >= y && (cy as f64) <= y + h
-    });
+fn update_click_through(state: &OverlayState, window: &WebviewWindow) {
+    let rects = state
+        .rects
+        .lock()
+        .map(|value| value.clone())
+        .unwrap_or_default();
+    // The DOM already scaled its client rects by devicePixelRatio. Win32 returns a global cursor.
+    let inside = !rects.is_empty()
+        && window
+            .inner_position()
+            .ok()
+            .zip(platform::cursor_position().ok())
+            .is_some_and(|(origin, cursor)| {
+                cursor_hits_local_rect(&rects, (origin.x, origin.y), cursor)
+            });
     let want_ignore = !inside;
-    if state.ignoring.swap(want_ignore, Ordering::SeqCst) != want_ignore {
-        let _ = window.set_ignore_cursor_events(want_ignore);
+    if state.ignoring.load(Ordering::SeqCst) != want_ignore
+        && window.set_ignore_cursor_events(want_ignore).is_ok()
+    {
+        state.ignoring.store(want_ignore, Ordering::SeqCst);
     }
 }
 
-/// 让后端把任务标成结束。覆盖层自己不做业务判断，只发这个请求。
-fn request_stop(app: &AppHandle, reason: &str) {
-    let Some(state) = app.try_state::<crate::BackendState>() else {
-        return;
-    };
-    let base = state
-        .api_base
-        .lock()
-        .ok()
-        .and_then(|value| value.clone());
-    let Some(base) = base else {
-        return;
-    };
-    let body = serde_json::json!({"action": "stop", "reason": reason}).to_string();
-    let _ = ureq::post(&format!("{base}/api/core/computer-use/control"))
-        .header("Content-Type", "application/json")
-        .send(body.as_str());
+#[cfg(any(windows, test))]
+fn cursor_hits_local_rect(rects: &[[f64; 4]], origin: (i32, i32), cursor: (i32, i32)) -> bool {
+    let x = f64::from(cursor.0) - f64::from(origin.0);
+    let y = f64::from(cursor.1) - f64::from(origin.1);
+    rects.iter().any(|&[left, top, width, height]| {
+        x >= left && x < left + width && y >= top && y < top + height
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_rects_match_negative_origin_and_exclude_far_edges() {
+        let rects = [[90., 30., 30., 15.]];
+        assert!(cursor_hits_local_rect(
+            &rects,
+            (-1920, -1440),
+            (-1830, -1410)
+        ));
+        assert!(!cursor_hits_local_rect(&rects, (-1920, -1440), (90, 30)));
+        assert!(!cursor_hits_local_rect(&rects, (0, 0), (120, 44)));
+        assert!(!cursor_hits_local_rect(&rects, (0, 0), (119, 45)));
+    }
+
+    #[test]
+    fn task_labels_do_not_alias_and_start_click_through() {
+        assert_ne!(window_label("000000000001"), window_label("000000000002"));
+        assert_eq!(window_label("external").unwrap(), "computer-use-overlay-external");
+        assert!(window_label("external-000000000001").is_err());
+        assert!(window_label("wrong").is_err());
+        let state = OverlayState::default();
+        assert!(state.rects.lock().unwrap().is_empty());
+        assert!(state.ignoring.load(Ordering::SeqCst));
+        assert!(!state.configured.load(Ordering::SeqCst));
+    }
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 
 import asyncio
 import os
@@ -27,6 +28,7 @@ from lamtools_core.cli import (
     load_llm_config,
 )
 from lamtools_core.http import create_core_router
+from .crossdesk_pairing import CrossDeskPairingAuthority
 from lamtools_core.llm import LLMRequest
 from lamtools_core.llm.helpers import folded_tool_call_repair_enabled
 from lamtools_core.llm.profiles import declared_reasoning_levels, reasoning_off_supported
@@ -54,7 +56,7 @@ from lamtools_core.plugin_system import (
 from lamtools_core.config.root import core_plugins_root
 
 from .base_agent import DEFAULT_CORE_INSTRUCTIONS, default_core_agent_plugin_roots
-from .core_db import open_core_app_db
+from .core_db import CoreProject, open_core_app_db
 from .core_session_store import CoreDbSessionStore
 from .default_agent import CoreAgentPaths, CoreAgentSpec, create_core_agent_operations
 from .durable_operations import register_durable_operations
@@ -65,9 +67,10 @@ from .live_hub import CoreAppEventHub
 from .live_member import DefaultCoreLiveMemberHooks
 from .live_operations import CoreLiveContext, CoreLiveOperationHost, recover_stale_active_turns
 from .memory_resume_supervisor import MemoryResumeSupervisor
-from .project_store import ActiveProjectSessionsError, CoreProjectStore
+from .project_store import ActiveProjectSessionsError, CoreProjectStore, ProjectRevisionConflictError
 from .session_items import write_session_items
 from lamtools_core.artifact import ArtifactRegistry, ArtifactStore, kind_from_mime
+from lamtools_core.artifact.thumbnails import build_thumbnail
 from lamtools_core.tool.command_runner import warm_command_shell
 from .live_router import create_core_live_router
 from .superagent_operations import register_superagent_operations
@@ -147,8 +150,7 @@ class CoreConfigRoutingLLMClient:
         # different default model; fatal config errors are already excluded
         # from the shared retry loop.
         # user:“继续，把 2 阶段都做完”+(项目固定的插件调用沿用同一配置解析器，不能回到全局项目路由)。
-        config = load_llm_config(model_ref=model_ref, work_root=self.work_root) if self.work_root is not None else load_llm_config(model_ref=model_ref)
-        profile = _resolve_adapter_profile(config, self.adapter_dirs)
+        config, profile = self.resolve_route(model_ref)
         metadata = request.metadata if isinstance(request.metadata, dict) else {}
         thinking_enabled = (
             metadata.get("thinking_enabled")
@@ -173,6 +175,16 @@ class CoreConfigRoutingLLMClient:
             max_tokens=self.max_tokens or config.max_output_tokens,
             temperature=self.temperature if self.temperature is not None else config.temperature,
         )
+
+    def resolve_route(
+        self, model_ref: str, *, work_root: str | Path | None = None,
+    ) -> tuple[LLMConfig, dict[str, Any]]:
+        effective_root = self.work_root if work_root is None else str(work_root)
+        config = (
+            load_llm_config(model_ref=model_ref, work_root=effective_root)
+            if effective_root is not None else load_llm_config(model_ref=model_ref)
+        )
+        return config, _resolve_adapter_profile(config, self.adapter_dirs)
 
 
 class _MemberDefaultsHooks(DefaultCoreLiveMemberHooks):
@@ -313,6 +325,7 @@ def create_core_agent_http_app(
     frontend_dir: Path | str | None = None,
     access_policy: CoreApiAccessPolicy | None = None,
     advertised_url: str | None = None,
+    crossdesk_pairing: CrossDeskPairingAuthority | None = None,
 ) -> FastAPI:
     # user:“给我把 2 阶段做完，前端除外”+(原HTTP静态宿主的公开地址由启动者明确提供，不相信请求Host或推测Tauri端口)。
     from lamtools_core.plugin_system.web_app import WebAppValues
@@ -320,6 +333,16 @@ def create_core_agent_http_app(
     if web_app_value is not None and frontend_dir is None:
         raise ValueError("An advertised Web app requires the existing HTTP frontend mount")
     access_policy = access_policy if access_policy is not None else CoreApiAccessPolicy.from_env()
+    # The launcher must explicitly select and pin the original owner. It never
+    # shares registration state with an injected authority or a legacy producer.
+    from .crossdesk_product_owner import configured_owner
+    if crossdesk_pairing is not None and os.environ.get("SUNDAY_REMOTE_BACKEND") == "crossdesk-original":
+        raise ValueError("Explicit product owner and injected authority cannot be combined")
+    crossdesk_owner = configured_owner()
+    if crossdesk_owner is not None:
+        if not os.environ.get("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN"):
+            raise ValueError("Original remote backend needs the existing private desktop bridge")
+        crossdesk_pairing = crossdesk_owner.authority
     # Resolve the command shell while the server starts. Windows automatic
     # selection runs a bounded WSL probe whose cost must not land on the first
     # model request; the cached decision is what the prompt and run_command use.
@@ -421,10 +444,20 @@ def create_core_agent_http_app(
     # The Tauri shell discards this process's stdout/stderr, so an unattached
     # file handler means a dev run leaves no trace at all.  Idempotent: the
     # packaged entry point already attached the same path.
-    from lamtools_core.logging_setup import attach_backend_file_logger
+    from lamtools_core.logging_setup import attach_backend_file_logger, enable_fault_logging
 
     _backend_log_path = attach_backend_file_logger(resolved_data_dir)
+    # Native faults (SIGSEGV/SIGABRT) never reach the logging module; without a
+    # faulthandler target the 2026-11-27 backend crash left no stack anywhere.
+    _fault_log_path = enable_fault_logging(resolved_data_dir)
     _logger.info("[startup] backend log file: %s", _backend_log_path)
+    if _fault_log_path is None:
+        _logger.warning(
+            "[startup] backend fault logging unavailable: "
+            "faulthandler could not open its log file"
+        )
+    else:
+        _logger.info("[startup] backend fault log file: %s", _fault_log_path)
     # Long-lived background processes archive here so a restart can still
     # account for the processes a session had registered.
     default_background_process_registry().attach_store(
@@ -525,6 +558,13 @@ def create_core_agent_http_app(
                 resolved_work_root,
                 *existing_project_roots,
             ])
+        app_state["core_db"] = core_db_handle
+        session_store.set_sync_journal(core_db_handle.sync_journal)
+        session_store.set_sync_publisher(lambda change: live_hub.broadcast(change))
+        try:
+            await session_store.migrate_legacy_metadata()
+        except Exception:
+            _logger.exception("[startup] legacy session metadata repair failed; reads remain available")
         await core_db_handle.project_store.ensure_fallback_project(
             resolved_work_root,
             name="MyProject",
@@ -532,7 +572,6 @@ def create_core_agent_http_app(
         )
         _logger.info("[startup] project reconciliation ready in %.3fs", perf_counter() - phase_started)
         phase_started = perf_counter()
-        app_state["core_db"] = core_db_handle
         # Sub-agent lifecycle mirrors its durable sqlite record into the
         # turn-control read model so recovery and snapshots can query one
         # cross-thread table. The factory is process-wide because supervisors
@@ -545,8 +584,6 @@ def create_core_agent_http_app(
             core_db_handle.persistence.write_coordinator,
         )
         set_agent_run_store_factory(lambda: agent_run_store)
-        session_store.set_sync_journal(core_db_handle.sync_journal)
-        session_store.set_sync_publisher(lambda change: live_hub.broadcast(change))
         core_db_handle.project_store.set_session_visibility(plugin_session_visibility)
         core_db_handle.project_store.set_sync_publisher(
             lambda change: live_hub.broadcast(change)
@@ -598,6 +635,7 @@ def create_core_agent_http_app(
             model_display_resolver=_resolve_model_display,
             attachment_service=app_state.get("attachment_store"),
             model_context_sink=capture_model_context,
+            restore_fallback_workspace=core_db_handle.project_store.restore_fallback_workspace,
         )
         from lamtools_core.plugin_system import await_plugin_backends
 
@@ -616,6 +654,8 @@ def create_core_agent_http_app(
             session_factory=core_db_handle.session_factory,
             write_coordinator=core_db_handle.persistence.write_coordinator,
             data_dir=str(resolved_data_dir),
+            # (用启动时解析的实际默认目录，不用当前会话或猜测的 MyProject)。
+            work_root=str(resolved_work_root),
         )
         register_library_operations(agent_operations, service=library_service)
         app_state["library_file_service"] = library_service
@@ -628,6 +668,7 @@ def create_core_agent_http_app(
             agent_operations,
             default_model_id=config.model_record_id,
             work_root=resolved_work_root,
+            routing_client=llm_client,
         )
         _register_missing_operations(agent_operations, build_config_operation_catalog(work_root=resolved_work_root, data_dir=resolved_data_dir))
         _register_missing_operations(agent_operations, build_update_operation_catalog())
@@ -637,6 +678,9 @@ def create_core_agent_http_app(
         from lamtools_core.direct import DirectCallService, build_direct_operation_catalog
 
         direct_service = DirectCallService(data_dir=resolved_data_dir, work_root=resolved_work_root)
+        # Host startup is the only writer that repairs old jobs; CLI list and
+        # catalog must never publish state on another process's behalf.
+        direct_service.store.recover()
         app_state["direct_call_service"] = direct_service
         _register_missing_operations(
             agent_operations,
@@ -646,6 +690,14 @@ def create_core_agent_http_app(
                 artifact_store=core_db_handle.artifact_store,
             ),
         )
+
+        async def _owns_arranged_execution(job: Any) -> bool:
+            current = await core_db_handle.arrange_store.get(job.id)
+            return bool(
+                current and current.status == "running" and job.execution_id
+                and current.execution_id == job.execution_id and current.fencing_token == job.fencing_token
+                and current.occurrence_id == job.occurrence_id
+            )
 
         async def _record_superagent_result(job: Any, payload: dict[str, Any], result: Any) -> None:
             """把一次工单执行的结果写回工单。
@@ -663,9 +715,16 @@ def create_core_agent_http_app(
                 status = str(getattr(result, "status", "") or "")
                 body = dict(getattr(result, "payload", {}) or {})
                 error = str(body.get("error") or "")
-                completed = status == "ok" and not error
+                if not await _owns_arranged_execution(job):
+                    return
+                if body.get("decision") in {"wait", "paused"}:
+                    return
+                completed = status == "ok" and not error and body.get("decision") in {"done", "completed"}
                 await service.record_execution_result(
                     ticket_id,
+                    assignment_id=str(payload.get("superagent_assignment_id") or ""),
+                    job_id=job.id,
+                    occurrence_id=job.occurrence_id,
                     status="completed" if completed else "failed",
                     summary=str(body.get("message") or ""),
                     error=error,
@@ -680,7 +739,9 @@ def create_core_agent_http_app(
                 _logger.exception("[superagent] failed to record result for %s", ticket_id)
 
         async def _record_superagent_failure(job: Any, payload: dict[str, Any], exc: BaseException) -> None:
-            """执行抛异常时把失败落到工单上，别让工单永远停在 running。"""
+            """Record executor failure, not a cancellation initiated by the owner."""
+            if isinstance(exc, asyncio.CancelledError):
+                return
             ticket_id = str(payload.get("superagent_ticket_id") or "").strip()
             if not ticket_id:
                 return
@@ -688,8 +749,13 @@ def create_core_agent_http_app(
             if service is None:
                 return
             try:
+                if not await _owns_arranged_execution(job):
+                    return
                 await service.record_execution_result(
                     ticket_id,
+                    assignment_id=str(payload.get("superagent_assignment_id") or ""),
+                    job_id=job.id,
+                    occurrence_id=job.occurrence_id,
                     status="failed",
                     error=f"{type(exc).__name__}: {exc}",
                     report={"job_id": job.id},
@@ -701,6 +767,17 @@ def create_core_agent_http_app(
 
         async def execute_arranged_job(job: Any) -> OperationResult:
             payload = arranged_operation_payload(job)
+            ticket_id = str(payload.get("superagent_ticket_id") or "").strip()
+            if ticket_id:
+                service = app_state.get("superagent_service")
+                if (
+                    service is None or not await _owns_arranged_execution(job)
+                    or not await service.is_current_execution(
+                        ticket_id, assignment_id=str(payload.get("superagent_assignment_id") or ""), job_id=job.id,
+                    )
+                ):
+                    return OperationResult(name=job.operation, status="error", payload={"error": "工单已取消或更换执行"})
+
             if job.operation == "turn.start":
                 payload["run_id"] = job.occurrence_id
                 payload["turn_id"] = f"{job.thread_id}:turn:{job.occurrence_id}"
@@ -709,24 +786,21 @@ def create_core_agent_http_app(
             # Register new arrange threads as project sessions so the frontend
             # can associate them with the correct workspace.
             if job.session_strategy == "new":
-                try:
-                    session_title = job.title or f"Arrange: {(job.payload.get('message') or '')[:50]}"
-                    await core_db_handle.project_store.ensure_session(
-                        work_root=job.work_root,
-                        session_id=job.thread_id,
-                        title=session_title,
-                    )
-                    await live_hub.broadcast({
-                        "method": "session/created",
-                        "thread_id": job.thread_id,
-                        "payload": {
-                            "session_id": job.thread_id,
-                            "title": session_title,
-                            "work_root": job.work_root,
-                        },
-                    })
-                except Exception:
-                    pass  # best-effort registration; never block execution
+                session_title = job.title or f"Arrange: {(job.payload.get('message') or '')[:50]}"
+                _, _, created = await core_db_handle.project_store.ensure_session(
+                    work_root=job.work_root, session_id=job.thread_id, title=session_title,
+                )
+                if created:
+                    try:
+                        await live_hub.broadcast({
+                            "method": "session/created",
+                            "thread_id": job.thread_id,
+                            "payload": {
+                                "session_id": job.thread_id, "title": session_title, "work_root": job.work_root,
+                            },
+                        })
+                    except Exception:
+                        _logger.warning("[arrange] session broadcast failed after registration", exc_info=True)
             # Emit turn/accepted and item/started events so the arrange
             # instruction appears as a user message in the conversation,
             # matching the WebSocket turn-acceptance path exactly.
@@ -736,9 +810,16 @@ def create_core_agent_http_app(
                     turn_id = payload.get("turn_id", "")
                     thread_id = job.thread_id
                     user_item_id = f"{turn_id}:user"
-                    client_message_id = uuid.uuid4().hex
+                    client_message_id = uuid.uuid5(
+                        uuid.NAMESPACE_URL, f"sunday:arrange:message:{job.id}:{job.occurrence_id}",
+                    ).hex
 
                     async def _emit_arrange_turn_events(db):
+                        accepted = await core_db_handle.persistence.find_client_event(
+                            db, thread_id=thread_id, client_message_id=client_message_id, methods={"turn/accepted"},
+                        )
+                        if accepted is not None:
+                            return ()
                         envelopes = await core_db_handle.persistence.append_batch(
                             db,
                             app_events=[
@@ -770,14 +851,12 @@ def create_core_agent_http_app(
                         )
                         return envelopes[0], envelopes[1]
 
-                    try:
-                        accepted_envelope, user_envelope = await core_db_handle.persistence.write(
-                            _emit_arrange_turn_events
-                        )
-                        await live_hub.publish(accepted_envelope)
-                        await live_hub.publish(user_envelope)
-                    except Exception:
-                        pass  # best-effort; never block arrange execution
+                    envelopes = await core_db_handle.persistence.write(_emit_arrange_turn_events)
+                    for envelope in envelopes:
+                        try:
+                            await live_hub.publish(envelope)
+                        except Exception:
+                            _logger.warning("[arrange] turn broadcast failed after durable acceptance", exc_info=True)
             try:
                 result = await agent_operations.execute(
                     job.operation,
@@ -804,7 +883,9 @@ def create_core_agent_http_app(
             # 与每轮领取批量分开配置；默认 3，可用环境变量覆盖)。
             max_active_jobs=_arrange_max_active_jobs(),
             job_timeout_seconds=_arrange_job_timeout_seconds(),
-            new_thread_factory=lambda _job: f"arrange_thread_{uuid.uuid4().hex}",
+            new_thread_factory=lambda job: "arrange_thread_" + uuid.uuid5(
+                uuid.NAMESPACE_URL, f"sunday:arrange:{job.id}:{job.occurrence_id}",
+            ).hex,
         )
         observer_supervisor = ObserverSupervisor(
             core_db_handle.arrange_store,
@@ -864,26 +945,33 @@ def create_core_agent_http_app(
             plan = await superagent_service.begin_execution(
                 ticket.ticket_id, model_id=model_id
             )
-            job = await arrange_manager.create(
-                thread_id=plan.thread_id,
-                work_root=plan.work_root,
-                kind="focus",
-                operation="turn.start",
-                payload={
-                    "message": plan.prompt,
-                    "superagent_ticket_id": ticket.ticket_id,
-                    "superagent_assignment_id": plan.assignment_id,
-                    # 无人值守的工单自带权限档：auto 让写文件和跑命令不必等人点头，
-                    # ask 则把每一步写入都留成待审批，供用户现场盯着。
-                    "runtime_snapshot": {
-                        "permission_preset": plan.permission_preset,
-                    },
-                },
-                trigger={"type": "once"},
-                title=ticket.title or f"ticket {ticket.ticket_id}",
-                session_strategy="new",
-                model_id=model_id,
+            job_id = "arrange_superagent_" + plan.assignment_id
+            await superagent_service.bind_scheduled_job(
+                ticket.ticket_id, assignment_id=plan.assignment_id, job_id=job_id,
             )
+            try:
+                job = await arrange_manager.create(
+                    job_id=job_id,
+                    thread_id=plan.thread_id,
+                    work_root=plan.work_root,
+                    kind="focus",
+                    operation="turn.start",
+                    payload={
+                        "message": plan.prompt,
+                        "superagent_ticket_id": ticket.ticket_id,
+                        "superagent_assignment_id": plan.assignment_id,
+                        "runtime_snapshot": {"permission_preset": plan.permission_preset},
+                    },
+                    trigger={"type": "once"},
+                    title=ticket.title or f"ticket {ticket.ticket_id}",
+                    session_strategy="new",
+                    model_id=model_id,
+                )
+            except Exception as exc:
+                await superagent_service.fail_scheduled_job(
+                    ticket.ticket_id, assignment_id=plan.assignment_id, job_id=job_id, error=str(exc),
+                )
+                raise
             arrange_runner.wake()
             return job.id
 
@@ -1013,26 +1101,20 @@ def create_core_agent_http_app(
                     "[startup:background] stale-turn recovery ready in %.3fs",
                     perf_counter() - started,
                 )
-                # Approval/question continuations are durable jobs. A process that
-                # died after claiming one leaves a leased row; reopen it now and run
-                # each job in its own task so the runtime registry keeps one claim per
-                # run (the same contract as a live RPC continuation).
+                # Reopen continuations without revoking a still-valid lease
+                # held by an overlapping host. Each execution retains its own task.
                 enter_phase("continuation-jobs")
                 try:
                     recovery_context = live_context()
-                    await recovery_context.turn_store.requeue_running_jobs()
                     recovery_worker = recovery_context.turn_worker
                     recovery_tasks: list[asyncio.Task[Any]] = []
-                    for recovery_thread_id in await recovery_context.turn_store.list_pending_job_threads():
-                        for recovery_job in await recovery_context.turn_store.list_jobs(
-                            recovery_thread_id, status="pending"
-                        ):
-                            recovery_tasks.append(
-                                asyncio.create_task(
-                                    recovery_worker.run_job(str(recovery_job.get("job_id") or "")),
-                                    name=f"turn-recovery:{recovery_job.get('job_id')}",
-                                )
+                    for recovery_job in await recovery_context.turn_store.list_unfinished_jobs():
+                        recovery_tasks.append(
+                            asyncio.create_task(
+                                recovery_worker.run_startup_job(recovery_job),
+                                name=f"turn-recovery:{recovery_job.get('job_id')}",
                             )
+                        )
                     app_state["turn_recovery_tasks"] = recovery_tasks
                 except Exception:
                     _logger.exception("[startup] continuation job recovery failed (non-fatal)")
@@ -1156,6 +1238,12 @@ def create_core_agent_http_app(
         if core_db_handle is not None:
             await core_db_handle.close()
 
+    # One repair queue for this application and database, not per websocket.
+    from .live.terminal_repair_ledger import TerminalRepairLedger
+
+    pending_terminal_failures: dict[tuple[str, str, str], str] = {}
+    terminal_repair_ledger = TerminalRepairLedger(resolved_data_dir, core_db_path)
+
     def live_context() -> CoreLiveContext:
         core_db_handle = app_state.get("core_db")
         actual_operations = app_state.get("operations")
@@ -1176,6 +1264,8 @@ def create_core_agent_http_app(
                 goal_manager=GoalManager(core_db_handle.goal_store),
                 sync_journal=core_db_handle.sync_journal,
                 session_actors=core_db_handle.session_actors,
+                pending_terminal_failures=pending_terminal_failures,
+                terminal_repair_ledger=terminal_repair_ledger,
                 member_hooks=_MemberDefaultsHooks(
                     core_db_handle.member_defaults,
                     skill_registry_factory=getattr(actual_operations, "command_skill_registry_factory", None),
@@ -1210,6 +1300,12 @@ def create_core_agent_http_app(
             # attacks (audit 03 S4). Nothing depends on those fields.
         }
 
+    async def startup_crossdesk_owner():
+        await asyncio.to_thread(crossdesk_owner.start)
+
+    async def shutdown_crossdesk_owner():
+        await asyncio.to_thread(crossdesk_owner.close)
+
     app = create_app(
         access_policy=access_policy,
         members=members,
@@ -1217,8 +1313,8 @@ def create_core_agent_http_app(
         enable_core_routes=False,
         frontend_dir=frontend_dir,
         health_payload=_health_payload,
-        on_startup=[startup_core_agent],
-        on_shutdown=[shutdown_core_agent],
+        on_startup=[startup_core_agent, *([startup_crossdesk_owner] if crossdesk_owner else [])],
+        on_shutdown=[*([shutdown_crossdesk_owner] if crossdesk_owner else []), shutdown_core_agent],
     )
     # user:“新增 item 写入端点（推荐）”+(写入复用真实 turn 的路径：runItem 事件
     # → AppPersistenceHost 的事务内投影（core.items + item_order）→ live hub 广播。
@@ -1258,6 +1354,44 @@ def create_core_agent_http_app(
         prefix="/api/core",
     )
     app.include_router(create_core_live_router(live_context), prefix="/api/core")
+    from ..file_library.http import create_file_library_router
+    app.include_router(
+        create_file_library_router(
+            lambda: app_state.get("core_db"), resolved_data_dir, lambda: app_state.get("library_file_service"),
+        ), prefix="/api/core",
+    )
+
+    # (沿现有 Core 请求通道接收，日志保存在电脑本地)。
+    from .mobile_connection_diagnostics import create_mobile_diagnostics_router
+
+    app.include_router(create_mobile_diagnostics_router(resolved_data_dir), prefix="/api/core")
+
+    # (正式 Core 启动时注册原生媒体路由，复用已验证 QA 开关)。
+    if crossdesk_pairing is not None or os.environ.get("SUNDAY_ENABLE_NATIVE_MEDIA_CANDIDATE") == "1":
+        from .native_media_windows import configured_host
+        from .native_remote_desktop import create_router as create_native_remote_desktop_router
+
+        minirtc_profile = crossdesk_pairing is None and os.environ.get("SUNDAY_REMOTE_BACKEND") == "minirtc"
+        # Only reuse the existing Windows paired capability/interactive desktop
+        # checks in CrossDesk mode, without loading the old encoder or SDK.
+        video_host = configured_host(minirtc=minirtc_profile or crossdesk_pairing is not None)
+        if video_host is None and crossdesk_owner is not None:
+            raise ValueError("Original remote backend needs the existing paired desktop gate")
+        if video_host is not None:
+            trace_dir = os.environ.get("SUNDAY_REMOTE_TRACE_DIR")
+            app.include_router(
+                create_native_remote_desktop_router(
+                    os.environ.get("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN", ""),
+                    video_host=video_host,
+                    viewer_diagnostics=os.environ.get("SUNDAY_REMOTE_MEDIA_DIAGNOSTICS") == "1",
+                    viewer_trace_dir=Path(trace_dir) if trace_dir else None,
+                    viewer_frame_trace=os.environ.get("SUNDAY_REMOTE_FRAME_TRACE") == "1",
+                    minirtc_reservations=minirtc_profile,
+                    crossdesk_pairing=crossdesk_pairing,
+                    crossdesk_owner=crossdesk_owner,
+                ),
+                prefix="/api/core",
+            )
 
     # user:“该调的模块就是该写的东西”+(独立插件窗口走同一操作目录与后端状态)。
     from lamtools_core.plugin_system.http import create_plugin_router
@@ -1278,19 +1412,25 @@ def create_core_agent_http_app(
         return {"providers": _list_llm_provider_configs()}
 
     @app.get("/api/core/plugin-system/{plugin_name}/assets/{asset_path:path}")
-    async def plugin_system_asset(plugin_name: str, asset_path: str) -> FileResponse:
+    async def plugin_system_asset(request: Request, plugin_name: str, asset_path: str) -> FileResponse:
         host = app_state.get("plugin_system_host")
         if host is None:
             raise HTTPException(status_code=404, detail="Plugin system is not ready")
-        from lamtools_core.plugin_system.assets import media_type_for, resolve_plugin_asset
+        from lamtools_core.plugin_system.assets import headers_for_plugin_asset, media_type_for, resolve_plugin_asset
 
         target = resolve_plugin_asset(host, plugin_name, asset_path)
         if target is None:
             raise HTTPException(status_code=404, detail="Plugin asset not found")
+        # Security follows the actual asset; the URL flag may only opt into
+        # a stricter document context, never opt out of isolation.
+        headers = headers_for_plugin_asset(
+            host, plugin_name, target, str(request.base_url).rstrip("/"),
+            document=request.query_params.get("sunday-document") == "1",
+        )
         return FileResponse(
             target,
             media_type=media_type_for(target),
-            headers={"Cache-Control": "no-store"},
+            headers=headers,
         )
 
     def attachment_store() -> CoreAttachmentStore:
@@ -1312,20 +1452,28 @@ def create_core_agent_http_app(
                 status_code=413,
                 detail=f"Attachment exceeds the {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB size limit",
             )
-        record = await attachment_store().create(session_id, file.filename or "attachment", await file.read(), file.content_type)
-        await register_uploaded_artifact(record, project_id)
-        return record
+        attachments = attachment_store()
+        persist, indexed = await attachment_registration(attachments, project_id)
+        try:
+            record = await attachments.create(
+                session_id, file.filename or "attachment", await file.read(), file.content_type,
+                persist_record=persist,
+            )
+        except (LookupError, OSError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {**record, **indexed}
 
     @app.post("/api/core/sessions/{session_id}/attachments/reference")
     async def reference_attachment(session_id: str, request: Request, project_id: str | None = Query(default=None)) -> dict[str, Any]:
         # user:“若此附件真实存在于计算机则添加绝对路径”+(桌面原件只登记，不经 multipart 复制)。
         payload = await request.json()
+        attachments = attachment_store()
+        persist, indexed = await attachment_registration(attachments, project_id)
         try:
-            record = await attachment_store().reference(session_id, str(payload.get("path") or ""))
+            record = await attachments.reference(session_id, str(payload.get("path") or ""), persist_record=persist)
         except (LookupError, OSError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        await register_uploaded_artifact(record, project_id)
-        return record
+        return {**record, **indexed}
 
     @app.get("/api/core/projects/{project_id}/references")
     async def search_file_references(project_id: str, q: str = "") -> dict[str, Any]:
@@ -1415,7 +1563,20 @@ def create_core_agent_http_app(
             media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream",
             filename=target.name,
             content_disposition_type="inline",
+            # (桌面预览可核对 PDF 分段返回的实际范围)。
+            headers={"Access-Control-Expose-Headers": "Content-Range, ETag"},
         )
+
+    @app.get("/api/core/library/office/{token}.pdf")
+    async def library_office_pdf(token: str) -> FileResponse:
+        service = app_state.get("library_file_service")
+        if service is None:
+            raise HTTPException(status_code=503, detail="文件服务未就绪")
+        try:
+            target = service.office.pdf(token)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return FileResponse(target, media_type="application/pdf", headers={"Access-Control-Expose-Headers": "Content-Range, ETag"})
 
     @app.get("/api/core/files/list")
     async def list_directory(path: str, work_root: str | None = None, limit: int = 500) -> dict[str, Any]:
@@ -1586,11 +1747,15 @@ def create_core_agent_http_app(
         project_id: str,
         artifact_id: str,
         path: str | None = Query(default=None),
-    ) -> FileResponse:
+        thumb: bool = Query(default=False),
+    ) -> Response:
         """按 Artifact ID 读取当前内容：工作区文件，或上传原件。
 
         ``path`` 为兜底：旧会话事件里的 artifact_id 是投影派生 id（artifact-{sha1}），
         无法直接命中事实层时按路径解析旧 manifest 别名。
+
+        ``thumb`` 只给卡片墙要一枚小封面：解码、缩放都在服务端完成，
+        不再把几十 MB 的原视频/原图搬进渲染进程。
         """
         project = await app_state["core_db"].project_store.get(project_id)
         if project is None:
@@ -1608,30 +1773,55 @@ def create_core_agent_http_app(
         target = await store.current_content_path(record)
         if target is None:
             raise HTTPException(status_code=404, detail="Artifact file missing")
+        if thumb:
+            # (整面墙只该取几十 KB 的封面：解码与缩放留在服务端，
+            # 机械盘上的原视频不再整份跨进程搬运)。
+            rendered = await build_thumbnail(target, mime_type=record.mime_type or "")
+            if rendered is None:
+                raise HTTPException(status_code=415, detail="Thumbnail not available")
+            media_type, payload = rendered
+            return Response(
+                content=payload,
+                media_type=media_type,
+                headers={
+                    "Cache-Control": "private, max-age=86400",
+                    "ETag": '"%s"' % hashlib.sha1(payload).hexdigest()[:16],
+                },
+            )
         return FileResponse(target, media_type=record.mime_type or None, filename=record.name)
 
-    async def register_uploaded_artifact(record: dict[str, Any], project_id: str | None) -> None:
-        # user:“然后将索引加入libary”+(登记是添加附件的一部分，失败必须显示，不能静默丢失)。
+    async def attachment_registration(attachments: CoreAttachmentStore, project_id: str | None):
+        # Reject an unknown project before the upload writes a content blob.
         store: ArtifactStore = app_state["core_db"].artifact_store
         if not project_id:
             project_id = await store.resolve_project_id(resolved_work_root)
         project = await app_state["core_db"].project_store.get(project_id) if project_id else None
         if project is None:
             raise HTTPException(status_code=400, detail="无法确定附件所属项目")
-        artifact_id = str(record["id"])
-        try:
-            registered = await store.register(
-                project_id=project.id, work_root=project.work_root,
-                kind=kind_from_mime(str(record.get("mime_type") or "")),
-                mime_type=str(record.get("mime_type") or ""),
-                name=str(record.get("filename") or artifact_id),
-                path=str(record.get("path") or f"attachment://{artifact_id}"),
-                source="user_upload", role="input", preferred_id=artifact_id,
-                provenance={"attachment_id": artifact_id},
-            )
-            record["artifact_id"] = registered.artifact_id
-        except (OSError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail="附件索引登记失败：" + str(exc)) from exc
+        indexed: dict[str, str] = {}
+
+        async def persist(attachment):
+            async def write(db):
+                current = await db.get(CoreProject, project.id)
+                if current is None or current.work_root != project.work_root:
+                    raise ValueError("附件所属项目在上传期间已变化")
+                saved = await attachments.stage_record(db, attachment)
+                registered = await store.register(
+                    project_id=project.id, work_root=project.work_root,
+                    kind=kind_from_mime(saved.mime_type), mime_type=saved.mime_type,
+                    name=saved.filename, path=saved.storage_path or f"attachment://{saved.id}",
+                    source="user_upload", role="input", preferred_id=saved.id,
+                    provenance={"attachment_id": saved.id}, transaction=db,
+                )
+                return saved, registered.artifact_id
+
+            # One transaction for the two public database rows. An unreferenced
+            # content-addressed blob may safely remain for reuse on retry.
+            saved, artifact_id = await store.write_coordinator.run(write)
+            indexed["artifact_id"] = artifact_id
+            return saved
+
+        return persist, indexed
 
     @app.get("/api/core/sessions/{session_id}/attachments")
     async def list_attachments(session_id: str) -> dict[str, Any]:
@@ -1768,8 +1958,18 @@ def _register_core_project_operations(catalog: OperationCatalog, *, project_stor
         return OperationResult(name=request.name, payload={"project": project.to_dict()})
 
     async def project_delete(request: OperationRequest) -> OperationResult:
+        expected_revision = request.payload.get("expected_revision")
+        if expected_revision is not None and (type(expected_revision) is not int or expected_revision < 1):
+            return OperationResult(name=request.name, status="error", payload={"error": "Invalid project revision"})
         try:
-            deleted = await project_store.delete_with_sessions(_project_id(request))
+            deleted = await project_store.delete_with_sessions(
+                _project_id(request), expected_revision=expected_revision,
+            )
+        except ProjectRevisionConflictError as exc:
+            return OperationResult(
+                name=request.name, status="error",
+                payload={"error": "项目已修改，请刷新后重新确认删除", "code": 409, "reason": "REVISION_CONFLICT"},
+            )
         except ActiveProjectSessionsError as exc:
             return OperationResult(name=request.name, status="error", payload={"error": str(exc), "code": 409})
         if not deleted:
@@ -1837,7 +2037,7 @@ def _register_core_project_operations(catalog: OperationCatalog, *, project_stor
                 _project_id(request),
                 title=str(request.payload.get("title") or "New Session"),
             )
-        except LookupError as exc:
+        except (LookupError, OSError) as exc:
             return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(name=request.name, payload={"session": session.to_dict()})
 
@@ -1943,14 +2143,22 @@ def _register_core_artifact_operations(
     async def artifact_list(request: OperationRequest) -> OperationResult:
         # user:“库本身的全局与项目划分也仅是一个文件划分”+(all_projects 让库一次列出所有项目的资料；
         # 项目只是条目的归属，不再要求先选中项目才能看库)。
-        if bool(request.payload.get("all_projects")):
-            records = await artifact_store.list_all(include_deleted=bool(request.payload.get("include_deleted")))
-            return OperationResult(name=request.name, payload={"artifacts": [record.to_dict() for record in records]})
-        project = await _project_for(request)
-        if project is None:
-            return OperationResult(name=request.name, status="error", payload={"error": "Project not found"})
-        records = await artifact_store.list(project.id, include_deleted=bool(request.payload.get("include_deleted")))
-        return OperationResult(name=request.name, payload={"artifacts": [record.to_dict() for record in records]})
+        project_id = None
+        if not request.payload.get("all_projects"):
+            project = await _project_for(request)
+            if project is None:
+                return OperationResult(name=request.name, status="error", payload={"error": "Project not found"})
+            project_id = project.id
+        cursor = request.payload.get("cursor", "")
+        if not isinstance(cursor, str) or len(cursor) > 128:
+            return OperationResult(name=request.name, status="error", payload={"error": "Invalid artifact list cursor"})
+        try:
+            page = await artifact_store.list_page(
+                project_id, include_deleted=bool(request.payload.get("include_deleted")), cursor=cursor,
+            )
+        except ValueError as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
+        return OperationResult(name=request.name, payload=page)
 
     async def artifact_read(request: OperationRequest) -> OperationResult:
         project = await _project_for(request)
@@ -2154,7 +2362,7 @@ def _register_core_artifact_operations(
             used = await artifact_store.record_use([record.artifact_id], used_in=used_in)
         except (LookupError, OSError, ValueError) as exc:
             return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
-        return OperationResult(name=request.name, payload={"artifacts": [item.to_dict() for item in used]})
+        return OperationResult(name=request.name, payload={"artifacts": [item.to_dict(list_view=True) for item in used]})
 
     async def artifact_stats(request: OperationRequest) -> OperationResult:
         if bool(request.payload.get("all_projects")):
@@ -2219,23 +2427,32 @@ def _register_core_config_operations(
     *,
     default_model_id: str,
     work_root: Path | str | None = None,
+    routing_client: CoreConfigRoutingLLMClient | None = None,
 ) -> None:
+    router = routing_client if routing_client is not None else CoreConfigRoutingLLMClient(default_model_ref=default_model_id)
+
     async def config_models_list(request: OperationRequest) -> OperationResult:
         del request
-        from lamtools_core.config.model_selection import SCENES, scene_recent_models
+        from lamtools_core.config.model_selection import (
+            SCENE_BACKGROUND,
+            SCENES,
+            background_model_preference,
+            scene_recent_models,
+        )
 
         scene_models = {}
         for scene in SCENES:
             recent = scene_recent_models(scene)
             scene_models[scene] = recent[0] if recent else ""
+        # (目录 API 返回当前后台偏好。)
+        scene_models[SCENE_BACKGROUND] = background_model_preference()
         # ``default_model_id`` is kept as an (always empty) compatibility key:
         # a global default no longer exists, so the UI must not read it.
         return OperationResult(
             name="config.models.list",
             payload={
-                "models": list_llm_model_configs(),
-                # Per-scene current model. There is no global default model:
-                # the UI resolves "current model" from the scene it belongs to.
+                "models": list_llm_model_configs(work_root=str(work_root) if work_root is not None else None),
+                # Per-scene model preference, before runtime fallback.
                 "scene_models": scene_models,
                 "default_model_id": "",
             },
@@ -2247,9 +2464,11 @@ def _register_core_config_operations(
 
     async def config_resolved_get(request: OperationRequest) -> OperationResult:
         task_type = str(request.payload.get("task_type") or request.payload.get("taskType") or "core")
-        model_ref = str(request.payload.get("model_id") or request.payload.get("modelId") or "")
-        config = load_llm_config(model_ref=model_ref)
-        adapter_profile = _resolve_adapter_profile(config, ())
+        model_ref = str(request.payload.get("model_id") or request.payload.get("modelId") or router.default_model_ref or "").strip()
+        try:
+            config, adapter_profile = router.resolve_route(model_ref, work_root=work_root)
+        except (OSError, ValueError) as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(
             name="config.resolved.get",
             payload={
@@ -2259,7 +2478,7 @@ def _register_core_config_operations(
                         "id": config.model_record_id,
                         "model_id": config.model_id,
                         "display_name": config.display_name,
-                        "provider_id": "",
+                        "provider_id": config.provider_id,
                         "context_window": config.context_window,
                         "max_output_tokens": config.max_output_tokens,
                         "thinking_supported": config.thinking_supported,
@@ -2418,7 +2637,6 @@ def _register_model_operations(
     from lamtools_core.config.model_group_store import ModelGroupStore
     from lamtools_core.config.model_store import ModelConfig, ModelStore, normalize_pricing, make_model_record_id
     from lamtools_core.config.provider_store import ProviderStore
-    from dataclasses import replace
 
     def _store() -> ModelStore:
         from lamtools_core.cli import _get_model_store
@@ -2502,27 +2720,31 @@ def _register_model_operations(
         root = str(payload.get("work_root") or payload.get("workRoot") or "").strip() or work_root
         if scope == "project" and not root:
             return OperationResult(name=request.name, status="error", payload={"error": "work_root is required for project scope"})
-        # Clear is_default on all other models when setting a new default.
         store = _store()
         record_id = str(payload.get("model_record_id") or payload.get("id") or "").strip()
-        existing = store.get_sync(record_id, work_root=str(root) if root else None) if record_id else None
-        if existing is not None:
-            record_id = existing.id
-        if not record_id:
-            provider_ref = str(payload.get("provider_id") or payload.get("provider") or payload.get("provider_name") or "")
-            base_id = make_model_record_id(provider_ref, upstream_model_id)
-            record_id = base_id
-            suffix = 2
-            while store.get_sync(record_id, work_root=str(root) if root else None) is not None:
-                record_id = f"{base_id[:124]}-{suffix}"
-                suffix += 1
-        model = _payload_model_config(record_id, payload)
-        if model.is_default:
-            for existing in store.list_sync(work_root=str(root) if root else None):
-                if existing.id != model.id and existing.is_default:
-                    existing.is_default = False
-                    store.write(existing, scope=scope, work_root=root)
-        path = store.write(model, scope=scope, work_root=root)
+        original = None
+        try:
+            if record_id:
+                original, scope = store.record_for_edit(
+                    record_id, scope=str(payload.get("scope") or "").strip(), work_root=root,
+                )
+                record_id = original.id
+            else:
+                provider_ref = str(payload.get("provider_id") or payload.get("provider") or payload.get("provider_name") or "")
+                base_id = make_model_record_id(provider_ref, upstream_model_id)
+                record_id = base_id
+                suffix = 2
+                while store.get_by_id(record_id, work_root=root) is not None:
+                    record_id = f"{base_id[:124]}-{suffix}"
+                    suffix += 1
+            model = _payload_model_config(record_id, payload)
+            selected = payload.get("is_default")
+            path = store.write_managed(
+                model, scope=scope, work_root=root, original=original,
+                default_selection=selected if isinstance(selected, bool) and (original is not None or selected) else None,
+            )
+        except (OSError, ValueError) as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(name=request.name, payload={
             "path": str(path),
             "id": model.id,
@@ -2532,25 +2754,25 @@ def _register_model_operations(
         })
 
     async def models_delete(request: OperationRequest) -> OperationResult:
-        from pathlib import Path as _Path
-
         payload = request.payload if isinstance(request.payload, dict) else {}
         model_ref = str(payload.get("model_record_id") or payload.get("model_id") or "").strip()
-        scope = str(payload.get("scope") or "global").strip()
+        scope = str(payload.get("scope") or "").strip()
         if not model_ref:
             return OperationResult(name=request.name, status="error", payload={"error": "model_id is required"})
         root = str(payload.get("work_root") or payload.get("workRoot") or "").strip() or work_root
         store = _store()
-        model = store.get_sync(model_ref, work_root=str(root) if root else None)
+        model = store.get_by_id(model_ref, work_root=None if scope == "global" else root)
         if model is None:
             return OperationResult(name=request.name, status="error", payload={"error": f"model not found: {model_ref}"})
-        path = _Path(model.source_path) if model.source_path else ModelStore.write_path(model.id, scope=scope, work_root=root)
-        if not path.is_file():
-            return OperationResult(name=request.name, status="error", payload={"error": f"no model file at {path}"})
-        path.unlink()
-        store._cached_signature = None  # invalidate cache
+        try:
+            path, actual_scope = store.deletion_target(model, work_root=root, requested_scope=scope)
+            path.unlink()
+        except (OSError, ValueError) as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
+        store._cached_signature = None
         store._cached_models = None
-        ModelGroupStore().remove_model_ids([model.id])
+        if actual_scope == "global" and store.get_by_id(model.id, work_root=None) is None:
+            ModelGroupStore().remove_model_ids([model.id])
         return OperationResult(name=request.name, payload={"deleted": str(path)})
 
     async def models_set_default(request: OperationRequest) -> OperationResult:
@@ -2565,14 +2787,13 @@ def _register_model_operations(
         if scope == "project" and not root:
             return OperationResult(name=request.name, status="error", payload={"error": "work_root is required for project scope"})
         store = _store()
-        model = store.get_sync(model_id, work_root=root)
+        model = store.get_by_id(model_id, work_root=root if scope == "project" else None)
         if model is None:
             return OperationResult(name=request.name, status="error", payload={"error": f"model not found: {model_id}"})
-        # Clear other defaults, then mark this one.
-        for existing in store.list_sync(work_root=root):
-            if existing.id != model.id and existing.is_default:
-                store.write(replace(existing, is_default=False), scope=scope, work_root=root)
-        path = store.write(replace(model, is_default=True), scope=scope, work_root=root)
+        try:
+            path = store.set_default(model.id, scope=scope, work_root=root)
+        except (OSError, ValueError) as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(name=request.name, payload={
             "path": str(path),
             "id": model.id,
@@ -2903,6 +3124,19 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
     project tier resolves against the ``work_root`` supplied by the caller.
     """
     from lamtools_core import mem as memory
+    from lamtools_core.library.notes import MarkdownVault
+
+    relations_vault = MarkdownVault()
+
+    # (在当前记忆范围复用笔记的双链解析，索引不改变原文)。
+    def _connections(scope: str, root: str | None, path: str) -> dict[str, Any]:
+        if not path.lower().endswith((".md", ".markdown")):
+            return {}
+        try:
+            document = relations_vault.read(str(memory.memory_root(scope, root)), path)
+        except (OSError, ValueError):
+            return {}
+        return {"links": document["links"], "backlinks": document["backlinks"]}
 
     def _work_root(request: OperationRequest) -> str:
         payload = request.payload if isinstance(request.payload, dict) else {}
@@ -2974,10 +3208,15 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
         scope = str(args.get("scope") or memory.SCOPE_PROJECT)
         root = _work_root(request)
         path = str(args.get("path") or "")
-        return _run(
-            "memory.read",
-            lambda: {"path": path, "content": memory.read_memory(scope, root or None, path)},
-        )
+        def action() -> dict[str, Any]:
+            payload = {"path": path, "content": memory.read_memory(scope, root or None, path)}
+            if args.get("include_links") is True:
+                payload.update(_connections(scope, root or None, path))
+            return payload
+
+        if args.get("include_links") is True:
+            return await asyncio.to_thread(_run, "memory.read", action)
+        return _run("memory.read", action)
 
     async def memory_write(request: OperationRequest) -> OperationResult:
         args = _payload(request)
@@ -3117,14 +3356,19 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
         def action() -> dict[str, Any]:
             normalized = memory.normalize_scope(scope)
             document_root = root if normalized == memory.SCOPE_PROJECT else None
-            return {
+            payload = {
                 "scope": normalized,
                 "path": str(memory.core_file_path(normalized, document_root)),
                 "content": memory.read_core_document(normalized, document_root),
                 "versions": memory.list_core_versions(normalized, document_root),
                 "dream": memory_dreaming.dream_status(normalized, document_root),
             }
+            if args.get("include_links") is True and payload["content"]:
+                payload.update(_connections(normalized, document_root, memory.CORE_FILENAME))
+            return payload
 
+        if args.get("include_links") is True:
+            return await asyncio.to_thread(_run, "memory.core.get", action)
         return _run("memory.core.get", action)
 
     async def memory_core_set(request: OperationRequest) -> OperationResult:
@@ -3244,7 +3488,7 @@ def _register_load_context_operations(catalog: OperationCatalog) -> None:
     exceptions from either tier apply).
     """
     from lamtools_core.app.project_context import ContextConfig
-    from lamtools_core.config.root import core_config_file
+    from lamtools_core.config.root import atomic_write_text, core_config_file
 
     def _payload(config: ContextConfig | None) -> dict[str, object]:
         return {
@@ -3253,9 +3497,11 @@ def _register_load_context_operations(catalog: OperationCatalog) -> None:
         }
 
     async def load_context_get(request: OperationRequest) -> OperationResult:
-        del request
         path = core_config_file("load_context.jsonc")
-        config = ContextConfig.from_file(path) if path.is_file() else None
+        try:
+            config = ContextConfig.from_file(path, strict=True)
+        except ValueError as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc), "exists": True})
         return OperationResult(name="config.load_context.get", payload={
             **_payload(config),
             "exists": config is not None,
@@ -3271,31 +3517,21 @@ def _register_load_context_operations(catalog: OperationCatalog) -> None:
                 status="error",
                 payload={"error": "addition (list) and except (list) are required"},
             )
-        additions: list[dict[str, object]] = []
-        for item in addition_raw:
-            if not isinstance(item, dict) or not isinstance(item.get("name"), str):
-                return OperationResult(name=request.name, status="error", payload={"error": "addition items must be objects with a string name"})
-            additions.append({
-                "name": str(item["name"]).strip(),
-                "priority": int(item.get("priority") or 50),
-                "kind": str(item.get("kind") or "system"),
-            })
-        exceptions = [str(item).strip() for item in except_raw if isinstance(item, str) and str(item).strip()]
+        try:
+            config = ContextConfig.from_payload(raw)
+        except ValueError as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         path = core_config_file("load_context.jsonc")
-        body = {
-            "addition": additions,
-            "except": exceptions,
-        }
+        body = _payload(config)
         from lamtools_core.config.defaults import DEFAULT_LOAD_CONTEXT_JSONC
 
         header = DEFAULT_LOAD_CONTEXT_JSONC.split("{", 1)[0] if "{" in DEFAULT_LOAD_CONTEXT_JSONC else ""
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
             import json as _json
-            path.write_text(header + _json.dumps(body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            atomic_write_text(path, header + _json.dumps(body, ensure_ascii=False, indent=2) + "\n")
         except OSError as exc:
             return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
-        return OperationResult(name="config.load_context.set", payload={**_payload(ContextConfig(addition=additions, except_files=exceptions)), "exists": True})
+        return OperationResult(name="config.load_context.set", payload={**body, "exists": True})
 
     for name, handler in {
         "config.load_context.get": load_context_get,
@@ -3341,6 +3577,7 @@ def create_default_core_agent_http_app(
     *,
     access_policy: CoreApiAccessPolicy | None = None,
     frontend_dir: Path | str | None = None,
+    crossdesk_pairing: CrossDeskPairingAuthority | None = None,
 ) -> FastAPI:
     # No built-in "default-model" anymore: empty model_id means "unconfigured",
     # and the app boots with a placeholder until the user sets up a model.
@@ -3351,6 +3588,7 @@ def create_default_core_agent_http_app(
     return create_core_agent_http_app(
         access_policy=access_policy,
         frontend_dir=frontend_dir,
+        crossdesk_pairing=crossdesk_pairing,
         model_id=model_id,
         core_db=core_db,
         data_dir=data_dir,

@@ -176,7 +176,7 @@
           v-if="!catalogEntries.length"
           class="chat-outline-navigator__catalog-empty"
           data-chat-outline-catalog-empty
-        >{{ t("没有匹配的用户消息") }}</li>
+        ><SundayStatus kind="empty">{{ t("没有匹配的用户消息") }}</SundayStatus></li>
       </ul>
     </div>
 
@@ -213,6 +213,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { ChevronDown, ChevronUp, List } from 'lucide-vue-next'

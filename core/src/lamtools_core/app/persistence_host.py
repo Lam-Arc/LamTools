@@ -574,6 +574,9 @@ class AppPersistenceHost:
     ) -> list[AppEventEnvelope]:
         return await self.event_store.list_thread(db, thread_id=thread_id, limit=limit)
 
+    async def first_accepted_mode(self, db: AsyncSession, thread_id: str) -> str | None:
+        return await self.event_store.first_accepted_mode(db, thread_id)
+
     async def find_client_event(
         self,
         db: AsyncSession,
@@ -592,10 +595,11 @@ class AppPersistenceHost:
     # user:“该修修，相关插件也要修”+(失败收尾查询目标回合，不能只检查会话的前五百条事件)。
     async def find_turn_event(
         self, db: AsyncSession, *, thread_id: str, turn_id: str,
-        terminal_only: bool = False,
+        terminal_only: bool = False, run_id: str | None = None, method: str | None = None,
     ) -> AppEventEnvelope | None:
         return await self.event_store.find_turn_event(
             db, thread_id=thread_id, turn_id=turn_id, terminal_only=terminal_only,
+            **({"run_id": run_id} if run_id else {}), **({"method": method} if method else {}),
         )
 
 

@@ -350,7 +350,8 @@ export async function subscribeBrowserEvents(callback: (event: BrowserNativeEven
     'lamtools://browser-fullscreen',
     ({ payload }) => {
       const id = reverseTab(payload.tab)
-      if (id) callback({ id, fullscreen: payload.fullscreen })
+      // (关闭全屏页时映射已移除，其它网页仍要收到退出通知)。
+      if (id || !payload.fullscreen) callback({ id: id ?? '', fullscreen: payload.fullscreen })
     },
   ))
   off.push(await listen<{ tab: string; code: string; message: string; retriable: boolean; host?: string | null }>(

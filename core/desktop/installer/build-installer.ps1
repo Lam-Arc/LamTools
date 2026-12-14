@@ -1,11 +1,11 @@
-﻿<#
+<#
 .SYNOPSIS
   Compile the repository-owned Sunday Windows installer with Inno Setup.
 .DESCRIPTION
-  The source directory must contain Sunday.exe and sunday-backend\SundayCore.exe
-  (the pre-migration LamCore.exe is still accepted).
-  The bundled backend is deployed as sunday-backend\sunday-core.exe (renamed
-  here, see below) so Task Manager attributes it to Sunday.
+  The source directory must contain Sunday.exe and the matching sunday-backend
+  payload. The bootloader is installed as sunday-backend\sunday-core.exe.
+  When two candidate names contain different builds, the caller must provide
+  the bootloader path and its expected SHA-256. Inputs are never renamed.
   Inno Setup can be supplied explicitly, through INNO_SETUP_ISCC, or installed
   in one of its standard machine/current-user locations.
 #>
@@ -22,7 +22,10 @@ param(
 
     [string]$IsccPath,
     [string]$IconPath,
-    [string]$WebView2BootstrapperPath
+    [string]$WebView2BootstrapperPath,
+    [string]$BackendPath,
+    [string]$ExpectedBackendSha256,
+    [switch]$IncludeLibreOffice
 )
 
 $ErrorActionPreference = 'Stop'
@@ -103,6 +106,44 @@ function Test-PeFile {
     }
 }
 
+function Get-VerifiedVoidtoolsFile {
+    param([string]$CacheDirectory, [string]$Name, [string]$Sha256)
+    $path = Join-Path $CacheDirectory $Name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $Sha256) {
+        Invoke-WebRequest -Uri "https://www.voidtools.com/$Name" -OutFile $path -TimeoutSec 60
+    }
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $Sha256) {
+        throw "The SHA-256 of $Name does not match the pinned voidtools release."
+    }
+    return $path
+}
+
+function Add-EverythingPayload {
+    param([string]$CacheDirectory, [string]$BackendDirectory)
+    # (本地和 CI 都随 Windows 安装器附上已验证的官方离线安装程序、ES 和许可证)。
+    $setup = Get-VerifiedVoidtoolsFile $CacheDirectory 'Everything-1.4.1.1032.x64-Setup.exe' 'C42EFAD041D4C0BB4D4AC97AE7CBE89F153EC1FE078772392E749C7F5D5282D3'
+    $esZip = Get-VerifiedVoidtoolsFile $CacheDirectory 'ES-1.1.0.26.zip' '978BB07DD5EA1868C716EE17B2F36BD4CBB1E2A4C2E1C439163558506492D873'
+    $license = Get-VerifiedVoidtoolsFile $CacheDirectory 'License.txt' 'C13D19ADCBFD5D07E9512DE9DF99956A3423399ED1FADC5FD33186697AD8DF2F'
+    $destination = Join-Path $BackendDirectory 'everything'
+    New-Item -ItemType Directory -Path $destination -Force | Out-Null
+    Copy-Item -LiteralPath $setup -Destination (Join-Path $destination 'Everything-Setup.exe') -Force
+    Copy-Item -LiteralPath $license -Destination (Join-Path $destination 'Everything-LICENSE.txt') -Force
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($esZip)
+    try {
+        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('es.exe'), (Join-Path $destination 'es.exe'), $true)
+        $reader = [System.IO.StreamReader]::new($archive.GetEntry('cli.c').Open())
+        try {
+            $sourceHeader = ($reader.ReadToEnd() -split '// Everything command line interface via IPC\.', 2)[0]
+            $esLicense = ($sourceHeader -replace '(?m)^// ?', '').Trim()
+            if ($esLicense -notmatch 'Copyright.*David Carpenter') { throw 'Missing ES license header.' }
+            Set-Content -LiteralPath (Join-Path $destination 'ES-LICENSE.txt') -Value $esLicense -Encoding UTF8
+        } finally { $reader.Dispose() }
+    } finally { $archive.Dispose() }
+}
+
 if ($Version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
     throw "Invalid version '$Version'. Expected a semantic version such as 0.3.2."
 }
@@ -118,11 +159,41 @@ $icon = if ([string]::IsNullOrWhiteSpace($IconPath)) {
 }
 
 $backendDir = Join-Path $source 'sunday-backend'
-$deployedBackend = Join-Path $backendDir 'sunday-core.exe'
-$buildTimeBackends = @(@(
-    (Join-Path $backendDir 'SundayCore.exe'),
-    (Join-Path $backendDir 'LamCore.exe')
-) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+$backendNames = @('SundayCore.exe', 'LamCore.exe', 'sunday-core.exe')
+$backendCandidates = @(
+    foreach ($name in $backendNames) {
+        $path = Join-Path $backendDir $name
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $item = Get-Item -LiteralPath $path
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw "Installer backend candidates must be ordinary staged files: $path"
+            }
+            [PSCustomObject]@{ Path = $path; SHA256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
+        }
+    }
+)
+if ($backendCandidates.Count -eq 0) { throw "Installer payload is missing the Sunday backend executable in $backendDir" }
+if (-not [string]::IsNullOrWhiteSpace($ExpectedBackendSha256) -and $ExpectedBackendSha256 -notmatch '^[0-9a-fA-F]{64}$') {
+    throw 'ExpectedBackendSha256 must be a SHA-256 hex digest.'
+}
+$backendGroupCount = @($backendCandidates | Group-Object -Property SHA256).Count
+if (-not [string]::IsNullOrWhiteSpace($BackendPath)) {
+    if ([string]::IsNullOrWhiteSpace($ExpectedBackendSha256)) { throw 'BackendPath requires its build SHA-256.' }
+    $requestedBackend = Get-AbsolutePath $BackendPath
+    $chosenBackend = @($backendCandidates | Where-Object { $_.Path -eq $requestedBackend })
+    if ($chosenBackend.Count -ne 1) { throw 'BackendPath must name one ordinary bootloader under SourceRoot\sunday-backend.' }
+    $chosenBackend = $chosenBackend[0]
+} else {
+    if ($backendGroupCount -ne 1) {
+        throw ('Staged backends do not match; use a clean stage or specify the build output and hash. ' + (
+            @($backendCandidates | ForEach-Object { "$($_.Path) $($_.SHA256)" }) -join '; '
+        ))
+    }
+    $chosenBackend = $backendCandidates[0]
+}
+if ($ExpectedBackendSha256 -and $chosenBackend.SHA256 -ne $ExpectedBackendSha256) {
+    throw 'The selected backend does not match the supplied build SHA-256.'
+}
 
 $requiredFiles = @(
     (Join-Path $source 'Sunday.exe'),
@@ -132,40 +203,22 @@ $requiredFiles = @(
     $icon,
     $scriptPath
 )
-if ($buildTimeBackends.Count -eq 0 -and -not (Test-Path -LiteralPath $deployedBackend -PathType Leaf)) {
-    throw "Installer payload is missing the Sunday backend executable in $backendDir"
-}
 foreach ($requiredFile in $requiredFiles) {
     if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) {
         throw "Required installer input is missing: $requiredFile"
     }
 }
 
-# The bundled Python runtime is deployed as sunday-core.exe so Task Manager
-# shows it as a Sunday component ("Sunday Core Backend") instead of an
-# anonymous name nobody can attribute. The rename happens here, on the
-# installer payload only: the PyInstaller artifact and everything upstream
-# (package.ps1, CI release jobs, the WebSocket smoke test) keep referencing the
-# build-time name. Renaming the onedir bootloader is safe - it resolves its own
-# _internal directory relative to its path. The embedded display strings come
-# from the spec's version resource, which a rename cannot add.
-foreach ($buildTimeBackend in $buildTimeBackends) {
-    if (Test-Path -LiteralPath $deployedBackend -PathType Leaf) {
-        Remove-Item -LiteralPath $buildTimeBackend -Force
-    } else {
-        Move-Item -LiteralPath $buildTimeBackend -Destination $deployedBackend
-    }
-}
-if (-not (Test-Path -LiteralPath $deployedBackend -PathType Leaf)) {
-    throw "Installer payload is missing the Sunday backend executable: $deployedBackend"
-}
+# Inno performs the deployed rename. The source staging directory and
+# its candidates remain intact; only a verified private copy is embedded.
 
 $compiler = Resolve-IsccPath $IsccPath
 New-Item -ItemType Directory -Path $output -Force | Out-Null
+$cacheDir = Join-Path (Split-Path -Parent $source) 'cache'
+New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+Add-EverythingPayload $cacheDir $backendDir
 
 if ([string]::IsNullOrWhiteSpace($WebView2BootstrapperPath)) {
-    $cacheDir = Join-Path (Split-Path -Parent $source) 'cache'
-    New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
     $webView2 = Join-Path $cacheDir 'MicrosoftEdgeWebview2Setup.exe'
     if (-not (Test-PeFile $webView2)) {
         Write-Host 'Downloading the Microsoft Edge WebView2 evergreen bootstrapper...'
@@ -180,8 +233,15 @@ if (-not (Test-PeFile $webView2)) {
 
 # The setup asks the Windows Restart Manager which programs use the files it is
 # about to replace; this assembly is that question, compiled once here.
-$supportDir = Join-Path $output 'support'
+$buildId = [guid]::NewGuid().ToString('N')
+$buildOutput = Join-Path $output ("installer-run-" + $buildId)
+$supportDir = Join-Path $buildOutput 'support'
 New-Item -ItemType Directory -Path $supportDir -Force | Out-Null
+$verifiedBackend = Join-Path $supportDir 'sunday-core.exe'
+Copy-Item -LiteralPath $chosenBackend.Path -Destination $verifiedBackend
+if ((Get-FileHash -LiteralPath $verifiedBackend -Algorithm SHA256).Hash -ne $chosenBackend.SHA256) {
+    throw 'The backend changed while staging the installer.'
+}
 $restartManagerSource = Join-Path $PSScriptRoot 'SundayRestartManager.cs'
 $restartManagerDll = Join-Path $supportDir 'SundayRestartManager.dll'
 $csc = Resolve-CscPath
@@ -205,12 +265,35 @@ $arguments = @(
     "/DAppVersion=$Version",
     "/DVersionInfoVersion=$VersionInfoVersion",
     "/DSourceDir=$source",
-    "/DOutputDir=$output",
+    "/DOutputDir=$buildOutput",
+    "/DBackendExecutable=$verifiedBackend",
     "/DAppIcon=$icon",
     "/DWebView2Bootstrapper=$webView2",
     "/DRestartManagerDll=$restartManagerDll",
     $scriptPath
 )
+
+if ($IncludeLibreOffice) {
+    # (离线安装包附原版 MSI，普通包保持原体积)。
+    $officeName = 'LibreOffice_26.8.0.3_Win_x86-64.msi'
+    $officeMsi = Join-Path $cacheDir $officeName
+    $officeHash = '4AA6C6E1895F4055104EFFCB556BD3362D20C6AD707C149543304F395EF9DB95'
+    if (-not (Test-Path -LiteralPath $officeMsi -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $officeMsi -Algorithm SHA256).Hash -ne $officeHash) {
+        Invoke-WebRequest -Uri "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.0.3/win/x86_64/$officeName" -OutFile $officeMsi -TimeoutSec 240
+    }
+    if ((Get-FileHash -LiteralPath $officeMsi -Algorithm SHA256).Hash -ne $officeHash) {
+        throw 'LibreOffice MSI checksum does not match the official archive.'
+    }
+    $officeNotice = Join-Path $supportDir 'LibreOffice-NOTICE.txt'
+    @'
+LibreOffice 26.8.0.3 is provided as the unmodified installer from The Document Foundation.
+License and third-party notices: https://www.libreoffice.org/licenses/
+Complete corresponding source: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.0.3/src/
+The LibreOffice installation also includes its full license and notices.
+'@ | Set-Content -LiteralPath $officeNotice -Encoding UTF8
+    $arguments = @("/DLibreOfficeMsi=$officeMsi", "/DLibreOfficeNotice=$officeNotice") + $arguments
+}
 
 Write-Host "Compiling Sunday installer with $compiler"
 & $compiler @arguments
@@ -218,9 +301,16 @@ if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup compiler failed with exit code $LASTEXITCODE."
 }
 
-$installerPath = Join-Path $output "Sunday_${Version}_x64-setup.exe"
-if (-not (Test-Path -LiteralPath $installerPath -PathType Leaf)) {
-    throw "Inno Setup completed without producing the expected installer: $installerPath"
+$installerName = "Sunday_${Version}_x64-setup.exe"
+$builtInstaller = Join-Path $buildOutput $installerName
+if (-not (Test-Path -LiteralPath $builtInstaller -PathType Leaf)) {
+    throw "Inno Setup completed without this build's installer: $builtInstaller"
+}
+$installerPath = Join-Path $output $installerName
+if ([IO.File]::Exists($installerPath)) {
+    [IO.File]::Replace($builtInstaller, $installerPath, $null)
+} else {
+    [IO.File]::Move($builtInstaller, $installerPath)
 }
 
 [PSCustomObject]@{
@@ -229,7 +319,11 @@ if (-not (Test-Path -LiteralPath $installerPath -PathType Leaf)) {
     version_info = $VersionInfoVersion
     compiler = $compiler
     source_root = $source
+    build_id = $buildId
+    backend_path = $chosenBackend.Path
+    backend_sha256 = $chosenBackend.SHA256
     output_path = $installerPath
+    output_sha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
     restart_manager_dll = $restartManagerDll
     size_bytes = (Get-Item -LiteralPath $installerPath).Length
 } | ConvertTo-Json -Depth 2

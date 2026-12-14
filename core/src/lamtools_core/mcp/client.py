@@ -102,7 +102,7 @@ class MCPClient:
                     proc.kill()
                 except ProcessLookupError:
                     pass
-                await proc.wait()
+                await asyncio.wait_for(proc.wait(), timeout=3)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._proc = None

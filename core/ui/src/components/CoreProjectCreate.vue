@@ -61,9 +61,17 @@
             />
           </label>
 
+          <!-- (手机优先填名称，外观按需展开)。 -->
           <fieldset class="core-project-visual-field">
-            <legend>{{ t("项目外观") }}<em>{{ t("选填") }}</em></legend>
+            <legend>
+              <button v-if="compact" type="button" class="core-project-visual-toggle" :aria-expanded="visualExpanded" @click="visualExpanded = !visualExpanded">
+                {{ t("项目外观") }} <em>{{ t("选填") }}</em>
+                <ChevronDown :size="16" aria-hidden="true" />
+              </button>
+              <template v-else>{{ t("项目外观") }}<em>{{ t("选填") }}</em></template>
+            </legend>
             <ProjectVisualPicker
+              v-show="!compact || visualExpanded"
               v-model:icon-key="iconKey"
               v-model:color-key="colorKey"
               :disabled="loading"
@@ -95,6 +103,7 @@
 import { t } from '@/i18n/index.ts'
 
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { ChevronDown } from 'lucide-vue-next'
 import { trapDialogTab } from '@/composables/trapDialogTab.ts'
 import FolderBrowserDialog from '@/components/FolderBrowserDialog.vue'
 import ProjectVisualPicker from '@/components/ProjectVisualPicker.vue'
@@ -113,6 +122,7 @@ const props = withDefaults(defineProps<{
   transport: LamToolsTransport
   teleportTarget?: string
   localOnly?: boolean
+  compact?: boolean
   useNativePicker?: boolean
 }>(), {
   loading: false,
@@ -133,6 +143,7 @@ const emit = defineEmits<{
 }>()
 
 const name = ref('')
+const visualExpanded = ref(false)
 const workRoot = ref('')
 const iconKey = ref<CoreProjectIconKey>(DEFAULT_CORE_PROJECT_ICON_KEY)
 const colorKey = ref<CoreProjectColorKey>(DEFAULT_CORE_PROJECT_COLOR_KEY)
@@ -439,5 +450,22 @@ function onDirectorySelected(path: string) {
   .core-project-input {
     transition: none;
   }
+}
+
+.core-project-visual-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-1);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.core-project-visual-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
 </style>

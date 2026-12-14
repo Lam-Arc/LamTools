@@ -1,67 +1,74 @@
-/**
- * 主窗口里的 Computer Use 联动：只负责轮询任务状态、开合全屏覆盖层。
- *
- * user:“我不是说这个胶囊放在屏幕的最上方，紧贴屏幕上面吗？还有那个流光边框”+
- * (胶囊和 2px 流光属于整块屏幕，画在覆盖层窗口里；主窗口不再画任何可见元素，
- *  否则胶囊只能贴着应用窗口上沿，贴不到屏幕。)
- */
+import { invoke } from '@tauri-apps/api/core'
 import { onBeforeUnmount, onMounted } from 'vue'
+import { windowsNativeMediaEnabled } from '@/remote-desktop/windows-native-media'
+import { readExternalControl } from './controlSources'
+import { REQUEST_TIMEOUT_MS, readSnapshot } from './computerUseStatus'
 
 const POLL_INTERVAL_MS = 1500
 
-let running = false
-
-async function invokeTauri(command: string, args?: Record<string, unknown>): Promise<unknown> {
-  const internals = (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
-  if (!internals) return null
-  const { invoke } = await import('@tauri-apps/api/core')
-  return await invoke(command, args)
-}
-
-async function apiBase(): Promise<string> {
-  try {
-    return (await invokeTauri('get_api_base')) as string
-  } catch {
-    return ''
-  }
-}
-
-/** 任务在跑就保证覆盖层开着，任务没了就收掉。 */
-async function syncOverlay(active: boolean): Promise<void> {
-  if (active === running) return
-  try {
-    await invokeTauri(active ? 'computer_use_overlay_open' : 'computer_use_overlay_close')
-    running = active
-  } catch {
-    // 桌面端不支持时静默跳过，下一次轮询再试。
-  }
-}
-
-export function useComputerUseOverlay(): void {
-  let timer: ReturnType<typeof setInterval> | null = null
-  let base: string | null = null
+/** One capsule for both sources. An external-only window never owns an Agent task. */
+export function useComputerUseOverlay(enabled = true): void {
+  let timer: ReturnType<typeof setInterval> | undefined
+  let base: string | undefined
   let disposed = false
+  let polling = false
+  let remoteEnabled = false
+  let externalActive = false
+  let agentId: string | null = null
+  let currentWindow: string | null = null
 
-  async function poll(): Promise<void> {
-    if (disposed) return
+  async function readAgent() {
+    base ||= await invoke<string>('get_api_base')
+    const response = await fetch(`${base}/api/core/computer-use/status`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+    if (!response.ok) throw Error('电脑操控状态不可用')
+    return readSnapshot(await response.json())
+  }
+
+  async function poll() {
+    if (disposed || polling) return
+    polling = true
     try {
-      base ??= await apiBase()
-      const response = await fetch(`${base}/api/core/computer-use/status`)
-      if (!response.ok) return
-      const data = (await response.json()) as { active?: boolean }
-      await syncOverlay(Boolean(data?.active))
+      const [agent, external] = await Promise.allSettled([
+        readAgent(),
+        remoteEnabled ? readExternalControl() : null,
+      ])
+      if (disposed) return
+      // A failed read is not a stop confirmation. Retain each source independently.
+      if (agent.status === 'fulfilled' && agent.value) {
+        agentId = agent.value.active ? agent.value.session?.task_id ?? null : null
+      } else {
+        base = undefined
+      }
+      if (external.status === 'fulfilled') externalActive = Boolean(external.value)
+      const next = agentId ?? (externalActive ? 'external' : null)
+      if (currentWindow === next) return
+      if (currentWindow) {
+        await invoke('computer_use_overlay_close', { taskId: currentWindow })
+        currentWindow = null
+      }
+      if (next && !disposed) {
+        await invoke('computer_use_overlay_open', { taskId: next })
+        currentWindow = next
+      }
     } catch {
-      // 后端还在启动或重启，保持上一次状态。
+      // The next tick retries the same transition if the host was not ready.
+    } finally {
+      polling = false
     }
   }
 
-  onMounted(() => {
+  onMounted(async () => {
+    if (!enabled || !('__TAURI_INTERNALS__' in window)) return
+    remoteEnabled = await windowsNativeMediaEnabled()
+    if (disposed) return
     void poll()
     timer = setInterval(() => void poll(), POLL_INTERVAL_MS)
   })
 
   onBeforeUnmount(() => {
     disposed = true
-    if (timer !== null) clearInterval(timer)
+    if (timer !== undefined) clearInterval(timer)
   })
 }

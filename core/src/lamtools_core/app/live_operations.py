@@ -75,7 +75,7 @@ from .live.commands import (
     _execute_compact_live_command,
     _execute_live_command_action,
     _live_command_catalog,
-    _persist_command_run_item,
+    _persist_compaction_events,
     _publish_transient_compaction_delta,
     handle_command_catalog_operation,
     handle_command_execute_operation,
@@ -176,7 +176,6 @@ from .live.terminal_state import (
     _paused_turn_id,
     _persist_cancelled_runtime_state,
     _persist_cancelled_terminal,
-    _reconcile_cancelled_runtime_state,
     _save_runtime_state_with_retry,
     _terminal_verdict,
 )
@@ -205,7 +204,6 @@ from .live.turn_options import (
     _load_load_tools,
     _load_tier_tools,
     _queue_runtime_snapshot,
-    _resolve_imagegen_config,
     _resolve_turn_approval_policy,
     _runtime_snapshot_with_turn_options,
 )

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 from ..live_protocol import INVALID_REQUEST, rpc_error, rpc_result
-from ..runtime_permissions import normalize_permission_preset, with_session_runtime_preferences
+from ..runtime_permissions import normalize_permission_preset
 from .context import CoreLiveContext, CoreLiveOperationOutcome
 
 
@@ -105,10 +105,7 @@ async def handle_session_permissions_set_operation(
         return CoreLiveOperationOutcome(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="session not found")
         )
-    metadata = with_session_runtime_preferences(
-        record.metadata,
-        permission_preset=preset,
-    )
+    metadata = {"runtime_preferences": {"permission_preset": preset}}
     patch = getattr(session_store, "patch", None)
     if not callable(patch):
         return CoreLiveOperationOutcome(

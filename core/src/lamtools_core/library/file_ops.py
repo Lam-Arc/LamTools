@@ -9,10 +9,14 @@ Windows 自己的撤销机制)。
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
+import sys
 from pathlib import Path
 import shutil
+import stat
 import subprocess
+import tempfile
 from typing import Any, Iterable
 
 from .identity import normalize_path
@@ -78,7 +82,7 @@ def unique_target(target: Path) -> Path:
 
 def resolve_conflict(target: Path, policy: str) -> tuple[Path | None, str]:
     """返回最终目标；None 表示按策略跳过。"""
-    if not target.exists():
+    if not (target.exists() or target.is_symlink()):
         return target, "ok"
     if policy == "overwrite":
         return target, "overwrite"
@@ -87,19 +91,80 @@ def resolve_conflict(target: Path, policy: str) -> tuple[Path | None, str]:
     return unique_target(target), "renamed"
 
 
+def _regular_version(path: Path) -> tuple[int, int, int, int]:
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise OSError("只能覆盖普通文件；文件夹或链接请改名或跳过")
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _require_version(path: Path, expected: tuple[int, int, int, int]) -> None:
+    if _regular_version(path) != expected:
+        raise OSError(f"文件在操作过程中已更改，未继续覆盖：{path}")
+
+
+def _overwrite_file(source: Path, final: Path, *, moving: bool) -> None:
+    source_version = _regular_version(source)
+    target_version = _regular_version(final)
+    if moving:
+        try:
+            os.replace(source, final)
+            return
+        except OSError as exc:
+            if exc.errno != errno.EXDEV and getattr(exc, "winerror", None) != 17:
+                raise
+
+    # Stage beside the target so the visible name never holds a partial copy.
+    staging = Path(tempfile.mkdtemp(prefix=".sunday-replace-", dir=final.parent))
+    incoming, previous = staging / "incoming", staging / "previous"
+    keep_previous = False
+    try:
+        shutil.copy2(source, incoming)
+        incoming_version = _regular_version(incoming)
+        if moving:
+            try:
+                os.link(final, previous)
+            except OSError:
+                shutil.copy2(final, previous)
+        _require_version(source, source_version)
+        _require_version(final, target_version)
+        os.replace(incoming, final)
+        if moving:
+            try:
+                _require_version(source, source_version)
+                source.unlink()
+            except OSError as exc:
+                try:
+                    _require_version(final, incoming_version)
+                    os.replace(previous, final)
+                except OSError as restore_error:
+                    # Do not discard the only remaining copy of the original.
+                    keep_previous = True
+                    raise OSError(f"移动未完成，原目标文件保存在：{previous}（{restore_error}）") from exc
+                raise
+    finally:
+        for path in (incoming,) if keep_previous else (incoming, previous):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        try:
+            staging.rmdir()
+        except OSError:
+            pass
+
+
 def _copy_one(source: Path, target: Path, policy: str) -> dict[str, Any]:
     final, decision = resolve_conflict(target, policy)
     if final is None:
         return {"path": str(source), "target": str(target), "status": "skipped", "message": "目标已存在，已跳过"}
     try:
         final.parent.mkdir(parents=True, exist_ok=True)
-        if source.is_dir():
-            if final.exists() and decision == "overwrite":
-                shutil.rmtree(final)
+        if decision == "overwrite":
+            _overwrite_file(source, final, moving=False)
+        elif source.is_dir():
             shutil.copytree(source, final, dirs_exist_ok=False)
         else:
-            if final.exists() and decision == "overwrite":
-                final.unlink()
             shutil.copy2(source, final)
     except OSError as exc:
         return {"path": str(source), "target": str(final), "status": "failed", "message": str(exc)}
@@ -112,15 +177,36 @@ def _move_one(source: Path, target: Path, policy: str) -> dict[str, Any]:
         return {"path": str(source), "target": str(target), "status": "skipped", "message": "目标已存在，已跳过"}
     try:
         final.parent.mkdir(parents=True, exist_ok=True)
-        if final.exists() and decision == "overwrite":
-            if final.is_dir():
-                shutil.rmtree(final)
-            else:
-                final.unlink()
-        shutil.move(str(source), str(final))
+        if decision == "overwrite":
+            _overwrite_file(source, final, moving=True)
+        else:
+            shutil.move(str(source), str(final))
     except OSError as exc:
         return {"path": str(source), "target": str(final), "status": "failed", "message": str(exc)}
     return {"path": str(source), "target": str(final), "status": "ok", "decision": decision}
+
+
+def _rename_without_replacing(source: Path, target: Path) -> None:
+    """One owner-side operation; never fall back to POSIX's overwriting rename."""
+    if os.name == "nt":
+        os.rename(source, target)  # On Windows, no replace is the default.
+        return
+    if not sys.platform.startswith("linux"):
+        raise OSError(errno.ENOTSUP, "这台设备不支持安全重命名")
+    # SundayM uses the bundled Linux guest. Fail closed if an old kernel,
+    # libc or mounted filesystem cannot perform a no-replace rename.
+    try:
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+    except AttributeError as error:
+        raise OSError(errno.ENOTSUP, "这台设备不支持安全重命名") from error
+    rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    rename.restype = ctypes.c_int
+    at_fdcwd, rename_noreplace = -100, 1
+    if rename(at_fdcwd, os.fsencode(source), at_fdcwd, os.fsencode(target), rename_noreplace):
+        code = ctypes.get_errno()
+        if code in {errno.ENOSYS, errno.ENOTSUP, errno.EINVAL}:
+            raise OSError(code, "这个文件系统不支持无覆盖重命名")
+        raise OSError(code, os.strerror(code))
 
 
 def operate(
@@ -153,11 +239,11 @@ def operate(
         for source in sources:
             try:
                 source.parent.mkdir(parents=True, exist_ok=True)
-                if source.exists():
-                    results.append({"path": str(source), "status": "skipped", "message": "文件已存在"})
-                else:
-                    source.write_bytes(b"")
-                    results.append({"path": str(source), "status": "ok"})
+                with source.open("xb"):
+                    pass
+                results.append({"path": str(source), "status": "ok"})
+            except FileExistsError:
+                results.append({"path": str(source), "status": "skipped", "message": "文件已存在"})
             except OSError as exc:
                 results.append({"path": str(source), "status": "failed", "message": str(exc)})
         return _summary(results)
@@ -178,8 +264,20 @@ def operate(
             final, decision = resolve_conflict(target, policy)
             if final is None:
                 return _summary([{"path": str(source), "status": "skipped", "message": "目标已存在，已跳过"}])
-            source.rename(final)
+            if decision == "overwrite":
+                if final.exists() and source.samefile(final):
+                    return _summary([{"path": str(source), "status": "skipped", "message": "源和目标是同一个文件"}])
+                _overwrite_file(source, final, moving=True)
+            elif policy == "skip":
+                _rename_without_replacing(source, final)
+            else:
+                source.rename(final)
             results.append({"path": str(source), "target": str(final), "status": "ok", "decision": decision})
+        except FileExistsError as exc:
+            if policy != "skip":
+                results.append({"path": str(source), "status": "failed", "message": str(exc)})
+            else:
+                results.append({"path": str(source), "status": "skipped", "message": "目标已存在，未覆盖"})
         except OSError as exc:
             results.append({"path": str(source), "status": "failed", "message": str(exc)})
         return _summary(results)
@@ -190,18 +288,23 @@ def operate(
         destination = Path(normalize_path(target_dir))
         if destination.exists() and not destination.is_dir():
             return _summary([{"path": "", "status": "failed", "message": "目标不是文件夹"}])
-        try:
-            destination.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            return _summary([{"path": "", "status": "failed", "message": str(exc)}])
+        resolved_destination = destination.resolve()
         for source in sources:
             if not source.exists():
                 results.append({"path": str(source), "status": "failed", "message": "文件不存在"})
                 continue
-            if source.resolve() == destination.resolve() and action == "move":
+            # (移回原位应跳过，把文件夹复制到自己里面应当说明原因)。
+            resolved_source = source.resolve()
+            if action == "move" and resolved_source.parent == resolved_destination:
                 results.append({"path": str(source), "status": "skipped", "message": "已在目标目录"})
                 continue
+            if source.is_dir() and resolved_destination.is_relative_to(resolved_source):
+                results.append({"path": str(source), "status": "failed", "message": "目标目录位于源文件夹内"})
+                continue
             target = destination / source.name
+            if policy == "overwrite" and target.exists() and source.samefile(target):
+                results.append({"path": str(source), "status": "skipped", "message": "源和目标是同一个文件"})
+                continue
             handler = _copy_one if action == "copy" else _move_one
             results.append(handler(source, target, policy))
         return _summary(results)

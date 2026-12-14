@@ -18,10 +18,10 @@ use std::{
 #[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 #[cfg(windows)]
-use std::os::windows::process::CommandExt;
+use std::os::windows::{io::{FromRawHandle, OwnedHandle}, process::CommandExt};
 #[cfg(windows)]
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE},
+    Foundation::CloseHandle,
     Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH},
     System::{
         JobObjects::{
@@ -42,6 +42,8 @@ mod computer_use_overlay;
 mod backend_startup;
 // user:“一个新模块，不要两套浏览器”+(浏览器宿主全部收在 browser/，split_pane 只留文件能力)。
 mod browser;
+#[cfg(windows)]
+mod webview_profile;
 mod desktop_overlay;
 mod tray_panel;
 // user:“优先用 Windows 内置 OCR（Windows.Media.Ocr）”+(截图取字单独一个模块，只做
@@ -49,6 +51,7 @@ mod tray_panel;
 mod ocr;
 mod migration;
 mod p2p_host;
+mod native_remote_host;
 mod pet;
 mod split_pane;
 #[cfg(windows)]
@@ -79,7 +82,7 @@ pub(crate) struct BackendState {
     startup_error: Mutex<Option<String>>,
     child: Mutex<Option<Child>>,
     #[cfg(windows)]
-    backend_job: Mutex<Option<usize>>,
+    backend_job: Mutex<Option<OwnedHandle>>,
     quitting: AtomicBool,
 }
 
@@ -291,7 +294,7 @@ fn open_plugin_window(
         return Ok(());
     }
     let parsed = Url::parse(&url).map_err(|error| error.to_string())?;
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed))
+    crate::shell_window(&app, label, WebviewUrl::External(parsed))
         .title(title)
         .inner_size(width.max(160.0), height.max(160.0))
         .build()
@@ -314,8 +317,10 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) {
     stop_backend(state.inner());
     // user:“把这台电脑上的桌面端跑起来”+(传输进程同为子进程，退出路径也要一起收掉)。
     // user:“无需做安全边界”+(退出时把桌面操作覆盖层一起收掉，不留残窗)。
-    if let Some(window) = app.get_webview_window(computer_use_overlay::OVERLAY_LABEL) {
-        let _ = window.close();
+    for (label, window) in app.webview_windows() {
+        if label.starts_with("computer-use-overlay-") {
+            let _ = window.destroy();
+        }
     }
     p2p_host::stop(app.state::<p2p_host::P2pHostState>().inner());
     app.exit(0);
@@ -829,6 +834,22 @@ fn install_main_window_hooks(app: &tauri::App) {
 // App entry point
 // ---------------------------------------------------------------------------
 
+// (运行时创建的托盘、桌宠、标注等界面仍跟主窗口共用目录和参数)。
+fn shell_window(
+    app: &tauri::AppHandle,
+    label: impl Into<String>,
+    url: WebviewUrl,
+) -> WebviewWindowBuilder<'_, tauri::Wry, tauri::AppHandle> {
+    let builder = WebviewWindowBuilder::new(app, label, url);
+    #[cfg(windows)]
+    if let Some(dir) = webview_profile::shell_directory() {
+        return builder
+            .data_directory(dir.to_path_buf())
+            .additional_browser_args(&pet::browser_args_from_env());
+    }
+    builder
+}
+
 /// 给配置窗口设置与运行时窗口相同的 WebView2 参数。
 /// 见 `pet::browser_args` 的说明：基线防节流参数 + 自动化模式注入的调试参数。
 fn apply_browser_args(mut context: tauri::Context<tauri::Wry>) -> tauri::Context<tauri::Wry> {
@@ -964,6 +985,17 @@ fn exit_code_label(status: &std::process::ExitStatus) -> String {
     }
 }
 
+// (识别 Windows 的终止状态，保存进程身份和原始状态码，避免把它误报为 Python 崩溃)。
+fn backend_exit_diagnosis(pid: u32, status: &std::process::ExitStatus) -> String {
+    if cfg!(target_os = "windows") && status.code() == Some(0x4001_0004) {
+        return format!(
+            "backend exit reason=termination_status pid={pid} code=1073807364 (0x40010004 DBG_TERMINATE_PROCESS) terminator=unknown"
+        );
+    }
+    let code = exit_code_label(status);
+    format!("backend exit reason=unexpected pid={pid} code={code}")
+}
+
 /// 桌宠覆盖层安全兜底：任何 panic 先把全屏置顶窗口关掉，再走原 panic 输出。
 /// user:"那个'强制置顶'，你一定要给我记着。如果它一旦发生错误，把它退出置顶
 /// 或者直接关闭。不然的话，就会出现无法访问，但是直接把我的屏幕全给占掉"
@@ -1051,7 +1083,11 @@ fn main() {
         .manage(pet::PetState::default())
         // user:“P2P 作为独立、可复用的传输组件”+(桌面只托管那个进程与它的票据)。
         .manage(p2p_host::P2pHostState::default())
+        // (远控会话状态归实际桌面宿主托管)。
+        .manage(p2p_host::windows_native_media::WindowsMedia::default())
         .setup(|app| {
+            #[cfg(windows)]
+            webview_profile::after_main_window();
             // user:“会闪退，修复”+(Win32 主窗口钩子在 `.setup()` 失败或句柄延迟就绪时改为日志+主线程重试，
             // 不再用 `?` 抛 panic 导致应用启动阶段直接闪退)
             #[cfg(windows)]
@@ -1239,6 +1275,10 @@ fn main() {
             quit_app,
             p2p_host::p2p_ticket,
             p2p_host::p2p_qr,
+            p2p_host::p2p_local_wallpaper_thumbnail,
+            p2p_host::p2p_crossdesk_password_settings_state,
+            p2p_host::p2p_crossdesk_password_settings_open,
+            p2p_host::p2p_crossdesk_password_settings_view,
             p2p_host::p2p_serve_start,
             p2p_host::p2p_serve_stop,
             p2p_host::p2p_status,
@@ -1253,12 +1293,28 @@ fn main() {
             p2p_host::p2p_reject_device,
             p2p_host::p2p_revoke,
             p2p_host::p2p_allow,
+            p2p_host::p2p_pair_desktop,
+            p2p_host::p2p_revoke_remote_control,
+            p2p_host::p2p_invite_share_permission,
+            p2p_host::p2p_clipboard_permission,
+            native_remote_host::native_remote_desktop_host,
+            p2p_host::windows_native_media::windows_native_media_enabled,
+            p2p_host::windows_native_media::windows_native_media_control,
+            p2p_host::windows_native_media::windows_native_media_open,
+            p2p_host::windows_native_media::windows_native_media_next,
+            p2p_host::windows_native_media::windows_native_media_drawn,
+            p2p_host::windows_native_media::windows_native_media_close,
             // user:“发送入口…选中后开始传输”“支持取消”“完成后可「打开所在文件夹」”+
             // (发送是宿主起一个 `sunday-p2p send` 进程；取消停掉它；定位交给系统文件管理器)。
             p2p_host::p2p_send_file,
             p2p_host::p2p_retry_transfer,
             p2p_host::p2p_cancel_transfer,
             p2p_host::p2p_reveal_path,
+            p2p_host::inbox_cmd::p2p_inbox_get,
+            p2p_host::inbox_cmd::p2p_inbox_choose,
+            p2p_host::inbox_cmd::p2p_inbox_reset,
+            p2p_host::inbox_cmd::p2p_inbox_open,
+            p2p_host::inbox_cmd::p2p_inbox_receipt,
             // user:“记住用户是否开启远程访问（持久化）”+(设备页的开关读写它；不新增窗口，
             // 只加两个命令)。
             p2p_host::p2p_config_get,
@@ -1425,7 +1481,7 @@ fn start_backend_attempt(
     }
     let child = cmd.spawn()?;
     #[cfg(windows)]
-    match create_backend_job(child.id()) {
+    match create_process_job(child.id(), true) {
         Ok(job) => {
             *state
                 .backend_job
@@ -1453,24 +1509,122 @@ fn configure_internal_backend_access(command: &mut Command) {
     // Desktop's API must not inherit standalone LAN configuration/credentials.
     command
         .env("SUNDAY_CORE_HOST", "127.0.0.1")
+        .env("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN", native_remote_host::local_host_token().unwrap_or_default())
+        .env("SUNDAY_NATIVE_MEDIA_TRUST_DIR", p2p_host::data_dir())
         // Same compatibility window as SUNDAY_CORE_PORT.
         .env("LAMCORE_HOST", "127.0.0.1")
         .env_remove("LAMTOOLS_CORE_ALLOW_LAN")
         .env_remove("LAMTOOLS_CORE_API_TOKEN");
 }
 
+/// Backend stderr lands in `.lam/backend.stderr.log`.
+///
+/// Covers the two traces the logging module never sees: an uncaught exception
+/// printed by Python before exit, and interpreter-level failures. Rotated at
+/// 8 MB so a crash loop cannot fill the disk; a read-only `.lam` must not stop
+/// startup, so failure falls back to `null`.
+const BACKEND_STDERR_LAUNCH_MARKER: &str = "[sunday] backend stderr launch";
+
+fn backend_stderr_stdio(home: &Path) -> Stdio {
+    let path = home.join("backend.stderr.log");
+    if fs::create_dir_all(home).is_err() {
+        return Stdio::null();
+    }
+    if fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) > 8 * 1024 * 1024 {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs())
+            .unwrap_or(0);
+        let backup = home.join(format!("backend.stderr.log.{stamp}"));
+        if let Err(error) = fs::rename(&path, &backup) {
+            // A Windows handle held by the previous backend (or a scanner) can
+            // block the rename. Record it — the tail is about to be lost — and
+            // truncate so a crash loop still cannot fill the disk.
+            append_shell_log(&format!("backend stderr log rotate failed: {error}"));
+            let _ = OpenOptions::new().write(true).truncate(true).open(&path);
+        } else {
+            prune_stderr_backups(home, 3);
+        }
+    }
+    match OpenOptions::new().create(true).append(true).open(&path) {
+        Ok(mut file) => {
+            use std::io::Write;
+            // (成功打开的同一份日志区分每次启动，别把旧堆栈归到本次退出)。
+            let _ = writeln!(file, "\n{BACKEND_STDERR_LAUNCH_MARKER}");
+            Stdio::from(file)
+        },
+        Err(error) => {
+            eprintln!("[sunday] backend stderr log unavailable: {error}");
+            Stdio::null()
+        }
+    }
+}
+
+fn prune_stderr_backups(home: &Path, keep: usize) {
+    let Ok(entries) = fs::read_dir(home) else {
+        return;
+    };
+    let mut backups: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .map(|name| name.starts_with("backend.stderr.log."))
+                .unwrap_or(false)
+        })
+        .collect();
+    backups.sort();
+    let excess = backups.len().saturating_sub(keep);
+    for path in backups.into_iter().take(excess) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn read_file_tail(path: &Path, max_bytes: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = fs::File::open(path)?;
+    let length = file.metadata()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(max_bytes)))?;
+    let mut buffer = Vec::new();
+    file.read_to_end(&mut buffer)?;
+    Ok(buffer)
+}
+
+/// Append the tail of that file to the shell log when a restart fails.
+fn append_backend_stderr_tail(max_lines: usize) {
+    let Some(home) = lam_home_dir() else {
+        return;
+    };
+    let Ok(bytes) = read_file_tail(&home.join("backend.stderr.log"), 8 * 1024) else {
+        return;
+    };
+    let tail_text = String::from_utf8_lossy(&bytes);
+    let tail_text = tail_text.rsplit(BACKEND_STDERR_LAUNCH_MARKER).next().unwrap_or_default();
+    let mut lines: Vec<&str> = tail_text.lines().filter(|line| !line.trim().is_empty()).collect();
+    let keep = lines.len().saturating_sub(max_lines);
+    for line in lines.drain(keep..) {
+        append_shell_log(&format!("backend stderr: {}", line.trim_end()));
+    }
+}
+
 fn dev_backend_command(port: u16) -> Result<Command, Box<dyn std::error::Error>> {
-    // Resolve core/ from core/desktop/src-tauri.
-    let core_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent() // desktop/
-        .and_then(|p| p.parent()) // core/
-        .ok_or("cannot locate core/ directory")?
-        .to_path_buf();
+    // A local integration DEV kit carries its own Core; regular dev builds keep the original checkout path.
+    let shipped_core = std::env::current_exe().ok().and_then(|path| path.parent().map(|dir| dir.join("core")))
+        .filter(|dir| dir.join("src/lamtools_core/file_library/http.py").is_file());
+    let core_dir = match shipped_core {
+        Some(path) => path,
+        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().and_then(|p| p.parent())
+            .ok_or("cannot locate core/ directory")?.to_path_buf(),
+    };
 
     // Resolve the requested interpreter once, then make Python itself the
     // tracked child. Tracking py.exe leaks its spawned python.exe whenever a
     // dev rebuild terminates the shell before normal shutdown runs.
     let mut cmd = Command::new(dev_python_executable()?);
+    // (开发后端默认开放远控诊断，可显式关闭)。
+    if std::env::var_os("SUNDAY_REMOTE_MEDIA_DIAGNOSTICS").is_none() {
+        cmd.env("SUNDAY_REMOTE_MEDIA_DIAGNOSTICS", "1");
+    }
     cmd.arg("-m")
         .arg("lamtools_core.cli")
         .arg("serve")
@@ -1580,7 +1734,10 @@ fn prod_backend_command(
         .current_dir(&backend_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        // The shell drops the backend's stdout/stderr; an uncaught Python
+        // traceback then disappears (2026-11-27 exit code 1073807364 had no
+        // stack anywhere). Keep stderr on disk next to backend.log.
+        .stderr(backend_stderr_stdio(&paths.lam_home));
 
     configure_internal_backend_access(&mut cmd);
     hide_console(&mut cmd);
@@ -1645,29 +1802,19 @@ fn find_backend_exe(app: &tauri::AppHandle) -> Result<PathBuf, Box<dyn std::erro
         .parent()
         .ok_or("cannot locate app directory")?
         .join("LamCore");
-    // 4) Project dist directory (dev convenience)
-    let project_dist = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent() // src-tauri/ -> desktop/
-        .and_then(|p| p.parent()) // desktop/ -> core/
-        .and_then(|p| p.parent()) // core/ -> repo root
-        .ok_or("cannot locate project root")?
-        .join("dist")
-        .join("SundayCore");
-    let legacy_project_dist = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(|p| p.parent())
-        .and_then(|p| p.parent())
-        .ok_or("cannot locate project root")?
-        .join("dist")
-        .join("LamCore");
+    let directories = vec![resource, adjacent, legacy_adjacent];
+    // A packaged app must never fall back to the builder's private checkout.
+    #[cfg(debug_assertions)]
+    let directories = {
+        let mut dev_dirs = directories;
+        if let Some(root) = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3) {
+            dev_dirs.push(root.join("dist").join("SundayCore"));
+            dev_dirs.push(root.join("dist").join("LamCore"));
+        }
+        dev_dirs
+    };
 
-    for directory in [
-        &resource,
-        &adjacent,
-        &legacy_adjacent,
-        &project_dist,
-        &legacy_project_dist,
-    ] {
+    for directory in &directories {
         for executable_name in executable_names {
             let candidate = directory.join(executable_name);
             if candidate.exists() {
@@ -1677,13 +1824,9 @@ fn find_backend_exe(app: &tauri::AppHandle) -> Result<PathBuf, Box<dyn std::erro
     }
 
     Err(format!(
-        "Sunday backend executable ({}) not found at any of:\n  {}\n  {}\n  {}\n  {}\n  {}",
+        "Sunday backend executable ({}) not found at any of:\n  {}",
         executable_names.join(" or "),
-        resource.display(),
-        adjacent.display(),
-        legacy_adjacent.display(),
-        project_dist.display(),
-        legacy_project_dist.display(),
+        directories.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>().join("\n  "),
     )
     .into())
 }
@@ -1761,11 +1904,12 @@ fn stop_backend(state: &BackendState) {
             }
             let backend_pid = child.id();
             let _ = child.kill();
-            let _ = child.wait();
+            let code = child.wait().as_ref().map(exit_code_label)
+                .unwrap_or_else(|_| "unknown".to_string());
             // user:“查清 constant 安装版为什么退出 + 修掉事件风暴”+(正常关闭同样
             // 留一条 exit reason=，才能和上面的 crash 记录对照判断。)
             append_shell_log(&format!(
-                "backend exit reason=shutdown code=0 pid={backend_pid} at={}",
+                "backend exit reason=shutdown code={code} pid={backend_pid} at={}",
                 iso_stamp()
             ));
         }
@@ -1804,11 +1948,11 @@ fn configure_backend_process(_cmd: &mut Command) -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
-fn create_backend_job(process_id: u32) -> Result<usize, Box<dyn std::error::Error>> {
+fn create_process_job(process_id: u32, allow_breakaway: bool) -> io::Result<OwnedHandle> {
     unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if job.is_null() {
-            return Err(std::io::Error::last_os_error().into());
+            return Err(io::Error::last_os_error());
         }
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
         // Kill-on-close keeps every tool process the backend started from
@@ -1816,8 +1960,10 @@ fn create_backend_job(process_id: u32) -> Result<usize, Box<dyn std::error::Erro
         // must outlive it — the update installer, started before this app exits
         // to let it replace files — leave the job on purpose. Tools stay in the
         // job: they never ask to break away.
-        info.BasicLimitInformation.LimitFlags =
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if allow_breakaway {
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        }
         if SetInformationJobObject(
             job,
             JobObjectExtendedLimitInformation,
@@ -1827,31 +1973,29 @@ fn create_backend_job(process_id: u32) -> Result<usize, Box<dyn std::error::Erro
         {
             let error = std::io::Error::last_os_error();
             CloseHandle(job);
-            return Err(error.into());
+            return Err(error);
         }
         let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, process_id);
         if process.is_null() {
             let error = std::io::Error::last_os_error();
             CloseHandle(job);
-            return Err(error.into());
+            return Err(error);
         }
         let assigned = AssignProcessToJobObject(job, process);
         CloseHandle(process);
         if assigned == 0 {
             let error = std::io::Error::last_os_error();
             CloseHandle(job);
-            return Err(error.into());
+            return Err(error);
         }
-        Ok(job as usize)
+        Ok(OwnedHandle::from_raw_handle(job))
     }
 }
 
 #[cfg(windows)]
 fn close_backend_job(state: &BackendState) {
     if let Ok(mut guard) = state.backend_job.lock() {
-        if let Some(job) = guard.take() {
-            unsafe { CloseHandle(job as HANDLE) };
-        }
+        drop(guard.take());
     }
 }
 
@@ -1869,53 +2013,52 @@ fn spawn_backend_watcher(app_handle: tauri::AppHandle) {
                 Ok(guard) => guard,
                 Err(_) => return,
             };
-            if guard.is_none() {
+            let Some(child) = guard.as_mut() else {
                 // Normal shutdown: stop_backend already took the child.
                 return;
-            }
-            // user:“查清 constant 安装版为什么退出 + 修掉事件风暴”+(异常退出原来只打
-            // 一行 eprintln、退出码被 _status 丢掉，事后完全无法判定是崩溃还是被外部
-            // 结束；这里把 reason 和 code 一起落盘。)
-            let (exited, code) = match guard.as_mut().map(|child| child.try_wait()) {
-                Some(Ok(Some(status))) => (true, exit_code_label(&status)),
-                Some(Ok(None)) => (false, String::new()),
-                _ => (true, "unknown".to_string()), // try_wait error — treat as gone
             };
-            if exited {
-                *guard = None;
-                drop(guard);
-                close_backend_job(state.inner());
-                append_shell_log(&format!("backend exit reason=crash code={code} at={}", iso_stamp()));
-                if state.quitting.load(Ordering::SeqCst) {
-                    return;
-                }
-                // user:“全部处理并继续寻找”+(Core 崩溃后有限恢复，优先重用原来的本机地址)。
-                if last_recovery.is_some_and(|started| started.elapsed() < Duration::from_secs(60)) {
+            let pid = child.id();
+            let diagnosis = match child.try_wait() {
+                Ok(Some(status)) => backend_exit_diagnosis(pid, &status),
+                Ok(None) => continue,
+                Err(error) => format!("backend exit reason=wait_failed pid={pid} error={error}"),
+            };
+            *guard = None;
+            drop(guard);
+            close_backend_job(state.inner());
+            append_shell_log(&format!("{diagnosis} at={}", iso_stamp()));
+            // Capture the exited instance's stderr before a restart can rotate it.
+            append_backend_stderr_tail(20);
+            if state.quitting.load(Ordering::SeqCst) {
+                return;
+            }
+            // (Core 崩溃后有限恢复，优先重用原来的本机地址)。
+            if last_recovery.is_some_and(|started| started.elapsed() < Duration::from_secs(60)) {
+                let _ = app_handle.emit("backend-crashed", ());
+                return;
+            }
+            last_recovery = Some(Instant::now());
+            let previous = state.api_base.lock().ok().and_then(|value| value.clone());
+            let preferred = previous.as_deref()
+                .and_then(|base| url::Url::parse(base).ok())
+                .and_then(|url| url.port());
+            let api_base = match start_backend_with_preferred_port(&app_handle, state.inner(), preferred) {
+                Ok(api_base) if !state.quitting.load(Ordering::SeqCst) => api_base,
+                Ok(_) => return,
+                Err(error) => {
+                    append_shell_log(&format!("backend restart failed: {error}"));
+                    append_backend_stderr_tail(20);
                     let _ = app_handle.emit("backend-crashed", ());
                     return;
                 }
-                last_recovery = Some(Instant::now());
-                let previous = state.api_base.lock().ok().and_then(|value| value.clone());
-                let preferred = previous.as_deref()
-                    .and_then(|base| url::Url::parse(base).ok())
-                    .and_then(|url| url.port());
-                let api_base = match start_backend_with_preferred_port(&app_handle, state.inner(), preferred) {
-                    Ok(api_base) if !state.quitting.load(Ordering::SeqCst) => api_base,
-                    Ok(_) => return,
-                    Err(error) => {
-                        append_shell_log(&format!("backend restart failed: {error}"));
-                        let _ = app_handle.emit("backend-crashed", ());
-                        return;
-                    }
-                };
-                if let Ok(mut slot) = state.api_base.lock() {
-                    *slot = Some(api_base.clone());
-                }
-                if previous.as_deref() != Some(api_base.as_str()) {
-                    let _ = app_handle.emit("backend-address-changed", ());
-                }
-                p2p_host::core_ready(app_handle.state::<p2p_host::P2pHostState>().inner(), &api_base);
+            };
+            if let Ok(mut slot) = state.api_base.lock() {
+                *slot = Some(api_base.clone());
             }
+            if previous.as_deref() != Some(api_base.as_str()) {
+                let _ = app_handle.emit("backend-address-changed", ());
+            }
+            p2p_host::core_ready(app_handle.state::<p2p_host::P2pHostState>().inner(), &api_base);
         }
     });
 }
@@ -1924,6 +2067,20 @@ fn spawn_backend_watcher(app_handle: tauri::AppHandle) {
 mod desktop_shell_tests {
     use super::{backend_executable_names, prod_backend_storage_paths, ProdBackendStoragePaths};
     use std::path::Path;
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn backend_exit_reports_debug_termination_code() {
+        use std::os::windows::process::ExitStatusExt;
+        use std::process::ExitStatus;
+
+        let status = ExitStatus::from_raw(0x4001_0004);
+        let diagnosis = super::backend_exit_diagnosis(87, &status);
+        assert!(diagnosis.contains("pid=87"));
+        assert!(diagnosis.contains("0x40010004"));
+        assert!(diagnosis.contains("DBG_TERMINATE_PROCESS"));
+        assert!(diagnosis.contains("terminator=unknown"));
+    }
 
     #[test]
     fn internal_backend_overrides_inherited_lan_configuration() {

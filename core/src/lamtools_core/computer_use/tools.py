@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import threading
 import os
 import time
 from pathlib import Path
@@ -116,10 +117,8 @@ def _prefer_background(hwnd: int, *, action: str = "key") -> bool:
     return info.class_name not in table
 
 
-def _active_session(action: str, *, mutating: bool = True) -> session.Session:
-    """取当前任务；读和写都过守卫，状态不对时拿到的是一句说明而不是异常栈。"""
-    del mutating  # 守卫已经不含接管检查，读和写走同一条路径。
-    current = session.current()
+def _active_session(action: str, current: session.Session | None) -> session.Session:
+    """Guard exactly the task owned by this tool invocation."""
     if current is None:
         raise session.GuardError(
             "还没有开始桌面任务。先调用 computer_use action=start 并说明目标，再做动作。"
@@ -179,7 +178,7 @@ def _ensure_landing_not_self(x: int, y: int) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _grab(args: dict[str, Any]) -> tuple[capture.Frame, str]:
+def _grab(args: dict[str, Any], active: session.Session | None = None) -> tuple[capture.Frame, str]:
     target = str(_arg(args, "target", "screen")).lower()
     max_width = _int_arg(args, "max_width", capture.MAX_MODEL_WIDTH) or capture.MAX_MODEL_WIDTH
 
@@ -222,8 +221,8 @@ def _grab(args: dict[str, Any]) -> tuple[capture.Frame, str]:
     annotate = str(_arg(args, "annotate", "none")).lower()
     if annotate == "grid":
         image = capture.annotate_grid(image)
-    elif annotate == "target" and session.current() and session.current().last_action_point:
-        ax, ay = session.current().last_action_point  # type: ignore[union-attr]
+    elif annotate == "target" and active is not None and active.last_action_point:
+        ax, ay = active.last_action_point
         image = capture.annotate_target(image, ax - x, ay - y)
 
     png, image_w, image_h = capture.encode_png(image, max_width=max_width)
@@ -252,13 +251,13 @@ def _save_frame(frame: capture.Frame, work_root: Path, label: str) -> str:
 
 
 def _frame_result(call: ToolCall, frame: capture.Frame, label: str, work_root: Path,
-                  *, note: str = "", extra: dict[str, Any] | None = None) -> ToolResult:
+                  *, note: str = "", extra: dict[str, Any] | None = None,
+                  active: session.Session | None = None) -> ToolResult:
     rel = _save_frame(frame, work_root, label)
     preview = capture.preview_data_url(frame.png)
     model_url = capture.to_data_url(frame.png)
-    active = session.current()
     if active is not None:
-        active.last_frame = frame
+        active.note_frame(frame)
     meta = {
         "path": rel,
         "label": label,
@@ -427,7 +426,7 @@ def _format_nodes(nodes: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def _snapshot(args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+def _snapshot(args: dict[str, Any], active: session.Session | None = None) -> tuple[str, dict[str, Any]]:
     foreground = win32.foreground_window()
     windows = win32.list_windows(exclude_pids={os.getpid(), os.getppid()})
     hwnd = _int_arg(args, "window_id")
@@ -438,9 +437,8 @@ def _snapshot(args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
 
     info = _ensure_target(hwnd)
     # 记住这次快照看的是哪个窗口，后面的动作先把它拉回前台再执行。
-    active = session.current()
     if active is not None:
-        active.target_window = hwnd
+        active.note_target(hwnd)
     max_nodes = _int_arg(args, "max_nodes", 260) or 260
     include_tree = bool(_arg(args, "include_tree", True))
 
@@ -657,6 +655,7 @@ async def handle(call: ToolCall, *, work_root: str | Path) -> ToolResult:
             error="缺少 action。常用流程：start → snapshot → click/type → screenshot → stop。",
         )
 
+    active = session.current()
     try:
         if action == "start":
             goal = str(args.get("goal") or "").strip()
@@ -687,7 +686,9 @@ async def handle(call: ToolCall, *, work_root: str | Path) -> ToolResult:
             if active is None:
                 return _result(call, content="[computer_use] 当前没有桌面任务")
             active.stop(str(_arg(args, "reason", "模型结束任务")), by_user=False)
-            return _result(call, content="[computer_use] 任务已结束", metadata=active.status())
+            snapshot = active.status()
+            label = "正在停止，等待已经开始的输入结束" if snapshot["state"] == "stopping" else "任务已结束"
+            return _result(call, content=f"[computer_use] {label}", metadata=snapshot)
 
         if action == "pause":
             active = session.current()
@@ -704,15 +705,13 @@ async def handle(call: ToolCall, *, work_root: str | Path) -> ToolResult:
             return _result(call, content="[computer_use] 任务已恢复", metadata=active.status())
 
         if action == "screenshot":
-            active = _active_session(action, mutating=False)
-            frame, label = await asyncio.to_thread(_grab, args)
-            return await asyncio.to_thread(_frame_result, call, frame, label, root)
+            active = _active_session(action, active)
+            frame, label = await asyncio.to_thread(_grab, args, active)
+            return await asyncio.to_thread(_frame_result, call, frame, label, root, active=active)
 
         if action == "ocr":
-            # user:“把「截图/选中区域 → 提取文字」做通，结果可复制、可直接送进会话”+
-            # (截图管线与 screenshot 完全一致，再按 area 裁一块交给 Windows 自带的识别引擎)。
-            _active_session(action, mutating=False)
-            frame, label = await asyncio.to_thread(_grab, args)
+            active = _active_session(action, active)
+            frame, label = await asyncio.to_thread(_grab, args, active)
             clipped = await asyncio.to_thread(capture.crop_frame, frame, _arg(args, "area"))
             language = str(_arg(args, "language", "") or "").strip()
             payload = await asyncio.to_thread(_run_ocr, clipped, language)
@@ -721,44 +720,25 @@ async def handle(call: ToolCall, *, work_root: str | Path) -> ToolResult:
             )
 
         if action == "snapshot":
-            _active_session(action, mutating=False)
-            content, meta = await asyncio.to_thread(_snapshot, args)
+            active = _active_session(action, active)
+            content, meta = await asyncio.to_thread(_snapshot, args, active)
             return _result(call, content=content, metadata=meta)
 
-        if action == "click":
-            active = _active_session(action)
-            detail = await asyncio.to_thread(_click, args, active)
-            active.record("click", detail, ok=True)
-            return _result(call, content=f"[computer_use] {detail}", metadata=active.status())
-
-        if action == "type":
-            active = _active_session(action)
-            detail = await asyncio.to_thread(_type, args, active)
-            active.record("type", detail, ok=True)
-            return _result(call, content=f"[computer_use] {detail}", metadata=active.status())
-
-        if action == "key":
-            active = _active_session(action)
-            detail = await asyncio.to_thread(_key, args, active)
-            active.record("key", detail, ok=True)
-            return _result(call, content=f"[computer_use] {detail}", metadata=active.status())
-
-        if action == "scroll":
-            active = _active_session(action)
-            detail = await asyncio.to_thread(_scroll, args, active)
-            active.record("scroll", detail, ok=True)
-            return _result(call, content=f"[computer_use] {detail}", metadata=active.status())
-
-        if action == "drag":
-            active = _active_session(action)
-            detail = await asyncio.to_thread(_drag, args, active)
-            active.record("drag", detail, ok=True)
-            return _result(call, content=f"[computer_use] {detail}", metadata=active.status())
-
-        if action == "focus":
-            active = _active_session(action)
-            detail = await asyncio.to_thread(_focus, args, active)
-            active.record("focus", detail, ok=True)
+        handlers = {
+            "click": _click, "type": _type, "key": _key,
+            "scroll": _scroll, "drag": _drag, "focus": _focus,
+        }
+        handler = handlers.get(action)
+        if handler is not None:
+            active = _active_session(action, active)
+            cancelled = threading.Event()
+            try:
+                detail = await asyncio.to_thread(
+                    active.run_input, action, lambda: handler(args, active), cancelled=cancelled.is_set,
+                )
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
             return _result(call, content=f"[computer_use] {detail}", metadata=active.status())
 
         return _result(
@@ -770,30 +750,25 @@ async def handle(call: ToolCall, *, work_root: str | Path) -> ToolResult:
     except session.StoppedByUser as exc:
         # user:“结束并非结束回合，而是返回一个用户结束了你的computer use”+
         # (当成正常结果返回：模型看到这句话就知道是人叫停的，可以接着聊天或问下一步。)
-        active = session.current()
         metadata = active.status() if active is not None else {}
         metadata["stopped_by_user"] = True
         # user:“仅『用户结束了这次电脑操作』即可”+(回给模型的话就这一句，不再附加说明。)
         return _result(call, content="用户结束了这次电脑操作", metadata=metadata)
     except session.GuardError as exc:
-        active = session.current()
         if active is not None:
             active.record(action, str(exc), ok=False, error=str(exc))
         return _result(call, status="blocked", error=str(exc))
     except OcrUnavailable as exc:
         # user:“语言包缺失时返回明确错误码（不要静默空字符串）”+
         # (缺语言包/桌面端没在跑都算失败，把码和可操作的那句话一起给模型)。
-        active = session.current()
         if active is not None:
             active.record(action, exc.message, ok=False, error=exc.message)
         return _result(call, status="failed", error=exc.message, metadata={"error_code": exc.code})
     except (ValueError, win32.Win32Error, UiaError) as exc:
-        active = session.current()
         if active is not None:
             active.record(action, str(exc), ok=False, error=str(exc))
         return _result(call, status="failed", error=str(exc))
     except Exception as exc:  # noqa: BLE001 - 工具不能把异常抛给回合
-        active = session.current()
         if active is not None:
             active.record(action, str(exc), ok=False, error=str(exc))
         return _result(call, status="failed", error=f"computer_use 执行失败: {exc}")

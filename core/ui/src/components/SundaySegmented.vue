@@ -4,7 +4,8 @@
     class="sunday-segmented"
     role="radiogroup"
     :aria-label="label"
-    @keydown="onRadioGroupKeydown"
+    :aria-disabled="disabled || undefined"
+    @keydown="!disabled && onRadioGroupKeydown($event)"
   >
     <span v-show="hasSelection" ref="indicatorEl" class="sunday-segmented__indicator" aria-hidden="true" />
     <button
@@ -13,6 +14,7 @@
       class="sunday-segmented__item"
       type="button"
       role="radio"
+      :disabled="disabled"
       :aria-checked="option.value === modelValue"
       :tabindex="option.value === entryValue ? 0 : -1"
       @click="select(option.value)"
@@ -33,6 +35,7 @@ const props = defineProps<{
   modelValue: string
   options: Array<{ value: string; label: string }>
   label: string
+  disabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -82,6 +85,7 @@ function focusValue(value: string): void {
 }
 
 function select(value: string): void {
+  if (props.disabled) return
   if (value !== props.modelValue) emit('update:modelValue', value)
   void nextTick(() => {
     layout()

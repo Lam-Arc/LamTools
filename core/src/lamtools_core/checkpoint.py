@@ -2585,6 +2585,7 @@ def _conversation_runtime_payload(
     for key in (
         "turn_id",
         "original_user_message",
+        "original_user_turn_id",
         "pending_approval",
         "pending_waiting_request",
         "kernel_steps",

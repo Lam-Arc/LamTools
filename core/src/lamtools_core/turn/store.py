@@ -761,10 +761,9 @@ class TurnStore:
         finished; the caller then waits for that owner's result instead of
         running the continuation twice.
         """
-        now = now_ms()
-        lease_until = now + max(1_000, int(lease_ms))
-
         async def write(db: Any) -> dict[str, Any] | None:
+            now = now_ms()
+            lease_until = now + max(1_000, int(lease_ms))
             result = await db.execute(
                 update(CoreTurnJob)
                 .where(
@@ -786,35 +785,22 @@ class TurnStore:
 
         return await self._write(write)
 
-    async def requeue_running_jobs(self) -> int:
-        """Release leases left by a previous process.
-
-        Called once at startup: no worker from the old process can still own a
-        running row, so waiting for its lease to expire would only delay the
-        continuation.
-        """
-        async def write(db: Any) -> int:
-            result = await db.execute(
-                update(CoreTurnJob)
-                .where(CoreTurnJob.status == "running")
-                .values(
-                    status="pending",
-                    available_at_ms=now_ms(),
-                    last_error="requeued after process restart",
-                    updated_at=_now_datetime(),
-                )
-            )
-            return int(result.rowcount or 0)
-
-        return await self._write(write)
+    async def list_unfinished_jobs(self) -> list[dict[str, Any]]:
+        """Return a startup snapshot without revoking any live worker's lease."""
+        async with self._read() as db:
+            rows = (await db.execute(
+                select(CoreTurnJob)
+                .where(CoreTurnJob.status.in_(("pending", "running")))
+                .order_by(CoreTurnJob.available_at_ms, CoreTurnJob.created_at_ms)
+            )).scalars().all()
+        return [_job_dict(row) for row in rows]
 
     async def claim_next_job(
         self, thread_id: str, *, lease_ms: int = 60_000
     ) -> dict[str, Any] | None:
-        now = now_ms()
-        lease_until = now + max(1_000, int(lease_ms))
-
         async def write(db: Any) -> dict[str, Any] | None:
+            now = now_ms()
+            lease_until = now + max(1_000, int(lease_ms))
             row = (
                 await db.execute(
                     select(CoreTurnJob)
@@ -829,18 +815,43 @@ class TurnStore:
             ).scalars().first()
             if row is None:
                 return None
-            if row.status == "running" and int(row.available_at_ms or 0) > now:
-                # The current owner's lease is still valid.
+            result = await db.execute(
+                update(CoreTurnJob)
+                .where(
+                    CoreTurnJob.job_id == row.job_id,
+                    CoreTurnJob.status == row.status,
+                    CoreTurnJob.attempts == row.attempts,
+                    CoreTurnJob.available_at_ms <= now,
+                )
+                .values(
+                    status="running",
+                    attempts=CoreTurnJob.attempts + 1,
+                    available_at_ms=lease_until,
+                    updated_at=_now_datetime(),
+                )
+                .execution_options(synchronize_session=False)
+            )
+            if result.rowcount != 1:
                 return None
-            row.status = "running"
-            row.attempts = int(row.attempts or 0) + 1
-            # A running row keeps its lease in available_at_ms. If the process
-            # dies between claim and finish, the next worker reclaims it once
-            # the lease expires instead of leaving the continuation stranded.
-            row.available_at_ms = lease_until
-            row.updated_at = _now_datetime()
-            await db.flush()
+            await db.refresh(row)
             return _job_dict(row)
+
+        return await self._write(write)
+
+    async def renew_job(self, job_id: str, *, attempt: int, lease_ms: int = 60_000) -> bool:
+        async def write(db: Any) -> bool:
+            now = now_ms()
+            result = await db.execute(
+                update(CoreTurnJob)
+                .where(
+                    CoreTurnJob.job_id == job_id,
+                    CoreTurnJob.status == "running",
+                    CoreTurnJob.attempts == attempt,
+                    CoreTurnJob.available_at_ms > now,
+                )
+                .values(available_at_ms=now + max(1_000, int(lease_ms)), updated_at=_now_datetime())
+            )
+            return result.rowcount == 1
 
         return await self._write(write)
 
@@ -849,6 +860,7 @@ class TurnStore:
         job_id: str,
         *,
         status: str,
+        attempt: int,
         error: str = "",
         retry_after_ms: int = 0,
     ) -> bool:
@@ -862,7 +874,14 @@ class TurnStore:
 
         async def write(db: Any) -> bool:
             result = await db.execute(
-                update(CoreTurnJob).where(CoreTurnJob.job_id == job_id).values(**values)
+                update(CoreTurnJob)
+                .where(
+                    CoreTurnJob.job_id == job_id,
+                    CoreTurnJob.status == "running",
+                    CoreTurnJob.attempts == attempt,
+                    CoreTurnJob.available_at_ms > now_ms(),
+                )
+                .values(**values)
             )
             return result.rowcount == 1
 

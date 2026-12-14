@@ -28,6 +28,7 @@ const props = defineProps<{
   rect: Rect
   contentRect: Rect
   tabs: SplitTab[]
+  browserWorkspace?: boolean
   activeId: string | null
   compact?: boolean
   tabbar: 'full' | 'compact' | 'hidden'
@@ -112,6 +113,7 @@ const tabsStyle = computed(() => {
       width: '100%',
       height: `${horizontalTabHeight.value}px`,
       '--ws2-tab-gap-to-window-edge': props.windowTopGap === undefined ? undefined : `${props.windowTopGap}px`,
+      '--ws2-tab-left-from-window': `${(props.origin?.x ?? 0) + props.rect.x}px`,
     }
   }
   return {
@@ -135,7 +137,8 @@ const isAgentMain = computed(() => {
   const active = props.tabs.find(tab => tab.id === props.activeId)
   return !active || active.kind === 'agent'
 })
-const allowAdd = computed(() => props.axis === 'horizontal' && visibleTabs.value.some(tab => tab.kind === 'browser'))
+// (Browser 只有应用页时也能直接新建网页标签)。
+const allowAdd = computed(() => props.axis === 'horizontal' && (props.browserWorkspace || visibleTabs.value.some(tab => tab.kind === 'browser')))
 </script>
 
 <template>

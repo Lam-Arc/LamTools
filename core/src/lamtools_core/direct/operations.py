@@ -106,14 +106,21 @@ def build_direct_operation_catalog(
 
     async def direct_cancel(request: OperationRequest) -> OperationResult:
         call_id = str(request.payload.get("call_id") or request.payload.get("id") or "").strip()
-        cancelled = service.cancel(call_id)
+        try:
+            cancelled = service.cancel(call_id)
+        except OSError:
+            return _error(request, "暂时无法保存取消状态，请重试")
         if not cancelled:
             return _error(request, "这次调用已经结束或不存在")
         return OperationResult(name=request.name, payload={"cancelled": True, "call_id": call_id})
 
     async def direct_delete(request: OperationRequest) -> OperationResult:
         call_id = str(request.payload.get("call_id") or request.payload.get("id") or "").strip()
-        if not service.delete(call_id):
+        try:
+            deleted = service.delete(call_id)
+        except OSError:
+            return _error(request, "暂时无法删除调用记录，请重试")
+        if not deleted:
             return _error(request, f"调用记录不存在：{call_id}")
         return OperationResult(name=request.name, payload={"deleted": True, "call_id": call_id})
 

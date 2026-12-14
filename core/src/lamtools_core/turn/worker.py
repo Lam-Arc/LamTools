@@ -12,6 +12,7 @@ import asyncio
 import logging
 from typing import Any, Awaitable, Callable
 
+from .model import now_ms
 from .store import TurnStore
 
 _logger = logging.getLogger(__name__)
@@ -76,46 +77,69 @@ class TurnWorker:
         await self._execute_claimed(job, propagate=True)
         return True
 
+    async def run_startup_job(self, job: dict[str, Any]) -> bool:
+        # An overlapping host may still own this job. Respect the observed
+        # lease and atomically try to claim once when it would have expired.
+        allowed = int(job.get("available_at_ms") or 0)
+        while allowed > now_ms():
+            await asyncio.sleep(min(60, (allowed - now_ms()) / 1000))
+        return await self.run_job(str(job["job_id"]))
+
     async def _execute_claimed(
         self, job: dict[str, Any], *, propagate: bool
     ) -> None:
+        job_id = str(job["job_id"])
+        attempt = int(job["attempts"])
+        worker = asyncio.current_task()
+        if worker is None:
+            raise RuntimeError("continuation must have an owning asyncio task")
+
+        handling = True
+
+        async def maintain_lease() -> None:
+            while True:
+                await asyncio.sleep(15)
+                try:
+                    if await self.store.renew_job(job_id, attempt=attempt):
+                        continue
+                except Exception:
+                    _logger.exception("[turn-worker] lease renewal failed job_id=%s", job_id)
+                if handling:
+                    job["_lease_lost"] = True
+                    worker.cancel("continuation lease expired or superseded")
+                return
+
+        heartbeat = asyncio.create_task(maintain_lease(), name=f"turn-lease:{job_id}")
         try:
-            await self.handler(job)
+            try:
+                await self.handler(job)
+            finally:
+                handling = False
+                heartbeat.cancel()
         except asyncio.CancelledError:
-            # A pause/terminate may already have settled this job as
-            # cancelled. Do not revive it as pending; only requeue a job that
-            # is still owned by a live run.
-            current = await self.store.get_job(job["job_id"])
-            if current is not None and str(current.get("status") or "") == "running":
+            if not job.get("_lease_lost"):
                 await self.store.finish_job(
-                    job["job_id"],
-                    status="pending",
-                    error="worker cancelled",
+                    job_id, status="pending", attempt=attempt, error="worker cancelled",
                     retry_after_ms=self.retry_delay_ms,
                 )
             raise
-        except BaseException as exc:
+        except Exception as exc:
             _logger.exception(
                 "[turn-worker] job failed thread_id=%s job_id=%s kind=%s",
-                job.get("thread_id"),
-                job.get("job_id"),
-                job.get("kind"),
+                job.get("thread_id"), job_id, job.get("kind"),
             )
-            if int(job.get("attempts") or 0) < self.max_attempts:
-                await self.store.finish_job(
-                    job["job_id"],
-                    status="pending",
-                    error=str(exc),
-                    retry_after_ms=self.retry_delay_ms,
-                )
-            else:
-                await self.store.finish_job(
-                    job["job_id"], status="failed", error=str(exc)
-                )
+            retry = attempt < self.max_attempts
+            await self.store.finish_job(
+                job_id, status="pending" if retry else "failed", attempt=attempt,
+                error=str(exc), retry_after_ms=self.retry_delay_ms,
+            )
             if propagate:
                 raise
-            return
-        await self.store.finish_job(job["job_id"], status="completed")
+        else:
+            await self.store.finish_job(job_id, status="completed", attempt=attempt)
+        finally:
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
 
     async def run_thread(self, thread_id: str) -> int:
         """Drain this thread's durable jobs, honouring retry delays.

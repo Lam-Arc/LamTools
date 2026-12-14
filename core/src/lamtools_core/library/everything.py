@@ -5,18 +5,21 @@ user:“自动检测本机 Everything 可用状态；对已安装且运行的兼
 的搜索意图翻译成 Everything 查询，再把结果读回来。索引、变更追踪、磁盘
 扫描都归 Everything，Sunday 不建第二套索引)。
 
-接入方式是 voidtools 官方命令行 ES。它通过 Everything 自己的 IPC 查询，
-不需要开 HTTP 服务、不装额外服务、不碰用户配置；ES 不在时明确报告原因。
+接入方式是 voidtools 官方命令行 ES，通过 Everything 自己的 IPC 查询。
+Windows 安装包随附官方离线安装程序，用户可从资料库启用 NTFS 索引服务。
 """
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 import csv
+import hashlib
 import io
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -28,9 +31,12 @@ from typing import Any, Iterable
 import urllib.request
 import zipfile
 
+from .identity import normalize_path
+
 _CREATE_NO_WINDOW = 0x08000000
-# voidtools 官方发布的 ES 命令行包；只在用户点「下载查询工具」时使用。
+# voidtools 官方发布的 ES 命令行包；只供显式安装接口使用，不参与自动搜索。
 ES_DOWNLOAD_URL = "https://www.voidtools.com/ES-1.1.0.26.zip"
+_BUNDLED_SETUP_SHA256 = "c42efad041d4c0bb4d4ac97ae7cbe89f153ec1fe078772392e749c7f5d5282d3"
 ES_MIN_BYTES = 20_000
 ES_MAX_BYTES = 10 * 1024 * 1024
 
@@ -188,8 +194,9 @@ def compile_query(spec: SearchSpec) -> str:
     normalized = spec.normalized()
     tokens: list[str] = []
     query = normalized.query
-    if query.lower().startswith("regex:"):
-        query = query[len("regex:"):].strip()
+    # (正则只作用于查询词，大小和扩展名仍作为独立条件)。
+    if query and normalized.regex and not query.lower().startswith("regex:"):
+        query = f'regex:"{query}"' if any(character.isspace() for character in query) else f"regex:{query}"
     if query:
         tokens.append(query)
     if not normalized.folders_only:
@@ -213,7 +220,7 @@ def compile_query(spec: SearchSpec) -> str:
     if normalized.created_within_days:
         cutoff = today - timedelta(days=normalized.created_within_days)
         tokens.append(f"dc:>={_format_date(cutoff)}")
-    return " ".join(token for token in tokens if token).strip()
+    return " ".join(tokens) or ("*" if normalized.scope or normalized.folders_only else "")
 
 
 def _decode_output(payload: bytes) -> str:
@@ -369,13 +376,14 @@ class EverythingProvider:
         *,
         data_dir: str | Path | None = None,
         es_path: str | Path | None = None,
-        timeout: float = 8.0,
+        timeout: float = 1.6,
     ) -> None:
         self.data_dir = Path(data_dir) if data_dir else None
         self._explicit_es = str(es_path) if es_path else os.environ.get("SUNDAY_EVERYTHING_ES", "")
         self.timeout = max(1.0, float(timeout))
         self._es_path: str | None = None
-        self._es_resolved = False
+        self._discovery_lock = threading.Lock()
+        self._startup_lock = threading.Lock()
         self._status: dict[str, Any] | None = None
         self._status_at = 0.0
         self._count_cache: dict[str, tuple[float, int | None]] = {}
@@ -387,8 +395,8 @@ class EverythingProvider:
 
     def refresh(self) -> None:
         """安装/移动 ES 后重新探测，不重启后端。"""
-        self._es_path = None
-        self._es_resolved = False
+        with self._discovery_lock:
+            self._es_path = None
         self._status = None
         self._status_at = 0.0
         with self._count_lock:
@@ -397,6 +405,7 @@ class EverythingProvider:
     def _candidates(self) -> Iterable[Path]:
         if self._explicit_es:
             yield Path(self._explicit_es)
+        yield self._bundled_dir() / "es.exe"
         yield self.es_install_dir() / "es.exe"
         # Everything 安装目录：有些用户会把 ES.exe 放在 Everything.exe 旁边。
         installed = self._everything_install_path()
@@ -417,34 +426,45 @@ class EverythingProvider:
             executable,
             executable / "resources",
             executable / "resources" / "everything",
-            executable / "everything",
         ):
             if base is not None:
                 yield base / "es.exe"
         # 开发/本机验证路径；发布版不依赖仓库位置。
-        repo_root = Path(__file__).resolve().parents[4]
-        yield repo_root / ".tools" / "everything" / "es.exe"
+        parents = Path(__file__).resolve().parents
+        if len(parents) > 4 and not getattr(sys, "frozen", False):
+            yield parents[4] / ".tools" / "everything" / "es.exe"
         found = shutil.which("es.exe")
         if found:
             yield Path(found)
 
     def resolve_es_path(self) -> str | None:
-        if self._es_resolved:
+        # (搜索与计数并发时共用一次探测，任一请求都不会误报查询工具缺失)。
+        with self._discovery_lock:
+            # (不永久缓存缺失或已被移动的工具。)
+            if self._es_path and os.path.isfile(self._es_path):
+                return self._es_path
+            self._es_path = None
+            for candidate in self._candidates():
+                try:
+                    if candidate.is_file():
+                        self._es_path = str(candidate)
+                        break
+                except OSError:
+                    continue
             return self._es_path
-        self._es_resolved = True
-        for candidate in self._candidates():
-            try:
-                if candidate.is_file():
-                    self._es_path = str(candidate)
-                    break
-            except OSError:
-                continue
-        return self._es_path
+
+    @staticmethod
+    def _bundled_dir() -> Path:
+        return Path(sys.executable).resolve().parent / "everything"
+
+    def _bundled_setup(self) -> Path | None:
+        setup = self._bundled_dir() / "Everything-Setup.exe"
+        return setup if os.name == "nt" and setup.is_file() else None
 
     @staticmethod
     def _everything_install_path() -> str:
         candidates = []
-        for env_name in ("ProgramFiles", "ProgramFiles(x86)"):
+        for env_name in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
             base = os.environ.get(env_name)
             if base:
                 candidates.append(Path(base) / "Everything" / "Everything.exe")
@@ -472,19 +492,78 @@ class EverythingProvider:
                 continue
         return ""
 
+    @staticmethod
+    def _install_bundled_engine(setup: Path) -> None:
+        with setup.open("rb") as source:
+            if hashlib.file_digest(source, "sha256").hexdigest() != _BUNDLED_SETUP_SHA256:
+                raise EverythingError("install_failed", "随附的 Everything 安装程序校验失败")
+        powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        command = (
+            "$ErrorActionPreference = 'Stop'; "
+            "$arguments = '/S -install-options \"-app-data -install-service -disable-run-as-admin\"'; "
+            "$process = Start-Process -FilePath $env:SUNDAY_EVERYTHING_SETUP -ArgumentList $arguments -Verb RunAs -Wait -PassThru; "
+            "exit $process.ExitCode"
+        )
+        try:
+            result = subprocess.run(
+                [str(powershell), "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                 base64.b64encode(command.encode("utf-16-le")).decode("ascii")],
+                env={**os.environ, "SUNDAY_EVERYTHING_SETUP": str(setup)},
+                capture_output=True, timeout=120, creationflags=_CREATE_NO_WINDOW, check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise EverythingError("install_failed", "等待 Everything 安装完成超时，请稍后重试") from exc
+        if result.returncode:
+            raise EverythingError("install_failed", "Everything 安装未完成，请确认 Windows 管理员授权后重试")
+
+    def start_engine(self) -> None:
+        # (优先连接已有进程，只有缺少引擎时才从离线安装包启用)。
+        with self._startup_lock:
+            if self.resolve_es_path():
+                probe = self._run(["-get-everything-version"], timeout=4.0)
+                if probe.returncode == 0 and probe.stdout.strip():
+                    self.refresh()
+                    return
+            executable = self._everything_install_path()
+            if not executable and (setup := self._bundled_setup()):
+                self._install_bundled_engine(setup)
+                executable = self._everything_install_path()
+            if not executable:
+                raise FileNotFoundError("找不到 Everything，请先安装")
+            subprocess.Popen(
+                [executable, "-startup"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=_CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+            self.refresh()
+
     # -- process -------------------------------------------------------
+    @staticmethod
+    def _search_command(executable: str, args: list[str]) -> str:
+        # (ES 把整个带空格的参数当成字面短语，按其原生命令行语法传递组合查询)。
+        query = args[-1]
+        words = re.findall(r'(?:[^\s"]+|"[^"]*")+', query)
+        if "".join(words).count('"') != query.count('"'):
+            raise EverythingError("invalid_query", "搜索词中的双引号没有闭合")
+        expression = " ".join(f'"{word}"' if word.startswith(("-", "/")) else word for word in words)
+        return subprocess.list2cmdline([executable, *args[:-1]]) + " " + expression
+
     def _run(self, args: list[str], *, timeout: float | None = None) -> subprocess.CompletedProcess[bytes]:
         es_path = self.resolve_es_path()
         if not es_path:
             raise EverythingError(
                 "missing_cli",
                 "没有找到 Everything 命令行工具（ES），暂时无法全盘搜索",
-                hint=f"在 Library 状态条点「下载查询工具」，或把官方 ES.exe 放到 {self.es_install_dir()}。",
+                hint="将使用内置搜索。",
             )
         creationflags = _CREATE_NO_WINDOW if os.name == "nt" else 0
+        command: str | list[str] = [es_path, *args]
+        if os.name == "nt" and ("-get-result-count" in args or "-export-csv" in args):
+            command = self._search_command(es_path, args)
         try:
             return subprocess.run(
-                [es_path, *args],
+                command,
+                executable=es_path,
                 capture_output=True,
                 timeout=timeout or self.timeout,
                 creationflags=creationflags,
@@ -504,7 +583,7 @@ class EverythingProvider:
     def _error_from(result: subprocess.CompletedProcess[bytes], *, action: str) -> EverythingError:
         detail = (_decode_output(result.stderr) or _decode_output(result.stdout)).strip()
         lowered = detail.lower()
-        if "not running" in lowered or "unable to connect" in lowered or "ipc" in lowered:
+        if result.returncode == 8 or "not running" in lowered or "unable to connect" in lowered or "ipc" in lowered:
             return EverythingError(
                 "not_running",
                 "Everything 没有在运行，无法全盘搜索",
@@ -527,6 +606,7 @@ class EverythingProvider:
             return dict(self._status)
         es_path = self.resolve_es_path()
         installed = self._everything_install_path()
+        can_setup = not installed and self._bundled_setup() is not None
         payload: dict[str, Any] = {
             "state": "ready",
             "available": False,
@@ -534,6 +614,8 @@ class EverythingProvider:
             "es_install_dir": str(self.es_install_dir()),
             "can_install": bool(not es_path and os.name == "nt"),
             "everything_path": installed,
+            "can_start": bool(installed) or can_setup,
+            "bundled_setup": can_setup,
             "everything_version": "",
             "cli_version": "",
             "message": "",
@@ -548,21 +630,16 @@ class EverythingProvider:
                     if installed
                     else "这台电脑上没有检测到 Everything"
                 ),
-                hint=(
-                    f"点「下载查询工具」自动安装到 {self.es_install_dir()}，"
-                    "或把 voidtools 官方的 ES.exe 放到这个目录后重试。"
-                    if installed
-                    else "安装 Everything 后即可在 Library 内搜索整台电脑；目录浏览与资产功能不受影响。"
-                ),
+                hint="可直接使用内置搜索，指定目录可缩小搜索范围。",
             )
             self._status, self._status_at = payload, now
             return dict(payload)
         try:
-            cli = self._run(["-version"], timeout=4.0)
-            payload["cli_version"] = _decode_output(cli.stdout).strip().splitlines()[0] if cli.stdout else ""
+            cli = self._run(["-version"], timeout=min(1.0, self.timeout))
+            payload["cli_version"] = _decode_output(cli.stdout).strip().partition("\n")[0] if cli.stdout else ""
         except EverythingError:
             pass
-        probe = self._run(["-get-everything-version"], timeout=4.0)
+        probe = self._run(["-get-everything-version"])
         version = _decode_output(probe.stdout).strip()
         if probe.returncode != 0 or not version:
             error = self._error_from(probe, action="连接 Everything")
@@ -571,6 +648,11 @@ class EverythingProvider:
                 message=str(error),
                 hint=error.hint,
             )
+            if can_setup and error.code == "not_running":
+                payload.update(
+                    message="全盘搜索尚未启用",
+                    hint="Sunday 已随附 Everything。启用时需要一次 Windows 管理员授权。",
+                )
             self._status, self._status_at = payload, now
             return dict(payload)
         payload["everything_version"] = version
@@ -599,7 +681,8 @@ class EverythingProvider:
         args: list[str] = []
         normalized = spec.normalized()
         if normalized.scope:
-            args.extend(["-path", normalized.scope])
+            # (搜索范围和目录浏览使用相同的 Windows 根路径规则)。
+            args.extend(["-path", normalize_path(normalized.scope)])
         if normalized.folders_only:
             args.append("/ad")
         if normalized.match_path:
@@ -626,7 +709,8 @@ class EverythingProvider:
         with self._count_lock:
             if len(self._count_cache) >= _MAX_COUNT_CACHE:
                 self._count_cache.clear()
-            self._count_cache[cache_key] = (now, total)
+            if total:
+                self._count_cache[cache_key] = (now, total)
         return total
 
     def count(self, query: str, *, spec: SearchSpec | None = None) -> int | None:
@@ -649,6 +733,8 @@ class EverythingProvider:
                 elapsed_ms=0,
                 query="",
             )
+        if query.count('"') % 2:
+            raise EverythingError("invalid_query", "搜索词中的双引号没有闭合")
         sort_key = SORT_KEYS.get(normalized.sort, "name")
         args: list[str] = []
         with tempfile.NamedTemporaryFile(prefix="sunday-es-", suffix=".csv", delete=False) as handle:
@@ -666,8 +752,6 @@ class EverythingProvider:
                 args.append("-sort-descending")
             args.extend(["-o", str(normalized.offset), "-n", str(normalized.limit)])
             args.extend(self._filter_args(normalized))
-            if normalized.regex:
-                args.append("-r")
             args.append(query)
             # 计数与列表导出互不依赖：并发跑，首批结果少等一次进程启动。
             with ThreadPoolExecutor(max_workers=2) as pool:
@@ -677,9 +761,9 @@ class EverythingProvider:
                     raise self._error_from(result, action="搜索")
                 try:
                     with io.open(export_path, "r", encoding="utf-8-sig", newline="") as handle:
-                        rows = list(csv.reader(handle))
-                except FileNotFoundError:
-                    rows = []
+                        rows = list(csv.reader(handle, strict=True))
+                except (OSError, UnicodeError, csv.Error) as exc:
+                    raise EverythingError("bad_export", "无法读取索引返回的结果") from exc
                 count_error = ""
                 try:
                     total = count_future.result()
@@ -694,11 +778,9 @@ class EverythingProvider:
 
         items: list[FileHit] = []
         for row in rows:
-            if len(row) < 7:
-                continue
+            if len(row) < 7 or not row[0]:
+                raise EverythingError("bad_export", "索引返回的结果缺少文件信息")
             name, directory, size, modified, created, extension, attributes = row[:7]
-            if not name:
-                continue
             full_path = str(Path(directory) / name) if directory else name
             try:
                 size_value = int(size or 0)
@@ -715,6 +797,12 @@ class EverythingProvider:
                 attributes=attributes,
                 is_dir="D" in attributes.upper(),
             ))
+        # (并发计数可能早于文件入索引，不能把可见结果报成零条。)
+        loaded = normalized.offset + len(items)
+        if total is not None and total < loaded and items:
+            total = loaded if len(items) < normalized.limit else None
+        if not items and normalized.offset == 0:
+            total = 0
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         return SearchPage(
             items=items,

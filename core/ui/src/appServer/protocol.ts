@@ -282,6 +282,11 @@ export interface CoreRuntimeItem {
   deltas?: unknown[]
   /** Thread-global event seq anchor (envelope seq, NOT the batch-relative payload seq). */
   seq?: number
+  /**
+   * 仅由瞬时直播帧（服务端不分配 seq、不可回放）产生的条目。暂停/继续时据此撤掉
+   * 未落库的半截回答；真实事件一到就清掉。
+   */
+  transient?: boolean
   payload?: Record<string, unknown>
   artifacts?: Record<string, unknown>[]
   usage?: Record<string, unknown>

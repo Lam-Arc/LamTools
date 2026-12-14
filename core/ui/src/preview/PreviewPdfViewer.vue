@@ -5,10 +5,10 @@
   <div class="preview-pdf" data-preview-pdf>
     <div class="preview-pdf__stage">
       <div v-if="!ready && !failure" class="preview-pdf__status" role="status">
-        <span class="preview-pdf__spinner" aria-hidden="true" />
-        <span>正在载入 PDF…</span>
+        <SundayStatus kind="loading">正在载入 PDF…</SundayStatus>
       </div>
       <p v-if="failure" class="preview-pdf__error" role="alert">
+        <SundayStatusMark kind="error" :size="36" />
         <span>{{ failure }}</span>
         <button type="button" @click="reload">重试</button>
       </p>
@@ -29,6 +29,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 /**
  * 灯箱里的 PDF 查看器。
  *
@@ -37,14 +39,19 @@
  */
 import { nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { PDFJS_ASSET_OPTIONS } from './pdfjsAssets'
+import type { PreviewRangeReader } from './transport'
 
 const props = withDefaults(defineProps<{
   /** 读取原始字节：字节从预览通道来，和 markdown/office 走同一条路。 */
   loadBytes?: (() => Promise<Uint8Array>) | null
+  byteLength?: number
+  openRanges?: (() => PreviewRangeReader) | null
   title?: string
   loadTimeoutMs?: number
 }>(), {
   loadBytes: null,
+  openRanges: null,
+  byteLength: 0,
   title: '',
   loadTimeoutMs: 30000,
 })
@@ -73,6 +80,7 @@ const busy = ref(false)
 const failure = ref('')
 let task: { cancel: () => void; promise: Promise<unknown> } | null = null
 let generation = 0
+let paintGeneration = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 
 const fitZoom = ref(100)
@@ -115,13 +123,25 @@ function ensureByteHelpers(): void {
   }
 }
 
-function armTimer(): void {
+function armTimer(run: number): void {
   clearTimer()
   if (!Number.isFinite(props.loadTimeoutMs) || props.loadTimeoutMs <= 0) return
   timer = setTimeout(() => {
+    if (run !== generation) return
     timer = undefined
     if (!ready.value) failure.value = 'PDF 在预期时间内没有载入，可能是文件不存在或已损坏'
   }, props.loadTimeoutMs)
+}
+
+function releaseDocument(): void {
+  // Invalidate even a paint still waiting for getPage, before it has a task to cancel.
+  ++paintGeneration
+  task?.cancel()
+  task = null
+  busy.value = false
+  void loadingTask?.destroy().catch(() => undefined)
+  loadingTask = null
+  document_.value = null
 }
 
 async function load(): Promise<void> {
@@ -131,40 +151,61 @@ async function load(): Promise<void> {
   pages.value = 0
   page.value = 1
   zoom.value = 100
-  task?.cancel()
-  task = null
-  void loadingTask?.destroy().catch(() => undefined)
-  loadingTask = null
-  document_.value = null
-  armTimer()
+  fitZoom.value = 0
+  releaseDocument()
+  armTimer(run)
   try {
-    const load = props.loadBytes
-    if (!load) throw new Error('这份 PDF 没有可读取的通道')
-    const bytes = await load()
+    const loadRange = props.openRanges?.()
+    const bytes = loadRange ? null : await props.loadBytes?.()
     if (run !== generation) return
+    if (!loadRange && !bytes) throw new Error('这份 PDF 没有可读取的通道')
     // user:“PDF 预览报 a.toHex is not a function”+(pdfjs 6 用了 Uint8Array 的新内置方法，
     // 安卓 WebView 的 Chromium 版本还没有它们；这里补一层等价实现，缺什么补什么)。
     ensureByteHelpers()
     const pdfjs = await import('pdfjs-dist')
+    if (run !== generation) return
     const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+    if (run !== generation) return
     pdfjs.GlobalWorkerOptions.workerSrc = worker.default
-    const started = pdfjs.getDocument({ data: bytes.slice(), ...PDFJS_ASSET_OPTIONS }) as unknown as PdfLoadingTaskLike
+    // (用按范围传输读取大 PDF，翻页只取需要的字节)。
+    const input = loadRange ? (() => {
+      if (props.byteLength <= 0) throw new Error('PDF 文件为空')
+      const controller = new AbortController()
+      const range = new pdfjs.PDFDataRangeTransport(props.byteLength, new Uint8Array(0))
+      range.abort = () => controller.abort()
+      range.requestDataRange = (begin, end) => {
+        void loadRange(begin, end, controller.signal).then(chunk => {
+          if (run === generation && !controller.signal.aborted) range.onDataRange(begin, chunk)
+        }).catch(cause => {
+          if (run !== generation || controller.signal.aborted) return
+          range.abort()
+          clearTimer()
+          ready.value = false
+          failure.value = cause instanceof Error ? cause.message : 'PDF 读取失败'
+          releaseDocument()
+        })
+      }
+      return { range, disableAutoFetch: true, disableStream: true, rangeChunkSize: 128 * 1024 }
+    })() : { data: bytes!.slice() }
+    const started = pdfjs.getDocument({ ...input, ...PDFJS_ASSET_OPTIONS }) as unknown as PdfLoadingTaskLike
     loadingTask = started
+    const ownsLoad = () => run === generation && loadingTask === started
     const loaded = await started.promise
-    if (run !== generation) { void started.destroy().catch(() => undefined); return }
+    if (!ownsLoad()) return
     const document = loaded as unknown as PdfDocumentLike
     document_.value = document
     pages.value = document.numPages
     ready.value = true
     clearTimer()
     await nextTick()
-    if (run !== generation) return
+    if (!ownsLoad()) return
     await paint(true)
   } catch (cause) {
     if (run !== generation) return
     clearTimer()
     ready.value = false
-    failure.value = cause instanceof Error ? cause.message : 'PDF 无法打开'
+    releaseDocument()
+    if (!failure.value) failure.value = cause instanceof Error ? cause.message : 'PDF 无法打开'
   }
 }
 
@@ -173,33 +214,38 @@ async function paint(resetFit = false): Promise<void> {
   const document = document_.value
   const canvas = canvasEl.value
   if (!document || !canvas) return
+  const run = generation
+  const paintRun = ++paintGeneration
+  const ownsPaint = () => run === generation && paintRun === paintGeneration
+    && document_.value === document && canvasEl.value === canvas
   task?.cancel()
   task = null
   busy.value = true
-  let current: { cancel: () => void; promise: Promise<unknown> } | null = null
   try {
     const resolved = await document.getPage(page.value)
+    if (!ownsPaint()) return
     const hostWidth = canvas.parentElement?.clientWidth || 900
     const base = resolved.getViewport({ scale: 1 })
     if (resetFit || !fitZoom.value) fitZoom.value = Math.max(10, Math.round(((hostWidth - 32) / base.width) * 100))
     const viewport = resolved.getViewport({ scale: (fitZoom.value / 100) * (zoom.value / 100) })
-    const ratio = window.devicePixelRatio || 1
+    const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(16_000_000 / (viewport.width * viewport.height)))
     canvas.width = Math.max(1, Math.floor(viewport.width * ratio))
     canvas.height = Math.max(1, Math.floor(viewport.height * ratio))
     canvas.style.width = `${Math.floor(viewport.width)}px`
     canvas.style.height = `${Math.floor(viewport.height)}px`
     const renderTask = resolved.render({ canvas, viewport, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] })
-    current = renderTask
     task = renderTask
     await renderTask.promise
-    failure.value = ''
+    if (ownsPaint()) failure.value = ''
   } catch (cause) {
-    if ((cause as { name?: string })?.name !== 'RenderingCancelledException') {
+    if (ownsPaint() && (cause as { name?: string })?.name !== 'RenderingCancelledException') {
       failure.value = cause instanceof Error ? cause.message : 'PDF 页面渲染失败'
     }
   } finally {
-    if (task === current) task = null
-    busy.value = false
+    if (ownsPaint()) {
+      task = null
+      busy.value = false
+    }
   }
 }
 
@@ -225,14 +271,11 @@ function reload(): void {
   void load()
 }
 
-watch(() => props.loadBytes, () => { void load() }, { immediate: true })
+watch(() => [props.loadBytes, props.openRanges, props.byteLength], () => { void load() }, { immediate: true })
 onBeforeUnmount(() => {
   generation += 1
   clearTimer()
-  task?.cancel()
-  void loadingTask?.destroy().catch(() => undefined)
-  loadingTask = null
-  document_.value = null
+  releaseDocument()
 })
 
 defineExpose({ reload })
@@ -278,19 +321,6 @@ defineExpose({ reload })
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 12px;
   pointer-events: none;
-}
-
-.preview-pdf__spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
-  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
-  border-radius: 50%;
-  animation: preview-pdf-spin 900ms linear infinite;
-}
-
-@keyframes preview-pdf-spin {
-  to { transform: rotate(360deg); }
 }
 
 .preview-pdf__error {
@@ -378,7 +408,4 @@ defineExpose({ reload })
   background: color-mix(in srgb, var(--theme-main-text) 16%, transparent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .preview-pdf__spinner { animation-duration: 0ms; }
-}
 </style>

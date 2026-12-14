@@ -69,10 +69,18 @@ def build_update_operation_catalog() -> OperationCatalog:
             )
         # Returns immediately: a 90 MB download must not hold the request open.
         # The caller polls update.status for progress.
-        snapshot = await asyncio.to_thread(
-            start_download, str(checked.get("api_download_url") or checked.get("download_url") or ""), digest,
-            str(checked.get("file_name") or ""), str(checked.get("download_url") or "") if checked.get("api_download_url") else ""
-        )
+        # (公开安装包地址优先，避免匿名资产 API 返回元数据；保留 API 作为备用。)
+        download_url = str(checked.get("download_url") or "")
+        api_url = str(checked.get("api_download_url") or "")
+        size = checked.get("size")
+        options = {"expected_size": size} if isinstance(size, int) and not isinstance(size, bool) and size else {}
+        try:
+            snapshot = await asyncio.to_thread(
+                start_download, download_url or api_url, digest,
+                str(checked.get("file_name") or ""), api_url if download_url else "", **options,
+            )
+        except UpdateInstallError as exc:
+            return OperationResult(name="update.download", payload={"ok": False, "error": str(exc)})
         return OperationResult(
             name="update.download",
             payload={

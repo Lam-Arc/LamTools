@@ -1,5 +1,8 @@
 /* user:“整个 easynet 与其相关界面重新设计”+(控制台式排版：数据行、表、一条强调色；不做卡片堆与装饰标题)。 */
 .nx-app.nx2 {
+  /* (灰度下仍能分辨选中控件和主操作，主题反色成对使用)。 */
+  --nx-accent: var(--theme-control-solid, #b3e9d0);
+  --nx-accent-ink: var(--theme-control-text, #17251e);
   /* 开关组件依赖宿主主题变量：插件单独加载时给一套等价的值，避免退化成白块。 */
   --sunday-signal: var(--nx-accent);
   --sunday-signal-ink: var(--nx-accent-ink);
@@ -56,7 +59,7 @@
   transition: background 0.15s ease, color 0.15s ease;
 }
 .nx2-rail-item:hover { background: color-mix(in srgb, var(--nx-text) 6%, transparent); color: var(--nx-text); }
-.nx2-rail-item.is-active { background: color-mix(in srgb, var(--nx-accent) 12%, transparent); color: var(--nx-accent); }
+.nx2-rail-item.is-active { background: var(--nx-accent); color: var(--nx-accent-ink); font-weight: 600; }
 .nx2-rail-settings { margin-top: 10px; }
 .nx2-dot {
   width: 6px; height: 6px; margin: 12px 10px 0;
@@ -75,7 +78,15 @@
   padding: 16px 26px;
   border-bottom: 1px solid var(--nx-line);
 }
-.nx2-top h1 { font-size: 19px; font-weight: 620; letter-spacing: -0.02em; white-space: nowrap; }
+/* (EasyNet 分区由左侧当前项显示，页眉留给实时数据和刷新)。 */
+.nx2-top h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .nx2-top-live { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px 14px; margin-left: auto; color: var(--nx-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .nx2-top-live b { color: var(--nx-text); font-weight: 600; }
 .nx2-banner {
@@ -154,7 +165,7 @@
 }
 .nx2-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--nx-text) 9%, transparent); }
 .nx2-btn--primary { border-color: transparent; background: var(--nx-accent); color: var(--nx-accent-ink); font-weight: 600; }
-.nx2-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--nx-accent) 86%, #fff); }
+.nx2-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--nx-accent), var(--nx-accent-ink) var(--alpha-hover, 8%)); }
 .nx2-btn--ghost { background: transparent; border-color: transparent; color: var(--nx-muted); padding-inline: 8px; }
 .nx2-btn--ghost:hover:not(:disabled) { color: var(--nx-text); background: color-mix(in srgb, var(--nx-text) 6%, transparent); }
 .nx2-btn--lg { min-height: 38px; padding-inline: 16px; font-size: 13px; }
@@ -272,7 +283,7 @@
   background: transparent; color: var(--nx-muted); font-size: 12px; text-align: left;
 }
 .nx2-settings-tab:hover { background: color-mix(in srgb, var(--nx-text) 6%, transparent); color: var(--nx-text); }
-.nx2-settings-tab.is-active { background: color-mix(in srgb, var(--nx-accent) 12%, transparent); color: var(--nx-accent); }
+.nx2-settings-tab.is-active { background: var(--nx-accent); color: var(--nx-accent-ink); font-weight: 600; }
 .nx2-settings-body { min-width: 0; }
 @media (max-width: 900px) {
   .nx2-settings { grid-template-columns: 1fr; gap: 12px; }

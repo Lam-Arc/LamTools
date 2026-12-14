@@ -52,4 +52,40 @@ mod tests {
         assert!(svg.contains("viewBox"));
         assert!(svg.ends_with("</svg>"));
     }
+
+    /// (
+    /// 按界面实际显示的大小把整张配对票渲染成像素，再用手机端同一个解码器扫回来：
+    /// 每模块只有三个像素时也必须读得出来，否则界面显示得再漂亮也没用)。
+    #[test]
+    fn a_real_pairing_ticket_scans_back_at_display_size() {
+        use iroh::{EndpointAddr, EndpointId, SecretKey, TransportAddr};
+
+        let secret = SecretKey::generate();
+        let addr = EndpointAddr {
+            id: EndpointId::from(secret.public()),
+            addrs: [
+                TransportAddr::Relay("https://euc1-1.relay.n0.iroh.link./".parse().unwrap()),
+                TransportAddr::Ip("192.168.31.215:61129".parse().unwrap()),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let ticket = crate::pair::issue(&addr, std::time::Duration::from_secs(300), 1_700_000_000)
+            .expect("ticket");
+
+        // 176px 的显示框去掉内边距，每个模块约 3.3 像素；这里按 3 像素渲染，比实际更苛刻。
+        let code = qrcode::QrCode::new(ticket.text.as_bytes()).expect("encode");
+        let image = code
+            .render::<image::Luma<u8>>()
+            .quiet_zone(true)
+            .module_dimensions(3, 3)
+            .build();
+        let width = image.width() as usize;
+        let height = image.height() as usize;
+        let luma: Vec<u8> = image.pixels().map(|pixel| pixel[0]).collect();
+        assert_eq!(
+            crate::scan::decode_qr_luma(width, height, &luma).as_deref(),
+            Some(ticket.text.as_str())
+        );
+    }
 }

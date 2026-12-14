@@ -17,6 +17,8 @@ export type { ThemeData, ThemeCSSVars }
 export const LEFT_DRAWER_WIDTH_MIN = 160
 export const LEFT_DRAWER_WIDTH_MAX = 480
 export const LEFT_DRAWER_WIDTH_STEP = 16
+// Match the existing compact desktop tier in layout.css / workspace-shell.css.
+const COMPACT_DESKTOP_WIDTH = 820
 
 /**
  * How long `.drawer-right` takes to retract. Must stay equal to the
@@ -38,7 +40,7 @@ export interface ShellLayoutOptions {
   theme?: ThemeData
   /** Whether the right panel is visible at all */
   showRightPanel?: boolean
-  /** Runtime platform; 窄窗的移动端语义（抽屉、浮动开关）只对 mobile 生效 */
+  /** Runtime platform; phones and compact desktop windows have distinct navigation. */
   platform?: string
   /** Callback when settings button is clicked */
   onSettings?: () => void
@@ -47,8 +49,9 @@ export interface ShellLayoutOptions {
 export function useShellLayout(options: ShellLayoutOptions) {
   const mobilePlatform = options.platform === 'mobile'
   // --- state ---
-  // user:“不要让它自动缩进去，手动缩回后也应该有打开方式”+(桌面项目侧栏默认展开，由独立按钮切换)。
-  const leftOpen = ref(true)
+  // (窄桌面使用独立的临时开合；宽窗的手动选择仍保留)。
+  const dockedLeftOpen = ref(true)
+  const overlayLeftOpen = ref(false)
   const rightOpen = ref(false)
   const leftPinned = ref(true)
   const rightPinned = ref(false)
@@ -60,7 +63,21 @@ export function useShellLayout(options: ShellLayoutOptions) {
   const contentWidth = ref(options.contentWidth ?? 780)
   /* 用户拖定的会话栏宽度（px）；null 表示继续跟随样式表按窗口给出的默认档位。 */
   const leftWidth = ref<number | null>(null)
-  const viewportWidth = ref(0)
+  const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
+  const desktopLeftOverlay = computed(() => !mobilePlatform && Boolean(options.compactChrome)
+    && viewportWidth.value > 0 && viewportWidth.value <= COMPACT_DESKTOP_WIDTH)
+  // (桌面小窗跟右上远程入口使用同一断点；不影响手机和中等宽度临时侧栏。)
+  const desktopSingleColumn = computed(() => desktopLeftOverlay.value && viewportWidth.value <= 640)
+  const leftOpen = computed({
+    get: () => desktopLeftOverlay.value ? overlayLeftOpen.value : dockedLeftOpen.value,
+    set: (open: boolean) => {
+      // 设计说明：+(页面暂时隐藏侧栏时，不改写桌面侧栏开合状态)。
+      if (!mobilePlatform && sidebarCollapsed.value) return
+      if (desktopLeftOverlay.value) overlayLeftOpen.value = open
+      else dockedLeftOpen.value = open
+    },
+  })
+  watch(desktopLeftOverlay, () => { overlayLeftOpen.value = false }, { flush: 'sync' })
   // user:“找出 3 个及以上优化”+(桌面侧栏只在显示时按窗口收窄，放大后恢复原宽度)。
   const maxLeftWidth = computed(() => viewportWidth.value > 0
     ? Math.min(LEFT_DRAWER_WIDTH_MAX, Math.max(LEFT_DRAWER_WIDTH_MIN, viewportWidth.value - 360))
@@ -70,9 +87,11 @@ export function useShellLayout(options: ShellLayoutOptions) {
 
   // --- shell class ---
   // user:“左竖栏按需出现，正常情况隐藏”+(设置等把导航放在会话侧栏的页面需要保留该栏)。
-  const leftDrawerShown = computed(() => !sidebarCollapsed.value && (leftOpen.value || Boolean(options.requiresLeftDrawer?.())))
+  const leftDrawerShown = computed(() => !sidebarCollapsed.value
+    && (leftOpen.value || (!desktopLeftOverlay.value && Boolean(options.requiresLeftDrawer?.()))))
   const shellClass = computed(() => ({
-    'left-open': leftDrawerShown.value,
+    'left-open': leftDrawerShown.value && !desktopLeftOverlay.value,
+    'workspace-shell--left-overlay': desktopLeftOverlay.value,
     'right-open': rightOpen.value,
     'right-pinned': rightPinned.value,
     [`density-${density.value}`]: true,
@@ -93,8 +112,8 @@ export function useShellLayout(options: ShellLayoutOptions) {
     const titlebarBg = stops.length > 0 ? (stops[0].color || '#111111') : '#111111'
     return {
       '--content-width': `${Math.min(1120, Math.max(560, contentWidth.value))}px`,
-      // 用户拖定的宽度内联在 shell 上，盖过样式表里的三档默认值；手机抽屉不吃它。
-      ...(effectiveLeftWidth.value !== null && !isNarrowViewport.value
+      // 用户拖定的宽度只用于占据布局的桌面栏，不改变浮层宽度。
+      ...(effectiveLeftWidth.value !== null && !isNarrowViewport.value && !desktopLeftOverlay.value
         ? { '--sidebar-width': `${effectiveLeftWidth.value}px` }
         : {}),
       '--theme-titlebar-bg': titlebarBg,
@@ -148,9 +167,11 @@ export function useShellLayout(options: ShellLayoutOptions) {
   // --- drawer controls ---
   function setSidebarCollapsed(collapsed: boolean) {
     sidebarCollapsed.value = collapsed
+    if (collapsed) overlayLeftOpen.value = false
   }
 
   function toggleLeftPinned() {
+    if (desktopLeftOverlay.value) return
     leftPinned.value = !leftPinned.value
     if (leftPinned.value) leftOpen.value = true
   }
@@ -254,6 +275,12 @@ export function useShellLayout(options: ShellLayoutOptions) {
   }
 
   function onKeydown(event: KeyboardEvent) {
+    // A desktop overlay can be dismissed even while a sidebar field has focus.
+    if (desktopLeftOverlay.value && leftDrawerShown.value && event.key === 'Escape'
+        && !event.isComposing && !event.defaultPrevented && !event.repeat) {
+      leftOpen.value = false
+      return
+    }
     // Never hijack keys while the user is typing (IME composition, input
     // fields) or when a repeat is held (audit 19 S3).
     if (event.repeat || isTypingTarget(event.target)) return
@@ -286,8 +313,8 @@ export function useShellLayout(options: ShellLayoutOptions) {
   }
 
   let narrowMediaQuery: MediaQueryList | undefined
-  // user:“桌面端窄屏也会出现左上角的悬浮窗，这不对”+(那个浮动开关是手机打开抽屉的入口；
-  // 桌面端只考虑桌面布局，窗口再窄也不切换成移动端的抽屉语义。)
+  // Keep the old phone gestures/breakpoint on mobile only. The desktop overlay
+  // is separately controlled by the existing project sidebar button.
   function syncViewportMode(event: MediaQueryList | MediaQueryListEvent) {
     if (!mobilePlatform) return
     const wasNarrow = isNarrowViewport.value
@@ -392,6 +419,8 @@ export function useShellLayout(options: ShellLayoutOptions) {
     rightPinned,
     rightRetracting,
     isNarrowViewport,
+    desktopLeftOverlay,
+    desktopSingleColumn,
     density,
     contentWidth,
     leftWidth,

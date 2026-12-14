@@ -15,9 +15,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
 
 from lamtools_core.plugin_system.session_visibility import session_visibility_for_batch
+from lamtools_core.runtime_owner import state_row_is_live
 from lamtools_core.session import SessionRecord
 
-from .core_db import CoreDbMetadata, CoreProject, CoreThreadSnapshot
+from .core_db import CoreDbMetadata, CoreProject, CoreRuntimeSession, CoreThreadSnapshot
 from .core_session_store import delete_session_records, session_record_from_snapshot, session_snapshot
 from .snapshot_store import slim_registry_inline_images
 from .project_visuals import (
@@ -57,6 +58,10 @@ class CoreProjectRecord:
 
 
 class ActiveProjectSessionsError(RuntimeError):
+    pass
+
+
+class ProjectRevisionConflictError(ValueError):
     pass
 
 
@@ -112,6 +117,7 @@ class CoreProjectStore:
         self._session_visible = session_visible or (lambda _session_id, _metadata: True)
         self._project_roots_file = Path(project_roots_file).expanduser() if project_roots_file else None
         self._project_roots = self._load_project_roots(project_roots)
+        self._fallback_workspace: Path | None = None
         self.workspace_id = str(workspace_id or "").strip()
         self._sync_journal = sync_journal
         self._sync_publisher = sync_publisher
@@ -317,7 +323,15 @@ class CoreProjectStore:
         if rust_db is not None and result[1]:
             rust_db.invalidate_thread(None)
         await self._publish_sync_changes(change_ids)
+        self._fallback_workspace = root
         return result
+
+    def restore_fallback_workspace(self, work_root: Path | str) -> None:
+        """Restore the app-owned workspace at its registered path."""
+        # (使用兜底项目时补建目录，按登记路径识别，保留项目和会话记录。)
+        fallback = self._fallback_workspace
+        if fallback is not None and Path(work_root) == fallback and not fallback.is_dir():
+            fallback.mkdir(parents=True, exist_ok=True)
 
     async def create_with_initial_session(
         self,
@@ -452,6 +466,7 @@ class CoreProjectStore:
             project = await db.get(CoreProject, project_id)
             if project is None:
                 raise LookupError("Project not found")
+            self.restore_fallback_workspace(project.work_root)
             return await _create_project_session(
                 db,
                 project,
@@ -475,25 +490,52 @@ class CoreProjectStore:
         session_id: str,
         *,
         title: str,
+        reject_live_owner: bool = False,
     ) -> tuple[CoreProjectRecord, SessionRecord, bool]:
-        """Bind a caller-owned session id to its workspace without creating a spare session."""
-        root = normalize_workspace_root(work_root)
-        root = ensure_workspace_root(root)
-        normalized_root = str(root)
-        session_title = str(title).strip() or session_id
+        """Create or continue a session without implicitly moving it to another workspace.
 
+        The last result flag means that a session (not just its project) was created.
+        """
+        root = normalize_workspace_root(work_root)
+        session_title = str(title).strip() or session_id
         change_ids: list[str] = []
 
-        async def write(db: Any) -> tuple[CoreProjectRecord, SessionRecord, bool]:
+        async def write(db: Any) -> tuple[CoreProjectRecord, SessionRecord, bool, bool]:
             change_ids.clear()
-            project = await db.scalar(select(CoreProject).where(CoreProject.work_root == normalized_root))
-            created = project is None
+            row = await db.get(CoreThreadSnapshot, session_id)
+            runtime = await db.get(CoreRuntimeSession, session_id)
+            runtime_payload = getattr(runtime, "runtime_state_json", None)
+            if reject_live_owner and state_row_is_live(runtime_payload):
+                raise RuntimeError(f"会话 {session_id} 正被另一个进程运行，请等它结束或换一个 --thread-id。")
+            session = session_record_from_snapshot(row) if row is not None else None
+            previous_root = str(session.metadata.get("work_root") or "") if session is not None else ""
+            if previous_root:
+                if normalize_workspace_root(previous_root) != root:
+                    raise ValueError(f"会话 {session_id} 已属于另一个工作区，不会自动迁移。")
+                # Preserve the existing lookup key, even for legacy spellings of
+                # the same path. Continuing must not rewrite title or revision.
+                root_key = previous_root
+            else:
+                root_key = str(root)
+                if runtime is not None or (row is not None and (
+                    getattr(row, "active_turn_id", "")
+                    or row.snapshot_seq
+                    or await _session_revision(db, session_id)
+                    or (session is not None and session.status != "idle")
+                )):
+                    raise ValueError(f"会话 {session_id} 已使用过但没有工作区绑定，不能自动归入项目。")
+
+            project = await db.scalar(select(CoreProject).where(CoreProject.work_root == root_key))
+            # Nothing on a rejected continuation creates a project or its directory.
+            root.mkdir(parents=True, exist_ok=True)
+            if session is not None and previous_root and project is not None:
+                return _record(project), session, False, False
             if project is None:
                 project = CoreProject(
                     id=uuid4().hex,
                     workspace_id=self.workspace_id,
                     name=_default_project_name(root),
-                    work_root=normalized_root,
+                    work_root=root_key,
                     icon_key=DEFAULT_PROJECT_ICON_KEY,
                     color_key=DEFAULT_PROJECT_COLOR_KEY,
                 )
@@ -508,10 +550,8 @@ class CoreProjectStore:
                         entity=_project_entity(project),
                     )
                     change_ids.append(change.change_id)
-
-            row = await db.get(CoreThreadSnapshot, session_id)
-            session_created = row is None
-            if row is None:
+            session_created = session is None
+            if session is None:
                 session = SessionRecord(
                     id=session_id,
                     member_id="core",
@@ -529,30 +569,24 @@ class CoreProjectStore:
                         updated_at=session.updated_at,
                     )
                 )
-            else:
-                current_revision = await _session_revision(db, session_id)
-                session = session_record_from_snapshot(row)
-                if not session.title or session.title in {session.id, "New Session"}:
+            elif not previous_root:
+                assert row is not None
+                if session.title in {session.id, "New Session"}:
                     session.title = session_title
-                session.metadata = {
-                    **session.metadata,
-                    "work_root": project.work_root,
-                }
-                session.metadata = with_session_runtime_preferences(session.metadata)
+                session.metadata = with_session_runtime_preferences({**session.metadata, "work_root": project.work_root})
                 state = dict(row.snapshot_json or {})
                 state["session"] = {
-                    "member_id": session.member_id,
-                    "title": session.title,
-                    "metadata": session.metadata,
-                    "created_at": session.created_at.isoformat(),
+                    "member_id": session.member_id, "title": session.title,
+                    "metadata": session.metadata, "created_at": session.created_at.isoformat(),
                 }
-                state["revision"] = current_revision + 1
-                state = slim_registry_inline_images(state)
-                row.snapshot_json = state
-                if hasattr(row, "revision"):
-                    row.revision = current_revision + 1
-                row.updated_at = session.updated_at
-            if self._sync_journal is not None and (session_created or created):
+                state["revision"] = row.revision = 1
+                row.snapshot_json = slim_registry_inline_images(state)
+            else:
+                # Recover a missing project row without changing the historical
+                # session snapshot that already names this workspace.
+                assert row is not None
+                state = dict(row.snapshot_json or {})
+            if self._sync_journal is not None:
                 change = self._sync_journal.append(
                     db,
                     entity_type="thread",
@@ -563,16 +597,17 @@ class CoreProjectStore:
                 )
                 change_ids.append(change.change_id)
             await db.flush()
-            return _record(project), session, created
+            return _record(project), session, session_created, True
 
-        result = await self.write_coordinator.run(write)
-        from .rust_db import get_rust_db
+        project, session, created, wrote = await self.write_coordinator.run(write)
+        if wrote:
+            from .rust_db import get_rust_db
 
-        rust_db = get_rust_db(self.session_factory)
-        if rust_db is not None:
-            rust_db.invalidate_thread(result[1].id)
-        await self._publish_sync_changes(change_ids)
-        return result
+            rust_db = get_rust_db(self.session_factory)
+            if rust_db is not None:
+                rust_db.invalidate_thread(session.id)
+            await self._publish_sync_changes(change_ids)
+        return project, session, created
 
     async def delete(self, project_id: str, *, expected_revision: int | None = None) -> bool:
         deleted = await self._delete_with_sessions(project_id, expected_revision=expected_revision)
@@ -980,7 +1015,7 @@ async def _delete_project_with_sessions(
         return False
     current_project_revision = max(1, int(getattr(project, "revision", 1) or 1))
     if expected_revision is not None and int(expected_revision) != current_project_revision:
-        raise ValueError(
+        raise ProjectRevisionConflictError(
             f"REVISION_CONFLICT: expected {int(expected_revision)}, current {current_project_revision}"
         )
     sessions = await _project_sessions(db, project.work_root)

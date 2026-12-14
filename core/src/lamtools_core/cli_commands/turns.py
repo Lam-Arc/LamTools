@@ -176,7 +176,7 @@ async def cmd_process_logs(args: argparse.Namespace) -> int:
 
 
 async def cmd_queue_create(args: argparse.Namespace) -> int:
-    from .connection import _invoke_live, _print_live_result
+    from .connection import _invoke_live, _print_queue_receipt
     permission_preset = getattr(args, "permission_preset", None)
     legacy_approval_policy = getattr(args, "approval_policy", None)
     if permission_preset is None and legacy_approval_policy is None and bool(getattr(args, "auto_approve", False)):
@@ -196,12 +196,11 @@ async def cmd_queue_create(args: argparse.Namespace) -> int:
         args,
         lambda client: client.create_queue_input(**params),
     )
-    _print_live_result(args, result, f"queued {args.thread_id}")
-    return 0
+    return _print_queue_receipt(args, result, method="queue/itemAccepted", success=f"queued {args.thread_id}")
 
 
 async def cmd_queue_update(args: argparse.Namespace) -> int:
-    from .connection import _invoke_live, _print_live_result
+    from .connection import _invoke_live, _print_queue_receipt
     result = await _invoke_live(
         args,
         lambda client: client.update_queue_input(
@@ -210,22 +209,20 @@ async def cmd_queue_update(args: argparse.Namespace) -> int:
             text=" ".join(args.message),
         ),
     )
-    _print_live_result(args, result, f"updated queue item {args.queue_item_id}")
-    return 0
+    return _print_queue_receipt(args, result, method="queue/itemUpdated", success=f"updated queue item {args.queue_item_id}")
 
 
 async def cmd_queue_delete(args: argparse.Namespace) -> int:
-    from .connection import _invoke_live, _print_live_result
+    from .connection import _invoke_live, _print_queue_receipt
     result = await _invoke_live(
         args,
         lambda client: client.delete_queue_input(thread_id=args.thread_id, queue_item_id=args.queue_item_id),
     )
-    _print_live_result(args, result, f"deleted queue item {args.queue_item_id}")
-    return 0
+    return _print_queue_receipt(args, result, method="queue/itemDeleted", success=f"deleted queue item {args.queue_item_id}")
 
 
 async def cmd_queue_reorder(args: argparse.Namespace) -> int:
-    from .connection import _invoke_live, _print_live_result
+    from .connection import _invoke_live, _print_queue_receipt
     result = await _invoke_live(
         args,
         lambda client: client.reorder_queue_inputs(
@@ -233,12 +230,11 @@ async def cmd_queue_reorder(args: argparse.Namespace) -> int:
             order=list(args.order),
         ),
     )
-    _print_live_result(args, result, f"reordered {args.thread_id}")
-    return 0
+    return _print_queue_receipt(args, result, method="queue/itemReordered", success=f"reordered {args.thread_id}")
 
 
 async def cmd_queue_guide(args: argparse.Namespace) -> int:
-    from .connection import _invoke_live, _print_live_result
+    from .connection import _invoke_live, _print_queue_receipt
     result = await _invoke_live(
         args,
         lambda client: client.guide_queue_input(
@@ -248,20 +244,20 @@ async def cmd_queue_guide(args: argparse.Namespace) -> int:
             text=" ".join(args.message) or None,
         ),
     )
-    _print_live_result(args, result, f"guided {args.thread_id}")
-    return 0
+    return _print_queue_receipt(args, result, method="turn/steered", success=f"guided {args.thread_id}")
 
 
 async def cmd_approval_respond(args: argparse.Namespace) -> int:
     from .connection import _invoke_live, _print_live_result
     result = await _invoke_live(
         args,
-        lambda client: client.request(
-            "approval.respond",
-            {"thread_id": args.thread_id, "action": args.action, "response": " ".join(args.response)},
+        lambda client: client.respond_approval(
+            thread_id=args.thread_id, request_id=args.request_id,
+            decision=args.action, guidance=" ".join(args.response),
         ),
+        thread_id=args.thread_id,
     )
-    _print_live_result(args, result, f"approval {args.action} sent")
+    _print_live_result(args, result, f"approval {args.action} sent for {args.request_id}")
     return 0
 
 

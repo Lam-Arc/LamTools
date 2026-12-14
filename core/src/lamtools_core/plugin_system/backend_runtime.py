@@ -6,26 +6,27 @@ from .lifecycle import backend_entry, plugin_backend_available
 from .safety import safe_mode
 
 
-_REMEMBERED_CONTEXTS: dict[str, object] = {}
-
-
-def remember_context(plugin, context):
-    """Keep the host context for a plugin whose manager is outside this host."""
+def remember_context(plugin, context, *, host):
+    """Compatibility path for manually managed plugins in an explicit host."""
     if context is not None:
-        _REMEMBERED_CONTEXTS[str(plugin)] = context
+        host._unmanaged_contexts[str(plugin)] = context
     return context
 
 
-def forget_context(plugin):
-    _REMEMBERED_CONTEXTS.pop(str(plugin), None)
+def forget_context(plugin, *, host, context=None):
+    name = str(plugin)
+    if context is None or host._unmanaged_contexts.get(name) is context:
+        host._unmanaged_contexts.pop(name, None)
 
 
 def context_for(plugin, host=None):
-    manager = getattr(host, "backend_manager", None) if host is not None else None
+    if host is None:
+        return None
+    manager = getattr(host, "backend_manager", None)
     if manager is not None:
         handle = manager.get(plugin)
         return handle.context if handle is not None else manager.context
-    return _REMEMBERED_CONTEXTS.get(str(plugin))
+    return getattr(host, "_unmanaged_contexts", {}).get(str(plugin))
 
 
 class PluginSupervisor:

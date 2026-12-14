@@ -56,6 +56,55 @@ def core_config_file(name: str) -> Path:
     return core_config_root() / "config" / name
 
 
+def ordered_jsonc_files(directories) -> list[Path]:
+    """Deduplicate physical files without changing the caller's root precedence."""
+    seen: set[Path] = set()
+    files: list[Path] = []
+    for directory in directories:
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.jsonc")):
+            try:
+                resolved = path.resolve()
+                if resolved not in seen and resolved.is_file():
+                    seen.add(resolved)
+                    files.append(resolved)
+            except OSError:
+                continue
+    return files
+
+
+def writable_config_source(source_path: str, subdirectory: str, work_root: str | None) -> tuple[Path, str]:
+    """Return the exact user-owned file and actual scope; bundled/read roots are not writable."""
+    if not source_path:
+        raise ValueError("配置没有可删除的用户文件")
+    path = Path(source_path).resolve()
+    if not path.is_file():
+        raise ValueError("配置文件已经不存在")
+    if work_root is not None:
+        project = (Path(work_root).resolve() / ".lam" / "config" / subdirectory).resolve()
+        if path.parent == project:
+            return path, "project"
+    global_roots = {
+        (core_config_dir() / subdirectory).resolve(),
+        (legacy_user_config_dir() / subdirectory).resolve(),
+    }
+    if path.parent not in global_roots:
+        raise ValueError("预置或外部配置只读，不能删除原文件")
+    return path, "global"
+
+
+def file_signatures(files) -> tuple[tuple[str, int, int], ...]:
+    entries: list[tuple[str, int, int]] = []
+    for path in files:
+        try:
+            current = path.stat()
+        except OSError:
+            continue
+        entries.append((str(path), current.st_mtime_ns, current.st_size))
+    return tuple(entries)
+
+
 def atomic_write_text(path: Path, text: str, *, encoding: str = "utf-8") -> None:
     """Write ``text`` to ``path`` atomically (tmp file + rename).
 

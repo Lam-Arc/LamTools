@@ -146,16 +146,8 @@
   padding: var(--space-5) 0 0;
 }
 
-.full-area-empty-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
-  color: color-mix(in srgb, var(--text) 65%, transparent);
-}
+/* (空页不在立方标记外面再包一层色块)。 */
+.full-area-empty-icon { display: block; color: var(--theme-main-text, var(--text)); }
 
 .full-area-empty-title {
   margin: 0;
@@ -232,6 +224,31 @@
   border: 2px solid transparent;
   border-radius: 999px;
   background-clip: content-box;
+}
+
+/* (小栏变化时，滚动视口立即让位，让哨兵在新边界一次定位)。 */
+.workspace-shell:not(.workspace-shell--mobile-chat-detail) .workspace-main:not(.workspace-main--no-composer) .thread:has(> .thread-bottom-sentinel) {
+  margin-block-end: var(--composer-queue-clearance, 0px);
+  /* (聊天内容在滚动区底部淡出，保留给小栏和哨兵的空间)。 */
+  --thread-bottom-fade: var(--space-5);
+  --thread-edge-mask: linear-gradient(
+    to bottom, transparent 0, rgba(0, 0, 0, .45) 18px, #000 44px,
+    #000 calc(100% - var(--thread-bottom-fade)), transparent 100%
+  );
+  -webkit-mask-image: var(--thread-edge-mask);
+  mask-image: var(--thread-edge-mask);
+}
+
+.thread-bottom-sentinel {
+  width: 100%;
+  height: 1px;
+  margin-block-start: calc(-1 * var(--space-4, 16px));
+  transform: translateY(calc(
+    var(--composer-bottom-offset, 0px) +
+    var(--composer-rest-bottom, 16px) +
+    var(--composer-clearance, 24px) - 1px
+  ));
+  pointer-events: none;
 }
 
 .thread::-webkit-scrollbar-thumb:hover {
@@ -436,8 +453,30 @@
   --composer-radius: 20px;
 }
 
-.floating-composer {
+/* (保留低对比的描边与底板高光)。 */
+.composer-surface {
   --text: var(--theme-composer-text);
+  --composer-edge-width: 1.75px;
+  background: var(--composer-surface-fill, var(--theme-composer-background));
+  background-image:
+    linear-gradient(var(--composer-surface-status-tint, transparent) 0 100%),
+    linear-gradient(155deg, rgb(255 255 255 / 3%), transparent 72%),
+    var(--composer-surface-image, var(--theme-composer-image, none));
+  background-size: auto, auto, var(--theme-composer-image-size, auto);
+  background-repeat: no-repeat, no-repeat, var(--theme-composer-image-repeat, no-repeat);
+  background-position: center;
+  -webkit-backdrop-filter: var(--composer-surface-filter, var(--theme-composer-glass-filter, none));
+  backdrop-filter: var(--composer-surface-filter, var(--theme-composer-glass-filter, none));
+  color: var(--text);
+}
+
+/* (用等宽的半透明遮罩沿底板圆角描边，保留小数线宽)。 */
+.composer-surface.message-surface-edge::before {
+  padding: var(--composer-edge-width);
+  background-color: color-mix(in srgb, var(--text) var(--alpha-active), transparent);
+}
+
+.floating-composer {
   --composer-side-width: 58px;
   container: composer / inline-size;
   position: fixed;
@@ -449,18 +488,8 @@
   z-index: var(--z-composer, 40);
   width: var(--composer-full-width);
   transform: translateX(-50%);
-  border: 1px solid color-mix(in srgb, var(--theme-composer-text) var(--alpha-active), transparent);
+  border: 0;
   border-radius: var(--composer-radius);
-  background: var(--theme-composer-background);
-  /* 输入栏同样跟随颜色样式：图片按适应方式铺，玻璃挂毛玻璃滤镜。 */
-  background-image: var(--theme-composer-image, none);
-  background-size: var(--theme-composer-image-size, auto);
-  background-repeat: var(--theme-composer-image-repeat, no-repeat);
-  background-position: center;
-  -webkit-backdrop-filter: var(--theme-composer-glass-filter, none);
-  backdrop-filter: var(--theme-composer-glass-filter, none);
-  color: var(--theme-composer-text);
-  box-shadow: var(--shadow-sm);
   overflow: hidden;
   transition:
     left var(--dur-morph) var(--ease-inout),
@@ -594,15 +623,12 @@
   pointer-events: none;
 }
 .floating-composer.dragover {
-  border-color: var(--blue);
+  outline: 1px solid var(--blue);
+  outline-offset: -1px;
   box-shadow:
     0 0 0 2px color-mix(in srgb, var(--blue) 22%, transparent),
     0 4px 12px rgba(0,0,0,.08),
     0 1px 2px rgba(0,0,0,.04);
-}
-/* user:“这个组内的 UI 设计与风格”+(主输入框和胶囊共用输入区描边，焦点清晰但不加一层底色)。 */
-.floating-composer:focus-within:not(.dragover) {
-  border-color: color-mix(in srgb, var(--theme-composer-text) 38%, transparent);
 }
 .floating-composer:has(.command-palette),
 .floating-composer:has(.core-queued-input-tray) {
@@ -701,6 +727,8 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
 }
 .composer-bottom {
   padding: 8px 11px 11px;
+  /* (将发送/停止键向内收，使右缘与底缘留白接近，继续与工具共用中线)。 */
+  padding-inline-end: var(--space-4);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -916,6 +944,7 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
 .workspace-shell--workflow .composer-root[data-workflow-composer-has-value='true'] .composer-main-card > .composer-bottom,
 .workspace-shell--workflow:has(.wf-convo-float:is(.is-pinned, :focus-within)) .composer-main-card > .composer-bottom {
   padding: var(--space-2) var(--space-3) var(--space-3);
+  padding-inline-end: var(--space-4);
 }
 .workspace-shell--workflow-interaction-active .floating-composer .tool-row,
 .workspace-shell--workflow .floating-composer:focus-within .tool-row,
@@ -2497,36 +2526,27 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   align-items: center;
   gap: 8px;
   pointer-events: none; /* the strip itself never blocks clicks beneath */
+  width: max-content;
   max-width: min(90vw, 640px);
 }
+/* (短反馈同样使用三面标记；保留可点击文本和关闭入口)。 */
 .core-toast {
   pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 10px;
+  box-sizing: border-box;
   max-width: 100%;
-  padding: 10px 14px;
-  border-radius: 12px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 20px;
   font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
-}
-.core-toast--error {
-  background: color-mix(in srgb, var(--red) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
-  color: color-mix(in srgb, var(--red) 58%, var(--theme-main-text, #f2efeb));
-}
-.core-toast--notice {
-  background: color-mix(in srgb, var(--green) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--green) 28%, transparent);
-  color: color-mix(in srgb, var(--green) 64%, var(--theme-main-text, #f2efeb));
-}
-.core-toast--success {
-  background: color-mix(in srgb, var(--green) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--green) 28%, transparent);
-  color: color-mix(in srgb, var(--green) 64%, var(--theme-main-text, #f2efeb));
+  font-weight: 500;
+  background: color-mix(in srgb, var(--theme-main-text, #25252b) 7%, var(--theme-main-solid, #fcfbf9));
+  color: var(--theme-main-text, #25252b);
+  box-shadow: 0 5px 18px rgb(0 0 0 / .13);
 }
 .core-toast__text {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 /* 可点击的提示（例如“会话已完成，点此打开”）：文字按钮保持提示原有排版。 */
@@ -2549,24 +2569,34 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   outline-offset: 2px;
 }
 .core-toast__dismiss {
+  border: 0;
   flex: none;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
   padding: 0;
   background: transparent;
   color: inherit;
   opacity: 0.65;
-
+  cursor: pointer;
+}
+@media (pointer: coarse), (any-pointer: coarse), (max-width: 600px) {
+  .core-toast__action { min-height: 44px; }
+  .core-toast { padding-block: 4px; padding-inline-end: 4px; }
+  .core-toast__dismiss { width: 44px; height: 44px; }
 }
 .core-toast__dismiss:hover {
   opacity: 1;
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .core-toast__dismiss svg {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 .core-toast-enter-active,
 .core-toast-leave-active {
@@ -3375,24 +3405,7 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
 .process-summary:hover {
   color: color-mix(in srgb, var(--theme-main-text, #fff) 72%, transparent);
 }
-/* user:“把过程行那个图标从现在的浅紫色改成文字色与灰色混合” — 使用主题文字色与中性灰各半混合。 */
-.process-summary-icon {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: color-mix(in srgb, color-mix(in srgb, var(--theme-main-text, #fff) 50%, gray) 44%, transparent);
-  flex: 0 0 auto;
-}
-.process-summary-icon.part-dot--running {
-  background: color-mix(in srgb, var(--theme-main-text, #fff) 50%, gray);
-  animation: part-pulse 1s ease-in-out infinite;
-}
-.process-summary-icon.part-dot--completed {
-  background: color-mix(in srgb, var(--theme-main-text, #fff) 50%, gray);
-}
-.process-summary-icon.part-dot--error {
-  background: color-mix(in srgb, var(--theme-main-text, #fff) 30%, var(--red) 70%);
-}
+.process-summary-icon[data-sunday-state="error"] { color: var(--red); }
 .process-summary-text {
   min-width: 0;
   overflow: hidden;
@@ -3412,15 +3425,6 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 50%, transparent);
-}
-
-.stream-spinner {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--theme-main-text, #fff) 14%, transparent);
-  border-top-color: color-mix(in srgb, var(--theme-main-text, #fff) 50%, gray);
-  flex: 0 0 auto;
 }
 
 /* Compatibility for older product-side class names */
@@ -3469,9 +3473,6 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   .workspace-main,
   .floating-composer {
     transition-duration: .5s !important;
-  }
-  .conversation .status.waiting {
-    animation: none;
   }
   /* 折叠展开由 GSAP 驱动（motion/expandPanel.ts），reduced-motion 时直切无动画 */
 }

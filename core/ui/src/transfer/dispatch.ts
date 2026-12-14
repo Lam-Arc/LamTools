@@ -12,6 +12,15 @@ import { t } from '@/i18n/index.ts'
 import type { PairedDevice } from '@/app/remoteSession.ts'
 import { sendEligibility, type TransferPayload, type TransferTarget } from './send'
 
+type InvokeTransferHost = (command: string, args?: Record<string, unknown>) => Promise<unknown>
+
+/** No phone path, second ticket, or attachment API crosses this boundary. */
+export async function sendAndroidSelectedFile(invoke: InvokeTransferHost, expectedPeer: string): Promise<void> {
+  if (!expectedPeer) throw new Error(t('请先连接要接收文件的电脑'))
+  const id = globalThis.crypto.randomUUID().replaceAll('-', '')
+  await invoke('p2p_send_selected_file', { id, expectedPeer })
+}
+
 /** 一次发送要交给宿主的全部参数。 */
 export interface SendRequest {
   /** 本机源文件绝对路径。 */
@@ -20,6 +29,7 @@ export interface SendRequest {
   name?: string
   /** 对方的地址票（`sunday1:`）。 */
   ticket: string
+  expectedPeer?: string
 }
 
 /** 从记住的设备里取地址票：票是发送方拨号的唯一凭据。 */
@@ -32,7 +42,7 @@ export function ticketForDevice(devices: PairedDevice[], id: string): string {
 export function sendTargetReason(target: TransferTarget, payload: TransferPayload, ticket: string): string {
   const verdict = sendEligibility(target, payload)
   if (!verdict.allowed) return verdict.reason
-  if (!ticket) {
+  if (!ticket && !target.receivesOrdinaryFiles) {
     // 名单里有它、也真的在线，但本机没有可拨的票：诚实说明要重扫，而不是发出去再失败。
     return t('这台设备没有地址票，先在「设备连接」里重新扫码配对。')
   }
@@ -44,6 +54,7 @@ export function sendArgs(request: SendRequest): Record<string, unknown> {
   const args: Record<string, unknown> = { path: request.path, ticket: request.ticket }
   const name = (request.name || '').trim()
   if (name) args.name = name
+  if (request.expectedPeer) args.expectedPeer = request.expectedPeer
   return args
 }
 
@@ -65,6 +76,7 @@ export async function sendFileToDevice(
     const reason = typeof result.reason === 'string' && result.reason ? result.reason : t('发送没有开始。')
     throw new Error(t('发送没有开始：{0}', { 0: reason }))
   }
+  if (!transferId) throw new Error(t('未收到传输编号，不能确认已开始。'))
   return { transferId, name: typeof result?.name === 'string' ? result.name : (request.name || '') }
 }
 

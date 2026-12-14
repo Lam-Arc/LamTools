@@ -5,12 +5,39 @@
     :class="{ 'settings-surface--narrow': narrowSurface }"
     :style="settingsThemeStyle"
   >
+    <!-- (手机先展示完整分类，再打开具体设置)。 -->
+    <section v-if="mobileSettingsOverview" class="mobile-settings-overview">
+      <h1>{{ t('设置') }}</h1>
+      <nav class="mobile-settings-overview__sections" :aria-label="t('设置')">
+        <button
+          v-for="section in sections"
+          :key="section.id"
+          type="button"
+          :data-settings-section="section.id"
+          @click="requestSection(section.id)"
+        >
+          <span class="mobile-settings-overview__icon">
+            <component :is="settingsSectionIcon(section.icon) || Circle" :size="18" :stroke-width="1.8" aria-hidden="true" />
+          </span>
+          <span>{{ section.label }}</span>
+          <ChevronRight :size="17" :stroke-width="1.8" aria-hidden="true" />
+        </button>
+      </nav>
+    </section>
+    <header v-if="isMobileSettings && !mobileSettingsOverview" class="mobile-settings-detail">
+      <button type="button" :aria-label="t('返回设置')" @click="handleMobileBack()">
+        <ChevronLeft :size="22" aria-hidden="true" />
+      </button>
+      <h1>{{ sections.find(section => section.id === resolvedSection)?.label }}</h1>
+    </header>
+    <!-- (首次进入设置时保留实际选中的分区，不要总是回到模型目录。) -->
     <SettingsShell
+          v-if="!mobileSettingsOverview"
           :sections="sections"
           :title="t('Sunday 设置')"
-          :initial-section="props.section"
+          :initial-section="resolvedSection"
           :settings-theme-style="settingsThemeStyle"
-          :hide-nav="props.hideNav"
+          :hide-nav="isMobileSettings || props.hideNav"
           :active-section="resolvedSection"
           :before-section-change="beforeSectionChange"
           @close="requestCloseSettings"
@@ -59,33 +86,11 @@
       <!-- user:“手机端保证简单可靠易用”+(设备连接页直接放进设置，一个入口看到
            配对、连接状态与后台保活；桌面仍走左侧竖栏的整版页面)。 -->
       <section v-if="activeSection === 'account'" class="settings-panel">
-        <RemoteConnectionPanel :platform="commandShellPlatform === 'mobile' ? 'mobile' : 'desktop'" />
-      </section>
-
-      <!-- user:“插件与远程收进设置”+(手机没有左侧竖栏，插件/技能/钩子从设置进；
-           桌面不传 onOpenPlugins，这一节不会出现)。 -->
-      <section v-if="activeSection === 'plugins'" class="settings-panel">
-        <header class="settings-title">
-          <h1>{{ t("插件与工具") }}</h1>
-          <p>{{ t("管理已安装的插件，以及它们带来的技能与钩子。") }}</p>
-        </header>
-        <div class="settings-surface settings-surface--stack">
-          <article class="setting-card">
-            <h3>{{ t("插件") }}</h3>
-            <p>{{ t("开关插件，查看它们提供的界面与工具。") }}</p>
-            <div class="about-actions">
-              <button class="btn btn--primary" type="button" data-settings-open-plugins @click="openPluginsPage('plugins')">{{ t("打开插件管理") }}</button>
-            </div>
-          </article>
-          <article class="setting-card">
-            <h3>{{ t("技能与钩子") }}</h3>
-            <p>{{ t("查看已安装的技能与钩子，按需接入会话。") }}</p>
-            <div class="about-actions">
-              <button class="btn" type="button" data-settings-open-skills @click="openPluginsPage('skills')">{{ t("打开技能") }}</button>
-              <button class="btn" type="button" data-settings-open-hooks @click="openPluginsPage('hooks')">{{ t("打开钩子") }}</button>
-            </div>
-          </article>
-        </div>
+        <RemoteConnectionPanel
+          :platform="commandShellPlatform === 'mobile' ? 'mobile' : 'desktop'"
+          :pair-on-open="pairOnOpen"
+          :open-device-desktop="props.openDeviceDesktop"
+        />
       </section>
 
       <section v-if="activeSection === 'pet'" class="settings-panel">
@@ -93,6 +98,10 @@
       </section>
 
       <section v-if="activeSection === 'models'" class="settings-panel models-panel">
+        <!-- (有分区导航时直接显示目录与调用台切换)。 -->
+        <header v-if="!isMobileSettings" class="settings-title" data-section-heading>
+          <h1>{{ t("模型与供应商") }}</h1>
+        </header>
         <!-- user:“去把模型调用台从左竖栏 apprail 中移除，放进设置-模型与供应商里面作为一个子功能，自行设计”+
              (调用台是这一区的第二个子视图：配置默认停在供应商与模型，切过去才是直接调用模型试跑。
               用 v-show 留住配置面板，切走再切回来不会丢掉正在编辑的草稿。) -->
@@ -136,7 +145,7 @@
 
       <section v-if="activeSection === 'appearance'" class="settings-panel settings-panel--appearance">
         <header class="settings-title">
-          <h1>{{ t("界面") }}</h1>
+          <h1 data-section-heading>{{ t("界面") }}</h1>
           <p>{{ t("主题和密度只影响当前 Sunday 界面。") }}</p>
         </header>
 
@@ -227,7 +236,7 @@
               :disabled="commandShellLoading || commandShellSaving"
               @update:model-value="updateCommandShellPreference"
             />
-            <span v-if="commandShellSaving" class="muted" role="status">{{ t("正在保存…") }}</span>
+            <span v-if="commandShellSaving" class="muted" role="status"><SundayStatus kind="loading">{{ t("正在保存…") }}</SundayStatus></span>
           </div>
           <p v-if="commandShellPlatform === 'windows'" class="hook-meta">{{ t("自动模式按 WSL → Git Bash → PowerShell 的顺序选择可用 shell；手动选择的 shell 不可用时也会按此顺序回退。") }}</p>
           <p v-else class="hook-meta">{{ t("Linux 直接运行本机命令，不提供 Windows shell 选择。") }}</p>
@@ -241,6 +250,7 @@
 
       <section v-if="activeSection === 'permissions'" class="settings-panel permissions-panel">
         <header class="settings-title">
+          <h1 v-if="!isMobileSettings" data-section-heading>{{ t("权限") }}</h1>
           <p>{{ t("控制新会话的默认权限；当前任务可以在输入框中临时调整。") }}</p>
         </header>
 
@@ -375,7 +385,7 @@
 
       <section v-if="activeSection === 'agents'" class="settings-panel">
         <header class="settings-title">
-          <h1>{{ t("上下文") }}</h1>
+          <h1 data-section-heading>{{ t("上下文") }}</h1>
           <p>{{ t("全局上下文。注入顺序：全局 AGENTS.md（优先级 5）→ 项目 AGENTS.md（10）；load_context 的 addition/except 全局叠加到每个工作区。") }}</p>
         </header>
         <div class="settings-surface settings-surface--stack">
@@ -506,7 +516,7 @@
 
       <section v-if="activeSection === 'about'" class="settings-panel">
         <header class="settings-title">
-          <h1>{{ t("关于与更新") }}</h1>
+          <h1 data-section-heading>{{ t("关于与更新") }}</h1>
           <p>{{ t("当前版本与软件更新（优先读取官网更新清单，官网不可达时回退 GitHub Releases）。") }}</p>
         </header>
         <div class="settings-surface settings-surface--stack">
@@ -518,11 +528,11 @@
               {{ updateStatus === 'checking' ? t("正在检查…") : t("检查更新") }}
             </button>
           </div>
-          <p v-if="updateStatus === 'up_to_date' && updateInternalBuild" class="about-status" data-update-internal>{{ t("内部测试版，已跳过应用内更新检查（请用 update-constant.ps1 更新）") }}</p>
-          <p v-else-if="updateStatus === 'up_to_date' && updateNoInstallerForPlatform" class="about-status" data-update-no-installer>{{ t("已发布 v") }}{{ updateLatestVersion }}{{ t("，但没有适用于本平台的安装包（可到发布页查看）") }}</p>
-          <p v-else-if="updateStatus === 'up_to_date'" class="about-status" data-update-up-to-date>{{ t("已是最新版本（v") }}{{ updateLatestVersion }}<template v-if="updateSourceLabel">{{ t("· 来源：") }}{{ updateSourceLabel }}</template>）
+          <p v-if="updateStatus === 'up_to_date' && updateInternalBuild" class="about-status" data-update-internal><SundayStatusMark kind="notice" :size="16" /> {{ t("此内测版由开发者更新。") }}</p>
+          <p v-else-if="updateStatus === 'up_to_date' && updateNoInstallerForPlatform" class="about-status" data-update-no-installer><SundayStatusMark kind="notice" :size="16" /> {{ t("已发布 v") }}{{ updateLatestVersion }}{{ t("，但没有适用于本平台的安装包（可到发布页查看）") }}</p>
+          <p v-else-if="updateStatus === 'up_to_date'" class="about-status" data-update-up-to-date><SundayStatusMark kind="success" :size="16" /> {{ t("已是最新版本（v") }}{{ updateLatestVersion }}<template v-if="updateSourceLabel">{{ t("· 来源：") }}{{ updateSourceLabel }}</template>）
           </p>
-          <p v-else-if="updateStatus === 'check_failed'" class="about-status error" data-update-error>{{ t("检查失败：") }}{{ updateError }}{{ t("（检查网络后重试）") }}</p>
+          <p v-else-if="updateStatus === 'check_failed'" class="about-status error" data-update-error><SundayStatusMark kind="error" :size="16" /> {{ t("检查失败：") }}{{ updateError }}{{ t("（检查网络后重试）") }}</p>
         </article>
         <article v-if="updateStatus === 'update_available'" class="setting-card" data-update-available>
           <h3>{{ t("发现新版本 v") }}{{ updateLatestVersion }}<span v-if="updateSourceLabel" class="muted">{{ t("· 来源：") }}{{ updateSourceLabel }}</span></h3>
@@ -553,8 +563,8 @@
             >{{ t("下载安装包") }}</button>
             <button class="btn btn--quiet" type="button" data-open-release-page @click="openUpdateReleasePage">{{ t("查看发布说明") }}</button>
           </div>
-          <p v-if="updateInstallError" class="about-status error" data-install-error>{{ updateInstallError }}</p>
-          <p v-else-if="updateInstallMessage" class="about-status" data-install-status>{{ updateInstallMessage }}</p>
+          <p v-if="updateInstallError" class="about-status error" data-install-error><SundayStatusMark kind="error" :size="16" /> {{ updateInstallError }}</p>
+          <p v-else-if="updateInstallMessage" class="about-status" data-install-status><SundayStatusMark kind="notice" :size="16" /> {{ updateInstallMessage }}</p>
           <p v-if="updateInstallState === 'downloading'" class="about-status" data-install-progress>
             {{ updateInstallProgressLabel || t("正在下载…") }}
           </p>
@@ -584,6 +594,8 @@
   </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import OperationTrustSettings from './OperationTrustSettings.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
@@ -595,7 +607,7 @@ import { settingsThemeVars } from '@/helpers/settingsTheme.ts'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useThemeStudio } from '@/composables/useThemeStudio.ts'
 import { createSettingsDraftGuard, useSettingsDraft } from '@/composables/useSettingsDraftGuard.ts'
-import { X } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Circle, X } from 'lucide-vue-next'
 import { THEME_PRESETS } from '@/data/theme-presets.ts'
 import {
   CORE_PERMISSION_PRESET_DESCRIPTIONS,
@@ -629,7 +641,7 @@ import CoreModelCatalog from '@/components/CoreModelCatalog.vue'
 // user:“放进设置-模型与供应商里面作为一个子功能”+(直接复用调用台组件，不另写一份)。
 import DirectCallView from '@/components/DirectCallView.vue'
 import SundaySegmented from '@/components/SundaySegmented.vue'
-import { CORE_SETTINGS_SECTIONS, type SettingsSection } from '@/components/settingsSections.ts'
+import { CORE_SETTINGS_SECTIONS, settingsSectionIcon, type SettingsSection } from '@/components/settingsSections.ts'
 import ThemeEditor from '@/components/ThemeEditor.vue'
 import CoreBubbleAppearance from '@/components/CoreBubbleAppearance.vue'
 import MessageStreamSettings from '@/components/settings/MessageStreamSettings.vue'
@@ -680,6 +692,7 @@ export type {
 } from '@/components/model-catalog/types.ts'
 
 const props = withDefaults(defineProps<{
+  openDeviceDesktop?: (device: import('@/app/remoteSession').PairedDevice) => void
   models: CoreSettingsModel[]
   providers: CoreSettingsProvider[]
   modelGroups?: CoreSettingsModelGroup[]
@@ -690,6 +703,7 @@ const props = withDefaults(defineProps<{
   hideNav?: boolean
   /** Controlled section from the host's drawer nav. */
   activeSection?: string
+  pairOnOpen?: boolean
   density: CoreSettingsDensity
   theme: ThemeData
   contentWidth?: number
@@ -774,9 +788,6 @@ const sections = computed<SettingsSection[]>(() => (
     ? [...visibleSections.value, { id: 'plugins', get label() { return t('插件与工具') }, icon: 'puzzle' }]
     : visibleSections.value
 ))
-function openPluginsPage(section: string): void {
-  props.onOpenPlugins?.(section)
-}
 
 // user:“去把模型调用台从左竖栏 apprail 中移除，放进设置-模型与供应商里面作为一个子功能，自行设计”+
 // (默认仍是供应商与模型；调用台作为同区第二个子视图，名字沿用原来的「调用台」)。
@@ -825,8 +836,14 @@ onMounted(() => {
   void refreshOverlayState()
 })
 const draftGuard = createSettingsDraftGuard()
+const isMobileSettings = computed(() => props.commandShellPlatform === 'mobile')
+const mobileSettingsOverview = ref(isMobileSettings.value && !(props.activeSection || props.section))
 const resolvedSection = ref(props.activeSection || props.section || sections.value[0]?.id || '')
-function beforeSectionChange(_id: string, proceed: () => void) {
+function beforeSectionChange(id: string, proceed: () => void) {
+  if (id === 'plugins' && props.onOpenPlugins) {
+    draftGuard.requestNavigation(() => props.onOpenPlugins?.('plugins'), { section: resolvedSection.value })
+    return
+  }
   draftGuard.requestNavigation(proceed, { section: resolvedSection.value })
 }
 function onSectionChange(id: string) {
@@ -834,6 +851,15 @@ function onSectionChange(id: string) {
   emit('section-change', id)
 }
 function requestSection(id: string) {
+  if (id === 'plugins' && props.onOpenPlugins) {
+    beforeSectionChange(id, () => undefined)
+    return
+  }
+  if (isMobileSettings.value && mobileSettingsOverview.value) {
+    mobileSettingsOverview.value = false
+    onSectionChange(id)
+    return
+  }
   if (id === resolvedSection.value) return
   beforeSectionChange(id, () => onSectionChange(id))
 }
@@ -843,7 +869,12 @@ watch(() => props.activeSection, id => { if (id) requestSection(id) })
 function requestCloseSettings() {
   draftGuard.requestNavigation(() => emit('close'))
 }
-defineExpose({ requestNavigation: draftGuard.requestNavigation, requestSection })
+function handleMobileBack(): boolean {
+  if (!isMobileSettings.value || mobileSettingsOverview.value) return false
+  draftGuard.requestNavigation(() => { mobileSettingsOverview.value = true }, { section: resolvedSection.value })
+  return true
+}
+defineExpose({ requestNavigation: draftGuard.requestNavigation, requestSection, handleMobileBack })
 
 // ── Update check state (共享实例由 App.vue 传入以便启动时自动检查；缺省自建) ──
 const updateAutoCheck = ref(readUpdateAutoCheck())
@@ -1281,6 +1312,88 @@ onUnmounted(() => {
 <style scoped src="../styles/core-settings-permissions.css"></style>
 
 <style scoped>
+.mobile-settings-overview {
+  padding: var(--space-4) var(--space-1) var(--space-5);
+}
+
+.mobile-settings-overview h1 {
+  margin: 0 0 var(--space-4);
+  font-size: 32px;
+  line-height: 1.18;
+  letter-spacing: -.035em;
+}
+
+.mobile-settings-overview__sections {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--settings-main-border, var(--theme-main-border));
+  border-radius: var(--radius-lg);
+  background: var(--settings-main-soft-background, var(--theme-main-soft-background));
+}
+
+.mobile-settings-overview__sections button,
+.mobile-settings-detail button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mobile-settings-overview__sections button {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  min-height: 52px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
+  text-align: start;
+}
+
+.mobile-settings-overview__sections button + button {
+  border-top: 1px solid var(--settings-main-border, var(--theme-main-border));
+}
+
+.mobile-settings-overview__sections button:hover {
+  background: color-mix(in srgb, currentColor var(--alpha-hover), transparent);
+}
+
+.mobile-settings-overview__sections button:focus-visible,
+.mobile-settings-detail button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+.mobile-settings-overview__icon {
+  display: grid;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, currentColor var(--alpha-hover), transparent);
+}
+
+.mobile-settings-detail {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 56px;
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--settings-main-border, var(--theme-main-border));
+}
+
+.mobile-settings-detail button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+}
+
+.mobile-settings-detail h1 {
+  margin: 0;
+  font-size: 20px;
+}
 /* user:"手机悬浮环开关与授权入口"+(只有手机才有的一块；样式就近放着，不去改共享的设计变量)。 */
 .mobile-overlay-card {
   margin-top: 14px;

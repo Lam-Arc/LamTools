@@ -531,6 +531,8 @@ export interface ProjectGroup {
   /** Optional host-provided visual metadata for project navigation. */
   iconKey?: string;
   colorKey?: string;
+  /** Revision of the project represented by this rendered card. */
+  revision?: number;
   /** False marks compatibility/read-only groups that cannot be mutated. */
   canManage?: boolean;
   sessions: SessionItem[];

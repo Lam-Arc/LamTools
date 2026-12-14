@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EasyNet</title>
+    <style>
+      html, body, #app, #app > .nx-mount { width: 100%; height: 100%; margin: 0; min-height: 0; }
+      body { background: var(--theme-main-background, #111416); color: var(--theme-main-text, #e8eeeb); }
+      #app > .nx-mount { overflow: auto; }
+      #app > p { padding: 1rem; font-family: var(--font-sans, system-ui, sans-serif); }
+    </style>
+    <link rel="stylesheet" href="./src/redesign.css" />
+    <script type="module" src="./browser.mjs"></script>
+  </head>
+  <body>
+    <!-- (在实际浏览器文档中挂载随包的原有控制台)。 -->
+    <main id="app"><p role="status">正在连接 EasyNet…</p></main>
+  </body>
+</html>

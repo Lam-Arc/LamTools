@@ -1,0 +1,5 @@
+/* (可见导航已经说明所在分区时，只隐藏重复名称)。 */
+[data-section-nav] [data-section-heading] {
+  /* Match the behavior of a hidden element even when a component defines its own display. */
+  display: none !important;
+}

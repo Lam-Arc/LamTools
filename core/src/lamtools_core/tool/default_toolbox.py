@@ -27,6 +27,7 @@ from lamtools_core.tool.approval import ApprovalGate, PermissionResolver
 from lamtools_core.tool.loadtools import LoadTools, mode_tool_set
 from lamtools_core.tool.command import run_subprocess
 from lamtools_core.tool.command_tools import CommandToolHandlers
+from lamtools_core.tool.optional_arguments import optional_string
 from lamtools_core.tool.durable_tools import (
     OperationExecutor,
     durable_tool_handlers,
@@ -75,13 +76,17 @@ from lamtools_core.tool.library_tools import (
 # 一个模型工具，和资料库工具并列；具体执行仍走共享 operation catalog)。
 from lamtools_core.library.tools import (
     LIBRARY_FILES_TOOL_NAME,
+    LIBRARY_MOVE_TOOL_NAME,
+    LIBRARY_NOTE_SAVE_TOOL_NAME,
+    library_move_tool_spec,
+    library_note_save_tool_spec,
     library_tool_handlers,
     library_tool_spec,
 )
 from lamtools_core.tool.permission import ASK_USER, AUTO_ALLOW, HARD_BLOCK, PermissionTier
 from lamtools_core.tool.web_tools import make_web_fetch_handler
 from lamtools_core.tool.search import build_web_search_handler
-from lamtools_core.tool.workspace_files import (
+from lamtools_core.file_library.workspace import (
     DEFAULT_MAX_LIST_ITEMS,
     DEFAULT_MAX_SEARCH_RESULTS,
     DEFAULT_MAX_TEXT_LENGTH,
@@ -1578,21 +1583,29 @@ class CoreToolbox:
             )
         }
         if enable_library_tool and operation_executor is not None:
-            core_spec_names.add(LIBRARY_FILES_TOOL_NAME)
+            core_spec_names.update((LIBRARY_FILES_TOOL_NAME, LIBRARY_MOVE_TOOL_NAME, LIBRARY_NOTE_SAVE_TOOL_NAME))
+        from lamtools_core.plugin_system.manager_tools import plugin_manager_tool_specs
+
+        plugin_manager_specs = (
+            plugin_manager_tool_specs() if (enable_plugin_manager and operation_executor is not None) else []
+        )
+        core_spec_names.update(spec.name for spec in plugin_manager_specs)
         resolved_plugin_specs: list[ToolSpec] = []
         plugin_seen: dict[str, str] = {}
+        duplicate_static_names: set[str] = set()
         for spec in self.plugin_tool_specs:
-            if spec.name not in self.manifest_tool_permissions:
-                self.manifest_tool_permissions[spec.name] = spec.permission  # type: ignore[assignment]
-            if spec.permission == HARD_BLOCK:
-                self.manifest_hard_block_tools.add(spec.name)
-                self.tool_permissions[spec.name] = HARD_BLOCK
             if spec.name in core_spec_names:
                 self._plugin_conflicts[spec.name] = (
                     f"tool name '{spec.name}' conflicts with a core tool"
                 )
                 continue
+            if spec.name not in self.manifest_tool_permissions:
+                self.manifest_tool_permissions[spec.name] = spec.permission  # type: ignore[assignment]
+            if spec.permission == HARD_BLOCK:
+                self.manifest_hard_block_tools.add(spec.name)
+                self.tool_permissions[spec.name] = HARD_BLOCK
             if spec.name in plugin_seen:
+                duplicate_static_names.add(spec.name)
                 self._plugin_conflicts[spec.name] = (
                     f"tool name '{spec.name}' also declared by plugin "
                     f"'{plugin_seen[spec.name]}'"
@@ -1605,7 +1618,10 @@ class CoreToolbox:
                 self._plugin_conflicts[spec.name] = "tool is hard_blocked by manifest"
                 continue
             resolved_plugin_specs.append(spec)
-        self.plugin_tool_specs = resolved_plugin_specs
+        self._static_plugin_name_conflicts = duplicate_static_names
+        self.plugin_tool_specs = [
+            spec for spec in resolved_plugin_specs if spec.name not in duplicate_static_names
+        ]
         self._plugin_timeouts: dict[str, float] = {
             spec.name: float(spec.metadata["timeout"])
             for spec in self.plugin_tool_specs
@@ -1616,10 +1632,12 @@ class CoreToolbox:
             arrange=enable_arrange_tool and operation_executor is not None,
         )
         if enable_library_tool and operation_executor is not None:
-            durable_specs.append(library_tool_spec())
+            durable_specs.extend((library_tool_spec(), library_move_tool_spec(), library_note_save_tool_spec()))
             # 只读搜索与资产编辑不触碰磁盘文件：按 1 级登记，否则未知工具会
             # 落到 3 级并每次弹审批（文件写操作不在这个工具里）。
             self._native_operation_levels[LIBRARY_FILES_TOOL_NAME] = 1
+            self._native_operation_levels[LIBRARY_MOVE_TOOL_NAME] = 2  # (沿用已审批的文件变更档位)
+            self._native_operation_levels[LIBRARY_NOTE_SAVE_TOOL_NAME] = 2
         for spec in durable_specs:
             self.tool_permissions[spec.name] = spec.permission  # type: ignore[assignment]
         for spec in self.plugin_tool_specs:
@@ -1640,11 +1658,6 @@ class CoreToolbox:
                 self._native_operation_levels[spec.name] = (
                     1 if spec.permission == "auto_allow" else 2
                 )
-        from lamtools_core.plugin_system.manager_tools import plugin_manager_tool_specs
-
-        plugin_manager_specs = (
-            plugin_manager_tool_specs() if (enable_plugin_manager and operation_executor is not None) else []
-        )
         for spec in plugin_manager_specs:
             self.tool_permissions[spec.name] = spec.permission  # type: ignore[assignment]
         for name in self.disabled_tools:
@@ -1655,10 +1668,11 @@ class CoreToolbox:
             if name in self.disabled_tools or name in self.manifest_tool_permissions:
                 continue
             self.tool_permissions[name] = tier  # type: ignore[assignment]
-        # Dynamic plugin specs declare their own permission; prime
-        # the permission map BEFORE the approval gate snapshots it, so those
-        # tools are gated per declaration instead of defaulting to HARD_BLOCK.
-        self._dynamic_plugin_specs()
+        self._static_tool_names = core_spec_names | duplicate_static_names | {
+            spec.name for spec in [*durable_specs, *plugin_manager_specs, *self.plugin_tool_specs]
+        }
+        # Register dynamic permissions before the approval gate snapshots them.
+        self._collect_dynamic_plugin_tools()
         self.approval_gate = ApprovalGate(
             work_root=self.work_root,
             tool_permissions=self.tool_permissions,
@@ -1751,29 +1765,37 @@ class CoreToolbox:
                 pass
         return fallback
 
-    def _dynamic_plugin_specs(self, *, work_root: Path | None = None) -> list[ToolSpec]:
+    def _collect_dynamic_plugin_tools(
+        self, *, work_root: Path | None = None,
+    ) -> tuple[list[ToolSpec], dict[str, Any], set[str]]:
         from lamtools_core.plugin_system.tool_extensions import ToolExtensionProvider
-        specs: list[ToolSpec] = []
-        native_ids: set[int] = set()
-        native_names: set[str] = set()
-        other_names: set[str] = set()
+
+        active: dict[str, tuple[ToolSpec, Any, bool]] = {}
+        conflicts: set[str] = set()
         effective_root = work_root or self.work_root
+        session_id = self._tool_session()
         for provider in self.plugin_tool_providers:
             try:
-                bundle = self._invoke_plugin_provider(provider, effective_root, self._tool_session())
-            except Exception:  # noqa: BLE001 — plugin tools must never break the toolbox
+                bundle = self._invoke_plugin_provider(provider, effective_root, session_id)
+                handlers = getattr(bundle, "handlers", {}) or {}
+                contributed = [
+                    (spec, handlers.get(spec.name))
+                    for spec in getattr(bundle, "specs", ()) or ()
+                    if spec.name not in self._static_tool_names and self._plugin_spec_available(spec)
+                ]
+            except Exception:  # noqa: BLE001 — a broken provider is unavailable
                 continue
-            contributed = [spec for spec in list(getattr(bundle, "specs", []) or []) if self._plugin_spec_available(spec)]
-            specs.extend(contributed)
-            if isinstance(provider, ToolExtensionProvider):
-                native_ids.update(id(spec) for spec in contributed)
-                native_names.update(spec.name for spec in contributed)
-            else:
-                other_names.update(spec.name for spec in contributed)
-        # user:“宿主能力补齐和接口完善与文档更新”+(新旧动态提供方同名时关闭两个入口，不能按提供方顺序误执行)。
-        self._dynamic_conflicts = native_names & other_names
-        specs = [spec for spec in specs if spec.name not in self._dynamic_conflicts]
-        specs = [spec for spec in specs if self._plugin_spec_available(spec)]
+            managed = isinstance(provider, ToolExtensionProvider)
+            for spec, handler in contributed:
+                if spec.name in active:
+                    conflicts.add(spec.name)
+                    continue
+                active[spec.name] = (spec, handler if callable(handler) else None, managed)
+        for name in conflicts:
+            active.pop(name, None)
+        specs = [entry[0] for entry in active.values()]
+        matching_handlers = {name: entry[1] for name, entry in active.items() if entry[1] is not None}
+        native_ids = {id(entry[0]) for entry in active.values() if entry[2]}
         # Dynamic plugin tools carry their own permission on the
         # spec; register it so the approval gate treats them per declaration
         # instead of defaulting unknown names to HARD_BLOCK.
@@ -1812,7 +1834,7 @@ class CoreToolbox:
                     approval_gate.tool_permissions[spec.name] = HARD_BLOCK
                 elif spec.name not in approval_gate.tool_permissions:
                     approval_gate.tool_permissions[spec.name] = spec.permission
-        return specs
+        return specs, matching_handlers, conflicts
 
     def _plugin_spec_available(self, spec: ToolSpec) -> bool:
         """Apply the host lifecycle gate to a plugin contribution.
@@ -1835,9 +1857,10 @@ class CoreToolbox:
             for spec in self._specs
             if spec.name not in self.disabled_tools and self._plugin_spec_available(spec)
         ]
+        dynamic_specs, _, _ = self._collect_dynamic_plugin_tools()
         plugin_specs = [
             replace(spec, permission=self._effective_tool_permission(spec.name, spec.permission))
-            for spec in self._dynamic_plugin_specs()
+            for spec in dynamic_specs
             if spec.name not in self.disabled_tools and spec.name not in self.manifest_hard_block_tools
         ]
         return [spec for spec in [*specs, *plugin_specs]
@@ -2074,8 +2097,8 @@ class CoreToolbox:
             })
         call = self._pin_execution_arguments(call)
         self._refresh_runtime_permissions()
-        self._dynamic_plugin_specs(work_root=self._call_work_root(call, self.work_root))
-        if call.name in self._dynamic_conflicts:
+        _, _, conflicts = self._collect_dynamic_plugin_tools(work_root=self._call_work_root(call, self.work_root))
+        if call.name in conflicts or call.name in self._static_plugin_name_conflicts:
             return replace(call, requires_approval=False, metadata={**dict(call.metadata or {}), "approval": {
                 "tier": HARD_BLOCK, "blocked": True, "requires_approval": False, "reason": "Conflicting dynamic tool providers",
             }})
@@ -2214,8 +2237,8 @@ class CoreToolbox:
         )
 
     async def pre_tool_call(self, call: ToolCall, context: ToolContext) -> ToolResult | None:
-        self._dynamic_plugin_specs(work_root=self._call_work_root(call, self.work_root))
-        if call.name in self._dynamic_conflicts:
+        _, _, conflicts = self._collect_dynamic_plugin_tools(work_root=self._call_work_root(call, self.work_root))
+        if call.name in conflicts or call.name in self._static_plugin_name_conflicts:
             return ToolResult(call.id, call.name, status="blocked", error="Conflicting dynamic tool providers", error_code="tool/name-conflict")
         for host in self._tool_extension_hosts:
             blocked = await host.before(call, context)
@@ -2249,8 +2272,8 @@ class CoreToolbox:
         # caller presents a serialized call without going through
         # ``prepare_call`` first.
         provider_root = self._call_work_root(call, self.work_root)
-        self._dynamic_plugin_specs(work_root=provider_root)
-        if call.name in self._dynamic_conflicts:
+        _, matching_handlers, conflicts = self._collect_dynamic_plugin_tools(work_root=provider_root)
+        if call.name in conflicts or call.name in self._static_plugin_name_conflicts:
             return ToolResult(call.id, call.name, status="blocked", error="Conflicting dynamic tool providers", error_code="tool/name-conflict")
         if (
             self.agent_tool_whitelist is not None
@@ -2325,18 +2348,11 @@ class CoreToolbox:
                 status="blocked",
                 error=f"Plugin disabled: {plugin_name}",
             )
-        # user:“宿主能力补齐和接口完善与文档更新”+(已绑定的受管工具只从其真实所有者取 handler，旧提供方未声明的处理函数不能抢占)。
-        owned_providers = [host.provider for host in self._tool_extension_hosts if call.name in host.known]
-        handler = None if owned_providers else self._handlers.get(call.name)
+        # The handler must come from the same live bundle that declared the
+        # visible schema. A hidden or undeclared handler never takes over.
+        handler = self._handlers.get(call.name)
         if handler is None:
-            for provider in owned_providers or self.plugin_tool_providers:
-                try:
-                    bundle = self._invoke_plugin_provider(provider, provider_root, self._tool_session())
-                    handler = (getattr(bundle, "handlers", {}) or {}).get(call.name)
-                except Exception:  # noqa: BLE001
-                    handler = None
-                if handler is not None:
-                    break
+            handler = matching_handlers.get(call.name)
         if handler is None:
             return ToolResult(call_id=call.id, name=call.name, status="blocked", error=f"Unknown tool: {call.name}")
         timeout = self._plugin_timeouts.get(call.name)
@@ -2519,7 +2535,10 @@ class CoreToolbox:
             if action in {"create", "close", "delete"}:
                 missing = [
                     key for key in ("type", "name", "model", "reasoning_level")
-                    if not str(args.get(key) or "").strip()
+                    # A model that fills an unused required slot with the word
+                    # "null" has not supplied a value; report it as missing
+                    # instead of resolving a model literally named "null".
+                    if not optional_string(args.get(key))
                 ]
                 if missing:
                     return ToolResult(

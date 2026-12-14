@@ -81,7 +81,8 @@ export const DEFAULT_MESSAGE_STREAM: MessageStreamSettings = {
   // user:“消息正文 行距 1.2~2.0”+(默认取会话正文现有观感 14px/1.5，装好设置项后
   // 不改设置时排版与之前完全一致。)
   bodyLineHeight: 1.5,
-  bodyParaGap: 12,
+  // (默认段距收紧，已保存的段距仍由用户设置决定)。
+  bodyParaGap: 8,
   bodyContainer: 'none',
 
   procTitleFont: 'inherit',

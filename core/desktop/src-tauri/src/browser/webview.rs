@@ -63,7 +63,8 @@ pub async fn create(
             .path()
             .app_data_dir()
             .map_err(|error| BrowserError::internal(format!("无法定位应用数据目录：{error}")))?;
-        let environment = profile.resolve(&app_data)?;
+        // (普通网页只用该实例独立的 Browser 目录，不跟主界面共用)。
+        let environment = profile.resolve(crate::webview_profile::browser_root(&app_data))?;
         let hwnd_raw = window
             .hwnd()
             .map_err(|error| BrowserError::internal(format!("拿不到主窗口句柄：{error}")))?

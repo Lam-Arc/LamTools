@@ -771,7 +771,7 @@ pub fn runtime_list_pending_approvals(engine: &DbEngine) -> Result<Value, DbErro
 pub fn runtime_list_live_status_rows(engine: &DbEngine) -> Result<Value, DbError> {
     engine.read(|conn| {
         let mut stmt = conn.prepare_cached(
-            "SELECT thread_id, runtime_state_json, pending_approval_json \
+            "SELECT thread_id, runtime_state_json, pending_approval_json, revision \
              FROM core_runtime_sessions \
              WHERE json_extract(runtime_state_json, '$.status') IN ('interrupting', 'running', 'waiting')",
         )?;
@@ -781,8 +781,10 @@ pub fn runtime_list_live_status_rows(engine: &DbEngine) -> Result<Value, DbError
             let tid: String = row.get(0)?;
             let state_raw: Option<String> = row.get(1)?;
             let pending_raw: Option<String> = row.get(2)?;
+            let revision: i64 = row.get(3)?;
             out.push(json!({
                 "thread_id": tid,
+                "revision": revision,
                 "runtime_state_json": parse_json_obj(state_raw),
                 "pending_approval_json": parse_json_obj(pending_raw),
             }));
@@ -1080,22 +1082,26 @@ pub fn events_find_turn_event(
     thread_id: &str,
     turn_id: &str,
     terminal_only: bool,
+    run_id: Option<&str>,
+    method: Option<&str>,
 ) -> Result<Value, DbError> {
     engine.read(|conn| {
         let extra = if terminal_only {
             " AND method = 'core/runItem' \
               AND json_extract(payload_json, '$.kind') = 'status' \
-              AND json_extract(payload_json, '$.status') IN ('completed', 'failed', 'error', 'cancelled', 'interrupted') \
+              AND json_extract(payload_json, '$.status') IN ('completed', 'failed', 'error', 'cancelled', 'interrupted', 'skipped') \
               AND json_extract(payload_json, '$.payload.type') = 'turn'"
         } else {
             ""
         };
         let sql = format!(
             "SELECT {EVENT_COLS} FROM core_app_events \
-             WHERE thread_id = ?1 AND turn_id = ?2{extra} ORDER BY seq DESC LIMIT 1"
+             WHERE thread_id = ?1 AND turn_id = ?2{extra} \
+             AND (?3 IS NULL OR json_extract(payload_json, '$.run_id') = ?3) AND (?4 IS NULL OR method = ?4) \
+             ORDER BY seq DESC LIMIT 1"
         );
         let mut stmt = conn.prepare_cached(&sql)?;
-        let mut rows = stmt.query(params![thread_id, turn_id])?;
+        let mut rows = stmt.query(params![thread_id, turn_id, run_id, method])?;
         if let Some(row) = rows.next()? {
             Ok(event_from_row(row)?)
         } else {

@@ -10,11 +10,18 @@ the agent all work on the same plain files.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
+import stat
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+from lamtools_core.plugin_system.file_lock import locked_file
+from lamtools_core.runtime.single_instance import SchedulerLease
 
 #: The designated folder inside every project workspace.
 PLAN_LIBRARY_DIRNAME = "方案"
@@ -206,6 +213,10 @@ class PlanLibraryError(ValueError):
     """A library file operation cannot be performed safely."""
 
 
+class PlanLibraryConflict(PlanLibraryError):
+    """The document changed while applying the requested metadata patch."""
+
+
 def normalize_plan_type(raw: str | None) -> str:
     """A frontmatter 类型 (code or Chinese label) as a plan-type code; unknown → ''."""
     cleaned = (raw or "").strip()
@@ -306,9 +317,9 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     A document without frontmatter (or with an unterminated block) comes back
     with empty fields and the text intact — the body is still readable.
     """
-    if not text.startswith("---"):
-        return {}, text
     lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}, text
     for index in range(1, len(lines)):
         if lines[index].strip() == "---":
             fields: dict[str, str] = {}
@@ -327,17 +338,23 @@ def _upsert_frontmatter_field(text: str, key: str, value: str | None) -> str:
     set. The body is never touched.
     """
     lines = text.splitlines(keepends=True)
-    if text.startswith("---"):
+    eol = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    if value is not None:
+        value = " ".join(value.splitlines())
+    if lines and lines[0].strip() == "---":
         for index in range(1, len(lines)):
             if lines[index].strip() == "---":
                 head, body = lines[: index + 1], lines[index + 1 :]
-                kept = [line for line in head[1:-1] if not line.strip().lower().startswith(f"{key.lower()}:")]
+                kept = [
+                    line for line in head[1:-1]
+                    if line.partition(":")[0].strip().lower() != key.lower()
+                ]
                 if value is not None:
-                    kept.append(f"{key}: {value}\n")
-                return "---\n" + "".join(kept) + "---\n" + "".join(body)
+                    kept.append(f"{key}: {value}{eol}")
+                return head[0] + "".join(kept) + head[-1] + "".join(body)
     if value is None:
         return text
-    return f"---\n{key}: {value}\n---\n{text}"
+    return f"---{eol}{key}: {value}{eol}---{eol}{text}"
 
 
 def normalize_plan_status(raw: str | None) -> str:
@@ -399,7 +416,7 @@ def _entry_for(path: Path, work_root: str | Path) -> dict[str, Any]:
     topic = ""
     related: list[str] = []
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except (UnicodeDecodeError, PermissionError, OSError):
         text = ""
     if text:
@@ -506,6 +523,101 @@ def _resolve_folder(work_root: str | Path, folder: str, *, must_exist: bool = Tr
     return target
 
 
+@contextmanager
+def _metadata_lease(work_root: str | Path) -> Iterator[None]:
+    lease = SchedulerLease(plan_library_root(work_root) / ".metadata.lock")
+    if not lease.acquire():
+        raise PlanLibraryConflict("方案正在更新，请稍后重试")
+    try:
+        yield
+    finally:
+        lease.release()
+
+
+def _publish_plan_bytes(target: Path, content: bytes, *, expected: bytes | None = None) -> None:
+    descriptor, name = tempfile.mkstemp(prefix=".plan-", suffix=".tmp", dir=target.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as staged:
+            staged.write(content)
+            staged.flush()
+            os.fsync(staged.fileno())
+        if expected is None:
+            if os.name == "nt":
+                temporary.rename(target)  # Publish exclusively with Windows rename.
+            else:
+                os.link(temporary, target)  # Publish a complete file without overwriting.
+        else:
+            try:
+                shutil.copymode(target, temporary)
+                latest = target.read_bytes()
+            except FileNotFoundError as exc:
+                raise PlanLibraryConflict("方案刚被移动或删除，请刷新后重试") from exc
+            if latest != expected:
+                raise PlanLibraryConflict("方案正文刚被修改，请刷新后重试")
+            os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _read_plan_bytes(target: Path) -> tuple[bytes, str, str]:
+    raw = target.read_bytes()
+    encoding = "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"
+    return raw, raw.decode(encoding), encoding
+
+
+def _project_text_revision(raw: bytes) -> str:
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def _resolve_project_text_file(work_root: str | Path, path: str) -> tuple[Path, Path]:
+    root = Path(work_root).resolve()
+    target = (root / path).resolve()
+    relative = target.relative_to(root)
+    if any(":" in part for part in relative.parts):
+        raise ValueError("Project text does not allow stream paths")
+    if not stat.S_ISREG(target.stat().st_mode):
+        raise IsADirectoryError("Project text target is not an ordinary file")
+    return target, relative
+
+
+def read_project_text_file(work_root: str | Path, path: str) -> dict[str, str]:
+    target, _ = _resolve_project_text_file(work_root, path)
+    raw, content, _ = _read_plan_bytes(target)
+    return {"content": content, "path": path, "revision": _project_text_revision(raw)}
+
+
+def write_project_text_file(
+    work_root: str | Path, path: str, content: str, *, expected_revision: str | None = None,
+) -> dict[str, str]:
+    """Update an existing UTF-8 file. Plan metadata and text share the same writer lease."""
+    root = Path(work_root).resolve()
+    target, _ = _resolve_project_text_file(root, path)
+    plan_root = plan_library_root(root).resolve()
+    scoped_plan = plan_root.is_relative_to(root) and target.is_relative_to(plan_root)
+    if scoped_plan:
+        lease = _metadata_lease(root)
+    else:
+        lock_id = hashlib.sha256(os.path.normcase(str(target)).encode("utf-8")).hexdigest()
+        lock_root = (root / ".lam" / "project-file-locks").resolve()
+        if not lock_root.is_relative_to(root):
+            raise ValueError("Project text lock escapes the workspace")
+        lease = locked_file(lock_root / f"{lock_id}.lock")
+    with lease:
+        actual, _ = _resolve_project_text_file(root, path)
+        if actual != target:
+            raise PlanLibraryConflict("文件位置已变化，草稿未保存")
+        raw, _, encoding = _read_plan_bytes(target)
+        if expected_revision is not None and _project_text_revision(raw) != expected_revision:
+            raise PlanLibraryConflict("文件已被其他窗口修改，草稿未保存")
+        if b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b""):
+            content = content.replace("\r\n", "\n").replace("\n", "\r\n")
+        payload = content.encode(encoding)
+        if payload != raw:
+            _publish_plan_bytes(target, payload, expected=raw)
+        return {"content": content, "path": path, "revision": _project_text_revision(payload)}
+
+
 def create_plan(
     work_root: str | Path,
     name: str,
@@ -536,8 +648,11 @@ def create_plan(
     text = _skeleton_for(code, title)
     if topic:
         text = _upsert_frontmatter_field(text, "专题", topic.strip())
-    target.write_text(text, encoding="utf-8")
-    return _entry_for(target, work_root)
+    try:
+        _publish_plan_bytes(target, text.encode("utf-8"))
+    except FileExistsError as exc:
+        raise PlanLibraryError("同名方案已存在") from exc
+    return {**_entry_for(target, work_root), "revision": _project_text_revision(text.encode("utf-8"))}
 
 
 def create_folder(work_root: str | Path, path: str) -> dict[str, Any]:
@@ -599,10 +714,11 @@ def set_plan_favorite(work_root: str | Path, path: str, *, favorite: bool) -> di
     target = _resolve_library_path(work_root, path)
     if not target.is_file() or target.suffix.lower() != ".md":
         raise PlanLibraryError("只有方案文档可以收藏")
-    text = target.read_text(encoding="utf-8")
-    updated = _upsert_frontmatter_field(text, "收藏", "true" if favorite else None)
-    if updated != text:
-        target.write_text(updated, encoding="utf-8")
+    with _metadata_lease(work_root):
+        original, text, encoding = _read_plan_bytes(target)
+        updated = _upsert_frontmatter_field(text, "收藏", "true" if favorite else None)
+        if updated != text:
+            _publish_plan_bytes(target, updated.encode(encoding), expected=original)
     return _entry_for(target, work_root)
 
 
@@ -626,44 +742,50 @@ def set_plan_meta(
     target = _resolve_library_path(work_root, path)
     if not target.is_file() or target.suffix.lower() != ".md":
         raise PlanLibraryError("只有方案文档可以修改信息")
-    text = target.read_text(encoding="utf-8")
-    fields, _body = _parse_frontmatter(text)
-
-    if plan_type is not None:
-        if plan_type.strip():
+    with _metadata_lease(work_root):
+        original, text, encoding = _read_plan_bytes(target)
+        fields, _body = _parse_frontmatter(text)
+        if plan_type is not None:
+            text = _upsert_frontmatter_field(text, "type", None)
             code = normalize_plan_type(plan_type)
-            if not code:
+            if plan_type.strip() and not code:
                 raise PlanLibraryError(f"未知的方案类型：{plan_type}")
-            text = _upsert_frontmatter_field(text, "类型", code)
-        else:
-            text = _upsert_frontmatter_field(text, "类型", None)
+            text = _upsert_frontmatter_field(text, "类型", code or None)
 
-    if design_status is not None:
-        key = design_status.strip().lower()
-        if key not in _DESIGN_ALIASES:
-            raise PlanLibraryError(f"未知的设计状态：{design_status}")
-        text = _upsert_frontmatter_field(text, "状态", _DESIGN_WRITE[_DESIGN_ALIASES[key]])
+        if design_status is not None:
+            key = design_status.strip().lower()
+            if key not in _DESIGN_ALIASES:
+                raise PlanLibraryError(f"未知的设计状态：{design_status}")
+            if impl_status is None and not (fields.get("实施") or fields.get("impl")):
+                # Preserve the independent implementation axis of legacy documents.
+                _, old_impl = _read_statuses(fields)
+                text = _upsert_frontmatter_field(text, "实施", _IMPL_WRITE[old_impl])
+            text = _upsert_frontmatter_field(text, "状态", _DESIGN_WRITE[_DESIGN_ALIASES[key]])
 
-    if impl_status is not None:
-        key = impl_status.strip().lower()
-        if key not in _IMPL_ALIASES:
-            raise PlanLibraryError(f"未知的实施状态：{impl_status}")
-        text = _upsert_frontmatter_field(text, "实施", _IMPL_WRITE[_IMPL_ALIASES[key]])
+        if impl_status is not None:
+            key = impl_status.strip().lower()
+            if key not in _IMPL_ALIASES:
+                raise PlanLibraryError(f"未知的实施状态：{impl_status}")
+            text = _upsert_frontmatter_field(text, "实施", _IMPL_WRITE[_IMPL_ALIASES[key]])
 
-    if topic is not None:
-        text = _upsert_frontmatter_field(text, "专题", topic.strip() or None)
-    if summary is not None:
-        text = _upsert_frontmatter_field(text, "摘要", summary.strip() or None)
+        if topic is not None:
+            text = _upsert_frontmatter_field(text, "topic", None)
+            text = _upsert_frontmatter_field(text, "专题", topic.strip() or None)
+        if summary is not None:
+            text = _upsert_frontmatter_field(text, "summary", None)
+            text = _upsert_frontmatter_field(text, "摘要", summary.strip() or None)
 
-    if related_sessions:
-        existing = _split_related(fields.get("关联") or fields.get("related") or "")
-        for session_id in related_sessions:
-            token = f"会话:{session_id.strip()}"
-            if session_id.strip() and token not in existing:
-                existing.append(token)
-        text = _upsert_frontmatter_field(text, "关联", ", ".join(existing))
+        if related_sessions:
+            existing = _split_related(fields.get("关联") or fields.get("related") or "")
+            for session_id in related_sessions:
+                token = f"会话:{session_id.strip()}"
+                if session_id.strip() and token not in existing:
+                    existing.append(token)
+            text = _upsert_frontmatter_field(text, "关联", ", ".join(existing))
 
-    target.write_text(text, encoding="utf-8")
+        updated = text.encode(encoding)
+        if updated != original:
+            _publish_plan_bytes(target, updated, expected=original)
     return _entry_for(target, work_root)
 
 
@@ -689,10 +811,18 @@ def import_plan(work_root: str | Path, source: str | Path, *, folder: str = "") 
     stem = re.sub(r'[*?"<>|\x00-\x1f/\\:]', "-", source_path.stem).strip().strip(".")
     if not stem:
         raise PlanLibraryError("文件名去掉非法字符后为空")
-    candidate = destination_dir / f"{stem}.md"
-    index = 2
-    while candidate.exists():
-        candidate = destination_dir / f"{stem} ({index}).md"
+    with source_path.open("rb") as stream:
+        raw = stream.read(2_000_001)
+    if len(raw) > 2_000_000:
+        raise PlanLibraryError("文件太大，不像一份方案文档")
+    index = 1
+    while True:
+        candidate = destination_dir / (f"{stem}.md" if index == 1 else f"{stem} ({index}).md")
+        if not candidate.exists():
+            try:
+                _publish_plan_bytes(candidate, raw)
+            except FileExistsError:
+                pass
+            else:
+                return _entry_for(candidate, work_root)
         index += 1
-    shutil.copy2(source_path, candidate)
-    return _entry_for(candidate, work_root)

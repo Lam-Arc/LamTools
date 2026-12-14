@@ -55,20 +55,28 @@ impl ThreadCursors {
             .collect()
     }
 
-    pub fn already_delivered(&self, event: &serde_json::Value) -> bool {
-        event_position(event).is_some_and(|(thread, seq)| {
+    pub fn already_delivered(&self, method: &str, event: &serde_json::Value) -> bool {
+        notification_position(method, event).is_some_and(|(thread, seq)| {
             self.positions
                 .get(thread)
                 .is_some_and(|saved| *saved >= seq)
         })
     }
 
-    pub fn delivered(&mut self, event: &serde_json::Value) {
-        if let Some((thread, seq)) = event_position(event) {
+    pub fn delivered(&mut self, method: &str, event: &serde_json::Value) {
+        if let Some((thread, seq)) = notification_position(method, event) {
             let saved = self.positions.entry(thread.to_owned()).or_default();
             *saved = (*saved).max(seq);
         }
     }
+}
+
+// (工作区同步序号不参与会话事件的去重和补发)。
+fn notification_position<'a>(method: &str, params: &'a serde_json::Value) -> Option<(&'a str, u64)> {
+    if method == "sync/change" {
+        return None;
+    }
+    event_position(params)
 }
 
 fn event_position(params: &serde_json::Value) -> Option<(&str, u64)> {
@@ -101,8 +109,15 @@ where
             "include_snapshot": false,
             "full_journal": true,
             "limit": REPLAY_PAGE_SIZE,
+            "replay_page_bytes": 256 * 1024,
         }))
         .await?;
+        //
+        // (历史已过期或有超大单条时交由客户端取有界快照，事件泵继续转发实时消息)。
+        if page["snapshot_required"] == true {
+            forward(serde_json::json!({ "method": "thread/gap", "thread_id": thread, "reason": "replay_snapshot_required", "snapshot_required": true })).await?;
+            return Ok(());
+        }
         let events = page
             .get("events")
             .and_then(|value| value.as_array())
@@ -157,25 +172,69 @@ async fn remote_repair_replays_all_pages_and_stops_at_a_failed_write() {
 }
 
 #[test]
+fn remote_repair_delivers_stream_guidance_queue_and_completion_after_sync_headers() {
+    use serde_json::json;
+
+    let mut cursors = ThreadCursors::default();
+    cursors.track("thread", 3);
+    let mut received = Vec::new();
+    for (method, seq) in [
+        ("sync/change", 551_622),
+        ("core/runItem", 5),
+        ("core/runItem", 0),
+        ("sync/change", 551_624),
+        ("turn/steered", 6),
+        ("core/runItem", 7),
+        ("sync/change", 551_625),
+        ("queue/itemAccepted", 8),
+        ("sync/change", 551_626),
+        ("core/runItem", 9),
+        ("core/runItem", 9),
+    ] {
+        let params = json!({"thread_id": "thread", "seq": seq});
+        if !cursors.already_delivered(method, &params) {
+            received.push((method, seq));
+            cursors.delivered(method, &params);
+        }
+    }
+    assert_eq!(cursors.positions(), vec![("thread".into(), 9)]);
+    assert_eq!(
+        received,
+        [
+            ("sync/change", 551_622),
+            ("core/runItem", 5),
+            ("core/runItem", 0),
+            ("sync/change", 551_624),
+            ("turn/steered", 6),
+            ("core/runItem", 7),
+            ("sync/change", 551_625),
+            ("queue/itemAccepted", 8),
+            ("sync/change", 551_626),
+            ("core/runItem", 9),
+        ]
+    );
+}
+
+#[test]
 fn remote_repair_keeps_independent_sequences_for_two_threads() {
     let mut cursors = ThreadCursors::default();
     cursors.track("first", 10);
     cursors.track("second", 2);
-    cursors.delivered(&serde_json::json!({"thread_id":"first","seq":11}));
-    cursors.delivered(&serde_json::json!({"threadId":"second","seq":4}));
+    cursors.delivered("core/runItem", &serde_json::json!({"thread_id":"first","seq":11}));
+    cursors.delivered("core/runItem", &serde_json::json!({"threadId":"second","seq":4}));
     assert_eq!(
         cursors.positions(),
         vec![("first".into(), 11), ("second".into(), 4)]
     );
     cursors.rewind("first", 9);
     assert_eq!(cursors.active(), Some("first"));
-    cursors.delivered(&serde_json::json!({"thread_id":"second","seq":4}));
+    cursors.delivered("core/runItem", &serde_json::json!({"thread_id":"second","seq":4}));
     assert_eq!(cursors.active(), Some("first"));
     assert_eq!(
         cursors.positions(),
         vec![("first".into(), 9), ("second".into(), 4)]
     );
-    assert!(!cursors.already_delivered(&serde_json::json!({"thread_id":"second","seq":5})));
+    assert!(!cursors.already_delivered("core/runItem", &serde_json::json!({"thread_id":"second","seq":5})));
 }
 
 /// 事件位点：Core journal 里的 `seq`，加上它属于哪条会话。
@@ -349,7 +408,9 @@ pub async fn pump_core_events_with_cursor(
         if write_event(&send, method, params.clone()).await.is_err() {
             break;
         }
-        cursor.observe(&params);
+        if method != "sync/change" {
+            cursor.observe(&params);
+        }
     }
     Ok(())
 }

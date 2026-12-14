@@ -13,11 +13,7 @@
         :class="`is-${step.status}`"
         :data-status="step.status"
       >
-        <span
-          class="right-sidebar-checklist__indicator sunday-task-indicator"
-          :class="{ 'right-sidebar-checklist__indicator--running sunday-task-indicator--running sunday-spin sunday-spin--task': step.status === 'running' }"
-          aria-hidden="true"
-        >{{ step.status === 'completed' ? '✓' : step.status === 'failed' ? '!' : '' }}</span>
+        <SundayStatusMark class="right-sidebar-checklist__indicator sunday-task-indicator" :kind="taskStatusKind(step.status)" :size="16" />
         <div class="right-sidebar-checklist__step-body">
           <span class="right-sidebar-checklist__step-title">{{ step.title }}</span>
           <ul v-if="step.deliverables?.length" class="right-sidebar-checklist__deliverables">
@@ -27,12 +23,14 @@
         <span class="right-sidebar-checklist__step-status">{{ statusLabel(step.status) }}</span>
       </div>
     </section>
-    <p v-if="!stepGroups.length" class="right-sidebar-checklist__empty">{{ t("当前没有 checklist") }}</p>
+    <p v-if="!stepGroups.length" class="right-sidebar-checklist__empty"><SundayStatus kind="empty">{{ t("当前没有 checklist") }}</SundayStatus></p>
   </div>
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(侧栏与计划卡共享步骤状态样式)。
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import '@/styles/sunday-task-indicator.css'
 import { runtimeStepStatusLabel as statusLabel } from '@/helpers/runtimeStepStatus.ts'
 import { t } from '@/i18n/index.ts'
@@ -60,13 +58,8 @@ withDefaults(defineProps<{
   color: color-mix(in srgb, var(--text) 72%, transparent);
 }
 
-.right-sidebar-checklist__step.is-running { color: color-mix(in srgb, var(--green) 78%, var(--text) 22%); }
+.right-sidebar-checklist__step.is-running { color: var(--text); }
 .right-sidebar-checklist__step.is-failed { color: color-mix(in srgb, var(--red) 78%, var(--text) 22%); }
-
-.right-sidebar-checklist__step.is-failed .right-sidebar-checklist__indicator {
-  border-color: var(--red);
-  color: var(--red);
-}
 
 .right-sidebar-checklist__step-body {
   display: grid;
@@ -99,7 +92,7 @@ withDefaults(defineProps<{
 .right-sidebar-checklist__deliverables li::before {
   content: '•';
   margin-right: var(--space-1);
-  color: color-mix(in srgb, var(--green) 72%, var(--text) 28%);
+  color: color-mix(in srgb, var(--text) 56%, transparent);
 }
 
 .right-sidebar-checklist__step-status {
@@ -109,7 +102,7 @@ withDefaults(defineProps<{
   white-space: nowrap;
 }
 .right-sidebar-checklist__step.is-running .right-sidebar-checklist__step-status {
-  color: color-mix(in srgb, var(--green) 76%, var(--text) 24%);
+  color: var(--text);
 }
 .right-sidebar-checklist__step.is-failed .right-sidebar-checklist__step-status {
   color: color-mix(in srgb, var(--red) 76%, var(--text) 24%);

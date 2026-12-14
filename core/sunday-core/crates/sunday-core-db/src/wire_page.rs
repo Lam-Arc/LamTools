@@ -302,10 +302,9 @@ fn slice_wire_page(
                 let Some(item) = raw_items.get(iid).filter(|v| v.is_object()) else {
                     continue;
                 };
-                let seq = int_param(
-                    item.get("seq").or_else(|| item.get("last_seq")),
-                    index as i64,
-                );
+                let stored_seq = item.get("seq").or_else(|| item.get("last_seq")).and_then(|v| v.as_i64()).filter(|seq| *seq != 0);
+                let seq = stored_seq.unwrap_or(index as i64);
+                let sort_index = if stored_seq.is_some() { 0 } else { index };
                 let tid = turn_id_of(iid, item);
                 match ordered_by_id.get_mut(iid) {
                     None => {
@@ -314,7 +313,7 @@ fn slice_wire_page(
                             TimelineEntry {
                                 seq,
                                 source_rank,
-                                order_index: index,
+                                order_index: sort_index,
                                 item_id: iid.clone(),
                                 turn_id: tid,
                             },
@@ -379,47 +378,32 @@ fn slice_wire_page(
         union_ids.len() as i64
     };
 
-    let ordered_slice: &[TimelineEntry] =
-        if let Some(bid) = before_item_id.filter(|s| !s.is_empty()) {
-            if let Some(pos) = full_order.iter().position(|e| e.item_id == bid) {
-                &full_order[..pos]
-            } else {
-                &full_order
-            }
-        } else if let Some(bseq) = before_seq {
-            let end = full_order.iter().take_while(|e| e.seq < bseq).count();
-            // When items aren't strictly monotonic only filter like Python
-            if end == full_order.len() || full_order[end..].iter().all(|e| e.seq >= bseq) {
-                &full_order[..end]
-            } else {
-                &full_order
-            }
+    let exact_index = before_item_id
+        .filter(|id| !id.is_empty())
+        .and_then(|id| full_order.iter().position(|e| e.item_id == id));
+    let before_core_id = core_obj
+        .and_then(|c| c.get("_page_before_core_id"))
+        .and_then(|v| v.as_str());
+    let floor = core_obj
+        .and_then(|c| c.get("_page_loaded_floor"))
+        .and_then(|v| v.as_array())
+        .and_then(|values| Some((values.first()?.as_i64()?, values.get(1)?.as_str()?)));
+    // Build a contiguous timeline. Top-level anchors are loaded with metadata,
+    // but may be older than the contiguous window loaded from the item table.
+    let ordered: Vec<_> = full_order.iter().enumerate().filter(|(index, e)| {
+        let before = if let Some(cut) = exact_index {
+            *index < cut
+        } else if let Some(seq) = before_seq {
+            e.seq < seq || (e.seq == seq && before_core_id.is_some_and(|id| {
+                e.source_rank == 0 || e.item_id.as_str() < id
+            }))
         } else {
-            &full_order
+            true
         };
-    let ordered_owned: Vec<TimelineEntry>;
-    let ordered: &[TimelineEntry] =
-        if before_item_id.is_none() || ordered_slice.len() == full_order.len() {
-            if let Some(bseq) = before_seq {
-                if before_item_id
-                    .filter(|bid| full_order.iter().any(|e| &e.item_id == bid))
-                    .is_none()
-                {
-                    ordered_owned = full_order
-                        .iter()
-                        .filter(|e| e.seq < bseq)
-                        .cloned()
-                        .collect();
-                    &ordered_owned
-                } else {
-                    ordered_slice
-                }
-            } else {
-                ordered_slice
-            }
-        } else {
-            ordered_slice
-        };
+        before && floor.map_or(true, |(seq, id)| {
+            e.seq > seq || (e.seq == seq && e.source_rank == 1 && e.item_id.as_str() >= id)
+        })
+    }).map(|(_, e)| e.clone()).collect();
 
     let mut wired_top: HashMap<String, Value> = HashMap::new();
     let mut wired_core: HashMap<String, Value> = HashMap::new();
@@ -479,8 +463,9 @@ fn slice_wire_page(
             } else {
                 entry.turn_id.clone()
             };
-            if !selected_turns.contains(&turn_key) && selected_turns.len() >= tl_usize {
-                continue;
+            if !selected.is_empty() && !selected_turns.contains(&turn_key) && selected_turns.len() >= tl_usize {
+                // A single before cursor can only describe a contiguous page.
+                break;
             }
             let (_, item_bytes) = measure_item(&entry.item_id);
             let item_b = item_bytes as i64;
@@ -664,6 +649,8 @@ fn slice_wire_page(
     let mut page_core = core_obj.cloned().unwrap_or_default();
     page_core.remove("_page_has_older_items");
     page_core.remove("_page_total_items");
+    page_core.remove("_page_loaded_floor");
+    page_core.remove("_page_before_core_id");
     page_core.insert("items".into(), Value::Object(page_core_items));
     page_core.insert(
         "turns".into(),

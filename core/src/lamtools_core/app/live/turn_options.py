@@ -73,51 +73,18 @@ async def _latest_persisted_active_mode(*, context: "CoreLiveContext", thread_id
     return None
 
 
-async def _fix_session_active_mode(
-    *,
-    context: "CoreLiveContext",
-    thread_id: str,
-    params: dict[str, Any],
-    session_metadata: Mapping[str, Any],
-    persist_defaults: bool = True,
+def _select_turn_active_mode(
+    *, params: dict[str, Any], session_metadata: Mapping[str, Any], accepted_mode: str | None,
 ) -> tuple[dict[str, Any], str | None]:
-    """Decide this session's run mode once and keep it for the rest of its life.
+    """Choose without writes; only a real accepted user turn can pin the mode."""
+    from ..composer_state import normalize_composer_active_mode
 
-    user:“新建会话之后，在聊天区内选择…发送第一条消息时，定下该会话模式”
-    +(第一条消息把模式写进会话：客户端这次带的值只在会话还没定过模式时生效，
-    缺省 work；已经定过的会话一律按会话里存的模式跑，本轮再带什么都忽略。)
-    """
-    from ..composer_state import (
-        normalize_composer_active_mode,
-        stored_composer_active_mode,
-        with_composer_state,
-    )
-
-    metadata = dict(session_metadata) if isinstance(session_metadata, Mapping) else {}
-    # 辅助会话（输入框之外的只读小窗）由服务端固定只读，不落会话模式。
-    if metadata.get("ui_surface") == "auxiliary":
+    if session_metadata.get("ui_surface") == "auxiliary":
+        # Auxiliary surfaces retain their mandatory server-side policy.
         return params, None
-
-    stored = stored_composer_active_mode(metadata)
-    if stored is not None:
-        return {**params, "active_mode": stored}, stored
-
     requested = params.get("active_mode", params.get("activeMode"))
-    chosen = normalize_composer_active_mode(requested)
-    session_store = getattr(getattr(context, "host", None), "session_store", None)
-    patch = getattr(session_store, "patch", None)
-    if persist_defaults and thread_id and callable(patch):
-        try:
-            written = patch(
-                thread_id,
-                metadata=with_composer_state(metadata, {"active_mode": chosen}),
-            )
-            if inspect.isawaitable(written):
-                await written
-        except Exception:
-            # 落库失败不能挡住这条消息：本回合仍按 chosen 跑，下次发送会再写一次。
-            pass
-    return {**params, "active_mode": chosen}, chosen
+    mode = normalize_composer_active_mode(accepted_mode if accepted_mode is not None else requested)
+    return {**params, "active_mode": mode}, mode
 
 
 async def _resolve_turn_approval_policy(
@@ -335,37 +302,6 @@ def _queue_runtime_snapshot(item: dict[str, Any]) -> dict[str, Any]:
         "tier_tools": None,
         "approval_policy": "require",
         "allow_access_outside_workdir": False,
-    }
-
-
-async def _resolve_imagegen_config(*, context: "CoreLiveContext") -> dict[str, Any]:
-    """Resolve generate_image runtime config from the core.imagegen settings namespace.
-
-    Independent of the approval-policy resolution so explicit per-turn
-    approval overrides (e.g. CLI --auto-approve) still apply imagegen settings.
-    Missing/invalid settings → disabled (the tool is hidden from the model).
-    """
-    default: dict[str, Any] = {"enabled": False, "api_url": "", "api_key": "", "model": ""}
-    if not context.operations.has("settings.get"):
-        return default
-    try:
-        result = await context.operations.execute(
-            "settings.get",
-            {"namespace": "core.imagegen"},
-            metadata={"source": "core_live"},
-        )
-    except Exception:
-        return default
-    if result.status != "ok":
-        return default
-    value = result.payload.get("value") if isinstance(result.payload, dict) else None
-    if not isinstance(value, dict):
-        return default
-    return {
-        "enabled": bool(value.get("enabled")),
-        "api_url": str(value.get("api_url") or "").strip(),
-        "api_key": str(value.get("api_key") or "").strip(),
-        "model": str(value.get("model") or "").strip(),
     }
 
 

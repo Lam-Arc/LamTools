@@ -149,8 +149,7 @@ async def _auto_title_session(
             if isinstance(metadata, dict):
                 resolved_model = str(metadata.get("model_id") or "").strip()
         if not resolved_model:
-            # Background work follows the background scene, never the main
-            # conversation's model and never a boot-time "default".
+            # With no model on the session, use the background scene's preference and fallback.
             from lamtools_core.config.model_selection import (
                 ModelResolutionError,
                 SCENE_BACKGROUND,
@@ -161,8 +160,7 @@ async def _auto_title_session(
             try:
                 resolved_model = resolve_scene_model(SCENE_BACKGROUND).model_id
             except ModelResolutionError:
-                # Auto-title is best-effort and must not fail the turn; make the
-                # skipped title visible instead of borrowing another model.
+                # Auto-title is best-effort and must not fail the turn.
                 record_model_notice("后台任务没有可用模型，已跳过会话标题生成；请先添加供应商/模型")
                 return
 
@@ -210,7 +208,7 @@ async def _start_runtime_task(
         return await _fail_runtime_start(
             context=context,
             thread_id=thread_id,
-            turn_id=turn_id,
+            turn_id=turn_id, run_id=str(runtime_start.get("run_id") or ""),
             message="turn.start operation is unavailable",
         )
     message = str(runtime_start.get("text") or "")
@@ -222,7 +220,7 @@ async def _start_runtime_task(
         return await _fail_runtime_start(
             context=context,
             thread_id=thread_id,
-            turn_id=turn_id,
+            turn_id=turn_id, run_id=str(runtime_start.get("run_id") or ""),
             message="runtime input is empty",
         )
 
@@ -232,7 +230,7 @@ async def _start_runtime_task(
         return await _fail_runtime_start(
             context=context,
             thread_id=thread_id,
-            turn_id=turn_id,
+            turn_id=turn_id, run_id=str(runtime_start.get("run_id") or ""),
             message=str(exc) or "no running event loop",
         )
     coroutine = _run_core_turn(context=context, runtime_start=runtime_start)
@@ -243,7 +241,7 @@ async def _start_runtime_task(
         return await _fail_runtime_start(
             context=context,
             thread_id=thread_id,
-            turn_id=turn_id,
+            turn_id=turn_id, run_id=str(runtime_start.get("run_id") or ""),
             message=str(exc) or "runtime task creation failed",
         )
     if task.done() or not context.host.runtime_task_registry.register(
@@ -252,7 +250,7 @@ async def _start_runtime_task(
         return await _fail_runtime_start(
             context=context,
             thread_id=thread_id,
-            turn_id=turn_id,
+            turn_id=turn_id, run_id=str(runtime_start.get("run_id") or ""),
             message="runtime task registration failed",
             task=task,
         )
@@ -265,10 +263,20 @@ async def _fail_runtime_start(
     thread_id: str,
     turn_id: str,
     message: str,
+    run_id: str = "",
     task: asyncio.Future[Any] | None = None,
+    repair_only: bool = False,
 ) -> tuple[AppEventEnvelope, dict[str, Any]]:
     from .events import _append_run_item
     from .recovery import _turn_is_terminal
+    from .terminal_state import _terminal_event_id
+    from .terminal_repair_ledger import TerminalRepairDeferred, TerminalRepairObsolete
+    # An explicit Resume reuses the logical turn ID, not the execution ID.
+    # Failure cleanup is also a committed end and must identify its own run.
+    attempt = run_id or turn_id
+    lookup = {"run_id": attempt} if attempt != turn_id else {}
+    failure_id = (_terminal_event_id(thread_id, turn_id, attempt, "runtime_start_failed")
+                  if lookup else f"{turn_id}:runtime-start-failed")
     if task is not None:
         if not task.done():
             task.cancel()
@@ -289,13 +297,31 @@ async def _fail_runtime_start(
         db: AsyncSession,
     ) -> tuple[AppEventEnvelope, dict[str, Any]]:
         snapshot = await context.persistence.load(db, thread_id)
+        if repair_only:
+            from ..core_db import CoreRuntimeSession
+            from lamtools_core.runtime_owner import is_own_token, read_owner, state_row_is_live
+
+            turns = snapshot.get("turns") or {}
+            known = turns.get(turn_id)
+            if not isinstance(known, dict) or str(known.get("run_id") or turn_id) != attempt:
+                raise TerminalRepairObsolete()
+            if context.host.runtime_task_registry.active_run_id(thread_id):
+                raise TerminalRepairDeferred()
+            row = await db.get(CoreRuntimeSession, thread_id)
+            state_payload = getattr(row, "runtime_state_json", None)
+            if state_row_is_live(state_payload):
+                rt_metadata = state_payload.get("metadata") or {}
+                if str(state_payload.get("run_id") or "") != attempt or not is_own_token(read_owner(rt_metadata)):
+                    raise TerminalRepairDeferred()
         if _turn_is_terminal(snapshot, turn_id):
             # user:“该修修，相关插件也要修”+(长会话也必须保留真实终态，后来的工具事件不是回合终态)。
             event = await context.persistence.find_turn_event(
-                db, thread_id=thread_id, turn_id=turn_id, terminal_only=True,
+                db, thread_id=thread_id, turn_id=turn_id, terminal_only=True, **lookup,
             )
             if event is not None:
                 return event, snapshot
+            if repair_only:
+                raise TerminalRepairObsolete()
             # Fall through to the normal failed-event write below.
         core = snapshot.get("core") if isinstance(snapshot.get("core"), dict) else {}
         requests = core.get("requests") if isinstance(core, dict) else {}
@@ -319,8 +345,8 @@ async def _fail_runtime_start(
             event=RunItemEvent(
                 kind="status",
                 thread_id=thread_id,
-                event_id=f"{turn_id}:runtime-start-failed",
-                run_id=turn_id,
+                event_id=failure_id,
+                run_id=attempt,
                 turn_id=turn_id,
                 item_id=f"{turn_id}:runtime-start-failed",
                 status="failed",
@@ -336,17 +362,20 @@ async def _fail_runtime_start(
         return event, snapshot
 
     # user:“失败回合结束后会话仍被判为‘有活跃回合’”+(终态写入失败时保留待修复记录，不能只释放运行登记而遗留 running 快照)。
-    pending_key = (thread_id, turn_id)
+    pending_key = (thread_id, turn_id, attempt)
+    ledger = context.host.terminal_repair_ledger
     context.host.pending_terminal_failures[pending_key] = message
     try:
-        if getattr(context.persistence, "can_use_rust_write", False):
+        if ledger is not None and not repair_only:
+            await asyncio.to_thread(ledger.put, pending_key)
+        if not repair_only and getattr(context.persistence, "can_use_rust_write", False):
             async with context.session_factory() as db:
                 loader = getattr(context.persistence, "load_metadata", context.persistence.load)
                 snapshot = await loader(db, thread_id)
                 resolved_event: AppEventEnvelope | None = None
                 if _turn_is_terminal(snapshot, turn_id):
                     resolved_event = await context.persistence.find_turn_event(
-                        db, thread_id=thread_id, turn_id=turn_id, terminal_only=True,
+                        db, thread_id=thread_id, turn_id=turn_id, terminal_only=True, **lookup,
                     )
                 if resolved_event is None:
                     core = snapshot.get("core") if isinstance(snapshot.get("core"), dict) else {}
@@ -370,8 +399,8 @@ async def _fail_runtime_start(
                         RunItemEvent(
                             kind="status",
                             thread_id=thread_id,
-                            event_id=f"{turn_id}:runtime-start-failed",
-                            run_id=turn_id,
+                            event_id=failure_id,
+                            run_id=attempt,
                             turn_id=turn_id,
                             item_id=f"{turn_id}:runtime-start-failed",
                             status="failed",
@@ -391,11 +420,19 @@ async def _fail_runtime_start(
         else:
             event, snapshot = await context.persistence.write(write)
         context.host.pending_terminal_failures.pop(pending_key, None)
+        if ledger is not None:
+            await asyncio.to_thread(ledger.discard, pending_key)
+    except TerminalRepairObsolete:
+        context.host.pending_terminal_failures.pop(pending_key, None)
+        if ledger is not None:
+            await asyncio.to_thread(ledger.discard, pending_key)
+        raise
     finally:
         # Release the run claim only once the terminal event is durably
         # written (or the write failed — either way the claim must not
         # outlive this function, or the thread would be stuck "active").
-        context.host.runtime_task_registry.release_run(thread_id, run_id=turn_id)
+        if not repair_only:
+            context.host.runtime_task_registry.release_run(thread_id, run_id=turn_id)
     turns = snapshot.get("turns") or {}
     if str((turns.get(turn_id) or {}).get("status") or "") == "failed":
         await _mirror_turn_status(context=context, thread_id=thread_id, turn_id=turn_id, status="failed")
@@ -452,7 +489,7 @@ async def _run_core_turn(*, context: CoreLiveContext, runtime_start: dict[str, A
                 # Existing recorded terminal reasons are preserved by this helper.
                 await _fail_runtime_start(
                     context=context, thread_id=thread_id, turn_id=turn_id,
-                    message=str(result.payload.get("error") or result.status),
+                    run_id=str(runtime_start.get("run_id") or ""), message=str(result.payload.get("error") or result.status),
                 )
             await _ensure_turn_terminal(context=context, thread_id=thread_id, turn_id=turn_id)
             await _mirror_turn_status(
@@ -472,24 +509,8 @@ async def _run_core_turn(*, context: CoreLiveContext, runtime_start: dict[str, A
                     "[live] post-turn interaction reconciliation failed thread_id=%s",
                     thread_id,
                 )
-            # user:“Dreaming…会话结束或进入空闲状态”+(回合收尾后分离整理记忆；
-            # 内部有内容门槛与冷却，普通闲聊不会留下记忆，也不拖慢回合)。
-            try:
-                from lamtools_core.mem.dreaming import maybe_dream_after_turn
-
-                _spawn_live_background(
-                    maybe_dream_after_turn(
-                        context=context,
-                        thread_id=thread_id,
-                        work_root=str(runtime_start.get("work_root") or ""),
-                    ),
-                    label="memory-dream",
-                    thread_id=thread_id,
-                )
-            except BaseException:
-                _logger.exception(
-                    "[live] memory dream scheduling failed thread_id=%s", thread_id
-                )
+            # The periodic DreamSupervisor collects durable turns in batches;
+            # returning from start_runtime (including approval waits) is no trigger.
         # user:“最终 Step 开始后收到的所有引导，都应开启下一回合”+(本回合没有
         # 消费的尾部引导在这里投成新回合；先投递，再走队列派发，一次收口)。
         try:
@@ -563,7 +584,7 @@ async def _run_core_turn(*, context: CoreLiveContext, runtime_start: dict[str, A
             _fail_runtime_start(
                 context=context,
                 thread_id=thread_id,
-                turn_id=turn_id,
+                turn_id=turn_id, run_id=str(runtime_start.get("run_id") or ""),
                 message=str(exc) or "member runtime failed",
             )
         )

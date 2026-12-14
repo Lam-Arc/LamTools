@@ -134,7 +134,7 @@
               </section>
             </div>
 
-            <div v-if="displayedModelOptions.length === 0" class="core-model-thinking-menu__empty">{{ modelLoading ? t("正在加载模型…") : t("暂无可用模型") }}</div>
+            <div v-if="displayedModelOptions.length === 0" class="core-model-thinking-menu__empty"><SundayStatus :kind="modelLoading ? 'loading' : 'empty'">{{ modelLoading ? t("正在加载模型…") : t("暂无可用模型") }}</SundayStatus></div>
           </section>
 
           <aside class="core-model-thinking-menu__thinking-column" :aria-label="t('思考强度')">
@@ -155,7 +155,7 @@
                 @update:model-value="selectThinking"
               />
             </div>
-            <p v-else class="core-model-thinking-menu__empty-thinking">{{ t("当前模型没有可调的思考等级") }}</p>
+            <p v-else class="core-model-thinking-menu__empty-thinking"><SundayStatus kind="notice">{{ t("当前模型没有可调的思考等级") }}</SundayStatus></p>
           </aside>
         </div>
       </section>
@@ -164,6 +164,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { defaultUiText } from '@/i18n/index.ts'
 
 import { t } from '@/i18n/index.ts'

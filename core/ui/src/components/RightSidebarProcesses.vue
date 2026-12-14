@@ -17,9 +17,9 @@
     </div>
 
     <div class="core-process-panel__list">
-      <p v-if="errorText" class="core-process-panel__notice is-error" role="alert">{{ errorText }}</p>
-      <p v-else-if="actionError" class="core-process-panel__notice is-error" role="alert">{{ actionError }}</p>
-      <p v-else-if="loading && processes.length === 0" class="core-process-panel__notice" role="status">{{ t("正在读取后台进程…") }}</p>
+      <p v-if="errorText" class="core-process-panel__notice is-error" role="alert"><SundayStatus kind="error">{{ errorText }}</SundayStatus></p>
+      <p v-else-if="actionError" class="core-process-panel__notice is-error" role="alert"><SundayStatus kind="error">{{ actionError }}</SundayStatus></p>
+      <p v-else-if="loading && processes.length === 0" class="core-process-panel__notice" role="status"><SundayStatus kind="loading">{{ t("正在读取后台进程…") }}</SundayStatus></p>
 
       <div v-for="process in processes" :key="process.pid" class="core-process-panel__item" :data-process-pid="process.pid">
         <div class="core-process-panel__row">
@@ -89,12 +89,13 @@
         </Transition>
       </div>
 
-      <p v-if="processes.length === 0 && !loading && !errorText" class="core-process-panel__empty">{{ t("没有正在登记的后台进程") }}</p>
+      <p v-if="processes.length === 0 && !loading && !errorText" class="core-process-panel__empty"><SundayStatus kind="empty">{{ t("没有正在登记的后台进程") }}</SundayStatus></p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(进程刷新使用共享旋转反馈)。
 import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
@@ -120,12 +121,14 @@ interface BackgroundProcessItem {
 
 const props = withDefaults(defineProps<{
   title?: string
+  active?: boolean
   requestRpc?: RightSidebarRpc
   sessionId?: string | null
   /** Live backend events; process/changed and command tool activity trigger a refresh. */
   processSignal?: unknown
 }>(), {
   title: 'Background Processes',
+  active: true,
   requestRpc: undefined,
   sessionId: null,
   processSignal: undefined,
@@ -341,21 +344,30 @@ function isProcessSignal(event: unknown): boolean {
 watch(() => props.sessionId, () => {
   logRevision += 1
   expandedPid.value = 0
-  void fetchProcesses()
+  if (props.active) void fetchProcesses()
 })
 watch(() => props.processSignal, (event) => {
-  if (!isProcessSignal(event)) return
+  if (!props.active || !isProcessSignal(event)) return
   const now = Date.now()
   if (now - signalFetchAt < 1500) return
   signalFetchAt = now
   void fetchProcesses()
 })
 
-onMounted(() => {
+// (后台进程页在隐藏标签中暂停轮询，返回时更新)。
+function syncPolling() {
+  if (pollTimer) clearInterval(pollTimer)
+  if (tickTimer) clearInterval(tickTimer)
+  pollTimer = null
+  tickTimer = null
+  if (!props.active) return
+  nowTick.value = Date.now()
   void fetchProcesses()
   pollTimer = setInterval(() => { void fetchProcesses() }, 4000)
   tickTimer = setInterval(() => { nowTick.value = Date.now() }, 1000)
-})
+}
+onMounted(syncPolling)
+watch(() => props.active, syncPolling)
 
 onBeforeUnmount(() => {
   loadRevision += 1

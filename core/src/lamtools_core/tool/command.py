@@ -110,21 +110,39 @@ def terminate_process_tree(
     process: subprocess.Popen[Any],
     *,
     job_handle: int | None = None,
-) -> None:
-    pid = process.pid
-    if job_handle is not None and _terminate_windows_job(job_handle):
-        return
-    if sys.platform == "win32":
-        subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            check=False,
-            creationflags=_windows_command_creationflags(),
-        )
-        return
-    process.kill()
+    confirmation_timeout: float | None = None,
+) -> bool:
+    """Request termination; when requested, require observable completion."""
+    deadline = None if confirmation_timeout is None else time.monotonic() + confirmation_timeout
+    try:
+        if job_handle is not None and _terminate_windows_job(job_handle):
+            if deadline is None:
+                return True
+            while time.monotonic() < deadline:
+                if _windows_job_active_processes(job_handle) == 0 and process.poll() is not None:
+                    return True
+                time.sleep(0.025)
+            return False
+        if process.poll() is not None:
+            return True  # An exited spawn handle never authorizes a fresh bare-PID target.
+        if sys.platform == "win32":
+            result = subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                check=False, creationflags=_windows_command_creationflags(),
+                timeout=None if deadline is None else max(0.01, deadline - time.monotonic()),
+            )
+            if result.returncode:
+                return False
+        else:
+            process.kill()
+        if deadline is not None:
+            process.wait(timeout=max(0.01, deadline - time.monotonic()))
+        return True
+    except (OSError, subprocess.TimeoutExpired):
+        if confirmation_timeout is None:
+            raise
+        return False
 
 
 # Windows Job Object plumbing (ctypes, win32 only). A job guarantees the whole

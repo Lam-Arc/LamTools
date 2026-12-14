@@ -640,7 +640,7 @@ fn upsert_core_turn<'a>(
         "last_seq".into(),
         json!(if seq != 0 { seq } else { snap_seq }),
     );
-    if !run_id.is_empty() {
+    if !run_id.is_empty() && turn.get("active_run_id").is_none() {
         turn.insert("run_id".into(), json!(run_id));
     }
     Some(turn)
@@ -913,52 +913,43 @@ fn close_turn_items(state: &mut Value, turn_id: &str, status: &str) {
     }
 }
 
-fn interaction_matches(
-    item: &Map<String, Value>,
-    request_id: &str,
-    payload: &Map<String, Value>,
-) -> bool {
-    let p_int = payload
-        .get("interaction_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let p_tc = payload
-        .get("tool_call_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    for key in ["interaction_id", "request_id", "tool_call_id"] {
-        let val = item.get(key).and_then(|v| v.as_str()).unwrap_or("");
-        if val == request_id || val == p_int || val == p_tc {
-            return true;
-        }
-    }
-    false
+fn interaction_text<'a>(map: &'a Map<String, Value>, key: &str) -> &'a str {
+    map.get(key).and_then(Value::as_str).map(str::trim).unwrap_or("")
 }
 
-fn remove_interaction_from_pools(
-    state: &mut Value,
-    request_id: &str,
-    payload: &Map<String, Value>,
-) {
-    for target in [
-        Some(state as *mut Value),
-        state.get_mut("core").map(|v| v as *mut Value),
-    ] {
-        if let Some(ptr) = target {
-            let container = unsafe { &mut *ptr };
-            if let Some(pool) = container
-                .get_mut("interactions")
-                .and_then(|v| v.as_array_mut())
-            {
-                pool.retain(|item| {
-                    let Some(obj) = item.as_object() else {
-                        return true;
-                    };
-                    !interaction_matches(obj, request_id, payload)
-                });
-            }
-        }
+fn interaction_matches(item: &Map<String, Value>, request_id: &str, payload: &Map<String, Value>) -> bool {
+    let existing_tool = interaction_text(item, "tool_call_id");
+    let incoming_tool = interaction_text(payload, "tool_call_id");
+    let existing = [interaction_text(item, "interaction_id"), interaction_text(item, "request_id")];
+    let incoming = [request_id.trim(), interaction_text(payload, "interaction_id"), interaction_text(payload, "request_id")];
+    let existing_ids = existing.iter().copied().filter(|id| !id.is_empty() && *id != existing_tool);
+    let incoming_ids = incoming.iter().copied().filter(|id| !id.is_empty() && *id != incoming_tool);
+    if existing_ids.clone().any(|id| incoming_ids.clone().any(|other| id == other)) {
+        return true;
     }
+    if existing_ids.count() > 0 && incoming_ids.count() > 0 {
+        return false;
+    }
+    let turn = interaction_text(item, "turn_id");
+    let scope = interaction_text(item, "scope");
+    let incoming_scope = interaction_text(payload, "scope");
+    let scope = if scope.is_empty() { "main" } else { scope };
+    let incoming_scope = if incoming_scope.is_empty() { "main" } else { incoming_scope };
+    let agent = interaction_text(item, "agent_session_id");
+    !existing_tool.is_empty() && existing_tool == incoming_tool
+        && !turn.is_empty() && turn == interaction_text(payload, "turn_id")
+        && scope == incoming_scope && agent == interaction_text(payload, "agent_session_id")
+        && (scope == "main" || !agent.is_empty())
+}
+
+fn remove_interaction_from_pools(state: &mut Value, request_id: &str, payload: &Map<String, Value>) {
+    let remove = |container: &mut Value| {
+        if let Some(pool) = container.get_mut("interactions").and_then(Value::as_array_mut) {
+            pool.retain(|item| item.as_object().is_none_or(|obj| !interaction_matches(obj, request_id, payload)));
+        }
+    };
+    remove(state);
+    if let Some(core) = state.get_mut("core") { remove(core); }
 }
 
 fn apply_approval_response_core(
@@ -1104,46 +1095,34 @@ fn apply_interaction_update_core(
         "project_id": payload.get("project_id").and_then(|v| v.as_str()).unwrap_or(""),
     });
 
-    for ptr in [
-        Some(state as *mut Value),
-        state.get_mut("core").map(|v| v as *mut Value),
-    ] {
-        if let Some(p) = ptr {
-            let container = unsafe { &mut *p };
-            if let Some(pool) = container.as_object_mut().and_then(|m| {
-                m.entry("interactions".to_string())
-                    .or_insert_with(|| json!([]))
-                    .as_array_mut()
-            }) {
-                let mut replaced = false;
-                for existing in pool.iter_mut() {
-                    if let Some(ex_obj) = existing.as_object() {
-                        if interaction_matches(ex_obj, &interaction_id, payload) {
-                            let mut merged = ex_obj.clone();
-                            if let Some(item_obj) = item.as_object() {
-                                for (k, v) in item_obj {
-                                    merged.insert(k.clone(), v.clone());
-                                }
-                                if !item_obj.get("options").map(is_truthy_json).unwrap_or(false) {
-                                    if let Some(old_opts) =
-                                        ex_obj.get("options").filter(|v| is_truthy_json(v))
-                                    {
-                                        merged.insert("options".into(), old_opts.clone());
-                                    }
+    let apply = |container: &mut Value| {
+        if let Some(pool) = container.as_object_mut().and_then(|m| {
+            m.entry("interactions".to_string()).or_insert_with(|| json!([])).as_array_mut()
+        }) {
+            for existing in pool.iter_mut() {
+                if let Some(old) = existing.as_object() {
+                    if interaction_matches(old, &interaction_id, payload) {
+                        let mut merged = old.clone();
+                        if let Some(item_obj) = item.as_object() {
+                            for (key, value) in item_obj {
+                                merged.insert(key.clone(), value.clone());
+                            }
+                            if !item_obj.get("options").map(is_truthy_json).unwrap_or(false) {
+                                if let Some(options) = old.get("options").filter(|v| is_truthy_json(v)) {
+                                    merged.insert("options".into(), options.clone());
                                 }
                             }
-                            *existing = Value::Object(merged);
-                            replaced = true;
-                            break;
                         }
+                        *existing = Value::Object(merged);
+                        return;
                     }
                 }
-                if !replaced {
-                    pool.push(item.clone());
-                }
             }
+            pool.push(item.clone());
         }
-    }
+    };
+    apply(state);
+    if let Some(core) = state.get_mut("core") { apply(core); }
 
     if let Some(requests) = state.as_object_mut().and_then(|r| {
         r.entry("requests".to_string())
@@ -1214,6 +1193,18 @@ fn apply_artifact_core(
     }
 }
 
+fn is_retired_run_event(state: &Value, turn_id: &str, run_id: &str) -> bool {
+    if turn_id.is_empty() || run_id.is_empty() {
+        return false;
+    }
+    state
+        .get("turns")
+        .and_then(|turns| turns.get(turn_id))
+        .and_then(|turn| turn.get("retired_run_ids"))
+        .and_then(Value::as_array)
+        .is_some_and(|runs| runs.iter().any(|run| run.as_str() == Some(run_id)))
+}
+
 pub(crate) fn apply_run_item_event_in_place_core(
     state: &mut Value,
     payload_val: &Value,
@@ -1251,6 +1242,9 @@ pub(crate) fn apply_run_item_event_in_place_core(
         .unwrap_or("running");
     let turn_id = ev.get("turn_id").and_then(|v| v.as_str()).unwrap_or("");
     let run_id = ev.get("run_id").and_then(|v| v.as_str()).unwrap_or("");
+    if is_retired_run_event(state, turn_id, run_id) {
+        return;
+    }
     let item_id = ev.get("item_id").and_then(|v| v.as_str()).unwrap_or("");
     let parent_item_id = ev
         .get("parent_item_id")
@@ -1457,7 +1451,7 @@ pub(crate) fn apply_run_item_event_in_place_core(
                 "last_seq".into(),
                 json!(if seq != 0 { seq } else { snap_seq }),
             );
-            if !run_id.is_empty() {
+            if !run_id.is_empty() && !nested_child && t.get("active_run_id").is_none() {
                 t.insert("run_id".into(), json!(run_id));
             }
             let cur_st = t.get("status").and_then(|s| s.as_str()).unwrap_or("");
@@ -2109,6 +2103,21 @@ fn projector_apply_in_place(state: &mut Value, env: &Envelope) {
                 return;
             }
             if let Some(root) = state.as_object_mut() {
+                if let Some(mode @ ("chat" | "work" | "auto")) =
+                    payload.and_then(|p| p.get("session_active_mode")).and_then(Value::as_str)
+                {
+                    if !root.contains_key("session_active_mode") {
+                        root.insert("session_active_mode".into(), json!(mode));
+                        fn object_at<'a>(parent: &'a mut serde_json::Map<String, Value>, key: &str) -> &'a mut serde_json::Map<String, Value> {
+                            let value = parent.entry(key.to_owned()).or_insert_with(|| json!({}));
+                            if !value.is_object() { *value = json!({}); }
+                            value.as_object_mut().expect("normalized object")
+                        }
+                        let session = object_at(root, "session");
+                        let metadata = object_at(session, "metadata");
+                        object_at(metadata, "composer_state").insert("active_mode".into(), json!(mode));
+                    }
+                }
                 let turns = root
                     .entry("turns".to_string())
                     .or_insert_with(|| json!({}))
@@ -2198,6 +2207,7 @@ fn projector_apply_in_place(state: &mut Value, env: &Envelope) {
                 return;
             }
             if let Some(root) = state.as_object_mut() {
+                let mut previous_run = String::new();
                 if let Some(turns_map) = root
                     .entry("turns".to_string())
                     .or_insert_with(|| json!({}))
@@ -2207,6 +2217,11 @@ fn projector_apply_in_place(state: &mut Value, env: &Envelope) {
                         || json!({ "turn_id": turn_id, "status": "running", "items": [] }),
                     );
                     if let Some(t) = entry.as_object_mut() {
+                        previous_run = t.get("active_run_id")
+                            .or_else(|| t.get("run_id"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
                         t.entry("items".to_string()).or_insert_with(|| json!([]));
                         if let Some(p) = payload {
                             for (k, v) in p {
@@ -2239,13 +2254,26 @@ fn projector_apply_in_place(state: &mut Value, env: &Envelope) {
                                 .or_insert_with(|| json!({ "turn_id": turn_id, "items": [] }));
                             if let Some(ct_obj) = ct.as_object_mut() {
                                 ct_obj.insert("status".into(), json!("running"));
-                                ct_obj.insert(
-                                    "run_id".into(),
-                                    payload
-                                        .and_then(|p| p.get("run_id"))
-                                        .cloned()
-                                        .unwrap_or(Value::Null),
-                                );
+                                let active = payload
+                                    .and_then(|p| p.get("run_id"))
+                                    .and_then(Value::as_str)
+                                    .filter(|run| !run.is_empty());
+                                if let Some(active) = active {
+                                    let old = ct_obj.get("active_run_id")
+                                        .and_then(Value::as_str)
+                                        .filter(|run| !run.is_empty())
+                                        .or_else(|| (!previous_run.is_empty()).then_some(previous_run.as_str()))
+                                        .or_else(|| ct_obj.get("run_id").and_then(Value::as_str))
+                                        .unwrap_or("")
+                                        .to_string();
+                                    let mut retired = ct_obj.get("retired_run_ids").and_then(Value::as_array).cloned().unwrap_or_default();
+                                    if !old.is_empty() && old != active && !retired.iter().any(|run| run.as_str() == Some(old.as_str())) {
+                                        retired.push(Value::String(old));
+                                    }
+                                    ct_obj.insert("retired_run_ids".into(), Value::Array(retired));
+                                    ct_obj.insert("active_run_id".into(), json!(active));
+                                    ct_obj.insert("run_id".into(), json!(active));
+                                }
                                 ct_obj.insert("last_seq".into(), json!(env.seq));
                             }
                         }
@@ -2631,9 +2659,17 @@ fn projector_apply_in_place(state: &mut Value, env: &Envelope) {
                 .filter(|v| v.is_object())
                 .cloned()
                 .unwrap_or_else(|| empty_core_snapshot(&env.thread_id));
+            let retired = is_retired_run_event(
+                &core,
+                turn_id_opt.as_deref().unwrap_or(""),
+                payload.get("run_id").and_then(Value::as_str).unwrap_or(""),
+            );
             apply_run_item_event_in_place_core(&mut core, &payload, env.seq);
             if let Some(root) = state.as_object_mut() {
                 root.insert("core".into(), core);
+            }
+            if retired {
+                return;
             }
             sync_turns_from_core(state, turn_id_opt.as_deref());
             // _apply_member_wait_flag

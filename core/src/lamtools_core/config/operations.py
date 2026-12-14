@@ -17,12 +17,15 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
+from uuid import UUID
 
 from lamtools_core.app.operation_catalog import OperationCatalog, OperationRequest, OperationResult
 from lamtools_core.context_compaction_budget import (
     CONTEXT_COMPACTION_NAMESPACE,
     MAX_RETAINED_STEPS,
 )
+
+from lamtools_core.mem.settings import MEMORY_NAMESPACE, update_memory_settings
 
 from .automation import ASK_AUTO_CONTINUE_NAMESPACE, merge_ask_auto_continue
 from .imagegen_store import IMAGEGEN_NAMESPACE, load_imagegen_config, save_imagegen_config
@@ -277,12 +280,24 @@ def build_config_operation_catalog(
         except ApiKeyValidationError as exc:
             return _error(request, str(exc))
         provider_id = str(params.get("id") or params.get("preset_id") or "").strip() or slugify(name)
+        # (首屏保存先检查连接，同一次请求重试复用已写入的供应商和模型。)
+        onboarding_id = params.get("onboarding_request_id")
+        base_url = str(params.get("base_url") or "").strip()
+        if onboarding_id is not None:
+            try:
+                provider_id = f"onboarding-{UUID(str(onboarding_id)).hex}"
+            except ValueError:
+                return _error(request, "Invalid onboarding request ID")
+            try:
+                base_url = _normalize_provider_base_url(base_url, allow_model_endpoint=True)
+            except ValueError:
+                return _error(request, "请填写服务商提供的 HTTP(S) API 基础地址，不要在地址中附带密钥、参数或片段。")
         # Ensure a unique provider id when the slug/preset id is already taken.
         store = _providers()
         existing = store.list_sync(work_root=root)
         taken = {p.id for p in existing}
         candidate, suffix = provider_id, 2
-        while candidate in taken:
+        while onboarding_id is None and candidate in taken:
             candidate = f"{provider_id}-{suffix}"
             suffix += 1
         provider_extra = params.get("extra") if isinstance(params.get("extra"), dict) else {}
@@ -290,7 +305,7 @@ def build_config_operation_catalog(
             id=candidate,
             name=name,
             api_type=str(params.get("api_type") or "openai").strip(),
-            base_url=str(params.get("base_url") or "").strip(),
+            base_url=base_url,
             api_key=api_key,
             adapter_profile_id=str(
                 params.get("adapter_profile_id")
@@ -321,7 +336,26 @@ def build_config_operation_catalog(
             ),
             extra=dict(provider_extra),
         )
-        store.write(provider, scope="global", work_root=root)
+        if onboarding_id is not None:
+            from .provider_probe import probe_provider
+
+            saved_provider = store.get_sync(provider.id, work_root=root)
+            if saved_provider is None:
+                result = await probe_provider(provider)
+                if result.get("state") not in {"ok", "no_model_list"}:
+                    return _error(request, _onboarding_probe_error(result))
+                # A retry may have committed while this request was probing.
+                saved_provider = store.get_sync(provider.id, work_root=root)
+            if saved_provider is not None:
+                if (saved_provider.name, saved_provider.base_url, saved_provider.api_key, saved_provider.api_type) != (
+                    provider.name, provider.base_url, provider.api_key, provider.api_type,
+                ):
+                    return _error(request, "该配置请求已保存，请重新打开配置后再添加。")
+                provider = saved_provider
+            else:
+                store.write(provider, scope="global", work_root=root)
+        else:
+            store.write(provider, scope="global", work_root=root)
         # Nested models[] (UI preset creations) become per-model jsonc files.
         #
         # Adding a provider must NOT change which model is currently in use:
@@ -335,16 +369,25 @@ def build_config_operation_catalog(
         seed_candidate = ""
         if isinstance(models_raw, list):
             model_store = _models()
+            onboarding_models = {
+                model.model_id: model for model in model_store.list_sync(work_root=root)
+                if model.provider_id == provider.id
+            } if onboarding_id is not None else {}
             for raw in models_raw:
                 if not isinstance(raw, dict) or not str(raw.get("model_id") or ""):
                     continue
                 model = _model_config_from_payload(raw, fallback_provider=provider)
-                model.id = _unique_model_record_id(model, model_store, root)
-                if model.is_default and not seed_candidate:
+                saved_model = onboarding_models.get(model.model_id)
+                model.id = saved_model.id if saved_model else _unique_model_record_id(model, model_store, root)
+                # (只给空场景播种，重试时以用户已保存的启停为准。)
+                if model.is_default and (saved_model or model).enabled and not seed_candidate:
                     seed_candidate = model.id
                 model.is_default = False  # never a global default anymore
-                model_store.write(model, scope="global", work_root=root)
-                created_models.append(model)
+                if saved_model is None:
+                    model_store.write(model, scope="global", work_root=root)
+                    if onboarding_id is not None:
+                        onboarding_models[model.model_id] = model
+                created_models.append(saved_model or model)
         if seed_candidate:
             # First-run seed for scenes that have nothing remembered yet (the
             # preset's intended model). Never touches a scene that already has
@@ -366,7 +409,7 @@ def build_config_operation_catalog(
         if not provider_id:
             return _error(request, "provider_id is required")
         store = _providers()
-        provider = _find_provider(provider_id, store=store)
+        provider = store.get_by_id(provider_id, work_root=root)
         if provider is None:
             return _error(request, f"provider not found: {provider_id}")
         try:
@@ -386,26 +429,45 @@ def build_config_operation_catalog(
         if not provider_id:
             return _error(request, "provider_id is required")
         store = _providers()
-        provider = _find_provider(provider_id, store=store)
+        provider = store.get_by_id(provider_id, work_root=root)
         if provider is None:
             return _error(request, f"provider not found: {provider_id}")
-        path = Path(provider.source_path) if provider.source_path else store.write_path(provider.id, scope="global", work_root=root)
-        if path.is_file():
-            path.unlink()
+        requested_scope = str(request.payload.get("scope") or "").strip()
+        try:
+            path, actual_scope = store.deletion_target(provider, work_root=root, requested_scope=requested_scope)
+        except (OSError, ValueError) as exc:
+            return _error(request, str(exc))
+
+        # Cascade only explicit bindings in the same writable scope.
+        model_store = _models()
+        linked: list[tuple[str, Path]] = []
+        for model in model_store.list_sync(work_root=root):
+            if model.provider_id != provider.id:
+                continue
+            try:
+                model_path, _ = model_store.deletion_target(
+                    model, work_root=root, requested_scope=actual_scope,
+                )
+            except (OSError, ValueError):
+                continue
+            linked.append((model.id, model_path))
+
+        path.unlink()
         store._cached_signature = None
         store._cached_providers = None
-        # Also remove model files referencing this provider (UI warns about this).
-        model_store = _models()
-        removed_model_ids: list[str] = []
-        for model in model_store.list_sync(work_root=root):
-            if model.provider_id == provider.id or model.provider == provider.name:
-                removed_model_ids.append(model.id)
-                model_path = Path(model.source_path)
-                if model_path.is_file():
-                    model_path.unlink()
-        model_store._cached_signature = None
-        model_store._cached_models = None
-        _groups().remove_model_ids(removed_model_ids)
+        # A lower-priority record with the same ID can become visible after removal.
+        # Keep its models in place.
+        if store.get_by_id(provider.id, work_root=root) is None:
+            for _, model_path in linked:
+                model_path.unlink(missing_ok=True)
+            model_store._cached_signature = None
+            model_store._cached_models = None
+            if actual_scope == "global":
+                _groups().remove_model_ids(
+                    model_id
+                    for model_id, _ in linked
+                    if model_store.get_by_id(model_id, work_root=None) is None
+                )
         return OperationResult(name=request.name, payload={"ok": True})
 
     async def models_list(request: OperationRequest) -> OperationResult:
@@ -413,6 +475,25 @@ def build_config_operation_catalog(
 
         models = list_llm_model_configs(work_root=root)
         return OperationResult(name=request.name, payload={"models": models})
+
+    async def background_model(request: OperationRequest) -> OperationResult:
+        #
+        # (设置页可保存后台模型，也可清空选择以始终跟随聊天模型。)
+        from .model_selection import (
+            ModelResolutionError,
+            background_model_preference,
+            set_background_model_preference,
+        )
+
+        if "model_id" in request.payload:
+            model_id = request.payload["model_id"]
+            if not isinstance(model_id, str):
+                return _error(request, "model_id must be a string")
+            try:
+                set_background_model_preference(model_id.strip())
+            except ModelResolutionError as exc:
+                return _error(request, str(exc))
+        return OperationResult(name=request.name, payload={"model_id": background_model_preference()})
 
     async def model_create(request: OperationRequest) -> OperationResult:
         params = request.payload
@@ -425,9 +506,13 @@ def build_config_operation_catalog(
         model = _model_config_from_payload(params, fallback_provider=provider)
         model_store = _models()
         model.id = _unique_model_record_id(model, model_store, root)
-        if model.is_default:
-            _clear_other_defaults(model_store, model.id, root)
-        model_store.write(model, scope=_scope(params, root), work_root=root)
+        try:
+            model_store.write_managed(
+                model, scope=str(params.get("scope") or "global"), work_root=root,
+                default_selection=True if model.is_default else None,
+            )
+        except (OSError, ValueError) as exc:
+            return _error(request, str(exc))
         return OperationResult(name=request.name, payload={"model": _model_response(model)})
 
     async def model_update(request: OperationRequest) -> OperationResult:
@@ -436,21 +521,22 @@ def build_config_operation_catalog(
         if not model_record_id:
             return _error(request, "model_record_id is required")
         model_store = _models()
-        model = model_store.get_sync(model_record_id, work_root=root)
-        if model is None:
-            return _error(request, f"model not found: {model_record_id}")
-        payload = {k: v for k, v in params.items() if k not in ("model_record_id", "id", "scope", "extra_json")}
-        payload.setdefault("provider", model.provider)
-        payload.setdefault("provider_id", model.provider_id)
-        updated = _model_config_from_payload(payload, fallback_provider=_fallback_provider(model))
-        updated.id = model.id
-        if updated.is_default:
-            _clear_other_defaults(model_store, updated.id, root)
-        scope = _scope(params, root)
-        if scope == "global" and _is_project_source(model.source_path, root):
-            # Same shadow trap as provider_update (audit 09 S3).
-            scope = "project"
-        model_store.write(updated, scope=scope, work_root=root)
+        try:
+            model, scope = model_store.record_for_edit(
+                model_record_id, scope=str(params.get("scope") or "").strip(), work_root=root,
+            )
+            payload = {k: v for k, v in params.items() if k not in ("model_record_id", "id", "scope", "extra_json")}
+            payload.setdefault("provider", model.provider)
+            payload.setdefault("provider_id", model.provider_id)
+            updated = _model_config_from_payload(payload, fallback_provider=_fallback_provider(model))
+            updated.id = model.id
+            selected = params.get("is_default")
+            model_store.write_managed(
+                updated, scope=scope, work_root=root, original=model,
+                default_selection=selected if isinstance(selected, bool) else None,
+            )
+        except (OSError, ValueError) as exc:
+            return _error(request, str(exc))
         return OperationResult(name=request.name, payload={"model": _model_response(updated)})
 
     async def model_delete(request: OperationRequest) -> OperationResult:
@@ -458,15 +544,19 @@ def build_config_operation_catalog(
         if not model_record_id:
             return _error(request, "model_record_id is required")
         model_store = _models()
-        model = model_store.get_sync(model_record_id, work_root=root)
+        requested_scope = str(request.payload.get("scope") or "").strip()
+        model = model_store.get_by_id(model_record_id, work_root=None if requested_scope == "global" else root)
         if model is None:
             return _error(request, f"model not found: {model_record_id}")
-        path = Path(model.source_path) if model.source_path else model_store.write_path(model.id, scope="global", work_root=root)
-        if path.is_file():
+        try:
+            path, actual_scope = model_store.deletion_target(model, work_root=root, requested_scope=requested_scope)
             path.unlink()
+        except (OSError, ValueError) as exc:
+            return _error(request, str(exc))
         model_store._cached_signature = None
         model_store._cached_models = None
-        _groups().remove_model_ids([model.id])
+        if actual_scope == "global" and model_store.get_by_id(model.id, work_root=None) is None:
+            _groups().remove_model_ids([model.id])
         return OperationResult(name=request.name, payload={"ok": True})
 
     async def model_groups_list(request: OperationRequest) -> OperationResult:
@@ -634,19 +724,22 @@ def build_config_operation_catalog(
         except (ValueError, LookupError, ModelGroupRevisionConflict, OSError) as exc:
             return _error(request, str(exc))
 
+    def public_imagegen_settings(value: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "enabled": bool(value.get("enabled")),
+            "api_url": value.get("api_url") if isinstance(value.get("api_url"), str) else "",
+            "model": value.get("model") if isinstance(value.get("model"), str) else "",
+            "api_key": MASKED_API_KEY if value.get("api_key") else "",
+            "has_api_key": bool(value.get("api_key")),
+        }
+
     async def settings_get(request: OperationRequest) -> OperationResult:
         namespace = str(request.payload.get("namespace") or "").strip()
         if not namespace:
             return _error(request, "namespace is required")
         # core.imagegen lives in its own imagegen.jsonc (frontend contract kept).
         if namespace == IMAGEGEN_NAMESPACE:
-            value = dict(load_imagegen_config(data_dir))
-            if value.get("api_key"):
-                # Mirror the provider contract: never echo the real key back
-                # to the client; an empty/masked submission keeps the old one
-                # (audit 17 S3).
-                value["api_key"] = MASKED_API_KEY
-                value["has_api_key"] = True
+            value = public_imagegen_settings(load_imagegen_config(data_dir))
         else:
             value = get_setting(namespace)
         return OperationResult(name=request.name, payload={"namespace": namespace, "value": value if isinstance(value, dict) else {}})
@@ -658,13 +751,24 @@ def build_config_operation_catalog(
             return _error(request, "namespace and object value are required")
         if namespace == IMAGEGEN_NAMESPACE:
             current = load_imagegen_config(data_dir)
-            incoming = dict(value)
+            incoming = {key: value[key] for key in ("enabled", "api_url", "model", "api_key") if key in value}
             # Empty or masked api_key keeps the stored key (audit 17 S3).
             submitted_key = incoming.get("api_key")
-            if isinstance(submitted_key, str) and submitted_key.strip() in {"", MASKED_API_KEY}:
-                incoming.pop("api_key", None)
+            if isinstance(submitted_key, str):
+                if submitted_key.strip() in {"", MASKED_API_KEY}:
+                    incoming.pop("api_key", None)
+                else:
+                    try:
+                        incoming["api_key"] = validate_api_key_text(submitted_key)
+                    except ValueError:
+                        return _error(request, "invalid image provider credential")
+            elif submitted_key is not None:
+                return _error(request, "image provider credential must be text")
             merged = {**current, **incoming}
             save_imagegen_config(merged, data_dir)
+            return OperationResult(name=request.name, payload={
+                "namespace": namespace, "value": public_imagegen_settings(merged),
+            })
         elif namespace == "core.runtimeControls":
             # Safety-critical namespace: validate the value domain server-side
             # so a caller cannot smuggle arbitrary permission settings
@@ -711,6 +815,11 @@ def build_config_operation_catalog(
             if merged is None:
                 return _error(request, "core.askAutoContinue.enabled 必须是布尔值")
             set_setting(namespace, merged)
+        elif namespace == MEMORY_NAMESPACE:
+            try:
+                merged = update_memory_settings(dict(value))
+            except ValueError as exc:
+                return _error(request, str(exc))
         elif namespace == MEMORY_RESUME_NAMESPACE:
             from lamtools_core.runtime.memory_guard import merge_memory_resume
 
@@ -763,7 +872,16 @@ def build_config_operation_catalog(
             provider=provider.name,
             provider_id=provider.id,
         )
-        _models().write(model, scope="global", work_root=root)
+        # A manual environment import names one model. Never replace edited records
+        # (or another ID that happens to slugify to the same filename).
+        model_store = _models()
+        previous = next((m for m in model_store.list_sync(work_root=root)
+                         if m.provider_id == provider.id and m.model_id == model_id), None)
+        if previous is not None:
+            model = previous
+        else:
+            model.id = _unique_model_record_id(model, model_store, root)
+            model_store.write(model, scope="global", work_root=root)
         return OperationResult(
             name=request.name,
             payload={"provider": _provider_response(provider), "model": _model_response(model)},
@@ -871,6 +989,7 @@ def build_config_operation_catalog(
         "workspace.search": workspace_search,
         "config.provider.delete": provider_delete,
         "config.models.list": models_list,
+        "config.models.background": background_model,
         "config.model.create": model_create,
         "config.model.create_with_provider": model_create_with_provider,
         "config.model.update": model_update,
@@ -921,17 +1040,46 @@ def _validated_existing_model_ids(value: Any, store: ModelStore, work_root: str 
     return result
 
 
-def _normalize_provider_base_url(value: Any) -> str:
+def _onboarding_probe_error(result: dict[str, Any]) -> str:
+    state, reason = result.get("state"), result.get("reason")
+    status = result.get("http_status")
+    if state == "unauthorized":
+        return "服务商拒绝了 API Key，请检查密钥和权限。"
+    if state == "rate_limited":
+        return "模型服务已限流（HTTP 429），请稍后重试或检查服务额度。"
+    if state == "invalid":
+        return "服务地址无效，请填写服务商提供的 HTTP(S) API 基础地址。"
+    if reason == "timeout":
+        return "连接模型服务超时，请检查 Sunday 的网络或代理设置后重试。"
+    if reason in {"proxy", "network_configuration"}:
+        return "无法通过当前网络设置访问模型服务，请检查 Sunday 的代理和证书设置。"
+    if reason == "unexpected_response":
+        return "服务地址没有返回模型列表。请填写 API 基础地址，而不是服务商网站或登录页。"
+    if reason == "redirect":
+        return "服务地址重定向，未继续发送 API Key。请填写服务商提供的最终 API 地址。"
+    if isinstance(status, int) and 400 <= status <= 599:
+        return f"模型服务返回 HTTP {status}，请检查服务状态或 API 地址后重试。"
+    return "无法连接模型服务，请检查服务地址和 Sunday 的网络设置后重试。"
+
+
+def _normalize_provider_base_url(value: Any, *, allow_model_endpoint: bool = False) -> str:
     raw = str(value or "").strip()
     parsed = urlsplit(raw)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ValueError("provider.base_url must be an absolute HTTP(S) URL")
-    if parsed.username or parsed.password:
+    if parsed.username is not None or parsed.password is not None:
         raise ValueError("provider.base_url must not contain credentials")
     if parsed.query or parsed.fragment:
         raise ValueError("provider.base_url must not contain a query or fragment")
     path = parsed.path.rstrip("/")
-    if path.lower().endswith("/chat/completions"):
+    # Validate the port even when callers only use the host.
+    _ = parsed.port
+    if allow_model_endpoint:
+        for suffix in ("/chat/completions", "/responses", "/messages", "/models"):
+            if path.lower().endswith(suffix):
+                path = path[:-len(suffix)]
+                break
+    elif path.lower().endswith("/chat/completions"):
         raise ValueError("provider.base_url must be an API base URL, not a /chat/completions endpoint")
     if len(raw) > 2048:
         raise ValueError("provider.base_url is too long")
@@ -1064,12 +1212,6 @@ def _fallback_provider(model: ModelConfig) -> ProviderConfig | None:
     if not (model.provider or model.provider_id):
         return None
     return ProviderStore().get_sync(model.provider_id or model.provider)
-
-
-def _clear_other_defaults(model_store: ModelStore, model_id: str, work_root: str | None) -> None:
-    for existing in model_store.list_sync(work_root=work_root):
-        if existing.id != model_id and existing.is_default:
-            model_store.write(replace(existing, is_default=False), scope="global", work_root=work_root)
 
 
 def _scope(params: dict[str, Any], work_root: str | None) -> str:

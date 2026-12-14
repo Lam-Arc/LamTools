@@ -1,6 +1,6 @@
 import { baseName, splitContentFor } from './preview'
 import { splitPreviewEnabled } from './previewPreference'
-import type { WorkspaceController } from '@/workspace/types'
+import type { SplitTab } from '@/workspace/types'
 import type { LamToolsTransport, TransportHttpResponse } from '@/transport'
 
 export interface SplitOpenScope {
@@ -26,6 +26,8 @@ export interface OpenFileController {
   split: (...args: any[]) => any
   add: (...args: any[]) => any
   tabs?: any
+  activate?: (pane: string, tabId: string) => void
+  fileScope?: () => { workRoot?: string; projectId?: string | null } | undefined
   /** 让分屏可见：收起状态（hidden）下点文件也必须看得到。 */
   show?: (pane?: string) => void
   state?: { panes?: Record<string, unknown>; hidden?: boolean; activePane?: string }
@@ -43,16 +45,64 @@ function splitPaneIds(controller: OpenFileController): string[] {
  * (落点顺序：同类标签所在的屏 → 从指定屏向右新开 → 已经开着的分屏 → 主区。
  *  加完标签后一定要把分屏亮出来：收起状态下只加标签等于什么都没发生。)
  */
+// A controller belongs to one mounted runtime. Do not reactivate tabs from
+// a restored layout that may have been persisted while using another peer.
+const runtimeFileTabs = new WeakMap<OpenFileController, Set<string>>()
+
+function absoluteFileKey(path: string): string {
+  const slashed = path.replace(/\\/g, '/')
+  if (!/^[A-Za-z]:\//.test(slashed) && !slashed.startsWith('/')) return ''
+  // The Core resolves the actual path. Only normalize the drive spelling and
+  // separators here, not case-sensitive file or directory names.
+  return slashed.replace(/^[a-z](?=:)/, drive => drive.toUpperCase()).replace(/\/+$/, '') || '/'
+}
+
+function revealSplit(controller: OpenFileController, pane: string): void {
+  if (typeof controller.show === 'function') controller.show(pane)
+  else if (controller.state) controller.state.hidden = false
+}
+
 export function openFileInSplit(controller: OpenFileController, path: string, scope: SplitOpenScope = {}) {
   let kind = splitContentFor(path)
   if (kind === 'editor' && isOutsideWorkRoot(path, scope.workRoot)) kind = 'preview'
   if (!scope.force && kind === 'preview' && !splitPreviewEnabled()) return null
-  const sameKind = controller.tabs.value.find((entry: { tab: { kind: string } }) => entry.tab.kind === kind)?.pane
-  const from = scope.fromPane
+  // (主区是会话本体：同类标签只在辅助分屏里复用，
+  // 任何文件标签都不该落进主区把它顶掉)。
+  const entries = (controller.tabs?.value || []) as Array<{ tab: SplitTab; pane: string }>
+  const auxiliary = entries.filter(entry => entry.pane !== 'main' && entry.pane !== 'float' && entry.pane !== 'parked')
+  const key = absoluteFileKey(path)
+  // Hosts that can change peers without remounting must keep their
+  // existing fresh-tab behavior until they qualify opens by runtime identity.
+  const current = controller.fileScope?.()
+  let owned = current ? runtimeFileTabs.get(controller) : undefined
+  if (key && controller.activate && current) {
+    if (!owned) {
+      owned = new Set()
+      runtimeFileTabs.set(controller, owned)
+    }
+    const scopedTabs = owned
+    const liveIds = new Set(entries.map(entry => entry.tab.id))
+    for (const id of scopedTabs) if (!liveIds.has(id)) scopedTabs.delete(id)
+    const projectId = scope.projectId || current.projectId || ''
+    const root = absoluteFileKey(scope.workRoot || current.workRoot || '')
+    const existing = auxiliary.find(({ tab }) => scopedTabs.has(tab.id)
+      && tab.kind === kind && absoluteFileKey(tab.resource) === key
+      && (tab.projectId || '') === projectId && absoluteFileKey(tab.root || '') === root)
+    if (existing) {
+      revealSplit(controller, existing.pane)
+      controller.activate(existing.pane, existing.tab.id)
+      return existing.tab
+    }
+  }
+  const sameKind = auxiliary.find(entry => entry.tab.kind === kind)?.pane
   const open = splitPaneIds(controller)
   const active = controller.state?.activePane
   const preferred = active && active !== 'main' && open.includes(active) ? active : open[0]
-  const pane = sameKind || (from ? controller.split(from, 'right') || from : preferred)
+  // (没有辅助分屏时，从当前屏向右新开一块再接标签；
+  // 开不出分屏（窗口太小）就交回调用方，宁可用默认应用也不顶掉正在聊的会话)。
+  const from = scope.fromPane || (active && (active === 'main' || open.includes(active)) ? active : 'main')
+  const pane = sameKind || preferred || controller.split(from, 'right')
+  if (!pane || pane === 'main') return null
   const tab = controller.add(
     kind,
     path,
@@ -62,9 +112,9 @@ export function openFileInSplit(controller: OpenFileController, path: string, sc
     scope.workRoot,
     scope.projectId,
   )
-  if (!tab) return tab
-  if (typeof controller.show === 'function') controller.show(pane)
-  else if (controller.state) controller.state.hidden = false
+  if (!tab) return null
+  if (key && tab.id) owned?.add(tab.id)
+  revealSplit(controller, pane)
   return tab
 }
 

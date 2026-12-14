@@ -259,17 +259,23 @@
   }
 }
 
+/* (撤掉应用栏后，项目栏和 Browser 均从窗口左边缘起算)。 */
+.workspace-shell.workspace-shell--no-app-rail {
+  --rail-width: 0px;
+}
+
 /* user:“右侧预留出最小化，最大化，关闭的按钮区域”+(只在右上角预留局部空间；工作区主体仍贴到顶边)。 */
 :root:has([data-window-controls]:not(.window-controls--preview)) {
-  /* user:“此四控件与其左侧的可拖拽空白区域，使用深灰色底”+
-     (右上角这一簇有了固定宽度：拖拽空白 + 圆形抽屉键 + 三键胶囊；
-      标题带按同一段宽度让位，不再按单枚按钮宽估算)。 */
+  /* 标题带为圆形抽屉键和三个系统按钮留位。 */
   --window-corner-height: var(--window-cluster-height);
-  --window-corner-width: var(--window-cluster-width);
+  --window-corner-width: calc(var(--window-capsule-size) + var(--space-2) * 2);
   --workspace-top-actions-inset: calc(var(--window-corner-width) + var(--space-2));
 }
 :root:has([data-native-window-controls]:not(.window-controls--preview)) {
-  --window-corner-width: calc(var(--window-control-size) * 5 + var(--space-2));
+  --window-corner-width: var(--window-cluster-width);
+}
+:root:has(.workspace-shell--single-column [data-native-window-controls]:not(.window-controls--preview)) {
+  --window-corner-width: calc(var(--window-cluster-width) - var(--window-capsule-size) - var(--window-control-gap));
 }
 
 /* user:“与最大化、最小化以及关闭并列”+(抽屉和系统窗口按钮共用尺寸、图标和交互状态)。 */
@@ -299,13 +305,7 @@
   height: 11px;
   stroke-width: 1.6;
 }
-/* user:“对当前的标题按钮（最小化/最大化/关闭）使用一个胶囊底包裹，胶囊边框采用与
-   图标同色适应明暗主题1.5px，填充底色采用墨黑色/石英白”+
-   (边框走 currentColor = 图标色，宽度 user:“边框改成1px”；填充是主题算出的
-     墨黑/石英白，深浅主题各自成立。
-     user:“边框沿对角线做一下明暗，左与上不变，右与下稍暗”+“边框半透”+
-     描边用 border-box 渐变绘制：左上保持图标色、右下沉一档，整圈再压到半透——
-     只在 1px 的环里画渐变，圆角不会被 border-image 打断)。 */
+/* 设备与更新共用的工具底板；不包裹窗口操作。 */
 .window-control-capsule {
   --window-capsule-surface: var(--theme-window-capsule-fill);
   display: inline-flex;
@@ -319,6 +319,28 @@
 }
 .window-control-capsule .window-control-button {
   border-radius: 999px;
+}
+
+.window-utility-controls .window-control-button { position: relative; }
+.window-utility-controls .window-control-button svg { width: 15px; height: 15px; }
+.window-utility-controls .window-control-button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--theme-main-text) var(--alpha-active), transparent);
+  color: var(--theme-main-text);
+}
+.window-utility-controls [data-update-available]::after {
+  content: '';
+  position: absolute;
+  inset: 3px 3px auto auto;
+  width: var(--space-1);
+  height: var(--space-1);
+  border-radius: 50%;
+  background: currentColor;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .window-utility-controls [data-update-available][data-rail-update-state='busy']::after {
+    animation: app-rail-update-breathe calc(var(--dur-theme) * 3) var(--ease-out) infinite;
+  }
 }
 /* user:“左侧的「标签页抽屉」使用圆形底包裹，设计与刚才的胶囊一致”+
    “大小一致化，胶囊多大圆就多大”+
@@ -435,6 +457,62 @@
   width: var(--left-card-width);
   transform: none;
 }
+/* (临时展开沿用这张侧栏；不改变聊天卡片的插槽宽度，也不遮挡顶部开关)。 */
+.workspace-shell--left-overlay {
+  --desktop-sidebar-layer: calc(var(--z-main-surface) + 20);
+}
+.workspace-shell--left-overlay .core-root-bento-anchor {
+  z-index: calc(var(--desktop-sidebar-layer) + 2);
+}
+.desktop-sidebar-backdrop {
+  position: fixed;
+  inset: var(--split-tabbar-height, 36px) 0 0;
+  z-index: var(--desktop-sidebar-layer);
+  border: 0;
+  padding: 0;
+  background: rgba(0, 0, 0, .32);
+}
+.workspace-shell--left-overlay .drawer-left {
+  z-index: calc(var(--desktop-sidebar-layer) + 1);
+  top: var(--split-tabbar-height, 36px);
+  width: var(--sidebar-width-mid);
+  max-width: max(0px, calc(100% - var(--rail-width) - var(--space-5)));
+  background: var(--theme-main-background);
+}
+/* (模糊只由一层底板承担，菜单、左上开关和系统窗控均在其上。) */
+.workspace-shell--single-column {
+  --desktop-sidebar-layer: calc(var(--z-popover) - 3);
+}
+.workspace-shell--single-column .desktop-sidebar-backdrop {
+  inset: 0;
+  background: color-mix(in srgb, var(--theme-main-background) 68%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.workspace-shell--single-column .drawer-left {
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  padding-top: var(--split-tabbar-height, 36px);
+  background: transparent;
+  box-shadow: none;
+}
+/* 全屏抽屉关闭时与玻璃底板同帧退出，不让收窄后的内容短暂穿透。 */
+.workspace-shell--single-column .drawer-left:not(.open) {
+  visibility: hidden;
+}
+.workspace-shell--single-column .sidebar-primary {
+  position: relative;
+}
+.workspace-shell--single-column .drawer-mode {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--sidebar-inline-padding);
+  z-index: 1;
+}
+.workspace-shell--left-overlay[data-session-fusion="on"] .session-fusion {
+  display: none;
+}
 /* Closed left drawer must be inert to clicks (mirrors .drawer-right) — the
    old `pointer-events: auto` made it swallow the left ~244px of clicks
    whenever a consumer rendered the drawer without the template `inert`
@@ -444,6 +522,18 @@
   pointer-events: none;
   /* 桌面端关闭态：轻微侧滑 + 淡出（与移动端整幅滑出区分） */
   transform: translateX(-10px);
+}
+
+/* (关栏时保持实体宽度，随主区左移；展开与单纯切换布局都不播放侧栏入场动画)。 */
+.workspace-shell--compact-chrome .drawer-left { transition: none; }
+.workspace-shell--compact-chrome .drawer-left:not(.open) {
+  width: var(--left-card-width);
+  transform: translateX(-102%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-shell--compact-chrome:not(.workspace-shell--single-column) .drawer-left:not(.open) {
+    transition: transform var(--dur-morph) var(--ease-inout), opacity var(--dur-morph) ease-in;
+  }
 }
 
 /* =========================================================================
@@ -774,6 +864,14 @@ body.sidebar-is-resizing .floating-composer {
   gap: var(--sidebar-row-gap);
   /* 顶部留白与最左竖栏的第一个图标对齐。 */
   padding: var(--space-2) var(--sidebar-inline-padding) var(--space-2);
+}
+
+/* (顶栏搜索与独立模式开关使用同一条中心线，保留原按钮热区)。 */
+.workspace-shell--compact-chrome:not(.workspace-shell--left-overlay) .sidebar-primary:has(.core-sidebar-search-entry) {
+  padding-block-start: 0;
+}
+.workspace-shell--compact-chrome:not(.workspace-shell--left-overlay) .core-sidebar-mode-row:has(.core-sidebar-search-entry) {
+  min-height: var(--split-tabbar-height, 36px);
 }
 
 .core-project-primary-actions {
@@ -1550,7 +1648,11 @@ body.sidebar-is-resizing .floating-composer {
 
 /* 桌面端、会话栏展开时才有这条缝；窄窗里侧栏是抽屉浮层，不存在“两张卡并排”。 */
 @media (min-width: 641px) {
-  .workspace-shell.left-open .session-seam { display: block; }
+  /* (保持原可拖动间隙，不增加亮色外框)。 */
+  .workspace-shell.left-open .session-seam {
+    display: block;
+    box-shadow: inset -1px 0 color-mix(in srgb, var(--theme-main-text) 12%, transparent);
+  }
   /* 相向的两条描边与两个内圆角一起去掉：否则填了缝也会看到两条平行线。 */
   .workspace-shell.left-open .drawer-left {
     border-right-width: 0;

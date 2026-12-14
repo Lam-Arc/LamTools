@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .provenance import compact_provenance, list_view_provenance
+
 WORKSPACE_PREFIX = "workspace://"
 ATTACHMENT_PREFIX = "attachment://"
 
@@ -82,8 +84,20 @@ class ArtifactRecord:
     used_in: list[dict[str, str]] = field(default_factory=list)
     updated_at: str = ""
 
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    def to_dict(self, *, list_view: bool = False) -> dict[str, Any]:
+        """Serialize the record.
+
+        ``list_view`` compacts provenance for list replies: legacy rows still
+        carry inline image data URLs that were copied before the write side
+        started compacting, and a 4.7 k-entry library then produced a 24 MB
+        ``artifact.list`` message — past the 4 MiB app-server cap.  Callers that
+        need the stored provenance verbatim (single-record reads) keep the
+        default.
+        """
+        data = asdict(self)
+        if list_view:
+            data["provenance"] = list_view_provenance(data.get("provenance"))
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ArtifactRecord":

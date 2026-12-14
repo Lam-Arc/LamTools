@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { Bot, ChevronLeft, ChevronRight, Circle, FileText, Folder, Globe, Image, MessageCircle, Pencil, Plug, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Component } from 'vue'
+import { BookOpen, Bot, CalendarClock, ChevronLeft, ChevronRight, Circle, FileText, Folder, Gauge, Globe, Image, MessageCircle, Monitor, Pencil, Settings, X } from 'lucide-vue-next'
+import { isEasyNetPage } from '@/split/easyNetPage'
+import PluginIcon from '@/icons/PluginIcon.vue'
 import { browserTabIcon } from '@/split/browserIcons'
+import { workspaceToolIcon } from '@/right-sidebar/toolIcons'
 import { startWindowDragFromBlank } from '@/composables/useWindowDrag.ts'
 import type { SplitTab } from '@/workspace/types'
 
@@ -13,9 +16,12 @@ const tabIcons = {
   files: Folder,
   editor: Pencil,
   preview: Image,
-  plugin: Plug,
+  // (插件页签与插件入口复用同一个 SVG)。
+  plugin: PluginIcon,
   conversation: MessageCircle,
 }
+// (内置页在只显示图标时依然能从标签形状识别)。
+const appTabIcons: Record<string, Component> = { arrange: CalendarClock, settings: Settings, plugins: PluginIcon, library: BookOpen, 'remote-desktop': Monitor }
 
 const props = defineProps<{
   areaId: string
@@ -141,7 +147,12 @@ watch(tabIds, async (ids) => {
 })
 
 function favicon(tab: SplitTab) { return tab.kind === 'browser' ? browserTabIcon(tab.id) : undefined }
-function tabIcon(tab: SplitTab) { return tabIcons[tab.kind as keyof typeof tabIcons] ?? Circle }
+function tabIcon(tab: SplitTab) {
+  // (旧标签也使用 EasyNet 自己的应用图标)。
+  if (isEasyNetPage(tab)) return Gauge
+  if (tab.kind === 'page' && tab.resource.startsWith('tool:')) return workspaceToolIcon(tab.resource.slice(5))
+  return (tab.kind === 'page' && Object.hasOwn(appTabIcons, tab.resource) ? appTabIcons[tab.resource] : tabIcons[tab.kind]) ?? Circle
+}
 </script>
 
 <template>

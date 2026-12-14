@@ -147,12 +147,14 @@ async def prepare_auxiliary_request(session_store: Any, state_store: Any, payloa
     additional = snapshot.get("auxiliary_additional_information", metadata.get("auxiliary_additional_information"))
     if additional is not None and not isinstance(additional, dict):
         raise ValueError("附加信息格式无效")
+    from lamtools_core.runtime import original_turn_task
+
     context = {
         "source_session_id": parent,
         "title": getattr(source, "title", "") if source else "",
         "status": getattr(state, "status", "idle"),
         "plan": (getattr(state, "metadata", {}) or {}).get("plan"),
-        "original_task": str((getattr(state, "metadata", {}) or {}).get("original_user_message") or "")[:8000],
+        "original_task": original_turn_task(state)[:8000],
         **_recent_context(history),
     }
     late = "[Main conversation context]\n" + json.dumps(context, ensure_ascii=False)

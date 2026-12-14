@@ -1,5 +1,5 @@
 <template>
-  <div class="doc-editor" :data-doc-editor="idPrefix">
+  <div class="doc-editor" :class="{ 'doc-editor--live': livePreview }" :data-doc-editor="idPrefix">
     <!-- 工具条：作用在选中的文字上；不可用时（没选中）禁用，不做假按钮。 -->
     <div
       class="doc-editor-toolbar"
@@ -8,7 +8,7 @@
       :aria-label="t('{0} 的格式工具', { 0: title })"
     >
       <button
-        v-for="action in ACTIONS"
+        v-for="action in toolbarActions"
         :key="action.id"
         type="button"
         class="doc-editor-tool"
@@ -24,18 +24,18 @@
         class="doc-editor-tool doc-editor-preview-toggle"
         :class="{ active: previewing }"
         :aria-pressed="previewing"
-        :title="previewing ? t('回到编辑') : t('预览排版')"
-        :aria-label="previewing ? t('回到编辑') : t('预览排版')"
+        :title="livePreview ? t('实时预览') : previewing ? t('回到编辑') : t('预览排版')"
+        :aria-label="livePreview ? t('实时预览') : previewing ? t('回到编辑') : t('预览排版')"
         v-bind="toggleAttrs"
         @click="previewing = !previewing"
-      ><component :is="previewing ? PenLine : Eye" :size="14" :stroke-width="1.8" aria-hidden="true" />{{ previewing ? t("编辑") : t("预览") }}</button>
+      ><component :is="livePreview ? Columns2 : previewing ? PenLine : Eye" :size="14" :stroke-width="1.8" aria-hidden="true" />{{ livePreview ? t('实时预览') : previewing ? t('编辑') : t('预览') }}</button>
       <span class="doc-editor-hint" aria-hidden="true">{{ t("Enter 续列表 · Tab 缩进") }}</span>
     </div>
 
-    <!-- 单栏：写的时候是源文，切一下才看排版——不再两栏同时占地方。 -->
-    <div class="doc-editor-panes">
+    <!-- (实时预览复用同一份草稿，切换预览时保留编辑光标)。 -->
+    <div class="doc-editor-panes" :class="{ 'doc-editor-panes--split': livePreview && previewing }">
       <textarea
-        v-if="!previewing"
+        v-if="!previewing || livePreview"
         ref="input"
         v-model="draft"
         class="doc-editor-source"
@@ -49,9 +49,9 @@
       ></textarea>
 
       <!-- 预览：和阅读页同一套排版，所以保存前后不会"换了个样子"。 -->
-      <div v-else ref="preview" class="doc-editor-preview" v-bind="previewAttrs">
+      <div v-if="previewing" ref="preview" class="doc-editor-preview" v-bind="previewAttrs" :aria-label="livePreview ? t('实时预览') : undefined">
         <article class="library-document">
-          <slot name="preview" :content="draft" />
+          <slot name="preview" :content="livePreview ? previewContent : draft" />
         </article>
       </div>
     </div>
@@ -73,14 +73,17 @@ import { t } from '@/i18n/index.ts'
  * 工具条只做 Markdown 的最小语法（标题 / 粗斜体 / 列表 / 清单 / 引用 / 代码 /
  * 链接），全部作用在选中的文字上；没选中就只插入标记，不做假动作。
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   Bold,
   Code,
+  Columns2,
   Eye,
   Heading2,
+  Highlighter,
   Italic,
   Link,
+  Link2,
   List,
   ListChecks,
   ListOrdered,
@@ -96,6 +99,8 @@ const props = defineProps<{
   title: string
   /** 源文（v-model）。 */
   modelValue: string
+  livePreview?: boolean
+  noteTools?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -109,7 +114,16 @@ const draft = computed({
 
 const input = ref<HTMLTextAreaElement | null>(null)
 const preview = ref<HTMLElement | null>(null)
-const previewing = ref(false)
+const previewing = ref(Boolean(props.livePreview))
+const previewContent = ref(props.modelValue)
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+watch([() => props.modelValue, previewing], ([value, visible], [, wasVisible]) => {
+  clearTimeout(previewTimer)
+  if (!props.livePreview || !visible) return
+  if (!wasVisible) previewContent.value = value
+  else previewTimer = setTimeout(() => { previewContent.value = value }, 100)
+})
+onBeforeUnmount(() => clearTimeout(previewTimer))
 // 数据钩子仍按宿主命名（library-editor / memory-editor），既有测试与定位不用改。
 const inputAttrs = computed(() => ({ [`data-${props.idPrefix}-input`]: '' }))
 const toolbarAttrs = computed(() => ({ [`data-${props.idPrefix}-toolbar`]: '' }))
@@ -144,6 +158,13 @@ const ACTIONS: ToolAction[] = [
   { id: 'code', get title() { return t("行内代码") }, icon: Code, prefix: '`', suffix: '`', needsSelection: true },
   { id: 'link', get title() { return t("链接") }, icon: Link, prefix: '[', suffix: '](https://)', needsSelection: true },
 ]
+// (笔记用 Markdown 标题分区，正文内保留高亮和可解析的笔记引用)。
+const toolbarActions = computed(() => props.noteTools ? [
+  { ...ACTIONS[0], title: t('分区标题'), line: true },
+  { id: 'highlight', title: t('高亮标注'), icon: Highlighter, prefix: '<mark>', suffix: '</mark>', needsSelection: true },
+  ...ACTIONS.slice(1),
+  { id: 'wikilink', title: t('引用笔记'), icon: Link2, prefix: '[[', suffix: ']]' },
+] : ACTIONS)
 
 function current(): HTMLTextAreaElement | null {
   return input.value
@@ -188,7 +209,7 @@ function apply(action: ToolAction): void {
     // 整块已经都是这个标记就取消它——同一个键进出，不让人再去删。
     const marked = lines.every(line => line.startsWith(action.prefix))
     const next = lines
-      .map(line => (marked ? line.slice(action.prefix.length) : `${action.prefix}${line}`))
+      .map(line => (marked ? line.slice(action.prefix.length) : `${action.prefix}${action.id === 'heading' ? line.replace(/^#{1,6} +/, '') : line}`))
       .join('\n')
     replaceRange(from, to, next)
     return

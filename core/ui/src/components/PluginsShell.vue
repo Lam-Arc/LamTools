@@ -12,7 +12,7 @@
         >
           <template #default="{ activeSection }">
             <section v-if="activeSection === 'plugins'" class="settings-panel">
-              <CorePluginSystemEditor :request-rpc="props.requestRpc" />
+              <CorePluginSystemEditor :request-rpc="props.requestRpc" :open-page-in-browser="props.openPageInBrowser" />
             </section>
             <section v-else-if="activeSection === 'skills'" class="settings-panel">
               <CoreSkillsEditor
@@ -62,6 +62,8 @@ const props = defineProps<{
   hideNav?: boolean
   /** Controlled section from the host's drawer nav. */
   activeSection?: string
+  /** (插件管理内的入口也复用 Browser 标签)。 */
+  openPageInBrowser?: boolean
 }>()
 
 const emit = defineEmits<{

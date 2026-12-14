@@ -182,6 +182,8 @@ export function readDevices(): PairedDevice[] {
 function writeDevices(devices: PairedDevice[]): void {
   try {
     localStorage.setItem(DEVICES_KEY, JSON.stringify(devices))
+    // (设备配对完成后同步已打开的远控页)。
+    window.dispatchEvent(new Event('sunday:paired-devices-changed'))
   } catch {
     // Storage unavailable: the list is a convenience, not the source of truth.
   }

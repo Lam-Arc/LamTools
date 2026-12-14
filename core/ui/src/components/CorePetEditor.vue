@@ -1,3 +1,14 @@
+<script lang="ts">
+// This settings surface has one desktop-wide store. Keep writes ordered even
+// when switching views destroys and immediately remounts the editor.
+let editorWriteTail = Promise.resolve()
+function enqueueEditorWrite<T>(work: () => Promise<T>): Promise<T> {
+  const result = editorWriteTail.then(work)
+  editorWriteTail = result.then(() => undefined, () => undefined)
+  return result
+}
+</script>
+
 <script setup lang="ts">
 /**
  * 主界面「桌宠」设置页。
@@ -24,6 +35,27 @@ const loading = ref(true)
 const saving = ref(false)
 const saved = ref(false)
 const error = ref('')
+let departed = false
+let savingCount = 0
+
+function beginSaving(): void {
+  savingCount += 1
+  if (departed) return
+  saving.value = true
+  saved.value = false
+  error.value = ''
+}
+
+function finishSaving(): void {
+  savingCount -= 1
+  if (!departed) saving.value = savingCount > 0
+}
+
+function markSaved(at: number): void {
+  if (departed || revision !== at || error.value) return
+  saved.value = true
+  window.setTimeout(() => { if (!departed && revision === at) saved.value = false }, 1600)
+}
 
 const bubbleOptions = [
   { value: 'popup', label: '主动弹出' },
@@ -41,7 +73,8 @@ const bubbleRows = [
 const sectors = computed(() => config.ping.sectors)
 
 function report(message: string): void {
-  error.value = message
+  if (departed) console.warn('Pet settings could not be saved after leaving the panel:', message)
+  else error.value = message
 }
 
 async function load(): Promise<void> {
@@ -50,14 +83,18 @@ async function load(): Promise<void> {
     loading.value = false
     return
   }
+  const at = revision
   loading.value = true
   try {
+    // A previous instance may still be draining an edit for the same profile.
+    await editorWriteTail
+    if (departed || revision !== at) return
     const next = await readPetConfig()
-    Object.assign(config, next || defaultConfig())
+    if (!departed && revision === at) Object.assign(config, next || defaultConfig())
   } catch (cause) {
-    report(cause instanceof Error ? cause.message : String(cause))
+    if (!departed) report(cause instanceof Error ? cause.message : String(cause))
   } finally {
-    loading.value = false
+    if (!departed) loading.value = false
   }
 }
 
@@ -92,39 +129,35 @@ async function flush(): Promise<void> {
   const patch = pending
   const at = revision
   pending = {}
-  saving.value = true
-  error.value = ''
+  beginSaving()
   try {
-    await patchPetConfig(patch)
-    if (revision === at) {
-      saved.value = true
-      window.setTimeout(() => { saved.value = false }, 1600)
-    }
+    await enqueueEditorWrite(() => patchPetConfig(patch))
+    markSaved(at)
   } catch (cause) {
     report(cause instanceof Error ? cause.message : String(cause))
   } finally {
-    saving.value = false
+    finishSaving()
   }
 }
 
 async function setEnabled(value: boolean): Promise<void> {
   config.enabled = value
   if (props.preview) return
-  saving.value = true
-  error.value = ''
+  const at = ++revision
+  beginSaving()
   try {
-    // 先落盘再开关窗口：否则新窗口 boot 时读到的还是旧的 enabled=false，
-    // 会立刻把自己关掉。
-    await patchPetConfig({ enabled: value })
-    const { invoke } = await import('@tauri-apps/api/core')
-    if (value) await invoke('pet_overlay_open')
-    else await invoke('pet_overlay_close')
-    saved.value = true
-    window.setTimeout(() => { saved.value = false }, 1600)
+    await enqueueEditorWrite(async () => {
+      // Persist before opening/closing the overlay, and keep rapid toggles ordered.
+      await patchPetConfig({ enabled: value })
+      const { invoke } = await import('@tauri-apps/api/core')
+      if (value) await invoke('pet_overlay_open')
+      else await invoke('pet_overlay_close')
+    })
+    markSaved(at)
   } catch (cause) {
     report(cause instanceof Error ? cause.message : String(cause))
   } finally {
-    saving.value = false
+    finishSaving()
   }
 }
 
@@ -203,6 +236,7 @@ function queuePetField(id: string, field: string, value: unknown): void {
     if (record) Object.assign(record, { [field]: value })
     return
   }
+  revision += 1
   petPending[id] = { ...(petPending[id] || {}), [field]: value }
   if (petTimer) window.clearTimeout(petTimer)
   petTimer = window.setTimeout(() => { void flushPets() }, 300)
@@ -212,18 +246,18 @@ async function flushPets(): Promise<void> {
   const pendingPets = petPending
   petPending = {}
   if (!Object.keys(pendingPets).length) return
-  saving.value = true
+  const at = revision
+  beginSaving()
   try {
-    const next = await updatePetConfig(latest => ({
+    const next = await enqueueEditorWrite(() => updatePetConfig(latest => ({
       pets: latest.pets.map(record => pendingPets[record.id] ? { ...record, ...pendingPets[record.id] } : record),
-    }))
-    config.pets = next.pets
-    saved.value = true
-    window.setTimeout(() => { saved.value = false }, 1600)
+    })))
+    if (!departed && revision === at) config.pets = next.pets
+    markSaved(at)
   } catch (cause) {
     report(cause instanceof Error ? cause.message : String(cause))
   } finally {
-    saving.value = false
+    finishSaving()
   }
 }
 
@@ -241,9 +275,15 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  departed = true
   if (saveTimer) window.clearTimeout(saveTimer)
   if (petTimer) window.clearTimeout(petTimer)
   unlisten?.()
+  // Draining only unsent changes avoids a second write for an in-flight timer.
+  if (!props.preview) {
+    void flush()
+    void flushPets()
+  }
 })
 </script>
 

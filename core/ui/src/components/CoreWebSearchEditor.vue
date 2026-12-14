@@ -5,7 +5,7 @@
       <p>{{ t("管理 web_search 工具使用的搜索引擎内核与网络代理，保存到 websearch 插件配置后即时生效。") }}</p>
     </header>
 
-    <p v-if="error" class="hook-error">{{ error }}</p>
+    <p v-if="error" class="hook-error"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
 
     <!-- 概览：当前默认内核 -->
     <article class="setting-card agent-toggle">
@@ -76,7 +76,7 @@
         <span class="hook-meta">{{ t("留空时直连；填写后使用 http://127.0.0.1:端口。") }}</span>
       </label>
 
-      <p v-if="saved" class="hook-meta" role="status"><Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+      <p v-if="saved" class="hook-meta" role="status"><SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <!-- 原始 JSONC 编辑器 -->
@@ -100,7 +100,7 @@
         placeholder="{ &quot;provider&quot;: &quot;ddg&quot;, &quot;proxy_port&quot;: 7890 }"
       />
       <p class="hook-meta" :class="{ 'hook-config-error': configError }">
-        <Check v-if="configSaved" :size="12" :stroke-width="2.2" aria-hidden="true" />
+        <SundayStatusMark v-if="configSaved" kind="success" :size="15" />
         {{ configMessage || t("支持注释（JSONC），保存后即时生效。") }}
       </p>
     </article>
@@ -122,10 +122,11 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { onMounted, reactive, ref } from 'vue'
-import { Check } from 'lucide-vue-next'
 import UiSelect from '@/components/UiSelect.vue'
 
 const props = defineProps<{

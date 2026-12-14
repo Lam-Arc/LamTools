@@ -20,7 +20,6 @@ from lamtools_core.llm.reasoning import normalize_reasoning_level
 from .runtime_permissions import (
     normalize_permission_preset,
     session_runtime_preferences,
-    with_session_runtime_preferences,
 )
 
 COMPOSER_STATE_KEY = "composer_state"
@@ -128,12 +127,11 @@ def _has_explicit_active_mode(value: object) -> bool:
 def composer_state_from_metadata(metadata: object) -> dict[str, Any]:
     """Read the group, falling back to the legacy keys each field used before."""
     raw_metadata = dict(metadata) if isinstance(metadata, Mapping) else {}
-    preferences = session_runtime_preferences(raw_metadata)
-    fallback = {
-        "model_id": raw_metadata.get("model_id"),
-        "permission_preset": preferences.get("permission_preset"),
-    }
-    return normalize_composer_state(raw_metadata.get(COMPOSER_STATE_KEY), fallback=fallback)
+    raw_state = raw_metadata.get(COMPOSER_STATE_KEY)
+    state = normalize_composer_state(raw_state, fallback={"model_id": raw_metadata.get("model_id")})
+    if "runtime_preferences" in raw_metadata:
+        state["permission_preset"] = session_runtime_preferences(raw_metadata)["permission_preset"]
+    return state
 
 
 def stored_composer_active_mode(metadata: object) -> str | None:
@@ -158,12 +156,7 @@ def with_composer_state(
     *,
     global_controls: object | None = None,
 ) -> dict[str, Any]:
-    """Merge the group into session metadata and keep legacy mirrors in sync.
-
-    ``model_id`` stays at the top level because the auto-title path still reads
-    it, and the permission preset stays authoritative in
-    ``runtime_preferences`` so existing permission resolution keeps working.
-    """
+    """Persist input settings without copying the canonical session permission into them."""
     result = dict(metadata) if isinstance(metadata, Mapping) else {}
     normalized = normalize_composer_state(state, fallback=composer_state_from_metadata(result))
     # user:“发送第一条消息时，定下该会话模式”+(模式只由第一条消息写入：没人显式给模式时
@@ -178,11 +171,8 @@ def with_composer_state(
         result["model_id"] = normalized["model_id"]
     else:
         result.pop("model_id", None)
-    return with_session_runtime_preferences(
-        result,
-        global_controls=global_controls,
-        permission_preset=normalized["permission_preset"],
-    )
+    normalized.pop("permission_preset", None)
+    return result
 
 
 def composer_state_patch(

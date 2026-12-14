@@ -1,3 +1,5 @@
+import type { Component } from 'vue'
+
 // user:“browser 首页 UI参考，核心仅为中间的输入栏，上方的网址栏和标签页，其余均为可选自定义组件或不实现”+
 // (首页什么时候出现、问候语说哪一句、偏好记在哪、哪些快捷入口是真能落地的 —— 全是纯函数，
 //  组件只负责画和触发；地址解析仍然只有 browserAddress.resolveAddress 一份，这里不另写判断)。
@@ -84,4 +86,16 @@ export function homeQuickActionIds(input: { hasController: boolean; hasPane: boo
   // user:“把库和easy file统合到一起”+(文件与资料只保留一个首页入口)。
   if (input.hasController && input.hasPane) ids.push('media')
   return ids
+}
+// (首页与工作区菜单使用同一个入口定义)。
+export interface BrowserHomeShortcut {
+  id: string
+  label: string
+  icon: Component
+  action: () => void
+}
+
+export interface BrowserHomeShortcuts {
+  apps: BrowserHomeShortcut[]
+  plugins: BrowserHomeShortcut[]
 }

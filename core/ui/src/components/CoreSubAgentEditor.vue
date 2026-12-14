@@ -1,7 +1,7 @@
 <template>
   <section class="settings-panel settings-panel--editor">
     <header class="settings-title">
-      <h1>Sub agent</h1>
+      <h1 data-section-heading>Sub agent</h1>
       <p>{{ t("配置 sub_agent 调用提示词，指导主 Agent 如何与何时委派子 Agent（model/mode 等）。") }}</p>
     </header>
 

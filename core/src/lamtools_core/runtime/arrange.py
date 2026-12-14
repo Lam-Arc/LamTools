@@ -883,15 +883,24 @@ class ArrangeManager:
             kwargs["model_id"] = str(model_id).strip()
         when = now or _utcnow()
         if trigger is not None:
+            if current.status in _TERMINAL_STATUSES:
+                raise ValueError("已结束的计划不能靠编辑时间重开，请新建计划")
+            if current.status == "running":
+                # Keep the claimed occurrence's schedule/lease until its own
+                # result settles. A deferred schedule needs a distinct slot.
+                raise ValueError("计划仍在运行，请在本次执行结束后修改时间")
             normalized, new_status, new_next = self._normalize_trigger(trigger, when)
+            if current.status == "paused":
+                normalized["_paused_from"] = new_status
+            else:
+                kwargs["status"] = new_status
             kwargs["trigger"] = normalized
-            kwargs["status"] = new_status
             kwargs["next_run_at"] = new_next
-        kwargs["updated_at"] = when
+        kwargs = {key: value for key, value in kwargs.items() if value != getattr(current, key)}
         if not kwargs:
             return current
         return await self.store.replace(
-            replace(current, **kwargs),
+            replace(current, revision=current.revision + 1, updated_at=when, **kwargs),
             expected_revision=current.revision,
         )
 
@@ -1021,6 +1030,7 @@ class ArrangeManager:
         trigger: dict[str, Any], now: datetime
     ) -> tuple[dict[str, Any], ArrangeStatus, datetime | None]:
         normalized = deepcopy(trigger)
+        normalized.pop("_paused_from", None)
         trigger_type = str(normalized.get("type") or "").strip()
         if trigger_type == "once":
             immediate = False
@@ -1200,6 +1210,7 @@ class ArrangeRunner:
         # 以 execution_id 为键：同一 job 的旧执行与新执行必须能同时被看见，
         # 否则取消/停止只能触达最新一个，旧的变成无人管理的孤儿任务。
         self._active: dict[str, _RunningExecution] = {}
+        self._cleanup_unconfirmed: dict[str, _RunningExecution] = {}
         self._dispatch_lock = asyncio.Lock()
         self._current_execution: contextvars.ContextVar[_RunningExecution | None] = (
             contextvars.ContextVar("lamtools_arrange_execution", default=None)
@@ -1224,7 +1235,11 @@ class ArrangeRunner:
         self._wake.set()
         for handle in list(self._active.values()):
             self._revoke(handle, REVOKE_STOPPED)
-        await self._terminate_all(list(self._active.values()))
+        await self._terminate_all(list({**self._cleanup_unconfirmed, **self._active}.values()))
+        self._cleanup_unconfirmed = {
+            key: handle for key, handle in self._cleanup_unconfirmed.items()
+            if handle.guard is not None and handle.guard.live_processes()
+        }
         active = [handle.task for handle in self._active.values() if handle.task is not None]
         for active_task in active:
             active_task.cancel()
@@ -1252,6 +1267,10 @@ class ArrangeRunner:
             "last_error_at": self._last_error_at.isoformat() if self._last_error_at else None,
             "stale_execution_rejected": self._stale_execution_rejected,
             "job_timeout_seconds": self.job_timeout_seconds,
+            "cleanup_unconfirmed": sum(
+                handle.guard.live_processes() for handle in self._cleanup_unconfirmed.values()
+                if handle.guard is not None
+            ),
             "live_processes": sum(
                 handle.guard.live_processes()
                 for handle in self._active.values()
@@ -1274,37 +1293,46 @@ class ArrangeRunner:
         }
 
     async def cancel(self, job_id: str) -> bool:
-        """停止本 Runner 内的执行并把任务落成 cancelled。
-
-        保留旧语义供既有调用方使用；暂停走 ``interrupt``，不在这里改库。
-        """
+        """Cancel a pending plan or a local execution that could actually be stopped."""
         clean_job_id = str(job_id or "")
-        stopped = await self.interrupt(clean_job_id)
-        if not stopped:
+        current = await self.store.get(clean_job_id)
+        if current is None:
             return False
-        # Persist the cancellation: without this the job stays ``running`` in
-        # the store and gets re-claimed (and re-executed) once its lease
-        # expires (audit 07 S2 — cancelled jobs were silently re-run).
+        if current.status != "running" and any(
+            handle.job_id == clean_job_id and handle.guard is not None and handle.guard.live_processes()
+            for handle in self._cleanup_unconfirmed.values()
+        ):
+            if not await self.interrupt(clean_job_id):
+                return False
+        if current.status in _TERMINAL_STATUSES:
+            return True
+        if current.status == "running":
+            if not await self.interrupt(clean_job_id):
+                blocked = self._cleanup_unconfirmed.get(current.execution_id)
+                if blocked is not None:
+                    await self._park_unconfirmed(blocked)
+                return False
+            latest = await self.store.get(clean_job_id)
+            if latest is None:
+                return False
+            if latest.status in _TERMINAL_STATUSES:
+                return True
+            if latest.occurrence_id != current.occurrence_id or (
+                latest.status == "running" and latest.execution_id != current.execution_id
+            ):
+                return False
+            current = latest
         try:
-            current = await self.store.get(clean_job_id)
-            if current is not None and current.status == "running":
-                await self.store.replace(
-                    replace(
-                        current,
-                        status="cancelled",
-                        lease_owner="",
-                        lease_expires_at=None,
-                        execution_id="",
-                        fencing_token=current.fencing_token + 1,
-                        revision=current.revision + 1,
-                        updated_at=self.clock(),
-                    ),
-                    expected_revision=current.revision,
-                )
-        except Exception:  # noqa: BLE001 — 取消失败必须留痕，否则任务会一直 running
-            _logger.warning(
-                "arrange cancel could not be persisted for %s", clean_job_id, exc_info=True
+            await self.store.replace(
+                replace(
+                    current, status="cancelled", lease_owner="", lease_expires_at=None,
+                    execution_id="", fencing_token=current.fencing_token + 1,
+                    revision=current.revision + 1, updated_at=self.clock(),
+                ),
+                expected_revision=current.revision,
             )
+        except Exception:
+            _logger.warning("arrange cancel could not be persisted for %s", clean_job_id, exc_info=True)
             return False
         return True
 
@@ -1315,7 +1343,10 @@ class ArrangeRunner:
         再停执行；如果这里顺手把库改成 cancelled，用户点暂停就会变成取消)。
         """
         clean_job_id = str(job_id or "")
-        handles = [item for item in self._active.values() if item.job_id == clean_job_id]
+        handles = [
+            item for item in {**self._cleanup_unconfirmed, **self._active}.values()
+            if item.job_id == clean_job_id
+        ]
         if not handles:
             return False
         # 先吊销再杀进程树，最后才取消协程：顺序反了会让正在跑的命令
@@ -1328,7 +1359,16 @@ class ArrangeRunner:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        return True
+        confirmed = True
+        for handle in handles:
+            if handle.guard is not None and handle.guard.live_processes():
+                self._cleanup_unconfirmed[handle.execution_id] = handle
+                confirmed = False
+            else:
+                self._cleanup_unconfirmed.pop(handle.execution_id, None)
+        if not confirmed:
+            _logger.warning("arrange task stopped but its managed processes are not confirmed exited: %s", clean_job_id)
+        return confirmed
 
     def wake(self) -> None:
         self._wake.set()
@@ -1398,6 +1438,8 @@ class ArrangeRunner:
 
         def _note_task_result(finished: asyncio.Task, *, execution_id: str = handle.execution_id) -> None:
             self._active.pop(execution_id, None)
+            if handle.guard is not None and handle.guard.revoked and handle.guard.live_processes():
+                self._cleanup_unconfirmed[execution_id] = handle
             if finished.cancelled():
                 return
             # 取回异常：否则 asyncio 只打一行 "Task exception was never
@@ -1506,6 +1548,28 @@ class ArrangeRunner:
             _logger.warning("arrange execution terminate failed", exc_info=True)
             return 0
 
+    async def _park_unconfirmed(self, handle: _RunningExecution) -> None:
+        """Hold our old occurrence while its managed process shutdown is unresolved."""
+        if handle.guard is None or not handle.guard.live_processes():
+            return
+        self._cleanup_unconfirmed[handle.execution_id] = handle
+        try:
+            current = await self.store.get(handle.job_id)
+            if (
+                current is not None and current.status == "running"
+                and current.execution_id == handle.execution_id and current.fencing_token == handle.fencing_token
+            ):
+                await self.store.replace(
+                    replace(
+                        current, status="paused", lease_owner="", lease_expires_at=None, execution_id="",
+                        fencing_token=current.fencing_token + 1, revision=current.revision + 1,
+                        last_error="旧执行的受管进程尚未确认退出，未自动重试", updated_at=self.clock(),
+                    ),
+                    expected_revision=current.revision,
+                )
+        except Exception:
+            _logger.warning("could not park arrangement with unconfirmed process cleanup", exc_info=True)
+
     async def _invoke_executor(self, job: ArrangeJob) -> Any:
         async def _call() -> Any:
             result = await asyncio.to_thread(self.executor, job)
@@ -1524,18 +1588,18 @@ class ArrangeRunner:
         guard_token = bind_guard(handle.guard)
         effective_job = job
         try:
-            if job.session_strategy == "new" and self.new_thread_factory is not None:
-                try:
+            renewer = asyncio.create_task(self._renew(handle))
+            try:
+                if job.session_strategy == "new":
+                    if self.new_thread_factory is None or not job.occurrence_id:
+                        raise RuntimeError("计划任务无法确认新会话归属")
                     new_id = self.new_thread_factory(job)
                     if inspect.isawaitable(new_id):
                         new_id = await new_id
                     new_thread = str(new_id or "").strip()
-                    if new_thread:
-                        effective_job = replace(job, thread_id=new_thread, updated_at=self.clock())
-                except Exception:
-                    pass  # fall through with original thread_id
-            renewer = asyncio.create_task(self._renew(handle))
-            try:
+                    if not new_thread:
+                        raise RuntimeError("计划任务未生成有效的新会话")
+                    effective_job = replace(job, thread_id=new_thread, updated_at=self.clock())
                 # Run the executor off the event loop: a blocking executor would
                 # starve the lease renewer, the lease would expire mid-run and
                 # the job would be re-claimed (and re-executed) by this or
@@ -1569,6 +1633,9 @@ class ArrangeRunner:
                 # 超时：先吊销、杀进程树，再按失败记账（可重试）。
                 self._revoke(handle, REVOKE_TIMEOUT)
                 await self._terminate_all([handle])
+                if handle.guard is not None and handle.guard.live_processes():
+                    await self._park_unconfirmed(handle)
+                    return
                 try:
                     await self.store.fail_run(
                         job_id=effective_job.id,

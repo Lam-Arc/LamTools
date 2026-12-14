@@ -22,29 +22,57 @@ pub struct Identity {
 }
 
 impl Identity {
-    /// Loads the key, creating it on first run.
+    /// Loads the key, creating it only when the identity really does not exist.
     pub fn load_or_create(dir: &Path) -> Result<Self> {
         let path = dir.join("p2p-identity.key");
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            let trimmed = text.trim();
-            if !trimmed.is_empty() {
-                let bytes = hex_decode(trimmed).context("p2p-identity.key is not valid hex")?;
-                if bytes.len() != 32 {
-                    bail!("p2p-identity.key must be 32 bytes, found {}", bytes.len());
+        match std::fs::read_to_string(&path) {
+            Ok(text) => return Self::from_key_text(path, &text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                match std::fs::symlink_metadata(&path) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error).context("cannot inspect the existing p2p identity"),
+                    Ok(_) => bail!("the existing p2p identity cannot be read; it will not be replaced"),
                 }
-                let mut raw = [0u8; 32];
-                raw.copy_from_slice(&bytes);
-                let key = SecretKey::from_bytes(&raw);
-                return Ok(Self { key, path });
             }
+            Err(error) => return Err(error).context("cannot read the existing p2p identity"),
         }
-        std::fs::create_dir_all(dir).ok();
+        std::fs::create_dir_all(dir).context("cannot create the p2p identity directory")?;
         let key = SecretKey::generate();
         let text = hex_encode(&key.to_bytes());
-        let temporary = path.with_extension("tmp");
-        std::fs::write(&temporary, text).context("cannot write the p2p identity")?;
-        std::fs::rename(&temporary, &path).context("cannot install the p2p identity")?;
-        Ok(Self { key, path })
+        let temporary = dir.join(format!(".p2p-identity-{}.tmp", key.public()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut staging = options.open(&temporary).context("cannot stage the p2p identity")?;
+        use std::io::Write;
+        let written = staging.write_all(text.as_bytes()).and_then(|_| staging.sync_all());
+        drop(staging);
+        let installed = written.and_then(|_| std::fs::hard_link(&temporary, &path));
+        let _ = std::fs::remove_file(&temporary);
+        match installed {
+            Ok(()) => {
+                #[cfg(unix)]
+                if let Ok(directory) = std::fs::File::open(dir) { let _ = directory.sync_all(); }
+                Ok(Self { key, path })
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let text = std::fs::read_to_string(&path).context("cannot read the winning p2p identity")?;
+                Self::from_key_text(path, &text)
+            }
+            Err(error) => Err(error).context("cannot publish the p2p identity without overwriting"),
+        }
+    }
+
+    fn from_key_text(path: PathBuf, text: &str) -> Result<Self> {
+        let bytes = hex_decode(text.trim()).context("p2p-identity.key is not valid hex")?;
+        let raw: [u8; 32] = bytes.try_into().map_err(|bytes: Vec<u8>| {
+            anyhow::anyhow!("p2p-identity.key must be 32 bytes, found {}", bytes.len())
+        })?;
+        Ok(Self { key: SecretKey::from_bytes(&raw), path })
     }
 
     pub fn secret(&self) -> &SecretKey {
@@ -60,8 +88,20 @@ impl Identity {
     /// One endpoint per process: iroh keeps a single relay connection and a single hole
     /// punched path per peer, and two endpoints in one app would duplicate both.
     pub async fn endpoint(&self) -> Result<Endpoint> {
+        self.endpoint_with_protocols(vec![ALPN.to_vec()]).await
+    }
+
+    // (桌面端在现有端点上增加远程桌面协议)。
+    pub async fn endpoint_with_protocols(&self, protocols: Vec<Vec<u8>>) -> Result<Endpoint> {
         let relays = configured_relays(&extra_relays())?;
-        let mut builder = Endpoint::builder(presets::N0);
+        // An explicitly local relay profile must not publish or resolve service
+        // addresses through the N0 public Discovery defaults. Mixed/public
+        // configurations keep the ordinary behavior unchanged.
+        let mut builder = if only_numeric_loopback_relays(&relays) {
+            Endpoint::builder(presets::Minimal)
+        } else {
+            Endpoint::builder(presets::N0)
+        };
         if !relays.is_empty() {
             // user:“允许用户配置自己的中继服务”+(配了就只用配置的 relay，不再依赖公共节点；
             // 不配则用 presets::N0 自带的公共 relay，公共的只做回退)。
@@ -81,7 +121,7 @@ impl Identity {
             .build();
         builder
             .transport_config(transport)
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(protocols)
             .secret_key(self.key.clone())
             .bind()
             .await
@@ -165,6 +205,13 @@ fn configured_relays(values: &[impl AsRef<str>]) -> Result<Vec<iroh::RelayUrl>> 
     Ok(urls)
 }
 
+fn only_numeric_loopback_relays(relays: &[iroh::RelayUrl]) -> bool {
+    !relays.is_empty() && relays.iter().all(|url| {
+        url.host_str().and_then(|host| host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().ok())
+            .is_some_and(|address| address.is_loopback())
+    })
+}
+
 fn hex_encode(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -192,6 +239,20 @@ fn hex_decode(text: &str) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod relay_stability_tests {
     use super::*;
+
+    #[test]
+    fn ordinary_explicit_loopback_keeps_only_local_discovery() {
+        for (configured,expected) in [
+            (&["http://127.0.0.1:54321/"][..], true),
+            (&["http://[::1]:54321/", "https://127.0.0.2:54322/"][..], true),
+            (&["https://relay.example/", "http://127.0.0.1:54321/"][..], false),
+            (&["https://relay.example/"][..], false),
+            (&["http://localhost:54321/"][..], false),
+            (&[][..], false),
+        ] {
+            assert_eq!(only_numeric_loopback_relays(&configured_relays(configured).unwrap()),expected);
+        }
+    }
 
     #[test]
     fn relay_stability_invalid_explicit_relay_does_not_use_the_public_default() {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -9,7 +10,8 @@ from typing import Any, Awaitable, Callable
 
 from sqlalchemy import delete, func, select, text
 
-from lamtools_core.plugin_system.session_visibility import session_visibility_for_batch
+from lamtools_core.plugin_system.session_visibility import PluginSessionVisibility, session_visibility_for_batch
+from lamtools_core.runtime_owner import state_row_is_live
 from lamtools_core.session import MessageRecord, SessionRecord
 
 from .core_db import (
@@ -29,6 +31,7 @@ from .rust_db import RustDbError
 from .session_autotitle import is_default_title
 from .snapshot_store import CoreAppSnapshotProjector, prune_orphan_turns, slim_registry_inline_images
 from .runtime_permissions import (
+    load_global_runtime_controls,
     merge_session_runtime_preferences,
     session_runtime_preferences,
     with_session_runtime_preferences,
@@ -66,6 +69,7 @@ class CoreDbSessionStore:
     ) -> None:
         self._db_provider = db_provider
         self._default_visibility = session_visible is None
+        self._owner_projection_visibility = self._default_visibility or type(session_visible) is PluginSessionVisibility
         self._session_visible = session_visible or (lambda _session_id, _metadata: True)
         self._sync_journal: Any = None
         self._sync_publisher = sync_publisher
@@ -101,6 +105,13 @@ class CoreDbSessionStore:
         # user:“错误发生在宿主自己的写入/同步路径上”+(通知失败不能覆盖已经提交的会话写入结果)。
         from .sync_notifications import publish_committed_changes
         await publish_committed_changes(self._sync_journal, self._sync_publisher, change_ids)
+
+    async def _after_session_save(self, db, session: SessionRecord, change_ids: list[str]) -> None:
+        # Both writers return only after commit. Invalidate snapshots in their
+        # owner, then publish hints; failed delivery is not a failed write.
+        db.snapshot_store.invalidate_metadata_cache(session.id)
+        self._remember_runtime_preferences(session)
+        await self._publish_sync_changes(change_ids)
 
     def _is_visible(self, session_id: str, metadata: dict[str, Any]) -> bool:
         try:
@@ -166,11 +177,7 @@ class CoreDbSessionStore:
                     raise ValueError(str(exc)) from exc
                 raise
             change_ids = list((res or {}).get("change_ids") or [])
-            py_cache = getattr(db.snapshot_store, "_metadata_cache", None)
-            if isinstance(py_cache, dict):
-                py_cache.pop(session.id, None)
-            self._remember_runtime_preferences(session)
-            await self._publish_sync_changes(change_ids)
+            await self._after_session_save(db, session, change_ids)
             return session
 
         async def write(connection):
@@ -200,10 +207,7 @@ class CoreDbSessionStore:
             await connection.flush()
 
         await db.persistence.write(write)
-        if getattr(db, "rust_db", None) is not None:
-            db.rust_db.invalidate_thread(session.id)
-        self._remember_runtime_preferences(session)
-        await self._publish_sync_changes(change_ids)
+        await self._after_session_save(db, session, change_ids)
         return session
 
     async def exists(self, session_id: str) -> bool:
@@ -214,13 +218,11 @@ class CoreDbSessionStore:
         longest test thread) and running the read-time turn repair — measured
         at ~320ms per call, dwarfing the page read it guards.
 
-        The default visibility rule only looks at ``owner_plugin``, so it can be
-        answered by SQLite's JSON extractor without decoding the blob in Python.
-        A host that installed its own resolver keeps the full read, because only
-        it knows what its rule needs.
+        Only the built-in resolver is known to use the owner field plus the
+        thread id. A caller-provided rule gets the complete, read-only record.
         """
-        if not self._default_visibility:
-            return (await self.get(session_id)) is not None
+        if not self._owner_projection_visibility:
+            return (await self.get_readonly(session_id)) is not None
         db = self._db_provider()
         rust_db = getattr(db, "rust_db", None)
         if rust_db is not None and rust_db.is_active:
@@ -243,17 +245,13 @@ class CoreDbSessionStore:
         return self._is_visible(session_id, {"owner_plugin": str(row[0] or "")})
 
     async def get(self, session_id: str) -> SessionRecord | None:
-        db = self._db_provider()
         record = await self.get_readonly(session_id)
         if record is None:
             return None
-        if "runtime_preferences" in record.metadata:
-            self._remember_runtime_preferences(record)
-            return record
-
-        # Preserve the existing legacy migration for ordinary session readers.
-        record.metadata = with_session_runtime_preferences(record.metadata)
-        await _persist_legacy_runtime_preferences(db, record)
+        # Future legacy imports remain readable until explicit maintenance;
+        # settings changes must not silently alter their established base.
+        if "runtime_preferences" not in record.metadata:
+            record.metadata = with_session_runtime_preferences(record.metadata, global_controls={})
         self._remember_runtime_preferences(record)
         return record
 
@@ -327,23 +325,111 @@ class CoreDbSessionStore:
                 for row in rows
                 if is_visible(str(row.thread_id), _session_metadata(row.snapshot_json))
             ]
-        legacy_fork_records = _inherit_legacy_fork_project_metadata(records)
-        if legacy_fork_records:
-            await _persist_legacy_fork_project_metadata(db, *legacy_fork_records)
-            if rust_db is not None and rust_db.is_active:
-                for rec in legacy_fork_records:
-                    rust_db.invalidate_thread(rec.id)
-        legacy_records = [record for record in records if "runtime_preferences" not in record.metadata]
-        for record in legacy_records:
-            record.metadata = with_session_runtime_preferences(record.metadata)
-        if legacy_records:
-            await _persist_legacy_runtime_preferences(db, *legacy_records)
-            if rust_db is not None and rust_db.is_active:
-                for rec in legacy_records:
-                    rust_db.invalidate_thread(rec.id)
         for record in records:
+            if "runtime_preferences" not in record.metadata:
+                record.metadata = with_session_runtime_preferences(record.metadata, global_controls={})
             self._remember_runtime_preferences(record)
         return [record for record in records if member_id is None or record.member_id == member_id]
+
+
+    async def migrate_legacy_metadata(self) -> int:
+        """Explicit startup repair, never invoked by a history or list read."""
+        db = self._db_provider()
+        global_controls = load_global_runtime_controls()
+        is_visible = session_visibility_for_batch(self._session_visible)
+        model = CoreThreadSnapshot
+        root = func.coalesce(func.json_extract(model.snapshot_json, "$.session.metadata.work_root"), "")
+        parent = func.coalesce(func.json_extract(model.snapshot_json, "$.session.metadata.forked_from_session_id"), "")
+        prefs_absent = func.json_type(model.snapshot_json, "$.session.metadata.runtime_preferences").is_(None)
+        needs_inheritance = (root == "") & (parent != "")
+
+        async def write(connection):
+            migrated_ids: list[str] = []
+            change_ids: list[str] = []
+            orphan = (await connection.execute(
+                select(model.thread_id).where(needs_inheritance).limit(1)
+            )).first()
+            inherited: dict[str, SessionRecord] = {}
+            if orphan is not None:
+                # Compute names/ancestry from metadata only, under the same
+                # serialized transaction as the writes. Do not hydrate histories.
+                records = []
+                for tid, title, metadata_json, updated in (await connection.execute(
+                    select(
+                        model.thread_id,
+                        func.json_extract(model.snapshot_json, "$.session.title"),
+                        func.json_extract(model.snapshot_json, "$.session.metadata"),
+                        model.updated_at,
+                    ).order_by(model.thread_id)
+                )):
+                    try:
+                        value = json.loads(metadata_json) if isinstance(metadata_json, str) else metadata_json
+                    except ValueError:
+                        value = None
+                    metadata = value if isinstance(value, dict) else {}
+                    if is_visible(tid, metadata):
+                        records.append(SessionRecord(
+                            id=tid, member_id="core", title=str(title or tid), status="idle",
+                            metadata=metadata, updated_at=updated,
+                        ))
+                inherited = {record.id: record for record in _inherit_legacy_fork_project_metadata(records)}
+
+            after = ""
+            while True:
+                ids = list((await connection.execute(
+                    select(model.thread_id)
+                    .where(model.thread_id > after, prefs_absent | needs_inheritance)
+                    .order_by(model.thread_id).limit(128)
+                )).scalars())
+                if not ids:
+                    break
+                after = ids[-1]
+                for tid in ids:
+                    row = await connection.get(model, tid)
+                    if row is None:
+                        continue
+                    state = dict(row.snapshot_json or {})
+                    metadata = _session_metadata(state)
+                    if not is_visible(tid, metadata):
+                        continue
+                    known_parent = inherited.get(tid)
+                    if "runtime_preferences" in metadata and known_parent is None:
+                        continue
+                    runtime = await connection.get(CoreRuntimeSession, tid)
+                    if state_row_is_live(getattr(runtime, "runtime_state_json", None)):
+                        continue
+                    record = session_record_from_snapshot(row)
+                    if known_parent is not None:
+                        for key in ("work_root", "project_id", "fork_title_base"):
+                            if key in known_parent.metadata:
+                                metadata[key] = known_parent.metadata[key]
+                        record.title = known_parent.title
+                    if "runtime_preferences" not in metadata:
+                        metadata = with_session_runtime_preferences(metadata, global_controls=global_controls)
+                    record.metadata = metadata
+                    # Metadata correction is a real, synchronized revision,
+                    # not conversation activity: leave row.updated_at untouched.
+                    revision = _snapshot_revision(row) + 1
+                    session_state = dict(state.get("session") or {})
+                    session_state.update(title=record.title, metadata=metadata)
+                    state.update(session=session_state, revision=revision)
+                    row.snapshot_json = slim_registry_inline_images(state)
+                    row.revision = revision
+                    migrated_ids.append(tid)
+                    if self._sync_journal is not None:
+                        change = self._sync_journal.append(
+                            connection, entity_type="thread", operation="upsert", entity_id=tid,
+                            thread_id=tid, revision=revision, entity=_thread_entity(record, state),
+                        )
+                        change_ids.append(change.change_id)
+                await connection.flush()
+            return migrated_ids, change_ids
+
+        migrated_ids, change_ids = await db.persistence.write(write)
+        for thread_id in migrated_ids:
+            db.snapshot_store.invalidate_metadata_cache(thread_id)
+        await self._publish_sync_changes(change_ids)
+        return len(migrated_ids)
 
     async def update(self, session: SessionRecord, *, expected_revision: int | None = None) -> SessionRecord:
         db = self._db_provider()
@@ -380,11 +466,7 @@ class CoreDbSessionStore:
                 raise KeyError(session.id)
             if isinstance(res.get("metadata"), dict):
                 session.metadata = dict(res["metadata"])
-            py_cache = getattr(db.snapshot_store, "_metadata_cache", None)
-            if isinstance(py_cache, dict):
-                py_cache.pop(session.id, None)
-            self._remember_runtime_preferences(session)
-            await self._publish_sync_changes(list((res or {}).get("change_ids") or []))
+            await self._after_session_save(db, session, list((res or {}).get("change_ids") or []))
             return session
 
         async def write(connection):
@@ -421,10 +503,7 @@ class CoreDbSessionStore:
             await connection.flush()
 
         await db.persistence.write(write)
-        if getattr(db, "rust_db", None) is not None:
-            db.rust_db.invalidate_thread(session.id)
-        self._remember_runtime_preferences(session)
-        await self._publish_sync_changes(change_ids)
+        await self._after_session_save(db, session, change_ids)
         return session
 
     async def patch(
@@ -476,11 +555,7 @@ class CoreDbSessionStore:
                 created_at=_datetime(rec.get("created_at"), fallback=now_dt),
                 updated_at=_datetime(rec.get("updated_at"), fallback=now_dt),
             )
-            py_cache = getattr(db.snapshot_store, "_metadata_cache", None)
-            if isinstance(py_cache, dict):
-                py_cache.pop(session_id, None)
-            self._remember_runtime_preferences(patched)
-            await self._publish_sync_changes(list((res or {}).get("change_ids") or []))
+            await self._after_session_save(db, patched, list((res or {}).get("change_ids") or []))
             return patched
 
         async def write(connection):
@@ -508,8 +583,8 @@ class CoreDbSessionStore:
             if status is not None:
                 record.status = status
             if metadata is not None:
-                record.metadata = _canonicalize_project_metadata(record.metadata, metadata)
-                record.metadata = merge_session_runtime_preferences(record.metadata, metadata)
+                requested_metadata = _canonicalize_project_metadata(record.metadata, metadata)
+                record.metadata = merge_session_runtime_preferences(record.metadata, requested_metadata)
             record.updated_at = datetime.now()
             state = dict(row.snapshot_json or {})
             state.update(_session_state(record, messages=state.get("messages")))
@@ -535,10 +610,9 @@ class CoreDbSessionStore:
 
         result = await db.persistence.write(write)
         if result is not None:
-            if getattr(db, "rust_db", None) is not None:
-                db.rust_db.invalidate_thread(session_id)
-            self._remember_runtime_preferences(result)
-        await self._publish_sync_changes(change_ids)
+            await self._after_session_save(db, result, change_ids)
+        else:
+            await self._publish_sync_changes(change_ids)
         return result
 
     async def delete(self, session_id: str, *, expected_revision: int | None = None) -> bool:
@@ -565,17 +639,10 @@ class CoreDbSessionStore:
                 )
             deleted = bool((res or {}).get("deleted"))
             if deleted:
-                for storage_path in (res or {}).get("unlink_paths") or []:
-                    if not storage_path:
-                        continue
-                    try:
-                        Path(str(storage_path)).unlink(missing_ok=True)
-                    except OSError:
-                        continue
-                py_cache = getattr(db.snapshot_store, "_metadata_cache", None)
-                if isinstance(py_cache, dict):
-                    for oid in (res or {}).get("owned_ids") or [session_id]:
-                        py_cache.pop(oid, None)
+                # Old Rust binaries may still return unlink_paths. They are
+                # not ownership receipts; never delete from a session result.
+                for oid in (res or {}).get("owned_ids") or [session_id]:
+                    db.snapshot_store.invalidate_metadata_cache(oid)
                 self._runtime_preferences_by_session.pop(session_id, None)
             await self._publish_sync_changes(list((res or {}).get("change_ids") or []))
             return deleted
@@ -724,6 +791,7 @@ def _inherit_legacy_fork_project_metadata(records: list[SessionRecord]) -> list[
         record for record in records
         if not str(record.metadata.get("work_root") or "")
         and str(record.metadata.get("forked_from_session_id") or "")
+        and not (record.metadata.get("owner_plugin") and record.metadata.get("project_independent") is True)
     ]
     for _ in range(len(unresolved)):
         changed = False
@@ -758,117 +826,6 @@ def _inherit_legacy_fork_project_metadata(records: list[SessionRecord]) -> list[
         if not changed:
             break
     return repaired
-
-
-async def _persist_legacy_fork_project_metadata(
-    db: CoreAppDb,
-    *records: SessionRecord,
-) -> None:
-    """Persist inferred project ownership once for legacy orphan forks."""
-    canonical = {
-        record.id: {
-            "title": record.title,
-            "metadata": {
-                key: record.metadata[key]
-                for key in ("work_root", "project_id", "fork_title_base")
-                if key in record.metadata
-            },
-        }
-        for record in records
-        if str(record.metadata.get("work_root") or "")
-    }
-    if not canonical:
-        return
-    rust_db = getattr(db, "rust_db", None)
-    if rust_db is not None and rust_db.is_active:
-        await rust_db.call(
-            "session_persist_legacy_metadata",
-            {
-                "mode": "fork_project",
-                "now_str": datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f"),
-                "entries": [
-                    {"session_id": sid, "title": info["title"], "metadata": info["metadata"]}
-                    for sid, info in canonical.items()
-                ],
-            },
-        )
-        return
-
-    async def write(connection):
-        for session_id, inherited in canonical.items():
-            row = await connection.get(CoreThreadSnapshot, session_id)
-            if row is None:
-                continue
-            state = dict(row.snapshot_json or {})
-            session_state = dict(state.get("session") or {})
-            metadata = dict(session_state.get("metadata") or {})
-            if str(metadata.get("work_root") or ""):
-                continue
-            metadata.update(inherited["metadata"])
-            session_state["title"] = inherited["title"]
-            session_state["metadata"] = metadata
-            state["session"] = session_state
-            state = slim_registry_inline_images(state)
-            row.snapshot_json = state
-            row.updated_at = datetime.now()
-        await connection.flush()
-
-    await db.persistence.write(write)
-
-
-async def _persist_legacy_runtime_preferences(db: CoreAppDb, *records: SessionRecord) -> None:
-    """Persist preferences inferred for pre-runtime-preferences sessions.
-
-    The caller has already materialized the canonical values from the first
-    read. The write transaction only fills the missing block and preserves a
-    concurrent update that has already supplied one.
-    """
-    if not records:
-        return
-    canonical = {
-        record.id: dict(record.metadata)
-        for record in records
-        if "runtime_preferences" in record.metadata
-    }
-    if not canonical:
-        return
-    rust_db = getattr(db, "rust_db", None)
-    if rust_db is not None and rust_db.is_active:
-        await rust_db.call(
-            "session_persist_legacy_metadata",
-            {
-                "mode": "runtime_preferences",
-                "now_str": datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f"),
-                "entries": [
-                    {"session_id": sid, "runtime_preferences": meta["runtime_preferences"]}
-                    for sid, meta in canonical.items()
-                ],
-            },
-        )
-        return
-
-    async def write(connection):
-        for session_id, metadata in canonical.items():
-            row = await connection.get(CoreThreadSnapshot, session_id)
-            if row is None:
-                continue
-            current = session_record_from_snapshot(row)
-            if "runtime_preferences" in current.metadata:
-                continue
-            current.metadata = {
-                **current.metadata,
-                "runtime_preferences": metadata["runtime_preferences"],
-            }
-            state = dict(row.snapshot_json or {})
-            session_state = dict(state.get("session") or {})
-            session_state["metadata"] = current.metadata
-            state["session"] = session_state
-            state = slim_registry_inline_images(state)
-            row.snapshot_json = state
-            row.updated_at = datetime.now()
-        await connection.flush()
-
-    await db.persistence.write(write)
 
 
 def _canonicalize_project_metadata(existing: dict, requested: dict) -> dict:
@@ -935,14 +892,10 @@ async def delete_session_records(connection, session_ids: list[str]) -> None:
         )).all()
         if value
     }
-    attachment_rows = [
-        (str(row[0]), row[1])
-        for row in (await connection.execute(
-            select(CoreAttachment.id, CoreAttachment.storage_path).where(
-                CoreAttachment.session_id.in_(owned_ids)
-            )
-        )).all()
-        if str(row[0]) not in referenced_attachment_ids
+    attachment_ids = [
+        str(value) for value in (await connection.scalars(
+            select(CoreAttachment.id).where(CoreAttachment.session_id.in_(owned_ids))
+        )).all() if str(value) not in referenced_attachment_ids
     ]
     await connection.execute(delete(CoreAppEvent).where(CoreAppEvent.thread_id.in_(owned_ids)))
     await connection.execute(delete(CoreHistoryEntry).where(CoreHistoryEntry.thread_id.in_(owned_ids)))
@@ -972,22 +925,13 @@ async def delete_session_records(connection, session_ids: list[str]) -> None:
     await connection.execute(delete(CoreCheckpointV2).where(CoreCheckpointV2.root_session_id.in_(owned_ids)))
     await connection.execute(delete(CoreCheckpoint).where(CoreCheckpoint.root_session_id.in_(owned_ids)))
     await connection.execute(delete(CoreRestoreOperation).where(CoreRestoreOperation.root_session_id.in_(owned_ids)))
-    attachment_ids = [row[0] for row in attachment_rows]
     if attachment_ids:
         await connection.execute(delete(CoreAttachment).where(CoreAttachment.id.in_(attachment_ids)))
     await connection.execute(delete(CoreGoal).where(CoreGoal.thread_id.in_(owned_ids)))
     await connection.execute(delete(CoreArrangeOccurrence).where(CoreArrangeOccurrence.job_id.in_(select(CoreArrangeJob.id).where(CoreArrangeJob.thread_id.in_(owned_ids)))))
     await connection.execute(delete(CoreArrangeJob).where(CoreArrangeJob.thread_id.in_(owned_ids)))
-    for (_attachment_id, storage_path) in attachment_rows:
-        if not storage_path:
-            continue
-        try:
-            Path(str(storage_path)).unlink(missing_ok=True)
-        except OSError:
-            # Database ownership is still removed; a missing/unremovable blob
-            # is an operational cleanup warning, not a reason to resurrect a
-            # deleted session.
-            continue
+    # Managed blobs may be shared by different attachment IDs, and reference
+    # records may point at user-owned files. This transaction deletes rows only.
 
 
 def session_record_from_snapshot(row: CoreThreadSnapshot) -> SessionRecord:

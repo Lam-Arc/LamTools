@@ -14,7 +14,7 @@
             <!-- 项目分区：即时保存的名称/外观 + work root + AGENTS.md -->
             <section v-if="activeSection === 'project'" class="settings-panel">
               <header class="settings-title">
-                <h1>{{ t("项目") }}</h1>
+                <h1 data-section-heading>{{ t("项目") }}</h1>
                 <p>{{ t("项目作用域的元信息与 AGENTS.md 指令。") }}</p>
               </header>
 
@@ -48,7 +48,7 @@
                       @update:color-key="selectProjectColor"
                     />
                   </div>
-                  <p v-if="projectActionLoading" class="project-save-status" role="status">{{ t("正在保存项目更改…") }}</p>
+                  <p v-if="projectActionLoading" class="project-save-status" role="status"><SundayStatus kind="loading">{{ t("正在保存项目更改…") }}</SundayStatus></p>
                   <p v-if="project.workRoot" class="hook-meta">{{ t("工作根目录：") }}<code>{{ project.workRoot }}</code></p>
                 </article>
 
@@ -103,7 +103,7 @@
             <!-- Sub agent 分区：项目作用域 -->
             <section v-else-if="activeSection === 'subagent'" class="settings-panel">
               <header class="settings-title">
-                <h1>Sub agent</h1>
+                <h1 data-section-heading>Sub agent</h1>
                 <p>{{ t("项目作用域的 sub_agent 配置，会覆盖全局配置。留空保存可回退到继承的全局 / 内置默认。") }}</p>
               </header>
               <CoreSubAgentEditor
@@ -121,6 +121,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 import { settingsThemeVars } from '@/helpers/settingsTheme.ts'
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,6 +23,7 @@ from .capture import Frame
 # 用户输入与注入之间留的余波窗口：注入完成后系统也会更新“最后输入时间”，
 # 这个窗口内的更新算我们自己造成的。
 _INJECT_TAIL_MS = 350
+ACTIVE_STATES = frozenset({"running", "paused", "stopping"})
 # 光标偏离上一次注入位置超过这个距离，认定用户动了鼠标。
 _CURSOR_TOLERANCE_PX = 10
 
@@ -54,7 +56,7 @@ class Step:
 class Session:
     task_id: str
     goal: str
-    state: str = "running"  # running | paused | stopped | failed
+    state: str = "running"  # running | paused | stopping | stopped | failed
     started_at: float = field(default_factory=time.monotonic)
     deadline: float = 0.0
     max_steps: int = 40
@@ -70,6 +72,9 @@ class Session:
     target_window: int = 0
     _last_inject_tick: int = 0
     _last_cursor: tuple[int, int] | None = None
+    _in_flight_input: int = 0
+    _drain_to: str = "stopped"
+    _input_gate: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     # -- 状态 -------------------------------------------------------------
@@ -168,7 +173,7 @@ class Session:
                 f"任务已暂停：{self.pause_reason or '用户接管'}。先调用 computer_use action=resume，"
                 "或者向用户确认后再继续。"
             )
-        if state == "stopped":
+        if state in {"stopping", "stopped"}:
             # user:“结束并非结束回合，而是返回一个用户结束了你的computer use”+
             # (用户点的结束属于正常结果，直接告诉模型；模型自己 stop 的仍按终止处理。)
             if self.stopped_by_user:
@@ -184,6 +189,42 @@ class Session:
             raise GuardError("超过时间上限，任务已结束。")
         # user:“用户输入暂停这件事儿，到时候跟覆盖层的样式一块儿去做”+
         # (自动暂停先不接进守卫；user_took_over 保留给覆盖层和以后的接管交互用)。
+
+    def run_input(
+        self, action: str, operation: Callable[[], str], *, cancelled: Callable[[], bool] | None = None,
+    ) -> str:
+        # Only one worker may consume an input step. Guard again after waiting
+        # for the previous action, not just when a tool enqueues it.
+        with self._input_gate:
+            if cancelled is not None and cancelled():
+                raise GuardError("调用已取消，动作未执行")
+            self.guard(action)
+            with self._lock:
+                running = self.state == "running"
+                if running:
+                    self._in_flight_input += 1
+            if not running:
+                self.guard(action)
+                raise GuardError("桌面任务状态已变化，动作未执行")
+            try:
+                detail = operation()
+                self.record(action, detail, ok=True)
+                return detail
+            finally:
+                with self._lock:
+                    self._in_flight_input -= 1
+                    if self.state == "stopping" and self._in_flight_input == 0:
+                        self.state = self._drain_to
+
+    def note_frame(self, frame: Frame) -> None:
+        with self._lock:
+            if self.state == "running":
+                self.last_frame = frame
+
+    def note_target(self, hwnd: int) -> None:
+        with self._lock:
+            if self.state == "running":
+                self.target_window = hwnd
 
     # -- 转移 -------------------------------------------------------------
 
@@ -204,15 +245,20 @@ class Session:
 
     def stop(self, reason: str = "用户要求结束", *, by_user: bool = True) -> None:
         with self._lock:
-            self.state = "stopped"
+            if self.state not in {"running", "paused"}:
+                return  # Duplicate stop (including retries) cannot change the first outcome.
             self.pause_reason = reason
             self.stop_reason = reason
             self.stopped_by_user = by_user
+            self.state = "stopping" if self._in_flight_input else "stopped"
 
     def fail(self, reason: str) -> None:
         with self._lock:
-            self.state = "failed"
+            if self.state in {"stopping", "stopped"}:
+                return
             self.last_error = reason
+            self._drain_to = "failed"
+            self.state = "stopping" if self._in_flight_input else "failed"
 
 
 _current: Session | None = None
@@ -227,7 +273,7 @@ def current() -> Session | None:
 def start(goal: str, *, max_steps: int = 40, timeout_seconds: int = 600) -> Session:
     global _current
     with _current_lock:
-        if _current is not None and _current.state in {"running", "paused"}:
+        if _current is not None and _current.state in ACTIVE_STATES:
             raise GuardError(
                 f"已有任务在跑：{_current.task_id}（{_current.goal}）。先 stop 掉它再开新的。"
             )

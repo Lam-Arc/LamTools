@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{AppHandle, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Manager, WebviewUrl};
 
 use crate::{desktop_overlay, pet};
 
@@ -123,7 +123,7 @@ fn ensure_panel(app: &AppHandle) -> Result<(u32, u32), String> {
         std::thread::sleep(std::time::Duration::from_millis(120));
     }
 
-    let window = WebviewWindowBuilder::new(app, TRAY_PANEL_LABEL, WebviewUrl::App("tray.html".into()))
+    let window = crate::shell_window(app, TRAY_PANEL_LABEL, WebviewUrl::App("tray.html".into()))
         .title("Sunday 托盘面板")
         .decorations(false)
         .resizable(false)

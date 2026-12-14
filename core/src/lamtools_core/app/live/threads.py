@@ -3,6 +3,7 @@ from __future__ import annotations
 
 # user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
+import json
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..event_store import AppEventInput
@@ -89,7 +90,6 @@ async def handle_thread_resume_operation(
     params: dict[str, Any],
     context: CoreLiveContext,
 ) -> CoreLiveOperationOutcome:
-    from .terminal_state import _reconcile_cancelled_runtime_state
     thread_id = str(params.get("thread_id") or params.get("threadId") or "")
     if not thread_id:
         return CoreLiveOperationOutcome(
@@ -105,6 +105,37 @@ async def handle_thread_resume_operation(
     include_snapshot = params.get("include_snapshot") is not False
     full_journal = params.get("full_journal") is True
     page_limit = max(1, min(_int_param(params.get("limit"), default=500), 500))
+    #
+    # (远程补漏只读事件日志，按连续序号和字节分页；不为了读取游标加载整份会话。)
+    if not include_snapshot and "replay_page_bytes" in params:
+        byte_budget = max(64 * 1024, min(_int_param(params["replay_page_bytes"], default=256 * 1024), 256 * 1024))
+        page_limit = min(page_limit, 32)
+        async with context.session_factory() as db:
+            candidates = await context.persistence.list_after(
+                db, thread_id=thread_id, after_seq=after_seq, limit=page_limit + 1,
+            )
+        events = []
+        used = 0
+        next_seq = after_seq
+        snapshot_required = False
+        for event in candidates[:page_limit]:
+            serialized = event.to_dict()
+            size = len(json.dumps(serialized, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) + 1
+            if event.seq != next_seq + 1 or size > byte_budget:
+                snapshot_required = not events
+                break
+            if used + size > byte_budget:
+                break
+            events.append(serialized)
+            used += size
+            next_seq = event.seq
+        return CoreLiveOperationOutcome(response=rpc_result(request_id, {
+            "thread": {"id": thread_id},
+            "events": events,
+            "has_more": len(candidates) > len(events) and not snapshot_required,
+            "next_after_seq": next_seq,
+            "snapshot_required": snapshot_required,
+        }))
     before_item_id, before_seq = _history_cursor(params)
     rust_wire = (
         await _try_rust_wire_page(
@@ -153,7 +184,6 @@ async def handle_thread_resume_operation(
             events = await context.persistence.list_after(
                 db, thread_id=thread_id, after_seq=journal_after_seq, limit=page_limit
             )
-    await _reconcile_cancelled_runtime_state(context=context, thread_id=thread_id, snapshot=snapshot)
     last_event_seq = max((event.seq for event in events), default=journal_after_seq)
     snapshot_seq = _int_param(snapshot.get("snapshot_seq") if isinstance(snapshot, dict) else None, default=last_event_seq)
     if include_snapshot and not full_journal:
@@ -227,7 +257,6 @@ async def handle_thread_read_operation(
     params: dict[str, Any],
     context: CoreLiveContext,
 ) -> CoreLiveOperationOutcome:
-    from .terminal_state import _reconcile_cancelled_runtime_state
     thread_id = str(params.get("thread_id") or params.get("threadId") or "")
     if not thread_id:
         return CoreLiveOperationOutcome(
@@ -259,7 +288,6 @@ async def handle_thread_read_operation(
                     thread_id=thread_id,
                     result={"snapshot": wire_snapshot, "events": []},
                 )
-        await _reconcile_cancelled_runtime_state(context=context, thread_id=thread_id, snapshot=wire_snapshot)
         return CoreLiveOperationOutcome(
             response=rpc_result(
                 request_id,
@@ -285,7 +313,6 @@ async def handle_thread_read_operation(
             thread_id=thread_id,
             result={"snapshot": snapshot, "events": events},
         )
-    await _reconcile_cancelled_runtime_state(context=context, thread_id=thread_id, snapshot=snapshot)
     return CoreLiveOperationOutcome(
         response=rpc_result(
             request_id,

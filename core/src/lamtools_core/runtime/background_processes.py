@@ -77,16 +77,18 @@ class BackgroundProcessStatus:
     record: BackgroundProcessRecord
     alive: bool
     owned: bool
+    stopping: bool = False
 
     @property
     def can_terminate(self) -> bool:
-        return self.owned and self.alive
+        return self.owned and self.alive and not self.stopping
 
 
 @dataclass
 class _OwnedProcess:
     process: subprocess.Popen[object]
     record: BackgroundProcessRecord
+    stopping: bool = False
 
 
 def pid_alive(pid: int) -> bool:
@@ -231,6 +233,7 @@ class BackgroundProcessRegistry:
                     record=owned.record,
                     alive=owned.process.poll() is None,
                     owned=True,
+                    stopping=owned.stopping,
                 ))
             for record in self._adopted.values():
                 if not self._matches_scope(record, session_id, run_id):
@@ -240,31 +243,36 @@ class BackgroundProcessRegistry:
             return statuses
 
     def kill(self, session_id: str, pid: int) -> str:
-        """Terminate a registered process owned by this backend.
-
-        Returns ``"terminated"``, ``"not_found"`` (no such record in the
-        session scope), or ``"not_owned"`` (record exists but its handle was
-        lost, e.g. after a backend restart — termination is refused).
-        """
+        """Only an owned, still-registered spawn handle can be terminated."""
         pid = int(pid)
         with self._lock:
             self._prune_exited_locked()
             owned = self._owned.get(pid)
-            if owned is not None and self._matches_scope(owned.record, session_id, ""):
-                self._owned.pop(pid, None)
-                was_persistent = owned.record.persistent
-            else:
-                owned = None
-                was_persistent = False
-            if owned is not None:
-                if owned.process.poll() is None:
-                    terminate_process_tree(owned.process)
-                if was_persistent:
-                    self._sync_store_locked()
-                return "terminated"
-            if pid in self._adopted and self._matches_scope(self._adopted[pid], session_id, ""):
-                return "not_owned"
-        return "not_found"
+            if owned is None or not self._matches_scope(owned.record, session_id, ""):
+                adopted = self._adopted.get(pid)
+                return "not_owned" if adopted is not None and self._matches_scope(adopted, session_id, "") else "not_found"
+        return self._stop_owned(owned)
+
+    def _stop_owned(self, owned: _OwnedProcess) -> str:
+        pid = owned.record.pid
+        with self._lock:
+            if self._owned.get(pid) is not owned:
+                return "not_found"
+            if owned.stopping:
+                return "stopping"
+            owned.stopping = True
+        confirmed = False
+        try:
+            confirmed = terminate_process_tree(owned.process, confirmation_timeout=4.0)
+        finally:
+            with self._lock:
+                if self._owned.get(pid) is owned:
+                    owned.stopping = False
+                    if confirmed:
+                        self._owned.pop(pid, None)
+                        if owned.record.persistent:
+                            self._sync_store_locked()
+        return "terminated" if confirmed else "stop_failed"
 
     def forget(self, session_id: str, pid: int) -> bool:
         """Drop a record without killing anything.
@@ -326,8 +334,6 @@ class BackgroundProcessRegistry:
                 if matches(owned.record)
                 and (include_persistent or not owned.record.persistent)
             ]
-            for owned in selected:
-                self._owned.pop(owned.record.pid, None)
             dropped_adopted: list[int] = []
             if include_adopted:
                 dropped_adopted = [
@@ -336,13 +342,11 @@ class BackgroundProcessRegistry:
                 ]
                 for pid in dropped_adopted:
                     self._adopted.pop(pid, None)
-            store_dirty = bool(selected and any(owned.record.persistent for owned in selected)) or bool(dropped_adopted)
         terminated: list[int] = []
         for owned in selected:
-            if owned.process.poll() is None:
-                terminate_process_tree(owned.process)
+            if self._stop_owned(owned) == "terminated":
                 terminated.append(owned.record.pid)
-        if store_dirty:
+        if dropped_adopted:
             with self._lock:
                 self._sync_store_locked()
         return terminated
@@ -352,7 +356,7 @@ class BackgroundProcessRegistry:
         # (and the sidebar) can show "exited" until the record is removed.
         exited = [
             pid for pid, owned in self._owned.items()
-            if owned.process.poll() is not None and not owned.record.persistent
+            if not owned.stopping and owned.process.poll() is not None and not owned.record.persistent
         ]
         for pid in exited:
             self._owned.pop(pid, None)
@@ -435,6 +439,7 @@ def status_to_dict(status: BackgroundProcessStatus) -> dict[str, object]:
         "stderr_log": record.stderr_log,
         "alive": status.alive,
         "owned": status.owned,
+        "stopping": status.stopping,
         "can_terminate": status.can_terminate,
     }
 

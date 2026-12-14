@@ -7,7 +7,7 @@ cached on disk so reopening the page does not hammer every provider.
 State vocabulary (the UI maps one label per state):
 
 * ``ok``             — reachable and the key was accepted
-* ``no_model_list``  — reachable, but the gateway exposes no /models endpoint
+* ``no_model_list``  — the gateway has no supported /models endpoint
 * ``rate_limited``   — reachable, temporarily throttled
 * ``unauthorized``   — key rejected
 * ``missing_key``    — no key configured yet
@@ -20,17 +20,22 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
+
+from .network import httpx_client_kwargs
 
 CACHE_FILENAME = "provider_status.json"
 CACHE_TTL_SECONDS = 600
 PROBE_TIMEOUT_SECONDS = 8.0
 PROBE_CONCURRENCY = 4
+_MAX_SAME_ORIGIN_REDIRECTS = 2
 
 
 def cache_path() -> Path:
@@ -70,20 +75,70 @@ def save_cached_status(providers: dict[str, Any]) -> None:
 
 
 def _models_url(base_url: str) -> str:
-    base = base_url.strip().rstrip("/")
-    if base.endswith("/models"):
-        return base
-    return f"{base}/models"
+    parsed = urlsplit(base_url.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+        raise ValueError("Invalid provider base URL")
+    path = parsed.path.rstrip("/")
+    if not path.endswith("/models"):
+        path += "/models"
+    return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, ""))
 
 
-def _headers(api_type: str, api_key: str) -> dict[str, str]:
+def _origin(url: httpx.URL) -> tuple[str, str, int | None]:
+    return url.scheme, url.host, url.port
+
+
+async def _get_models(client: httpx.AsyncClient, url: str, headers: dict[str, str]) -> httpx.Response:
+    response = await client.get(url, headers=headers)
+    for _ in range(_MAX_SAME_ORIGIN_REDIRECTS):
+        target = response.next_request
+        # Refuse cross-origin redirects for all key types, including custom
+        # headers that the HTTP client does not necessarily strip.
+        if (
+            target is None or _origin(target.url) != _origin(response.request.url)
+            or target.url.username or target.url.password
+        ):
+            break
+        response = await client.send(target)
+    return response
+
+
+# (连通性检查使用与推理相同的认证，已知无兼容模型列表时不发误导请求。)
+def _probe_route(provider: Any, base_url: str, api_key: str) -> tuple[str | None, dict[str, str]]:
+    from lamtools_core.llm.http_client import provider_auth_headers, provider_auth_scheme
+
+    raw = getattr(provider, "adapter_profile_override", None)
+    override = raw if isinstance(raw, dict) else {}
+    api_type = str(getattr(provider, "api_type", "") or "").strip().lower()
+    protocol = str(override.get("protocol") or (
+        "anthropic-messages" if api_type == "anthropic" else api_type
+    )).strip().lower()
+    default_url = _models_url(base_url)
+    if override.get("transport") in ("watsonx-chat", "sap-responses"):
+        return None, {}
+    parsed = urlsplit(base_url)
+    host = parsed.hostname or ""
+    path = parsed.path.rstrip("/")
+    if (re.fullmatch(r"(?:[a-z0-9-]+-)?aiplatform[.]googleapis[.]com", host)
+            and re.fullmatch(r"/v[0-9]+(?:beta[0-9]+)?/projects/[^/]+/locations/[^/]+/publishers/(?:google|anthropic)", path)):
+        return None, {}
+    if re.fullmatch(r"bedrock-runtime[.][a-z0-9-]+[.]amazonaws[.]com(?:[.]cn)?", host) and path == "/openai/v1":
+        return None, {}
+    if host == "generativelanguage.googleapis.com":
+        protocol = "gemini-generative-language"
+    # Match the version prefix chosen by the custom native protocol form.
+    if protocol in {"gemini", "gemini-generative-language"} and not override.get("endpoint"):
+        if not re.search(r"/v1(?:(?:alpha|beta)[0-9]*)?$", path):
+            default_url = _models_url(urlunsplit(parsed._replace(path=path + "/v1beta")))
+    elif protocol == "anthropic-messages" and override.get("endpoint") == "/v1/messages":
+        default_url = _models_url(urlunsplit(parsed._replace(path=path + "/v1")))
+    auth = provider_auth_scheme(protocol, override.get("auth"))
+    if host == "opencode.ai" and (path.startswith("/inference/") or path.startswith("/zen/")):
+        auth = "Bearer"
     headers = {"Accept": "application/json", "User-Agent": "Sunday/1.0 (+provider-probe)"}
-    if api_type.strip().lower() == "anthropic":
-        headers["x-api-key"] = api_key
-        headers["anthropic-version"] = "2023-06-01"
-    else:
-        headers["Authorization"] = f"Bearer {api_key}"
-    return headers
+    headers.update(provider_auth_headers(auth, api_key, protocol=protocol,
+                   anthropic_version=str(override.get("anthropic_version") or "2023-06-01")))
+    return default_url, headers
 
 
 def _state_for_status(status_code: int) -> str:
@@ -103,59 +158,77 @@ async def probe_provider(provider: Any) -> dict[str, Any]:
     base_url = str(getattr(provider, "base_url", "") or "").strip()
     api_key = str(getattr(provider, "api_key", "") or "").strip()
     checked_at = _now_iso()
-    if not base_url.lower().startswith(("http://", "https://")):
-        return {"state": "invalid", "detail": "接口地址不是有效的 HTTP(S) 地址", "latency_ms": 0,
-                "http_status": 0, "model_count": 0, "checked_at": checked_at}
-    if not api_key:
-        return {"state": "missing_key", "detail": "尚未配置 API Key", "latency_ms": 0,
-                "http_status": 0, "model_count": 0, "checked_at": checked_at}
-
     started = time.perf_counter()
-    try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(PROBE_TIMEOUT_SECONDS, connect=5.0),
-            follow_redirects=True,
-        ) as client:
-            response = await client.get(
-                _models_url(base_url),
-                headers=_headers(str(getattr(provider, "api_type", "") or ""), api_key),
-            )
-    except httpx.TimeoutException:
-        return {"state": "unreachable", "detail": "连接超时", "latency_ms": round(
-            (time.perf_counter() - started) * 1000), "http_status": 0, "model_count": 0,
-            "checked_at": checked_at}
-    except httpx.HTTPError as exc:
-        return {"state": "unreachable", "detail": str(exc)[:180], "latency_ms": round(
-            (time.perf_counter() - started) * 1000), "http_status": 0, "model_count": 0,
-            "checked_at": checked_at}
 
-    latency_ms = round((time.perf_counter() - started) * 1000)
-    state = _state_for_status(response.status_code)
-    model_count = 0
-    detail = ""
+    def record(
+        state: str, detail: str = "", *, reason: str = "", status: int = 0, model_count: int = 0,
+    ) -> dict[str, Any]:
+        return {
+            "state": state,
+            "detail": detail,
+            "reason": reason,
+            "latency_ms": round((time.perf_counter() - started) * 1000),
+            "http_status": status,
+            "model_count": model_count,
+            "checked_at": checked_at,
+        }
+
+    try:
+        models_url, headers = _probe_route(provider, base_url, api_key)
+    except ValueError:
+        return record("invalid", "接口地址必须是有效且不含凭据的 HTTP(S) 地址")
+    if not api_key:
+        return record("missing_key", "尚未配置 API Key")
+    if models_url is None:
+        return record("no_model_list", "此接口不支持列表探测，请手动填写模型 ID；尚未验证连接", reason="unsupported_list")
+
+    # (首启检查走与聊天共享的代理、免代理及证书设置。)
+    try:
+        async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(PROBE_TIMEOUT_SECONDS, connect=5.0),
+                follow_redirects=False,
+                **httpx_client_kwargs(models_url),
+            ) as client:
+                response = await _get_models(
+                    client, models_url, headers,
+                )
+    except (TimeoutError, httpx.TimeoutException):
+        return record("unreachable", "连接超时", reason="timeout")
+    except httpx.ProxyError:
+        return record("unreachable", "代理连接失败", reason="proxy")
+    except httpx.InvalidURL:
+        return record("invalid", "接口地址无效")
+    except (ImportError, OSError, ValueError):
+        return record("unreachable", "无法应用代理或证书设置", reason="network_configuration")
+    except httpx.HTTPError:
+        return record("unreachable", "无法连接服务", reason="connect")
+
+    status = response.status_code
+    state = _state_for_status(status)
+    if status == 204:
+        state = "no_model_list"
     if state == "ok":
         try:
             payload = response.json()
-            items = payload.get("data") if isinstance(payload, dict) else None
-            model_count = len(items) if isinstance(items, list) else 0
         except ValueError:
-            model_count = 0
-    elif state == "unauthorized":
-        detail = "API Key 被拒绝"
-    elif state == "no_model_list":
-        detail = "网关未提供模型列表接口"
-    elif state == "rate_limited":
-        detail = "请求被限流"
-    else:
-        detail = (response.text or "")[:160]
-    return {
-        "state": state,
-        "detail": detail,
-        "latency_ms": latency_ms,
-        "http_status": response.status_code,
-        "model_count": model_count,
-        "checked_at": checked_at,
-    }
+            payload = None
+        items = payload.get("data") if isinstance(payload, dict) else payload
+        if isinstance(payload, dict) and not isinstance(items, list):
+            items = payload.get("models")
+        if isinstance(items, list):
+            return record("ok", status=status, model_count=len(items))
+        return record("error", "服务地址返回的不是模型列表", reason="unexpected_response", status=status)
+    if state == "unauthorized":
+        return record(state, "API Key 被拒绝", status=status)
+    if state == "no_model_list":
+        return record(state, "服务可达，但未提供模型列表，尚未验证聊天", status=status)
+    if state == "rate_limited":
+        return record(state, "请求被限流", status=status)
+    if 300 <= status < 400:
+        return record(state, "服务地址发生重定向", reason="redirect", status=status)
+    # Avoid surfacing upstream pages or exceptions, which can contain credentials.
+    return record(state, f"服务返回 HTTP {status}", status=status)
 
 
 async def probe_providers(providers: list[Any], *, force: bool = False) -> dict[str, Any]:

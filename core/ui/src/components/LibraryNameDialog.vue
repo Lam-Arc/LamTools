@@ -9,7 +9,8 @@
           <input ref="inputEl" v-bind="inputAttrs" type="text" :value="modelValue" :placeholder="placeholder" @input="$emit('update:modelValue', ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="submit" />
         </label>
         <slot name="extra" />
-        <p v-if="error" class="dialog-error" role="alert">{{ error }}</p>
+        <!-- (命名错误用图标和文本共同标识)。 -->
+        <p v-if="error" class="dialog-error" role="alert"><CircleAlert :size="15" aria-hidden="true" /><span>{{ error }}</span></p>
       </div>
       <div class="dialog-actions">
         <button class="library-button" type="button" @click="$emit('cancel')">{{ t('取消') }}</button>
@@ -21,6 +22,7 @@
 
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { CircleAlert } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
 import { trapDialogTab } from '@/composables/trapDialogTab.ts'
 import { useOutsidePointerDismiss } from '@/composables/useOutsidePointerDismiss.ts'
@@ -43,3 +45,8 @@ onMounted(() => {
 onBeforeUnmount(() => { if (previousFocus?.isConnected) previousFocus.focus() })
 function submit() { if (!props.busy && props.modelValue.trim()) emit('submit') }
 </script>
+
+<style scoped>
+.dialog-error { display: flex; align-items: flex-start; gap: var(--space-2); }
+.dialog-error svg { flex: none; margin-top: 1px; }
+</style>

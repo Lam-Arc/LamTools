@@ -10,12 +10,13 @@ from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 _logger = logging.getLogger(__name__)
 
-from lamtools_core.event import CollectingEventSink, CoreEvent, EventSink
+from lamtools_core.event import CollectingEventSink, CoreEvent, EventSink, RunItemEvent
 from lamtools_core.llm import ChatMessage, reasoning_level_from_legacy
 from lamtools_core.config.model_store import resolve_model_capability
 from lamtools_core.composer_commands import (
@@ -47,7 +48,9 @@ from lamtools_core.snapshot import InMemorySnapshotStore, SnapshotStore
 from lamtools_core.tool import ToolSpec
 
 from .base_agent import (
+    apply_tool_goal_activation,
     assemble_core_agent_plugins,
+    stamp_tool_runtime_identity,
     build_core_plugin_operation_catalog,
     CoreBaseAgentConfig,
     CoreBaseAgentKit,
@@ -57,7 +60,7 @@ from .base_agent import (
 )
 from .command_execution import CommandActionHandler, compact_runtime_history, execute_command_action
 from .composer_state import overlay_composer_controls
-from .approval_resolution import ApprovalResolutionLifecycle
+from .approval_resolution import ApprovalDecisionAlreadyCommitted, ApprovalResolutionLifecycle, CommitReceipt
 from .agent_app import AgentApp, AgentSpec, ModelProvider, ModelTurnOutput, TurnInput
 from .event_store import AppEventEnvelope, CORE_RUN_ITEM_METHOD, SqlAlchemyAppEventStore
 from .live_approval import normalize_approval_request
@@ -277,6 +280,7 @@ def create_core_agent_operations(
     attachment_service: Any | None = None,
     model_display_resolver: Callable[[str], str] | None = None,
     model_context_sink: Callable[[Any, Any], Awaitable[None] | None] | None = None,
+    restore_fallback_workspace: Callable[[Path], None] | None = None,
 ) -> OperationCatalog:
     spec = spec or CoreAgentSpec()
 
@@ -409,41 +413,11 @@ def create_core_agent_operations(
     catalog.command_skill_registry_factory = command_skill_registry
     catalog.command_skill_state_store_factory = lambda: command_skill_state_store
 
-    async def _build_attachment_user_content(
-        *, message: str, attachment_ids: list[str], attachment_service: Any, capability: str
-    ) -> tuple[list[dict[str, Any]] | None, list[str]]:
-        """Build capability-aware user_content from attachments.
-
-        Returns ``(user_content, deferred_attachment_ids)``. When there are
-        no attachments or the attachment service is unavailable, returns
-        ``(None, [])`` so the kernel falls back to the plain string message.
-        """
-        if not attachment_ids or attachment_service is None:
-            return None, []
-        from lamtools_core.attachment.service import build_capability_aware_attachment_input
-
-        records = []
-        for att_id in attachment_ids:
-            try:
-                record = await attachment_service.get(att_id)
-            except Exception:
-                continue
-            if record is not None:
-                records.append(record)
-        if not records:
-            return None, []
-        index_text, content_blocks, deferred = await asyncio.to_thread(
-            build_capability_aware_attachment_input,
-            records,
-            attachment_ids,
-            capability,
-        )
-        if not index_text and not content_blocks and not deferred:
-            return None, []
-        # Build a multimodal user_content: the message + index text, then matching content blocks.
-        parts: list[dict[str, Any]] = [{"type": "text", "text": message + index_text}]
-        parts.extend(content_blocks)
-        return parts, deferred
+    def attachment_resolver(session_id: str, capability: str):
+        # (普通、恢复和运行中追加都按实际会话与模型解析。)
+        from lamtools_core.attachment.service import build_attachment_user_content
+        return partial(build_attachment_user_content, session_id=session_id,
+                       attachment_service=attachment_service, capability=capability)
 
     async def _close_question_groups_for_user_message(
         *, thread_id: str, origin: str, is_continuation: bool,
@@ -515,6 +489,23 @@ def create_core_agent_operations(
                     app_event_hub=app_event_hub,
                     write_coordinator=write_coordinator,
                 )
+
+    async def finish_turn_events(events, *, thread_id: str, work_root: Path, publish_resumed: bool = False):
+        """One terminal event-to-storage boundary for both runtime entry points."""
+        run_items = core_events_to_run_items(events, thread_id=thread_id)
+        publication = {"app_event_hub": app_event_hub} if publish_resumed else {"write_coordinator": write_coordinator}
+        snapshot = await _persist_run_items(
+            run_items,
+            artifact_store=artifact_store,
+            work_root=work_root,
+            db_session_factory=db_session_factory,
+            app_event_store=app_event_store,
+            thread_snapshot_store=thread_snapshot_store,
+            **publication,
+        )
+        if snapshot is None:
+            snapshot = core_events_to_snapshot(events, thread_id=thread_id)
+        return run_items, snapshot
 
     async def turn_start(request: OperationRequest) -> OperationResult:
         thread_id = str(request.payload.get("thread_id") or request.payload.get("session_id") or "").strip()
@@ -644,6 +635,7 @@ def create_core_agent_operations(
             if recovered_steering and not is_continuation:
                 prior = "\n\n".join(item["content"] for item in recovered_steering)
                 message = f"[Previously accepted steering not yet checkpointed]\n{prior}\n\n[Current user input]\n{message}"
+        goal_for_execution = None
         if goal_id:
             if goal_manager is None:
                 return OperationResult(
@@ -664,26 +656,38 @@ def create_core_agent_operations(
                     status="error",
                     payload={"error": "Goal belongs to a different thread"},
                 )
-            if goal.status == "blocked":
-                await goal_manager.update(goal.id, status="active", status_reason="")
+            if goal.status == "archived":
+                return OperationResult(name=request.name, status="error", payload={"error": "目标已取消或结束"})
+            if goal.status == "pending" and goal.metadata.get("initial_turn_id") != effective_turn_id:
+                return OperationResult(name=request.name, status="error", payload={"error": "目标仍在等待原始回合启动"})
+            goal_for_execution = goal
+
+        async def admit_goal_execution() -> None:
+            if goal_for_execution is not None and goal_manager is not None:
+                resuming_original = False
+                if is_continuation and runtime_state_store is not None:
+                    saved = await runtime_state_store.get(thread_id)
+                    resuming_original = bool(
+                        saved is not None
+                        and str(saved.metadata.get("turn_id") or saved.run_id or "") == effective_turn_id
+                        and str(saved.metadata.get("goal_id") or "") == goal_for_execution.id
+                    )
+                await goal_manager.confirm_turn_start(goal_for_execution, effective_turn_id, resume=resuming_original)
+
         runtime_work_root = await _resolve_turn_work_root(
             paths, request, thread_id=thread_id,
             session_store=session_store, runtime_state_store=runtime_state_store,
         )
+        # (从已经打开的会话发消息时，也在运行前补建兜底目录。)
+        if restore_fallback_workspace is not None:
+            try:
+                restore_fallback_workspace(runtime_work_root)
+            except OSError as exc:
+                return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         turn_spec = spec
         if _is_llm_client(model_provider):
             from lamtools_core.tool.default_toolbox import build_core_toolbox
 
-            turn_spec, model_error = await _inherit_turn_model(
-                turn_spec,
-                request=request,
-                runtime_state_store=runtime_state_store,
-                model_provider=model_provider,
-            )
-            if model_error is not None:
-                return OperationResult(
-                    name=request.name, status="error", payload={"error": model_error}
-                )
             runtime_snapshot = _runtime_snapshot_from_payload(request.payload)
             runtime_request = request
             if runtime_snapshot is not None:
@@ -691,21 +695,28 @@ def create_core_agent_operations(
                     request,
                     payload={
                         **request.payload,
-                        **{
-                            key: runtime_snapshot[key]
-                            for key in _RUNTIME_OPTION_KEYS
-                            if key in runtime_snapshot
-                        },
+                        **{key: runtime_snapshot[key] for key in _RUNTIME_OPTION_KEYS if key in runtime_snapshot},
                     },
+                )
+            turn_spec, model_error = await _inherit_turn_model(
+                turn_spec,
+                request=runtime_request,
+                runtime_state_store=runtime_state_store,
+                model_provider=model_provider,
+                work_root=runtime_work_root,
+            )
+            if model_error is not None:
+                return OperationResult(
+                    name=request.name, status="error", payload={"error": model_error}
                 )
             runtime_options = _runtime_options_from_request(
                 turn_spec,
                 runtime_request,
                 work_root=runtime_work_root,
+                resolved_model_id=turn_spec.default_model if getattr(model_provider, "uses_config_routing", False) else "",
             )
             runtime_model_provider = _model_provider_for_runtime(
-                model_provider,
-                runtime_options=runtime_options,
+                model_provider, runtime_options=runtime_options, work_root=runtime_work_root,
             )
 
             async def live_callback(event: Any) -> None:
@@ -878,14 +889,9 @@ def create_core_agent_operations(
                 _logger.info("[default:turn_start] kernel created, starting run thread_id=%s model=%s",
                               thread_id, runtime_options.model_id)
                 _kernel_start_ts = time_module.time()
-                # Capability-aware attachment split: matching attachments become
-                # content blocks (user_content); non-matching ones are deferred
-                # as IDs the main agent can delegate to a multimodal sub_agent.
-                user_content, deferred_attachments = await _build_attachment_user_content(
-                    message=message,
-                    attachment_ids=list(request.payload.get("attachment_ids") or []),
-                    attachment_service=attachment_service,
-                    capability=runtime_options.capability,
+                resolve_attachments = attachment_resolver(thread_id, runtime_options.capability)
+                user_content = await resolve_attachments(
+                    message, list(request.payload.get("attachment_ids") or []),
                 )
                 # user:“把它作为一个引导信息发进去”+(恢复补充复用普通引导的
                 # 入历史、回执和界面事件，不生成每次请求都移到末尾的 system 指令)。
@@ -896,24 +902,19 @@ def create_core_agent_operations(
                         guidance_text = item["content"] or (
                             "附件：" + ", ".join(attachment_ids) if attachment_ids else ""
                         )
-                        content, deferred = await _build_attachment_user_content(
-                            message=guidance_text,
-                            attachment_ids=attachment_ids,
-                            attachment_service=attachment_service,
-                            capability=runtime_options.capability,
-                        )
-                        deferred_attachments.extend(deferred)
                         runtime_task_registry.inject_guidance(
                             thread_id, guidance_text, run_id=guidance_run_id,
                             guidance_id=item["id"],
-                            metadata={"user_content": content} if content else {},
+                            metadata={"attachment_ids": attachment_ids} if attachment_ids else {},
                         )
+                await admit_goal_execution()
                 kernel_result = await kernel.run(
                     RuntimeTurnInput(
                         user_message=message,
                         user_content=user_content,
                         run_id=requested_run_id,
                         turn_id=effective_turn_id,
+                        guidance_attachments=resolve_attachments,
                         guidance_source=runtime_task_registry.guidance_source(
                             thread_id,
                             run_id=guidance_run_id,
@@ -982,7 +983,7 @@ def create_core_agent_operations(
                             "work_root": str(runtime_work_root),
                             "model_id": runtime_options.model_id,
                             "capability": runtime_options.capability,
-                            "deferred_attachments": deferred_attachments,
+                            "deferred_attachments": [],
                             **(
                                 {
                                     "runtime_snapshot": deepcopy(runtime_snapshot),
@@ -1040,27 +1041,16 @@ def create_core_agent_operations(
             finally:
                 # Keep execution ownership until Stop has committed its history
                 # and terminal state; Resume must never race detached writeback.
-                if kernel is not None:
-                    await kernel.await_background_persistence()
-                await _close_mcp_registry(mcp_registry)
+                await _finish_runtime_resources(kernel, mcp_registry)
             _kernel_elapsed = time_module.time() - _kernel_start_ts
             _logger.info("[default:turn_start] kernel.run returned thread_id=%s decision=%s error=%s steps=%d elapsed=%.2fs",
                           thread_id, kernel_result.decision,
                           kernel_result.error or "",
                           len(kernel_result.steps),
                           _kernel_elapsed)
-            run_items = core_events_to_run_items(sink.events, thread_id=thread_id)
-            snapshot = await _persist_run_items(
-                run_items,
-                artifact_store=artifact_store,
-                work_root=runtime_work_root,
-                db_session_factory=db_session_factory,
-                app_event_store=app_event_store,
-                thread_snapshot_store=thread_snapshot_store,
-                write_coordinator=write_coordinator,
+            run_items, snapshot = await finish_turn_events(
+                sink.events, thread_id=thread_id, work_root=runtime_work_root,
             )
-            if snapshot is None:
-                snapshot = core_events_to_snapshot(sink.events, thread_id=thread_id)
             # user:“有 goal 生效时，模型主动结束回合和起一个新的回合并追加”
             # +回合结束后把仍激活的目标交给队列层，由它起新回合并追加提醒。
             active_goal = None
@@ -1094,6 +1084,7 @@ def create_core_agent_operations(
                     **({"error": kernel_result.error} if kernel_result.error else {}),
                 },
             )
+        await admit_goal_execution()
         result = await app.run_turn(
             TurnInput(
                 thread_id=thread_id,
@@ -1317,13 +1308,20 @@ def create_core_agent_operations(
                 )
             except ValueError as exc:
                 return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
+            approval_runtime_session_id = state.session_id
+            approval_runtime_run_id = state.run_id
             for claim_attempt in range(2):
+                state = deepcopy(state)
                 claimed_pending = dict(pending)
                 claimed_pending["status"] = "executing"
                 claimed_pending["decision"] = decision.action
                 state.metadata["pending_approval"] = claimed_pending
                 try:
-                    await runtime_state_store.save(state)
+                    save_approval_checkpoint = getattr(runtime_state_store, "save_approval_checkpoint", None)
+                    if callable(save_approval_checkpoint):
+                        await save_approval_checkpoint(state, [])
+                    else:
+                        await runtime_state_store.save(state)
                     break
                 except RuntimeStateConflictError:
                     if claim_attempt > 0:
@@ -1332,7 +1330,7 @@ def create_core_agent_operations(
                             status="error",
                             payload={"error": "approval already resolving"},
                         )
-                    refreshed = await runtime_state_store.get(thread_id)
+                    refreshed = await runtime_state_store.get(approval_runtime_session_id)
                     refreshed_pending = (
                         refreshed.metadata.get("pending_approval")
                         if refreshed is not None and isinstance(refreshed.metadata, dict)
@@ -1345,6 +1343,8 @@ def create_core_agent_operations(
                     )
                     if (
                         refreshed is None
+                        or not approval_runtime_run_id or refreshed.run_id != approval_runtime_run_id
+                        or refreshed.status != state.status or refreshed.loop_state != state.loop_state
                         or not isinstance(refreshed_pending, dict)
                         or not isinstance(refreshed_call, dict)
                         or str(refreshed_pending.get("status") or "") != "waiting"
@@ -1367,9 +1367,26 @@ def create_core_agent_operations(
                 work_root=runtime_work_root,
             )
             runtime_model_provider = _model_provider_for_runtime(
-                model_provider,
-                runtime_options=runtime_options,
+                model_provider, runtime_options=runtime_options, work_root=runtime_work_root,
             )
+
+            async def persist_approval_items(
+                run_items: list[Any],
+                on_committed: CommitReceipt | None = None,
+                consume_decision: bool = False,
+            ) -> dict[str, Any] | None:
+                return await _persist_run_items(
+                    run_items,
+                    artifact_store=artifact_store,
+                    work_root=runtime_work_root,
+                    db_session_factory=db_session_factory,
+                    app_event_store=app_event_store,
+                    thread_snapshot_store=thread_snapshot_store,
+                    write_coordinator=write_coordinator,
+                    app_event_hub=app_event_hub,
+                    on_committed=on_committed,
+                    consume_decision=consume_decision,
+                )
 
             lifecycle = ApprovalResolutionLifecycle(
                 operation_name=request.name,
@@ -1380,16 +1397,8 @@ def create_core_agent_operations(
                 tool_call=pending_call,
                 decision=decision.action,
                 guidance=decision.guidance_text,
-                persist_run_items=lambda run_items: _persist_run_items(
-                    run_items,
-                    artifact_store=artifact_store,
-                    work_root=runtime_work_root,
-                    db_session_factory=db_session_factory,
-                    app_event_store=app_event_store,
-                    thread_snapshot_store=thread_snapshot_store,
-                    write_coordinator=write_coordinator,
-                    app_event_hub=app_event_hub,
-                ),
+                persist_run_items=persist_approval_items,
+                persist_with_receipt=persist_approval_items,
                 run_items_from_events=lambda events: core_events_to_run_items(events, thread_id=event_thread_id),
                 snapshot_from_events=lambda events: core_events_to_snapshot(events, thread_id=event_thread_id),
             )
@@ -1431,19 +1440,14 @@ def create_core_agent_operations(
                     })
                     if inspect.isawaitable(durable_result):
                         await durable_result
-                except BaseException:
-                    # The claim mark above is ours. If the continuation is
-                    # refused (another run still holds the claim), leaving it set
-                    # would make every later attempt fail as "approval already
-                    # resolving" — the question must stay answerable instead.
-                    await _release_refused_claim(
-                        state_store=runtime_state_store,
-                        session_id=str(state.session_id or ""),
-                        request_id=expected_request_id or approval_request_id,
-                    )
+                except asyncio.CancelledError:
                     raise
+                except Exception as exc:
+                    return await lifecycle.settle_failed_admission(exc)
 
-            original_task = str(state.metadata.get("original_user_message") or "")
+            from lamtools_core.runtime import original_turn_task
+
+            original_task = original_turn_task(state)
             tool_name = str(pending_call.get("name") or "")
             tool_args = pending_call.get("arguments") if isinstance(pending_call.get("arguments"), dict) else {}
 
@@ -1513,13 +1517,14 @@ def create_core_agent_operations(
                 re-issue it after this decision instead.
                 """
                 raw = pending.get("deferred_calls") if isinstance(pending, dict) else None
+                deferred: list[ChatMessage] = []
                 for item in raw or []:
                     if not isinstance(item, dict):
                         continue
                     call_id = str(item.get("id") or "")
                     if not call_id:
                         continue
-                    await lifecycle.persist_tool_history(
+                    deferred.append(
                         ChatMessage(
                             role="tool",
                             name=str(item.get("name") or ""),
@@ -1532,6 +1537,7 @@ def create_core_agent_operations(
                             metadata={"deferred_approval": True},
                         )
                     )
+                await lifecycle.persist_tool_history_batch(deferred)
 
             if deny_without_terminal:
                 try:
@@ -1548,7 +1554,6 @@ def create_core_agent_operations(
                             ),
                         )
                     )
-                    await persist_deferred_approval_calls()
                     continuation = denied_tool_continuation_prompt(
                         original_task=original_task,
                         tool_name=tool_name,
@@ -1630,7 +1635,9 @@ def create_core_agent_operations(
                                 content=answer,
                             )
                         )
-                    await persist_deferred_approval_calls()
+                    if child_question:
+                        # This branch returns through the child runner, before the common tail.
+                        await persist_deferred_approval_calls()
                     continuation = question_answer_continuation_prompt(
                         original_task=original_task,
                         question=question_text,
@@ -1660,6 +1667,7 @@ def create_core_agent_operations(
                     should_collect=_should_collect_core_event,
                 )
                 mcp_registry = None
+                kernel = None
                 try:
                     # Load activated MCP servers from session state
                     delegated_activated_mcp: set[str] = set()
@@ -1771,13 +1779,15 @@ def create_core_agent_operations(
                             supervisor.track_inline_task(delegated_session.get("agent"), None)
                     # user:“修 问题严重的话 就重新设计”+(控制动作使本次执行失效后，禁止发布迟到的审批、问题或结束结果)。
                     if not supervisor.result_is_current(str(delegated_session.get("agent") or ""), member_execution_token):
+                        await _finish_runtime_resources(None, mcp_registry)
+                        mcp_registry = None
                         return OperationResult(name=request.name, status="ok", payload={
                             "thread_id": event_thread_id, "decision": "cancelled",
                             "run_id": state.run_id,
                             "turn_id": str(state.metadata.get("turn_id") or ""),
                         })
                     if child_result.decision == "wait" and child_result.pending_approval:
-                        await _close_mcp_registry(mcp_registry)
+                        await _finish_runtime_resources(None, mcp_registry)
                         mcp_registry = None
                         state.metadata["pending_approval"] = {
                             **dict(child_result.pending_approval),
@@ -1832,6 +1842,8 @@ def create_core_agent_operations(
                         and state.metadata.get("actor_kind") == "sub_agent"
                     )
                     if standalone_child_state:
+                        await _finish_runtime_resources(None, mcp_registry)
+                        mcp_registry = None
                         await supervisor.finalize_resumed(
                             str(delegated_session.get("agent") or ""),
                             child_result,
@@ -1958,6 +1970,7 @@ def create_core_agent_operations(
                             state=state,
                             run_id=state.run_id,
                             turn_id=str(state.metadata.get("turn_id") or ""),
+                            guidance_attachments=attachment_resolver(thread_id, runtime_options.capability),
                             guidance_source=(
                                 runtime_task_registry.guidance_source(
                                     thread_id,
@@ -2009,16 +2022,20 @@ def create_core_agent_operations(
                         )
                     )
                 except BaseException as exc:
-                    if isinstance(exc, asyncio.CancelledError):
-                        raise
                     try:
-                        await _close_mcp_registry(mcp_registry)
-                    except BaseException as close_exc:
-                        return await lifecycle.finalize_failure(close_exc)
+                        await _finish_runtime_resources(kernel, mcp_registry)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        _logger.warning("Runtime cleanup failed after continuation failure", exc_info=True)
+                    if not isinstance(exc, Exception):
+                        raise
                     return await lifecycle.finalize_failure(exc)
                 try:
-                    await _close_mcp_registry(mcp_registry)
-                except BaseException as exc:
+                    await _finish_runtime_resources(kernel, mcp_registry)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
                     return await lifecycle.finalize_failure(exc)
                 events = _without_approval_response_events(sink.events)
                 run_items = core_events_to_run_items(events, thread_id=thread_id)
@@ -2073,7 +2090,6 @@ def create_core_agent_operations(
                 except BaseException as exc:
                     return await lifecycle.finalize_failure(exc)
                 approval_events: list[CoreEvent] = []
-                await persist_deferred_approval_calls()
             else:
                 mcp_registry = None
                 try:
@@ -2123,6 +2139,7 @@ def create_core_agent_operations(
                         active_mode=active_mode,
                         permission_preset=(runtime_snapshot or {}).get("permission_preset", "ask"),
                         activated_mcp_servers=approval_activated_mcp,
+                        attachment_service=attachment_service,
                         allow_access_outside_workdir=allow_access_outside_workdir,
                         runtime_snapshot=runtime_snapshot,
                         model_context_sink=model_context_sink,
@@ -2136,21 +2153,29 @@ def create_core_agent_operations(
                             "approval": {"approved": True, "auto_approved": True},
                         },
                     )
+                    # (方案开工审批恢复时，以当前认领的运行状态绑定目标)。
+                    stamp_tool_runtime_identity(lifecycle.state, call)
                     if decision.trust:
                         toolbox.approval_gate.trust_operation(tool_name, tool_args)
                     call = toolbox.prepare_approved_call(call)
                     tool_result = await toolbox.execute(call)
+                    if call.name == "goal":
+                        apply_tool_goal_activation(lifecycle.state, tool_result)
                 except BaseException as exc:
-                    if isinstance(exc, asyncio.CancelledError):
-                        raise
                     try:
-                        await _close_mcp_registry(mcp_registry)
-                    except BaseException as close_exc:
-                        return await lifecycle.finalize_failure(close_exc)
+                        await _finish_runtime_resources(None, mcp_registry)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        _logger.warning("Runtime cleanup failed after continuation failure", exc_info=True)
+                    if not isinstance(exc, Exception):
+                        raise
                     return await lifecycle.finalize_failure(exc)
                 try:
-                    await _close_mcp_registry(mcp_registry)
-                except BaseException as exc:
+                    await _finish_runtime_resources(None, mcp_registry)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
                     return await lifecycle.finalize_failure(exc)
                 approved_tool = ApprovedToolExecution(
                     tool_name=call.name,
@@ -2282,7 +2307,10 @@ def create_core_agent_operations(
                     except BaseException as exc:
                         return await lifecycle.finalize_failure(exc)
 
-            await persist_deferred_approval_calls()
+            try:
+                await persist_deferred_approval_calls()
+            except BaseException as exc:
+                return await lifecycle.finalize_failure(exc)
 
             async def approval_live_callback(event: Any) -> None:
                 await _persist_core_event_live(
@@ -2302,6 +2330,7 @@ def create_core_agent_operations(
                 should_collect=_should_collect_core_event,
             )
             mcp_registry = None
+            kernel = None
             try:
                 # Load activated MCP servers from session state
                 continuation_activated_mcp: set[str] = set()
@@ -2347,6 +2376,7 @@ def create_core_agent_operations(
                     active_mode=active_mode,
                     permission_preset=(runtime_snapshot or {}).get("permission_preset", "ask"),
                     activated_mcp_servers=continuation_activated_mcp,
+                    attachment_service=attachment_service,
                     allow_access_outside_workdir=allow_access_outside_workdir,
                     runtime_snapshot=runtime_snapshot,
                     model_context_sink=model_context_sink,
@@ -2404,6 +2434,7 @@ def create_core_agent_operations(
                         state=lifecycle.state,
                         run_id=lifecycle.state.run_id,
                         turn_id=str(lifecycle.state.metadata.get("turn_id") or ""),
+                        guidance_attachments=attachment_resolver(thread_id, runtime_options.capability),
                         guidance_source=(
                             runtime_task_registry.guidance_source(
                                 thread_id,
@@ -2461,33 +2492,30 @@ def create_core_agent_operations(
                     )
                 )
             except BaseException as exc:
-                if isinstance(exc, asyncio.CancelledError):
-                    raise
                 try:
-                    await _close_mcp_registry(mcp_registry)
-                except BaseException as close_exc:
-                    return await lifecycle.finalize_failure(close_exc)
+                    await _finish_runtime_resources(kernel, mcp_registry)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    _logger.warning("Runtime cleanup failed after continuation failure", exc_info=True)
+                if not isinstance(exc, Exception):
+                    raise
                 return await lifecycle.finalize_failure(exc)
             try:
-                await _close_mcp_registry(mcp_registry)
-            except BaseException as exc:
+                await _finish_runtime_resources(kernel, mcp_registry)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
                 return await lifecycle.finalize_failure(exc)
             events = [*approval_events, *sink.events]
-            run_items = core_events_to_run_items(events, thread_id=thread_id)
             try:
-                snapshot = await _persist_run_items(
-                    run_items,
-                    artifact_store=artifact_store,
-                    work_root=runtime_work_root,
-                    db_session_factory=db_session_factory,
-                    app_event_store=app_event_store,
-                    thread_snapshot_store=thread_snapshot_store,
-                    app_event_hub=app_event_hub,
+                run_items, snapshot = await finish_turn_events(
+                    events, thread_id=thread_id, work_root=runtime_work_root, publish_resumed=True,
                 )
-            except BaseException as exc:
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
                 return await lifecycle.finalize_failure(exc)
-            if snapshot is None:
-                snapshot = core_events_to_snapshot(events, thread_id=thread_id)
             return OperationResult(
                 name=request.name,
                 status="ok" if kernel_result.decision in {"done", "wait"} else "error",
@@ -2642,7 +2670,7 @@ def create_core_agent_operations(
             active = next(
                 (
                     item for item in reversed(await goal_manager.list(thread_id=thread_id))
-                    if item.status in {"active", "blocked"}
+                    if item.status in {"pending", "active", "blocked"}
                 ),
                 None,
             )
@@ -2657,20 +2685,49 @@ def create_core_agent_operations(
                     status_reason="cancelled by user command",
                 )
                 return {"goal": cancelled.to_dict()}
-            goal = await goal_manager.create(thread_id=thread_id, objective=text)
-            started = await catalog.execute(
-                "turn.start",
-                {
-                    "thread_id": thread_id,
-                    "message": text,
-                    "goal_id": goal.id,
-                    **({"work_root": request.payload.get("work_root")} if request.payload.get("work_root") else {}),
-                },
-                metadata={"source": "composer_command"},
-            )
-            if started.status == "error":
-                raise RuntimeError(str(started.payload.get("error") or "Goal task failed to start"))
-            return {"goal": goal.to_dict(), "turn": started.payload}
+            if active is not None and active.objective == text and active.metadata.get("initial_turn_id"):
+                goal = active
+                if goal.status != "pending":
+                    return {"goal": goal.to_dict(), "turn": {"turn_id": goal.metadata["initial_turn_id"], "replayed": True}}
+            else:
+                try:
+                    goal = await goal_manager.create(thread_id=thread_id, objective=text, awaiting_admission=True)
+                except ValueError:
+                    # The persistent insert may race with the same click in a second client.
+                    goal = next((row for row in reversed(await goal_manager.list(thread_id=thread_id))
+                                 if row.status != "archived" and row.objective == text and row.metadata.get("initial_turn_id")), None)
+                    if goal is None:
+                        raise
+                    if goal.status != "pending":
+                        return {"goal": goal.to_dict(), "turn": {"turn_id": goal.metadata["initial_turn_id"], "replayed": True}}
+            turn_id = goal.metadata["initial_turn_id"]
+            failure = ""
+            try:
+                started = await catalog.execute(
+                    "turn.start",
+                    {
+                        "thread_id": thread_id, "turn_id": turn_id, "run_id": turn_id,
+                        "message": text, "goal_id": goal.id,
+                        **({"work_root": request.payload.get("work_root")} if request.payload.get("work_root") else {}),
+                    },
+                    metadata={"source": "composer_command"},
+                )
+                if started.status == "error":
+                    failure = str(started.payload.get("error") or "目标回合未完成")
+            except Exception as error:
+                failure = str(error) or type(error).__name__
+            if failure:
+                try:
+                    await goal_manager.note_start_failure(goal.id, turn_id, failure)
+                except RuntimeError:
+                    # A second client may have crossed the start boundary in the meantime.
+                    pass
+                observed = await goal_manager.get(goal.id)
+                if observed is not None and observed.status == "pending":
+                    raise RuntimeError(f"目标已保存但尚未启动。重发原目标可继续：{failure}")
+                raise RuntimeError(failure)
+            observed = await goal_manager.get(goal.id)
+            return {"goal": (observed or goal).to_dict(), "turn": started.payload}
 
         handlers.setdefault("goal", goal_action)
         handlers.setdefault(
@@ -3051,41 +3108,6 @@ def _session_runtime_permissions_provider(
 
 
 
-async def _release_refused_claim(
-    *,
-    state_store: Any,
-    session_id: str,
-    request_id: str,
-) -> None:
-    """Put a claimed-but-refused approval back to ``waiting`` (best effort).
-
-    Only the exact request that was just claimed is rolled back, and only while
-    it still reads ``executing``: a concurrent resolution that already moved on
-    must not be undone.
-    """
-    if not session_id or state_store is None:
-        return
-    try:
-        current = await state_store.get(session_id)
-    except BaseException:
-        return
-    if current is None or not isinstance(current.metadata, dict):
-        return
-    pending = current.metadata.get("pending_approval")
-    if not isinstance(pending, dict) or str(pending.get("status") or "") != "executing":
-        return
-    call = pending.get("tool_call") if isinstance(pending.get("tool_call"), dict) else {}
-    if request_id and str(pending.get("request_id") or call.get("id") or "") != request_id:
-        return
-    restored = dict(pending)
-    restored["status"] = "waiting"
-    restored.pop("decision", None)
-    current.metadata["pending_approval"] = restored
-    try:
-        await state_store.save(current)
-    except BaseException:
-        return
-
 def _effective_imagegen_config(
     imagegen_config: dict[str, Any] | None,
     plugin_assembly: Mapping[str, Any],
@@ -3215,6 +3237,7 @@ async def _inherit_turn_model(
     request: OperationRequest,
     runtime_state_store: Any,
     model_provider: Any = None,
+    work_root: str | Path | None = None,
 ) -> tuple[CoreAgentSpec, str | None]:
     """Pick the model this turn runs, or explain why it cannot.
 
@@ -3256,21 +3279,22 @@ async def _inherit_turn_model(
         or metadata.get("model_id")
         or ""
     ).strip()
+    scoped_root = str(work_root) if work_root else None
     if requested:
         try:
-            resolution = remember_and_resolve(scene, requested)
+            resolution = remember_and_resolve(scene, requested, work_root=scoped_root)
         except ModelResolutionError as exc:
             return spec, str(exc)
         return replace(spec, default_model=resolution.model_id), None
 
     session_model = await _session_last_used_model(runtime_state_store, request)
     if session_model:
-        model = ModelStore().get_sync(session_model)
-        if model is not None and model_is_usable(model):
+        model = ModelStore().get_sync(session_model, work_root=scoped_root)
+        if model is not None and model_is_usable(model, work_root=scoped_root):
             remember_scene_model(scene, model.id)
             return replace(spec, default_model=model.id), None
     try:
-        resolution = resolve_scene_model(scene)
+        resolution = resolve_scene_model(scene, work_root=scoped_root)
     except ModelResolutionError as exc:
         return spec, str(exc)
     if resolution.notice:
@@ -3279,14 +3303,7 @@ async def _inherit_turn_model(
 
 
 def _background_scene_model() -> str:
-    """Model for background work (auto-title, compaction, sub-agents).
-
-    Background calls follow the *background* scene's most recent model — never
-    the main conversation's, and never a boot-time "default".  An empty result
-    means no background model is remembered; the caller then fails with the
-    explicit "请先添加供应商/模型" message instead of borrowing a model from
-    another scene.
-    """
+    """Resolve the background preference or a recent usable chat model."""
     from lamtools_core.config.model_selection import SCENE_BACKGROUND, ModelResolutionError, resolve_scene_model
 
     try:
@@ -3326,11 +3343,14 @@ async def _session_last_used_model(runtime_state_store: Any, request: OperationR
     return str(state_metadata.get("model_id") or "").strip()
 
 
-def _runtime_options_from_request(spec: CoreAgentSpec, request: OperationRequest, work_root: str | None = None) -> CoreAgentRuntimeOptions:
+def _runtime_options_from_request(
+    spec: CoreAgentSpec, request: OperationRequest, work_root: str | Path | None = None,
+    *, resolved_model_id: str = "",
+) -> CoreAgentRuntimeOptions:
     payload = request.payload if isinstance(request.payload, dict) else {}
     metadata = request.metadata if isinstance(request.metadata, dict) else {}
     model_id = str(
-        payload.get("model_id")
+        resolved_model_id or payload.get("model_id")
         or payload.get("modelId")
         or metadata.get("model_id")
         or spec.default_model
@@ -3493,24 +3513,36 @@ def _optional_float(*values: Any) -> float | None:
     return None
 
 
-def _model_provider_for_runtime(model_provider: Any, *, runtime_options: CoreAgentRuntimeOptions) -> Any:
+def _model_provider_for_runtime(
+    model_provider: Any, *, runtime_options: CoreAgentRuntimeOptions,
+    work_root: str | Path | None = None,
+) -> Any:
     provider = model_provider
     with_runtime_options = getattr(provider, "with_runtime_options", None)
     if callable(with_runtime_options):
+        options = {
+            "model_id": runtime_options.model_id,
+            "reasoning_level": runtime_options.reasoning_level,
+            "thinking_enabled": runtime_options.thinking_enabled,
+            "thinking_budget": runtime_options.thinking_budget,
+        }
+        if work_root is not None:
+            options["work_root"] = str(work_root)
         try:
-            maybe_provider = with_runtime_options(
-                model_id=runtime_options.model_id,
-                reasoning_level=runtime_options.reasoning_level,
-                thinking_enabled=runtime_options.thinking_enabled,
-                thinking_budget=runtime_options.thinking_budget,
-            )
-        except TypeError:
-            # Third-party/test providers may still implement the old hook.
-            maybe_provider = with_runtime_options(
-                model_id=runtime_options.model_id,
-                thinking_enabled=runtime_options.thinking_enabled,
-                thinking_budget=runtime_options.thinking_budget,
-            )
+            params = inspect.signature(with_runtime_options).parameters
+        except (TypeError, ValueError):
+            params = None
+        if params is not None:
+            if not any(parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in params.values()):
+                options = {
+                    key: value for key, value in options.items()
+                    if key in params and params[key].kind != inspect.Parameter.POSITIONAL_ONLY
+                }
+        else:
+            # Non-introspectable external providers retain the pre-scope API.
+            options.pop("work_root", None)
+            options.pop("reasoning_level", None)
+        maybe_provider = with_runtime_options(**options)
         if maybe_provider is not None:
             provider = maybe_provider
     # user:“模式、权限、思考强度在下一步生效（即时生效）”+(浅层思考包装器常驻，
@@ -3534,6 +3566,8 @@ async def _persist_run_items(
     write_coordinator: Any | None = None,
     artifact_store: Any | None = None,
     work_root: Path | str | None = None,
+    on_committed: CommitReceipt | None = None,
+    consume_decision: bool = False,
 ) -> dict[str, Any] | None:
     if not run_items or db_session_factory is None or app_event_store is None or thread_snapshot_store is None:
         return None
@@ -3551,41 +3585,77 @@ async def _persist_run_items(
         write_coordinator=write_coordinator,
     )
 
-    # user:“规划并实现”+(复用 append_batch_atomic(return_state=True) 的返回快照，消除回合落盘后紧接着开新会话重读整条线程的冗余读盘)
-    try:
-        envelopes, snapshot = await persistence.append_batch_atomic(
-            run_item_events=run_items,
-            return_state=True,
-        )
-    except BaseException:
-        minimal = _terminal_status_run_items(run_items)
-        if not minimal:
+    async def append_with_receipt() -> tuple[list[Any], dict[str, Any] | None]:
+        try:
+            envelopes, snapshot = await persistence.append_batch_atomic(
+                run_item_events=run_items, return_state=True, only_new=consume_decision,
+            )
+        except Exception:
+            minimal = _terminal_status_run_items(run_items)
+            if not minimal or consume_decision:
+                raise
+            # A terminal must not be lost with heavyweight result content.
+            _logger.exception(
+                "[default:persist_run_items] batch append failed; retrying with %d terminal item(s)",
+                len(minimal),
+            )
+            envelopes, snapshot = await persistence.append_batch_atomic(
+                run_item_events=minimal, return_state=True,
+            )
+        if consume_decision and not envelopes:
+            raise ApprovalDecisionAlreadyCommitted("approval decision already exists")
+        if on_committed is not None:
+            on_committed(snapshot)
+        return envelopes, snapshot
+
+    if on_committed is None:
+        envelopes, snapshot = await append_with_receipt()
+    else:
+        # Finish the atomic commit independently of the cancelled caller,
+        # never run downstream tools in this task.
+        writing = asyncio.create_task(append_with_receipt())
+        try:
+            envelopes, snapshot = await asyncio.shield(writing)
+        except asyncio.CancelledError:
+            try:
+                await asyncio.shield(writing)
+            except Exception:
+                _logger.warning("[approval] commit did not finish during cancellation", exc_info=True)
             raise
-        # The full batch could not be written. The terminal status is the one
-        # record that must never be lost — without it the session keeps
-        # claiming to be running — so retry with only that, which is a couple
-        # of rows instead of a whole turn.
-        _logger.exception(
-            "[default:persist_run_items] batch append failed; retrying with %d terminal item(s)",
-            len(minimal),
-        )
-        envelopes, snapshot = await persistence.append_batch_atomic(
-            run_item_events=minimal,
-            return_state=True,
-        )
+
     if app_event_hub is not None:
         publish = getattr(app_event_hub, "publish", None)
         if callable(publish):
             for envelope in envelopes:
-                published = publish(envelope)
-                if inspect.isawaitable(published):
-                    await published
-    await _mirror_run_items_as_interactions(
-        run_items,
-        db_session_factory=db_session_factory,
-        write_coordinator=write_coordinator,
-    )
+                try:
+                    published = publish(envelope)
+                    if inspect.isawaitable(published):
+                        await published
+                except Exception:
+                    _logger.warning("[default:persist_run_items] committed event notification failed", exc_info=True)
+    try:
+        await _mirror_run_items_as_interactions(
+            _committed_interaction_items(envelopes),
+            db_session_factory=db_session_factory,
+            write_coordinator=write_coordinator,
+        )
+    except Exception:
+        _logger.warning("[default:persist_run_items] committed interaction mirror failed", exc_info=True)
     return snapshot
+
+
+def _committed_interaction_items(envelopes: list[AppEventEnvelope]) -> list[RunItemEvent]:
+    """The projection receives facts returned by the journal, never the attempted batch."""
+    items: list[RunItemEvent] = []
+    for envelope in envelopes:
+        payload = envelope.payload
+        if envelope.method != CORE_RUN_ITEM_METHOD or payload.get("kind") not in {"approval_request", "approval_response"}:
+            continue
+        items.append(RunItemEvent.from_dict({
+            **payload, "thread_id": envelope.thread_id, "event_id": envelope.event_id, "seq": envelope.seq,
+            "created_at_ms": payload.get("created_at_ms") or int(envelope.created_at.timestamp() * 1000),
+        }))
+    return items
 
 
 async def _mirror_run_items_as_interactions(
@@ -3699,7 +3769,7 @@ async def _mirror_run_items_as_interactions(
                     context=str(payload.get("context") or ""),
                     options=options,
                     expires_at_ms=(
-                        now_ms() + ASK_AUTO_CONTINUE_TIMEOUT_MINUTES * 60 * 1000
+                        (getattr(item, "created_at_ms", 0) or now_ms()) + ASK_AUTO_CONTINUE_TIMEOUT_MINUTES * 60 * 1000
                         if kind == "question"
                         else 0
                     ),
@@ -3728,7 +3798,7 @@ async def _mirror_run_items_as_interactions(
                         skipped=skipped,
                     ),
                 )
-    except BaseException:
+    except Exception:
         # The mirror is an index, not the record. A failure here must never
         # undo or block the event batch that was just committed.
         _logger.exception("[default:persist_run_items] interaction mirror failed")
@@ -3818,10 +3888,8 @@ async def _persist_core_event_live(
         )
         if not envelopes:
             return
-        new_ids = {env.event_id for env in envelopes}
-        new_run_items = [item for item in run_items if not item.event_id or item.event_id in new_ids]
         await _mirror_run_items_as_interactions(
-            new_run_items,
+            _committed_interaction_items(envelopes),
             db_session_factory=db_session_factory,
             write_coordinator=write_coordinator,
         )
@@ -4142,6 +4210,38 @@ async def _build_core_runtime_toolbox(
         from .plugin_working_directory import install_runtime_directory_source
         install_runtime_directory_source(toolbox, directory_context)
     return toolbox, registry
+
+
+async def _finish_runtime_resources(kernel: Any, registry: Any) -> None:
+    """Keep ownership through persisted cancellation and tool connection shutdown."""
+    if kernel is None and registry is None:
+        return
+
+    async def release() -> None:
+        try:
+            if kernel is not None:
+                await kernel.await_background_persistence()
+        finally:
+            await asyncio.wait_for(_close_mcp_registry(registry), timeout=12.0)
+
+    task = asyncio.create_task(release())
+    interrupted = None
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError as exc:
+            if task.cancelled():
+                raise
+            interrupted = exc
+        except Exception:
+            break
+    if interrupted is not None:
+        try:
+            task.result()
+        except Exception:
+            _logger.warning("Runtime resource cleanup failed after cancellation", exc_info=True)
+        raise interrupted
+    task.result()
 
 
 async def _close_mcp_registry(registry: Any) -> None:

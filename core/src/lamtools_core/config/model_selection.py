@@ -8,12 +8,8 @@ which model a call uses are
   model for a conversation turn, or the scene's most recent model for a
   non-conversation call).
 
-Scenes are kept separate on purpose: a background job's cheap model must never
-leak into the main conversation just because it was used most recently.  Every
-inheritance/fallback is explicit — either the same model continues, or the
-resolver reports exactly which model replaced which, or it fails with a clear
-message.  A silent cross-provider substitution is never acceptable, because the
-user cannot see it happen (that is the whole point of this module).
+Chat and study keep independent model histories. Background work may follow
+chat when its own model is unavailable.
 """
 
 from __future__ import annotations
@@ -40,6 +36,7 @@ SCENE_LABELS = {
 
 #: settings.jsonc namespace holding the per-scene recent-model list.
 SCENE_MEMORY_NAMESPACE = "lamtools.modelSceneMemory"
+BACKGROUND_MODEL_NAMESPACE = "lamtools.backgroundModelId"
 
 #: How many recently-used models each scene remembers (for same-scene fallback).
 MAX_SCENE_RECENT = 8
@@ -122,6 +119,26 @@ def scene_recent_models(scene: str) -> list[str]:
     return list(_read_memory().get(scene, []))
 
 
+def background_model_preference() -> str:
+    from .settings_store import get_setting
+
+    saved = get_setting(BACKGROUND_MODEL_NAMESPACE)
+    if isinstance(saved, str):
+        return saved.strip()
+    recent = scene_recent_models(SCENE_BACKGROUND)
+    return recent[0] if recent else ""
+
+
+def set_background_model_preference(model_id: str) -> None:
+    from .settings_store import set_setting
+
+    if model_id:
+        model = ModelStore().get_sync(model_id)
+        if model is None or model.id != model_id or model.output_type != "text" or not model_is_usable(model):
+            raise ModelResolutionError("请选择已启用且供应商配置有效的文本模型")
+    set_setting(BACKGROUND_MODEL_NAMESPACE, model_id)
+
+
 def remember_scene_model(scene: str, model_id: str) -> None:
     """Record ``model_id`` as the most recent model used by ``scene``."""
     normalized = str(model_id or "").strip()
@@ -167,29 +184,31 @@ def model_is_usable(model: ModelConfig | None, *, work_root: str | None = None) 
     # user:“继续，只在交互轮停下”+(显式SDK选择和子代理准入也复用禁用状态，不能只在自动场景候选中排除禁用模型)。
     if model is None or not getattr(model, "enabled", True):
         return False
-    provider = resolve_provider_for_model(model, work_root=work_root)
+    return _provider_has_valid_url(resolve_provider_for_model(model, work_root=work_root))
+
+
+def _provider_has_valid_url(provider: ProviderConfig | None) -> bool:
     if provider is None:
         return False
     base_url = (provider.base_url or "").strip().rstrip("/")
-    parsed = urlsplit(base_url)
+    try:
+        parsed = urlsplit(base_url)
+    except ValueError:
+        return False
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
-def _usable_model_ids(*, work_root: str | None) -> set[str]:
+def _usable_model_ids(*, work_root: str | None, text_only: bool = False) -> set[str]:
     store = ModelStore()
     provider_store = ProviderStore()
     usable: set[str] = set()
     for model in store.list_sync(work_root=work_root):
-        if not model.enabled:
+        if not model.enabled or (text_only and model.output_type != "text"):
             continue
         provider = resolve_provider_for_model(
             model, work_root=work_root, provider_store=provider_store
         )
-        if provider is None:
-            continue
-        base_url = (provider.base_url or "").strip().rstrip("/")
-        parsed = urlsplit(base_url)
-        if parsed.scheme in {"http", "https"} and parsed.netloc:
+        if _provider_has_valid_url(provider):
             usable.add(model.id)
     return usable
 
@@ -228,16 +247,20 @@ def resolve_scene_model(
     scene: str,
     *,
     work_root: str | None = None,
+    current_chat_model: str = "",
 ) -> SceneModelResolution:
-    """Resolve the model a scene should use, or raise with a clear reason.
-
-    Order: the scene's most recent remembered model, then the same scene's next
-    remembered model that is still usable (reported as a replacement).  There is
-    no cross-scene and no cross-provider fallback — if nothing in this scene is
-    usable, the caller must surface :class:`ModelResolutionError`.
-    """
+    """Resolve a usable model, allowing background jobs to fall back to chat."""
     if scene not in SCENES:
         raise ModelResolutionError(f"unknown model scene: {scene}")
+    if scene == SCENE_BACKGROUND:
+        #
+        # (优先使用后台选择，兼容旧配置。兜底按当前对话、最近可用的聊天模型排序。)
+        candidates = [background_model_preference(), current_chat_model, *scene_recent_models(SCENE_CHAT)]
+        usable = _usable_model_ids(work_root=work_root, text_only=True)
+        for model_id in candidates:
+            if model_id in usable:
+                return SceneModelResolution(model_id=model_id)
+        raise ModelResolutionError(f"{scene_label(scene)}没有可用的后台或聊天模型，{NO_MODEL_MESSAGE}")
     recent = scene_recent_models(scene)
     if not recent:
         raise ModelResolutionError(NO_MODEL_MESSAGE)

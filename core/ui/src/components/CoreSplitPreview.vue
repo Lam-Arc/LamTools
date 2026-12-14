@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(工作表切换复用标签键盘导航)。
 import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
-import { Copy, ExternalLink, FileQuestion, Highlighter, Maximize2, Minus, MonitorSmartphone, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Quote, RefreshCw, RotateCcw, Search, X } from 'lucide-vue-next'
+import { Copy, ExternalLink, Highlighter, Maximize2, Minus, MonitorSmartphone, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Quote, RefreshCw, RotateCcw, Search, X } from 'lucide-vue-next'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import { baseName, isTextPath, previewKindFor } from '@/split/preview'
 import type { SplitTab } from '@/workspace/types'
@@ -41,6 +43,8 @@ const props = defineProps<{
   pane?: string
   controller?: WorkspaceController
   transport?: LamToolsTransport
+  refreshSignal?: number
+  readNote?: (root: string, path: string) => Promise<Record<string, unknown>>
   /** 解析方式默认走真实链路；展厅与测试可以注入本地示例（与灯箱同一个口子）。 */
   resolver?: ((target: PreviewTarget, transport: PreviewResolveTransport) => Promise<PreviewDocument>) | null
 }>()
@@ -109,6 +113,7 @@ let pdfTask: { cancel: () => void; promise: Promise<unknown> } | null = null
 // 卸载要销毁加载任务，否则分屏释放 PDF 时会抛错)。
 let pdfLoadingTask: { destroy: () => Promise<void> } | null = null
 let mounted = false, generation = 0
+let pdfPaintGeneration = 0
 let docxResizeObserver: ResizeObserver | null = null
 
 /**
@@ -126,8 +131,10 @@ const needsBytes = computed(() => kind.value === 'pdf' || kind.value === 'docx' 
 
 function releaseVisual() {
   pdfZoom.value = 100; pdfPage.value = 1; pdfPages.value = 0
+  ++pdfPaintGeneration
   pdfTask?.cancel()
   pdfTask = null
+  pdfBusy.value = false
   void pdfLoadingTask?.destroy().catch(() => {})
   pdfLoadingTask = null
   pdf.value = null
@@ -157,11 +164,22 @@ async function open() {
   error.value = ''; notice.value = ''
   const path = props.tab.resource
   if (!path) { loading.value = false; return }
-  if (!props.transport) { error.value = '分屏预览需要在桌面应用中使用'; loading.value = false; return }
   loading.value = true
   annotating.value = false
   annotationCount.value = 0
   try {
+    // (Agent 旁的笔记正文也走库的读取入口，库外路径仍可正常显示)。
+    if (props.tab.notePath && props.readNote) {
+      const note = await props.readNote(props.root, props.tab.notePath)
+      if (run !== generation) return
+      if (typeof note.content !== 'string') throw new Error(String(note.error || '无法读取笔记'))
+      markdownText.value = note.content
+      loading.value = false
+      await nextTick()
+      if (run === generation) observeMarkdownOutline()
+      return
+    }
+    if (!props.transport) throw new Error('分屏预览需要在桌面应用中使用')
     // 唯一一次解析：这条判定同时决定「看得了/看不了」与「native 用什么地址」。
     const target = { kind: 'file' as const, path, ...(props.root ? { workRoot: props.root } : {}), ...(props.tab.projectId ? { projectId: props.tab.projectId } : {}) }
     const document_ = props.resolver
@@ -176,8 +194,9 @@ async function open() {
       loading.value = false
       return
     }
-    if (needsBytes.value) buffer = await readBytes(run)
+    const bytes = needsBytes.value ? await readBytes(run) : null
     if (run !== generation) return
+    buffer = bytes
     loading.value = false
     await nextTick()
     if (run !== generation) return
@@ -191,7 +210,7 @@ async function render(run: number) {
   if (kind.value === 'image' || kind.value === 'video' || kind.value === 'audio') return
   if (!buffer) return
   const bytes = buffer
-  if (kind.value === 'pdf') return renderPdf()
+  if (kind.value === 'pdf') return renderPdf(run, bytes)
   if (kind.value === 'docx') return renderDocx()
   if (kind.value === 'xlsx') return renderSheet()
   if (kind.value === 'pptx') return renderSlides()
@@ -219,31 +238,39 @@ function arrayBuffer(): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
 }
 
-async function renderPdf() {
+async function renderPdf(run: number, bytes: Uint8Array) {
   const pdfjs = await import('pdfjs-dist')
+  if (run !== generation) return
   const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+  if (run !== generation) return
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default
-  const started = pdfjs.getDocument({ data: buffer!.slice(), ...PDFJS_ASSET_OPTIONS })
+  const started = pdfjs.getDocument({ data: bytes.slice(), ...PDFJS_ASSET_OPTIONS })
   pdfLoadingTask = started as unknown as { destroy: () => Promise<void> }
   const document = await started.promise
-  pdf.value = document as any
+  if (run !== generation) return
+  pdf.value = document
   pdfPages.value = document.numPages
   pdfPage.value = 1
   await nextTick()
+  if (run !== generation) return
   await paintPdf()
-  buildPdfOutline()
+  if (run === generation) buildPdfOutline(run)
 }
 
 async function paintPdf() {
   const document = pdf.value, element = canvas.value
   if (!document || !element) return
+  const run = generation
+  const paintRun = ++pdfPaintGeneration
+  const ownsPaint = () => run === generation && paintRun === pdfPaintGeneration
+    && pdf.value === document && canvas.value === element
   // 连续翻页或缩放时先取消上一帧，避免同一块画布同时渲染两次。
   pdfTask?.cancel()
   pdfTask = null
   pdfBusy.value = true
-  let task: { cancel: () => void; promise: Promise<unknown> } | null = null
   try {
     const page = await document.getPage(pdfPage.value)
+    if (!ownsPaint()) return
     const hostWidth = element.parentElement?.clientWidth || 800
     const base = page.getViewport({ scale: 1 })
     const fit = Math.max(0.1, (hostWidth - 32) / base.width)
@@ -254,14 +281,15 @@ async function paintPdf() {
     element.style.width = `${Math.floor(viewport.width)}px`
     element.style.height = `${Math.floor(viewport.height)}px`
     const renderTask = page.render({ canvas: element, viewport, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] })
-    task = renderTask
     pdfTask = renderTask
     await renderTask.promise
   } catch (cause) {
-    if ((cause as { name?: string })?.name !== 'RenderingCancelledException') error.value = cause instanceof Error ? cause.message : 'PDF 页面渲染失败'
+    if (ownsPaint() && (cause as { name?: string })?.name !== 'RenderingCancelledException') error.value = cause instanceof Error ? cause.message : 'PDF 页面渲染失败'
   } finally {
-    if (pdfTask === task) pdfTask = null
-    pdfBusy.value = false
+    if (ownsPaint()) {
+      pdfTask = null
+      pdfBusy.value = false
+    }
   }
 }
 
@@ -540,12 +568,16 @@ function buildSlidesOutline() {
   }))
 }
 
-function buildPdfOutline() {
+function buildPdfOutline(run: number) {
   const total = pdfPages.value
   if (!total) { setOutline([], []); return }
   setOutline(
     Array.from({ length: total }, (_, index) => ({ key: `page-${index + 1}`, label: `第 ${index + 1} 页`, level: 1 })),
-    Array.from({ length: total }, (_, index) => () => { pdfPage.value = index + 1; void paintPdf() }),
+    Array.from({ length: total }, (_, index) => () => {
+      if (run !== generation) return
+      pdfPage.value = index + 1
+      void paintPdf()
+    }),
   )
 }
 
@@ -678,6 +710,9 @@ const blockReason = computed(() => resolved.value?.mode === 'unsupported' ? reso
 
 onMounted(() => { mounted = true; void open() })
 watch(() => [props.tab.resource, props.root], () => { if (mounted) void open() })
+watch(() => props.refreshSignal, (signal, previous) => {
+  if (mounted && signal !== undefined && previous !== undefined) void open()
+})
 onBeforeUnmount(() => { generation++; docxResizeObserver?.disconnect(); docxResizeObserver = null; releaseVisual() })
 </script>
 <template>
@@ -715,17 +750,17 @@ onBeforeUnmount(() => { generation++; docxResizeObserver?.disconnect(); docxResi
         <button v-for="(item, index) in outline" :key="item.key" type="button" class="split-preview-outline-item" :style="{ paddingLeft: `${8 + (item.level - 1) * 10}px` }" @click="jumpToOutline(index)">{{ item.label }}</button>
       </aside>
       <div ref="mainEl" class="split-preview-main" @mouseup="onSelectionEnd">
-    <p v-if="error" class="split-content-error" role="alert">{{ error }}<button v-if="!loading" class="split-text-button" @click="open">重试</button></p>
-    <p v-else-if="notice" class="split-content-notice">{{ notice }}</p>
-    <p v-if="loading" class="split-content-notice" role="status">正在打开文件…</p>
-    <div v-else-if="!tab.resource" class="split-empty"><FileQuestion :size="22" /><span>从文件树选择文件后在这里预览</span></div>
+    <p v-if="error" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ error }}<button v-if="!loading" class="split-text-button" @click="open">重试</button></p>
+    <p v-else-if="notice" class="split-content-notice"><SundayStatus kind="notice">{{ notice }}</SundayStatus></p>
+    <p v-if="loading" class="split-content-notice" role="status"><SundayStatus kind="loading">正在打开文件…</SundayStatus></p>
+    <div v-else-if="!tab.resource" class="split-empty"><SundayStatusMark kind="empty" :size="40" /><span>从文件树选择文件后在这里预览</span></div>
     <div v-else-if="blockReason" class="split-empty">
-      <FileQuestion :size="22" />
+      <SundayStatusMark kind="error" :size="40" />
       <span>{{ blockReason }}</span>
       <button class="split-text-button" type="button" @click="openWithDefaultApp">使用默认应用打开</button>
     </div>
     <div v-else-if="kind === 'markdown'" ref="markdownHost" class="split-preview-body split-preview-body--markdown">
-      <MarkdownRenderer class="split-preview-markdown" :content="markdownText" />
+      <MarkdownRenderer class="split-preview-markdown" :class="{ 'split-preview-markdown--note': tab.notePath }" :content="markdownText" />
     </div>
     <div v-else-if="kind === 'text'" class="split-preview-body split-preview-body--text">
       <pre class="split-preview-text">{{ textPreviewText }}</pre>
@@ -769,7 +804,7 @@ onBeforeUnmount(() => { generation++; docxResizeObserver?.disconnect(); docxResi
           </tbody>
         </table>
       </div>
-      <p v-if="!sheets.length" class="split-content-notice">这个表格没有可显示的工作表</p>
+      <p v-if="!sheets.length" class="split-content-notice"><SundayStatus kind="empty">这个表格没有可显示的工作表</SundayStatus></p>
     </div>
     <div v-else-if="kind === 'pptx'" ref="slidesHost" class="split-preview-body split-preview-body--document" data-split-slides>
       <article
@@ -815,10 +850,10 @@ onBeforeUnmount(() => { generation++; docxResizeObserver?.disconnect(); docxResi
           </div>
         </div>
       </article>
-      <p v-if="!slides.length" class="split-content-notice">这份演示文稿没有可显示的幻灯片</p>
+      <p v-if="!slides.length" class="split-content-notice"><SundayStatus kind="empty">这份演示文稿没有可显示的幻灯片</SundayStatus></p>
     </div>
     <div v-else-if="!error && !loading" class="split-empty">
-      <FileQuestion :size="22" />
+      <SundayStatusMark kind="error" :size="40" />
       <span>这个文件暂时无法预览</span>
       <button class="split-text-button" type="button" @click="openWithDefaultApp">使用默认应用打开</button>
     </div>

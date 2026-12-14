@@ -1,7 +1,7 @@
 <template>
   <section class="settings-panel">
     <header class="settings-title">
-      <h1>{{ t("技能") }}</h1>
+      <h1 data-section-heading>{{ t("技能") }}</h1>
       <p>{{ t("管理已发现的 Skills，禁用后不会出现在斜杠命令中；新建技能写入用户级技能目录，Agent 按需 load_skill 调取。") }}</p>
     </header>
 

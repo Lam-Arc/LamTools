@@ -255,7 +255,7 @@ async def _ensure_paused_status(
     existed to park.
     """
     from .events import _append_run_item
-    from .recovery import _turn_is_terminal
+    from .recovery import _turn_execution_id, _turn_is_terminal
     from .terminal_state import _build_interrupted_tool_event, _collect_non_terminal_turn_item_ids, _paused_turn_id
     async with context.session_factory() as session:
         snapshot = await context.persistence.load(session, thread_id)
@@ -305,6 +305,7 @@ async def _ensure_paused_status(
                         thread_id=thread_id,
                         turn_id=turn_id,
                         item_id=item_id,
+                        execution_id=target.runtime_run_id or _turn_execution_id(current, turn_id),
                         reason="user_pause",
                         message=message,
                     ),

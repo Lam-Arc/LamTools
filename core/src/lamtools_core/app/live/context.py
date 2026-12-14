@@ -19,6 +19,7 @@ from ..persistence_host import AppPersistenceHost, RevisionConflictError
 from ..session_actor import SessionActorBusyError, SessionActorRegistry
 from ..snapshot_store import SqlAlchemyThreadSnapshotStore
 from ..turn_acceptance import TURN_ACCEPTED_METHODS
+from .terminal_repair_ledger import TerminalRepairLedger
 
 
 class SessionBusyError(RuntimeError):
@@ -76,7 +77,8 @@ class CoreLiveOperationHost:
     # Agent task, which continues through RuntimeTaskRegistry.
     session_actors: SessionActorRegistry = field(default_factory=SessionActorRegistry)
     # user:“失败回合结束后会话仍被判为‘有活跃回合’”+(保留终态写入失败的修复意图，下次发消息先收尾)。
-    pending_terminal_failures: dict[tuple[str, str], str] = field(default_factory=dict, repr=False)
+    pending_terminal_failures: dict[tuple[str, str, str], str] = field(default_factory=dict, repr=False)
+    terminal_repair_ledger: TerminalRepairLedger | None = field(default=None, repr=False)
     _handlers: dict[str, OperationHandler] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,28 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+@dataclass
+class _LiveCall:
+    task: asyncio.Task[Any]
+    record: DirectCallRecord
+
+
+def _cancelled_record(record: DirectCallRecord) -> DirectCallRecord:
+    # (已出结果保留；只有落盘成功才终止余项，文件占用时还能重试。)
+    return replace(
+        record,
+        status="cancelled",
+        finished_at=_now(),
+        results=[replace(item, status="cancelled") if item.status == "pending" else item for item in record.results],
+    )
+
+
+def _apply_cancelled(record: DirectCallRecord, cancelled: DirectCallRecord) -> None:
+    record.status = cancelled.status
+    record.finished_at = cancelled.finished_at
+    record.results = cancelled.results
+
+
 class DirectCallService:
     def __init__(
         self,
@@ -42,9 +65,7 @@ class DirectCallService:
         self.work_root = str(work_root) if work_root else None
         self.store = store or DirectCallStore(self.data_dir / "direct_calls")
         self.executor = executor or DirectExecutor()
-        self._tasks: dict[str, asyncio.Task[Any]] = {}
-        # 上次进程留下的 queued/running 记录标成中断，界面不会永远转圈。
-        self.store.recover()
+        self._tasks: dict[str, _LiveCall] = {}
 
     # -- catalog ---------------------------------------------------------
 
@@ -120,10 +141,22 @@ class DirectCallService:
             created_at=_now(),
             project_id=str(payload.get("project_id") or ""),
         )
-        self.store.save(record)
-        task = asyncio.create_task(self._run(record, model, root))
-        self._tasks[record.id] = task
-        task.add_done_callback(lambda _task, call_id=record.id: self._tasks.pop(call_id, None))
+        lease = self.store.claim(record.id, new=True)
+        if lease is None:
+            raise ValueError("暂时无法占用直调记录，请重试")
+        try:
+            self.store.save(record)
+            task = asyncio.create_task(self._run(record, model, root))
+        except BaseException:
+            lease.release()
+            raise
+        self._tasks[record.id] = _LiveCall(task, record)
+
+        def finished(_task: asyncio.Task[Any]) -> None:
+            self._tasks.pop(record.id, None)
+            lease.release()
+
+        task.add_done_callback(finished)
         return record
 
     async def _run(self, record: DirectCallRecord, model: ModelConfig, work_root: str | None = None) -> None:
@@ -140,16 +173,14 @@ class DirectCallService:
             return
 
         out_dir = self._output_dir(record.id, work_root=Path(work_root) if work_root else None)
-        cancelled = False
         for item in record.results:
-            if record.status == "cancelled":
-                item.status = "cancelled"
-                continue
             started = time.monotonic()
             stream_state = {"last_save": 0.0}
 
             async def on_delta(chunk: str, *, target_item: DirectCallResult = item) -> None:
                 # user:“该做的你都做一下 把它给打磨成熟”+(边生成边落盘，界面轮询就能看到字在长。)
+                if record.finished or target_item.status != "pending":
+                    return
                 target_item.text += chunk
                 now = time.monotonic()
                 if now - stream_state["last_save"] >= 0.35:
@@ -167,6 +198,8 @@ class DirectCallService:
                     on_delta=on_delta,
                     session_id=f"direct:{record.id}",
                 )
+                if record.finished:
+                    return
                 item.status = str(outcome.get("status") or "ok")
                 item.text = str(outcome.get("text") or "")
                 item.files = list(outcome.get("files") or [])
@@ -181,19 +214,20 @@ class DirectCallService:
                 item.usage = dict(outcome.get("usage") or {})
                 item.cost = _estimate_cost(model, item.usage)
             except asyncio.CancelledError:
-                item.status = "cancelled"
-                cancelled = True
+                if not record.finished:
+                    cancelled = _cancelled_record(record)
+                    self.store.save(cancelled)
+                    _apply_cancelled(record, cancelled)
+                return
             except Exception as exc:
+                if record.finished:
+                    return
                 item.status = "error"
                 item.error = str(exc)
             item.duration_ms = int((time.monotonic() - started) * 1000)
             self.store.save(record)
-            if cancelled:
-                break
 
-        if cancelled:
-            record.status = "cancelled"
-        elif record.results and all(item.status != "ok" for item in record.results):
+        if record.results and all(item.status != "ok" for item in record.results):
             # user:“该做的你都做一下 把它给打磨成熟”+(全失败不能显示成完成，否则用户以为结果可用。)
             record.status = "failed"
         else:
@@ -303,29 +337,55 @@ class DirectCallService:
         return {"model_record_id": record_id, "created": True}
 
     def cancel(self, call_id: str) -> bool:
-        record = self.store.get(call_id)
-        if record is None or record.finished:
+        live = self._tasks.get(call_id)
+        if live is not None:
+            if live.record.finished:
+                return False
+            cancelled = _cancelled_record(live.record)
+            self.store.save(cancelled)
+            _apply_cancelled(live.record, cancelled)
+            live.task.cancel()
+            return True
+
+        lease = self.store.claim(call_id)
+        if lease is None:
             return False
-        record.status = "cancelled"
-        record.finished_at = _now()
-        self.store.save(record)
-        task = self._tasks.get(call_id)
-        if task is not None:
-            task.cancel()
-        return True
+        try:
+            record = self.store.get(call_id)
+            if record is None or record.finished:
+                return False
+            self.store.save(_cancelled_record(record))
+            return True
+        finally:
+            lease.release()
 
     def delete(self, call_id: str) -> bool:
-        task = self._tasks.get(call_id)
-        if task is not None:
-            task.cancel()
-        return self.store.delete(call_id)
+        live = self._tasks.get(call_id)
+        if live is not None:
+            if not self.store.delete(call_id):
+                return False
+            if not live.record.finished:
+                _apply_cancelled(live.record, _cancelled_record(live.record))
+                live.task.cancel()
+            return True
+
+        record = self.store.get(call_id)
+        if record is None:
+            return False
+        lease = self.store.claim(call_id, new=record.finished)
+        if lease is None:
+            return False
+        try:
+            return self.store.delete(call_id)
+        finally:
+            lease.release()
 
     async def wait(self, call_id: str) -> DirectCallRecord | None:
         """等一次调用结束；测试与 CLI 用，界面走轮询。"""
-        task = self._tasks.get(call_id)
-        if task is not None:
+        live = self._tasks.get(call_id)
+        if live is not None:
             try:
-                await asyncio.shield(task)
+                await asyncio.shield(live.task)
             except asyncio.CancelledError:
                 pass
         return self.store.get(call_id)

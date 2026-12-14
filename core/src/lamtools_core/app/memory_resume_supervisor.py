@@ -22,11 +22,12 @@ a dead one from the outside.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from lamtools_core.runtime.memory_diagnostics import BackendMemoryDiagnostics
 
 from lamtools_core.config.automation import (
@@ -130,6 +131,7 @@ class MemoryResumeSupervisor:
         self._task: asyncio.Task[Any] | None = None
         self._wake = asyncio.Event()
         self._stopping = False
+        self._unsubscribe_member_events: Callable[[], None] | None = None
         # Debounce handle for coalescing member completions into one wake turn.
         self._coalesce_handle: asyncio.TimerHandle | None = None
         # user:“而且刚才为什么内存占用这么多，差不多 14g？”+(复用现有轮询留存进程内存证据，不增加后台线程)。
@@ -145,15 +147,17 @@ class MemoryResumeSupervisor:
         # any session that had *ever* been interrupted by memory, which armed
         # again on every start and would have continued the same session
         # forever.
-        await self._safe_tick()
         self._stopping = False
+        await self._safe_tick()
+        if self._stopping or self._task is not None:
+            return
         self._task = asyncio.create_task(self._run(), name="memory-resume-supervisor")
         from lamtools_core.sub_agent_supervisor import set_member_event_notifier
 
         # A member completion wakes the loop at once instead of waiting for the
         # next tick; the notify is debounced so completions that land close
         # together become ONE turn.
-        set_member_event_notifier(self.notify_member_event)
+        self._unsubscribe_member_events = set_member_event_notifier(self.notify_member_event)
 
     def notify_member_event(self) -> None:
         """Debounced wake hint from a member completion (event-driven)."""
@@ -201,9 +205,9 @@ class MemoryResumeSupervisor:
                 pass
             except BaseException:
                 _logger.exception("[memory-resume] stop failed")
-        from lamtools_core.sub_agent_supervisor import set_member_event_notifier
-
-        set_member_event_notifier(None)
+        unsubscribe, self._unsubscribe_member_events = self._unsubscribe_member_events, None
+        if unsubscribe is not None:
+            unsubscribe()
         if self._coalesce_handle is not None:
             self._coalesce_handle.cancel()
             self._coalesce_handle = None
@@ -244,9 +248,15 @@ class MemoryResumeSupervisor:
                 _logger.exception("[member-reconcile] pass failed")
         try:
             await reconcile_terminal_turns(context=self._context)
-        except BaseException:
+        except asyncio.CancelledError:
+            raise
+        except Exception:
             _logger.exception("[memory-resume] reconcile failed")
+        if self._stopping:
+            return 0
         resumed = await self._resume_ready_threads()
+        if self._stopping:
+            return resumed
         try:
             resumed += await self._wake_member_threads()
         except asyncio.CancelledError:
@@ -424,9 +434,9 @@ class MemoryResumeSupervisor:
         try:
             async with session_factory() as db:
                 active = await lister(db)
-        except BaseException:
+        except Exception:
             _logger.exception("[member-wake] active-turn read failed thread_id=%s", thread_id)
-            return False
+            return True
         return thread_id in set(active)
 
     async def _has_queued_user_item(self, thread_id: str) -> bool:
@@ -437,9 +447,9 @@ class MemoryResumeSupervisor:
         try:
             async with session_factory() as db:
                 snapshot = await persistence.load_metadata(db, thread_id)
-        except BaseException:
+        except Exception:
             _logger.exception("[member-wake] queue read failed thread_id=%s", thread_id)
-            return False
+            return True
         queue = snapshot.get("queue") if isinstance(snapshot, dict) else None
         if not isinstance(queue, list):
             return False
@@ -460,7 +470,7 @@ class MemoryResumeSupervisor:
             return 0
         try:
             thread_ids = await finder(MEMORY_RESUME_METADATA_KEY)
-        except BaseException:
+        except Exception:
             _logger.exception("[memory-resume] could not list armed threads")
             return 0
         if not thread_ids:
@@ -484,7 +494,8 @@ class MemoryResumeSupervisor:
         if state is None:
             return False
         pending = pending_memory_resume(state)
-        if not pending:
+        interrupted = str(pending.get("turn_id") or "") if pending else ""
+        if not interrupted or interrupted != str(state.run_id or "") or not pending:
             return False
         if memory_resume_budget_exhausted(state):
             # The interruption text already told the user this was the last
@@ -493,7 +504,7 @@ class MemoryResumeSupervisor:
             await _save_runtime_state_with_retry(
                 store,
                 thread_id,
-                mutate=lambda current: _give_up(current, str(pending.get("turn_id") or "")),
+                mutate=lambda current: _give_up(current, pending),
             )
             _logger.warning(
                 "[memory-resume] giving up after %d interruption(s) thread_id=%s",
@@ -511,48 +522,38 @@ class MemoryResumeSupervisor:
             # invisible there, and writing the marker under it would break it.
             return False
 
-        # Disarm before starting: a start that is refused (the thread is busy
-        # after all) must not leave a marker that resumes a turn later on. The
-        # interruption is only marked as handled once a continuation really
-        # started, so a refusal can re-arm it for the next tick.
-        await _save_runtime_state_with_retry(
-            store, thread_id, mutate=clear_pending_memory_resume
-        )
+        # Do not touch the taken-over runtime row. Only the kernel that
+        # actually starts a new turn consumes the interruption marker.
+        if await self._has_queued_user_item(thread_id):
+            return False
+        observed = await store.get(thread_id)
+        if (
+            observed is None or str(observed.run_id or "") != interrupted
+            or pending_memory_resume(observed) != pending
+            or (registry is not None and registry.is_running(thread_id))
+        ):
+            return False
         prompt = memory_resume_continuation_prompt(
             original_message=str(pending.get("original_message") or ""),
-            resumes_spent=memory_resume_resumes_spent(state),
+            resumes_spent=memory_resume_resumes_spent(observed),
         )
+        token = hashlib.sha256(f"{interrupted}\0{pending.get('attempts', 0)}".encode()).hexdigest()[:24]
         refused = await self._start_continuation(
-            thread_id=thread_id, prompt=prompt, kind="memory-resume", origin="memory_resume"
+            thread_id=thread_id, prompt=prompt, kind="memory-resume", origin="memory_resume",
+            client_message_id=f"{thread_id}:memory-resume:{token}",
         )
         if refused:
-            # Re-arm so the next tick tries again (memory is fine, so the usual
-            # cause is the thread still being busy).
-            await _save_runtime_state_with_retry(
-                store,
-                thread_id,
-                mutate=lambda current: _rearm(current, pending),
-            )
             _logger.warning(
                 "[memory-resume] could not continue thread_id=%s: %s", thread_id, refused,
             )
             return False
-        await _save_runtime_state_with_retry(
-            store,
-            thread_id,
-            mutate=lambda current: mark_memory_resume_handled(
-                current, str(pending.get("turn_id") or "")
-            ),
-        )
-        _logger.warning(
-            "[memory-resume] continuing thread_id=%s after memory recovered (available %s GB)",
-            thread_id, available_memory_gb(),
-        )
+        _logger.info("[memory-resume] start request accepted thread_id=%s", thread_id)
         return True
 
 
     async def _start_continuation(
-        self, *, thread_id: str, prompt: str, kind: str = "memory-resume", origin: str | None = None
+        self, *, thread_id: str, prompt: str, kind: str = "memory-resume", origin: str | None = None,
+        client_message_id: str = "",
     ) -> str:
         """Start the continuation turn; returns a refusal reason ("" on success)."""
         outcome = await handle_turn_start_operation(
@@ -560,7 +561,7 @@ class MemoryResumeSupervisor:
             params={
                 "thread_id": thread_id,
                 "input": [{"type": "text", "text": prompt}],
-                "client_message_id": f"{thread_id}:{kind}:{uuid.uuid4().hex[:12]}",
+                "client_message_id": client_message_id or f"{thread_id}:{kind}:{uuid.uuid4().hex[:12]}",
                 # user:“修”+(后台续跑/成员唤醒不消费返回的 snapshot，显式关闭整库重装避免长会话卡顿)。
                 "include_snapshot": False,
                 **({"origin": origin} if origin else {}),
@@ -572,6 +573,9 @@ class MemoryResumeSupervisor:
             failure = response.get("error")
             detail = failure.get("message") if isinstance(failure, dict) else failure
             return str(detail or "start refused")
+        result = response.get("result") if isinstance(response, dict) else None
+        if client_message_id and not (isinstance(result, dict) and result.get("events")):
+            return "missing durable turn receipt"
         return ""
 
 
@@ -598,18 +602,14 @@ async def _run_threads_concurrently(
     return sum(counts)
 
 
-def _rearm(state: Any, pending: dict[str, Any]) -> None:
-    """Put the armed resume back after a start that was refused."""
-    metadata = getattr(state, "metadata", None)
-    if isinstance(metadata, dict) and not isinstance(metadata.get(MEMORY_RESUME_METADATA_KEY), dict):
-        metadata[MEMORY_RESUME_METADATA_KEY] = dict(pending)
-
-
-def _give_up(state: Any, turn_id: str) -> None:
-    """Disarm for good: the budget is spent, so this interruption is history."""
+def _give_up(state: Any, pending: dict[str, Any]) -> bool:
+    """Disarm only the exact obsolete failure whose budget is exhausted."""
+    interrupted = str(pending.get("turn_id") or "")
+    if str(getattr(state, "run_id", "") or "") != interrupted or pending_memory_resume(state) != pending:
+        return False
     clear_pending_memory_resume(state)
-    mark_memory_resume_handled(state, turn_id)
-
+    mark_memory_resume_handled(state, interrupted)
+    return True
 
 __all__ = [
     "DEFAULT_POLL_SECONDS",

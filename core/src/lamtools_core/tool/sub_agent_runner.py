@@ -17,7 +17,7 @@ from lamtools_core.agent import (
     SubAgentRunResult,
 )
 from lamtools_core.app.base_agent import CoreBaseAgentConfig, CoreBaseAgentKit
-from lamtools_core.attachment.service import AttachmentRecord, build_capability_aware_attachment_input
+from lamtools_core.attachment.service import build_attachment_user_content
 from lamtools_core.event import CoreEvent, EventSink
 from lamtools_core.kernel import CoreLoopKernel, LoopPolicy
 from lamtools_core.llm import ChatMessage, normalize_reasoning_level, reasoning_level_from_legacy
@@ -758,42 +758,20 @@ class KernelSubAgentRunner:
     async def _fetch_attachment_content(
         self, task: str, attachment_ids: list[str], model_id: str = ""
     ) -> str | list[dict[str, Any]]:
-        """Build the sub-agent user message, optionally with attachment content blocks.
-
-        Uses capability-aware splitting: attachments the sub-agent's model can
-        process (e.g. images for a multimodal model) become content blocks;
-        unsupported ones are deferred as IDs (rare for sub-agents, but handled).
-        """
-        if not attachment_ids or self.attachment_service is None:
+        """Use the parent session's records but the delegated model's own modality."""
+        if not attachment_ids:
             return task
-        records: list[AttachmentRecord] = []
-        for att_id in attachment_ids:
-            att_id = str(att_id or "").strip()
-            if not att_id:
-                continue
-            try:
-                record = await self.attachment_service.get(att_id)
-            except Exception:
-                record = None
-            if record is not None:
-                records.append(record)
-        if not records:
-            return task
-        # Resolve the sub-agent model's capability from its jsonc definition
-        # (jsonc is the single source of truth; model_id alone is insufficient).
+        # (子代理复用同一路由，不复制文件或另设上传接口。)
         from lamtools_core.config.model_store import resolve_model_capability
 
         capability = resolve_model_capability(model_id or self.model_id, work_root=str(self.work_root))
-        index_text, content_blocks, _deferred = await asyncio.to_thread(
-            build_capability_aware_attachment_input,
-            records,
-            [r.id for r in records],
-            capability,
+        content = await build_attachment_user_content(
+            task, attachment_ids, session_id=self.session_prefix,
+            attachment_service=self.attachment_service, capability=capability,
         )
-        if not content_blocks:
-            return task + (index_text or "")
-        # Text block first (the task + attachment index), then content blocks.
-        return [{"type": "text", "text": task + (index_text or "")}, *content_blocks]
+        if not content:
+            return task
+        return content[0]["text"] if len(content) == 1 else content
 
     async def run(
         self,
