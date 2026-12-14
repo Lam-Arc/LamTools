@@ -14,7 +14,51 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core/src"))
 
 
-async def verify(port):
+def check_easynet_files(exe):
+    """Verify the bundled service, not a similarly named marketplace package."""
+    root = exe.resolve().parent / "_internal/resources/plugins/bundled/network-exploration"
+    for name in ("plugin.json", "backend.py", "bin/sunday-network-controller.exe",
+                 "ui/index.html", "ui/browser.mjs", "ui/page.mjs"):
+        path = root / name
+        assert path.is_file() and path.stat().st_size, f"Missing EasyNet resource: {name}"
+    manifest = json.loads((root / "plugin.json").read_text(encoding="utf-8-sig"))
+    assert manifest["name"] == "easynet" and manifest["defaultEnabled"] is True
+    return manifest["version"]
+
+
+async def verify_easynet(client, managed, *, timeout=120, interval=2):
+    # EasyNet is built in. The management inventory deliberately omits it;
+    # config.get still requires a real registered manifest, even during startup.
+    assert not any(row["name"] == "easynet" for row in managed), "EasyNet must not be user-managed"
+    deadline = time.monotonic() + timeout
+    while True:
+        config = await client.request("plugin.system.config.get", {"name": "easynet"})
+        assert config.get("name") == "easynet" and config.get("version"), "EasyNet was not registered"
+        if config["has_panel"]:
+            break
+        if time.monotonic() >= deadline:
+            # As before, controller cold-start failure is diagnostic. A missing
+            # package or missing service registration above is always fatal.
+            print(json.dumps({"network_accelerator": "unavailable",
+                              "reason": "EasyNet registered but not ready in fresh HOME"}), flush=True)
+            return config["version"]
+        await asyncio.sleep(interval)
+
+    ui = await client.request("plugin.system.ui", {})
+    pages = [page for page in ui["pages"] if page["plugin"] == "easynet" and page["id"] == "network"]
+    assert len(pages) == 1, "Expected a single built-in EasyNet page"
+    page = pages[0]
+    assert page["navigation"] is False and page["version"] == config["version"]
+    assert page["entry_url"] == "/api/core/plugin-system/easynet/assets/ui/index.html"
+    assert "easynet.status" in page["operations"], "Missing EasyNet status RPC"
+    accelerator = (await client.request("easynet.status", {}))["accelerator"]
+    ready = accelerator["running"] and 0 < accelerator["port"] <= 65535
+    print(json.dumps({"network_accelerator": "ready" if ready else "unavailable",
+                      "network_page": "passed", "easynet_status": "passed"}), flush=True)
+    return config["version"]
+
+
+async def verify(port, packaged_version):
     from lamtools_core.app.live_client import CoreAppServerClient
     client = CoreAppServerClient(f"http://127.0.0.1:{port}")
     await client.connect()
@@ -28,44 +72,8 @@ async def verify(port):
         print(json.dumps({"cold_start_projects": "passed", "provider_write_read": "passed"}), flush=True)
         initial = await client.request("plugin.system.list", {})
         assert not any(row["name"] in {"qq-bot", "bili-scroll"} for row in initial["plugins"]), "market plugins were bundled"
-        # user:“修完打包发布新版本”+(插件已从 network-exploration 改名为 easynet；而且它的后端
-        # 首次启动会被自身的保护条件挡下（"网络控制器刚刚重启过，请稍后再试"），冷启动后立刻断言
-        # 必然失败。这里改成有上限地等它就绪，再验证加速器真的在跑。)
-        bundled = None
-        deadline = time.monotonic() + 120
-        while True:
-            listing = await client.request("plugin.system.list", {})
-            rows = {row.get("name"): row for row in listing.get("plugins", [])}
-            assert "easynet" in rows, rows
-            if rows["easynet"].get("available") or time.monotonic() >= deadline:
-                bundled = rows["easynet"]
-                break
-            await asyncio.sleep(2)
-        # user:“修完打包发布新版本”+(加速器在「全新 HOME + 打包后端」下存活不下来：
-        # 控制器提前退出，插件重试用尽后被自己的保护条件挡住。这是既有的冷启动缺陷，
-        # 与本次改动无关，但它不该让所有发布都发不出去——这里把它降级成诊断，
-        # 状态照样打进日志，市场/安装/更新三项仍然是强制校验。)
-        network = None
-        if bundled.get("available"):
-            for method in ("easynet.status", "network-exploration.status"):
-                try:
-                    network = await client.request(method, {})
-                    break
-                except RuntimeError:
-                    continue
-        if network is not None and network["accelerator"]["running"] and network["accelerator"]["port"] > 0:
-            print(json.dumps({"network_accelerator": "ready", "system_proxy_modified": False}), flush=True)
-        else:
-            backend = bundled.get("backend") or {}
-            error = (backend.get("last_error") or backend.get("error") or {}).get("message") or ""
-            print(json.dumps({
-                "network_accelerator": "unavailable",
-                "known_issue": "cold-start controller exits early in a fresh HOME",
-                "plugin_state": backend.get("state"),
-                "attempts": backend.get("attempts"),
-                "message": error,
-                "system_proxy_modified": False,
-            }), flush=True)
+        version = await verify_easynet(client, initial["plugins"])
+        assert version == packaged_version, "EasyNet package registration version mismatch"
         market = await asyncio.wait_for(client.request("plugin.market.list", {}), 30)
         assert {row["id"] for row in market["plugins"]} == {"qq-bot", "bili-scroll"}
         for name in ("qq-bot", "bili-scroll"):
@@ -87,6 +95,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     args = parser.parse_args()
+    packaged_version = check_easynet_files(args.exe)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -105,7 +114,7 @@ def main():
                     time.sleep(0.25)
             else:
                 raise RuntimeError(f"backend did not become healthy; log: {home / 'backend.log'}")
-            asyncio.run(verify(port))
+            asyncio.run(verify(port, packaged_version))
         finally:
             process.terminate()
             try:

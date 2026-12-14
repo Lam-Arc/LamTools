@@ -1,6 +1,6 @@
-Sunday for Windows 0.3.52 — notices for bundled data and network components
+Sunday for Windows 0.3.53 — notices for bundled data and network components
 The repository license is GNU GPL v3; individual components retain their own terms. This notice covers the changed inputs below. It supplements the individual notices supplied with the other components.
-Matching source and build inputs: https://github.com/Lam-Arc/LamTools/tree/v0.3.52
+Matching source and build inputs: https://github.com/Lam-Arc/LamTools/tree/v0.3.53
 The licenses of independent packages remain with their respective authors.
 
 ----------------------------------------------------------------------------
@@ -917,7 +917,7 @@ Public License instead of this License.  But first, please read
 
 ----------------------------------------------------------------------------
 Sunday P2P, P2P status and core database components — AGPL-3.0-or-later
-Matching source: https://github.com/Lam-Arc/LamTools/tree/v0.3.52/core
+Matching source: https://github.com/Lam-Arc/LamTools/tree/v0.3.53/core
 License: https://www.gnu.org/licenses/agpl-3.0.txt
 
 GNU AFFERO GENERAL PUBLIC LICENSE
