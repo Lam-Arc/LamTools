@@ -207,3 +207,34 @@ def test_modelscope_download_uses_the_same_integrity_pin_and_rejects_foreign_red
         asyncio.run(hf_download.acquire(tmp_path / "different", model, False, lambda *_: None,
                                         modelscope_revision=tide.MODELSCOPE_REV))
     assert requests[-1].host == "www.modelscope.cn"
+
+def test_cuda_uses_seekable_gzip_and_extracts_only_pinned_files(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    import tarfile
+
+    from lamtools_core.local_models import tide_compact as tide
+
+    target = tmp_path / "unpacked"
+    target.mkdir()
+    dll = b"fake signed library bytes" * 8192
+    files = {"unrelated-tool.exe": b"do not extract", "package/cuda/keep.dll": dll}
+    archive = tmp_path / "runtime.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        for name, content in files.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            tar.addfile(member, io.BytesIO(content))
+    monkeypatch.setattr(tide, "DLLS", {"keep.dll": (len(dll), hashlib.sha256(dll).hexdigest())})
+    real_open = tarfile.open
+    modes = []
+
+    def tracked_open(name, mode, *args, **kwargs):
+        modes.append(mode)
+        return real_open(name, mode, *args, **kwargs)
+
+    monkeypatch.setattr(tide.tarfile, "open", tracked_open)
+    tide._take_dlls(archive, target)
+    assert modes == ["r:gz"]
+    assert list(target.iterdir()) == [target / "keep.dll"]
+    assert (target / "keep.dll").read_bytes() == dll

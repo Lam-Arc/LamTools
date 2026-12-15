@@ -232,7 +232,9 @@ def pinned_cuda_folder(folder: Path, *, full=False) -> bool:
 
 def _take_dlls(archive: Path, folder: Path) -> None:
     # Do not extract executable paths or trust a tar member's destination.
-    with tarfile.open(archive,"r|gz") as tar:
+    # The seekable gzip reader avoids the stream-mode decoder getting stuck
+    # mid-member on the pinned Windows CUDA archive. Read only pinned DLLs.
+    with tarfile.open(archive,"r:gz") as tar:
         used=set()
         for part in tar:
             name=part.name.split("/")[-1]
