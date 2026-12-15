@@ -97,7 +97,7 @@ async def get_archive(cache: Path, backend: str, progress: Callable[[int], None]
                     raise
             except httpx.HTTPStatusError as exc:
                 code = exc.response.status_code
-                if attempt == 2 or (code not in (408, 429) and not 500 <= code < 600):
+                if attempt == 2 or (code != 408 and not 500 <= code < 600):
                     raise
             await asyncio.sleep(1 + attempt)
     finally:

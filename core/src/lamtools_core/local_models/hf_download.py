@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 from email.utils import parsedate_to_datetime
 import math
 import time
@@ -22,9 +23,14 @@ from .hub import Model, destination
 
 _HOST = "huggingface.co"
 _MIRROR = "hf-mirror.com"
+_MODELSCOPE_HOST = "www.modelscope.cn"
+_MODELSCOPE_REPO = "strata-engine/Qwen4-35B-A3B-Strata"
+_MODELSCOPE_TARGETS = {_MODELSCOPE_HOST, "modelscope.cn", "cdn-lfs-cn-1.modelscope.cn"}
 _TARGETS = {_HOST, "cdn-lfs.huggingface.co", "cdn-lfs.hf.co", "cdn-lfs-us-1.hf.co",
             "cdn-lfs-eu-1.hf.co", "cas-bridge.xethub.hf.co"}
 _CHUNK = 1024 * 1024
+_BACKOFF = (1, 3, 8)
+_LOG = logging.getLogger(__name__)
 _INVALID = "模型校验失败。请检查文件或更换模型目录，未覆盖已有文件。"
 _SOURCE = "模型文件未下载，请检查网络或切换下载来源。"
 Progress = Callable[[str, int], None]
@@ -111,6 +117,37 @@ async def probe(mirror: bool, model: Model, sources: Sources | None = None) -> s
     return "offline"
 
 
+def _modelscope_origin(model: Model, revision: str) -> str:
+    if (model.repo != _MODELSCOPE_REPO or len(revision) != 40
+            or any(c not in "0123456789abcdef" for c in revision)):
+        raise ValueError("ModelScope 仅支持当前固定版本的官方 Qwen4 模型。")
+    return f"https://{_MODELSCOPE_HOST}/models/{model.repo}/resolve/{revision}/{model.filename}"
+
+
+async def probe_modelscope(model: Model, revision: str) -> bool:
+    _modelscope_origin(model, revision)
+    url = f"https://{_MODELSCOPE_HOST}/api/v1/models/{model.repo}/repo/files?Revision={revision}&Recursive=true"
+    try:
+        async with asyncio.timeout(8), _client(url) as client, client.stream("GET", url) as reply:
+            if reply.status_code != 200:
+                return False
+            body = bytearray()
+            async for block in reply.aiter_bytes(16 * 1024):
+                body.extend(block)
+                if len(body) > 256 * 1024:
+                    return False
+            doc = json.loads(body)
+            if not isinstance(doc, dict) or doc.get("Success") is not True or not isinstance(doc.get("Data"), dict):
+                return False
+            files = doc["Data"].get("Files")
+            return isinstance(files, list) and any(
+                isinstance(f, dict) and f.get("Path") == model.filename and f.get("Size") == model.size
+                and f.get("Sha256") == model.digest for f in files
+            )
+    except (ValueError, OSError, TimeoutError, httpx.HTTPError):
+        return False
+
+
 def _allowed(url: httpx.URL, mirror: bool) -> bool:
     return (url.scheme == "https" and url.port in (None, 443) and not url.userinfo
             and (url.host in _TARGETS or (mirror and url.host == _MIRROR)
@@ -122,6 +159,8 @@ def _validate(reply: httpx.Response, total: int, start: int) -> None:
         raise ValueError("此来源拒绝访问，请更换来源。不会自动登录或付费。")
     if reply.status_code == 429:
         raise Limited(reply)
+    if reply.status_code == 408 or 500 <= reply.status_code < 600:
+        reply.raise_for_status()
     if start:
         if reply.status_code != 206 or reply.headers.get("content-range") != f"bytes {start}-{total - 1}/{total}":
             raise ValueError("下载中断且来源不支持断点续传，请重试。")
@@ -133,13 +172,20 @@ def _validate(reply: httpx.Response, total: int, start: int) -> None:
         raise ValueError(_INVALID)
 
 
-async def _download(part: Path, model: Model, mirror: bool, progress: Progress) -> None:
-    origin = f"{_base(mirror)}/{model.repo}/resolve/{model.revision}/{model.filename}"
+async def _download(part: Path, model: Model, mirror: bool, progress: Progress, *,
+                    wait_on_limit: bool = False, modelscope_revision: str | None = None) -> None:
+    use_modelscope = modelscope_revision is not None
+    if use_modelscope and mirror:
+        raise ValueError("一次下载只能选择一个来源。")
+    origin = (_modelscope_origin(model, modelscope_revision) if use_modelscope
+              else f"{_base(mirror)}/{model.repo}/resolve/{model.revision}/{model.filename}")
     digest = hashlib.sha256()
     received = 0
     progress("hf_download", 0)
+    delays = _BACKOFF if wait_on_limit else (1, 2)
     with part.open("wb") as output:
-        for attempt in range(3):
+        for attempt in range(len(delays) + 1):
+            exhausted = attempt == len(delays)
             url = origin
             headers = {"Range": f"bytes={received}-"} if received else {}
             try:
@@ -149,7 +195,10 @@ async def _download(part: Path, model: Model, mirror: bool, progress: Progress) 
                         async with client.stream("GET", url, headers=headers) as reply:
                             if reply.is_redirect and reply.next_request:
                                 target = reply.next_request.url
-                                if not _allowed(target, mirror):
+                                permitted = (target.scheme == "https" and target.port in (None, 443)
+                                             and not target.userinfo and target.host in _MODELSCOPE_TARGETS
+                                             if use_modelscope else _allowed(target, mirror))
+                                if not permitted:
                                     raise ValueError("模型下载地址不受信任，已停止。")
                                 url = str(target)
                                 continue
@@ -165,12 +214,26 @@ async def _download(part: Path, model: Model, mirror: bool, progress: Progress) 
                                 raise ValueError(_INVALID)
                             return
                     raise ValueError("模型下载重定向过多。")
+            except Limited as exc:
+                if exhausted or not wait_on_limit:
+                    raise
+                # Honour the server's Retry-After (or the standard fallback).
+                # Sleeping stays cancellable and preserves the streamed prefix.
+                delay = exc.delay
+                _LOG.warning("Model source rate-limited at %s; waiting %ds", httpx.URL(origin).host, delay)
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                if exhausted or not wait_on_limit or (status != 408 and not 500 <= status < 600):
+                    raise ValueError(f"{_SOURCE}（HTTP {status}）") from exc
+                delay = delays[attempt]
+                _LOG.warning("Model source temporary HTTP %d at %s; waiting %ds", status, exc.request.url.host, delay)
             except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as exc:
-                if attempt == 2:
+                if exhausted:
                     raise ValueError(_SOURCE) from exc
-                await asyncio.sleep(1 + attempt)
+                delay = delays[attempt]
             except (httpx.HTTPError, httpx.InvalidURL) as exc:
                 raise ValueError(_SOURCE) from exc
+            await asyncio.sleep(delay)
 
 
 async def _check(file: Path, model: Model, progress: Progress) -> None:
@@ -186,7 +249,8 @@ async def _check(file: Path, model: Model, progress: Progress) -> None:
         raise ValueError(_INVALID)
 
 
-async def acquire(weights: Path, model: Model, mirror: bool, progress: Progress) -> Path:
+async def acquire(weights: Path, model: Model, mirror: bool, progress: Progress, *,
+                  wait_on_limit: bool = False, modelscope_revision: str | None = None) -> Path:
     file = destination(weights, model)
     if file.exists():
         await _check(file, model, progress)
@@ -197,7 +261,13 @@ async def acquire(weights: Path, model: Model, mirror: bool, progress: Progress)
     with tempfile.NamedTemporaryFile(dir=file.parent, delete=False, suffix=".part") as stream:
         part = Path(stream.name)
     try:
-        await _download(part, model, mirror, progress)
+        if modelscope_revision is not None:
+            await _download(part, model, mirror, progress, wait_on_limit=wait_on_limit,
+                            modelscope_revision=modelscope_revision)
+        elif wait_on_limit:
+            await _download(part, model, mirror, progress, wait_on_limit=True)
+        else:
+            await _download(part, model, mirror, progress)
         if file != destination(weights, model) or file.exists():
             raise ValueError(_INVALID)
         if os.name == "nt":

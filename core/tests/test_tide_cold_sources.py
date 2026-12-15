@@ -13,17 +13,22 @@ from lamtools_core.local_models import assets, hf_download, tide_compact as tide
 def test_tide_cold_download_uses_reachable_existing_mirror_at_same_pins(tmp_path, monkeypatch):
     history = []
 
-    async def probe(mirror, model):
+    async def probe(mirror, model, sources=None):
         history.append(("probe", mirror, model.filename))
         assert model is tide.MODEL
         return "online" if mirror else "offline"
 
-    async def acquire(root, model, mirror, progress):
+    async def acquire(root, model, mirror, progress, *, wait_on_limit=False):
+        assert wait_on_limit
         history.append(("download", mirror, model.filename, model.digest))
         if not mirror:
             raise httpx.ConnectTimeout("official network path unreachable")
         return root / model.filename
 
+    async def other_offline(model, revision):
+        return False
+
+    monkeypatch.setattr(hf_download, "probe_modelscope", other_offline)
     monkeypatch.setattr(hf_download, "probe", probe)
     monkeypatch.setattr(hf_download, "acquire", acquire)
     result = asyncio.run(tide.acquire_models(tmp_path, None, lambda *_: None))
@@ -75,11 +80,11 @@ def test_official_component_transient_error_retries_without_partial_archive(tmp_
 def test_tide_prefers_the_official_source_when_online(tmp_path, monkeypatch):
     probed = []
 
-    async def probe(mirror, model):
+    async def probe(mirror, model, sources=None):
         probed.append(mirror)
         return "online"
 
-    async def acquire(root, model, mirror, _progress):
+    async def acquire(root, model, mirror, _progress, *, wait_on_limit=False):
         assert mirror is False
         return root / model.filename
 
@@ -105,3 +110,100 @@ def test_official_component_integrity_failure_does_not_retry(tmp_path, monkeypat
         asyncio.run(assets.get_archive(tmp_path, "strata", lambda _: None))
     assert called == [httpx.URL(url)]
     assert not list(tmp_path.iterdir())
+
+
+def test_model_resume_keeps_valid_prefix_across_transient_gateway_error(tmp_path, monkeypatch):
+    prefix = b"a" * hf_download._CHUNK
+    tail = b"completed pinned model"
+    data = prefix + tail
+    pin = dataclasses.replace(tide.MODEL, size=len(data), digest=hashlib.sha256(data).hexdigest())
+    part = tmp_path / "fresh-model.part"
+    attempts = []
+
+    class Interrupted(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield prefix
+            raise httpx.ReadError("upstream interrupted an in-flight transfer")
+
+    def response(req):
+        attempts.append(req.headers.get("range"))
+        if len(attempts) == 1:
+            return httpx.Response(200, stream=Interrupted(), headers={"Content-Length": str(len(data))}, request=req)
+        if len(attempts) == 2:
+            return httpx.Response(502, request=req)
+        return httpx.Response(206, content=tail, request=req, headers={
+            "Content-Range": f"bytes {len(prefix)}-{len(data) - 1}/{len(data)}"
+        })
+
+    monkeypatch.setattr(hf_download, "_client", lambda _: httpx.AsyncClient(transport=httpx.MockTransport(response)))
+    asyncio.run(hf_download._download(part, pin, True, lambda *_: None, wait_on_limit=True))
+    assert attempts == [None, f"bytes={len(prefix)}-", f"bytes={len(prefix)}-"]
+    assert part.read_bytes() == data
+
+
+def test_model_uses_server_retry_after_before_contacting_the_source_again(tmp_path, monkeypatch):
+    data = b"pinned model miniature"
+    model = dataclasses.replace(tide.MODEL, size=len(data), digest=hashlib.sha256(data).hexdigest())
+    calls = []
+    waits = []
+
+    async def wait(s):
+        waits.append(s)
+
+    def response(req):
+        calls.append(req.url.host)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "73"}, request=req)
+        assert waits == [73]
+        return httpx.Response(200, content=data, request=req)
+
+    monkeypatch.setattr(hf_download.asyncio, "sleep", wait)
+    monkeypatch.setattr(hf_download, "_client", lambda _: httpx.AsyncClient(transport=httpx.MockTransport(response)))
+    part = tmp_path / "fresh-model.part"
+    asyncio.run(hf_download._download(part, model, True, lambda *_: None, wait_on_limit=True))
+    assert calls == ["hf-mirror.com", "hf-mirror.com"]
+    assert part.read_bytes() == data
+
+
+def test_tide_prefers_verified_official_modelscope_before_unofficial_mirror(tmp_path, monkeypatch):
+    async def hf_probe(mirror, model, sources=None):
+        assert mirror is False
+        return "offline"
+
+    async def model_scope_check(model, revision):
+        assert model is tide.MODEL and revision == tide.MODELSCOPE_REV
+        return True
+
+    async def grab(root, model, mirror, progress, *, wait_on_limit=False, modelscope_revision=None):
+        assert mirror is False and wait_on_limit is True and modelscope_revision == tide.MODELSCOPE_REV
+        return root / model.filename
+
+    monkeypatch.setattr(hf_download, "probe", hf_probe)
+    monkeypatch.setattr(hf_download, "probe_modelscope", model_scope_check)
+    monkeypatch.setattr(hf_download, "acquire", grab)
+    asyncio.run(tide.acquire_models(tmp_path, None, lambda *_: None))
+
+
+def test_modelscope_download_uses_the_same_integrity_pin_and_rejects_foreign_redirect(tmp_path, monkeypatch):
+    data = b"byte-identical model data"
+    model = dataclasses.replace(tide.MODEL, size=len(data), digest=hashlib.sha256(data).hexdigest())
+    requests = []
+    valid = True
+
+    def response(req):
+        requests.append(req.url)
+        if req.url.host == "www.modelscope.cn":
+            assert tide.MODELSCOPE_REV in req.url.path
+            target = "https://cdn-lfs-cn-1.modelscope.cn/pinned" if valid else "https://unrelated.invalid/pinned"
+            return httpx.Response(302, headers={"Location": target}, request=req)
+        return httpx.Response(200, content=data, request=req)
+
+    monkeypatch.setattr(hf_download, "_client", lambda _: httpx.AsyncClient(transport=httpx.MockTransport(response)))
+    p = asyncio.run(hf_download.acquire(tmp_path, model, False, lambda *_: None, modelscope_revision=tide.MODELSCOPE_REV))
+    assert p.read_bytes() == data
+    assert [u.host for u in requests] == ["www.modelscope.cn", "cdn-lfs-cn-1.modelscope.cn"]
+    valid = False
+    with pytest.raises(ValueError, match="不受信任"):
+        asyncio.run(hf_download.acquire(tmp_path / "different", model, False, lambda *_: None,
+                                        modelscope_revision=tide.MODELSCOPE_REV))
+    assert requests[-1].host == "www.modelscope.cn"

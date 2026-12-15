@@ -25,6 +25,8 @@ NAME = "Qwen4-35B-A3B · Compact v3"
 CTX = 262144
 REPO = "strata-engine/Qwen4-35B-A3B-Strata"
 REV = "7075570aadec5c33168c9295521d032bc2b83c48"
+# Official ModelScope tree with the same six byte-identical pinned payloads.
+MODELSCOPE_REV = "8014efb170c7a986101e11add614d17d8fc28ac2"
 BIN = "tide.exe"
 WORKER_SHA = "d3d8a41995051ea3f1f2abc8c73f1ef0c7e4d84d5ee5dc38d1c73706b6eede45"
 ENGINE_SHA = "832fe5909c7da3be23bc439d02599d3cf2078050a2ea35cc9d53130b3cea49ec"
@@ -177,6 +179,7 @@ async def acquire_models(weights: Path, picked: Path | None, progress) -> tuple[
     paths=candidates(weights,picked)
     result=[]
     mirror: bool | None = None
+    modelscope_revision: str | None = None
     for m in (MODEL,PLE,*TOKENIZER):
         existing=next((f for f in paths[m.filename] if matches(f,m)),None)
         if existing:
@@ -189,9 +192,28 @@ async def acquire_models(weights: Path, picked: Path | None, progress) -> tuple[
                 # HF catalogue. Do not route through a mirror when the official
                 # pinned asset is reachable, or adopt an unverified mirror.
                 progress("hf_check", 0)
-                official = await hf_download.probe(False, m)
-                mirror = official != "online" and await hf_download.probe(True, m) == "online"
-            result.append(await hf_download.acquire(weights/REF,m,mirror,progress))
+                sources = hf_download.Sources()
+                official = await sources.status(False, m)
+                if official != "offline":
+                    mirror = False
+                elif await hf_download.probe_modelscope(m, MODELSCOPE_REV):
+                    # The alternate official publisher tree has the same byte
+                    # count and SHA pin; it has its own immutable revision.
+                    mirror = False
+                    modelscope_revision = MODELSCOPE_REV
+                else:
+                    mirror_status = await sources.status(True, m)
+                    mirror = mirror_status in ("online", "limited", "offline")
+                # A metadata throttle is already a request to cool down; do not
+                # immediately start a weight GET to the same source.
+                delay = sources.wait(mirror)
+                if delay:
+                    await asyncio.sleep(delay)
+            if modelscope_revision is not None:
+                result.append(await hf_download.acquire(weights/REF, m, False, progress, wait_on_limit=True,
+                                                         modelscope_revision=modelscope_revision))
+            else:
+                result.append(await hf_download.acquire(weights/REF, m, mirror, progress, wait_on_limit=True))
     return result[0],result[1],result[2:]
 
 
