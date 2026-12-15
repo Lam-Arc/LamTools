@@ -1,0 +1,146 @@
+{
+  "asio": {
+    "archive": "asio-1.32.0.tar.gz",
+    "sha256": "f1b94b80eeb00bb63a3c8cef5047d4e409df4d8a3fe502305976965827d95672",
+    "bytes": 2857719,
+    "version": "1.32.0"
+  },
+  "concurrentqueue": {
+    "archive": "concurrentqueue-v1.0.4.tar.gz",
+    "sha256": "87fbc9884d60d0d4bf3462c18f4c0ee0a9311d0519341cac7cbd361c885e5281",
+    "bytes": 1566231,
+    "version": "v1.0.4"
+  },
+  "dav1d": {
+    "archive": "dav1d-1.4.3.tar.xz",
+    "sha256": "42fe524bcc82ea3a830057178faace22923a79bad3d819a4962d8cfc54c36f19",
+    "bytes": 970088,
+    "version": "1.4.3"
+  },
+  "glib": {
+    "archive": "glib-2.84.1.tar.xz",
+    "sha256": "2b4bc2ec49611a5fc35f86aca855f2ed0196e69e53092bab6bb73396bf30789a",
+    "bytes": 5615396,
+    "version": "2.84.1"
+  },
+  "kcp": {
+    "archive": "kcp-1.7.tar.gz",
+    "sha256": "b4d26994d95599ab0c44e1f93002f9fda275094a879d66c192d79d596529199e",
+    "bytes": 363354,
+    "version": "1.7"
+  },
+  "libdatachannel": {
+    "archive": "libdatachannel-v0.24.5.tar.gz",
+    "sha256": "454537c3cd526bed935d847bb2dff4046f266eef84d43b2a5f2f2f293c0026f4",
+    "bytes": 52653651,
+    "version": "v0.24.5"
+  },
+  "libffi": {
+    "archive": "libffi-3.4.8.tar.gz",
+    "sha256": "bc9842a18898bfacb0ed1252c4febcc7e78fa139fd27fdc7a3e30d9d9356119b",
+    "bytes": 1397992,
+    "version": "3.4.8"
+  },
+  "libnice": {
+    "archive": "libnice-0.1.24.tar.gz",
+    "sha256": "1da5ac13ed5d4e175e0d2d46ad3748c6635244f8f3eb2b8e31578ef59aa2ddce",
+    "bytes": 473865,
+    "version": "0.1.24"
+  },
+  "libopus": {
+    "archive": "libopus-1.5.1.tar.gz",
+    "sha256": "7ce44ef3d335a3268f26be7d53bb3bed7205b34eaf80bf92a99e69d490afe9d9",
+    "bytes": 2733088,
+    "version": "1.5.1"
+  },
+  "libsrtp": {
+    "archive": "libsrtp-v2.7.0.tar.gz",
+    "sha256": "54facb1727a557c2a76b91194dcb2d0a453aaf8e2d0cbbf1e3c2848c323e28ad",
+    "bytes": 640869,
+    "version": "v2.7.0"
+  },
+  "libyuv": {
+    "archive": "libyuv-ec10b61c-clean.tar",
+    "sha256": "81f03e94bd3bff16c7cd7138a8a9ca1c7140d7f79e7d1209c08a05464ff2a656",
+    "bytes": 5990400,
+    "version": "2025.8.14"
+  },
+  "nlohmann_json": {
+    "archive": "nlohmann_json-v3.11.3.tar.gz",
+    "sha256": "0d8ef5af7f9794e3263480193c491549b2ba6cc74bb018906202ada498a79406",
+    "bytes": 8053705,
+    "version": "v3.11.3"
+  },
+  "openfec": {
+    "archive": "openfec-1.4.2.tar.gz",
+    "sha256": "5aa19dc56038f4b19927efb53ca28e896fb05f068a4715de512f0709420f03be",
+    "bytes": 1105653,
+    "version": "1.4.2"
+  },
+  "plog": {
+    "archive": "plog-1.1.11.tar.gz",
+    "sha256": "d60b8b35f56c7c852b7f00f58cbe9c1c2e9e59566c5b200512d0cdbb6309a7c2",
+    "bytes": 208251,
+    "version": "1.1.11"
+  },
+  "spdlog": {
+    "archive": "spdlog-v1.14.1.zip",
+    "sha256": "429dfdf3afc1984feb59e414353c21c110bc79609f6d7899d52f6aa388646f6d",
+    "bytes": 349831,
+    "version": "v1.14.1"
+  },
+  "usrsctp": {
+    "archive": "usrsctp-0.9.5+0.tar.gz",
+    "sha256": "260107caf318650a57a8caa593550e39bca6943e93f970c80d6c17e59d62cd92",
+    "bytes": 771701,
+    "version": "0.9.5+0"
+  },
+  "websocketpp": {
+    "archive": "websocketpp-0.8.2.tar.gz",
+    "sha256": "6ce889d85ecdc2d8fa07408d6787e7352510750daa66b5ad44aacb47bea76755",
+    "bytes": 701364,
+    "version": "0.8.2"
+  },
+  "zlib": {
+    "archive": "zlib-v1.4.tar.gz",
+    "sha256": "4331355048e286908260fdbeaa0b8cf75ceaf2907c75855a093a6487c7032aaa",
+    "bytes": 1569065,
+    "version": "v1.4"
+  },
+  "libiconv": {
+    "archive": "libiconv-1.18.tar.gz",
+    "sha256": "3b08f5f4f9b4eb82f151a7040bfd6fe6c6fb922efe4b1659c66ea933276965e8",
+    "bytes": 5822590,
+    "version": "1.18"
+  },
+  "proxy-libintl": {
+    "archive": "proxy-libintl-33934de09af6a6627eb44e310a8079df009abdbb.zip",
+    "sha256": "10cf89514d8604e7bec320234feb055ebfeefc0e24413f82d4de986be876c6be",
+    "bytes": 15224,
+    "version": "33934de09af6a6627eb44e310a8079df009abdbb"
+  },
+  "pcre2": {
+    "archive": "pcre2-10.44.tar.bz2",
+    "sha256": "d34f02e113cf7193a1ebf2770d3ac527088d485d4e047ed10e5d217c6ef5de96",
+    "bytes": 1928086,
+    "version": "10.44"
+  },
+  "pcre2-meson": {
+    "archive": "pcre2_10.44-2_patch.zip",
+    "sha256": "4336d422ee9043847e5e10dbbbd01940d4c9e5027f31ccdc33a7898a1ca94009",
+    "bytes": 3644,
+    "version": "10.44-2"
+  },
+  "openssl35": {
+    "archive": "openssl-3.5.10.tar.gz",
+    "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+    "bytes": 53337293,
+    "version": "3.5.10"
+  },
+  "meson": {
+    "archive": "meson-1.12.1.tar.gz",
+    "sha256": "ab0a6ca09f8ef70c564c8241fb5a23957886a0b53fb58412b5e07eaf07dba743",
+    "bytes": 2524665,
+    "version": "1.12.1"
+  }
+}

@@ -13,6 +13,7 @@ from lamtools_core.llm.helpers import (
     _cache_creation_tokens_from_usage,
     _cached_tokens_from_usage,
 )
+from lamtools_core.tool.text_preview import bounded_text, utf8_prefix
 from lamtools_core.turn.model import TERMINAL_ITEM_STATUSES
 
 TERMINAL_STATUSES = TERMINAL_ITEM_STATUSES
@@ -317,7 +318,7 @@ def runtime_fact_to_run_item_events(
         item_payload = {
             "type": "dynamicToolCall",
             "tool_name": _tool_name(payload),
-            "arguments": arguments,
+            "arguments": _display_tool_arguments(_tool_name(payload), arguments),
             "summary": fact.summary or fact.preview or "",
         }
         input_preview = extract_tool_input_preview_from_arguments(_tool_name(payload), arguments)
@@ -657,7 +658,7 @@ def runtime_fact_to_run_item_events(
             item_payload = {
                 "type": "dynamicToolCall",
                 "tool_name": _tool_name(payload),
-                "arguments": arguments,
+                "arguments": _display_tool_arguments(_tool_name(payload), arguments),
                 "summary": str(payload.get("content") or payload.get("label") or fact.summary or ""),
                 "message": str(payload.get("detail") or fact.preview or ""),
             }
@@ -694,7 +695,7 @@ def runtime_fact_to_run_item_events(
             }
             arguments = payload.get("tool_args") or payload.get("arguments")
             if isinstance(arguments, dict) and arguments:
-                item_payload["arguments"] = arguments
+                item_payload["arguments"] = _display_tool_arguments(_tool_name(payload), arguments)
             return [
                 RunItemEvent(
                     kind="tool_call",
@@ -1094,6 +1095,27 @@ def _tool_name(payload: dict[str, Any]) -> str:
     return name or "invalid_tool_call"
 
 
+# user:“优化”+(事件只存展示摘要；原 ToolCall 与审批、重试所用的参数保持原值)。
+_FILE_TOOL_TEXT_FIELDS = frozenset({
+    "content", "new_text", "old_text", "new_string", "old_string",
+    "before_context", "after_context",
+})
+_FILE_TOOL_INPUT_PREVIEW_BYTES = 1024
+
+
+def _display_tool_arguments(tool_name: str, arguments: Any) -> Any:
+    if not _tool_input_preview_fields(tool_name) or not isinstance(arguments, dict):
+        return arguments
+    display = dict(arguments)
+    for key in _FILE_TOOL_TEXT_FIELDS & arguments.keys():
+        value = arguments[key]
+        if isinstance(value, str):
+            display[key] = bounded_text(value, 512)
+        elif value is not None:
+            display[key] = "[invalid text argument omitted]"
+    return display
+
+
 def extract_tool_input_preview(tool_name: str, arguments_text: str) -> dict[str, Any] | None:
     name = tool_name.strip().lower()
     fields = _tool_input_preview_fields(name)
@@ -1108,8 +1130,7 @@ def extract_tool_input_preview(tool_name: str, arguments_text: str) -> dict[str,
             break
     if value is None:
         return None
-    truncated = len(value) > DEFAULT_RUNTIME_PREVIEW_CHARS
-    content = value[:DEFAULT_RUNTIME_PREVIEW_CHARS]
+    content, truncated = utf8_prefix(value, _FILE_TOOL_INPUT_PREVIEW_BYTES)
     return {
         "field": field,
         "content": content,
@@ -1125,10 +1146,10 @@ def extract_tool_input_preview_from_arguments(tool_name: str, arguments: Any) ->
         value = arguments.get(field)
         if not isinstance(value, str):
             continue
-        truncated = len(value) > DEFAULT_RUNTIME_PREVIEW_CHARS
+        content, truncated = utf8_prefix(value, _FILE_TOOL_INPUT_PREVIEW_BYTES)
         return {
             "field": field,
-            "content": value[:DEFAULT_RUNTIME_PREVIEW_CHARS],
+            "content": content,
             "chars": len(value),
             "truncated": truncated,
         }

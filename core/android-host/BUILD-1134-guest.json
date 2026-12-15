@@ -1,0 +1,23 @@
+{
+  "beforeEntries": 14311,
+  "afterEntries": 14312,
+  "exactContentAndMetadataMatches": 14309,
+  "changed": {
+    "./opt/sunday/app/src/lamtools_core/event/runtime_projection.py": {
+      "before": "da754bdd7ffdf4448a4535b568d22c97e5291c8f3c8d20087e101fceeca7e4b0",
+      "after": "73839b1809e1d26f098b27301ef3e7fb6b7883256e4c7ec79f595b0c0c005bf4"
+    },
+    "./opt/sunday/app/src/lamtools_core/file_library/workspace.py": {
+      "before": "88dc286cdd6583c98bf6d975e738cf6c81bdbd25fac7c5943d6aa86a437954a5",
+      "after": "83c6b09de9c91810541fbfdbb4a8af4a56bc48616fca2cef30303f5d0e96190d"
+    },
+    "./opt/sunday/app/src/lamtools_core/tool/text_preview.py": {
+      "before": null,
+      "after": "750f067b49cb8491a321101b9f18d5f6597859c7e1e62873ddf79d264585709d"
+    }
+  },
+  "sameLaunch": true,
+  "manifestSHA256": "d43c3a8fd55064aa5edbd32b5b4aa74f9591fa471c8132095b75cf176a5c0f93",
+  "baseManifestSHA256": "ee7887bbee0680fb6657ab3b15a2d75474dd586f8903ba532bdefbae370aaf69",
+  "outputSHA256": "5362c8f3bb476e1498a722376e9fd4f6895b38bfac32b665faac2f1ed85bccfc"
+}
