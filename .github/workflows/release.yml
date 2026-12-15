@@ -33,8 +33,75 @@ permissions:
   contents: write
 
 jobs:
+  # The offline official build contains the pinned native and Tide
+  # payloads. Run acceptance against those exact bytes. Never upload a
+  # generic rebuild over the separately assembled, source-matched package.
+  verify-windows-official-054:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.3.54'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify tag matches package versions
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          # 预发布 tag（v0.3.7-beta.1）同样允许：树里的版本号就是这个形态，
+          # 拒绝它等于这个版本永远发不出去（2026-09-25 审计 P1）。
+          if (-not ($tag -match '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$')) {
+            Write-Error "Tag '$tag' is not a vX.Y.Z[-pre] tag"
+            exit 1
+          }
+          $expected = $tag.Substring(1)
+          $files = @{
+            'core/src/lamtools_core/__init__.py' = '__version__ = "([^"]+)"'
+            'core/desktop/src-tauri/tauri.conf.json' = '"version"\s*:\s*"([^"]+)"'
+            'core/desktop/src-tauri/Cargo.toml' = '^version\s*=\s*"([^"]+)"'
+            'core/desktop/package.json' = '"version"\s*:\s*"([^"]+)"'
+            'core/pyproject.toml' = '^version\s*=\s*"([^"]+)"'
+          }
+          $failed = $false
+          foreach ($file in $files.Keys) {
+            if (-not (Test-Path $file)) {
+              Write-Error "Version file missing: $file"
+              $failed = $true
+              continue
+            }
+            $content = Get-Content $file -Raw
+            $match = [regex]::Match($content, $files[$file], [System.Text.RegularExpressions.RegexOptions]::Multiline)
+            if (-not $match.Success) {
+              Write-Error "Version pattern not found in $file"
+              $failed = $true
+              continue
+            }
+            $actual = $match.Groups[1].Value
+            if ($actual -ne $expected) {
+              Write-Error "Version mismatch in ${file}: expected $expected, found $actual"
+              $failed = $true
+            } else {
+              Write-Host "OK $file = $actual"
+            }
+          }
+          if ($failed) { exit 1 }
+          Write-Host "All 5 version locations match tag $tag"
+      - name: Fetch the frozen draft and verify both SHA-256 digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B scripts/verify-release-input-054.py
+      - name: Check installed native files, cold start, upgrade, locked files and uninstall
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'installer-054/Sunday_0.3.54_x64-setup.exe'
+          ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer
+
   build-windows:
-    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true) }}
+    if: ${{ github.ref != 'refs/tags/v0.3.54' && (github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true)) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

@@ -324,7 +324,8 @@ async def test_desktop_core_route_has_a_private_lifetime(monkeypatch, isolated_c
 async def test_cancel_during_download_does_not_publish_or_leave_a_job(monkeypatch, tmp_path):
     from lamtools_core.local_models import runtime
     started = asyncio.Event()
-    async def blocked(*args):
+    async def blocked(cache, backend, progress, *, cached_only=False):
+        assert cached_only is False
         started.set()
         await asyncio.Event().wait()
     monkeypatch.setattr(runtime, "get_archive", blocked)

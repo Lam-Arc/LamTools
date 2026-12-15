@@ -188,6 +188,22 @@ try {
     Assert-True ($code -eq 0) "fresh install succeeded"
     Assert-True (Test-Path -LiteralPath (Join-Path $script:installDir 'Sunday.exe')) "Sunday.exe installed"
     Assert-True (Test-Path -LiteralPath (Join-Path $script:installDir 'sunday-backend\sunday-core.exe')) "bundled backend installed"
+    # On the 0.3.54 tag, verify the actual installed offline payload,
+    # in addition to the normal unmodified lifecycle assertions.
+    if ($env:GITHUB_REF -eq 'refs/tags/v0.3.54') {
+        $expected = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'desktop-payload-054.json') | ConvertFrom-Json
+        foreach ($file in $expected.PSObject.Properties) {
+            $path = Join-Path $script:installDir $file.Name
+            Assert-True (Test-Path -LiteralPath $path -PathType Leaf) "Installed $($file.Name)"
+            $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+            Assert-True ($actual -eq $file.Value) "Verified installed $($file.Name) $actual"
+        }
+        $plugins = Join-Path $script:installDir 'sunday-backend/_internal/resources/plugins/bundled'
+        foreach ($component in @('network-exploration', 'imagegen', 'websearch')) {
+            Assert-True (Test-Path -LiteralPath (Join-Path $plugins $component) -PathType Container) "Bundled $component"
+        }
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $plugins 'workflow'))) 'No optional workflow plugin'
+    }
     $installedBackend = Get-BackendFileCount
     Write-Host "  backend files: $installedBackend"
 
