@@ -46,6 +46,11 @@ def is_local(url: str, extra: Any) -> bool:
     return bool(match and 1024 <= int(match[1]) <= 65535)
 
 
+def has_first_reply_budget() -> bool:
+    endpoint = _live
+    return bool(endpoint and endpoint.first_reply_seconds)
+
+
 def first_reply_seconds(url: str, extra: Any, model: str) -> int | None:
     endpoint = _live
     if (not endpoint or not endpoint.first_reply_seconds or not endpoint.ref

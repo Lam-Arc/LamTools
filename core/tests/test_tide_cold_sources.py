@@ -272,3 +272,43 @@ def test_managed_hdd_first_reply_budget_is_not_a_generic_idle_override(monkeypat
     monkeypatch.setattr(binding, "_live", binding.LiveEndpoint("strata", "tide-compact-v1", url, model,
                                                                "test", lambda: True))
     assert binding.first_reply_seconds(url, extra, model) is None
+
+
+
+def test_desktop_config_router_passes_only_the_actual_managed_route_budget(monkeypatch):
+    from types import SimpleNamespace
+
+    from lamtools_core.app.http_agent_app import CoreConfigRoutingLLMClient
+    from lamtools_core.kernel.loop import CoreLoopKernel
+    from lamtools_core.local_models import binding
+
+    url = "http://127.0.0.1:53123/v1"
+    model = "sunday-tide-compact"
+    prefix = "provider-ref:" + model
+    extra = {"local_runtime": "strata", "local_ref": "tide-compact-v1"}
+    monkeypatch.setattr(binding, "_live", binding.LiveEndpoint("strata", "tide-compact-v1",
+                                                               url, model, "test", lambda: True, 720))
+    router = CoreConfigRoutingLLMClient(default_model_ref=prefix)
+    assert not hasattr(router, "config")
+    cfg = SimpleNamespace(base_url=url, model_id=model, provider_extra=extra)
+    seen = []
+
+    def resolve(ref):
+        seen.append(ref)
+        return cfg, {}
+
+    monkeypatch.setattr(router, "resolve_route", resolve)
+    kernel = object.__new__(CoreLoopKernel)
+    kernel.llm_client = router
+    kernel.policy = SimpleNamespace(model_stream_idle_timeout_seconds=180)
+    assert kernel._first_reply_deadline(SimpleNamespace(model=prefix), 10) == 730
+    assert seen == [prefix]
+    cfg.base_url = "https://example.invalid/v1"  # same label, wrong actual route
+    assert kernel._first_reply_deadline(SimpleNamespace(model=prefix), 10) is None
+    cfg.base_url = url
+    cfg.provider_extra = dict(extra, local_ref="different-local-instance")
+    assert kernel._first_reply_deadline(SimpleNamespace(model=prefix), 10) is None
+    monkeypatch.setattr(binding, "_live", None)
+    seen.clear()
+    assert kernel._first_reply_deadline(SimpleNamespace(model=prefix), 10) is None
+    assert seen == []

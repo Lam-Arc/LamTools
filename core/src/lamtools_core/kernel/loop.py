@@ -3413,11 +3413,24 @@ class CoreLoopKernel:
         # Preserve explicit shorter, longer and disabled idle policies.
         if self.policy.model_stream_idle_timeout_seconds != 180:
             return None
-        from lamtools_core.local_models.binding import first_reply_seconds
+        from lamtools_core.local_models import binding
 
+        if not binding.has_first_reply_budget():
+            return None
         config = getattr(self.llm_client, "config", None)
-        seconds = first_reply_seconds(getattr(config, "base_url", ""), getattr(config, "provider_extra", None),
-                                      request.model)
+        model_id = request.model
+        # Desktop Agent routes per request. Do not read a neutral/global
+        # wrapper configuration or match by model name alone.
+        if config is None and getattr(self.llm_client, "uses_config_routing", False):
+            model_ref = str(request.model or self.llm_client.default_model_ref or "").strip()
+            try:
+                config, _ = self.llm_client.resolve_route(model_ref)
+            except (OSError, ValueError):
+                # Let the regular request route report configuration errors.
+                return None
+            model_id = config.model_id
+        seconds = binding.first_reply_seconds(getattr(config, "base_url", ""), getattr(config, "provider_extra", None),
+                                              model_id)
         return dispatched_at + seconds if seconds is not None and seconds > 180 else None
 
     async def _next_stream_event(self, stream_iterator: Any, *,
