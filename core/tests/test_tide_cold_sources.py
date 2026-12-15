@@ -238,3 +238,37 @@ def test_cuda_uses_seekable_gzip_and_extracts_only_pinned_files(tmp_path, monkey
     assert modes == ["r:gz"]
     assert list(target.iterdir()) == [target / "keep.dll"]
     assert (target / "keep.dll").read_bytes() == dll
+
+
+
+def test_managed_hdd_first_reply_budget_is_not_a_generic_idle_override(monkeypatch):
+    from types import SimpleNamespace
+
+    from lamtools_core.kernel.loop import CoreLoopKernel
+    from lamtools_core.local_models import binding
+
+    url = "http://127.0.0.1:53123/v1"
+    model = "sunday-tide-compact"
+    extra = {"local_runtime": "strata", "local_ref": "tide-compact-v1"}
+    assert binding.first_reply_seconds(url, extra, model) is None
+    ours = binding.LiveEndpoint("strata", "tide-compact-v1", url, model, "test", lambda: True, 720)
+    monkeypatch.setattr(binding, "_live", ours)
+    assert binding.first_reply_seconds(url, extra, model) == 720
+    assert binding.first_reply_seconds("https://example.invalid/v1", extra, model) is None
+    assert binding.first_reply_seconds(url, dict(extra, local_ref="other"), model) is None
+    assert binding.first_reply_seconds(url, dict(extra, local_runtime="external"), model) is None
+    assert binding.first_reply_seconds(url, extra, "other-model") is None
+    kernel = object.__new__(CoreLoopKernel)
+    kernel.llm_client = SimpleNamespace(config=SimpleNamespace(base_url=url, provider_extra=extra))
+    kernel.policy = SimpleNamespace(model_stream_idle_timeout_seconds=180)
+    req = SimpleNamespace(model=model)
+    assert kernel._first_reply_deadline(req, 12.5) == 732.5
+    for value in (None, 15, 360):
+        kernel.policy.model_stream_idle_timeout_seconds = value
+        assert kernel._first_reply_deadline(req, 12.5) is None
+    monkeypatch.setattr(binding, "_live", binding.LiveEndpoint("strata", "tide-compact-v1", url, model,
+                                                               "test", lambda: False, 720))
+    assert binding.first_reply_seconds(url, extra, model) is None
+    monkeypatch.setattr(binding, "_live", binding.LiveEndpoint("strata", "tide-compact-v1", url, model,
+                                                               "test", lambda: True))
+    assert binding.first_reply_seconds(url, extra, model) is None

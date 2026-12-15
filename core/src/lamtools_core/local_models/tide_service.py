@@ -101,6 +101,9 @@ class TideDeployment:
         registered[ref]={**public,"storage":str(self.weights),**({"path":str(picked)} if picked is not None else {})}
         atomic_write_text(self.file,json.dumps(registered,ensure_ascii=False))
         self.active=public
-        self.endpoint=LiveEndpoint("strata",ref,f"http://127.0.0.1:{port}/v1",t.MODEL_ID,key,lambda:job.owns(port))
+        # First full Agent prefill is also disk-bound. Keep the normal idle
+        # policy for SSD, remote providers and all already-started generations.
+        self.endpoint=LiveEndpoint("strata",ref,f"http://127.0.0.1:{port}/v1",t.MODEL_ID,key,lambda:job.owns(port),
+                                   first_reply_seconds=720 if self.media == "hdd" else None)
         publish(self.endpoint)
         self.memory_watch=asyncio.create_task(self._watch_memory(job))

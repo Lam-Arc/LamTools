@@ -21,6 +21,8 @@ class LiveEndpoint:
     model: str
     key: str
     owned: Callable[[], bool]
+    # Only an owned managed backend can advertise a cold prefill allowance.
+    first_reply_seconds: int | None = None
 
 
 _live: LiveEndpoint | None = None
@@ -42,6 +44,16 @@ def is_local(url: str, extra: Any) -> bool:
         return False
     match = re.fullmatch(r"http://127[.]0[.]0[.]1:([1-9][0-9]{3,4})/v1", url)
     return bool(match and 1024 <= int(match[1]) <= 65535)
+
+
+def first_reply_seconds(url: str, extra: Any, model: str) -> int | None:
+    endpoint = _live
+    if (not endpoint or not endpoint.first_reply_seconds or not endpoint.ref
+            or not is_local(url, extra) or endpoint.engine != extra["local_runtime"]
+            or endpoint.ref != extra.get("local_ref") or endpoint.base_url != url
+            or not model or endpoint.model != model or not endpoint.owned()):
+        return None
+    return endpoint.first_reply_seconds
 
 
 def local_key(url: str, extra: dict, model: str = "") -> str:

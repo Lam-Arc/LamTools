@@ -2834,13 +2834,18 @@ class CoreLoopKernel:
         # sends nothing, the first __anext__ is what crosses the network.  A
         # stalled gateway shows up as a large ttft, never as a large elapsed.
         _dispatch_at = time_module.monotonic()
+        first_reply_deadline = self._first_reply_deadline(request, _dispatch_at)
         _first_event_seen = False
         _first_token_seen = False
         try:
             stream_iterator = stream.__aiter__()
             while True:
                 try:
-                    event = await self._next_stream_event(stream_iterator)
+                    if first_reply_deadline is not None and not _first_token_seen and not pending_tool_calls:
+                        remaining = max(0.001, first_reply_deadline - time_module.monotonic())
+                        event = await self._next_stream_event(stream_iterator, timeout_override=remaining)
+                    else:
+                        event = await self._next_stream_event(stream_iterator)
                 except StopAsyncIteration:
                     break
                 if not _first_event_seen:
@@ -3404,8 +3409,20 @@ class CoreLoopKernel:
             metadata={"delivery": "transient"},
         ))
 
-    async def _next_stream_event(self, stream_iterator: Any) -> LLMStreamEvent:
-        timeout = self.policy.model_stream_idle_timeout_seconds
+    def _first_reply_deadline(self, request: LLMRequest, dispatched_at: float) -> float | None:
+        # Preserve explicit shorter, longer and disabled idle policies.
+        if self.policy.model_stream_idle_timeout_seconds != 180:
+            return None
+        from lamtools_core.local_models.binding import first_reply_seconds
+
+        config = getattr(self.llm_client, "config", None)
+        seconds = first_reply_seconds(getattr(config, "base_url", ""), getattr(config, "provider_extra", None),
+                                      request.model)
+        return dispatched_at + seconds if seconds is not None and seconds > 180 else None
+
+    async def _next_stream_event(self, stream_iterator: Any, *,
+                                 timeout_override: float | None = None) -> LLMStreamEvent:
+        timeout = self.policy.model_stream_idle_timeout_seconds if timeout_override is None else timeout_override
         if timeout is not None and timeout > 0:
             return await asyncio.wait_for(stream_iterator.__anext__(), timeout=timeout)
         return await stream_iterator.__anext__()
