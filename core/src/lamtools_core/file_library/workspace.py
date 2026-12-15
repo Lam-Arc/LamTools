@@ -20,6 +20,7 @@ from lamtools_core.tool.document_normalize import (
     normalize_document,
 )
 from lamtools_core.tool.optional_arguments import optional_string, optional_text
+from lamtools_core.tool.text_preview import bounded_text, utf8_prefix
 from lamtools_core.tool.workspace import (
     format_file_size,
     is_within_path,
@@ -740,6 +741,7 @@ def resolve_read_resource_path(
 
 
 def unified_diff(old_content: str, new_content: str, rel_path: str) -> str:
+    """Return a complete diff for callers other than the bounded tool receipt."""
     return "".join(
         difflib.unified_diff(
             old_content.splitlines(keepends=True),
@@ -749,6 +751,34 @@ def unified_diff(old_content: str, new_content: str, rel_path: str) -> str:
             lineterm="\n",
         )
     )
+
+
+# (工具回执只保留有限预览，不把完整文件复制到会话库)。
+_WRITE_RECEIPT_BYTES = 4096
+_WRITE_DIFF_BYTES = 8192
+_DIFF_MARKER = "\n[diff preview truncated; open the file for the complete result]"
+
+
+def _bounded_file_diff(old_content: str, new_content: str, rel_path: str) -> tuple[str, bool]:
+    # Diff is presentation only; avoid expensive comparisons on huge documents.
+    if len(old_content) + len(new_content) > 2 * 1024 * 1024:
+        return _DIFF_MARKER.strip(), True
+    old_lines = old_content.splitlines(keepends=True)
+    new_lines = new_content.splitlines(keepends=True)
+    if len(old_lines) + len(new_lines) > 40_000:
+        return _DIFF_MARKER.strip(), True
+
+    parts: list[str] = []
+    left = _WRITE_DIFF_BYTES - len(_DIFF_MARKER)
+    for line in difflib.unified_diff(
+        old_lines, new_lines, fromfile=f"a/{rel_path}", tofile=f"b/{rel_path}", lineterm="\n"
+    ):
+        prefix, truncated = utf8_prefix(line, left)
+        parts.append(prefix)
+        if truncated:
+            return "".join(parts) + _DIFF_MARKER, True
+        left -= len(prefix.encode("utf-8"))
+    return "".join(parts), False
 
 
 class WorkspaceReadOnlyTools:
@@ -1375,44 +1405,55 @@ async def write_file_tool(
                     )
 
         rel = relative_workspace_uri(resolved, Path(work_root).resolve())
-        lines = content.split("\n")
+        # (版本检查通过后，相同字节不再创建临时副本或替换原文件)。
+        changed = not exists_before or old_bytes != new_bytes
         total_lines = line_count(content)
-        action = "Overwrote" if exists_before else "Created"
-        preview_lines: list[str] = []
-        if total_lines <= 6:
-            for i, line in enumerate(lines):
-                preview_lines.append(f"  {i + 1:4d} | {line}")
-        else:
-            for i in range(3):
-                preview_lines.append(f"  {i + 1:4d} | {lines[i]}")
-            preview_lines.append(f"       | ... ({total_lines - 6} lines omitted) ...")
-            for i in range(total_lines - 3, total_lines):
-                preview_lines.append(f"  {i + 1:4d} | {lines[i]}")
-        preview = "\n".join(preview_lines)
-        content_summary = (
-            f"{action} {rel}: {len(content)} chars, {total_lines} lines.\n"
-            f"--- preview ---\n{preview}\n--- end preview ---"
-        )
-        diff = unified_diff(old_content, content, rel)
-
-        try:
-            atomic_write_bytes(resolved, new_bytes)
-        except OSError as exc:
-            return _failed_result(call, "write_failed", f"Write error: {exc}")
-
-        new_file_hash = compute_sha256(new_bytes)
         metadata = {
             "path": rel,
-            "action": "overwrite" if exists_before else "create",
+            "action": ("overwrite" if exists_before else "create") if changed else "unchanged",
             "old_line_count": line_count(old_content),
             "new_line_count": total_lines,
             "old_size": len(old_content),
             "new_size": len(content),
             "old_size_bytes": len(old_bytes),
             "new_size_bytes": len(new_bytes),
-            "file_hash": new_file_hash,
+            "file_hash": compute_sha256(new_bytes) if changed else old_file_hash,
             **({"old_file_hash": old_file_hash} if old_file_hash is not None else {}),
         }
+        if not changed:
+            return ToolResult(
+                call_id=call.id, name=call.name, status="ok",
+                content=f"Unchanged {rel}: identical bytes; no file was written.",
+                metadata=metadata,
+            )
+
+        lines = content.split("\n")
+        action = "Overwrote" if exists_before else "Created"
+        preview_lines: list[str] = []
+        if total_lines <= 6:
+            for i, line in enumerate(lines):
+                preview_lines.append(f"  {i + 1:4d} | {bounded_text(line, 480)}")
+        else:
+            for i in range(3):
+                preview_lines.append(f"  {i + 1:4d} | {bounded_text(lines[i], 480)}")
+            preview_lines.append(f"       | ... ({total_lines - 6} lines omitted) ...")
+            for i in range(total_lines - 3, total_lines):
+                preview_lines.append(f"  {i + 1:4d} | {bounded_text(lines[i], 480)}")
+        preview = "\n".join(preview_lines)
+        content_summary = (
+            f"{action} {rel}: {len(content)} chars, {total_lines} lines.\n"
+            f"--- preview ---\n{preview}\n--- end preview ---"
+        )
+        content_summary = bounded_text(content_summary, _WRITE_RECEIPT_BYTES)
+        diff, truncated = _bounded_file_diff(old_content, content, rel)
+        if truncated:
+            metadata["diff_truncated"] = True
+
+        try:
+            atomic_write_bytes(resolved, new_bytes)
+        except OSError as exc:
+            return _failed_result(call, "write_failed", f"Write error: {exc}")
+
         return ToolResult(
             call_id=call.id,
             name=call.name,
@@ -1634,35 +1675,14 @@ async def edit_file_tool(
             )
 
         match_line_no = content.count("\n", 0, match_offset) + 1
-        try:
-            atomic_write_bytes(resolved, new_bytes)
-        except OSError as exc:
-            return _failed_result(call, "write_failed", f"Write error: {exc}")
-
         rel = relative_workspace_uri(resolved, Path(work_root).resolve())
-        new_lines = new_content.split("\n")
-        replaced_line_count = new_string.count("\n") + 1
-        start_idx = max(0, match_line_no - 1 - 3)
-        end_idx = min(len(new_lines), match_line_no - 1 + replaced_line_count + 3)
-        snippet_lines = []
-        for i in range(start_idx, end_idx):
-            marker = ">>" if (match_line_no - 1) <= i < (match_line_no - 1 + replaced_line_count) else "  "
-            snippet_lines.append(f"{marker} {i + 1:4d} | {new_lines[i]}")
-        snippet = "\n".join(snippet_lines)
-
+        changed = new_bytes != current_bytes
         total_lines = line_count(new_content)
-        content_summary = (
-            f"Edited {rel} (line {match_line_no}): "
-            f"replaced {len(old_string)} chars with {len(new_string)} chars. "
-            f"File now {total_lines} lines, {len(new_content)} chars.\n"
-            f"--- context around edit ---\n{snippet}\n--- end context ---"
-        )
-        diff = unified_diff(content, new_content, rel)
-        new_file_hash = compute_sha256(new_bytes)
+        new_file_hash = compute_sha256(new_bytes) if changed else current_file_hash
         raw_occurrence = matches.index((match_offset, match_end)) + 1
         metadata = {
             "path": rel,
-            "action": "edit",
+            "action": "edit" if changed else "unchanged",
             "start_line": match_line_no,
             "start": match_offset,
             "end": match_end,
@@ -1678,6 +1698,39 @@ async def edit_file_tool(
             "content_hash": local_content_hash,
             "matched_content_hash": local_content_hash,
         }
+        if not changed:
+            return ToolResult(
+                call_id=call.id, name=call.name, status="ok",
+                content=f"Unchanged {rel}: identical bytes; no file was written.",
+                metadata=metadata,
+            )
+
+        new_lines = new_content.split("\n")
+        replaced_line_count = new_string.count("\n") + 1
+        start_idx = max(0, match_line_no - 1 - 3)
+        last_nearby = min(len(new_lines), match_line_no - 1 + replaced_line_count + 3)
+        end_idx = min(last_nearby, start_idx + 8)
+        snippet_lines = []
+        for i in range(start_idx, end_idx):
+            marker = ">>" if (match_line_no - 1) <= i < (match_line_no - 1 + replaced_line_count) else "  "
+            snippet_lines.append(f"{marker} {i + 1:4d} | {bounded_text(new_lines[i], 400)}")
+        if end_idx < last_nearby:
+            snippet_lines.append("       | ... (additional lines omitted) ...")
+        snippet = "\n".join(snippet_lines)
+        content_summary = bounded_text(
+            f"Edited {rel} (line {match_line_no}): "
+            f"replaced {len(old_string)} chars with {len(new_string)} chars. "
+            f"File now {total_lines} lines, {len(new_content)} chars.\n"
+            f"--- context around edit ---\n{snippet}\n--- end context ---",
+            _WRITE_RECEIPT_BYTES,
+        )
+        diff, truncated = _bounded_file_diff(content, new_content, rel)
+        if truncated:
+            metadata["diff_truncated"] = True
+        try:
+            atomic_write_bytes(resolved, new_bytes)
+        except OSError as exc:
+            return _failed_result(call, "write_failed", f"Write error: {exc}")
         return ToolResult(
             call_id=call.id,
             name=call.name,

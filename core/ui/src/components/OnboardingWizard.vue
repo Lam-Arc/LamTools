@@ -63,7 +63,7 @@
                 <span><SlidersHorizontal :size="19" /></span>{{ t("偏好") }}
               </li>
             </ol>
-            <header class="onboarding-header" aria-live="polite">
+            <header v-if="!localOpen" class="onboarding-header" aria-live="polite">
               <span class="onboarding-icon" aria-hidden="true"><KeyRound :size="20" /></span>
               <div>
                 <h2 v-if="firstRun">
@@ -73,10 +73,12 @@
                 <h2 v-else>{{ t("配置聊天模型") }}</h2>
                 <p class="onboarding-hint">{{ modelConfigured
                   ? t("这些偏好适用于整个工作台，可随时在设置中调整。")
+                  : hasSplitNative() ? t("选择已有账号的服务，或在这台电脑上运行模型。")
                   : t("选择你已有账号的服务，或添加兼容 OpenAI 接口的服务。") }}</p>
               </div>
             </header>
 
+            <!-- (首次使用可直接部署本地模型，再进入原有偏好设置。) -->
             <div v-if="readyLanding" class="onboarding-actions">
               <button
                 class="btn btn--primary"
@@ -85,6 +87,9 @@
                 data-onboarding-continue-setup
                 @click="setupStarted = true"
               >{{ t("继续配置") }} <ArrowRight :size="16" aria-hidden="true" /></button>
+            </div>
+            <div v-else-if="!onPreferences && localOpen">
+              <DesktopLocalModels :first-run="firstRun" :save="saveLocal" @close="backToPresets" />
             </div>
             <form v-else-if="!onPreferences" class="onboarding-form" @submit.prevent="submitProvider">
               <div class="field">
@@ -127,6 +132,11 @@
                   ><Plus :size="15" aria-hidden="true" />{{ t("自定义服务") }}</button>
                 </div>
               </div>
+
+              <button
+                v-if="hasSplitNative()" class="btn btn--secondary" type="button" data-local-models
+                :disabled="saving || languageSaving" @click="setupStarted = true; localOpen = true"
+              ><Cpu :size="16" aria-hidden="true" />{{ t('本地模型') }}</button>
 
               <div v-if="editableService" class="onboarding-service-fields" :class="{ 'onboarding-service-fields--compact': customService && firstRun }">
                 <label class="field">{{ t("服务名称") }}
@@ -218,7 +228,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowRight, Check, ChevronDown, Globe2, KeyRound, LogIn, Plus, SlidersHorizontal } from 'lucide-vue-next'
+import { ArrowRight, Check, ChevronDown, Cpu, Globe2, KeyRound, LogIn, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import '@/styles/sunday-controls.css'
 import { trapDialogTab } from '@/composables/trapDialogTab.ts'
 import { isUiLanguage, t, UI_LANGUAGES, uiLanguage, type UiLanguage } from '@/i18n/index.ts'
@@ -226,6 +236,8 @@ import { CORE_PERMISSION_PRESET_DESCRIPTIONS, CORE_PERMISSION_PRESET_LABELS, nor
 import { inferKnownModel, inferredModelExtra, presetWithDefaultModel, PROVIDER_PRESETS } from '@/data/provider-presets.ts'
 import { themeToCSSVars, type ThemeData } from '@/helpers/theme.ts'
 import { openExternalUrl } from '@/helpers/openUrl.ts'
+import DesktopLocalModels from '@/components/DesktopLocalModels.vue'
+import { hasSplitNative } from '@/split/native'
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import type { FirstRunAgentPreferences } from '@/firstRun/agentPreferences.ts'
@@ -260,6 +272,7 @@ const apiKey = ref('')
 const saving = ref(false)
 const error = ref('')
 const modelSaved = ref(false)
+const localOpen = ref(false)
 const setupStarted = ref(false)
 const compactSetup = computed(() => props.firstRun && setupStarted.value)
 const modelConfigured = computed(() => props.firstRun && (modelSaved.value || props.modelReady))
@@ -376,15 +389,33 @@ async function submitProvider() {
   saving.value = true
   try {
     await props.save(payload)
-    if (props.firstRun) {
-      modelSaved.value = true
-      apiKey.value = ''
-    } else emit('finish')
+    modelConnected()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
     saving.value = false
   }
+}
+
+function modelConnected() {
+  localOpen.value = false
+  if (props.firstRun) {
+    modelSaved.value = true
+    apiKey.value = ''
+  } else emit('finish')
+}
+
+async function saveLocal(payload: CoreSettingsProviderPayload & { onboarding_request_id?: string }) {
+  saving.value = true
+  try {
+    await props.save(payload)
+    modelConnected()
+  } finally { saving.value = false }
+}
+
+function backToPresets() {
+  localOpen.value = false
+  void nextTick(() => dialog.value?.querySelector<HTMLElement>('[data-local-models]')?.focus())
 }
 
 async function selectLanguage(value: string) {
@@ -801,7 +832,8 @@ onBeforeUnmount(() => {
     overflow-y: auto;
   }
   .onboarding-card--first:not(.onboarding-card--compact) > div { overflow: visible; }
-  .onboarding-card--first .onboarding-setup { padding-block-start: var(--space-6); }
+  /* (进入本地模型后留出快速开始入口高度，避免窄窗口遮住步骤。) */
+  .onboarding-card--first:not(.onboarding-card--compact) .onboarding-setup { padding-block-start: var(--space-6); }
   .onboarding-direct-content { padding-block: var(--space-6) 0; }
   .onboarding-entry-icon { width: 60px; height: 60px; margin-bottom: var(--space-3); }
   .onboarding-entry-icon svg { width: 36px; height: 36px; }

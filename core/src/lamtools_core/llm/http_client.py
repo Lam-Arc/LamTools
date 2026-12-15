@@ -695,6 +695,14 @@ class CoreHttpLLMClient:
 
     def _headers(self, request: LLMRequest | None = None) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
+        # (每次发送重验模型和进程归属；停机后绝不复用旧端口或回退到云端。)
+        if self.config.provider_extra.get("local_runtime"):
+            from lamtools_core.local_models.binding import local_key
+            key = local_key(self.config.base_url, self.config.provider_extra,
+                            (request.model if request else "") or self.config.model_id)
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+            return headers
         protocol = self._protocol()
         auth = self._auth_scheme()
         headers.update(provider_auth_headers(

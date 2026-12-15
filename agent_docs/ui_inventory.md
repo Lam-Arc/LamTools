@@ -229,6 +229,8 @@
 | [core/ui/src/components/CoreWorkspaceMenu.vue](../core/ui/src/components/CoreWorkspaceMenu.vue) | button、event、grid、flex、reduced-motion、theme、tokens |
 | [core/ui/src/components/CoreWorkspaceTabDrawer.vue](../core/ui/src/components/CoreWorkspaceTabDrawer.vue) | button、dialog、event、flex、theme、tokens |
 | [core/ui/src/components/CoreWorkspaceTabs.vue](../core/ui/src/components/CoreWorkspaceTabs.vue) | button、event |
+| [core/ui/src/components/DesktopLocalHub.vue](../core/ui/src/components/DesktopLocalHub.vue) | button、switch、event、grid、flex、theme |
+| [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue) | button、switch、select、event、grid、flex、theme |
 | [core/ui/src/components/DirectCallView.vue](../core/ui/src/components/DirectCallView.vue) | button、select、event、grid、flex、theme、tokens |
 | [core/ui/src/components/DocumentEditor.vue](../core/ui/src/components/DocumentEditor.vue) | button、event |
 | [core/ui/src/components/FbTreeItem.vue](../core/ui/src/components/FbTreeItem.vue) | button、event、flex、tokens |

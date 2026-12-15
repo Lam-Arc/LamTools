@@ -34,6 +34,7 @@ from lamtools_core.llm.helpers import folded_tool_call_repair_enabled
 from lamtools_core.llm.profiles import declared_reasoning_levels, reasoning_off_supported
 from lamtools_core.config import build_config_operation_catalog
 from lamtools_core.config.provider_store import ProviderConfig, ProviderStore, mask_api_key
+from lamtools_core.local_models.binding import is_local
 from lamtools_core.config.root import fallback_project_root
 from lamtools_core.update.operations import build_update_operation_catalog
 from lamtools_core.attachment import CoreAttachmentStore
@@ -327,6 +328,13 @@ def create_core_agent_http_app(
     advertised_url: str | None = None,
     crossdesk_pairing: CrossDeskPairingAuthority | None = None,
 ) -> FastAPI:
+    # (桌面启动时一次性接收独立令牌，避免命令工具或其他子进程继承控制权限。)
+    local_models_token = os.environ.pop("SUNDAY_LOCAL_MODELS_TOKEN", "")
+    local_models = None
+    if local_models_token:
+        from lamtools_core.local_models.router import DesktopModels, create_router as local_models_router
+        from lamtools_core.config.root import core_config_root
+        local_models = DesktopModels.for_desktop(core_config_root() / "local-models")
     # user:“给我把 2 阶段做完，前端除外”+(原HTTP静态宿主的公开地址由启动者明确提供，不相信请求Host或推测Tauri端口)。
     from lamtools_core.plugin_system.web_app import WebAppValues
     web_app_value = WebAppValues.from_url(advertised_url) if advertised_url is not None else None
@@ -1192,6 +1200,11 @@ def create_core_agent_http_app(
         )
 
     async def shutdown_core_agent() -> None:
+        if local_models is not None:
+            try:
+                await local_models.close()
+            except OSError:
+                _logger.warning("Local model cleanup could not remove temporary files")
         from lamtools_core.sub_agent_supervisor import (
             set_agent_run_store_factory,
             shutdown_sub_agent_supervisors,
@@ -1354,6 +1367,8 @@ def create_core_agent_http_app(
         prefix="/api/core",
     )
     app.include_router(create_core_live_router(live_context), prefix="/api/core")
+    if local_models is not None:
+        app.include_router(local_models_router(local_models, local_models_token), prefix="/api/core")
     from ..file_library.http import create_file_library_router
     app.include_router(
         create_file_library_router(
@@ -3566,6 +3581,8 @@ def _list_llm_provider_configs() -> list[dict[str, Any]]:
             "base_url": provider.base_url,
             "api_key": mask_api_key(provider.api_key),
             "has_api_key": bool(provider.api_key),
+            # (启动与刷新返回同一免填标记，防止首次引导反复弹出。)
+            **({"key_optional": True} if is_local(provider.base_url, provider.extra) else {}),
             "is_default": provider.is_default,
             "extra": dict(provider.extra),
         }

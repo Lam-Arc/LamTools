@@ -2,9 +2,14 @@
   <div
     ref="catalogEl"
     class="mc"
-    :class="{ 'mc--inspector': inspectorOpen && !creatingProvider, 'mc--overlay': overlayInspector, 'mc--narrow': narrowCatalog }"
+    :class="{ 'mc--local': localOpen, 'mc--inspector': inspectorOpen && !creatingProvider, 'mc--overlay': overlayInspector, 'mc--narrow': narrowCatalog }"
     data-model-catalog
   >
+    <!-- (保留目录的搜索、视图和滚动状态，管理本机模型不另开应用。) -->
+    <DesktopLocalModels
+      v-if="localOpen" :models="models" :providers="providers" :initial-provider="localProvider" :save="saveLocal" :embedded="localEntry === 'tab'"
+      @close="closeLocal()" @saved="closeLocal(true)"
+    />
     <!-- ── 命令条：搜索 / 视图 / 筛选 / 探测 ─────────────────────────── -->
     <header class="mc-bar" :inert="draft ? true : undefined">
       <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(模型搜索复用结构，保留结果数量与原尺寸)。 -->
@@ -39,6 +44,13 @@
           @click="probeAll(true)"
         >
           <RefreshCw :size="15" :stroke-width="1.9" :class="{ 'mc-spin sunday-spin sunday-spin--slow': probing }" aria-hidden="true" />
+        </button>
+        <button
+          v-if="canManageLocal && localEntry === 'toolbar'" ref="localButton" class="btn btn--secondary mc-add-provider"
+          type="button" data-local-models @click="openLocal()"
+        >
+          <Cpu :size="15" :stroke-width="1.9" aria-hidden="true" />
+          <span>{{ t('本地模型') }}</span>
         </button>
         <button class="btn btn--primary mc-add-provider" type="button" data-provider-create @click="openProviderCreate()">
           <Plus :size="14" :stroke-width="2.2" aria-hidden="true" />
@@ -252,7 +264,7 @@
                 <RefreshCw :size="13" :stroke-width="1.9" :class="{ 'mc-spin sunday-spin sunday-spin--slow': probingIds.has(shelf.provider.id) }" aria-hidden="true" />
               </button>
               <button
-                v-if="shelf.provider"
+                v-if="shelf.provider && mayAddModel(shelf.provider)"
                 class="mc-icon mc-icon--xs"
                 type="button"
                 :aria-label="t('在这个供应商下新增模型')"
@@ -263,14 +275,15 @@
                 <Plus :size="14" :stroke-width="2.1" aria-hidden="true" />
               </button>
               <button
-                v-if="shelf.provider"
+                v-if="shelf.provider && (canManageLocal || !shelf.provider.extra?.local_runtime)"
                 class="mc-icon mc-icon--xs"
                 type="button"
-                :aria-label="t('编辑供应商')"
+                :aria-label="shelf.provider.extra?.local_runtime ? t('管理本地模型') : t('编辑供应商')"
                 :data-provider-edit="shelf.provider.id"
                 @click="openProviderEdit(shelf.provider)"
               >
-                <Pencil :size="13" :stroke-width="1.9" aria-hidden="true" />
+                <Cpu v-if="shelf.provider.extra?.local_runtime" :size="14" aria-hidden="true" />
+                <Pencil v-else :size="13" :stroke-width="1.9" aria-hidden="true" />
               </button>
               <template v-if="shelf.kind === 'group' && shelf.group">
                 <button class="mc-icon mc-icon--xs" type="button" :aria-label="t('添加已有模型')" :data-model-group-members="shelf.group.id" @click="openGroupMembers(shelf.group)">
@@ -340,7 +353,7 @@
               />
             </div>
             <button
-              v-if="shelf.provider && shelf.models.length < 4"
+              v-if="shelf.provider && mayAddModel(shelf.provider) && shelf.models.length < 4"
               class="mc-tile mc-tile--slot"
               type="button"
               :aria-label="t('新增模型')"
@@ -358,7 +371,7 @@
 
           <div v-else class="mc-shelf-empty">
             <SundayStatus kind="empty">{{ query || activeFilterCount ? t('没有匹配的模型') : t('还没有模型') }}</SundayStatus>
-            <button v-if="shelf.provider && !query" class="mc-text-btn" type="button" @click="openModelCreate(shelf.provider.id)">
+            <button v-if="shelf.provider && mayAddModel(shelf.provider) && !query" class="mc-text-btn" type="button" @click="openModelCreate(shelf.provider.id)">
               {{ t('添加模型') }}
             </button>
           </div>
@@ -868,16 +881,16 @@
 
         <dl class="mc-spec">
           <div><dt>{{ t('接口地址') }}</dt><dd class="mc-mono">{{ selectedProvider.base_url || '—' }}</dd></div>
-          <div><dt>{{ t('密钥') }}</dt><dd>{{ selectedProvider.has_api_key ? t('已配置') : t('未配置') }}</dd></div>
+          <div><dt>{{ t('密钥') }}</dt><dd>{{ selectedProvider.extra?.local_runtime ? t('无需填写') : selectedProvider.has_api_key ? t('已配置') : t('未配置') }}</dd></div>
           <div v-if="statusOf(selectedProvider.id).checked_at"><dt>{{ t('检测时间') }}</dt><dd>{{ shortTime(statusOf(selectedProvider.id).checked_at) }}</dd></div>
           <div v-if="statusOf(selectedProvider.id).model_count"><dt>{{ t('接口模型数') }}</dt><dd>{{ statusOf(selectedProvider.id).model_count }}</dd></div>
         </dl>
 
         <footer class="mc-insp-actions">
-          <button class="btn btn--primary" type="button" data-provider-edit="1" @click="openProviderEdit(selectedProvider)">
-            {{ t('编辑') }}
+          <button v-if="canManageLocal || !selectedProvider.extra?.local_runtime" class="btn btn--primary" type="button" data-provider-edit="1" @click="openProviderEdit(selectedProvider)">
+            {{ selectedProvider.extra?.local_runtime ? t('管理本地模型') : t('编辑') }}
           </button>
-          <button class="btn btn--ghost" type="button" data-provider-add-model="1" @click="openModelCreate(selectedProvider.id)">
+          <button v-if="!selectedProvider.extra?.local_runtime" class="btn btn--ghost" type="button" data-provider-add-model="1" @click="openModelCreate(selectedProvider.id)">
             {{ t('新增模型') }}
           </button>
           <button class="mc-icon mc-icon--xs mc-danger" type="button" :aria-label="t('删除供应商')" data-provider-delete="1" @click="requestDeleteProvider(selectedProvider)">
@@ -908,6 +921,7 @@ import { gsap } from 'gsap'
 import {
   ArrowUpRight,
   Brain,
+  Cpu,
   Eye,
   EyeOff,
   MessageCircle,
@@ -920,6 +934,8 @@ import {
   Trash2,
   X,
 } from 'lucide-vue-next'
+import DesktopLocalModels from '@/components/DesktopLocalModels.vue'
+import { hasSplitNative } from '@/split/native'
 import CoreModelCatalogViewToggle from '@/components/CoreModelCatalogViewToggle.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
 import UiSelect from '@/components/UiSelect.vue'
@@ -963,16 +979,20 @@ const props = withDefaults(defineProps<{
   catalogView?: CoreModelCatalogView
   requestRpc?: Rpc
   persistCatalog?: Persist
+  localEntry?: 'tab' | 'toolbar' | 'hidden'
+  localVisible?: boolean
   draftGuard?: SettingsDraftGuard
   allowEnvironmentImport?: boolean
 }>(), {
   modelGroups: () => [],
   catalogView: 'provider',
   allowEnvironmentImport: false,
+  localEntry: 'toolbar',
 })
 
 const emit = defineEmits<{
   'update:catalogView': [value: CoreModelCatalogView]
+  'update:localVisible': [value: boolean]
   'create-provider': [payload: CoreSettingsProviderPayload]
   'update-provider': [payload: CoreSettingsProviderPayload]
   'delete-provider': [providerId: string]
@@ -1051,6 +1071,25 @@ const probing = ref(false)
 const probingIds = reactive(new Set<string>())
 
 const query = ref('')
+const canManageLocal = computed(() => props.localEntry !== 'hidden' && hasSplitNative() && !!props.persistCatalog)
+const localProvider = ref<CoreSettingsProvider>()
+const localStandalone = ref(false)
+const localOpen = computed({
+  get: () => props.localEntry === 'tab' ? props.localVisible : localStandalone.value,
+  set: (value: boolean) => {
+    if (props.localEntry === 'tab') emit('update:localVisible', value)
+    else localStandalone.value = value
+  },
+})
+watch(() => props.localVisible, visible => {
+  if (!visible) localProvider.value = undefined
+  else {
+    if (draft.value && !settingsDraft.dirty.value) closeDraftNow()
+    closeInspector()
+    filtersOpen.value = false
+  }
+})
+const localButton = ref<HTMLButtonElement>()
 const filtersOpen = ref(false)
 const providerFilter = ref('all')
 const groupFilter = ref('all')
@@ -1779,7 +1818,40 @@ function openProviderCreate(presetId?: string): void {
   showKey.value = Boolean(preset?.defaultApiKey)
 }
 
+// (本地模型复用目录的异步保存与错误处理，不改变已有云服务。)
+function mayAddModel(provider: CoreSettingsProvider) {
+  const runtime = provider.extra?.local_runtime
+  return !runtime || (runtime === 'external' && canManageLocal.value)
+}
+
+function openLocal(provider?: CoreSettingsProvider): void {
+  if (!canManageLocal.value || draft.value || saving.value) return
+  localProvider.value = provider
+  closeInspector()
+  filtersOpen.value = false
+  localOpen.value = true
+}
+
+function closeLocal(saved = false): void {
+  localOpen.value = false
+  if (saved) noticeText.value = t('已添加本地模型')
+  void nextTick(() => {
+    localButton.value?.focus()
+    for (const provider of props.providers) {
+      if (provider.extra?.local_runtime && provider.extra.local_runtime !== 'external') void probeProvider(provider.id)
+    }
+  })
+}
+
+async function saveLocal(payload: CoreSettingsProviderPayload, existingId?: string) {
+  const body = existingId ? payload.models?.[0] : payload
+  if (!body || !await persist(existingId ? 'create-model' : 'create-provider', body as unknown as Record<string, unknown>)) {
+    throw new Error(draftError.value || t('保存失败'))
+  }
+}
+
 function openProviderEdit(provider: CoreSettingsProvider): void {
+  if (provider.extra?.local_runtime) return openLocal(provider)
   const extra = { ...(provider.extra || {}) }
   const budget = extra.monthly_budget_usd
   delete extra.monthly_budget_usd
@@ -1812,6 +1884,8 @@ const defaultModelFields: SuggestedModelFields = {
 const suggestedFieldsByDraft = new WeakMap<ModelDraft, SuggestedModelFields>()
 
 function openModelCreate(providerId: string): void {
+  const provider = props.providers.find(item => item.id === providerId)
+  if (provider?.extra?.local_runtime) return openLocal(provider)
   openDraft({
     kind: 'model',
     mode: 'create',

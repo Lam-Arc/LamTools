@@ -20,6 +20,8 @@ from typing import Any
 from lamtools_core.config.model_store import OUTPUT_TYPES, ModelConfig, ModelStore, normalize_output_type
 from lamtools_core.config.provider_store import ProviderConfig, ProviderStore
 
+from lamtools_core.local_models.binding import is_local
+
 from .executor import DirectExecutor, DirectModelTarget
 from .store import DirectCallRecord, DirectCallResult, DirectCallStore
 
@@ -97,6 +99,9 @@ class DirectCallService:
                 "thinking_supported": model.thinking_supported,
                 "pricing": dict(model.pricing),
                 "has_api_key": bool(provider.api_key) if provider is not None else False,
+                # (本机免填仅适用于经过本机路由的文本模型，运行时照常核实进程。)
+                **({"key_optional": True} if provider and normalize_output_type(model.output_type) == "text"
+                   and is_local(provider.base_url, provider.extra) else {}),
                 "notes": model.notes,
             })
         items.sort(key=lambda item: (item["output_type"], (item["display_name"] or "").casefold()))

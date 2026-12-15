@@ -198,6 +198,8 @@ const MessageView = defineAsyncComponent(() => import('@/components/MessageView.
 const PingRing = defineAsyncComponent(() => import('@/pet/ui/PingRing.vue'))
 const TrayPreview = defineAsyncComponent(() => import('./TrayPreview.vue'))
 const CaptureEditor = defineAsyncComponent(() => import('@/pet/ui/CaptureEditor.vue'))
+// (展示同一个本机入口，预览不下载组件、不读文件、不调用服务。)
+const DesktopLocalModels = defineAsyncComponent(() => import('@/components/DesktopLocalModels.vue'))
 const CoreModelCatalog = defineAsyncComponent(() => import('@/components/CoreModelCatalog.vue'))
 const CorePetEditor = defineAsyncComponent(() => import('@/components/CorePetEditor.vue'))
 const CoreLoadToolsEditor = defineAsyncComponent(() => import('@/components/CoreLoadToolsEditor.vue'))
@@ -361,6 +363,7 @@ const entries = [
   // user:“超过 N 个键值折叠成「+N」（展开可看全部）”+(键值胶囊的折叠与三种状态徽章在展厅可切换)。
   { name: 'ProcessKvPill', category: '展示', description: 'API 与状态查询的键值胶囊：折叠 +N、成功/失败/进行中徽章与耗时', source: processKvPillSource, sourcePath: 'src/components/process/ProcessKvPill.vue' },
   // user:“提高前端一致性与开发效率”+(大型源码按需载入并缓存，避免打开整个展厅时先加载)。
+  { name: 'DesktopLocalModels', category: '组合', group: '设置与外观', description: '本地模型：通过 DesktopLocalHub 核对 Hugging Face 版本、筛选本机方案并一键部署。可切换 Qwen4、GGUF 和本机服务；预览不联网、不读取设备信息或启动引擎。', source: '', loadSource: () => import('@/components/DesktopLocalModels.vue?raw') },
   { name: 'CoreModelCatalog', category: '组合', group: '设置与外观', description: '模型目录、筛选与详情；示例数据仅在本地', source: '', loadSource: () => import('@/components/CoreModelCatalog.vue?raw') },
 ]
 // user:“建立统一的 Design Tokens”+(展示四个主题区域，便于核对桌宠和其他页面的输入区配色)。
@@ -926,7 +929,7 @@ onBeforeUnmount(() => {
     </section>
     <p v-if="!visible.length">没有匹配的交互预览；可调整筛选条件或搜索源码目录。</p>
     <!-- user:“实时预览”+(网络工具的整版页面使用宽预览以保留原布局)。 -->
-    <section v-for="item in visible" :key="item.name" class="specimen" :class="{ 'specimen--wide': item.category === '动效' || item.category === '按钮' || item.category === '材质' || item.name === 'MessageView' || item.name === 'DirectCallView' || item.name === 'CoreSkillsEditor' || item.name === 'CoreHooksEditor' || item.name === 'StudyGraph' || item.name === 'NotesManager' || item.name.startsWith('Network') || item.name === 'MaterialsView' || item.name === 'CoreWorkspace' || item.name === 'CoreSplitPreview' || item.name === 'WorkflowCanvas' || item.name === 'CoreProjectSettings' || item.name === 'SearchShell' || item.name === 'CoreSettings' || item.name === 'CoreModelCatalog' || item.name === 'CoreLoadToolsEditor' || item.name === 'CorePluginSystemEditor' || item.name === 'CoreArrangeManager' || item.name === 'CaptureEditor' || item.name === 'CorePetEditor' || item.name === 'SettingsShell' || item.name === 'CorePendingDecisionPanel' }">
+    <section v-for="item in visible" :key="item.name" class="specimen" :class="{ 'specimen--wide': item.category === '动效' || item.category === '按钮' || item.category === '材质' || item.name === 'MessageView' || item.name === 'DirectCallView' || item.name === 'CoreSkillsEditor' || item.name === 'CoreHooksEditor' || item.name === 'StudyGraph' || item.name === 'NotesManager' || item.name.startsWith('Network') || item.name === 'MaterialsView' || item.name === 'CoreWorkspace' || item.name === 'CoreSplitPreview' || item.name === 'WorkflowCanvas' || item.name === 'CoreProjectSettings' || item.name === 'SearchShell' || item.name === 'CoreSettings' || item.name === 'CoreModelCatalog' || item.name === 'DesktopLocalModels' || item.name === 'CoreLoadToolsEditor' || item.name === 'CorePluginSystemEditor' || item.name === 'CoreArrangeManager' || item.name === 'CaptureEditor' || item.name === 'CorePetEditor' || item.name === 'SettingsShell' || item.name === 'CorePendingDecisionPanel' }">
       <div><span class="category">{{ item.category === '组合' ? '页面与组合' : item.category }}<template v-if="'group' in item"> · <span data-composite-group>{{ item.group }}</span></template></span><h2 :id="`specimen-${item.name}`" tabindex="-1">{{ item.name }}</h2><p>{{ item.description }}</p><div v-for="path in sourcePaths(item)" :key="path" :data-source-path="path"><code>{{ path }}</code><button class="source-button btn btn--quiet btn--sm" type="button" @click="copySource(path)">复制源码路径</button><span v-if="copiedSource === path" role="status">路径已复制</span><span v-else-if="copySourceError === path" role="status">复制失败，请手动选择路径</span></div><div><button class="source-button btn btn--quiet btn--sm" type="button" :data-source="item.name" :aria-expanded="openSource === item.name" @click="toggleSource(item)">{{ openSource === item.name ? '收起源码' : '查看源码' }}</button></div></div>
       <!-- user:“实时预览、参数调整、变体对比”+(启用材质时提供本地主题渐变示例，不改应用主题)。 -->
       <div class="preview" :style="item.name === 'SundayButton' && buttonMaterial ? { '--theme-control-image': 'linear-gradient(135deg, var(--theme-control-solid), color-mix(in srgb, var(--theme-control-solid) 80%, var(--theme-control-text)))' } : undefined">
@@ -1084,6 +1087,7 @@ onBeforeUnmount(() => {
           <div class="study-sidebar-preview"><StudySidebar :courses="studyPreviewCourses" :active="studyPreviewActive" :notes-enabled="studyPreviewNotes" :load-children="loadStudyPreviewChildren" :open-node="openStudyPreviewNode" :select="id => { studyPreviewActive = id; studyPreviewResult = id }" /></div>
           <span data-study-preview-result>{{ studyPreviewResult }}</span>
         </template>
+        <DesktopLocalModels v-else-if="item.name === 'DesktopLocalModels'" preview />
         <template v-else-if="item.name === 'CoreModelCatalog'">
           <button v-if="!catalogRequested && !query.trim()" class="btn btn--secondary" type="button" data-load-catalog @click="catalogRequested = true">加载模型目录预览</button>
           <template v-else>

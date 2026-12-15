@@ -28,6 +28,7 @@ import {
 import { t } from '@/i18n/index.ts'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(调用历史筛选复用标签键盘导航)。
 import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
+import { credentialsConfigured } from '@/components/model-catalog/access'
 import UiSelect from '@/components/UiSelect.vue'
 
 type OutputType = 'text' | 'image' | 'video' | 'audio'
@@ -47,6 +48,7 @@ interface DirectModel {
   thinking_supported: boolean
   pricing: Record<string, number>
   has_api_key: boolean
+  key_optional?: boolean
   notes: string
 }
 
@@ -139,7 +141,8 @@ const selectedModel = computed(() => models.value.find(model => model.model_reco
 const outputType = computed<OutputType>(() => selectedModel.value?.output_type || 'text')
 const prompts = computed(() => inputText.value.split('\n').map(line => line.trim()).filter(Boolean))
 const promptCount = computed(() => prompts.value.length)
-const modelReady = computed(() => Boolean(selectedModel.value?.has_api_key))
+// (与首次配置共用免填判定；本机模型无持久密钥也可运行文本直调。)
+const modelReady = computed(() => credentialsConfigured(selectedModel.value))
 const hasImageModel = computed(() => models.value.some(model => model.output_type === 'image'))
 
 const outputOptions: Array<{ value: OutputType; label: string }> = [
@@ -642,7 +645,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
             <span class="dc-model-name">{{ model.display_name }}</span>
             <span class="dc-model-meta">
               {{ model.provider_name || model.provider_id }}
-              <i v-if="!model.has_api_key" class="dc-warn">{{ t('缺密钥') }}</i>
+              <i v-if="!credentialsConfigured(model)" class="dc-warn">{{ t('缺密钥') }}</i>
             </span>
           </button>
         </template>

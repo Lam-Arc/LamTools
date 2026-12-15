@@ -5,6 +5,8 @@ import DirectCallView from '@/components/DirectCallView.vue'
 // user:“交互测试”+(模型、调用和历史均为本地示例，不调用模型或读写真实参数)。
 const models = [
   { model_record_id: 'sample-text', model_id: 'text', display_name: '示例文本模型', provider_id: 'sample', provider_name: '示例', output_type: 'text', has_api_key: true },
+  // (展厅验证本地文本模型免填密钥，不会真正联机。)
+  { model_record_id: 'sample-local', model_id: 'local', display_name: '示例本地模型', provider_id: 'local', provider_name: 'llama.cpp', output_type: 'text', has_api_key: false, key_optional: true },
   { model_record_id: 'sample-image', model_id: 'image', display_name: '示例图片模型', provider_id: 'sample', provider_name: '示例', output_type: 'image', has_api_key: true },
 ]
 let call: Record<string, any> | null = null

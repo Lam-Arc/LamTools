@@ -3,7 +3,7 @@
   Build the Sunday standalone desktop application and Windows setup.
 .DESCRIPTION
   Usage:
-    .\scripts\package.ps1 [-SkipTauri]
+    .\scripts\package.ps1 [-SkipTauri] [-TidePayloadDir <folder>]
 
   Steps:
     1. Build the Core Desktop UI frontend (Vite SPA)
@@ -11,7 +11,7 @@
     3. Build the Tauri application executable without a Tauri bundle
     4. Stage the application/backend and compile the repository-owned Inno installer
 #>
-param([switch]$SkipTauri)
+param([switch]$SkipTauri, [string]$TidePayloadDir)
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -146,6 +146,9 @@ if (-not $SkipTauri) {
     }
     Copy-Item -LiteralPath $TransportBinary -Destination (Join-Path $StageDir "sunday-p2p.exe")
     Copy-Item -LiteralPath $BackendBundle -Destination (Join-Path $StageDir "sunday-backend") -Recurse
+    if ($TidePayloadDir) {
+        & "$Root\core\desktop\installer\stage-tide-compact.ps1" -PayloadDir $TidePayloadDir -BackendDir (Join-Path $StageDir "sunday-backend")
+    }
 
     # user:“在这一次的 setup 里头再打一个清理脚本”+(安装包带上 Constant 数据库
     # 清理入口：停进程、剥历史内联图片、裁掉过期同步日志、VACUUM)。

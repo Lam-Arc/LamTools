@@ -26,6 +26,9 @@
   min-width: 0;
 }
 
+/* (切换本地管理页时保留目录实例、筛选和侧栏尺寸观察器。) */
+.mc--local > :not([data-local-panel]) { display: none !important; }
+
 .mc-bar { grid-row: 1; }
 .mc-chips { grid-row: 2; }
 .mc-signal { grid-row: 3; }

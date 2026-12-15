@@ -935,6 +935,7 @@ import MobileSessionSettings from '@/components/MobileSessionSettings.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import { useComputerUseOverlay } from '@/computerUse/useComputerUseOverlay'
 import AppRail from '@/components/AppRail.vue'
+import { credentialsConfigured } from '@/components/model-catalog/access'
 import { firstRunVisibleAfterStartup, isFirstRunClosed, readFirstRunMemory, writeFirstRunMemory } from '@/firstRun/firstRun.ts'
 import { loadAgentPreferences, saveAgentPreferences, type FirstRunAgentPreferences } from '@/firstRun/agentPreferences.ts'
 import CoreUpdateCard from '@/components/CoreUpdateCard.vue'
@@ -1065,6 +1066,7 @@ type RawProvider = {
   api_type?: string
   base_url?: string
   has_api_key?: boolean
+  key_optional?: boolean
   extra?: Record<string, unknown> | null
 }
 
@@ -2172,9 +2174,10 @@ const modelCatalogView = ref<CoreModelCatalogView>('provider')
 const defaultModelId = ref('')
 
 // (完成配置这一步需要一个可选的聊天模型和它所属服务的密钥。)
+// An already configured desktop-local model does not require a cloud key.
 const configuredChatModels = computed(() => availableModels.value.filter(model =>
   model.enabled !== false && (!model.capability || model.capability === 'text' || model.capability === 'multimodal')
-  && availableProviders.value.some(provider => provider.id === model.provider_id && provider.has_api_key === true),
+  && availableProviders.value.some(provider => provider.id === model.provider_id && credentialsConfigured(provider)),
 ))
 const hasConfiguredProvider = computed(() => configuredChatModels.value.length > 0)
 

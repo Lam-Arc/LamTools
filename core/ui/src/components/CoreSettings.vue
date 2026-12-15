@@ -105,11 +105,14 @@
         <!-- user:“去把模型调用台从左竖栏 apprail 中移除，放进设置-模型与供应商里面作为一个子功能，自行设计”+
              (调用台是这一区的第二个子视图：配置默认停在供应商与模型，切过去才是直接调用模型试跑。
               用 v-show 留住配置面板，切走再切回来不会丢掉正在编辑的草稿。) -->
-        <div class="models-view-switch" data-settings-models-view>
-          <SundaySegmented v-model="modelsView" :label="t('模型与供应商视图')" :options="modelsViewOptions" />
+        <div class="models-view-switch" :class="{ 'models-view-switch--desktop': showLocalTab }" data-settings-models-view>
+          <SundaySegmented :model-value="modelsView" :label="t('模型与供应商视图')" :options="modelsViewOptions" @update:model-value="switchModels" />
         </div>
-        <div v-show="modelsView === 'catalog'" class="models-view-body">
+        <div v-show="modelsView !== 'direct'" class="models-view-body">
         <CoreModelCatalog
+          :local-entry="showLocalTab ? 'tab' : 'hidden'"
+          :local-visible="modelsView === 'local'"
+          @update:local-visible="(visible) => switchModels(visible ? 'local' : 'catalog')"
           :models="models"
           :providers="providers"
           :model-groups="modelGroups"
@@ -638,6 +641,7 @@ import {
 import { openUpdatePage } from '@/helpers/update.ts'
 import SettingsShell from '@/components/SettingsShell.vue'
 import CoreModelCatalog from '@/components/CoreModelCatalog.vue'
+import { hasSplitNative } from '@/split/native'
 // user:“放进设置-模型与供应商里面作为一个子功能”+(直接复用调用台组件，不另写一份)。
 import DirectCallView from '@/components/DirectCallView.vue'
 import SundaySegmented from '@/components/SundaySegmented.vue'
@@ -792,8 +796,18 @@ const sections = computed<SettingsSection[]>(() => (
 // user:“去把模型调用台从左竖栏 apprail 中移除，放进设置-模型与供应商里面作为一个子功能，自行设计”+
 // (默认仍是供应商与模型；调用台作为同区第二个子视图，名字沿用原来的「调用台」)。
 const modelsView = ref('catalog')
+// (桌面端以独立页呈现部署与本机资源，既有调用台和模型编辑草稿留在原位。)
+const showLocalTab = computed(() =>
+  props.commandShellPlatform !== 'mobile' && props.commandShellPlatform !== 'web' && !!props.persistCatalog && hasSplitNative())
+function switchModels(view: string) {
+  if (view === 'local') {
+    if (showLocalTab.value) draftGuard.requestNavigation(() => { modelsView.value = view }, { section: 'models' })
+  } else modelsView.value = view
+}
+watch(showLocalTab, (visible) => { if (!visible && modelsView.value === 'local') modelsView.value = 'catalog' })
 const modelsViewOptions = computed(() => [
   { value: 'catalog', label: t('供应商与模型') },
+  ...(showLocalTab.value ? [{ value: 'local', label: t('本地模型') }] : []),
   { value: 'direct', label: t('调用台') },
 ])
 

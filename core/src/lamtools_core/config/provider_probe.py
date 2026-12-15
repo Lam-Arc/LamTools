@@ -173,12 +173,22 @@ async def probe_provider(provider: Any) -> dict[str, Any]:
             "checked_at": checked_at,
         }
 
+    # (本地实际探测只对当前托管进程出示临时密钥，外部本机服务不发送虚构密钥。)
+    local = getattr(provider, "extra", {}) or {}
+    if local.get("local_runtime"):
+        from lamtools_core.local_models.binding import local_key
+        try:
+            api_key = local_key(base_url, local)
+        except ValueError as exc:
+            return record("unreachable", str(exc))
     try:
         models_url, headers = _probe_route(provider, base_url, api_key)
     except ValueError:
         return record("invalid", "接口地址必须是有效且不含凭据的 HTTP(S) 地址")
     if not api_key:
-        return record("missing_key", "尚未配置 API Key")
+        if local.get("local_runtime") != "external":
+            return record("missing_key", "尚未配置 API Key")
+        headers = {"Accept": "application/json"}
     if models_url is None:
         return record("no_model_list", "此接口不支持列表探测，请手动填写模型 ID；尚未验证连接", reason="unsupported_list")
 
@@ -241,6 +251,7 @@ async def probe_providers(providers: list[Any], *, force: bool = False) -> dict[
         record = cached.get(provider.id)
         if (
             not force
+            and not (getattr(provider, "extra", {}) or {}).get("local_runtime")
             and isinstance(record, dict)
             and record.get("checked_at_epoch")
             and now - float(record["checked_at_epoch"]) < CACHE_TTL_SECONDS

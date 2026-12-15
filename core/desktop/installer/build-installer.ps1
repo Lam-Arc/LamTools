@@ -209,6 +209,69 @@ foreach ($requiredFile in $requiredFiles) {
     }
 }
 
+# Bind the known native payload to the Broker's compile-time SHA-256 manifest.
+# No profile, login key, provider approval, or other machine state is staged.
+$nativeRuntimeSpecs = @(
+    @{ Path = 'crossdesk-runtime\sunday_crossdesk_host.dll'; Name = 'sunday_crossdesk_host.dll' },
+    @{ Path = 'crossdesk-runtime\slint_cpp.dll'; Name = 'slint_cpp.dll' },
+    @{ Path = 'wgc_plugin.dll'; Name = '@wgc_plugin.dll' }
+)
+$nativeRuntimeDir = Join-Path $source 'crossdesk-runtime'
+$brokerPath = Join-Path $source 'sunday-p2p.exe'
+$brokerImage = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($brokerPath))
+$manifestMatcher = 'sunday_crossdesk_host\.dll:[0-9]+:[a-fA-F0-9]{64};slint_cpp\.dll:[0-9]+:[a-fA-F0-9]{64};@wgc_plugin\.dll:[0-9]+:[a-fA-F0-9]{64}'
+$stockCrossDeskRuntime = [regex]::IsMatch($brokerImage, $manifestMatcher)
+$nativeFilesSeen = @($nativeRuntimeSpecs | Where-Object { Test-Path -LiteralPath (Join-Path $source $_.Path) }).Count
+if (-not $stockCrossDeskRuntime -and $nativeFilesSeen -gt 0) {
+    throw 'CrossDesk native files require their matching pinned Broker.'
+}
+if ($stockCrossDeskRuntime) {
+    if (-not (Test-Path -LiteralPath $nativeRuntimeDir -PathType Container) -or
+        ((Get-Item -LiteralPath $nativeRuntimeDir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Expected a regular CrossDesk runtime directory, not a link or missing directory.'
+    }
+    $parts = @(
+        foreach ($entry in $nativeRuntimeSpecs) {
+            $path = Join-Path $source $entry.Path
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+                throw "CrossDesk native file is missing from the stage: $($entry.Path)"
+            }
+            $item = Get-Item -LiteralPath $path
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "CrossDesk native file is a link: $($entry.Path)"
+            }
+            $sha = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            ('{0}:{1}:{2}' -f $entry.Name, $item.Length, $sha)
+        }
+    )
+    if ($brokerImage.IndexOf(($parts -join ';'), [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw 'The staged CrossDesk runtime does not match the Broker manifest.'
+    }
+}
+
+# A hosted deployment policy is an externally approved release input, never
+# synthesized by this installer. Bind its bytes to the matching shell before
+# staging. Local/unconfigured builds do not receive a provider approval file.
+$policyPath = Join-Path $source 'crossdesk-official-deployment.json'
+$packagedOfficialPolicy = $false
+if (Test-Path -LiteralPath $policyPath) {
+    if (-not $stockCrossDeskRuntime) { throw 'An official policy needs its matching native runtime.' }
+    $policyItem = Get-Item -LiteralPath $policyPath
+    if ($policyItem.PSIsContainer -or ($policyItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $policyItem.Length -gt 8192) { throw 'Invalid official CrossDesk release policy.' }
+    $contents = Get-Content -LiteralPath $policyPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (@($contents.PSObject.Properties.Name).Count -ne 2 -or $contents.mode -cne 'official-crossdesk' -or
+        $contents.officialUseApproved -isnot [bool] -or -not $contents.officialUseApproved) {
+        throw 'Official CrossDesk release policy is unapproved or has unexpected fields.'
+    }
+    $digest = (Get-FileHash -LiteralPath $policyPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $shell = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $source 'Sunday.exe')))
+    if ($shell.IndexOf($digest, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw 'The official CrossDesk release policy was not pinned into this shell build.'
+    }
+    $packagedOfficialPolicy = $true
+}
+
 # Inno performs the deployed rename. The source staging directory and
 # its candidates remain intact; only a verified private copy is embedded.
 
@@ -294,6 +357,9 @@ The LibreOffice installation also includes its full license and notices.
 '@ | Set-Content -LiteralPath $officeNotice -Encoding UTF8
     $arguments = @("/DLibreOfficeMsi=$officeMsi", "/DLibreOfficeNotice=$officeNotice") + $arguments
 }
+
+if ($stockCrossDeskRuntime) { $arguments += "/DStockCrossDeskRuntime=1" }
+if ($packagedOfficialPolicy) { $arguments += "/DStockCrossDeskOfficialPolicy=1" }
 
 Write-Host "Compiling Sunday installer with $compiler"
 & $compiler @arguments

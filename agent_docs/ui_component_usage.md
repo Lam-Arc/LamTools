@@ -568,6 +568,16 @@
 
 - [core/ui/src/components/CoreWorkspaceArea.vue](../core/ui/src/components/CoreWorkspaceArea.vue)
 
+## core/ui/src/components/DesktopLocalHub.vue
+
+- [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
+
+## core/ui/src/components/DesktopLocalModels.vue
+
+- [core/ui/src/components/CoreModelCatalog.vue](../core/ui/src/components/CoreModelCatalog.vue)
+- [core/ui/src/components/OnboardingWizard.vue](../core/ui/src/components/OnboardingWizard.vue)
+- [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
+
 ## core/ui/src/components/DirectCallView.vue
 
 - [core/ui/src/components/CoreAppPage.vue](../core/ui/src/components/CoreAppPage.vue)
@@ -917,6 +927,7 @@
 ## core/ui/src/components/SundayProgress.vue
 
 - [core/ui/src/components/CoreUpdateCard.vue](../core/ui/src/components/CoreUpdateCard.vue)
+- [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
 - [core/ui/src/components/PluginRegionBlocks.vue](../core/ui/src/components/PluginRegionBlocks.vue)
 - [core/ui/src/components/RightSidebarWidgetRenderer.vue](../core/ui/src/components/RightSidebarWidgetRenderer.vue)
 - [core/ui/src/components/TransferPanel.vue](../core/ui/src/components/TransferPanel.vue)
@@ -941,6 +952,7 @@
 - [core/ui/src/components/CoreModelCatalog.vue](../core/ui/src/components/CoreModelCatalog.vue)
 - [core/ui/src/components/CorePluginSystemEditor.vue](../core/ui/src/components/CorePluginSystemEditor.vue)
 - [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
+- [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
 - [core/ui/src/components/ThemeEditor.vue](../core/ui/src/components/ThemeEditor.vue)
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
 
@@ -955,6 +967,8 @@
 - [core/ui/src/components/CorePluginSystemEditor.vue](../core/ui/src/components/CorePluginSystemEditor.vue)
 - [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
 - [core/ui/src/components/CoreSkillsEditor.vue](../core/ui/src/components/CoreSkillsEditor.vue)
+- [core/ui/src/components/DesktopLocalHub.vue](../core/ui/src/components/DesktopLocalHub.vue)
+- [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
 - [core/ui/src/components/ThemeStudio.vue](../core/ui/src/components/ThemeStudio.vue)
 - [core/ui/src/components/settings/MessageStreamSettings.vue](../core/ui/src/components/settings/MessageStreamSettings.vue)
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
@@ -1019,6 +1033,7 @@
 - [core/ui/src/components/CoreSkillsEditor.vue](../core/ui/src/components/CoreSkillsEditor.vue)
 - [core/ui/src/components/CoreSubAgentEditor.vue](../core/ui/src/components/CoreSubAgentEditor.vue)
 - [core/ui/src/components/CoreWebSearchEditor.vue](../core/ui/src/components/CoreWebSearchEditor.vue)
+- [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
 - [core/ui/src/components/DirectCallView.vue](../core/ui/src/components/DirectCallView.vue)
 - [core/ui/src/components/OnboardingWizard.vue](../core/ui/src/components/OnboardingWizard.vue)
 - [core/ui/src/components/PluginConfigPanel.vue](../core/ui/src/components/PluginConfigPanel.vue)

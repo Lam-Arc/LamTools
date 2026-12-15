@@ -26,6 +26,7 @@ from lamtools_core.context_compaction_budget import (
 )
 
 from lamtools_core.mem.settings import MEMORY_NAMESPACE, update_memory_settings
+from lamtools_core.local_models.binding import is_local, local_key
 
 from .automation import ASK_AUTO_CONTINUE_NAMESPACE, merge_ask_auto_continue
 from .imagegen_store import IMAGEGEN_NAMESPACE, load_imagegen_config, save_imagegen_config
@@ -79,6 +80,8 @@ def build_config_operation_catalog(
             "base_url": provider.base_url,
             "api_key": mask_api_key(provider.api_key),
             "has_api_key": bool(provider.api_key),
+            # (让首次引导能区分本机免填和普通供应商缺密钥。)
+            **({"key_optional": True} if is_local(provider.base_url, provider.extra) else {}),
             "is_default": provider.is_default,
             "extra": provider.to_extra(),
         }
@@ -126,8 +129,13 @@ def build_config_operation_catalog(
             record = cached["providers"].get(provider.id) if isinstance(cached.get("providers"), dict) else None
             if not isinstance(record, dict):
                 record = {}
-            state = str(record.get("state") or ("missing_key" if not provider.api_key else "unknown"))
-            if not provider.api_key:
+            state = str(record.get("state") or "unknown")
+            if is_local(provider.base_url, provider.extra):
+                try:
+                    local_key(provider.base_url, provider.extra)
+                except ValueError as exc:
+                    state, record = "unreachable", {"detail": str(exc)}
+            elif not provider.api_key:
                 # A cached "ok" from before the key was removed is not a fact
                 # about the provider any more.
                 state = "missing_key"
@@ -271,7 +279,23 @@ def build_config_operation_catalog(
 
     async def provider_create(request: OperationRequest) -> OperationResult:
         params = request.payload
-        missing = [key for key in ("name", "base_url", "api_key") if not str(params.get(key) or "")]
+        # (只为明确标记的本机地址免填密钥；托管模型必须与当前进程和模型 ID 同时匹配。)
+        local = _dict_value(params, "extra")
+        required = ("name", "base_url", "api_key")
+        if local.get("local_runtime"):
+            if (params.get("api_key") or params.get("api_type") != "openai-compatible"
+                    or any(source.get("adapter_profile_id") not in ("openai-compatible", None, "")
+                           or source.get("adapter_profile_override") for source in (params, local))):
+                return _error(request, "本地模型请使用无密钥的兼容接口；有密钥的服务请通过「供应商」添加。")
+            try:
+                rows = params.get("models")
+                if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict) or not rows[0].get("model_id"):
+                    return _error(request, "请选择一个已加载的本机模型。")
+                local_key(str(params.get("base_url") or ""), local, str(rows[0]["model_id"]))
+                required = ("name", "base_url")
+            except ValueError as exc:
+                return _error(request, str(exc))
+        missing = [key for key in required if not str(params.get(key) or "")]
         if missing:
             return _error(request, "name, base_url and api_key are required")
         name = str(params.get("name") or "").strip()
@@ -414,6 +438,12 @@ def build_config_operation_catalog(
             return _error(request, f"provider not found: {provider_id}")
         try:
             update = _provider_update_fields(provider, params)
+            if provider.extra.get("local_runtime") or update.extra.get("local_runtime"):
+                if (not is_local(update.base_url, update.extra) or update.base_url != provider.base_url
+                        or update.extra.get("local_runtime") != provider.extra.get("local_runtime")
+                        or update.extra.get("local_ref") != provider.extra.get("local_ref")
+                        or update.api_key or update.api_type != "openai-compatible"):
+                    return _error(request, "请在「本地模型」中管理本机连接。")
         except ApiKeyValidationError as exc:
             return _error(request, str(exc))
         scope = _scope(params, root)

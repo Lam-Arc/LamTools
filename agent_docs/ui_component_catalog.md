@@ -76,7 +76,7 @@
 | CorePluginSystemEditor | 插件管理、筛选及配置 | `requestRpc`、可选 `openWindow`；窗口在插件卡片中显示，未匹配卡片的窗口显示在补充区域；展厅仅使用本地示例 | `core/ui/src/components/CorePluginSystemEditor.vue`；补充窗口入口 `core/ui/src/components/PluginWindowLauncher.vue` |
 | CoreSkillsEditor | 技能列表、启停、分组和创建 | `requestRpc`、`changed`；展厅模拟启停及分组，其他写入明确拒绝 | `core/ui/src/components/CoreSkillsEditor.vue` |
 | CoreHooksEditor | 钩子列表、事件筛选和信任管理 | `requestRpc`；同一钩子信任变更期间禁止重复操作，展厅仅模拟信任变更 | `core/ui/src/components/CoreHooksEditor.vue` |
-| DirectCallView | 模型调用台、参数、结果与历史 | `requestRpc`、`projectId`、`embedded`；`persistParameters=false` 用于隔离预览，模型和历史丢弃旧响应；展厅可模拟历史读取失败 | `core/ui/src/components/DirectCallView.vue` |
+| DirectCallView | 模型调用台、参数、结果与历史 | `requestRpc`、`projectId`、`embedded`；`persistParameters=false` 用于隔离预览，模型和历史丢弃旧响应；展厅包含本地免填密钥示例，可模拟历史读取失败 | `core/ui/src/components/DirectCallView.vue` |
 | CoreLoadToolsEditor | 工具模式、工具清单及保存 | `requestRpc`；展厅使用内存示例，保存不访问真实设置 | `core/ui/src/components/CoreLoadToolsEditor.vue` |
 | SundaySpinner | 加载图标的旋转反馈 | `.sunday-spin`；可选 `.sunday-spin--fast` / `.sunday-spin--slow` / `.sunday-spin--task`；自动遵循减少动态效果，需搭配状态文字或无障碍标签 | `core/ui/src/styles/sunday-spinner.css`；组件独立加载时显式引入样式 |
 | StudySidebar | 学习应用的课程树、置顶与导航 | `courses`、`active`、`select`、`loadChildren`、`openNode`、`notesEnabled`；加载失败可重试，展厅仅使用本地示例 | `core/ui/src/study/StudySidebar.vue`；依赖 `core/ui/src/styles/workspace-shell.css` 的导航样式 |
@@ -95,6 +95,8 @@
 | CoreSubmissionStatus | 输入区提交状态与失败处理 | `submissions`、`canEdit`、`busy`、`retry`、`edit`。普通失败可退回输入框编辑，历史替换可重试原操作，版本冲突须重新打开原消息。展厅可切换这些状态。 | `core/ui/src/components/CoreSubmissionStatus.vue` |
 | CoreSubAgentActivityIndicator | 子代理运行状态与占位 | `active`、`names`；支持减少动态效果 | `core/ui/src/components/CoreSubAgentActivityIndicator.vue` |
 | HistoryLoadingIndicator | 历史消息加载反馈 | `active`；支持减少动态效果 | `core/ui/src/components/HistoryLoadingIndicator.vue` |
+| DesktopLocalHub | 公开模型推荐 | 仅嵌入 `DesktopLocalModels`。按本机实际可用资源展示量化、上下文、运行方式和下载量；仅请求所选公开版本的清单。使用 `SundaySwitch` 明确切换镜像，用户点击后才请求按固定哈希下载、校验和启动。无账号、脚本或自填 URL。预览不联网。 | `core/ui/src/components/DesktopLocalHub.vue` |
+| DesktopLocalModels | 桌面本地模型 | 桌面设置独立标签页（`CoreModelCatalog`）和首次引导（`OnboardingWizard`）共用；`embedded` 省去重复导航。复用 `SundaySegmented`、`UiSelect`、`SundaySwitch`、`SundayProgress`。Windows x64 复用 `DesktopLocalHub` 自动核对 Hugging Face 版本、推荐参数并一键部署，保留 Strata、本机 GGUF 和连接服务入口。显示本机资源、选择模型目录、确认下载量，运行后可手动检查工具调用。仅将所选型号交给 `save`，不代替用户切换会话。展厅传 `preview`，不会访问本机服务或安装任何内容。 | `core/ui/src/components/DesktopLocalModels.vue` |
 | CoreModelCatalog | 模型目录、筛选与详情 | `models`、`providers`、`catalogView`、本地示例数据 | `core/ui/src/components/CoreModelCatalog.vue` |
 | WorkflowTriggersPanel | 工作流触发器与激活 | `workflowDefinition`、`activationBusy`、`onUpdateDefinition`、`onActivate`；展厅保存仅修改本地示例 | `core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowTriggersPanel.vue` |
 | ThemeAreaEditor | 主题区域的填充、玻璃材质与透明度 | `stops`、`fillMode`、`glassLevel`、`opacity` 等更新事件；展厅示例仅存内存 | `core/ui/src/components/ThemeAreaEditor.vue`；样式 `core/ui/src/styles/theme-editor.css` |

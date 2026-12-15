@@ -7,3 +7,5 @@
 *.py text eol=lf
 *.kts text eol=lf
 core/android-runtime/tools/* text eol=lf
+core/desktop/installer/crossdesk-official-deployment.json text eol=lf
+core/desktop/installer/network-plugin-official-receipt.json text eol=lf

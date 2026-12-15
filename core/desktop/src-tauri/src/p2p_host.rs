@@ -402,6 +402,7 @@ fn publish_pairing_code(slot: &PairingCodeSlot, ticket: String, expires_at: u64)
 
 struct TransportProcess {
     process: Child,
+    crossdesk_grant: bool,
     local_scope: Arc<()>,
     #[cfg(windows)]
     _job: std::os::windows::io::OwnedHandle,
@@ -415,7 +416,7 @@ impl TransportProcess {
             // 隔离安装和 constant 因此不会各自用同一设备身份继续监听)。
             let mut child = command.spawn()?;
             match super::create_process_job(child.id(), false) {
-                Ok(job) => Ok(Self { process: child, local_scope: Arc::new(()), _job: job }),
+                Ok(job) => Ok(Self { process: child, crossdesk_grant: false, local_scope: Arc::new(()), _job: job }),
                 Err(error) => {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -425,7 +426,7 @@ impl TransportProcess {
         }
         #[cfg(not(windows))]
         {
-            Ok(Self { process: command.spawn()?, local_scope: Arc::new(()) })
+            Ok(Self { process: command.spawn()?, crossdesk_grant: false, local_scope: Arc::new(()) })
         }
     }
 }
@@ -704,6 +705,9 @@ fn call_paired_peer(ticket: &str, method: &str, params: &str) -> Result<String, 
 }
 
 fn binary() -> Result<PathBuf, String> {
+    if let Some(packaged) = crate::packaged_crossdesk::packaged_broker() {
+        return Ok(packaged);
+    }
     if let Ok(explicit) = std::env::var("SUNDAY_P2P_BIN") {
         let path = PathBuf::from(explicit);
         if path.is_file() {
@@ -846,6 +850,7 @@ fn ensure_child_once(api_base: &str, state: &P2pHostState) -> Result<(String, u1
     let received_root = sunday_p2p_status::inbox::default_dir(&dir);
 
     let mut command = Command::new(binary()?);
+    crate::packaged_crossdesk::configure_child(&mut command);
     command
         .arg("serve")
         .arg("--dir")
@@ -892,12 +897,12 @@ fn ensure_child_once(api_base: &str, state: &P2pHostState) -> Result<(String, u1
             let (send, receive) = mpsc::sync_channel(1);
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(stdout);
-                let result = read_transport_startup(&mut reader).map(|code| (reader, code));
+                let result = read_transport_startup_observed(&mut reader).map(|code| (reader, code));
                 let _ = send.send(result);
             });
             wait_for_transport_startup(receive, &state.stopping, Duration::from_secs(30))
         });
-    let (reader, PairingCode { ticket, expires_at, .. }) = match startup {
+    let (reader, (PairingCode { ticket, expires_at, .. }, crossdesk_grant)) = match startup {
         Ok(startup) => startup,
         Err(error) => {
             let _ = child.process.kill();
@@ -905,6 +910,7 @@ fn ensure_child_once(api_base: &str, state: &P2pHostState) -> Result<(String, u1
             return Err(error);
         }
     };
+    child.crossdesk_grant = crossdesk_grant;
     publish_pairing_code(&state.pairing_code, ticket.clone(), expires_at);
     if let Ok(mut slot) = state.port.lock() {
         *slot = port;
@@ -970,16 +976,26 @@ fn wait_for_transport_startup<T>(
     }
 }
 
+#[cfg(test)]
 fn read_transport_startup(reader: &mut impl BufRead) -> Result<PairingCode, String> {
+    read_transport_startup_observed(reader).map(|(code, _)| code)
+}
+
+fn read_transport_startup_observed(reader: &mut impl BufRead) -> Result<(PairingCode, bool), String> {
     let mut code = PairingCode::default();
+    let mut grant = false;
     for line in reader.lines() {
         let line = line.map_err(|error| format!("无法读取传输进程启动状态：{error}"))?;
         let line = line.trim();
+        if line == "CROSSDESK-LOCAL-GRANT-V1" {
+            grant = true;
+            continue;
+        }
         if line == "READY" {
             return if code.ticket.is_empty() {
                 Err("传输进程没有给出配对码".to_owned())
             } else {
-                Ok(code)
+                Ok((code, grant))
             };
         }
         match sunday_p2p_status::parse_line(line) {
@@ -2857,6 +2873,7 @@ fn run_pairing_command(action: &str, id: &str, request_id: Option<&str>, remote_
         return Err("缺少设备 id".to_owned());
     }
     let mut command = Command::new(binary()?);
+    crate::packaged_crossdesk::configure_child(&mut command);
     command
         .arg(action)
         .arg("--dir")
@@ -2874,7 +2891,7 @@ fn run_pairing_command(action: &str, id: &str, request_id: Option<&str>, remote_
         command.arg("--request-id").arg(request_id);
     }
     if remote_control {
-        if action != "confirm" || !native_media_candidate() {
+        if action != "confirm" {
             return Err("当前服务未开启原生远控，未处理这次配对".to_owned());
         }
         command.arg("--allow-remote-control");
@@ -2907,9 +2924,17 @@ pub fn p2p_pending() -> Result<Value, String> {
 /// 电脑确认一台待确认设备：写可信名单并消费这张票。
 #[tauri::command]
 pub fn p2p_confirm_device(
-    state: tauri::State<'_, P2pHostState>, id: String, request_id: String, remote_control: Option<bool>,
+    window: tauri::WebviewWindow, state: tauri::State<'_, P2pHostState>, id: String,
+    request_id: String, remote_control: Option<bool>,
 ) -> Result<Value, String> {
-    let confirmed = decide_pairing("confirm", "CONFIRMED", &id, &request_id, remote_control == Some(true))?;
+    let remote_control = remote_control == Some(true);
+    if remote_control && !crate::packaged_crossdesk::can_confirm_remote_pair(
+        local_password_origin(&window), crate::packaged_crossdesk::original_selected(),
+        supports_crossdesk_grant(&state), native_media_candidate(),
+    ) {
+        return Err("当前服务未开启原生远控，未处理这次配对".to_owned());
+    }
+    let confirmed = decide_pairing("confirm", "CONFIRMED", &id, &request_id, remote_control)?;
     // This refresh is best-effort: the committed receipt already guarantees
     // single use, so a late refresh is not a failed user confirmation.
     if let Ok(mut child) = state.child.lock() {
@@ -2939,19 +2964,57 @@ fn decide_pairing(action: &str, receipt: &str, id: &str, request_id: &str, remot
 ///
 /// 传输进程每次握手前都会重读这份名单，所以撤销立即生效，不需要重启进程。
 #[tauri::command]
-pub fn p2p_devices() -> Result<Value, String> {
+pub async fn p2p_devices(
+    window: tauri::WebviewWindow, state: tauri::State<'_, P2pHostState>,
+) -> Result<Value, String> {
+    let crossdesk_grant = local_password_origin(&window) && supports_crossdesk_grant(&state);
     let path = data_dir().join("p2p-trust.json");
     if !path.exists() {
-        return Ok(json!({ "devices": [], "revoked": [], "remoteControlCandidate": native_media_candidate(), "pairingInviteShareSupported": true }));
+        return Ok(json!({ "devices": [], "revoked": [], "crossDeskRemotePermission": crossdesk_grant, "remoteControlCandidate": native_media_candidate(), "pairingInviteShareSupported": true }));
     }
     let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let parsed: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     Ok(json!({
         "devices": parsed.get("devices").cloned().unwrap_or_else(|| json!([])),
         "revoked": parsed.get("revoked").cloned().unwrap_or_else(|| json!([])),
-        "remoteControlCandidate": native_media_candidate(),
+        "crossDeskRemotePermission": crossdesk_grant, "remoteControlCandidate": native_media_candidate(),
         "pairingInviteShareSupported": true,
     }))
+}
+
+// The original broker emits the capability before READY, only after
+// the real owner has started. Never infer support from the old media flag.
+fn supports_crossdesk_grant(state: &P2pHostState) -> bool {
+    cfg!(all(target_os = "windows", target_arch = "x86_64"))
+        && crate::packaged_crossdesk::original_selected()
+        && !state.stopping.load(Ordering::SeqCst)
+        && state.child.try_lock().is_ok_and(|mut slot| slot.as_mut().is_some_and(|child| {
+            child.crossdesk_grant && matches!(child.process.try_wait(), Ok(None))
+        }))
+}
+
+#[tauri::command]
+pub async fn p2p_grant_remote_control(
+    window: tauri::WebviewWindow, state: tauri::State<'_, P2pHostState>, id: String,
+) -> Result<Value, String> {
+    if !local_password_origin(&window) || id.len() != 64
+        || !id.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    {
+        return Err("只能在本机设备列表为已配对设备授权".to_owned());
+    }
+    let host = state.inner().clone();
+    let target = id.clone();
+    let text = tauri::async_runtime::spawn_blocking(move || {
+        if !supports_crossdesk_grant(&host) {
+            return Err("远程桌面尚未就绪，请刷新设备列表".to_owned());
+        }
+        run_pairing_command("grant-remote-control", &target, None, false)
+    }).await.map_err(|_| "无法更新远控权限".to_owned())??;
+    if text != format!("REMOTE CONTROL GRANTED {id}") {
+        return Err("未收到该设备的远控授权回执，请刷新设备列表".to_owned());
+    }
+    audit("grant-remote-control", json!({ "id": id }));
+    Ok(json!({ "ok": true, "allowed": true }))
 }
 
 #[tauri::command]

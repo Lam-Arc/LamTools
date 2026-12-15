@@ -142,6 +142,7 @@ export default defineConfig({
         // user:“覆盖层说明 Sunday 正在操作你的电脑”+(桌面操作覆盖层是独立文档，
         // 只画边框、提示条和 Agent 光标，不加载主界面)。
         computerUse: resolve(__dirname, 'computer-use.html'),
+        tideModelDrop: resolve(__dirname, 'tide-model-drop.html'),
         // user:“AI 直接在屏幕上标记、绘制、互动”+(标注层是独立覆盖层文档，
         // 只画标记、工具条和批注输入条，不加载主界面)。
         overlay: resolve(__dirname, 'overlay.html'),

@@ -12,6 +12,32 @@
   justify-content: flex-start;
 }
 
+/* (三项入口与内容左缘对齐；窄屏保留三个可点击标签。) */
+.models-view-switch--desktop {
+  container-type: inline-size;
+  width: min(100%, 1030px);
+  margin-inline: auto;
+  padding: 12px clamp(0px, 2vw, 20px) 0;
+  box-sizing: border-box;
+}
+.models-view-switch--desktop :deep(.sunday-segmented),
+.models-view-switch--desktop :deep(.sunday-segmented__indicator),
+.models-view-switch--desktop :deep(.sunday-segmented__item) { border-radius: 24px; }
+.models-view-switch--desktop :deep(.sunday-segmented__item) { font-weight: 450; }
+@media (max-width: 560px) {
+  .models-view-switch--desktop { padding: 0; }
+}
+@container (max-width: 406px) {
+  .models-view-switch--desktop :deep(.sunday-segmented) { width: 100%; }
+  .models-view-switch--desktop :deep(.sunday-segmented__item) {
+    flex: 1 1 auto;
+    font-size: 11px;
+    padding-inline: 5px;
+    white-space: normal;
+    line-height: 1.2;
+  }
+}
+
 .models-view-body {
   min-width: 0;
 }

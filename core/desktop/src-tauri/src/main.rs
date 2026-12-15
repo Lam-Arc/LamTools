@@ -52,6 +52,9 @@ mod ocr;
 mod migration;
 mod p2p_host;
 mod native_remote_host;
+mod packaged_crossdesk;
+// (本地模型使用独立的主窗口桥接，不复用配对令牌。)
+mod native_local_models;
 mod pet;
 mod split_pane;
 #[cfg(windows)]
@@ -1294,10 +1297,12 @@ fn main() {
             p2p_host::p2p_revoke,
             p2p_host::p2p_allow,
             p2p_host::p2p_pair_desktop,
+            p2p_host::p2p_grant_remote_control,
             p2p_host::p2p_revoke_remote_control,
             p2p_host::p2p_invite_share_permission,
             p2p_host::p2p_clipboard_permission,
             native_remote_host::native_remote_desktop_host,
+            native_local_models::native_local_models,
             p2p_host::windows_native_media::windows_native_media_enabled,
             p2p_host::windows_native_media::windows_native_media_control,
             p2p_host::windows_native_media::windows_native_media_open,
@@ -1509,6 +1514,7 @@ fn configure_internal_backend_access(command: &mut Command) {
     // Desktop's API must not inherit standalone LAN configuration/credentials.
     command
         .env("SUNDAY_CORE_HOST", "127.0.0.1")
+        .env("SUNDAY_LOCAL_MODELS_TOKEN", native_local_models::token().unwrap_or_default())
         .env("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN", native_remote_host::local_host_token().unwrap_or_default())
         .env("SUNDAY_NATIVE_MEDIA_TRUST_DIR", p2p_host::data_dir())
         // Same compatibility window as SUNDAY_CORE_PORT.
@@ -1740,6 +1746,7 @@ fn prod_backend_command(
         .stderr(backend_stderr_stdio(&paths.lam_home));
 
     configure_internal_backend_access(&mut cmd);
+    packaged_crossdesk::configure_child(&mut cmd);
     hide_console(&mut cmd);
     Ok(cmd)
 }

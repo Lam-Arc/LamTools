@@ -174,6 +174,14 @@ Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; user:“sunday-p2p.exe 纳入正式构建与安装”+(远程连接跑在它里面；缺了它，装好的用户点
 ; 「生成配对二维码」只会得到一句“找不到传输程序”。)
 Source: "{#SourceDir}\sunday-p2p.exe"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef StockCrossDeskRuntime
+Source: "{#SourceDir}\crossdesk-runtime\sunday_crossdesk_host.dll"; DestDir: "{app}\crossdesk-runtime"; Flags: ignoreversion
+Source: "{#SourceDir}\crossdesk-runtime\slint_cpp.dll"; DestDir: "{app}\crossdesk-runtime"; Flags: ignoreversion
+Source: "{#SourceDir}\wgc_plugin.dll"; DestDir: "{app}"; Flags: ignoreversion
+#endif
+#ifdef StockCrossDeskOfficialPolicy
+Source: "{#SourceDir}\crossdesk-official-deployment.json"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 
 Source: "{#SourceDir}\sunday-backend\*"; DestDir: "{app}\sunday-backend"; Excludes: "SundayCore.exe,LamCore.exe,sunday-core.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#BackendExecutable}"; DestDir: "{app}\sunday-backend"; DestName: "sunday-core.exe"; Flags: ignoreversion

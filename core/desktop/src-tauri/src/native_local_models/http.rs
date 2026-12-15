@@ -1,0 +1,54 @@
+// (只有主界面可管理本地引擎；不把令牌、命令行或任意可执行路径交给前端。)
+use serde_json::Value;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+pub(crate) fn token() -> Result<&'static str, String> {
+    static TOKEN: OnceLock<Result<String, String>> = OnceLock::new();
+    TOKEN
+        .get_or_init(|| {
+            let mut bytes = [0; 32];
+            getrandom::fill(&mut bytes).map_err(|_| "本机模型服务暂不可用".to_owned())?;
+            Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+        })
+        .as_ref()
+        .map(String::as_str)
+        .map_err(Clone::clone)
+}
+
+pub(crate) fn request(base: &str, payload: Value) -> Result<Value, String> {
+    let url = url::Url::parse(base).map_err(|_| "本机服务地址无效")?;
+    if url.scheme() != "http"
+        || url.host_str() != Some("127.0.0.1")
+        || url.port().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("仅限本机服务".into());
+    }
+    let agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(15)))
+        .build()
+        .new_agent();
+    let result: Value = agent
+        .post(format!(
+            "{}/api/core/local-models",
+            base.trim_end_matches('/')
+        ))
+        .header("X-Sunday-Models", token()?)
+        .send_json(payload)
+        .and_then(|mut reply| reply.body_mut().read_json())
+        .map_err(|_| "本机模型服务不可用，请确认已更新并重启桌面端。".to_owned())?;
+    if result.get("busy").is_none() {
+        return Err(result["error"]
+            .as_str()
+            .unwrap_or("本机服务返回无效结果。")
+            .to_owned());
+    }
+    Ok(result)
+}
