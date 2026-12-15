@@ -176,6 +176,7 @@ def missing_bytes(paths: dict[str,list[Path]]) -> int:
 async def acquire_models(weights: Path, picked: Path | None, progress) -> tuple[Path,Path,list[Path]]:
     paths=candidates(weights,picked)
     result=[]
+    mirror: bool | None = None
     for m in (MODEL,PLE,*TOKENIZER):
         existing=next((f for f in paths[m.filename] if matches(f,m)),None)
         if existing:
@@ -183,7 +184,14 @@ async def acquire_models(weights: Path, picked: Path | None, progress) -> tuple[
             if not matches(existing,m):raise ValueError("模型文件校验后发生变化，请重试。")
             result.append(existing)
         else:
-            result.append(await hf_download.acquire(weights/REF,m,False,progress))
+            if mirror is None:
+                # Cold deployment uses the same digest-aware source probe as the
+                # HF catalogue. Do not route through a mirror when the official
+                # pinned asset is reachable, or adopt an unverified mirror.
+                progress("hf_check", 0)
+                official = await hf_download.probe(False, m)
+                mirror = official != "online" and await hf_download.probe(True, m) == "online"
+            result.append(await hf_download.acquire(weights/REF,m,mirror,progress))
     return result[0],result[1],result[2:]
 
 

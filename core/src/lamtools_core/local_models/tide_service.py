@@ -65,7 +65,9 @@ class TideDeployment:
         entry=[str(control/"python"/"python.exe"),"-I","-B","-X","utf8","-u",str(worker)]
         self.phase="load"
         self.job=ModelJob([*entry,"prepare",str(control),str(req),str(out)],control,env)
-        async with asyncio.timeout(300):
+        # A cold HDD store can spend several minutes writing the prepared views.
+        await_seconds = 600 if self.media == "hdd" else 300
+        async with asyncio.timeout(await_seconds):
             while self.job.process.poll() is None:
                 if low_memory(memory_snapshot()):raise ValueError(MEMORY_NOTICE)
                 await asyncio.sleep(.35)
@@ -80,7 +82,10 @@ class TideDeployment:
         cfg.write_text(json.dumps(t.launch_profile(exe,dlls,files["gguf"],files["pack"],files["profile"],
                                                    ple,home,port),ensure_ascii=False),encoding="utf-8")
         self.job=job=ModelJob([*entry,"serve",str(control),str(cfg),str(exe),str(port)],control,env)
-        async with asyncio.timeout(180):
+        # The previously tested HDD exhausted 180 seconds before opening its
+        # port. Preserve the faster SSD limit and keep cancel/memory checks.
+        startup_seconds = 720 if self.media == "hdd" else 180
+        async with asyncio.timeout(startup_seconds):
             while True:
                 if low_memory(memory_snapshot()):raise ValueError(MEMORY_NOTICE)
                 if job.process.poll() is not None:raise ValueError("Tide 未能启动。请检查显卡、显存和模型盘。")

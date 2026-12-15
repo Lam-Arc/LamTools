@@ -61,33 +61,44 @@ async def get_archive(cache: Path, backend: str, progress: Callable[[int], None]
     with tempfile.NamedTemporaryFile(dir=cache, suffix=".part", delete=False) as f:
         part = Path(f.name)
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(35, connect=12),
-                                     **httpx_client_kwargs(url)) as client:
-            for _ in range(5):
-                async with client.stream("GET", url) as reply:
-                    if reply.is_redirect and reply.next_request:
-                        next_url = reply.next_request.url
-                        if (next_url.scheme != "https" or next_url.host not in (
-                                "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
-                                or next_url.username or next_url.password):
-                            raise ValueError("组件下载地址不受信任。")
-                        url = str(next_url)
-                        continue
-                    reply.raise_for_status()
-                    hasher = hashlib.sha256()
-                    received = 0
-                    with part.open("wb") as output:
-                        async for chunk in reply.aiter_bytes(256 * 1024):
-                            received += len(chunk)
-                            if received > total:
-                                raise ValueError("组件包大小不正确。")
-                            output.write(chunk)
-                            hasher.update(chunk)
-                            progress(min(100, received * 100 // total))
-                    if received != total or hasher.hexdigest() != digest:
-                        raise ValueError("组件校验未通过，请重试。")
-                    part.replace(archive)
-                    return archive
-        raise ValueError("组件下载重定向过多。")
+        for attempt in range(3):
+            attempt_url = url
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(35, connect=12),
+                                             **httpx_client_kwargs(url)) as client:
+                    for _ in range(5):
+                        async with client.stream("GET", attempt_url) as reply:
+                            if reply.is_redirect and reply.next_request:
+                                next_url = reply.next_request.url
+                                if (next_url.scheme != "https" or next_url.host not in (
+                                        "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
+                                        or next_url.username or next_url.password):
+                                    raise ValueError("组件下载地址不受信任。")
+                                attempt_url = str(next_url)
+                                continue
+                            reply.raise_for_status()
+                            hasher = hashlib.sha256()
+                            received = 0
+                            with part.open("wb") as output:
+                                async for chunk in reply.aiter_bytes(256 * 1024):
+                                    received += len(chunk)
+                                    if received > total:
+                                        raise ValueError("组件包大小不正确。")
+                                    output.write(chunk)
+                                    hasher.update(chunk)
+                                    progress(min(100, received * 100 // total))
+                            if received != total or hasher.hexdigest() != digest:
+                                raise ValueError("组件校验未通过，请重试。")
+                            part.replace(archive)
+                            return archive
+                raise ValueError("组件下载重定向过多。")
+            except httpx.TransportError:
+                if attempt == 2:
+                    raise
+            except httpx.HTTPStatusError as exc:
+                code = exc.response.status_code
+                if attempt == 2 or (code not in (408, 429) and not 500 <= code < 600):
+                    raise
+            await asyncio.sleep(1 + attempt)
     finally:
         part.unlink(missing_ok=True)
