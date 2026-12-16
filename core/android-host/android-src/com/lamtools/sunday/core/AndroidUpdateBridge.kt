@@ -14,6 +14,7 @@ import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -177,24 +178,12 @@ object AndroidUpdateBridge {
             val temp = File.createTempFile("SundayM-", ".part.apk", dir)
             partial = temp
             val started = android.os.SystemClock.elapsedRealtime()
-            fun copy(connection: HttpsURLConnection) {
-                check(connection.responseCode == 200)
-                require(connection.contentLengthLong < 0 || connection.contentLengthLong == release.size)
-                connection.inputStream.use { stream ->
-                    release.copyChecked(stream, temp,
-                        { !job.cancelled.get() && android.os.SystemClock.elapsedRealtime() - started < DOWNLOAD_MS },
-                        { received -> synchronized(lock) { job.bytes = received } })
-                }
-            }
-            https(release.url) { connection ->
-                if (URL(release.url).host == "github.com" && connection.responseCode in setOf(302, 303, 307, 308)) {
-                    val redirected = URL(connection.getHeaderField("Location"))
-                    require(redirected.protocol == "https" && redirected.userInfo == null &&
-                        redirected.port == -1 && redirected.host == "release-assets.githubusercontent.com")
-                    https(redirected.toString(), ::copy)
-                } else {
-                    copy(connection)
-                }
+            AndroidUpdateRead(release.size) { start, end ->
+                openApkPart(release, start, end)
+            }.use { stream ->
+                release.copyChecked(stream, temp,
+                    { !job.cancelled.get() && android.os.SystemClock.elapsedRealtime() - started < DOWNLOAD_MS },
+                    { received -> synchronized(lock) { job.bytes = received } })
             }
             check(!job.cancelled.get())
             // Verify before making even a read-only URI available to the system installer.
@@ -314,13 +303,58 @@ object AndroidUpdateBridge {
         return all.orEmpty().map { AndroidRelease.hex(MessageDigest.getInstance("SHA-256").digest(it.toByteArray())) }.toSet()
     }
 
-    private fun <T> https(address: String, fetch: (HttpsURLConnection) -> T): T {
+    private fun openApkPart(release: AndroidRelease, start: Long, end: Long): AndroidUpdateRead.Part {
+        val range = "bytes=$start-$end"
+        var result = connection(release.url)
+        try {
+            result.setRequestProperty("Range", range)
+            if (URL(release.url).host == "github.com" && result.responseCode in setOf(302, 303, 307, 308)) {
+                val redirected = URL(result.getHeaderField("Location"))
+                require(redirected.protocol == "https" && redirected.userInfo == null &&
+                    redirected.port == -1 && redirected.host == "release-assets.githubusercontent.com")
+                result.disconnect()
+                result = connection(redirected.toString())
+                result.setRequestProperty("Range", range)
+            }
+            val acceptedEnd = when (result.responseCode) {
+                206 -> {
+                    require(result.getHeaderField("Content-Range") == "bytes $start-$end/${release.size}")
+                    end
+                }
+                // A mirror can legitimately disregard an initial Range. Never
+                // accept a whole-body response after any bytes were consumed.
+                200 -> {
+                    require(start == 0L)
+                    release.size - 1
+                }
+                else -> throw java.io.IOException("Android package download unavailable")
+            }
+            require(result.contentLengthLong < 0 || result.contentLengthLong == acceptedEnd - start + 1)
+            val owned = result
+            val stream = object : FilterInputStream(owned.inputStream) {
+                override fun close() {
+                    try { super.close() } finally { owned.disconnect() }
+                }
+            }
+            return AndroidUpdateRead.Part(stream, acceptedEnd)
+        } catch (error: Exception) {
+            result.disconnect()
+            throw error
+        }
+    }
+
+    private fun connection(address: String): HttpsURLConnection {
         val connection = URL(address).openConnection() as HttpsURLConnection
         connection.instanceFollowRedirects = false
         connection.useCaches = false
         connection.connectTimeout = 12_000
         connection.readTimeout = 12_000
         connection.setRequestProperty("Accept-Encoding", "identity")
+        return connection
+    }
+
+    private fun <T> https(address: String, fetch: (HttpsURLConnection) -> T): T {
+        val connection = connection(address)
         try {
             return fetch(connection)
         } finally {
