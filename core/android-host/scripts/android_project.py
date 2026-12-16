@@ -267,6 +267,7 @@ def sync_manifest() -> int:
     text = inject_accessibility_service(text, nl)
     text = inject_notification_listener(text, nl)
     text = inject_qr_scanner(text, nl)
+    text = inject_android_update_provider(text, nl)
     if text != original:
         MANIFEST.write_text(text, encoding="utf-8", newline="")
         say("sync: injected the overlay service, its permissions and the small-window flag")
@@ -393,7 +394,8 @@ def inject_permissions(text: str, nl: str) -> str:
     """Adds the permissions the ring needs, above `<application>`."""
     # 说明：(设备控制要能看到并打开其它应用，
     # 安卓 11 起列应用必须声明这一条)。
-    required = (*OVERLAY_PERMISSIONS, "android.permission.CAMERA", "android.permission.QUERY_ALL_PACKAGES")
+    required = (*OVERLAY_PERMISSIONS, "android.permission.CAMERA", "android.permission.QUERY_ALL_PACKAGES",
+                "android.permission.REQUEST_INSTALL_PACKAGES")
     missing = [name for name in required if f'android:name="{name}"' not in text]
     if not missing:
         return text
@@ -402,6 +404,38 @@ def inject_permissions(text: str, nl: str) -> str:
         return text
     block = nl.join(f'    <uses-permission android:name="{name}" />' for name in missing)
     return text.replace(anchor, nl + block + nl + nl + "    <application", 1)
+
+
+def inject_android_update_provider(text: str, nl: str) -> str:
+    if 'android:name=".AndroidUpdateProvider"' in text:
+        return text
+    # Android package visibility: query only the handler for the APK MIME type.
+    if "application/vnd.android.package-archive" not in text:
+        apk_query = nl.join((
+            '        <intent>',
+            '            <action android:name="android.intent.action.VIEW" />',
+            '            <data android:mimeType="application/vnd.android.package-archive" />',
+            '        </intent>',
+        ))
+        if "    </queries>" in text:
+            text = text.replace("    </queries>", apk_query + nl + "    </queries>", 1)
+        else:
+            anchor = "    <application"
+            if anchor not in text:
+                raise ValueError("Android updater requires an application manifest")
+            text = text.replace(anchor, "    <queries>" + nl + apk_query + nl + "    </queries>" + nl + anchor, 1)
+    anchor = "    </application>"
+    if anchor not in text:
+        raise ValueError("Android updater requires an application manifest")
+    provider = nl.join((
+        '        <provider android:name=".AndroidUpdateProvider"',
+        '                  android:authorities="${applicationId}.androidupdate"',
+        '                  android:exported="false" android:grantUriPermissions="true">',
+        '            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"',
+        '                       android:resource="@xml/android_update_paths" />',
+        '        </provider>',
+    ))
+    return text.replace(anchor, provider + nl + anchor, 1)
 
 
 def inject_qr_scanner(text: str, nl: str) -> str:

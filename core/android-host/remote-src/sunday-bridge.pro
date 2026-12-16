@@ -25,6 +25,10 @@
     public static void start();
     public static void stop();
 }
+-keep,allowoptimization class com.lamtools.sunday.core.AndroidUpdateBridge {
+    private native void nativeRegister();
+    public static java.lang.String request(java.lang.String);
+}
 -keep,allowoptimization class com.lamtools.sunday.core.ConnectionServiceBridge {
     public static void start();
     public static void stop();

@@ -50,6 +50,8 @@ export interface RuntimeRemoteInfo {
 
 export interface RuntimeCapabilities {
   filePicker: boolean
+  /** Local package update never follows the currently connected Workbench. */
+  localAppUpdate?: (method: string, params?: Record<string, unknown>) => Promise<unknown>
   notifications: boolean
   desktopWindow: boolean
   files?: RuntimeFileCapabilities

@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use tauri::{Manager, State};
 
 mod android_file_send;
+mod android_update;
 mod android_incoming_files;
 mod android_jni;
 mod remote_trace_build;
@@ -649,6 +650,7 @@ pub fn run() {
             pick_attachment_selection,
             app_background,
             connection_service_set,
+            android_update::android_update,
             p2p_bridge::p2p_ticket,
             p2p_bridge::p2p_connect,
             p2p_bridge::p2p_cancel_pair_wait,

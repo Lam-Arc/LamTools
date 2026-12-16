@@ -1,5 +1,6 @@
 import { createApp } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { getVersion } from '@tauri-apps/api/app'
 import { listen } from '@tauri-apps/api/event'
 import { createLamToolsRuntime } from '@/index.ts'
 import { createIpcTransport } from '@/transport/ipcTransport.ts'
@@ -9,6 +10,7 @@ import { isUsable } from '@/app/remoteReconnect.ts'
 import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
 import LamToolsApp from '@/app/LamToolsApp.vue'
 import { desktopWorkbenchOwnership } from './androidRemoteFlow.ts'
+import { createAndroidUpdate } from './androidUpdate.ts'
 import '@/styles/android-frame.css'
 
 /**
@@ -37,6 +39,7 @@ const localCapabilities: import('@/app/runtime.ts').RuntimeCapabilities = {
   filePicker: false,
   notifications: false,
   desktopWindow: false,
+  localAppUpdate: createAndroidUpdate(invoke),
   files: {
     async pickPathBatch(options = {}) {
       return invoke<{ files: { name: string; path: string }[]; failed: { name: string; reason: string }[] }>(
@@ -294,6 +297,7 @@ async function boot(): Promise<void> {
       files: undefined,
       remote: { peer },
     }
+    try { window.__LAMTOOLS_APP_VERSION__ = await getVersion() } catch { /* Update checks can still read PackageManager. */ }
     const runtime = createLamToolsRuntime({
       transport: activeTransport,
       platform: 'mobile',

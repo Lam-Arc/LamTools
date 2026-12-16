@@ -416,7 +416,8 @@ describe('CoreSettings 关于与更新 section (source contract)', () => {
 
   it('wires the shared update state and the rail entry in the Shared Core App', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/app/LamToolsApp.vue'), 'utf8')
-    expect(source).toContain('useCoreUpdateState(requestConfigOperation)')
+    expect(source).toContain('const updateState = useCoreUpdateState(')
+    expect(source).toContain('props.runtime.capabilities.localAppUpdate ?? requestConfigOperation')
     expect(source).toContain('readUpdateAutoCheck()')
     // 设置页由 page bindings 挂载，更新状态从应用层传进去（同一条进度，不再各算各的）。
     const bindings = readFileSync(resolve(process.cwd(), 'src/app/useCorePageBindings.ts'), 'utf8')
@@ -425,7 +426,8 @@ describe('CoreSettings 关于与更新 section (source contract)', () => {
     // 新版本只有一个入口：左侧竖栏里、账号上方那一枚（AppRail 自己渲染），
     // 横幅已经下线——横跨窗口的提示条只留给后端崩溃。
     expect(source).not.toContain('data-update-banner')
-    expect(source).toContain(':update-available="updateStatus === \'update_available\'"')
+    expect(source).toContain(':update-available="showUpdateShortcut"')
+    expect(source).toContain("const showUpdateShortcut = computed(() => updateStatus.value === 'update_available'")
     expect(source).toContain('@update="onRailUpdate"')
     expect(source).toContain('onRailUpdate')
 
