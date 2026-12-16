@@ -1,0 +1,13 @@
+{
+  "Sunday.exe": "f4d7514eaeb2d161e9c4d9820f92264ccb109c7a1a1425c421e1309eb8e714c9",
+  "sunday-p2p.exe": "b06122be9b1991118ccb1f6c839be56640ec44fb74e5be001660879ebe071874",
+  "crossdesk-official-deployment.json": "d8e839b6f18918207c7c0d1bf1691225a0f6c27ac481ccef300f32871c0c6152",
+  "crossdesk-runtime/sunday_crossdesk_host.dll": "3d40dd147bb52ae00a1f129a56d9772e354d72b7d9e60bfa93d8935c374969a9",
+  "crossdesk-runtime/slint_cpp.dll": "c6aaf0eff49bed92c56cdabaf4c6440a93db4f120d330f4156c2fac9944abaf5",
+  "wgc_plugin.dll": "e156ed110b328157a91e370e093311b90cb6768cb1c224416f237b88c656af53",
+  "sunday-backend/crossdesk-notices.zip": "a7188573962b751063c5d395fe90c4fb61d3e74238baa5c776ec5e9282e90d5f",
+  "sunday-backend/tide-compact/tide_worker.py": "d3d8a41995051ea3f1f2abc8c73f1ef0c7e4d84d5ee5dc38d1c73706b6eede45",
+  "sunday-backend/tide-compact/tide.exe": "832fe5909c7da3be23bc439d02599d3cf2078050a2ea35cc9d53130b3cea49ec",
+  "sunday-backend/_internal/lamtools_core/app/sunday_core_db.dll": "6158149edf86e1b1a835a3b451df2f13e434bc7a52707d6d0cb1542fadb256c1",
+  "sunday-backend/sunday-core.exe": "8350ed8bb147dd6ef4e73d4d2f7368a71b5b57cf0af1341a8b676b5643af370c"
+}
