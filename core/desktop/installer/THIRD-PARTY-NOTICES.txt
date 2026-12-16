@@ -1583,7 +1583,7 @@ For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
 
 --------------------------------------------------------------------------------
-Sunday 0.3.54: original CrossDesk media components for Windows x64
+Sunday 0.3.55: original CrossDesk media components for Windows x64
 --------------------------------------------------------------------------------
 The Windows remote desktop host and capture plugin are built from modified
 CrossDesk 1.7.8 source (GNU GPL version 3 only), including MiniRTC (GNU
@@ -1602,7 +1602,7 @@ and notices. Full source notices and an index are installed in:
 The full GPL and LGPL license texts appear below. The source distributions
 preserve additional in-file and per-component copyright and license notices.
 The same release provides the corresponding source and build instructions:
-  https://github.com/Lam-Arc/LamTools/releases/tag/v0.3.54
+  https://github.com/Lam-Arc/LamTools/releases/tag/v0.3.55
   Sunday-0.3.54-CrossDesk-source.zip
   Sunday-0.3.54-CrossDesk-dependencies.zip
   Sunday-0.3.54-Slint-crates.zip

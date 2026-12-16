@@ -31,7 +31,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Installer,
-    [string]$WorkRoot
+    [string]$WorkRoot,
+    [string]$PriorInstaller
 )
 
 $ErrorActionPreference = 'Stop'
@@ -184,14 +185,37 @@ try {
     # ---------------------------------------------------------------- 1. install
     Write-Host "1. fresh install"
     Assert-True (Test-Path -LiteralPath $script:installer) "installer exists at $script:installer"
+    if ($PriorInstaller) {
+        $candidate = $script:installer
+        try {
+            $script:installer = (Resolve-Path -LiteralPath $PriorInstaller).Path
+            $code = Invoke-Installer 'install-public-previous'
+            Assert-True ($code -eq 0) 'previous public installer succeeded'
+            $priorExe = Join-Path $script:installDir 'Sunday.exe'
+            Assert-True ((Get-Item -LiteralPath $priorExe).VersionInfo.ProductVersion.StartsWith('0.3.54')) 'previous public shell version'
+            $oldData = Join-Path $script:installDir '.lam'
+            New-Item -ItemType Directory -Path $oldData -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $oldData 'from-054.txt') -Value 'preserve previous version marker'
+            $oldApp = Start-Application
+            Assert-True ($null -ne (Wait-BackendHealth)) 'previous public install starts'
+        } finally {
+            $script:installer = $candidate
+        }
+    }
     $code = Invoke-Installer 'fresh-install'
+    if ($PriorInstaller) {
+        Assert-True (Test-Path -LiteralPath (Join-Path $script:installDir '.lam/from-054.txt')) 'v0.3.54 to v0.3.55 preserved data'
+        Assert-True (@(Get-InstallProcesses).Count -eq 0) 'upgrade stopped previous public version'
+        $updatedExe = Join-Path $script:installDir 'Sunday.exe'
+        Assert-True ((Get-Item -LiteralPath $updatedExe).VersionInfo.ProductVersion.StartsWith('0.3.55')) 'new shell version after upgrade'
+    }
     Assert-True ($code -eq 0) "fresh install succeeded"
     Assert-True (Test-Path -LiteralPath (Join-Path $script:installDir 'Sunday.exe')) "Sunday.exe installed"
     Assert-True (Test-Path -LiteralPath (Join-Path $script:installDir 'sunday-backend\sunday-core.exe')) "bundled backend installed"
     # On the 0.3.54 tag, verify the actual installed offline payload,
     # in addition to the normal unmodified lifecycle assertions.
-    if ($env:GITHUB_REF -eq 'refs/tags/v0.3.54') {
-        $expected = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'desktop-payload-054.json') | ConvertFrom-Json
+    if ($env:GITHUB_REF -in @('refs/tags/v0.3.54', 'refs/tags/v0.3.55')) {
+        $pins = if ($env:GITHUB_REF -eq 'refs/tags/v0.3.55') { 'desktop-payload-055.json' } else { 'desktop-payload-054.json' }; $expected = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $pins) | ConvertFrom-Json
         foreach ($file in $expected.PSObject.Properties) {
             $path = Join-Path $script:installDir $file.Name
             Assert-True (Test-Path -LiteralPath $path -PathType Leaf) "Installed $($file.Name)"
