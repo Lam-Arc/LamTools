@@ -5097,7 +5097,8 @@ async function requestConfigOperation(method: string, params: Record<string, unk
 }
 
 // ── 软件更新（设置 → 关于与更新；启动时静默自动检查）──
-const updateState = useCoreUpdateState(requestConfigOperation)
+const updateState = useCoreUpdateState((method, params) =>
+  (props.runtime.capabilities.localAppUpdate ?? requestConfigOperation)(method, params))
 // 解构到 setup 顶层供模板使用（嵌套 ref 在模板中不会自动解包）
 const {
   status: updateStatus,
@@ -5181,7 +5182,8 @@ function onUpdateConfirm(): void {
     return
   }
   if (updateInstallState.value === 'downloading' || updateInstallState.value === 'installing') return
-  updateAutoInstall.value = true
+  // The Android installer launches only from an explicit foreground Install action.
+  updateAutoInstall.value = !props.runtime.capabilities.localAppUpdate
   startUpdateDownload()
 }
 

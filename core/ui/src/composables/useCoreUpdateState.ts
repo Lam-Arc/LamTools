@@ -356,6 +356,8 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
       if (payload.quit === true && !(await quitApp())) {
         throw new Error(t('无法退出 Sunday。请完全退出应用，让安装程序继续。'))
       }
+      // Android can be cancelled in the system UI. Keep the verified APK retryable.
+      if (payload.awaiting_user === true) installState.value = 'downloaded'
       installMessage.value = String(payload.message || '已交给系统安装程序')
       return true
     } catch (err) {

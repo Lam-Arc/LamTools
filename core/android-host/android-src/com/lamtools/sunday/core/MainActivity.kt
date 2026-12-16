@@ -117,6 +117,7 @@ class MainActivity : TauriActivity() {
     OverlayBridge.attach(applicationContext)
     // 说明：(后台保持连接的前台服务需要 applicationContext)
     ConnectionServiceBridge.attach(applicationContext)
+    AndroidUpdateBridge.attach(applicationContext)
     // Staging the packaged runtime takes seconds the first time and does no work after
     // that; it must not delay the first frame, and the host waits for its marker before
     // it tries to install.
