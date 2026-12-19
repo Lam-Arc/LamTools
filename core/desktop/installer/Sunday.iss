@@ -205,6 +205,9 @@ Filename: "{app}\{#AppExeName}"; Description: "启动 Sunday"; WorkingDir: "{app
 [Code]
 const
   AppMainExe = 'Sunday.exe';
+  FileAttributeDirectory = $0010;
+  FileAttributeReparsePoint = $0400;
+  InvalidFileAttributes = $FFFFFFFF;
   LegacyMainExe = 'lamcore.exe';
   LegacyLamCoreKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\LamCore';
   LegacyLamToolsCoreKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\LamTools Core';
@@ -219,6 +222,7 @@ const
   MaxSummaryLines = 6;
 
 var
+  InAppUpdateTarget: String;
   LegacyInstallDir: String;
   LegacyUninstaller: String;
   // 放行脚本最近一次的结果，失败时既写进日志，也写进报告与弹窗。
@@ -285,6 +289,11 @@ end;
 
 function GetDefaultDirName(Param: String): String;
 begin
+  if InAppUpdateTarget <> '' then
+  begin
+    Result := InAppUpdateTarget;
+    Exit;
+  end;
   if FindLegacyInstall(LegacyInstallDir, LegacyUninstaller) then
   begin
     Log('Legacy LamCore installation found at ' + LegacyInstallDir +
@@ -354,6 +363,84 @@ end;
 function WantsRestartAfterInstall: Boolean;
 begin
   Result := ExpandConstant('{param:AUTORESTART|0}') = '1';
+end;
+
+// Older in-app updaters supply /AUTORESTART=1, but do not pass /DIR.
+// They do inherit LAMTOOLS_HOME and LAMTOOLS_CORE_DATA_DIR from the running
+// Windows shell. Do not let UsePreviousAppDir send such an update to a
+// different registered copy when the launching app is a portable installation.
+function GetUpdateFileAttributes(Path: String): LongWord;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+
+function PlainUpdateEntry(const Path: String; Directory: Boolean): Boolean;
+var
+  Attrs: LongWord;
+begin
+  Attrs := GetUpdateFileAttributes(Path);
+  Result := (Attrs <> InvalidFileAttributes) and
+    ((Attrs and FileAttributeReparsePoint) = 0) and
+    (((Attrs and FileAttributeDirectory) <> 0) = Directory);
+end;
+
+function PlainUpdateDirectoryChain(Path: String): Boolean;
+var
+  Parent: String;
+begin
+  Result := False;
+  // Refuse UNC paths, relative paths, traversal and NT device paths.
+  if (Length(Path) <= 3) or (Copy(Path, 2, 2) <> ':\') or
+     (CompareText(Path, ExpandFileName(Path)) <> 0) then
+    Exit;
+  while Length(Path) > 3 do
+  begin
+    if not PlainUpdateEntry(Path, True) then
+      Exit;
+    Parent := ExtractFileDir(Path);
+    if (Parent = '') or (Length(Parent) >= Length(Path)) then
+      Exit;
+    Path := Parent;
+  end;
+  Result := (Length(Path) = 3) and PlainUpdateEntry(Path, True);
+end;
+
+function PickInAppUpdateTarget(var Target: String): Boolean;
+var
+  Home: String;
+  CoreData: String;
+  Version: String;
+  Backend: String;
+begin
+  Result := False;
+  Target := '';
+  Home := RemoveBackslashUnlessRoot(Trim(GetEnv('LAMTOOLS_HOME')));
+  if (CompareText(ExtractFileName(Home), '.lam') <> 0) or
+     not PlainUpdateDirectoryChain(Home) then
+    Exit;
+  CoreData := RemoveBackslashUnlessRoot(Trim(GetEnv('LAMTOOLS_CORE_DATA_DIR')));
+  if (CoreData <> '') and not SamePath(Home, CoreData) then
+    Exit;
+  Target := ExtractFileDir(Home);
+  Backend := AddBackslash(Target) + 'sunday-backend';
+  Result := PlainUpdateEntry(AddBackslash(Target) + AppMainExe, False) and
+    GetVersionNumbersString(AddBackslash(Target) + AppMainExe, Version) and
+    PlainUpdateEntry(Backend, True) and
+    (PlainUpdateEntry(AddBackslash(Backend) + 'sunday-core.exe', False) or
+     PlainUpdateEntry(AddBackslash(Backend) + 'SundayCore.exe', False));
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  // A caller explicitly supplying /DIR, such as a manual deployment, keeps
+  // that choice. The normal old updater never supplies this argument.
+  if not WantsRestartAfterInstall or
+     (ExpandConstant('{param:DIR|}') <> '') then
+    Exit;
+  Result := PickInAppUpdateTarget(InAppUpdateTarget);
+  if Result then
+    Log('Verified in-app update directory: ' + InAppUpdateTarget)
+  else
+    Log('In-app update refused: the launching installation could not be verified.');
 end;
 
 // ---------------------------------------------------------------------------
@@ -627,6 +714,13 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  if (InAppUpdateTarget <> '') and
+     not SamePath(InAppUpdateTarget, ExpandConstant('{app}')) then
+  begin
+    Result := 'The installation path changed after Sunday started the update. No files were replaced.';
+    Log(Result);
+    Exit;
+  end;
   // user:“安装器卡住一段时间后自动退出，更新失败”+
   // (安装阶段之前先放行：结束安装目录里的进程，也结束那些可执行文件在别处、
   //  却加载了本目录 DLL 的进程。旧实现只按可执行文件路径匹配，漏掉了后者，
@@ -824,6 +918,9 @@ end;
 
 procedure InitializeWizard;
 begin
+  // This runs after Inno has considered the registered previous install.
+  if InAppUpdateTarget <> '' then
+    WizardForm.DirEdit.Text := InAppUpdateTarget;
   WizardForm.Caption := 'Sunday 安装程序';
   WizardForm.BeveledLabel.Caption := 'AI software';
   WizardForm.WelcomeLabel1.Font.Color := $00356AF2;

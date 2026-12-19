@@ -1,0 +1,22 @@
+{
+  "desktop-update.json": {
+    "size": 1121,
+    "sha256": "c0201629ebd8b7e1ff32957f12f8ccf0c66424894992b2f27b86f7d584e9e42c"
+  },
+  "Sunday-0.3.54-CrossDesk-dependencies.zip": {
+    "size": 284613644,
+    "sha256": "0e4337baf15fa693f9d80ab4e125e0597b2d6e00c6ebfcdaaa4735104c2b122d"
+  },
+  "Sunday-0.3.54-CrossDesk-source.zip": {
+    "size": 18937251,
+    "sha256": "fc5594b4fe539c9bc42f93d7b567f4d0c48c8fb957c61037dd1c2daa28ee8a92"
+  },
+  "Sunday-0.3.54-Slint-crates.zip": {
+    "size": 254780396,
+    "sha256": "8ba99e9487193480a543d914ae2f6cb1d013321b009c60c3437687ead8699a40"
+  },
+  "Sunday_0.4.0_x64-setup.exe": {
+    "size": 190828883,
+    "sha256": "f4a0ec7f6ec4421cfb652cc595f945d08e24de47b705a9b5a6b592a8ad44e4bc"
+  }
+}
