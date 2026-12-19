@@ -2,6 +2,7 @@
   <div
     ref="root"
     class="core-model-thinking-menu"
+    :class="{ 'is-model-only': modelOnly }"
     data-core-model-thinking-menu
     :style="{ '--thinking-color': thinkingColor }"
   >
@@ -19,6 +20,7 @@
       <!-- user:“将鼠标悬浮在思考等级上的时候 只悬浮一个条调节思考等级在上方”
            +(悬浮在思考等级上时，卡片滑条放倒成悬浮条浮到按钮上方)。 -->
       <span
+        v-if="!modelOnly"
         ref="thinkingEl"
         class="core-model-thinking-menu__thinking"
         @pointerenter="activateHover"
@@ -28,7 +30,7 @@
         <span class="core-model-thinking-menu__thinking-label">{{ thinkingLabel }}</span>
       </span>
       <ChevronDown class="core-model-thinking-menu__chevron" :size="14" :stroke-width="2" aria-hidden="true" />
-      <Brain class="core-model-thinking-menu__compact-icon" :size="16" :stroke-width="2" aria-hidden="true" />
+      <Brain v-if="!modelOnly" class="core-model-thinking-menu__compact-icon" :size="16" :stroke-width="2" aria-hidden="true" />
     </button>
 
     <div
@@ -51,7 +53,7 @@
       >
         <!-- user:“尤其是气泡和玻璃效果”+(材质用共享底板，卡片揭开动画仍只移动装饰层)。 -->
         <span class="core-model-thinking-menu__glass optical-glass optical-glass--low-trans" aria-hidden="true" />
-        <div class="core-model-thinking-menu__body">
+        <div class="core-model-thinking-menu__body" :class="{ 'is-model-only': modelOnly }">
           <!-- user:“卡片左上角“模型”两个字不要了”“思考强度和其数值均靠右显示”“还应该有一个栏是组或者供应商的实际名”
                +(顶栏从左到右是分类开关、分组选择器，思考强度与当前等级靠右成组)。 -->
           <header class="core-model-thinking-menu__tools">
@@ -96,7 +98,7 @@
               </div>
             </div>
 
-            <span class="core-model-thinking-menu__thinking-meta">
+            <span v-if="!modelOnly" class="core-model-thinking-menu__thinking-meta">
               <span class="core-model-thinking-menu__column-title">{{ t("思考强度") }}</span>
               <span class="core-model-thinking-menu__current">
                 <span class="core-model-thinking-menu__current-dot" aria-hidden="true" />
@@ -137,7 +139,7 @@
             <div v-if="displayedModelOptions.length === 0" class="core-model-thinking-menu__empty"><SundayStatus :kind="modelLoading ? 'loading' : 'empty'">{{ modelLoading ? t("正在加载模型…") : t("暂无可用模型") }}</SundayStatus></div>
           </section>
 
-          <aside class="core-model-thinking-menu__thinking-column" :aria-label="t('思考强度')">
+          <aside v-if="!modelOnly" class="core-model-thinking-menu__thinking-column" :aria-label="t('思考强度')">
             <div
               v-if="thinkingModeOptions.length"
               ref="sliderWrapEl"
@@ -192,6 +194,7 @@ const props = withDefaults(defineProps<{
   thinkingAriaLabel?: string
   shallowLabel?: string
   disabled?: boolean
+  modelOnly?: boolean
 }>(), {
   modelValue: '',
   modelOptions: () => [],
@@ -344,8 +347,10 @@ const thinkingLabel = computed(() => {
 })
 
 const thinkingColor = computed(() => thinkingLevelColor(props.thinkingMode))
-const ariaLabel = computed(() => t("模型与思考强度：{0} {1}", { 0: modelLabel.value, 1: thinkingLabel.value }))
-const dialogLabel = computed(() => t("模型与思考强度"))
+const ariaLabel = computed(() => props.modelOnly
+  ? `${dialogLabel.value}：${modelLabel.value}`
+  : t("模型与思考强度：{0} {1}", { 0: modelLabel.value, 1: thinkingLabel.value }))
+const dialogLabel = computed(() => props.modelOnly ? defaultUiText(props.modelAriaLabel, '模型') : t("模型与思考强度"))
 
 // 面板在悬浮预览与展开两种状态下都会挂载，挂载时统一弹到顶层并按触发按钮定位。
 watch(panel, (el) => {
@@ -572,6 +577,7 @@ watch(() => props.disabled, value => {
 function selectModel(option: CoreSelectOption): void {
   if (props.disabled || option.disabled) return
   emit('update:modelValue', option.value)
+  if (props.modelOnly) { close(true); return }
   void nextTick(scrollSelectedModel)
 }
 
@@ -806,6 +812,10 @@ onUnmounted(() => {
   gap: 0 var(--space-2);
   height: 100%;
   min-height: 0;
+}
+.core-model-thinking-menu__body.is-model-only {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'tools' 'models';
 }
 
 /* user:“悬浮的时候只露出那一条”+(悬浮预览态整卡不可见、不拦截输入，只有放倒的滑条可交互)。 */

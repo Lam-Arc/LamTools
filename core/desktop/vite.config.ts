@@ -146,6 +146,8 @@ export default defineConfig({
         // user:“AI 直接在屏幕上标记、绘制、互动”+(标注层是独立覆盖层文档，
         // 只画标记、工具条和批注输入条，不加载主界面)。
         overlay: resolve(__dirname, 'overlay.html'),
+        desktopText: resolve(__dirname, 'desktop-text.html'),
+        desktopPlay: resolve(__dirname, 'desktop-play.html'),
         // user:“托盘样式重做”“只做自绘面板”+(托盘面板是独立小窗文档：
         // 只画状态、开关和退出，不加载主界面)。
         tray: resolve(__dirname, 'tray.html'),

@@ -15,6 +15,10 @@ SETUP_SHA="d89b9c8b53f10b219df918d2fe543f247e1fa2dca939e67016d77bc1bcb6aa05"
 SERVE_SHA="7891dddebf601bf0482287cc45eff7082e37ef1cb1a15c40a8c097e27857ed4b"
 ENGINE_SHA="832fe5909c7da3be23bc439d02599d3cf2078050a2ea35cc9d53130b3cea49ec"
 PORT_HOST="127.0.0.1"
+VISION_EXE_SHA="d268ba43633c6f8c9708e567f55c85fcc70caa32d7424d91bcee701b030be27d"
+VISION_MMPROJ_SHA="173c8a94123f999b01040b25e2826265407b40fa36f8b8fff67dd7e8926f6400"
+VISION_MMPROJ_SIZE=902_821_984
+VISION_TOKENS=288
 
 def sha(path):
     with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -60,6 +64,33 @@ def prepare(folder, req, out):
     with out.open("x",encoding="utf-8") as f:json.dump(resolved,f)
 
 
+def verified_vision_args(cfg):
+    vision=cfg.get("vision")
+    if vision is None:return None
+    if (not isinstance(vision,dict) or set(vision)!={"exe","model","mmproj","gpu","max_tokens"}
+            or vision["gpu"] is not True or vision["max_tokens"]!=VISION_TOKENS):
+        raise ValueError("unexpected Tide vision profile")
+    exe,model,mmproj=(Path(vision[k]).resolve(strict=True) for k in ("exe","model","mmproj"))
+    args=cfg["args"]
+    if ("--vision" not in args or "--native" not in args
+            or model!=Path(args[args.index("--native")+1]).resolve(strict=True)):
+        raise ValueError("unexpected Tide vision trunk")
+    if (exe.name.lower()!="strata-vision.exe" or sha(exe)!=VISION_EXE_SHA
+            or mmproj.stat().st_size!=VISION_MMPROJ_SIZE or sha(mmproj)!=VISION_MMPROJ_SHA):
+        raise ValueError("unexpected Tide vision assets")
+    return (str(exe),"--mmproj",str(mmproj),"--model",str(model),"--max-tokens",str(VISION_TOKENS))
+
+
+def spawn_kind(role,args,native,vision):
+    if role=="engine" and len(args)>=2 and args[1]=="--serve" and Path(args[0]).resolve(strict=True)==native:
+        return "engine"
+    if role=="vision" and vision is not None:
+        gpu=vision[:-2]+("--gpu",)+vision[-2:]
+        if tuple(args) in (vision,gpu):
+            return "vision"
+    raise ValueError("the Tide server can only start its verified native worker or configured vision sidecar")
+
+
 def serve(folder, cfgfile, expected_path, port):
     from serve import server
     if sha(folder/"serve"/"server.py")!=SERVE_SHA:raise ValueError("unexpected Control server version")
@@ -67,11 +98,12 @@ def serve(folder, cfgfile, expected_path, port):
     expected=expected_path.resolve(strict=True)
     if Path(cfg["exe"]).resolve(strict=True)!=expected or sha(expected)!=ENGINE_SHA or cfg.get("port")!=port:
         raise ValueError("unexpected worker executable or port")
+    vision=verified_vision_args(cfg)
     original=server.popen
-    def spawn(role,args,*a,**kw):
-        if not args or Path(args[0]).resolve(strict=True)!=expected or "--serve" not in args:
-            raise ValueError("the Tide text server can only start its verified native worker")
-        proc=original(role,args,*a,**kw)
+    def spawn(what,args,role="engine",**kw):
+        kind=spawn_kind(role,args,expected,vision)
+        proc=original(what,args,role=role,**kw)
+        if kind=="vision":return proc
         try:
             fn=ctypes.WinDLL("kernel32",use_last_error=True).SetProcessWorkingSetSizeEx
             fn.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t,ctypes.c_uint]

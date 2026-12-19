@@ -980,8 +980,9 @@ class CoreLoopKernel:
                     )
                     break
 
+                new_guidance = False
                 if not tail_guidance_deferred:
-                    await self._consume_guidance(state, turn_input, history, index)
+                    new_guidance = await self._consume_guidance(state, turn_input, history, index)
                 # user:“模式、权限、思考强度在下一步生效（即时生效）”+(先落参数组，
                 # 再构建下一步的提示词、工具数组与模型请求)。
                 await self._apply_runtime_settings(state, turn_input)
@@ -1054,6 +1055,15 @@ class CoreLoopKernel:
                     request.messages,
                     session_id=state.session_id,
                 )
+                # Optional Kit decision from live prior steps; never persisted as
+                # part of history or the frozen tool declarations.
+                receipt_reply_hook = getattr(self.kit, "verified_receipt_final_reply", None)
+                receipt_reply = receipt_reply_hook(steps[:-1], request) if callable(receipt_reply_hook) and not new_guidance else None
+                if isinstance(receipt_reply, str) and receipt_reply:
+                    request = replace(request, tools=[], tool_choice=None)
+                    step.metadata["verified_receipt_reply_only"] = True
+                else:
+                    receipt_reply = None
                 # Recorded before dispatch so the usage anchor built from the
                 # response can be tied back to exactly what the provider saw.
                 sent_message_count = len(request.messages)
@@ -1078,7 +1088,9 @@ class CoreLoopKernel:
                     (_step_start - self._last_response_at) if self._last_response_at else 0.0,
                     len(request.messages), len(request.tools or []), request.model,
                 )
-                response = await self._stream_model(request, state, response_index=index)
+                response = await self._stream_model(
+                    request, state, response_index=index, receipt_reply=receipt_reply,
+                )
                 streamed_response = response is not None
                 if response is None:
                     response = await self._call_model(request, state=state, response_index=index)
@@ -1162,6 +1174,14 @@ class CoreLoopKernel:
                         state.session_id, index,
                         response.finish_reason,
                         str(getattr(response, 'usage', None))[:120],
+                    )
+                if receipt_reply is not None:
+                    # No negotiated tool interface on this request. Never run
+                    # a provider's unsolicited tool call; if it returned only
+                    # a call (or no text), report the verified receipt fact.
+                    response = replace(
+                        response, tool_calls=[], content=(response.content or "").strip() or receipt_reply,
+                        finish_reason="stop",
                     )
                 turn = await self.kit.parse_model_output(state, response)
                 invalid_tool_argument_errors: dict[str, str] = {}
@@ -2761,6 +2781,7 @@ class CoreLoopKernel:
         state: RuntimeState,
         *,
         response_index: int,
+        receipt_reply: str | None = None,
     ) -> LLMResponse | None:
         """Try streaming model call.  Returns a complete LLMResponse on success,
         or None when streaming is not available so the caller can fall back."""
@@ -2982,6 +3003,8 @@ class CoreLoopKernel:
                         tags=["reply", "refusal"],
                     ))
                 elif event.kind == "tool_call_delta":
+                    if receipt_reply is not None:
+                        continue  # Do not render an unsolicited tool preview.
                     tc_delta = event.metadata.get("tool_calls_delta") if event.metadata else None
                     if tc_delta:
                         pending_tool_calls = merge_tool_call_deltas(pending_tool_calls, {"tool_calls": tc_delta})
@@ -3076,6 +3099,11 @@ class CoreLoopKernel:
             if pending_tool_calls
             else []
         )
+        if receipt_reply is not None:
+            merged_tool_calls = []
+            stream_finish_reason = "stop"
+            if not accumulated.strip():
+                accumulated = receipt_reply
         if not accumulated and not thinking and not merged_tool_calls:
             await self._emit_stream_fallback(state, "流式响应未返回内容")
             return None

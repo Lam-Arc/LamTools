@@ -22,6 +22,7 @@ import httpx
 
 from lamtools_core.config.root import atomic_write_text
 from .assets import ARCHIVES, get_archive, unpack
+from .private_s2 import PRIVATE_S2_MIN_FREE_MIB
 from .agent_check import verify_tools
 from .device import device_snapshot, memory_snapshot, disk_media
 from . import hub, hf_download, tide_compact
@@ -271,6 +272,10 @@ class DesktopModels(TideDeployment):
 
     def __init__(self, root: Path):
         self.root = root
+        from .reading import Reader
+        self.reader = Reader(root, prepare_private_voice=self._prepare_private_voice)
+        # user:“本地轻量语音识别功能”+(独立于聊天模型，听写不占用本地大模型管理锁)。
+        self.dictation = None
         self.cache = root / "packages"
         self.storage = root / "storage.json"
         self.weights = root / "models"
@@ -310,6 +315,34 @@ class DesktopModels(TideDeployment):
         self.tide_cuda = None
         self.lock = asyncio.Lock()
         self.enabled = sys.platform == "win32" and platform.machine().lower() in ("amd64", "x86_64")
+
+    async def _prepare_private_voice(self) -> bool:
+        # user:把它跑通为止，各项数据记得记录的清清楚楚
+        # An idle model can already have yielded the card even when the
+        # controller reply is lost. Check actual memory before and after the
+        # controller's bounded, atomic attempts; never terminate a busy model.
+        async def room():
+            gpu = await asyncio.to_thread(tide_compact.gpu_snapshot)
+            return gpu is not None and gpu.free >= PRIVATE_S2_MIN_FREE_MIB
+
+        if not self.active or self.active.get("tide") is not True:
+            return not bool(self.loading and self.loading.get("tide") and self.worker and not self.worker.done())
+        endpoint = self.endpoint
+        if endpoint is None:
+            return False
+        try:
+            # Remain below the native desktop's 15 s IPC timeout.
+            async with asyncio.timeout(11):
+                while self.endpoint is endpoint:
+                    if await room():
+                        return self.endpoint is endpoint
+                    if await self.unload_tide_weights(endpoint):
+                        return self.endpoint is endpoint
+                    await asyncio.sleep(.3)
+        except TimeoutError:
+            if self.endpoint is endpoint and await room():
+                return self.endpoint is endpoint
+        return False
 
     def _registry(self) -> dict:
         if not self.file.exists():
@@ -441,6 +474,9 @@ class DesktopModels(TideDeployment):
         self.spec = {}
 
     async def close(self):
+        await self.reader.close()
+        if self.dictation is not None:
+            await self.dictation.close()
         async with self.lock:
             await self._stop()
             await self._clear_engine()
@@ -685,12 +721,25 @@ class DesktopModels(TideDeployment):
 
     async def action(self, args: dict) -> dict:
         action = args.get("action")
+        if action == "dictation":
+            if not self.enabled:
+                return {"busy": False, "issue": "unsupported"}
+            if self.dictation is None:
+                from lamtools_core.config.root import core_config_root
+                from .dictation import Dictation
+                self.dictation = Dictation(self.root / "dictation",
+                                            transcript_root=core_config_root() / "speech-transcripts")
+            return await self.dictation.action(args.get("request"))
         if action == "hub_status":
             key = args.get("model")
             if (not self.enabled or set(args) - {"action", "mirror", "model"} or not isinstance(args.get("mirror"), bool)
                     or not isinstance(key, str) or key not in hub.MODELS):
                 raise ValueError("不支持该下载来源。")
             return {"busy": False, "hubStatus": await self.sources.status(args["mirror"], hub.MODELS[key])}
+        if action == "read_aloud":
+            if not self.enabled or sys.version_info[:2] != (3, 14):
+                return {"busy": False, "issue": "unsupported"}
+            return await self.reader.action(args.get("request"))
         if action == "discover":
             items = await discover(args.get("port"))
             return {**self._status(), "items": items}

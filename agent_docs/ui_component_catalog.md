@@ -33,6 +33,9 @@
 | OpticalGlass | 承载面板与浮层菜单的共享材质 | 一套玻璃底板，按用途切换透光量；消息气泡不再叠加光学玻璃，改用 CoreMessageSurface | `core/ui/src/styles/optical-glass.css` |
 | CoreMessageSurface | 消息气泡外壳：用户与助手共用 | props `shape`（`card` 卡片 / `capsule` 胶囊）、`fill`（任意 CSS 颜色，空则用角色色）、`glass`（玻璃 / 实色）、`surface`（关闭时只做普通容器）；尺寸与间距可用 `--message-surface-*` 覆盖，角色色与过程区紧凑间距在 message-bubbles.css；界面入口：设置 → 通用 → 气泡外观（形状、玻璃、用户/助手填充色，存 `core.assistantDisplay`） | `core/ui/src/components/CoreMessageSurface.vue`；材质 `core/ui/src/styles/message-surface.css`；角色色 `core/ui/src/styles/message-bubbles.css` |
 | CoreBubbleAppearance | 设置 → 界面 → 气泡外观 | `requestRpc`；形状（卡片/胶囊）、玻璃开关、用户与助手填充色，读写 `core.assistantDisplay`，改动即时生效 | `core/ui/src/components/CoreBubbleAppearance.vue`；材质 `core/ui/src/styles/message-surface.css` |
+| VoiceWorkshop | 训练并试听本机音色 | Windows「设置 → 语音」和桌面回复的朗读区均可进入；可选同名台词文件或自动转写，核对后训练。 | `core/ui/src/components/VoiceWorkshop.vue` |
+| SpeechSynthesisSettings | 语音设置中的离线朗读 | Windows「设置 → 语音」；可选默认音色、调语气和语速、试听或打开本机音色工坊。无需会话参数。 | `core/ui/src/components/settings/SpeechSynthesisSettings.vue` |
+| ReplyReader | 桌面助手回复本机朗读 | `text` 只取答复正文；`live` 时可在生成中开始朗读，后续成句接上，`interrupted` 立即停播。点击后检查语音包；已完成回复可调整音色、语气、速度及句子；展厅 `preview` 不下载、不播放。 | `core/ui/src/components/ReplyReader.vue`；`core/ui/src/speech/replyPlayback.ts` |
 | MessageView | 用户、助手消息、工具过程、长文本折叠及问题卡 | `msg`、`transport`、`messageActions`、运行与决策状态；真实会话用 `readEditBasis` 固定会话与版本，宿主通过 `onSettled` 确认替换结果。展厅可模拟提交失败，查看草稿保留。 | `core/ui/src/components/MessageView.vue`；问题卡 `core/ui/src/components/CoreQuestionGroup.vue`（`disabled` 控制只读）；会话样式 `core/ui/src/styles/chat-thread-*.css` |
 | WorkflowControlBar | 工作流运行、调试、保存与冲突处理 | `running`、`dirty`、`conflict`、`canUndo`、`canRedo` 和操作事件；展厅仅记录本地操作 | `core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowControlBar.vue` |
 | WorkflowCanvas | 工作流节点、连线及画布元素 | `definition`、`nodeStates`、`locked`、选择和运行事件；锁定时禁止修改；`isolatedClipboard` 供展厅隔离复制粘贴，实际应用默认使用共享剪贴板 | `core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowCanvas.vue` |
@@ -65,6 +68,8 @@
 | WorkflowQueuePanel | 工作流队列、历史、详情与清理确认 | `items`、`history`、`selectedItem` 和操作回调；展厅操作仅影响本地示例 | `core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowQueuePanel.vue` |
 | WorkflowNodeRuntimeDock | 工作流节点运行、等待、完成和失败详情 | `nodeId`、`title`、`kind`、`state`、`detail`、人工任务回调；展厅使用本地示例 | `core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowNodeRuntimeDock.vue` |
 | AttachmentTray | 输入区附件缩略图、文件、上传中、失败及重试 | `attachments`、`transport`、`preview` / `open` / `retry` / `remove`；展厅仅操作本地示例 | `core/ui/src/components/AttachmentTray.vue` |
+| SpeechRecognitionSettings | 语音设置中的离线识别 | 语音包安装、默认包、连续语音组件和听写快捷键；此页不会打开麦克风 | `core/ui/src/components/settings/SpeechRecognitionSettings.vue` |
+| ComposerDictation | 桌面输入栏本地语音听写 | 左键按需下载并启用、右键切包或开启连续语音；活动草稿、已落盘片段、整轮完成各自独立，确认后写入选区，Esc 取消；组件展厅以 `preview` 演示，不取麦克风、不联网 | `core/ui/src/components/ComposerDictation.vue` |
 | InlineFileComposer / ComposerBar | 输入区编辑器与输入栏 | `v-model`、文件建议、禁用状态与输入事件；输入栏通过插槽组合工具和操作；展厅补全与发送仅使用本地示例，引用右键菜单禁用 | `core/ui/src/components/InlineFileComposer.vue`、`core/ui/src/components/ComposerBar.vue` |
 | CommandPalette | 输入区命令、文件和上下文建议 | `commands`、`activeIndex`、`select`；每个实例独立滚动，读屏标签区分 `/`、`@` 和 `#`；展厅随真实输入组件预览 | `core/ui/src/components/CommandPalette.vue` |
 | CoreQueuedInputTray | 输入区目标及待发送队列 | `items`、`goal`、`editingId`、`draft`、`canGuide` 与编辑、排序、删除、引导事件；展厅只操作内存示例 | `core/ui/src/components/CoreQueuedInputTray.vue` |
@@ -209,3 +214,19 @@ SundaySegmented、项目图标及颜色、主题外观、填充和玻璃材质�
 - **工作区消息与输入栏**。左右和上下分屏共用输入栏实测高度，消息区底部随输入栏扩展而让位。上下分屏中的输入栏贴在 Agent 区域底部。
 - **CoreWorkspace / CoreWorkspaceArea / CoreWorkspaceFloat**。三者共用 `workspace/composition.ts` 的网页裁切逻辑。桌面前端构建后可用 `node core/desktop/scripts/verify-workspace-build.mjs` 验证 Browser 标签栏和地址栏。
 - **CoreWorkspaceTabDrawer** 用圆形底，与最小化/最大化/关闭的胶囊同处一层深灰底、同一套描边与填充。固定浮窗时保留已有分屏内容。窗口确实太小时，只有分屏或固定操作失败才弹出错误。
+
+- **RealtimeModeEntry**: [desktop component](../core/ui/src/components/RealtimeModeEntry.vue).
+  Desktop-only entry with local activation, an explicit OpenCode Go option,
+  and a shared timeline, status, and exit panel.
+
+## Windows 朗读与音色工坊（2026-12-19）
+
+`SpeechSynthesisSettings` 在设置 → 语音中复用 `UiSelect`、`SundaySwitch` 和 Sunday 按钮。音色、语气、速度集中配置，试听操作紧随其后，独立控制桌面字幕朗读。
+
+`VoiceWorkshop` 左侧依次准备录音、核对台词，训练按钮固定在底部；右侧独立列出已有音色，可试听和应用。导入、转写、训练、取消等接口与行为不变。
+
+源码：`core/ui/src/components/settings/SpeechSynthesisSettings.vue`、`core/ui/src/components/VoiceWorkshop.vue`。
+
+完整交互在 Windows 原生设置入口验证；展厅浏览器展示不支持状态及源码，不伪装可训练。
+
+- 默认内置音色现显示为 `sunday`，底层仍是 `star`；无保存偏好时默认使用，已有用户选择不迁移。设置、聊天朗读条共用同一偏好。

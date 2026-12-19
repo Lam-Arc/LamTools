@@ -1,0 +1,157 @@
+"""The recognizer runs in a short-lived child, never in the agent's Python process."""
+# user:“本地轻量语音识别功能”+(保留本句识别状态，不落盘录音，不占用推理显卡，空闲后完整释放内存)。
+from __future__ import annotations
+
+import array
+import importlib.util
+import json
+from multiprocessing.connection import Connection
+import os
+from pathlib import Path
+import re
+import struct
+
+from . import dictation_files as assets
+from .conversation_speech import ConversationSpeech
+
+
+IDLE_SECONDS = 30
+MAX_FRAME = 65_536
+BEGIN = b"B"
+END = b"E"
+AUDIO = b"A"
+
+
+def clean(text: str) -> str:
+    text = re.sub(r"(?:<unk>|^unk>)", " ", text).strip()
+    return re.sub(r"(?<=[，。！？；：、]) +(?=[\u3400-\u9fff])", "", text)
+
+
+def join_segments(first: str, second: str) -> str:
+    if not first or not second:
+        return first or second
+    if second[0] in "，。？！、；：,.?!;:":
+        separator = ""
+    elif first[-1] in "，。？！、；：":
+        separator = ""
+    elif first[-1].isascii() or second[0].isascii():
+        separator = " "
+    else:
+        separator = "，"
+    return first + separator + second
+
+
+def recognizer(root: Path, pack: str, *, turns: bool = False):
+    if not assets.ready(root, pack) or (turns and not assets.turn_ready(root)):
+        raise ValueError("integrity")
+    files = assets.components(root, pack)
+    runtime, lib = files[1]
+    model = root / pack
+    # Load only the pinned .pyd and its bundled ONNX runtime. Never add a
+    # download directory to sys.path or import a downloaded Python package.
+    extension = lib / runtime.members[0].filename
+    with os.add_dll_directory(str(lib.resolve())):
+        spec = importlib.util.spec_from_file_location("_sherpa_onnx", extension)
+        api = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(api)
+    if pack == "zh":
+        network = {"zipformer2_ctc": api.OnlineZipformer2CtcModelConfig(model=str(model / "model.int8.onnx"))}
+    else:
+        network = {"transducer": api.OnlineTransducerModelConfig(
+            encoder=str(model / "encoder.int8.onnx"), decoder=str(model / "decoder.onnx"),
+            joiner=str(model / "joiner.int8.onnx"))}
+    config = api.OnlineRecognizerConfig(
+        feat_config=api.FeatureExtractorConfig(),
+        # This exact transducer is Zipformer2. Letting sherpa auto-detect it
+        # would construct the full encoder once to inspect it and again to run.
+        model_config=api.OnlineModelConfig(
+            tokens=str(model / "tokens.txt"), num_threads=2,
+            model_type="zipformer2" if pack == "mixed" else "",
+            provider_config=api.ProviderConfig(provider="cpu"), **network,
+        ),
+        endpoint_config=api.EndpointConfig(rule1_min_trailing_silence=2.4, rule2_min_trailing_silence=1.0,
+                                           rule3_min_utterance_length=45),
+        # A continuous speaker may talk through the 45 s decoder cap. In
+        # conversational mode only sustained silence may finish a turn.
+        enable_endpoint=not turns, decoding_method="greedy_search",
+    )
+    engine = api.OnlineRecognizer(config)
+    if not turns:
+        return engine
+    spec, folder = assets.turn_components(root)[0]
+    acoustic = api.VadModelConfig(silero_vad=api.SileroVadModelConfig(
+        model=str(folder / spec.members[0].filename),
+        threshold=0.5, min_speech_duration=0.032, min_silence_duration=0.064,
+        window_size=512, max_speech_duration=300,
+    ), num_threads=1, provider="cpu")
+    return engine, api.VadModel.create(acoustic)
+
+
+def run(pipe: Connection, root: Path, pack: str, turns: bool = False):
+    """A single active stream. The IPC protocol is raw bytes, not unpickled audio."""
+    try:
+        native = recognizer(root, pack, turns=turns)
+        if turns:
+            _run_turns(pipe, native)
+            return
+        engine = native
+        while pipe.poll(IDLE_SECONDS):
+            packet = pipe.recv_bytes(MAX_FRAME + 5)
+            if packet == BEGIN:
+                stream = engine.create_stream()
+                committed = ""
+                rate = 16000
+                pipe.send_bytes(b"+")
+                continue
+            if packet == END:
+                stream.accept_waveform(rate, [0.0] * rate)  # flush trailing syllables
+                stream.input_finished()
+            elif packet.startswith(AUDIO):
+                rate = struct.unpack_from("<I", packet, 1)[0]
+                samples = array.array("h", packet[5:])
+                stream.accept_waveform(rate, [v / 32768 for v in samples])
+                del samples, packet
+                packet = AUDIO
+            else:
+                return
+            while engine.is_ready(stream):
+                engine.decode_stream(stream)
+            preview = join_segments(committed, clean(engine.get_result(stream).text))
+            if packet == END:
+                stream = None
+                committed = ""
+            elif engine.is_endpoint(stream):
+                committed = preview
+                engine.reset(stream)
+            pipe.send_bytes(b"+" + preview.encode("utf-8"))
+            del preview
+    except (EOFError, BrokenPipeError):
+        pass
+    except Exception as exc:
+        try:
+            pipe.send_bytes(b"!integrity" if str(exc) == "integrity" else b"!engine")
+        except OSError:
+            pass
+    finally:
+        pipe.close()
+
+
+def _run_turns(pipe: Connection, native):
+    engine, vad = native
+    session = None
+    while pipe.poll(IDLE_SECONDS):
+        packet = pipe.recv_bytes(MAX_FRAME + 5)
+        if packet == BEGIN:
+            vad.reset()
+            session = ConversationSpeech(engine, vad, clean)
+            result = {"text": "", "turn_done": "", "speaking": False, "speech_events": []}
+        elif session is not None and packet == END:
+            result = session.finish_session()
+            session = None
+        elif session is not None and packet.startswith(AUDIO):
+            rate = struct.unpack_from("<I", packet, 1)[0]
+            samples = array.array("h", packet[5:])
+            result = session.feed([v / 32768 for v in samples], rate)
+        else:
+            return
+        pipe.send_bytes(b"J" + json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))

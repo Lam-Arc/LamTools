@@ -15,7 +15,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from . import win32
 from .capture import Frame
@@ -24,12 +24,18 @@ from .capture import Frame
 # 这个窗口内的更新算我们自己造成的。
 _INJECT_TAIL_MS = 350
 ACTIVE_STATES = frozenset({"running", "paused", "stopping"})
+ControlPresentation = Literal["capsule", "cursor-only"]
 # 光标偏离上一次注入位置超过这个距离，认定用户动了鼠标。
 _CURSOR_TOLERANCE_PX = 10
 
 
 class GuardError(RuntimeError):
     """动作被安全守卫拒绝。"""
+
+
+    def __init__(self, message: str, *, reason: str = "guard_rejected"):
+        super().__init__(message)
+        self.reason = reason
 
 
 class StoppedByUser(GuardError):
@@ -56,6 +62,7 @@ class Step:
 class Session:
     task_id: str
     goal: str
+    presentation: ControlPresentation = field(default="capsule", kw_only=True)
     state: str = "running"  # running | paused | stopping | stopped | failed
     started_at: float = field(default_factory=time.monotonic)
     deadline: float = 0.0
@@ -171,22 +178,23 @@ class Session:
         if state == "paused":
             raise GuardError(
                 f"任务已暂停：{self.pause_reason or '用户接管'}。先调用 computer_use action=resume，"
-                "或者向用户确认后再继续。"
+                "或者向用户确认后再继续。",
+                reason="session_paused",
             )
         if state in {"stopping", "stopped"}:
             # user:“结束并非结束回合，而是返回一个用户结束了你的computer use”+
             # (用户点的结束属于正常结果，直接告诉模型；模型自己 stop 的仍按终止处理。)
             if self.stopped_by_user:
                 raise StoppedByUser(self.stop_reason or "用户从界面结束了本次电脑操作")
-            raise GuardError("任务已结束，请重新 start 一个新任务。")
+            raise GuardError("任务已结束，请重新 start 一个新任务。", reason="session_stopped")
         if state == "failed":
-            raise GuardError(f"任务已失败：{self.last_error}。修好问题后重新 start。")
+            raise GuardError(f"任务已失败：{self.last_error}。修好问题后重新 start。", reason="session_failed")
         if count >= max_steps:
             self.fail(f"超过步数上限 {max_steps}，停在「{goal}」")
-            raise GuardError(f"超过步数上限 {max_steps}，任务已结束。")
+            raise GuardError(f"超过步数上限 {max_steps}，任务已结束。", reason="step_limit")
         if deadline and time.monotonic() > deadline:
             self.fail("超过时间上限")
-            raise GuardError("超过时间上限，任务已结束。")
+            raise GuardError("超过时间上限，任务已结束。", reason="session_deadline")
         # user:“用户输入暂停这件事儿，到时候跟覆盖层的样式一块儿去做”+
         # (自动暂停先不接进守卫；user_took_over 保留给覆盖层和以后的接管交互用)。
 
@@ -197,7 +205,7 @@ class Session:
         # for the previous action, not just when a tool enqueues it.
         with self._input_gate:
             if cancelled is not None and cancelled():
-                raise GuardError("调用已取消，动作未执行")
+                raise GuardError("调用已取消，动作未执行", reason="input_cancelled")
             self.guard(action)
             with self._lock:
                 running = self.state == "running"
@@ -205,7 +213,7 @@ class Session:
                     self._in_flight_input += 1
             if not running:
                 self.guard(action)
-                raise GuardError("桌面任务状态已变化，动作未执行")
+                raise GuardError("桌面任务状态已变化，动作未执行", reason="session_changed")
             try:
                 detail = operation()
                 self.record(action, detail, ok=True)
@@ -270,7 +278,10 @@ def current() -> Session | None:
         return _current
 
 
-def start(goal: str, *, max_steps: int = 40, timeout_seconds: int = 600) -> Session:
+def start(
+    goal: str, *, max_steps: int = 40, timeout_seconds: int = 600,
+    presentation: ControlPresentation = "capsule",
+) -> Session:
     global _current
     with _current_lock:
         if _current is not None and _current.state in ACTIVE_STATES:
@@ -280,6 +291,7 @@ def start(goal: str, *, max_steps: int = 40, timeout_seconds: int = 600) -> Sess
         session = Session(
             task_id=uuid.uuid4().hex[:12],
             goal=goal.strip() or "未命名桌面任务",
+            presentation=presentation,
             max_steps=max(1, min(int(max_steps), 200)),
             deadline=time.monotonic() + max(30, min(int(timeout_seconds), 3600)),
         )

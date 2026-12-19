@@ -1157,6 +1157,11 @@ body.sidebar-is-resizing .floating-composer {
   min-width: 0;
 }
 /* 手机降级页脚：无 hover 可用，仍是带文字的竖排行（在图标行下方独占一行）。 */
+.core-realtime-footer-target {
+  display: flex;
+  margin-inline-start: auto;
+}
+.core-realtime-footer-target:empty { display: none; }
 .drawer-footer-stack {
   flex: 1 1 100%;
   display: flex;

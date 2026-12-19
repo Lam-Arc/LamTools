@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 
+declare module '*?url&no-inline' { const url: string; export default url }
+
 declare module '*.vue' {
   import type { DefineComponent } from 'vue';
   const component: DefineComponent<object, object, unknown>;

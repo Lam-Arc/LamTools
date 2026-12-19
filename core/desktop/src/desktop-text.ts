@@ -1,0 +1,209 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import './desktop-text.css'
+import { createListeningMotion, type SubtitleListening } from './subtitle-listening-motion'
+import { paintRealtimeEntrance, type RealtimeEntranceState } from './realtime-entrance-motion'
+
+interface Timed { text: string; starts_at: number; ends_at: number }
+interface SubtitlePage extends Timed { full_at: number; fade_at: number; entrance: boolean; awaiting_playback?: boolean }
+interface Shape {
+  tag: string
+  attrs: Record<string, string>
+  text?: string
+  children?: Shape[]
+}
+interface Projection {
+  left: number; top: number; width: number; height: number; image_width: number; image_height: number
+}
+interface State {
+  realtime_sharing?: object
+  realtime_intro?: RealtimeEntranceState
+  subtitle: { pages: SubtitlePage[]; listening?: SubtitleListening } | null
+  canvas: { id: string; shapes: Shape[]; expires_at: number; projection?: Projection } | null
+  danmaku: { items: (Timed & { lane: number })[] } | null
+}
+const subtitle = document.querySelector<HTMLElement>('#subtitle')!
+const shareBadge = document.querySelector<HTMLElement>('#realtime-share-badge')!
+const paintListening = createListeningMotion(subtitle, document.querySelector<HTMLElement>('#subtitle-divider')!)
+const paintEntrance = paintRealtimeEntrance(document.querySelector<HTMLElement>('#realtime-intro')!)
+const words = document.querySelector<HTMLElement>('#subtitle-text')!
+const sea = document.querySelector<HTMLElement>('#danmaku')!
+const drawing = document.querySelector<SVGSVGElement>('#drawing')!
+const svgNamespace = 'http://www.w3.org/2000/svg'
+const tags = new Set(['g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text'])
+const attributes = new Set(['fill', 'stroke', 'stroke-width', 'opacity', 'fill-opacity', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'd', 'x', 'y', 'width', 'height', 'rx', 'ry', 'cx', 'cy', 'r', 'x1', 'y1', 'x2', 'y2', 'points', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', 'dominant-baseline'])
+let renderedId = ''
+let layerEndpoint: URL | null = null
+let dismissed = ''
+let state: State = { subtitle: null, danmaku: null, canvas: null }
+const nodes = new Map<string, HTMLElement>()
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+let previousPage: Timed | undefined
+let pageGlyphs: string[] = []
+
+function drawShape(shape: Shape, parent: SVGElement, depth = 0): void {
+  if (depth > 6 || !shape || !tags.has(shape.tag)) return
+  const el = document.createElementNS(svgNamespace, shape.tag)
+  for (const [name, value] of Object.entries(shape.attrs ?? {})) {
+    if (attributes.has(name) && typeof value === 'string' && !/url\s*\(/i.test(value)) el.setAttribute(name, value)
+  }
+  if (shape.tag === 'text') el.textContent = shape.text ?? ''
+  if (shape.tag === 'g') for (const child of shape.children ?? []) drawShape(child, el, depth + 1)
+  parent.append(el)
+}
+
+function configureCanvas(p?: Projection): boolean {
+  drawing.style.cssText = ''
+  drawing.setAttribute('viewBox', '0 0 1000 600')
+  drawing.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+  if (!p) return true
+  if (![p.left, p.top, p.width, p.height].every(x => Number.isFinite(x) && x >= 0 && x <= 1)
+      || p.width <= 0 || p.height <= 0 || p.left + p.width > 1.00001 || p.top + p.height > 1.00001
+      || ![p.image_width, p.image_height].every(x => Number.isInteger(x) && x > 0 && x <= 10000)) return false
+  drawing.style.inset = 'auto'
+  drawing.style.left = `${p.left * 100}%`
+  drawing.style.top = `${p.top * 100}%`
+  drawing.style.width = `${p.width * 100}%`
+  drawing.style.height = `${p.height * 100}%`
+  drawing.setAttribute('viewBox', `0 0 ${p.image_width} ${p.image_height}`)
+  drawing.setAttribute('preserveAspectRatio', 'none')
+  return true
+}
+
+// user:“直接合成就行，不需要等待标注显示动画结束”+(从同一组受控图形生成最终透明图层，独立于窗口显示、动画和系统合成)
+async function sendLayer(id: string, projection: Projection): Promise<void> {
+  const { image_width: width, image_height: height } = projection
+  const isCurrent = () => renderedId === id && id !== dismissed && state.canvas?.id === id
+  if (!layerEndpoint || !isCurrent() || width * height > 28_000_000) return
+  const url = new URL(id, layerEndpoint)
+  // Clone only the sanitized shapes. Do not rasterize the desktop positioning,
+  // transient entrance effects, subtitles, or any other overlay on the monitor.
+  const svg = drawing.cloneNode(true) as SVGSVGElement
+  svg.removeAttribute('id')
+  svg.removeAttribute('style')
+  svg.setAttribute('width', String(width))
+  svg.setAttribute('height', String(height))
+  svg.setAttribute('lang', 'zh-CN')
+  const style = getComputedStyle(drawing)
+  for (const key of ['fill', 'color', 'font-family', 'font-size']) svg.setAttribute(key, style.getPropertyValue(key))
+  const image = new Image()
+  image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg))
+  await image.decode()
+  if (!isCurrent()) return
+  const surface = document.createElement('canvas')
+  surface.width = width
+  surface.height = height
+  const ctx = surface.getContext('2d')
+  if (!ctx) return
+  ctx.drawImage(image, 0, 0, width, height)
+  const png = await new Promise<Blob | null>(resolve => surface.toBlob(resolve, 'image/png'))
+  surface.width = surface.height = 0
+  if (!png || !isCurrent()) return
+  await fetch(url, { method: 'POST', body: png, signal: AbortSignal.timeout(1800) })
+}
+
+function updateDrawing(now: number): void {
+  const canvas = state.canvas && state.canvas.id !== dismissed && now < state.canvas.expires_at ? state.canvas : null
+  const next = canvas?.id ?? ''
+  if (renderedId !== next) {
+    drawing.replaceChildren()
+    const ready = configureCanvas(canvas?.projection)
+    if (ready) {
+      for (const shape of canvas?.shapes ?? []) drawShape(shape, drawing)
+    }
+    renderedId = next
+    if (ready && next && canvas?.projection && drawing.childElementCount) {
+      void sendLayer(next, canvas.projection).catch(() => undefined)
+    }
+  }
+}
+
+function render(): void {
+  const now = Date.now() / 1000
+  updateDrawing(now)
+  const timed = (item: Timed) => now >= item.starts_at && now < item.ends_at
+  // user:“TTS 完成后，字幕再关闭 time=max（音频，长度补偿时间）”+(音频尚未结束时即使本机轮询有延迟，也不提前淡出)
+  const listening = state.subtitle?.listening
+  const captionNow = listening?.frozen_at ?? now
+  const page = state.subtitle?.pages.find(p => captionNow >= p.starts_at && (p.awaiting_playback || captionNow < p.ends_at))
+  const entering = paintEntrance(state.realtime_intro, now, reduced.matches, Boolean(page || listening))
+  subtitle.hidden = entering || (!page && !listening)
+  paintListening(listening, now, reduced.matches)
+  if (!page) {
+    if (words.textContent) words.textContent = ''
+    words.style.opacity = ''
+    subtitle.style.opacity = '1'
+    subtitle.style.setProperty('--rise-offset', '0px')
+    subtitle.style.setProperty('--clover-opacity', '1')
+    subtitle.style.setProperty('--line-expand', '1')
+  } else {
+    if (previousPage !== page) pageGlyphs = Array.from(page.text)
+    const age = captionNow - page.starts_at
+    const entrance = page.entrance && !reduced.matches
+    const ease = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3
+    const rise = entrance ? ease(age / .29) : 1
+    const lines = entrance ? ease((age - .19) / .33) : 1
+    subtitle.style.setProperty('--rise-offset', String((1 - rise) * 14) + 'px')
+    subtitle.style.setProperty('--clover-opacity', String(rise))
+    subtitle.style.setProperty('--line-expand', String(lines))
+    const fadeOpacity = page.awaiting_playback || captionNow < page.fade_at ? 1 : (page.ends_at - captionNow) / (page.ends_at - page.fade_at)
+    const captionOpacity = String(reduced.matches ? 1 : Math.min(age / .24, fadeOpacity, 1))
+    subtitle.style.opacity = listening ? '1' : captionOpacity
+    words.style.opacity = listening ? captionOpacity : ''
+    const count = reduced.matches || captionNow >= page.full_at ? pageGlyphs.length
+      : Math.min(pageGlyphs.length - 1, Math.ceil(Math.max(0, age - (entrance ? .52 : 0)) * 35))
+    const text = pageGlyphs.slice(0, count).join('')
+    if (words.textContent !== text) words.textContent = text
+  }
+  previousPage = page
+  const used = new Set<string>()
+  for (const item of state.danmaku?.items.filter(timed) ?? []) {
+    const key = String(item.starts_at) + ':' + item.lane
+    used.add(key)
+    let node = nodes.get(key)
+    if (!node) {
+      node = document.createElement('span')
+      node.textContent = item.text
+      node.className = 'danmaku-line'
+      node.dataset.lane = String(item.lane)
+      sea.append(node)
+      nodes.set(key, node)
+    }
+    node.style.top = String(3 + item.lane * 4.9) + 'vh'
+    if (reduced.matches) {
+      node.style.transform = 'translateX(5vw)'
+    } else {
+      const fraction = (now - item.starts_at) / (item.ends_at - item.starts_at)
+      // CSS combines viewport and own-element units; no DOM measurements or layout reads each frame.
+      node.style.transform = 'translateX(calc(' + (1 - fraction) * 100 + 'vw - ' + fraction * 100 + '%))'
+    }
+  }
+  for (const [key, node] of nodes) {
+    if (!used.has(key)) { node.remove(); nodes.delete(key) }
+  }
+  requestAnimationFrame(render)
+}
+
+async function initialize(): Promise<void> {
+  const base = new URL(await invoke<string>('get_api_base'))
+  if (base.protocol !== 'http:' || base.hostname !== '127.0.0.1') return
+  void listen<string>('desktop-presets://dismiss-canvas', ({ payload }) => { dismissed = payload }).catch(() => undefined)
+  const url = new URL('/api/core/overlay/presets', base)
+  layerEndpoint = new URL('/api/core/overlay/presets/layer/', base)
+  async function poll(): Promise<void> {
+    try {
+      const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(650) })
+      if (!response.ok) throw new Error('Desktop text state unavailable')
+      state = await response.json() as State
+      shareBadge.hidden = !state.realtime_sharing
+      updateDrawing(Date.now() / 1000) // No frame clock or animation-end event required for a receipt.
+    } catch {
+      state = { subtitle: null, danmaku: null, canvas: null }
+      shareBadge.hidden = true
+    }
+    setTimeout(() => void poll(), 230)
+  }
+  void poll()
+}
+requestAnimationFrame(render)
+void initialize().catch(() => undefined)

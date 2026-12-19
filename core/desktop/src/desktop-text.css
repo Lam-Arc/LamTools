@@ -1,0 +1,68 @@
+:root { color-scheme: dark; background: transparent; user-select: none }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; pointer-events: none; background: transparent }
+#realtime-share-badge {
+  position: absolute; inset: 12px auto auto 13px; display: inline-flex; align-items: center;
+  gap: 7px; padding: 5px 9px; border-radius: 5px; background: #141923; color: #f7f9fc;
+  font: 550 12px/1.4 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+#realtime-share-badge[hidden] { display: none }
+#realtime-share-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #80e1b0 }
+#drawing { position: absolute; inset: 0; width: 100%; height: 100%; fill: #fff; overflow: hidden }
+#subtitle, #realtime-intro {
+  position: absolute; left: 12vw; right: 12vw; bottom: 9vh; text-align: center;
+  color: #fff; font-family: "SimSun", "Songti SC", serif; font-size: clamp(14px, 1.45vw, 32px);
+  line-height: 1.42; text-shadow: 0 0 1px #050505;
+}
+#subtitle[hidden], #realtime-intro[hidden] { display: none }
+#subtitle-divider, #realtime-intro-divider { display: flex; align-items: center; justify-content: center; gap: .55em; margin-bottom: .34em }
+#subtitle-divider::before, #subtitle-divider::after, #realtime-intro-divider::before, #realtime-intro-divider::after { content: ""; width: min(22vw, 8em); height: 2px; background: linear-gradient(to bottom, #fff 0 1px, #ffffff59 1px); box-shadow: 0 0 0 .55px rgba(11, 15, 23, .34), 0 1.4px 2.4px rgba(9, 15, 25, .38); transform: scaleX(var(--line-expand, 1)) }
+#subtitle-divider::before, #realtime-intro-divider::before { transform-origin: right center }
+#subtitle-divider::after, #realtime-intro-divider::after { transform-origin: left center }
+#subtitle-divider > svg { width: .8em; height: .8em; flex: none; overflow: visible; transform: translateY(var(--rise-offset, 0)); opacity: calc(var(--clover-opacity, 1) * var(--listening-clover, 1)); filter: drop-shadow(0 0 1px #050505) }
+#realtime-intro-divider { --line-expand: var(--entrance-lines, 0); }
+.realtime-intro-emblem { position: relative; width: .8em; height: .8em; flex: none; }
+.realtime-intro-emblem svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 1.25px #111827); }
+.realtime-intro-emblem [data-leaf] { transform-box: view-box; transform-origin: 12px 12px; }
+#subtitle-text, #realtime-intro-words {
+  white-space: normal; overflow-wrap: anywhere; text-wrap: balance; min-height: 1.4em;
+  -webkit-text-stroke: .78px rgba(10, 16, 24, .9);
+  paint-order: stroke fill;
+  text-shadow: none;
+}
+.danmaku-line {
+  position: absolute; top: 0; left: 0; white-space: nowrap; color: #fff;
+  font: 600 min(clamp(12px, 1.42vw, 29px), 3.45vh)/1.25 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  text-shadow: 0 1px 2px #171d23; will-change: transform;
+}
+.danmaku-line[data-lane="1"], .danmaku-line[data-lane="4"] { color: #d5f4e8 }
+.danmaku-line[data-lane="2"], .danmaku-line[data-lane="5"] { color: #dedffc }
+
+/* Move only the interior edges: the screen anchors and original subtitle stay put. */
+#subtitle-divider { position: relative }
+#subtitle-divider::before { clip-path: inset(-4px var(--listening-gap, 0) -4px 0) }
+#subtitle-divider::after { clip-path: inset(-4px 0 -4px var(--listening-gap, 0)) }
+.subtitle-listening-mark {
+  position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  width: 2.65em; height: 1.26em; pointer-events: none;
+}
+.subtitle-listening-mark[hidden] { display: none }
+.subtitle-listening-mark svg {
+  display: block; width: 100%; height: 100%; overflow: visible;
+  filter: drop-shadow(0 0 1px #050505);
+}
+.subtitle-listening-transcript {
+  position: absolute; left: 50%; bottom: 100%; width: min(70vw, 40rem);
+  transform: translateX(-50%); text-align: center;
+  font: 400 clamp(11px, .93vw, 17px)/1.35 "SimSun", "Songti SC", serif;
+  text-shadow: 0 0 1px #050505, 0 1px 2px #1118;
+  text-wrap: balance; overflow-wrap: anywhere;
+}
+.subtitle-listening-transcript[data-live-tail] {
+  display: flex; flex-direction: column; justify-content: flex-end;
+  max-block-size: 2.7em; overflow: hidden;
+}
+.subtitle-listening-transcript[data-live-tail] > span { flex: 0 0 auto }
+.subtitle-listening-submitted { will-change: transform, opacity; pointer-events: none }
+@media (prefers-reduced-motion: reduce) {
+  .subtitle-listening-transcript { transform: translateX(-50%) }
+}

@@ -190,11 +190,13 @@ import { createMaterialsPreviewData } from './materialsPreviewData'
 import { ContextMenuHost, openContextMenu } from '@/components/context-menu/index.ts'
 const CoreProjectSettings = defineAsyncComponent(() => import('@/components/CoreProjectSettings.vue'))
 const SearchShell = defineAsyncComponent(() => import('@/components/SearchShell.vue'))
+const SpeechSynthesisSettings = defineAsyncComponent(() => import('@/components/settings/SpeechSynthesisSettings.vue'))
 const CoreSettings = defineAsyncComponent(() => import('@/components/CoreSettings.vue'))
 const PluginRegionBlocks = defineAsyncComponent(() => import('@/components/PluginRegionBlocks.vue'))
 const PluginConfigPanel = defineAsyncComponent(() => import('@/components/PluginConfigPanel.vue'))
 const PluginMarket = defineAsyncComponent(() => import('@/components/PluginMarket.vue'))
 const MessageView = defineAsyncComponent(() => import('@/components/MessageView.vue'))
+const ReplyReader = defineAsyncComponent(() => import('@/components/ReplyReader.vue'))
 const PingRing = defineAsyncComponent(() => import('@/pet/ui/PingRing.vue'))
 const TrayPreview = defineAsyncComponent(() => import('./TrayPreview.vue'))
 const CaptureEditor = defineAsyncComponent(() => import('@/pet/ui/CaptureEditor.vue'))
@@ -227,6 +229,7 @@ const entries = [
   { name: 'NetworkTransfer', category: '组合', group: '网络工具', description: '网络工具下载任务、设置与操作；只使用本地模拟', source: '', sourcePath: '../src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue', loadSource: () => import('../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue?raw') },
   { name: 'NetworkProxy', category: '组合', group: '网络工具', description: '网络工具订阅、代理连接与节点选择；仅本地模拟', source: '', sourcePath: '../src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue', alsoPreviews: ['core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ImportProfile.vue', 'core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/NodePicker.vue'], loadSource: () => Promise.all([import('../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue?raw'), import('../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/ImportProfile.vue?raw'), import('../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/NodePicker.vue?raw')]).then(([view, profile, nodes]) => ({ default: `${view.default}\n\n/* ImportProfile.vue */\n${profile.default}\n\n/* NodePicker.vue */\n${nodes.default}` })) },
   // user:“直接渲染项目真实组件”+(上下文设置使用隔离数据和保存操作)。
+  { name: 'SpeechSynthesisSettings', category: '组合', group: '设置与外观', description: '朗读与音色工坊；浏览器展示不支持状态，完整交互使用 Windows 设置 → 语音', source: '', sourcePath: 'src/components/settings/SpeechSynthesisSettings.vue', alsoPreviews: ['core/ui/src/components/VoiceWorkshop.vue'], loadSource: () => Promise.all([import('@/components/settings/SpeechSynthesisSettings.vue?raw'), import('@/components/VoiceWorkshop.vue?raw')]).then(([reading, workshop]) => ({ default: `${reading.default}\n\n/* VoiceWorkshop.vue */\n${workshop.default}` })) },
   { name: 'CoreSettings', category: '组合', group: '设置与外观', description: '上下文和权限设置；只读写本地示例', alsoPreviews: ['core/ui/src/components/OperationTrustSettings.vue'], source: '', loadSource: () => Promise.all([import('@/components/CoreSettings.vue?raw'), import('@/components/OperationTrustSettings.vue?raw')]).then(([settings, trust]) => ({ default: `${settings.default}\n\n/* src/components/OperationTrustSettings.vue */\n${trust.default}` })) },
   // user:“直接渲染项目真实组件”+(插件动作和授权使用隔离示例)。
   { name: 'PluginRegionBlocks', category: '组合', group: '插件与工具', description: '插件区域、参数与授权操作；仅本地模拟', source: '', loadSource: () => Promise.all([import('@/components/PluginRegionBlocks.vue?raw'), import('@/plugins/consent.ts?raw')]).then(([panel, consent]) => ({ default: `${panel.default}\n\n/* src/plugins/consent.ts */\n${consent.default}` })) },
@@ -235,7 +238,7 @@ const entries = [
   // user:“直接渲染项目真实组件”+(插件市场安装和链接只使用本地模拟)。
   { name: 'PluginMarket', category: '组合', group: '插件与工具', description: '插件市场安装、更新与错误；仅操作本地示例', source: '', loadSource: () => import('@/components/PluginMarket.vue?raw') },
   // user:“直接渲染项目真实组件”+(并列展示真实用户和助手消息，禁止外部操作)。
-  { name: 'MessageView', category: '组合', group: '聊天与输入', description: '消息气泡：用户、助手和问题卡，可切换助手气泡和只读状态', alsoPreviews: ['core/ui/src/components/CoreQuestionGroup.vue'], source: '', loadSource: () => Promise.all([import('@/components/MessageView.vue?raw'), import('@/components/CoreQuestionGroup.vue?raw')]).then(([message, question]) => ({ default: `${message.default}\n\n/* src/components/CoreQuestionGroup.vue */\n${question.default}` })) },
+  { name: 'MessageView', category: '组合', group: '聊天与输入', description: '消息气泡：用户、助手和问题卡，可切换助手气泡和只读状态', alsoPreviews: ['core/ui/src/components/CoreQuestionGroup.vue', 'core/ui/src/components/ReplyReader.vue'], source: '', loadSource: () => Promise.all([import('@/components/MessageView.vue?raw'), import('@/components/CoreQuestionGroup.vue?raw'), import('@/components/ReplyReader.vue?raw')]).then(([message, question, reader]) => ({ default: `${message.default}\n\n/* src/components/CoreQuestionGroup.vue */\n${question.default}\n\n/* src/components/ReplyReader.vue */\n${reader.default}` })) },
   // user:“直接渲染项目真实组件”+(工作流控制操作只记录本地示例)。
   { name: 'WorkflowControlBar', category: '组合', group: '工作流与任务', description: '工作流运行、保存与冲突操作；仅本地模拟', source: workflowControlsSource, sourcePath: '../src/lamtools_core/plugins/bundled/workflow/ui/WorkflowControlBar.vue' },
   { name: 'WorkflowCanvas', category: '组合', group: '工作流与任务', description: '真实工作流画布；节点、布局和复制仅作用于本地示例', source: workflowCanvasSource, sourcePath: '../src/lamtools_core/plugins/bundled/workflow/ui/WorkflowCanvas.vue' },
@@ -997,6 +1000,7 @@ onBeforeUnmount(() => {
           <label><input v-model="galleryNetworkEmpty" class="sunday-checkbox" type="checkbox" data-network-chart-empty />等待采样</label>
           <div class="nx-app" style="height: auto; min-height: 0; width: 100%; padding: 12px"><SpeedChart :history="galleryNetworkEmpty ? [] : galleryNetworkHistory" :traffic="galleryNetworkEmpty ? null : { download: 3072, upload: 2048 }" /></div>
         </template>
+        <SpeechSynthesisSettings v-else-if="item.name === 'SpeechSynthesisSettings'" />
         <template v-else-if="item.name === 'CoreSettings'">
           <div><button type="button" class="btn btn--secondary" @click="gallerySettingsSection = 'agents'">上下文</button><button type="button" class="btn btn--secondary" data-settings-preview-permissions @click="gallerySettingsSection = 'permissions'">权限</button></div>
           <div class="loadtools-preview" style="width: 100%; height: 650px"><CoreSettings :key="gallerySettingsSection" :models="[]" :providers="[]" density="standard" :theme="theme === 'light' ? SUNDAY_LIGHT_THEME : SUNDAY_DARK_THEME" :section="gallerySettingsSection" :hide-nav="true" command-shell-platform="other" :permission-preset="galleryPermissionPreset" :allow-access-outside-workdir="galleryOutsideWorkdir" :request-rpc="sampleSettingsRpc" @update-permission-preset="galleryPermissionPreset = $event" @update-allow-outside-workdir="galleryOutsideWorkdir = $event" /></div>
@@ -1018,6 +1022,7 @@ onBeforeUnmount(() => {
           <span v-if="galleryMarketLink">本地链接示例：{{ galleryMarketLink }}</span>
         </template>
         <template v-else-if="item.name === 'MessageView'">
+          <ReplyReader preview text="欢迎回来。" />
           <label><input v-model="galleryAssistantBubbles" class="sunday-checkbox" type="checkbox" />助手气泡</label>
           <label><input v-model="galleryMessageReadonly" class="sunday-checkbox" type="checkbox" data-message-readonly />只读模式</label>
           <label><input v-model="galleryMessageLive" class="sunday-checkbox" type="checkbox" data-message-live />过程运行中</label>

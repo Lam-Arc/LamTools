@@ -14,7 +14,7 @@ import type { CoreSettingsModel, CoreSettingsProvider, CoreSettingsProviderPaylo
 type Engine = 'strata' | 'llama' | 'external'
 type Mode = Engine | 'hub'
 type Item = { ref: string; name: string; engine: Engine; hf?: string; tide?: boolean }
-type Live = Item & { model: string; port: number; context: number; temperature?: number; backend?: string }
+type Live = Item & { model: string; port: number; context: number; temperature?: number; backend?: string; capability?: "multimodal" }
 type Plan = { name: string; engine: Engine; ticket: string; gb: number; free: number; context: number;
               engineMissing?: boolean; bundledVision?: boolean; warnings: string[]; backend?: string; folder?: string; bytes?: number }
 type Device = { gpu?: string; ramMiB?: number; ramFreeMiB?: number; vramMiB?: number; vramFreeMiB?: number }
@@ -86,7 +86,7 @@ const boundProvider = computed(() => props.providers.find(p => p.base_url === ba
   && (endpoint.value?.engine === 'external' || p.extra?.local_ref === endpoint.value?.ref)))
 const registered = computed(() => boundProvider.value && props.models.find(m =>
   m.provider_id === boundProvider.value?.id && m.model_id === endpoint.value?.model))
-const duplicate = computed(() => !!registered.value)
+const duplicate = computed(() => !!registered.value && (registered.value.capability || "text") === (endpoint.value?.capability || "text"))
 const plan = computed(() => state.value.plan)
 // (状态来自当前实例，不用固定机器参数模拟可用空间。)
 const current = computed(() => state.value.active || state.value.loading || plan.value)
@@ -233,7 +233,7 @@ async function add() {
       models: [{ provider_id: boundProvider.value?.id || '', model_id: item.model, display_name: item.name,
         context_window: item.context, max_output_tokens: item.hf ? Math.min(2048, item.context / 4) : item.engine === 'llama' ? 2048 : 4096,
         temperature: item.temperature ?? 0.2, thinking_supported: item.tide === true, thinking_budget: 0, enabled: true,
-        capability: 'text', is_default: !!props.firstRun, ...(item.tide ? { extra: { adapter_profile_id: 'qwen' } } : {}) }],
+        capability: item.capability === 'multimodal' ? 'multimodal' : 'text', is_default: !!props.firstRun, ...(item.tide ? { extra: { adapter_profile_id: 'qwen' } } : {}) }],
       ...(props.firstRun ? { onboarding_request_id: requestId ||= crypto.randomUUID() } : {}),
     }, boundProvider.value?.id)
     if (!disposed) emit('saved')

@@ -1,0 +1,393 @@
+"""Pull one clause of speech at a time. Audio lives in memory, never in chat history."""
+# user:“做一个最好的 TTS，最有情感，最快，性能最好”+(冷启动只在点击时发生，连续播放复用进程，停止后晚到的音频不能串到下一条回复)。
+from __future__ import annotations
+
+import asyncio
+import base64
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+import json
+import math
+import multiprocessing
+from pathlib import Path
+import re
+import threading
+import time
+
+import httpx
+
+from lamtools_voice import reading_engine as engine
+
+from . import speech_assets as assets
+from .reading_text import Clause, STYLES, passages, plan
+from . import studio_assets
+from .studio_speech import Studio
+from .voice_workshop import VoiceWorkshop
+
+
+@dataclass(slots=True)
+class _Session:
+    key: str
+    clauses: list[Clause]
+    voice: str
+    rate: float
+    cursor: int
+    expires: float
+    line: int = 0
+    pending: asyncio.Task | None = None
+    cancelled: bool = False
+    # user:“TTS 现在先不用继续推进情感，做流式 TTS”+(正文未结束时允许继续追加；音色和合成参数不变)。
+    streaming: bool = False
+    source_open: bool = False
+    style: str = "auto"
+    append_seq: int = 0
+    input_size: int = 0
+    voice_config: dict | None = None
+
+    @property
+    def use_studio(self):
+        return self.voice == "star" or self.voice_config is not None
+
+    @property
+    def use_private_s2(self):
+        return bool(self.voice_config and self.voice_config.get("backend") == "private-s2")
+
+
+def _error(code: str):
+    return {"busy": False, "issue": code}
+
+
+class Reader:
+    def __init__(self, root: Path, *, prepare_private_voice: Callable[[], Awaitable[bool]] | None = None):
+        self.root = root.resolve()
+        self._prepare_private_voice = prepare_private_voice
+        self.studio = Studio(self.root)
+        self.workshop = VoiceWorkshop(self.root)
+        self._workshop_starting = False
+        self._install_voice = 'light'
+        self.session: _Session | None = None
+        self._job: asyncio.Task | None = None
+        self._issue = ""
+        self._phase, self._progress = "", 0
+        self._child = self._pipe = None
+        self._serial = threading.Lock()
+        self._closed = False
+        self._expire: asyncio.TimerHandle | None = None
+
+    def _progress_report(self, phase: str, percent: int):
+        self._phase, self._progress = phase, percent
+
+    def _busy(self):
+        return self._job is not None and not self._job.done()
+
+    async def _status(self):
+        studio = await asyncio.to_thread(self.studio.status)
+        if self._issue == "integrity" and self._install_voice == "star":
+            studio["ready"] = False
+        return {"studio": studio, "pack": self._install_voice, "busy": self._busy(), "phase": self._phase, "progress": self._progress,
+                "issue": self._issue, "bytes": assets.needed_bytes(self.root),
+                "ready": not (self._issue == "integrity" and self._install_voice == "light")
+                and assets.ready(self.root, quick=True)}
+
+    async def _install(self):
+        try:
+            if self._install_voice == "star":
+                await studio_assets.install(self.studio.pack, self._progress_report)
+            else:
+                await assets.install(self.root, self._progress_report)
+        except (httpx.HTTPError, TimeoutError):
+            self._issue = "network"
+        except ValueError as exc:
+            self._issue = str(exc) if str(exc) in ("integrity", "space", "network") else "install"
+        except Exception:
+            self._issue = "install"
+        finally:
+            self._progress_report("", 0)
+
+    async def _cancel(self):
+        if self._busy():
+            self._job.cancel()
+            await asyncio.gather(self._job, return_exceptions=True)
+            self._progress_report("", 0)
+
+    def _drop(self):
+        if self.session:
+            session = self.session
+            session.cancelled = True
+            if session.pending:
+                session.pending.cancel()
+            if session.use_private_s2 or (session.use_studio and session.line < len(session.clauses)):
+                asyncio.get_running_loop().run_in_executor(None, self.studio.cancel, session)
+        self.session = None
+        if self._expire is not None:
+            self._expire.cancel()
+            self._expire = None
+
+    def _touch(self, session: _Session):
+        # A closed webview may never send stop. Do not retain the transcript.
+        session.expires = time.monotonic() + 900
+        if self._expire is not None:
+            self._expire.cancel()
+        self._expire = asyncio.get_running_loop().call_later(900, self._drop)
+
+    def _shutdown(self):
+        if self._pipe is not None:
+            self._pipe.close()
+            self._pipe = None
+        if self._child is not None:
+            self._child.join(.35)
+            if self._child.is_alive():
+                self._child.terminate()
+                self._child.join(1)
+            self._child.close()
+            self._child = None
+
+    def _launch(self):
+        self._shutdown()
+        ctx = multiprocessing.get_context("spawn")
+        local, remote = ctx.Pipe()
+        child = ctx.Process(target=engine.run, args=(remote, self.root), daemon=True)
+        try:
+            child.start()
+            self._child, self._pipe = child, local
+        except BaseException:
+            local.close()
+            raise
+        finally:
+            remote.close()
+
+    def _render(self, session: _Session, clause: Clause):
+        # The thread lock also covers an HTTP client disconnecting mid-render.
+        # Never unpickle data from the native worker; use bounded byte frames.
+        with self._serial:
+            if self._closed or self.session is not session:
+                raise ValueError("stale")
+            packet = json.dumps([clause.text, session.voice, clause.style, session.rate, clause.pause_ms],
+                                ensure_ascii=False).encode()
+            for attempt in range(2):
+                if self._child is None or not self._child.is_alive():
+                    self._launch()
+                try:
+                    self._pipe.send_bytes(packet)
+                    if not self._pipe.poll(50):
+                        self._shutdown()
+                        raise ValueError("timeout")
+                    reply = self._pipe.recv_bytes(engine.MAX_AUDIO + 1)
+                except (OSError, EOFError):
+                    self._shutdown()
+                    if not attempt:  # A request can race the idle timeout.
+                        continue
+                    raise ValueError("engine") from None
+                if reply.startswith(b"+") and len(reply) > 2 and len(reply) % 2 == 1:
+                    return reply[1:]
+                self._shutdown()
+                raise ValueError("integrity" if reply == b"!integrity" else "engine")
+
+    async def _start(self, req: dict, *, streaming: bool = False):
+        keys = {"kind", "id", "voice", "style", "rate"}
+        if set(req) != (keys if streaming else keys | {"text", "offset"}):
+            return _error("invalid")
+        voice, style, rate = req["voice"], req["style"], req["rate"]
+        text, offset = req.get("text", ""), req.get("offset", 0)
+        custom = isinstance(voice, str) and re.fullmatch(r"user_[0-9a-f]{32}", voice) is not None
+        if (not isinstance(voice, str) or (not custom and voice not in (*engine.VOICES, "star")) or style not in ("auto", *STYLES)
+                or type(rate) not in (float, int) or not .7 <= rate <= 1.5 or not math.isfinite(rate)
+                or type(offset) is not int or offset < 0 or not self._valid_text(text)):
+            return _error("invalid")
+        if custom and (self._workshop_starting or self.workshop.busy()):
+            return _error("busy")
+        config = await asyncio.to_thread(self.workshop.voice_config, voice) if custom else None
+        if self._closed:
+            return _error("stale")
+        if custom and config is None:
+            return _error("missing")
+        studio = voice == "star" or custom
+        if studio and (self._workshop_starting or self.workshop.busy()):
+            return _error("busy")
+        if self._busy() or (not custom and not (studio_assets.ready(self.studio.pack, quick=True) if studio
+                                 else assets.ready(self.root, quick=True))):
+            return _error("missing")
+        clauses: list[Clause] = []
+        if not streaming:
+            try:
+                clauses = passages(text, style) if studio else plan(text, style)
+            except ValueError as exc:
+                return _error(str(exc))
+            if offset >= len(clauses):
+                return _error("invalid")
+        # The private S2 path and a managed, resident Tide use the same GPU.
+        # It is a lossless handoff, not a lower-quality voice fallback.
+        if config and config.get("backend") == "private-s2" and self._prepare_private_voice:
+            if not await self._prepare_private_voice():
+                return _error("memory")
+            if self._closed or self._workshop_starting or self.workshop.busy():
+                return _error("busy")
+        self._drop()
+        self.session = _Session(req["id"], clauses, voice, rate, offset, 0., offset,
+                                streaming=streaming, source_open=streaming, style=style, voice_config=config)
+        self._touch(self.session)
+        return {"busy": False, "total": len(clauses)}
+
+    @staticmethod
+    def _valid_text(text):
+        return isinstance(text, str) and len(text) <= 32768 and not re.search("[\ud800-\udfff]", text)
+
+    def _stream_input(self, req: dict, *, finish: bool):
+        stream = self.session
+        if (stream is None or stream.key != req["id"] or not stream.source_open
+                or stream.expires < time.monotonic()):
+            return _error("stale")
+        if finish:
+            if set(req) != {"kind", "id"}:
+                return _error("invalid")
+            stream.source_open = False
+        else:
+            if (set(req) != {"kind", "id", "seq", "text"} or type(req["seq"]) is not int
+                    or not self._valid_text(req["text"])):
+                return _error("invalid")
+            if stream.append_seq != req["seq"]:
+                return _error("stale")
+            if stream.input_size + len(req["text"]) > 32768:
+                return _error("long")
+            try:
+                clauses = (passages if stream.use_studio else plan)(req["text"], stream.style)
+            except ValueError as exc:
+                if str(exc) != "empty":
+                    return _error(str(exc))
+                clauses = []
+            if len(stream.clauses) + len(clauses) > 2048:
+                return _error("long")
+            if clauses:
+                # Preserve a natural gap at confirmed boundaries even though
+                # the previous batch has not seen the following paragraph yet.
+                last = clauses[-1]
+                punctuation = last.text[-1]
+                pause = 230 if punctuation in ".。！？!?" else 145 if punctuation in "；;" else 65
+                clauses[-1] = replace(last, pause_ms=max(last.pause_ms, pause))
+                stream.clauses.extend(clauses)
+            stream.input_size += len(req["text"])
+            stream.append_seq += 1
+        self._touch(stream)
+        return {"busy": False, "total": len(stream.clauses)}
+
+    async def _next(self, req: dict):
+        session = self.session
+        if (session is None or session.key != req["id"] or session.cursor != req["seq"]
+                or session.expires < time.monotonic()):
+            return _error("stale")
+        if session.line == len(session.clauses):
+            if session.source_open:
+                return {"busy": False, "waiting": True}
+            if session.use_private_s2:
+                await asyncio.to_thread(self.studio.release_finished_private, session)
+                if self.session is not session:
+                    return _error("stale")
+            self._drop()
+            return {"busy": False, "finished": True}
+        seq = session.cursor
+        session.cursor = -1  # A repeated request cannot queue another render.
+        try:
+            clause = session.clauses[session.line]
+            # A cold verification on a slow drive can outlive the private
+            # desktop HTTP timeout. Poll the SAME job, never resubmit it.
+            if session.pending is None:
+                render = self.studio.render if session.use_studio else self._render
+                session.pending = asyncio.create_task(asyncio.to_thread(render, session, clause))
+            completed, _ = await asyncio.wait([session.pending], timeout=6)
+            if self.session is not session:
+                return _error("stale")
+            if not completed:
+                session.cursor = seq
+                return {"busy": True}
+            task, session.pending = session.pending, None
+            if session.use_studio:
+                pcm, done = task.result()
+                if done and clause.pause_ms:
+                    pcm += bytes(2 * round(engine.RATE * clause.pause_ms / 1000 / session.rate))
+            else:
+                pcm, done = task.result(), True
+        except (ValueError, OSError, RuntimeError) as exc:
+            if self.session is not session:
+                return _error("stale")
+            self._drop()
+            if str(exc) == "integrity" and session.voice_config is None:
+                self._issue = "integrity"
+                self._install_voice = "star" if session.voice == "star" else "light"
+            return _error(str(exc) if str(exc) in ("integrity", "timeout", "stale", "memory") else "engine")
+        if self.session is not session:
+            return _error("stale")
+        session.cursor = seq + 1
+        if done:
+            session.line += 1
+        finished = session.line == len(session.clauses) and not session.source_open
+        if finished:
+            if session.use_private_s2:
+                await asyncio.to_thread(self.studio.release_finished_private, session)
+                if self.session is not session:
+                    return _error("stale")
+            self._drop()
+        else:
+            self._touch(session)
+        result = {"busy": False, "continues": not done, "sampleRate": engine.RATE,
+                  "pcm": base64.b64encode(pcm).decode("ascii")}
+        if session.streaming:
+            result["finished"] = finished
+        return result
+
+    async def action(self, req):
+        if self._closed or not isinstance(req, dict):
+            return _error("invalid")
+        kind = req.get("kind")
+        if isinstance(kind, str) and kind.startswith("workshop_"):
+            if kind != "workshop_start":
+                return await self.workshop.action(req)
+            if self._workshop_starting or self.workshop.busy() or (self.session and self.session.use_studio):
+                return _error("busy")
+            self._workshop_starting = True
+            try:
+                if not await asyncio.to_thread(self.studio.release_idle):
+                    return _error("busy")
+                if self._closed:
+                    return _error("stale")
+                return await self.workshop.action(req)
+            finally:
+                self._workshop_starting = False
+        if (kind in ("status", "cancel_install") and len(req) == 1
+                or kind == "install" and set(req) <= {"kind", "pack"} and req.get("pack", "light") in ("light", "star")):
+            if kind == "install" and not self._busy():
+                pack = req.get("pack", "light")
+                if pack == "star" and not self.studio.available:
+                    return _error("unsupported")
+                self._install_voice = pack
+                self._issue = ""
+                self._progress_report("verify", 0)
+                self._job = asyncio.create_task(self._install())
+            elif kind == "cancel_install":
+                await self._cancel()
+            return await self._status()
+        if not isinstance(req.get("id"), str) or not re.fullmatch("[0-9a-f]{32}", req["id"]):
+            return _error("invalid")
+        if kind in ("start", "stream_start"):
+            return await self._start(req, streaming=(kind == "stream_start"))
+        if kind in ("stream_append", "stream_finish"):
+            return self._stream_input(req, finish=(kind == "stream_finish"))
+        if kind == "next" and len(req) == 3 and type(req.get("seq")) is int and req["seq"] >= 0:
+            return await self._next(req)
+        if kind == "stop" and len(req) == 2:
+            if self.session is not None and self.session.key == req["id"]:
+                self._drop()
+            return {"busy": False}
+        return _error("invalid")
+
+    async def close(self):
+        self._closed = True
+        self._drop()
+        await self._cancel()
+        await self.workshop.close()
+        await asyncio.to_thread(self.studio.close)
+        if self._child is not None:
+            await asyncio.to_thread(self._close_child)
+
+    def _close_child(self):
+        with self._serial:
+            self._shutdown()

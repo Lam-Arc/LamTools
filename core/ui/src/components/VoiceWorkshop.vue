@@ -1,0 +1,310 @@
+<template>
+  <!-- user:“好他妈丑，重做，按照最优秀的标准，全力以赴”+(工坊以素材准备为主线，训练动作和已有音色始终可见，保留全部原生训练行为)。 -->
+  <dialog ref="dialog" class="workshop" aria-label="音色工坊" @close="emit('close')">
+    <header class="workshop-header">
+      <div class="workshop-title"><span class="workshop-mark" aria-hidden="true"><AudioLines :size="24" :stroke-width="1.5" /></span><div><h2>音色工坊</h2><p>从录音到你的专属声音。</p></div></div>
+      <button type="button" class="btn btn--ghost close-button" aria-label="关闭音色工坊" @click="emit('close')"><X :size="19" aria-hidden="true" /></button>
+    </header>
+    <div class="workshop-layout">
+      <form class="training-pane" @submit.prevent="start">
+        <div class="workshop-body">
+          <div class="workflow" aria-label="训练流程"><span :class="{current: !rows.length}"><b>1</b>导入录音</span><ArrowRight :size="13" aria-hidden="true" /><span :class="{current: rows.length && !busy}"><b>2</b>核对台词</span><ArrowRight :size="13" aria-hidden="true" /><span :class="{current: busy}"><b>3</b>训练音色</span></div>
+          <label class="name-field"><span>音色名称 <small>最多 48 字</small></span><input v-model.trim="name" :maxlength="maxName" placeholder="给这个声音取个名字" :disabled="busy || pending" /></label>
+          <div v-if="!rows.length" class="import-empty">
+            <span class="import-symbol" aria-hidden="true"><FileAudio :size="28" :stroke-width="1.3" /></span>
+            <h3>从一组清晰录音开始</h3>
+            <p>同一个人的声音，台词可自动生成并核对。</p>
+            <button data-workshop-import class="btn btn--primary" type="button" :disabled="busy || pending" @click="pick"><Plus :size="16" aria-hidden="true" />添加录音</button>
+            <small>也可同时选中同名 TXT，自动匹配台词</small>
+          </div>
+          <div v-else class="sample-review">
+            <div class="sample-heading"><div><h3>录音与台词 <span>{{ rows.length }}</span></h3><p>{{ ready }} 段已有台词<span v-if="transcribing"> · 正在自动生成</span></p></div><button data-workshop-import class="btn btn--secondary" type="button" :disabled="busy || pending" @click="pick"><Plus :size="14" aria-hidden="true" />添加录音</button></div>
+            <ol class="samples">
+              <li v-for="(row, index) in rows" :key="row.path">
+                <div class="sample-title"><span class="sample-number">{{ String(index + 1).padStart(2, '0') }}</span><label :for="'voice-transcript-'+index">{{ row.name }}</label><button class="btn btn--ghost remove-sample" type="button" :disabled="busy || pending" :aria-label="'移除 '+row.name" @click="rows = rows.filter(x => x.path !== row.path)"><X :size="14" aria-hidden="true" /></button></div>
+                <textarea :id="'voice-transcript-'+index" v-model.trim="row.text" @input="edited.add(row.path)" rows="2" :maxlength="maxTranscript" placeholder="填写这段音频的原话" :disabled="busy || pending" />
+                <small v-if="row.note">{{ row.note }}</small>
+                <small v-if="row.text.length > maxTranscript">台词超过 2000 字，请缩短或拆分录音后重新导入。</small>
+              </li>
+            </ol>
+          </div>
+          <div class="material-guide"><span>素材要求</span><p>10–200 段不重复的录音，每段 0.75–50 秒。<br />每段台词最多 2000 字，保持与录音一致。</p></div>
+          <p v-if="transcribing && !rows.length" role="status">正在生成台词稿，可以边等边核对。</p>
+          <p v-if="issue || previewError" class="issue" role="alert">{{ issue || previewError }}</p>
+        </div>
+        <footer class="training-footer">
+          <div v-if="busy" class="training-progress" aria-live="polite"><p>{{ phaseLabel }} <span>{{ progress }}%</span></p><div class="sunday-progress" role="progressbar" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100" aria-label="训练进度"><span :style="{width: progress + '%'}" /></div></div>
+          <div class="training-action"><p id="voice-training-hint">{{ trainingHint }}</p><button v-if="busy" class="btn btn--secondary" type="button" :disabled="pending" @click="cancel">取消训练</button><button v-else data-voice-train class="btn btn--primary" type="submit" :disabled="pending || !canTrain" aria-describedby="voice-training-hint">开始训练<ArrowRight :size="15" aria-hidden="true" /></button></div>
+        </footer>
+      </form>
+      <aside class="workshop-result" aria-label="我的音色">
+        <div class="library-heading"><h3>我的音色</h3><span>{{ saved.length }}</span></div>
+        <p class="library-description">训练好的声音，随时可以使用。</p>
+        <button v-if="previewing" class="btn btn--secondary stop-preview" type="button" @click="emit('stop-preview')"><Square :size="13" aria-hidden="true" />停止试听</button>
+        <p v-if="newVoice && !busy" class="completion-note" role="status"><Check :size="15" aria-hidden="true" />训练完成，可以试听新音色。</p>
+        <div v-if="!saved.length" class="library-empty"><AudioLines :size="22" :stroke-width="1.4" aria-hidden="true" /><p>第一个声音<br />从左侧的录音开始。</p></div>
+        <div v-else class="saved-voices">
+          <div v-for="voice in saved" :key="voice.id" class="saved-voice">
+            <span class="saved-symbol" aria-hidden="true"><AudioLines :size="22" :stroke-width="1.5" /></span>
+            <div class="saved-info"><strong>{{ voice.label }}</strong><small>本地音色</small></div>
+            <div class="saved-actions"><button class="btn btn--secondary" type="button" :disabled="busy || pending" @click="emit('preview', voice.id)"><Play :size="13" aria-hidden="true" />试听</button><button class="btn btn--ghost use-voice" type="button" :disabled="busy || pending" @click="apply(voice.id)">用这个音色朗读<ArrowRight :size="13" aria-hidden="true" /></button></div>
+          </div>
+        </div>
+        <p class="local-note"><AudioLines :size="13" aria-hidden="true" /> 训练与合成均在本机完成</p>
+      </aside>
+    </div>
+  </dialog>
+</template>
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ArrowRight, AudioLines, Check, FileAudio, Plus, Play, Square, X } from 'lucide-vue-next'
+import '@/styles/sunday-controls.css'
+import { splitNative } from '@/split/native'
+import { isWorkshopVoice, saveWorkshopVoice } from '@/speech/replyPlayback'
+
+interface Sample { path: string; name: string; text: string; note?: string }
+interface Voice { id: string; label: string }
+interface Reply { busy?: boolean; phase?: string; progress?: number; issue?: string; voices?: Voice[]; transcript?: string; transcriptJob?: string; previewVoice?: string }
+const emit = defineEmits<{ close: []; applied: [voice: string]; preview: [voice: string]; 'stop-preview': [] }>()
+defineProps<{ previewing?: boolean; previewError?: string }>()
+const dialog = ref<HTMLDialogElement>()
+const name = ref('')
+const rows = ref<Sample[]>([])
+const saved = ref<Voice[]>([])
+const busy = ref(false)
+const pending = ref(false)
+const transcribing = ref(false)
+const attempted = new Set<string>()
+const edited = new Set<string>()
+const phase = ref('')
+const progress = ref(0)
+const issue = ref('')
+const newVoice = ref('')
+let timer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
+const minSamples = 10
+const maxSamples = 200
+const maxName = 48
+const maxTranscript = 2000
+const ready = computed(() => rows.value.filter(x => x.text.trim() && x.text.length <= maxTranscript).length)
+const canTrain = computed(() => name.value.trim() && name.value.length <= maxName &&
+  rows.value.length >= minSamples && rows.value.length <= maxSamples && ready.value === rows.value.length)
+const trainingHint = computed(() => {
+  if (busy.value) return phaseLabel.value
+  if (!rows.value.length) return '添加至少 10 段录音后，即可开始。'
+  if (rows.value.length < minSamples) return `还需 ${minSamples - rows.value.length} 段录音。`
+  if (ready.value < rows.value.length) return `还有 ${rows.value.length - ready.value} 段台词待填写。`
+  if (!name.value.trim()) return '给这个音色取个名字，即可开始。'
+  return `${rows.value.length} 段素材已准备好。`
+})
+const phases: Record<string, string> = {
+  prepare: '正在检查素材', inspect: '正在检查素材', prepare_assets: '正在准备训练工具',
+  download: '正在下载训练文件', encode: '正在处理录音', preprocess: '正在处理录音',
+  train: '正在学习音色', training: '正在学习音色', export: '正在保存音色', verify: '正在检查训练结果',
+}
+const phaseLabel = computed(() => phases[phase.value] ?? '正在处理')
+const issues: Record<string, string> = {
+  few_samples: '录音太少，请再添加几段清晰的录音。',
+  invalid: '请检查录音、台词和音色名称。', insufficient: '可用录音太少，请再添加一些。',
+  unsupported: '此设备暂不能在本机训练音色。', memory: '电脑当前没有足够的可用显存，请关闭占用显存的程序后重试。',
+  space: '存储空间不足，请腾出空间后重试。', busy: '已经有一项训练在运行。',
+  cancelled: '训练已取消。', network: '下载中断，请检查网络后重试。',
+}
+function issueMessage(issue: string) {
+  const sample = /^sample_(\d+)_(audio|audio_duration|text_match)$/.exec(issue)
+  if (!sample) return issues[issue]
+  const detail: Record<string, string> = {
+    audio: '无法读取，请换一份可播放的录音。',
+    audio_duration: '时长不合适，请换一段完整的短句录音。',
+    text_match: '的台词和录音对不上，请听写并校对原话。',
+  }
+  return `第 ${sample[1]} 段录音${detail[sample[2]]}`
+}
+function call(kind: string, fields: Record<string, unknown> = {}) {
+  return splitNative<Reply>('native_read_aloud', { request: { kind, ...fields } })
+}
+function update(r: Reply) {
+  busy.value = !!r.busy
+  phase.value = r.phase ?? ''
+  progress.value = Math.max(0, Math.min(100, Math.round(r.progress ?? 0)))
+  if (Array.isArray(r.voices)) saved.value = r.voices.filter(v => isWorkshopVoice(v?.id) && typeof v.label === 'string')
+  if (isWorkshopVoice(r.previewVoice)) newVoice.value = r.previewVoice
+  if (busy.value) newVoice.value = ''
+  if (r.issue) issue.value = issueMessage(r.issue) ?? '训练未完成，请检查素材或稍后重试。'
+  clearTimeout(timer)
+  if (!disposed && busy.value) timer = setTimeout(refresh, 800)
+}
+async function refresh() {
+  if (disposed || pending.value) return
+  try {
+    const r = await call('workshop_status')
+    if (disposed || pending.value) return
+    update(r)
+    if (!r.busy && !Array.isArray(r.voices)) {
+      const catalog = await call('workshop_voices')
+      if (!disposed && !pending.value && Array.isArray(catalog.voices)) {
+        saved.value = catalog.voices.filter(v => isWorkshopVoice(v?.id) && typeof v.label === 'string')
+      }
+    }
+  }
+  catch { if (!disposed) { issue.value = '暂时无法读取训练进度，正在重试。'; timer = setTimeout(refresh, 1600) } }
+}
+async function act(operation: () => Promise<void>) {
+  if (pending.value) return
+  pending.value = true
+  issue.value = ''
+  try { await operation() }
+  catch { if (!disposed) issue.value = '暂时无法完成操作，请重试。' }
+  finally {
+    pending.value = false
+    if (busy.value && !disposed) { clearTimeout(timer); timer = setTimeout(refresh, 800) }
+  }
+}
+function pick() {
+  return act(async () => {
+    const files = await splitNative<Sample[]>('native_pick_voice_samples', {})
+    if (disposed || !files.length) return
+    const merged = new Map(rows.value.map(row => [row.path, row]))
+    let excess = false
+    for (const f of files) {
+      const previous = merged.get(f.path)
+      if (previous) { if (!previous.text && f.text) previous.text = f.text }
+      else if (merged.size < maxSamples) merged.set(f.path, f)
+      else excess = true
+    }
+    rows.value = [...merged.values()]
+    if (excess) issue.value = '最多导入 200 段，超出的录音未加入。'
+    void transcribe()
+  })
+}
+async function transcribeSample(path: string): Promise<Reply> {
+  let result = await call('workshop_transcribe', { path })
+  if (!result.busy || result.issue) return result
+  const transcriptJob = result.transcriptJob
+  if (!transcriptJob || !/^[0-9a-f]{32}$/.test(transcriptJob)) return { issue: 'unavailable' }
+  const deadline = Date.now() + 10 * 60 * 1000
+  let failures = 0
+  while (!disposed && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 500))
+    if (disposed) break
+    try {
+      result = await call('workshop_transcript', { transcriptJob })
+      failures = 0
+      if (!result.busy || result.issue) return result
+    } catch {
+      if (++failures >= 3) break
+    }
+  }
+  return { issue: 'unavailable' }
+}
+async function transcribe() {
+  if (transcribing.value) return
+  transcribing.value = true
+  try {
+    while (!disposed && !busy.value) {
+      const row = rows.value.find(x => !x.text.trim() && !edited.has(x.path) && !attempted.has(x.path))
+      if (!row) break
+      attempted.add(row.path)
+      const r = await transcribeSample(row.path).catch(() => ({ issue: 'unavailable' }) as Reply)
+      if (disposed || !rows.value.includes(row) || edited.has(row.path) || row.text.trim()) continue
+      if (r.transcript?.trim()) {
+        row.text = r.transcript.trim()
+        row.note = '自动生成，请核对。如无误可直接训练。'
+      } else {
+        row.note = issueMessage(r.issue ?? '') ?? '未能自动生成台词，可以直接填写。'
+      }
+    }
+  } finally { transcribing.value = false }
+}
+function start() {
+  if (busy.value || !canTrain.value) return
+  return act(async () => update(await call('workshop_start', {
+    name: name.value, examples: rows.value.map(({ path, text }) => ({ path, text })),
+  })))
+}
+function cancel() { return act(async () => update(await call('workshop_cancel'))) }
+function apply(id: string) {
+  return act(async () => {
+    const r = await call('workshop_apply', { voice: id })
+    update(r)
+    if (!r.issue && !disposed) { saveWorkshopVoice(id); emit('applied', id) }
+  })
+}
+onMounted(() => {
+  if (typeof dialog.value?.showModal === 'function') dialog.value.showModal()
+  else dialog.value?.setAttribute('open', '')
+  void refresh()
+})
+onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
+</script>
+<style scoped>
+.workshop { position:fixed; inset:0; margin:auto; box-sizing:border-box; inline-size:min(960px,calc(100vw - 48px)); max-block-size:calc(100dvh - 48px); overflow:hidden; padding:0; border-radius:var(--radius-lg); background:var(--theme-main-solid,Canvas); color:var(--theme-main-text,CanvasText); border:1px solid color-mix(in srgb,var(--theme-main-text) 16%,transparent); font-family:var(--font-sans); font-size:var(--type-base); line-height:1.5 }
+.workshop[open] { display:flex; flex-direction:column }
+.workshop::backdrop { background:color-mix(in srgb,var(--theme-backdrop-text) 32%,transparent) }
+h2,h3,p { margin:0 }
+h2 { font-size:var(--type-3xl); font-weight:650; letter-spacing:-.02em }
+h3 { font-size:var(--type-base); font-weight:600 }
+.workshop-header { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:26px 30px; border-bottom:1px solid color-mix(in srgb,currentColor 10%,transparent); flex:none }
+.workshop-title { display:flex; align-items:center; gap:15px }
+.workshop-title p { margin-top:3px; font-size:var(--type-md); color:color-mix(in srgb,currentColor 68%,transparent) }
+.workshop-mark { display:grid; place-items:center; inline-size:46px; block-size:46px; border:1px solid color-mix(in srgb,currentColor 22%,transparent); border-radius:50%; flex:none }
+.close-button { inline-size:34px; block-size:34px; padding:0 }
+.workshop-layout { display:grid; grid-template-columns:minmax(0,1fr) 280px; min-block-size:0; overflow:hidden }
+.training-pane { min-inline-size:0; min-block-size:0; display:flex; flex-direction:column }
+.workshop-body { padding:24px 30px 20px; min-block-size:0; overflow:auto; overscroll-behavior:contain }
+.workflow { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-bottom:24px; font-size:var(--type-sm); color:color-mix(in srgb,currentColor 62%,transparent) }
+.workflow > span { display:flex; align-items:center; gap:7px; white-space:nowrap }
+.workflow b { display:grid; place-items:center; font-size:var(--type-xs); font-weight:500; inline-size:20px; block-size:20px; border:1px solid color-mix(in srgb,var(--theme-main-text) 20%,transparent); border-radius:50% }
+.workflow .current { color:var(--theme-main-text) }
+.workflow .current b { color:var(--theme-control-text); background:var(--theme-control-solid); border-color:transparent }
+.name-field { display:grid; gap:9px; margin-bottom:22px }
+.name-field > span { display:flex; justify-content:space-between; font-size:var(--type-md); font-weight:600 }
+.name-field small { font-size:var(--type-sm); font-weight:400; color:color-mix(in srgb,var(--theme-main-text) 60%,transparent) }
+input,textarea { box-sizing:border-box; inline-size:100%; padding:10px 12px; border:1px solid color-mix(in srgb,var(--theme-main-text) 12%,transparent); border-radius:var(--radius-sm); background:color-mix(in srgb,var(--theme-main-text) 4%,transparent); color:inherit; font:inherit; outline:none }
+input::placeholder,textarea::placeholder { color:color-mix(in srgb,var(--theme-main-text) 60%,transparent) }
+input:focus,textarea:focus { outline:none }
+textarea { resize:vertical; min-block-size:66px; line-height:1.6 }
+.import-empty { display:flex; flex-direction:column; align-items:center; padding:25px 18px 24px; border:1px dashed color-mix(in srgb,currentColor 23%,transparent); border-radius:var(--radius); text-align:center }
+.import-symbol { display:grid; place-items:center; inline-size:50px; block-size:50px; margin-bottom:14px; color:color-mix(in srgb,currentColor 84%,transparent) }
+.import-empty h3 { font-size:var(--type-lg); font-weight:600 }
+.import-empty p { font-size:var(--type-md); color:color-mix(in srgb,currentColor 72%,transparent); margin-top:7px }
+.import-empty .btn { margin-top:20px; padding-inline:17px }
+.import-empty > small { font-size:var(--type-sm); color:color-mix(in srgb,currentColor 63%,transparent); margin-top:12px }
+.material-guide { display:flex; align-items:flex-start; gap:14px; margin-top:19px; font-size:var(--type-sm); line-height:1.7; color:color-mix(in srgb,currentColor 67%,transparent) }
+.material-guide > span { flex:none; color:color-mix(in srgb,currentColor 82%,transparent) }
+.sample-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px }
+.sample-heading h3 span { margin-inline-start:7px; font-size:var(--type-sm); font-weight:400; color:color-mix(in srgb,currentColor 65%,transparent) }
+.sample-heading p { margin-top:3px; font-size:var(--type-sm); color:color-mix(in srgb,currentColor 67%,transparent) }
+.samples { margin:0; padding:0; list-style:none; display:grid; gap:16px }
+.samples li { padding-bottom:16px; border-bottom:1px solid color-mix(in srgb,currentColor 10%,transparent) }
+.sample-title { display:flex; gap:8px; align-items:center; margin-bottom:6px }
+.sample-number { font-size:var(--type-xs); color:color-mix(in srgb,currentColor 55%,transparent); font-variant-numeric:tabular-nums }
+.sample-title label { flex:1; min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--type-md) }
+.remove-sample { inline-size:26px; min-height:26px }
+.samples small { display:block; font-size:var(--type-sm); margin-top:5px; color:color-mix(in srgb,currentColor 68%,transparent) }
+.training-footer { flex:none; padding:17px 30px; border-top:1px solid color-mix(in srgb,currentColor 10%,transparent) }
+.training-action { display:flex; align-items:center; justify-content:space-between; gap:16px }
+.training-action p { font-size:var(--type-sm); color:color-mix(in srgb,currentColor 70%,transparent) }
+.training-action .btn { flex:none }
+.training-progress { margin-bottom:14px }
+.training-progress p { display:flex; justify-content:space-between; font-size:var(--type-md); margin-bottom:8px }
+.training-progress .sunday-progress span { display:block; height:100%; background:var(--theme-control-solid) }
+.workshop-result { min-inline-size:0; overflow:auto; border-left:1px solid color-mix(in srgb,currentColor 10%,transparent); padding:26px 22px; display:flex; flex-direction:column; background:color-mix(in srgb,var(--theme-main-text) 2%,transparent) }
+.library-heading { display:flex; align-items:center; justify-content:space-between }
+.library-heading span { font-size:var(--type-sm); color:color-mix(in srgb,currentColor 64%,transparent) }
+.library-description { font-size:var(--type-sm); color:color-mix(in srgb,currentColor 68%,transparent); margin-top:7px; margin-bottom:23px }
+.library-empty { display:flex; flex-direction:column; align-items:center; text-align:center; gap:14px; padding:36px 0; color:color-mix(in srgb,currentColor 62%,transparent); font-size:var(--type-md) }
+.saved-voices { display:grid; gap:20px }
+.saved-voice { display:grid; grid-template-columns:38px minmax(0,1fr); gap:10px; align-items:center; padding-bottom:20px; border-bottom:1px solid color-mix(in srgb,currentColor 10%,transparent) }
+.saved-symbol { display:grid; place-items:center; inline-size:36px; block-size:36px; border-radius:50%; background:color-mix(in srgb,currentColor 6%,transparent) }
+.saved-info { min-inline-size:0 }.saved-info strong { display:block; font-size:var(--type-md); font-weight:600; overflow-wrap:anywhere }.saved-info small { display:block; margin-top:2px; font-size:var(--type-sm); color:color-mix(in srgb,currentColor 62%,transparent) }
+.saved-actions { display:flex; gap:5px; flex-wrap:wrap; grid-column:1/-1; margin-top:3px }
+.saved-actions .btn { font-size:var(--type-sm) }.saved-actions .use-voice { padding-inline:5px }
+.local-note { display:flex; gap:6px; align-items:center; margin-top:auto; padding-top:28px; font-size:var(--type-xs); color:color-mix(in srgb,currentColor 60%,transparent) }
+.stop-preview { align-self:flex-start; margin-bottom:15px }
+.completion-note { display:flex; gap:6px; font-size:var(--type-sm); margin-bottom:16px }
+.issue { padding:12px 0 0; font-size:var(--type-md); color:var(--red) }
+@media(max-width:800px) { .workshop { inline-size:calc(100vw - 24px); max-block-size:calc(100dvh - 24px) }.workshop-layout { grid-template-columns:minmax(0,1fr) 224px }.workshop-header { padding:20px }.workshop-body { padding:20px }.training-footer { padding:16px 20px }.workshop-result { padding:22px 16px }.workflow { gap:6px }.workflow > span { gap:4px } }
+@media(max-width:620px) { .workshop-layout { display:flex; flex-direction:column; overflow:auto }.training-pane { flex:none }.workshop-result { border-left:0; border-top:1px solid color-mix(in srgb,currentColor 10%,transparent); flex:none; max-block-size:240px }.workshop-body { overflow:visible }.training-action { flex-wrap:wrap }.library-empty { padding:12px 0 }.local-note { padding-top:14px } }
+@media(prefers-reduced-motion:reduce) { .btn { transition:none } }
+</style>

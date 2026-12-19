@@ -116,7 +116,8 @@ mod imp {
         BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, EnumDisplayMonitors,
         GetDC, GetDIBits, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, BITMAPINFO,
         BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HDC, HMONITOR, MONITORINFOEXW,
-        MONITOR_DEFAULTTONEAREST, SRCCOPY,
+        MONITOR_DEFAULTTONEAREST, SRCCOPY, CreateDIBSection, GdiFlush, SetBrushOrgEx, SetStretchBltMode,
+        StretchBlt, HALFTONE,
     };
     use windows_sys::Win32::UI::HiDpi::GetDpiForMonitor;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -307,6 +308,77 @@ mod imp {
                 pixel[3] = 255;
             }
             Ok((width as u32, height as u32, buffer))
+        }
+    }
+
+    /// Sample the entire source monitor at a bounded destination resolution.
+    /// No overlay is hidden and no captured pixels are written to disk.
+    pub fn capture_scaled(monitor: &MonitorInfo, width: i32, height: i32) -> Result<Vec<u8>, String> {
+        if !(1..=896).contains(&width) || !(1..=896).contains(&height)
+            || monitor.width <= 0 || monitor.height <= 0
+        {
+            return Err("实时屏幕画面尺寸无效。".into());
+        }
+        unsafe {
+            let screen = GetDC(std::ptr::null_mut());
+            if screen.is_null() {
+                return Err("系统未提供当前桌面画面。".into());
+            }
+            let memory = CreateCompatibleDC(screen);
+            if memory.is_null() {
+                ReleaseDC(std::ptr::null_mut(), screen);
+                return Err("无法准备屏幕采样。".into());
+            }
+            let mut info: BITMAPINFO = zeroed();
+            info.bmiHeader = BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..zeroed()
+            };
+            let mut bits = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(
+                memory, &info, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0,
+            );
+            if bitmap.is_null() || bits.is_null() {
+                if !bitmap.is_null() {
+                    DeleteObject(bitmap);
+                }
+                DeleteDC(memory);
+                ReleaseDC(std::ptr::null_mut(), screen);
+                return Err("无法准备屏幕采样。".into());
+            }
+            let previous = SelectObject(memory, bitmap);
+            let selected = !previous.is_null() && previous as isize != -1;
+            let copied = if selected {
+                SetStretchBltMode(memory, HALFTONE);
+                SetBrushOrgEx(memory, 0, 0, std::ptr::null_mut());
+                StretchBlt(
+                    memory, 0, 0, width, height, screen, monitor.x, monitor.y,
+                    monitor.width, monitor.height, SRCCOPY | CAPTUREBLT,
+                ) != 0 && GdiFlush() != 0
+            } else {
+                false
+            };
+            let pixels = copied.then(|| {
+                let length = width as usize * height as usize * 4;
+                let mut rgba = std::slice::from_raw_parts(bits.cast::<u8>(), length).to_vec();
+                for pixel in rgba.chunks_exact_mut(4) {
+                    pixel.swap(0, 2);
+                    pixel[3] = 255;
+                }
+                rgba
+            });
+            if selected {
+                SelectObject(memory, previous);
+            }
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(std::ptr::null_mut(), screen);
+            pixels.ok_or_else(|| "当前桌面无法采样，可能已锁屏或受系统保护。".into())
         }
     }
 
@@ -674,7 +746,7 @@ mod imp {
 
 #[cfg(windows)]
 pub use imp::{
-    capture, close_overlay_windows, configure_overlay_window, cursor_position, desktop_windows,
+    capture, capture_scaled, close_overlay_windows, configure_overlay_window, cursor_position, desktop_windows,
     emergency_hide_window, escape_down, hotkey_active, is_window_hung, monitor_at, monitors, parse_hotkey,
     focus_webview_child, set_overlay_activatable, set_z_mode, virtual_screen_bounds,
 };
