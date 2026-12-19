@@ -889,7 +889,14 @@ pub fn open_requested() -> bool {
 /// 覆盖层的心跳是 2 秒、看门狗 6 秒，一旦被节流会把自己判死；主窗口的流式渲染
 /// 也会退化。这份基线同时用于配置窗口和运行时创建的覆盖层/卡片窗口——同一数据
 /// 目录下，WebView2 不允许不同参数的环境共存。
-pub const BASE_BROWSER_ARGS: &str = "--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-tabs";
+// The main surface owns realtime audio forwarding, screen sampling and its
+// session lease. Covering that window with the desktop app the user opens must
+// not freeze all three. This changes only Sunday's WebView scheduling.
+pub const BASE_BROWSER_ARGS: &str = concat!(
+    "--disable-backgrounding-occluded-windows --disable-renderer-backgrounding ",
+    "--disable-background-timer-throttling --disable-backgrounding-tabs ",
+    "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,BackgroundTabFreeze",
+);
 
 /// WebView2 浏览器参数：基线 + 自动化模式注入的参数。
 ///
@@ -904,7 +911,7 @@ pub fn browser_args(injected: Option<&str>) -> String {
         return args;
     };
     args.push_str(
-        " --autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
+        " --autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,BackgroundTabFreeze ",
     );
     args.push_str(injected);
     args
@@ -2602,6 +2609,7 @@ mod tests {
         // 应用默认参数要保留（否则行为和正常模式不一致）。
         assert!(merged.contains("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"));
         assert!(merged.contains("--autoplay-policy=no-user-gesture-required"));
+        assert!(browser_args(None).contains("CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,BackgroundTabFreeze"));
         // 没有注入时仍然返回基线参数：所有窗口必须用同一份 WebView2 参数。
         for args in [browser_args(None), browser_args(Some("")), browser_args(Some("   "))] {
             assert_eq!(args, BASE_BROWSER_ARGS);

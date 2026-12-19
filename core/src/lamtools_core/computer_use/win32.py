@@ -217,6 +217,8 @@ if IS_WINDOWS:
     user32.SetFocus.restype = w.HWND
     user32.ShowWindow.argtypes = [w.HWND, ctypes.c_int]
     user32.ShowWindow.restype = w.BOOL
+    user32.ShowWindowAsync.argtypes = [w.HWND, ctypes.c_int]
+    user32.ShowWindowAsync.restype = w.BOOL
     user32.IsWindowVisible.argtypes = [w.HWND]
     user32.IsWindowVisible.restype = w.BOOL
     user32.IsIconic.argtypes = [w.HWND]
@@ -235,6 +237,8 @@ if IS_WINDOWS:
     user32.EnumWindows.restype = w.BOOL
     user32.EnumDisplayMonitors.argtypes = [w.HDC, ctypes.c_void_p, ctypes.c_void_p, w.LPARAM]
     user32.EnumDisplayMonitors.restype = w.BOOL
+    user32.MonitorFromWindow.argtypes = [w.HWND, w.DWORD]
+    user32.MonitorFromWindow.restype = w.HMONITOR
     user32.GetMonitorInfoW.argtypes = [w.HMONITOR, ctypes.POINTER(MONITORINFOEXW)]
     user32.GetMonitorInfoW.restype = w.BOOL
     user32.MonitorFromPoint.argtypes = [w.POINT, w.DWORD]
@@ -609,6 +613,21 @@ def window_info(hwnd: int) -> WindowInfo:
     )
 
 
+def window_monitor_bounds(hwnd: int) -> tuple[int, int, int, int] | None:
+    # MonitorFromWindow uses a minimized window's pre-minimize rectangle.
+    # MONITOR_DEFAULTTONULL avoids assigning a detached window to this display.
+    _require_windows()
+    hmon = user32.MonitorFromWindow(hwnd, 0)
+    if not hmon:
+        return None
+    info = MONITORINFOEXW()
+    info.cbSize = ctypes.sizeof(info)
+    if not user32.GetMonitorInfoW(hmon, ctypes.byref(info)):
+        return None
+    r = info.rcMonitor
+    return r.left,r.top,r.right-r.left,r.bottom-r.top
+
+
 def foreground_window() -> int:
     _require_windows()
     return int(user32.GetForegroundWindow() or 0)
@@ -635,7 +654,21 @@ def activate_window(hwnd: int) -> bool:
     if not user32.IsWindow(hwnd):
         raise Win32Error(f"window {hwnd} does not exist")
     if user32.IsIconic(hwnd):
-        user32.ShowWindow(hwnd, SW_RESTORE)
+        # Queue the restore on the target's GUI thread. A minimized app can
+        # repaint or rebuild its rendering surface during WM_SIZE; avoid
+        # waiting for that entire synchronous message before requesting focus.
+        user32.ShowWindowAsync(hwnd, SW_RESTORE)
+        user32.SetForegroundWindow(hwnd)
+        end = time.monotonic() + 0.24
+        while time.monotonic() < end:
+            if foreground_window() == hwnd and not user32.IsIconic(hwnd):
+                return True
+            time.sleep(0.025)
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+    if foreground_window() == hwnd:
+        return True
+    user32.SetForegroundWindow(hwnd)
     if foreground_window() == hwnd:
         return True
 

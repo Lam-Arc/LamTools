@@ -1,0 +1,463 @@
+// user:“最有情感，最快，性能最好”+(同一时间只有一条答复在响；消息切换、暂停、取消和首次下载都有明确边界)。
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import MessageView from '../src/components/MessageView.vue'
+import ReplyReader from '../src/components/ReplyReader.vue'
+import { ReplyPlayback, replyPlaybackEvents, setLinkedReplyListening, type ReplyPlaybackEnd } from '../src/speech/replyPlayback'
+import { spokenAnswer, StreamingReplyText } from '../src/speech/spokenAnswer'
+import { createFakeTransport } from './fake-transport'
+const { send, host } = vi.hoisted(() => ({ send: vi.fn(), host: vi.fn(() => true) }))
+vi.mock('@/split/native', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/split/native')>(), splitNative: send, hasSplitNative: host,
+}))
+const wrappers: { unmount(): void }[] = []
+const audible: { start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; onended?: () => void }[] = []
+const contexts: Context[] = []
+let suspended = false
+class Context {
+  currentTime = 0
+  destination = {}
+  state = 'running'
+  readonly gain = {
+    value: 1, cancelScheduledValues: vi.fn(), setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(),
+    cancelAndHoldAtTime: vi.fn(),
+  }
+  constructor() { contexts.push(this) }
+  createGain() { return { gain: this.gain, connect: vi.fn(), disconnect: vi.fn() } }
+  async resume() { suspended = false; this.state = 'running' }
+  async suspend() { suspended = true; this.state = 'suspended' }
+  async close() { this.state = 'closed' }
+  createBuffer(_: number, n: number, rate: number) {
+    const a = new Float32Array(n)
+    return { duration: n / rate, sampleRate: rate, getChannelData: () => a, copyToChannel: (b: Float32Array) => a.set(b) }
+  }
+  createBufferSource() {
+    const s = { connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() }
+    audible.push(s)
+    return s
+  }
+}
+const ready = { busy: false, ready: true }
+const frame = { busy: false, sampleRate: 24000, pcm: btoa('\x01\x00'.repeat(2400)) }
+function render(text = '你好，欢迎回来。') {
+  const w = mount(ReplyReader, { props: { text } })
+  wrappers.push(w)
+  return w
+}
+beforeEach(() => {
+  localStorage.clear()
+  vi.stubGlobal('AudioContext', Context)
+  host.mockReturnValue(true)
+  send.mockImplementation(async (_name, { request }) => {
+    if (request.kind === 'start') return { busy: false, total: 1 }
+    if (request.kind === 'next') return frame
+    return ready
+  })
+})
+afterEach(async () => {
+  wrappers.splice(0).forEach(w => w.unmount())
+  await flushPromises()
+  audible.length = 0
+  contexts.length = 0
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+
+describe('desktop answer reading', () => {
+  it('shows sunday for the unchanged star voice in the reply control', () => {
+    const w = mount(ReplyReader, { props: { text: '朗读预览', preview: true } })
+    wrappers.push(w)
+    expect(w.get('[data-reader-voice] option[value="star"]').text()).toBe('sunday')
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('keeps prose, not executable blocks, hidden links or attachment targets', () => {
+    const text = spokenAnswer(['## 你好', '看[这个页面](https://example.com/private?token=1234)。',
+      '~~~sh', 'echo hidden', '~~~', '![照片](file:///D:/private.jpg)', '这是 **重点**。'].join('\n'))
+    expect(text).toContain('这个页面')
+    expect(text).toContain('重点')
+    expect(text).not.toMatch(/https|private|echo|token|图片|###|\*\*/)
+  })
+  it('is beside copy on desktop replies including active ones and does nothing at mount', async () => {
+    const w = mount(MessageView, { props: { msg: { id: 'assistant:a', role: 'assistant', content: '回复', parts: [], timestamp: '' },
+      transport: createFakeTransport(), messageActions: true } })
+    wrappers.push(w)
+    expect(w.find('[data-assistant-actions] [data-reader-play]').exists()).toBe(true)
+    expect(send).not.toHaveBeenCalled()
+    await w.setProps({ turnActive: true, activeTurnId: 'a' })
+    expect(w.find('[data-reader-play]').exists()).toBe(true)
+    expect(send).not.toHaveBeenCalled()
+    host.mockReturnValue(false)
+    expect(render().find('[data-reader-play]').exists()).toBe(false)
+  })
+  it('requires an explicit download and never sends text in the status check', async () => {
+    send.mockResolvedValueOnce({ busy: false, ready: false, bytes: 386123060 })
+    const w = render()
+    await w.get('[data-reader-play]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-reader-install]').text()).toContain('下载')
+    expect(send.mock.calls).toEqual([['native_read_aloud', { request: { kind: 'status' } }]])
+    await w.get('[data-reader-close]').trigger('click')
+    expect(audible.length).toBe(0)
+  })
+  it('plays every streamed packet in order, including a busy retry without double-advancing', async () => {
+    const studio = { ...ready, studio: { available: true, ready: true, bytes: 0 } }
+    send.mockResolvedValueOnce(studio).mockResolvedValueOnce({ busy: false, total: 1 })
+      .mockResolvedValueOnce({ busy: true }).mockResolvedValueOnce({ ...frame, continues: true })
+      .mockResolvedValueOnce({ ...frame, continues: false })
+    const w = render()
+    await w.get('[data-reader-play]').trigger('click')
+    await flushPromises()
+    expect(send.mock.calls[1][1].request.voice).toBe('star')
+    expect(send.mock.calls.slice(2).map(call => call[1].request.seq)).toEqual([0, 0, 1])
+    expect(audible).toHaveLength(2)
+    expect(audible[0].start).toHaveBeenCalledWith(.012)
+    expect(audible[1].start).toHaveBeenCalledWith(.112)
+    expect(w.get('[data-reader-open]').attributes('data-mode')).toBe('playing')
+  })
+  it('can choose local CPU instead of retrying a full GPU', async () => {
+    const studio = { ...ready, studio: { available: true, ready: true, bytes: 0 } }
+    send.mockResolvedValueOnce(studio).mockResolvedValueOnce({ busy: false, total: 1 })
+      .mockResolvedValueOnce({ busy: false, issue: 'memory' })
+    const w = render()
+    await w.get('[data-reader-play]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-reader-open]').text()).toContain('显存')
+    await w.get('[data-reader-light]').trigger('click')
+    await flushPromises()
+    expect(send.mock.calls.filter(call => call[1].request.kind === 'start').map(call => call[1].request.voice))
+      .toEqual(['star', 'iris'])
+    expect(audible).toHaveLength(1)
+  })
+  it('pauses and stops; an older row cannot stop a newer voice', async () => {
+    const a = render()
+    const b = render('再试一次。')
+    await a.get('[data-reader-play]').trigger('click')
+    await flushPromises()
+    expect(audible[0].start).toHaveBeenCalled()
+    await a.get('[data-reader-pause]').trigger('click')
+    await flushPromises()
+    expect(suspended).toBe(true)
+    await b.get('[data-reader-play]').trigger('click')
+    await flushPromises()
+    expect(audible[0].stop).toHaveBeenCalled()
+    expect(audible[1].start).toHaveBeenCalled()
+    expect(a.find('[data-reader-pause]').exists()).toBe(false)
+    await b.get('[data-reader-close]').trigger('click')
+    await flushPromises()
+    expect(audible[1].stop).toHaveBeenCalled()
+  })
+  it('ignores an audio response that arrives after stop', async () => {
+    let resolve!: (x: unknown) => void
+    send.mockResolvedValueOnce(ready).mockResolvedValueOnce({ busy: false, total: 1 })
+      .mockImplementationOnce(() => new Promise(r => { resolve = r }))
+    const w = render()
+    await w.get('[data-reader-play]').trigger('click')
+    await flushPromises()
+    await w.get('[data-reader-close]').trigger('click')
+    resolve(frame)
+    await flushPromises()
+    expect(audible).toHaveLength(0)
+    expect(w.find('[data-reader-play]').exists()).toBe(true)
+  })
+})
+
+// user:“TTS 现在先不用继续推进情感，做流式 TTS”+(先读已成句的正文，且没有结束时不空轮询或朗读工具输出)。
+describe('speak the active reply as it grows', () => {
+  it('commits a clause once and waits for an unfinished tail, markup, or decimal', () => {
+    const f = new StreamingReplyText()
+    expect(f.take('小实验开始。接下来')).toBe('小实验开始。')
+    expect(f.take('小实验开始。接下来用 1.')).toBe('')
+    expect(f.take('小实验开始。接下来用 1.5 秒。看[')).toBe('接下来用 1.5 秒。')
+    expect(f.take('小实验开始。接下来用 1.5 秒。看[这里。')).toBe('')
+    expect(f.take('小实验开始。接下来用 1.5 秒。看[这里。](https://example.test/a.b)')).toBe('看这里。')
+    expect(f.take('小实验开始。接下来用 1.5 秒。看[这里。](https://example.test/a.b) 尾巴', true)).toBe('尾巴')
+  })
+
+  it('skips a fenced code block across deltas', () => {
+    const f = new StreamingReplyText()
+    expect(f.take('先说一句。\n\n' + '~~~sh\necho private: bad!')).toBe('先说一句。')
+    expect(f.take('先说一句。\n\n' + '~~~sh\necho private: bad!\n~~~\n然后继续。')).toBe('然后继续。')
+  })
+
+  it('does not replay a prefix that was rewritten after it was read', () => {
+    const f = new StreamingReplyText()
+    expect(f.take('开门。')).toBe('开门。')
+    expect(() => f.take('修正后开窗。')).toThrow('changed')
+  })
+
+  it('plays before completion, waits quietly, then drains the final tail once', async () => {
+    let complete = false
+    let total = 0
+    const words: string[] = []
+    send.mockImplementation(async (_name, { request }) => {
+      if (request.kind === 'stream_start') return { busy: false, total }
+      if (request.kind === 'stream_append') {
+        words.push(request.text)
+        return { busy: false, total: ++total }
+      }
+      if (request.kind === 'stream_finish') { complete = true; return { busy: false, total } }
+            if (request.kind === 'next') {
+        if (request.seq === total) return complete ? { busy: false, finished: true } : { busy: false, waiting: true }
+        return { ...frame, finished: complete && request.seq === total - 1 }
+      }
+      return ready
+    })
+    const w = mount(ReplyReader, { props: { text: '先这里。后', live: true } })
+    wrappers.push(w)
+    await w.get('[data-reader-play]').trigger('click')
+    await flushPromises()
+    expect(words).toEqual(['先这里。'])
+    expect(audible).toHaveLength(1)
+    expect(complete).toBe(false)
+    audible[0].onended?.()
+    await flushPromises()
+    expect(w.get('[data-reader-open]').attributes('data-mode')).toBe('waiting')
+    expect(send.mock.calls.filter(c => c[1].request.kind === 'next')).toHaveLength(1)
+    await w.setProps({ text: '先这里。后面说完了', live: false })
+    await flushPromises()
+    expect(words).toEqual(['先这里。', '后面说完了'])
+    expect(complete).toBe(true)
+    expect(audible).toHaveLength(2)
+    audible[1].onended?.()
+    await flushPromises()
+    expect(w.find('[data-reader-open]').exists()).toBe(false)
+  })
+
+  it('stops immediately on interruption rather than sending the incomplete tail', async () => {
+    send.mockImplementation(async (_name, { request }) => {
+      if (request.kind === 'stream_start') return { busy: false, total: 0 }
+      if (request.kind === 'stream_append') return { busy: false, total: 1 }
+      if (request.kind === 'next') return frame
+      return ready
+    })
+    const w = mount(ReplyReader, { props: { text: '先这里。后', live: true } })
+    wrappers.push(w)
+    await w.get('[data-reader-play]').trigger('click')
+    await flushPromises()
+    expect(audible).toHaveLength(1)
+    await w.setProps({ live: false, interrupted: true })
+    await flushPromises()
+    expect(audible[0].stop).toHaveBeenCalled()
+    expect(send.mock.calls.filter(c => c[1].request.kind === 'stream_append')).toHaveLength(1)
+    expect(send.mock.calls.find(c => c[1].request.kind === 'stream_finish')).toBeUndefined()
+  })
+})
+
+describe('reply playback lifecycle events', () => {
+  it('reports actual audio start and waits for every source to naturally end', async () => {
+    send.mockResolvedValueOnce(ready).mockResolvedValueOnce({ busy: false, total: 1 })
+      .mockResolvedValueOnce({ ...frame, continues: true }).mockResolvedValueOnce(frame)
+    const playback = new ReplyPlayback(() => {})
+    const events = vi.fn()
+    replyPlaybackEvents.addEventListener('started', events)
+    replyPlaybackEvents.addEventListener('ended', events)
+    try {
+      await playback.open('Hello world.', false, 'subtitle-a')
+      await flushPromises()
+      expect(audible).toHaveLength(2)
+      expect(events).not.toHaveBeenCalled()
+      audible[0].onended?.()
+      expect(events.mock.calls.map(([event]) => event.type)).toEqual(['started'])
+      audible[1].onended?.()
+      expect(events.mock.calls.map(([event]) => event.type)).toEqual(['started', 'ended'])
+      expect(events.mock.calls[1][0].detail).toEqual({
+        playbackId: 'subtitle-a', reason: 'completed', at: expect.any(Number),
+      })
+      playback.close()
+      expect(events).toHaveBeenCalledTimes(2)
+    } finally {
+      replyPlaybackEvents.removeEventListener('started', events)
+      replyPlaybackEvents.removeEventListener('ended', events)
+      playback.close()
+    }
+  })
+
+  it('uses the last audio end time even if the streaming service finalizes later', async () => {
+    let total = 0
+    let finalized = false
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1234)
+    send.mockImplementation(async (_name, { request }) => {
+      if (request.kind === 'stream_start') return { busy: false, total }
+      if (request.kind === 'stream_append') return { busy: false, total: ++total }
+      if (request.kind === 'stream_finish') { finalized = true; return { busy: false, total } }
+      if (request.kind === 'next') return request.seq < total ? frame
+        : { busy: false, finished: finalized, waiting: !finalized }
+      return ready
+    })
+    const playback = new ReplyPlayback(() => {})
+    const ended = vi.fn()
+    replyPlaybackEvents.addEventListener('ended', ended)
+    try {
+      await playback.open('Hello world!', true, 'subtitle-c')
+      await flushPromises()
+      expect(audible).toHaveLength(1)
+      audible[0].onended?.()
+      expect(ended).not.toHaveBeenCalled()
+      clock.mockReturnValue(5678)
+      playback.update('Hello world!', false)
+      await flushPromises()
+      expect(ended.mock.calls[0][0].detail).toEqual({
+        playbackId: 'subtitle-c', reason: 'completed', at: 1234,
+      })
+    } finally {
+      replyPlaybackEvents.removeEventListener('ended', ended)
+      playback.close()
+      clock.mockRestore()
+    }
+  })
+
+  it.each(['stop', 'switch', 'failure'])('never reports completion on %s', async action => {
+    if (action === 'failure') send.mockResolvedValueOnce(ready)
+      .mockResolvedValueOnce({ busy: false, issue: 'engine' })
+    const playback = new ReplyPlayback(() => {})
+    const events: ReplyPlaybackEnd[] = []
+    const record = (event: Event) => events.push((event as CustomEvent<ReplyPlaybackEnd>).detail)
+    replyPlaybackEvents.addEventListener('ended', record)
+    let replacement: ReplyPlayback | undefined
+    try {
+      await playback.open('Hello world.', false, 'subtitle-b')
+      await flushPromises()
+      if (action === 'stop') playback.close()
+      if (action === 'switch') replacement = new ReplyPlayback(() => {})
+      audible[0]?.onended?.()
+      expect(events).toEqual([{ playbackId: 'subtitle-b', reason: 'cancelled', at: expect.any(Number) }])
+    } finally {
+      replyPlaybackEvents.removeEventListener('ended', record)
+      playback.close()
+      replacement?.close()
+    }
+  })
+})
+
+
+describe('speech while an explicitly linked subtitle receives dictation', () => {
+  const voice = '\x00\x20'
+  const silence = '\x00\x00'
+  const threeSeconds = {
+    ...frame, pcm: btoa(voice.repeat(24_000) + silence.repeat(6_000) + voice.repeat(42_000)),
+  }
+
+  it('ducks in exactly half a second and resumes the same PCM from the last pause', async () => {
+    vi.useFakeTimers()
+    send.mockResolvedValueOnce(ready).mockResolvedValueOnce({ busy: false, total: 1 })
+      .mockResolvedValueOnce(threeSeconds)
+    const player = new ReplyPlayback(() => {})
+    const ended = vi.fn()
+    replyPlaybackEvents.addEventListener('ended', ended)
+    try {
+      await player.open('One, two and three.', false, 'linked-audio')
+      await flushPromises()
+      const audio = contexts[0]
+      audio.currentTime = 1.9
+      expect(setLinkedReplyListening('wrong-id', true)).toBe(false)
+      expect(audio.gain.linearRampToValueAtTime).not.toHaveBeenCalled()
+      expect(setLinkedReplyListening('linked-audio', true)).toBe(true)
+      expect(audio.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2.4)
+      expect(audible).toHaveLength(1)
+      expect(audible[0].stop).not.toHaveBeenCalled()
+      audio.currentTime = 2.4
+      vi.advanceTimersByTime(500)
+      expect(audible[0].stop).toHaveBeenCalledOnce()
+      expect(audible).toHaveLength(1)
+      expect(ended).not.toHaveBeenCalled()
+      audio.currentTime = 4.0
+      expect(setLinkedReplyListening('linked-audio', false)).toBe(true)
+      expect(audio.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, 4.12)
+      expect(audible).toHaveLength(2)
+      const [, resumedOffset] = audible[1].start.mock.calls[0]
+      expect(resumedOffset).toBeGreaterThan(1.1)
+      expect(resumedOffset).toBeLessThan(1.25)
+      expect(send.mock.calls.filter(c => c[1].request.kind === 'next')).toHaveLength(1)
+      audible[1].onended?.()
+      expect(ended).toHaveBeenCalledOnce()
+      expect(ended.mock.calls[0][0].detail).toMatchObject({ playbackId: 'linked-audio', reason: 'completed' })
+    } finally {
+      player.close()
+      replyPlaybackEvents.removeEventListener('ended', ended)
+    }
+  })
+
+  it('does not publish completion during the fade, even if the last packet ends naturally', async () => {
+    vi.useFakeTimers()
+    send.mockResolvedValueOnce(ready).mockResolvedValueOnce({ busy: false, total: 1 })
+      .mockResolvedValueOnce(threeSeconds)
+    const player = new ReplyPlayback(() => {})
+    const ended = vi.fn()
+    replyPlaybackEvents.addEventListener('ended', ended)
+    try {
+      await player.open('A longer utterance.', false, 'short-hold')
+      await flushPromises()
+      const audio = contexts[0]
+      audio.currentTime = 2.95
+      setLinkedReplyListening('short-hold', true)
+      audible[0].onended?.()
+      expect(ended).not.toHaveBeenCalled()
+      setLinkedReplyListening('short-hold', false)
+      expect(audible).toHaveLength(1)
+      audio.currentTime = 3.45
+      vi.advanceTimersByTime(500)
+      expect(audible).toHaveLength(2)
+      audible[1].onended?.()
+      expect(ended).toHaveBeenCalledOnce()
+    } finally {
+      player.close()
+      replyPlaybackEvents.removeEventListener('ended', ended)
+    }
+  })
+
+  it('makes no sound if dictation is already active before playback opens', async () => {
+    const player = new ReplyPlayback(() => {})
+    try {
+      player.setListening(true)
+      await player.open('Start only after the microphone ends.', false, 'pre-listen')
+      await flushPromises()
+      expect(audible).toHaveLength(0)
+      expect(contexts[0].gain.setValueAtTime).toHaveBeenCalledWith(0, 0)
+      expect(send.mock.calls.some(c => c[1].request.kind === 'next')).toBe(false)
+      expect(setLinkedReplyListening('pre-listen', false)).toBe(true)
+      await flushPromises()
+      expect(audible).toHaveLength(1)
+    } finally { player.close() }
+  })
+
+  it('queues a completed native response without leaking audio while the microphone is active', async () => {
+    let resolve!: (value: unknown) => void
+    send.mockResolvedValueOnce(ready).mockResolvedValueOnce({ busy: false, total: 1 })
+      .mockImplementationOnce(() => new Promise(r => { resolve = r }))
+    const player = new ReplyPlayback(() => {})
+    try {
+      void player.open('Pending PCM.', false, 'in-flight')
+      await flushPromises()
+      expect(setLinkedReplyListening('in-flight', true)).toBe(true)
+      resolve(threeSeconds)
+      await flushPromises()
+      expect(audible).toHaveLength(0)
+      expect(setLinkedReplyListening('in-flight', false)).toBe(true)
+      expect(audible).toHaveLength(1)
+      expect(send.mock.calls.filter(c => c[1].request.kind === 'next')).toHaveLength(1)
+    } finally { player.close() }
+  })
+
+  it('does not trap the manual pause button or touch an unrelated unbound preview', async () => {
+    const player = new ReplyPlayback(() => {})
+    try {
+      await player.open('Preview without a subtitle.')
+      await flushPromises()
+      expect(setLinkedReplyListening('pre-listen', true)).toBe(false)
+      expect(contexts[0].gain.linearRampToValueAtTime).not.toHaveBeenCalled()
+    } finally { player.close() }
+    const linked = new ReplyPlayback(() => {})
+    try {
+      await linked.open('Linked but already manually paused.', false, 'manual')
+      await flushPromises()
+      await linked.pause()
+      setLinkedReplyListening('manual', true)
+      setLinkedReplyListening('manual', false)
+      expect(contexts[1].state).toBe('suspended')
+      expect(linked.state.mode).toBe('paused')
+      await linked.pause()
+      expect(contexts[1].state).toBe('running')
+    } finally { linked.close() }
+  })
+})

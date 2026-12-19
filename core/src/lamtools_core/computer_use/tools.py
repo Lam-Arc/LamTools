@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from lamtools_core.browser import agent as host_channel
+from lamtools_core.file_library.image_delivery import prepare_image_delivery
 from lamtools_core.tool import ToolArtifact, ToolCall, ToolResult
 
 from . import capture, session, win32
@@ -254,12 +255,12 @@ def _frame_result(call: ToolCall, frame: capture.Frame, label: str, work_root: P
                   *, note: str = "", extra: dict[str, Any] | None = None,
                   active: session.Session | None = None) -> ToolResult:
     rel = _save_frame(frame, work_root, label)
-    preview = capture.preview_data_url(frame.png)
-    model_url = capture.to_data_url(frame.png)
+    image_delivery = prepare_image_delivery(frame.png, "image/png")
     if active is not None:
         active.note_frame(frame)
     meta = {
         "path": rel,
+        "file_hash": image_delivery.file_hash,
         "label": label,
         "image_width": frame.image_width,
         "image_height": frame.image_height,
@@ -275,6 +276,7 @@ def _frame_result(call: ToolCall, frame: capture.Frame, label: str, work_root: P
         f"[screenshot] {label} 截图 {frame.image_width}x{frame.image_height}，"
         f"对应屏幕 {frame.screen_width}x{frame.screen_height}，原点 {frame.origin_x},{frame.origin_y}。"
         "点击坐标按这张图的像素给。"
+        f"截图文件：{(work_root / rel).as_posix()}。"
     )
     content = header + (f"\n{note}" if note else "")
     return _result(
@@ -284,11 +286,11 @@ def _frame_result(call: ToolCall, frame: capture.Frame, label: str, work_root: P
             ToolArtifact(
                 kind="image",
                 uri=rel,
-                metadata={"path": rel, "image_data_url": preview, "mime_type": "image/png"},
+                metadata={**image_delivery.artifact_metadata(rel), "mime_type": "image/png"},
             )
         ],
         metadata=meta,
-        model_image=model_url,
+        model_image=image_delivery.model_data_url,
     )
 
 
@@ -366,7 +368,7 @@ def _ocr_result(call: ToolCall, clipped: capture.Frame, label: str, area: Any,
         content = (
             f"[screen_ocr] {label} 没有识别到文字（不是出错）。"
             "常见原因：这块区域里只有图标/图片、文字太小、或者目标语言的语言包没装。"
-            "可以缩小 area 只框文字所在那块，或者先把窗口放大再截。"
+            "如确需取字，只有范围、字号或语言等条件改变时再试；看布局或图标请用 screenshot。"
         )
     preview = capture.preview_data_url(clipped.png)
     return _result(
@@ -548,7 +550,7 @@ def _type(args: dict[str, Any], active: session.Session) -> str:
         # background=false 重试，避免一次动作被重复执行两遍。
         win32.background_type(hwnd, text)
         active.mark_injected()
-        return f"已后台输入 {len(text)} 个字符，没有移动你的鼠标；截图确认是否生效"
+        return f"已后台输入 {len(text)} 个字符，未移动真实鼠标；已投递，不代表应用已响应"
 
     _ensure_foreground(active)
     if mode == "paste":
@@ -571,7 +573,7 @@ def _key(args: dict[str, Any], active: session.Session) -> str:
     if background and hwnd and _prefer_background(hwnd):
         pressed = win32.background_press_keys(hwnd, [str(k) for k in keys])
         active.mark_injected()
-        return f"已后台按键 {'+'.join(pressed)}，没有移动你的鼠标；截图确认是否生效"
+        return f"已后台按键 {'+'.join(pressed)}，未移动真实鼠标；已投递，不代表应用已响应"
     _ensure_foreground(active)
     pressed = win32.press_keys([str(k) for k in keys])
     active.mark_injected()
@@ -581,7 +583,7 @@ def _key(args: dict[str, Any], active: session.Session) -> str:
 def _scroll(args: dict[str, Any], active: session.Session) -> str:
     delta = _int_arg(args, "delta", 0) or 0
     if delta == 0:
-        raise ValueError("delta 不能为 0，正数向下滚，负数向上滚")
+        raise ValueError("delta 不能为 0，需要带方向的滚动格数")
     axis = str(_arg(args, "axis", "vertical")).lower()
     ref = str(_arg(args, "ref", "")).strip()
     background = bool(_arg(args, "background", True))
@@ -594,7 +596,7 @@ def _scroll(args: dict[str, Any], active: session.Session) -> str:
     if background and hwnd and _prefer_background(hwnd):
         win32.background_scroll(hwnd, x, y, delta, axis=axis)
         active.mark_injected()
-        return f"已在 {x},{y} 后台滚动 {delta} 格，没有移动你的鼠标；截图确认是否生效"
+        return f"已在 {x},{y} 后台滚动 {delta} 格，未移动真实鼠标；已投递，不代表应用已响应"
     _ensure_foreground(active)
     win32.mouse_scroll(x, y, delta, axis=axis)
     active.mark_injected()
@@ -643,7 +645,9 @@ def _focus(args: dict[str, Any], active: session.Session) -> str:
 # ---------------------------------------------------------------------------
 
 
-async def handle(call: ToolCall, *, work_root: str | Path) -> ToolResult:
+async def handle(
+    call: ToolCall, *, work_root: str | Path, presentation: session.ControlPresentation = "capsule",
+) -> ToolResult:
     args = call.arguments if isinstance(call.arguments, dict) else {}
     action = str(args.get("action") or "").strip().lower()
     root = Path(work_root or ".")
@@ -652,7 +656,7 @@ async def handle(call: ToolCall, *, work_root: str | Path) -> ToolResult:
         return _result(
             call,
             status="failed",
-            error="缺少 action。常用流程：start → snapshot → click/type → screenshot → stop。",
+            error="缺少 action。新任务先 start(goal)；已有任务按需要选择观察、输入或 stop。",
         )
 
     active = session.current()
@@ -665,12 +669,13 @@ async def handle(call: ToolCall, *, work_root: str | Path) -> ToolResult:
                 goal,
                 max_steps=_int_arg(args, "max_steps", 40) or 40,
                 timeout_seconds=_int_arg(args, "timeout_seconds", 600) or 600,
+                presentation=presentation,
             )
             return _result(
                 call,
                 content=(
                     f"[computer_use] 任务已开始 {active.task_id}：{active.goal}\n"
-                    f"步数上限 {active.max_steps}。下一步先 snapshot 看界面，再动作。"
+                    f"操作记录上限 {active.max_steps}。已知目标可直接做所需动作；需要画面用 screenshot，需要窗口或元素用 snapshot。"
                 ),
                 metadata=active.status(),
             )
@@ -757,7 +762,7 @@ async def handle(call: ToolCall, *, work_root: str | Path) -> ToolResult:
     except session.GuardError as exc:
         if active is not None:
             active.record(action, str(exc), ok=False, error=str(exc))
-        return _result(call, status="blocked", error=str(exc))
+        return _result(call, status="blocked", error=str(exc), metadata={"guard_reason": exc.reason})
     except OcrUnavailable as exc:
         # user:“语言包缺失时返回明确错误码（不要静默空字符串）”+
         # (缺语言包/桌面端没在跑都算失败，把码和可操作的那句话一起给模型)。

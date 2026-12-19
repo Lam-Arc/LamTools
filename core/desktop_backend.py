@@ -25,6 +25,12 @@ import os
 import sys
 from pathlib import Path
 
+if __name__ == "__main__":
+    # user:“最快，性能最好”+(冻结版语音工作进程只加载本地语音模块，不启动第二个后端)。
+    # user:“本地轻量语音识别功能”+(冻结版先分流听写子进程，绝不从子进程再启动后端服务)。
+    import multiprocessing
+    multiprocessing.freeze_support()
+
 import uvicorn
 
 logging.basicConfig(

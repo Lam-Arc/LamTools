@@ -1032,6 +1032,9 @@
               <Copy v-if="copiedActionId !== msg.id" :size="15" :stroke-width="1.8" aria-hidden="true" />
               <Check v-else :size="15" :stroke-width="1.8" aria-hidden="true" />
             </button>
+            <!-- user:“做流式 TTS”+(从正在显示的答复正文开始，同时不接触思考或工具正文)。 -->
+            <ReplyReader :key="msg.id" :text="answerContent(msg)" :live="isActiveTurnMessage(msg)"
+              :interrupted="readerInterrupted(msg)" />
             <button
               type="button"
               class="assistant-action"
@@ -1070,6 +1073,7 @@
 <script setup lang="ts">
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { referenceSpans } from '@/composer/fileReferences'
+import ReplyReader from './ReplyReader.vue'
 import { inferredKind } from '@/artifacts/model'
 
 import { t, uiLanguage } from '@/i18n/index.ts'
@@ -2251,6 +2255,12 @@ function isActiveTurnMessage(msg: CoreMessage): boolean {
   return props.turnActive === true
     && typeof props.activeTurnId === 'string' && props.activeTurnId !== ''
     && assistantSegmentTurnId(msg.id) === props.activeTurnId
+}
+
+function readerInterrupted(msg: CoreMessage): boolean {
+  const status = String(msg.metadata?.turnStatus || '')
+  const current = assistantSegmentTurnId(msg.id) === props.activeTurnId ? props.turnStatus : ''
+  return [status, current].some(value => ['interrupted', 'interrupting', 'failed', 'cancelled', 'aborted'].includes(value || ''))
 }
 
 const processSummaryClockEnabled = computed(() => (

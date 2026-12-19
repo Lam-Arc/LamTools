@@ -293,10 +293,10 @@ Images read from files or attached by the user appear at full resolution ONLY in
 
 
 def _find_image_data_url(result: ToolResult) -> str | None:
-    """从 tool result 提取 read_file 图片分支产生的 base64 data URL。
+    """从工具结果提取 read_file 或截图等图片素材的 data URL。
 
     优先取 ``model_image_data_url``（原图，只在内存里，不落盘），这样紧随读图
-    的那次请求仍看到全保真原图；artifacts 里的预览只是 UI 渲染用，降采样后不
+    的那次请求仍看到工具保存的原始图；artifacts 里的预览只用于 UI，降采样后不
     再适合给模型判断画质细节。
     """
     model_url = getattr(result, "model_image_data_url", "")
@@ -1186,6 +1186,50 @@ class CoreBaseAgentKit:
                 "turn_id": str((state.metadata or {}).get("turn_id") or "").strip(),
             },
         )
+
+    def verified_receipt_final_reply(
+        self, completed_steps: list[KernelStep], request: LLMRequest,
+    ) -> str | None:
+        """Only current-run, acknowledged single-window draws may end tool access."""
+        if not completed_steps:
+            return None
+        previous = completed_steps[-1]
+        if (previous.turn is None or len(previous.turn.tool_calls) != 1
+                or len(previous.tool_steps) != 1
+                or previous.metadata.get("guidance_force_continue")
+                or previous.metadata.get("guidance_interrupted_tool_batch")):
+            return None
+        executed = previous.tool_steps[0]
+        call, result = executed.call, executed.result
+        if call.name != "desktop_canvas" or call.id != previous.turn.tool_calls[0].id:
+            return None
+        view_id = call.arguments.get("view_id")
+        finish = call.arguments.get("finish")
+        if not view_id or finish is False or result is None or result.status != "ok" or result.call_id != call.id:
+            return None
+        proof = result.metadata or {}
+        # user:“直接合成就行，不需要等待标注显示动画结束”+(只凭本次合成图收尾，不宣称屏幕已经显示)
+        if (proof.get("composition_source") != "original_view+svg_layer" or proof.get("composited_result") is not True
+                or proof.get("source_view_id") != view_id or not result.model_image_data_url):
+            return None
+        if finish is not True:
+            # Implicit final receipt applies only to view -> draw, not to a
+            # compound turn (including combined tool-call batches).
+            if len(completed_steps) != 2:
+                return None
+            first = completed_steps[0]
+            if not first.turn or len(first.turn.tool_calls) != 1 or len(first.tool_steps) != 1:
+                return None
+            observation = first.tool_steps[0]
+            observed = observation.result
+            if (observation.call.name != "desktop_view" or observed is None or observed.status != "ok"
+                    or (observed.metadata or {}).get("view_id") != view_id):
+                return None
+        # Compaction may transform the prefix. Only project the tool-less
+        # request if this live call's own receipt is still in the request.
+        if not any(message.role == "tool" and message.tool_call_id == call.id for message in request.messages):
+            return None
+        return "标注已提交，合成结果图已回传。"
 
     async def build_model_request(self, state: RuntimeState, context: PromptContext) -> LLMRequest:
         # user:“继续”+(纯聊天请求也验证目录，缺失时先恢复原项目；配置与模型仍绑定原项目)。

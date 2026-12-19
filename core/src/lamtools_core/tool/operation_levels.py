@@ -33,6 +33,8 @@ OPERATION_LEVELS = {
     # user:“无需做安全边界”+(桌面动作全部按 1 级放行，不再每步弹审批；
     # 任务本身仍可 pause/stop)。
     "computer_use": 1,
+    "desktop_view": 1,
+    "desktop_subtitle": 1, "desktop_danmaku": 1, "desktop_canvas": 1,
     "computer_use.start": 1, "computer_use.screenshot": 1, "computer_use.snapshot": 1,
     # user:“把「截图/选中区域 → 提取文字」做通”+(只读屏幕，不改任何状态，和截图同级)。
     "computer_use.ocr": 1,

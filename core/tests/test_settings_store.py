@@ -113,3 +113,27 @@ def test_empty_namespace_group_is_rejected(isolated_config_root: Path, namespace
     with pytest.raises(ValueError, match="must not be empty"):
         set_setting(namespace, True)
     assert not (isolated_config_root / "settings.jsonc").exists()
+
+
+@pytest.mark.asyncio
+async def test_realtime_settings_rpc_round_trip_and_validation(isolated_config_root: Path) -> None:
+    from lamtools_core.config.operations import build_config_operation_catalog
+    from lamtools_core.config.realtime_preferences import REALTIME_NAMESPACE, realtime_constraints
+
+    catalog = build_config_operation_catalog()
+    set_setting(REALTIME_NAMESPACE, {"future_option": True})
+    content = "Keep replies concise.\nUse short examples."
+    payload = {"namespace": REALTIME_NAMESPACE, "value": {"constraints": content}}
+    saved = await catalog.execute("settings.update", payload)
+    assert saved.status == "ok"
+    assert saved.payload["value"] == {"future_option": True, "constraints": content}
+    loaded = await catalog.execute("settings.get", {"namespace": REALTIME_NAMESPACE})
+    assert loaded.payload == saved.payload
+    assert realtime_constraints() == content
+
+    for invalid in ({"constraints": "x" * 2001}, {"constraints": "a\x00b"}, {"constraints": "", "unknown": True}):
+        rejected = await catalog.execute("settings.update", {"namespace": REALTIME_NAMESPACE, "value": invalid})
+        assert rejected.status == "error"
+    assert realtime_constraints() == content
+    assert (await catalog.execute("settings.update", {"namespace": REALTIME_NAMESPACE, "value": {"constraints": ""}})).status == "ok"
+    assert realtime_constraints() == ""

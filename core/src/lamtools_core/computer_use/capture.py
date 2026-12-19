@@ -114,7 +114,7 @@ def crop_frame(frame: Frame, area: Sequence[float] | None, *, max_bytes: int = M
     if right <= left or bottom <= top:
         raise ValueError(
             f"area {x},{y} {width}x{height} 落在截图 {image.width}x{image.height} 之外，"
-            "没有可识别的像素；area 用最近一次截图里的像素坐标"
+            "没有可识别的像素；area 用本次 OCR 抓取图内的像素坐标"
         )
     cropped = image.crop((left, top, right, bottom))
     png, image_w, image_h = encode_png(cropped, max_width=cropped.width, max_bytes=max_bytes)

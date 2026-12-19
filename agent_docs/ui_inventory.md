@@ -2,21 +2,21 @@
 
 由 `node scripts/ui-inventory.mjs` 从源码生成。范围包括 Sunday 桌面入口、界面及随附插件界面；不扫描移动端、官网、独立插件和归档。文件存在或匹配某种写法不等于该界面一定可达、组件可复用或存在缺陷。需要结合调用关系、实际状态和主题逐项核对。
 
-共 676 个文件。标记是粗略线索，不是问题数量：
+共 683 个文件。标记是粗略线索，不是问题数量：
 
-- button: 198
+- button: 201
 - checkbox: 38
 - switch: 15
 - range: 13
-- select: 35
+- select: 37
 - dialog: 26
-- event: 267
-- grid: 170
-- flex: 182
-- animation: 111
-- reduced-motion: 130
-- theme: 188
-- tokens: 190
+- event: 271
+- grid: 173
+- flex: 185
+- animation: 112
+- reduced-motion: 132
+- theme: 191
+- tokens: 191
 
 ## 原生控件候选
 
@@ -24,7 +24,10 @@
 
 - [core/ui/src/components/LocalFilesView.vue](../core/ui/src/components/LocalFilesView.vue)：select: 1
 - [core/ui/src/components/PetActionPanel.vue](../core/ui/src/components/PetActionPanel.vue)：select: 2
+- [core/ui/src/components/ReplyReader.vue](../core/ui/src/components/ReplyReader.vue)：select: 5
 - [core/ui/src/pet/ui/PetNavLab.vue](../core/ui/src/pet/ui/PetNavLab.vue)：checkbox: 4
+
+- [core/ui/src/components/settings/SpeechSynthesisSettings.vue](../core/ui/src/components/settings/SpeechSynthesisSettings.vue)：select: 3
 
 ## 文件与线索
 
@@ -163,6 +166,7 @@
 | [core/ui/src/components/ChatThread.vue](../core/ui/src/components/ChatThread.vue) | — |
 | [core/ui/src/components/CommandPalette.vue](../core/ui/src/components/CommandPalette.vue) | button、event、grid、flex、theme、tokens |
 | [core/ui/src/components/ComposerBar.vue](../core/ui/src/components/ComposerBar.vue) | event、reduced-motion、tokens |
+| [core/ui/src/components/ComposerDictation.vue](../core/ui/src/components/ComposerDictation.vue) | button、event、grid、flex、animation、reduced-motion、theme、tokens |
 | [core/ui/src/components/context-menu/context-menu.ts](../core/ui/src/components/context-menu/context-menu.ts) | event |
 | [core/ui/src/components/context-menu/ContextMenuHost.vue](../core/ui/src/components/context-menu/ContextMenuHost.vue) | animation |
 | [core/ui/src/components/context-menu/ContextMenuItem.vue](../core/ui/src/components/context-menu/ContextMenuItem.vue) | button、event |
@@ -282,6 +286,7 @@
 | [core/ui/src/components/ReferenceItems.vue](../core/ui/src/components/ReferenceItems.vue) | button、event、grid、flex、theme、tokens |
 | [core/ui/src/components/RemoteConnectionPanel.vue](../core/ui/src/components/RemoteConnectionPanel.vue) | button、checkbox、event、grid、flex、theme、tokens |
 | [core/ui/src/components/remoteConnectionServices.ts](../core/ui/src/components/remoteConnectionServices.ts) | — |
+| [core/ui/src/components/ReplyReader.vue](../core/ui/src/components/ReplyReader.vue) | button、select、event、flex、animation、reduced-motion、theme |
 | [core/ui/src/components/RightSidebarChecklist.vue](../core/ui/src/components/RightSidebarChecklist.vue) | grid、flex、theme、tokens |
 | [core/ui/src/components/RightSidebarHost.vue](../core/ui/src/components/RightSidebarHost.vue) | button、event、flex、animation、reduced-motion、theme、tokens |
 | [core/ui/src/components/RightSidebarLayoutEditor.vue](../core/ui/src/components/RightSidebarLayoutEditor.vue) | button、checkbox、event、grid、flex、theme、tokens |
@@ -361,6 +366,8 @@
 | [core/ui/src/composables/useWindowDrag.ts](../core/ui/src/composables/useWindowDrag.ts) | button |
 | [core/ui/src/composer/commandIcons.ts](../core/ui/src/composer/commandIcons.ts) | — |
 | [core/ui/src/composer/composerColumn.ts](../core/ui/src/composer/composerColumn.ts) | — |
+| [core/ui/src/composer/dictationAudio.ts](../core/ui/src/composer/dictationAudio.ts) | event |
+| [core/ui/src/composer/dictationProcessor.js](../core/ui/src/composer/dictationProcessor.js) | — |
 | [core/ui/src/composer/drafts.ts](../core/ui/src/composer/drafts.ts) | — |
 | [core/ui/src/composer/editorHeight.ts](../core/ui/src/composer/editorHeight.ts) | — |
 | [core/ui/src/composer/execution.ts](../core/ui/src/composer/execution.ts) | — |
@@ -571,6 +578,8 @@
 | [core/ui/src/sessions/completion.ts](../core/ui/src/sessions/completion.ts) | — |
 | [core/ui/src/sessions/mode-state.ts](../core/ui/src/sessions/mode-state.ts) | — |
 | [core/ui/src/sessions/visibility.ts](../core/ui/src/sessions/visibility.ts) | — |
+| [core/ui/src/speech/replyPlayback.ts](../core/ui/src/speech/replyPlayback.ts) | — |
+| [core/ui/src/speech/spokenAnswer.ts](../core/ui/src/speech/spokenAnswer.ts) | — |
 | [core/ui/src/split/browserAddress.ts](../core/ui/src/split/browserAddress.ts) | — |
 | [core/ui/src/split/browserErrorText.ts](../core/ui/src/split/browserErrorText.ts) | — |
 | [core/ui/src/split/browserHome.ts](../core/ui/src/split/browserHome.ts) | — |
@@ -708,3 +717,7 @@
 | [core/ui/src/workspace/useWorkspace.ts](../core/ui/src/workspace/useWorkspace.ts) | event |
 | [core/ui/src/workspace/visibility.ts](../core/ui/src/workspace/visibility.ts) | — |
 | [core/ui/thinking-lab.html](../core/ui/thinking-lab.html) | grid、flex、theme |
+| [core/ui/src/components/settings/SpeechRecognitionSettings.vue](../core/ui/src/components/settings/SpeechRecognitionSettings.vue) | button、event、grid、flex、reduced-motion、theme |
+| [core/ui/src/components/settings/SpeechSynthesisSettings.vue](../core/ui/src/components/settings/SpeechSynthesisSettings.vue) | button、select、event、grid、flex、theme |
+| [core/ui/src/composer/dictationPreferences.ts](../core/ui/src/composer/dictationPreferences.ts) | — |
+| [core/ui/src/composer/dictationSettingsLabels.ts](../core/ui/src/composer/dictationSettingsLabels.ts) | — |

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Windows Sunday installer lifecycle acceptance.
 .DESCRIPTION
@@ -39,6 +39,17 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $script:installer = (Resolve-Path -LiteralPath $Installer).Path
+function Get-SetupVersion([string]$SetupPath) {
+    $name = [IO.Path]::GetFileName($SetupPath)
+    if ($name -notmatch '^Sunday_(\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.-]+)?)_x64-setup\.exe$') {
+        throw "Expected a named Windows setup for versioned upgrade acceptance: $name"
+    }
+    return $Matches[1]
+}
+if ($PriorInstaller) {
+    $priorVersion = Get-SetupVersion $PriorInstaller
+    $updateVersion = Get-SetupVersion $script:installer
+}
 if (-not $WorkRoot) {
     $WorkRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("sunday-lifecycle-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 }
@@ -192,10 +203,10 @@ try {
             $code = Invoke-Installer 'install-public-previous'
             Assert-True ($code -eq 0) 'previous public installer succeeded'
             $priorExe = Join-Path $script:installDir 'Sunday.exe'
-            Assert-True ((Get-Item -LiteralPath $priorExe).VersionInfo.ProductVersion.StartsWith('0.3.54')) 'previous public shell version'
+            Assert-True ((Get-Item -LiteralPath $priorExe).VersionInfo.ProductVersion.StartsWith($priorVersion)) 'previous public shell version'
             $oldData = Join-Path $script:installDir '.lam'
             New-Item -ItemType Directory -Path $oldData -Force | Out-Null
-            Set-Content -LiteralPath (Join-Path $oldData 'from-054.txt') -Value 'preserve previous version marker'
+            Set-Content -LiteralPath (Join-Path $oldData 'from-prior-release.txt') -Value 'preserve previous version marker'
             $oldApp = Start-Application
             Assert-True ($null -ne (Wait-BackendHealth)) 'previous public install starts'
         } finally {
@@ -204,18 +215,23 @@ try {
     }
     $code = Invoke-Installer 'fresh-install'
     if ($PriorInstaller) {
-        Assert-True (Test-Path -LiteralPath (Join-Path $script:installDir '.lam/from-054.txt')) 'v0.3.54 to v0.3.55 preserved data'
+        Assert-True (Test-Path -LiteralPath (Join-Path $script:installDir '.lam/from-prior-release.txt')) 'upgrade preserved previous release data'
         Assert-True (@(Get-InstallProcesses).Count -eq 0) 'upgrade stopped previous public version'
         $updatedExe = Join-Path $script:installDir 'Sunday.exe'
-        Assert-True ((Get-Item -LiteralPath $updatedExe).VersionInfo.ProductVersion.StartsWith('0.3.55')) 'new shell version after upgrade'
+        Assert-True ((Get-Item -LiteralPath $updatedExe).VersionInfo.ProductVersion.StartsWith($updateVersion)) 'new shell version after upgrade'
     }
     Assert-True ($code -eq 0) "fresh install succeeded"
     Assert-True (Test-Path -LiteralPath (Join-Path $script:installDir 'Sunday.exe')) "Sunday.exe installed"
     Assert-True (Test-Path -LiteralPath (Join-Path $script:installDir 'sunday-backend\sunday-core.exe')) "bundled backend installed"
     # On the 0.3.54 tag, verify the actual installed offline payload,
     # in addition to the normal unmodified lifecycle assertions.
-    if ($env:GITHUB_REF -in @('refs/tags/v0.3.54', 'refs/tags/v0.3.55')) {
-        $pins = if ($env:GITHUB_REF -eq 'refs/tags/v0.3.55') { 'desktop-payload-055.json' } else { 'desktop-payload-054.json' }; $expected = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $pins) | ConvertFrom-Json
+    $officialPayloads = @{
+        'refs/tags/v0.3.54' = 'desktop-payload-054.json'
+        'refs/tags/v0.3.55' = 'desktop-payload-055.json'
+        'refs/tags/v0.3.56' = 'desktop-payload-056.json'
+    }
+    if ($env:GITHUB_REF -and $officialPayloads.ContainsKey($env:GITHUB_REF)) {
+        $expected = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $officialPayloads[$env:GITHUB_REF]) | ConvertFrom-Json
         foreach ($file in $expected.PSObject.Properties) {
             $path = Join-Path $script:installDir $file.Name
             Assert-True (Test-Path -LiteralPath $path -PathType Leaf) "Installed $($file.Name)"

@@ -42,7 +42,7 @@
     :show-sidebar-header-action="false"
     :show-sidebar-search-action="false"
     :show-sidebar-plugins-action="false"
-    :show-sidebar-settings-action="false"
+    :show-sidebar-settings-action="appRuntime.platform === 'desktop'"
     :collapse-left-sidebar="appRuntime.platform === 'mobile' || Boolean(fullAreaView && !sidebarNavView)"
     :hide-main-header="Boolean(sidebarNavView)"
     :show-drawer-toggle="!fullAreaView && !splitEnabled && appRuntime.platform !== 'mobile'"
@@ -73,6 +73,10 @@
     @composer-terminate="requestComposerTerminate"
     @composer-drop="handleComposerDrop"
   >
+    <template v-if="appRuntime.platform === 'desktop'" #workspace-overlays>
+      <RealtimeModeEntry :model-catalog="realtimeCatalog" :model-catalog-loading="modelsPending" :footer-target="realtimeFooterTarget"
+        :footer-visible="Boolean(shellRef?.leftDrawerShown)" :request-rpc="appRuntime.requestRpc" />
+    </template>
     <template v-if="appRuntime.platform !== 'mobile'" #window-controls="{ singleColumn }">
       <WindowControls :show-in-preview="props.showPreviewTitleBar">
         <!-- (不在窄窗另设远程桌面文字键，复用设备连接入口)。 -->
@@ -107,6 +111,9 @@
         @open="openRemoteDesktopFromRail"
         @update="onRailUpdate"
       />
+    </template>
+    <template v-if="appRuntime.platform === 'desktop'" #sidebar-footer>
+      <div ref="realtimeFooterTarget" class="core-realtime-footer-target" data-realtime-footer-target></div>
     </template>
     <template v-if="appRuntime.platform !== 'mobile' && !sidebarNavView && !fullAreaView" #root-entry>
       <CoreContentRoot :controller="workspace" :browser-entries="browserWorkspaceMenu" :select-layout="selectDesktopLayout" variant="axis" />
@@ -168,7 +175,7 @@
     <template #sidebar-body>
       <FullAreaSidebarNav
         v-if="sidebarNavView === 'settings'"
-        :sections="CORE_SETTINGS_SECTIONS"
+        :sections="coreSettingsSectionsForPlatform(commandShellPlatform)"
         :active-id="settingsSection"
         :aria-label="t('设置分区')"
         @select="settingsRef?.requestSection($event)"
@@ -625,6 +632,10 @@
       />
     </template>
 
+    <template #composer-status>
+      <div v-if="dictationAvailable" ref="dictationPanel" />
+    </template>
+
     <template #composer-textarea>
       <CorePendingDecisionPanel
         v-if="composerTakenOver"
@@ -683,6 +694,15 @@
             :disabled="!appRuntime.capabilities.files"
             @pointerdown.capture="rememberAttachmentSelection"
             @select="chooseAttachments"
+          />
+        </template>
+        <template #trailing>
+          <ComposerDictation
+            v-if="dictationAvailable"
+            :panel="dictationPanel"
+            :session="activeSessionId"
+            @active="dictating = $event"
+            @commit="insertDictation"
           />
         </template>
         <template #runtime-indicator>
@@ -940,6 +960,7 @@ import { firstRunVisibleAfterStartup, isFirstRunClosed, readFirstRunMemory, writ
 import { loadAgentPreferences, saveAgentPreferences, type FirstRunAgentPreferences } from '@/firstRun/agentPreferences.ts'
 import CoreUpdateCard from '@/components/CoreUpdateCard.vue'
 import CoreExecutionControls from '@/components/CoreExecutionControls.vue'
+import ComposerDictation from '@/components/ComposerDictation.vue'
 import CoreRunModeCapsule from '@/components/CoreRunModeCapsule.vue'
 import CoreQueuedInputTray from '@/components/CoreQueuedInputTray.vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
@@ -966,7 +987,7 @@ import { EASYNET_PAGE, isEasyNetPage } from '@/split/easyNetPage'
 import PluginIcon from '@/icons/PluginIcon.vue'
 import OnboardingWizard from '@/components/OnboardingWizard.vue'
 import FullAreaSidebarNav from '@/components/FullAreaSidebarNav.vue'
-import { CORE_SETTINGS_SECTIONS, PLUGIN_SHELL_SECTIONS, PROJECT_SETTINGS_SECTIONS } from '@/components/settingsSections.ts'
+import { coreSettingsSectionsForPlatform, PLUGIN_SHELL_SECTIONS, PROJECT_SETTINGS_SECTIONS } from '@/components/settingsSections.ts'
 import { installOverlayAction } from '@/core-app/overlayAction.ts'
 import SearchShell, { type SearchCommand, type StudySearchHit } from '@/components/SearchShell.vue'
 import { type PlanAction, type PlanLaunchSource } from '@/components/PlanLibraryView.vue'
@@ -1002,6 +1023,7 @@ import { selectCoreSubAgentRun, type CoreSubAgentRef } from '@/agents/subAgentPr
 import { pickSubAgentPane, subAgentTabMatches } from '@/agents/subAgentTabs'
 import { subAgentRunIdentity } from '@/agents/subAgentDisplay.ts'
 import WindowControls from '@/components/TitleBar.vue'
+import RealtimeModeEntry from '@/components/RealtimeModeEntry.vue'
 import PluginModeHost from '@/components/PluginModeHost.vue'
 import PluginSystemContributions from '@/components/PluginSystemContributions.vue'
 import { refreshPluginUIModes } from '@/plugins/api.ts'
@@ -1179,6 +1201,8 @@ const lastWorkbenchEvent = workbench.lastEvent
 const composerText = workbench.composerText
 const composerCursor = workbench.composerCursor
 const composerTextareaEl = ref<ComposerEditorHandle | null>(null)
+const dictationPanel = ref<HTMLElement | null>(null)
+const dictating = ref(false)
 // user:“自己思考什么时候输入栏变胶囊，输入后要不要换回去”+(只在还没开始写的时候收成
 // 单行胶囊：点进去或开始输入立刻换回完整形态，清空并失焦后再收回。)
 const composerFocused = ref(false)
@@ -2011,7 +2035,13 @@ const composerInputDisabled = computed(() => {
   return false
 })
 
+// user:“本地轻量语音识别功能”+(桌面 Windows 听写只写草稿，不在后台、切换会话或接管输入栏后继续采集)。
+const dictationAvailable = computed(() => appRuntime.platform === 'desktop' && appRuntime.capabilities.desktopWindow
+  && /Windows/i.test(navigator.userAgent) && !shouldHideComposer.value && !activePluginMode.value
+  && !composerTakenOver.value && !composerInputDisabled.value)
+
 const composerSendDisabled = computed(() => {
+  if (dictating.value) return true
   if (activePluginMode.value) {
     const attachmentOnly = readPluginSurface(activePluginSurface.value?.allowAttachmentOnlySubmit, false)
     return composerInputDisabled.value || (!composerText.value.trim() && !(attachmentOnly && pendingAttachments.value.length))
@@ -2448,6 +2478,10 @@ const {
   permissionPreset,
   selectMode,
 } = executionControls
+const realtimeFooterTarget = ref<HTMLElement | null>(null)
+function realtimeCatalog(view: 'group' | 'provider') {
+  return coreModelSelectOptions({models: availableModels.value, providers: availableProviders.value, groups: modelGroups.value, view})
+}
 
 const modeOptions = computed(() =>
   activePluginMode.value ? [] : [
@@ -4298,6 +4332,7 @@ async function handlePendingDecisionSelect(payload: {
 
 async function submitComposer() {
   composerErrorText.value = ''
+  if (dictating.value && composerActionMode.value === 'send') return
   // 停止模式：composer 必为空，须在空文本守卫之前处理，否则 stop 请求永远发不出去
   if (composerActionMode.value === 'stop' || composerActionMode.value === 'resume') {
     try {
@@ -4614,6 +4649,7 @@ async function openPendingAttachment(id: string) {
 }
 
 async function handleComposerKeydown(event: KeyboardEvent) {
+  if (dictating.value && event.key === 'Enter' && !event.isComposing) { event.preventDefault(); return }
   if (hasBlockingFailure.value || /pending:\/\//.test(composerText.value)) {
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); composerErrorText.value = '附件尚未准备好，请重试或移除失败的引用'; return }
   }
@@ -4650,6 +4686,17 @@ function restoreComposerSelection(selection: ComposerSelection): ComposerEditorH
   textarea.focus({ preventScroll: true })
   textarea.setSelectionRange(selection.start, selection.end, selection.direction)
   return textarea
+}
+
+function insertDictation(text: string) {
+  const textarea = composerTextareaEl.value
+  if (!textarea || !dictationAvailable.value || !text.trim()) return
+  replaceComposerSelection({
+    value: textarea.value,
+    start: textarea.selectionStart,
+    end: textarea.selectionEnd,
+    direction: textarea.selectionDirection,
+  }, text)
 }
 
 function replaceComposerSelection(selection: ComposerSelection, replacement: string): void {

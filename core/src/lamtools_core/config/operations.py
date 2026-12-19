@@ -43,6 +43,7 @@ from .provider_store import (
     validate_api_key_text,
 )
 from .settings_store import get_setting, set_setting
+from .realtime_preferences import REALTIME_NAMESPACE, validated_constraints
 
 KEEP_AWAKE_NAMESPACE = "core.keepAwake"
 MEMORY_RESUME_NAMESPACE = "core.memoryResume"
@@ -813,6 +814,13 @@ def build_config_operation_catalog(
             )
             if merged is None:
                 return _error(request, "invalid core.contextCompaction value")
+            set_setting(namespace, merged)
+        elif namespace == REALTIME_NAMESPACE:
+            rules = validated_constraints(value.get("constraints")) if value.keys() == {"constraints"} else None
+            if rules is None:
+                return _error(request, "实时模式全局约束必须是不超过 2000 字的纯文本。")
+            current = get_setting(namespace)
+            merged = {**(current if isinstance(current, dict) else {}), "constraints": rules}
             set_setting(namespace, merged)
         elif namespace == NETWORK_NAMESPACE:
             # Routing settings decide where model / MCP / command egress goes,

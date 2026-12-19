@@ -93,6 +93,17 @@
         />
       </section>
 
+      <!-- user:“把 TTS 和 stt 的 UI 做好，放进设置页”+(独立于最近一条回复即可找到语音输入、试听与训练)。 -->
+      <section v-if="activeSection === 'speech' && commandShellPlatform === 'windows'" class="settings-panel" data-ui-id="settings.speech">
+        <header class="settings-title" data-section-heading>
+          <h1>{{ t('语音') }}</h1>
+        </header>
+        <div class="speech-settings-stack">
+          <SpeechRecognitionSettings />
+          <SpeechSynthesisSettings />
+        </div>
+      </section>
+
       <section v-if="activeSection === 'pet'" class="settings-panel">
         <CorePetEditor />
       </section>
@@ -645,10 +656,12 @@ import { hasSplitNative } from '@/split/native'
 // user:“放进设置-模型与供应商里面作为一个子功能”+(直接复用调用台组件，不另写一份)。
 import DirectCallView from '@/components/DirectCallView.vue'
 import SundaySegmented from '@/components/SundaySegmented.vue'
-import { CORE_SETTINGS_SECTIONS, settingsSectionIcon, type SettingsSection } from '@/components/settingsSections.ts'
+import { coreSettingsSectionsForPlatform, settingsSectionIcon, type SettingsSection } from '@/components/settingsSections.ts'
 import ThemeEditor from '@/components/ThemeEditor.vue'
 import CoreBubbleAppearance from '@/components/CoreBubbleAppearance.vue'
 import MessageStreamSettings from '@/components/settings/MessageStreamSettings.vue'
+import SpeechRecognitionSettings from '@/components/settings/SpeechRecognitionSettings.vue'
+import SpeechSynthesisSettings from '@/components/settings/SpeechSynthesisSettings.vue'
 import {
   DEFAULT_MESSAGE_STREAM,
   type MessageStreamSettings as MessageStreamSettingsValue,
@@ -778,14 +791,7 @@ const emit = defineEmits<{
   'create-model-with-provider': [payload: Record<string, unknown>]
 }>()
 
-// user:“手机设置点桌宠报 Command pet_config_read not found”+(桌宠只有桌面宿主有那些命令：
-// 手机上不列这一节，免得点进去只剩报错；桌面保持原样)。
-const mobileHiddenSettings = new Set(['pet'])
-const visibleSections = computed<SettingsSection[]>(() => (
-  props.commandShellPlatform === 'mobile'
-    ? CORE_SETTINGS_SECTIONS.filter(section => !mobileHiddenSettings.has(section.id))
-    : CORE_SETTINGS_SECTIONS
-))
+const visibleSections = computed(() => coreSettingsSectionsForPlatform(props.commandShellPlatform))
 // user:“插件与远程收进设置”+(宿主给了入口才多出这一节，桌面保持原样)。
 const sections = computed<SettingsSection[]>(() => (
   props.onOpenPlugins
@@ -1320,6 +1326,9 @@ onUnmounted(() => {
      层叠与作用域保持不变) -->
 <style scoped src="../styles/core-settings-base.css"></style>
 <style scoped src="../styles/core-settings-models.css"></style>
+<style scoped>
+.speech-settings-stack { display:grid; min-width:0; gap:16px }
+</style>
 <style scoped src="../styles/core-settings-model-editor.css"></style>
 <style scoped src="../styles/core-settings-workspace.css"></style>
 <style scoped src="../styles/core-settings-surface.css"></style>

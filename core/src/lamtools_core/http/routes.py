@@ -237,6 +237,9 @@ def create_core_router(
         # user:“结束并非结束回合，而是返回一个用户结束了你的computer use”+
         # (结束或失败的任务不再算 active：覆盖层和胶囊要立刻收掉。)
         snapshot = active.status() if active else None
+        if snapshot is not None and active is not None:
+            # Only the UI needs this trusted presentation hint; model tool results stay unchanged.
+            snapshot["presentation"] = active.presentation
         return {"active": snapshot is not None and snapshot["state"] in computer_session.ACTIVE_STATES,
                 "session": snapshot}
 
@@ -272,6 +275,138 @@ def create_core_router(
     # user:“AI 直接在屏幕上标记、绘制、互动：箭头、框选、高亮、涂鸦、文字…
     # 用户能直接点击、圈选、批注，与 Agent 实时互动”+(覆盖层页面读标注状态，
     # 用户圈选提交走 control；能投递到会话就直接起一轮，投不进去就留在队列里)。
+    @router.get("/overlay/presets")
+    async def desktop_text_state(request: Request, response: Response) -> dict[str, Any]:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop text is local only")
+        response.headers["Cache-Control"] = "no-store"
+        result = TEXT_PRESETS.snapshot()
+        realtime = getattr(request.app.state, "local_realtime", None)
+        session = getattr(realtime, "session", None)
+        if session is not None and not session.error and "firstFrameReceivedAt" in session.telemetry:
+            # The badge follows an actual shared frame, not an optimistic UI
+            # toggle/startup, and tells the native overlay which screen to use.
+            monitor = dict(zip(("x", "y", "width", "height"), session.monitor)) if session.monitor else None
+            result["realtime_sharing"] = {"monitor": monitor}
+        return result
+
+    # user:“TTS x Interact 对于字幕，TTS，TTS 完成后，字幕再关闭 time=max（音频，长度补偿时间）”
+    # +(跨 WebView 的播放回执写入原字幕状态；不让模型猜时长或操作透明窗口)
+    @router.post("/overlay/presets/subtitle-playback")
+    async def desktop_subtitle_playback(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop text is local only")
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+            raise HTTPException(status_code=415, detail="JSON playback event required")
+        try:
+            if payload.get("action") == "show" and payload.keys() == {"action", "playbackId", "text"}:
+                if not isinstance(payload["playbackId"], str):
+                    raise ValueError("需要本机播放的关联编号。")
+                return {"accepted": True, **TEXT_PRESETS.subtitle(payload["text"], playback_id=payload["playbackId"])}
+            if payload.get("action") == "ended" and payload.keys() == {"action", "playbackId", "reason", "at"}:
+                return {"accepted": TEXT_PRESETS.subtitle_playback_ended(
+                    payload["playbackId"], payload["reason"], payload["at"]
+                )}
+            raise ValueError("无法识别字幕播放事件。")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    async def overlay_event_payload(request: Request) -> dict:
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop text is local only")
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+            raise HTTPException(status_code=415, detail="JSON desktop audio event required")
+        body = await request.body()
+        if len(body) > 8_192:
+            raise HTTPException(status_code=413, detail="Desktop audio event too large")
+        try:
+            payload = await request.json()
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid desktop audio event") from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="Desktop audio event must be an object")
+        return payload
+
+    @router.post("/overlay/presets/subtitle-listening")
+    async def desktop_subtitle_listening(request: Request) -> dict[str, Any]:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        payload = await overlay_event_payload(request)
+        try:
+            source = payload.pop("source", None)
+            if source is not None and (source != "realtime" or payload.get("kind") != "start"):
+                raise ValueError("Invalid desktop listening source")
+            realtime = getattr(request.app.state, "local_realtime", None)
+            session = getattr(realtime, "session", None)
+            allow_unbound = source == "realtime" and session is not None and not session.error
+            return TEXT_PRESETS.subtitle_listening(payload, allow_unbound=allow_unbound)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/overlay/presets/realtime-intro")
+    async def desktop_realtime_intro(request: Request) -> dict[str, Any]:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        payload = await overlay_event_payload(request)
+        kind = payload.get("kind")
+        expected = {"kind", "session"} if kind == "cancel" else {"kind", "session", "locale"}
+        if payload.keys() != expected:
+            raise HTTPException(status_code=400, detail="Invalid realtime entrance event")
+        realtime = getattr(request.app.state, "local_realtime", None)
+        active = getattr(realtime, "session", None)
+        # The desktop reports ready only after STT and microphone startup. An absent
+        # warmReady means no Agent warmup was requested, not an unfinished warmup.
+        if kind == "ready" and (active is None or active.id != payload["session"]
+                                or active.error or active.telemetry.get("warmReady") is False):
+            return {"accepted": False}
+        try:
+            return {"accepted": TEXT_PRESETS.realtime_intro(kind, payload["session"], payload.get("locale"))}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/overlay/presets/subtitle-voice")
+    async def desktop_subtitle_voice(request: Request) -> dict[str, Any]:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        payload = await overlay_event_payload(request)
+        if payload.keys() != {"client", "enabled"}:
+            raise HTTPException(status_code=400, detail="Invalid desktop subtitle voice event")
+        try:
+            realtime = getattr(request.app.state, "local_realtime", None)
+            return TEXT_PRESETS.subtitle_voice(payload["client"], payload["enabled"],
+                                               hold_new=bool(realtime and realtime.hold_new_subtitle_voice()))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # user:“直接合成就行，不需要等待标注显示动画结束”+(只接收桌面端当前画布的透明 PNG，不接收路径或脚本)
+    @router.post("/overlay/presets/layer/{canvas_id}")
+    async def desktop_canvas_layer(canvas_id: str, request: Request) -> dict[str, bool]:
+        from lamtools_core.overlay.text_presets import MAX_LAYER_BYTES, TEXT_PRESETS
+
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop text is local only")
+        if not re.fullmatch(r"[0-9a-f]{32}", canvas_id) or request.headers.get("content-type") != "image/png":
+            raise HTTPException(status_code=400, detail="Invalid canvas layer")
+        raw = bytearray()
+        async for part in request.stream():
+            if len(raw) + len(part) > MAX_LAYER_BYTES:
+                raise HTTPException(status_code=413, detail="Canvas layer too large")
+            raw.extend(part)
+        return {"accepted": TEXT_PRESETS.note_layer(canvas_id, bytes(raw))}
+
+    @router.get("/overlay/interactive")
+    async def desktop_interactive_state(request: Request, response: Response) -> dict[str, Any]:
+        from lamtools_core.overlay.interactive import snapshot
+
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop play is local only")
+        response.headers["Cache-Control"] = "no-store"
+        return {"interactive": snapshot()}
+
     @router.get("/overlay/state")
     async def overlay_state() -> dict[str, Any]:
         from lamtools_core.overlay import store as overlay_store

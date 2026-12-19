@@ -12,13 +12,66 @@ import tempfile
 import httpx
 
 from . import tide_compact as t
-from .binding import LiveEndpoint,publish
+from .binding import LiveEndpoint,LocalModelUnavailableError,local_key,publish
 from .job import ModelJob
 from .device import memory_snapshot
 from lamtools_core.config.root import atomic_write_text
 
 
+def reports_vision(item) -> bool:
+    if not isinstance(item,dict) or item.get("id")!=t.MODEL_ID:return False
+    arch=item.get("architecture")
+    modes=arch.get("input_modalities") if isinstance(arch,dict) else None
+    return isinstance(modes,list) and "image" in modes
+
+
+async def require_live_vision(port: int, key: str) -> None:
+    # Check the authenticated, already-owned runtime; a text-only launch must never be advertised as visual.
+    async with httpx.AsyncClient(trust_env=False,follow_redirects=False,timeout=3) as client:
+        reply=await client.get(f"http://127.0.0.1:{port}/v1/models/{t.MODEL_ID}",
+                               headers={"Authorization":f"Bearer {key}"})
+        reply.raise_for_status()
+        if not reports_vision(reply.json()):
+            raise ValueError("Tide 已启动，但没有可用的 Qwen4 视觉组件。")
+
+
 class TideDeployment:
+    # user:你加油，我希望我一觉醒来能在 constant 上用上 tide x Interact x tts x stt+(视觉完成之后只让出自己托管的模型权重，继续使用同一供应商。)
+    async def unload_tide_weights(self, expected_endpoint: LiveEndpoint | None) -> bool:
+        """Try to park only the matching Tide runtime. The caller pauses its next request until synthesis completes."""
+        async with self.lock:
+            endpoint, job, active = self.endpoint, self.job, self.active or {}
+            port = active.get("port")
+            if (endpoint is None or endpoint is not expected_endpoint or job is None
+                    or active.get("tide") is not True or endpoint.engine != "strata"
+                    or endpoint.model != t.MODEL_ID or active.get("model") != t.MODEL_ID
+                    or endpoint.ref != active.get("ref") or type(port) is not int or not 1024 <= port <= 65535
+                    or endpoint.base_url != f"http://127.0.0.1:{port}/v1" or not job.owns(port)):
+                return False
+            try:
+                key = local_key(endpoint.base_url, {"local_runtime":"strata","local_ref":endpoint.ref}, t.MODEL_ID)
+            except LocalModelUnavailableError:
+                return False
+            try:
+                # The pinned controller does the atomic FIFO/queue check. Do not poll status then force termination.
+                async with asyncio.timeout(12), httpx.AsyncClient(
+                        trust_env=False,follow_redirects=False,timeout=10) as client:
+                    reply = await client.post(f"{endpoint.base_url}/unload?wait=0",
+                        json={"model":t.MODEL_ID},headers={"Authorization":f"Bearer {key}"})
+                    if reply.status_code == 409:
+                        return False
+                    reply.raise_for_status()
+                    info = reply.json()
+            except (httpx.HTTPError,TimeoutError,OSError,ValueError):
+                return False
+            if not isinstance(info,dict):
+                return False
+            activity = info.get("activity")
+            return (info.get("status") in ("unloaded","not loaded") and info.get("service") == "strata"
+                    and info.get("model") == t.MODEL_ID and info.get("loaded") is False
+                    and info.get("auto_load") is True and isinstance(activity,dict)
+                    and activity.get("in_flight") == 0 and job.owns(port))
+
     async def _queue_tide(self, picked=None):
         # (选择一次后验真、找齐资产并托管。)
         from .runtime import _space
@@ -41,6 +94,7 @@ class TideDeployment:
 
     async def _tide_deploy(self, picked):
         from .runtime import child_env,_free_port,check_port,low_memory,MEMORY_NOTICE,discover
+        vision=t.configured_vision(self.root,os.environ)
         exe,worker=await asyncio.gather(asyncio.to_thread(t.bundle_check),asyncio.to_thread(t.worker_script))
         ref=t.REF if picked is None else t.REF+"-"+hashlib.sha256(os.path.normcase(str(picked)).encode()).hexdigest()[:16]
         port=self._registry().get(ref,{}).get("port",0)
@@ -80,7 +134,7 @@ class TideDeployment:
         if error:=t.reason(await asyncio.to_thread(t.gpu_snapshot)):raise ValueError(error)
         cfg=home/"launch.json"
         cfg.write_text(json.dumps(t.launch_profile(exe,dlls,files["gguf"],files["pack"],files["profile"],
-                                                   ple,home,port),ensure_ascii=False),encoding="utf-8")
+                                                   ple,home,port,vision=vision),ensure_ascii=False),encoding="utf-8")
         self.job=job=ModelJob([*entry,"serve",str(control),str(cfg),str(exe),str(port)],control,env)
         # The previously tested HDD exhausted 180 seconds before opening its
         # port. Preserve the faster SSD limit and keep cancel/memory checks.
@@ -97,6 +151,9 @@ class TideDeployment:
                     if t.MODEL_ID in ids:break
                 await asyncio.sleep(.35)
         public=dict(engine="strata",ref=ref,model=t.MODEL_ID,name=t.NAME,context=t.CTX,port=port,tide=True)
+        if vision is not None:
+            await require_live_vision(port,key)
+            public["capability"]="multimodal"
         registered=self._registry()
         registered[ref]={**public,"storage":str(self.weights),**({"path":str(picked)} if picked is not None else {})}
         atomic_write_text(self.file,json.dumps(registered,ensure_ascii=False))

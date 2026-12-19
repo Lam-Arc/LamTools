@@ -17,6 +17,15 @@ pub(crate) fn token() -> Result<&'static str, String> {
 }
 
 pub(crate) fn request(base: &str, payload: Value) -> Result<Value, String> {
+    request_with_timeout(base, payload, Duration::from_secs(15))
+}
+
+// user:“本地轻量语音识别功能”+(仅语音引擎冷启动放宽等待时间，其余本地 IPC 仍为 15 秒)。
+pub(super) fn request_with_timeout(
+    base: &str,
+    payload: Value,
+    timeout: Duration,
+) -> Result<Value, String> {
     let url = url::Url::parse(base).map_err(|_| "本机服务地址无效")?;
     if url.scheme() != "http"
         || url.host_str() != Some("127.0.0.1")
@@ -32,7 +41,7 @@ pub(crate) fn request(base: &str, payload: Value) -> Result<Value, String> {
     let agent = ureq::Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(15)))
+        .timeout_global(Some(timeout))
         .build()
         .new_agent();
     let result: Value = agent

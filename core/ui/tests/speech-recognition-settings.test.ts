@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import SpeechRecognitionSettings from '@/components/settings/SpeechRecognitionSettings.vue'
+import ComposerDictation from '@/components/ComposerDictation.vue'
+import { capturePcm } from '@/composer/dictationAudio'
+import { splitNative } from '@/split/native'
+import { readDictationShortcut, preferredDictationPack } from '@/composer/dictationPreferences'
+
+vi.mock('@/split/native', () => ({ splitNative: vi.fn() }))
+vi.mock('@/composer/dictationAudio', () => ({ capturePcm: vi.fn() }))
+enableAutoUnmount(afterEach)
+
+const models = { ready: ['zh'], downloads: { zh: 0, mixed: 134_000_000 }, turns_download: 643854, turns_ready: false }
+function press(key: string, code: string, extra: KeyboardEventInit = {}, target: EventTarget = window) {
+  const event = new KeyboardEvent('keydown', { key, code, cancelable: true, bubbles: true, ctrlKey: true, shiftKey: true, ...extra })
+  target.dispatchEvent(event)
+  return event
+}
+beforeEach(() => {
+  localStorage.clear()
+  vi.resetAllMocks()
+  vi.mocked(capturePcm).mockResolvedValue({ stop: vi.fn() })
+  vi.mocked(splitNative).mockImplementation(async (_name, args) => {
+    const { kind } = args.request as { kind: string }
+    if (kind === 'finish') return { busy: false, text: '读出来的内容' }
+    if (kind === 'begin' || kind === 'abort') return { busy: false, text: '' }
+    return { busy: false, ...models }
+  })
+})
+
+it('loads model status without starting a microphone or downloading in Settings', async () => {
+  const view = mount(SpeechRecognitionSettings)
+  await flushPromises()
+  expect(view.find('[data-stt-pack="zh"] [data-stt-selected]').exists()).toBe(true)
+  expect(view.get('[data-stt-pack="mixed"]').text()).toContain('134 MB')
+  expect(view.get('[data-stt-pack="turns"]').text()).toContain('0.6 MB')
+  expect(vi.mocked(splitNative).mock.calls).toEqual([['native_dictation', { request: { kind: 'status' } }]])
+  expect(capturePcm).not.toHaveBeenCalled()
+})
+
+it('downloads only on click, then lets the user pick the installed default pack', async () => {
+  vi.mocked(splitNative).mockImplementation(async (_name, args) => {
+    if ((args.request as { kind: string }).kind === 'install') return { ...models, ready: ['zh', 'mixed'], busy: false }
+    return { ...models, busy: false }
+  })
+  const view = mount(SpeechRecognitionSettings)
+  await flushPromises()
+  await view.get('[data-stt-pack="mixed"] [data-stt-install]').trigger('click')
+  await flushPromises()
+  expect(splitNative).toHaveBeenCalledWith('native_dictation', { request: { kind: 'install', pack: 'mixed' } })
+  expect(preferredDictationPack()).toBe('zh')
+  await view.get('[data-stt-pack="mixed"] [data-stt-use]').trigger('click')
+  expect(preferredDictationPack()).toBe('mixed')
+  expect(view.find('[data-stt-pack="mixed"] [data-stt-selected]').exists()).toBe(true)
+  expect(capturePcm).not.toHaveBeenCalled()
+})
+
+it('records a physical key, rejects a reserved combination, then disables or restores the binding', async () => {
+  const view = mount(SpeechRecognitionSettings, { attachTo: document.body })
+  await flushPromises()
+  await view.get('[data-stt-record]').trigger('click')
+  expect(press('M', 'KeyM').defaultPrevented).toBe(true)
+  for (const key of ['B', 'E', 'K', 'N', 'O']) {
+    expect(press(key, 'Key' + key).defaultPrevented).toBe(true)
+    expect(readDictationShortcut()).toBe('Ctrl+Shift+Space')
+  }
+  expect(press('K', 'KeyK', { shiftKey: false, altKey: true }).defaultPrevented).toBe(true)
+  await flushPromises()
+  expect(readDictationShortcut()).toBe('Ctrl+Shift+Space')
+  expect(view.get('[data-stt-shortcut-feedback]').text()).toContain('其他用途')
+  press('J', 'KeyJ')
+  await flushPromises()
+  expect(readDictationShortcut()).toBe('Ctrl+Shift+J')
+  expect(view.get('[data-stt-shortcut-keys]').text()).toContain('J')
+  await view.get('[data-stt-disable]').trigger('click')
+  expect(readDictationShortcut()).toBe('')
+  await view.get('[data-stt-reset]').trigger('click')
+  expect(readDictationShortcut()).toBe('Ctrl+Shift+Space')
+  expect(capturePcm).not.toHaveBeenCalled()
+})
+
+it('starts and ends visible chat dictation on the configured key, never submits the draft', async () => {
+  localStorage.setItem('sunday.dictation.shortcut', 'Ctrl+Shift+J')
+  const view = mount(ComposerDictation, { attachTo: document.body, props: { session: 'chat' } })
+  const mic = view.get('[data-dictation-mic]').element
+  vi.spyOn(mic, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList)
+  press(' ', 'Space')
+  press('J', 'KeyJ', { isComposing: true })
+  await flushPromises()
+  expect(splitNative).not.toHaveBeenCalled()
+  expect(press('J', 'KeyJ').defaultPrevented).toBe(true)
+  await flushPromises()
+  expect(capturePcm).toHaveBeenCalledTimes(1)
+  press('J', 'KeyJ', { repeat: true })
+  await flushPromises()
+  expect(view.emitted('commit')).toBeUndefined()
+  press('J', 'KeyJ')
+  await flushPromises()
+  expect(view.emitted('commit')).toEqual([['读出来的内容']])
+  expect(view.emitted('submit')).toBeUndefined()
+})
+
+it('does not start from a hidden composer, a settings surface, or with shortcuts disabled', async () => {
+  const view = mount(ComposerDictation, { attachTo: document.body, props: { session: 'chat' } })
+  const mic = view.get('[data-dictation-mic]').element
+  const rects = vi.spyOn(mic, 'getClientRects').mockReturnValue({ length: 0 } as DOMRectList)
+  press(' ', 'Space')
+  rects.mockReturnValue({ length: 1 } as DOMRectList)
+  const dialog = document.createElement('div')
+  dialog.setAttribute('role', 'dialog')
+  document.body.append(dialog)
+  try {
+    press(' ', 'Space', {}, dialog)
+    localStorage.setItem('sunday.dictation.shortcut', '')
+    press(' ', 'Space')
+    await flushPromises()
+    expect(capturePcm).not.toHaveBeenCalled()
+    expect(splitNative).not.toHaveBeenCalled()
+  } finally { dialog.remove() }
+})

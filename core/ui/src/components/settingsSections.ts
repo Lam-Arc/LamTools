@@ -9,6 +9,7 @@ import { t } from '@/i18n/index.ts'
 import {
   Activity,
   AppWindow,
+  AudioLines,
   Bell,
   Bot,
   Braces,
@@ -50,6 +51,7 @@ export interface SettingsSection {
 const ICON_MAP: Record<string, LucideIcon> = {
   activity: Activity,
   'app-window': AppWindow,
+  audio: AudioLines,
   bell: Bell,
   bot: Bot,
   braces: Braces,
@@ -88,6 +90,8 @@ export const CORE_SETTINGS_SECTIONS: SettingsSection[] = [
   // 通用 sits second on purpose: the settings page still opens on 模型与供应商,
   // and this pane is a rarely-touched system surface rather than the landing view.
   { id: 'general', get label() { return t("通用") }, icon: 'settings' },
+  // user:“把 TTS 和 stt 的 UI 做好，放进设置页”+(在同一处找到本地朗读、音色和语音输入)。
+  { id: 'speech', get label() { return t("语音") }, icon: 'audio' },
   // user:“手机端保证简单可靠易用”+(设备连接不能只藏在桌面竖栏；手机设置里给一个
   // 明确入口，才能看到配对、连接状态和后台保活开关)。
   { id: 'account', get label() { return t("设备连接") }, icon: 'smartphone' },
@@ -100,6 +104,15 @@ export const CORE_SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'subagent', label: 'Sub agent', icon: 'bot' },
   { id: 'about', get label() { return t("关于与更新") }, icon: 'info' },
 ]
+
+/** Both the embedded and the host's left navigation share the same availability. */
+export function coreSettingsSectionsForPlatform(platform: string): SettingsSection[] {
+  return CORE_SETTINGS_SECTIONS.filter(section => {
+    if (section.id === 'speech') return platform === 'windows'
+    if (section.id === 'pet') return platform !== 'mobile'
+    return true
+  })
+}
 
 export const PLUGIN_SHELL_SECTIONS: SettingsSection[] = [
   { id: 'plugins', get label() { return t("插件") }, icon: 'puzzle' },

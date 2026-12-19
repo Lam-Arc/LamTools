@@ -808,6 +808,26 @@
     ]
   },
   {
+    "path": "core/ui/src/components/ComposerDictation.vue",
+    "name": "ComposerDictation",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "animation",
+      "reduced-motion",
+      "theme",
+      "tokens"
+    ],
+    "callers": [
+      "core/ui/src/app/LamToolsApp.vue"
+    ],
+    "previewCallers": [
+      "core/ui/src/design-system/ComposerPreview.vue"
+    ]
+  },
+  {
     "path": "core/ui/src/components/context-menu/ContextMenuHost.vue",
     "name": "ContextMenuHost",
     "signals": [
@@ -2620,6 +2640,25 @@
     "previewCallers": []
   },
   {
+    "path": "core/ui/src/components/ReplyReader.vue",
+    "name": "ReplyReader",
+    "signals": [
+      "button",
+      "select",
+      "event",
+      "flex",
+      "animation",
+      "reduced-motion",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/MessageView.vue"
+    ],
+    "previewCallers": [
+      "core/ui/src/design-system/Gallery.vue"
+    ]
+  },
+  {
     "path": "core/ui/src/components/RightSidebarChecklist.vue",
     "name": "RightSidebarChecklist",
     "signals": [
@@ -2882,6 +2921,38 @@
       "reduced-motion",
       "theme",
       "tokens"
+    ],
+    "callers": [
+      "core/ui/src/components/CoreSettings.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/settings/SpeechRecognitionSettings.vue",
+    "name": "SpeechRecognitionSettings",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "reduced-motion",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/CoreSettings.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/settings/SpeechSynthesisSettings.vue",
+    "name": "SpeechSynthesisSettings",
+    "signals": [
+      "button",
+      "select",
+      "event",
+      "grid",
+      "flex",
+      "theme"
     ],
     "callers": [
       "core/ui/src/components/CoreSettings.vue"

@@ -9,7 +9,9 @@ import json
 import re
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -21,6 +23,7 @@ from lamtools_core.llm.forensics import recorded_request, record_id, drain_recor
 from lamtools_core.llm.reasoning import reasoning_level_from_legacy
 from lamtools_core.llm.session_affinity import provider_session_affinity
 from lamtools_core.llm.request_extensions import prepare_current
+from lamtools_voice import realtime_latency as _qa
 from lamtools_core.llm.profiles import (
     PROVIDER_ROUTE_SCOPE_KEY,
     build_profiled_anthropic_request,
@@ -302,6 +305,114 @@ def _scoped_provider_profile(config: LLMConfig, profile: dict[str, Any]) -> dict
     return scope_profile
 
 
+
+@asynccontextmanager
+async def _one_request_http_client(options: dict[str, Any]):
+    async with httpx.AsyncClient(timeout=httpx.Timeout(360.0, connect=30.0), **options) as client:
+        yield client
+
+
+@dataclass
+class _HttpPoolEntry:
+    client: httpx.AsyncClient
+    active: int = 0
+
+
+class CoreHttpConnectionPool:
+    """Own the reusable HTTP transports for one Core app lifespan / event loop."""
+
+    def __init__(self) -> None:
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._closing = False
+        self._entries: dict[tuple, _HttpPoolEntry] = {}
+
+    async def __aenter__(self) -> "CoreHttpConnectionPool":
+        if self._loop is not None:
+            raise RuntimeError("Core HTTP connection pool is already open")
+        self._loop = asyncio.get_running_loop()
+        return self
+
+    async def __aexit__(self, *_exc) -> None:
+        if self._loop is not asyncio.get_running_loop():
+            raise RuntimeError("Core HTTP connection pool must close on its owning event loop")
+        self._closing = True
+        entries, self._entries = self._entries, {}
+        try:
+            # Try to close every transport, even when one fails.
+            results = await asyncio.gather(
+                *(entry.client.aclose() for entry in entries.values()), return_exceptions=True,
+            )
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
+        finally:
+            self._loop = None
+            self._closing = False
+
+    @asynccontextmanager
+    async def borrow(self, endpoint: str):
+        if self._loop is not asyncio.get_running_loop():
+            raise RuntimeError("Core HTTP connection pool must be used on its owning event loop")
+        if self._closing:
+            raise RuntimeError("Core HTTP connection pool is closing")
+        options = httpx_client_kwargs(endpoint)
+        verify = options.get("verify", True)
+        if verify is not True:
+            # A custom CA file can be replaced in place. Re-read it on the
+            # next call as before, rather than preserving stale TLS trust.
+            async with _one_request_http_client(options) as client:
+                yield client
+            return
+
+        # HTTPX pools connections by origin. Separate direct and configured
+        # proxy transports without freezing the per-request network settings.
+        key = tuple(sorted(options.items()))
+        entry = self._entries.pop(key, None)
+        idle_key = None
+        if entry is None:
+            if len(self._entries) >= 4:
+                idle_key = next((k for k, item in self._entries.items() if not item.active), None)
+                if idle_key is None:
+                    async with _one_request_http_client(options) as client:
+                        yield client
+                    return
+            # The old per-request clients never sent cookies from an earlier
+            # model request. Keep that behavior even between concurrent runs.
+            entry = _HttpPoolEntry(httpx.AsyncClient(
+                timeout=httpx.Timeout(360.0, connect=30.0),
+                limits=httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=30.0),
+                cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+                **options,
+            ))
+        evicted = self._entries.pop(idle_key) if idle_key is not None else None
+        self._entries[key] = entry
+        entry.active += 1
+        try:
+            if evicted is not None:
+                await evicted.client.aclose()
+            yield entry.client
+        finally:
+            entry.active -= 1
+
+
+async def _finish_terminal_response(response: httpx.Response, lines, *, pooled: bool) -> None:
+    if record_id(response) is not None:
+        await drain_recording(response)
+    elif pooled:
+        # An SSE terminator can precede the last HTTP chunk. Give the
+        # HTTP layer a bounded chance to reach EOF and release a usable
+        # socket; a stalled/broken post-terminal tail must not fail the call.
+        try:
+            async with asyncio.timeout(0.05):
+                remaining = 65536
+                async for line in lines:
+                    remaining -= len(line) + 1
+                    if remaining <= 0:
+                        break
+        except (TimeoutError, httpx.HTTPError):
+            pass
+
+
 class CoreHttpLLMClient:
     # user:“接口完善与文档更新”+(SDK可以在派发前核实该客户端确实接通扩展字段与HTTP接收边界)。
     supports_request_extensions = True
@@ -316,8 +427,10 @@ class CoreHttpLLMClient:
         reasoning_level: str = "",
         max_tokens: int,
         temperature: float,
+        http_pool: CoreHttpConnectionPool | None = None,
     ) -> None:
         self.config = config
+        self._http_pool = http_pool
         self.adapter_profile = _scoped_provider_profile(config, adapter_profile)
         self.thinking_enabled = bool(thinking_enabled) and bool(config.thinking_supported)
         self.thinking_budget = thinking_budget
@@ -335,6 +448,11 @@ class CoreHttpLLMClient:
         self.max_tokens = max_tokens
         self.temperature = temperature
 
+    def _http_client(self, endpoint: str):
+        if self._http_pool is not None:
+            return self._http_pool.borrow(endpoint)
+        return _one_request_http_client(httpx_client_kwargs(endpoint))
+
     async def complete(self, request: LLMRequest) -> LLMResponse:
         prepared = self._request_with_defaults(request)
         assembled = await self._assemble_for_wire(prepared, stream=False)
@@ -343,14 +461,15 @@ class CoreHttpLLMClient:
         if extensions is not None:
             assembled["payload"].update(extensions.fields_for_wire())
         endpoint = self._request_url(assembled["endpoint"])
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(360.0, connect=30.0),
-            **httpx_client_kwargs(endpoint),
-        ) as client:
+        qa_headers, qa_extra = _qa.transport_fields(prepared, bool(self.config.provider_extra.get("local_runtime")))
+        async with self._http_client(endpoint) as client:
             async with recorded_request(
                 client, "POST", endpoint, stream=True, context=self._forensic_context(prepared),
-                json=assembled["payload"], headers=self._headers(prepared),
+                json=assembled["payload"], headers={**self._headers(prepared), **qa_headers}, **qa_extra,
             ) as response:
+                if qa_extra:
+                    _qa.stamp("core", "response_headers", wire=prepared.metadata["_qa_realtime_wire"],
+                              http_status=response.status_code)
                 if 200 <= response.status_code < 300 and extensions is not None:
                     await extensions.accept()
                 await response.aread()
@@ -380,15 +499,16 @@ class CoreHttpLLMClient:
         provider_state: Any = None
         protocol = self._protocol()
         endpoint = self._request_url(assembled["endpoint"])
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(360.0, connect=30.0),
-            **httpx_client_kwargs(endpoint),
-        ) as client:
+        qa_headers, qa_extra = _qa.transport_fields(prepared, bool(self.config.provider_extra.get("local_runtime")))
+        async with self._http_client(endpoint) as client:
             async with recorded_request(
                 client, "POST", endpoint, stream=True, context=self._forensic_context(prepared),
                 json=assembled["payload"],
-                headers=self._headers(prepared),
+                headers={**self._headers(prepared), **qa_headers}, **qa_extra,
             ) as response:
+                if qa_extra:
+                    _qa.stamp("core", "response_headers", wire=prepared.metadata["_qa_realtime_wire"],
+                              http_status=response.status_code)
                 if 200 <= response.status_code < 300 and extensions is not None:
                     await extensions.accept()
                 if response.status_code >= 400:
@@ -418,7 +538,8 @@ class CoreHttpLLMClient:
                     recorded = True
                     self._record_usage(prepared, last_usage)
 
-                async for line in response.aiter_lines():
+                lines = response.aiter_lines()
+                async for line in lines:
                     if not line or not line.startswith("data:"):
                         continue
                     # SSE permits either ``data:value`` or ``data: value``;
@@ -435,7 +556,7 @@ class CoreHttpLLMClient:
                             },
                             provider_state=finalize_provider_stream_state(provider_state),
                         )
-                        await drain_recording(response)
+                        await _finish_terminal_response(response, lines, pooled=self._http_pool is not None)
                         flush_usage()
                         break
                     try:
@@ -464,9 +585,9 @@ class CoreHttpLLMClient:
                             metadata=metadata,
                             provider_state=copy.deepcopy(provider_state),
                         )
-                        if event.kind == "done" and record_id(response) is not None:
+                        if event.kind == "done" and (self._http_pool is not None or record_id(response) is not None):
                             terminal_event = event
-                            await drain_recording(response)
+                            await _finish_terminal_response(response, lines, pooled=self._http_pool is not None)
                             flush_usage()
                             stream_closed = True
                             break
@@ -474,8 +595,8 @@ class CoreHttpLLMClient:
                     if stream_closed:
                         break
                 flush_usage()
-                if terminal_event is not None:
-                    yield terminal_event
+        if terminal_event is not None:
+            yield terminal_event
 
     def _record_usage(self, request: LLMRequest, usage: Any) -> None:
         """Best-effort usage ledger write; bookkeeping never breaks a call."""
@@ -572,6 +693,9 @@ class CoreHttpLLMClient:
                 from lamtools_core.llm.opencode_go_images import normalize_opencode_go_images
 
                 await asyncio.to_thread(normalize_opencode_go_images, messages)
+                # Opt-in QA only: inspect the wire-bound image objects without mutating payload.
+                from lamtools_voice import realtime_latency as grid_qa
+                grid_qa.note_grid_wire(request.metadata.get("_qa_realtime_wire"), messages)
         return assembled
 
     def _normalize_response(self, response: dict[str, Any], *, model: str = "") -> dict[str, Any]:

@@ -244,6 +244,20 @@
 - [core/ui/src/index.ts](../core/ui/src/index.ts)
 - [core/ui/src/pet/ui/SessionCard.vue](../core/ui/src/pet/ui/SessionCard.vue)
 
+## core/ui/src/components/ReplyReader.vue
+
+- 传入用户看得到的助手答复正文。进行中的答复置 `live`；结束时以最终正文更新 `text` 并清除 `live`，中断时置 `interrupted`。
+- 用户点击后才打开本机语音。活跃答复提交安全断点，以同一会话分块播放；切换消息或停止会丢弃晚到音频。
+- [core/ui/src/components/MessageView.vue](../core/ui/src/components/MessageView.vue)
+- [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
+
+## core/ui/src/components/ComposerDictation.vue
+
+「连续语音」在原听写条内使用，不另起窗口。整轮完成通过 `turn_done` 更新列表，和未完成的 `text` 预览分开；`speechEvent` 传出已落盘的 `stt_commit` 与 `stt_turn_end`，不是聊天提交。只有用户点完成才走既有的 `commit` 草稿接口。
+
+- [core/ui/src/app/LamToolsApp.vue](../core/ui/src/app/LamToolsApp.vue)
+- [core/ui/src/design-system/ComposerPreview.vue](../core/ui/src/design-system/ComposerPreview.vue)（预览入口）
+
 ## core/ui/src/components/context-menu/ContextMenuHost.vue
 
 - [core/ui/src/components/context-menu/index.ts](../core/ui/src/components/context-menu/index.ts)
@@ -1345,3 +1359,31 @@
 
 - [core/desktop/src/tray.ts](../core/desktop/src/tray.ts)
 - [core/ui/src/design-system/TrayPreview.vue](../core/ui/src/design-system/TrayPreview.vue)（预览入口）
+
+## core/ui/src/components/settings/SpeechRecognitionSettings.vue
+
+- [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
+
+## core/ui/src/components/settings/SpeechSynthesisSettings.vue
+
+- [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
+
+### Realtime desktop entry
+
+[RealtimeModeEntry](../core/ui/src/components/RealtimeModeEntry.vue) displays
+the active route, activity timeline, and exit control. It uses the injected
+desktop controller and never starts capture on mount. The primary button is
+local; the options panel offers an explicit per-session external route and
+explains what it sends. See [desktop realtime](desktop_realtime.md).
+
+## core/ui/src/components/settings/SpeechSynthesisSettings.vue
+
+- `CoreSettings.vue` 的 Windows「语音」设置使用。
+- `design-system/Gallery.vue` 展示组件源码和浏览器不支持状态；原生功能通过设置入口验证。
+- 复用 `UiSelect.vue`、`SundaySwitch.vue` 与 `styles/sunday-controls.css`；不维护第二套开关和下拉样式。
+
+## core/ui/src/components/VoiceWorkshop.vue
+
+- 由朗读页「音色工坊」打开的原生对话框。
+- 素材和台词在主滚动区，开始/取消训练固定在下方；右侧独立显示已训练音色。
+- 本次只变更布局、文案层级与控件表现。原生调用、转写、训练、取消、试听和应用接口保持不变。

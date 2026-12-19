@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import ComposerBar from '@/components/ComposerBar.vue'
+import ComposerDictation from '@/components/ComposerDictation.vue'
 import InlineFileComposer from '@/components/InlineFileComposer.vue'
 import AttachmentSourceMenu from '@/components/AttachmentSourceMenu.vue'
 
 // user:“交互测试”+(输入、引用和发送只作用于本地示例，不连接会话或文件)。
+const panel = ref<HTMLElement | null>(null)
 const draft = ref(''), sent = ref(''), opened = ref(''), attachmentRequested = ref(false)
 const suggestions = [{ name: '笔记.md', path: 'C:/示例/笔记.md', description: '本地示例文件' }, { name: '背景', path: '示例上下文', description: '本地示例上下文', context: true }]
 function submit() { if (!draft.value.trim()) return; sent.value = draft.value; draft.value = '' }
@@ -23,6 +25,8 @@ function onCompactKeydown(event: KeyboardEvent) {
 <template>
   <div class="composer-example" @contextmenu.capture.prevent.stop>
     <ComposerBar v-model="draft" variant="embedded" @submit="submit">
+      <template #status><div ref="panel" /></template>
+      <template #tools><ComposerDictation preview :panel="panel" @commit="draft += $event" /></template>
       <!-- user:“这个组内的 UI 设计与风格”+(展示生产输入框的附件入口，点击只记本地操作)。 -->
       <template #attach-button><AttachmentSourceMenu @select="attachmentRequested = true" /></template>
       <template #textarea><InlineFileComposer v-model="draft" :suggestions="suggestions" placeholder="输入示例，输入 @ 引用文件" @keydown="onKeydown" @preview-file="opened = $event" /></template>

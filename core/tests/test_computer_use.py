@@ -390,7 +390,7 @@ class TestStatusEndpoint:
         assert payload["session"]["state"] == "running"
 
     def test_control_pause_resume_stop(self, client):
-        session.start("测试控制")
+        active = session.start("测试控制")
         paused = client.post("/api/core/computer-use/control", json={"action": "pause"})
         assert paused.status_code == 200
         assert paused.json()["session"]["state"] == "paused"
@@ -399,18 +399,29 @@ class TestStatusEndpoint:
         assert resumed.status_code == 200
         assert resumed.json()["session"]["state"] == "running"
 
-        stopped = client.post("/api/core/computer-use/control", json={"action": "stop"})
+        stopped = client.post("/api/core/computer-use/control", json={"action": "stop", "task_id": active.task_id})
         assert stopped.status_code == 200
         assert stopped.json()["session"]["state"] == "stopped"
 
     def test_stopped_task_is_no_longer_active(self, client):
         # user:“结束并非结束回合，而是返回一个用户结束了你的computer use”+
         # (结束之后覆盖层要能自己收掉，所以状态端点不再把结束的任务当 active。)
-        session.start("测试控制")
-        client.post("/api/core/computer-use/control", json={"action": "stop"})
+        active = session.start("测试控制")
+        client.post("/api/core/computer-use/control", json={"action": "stop", "task_id": active.task_id})
         payload = client.get("/api/core/computer-use/status").json()
         assert payload["active"] is False
         assert payload["session"]["state"] == "stopped"
+
+    def test_realtime_status_preserves_scoped_stop_and_marks_cursor_only(self, client):
+        active = session.start("realtime", presentation="cursor-only")
+        snapshot = client.get("/api/core/computer-use/status").json()
+        assert snapshot["session"]["presentation"] == "cursor-only"
+        assert client.post("/api/core/computer-use/control", json={"action": "stop"}).status_code == 400
+        assert client.post("/api/core/computer-use/control", json={"action": "stop", "task_id": "stale"}).status_code == 409
+        assert session.current().state == "running"
+        response = client.post("/api/core/computer-use/control", json={"action": "stop", "task_id": active.task_id})
+        assert response.status_code == 200
+        assert session.current().stopped_by_user
 
     def test_control_without_task_is_404(self, client):
         response = client.post("/api/core/computer-use/control", json={"action": "pause"})
@@ -448,3 +459,52 @@ class TestUserStopsFromUi:
         assert result.status == "blocked"
         assert "用户结束了" not in result.content
 
+
+
+def test_computer_use_model_schema_describes_observation_and_coordinate_boundaries(monkeypatch):
+    from lamtools_core.tool import default_toolbox
+
+    monkeypatch.setattr(default_toolbox, "windows_desktop_available", lambda: True)
+    (tool,) = default_toolbox.core_model_tools(include_tools={"computer_use"})
+    function = tool["function"]
+    description = function["description"]
+    props = function["parameters"]["properties"]
+    assert "操作前后都可用" in description
+    assert "不是屏幕图像" in description and "才用 ocr" in description
+    assert "自行抓图" in description and "不更新操作坐标" in description
+    assert "不会切换输入目标" in description
+    assert "已投递不等于已生效" in description
+    assert "固定流程" not in description
+    assert "相同目标" in props["area"]["description"] and "max_width" in props["area"]["description"]
+    assert "宽度上限" in props["max_width"]["description"] and "最长边" not in props["max_width"]["description"]
+    assert "不是模型请求或推理轮数" in props["max_steps"]["description"]
+    assert "当前点击不执行修饰键" in props["modifiers"]["description"]
+
+
+@pytest.mark.asyncio
+async def test_start_result_does_not_require_a_snapshot_before_ui_work(tmp_path):
+    result = await tools.handle(_call("start", goal="查看界面布局"), work_root=tmp_path)
+    assert result.status == "ok"
+    assert "需要画面用 screenshot，需要窗口或元素用 snapshot" in result.content
+    assert "先 snapshot" not in result.content
+    assert result.metadata["max_steps"] == 40
+
+
+@pytest.mark.asyncio
+async def test_realtime_cursor_presentation_is_not_a_model_tool_argument(tmp_path, monkeypatch):
+    from lamtools_core.local_models import realtime_desktop
+
+    normal = await tools.handle(_call("start", goal="normal", presentation="cursor-only"), work_root=tmp_path)
+    assert normal.status == "ok"
+    assert "presentation" not in normal.metadata
+    assert session.current().presentation == "capsule"
+    session.clear()
+
+    monkeypatch.setattr(realtime_desktop, "_contains_display", lambda _bounds: True)
+    native = realtime_desktop.NativeDesktop((0, 0, 800, 600))
+    await native.open("realtime")
+    active = session.current()
+    assert active is native.owner and active.presentation == "cursor-only"
+    assert active.max_steps == 12
+    active.stop("test escape equivalent", by_user=True)
+    assert active.stopped_by_user

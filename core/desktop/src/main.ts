@@ -8,6 +8,9 @@ import { createDirectTransport } from '@/transport/index.ts'
 import { createLamToolsRuntime } from '@/app/runtime.ts'
 import LamToolsApp from '@/app/LamToolsApp.vue'
 import { setPluginAssetBase } from '@/plugins/assets'
+import { installDesktopSubtitleLink } from '@/speech/desktopSubtitleLink'
+import { realtimeModeControllerKey } from '@/speech/realtimeModeController'
+import { desktopRealtimeController } from './realtimeSession'
 import {
   completeStartupSplash,
   showStartupFailure,
@@ -154,7 +157,11 @@ async function init() {
       },
     },
   })
-  createApp(LamToolsApp, { runtime }).mount('#app')
+  const disconnectSubtitleLink = installDesktopSubtitleLink(apiBase)
+  window.addEventListener('pagehide', disconnectSubtitleLink, { once: true })
+  const application = createApp(LamToolsApp, { runtime })
+  application.provide(realtimeModeControllerKey, desktopRealtimeController(apiBase))
+  application.mount('#app')
   completeStartupSplash()
 
   // user:“启动、退出、隐藏、恢复、休眠/暂停及异常重启路径完整”+

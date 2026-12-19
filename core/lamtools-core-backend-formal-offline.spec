@@ -426,6 +426,11 @@ _hiddenimports = [
 # ---------------------------------------------------------------------------
 # Analysis
 # ---------------------------------------------------------------------------
+# The voice workshop starts a private portable training worker. Torch stays in its separate runtime.
+if _IS_WINDOWS:
+    _datas.extend((str(_PROJECT_ROOT / 'src' / 'lamtools_voice' / name), 'voice_training_source/lamtools_voice')
+                  for name in ('__init__.py', 'voice_training_audio.py', 'voice_training_job.py', 'voice_training_math.py'))
+
 a = Analysis(
     [str(_PROJECT_ROOT / "desktop_backend.py")],
     pathex=[str(_PROJECT_ROOT / "src")],

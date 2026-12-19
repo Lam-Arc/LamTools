@@ -45,6 +45,11 @@ mod browser;
 #[cfg(windows)]
 mod webview_profile;
 mod desktop_overlay;
+mod realtime_screen;
+#[cfg(windows)]
+mod desktop_text;
+#[cfg(windows)]
+mod desktop_play;
 mod tray_panel;
 // user:“优先用 Windows 内置 OCR（Windows.Media.Ocr）”+(截图取字单独一个模块，只做
 // 「图片字节 → 文字 + 逐行位置」；截图与裁剪仍归 computer_use/capture 与 Ping 界面)。
@@ -1084,6 +1089,7 @@ fn main() {
         .manage(state)
         // user:“你现在负责在现有 Sunday 项目中实现「Sunday 桌宠 V1.0」”+(桌宠覆盖层状态独立托管，禁用时不注册任何窗口/钩子)
         .manage(pet::PetState::default())
+        .manage(realtime_screen::RealtimeScreen::default())
         // user:“P2P 作为独立、可复用的传输组件”+(桌面只托管那个进程与它的票据)。
         .manage(p2p_host::P2pHostState::default())
         // (远控会话状态归实际桌面宿主托管)。
@@ -1103,6 +1109,10 @@ fn main() {
             // user:“把它的入口设成跟 ping 一样”+(标注层圈选改成全局热键，
             // 和 Ping 同一套轮询实现；配置读不到就用默认 Ctrl+Alt+A)。
             desktop_overlay::start_capture_watch(app.handle());
+            #[cfg(windows)]
+            desktop_text::start(app.handle().clone());
+            #[cfg(windows)]
+            desktop_play::start(app.handle().clone());
             // user:“你看看 ping 环 要不也自己做窗口？”+(Ping 覆盖层独立于桌宠：
             // 应用启动就把窗口准备好（隐藏），全局热键随时可用；轮询直到事件循环就绪。)
             let ping_overlay_app = app.handle().clone();
@@ -1302,7 +1312,10 @@ fn main() {
             p2p_host::p2p_invite_share_permission,
             p2p_host::p2p_clipboard_permission,
             native_remote_host::native_remote_desktop_host,
+            native_local_models::read_aloud::native_read_aloud,
+            native_local_models::read_aloud::native_pick_voice_samples,
             native_local_models::native_local_models,
+            native_local_models::native_dictation,
             p2p_host::windows_native_media::windows_native_media_enabled,
             p2p_host::windows_native_media::windows_native_media_control,
             p2p_host::windows_native_media::windows_native_media_open,
@@ -1378,6 +1391,9 @@ fn main() {
             pet::pet_cursor,
             pet::pet_capture_monitor_under_cursor,
             pet::pet_capture_monitor,
+            realtime_screen::realtime_screen_begin,
+            realtime_screen::realtime_screen_capture,
+            realtime_screen::realtime_screen_stop,
             // user:“重新设计与实现 Ping 的框选工具”+(独立截图窗口 + 心跳看门狗)
             pet::pet_ping_capture_open,
             pet::pet_ping_capture_region,

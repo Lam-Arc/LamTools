@@ -186,6 +186,35 @@ class UiaHelper:
     def invoke(self, ref: str, *, timeout: float = 5.0) -> dict[str, Any]:
         return self.call({"op": "invoke", "ref": ref}, timeout=timeout)
 
+    def focused(self, *, timeout: float = 2.0) -> dict[str, Any]:
+        return self.call({"op": "focused"}, timeout=timeout)
+
+    def focused_search_edit(self, hwnd: int, *, timeout: float = 0.85) -> bool:
+        data = self.call({"op": "focused_search_edit", "hwnd": hwnd}, timeout=timeout)
+        return data.get("allowed") is True
+
+    def focused_edit_identity(self, hwnd: int, expected: str, *, search_only: bool) -> tuple[tuple[int, ...], str] | None:
+        # No field value or control name crosses the helper boundary.
+        data = self.call({"op": "focused_edit_identity", "hwnd": hwnd,
+                          "expected": expected, "search_only": search_only}, timeout=1.1)
+        identity = data.get("identity")
+        field = data.get("field")
+        if (not isinstance(identity, list) or not 1 <= len(identity) <= 32
+                or any(type(item) is not int for item in identity)
+                or field not in ("empty", "match", "other")):
+            return None
+        return tuple(identity), field
+
+    def locate_search_edit(self, hwnd: int, x: int, y: int, *, timeout: float = 1.8) -> tuple[int, int] | None:
+        data = self.call({"op":"locate_search_edit", "hwnd":hwnd, "x":x, "y":y}, timeout=timeout)
+        a, b = data.get("x"), data.get("y")
+        return (a,b) if type(a) is int and type(b) is int else None
+
+    def set_edit_value(self, hwnd: int, x: int, y: int, text: str, *, search_only: bool = False, timeout: float = 2.0) -> str:
+        result = self.call({"op": "set_edit_value", "hwnd": hwnd, "x": x, "y": y, "text": text,
+                            "search_only": search_only}, timeout=timeout)
+        return str(result.get("outcome") or "uncertain")
+
     def focus(self, ref: str, *, timeout: float = 5.0) -> dict[str, Any]:
         return self.call({"op": "focus", "ref": ref}, timeout=timeout)
 

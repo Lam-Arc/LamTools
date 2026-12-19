@@ -5,6 +5,56 @@ mod http;
 use http::request;
 pub(crate) use http::token;
 use tauri::Manager;
+pub(crate) mod read_aloud;
+
+// user:“本地轻量语音识别功能”+(仅主窗口可以将短 PCM 帧交给受令牌保护的本机进程；无路径、URL 或命令入口)。
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DictationRequest {
+    Status,
+    Install { pack: String },
+    InstallTurns,
+    CancelInstall,
+    Begin {
+        pack: String,
+        id: String,
+        #[serde(default)]
+        turns: bool,
+    },
+    Feed {
+        id: String,
+        seq: u32,
+        rate: u32,
+        pcm: String,
+    },
+    Finish { id: String, seq: u32 },
+    Abort { id: String },
+}
+
+#[tauri::command]
+pub async fn native_dictation(
+    webview: tauri::Webview,
+    state: tauri::State<'_, crate::BackendState>,
+    request: DictationRequest,
+) -> Result<Value, String> {
+    if webview.label() != "main"
+        || matches!(&request, DictationRequest::Feed { pcm, .. } if pcm.len() > 87_384)
+    {
+        return Err("invalid dictation request".into());
+    }
+    let base = crate::get_api_base(state)?;
+    let starting = matches!(&request, DictationRequest::Begin { .. });
+    let payload = json!({"action": "dictation", "request": request});
+    tauri::async_runtime::spawn_blocking(move || {
+        if starting {
+            http::request_with_timeout(&base, payload, std::time::Duration::from_secs(35))
+        } else {
+            http::request(&base, payload)
+        }
+    })
+    .await
+    .map_err(|_| "local dictation unavailable".to_owned())?
+}
 
 #[tauri::command]
 pub async fn native_local_models(

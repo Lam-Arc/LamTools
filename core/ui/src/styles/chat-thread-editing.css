@@ -64,6 +64,11 @@
   pointer-events: none;
   transition: opacity 150ms ease-out;
 }
+.assistant-actions:has([data-reader-open]) {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.assistant-actions:has([data-reader-open]),
 .assistant-message:hover .assistant-actions,
 .assistant-message:focus-within .assistant-actions {
   opacity: 1;

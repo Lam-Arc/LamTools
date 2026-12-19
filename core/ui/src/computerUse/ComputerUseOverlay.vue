@@ -9,7 +9,7 @@
       :agent-stopping="agentStopping"
       :external-stopping="externalStopping"
       :paused="paused"
-      @stop="stopAll"
+      @stop="stopVisible"
       @stop-source="stop"
     />
     <ComputerUseCursor v-if="cursorPoint" :x="cursorPoint[0]" :y="cursorPoint[1]" />
@@ -33,6 +33,7 @@ const nativeLabel = getCurrentWebviewWindow().label
 const overlayId = nativeLabel.startsWith(WINDOW_PREFIX) ? nativeLabel.slice(WINDOW_PREFIX.length) : ''
 const taskId = isTaskId(overlayId) ? overlayId : null
 const agentActive = ref(taskId !== null)
+const agentPresentation = ref<'capsule' | 'cursor-only' | null>(null)
 const status = ref<ComputerUseStatus | null>(null)
 const external = ref<ExternalControl | null>(null)
 const externalIcon = ref<'phone' | 'computer'>('computer')
@@ -53,21 +54,23 @@ let revision = 0
 const sources = computed<ControlSource[]>(() => {
   const list: ControlSource[] = []
   if (external.value) list.push(externalIcon.value)
-  if (agentActive.value) list.push('sunday')
+  if (agentActive.value && agentPresentation.value === 'capsule') list.push('sunday')
   return list
 })
 const paused = computed(() => !external.value && status.value?.state === 'paused')
 const agentStopping = computed(() => agentRequest.value || (status.value?.state === 'stopping' && !agentUnconfirmed.value))
-const canStop = computed(() => (agentActive.value && !agentStopping.value) || (external.value && !externalStopping.value))
+const canStop = computed(() => sources.value.some(source => source === 'sunday' ? !agentStopping.value : !externalStopping.value))
 const label = computed(() => {
-  if (agentRequest.value || externalStopping.value) return '正在停止…'
-  if (agentUnconfirmed.value || externalUnconfirmed.value) return '未确认停止，可重试'
-  if (!external.value && agentStopping.value) return '正在停止…'
+  const showsAgent = sources.value.includes('sunday')
+  if ((showsAgent && agentRequest.value) || externalStopping.value) return '正在停止…'
+  if ((showsAgent && agentUnconfirmed.value) || externalUnconfirmed.value) return '未确认停止，可重试'
+  if (showsAgent && !external.value && agentStopping.value) return '正在停止…'
   return paused.value ? '已暂停操作' : '正在控制你的电脑'
 })
 const cursorPoint = computed<[number, number] | null>(() => {
   const point = status.value?.cursor
-  if (!point || point.length !== 2 || !agentActive.value) return null
+  // Realtime injects at the physical mouse pointer; a second drawn arrow is a duplicate.
+  if (!point || point.length !== 2 || !agentActive.value || agentPresentation.value === 'cursor-only') return null
   const ratio = window.devicePixelRatio || 1
   return [point[0] / ratio, point[1] / ratio]
 })
@@ -112,9 +115,13 @@ async function poll(): Promise<void> {
     }
     if (agent.status === 'rejected') {
       base = undefined
+      if (agentActive.value && agentPresentation.value === null) agentPresentation.value = 'capsule'
       if (status.value?.state === 'stopping') agentUnconfirmed.value = true
     } else if (agent.value && (agent.value.session === null || agent.value.session.task_id === taskId)) {
       const next = agent.value
+      if (next.session?.task_id === taskId) {
+        agentPresentation.value = next.session.presentation === 'cursor-only' ? 'cursor-only' : 'capsule'
+      }
       // Do not let a stale "running" response undo a confirmed stop request.
       if (!next.active || status.value?.state !== 'stopping' || next.session?.state === 'stopping') {
         status.value = next.session
@@ -175,6 +182,10 @@ async function stop(source?: ControlSource) {
 }
 
 function stopAll() { void stop() }
+function stopVisible() {
+  if (agentPresentation.value === 'cursor-only' && external.value) void stop(externalIcon.value)
+  else void stop()
+}
 
 async function closeIfFinished() {
   // The main window alone closes the reusable external-only label. A delayed
@@ -204,7 +215,8 @@ async function reportCapsuleRect() {
 }
 
 async function showOverlay() {
-  if (disposed || shown || !sources.value.length) return
+  // Keep the invisible input-transparent native host alive for Escape in realtime.
+  if (disposed || shown || (!sources.value.length && !agentActive.value)) return
   await nextTick()
   await reportCapsuleRect()
   if (disposed) return
@@ -237,7 +249,7 @@ onBeforeUnmount(() => {
   if (timer !== undefined) clearInterval(timer)
 })
 
-watch([label, sources], async () => {
+watch([label, sources, agentPresentation], async () => {
   await nextTick()
   if (disposed) return
   if (!shown) await showOverlay()

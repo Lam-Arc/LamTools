@@ -6,8 +6,10 @@ import asyncio
 import ctypes
 from dataclasses import dataclass
 import hashlib
+import json
 import os
 from pathlib import Path
+from collections.abc import Mapping
 import re
 import shutil
 import sys
@@ -28,7 +30,7 @@ REV = "7075570aadec5c33168c9295521d032bc2b83c48"
 # Official ModelScope tree with the same six byte-identical pinned payloads.
 MODELSCOPE_REV = "8014efb170c7a986101e11add614d17d8fc28ac2"
 BIN = "tide.exe"
-WORKER_SHA = "d3d8a41995051ea3f1f2abc8c73f1ef0c7e4d84d5ee5dc38d1c73706b6eede45"
+WORKER_SHA = "47c3dd6eff8eb0e8cc1f0762baa138305f878cb11648185908a37ced9acb1821"
 ENGINE_SHA = "832fe5909c7da3be23bc439d02599d3cf2078050a2ea35cc9d53130b3cea49ec"
 SUPPORT_ARCH = (8, 9)
 MIN_DRIVER = (580, 65)
@@ -37,6 +39,8 @@ MIN_FREE = 8600
 MIN_RAM = 13600
 MIN_COMMIT = 15600
 PREPARE_BYTES = 7_000_000_000
+VISION_MMPROJ_SIZE = 902_821_984
+VISION_TOKENS = 288
 
 def _model(file, size, sha):
     return Model(NAME, "chat", "Compact-v3", 0, 100, REPO, file, REV, size, sha)
@@ -271,9 +275,70 @@ def prepared_folder(weights: Path, main: Path) -> Path:
     return weights/REF/"prepared"/provider
 
 
-def launch_profile(exe: Path, dlls: Path, trunk: Path, pack: Path, profile: Path, ple: Path, cwd: Path, port: int) -> dict:
+# user:你加油，我希望我一觉醒来能在 constant 上用上 tide x Interact x tts x stt+(当前仅为显式指定本机资产的托管视觉接入，不下载或修改其他用户的部署。)
+@dataclass(frozen=True)
+class VisionAssets:
+    exe: Path
+    mmproj: Path
+
+
+def _vision_file(value: str, suffix: str) -> Path:
+    if not isinstance(value,str) or value.startswith(("\\\\","//")) or "\0" in value:
+        raise ValueError("Tide 视觉只使用本机文件。")
+    f=Path(value)
+    if not f.is_absolute() or f.suffix.lower()!=suffix or ".." in f.parts or any(":" in p for p in f.parts[1:]):
+        raise ValueError("请选择 Tide 视觉组件和权重的本机绝对路径。")
+    try:
+        if f.resolve(strict=True)!=f or not f.is_file():
+            raise ValueError("Tide 视觉文件不可用。")
+        if os.name=="nt":
+            drive=ctypes.WinDLL("kernel32").GetDriveTypeW
+            drive.argtypes=[ctypes.c_wchar_p];drive.restype=ctypes.c_uint
+            if drive(f.anchor) not in (2,3):raise ValueError("Tide 视觉只使用本机磁盘。")
+    except (OSError,RuntimeError) as exc:
+        raise ValueError("Tide 视觉文件不可读。") from exc
+    return f
+
+
+def vision_from_env(env: Mapping[str,str]) -> VisionAssets | None:
+    exe,mmproj=env.get("SUNDAY_TIDE_VISION_EXE",""),env.get("SUNDAY_TIDE_VISION_MMPROJ","")
+    if not exe and not mmproj:return None
+    if not exe or not mmproj:raise ValueError("请同时指定 Tide 视觉组件和 mmproj 权重。")
+    reader,weights=_vision_file(exe,".exe"),_vision_file(mmproj,".gguf")
+    if reader.name.lower()!="strata-vision.exe" or weights.stat().st_size!=VISION_MMPROJ_SIZE:
+        raise ValueError("不是此版本支持的 Qwen4 Tide 视觉资产。")
+    return VisionAssets(reader,weights)
+
+
+def configured_vision(root: Path, env: Mapping[str, str]) -> VisionAssets | None:
+    # user:也需要你也自己配置
+    # A Constant install may name its existing pinned local assets once, rather
+    # than requiring a special launcher or setting account-wide environment variables.
+    if env.get("SUNDAY_TIDE_VISION_EXE") or env.get("SUNDAY_TIDE_VISION_MMPROJ"):
+        return vision_from_env(env)
+    config = root / "tide-vision.json"
+    if not config.exists():
+        return None
+    try:
+        if config.is_symlink() or not config.is_file() or config.stat().st_size > 8192:
+            raise ValueError("invalid configuration file")
+        data = json.loads(config.read_text(encoding="utf-8"))
+        if (not isinstance(data, dict) or set(data) != {"exe", "mmproj"}
+                or not all(isinstance(value, str) and value for value in data.values())):
+            raise ValueError("invalid configuration fields")
+    except (ValueError, OSError) as error:
+        raise ValueError("本机 Tide 视觉配置不可读，请重新配置视觉文件。") from error
+    # The same pinned executable, model size and worker hashes remain mandatory
+    # for both environment overrides and per-install configuration.
+    return vision_from_env({
+        "SUNDAY_TIDE_VISION_EXE": data["exe"],
+        "SUNDAY_TIDE_VISION_MMPROJ": data["mmproj"],
+    })
+
+def launch_profile(exe: Path, dlls: Path, trunk: Path, pack: Path, profile: Path, ple: Path, cwd: Path, port: int,
+                   *, vision: VisionAssets | None = None) -> dict:
     # (以留出显存为前提开放上下文上限，KV 分块增长，GPU 驻留窗口单独限制。)
-    return dict(exe=str(exe),cwd=str(cwd),tokenizer=str(pack/"tokenizer"),model_name=MODEL_ID,port=port,
+    result = dict(exe=str(exe),cwd=str(cwd),tokenizer=str(pack/"tokenizer"),model_name=MODEL_ID,port=port,
                 args=["--pack",str(pack),"--native",str(trunk),"--native-dense-gguf",str(trunk),"--ple-gguf",str(ple),
                       "--expert-profile",str(profile),"--expert-cache","auto","--prefill","1024",
                       "--max-context",str(CTX),"--kv","int8","--kv-grow","--kv-resident","16384",
@@ -282,3 +347,8 @@ def launch_profile(exe: Path, dlls: Path, trunk: Path, pack: Path, profile: Path
                 arch="qwen4exp_q4_lite",lib_dirs=[str(dlls)],drafting="off",effort="off",thinking="off",mtp=False,
                 qwen4_mtp_mode="off",env={"STRATA_PREFILL_CPU_SHARE":"auto","STRATA_RAM_KEEP_GIB":"8",
                                           "STRATA_ARENA_RAM_WAIT_S":"0","TIDE_AVX2":"1","TIDE_HARBOR_MIB":"0"})
+    if vision is not None:
+        result["args"].append("--vision")
+        result["vision"]=dict(exe=str(vision.exe),mmproj=str(vision.mmproj),model=str(trunk),
+                              gpu=True,max_tokens=VISION_TOKENS)
+    return result

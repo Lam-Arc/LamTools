@@ -8,6 +8,7 @@ import hashlib
 import asyncio
 import os
 import uuid
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
@@ -30,6 +31,7 @@ from lamtools_core.cli import (
 from lamtools_core.http import create_core_router
 from .crossdesk_pairing import CrossDeskPairingAuthority
 from lamtools_core.llm import LLMRequest
+from lamtools_core.llm.http_client import CoreHttpConnectionPool
 from lamtools_core.llm.helpers import folded_tool_call_repair_enabled
 from lamtools_core.llm.profiles import declared_reasoning_levels, reasoning_off_supported
 from lamtools_core.config import build_config_operation_catalog
@@ -101,7 +103,9 @@ class CoreConfigRoutingLLMClient:
         max_tokens: int | None = None,
         temperature: float = 0.2,
         work_root: str | None = None,
+        http_pool: CoreHttpConnectionPool | None = None,
     ) -> None:
+        self._http_pool = http_pool
         self.default_model_ref = default_model_ref
         self.adapter_dirs = tuple(Path(item) for item in adapter_dirs)
         self.thinking_enabled = thinking_enabled
@@ -110,6 +114,7 @@ class CoreConfigRoutingLLMClient:
         self.max_tokens = max_tokens
         self.temperature = temperature
         self.work_root = work_root
+        self._route_guard = None
 
     def with_runtime_options(
         self,
@@ -120,7 +125,7 @@ class CoreConfigRoutingLLMClient:
         reasoning_level: str | None = None,
         work_root: str | None = None,
     ) -> "CoreConfigRoutingLLMClient":
-        return CoreConfigRoutingLLMClient(
+        selected = CoreConfigRoutingLLMClient(
             default_model_ref=model_id or self.default_model_ref,
             adapter_dirs=self.adapter_dirs,
             thinking_enabled=self.thinking_enabled if thinking_enabled is None else thinking_enabled,
@@ -129,7 +134,16 @@ class CoreConfigRoutingLLMClient:
             max_tokens=self.max_tokens,
             temperature=self.temperature,
             work_root=self.work_root if work_root is None else work_root,
+            http_pool=self._http_pool,
         )
+        selected._route_guard = self._route_guard
+        return selected
+
+    def with_pinned_model(self, model_ref: str, guard) -> "CoreConfigRoutingLLMClient":
+        """Reuse normal model routing with a realtime session's destination/ownership guard."""
+        selected = self.with_runtime_options(model_id=model_ref)
+        selected._route_guard = guard
+        return selected
 
     async def complete(self, request: LLMRequest):
         config, client = self._client_for_request(request)
@@ -138,11 +152,12 @@ class CoreConfigRoutingLLMClient:
     async def stream(self, request: LLMRequest):
         config, client = self._client_for_request(request)
         repair = folded_tool_call_repair_enabled(config)
-        async for event in client.stream(replace(request, model=config.model_id)):
-            if event.kind == "tool_call_delta":
-                # user:“全修，但是不要过度工程化”+(随工具调用传递本次路由解析出的开关)。
-                event = replace(event, metadata={**(event.metadata or {}), "folded_tool_call_repair": repair})
-            yield event
+        async with aclosing(client.stream(replace(request, model=config.model_id))) as stream:
+            async for event in stream:
+                if event.kind == "tool_call_delta":
+                    # user:“全修，但是不要过度工程化”+(随工具调用传递本次路由解析出的开关)。
+                    event = replace(event, metadata={**(event.metadata or {}), "folded_tool_call_repair": repair})
+                yield event
 
     def _client_for_request(self, request: LLMRequest) -> tuple[Any, CoreHttpLLMClient]:
         model_ref = str(request.model or self.default_model_ref or "").strip()
@@ -152,6 +167,8 @@ class CoreConfigRoutingLLMClient:
         # from the shared retry loop.
         # user:“继续，把 2 阶段都做完”+(项目固定的插件调用沿用同一配置解析器，不能回到全局项目路由)。
         config, profile = self.resolve_route(model_ref)
+        if self._route_guard is not None:
+            config = self._route_guard(config)
         metadata = request.metadata if isinstance(request.metadata, dict) else {}
         thinking_enabled = (
             metadata.get("thinking_enabled")
@@ -175,6 +192,7 @@ class CoreConfigRoutingLLMClient:
             reasoning_level=reasoning_level,
             max_tokens=self.max_tokens or config.max_output_tokens,
             temperature=self.temperature if self.temperature is not None else config.temperature,
+            http_pool=self._http_pool,
         )
 
     def resolve_route(
@@ -331,10 +349,13 @@ def create_core_agent_http_app(
     # (桌面启动时一次性接收独立令牌，避免命令工具或其他子进程继承控制权限。)
     local_models_token = os.environ.pop("SUNDAY_LOCAL_MODELS_TOKEN", "")
     local_models = None
+    realtime = None
     if local_models_token:
         from lamtools_core.local_models.router import DesktopModels, create_router as local_models_router
         from lamtools_core.config.root import core_config_root
         local_models = DesktopModels.for_desktop(core_config_root() / "local-models")
+        from lamtools_core.local_models.realtime import Realtime, create_realtime_router
+        realtime = Realtime(local_models)
     # user:“给我把 2 阶段做完，前端除外”+(原HTTP静态宿主的公开地址由启动者明确提供，不相信请求Host或推测Tauri端口)。
     from lamtools_core.plugin_system.web_app import WebAppValues
     web_app_value = WebAppValues.from_url(advertised_url) if advertised_url is not None else None
@@ -400,7 +421,9 @@ def create_core_agent_http_app(
             model_id=str(model_id or ""),
             display_name=str(model_id or ""),
         )
+    http_pool = CoreHttpConnectionPool()
     llm_client = CoreConfigRoutingLLMClient(
+        http_pool=http_pool,
         default_model_ref=model_id or config.model_record_id or config.model_id,
         thinking_enabled=thinking_enabled,
         thinking_budget=thinking_budget or config.thinking_budget,
@@ -507,6 +530,71 @@ def create_core_agent_http_app(
     app_state: dict[str, Any] = {}
     live_hub = CoreAppEventHub()
     runtime_task_registry = RuntimeTaskRegistry()
+    if realtime is not None:
+        from lamtools_core.local_models.realtime_agent import RealtimeMainAgent
+        from lamtools_core.config.realtime_preferences import realtime_constraints
+
+        realtime.main_agent_factory = (
+            lambda service, session: RealtimeMainAgent(service, session, runtime_task_registry,
+                                                       constraints=realtime_constraints)
+        )
+        from lamtools_core.local_models import realtime_model
+        from lamtools_core.local_models.realtime_opencode import OPENCODE_GO_URL, OPENCODE_REALTIME_OUTPUT_TOKENS
+        from lamtools_core.config.provider_store import (
+            ApiKeyValidationError, MASKED_API_KEY, validate_api_key_text,
+        )
+
+        def selected_realtime_model(model_record_id: str):
+            # The composer hands over a stored model-record ID, not a model alias,
+            # URL, key, hidden runtime preference, or another chat's history.
+            try:
+                config, _ = llm_client.resolve_route(model_record_id)
+            except ValueError:
+                raise HTTPException(409, "所选模型已不可用，请从模型选择器重新选择。") from None
+            from lamtools_core.config.model_store import ModelStore
+            model = ModelStore().get_by_id(model_record_id, work_root=resolved_work_root)
+            if model is None or not model.enabled or config.model_record_id != model_record_id:
+                raise HTTPException(409, "请选择普通模型列表中已启用、支持图像的模型。")
+            external = config.provider_extra.get("local_runtime") is None
+            endpoint = None
+            if external:
+                if config.capability != "multimodal":
+                    raise HTTPException(409, "所选模型不支持图像。")
+                if (config.provider_id != "opencode-go" or config.provider_api_type != "openai"
+                        or config.base_url.rstrip("/") != OPENCODE_GO_URL):
+                    raise HTTPException(409, "当前实时屏幕仅支持已配置的 OpenCode Go 或本地 Tide。")
+                try:
+                    key = validate_api_key_text(config.api_key)
+                except ApiKeyValidationError:
+                    raise HTTPException(409, "请在普通模型设置中检查 OpenCode Go 连接。") from None
+                if not key or key == MASKED_API_KEY:
+                    raise HTTPException(409, "请在普通模型设置中配置 OpenCode Go。")
+            else:
+                endpoint = realtime.endpoint()
+                if (config.provider_extra.get("local_ref") != endpoint.ref
+                        or config.base_url != endpoint.base_url or config.model_id != endpoint.model):
+                    raise HTTPException(409, "请选择当前已启动、支持图像的本地 Tide 记录。")
+
+            def check_route(next_config):
+                if next_config != config:
+                    raise ValueError("The selected realtime model configuration changed; reopen realtime")
+                if endpoint is not None and (
+                    realtime.models.endpoint is not endpoint
+                    or next_config.provider_extra.get("local_ref") != endpoint.ref
+                    or not endpoint.owned()
+                ):
+                    raise ValueError("The selected Tide instance changed; reopen realtime")
+                # Older stored Tide records may still say text. The exact same
+                # owned instance has independently passed the live vision probe.
+                return replace(next_config, capability="multimodal") if endpoint else next_config
+
+            return realtime_model.RealtimeSelectedModel(
+                model_record_id, config.model_id, config.display_name, external,
+                llm_client.with_pinned_model(model_record_id, check_route),
+                max_output_tokens=OPENCODE_REALTIME_OUTPUT_TOKENS if external else 1024,
+            )
+
+        realtime.selected_model_factory = selected_realtime_model
     session_store = CoreDbSessionStore(
         lambda: app_state["core_db"],
         session_visible=plugin_session_visibility,
@@ -1200,6 +1288,8 @@ def create_core_agent_http_app(
         )
 
     async def shutdown_core_agent() -> None:
+        if realtime is not None:
+            await realtime.close()
         if local_models is not None:
             try:
                 await local_models.close()
@@ -1329,6 +1419,14 @@ def create_core_agent_http_app(
         on_startup=[startup_core_agent, *([startup_crossdesk_owner] if crossdesk_owner else [])],
         on_shutdown=[*([shutdown_crossdesk_owner] if crossdesk_owner else []), shutdown_core_agent],
     )
+    app_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan_with_http_pool(application):
+        async with http_pool, app_lifespan(application) as state:
+            yield state
+
+    app.router.lifespan_context = lifespan_with_http_pool
     # user:“新增 item 写入端点（推荐）”+(写入复用真实 turn 的路径：runItem 事件
     # → AppPersistenceHost 的事务内投影（core.items + item_order）→ live hub 广播。
     # 这里只做接线，校验、id 派生和事件形状都在 app/session_items.py 里。)
@@ -1366,9 +1464,11 @@ def create_core_agent_http_app(
         ),
         prefix="/api/core",
     )
+    app.state.local_realtime = realtime
     app.include_router(create_core_live_router(live_context), prefix="/api/core")
     if local_models is not None:
         app.include_router(local_models_router(local_models, local_models_token), prefix="/api/core")
+        app.include_router(create_realtime_router(realtime), prefix="/api/core")
     from ..file_library.http import create_file_library_router
     app.include_router(
         create_file_library_router(

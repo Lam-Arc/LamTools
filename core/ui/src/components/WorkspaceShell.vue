@@ -107,10 +107,10 @@
         :aria-controls="leftDrawerId"
         :aria-expanded="leftDrawerShown"
         :aria-label="projectSidebarToggleLabel"
-        :title="projectSidebarToggleLabel"
+        :title="props.platform === 'desktop' ? t('更多') : projectSidebarToggleLabel"
         @click="toggleLeftDrawer"
       >
-        <PanelLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
+        <component :is="props.platform === 'desktop' ? Menu : PanelLeft" :size="16" :stroke-width="1.8" aria-hidden="true" />
       </button>
       <!-- (优先放左下角，侧栏不可见时才回到可触及的入口)。 -->
       <slot v-if="!leftDrawerShown && !desktopSingleColumn" name="root-utilities" />
@@ -374,7 +374,7 @@ import { gsap } from 'gsap'
 import { computed, nextTick, onMounted, onUnmounted, ref, toRef, useId, watch } from 'vue'
 import { MOTION, shouldSkipMotion } from '@/motion/presets'
 import type { WorkspaceLayout } from '@/workspace'
-import { PanelLeft } from 'lucide-vue-next'
+import { Menu, PanelLeft } from 'lucide-vue-next'
 import { useComposerLayout } from '@/composables/useComposerLayout.ts'
 import {
   LEFT_DRAWER_WIDTH_MAX,
@@ -1007,6 +1007,7 @@ watch(() => props.contentWidth, (val) => {
 defineExpose({
   desktopSingleColumn,
   switchWorkspaceLayout,
+  leftDrawerShown,
   leftPinned,
   closeLeftDrawer,
   rightPinned,
