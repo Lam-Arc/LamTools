@@ -17,8 +17,8 @@ if (-not $env:RUNNER_TEMP) {throw 'Run this test only on the isolated Windows re
 $root=Join-Path $env:RUNNER_TEMP ("sunday-in-app-target-"+[guid]::NewGuid().ToString('N').Substring(0,8))
 $decoy=Join-Path $root 'RegisteredCopy'
 $portable=Join-Path $root 'Portable Constant'
-$home=Join-Path $portable '.lam'
-New-Item -ItemType Directory $root,$home,(Join-Path $portable 'sunday-backend') -Force | Out-Null
+$targetDataDir=Join-Path $portable '.lam'
+New-Item -ItemType Directory $root,$targetDataDir,(Join-Path $portable 'sunday-backend') -Force | Out-Null
 function Assert($condition,[string]$message){
     if (-not $condition) {throw "IN-APP UPGRADE TARGET FAILED: $message"}
     Write-Host "  ok: $message"
@@ -50,7 +50,7 @@ try {
     Copy-Item -LiteralPath $decoyHost -Destination (Join-Path $portable 'Sunday.exe')
     # The Windows Constant directory still uses the older non-hyphenated name.
     Copy-Item -LiteralPath $decoyCore -Destination (Join-Path $portable 'sunday-backend\SundayCore.exe')
-    $marker=Join-Path $home 'previous-user-data.txt'
+    $marker=Join-Path $targetDataDir 'previous-user-data.txt'
     $content='portable user state marker ' + [guid]::NewGuid().ToString('n')
     Set-Content -LiteralPath $marker -Value $content -Encoding utf8
 
@@ -59,8 +59,8 @@ try {
     Assert ((Invoke-Setup $next $inApp 'invalid-launch') -ne 0) 'unverified in-app target is refused, without installing to the registry fallback'
     Assert ((Get-FileHash -LiteralPath $decoyHost).Hash -eq $hostBefore) 'refusal did not modify the different registered program'
 
-    $env:LAMTOOLS_HOME=$home
-    $env:LAMTOOLS_CORE_DATA_DIR=$home
+    $env:LAMTOOLS_HOME=$targetDataDir
+    $env:LAMTOOLS_CORE_DATA_DIR=$targetDataDir
     Assert ((Invoke-Setup $next $inApp 'normal-in-app') -eq 0) 'normal in-app installer succeeds without /DIR with its original /SILENT /NORESTART /AUTORESTART=1 switches'
     $newHost=Join-Path $portable 'Sunday.exe'
     $newCore=Join-Path $portable 'sunday-backend\sunday-core.exe'
@@ -76,7 +76,7 @@ try {
         if(!$running) {Start-Sleep -Milliseconds 400}
     }
     Assert ([bool]$running) 'the updater reopens the same portable installation'
-    $portLog=Join-Path $home 'backend.log'
+    $portLog=Join-Path $targetDataDir 'backend.log'
     $ready=$false
     $limit=(Get-Date).AddSeconds(120)
     while(!$ready -and (Get-Date) -lt $limit){

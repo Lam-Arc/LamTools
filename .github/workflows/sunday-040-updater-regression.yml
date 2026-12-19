@@ -1,0 +1,28 @@
+name: Windows 0.4.0 in-app target regression
+on:
+  push:
+    branches:
+      - 'sunday/windows-proof-0.4.0'
+permissions:
+  contents: read
+jobs:
+  verify-windows-in-app-target-040:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify exact original draft installer, manifest and previous official release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B scripts/verify-release-input-040.py
+      - name: Real Windows automatic update with two installations and no directory override
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'installer-040/Sunday_0.4.0_x64-setup.exe'
+          $prior = Join-Path $env:RUNNER_TEMP 'installer-040/Sunday_0.3.55_x64-setup.exe'
+          ./scripts/verify-in-app-update-target.ps1 -Installer $installer -PriorInstaller $prior

@@ -21,12 +21,17 @@ def download(row,out,expected):
     check(out.stat().st_size==size and sha(out)==digest,'Transferred bytes mismatch '+name)
     print('Verified',name,size,digest,flush=True)
 def main():
-    check(os.environ.get('GITHUB_REPOSITORY')==REPO and os.environ.get('GITHUB_REF')=='refs/tags/v'+VER,'Repository or tag mismatch')
+    test_ref='refs/heads/sunday/windows-proof-0.4.0'
+    ref=os.environ.get('GITHUB_REF')
+    check(os.environ.get('GITHUB_REPOSITORY')==REPO and ref in ('refs/tags/v'+VER,test_ref),'Repository or exact verification ref mismatch')
+    pinned_source='1887b2c858c46bd5deecf09cc89a1cef6337d1a7'
+    check(gh('repos/'+REPO+'/git/ref/tags/v'+VER)['object']['sha']==pinned_source,'Immutable release source mismatch')
     root=Path(os.environ['RUNNER_TEMP'])/'installer-040';root.mkdir()
     expected=json.loads((ROOT/'release-input-040.json').read_bytes())
     releases=gh(BASE+'?per_page=20')
     draft=[r for r in releases if r['tag_name']=='v'+VER]
     check(len(draft)==1 and draft[0]['draft'] and not draft[0]['prerelease'],'Unique approved draft required')
+    check(draft[0]['target_commitish']==pinned_source,'Draft targets a different release source')
     rows={r['name']:r for r in draft[0]['assets']}
     check(set(rows)==set(expected),'Draft asset set mismatch')
     for name,x in expected.items():
