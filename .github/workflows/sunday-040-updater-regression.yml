@@ -4,7 +4,9 @@ on:
     branches:
       - 'sunday/windows-proof-0.4.0'
 permissions:
-  contents: read
+  # GitHub requires release-write contents permission to list private drafts.
+  # The token is exposed solely to the read-only asset verification step.
+  contents: write
 jobs:
   verify-windows-in-app-target-040:
     runs-on: windows-latest
