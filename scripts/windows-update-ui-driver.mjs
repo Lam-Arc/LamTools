@@ -96,6 +96,35 @@ try {
     // established by the external process/hash/state checks, not by CDP alone.
     await click(confirm)
     console.log(JSON.stringify({ phase, oldVersion, version, confirmedInUi: true }))
+    // Read only visible state of the real update dialog. Never invoke an RPC
+    // or retry the click: the old app itself must download and hand off.
+    const started = Date.now()
+    let previous = ''
+    do {
+      if (ws.readyState !== WebSocket.OPEN) break
+      let dialog
+      try {
+        dialog = await evaluate(`(() => {
+          const card=document.querySelector('[data-update-card]')
+          if (!card) return { visible:false }
+          const text=(s)=>card.querySelector(s)?.innerText.trim().slice(0,800) || ''
+          return {visible:true, action:text('[data-update-confirm]'),
+            status:text('[data-update-card-status]'),
+            percentage:text('[data-update-percent]'), error:text('[data-update-card-error]')}
+        })()`)
+      } catch (error) {
+        console.log(JSON.stringify({ observedAfterMs: Date.now()-started, cdpEnded: String(error).slice(0,200) }))
+        break
+      }
+      const state = JSON.stringify(dialog)
+      if (state !== previous) console.log(JSON.stringify({ observedAfterMs: Date.now()-started, ...dialog }))
+      previous = state
+      if (dialog.error) {
+        process.exitCode = 2
+        break
+      }
+      await sleep(3000)
+    } while (Date.now()-started < 255000)
   } else {
     const left = '[data-ws2-root-anchor] [data-workspace-more]'
     const right = '[data-window-controls] [data-project-sidebar-placement="titlebar-right"]'

@@ -64,6 +64,9 @@ function Assert-WebViewFixtureOwner([int]$hostProcessId,[int]$debugPort){
 }
 
 $feed=$null
+$gateFailed=$false
+$diagnostics=Join-Path $env:RUNNER_TEMP 'sunday-windows-update-ui-diagnosis'
+$uiTrace=Join-Path $diagnostics 'update-ui.log'
 $oldEnv=@{}
 foreach($key in @('LAMTOOLS_DESKTOP_UPDATE_URL','LAMTOOLS_UPDATE_DIR','LAMTOOLS_CORE_CONFIG_ROOT','WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS')){
     $oldEnv[$key]=[Environment]::GetEnvironmentVariable($key,'Process')
@@ -154,9 +157,10 @@ try {
         $nativeOld=Start-Process -FilePath (Join-Path $portable 'Sunday.exe') -WorkingDirectory $portable -PassThru
         $nativeOldPid=$nativeOld.Id
         Assert-WebViewFixtureOwner $nativeOldPid $debugPort
-        & node (Join-Path $PSScriptRoot 'windows-update-ui-driver.mjs') $debugPort update $oldVersion $nextVersion $fixtureId
-        Assert ($LASTEXITCODE -eq 0) 'real 0.4.0 update card confirmed the pinned version'
-        Assert ($nativeOld.WaitForExit(300000)) 'the old application quits itself after hand-off'
+        New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null
+        & node (Join-Path $PSScriptRoot 'windows-update-ui-driver.mjs') $debugPort update $oldVersion $nextVersion $fixtureId | Tee-Object -FilePath $uiTrace | Out-Host
+        Assert ($LASTEXITCODE -eq 0) 'real 0.4.0 update card confirmed the pinned version without a visible error'
+        Assert ($nativeOld.WaitForExit(45000)) 'the old application quits itself after hand-off'
         $received=Join-Path (Join-Path $env:LAMTOOLS_UPDATE_DIR $verifiedInstallerHash.ToLowerInvariant()) ([IO.Path]::GetFileName($next))
         Assert ((Test-Path -LiteralPath $received) -and (Get-FileHash -LiteralPath $received -Algorithm SHA256).Hash -eq $verifiedInstallerHash) 'the application downloaded the exact staged installer to an initially empty verified cache'
         Assert (Select-String -LiteralPath $feedStdout -SimpleMatch 'manifest ' -Quiet) 'the real updater used the local manifest'
@@ -222,7 +226,34 @@ try {
             preserved_portable_marker=$true; preserved_project_marker=$true; reopened_health_ok=$true; user_entry_points_ok=$true
         } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'sunday-windows-update-ui-proof.json') -Encoding utf8NoBOM
     }
+} catch {
+    $gateFailed=$true
+    throw
 } finally {
+    if ($UiManifest -and $gateFailed) {
+        # Disposable synthetic test data only. Keep bounded tails before cleanup;
+        # the proof remains required in its original, separate success step.
+        New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null
+        $files=@{
+            'feed.log'=(Join-Path $root 'feed.log')
+            'feed-error.log'=(Join-Path $root 'feed-error.log')
+            'core.log'=(Join-Path $portableDataDir 'backend.log')
+            'installer.log'=(Join-Path $root 'verified-download\install-last.log')
+            'installer-failure.log'=(Join-Path $root 'verified-download\install-failure.txt')
+        }
+        foreach($item in $files.GetEnumerator()){
+            if(Test-Path -LiteralPath $item.Value){
+                $tail=Get-Content -LiteralPath $item.Value -Tail 120 -ErrorAction SilentlyContinue
+                $tail | Set-Content -LiteralPath (Join-Path $diagnostics $item.Key) -Encoding utf8NoBOM
+                if($item.Key -in @('feed.log','feed-error.log')){$tail | Out-Host}
+            }
+        }
+        $cache=Join-Path $root 'verified-download'
+        if(Test-Path -LiteralPath $cache){
+            Get-ChildItem -LiteralPath $cache -File -Recurse | Select-Object -First 30 Name,Length |
+                ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $diagnostics 'cache-file-sizes.json') -Encoding utf8NoBOM
+        }
+    }
     if ($feed -and !$feed.HasExited) { Stop-Process -Id $feed.Id -ErrorAction SilentlyContinue }
     foreach($key in $oldEnv.Keys){[Environment]::SetEnvironmentVariable($key,$oldEnv[$key],'Process')}
     $env:LAMTOOLS_HOME=$oldHome

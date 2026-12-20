@@ -317,6 +317,13 @@ jobs:
           name: windows-update-ui-proof
           path: '${{ runner.temp }}/sunday-windows-update-ui-proof.json'
           if-no-files-found: error
+      - name: Retain synthetic update diagnostics when the gate fails
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-update-ui-diagnosis
+          path: '${{ runner.temp }}/sunday-windows-update-ui-diagnosis'
+          if-no-files-found: ignore
 
   build-windows:
     if: ${{ github.ref != 'refs/heads/sunday/windows-release-0.4.2' && github.ref != 'refs/tags/v0.3.54' && github.ref != 'refs/tags/v0.3.55' && github.ref != 'refs/tags/v0.4.0' && github.ref != 'refs/tags/v0.4.2' && (github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true)) }}
