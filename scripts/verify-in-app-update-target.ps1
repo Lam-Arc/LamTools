@@ -20,7 +20,8 @@ $root=Join-Path $env:RUNNER_TEMP ("sunday-in-app-target-"+[guid]::NewGuid().ToSt
 $decoy=Join-Path $root 'RegisteredCopy'
 $portable=Join-Path $root 'Portable Constant'
 $portableDataDir=Join-Path $portable '.lam'
-New-Item -ItemType Directory $root,$portableDataDir,(Join-Path $portable 'sunday-backend') -Force | Out-Null
+New-Item -ItemType Directory $root,$portableDataDir -Force | Out-Null
+if (!$UiManifest) { New-Item -ItemType Directory (Join-Path $portable 'sunday-backend') -Force | Out-Null }
 function Assert($condition,[string]$message){
     if (-not $condition) {throw "IN-APP UPGRADE TARGET FAILED: $message"}
     Write-Host "  ok: $message"
@@ -81,9 +82,23 @@ try {
     $hostBefore=(Get-FileHash -LiteralPath $decoyHost).Hash
     $coreBefore=(Get-FileHash -LiteralPath $decoyCore).Hash
     Assert ((Get-Item -LiteralPath $decoyHost).VersionInfo.ProductVersion -eq $oldVersion) 'registered and portable starting binaries are the previous version'
-    Copy-Item -LiteralPath $decoyHost -Destination (Join-Path $portable 'Sunday.exe')
-    # The Windows Constant directory still uses the older non-hyphenated name.
-    Copy-Item -LiteralPath $decoyCore -Destination (Join-Path $portable 'sunday-backend\SundayCore.exe')
+    if ($UiManifest) {
+        # The real UI launcher needs the complete installed PyInstaller onedir
+        # payload, not just the bootloader used by the installer-target fixture.
+        foreach ($item in Get-ChildItem -LiteralPath $decoy -Force) {
+            if ($item.Name -match '(?i)^unins\d+\.(exe|dat|msg)$' -or $item.Name -in @('.lam','lam_projects')) {continue}
+            Assert (!(($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) 'the registered fixture payload entry is regular'
+            Copy-Item -LiteralPath $item.FullName -Destination $portable -Recurse -Force
+        }
+        $portableCore=Join-Path $portable 'sunday-backend\sunday-core.exe'
+        Assert ((Get-FileHash -LiteralPath $portableCore).Hash -eq $coreBefore) 'portable copy has the verified previous native Core'
+        Assert (Test-Path -LiteralPath (Join-Path $portable 'sunday-backend\_internal\python314.dll') -PathType Leaf) 'portable copy has the previous Core onedir runtime'
+        # Preserve the legacy Constant bootloader naming regression coverage.
+        Move-Item -LiteralPath $portableCore -Destination (Join-Path $portable 'sunday-backend\SundayCore.exe')
+    } else {
+        Copy-Item -LiteralPath $decoyHost -Destination (Join-Path $portable 'Sunday.exe')
+        Copy-Item -LiteralPath $decoyCore -Destination (Join-Path $portable 'sunday-backend\SundayCore.exe')
+    }
     $marker=Join-Path $portableDataDir 'previous-user-data.txt'
     $content='portable user state marker ' + [guid]::NewGuid().ToString('n')
     Set-Content -LiteralPath $marker -Value $content -Encoding utf8
