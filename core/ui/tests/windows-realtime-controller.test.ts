@@ -79,6 +79,8 @@ it('starts exactly the native monitor service; never uploads pixels from Windows
     f.pcm()
     await vi.waitFor(()=>expect(f.route.getState()).toMatchObject({phase:'active',source:'opencode-go'}))
     expect(f.picker).not.toHaveBeenCalled()
+    expect(mock.mic).toHaveBeenCalledOnce()
+    expect(mock.mic.mock.calls[0][3]).toEqual({ echoCancellation: false })
     const starts=mock.native.mock.calls.filter(([cmd])=>cmd!=='native_dictation')
     expect(starts).toEqual([['realtime_screen_start',{id:expect.stringMatching(/^[0-9a-f]{32}$/),modelRecord:selected.id}]])
     expect(f.bodies.some(row=>row.action==='start'||row.action==='frame'||'frame' in row)).toBe(false)

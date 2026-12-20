@@ -18,6 +18,10 @@ on:
         description: 'Rebuild Linux assets from an existing release tag using bounded HTTPS mirrors'
         type: boolean
         default: false
+      windows_042_lifecycle_only:
+        description: 'Windows 0.4.2: validate installer lifecycle, not the application update UI'
+        type: boolean
+        default: false
       expected_version:
         description: 'Version expected from the public update channel'
         type: string
@@ -304,7 +308,23 @@ jobs:
           $installer = Join-Path $env:RUNNER_TEMP 'installer-042/Sunday_0.4.2_x64-setup.exe'
           $prior = Join-Path $env:RUNNER_TEMP 'installer-042/Sunday_0.4.0_x64-setup.exe'
           ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer -PriorInstaller $prior
+          [ordered]@{
+            prior_version='0.4.0'; version='0.4.2'
+            installer_sha256=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+            installer_size=(Get-Item -LiteralPath $installer).Length
+            prior_sha256=(Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant()
+            fresh_launch_healthy=$true; installed_upgrade_healthy=$true; refused_lock_without_damage=$true
+            installer_autorestart_healthy=$true; preserved_settings_and_projects=$true; uninstall_healthy=$true
+            does_not_prove_app_update_ui=$true
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'sunday-windows-installer-lifecycle-proof.json') -Encoding utf8NoBOM
+      - name: Retain installer lifecycle evidence (not the app's update UI)
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-lifecycle-proof
+          path: '${{ runner.temp }}/sunday-windows-installer-lifecycle-proof.json'
+          if-no-files-found: error
       - name: Verify the installed update UI, same-path restart and workspace controls
+        if: ${{ inputs.windows_042_lifecycle_only != true }}
         shell: pwsh
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'installer-042/Sunday_0.4.2_x64-setup.exe'
@@ -312,6 +332,7 @@ jobs:
           $manifest = Join-Path $env:RUNNER_TEMP 'installer-042/desktop-update.json'
           ./scripts/verify-in-app-update-target.ps1 -Installer $installer -PriorInstaller $prior -UiManifest $manifest
       - name: Retain exact Windows UI upgrade evidence
+        if: ${{ inputs.windows_042_lifecycle_only != true }}
         uses: actions/upload-artifact@v4
         with:
           name: windows-update-ui-proof

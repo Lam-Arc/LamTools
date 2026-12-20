@@ -430,3 +430,74 @@ async def test_transport_send_reports_route_without_exposing_remote_correlation_
         await extra["extensions"]["trace"]("http11.send_request_body.complete", {"data":"PRIVATE"})
         assert ("core","http_body_sent",{"wire":"mock-wire","route":route}) in stamps
     assert "PRIVATE" not in repr(stamps)
+
+@pytest.mark.asyncio
+async def test_completed_replies_drain_in_order_without_blocking_realtime_speech(make, monkeypatch):
+    from lamtools_core.overlay import text_presets
+
+    clock = [1000.0]
+    monkeypatch.setattr(text_presets, "time", SimpleNamespace(time=lambda: clock[0]))
+    desktop = text_presets.DesktopText()
+    voice_id = "native-voice-workspace"
+    assert desktop.subtitle_voice(voice_id, True)["caption"] is None
+    replies = ["冬" * 438 + "。", "雪" * 320 + "。", "春" * 670 + "。"]
+    requests = []
+    steering = RuntimeTaskRegistry()
+
+    class Caller:
+        async def stream(self, request):
+            index = len(requests)
+            requests.append([msg.content for msg in request.messages if msg.role == "user"])
+            yield LLMStreamEvent(kind="content_delta", content=replies[index])
+            yield LLMStreamEvent(kind="done", finish_reason="stop")
+
+    # Override only the local model and clocks: normal agent and desktop/voice
+    # queues are used with a slow (not broken) renderer.
+    service = Realtime(make, subtitle=desktop.enqueue_realtime_reply, main_agent_factory=lambda owner, session:
+                       RealtimeMainAgent(owner, session, steering, client=Caller()))
+
+    async def send(action, **kw):
+        return await service.dispatch(dict(action=action, id=ID, **kw))
+
+    try:
+        await send("start")
+        first = await send("input", **node(0, "请讲这个故事", boundary="native_punctuation"))
+        assert first["speechReceipt"] == {"turn": 0, "offset": 1}
+        await until(lambda: service.session.reply_seq == 1)
+        clock[0] += 3.25
+        first_cue = desktop.subtitle_voice(voice_id, True)["caption"]
+        assert first_cue and first_cue["text"] == replies[0]
+
+        # The same workload used to overflow the temporary subtitle budget.
+        await send("input", **node(1, "继续", ending=True))
+        await until(lambda: service.session.reply_seq == 2)
+        assert desktop.subtitle_voice(voice_id, True)["caption"] == first_cue
+        with pytest.raises(ValueError, match="字幕"):
+            desktop.subtitle("普通短字幕")
+
+        # While the first reply is still being voiced, a new speech turn is
+        # accepted and the full next result is retained beyond 520 characters.
+        third = await send("input", **node(10, "第三条正常语音", ending=True))
+        assert third["speechReceipt"] == {"turn": 1, "offset": 11}
+        await until(lambda: service.session.reply_seq == 3)
+        status = await send("status")
+        assert status["state"] == "active" and status["reply"] == replies[2]
+        assert requests[-1][-1] == "第三条正常语音"
+        assert desktop.subtitle_voice(voice_id, True)["caption"] == first_cue
+
+        # Clock advancement stands in for time, not renderer/voice receipt.
+        # Consume native playback IDs, including the replies queued above.
+        actual_voiced = {}
+        for _ in range(1500):
+            clock[0] += .25
+            cue = desktop.subtitle_voice(voice_id, True)["caption"]
+            if cue and cue["playbackId"] not in actual_voiced:
+                actual_voiced[cue["playbackId"]] = cue["text"]
+                assert desktop.subtitle_playback_ended(cue["playbackId"], "completed", round(clock[0]*1000))
+            if len(actual_voiced) == 3:
+                break
+        assert list(actual_voiced.values()) == replies
+        await send("stop")
+        assert service.session is None
+    finally:
+        await service.close()

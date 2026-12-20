@@ -1,11 +1,11 @@
 {
   "Sunday_0.4.2_x64-setup.exe": {
-    "size": 204120798,
-    "sha256": "21f0f22447a633250ce39733ff6fdcdd51f4b6efa9fe3a3ab7444847787d324e"
+    "size": 204130453,
+    "sha256": "913132c6399c7d10c1e712c8fb835d6e150f4e9827e6c375624f8ab81d2d6961"
   },
   "desktop-update.json": {
     "size": 2459,
-    "sha256": "2efc457b6aea0a9a228a92e89abd7589807625cc2c2a0dc5207defb92d5a8478"
+    "sha256": "8772409b0ac5cafc7ebc08c993b84c4c0141d3dc7cf12d93d405576d69af6a49"
   },
   "Sunday-TTS-Shared-CUDA-12.8-v1-windows-x64.zip": {
     "size": 698497205,

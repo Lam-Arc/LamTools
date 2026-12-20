@@ -5,6 +5,7 @@ import asyncio
 from collections import OrderedDict, deque
 from dataclasses import dataclass
 from hashlib import sha256
+from itertools import islice
 import logging
 import os
 import re
@@ -85,10 +86,14 @@ TOOL_DEFINITIONS = (
 )
 
 
+def _plain_text(value: str) -> str:
+    return INVALID.sub("", value.replace("\r\n", "\n").replace("\r", "\n")).strip()
+
+
 def _clean(value: object, limit: int) -> str:
     if not isinstance(value, str) or len(value) > limit:
         raise ValueError(f"请输入 1 到 {limit} 个字符的普通文字。")
-    normalized = INVALID.sub("", value.replace("\r\n", "\n").replace("\r", "\n")).strip()
+    normalized = _plain_text(value)
     if not normalized:
         raise ValueError("请输入非空文字。")
     return normalized
@@ -225,9 +230,20 @@ class DesktopText:
             return True
 
     def subtitle(self, text: str, *, playback_id: str | None = None) -> dict:
-        cleaned = _clean(text, MAX_TEXT)
+        return self._enqueue_subtitle(_clean(text, MAX_TEXT), playback_id, bounded=True)
+
+    def enqueue_realtime_reply(self, text: str) -> dict:
+        # These are completed replies, not ad-hoc overlay requests. Let the
+        # existing subtitle/voice consumer drain them in order without making a
+        # busy renderer reject the conversation or discard a reply.
+        cleaned = _plain_text(text)
+        if not cleaned:
+            return {"pages": 0, "queued": False}
+        return self._enqueue_subtitle(cleaned, None, bounded=False)
+
+    def _enqueue_subtitle(self, cleaned: str, playback_id: str | None, *, bounded: bool) -> dict:
         parts = subtitle_pages(cleaned)
-        if len(parts) > 14:
+        if bounded and len(parts) > 14:
             raise ValueError("字幕分页太多，请缩短文字或减少换行。")
         if playback_id is not None:
             _validate_playback_id(playback_id)
@@ -244,7 +260,7 @@ class DesktopText:
                     if prior.text_digest != text_digest:
                         raise ValueError("这一播放编号已绑定另一条字幕。")
                     return prior.receipt()
-            if len(self._subtitle_pages) + len(parts) > SUBTITLE_QUEUE_PAGES:
+            if bounded and len(self._subtitle_pages) + len(parts) > SUBTITLE_QUEUE_PAGES:
                 raise ValueError("字幕队列已满，请稍后再试。")
             pages = []
             for index, part in enumerate(parts):
@@ -253,15 +269,16 @@ class DesktopText:
                 pages.append(_SubtitlePage(part, entrance, max(.24, typing), subtitle_read_seconds(part),
                                            playback_id if index == len(parts) - 1 else None, playback_id))
             queued = bool(self._subtitle_pages)
-            # Budget actual reading work. Unknown audio duration is not queued text.
-            pending = iter(self._subtitle_pages)
-            head = next(pending, None)
             subtitle_now = self._listening.started_at if self._listening and not self._listening.realtime else now
-            remaining = (.85 if head is None else
-                         max(0, self._subtitle_start + head.duration - subtitle_now)
-                         + sum(page.duration for page in pending))
-            if remaining + sum(page.duration for page in pages) > SUBTITLE_QUEUE_SECONDS:
-                raise ValueError("字幕等候时间已达上限，请稍后再试。")
+            if bounded:
+                # Budget actual reading work. Unknown audio duration is not queued text.
+                pending = iter(self._subtitle_pages)
+                head = next(pending, None)
+                remaining = (.85 if head is None else
+                             max(0, self._subtitle_start + head.duration - subtitle_now)
+                             + sum(page.duration for page in pending))
+                if remaining + sum(page.duration for page in pages) > SUBTITLE_QUEUE_SECONDS:
+                    raise ValueError("字幕等候时间已达上限，请稍后再试。")
             if not queued:
                 self._subtitle_start = subtitle_now + .85
                 self._subtitle_id = uuid.uuid4().hex
@@ -482,7 +499,9 @@ class DesktopText:
             return {"id": self._subtitle_id, "pages": [page], "expires_at": max(now + 1, page["ends_at"]),
                     "listening": listening.snapshot(now)}
         rows = []
-        for page in self._subtitle_pages:
+        # Keep the renderer looking only as far ahead as its existing window;
+        # later replies stay queued and become visible as pages are consumed.
+        for page in islice(self._subtitle_pages, SUBTITLE_QUEUE_PAGES):
             rendered = self._subtitle_page(page, start, now)
             rows.append(rendered)
             start = rendered["ends_at"]

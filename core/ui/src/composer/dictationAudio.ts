@@ -14,6 +14,7 @@ export async function capturePcm(
   onFrame: (samples: Int16Array, rate: number) => void,
   interrupted: () => void,
   signal: AbortSignal,
+  { echoCancellation = true }: { echoCancellation?: boolean } = {},
 ): Promise<PcmCapture> {
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext || !window.AudioWorkletNode) {
     throw new DOMException('', 'NotSupportedError')
@@ -24,7 +25,7 @@ export async function capturePcm(
   let stream: MediaStream
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audio: { channelCount: 1, echoCancellation, noiseSuppression: true, autoGainControl: true },
       video: false,
     })
   } catch (error) {

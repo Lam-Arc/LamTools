@@ -658,7 +658,7 @@ class RealtimeMainAgent:
                     if self.tools.live() and result.decision != "failed":
                         reply = result.message.strip()
                         if reply and reply not in ("WAIT", "WAIT.", "WAIT。"):
-                            self.service.emit(s, reply[:520])
+                            self.service.emit(s, reply)
                 finally:
                     self.running = False
                     self.run_id = ""

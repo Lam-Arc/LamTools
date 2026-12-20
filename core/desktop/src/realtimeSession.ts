@@ -562,7 +562,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       if (active !== r) return
       if (d.issue) throw Error('无法启动本机听写：' + d.issue)
       r.microphone = await capturePcm((pcm, rate) => onPcm(r, pcm, rate),
-        () => fail(r, Error('麦克风已中断，已经退出实时模式。')), r.abort.signal)
+        () => fail(r, Error('麦克风已中断，已经退出实时模式。')), r.abort.signal, { echoCancellation: false })
       if (active !== r) { await r.microphone?.stop(); return }
       r.lastAudio = performance.now()
       confirmReadiness(r)

@@ -84,7 +84,7 @@ class Conversation:
 
 
 class Realtime:
-    def __init__(self, models: Any, *, subtitle=TEXT_PRESETS.subtitle, desktop_factory=desktop.NativeDesktop,
+    def __init__(self, models: Any, *, subtitle=TEXT_PRESETS.enqueue_realtime_reply, desktop_factory=desktop.NativeDesktop,
                  main_agent_factory=None, selected_model_factory=None) -> None:
         self.models = models
         self.desktop_factory = desktop_factory
