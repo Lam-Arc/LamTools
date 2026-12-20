@@ -165,36 +165,8 @@ fn derive_filename(url: &reqwest::Url) -> String {
         name
     }
 }
-pub fn route(
-    p: &Value,
-    accelerator_port: Option<u16>,
-    proxy_running: bool,
-) -> Result<(&'static str, String), String> {
-    let mode = if let Some(value) = p.get("route") {
-        value.as_str().ok_or("下载线路无效")?
-    } else if let Some(value) = p.get("proxy") {
-        if value.as_bool().ok_or("proxy 必须是布尔值")? {
-            "proxy"
-        } else {
-            "direct"
-        }
-    } else {
-        "auto"
-    };
-    match mode {
-        "auto" => Ok((
-            "auto",
-            accelerator_port
-                .filter(|p| *p > 0)
-                .map(|p| format!("http://127.0.0.1:{p}"))
-                .unwrap_or_default(),
-        )),
-        "direct" => Ok(("direct", String::new())),
-        "proxy" if proxy_running => Ok(("proxy", "http://127.0.0.1:17890".into())),
-        "proxy" => Err("请先启动代理".into()),
-        _ => Err("下载线路应为 auto、direct 或 proxy".into()),
-    }
-}
+#[cfg(test)]
+use crate::routes::route;
 // user:“修”+(三个下载入口共用后台参数处理和线路决策)。
 #[cfg(test)]
 mod tests {

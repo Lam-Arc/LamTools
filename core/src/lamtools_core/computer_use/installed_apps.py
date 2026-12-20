@@ -1,7 +1,7 @@
 """Demand-only lookup in Windows' registered application folder.
 
 Neither catalog records nor executable identities go into model context. The
-desktop adapter supplies one spoken name; Windows supplies a unique local ID.
+desktop adapter supplies one catalog label; Windows supplies a unique local ID.
 """
 from __future__ import annotations
 
@@ -198,8 +198,8 @@ def _catalog(name: str):
 
 
 def resolve(name: str) -> Resolution:
-    if (not name.strip() or len(name) > 64 or
-            re.search(r"[\\/:<>?*|=;\x00-\x1f]", name)):
+    if (not isinstance(name, str) or not name.strip() or any(ord(ch) < 32 for ch in name)
+            or re.match(r"^(?:[A-Za-z]:[\\/]|[\\/]|[A-Za-z][A-Za-z0-9+.-]*://)", name.strip())):
         return Resolution("missing")
     matches: dict[tuple[str, str], InstalledApp] = {}
     try:

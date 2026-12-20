@@ -539,7 +539,7 @@ def create_core_agent_http_app(
                                                        constraints=realtime_constraints)
         )
         from lamtools_core.local_models import realtime_model
-        from lamtools_core.local_models.realtime_opencode import OPENCODE_GO_URL, OPENCODE_REALTIME_OUTPUT_TOKENS
+        from lamtools_core.local_models.realtime_model import OPENCODE_GO_URL, OPENCODE_REALTIME_OUTPUT_TOKENS
         from lamtools_core.config.provider_store import (
             ApiKeyValidationError, MASKED_API_KEY, validate_api_key_text,
         )
@@ -1468,7 +1468,7 @@ def create_core_agent_http_app(
     app.include_router(create_core_live_router(live_context), prefix="/api/core")
     if local_models is not None:
         app.include_router(local_models_router(local_models, local_models_token), prefix="/api/core")
-        app.include_router(create_realtime_router(realtime), prefix="/api/core")
+        app.include_router(create_realtime_router(realtime, native_token=local_models_token), prefix="/api/core")
     from ..file_library.http import create_file_library_router
     app.include_router(
         create_file_library_router(

@@ -46,7 +46,7 @@
     <!-- Phones have no hover edge: one visible control opens the drawer, and it leaves
          as soon as the drawer is open. -->
     <button
-      v-if="showDrawerToggle && isNarrowViewport && leftDrawerAvailable && !leftOpen"
+      v-if="!props.titlebarLeftSidebar && showDrawerToggle && isNarrowViewport && leftDrawerAvailable && !leftOpen"
       class="mobile-drawer-toggle"
       type="button"
       data-mobile-drawer-toggle
@@ -99,7 +99,7 @@
     >
       <!-- user:“手动缩回后也应该有打开方式”+(左上角同一按钮明确显示打开和收起状态)。 -->
       <button
-        v-if="compactChrome && !collapseLeftSidebar && (desktopLeftOverlay || !requireLeftSidebar)"
+        v-if="!props.titlebarLeftSidebar && projectSidebarToggleAvailable"
         ref="projectSidebarToggle"
         class="btn btn--ghost project-sidebar-toggle"
         type="button"
@@ -114,7 +114,7 @@
       </button>
       <!-- (优先放左下角，侧栏不可见时才回到可触及的入口)。 -->
       <slot v-if="!leftDrawerShown && !desktopSingleColumn" name="root-utilities" />
-      <slot v-if="!desktopSingleColumn" name="root-entry" />
+      <slot v-if="!desktopSingleColumn || props.titlebarLeftSidebar" name="root-entry" />
     </div>
     <div
       v-if="showRightPanel"
@@ -155,7 +155,7 @@
       </template>
       <template v-if="$slots.primary" #primary>
         <!-- (复用模式切换菜单，设备入口沿用抽屉页脚。) -->
-        <div v-if="desktopSingleColumn && $slots['root-entry']" class="drawer-mode">
+        <div v-if="desktopSingleColumn && !props.titlebarLeftSidebar && $slots['root-entry']" class="drawer-mode">
           <slot name="root-entry" />
         </div>
         <slot name="primary" />
@@ -241,7 +241,14 @@
     <div v-if="$slots['workspace-overlays']" class="workspace-chrome-overlays">
       <slot name="workspace-overlays" />
     </div>
-    <slot name="window-controls" :single-column="desktopSingleColumn" />
+    <slot name="window-controls" :single-column="desktopSingleColumn"
+      :left-sidebar="props.titlebarLeftSidebar && projectSidebarToggleAvailable ? {
+        controls: leftDrawerId,
+        expanded: leftDrawerShown,
+        label: projectSidebarToggleLabel,
+        toggle: toggleLeftDrawer,
+        setElement: setProjectSidebarToggle,
+      } : undefined" />
 
     <!-- ===== Floating Composer ===== -->
     <ComposerBar
@@ -394,6 +401,7 @@ const props = withDefaults(
   defineProps<{
     compactChrome?: boolean
     requireLeftSidebar?: boolean
+    titlebarLeftSidebar?: boolean
     productName: string
     pluginRpc?: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
     sidebarTitle?: string
@@ -558,6 +566,12 @@ const {
 })
 
 const projectSidebarToggle = ref<HTMLButtonElement | null>(null)
+const projectSidebarToggleAvailable = computed(() =>
+  props.compactChrome && !props.collapseLeftSidebar && (desktopLeftOverlay.value || !props.requireLeftSidebar),
+)
+function setProjectSidebarToggle(element: unknown): void {
+  projectSidebarToggle.value = element instanceof HTMLButtonElement ? element : null
+}
 const desktopLeftDrawerOverlayShown = computed(() => desktopLeftOverlay.value && leftDrawerShown.value)
 // (网页原生窗口不能盖住抽屉，关闭或离开窄屏立即释放。)
 const glassGuard = useOverlayGuard()
@@ -1006,6 +1020,8 @@ watch(() => props.contentWidth, (val) => {
 
 defineExpose({
   desktopSingleColumn,
+  desktopLeftDrawerOverlayShown,
+  rightDrawerModal,
   switchWorkspaceLayout,
   leftDrawerShown,
   leftPinned,

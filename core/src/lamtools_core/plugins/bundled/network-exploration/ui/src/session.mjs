@@ -73,13 +73,14 @@ export function useNetwork(context) {
   const state = shallowRef(null),
     proxy = ref(null),
     interfaces = ref([]),
+    interfacesReady = ref(false),
     tasks = computed(() => state.value?.downloads || []),
     systemProxy = ref(null);
   const busy = ref(""),
     error = ref(""),
     notice = ref(""),
     connectionError = ref("");
-  const autoStartedProxy = ref(false);
+
   let disposed = false,
     proxyRequest;
   const rpc = async (method, params = {}) => {
@@ -105,7 +106,7 @@ export function useNetwork(context) {
     if (proxyRequest) return proxyRequest;
     proxyRequest = rpc("proxy.inspect")
       .then((result) => {
-        proxy.value = result;
+        if (state.value?.proxy?.running) proxy.value = result;
       })
       .catch((cause) => {
         if (!disposed) error.value = String(cause);
@@ -115,9 +116,15 @@ export function useNetwork(context) {
       });
     return proxyRequest;
   }
+  async function loadInterfaces() {
+    if (context.compact) return;
+    const result = await read("interfaces");
+    interfaces.value = result?.interfaces || [];
+    interfacesReady.value = true;
+  }
   async function loadSystemProxy() {
     const result = await read("system.inspect", { kind: "proxy" });
-    if (result) systemProxy.value = result;
+    systemProxy.value = result || null;
   }
   async function loadTasks() {
     // user:“修”+(所有面板刷新同一份后台快照，不维护各自的下载列表)。
@@ -162,13 +169,12 @@ export function useNetwork(context) {
     }
   }
   async function toggleProxy() {
-    // 用户手动接管代理后，停止加速时不再替用户关掉线路。
-    autoStartedProxy.value = false;
+
     const running = state.value?.proxy?.running;
     const result = await run(
       running ? "proxy.stop" : "proxy.start",
       {},
-      running ? "代理已关闭" : "代理已开启",
+      running ? "已关闭代理，指定代理的下载已暂停" : "代理已开启",
     );
     if (result) {
       await loadProxy();
@@ -180,73 +186,41 @@ export function useNetwork(context) {
       (row) => row.request?.kind === "proxy" && row.status === "applied",
     ),
   );
-  // user:“加速页里头不用分什么线路加速，本机加速的意思就是本机加速选线路的事儿，去代理里面”+(加速页只做本机加速；订阅、节点和选线路都在代理页)。
-  const accelerated = computed(() =>
-    Boolean(
-      state.value?.accelerator?.running &&
-        systemProxy.value?.enabled === 1 &&
-        systemProxy.value?.server ===
-          `127.0.0.1:${state.value.accelerator.port}`,
-    ),
-  );
+  // user:“尤其是代理、加速和下载的关系”+(应用内开关只管理本地监听，Windows 需要单独授权)
+  const accelerated = computed(() => state.value?.routes
+    ? state.value.routes.automatic === "accelerator"
+    : Boolean(state.value?.accelerator?.running));
   const systemProxyReady = computed(() => systemProxy.value !== null);
+  const systemAccelerated = computed(() => accelerated.value &&
+    systemProxy.value?.enabled === 1 &&
+    systemProxy.value.server === `127.0.0.1:${state.value.accelerator.port}`);
   async function toggleAcceleration() {
     if (busy.value) return;
-    if (accelerated.value) {
-      if (!ownedProxy.value) {
-        error.value = "当前系统代理不是由这里设置的，请在系统设置中关闭";
+    if (systemAccelerated.value) {
+      error.value = "请先在加速页恢复 Windows 代理";
+      return;
+    }
+    await run(accelerated.value ? "accelerator.stop" : "accelerator.start", {},
+      accelerated.value ? "已关闭应用内加速" : "已开启应用内加速");
+    await loadSystemProxy();
+  }
+  async function toggleSystemAcceleration() {
+    if (busy.value || !systemProxyReady.value || !accelerated.value) return;
+    if (systemAccelerated.value) {
+      if (!ownedProxy.value || ownedProxy.value.request.server !== systemProxy.value.server) {
+        error.value = "请在 Windows 设置中管理外部代理";
         return;
       }
-      // user:“修”+(恢复失败时保留监听服务，不能让系统代理指向已关闭的端口)。
-      const restored = await run(
-        "system.restore",
-        { id: ownedProxy.value.id },
-        "已恢复原来的系统代理",
-      );
-      if (!restored || restored.cancelled) return;
-      const stopped = await run("accelerator.stop", {}, "");
-      if (!stopped || stopped.cancelled) return;
-      if (autoStartedProxy.value) {
-        autoStartedProxy.value = false;
-        await run("proxy.stop", {}, "");
-        await loadProxy();
-      }
+      await run("system.restore", { id: ownedProxy.value.id }, "已恢复原来的系统代理");
     } else {
-      // user:“加速和代理要不要改成智能进行”+(有订阅时自动拉起线路内核做兜底，但不改系统代理；用户手动操作代理后不再替用户关闭)。
-      if (state.value?.proxy?.config_saved && !state.value?.proxy?.running) {
-        const fallback = await run("proxy.start", {}, "");
-        if (fallback && !fallback.cancelled) {
-          autoStartedProxy.value = true;
-          await loadProxy();
-        }
-      }
-      const started = await run("accelerator.start", {}, "");
-      const port = Number(started?.port || 0);
-      if (!port) return;
-      const fallbackReady = Boolean(state.value?.proxy?.running);
-      const applied = await run(
-        "system.apply",
-        { kind: "proxy", server: `127.0.0.1:${port}` },
-        fallbackReady ? "本机加速已开启，线路兜底已就绪" : "本机加速已开启",
-      );
-      if (!applied || applied.cancelled) {
-        // 系统代理没改成功就不要留下一个空转的加速器；保留失败原因或取消提示。
-        const failure = error.value;
-        await run("accelerator.stop", {}, "");
-        if (autoStartedProxy.value) {
-          autoStartedProxy.value = false;
-          await run("proxy.stop", {}, "");
-          await loadProxy();
-        }
-        if (failure) error.value = failure;
-        else notice.value = "已取消操作";
-        await loadSystemProxy();
-        await networkStore.refresh();
+      if (systemProxy.value.enabled || ownedProxy.value) {
+        error.value = "已有系统代理，请先检查当前设置";
         return;
       }
+      await run("system.apply", { kind: "proxy", server: `127.0.0.1:${state.value.accelerator.port}` },
+        "Windows 已使用应用内加速");
     }
     await loadSystemProxy();
-    await networkStore.refresh();
   }
   async function setMode(mode) {
     if (!state.value?.proxy?.running) return;
@@ -309,11 +283,7 @@ export function useNetwork(context) {
   onMounted(async () => {
     await Promise.all([
       loadSystemProxy(),
-      context.compact
-        ? Promise.resolve()
-        : read("interfaces").then((result) => {
-            if (result) interfaces.value = result.interfaces || [];
-          }),
+      loadInterfaces(),
     ]);
   });
   onBeforeUnmount(() => {
@@ -322,15 +292,18 @@ export function useNetwork(context) {
     stopVisibility();
   });
   async function refresh() {
-    await Promise.all([networkStore.refresh(), loadSystemProxy(), loadProxy()]);
+    await Promise.all([networkStore.refresh(), loadSystemProxy(), loadProxy(), loadInterfaces()]);
   }
   return reactive({
     state,
     proxy,
     interfaces,
+    interfacesReady,
     tasks,
     systemProxy,
     systemProxyReady,
+    systemAccelerated,
+    toggleSystemAcceleration,
     accelerated,
     ownedProxy,
     busy,

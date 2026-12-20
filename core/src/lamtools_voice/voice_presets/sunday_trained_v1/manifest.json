@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "voice": "sunday-trained-v1",
+  "label": "sunday",
+  "provenance": {
+    "kind": "project-owned-teacher-distillation",
+    "teacher": "Sunday _SUNNY VoiceDesign 1.7B Q8",
+    "train_clips": 14,
+    "held_out_clips": 2,
+    "epochs": 4,
+    "selected_epoch": 1,
+    "held_out_loss": 0.8187869787216187,
+    "base_held_out_loss": 0.8515012264251709
+  },
+  "base_sha256": "4b9a33a236908dd9435a42f7a396e38038329d053b704342a6413c08544c4fda",
+  "files": {
+    "adapter.lora": {
+      "bytes": 4588524,
+      "sha256": "f1d82c5af9047594dee3d71cf0effdb4ce38cfe53854010b37b3057138fe4e60"
+    },
+    "speaker.spk": {
+      "bytes": 8192,
+      "sha256": "9caf43b057fb099d486b02919673c4070b72b2d3f58b46693ca9d3f6078b22db"
+    }
+  }
+}

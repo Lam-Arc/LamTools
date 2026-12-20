@@ -8,26 +8,26 @@
   <div v-else-if="state" class="reader" data-reader-open :data-mode="state.mode"
     role="group" :aria-label="t('朗读回复')" @keydown.esc.stop="close">
     <template v-if="state.mode === 'ask'">
-      <select v-if="state.studio" v-model="state.prefs.voice" data-reader-pack :aria-label="t('朗读音色')" @change="player?.change()">
-        <option value="star">{{ t('sunday · 情感合成') }}</option>
-        <option :value="state.prefs.voice === 'star' ? 'iris' : state.prefs.voice">{{ t('轻量合成 · CPU') }}</option>
+      <select v-if="state.studio || state.trained.length" v-model="state.prefs.voice" data-reader-pack :aria-label="t('朗读音色')" @change="player?.change()">
+        <option v-for="id in state.trained" :key="id" :value="id">{{ trainedVoices[id].label }}</option>
+        <option v-if="state.studio" value="star">{{ state.trained.length ? t('旧版高保真') : voices.star }}</option>
       </select>
       <span class="reader-note" role="status">{{ state.issue ? issue : t('本机合成，正文不上传') }}</span>
       <button type="button" class="reader-link" data-reader-install @click="player?.check(true)">
         <Download :size="13" aria-hidden="true" />
-        {{ t('下载并朗读') }}<template v-if="state.bytes"> · {{ size }}</template>
+        {{ isTrainedReadingVoice(state.prefs.voice) && !state.bytes ? t('安装并朗读') : t('下载并朗读') }}<template v-if="state.bytes"> · {{ size }}</template>
       </button>
     </template>
-    <template v-else-if="state.mode === 'download' || state.mode === 'verify'">
-      <span role="status">{{ state.mode === 'verify' ? t('正在校验语音包') : t('正在下载语音包') }}</span>
-      <progress max="100" :value="state.progress" :aria-label="t('语音包进度')" />
-      <span class="reader-counter">{{ state.progress }}%</span>
+    <template v-else-if="state.mode === 'download' || state.mode === 'verify' || state.mode === 'extract'">
+      <span role="status">{{ state.mode === 'extract' ? t('正在解包') : state.mode === 'verify' ? t('正在校验语音包') : t('正在下载语音包') }}</span>
+      <progress max="100" :value="state.mode === 'download' && state.progress > 0 ? state.progress : undefined" :aria-label="t('语音包进度')" />
+      <span v-if="state.mode === 'download' && state.progress > 0" class="reader-counter">{{ state.progress }}%</span>
     </template>
     <template v-else-if="state.mode === 'error'">
       <span class="reader-note" role="status">{{ issue }}</span>
-      <button v-if="state.prefs.voice === 'star' && ['engine', 'memory', 'integrity', 'timeout'].includes(state.issue)"
-        class="reader-link" data-reader-light type="button" @click="player?.useLight()">{{ t('轻量合成 · CPU') }}</button>
-      <button v-if="!['unsupported', 'empty', 'long'].includes(state.issue)" class="reader-link" type="button"
+      <button v-if="state.issue === 'voice_retired' || (isTrainedReadingVoice(state.prefs.voice) && ['engine', 'memory', 'integrity', 'timeout', 'unsupported'].includes(state.issue))"
+        class="reader-link" type="button" @click="player?.selectLegacyHighFidelity()">{{ t('选择旧版高保真') }}</button>
+      <button v-if="!['unsupported', 'empty', 'long', 'voice_retired'].includes(state.issue)" class="reader-link" type="button"
         @click="open">{{ t('重试') }}</button>
     </template>
     <span v-else-if="state.mode === 'checking'" role="status">{{ t('检查语音包') }}</span>
@@ -54,13 +54,13 @@
       <div v-if="!state.streaming" class="reader-selects">
         <select v-model="state.prefs.voice" data-reader-voice :aria-label="t('朗读音色')" @change="player?.change()">
           <option v-if="isWorkshopVoice(state.prefs.voice)" :value="state.prefs.voice">我的音色</option>
-          <option v-if="state.studio" value="star">{{ voices.star }}</option>
-          <option v-for="(label, id) in lightVoices" :key="id" :value="id">{{ t(label) }}</option>
+          <option v-for="id in state.trained" :key="id" :value="id">{{ trainedVoices[id].label }}</option>
+          <option v-if="state.studio" value="star">{{ state.trained.length ? t('旧版高保真') : voices.star }}</option>
         </select>
         <select v-model="state.prefs.style" data-reader-style :aria-label="t('朗读语气')" @change="player?.change()">
           <option v-for="(label, id) in styles" :key="id" :value="id">{{ t(label) }}</option>
         </select>
-        <select v-if="state.prefs.voice === 'star' || isWorkshopVoice(state.prefs.voice)" v-model.number="state.prefs.rate" data-reader-rate
+        <select v-if="state.prefs.voice === 'star' || isTrainedReadingVoice(state.prefs.voice) || isWorkshopVoice(state.prefs.voice)" v-model.number="state.prefs.rate" data-reader-rate
           :aria-label="t('朗读速度')" @change="player?.change()">
           <option :value="0.9">{{ t('舒缓') }}</option>
           <option :value="1">{{ t('常速') }}</option>
@@ -86,7 +86,7 @@ import { computed, onBeforeUnmount, shallowRef, watch, ref } from 'vue'
 import { AudioLines, Download, LoaderCircle, Pause, Play, SkipBack, SkipForward, Volume2, X } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
 import { hasSplitNative } from '@/split/native'
-import { ReplyPlayback, isWorkshopVoice, preferences, rates, styles, voices } from '@/speech/replyPlayback'
+import { ReplyPlayback, isTrainedReadingVoice, isWorkshopVoice, preferences, rates, styles, trainedVoices, voices, type TrainedVoiceId } from '@/speech/replyPlayback'
 
 import VoiceWorkshop from './VoiceWorkshop.vue'
 
@@ -96,9 +96,8 @@ const supported = hasSplitNative() && typeof AudioContext !== 'undefined'
 const workshop = ref(false)
 const previewing = ref(false)
 const player = shallowRef<ReplyPlayback>()
-const { star: _star, ...lightVoices } = voices
 const example = props.preview ? {
-  mode: 'paused' as const, index: 1, total: 5, prefs: preferences(), issue: '', progress: 0, bytes: 0, studio: true, streaming: false,
+  mode: 'paused' as const, index: 1, total: 5, prefs: preferences(), issue: '', progress: 0, bytes: 0, studio: true, trained: [] as TrainedVoiceId[], streaming: false,
 } : undefined
 const state = computed(() => player.value?.state ?? example)
 const size = computed(() => {
@@ -108,10 +107,11 @@ const size = computed(() => {
 const action = computed(() => state.value?.mode === 'loading' ? t('正在合成语音')
   : state.value?.mode === 'waiting' ? t('等待下一句')
   : state.value?.mode === 'paused' ? t('继续朗读') : t('暂停朗读'))
-const stopLabel = computed(() => ['download', 'verify'].includes(state.value?.mode || '') ? t('取消下载')
+const stopLabel = computed(() => ['download', 'verify', 'extract'].includes(state.value?.mode || '') ? t('取消下载')
   : ['checking', 'ask', 'error'].includes(state.value?.mode || '') ? t('关闭') : t('停止朗读'))
 const issue = computed(() => {
   switch (state.value?.issue) {
+    case 'voice_retired': return t('此前选用的轻量音色已下线，请选择高保真音色。')
     case 'unsupported': return t('此版本暂不支持本机朗读')
     case 'empty': return t('这条回复没有可朗读的正文')
     case 'long': return t('回复过长，暂时无法朗读')

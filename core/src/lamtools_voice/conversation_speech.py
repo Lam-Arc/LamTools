@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from math import isfinite
-import os
 from unicodedata import category
 
 from .dictation_stability import StableTranscript
@@ -12,6 +11,7 @@ from .dictation_turns import StreamVAD, TurnCompletion
 # user:“或者依旧使用一个空格 停顿采用别的不可见标识，你自行选择”+
 # (停顿走协议元数据；不改写稳定识别、不发结束信号。)
 SHORT_PAUSE_MS = 320
+NATIVE_PUNCTUATION_SOURCE = "stt_native_punctuation"
 _MAX_ALIGNED_BREAKS = 32
 
 
@@ -103,7 +103,7 @@ def _native_markers(native, clean):
 
 
 class ConversationSpeech:
-    def __init__(self, engine, vad, clean):
+    def __init__(self, engine, vad, clean, *, native_boundaries: bool = False):
         self.engine = engine
         self.vad = StreamVAD(vad)
         self.gate = TurnCompletion()
@@ -111,7 +111,7 @@ class ConversationSpeech:
         self.rate = 16_000
         self.samples = 0
         self.turn = 0
-        self.native_boundaries = os.environ.get("SUNDAY_QA_NATIVE_STT_BOUNDARIES") == "1"
+        self.native_boundaries = native_boundaries
         self._next()
 
     @property
@@ -136,7 +136,7 @@ class ConversationSpeech:
         self.pause_refs: dict[int, int] = {}
         self.last_emitted_offsets: dict[int, int] = {}
         self.native_prediction_keys: set[tuple[int, str]] = set()
-        self.native_sent_stamps: set[int] = set()
+        self.native_sent_offsets: set[int] = set()
         self.stream_start_ms = self.audio_ms
         # Do not reset neural acoustic history on every short boundary.
 
@@ -188,8 +188,8 @@ class ConversationSpeech:
             events = self._fragment(self.transcript.observe(text, self.audio_ms))
         result = {"text": text, "turn_done": done, "speaking": self.gate.speaking, "speech_events": events}
         if self.native_boundaries:
-            # The existing whole-turn endpoint stays unchanged. In this
-            # experiment short boundaries never use VAD or token gaps.
+            # Early delivery uses punctuation emitted by the recognizer.
+            # The microphone's acoustic turn end still flushes the unsent tail.
             if text:
                 stable = self.transcript.text
                 marks = []
@@ -204,16 +204,16 @@ class ConversationSpeech:
                     if key not in self.native_prediction_keys:
                         self.native_prediction_keys.add(key)
                         _latency("stt", "native_boundary_predicted", turn=self.turn,
-                                 pause_audio_ms=mark_ms, offset=offset, predicted_audio_ms=self.audio_ms,
-                                 reason="aligned_pause", token=token)
-                    if (len(marks) >= _MAX_ALIGNED_BREAKS or mark_ms in self.native_sent_stamps
+                                 punctuation_audio_ms=mark_ms, offset=offset, predicted_audio_ms=self.audio_ms,
+                                 reason="native_punctuation", token=token)
+                    if (len(marks) >= _MAX_ALIGNED_BREAKS or offset in self.native_sent_offsets
                             or not stable.startswith(left)):
                         continue
                     marks.append({"turn": self.turn, "audio_ms": mark_ms, "offset": offset})
-                    self.native_sent_stamps.add(mark_ms)
-                    _latency("stt", "stable_formed", turn=self.turn, pause_audio_ms=mark_ms,
-                             formed_audio_ms=self.audio_ms, offset=offset, reason="aligned_pause",
-                             origin="native_punctuation")
+                    self.native_sent_offsets.add(offset)
+                    _latency("stt", "stable_formed", turn=self.turn, punctuation_audio_ms=mark_ms,
+                             formed_audio_ms=self.audio_ms, offset=offset, reason="native_punctuation",
+                             origin=NATIVE_PUNCTUATION_SOURCE)
                 if marks:
                     result["native_breaks"] = marks
                 if shown:

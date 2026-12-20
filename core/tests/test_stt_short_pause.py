@@ -1,5 +1,3 @@
-import asyncio
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -73,46 +71,25 @@ def test_display_space_uses_aligned_tokens_not_a_lagging_commit_length():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("source", ["local", "opencode-go"])
-async def test_same_realtime_input_passes_pause_metadata_without_waiting_or_finishing(source, monkeypatch):
-    service = rt.Realtime(SimpleNamespace(), subtitle=lambda _: pytest.fail("short pause activated a reply"))
-    monkeypatch.setattr(service, "endpoint", lambda: object())
-    monkeypatch.setattr(rt, "resolve_opencode_live", lambda _: rt.OpenCodeLiveEndpoint("stub"))
-    monkeypatch.setattr(rt.desktop, "visible_windows", lambda _: ())
-    service.external_provider = lambda: object()
-    calls = []
-    called = asyncio.Queue()
-
-    async def query(_session, _system, content, _limit):
-        payload = json.loads(content)
-        calls.append(payload)
-        called.put_nowait(payload)
-        return "KEEP"
-
-    service.query = query
+async def test_current_aligned_pause_publishes_once_without_ending_the_turn():
     key = "4" * 32
+    service = rt.Realtime(SimpleNamespace(), subtitle=lambda _: pytest.fail("short pause activated a reply"))
+    session = service.session = rt.Conversation(key, object())
+    calls = []
+    session.main_agent = SimpleNamespace(accept=lambda *args, **meta: calls.append((args, meta)))
     send = lambda action, **kw: service.dispatch(dict(action=action, id=key, **kw))
-    pause = {"turn": 0, "audio_ms": 960, "quiet_ms": 320}
+    pause = {"turn":0, "audio_ms":960, "quiet_ms":320}
     try:
-        started = await send("start", source=source, monitor=[0, 0, 1920, 1080])
-        assert started["supportsShortPauses"] is True
-        await send("input", seq=0, text="打开浏览器", speaking=True)
-        first = await asyncio.wait_for(called.get(), 1)
-        assert first["new_user_speech"] == "打开浏览器"
-        assert "short_speech_pauses" not in first
-        await send("input", seq=1, shortPauses=[pause])
-        await asyncio.sleep(.03)
-        assert len(calls) == 1
-        assert (await send("status"))["speaking"] is True
+        # The pause event on its own is not a model message.
+        await send("input", seq=0, speaking=True, shortPauses=[pause])
+        assert calls == []
         with pytest.raises(HTTPException):
-            await send("input", seq=2, shortPauses=[{**pause, "quiet_ms": False}])
-        await send("input", seq=2, text="搜索高等数学", speaking=True)
-        second = await asyncio.wait_for(called.get(), 1)
-        assert second["new_user_speech"] == "打开浏览器搜索高等数学"
-        assert second["short_speech_pauses"] == [pause]
-        await send("input", seq=3, text="再看看", speaking=True)
-        third = await asyncio.wait_for(called.get(), 1)
-        assert "short_speech_pauses" not in third
-        assert not service.session.desktop_jobs
+            await send("input", seq=1, shortPauses=[{**pause,"quiet_ms":False}])
+        boundary = {"turn":0,"offset":5,"reason":"aligned_pause","audio_ms":960}
+        result = await send("input", seq=1, text="打开浏览器", speaking=True, shortPauses=[pause], speechNode=boundary)
+        assert result["speechReceipt"] == {"turn":0,"offset":5}
+        assert not session.aligned_ended and result["speaking"] is True
+        assert "speechReceipt" not in await send("input", seq=2, text="打开浏览器", speaking=True, speechNode=boundary)
+        assert len(calls) == 1 and calls[0][0][1] == "打开浏览器" and calls[0][1] == boundary
     finally:
         await service.close()

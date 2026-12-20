@@ -4,11 +4,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AudioLines, Check, Download, LoaderCircle, Mic, Square, X } from 'lucide-vue-next'
 import { capturePcm, type PcmCapture } from '@/composer/dictationAudio'
 import { splitNative } from '@/split/native'
+import { speechLabel as s } from '@/composer/dictationSettingsLabels'
 import { t } from '@/i18n/index.ts'
 import { DictationPresentation, overlayTranscript } from '@/composer/dictationPresentation'
 
 import {
-  matchesDictationShortcut, preferredInstalledDictationPack, setPreferredDictationPack,
+  DICTATION_MODULE, matchesDictationShortcut, preferredInstalledDictationPack,
   type DictationPack,
 } from '@/composer/dictationPreferences'
 
@@ -34,7 +35,6 @@ const emit = defineEmits<{ commit: [text: string]; active: [active: boolean]; sp
 const micButton = ref<HTMLButtonElement>()
 const phase = ref<Phase>('idle')
 const status = ref<Status>()
-const pack = ref<Pack>('zh')
 const issue = ref('')
 const starting = ref(false)
 const draft = ref('')
@@ -52,15 +52,8 @@ let run: Run | undefined
 let revision = 0
 let poll = 0
 let clock = 0
-const packs: Pack[] = ['zh', 'mixed']
-function packName(p: Pack) { return p === 'zh' ? t('轻量中文') : t('中英混说') }
-function remember(p: Pack) {
-  pack.value = p
-  setPreferredDictationPack(p)
-}
-function selected(available: Pack[]): Pack {
-  return preferredInstalledDictationPack(available) ?? pack.value
-}
+const moduleReady = computed(() => Boolean(preferredInstalledDictationPack(status.value?.ready ?? [])))
+const legacyOnly = computed(() => !moduleReady.value && status.value?.ready?.includes('zh'))
 function problem(code: string): string {
   switch (code) {
     case 'NotAllowedError': case 'SecurityError': return t('请允许 Sunday 使用麦克风后重试。')
@@ -155,14 +148,13 @@ function updateFrame(r: Run, pcm: Int16Array, rate: number) {
     }
   }).catch(() => { if (run === r) fail('engine') })
 }
-async function listen(p: Pack, turns = false) {
+async function listen(turns = false) {
   if (props.preview) {
     phase.value = 'listening'
     draft.value = t('请帮我整理今天的会议记录。')
     levels.value = [0.1, 0.35, 0.8, 0.6, 0.32, 0.75, 0.8, 0.4, 0.2]
     return
   }
-  remember(p)
   turnsActive.value = turns
   completedTurns.value = []
   waitingToSpeak.value = turns
@@ -178,7 +170,7 @@ async function listen(p: Pack, turns = false) {
   const armed = new Promise<void>(resolve => { start = resolve })
   r.pending = armed.then(async () => {
     if (run !== r) return
-    const reply = await command({ kind: 'begin', pack: p, id: r.id, ...(r.turns ? { turns: true } : {}) })
+    const reply = await command({ kind: 'begin', pack: DICTATION_MODULE, id: r.id, ...(r.turns ? { turns: true } : {}) })
     if (run !== r) return
     starting.value = false
     if (reply.issue) fail(reply.issue)
@@ -232,49 +224,39 @@ async function finish() {
     close()
   } catch { if (run === r) fail('engine') }
 }
-async function check(mode: 'listen' | 'choose' | 'install' | 'install-turns' | 'poll' | 'cancel') {
+async function check(mode: 'listen' | 'choose' | 'install' | 'poll' | 'cancel') {
   const version = ++revision
   clearTimeout(poll)
-  if (mode === 'install' || mode === 'install-turns' || mode === 'cancel') phase.value = 'installing'
+  if (mode === 'install' || mode === 'cancel') phase.value = 'installing'
   else if (mode !== 'poll') phase.value = 'checking'
   try {
-    const next = await command(mode === 'install' ? { kind: 'install', pack: pack.value }
-      : { kind: mode === 'install-turns' ? 'install_turns' : mode === 'cancel' ? 'cancel_install' : 'status' })
+    const next = await command(mode === 'install' ? { kind: 'install', pack: DICTATION_MODULE }
+      : { kind: mode === 'cancel' ? 'cancel_install' : 'status' })
     if (revision !== version) return
     status.value = next
     if (next.busy) {
-      if (next.pack && next.pack !== 'turns') pack.value = next.pack
       phase.value = 'installing'
       poll = window.setTimeout(() => void check('poll'), 500)
     } else if (next.issue === 'unsupported') fail(next.issue)
-    else if (mode === 'listen' && next.ready?.length) await listen(selected(next.ready))
-    else if (next.issue && (mode === 'install' || mode === 'install-turns' || mode === 'poll')) fail(next.issue)
-    else {
-      if ((mode === 'poll' || mode === 'install') && next.ready?.includes(pack.value)) remember(pack.value)
-      phase.value = 'packs'
-    }
+    else if (mode === 'listen' && moduleReady.value) await listen()
+    else if (next.issue && next.pack !== 'zh' && next.pack !== 'turns' && (mode === 'install' || mode === 'poll')) fail(next.issue)
+    else phase.value = 'packs'
   } catch { if (revision === version) fail('engine') }
 }
-function canListen(p: Pack) {
-  return status.value?.ready?.includes(p) && !(issue.value === 'integrity' && p === pack.value)
-}
-function choose(p: Pack) {
-  const installed = canListen(p)
-  pack.value = p
-  if (installed) { issue.value = ''; void listen(p) }
-  else { issue.value = ''; void check('install') }
+function chooseModule() {
+  issue.value = ''
+  if (moduleReady.value) void listen()
+  else void check('install')
 }
 function chooseTurns() {
-  const s = status.value
-  if (!s?.ready?.length) return
+  if (!moduleReady.value || !status.value?.turns_ready) return
   issue.value = ''
-  if (!s.turns_ready) { void check('install-turns'); return }
-  void listen(selected(s.ready), true)
+  void listen(true)
 }
 function toggle() {
   if (phase.value === 'listening') void finish()
   else if (phase.value !== 'idle') close()
-  else if (props.preview) void listen('zh')
+  else if (props.preview) void listen()
   else void check('listen')
 }
 function openPacks() {
@@ -345,9 +327,9 @@ onBeforeUnmount(() => {
         <AudioLines v-else :size="18" :stroke-width="1.8" aria-hidden="true"/>
         <strong role="status">{{ phase === 'permission' ? t('正在连接麦克风') : phase === 'listening'
           ? turnsActive ? t(waitingToSpeak && !draft ? '等待下一句' : '正在听你说') : t('正在听写') :
-            phase === 'finishing' ? t('正在整理文字') : phase === 'installing' ? (status?.phase === 'verify' ? t('正在校验语音包') : t('正在下载语音包')) : t('本地听写') }}</strong>
+            phase === 'finishing' ? t('正在整理文字') : phase === 'installing' ? (status?.phase === 'extract' ? t('正在解包') : status?.phase === 'verify' ? t('正在校验语音包') : t('正在下载语音包')) : t('本地听写') }}</strong>
         <span v-if="phase === 'listening'" class="elapsed">{{ elapsed }}</span>
-        <span v-if="phase === 'installing'" class="elapsed">{{ status?.progress || 0 }}%</span>
+        <span v-if="phase === 'installing' && status?.progress && !['verify','extract'].includes(status?.phase || '')" class="elapsed">{{ status.progress }}%</span>
         <div class="speech-actions">
           <button v-if="phase === 'listening'" class="confirm" type="button" data-dictation-done @click="finish">
             <Check :size="15" aria-hidden="true" /> {{ t('完成') }}
@@ -361,29 +343,29 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <template v-if="phase === 'packs'">
-        <p class="hint">{{ t('下载后可离线听写。只在本机识别，不保存录音。') }}</p>
+        <p class="hint">{{ legacyOnly ? s('legacyModule') : t('下载后即可听写。只在本机识别，不保存录音。') }}</p>
         <div class="packs">
-          <button v-for="p in packs" :key="p" type="button" :data-pack="p" @click="choose(p)">
-            <span>{{ packName(p) }}<small>{{ p === 'zh' ? t('普通话 · 低占用') : t('中文与英文 · 自动标点') }}</small></span>
-            <span v-if="canListen(p)" class="action">
+          <button type="button" data-pack="mixed" @click="chooseModule">
+            <span>{{ moduleReady ? s('models') : s('downloadModule') }}<small>{{ t('中文与英文 · 自动标点') }}</small></span>
+            <span v-if="moduleReady" class="action">
               <Mic :size="14" aria-hidden="true" /> {{ t('开始听写') }}
             </span>
             <span v-else class="action">
               <Download :size="14" aria-hidden="true" />
-              {{ status?.downloads?.[p] ? Math.round(status.downloads[p] / 1e6) + ' MB' : t('重新下载') }}
+              {{ status?.downloads?.mixed ? Math.round(status.downloads.mixed / 1e6) + ' MB' : '' }}
             </span>
           </button>
         </div>
-        <button v-if="status?.ready?.length" data-speech-turns class="turns-entry" type="button" @click="chooseTurns">
+        <button v-if="moduleReady" data-speech-turns class="turns-entry" type="button"
+          :disabled="!status?.turns_ready" @click="chooseTurns">
           <AudioLines :size="17" aria-hidden="true" />
-          <span>{{ t('连续语音') }}<small>{{ t('自动分段，文字保存在本机，不保存录音。') }}</small></span>
-          <span class="turns-action">{{ status.turns_ready ? t('开始')
-            : t('下载连续语音组件') + ' · ' + ((status.turns_download ?? 643854) / 1e6).toFixed(2) + ' MB' }}</span>
+          <span>{{ t('连续语音') }}<small>{{ status?.turns_ready ? t('自动分段，文字留在本机，不保存录音。') : s('continuousUnavailable') }}</small></span>
+          <span v-if="status?.turns_ready" class="turns-action">{{ t('开始') }}</span>
         </button>
       </template>
       <template v-else-if="phase === 'installing'">
         <progress :value="status?.progress || 0" max="100" :aria-label="t('下载进度')" />
-        <p class="hint">{{ status?.pack === 'turns' ? t('连续语音') : packName(pack) }} · {{ t('关闭面板后可继续下载') }}</p>
+        <p class="hint">{{ s('models') }} · {{ t('关闭面板可继续下载') }}</p>
       </template>
       <template v-else-if="phase === 'error'">
         <p role="alert">{{ problem(issue) }}</p>

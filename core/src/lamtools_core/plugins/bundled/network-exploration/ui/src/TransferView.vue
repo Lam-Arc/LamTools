@@ -2,8 +2,11 @@
 // user:“目录这种属于是必要信息吧 为什么要藏起来”+(保存位置永远写在新建下载下面，点一次就能改，不再有「留空以保持默认」)。
 import { computed, reactive, ref, watch } from "vue";
 import UiSelect from "../../../../../../../ui/src/components/UiSelect.vue";
-import { Download, Pause, Play, X, ChevronDown, ChevronUp, FolderOpen, ShieldCheck, ArrowUp } from "lucide-vue-next";
+import { Download, ArrowDownToLine, File, Pause, Play, X, ChevronDown, ChevronUp, FolderOpen, ShieldCheck, ArrowUp, Settings2, Link, Check, LoaderCircle } from "lucide-vue-next";
 import { bytes, rate, taskLabel } from "./session.mjs";
+import SundaySegmented from "../../../../../../../ui/src/components/SundaySegmented.vue";
+import { t } from "../../../../../../../ui/src/i18n/index.ts";
+// user:“重做这个界面 UI，完全重做”+(文件任务沿用既有 EasyNet 操作，只统一信息层级、控件与组件下载的视觉配方)。
 const props = defineProps({ session: Object });
 const tab = ref("active"),
   url = ref(""),
@@ -19,16 +22,16 @@ const tab = ref("active"),
   savingDir = ref(false),
   dirDraft = ref("");
 const connectionOptions = [1, 2, 4, 8, 16].map((value) => ({ value: String(value), label: String(value) }));
-const speedOptions = [
-  { value: "0", label: "不限速" },
+const speedOptions = computed(() => [
+  { value: "0", label: t("不限速") },
   { value: "1048576", label: "1 MB/s" },
   { value: "5242880", label: "5 MB/s" },
   { value: "10485760", label: "10 MB/s" },
-];
+]);
 const routeOptions = computed(() => [
-  { value: "auto", label: "自动（跟随加速）" },
-  { value: "direct", label: "直接连接" },
-  { value: "proxy", label: "当前代理", disabled: !props.session.state?.proxy?.running },
+  { value: "auto", label: t("自动（跟随加速）") },
+  { value: "direct", label: t("直接连接") },
+  { value: "proxy", label: t("当前代理"), disabled: !props.session.state?.proxy?.running },
 ]);
 const taskLimits = reactive({});
 const pendingLimits = reactive({});
@@ -37,10 +40,15 @@ const globalConcurrency = ref("3"),
   globalLimit = ref("0"),
   settingsOpen = ref(false),
   savingSettings = ref(false);
-const concurrencyOptions = [1, 2, 3, 4, 6, 8].map((value) => ({ value: String(value), label: `${value} 个` }));
-const retryOptions = [1, 3, 5, 10, 20].map((value) => ({ value: String(value), label: `${value} 次` }));
-const defaultDir = computed(() => props.session.state?.download_default || "读取中");
+const concurrencyOptions = computed(() => [1, 2, 3, 4, 6, 8].map((value) => ({ value: String(value), label: t("{count} 个", { count: value }) })));
+const retryOptions = computed(() => [1, 3, 5, 10, 20].map((value) => ({ value: String(value), label: t("{count} 次", { count: value }) })));
+const defaultDir = computed(() => props.session.state?.download_default || t("读取中"));
 const customDir = computed(() => String(props.session.state?.settings?.download?.directory || ""));
+const filterOptions = computed(() => [
+  { value: 'active', label: t('进行中 {count}', { count: activeCount.value }) },
+  { value: 'complete', label: t('已完成 {count}', { count: completeCount.value }) },
+  { value: 'all', label: t('全部') },
+]);
 const totalSpeed = computed(() => props.session.tasks.reduce((sum, task) => sum + (Number(task.downloadSpeed) || 0), 0));
 const rows = computed(() =>
   props.session.tasks
@@ -64,9 +72,11 @@ function progress(task) {
 }
 function remaining(task) {
   const seconds = (Number(task.totalLength || 0) - Number(task.completedLength || 0)) / Math.max(0, Number(task.downloadSpeed || 0));
-  return Number.isFinite(seconds) && seconds > 0 ? (seconds < 60 ? `约 ${Math.ceil(seconds)} 秒` : `约 ${Math.ceil(seconds / 60)} 分钟`) : "等待传输";
+  return Number.isFinite(seconds) && seconds > 0 ? (seconds < 60 ? t("约 {count} 秒", { count: Math.ceil(seconds) }) : t("约 {count} 分钟", { count: Math.ceil(seconds / 60) })) : t("等待传输");
 }
+// user:“重做这个界面 UI，完全重做”+(沙箱禁用原生form导航；用户点击/Enter显式走原有RPC，不扩大allow-forms权限)。
 async function add() {
+  if (props.session.busy || !url.value.trim()) return;
   const name = filename.value.trim();
   const payload = {
     url: url.value.trim(),
@@ -78,7 +88,7 @@ async function add() {
     ...(customDir.value ? { directory: defaultDir.value } : {}),
   };
   const result = await props.session.run("transfer.add", payload, "已开始下载");
-  if (result) {
+  if (result && !result.cancelled) {
     url.value = "";
     filename.value = "";
     hash.value = "";
@@ -172,93 +182,79 @@ async function saveSettings() {
 }
 </script>
 <template>
-  <div class="nx2-page">
-    <form class="nx2-composer nx-download-composer" :class="{ 'is-dragging': dragging }" data-download-drop @submit.prevent="add" @dragover.prevent @dragenter.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="dropped">
-      <div class="nx2-composer-line">
-        <input v-model="url" name="url" class="nx2-input nx2-input--lg" required placeholder="粘贴下载链接，或把链接拖进来" aria-label="下载链接" />
-        <button class="nx2-btn nx2-btn--primary" :disabled="Boolean(session.busy) || !url.trim()">开始下载</button>
-      </div>
-
-      <!-- user:“目录这种属于是必要信息吧 为什么要藏起来”+(保存位置永远写在这里，改一次就记住)。 -->
-      <div class="nx2-save-line">
-        <span>保存到</span>
-        <b data-download-default :title="defaultDir">{{ defaultDir }}</b>
-        <button v-if="!editingDir" type="button" class="nx2-link" data-change-directory @click="startEditDir">更改</button>
-        <span v-if="customDir && !editingDir" class="nx2-row-hint">（自定义）</span>
-      </div>
-      <div v-if="editingDir" class="nx2-dir-editor">
-        <input v-model="dirDraft" class="nx2-input" data-download-directory aria-label="下载默认保存位置" placeholder="例如 D:\Downloads" />
-        <button type="button" class="nx2-btn" data-browse-directory @click="browseDir">浏览…</button>
-        <button type="button" class="nx2-btn nx2-btn--primary" :disabled="savingDir" @click="saveDir(dirDraft.trim())">保存</button>
-        <button type="button" class="nx2-btn" :disabled="savingDir" @click="editingDir = false">取消</button>
-        <button v-if="customDir" type="button" class="nx2-link" :disabled="savingDir" @click="saveDir('')">恢复默认</button>
-      </div>
-
-      <button type="button" class="nx2-link nx2-advanced-toggle" :aria-expanded="advanced" @click="advanced = !advanced">
-        更多选项<component :is="advanced ? ChevronUp : ChevronDown" :size="12" />
-      </button>
-      <div v-if="advanced" class="nx2-form-grid">
-        <label><span>文件名</span><input v-model="filename" class="nx2-input" placeholder="自动使用链接中的文件名" /></label>
-        <div><span>并行数量</span><UiSelect :model-value="String(connections)" :options="connectionOptions" aria-label="并行数量" data-transfer-connections :menu-min-width="100" @update:model-value="connections = Number($event)" /></div>
-        <div><span>本次限速</span><UiSelect :model-value="String(speed)" :options="speedOptions" aria-label="下载限速" data-transfer-speed :menu-min-width="120" @update:model-value="speed = Number($event)" /></div>
-        <label><span>SHA-256（可选）</span><input v-model="hash" class="nx2-input" placeholder="下载完成后自动校验" /></label>
-        <div><span>线路</span><UiSelect v-model="route" :options="routeOptions" aria-label="下载线路" data-transfer-route :menu-min-width="180" /></div>
-      </div>
-    </form>
-
-    <section class="nx2-group" data-download-settings>
-      <header class="nx2-group-head">
-        <h2>下载设置</h2>
-        <span class="nx2-row-hint">同时 {{ globalConcurrency }} 个 · 失败重试 {{ globalRetries }} 次</span>
-        <button type="button" class="nx2-link" @click="settingsOpen = !settingsOpen">{{ settingsOpen ? "收起" : "展开" }}</button>
-      </header>
-      <div v-if="settingsOpen" class="nx2-form-grid">
-        <div><span>同时下载</span><UiSelect v-model="globalConcurrency" :options="concurrencyOptions" aria-label="同时下载数量" data-download-concurrency :menu-min-width="110" /></div>
-        <div><span>失败重试</span><UiSelect v-model="globalRetries" :options="retryOptions" aria-label="失败重试次数" data-download-retries :menu-min-width="110" /></div>
-        <div><span>全局限速</span><UiSelect v-model="globalLimit" :options="speedOptions" aria-label="全局下载限速" data-download-limit :menu-min-width="120" /></div>
-        <div class="nx2-form-actions"><button type="button" class="nx2-btn" :disabled="savingSettings" @click="saveSettings">保存设置</button></div>
+  <section class="download-section download-files" :aria-label="t('文件下载')">
+    <header class="download-section__heading">
+      <h2>{{ t('文件下载') }}</h2>
+      <span class="download-section__hint">{{ t('链接与浏览器文件') }}</span>
+      <button type="button" class="btn btn--ghost download-icon-button" :aria-label="t('下载设置')" :title="t('下载设置')" :aria-expanded="settingsOpen" @click="settingsOpen = !settingsOpen"><Settings2 :size="16" /></button>
+    </header>
+    <section v-if="settingsOpen" class="download-options" data-download-settings>
+      <div class="nx2-form-grid">
+        <div><span>{{ t('同时下载') }}</span><UiSelect v-model="globalConcurrency" :options="concurrencyOptions" :aria-label="t('同时下载数量')" data-download-concurrency :menu-min-width="110" /></div>
+        <div><span>{{ t('失败重试') }}</span><UiSelect v-model="globalRetries" :options="retryOptions" :aria-label="t('失败重试次数')" data-download-retries :menu-min-width="110" /></div>
+        <div><span>{{ t('全局限速') }}</span><UiSelect v-model="globalLimit" :options="speedOptions" :aria-label="t('全局下载限速')" data-download-limit :menu-min-width="120" /></div>
+        <div class="nx2-form-actions"><button type="button" class="btn btn--secondary" :disabled="savingSettings" @click="saveSettings">{{ t('保存设置') }}</button></div>
       </div>
     </section>
-
-    <div class="nx2-toolbar">
-      <div class="nx-filter-tabs">
-        <button :class="{ active: tab === 'active' }" @click="tab = 'active'">进行中（{{ activeCount }}）</button>
-        <button :class="{ active: tab === 'complete' }" @click="tab = 'complete'">已完成（{{ completeCount }}）</button>
-        <button :class="{ active: tab === 'all' }" @click="tab = 'all'">全部</button>
+    <form class="download-composer" :class="{ 'is-dragging': dragging }" data-download-drop @submit.prevent="add" @dragover.prevent @dragenter.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="dropped">
+      <div class="download-composer__line">
+        <Link :size="16" aria-hidden="true" />
+        <input v-model="url" name="url" required @keydown.enter.prevent="add" :placeholder="t('粘贴下载链接，或拖到这里')" :aria-label="t('下载链接')" />
+        <button type="button" class="btn btn--primary download-action" :disabled="Boolean(session.busy) || !url.trim()" @click="add"><ArrowDownToLine :size="14" />{{ t('开始下载') }}</button>
       </div>
-      <span class="nx2-row-hint">{{ rate(totalSpeed) }} 总速度</span>
+      <div class="download-composer__footer">
+        <div class="download-destination"><FolderOpen :size="13" aria-hidden="true" /><span>{{ t('保存到') }}</span><b data-download-default :title="defaultDir">{{ defaultDir }}</b><button v-if="!editingDir" type="button" class="btn btn--ghost" data-change-directory @click="startEditDir">{{ t('更改') }}</button></div>
+        <button type="button" class="btn btn--ghost" :aria-expanded="advanced" @click="advanced = !advanced">{{ t('更多选项') }}<component :is="advanced ? ChevronUp : ChevronDown" :size="12" /></button>
+      </div>
+      <div v-if="editingDir" class="nx2-dir-editor download-options">
+        <input v-model="dirDraft" class="nx2-input" data-download-directory :aria-label="t('下载默认保存位置')" placeholder="D:\Downloads" />
+        <button type="button" class="btn btn--secondary" data-browse-directory @click="browseDir">{{ t('浏览…') }}</button>
+        <button type="button" class="btn btn--primary" :disabled="savingDir" @click="saveDir(dirDraft.trim())">{{ t('保存') }}</button>
+        <button type="button" class="btn btn--ghost" :disabled="savingDir" @click="editingDir = false">{{ t('取消') }}</button>
+        <button v-if="customDir" type="button" class="btn btn--ghost" :disabled="savingDir" @click="saveDir('')">{{ t('恢复默认') }}</button>
+      </div>
+      <div v-if="advanced" class="nx2-form-grid download-options">
+        <label><span>{{ t('文件名') }}</span><input v-model="filename" class="nx2-input" @keydown.enter.prevent="add" :placeholder="t('自动使用链接中的文件名')" /></label>
+        <div><span>{{ t('并行数量') }}</span><UiSelect :model-value="String(connections)" :options="connectionOptions" :aria-label="t('并行数量')" data-transfer-connections :menu-min-width="100" @update:model-value="connections = Number($event)" /></div>
+        <div><span>{{ t('本次限速') }}</span><UiSelect :model-value="String(speed)" :options="speedOptions" :aria-label="t('下载限速')" data-transfer-speed :menu-min-width="120" @update:model-value="speed = Number($event)" /></div>
+        <label><span>{{ t('SHA-256（可选）') }}</span><input v-model="hash" class="nx2-input" @keydown.enter.prevent="add" :placeholder="t('下载完成后自动校验')" /></label>
+        <div><span>{{ t('线路') }}</span><UiSelect v-model="route" :options="routeOptions" :aria-label="t('下载线路')" data-transfer-route :menu-min-width="180" /></div>
+      </div>
+    </form>
+    <div class="download-file-toolbar">
+      <SundaySegmented v-model="tab" :options="filterOptions" :label="t('筛选文件下载')" />
+      <span class="download-throughput"><ArrowDownToLine :size="13" aria-hidden="true" />{{ rate(totalSpeed) }}<span>{{ t('总速度') }}</span></span>
     </div>
-
-    <div class="nx2-tasks">
-      <article v-for="task in rows" :key="task.gid" class="nx2-task" :data-task="task.gid" :title="task.status === 'complete' ? '双击打开文件' : ''" @dblclick="task.status === 'complete' && openFile(task)">
-        <div class="nx2-task-main">
-          <span class="nx2-task-name" :title="task.directory ? `${task.directory}\\${task.filename}` : task.filename">{{ task.filename || "未命名下载" }}</span>
-          <span class="nx2-tag" :class="{ 'is-bad': task.status === 'error', 'is-ok': task.status === 'complete' }">{{ taskLabel(task.status) }}</span>
-          <span v-if="task.source === 'browser'" class="nx2-tag">浏览器</span>
+    <div class="download-list">
+      <article v-for="task in rows" :key="task.gid" class="download-row" :data-task="task.gid" :data-stage="task.status" :title="task.status === 'complete' ? t('双击打开文件') : ''" @dblclick="task.status === 'complete' && openFile(task)">
+        <span class="download-row__icon"><File :size="19" :stroke-width="1.65" aria-hidden="true" /></span>
+        <div class="download-row__body">
+          <div class="download-row__title"><strong :title="task.filename">{{ task.filename || t('未命名下载') }}</strong><span v-if="task.source === 'browser'" class="download-row__version">{{ t('浏览器') }}</span></div>
+          <div class="download-row__meta">
+            <span class="download-state" :class="{ 'is-error': task.status === 'error' }"><Check v-if="task.status === 'complete'" :size="12" aria-hidden="true" /><Pause v-else-if="task.status === 'paused'" :size="12" aria-hidden="true" /><LoaderCircle v-else-if="task.status === 'active'" :size="12" class="download-spin" aria-hidden="true" />{{ t(taskLabel(task.status)) }}</span>
+            <span>{{ bytes(task.completedLength) }}<template v-if="Number(task.totalLength) > 0"> / {{ bytes(task.totalLength) }}</template><template v-else> · {{ t('总量待确认') }}</template></span>
+            <span v-if="task.status === 'active'">{{ rate(task.downloadSpeed) }} · {{ remaining(task) }}</span>
+          </div>
+          <div v-if="Number(task.totalLength) > 0 && !['complete', 'removed'].includes(task.status)" class="download-row__progress"><progress class="download-progress" :value="Number(task.completedLength)" :max="Number(task.totalLength)" :aria-label="task.filename || t('文件下载')" /><span>{{ Math.round(progress(task)) }}%</span></div>
+          <p v-if="task.status === 'error'" data-task-error class="download-error" role="alert">{{ task.errorText || t('下载失败，请检查链接或稍后重试') }}</p>
+          <p v-if="task.status === 'complete'" class="download-row__path" :title="task.directory">{{ task.directory || defaultDir }}</p>
         </div>
-        <div class="nx2-task-bar"><span class="nx2-track"><span :style="{ width: `${progress(task)}%` }" /></span><span class="nx2-task-pct">{{ Math.round(progress(task)) }}%</span></div>
-        <div class="nx2-task-meta">
-          <span>{{ bytes(task.completedLength) }} / {{ bytes(task.totalLength) }}</span>
-          <span v-if="task.status === 'active'">{{ rate(task.downloadSpeed) }} · {{ remaining(task) }}</span>
-          <span v-else-if="task.status === 'complete'" class="nx2-ellipsis" :title="task.directory">{{ task.directory || "默认目录" }}</span>
-          <span v-else-if="task.status === 'error'" data-task-error class="nx2-bad">{{ task.errorText || "下载失败，请检查链接或稍后重试" }}</span>
+        <div class="download-row__actions">
+          <button v-if="task.status === 'active' || task.status === 'waiting'" class="btn btn--secondary download-icon-button" :aria-label="t('暂停下载')" :title="t('暂停下载')" data-task-action="pause" :disabled="Boolean(session.busy)" @click="action(task, 'pause')"><Pause :size="15" /></button>
+          <button v-else-if="['paused', 'recoverable'].includes(task.status)" class="btn btn--secondary download-icon-button" :aria-label="t('继续下载')" :title="t('继续下载')" data-task-action="resume" :disabled="Boolean(session.busy)" @click="action(task, 'resume')"><Play :size="15" /></button>
+          <button v-if="task.status === 'complete'" class="btn btn--secondary download-action" data-task-open @click="openFile(task)"><FolderOpen :size="14" />{{ t('打开') }}</button>
+          <button v-if="!['complete', 'removed'].includes(task.status)" class="btn btn--ghost download-icon-button" :aria-label="t('取消下载')" :title="t('取消下载')" :disabled="Boolean(session.busy)" data-task-action="cancel" @click="action(task, 'cancel')"><X :size="15" /></button>
+          <button class="btn btn--ghost download-icon-button" data-task-toggle :aria-label="expanded === task.gid ? t('收起下载详情') : t('展开下载详情')" :title="t('下载详情')" :aria-expanded="expanded === task.gid" @click="expanded = expanded === task.gid ? '' : task.gid"><component :is="expanded === task.gid ? ChevronUp : ChevronDown" :size="14" /></button>
         </div>
-        <div class="nx2-task-actions">
-          <button v-if="task.status === 'active' || task.status === 'waiting'" class="nx2-icon" aria-label="暂停下载" data-task-action="pause" :disabled="Boolean(session.busy)" @click="action(task, 'pause')"><Pause :size="14" /></button>
-          <button v-else-if="['paused', 'recoverable'].includes(task.status)" class="nx2-icon" aria-label="继续下载" data-task-action="resume" :disabled="Boolean(session.busy)" @click="action(task, 'resume')"><Play :size="14" /></button>
-          <button v-if="task.status === 'complete'" class="nx2-link" data-task-open @click="openFile(task)"><FolderOpen :size="12" />打开</button>
-          <button v-if="task.status === 'complete'" class="nx2-link" @click="verify(task)"><ShieldCheck :size="12" />校验</button>
-          <button v-if="!['complete', 'removed'].includes(task.status)" class="nx2-link" :disabled="Boolean(session.busy)" @click="action(task, 'first')"><ArrowUp :size="12" />优先</button>
-          <button v-if="!['complete', 'removed'].includes(task.status)" class="nx2-link nx2-bad" :disabled="Boolean(session.busy)" @click="action(task, 'cancel')"><X :size="12" />取消</button>
-          <button class="nx2-icon" data-task-toggle :aria-label="expanded === task.gid ? '收起下载详情' : '展开下载详情'" :aria-expanded="expanded === task.gid" @click="expanded = expanded === task.gid ? '' : task.gid"><component :is="expanded === task.gid ? ChevronUp : ChevronDown" :size="14" /></button>
-        </div>
-        <div v-if="expanded === task.gid" class="nx2-task-detail">
-          <span class="nx2-row-hint">目录</span><b>{{ task.directory || defaultDir }}</b>
-          <span class="nx2-row-hint">单任务限速</span>
-          <UiSelect :model-value="taskLimits[task.gid] || '0'" :options="speedOptions" :disabled="Boolean(session.busy) || Boolean(pendingLimits[task.gid])" aria-label="下载速度限制" data-transfer-task-limit :menu-min-width="120" @update:model-value="limit(task, $event)" />
+        <div v-if="expanded === task.gid" class="download-row__expanded">
+          <div class="download-detail-path"><span>{{ t('保存到') }}</span><b>{{ task.directory || defaultDir }}</b></div>
+          <div class="download-detail-controls"><span>{{ t('单任务限速') }}</span><UiSelect :model-value="taskLimits[task.gid] || '0'" :options="speedOptions" :disabled="Boolean(session.busy) || Boolean(pendingLimits[task.gid])" :aria-label="t('下载速度限制')" data-transfer-task-limit :menu-min-width="120" @update:model-value="limit(task, $event)" />
+            <button v-if="!['complete', 'removed'].includes(task.status)" class="btn btn--ghost" :disabled="Boolean(session.busy)" @click="action(task, 'first')"><ArrowUp :size="13" />{{ t('优先下载') }}</button>
+            <button v-if="task.status === 'complete'" class="btn btn--ghost" @click="verify(task)"><ShieldCheck :size="13" />{{ t('校验文件') }}</button>
+          </div>
         </div>
       </article>
-      <p v-if="!rows.length" class="nx2-empty-line">{{ tab === "complete" ? "还没有完成的下载。" : "没有进行中的下载，粘贴链接就能开始。" }}</p>
+      <div v-if="!rows.length" class="download-empty" role="status"><Download :size="24" :stroke-width="1.3" aria-hidden="true" /><div><strong>{{ tab === 'complete' ? t('还没有完成的文件') : tab === 'all' ? t('还没有下载记录') : t('当前没有进行中的文件') }}</strong><p>{{ tab === 'complete' ? t('完成的文件会保留在这里。') : t('粘贴链接，或从浏览器开始下载。') }}</p></div></div>
     </div>
-  </div>
+  </section>
 </template>

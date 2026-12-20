@@ -78,11 +78,14 @@ impl Accelerator {
         let preferred = self.preferred.clone();
         let fallback = self.fallback_proxy.clone();
         let task = tokio::spawn(async move {
+            // user:“尤其是代理、加速和下载的关系”+(监听器退出时一并释放它持有的隧道)
+            let mut tunnels = JoinSet::new();
             loop {
+                while tunnels.try_join_next().is_some() {}
                 match listener.accept().await {
                     Ok((client, _)) => {
                         let fallback_proxy = *fallback.lock().unwrap();
-                        tokio::spawn(handle(client, fallback_proxy, preferred.clone()));
+                        tunnels.spawn(handle(client, fallback_proxy, preferred.clone()));
                     }
                     Err(_) => tokio::time::sleep(Duration::from_millis(80)).await,
                 }

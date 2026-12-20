@@ -1,35 +1,76 @@
 // user:“做一个最好的 TTS，最有情感，最快，性能最好”+(一个窗口共用一个朗读器；分句预取，音频时钟无缝排队；停止、切换与卸载随时打断)。
 import { reactive } from 'vue'
+import { createCaptionDucker } from './realtimeVoiceDuck'
 import { splitNative } from '@/split/native'
 import { spokenAnswer, StreamingReplyText } from './spokenAnswer'
 import { previousSpeechPause, type SpeechSpan } from './speechReplayPoint'
 
 // user:“名字改成 “sunday”就行，作为默认音色”+(沿用 star 引擎；无偏好时默认使用，不覆盖已保存选择)。
-export const voices = { star: 'sunday', luna: '月白', iris: '春禾', kai: '青屿', river: '澄川' } as const
+export const voices = { star: 'sunday' } as const
+const retiredVoiceIds = ['luna', 'iris', 'kai', 'river'] as const
+type RetiredVoiceId = (typeof retiredVoiceIds)[number]
+export function isRetiredReadingVoice(value: unknown): value is RetiredVoiceId {
+  return retiredVoiceIds.some(id => id === value)
+}
 export const styles = {
   auto: '随文变调', natural: '自然', soft: '轻柔', bright: '明快', serious: '沉稳', curious: '好奇',
 } as const
 export const rates = [0.75, 0.9, 1, 1.1, 1.25, 1.5]
 const key = 'sunday.reply-reader.v1'
+export const trainedVoiceId = 'sunday-trained-v1' as const
+export const trainedVoices = {
+  [trainedVoiceId]: { label: 'sunday', tone: '高保真' },
+  'sunday-he-yin-v1': { label: '和音', tone: '自然温柔' },
+  'sunday-qing-ling-v1': { label: '晴铃', tone: '清亮俏皮' },
+} as const
+export type TrainedVoiceId = keyof typeof trainedVoices
+export type TrainedVoiceStatus = {
+  available: boolean; ready: boolean; default: boolean; bytes: number
+  runtimeBytes: number; modelBytes: number; runtimeReady: boolean
+}
+export type TrainedVoiceCatalog = Partial<Record<TrainedVoiceId, TrainedVoiceStatus>>
+export function isTrainedReadingVoice(voice: unknown): voice is TrainedVoiceId {
+  return typeof voice === 'string' && Object.hasOwn(trainedVoices, voice)
+}
+export function trainedVoiceStatus(status: { trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog } | undefined, voice: TrainedVoiceId) {
+  return status?.trainedVoices?.[voice] ?? (voice === trainedVoiceId ? status?.trained : undefined)
+}
+export function recommendPrimaryReadingVoice(status: Pick<Reply, 'studio' | 'trained' | 'trainedVoices'>, saved = storedReadingVoice()) {
+  if (saved) return false
+  const primary = trainedVoiceStatus(status, trainedVoiceId)
+  return Boolean(primary?.available && (
+    primary.ready ? primary.default : !status.studio?.ready
+  ))
+}
+export function availableTrainedVoices(status: { trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog } | undefined) {
+  return (Object.keys(trainedVoices) as TrainedVoiceId[]).filter(id => trainedVoiceStatus(status, id)?.available)
+}
 type WorkshopVoiceId = `user_${string}`
 export function isWorkshopVoice(value: unknown): value is WorkshopVoiceId {
   return typeof value === 'string' && /^user_[0-9a-f]{32}$/.test(value)
 }
-interface Preferences { voice: keyof typeof voices | WorkshopVoiceId; style: keyof typeof styles; rate: number }
+interface Preferences { voice: keyof typeof voices | WorkshopVoiceId | TrainedVoiceId | RetiredVoiceId; style: keyof typeof styles; rate: number }
+export function storedReadingVoice() {
+  try {
+    const { voice } = JSON.parse(localStorage.getItem(key) ?? '{}')
+    if (Object.hasOwn(voices, voice) || isRetiredReadingVoice(voice) || isWorkshopVoice(voice) || isTrainedReadingVoice(voice)) return voice as Preferences['voice']
+  } catch { /* An ephemeral profile does not have a saved preference. */ }
+}
 export function preferences(): Preferences {
   const data: Preferences = { voice: 'star', style: 'auto', rate: 1 }
   try {
     const value = JSON.parse(localStorage.getItem(key) ?? '{}')
-    if (Object.hasOwn(voices, value.voice) || isWorkshopVoice(value.voice)) data.voice = value.voice
+    data.voice = storedReadingVoice() ?? data.voice
     if (Object.hasOwn(styles, value.style)) data.style = value.style
     if (rates.includes(value.rate)) data.rate = value.rate
   } catch { /* Reading is also available in ephemeral profiles. */ }
-  if (data.voice === 'star' || isWorkshopVoice(data.voice)) data.rate = Math.max(.9, Math.min(1.1, data.rate))
+  if (data.voice === 'star' || isTrainedReadingVoice(data.voice) || isWorkshopVoice(data.voice)) data.rate = Math.max(.9, Math.min(1.1, data.rate))
   return data
 }
 
-export function saveReadingPreferences(prefs: Preferences) {
-  try { localStorage.setItem(key, JSON.stringify(prefs)) } catch { /* session only */ }
+export function saveReadingPreferences(prefs: Preferences, saveVoice = true) {
+  const { voice, ...rest } = prefs
+  try { localStorage.setItem(key, JSON.stringify(saveVoice ? { ...rest, voice } : { ...rest, voice: storedReadingVoice() })) } catch { /* session only */ }
 }
 
 export function saveWorkshopVoice(voice: string) {
@@ -41,6 +82,7 @@ type Reply = {
   busy: boolean; issue?: string; progress?: number; phase?: string; ready?: boolean; bytes?: number
   total?: number; sampleRate?: number; pcm?: string; continues?: boolean; waiting?: boolean; finished?: boolean
   studio?: { available: boolean; ready: boolean; bytes: number }; pack?: string
+  trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog
 }
 function call(kind: string, fields: Record<string, unknown> = {}) {
   return splitNative<Reply>('native_read_aloud', { request: { kind, ...fields } })
@@ -100,7 +142,7 @@ interface Run {
   packet: number
   cursor: number
   outstanding: boolean
-  studio: boolean
+  voice: Preferences["voice"]
   opened: boolean
   ended: boolean
   input?: {
@@ -111,17 +153,18 @@ interface Input { markdown: string; active: boolean; revision: number }
 
 export class ReplyPlayback {
   readonly state = reactive({
-    mode: 'checking' as 'checking' | 'ask' | 'download' | 'verify' | 'loading' | 'waiting' | 'playing' | 'paused' | 'error',
-    issue: '', prefs: preferences(), bytes: 0, progress: 0, index: 0, total: 0,
-    studio: false, instant: false, rich: false, streaming: false,
+    mode: 'checking' as 'checking' | 'ask' | 'download' | 'verify' | 'extract' | 'loading' | 'waiting' | 'playing' | 'paused' | 'error',
+    issue: '', prefs: preferences(), bytes: 0, runtimeBytes: 0, modelBytes: 0, progress: 0, index: 0, total: 0,
+    studio: false, trained: [] as TrainedVoiceId[], rich: false, streaming: false,
   })
   private run?: Run
   private timer?: ReturnType<typeof setTimeout>
   private text = ''
   private stream?: Input
-  private downloading = false
   private correlationId?: string
   private listening = false
+  private captionDuck = false
+  private ducker?: ReturnType<typeof createCaptionDucker>
 
   get isLinkedToSubtitle() { return Boolean(this.correlationId) }
 
@@ -197,43 +240,64 @@ export class ReplyPlayback {
   async check(install = false) {
     if (current !== this) return
     if (install) {
-      this.downloading = true
       this.state.mode = 'download'
     }
     try {
+      if (isRetiredReadingVoice(this.state.prefs.voice)) {
+        this.fail(new Error('voice_retired'))
+        return
+      }
       if (isWorkshopVoice(this.state.prefs.voice)) {
         this.state.studio = true
         this.state.rich = true
         await this.start()
         return
       }
-      const pack = this.state.prefs.voice === 'star' ? 'star' : 'light'
+      const choice = this.state.prefs.voice
+      const pack = isTrainedReadingVoice(choice) ? choice : 'star'
       const data = install ? await call('install', { pack }) : await call('status')
       if (current !== this) return
       if (data.busy) {
-        this.downloading = true
-        this.state.mode = data.phase === 'verify' ? 'verify' : 'download'
+        this.state.mode = data.phase === 'extract' || data.phase === 'verify' ? data.phase : 'download'
         this.state.progress = data.progress ?? 0
         this.timer = setTimeout(() => this.check(), 450)
         return
       }
-      this.downloading = false
       this.state.studio = data.studio?.available === true
-      this.state.instant = data.ready === true
+      this.state.trained = availableTrainedVoices(data)
+      // A fresh install can recommend the supported pack in the explicit download
+      // prompt. Only a ready, approved pack can switch directly to playback.
+      if (!install && choice === 'star' && recommendPrimaryReadingVoice(data)) {
+        this.state.prefs.voice = trainedVoiceId
+      }
+      if (isTrainedReadingVoice(this.state.prefs.voice)) {
+        const selected = this.state.prefs.voice
+        const info = trainedVoiceStatus(data, selected)
+        this.state.rich = info?.ready === true
+        if (!info?.available) { this.fail(new Error('unsupported')); return }
+        if (this.state.rich) { this.start(); return }
+        this.state.bytes = info.bytes ?? 0
+        this.state.runtimeBytes = info.runtimeBytes ?? 0
+        this.state.modelBytes = info.modelBytes ?? 0
+        this.state.issue = data.pack === selected ? data.issue ?? '' : ''
+        this.state.mode = 'ask'
+        return
+      }
       this.state.rich = data.studio?.ready === true
-      if (!this.state.studio && this.state.prefs.voice === 'star') this.state.prefs.voice = 'iris'
-      const star = this.state.prefs.voice === 'star'
-      if (star ? this.state.rich : this.state.instant) this.start()
-      else if (data.issue === 'unsupported') this.fail(new Error(data.issue))
+      if (this.state.rich) this.start()
+      else if (!this.state.studio || data.issue === 'unsupported') this.fail(new Error('unsupported'))
       else {
-        this.state.bytes = star ? (data.studio?.bytes || 0) : (data.bytes || 386123060)
-        this.state.issue = data.pack === (star ? 'star' : 'light') ? data.issue ?? '' : ''
+        this.state.bytes = data.studio?.bytes ?? 0
+        this.state.runtimeBytes = this.state.modelBytes = 0
+        this.state.issue = data.pack === 'star' ? data.issue ?? '' : ''
         this.state.mode = 'ask'
       }
     } catch (e) { this.fail(e) }
   }
 
   private release(reason: ReplyPlaybackEnd['reason'] = 'cancelled') {
+    this.ducker?.close()
+    this.ducker = undefined
     const run = this.run
     if (!run) return
     this.run = undefined
@@ -262,7 +326,7 @@ export class ReplyPlayback {
     if (current !== this) return
     current = undefined
     clearTimeout(this.timer)
-    if (this.downloading) void call('cancel_install').catch(() => {})
+    // Stopping playback only detaches this consumer. Asset installs belong to Core.
     const outcome = this.release(reason)
     this.text = ''
     this.stream = undefined
@@ -278,17 +342,16 @@ export class ReplyPlayback {
     this.publishEnd(outcome)
   }
 
-  useLight() {
-    this.state.prefs.voice = 'iris'
+  selectLegacyHighFidelity() {
+    this.state.prefs.voice = 'star'
     this.change()
   }
 
   change() {
     const prefs = this.state.prefs
-    if (prefs.voice === 'star' || isWorkshopVoice(prefs.voice)) prefs.rate = Math.max(.9, Math.min(1.1, prefs.rate))
+    if (prefs.voice === 'star' || isTrainedReadingVoice(prefs.voice) || isWorkshopVoice(prefs.voice)) prefs.rate = Math.max(.9, Math.min(1.1, prefs.rate))
     try { localStorage.setItem(key, JSON.stringify(this.state.prefs)) } catch { /* session only */ }
-    const star = this.state.prefs.voice === 'star'
-    if ((this.run?.studio === star) && (star ? this.state.rich : this.state.instant)) {
+    if (this.run?.voice === prefs.voice && this.state.rich) {
       this.start(this.state.index)
     } else {
       const outcome = this.release()
@@ -313,10 +376,11 @@ export class ReplyPlayback {
       gain.connect(context.destination)
       run = { id, playbackId: this.correlationId ?? id, context, gain, queue: new Set(), recent: [], backlog: [],
         next: offset, packet: offset, cursor: 0, outstanding: false,
-        studio: this.state.prefs.voice === 'star', opened: false, ended: false,
+        voice: this.state.prefs.voice, opened: false, ended: false,
         input: this.stream ? { parser: new StreamingReplyText(), seq: 0, revision: -1, syncing: false, finalized: false }
           : undefined }
       this.run = run
+      if (this.correlationId) this.ducker = createCaptionDucker(gain.gain, context, this.captionDuck)
       this.publishEnd(outcome)
       if (this.run !== run) return
       if (this.listening) this.beginListeningHold(run)
@@ -367,6 +431,11 @@ export class ReplyPlayback {
       if (listening && !run.hold) this.beginListeningHold(run)
       else if (!listening && run.hold?.silenced) this.endListeningHold(run, run.hold)
     } catch (error) { if (this.run === run) this.fail(error) }
+  }
+
+  setRealtimeCaptionDuck(duck: boolean) {
+    this.captionDuck = duck
+    this.ducker?.duck(duck)
   }
 
   setListeningFor(playbackId: string, listening: boolean): boolean {

@@ -82,7 +82,8 @@ async def test_only_explicit_install_can_use_network(tmp_path, monkeypatch):
     voice = Dictation(tmp_path)
     called = asyncio.Event()
 
-    async def install(*_):
+    async def install(*_, transfer=None):
+        assert callable(transfer)
         called.set()
         await asyncio.Event().wait()
 
@@ -194,7 +195,8 @@ async def test_download_resumes_only_matching_ranges(tmp_path, monkeypatch):
     def network(request):
         requests.append(request.headers.get('range'))
         if len(requests) == 1:
-            return httpx.Response(200, content=b'ab')
+            # Simulate a prematurely closed response, not a manifest for a 2-byte object.
+            return httpx.Response(200, headers={'Content-Length': '5'}, content=b'ab')
         return httpx.Response(206, headers={'Content-Range': 'bytes 2-4/5'}, content=b'cde')
 
     monkeypatch.setattr(assets, 'httpx_client_kwargs',

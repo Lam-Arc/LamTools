@@ -25,7 +25,11 @@ fn monitor_for(app: &AppHandle, target: Option<&serde_json::Value>) -> Option<Mo
 }
 
 fn make_window(app: &AppHandle, monitor: &Monitor) -> Result<WebviewWindow, String> {
+    // Without an explicit profile override, this window shares the main
+    // window's WebView2 user-data directory. Their environment options must
+    // match, or WebView2 can reject the native surface after Tauri queues it.
     let surface = crate::shell_window(app, LABEL, WebviewUrl::App("desktop-text.html".into()))
+        .additional_browser_args(&crate::pet::browser_args_from_env())
         .title("Sunday desktop text")
         .decorations(false)
         .resizable(false)
@@ -92,6 +96,7 @@ pub fn start(app: AppHandle) {
     });
 
     thread::spawn(move || {
+        let mut last_surface_fault: Option<&'static str> = None;
         let http: ureq::Agent = ureq::Agent::config_builder()
             .proxy(None)
             .timeout_global(Some(Duration::from_millis(650)))
@@ -136,24 +141,66 @@ pub fn start(app: AppHandle) {
                 data.as_ref()?.pointer("/canvas/projection/monitor")
             }).or_else(|| data.as_ref()?.pointer("/realtime_sharing/monitor").filter(|value| value.is_object()));
             let monitor = if active { monitor_for(&app, target_monitor) } else { None };
-            if let Some(monitor) = monitor {
-                if let Some(surface) = existing.or_else(|| make_window(&app, &monitor).ok()) {
-                    let ready = (surface.outer_position().ok() == Some(*monitor.position())
-                        || surface.set_position(*monitor.position()).is_ok())
-                        && (surface.outer_size().ok() == Some(*monitor.size())
-                            || surface.set_size(*monitor.size()).is_ok());
-                    let visible = surface.is_visible().unwrap_or(false);
-                    if ready && !visible {
-                        let _ = surface.show();
-                    } else if !ready && visible {
+            let surface_fault = if let Some(monitor) = monitor {
+                let surface = existing.map(Ok).unwrap_or_else(|| make_window(&app, &monitor));
+                match surface {
+                    Ok(surface) => position_and_show_surface(&surface, &monitor).err(),
+                    Err(_) => Some("create-rejected"),
+                }
+            } else {
+                if let Some(surface) = existing {
+                    if surface.is_visible().unwrap_or(false) {
                         let _ = surface.hide();
                     }
                 }
-            } else if let Some(surface) = existing {
-                if surface.is_visible().unwrap_or(false) {
-                    let _ = surface.hide();
+                active.then_some("monitor-unavailable")
+            };
+            if record_surface_fault(&mut last_surface_fault, surface_fault) {
+                if let Some(fault) = surface_fault {
+                    crate::append_shell_log(&format!("desktop-text surface unavailable: {fault}"));
                 }
             }
         }
     });
+}
+
+fn position_and_show_surface(surface: &WebviewWindow, monitor: &Monitor) -> Result<(), &'static str> {
+    // Native creation is queued when called off the Tauri event loop. A
+    // position read confirms there is a real window, not just a label.
+    let position = surface.outer_position().map_err(|_| "native-window-unavailable")?;
+    let size = surface.outer_size().map_err(|_| "native-window-size-unavailable")?;
+    let ready = (position == *monitor.position()
+        || surface.set_position(*monitor.position()).is_ok())
+        && (size == *monitor.size() || surface.set_size(*monitor.size()).is_ok());
+    let visible = surface.is_visible().map_err(|_| "visibility-unavailable")?;
+    if !ready {
+        if visible {
+            let _ = surface.hide();
+        }
+        return Err("monitor-bounds-rejected");
+    }
+    if !visible {
+        surface.show().map_err(|_| "show-rejected")?;
+    }
+    Ok(())
+}
+
+fn record_surface_fault(previous: &mut Option<&'static str>, fault: Option<&'static str>) -> bool {
+    std::mem::replace(previous, fault) != fault && fault.is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagnostics_do_not_repeat_and_restart_after_recovery() {
+        let mut previous = None;
+        assert!(!record_surface_fault(&mut previous, None));
+        assert!(record_surface_fault(&mut previous, Some("native-window-unavailable")));
+        assert!(!record_surface_fault(&mut previous, Some("native-window-unavailable")));
+        assert!(record_surface_fault(&mut previous, Some("show-rejected")));
+        assert!(!record_surface_fault(&mut previous, None));
+        assert!(record_surface_fault(&mut previous, Some("show-rejected")));
+    }
 }

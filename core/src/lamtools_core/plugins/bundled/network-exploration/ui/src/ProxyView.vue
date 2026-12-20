@@ -44,8 +44,38 @@ async function removeSubscription(row) {
 }
 </script>
 <template>
-  <div class="nx2-page">
-    <!-- 订阅：当前用的是哪一条，一眼看到；更换与切换都在这一行。 -->
+  <div class="nx2-page" data-easynet-section="proxy">
+    <!-- 连接：开关就是答案；开了才显示模式。 -->
+    <section class="nx2-station" data-proxy-connection>
+      <div class="nx2-station-top">
+        <span class="nx2-station-icon" :class="{ 'is-on': running }"><Power :size="18" :stroke-width="1.8" /></span>
+        <span class="nx2-station-title">订阅代理
+          <small class="nx2-row-hint">{{ running ? "已连接" : saved ? "未连接" : "先添加订阅" }}</small>
+        </span>
+        <SundaySwitch
+          data-proxy-switch
+          label="代理连接"
+          :model-value="running"
+          :disabled="Boolean(session.busy) || !saved"
+          @update:model-value="session.toggleProxy()"
+        />
+      </div>
+      <p class="nx2-station-state">{{ running ? "关闭后，指定代理的下载会暂停。重新连接后可在下载页继续。" : "开启后可选择节点。不会自动修改 Windows 系统代理。" }}</p>
+      <div v-if="saved" class="nx2-row nx2-row--cols">
+        <span class="nx2-row-label">模式</span>
+        <UiSelect
+          :model-value="session.proxy?.mode || 'rule'"
+          :options="modeOptions"
+          :disabled="Boolean(session.busy) || !running"
+          aria-label="代理模式"
+          data-proxy-mode
+          :menu-min-width="150"
+          @update:model-value="session.setMode($event)"
+        />
+        <span class="nx2-row-hint">仅影响送入代理的连接。</span>
+      </div>
+    </section>
+
     <section class="nx2-station" data-proxy-subscription>
       <div class="nx2-station-top">
         <span class="nx2-station-icon"><Link :size="18" :stroke-width="1.8" /></span>
@@ -54,10 +84,10 @@ async function removeSubscription(row) {
           <small v-else-if="saved" class="nx2-row-hint">本地导入的配置</small>
           <small v-else class="nx2-row-hint">还没有订阅</small>
         </span>
-        <button class="nx2-btn" :class="{ 'nx2-btn--primary': !saved }" @click="importing = !importing">
+        <button class="btn en-action" :class="saved ? 'btn--secondary' : 'btn--primary'" :aria-expanded="importing" @click="importing = !importing">
           {{ saved ? "更新订阅" : "添加订阅" }}
         </button>
-        <button v-if="subscriptions.length" class="nx2-btn nx2-btn--ghost" data-toggle-subscriptions :aria-expanded="switching" @click="switching = !switching">
+        <button v-if="subscriptions.length" class="btn en-action btn--ghost" data-toggle-subscriptions :aria-expanded="switching" @click="switching = !switching">
           切换（{{ subscriptions.length }}）
         </button>
       </div>
@@ -71,36 +101,6 @@ async function removeSubscription(row) {
         </div>
       </div>
       <ImportProfile v-if="importing" :session="session" @close="importing = false" />
-    </section>
-
-    <!-- 连接：开关就是答案；开了才显示模式。 -->
-    <section class="nx2-station" data-proxy-connection>
-      <div class="nx2-station-top">
-        <span class="nx2-station-icon" :class="{ 'is-on': running }"><Power :size="18" :stroke-width="1.8" /></span>
-        <span class="nx2-station-title">连接
-          <small class="nx2-row-hint">{{ running ? "已连接" : saved ? "未连接" : "先添加订阅" }}</small>
-        </span>
-        <SundaySwitch
-          data-proxy-switch
-          label="代理连接"
-          :model-value="running"
-          :disabled="Boolean(session.busy) || !saved"
-          @update:model-value="session.toggleProxy()"
-        />
-      </div>
-      <div v-if="saved" class="nx2-row nx2-row--cols">
-        <span class="nx2-row-label">模式</span>
-        <UiSelect
-          :model-value="session.proxy?.mode || 'rule'"
-          :options="modeOptions"
-          :disabled="Boolean(session.busy) || !running"
-          aria-label="代理模式"
-          data-proxy-mode
-          :menu-min-width="150"
-          @update:model-value="session.setMode($event)"
-        />
-        <span class="nx2-row-hint">规则只让匹配的站点走代理；全局全部走代理。</span>
-      </div>
     </section>
 
     <NodePicker :session="session" @import="importing = true" />

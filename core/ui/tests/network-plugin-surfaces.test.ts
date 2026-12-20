@@ -9,7 +9,8 @@ it('exposes a declared plugin page in the main rail and emits its verified ident
   setPluginPageEntries([{ plugin: 'network-exploration', id: 'network', title: '网络拓展', navigation: true, entry_url: '/api/core/plugin-system/network-exploration/assets/ui/page.mjs' }])
   const wrapper = mount(AppRail)
   try {
-    const button = wrapper.get('[data-plugin-rail="network-exploration:network"]')
+    await wrapper.get('[data-rail-plugin-more]').trigger('click')
+    const button = wrapper.get('[data-rail-plugin-drawer-item="network-exploration:network"]')
     await button.trigger('click')
     expect(wrapper.emitted('open-plugin-page')?.[0]?.[0]).toMatchObject({ plugin: 'network-exploration', id: 'network' })
   } finally { wrapper.unmount() }
@@ -18,5 +19,5 @@ it('exposes a declared plugin page in the main rail and emits its verified ident
 it('does not add ordinary split pages to the main navigation', () => {
   setPluginPageEntries([{ plugin: 'demo', id: 'detail', title: 'Detail', entry_url: '/api/core/plugin-system/demo/assets/page.mjs' }])
   const wrapper = mount(AppRail)
-  try { expect(wrapper.find('[data-plugin-rail]').exists()).toBe(false) } finally { wrapper.unmount() }
+  try { expect(wrapper.find('[data-rail-plugin-more]').exists()).toBe(false) } finally { wrapper.unmount() }
 })

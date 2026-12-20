@@ -177,11 +177,20 @@ class UiaHelper:
 
     # -- 语义操作 ---------------------------------------------------------
 
-    def tree(self, hwnd: int, *, max_nodes: int = 300, timeout: float = _DEFAULT_TIMEOUT) -> dict[str, Any]:
+    def tree(self, hwnd: int, *, max_nodes: int = 300, timeout: float = _DEFAULT_TIMEOUT,
+             browser: bool = False) -> dict[str, Any]:
         return self.call(
-            {"op": "tree", "hwnd": int(hwnd), "max_nodes": int(max_nodes)},
+            {"op": "tree", "hwnd": int(hwnd), "max_nodes": int(max_nodes), **({"browser": True} if browser else {})},
             timeout=timeout,
         )
+
+    def browser_ref_point(self, hwnd: int, snapshot: int, ref: str, role: str,
+                          identity: tuple[int, ...], *, search: bool) -> tuple[int, int] | None:
+        data = self.call({"op": "browser_ref", "hwnd": hwnd, "snapshot": snapshot, "ref": ref,
+                          "role": role, "identity": identity,
+                          "kind": "search" if search else "click"}, timeout=1.1)
+        x, y = data.get("x"), data.get("y")
+        return (x, y) if type(x) is int and type(y) is int else None
 
     def invoke(self, ref: str, *, timeout: float = 5.0) -> dict[str, Any]:
         return self.call({"op": "invoke", "ref": ref}, timeout=timeout)
@@ -189,30 +198,19 @@ class UiaHelper:
     def focused(self, *, timeout: float = 2.0) -> dict[str, Any]:
         return self.call({"op": "focused"}, timeout=timeout)
 
-    def focused_search_edit(self, hwnd: int, *, timeout: float = 0.85) -> bool:
-        data = self.call({"op": "focused_search_edit", "hwnd": hwnd}, timeout=timeout)
-        return data.get("allowed") is True
-
-    def focused_edit_identity(self, hwnd: int, expected: str, *, search_only: bool) -> tuple[tuple[int, ...], str] | None:
-        # No field value or control name crosses the helper boundary.
-        data = self.call({"op": "focused_edit_identity", "hwnd": hwnd,
-                          "expected": expected, "search_only": search_only}, timeout=1.1)
-        identity = data.get("identity")
-        field = data.get("field")
+    def focused_web_edit(self, hwnd: int, expected: str, *, search_only: bool) -> tuple[tuple[int, ...], str, str] | None:
+        # No raw field contents leave the helper boundary.
+        data = self.call({"op": "focused_web_edit", "hwnd": hwnd, "expected": expected,
+                          "search_only": search_only}, timeout=1.1)
+        identity, field, surface = data.get("identity"), data.get("field"), data.get("surface")
         if (not isinstance(identity, list) or not 1 <= len(identity) <= 32
                 or any(type(item) is not int for item in identity)
-                or field not in ("empty", "match", "other")):
+                or field not in ("empty", "match", "other") or surface not in ("search", "address")):
             return None
-        return tuple(identity), field
+        return tuple(identity), field, surface
 
-    def locate_search_edit(self, hwnd: int, x: int, y: int, *, timeout: float = 1.8) -> tuple[int, int] | None:
-        data = self.call({"op":"locate_search_edit", "hwnd":hwnd, "x":x, "y":y}, timeout=timeout)
-        a, b = data.get("x"), data.get("y")
-        return (a,b) if type(a) is int and type(b) is int else None
-
-    def set_edit_value(self, hwnd: int, x: int, y: int, text: str, *, search_only: bool = False, timeout: float = 2.0) -> str:
-        result = self.call({"op": "set_edit_value", "hwnd": hwnd, "x": x, "y": y, "text": text,
-                            "search_only": search_only}, timeout=timeout)
+    def set_edit_value(self, hwnd: int, x: int, y: int, text: str, *, timeout: float = 2.0) -> str:
+        result = self.call({"op": "set_edit_value", "hwnd": hwnd, "x": x, "y": y, "text": text}, timeout=timeout)
         return str(result.get("outcome") or "uncertain")
 
     def focus(self, ref: str, *, timeout: float = 5.0) -> dict[str, Any]:

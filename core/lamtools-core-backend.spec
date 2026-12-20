@@ -428,7 +428,20 @@ _hiddenimports = [
 # The voice workshop starts a private portable training worker. Torch stays in its separate runtime.
 if _IS_WINDOWS:
     _datas.extend((str(_PROJECT_ROOT / 'src' / 'lamtools_voice' / name), 'voice_training_source/lamtools_voice')
-                  for name in ('__init__.py', 'voice_training_audio.py', 'voice_training_job.py', 'voice_training_math.py'))
+                  for name in ('__init__.py', 'voice_training_audio.py', 'voice_training_job.py', 'voice_training_math.py', 'shared_base_adapter.py'))
+    _vad_dest = 'lamtools_voice/silero_vad'
+    _datas.extend((str(_PROJECT_ROOT / 'src' / _vad_dest / name), _vad_dest)
+                  for name in ('silero_vad.onnx', 'LICENSE-Silero.txt', 'LICENSE-Sherpa-ONNX.txt', 'NOTICE.txt'))
+    _preset_root_dest = 'lamtools_voice/voice_presets'
+    _preset_root = _PROJECT_ROOT / 'src' / _preset_root_dest
+    _datas.extend((str(_preset_root / name), _preset_root_dest)
+                  for name in ('LICENSE-APACHE-2.0.txt', 'NOTICE-QWEN3-TTS.txt'))
+    for _voice_name in ('sunday_trained_v1', 'sunday_he_yin_v1', 'sunday_qing_ling_v1'):
+        _preset_dest = f'lamtools_voice/voice_presets/{_voice_name}'
+        _preset = _PROJECT_ROOT / 'src' / _preset_dest
+        _datas.extend((str(_preset / name), _preset_dest)
+                      for name in ('manifest.json', 'adapter.lora', 'speaker.spk'))
+
 
 a = Analysis(
     [str(_PROJECT_ROOT / "desktop_backend.py")],

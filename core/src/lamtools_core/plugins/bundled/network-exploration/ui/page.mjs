@@ -9,87 +9,87 @@ function n(e) {
 var r = {}, i = [], a = () => {}, o = () => !1, s = (e) => e.charCodeAt(0) === 111 && e.charCodeAt(1) === 110 && (e.charCodeAt(2) > 122 || e.charCodeAt(2) < 97), c = (e) => e.startsWith("onUpdate:"), l = Object.assign, u = (e, t) => {
 	let n = e.indexOf(t);
 	n > -1 && e.splice(n, 1);
-}, d = Object.prototype.hasOwnProperty, f = (e, t) => d.call(e, t), p = Array.isArray, m = (e) => C(e) === "[object Map]", h = (e) => C(e) === "[object Set]", g = (e) => C(e) === "[object Date]", _ = (e) => typeof e == "function", v = (e) => typeof e == "string", y = (e) => typeof e == "symbol", b = (e) => typeof e == "object" && !!e, x = (e) => (b(e) || _(e)) && _(e.then) && _(e.catch), S = Object.prototype.toString, C = (e) => S.call(e), w = (e) => C(e).slice(8, -1), ee = (e) => C(e) === "[object Object]", te = (e) => v(e) && e !== "NaN" && e[0] !== "-" && "" + parseInt(e, 10) === e, ne = /* @__PURE__ */ n(",key,ref,ref_for,ref_key,onVnodeBeforeMount,onVnodeMounted,onVnodeBeforeUpdate,onVnodeUpdated,onVnodeBeforeUnmount,onVnodeUnmounted"), T = (e) => {
+}, d = Object.prototype.hasOwnProperty, f = (e, t) => d.call(e, t), p = Array.isArray, m = (e) => C(e) === "[object Map]", h = (e) => C(e) === "[object Set]", g = (e) => C(e) === "[object Date]", _ = (e) => typeof e == "function", v = (e) => typeof e == "string", y = (e) => typeof e == "symbol", b = (e) => typeof e == "object" && !!e, x = (e) => (b(e) || _(e)) && _(e.then) && _(e.catch), S = Object.prototype.toString, C = (e) => S.call(e), w = (e) => C(e).slice(8, -1), T = (e) => C(e) === "[object Object]", E = (e) => v(e) && e !== "NaN" && e[0] !== "-" && "" + parseInt(e, 10) === e, ee = /* @__PURE__ */ n(",key,ref,ref_for,ref_key,onVnodeBeforeMount,onVnodeMounted,onVnodeBeforeUpdate,onVnodeUpdated,onVnodeBeforeUnmount,onVnodeUnmounted"), D = (e) => {
 	let t = /* @__PURE__ */ Object.create(null);
 	return ((n) => t[n] || (t[n] = e(n)));
-}, re = /-\w/g, E = T((e) => e.replace(re, (e) => e.slice(1).toUpperCase())), ie = /\B([A-Z])/g, ae = T((e) => e.replace(ie, "-$1").toLowerCase()), oe = T((e) => e.charAt(0).toUpperCase() + e.slice(1)), se = T((e) => e ? `on${oe(e)}` : ""), D = (e, t) => !Object.is(e, t), ce = (e, ...t) => {
+}, te = /-\w/g, O = D((e) => e.replace(te, (e) => e.slice(1).toUpperCase())), ne = /\B([A-Z])/g, re = D((e) => e.replace(ne, "-$1").toLowerCase()), k = D((e) => e.charAt(0).toUpperCase() + e.slice(1)), ie = D((e) => e ? `on${k(e)}` : ""), A = (e, t) => !Object.is(e, t), ae = (e, ...t) => {
 	for (let n = 0; n < e.length; n++) e[n](...t);
-}, le = (e, t, n, r = !1) => {
+}, oe = (e, t, n, r = !1) => {
 	Object.defineProperty(e, t, {
 		configurable: !0,
 		enumerable: !1,
 		writable: r,
 		value: n
 	});
-}, ue = (e) => {
+}, se = (e) => {
 	let t = parseFloat(e);
 	return isNaN(t) ? e : t;
-}, de = (e) => {
+}, ce = (e) => {
 	let t = v(e) ? Number(e) : NaN;
 	return isNaN(t) ? e : t;
-}, fe, pe = () => fe ||= typeof globalThis < "u" ? globalThis : typeof self < "u" ? self : typeof window < "u" ? window : typeof global < "u" ? global : {};
-function me(e) {
+}, le, ue = () => le ||= typeof globalThis < "u" ? globalThis : typeof self < "u" ? self : typeof window < "u" ? window : typeof global < "u" ? global : {};
+function de(e) {
 	if (p(e)) {
 		let t = {};
 		for (let n = 0; n < e.length; n++) {
-			let r = e[n], i = v(r) ? ve(r) : me(r);
+			let r = e[n], i = v(r) ? he(r) : de(r);
 			if (i) for (let e in i) t[e] = i[e];
 		}
 		return t;
 	} else if (v(e) || b(e)) return e;
 }
-var he = /;(?![^(]*\))/g, ge = /:([^]+)/, _e = /\/\*[^]*?\*\//g;
-function ve(e) {
+var fe = /;(?![^(]*\))/g, pe = /:([^]+)/, me = /\/\*[^]*?\*\//g;
+function he(e) {
 	let t = {};
-	return e.replace(_e, "").split(he).forEach((e) => {
+	return e.replace(me, "").split(fe).forEach((e) => {
 		if (e) {
-			let n = e.split(ge);
+			let n = e.split(pe);
 			n.length > 1 && (t[n[0].trim()] = n[1].trim());
 		}
 	}), t;
 }
-function O(e) {
+function j(e) {
 	let t = "";
 	if (v(e)) t = e;
 	else if (p(e)) for (let n = 0; n < e.length; n++) {
-		let r = O(e[n]);
+		let r = j(e[n]);
 		r && (t += r + " ");
 	}
 	else if (b(e)) for (let n in e) e[n] && (t += n + " ");
 	return t.trim();
 }
-var k = "itemscope,allowfullscreen,formnovalidate,ismap,nomodule,novalidate,readonly", ye = /* @__PURE__ */ n(k);
-k + "";
-function be(e) {
+var ge = "itemscope,allowfullscreen,formnovalidate,ismap,nomodule,novalidate,readonly", _e = /* @__PURE__ */ n(ge);
+ge + "";
+function ve(e) {
 	return !!e || e === "";
 }
-function xe(e, t) {
+function ye(e, t) {
 	if (e.length !== t.length) return !1;
 	let n = !0;
-	for (let r = 0; n && r < e.length; r++) n = Se(e[r], t[r]);
+	for (let r = 0; n && r < e.length; r++) n = be(e[r], t[r]);
 	return n;
 }
-function Se(e, t) {
+function be(e, t) {
 	if (e === t) return !0;
 	let n = g(e), r = g(t);
 	if (n || r) return n && r ? e.getTime() === t.getTime() : !1;
 	if (n = y(e), r = y(t), n || r) return e === t;
-	if (n = p(e), r = p(t), n || r) return n && r ? xe(e, t) : !1;
+	if (n = p(e), r = p(t), n || r) return n && r ? ye(e, t) : !1;
 	if (n = b(e), r = b(t), n || r) {
 		if (!n || !r || Object.keys(e).length !== Object.keys(t).length) return !1;
 		for (let n in e) {
 			let r = e.hasOwnProperty(n), i = t.hasOwnProperty(n);
-			if (r && !i || !r && i || !Se(e[n], t[n])) return !1;
+			if (r && !i || !r && i || !be(e[n], t[n])) return !1;
 		}
 	}
 	return String(e) === String(t);
 }
-function Ce(e, t) {
-	return e.findIndex((e) => Se(e, t));
+function xe(e, t) {
+	return e.findIndex((e) => be(e, t));
 }
-var we = (e) => !!(e && e.__v_isRef === !0), A = (e) => v(e) ? e : e == null ? "" : p(e) || b(e) && (e.toString === S || !_(e.toString)) ? we(e) ? A(e.value) : JSON.stringify(e, Te, 2) : String(e), Te = (e, t) => we(t) ? Te(e, t.value) : m(t) ? { [`Map(${t.size})`]: [...t.entries()].reduce((e, [t, n], r) => (e[Ee(t, r) + " =>"] = n, e), {}) } : h(t) ? { [`Set(${t.size})`]: [...t.values()].map((e) => Ee(e)) } : y(t) ? Ee(t) : b(t) && !p(t) && !ee(t) ? String(t) : t, Ee = (e, t = "") => y(e) ? `Symbol(${e.description ?? t})` : e, j, De = class {
+var Se = (e) => !!(e && e.__v_isRef === !0), M = (e) => v(e) ? e : e == null ? "" : p(e) || b(e) && (e.toString === S || !_(e.toString)) ? Se(e) ? M(e.value) : JSON.stringify(e, Ce, 2) : String(e), Ce = (e, t) => Se(t) ? Ce(e, t.value) : m(t) ? { [`Map(${t.size})`]: [...t.entries()].reduce((e, [t, n], r) => (e[we(t, r) + " =>"] = n, e), {}) } : h(t) ? { [`Set(${t.size})`]: [...t.values()].map((e) => we(e)) } : y(t) ? we(t) : b(t) && !p(t) && !T(t) ? String(t) : t, we = (e, t = "") => y(e) ? `Symbol(${e.description ?? t})` : e, Te, Ee = class {
 	constructor(e = !1) {
-		this.detached = e, this._active = !0, this._on = 0, this.effects = [], this.cleanups = [], this._isPaused = !1, this._warnOnRun = !0, this.__v_skip = !0, !e && j && (j.active ? (this.parent = j, this.index = (j.scopes ||= []).push(this) - 1) : (this._active = !1, this._warnOnRun = !1));
+		this.detached = e, this._active = !0, this._on = 0, this.effects = [], this.cleanups = [], this._isPaused = !1, this._warnOnRun = !0, this.__v_skip = !0, !e && Te && (Te.active ? (this.parent = Te, this.index = (Te.scopes ||= []).push(this) - 1) : (this._active = !1, this._warnOnRun = !1));
 	}
 	get active() {
 		return this._active;
@@ -112,22 +112,22 @@ var we = (e) => !!(e && e.__v_isRef === !0), A = (e) => v(e) ? e : e == null ? "
 	}
 	run(e) {
 		if (this._active) {
-			let t = j;
+			let t = Te;
 			try {
-				return j = this, e();
+				return Te = this, e();
 			} finally {
-				j = t;
+				Te = t;
 			}
 		}
 	}
 	on() {
-		++this._on === 1 && (this.prevScope = j, j = this);
+		++this._on === 1 && (this.prevScope = Te, Te = this);
 	}
 	off() {
 		if (this._on > 0 && --this._on === 0) {
-			if (j === this) j = this.prevScope;
+			if (Te === this) Te = this.prevScope;
 			else {
-				let e = j;
+				let e = Te;
 				for (; e;) {
 					if (e.prevScope === this) {
 						e.prevScope = this.prevScope;
@@ -157,72 +157,72 @@ var we = (e) => !!(e && e.__v_isRef === !0), A = (e) => v(e) ? e : e == null ? "
 		}
 	}
 };
-function Oe() {
-	return j;
+function De() {
+	return Te;
 }
-var M, ke = /* @__PURE__ */ new WeakSet(), Ae = class {
+var N, Oe = /* @__PURE__ */ new WeakSet(), ke = class {
 	constructor(e) {
-		this.fn = e, this.deps = void 0, this.depsTail = void 0, this.flags = 5, this.next = void 0, this.cleanup = void 0, this.scheduler = void 0, j && (j.active ? j.effects.push(this) : this.flags &= -2);
+		this.fn = e, this.deps = void 0, this.depsTail = void 0, this.flags = 5, this.next = void 0, this.cleanup = void 0, this.scheduler = void 0, Te && (Te.active ? Te.effects.push(this) : this.flags &= -2);
 	}
 	pause() {
 		this.flags |= 64;
 	}
 	resume() {
-		this.flags & 64 && (this.flags &= -65, ke.has(this) && (ke.delete(this), this.trigger()));
+		this.flags & 64 && (this.flags &= -65, Oe.has(this) && (Oe.delete(this), this.trigger()));
 	}
 	notify() {
-		this.flags & 2 && !(this.flags & 32) || this.flags & 8 || Pe(this);
+		this.flags & 2 && !(this.flags & 32) || this.flags & 8 || Ne(this);
 	}
 	run() {
 		if (!(this.flags & 1)) return this.fn();
-		this.flags |= 2, qe(this), Le(this);
-		let e = M, t = Ue;
-		M = this, Ue = !0;
+		this.flags |= 2, Ke(this), Ie(this);
+		let e = N, t = He;
+		N = this, He = !0;
 		try {
 			return this.fn();
 		} finally {
-			Re(this), M = e, Ue = t, this.flags &= -3;
+			Le(this), N = e, He = t, this.flags &= -3;
 		}
 	}
 	stop() {
 		if (this.flags & 1) {
-			for (let e = this.deps; e; e = e.nextDep) Ve(e);
-			this.deps = this.depsTail = void 0, qe(this), this.onStop && this.onStop(), this.flags &= -2;
+			for (let e = this.deps; e; e = e.nextDep) Be(e);
+			this.deps = this.depsTail = void 0, Ke(this), this.onStop && this.onStop(), this.flags &= -2;
 		}
 	}
 	trigger() {
-		this.flags & 64 ? ke.add(this) : this.scheduler ? this.scheduler() : this.runIfDirty();
+		this.flags & 64 ? Oe.add(this) : this.scheduler ? this.scheduler() : this.runIfDirty();
 	}
 	runIfDirty() {
-		ze(this) && this.run();
+		Re(this) && this.run();
 	}
 	get dirty() {
-		return ze(this);
+		return Re(this);
 	}
-}, je = 0, Me, Ne;
-function Pe(e, t = !1) {
+}, Ae = 0, je, Me;
+function Ne(e, t = !1) {
 	if (e.flags |= 8, t) {
-		e.next = Ne, Ne = e;
+		e.next = Me, Me = e;
 		return;
 	}
-	e.next = Me, Me = e;
+	e.next = je, je = e;
+}
+function Pe() {
+	Ae++;
 }
 function Fe() {
-	je++;
-}
-function Ie() {
-	if (--je > 0) return;
-	if (Ne) {
-		let e = Ne;
-		for (Ne = void 0; e;) {
+	if (--Ae > 0) return;
+	if (Me) {
+		let e = Me;
+		for (Me = void 0; e;) {
 			let t = e.next;
 			e.next = void 0, e.flags &= -9, e = t;
 		}
 	}
 	let e;
-	for (; Me;) {
-		let t = Me;
-		for (Me = void 0; t;) {
+	for (; je;) {
+		let t = je;
+		for (je = void 0; t;) {
 			let n = t.next;
 			if (t.next = void 0, t.flags &= -9, t.flags & 1) try {
 				t.trigger();
@@ -234,155 +234,155 @@ function Ie() {
 	}
 	if (e) throw e;
 }
-function Le(e) {
+function Ie(e) {
 	for (let t = e.deps; t; t = t.nextDep) t.version = -1, t.prevActiveLink = t.dep.activeLink, t.dep.activeLink = t;
 }
-function Re(e) {
+function Le(e) {
 	let t, n = e.depsTail, r = n;
 	for (; r;) {
 		let e = r.prevDep;
-		r.version === -1 ? (r === n && (n = e), Ve(r), He(r)) : t = r, r.dep.activeLink = r.prevActiveLink, r.prevActiveLink = void 0, r = e;
+		r.version === -1 ? (r === n && (n = e), Be(r), Ve(r)) : t = r, r.dep.activeLink = r.prevActiveLink, r.prevActiveLink = void 0, r = e;
 	}
 	e.deps = t, e.depsTail = n;
 }
-function ze(e) {
-	for (let t = e.deps; t; t = t.nextDep) if (t.dep.version !== t.version || t.dep.computed && (Be(t.dep.computed) || t.dep.version !== t.version)) return !0;
+function Re(e) {
+	for (let t = e.deps; t; t = t.nextDep) if (t.dep.version !== t.version || t.dep.computed && (ze(t.dep.computed) || t.dep.version !== t.version)) return !0;
 	return !!e._dirty;
 }
-function Be(e) {
-	if (e.flags & 4 && !(e.flags & 16) || (e.flags &= -17, e.globalVersion === Je) || (e.globalVersion = Je, !e.isSSR && e.flags & 128 && (!e.deps && !e._dirty || !ze(e)))) return;
+function ze(e) {
+	if (e.flags & 4 && !(e.flags & 16) || (e.flags &= -17, e.globalVersion === qe) || (e.globalVersion = qe, !e.isSSR && e.flags & 128 && (!e.deps && !e._dirty || !Re(e)))) return;
 	e.flags |= 2;
-	let t = e.dep, n = M, r = Ue;
-	M = e, Ue = !0;
+	let t = e.dep, n = N, r = He;
+	N = e, He = !0;
 	try {
-		Le(e);
+		Ie(e);
 		let n = e.fn(e._value);
-		(t.version === 0 || D(n, e._value)) && (e.flags |= 128, e._value = n, t.version++);
+		(t.version === 0 || A(n, e._value)) && (e.flags |= 128, e._value = n, t.version++);
 	} catch (e) {
 		throw t.version++, e;
 	} finally {
-		M = n, Ue = r, Re(e), e.flags &= -3;
+		N = n, He = r, Le(e), e.flags &= -3;
 	}
 }
-function Ve(e, t = !1) {
+function Be(e, t = !1) {
 	let { dep: n, prevSub: r, nextSub: i } = e;
 	if (r && (r.nextSub = i, e.prevSub = void 0), i && (i.prevSub = r, e.nextSub = void 0), n.subs === e && (n.subs = r, !r && n.computed)) {
 		n.computed.flags &= -5;
-		for (let e = n.computed.deps; e; e = e.nextDep) Ve(e, !0);
+		for (let e = n.computed.deps; e; e = e.nextDep) Be(e, !0);
 	}
 	!t && !--n.sc && n.map && n.map.delete(n.key);
 }
-function He(e) {
+function Ve(e) {
 	let { prevDep: t, nextDep: n } = e;
 	t && (t.nextDep = n, e.prevDep = void 0), n && (n.prevDep = t, e.nextDep = void 0);
 }
-var Ue = !0, We = [];
+var He = !0, Ue = [];
+function We() {
+	Ue.push(He), He = !1;
+}
 function Ge() {
-	We.push(Ue), Ue = !1;
+	let e = Ue.pop();
+	He = e === void 0 ? !0 : e;
 }
-function Ke() {
-	let e = We.pop();
-	Ue = e === void 0 ? !0 : e;
-}
-function qe(e) {
+function Ke(e) {
 	let { cleanup: t } = e;
 	if (e.cleanup = void 0, t) {
-		let e = M;
-		M = void 0;
+		let e = N;
+		N = void 0;
 		try {
 			t();
 		} finally {
-			M = e;
+			N = e;
 		}
 	}
 }
-var Je = 0, Ye = class {
+var qe = 0, Je = class {
 	constructor(e, t) {
 		this.sub = e, this.dep = t, this.version = t.version, this.nextDep = this.prevDep = this.nextSub = this.prevSub = this.prevActiveLink = void 0;
 	}
-}, Xe = class {
+}, Ye = class {
 	constructor(e) {
 		this.computed = e, this.version = 0, this.activeLink = void 0, this.subs = void 0, this.map = void 0, this.key = void 0, this.sc = 0, this.__v_skip = !0;
 	}
 	track(e) {
-		if (!M || !Ue || M === this.computed) return;
+		if (!N || !He || N === this.computed) return;
 		let t = this.activeLink;
-		if (t === void 0 || t.sub !== M) t = this.activeLink = new Ye(M, this), M.deps ? (t.prevDep = M.depsTail, M.depsTail.nextDep = t, M.depsTail = t) : M.deps = M.depsTail = t, Ze(t);
+		if (t === void 0 || t.sub !== N) t = this.activeLink = new Je(N, this), N.deps ? (t.prevDep = N.depsTail, N.depsTail.nextDep = t, N.depsTail = t) : N.deps = N.depsTail = t, Xe(t);
 		else if (t.version === -1 && (t.version = this.version, t.nextDep)) {
 			let e = t.nextDep;
-			e.prevDep = t.prevDep, t.prevDep && (t.prevDep.nextDep = e), t.prevDep = M.depsTail, t.nextDep = void 0, M.depsTail.nextDep = t, M.depsTail = t, M.deps === t && (M.deps = e);
+			e.prevDep = t.prevDep, t.prevDep && (t.prevDep.nextDep = e), t.prevDep = N.depsTail, t.nextDep = void 0, N.depsTail.nextDep = t, N.depsTail = t, N.deps === t && (N.deps = e);
 		}
 		return t;
 	}
 	trigger(e) {
-		this.version++, Je++, this.notify(e);
+		this.version++, qe++, this.notify(e);
 	}
 	notify(e) {
-		Fe();
+		Pe();
 		try {
 			for (let e = this.subs; e; e = e.prevSub) e.sub.notify() && e.sub.dep.notify();
 		} finally {
-			Ie();
+			Fe();
 		}
 	}
 };
-function Ze(e) {
+function Xe(e) {
 	if (e.dep.sc++, e.sub.flags & 4) {
 		let t = e.dep.computed;
 		if (t && !e.dep.subs) {
 			t.flags |= 20;
-			for (let e = t.deps; e; e = e.nextDep) Ze(e);
+			for (let e = t.deps; e; e = e.nextDep) Xe(e);
 		}
 		let n = e.dep.subs;
 		n !== e && (e.prevSub = n, n && (n.nextSub = e)), e.dep.subs = e;
 	}
 }
-var Qe = /* @__PURE__ */ new WeakMap(), $e = /* @__PURE__ */ Symbol(""), et = /* @__PURE__ */ Symbol(""), tt = /* @__PURE__ */ Symbol("");
-function N(e, t, n) {
-	if (Ue && M) {
-		let t = Qe.get(e);
-		t || Qe.set(e, t = /* @__PURE__ */ new Map());
+var Ze = /* @__PURE__ */ new WeakMap(), Qe = /* @__PURE__ */ Symbol(""), $e = /* @__PURE__ */ Symbol(""), et = /* @__PURE__ */ Symbol("");
+function tt(e, t, n) {
+	if (He && N) {
+		let t = Ze.get(e);
+		t || Ze.set(e, t = /* @__PURE__ */ new Map());
 		let r = t.get(n);
-		r || (t.set(n, r = new Xe()), r.map = t, r.key = n), r.track();
+		r || (t.set(n, r = new Ye()), r.map = t, r.key = n), r.track();
 	}
 }
 function nt(e, t, n, r, i, a) {
-	let o = Qe.get(e);
+	let o = Ze.get(e);
 	if (!o) {
-		Je++;
+		qe++;
 		return;
 	}
 	let s = (e) => {
 		e && e.trigger();
 	};
-	if (Fe(), t === "clear") o.forEach(s);
+	if (Pe(), t === "clear") o.forEach(s);
 	else {
-		let i = p(e), a = i && te(n);
+		let i = p(e), a = i && E(n);
 		if (i && n === "length") {
 			let e = Number(r);
 			o.forEach((t, n) => {
-				(n === "length" || n === tt || !y(n) && n >= e) && s(t);
+				(n === "length" || n === et || !y(n) && n >= e) && s(t);
 			});
-		} else switch ((n !== void 0 || o.has(void 0)) && s(o.get(n)), a && s(o.get(tt)), t) {
+		} else switch ((n !== void 0 || o.has(void 0)) && s(o.get(n)), a && s(o.get(et)), t) {
 			case "add":
-				i ? a && s(o.get("length")) : (s(o.get($e)), m(e) && s(o.get(et)));
+				i ? a && s(o.get("length")) : (s(o.get(Qe)), m(e) && s(o.get($e)));
 				break;
 			case "delete":
-				i || (s(o.get($e)), m(e) && s(o.get(et)));
+				i || (s(o.get(Qe)), m(e) && s(o.get($e)));
 				break;
 			case "set":
-				m(e) && s(o.get($e));
+				m(e) && s(o.get(Qe));
 				break;
 		}
 	}
-	Ie();
+	Fe();
 }
 function rt(e) {
 	let t = /* @__PURE__ */ P(e);
-	return t === e ? t : (N(t, "iterate", tt), /* @__PURE__ */ Ht(e) ? t : t.map(Gt));
+	return t === e ? t : (tt(t, "iterate", et), /* @__PURE__ */ Ht(e) ? t : t.map(Gt));
 }
 function it(e) {
-	return N(e = /* @__PURE__ */ P(e), "iterate", tt), e;
+	return tt(e = /* @__PURE__ */ P(e), "iterate", et), e;
 }
 function at(e, t) {
 	return /* @__PURE__ */ Vt(e) ? Kt(/* @__PURE__ */ Bt(e) ? Gt(t) : t) : Gt(t);
@@ -506,20 +506,20 @@ function ut(e, t, n, r) {
 }
 function dt(e, t, n) {
 	let r = /* @__PURE__ */ P(e);
-	N(r, "iterate", tt);
+	tt(r, "iterate", et);
 	let i = r[t](...n);
 	return (i === -1 || i === !1) && /* @__PURE__ */ Ut(n[0]) ? (n[0] = /* @__PURE__ */ P(n[0]), r[t](...n)) : i;
 }
 function ft(e, t, n = []) {
-	Ge(), Fe();
+	We(), Pe();
 	let r = (/* @__PURE__ */ P(e))[t].apply(e, n);
-	return Ie(), Ke(), r;
+	return Fe(), Ge(), r;
 }
 var pt = /* @__PURE__ */ n("__proto__,__v_isRef,__isVue"), mt = new Set(/* @__PURE__ */ Object.getOwnPropertyNames(Symbol).filter((e) => e !== "arguments" && e !== "caller").map((e) => Symbol[e]).filter(y));
 function ht(e) {
 	y(e) || (e = String(e));
 	let t = /* @__PURE__ */ P(this);
-	return N(t, "has", e), t.hasOwnProperty(e);
+	return tt(t, "has", e), t.hasOwnProperty(e);
 }
 var gt = class {
 	constructor(e = !1, t = !1) {
@@ -538,10 +538,10 @@ var gt = class {
 			if (a && (e = ot[t])) return e;
 			if (t === "hasOwnProperty") return ht;
 		}
-		let o = Reflect.get(e, t, /* @__PURE__ */ F(e) ? e : n);
-		if ((y(t) ? mt.has(t) : pt(t)) || (r || N(e, "get", t), i)) return o;
-		if (/* @__PURE__ */ F(o)) {
-			let e = a && te(t) ? o : o.value;
+		let o = Reflect.get(e, t, /* @__PURE__ */ qt(e) ? e : n);
+		if ((y(t) ? mt.has(t) : pt(t)) || (r || tt(e, "get", t), i)) return o;
+		if (/* @__PURE__ */ qt(o)) {
+			let e = a && E(t) ? o : o.value;
 			return r && b(e) ? /* @__PURE__ */ Rt(e) : e;
 		}
 		return b(o) ? r ? /* @__PURE__ */ Rt(o) : /* @__PURE__ */ It(o) : o;
@@ -551,13 +551,13 @@ var gt = class {
 		super(!1, e);
 	}
 	set(e, t, n, r) {
-		let i = e[t], a = p(e) && te(t);
+		let i = e[t], a = p(e) && E(t);
 		if (!this._isShallow) {
 			let e = /* @__PURE__ */ Vt(i);
-			if (!/* @__PURE__ */ Ht(n) && !/* @__PURE__ */ Vt(n) && (i = /* @__PURE__ */ P(i), n = /* @__PURE__ */ P(n)), !a && /* @__PURE__ */ F(i) && !/* @__PURE__ */ F(n)) return e || (i.value = n), !0;
+			if (!/* @__PURE__ */ Ht(n) && !/* @__PURE__ */ Vt(n) && (i = /* @__PURE__ */ P(i), n = /* @__PURE__ */ P(n)), !a && /* @__PURE__ */ qt(i) && !/* @__PURE__ */ qt(n)) return e || (i.value = n), !0;
 		}
-		let o = a ? Number(t) < e.length : f(e, t), s = Reflect.set(e, t, n, /* @__PURE__ */ F(e) ? e : r);
-		return e === /* @__PURE__ */ P(r) && (o ? D(n, i) && nt(e, "set", t, n, i) : nt(e, "add", t, n)), s;
+		let o = a ? Number(t) < e.length : f(e, t), s = Reflect.set(e, t, n, /* @__PURE__ */ qt(e) ? e : r);
+		return e === /* @__PURE__ */ P(r) && (o ? A(n, i) && nt(e, "set", t, n, i) : nt(e, "add", t, n)), s;
 	}
 	deleteProperty(e, t) {
 		let n = f(e, t), r = e[t], i = Reflect.deleteProperty(e, t);
@@ -565,10 +565,10 @@ var gt = class {
 	}
 	has(e, t) {
 		let n = Reflect.has(e, t);
-		return (!y(t) || !mt.has(t)) && N(e, "has", t), n;
+		return (!y(t) || !mt.has(t)) && tt(e, "has", t), n;
 	}
 	ownKeys(e) {
-		return N(e, "iterate", p(e) ? "length" : $e), Reflect.ownKeys(e);
+		return tt(e, "iterate", p(e) ? "length" : Qe), Reflect.ownKeys(e);
 	}
 }, vt = class extends gt {
 	constructor(e = !1) {
@@ -584,7 +584,7 @@ var gt = class {
 function wt(e, t, n) {
 	return function(...r) {
 		let i = this.__v_raw, a = /* @__PURE__ */ P(i), o = m(a), s = e === "entries" || e === Symbol.iterator && o, c = e === "keys" && o, u = i[e](...r), d = n ? St : t ? Kt : Gt;
-		return !t && N(a, "iterate", c ? et : $e), l(Object.create(u), { next() {
+		return !t && tt(a, "iterate", c ? $e : Qe), l(Object.create(u), { next() {
 			let { value: e, done: t } = u.next();
 			return t ? {
 				value: e,
@@ -605,7 +605,7 @@ function Et(e, t) {
 	let n = {
 		get(n) {
 			let r = this.__v_raw, i = /* @__PURE__ */ P(r), a = /* @__PURE__ */ P(n);
-			e || (D(n, a) && N(i, "get", n), N(i, "get", a));
+			e || (A(n, a) && tt(i, "get", n), tt(i, "get", a));
 			let { has: o } = Ct(i), s = t ? St : e ? Kt : Gt;
 			if (o.call(i, n)) return s(r.get(n));
 			if (o.call(i, a)) return s(r.get(a));
@@ -613,15 +613,15 @@ function Et(e, t) {
 		},
 		get size() {
 			let t = this.__v_raw;
-			return !e && N(/* @__PURE__ */ P(t), "iterate", $e), t.size;
+			return !e && tt(/* @__PURE__ */ P(t), "iterate", Qe), t.size;
 		},
 		has(t) {
 			let n = this.__v_raw, r = /* @__PURE__ */ P(n), i = /* @__PURE__ */ P(t);
-			return e || (D(t, i) && N(r, "has", t), N(r, "has", i)), t === i ? n.has(t) : n.has(t) || n.has(i);
+			return e || (A(t, i) && tt(r, "has", t), tt(r, "has", i)), t === i ? n.has(t) : n.has(t) || n.has(i);
 		},
 		forEach(n, r) {
 			let i = this, a = i.__v_raw, o = /* @__PURE__ */ P(a), s = t ? St : e ? Kt : Gt;
-			return !e && N(o, "iterate", $e), a.forEach((e, t) => n.call(r, s(e), s(t), i));
+			return !e && tt(o, "iterate", Qe), a.forEach((e, t) => n.call(r, s(e), s(t), i));
 		}
 	};
 	return l(n, e ? {
@@ -632,14 +632,14 @@ function Et(e, t) {
 	} : {
 		add(e) {
 			let n = /* @__PURE__ */ P(this), r = Ct(n), i = /* @__PURE__ */ P(e), a = !t && !/* @__PURE__ */ Ht(e) && !/* @__PURE__ */ Vt(e) ? i : e;
-			return r.has.call(n, a) || D(e, a) && r.has.call(n, e) || D(i, a) && r.has.call(n, i) || (n.add(a), nt(n, "add", a, a)), this;
+			return r.has.call(n, a) || A(e, a) && r.has.call(n, e) || A(i, a) && r.has.call(n, i) || (n.add(a), nt(n, "add", a, a)), this;
 		},
 		set(e, n) {
 			!t && !/* @__PURE__ */ Ht(n) && !/* @__PURE__ */ Vt(n) && (n = /* @__PURE__ */ P(n));
 			let r = /* @__PURE__ */ P(this), { has: i, get: a } = Ct(r), o = i.call(r, e);
 			o ||= (e = /* @__PURE__ */ P(e), i.call(r, e));
 			let s = a.call(r, e);
-			return r.set(e, n), o ? D(n, s) && nt(r, "set", e, n, s) : nt(r, "add", e, n), this;
+			return r.set(e, n), o ? A(n, s) && nt(r, "set", e, n, s) : nt(r, "add", e, n), this;
 		},
 		delete(e) {
 			let t = /* @__PURE__ */ P(this), { has: n, get: r } = Ct(t), i = n.call(t, e);
@@ -719,53 +719,53 @@ function P(e) {
 	return t ? /* @__PURE__ */ P(t) : e;
 }
 function Wt(e) {
-	return !f(e, "__v_skip") && Object.isExtensible(e) && le(e, "__v_skip", !0), e;
+	return !f(e, "__v_skip") && Object.isExtensible(e) && oe(e, "__v_skip", !0), e;
 }
 var Gt = (e) => b(e) ? /* @__PURE__ */ It(e) : e, Kt = (e) => b(e) ? /* @__PURE__ */ Rt(e) : e;
 // @__NO_SIDE_EFFECTS__
-function F(e) {
+function qt(e) {
 	return e ? e.__v_isRef === !0 : !1;
 }
 // @__NO_SIDE_EFFECTS__
-function I(e) {
-	return Jt(e, !1);
+function F(e) {
+	return Yt(e, !1);
 }
 // @__NO_SIDE_EFFECTS__
-function qt(e) {
-	return Jt(e, !0);
+function Jt(e) {
+	return Yt(e, !0);
 }
-function Jt(e, t) {
-	return /* @__PURE__ */ F(e) ? e : new Yt(e, t);
+function Yt(e, t) {
+	return /* @__PURE__ */ qt(e) ? e : new Xt(e, t);
 }
-var Yt = class {
+var Xt = class {
 	constructor(e, t) {
-		this.dep = new Xe(), this.__v_isRef = !0, this.__v_isShallow = !1, this._rawValue = t ? e : /* @__PURE__ */ P(e), this._value = t ? e : Gt(e), this.__v_isShallow = t;
+		this.dep = new Ye(), this.__v_isRef = !0, this.__v_isShallow = !1, this._rawValue = t ? e : /* @__PURE__ */ P(e), this._value = t ? e : Gt(e), this.__v_isShallow = t;
 	}
 	get value() {
 		return this.dep.track(), this._value;
 	}
 	set value(e) {
 		let t = this._rawValue, n = this.__v_isShallow || /* @__PURE__ */ Ht(e) || /* @__PURE__ */ Vt(e);
-		e = n ? e : /* @__PURE__ */ P(e), D(e, t) && (this._rawValue = e, this._value = n ? e : Gt(e), this.dep.trigger());
+		e = n ? e : /* @__PURE__ */ P(e), A(e, t) && (this._rawValue = e, this._value = n ? e : Gt(e), this.dep.trigger());
 	}
 };
-function L(e) {
-	return /* @__PURE__ */ F(e) ? e.value : e;
+function I(e) {
+	return /* @__PURE__ */ qt(e) ? e.value : e;
 }
-var Xt = {
-	get: (e, t, n) => t === "__v_raw" ? e : L(Reflect.get(e, t, n)),
+var Zt = {
+	get: (e, t, n) => t === "__v_raw" ? e : I(Reflect.get(e, t, n)),
 	set: (e, t, n, r) => {
 		let i = e[t];
-		return /* @__PURE__ */ F(i) && !/* @__PURE__ */ F(n) ? (i.value = n, !0) : Reflect.set(e, t, n, r);
+		return /* @__PURE__ */ qt(i) && !/* @__PURE__ */ qt(n) ? (i.value = n, !0) : Reflect.set(e, t, n, r);
 	}
 };
-function Zt(e) {
-	return /* @__PURE__ */ Bt(e) ? e : new Proxy(e, Xt);
+function Qt(e) {
+	return /* @__PURE__ */ Bt(e) ? e : new Proxy(e, Zt);
 }
-var Qt = class {
+var $t = class {
 	constructor(e) {
 		this.__v_isRef = !0, this._value = void 0;
-		let t = this.dep = new Xe(), { get: n, set: r } = e(t.track.bind(t), t.trigger.bind(t));
+		let t = this.dep = new Ye(), { get: n, set: r } = e(t.track.bind(t), t.trigger.bind(t));
 		this._get = n, this._set = r;
 	}
 	get value() {
@@ -775,63 +775,63 @@ var Qt = class {
 		this._set(e);
 	}
 };
-function $t(e) {
-	return new Qt(e);
+function en(e) {
+	return new $t(e);
 }
-var en = class {
+var tn = class {
 	constructor(e, t, n) {
-		this.fn = e, this.setter = t, this._value = void 0, this.dep = new Xe(this), this.__v_isRef = !0, this.deps = void 0, this.depsTail = void 0, this.flags = 16, this.globalVersion = Je - 1, this.next = void 0, this.effect = this, this.__v_isReadonly = !t, this.isSSR = n;
+		this.fn = e, this.setter = t, this._value = void 0, this.dep = new Ye(this), this.__v_isRef = !0, this.deps = void 0, this.depsTail = void 0, this.flags = 16, this.globalVersion = qe - 1, this.next = void 0, this.effect = this, this.__v_isReadonly = !t, this.isSSR = n;
 	}
 	notify() {
-		if (this.flags |= 16, !(this.flags & 8) && M !== this) return Pe(this, !0), !0;
+		if (this.flags |= 16, !(this.flags & 8) && N !== this) return Ne(this, !0), !0;
 	}
 	get value() {
 		let e = this.dep.track();
-		return Be(this), e && (e.version = this.dep.version), this._value;
+		return ze(this), e && (e.version = this.dep.version), this._value;
 	}
 	set value(e) {
 		this.setter && this.setter(e);
 	}
 };
 // @__NO_SIDE_EFFECTS__
-function tn(e, t, n = !1) {
+function nn(e, t, n = !1) {
 	let r, i;
-	return _(e) ? r = e : (r = e.get, i = e.set), new en(r, i, n);
+	return _(e) ? r = e : (r = e.get, i = e.set), new tn(r, i, n);
 }
-var nn = {}, rn = /* @__PURE__ */ new WeakMap(), an = void 0;
-function on(e, t = !1, n = an) {
+var rn = {}, an = /* @__PURE__ */ new WeakMap(), on = void 0;
+function sn(e, t = !1, n = on) {
 	if (n) {
-		let t = rn.get(n);
-		t || rn.set(n, t = []), t.push(e);
+		let t = an.get(n);
+		t || an.set(n, t = []), t.push(e);
 	}
 }
-function sn(e, t, n = r) {
-	let { immediate: i, deep: o, once: s, scheduler: c, augmentJob: l, call: d } = n, f = (e) => o ? e : /* @__PURE__ */ Ht(e) || o === !1 || o === 0 ? cn(e, 1) : cn(e), m, h, g, v, y = !1, b = !1;
-	if (/* @__PURE__ */ F(e) ? (h = () => e.value, y = /* @__PURE__ */ Ht(e)) : /* @__PURE__ */ Bt(e) ? (h = () => f(e), y = !0) : p(e) ? (b = !0, y = e.some((e) => /* @__PURE__ */ Bt(e) || /* @__PURE__ */ Ht(e)), h = () => e.map((e) => {
-		if (/* @__PURE__ */ F(e)) return e.value;
+function cn(e, t, n = r) {
+	let { immediate: i, deep: o, once: s, scheduler: c, augmentJob: l, call: d } = n, f = (e) => o ? e : /* @__PURE__ */ Ht(e) || o === !1 || o === 0 ? ln(e, 1) : ln(e), m, h, g, v, y = !1, b = !1;
+	if (/* @__PURE__ */ qt(e) ? (h = () => e.value, y = /* @__PURE__ */ Ht(e)) : /* @__PURE__ */ Bt(e) ? (h = () => f(e), y = !0) : p(e) ? (b = !0, y = e.some((e) => /* @__PURE__ */ Bt(e) || /* @__PURE__ */ Ht(e)), h = () => e.map((e) => {
+		if (/* @__PURE__ */ qt(e)) return e.value;
 		if (/* @__PURE__ */ Bt(e)) return f(e);
 		if (_(e)) return d ? d(e, 2) : e();
 	})) : h = _(e) ? t ? d ? () => d(e, 2) : e : () => {
 		if (g) {
-			Ge();
+			We();
 			try {
 				g();
 			} finally {
-				Ke();
+				Ge();
 			}
 		}
-		let t = an;
-		an = m;
+		let t = on;
+		on = m;
 		try {
 			return d ? d(e, 3, [v]) : e(v);
 		} finally {
-			an = t;
+			on = t;
 		}
 	} : a, t && o) {
 		let e = h, t = o === !0 ? Infinity : o;
-		h = () => cn(e(), t);
+		h = () => ln(e(), t);
 	}
-	let x = Oe(), S = () => {
+	let x = De(), S = () => {
 		m.stop(), x && x.active && u(x.effects, m);
 	};
 	if (s && t) {
@@ -841,71 +841,71 @@ function sn(e, t, n = r) {
 			return S(), n;
 		};
 	}
-	let C = b ? Array(e.length).fill(nn) : nn, w = (e) => {
+	let C = b ? Array(e.length).fill(rn) : rn, w = (e) => {
 		if (!(!(m.flags & 1) || !m.dirty && !e)) if (t) {
 			let n = m.run();
-			if (e || o || y || (b ? n.some((e, t) => D(e, C[t])) : D(n, C))) {
+			if (e || o || y || (b ? n.some((e, t) => A(e, C[t])) : A(n, C))) {
 				g && g();
-				let e = an;
-				an = m;
+				let e = on;
+				on = m;
 				try {
 					let e = [
 						n,
-						C === nn ? void 0 : b && C[0] === nn ? [] : C,
+						C === rn ? void 0 : b && C[0] === rn ? [] : C,
 						v
 					];
 					C = n, d ? d(t, 3, e) : t(...e);
 				} finally {
-					an = e;
+					on = e;
 				}
 			}
 		} else m.run();
 	};
-	return l && l(w), m = new Ae(h), m.scheduler = c ? () => c(w, !1) : w, v = (e) => on(e, !1, m), g = m.onStop = () => {
-		let e = rn.get(m);
+	return l && l(w), m = new ke(h), m.scheduler = c ? () => c(w, !1) : w, v = (e) => sn(e, !1, m), g = m.onStop = () => {
+		let e = an.get(m);
 		if (e) {
 			if (d) d(e, 4);
 			else for (let t of e) t();
-			rn.delete(m);
+			an.delete(m);
 		}
 	}, t ? i ? w(!0) : C = m.run() : c ? c(w.bind(null, !0), !0) : m.run(), S.pause = m.pause.bind(m), S.resume = m.resume.bind(m), S.stop = S, S;
 }
-function cn(e, t = Infinity, n) {
+function ln(e, t = Infinity, n) {
 	if (t <= 0 || !b(e) || e.__v_skip || (n ||= /* @__PURE__ */ new Map(), (n.get(e) || 0) >= t)) return e;
-	if (n.set(e, t), t--, /* @__PURE__ */ F(e)) cn(e.value, t, n);
-	else if (p(e)) for (let r = 0; r < e.length; r++) cn(e[r], t, n);
+	if (n.set(e, t), t--, /* @__PURE__ */ qt(e)) ln(e.value, t, n);
+	else if (p(e)) for (let r = 0; r < e.length; r++) ln(e[r], t, n);
 	else if (h(e) || m(e)) e.forEach((e) => {
-		cn(e, t, n);
+		ln(e, t, n);
 	});
-	else if (ee(e)) {
-		for (let r in e) cn(e[r], t, n);
-		for (let r of Object.getOwnPropertySymbols(e)) Object.prototype.propertyIsEnumerable.call(e, r) && cn(e[r], t, n);
+	else if (T(e)) {
+		for (let r in e) ln(e[r], t, n);
+		for (let r of Object.getOwnPropertySymbols(e)) Object.prototype.propertyIsEnumerable.call(e, r) && ln(e[r], t, n);
 	}
 	return e;
 }
 //#endregion
 //#region node_modules/@vue/runtime-core/dist/runtime-core.esm-bundler.js
-function ln(e, t, n, r) {
+function un(e, t, n, r) {
 	try {
 		return r ? e(...r) : e();
 	} catch (e) {
-		dn(e, t, n);
+		fn(e, t, n);
 	}
 }
-function un(e, t, n, r) {
+function dn(e, t, n, r) {
 	if (_(e)) {
-		let i = ln(e, t, n, r);
+		let i = un(e, t, n, r);
 		return i && x(i) && i.catch((e) => {
-			dn(e, t, n);
+			fn(e, t, n);
 		}), i;
 	}
 	if (p(e)) {
 		let i = [];
-		for (let a = 0; a < e.length; a++) i.push(un(e[a], t, n, r));
+		for (let a = 0; a < e.length; a++) i.push(dn(e[a], t, n, r));
 		return i;
 	}
 }
-function dn(e, t, n, i = !0) {
+function fn(e, t, n, i = !0) {
 	let a = t ? t.vnode : null, { errorHandler: o, throwUnhandledErrorInProduction: s } = t && t.appContext.config || r;
 	if (t) {
 		let r = t.parent, i = t.proxy, a = `https://vuejs.org/error-reference/#runtime-${n}`;
@@ -917,111 +917,111 @@ function dn(e, t, n, i = !0) {
 			r = r.parent;
 		}
 		if (o) {
-			Ge(), ln(o, null, 10, [
+			We(), un(o, null, 10, [
 				e,
 				i,
 				a
-			]), Ke();
+			]), Ge();
 			return;
 		}
 	}
-	fn(e, n, a, i, s);
+	pn(e, n, a, i, s);
 }
-function fn(e, t, n, r = !0, i = !1) {
+function pn(e, t, n, r = !0, i = !1) {
 	if (i) throw e;
 	console.error(e);
 }
-var pn = [], mn = -1, hn = [], gn = null, _n = 0, vn = /* @__PURE__ */ Promise.resolve(), yn = null;
-function bn(e) {
-	let t = yn || vn;
+var mn = [], hn = -1, gn = [], _n = null, vn = 0, yn = /* @__PURE__ */ Promise.resolve(), bn = null;
+function xn(e) {
+	let t = bn || yn;
 	return e ? t.then(this ? e.bind(this) : e) : t;
 }
-function xn(e) {
-	let t = mn + 1, n = pn.length;
+function Sn(e) {
+	let t = hn + 1, n = mn.length;
 	for (; t < n;) {
-		let r = t + n >>> 1, i = pn[r], a = Dn(i);
+		let r = t + n >>> 1, i = mn[r], a = On(i);
 		a < e || a === e && i.flags & 2 ? t = r + 1 : n = r;
 	}
 	return t;
 }
-function Sn(e) {
+function Cn(e) {
 	if (!(e.flags & 1)) {
-		let t = Dn(e), n = pn[pn.length - 1];
-		!n || !(e.flags & 2) && t >= Dn(n) ? pn.push(e) : pn.splice(xn(t), 0, e), e.flags |= 1, Cn();
+		let t = On(e), n = mn[mn.length - 1];
+		!n || !(e.flags & 2) && t >= On(n) ? mn.push(e) : mn.splice(Sn(t), 0, e), e.flags |= 1, wn();
 	}
 }
-function Cn() {
-	yn ||= vn.then(On);
+function wn() {
+	bn ||= yn.then(kn);
 }
-function wn(e) {
-	p(e) ? hn.push(...e) : gn && e.id === -1 ? gn.splice(_n + 1, 0, e) : e.flags & 1 || (hn.push(e), e.flags |= 1), Cn();
+function Tn(e) {
+	p(e) ? gn.push(...e) : _n && e.id === -1 ? _n.splice(vn + 1, 0, e) : e.flags & 1 || (gn.push(e), e.flags |= 1), wn();
 }
-function Tn(e, t, n = mn + 1) {
-	for (; n < pn.length; n++) {
-		let t = pn[n];
+function En(e, t, n = hn + 1) {
+	for (; n < mn.length; n++) {
+		let t = mn[n];
 		if (t && t.flags & 2) {
 			if (e && t.id !== e.uid) continue;
-			pn.splice(n, 1), n--, t.flags & 4 && (t.flags &= -2), t(), t.flags & 4 || (t.flags &= -2);
+			mn.splice(n, 1), n--, t.flags & 4 && (t.flags &= -2), t(), t.flags & 4 || (t.flags &= -2);
 		}
 	}
 }
-function En(e) {
-	if (hn.length) {
-		let e = [...new Set(hn)].sort((e, t) => Dn(e) - Dn(t));
-		if (hn.length = 0, gn) {
-			gn.push(...e);
+function Dn(e) {
+	if (gn.length) {
+		let e = [...new Set(gn)].sort((e, t) => On(e) - On(t));
+		if (gn.length = 0, _n) {
+			_n.push(...e);
 			return;
 		}
-		for (gn = e, _n = 0; _n < gn.length; _n++) {
-			let e = gn[_n];
+		for (_n = e, vn = 0; vn < _n.length; vn++) {
+			let e = _n[vn];
 			e.flags & 4 && (e.flags &= -2), e.flags & 8 || e(), e.flags &= -2;
 		}
-		gn = null, _n = 0;
+		_n = null, vn = 0;
 	}
 }
-var Dn = (e) => e.id == null ? e.flags & 2 ? -1 : Infinity : e.id;
-function On(e) {
+var On = (e) => e.id == null ? e.flags & 2 ? -1 : Infinity : e.id;
+function kn(e) {
 	try {
-		for (mn = 0; mn < pn.length; mn++) {
-			let e = pn[mn];
-			e && !(e.flags & 8) && (e.flags & 4 && (e.flags &= -2), ln(e, e.i, e.i ? 15 : 14), e.flags & 4 || (e.flags &= -2));
+		for (hn = 0; hn < mn.length; hn++) {
+			let e = mn[hn];
+			e && !(e.flags & 8) && (e.flags & 4 && (e.flags &= -2), un(e, e.i, e.i ? 15 : 14), e.flags & 4 || (e.flags &= -2));
 		}
 	} finally {
-		for (; mn < pn.length; mn++) {
-			let e = pn[mn];
+		for (; hn < mn.length; hn++) {
+			let e = mn[hn];
 			e && (e.flags &= -2);
 		}
-		mn = -1, pn.length = 0, En(e), yn = null, (pn.length || hn.length) && On(e);
+		hn = -1, mn.length = 0, Dn(e), bn = null, (mn.length || gn.length) && kn(e);
 	}
 }
-var R = null, kn = null;
-function An(e) {
-	let t = R;
-	return R = e, kn = e && e.type.__scopeId || null, t;
+var L = null, An = null;
+function jn(e) {
+	let t = L;
+	return L = e, An = e && e.type.__scopeId || null, t;
 }
-function jn(e, t = R, n) {
+function Mn(e, t = L, n) {
 	if (!t || e._n) return e;
 	let r = (...n) => {
-		r._d && ga(-1);
-		let i = An(t), a;
+		r._d && va(-1);
+		let i = jn(t), a;
 		try {
 			a = e(...n);
 		} finally {
-			An(i), r._d && ga(1);
+			jn(i), r._d && va(1);
 		}
 		return a;
 	};
 	return r._n = !0, r._c = !0, r._d = !0, r;
 }
-function z(e, t) {
-	if (R === null) return e;
-	let n = Xa(R), i = e.dirs ||= [];
+function R(e, t) {
+	if (L === null) return e;
+	let n = Za(L), i = e.dirs ||= [];
 	for (let e = 0; e < t.length; e++) {
 		let [a, o, s, c = r] = t[e];
 		a && (_(a) && (a = {
 			mounted: a,
 			updated: a
-		}), a.deep && cn(o), i.push({
+		}), a.deep && ln(o), i.push({
 			dir: a,
 			instance: n,
 			value: o,
@@ -1032,72 +1032,72 @@ function z(e, t) {
 	}
 	return e;
 }
-function Mn(e, t, n, r) {
+function Nn(e, t, n, r) {
 	let i = e.dirs, a = t && t.dirs;
 	for (let o = 0; o < i.length; o++) {
 		let s = i[o];
 		a && (s.oldValue = a[o].value);
 		let c = s.dir[r];
-		c && (Ge(), un(c, n, 8, [
+		c && (We(), dn(c, n, 8, [
 			e.el,
 			s,
 			e,
 			t
-		]), Ke());
+		]), Ge());
 	}
 }
-function Nn(e, t) {
-	if (Pa) {
-		let n = Pa.provides, r = Pa.parent && Pa.parent.provides;
-		r === n && (n = Pa.provides = Object.create(r)), n[e] = t;
+function Pn(e, t) {
+	if (Fa) {
+		let n = Fa.provides, r = Fa.parent && Fa.parent.provides;
+		r === n && (n = Fa.provides = Object.create(r)), n[e] = t;
 	}
 }
-function Pn(e, t, n = !1) {
-	let r = Fa();
-	if (r || yi) {
-		let i = yi ? yi._context.provides : r ? r.parent == null || r.ce ? r.vnode.appContext && r.vnode.appContext.provides : r.parent.provides : void 0;
+function Fn(e, t, n = !1) {
+	let r = Ia();
+	if (r || bi) {
+		let i = bi ? bi._context.provides : r ? r.parent == null || r.ce ? r.vnode.appContext && r.vnode.appContext.provides : r.parent.provides : void 0;
 		if (i && e in i) return i[e];
 		if (arguments.length > 1) return n && _(t) ? t.call(r && r.proxy) : t;
 	}
 }
-var Fn = /* @__PURE__ */ Symbol.for("v-scx"), In = () => Pn(Fn);
-function Ln(e, t) {
-	return zn(e, null, { flush: "sync" });
+var In = /* @__PURE__ */ Symbol.for("v-scx"), Ln = () => Fn(In);
+function Rn(e, t) {
+	return Bn(e, null, { flush: "sync" });
 }
-function Rn(e, t, n) {
-	return zn(e, t, n);
+function zn(e, t, n) {
+	return Bn(e, t, n);
 }
-function zn(e, t, n = r) {
+function Bn(e, t, n = r) {
 	let { immediate: i, deep: o, flush: s, once: c } = n, u = l({}, n), d = t && i || !t && s !== "post", f;
-	if (Va) {
+	if (Ha) {
 		if (s === "sync") {
-			let e = In();
+			let e = Ln();
 			f = e.__watcherHandles ||= [];
 		} else if (!d) {
 			let e = () => {};
 			return e.stop = a, e.resume = a, e.pause = a, e;
 		}
 	}
-	let p = Pa;
-	u.call = (e, t, n) => un(e, p, t, n);
+	let p = Fa;
+	u.call = (e, t, n) => dn(e, p, t, n);
 	let m = !1;
 	s === "post" ? u.scheduler = (e) => {
-		Zi(e, p && p.suspense);
+		Qi(e, p && p.suspense);
 	} : s !== "sync" && (m = !0, u.scheduler = (e, t) => {
-		t ? e() : Sn(e);
+		t ? e() : Cn(e);
 	}), u.augmentJob = (e) => {
 		t && (e.flags |= 4), m && (e.flags |= 2, p && (e.id = p.uid, e.i = p));
 	};
-	let h = sn(e, t, u);
-	return Va && (f ? f.push(h) : d && h()), h;
+	let h = cn(e, t, u);
+	return Ha && (f ? f.push(h) : d && h()), h;
 }
-function Bn(e, t, n) {
-	let r = this.proxy, i = v(e) ? e.includes(".") ? Vn(r, e) : () => r[e] : e.bind(r, r), a;
+function Vn(e, t, n) {
+	let r = this.proxy, i = v(e) ? e.includes(".") ? Hn(r, e) : () => r[e] : e.bind(r, r), a;
 	_(t) ? a = t : (a = t.handler, n = t);
-	let o = Ra(this), s = zn(i, a.bind(r), n);
+	let o = za(this), s = Bn(i, a.bind(r), n);
 	return o(), s;
 }
-function Vn(e, t) {
+function Hn(e, t) {
 	let n = t.split(".");
 	return () => {
 		let t = e;
@@ -1105,65 +1105,65 @@ function Vn(e, t) {
 		return t;
 	};
 }
-var Hn = /* @__PURE__ */ new WeakMap(), Un = /* @__PURE__ */ Symbol("_vte"), Wn = (e) => e.__isTeleport, Gn = (e) => e && (e.disabled || e.disabled === ""), Kn = (e) => e && (e.defer || e.defer === ""), qn = (e) => typeof SVGElement < "u" && e instanceof SVGElement, Jn = (e) => typeof MathMLElement == "function" && e instanceof MathMLElement, Yn = (e, t) => {
+var Un = /* @__PURE__ */ new WeakMap(), Wn = /* @__PURE__ */ Symbol("_vte"), Gn = (e) => e.__isTeleport, Kn = (e) => e && (e.disabled || e.disabled === ""), qn = (e) => e && (e.defer || e.defer === ""), Jn = (e) => typeof SVGElement < "u" && e instanceof SVGElement, Yn = (e) => typeof MathMLElement == "function" && e instanceof MathMLElement, Xn = (e, t) => {
 	let n = e && e.to;
 	return v(n) ? t ? t(n) : null : n;
-}, Xn = {
+}, Zn = {
 	name: "Teleport",
 	__isTeleport: !0,
 	process(e, t, n, r, i, a, o, s, c, l) {
-		let { mc: u, pc: d, pbc: f, o: { insert: p, querySelector: m, createText: h, createComment: g, parentNode: _ } } = l, v = Gn(t.props), { dynamicChildren: y } = t, b = (e, t, n) => {
+		let { mc: u, pc: d, pbc: f, o: { insert: p, querySelector: m, createText: h, createComment: g, parentNode: _ } } = l, v = Kn(t.props), { dynamicChildren: y } = t, b = (e, t, n) => {
 			e.shapeFlag & 16 && u(e.children, t, n, i, a, o, s, c);
 		}, x = (e = t) => {
-			let n = Gn(e.props), r = e.target = Yn(e.props, m), a = tr(r, e, h, p);
-			r && (o !== "svg" && qn(r) ? o = "svg" : o !== "mathml" && Jn(r) && (o = "mathml"), i && i.isCE && (i.ce._teleportTargets || (i.ce._teleportTargets = /* @__PURE__ */ new Set())).add(r), n || (b(e, r, a), er(e, !1)));
+			let n = Kn(e.props), r = e.target = Xn(e.props, m), a = nr(r, e, h, p);
+			r && (o !== "svg" && Jn(r) ? o = "svg" : o !== "mathml" && Yn(r) && (o = "mathml"), i && i.isCE && (i.ce._teleportTargets || (i.ce._teleportTargets = /* @__PURE__ */ new Set())).add(r), n || (b(e, r, a), tr(e, !1)));
 		}, S = (e) => {
 			let t = () => {
-				Hn.get(e) === t && (Hn.delete(e), Gn(e.props) && (b(e, _(e.el) || n, e.anchor), er(e, !0)), x(e));
+				Un.get(e) === t && (Un.delete(e), Kn(e.props) && (b(e, _(e.el) || n, e.anchor), tr(e, !0)), x(e));
 			};
-			Hn.set(e, t), Zi(t, a);
+			Un.set(e, t), Qi(t, a);
 		};
 		if (e == null) {
 			let e = t.el = h(""), i = t.anchor = h("");
-			if (p(e, n, r), p(i, n, r), Kn(t.props) || a && a.pendingBranch) {
+			if (p(e, n, r), p(i, n, r), qn(t.props) || a && a.pendingBranch) {
 				S(t);
 				return;
 			}
-			v && (b(t, n, i), er(t, !0)), x();
+			v && (b(t, n, i), tr(t, !0)), x();
 		} else {
 			t.el = e.el;
-			let r = t.anchor = e.anchor, u = Hn.get(e);
+			let r = t.anchor = e.anchor, u = Un.get(e);
 			if (u) {
-				u.flags |= 8, Hn.delete(e), S(t);
+				u.flags |= 8, Un.delete(e), S(t);
 				return;
 			}
 			t.targetStart = e.targetStart;
-			let p = t.target = e.target, h = t.targetAnchor = e.targetAnchor, g = Gn(e.props), _ = g ? n : p, b = g ? r : h;
-			if (o === "svg" || qn(p) ? o = "svg" : (o === "mathml" || Jn(p)) && (o = "mathml"), y ? (f(e.dynamicChildren, y, _, i, a, o, s), ra(e, t, !0)) : c || d(e, t, _, b, i, a, o, s, !1), v) g ? t.props && e.props && t.props.to !== e.props.to && (t.props.to = e.props.to) : Zn(t, n, r, l, 1);
+			let p = t.target = e.target, h = t.targetAnchor = e.targetAnchor, g = Kn(e.props), _ = g ? n : p, b = g ? r : h;
+			if (o === "svg" || Jn(p) ? o = "svg" : (o === "mathml" || Yn(p)) && (o = "mathml"), y ? (f(e.dynamicChildren, y, _, i, a, o, s), ia(e, t, !0)) : c || d(e, t, _, b, i, a, o, s, !1), v) g ? t.props && e.props && t.props.to !== e.props.to && (t.props.to = e.props.to) : Qn(t, n, r, l, 1);
 			else if ((t.props && t.props.to) !== (e.props && e.props.to)) {
-				let e = t.target = Yn(t.props, m);
-				e && Zn(t, e, null, l, 0);
-			} else g && Zn(t, p, h, l, 1);
-			er(t, v);
+				let e = t.target = Xn(t.props, m);
+				e && Qn(t, e, null, l, 0);
+			} else g && Qn(t, p, h, l, 1);
+			tr(t, v);
 		}
 	},
 	remove(e, t, n, { um: r, o: { remove: i } }, a) {
-		let { shapeFlag: o, children: s, anchor: c, targetStart: l, targetAnchor: u, target: d, props: f } = e, p = a || !Gn(f), m = Hn.get(e);
-		if (m && (m.flags |= 8, Hn.delete(e)), d && (i(l), i(u)), a && i(c), !m && o & 16) for (let e = 0; e < s.length; e++) {
+		let { shapeFlag: o, children: s, anchor: c, targetStart: l, targetAnchor: u, target: d, props: f } = e, p = a || !Kn(f), m = Un.get(e);
+		if (m && (m.flags |= 8, Un.delete(e)), d && (i(l), i(u)), a && i(c), !m && o & 16) for (let e = 0; e < s.length; e++) {
 			let i = s[e];
 			r(i, t, n, p, !!i.dynamicChildren);
 		}
 	},
-	move: Zn,
-	hydrate: Qn
+	move: Qn,
+	hydrate: $n
 };
-function Zn(e, t, n, { o: { insert: r }, m: i }, a = 2) {
+function Qn(e, t, n, { o: { insert: r }, m: i }, a = 2) {
 	a === 0 && r(e.targetAnchor, t, n);
 	let { el: o, anchor: s, shapeFlag: c, children: l, props: u } = e, d = a === 2;
-	if (d && r(o, t, n), !Hn.has(e) && (!d || Gn(u)) && c & 16) for (let e = 0; e < l.length; e++) i(l[e], t, n, 2);
+	if (d && r(o, t, n), !Un.has(e) && (!d || Kn(u)) && c & 16) for (let e = 0; e < l.length; e++) i(l[e], t, n, 2);
 	d && r(s, t, n);
 }
-function Qn(e, t, n, r, i, a, { o: { nextSibling: o, parentNode: s, querySelector: c, insert: l, createText: u } }, d) {
+function $n(e, t, n, r, i, a, { o: { nextSibling: o, parentNode: s, querySelector: c, insert: l, createText: u } }, d) {
 	function f(e, n) {
 		let r = n;
 		for (; r;) {
@@ -1180,15 +1180,15 @@ function Qn(e, t, n, r, i, a, { o: { nextSibling: o, parentNode: s, querySelecto
 	function p(e, t) {
 		t.anchor = d(o(e), t, s(e), n, r, i, a);
 	}
-	let m = t.target = Yn(t.props, c), h = Gn(t.props);
+	let m = t.target = Xn(t.props, c), h = Kn(t.props);
 	if (m) {
 		let c = m._lpa || m.firstChild;
-		t.shapeFlag & 16 && (h ? (p(e, t), f(m, c), t.targetAnchor || tr(m, t, u, l, s(e) === m ? e : null)) : (t.anchor = o(e), f(m, c), t.targetAnchor || tr(m, t, u, l), d(c && o(c), t, m, n, r, i, a))), er(t, h);
+		t.shapeFlag & 16 && (h ? (p(e, t), f(m, c), t.targetAnchor || nr(m, t, u, l, s(e) === m ? e : null)) : (t.anchor = o(e), f(m, c), t.targetAnchor || nr(m, t, u, l), d(c && o(c), t, m, n, r, i, a))), tr(t, h);
 	} else h && t.shapeFlag & 16 && (p(e, t), t.targetStart = e, t.targetAnchor = o(e));
 	return t.anchor && o(t.anchor);
 }
-var $n = Xn;
-function er(e, t) {
+var er = Zn;
+function tr(e, t) {
 	let n = e.ctx;
 	if (n && n.ut) {
 		let r, i;
@@ -1196,67 +1196,67 @@ function er(e, t) {
 		n.ut();
 	}
 }
-function tr(e, t, n, r, i = null) {
+function nr(e, t, n, r, i = null) {
 	let a = t.targetStart = n(""), o = t.targetAnchor = n("");
-	return a[Un] = o, e && (r(a, e, i), r(o, e, i)), o;
+	return a[Wn] = o, e && (r(a, e, i), r(o, e, i)), o;
 }
-var nr = /* @__PURE__ */ Symbol("_leaveCb"), rr = /* @__PURE__ */ Symbol("_enterCb");
-function ir() {
+var rr = /* @__PURE__ */ Symbol("_leaveCb"), ir = /* @__PURE__ */ Symbol("_enterCb");
+function ar() {
 	let e = {
 		isMounted: !1,
 		isLeaving: !1,
 		isUnmounting: !1,
 		leavingVNodes: /* @__PURE__ */ new Map()
 	};
-	return Nr(() => {
+	return Pr(() => {
 		e.isMounted = !0;
-	}), Ir(() => {
+	}), Lr(() => {
 		e.isUnmounting = !0;
 	}), e;
 }
-var ar = [Function, Array], or = {
+var or = [Function, Array], sr = {
 	mode: String,
 	appear: Boolean,
 	persisted: Boolean,
-	onBeforeEnter: ar,
-	onEnter: ar,
-	onAfterEnter: ar,
-	onEnterCancelled: ar,
-	onBeforeLeave: ar,
-	onLeave: ar,
-	onAfterLeave: ar,
-	onLeaveCancelled: ar,
-	onBeforeAppear: ar,
-	onAppear: ar,
-	onAfterAppear: ar,
-	onAppearCancelled: ar
-}, sr = (e) => {
+	onBeforeEnter: or,
+	onEnter: or,
+	onAfterEnter: or,
+	onEnterCancelled: or,
+	onBeforeLeave: or,
+	onLeave: or,
+	onAfterLeave: or,
+	onLeaveCancelled: or,
+	onBeforeAppear: or,
+	onAppear: or,
+	onAfterAppear: or,
+	onAppearCancelled: or
+}, cr = (e) => {
 	let t = e.subTree;
-	return t.component ? sr(t.component) : t;
-}, cr = {
+	return t.component ? cr(t.component) : t;
+}, lr = {
 	name: "BaseTransition",
-	props: or,
+	props: sr,
 	setup(e, { slots: t }) {
-		let n = Fa(), r = ir();
+		let n = Ia(), r = ar();
 		return () => {
-			let i = t.default && gr(t.default(), !0), a = i && i.length ? lr(i) : n.subTree ? Y() : void 0;
+			let i = t.default && _r(t.default(), !0), a = i && i.length ? ur(i) : n.subTree ? q() : void 0;
 			if (!a) return;
 			let o = /* @__PURE__ */ P(e), { mode: s } = o;
-			if (r.isLeaving) return pr(a);
-			let c = mr(a);
-			if (!c) return pr(a);
-			let l = fr(c, o, r, n, (e) => l = e);
-			c.type !== H && hr(c, l);
-			let u = n.subTree && mr(n.subTree);
-			if (u && u.type !== H && !ya(u, c) && sr(n).type !== H) {
-				let e = fr(u, o, r, n);
-				if (hr(u, e), s === "out-in" && c.type !== H) return r.isLeaving = !0, e.afterLeave = () => {
+			if (r.isLeaving) return mr(a);
+			let c = hr(a);
+			if (!c) return mr(a);
+			let l = pr(c, o, r, n, (e) => l = e);
+			c.type !== fa && gr(c, l);
+			let u = n.subTree && hr(n.subTree);
+			if (u && u.type !== fa && !xa(u, c) && cr(n).type !== fa) {
+				let e = pr(u, o, r, n);
+				if (gr(u, e), s === "out-in" && c.type !== fa) return r.isLeaving = !0, e.afterLeave = () => {
 					r.isLeaving = !1, n.job.flags & 8 || n.update(), delete e.afterLeave, u = void 0;
-				}, pr(a);
-				s === "in-out" && c.type !== H ? e.delayLeave = (e, t, n) => {
-					let i = dr(r, u);
-					i[String(u.key)] = u, e[nr] = () => {
-						t(), e[nr] = void 0, delete l.delayedLeave, u = void 0;
+				}, mr(a);
+				s === "in-out" && c.type !== fa ? e.delayLeave = (e, t, n) => {
+					let i = fr(r, u);
+					i[String(u.key)] = u, e[rr] = () => {
+						t(), e[rr] = void 0, delete l.delayedLeave, u = void 0;
 					}, l.delayedLeave = () => {
 						n(), delete l.delayedLeave, u = void 0;
 					};
@@ -1266,37 +1266,37 @@ var ar = [Function, Array], or = {
 		};
 	}
 };
-function lr(e) {
+function ur(e) {
 	let t = e[0];
 	if (e.length > 1) {
-		for (let n of e) if (n.type !== H) {
+		for (let n of e) if (n.type !== fa) {
 			t = n;
 			break;
 		}
 	}
 	return t;
 }
-var ur = cr;
-function dr(e, t) {
+var dr = lr;
+function fr(e, t) {
 	let { leavingVNodes: n } = e, r = n.get(t.type);
 	return r || (r = /* @__PURE__ */ Object.create(null), n.set(t.type, r)), r;
 }
-function fr(e, t, n, r, i) {
-	let { appear: a, mode: o, persisted: s = !1, onBeforeEnter: c, onEnter: l, onAfterEnter: u, onEnterCancelled: d, onBeforeLeave: f, onLeave: m, onAfterLeave: h, onLeaveCancelled: g, onBeforeAppear: _, onAppear: v, onAfterAppear: y, onAppearCancelled: b } = t, x = String(e.key), S = dr(n, e), C = (e, t) => {
-		e && un(e, r, 9, t);
+function pr(e, t, n, r, i) {
+	let { appear: a, mode: o, persisted: s = !1, onBeforeEnter: c, onEnter: l, onAfterEnter: u, onEnterCancelled: d, onBeforeLeave: f, onLeave: m, onAfterLeave: h, onLeaveCancelled: g, onBeforeAppear: _, onAppear: v, onAfterAppear: y, onAppearCancelled: b } = t, x = String(e.key), S = fr(n, e), C = (e, t) => {
+		e && dn(e, r, 9, t);
 	}, w = (e, t) => {
 		let n = t[1];
 		C(e, t), p(e) ? e.every((e) => e.length <= 1) && n() : e.length <= 1 && n();
-	}, ee = {
+	}, T = {
 		mode: o,
 		persisted: s,
 		beforeEnter(t) {
 			let r = c;
 			if (!n.isMounted) if (a) r = _ || c;
 			else return;
-			t[nr] && t[nr](!0);
+			t[rr] && t[rr](!0);
 			let i = S[x];
-			i && ya(e, i) && i.el[nr] && i.el[nr](), C(r, [t]);
+			i && xa(e, i) && i.el[rr] && i.el[rr](), C(r, [t]);
 		},
 		enter(t) {
 			if (S[x] === e) return;
@@ -1304,35 +1304,35 @@ function fr(e, t, n, r, i) {
 			if (!n.isMounted) if (a) r = v || l, i = y || u, o = b || d;
 			else return;
 			let s = !1;
-			t[rr] = (e) => {
-				s || (s = !0, C(e ? o : i, [t]), ee.delayedLeave && ee.delayedLeave(), t[rr] = void 0);
+			t[ir] = (e) => {
+				s || (s = !0, C(e ? o : i, [t]), T.delayedLeave && T.delayedLeave(), t[ir] = void 0);
 			};
-			let c = t[rr].bind(null, !1);
+			let c = t[ir].bind(null, !1);
 			r ? w(r, [t, c]) : c();
 		},
 		leave(t, r) {
 			let i = String(e.key);
-			if (t[rr] && t[rr](!0), n.isUnmounting) return r();
+			if (t[ir] && t[ir](!0), n.isUnmounting) return r();
 			C(f, [t]);
 			let a = !1;
-			t[nr] = (n) => {
-				a || (a = !0, r(), C(n ? g : h, [t]), t[nr] = void 0, S[i] === e && delete S[i]);
+			t[rr] = (n) => {
+				a || (a = !0, r(), C(n ? g : h, [t]), t[rr] = void 0, S[i] === e && delete S[i]);
 			};
-			let o = t[nr].bind(null, !1);
+			let o = t[rr].bind(null, !1);
 			S[i] = e, m ? w(m, [t, o]) : o();
 		},
 		clone(e) {
-			let a = fr(e, t, n, r, i);
+			let a = pr(e, t, n, r, i);
 			return i && i(a), a;
 		}
 	};
-	return ee;
-}
-function pr(e) {
-	if (Tr(e)) return e = wa(e), e.children = null, e;
+	return T;
 }
 function mr(e) {
-	if (!Tr(e)) return Wn(e.type) && e.children ? lr(e.children) : e;
+	if (Er(e)) return e = Ea(e), e.children = null, e;
+}
+function hr(e) {
+	if (!Er(e)) return Gn(e.type) && e.children ? ur(e.children) : e;
 	if (e.component) return e.component.subTree;
 	let { shapeFlag: t, children: n } = e;
 	if (n) {
@@ -1340,58 +1340,58 @@ function mr(e) {
 		if (t & 32 && _(n.default)) return n.default();
 	}
 }
-function hr(e, t) {
-	e.shapeFlag & 6 && e.component ? (e.transition = t, hr(e.component.subTree, t)) : e.shapeFlag & 128 ? (e.ssContent.transition = t.clone(e.ssContent), e.ssFallback.transition = t.clone(e.ssFallback)) : e.transition = t;
+function gr(e, t) {
+	e.shapeFlag & 6 && e.component ? (e.transition = t, gr(e.component.subTree, t)) : e.shapeFlag & 128 ? (e.ssContent.transition = t.clone(e.ssContent), e.ssFallback.transition = t.clone(e.ssFallback)) : e.transition = t;
 }
-function gr(e, t = !1, n) {
+function _r(e, t = !1, n) {
 	let r = [], i = 0;
 	for (let a = 0; a < e.length; a++) {
 		let o = e[a], s = n == null ? o.key : String(n) + String(o.key == null ? a : o.key);
-		o.type === V ? (o.patchFlag & 128 && i++, r = r.concat(gr(o.children, t, s))) : (t || o.type !== H) && r.push(s == null ? o : wa(o, { key: s }));
+		o.type === B ? (o.patchFlag & 128 && i++, r = r.concat(_r(o.children, t, s))) : (t || o.type !== fa) && r.push(s == null ? o : Ea(o, { key: s }));
 	}
 	if (i > 1) for (let e = 0; e < r.length; e++) r[e].patchFlag = -2;
 	return r;
 }
 // @__NO_SIDE_EFFECTS__
-function _r(e, t) {
+function vr(e, t) {
 	return _(e) ? /* @__PURE__ */ l({ name: e.name }, t, { setup: e }) : e;
 }
-function vr() {
-	let e = Fa();
+function yr() {
+	let e = Ia();
 	return e ? (e.appContext.config.idPrefix || "v") + "-" + e.ids[0] + e.ids[1]++ : "";
 }
-function yr(e) {
+function br(e) {
 	e.ids = [
 		e.ids[0] + e.ids[2]++ + "-",
 		0,
 		0
 	];
 }
-function br(e, t) {
+function xr(e, t) {
 	let n;
 	return !!((n = Object.getOwnPropertyDescriptor(e, t)) && !n.configurable);
 }
-var xr = /* @__PURE__ */ new WeakMap();
-function Sr(e, t, n, i, a = !1) {
+var Sr = /* @__PURE__ */ new WeakMap();
+function Cr(e, t, n, i, a = !1) {
 	if (p(e)) {
-		e.forEach((e, r) => Sr(e, t && (p(t) ? t[r] : t), n, i, a));
+		e.forEach((e, r) => Cr(e, t && (p(t) ? t[r] : t), n, i, a));
 		return;
 	}
-	if (wr(i) && !a) {
-		i.shapeFlag & 512 && i.type.__asyncResolved && i.component.subTree.component && Sr(e, t, n, i.component.subTree);
+	if (Tr(i) && !a) {
+		i.shapeFlag & 512 && i.type.__asyncResolved && i.component.subTree.component && Cr(e, t, n, i.component.subTree);
 		return;
 	}
-	let s = i.shapeFlag & 4 ? Xa(i.component) : i.el, c = a ? null : s, { i: l, r: d } = e, m = t && t.r, h = l.refs === r ? l.refs = {} : l.refs, g = l.setupState, y = /* @__PURE__ */ P(g), b = g === r ? o : (e) => br(h, e) ? !1 : f(y, e), x = (e, t) => !(t && br(h, t));
+	let s = i.shapeFlag & 4 ? Za(i.component) : i.el, c = a ? null : s, { i: l, r: d } = e, m = t && t.r, h = l.refs === r ? l.refs = {} : l.refs, g = l.setupState, y = /* @__PURE__ */ P(g), b = g === r ? o : (e) => xr(h, e) ? !1 : f(y, e), x = (e, t) => !(t && xr(h, t));
 	if (m != null && m !== d) {
-		if (Cr(t), v(m)) h[m] = null, b(m) && (g[m] = null);
-		else if (/* @__PURE__ */ F(m)) {
+		if (wr(t), v(m)) h[m] = null, b(m) && (g[m] = null);
+		else if (/* @__PURE__ */ qt(m)) {
 			let e = t;
 			x(m, e.k) && (m.value = null), e.k && (h[e.k] = null);
 		}
 	}
-	if (_(d)) ln(d, l, 12, [c, h]);
+	if (_(d)) un(d, l, 12, [c, h]);
 	else {
-		let t = v(d), r = /* @__PURE__ */ F(d);
+		let t = v(d), r = /* @__PURE__ */ qt(d);
 		if (t || r) {
 			let i = () => {
 				if (e.f) {
@@ -1407,26 +1407,26 @@ function Sr(e, t, n, i, a = !1) {
 			};
 			if (c) {
 				let t = () => {
-					i(), xr.delete(e);
+					i(), Sr.delete(e);
 				};
-				t.id = -1, xr.set(e, t), Zi(t, n);
-			} else Cr(e), i();
+				t.id = -1, Sr.set(e, t), Qi(t, n);
+			} else wr(e), i();
 		}
 	}
 }
-function Cr(e) {
-	let t = xr.get(e);
-	t && (t.flags |= 8, xr.delete(e));
+function wr(e) {
+	let t = Sr.get(e);
+	t && (t.flags |= 8, Sr.delete(e));
 }
-pe().requestIdleCallback, pe().cancelIdleCallback;
-var wr = (e) => !!e.type.__asyncLoader, Tr = (e) => e.type.__isKeepAlive;
-function Er(e, t) {
-	Or(e, "a", t);
-}
+ue().requestIdleCallback, ue().cancelIdleCallback;
+var Tr = (e) => !!e.type.__asyncLoader, Er = (e) => e.type.__isKeepAlive;
 function Dr(e, t) {
-	Or(e, "da", t);
+	kr(e, "a", t);
 }
-function Or(e, t, n = Pa) {
+function Or(e, t) {
+	kr(e, "da", t);
+}
+function kr(e, t, n = Fa) {
 	let r = e.__wdc ||= () => {
 		let t = n;
 		for (; t;) {
@@ -1435,53 +1435,53 @@ function Or(e, t, n = Pa) {
 		}
 		return e();
 	};
-	if (Ar(t, r, n), n) {
+	if (jr(t, r, n), n) {
 		let e = n.parent;
-		for (; e && e.parent;) Tr(e.parent.vnode) && kr(r, t, n, e), e = e.parent;
+		for (; e && e.parent;) Er(e.parent.vnode) && Ar(r, t, n, e), e = e.parent;
 	}
 }
-function kr(e, t, n, r) {
-	let i = Ar(t, e, r, !0);
-	Lr(() => {
+function Ar(e, t, n, r) {
+	let i = jr(t, e, r, !0);
+	Rr(() => {
 		u(r[t], i);
 	}, n);
 }
-function Ar(e, t, n = Pa, r = !1) {
+function jr(e, t, n = Fa, r = !1) {
 	if (n) {
 		let i = n[e] || (n[e] = []), a = t.__weh ||= (...r) => {
-			Ge();
-			let i = Ra(n), a = un(t, n, e, r);
-			return i(), Ke(), a;
+			We();
+			let i = za(n), a = dn(t, n, e, r);
+			return i(), Ge(), a;
 		};
 		return r ? i.unshift(a) : i.push(a), a;
 	}
 }
-var jr = (e) => (t, n = Pa) => {
-	(!Va || e === "sp") && Ar(e, (...e) => t(...e), n);
-}, Mr = jr("bm"), Nr = jr("m"), Pr = jr("bu"), Fr = jr("u"), Ir = jr("bum"), Lr = jr("um"), Rr = jr("sp"), zr = jr("rtg"), Br = jr("rtc");
-function Vr(e, t = Pa) {
-	Ar("ec", e, t);
+var Mr = (e) => (t, n = Fa) => {
+	(!Ha || e === "sp") && jr(e, (...e) => t(...e), n);
+}, Nr = Mr("bm"), Pr = Mr("m"), Fr = Mr("bu"), Ir = Mr("u"), Lr = Mr("bum"), Rr = Mr("um"), zr = Mr("sp"), Br = Mr("rtg"), Vr = Mr("rtc");
+function Hr(e, t = Fa) {
+	jr("ec", e, t);
 }
-var Hr = "components", Ur = /* @__PURE__ */ Symbol.for("v-ndc");
-function Wr(e) {
-	return v(e) ? Gr(Hr, e, !1) || e : e || Ur;
+var Ur = "components", Wr = /* @__PURE__ */ Symbol.for("v-ndc");
+function Gr(e) {
+	return v(e) ? Kr(Ur, e, !1) || e : e || Wr;
 }
-function Gr(e, t, n = !0, r = !1) {
-	let i = R || Pa;
+function Kr(e, t, n = !0, r = !1) {
+	let i = L || Fa;
 	if (i) {
 		let n = i.type;
-		if (e === Hr) {
-			let e = Za(n, !1);
-			if (e && (e === t || e === E(t) || e === oe(E(t)))) return n;
+		if (e === Ur) {
+			let e = Qa(n, !1);
+			if (e && (e === t || e === O(t) || e === k(O(t)))) return n;
 		}
-		let a = Kr(i[e] || n[e], t) || Kr(i.appContext[e], t);
+		let a = qr(i[e] || n[e], t) || qr(i.appContext[e], t);
 		return !a && r ? n : a;
 	}
 }
-function Kr(e, t) {
-	return e && (e[t] || e[E(t)] || e[oe(E(t))]);
+function qr(e, t) {
+	return e && (e[t] || e[O(t)] || e[k(O(t))]);
 }
-function B(e, t, n, r) {
+function z(e, t, n, r) {
 	let i, a = n && n[r], o = p(e);
 	if (o || v(e)) {
 		let n = o && /* @__PURE__ */ Bt(e), r = !1, s = !1;
@@ -1502,20 +1502,20 @@ function B(e, t, n, r) {
 	else i = [];
 	return n && (n[r] = i), i;
 }
-function qr(e, t, n = {}, r, i) {
-	if (R.ce || R.parent && wr(R.parent) && R.parent.ce) {
+function Jr(e, t, n = {}, r, i) {
+	if (L.ce || L.parent && Tr(L.parent) && L.parent.ce) {
 		let e = Object.keys(n).length > 0;
-		return t !== "default" && (n.name = t), U(), G(V, null, [q("slot", n, r && r())], e ? -2 : 64);
+		return t !== "default" && (n.name = t), V(), U(B, null, [G("slot", n, r && r())], e ? -2 : 64);
 	}
 	let a = e[t];
-	a && a._c && (a._d = !1), U();
-	let o = a && Jr(a(n)), s = n.key || o && o.key, c = G(V, { key: (s && !y(s) ? s : `_${t}`) + (!o && r ? "_fb" : "") }, o || (r ? r() : []), o && e._ === 1 ? 64 : -2);
+	a && a._c && (a._d = !1), V();
+	let o = a && Yr(a(n)), s = n.key || o && o.key, c = U(B, { key: (s && !y(s) ? s : `_${t}`) + (!o && r ? "_fb" : "") }, o || (r ? r() : []), o && e._ === 1 ? 64 : -2);
 	return !i && c.scopeId && (c.slotScopeIds = [c.scopeId + "-s"]), a && a._c && (a._d = !0), c;
 }
-function Jr(e) {
-	return e.some((e) => va(e) ? !(e.type === H || e.type === V && !Jr(e.children)) : !0) ? e : null;
+function Yr(e) {
+	return e.some((e) => ba(e) ? !(e.type === fa || e.type === B && !Yr(e.children)) : !0) ? e : null;
 }
-var Yr = (e) => e ? Ba(e) ? Xa(e) : Yr(e.parent) : null, Xr = /* @__PURE__ */ l(/* @__PURE__ */ Object.create(null), {
+var Xr = (e) => e ? Va(e) ? Za(e) : Xr(e.parent) : null, Zr = /* @__PURE__ */ l(/* @__PURE__ */ Object.create(null), {
 	$: (e) => e,
 	$el: (e) => e.vnode.el,
 	$data: (e) => e.data,
@@ -1523,17 +1523,17 @@ var Yr = (e) => e ? Ba(e) ? Xa(e) : Yr(e.parent) : null, Xr = /* @__PURE__ */ l(
 	$attrs: (e) => e.attrs,
 	$slots: (e) => e.slots,
 	$refs: (e) => e.refs,
-	$parent: (e) => Yr(e.parent),
-	$root: (e) => Yr(e.root),
+	$parent: (e) => Xr(e.parent),
+	$root: (e) => Xr(e.root),
 	$host: (e) => e.ce,
 	$emit: (e) => e.emit,
-	$options: (e) => oi(e),
+	$options: (e) => si(e),
 	$forceUpdate: (e) => e.f ||= () => {
-		Sn(e.update);
+		Cn(e.update);
 	},
-	$nextTick: (e) => e.n ||= bn.bind(e.proxy),
-	$watch: (e) => Bn.bind(e)
-}), Zr = (e, t) => e !== r && !e.__isScriptSetup && f(e, t), Qr = {
+	$nextTick: (e) => e.n ||= xn.bind(e.proxy),
+	$watch: (e) => Vn.bind(e)
+}), Qr = (e, t) => e !== r && !e.__isScriptSetup && f(e, t), $r = {
 	get({ _: e }, t) {
 		if (t === "__v_skip") return !0;
 		let { ctx: n, setupState: i, data: a, props: o, accessCache: s, type: c, appContext: l } = e;
@@ -1545,42 +1545,42 @@ var Yr = (e) => e ? Ba(e) ? Xa(e) : Yr(e.parent) : null, Xr = /* @__PURE__ */ l(
 				case 4: return n[t];
 				case 3: return o[t];
 			}
-			else if (Zr(i, t)) return s[t] = 1, i[t];
+			else if (Qr(i, t)) return s[t] = 1, i[t];
 			else if (a !== r && f(a, t)) return s[t] = 2, a[t];
 			else if (f(o, t)) return s[t] = 3, o[t];
 			else if (n !== r && f(n, t)) return s[t] = 4, n[t];
-			else ti && (s[t] = 0);
+			else ni && (s[t] = 0);
 		}
-		let u = Xr[t], d, p;
-		if (u) return t === "$attrs" && N(e.attrs, "get", ""), u(e);
+		let u = Zr[t], d, p;
+		if (u) return t === "$attrs" && tt(e.attrs, "get", ""), u(e);
 		if ((d = c.__cssModules) && (d = d[t])) return d;
 		if (n !== r && f(n, t)) return s[t] = 4, n[t];
 		if (p = l.config.globalProperties, f(p, t)) return p[t];
 	},
 	set({ _: e }, t, n) {
 		let { data: i, setupState: a, ctx: o } = e;
-		return Zr(a, t) ? (a[t] = n, !0) : i !== r && f(i, t) ? (i[t] = n, !0) : f(e.props, t) || t[0] === "$" && t.slice(1) in e ? !1 : (o[t] = n, !0);
+		return Qr(a, t) ? (a[t] = n, !0) : i !== r && f(i, t) ? (i[t] = n, !0) : f(e.props, t) || t[0] === "$" && t.slice(1) in e ? !1 : (o[t] = n, !0);
 	},
 	has({ _: { data: e, setupState: t, accessCache: n, ctx: i, appContext: a, props: o, type: s } }, c) {
 		let l;
-		return !!(n[c] || e !== r && c[0] !== "$" && f(e, c) || Zr(t, c) || f(o, c) || f(i, c) || f(Xr, c) || f(a.config.globalProperties, c) || (l = s.__cssModules) && l[c]);
+		return !!(n[c] || e !== r && c[0] !== "$" && f(e, c) || Qr(t, c) || f(o, c) || f(i, c) || f(Zr, c) || f(a.config.globalProperties, c) || (l = s.__cssModules) && l[c]);
 	},
 	defineProperty(e, t, n) {
 		return n.get == null ? f(n, "value") && this.set(e, t, n.value, null) : e._.accessCache[t] = 0, Reflect.defineProperty(e, t, n);
 	}
 };
-function $r(e) {
+function ei(e) {
 	return p(e) ? e.reduce((e, t) => (e[t] = null, e), {}) : e;
 }
-function ei(e, t) {
-	return !e || !t ? e || t : p(e) && p(t) ? e.concat(t) : l({}, $r(e), $r(t));
+function ti(e, t) {
+	return !e || !t ? e || t : p(e) && p(t) ? e.concat(t) : l({}, ei(e), ei(t));
 }
-var ti = !0;
-function ni(e) {
-	let t = oi(e), n = e.proxy, r = e.ctx;
-	ti = !1, t.beforeCreate && ii(t.beforeCreate, e, "bc");
-	let { data: i, computed: o, methods: s, watch: c, provide: l, inject: u, created: d, beforeMount: f, mounted: m, beforeUpdate: h, updated: g, activated: v, deactivated: y, beforeDestroy: x, beforeUnmount: S, destroyed: C, unmounted: w, render: ee, renderTracked: te, renderTriggered: ne, errorCaptured: T, serverPrefetch: re, expose: E, inheritAttrs: ie, components: ae, directives: oe, filters: se } = t;
-	if (u && ri(u, r, null), s) for (let e in s) {
+var ni = !0;
+function ri(e) {
+	let t = si(e), n = e.proxy, r = e.ctx;
+	ni = !1, t.beforeCreate && ai(t.beforeCreate, e, "bc");
+	let { data: i, computed: o, methods: s, watch: c, provide: l, inject: u, created: d, beforeMount: f, mounted: m, beforeUpdate: h, updated: g, activated: v, deactivated: y, beforeDestroy: x, beforeUnmount: S, destroyed: C, unmounted: w, render: T, renderTracked: E, renderTriggered: ee, errorCaptured: D, serverPrefetch: te, expose: O, inheritAttrs: ne, components: re, directives: k, filters: ie } = t;
+	if (u && ii(u, r, null), s) for (let e in s) {
 		let t = s[e];
 		_(t) && (r[e] = t.bind(n));
 	}
@@ -1588,8 +1588,8 @@ function ni(e) {
 		let t = i.call(n, n);
 		b(t) && (e.data = /* @__PURE__ */ It(t));
 	}
-	if (ti = !0, o) for (let e in o) {
-		let t = o[e], i = X({
+	if (ni = !0, o) for (let e in o) {
+		let t = o[e], i = J({
 			get: _(t) ? t.bind(n, n) : _(t.get) ? t.get.bind(n, n) : a,
 			set: !_(t) && _(t.set) ? t.set.bind(n) : a
 		});
@@ -1600,20 +1600,20 @@ function ni(e) {
 			set: (e) => i.value = e
 		});
 	}
-	if (c) for (let e in c) ai(c[e], r, n, e);
+	if (c) for (let e in c) oi(c[e], r, n, e);
 	if (l) {
 		let e = _(l) ? l.call(n) : l;
 		Reflect.ownKeys(e).forEach((t) => {
-			Nn(t, e[t]);
+			Pn(t, e[t]);
 		});
 	}
-	d && ii(d, e, "c");
-	function D(e, t) {
+	d && ai(d, e, "c");
+	function A(e, t) {
 		p(t) ? t.forEach((t) => e(t.bind(n))) : t && e(t.bind(n));
 	}
-	if (D(Mr, f), D(Nr, m), D(Pr, h), D(Fr, g), D(Er, v), D(Dr, y), D(Vr, T), D(Br, te), D(zr, ne), D(Ir, S), D(Lr, w), D(Rr, re), p(E)) if (E.length) {
+	if (A(Nr, f), A(Pr, m), A(Fr, h), A(Ir, g), A(Dr, v), A(Or, y), A(Hr, D), A(Vr, E), A(Br, ee), A(Lr, S), A(Rr, w), A(zr, te), p(O)) if (O.length) {
 		let t = e.exposed ||= {};
-		E.forEach((e) => {
+		O.forEach((e) => {
 			Object.defineProperty(t, e, {
 				get: () => n[e],
 				set: (t) => n[e] = t,
@@ -1621,13 +1621,13 @@ function ni(e) {
 			});
 		});
 	} else e.exposed ||= {};
-	ee && e.render === a && (e.render = ee), ie != null && (e.inheritAttrs = ie), ae && (e.components = ae), oe && (e.directives = oe), re && yr(e);
+	T && e.render === a && (e.render = T), ne != null && (e.inheritAttrs = ne), re && (e.components = re), k && (e.directives = k), te && br(e);
 }
-function ri(e, t, n = a) {
-	p(e) && (e = di(e));
+function ii(e, t, n = a) {
+	p(e) && (e = fi(e));
 	for (let n in e) {
 		let r = e[n], i;
-		i = b(r) ? "default" in r ? Pn(r.from || n, r.default, !0) : Pn(r.from || n) : Pn(r), /* @__PURE__ */ F(i) ? Object.defineProperty(t, n, {
+		i = b(r) ? "default" in r ? Fn(r.from || n, r.default, !0) : Fn(r.from || n) : Fn(r), /* @__PURE__ */ qt(i) ? Object.defineProperty(t, n, {
 			enumerable: !0,
 			configurable: !0,
 			get: () => i.value,
@@ -1635,69 +1635,69 @@ function ri(e, t, n = a) {
 		}) : t[n] = i;
 	}
 }
-function ii(e, t, n) {
-	un(p(e) ? e.map((e) => e.bind(t.proxy)) : e.bind(t.proxy), t, n);
+function ai(e, t, n) {
+	dn(p(e) ? e.map((e) => e.bind(t.proxy)) : e.bind(t.proxy), t, n);
 }
-function ai(e, t, n, r) {
-	let i = r.includes(".") ? Vn(n, r) : () => n[r];
+function oi(e, t, n, r) {
+	let i = r.includes(".") ? Hn(n, r) : () => n[r];
 	if (v(e)) {
 		let n = t[e];
-		_(n) && Rn(i, n);
-	} else if (_(e)) Rn(i, e.bind(n));
-	else if (b(e)) if (p(e)) e.forEach((e) => ai(e, t, n, r));
+		_(n) && zn(i, n);
+	} else if (_(e)) zn(i, e.bind(n));
+	else if (b(e)) if (p(e)) e.forEach((e) => oi(e, t, n, r));
 	else {
 		let r = _(e.handler) ? e.handler.bind(n) : t[e.handler];
-		_(r) && Rn(i, r, e);
+		_(r) && zn(i, r, e);
 	}
 }
-function oi(e) {
+function si(e) {
 	let t = e.type, { mixins: n, extends: r } = t, { mixins: i, optionsCache: a, config: { optionMergeStrategies: o } } = e.appContext, s = a.get(t), c;
-	return s ? c = s : !i.length && !n && !r ? c = t : (c = {}, i.length && i.forEach((e) => si(c, e, o, !0)), si(c, t, o)), b(t) && a.set(t, c), c;
+	return s ? c = s : !i.length && !n && !r ? c = t : (c = {}, i.length && i.forEach((e) => ci(c, e, o, !0)), ci(c, t, o)), b(t) && a.set(t, c), c;
 }
-function si(e, t, n, r = !1) {
+function ci(e, t, n, r = !1) {
 	let { mixins: i, extends: a } = t;
-	a && si(e, a, n, !0), i && i.forEach((t) => si(e, t, n, !0));
+	a && ci(e, a, n, !0), i && i.forEach((t) => ci(e, t, n, !0));
 	for (let i in t) if (!(r && i === "expose")) {
-		let r = ci[i] || n && n[i];
+		let r = li[i] || n && n[i];
 		e[i] = r ? r(e[i], t[i]) : t[i];
 	}
 	return e;
 }
-var ci = {
-	data: li,
-	props: mi,
-	emits: mi,
-	methods: pi,
-	computed: pi,
-	beforeCreate: fi,
-	created: fi,
-	beforeMount: fi,
-	mounted: fi,
-	beforeUpdate: fi,
-	updated: fi,
-	beforeDestroy: fi,
-	beforeUnmount: fi,
-	destroyed: fi,
-	unmounted: fi,
-	activated: fi,
-	deactivated: fi,
-	errorCaptured: fi,
-	serverPrefetch: fi,
-	components: pi,
-	directives: pi,
-	watch: hi,
-	provide: li,
-	inject: ui
+var li = {
+	data: ui,
+	props: hi,
+	emits: hi,
+	methods: mi,
+	computed: mi,
+	beforeCreate: pi,
+	created: pi,
+	beforeMount: pi,
+	mounted: pi,
+	beforeUpdate: pi,
+	updated: pi,
+	beforeDestroy: pi,
+	beforeUnmount: pi,
+	destroyed: pi,
+	unmounted: pi,
+	activated: pi,
+	deactivated: pi,
+	errorCaptured: pi,
+	serverPrefetch: pi,
+	components: mi,
+	directives: mi,
+	watch: gi,
+	provide: ui,
+	inject: di
 };
-function li(e, t) {
+function ui(e, t) {
 	return t ? e ? function() {
 		return l(_(e) ? e.call(this, this) : e, _(t) ? t.call(this, this) : t);
 	} : t : e;
 }
-function ui(e, t) {
-	return pi(di(e), di(t));
+function di(e, t) {
+	return mi(fi(e), fi(t));
 }
-function di(e) {
+function fi(e) {
 	if (p(e)) {
 		let t = {};
 		for (let n = 0; n < e.length; n++) t[e[n]] = e[n];
@@ -1705,23 +1705,23 @@ function di(e) {
 	}
 	return e;
 }
-function fi(e, t) {
+function pi(e, t) {
 	return e ? [...new Set([].concat(e, t))] : t;
 }
-function pi(e, t) {
+function mi(e, t) {
 	return e ? l(/* @__PURE__ */ Object.create(null), e, t) : t;
 }
-function mi(e, t) {
-	return e ? p(e) && p(t) ? [.../* @__PURE__ */ new Set([...e, ...t])] : l(/* @__PURE__ */ Object.create(null), $r(e), $r(t ?? {})) : t;
-}
 function hi(e, t) {
+	return e ? p(e) && p(t) ? [.../* @__PURE__ */ new Set([...e, ...t])] : l(/* @__PURE__ */ Object.create(null), ei(e), ei(t ?? {})) : t;
+}
+function gi(e, t) {
 	if (!e) return t;
 	if (!t) return e;
 	let n = l(/* @__PURE__ */ Object.create(null), e);
-	for (let r in t) n[r] = fi(e[r], t[r]);
+	for (let r in t) n[r] = pi(e[r], t[r]);
 	return n;
 }
-function gi() {
+function _i() {
 	return {
 		app: null,
 		config: {
@@ -1742,18 +1742,18 @@ function gi() {
 		emitsCache: /* @__PURE__ */ new WeakMap()
 	};
 }
-var _i = 0;
-function vi(e, t) {
+var vi = 0;
+function yi(e, t) {
 	return function(n, r = null) {
 		_(n) || (n = l({}, n)), r != null && !b(r) && (r = null);
-		let i = gi(), a = /* @__PURE__ */ new WeakSet(), o = [], s = !1, c = i.app = {
-			_uid: _i++,
+		let i = _i(), a = /* @__PURE__ */ new WeakSet(), o = [], s = !1, c = i.app = {
+			_uid: vi++,
 			_component: n,
 			_props: r,
 			_container: null,
 			_context: i,
 			_instance: null,
-			version: eo,
+			version: to,
 			get config() {
 				return i.config;
 			},
@@ -1772,48 +1772,48 @@ function vi(e, t) {
 			},
 			mount(a, o, l) {
 				if (!s) {
-					let u = c._ceVNode || q(n, r);
-					return u.appContext = i, l === !0 ? l = "svg" : l === !1 && (l = void 0), o && t ? t(u, a) : e(u, a, l), s = !0, c._container = a, a.__vue_app__ = c, Xa(u.component);
+					let u = c._ceVNode || G(n, r);
+					return u.appContext = i, l === !0 ? l = "svg" : l === !1 && (l = void 0), o && t ? t(u, a) : e(u, a, l), s = !0, c._container = a, a.__vue_app__ = c, Za(u.component);
 				}
 			},
 			onUnmount(e) {
 				o.push(e);
 			},
 			unmount() {
-				s && (un(o, c._instance, 16), e(null, c._container), delete c._container.__vue_app__);
+				s && (dn(o, c._instance, 16), e(null, c._container), delete c._container.__vue_app__);
 			},
 			provide(e, t) {
 				return i.provides[e] = t, c;
 			},
 			runWithContext(e) {
-				let t = yi;
-				yi = c;
+				let t = bi;
+				bi = c;
 				try {
 					return e();
 				} finally {
-					yi = t;
+					bi = t;
 				}
 			}
 		};
 		return c;
 	};
 }
-var yi = null;
-function bi(e, t, n = r) {
-	let i = Fa(), a = E(t), o = ae(t), s = xi(e, a), c = $t((s, c) => {
+var bi = null;
+function xi(e, t, n = r) {
+	let i = Ia(), a = O(t), o = re(t), s = Si(e, a), c = en((s, c) => {
 		let l, u = r, d;
-		return Ln(() => {
+		return Rn(() => {
 			let t = e[a];
-			D(l, t) && (l = t, c());
+			A(l, t) && (l = t, c());
 		}), {
 			get() {
 				return s(), n.get ? n.get(l) : l;
 			},
 			set(e) {
 				let s = n.set ? n.set(e) : e;
-				if (!D(s, l) && !(u !== r && D(e, u))) return;
+				if (!A(s, l) && !(u !== r && A(e, u))) return;
 				let f = i.vnode.props, p = !!(f && (t in f || a in f || o in f) && (`onUpdate:${t}` in f || `onUpdate:${a}` in f || `onUpdate:${o}` in f));
-				p || (l = e, c()), i.emit(`update:${t}`, s), D(e, u) && (D(e, s) && !D(s, d) || p && u !== r && !D(s, l)) && c(), u = e, d = s;
+				p || (l = e, c()), i.emit(`update:${t}`, s), A(e, u) && (A(e, s) && !A(s, d) || p && u !== r && !A(s, l)) && c(), u = e, d = s;
 			}
 		};
 	});
@@ -1827,100 +1827,100 @@ function bi(e, t, n = r) {
 		} };
 	}, c;
 }
-var xi = (e, t) => t === "modelValue" || t === "model-value" ? e.modelModifiers : e[`${t}Modifiers`] || e[`${E(t)}Modifiers`] || e[`${ae(t)}Modifiers`];
-function Si(e, t, ...n) {
+var Si = (e, t) => t === "modelValue" || t === "model-value" ? e.modelModifiers : e[`${t}Modifiers`] || e[`${O(t)}Modifiers`] || e[`${re(t)}Modifiers`];
+function Ci(e, t, ...n) {
 	if (e.isUnmounted) return;
-	let i = e.vnode.props || r, a = n, o = t.startsWith("update:"), s = o && xi(i, t.slice(7));
-	s && (s.trim && (a = n.map((e) => v(e) ? e.trim() : e)), s.number && (a = n.map(ue)));
-	let c, l = i[c = se(t)] || i[c = se(E(t))];
-	!l && o && (l = i[c = se(ae(t))]), l && un(l, e, 6, a);
+	let i = e.vnode.props || r, a = n, o = t.startsWith("update:"), s = o && Si(i, t.slice(7));
+	s && (s.trim && (a = n.map((e) => v(e) ? e.trim() : e)), s.number && (a = n.map(se)));
+	let c, l = i[c = ie(t)] || i[c = ie(O(t))];
+	!l && o && (l = i[c = ie(re(t))]), l && dn(l, e, 6, a);
 	let u = i[c + "Once"];
 	if (u) {
 		if (!e.emitted) e.emitted = {};
 		else if (e.emitted[c]) return;
-		e.emitted[c] = !0, un(u, e, 6, a);
+		e.emitted[c] = !0, dn(u, e, 6, a);
 	}
 }
-var Ci = /* @__PURE__ */ new WeakMap();
-function wi(e, t, n = !1) {
-	let r = n ? Ci : t.emitsCache, i = r.get(e);
+var wi = /* @__PURE__ */ new WeakMap();
+function Ti(e, t, n = !1) {
+	let r = n ? wi : t.emitsCache, i = r.get(e);
 	if (i !== void 0) return i;
 	let a = e.emits, o = {}, s = !1;
 	if (!_(e)) {
 		let r = (e) => {
-			let n = wi(e, t, !0);
+			let n = Ti(e, t, !0);
 			n && (s = !0, l(o, n));
 		};
 		!n && t.mixins.length && t.mixins.forEach(r), e.extends && r(e.extends), e.mixins && e.mixins.forEach(r);
 	}
 	return !a && !s ? (b(e) && r.set(e, null), null) : (p(a) ? a.forEach((e) => o[e] = null) : l(o, a), b(e) && r.set(e, o), o);
 }
-function Ti(e, t) {
-	return !e || !s(t) ? !1 : (t = t.slice(2).replace(/Once$/, ""), f(e, t[0].toLowerCase() + t.slice(1)) || f(e, ae(t)) || f(e, t));
+function Ei(e, t) {
+	return !e || !s(t) ? !1 : (t = t.slice(2).replace(/Once$/, ""), f(e, t[0].toLowerCase() + t.slice(1)) || f(e, re(t)) || f(e, t));
 }
-function Ei(e) {
-	let { type: t, vnode: n, proxy: r, withProxy: i, propsOptions: [a], slots: o, attrs: s, emit: l, render: u, renderCache: d, props: f, data: p, setupState: m, ctx: h, inheritAttrs: g } = e, _ = An(e), v, y;
+function Di(e) {
+	let { type: t, vnode: n, proxy: r, withProxy: i, propsOptions: [a], slots: o, attrs: s, emit: l, render: u, renderCache: d, props: f, data: p, setupState: m, ctx: h, inheritAttrs: g } = e, _ = jn(e), v, y;
 	try {
 		if (n.shapeFlag & 4) {
 			let e = i || r, t = e;
-			v = Ea(u.call(t, e, d, f, m, p, h)), y = s;
+			v = Da(u.call(t, e, d, f, m, p, h)), y = s;
 		} else {
 			let e = t;
-			v = Ea(e.length > 1 ? e(f, {
+			v = Da(e.length > 1 ? e(f, {
 				attrs: s,
 				slots: o,
 				emit: l
-			}) : e(f, null)), y = t.props ? s : Di(s);
+			}) : e(f, null)), y = t.props ? s : Oi(s);
 		}
 	} catch (t) {
-		fa.length = 0, dn(t, e, 1), v = q(H);
+		ma.length = 0, fn(t, e, 1), v = G(fa);
 	}
 	let b = v;
 	if (y && g !== !1) {
 		let e = Object.keys(y), { shapeFlag: t } = b;
-		e.length && t & 7 && (a && e.some(c) && (y = Oi(y, a)), b = wa(b, y, !1, !0));
+		e.length && t & 7 && (a && e.some(c) && (y = ki(y, a)), b = Ea(b, y, !1, !0));
 	}
-	return n.dirs && (b = wa(b, null, !1, !0), b.dirs = b.dirs ? b.dirs.concat(n.dirs) : n.dirs), n.transition && hr(b, n.transition), v = b, An(_), v;
+	return n.dirs && (b = Ea(b, null, !1, !0), b.dirs = b.dirs ? b.dirs.concat(n.dirs) : n.dirs), n.transition && gr(b, n.transition), v = b, jn(_), v;
 }
-var Di = (e) => {
+var Oi = (e) => {
 	let t;
 	for (let n in e) (n === "class" || n === "style" || s(n)) && ((t ||= {})[n] = e[n]);
 	return t;
-}, Oi = (e, t) => {
+}, ki = (e, t) => {
 	let n = {};
 	for (let r in e) (!c(r) || !(r.slice(9) in t)) && (n[r] = e[r]);
 	return n;
 };
-function ki(e, t, n) {
+function Ai(e, t, n) {
 	let { props: r, children: i, component: a } = e, { props: o, children: s, patchFlag: c } = t, l = a.emitsOptions;
 	if (t.dirs || t.transition) return !0;
 	if (n && c >= 0) {
 		if (c & 1024) return !0;
-		if (c & 16) return r ? Ai(r, o, l) : !!o;
+		if (c & 16) return r ? ji(r, o, l) : !!o;
 		if (c & 8) {
 			let e = t.dynamicProps;
 			for (let t = 0; t < e.length; t++) {
 				let n = e[t];
-				if (ji(o, r, n) && !Ti(l, n)) return !0;
+				if (Mi(o, r, n) && !Ei(l, n)) return !0;
 			}
 		}
-	} else return (i || s) && (!s || !s.$stable) ? !0 : r === o ? !1 : r ? o ? Ai(r, o, l) : !0 : !!o;
+	} else return (i || s) && (!s || !s.$stable) ? !0 : r === o ? !1 : r ? o ? ji(r, o, l) : !0 : !!o;
 	return !1;
 }
-function Ai(e, t, n) {
+function ji(e, t, n) {
 	let r = Object.keys(t);
 	if (r.length !== Object.keys(e).length) return !0;
 	for (let i = 0; i < r.length; i++) {
 		let a = r[i];
-		if (ji(t, e, a) && !Ti(n, a)) return !0;
+		if (Mi(t, e, a) && !Ei(n, a)) return !0;
 	}
 	return !1;
 }
-function ji(e, t, n) {
+function Mi(e, t, n) {
 	let r = e[n], i = t[n];
-	return n === "style" && b(r) && b(i) ? !Se(r, i) : r !== i;
+	return n === "style" && b(r) && b(i) ? !be(r, i) : r !== i;
 }
-function Mi({ vnode: e, parent: t, suspense: n }, r) {
+function Ni({ vnode: e, parent: t, suspense: n }, r) {
 	for (; t;) {
 		let n = t.subTree;
 		if (n.suspense && n.suspense.activeBranch === e && (n.suspense.vnode.el = n.el = r, e = n), n === e) (e = t.vnode).el = r, t = t.parent;
@@ -1928,55 +1928,55 @@ function Mi({ vnode: e, parent: t, suspense: n }, r) {
 	}
 	n && n.activeBranch === e && (n.vnode.el = r);
 }
-var Ni = {}, Pi = () => Object.create(Ni), Fi = (e) => Object.getPrototypeOf(e) === Ni;
-function Ii(e, t, n, r = !1) {
-	let i = {}, a = Pi();
-	e.propsDefaults = /* @__PURE__ */ Object.create(null), Ri(e, t, i, a);
+var Pi = {}, Fi = () => Object.create(Pi), Ii = (e) => Object.getPrototypeOf(e) === Pi;
+function Li(e, t, n, r = !1) {
+	let i = {}, a = Fi();
+	e.propsDefaults = /* @__PURE__ */ Object.create(null), zi(e, t, i, a);
 	for (let t in e.propsOptions[0]) t in i || (i[t] = void 0);
 	n ? e.props = r ? i : /* @__PURE__ */ Lt(i) : e.type.props ? e.props = i : e.props = a, e.attrs = a;
 }
-function Li(e, t, n, r) {
+function Ri(e, t, n, r) {
 	let { props: i, attrs: a, vnode: { patchFlag: o } } = e, s = /* @__PURE__ */ P(i), [c] = e.propsOptions, l = !1;
 	if ((r || o > 0) && !(o & 16)) {
 		if (o & 8) {
 			let n = e.vnode.dynamicProps;
 			for (let r = 0; r < n.length; r++) {
 				let o = n[r];
-				if (Ti(e.emitsOptions, o)) continue;
+				if (Ei(e.emitsOptions, o)) continue;
 				let u = t[o];
 				if (c) if (f(a, o)) u !== a[o] && (a[o] = u, l = !0);
 				else {
-					let t = E(o);
-					i[t] = zi(c, s, t, u, e, !1);
+					let t = O(o);
+					i[t] = Bi(c, s, t, u, e, !1);
 				}
 				else u !== a[o] && (a[o] = u, l = !0);
 			}
 		}
 	} else {
-		Ri(e, t, i, a) && (l = !0);
+		zi(e, t, i, a) && (l = !0);
 		let r;
-		for (let a in s) (!t || !f(t, a) && ((r = ae(a)) === a || !f(t, r))) && (c ? n && (n[a] !== void 0 || n[r] !== void 0) && (i[a] = zi(c, s, a, void 0, e, !0)) : delete i[a]);
+		for (let a in s) (!t || !f(t, a) && ((r = re(a)) === a || !f(t, r))) && (c ? n && (n[a] !== void 0 || n[r] !== void 0) && (i[a] = Bi(c, s, a, void 0, e, !0)) : delete i[a]);
 		if (a !== s) for (let e in a) (!t || !f(t, e)) && (delete a[e], l = !0);
 	}
 	l && nt(e.attrs, "set", "");
 }
-function Ri(e, t, n, i) {
+function zi(e, t, n, i) {
 	let [a, o] = e.propsOptions, s = !1, c;
 	if (t) for (let r in t) {
-		if (ne(r)) continue;
+		if (ee(r)) continue;
 		let l = t[r], u;
-		a && f(a, u = E(r)) ? !o || !o.includes(u) ? n[u] = l : (c ||= {})[u] = l : Ti(e.emitsOptions, r) || (!(r in i) || l !== i[r]) && (i[r] = l, s = !0);
+		a && f(a, u = O(r)) ? !o || !o.includes(u) ? n[u] = l : (c ||= {})[u] = l : Ei(e.emitsOptions, r) || (!(r in i) || l !== i[r]) && (i[r] = l, s = !0);
 	}
 	if (o) {
 		let t = /* @__PURE__ */ P(n), i = c || r;
 		for (let r = 0; r < o.length; r++) {
 			let s = o[r];
-			n[s] = zi(a, t, s, i[s], e, !f(i, s));
+			n[s] = Bi(a, t, s, i[s], e, !f(i, s));
 		}
 	}
 	return s;
 }
-function zi(e, t, n, r, i, a) {
+function Bi(e, t, n, r, i, a) {
 	let o = e[n];
 	if (o != null) {
 		let e = f(o, "default");
@@ -1986,37 +1986,37 @@ function zi(e, t, n, r, i, a) {
 				let { propsDefaults: a } = i;
 				if (n in a) r = a[n];
 				else {
-					let o = Ra(i);
+					let o = za(i);
 					r = a[n] = e.call(null, t), o();
 				}
 			} else r = e;
 			i.ce && i.ce._setProp(n, r);
 		}
-		o[0] && (a && !e ? r = !1 : o[1] && (r === "" || r === ae(n)) && (r = !0));
+		o[0] && (a && !e ? r = !1 : o[1] && (r === "" || r === re(n)) && (r = !0));
 	}
 	return r;
 }
-var Bi = /* @__PURE__ */ new WeakMap();
-function Vi(e, t, n = !1) {
-	let a = n ? Bi : t.propsCache, o = a.get(e);
+var Vi = /* @__PURE__ */ new WeakMap();
+function Hi(e, t, n = !1) {
+	let a = n ? Vi : t.propsCache, o = a.get(e);
 	if (o) return o;
 	let s = e.props, c = {}, u = [], d = !1;
 	if (!_(e)) {
 		let r = (e) => {
 			d = !0;
-			let [n, r] = Vi(e, t, !0);
+			let [n, r] = Hi(e, t, !0);
 			l(c, n), r && u.push(...r);
 		};
 		!n && t.mixins.length && t.mixins.forEach(r), e.extends && r(e.extends), e.mixins && e.mixins.forEach(r);
 	}
 	if (!s && !d) return b(e) && a.set(e, i), i;
 	if (p(s)) for (let e = 0; e < s.length; e++) {
-		let t = E(s[e]);
-		Hi(t) && (c[t] = r);
+		let t = O(s[e]);
+		Ui(t) && (c[t] = r);
 	}
 	else if (s) for (let e in s) {
-		let t = E(e);
-		if (Hi(t)) {
+		let t = O(e);
+		if (Ui(t)) {
 			let n = s[e], r = c[t] = p(n) || _(n) ? { type: n } : l({}, n), i = r.type, a = !1, o = !0;
 			if (p(i)) for (let e = 0; e < i.length; ++e) {
 				let t = i[e], n = _(t) && t.name;
@@ -2032,69 +2032,69 @@ function Vi(e, t, n = !1) {
 	let m = [c, u];
 	return b(e) && a.set(e, m), m;
 }
-function Hi(e) {
-	return e[0] !== "$" && !ne(e);
+function Ui(e) {
+	return e[0] !== "$" && !ee(e);
 }
-var Ui = (e) => e === "_" || e === "_ctx" || e === "$stable", Wi = (e) => p(e) ? e.map(Ea) : [Ea(e)], Gi = (e, t, n) => {
+var Wi = (e) => e === "_" || e === "_ctx" || e === "$stable", Gi = (e) => p(e) ? e.map(Da) : [Da(e)], Ki = (e, t, n) => {
 	if (t._n) return t;
-	let r = jn((...e) => Wi(t(...e)), n);
+	let r = Mn((...e) => Gi(t(...e)), n);
 	return r._c = !1, r;
-}, Ki = (e, t, n) => {
+}, qi = (e, t, n) => {
 	let r = e._ctx;
 	for (let n in e) {
-		if (Ui(n)) continue;
+		if (Wi(n)) continue;
 		let i = e[n];
-		if (_(i)) t[n] = Gi(n, i, r);
+		if (_(i)) t[n] = Ki(n, i, r);
 		else if (i != null) {
-			let e = Wi(i);
+			let e = Gi(i);
 			t[n] = () => e;
 		}
 	}
-}, qi = (e, t) => {
-	let n = Wi(t);
+}, Ji = (e, t) => {
+	let n = Gi(t);
 	e.slots.default = () => n;
-}, Ji = (e, t, n) => {
-	for (let r in t) (n || !Ui(r)) && (e[r] = t[r]);
 }, Yi = (e, t, n) => {
-	let r = e.slots = Pi();
+	for (let r in t) (n || !Wi(r)) && (e[r] = t[r]);
+}, Xi = (e, t, n) => {
+	let r = e.slots = Fi();
 	if (e.vnode.shapeFlag & 32) {
 		let e = t._;
-		e ? (Ji(r, t, n), n && le(r, "_", e, !0)) : Ki(t, r);
-	} else t && qi(e, t);
-}, Xi = (e, t, n) => {
+		e ? (Yi(r, t, n), n && oe(r, "_", e, !0)) : qi(t, r);
+	} else t && Ji(e, t);
+}, Zi = (e, t, n) => {
 	let { vnode: i, slots: a } = e, o = !0, s = r;
 	if (i.shapeFlag & 32) {
 		let e = t._;
-		e ? n && e === 1 ? o = !1 : Ji(a, t, n) : (o = !t.$stable, Ki(t, a)), s = t;
-	} else t && (qi(e, t), s = { default: 1 });
-	if (o) for (let e in a) !Ui(e) && s[e] == null && delete a[e];
-}, Zi = la;
-function Qi(e) {
-	return $i(e);
+		e ? n && e === 1 ? o = !1 : Yi(a, t, n) : (o = !t.$stable, qi(t, a)), s = t;
+	} else t && (Ji(e, t), s = { default: 1 });
+	if (o) for (let e in a) !Wi(e) && s[e] == null && delete a[e];
+}, Qi = ua;
+function $i(e) {
+	return ea(e);
 }
-function $i(e, t) {
-	let n = pe();
+function ea(e, t) {
+	let n = ue();
 	n.__VUE__ = !0;
 	let { insert: o, remove: s, patchProp: c, createElement: l, createText: u, createComment: d, setText: f, setElementText: p, parentNode: m, nextSibling: h, setScopeId: g = a, insertStaticContent: _ } = e, v = (e, t, n, r = null, i = null, a = null, o = void 0, s = null, c = !!t.dynamicChildren) => {
 		if (e === t) return;
-		e && !ya(e, t) && (r = ye(e), ge(e, i, a, !0), e = null), t.patchFlag === -2 && (c = !1, t.dynamicChildren = null);
+		e && !xa(e, t) && (r = _e(e), pe(e, i, a, !0), e = null), t.patchFlag === -2 && (c = !1, t.dynamicChildren = null);
 		let { type: l, ref: u, shapeFlag: d } = t;
 		switch (l) {
-			case ua:
+			case da:
 				y(e, t, n, r);
 				break;
-			case H:
+			case fa:
 				b(e, t, n, r);
 				break;
-			case da:
+			case pa:
 				e ?? x(t, n, r, o);
 				break;
-			case V:
-				ae(e, t, n, r, i, a, o, s, c);
+			case B:
+				re(e, t, n, r, i, a, o, s, c);
 				break;
-			default: d & 1 ? w(e, t, n, r, i, a, o, s, c) : d & 6 ? oe(e, t, n, r, i, a, o, s, c) : (d & 64 || d & 128) && l.process(e, t, n, r, i, a, o, s, c, Se);
+			default: d & 1 ? w(e, t, n, r, i, a, o, s, c) : d & 6 ? k(e, t, n, r, i, a, o, s, c) : (d & 64 || d & 128) && l.process(e, t, n, r, i, a, o, s, c, be);
 		}
-		u != null && i ? Sr(u, e && e.ref, a, t || e, !t) : u == null && e && e.ref != null && Sr(e.ref, null, a, e, !0);
+		u != null && i ? Cr(u, e && e.ref, a, t || e, !t) : u == null && e && e.ref != null && Cr(e.ref, null, a, e, !0);
 	}, y = (e, t, n, r) => {
 		if (e == null) o(t.el = u(t.children), n, r);
 		else {
@@ -2114,45 +2114,45 @@ function $i(e, t) {
 		for (; e && e !== t;) n = h(e), s(e), e = n;
 		s(t);
 	}, w = (e, t, n, r, i, a, o, s, c) => {
-		if (t.type === "svg" ? o = "svg" : t.type === "math" && (o = "mathml"), e == null) ee(t, n, r, i, a, o, s, c);
+		if (t.type === "svg" ? o = "svg" : t.type === "math" && (o = "mathml"), e == null) T(t, n, r, i, a, o, s, c);
 		else {
 			let n = e.el && e.el._isVueCE ? e.el : null;
 			try {
-				n && n._beginPatch(), re(e, t, i, a, o, s, c);
+				n && n._beginPatch(), te(e, t, i, a, o, s, c);
 			} finally {
 				n && n._endPatch();
 			}
 		}
-	}, ee = (e, t, n, r, i, a, s, u) => {
+	}, T = (e, t, n, r, i, a, s, u) => {
 		let d, f, { props: m, shapeFlag: h, transition: g, dirs: _ } = e;
-		if (d = e.el = l(e.type, a, m && m.is, m), h & 8 ? p(d, e.children) : h & 16 && T(e.children, d, null, r, i, ea(e, a), s, u), _ && Mn(e, null, r, "created"), te(d, e, e.scopeId, s, r), m) {
-			for (let e in m) e !== "value" && !ne(e) && c(d, e, null, m[e], a, r);
-			"value" in m && c(d, "value", null, m.value, a), (f = m.onVnodeBeforeMount) && Aa(f, r, e);
+		if (d = e.el = l(e.type, a, m && m.is, m), h & 8 ? p(d, e.children) : h & 16 && D(e.children, d, null, r, i, ta(e, a), s, u), _ && Nn(e, null, r, "created"), E(d, e, e.scopeId, s, r), m) {
+			for (let e in m) e !== "value" && !ee(e) && c(d, e, null, m[e], a, r);
+			"value" in m && c(d, "value", null, m.value, a), (f = m.onVnodeBeforeMount) && ja(f, r, e);
 		}
-		_ && Mn(e, null, r, "beforeMount");
-		let v = na(i, g);
-		v && g.beforeEnter(d), o(d, t, n), ((f = m && m.onVnodeMounted) || v || _) && Zi(() => {
+		_ && Nn(e, null, r, "beforeMount");
+		let v = ra(i, g);
+		v && g.beforeEnter(d), o(d, t, n), ((f = m && m.onVnodeMounted) || v || _) && Qi(() => {
 			try {
-				f && Aa(f, r, e), v && g.enter(d), _ && Mn(e, null, r, "mounted");
+				f && ja(f, r, e), v && g.enter(d), _ && Nn(e, null, r, "mounted");
 			} finally {}
 		}, i);
-	}, te = (e, t, n, r, i) => {
+	}, E = (e, t, n, r, i) => {
 		if (n && g(e, n), r) for (let t = 0; t < r.length; t++) g(e, r[t]);
 		if (i) {
 			let n = i.subTree;
-			if (t === n || ca(n.type) && (n.ssContent === t || n.ssFallback === t)) {
+			if (t === n || la(n.type) && (n.ssContent === t || n.ssFallback === t)) {
 				let t = i.vnode;
-				te(e, t, t.scopeId, t.slotScopeIds, i.parent);
+				E(e, t, t.scopeId, t.slotScopeIds, i.parent);
 			}
 		}
-	}, T = (e, t, n, r, i, a, o, s, c = 0) => {
-		for (let l = c; l < e.length; l++) v(null, e[l] = s ? Da(e[l]) : Ea(e[l]), t, n, r, i, a, o, s);
-	}, re = (e, t, n, i, a, o, s) => {
+	}, D = (e, t, n, r, i, a, o, s, c = 0) => {
+		for (let l = c; l < e.length; l++) v(null, e[l] = s ? Oa(e[l]) : Da(e[l]), t, n, r, i, a, o, s);
+	}, te = (e, t, n, i, a, o, s) => {
 		let l = t.el = e.el, { patchFlag: u, dynamicChildren: d, dirs: f } = t;
 		u |= e.patchFlag & 16;
 		let m = e.props || r, h = t.props || r, g;
-		if (n && ta(n, !1), (g = h.onVnodeBeforeUpdate) && Aa(g, n, t, e), f && Mn(t, e, n, "beforeUpdate"), n && ta(n, !0), (m.innerHTML && h.innerHTML == null || m.textContent && h.textContent == null) && p(l, ""), d ? E(e.dynamicChildren, d, l, n, i, ea(t, a), o) : s || de(e, t, l, null, n, i, ea(t, a), o, !1), u > 0) {
-			if (u & 16) ie(l, m, h, n, a);
+		if (n && na(n, !1), (g = h.onVnodeBeforeUpdate) && ja(g, n, t, e), f && Nn(t, e, n, "beforeUpdate"), n && na(n, !0), (m.innerHTML && h.innerHTML == null || m.textContent && h.textContent == null) && p(l, ""), d ? O(e.dynamicChildren, d, l, n, i, ta(t, a), o) : s || ce(e, t, l, null, n, i, ta(t, a), o, !1), u > 0) {
+			if (u & 16) ne(l, m, h, n, a);
 			else if (u & 2 && m.class !== h.class && c(l, "class", null, h.class, a), u & 4 && c(l, "style", m.style, h.style, a), u & 8) {
 				let e = t.dynamicProps;
 				for (let t = 0; t < e.length; t++) {
@@ -2161,54 +2161,54 @@ function $i(e, t) {
 				}
 			}
 			u & 1 && e.children !== t.children && p(l, t.children);
-		} else !s && d == null && ie(l, m, h, n, a);
-		((g = h.onVnodeUpdated) || f) && Zi(() => {
-			g && Aa(g, n, t, e), f && Mn(t, e, n, "updated");
+		} else !s && d == null && ne(l, m, h, n, a);
+		((g = h.onVnodeUpdated) || f) && Qi(() => {
+			g && ja(g, n, t, e), f && Nn(t, e, n, "updated");
 		}, i);
-	}, E = (e, t, n, r, i, a, o) => {
+	}, O = (e, t, n, r, i, a, o) => {
 		for (let s = 0; s < t.length; s++) {
 			let c = e[s], l = t[s];
-			v(c, l, c.el && (c.type === V || !ya(c, l) || c.shapeFlag & 198) ? m(c.el) : n, null, r, i, a, o, !0);
+			v(c, l, c.el && (c.type === B || !xa(c, l) || c.shapeFlag & 198) ? m(c.el) : n, null, r, i, a, o, !0);
 		}
-	}, ie = (e, t, n, i, a) => {
+	}, ne = (e, t, n, i, a) => {
 		if (t !== n) {
-			if (t !== r) for (let r in t) !ne(r) && !(r in n) && c(e, r, t[r], null, a, i);
+			if (t !== r) for (let r in t) !ee(r) && !(r in n) && c(e, r, t[r], null, a, i);
 			for (let r in n) {
-				if (ne(r)) continue;
+				if (ee(r)) continue;
 				let o = n[r], s = t[r];
 				o !== s && r !== "value" && c(e, r, s, o, a, i);
 			}
 			"value" in n && c(e, "value", t.value, n.value, a);
 		}
-	}, ae = (e, t, n, r, i, a, s, c, l) => {
+	}, re = (e, t, n, r, i, a, s, c, l) => {
 		let d = t.el = e ? e.el : u(""), f = t.anchor = e ? e.anchor : u(""), { patchFlag: p, dynamicChildren: m, slotScopeIds: h } = t;
-		h && (c = c ? c.concat(h) : h), e == null ? (o(d, n, r), o(f, n, r), T(t.children || [], n, f, i, a, s, c, l)) : p > 0 && p & 64 && m && e.dynamicChildren && e.dynamicChildren.length === m.length ? (E(e.dynamicChildren, m, n, i, a, s, c), (t.key != null || i && t === i.subTree) && ra(e, t, !0)) : de(e, t, n, f, i, a, s, c, l);
-	}, oe = (e, t, n, r, i, a, o, s, c) => {
-		t.slotScopeIds = s, e == null ? t.shapeFlag & 512 ? i.ctx.activate(t, n, r, o, c) : se(t, n, r, i, a, o, c) : D(e, t, c);
-	}, se = (e, t, n, r, i, a, o) => {
-		let s = e.component = Na(e, r, i);
-		if (Tr(e) && (s.ctx.renderer = Se), Ha(s, !1, o), s.asyncDep) {
-			if (i && i.registerDep(s, le, o), !e.el) {
-				let r = s.subTree = q(H);
+		h && (c = c ? c.concat(h) : h), e == null ? (o(d, n, r), o(f, n, r), D(t.children || [], n, f, i, a, s, c, l)) : p > 0 && p & 64 && m && e.dynamicChildren && e.dynamicChildren.length === m.length ? (O(e.dynamicChildren, m, n, i, a, s, c), (t.key != null || i && t === i.subTree) && ia(e, t, !0)) : ce(e, t, n, f, i, a, s, c, l);
+	}, k = (e, t, n, r, i, a, o, s, c) => {
+		t.slotScopeIds = s, e == null ? t.shapeFlag & 512 ? i.ctx.activate(t, n, r, o, c) : ie(t, n, r, i, a, o, c) : A(e, t, c);
+	}, ie = (e, t, n, r, i, a, o) => {
+		let s = e.component = Pa(e, r, i);
+		if (Er(e) && (s.ctx.renderer = be), Ua(s, !1, o), s.asyncDep) {
+			if (i && i.registerDep(s, oe, o), !e.el) {
+				let r = s.subTree = G(fa);
 				b(null, r, t, n), e.placeholder = r.el;
 			}
-		} else le(s, e, t, n, i, a, o);
-	}, D = (e, t, n) => {
+		} else oe(s, e, t, n, i, a, o);
+	}, A = (e, t, n) => {
 		let r = t.component = e.component;
-		if (ki(e, t, n)) if (r.asyncDep && !r.asyncResolved) {
-			ue(r, t, n);
+		if (Ai(e, t, n)) if (r.asyncDep && !r.asyncResolved) {
+			se(r, t, n);
 			return;
 		} else r.next = t, r.update();
 		else t.el = e.el, r.vnode = t;
-	}, le = (e, t, n, r, i, a, o) => {
+	}, oe = (e, t, n, r, i, a, o) => {
 		let s = () => {
 			if (e.isMounted) {
 				let { next: t, bu: n, u: r, parent: s, vnode: c } = e;
 				{
-					let n = aa(e);
+					let n = oa(e);
 					if (n) {
-						t && (t.el = c.el, ue(e, t, o)), n.asyncDep.then(() => {
-							Zi(() => {
+						t && (t.el = c.el, se(e, t, o)), n.asyncDep.then(() => {
+							Qi(() => {
 								e.isUnmounted || l();
 							}, i);
 						});
@@ -2216,81 +2216,81 @@ function $i(e, t) {
 					}
 				}
 				let u = t, d;
-				ta(e, !1), t ? (t.el = c.el, ue(e, t, o)) : t = c, n && ce(n), (d = t.props && t.props.onVnodeBeforeUpdate) && Aa(d, s, t, c), ta(e, !0);
-				let f = Ei(e), p = e.subTree;
-				e.subTree = f, v(p, f, m(p.el), ye(p), e, i, a), t.el = f.el, u === null && Mi(e, f.el), r && Zi(r, i), (d = t.props && t.props.onVnodeUpdated) && Zi(() => Aa(d, s, t, c), i);
+				na(e, !1), t ? (t.el = c.el, se(e, t, o)) : t = c, n && ae(n), (d = t.props && t.props.onVnodeBeforeUpdate) && ja(d, s, t, c), na(e, !0);
+				let f = Di(e), p = e.subTree;
+				e.subTree = f, v(p, f, m(p.el), _e(p), e, i, a), t.el = f.el, u === null && Ni(e, f.el), r && Qi(r, i), (d = t.props && t.props.onVnodeUpdated) && Qi(() => ja(d, s, t, c), i);
 			} else {
-				let o, { el: s, props: c } = t, { bm: l, m: u, parent: d, root: f, type: p } = e, m = wr(t);
-				if (ta(e, !1), l && ce(l), !m && (o = c && c.onVnodeBeforeMount) && Aa(o, d, t), ta(e, !0), s && we) {
+				let o, { el: s, props: c } = t, { bm: l, m: u, parent: d, root: f, type: p } = e, m = Tr(t);
+				if (na(e, !1), l && ae(l), !m && (o = c && c.onVnodeBeforeMount) && ja(o, d, t), na(e, !0), s && Se) {
 					let t = () => {
-						e.subTree = Ei(e), we(s, e.subTree, e, i, null);
+						e.subTree = Di(e), Se(s, e.subTree, e, i, null);
 					};
 					m && p.__asyncHydrate ? p.__asyncHydrate(s, e, t) : t();
 				} else {
 					f.ce && f.ce._hasShadowRoot() && f.ce._injectChildStyle(p, e.parent ? e.parent.type : void 0);
-					let o = e.subTree = Ei(e);
+					let o = e.subTree = Di(e);
 					v(null, o, n, r, e, i, a), t.el = o.el;
 				}
-				if (u && Zi(u, i), !m && (o = c && c.onVnodeMounted)) {
+				if (u && Qi(u, i), !m && (o = c && c.onVnodeMounted)) {
 					let e = t;
-					Zi(() => Aa(o, d, e), i);
+					Qi(() => ja(o, d, e), i);
 				}
-				(t.shapeFlag & 256 || d && wr(d.vnode) && d.vnode.shapeFlag & 256) && e.a && Zi(e.a, i), e.isMounted = !0, t = n = r = null;
+				(t.shapeFlag & 256 || d && Tr(d.vnode) && d.vnode.shapeFlag & 256) && e.a && Qi(e.a, i), e.isMounted = !0, t = n = r = null;
 			}
 		};
 		e.scope.on();
-		let c = e.effect = new Ae(s);
+		let c = e.effect = new ke(s);
 		e.scope.off();
 		let l = e.update = c.run.bind(c), u = e.job = c.runIfDirty.bind(c);
-		u.i = e, u.id = e.uid, c.scheduler = () => Sn(u), ta(e, !0), l();
-	}, ue = (e, t, n) => {
+		u.i = e, u.id = e.uid, c.scheduler = () => Cn(u), na(e, !0), l();
+	}, se = (e, t, n) => {
 		t.component = e;
 		let r = e.vnode.props;
-		e.vnode = t, e.next = null, Li(e, t.props, r, n), Xi(e, t.children, n), Ge(), Tn(e), Ke();
-	}, de = (e, t, n, r, i, a, o, s, c = !1) => {
+		e.vnode = t, e.next = null, Ri(e, t.props, r, n), Zi(e, t.children, n), We(), En(e), Ge();
+	}, ce = (e, t, n, r, i, a, o, s, c = !1) => {
 		let l = e && e.children, u = e ? e.shapeFlag : 0, d = t.children, { patchFlag: f, shapeFlag: m } = t;
 		if (f > 0) {
 			if (f & 128) {
-				me(l, d, n, r, i, a, o, s, c);
+				de(l, d, n, r, i, a, o, s, c);
 				return;
 			} else if (f & 256) {
-				fe(l, d, n, r, i, a, o, s, c);
+				le(l, d, n, r, i, a, o, s, c);
 				return;
 			}
 		}
-		m & 8 ? (u & 16 && k(l, i, a), d !== l && p(n, d)) : u & 16 ? m & 16 ? me(l, d, n, r, i, a, o, s, c) : k(l, i, a, !0) : (u & 8 && p(n, ""), m & 16 && T(d, n, r, i, a, o, s, c));
-	}, fe = (e, t, n, r, a, o, s, c, l) => {
+		m & 8 ? (u & 16 && ge(l, i, a), d !== l && p(n, d)) : u & 16 ? m & 16 ? de(l, d, n, r, i, a, o, s, c) : ge(l, i, a, !0) : (u & 8 && p(n, ""), m & 16 && D(d, n, r, i, a, o, s, c));
+	}, le = (e, t, n, r, a, o, s, c, l) => {
 		e ||= i, t ||= i;
 		let u = e.length, d = t.length, f = Math.min(u, d), p;
 		for (p = 0; p < f; p++) {
-			let r = t[p] = l ? Da(t[p]) : Ea(t[p]);
+			let r = t[p] = l ? Oa(t[p]) : Da(t[p]);
 			v(e[p], r, n, null, a, o, s, c, l);
 		}
-		u > d ? k(e, a, o, !0, !1, f) : T(t, n, r, a, o, s, c, l, f);
-	}, me = (e, t, n, r, a, o, s, c, l) => {
+		u > d ? ge(e, a, o, !0, !1, f) : D(t, n, r, a, o, s, c, l, f);
+	}, de = (e, t, n, r, a, o, s, c, l) => {
 		let u = 0, d = t.length, f = e.length - 1, p = d - 1;
 		for (; u <= f && u <= p;) {
-			let r = e[u], i = t[u] = l ? Da(t[u]) : Ea(t[u]);
-			if (ya(r, i)) v(r, i, n, null, a, o, s, c, l);
+			let r = e[u], i = t[u] = l ? Oa(t[u]) : Da(t[u]);
+			if (xa(r, i)) v(r, i, n, null, a, o, s, c, l);
 			else break;
 			u++;
 		}
 		for (; u <= f && u <= p;) {
-			let r = e[f], i = t[p] = l ? Da(t[p]) : Ea(t[p]);
-			if (ya(r, i)) v(r, i, n, null, a, o, s, c, l);
+			let r = e[f], i = t[p] = l ? Oa(t[p]) : Da(t[p]);
+			if (xa(r, i)) v(r, i, n, null, a, o, s, c, l);
 			else break;
 			f--, p--;
 		}
 		if (u > f) {
 			if (u <= p) {
 				let e = p + 1, i = e < d ? t[e].el : r;
-				for (; u <= p;) v(null, t[u] = l ? Da(t[u]) : Ea(t[u]), n, i, a, o, s, c, l), u++;
+				for (; u <= p;) v(null, t[u] = l ? Oa(t[u]) : Da(t[u]), n, i, a, o, s, c, l), u++;
 			}
-		} else if (u > p) for (; u <= f;) ge(e[u], a, o, !0), u++;
+		} else if (u > p) for (; u <= f;) pe(e[u], a, o, !0), u++;
 		else {
 			let m = u, h = u, g = /* @__PURE__ */ new Map();
 			for (u = h; u <= p; u++) {
-				let e = t[u] = l ? Da(t[u]) : Ea(t[u]);
+				let e = t[u] = l ? Oa(t[u]) : Da(t[u]);
 				e.key != null && g.set(e.key, u);
 			}
 			let _, y = 0, b = p - h + 1, x = !1, S = 0, C = Array(b);
@@ -2298,27 +2298,27 @@ function $i(e, t) {
 			for (u = m; u <= f; u++) {
 				let r = e[u];
 				if (y >= b) {
-					ge(r, a, o, !0);
+					pe(r, a, o, !0);
 					continue;
 				}
 				let i;
 				if (r.key != null) i = g.get(r.key);
-				else for (_ = h; _ <= p; _++) if (C[_ - h] === 0 && ya(r, t[_])) {
+				else for (_ = h; _ <= p; _++) if (C[_ - h] === 0 && xa(r, t[_])) {
 					i = _;
 					break;
 				}
-				i === void 0 ? ge(r, a, o, !0) : (C[i - h] = u + 1, i >= S ? S = i : x = !0, v(r, t[i], n, null, a, o, s, c, l), y++);
+				i === void 0 ? pe(r, a, o, !0) : (C[i - h] = u + 1, i >= S ? S = i : x = !0, v(r, t[i], n, null, a, o, s, c, l), y++);
 			}
-			let w = x ? ia(C) : i;
+			let w = x ? aa(C) : i;
 			for (_ = w.length - 1, u = b - 1; u >= 0; u--) {
-				let e = h + u, i = t[e], f = t[e + 1], p = e + 1 < d ? f.el || sa(f) : r;
-				C[u] === 0 ? v(null, i, n, p, a, o, s, c, l) : x && (_ < 0 || u !== w[_] ? he(i, n, p, 2) : _--);
+				let e = h + u, i = t[e], f = t[e + 1], p = e + 1 < d ? f.el || ca(f) : r;
+				C[u] === 0 ? v(null, i, n, p, a, o, s, c, l) : x && (_ < 0 || u !== w[_] ? fe(i, n, p, 2) : _--);
 			}
 		}
-	}, he = (e, t, n, r, i = null) => {
+	}, fe = (e, t, n, r, i = null) => {
 		let { el: a, type: c, transition: l, children: u, shapeFlag: d } = e;
 		if (d & 6) {
-			he(e.component.subTree, t, n, r);
+			fe(e.component.subTree, t, n, r);
 			return;
 		}
 		if (d & 128) {
@@ -2326,58 +2326,58 @@ function $i(e, t) {
 			return;
 		}
 		if (d & 64) {
-			c.move(e, t, n, Se);
+			c.move(e, t, n, be);
 			return;
 		}
-		if (c === V) {
+		if (c === B) {
 			o(a, t, n);
-			for (let e = 0; e < u.length; e++) he(u[e], t, n, r);
+			for (let e = 0; e < u.length; e++) fe(u[e], t, n, r);
 			o(e.anchor, t, n);
 			return;
 		}
-		if (c === da) {
+		if (c === pa) {
 			S(e, t, n);
 			return;
 		}
-		if (r !== 2 && d & 1 && l) if (r === 0) l.persisted && !a[nr] ? o(a, t, n) : (l.beforeEnter(a), o(a, t, n), Zi(() => l.enter(a), i));
+		if (r !== 2 && d & 1 && l) if (r === 0) l.persisted && !a[rr] ? o(a, t, n) : (l.beforeEnter(a), o(a, t, n), Qi(() => l.enter(a), i));
 		else {
 			let { leave: r, delayLeave: i, afterLeave: c } = l, u = () => {
 				e.ctx.isUnmounted ? s(a) : o(a, t, n);
 			}, d = () => {
-				let e = a._isLeaving || !!a[nr];
-				a._isLeaving && a[nr](!0), l.persisted && !e ? u() : r(a, () => {
+				let e = a._isLeaving || !!a[rr];
+				a._isLeaving && a[rr](!0), l.persisted && !e ? u() : r(a, () => {
 					u(), c && c();
 				});
 			};
 			i ? i(a, u, d) : d();
 		}
 		else o(a, t, n);
-	}, ge = (e, t, n, r = !1, i = !1) => {
+	}, pe = (e, t, n, r = !1, i = !1) => {
 		let { type: a, props: o, ref: s, children: c, dynamicChildren: l, shapeFlag: u, patchFlag: d, dirs: f, cacheIndex: p, memo: m } = e;
-		if (d === -2 && (i = !1), s != null && (Ge(), Sr(s, null, n, e, !0), Ke()), p != null && (t.renderCache[p] = void 0), u & 256) {
+		if (d === -2 && (i = !1), s != null && (We(), Cr(s, null, n, e, !0), Ge()), p != null && (t.renderCache[p] = void 0), u & 256) {
 			t.ctx.deactivate(e);
 			return;
 		}
-		let h = u & 1 && f, g = !wr(e), _;
-		if (g && (_ = o && o.onVnodeBeforeUnmount) && Aa(_, t, e), u & 6) O(e.component, n, r);
+		let h = u & 1 && f, g = !Tr(e), _;
+		if (g && (_ = o && o.onVnodeBeforeUnmount) && ja(_, t, e), u & 6) j(e.component, n, r);
 		else {
 			if (u & 128) {
 				e.suspense.unmount(n, r);
 				return;
 			}
-			h && Mn(e, null, t, "beforeUnmount"), u & 64 ? e.type.remove(e, t, n, Se, r) : l && !l.hasOnce && (a !== V || d > 0 && d & 64) ? k(l, t, n, !1, !0) : (a === V && d & 384 || !i && u & 16) && k(c, t, n), r && _e(e);
+			h && Nn(e, null, t, "beforeUnmount"), u & 64 ? e.type.remove(e, t, n, be, r) : l && !l.hasOnce && (a !== B || d > 0 && d & 64) ? ge(l, t, n, !1, !0) : (a === B && d & 384 || !i && u & 16) && ge(c, t, n), r && me(e);
 		}
 		let v = m != null && p == null;
-		(g && (_ = o && o.onVnodeUnmounted) || h || v) && Zi(() => {
-			_ && Aa(_, t, e), h && Mn(e, null, t, "unmounted"), v && (e.el = null);
+		(g && (_ = o && o.onVnodeUnmounted) || h || v) && Qi(() => {
+			_ && ja(_, t, e), h && Nn(e, null, t, "unmounted"), v && (e.el = null);
 		}, n);
-	}, _e = (e) => {
+	}, me = (e) => {
 		let { type: t, el: n, anchor: r, transition: i } = e;
-		if (t === V) {
-			ve(n, r);
+		if (t === B) {
+			he(n, r);
 			return;
 		}
-		if (t === da) {
+		if (t === pa) {
 			C(e);
 			return;
 		}
@@ -2388,60 +2388,60 @@ function $i(e, t) {
 			let { leave: t, delayLeave: r } = i, o = () => t(n, a);
 			r ? r(e.el, a, o) : o();
 		} else a();
-	}, ve = (e, t) => {
+	}, he = (e, t) => {
 		let n;
 		for (; e !== t;) n = h(e), s(e), e = n;
 		s(t);
-	}, O = (e, t, n) => {
+	}, j = (e, t, n) => {
 		let { bum: r, scope: i, job: a, subTree: o, um: s, m: c, a: l } = e;
-		oa(c), oa(l), r && ce(r), i.stop(), a && (a.flags |= 8, ge(o, e, t, n)), s && Zi(s, t), Zi(() => {
+		sa(c), sa(l), r && ae(r), i.stop(), a && (a.flags |= 8, pe(o, e, t, n)), s && Qi(s, t), Qi(() => {
 			e.isUnmounted = !0;
 		}, t);
-	}, k = (e, t, n, r = !1, i = !1, a = 0) => {
-		for (let o = a; o < e.length; o++) ge(e[o], t, n, r, i);
-	}, ye = (e) => {
-		if (e.shapeFlag & 6) return ye(e.component.subTree);
+	}, ge = (e, t, n, r = !1, i = !1, a = 0) => {
+		for (let o = a; o < e.length; o++) pe(e[o], t, n, r, i);
+	}, _e = (e) => {
+		if (e.shapeFlag & 6) return _e(e.component.subTree);
 		if (e.shapeFlag & 128) return e.suspense.next();
-		let t = h(e.anchor || e.el), n = t && t[Un];
+		let t = h(e.anchor || e.el), n = t && t[Wn];
 		return n ? h(n) : t;
-	}, be = !1, xe = (e, t, n) => {
+	}, ve = !1, ye = (e, t, n) => {
 		let r;
-		e == null ? t._vnode && (ge(t._vnode, null, null, !0), r = t._vnode.component) : v(t._vnode || null, e, t, null, null, null, n), t._vnode = e, be ||= (be = !0, Tn(r), En(), !1);
-	}, Se = {
+		e == null ? t._vnode && (pe(t._vnode, null, null, !0), r = t._vnode.component) : v(t._vnode || null, e, t, null, null, null, n), t._vnode = e, ve ||= (ve = !0, En(r), Dn(), !1);
+	}, be = {
 		p: v,
-		um: ge,
-		m: he,
-		r: _e,
-		mt: se,
-		mc: T,
-		pc: de,
-		pbc: E,
-		n: ye,
+		um: pe,
+		m: fe,
+		r: me,
+		mt: ie,
+		mc: D,
+		pc: ce,
+		pbc: O,
+		n: _e,
 		o: e
-	}, Ce, we;
-	return t && ([Ce, we] = t(Se)), {
-		render: xe,
-		hydrate: Ce,
-		createApp: vi(xe, Ce)
+	}, xe, Se;
+	return t && ([xe, Se] = t(be)), {
+		render: ye,
+		hydrate: xe,
+		createApp: yi(ye, xe)
 	};
 }
-function ea({ type: e, props: t }, n) {
+function ta({ type: e, props: t }, n) {
 	return n === "svg" && e === "foreignObject" || n === "mathml" && e === "annotation-xml" && t && t.encoding && t.encoding.includes("html") ? void 0 : n;
 }
-function ta({ effect: e, job: t }, n) {
+function na({ effect: e, job: t }, n) {
 	n ? (e.flags |= 32, t.flags |= 4) : (e.flags &= -33, t.flags &= -5);
 }
-function na(e, t) {
+function ra(e, t) {
 	return (!e || e && !e.pendingBranch) && t && !t.persisted;
 }
-function ra(e, t, n = !1) {
+function ia(e, t, n = !1) {
 	let r = e.children, i = t.children;
 	if (p(r) && p(i)) for (let e = 0; e < r.length; e++) {
 		let t = r[e], a = i[e];
-		a.shapeFlag & 1 && !a.dynamicChildren && ((a.patchFlag <= 0 || a.patchFlag === 32) && (a = i[e] = Da(i[e]), a.el = t.el), !n && a.patchFlag !== -2 && ra(t, a)), a.type === ua && (a.patchFlag === -1 && (a = i[e] = Da(a)), a.el = t.el), a.type === H && !a.el && (a.el = t.el);
+		a.shapeFlag & 1 && !a.dynamicChildren && ((a.patchFlag <= 0 || a.patchFlag === 32) && (a = i[e] = Oa(i[e]), a.el = t.el), !n && a.patchFlag !== -2 && ia(t, a)), a.type === da && (a.patchFlag === -1 && (a = i[e] = Oa(a)), a.el = t.el), a.type === fa && !a.el && (a.el = t.el);
 	}
 }
-function ia(e) {
+function aa(e) {
 	let t = e.slice(), n = [0], r, i, a, o, s, c = e.length;
 	for (r = 0; r < c; r++) {
 		let c = e[r];
@@ -2457,63 +2457,63 @@ function ia(e) {
 	for (a = n.length, o = n[a - 1]; a-- > 0;) n[a] = o, o = t[o];
 	return n;
 }
-function aa(e) {
-	let t = e.subTree.component;
-	if (t) return t.asyncDep && !t.asyncResolved ? t : aa(t);
-}
 function oa(e) {
-	if (e) for (let t = 0; t < e.length; t++) e[t].flags |= 8;
+	let t = e.subTree.component;
+	if (t) return t.asyncDep && !t.asyncResolved ? t : oa(t);
 }
 function sa(e) {
+	if (e) for (let t = 0; t < e.length; t++) e[t].flags |= 8;
+}
+function ca(e) {
 	if (e.placeholder) return e.placeholder;
 	let t = e.component;
-	return t ? sa(t.subTree) : null;
+	return t ? ca(t.subTree) : null;
 }
-var ca = (e) => e.__isSuspense;
-function la(e, t) {
-	t && t.pendingBranch ? p(e) ? t.effects.push(...e) : t.effects.push(e) : wn(e);
+var la = (e) => e.__isSuspense;
+function ua(e, t) {
+	t && t.pendingBranch ? p(e) ? t.effects.push(...e) : t.effects.push(e) : Tn(e);
 }
-var V = /* @__PURE__ */ Symbol.for("v-fgt"), ua = /* @__PURE__ */ Symbol.for("v-txt"), H = /* @__PURE__ */ Symbol.for("v-cmt"), da = /* @__PURE__ */ Symbol.for("v-stc"), fa = [], pa = null;
-function U(e = !1) {
-	fa.push(pa = e ? null : []);
+var B = /* @__PURE__ */ Symbol.for("v-fgt"), da = /* @__PURE__ */ Symbol.for("v-txt"), fa = /* @__PURE__ */ Symbol.for("v-cmt"), pa = /* @__PURE__ */ Symbol.for("v-stc"), ma = [], ha = null;
+function V(e = !1) {
+	ma.push(ha = e ? null : []);
 }
-function ma() {
-	fa.pop(), pa = fa[fa.length - 1] || null;
+function ga() {
+	ma.pop(), ha = ma[ma.length - 1] || null;
 }
-var ha = 1;
-function ga(e, t = !1) {
-	ha += e, e < 0 && pa && t && (pa.hasOnce = !0);
+var _a = 1;
+function va(e, t = !1) {
+	_a += e, e < 0 && ha && t && (ha.hasOnce = !0);
 }
-function _a(e) {
-	return e.dynamicChildren = ha > 0 ? pa || i : null, ma(), ha > 0 && pa && pa.push(e), e;
+function ya(e) {
+	return e.dynamicChildren = _a > 0 ? ha || i : null, ga(), _a > 0 && ha && ha.push(e), e;
 }
-function W(e, t, n, r, i, a) {
-	return _a(K(e, t, n, r, i, a, !0));
+function H(e, t, n, r, i, a) {
+	return ya(W(e, t, n, r, i, a, !0));
 }
-function G(e, t, n, r, i) {
-	return _a(q(e, t, n, r, i, !0));
+function U(e, t, n, r, i) {
+	return ya(G(e, t, n, r, i, !0));
 }
-function va(e) {
+function ba(e) {
 	return e ? e.__v_isVNode === !0 : !1;
 }
-function ya(e, t) {
+function xa(e, t) {
 	return e.type === t.type && e.key === t.key;
 }
-var ba = ({ key: e }) => e ?? null, xa = ({ ref: e, ref_key: t, ref_for: n }) => (typeof e == "number" && (e = "" + e), e == null ? null : v(e) || /* @__PURE__ */ F(e) || _(e) ? {
-	i: R,
+var Sa = ({ key: e }) => e ?? null, Ca = ({ ref: e, ref_key: t, ref_for: n }) => (typeof e == "number" && (e = "" + e), e == null ? null : v(e) || /* @__PURE__ */ qt(e) || _(e) ? {
+	i: L,
 	r: e,
 	k: t,
 	f: !!n
 } : e);
-function K(e, t = null, n = null, r = 0, i = null, a = e === V ? 0 : 1, o = !1, s = !1) {
+function W(e, t = null, n = null, r = 0, i = null, a = e === B ? 0 : 1, o = !1, s = !1) {
 	let c = {
 		__v_isVNode: !0,
 		__v_skip: !0,
 		type: e,
 		props: t,
-		key: t && ba(t),
-		ref: t && xa(t),
-		scopeId: kn,
+		key: t && Sa(t),
+		ref: t && Ca(t),
+		scopeId: An,
 		slotScopeIds: null,
 		children: n,
 		component: null,
@@ -2533,35 +2533,35 @@ function K(e, t = null, n = null, r = 0, i = null, a = e === V ? 0 : 1, o = !1, 
 		dynamicProps: i,
 		dynamicChildren: null,
 		appContext: null,
-		ctx: R
+		ctx: L
 	};
-	return s ? (Oa(c, n), a & 128 && e.normalize(c)) : n && (c.shapeFlag |= v(n) ? 8 : 16), ha > 0 && !o && pa && (c.patchFlag > 0 || a & 6) && c.patchFlag !== 32 && pa.push(c), c;
+	return s ? (ka(c, n), a & 128 && e.normalize(c)) : n && (c.shapeFlag |= v(n) ? 8 : 16), _a > 0 && !o && ha && (c.patchFlag > 0 || a & 6) && c.patchFlag !== 32 && ha.push(c), c;
 }
-var q = Sa;
-function Sa(e, t = null, n = null, r = 0, i = null, a = !1) {
-	if ((!e || e === Ur) && (e = H), va(e)) {
-		let r = wa(e, t, !0);
-		return n && Oa(r, n), ha > 0 && !a && pa && (r.shapeFlag & 6 ? pa[pa.indexOf(e)] = r : pa.push(r)), r.patchFlag = -2, r;
+var G = wa;
+function wa(e, t = null, n = null, r = 0, i = null, a = !1) {
+	if ((!e || e === Wr) && (e = fa), ba(e)) {
+		let r = Ea(e, t, !0);
+		return n && ka(r, n), _a > 0 && !a && ha && (r.shapeFlag & 6 ? ha[ha.indexOf(e)] = r : ha.push(r)), r.patchFlag = -2, r;
 	}
-	if (Qa(e) && (e = e.__vccOpts), t) {
-		t = Ca(t);
+	if ($a(e) && (e = e.__vccOpts), t) {
+		t = Ta(t);
 		let { class: e, style: n } = t;
-		e && !v(e) && (t.class = O(e)), b(n) && (/* @__PURE__ */ Ut(n) && !p(n) && (n = l({}, n)), t.style = me(n));
+		e && !v(e) && (t.class = j(e)), b(n) && (/* @__PURE__ */ Ut(n) && !p(n) && (n = l({}, n)), t.style = de(n));
 	}
-	let o = v(e) ? 1 : ca(e) ? 128 : Wn(e) ? 64 : b(e) ? 4 : _(e) ? 2 : 0;
-	return K(e, t, n, r, i, o, a, !0);
+	let o = v(e) ? 1 : la(e) ? 128 : Gn(e) ? 64 : b(e) ? 4 : _(e) ? 2 : 0;
+	return W(e, t, n, r, i, o, a, !0);
 }
-function Ca(e) {
-	return e ? /* @__PURE__ */ Ut(e) || Fi(e) ? l({}, e) : e : null;
+function Ta(e) {
+	return e ? /* @__PURE__ */ Ut(e) || Ii(e) ? l({}, e) : e : null;
 }
-function wa(e, t, n = !1, r = !1) {
-	let { props: i, ref: a, patchFlag: o, children: s, transition: c } = e, l = t ? ka(i || {}, t) : i, u = {
+function Ea(e, t, n = !1, r = !1) {
+	let { props: i, ref: a, patchFlag: o, children: s, transition: c } = e, l = t ? Aa(i || {}, t) : i, u = {
 		__v_isVNode: !0,
 		__v_skip: !0,
 		type: e.type,
 		props: l,
-		key: l && ba(l),
-		ref: t && t.ref ? n && a ? p(a) ? a.concat(xa(t)) : [a, xa(t)] : xa(t) : a,
+		key: l && Sa(l),
+		ref: t && t.ref ? n && a ? p(a) ? a.concat(Ca(t)) : [a, Ca(t)] : Ca(t) : a,
 		scopeId: e.scopeId,
 		slotScopeIds: e.slotScopeIds,
 		children: s,
@@ -2570,7 +2570,7 @@ function wa(e, t, n = !1, r = !1) {
 		targetAnchor: e.targetAnchor,
 		staticCount: e.staticCount,
 		shapeFlag: e.shapeFlag,
-		patchFlag: t && e.type !== V ? o === -1 ? 16 : o | 16 : o,
+		patchFlag: t && e.type !== B ? o === -1 ? 16 : o | 16 : o,
 		dynamicProps: e.dynamicProps,
 		dynamicChildren: e.dynamicChildren,
 		appContext: e.appContext,
@@ -2578,57 +2578,53 @@ function wa(e, t, n = !1, r = !1) {
 		transition: c,
 		component: e.component,
 		suspense: e.suspense,
-		ssContent: e.ssContent && wa(e.ssContent),
-		ssFallback: e.ssFallback && wa(e.ssFallback),
+		ssContent: e.ssContent && Ea(e.ssContent),
+		ssFallback: e.ssFallback && Ea(e.ssFallback),
 		placeholder: e.placeholder,
 		el: e.el,
 		anchor: e.anchor,
 		ctx: e.ctx,
 		ce: e.ce
 	};
-	return c && r && hr(u, c.clone(u)), u;
+	return c && r && gr(u, c.clone(u)), u;
 }
-function J(e = " ", t = 0) {
-	return q(ua, null, e, t);
+function K(e = " ", t = 0) {
+	return G(da, null, e, t);
 }
-function Ta(e, t) {
-	let n = q(da, null, e);
-	return n.staticCount = t, n;
-}
-function Y(e = "", t = !1) {
-	return t ? (U(), G(H, null, e)) : q(H, null, e);
-}
-function Ea(e) {
-	return e == null || typeof e == "boolean" ? q(H) : p(e) ? q(V, null, e.slice()) : va(e) ? Da(e) : q(ua, null, String(e));
+function q(e = "", t = !1) {
+	return t ? (V(), U(fa, null, e)) : G(fa, null, e);
 }
 function Da(e) {
-	return e.el === null && e.patchFlag !== -1 || e.memo ? e : wa(e);
+	return e == null || typeof e == "boolean" ? G(fa) : p(e) ? G(B, null, e.slice()) : ba(e) ? Oa(e) : G(da, null, String(e));
 }
-function Oa(e, t) {
+function Oa(e) {
+	return e.el === null && e.patchFlag !== -1 || e.memo ? e : Ea(e);
+}
+function ka(e, t) {
 	let n = 0, { shapeFlag: r } = e;
 	if (t == null) t = null;
 	else if (p(t)) n = 16;
 	else if (typeof t == "object") if (r & 65) {
 		let n = t.default;
-		n && (n._c && (n._d = !1), Oa(e, n()), n._c && (n._d = !0));
+		n && (n._c && (n._d = !1), ka(e, n()), n._c && (n._d = !0));
 		return;
 	} else {
 		n = 32;
 		let r = t._;
-		!r && !Fi(t) ? t._ctx = R : r === 3 && R && (R.slots._ === 1 ? t._ = 1 : (t._ = 2, e.patchFlag |= 1024));
+		!r && !Ii(t) ? t._ctx = L : r === 3 && L && (L.slots._ === 1 ? t._ = 1 : (t._ = 2, e.patchFlag |= 1024));
 	}
 	else _(t) ? (t = {
 		default: t,
-		_ctx: R
-	}, n = 32) : (t = String(t), r & 64 ? (n = 16, t = [J(t)]) : n = 8);
+		_ctx: L
+	}, n = 32) : (t = String(t), r & 64 ? (n = 16, t = [K(t)]) : n = 8);
 	e.children = t, e.shapeFlag |= n;
 }
-function ka(...e) {
+function Aa(...e) {
 	let t = {};
 	for (let n = 0; n < e.length; n++) {
 		let r = e[n];
-		for (let e in r) if (e === "class") t.class !== r.class && (t.class = O([t.class, r.class]));
-		else if (e === "style") t.style = me([t.style, r.style]);
+		for (let e in r) if (e === "class") t.class !== r.class && (t.class = j([t.class, r.class]));
+		else if (e === "style") t.style = de([t.style, r.style]);
 		else if (s(e)) {
 			let n = t[e], i = r[e];
 			i && n !== i && !(p(n) && n.includes(i)) ? t[e] = n ? [].concat(n, i) : i : i == null && n == null && !c(e) && (t[e] = i);
@@ -2636,13 +2632,13 @@ function ka(...e) {
 	}
 	return t;
 }
-function Aa(e, t, n, r = null) {
-	un(e, t, 7, [n, r]);
+function ja(e, t, n, r = null) {
+	dn(e, t, 7, [n, r]);
 }
-var ja = gi(), Ma = 0;
-function Na(e, t, n) {
-	let i = e.type, a = (t ? t.appContext : e.appContext) || ja, o = {
-		uid: Ma++,
+var Ma = _i(), Na = 0;
+function Pa(e, t, n) {
+	let i = e.type, a = (t ? t.appContext : e.appContext) || Ma, o = {
+		uid: Na++,
 		vnode: e,
 		type: i,
 		parent: t,
@@ -2653,7 +2649,7 @@ function Na(e, t, n) {
 		effect: null,
 		update: null,
 		job: null,
-		scope: new De(!0),
+		scope: new Ee(!0),
 		render: null,
 		proxy: null,
 		exposed: null,
@@ -2669,8 +2665,8 @@ function Na(e, t, n) {
 		renderCache: [],
 		components: null,
 		directives: null,
-		propsOptions: Vi(i, a),
-		emitsOptions: wi(i, a),
+		propsOptions: Hi(i, a),
+		emitsOptions: Ti(i, a),
 		emit: null,
 		emitted: null,
 		propsDefaults: r,
@@ -2705,89 +2701,89 @@ function Na(e, t, n) {
 		ec: null,
 		sp: null
 	};
-	return o.ctx = { _: o }, o.root = t ? t.root : o, o.emit = Si.bind(null, o), e.ce && e.ce(o), o;
+	return o.ctx = { _: o }, o.root = t ? t.root : o, o.emit = Ci.bind(null, o), e.ce && e.ce(o), o;
 }
-var Pa = null, Fa = () => Pa || R, Ia, La;
+var Fa = null, Ia = () => Fa || L, La, Ra;
 {
-	let e = pe(), t = (t, n) => {
+	let e = ue(), t = (t, n) => {
 		let r;
 		return (r = e[t]) || (r = e[t] = []), r.push(n), (e) => {
 			r.length > 1 ? r.forEach((t) => t(e)) : r[0](e);
 		};
 	};
-	Ia = t("__VUE_INSTANCE_SETTERS__", (e) => Pa = e), La = t("__VUE_SSR_SETTERS__", (e) => Va = e);
+	La = t("__VUE_INSTANCE_SETTERS__", (e) => Fa = e), Ra = t("__VUE_SSR_SETTERS__", (e) => Ha = e);
 }
-var Ra = (e) => {
-	let t = Pa;
-	return Ia(e), e.scope.on(), () => {
-		e.scope.off(), Ia(t);
+var za = (e) => {
+	let t = Fa;
+	return La(e), e.scope.on(), () => {
+		e.scope.off(), La(t);
 	};
-}, za = () => {
-	Pa && Pa.scope.off(), Ia(null);
+}, Ba = () => {
+	Fa && Fa.scope.off(), La(null);
 };
-function Ba(e) {
+function Va(e) {
 	return e.vnode.shapeFlag & 4;
 }
-var Va = !1;
-function Ha(e, t = !1, n = !1) {
-	t && La(t);
-	let { props: r, children: i } = e.vnode, a = Ba(e);
-	Ii(e, r, a, t), Yi(e, i, n || t);
-	let o = a ? Ua(e, t) : void 0;
-	return t && La(!1), o;
+var Ha = !1;
+function Ua(e, t = !1, n = !1) {
+	t && Ra(t);
+	let { props: r, children: i } = e.vnode, a = Va(e);
+	Li(e, r, a, t), Xi(e, i, n || t);
+	let o = a ? Wa(e, t) : void 0;
+	return t && Ra(!1), o;
 }
-function Ua(e, t) {
+function Wa(e, t) {
 	let n = e.type;
-	e.accessCache = /* @__PURE__ */ Object.create(null), e.proxy = new Proxy(e.ctx, Qr);
+	e.accessCache = /* @__PURE__ */ Object.create(null), e.proxy = new Proxy(e.ctx, $r);
 	let { setup: r } = n;
 	if (r) {
-		Ge();
-		let n = e.setupContext = r.length > 1 ? Ya(e) : null, i = Ra(e), a = ln(r, e, 0, [e.props, n]), o = x(a);
-		if (Ke(), i(), (o || e.sp) && !wr(e) && yr(e), o) {
-			if (a.then(za, za), t) return a.then((n) => {
-				Wa(e, n, t);
+		We();
+		let n = e.setupContext = r.length > 1 ? Xa(e) : null, i = za(e), a = un(r, e, 0, [e.props, n]), o = x(a);
+		if (Ge(), i(), (o || e.sp) && !Tr(e) && br(e), o) {
+			if (a.then(Ba, Ba), t) return a.then((n) => {
+				Ga(e, n, t);
 			}).catch((t) => {
-				dn(t, e, 0);
+				fn(t, e, 0);
 			});
 			e.asyncDep = a;
-		} else Wa(e, a, t);
-	} else qa(e, t);
+		} else Ga(e, a, t);
+	} else Ja(e, t);
 }
-function Wa(e, t, n) {
-	_(t) ? e.type.__ssrInlineRender ? e.ssrRender = t : e.render = t : b(t) && (e.setupState = Zt(t)), qa(e, n);
+function Ga(e, t, n) {
+	_(t) ? e.type.__ssrInlineRender ? e.ssrRender = t : e.render = t : b(t) && (e.setupState = Qt(t)), Ja(e, n);
 }
-var Ga, Ka;
-function qa(e, t, n) {
+var Ka, qa;
+function Ja(e, t, n) {
 	let r = e.type;
 	if (!e.render) {
-		if (!t && Ga && !r.render) {
-			let t = r.template || oi(e).template;
+		if (!t && Ka && !r.render) {
+			let t = r.template || si(e).template;
 			if (t) {
 				let { isCustomElement: n, compilerOptions: i } = e.appContext.config, { delimiters: a, compilerOptions: o } = r;
-				r.render = Ga(t, l(l({
+				r.render = Ka(t, l(l({
 					isCustomElement: n,
 					delimiters: a
 				}, i), o));
 			}
 		}
-		e.render = r.render || a, Ka && Ka(e);
+		e.render = r.render || a, qa && qa(e);
 	}
 	{
-		let t = Ra(e);
-		Ge();
+		let t = za(e);
+		We();
 		try {
-			ni(e);
+			ri(e);
 		} finally {
-			Ke(), t();
+			Ge(), t();
 		}
 	}
 }
-var Ja = { get(e, t) {
-	return N(e, "get", ""), e[t];
+var Ya = { get(e, t) {
+	return tt(e, "get", ""), e[t];
 } };
-function Ya(e) {
+function Xa(e) {
 	return {
-		attrs: new Proxy(e.attrs, Ja),
+		attrs: new Proxy(e.attrs, Ya),
 		slots: e.slots,
 		emit: e.emit,
 		expose: (t) => {
@@ -2795,38 +2791,38 @@ function Ya(e) {
 		}
 	};
 }
-function Xa(e) {
-	return e.exposed ? e.exposeProxy ||= new Proxy(Zt(Wt(e.exposed)), {
+function Za(e) {
+	return e.exposed ? e.exposeProxy ||= new Proxy(Qt(Wt(e.exposed)), {
 		get(t, n) {
 			if (n in t) return t[n];
-			if (n in Xr) return Xr[n](e);
+			if (n in Zr) return Zr[n](e);
 		},
 		has(e, t) {
-			return t in e || t in Xr;
+			return t in e || t in Zr;
 		}
 	}) : e.proxy;
 }
-function Za(e, t = !0) {
+function Qa(e, t = !0) {
 	return _(e) ? e.displayName || e.name : e.name || t && e.__name;
 }
-function Qa(e) {
+function $a(e) {
 	return _(e) && "__vccOpts" in e;
 }
-var X = (e, t) => /* @__PURE__ */ tn(e, t, Va);
-function $a(e, t, n) {
+var J = (e, t) => /* @__PURE__ */ nn(e, t, Ha);
+function eo(e, t, n) {
 	try {
-		ga(-1);
+		va(-1);
 		let r = arguments.length;
-		return r === 2 ? b(t) && !p(t) ? va(t) ? q(e, null, [t]) : q(e, t) : q(e, null, t) : (r > 3 ? n = Array.prototype.slice.call(arguments, 2) : r === 3 && va(n) && (n = [n]), q(e, t, n));
+		return r === 2 ? b(t) && !p(t) ? ba(t) ? G(e, null, [t]) : G(e, t) : G(e, null, t) : (r > 3 ? n = Array.prototype.slice.call(arguments, 2) : r === 3 && ba(n) && (n = [n]), G(e, t, n));
 	} finally {
-		ga(1);
+		va(1);
 	}
 }
-var eo = "3.5.38", to = void 0, no = typeof window < "u" && window.trustedTypes;
-if (no) try {
-	to = /* @__PURE__ */ no.createPolicy("vue", { createHTML: (e) => e });
+var to = "3.5.38", no = void 0, ro = typeof window < "u" && window.trustedTypes;
+if (ro) try {
+	no = /* @__PURE__ */ ro.createPolicy("vue", { createHTML: (e) => e });
 } catch {}
-var ro = to ? (e) => to.createHTML(e) : (e) => e, io = "http://www.w3.org/2000/svg", ao = "http://www.w3.org/1998/Math/MathML", oo = typeof document < "u" ? document : null, so = oo && /* @__PURE__ */ oo.createElement("template"), co = {
+var io = no ? (e) => no.createHTML(e) : (e) => e, ao = "http://www.w3.org/2000/svg", oo = "http://www.w3.org/1998/Math/MathML", so = typeof document < "u" ? document : null, co = so && /* @__PURE__ */ so.createElement("template"), lo = {
 	insert: (e, t, n) => {
 		t.insertBefore(e, n || null);
 	},
@@ -2835,11 +2831,11 @@ var ro = to ? (e) => to.createHTML(e) : (e) => e, io = "http://www.w3.org/2000/s
 		t && t.removeChild(e);
 	},
 	createElement: (e, t, n, r) => {
-		let i = t === "svg" ? oo.createElementNS(io, e) : t === "mathml" ? oo.createElementNS(ao, e) : n ? oo.createElement(e, { is: n }) : oo.createElement(e);
+		let i = t === "svg" ? so.createElementNS(ao, e) : t === "mathml" ? so.createElementNS(oo, e) : n ? so.createElement(e, { is: n }) : so.createElement(e);
 		return e === "select" && r && r.multiple != null && i.setAttribute("multiple", r.multiple), i;
 	},
-	createText: (e) => oo.createTextNode(e),
-	createComment: (e) => oo.createComment(e),
+	createText: (e) => so.createTextNode(e),
+	createComment: (e) => so.createComment(e),
 	setText: (e, t) => {
 		e.nodeValue = t;
 	},
@@ -2848,7 +2844,7 @@ var ro = to ? (e) => to.createHTML(e) : (e) => e, io = "http://www.w3.org/2000/s
 	},
 	parentNode: (e) => e.parentNode,
 	nextSibling: (e) => e.nextSibling,
-	querySelector: (e) => oo.querySelector(e),
+	querySelector: (e) => so.querySelector(e),
 	setScopeId(e, t) {
 		e.setAttribute(t, "");
 	},
@@ -2856,8 +2852,8 @@ var ro = to ? (e) => to.createHTML(e) : (e) => e, io = "http://www.w3.org/2000/s
 		let o = n ? n.previousSibling : t.lastChild;
 		if (i && (i === a || i.nextSibling)) for (; t.insertBefore(i.cloneNode(!0), n), !(i === a || !(i = i.nextSibling)););
 		else {
-			so.innerHTML = ro(r === "svg" ? `<svg>${e}</svg>` : r === "mathml" ? `<math>${e}</math>` : e);
-			let i = so.content;
+			co.innerHTML = io(r === "svg" ? `<svg>${e}</svg>` : r === "mathml" ? `<math>${e}</math>` : e);
+			let i = co.content;
 			if (r === "svg" || r === "mathml") {
 				let e = i.firstChild;
 				for (; e.firstChild;) i.appendChild(e.firstChild);
@@ -2867,7 +2863,7 @@ var ro = to ? (e) => to.createHTML(e) : (e) => e, io = "http://www.w3.org/2000/s
 		}
 		return [o ? o.nextSibling : t.firstChild, n ? n.previousSibling : t.lastChild];
 	}
-}, lo = "transition", uo = "animation", fo = /* @__PURE__ */ Symbol("_vtc"), po = {
+}, uo = "transition", fo = "animation", po = /* @__PURE__ */ Symbol("_vtc"), mo = {
 	name: String,
 	type: String,
 	css: {
@@ -2888,81 +2884,81 @@ var ro = to ? (e) => to.createHTML(e) : (e) => e, io = "http://www.w3.org/2000/s
 	leaveFromClass: String,
 	leaveActiveClass: String,
 	leaveToClass: String
-}, mo = /* @__PURE__ */ l({}, or, po), ho = /* @__PURE__ */ ((e) => (e.displayName = "Transition", e.props = mo, e))((e, { slots: t }) => $a(ur, vo(e), t)), go = (e, t = []) => {
+}, ho = /* @__PURE__ */ l({}, sr, mo), go = /* @__PURE__ */ ((e) => (e.displayName = "Transition", e.props = ho, e))((e, { slots: t }) => eo(dr, yo(e), t)), _o = (e, t = []) => {
 	p(e) ? e.forEach((e) => e(...t)) : e && e(...t);
-}, _o = (e) => e ? p(e) ? e.some((e) => e.length > 1) : e.length > 1 : !1;
-function vo(e) {
+}, vo = (e) => e ? p(e) ? e.some((e) => e.length > 1) : e.length > 1 : !1;
+function yo(e) {
 	let t = {};
-	for (let n in e) n in po || (t[n] = e[n]);
+	for (let n in e) n in mo || (t[n] = e[n]);
 	if (e.css === !1) return t;
-	let { name: n = "v", type: r, duration: i, enterFromClass: a = `${n}-enter-from`, enterActiveClass: o = `${n}-enter-active`, enterToClass: s = `${n}-enter-to`, appearFromClass: c = a, appearActiveClass: u = o, appearToClass: d = s, leaveFromClass: f = `${n}-leave-from`, leaveActiveClass: p = `${n}-leave-active`, leaveToClass: m = `${n}-leave-to` } = e, h = yo(i), g = h && h[0], _ = h && h[1], { onBeforeEnter: v, onEnter: y, onEnterCancelled: b, onLeave: x, onLeaveCancelled: S, onBeforeAppear: C = v, onAppear: w = y, onAppearCancelled: ee = b } = t, te = (e, t, n, r) => {
-		e._enterCancelled = r, So(e, t ? d : s), So(e, t ? u : o), n && n();
-	}, ne = (e, t) => {
-		e._isLeaving = !1, So(e, f), So(e, m), So(e, p), t && t();
-	}, T = (e) => (t, n) => {
-		let i = e ? w : y, o = () => te(t, e, n);
-		go(i, [t, o]), Co(() => {
-			So(t, e ? c : a), xo(t, e ? d : s), _o(i) || To(t, r, g, o);
+	let { name: n = "v", type: r, duration: i, enterFromClass: a = `${n}-enter-from`, enterActiveClass: o = `${n}-enter-active`, enterToClass: s = `${n}-enter-to`, appearFromClass: c = a, appearActiveClass: u = o, appearToClass: d = s, leaveFromClass: f = `${n}-leave-from`, leaveActiveClass: p = `${n}-leave-active`, leaveToClass: m = `${n}-leave-to` } = e, h = bo(i), g = h && h[0], _ = h && h[1], { onBeforeEnter: v, onEnter: y, onEnterCancelled: b, onLeave: x, onLeaveCancelled: S, onBeforeAppear: C = v, onAppear: w = y, onAppearCancelled: T = b } = t, E = (e, t, n, r) => {
+		e._enterCancelled = r, Co(e, t ? d : s), Co(e, t ? u : o), n && n();
+	}, ee = (e, t) => {
+		e._isLeaving = !1, Co(e, f), Co(e, m), Co(e, p), t && t();
+	}, D = (e) => (t, n) => {
+		let i = e ? w : y, o = () => E(t, e, n);
+		_o(i, [t, o]), wo(() => {
+			Co(t, e ? c : a), So(t, e ? d : s), vo(i) || Eo(t, r, g, o);
 		});
 	};
 	return l(t, {
 		onBeforeEnter(e) {
-			go(v, [e]), xo(e, a), xo(e, o);
+			_o(v, [e]), So(e, a), So(e, o);
 		},
 		onBeforeAppear(e) {
-			go(C, [e]), xo(e, c), xo(e, u);
+			_o(C, [e]), So(e, c), So(e, u);
 		},
-		onEnter: T(!1),
-		onAppear: T(!0),
+		onEnter: D(!1),
+		onAppear: D(!0),
 		onLeave(e, t) {
 			e._isLeaving = !0;
-			let n = () => ne(e, t);
-			xo(e, f), e._enterCancelled ? (xo(e, p), ko(e)) : (ko(e), xo(e, p)), Co(() => {
-				e._isLeaving && (So(e, f), xo(e, m), _o(x) || To(e, r, _, n));
-			}), go(x, [e, n]);
+			let n = () => ee(e, t);
+			So(e, f), e._enterCancelled ? (So(e, p), Ao(e)) : (Ao(e), So(e, p)), wo(() => {
+				e._isLeaving && (Co(e, f), So(e, m), vo(x) || Eo(e, r, _, n));
+			}), _o(x, [e, n]);
 		},
 		onEnterCancelled(e) {
-			te(e, !1, void 0, !0), go(b, [e]);
+			E(e, !1, void 0, !0), _o(b, [e]);
 		},
 		onAppearCancelled(e) {
-			te(e, !0, void 0, !0), go(ee, [e]);
+			E(e, !0, void 0, !0), _o(T, [e]);
 		},
 		onLeaveCancelled(e) {
-			ne(e), go(S, [e]);
+			ee(e), _o(S, [e]);
 		}
 	});
 }
-function yo(e) {
+function bo(e) {
 	if (e == null) return null;
-	if (b(e)) return [bo(e.enter), bo(e.leave)];
+	if (b(e)) return [xo(e.enter), xo(e.leave)];
 	{
-		let t = bo(e);
+		let t = xo(e);
 		return [t, t];
 	}
 }
-function bo(e) {
-	return de(e);
-}
-function xo(e, t) {
-	t.split(/\s+/).forEach((t) => t && e.classList.add(t)), (e[fo] || (e[fo] = /* @__PURE__ */ new Set())).add(t);
+function xo(e) {
+	return ce(e);
 }
 function So(e, t) {
-	t.split(/\s+/).forEach((t) => t && e.classList.remove(t));
-	let n = e[fo];
-	n && (n.delete(t), n.size || (e[fo] = void 0));
+	t.split(/\s+/).forEach((t) => t && e.classList.add(t)), (e[po] || (e[po] = /* @__PURE__ */ new Set())).add(t);
 }
-function Co(e) {
+function Co(e, t) {
+	t.split(/\s+/).forEach((t) => t && e.classList.remove(t));
+	let n = e[po];
+	n && (n.delete(t), n.size || (e[po] = void 0));
+}
+function wo(e) {
 	requestAnimationFrame(() => {
 		requestAnimationFrame(e);
 	});
 }
-var wo = 0;
-function To(e, t, n, r) {
-	let i = e._endId = ++wo, a = () => {
+var To = 0;
+function Eo(e, t, n, r) {
+	let i = e._endId = ++To, a = () => {
 		i === e._endId && r();
 	};
 	if (n != null) return setTimeout(a, n);
-	let { type: o, timeout: s, propCount: c } = Eo(e, t);
+	let { type: o, timeout: s, propCount: c } = Do(e, t);
 	if (!o) return r();
 	let l = o + "end", u = 0, d = () => {
 		e.removeEventListener(l, f), a();
@@ -2973,10 +2969,10 @@ function To(e, t, n, r) {
 		u < c && d();
 	}, s + 1), e.addEventListener(l, f);
 }
-function Eo(e, t) {
-	let n = window.getComputedStyle(e), r = (e) => (n[e] || "").split(", "), i = r(`${lo}Delay`), a = r(`${lo}Duration`), o = Do(i, a), s = r(`${uo}Delay`), c = r(`${uo}Duration`), l = Do(s, c), u = null, d = 0, f = 0;
-	t === lo ? o > 0 && (u = lo, d = o, f = a.length) : t === uo ? l > 0 && (u = uo, d = l, f = c.length) : (d = Math.max(o, l), u = d > 0 ? o > l ? lo : uo : null, f = u ? u === lo ? a.length : c.length : 0);
-	let p = u === lo && /\b(?:transform|all)(?:,|$)/.test(r(`${lo}Property`).toString());
+function Do(e, t) {
+	let n = window.getComputedStyle(e), r = (e) => (n[e] || "").split(", "), i = r(`${uo}Delay`), a = r(`${uo}Duration`), o = Oo(i, a), s = r(`${fo}Delay`), c = r(`${fo}Duration`), l = Oo(s, c), u = null, d = 0, f = 0;
+	t === uo ? o > 0 && (u = uo, d = o, f = a.length) : t === fo ? l > 0 && (u = fo, d = l, f = c.length) : (d = Math.max(o, l), u = d > 0 ? o > l ? uo : fo : null, f = u ? u === uo ? a.length : c.length : 0);
+	let p = u === uo && /\b(?:transform|all)(?:,|$)/.test(r(`${uo}Property`).toString());
 	return {
 		type: u,
 		timeout: d,
@@ -2984,78 +2980,98 @@ function Eo(e, t) {
 		hasTransform: p
 	};
 }
-function Do(e, t) {
+function Oo(e, t) {
 	for (; e.length < t.length;) e = e.concat(e);
-	return Math.max(...t.map((t, n) => Oo(t) + Oo(e[n])));
-}
-function Oo(e) {
-	return e === "auto" ? 0 : Number(e.slice(0, -1).replace(",", ".")) * 1e3;
+	return Math.max(...t.map((t, n) => ko(t) + ko(e[n])));
 }
 function ko(e) {
+	return e === "auto" ? 0 : Number(e.slice(0, -1).replace(",", ".")) * 1e3;
+}
+function Ao(e) {
 	return (e ? e.ownerDocument : document).body.offsetHeight;
 }
-function Ao(e, t, n) {
-	let r = e[fo];
+function jo(e, t, n) {
+	let r = e[po];
 	r && (t = (t ? [t, ...r] : [...r]).join(" ")), t == null ? e.removeAttribute("class") : n ? e.setAttribute("class", t) : e.className = t;
 }
-var jo = /* @__PURE__ */ Symbol("_vod"), Mo = /* @__PURE__ */ Symbol("_vsh"), No = /* @__PURE__ */ Symbol(""), Po = /(?:^|;)\s*display\s*:/;
-function Fo(e, t, n) {
+var Mo = /* @__PURE__ */ Symbol("_vod"), No = /* @__PURE__ */ Symbol("_vsh"), Po = {
+	name: "show",
+	beforeMount(e, { value: t }, { transition: n }) {
+		e[Mo] = e.style.display === "none" ? "" : e.style.display, n && t ? n.beforeEnter(e) : Fo(e, t);
+	},
+	mounted(e, { value: t }, { transition: n }) {
+		n && t && n.enter(e);
+	},
+	updated(e, { value: t, oldValue: n }, { transition: r }) {
+		!t != !n && (r ? t ? (r.beforeEnter(e), Fo(e, !0), r.enter(e)) : r.leave(e, () => {
+			Fo(e, !1);
+		}) : Fo(e, t));
+	},
+	beforeUnmount(e, { value: t }) {
+		Fo(e, t);
+	}
+};
+function Fo(e, t) {
+	e.style.display = t ? e[Mo] : "none", e[No] = !t;
+}
+var Io = /* @__PURE__ */ Symbol(""), Lo = /(?:^|;)\s*display\s*:/;
+function Ro(e, t, n) {
 	let r = e.style, i = v(n), a = !1;
 	if (n && !i) {
 		if (t) if (v(t)) for (let e of t.split(";")) {
 			let t = e.slice(0, e.indexOf(":")).trim();
-			n[t] ?? Lo(r, t, "");
+			n[t] ?? Bo(r, t, "");
 		}
-		else for (let e in t) n[e] ?? Lo(r, e, "");
+		else for (let e in t) n[e] ?? Bo(r, e, "");
 		for (let i in n) {
 			i === "display" && (a = !0);
 			let o = n[i];
-			o == null ? Lo(r, i, "") : Vo(e, i, !v(t) && t ? t[i] : void 0, o) || Lo(r, i, o);
+			o == null ? Bo(r, i, "") : Wo(e, i, !v(t) && t ? t[i] : void 0, o) || Bo(r, i, o);
 		}
 	} else if (i) {
 		if (t !== n) {
-			let e = r[No];
-			e && (n += ";" + e), r.cssText = n, a = Po.test(n);
+			let e = r[Io];
+			e && (n += ";" + e), r.cssText = n, a = Lo.test(n);
 		}
 	} else t && e.removeAttribute("style");
-	jo in e && (e[jo] = a ? r.display : "", e[Mo] && (r.display = "none"));
+	Mo in e && (e[Mo] = a ? r.display : "", e[No] && (r.display = "none"));
 }
-var Io = /\s*!important$/;
-function Lo(e, t, n) {
-	if (p(n)) n.forEach((n) => Lo(e, t, n));
+var zo = /\s*!important$/;
+function Bo(e, t, n) {
+	if (p(n)) n.forEach((n) => Bo(e, t, n));
 	else if (n ??= "", t.startsWith("--")) e.setProperty(t, n);
 	else {
-		let r = Bo(e, t);
-		Io.test(n) ? e.setProperty(ae(r), n.replace(Io, ""), "important") : e[r] = n;
+		let r = Uo(e, t);
+		zo.test(n) ? e.setProperty(re(r), n.replace(zo, ""), "important") : e[r] = n;
 	}
 }
-var Ro = [
+var Vo = [
 	"Webkit",
 	"Moz",
 	"ms"
-], zo = {};
-function Bo(e, t) {
-	let n = zo[t];
+], Ho = {};
+function Uo(e, t) {
+	let n = Ho[t];
 	if (n) return n;
-	let r = E(t);
-	if (r !== "filter" && r in e) return zo[t] = r;
-	r = oe(r);
-	for (let n = 0; n < Ro.length; n++) {
-		let i = Ro[n] + r;
-		if (i in e) return zo[t] = i;
+	let r = O(t);
+	if (r !== "filter" && r in e) return Ho[t] = r;
+	r = k(r);
+	for (let n = 0; n < Vo.length; n++) {
+		let i = Vo[n] + r;
+		if (i in e) return Ho[t] = i;
 	}
 	return t;
 }
-function Vo(e, t, n, r) {
+function Wo(e, t, n, r) {
 	return e.tagName === "TEXTAREA" && (t === "width" || t === "height") && v(r) && n === r;
 }
-var Ho = "http://www.w3.org/1999/xlink";
-function Uo(e, t, n, r, i, a = ye(t)) {
-	r && t.startsWith("xlink:") ? n == null ? e.removeAttributeNS(Ho, t.slice(6, t.length)) : e.setAttributeNS(Ho, t, n) : n == null || a && !be(n) ? e.removeAttribute(t) : e.setAttribute(t, a ? "" : y(n) ? String(n) : n);
+var Go = "http://www.w3.org/1999/xlink";
+function Ko(e, t, n, r, i, a = _e(t)) {
+	r && t.startsWith("xlink:") ? n == null ? e.removeAttributeNS(Go, t.slice(6, t.length)) : e.setAttributeNS(Go, t, n) : n == null || a && !ve(n) ? e.removeAttribute(t) : e.setAttribute(t, a ? "" : y(n) ? String(n) : n);
 }
-function Wo(e, t, n, r, i) {
+function qo(e, t, n, r, i) {
 	if (t === "innerHTML" || t === "textContent") {
-		n != null && (e[t] = t === "innerHTML" ? ro(n) : n);
+		n != null && (e[t] = t === "innerHTML" ? io(n) : n);
 		return;
 	}
 	let a = e.tagName;
@@ -3067,40 +3083,40 @@ function Wo(e, t, n, r, i) {
 	let o = !1;
 	if (n === "" || n == null) {
 		let r = typeof e[t];
-		r === "boolean" ? n = be(n) : n == null && r === "string" ? (n = "", o = !0) : r === "number" && (n = 0, o = !0);
+		r === "boolean" ? n = ve(n) : n == null && r === "string" ? (n = "", o = !0) : r === "number" && (n = 0, o = !0);
 	}
 	try {
 		e[t] = n;
 	} catch {}
 	o && e.removeAttribute(i || t);
 }
-function Go(e, t, n, r) {
+function Jo(e, t, n, r) {
 	e.addEventListener(t, n, r);
 }
-function Ko(e, t, n, r) {
+function Yo(e, t, n, r) {
 	e.removeEventListener(t, n, r);
 }
-var qo = /* @__PURE__ */ Symbol("_vei");
-function Jo(e, t, n, r, i = null) {
-	let a = e[qo] || (e[qo] = {}), o = a[t];
+var Xo = /* @__PURE__ */ Symbol("_vei");
+function Zo(e, t, n, r, i = null) {
+	let a = e[Xo] || (e[Xo] = {}), o = a[t];
 	if (r && o) o.value = r;
 	else {
-		let [n, s] = Xo(t);
-		r ? Go(e, n, a[t] = es(r, i), s) : o && (Ko(e, n, o, s), a[t] = void 0);
+		let [n, s] = $o(t);
+		r ? Jo(e, n, a[t] = rs(r, i), s) : o && (Yo(e, n, o, s), a[t] = void 0);
 	}
 }
-var Yo = /(?:Once|Passive|Capture)$/;
-function Xo(e) {
+var Qo = /(?:Once|Passive|Capture)$/;
+function $o(e) {
 	let t;
-	if (Yo.test(e)) {
+	if (Qo.test(e)) {
 		t = {};
 		let n;
-		for (; n = e.match(Yo);) e = e.slice(0, e.length - n[0].length), t[n[0].toLowerCase()] = !0;
+		for (; n = e.match(Qo);) e = e.slice(0, e.length - n[0].length), t[n[0].toLowerCase()] = !0;
 	}
-	return [e[2] === ":" ? e.slice(3) : ae(e.slice(2)), t];
+	return [e[2] === ":" ? e.slice(3) : re(e.slice(2)), t];
 }
-var Zo = 0, Qo = /* @__PURE__ */ Promise.resolve(), $o = () => Zo ||= (Qo.then(() => Zo = 0), Date.now());
-function es(e, t) {
+var es = 0, ts = /* @__PURE__ */ Promise.resolve(), ns = () => es ||= (ts.then(() => es = 0), Date.now());
+function rs(e, t) {
 	let n = (e) => {
 		if (!e._vts) e._vts = Date.now();
 		else if (e._vts <= n.attached) return;
@@ -3113,73 +3129,73 @@ function es(e, t) {
 			let i = r.slice(), a = [e];
 			for (let n = 0; n < i.length && !e._stopped; n++) {
 				let e = i[n];
-				e && un(e, t, 5, a);
+				e && dn(e, t, 5, a);
 			}
-		} else un(r, t, 5, [e]);
+		} else dn(r, t, 5, [e]);
 	};
-	return n.value = e, n.attached = $o(), n;
+	return n.value = e, n.attached = ns(), n;
 }
-var ts = (e) => e.charCodeAt(0) === 111 && e.charCodeAt(1) === 110 && e.charCodeAt(2) > 96 && e.charCodeAt(2) < 123, ns = (e, t, n, r, i, a) => {
+var is = (e) => e.charCodeAt(0) === 111 && e.charCodeAt(1) === 110 && e.charCodeAt(2) > 96 && e.charCodeAt(2) < 123, as = (e, t, n, r, i, a) => {
 	let o = i === "svg";
-	t === "class" ? Ao(e, r, o) : t === "style" ? Fo(e, n, r) : s(t) ? c(t) || Jo(e, t, n, r, a) : (t[0] === "." ? (t = t.slice(1), !0) : t[0] === "^" ? (t = t.slice(1), !1) : rs(e, t, r, o)) ? (Wo(e, t, r), !e.tagName.includes("-") && (t === "value" || t === "checked" || t === "selected") && Uo(e, t, r, o, a, t !== "value")) : e._isVueCE && (is(e, t) || e._def.__asyncLoader && (/[A-Z]/.test(t) || !v(r))) ? Wo(e, E(t), r, a, t) : (t === "true-value" ? e._trueValue = r : t === "false-value" && (e._falseValue = r), Uo(e, t, r, o));
+	t === "class" ? jo(e, r, o) : t === "style" ? Ro(e, n, r) : s(t) ? c(t) || Zo(e, t, n, r, a) : (t[0] === "." ? (t = t.slice(1), !0) : t[0] === "^" ? (t = t.slice(1), !1) : os(e, t, r, o)) ? (qo(e, t, r), !e.tagName.includes("-") && (t === "value" || t === "checked" || t === "selected") && Ko(e, t, r, o, a, t !== "value")) : e._isVueCE && (ss(e, t) || e._def.__asyncLoader && (/[A-Z]/.test(t) || !v(r))) ? qo(e, O(t), r, a, t) : (t === "true-value" ? e._trueValue = r : t === "false-value" && (e._falseValue = r), Ko(e, t, r, o));
 };
-function rs(e, t, n, r) {
-	if (r) return !!(t === "innerHTML" || t === "textContent" || t in e && ts(t) && _(n));
+function os(e, t, n, r) {
+	if (r) return !!(t === "innerHTML" || t === "textContent" || t in e && is(t) && _(n));
 	if (t === "spellcheck" || t === "draggable" || t === "translate" || t === "autocorrect" || t === "sandbox" && e.tagName === "IFRAME" || t === "form" || t === "list" && e.tagName === "INPUT" || t === "type" && e.tagName === "TEXTAREA") return !1;
 	if (t === "width" || t === "height") {
 		let t = e.tagName;
 		if (t === "IMG" || t === "VIDEO" || t === "CANVAS" || t === "SOURCE") return !1;
 	}
-	return ts(t) && v(n) ? !1 : t in e;
+	return is(t) && v(n) ? !1 : t in e;
 }
-function is(e, t) {
+function ss(e, t) {
 	let n = e._def.props;
 	if (!n) return !1;
-	let r = E(t);
-	return Array.isArray(n) ? n.some((e) => E(e) === r) : Object.keys(n).some((e) => E(e) === r);
+	let r = O(t);
+	return Array.isArray(n) ? n.some((e) => O(e) === r) : Object.keys(n).some((e) => O(e) === r);
 }
-var as = (e) => {
+var cs = (e) => {
 	let t = e.props["onUpdate:modelValue"] || !1;
-	return p(t) ? (e) => ce(t, e) : t;
+	return p(t) ? (e) => ae(t, e) : t;
 };
-function os(e) {
+function ls(e) {
 	e.target.composing = !0;
 }
-function ss(e) {
+function us(e) {
 	let t = e.target;
 	t.composing && (t.composing = !1, t.dispatchEvent(new Event("input")));
 }
-var cs = /* @__PURE__ */ Symbol("_assign");
-function ls(e, t, n) {
-	return t && (e = e.trim()), n && (e = ue(e)), e;
+var ds = /* @__PURE__ */ Symbol("_assign");
+function fs(e, t, n) {
+	return t && (e = e.trim()), n && (e = se(e)), e;
 }
-var Z = {
+var Y = {
 	created(e, { modifiers: { lazy: t, trim: n, number: r } }, i) {
-		e[cs] = as(i);
+		e[ds] = cs(i);
 		let a = r || i.props && i.props.type === "number";
-		Go(e, t ? "change" : "input", (t) => {
-			t.target.composing || e[cs](ls(e.value, n, a));
-		}), (n || a) && Go(e, "change", () => {
-			e.value = ls(e.value, n, a);
-		}), t || (Go(e, "compositionstart", os), Go(e, "compositionend", ss), Go(e, "change", ss));
+		Jo(e, t ? "change" : "input", (t) => {
+			t.target.composing || e[ds](fs(e.value, n, a));
+		}), (n || a) && Jo(e, "change", () => {
+			e.value = fs(e.value, n, a);
+		}), t || (Jo(e, "compositionstart", ls), Jo(e, "compositionend", us), Jo(e, "change", us));
 	},
 	mounted(e, { value: t }) {
 		e.value = t ?? "";
 	},
 	beforeUpdate(e, { value: t, oldValue: n, modifiers: { lazy: r, trim: i, number: a } }, o) {
-		if (e[cs] = as(o), e.composing) return;
-		let s = (a || e.type === "number") && !/^0\d/.test(e.value) ? ue(e.value) : e.value, c = t ?? "";
+		if (e[ds] = cs(o), e.composing) return;
+		let s = (a || e.type === "number") && !/^0\d/.test(e.value) ? se(e.value) : e.value, c = t ?? "";
 		if (s === c) return;
 		let l = e.getRootNode();
 		(l instanceof Document || l instanceof ShadowRoot) && l.activeElement === e && e.type !== "range" && (r && t === n || i && e.value.trim() === c) || (e.value = c);
 	}
-}, us = {
+}, ps = {
 	deep: !0,
 	created(e, t, n) {
-		e[cs] = as(n), Go(e, "change", () => {
-			let t = e._modelValue, n = hs(e), r = e.checked, i = e[cs];
+		e[ds] = cs(n), Jo(e, "change", () => {
+			let t = e._modelValue, n = vs(e), r = e.checked, i = e[ds];
 			if (p(t)) {
-				let e = Ce(t, n), a = e !== -1;
+				let e = xe(t, n), a = e !== -1;
 				if (r && !a) i(t.concat(n));
 				else if (!r && a) {
 					let n = [...t];
@@ -3188,65 +3204,65 @@ var Z = {
 			} else if (h(t)) {
 				let e = new Set(t);
 				r ? e.add(n) : e.delete(n), i(e);
-			} else i(gs(e, r));
+			} else i(ys(e, r));
 		});
 	},
-	mounted: ds,
+	mounted: ms,
 	beforeUpdate(e, t, n) {
-		e[cs] = as(n), ds(e, t, n);
+		e[ds] = cs(n), ms(e, t, n);
 	}
 };
-function ds(e, { value: t, oldValue: n }, r) {
+function ms(e, { value: t, oldValue: n }, r) {
 	e._modelValue = t;
 	let i;
-	if (p(t)) i = Ce(t, r.props.value) > -1;
+	if (p(t)) i = xe(t, r.props.value) > -1;
 	else if (h(t)) i = t.has(r.props.value);
 	else {
 		if (t === n) return;
-		i = Se(t, gs(e, !0));
+		i = be(t, ys(e, !0));
 	}
 	e.checked !== i && (e.checked = i);
 }
-var fs = {
+var hs = {
 	created(e, { value: t }, n) {
-		e.checked = Se(t, n.props.value), e[cs] = as(n), Go(e, "change", () => {
-			e[cs](hs(e));
+		e.checked = be(t, n.props.value), e[ds] = cs(n), Jo(e, "change", () => {
+			e[ds](vs(e));
 		});
 	},
 	beforeUpdate(e, { value: t, oldValue: n }, r) {
-		e[cs] = as(r), t !== n && (e.checked = Se(t, r.props.value));
+		e[ds] = cs(r), t !== n && (e.checked = be(t, r.props.value));
 	}
-}, ps = {
+}, gs = {
 	deep: !0,
 	created(e, { value: t, modifiers: { number: n } }, r) {
 		let i = h(t);
-		Go(e, "change", () => {
-			let t = Array.prototype.filter.call(e.options, (e) => e.selected).map((e) => n ? ue(hs(e)) : hs(e));
-			e[cs](e.multiple ? i ? new Set(t) : t : t[0]), e._assigning = !0, bn(() => {
+		Jo(e, "change", () => {
+			let t = Array.prototype.filter.call(e.options, (e) => e.selected).map((e) => n ? se(vs(e)) : vs(e));
+			e[ds](e.multiple ? i ? new Set(t) : t : t[0]), e._assigning = !0, xn(() => {
 				e._assigning = !1;
 			});
-		}), e[cs] = as(r);
+		}), e[ds] = cs(r);
 	},
 	mounted(e, { value: t }) {
-		ms(e, t);
+		_s(e, t);
 	},
 	beforeUpdate(e, t, n) {
-		e[cs] = as(n);
+		e[ds] = cs(n);
 	},
 	updated(e, { value: t }) {
-		e._assigning || ms(e, t);
+		e._assigning || _s(e, t);
 	}
 };
-function ms(e, t) {
+function _s(e, t) {
 	let n = e.multiple, r = p(t);
 	if (!(n && !r && !h(t))) {
 		for (let i = 0, a = e.options.length; i < a; i++) {
-			let a = e.options[i], o = hs(a);
+			let a = e.options[i], o = vs(a);
 			if (n) if (r) {
 				let e = typeof o;
-				e === "string" || e === "number" ? a.selected = t.some((e) => String(e) === String(o)) : a.selected = Ce(t, o) > -1;
+				e === "string" || e === "number" ? a.selected = t.some((e) => String(e) === String(o)) : a.selected = xe(t, o) > -1;
 			} else a.selected = t.has(o);
-			else if (Se(hs(a), t)) {
+			else if (be(vs(a), t)) {
 				e.selectedIndex !== i && (e.selectedIndex = i);
 				return;
 			}
@@ -3254,48 +3270,48 @@ function ms(e, t) {
 		!n && e.selectedIndex !== -1 && (e.selectedIndex = -1);
 	}
 }
-function hs(e) {
+function vs(e) {
 	return "_value" in e ? e._value : e.value;
 }
-function gs(e, t) {
+function ys(e, t) {
 	let n = t ? "_trueValue" : "_falseValue";
 	return n in e ? e[n] : t;
 }
-var _s = {
+var bs = {
 	created(e, t, n) {
-		ys(e, t, n, null, "created");
+		Ss(e, t, n, null, "created");
 	},
 	mounted(e, t, n) {
-		ys(e, t, n, null, "mounted");
+		Ss(e, t, n, null, "mounted");
 	},
 	beforeUpdate(e, t, n, r) {
-		ys(e, t, n, r, "beforeUpdate");
+		Ss(e, t, n, r, "beforeUpdate");
 	},
 	updated(e, t, n, r) {
-		ys(e, t, n, r, "updated");
+		Ss(e, t, n, r, "updated");
 	}
 };
-function vs(e, t) {
+function xs(e, t) {
 	switch (e) {
-		case "SELECT": return ps;
-		case "TEXTAREA": return Z;
+		case "SELECT": return gs;
+		case "TEXTAREA": return Y;
 		default: switch (t) {
-			case "checkbox": return us;
-			case "radio": return fs;
-			default: return Z;
+			case "checkbox": return ps;
+			case "radio": return hs;
+			default: return Y;
 		}
 	}
 }
-function ys(e, t, n, r, i) {
-	let a = vs(e.tagName, n.props && n.props.type)[i];
+function Ss(e, t, n, r, i) {
+	let a = xs(e.tagName, n.props && n.props.type)[i];
 	a && a(e, t, n, r);
 }
-var bs = [
+var Cs = [
 	"ctrl",
 	"shift",
 	"alt",
 	"meta"
-], xs = {
+], ws = {
 	stop: (e) => e.stopPropagation(),
 	prevent: (e) => e.preventDefault(),
 	self: (e) => e.target !== e.currentTarget,
@@ -3306,18 +3322,18 @@ var bs = [
 	left: (e) => "button" in e && e.button !== 0,
 	middle: (e) => "button" in e && e.button !== 1,
 	right: (e) => "button" in e && e.button !== 2,
-	exact: (e, t) => bs.some((n) => e[`${n}Key`] && !t.includes(n))
-}, Ss = (e, t) => {
+	exact: (e, t) => Cs.some((n) => e[`${n}Key`] && !t.includes(n))
+}, X = (e, t) => {
 	if (!e) return e;
 	let n = e._withMods ||= {}, r = t.join(".");
 	return n[r] || (n[r] = ((n, ...r) => {
 		for (let e = 0; e < t.length; e++) {
-			let r = xs[t[e]];
+			let r = ws[t[e]];
 			if (r && r(n, t)) return;
 		}
 		return e(n, ...r);
 	}));
-}, Cs = {
+}, Ts = {
 	esc: "escape",
 	space: " ",
 	up: "arrow-up",
@@ -3325,670 +3341,186 @@ var bs = [
 	right: "arrow-right",
 	down: "arrow-down",
 	delete: "backspace"
-}, ws = (e, t) => {
+}, Es = (e, t) => {
 	let n = e._withKeys ||= {}, r = t.join(".");
 	return n[r] || (n[r] = ((n) => {
 		if (!("key" in n)) return;
-		let r = ae(n.key);
-		if (t.some((e) => e === r || Cs[e] === r)) return e(n);
+		let r = re(n.key);
+		if (t.some((e) => e === r || Ts[e] === r)) return e(n);
 	}));
-}, Ts = /* @__PURE__ */ l({ patchProp: ns }, co), Es;
-function Ds() {
-	return Es ||= Qi(Ts);
+}, Ds = /* @__PURE__ */ l({ patchProp: as }, lo), Os;
+function ks() {
+	return Os ||= $i(Ds);
 }
-var Os = ((...e) => {
-	let t = Ds().createApp(...e), { mount: n } = t;
+var As = ((...e) => {
+	let t = ks().createApp(...e), { mount: n } = t;
 	return t.mount = (e) => {
-		let r = As(e);
+		let r = Ms(e);
 		if (!r) return;
 		let i = t._component;
 		!_(i) && !i.render && !i.template && (i.template = r.innerHTML), r.nodeType === 1 && (r.textContent = "");
-		let a = n(r, !1, ks(r));
+		let a = n(r, !1, js(r));
 		return r instanceof Element && (r.removeAttribute("v-cloak"), r.setAttribute("data-v-app", "")), a;
 	}, t;
 });
-function ks(e) {
+function js(e) {
 	if (e instanceof SVGElement) return "svg";
 	if (typeof MathMLElement == "function" && e instanceof MathMLElement) return "mathml";
 }
-function As(e) {
+function Ms(e) {
 	return v(e) ? document.querySelector(e) : e;
 }
-//#endregion
-//#region node_modules/lucide-vue-next/dist/esm/shared/src/utils/hasA11yProp.js
-var js = (e) => {
-	for (let t in e) if (t.startsWith("aria-") || t === "role" || t === "title") return !0;
-	return !1;
-}, Ms = (e) => e === "", Ns = (...e) => e.filter((e, t, n) => !!e && e.trim() !== "" && n.indexOf(e) === t).join(" ").trim(), Ps = (e) => e.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase(), Fs = (e) => e.replace(/^([A-Z])|[\s-_]+(\w)/g, (e, t, n) => n ? n.toUpperCase() : t.toLowerCase()), Is = (e) => {
-	let t = Fs(e);
-	return t.charAt(0).toUpperCase() + t.slice(1);
-}, Ls = {
-	xmlns: "http://www.w3.org/2000/svg",
-	width: 24,
-	height: 24,
-	viewBox: "0 0 24 24",
-	fill: "none",
-	stroke: "currentColor",
-	"stroke-width": 2,
-	"stroke-linecap": "round",
-	"stroke-linejoin": "round"
-}, Rs = ({ name: e, iconNode: t, absoluteStrokeWidth: n, "absolute-stroke-width": r, strokeWidth: i, "stroke-width": a, size: o = Ls.width, color: s = Ls.stroke, ...c }, { slots: l }) => $a("svg", {
-	...Ls,
-	...c,
-	width: o,
-	height: o,
-	stroke: s,
-	"stroke-width": Ms(n) || Ms(r) || n === !0 || r === !0 ? Number(i || a || Ls["stroke-width"]) * 24 / Number(o) : i || a || Ls["stroke-width"],
-	class: Ns("lucide", c.class, ...e ? [`lucide-${Ps(Is(e))}-icon`, `lucide-${Ps(e)}`] : ["lucide-icon"]),
-	...!l.default && !js(c) && { "aria-hidden": "true" }
-}, [...t.map((e) => $a(...e)), ...l.default ? [l.default()] : []]), Q = (e, t) => (n, { slots: r, attrs: i }) => $a(Rs, {
-	...i,
-	...n,
-	iconNode: t,
-	name: e
-}, r), zs = Q("activity", [["path", {
-	d: "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2",
-	key: "169zse"
-}]]), Bs = Q("arrow-down-to-line", [
-	["path", {
-		d: "M12 17V3",
-		key: "1cwfxf"
-	}],
-	["path", {
-		d: "m6 11 6 6 6-6",
-		key: "12ii2o"
-	}],
-	["path", {
-		d: "M19 21H5",
-		key: "150jfl"
-	}]
-]), Vs = Q("arrow-down", [["path", {
-	d: "M12 5v14",
-	key: "s699le"
-}], ["path", {
-	d: "m19 12-7 7-7-7",
-	key: "1idqje"
-}]]), Hs = Q("arrow-left-right", [
-	["path", {
-		d: "M8 3 4 7l4 4",
-		key: "9rb6wj"
-	}],
-	["path", {
-		d: "M4 7h16",
-		key: "6tx8e3"
-	}],
-	["path", {
-		d: "m16 21 4-4-4-4",
-		key: "siv7j2"
-	}],
-	["path", {
-		d: "M20 17H4",
-		key: "h6l3hr"
-	}]
-]), Us = Q("arrow-up-right", [["path", {
-	d: "M7 7h10v10",
-	key: "1tivn9"
-}], ["path", {
-	d: "M7 17 17 7",
-	key: "1vkiza"
-}]]), Ws = Q("arrow-up", [["path", {
-	d: "m5 12 7-7 7 7",
-	key: "hav0vg"
-}], ["path", {
-	d: "M12 19V5",
-	key: "x0mq9r"
-}]]), Gs = Q("check", [["path", {
-	d: "M20 6 9 17l-5-5",
-	key: "1gmf2c"
-}]]), Ks = Q("chevron-down", [["path", {
-	d: "m6 9 6 6 6-6",
-	key: "qrunsl"
-}]]), qs = Q("chevron-right", [["path", {
-	d: "m9 18 6-6-6-6",
-	key: "mthhwq"
-}]]), Js = Q("chevron-up", [["path", {
-	d: "m18 15-6-6-6 6",
-	key: "153udz"
-}]]), Ys = Q("download", [
-	["path", {
-		d: "M12 15V3",
-		key: "m9g1x1"
-	}],
-	["path", {
-		d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
-		key: "ih7n3h"
-	}],
-	["path", {
-		d: "m7 10 5 5 5-5",
-		key: "brsn70"
-	}]
-]), Xs = Q("eye-off", [
-	["path", {
-		d: "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49",
-		key: "ct8e1f"
-	}],
-	["path", {
-		d: "M14.084 14.158a3 3 0 0 1-4.242-4.242",
-		key: "151rxh"
-	}],
-	["path", {
-		d: "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143",
-		key: "13bj9a"
-	}],
-	["path", {
-		d: "m2 2 20 20",
-		key: "1ooewy"
-	}]
-]), Zs = Q("eye", [["path", {
-	d: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",
-	key: "1nclc0"
-}], ["circle", {
-	cx: "12",
-	cy: "12",
-	r: "3",
-	key: "1v7zrd"
-}]]), Qs = Q("file-down", [
-	["path", {
-		d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
-		key: "1oefj6"
-	}],
-	["path", {
-		d: "M14 2v5a1 1 0 0 0 1 1h5",
-		key: "wfsgrz"
-	}],
-	["path", {
-		d: "M12 18v-6",
-		key: "17g6i2"
-	}],
-	["path", {
-		d: "m9 15 3 3 3-3",
-		key: "1npd3o"
-	}]
-]), $s = Q("file-up", [
-	["path", {
-		d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
-		key: "1oefj6"
-	}],
-	["path", {
-		d: "M14 2v5a1 1 0 0 0 1 1h5",
-		key: "wfsgrz"
-	}],
-	["path", {
-		d: "M12 12v6",
-		key: "3ahymv"
-	}],
-	["path", {
-		d: "m15 15-3-3-3 3",
-		key: "15xj92"
-	}]
-]), ec = Q("folder-open", [["path", {
-	d: "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
-	key: "usdka0"
-}]]), tc = Q("gauge", [["path", {
-	d: "m12 14 4-4",
-	key: "9kzdfg"
-}], ["path", {
-	d: "M3.34 19a10 10 0 1 1 17.32 0",
-	key: "19p75a"
-}]]), nc = Q("globe", [
-	["circle", {
-		cx: "12",
-		cy: "12",
-		r: "10",
-		key: "1mglay"
-	}],
-	["path", {
-		d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20",
-		key: "13o1zl"
-	}],
-	["path", {
-		d: "M2 12h20",
-		key: "9i4pu4"
-	}]
-]), rc = Q("house", [["path", {
-	d: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8",
-	key: "5wwlr5"
-}], ["path", {
-	d: "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
-	key: "r6nss1"
-}]]), ic = Q("link", [["path", {
-	d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71",
-	key: "1cjeqo"
-}], ["path", {
-	d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
-	key: "19qd67"
-}]]), ac = Q("monitor", [
-	["rect", {
-		width: "20",
-		height: "14",
-		x: "2",
-		y: "3",
-		rx: "2",
-		key: "48i651"
-	}],
-	["line", {
-		x1: "8",
-		x2: "16",
-		y1: "21",
-		y2: "21",
-		key: "1svkeh"
-	}],
-	["line", {
-		x1: "12",
-		x2: "12",
-		y1: "17",
-		y2: "21",
-		key: "vw1qmm"
-	}]
-]), oc = Q("network", [
-	["rect", {
-		x: "16",
-		y: "16",
-		width: "6",
-		height: "6",
-		rx: "1",
-		key: "4q2zg0"
-	}],
-	["rect", {
-		x: "2",
-		y: "16",
-		width: "6",
-		height: "6",
-		rx: "1",
-		key: "8cvhb9"
-	}],
-	["rect", {
-		x: "9",
-		y: "2",
-		width: "6",
-		height: "6",
-		rx: "1",
-		key: "1egb70"
-	}],
-	["path", {
-		d: "M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3",
-		key: "1jsf9p"
-	}],
-	["path", {
-		d: "M12 12V8",
-		key: "2874zd"
-	}]
-]), sc = Q("pause", [["rect", {
-	x: "14",
-	y: "3",
-	width: "5",
-	height: "18",
-	rx: "1",
-	key: "kaeet6"
-}], ["rect", {
-	x: "5",
-	y: "3",
-	width: "5",
-	height: "18",
-	rx: "1",
-	key: "1wsw3u"
-}]]), cc = Q("play", [["path", {
-	d: "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z",
-	key: "10ikf1"
-}]]), lc = Q("plus", [["path", {
-	d: "M5 12h14",
-	key: "1ays0h"
-}], ["path", {
-	d: "M12 5v14",
-	key: "s699le"
-}]]), uc = Q("power", [["path", {
-	d: "M12 2v10",
-	key: "mnfbl"
-}], ["path", {
-	d: "M18.4 6.6a9 9 0 1 1-12.77.04",
-	key: "obofu9"
-}]]), dc = Q("refresh-cw", [
-	["path", {
-		d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
-		key: "v9h5vc"
-	}],
-	["path", {
-		d: "M21 3v5h-5",
-		key: "1q7to0"
-	}],
-	["path", {
-		d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
-		key: "3uifl3"
-	}],
-	["path", {
-		d: "M8 16H3v5",
-		key: "1cv678"
-	}]
-]), fc = Q("router", [
-	["rect", {
-		width: "20",
-		height: "8",
-		x: "2",
-		y: "14",
-		rx: "2",
-		key: "w68u3i"
-	}],
-	["path", {
-		d: "M6.01 18H6",
-		key: "19vcac"
-	}],
-	["path", {
-		d: "M10.01 18H10",
-		key: "uamcmx"
-	}],
-	["path", {
-		d: "M15 10v4",
-		key: "qjz1xs"
-	}],
-	["path", {
-		d: "M17.84 7.17a4 4 0 0 0-5.66 0",
-		key: "1rif40"
-	}],
-	["path", {
-		d: "M20.66 4.34a8 8 0 0 0-11.31 0",
-		key: "6a5xfq"
-	}]
-]), pc = Q("search", [["path", {
-	d: "m21 21-4.34-4.34",
-	key: "14j7rj"
-}], ["circle", {
-	cx: "11",
-	cy: "11",
-	r: "8",
-	key: "4ej97u"
-}]]), mc = Q("settings-2", [
-	["path", {
-		d: "M14 17H5",
-		key: "gfn3mx"
-	}],
-	["path", {
-		d: "M19 7h-9",
-		key: "6i9tg"
-	}],
-	["circle", {
-		cx: "17",
-		cy: "17",
-		r: "3",
-		key: "18b49y"
-	}],
-	["circle", {
-		cx: "7",
-		cy: "7",
-		r: "3",
-		key: "dfmy0x"
-	}]
-]), hc = Q("shield-check", [["path", {
-	d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
-	key: "oel41y"
-}], ["path", {
-	d: "m9 12 2 2 4-4",
-	key: "dzmm74"
-}]]), gc = Q("shield-off", [
-	["path", {
-		d: "m2 2 20 20",
-		key: "1ooewy"
-	}],
-	["path", {
-		d: "M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71",
-		key: "1jlk70"
-	}],
-	["path", {
-		d: "M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264",
-		key: "18rp1v"
-	}]
-]), _c = Q("sliders-horizontal", [
-	["path", {
-		d: "M10 5H3",
-		key: "1qgfaw"
-	}],
-	["path", {
-		d: "M12 19H3",
-		key: "yhmn1j"
-	}],
-	["path", {
-		d: "M14 3v4",
-		key: "1sua03"
-	}],
-	["path", {
-		d: "M16 17v4",
-		key: "1q0r14"
-	}],
-	["path", {
-		d: "M21 12h-9",
-		key: "1o4lsq"
-	}],
-	["path", {
-		d: "M21 19h-5",
-		key: "1rlt1p"
-	}],
-	["path", {
-		d: "M21 5h-7",
-		key: "1oszz2"
-	}],
-	["path", {
-		d: "M8 10v4",
-		key: "tgpxqk"
-	}],
-	["path", {
-		d: "M8 12H3",
-		key: "a7s4jb"
-	}]
-]), vc = Q("wifi", [
-	["path", {
-		d: "M12 20h.01",
-		key: "zekei9"
-	}],
-	["path", {
-		d: "M2 8.82a15 15 0 0 1 20 0",
-		key: "dnpr2z"
-	}],
-	["path", {
-		d: "M5 12.859a10 10 0 0 1 14 0",
-		key: "1x1e6c"
-	}],
-	["path", {
-		d: "M8.5 16.429a5 5 0 0 1 7 0",
-		key: "1bycff"
-	}]
-]), yc = Q("x", [["path", {
-	d: "M18 6 6 18",
-	key: "1bl5f8"
-}], ["path", {
-	d: "m6 6 12 12",
-	key: "d8bk6v"
-}]]), bc = Q("zap", [["path", {
-	d: "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z",
-	key: "1xq2db"
-}]]), xc = (t) => t == null ? "—" : `${e(t)}/s`, Sc = (e) => ({
-	active: "下载中",
-	waiting: "等待中",
-	paused: "已暂停",
-	complete: "已完成",
-	removed: "已取消",
-	error: "下载失败",
-	recoverable: "待恢复"
-})[e] || "等待中", Cc = (e) => e ? new Date(e).toLocaleString("zh-CN", {
-	month: "2-digit",
-	day: "2-digit",
-	hour: "2-digit",
-	minute: "2-digit"
-}) : "刚刚", wc = (e) => e === "DIRECT" ? "直接连接" : e === "REJECT" ? "阻止连接" : e || "尚未选择线路";
-function Tc(e) {
-	let n = /* @__PURE__ */ qt(null), r = /* @__PURE__ */ I(null), i = /* @__PURE__ */ I([]), a = X(() => n.value?.downloads || []), o = /* @__PURE__ */ I(null), s = /* @__PURE__ */ I(""), c = /* @__PURE__ */ I(""), l = /* @__PURE__ */ I(""), u = /* @__PURE__ */ I(""), d = /* @__PURE__ */ I(!1), f = !1, p, m = async (t, n = {}) => {
-		if (f || e.signal?.aborted) throw Error("页面已关闭");
-		let r = await e.rpc(`easynet.${t}`, n);
-		if (f || e.signal?.aborted) throw Error("页面已关闭");
-		return r;
-	};
-	async function h(e, t = {}) {
-		try {
-			return await m(e, t);
-		} catch (e) {
-			return f || (c.value = e instanceof Error ? e.message : String(e)), null;
-		}
-	}
-	async function g() {
-		if (!n.value?.proxy?.running) {
-			r.value = null;
-			return;
-		}
-		return p || (p = m("proxy.inspect").then((e) => {
-			r.value = e;
-		}).catch((e) => {
-			f || (c.value = String(e));
-		}).finally(() => {
-			p = void 0;
-		}), p);
-	}
-	async function _() {
-		let e = await h("system.inspect", { kind: "proxy" });
-		e && (o.value = e);
-	}
-	async function v() {
-		await t.refresh();
-	}
-	async function y(e, n = {}, r = "") {
-		if (s.value) return null;
-		s.value = e, c.value = "", l.value = "";
-		try {
-			let i = await m(e, n);
-			if (!i.cancelled && [
-				"system.apply",
-				"system.restore",
-				"accelerator.start",
-				"accelerator.stop",
-				"proxy.start",
-				"proxy.stop"
-			].includes(e)) try {
-				window.dispatchEvent(new CustomEvent("sunday:easynet-network-changed", { detail: { method: e } }));
-			} catch {}
-			return l.value = i.cancelled ? "已取消操作" : r, await t.refresh(), i;
-		} catch (e) {
-			return f || (c.value = e instanceof Error ? e.message : String(e)), null;
-		} finally {
-			f || (s.value = "");
-		}
-	}
-	async function b() {
-		d.value = !1;
-		let e = n.value?.proxy?.running;
-		await y(e ? "proxy.stop" : "proxy.start", {}, e ? "代理已关闭" : "代理已开启") && (await g(), await _());
-	}
-	let x = X(() => (n.value?.transactions || []).find((e) => e.request?.kind === "proxy" && e.status === "applied")), S = X(() => !!(n.value?.accelerator?.running && o.value?.enabled === 1 && o.value?.server === `127.0.0.1:${n.value.accelerator.port}`)), C = X(() => o.value !== null);
-	async function w() {
-		if (!s.value) {
-			if (S.value) {
-				if (!x.value) {
-					c.value = "当前系统代理不是由这里设置的，请在系统设置中关闭";
-					return;
-				}
-				let e = await y("system.restore", { id: x.value.id }, "已恢复原来的系统代理");
-				if (!e || e.cancelled) return;
-				let t = await y("accelerator.stop", {}, "");
-				if (!t || t.cancelled) return;
-				d.value && (d.value = !1, await y("proxy.stop", {}, ""), await g());
-			} else {
-				if (n.value?.proxy?.config_saved && !n.value?.proxy?.running) {
-					let e = await y("proxy.start", {}, "");
-					e && !e.cancelled && (d.value = !0, await g());
-				}
-				let e = await y("accelerator.start", {}, ""), r = Number(e?.port || 0);
-				if (!r) return;
-				let i = !!n.value?.proxy?.running, a = await y("system.apply", {
-					kind: "proxy",
-					server: `127.0.0.1:${r}`
-				}, i ? "本机加速已开启，线路兜底已就绪" : "本机加速已开启");
-				if (!a || a.cancelled) {
-					let e = c.value;
-					await y("accelerator.stop", {}, ""), d.value && (d.value = !1, await y("proxy.stop", {}, ""), await g()), e ? c.value = e : l.value = "已取消操作", await _(), await t.refresh();
-					return;
-				}
-			}
-			await _(), await t.refresh();
-		}
-	}
-	async function ee(e) {
-		n.value?.proxy?.running && await y("proxy.mode", { mode: e }, "连接模式已更新") && await g();
-	}
-	async function te(e, t) {
-		await y("proxy.select", {
-			group: e,
-			name: t
-		}, `已切换到 ${t}`) && await g();
-	}
-	async function ne(e) {
-		let t = await y("proxy.optimize", { group: e });
-		return t ? (t.selected ? (l.value = `已自动选择 ${t.selected}${t.delay ? `（${t.delay} ms）` : ""}`, await g()) : l.value = "没有可用线路，已保留当前选择", t) : null;
-	}
-	async function T(e, t = "basic") {
-		let n = e.trim();
-		try {
-			n.includes("://") && (n = new URL(n).hostname);
-		} catch {
-			return c.value = "请输入正确的网址或域名", null;
-		}
-		return y("diagnose", {
-			target: n,
-			port: 443,
-			kind: t
-		});
-	}
-	let re = t.subscribe({
-		rpc: e.rpc,
-		signal: e.signal,
-		visible: () => e.visible !== !1,
-		update(e, t) {
-			f || (n.value = e, u.value = t || "");
-		}
-	}), E = e.onVisibilityChange?.(() => t.visibilityChanged()) || (() => {});
-	Rn(() => n.value?.proxy?.running, () => {
-		g();
-	}, { immediate: !0 }), Nr(async () => {
-		await Promise.all([_(), e.compact ? Promise.resolve() : h("interfaces").then((e) => {
-			e && (i.value = e.interfaces || []);
-		})]);
-	}), Ir(() => {
-		f = !0, re(), E();
-	});
-	async function ie() {
-		await Promise.all([
-			t.refresh(),
-			_(),
-			g()
-		]);
-	}
-	return /* @__PURE__ */ It({
-		state: n,
-		proxy: r,
-		interfaces: i,
-		tasks: a,
-		systemProxy: o,
-		systemProxyReady: C,
-		accelerated: S,
-		ownedProxy: x,
-		busy: s,
-		error: c,
-		notice: l,
-		connectionError: u,
-		run: y,
-		read: h,
-		openFile: (t) => e.openFile?.(t),
-		pickDirectory: () => e.pickDirectory?.() ?? Promise.resolve(null),
-		refresh: ie,
-		loadProxy: g,
-		loadTasks: v,
-		loadSystemProxy: _,
-		toggleProxy: b,
-		toggleAcceleration: w,
-		setMode: ee,
-		selectNode: te,
-		optimizeNode: ne,
-		diagnose: T
-	});
-}
-var Ec = {
+var Ns = {
+	语音识别模块: "语音识别模块",
+	语音播报模块: "语音播报模块",
+	音色工坊依赖: "音色工坊依赖",
+	"Sunday 更新": "Sunday 更新",
+	"Sunday 下载": "Sunday 下载",
+	正在读取状态: "正在读取状态",
+	待下载: "待下载",
+	正在解包: "正在解包",
+	下载未完成: "下载未完成",
+	工坊正在训练: "工坊正在训练",
+	此设备暂不支持: "此设备暂不支持",
+	未开始: "未开始",
+	正在移交安装: "正在移交安装",
+	"连接暂不可用，正在重新读取": "连接暂不可用，正在重新读取",
+	"已下载并校验，待安装": "已下载并校验，待安装",
+	"已知缺件 {size}，另有组件大小待确认": "已知缺件 {size}，另有组件大小待确认",
+	部分组件大小待确认: "部分组件大小待确认",
+	"还需下载 {size}": "还需下载 {size}",
+	"当前文件 {received} / {total}": "当前文件 {received} / {total}",
+	"已接收 {received}，总量待确认": "已接收 {received}，总量待确认",
+	正在停止: "正在停止",
+	"下载未完成，请重试。": "下载未完成，请重试。",
+	"网络中断，可重试。": "网络中断，可重试。",
+	"无法写入，请检查空间或权限。": "无法写入，请检查空间或权限。",
+	"文件未通过校验，请重试。": "文件未通过校验，请重试。",
+	"已有任务正在进行，请稍后重试。": "已有任务正在进行，请稍后重试。",
+	正在校验安装包: "正在校验安装包",
+	"离开这里，下载也会继续。可在「下载」或语音设置查看进度。": "离开这里，下载也会继续。可在「下载」或语音设置查看进度。",
+	下载阶段未完成: "下载阶段未完成",
+	文件校验未完成: "文件校验未完成",
+	解包未完成: "解包未完成",
+	代理: "代理",
+	加速: "加速",
+	互联: "互联",
+	网络检查: "网络检查",
+	"网络与 DNS": "网络与 DNS",
+	连接: "连接",
+	防护: "防护",
+	高级与记录: "高级与记录",
+	"听得到，也看得到共享画面。": "听得到，也看得到共享画面。",
+	"麦克风就绪，正在等待共享画面。": "麦克风就绪，正在等待共享画面。",
+	"已收到共享画面，正在准备麦克风。": "已收到共享画面，正在准备麦克风。",
+	"正在准备麦克风和共享画面。": "正在准备麦克风和共享画面。",
+	"未收到共享屏幕的第一帧，实时模式已停止。": "未收到共享屏幕的第一帧，实时模式已停止。",
+	实时模式模型: "实时模式模型",
+	"请在更多中选择可用的实时模型。": "请在更多中选择可用的实时模型。",
+	"所选模型下次进入生效。": "所选模型下次进入生效。",
+	"屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。": "屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。",
+	"无法读取实时模式模型。": "无法读取实时模式模型。",
+	"无法保存实时模式模型。": "无法保存实时模式模型。",
+	实时模型选项: "实时模型选项",
+	"使用本地 Tide": "使用本地 Tide",
+	"使用 OpenCode Go 会发送所选共享画面和语音转写；麦克风音频留在本机。": "使用 OpenCode Go 会发送所选共享画面和语音转写；麦克风音频留在本机。",
+	"使用 OpenCode Go": "使用 OpenCode Go",
+	"进入后共享整个屏幕并启用麦克风。使用本地 Tide 时，实时输入输出只在本机处理。": "进入后共享整个屏幕并启用麦克风。使用本地 Tide 时，实时输入输出只在本机处理。",
+	语音: "语音",
+	朗读回复: "朗读回复",
+	"本机合成，正文不上传": "本机合成，正文不上传",
+	下载并朗读: "下载并朗读",
+	正在校验语音包: "正在校验语音包",
+	正在下载语音包: "正在下载语音包",
+	语音包进度: "语音包进度",
+	检查语音包: "检查语音包",
+	上一句: "上一句",
+	下一句: "下一句",
+	朗读音色: "朗读音色",
+	朗读语气: "朗读语气",
+	朗读速度: "朗读速度",
+	等待下一句: "等待下一句",
+	正在合成语音: "正在合成语音",
+	继续朗读: "继续朗读",
+	暂停朗读: "暂停朗读",
+	停止朗读: "停止朗读",
+	此版本暂不支持本机朗读: "此版本暂不支持本机朗读",
+	这条回复没有可朗读的正文: "这条回复没有可朗读的正文",
+	"回复过长，暂时无法朗读": "回复过长，暂时无法朗读",
+	"语音包下载中断，请检查网络": "语音包下载中断，请检查网络",
+	语音包安装空间不足: "语音包安装空间不足",
+	"语音包校验失败，请重新下载": "语音包校验失败，请重新下载",
+	未能安装语音包: "未能安装语音包",
+	"朗读中断，请重试": "朗读中断，请重试",
+	月白: "月白",
+	春禾: "春禾",
+	青屿: "青屿",
+	澄川: "澄川",
+	随文变调: "随文变调",
+	自然: "自然",
+	轻柔: "轻柔",
+	明快: "明快",
+	沉稳: "沉稳",
+	好奇: "好奇",
+	sunday: "sunday",
+	"sunday · 情感合成": "sunday · 情感合成",
+	"轻量合成 · CPU": "轻量合成 · CPU",
+	舒缓: "舒缓",
+	常速: "常速",
+	轻快: "轻快",
+	"显存不足，请释放显存或改用轻量音色": "显存不足，请释放显存或改用轻量音色",
+	后台模型: "后台模型",
+	跟随聊天模型: "跟随聊天模型",
+	"后台模型不可用时，使用当前或最近的聊天模型。": "后台模型不可用时，使用当前或最近的聊天模型。",
+	继续配置: "继续配置",
+	自定义服务: "自定义服务",
+	选择预设: "选择预设",
+	"自动整理记忆，并在会话中使用。": "自动整理记忆，并在会话中使用。",
+	代理偏好: "代理偏好",
+	偏好: "偏好",
+	"这些偏好适用于整个工作台，可随时在设置中调整。": "这些偏好适用于整个工作台，可随时在设置中调整。",
+	默认审批: "默认审批",
+	主动记忆: "主动记忆",
+	"例如：用中文回复，并在修改文件前说明计划。": "例如：用中文回复，并在修改文件前说明计划。",
+	直接开始: "直接开始",
+	"稍后配置，直接开始": "稍后配置，直接开始",
+	配置进度: "配置进度",
+	连接第一个模型: "连接第一个模型",
+	"正在检查并保存…": "正在检查并保存…",
+	验证并继续: "验证并继续",
+	"这里只检查模型列表，不发送聊天请求。服务没有模型列表时，可先保存，实际可用性以聊天为准。": "这里只检查模型列表，不发送聊天请求。服务没有模型列表时，可先保存，实际可用性以聊天为准。",
+	会话模式: "会话模式",
+	轻度: "轻度",
+	中等: "中等",
+	高强度: "高强度",
+	完成配置: "完成配置",
+	"无法打开会话：{0}": "无法打开会话：{0}",
+	新人引导: "新人引导",
+	打开工作目录: "打开工作目录",
+	发送第一条消息: "发送第一条消息",
+	连接聊天模型: "连接聊天模型",
+	选一个工作目录: "选一个工作目录",
+	"选择已有项目打开会话，也可以用其他文件夹新建项目。": "选择已有项目打开会话，也可以用其他文件夹新建项目。",
+	"选一个文件夹作为项目。Sunday 会一起创建并打开第一个会话。": "选一个文件夹作为项目。Sunday 会一起创建并打开第一个会话。",
+	"输入你想做的事，或把下面的示例填入输入框。": "输入你想做的事，或把下面的示例填入输入框。",
+	去输入: "去输入",
+	新人引导已完成: "新人引导已完成",
+	"你可以在当前会话里继续工作。": "你可以在当前会话里继续工作。",
+	请选择模型服务: "请选择模型服务",
+	配置聊天模型: "配置聊天模型",
+	"选择你已有账号的服务，或添加兼容 OpenAI 接口的服务。": "选择你已有账号的服务，或添加兼容 OpenAI 接口的服务。",
+	模型服务: "模型服务",
+	服务名称: "服务名称",
+	"填写服务商提供的模型 ID": "填写服务商提供的模型 ID",
+	"获取 API Key": "获取 API Key",
+	服务文档: "服务文档",
+	稍后配置: "稍后配置",
+	"自定义（兼容 OpenAI）": "自定义（兼容 OpenAI）",
+	"选择模型服务并填写 API Key": "选择模型服务并填写 API Key",
+	"开始使用 Sunday": "开始使用 Sunday",
+	"无法退出 Sunday。请完全退出应用，让安装程序继续。": "无法退出 Sunday。请完全退出应用，让安装程序继续。",
 	交互内容: "交互内容",
-	"关掉卡片不会中断下载，可以继续用 Sunday；点左侧的更新图标回来看进度。": "关掉卡片不会中断下载，可以继续用 Sunday；点左侧的更新图标回来看进度。",
+	"关掉卡片不会中断下载，可以继续用 Sunday；点左上角的更新图标回来看进度。": "关掉卡片不会中断下载，可以继续用 Sunday；点左上角的更新图标回来看进度。",
 	"安装包已下载并校验；点「立即安装」后 Sunday 会退出，装好后自动打开。": "安装包已下载并校验；点「立即安装」后 Sunday 会退出，装好后自动打开。",
 	更新已就绪: "更新已就绪",
 	查看代码: "查看代码",
@@ -4194,6 +3726,8 @@ var Ec = {
 	不可用: "不可用",
 	不归档: "不归档",
 	不迭代: "不迭代",
+	全部星级: "全部星级",
+	按最低星级筛选: "按最低星级筛选",
 	不限: "不限",
 	"与运行时的确认通道已断开，恢复连接后才能提交选择。": "与运行时的确认通道已断开，恢复连接后才能提交选择。",
 	个: "个",
@@ -4711,6 +4245,11 @@ var Ec = {
 	定时任务模板: "定时任务模板",
 	定时切换: "定时切换",
 	实时: "实时",
+	实时模式设置: "实时模式设置",
+	"实时模式下一次模型请求生效，不影响普通聊天。": "实时模式下一次模型请求生效，不影响普通聊天。",
+	留空使用默认行为: "留空使用默认行为",
+	"无法读取实时模式设置。": "无法读取实时模式设置。",
+	"无法保存实时模式设置。": "无法保存实时模式设置。",
 	实时预览: "实时预览",
 	实测: "实测",
 	审批: "审批",
@@ -5016,6 +4555,13 @@ var Ec = {
 	打开工作区: "打开工作区",
 	打开左侧会话栏: "打开左侧会话栏",
 	"打开快捷操作，当前模式 {0}": "打开快捷操作，当前模式 {0}",
+	接收文件夹: "接收文件夹",
+	更改文件夹: "更改文件夹",
+	历史位置: "历史位置",
+	"接收文件夹不可用，请连接磁盘或更改位置。": "接收文件夹不可用，请连接磁盘或更改位置。",
+	"新文件直接存到这里，旧文件不会移动。": "新文件直接存到这里，旧文件不会移动。",
+	"默认按日期分文件夹保存。": "默认按日期分文件夹保存。",
+	无法读取接收文件夹: "无法读取接收文件夹",
 	打开文件夹: "打开文件夹",
 	"打开文件夹 {0}": "打开文件夹 {0}",
 	打开的工作流: "打开的工作流",
@@ -5087,6 +4633,12 @@ var Ec = {
 	"排队失败：{0}": "排队失败：{0}",
 	"排除的默认上下文文件（except）": "排除的默认上下文文件（except）",
 	接口类型: "接口类型",
+	无匹配结果: "无匹配结果",
+	部署名称: "部署名称",
+	填写服务商控制台中的部署名称: "填写服务商控制台中的部署名称",
+	需填写接口地址: "需填写接口地址",
+	请将接口地址中的占位符替换为实际值: "请将接口地址中的占位符替换为实际值",
+	请填写部署名称: "请填写部署名称",
 	接口类型与适配参数: "接口类型与适配参数",
 	"接收 {0} 消息失败": "接收 {0} 消息失败",
 	"接收工作流输入。": "接收工作流输入。",
@@ -5181,6 +4733,12 @@ var Ec = {
 	教学配图: "教学配图",
 	数据: "数据",
 	整理: "整理",
+	记忆位置: "记忆位置",
+	按项目浏览方案: "按项目浏览方案",
+	方案操作: "方案操作",
+	资料库分类: "资料库分类",
+	知识: "知识",
+	项目资料: "项目资料",
 	文件: "文件",
 	"文件 {0}": "文件 {0}",
 	"文件 · ": "文件 · ",
@@ -6713,6 +6271,7 @@ var Ec = {
 	拖动调整大小: "拖动调整大小",
 	首页设置: "首页设置",
 	问候语: "问候语",
+	"Browser 应用": "Browser 应用",
 	快捷入口: "快捷入口",
 	隐藏快捷入口: "隐藏快捷入口",
 	后退: "后退",
@@ -6767,6 +6326,7 @@ var Ec = {
 	有设备等待确认配对: "有设备等待确认配对",
 	待确认设备: "待确认设备",
 	"用 Sunday M 扫码后在这台电脑上确认配对。二维码 5 分钟内有效，每张仅供一台设备申请。": "用 Sunday M 扫码后在这台电脑上确认配对。二维码 5 分钟内有效，每张仅供一台设备申请。",
+	"相机对不上焦时，复制配对码发到手机上粘贴也能连。": "相机对不上焦时，复制配对码发到手机上粘贴也能连。",
 	"二维码生成失败。可以重试，或复制配对码。": "二维码生成失败。可以重试，或复制配对码。",
 	"复制失败，请手动选中配对码。": "复制失败，请手动选中配对码。",
 	复制配对码: "复制配对码",
@@ -6779,10 +6339,573 @@ var Ec = {
 	文档列表读取失败: "文档列表读取失败",
 	没有随包文档: "没有随包文档",
 	"这个版本没有随包文档。": "这个版本没有随包文档。",
-	"Wiki 是随安装包分发的只读文档；重装或更新后再看。": "Wiki 是随安装包分发的只读文档；重装或更新后再看。"
-}, Dc = {
+	"Wiki 是随安装包分发的只读文档；重装或更新后再看。": "Wiki 是随安装包分发的只读文档；重装或更新后再看。",
+	进入方案: "进入方案",
+	"所有项目的方案都在这里 — 选一个项目进去看。": "所有项目的方案都在这里 — 选一个项目进去看。",
+	"还没有项目 — 先建一个项目，方案会写进它的「方案」文件夹。": "还没有项目 — 先建一个项目，方案会写进它的「方案」文件夹。",
+	先进入一个项目的方案: "先进入一个项目的方案",
+	搜索位置: "搜索位置",
+	"全局与各项目的记忆都在这里 — 选一个位置进去看。": "全局与各项目的记忆都在这里 — 选一个位置进去看。",
+	打开全局记忆: "打开全局记忆",
+	先进入一个位置: "先进入一个位置",
+	"还没有项目 — 先建一个项目，资料库会把文件归到它下面。": "还没有项目 — 先建一个项目，资料库会把文件归到它下面。",
+	"专题 · {0}": "专题 · {0}",
+	未分类: "未分类",
+	设计状态: "设计状态",
+	草案: "草案",
+	生效: "生效",
+	已归档: "已归档",
+	已废弃: "已废弃",
+	实施状态: "实施状态",
+	未实施: "未实施",
+	实施中: "实施中",
+	待验收: "待验收",
+	已验收: "已验收",
+	专题: "专题",
+	保存信息: "保存信息",
+	复制全文: "复制全文",
+	全部专题: "全部专题",
+	实施: "实施",
+	排序: "排序",
+	最近修改: "最近修改",
+	"类型（可选）": "类型（可选）",
+	"未分类 — 先写内容，之后再定": "未分类 — 先写内容，之后再定",
+	"PRD · 产品需求文档": "PRD · 产品需求文档",
+	"SPEC · 技术规范": "SPEC · 技术规范",
+	"DESIGN · 设计方案": "DESIGN · 设计方案",
+	"RESEARCH · 调研方案": "RESEARCH · 调研方案",
+	"EXP · 实验方案": "EXP · 实验方案",
+	"PLAN · 实施方案": "PLAN · 实施方案",
+	"AUDIT · 审查方案": "AUDIT · 审查方案",
+	"REPORT · 结果报告": "REPORT · 结果报告",
+	"ARCH · 架构设计": "ARCH · 架构设计",
+	"ADR · 架构决策记录": "ADR · 架构决策记录",
+	"RFC · 提案与讨论": "RFC · 提案与讨论",
+	"POC · 概念验证": "POC · 概念验证",
+	"TEST · 测试方案": "TEST · 测试方案",
+	"MIG · 迁移方案": "MIG · 迁移方案",
+	"SOP · 标准操作流程": "SOP · 标准操作流程",
+	"RCA · 根因分析": "RCA · 根因分析",
+	讨论: "讨论",
+	"和助手讨论这份方案的目标、范围与前提": "和助手讨论这份方案的目标、范围与前提",
+	审查: "审查",
+	请助手审查方案的合理性与可行性: "请助手审查方案的合理性与可行性",
+	修订: "修订",
+	"按新想法修订这份方案，不重复创建": "按新想法修订这份方案，不重复创建",
+	"按这份方案开工，在新会话里推进": "按这份方案开工，在新会话里推进",
+	检查落实情况: "检查落实情况",
+	对照方案核对实际做到了哪一步: "对照方案核对实际做到了哪一步",
+	"与 Agent 讨论": "与 Agent 讨论",
+	审查方案: "审查方案",
+	"围绕它的目标、范围、约束与未答问题和我讨论；没定的事先问，不要替我拍板。": "围绕它的目标、范围、约束与未答问题和我讨论；没定的事先问，不要替我拍板。",
+	"审查它的目标、范围、约束与可执行性，指出遗漏、矛盾与过度设计；有问题写回方案或同专题的审查记录，不只给口头评价。": "审查它的目标、范围、约束与可执行性，指出遗漏、矛盾与过度设计；有问题写回方案或同专题的审查记录，不只给口头评价。",
+	"按我这次的要求修订它：只改要求的部分，其余保持原样；有冲突的地方一并修正并告诉我。": "按我这次的要求修订它：只改要求的部分，其余保持原样；有冲突的地方一并修正并告诉我。",
+	"对照它核实实际落实情况：检查文件、测试与运行结果，逐条给出 PASS / PARTIAL / FAIL / UNVERIFIED / BLOCKED 和证据；没有证据的不算完成。": "对照它核实实际落实情况：检查文件、测试与运行结果，逐条给出 PASS / PARTIAL / FAIL / UNVERIFIED / BLOCKED 和证据；没有证据的不算完成。",
+	"先用 read_file 读回这份方案（{0}）。": "先用 read_file 读回这份方案（{0}）。",
+	"先用 read_file 读回这份方案，它属于项目「{0}」，存放在 {1}（当前项目之外，读取需要先申请访问批准）。": "先用 read_file 读回这份方案，它属于项目「{0}」，存放在 {1}（当前项目之外，读取需要先申请访问批准）。",
+	"对照仓库现状核对需求与步骤，有出入的地方先记下结论并更新方案文件；然后按 execute-plan 的流程把目标与步骤装进当前会话的清单，再逐步开工。": "对照仓库现状核对需求与步骤，有出入的地方先记下结论并更新方案文件；然后按 execute-plan 的流程把目标与步骤装进当前会话的清单，再逐步开工。",
+	"处理方案《{0}》。": "处理方案《{0}》。",
+	"方案文件的修改写回它原来的位置，不要另建一份。": "方案文件的修改写回它原来的位置，不要另建一份。",
+	当前环境不支持选择文件: "当前环境不支持选择文件",
+	全局搜索: "全局搜索",
+	返回设置: "返回设置",
+	配对码: "配对码",
+	粘贴长码: "粘贴长码",
+	配对长码: "配对长码",
+	还没有项目: "还没有项目",
+	"项目保存工作目录、会话和运行配置。": "项目保存工作目录、会话和运行配置。",
+	"仅向可信设备出示，配对后此码失效": "仅向可信设备出示，配对后此码失效",
+	出示我的配对码: "出示我的配对码",
+	只与可信设备配对: "只与可信设备配对",
+	"在另一台设备上打开 Sunday，扫码连接这台电脑。": "在另一台设备上打开 Sunday，扫码连接这台电脑。",
+	"在哪里找到配对码？": "在哪里找到配对码？",
+	"在电脑上出示，手机或平板扫码": "在电脑上出示，手机或平板扫码",
+	"在电脑的 Sunday 里打开「我的配对码」": "在电脑的 Sunday 里打开「我的配对码」",
+	"在电脑的「设备连接」里，点本机卡片上的「连接此设备」。": "在电脑的「设备连接」里，点本机卡片上的「连接此设备」。",
+	我的配对码: "我的配对码",
+	或输入对方的配对码: "或输入对方的配对码",
+	扫码配对: "扫码配对",
+	放大二维码: "放大二维码",
+	查看电脑配对码: "查看电脑配对码",
+	"用手机或平板扫码，或复制完整配对码到另一台设备，再在出码电脑上确认。": "用手机或平板扫码，或复制完整配对码到另一台设备，再在出码电脑上确认。",
+	电脑配对码: "电脑配对码",
+	粘贴完整配对码: "粘贴完整配对码",
+	设备配对: "设备配对",
+	"请用另一台设备扫码，或复制下方配对码": "请用另一台设备扫码，或复制下方配对码",
+	"请输入电脑上显示的完整配对码。": "请输入电脑上显示的完整配对码。",
+	这台电脑: "这台电脑",
+	连接其他设备: "连接其他设备",
+	配对: "配对",
+	配对帮助: "配对帮助",
+	"等待确认超时，请重新配对。": "等待确认超时，请重新配对。",
+	"正在打开相机…": "正在打开相机…",
+	用刚才的配对码重试: "用刚才的配对码重试",
+	"二维码生成失败。请重试，或使用配对码。": "二维码生成失败。请重试，或使用配对码。",
+	回到此窗口查看二维码: "回到此窗口查看二维码",
+	"当前版本不能代这台设备取码。请在该设备上打开「设备连接」。": "当前版本不能代这台设备取码。请在该设备上打开「设备连接」。",
+	显示配对码: "显示配对码",
+	"正在准备二维码…": "正在准备二维码…",
+	重置配对码: "重置配对码",
+	连接此设备: "连接此设备",
+	设备连接: "设备连接",
+	重新读取: "重新读取",
+	"配对码已更新，请再点一次复制。": "配对码已更新，请再点一次复制。",
+	"正在读取配对码…": "正在读取配对码…",
+	"复制失败，请手动选择配对码。": "复制失败，请手动选择配对码。",
+	"这台电脑暂无可用配对码，请先处理电脑上的配对申请。": "这台电脑暂无可用配对码，请先处理电脑上的配对申请。",
+	"这台电脑当前未连接，无法读取它的配对码。": "这台电脑当前未连接，无法读取它的配对码。",
+	"无法读取这台电脑的配对码，请确认电脑端支持此功能。": "无法读取这台电脑的配对码，请确认电脑端支持此功能。",
+	"正在使用另一台电脑，请切换后再读取配对码。": "正在使用另一台电脑，请切换后再读取配对码。",
+	其他设备: "其他设备",
+	这台手机: "这台手机",
+	还没有其他已配对设备: "还没有其他已配对设备",
+	"在对方电脑上打开「我的配对码」": "在对方电脑上打开「我的配对码」",
+	"在对方电脑的 Sunday 中，点本机卡片上的「我的配对码」。": "在对方电脑的 Sunday 中，点本机卡片上的「我的配对码」。",
+	本机更多操作: "本机更多操作",
+	添加设备: "添加设备",
+	刷新状态: "刷新状态",
+	修改密码: "修改密码",
+	远程桌面: "远程桌面",
+	文件传输: "文件传输",
+	已配对: "已配对",
+	"已配对 · 远控密码已就绪": "已配对 · 远控密码已就绪",
+	"已配对 · 当前连接": "已配对 · 当前连接",
+	"已配对 · 已连接": "已配对 · 已连接",
+	"已配对 · 当前使用": "已配对 · 当前使用",
+	撤销配对: "撤销配对",
+	本机设备: "本机",
+	当前使用: "当前使用",
+	正在使用其他设备: "正在使用其他设备",
+	切到本机: "切到本机",
+	切换工作设备: "切换工作设备",
+	后台保持连接: "后台保持连接",
+	"开启后会显示一条低优先级通知，减少系统在后台把连接挂起。": "开启后会显示一条低优先级通知，减少系统在后台把连接挂起。",
+	"选择在哪里工作：这台手机，或一台配对过的电脑。": "选择在哪里工作：这台手机，或一台配对过的电脑。",
+	更多操作: "更多操作",
+	断开: "断开",
+	只撤回远控: "只撤回远控",
+	剪贴板: "剪贴板",
+	允许此设备同步剪贴板: "允许此设备同步剪贴板",
+	查看密码: "查看密码",
+	设置密码: "设置密码",
+	等待手机配对: "等待手机配对",
+	等待连接密码就绪: "等待连接密码就绪",
+	允许连接本机: "允许连接本机",
+	本机已停止接受连接: "本机已停止接受连接",
+	允许其他设备连接本机: "允许其他设备连接本机",
+	"启动 Sunday 时自动允许连接本机": "启动 Sunday 时自动允许连接本机",
+	"停止接受连接？已连接本机的设备会断开，正在接收的文件会中断。配对和启动设置不变。": "停止接受连接？已连接本机的设备会断开，正在接收的文件会中断。配对和启动设置不变。",
+	本机配对码: "本机配对码",
+	输入对方配对码: "输入对方配对码",
+	允许连接本机并显示配对码: "允许连接本机并显示配对码",
+	"搜索供应商、网址或模型 ID": "搜索供应商、网址或模型 ID",
+	更多供应商: "更多供应商",
+	常用: "常用",
+	"{0} 个模型": "{0} 个模型",
+	显示更多: "显示更多",
+	"搜索模型 ID": "搜索模型 ID",
+	"以字母或数字开头，可含点、下划线和短横线，最多 128 位": "以字母或数字开头，可含点、下划线和短横线，最多 128 位",
+	已有服务: "已有服务",
+	下载运行组件: "下载运行组件",
+	正在校验并准备组件: "正在校验并准备组件",
+	检查部署方案: "检查部署方案",
+	正在加载模型: "正在加载模型",
+	"Strata 正在下载或加载模型": "Strata 正在下载或加载模型",
+	下载显卡引擎: "下载显卡引擎",
+	准备模型文件: "准备模型文件",
+	正在校验本机模型: "正在校验本机模型",
+	"含约 0.9 GB 的视觉配套文件，本次只启用文本。": "含约 0.9 GB 的视觉配套文件，本次只启用文本。",
+	正在准备: "正在准备",
+	无需下载模型: "无需下载模型",
+	本地服务: "本地服务",
+	本地模型: "本地模型",
+	此设备: "此设备",
+	"仅预览，不会安装或启动模型。": "仅预览，不会安装或启动模型。",
+	"可以先返回，任务会在后台继续。": "可以先返回，任务会在后台继续。",
+	"停止将中断当前生成，保留模型文件和配置。": "停止将中断当前生成，保留模型文件和配置。",
+	已在模型目录中: "已在模型目录中",
+	添加到模型目录: "添加到模型目录",
+	模型来源: "模型来源",
+	预计下载: "预计下载",
+	磁盘可用: "磁盘可用",
+	原文件: "原文件",
+	"另需下载显卡引擎，大小未计入上方估算。": "另需下载显卡引擎，大小未计入上方估算。",
+	运行组件目录: "运行组件目录",
+	模型文件夹: "模型文件夹",
+	重新选择: "重新选择",
+	下载并启动: "下载并启动",
+	启动: "启动",
+	可用空间不足: "可用空间不足",
+	"用显卡和内存协同推理。先看下载量，再决定是否启动。": "用显卡和内存协同推理。先看下载量，再决定是否启动。",
+	模型版本: "模型版本",
+	"检查不下载模型。缺少 Strata 组件时需下载约 64 MB。": "检查不下载模型。缺少 Strata 组件时需下载约 64 MB。",
+	查看部署计划: "查看部署计划",
+	"直接读取本机 GGUF，不复制原文件。请选择可信来源的模型。": "直接读取本机 GGUF，不复制原文件。请选择可信来源的模型。",
+	运行方式: "运行方式",
+	"首次启动需下载运行组件。": "首次启动需下载运行组件。",
+	"选择 GGUF": "选择 GGUF",
+	连接正在运行的服务: "连接正在运行的服务",
+	"仅查询本机的模型列表。请确认服务可信，模型实际在本地运行。": "仅查询本机的模型列表。请确认服务可信，模型实际在本地运行。",
+	检测模型: "检测模型",
+	"仅添加所选型号，不切换当前对话。": "仅添加所选型号，不切换当前对话。",
+	最近运行: "最近运行",
+	准备启动: "准备启动",
+	已添加本地模型: "已添加本地模型",
+	管理本地模型: "管理本地模型",
+	无需填写: "无需填写",
+	保存失败: "保存失败",
+	"选择已有账号的服务，或在这台电脑上运行模型。": "选择已有账号的服务，或在这台电脑上运行模型。",
+	供应商与模型: "供应商与模型",
+	调用台: "调用台",
+	模型与供应商视图: "模型与供应商视图",
+	"服务的模型列表已改变，请重新检测。": "服务的模型列表已改变，请重新检测。",
+	部署千问: "部署千问",
+	"导入 GGUF": "导入 GGUF",
+	连接服务: "连接服务",
+	可用显存: "可用显存",
+	可用内存: "可用内存",
+	工具调用通过: "工具调用通过",
+	正在验证工具调用: "正在验证工具调用",
+	"未通过工具测试，仍可用于对话。": "未通过工具测试，仍可用于对话。",
+	"检测未完成，请稍后重试。": "检测未完成，请稍后重试。",
+	"用于 Agent": "用于 Agent",
+	"添加后，在对话的模型列表中选择它。不会替换当前模型。": "添加后，在对话的模型列表中选择它。不会替换当前模型。",
+	"占用更小，适合先在这台电脑上试用。": "占用更小，适合先在这台电脑上试用。",
+	"使用更高精度的权重，需要更多空间。": "使用更高精度的权重，需要更多空间。",
+	未获取到设备信息: "未获取到设备信息",
+	更改: "更改",
+	"目录不可用，请重新选择。": "目录不可用，请重新选择。",
+	"更改目录不会移动已有模型。": "更改目录不会移动已有模型。",
+	"Agent 工具调用": "Agent 工具调用",
+	"用随机样本验证模型能否调用工具并读回结果，不读取你的文件。": "用随机样本验证模型能否调用工具并读回结果，不读取你的文件。",
+	重新检测: "重新检测",
+	验证工具调用: "验证工具调用",
+	"加入模型目录后即可在 Agent 对话中选择。是否能使用工具取决于模型。": "加入模型目录后即可在 Agent 对话中选择。是否能使用工具取决于模型。",
+	"无法连接 Hugging Face 时，可优先使用 hf-mirror.com 镜像。": "无法连接 Hugging Face 时，可优先使用 hf-mirror.com 镜像。",
+	优先使用镜像: "优先使用镜像",
+	"此模型已停用。请先在模型目录中启用，再到对话里选择。": "此模型已停用。请先在模型目录中启用，再到对话里选择。",
+	"在对话的模型列表中选择此模型即可。": "在对话的模型列表中选择此模型即可。",
+	不使用: "不使用",
+	"仅用 CPU": "仅用 CPU",
+	"估计为 SSD": "估计为 SSD",
+	"使用 hf-mirror.com 镜像": "使用 hf-mirror.com 镜像",
+	"可用内存或系统提交额度不足，请先关闭闲置应用。": "可用内存或系统提交额度不足，请先关闭闲置应用。",
+	含运行组件: "含运行组件",
+	层数: "层数",
+	"已有同名文件或目录异常，请更改文件夹。": "已有同名文件或目录异常，请更改文件夹。",
+	"当前显示本地清单，可切回 Hugging Face 重试。": "当前显示本地清单，可切回 Hugging Face 重试。",
+	"当前显示本地清单，可切换到 hf-mirror.com 重试。": "当前显示本地清单，可切换到 hf-mirror.com 重试。",
+	"按固定版本下载。实际占用与驱动和输入长度有关。": "按固定版本下载。实际占用与驱动和输入长度有关。",
+	无法访问: "无法访问",
+	"无法读取内存余量，请刷新后重新检查。": "无法读取内存余量，请刷新后重新检查。",
+	智能推荐: "智能推荐",
+	暂不适合: "暂不适合",
+	未连接: "未连接",
+	本机已有: "本机已有",
+	"本机已有文件，启动前重新校验。": "本机已有文件，启动前重新校验。",
+	本机推荐: "本机推荐",
+	"机械硬盘可以使用，改用 SSD 可缩短加载时间。": "机械硬盘可以使用，改用 SSD 可缩短加载时间。",
+	查看更多: "查看更多",
+	模型大小: "模型大小",
+	"模型磁盘空间不足，请更改文件夹。": "模型磁盘空间不足，请更改文件夹。",
+	正在下载并校验模型: "正在下载并校验模型",
+	正在连接: "正在连接",
+	版本已核对: "版本已核对",
+	筛选模型: "筛选模型",
+	线程: "线程",
+	编程: "编程",
+	请求受限: "请求受限",
+	轻量: "轻量",
+	"运行组件或临时目录所在磁盘空间不足。": "运行组件或临时目录所在磁盘空间不足。",
+	适合本机: "适合本机",
+	预计内存: "预计内存",
+	预计新增磁盘占用: "预计新增磁盘占用",
+	预计显存: "预计显存",
+	"内存按完整权重留量，另为驱动保留至少 1 GiB 显存。": "内存按完整权重留量，另为驱动保留至少 1 GiB 显存。",
+	"推荐基于当前可用资源。实际兼容性以启动结果为准。": "推荐基于当前可用资源。实际兼容性以启动结果为准。",
+	使用镜像: "使用镜像",
+	完成听写: "完成听写",
+	语音输入: "语音输入",
+	轻量中文: "轻量中文",
+	中英混说: "中英混说",
+	"请允许 Sunday 使用麦克风后重试。": "请允许 Sunday 使用麦克风后重试。",
+	"没有找到麦克风，请连接后重试。": "没有找到麦克风，请连接后重试。",
+	"此版本暂不支持本地听写。": "此版本暂不支持本地听写。",
+	"麦克风不可用，请检查设备后重试。": "麦克风不可用，请检查设备后重试。",
+	"下载中断，请检查网络或 Sunday 代理设置。": "下载中断，请检查网络或 Sunday 代理设置。",
+	"无法保存语音包，请检查磁盘空间和写入权限。": "无法保存语音包，请检查磁盘空间和写入权限。",
+	"语音包校验失败，请重新下载。": "语音包校验失败，请重新下载。",
+	"没有听清，请靠近麦克风再试一次。": "没有听清，请靠近麦克风再试一次。",
+	"本机识别超时，请稍后重试。": "本机识别超时，请稍后重试。",
+	"无法启动本地听写，请重试。": "无法启动本地听写，请重试。",
+	"请帮我整理今天的会议记录。": "请帮我整理今天的会议记录。",
+	"语音输入 · 右键管理语音包": "语音输入 · 右键管理语音包",
+	本地听写: "本地听写",
+	正在连接麦克风: "正在连接麦克风",
+	正在听写: "正在听写",
+	正在整理文字: "正在整理文字",
+	取消听写: "取消听写",
+	"下载后可离线听写。只在本机识别，不保存录音。": "下载后可离线听写。只在本机识别，不保存录音。",
+	"普通话 · 低占用": "普通话 · 低占用",
+	"中文与英文 · 自动标点": "中文与英文 · 自动标点",
+	开始听写: "开始听写",
+	下载进度: "下载进度",
+	关闭面板后可继续下载: "关闭面板后可继续下载",
+	"说完点完成，文字会放进输入框，不会自动发送。": "说完点完成，文字会放进输入框，不会自动发送。",
+	"正在加载语音包，可以直接说话。": "正在加载语音包，可以直接说话。",
+	连续语音: "连续语音",
+	"自动分段，文字保存在本机，不保存录音。": "自动分段，文字保存在本机，不保存录音。",
+	"无法在本机保存语音文字，请检查磁盘空间和写入权限。": "无法在本机保存语音文字，请检查磁盘空间和写入权限。",
+	"每轮自动分段，只留在本地。": "每轮自动分段，只留在本地。",
+	下载连续语音组件: "下载连续语音组件",
+	正在听你说: "正在听你说",
+	"说完停一下，即可开始下一句。点完成会写入草稿。": "说完停一下，即可开始下一句。点完成会写入草稿。",
+	保留已完成的文字: "保留已完成的文字",
+	语音设置: "语音设置",
+	语音识别: "语音识别",
+	语音播报: "语音播报",
+	"下载语音模块，在本机听写和播报。也可以稍后在设置里下载。": "下载语音模块，在本机听写和播报。也可以稍后在设置里下载。",
+	"下一步：语音": "下一步：语音",
+	"把麦克风里的话转成文字。": "把麦克风里的话转成文字。",
+	"用 sunday 的声音读出回复。": "用 sunday 的声音读出回复。",
+	"此设备不支持此语音模块。": "此设备不支持此语音模块。",
+	"正在启动下载…": "正在启动下载…",
+	正在后台准备语音模块: "正在后台准备语音模块",
+	另一项下载正在进行: "另一项下载正在进行",
+	"正在检查下载状态…": "正在检查下载状态…",
+	"暂时无法准备语音模块，请重试。": "暂时无法准备语音模块，请重试。",
+	"下载{module}": "下载{module}",
+	示例语音: "示例语音",
+	"你好，欢迎来到 sunday": "你好，欢迎来到 sunday",
+	"示例语音暂不可用。": "示例语音暂不可用。",
+	"随应用附带，无需下载模型。": "随应用附带，无需下载模型。",
+	"离开这里，下载也会继续。可在设置的语音页面查看进度。": "离开这里，下载也会继续。可在设置的语音页面查看进度。",
+	"下载被拒绝，请检查权限后重试。": "下载被拒绝，请检查权限后重试。",
+	"无法读取语音下载状态，请重试。": "无法读取语音下载状态，请重试。",
+	"约 {size} 下载量": "约 {size} 下载量",
+	下载大小待确认: "下载大小待确认",
+	"已下载 {received} / {total}": "已下载 {received} / {total}",
+	"已缓存，无需下载": "已缓存，无需下载",
+	"安装{module}": "安装{module}",
+	"共享模型 {size}，CUDA 运行组件待定": "共享模型 {size}，CUDA 运行组件待定",
+	应用与组件: "应用与组件",
+	"下载在后台继续，随时回来查看。": "下载在后台继续，随时回来查看。",
+	"{count} 个任务进行中": "{count} 个任务进行中",
+	语音能力与应用更新: "语音能力与应用更新",
+	文件下载: "文件下载",
+	链接与浏览器文件: "链接与浏览器文件",
+	"粘贴下载链接，或拖到这里": "粘贴下载链接，或拖到这里",
+	"进行中 {count}": "进行中 {count}",
+	"已完成 {count}": "已完成 {count}",
+	筛选文件下载: "筛选文件下载",
+	总速度: "总速度",
+	总量待确认: "总量待确认",
+	下载设置: "下载设置",
+	下载详情: "下载详情",
+	同时下载: "同时下载",
+	同时下载数量: "同时下载数量",
+	失败重试: "失败重试",
+	失败重试次数: "失败重试次数",
+	全局限速: "全局限速",
+	全局下载限速: "全局下载限速",
+	保存设置: "保存设置",
+	开始下载: "开始下载",
+	下载链接: "下载链接",
+	更多选项: "更多选项",
+	下载默认保存位置: "下载默认保存位置",
+	自动使用链接中的文件名: "自动使用链接中的文件名",
+	并行数量: "并行数量",
+	本次限速: "本次限速",
+	下载限速: "下载限速",
+	"SHA-256（可选）": "SHA-256（可选）",
+	下载完成后自动校验: "下载完成后自动校验",
+	线路: "线路",
+	下载线路: "下载线路",
+	未命名下载: "未命名下载",
+	双击打开文件: "双击打开文件",
+	暂停下载: "暂停下载",
+	继续下载: "继续下载",
+	展开下载详情: "展开下载详情",
+	收起下载详情: "收起下载详情",
+	单任务限速: "单任务限速",
+	下载速度限制: "下载速度限制",
+	优先下载: "优先下载",
+	校验文件: "校验文件",
+	还没有完成的文件: "还没有完成的文件",
+	还没有下载记录: "还没有下载记录",
+	当前没有进行中的文件: "当前没有进行中的文件",
+	"完成的文件会保留在这里。": "完成的文件会保留在这里。",
+	"粘贴链接，或从浏览器开始下载。": "粘贴链接，或从浏览器开始下载。",
+	"约 {count} 秒": "约 {count} 秒",
+	"约 {count} 分钟": "约 {count} 分钟",
+	等待传输: "等待传输",
+	"下载失败，请检查链接或稍后重试": "下载失败，请检查链接或稍后重试",
+	正在下载: "正在下载",
+	正在校验: "正在校验",
+	已是最新版本: "已是最新版本",
+	安装更新: "安装更新",
+	停止: "停止",
+	准备: "准备",
+	不限速: "不限速",
+	"自动（跟随加速）": "自动（跟随加速）",
+	直接连接: "直接连接",
+	当前代理: "当前代理",
+	"{count} 个": "{count} 个",
+	"{count} 次": "{count} 次",
+	下载失败: "下载失败",
+	待恢复: "待恢复"
+}, Ps = {
+	"更新信息已刷新，请确认后重新下载。": "更新資訊已重新整理，請確認後重新下載。",
+	语音识别模块: "語音辨識模組",
+	语音播报模块: "語音播報模組",
+	音色工坊依赖: "音色工坊相依套件",
+	"Sunday 更新": "Sunday 更新",
+	"Sunday 下载": "Sunday 下載",
+	正在读取状态: "正在讀取狀態",
+	待下载: "待下載",
+	正在解包: "正在解壓縮",
+	下载未完成: "下載未完成",
+	工坊正在训练: "工坊正在訓練",
+	此设备暂不支持: "此裝置暫不支援",
+	未开始: "未開始",
+	正在移交安装: "正在交接安裝",
+	"连接暂不可用，正在重新读取": "連線暫時無法使用，正在重新讀取",
+	"已下载并校验，待安装": "已下載並驗證，待安裝",
+	"已知缺件 {size}，另有组件大小待确认": "已知缺少 {size}，其他元件大小待確認",
+	部分组件大小待确认: "部分元件大小待確認",
+	"还需下载 {size}": "還需下載 {size}",
+	"当前文件 {received} / {total}": "目前檔案 {received} / {total}",
+	"已接收 {received}，总量待确认": "已接收 {received}，總量待確認",
+	正在停止: "正在停止",
+	"下载未完成，请重试。": "下載未完成，請重試。",
+	"网络中断，可重试。": "網路中斷，可重試。",
+	"无法写入，请检查空间或权限。": "無法寫入，請檢查空間或權限。",
+	"文件未通过校验，请重试。": "檔案未通過驗證，請重試。",
+	"已有任务正在进行，请稍后重试。": "已有任務正在進行，請稍後重試。",
+	正在校验安装包: "正在驗證安裝套件",
+	"离开这里，下载也会继续。可在「下载」或语音设置查看进度。": "離開此處後仍會下載。可在「下載」或語音設定查看進度。",
+	下载阶段未完成: "下載階段未完成",
+	文件校验未完成: "檔案驗證未完成",
+	解包未完成: "解壓縮未完成",
+	代理: "代理",
+	加速: "加速",
+	互联: "互聯",
+	网络检查: "網路檢查",
+	"网络与 DNS": "網路與 DNS",
+	连接: "連線",
+	防护: "防護",
+	高级与记录: "進階與記錄",
+	"听得到，也看得到共享画面。": "聽得到，也看得到共享畫面。",
+	"麦克风就绪，正在等待共享画面。": "麥克風就緒，正在等待共享畫面。",
+	"已收到共享画面，正在准备麦克风。": "已收到共享畫面，正在準備麥克風。",
+	"正在准备麦克风和共享画面。": "正在準備麥克風和共享畫面。",
+	"未收到共享屏幕的第一帧，实时模式已停止。": "未收到共享螢幕的第一幀，即時模式已停止。",
+	实时模式模型: "即時模式模型",
+	"请在更多中选择可用的实时模型。": "請在更多中選擇可用的即時模型。",
+	"所选模型下次进入生效。": "所選模型下次進入時生效。",
+	"屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。": "螢幕畫面和辨識文字會傳送到 OpenCode Go；麥克風音訊留在本機。",
+	"无法读取实时模式模型。": "無法讀取即時模式模型。",
+	"无法保存实时模式模型。": "無法儲存即時模式模型。",
+	实时模型选项: "即時模型選項",
+	"使用本地 Tide": "使用本機 Tide",
+	"使用 OpenCode Go 会发送所选共享画面和语音转写；麦克风音频留在本机。": "使用 OpenCode Go 會傳送所選的共享畫面和語音轉錄；麥克風音訊留在本機。",
+	"使用 OpenCode Go": "使用 OpenCode Go",
+	"进入后共享整个屏幕并启用麦克风。使用本地 Tide 时，实时输入输出只在本机处理。": "進入後共享整個螢幕並啟用麥克風。使用本機 Tide 時，即時輸入輸出只在本機處理。",
+	语音: "語音",
+	朗读回复: "朗讀回覆",
+	"本机合成，正文不上传": "本機合成，不上傳內文",
+	下载并朗读: "下載並朗讀",
+	正在校验语音包: "正在驗證語音包",
+	正在下载语音包: "正在下載語音包",
+	语音包进度: "語音包進度",
+	检查语音包: "檢查語音包",
+	上一句: "上一句",
+	下一句: "下一句",
+	朗读音色: "朗讀音色",
+	朗读语气: "朗讀語氣",
+	朗读速度: "朗讀速度",
+	等待下一句: "等待下一句",
+	正在合成语音: "正在合成語音",
+	继续朗读: "繼續朗讀",
+	暂停朗读: "暫停朗讀",
+	停止朗读: "停止朗讀",
+	此版本暂不支持本机朗读: "此版本暫不支援本機朗讀",
+	这条回复没有可朗读的正文: "這則回覆沒有可朗讀的內文",
+	"回复过长，暂时无法朗读": "回覆太長，暫時無法朗讀",
+	"语音包下载中断，请检查网络": "語音包下載中斷，請檢查網路",
+	语音包安装空间不足: "語音包安裝空間不足",
+	"语音包校验失败，请重新下载": "語音包驗證失敗，請重新下載",
+	未能安装语音包: "無法安裝語音包",
+	"朗读中断，请重试": "朗讀中斷，請重試",
+	月白: "月白",
+	春禾: "春禾",
+	青屿: "青嶼",
+	澄川: "澄川",
+	随文变调: "隨文變調",
+	自然: "自然",
+	轻柔: "輕柔",
+	明快: "明快",
+	沉稳: "沉穩",
+	好奇: "好奇",
+	sunday: "sunday",
+	"sunday · 情感合成": "sunday · 情感合成",
+	"轻量合成 · CPU": "輕量合成 · CPU",
+	舒缓: "舒緩",
+	常速: "常速",
+	轻快: "輕快",
+	"显存不足，请释放显存或改用轻量音色": "顯示記憶體不足，請釋放空間或改用輕量音色",
+	后台模型: "背景模型",
+	跟随聊天模型: "跟隨聊天模型",
+	"后台模型不可用时，使用当前或最近的聊天模型。": "背景模型無法使用時，會使用目前或最近的聊天模型。",
+	继续配置: "繼續設定",
+	自定义服务: "自訂服務",
+	选择预设: "選擇預設",
+	"自动整理记忆，并在会话中使用。": "自動整理記憶，並在對話中使用。",
+	代理偏好: "代理偏好",
+	偏好: "偏好",
+	"这些偏好适用于整个工作台，可随时在设置中调整。": "這些偏好適用於整個工作台，可隨時在設定中調整。",
+	默认审批: "預設核准方式",
+	主动记忆: "主動記憶",
+	"例如：用中文回复，并在修改文件前说明计划。": "例如：用中文回覆，並在修改檔案前說明計畫。",
+	直接开始: "直接開始",
+	"稍后配置，直接开始": "稍後設定，直接開始",
+	配置进度: "設定進度",
+	连接第一个模型: "連接第一個模型",
+	"正在检查并保存…": "正在檢查並儲存…",
+	验证并继续: "驗證並繼續",
+	"这里只检查模型列表，不发送聊天请求。服务没有模型列表时，可先保存，实际可用性以聊天为准。": "這裡只檢查模型清單，不傳送聊天請求。服務沒有模型清單時，可先儲存，再透過聊天確認是否可用。",
+	会话模式: "對話模式",
+	轻度: "輕度",
+	中等: "中等",
+	高强度: "高強度",
+	完成配置: "完成設定",
+	"无法打开会话：{0}": "無法開啟對話：{0}",
+	新人引导: "新人引導",
+	打开工作目录: "開啟工作目錄",
+	发送第一条消息: "傳送第一則訊息",
+	连接聊天模型: "連接聊天模型",
+	选一个工作目录: "選擇工作目錄",
+	"选择已有项目打开会话，也可以用其他文件夹新建项目。": "選擇既有專案開啟對話，也可以用其他資料夾建立專案。",
+	"选一个文件夹作为项目。Sunday 会一起创建并打开第一个会话。": "選擇一個資料夾作為專案。Sunday 會同時建立並開啟第一個對話。",
+	"输入你想做的事，或把下面的示例填入输入框。": "輸入你想做的事，或將下方的範例填入輸入框。",
+	去输入: "開始輸入",
+	新人引导已完成: "已完成新人引導",
+	"你可以在当前会话里继续工作。": "你可以在目前的對話中繼續工作。",
+	请选择模型服务: "請選擇模型服務",
+	配置聊天模型: "設定聊天模型",
+	"选择你已有账号的服务，或添加兼容 OpenAI 接口的服务。": "選擇你已有帳號的服務，或新增相容 OpenAI 介面的服務。",
+	模型服务: "模型服務",
+	服务名称: "服務名稱",
+	"填写服务商提供的模型 ID": "填寫服務商提供的模型 ID",
+	"获取 API Key": "取得 API Key",
+	服务文档: "服務文件",
+	稍后配置: "稍後設定",
+	"自定义（兼容 OpenAI）": "自訂（相容 OpenAI）",
+	"选择模型服务并填写 API Key": "選擇模型服務並填寫 API Key",
+	"开始使用 Sunday": "開始使用 Sunday",
+	"无法退出 Sunday。请完全退出应用，让安装程序继续。": "無法結束 Sunday。請完全結束應用程式，讓安裝程式繼續。",
 	交互内容: "互動內容",
-	"关掉卡片不会中断下载，可以继续用 Sunday；点左侧的更新图标回来看进度。": "關掉卡片不會中斷下載，可以繼續用 Sunday；點左側的更新圖示回來看進度。",
+	"关掉卡片不会中断下载，可以继续用 Sunday；点左上角的更新图标回来看进度。": "關掉卡片不會中斷下載，可以繼續用 Sunday；點左上角的更新圖示回來看進度。",
 	"安装包已下载并校验；点「立即安装」后 Sunday 会退出，装好后自动打开。": "安裝包已下載並校驗；點「立即安裝」後 Sunday 會結束，裝好後自動開啟。",
 	更新已就绪: "更新已就緒",
 	查看代码: "檢視程式碼",
@@ -6988,6 +7111,8 @@ var Ec = {
 	不可用: "不可用",
 	不归档: "不歸檔",
 	不迭代: "不迭代",
+	全部星级: "全部星級",
+	按最低星级筛选: "依最低星級篩選",
 	不限: "不限",
 	"与运行时的确认通道已断开，恢复连接后才能提交选择。": "與運行時的確認通道已斷開，恢復連線後才能提交選擇。",
 	个: "個",
@@ -7120,7 +7245,7 @@ var Ec = {
 	保存供应商: "保存供應商",
 	"保存冲突，请选择处理方式": "儲存衝突，請選擇處理方式",
 	"保存冲突：远端版本已更新。请选择采用远端，或保留本地后重试。": "儲存衝突：遠端版本已更新。請選擇採用遠端，或保留本地後重試。",
-	保存到: "保存到",
+	保存到: "儲存至",
 	"保存到全局配置 ~/.lam/core/config/subagent/guide.md。项目级配置请在项目设置内编辑。留空保存则恢复为内置默认。CLI：core subagent guide show/set/edit --scope global": "儲存到全域設定 ~/.lam/core/config/subagent/guide.md。項目級配置請在項目設定內編輯。留空保存則恢復為內建預設。 CLI：core subagent guide show/set/edit --scope global",
 	"保存到项目配置 {0}/.lam/config/subagent/guide.md。留空保存则移除项目级配置，回退到继承的全局 / 内置默认。CLI：core subagent guide show/set/edit --scope project --work-root <root>": "儲存到專案配置 {0}/.lam/config/subagent/guide.md。留空保存則移除項目級配置，回退到繼承的全域 / 內建預設。 CLI：core subagent guide show/set/edit --scope project --work-root <root>",
 	"保存到项目配置 {0}/.lam/config/subagent/settings.json。": "儲存到專案配置 {0}/.lam/config/subagent/settings.json。",
@@ -7505,6 +7630,11 @@ var Ec = {
 	定时任务模板: "定時任務模板",
 	定时切换: "定時切換",
 	实时: "實時",
+	实时模式设置: "即時模式設定",
+	"实时模式下一次模型请求生效，不影响普通聊天。": "即時模式下一次模型請求生效，不影響一般聊天。",
+	留空使用默认行为: "留白以使用預設行為",
+	"无法读取实时模式设置。": "無法讀取即時模式設定。",
+	"无法保存实时模式设置。": "無法儲存即時模式設定。",
 	实时预览: "即時預覽",
 	实测: "實測",
 	审批: "審批",
@@ -7773,7 +7903,7 @@ var Ec = {
 	恢复: "恢復",
 	"恢复 {0}": "還原 {0}",
 	恢复到成果库: "恢復到成果庫",
-	恢复默认: "恢復默認",
+	恢复默认: "還原預設值",
 	"想了解什么？": "想了解什麼？",
 	"想如何整理笔记…": "想如何整理筆記…",
 	"想学什么…": "想學什麼…",
@@ -7810,6 +7940,13 @@ var Ec = {
 	打开工作区: "開啟工作區",
 	打开左侧会话栏: "打开左侧会话栏",
 	"打开快捷操作，当前模式 {0}": "開啟快速操作，目前模式 {0}",
+	接收文件夹: "接收資料夾",
+	更改文件夹: "變更資料夾",
+	历史位置: "歷史位置",
+	"接收文件夹不可用，请连接磁盘或更改位置。": "接收資料夾無法使用，請連接磁碟或變更位置。",
+	"新文件直接存到这里，旧文件不会移动。": "新檔案直接存到這裡，舊檔案不會移動。",
+	"默认按日期分文件夹保存。": "預設依日期分資料夾儲存。",
+	无法读取接收文件夹: "無法讀取接收資料夾",
 	打开文件夹: "開啟資料夾",
 	"打开文件夹 {0}": "開啟資料夾 {0}",
 	打开的工作流: "打开的工作流",
@@ -7881,6 +8018,12 @@ var Ec = {
 	"排队失败：{0}": "排隊失敗：{0}",
 	"排除的默认上下文文件（except）": "排除的預設上下文檔案（except）",
 	接口类型: "介面類型",
+	无匹配结果: "沒有符合的結果",
+	部署名称: "部署名稱",
+	填写服务商控制台中的部署名称: "填寫服務商控制台中的部署名稱",
+	需填写接口地址: "需填寫接口位址",
+	请将接口地址中的占位符替换为实际值: "請將介面位址中的預留位置替換為實際值",
+	请填写部署名称: "請填寫部署名稱",
 	接口类型与适配参数: "介面類型與適配參數",
 	"接收 {0} 消息失败": "接收 {0} 訊息失敗",
 	"接收工作流输入。": "接收工作流程輸入。",
@@ -7975,10 +8118,16 @@ var Ec = {
 	教学配图: "教學配圖",
 	数据: "數據",
 	整理: "整理",
+	记忆位置: "記憶位置",
+	按项目浏览方案: "按專案瀏覽方案",
+	方案操作: "方案操作",
+	资料库分类: "資料庫分類",
+	知识: "知識",
+	项目资料: "專案資料",
 	文件: "文件",
 	"文件 {0}": "文件 {0}",
 	"文件 · ": "文件 ·",
-	文件名: "檔案名",
+	文件名: "檔案名稱",
 	"文件名（如 TEAM_RULES.md）": "檔案名稱（如 TEAM_RULES.md）",
 	文件夹: "資料夾",
 	文件夹名: "資料夾名",
@@ -9507,6 +9656,7 @@ var Ec = {
 	拖动调整大小: "拖曳調整大小",
 	首页设置: "首頁設定",
 	问候语: "問候語",
+	"Browser 应用": "Browser 應用程式",
 	快捷入口: "快捷入口",
 	隐藏快捷入口: "隱藏快捷入口",
 	后退: "後退",
@@ -9561,6 +9711,7 @@ var Ec = {
 	有设备等待确认配对: "有裝置正在等待確認配對",
 	待确认设备: "待確認裝置",
 	"用 Sunday M 扫码后在这台电脑上确认配对。二维码 5 分钟内有效，每张仅供一台设备申请。": "用 Sunday M 掃碼後，在這台電腦上確認配對。QR 碼有效期限為 5 分鐘，每張僅供一台裝置申請。",
+	"相机对不上焦时，复制配对码发到手机上粘贴也能连。": "相機對不上焦時，複製配對碼傳到手機上貼上也能連。",
 	"二维码生成失败。可以重试，或复制配对码。": "無法產生 QR 碼。你可以重試或複製配對碼。",
 	"复制失败，请手动选中配对码。": "複製失敗，請手動選取配對碼。",
 	复制配对码: "複製配對碼",
@@ -9573,10 +9724,593 @@ var Ec = {
 	文档列表读取失败: "文件清單讀取失敗",
 	没有随包文档: "沒有隨附文件",
 	"这个版本没有随包文档。": "這個版本沒有隨附文件。",
-	"Wiki 是随安装包分发的只读文档；重装或更新后再看。": "Wiki 是隨安裝包分發的唯讀文件；重新安裝或更新後再看。"
-}, Oc = {
+	"Wiki 是随安装包分发的只读文档；重装或更新后再看。": "Wiki 是隨安裝包分發的唯讀文件；重新安裝或更新後再看。",
+	进入方案: "進入方案",
+	"所有项目的方案都在这里 — 选一个项目进去看。": "所有專案的方案都在這裡 — 選一個專案進去看。",
+	"还没有项目 — 先建一个项目，方案会写进它的「方案」文件夹。": "還沒有專案 — 先建立一個專案，方案會寫進它的「方案」資料夾。",
+	先进入一个项目的方案: "先進入一個專案的方案",
+	搜索位置: "搜尋位置",
+	"全局与各项目的记忆都在这里 — 选一个位置进去看。": "全域與各專案的記憶都在這裡 — 選一個位置進去看。",
+	打开全局记忆: "開啟全域記憶",
+	先进入一个位置: "先進入一個位置",
+	"还没有项目 — 先建一个项目，资料库会把文件归到它下面。": "還沒有專案 — 先建立一個專案，資料庫會把檔案歸到它下面。",
+	"专题 · {0}": "專題 · {0}",
+	未分类: "未分類",
+	设计状态: "設計狀態",
+	草案: "草案",
+	生效: "生效",
+	已归档: "已封存",
+	已废弃: "已廢棄",
+	实施状态: "實施狀態",
+	未实施: "未實施",
+	实施中: "實施中",
+	待验收: "待驗收",
+	已验收: "已驗收",
+	专题: "專題",
+	保存信息: "儲存資訊",
+	复制全文: "複製全文",
+	全部专题: "全部專題",
+	实施: "實施",
+	排序: "排序",
+	最近修改: "最近修改",
+	"类型（可选）": "類型（選填）",
+	"未分类 — 先写内容，之后再定": "未分類 — 先寫內容，之後再定",
+	"PRD · 产品需求文档": "PRD · 產品需求文件",
+	"SPEC · 技术规范": "SPEC · 技術規範",
+	"DESIGN · 设计方案": "DESIGN · 設計方案",
+	"RESEARCH · 调研方案": "RESEARCH · 調研方案",
+	"EXP · 实验方案": "EXP · 實驗方案",
+	"PLAN · 实施方案": "PLAN · 實施方案",
+	"AUDIT · 审查方案": "AUDIT · 審查方案",
+	"REPORT · 结果报告": "REPORT · 結果報告",
+	"ARCH · 架构设计": "ARCH · 架構設計",
+	"ADR · 架构决策记录": "ADR · 架構決策記錄",
+	"RFC · 提案与讨论": "RFC · 提案與討論",
+	"POC · 概念验证": "POC · 概念驗證",
+	"TEST · 测试方案": "TEST · 測試方案",
+	"MIG · 迁移方案": "MIG · 遷移方案",
+	"SOP · 标准操作流程": "SOP · 標準操作流程",
+	"RCA · 根因分析": "RCA · 根因分析",
+	讨论: "討論",
+	"和助手讨论这份方案的目标、范围与前提": "與助手討論這份方案的目標、範圍與前提",
+	审查: "審查",
+	请助手审查方案的合理性与可行性: "請助手審查方案的合理性與可行性",
+	修订: "修訂",
+	"按新想法修订这份方案，不重复创建": "按新想法修訂這份方案，不重複建立",
+	"按这份方案开工，在新会话里推进": "按這份方案開工，在新工作階段推進",
+	检查落实情况: "檢查落實情況",
+	对照方案核对实际做到了哪一步: "對照方案核對實際做到了哪一步",
+	"与 Agent 讨论": "與 Agent 討論",
+	审查方案: "審查方案",
+	"围绕它的目标、范围、约束与未答问题和我讨论；没定的事先问，不要替我拍板。": "圍繞它的目標、範圍、約束與未答問題和我討論；沒定的事先問，不要替我拍板。",
+	"审查它的目标、范围、约束与可执行性，指出遗漏、矛盾与过度设计；有问题写回方案或同专题的审查记录，不只给口头评价。": "審查它的目標、範圍、約束與可執行性，指出遺漏、矛盾與過度設計；有問題寫回方案或同專題的審查記錄，不只給口頭評價。",
+	"按我这次的要求修订它：只改要求的部分，其余保持原样；有冲突的地方一并修正并告诉我。": "按我這次的要求修訂它：只改要求的部分，其餘保持原樣；有衝突的地方一併修正並告訴我。",
+	"对照它核实实际落实情况：检查文件、测试与运行结果，逐条给出 PASS / PARTIAL / FAIL / UNVERIFIED / BLOCKED 和证据；没有证据的不算完成。": "對照它核實實際落實情況：檢查檔案、測試與執行結果，逐條給出 PASS / PARTIAL / FAIL / UNVERIFIED / BLOCKED 和證據；沒有證據的不算完成。",
+	"先用 read_file 读回这份方案（{0}）。": "先用 read_file 讀回這份方案（{0}）。",
+	"先用 read_file 读回这份方案，它属于项目「{0}」，存放在 {1}（当前项目之外，读取需要先申请访问批准）。": "先用 read_file 讀回這份方案，它屬於專案「{0}」，存放在 {1}（目前專案之外，讀取需要先申請存取核准）。",
+	"对照仓库现状核对需求与步骤，有出入的地方先记下结论并更新方案文件；然后按 execute-plan 的流程把目标与步骤装进当前会话的清单，再逐步开工。": "對照倉庫現狀核對需求與步驟，有出入的地方先記下結論並更新方案檔案；然後按 execute-plan 的流程把目標與步驟裝進目前工作階段的清單，再逐步開工。",
+	"处理方案《{0}》。": "處理方案《{0}》。",
+	"方案文件的修改写回它原来的位置，不要另建一份。": "方案檔案的修改寫回它原來的位置，不要另建一份。",
+	当前环境不支持选择文件: "目前環境不支援選擇檔案",
+	全局搜索: "全域搜尋",
+	返回设置: "返回設定",
+	配对码: "配對碼",
+	粘贴长码: "貼上長碼",
+	配对长码: "配對長碼",
+	还没有项目: "還沒有專案",
+	"项目保存工作目录、会话和运行配置。": "專案會保存工作目錄、對話與執行設定。",
+	"在手机或平板上使用这台电脑。新设备只需配对一次。": "在手機或平板上使用這台電腦。新裝置只需配對一次。",
+	添加设备: "新增裝置",
+	"暂时无法生成二维码：{0}": "暫時無法產生二維碼：{0}",
+	二维码已过期: "二維碼已過期",
+	"只确认你刚才操作的设备。": "只確認你剛才操作的裝置。",
+	新设备: "新裝置",
+	"设备标识 {0}": "裝置識別碼 {0}",
+	"用 Sunday M 扫码，再回到这里确认设备。": "用 Sunday M 掃碼，再回到這裡確認裝置。",
+	"正在绘制二维码…": "正在繪製二維碼…",
+	"二维码生成失败。可重试，或使用配对码。": "二維碼產生失敗。可重試，或使用配對碼。",
+	查看配对码: "查看配對碼",
+	"{0} 已连接。": "{0} 已連線。",
+	"已确认 {0}，它会自动连接。": "已確認 {0}，它會自動連線。",
+	"已拒绝 {0}。如果是你的设备，请生成新码。": "已拒絕 {0}。如果是你的裝置，請產生新碼。",
+	"正在更新配对码…": "正在更新配對碼…",
+	"打开手机或平板上的 Sunday M，准备扫码。": "開啟手機或平板上的 Sunday M，準備掃碼。",
+	重新生成二维码: "重新產生二維碼",
+	更多连接选项: "更多連線選項",
+	刷新状态: "重新整理狀態",
+	"没有收到配对码，请重试。": "沒有收到配對碼，請重試。",
+	"无法处理这条配对申请，请刷新后重试。": "無法處理這項配對申請，請重新整理後再試。",
+	配对完成: "配對完成",
+	"仅向可信设备出示，配对后此码失效": "僅向信任的裝置出示，配對後此碼失效",
+	出示我的配对码: "出示我的配對碼",
+	只与可信设备配对: "只與信任的裝置配對",
+	"在另一台设备上打开 Sunday，扫码连接这台电脑。": "在另一台裝置上開啟 Sunday，掃碼連接這台電腦。",
+	"在哪里找到配对码？": "在哪裡找到配對碼？",
+	"在电脑上出示，手机或平板扫码": "在電腦上出示，手機或平板掃碼",
+	"在电脑的 Sunday 里打开「我的配对码」": "在電腦的 Sunday 裡開啟「我的配對碼」",
+	"在电脑的「设备连接」里，点本机卡片上的「连接此设备」。": "在電腦的「裝置連線」裡，點選本機卡片上的「連接此裝置」。",
+	我的配对码: "我的配對碼",
+	或输入对方的配对码: "或輸入對方的配對碼",
+	扫码配对: "掃碼配對",
+	放大二维码: "放大 QR 碼",
+	查看电脑配对码: "查看電腦配對碼",
+	"用手机或平板扫码，或复制完整配对码到另一台设备，再在出码电脑上确认。": "用手機或平板掃碼，或複製完整配對碼到另一台裝置，再於顯示配對碼的電腦上確認。",
+	电脑配对码: "電腦配對碼",
+	粘贴完整配对码: "貼上完整配對碼",
+	设备配对: "裝置配對",
+	"请用另一台设备扫码，或复制下方配对码": "請用另一台裝置掃碼，或複製下方配對碼",
+	"请输入电脑上显示的完整配对码。": "請輸入電腦上顯示的完整配對碼。",
+	这台电脑: "這台電腦",
+	连接其他设备: "連接其他裝置",
+	配对: "配對",
+	配对帮助: "配對說明",
+	"等待确认超时，请重新配对。": "等待確認逾時，請重新配對。",
+	"正在打开相机…": "正在開啟相機…",
+	用刚才的配对码重试: "用剛才的配對碼重試",
+	"二维码生成失败。请重试，或使用配对码。": "無法產生 QR 碼。請重試，或使用配對碼。",
+	回到此窗口查看二维码: "返回此視窗查看 QR 碼",
+	"当前版本不能代这台设备取码。请在该设备上打开「设备连接」。": "目前版本無法代這台裝置取碼。請在該裝置上開啟「裝置連線」。",
+	显示配对码: "顯示配對碼",
+	"正在准备二维码…": "正在準備 QR 碼…",
+	重置配对码: "重設配對碼",
+	连接此设备: "連接此裝置",
+	设备连接: "裝置連線",
+	重新读取: "重新讀取",
+	"配对码已更新，请再点一次复制。": "配對碼已更新，請再點一次複製。",
+	"正在读取配对码…": "正在讀取配對碼…",
+	"复制失败，请手动选择配对码。": "複製失敗，請手動選取配對碼。",
+	"这台电脑暂无可用配对码，请先处理电脑上的配对申请。": "這台電腦暫無可用配對碼，請先處理電腦上的配對申請。",
+	"这台电脑当前未连接，无法读取它的配对码。": "目前未連上這台電腦，無法讀取其配對碼。",
+	"无法读取这台电脑的配对码，请确认电脑端支持此功能。": "無法讀取這台電腦的配對碼，請確認電腦端支援此功能。",
+	"正在使用另一台电脑，请切换后再读取配对码。": "正在使用另一台電腦，請切換後再讀取配對碼。",
+	其他设备: "其他裝置",
+	这台手机: "這台手機",
+	还没有其他已配对设备: "還沒有其他已配對裝置",
+	"在对方电脑上打开「我的配对码」": "在對方電腦上開啟「我的配對碼」",
+	"在对方电脑的 Sunday 中，点本机卡片上的「我的配对码」。": "在對方電腦的 Sunday 中，點選本機卡片上的「我的配對碼」。",
+	本机更多操作: "本機更多操作",
+	修改密码: "變更密碼",
+	远程桌面: "遠端桌面",
+	文件传输: "檔案傳輸",
+	已配对: "已配對",
+	"已配对 · 远控密码已就绪": "已配對 · 遠端控制密碼已設定",
+	"已配对 · 当前连接": "已配對 · 目前連線",
+	"已配对 · 已连接": "已配對 · 已連線",
+	"已配对 · 当前使用": "已配對 · 目前使用",
+	撤销配对: "取消配對",
+	本机设备: "本機",
+	当前使用: "目前使用",
+	正在使用其他设备: "正在使用其他裝置",
+	切到本机: "切換至本機",
+	切换工作设备: "切換工作裝置",
+	后台保持连接: "在背景保持連線",
+	"开启后会显示一条低优先级通知，减少系统在后台把连接挂起。": "開啟後會顯示低優先順序通知，降低背景連線被系統暫停的機率。",
+	"选择在哪里工作：这台手机，或一台配对过的电脑。": "選擇要在這台手機或已配對的電腦上工作。",
+	更多操作: "更多操作",
+	断开: "中斷連線",
+	只撤回远控: "僅撤銷遠端控制",
+	剪贴板: "剪貼簿",
+	允许此设备同步剪贴板: "允許此裝置同步剪貼簿",
+	查看密码: "檢視密碼",
+	设置密码: "設定密碼",
+	等待手机配对: "等候手機配對",
+	等待连接密码就绪: "正在準備連線密碼",
+	允许连接本机: "允許連接本機",
+	本机已停止接受连接: "本機已停止接受連線",
+	允许其他设备连接本机: "允許其他裝置連接本機",
+	"启动 Sunday 时自动允许连接本机": "啟動 Sunday 時自動允許連接本機",
+	"停止接受连接？已连接本机的设备会断开，正在接收的文件会中断。配对和启动设置不变。": "停止接受連線？已連接本機的裝置將會中斷，正在接收的檔案也會中止。配對和啟動設定不變。",
+	本机配对码: "本機配對碼",
+	输入对方配对码: "輸入對方配對碼",
+	允许连接本机并显示配对码: "允許連接本機並顯示配對碼",
+	"搜索供应商、网址或模型 ID": "搜尋供應商、網址或模型 ID",
+	更多供应商: "更多供應商",
+	常用: "常用",
+	"{0} 个模型": "{0} 個模型",
+	显示更多: "顯示更多",
+	"搜索模型 ID": "搜尋模型 ID",
+	"以字母或数字开头，可含点、下划线和短横线，最多 128 位": "以字母或數字開頭，可含點、底線和短橫線，最多 128 位",
+	已有服务: "既有服務",
+	下载运行组件: "正在下載執行元件",
+	正在校验并准备组件: "正在驗證並準備元件",
+	检查部署方案: "檢查部署方案",
+	正在加载模型: "正在載入模型",
+	"Strata 正在下载或加载模型": "Strata 正在下載或載入模型",
+	下载显卡引擎: "正在下載顯示卡引擎",
+	准备模型文件: "正在準備模型檔案",
+	正在校验本机模型: "正在驗證本機模型",
+	"含约 0.9 GB 的视觉配套文件，本次只启用文本。": "含約 0.9 GB 的視覺配套檔案，本次只啟用文字。",
+	正在准备: "正在準備",
+	无需下载模型: "無需下載模型",
+	本地服务: "本機服務",
+	本地模型: "本機模型",
+	此设备: "這部裝置",
+	"仅预览，不会安装或启动模型。": "僅供預覽，不會安裝或啟動模型。",
+	"可以先返回，任务会在后台继续。": "可先返回，工作會在背景繼續。",
+	"停止将中断当前生成，保留模型文件和配置。": "停止會中斷目前的回覆，保留模型檔案與設定。",
+	已在模型目录中: "已在模型目錄中",
+	添加到模型目录: "加入模型目錄",
+	模型来源: "模型來源",
+	预计下载: "預計下載",
+	磁盘可用: "磁碟可用空間",
+	原文件: "原始檔案",
+	"另需下载显卡引擎，大小未计入上方估算。": "另需下載顯示卡引擎，大小未計入以上估算。",
+	运行组件目录: "執行元件資料夾",
+	模型文件夹: "模型資料夾",
+	重新选择: "重新選擇",
+	下载并启动: "下載並啟動",
+	启动: "啟動",
+	可用空间不足: "可用空間不足",
+	"用显卡和内存协同推理。先看下载量，再决定是否启动。": "結合顯示卡和記憶體進行推論。先查看下載量，再決定是否啟動。",
+	模型版本: "模型版本",
+	"检查不下载模型。缺少 Strata 组件时需下载约 64 MB。": "檢查不會下載模型。缺少 Strata 元件時需下載約 64 MB。",
+	查看部署计划: "查看部署計畫",
+	"直接读取本机 GGUF，不复制原文件。请选择可信来源的模型。": "直接讀取本機 GGUF，不複製原始檔案。請選擇可信來源的模型。",
+	运行方式: "執行方式",
+	"首次启动需下载运行组件。": "第一次啟動需下載執行元件。",
+	"选择 GGUF": "選擇 GGUF",
+	连接正在运行的服务: "連接執行中的服務",
+	"仅查询本机的模型列表。请确认服务可信，模型实际在本地运行。": "僅查詢本機模型清單。請確認服務可信，且模型確實在本機執行。",
+	检测模型: "偵測模型",
+	"仅添加所选型号，不切换当前对话。": "僅加入所選型號，不切換目前對話。",
+	最近运行: "最近執行",
+	准备启动: "準備啟動",
+	已添加本地模型: "已加入本機模型",
+	管理本地模型: "管理本機模型",
+	无需填写: "無需填寫",
+	保存失败: "儲存失敗",
+	"选择已有账号的服务，或在这台电脑上运行模型。": "連接已有帳號的服務，或在這台電腦上執行模型。",
+	供应商与模型: "供應商與模型",
+	调用台: "呼叫台",
+	模型与供应商视图: "模型與供應商檢視",
+	"服务的模型列表已改变，请重新检测。": "服務的模型清單已變更，請重新偵測。",
+	部署千问: "部署千問",
+	"导入 GGUF": "匯入 GGUF",
+	连接服务: "連接服務",
+	可用显存: "可用顯示記憶體",
+	可用内存: "可用記憶體",
+	工具调用通过: "工具呼叫通過",
+	正在验证工具调用: "正在驗證工具呼叫",
+	"未通过工具测试，仍可用于对话。": "未通過工具測試，仍可用於對話。",
+	"检测未完成，请稍后重试。": "檢測未完成，請稍後重試。",
+	"用于 Agent": "用於 Agent",
+	"添加后，在对话的模型列表中选择它。不会替换当前模型。": "新增後，在對話的模型列表中選取它。不會替換目前的模型。",
+	"占用更小，适合先在这台电脑上试用。": "佔用更小，適合先在這台電腦上試用。",
+	"使用更高精度的权重，需要更多空间。": "使用更高精度的權重，需要更多空間。",
+	未获取到设备信息: "未取得裝置資訊",
+	更改: "變更",
+	"目录不可用，请重新选择。": "目錄無法使用，請重新選擇。",
+	"更改目录不会移动已有模型。": "變更目錄不會移動已有模型。",
+	"Agent 工具调用": "Agent 工具呼叫",
+	"用随机样本验证模型能否调用工具并读回结果，不读取你的文件。": "用隨機樣本驗證模型能否呼叫工具並讀回結果，不讀取你的檔案。",
+	重新检测: "重新檢測",
+	验证工具调用: "驗證工具呼叫",
+	"加入模型目录后即可在 Agent 对话中选择。是否能使用工具取决于模型。": "加入模型目錄後即可在 Agent 對話中選取。是否能使用工具取決於模型。",
+	"无法连接 Hugging Face 时，可优先使用 hf-mirror.com 镜像。": "無法連接 Hugging Face 時，可優先使用 hf-mirror.com 鏡像。",
+	优先使用镜像: "優先使用鏡像",
+	"此模型已停用。请先在模型目录中启用，再到对话里选择。": "此模型已停用。請先在模型目錄中啟用，再到對話裡選取。",
+	"在对话的模型列表中选择此模型即可。": "在對話的模型列表中選取此模型即可。",
+	不使用: "不使用",
+	"仅用 CPU": "僅用 CPU",
+	"估计为 SSD": "估計為 SSD",
+	"使用 hf-mirror.com 镜像": "使用 hf-mirror.com 鏡像",
+	"可用内存或系统提交额度不足，请先关闭闲置应用。": "可用記憶體或系統認可額度不足，請先關閉閒置應用程式。",
+	含运行组件: "含執行元件",
+	层数: "層數",
+	"已有同名文件或目录异常，请更改文件夹。": "已有同名檔案或目錄異常，請更改資料夾。",
+	"当前显示本地清单，可切回 Hugging Face 重试。": "目前顯示本機清單，可切回 Hugging Face 重試。",
+	"当前显示本地清单，可切换到 hf-mirror.com 重试。": "目前顯示本機清單，可切換到 hf-mirror.com 重試。",
+	"按固定版本下载。实际占用与驱动和输入长度有关。": "下載固定版本。實際用量取決於驅動程式和輸入長度。",
+	无法访问: "無法存取",
+	"无法读取内存余量，请刷新后重新检查。": "無法讀取剩餘記憶體，請重新整理後再檢查。",
+	智能推荐: "智慧推薦",
+	暂不适合: "暫不適合",
+	未连接: "未連線",
+	本机已有: "本機已有",
+	"本机已有文件，启动前重新校验。": "本機已有檔案，啟動前重新驗證。",
+	本机推荐: "本機推薦",
+	"机械硬盘可以使用，改用 SSD 可缩短加载时间。": "機械硬碟可以使用，改用 SSD 可縮短載入時間。",
+	查看更多: "查看更多",
+	模型大小: "模型大小",
+	"模型磁盘空间不足，请更改文件夹。": "模型磁碟空間不足，請更改資料夾。",
+	正在下载并校验模型: "正在下載並驗證模型",
+	正在连接: "正在連線",
+	版本已核对: "版本已核對",
+	筛选模型: "篩選模型",
+	线程: "執行緒",
+	编程: "程式設計",
+	请求受限: "請求受限",
+	轻量: "輕量",
+	"运行组件或临时目录所在磁盘空间不足。": "執行元件或暫存目錄所在磁碟的空間不足。",
+	适合本机: "適合本機",
+	预计内存: "預估記憶體",
+	预计新增磁盘占用: "預估新增磁碟用量",
+	预计显存: "預估顯示記憶體",
+	"内存按完整权重留量，另为驱动保留至少 1 GiB 显存。": "記憶體以完整權重預留，另為驅動程式保留至少 1 GiB 顯示記憶體。",
+	"推荐基于当前可用资源。实际兼容性以启动结果为准。": "推薦基於當前可用資源。實際相容性以啟動結果為準。",
+	使用镜像: "使用鏡像",
+	完成听写: "完成聽寫",
+	语音输入: "語音輸入",
+	轻量中文: "輕量中文",
+	中英混说: "中英混說",
+	"请允许 Sunday 使用麦克风后重试。": "請允許 Sunday 使用麥克風後重試。",
+	"没有找到麦克风，请连接后重试。": "沒有找到麥克風，請連接後重試。",
+	"此版本暂不支持本地听写。": "此版本暫不支援本機聽寫。",
+	"麦克风不可用，请检查设备后重试。": "麥克風無法使用，請檢查裝置後重試。",
+	"下载中断，请检查网络或 Sunday 代理设置。": "下載中斷，請檢查網路或 Sunday 代理設定。",
+	"无法保存语音包，请检查磁盘空间和写入权限。": "無法儲存語音包，請檢查磁碟空間和寫入權限。",
+	"语音包校验失败，请重新下载。": "語音包驗證失敗，請重新下載。",
+	"没有听清，请靠近麦克风再试一次。": "沒有聽清，請靠近麥克風再試一次。",
+	"本机识别超时，请稍后重试。": "本機辨識逾時，請稍後重試。",
+	"无法启动本地听写，请重试。": "無法啟動本機聽寫，請重試。",
+	"请帮我整理今天的会议记录。": "請幫我整理今天的會議記錄。",
+	"语音输入 · 右键管理语音包": "語音輸入 · 右鍵管理語音包",
+	本地听写: "本機聽寫",
+	正在连接麦克风: "正在連接麥克風",
+	正在听写: "正在聽寫",
+	正在整理文字: "正在整理文字",
+	取消听写: "取消聽寫",
+	"下载后可离线听写。只在本机识别，不保存录音。": "下載後可離線聽寫。只在本機辨識，不儲存錄音。",
+	"普通话 · 低占用": "普通話 · 低佔用",
+	"中文与英文 · 自动标点": "中文與英文 · 自動標點",
+	开始听写: "開始聽寫",
+	下载进度: "下載進度",
+	关闭面板后可继续下载: "關閉面板後可繼續下載",
+	"说完点完成，文字会放进输入框，不会自动发送。": "說完點完成，文字會放進輸入框，不會自動傳送。",
+	"正在加载语音包，可以直接说话。": "正在載入語音包，可以直接說話。",
+	连续语音: "連續語音",
+	"自动分段，文字保存在本机，不保存录音。": "自動分段，文字儲存在本機，不儲存錄音。",
+	"无法在本机保存语音文字，请检查磁盘空间和写入权限。": "無法在本機儲存語音文字，請檢查磁碟空間和寫入權限。",
+	"每轮自动分段，只留在本地。": "每輪自動分段，只留在本機。",
+	下载连续语音组件: "下載連續語音元件",
+	正在听你说: "正在聽你說",
+	"说完停一下，即可开始下一句。点完成会写入草稿。": "說完停一下，就可以開始下一句。點選完成會寫入草稿。",
+	保留已完成的文字: "保留已完成的文字",
+	语音设置: "語音設定",
+	语音识别: "語音辨識",
+	语音播报: "語音播報",
+	"下载语音模块，在本机听写和播报。也可以稍后在设置里下载。": "下載語音模組，在本機聽寫和播報。也可以稍後在設定中下載。",
+	"下一步：语音": "下一步：語音",
+	"把麦克风里的话转成文字。": "把麥克風收到的話轉成文字。",
+	"用 sunday 的声音读出回复。": "用 sunday 的聲音讀出回覆。",
+	"此设备不支持此语音模块。": "此裝置不支援這個語音模組。",
+	"正在启动下载…": "正在啟動下載…",
+	正在后台准备语音模块: "正在背景準備語音模組",
+	另一项下载正在进行: "另一項下載正在進行",
+	"正在检查下载状态…": "正在檢查下載狀態…",
+	"暂时无法准备语音模块，请重试。": "暫時無法準備語音模組，請重試。",
+	"下载{module}": "下載{module}",
+	示例语音: "示範語音",
+	"你好，欢迎来到 sunday": "你好，歡迎來到 sunday",
+	"示例语音暂不可用。": "示範語音暫時無法播放。",
+	"随应用附带，无需下载模型。": "隨應用程式提供，無需下載模型。",
+	"离开这里，下载也会继续。可在设置的语音页面查看进度。": "離開這裡，下載仍會繼續。可在設定的語音頁面查看進度。",
+	"下载被拒绝，请检查权限后重试。": "下載遭拒，請檢查權限後重試。",
+	"无法读取语音下载状态，请重试。": "無法讀取語音下載狀態，請重試。",
+	"约 {size} 下载量": "約 {size} 下載量",
+	下载大小待确认: "下載大小待確認",
+	"已下载 {received} / {total}": "已下載 {received} / {total}",
+	"已缓存，无需下载": "已快取，無需下載",
+	"安装{module}": "安裝{module}",
+	"共享模型 {size}，CUDA 运行组件待定": "共用模型 {size}，CUDA 執行元件大小待定",
+	应用与组件: "應用程式與元件",
+	"下载在后台继续，随时回来查看。": "下載會在背景繼續，隨時回來查看。",
+	"{count} 个任务进行中": "{count} 個工作進行中",
+	语音能力与应用更新: "語音模組與應用程式更新",
+	文件下载: "檔案下載",
+	链接与浏览器文件: "連結與瀏覽器檔案",
+	"粘贴下载链接，或拖到这里": "貼上下載連結，或拖曳到這裡",
+	"进行中 {count}": "進行中 {count}",
+	"已完成 {count}": "已完成 {count}",
+	筛选文件下载: "篩選檔案下載",
+	总速度: "總速度",
+	总量待确认: "總大小待確認",
+	下载设置: "下載設定",
+	下载详情: "下載詳情",
+	同时下载: "同時下載",
+	同时下载数量: "同時下載數量",
+	失败重试: "失敗重試",
+	失败重试次数: "失敗重試次數",
+	全局限速: "全域限速",
+	全局下载限速: "全域下載限速",
+	保存设置: "儲存設定",
+	开始下载: "開始下載",
+	下载链接: "下載連結",
+	更多选项: "更多選項",
+	下载默认保存位置: "下載預設儲存位置",
+	自动使用链接中的文件名: "自動使用連結中的檔名",
+	并行数量: "平行連線數",
+	本次限速: "本次限速",
+	下载限速: "下載限速",
+	"SHA-256（可选）": "SHA-256（選填）",
+	下载完成后自动校验: "下載完成後自動驗證",
+	线路: "線路",
+	下载线路: "下載線路",
+	未命名下载: "未命名下載",
+	双击打开文件: "按兩下開啟檔案",
+	暂停下载: "暫停下載",
+	继续下载: "繼續下載",
+	展开下载详情: "展開下載詳情",
+	收起下载详情: "收合下載詳情",
+	单任务限速: "單一工作限速",
+	下载速度限制: "下載速度限制",
+	优先下载: "優先下載",
+	校验文件: "驗證檔案",
+	还没有完成的文件: "還沒有完成的檔案",
+	还没有下载记录: "還沒有下載紀錄",
+	当前没有进行中的文件: "目前沒有進行中的檔案",
+	"完成的文件会保留在这里。": "完成的檔案會保留在這裡。",
+	"粘贴链接，或从浏览器开始下载。": "貼上連結，或從瀏覽器開始下載。",
+	"约 {count} 秒": "約 {count} 秒",
+	"约 {count} 分钟": "約 {count} 分鐘",
+	等待传输: "等待傳輸",
+	"下载失败，请检查链接或稍后重试": "下載失敗，請檢查連結或稍後重試",
+	正在下载: "正在下載",
+	正在校验: "正在驗證",
+	已是最新版本: "已是最新版本",
+	安装更新: "安裝更新",
+	停止: "停止",
+	准备: "準備",
+	不限速: "不限速",
+	"自动（跟随加速）": "自動（跟隨加速）",
+	直接连接: "直接連線",
+	当前代理: "目前代理",
+	"{count} 个": "{count} 個",
+	"{count} 次": "{count} 次",
+	下载失败: "下載失敗",
+	待恢复: "待恢復"
+}, Fs = {
+	"更新信息已刷新，请确认后重新下载。": "アップデート情報を更新しました。確認してから、もう一度ダウンロードしてください。",
+	语音识别模块: "音声認識",
+	语音播报模块: "音声読み上げ",
+	音色工坊依赖: "音声ワークショップの依存関係",
+	"Sunday 更新": "Sunday の更新",
+	"Sunday 下载": "Sunday のダウンロード",
+	正在读取状态: "状態を取得中",
+	待下载: "未ダウンロード",
+	正在解包: "展開中",
+	下载未完成: "ダウンロード未完了",
+	工坊正在训练: "音声ワークショップで学習中",
+	此设备暂不支持: "このデバイスは非対応",
+	未开始: "未開始",
+	正在移交安装: "インストーラーを起動中",
+	"连接暂不可用，正在重新读取": "接続できません。再試行中…",
+	"已下载并校验，待安装": "検証済み・インストール可能",
+	"已知缺件 {size}，另有组件大小待确认": "{size} が必要・ほかのサイズは未確定",
+	部分组件大小待确认: "一部のサイズは未確定",
+	"还需下载 {size}": "残り {size}",
+	"当前文件 {received} / {total}": "現在のファイル {received} / {total}",
+	"已接收 {received}，总量待确认": "{received} 受信済み・合計未確定",
+	正在停止: "停止中",
+	"下载未完成，请重试。": "ダウンロードが完了しませんでした。再試行してください。",
+	"网络中断，可重试。": "接続が切れました。再試行できます。",
+	"无法写入，请检查空间或权限。": "書き込めません。空き容量と権限を確認してください。",
+	"文件未通过校验，请重试。": "ファイルを検証できませんでした。再試行してください。",
+	"已有任务正在进行，请稍后重试。": "別の処理が実行中です。しばらくしてから再試行してください。",
+	正在校验安装包: "インストールパッケージを検証中",
+	"离开这里，下载也会继续。可在「下载」或语音设置查看进度。": "この画面を閉じてもダウンロードは続きます。「ダウンロード」か音声設定で確認できます。",
+	下载阶段未完成: "ダウンロードに失敗",
+	文件校验未完成: "検証未完了",
+	解包未完成: "展開未完了",
+	代理: "プロキシ",
+	加速: "高速化",
+	互联: "デバイス連携",
+	网络检查: "ネットワーク診断",
+	"网络与 DNS": "ネットワークと DNS",
+	连接: "接続",
+	防护: "保護",
+	高级与记录: "詳細とログ",
+	"听得到，也看得到共享画面。": "マイクと画面共有の準備ができました。",
+	"麦克风就绪，正在等待共享画面。": "マイクは準備できました。共有画面を待っています。",
+	"已收到共享画面，正在准备麦克风。": "共有画面が届きました。マイクを準備しています。",
+	"正在准备麦克风和共享画面。": "マイクと画面共有を準備しています。",
+	"未收到共享屏幕的第一帧，实时模式已停止。": "共有画面が届かなかったため、リアルタイムモードを停止しました。",
+	实时模式模型: "リアルタイムモデル",
+	"请在更多中选择可用的实时模型。": "その他のメニューから利用できるリアルタイムモデルを選択してください。",
+	"所选模型下次进入生效。": "選択したモデルは次回開始時に適用されます。",
+	"屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。": "画面の画像と文字起こしは OpenCode Go に送信されます。マイク音声はデバイス内に留まります。",
+	"无法读取实时模式模型。": "リアルタイムモデルを読み込めませんでした。",
+	"无法保存实时模式模型。": "リアルタイムモデルを保存できませんでした。",
+	实时模型选项: "リアルタイムモデルの選択",
+	"使用本地 Tide": "ローカル Tide を使用",
+	"使用 OpenCode Go 会发送所选共享画面和语音转写；麦克风音频留在本机。": "OpenCode Go に選択した共有画面と文字起こしを送信します。マイク音声はデバイス内に残ります。",
+	"使用 OpenCode Go": "OpenCode Go を使用",
+	"进入后共享整个屏幕并启用麦克风。使用本地 Tide 时，实时输入输出只在本机处理。": "リアルタイムモードでは画面全体とマイクを使用します。ローカル Tide では、リアルタイムの入出力はこのデバイス内で処理されます。",
+	语音: "音声",
+	朗读回复: "返信を読み上げる",
+	"本机合成，正文不上传": "音声合成は端末内で行われ、本文は送信されません",
+	下载并朗读: "ダウンロードして読み上げる",
+	正在校验语音包: "音声パックを検証中",
+	正在下载语音包: "音声パックをダウンロード中",
+	语音包进度: "音声パックの進行状況",
+	检查语音包: "音声パックを確認中",
+	上一句: "前の文",
+	下一句: "次の文",
+	朗读音色: "声の種類",
+	朗读语气: "話し方",
+	朗读速度: "読み上げ速度",
+	等待下一句: "次の発話を待っています",
+	正在合成语音: "音声を合成中",
+	继续朗读: "読み上げを再開",
+	暂停朗读: "読み上げを一時停止",
+	停止朗读: "読み上げを停止",
+	此版本暂不支持本机朗读: "このバージョンでは端末内の読み上げは利用できません",
+	这条回复没有可朗读的正文: "読み上げられる本文がありません",
+	"回复过长，暂时无法朗读": "返信が長すぎるため読み上げられません",
+	"语音包下载中断，请检查网络": "ダウンロードが中断されました。ネットワークを確認してください",
+	语音包安装空间不足: "音声パックの空き容量が不足しています",
+	"语音包校验失败，请重新下载": "音声パックを検証できません。再ダウンロードしてください",
+	未能安装语音包: "音声パックをインストールできませんでした",
+	"朗读中断，请重试": "読み上げが中断されました。再試行してください",
+	月白: "月白",
+	春禾: "春禾",
+	青屿: "青嶼",
+	澄川: "澄川",
+	随文变调: "おまかせ",
+	自然: "自然",
+	轻柔: "優しく",
+	明快: "明るく",
+	沉稳: "落ち着いて",
+	好奇: "好奇心",
+	sunday: "sunday",
+	"sunday · 情感合成": "sunday · 感情音声",
+	"轻量合成 · CPU": "軽量音声 · CPU",
+	舒缓: "ゆったり",
+	常速: "標準",
+	轻快: "軽快",
+	"显存不足，请释放显存或改用轻量音色": "GPU メモリが不足しています。空き容量を増やすか軽量音声に切り替えてください。",
+	后台模型: "バックグラウンドモデル",
+	跟随聊天模型: "チャットモデルに従う",
+	"后台模型不可用时，使用当前或最近的聊天模型。": "バックグラウンドモデルが利用できない場合は、現在または直近のチャットモデルを使います。",
+	继续配置: "設定を続ける",
+	自定义服务: "カスタムサービス",
+	选择预设: "プリセットを選ぶ",
+	"自动整理记忆，并在会话中使用。": "メモリを自動で整理し、会話で使用します。",
+	代理偏好: "エージェント設定",
+	偏好: "設定",
+	"这些偏好适用于整个工作台，可随时在设置中调整。": "ワークスペース全体に適用されます。設定からいつでも変更できます。",
+	默认审批: "既定の承認方法",
+	主动记忆: "アクティブメモリ",
+	"例如：用中文回复，并在修改文件前说明计划。": "例：日本語で回答し、ファイルを変更する前に計画を説明してください。",
+	直接开始: "すぐに始める",
+	"稍后配置，直接开始": "あとで設定して、今すぐ開始",
+	配置进度: "設定の進行状況",
+	连接第一个模型: "最初のモデルを接続",
+	"正在检查并保存…": "確認して保存中…",
+	验证并继续: "確認して続ける",
+	"这里只检查模型列表，不发送聊天请求。服务没有模型列表时，可先保存，实际可用性以聊天为准。": "ここではモデル一覧のみを確認し、チャットは送信しません。一覧がないサービスも保存できます。実際にチャットして動作を確認してください。",
+	会话模式: "会話モード",
+	轻度: "軽め",
+	中等: "中程度",
+	高强度: "高め",
+	完成配置: "設定を完了",
+	"无法打开会话：{0}": "会話を開けませんでした：{0}",
+	新人引导: "はじめてのガイド",
+	打开工作目录: "作業フォルダーを開く",
+	发送第一条消息: "最初のメッセージを送る",
+	连接聊天模型: "チャットモデルを接続する",
+	选一个工作目录: "作業フォルダーを選ぶ",
+	"选择已有项目打开会话，也可以用其他文件夹新建项目。": "既存のプロジェクトを選んで会話を開くか、別のフォルダーでプロジェクトを作成できます。",
+	"选一个文件夹作为项目。Sunday 会一起创建并打开第一个会话。": "プロジェクトに使うフォルダーを選んでください。Sunday が最初の会話を作成して開きます。",
+	"输入你想做的事，或把下面的示例填入输入框。": "やりたいことを入力するか、下の例文を入力欄に追加してください。",
+	去输入: "入力する",
+	新人引导已完成: "ガイドが完了しました",
+	"你可以在当前会话里继续工作。": "この会話で作業を続けられます。",
+	请选择模型服务: "モデルサービスを選択",
+	配置聊天模型: "チャットモデルの設定",
+	"选择你已有账号的服务，或添加兼容 OpenAI 接口的服务。": "アカウントをお持ちのサービスを選ぶか、OpenAI 互換のサービスを追加してください。",
+	模型服务: "モデルサービス",
+	服务名称: "サービス名",
+	"填写服务商提供的模型 ID": "サービスが指定するモデル ID を入力",
+	"获取 API Key": "API キーを取得",
+	服务文档: "サービスのドキュメント",
+	稍后配置: "後で設定",
+	"自定义（兼容 OpenAI）": "カスタム（OpenAI 互換）",
+	"选择模型服务并填写 API Key": "モデルサービスを選び、API キーを入力",
+	"开始使用 Sunday": "Sunday を始める",
+	"无法退出 Sunday。请完全退出应用，让安装程序继续。": "Sunday を終了できませんでした。インストールを続けるには、アプリを完全に終了してください。",
 	交互内容: "インタラクティブコンテンツ",
-	"关掉卡片不会中断下载，可以继续用 Sunday；点左侧的更新图标回来看进度。": "カードを閉じてもダウンロードは続きます。Sunday を使いながら、左側の更新アイコンから進捗を確認できます。",
+	"关掉卡片不会中断下载，可以继续用 Sunday；点左上角的更新图标回来看进度。": "カードを閉じてもダウンロードは続きます。Sunday を使いながら、左上の更新アイコンから進捗を確認できます。",
 	"安装包已下载并校验；点「立即安装」后 Sunday 会退出，装好后自动打开。": "インストーラーはダウンロードと検証が完了しています。「今すぐインストール」を押すと Sunday が終了し、完了後に自動で起動します。",
 	更新已就绪: "アップデートの準備ができました",
 	查看代码: "コードを表示",
@@ -9782,6 +10516,8 @@ var Ec = {
 	不可用: "利用できません",
 	不归档: "アーカイブされていません",
 	不迭代: "反復していません",
+	全部星级: "すべての評価",
+	按最低星级筛选: "最低評価で絞り込む",
 	不限: "制限なし",
 	"与运行时的确认通道已断开，恢复连接后才能提交选择。": "ランタイムへの確認チャネルが切断されており、接続が復元されるまで選択を送信できません。",
 	个: "個人的な",
@@ -9970,7 +10706,7 @@ var Ec = {
 	全局上下文加载: "グローバル コンテキストの読み込み",
 	"全局基线适用于所有项目；项目可按同名任务类型覆盖。": "グローバル ベースラインはすべてのプロジェクトに適用されます。プロジェクトは、同じ名前のタスク タイプによって上書きできます。",
 	"全局搜索：跨项目查找会话、消息与学习资料。": "グローバル検索: プロジェクト全体で会話、メッセージ、学習教材を検索します。",
-	全局约束: "グローバル制約",
+	全局约束: "共通の指示",
 	"全局规则作为基线；这里只编辑项目覆盖，同名任务类型以项目规则为准。当前合并后 {0} 条。": "グローバル ルールがベースラインとして使用されます。ここではプロジェクト カバレッジのみが編集され、同じ名前のタスク タイプはプロジェクト ルールの対象となります。現在、{0} 個のアイテムが結合されています。",
 	全局记忆: "グローバルメモリ",
 	"全应用的出口流量走哪里，以及它们信任哪个根证书。": "すべてのアプリケーションの出力トラフィックはどこに送信され、どのルート証明書が信頼されるのか。",
@@ -10155,7 +10891,7 @@ var Ec = {
 	发现新版本时会在顶部显示提示条: "新しいバージョンが見つかったときに上部にツールチップを表示します",
 	发送: "送信",
 	取消: "キャンセル",
-	取消下载: "ダウンロードをキャンセルします",
+	取消下载: "ダウンロードをキャンセル",
 	取消任务: "タスクをキャンセルします",
 	取消固定右侧栏: "右サイドバーの固定を解除する",
 	取消固定左侧栏: "左側の列の固定を解除します",
@@ -10299,6 +11035,11 @@ var Ec = {
 	定时任务模板: "スケジュールされたタスクのテンプレート",
 	定时切换: "スケジュールされた切り替え",
 	实时: "リアルタイム",
+	实时模式设置: "リアルタイムモードの設定",
+	"实时模式下一次模型请求生效，不影响普通聊天。": "リアルタイムモードの次のモデルリクエストから適用され、通常のチャットには影響しません。",
+	留空使用默认行为: "空欄にすると既定の動作になります",
+	"无法读取实时模式设置。": "リアルタイムモードの設定を読み込めませんでした。",
+	"无法保存实时模式设置。": "リアルタイムモードの設定を保存できませんでした。",
 	实时预览: "ライブプレビュー",
 	实测: "実測",
 	审批: "承認",
@@ -10409,7 +11150,7 @@ var Ec = {
 	"已加入队列：{0}": "キューに登録されました: {0}",
 	已压缩: "圧縮",
 	"已发布 v": "公開済み v",
-	已取消: "キャンセルされました",
+	已取消: "キャンセル済み",
 	"已取消完整归档导出。": "完全なアーカイブのエクスポートがキャンセルされました。",
 	已取消暴露: "露出がキャンセルされました",
 	已取消队列运行: "キューの実行がキャンセルされました",
@@ -10432,7 +11173,7 @@ var Ec = {
 	"已新增触发器，请填写配置后保存。": "新しいトリガーが追加されました。設定を入力して保存してください。",
 	"已是最新版本（v": "すでに最新バージョン (v",
 	"内部测试版，已跳过应用内更新检查（请用 update-constant.ps1 更新）": "内部テスト版のため、アプリ内更新はスキップされます（update-constant.ps1 で更新してください）。",
-	已暂停: "一時停止中",
+	已暂停: "一時停止",
 	"已暂停（单步）": "一時停止中 (シングルステップ)",
 	已暴露: "公開されました",
 	"已暴露：{0}": "公開されました: {0}",
@@ -10567,7 +11308,7 @@ var Ec = {
 	恢复: "回復",
 	"恢复 {0}": "{0} を復元",
 	恢复到成果库: "結果ライブラリに復元",
-	恢复默认: "デフォルトに戻す",
+	恢复默认: "既定に戻す",
 	"想了解什么？": "何を知りたいですか?",
 	"想如何整理笔记…": "メモを整理する方法...",
 	"想学什么…": "何を学びたいですか...",
@@ -10604,6 +11345,13 @@ var Ec = {
 	打开工作区: "ワークスペースを開く",
 	打开左侧会话栏: "左側の会話バーを開く",
 	"打开快捷操作，当前模式 {0}": "ショートカット操作を開く、現在のモード {0}",
+	接收文件夹: "受信フォルダー",
+	更改文件夹: "変更",
+	历史位置: "以前の場所",
+	"接收文件夹不可用，请连接磁盘或更改位置。": "受信先を利用できません。ドライブを接続するか、保存先を変更してください。",
+	"新文件直接存到这里，旧文件不会移动。": "新しいファイルだけをここに保存します。既存のファイルは移動しません。",
+	"默认按日期分文件夹保存。": "既定では日付別のフォルダーに保存します。",
+	无法读取接收文件夹: "受信先を読み込めません",
 	打开文件夹: "フォルダーを開く",
 	"打开文件夹 {0}": "フォルダー {0} を開きます",
 	打开的工作流: "ワークフローを開く",
@@ -10675,6 +11423,12 @@ var Ec = {
 	"排队失败：{0}": "キューイングに失敗しました: {0}",
 	"排除的默认上下文文件（except）": "除外されたデフォルトのコンテキスト ファイル (例外)",
 	接口类型: "インターフェイスの種類",
+	无匹配结果: "一致する結果がありません",
+	部署名称: "デプロイ名",
+	填写服务商控制台中的部署名称: "プロバイダーの管理画面に表示されるデプロイ名を入力",
+	需填写接口地址: "エンドポイントの入力が必要",
+	请将接口地址中的占位符替换为实际值: "API アドレスのプレースホルダーを実際の値に置き換えてください",
+	请填写部署名称: "デプロイ名を入力してください",
 	接口类型与适配参数: "インターフェースのタイプと適応パラメータ",
 	"接收 {0} 消息失败": "{0} メッセージの受信に失敗しました",
 	"接收工作流输入。": "ワークフロー入力を受信します。",
@@ -10769,6 +11523,12 @@ var Ec = {
 	教学配图: "絵を教える",
 	数据: "データ",
 	整理: "整理する",
+	记忆位置: "記憶の保存場所",
+	按项目浏览方案: "プロジェクト別に計画を表示",
+	方案操作: "計画の操作",
+	资料库分类: "ライブラリの分類",
+	知识: "ナレッジ",
+	项目资料: "プロジェクト資料",
 	文件: "ファイル",
 	"文件 {0}": "ファイル {0}",
 	"文件 · ": "ファイル ·",
@@ -11152,7 +11912,7 @@ var Ec = {
 	测试超时: "テストがタイムアウトしました",
 	测试通过: "テストに合格しました",
 	浏览: "参照",
-	"浏览…": "参照...",
+	"浏览…": "参照…",
 	"浏览了{0}个目录": "{0} ディレクトリを参照しました",
 	"浏览了{0}个目录…": "{0} ディレクトリが参照されました...",
 	浮梦: "浮かぶ夢",
@@ -12301,6 +13061,7 @@ var Ec = {
 	拖动调整大小: "ドラッグでサイズ変更",
 	首页设置: "ホーム設定",
 	问候语: "あいさつ",
+	"Browser 应用": "ブラウザーアプリ",
 	快捷入口: "クイック操作",
 	隐藏快捷入口: "クイック操作を隠す",
 	后退: "戻る",
@@ -12355,6 +13116,7 @@ var Ec = {
 	有设备等待确认配对: "ペアリングの確認を待っているデバイスがあります",
 	待确认设备: "確認待ちのデバイス",
 	"用 Sunday M 扫码后在这台电脑上确认配对。二维码 5 分钟内有效，每张仅供一台设备申请。": "Sunday M で QR コードを読み取り、このパソコンでペアリングを確認してください。QR コードの有効期限は 5 分間で、1 件につき 1 台のデバイスが申請できます。",
+	"相机对不上焦时，复制配对码发到手机上粘贴也能连。": "カメラで読み取れないときは、ペアリングコードをコピーしてスマートフォンに貼り付けても接続できます。",
 	"二维码生成失败。可以重试，或复制配对码。": "QR コードを表示できません。再試行するか、ペアリングコードをコピーしてください。",
 	"复制失败，请手动选中配对码。": "コピーできませんでした。ペアリングコードを手動で選択してください。",
 	复制配对码: "ペアリングコードをコピー",
@@ -12367,10 +13129,593 @@ var Ec = {
 	文档列表读取失败: "ドキュメント一覧を読み込めませんでした",
 	没有随包文档: "同梱ドキュメントがありません",
 	"这个版本没有随包文档。": "このバージョンには同梱ドキュメントがありません。",
-	"Wiki 是随安装包分发的只读文档；重装或更新后再看。": "Wiki はインストーラーに同梱される読み取り専用のドキュメントです。再インストールまたは更新後に表示されます。"
-}, kc = {
+	"Wiki 是随安装包分发的只读文档；重装或更新后再看。": "Wiki はインストーラーに同梱される読み取り専用のドキュメントです。再インストールまたは更新後に表示されます。",
+	进入方案: "プランを見る",
+	"所有项目的方案都在这里 — 选一个项目进去看。": "すべてのプロジェクトのプランがここにあります。プロジェクトを選んで開いてください。",
+	"还没有项目 — 先建一个项目，方案会写进它的「方案」文件夹。": "プロジェクトがまだありません。作成すると、プランはその「方案」フォルダーに書き込まれます。",
+	先进入一个项目的方案: "先にプロジェクトのプランを開いてください",
+	搜索位置: "場所を検索",
+	"全局与各项目的记忆都在这里 — 选一个位置进去看。": "グローバルと各プロジェクトの記憶がここにあります。場所を選んで開いてください。",
+	打开全局记忆: "グローバル記憶を開く",
+	先进入一个位置: "先に場所を開いてください",
+	"还没有项目 — 先建一个项目，资料库会把文件归到它下面。": "プロジェクトがまだありません。作成すると、ライブラリはファイルをその下に整理します。",
+	"专题 · {0}": "トピック · {0}",
+	未分类: "未分類",
+	设计状态: "設計ステータス",
+	草案: "草案",
+	生效: "有効",
+	已归档: "アーカイブ済み",
+	已废弃: "廃止",
+	实施状态: "実施ステータス",
+	未实施: "未実施",
+	实施中: "実施中",
+	待验收: "受け入れ待ち",
+	已验收: "受け入れ済み",
+	专题: "トピック",
+	保存信息: "情報を保存",
+	复制全文: "全文をコピー",
+	全部专题: "すべてのトピック",
+	实施: "実施",
+	排序: "並び順",
+	最近修改: "最近の更新",
+	"类型（可选）": "タイプ（任意）",
+	"未分类 — 先写内容，之后再定": "未分類 — まず本文を書き、後で決める",
+	"PRD · 产品需求文档": "PRD · 製品要件定義",
+	"SPEC · 技术规范": "SPEC · 技術仕様",
+	"DESIGN · 设计方案": "DESIGN · 設計案",
+	"RESEARCH · 调研方案": "RESEARCH · 調査計画",
+	"EXP · 实验方案": "EXP · 実験計画",
+	"PLAN · 实施方案": "PLAN · 実施計画",
+	"AUDIT · 审查方案": "AUDIT · 監査計画",
+	"REPORT · 结果报告": "REPORT · 結果レポート",
+	"ARCH · 架构设计": "ARCH · アーキテクチャ設計",
+	"ADR · 架构决策记录": "ADR · アーキテクチャ決定記録",
+	"RFC · 提案与讨论": "RFC · 提案と議論",
+	"POC · 概念验证": "POC · 概念実証",
+	"TEST · 测试方案": "TEST · テスト計画",
+	"MIG · 迁移方案": "MIG · 移行計画",
+	"SOP · 标准操作流程": "SOP · 標準作業手順",
+	"RCA · 根因分析": "RCA · 根本原因分析",
+	讨论: "議論",
+	"和助手讨论这份方案的目标、范围与前提": "ゴール・範囲・前提をアシスタントと話し合う",
+	审查: "レビュー",
+	请助手审查方案的合理性与可行性: "計画の妥当性と実現可能性をレビューしてもらう",
+	修订: "修正",
+	"按新想法修订这份方案，不重复创建": "新しい考えでこの計画を修正し、重複して作らない",
+	"按这份方案开工，在新会话里推进": "この計画で新しいセッションを開始する",
+	检查落实情况: "実施状況を確認",
+	对照方案核对实际做到了哪一步: "計画に対して実際どこまで進んだか確認する",
+	"与 Agent 讨论": "エージェントと議論",
+	审查方案: "計画をレビュー",
+	"围绕它的目标、范围、约束与未答问题和我讨论；没定的事先问，不要替我拍板。": "ゴール・範囲・制約・未回答の問いについて私と話し合ってください。未確定のことはまず質問し、私の代わりに決めないでください。",
+	"审查它的目标、范围、约束与可执行性，指出遗漏、矛盾与过度设计；有问题写回方案或同专题的审查记录，不只给口头评价。": "ゴール・範囲・制約・実行可能性をレビューし、抜け・矛盾・過剰設計を指摘してください。問題は口頭だけでなく、計画または同じトピックの監査記録に書き戻してください。",
+	"按我这次的要求修订它：只改要求的部分，其余保持原样；有冲突的地方一并修正并告诉我。": "今回の要望どおりに修正してください。求められた部分だけを変え、他はそのままにします。矛盾があれば併せて直し、私に伝えてください。",
+	"对照它核实实际落实情况：检查文件、测试与运行结果，逐条给出 PASS / PARTIAL / FAIL / UNVERIFIED / BLOCKED 和证据；没有证据的不算完成。": "実際の実施状況を計画と照合してください。ファイル・テスト・実行結果を確認し、各項目に PASS / PARTIAL / FAIL / UNVERIFIED / BLOCKED と根拠を付けてください。根拠のないものは完了としません。",
+	"先用 read_file 读回这份方案（{0}）。": "まず read_file でこの計画を読み戻してください（{0}）。",
+	"先用 read_file 读回这份方案，它属于项目「{0}」，存放在 {1}（当前项目之外，读取需要先申请访问批准）。": "まず read_file でこの計画を読み戻してください。プロジェクト「{0}」に属し、{1} にあります（現在のプロジェクト外のため、読み取りにはアクセス承認が必要です）。",
+	"对照仓库现状核对需求与步骤，有出入的地方先记下结论并更新方案文件；然后按 execute-plan 的流程把目标与步骤装进当前会话的清单，再逐步开工。": "リポジトリの現状と要件・手順を照合し、相違点は結論を記録して計画ファイルを更新してください。その後 execute-plan の手順でゴールと手順をこのセッションのチェックリストに入れ、順に進めてください。",
+	"处理方案《{0}》。": "計画「{0}」に取り組みます。",
+	"方案文件的修改写回它原来的位置，不要另建一份。": "計画ファイルの変更は元の場所に書き戻し、別のコピーを作らないでください。",
+	当前环境不支持选择文件: "この環境ではファイルを選択できません",
+	全局搜索: "全体検索",
+	返回设置: "設定に戻る",
+	配对码: "ペアリングコード",
+	粘贴长码: "ペアリングコードを貼り付け",
+	配对长码: "長いペアリングコード",
+	还没有项目: "プロジェクトはまだありません",
+	"项目保存工作目录、会话和运行配置。": "作業フォルダー、チャット、実行設定をプロジェクトにまとめます。",
+	"在手机或平板上使用这台电脑。新设备只需配对一次。": "スマートフォンやタブレットからこのコンピューターを使えます。新しい端末のペアリングは一度だけです。",
+	添加设备: "端末を追加",
+	"暂时无法生成二维码：{0}": "QRコードを生成できませんでした：{0}",
+	二维码已过期: "QRコードの有効期限が切れました",
+	"只确认你刚才操作的设备。": "今操作している端末だけを確認してください。",
+	新设备: "新しい端末",
+	"设备标识 {0}": "端末ID {0}",
+	"用 Sunday M 扫码，再回到这里确认设备。": "Sunday MでQRコードを読み取り、この画面で端末を確認してください。",
+	"正在绘制二维码…": "QRコードを描画しています…",
+	"二维码生成失败。可重试，或使用配对码。": "QRコードを描画できません。再試行するか、ペアリングコードを使ってください。",
+	查看配对码: "ペアリングコードを表示",
+	"{0} 已连接。": "{0}が接続されました。",
+	"已确认 {0}，它会自动连接。": "{0}を承認しました。自動的に接続します。",
+	"已拒绝 {0}。如果是你的设备，请生成新码。": "{0}を拒否しました。ご自分の端末の場合は新しいコードを生成してください。",
+	"正在更新配对码…": "ペアリングコードを更新中…",
+	"打开手机或平板上的 Sunday M，准备扫码。": "スマートフォンやタブレットでSunday Mを開き、コードを読み取ってください。",
+	重新生成二维码: "新しいQRコードを生成",
+	更多连接选项: "その他の接続オプション",
+	刷新状态: "状態を更新",
+	"没有收到配对码，请重试。": "ペアリングコードを受信できませんでした。再試行してください。",
+	"无法处理这条配对申请，请刷新后重试。": "このペアリング要求を処理できません。更新して再試行してください。",
+	配对完成: "ペアリング完了",
+	"仅向可信设备出示，配对后此码失效": "信頼できる端末にのみ提示してください。ペアリング後は無効になります。",
+	出示我的配对码: "自分のコードを表示",
+	只与可信设备配对: "信頼できる端末とだけペアリングしてください",
+	"在另一台设备上打开 Sunday，扫码连接这台电脑。": "別の端末で Sunday を開き、この PC のコードをスキャンします。",
+	"在哪里找到配对码？": "ペアリングコードはどこ？",
+	"在电脑上出示，手机或平板扫码": "PC に表示し、スマホやタブレットでスキャン",
+	"在电脑的 Sunday 里打开「我的配对码」": "PC の Sunday で「自分のペアリングコード」を開きます。",
+	"在电脑的「设备连接」里，点本机卡片上的「连接此设备」。": "PC の「デバイス接続」で、この PC の「このデバイスに接続」を選びます。",
+	我的配对码: "自分のペアリングコード",
+	或输入对方的配对码: "または相手のコードを入力",
+	扫码配对: "スキャンしてペアリング",
+	放大二维码: "QR コードを拡大",
+	查看电脑配对码: "PC のコードを表示",
+	"用手机或平板扫码，或复制完整配对码到另一台设备，再在出码电脑上确认。": "スマホやタブレットでスキャンするか、コード全体を別の端末にコピーして、コードを表示した PC で承認してください。",
+	电脑配对码: "PC のペアリングコード",
+	粘贴完整配对码: "コード全体を貼り付け",
+	设备配对: "デバイスのペアリング",
+	"请用另一台设备扫码，或复制下方配对码": "別の端末でスキャンするか、下のコードをコピーしてください。",
+	"请输入电脑上显示的完整配对码。": "PC に表示されたコード全体を入力してください。",
+	这台电脑: "この PC",
+	连接其他设备: "別の端末に接続",
+	配对: "ペアリング",
+	配对帮助: "ペアリングのヘルプ",
+	"等待确认超时，请重新配对。": "承認がタイムアウトしました。もう一度ペアリングしてください。",
+	"正在打开相机…": "カメラを起動中…",
+	用刚才的配对码重试: "同じコードで再試行",
+	"二维码生成失败。请重试，或使用配对码。": "QR コードを作成できません。再試行するか、ペアリングコードをお使いください。",
+	回到此窗口查看二维码: "このウィンドウに戻ると QR コードが表示されます。",
+	"当前版本不能代这台设备取码。请在该设备上打开「设备连接」。": "この端末では取得できません。対象の端末で「デバイス接続」を開いてください。",
+	显示配对码: "ペアリングコードを表示",
+	"正在准备二维码…": "QR コードを準備中…",
+	重置配对码: "ペアリングコードをリセット",
+	连接此设备: "このデバイスに接続",
+	设备连接: "デバイス接続",
+	重新读取: "再読み込み",
+	"配对码已更新，请再点一次复制。": "コードが更新されました。もう一度コピーしてください。",
+	"正在读取配对码…": "ペアリングコードを取得中…",
+	"复制失败，请手动选择配对码。": "コピーできません。コードを選択して手動でコピーしてください。",
+	"这台电脑暂无可用配对码，请先处理电脑上的配对申请。": "PC で保留中のペアリング要求を処理してから、コードを取得してください。",
+	"这台电脑当前未连接，无法读取它的配对码。": "PC に接続できないため、コードを取得できません。",
+	"无法读取这台电脑的配对码，请确认电脑端支持此功能。": "コードを取得できません。PC がこの機能に対応しているか確認してください。",
+	"正在使用另一台电脑，请切换后再读取配对码。": "この PC に切り替えてからコードを取得してください。",
+	其他设备: "他のデバイス",
+	这台手机: "このスマホ",
+	还没有其他已配对设备: "ペアリング済みのデバイスはありません",
+	"在对方电脑上打开「我的配对码」": "相手の PC で「自分のペアリングコード」を開きます。",
+	"在对方电脑的 Sunday 中，点本机卡片上的「我的配对码」。": "相手の PC で Sunday を開き、「このデバイス」の「自分のペアリングコード」を選びます。",
+	本机更多操作: "このデバイスの操作",
+	修改密码: "パスワードを変更",
+	远程桌面: "リモートデスクトップ",
+	文件传输: "ファイル転送",
+	已配对: "ペアリング済み",
+	"已配对 · 远控密码已就绪": "ペアリング済み・パスワード設定済み",
+	"已配对 · 当前连接": "ペアリング済み・接続中",
+	"已配对 · 已连接": "ペアリング済み・接続済み",
+	"已配对 · 当前使用": "ペアリング済み・使用中",
+	撤销配对: "ペアリング解除",
+	本机设备: "このデバイス",
+	当前使用: "使用中",
+	正在使用其他设备: "他のデバイスを使用中",
+	切到本机: "このデバイスに切り替える",
+	切换工作设备: "このデバイスに切り替える",
+	后台保持连接: "バックグラウンドで接続を維持",
+	"开启后会显示一条低优先级通知，减少系统在后台把连接挂起。": "優先度の低い通知を表示して、バックグラウンド接続の中断を防ぎます。",
+	"选择在哪里工作：这台手机，或一台配对过的电脑。": "このスマホまたはペアリング済みの PC で作業できます。",
+	更多操作: "その他の操作",
+	断开: "切断",
+	只撤回远控: "リモート操作のみを取り消す",
+	剪贴板: "クリップボード",
+	允许此设备同步剪贴板: "このデバイスにクリップボードの同期を許可",
+	查看密码: "パスワードを表示",
+	设置密码: "パスワードを設定",
+	等待手机配对: "スマホのペアリングを待機中",
+	等待连接密码就绪: "接続パスワードを準備中",
+	允许连接本机: "この PC への接続を許可",
+	本机已停止接受连接: "この PC への接続はオフです",
+	允许其他设备连接本机: "他のデバイスからこの PC への接続を許可",
+	"启动 Sunday 时自动允许连接本机": "Sunday の起動時に接続を受け付ける",
+	"停止接受连接？已连接本机的设备会断开，正在接收的文件会中断。配对和启动设置不变。": "この PC への接続の受け付けを停止しますか？ 接続中のデバイスは切断され、ファイルの受信は中断されます。ペアリングと起動設定は変更されません。",
+	本机配对码: "この PC のペアリングコード",
+	输入对方配对码: "相手のペアリングコードを入力",
+	允许连接本机并显示配对码: "この PC への接続を許可してコードを表示",
+	"搜索供应商、网址或模型 ID": "プロバイダー、URL、モデル ID で検索",
+	更多供应商: "その他のプロバイダー",
+	常用: "よく使う",
+	"{0} 个模型": "モデル {0} 件",
+	显示更多: "さらに表示",
+	"搜索模型 ID": "モデル ID を検索",
+	"以字母或数字开头，可含点、下划线和短横线，最多 128 位": "先頭は英数字。ピリオド、アンダースコア、ハイフンを含む 128 文字まで。",
+	已有服务: "起動済みサーバー",
+	下载运行组件: "実行環境をダウンロード中",
+	正在校验并准备组件: "実行環境を検証中",
+	检查部署方案: "構成を確認中",
+	正在加载模型: "モデルを読み込み中",
+	"Strata 正在下载或加载模型": "Strata がモデルを準備中",
+	下载显卡引擎: "GPU エンジンをダウンロード中",
+	准备模型文件: "モデルファイルを準備中",
+	正在校验本机模型: "ローカルモデルを検証中",
+	"含约 0.9 GB 的视觉配套文件，本次只启用文本。": "約 0.9 GB の画像処理用ファイルを含みます。今回はテキストのみを使用します。",
+	正在准备: "準備中",
+	无需下载模型: "モデルのダウンロードは不要",
+	本地服务: "ローカルサーバー",
+	本地模型: "ローカルモデル",
+	此设备: "このデバイス",
+	"仅预览，不会安装或启动模型。": "プレビューのみ。モデルのインストールや起動は行いません。",
+	"可以先返回，任务会在后台继续。": "前の画面に戻っても準備は続きます。",
+	"停止将中断当前生成，保留模型文件和配置。": "停止すると生成中の応答は中断されます。ファイルと設定は残ります。",
+	已在模型目录中: "追加済み",
+	添加到模型目录: "カタログに追加",
+	模型来源: "モデルの種類",
+	预计下载: "ダウンロード見込み",
+	磁盘可用: "空き容量",
+	原文件: "元のファイル",
+	"另需下载显卡引擎，大小未计入上方估算。": "GPU エンジンは別途ダウンロードが必要です。上記の容量には含まれません。",
+	运行组件目录: "実行環境のフォルダー",
+	模型文件夹: "モデルのフォルダー",
+	重新选择: "選び直す",
+	下载并启动: "ダウンロードして起動",
+	启动: "起動",
+	可用空间不足: "空き容量が足りません",
+	"用显卡和内存协同推理。先看下载量，再决定是否启动。": "GPU とメインメモリを併用します。起動前にダウンロード容量を確認できます。",
+	模型版本: "モデルの種類",
+	"检查不下载模型。缺少 Strata 组件时需下载约 64 MB。": "確認時にモデルはダウンロードされません。Strata のコンポーネントがない場合は約 64 MB のダウンロードが必要です。",
+	查看部署计划: "構成を確認",
+	"直接读取本机 GGUF，不复制原文件。请选择可信来源的模型。": "信頼できる GGUF ファイルを選択してください。元のファイルはコピーされません。",
+	运行方式: "実行方式",
+	"首次启动需下载运行组件。": "初回起動時に実行環境をダウンロードします。",
+	"选择 GGUF": "GGUF を選択",
+	连接正在运行的服务: "起動済みサーバーに接続",
+	"仅查询本机的模型列表。请确认服务可信，模型实际在本地运行。": "この端末上のモデル一覧だけを確認します。信頼できるサーバーでモデルがローカル実行されているか確認してください。",
+	检测模型: "モデルを検索",
+	"仅添加所选型号，不切换当前对话。": "現在の会話は切り替えず、選択したモデルのみ追加します。",
+	最近运行: "最近使ったモデル",
+	准备启动: "起動準備",
+	已添加本地模型: "ローカルモデルを追加しました",
+	管理本地模型: "ローカルモデルの管理",
+	无需填写: "不要",
+	保存失败: "保存できませんでした",
+	"选择已有账号的服务，或在这台电脑上运行模型。": "お使いのサービスに接続するか、この端末でモデルを実行できます。",
+	供应商与模型: "プロバイダーとモデル",
+	调用台: "プレイグラウンド",
+	模型与供应商视图: "モデルとプロバイダーの表示",
+	"服务的模型列表已改变，请重新检测。": "サーバーのモデル一覧が変わりました。再度確認してください。",
+	部署千问: "Qwen を実行",
+	"导入 GGUF": "GGUF を追加",
+	连接服务: "接続",
+	可用显存: "空き VRAM",
+	可用内存: "空きメモリ",
+	工具调用通过: "ツール呼び出しに成功しました",
+	正在验证工具调用: "ツール呼び出しを確認中",
+	"未通过工具测试，仍可用于对话。": "ツールの確認には失敗しましたが、会話はできます。",
+	"检测未完成，请稍后重试。": "確認が完了しませんでした。後でもう一度お試しください。",
+	"用于 Agent": "Agent で使用",
+	"添加后，在对话的模型列表中选择它。不会替换当前模型。": "追加後、チャットのモデル一覧から選択してください。現在のモデルは変更されません。",
+	"占用更小，适合先在这台电脑上试用。": "必要な容量が少なく、このパソコンでの最初のお試しに向いています。",
+	"使用更高精度的权重，需要更多空间。": "より高精度な重みを使うため、必要な容量が増えます。",
+	未获取到设备信息: "デバイス情報を取得できませんでした",
+	更改: "変更",
+	"目录不可用，请重新选择。": "このフォルダーは使えません。選び直してください。",
+	"更改目录不会移动已有模型。": "フォルダーを変更しても既存のモデルは移動しません。",
+	"Agent 工具调用": "Agent ツール",
+	"用随机样本验证模型能否调用工具并读回结果，不读取你的文件。": "ランダムなサンプルでツールの呼び出しと結果の読み取りを確認します。個人ファイルにはアクセスしません。",
+	重新检测: "再確認",
+	验证工具调用: "ツール呼び出しを確認",
+	"加入模型目录后即可在 Agent 对话中选择。是否能使用工具取决于模型。": "カタログに追加すると Agent のチャットで選べます。ツール対応はモデルによって異なります。",
+	"无法连接 Hugging Face 时，可优先使用 hf-mirror.com 镜像。": "Hugging Face に接続できない場合は hf-mirror.com を優先できます。",
+	优先使用镜像: "ミラーを優先",
+	"此模型已停用。请先在模型目录中启用，再到对话里选择。": "カタログでこのモデルを有効にしてからチャットで選択してください。",
+	"在对话的模型列表中选择此模型即可。": "チャットのモデル一覧からこのモデルを選択してください。",
+	不使用: "未使用",
+	"仅用 CPU": "CPU のみ",
+	"估计为 SSD": "SSD と推定",
+	"使用 hf-mirror.com 镜像": "hf-mirror.com を使う",
+	"可用内存或系统提交额度不足，请先关闭闲置应用。": "メモリまたはコミット可能量が不足しています。使っていないアプリを終了してください。",
+	含运行组件: "ランタイムを含む",
+	层数: "レイヤー数",
+	"已有同名文件或目录异常，请更改文件夹。": "同名ファイルがあるか、フォルダーを利用できません。別のフォルダーを選んでください。",
+	"当前显示本地清单，可切回 Hugging Face 重试。": "ローカル一覧を表示中。Hugging Face に戻して再試行できます。",
+	"当前显示本地清单，可切换到 hf-mirror.com 重试。": "ローカル一覧を表示中。hf-mirror.com で再試行できます。",
+	"按固定版本下载。实际占用与驱动和输入长度有关。": "固定バージョンを取得。使用量はドライバーと入力長により変わります。",
+	无法访问: "アクセス拒否",
+	"无法读取内存余量，请刷新后重新检查。": "空きメモリを確認できません。更新して再試行してください。",
+	智能推荐: "おすすめ",
+	暂不适合: "適合しません",
+	未连接: "未接続",
+	本机已有: "保存済み",
+	"本机已有文件，启动前重新校验。": "保存済みファイルを起動前に再検証します。",
+	本机推荐: "この端末におすすめ",
+	"机械硬盘可以使用，改用 SSD 可缩短加载时间。": "HDD でも使えます。SSD の方が読み込みが速くなります。",
+	查看更多: "もっと見る",
+	模型大小: "モデル容量",
+	"模型磁盘空间不足，请更改文件夹。": "モデル用の容量が不足しています。別のフォルダーを選んでください。",
+	正在下载并校验模型: "モデルをダウンロードして検証中",
+	正在连接: "接続中",
+	版本已核对: "バージョン一致",
+	筛选模型: "モデルの絞り込み",
+	线程: "スレッド",
+	编程: "コード",
+	请求受限: "利用制限中",
+	轻量: "軽量",
+	"运行组件或临时目录所在磁盘空间不足。": "ランタイムまたは一時ファイル用の容量が不足しています。",
+	适合本机: "端末に適合",
+	预计内存: "推定 RAM",
+	预计新增磁盘占用: "追加ディスク容量",
+	预计显存: "推定 VRAM",
+	"内存按完整权重留量，另为驱动保留至少 1 GiB 显存。": "モデル全体の RAM とドライバー用に少なくとも 1 GiB の追加 VRAM を見込みます。",
+	"推荐基于当前可用资源。实际兼容性以启动结果为准。": "現在の空き容量に基づく目安です。実際の互換性は起動時に確認できます。",
+	使用镜像: "ミラーを使う",
+	完成听写: "音声入力を完了",
+	语音输入: "音声入力",
+	轻量中文: "軽量中国語",
+	中英混说: "中国語・英語",
+	"请允许 Sunday 使用麦克风后重试。": "Sunday にマイクの使用を許可してから、もう一度お試しください。",
+	"没有找到麦克风，请连接后重试。": "マイクが見つかりません。接続してから、もう一度お試しください。",
+	"此版本暂不支持本地听写。": "このバージョンではローカル音声入力を利用できません。",
+	"麦克风不可用，请检查设备后重试。": "マイクを利用できません。デバイスを確認してから、もう一度お試しください。",
+	"下载中断，请检查网络或 Sunday 代理设置。": "ダウンロードが中断されました。接続または Sunday のプロキシ設定をご確認ください。",
+	"无法保存语音包，请检查磁盘空间和写入权限。": "音声パックを保存できません。空き容量と書き込み権限をご確認ください。",
+	"语音包校验失败，请重新下载。": "音声パックの検証に失敗しました。再ダウンロードしてください。",
+	"没有听清，请靠近麦克风再试一次。": "音声を認識できません。マイクに近づいてもう一度お試しください。",
+	"本机识别超时，请稍后重试。": "音声入力がタイムアウトしました。しばらくしてからもう一度お試しください。",
+	"无法启动本地听写，请重试。": "ローカル音声入力を開始できません。もう一度お試しください。",
+	"请帮我整理今天的会议记录。": "今日の議事録をまとめてください。",
+	"语音输入 · 右键管理语音包": "音声入力 · 右クリックで音声パックを管理",
+	本地听写: "ローカル音声入力",
+	正在连接麦克风: "マイクに接続中",
+	正在听写: "音声入力中",
+	正在整理文字: "認識結果を処理中",
+	取消听写: "音声入力をキャンセル",
+	"下载后可离线听写。只在本机识别，不保存录音。": "ダウンロード後はオフラインで利用できます。音声はこのデバイス内だけで処理され、保存されません。",
+	"普通话 · 低占用": "標準中国語・低メモリ",
+	"中文与英文 · 自动标点": "中国語と英語・自動句読点",
+	开始听写: "入力開始",
+	下载进度: "ダウンロードの進行状況",
+	关闭面板后可继续下载: "パネルを閉じても続行します",
+	"说完点完成，文字会放进输入框，不会自动发送。": "「完了」で入力欄に追加します。自動送信はしません。",
+	"正在加载语音包，可以直接说话。": "音声パックを読み込んでいます。そのまま話し始めてください。",
+	连续语音: "連続音声入力",
+	"自动分段，文字保存在本机，不保存录音。": "発話を自動で区切ります。端末にテキストを保存し、音声は保存しません。",
+	"无法在本机保存语音文字，请检查磁盘空间和写入权限。": "文字起こしを端末に保存できません。空き容量と書き込み権限を確認してください。",
+	"每轮自动分段，只留在本地。": "発話ごとの区切りをこの端末に保持します。",
+	下载连续语音组件: "発話検出をダウンロード",
+	正在听你说: "聞き取っています",
+	"说完停一下，即可开始下一句。点完成会写入草稿。": "発話の間に短く間を置いてください。「完了」で下書きに入ります。",
+	保留已完成的文字: "完了したテキストを残す",
+	语音设置: "音声設定",
+	语音识别: "音声認識",
+	语音播报: "音声読み上げ",
+	"下载语音模块，在本机听写和播报。也可以稍后在设置里下载。": "音声モジュールをダウンロードすると、この端末で音声入力と読み上げを利用できます。後から設定でもダウンロードできます。",
+	"下一步：语音": "次へ：音声",
+	"把麦克风里的话转成文字。": "マイクで話した内容を文字に変換します。",
+	"用 sunday 的声音读出回复。": "sunday の声で返信を読み上げます。",
+	"此设备不支持此语音模块。": "この端末はこの音声モジュールに対応していません。",
+	"正在启动下载…": "ダウンロードを開始しています…",
+	正在后台准备语音模块: "バックグラウンドで音声モジュールを準備中",
+	另一项下载正在进行: "別のダウンロードが進行中です",
+	"正在检查下载状态…": "ダウンロード状況を確認中…",
+	"暂时无法准备语音模块，请重试。": "音声モジュールを準備できませんでした。もう一度お試しください。",
+	"下载{module}": "{module}をダウンロード",
+	示例语音: "音声サンプル",
+	"你好，欢迎来到 sunday": "你好，欢迎来到 sunday",
+	"示例语音暂不可用。": "音声サンプルを再生できません。",
+	"随应用附带，无需下载模型。": "アプリに同梱されています。モデルのダウンロードは不要です。",
+	"离开这里，下载也会继续。可在设置的语音页面查看进度。": "この画面を閉じてもダウンロードは続きます。音声設定で進み具合を確認できます。",
+	"下载被拒绝，请检查权限后重试。": "ダウンロードが拒否されました。権限を確認してもう一度お試しください。",
+	"无法读取语音下载状态，请重试。": "音声のダウンロード状況を確認できませんでした。もう一度お試しください。",
+	"约 {size} 下载量": "ダウンロード：約 {size}",
+	下载大小待确认: "ダウンロードサイズは未確定です",
+	"已下载 {received} / {total}": "ダウンロード済み：{received} / {total}",
+	"已缓存，无需下载": "キャッシュ済み・ダウンロード不要",
+	"安装{module}": "{module}をインストール",
+	"共享模型 {size}，CUDA 运行组件待定": "共有モデル {size}、CUDA ランタイムのサイズは未確定",
+	应用与组件: "アプリとコンポーネント",
+	"下载在后台继续，随时回来查看。": "ダウンロードはバックグラウンドで続行します。",
+	"{count} 个任务进行中": "{count} 件が進行中",
+	语音能力与应用更新: "音声モジュールとアプリの更新",
+	文件下载: "ファイル",
+	链接与浏览器文件: "リンク・ブラウザーから",
+	"粘贴下载链接，或拖到这里": "ダウンロードリンクを貼り付け・ドロップ",
+	"进行中 {count}": "進行中 {count}",
+	"已完成 {count}": "完了 {count}",
+	筛选文件下载: "ダウンロードの絞り込み",
+	总速度: "合計速度",
+	总量待确认: "合計サイズは未確定",
+	下载设置: "ダウンロード設定",
+	下载详情: "ダウンロードの詳細",
+	同时下载: "同時ダウンロード",
+	同时下载数量: "同時ダウンロード数",
+	失败重试: "再試行",
+	失败重试次数: "再試行回数",
+	全局限速: "全体の速度制限",
+	全局下载限速: "全体のダウンロード速度制限",
+	保存设置: "設定を保存",
+	开始下载: "ダウンロード",
+	下载链接: "ダウンロードURL",
+	更多选项: "オプション",
+	下载默认保存位置: "既定のダウンロード先",
+	自动使用链接中的文件名: "リンクのファイル名を使用",
+	并行数量: "接続数",
+	本次限速: "速度制限",
+	下载限速: "ダウンロード速度制限",
+	"SHA-256（可选）": "SHA-256（任意）",
+	下载完成后自动校验: "ダウンロード後に自動検証",
+	线路: "接続経路",
+	下载线路: "ダウンロード経路",
+	未命名下载: "名称未設定",
+	双击打开文件: "ダブルクリックで開く",
+	暂停下载: "ダウンロードを一時停止",
+	继续下载: "ダウンロードを再開",
+	展开下载详情: "ダウンロードの詳細を表示",
+	收起下载详情: "ダウンロードの詳細を閉じる",
+	单任务限速: "このファイルの速度制限",
+	下载速度限制: "ダウンロード速度制限",
+	优先下载: "優先してダウンロード",
+	校验文件: "ファイルを検証",
+	还没有完成的文件: "完了したファイルはありません",
+	还没有下载记录: "ダウンロード履歴はありません",
+	当前没有进行中的文件: "進行中のファイルはありません",
+	"完成的文件会保留在这里。": "完了したファイルはここに表示されます。",
+	"粘贴链接，或从浏览器开始下载。": "リンクを貼り付けるか、ブラウザーからダウンロードしてください。",
+	"约 {count} 秒": "残り約 {count} 秒",
+	"约 {count} 分钟": "残り約 {count} 分",
+	等待传输: "転送待ち",
+	"下载失败，请检查链接或稍后重试": "ダウンロードに失敗しました。リンクを確認するか、後で再試行してください。",
+	正在下载: "ダウンロード中",
+	正在校验: "検証中",
+	已是最新版本: "最新バージョンです",
+	安装更新: "更新をインストール",
+	停止: "停止",
+	准备: "準備",
+	不限速: "無制限",
+	"自动（跟随加速）": "自動",
+	直接连接: "直接接続",
+	当前代理: "現在のプロキシ",
+	"{count} 个": "{count} 件",
+	"{count} 次": "{count} 回",
+	下载失败: "失敗",
+	待恢复: "再開待ち"
+}, Is = {
+	"更新信息已刷新，请确认后重新下载。": "Update details were refreshed. Confirm before downloading again.",
+	语音识别模块: "Speech recognition",
+	语音播报模块: "Speech playback",
+	音色工坊依赖: "Voice Workshop dependencies",
+	"Sunday 更新": "Sunday update",
+	"Sunday 下载": "Sunday downloads",
+	正在读取状态: "Reading status",
+	待下载: "Not downloaded",
+	正在解包: "Extracting",
+	下载未完成: "Download incomplete",
+	工坊正在训练: "Training in Voice Workshop",
+	此设备暂不支持: "Not supported on this device",
+	未开始: "Not started",
+	正在移交安装: "Starting installer",
+	"连接暂不可用，正在重新读取": "Connection unavailable. Retrying…",
+	"已下载并校验，待安装": "Verified · ready to install",
+	"已知缺件 {size}，另有组件大小待确认": "{size} needed · other component sizes pending",
+	部分组件大小待确认: "Some component sizes are unknown",
+	"还需下载 {size}": "{size} to download",
+	"当前文件 {received} / {total}": "Current file {received} / {total}",
+	"已接收 {received}，总量待确认": "{received} received · total unknown",
+	正在停止: "Stopping",
+	"下载未完成，请重试。": "Download incomplete. Try again.",
+	"网络中断，可重试。": "Connection interrupted. You can retry.",
+	"无法写入，请检查空间或权限。": "Can't write. Check disk space and permissions.",
+	"文件未通过校验，请重试。": "Verification failed. Try again.",
+	"已有任务正在进行，请稍后重试。": "A task is already running. Try again shortly.",
+	正在校验安装包: "Verifying installer",
+	"离开这里，下载也会继续。可在「下载」或语音设置查看进度。": "Downloads continue after you leave. Check progress in Downloads or Voice settings.",
+	下载阶段未完成: "Download failed",
+	文件校验未完成: "Verification incomplete",
+	解包未完成: "Extraction incomplete",
+	代理: "Proxy",
+	加速: "Acceleration",
+	互联: "Device links",
+	网络检查: "Network check",
+	"网络与 DNS": "Network & DNS",
+	连接: "Connections",
+	防护: "Protection",
+	高级与记录: "Advanced & logs",
+	"听得到，也看得到共享画面。": "Microphone and screen sharing are ready.",
+	"麦克风就绪，正在等待共享画面。": "Microphone ready. Waiting for the shared screen.",
+	"已收到共享画面，正在准备麦克风。": "Screen received. Getting the microphone ready.",
+	"正在准备麦克风和共享画面。": "Getting the microphone and screen sharing ready.",
+	"未收到共享屏幕的第一帧，实时模式已停止。": "Realtime stopped because no screen frame arrived.",
+	实时模式模型: "Realtime model",
+	"请在更多中选择可用的实时模型。": "Choose an available realtime model in More.",
+	"所选模型下次进入生效。": "Your model choice applies the next time you enter realtime mode.",
+	"屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。": "Screen images and transcribed text are sent to OpenCode Go. Microphone audio stays on this device.",
+	"无法读取实时模式模型。": "Could not load realtime models.",
+	"无法保存实时模式模型。": "Could not save the realtime model.",
+	实时模型选项: "Realtime model options",
+	"使用本地 Tide": "Use local Tide",
+	"使用 OpenCode Go 会发送所选共享画面和语音转写；麦克风音频留在本机。": "OpenCode Go receives the selected shared view and speech transcripts. Microphone audio stays on this device.",
+	"使用 OpenCode Go": "Use OpenCode Go",
+	"进入后共享整个屏幕并启用麦克风。使用本地 Tide 时，实时输入输出只在本机处理。": "Realtime shares your entire screen and uses your microphone. With local Tide, realtime input and output stay on this device.",
+	语音: "Voice",
+	朗读回复: "Read aloud",
+	"本机合成，正文不上传": "Local speech. Your text stays on this device.",
+	下载并朗读: "Download & play",
+	正在校验语音包: "Verifying speech pack",
+	正在下载语音包: "Downloading speech pack",
+	语音包进度: "Voice pack progress",
+	检查语音包: "Checking voice pack",
+	上一句: "Previous sentence",
+	下一句: "Next sentence",
+	朗读音色: "Voice",
+	朗读语气: "Delivery",
+	朗读速度: "Speed",
+	等待下一句: "Ready for the next turn",
+	正在合成语音: "Preparing audio",
+	继续朗读: "Resume",
+	暂停朗读: "Pause",
+	停止朗读: "Stop reading",
+	此版本暂不支持本机朗读: "Local reading is unavailable on this version.",
+	这条回复没有可朗读的正文: "No prose to read in this reply.",
+	"回复过长，暂时无法朗读": "This reply is too long to read aloud.",
+	"语音包下载中断，请检查网络": "Download interrupted. Check your connection.",
+	语音包安装空间不足: "Not enough space for the voice pack.",
+	"语音包校验失败，请重新下载": "Voice pack is damaged. Download it again.",
+	未能安装语音包: "Could not install voice pack.",
+	"朗读中断，请重试": "Playback stopped. Try again.",
+	月白: "Luna",
+	春禾: "Iris",
+	青屿: "Kai",
+	澄川: "River",
+	随文变调: "Expressive",
+	自然: "Natural",
+	轻柔: "Gentle",
+	明快: "Bright",
+	沉稳: "Steady",
+	好奇: "Curious",
+	sunday: "sunday",
+	"sunday · 情感合成": "sunday · Expressive",
+	"轻量合成 · CPU": "Lightweight · CPU",
+	舒缓: "Relaxed",
+	常速: "Normal",
+	轻快: "Brisk",
+	"显存不足，请释放显存或改用轻量音色": "Not enough GPU memory. Free some space or use a lightweight voice.",
+	后台模型: "Background model",
+	跟随聊天模型: "Follow chat model",
+	"后台模型不可用时，使用当前或最近的聊天模型。": "If the background model is unavailable, use the current or most recent chat model.",
+	继续配置: "Continue setup",
+	自定义服务: "Custom service",
+	选择预设: "Choose a preset",
+	"自动整理记忆，并在会话中使用。": "Automatically organize memory and use it in conversations.",
+	代理偏好: "Agent preferences",
+	偏好: "Preferences",
+	"这些偏好适用于整个工作台，可随时在设置中调整。": "These preferences apply across the workspace. You can change them in Settings.",
+	默认审批: "Default approvals",
+	主动记忆: "Active memory",
+	"例如：用中文回复，并在修改文件前说明计划。": "For example, reply in English and explain your plan before editing files.",
+	直接开始: "Start now",
+	"稍后配置，直接开始": "Start now, set up later",
+	配置进度: "Setup progress",
+	连接第一个模型: "Connect your first model",
+	"正在检查并保存…": "Checking and saving…",
+	验证并继续: "Verify and continue",
+	"这里只检查模型列表，不发送聊天请求。服务没有模型列表时，可先保存，实际可用性以聊天为准。": "This checks the model list without sending a chat request. If the service has no model list, you can still save it. Try a chat to confirm it works.",
+	会话模式: "Conversation mode",
+	轻度: "Light",
+	中等: "Medium",
+	高强度: "High",
+	完成配置: "Finish setup",
+	"无法打开会话：{0}": "Could not open the conversation: {0}",
+	新人引导: "Getting started",
+	打开工作目录: "Open a working folder",
+	发送第一条消息: "Send your first message",
+	连接聊天模型: "Connect a chat model",
+	选一个工作目录: "Choose a working folder",
+	"选择已有项目打开会话，也可以用其他文件夹新建项目。": "Choose an existing project to open a conversation, or create a project from another folder.",
+	"选一个文件夹作为项目。Sunday 会一起创建并打开第一个会话。": "Choose a folder for your project. Sunday will create and open your first conversation.",
+	"输入你想做的事，或把下面的示例填入输入框。": "Type what you want to do, or add the example below to the message box.",
+	去输入: "Start typing",
+	新人引导已完成: "Getting started complete",
+	"你可以在当前会话里继续工作。": "You can keep working in this conversation.",
+	请选择模型服务: "Select a model service",
+	配置聊天模型: "Configure a chat model",
+	"选择你已有账号的服务，或添加兼容 OpenAI 接口的服务。": "Choose a service you have an account with, or add an OpenAI-compatible service.",
+	模型服务: "Model service",
+	服务名称: "Service name",
+	"填写服务商提供的模型 ID": "Enter the model ID provided by the service",
+	"获取 API Key": "Get an API key",
+	服务文档: "Service documentation",
+	稍后配置: "Set up later",
+	"自定义（兼容 OpenAI）": "Custom (OpenAI-compatible)",
+	"选择模型服务并填写 API Key": "Select a model service and enter an API key",
+	"开始使用 Sunday": "Get started with Sunday",
+	"无法退出 Sunday。请完全退出应用，让安装程序继续。": "Sunday could not exit. Quit the app completely to let the installer continue.",
 	交互内容: "Interactive content",
-	"关掉卡片不会中断下载，可以继续用 Sunday；点左侧的更新图标回来看进度。": "Closing this card keeps the download running in the background — carry on with Sunday and click the update icon on the left to see the progress.",
+	"关掉卡片不会中断下载，可以继续用 Sunday；点左上角的更新图标回来看进度。": "Closing this card keeps the download running in the background — carry on with Sunday and click the update icon in the upper-left corner to see the progress.",
 	"安装包已下载并校验；点「立即安装」后 Sunday 会退出，装好后自动打开。": "The installer is downloaded and verified. “Install now” quits Sunday and reopens it when the installation finishes.",
 	更新已就绪: "Update ready",
 	查看代码: "View source",
@@ -12576,6 +13921,8 @@ var Ec = {
 	不可用: "Not available",
 	不归档: "Not archived",
 	不迭代: "Not iterating",
+	全部星级: "All ratings",
+	按最低星级筛选: "Filter by minimum rating",
 	不限: "No limit",
 	"与运行时的确认通道已断开，恢复连接后才能提交选择。": "The confirmation channel to the runtime has been disconnected and the selection cannot be submitted until the connection is restored.",
 	个: "indivual",
@@ -12764,7 +14111,7 @@ var Ec = {
 	全局上下文加载: "Global context loading",
 	"全局基线适用于所有项目；项目可按同名任务类型覆盖。": "Global baselines apply to all projects; projects can be overridden by task type with the same name.",
 	"全局搜索：跨项目查找会话、消息与学习资料。": "Global search: Find conversations, messages, and learning resources across projects.",
-	全局约束: "Global constraints",
+	全局约束: "Global instructions",
 	"全局规则作为基线；这里只编辑项目覆盖，同名任务类型以项目规则为准。当前合并后 {0} 条。": "Global rules are used as the baseline; only project coverage is edited here, and the task type with the same name is subject to project rules. There are currently {0} items merged.",
 	全局记忆: "Global memory",
 	"全应用的出口流量走哪里，以及它们信任哪个根证书。": "Where does all application egress traffic go, and which root certificates do they trust.",
@@ -13093,6 +14440,11 @@ var Ec = {
 	定时任务模板: "Scheduled task template",
 	定时切换: "Scheduled switching",
 	实时: "real time",
+	实时模式设置: "Realtime settings",
+	"实时模式下一次模型请求生效，不影响普通聊天。": "Applies to the next model request in realtime mode, not regular chats.",
+	留空使用默认行为: "Leave blank to use defaults",
+	"无法读取实时模式设置。": "Could not load realtime settings.",
+	"无法保存实时模式设置。": "Could not save realtime settings.",
 	实时预览: "Live preview",
 	实测: "Measured",
 	审批: "Approval",
@@ -13203,7 +14555,7 @@ var Ec = {
 	"已加入队列：{0}": "Queued: {0}",
 	已压缩: "Compressed",
 	"已发布 v": "Published v",
-	已取消: "Canceled",
+	已取消: "Cancelled",
 	"已取消完整归档导出。": "Full archive export canceled.",
 	已取消暴露: "Exposure canceled",
 	已取消队列运行: "Queue run canceled",
@@ -13398,6 +14750,13 @@ var Ec = {
 	打开工作区: "Open workspace",
 	打开左侧会话栏: "Open the left conversation bar",
 	"打开快捷操作，当前模式 {0}": "Open shortcut operation, current mode {0}",
+	接收文件夹: "Receive folder",
+	更改文件夹: "Change folder",
+	历史位置: "Previous folders",
+	"接收文件夹不可用，请连接磁盘或更改位置。": "Folder unavailable. Reconnect your drive or choose a different folder.",
+	"新文件直接存到这里，旧文件不会移动。": "New files go here. Existing files stay where they are.",
+	"默认按日期分文件夹保存。": "Saved in dated folders by default.",
+	无法读取接收文件夹: "Cannot load the receive folder",
 	打开文件夹: "Open folder",
 	"打开文件夹 {0}": "Open folder {0}",
 	打开的工作流: "Open workflow",
@@ -13469,6 +14828,12 @@ var Ec = {
 	"排队失败：{0}": "Queuing failed: {0}",
 	"排除的默认上下文文件（except）": "Excluded default context file (except)",
 	接口类型: "Interface type",
+	无匹配结果: "No matching results",
+	部署名称: "Deployment name",
+	填写服务商控制台中的部署名称: "Enter the deployment name from your provider console",
+	需填写接口地址: "Custom endpoint required",
+	请将接口地址中的占位符替换为实际值: "Replace the placeholders in the API address with your actual values",
+	请填写部署名称: "Enter the deployment name",
 	接口类型与适配参数: "Interface type and adaptation parameters",
 	"接收 {0} 消息失败": "Failed to receive {0} message",
 	"接收工作流输入。": "Receive workflow input.",
@@ -13563,10 +14928,16 @@ var Ec = {
 	教学配图: "Teaching pictures",
 	数据: "Data",
 	整理: "Organize",
+	记忆位置: "Memory locations",
+	按项目浏览方案: "Browse plans by project",
+	方案操作: "Plan actions",
+	资料库分类: "Library categories",
+	知识: "Knowledge",
+	项目资料: "Project materials",
 	文件: "File",
 	"文件 {0}": "File {0}",
 	"文件 · ": "File ·",
-	文件名: "file name",
+	文件名: "File name",
 	"文件名（如 TEAM_RULES.md）": "File name (such as TEAM_RULES.md)",
 	文件夹: "Folder",
 	文件夹名: "Folder name",
@@ -13946,7 +15317,7 @@ var Ec = {
 	测试超时: "Test timed out",
 	测试通过: "Test passed",
 	浏览: "Browse",
-	"浏览…": "Browse...",
+	"浏览…": "Browse…",
 	"浏览了{0}个目录": "{0} directories browsed",
 	"浏览了{0}个目录…": "{0} directories browsed...",
 	浮梦: "Floating Dreams",
@@ -15095,6 +16466,7 @@ var Ec = {
 	拖动调整大小: "Drag to resize",
 	首页设置: "Home settings",
 	问候语: "Greeting",
+	"Browser 应用": "Browser apps",
 	快捷入口: "Quick actions",
 	隐藏快捷入口: "Hide quick actions",
 	后退: "Back",
@@ -15149,6 +16521,7 @@ var Ec = {
 	有设备等待确认配对: "A device is waiting for pairing approval",
 	待确认设备: "Devices awaiting approval",
 	"用 Sunday M 扫码后在这台电脑上确认配对。二维码 5 分钟内有效，每张仅供一台设备申请。": "Scan with Sunday M, then confirm pairing on this computer. Each QR code is valid for 5 minutes and accepts a request from one device.",
+	"相机对不上焦时，复制配对码发到手机上粘贴也能连。": "If the camera won’t focus, copy the pairing code and paste it on your phone instead.",
 	"二维码生成失败。可以重试，或复制配对码。": "Couldn’t generate the QR code. Try again or copy the pairing code.",
 	"复制失败，请手动选中配对码。": "Couldn’t copy. Select the pairing code manually.",
 	复制配对码: "Copy pairing code",
@@ -15161,33 +16534,1259 @@ var Ec = {
 	文档列表读取失败: "Couldn't load the document list",
 	没有随包文档: "No bundled documents",
 	"这个版本没有随包文档。": "This build has no bundled documents.",
-	"Wiki 是随安装包分发的只读文档；重装或更新后再看。": "Wiki is a read-only document set shipped with the installer; reinstall or update to see it."
-}, Ac = /* @__PURE__ */ I("zh-CN"), jc = {
-	"zh-CN": Ec,
-	"zh-TW": Dc,
-	ja: Oc,
-	en: kc
+	"Wiki 是随安装包分发的只读文档；重装或更新后再看。": "Wiki is a read-only document set shipped with the installer; reinstall or update to see it.",
+	进入方案: "Open plans",
+	"所有项目的方案都在这里 — 选一个项目进去看。": "Plans from every project live here — pick a project to open.",
+	"还没有项目 — 先建一个项目，方案会写进它的「方案」文件夹。": "No projects yet — create one, and plans will be written into its 「方案」 folder.",
+	先进入一个项目的方案: "Open a project's plans first",
+	搜索位置: "Search locations",
+	"全局与各项目的记忆都在这里 — 选一个位置进去看。": "Global and per-project memory live here — pick a location to open.",
+	打开全局记忆: "Open global memory",
+	先进入一个位置: "Open a location first",
+	"还没有项目 — 先建一个项目，资料库会把文件归到它下面。": "No projects yet — create one and the library will file everything under it.",
+	"专题 · {0}": "Topic · {0}",
+	未分类: "Unclassified",
+	设计状态: "Design status",
+	草案: "Draft",
+	生效: "Active",
+	已归档: "Archived",
+	已废弃: "Deprecated",
+	实施状态: "Implementation",
+	未实施: "Not started",
+	实施中: "In progress",
+	待验收: "Awaiting acceptance",
+	已验收: "Accepted",
+	专题: "Topic",
+	保存信息: "Save info",
+	复制全文: "Copy all",
+	全部专题: "All topics",
+	实施: "Implementation",
+	排序: "Sort",
+	最近修改: "Recently updated",
+	"类型（可选）": "Type (optional)",
+	"未分类 — 先写内容，之后再定": "Unclassified — write first, decide later",
+	"PRD · 产品需求文档": "PRD · Product requirements",
+	"SPEC · 技术规范": "SPEC · Technical spec",
+	"DESIGN · 设计方案": "DESIGN · Design proposal",
+	"RESEARCH · 调研方案": "RESEARCH · Research plan",
+	"EXP · 实验方案": "EXP · Experiment plan",
+	"PLAN · 实施方案": "PLAN · Implementation plan",
+	"AUDIT · 审查方案": "AUDIT · Audit plan",
+	"REPORT · 结果报告": "REPORT · Result report",
+	"ARCH · 架构设计": "ARCH · Architecture",
+	"ADR · 架构决策记录": "ADR · Architecture decision record",
+	"RFC · 提案与讨论": "RFC · Proposal and discussion",
+	"POC · 概念验证": "POC · Proof of concept",
+	"TEST · 测试方案": "TEST · Test plan",
+	"MIG · 迁移方案": "MIG · Migration plan",
+	"SOP · 标准操作流程": "SOP · Standard operating procedure",
+	"RCA · 根因分析": "RCA · Root cause analysis",
+	讨论: "Discuss",
+	"和助手讨论这份方案的目标、范围与前提": "Talk through its goal, scope and assumptions with the assistant",
+	审查: "Review",
+	请助手审查方案的合理性与可行性: "Ask the assistant to review whether the plan is sound and feasible",
+	修订: "Revise",
+	"按新想法修订这份方案，不重复创建": "Revise this plan for the new idea instead of creating another",
+	"按这份方案开工，在新会话里推进": "Start working from this plan in a new session",
+	检查落实情况: "Check what is done",
+	对照方案核对实际做到了哪一步: "Check how far the work actually got against the plan",
+	"与 Agent 讨论": "Discuss with the agent",
+	审查方案: "Review the plan",
+	"围绕它的目标、范围、约束与未答问题和我讨论；没定的事先问，不要替我拍板。": "Discuss its goal, scope, constraints and open questions with me; ask before deciding anything that is not settled — do not decide for me.",
+	"审查它的目标、范围、约束与可执行性，指出遗漏、矛盾与过度设计；有问题写回方案或同专题的审查记录，不只给口头评价。": "Review its goal, scope, constraints and executability; point out omissions, contradictions and over-engineering. Write problems back into the plan or an audit note in the same topic, not just as spoken comments.",
+	"按我这次的要求修订它：只改要求的部分，其余保持原样；有冲突的地方一并修正并告诉我。": "Revise it for what I asked this time: change only the requested parts and keep the rest; fix any contradiction that comes up and tell me.",
+	"对照它核实实际落实情况：检查文件、测试与运行结果，逐条给出 PASS / PARTIAL / FAIL / UNVERIFIED / BLOCKED 和证据；没有证据的不算完成。": "Verify what was actually done against it: check files, tests and real runs; mark each item PASS / PARTIAL / FAIL / UNVERIFIED / BLOCKED with evidence. Without evidence it is not done.",
+	"先用 read_file 读回这份方案（{0}）。": "First read the plan back with read_file ({0}).",
+	"先用 read_file 读回这份方案，它属于项目「{0}」，存放在 {1}（当前项目之外，读取需要先申请访问批准）。": "First read the plan back with read_file. It belongs to project \"{0}\" and lives at {1} (outside the current project, so reading it needs an access approval first).",
+	"对照仓库现状核对需求与步骤，有出入的地方先记下结论并更新方案文件；然后按 execute-plan 的流程把目标与步骤装进当前会话的清单，再逐步开工。": "Check the requirements and steps against the repository as it is; note any ruling where they differ and update the plan file. Then follow execute-plan to install the goal and steps on this session's checklist before working through them.",
+	"处理方案《{0}》。": "Work on the plan \"{0}\".",
+	"方案文件的修改写回它原来的位置，不要另建一份。": "Write changes back to the plan file in its original location; do not create another copy.",
+	当前环境不支持选择文件: "This environment cannot pick files",
+	全局搜索: "Global search",
+	返回设置: "Back to settings",
+	配对码: "Pairing code",
+	粘贴长码: "Paste pairing code",
+	配对长码: "Long pairing code",
+	还没有项目: "No projects yet",
+	"项目保存工作目录、会话和运行配置。": "Projects keep your working folder, conversations, and settings together.",
+	"在手机或平板上使用这台电脑。新设备只需配对一次。": "Use this computer from your phone or tablet. Pair each new device once.",
+	添加设备: "Add a device",
+	"暂时无法生成二维码：{0}": "Could not generate a QR code: {0}",
+	二维码已过期: "QR code expired",
+	"只确认你刚才操作的设备。": "Confirm only the device you just used.",
+	新设备: "New device",
+	"设备标识 {0}": "Device ID {0}",
+	"用 Sunday M 扫码，再回到这里确认设备。": "Scan with Sunday M, then return here to confirm the device.",
+	"正在绘制二维码…": "Drawing the QR code…",
+	"二维码生成失败。可重试，或使用配对码。": "Could not draw the QR code. Try again or use the pairing code.",
+	查看配对码: "Show pairing code",
+	"{0} 已连接。": "{0} is connected.",
+	"已确认 {0}，它会自动连接。": "Confirmed {0}. It will connect automatically.",
+	"已拒绝 {0}。如果是你的设备，请生成新码。": "Declined {0}. If it is your device, generate a new code.",
+	"正在更新配对码…": "Updating the pairing code…",
+	"打开手机或平板上的 Sunday M，准备扫码。": "Open Sunday M on your phone or tablet to scan the code.",
+	重新生成二维码: "Generate a new QR code",
+	更多连接选项: "More connection options",
+	刷新状态: "Refresh status",
+	"没有收到配对码，请重试。": "No pairing code was received. Try again.",
+	"无法处理这条配对申请，请刷新后重试。": "Could not process this pairing request. Refresh and try again.",
+	配对完成: "Pairing complete",
+	"仅向可信设备出示，配对后此码失效": "Only share this code with a device you trust. It expires after pairing.",
+	出示我的配对码: "Show my pairing code",
+	只与可信设备配对: "Only pair with devices you trust",
+	"在另一台设备上打开 Sunday，扫码连接这台电脑。": "Open Sunday on another device and scan this computer’s code.",
+	"在哪里找到配对码？": "Where is the pairing code?",
+	"在电脑上出示，手机或平板扫码": "Scan the code shown on the computer.",
+	"在电脑的 Sunday 里打开「我的配对码」": "Open My pairing code in Sunday on your computer.",
+	"在电脑的「设备连接」里，点本机卡片上的「连接此设备」。": "On the computer, open Device connections and select Connect this device on its card.",
+	我的配对码: "My pairing code",
+	或输入对方的配对码: "Or enter the other device’s code",
+	扫码配对: "Scan to pair",
+	放大二维码: "Enlarge QR code",
+	查看电脑配对码: "Show computer’s code",
+	"用手机或平板扫码，或复制完整配对码到另一台设备，再在出码电脑上确认。": "Scan with a phone or tablet, or copy the full code to the other device. Confirm on the computer that displayed the code.",
+	电脑配对码: "Computer pairing code",
+	粘贴完整配对码: "Paste the full pairing code",
+	设备配对: "Pair devices",
+	"请用另一台设备扫码，或复制下方配对码": "Scan with another device or copy the code below.",
+	"请输入电脑上显示的完整配对码。": "Enter the full pairing code from the computer.",
+	这台电脑: "This computer",
+	连接其他设备: "Connect another device",
+	配对: "Pair",
+	配对帮助: "Pairing help",
+	"等待确认超时，请重新配对。": "Approval timed out. Try pairing again.",
+	"正在打开相机…": "Opening camera…",
+	用刚才的配对码重试: "Retry with the same code",
+	"二维码生成失败。请重试，或使用配对码。": "Couldn’t create the QR code. Try again or use the pairing code.",
+	回到此窗口查看二维码: "Return to this window to see the QR code.",
+	"当前版本不能代这台设备取码。请在该设备上打开「设备连接」。": "To get this device’s code, open Device connections on that device.",
+	显示配对码: "Show pairing code",
+	"正在准备二维码…": "Preparing QR code…",
+	重置配对码: "Reset pairing code",
+	连接此设备: "Connect this device",
+	设备连接: "Device connections",
+	重新读取: "Try again",
+	"配对码已更新，请再点一次复制。": "The code changed. Tap Copy again.",
+	"正在读取配对码…": "Getting the pairing code…",
+	"复制失败，请手动选择配对码。": "Copy failed. Select the code to copy it manually.",
+	"这台电脑暂无可用配对码，请先处理电脑上的配对申请。": "Handle the pending pairing request on the computer before getting a code.",
+	"这台电脑当前未连接，无法读取它的配对码。": "This computer is offline. Its pairing code is unavailable.",
+	"无法读取这台电脑的配对码，请确认电脑端支持此功能。": "Can’t get this computer’s code. Check that it supports sharing codes.",
+	"正在使用另一台电脑，请切换后再读取配对码。": "Switch to this computer before getting its code.",
+	其他设备: "Other devices",
+	这台手机: "This phone",
+	还没有其他已配对设备: "No other paired devices yet",
+	"在对方电脑上打开「我的配对码」": "Open My pairing code on the other computer.",
+	"在对方电脑的 Sunday 中，点本机卡片上的「我的配对码」。": "In Sunday on the other computer, select My pairing code on its local device card.",
+	本机更多操作: "More options for this device",
+	修改密码: "Change password",
+	远程桌面: "Remote desktop",
+	文件传输: "File transfer",
+	已配对: "Paired",
+	"已配对 · 远控密码已就绪": "Paired · Remote access password set",
+	"已配对 · 当前连接": "Paired · Connected now",
+	"已配对 · 已连接": "Paired · Connected",
+	"已配对 · 当前使用": "Paired · In use",
+	撤销配对: "Unpair",
+	本机设备: "This device",
+	当前使用: "In use",
+	正在使用其他设备: "Using another device",
+	切到本机: "Use this device",
+	切换工作设备: "Switch to this device",
+	后台保持连接: "Stay connected in the background",
+	"开启后会显示一条低优先级通知，减少系统在后台把连接挂起。": "A low-priority notification helps keep your connection active.",
+	"选择在哪里工作：这台手机，或一台配对过的电脑。": "Work on this phone or a paired computer.",
+	更多操作: "More actions",
+	断开: "Disconnect",
+	只撤回远控: "Revoke remote control only",
+	剪贴板: "Clipboard",
+	允许此设备同步剪贴板: "Allow this device to sync the clipboard",
+	查看密码: "View password",
+	设置密码: "Set password",
+	等待手机配对: "Waiting for a phone to pair",
+	等待连接密码就绪: "Getting the connection password ready",
+	允许连接本机: "Allow connections to this computer",
+	本机已停止接受连接: "Incoming connections are off",
+	允许其他设备连接本机: "Allow other devices to connect to this computer",
+	"启动 Sunday 时自动允许连接本机": "Allow incoming connections when Sunday starts",
+	"停止接受连接？已连接本机的设备会断开，正在接收的文件会中断。配对和启动设置不变。": "Stop accepting connections? Devices connected to this computer will disconnect and incoming file transfers will stop. Pairings and startup settings will not change.",
+	本机配对码: "This computer’s code",
+	输入对方配对码: "Enter the other device’s code",
+	允许连接本机并显示配对码: "Allow incoming connections and show my code",
+	"搜索供应商、网址或模型 ID": "Search provider, URL or model ID",
+	更多供应商: "More providers",
+	常用: "Popular",
+	"{0} 个模型": "{0} models",
+	显示更多: "Show more",
+	"搜索模型 ID": "Search model IDs",
+	"以字母或数字开头，可含点、下划线和短横线，最多 128 位": "Start with a letter or number. Dots, underscores and hyphens allowed. Up to 128 characters.",
+	已有服务: "Existing server",
+	下载运行组件: "Downloading runtime",
+	正在校验并准备组件: "Verifying runtime",
+	检查部署方案: "Checking setup",
+	正在加载模型: "Loading model",
+	"Strata 正在下载或加载模型": "Strata is preparing the model",
+	下载显卡引擎: "Downloading GPU engine",
+	准备模型文件: "Preparing model files",
+	正在校验本机模型: "Checking local model files",
+	"含约 0.9 GB 的视觉配套文件，本次只启用文本。": "Includes about 0.9 GB of vision files. Only text is enabled.",
+	正在准备: "Preparing",
+	无需下载模型: "No model download",
+	本地服务: "Local server",
+	本地模型: "Local models",
+	此设备: "This device",
+	"仅预览，不会安装或启动模型。": "Preview only. No model will be installed or started.",
+	"可以先返回，任务会在后台继续。": "You can go back. Setup will continue in the background.",
+	"停止将中断当前生成，保留模型文件和配置。": "Stopping ends the current response but keeps the model and settings.",
+	已在模型目录中: "Already in catalog",
+	添加到模型目录: "Add to catalog",
+	模型来源: "Model source",
+	预计下载: "Estimated download",
+	磁盘可用: "Free disk space",
+	原文件: "Source file",
+	"另需下载显卡引擎，大小未计入上方估算。": "The GPU engine is an additional download, not included above.",
+	运行组件目录: "Runtime folder",
+	模型文件夹: "Model folder",
+	重新选择: "Choose again",
+	下载并启动: "Download and start",
+	启动: "Start",
+	可用空间不足: "Not enough disk space",
+	"用显卡和内存协同推理。先看下载量，再决定是否启动。": "Use GPU and system memory together. Review the download size before you start.",
+	模型版本: "Model version",
+	"检查不下载模型。缺少 Strata 组件时需下载约 64 MB。": "This check only downloads missing Strata components (about 64 MB), not the model.",
+	查看部署计划: "Review setup",
+	"直接读取本机 GGUF，不复制原文件。请选择可信来源的模型。": "Open a trusted GGUF file directly. Sunday won’t copy it.",
+	运行方式: "Run with",
+	"首次启动需下载运行组件。": "First launch requires a runtime download.",
+	"选择 GGUF": "Choose GGUF",
+	连接正在运行的服务: "Connect to a running server",
+	"仅查询本机的模型列表。请确认服务可信，模型实际在本地运行。": "Only lists models on this computer. Check that the server is trusted and runs them locally.",
+	检测模型: "Find models",
+	"仅添加所选型号，不切换当前对话。": "Adds the selected model without changing the current chat.",
+	最近运行: "Recently used",
+	准备启动: "Review and start",
+	已添加本地模型: "Local model added",
+	管理本地模型: "Manage local models",
+	无需填写: "Not required",
+	保存失败: "Couldn’t save",
+	"选择已有账号的服务，或在这台电脑上运行模型。": "Connect a service you use, or run a model on this computer.",
+	供应商与模型: "Providers and models",
+	调用台: "Playground",
+	模型与供应商视图: "Model settings view",
+	"服务的模型列表已改变，请重新检测。": "The server’s models changed. Check again.",
+	部署千问: "Run Qwen",
+	"导入 GGUF": "Import GGUF",
+	连接服务: "Connect",
+	可用显存: "Free VRAM",
+	可用内存: "Free RAM",
+	工具调用通过: "Tool check passed",
+	正在验证工具调用: "Testing tool calls",
+	"未通过工具测试，仍可用于对话。": "The tool check failed. You can still use chat.",
+	"检测未完成，请稍后重试。": "Check incomplete. Try again later.",
+	"用于 Agent": "Use with Agent",
+	"添加后，在对话的模型列表中选择它。不会替换当前模型。": "Once added, choose it in the chat model list. Your current model won’t change.",
+	"占用更小，适合先在这台电脑上试用。": "Uses less space. A good starting point for this computer.",
+	"使用更高精度的权重，需要更多空间。": "Higher-precision weights require more space.",
+	未获取到设备信息: "Device information unavailable",
+	更改: "Change",
+	"目录不可用，请重新选择。": "Folder unavailable. Choose another.",
+	"更改目录不会移动已有模型。": "Existing models stay where they are.",
+	"Agent 工具调用": "Agent tools",
+	"用随机样本验证模型能否调用工具并读回结果，不读取你的文件。": "Tests a tool call and its result using a random sample. None of your files are read.",
+	重新检测: "Check again",
+	验证工具调用: "Test tool calls",
+	"加入模型目录后即可在 Agent 对话中选择。是否能使用工具取决于模型。": "Add a model to the catalog to select it in Agent chat. Tool support varies by model.",
+	"无法连接 Hugging Face 时，可优先使用 hf-mirror.com 镜像。": "If Hugging Face is unreachable, try hf-mirror.com first.",
+	优先使用镜像: "Prefer mirror",
+	"此模型已停用。请先在模型目录中启用，再到对话里选择。": "Enable this model in the catalog before selecting it in chat.",
+	"在对话的模型列表中选择此模型即可。": "Choose this model in the chat model list.",
+	不使用: "Not used",
+	"仅用 CPU": "CPU only",
+	"估计为 SSD": "Likely SSD",
+	"使用 hf-mirror.com 镜像": "Use hf-mirror.com",
+	"可用内存或系统提交额度不足，请先关闭闲置应用。": "Not enough available memory or commit space. Close unused apps first.",
+	含运行组件: "Runtime included",
+	层数: "layers",
+	"已有同名文件或目录异常，请更改文件夹。": "File conflict or unavailable folder. Choose another folder.",
+	"当前显示本地清单，可切回 Hugging Face 重试。": "Showing the local catalog. Try switching back to Hugging Face.",
+	"当前显示本地清单，可切换到 hf-mirror.com 重试。": "Showing the local catalog. Try switching to hf-mirror.com.",
+	"按固定版本下载。实际占用与驱动和输入长度有关。": "Pinned version. Actual usage varies with drivers and input length.",
+	无法访问: "Access denied",
+	"无法读取内存余量，请刷新后重新检查。": "Cannot read available memory. Refresh to check again.",
+	智能推荐: "Recommended",
+	暂不适合: "Not a fit",
+	未连接: "Offline",
+	本机已有: "On device",
+	"本机已有文件，启动前重新校验。": "Local file found. Its checksum will be verified before launch.",
+	本机推荐: "Best fit for this device",
+	"机械硬盘可以使用，改用 SSD 可缩短加载时间。": "An HDD works. An SSD can shorten load times.",
+	查看更多: "Show more",
+	模型大小: "Weights",
+	"模型磁盘空间不足，请更改文件夹。": "Not enough space for the model. Choose another folder.",
+	正在下载并校验模型: "Downloading and verifying weights",
+	正在连接: "Connecting",
+	版本已核对: "Revision matched",
+	筛选模型: "Filter models",
+	线程: "Threads",
+	编程: "Code",
+	请求受限: "Rate limited",
+	轻量: "Small",
+	"运行组件或临时目录所在磁盘空间不足。": "Not enough disk space for the runtime or temporary files.",
+	适合本机: "Fits this device",
+	预计内存: "Est. RAM",
+	预计新增磁盘占用: "Extra disk space",
+	预计显存: "Est. VRAM",
+	"内存按完整权重留量，另为驱动保留至少 1 GiB 显存。": "RAM includes room for all weights. At least 1 GiB of extra VRAM is reserved for the driver.",
+	"推荐基于当前可用资源。实际兼容性以启动结果为准。": "Estimates use current free resources. Launch to confirm compatibility.",
+	使用镜像: "Use mirror",
+	完成听写: "Finish dictation",
+	语音输入: "Voice input",
+	轻量中文: "Mandarin Lite",
+	中英混说: "Chinese + English",
+	"请允许 Sunday 使用麦克风后重试。": "Allow Sunday to use your microphone and try again.",
+	"没有找到麦克风，请连接后重试。": "No microphone found. Connect one and try again.",
+	"此版本暂不支持本地听写。": "This version doesn’t support local dictation.",
+	"麦克风不可用，请检查设备后重试。": "Microphone unavailable. Check the device and try again.",
+	"下载中断，请检查网络或 Sunday 代理设置。": "Download interrupted. Check your connection or Sunday’s proxy settings.",
+	"无法保存语音包，请检查磁盘空间和写入权限。": "Couldn’t save this pack. Check free space and write access.",
+	"语音包校验失败，请重新下载。": "This pack didn’t pass verification. Download it again.",
+	"没有听清，请靠近麦克风再试一次。": "No speech detected. Move closer and try again.",
+	"本机识别超时，请稍后重试。": "Dictation timed out. Try again in a moment.",
+	"无法启动本地听写，请重试。": "Couldn’t start local dictation. Try again.",
+	"请帮我整理今天的会议记录。": "Summarize today’s meeting notes.",
+	"语音输入 · 右键管理语音包": "Voice input · Right-click for speech packs",
+	本地听写: "Local dictation",
+	正在连接麦克风: "Connecting microphone",
+	正在听写: "Listening",
+	正在整理文字: "Finishing up",
+	取消听写: "Cancel dictation",
+	"下载后可离线听写。只在本机识别，不保存录音。": "Download once, then dictate offline. Audio stays on this device and isn’t saved.",
+	"普通话 · 低占用": "Mandarin · Low memory",
+	"中文与英文 · 自动标点": "Bilingual · Auto punctuation",
+	开始听写: "Dictate",
+	下载进度: "Download progress",
+	关闭面板后可继续下载: "Continues in the background",
+	"说完点完成，文字会放进输入框，不会自动发送。": "Select Done to add your words to the draft. Nothing sends automatically.",
+	"正在加载语音包，可以直接说话。": "Loading the speech pack. You can start speaking now.",
+	连续语音: "Continuous speech",
+	"自动分段，文字保存在本机，不保存录音。": "Splits speech into turns. Saves text on this device, not audio.",
+	"无法在本机保存语音文字，请检查磁盘空间和写入权限。": "Couldn't save the transcript on this device. Check free disk space and write access.",
+	"每轮自动分段，只留在本地。": "Each completed turn stays on this device.",
+	下载连续语音组件: "Download speech detection",
+	正在听你说: "Listening to you",
+	"说完停一下，即可开始下一句。点完成会写入草稿。": "Pause briefly between turns. Select Done to add them to the draft.",
+	保留已完成的文字: "Keep completed text",
+	语音设置: "Voice setup",
+	语音识别: "Speech recognition",
+	语音播报: "Read aloud",
+	"下载语音模块，在本机听写和播报。也可以稍后在设置里下载。": "Download voice modules to dictate and hear replies on this device. You can also download them later in Settings.",
+	"下一步：语音": "Next: Voice",
+	"把麦克风里的话转成文字。": "Turn what you say into text.",
+	"用 sunday 的声音读出回复。": "Hear replies in the sunday voice.",
+	"此设备不支持此语音模块。": "This voice module is not supported on this device.",
+	"正在启动下载…": "Starting download…",
+	正在后台准备语音模块: "Preparing voice module in the background",
+	另一项下载正在进行: "Another download is in progress",
+	"正在检查下载状态…": "Checking download status…",
+	"暂时无法准备语音模块，请重试。": "Could not prepare the voice module. Try again.",
+	"下载{module}": "Download {module}",
+	示例语音: "Voice sample",
+	"你好，欢迎来到 sunday": "你好，欢迎来到 sunday",
+	"示例语音暂不可用。": "The voice sample is unavailable.",
+	"随应用附带，无需下载模型。": "Included with the app. No model download needed.",
+	"离开这里，下载也会继续。可在设置的语音页面查看进度。": "Downloads continue when you leave. Return to Voice settings to check progress.",
+	"下载被拒绝，请检查权限后重试。": "Download was denied. Check permissions and try again.",
+	"无法读取语音下载状态，请重试。": "Could not check voice download status. Try again.",
+	"约 {size} 下载量": "About {size} to download",
+	下载大小待确认: "Download size not yet known",
+	"已下载 {received} / {total}": "Downloaded {received} / {total}",
+	"已缓存，无需下载": "Cached · no download needed",
+	"安装{module}": "Install {module}",
+	"共享模型 {size}，CUDA 运行组件待定": "Shared model {size}; CUDA runtime size pending",
+	应用与组件: "App & components",
+	"下载在后台继续，随时回来查看。": "Downloads continue in the background. Come back anytime.",
+	"{count} 个任务进行中": "{count} in progress",
+	语音能力与应用更新: "Voice modules & app updates",
+	文件下载: "Files",
+	链接与浏览器文件: "From links & browser",
+	"粘贴下载链接，或拖到这里": "Paste or drop a download link",
+	"进行中 {count}": "Active {count}",
+	"已完成 {count}": "Completed {count}",
+	筛选文件下载: "Filter downloads",
+	总速度: "Total speed",
+	总量待确认: "Total size unknown",
+	下载设置: "Download settings",
+	下载详情: "Download details",
+	同时下载: "Concurrent downloads",
+	同时下载数量: "Concurrent download limit",
+	失败重试: "Retries",
+	失败重试次数: "Retry limit",
+	全局限速: "Global speed limit",
+	全局下载限速: "Global download speed limit",
+	保存设置: "Save settings",
+	开始下载: "Download",
+	下载链接: "Download URL",
+	更多选项: "Options",
+	下载默认保存位置: "Default download folder",
+	自动使用链接中的文件名: "Use the name from the link",
+	并行数量: "Connections",
+	本次限速: "Speed limit",
+	下载限速: "Download speed limit",
+	"SHA-256（可选）": "SHA-256 (optional)",
+	下载完成后自动校验: "Verify automatically after download",
+	线路: "Route",
+	下载线路: "Download route",
+	未命名下载: "Untitled download",
+	双击打开文件: "Double-click to open",
+	暂停下载: "Pause download",
+	继续下载: "Resume download",
+	展开下载详情: "Show download details",
+	收起下载详情: "Hide download details",
+	单任务限速: "Speed limit",
+	下载速度限制: "Download speed limit",
+	优先下载: "Download first",
+	校验文件: "Verify file",
+	还没有完成的文件: "No completed files yet",
+	还没有下载记录: "No downloads yet",
+	当前没有进行中的文件: "No active file downloads",
+	"完成的文件会保留在这里。": "Completed files will appear here.",
+	"粘贴链接，或从浏览器开始下载。": "Paste a link or download from your browser.",
+	"约 {count} 秒": "About {count}s left",
+	"约 {count} 分钟": "About {count}m left",
+	等待传输: "Waiting for transfer",
+	"下载失败，请检查链接或稍后重试": "Download failed. Check the link or try again later.",
+	正在下载: "Downloading",
+	正在校验: "Verifying",
+	已是最新版本: "Up to date",
+	安装更新: "Install update",
+	停止: "Stop",
+	准备: "Prepare",
+	不限速: "Unlimited",
+	"自动（跟随加速）": "Automatic",
+	直接连接: "Direct connection",
+	当前代理: "Current proxy",
+	"{count} 个": "{count}",
+	"{count} 次": "{count}",
+	下载失败: "Failed",
+	待恢复: "Ready to resume"
+}, Ls = [
+	{
+		value: "zh-CN",
+		label: "简体中文"
+	},
+	{
+		value: "zh-TW",
+		label: "繁體中文"
+	},
+	{
+		value: "ja",
+		label: "日本語"
+	},
+	{
+		value: "en",
+		label: "English"
+	}
+], Rs = /* @__PURE__ */ F("zh-CN"), zs = 0, Bs = {
+	"zh-CN": Ns,
+	"zh-TW": Ps,
+	ja: Fs,
+	en: Is
 };
-function Mc(e, t = {}) {
-	return (jc[Ac.value][e] ?? jc["zh-CN"][e] ?? e).replace(/\{(\w+)\}/g, (e, n) => Object.hasOwn(t, n) ? String(t[n]) : e);
+function Vs(e) {
+	return Ls.some((t) => t.value === e);
+}
+function Hs(e) {
+	zs++, Rs.value = Vs(e) ? e : "zh-CN", typeof document < "u" && (document.documentElement.lang = Rs.value);
+}
+function Z(e, t = {}) {
+	return (Bs[Rs.value][e] ?? Bs["zh-CN"][e] ?? e).replace(/\{(\w+)\}/g, (e, n) => Object.hasOwn(t, n) ? String(t[n]) : e);
 }
 //#endregion
-//#region src/components/UiSelect.vue?vue&type=script&setup=true&lang.ts
-var Nc = [
-	"disabled",
-	"aria-label",
-	"aria-expanded"
-], Pc = {
-	key: 0,
-	class: "ui-select-arrow"
-}, Fc = {
-	key: 0,
-	class: "ui-select-group-label"
-}, Ic = ["disabled", "onClick"], Lc = 8, Rc = 6, zc = 96, $ = /*#__PURE__*/ ((e, t) => {
+//#region node_modules/lucide-vue-next/dist/esm/shared/src/utils/hasA11yProp.js
+var Us = (e) => {
+	for (let t in e) if (t.startsWith("aria-") || t === "role" || t === "title") return !0;
+	return !1;
+}, Ws = (e) => e === "", Gs = (...e) => e.filter((e, t, n) => !!e && e.trim() !== "" && n.indexOf(e) === t).join(" ").trim(), Ks = (e) => e.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase(), qs = (e) => e.replace(/^([A-Z])|[\s-_]+(\w)/g, (e, t, n) => n ? n.toUpperCase() : t.toLowerCase()), Js = (e) => {
+	let t = qs(e);
+	return t.charAt(0).toUpperCase() + t.slice(1);
+}, Ys = {
+	xmlns: "http://www.w3.org/2000/svg",
+	width: 24,
+	height: 24,
+	viewBox: "0 0 24 24",
+	fill: "none",
+	stroke: "currentColor",
+	"stroke-width": 2,
+	"stroke-linecap": "round",
+	"stroke-linejoin": "round"
+}, Xs = ({ name: e, iconNode: t, absoluteStrokeWidth: n, "absolute-stroke-width": r, strokeWidth: i, "stroke-width": a, size: o = Ys.width, color: s = Ys.stroke, ...c }, { slots: l }) => eo("svg", {
+	...Ys,
+	...c,
+	width: o,
+	height: o,
+	stroke: s,
+	"stroke-width": Ws(n) || Ws(r) || n === !0 || r === !0 ? Number(i || a || Ys["stroke-width"]) * 24 / Number(o) : i || a || Ys["stroke-width"],
+	class: Gs("lucide", c.class, ...e ? [`lucide-${Ks(Js(e))}-icon`, `lucide-${Ks(e)}`] : ["lucide-icon"]),
+	...!l.default && !Us(c) && { "aria-hidden": "true" }
+}, [...t.map((e) => eo(...e)), ...l.default ? [l.default()] : []]), Q = (e, t) => (n, { slots: r, attrs: i }) => eo(Xs, {
+	...i,
+	...n,
+	iconNode: t,
+	name: e
+}, r), Zs = Q("activity", [["path", {
+	d: "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2",
+	key: "169zse"
+}]]), Qs = Q("arrow-down-to-line", [
+	["path", {
+		d: "M12 17V3",
+		key: "1cwfxf"
+	}],
+	["path", {
+		d: "m6 11 6 6 6-6",
+		key: "12ii2o"
+	}],
+	["path", {
+		d: "M19 21H5",
+		key: "150jfl"
+	}]
+]), $s = Q("arrow-down", [["path", {
+	d: "M12 5v14",
+	key: "s699le"
+}], ["path", {
+	d: "m19 12-7 7-7-7",
+	key: "1idqje"
+}]]), ec = Q("arrow-left-right", [
+	["path", {
+		d: "M8 3 4 7l4 4",
+		key: "9rb6wj"
+	}],
+	["path", {
+		d: "M4 7h16",
+		key: "6tx8e3"
+	}],
+	["path", {
+		d: "m16 21 4-4-4-4",
+		key: "siv7j2"
+	}],
+	["path", {
+		d: "M20 17H4",
+		key: "h6l3hr"
+	}]
+]), tc = Q("arrow-up-right", [["path", {
+	d: "M7 7h10v10",
+	key: "1tivn9"
+}], ["path", {
+	d: "M7 17 17 7",
+	key: "1vkiza"
+}]]), nc = Q("arrow-up", [["path", {
+	d: "m5 12 7-7 7 7",
+	key: "hav0vg"
+}], ["path", {
+	d: "M12 19V5",
+	key: "x0mq9r"
+}]]), rc = Q("check", [["path", {
+	d: "M20 6 9 17l-5-5",
+	key: "1gmf2c"
+}]]), ic = Q("chevron-down", [["path", {
+	d: "m6 9 6 6 6-6",
+	key: "qrunsl"
+}]]), ac = Q("chevron-right", [["path", {
+	d: "m9 18 6-6-6-6",
+	key: "mthhwq"
+}]]), oc = Q("chevron-up", [["path", {
+	d: "m18 15-6-6-6 6",
+	key: "153udz"
+}]]), sc = Q("download", [
+	["path", {
+		d: "M12 15V3",
+		key: "m9g1x1"
+	}],
+	["path", {
+		d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+		key: "ih7n3h"
+	}],
+	["path", {
+		d: "m7 10 5 5 5-5",
+		key: "brsn70"
+	}]
+]), cc = Q("eye-off", [
+	["path", {
+		d: "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49",
+		key: "ct8e1f"
+	}],
+	["path", {
+		d: "M14.084 14.158a3 3 0 0 1-4.242-4.242",
+		key: "151rxh"
+	}],
+	["path", {
+		d: "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143",
+		key: "13bj9a"
+	}],
+	["path", {
+		d: "m2 2 20 20",
+		key: "1ooewy"
+	}]
+]), lc = Q("eye", [["path", {
+	d: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",
+	key: "1nclc0"
+}], ["circle", {
+	cx: "12",
+	cy: "12",
+	r: "3",
+	key: "1v7zrd"
+}]]), uc = Q("file-down", [
+	["path", {
+		d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+		key: "1oefj6"
+	}],
+	["path", {
+		d: "M14 2v5a1 1 0 0 0 1 1h5",
+		key: "wfsgrz"
+	}],
+	["path", {
+		d: "M12 18v-6",
+		key: "17g6i2"
+	}],
+	["path", {
+		d: "m9 15 3 3 3-3",
+		key: "1npd3o"
+	}]
+]), dc = Q("file-up", [
+	["path", {
+		d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+		key: "1oefj6"
+	}],
+	["path", {
+		d: "M14 2v5a1 1 0 0 0 1 1h5",
+		key: "wfsgrz"
+	}],
+	["path", {
+		d: "M12 12v6",
+		key: "3ahymv"
+	}],
+	["path", {
+		d: "m15 15-3-3-3 3",
+		key: "15xj92"
+	}]
+]), fc = Q("file", [["path", {
+	d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+	key: "1oefj6"
+}], ["path", {
+	d: "M14 2v5a1 1 0 0 0 1 1h5",
+	key: "wfsgrz"
+}]]), pc = Q("folder-open", [["path", {
+	d: "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
+	key: "usdka0"
+}]]), mc = Q("gauge", [["path", {
+	d: "m12 14 4-4",
+	key: "9kzdfg"
+}], ["path", {
+	d: "M3.34 19a10 10 0 1 1 17.32 0",
+	key: "19p75a"
+}]]), hc = Q("globe", [
+	["circle", {
+		cx: "12",
+		cy: "12",
+		r: "10",
+		key: "1mglay"
+	}],
+	["path", {
+		d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20",
+		key: "13o1zl"
+	}],
+	["path", {
+		d: "M2 12h20",
+		key: "9i4pu4"
+	}]
+]), gc = Q("house", [["path", {
+	d: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8",
+	key: "5wwlr5"
+}], ["path", {
+	d: "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+	key: "r6nss1"
+}]]), _c = Q("link", [["path", {
+	d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71",
+	key: "1cjeqo"
+}], ["path", {
+	d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
+	key: "19qd67"
+}]]), vc = Q("loader-circle", [["path", {
+	d: "M21 12a9 9 0 1 1-6.219-8.56",
+	key: "13zald"
+}]]), yc = Q("monitor", [
+	["rect", {
+		width: "20",
+		height: "14",
+		x: "2",
+		y: "3",
+		rx: "2",
+		key: "48i651"
+	}],
+	["line", {
+		x1: "8",
+		x2: "16",
+		y1: "21",
+		y2: "21",
+		key: "1svkeh"
+	}],
+	["line", {
+		x1: "12",
+		x2: "12",
+		y1: "17",
+		y2: "21",
+		key: "vw1qmm"
+	}]
+]), bc = Q("network", [
+	["rect", {
+		x: "16",
+		y: "16",
+		width: "6",
+		height: "6",
+		rx: "1",
+		key: "4q2zg0"
+	}],
+	["rect", {
+		x: "2",
+		y: "16",
+		width: "6",
+		height: "6",
+		rx: "1",
+		key: "8cvhb9"
+	}],
+	["rect", {
+		x: "9",
+		y: "2",
+		width: "6",
+		height: "6",
+		rx: "1",
+		key: "1egb70"
+	}],
+	["path", {
+		d: "M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3",
+		key: "1jsf9p"
+	}],
+	["path", {
+		d: "M12 12V8",
+		key: "2874zd"
+	}]
+]), xc = Q("pause", [["rect", {
+	x: "14",
+	y: "3",
+	width: "5",
+	height: "18",
+	rx: "1",
+	key: "kaeet6"
+}], ["rect", {
+	x: "5",
+	y: "3",
+	width: "5",
+	height: "18",
+	rx: "1",
+	key: "1wsw3u"
+}]]), Sc = Q("play", [["path", {
+	d: "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z",
+	key: "10ikf1"
+}]]), Cc = Q("plus", [["path", {
+	d: "M5 12h14",
+	key: "1ays0h"
+}], ["path", {
+	d: "M12 5v14",
+	key: "s699le"
+}]]), wc = Q("power", [["path", {
+	d: "M12 2v10",
+	key: "mnfbl"
+}], ["path", {
+	d: "M18.4 6.6a9 9 0 1 1-12.77.04",
+	key: "obofu9"
+}]]), Tc = Q("refresh-cw", [
+	["path", {
+		d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
+		key: "v9h5vc"
+	}],
+	["path", {
+		d: "M21 3v5h-5",
+		key: "1q7to0"
+	}],
+	["path", {
+		d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
+		key: "3uifl3"
+	}],
+	["path", {
+		d: "M8 16H3v5",
+		key: "1cv678"
+	}]
+]), Ec = Q("router", [
+	["rect", {
+		width: "20",
+		height: "8",
+		x: "2",
+		y: "14",
+		rx: "2",
+		key: "w68u3i"
+	}],
+	["path", {
+		d: "M6.01 18H6",
+		key: "19vcac"
+	}],
+	["path", {
+		d: "M10.01 18H10",
+		key: "uamcmx"
+	}],
+	["path", {
+		d: "M15 10v4",
+		key: "qjz1xs"
+	}],
+	["path", {
+		d: "M17.84 7.17a4 4 0 0 0-5.66 0",
+		key: "1rif40"
+	}],
+	["path", {
+		d: "M20.66 4.34a8 8 0 0 0-11.31 0",
+		key: "6a5xfq"
+	}]
+]), Dc = Q("search", [["path", {
+	d: "m21 21-4.34-4.34",
+	key: "14j7rj"
+}], ["circle", {
+	cx: "11",
+	cy: "11",
+	r: "8",
+	key: "4ej97u"
+}]]), Oc = Q("settings-2", [
+	["path", {
+		d: "M14 17H5",
+		key: "gfn3mx"
+	}],
+	["path", {
+		d: "M19 7h-9",
+		key: "6i9tg"
+	}],
+	["circle", {
+		cx: "17",
+		cy: "17",
+		r: "3",
+		key: "18b49y"
+	}],
+	["circle", {
+		cx: "7",
+		cy: "7",
+		r: "3",
+		key: "dfmy0x"
+	}]
+]), kc = Q("shield-check", [["path", {
+	d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+	key: "oel41y"
+}], ["path", {
+	d: "m9 12 2 2 4-4",
+	key: "dzmm74"
+}]]), Ac = Q("shield-off", [
+	["path", {
+		d: "m2 2 20 20",
+		key: "1ooewy"
+	}],
+	["path", {
+		d: "M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71",
+		key: "1jlk70"
+	}],
+	["path", {
+		d: "M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264",
+		key: "18rp1v"
+	}]
+]), jc = Q("sliders-horizontal", [
+	["path", {
+		d: "M10 5H3",
+		key: "1qgfaw"
+	}],
+	["path", {
+		d: "M12 19H3",
+		key: "yhmn1j"
+	}],
+	["path", {
+		d: "M14 3v4",
+		key: "1sua03"
+	}],
+	["path", {
+		d: "M16 17v4",
+		key: "1q0r14"
+	}],
+	["path", {
+		d: "M21 12h-9",
+		key: "1o4lsq"
+	}],
+	["path", {
+		d: "M21 19h-5",
+		key: "1rlt1p"
+	}],
+	["path", {
+		d: "M21 5h-7",
+		key: "1oszz2"
+	}],
+	["path", {
+		d: "M8 10v4",
+		key: "tgpxqk"
+	}],
+	["path", {
+		d: "M8 12H3",
+		key: "a7s4jb"
+	}]
+]), Mc = Q("wifi", [
+	["path", {
+		d: "M12 20h.01",
+		key: "zekei9"
+	}],
+	["path", {
+		d: "M2 8.82a15 15 0 0 1 20 0",
+		key: "dnpr2z"
+	}],
+	["path", {
+		d: "M5 12.859a10 10 0 0 1 14 0",
+		key: "1x1e6c"
+	}],
+	["path", {
+		d: "M8.5 16.429a5 5 0 0 1 7 0",
+		key: "1bycff"
+	}]
+]), Nc = Q("x", [["path", {
+	d: "M18 6 6 18",
+	key: "1bl5f8"
+}], ["path", {
+	d: "m6 6 12 12",
+	key: "d8bk6v"
+}]]), Pc = Q("zap", [["path", {
+	d: "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z",
+	key: "1xq2db"
+}]]), Fc = (t) => t == null ? "—" : `${e(t)}/s`, Ic = (e) => ({
+	active: "下载中",
+	waiting: "等待中",
+	paused: "已暂停",
+	complete: "已完成",
+	removed: "已取消",
+	error: "下载失败",
+	recoverable: "待恢复"
+})[e] || "等待中", Lc = (e) => e ? new Date(e).toLocaleString("zh-CN", {
+	month: "2-digit",
+	day: "2-digit",
+	hour: "2-digit",
+	minute: "2-digit"
+}) : "刚刚", Rc = (e) => e === "DIRECT" ? "直接连接" : e === "REJECT" ? "阻止连接" : e || "尚未选择线路";
+function zc(e) {
+	let n = /* @__PURE__ */ Jt(null), r = /* @__PURE__ */ F(null), i = /* @__PURE__ */ F([]), a = /* @__PURE__ */ F(!1), o = J(() => n.value?.downloads || []), s = /* @__PURE__ */ F(null), c = /* @__PURE__ */ F(""), l = /* @__PURE__ */ F(""), u = /* @__PURE__ */ F(""), d = /* @__PURE__ */ F(""), f = !1, p, m = async (t, n = {}) => {
+		if (f || e.signal?.aborted) throw Error("页面已关闭");
+		let r = await e.rpc(`easynet.${t}`, n);
+		if (f || e.signal?.aborted) throw Error("页面已关闭");
+		return r;
+	};
+	async function h(e, t = {}) {
+		try {
+			return await m(e, t);
+		} catch (e) {
+			return f || (l.value = e instanceof Error ? e.message : String(e)), null;
+		}
+	}
+	async function g() {
+		if (!n.value?.proxy?.running) {
+			r.value = null;
+			return;
+		}
+		return p || (p = m("proxy.inspect").then((e) => {
+			n.value?.proxy?.running && (r.value = e);
+		}).catch((e) => {
+			f || (l.value = String(e));
+		}).finally(() => {
+			p = void 0;
+		}), p);
+	}
+	async function _() {
+		e.compact || (i.value = (await h("interfaces"))?.interfaces || [], a.value = !0);
+	}
+	async function v() {
+		s.value = await h("system.inspect", { kind: "proxy" }) || null;
+	}
+	async function y() {
+		await t.refresh();
+	}
+	async function b(e, n = {}, r = "") {
+		if (c.value) return null;
+		c.value = e, l.value = "", u.value = "";
+		try {
+			let i = await m(e, n);
+			if (!i.cancelled && [
+				"system.apply",
+				"system.restore",
+				"accelerator.start",
+				"accelerator.stop",
+				"proxy.start",
+				"proxy.stop"
+			].includes(e)) try {
+				window.dispatchEvent(new CustomEvent("sunday:easynet-network-changed", { detail: { method: e } }));
+			} catch {}
+			return u.value = i.cancelled ? "已取消操作" : r, await t.refresh(), i;
+		} catch (e) {
+			return f || (l.value = e instanceof Error ? e.message : String(e)), null;
+		} finally {
+			f || (c.value = "");
+		}
+	}
+	async function x() {
+		let e = n.value?.proxy?.running;
+		await b(e ? "proxy.stop" : "proxy.start", {}, e ? "已关闭代理，指定代理的下载已暂停" : "代理已开启") && (await g(), await v());
+	}
+	let S = J(() => (n.value?.transactions || []).find((e) => e.request?.kind === "proxy" && e.status === "applied")), C = J(() => n.value?.routes ? n.value.routes.automatic === "accelerator" : !!n.value?.accelerator?.running), w = J(() => s.value !== null), T = J(() => C.value && s.value?.enabled === 1 && s.value.server === `127.0.0.1:${n.value.accelerator.port}`);
+	async function E() {
+		if (!c.value) {
+			if (T.value) {
+				l.value = "请先在加速页恢复 Windows 代理";
+				return;
+			}
+			await b(C.value ? "accelerator.stop" : "accelerator.start", {}, C.value ? "已关闭应用内加速" : "已开启应用内加速"), await v();
+		}
+	}
+	async function ee() {
+		if (!(c.value || !w.value || !C.value)) {
+			if (T.value) {
+				if (!S.value || S.value.request.server !== s.value.server) {
+					l.value = "请在 Windows 设置中管理外部代理";
+					return;
+				}
+				await b("system.restore", { id: S.value.id }, "已恢复原来的系统代理");
+			} else {
+				if (s.value.enabled || S.value) {
+					l.value = "已有系统代理，请先检查当前设置";
+					return;
+				}
+				await b("system.apply", {
+					kind: "proxy",
+					server: `127.0.0.1:${n.value.accelerator.port}`
+				}, "Windows 已使用应用内加速");
+			}
+			await v();
+		}
+	}
+	async function D(e) {
+		n.value?.proxy?.running && await b("proxy.mode", { mode: e }, "连接模式已更新") && await g();
+	}
+	async function te(e, t) {
+		await b("proxy.select", {
+			group: e,
+			name: t
+		}, `已切换到 ${t}`) && await g();
+	}
+	async function O(e) {
+		let t = await b("proxy.optimize", { group: e });
+		return t ? (t.selected ? (u.value = `已自动选择 ${t.selected}${t.delay ? `（${t.delay} ms）` : ""}`, await g()) : u.value = "没有可用线路，已保留当前选择", t) : null;
+	}
+	async function ne(e, t = "basic") {
+		let n = e.trim();
+		try {
+			n.includes("://") && (n = new URL(n).hostname);
+		} catch {
+			return l.value = "请输入正确的网址或域名", null;
+		}
+		return b("diagnose", {
+			target: n,
+			port: 443,
+			kind: t
+		});
+	}
+	let re = t.subscribe({
+		rpc: e.rpc,
+		signal: e.signal,
+		visible: () => e.visible !== !1,
+		update(e, t) {
+			f || (n.value = e, d.value = t || "");
+		}
+	}), k = e.onVisibilityChange?.(() => t.visibilityChanged()) || (() => {});
+	zn(() => n.value?.proxy?.running, () => {
+		g();
+	}, { immediate: !0 }), Pr(async () => {
+		await Promise.all([v(), _()]);
+	}), Lr(() => {
+		f = !0, re(), k();
+	});
+	async function ie() {
+		await Promise.all([
+			t.refresh(),
+			v(),
+			g(),
+			_()
+		]);
+	}
+	return /* @__PURE__ */ It({
+		state: n,
+		proxy: r,
+		interfaces: i,
+		interfacesReady: a,
+		tasks: o,
+		systemProxy: s,
+		systemProxyReady: w,
+		systemAccelerated: T,
+		toggleSystemAcceleration: ee,
+		accelerated: C,
+		ownedProxy: S,
+		busy: c,
+		error: l,
+		notice: u,
+		connectionError: d,
+		run: b,
+		read: h,
+		openFile: (t) => e.openFile?.(t),
+		pickDirectory: () => e.pickDirectory?.() ?? Promise.resolve(null),
+		refresh: ie,
+		loadProxy: g,
+		loadTasks: y,
+		loadSystemProxy: v,
+		toggleProxy: x,
+		toggleAcceleration: E,
+		setMode: D,
+		selectNode: te,
+		optimizeNode: O,
+		diagnose: ne
+	});
+}
+//#endregion
+//#region src/components/SundayStatusMark.vue?vue&type=script&setup=true&lang.ts
+var Bc = ["data-sunday-state"], Vc = ["d"];
+function Hc(e, t) {
+	return "M" + [
+		,
+		,
+		,
+		,
+	].fill(`${e} ${t}`).join(" ") + "Z";
+}
+function Uc(e, t, n) {
+	return e + Hc(t, n).repeat(2);
+}
+function Wc(e) {
+	return [
+		"M20 .4 39.8 17.6 20 36 .2 17.6Z" + e,
+		"M.25 19.45 19.34 37.2 19.34 45.6 3.56 29.15Z",
+		"M39.75 19.45 20.66 37.2 20.66 45.6 36.44 29.15Z"
+	];
+}
+var Gc = {
+	loading: [
+		Uc("M20 .4 37.62 10.57 20 20.74 2.38 10.57Z", 20, 10.57),
+		"M0 14.7 17.62 24.87 17.62 45.21 0 35.04Z",
+		"M40 14.7 22.38 24.87 22.38 45.21 40 35.04Z"
+	],
+	paused: [
+		Uc("M8.5 3.08 25.49 12.89 19.72 22.84 8.5 22.84Z", 15, 15),
+		"M8.5 23.16 19.72 23.16 25.49 33.11 8.5 42.92Z",
+		"M43 23 25.76 13.04 20.04 23 25.76 32.96Z"
+	],
+	success: [
+		Uc("M20 .4 39.32 11.56 20 22.72 .68 11.56Z", 20, 11.56),
+		"M0 12.72 19.32 23.88 19.32 45.98 0 35.03Z",
+		"M40 12.72 20.68 23.88 20.68 45.98 40 35.03Z"
+	],
+	empty: Wc("M20 7.35 32.1 17.86 20 29.1 7.9 17.86Z" + Hc(20, 29.1)),
+	error: Wc("M16.6 7.2 23.4 7.2 22.45 20.1 17.55 20.1Z M17.15 23.3 22.85 23.3 22.85 28.9 17.15 28.9Z"),
+	notice: Wc("M17.15 7.2 22.85 7.2 22.85 12.8 17.15 12.8Z M17.15 16 22.85 16 22.85 28.9 17.15 28.9Z")
+}, Kc = /*@__PURE__*/ vr({
+	__name: "SundayStatusMark",
+	props: {
+		kind: { default: "notice" },
+		size: { default: 40 }
+	},
+	setup(e) {
+		let t = e, n = /* @__PURE__ */ F();
+		return zn(() => t.kind, async (e) => {
+			let r = n.value;
+			if (!r?.animate || r.closest(".sunday-motion-preview-reduced")) return;
+			let i = window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)");
+			if (i.matches) return;
+			let a = Array.from(r.querySelectorAll("path")), o = a.map((e) => getComputedStyle(e).opacity);
+			if (await xn(), e !== t.kind || !r.isConnected || i.matches) return;
+			let s = a.map((e, t) => {
+				for (let t of e.getAnimations()) t.id === "sunday-blend" && t.cancel();
+				return e.animate([{
+					opacity: o[t],
+					offset: 0
+				}, { offset: 1 }], {
+					id: "sunday-blend",
+					duration: 240,
+					easing: "cubic-bezier(.32,0,.18,1)"
+				});
+			}), c = () => s.forEach((e) => e.cancel());
+			i.addEventListener("change", c, { once: !0 }), Promise.allSettled(s.map((e) => e.finished)).then(() => i.removeEventListener("change", c));
+		}), (t, r) => (V(), H("svg", {
+			ref_key: "mark",
+			ref: n,
+			class: "sunday-status-mark",
+			"data-sunday-state": e.kind,
+			style: de({ "--status-size": e.size + "px" }),
+			viewBox: "0 0 40 46",
+			fill: "currentColor",
+			"fill-rule": "evenodd",
+			"aria-hidden": "true",
+			focusable: "false"
+		}, [(V(!0), H(B, null, z(Gc[e.kind], (e, t) => (V(), H("path", {
+			key: t,
+			d: e
+		}, null, 8, Vc))), 128))], 12, Bc));
+	}
+}), qc = (e, t) => {
 	let n = e.__vccOpts || e;
 	for (let [e, r] of t) n[e] = r;
 	return n;
-})(/* @__PURE__ */ _r({
+}, Jc = /*#__PURE__*/ qc(Kc, [["__scopeId", "data-v-3d518b61"]]), Yc = { class: "sunday-status__text" }, Xc = /*#__PURE__*/ qc(/* @__PURE__ */ vr({
+	__name: "SundayStatus",
+	props: {
+		kind: {},
+		stacked: { type: Boolean }
+	},
+	setup(e) {
+		return (t, n) => (V(), H("span", { class: j(["sunday-status", { "sunday-status--stacked": e.stacked }]) }, [G(Jc, {
+			kind: e.kind,
+			size: e.stacked ? 40 : 18
+		}, null, 8, ["kind", "size"]), W("span", Yc, [Jr(t.$slots, "default", {}, void 0, !0)])], 2));
+	}
+}), [["__scopeId", "data-v-954c48c5"]]), Zc = /* @__PURE__ */ F("zh-CN"), Qc = {
+	"zh-CN": Ns,
+	"zh-TW": Ps,
+	ja: Fs,
+	en: Is
+};
+function $c(e, t = {}) {
+	return (Qc[Zc.value][e] ?? Qc["zh-CN"][e] ?? e).replace(/\{(\w+)\}/g, (e, n) => Object.hasOwn(t, n) ? String(t[n]) : e);
+}
+//#endregion
+//#region src/components/UiSelect.vue?vue&type=script&setup=true&lang.ts
+var el = [
+	"disabled",
+	"aria-label",
+	"title",
+	"aria-expanded"
+], tl = {
+	key: 0,
+	class: "ui-select-arrow"
+}, nl = {
+	key: 0,
+	class: "ui-select-search-row"
+}, rl = [
+	"placeholder",
+	"aria-label",
+	"disabled"
+], il = {
+	key: 1,
+	role: "status"
+}, al = {
+	key: 1,
+	class: "ui-select-group-label",
+	role: "status"
+}, ol = {
+	key: 0,
+	class: "ui-select-group-label"
+}, sl = [
+	"disabled",
+	"aria-pressed",
+	"data-option-id",
+	"data-secondary",
+	"title",
+	"tabindex",
+	"onClick"
+], cl = ["data-meta"], ll = 8, ul = 6, dl = 96, fl = 40, $ = /*#__PURE__*/ qc(/* @__PURE__ */ vr({
 	name: "UiSelect",
 	__name: "UiSelect",
 	props: {
@@ -15195,6 +17794,9 @@ var Nc = [
 		options: {},
 		placeholder: {},
 		ariaLabel: {},
+		searchPlaceholder: {},
+		directory: { type: Boolean },
+		inline: { type: Boolean },
 		direction: {},
 		menuAlign: {},
 		menuMinWidth: { default: 280 },
@@ -15203,9 +17805,9 @@ var Nc = [
 		hideArrow: { type: Boolean },
 		disabled: { type: Boolean }
 	},
-	emits: ["update:modelValue"],
+	emits: ["update:modelValue", "select-match"],
 	setup(e, { emit: t }) {
-		let n = e, r = t, i = /* @__PURE__ */ I(!1), a = /* @__PURE__ */ I(null), o = /* @__PURE__ */ I(null), s = /* @__PURE__ */ I(null), c = /* @__PURE__ */ I({
+		let n = e, r = t, i = /* @__PURE__ */ F(!1), a = /* @__PURE__ */ F(null), o = /* @__PURE__ */ F(null), s = /* @__PURE__ */ F(null), c = /* @__PURE__ */ F(null), l = /* @__PURE__ */ F(""), u = /* @__PURE__ */ F({
 			up: !1,
 			alignRight: !1,
 			left: 0,
@@ -15213,195 +17815,301 @@ var Nc = [
 			bottom: null,
 			width: 280,
 			maxHeight: 320
-		}), l = /* @__PURE__ */ I(0), u = /* @__PURE__ */ I(!1), d = /* @__PURE__ */ I({}), f = [
+		}), d = /* @__PURE__ */ F(0), f = /* @__PURE__ */ F(!1), p = /* @__PURE__ */ F({}), m = [
 			"--settings-control-solid",
 			"--settings-control-text",
 			"--ui-select-layer"
 		];
-		function p() {
+		function h() {
 			let e = o.value;
 			if (!e || typeof getComputedStyle != "function") return {};
 			let t = getComputedStyle(e), n = {};
-			for (let e of f) {
+			for (let e of m) {
 				let r = t.getPropertyValue(e).trim();
 				r && (n[e] = r);
 			}
 			return n;
 		}
-		function m() {
+		function g() {
 			let e = s.value?.offsetHeight ?? 0;
 			return e > 0 ? e : n.menuMaxHeight;
 		}
-		function h(e) {
+		function _(e) {
 			let t = o.value?.getBoundingClientRect(), r = window.innerWidth, i = window.innerHeight, a = t ?? {
 				left: 0,
 				right: 0,
 				top: 0,
 				bottom: 0,
 				width: 0
-			}, s = Math.max(120, r - Lc * 2), c = Math.min(n.menuWidth ?? Math.max(n.menuMinWidth, a.width), s), l = i - a.bottom - Rc - Lc, u = a.top - Rc - Lc, d = n.direction === "up";
+			}, s = Math.max(120, r - ll * 2), c = Math.min(n.menuWidth ?? Math.max(n.menuMinWidth, a.width), s), l = i - a.bottom - ul - ll, u = a.top - ul - ll, d = n.direction === "up";
 			if (!(d ? u >= e : l >= e)) {
 				let e = u > l;
 				(d ? !e : e) && (d = !d);
 			}
-			let f = Math.max(zc, Math.min(n.menuMaxHeight, d ? u : l)), p = n.menuAlign === "right" || !n.menuAlign && a.left + c > r - Lc, m = p ? a.right - c : a.left;
+			let f = Math.max(dl, Math.min(n.menuMaxHeight, d ? u : l)), p = n.menuAlign === "right" || !n.menuAlign && a.left + c > r - ll, m = p ? a.right - c : a.left;
 			return {
 				up: d,
 				alignRight: p,
-				left: Math.min(Math.max(Lc, m), Math.max(Lc, r - Lc - c)),
-				top: d ? null : a.bottom + Rc,
-				bottom: d ? i - a.top + Rc : null,
+				left: Math.min(Math.max(ll, m), Math.max(ll, r - ll - c)),
+				top: d ? null : a.bottom + ul,
+				bottom: d ? i - a.top + ul : null,
 				width: c,
 				maxHeight: f
 			};
 		}
-		let g = X(() => {
-			let e = c.value;
+		let v = J(() => {
+			let e = u.value;
 			return {
 				left: `${e.left}px`,
 				top: e.top === null ? "auto" : `${e.top}px`,
 				bottom: e.bottom === null ? "auto" : `${e.bottom}px`,
 				width: `${e.width}px`,
 				maxHeight: `${e.maxHeight}px`,
-				visibility: u.value ? "visible" : "hidden",
-				...d.value
+				visibility: f.value ? "visible" : "hidden",
+				...p.value
 			};
 		});
-		function _() {
-			i.value && (c.value = h(l.value));
-		}
-		function v() {
-			window.addEventListener("resize", _), document.addEventListener("scroll", _, !0);
-		}
 		function y() {
-			window.removeEventListener("resize", _), document.removeEventListener("scroll", _, !0);
+			i.value && (u.value = _(d.value));
 		}
-		async function b() {
-			d.value = p(), l.value = n.menuMaxHeight, u.value = !1, c.value = h(n.menuMaxHeight), i.value = !0, v(), await bn(), i.value && (l.value = m(), c.value = h(l.value), u.value = !0, await bn(), i.value && te()[0]?.focus());
+		function b() {
+			window.addEventListener("resize", y), document.addEventListener("scroll", y, !0);
 		}
 		function x() {
-			i.value = !1, u.value = !1, y();
+			window.removeEventListener("resize", y), document.removeEventListener("scroll", y, !0);
 		}
-		Rn(() => n.disabled, (e) => {
-			e && i.value && x();
-		}, { flush: "sync" }), Rn(() => n.options, () => {
+		async function S() {
+			l.value = "", p.value = h(), d.value = n.menuMaxHeight, f.value = !1, u.value = _(n.menuMaxHeight), i.value = !0, b(), await xn(), i.value && (d.value = g(), u.value = _(d.value), f.value = !0, await xn(), i.value && (c.value || k()[0])?.focus());
+		}
+		function C() {
+			i.value = !1, f.value = !1, x();
+		}
+		zn(() => n.disabled, (e) => {
+			e && i.value && C();
+		}, { flush: "sync" }), zn(() => n.options, () => {
 			if (!i.value) return;
 			let e = document.activeElement instanceof HTMLButtonElement && s.value?.contains(document.activeElement) ? document.activeElement : null;
-			bn(() => {
-				i.value && (l.value = m(), c.value = h(l.value), e && (!e.isConnected || e.disabled) && (document.activeElement === e || document.activeElement === document.body) && (te()[0] || o.value)?.focus());
+			xn(() => {
+				i.value && (d.value = g(), u.value = _(d.value), e && (!e.isConnected || e.disabled) && (document.activeElement === e || document.activeElement === document.body) && (k()[0] || c.value || o.value)?.focus());
 			});
 		}, { deep: !0 });
-		let S = X(() => {
+		let w = J(() => {
 			let e = n.options.find((e) => e.value === n.modelValue);
-			return e?.selectedLabel || e?.label?.replace(/^\s*-\s*/, "") || n.placeholder || Mc("未指定");
-		}), C = X(() => ({
+			return e?.selectedLabel || e?.label?.replace(/^\s*-\s*/, "") || n.placeholder || $c("未指定");
+		}), T = J(() => ({
 			open: i.value,
-			"ui-select--up": c.value.up,
-			"ui-select--right": n.menuAlign === "right" || !n.menuAlign && c.value.alignRight
-		})), w = X(() => {
+			"ui-select--inline": n.inline,
+			"ui-select--up": u.value.up,
+			"ui-select--right": n.menuAlign === "right" || !n.menuAlign && u.value.alignRight
+		})), E = J(() => {
+			let e = n.searchPlaceholder ? l.value.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
+			if (!e.length) return n.options;
+			let t = [], r = [];
+			for (let i of n.options) {
+				let n = i.keywords || [i.label, i.value].join(" ").toLowerCase();
+				if (e.every((e) => n.includes(e))) t.push(i);
+				else {
+					let t = i.matchDetail?.(e);
+					t && r.push({
+						...i,
+						secondary: t,
+						match: t
+					});
+				}
+			}
+			if (!n.directory) return t;
+			let i = e.join(" "), a = (e) => [
+				e.label,
+				e.value,
+				e.match
+			].some((e) => e?.toLowerCase() === i), o = (e, t) => Number(a(t)) - Number(a(e));
+			return t.sort(o).concat(r.sort(o));
+		}), ee = J(() => E.value.filter((e) => !e.utility).length), D = /* @__PURE__ */ F(fl);
+		zn([
+			l,
+			i,
+			() => n.inline,
+			() => n.options
+		], () => {
+			n.directory && (D.value = fl, s.value && (s.value.scrollTop = 0));
+		}), zn(() => n.inline, () => {
+			i.value && C();
+		});
+		function te() {
+			let e = s.value;
+			n.directory && e && D.value < E.value.length && e.scrollTop + e.clientHeight >= e.scrollHeight - 80 && (D.value += fl);
+		}
+		async function O() {
+			let e = k().length;
+			D.value += fl, await xn(), k()[e]?.focus();
+		}
+		let ne = J(() => {
 			let e = [], t = /* @__PURE__ */ new Map();
-			for (let r of n.options) {
-				let n = r.group || "", i = t.get(n);
-				i === void 0 && (i = e.length, t.set(n, i), e.push({
-					group: n,
+			for (let r of n.directory ? E.value.slice(0, D.value) : E.value) {
+				let i = n.directory && l.value.trim() ? "" : r.group || "", a = t.get(i);
+				a === void 0 && (a = e.length, t.set(i, a), e.push({
+					group: i,
 					options: []
-				})), e[i].options.push(r);
+				})), e[a].options.push(r);
 			}
 			return e;
 		});
-		function ee() {
-			n.disabled || (i.value ? x() : b());
+		function re() {
+			n.disabled || (i.value ? C() : S());
 		}
-		function te() {
+		function k() {
 			return Array.from(s.value?.querySelectorAll(".ui-select-option:not(:disabled)") ?? []);
 		}
-		function ne(e) {
+		function ie(e) {
+			if (e.isComposing) return;
 			if (e.key === "Tab") {
-				o.value?.focus(), x();
+				if (n.inline) return;
+				o.value?.focus(), C();
 				return;
 			}
 			if (e.key === "Escape") {
-				e.preventDefault(), e.stopPropagation(), x(), o.value?.focus();
+				if (n.inline && !l.value) return;
+				n.inline && (l.value = "", c.value?.focus()), e.preventDefault(), e.stopPropagation(), C(), o.value?.focus();
 				return;
 			}
-			let t = te();
-			if (!t.length) return;
-			let n = t.indexOf(document.activeElement), r;
-			if (e.key === "ArrowDown") r = (n + 1) % t.length;
-			else if (e.key === "ArrowUp") r = (n <= 0 ? t.length : n) - 1;
-			else if (e.key === "Home") r = 0;
-			else if (e.key === "End") r = t.length - 1;
+			let t = e.target === c.value;
+			if (t && e.key === "Enter") {
+				e.preventDefault(), n.directory && k()[0]?.click();
+				return;
+			}
+			if (t && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+			let r = k();
+			if (!r.length) return;
+			let i = r.indexOf(document.activeElement), a;
+			if (e.key === "ArrowDown") a = (i + 1) % r.length;
+			else if (e.key === "ArrowUp" && i === 0 && c.value) {
+				e.preventDefault(), c.value.focus();
+				return;
+			} else if (e.key === "ArrowUp") a = (i <= 0 ? r.length : i) - 1;
+			else if (e.key === "Home") a = 0;
+			else if (e.key === "End") a = r.length - 1;
 			else return;
-			e.preventDefault(), t[r]?.focus();
+			e.preventDefault(), r[a]?.focus();
 		}
-		function T(e) {
-			n.disabled || e.disabled || (r("update:modelValue", e.value), x(), o.value?.focus());
+		function A(e) {
+			n.disabled || e.disabled || (r("update:modelValue", e.value), e.match && r("select-match", e.match), !n.inline && (C(), o.value?.focus()));
 		}
-		function re(e) {
+		function ae(e) {
 			let t = e.target;
-			t && (a.value?.contains(t) || s.value?.contains(t) || x());
+			t && (a.value?.contains(t) || s.value?.contains(t) || C());
 		}
-		return Nr(() => {
-			document.addEventListener("pointerdown", re);
-		}), Lr(() => {
-			document.removeEventListener("pointerdown", re), y();
-		}), (t, n) => (U(), W("div", {
+		return Pr(() => {
+			document.addEventListener("pointerdown", ae);
+		}), Rr(() => {
+			document.removeEventListener("pointerdown", ae), x();
+		}), (t, n) => (V(), H("div", {
 			ref_key: "root",
 			ref: a,
-			class: O(["ui-select", C.value])
-		}, [K("button", {
+			class: j(["ui-select", T.value])
+		}, [e.inline ? q("", !0) : (V(), H("button", {
+			key: 0,
 			ref_key: "triggerEl",
 			ref: o,
-			class: "ui-select-trigger",
+			class: j(["ui-select-trigger", { "has-choices": e.options.some((e) => !e.disabled) }]),
 			type: "button",
 			disabled: e.disabled,
-			"aria-label": e.ariaLabel || L(Mc)("当前选择：{0}", { 0: S.value }),
+			"aria-label": e.ariaLabel || I($c)("当前选择：{0}", { 0: w.value }),
+			title: e.directory ? w.value : void 0,
 			"aria-expanded": i.value,
-			onClick: ee,
-			onKeydown: [n[0] ||= ws((e) => i.value && ne(e), ["esc"]), n[1] ||= ws((e) => i.value && x(), ["tab"])]
-		}, [K("span", null, A(S.value), 1), e.hideArrow ? Y("", !0) : (U(), W("span", Pc))], 40, Nc), (U(), G($n, { to: "body" }, [q(ho, {
+			onClick: re,
+			onKeydown: [n[0] ||= Es((e) => i.value && ie(e), ["esc"]), n[1] ||= Es((e) => i.value && C(), ["tab"])]
+		}, [W("span", null, M(w.value), 1), e.hideArrow ? q("", !0) : (V(), H("span", tl))], 42, el)), (V(), U(er, {
+			to: "body",
+			disabled: e.inline
+		}, [G(go, {
 			name: "sunday-motion-fade",
-			onBeforeLeave: n[2] ||= (e) => e.setAttribute("inert", "")
+			onBeforeLeave: n[3] ||= (e) => e.setAttribute("inert", "")
 		}, {
-			default: jn(() => [i.value ? (U(), W("div", {
+			default: Mn(() => [i.value || e.inline ? (V(), H("div", {
 				key: 0,
 				ref_key: "menuEl",
 				ref: s,
-				class: O(["ui-select-menu sunday-motion-popover", { "ui-select-menu--up": c.value.up }]),
-				style: me(g.value),
-				onKeydown: ne
-			}, [(U(!0), W(V, null, B(w.value, (t) => (U(), W("div", {
-				key: t.group || "default",
-				class: "ui-select-group"
-			}, [t.group ? (U(), W("div", Fc, A(t.group), 1)) : Y("", !0), (U(!0), W(V, null, B(t.options, (t) => (U(), W("button", {
-				key: t.value,
-				class: O(["ui-select-option", {
-					active: t.selected ?? t.value === e.modelValue,
-					"active-accent": t.activeAccent,
-					"separator-before": t.separatorBefore,
-					disabled: t.disabled
+				class: j(["ui-select-menu sunday-motion-popover", {
+					"ui-select-menu--up": u.value.up,
+					"ui-select-menu--search": e.searchPlaceholder,
+					"ui-select-menu--inline": e.inline,
+					"ui-select-menu--directory": e.directory
 				}]),
-				type: "button",
-				disabled: t.disabled,
-				onClick: (e) => T(t)
-			}, A(t.label), 11, Ic))), 128))]))), 128))], 38)) : Y("", !0)]),
+				style: de(e.inline ? void 0 : v.value),
+				onScroll: te,
+				onKeydown: ie
+			}, [
+				e.searchPlaceholder ? (V(), H("div", nl, [
+					e.directory ? (V(), U(I(Dc), {
+						key: 0,
+						size: 15,
+						"aria-hidden": "true"
+					})) : q("", !0),
+					R(W("input", {
+						ref_key: "searchEl",
+						ref: c,
+						"onUpdate:modelValue": n[2] ||= (e) => l.value = e,
+						class: "ui-select-search",
+						type: "search",
+						placeholder: e.searchPlaceholder,
+						"aria-label": e.searchPlaceholder,
+						autocomplete: "off",
+						disabled: e.disabled
+					}, null, 8, rl), [[Y, l.value]]),
+					e.directory && ee.value ? (V(), H("span", il, M(ee.value), 1)) : q("", !0)
+				])) : q("", !0),
+				e.searchPlaceholder && !E.value.length ? (V(), H("div", al, [G(Xc, { kind: "empty" }, {
+					default: Mn(() => [K(M(I($c)("无匹配结果")), 1)]),
+					_: 1
+				})])) : q("", !0),
+				(V(!0), H(B, null, z(ne.value, (t) => (V(), H("div", {
+					key: t.group || "default",
+					class: "ui-select-group"
+				}, [t.group ? (V(), H("div", ol, M(t.group), 1)) : q("", !0), (V(!0), H(B, null, z(t.options, (t) => (V(), H("button", {
+					key: t.value,
+					class: j(["ui-select-option", {
+						active: t.selected ?? t.value === e.modelValue,
+						"active-accent": t.activeAccent,
+						"separator-before": t.separatorBefore,
+						disabled: t.disabled
+					}]),
+					type: "button",
+					disabled: e.disabled || t.disabled,
+					"aria-pressed": e.directory ? t.value === e.modelValue : void 0,
+					"data-option-id": e.directory ? t.value : void 0,
+					"data-secondary": t.secondary,
+					title: e.directory ? [t.label, t.secondary].filter(Boolean).join(" · ") : void 0,
+					tabindex: e.directory ? -1 : void 0,
+					onClick: (e) => A(t)
+				}, [e.directory ? (V(), H("span", {
+					key: 0,
+					class: "ui-select-caption",
+					"data-meta": t.meta
+				}, [W("span", null, M(t.label), 1)], 8, cl)) : (V(), H(B, { key: 1 }, [K(M(t.label), 1)], 64))], 10, sl))), 128))]))), 128)),
+				e.directory && D.value < E.value.length ? (V(), H("button", {
+					key: 2,
+					type: "button",
+					class: "ui-select-more",
+					onClick: O
+				}, M(I($c)("显示更多")), 1)) : q("", !0)
+			], 38)) : q("", !0)]),
 			_: 1
-		})]))], 2));
+		})], 8, ["disabled"]))], 2));
 	}
-}), [["__scopeId", "data-v-8923c713"]]), Bc = [
+}), [["__scopeId", "data-v-48f5738a"]]), pl = [
 	"checked",
 	"disabled",
 	"aria-label"
-], Vc = {
+], ml = {
 	class: "sunday-switch__track",
 	"aria-hidden": "true"
-}, Hc = { class: "sunday-switch__thumb" }, Uc = {
+}, hl = { class: "sunday-switch__thumb" }, gl = {
 	key: 0,
 	class: "sunday-switch__label"
-}, Wc = /* @__PURE__ */ _r({
+}, _l = /* @__PURE__ */ vr({
 	name: "SundaySwitch",
 	__name: "SundaySwitch",
-	props: /*@__PURE__*/ ei({
+	props: /*@__PURE__*/ ti({
 		disabled: {
 			type: Boolean,
 			default: !1
@@ -15417,15 +18125,15 @@ var Nc = [
 	}),
 	emits: ["update:modelValue"],
 	setup(e) {
-		let t = bi(e, "modelValue");
+		let t = xi(e, "modelValue");
 		function n(e) {
 			let n = e.target;
-			t.value = n.checked, bn(() => {
+			t.value = n.checked, xn(() => {
 				n.checked = t.value;
 			});
 		}
-		return (r, i) => (U(), W("label", { class: O(["sunday-switch", { "sunday-switch--sm": e.size === "sm" }]) }, [
-			K("input", {
+		return (r, i) => (V(), H("label", { class: j(["sunday-switch", { "sunday-switch--sm": e.size === "sm" }]) }, [
+			W("input", {
 				class: "sunday-switch__input",
 				type: "checkbox",
 				role: "switch",
@@ -15433,51 +18141,54 @@ var Nc = [
 				disabled: e.disabled,
 				"aria-label": e.label,
 				onChange: n
-			}, null, 40, Bc),
-			K("span", Vc, [K("span", Hc, [qr(r.$slots, "thumb")])]),
-			r.$slots.default ? (U(), W("span", Uc, [qr(r.$slots, "default")])) : Y("", !0)
+			}, null, 40, pl),
+			W("span", ml, [W("span", hl, [Jr(r.$slots, "thumb")])]),
+			r.$slots.default ? (V(), H("span", gl, [Jr(r.$slots, "default")])) : q("", !0)
 		], 2));
 	}
-}), Gc = { class: "nx2-page nx2-home" }, Kc = {
-	class: "nx2-station",
-	"data-home-block": "transfer"
-}, qc = { class: "nx2-station-icon" }, Jc = ["disabled"], Yc = { class: "nx2-station-foot" }, Xc = ["title"], Zc = { class: "nx2-stations" }, Qc = {
+}), vl = { class: "nx2-page nx2-home" }, yl = {
+	class: "en-path",
+	"aria-label": "当前线路"
+}, bl = { class: "nx2-stations" }, xl = {
 	class: "nx2-station",
 	"data-home-block": "acceleration"
-}, $c = { class: "nx2-station-top" }, el = { class: "nx2-station-state" }, tl = {
+}, Sl = { class: "nx2-station-top" }, Cl = { class: "nx2-station-state" }, wl = {
 	class: "nx2-station",
 	"data-home-block": "proxy"
-}, nl = { class: "nx2-station-top" }, rl = {
+}, Tl = { class: "nx2-station-top" }, El = {
 	key: 0,
 	class: "nx2-station-select"
-}, il = {
+}, Dl = {
 	key: 1,
 	class: "nx2-station-state"
-}, al = {
+}, Ol = {
 	key: 2,
 	class: "nx2-station-state"
-}, ol = {
+}, kl = {
+	class: "nx2-station",
+	"data-home-block": "transfer"
+}, Al = { class: "nx2-station-icon" }, jl = ["disabled"], Ml = { class: "nx2-station-foot" }, Nl = ["title"], Pl = {
 	key: 0,
 	class: "nx2-group"
-}, sl = { class: "nx2-group-head" }, cl = { class: "nx2-row-hint" }, ll = { class: "nx2-rows" }, ul = ["title"], dl = {
+}, Fl = { class: "nx2-group-head" }, Il = { class: "nx2-row-hint" }, Ll = { class: "nx2-rows" }, Rl = ["title"], zl = {
 	key: 0,
 	class: "nx2-row-hint"
-}, fl = { class: "nx2-mini-track" }, pl = { class: "nx2-group" }, ml = { class: "nx2-group-head" }, hl = {
+}, Bl = { class: "nx2-mini-track" }, Vl = { class: "nx2-group" }, Hl = { class: "nx2-group-head" }, Ul = {
 	class: "nx2-rows",
 	"data-network-strip": ""
-}, gl = { class: "nx2-row nx2-row--cols" }, _l = { class: "nx2-row-label" }, vl = { class: "nx2-row-value" }, yl = { class: "nx2-row-hint nx2-mono" }, bl = { class: "nx2-row nx2-row--cols" }, xl = { class: "nx2-row-label" }, Sl = { class: "nx2-row-value nx2-mono" }, Cl = { class: "nx2-row-hint" }, wl = {
+}, Wl = { class: "nx2-row nx2-row--cols" }, Gl = { class: "nx2-row-label" }, Kl = { class: "nx2-row-value" }, ql = { class: "nx2-row-hint nx2-mono" }, Jl = { class: "nx2-row nx2-row--cols" }, Yl = { class: "nx2-row-label" }, Xl = { class: "nx2-row-value nx2-mono" }, Zl = { class: "nx2-row-hint" }, Ql = {
 	__name: "HomeView",
 	props: { session: Object },
 	emits: ["navigate"],
 	setup(e, { emit: t }) {
-		let n = e, r = t, i = /* @__PURE__ */ I(""), a = X(() => !!n.session.accelerated), o = X(() => !!n.session.state?.proxy?.running), s = X(() => !!n.session.state?.proxy?.config_saved), c = X(() => n.session.state?.download_default || "读取中"), l = X(() => Object.entries(n.session.proxy?.proxies || {}).filter(([e, t]) => e !== "GLOBAL" && Array.isArray(t.all) && t.type === "Selector")), u = X(() => l.value[0] || null), d = X(() => u.value?.[1]?.all || []), f = X(() => u.value?.[1]?.now || ""), p = X(() => d.value.map((e) => ({
+		let n = e, r = t, i = /* @__PURE__ */ F(""), a = J(() => !!n.session.accelerated), o = J(() => !!n.session.state?.proxy?.running), s = J(() => !!n.session.state?.proxy?.config_saved), c = J(() => n.session.state?.download_default || "读取中"), l = J(() => Object.entries(n.session.proxy?.proxies || {}).filter(([e, t]) => e !== "GLOBAL" && Array.isArray(t.all) && t.type === "Selector")), u = J(() => l.value[0] || null), d = J(() => u.value?.[1]?.all || []), f = J(() => u.value?.[1]?.now || ""), p = J(() => d.value.map((e) => ({
 			value: e,
-			label: wc(e)
-		}))), m = X(() => Number(n.session.proxy?.proxies?.[f.value]?.history?.at(-1)?.delay || 0));
+			label: Rc(e)
+		}))), m = J(() => Number(n.session.proxy?.proxies?.[f.value]?.history?.at(-1)?.delay || 0));
 		async function h(e) {
 			!e || !u.value || e === f.value || await n.session.selectNode(u.value[0], e);
 		}
-		let g = X(() => n.session.tasks || []), _ = X(() => g.value.filter((e) => !["complete", "removed"].includes(e.status))), v = X(() => _.value.slice(0, 3)), y = X(() => g.value.reduce((e, t) => e + (Number(t.downloadSpeed) || 0), 0)), b = X(() => (n.session.interfaces || [])[0] || null), x = X(() => (b.value?.ipv4 || [])[0] || ""), S = X(() => (b.value?.gateway || [])[0] || ""), C = X(() => b.value ? x.value ? S.value ? {
+		let g = J(() => n.session.tasks || []), _ = J(() => g.value.filter((e) => !["complete", "removed"].includes(e.status))), v = J(() => _.value.slice(0, 3)), y = J(() => g.value.reduce((e, t) => e + (Number(t.downloadSpeed) || 0), 0)), b = J(() => (n.session.interfaces || [])[0] || null), x = J(() => (b.value?.ipv4 || [])[0] || ""), S = J(() => (b.value?.gateway || [])[0] || ""), C = J(() => b.value ? x.value ? S.value ? {
 			text: "已连接",
 			tone: "ok"
 		} : {
@@ -15487,9 +18198,9 @@ var Nc = [
 			text: "没有拿到地址",
 			tone: "warn"
 		} : {
-			text: "正在读取网卡",
+			text: n.session.interfacesReady ? "未检测到网卡" : "正在读取网卡",
 			tone: ""
-		}), w = X(() => (n.session.state?.reports || []).at(-1) || null), ee = {
+		}), w = J(() => (n.session.state?.reports || []).at(-1) || null), T = {
 			waiting: "等待中",
 			paused: "已暂停",
 			recoverable: "待恢复",
@@ -15497,99 +18208,73 @@ var Nc = [
 			removed: "已取消",
 			complete: "已完成"
 		};
-		function te(e) {
-			return ee[e] || "下载中";
+		function E(e) {
+			return T[e] || "下载中";
 		}
-		function ne(e) {
+		function ee(e) {
 			return Math.min(100, Number(e.completedLength || 0) / Math.max(1, Number(e.totalLength || 0)) * 100);
 		}
-		async function T() {
-			let e = i.value.trim();
-			await n.session.run("transfer.add", { url: e }, "已开始下载") && (i.value = "", await n.session.loadTasks());
+		async function D() {
+			let e = i.value.trim(), t = await n.session.run("transfer.add", { url: e }, "已开始下载");
+			!t || t.cancelled || (i.value = "", await n.session.loadTasks());
 		}
-		async function re() {
+		async function te() {
 			await n.session.toggleAcceleration();
 		}
-		function E() {
+		function O() {
 			if (!s.value) {
 				r("navigate", "proxy");
 				return;
 			}
 			n.session.toggleProxy();
 		}
-		return (t, n) => (U(), W("div", Gc, [
-			K("section", Kc, [K("form", {
-				class: "nx2-station-download",
-				"data-home-download": "",
-				onSubmit: Ss(T, ["prevent"])
-			}, [
-				K("span", qc, [q(L(Ys), {
-					size: 18,
-					"stroke-width": 1.8
-				})]),
-				z(K("input", {
-					"onUpdate:modelValue": n[0] ||= (e) => i.value = e,
-					class: "nx2-input nx2-input--lg",
-					"aria-label": "下载链接",
-					placeholder: "粘贴下载链接，或把链接拖到这里",
-					required: ""
-				}, null, 512), [[Z, i.value]]),
-				K("button", {
-					class: "nx2-btn nx2-btn--primary nx2-btn--lg",
-					"aria-label": "开始下载",
-					"data-home-download-submit": "",
-					disabled: !!e.session.busy || !i.value.trim()
-				}, [q(L(Ys), {
-					size: 16,
-					"stroke-width": 2
-				})], 8, Jc)
-			], 32), K("div", Yc, [K("span", {
-				class: "nx2-row-hint nx2-ellipsis",
-				title: c.value
-			}, "保存到 " + A(c.value), 9, Xc), K("button", {
-				class: "nx2-link",
-				"data-home-open": "transfer",
-				onClick: n[1] ||= (e) => r("navigate", "transfer")
-			}, [
-				n[5] ||= J(" 全部任务", -1),
-				_.value.length ? (U(), W(V, { key: 0 }, [J("（" + A(_.value.length) + "）", 1)], 64)) : Y("", !0),
-				q(L(qs), { size: 12 })
-			])])]),
-			K("div", Zc, [K("section", Qc, [K("div", $c, [
-				K("span", { class: O(["nx2-station-icon", { "is-on": a.value }]) }, [q(L(bc), {
+		return (t, n) => (V(), H("div", vl, [
+			W("section", yl, [
+				W("div", null, [n[7] ||= W("span", null, "自动下载", -1), W("strong", null, M(a.value ? "本机加速" : "直接连接"), 1)]),
+				W("div", null, [n[8] ||= W("span", null, "指定代理", -1), W("strong", null, M(o.value ? "可用" : "等待开启"), 1)]),
+				W("div", null, [n[9] ||= W("span", null, "Windows 代理", -1), W("strong", null, M(e.session.systemProxyReady ? e.session.systemAccelerated ? "使用加速" : e.session.systemProxy?.enabled ? "其他代理" : "未开启" : "未知"), 1)])
+			]),
+			W("div", bl, [W("section", xl, [W("div", Sl, [
+				W("span", { class: j(["nx2-station-icon", { "is-on": a.value }]) }, [G(I(Pc), {
 					size: 18,
 					"stroke-width": 1.8
 				})], 2),
-				n[6] ||= K("span", { class: "nx2-station-title" }, "加速", -1),
-				q(Wc, {
+				W("button", {
+					class: "en-link",
+					onClick: n[0] ||= (e) => r("navigate", "acceleration")
+				}, [n[10] ||= K("应用内加速", -1), G(I(ac), { size: 15 })]),
+				G(_l, {
 					"data-acceleration": "",
 					label: "本机加速",
 					"model-value": a.value,
-					disabled: !!e.session.busy || !e.session.systemProxyReady,
-					"onUpdate:modelValue": re
+					disabled: !!e.session.busy,
+					"onUpdate:modelValue": te
 				}, null, 8, ["model-value", "disabled"])
-			]), K("p", el, [J(A(a.value ? "已开启" : "未开启"), 1), o.value ? (U(), W(V, { key: 0 }, [J(" · 线路兜底就绪")], 64)) : Y("", !0)])]), K("section", tl, [
-				K("div", nl, [
-					K("span", { class: O(["nx2-station-icon", { "is-on": o.value }]) }, [q(L(nc), {
+			]), W("p", Cl, [K(M(a.value ? "已开启" : "未开启"), 1), o.value ? (V(), H(B, { key: 0 }, [K(" · 代理可用")], 64)) : q("", !0)])]), W("section", wl, [
+				W("div", Tl, [
+					W("span", { class: j(["nx2-station-icon", { "is-on": o.value }]) }, [G(I(hc), {
 						size: 18,
 						"stroke-width": 1.8
 					})], 2),
-					n[8] ||= K("span", { class: "nx2-station-title" }, "代理", -1),
-					s.value ? (U(), G(Wc, {
+					W("button", {
+						class: "en-link",
+						onClick: n[1] ||= (e) => r("navigate", "proxy")
+					}, [n[11] ||= K("代理与线路", -1), G(I(ac), { size: 15 })]),
+					s.value ? (V(), U(_l, {
 						key: 0,
 						"data-home-proxy": "",
 						label: "代理连接",
 						"model-value": o.value,
 						disabled: !!e.session.busy,
-						"onUpdate:modelValue": E
-					}, null, 8, ["model-value", "disabled"])) : (U(), W("button", {
+						"onUpdate:modelValue": O
+					}, null, 8, ["model-value", "disabled"])) : (V(), H("button", {
 						key: 1,
-						class: "nx2-btn nx2-btn--primary",
+						class: "btn en-action btn--primary",
 						"data-home-proxy": "",
 						onClick: n[2] ||= (e) => r("navigate", "proxy")
-					}, [q(L(lc), { size: 13 }), n[7] ||= J("添加订阅 ", -1)]))
+					}, [G(I(Cc), { size: 13 }), n[12] ||= K("添加订阅 ", -1)]))
 				]),
-				s.value && d.value.length ? (U(), W("div", rl, [q($, {
+				s.value && d.value.length ? (V(), H("div", El, [G($, {
 					"model-value": f.value,
 					options: p.value,
 					disabled: !!e.session.busy || !o.value,
@@ -15601,94 +18286,260 @@ var Nc = [
 					"model-value",
 					"options",
 					"disabled"
-				])])) : s.value ? (U(), W("p", il, "开启后加载线路")) : Y("", !0),
-				o.value && m.value ? (U(), W("p", al, "当前线路 " + A(m.value) + " ms", 1)) : Y("", !0)
+				])])) : s.value ? (V(), H("p", Dl, "开启后加载线路")) : q("", !0),
+				o.value && m.value ? (V(), H("p", Ol, "当前线路 " + M(m.value) + " ms", 1)) : q("", !0)
 			])]),
-			v.value.length ? (U(), W("section", ol, [K("header", sl, [n[9] ||= K("h2", null, "正在下载", -1), K("span", cl, A(L(xc)(y.value)), 1)]), K("div", ll, [(U(!0), W(V, null, B(v.value, (e) => (U(), W("div", {
+			W("section", kl, [W("form", {
+				class: "nx2-station-download",
+				"data-home-download": "",
+				onSubmit: X(D, ["prevent"])
+			}, [
+				W("span", Al, [G(I(sc), {
+					size: 18,
+					"stroke-width": 1.8
+				})]),
+				R(W("input", {
+					"onUpdate:modelValue": n[3] ||= (e) => i.value = e,
+					class: "nx2-input nx2-input--lg",
+					"aria-label": "下载链接",
+					placeholder: "粘贴下载链接",
+					required: ""
+				}, null, 512), [[Y, i.value]]),
+				W("button", {
+					class: "btn en-action btn--primary en-action--large",
+					"aria-label": "开始下载",
+					"data-home-download-submit": "",
+					disabled: !!e.session.busy || !i.value.trim()
+				}, [G(I(sc), {
+					size: 16,
+					"stroke-width": 2
+				})], 8, jl)
+			], 32), W("div", Ml, [W("span", {
+				class: "nx2-row-hint nx2-ellipsis",
+				title: c.value
+			}, "保存到 " + M(c.value), 9, Nl), W("button", {
+				class: "nx2-link",
+				"data-home-open": "transfer",
+				onClick: n[4] ||= (e) => r("navigate", "transfer")
+			}, [
+				n[13] ||= K(" 全部任务", -1),
+				_.value.length ? (V(), H(B, { key: 0 }, [K("（" + M(_.value.length) + "）", 1)], 64)) : q("", !0),
+				G(I(ac), { size: 12 })
+			])])]),
+			v.value.length ? (V(), H("section", Pl, [W("header", Fl, [n[14] ||= W("h2", null, "下载队列", -1), W("span", Il, M(I(Fc)(y.value)), 1)]), W("div", Ll, [(V(!0), H(B, null, z(v.value, (e) => (V(), H("div", {
 				key: e.gid,
 				class: "nx2-row nx2-row--task"
 			}, [
-				K("span", {
+				W("span", {
 					class: "nx2-row-value nx2-ellipsis",
 					title: e.filename
-				}, A(e.filename), 9, ul),
-				e.status === "active" ? (U(), W("span", dl, A(L(xc)(e.downloadSpeed)), 1)) : (U(), W("span", {
+				}, M(e.filename), 9, Rl),
+				e.status === "active" ? (V(), H("span", zl, M(I(Fc)(e.downloadSpeed)), 1)) : (V(), H("span", {
 					key: 1,
-					class: O(["nx2-tag", { "is-bad": e.status === "error" }])
-				}, A(te(e.status)), 3)),
-				K("span", fl, [K("span", { style: me({ width: `${ne(e)}%` }) }, null, 4)])
-			]))), 128))])])) : Y("", !0),
-			K("section", pl, [K("header", ml, [
-				n[11] ||= K("h2", null, "网络", -1),
-				K("span", { class: O(["nx2-tag", `is-${C.value.tone}`]) }, A(C.value.text), 3),
-				K("button", {
+					class: j(["nx2-tag", { "is-bad": e.status === "error" }])
+				}, M(E(e.status)), 3)),
+				W("span", Bl, [W("span", { style: de({ width: `${ee(e)}%` }) }, null, 4)])
+			]))), 128))])])) : q("", !0),
+			W("section", Vl, [W("header", Hl, [
+				n[16] ||= W("h2", null, "网络", -1),
+				W("span", { class: j(["nx2-tag", `is-${C.value.tone}`]) }, M(C.value.text), 3),
+				W("button", {
 					class: "nx2-link",
 					"data-home-diagnose": "",
-					onClick: n[3] ||= (e) => r("navigate", "diagnose")
-				}, [n[10] ||= J("检查网络", -1), q(L(qs), { size: 12 })])
-			]), K("div", hl, [K("div", gl, [
-				K("span", _l, [q(L(vc), {
+					onClick: n[5] ||= (e) => r("navigate", "diagnose")
+				}, [n[15] ||= K("检查网络", -1), G(I(ac), { size: 12 })])
+			]), W("div", Ul, [W("div", Wl, [
+				W("span", Gl, [G(I(Mc), {
 					size: 12,
 					"stroke-width": 1.9
-				}), n[12] ||= J("连接", -1)]),
-				K("span", vl, A(b.value?.name || "读取中"), 1),
-				K("span", yl, A(x.value || "无地址"), 1)
-			]), K("div", bl, [
-				K("span", xl, [q(L(fc), {
+				}), n[17] ||= K("连接", -1)]),
+				W("span", Kl, M(b.value?.name || (e.session.interfacesReady ? "暂无连接" : "读取中")), 1),
+				W("span", ql, M(x.value || "无地址"), 1)
+			]), W("div", Jl, [
+				W("span", Yl, [G(I(Ec), {
 					size: 12,
 					"stroke-width": 1.9
-				}), n[13] ||= J("网关", -1)]),
-				K("span", Sl, A(S.value || "没有默认网关"), 1),
-				K("span", Cl, A(w.value ? w.value.failures > 0 ? "上次检查有未通过项" : "上次检查通过" : "还没检查过"), 1)
+				}), n[18] ||= K("网关", -1)]),
+				W("span", Xl, M(S.value || "没有默认网关"), 1),
+				W("span", Zl, M(w.value ? w.value.failures > 0 ? "上次检查有未通过项" : "上次检查通过" : "还没检查过"), 1)
 			])])]),
-			K("button", {
-				class: "nx2-btn nx2-btn--ghost nx2-wide",
+			W("button", {
+				class: "btn en-action btn--ghost nx2-wide",
 				"data-home-open": "devices",
-				onClick: n[4] ||= (e) => r("navigate", "devices")
-			}, [n[14] ||= J(" 我的设备", -1), q(L(qs), { size: 13 })])
+				onClick: n[6] ||= (e) => r("navigate", "devices")
+			}, [n[19] ||= K(" 我的设备", -1), G(I(ac), { size: 13 })])
 		]));
 	}
-}, Tl = { class: "nx2-page" }, El = { class: "nx2-composer-line" }, Dl = ["disabled"], Ol = { class: "nx2-save-line" }, kl = ["title"], Al = {
-	key: 1,
-	class: "nx2-row-hint"
-}, jl = {
+};
+//#endregion
+//#region src/composables/radioGroupKeyboard.ts
+function $l(e) {
+	eu(e, "radio");
+}
+function eu(e, t, n = !0) {
+	let r = e.currentTarget, i = e.target;
+	if (!(r instanceof HTMLElement) || !(i instanceof Element)) return;
+	let a = i.closest(`button[role="${t}"]`);
+	if (!a || !r.contains(a)) return;
+	let o = i.closest("[role=\"button\"], a, input, select, textarea, button");
+	if (o && o !== a && a.contains(o)) return;
+	let s = Array.from(r.querySelectorAll(`button[role="${t}"]:not(:disabled)`)), c = s.indexOf(a);
+	if (c < 0 || !s.length) return;
+	let l;
+	if (e.key === "ArrowRight" || e.key === "ArrowDown") l = (c + 1) % s.length;
+	else if (e.key === "ArrowLeft" || e.key === "ArrowUp") l = (c + s.length - 1) % s.length;
+	else if (e.key === "Home") l = 0;
+	else if (e.key === "End") l = s.length - 1;
+	else return;
+	e.preventDefault();
+	let u = s[l];
+	u.focus(), n && u.click();
+}
+//#endregion
+//#region src/components/SundaySegmented.vue?vue&type=script&setup=true&lang.ts
+var tu = ["aria-label", "aria-disabled"], nu = [
+	"disabled",
+	"aria-checked",
+	"tabindex",
+	"onClick"
+], ru = /* @__PURE__ */ vr({
+	name: "SundaySegmented",
+	__name: "SundaySegmented",
+	props: {
+		modelValue: {},
+		options: {},
+		label: {},
+		disabled: { type: Boolean }
+	},
+	emits: ["update:modelValue"],
+	setup(e, { emit: t }) {
+		let n = e, r = t, i = /* @__PURE__ */ F(null), a = /* @__PURE__ */ F(null), o = J(() => n.options.some((e) => e.value === n.modelValue)), s = J(() => o.value ? n.modelValue : n.options[0]?.value), c = null, l = 0;
+		function u() {
+			let e = i.value, t = a.value;
+			if (!e || !t) return;
+			let n = e.querySelector("[role=\"radio\"][aria-checked=\"true\"]");
+			if (!n) return;
+			let r = e.getBoundingClientRect(), o = n.getBoundingClientRect();
+			if (!o.width) return;
+			let s = o.left - r.left - e.clientLeft;
+			t.style.width = `${o.width}px`, t.style.transform = `translateX(${s}px)`;
+		}
+		function d() {
+			l = requestAnimationFrame(() => {
+				u(), i.value?.setAttribute("data-ready", "true");
+			});
+		}
+		function f(e) {
+			let t = i.value;
+			if (!t) return;
+			let r = n.options.findIndex((t) => t.value === e);
+			t.querySelectorAll("[role=\"radio\"]")[r]?.focus();
+		}
+		function p(e) {
+			n.disabled || (e !== n.modelValue && r("update:modelValue", e), xn(() => {
+				u(), f(e);
+			}));
+		}
+		return Pr(() => {
+			u(), d(), "ResizeObserver" in window && (c = new ResizeObserver(() => u()), i.value && c.observe(i.value)), typeof document < "u" && document.fonts?.ready && document.fonts.ready.then(() => u());
+		}), Lr(() => {
+			c?.disconnect(), cancelAnimationFrame(l);
+		}), zn(() => [n.modelValue, ...n.options.flatMap((e) => [e.value, e.label])], () => {
+			xn(() => u());
+		}), (t, n) => (V(), H("div", {
+			ref_key: "rootEl",
+			ref: i,
+			class: "sunday-segmented",
+			role: "radiogroup",
+			"aria-label": e.label,
+			"aria-disabled": e.disabled || void 0,
+			onKeydown: n[0] ||= (t) => !e.disabled && I($l)(t)
+		}, [R(W("span", {
+			ref_key: "indicatorEl",
+			ref: a,
+			class: "sunday-segmented__indicator",
+			"aria-hidden": "true"
+		}, null, 512), [[Po, o.value]]), (V(!0), H(B, null, z(e.options, (t) => (V(), H("button", {
+			key: t.value,
+			class: "sunday-segmented__item",
+			type: "button",
+			role: "radio",
+			disabled: e.disabled,
+			"aria-checked": t.value === e.modelValue,
+			tabindex: t.value === s.value ? 0 : -1,
+			onClick: (e) => p(t.value)
+		}, M(t.label), 9, nu))), 128))], 40, tu));
+	}
+}), iu = ["aria-label"], au = { class: "download-section__heading" }, ou = { class: "download-section__hint" }, su = [
+	"aria-label",
+	"title",
+	"aria-expanded"
+], cu = {
 	key: 0,
-	class: "nx2-dir-editor"
-}, Ml = ["disabled"], Nl = ["disabled"], Pl = ["disabled"], Fl = ["aria-expanded"], Il = {
-	key: 1,
-	class: "nx2-form-grid"
-}, Ll = {
-	class: "nx2-group",
+	class: "download-options",
 	"data-download-settings": ""
-}, Rl = { class: "nx2-group-head" }, zl = { class: "nx2-row-hint" }, Bl = {
+}, lu = { class: "nx2-form-grid" }, uu = { class: "nx2-form-actions" }, du = ["disabled"], fu = { class: "download-composer__line" }, pu = [
+	"onKeydown",
+	"placeholder",
+	"aria-label"
+], mu = ["disabled"], hu = { class: "download-composer__footer" }, gu = { class: "download-destination" }, _u = ["title"], vu = ["aria-expanded"], yu = {
 	key: 0,
-	class: "nx2-form-grid"
-}, Vl = { class: "nx2-form-actions" }, Hl = ["disabled"], Ul = { class: "nx2-toolbar" }, Wl = { class: "nx-filter-tabs" }, Gl = { class: "nx2-row-hint" }, Kl = { class: "nx2-tasks" }, ql = [
+	class: "nx2-dir-editor download-options"
+}, bu = ["aria-label"], xu = ["disabled"], Su = ["disabled"], Cu = ["disabled"], wu = {
+	key: 1,
+	class: "nx2-form-grid download-options"
+}, Tu = ["onKeydown", "placeholder"], Eu = ["onKeydown", "placeholder"], Du = { class: "download-file-toolbar" }, Ou = { class: "download-throughput" }, ku = { class: "download-list" }, Au = [
 	"data-task",
+	"data-stage",
 	"title",
 	"onDblclick"
-], Jl = { class: "nx2-task-main" }, Yl = ["title"], Xl = {
+], ju = { class: "download-row__icon" }, Mu = { class: "download-row__body" }, Nu = { class: "download-row__title" }, Pu = ["title"], Fu = {
 	key: 0,
-	class: "nx2-tag"
-}, Zl = { class: "nx2-task-bar" }, Ql = { class: "nx2-track" }, $l = { class: "nx2-task-pct" }, eu = { class: "nx2-task-meta" }, tu = { key: 0 }, nu = ["title"], ru = {
-	key: 2,
+	class: "download-row__version"
+}, Iu = { class: "download-row__meta" }, Lu = { key: 0 }, Ru = {
+	key: 0,
+	class: "download-row__progress"
+}, zu = [
+	"value",
+	"max",
+	"aria-label"
+], Bu = {
+	key: 1,
 	"data-task-error": "",
-	class: "nx2-bad"
-}, iu = { class: "nx2-task-actions" }, au = ["disabled", "onClick"], ou = ["disabled", "onClick"], su = ["onClick"], cu = ["onClick"], lu = ["disabled", "onClick"], uu = ["disabled", "onClick"], du = [
+	class: "download-error",
+	role: "alert"
+}, Vu = ["title"], Hu = { class: "download-row__actions" }, Uu = [
 	"aria-label",
+	"title",
+	"disabled",
+	"onClick"
+], Wu = [
+	"aria-label",
+	"title",
+	"disabled",
+	"onClick"
+], Gu = ["onClick"], Ku = [
+	"aria-label",
+	"title",
+	"disabled",
+	"onClick"
+], qu = [
+	"aria-label",
+	"title",
 	"aria-expanded",
 	"onClick"
-], fu = {
+], Ju = {
 	key: 0,
-	class: "nx2-task-detail"
-}, pu = {
+	class: "download-row__expanded"
+}, Yu = { class: "download-detail-path" }, Xu = { class: "download-detail-controls" }, Zu = ["disabled", "onClick"], Qu = ["onClick"], $u = {
 	key: 0,
-	class: "nx2-empty-line"
-}, mu = {
+	class: "download-empty",
+	role: "status"
+}, ed = {
 	__name: "TransferView",
 	props: { session: Object },
 	setup(t) {
-		let n = t, r = /* @__PURE__ */ I("active"), i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I(""), o = /* @__PURE__ */ I(""), s = /* @__PURE__ */ I("auto"), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ I(8), u = /* @__PURE__ */ I(0), d = /* @__PURE__ */ I(!1), f = /* @__PURE__ */ I(""), p = /* @__PURE__ */ I(!1), m = /* @__PURE__ */ I(!1), h = /* @__PURE__ */ I(""), g = [
+		let n = t, r = /* @__PURE__ */ F("active"), i = /* @__PURE__ */ F(""), a = /* @__PURE__ */ F(""), o = /* @__PURE__ */ F(""), s = /* @__PURE__ */ F("auto"), c = /* @__PURE__ */ F(!1), l = /* @__PURE__ */ F(8), u = /* @__PURE__ */ F(0), d = /* @__PURE__ */ F(!1), f = /* @__PURE__ */ F(""), p = /* @__PURE__ */ F(!1), m = /* @__PURE__ */ F(!1), h = /* @__PURE__ */ F(""), g = [
 			1,
 			2,
 			4,
@@ -15697,10 +18548,10 @@ var Nc = [
 		].map((e) => ({
 			value: String(e),
 			label: String(e)
-		})), _ = [
+		})), _ = J(() => [
 			{
 				value: "0",
-				label: "不限速"
+				label: Z("不限速")
 			},
 			{
 				value: "1048576",
@@ -15714,21 +18565,21 @@ var Nc = [
 				value: "10485760",
 				label: "10 MB/s"
 			}
-		], v = X(() => [
+		]), v = J(() => [
 			{
 				value: "auto",
-				label: "自动（跟随加速）"
+				label: Z("自动（跟随加速）")
 			},
 			{
 				value: "direct",
-				label: "直接连接"
+				label: Z("直接连接")
 			},
 			{
 				value: "proxy",
-				label: "当前代理",
+				label: Z("当前代理"),
 				disabled: !n.session.state?.proxy?.running
 			}
-		]), y = /* @__PURE__ */ It({}), b = /* @__PURE__ */ It({}), x = /* @__PURE__ */ I("3"), S = /* @__PURE__ */ I("5"), C = /* @__PURE__ */ I("0"), w = /* @__PURE__ */ I(!1), ee = /* @__PURE__ */ I(!1), te = [
+		]), y = /* @__PURE__ */ It({}), b = /* @__PURE__ */ It({}), x = /* @__PURE__ */ F("3"), S = /* @__PURE__ */ F("5"), C = /* @__PURE__ */ F("0"), w = /* @__PURE__ */ F(!1), T = /* @__PURE__ */ F(!1), E = J(() => [
 			1,
 			2,
 			3,
@@ -15737,8 +18588,8 @@ var Nc = [
 			8
 		].map((e) => ({
 			value: String(e),
-			label: `${e} 个`
-		})), ne = [
+			label: Z("{count} 个", { count: e })
+		}))), ee = J(() => [
 			1,
 			3,
 			5,
@@ -15746,25 +18597,39 @@ var Nc = [
 			20
 		].map((e) => ({
 			value: String(e),
-			label: `${e} 次`
-		})), T = X(() => n.session.state?.download_default || "读取中"), re = X(() => String(n.session.state?.settings?.download?.directory || "")), E = X(() => n.session.tasks.reduce((e, t) => e + (Number(t.downloadSpeed) || 0), 0)), ie = X(() => n.session.tasks.map((e) => ({
+			label: Z("{count} 次", { count: e })
+		}))), D = J(() => n.session.state?.download_default || Z("读取中")), te = J(() => String(n.session.state?.settings?.download?.directory || "")), O = J(() => [
+			{
+				value: "active",
+				label: Z("进行中 {count}", { count: k.value })
+			},
+			{
+				value: "complete",
+				label: Z("已完成 {count}", { count: ie.value })
+			},
+			{
+				value: "all",
+				label: Z("全部")
+			}
+		]), ne = J(() => n.session.tasks.reduce((e, t) => e + (Number(t.downloadSpeed) || 0), 0)), re = J(() => n.session.tasks.map((e) => ({
 			...n.session.state?.downloads?.find((t) => t.gid === e.gid),
 			...e
-		})).filter((e) => r.value === "all" || (r.value === "complete" ? e.status === "complete" : !["complete", "removed"].includes(e.status)))), ae = X(() => n.session.tasks.filter((e) => !["complete", "removed"].includes(e.status)).length), oe = X(() => n.session.tasks.filter((e) => e.status === "complete").length);
-		Rn(() => n.session.state?.settings?.download, (e) => {
+		})).filter((e) => r.value === "all" || (r.value === "complete" ? e.status === "complete" : !["complete", "removed"].includes(e.status)))), k = J(() => n.session.tasks.filter((e) => !["complete", "removed"].includes(e.status)).length), ie = J(() => n.session.tasks.filter((e) => e.status === "complete").length);
+		zn(() => n.session.state?.settings?.download, (e) => {
 			e && (x.value = String(e.concurrency ?? 3), S.value = String(e.max_tries ?? 5), C.value = String(e.bytes_per_second ?? 0));
 		}, {
 			immediate: !0,
 			deep: !0
 		});
-		function se(e) {
+		function A(e) {
 			return Math.min(100, Number(e.completedLength || 0) / Math.max(1, Number(e.totalLength || 0)) * 100);
 		}
-		function D(e) {
+		function ae(e) {
 			let t = (Number(e.totalLength || 0) - Number(e.completedLength || 0)) / Math.max(0, Number(e.downloadSpeed || 0));
-			return Number.isFinite(t) && t > 0 ? t < 60 ? `约 ${Math.ceil(t)} 秒` : `约 ${Math.ceil(t / 60)} 分钟` : "等待传输";
+			return Number.isFinite(t) && t > 0 ? t < 60 ? Z("约 {count} 秒", { count: Math.ceil(t) }) : Z("约 {count} 分钟", { count: Math.ceil(t / 60) }) : Z("等待传输");
 		}
-		async function ce() {
+		async function oe() {
+			if (n.session.busy || !i.value.trim()) return;
 			let e = a.value.trim(), t = {
 				url: i.value.trim(),
 				...e ? { filename: e } : {},
@@ -15772,11 +18637,11 @@ var Nc = [
 				route: s.value,
 				sha256: o.value.trim(),
 				...Number(u.value) > 0 ? { bytes_per_second: Number(u.value) } : {},
-				...re.value ? { directory: T.value } : {}
-			};
-			await n.session.run("transfer.add", t, "已开始下载") && (i.value = "", a.value = "", o.value = "", await n.session.loadTasks());
+				...te.value ? { directory: D.value } : {}
+			}, r = await n.session.run("transfer.add", t, "已开始下载");
+			r && !r.cancelled && (i.value = "", a.value = "", o.value = "", await n.session.loadTasks());
 		}
-		function le(e) {
+		function se(e) {
 			d.value = !1;
 			let t = (e.dataTransfer?.getData("text/uri-list") || e.dataTransfer?.getData("text/plain") || "").split(/\r?\n/).map((e) => e.trim()).find(Boolean);
 			if (!t || !/^https?:\/\//i.test(t)) {
@@ -15785,13 +18650,13 @@ var Nc = [
 			}
 			i.value = t, n.session.notice = "链接已填入，点「开始下载」";
 		}
-		async function ue(e, t) {
+		async function ce(e, t) {
 			e.status === "recoverable" && t === "resume" && !await n.session.run("transfer.recover", {}) || (await n.session.run("transfer.action", {
 				gid: e.gid,
 				action: t
 			}), await n.session.loadTasks());
 		}
-		async function de(e, t) {
+		async function le(e, t) {
 			if (!(b[e.gid] || t === (y[e.gid] || "0"))) {
 				b[e.gid] = !0;
 				try {
@@ -15806,11 +18671,11 @@ var Nc = [
 				}
 			}
 		}
-		async function fe(e) {
+		async function ue(e) {
 			let t = await n.session.run("transfer.verify", { gid: e.gid });
 			t && (t.verified === !1 ? n.session.error = "文件与预期校验值不一致，请核对下载来源" : n.session.notice = t.verified === !0 ? "文件校验通过" : `文件校验值：${t.sha256}`);
 		}
-		function pe(e) {
+		function de(e) {
 			let t = e.path || [e.directory, e.filename].filter(Boolean).join("\\");
 			if (!t) {
 				n.session.error = "还没有文件路径，稍后刷新一次";
@@ -15818,14 +18683,14 @@ var Nc = [
 			}
 			n.session.openFile(t);
 		}
-		function he() {
-			h.value = re.value || T.value, p.value = !0;
+		function fe() {
+			h.value = te.value || D.value, p.value = !0;
 		}
-		async function ge() {
+		async function pe() {
 			let e = await n.session.pickDirectory();
 			e && (h.value = e);
 		}
-		async function _e(e) {
+		async function me(e) {
 			if (!m.value) {
 				m.value = !0;
 				try {
@@ -15838,9 +18703,9 @@ var Nc = [
 				}
 			}
 		}
-		async function ve() {
-			if (!ee.value) {
-				ee.value = !0;
+		async function he() {
+			if (!T.value) {
+				T.value = !0;
 				try {
 					await n.session.run("settings.update", {
 						revision: n.session.state?.revision,
@@ -15851,295 +18716,374 @@ var Nc = [
 						} }
 					}, "下载设置已保存") && await n.session.refresh();
 				} finally {
-					ee.value = !1;
+					T.value = !1;
 				}
 			}
 		}
-		return (n, k) => (U(), W("div", Tl, [
-			K("form", {
-				class: O(["nx2-composer nx-download-composer", { "is-dragging": d.value }]),
-				"data-download-drop": "",
-				onSubmit: Ss(ce, ["prevent"]),
-				onDragover: k[11] ||= Ss(() => {}, ["prevent"]),
-				onDragenter: k[12] ||= Ss((e) => d.value = !0, ["prevent"]),
-				onDragleave: k[13] ||= (e) => d.value = !1,
-				onDrop: Ss(le, ["prevent"])
-			}, [
-				K("div", El, [z(K("input", {
-					"onUpdate:modelValue": k[0] ||= (e) => i.value = e,
-					name: "url",
-					class: "nx2-input nx2-input--lg",
-					required: "",
-					placeholder: "粘贴下载链接，或把链接拖进来",
-					"aria-label": "下载链接"
-				}, null, 512), [[Z, i.value]]), K("button", {
-					class: "nx2-btn nx2-btn--primary",
-					disabled: !!t.session.busy || !i.value.trim()
-				}, "开始下载", 8, Dl)]),
-				K("div", Ol, [
-					k[21] ||= K("span", null, "保存到", -1),
-					K("b", {
-						"data-download-default": "",
-						title: T.value
-					}, A(T.value), 9, kl),
-					p.value ? Y("", !0) : (U(), W("button", {
-						key: 0,
-						type: "button",
-						class: "nx2-link",
-						"data-change-directory": "",
-						onClick: he
-					}, "更改")),
-					re.value && !p.value ? (U(), W("span", Al, "（自定义）")) : Y("", !0)
-				]),
-				p.value ? (U(), W("div", jl, [
-					z(K("input", {
-						"onUpdate:modelValue": k[1] ||= (e) => h.value = e,
-						class: "nx2-input",
-						"data-download-directory": "",
-						"aria-label": "下载默认保存位置",
-						placeholder: "例如 D:\\Downloads"
-					}, null, 512), [[Z, h.value]]),
-					K("button", {
-						type: "button",
-						class: "nx2-btn",
-						"data-browse-directory": "",
-						onClick: ge
-					}, "浏览…"),
-					K("button", {
-						type: "button",
-						class: "nx2-btn nx2-btn--primary",
-						disabled: m.value,
-						onClick: k[2] ||= (e) => _e(h.value.trim())
-					}, "保存", 8, Ml),
-					K("button", {
-						type: "button",
-						class: "nx2-btn",
-						disabled: m.value,
-						onClick: k[3] ||= (e) => p.value = !1
-					}, "取消", 8, Nl),
-					re.value ? (U(), W("button", {
-						key: 0,
-						type: "button",
-						class: "nx2-link",
-						disabled: m.value,
-						onClick: k[4] ||= (e) => _e("")
-					}, "恢复默认", 8, Pl)) : Y("", !0)
-				])) : Y("", !0),
-				K("button", {
+		return (n, k) => (V(), H("section", {
+			class: "download-section download-files",
+			"aria-label": I(Z)("文件下载")
+		}, [
+			W("header", au, [
+				W("h2", null, M(I(Z)("文件下载")), 1),
+				W("span", ou, M(I(Z)("链接与浏览器文件")), 1),
+				W("button", {
 					type: "button",
-					class: "nx2-link nx2-advanced-toggle",
-					"aria-expanded": c.value,
-					onClick: k[5] ||= (e) => c.value = !c.value
-				}, [k[22] ||= J(" 更多选项", -1), (U(), G(Wr(c.value ? L(Js) : L(Ks)), { size: 12 }))], 8, Fl),
-				c.value ? (U(), W("div", Il, [
-					K("label", null, [k[23] ||= K("span", null, "文件名", -1), z(K("input", {
-						"onUpdate:modelValue": k[6] ||= (e) => a.value = e,
-						class: "nx2-input",
-						placeholder: "自动使用链接中的文件名"
-					}, null, 512), [[Z, a.value]])]),
-					K("div", null, [k[24] ||= K("span", null, "并行数量", -1), q($, {
-						"model-value": String(l.value),
-						options: L(g),
-						"aria-label": "并行数量",
-						"data-transfer-connections": "",
-						"menu-min-width": 100,
-						"onUpdate:modelValue": k[7] ||= (e) => l.value = Number(e)
-					}, null, 8, ["model-value", "options"])]),
-					K("div", null, [k[25] ||= K("span", null, "本次限速", -1), q($, {
-						"model-value": String(u.value),
-						options: _,
-						"aria-label": "下载限速",
-						"data-transfer-speed": "",
-						"menu-min-width": 120,
-						"onUpdate:modelValue": k[8] ||= (e) => u.value = Number(e)
-					}, null, 8, ["model-value"])]),
-					K("label", null, [k[26] ||= K("span", null, "SHA-256（可选）", -1), z(K("input", {
-						"onUpdate:modelValue": k[9] ||= (e) => o.value = e,
-						class: "nx2-input",
-						placeholder: "下载完成后自动校验"
-					}, null, 512), [[Z, o.value]])]),
-					K("div", null, [k[27] ||= K("span", null, "线路", -1), q($, {
-						modelValue: s.value,
-						"onUpdate:modelValue": k[10] ||= (e) => s.value = e,
-						options: v.value,
-						"aria-label": "下载线路",
-						"data-transfer-route": "",
-						"menu-min-width": 180
-					}, null, 8, ["modelValue", "options"])])
-				])) : Y("", !0)
-			], 34),
-			K("section", Ll, [K("header", Rl, [
-				k[28] ||= K("h2", null, "下载设置", -1),
-				K("span", zl, "同时 " + A(x.value) + " 个 · 失败重试 " + A(S.value) + " 次", 1),
-				K("button", {
-					type: "button",
-					class: "nx2-link",
-					onClick: k[14] ||= (e) => w.value = !w.value
-				}, A(w.value ? "收起" : "展开"), 1)
-			]), w.value ? (U(), W("div", Bl, [
-				K("div", null, [k[29] ||= K("span", null, "同时下载", -1), q($, {
+					class: "btn btn--ghost download-icon-button",
+					"aria-label": I(Z)("下载设置"),
+					title: I(Z)("下载设置"),
+					"aria-expanded": w.value,
+					onClick: k[0] ||= (e) => w.value = !w.value
+				}, [G(I(Oc), { size: 16 })], 8, su)
+			]),
+			w.value ? (V(), H("section", cu, [W("div", lu, [
+				W("div", null, [W("span", null, M(I(Z)("同时下载")), 1), G($, {
 					modelValue: x.value,
-					"onUpdate:modelValue": k[15] ||= (e) => x.value = e,
-					options: L(te),
-					"aria-label": "同时下载数量",
+					"onUpdate:modelValue": k[1] ||= (e) => x.value = e,
+					options: E.value,
+					"aria-label": I(Z)("同时下载数量"),
 					"data-download-concurrency": "",
 					"menu-min-width": 110
-				}, null, 8, ["modelValue", "options"])]),
-				K("div", null, [k[30] ||= K("span", null, "失败重试", -1), q($, {
+				}, null, 8, [
+					"modelValue",
+					"options",
+					"aria-label"
+				])]),
+				W("div", null, [W("span", null, M(I(Z)("失败重试")), 1), G($, {
 					modelValue: S.value,
-					"onUpdate:modelValue": k[16] ||= (e) => S.value = e,
-					options: L(ne),
-					"aria-label": "失败重试次数",
+					"onUpdate:modelValue": k[2] ||= (e) => S.value = e,
+					options: ee.value,
+					"aria-label": I(Z)("失败重试次数"),
 					"data-download-retries": "",
 					"menu-min-width": 110
-				}, null, 8, ["modelValue", "options"])]),
-				K("div", null, [k[31] ||= K("span", null, "全局限速", -1), q($, {
+				}, null, 8, [
+					"modelValue",
+					"options",
+					"aria-label"
+				])]),
+				W("div", null, [W("span", null, M(I(Z)("全局限速")), 1), G($, {
 					modelValue: C.value,
-					"onUpdate:modelValue": k[17] ||= (e) => C.value = e,
-					options: _,
-					"aria-label": "全局下载限速",
+					"onUpdate:modelValue": k[3] ||= (e) => C.value = e,
+					options: _.value,
+					"aria-label": I(Z)("全局下载限速"),
 					"data-download-limit": "",
 					"menu-min-width": 120
-				}, null, 8, ["modelValue"])]),
-				K("div", Vl, [K("button", {
+				}, null, 8, [
+					"modelValue",
+					"options",
+					"aria-label"
+				])]),
+				W("div", uu, [W("button", {
 					type: "button",
-					class: "nx2-btn",
-					disabled: ee.value,
-					onClick: ve
-				}, "保存设置", 8, Hl)])
-			])) : Y("", !0)]),
-			K("div", Ul, [K("div", Wl, [
-				K("button", {
-					class: O({ active: r.value === "active" }),
-					onClick: k[18] ||= (e) => r.value = "active"
-				}, "进行中（" + A(ae.value) + "）", 3),
-				K("button", {
-					class: O({ active: r.value === "complete" }),
-					onClick: k[19] ||= (e) => r.value = "complete"
-				}, "已完成（" + A(oe.value) + "）", 3),
-				K("button", {
-					class: O({ active: r.value === "all" }),
-					onClick: k[20] ||= (e) => r.value = "all"
-				}, "全部", 2)
-			]), K("span", Gl, A(L(xc)(E.value)) + " 总速度", 1)]),
-			K("div", Kl, [(U(!0), W(V, null, B(ie.value, (n) => (U(), W("article", {
-				key: n.gid,
-				class: "nx2-task",
-				"data-task": n.gid,
-				title: n.status === "complete" ? "双击打开文件" : "",
-				onDblclick: (e) => n.status === "complete" && pe(n)
+					class: "btn btn--secondary",
+					disabled: T.value,
+					onClick: he
+				}, M(I(Z)("保存设置")), 9, du)])
+			])])) : q("", !0),
+			W("form", {
+				class: j(["download-composer", { "is-dragging": d.value }]),
+				"data-download-drop": "",
+				onSubmit: X(oe, ["prevent"]),
+				onDragover: k[15] ||= X(() => {}, ["prevent"]),
+				onDragenter: k[16] ||= X((e) => d.value = !0, ["prevent"]),
+				onDragleave: k[17] ||= (e) => d.value = !1,
+				onDrop: X(se, ["prevent"])
 			}, [
-				K("div", Jl, [
-					K("span", {
-						class: "nx2-task-name",
-						title: n.directory ? `${n.directory}\\${n.filename}` : n.filename
-					}, A(n.filename || "未命名下载"), 9, Yl),
-					K("span", { class: O(["nx2-tag", {
-						"is-bad": n.status === "error",
-						"is-ok": n.status === "complete"
-					}]) }, A(L(Sc)(n.status)), 3),
-					n.source === "browser" ? (U(), W("span", Xl, "浏览器")) : Y("", !0)
+				W("div", fu, [
+					G(I(_c), {
+						size: 16,
+						"aria-hidden": "true"
+					}),
+					R(W("input", {
+						"onUpdate:modelValue": k[4] ||= (e) => i.value = e,
+						name: "url",
+						required: "",
+						onKeydown: Es(X(oe, ["prevent"]), ["enter"]),
+						placeholder: I(Z)("粘贴下载链接，或拖到这里"),
+						"aria-label": I(Z)("下载链接")
+					}, null, 40, pu), [[Y, i.value]]),
+					W("button", {
+						type: "button",
+						class: "btn btn--primary download-action",
+						disabled: !!t.session.busy || !i.value.trim(),
+						onClick: oe
+					}, [G(I(Qs), { size: 14 }), K(M(I(Z)("开始下载")), 1)], 8, mu)
 				]),
-				K("div", Zl, [K("span", Ql, [K("span", { style: me({ width: `${se(n)}%` }) }, null, 4)]), K("span", $l, A(Math.round(se(n))) + "%", 1)]),
-				K("div", eu, [K("span", null, A(L(e)(n.completedLength)) + " / " + A(L(e)(n.totalLength)), 1), n.status === "active" ? (U(), W("span", tu, A(L(xc)(n.downloadSpeed)) + " · " + A(D(n)), 1)) : n.status === "complete" ? (U(), W("span", {
-					key: 1,
-					class: "nx2-ellipsis",
-					title: n.directory
-				}, A(n.directory || "默认目录"), 9, nu)) : n.status === "error" ? (U(), W("span", ru, A(n.errorText || "下载失败，请检查链接或稍后重试"), 1)) : Y("", !0)]),
-				K("div", iu, [
-					n.status === "active" || n.status === "waiting" ? (U(), W("button", {
+				W("div", hu, [W("div", gu, [
+					G(I(pc), {
+						size: 13,
+						"aria-hidden": "true"
+					}),
+					W("span", null, M(I(Z)("保存到")), 1),
+					W("b", {
+						"data-download-default": "",
+						title: D.value
+					}, M(D.value), 9, _u),
+					p.value ? q("", !0) : (V(), H("button", {
 						key: 0,
-						class: "nx2-icon",
-						"aria-label": "暂停下载",
-						"data-task-action": "pause",
-						disabled: !!t.session.busy,
-						onClick: (e) => ue(n, "pause")
-					}, [q(L(sc), { size: 14 })], 8, au)) : ["paused", "recoverable"].includes(n.status) ? (U(), W("button", {
-						key: 1,
-						class: "nx2-icon",
-						"aria-label": "继续下载",
-						"data-task-action": "resume",
-						disabled: !!t.session.busy,
-						onClick: (e) => ue(n, "resume")
-					}, [q(L(cc), { size: 14 })], 8, ou)) : Y("", !0),
-					n.status === "complete" ? (U(), W("button", {
-						key: 2,
-						class: "nx2-link",
-						"data-task-open": "",
-						onClick: (e) => pe(n)
-					}, [q(L(ec), { size: 12 }), k[32] ||= J("打开", -1)], 8, su)) : Y("", !0),
-					n.status === "complete" ? (U(), W("button", {
-						key: 3,
-						class: "nx2-link",
-						onClick: (e) => fe(n)
-					}, [q(L(hc), { size: 12 }), k[33] ||= J("校验", -1)], 8, cu)) : Y("", !0),
-					["complete", "removed"].includes(n.status) ? Y("", !0) : (U(), W("button", {
-						key: 4,
-						class: "nx2-link",
-						disabled: !!t.session.busy,
-						onClick: (e) => ue(n, "first")
-					}, [q(L(Ws), { size: 12 }), k[34] ||= J("优先", -1)], 8, lu)),
-					["complete", "removed"].includes(n.status) ? Y("", !0) : (U(), W("button", {
-						key: 5,
-						class: "nx2-link nx2-bad",
-						disabled: !!t.session.busy,
-						onClick: (e) => ue(n, "cancel")
-					}, [q(L(yc), { size: 12 }), k[35] ||= J("取消", -1)], 8, uu)),
-					K("button", {
-						class: "nx2-icon",
-						"data-task-toggle": "",
-						"aria-label": f.value === n.gid ? "收起下载详情" : "展开下载详情",
-						"aria-expanded": f.value === n.gid,
-						onClick: (e) => f.value = f.value === n.gid ? "" : n.gid
-					}, [(U(), G(Wr(f.value === n.gid ? L(Js) : L(Ks)), { size: 14 }))], 8, du)
-				]),
-				f.value === n.gid ? (U(), W("div", fu, [
-					k[36] ||= K("span", { class: "nx2-row-hint" }, "目录", -1),
-					K("b", null, A(n.directory || T.value), 1),
-					k[37] ||= K("span", { class: "nx2-row-hint" }, "单任务限速", -1),
-					q($, {
-						"model-value": y[n.gid] || "0",
-						options: _,
-						disabled: !!t.session.busy || !!b[n.gid],
-						"aria-label": "下载速度限制",
-						"data-transfer-task-limit": "",
-						"menu-min-width": 120,
-						"onUpdate:modelValue": (e) => de(n, e)
+						type: "button",
+						class: "btn btn--ghost",
+						"data-change-directory": "",
+						onClick: fe
+					}, M(I(Z)("更改")), 1))
+				]), W("button", {
+					type: "button",
+					class: "btn btn--ghost",
+					"aria-expanded": c.value,
+					onClick: k[5] ||= (e) => c.value = !c.value
+				}, [K(M(I(Z)("更多选项")), 1), (V(), U(Gr(c.value ? I(oc) : I(ic)), { size: 12 }))], 8, vu)]),
+				p.value ? (V(), H("div", yu, [
+					R(W("input", {
+						"onUpdate:modelValue": k[6] ||= (e) => h.value = e,
+						class: "nx2-input",
+						"data-download-directory": "",
+						"aria-label": I(Z)("下载默认保存位置"),
+						placeholder: "D:\\Downloads"
+					}, null, 8, bu), [[Y, h.value]]),
+					W("button", {
+						type: "button",
+						class: "btn btn--secondary",
+						"data-browse-directory": "",
+						onClick: pe
+					}, M(I(Z)("浏览…")), 1),
+					W("button", {
+						type: "button",
+						class: "btn btn--primary",
+						disabled: m.value,
+						onClick: k[7] ||= (e) => me(h.value.trim())
+					}, M(I(Z)("保存")), 9, xu),
+					W("button", {
+						type: "button",
+						class: "btn btn--ghost",
+						disabled: m.value,
+						onClick: k[8] ||= (e) => p.value = !1
+					}, M(I(Z)("取消")), 9, Su),
+					te.value ? (V(), H("button", {
+						key: 0,
+						type: "button",
+						class: "btn btn--ghost",
+						disabled: m.value,
+						onClick: k[9] ||= (e) => me("")
+					}, M(I(Z)("恢复默认")), 9, Cu)) : q("", !0)
+				])) : q("", !0),
+				c.value ? (V(), H("div", wu, [
+					W("label", null, [W("span", null, M(I(Z)("文件名")), 1), R(W("input", {
+						"onUpdate:modelValue": k[10] ||= (e) => a.value = e,
+						class: "nx2-input",
+						onKeydown: Es(X(oe, ["prevent"]), ["enter"]),
+						placeholder: I(Z)("自动使用链接中的文件名")
+					}, null, 40, Tu), [[Y, a.value]])]),
+					W("div", null, [W("span", null, M(I(Z)("并行数量")), 1), G($, {
+						"model-value": String(l.value),
+						options: I(g),
+						"aria-label": I(Z)("并行数量"),
+						"data-transfer-connections": "",
+						"menu-min-width": 100,
+						"onUpdate:modelValue": k[11] ||= (e) => l.value = Number(e)
 					}, null, 8, [
 						"model-value",
+						"options",
+						"aria-label"
+					])]),
+					W("div", null, [W("span", null, M(I(Z)("本次限速")), 1), G($, {
+						"model-value": String(u.value),
+						options: _.value,
+						"aria-label": I(Z)("下载限速"),
+						"data-transfer-speed": "",
+						"menu-min-width": 120,
+						"onUpdate:modelValue": k[12] ||= (e) => u.value = Number(e)
+					}, null, 8, [
+						"model-value",
+						"options",
+						"aria-label"
+					])]),
+					W("label", null, [W("span", null, M(I(Z)("SHA-256（可选）")), 1), R(W("input", {
+						"onUpdate:modelValue": k[13] ||= (e) => o.value = e,
+						class: "nx2-input",
+						onKeydown: Es(X(oe, ["prevent"]), ["enter"]),
+						placeholder: I(Z)("下载完成后自动校验")
+					}, null, 40, Eu), [[Y, o.value]])]),
+					W("div", null, [W("span", null, M(I(Z)("线路")), 1), G($, {
+						modelValue: s.value,
+						"onUpdate:modelValue": k[14] ||= (e) => s.value = e,
+						options: v.value,
+						"aria-label": I(Z)("下载线路"),
+						"data-transfer-route": "",
+						"menu-min-width": 180
+					}, null, 8, [
+						"modelValue",
+						"options",
+						"aria-label"
+					])])
+				])) : q("", !0)
+			], 34),
+			W("div", Du, [G(ru, {
+				modelValue: r.value,
+				"onUpdate:modelValue": k[18] ||= (e) => r.value = e,
+				options: O.value,
+				label: I(Z)("筛选文件下载")
+			}, null, 8, [
+				"modelValue",
+				"options",
+				"label"
+			]), W("span", Ou, [
+				G(I(Qs), {
+					size: 13,
+					"aria-hidden": "true"
+				}),
+				K(M(I(Fc)(ne.value)), 1),
+				W("span", null, M(I(Z)("总速度")), 1)
+			])]),
+			W("div", ku, [(V(!0), H(B, null, z(re.value, (n) => (V(), H("article", {
+				key: n.gid,
+				class: "download-row",
+				"data-task": n.gid,
+				"data-stage": n.status,
+				title: n.status === "complete" ? I(Z)("双击打开文件") : "",
+				onDblclick: (e) => n.status === "complete" && de(n)
+			}, [
+				W("span", ju, [G(I(fc), {
+					size: 19,
+					"stroke-width": 1.65,
+					"aria-hidden": "true"
+				})]),
+				W("div", Mu, [
+					W("div", Nu, [W("strong", { title: n.filename }, M(n.filename || I(Z)("未命名下载")), 9, Pu), n.source === "browser" ? (V(), H("span", Fu, M(I(Z)("浏览器")), 1)) : q("", !0)]),
+					W("div", Iu, [
+						W("span", { class: j(["download-state", { "is-error": n.status === "error" }]) }, [n.status === "complete" ? (V(), U(I(rc), {
+							key: 0,
+							size: 12,
+							"aria-hidden": "true"
+						})) : n.status === "paused" ? (V(), U(I(xc), {
+							key: 1,
+							size: 12,
+							"aria-hidden": "true"
+						})) : n.status === "active" ? (V(), U(I(vc), {
+							key: 2,
+							size: 12,
+							class: "download-spin",
+							"aria-hidden": "true"
+						})) : q("", !0), K(M(I(Z)(I(Ic)(n.status))), 1)], 2),
+						W("span", null, [K(M(I(e)(n.completedLength)), 1), Number(n.totalLength) > 0 ? (V(), H(B, { key: 0 }, [K(" / " + M(I(e)(n.totalLength)), 1)], 64)) : (V(), H(B, { key: 1 }, [K(" · " + M(I(Z)("总量待确认")), 1)], 64))]),
+						n.status === "active" ? (V(), H("span", Lu, M(I(Fc)(n.downloadSpeed)) + " · " + M(ae(n)), 1)) : q("", !0)
+					]),
+					Number(n.totalLength) > 0 && !["complete", "removed"].includes(n.status) ? (V(), H("div", Ru, [W("progress", {
+						class: "download-progress",
+						value: Number(n.completedLength),
+						max: Number(n.totalLength),
+						"aria-label": n.filename || I(Z)("文件下载")
+					}, null, 8, zu), W("span", null, M(Math.round(A(n))) + "%", 1)])) : q("", !0),
+					n.status === "error" ? (V(), H("p", Bu, M(n.errorText || I(Z)("下载失败，请检查链接或稍后重试")), 1)) : q("", !0),
+					n.status === "complete" ? (V(), H("p", {
+						key: 2,
+						class: "download-row__path",
+						title: n.directory
+					}, M(n.directory || D.value), 9, Vu)) : q("", !0)
+				]),
+				W("div", Hu, [
+					n.status === "active" || n.status === "waiting" ? (V(), H("button", {
+						key: 0,
+						class: "btn btn--secondary download-icon-button",
+						"aria-label": I(Z)("暂停下载"),
+						title: I(Z)("暂停下载"),
+						"data-task-action": "pause",
+						disabled: !!t.session.busy,
+						onClick: (e) => ce(n, "pause")
+					}, [G(I(xc), { size: 15 })], 8, Uu)) : ["paused", "recoverable"].includes(n.status) ? (V(), H("button", {
+						key: 1,
+						class: "btn btn--secondary download-icon-button",
+						"aria-label": I(Z)("继续下载"),
+						title: I(Z)("继续下载"),
+						"data-task-action": "resume",
+						disabled: !!t.session.busy,
+						onClick: (e) => ce(n, "resume")
+					}, [G(I(Sc), { size: 15 })], 8, Wu)) : q("", !0),
+					n.status === "complete" ? (V(), H("button", {
+						key: 2,
+						class: "btn btn--secondary download-action",
+						"data-task-open": "",
+						onClick: (e) => de(n)
+					}, [G(I(pc), { size: 14 }), K(M(I(Z)("打开")), 1)], 8, Gu)) : q("", !0),
+					["complete", "removed"].includes(n.status) ? q("", !0) : (V(), H("button", {
+						key: 3,
+						class: "btn btn--ghost download-icon-button",
+						"aria-label": I(Z)("取消下载"),
+						title: I(Z)("取消下载"),
+						disabled: !!t.session.busy,
+						"data-task-action": "cancel",
+						onClick: (e) => ce(n, "cancel")
+					}, [G(I(Nc), { size: 15 })], 8, Ku)),
+					W("button", {
+						class: "btn btn--ghost download-icon-button",
+						"data-task-toggle": "",
+						"aria-label": f.value === n.gid ? I(Z)("收起下载详情") : I(Z)("展开下载详情"),
+						title: I(Z)("下载详情"),
+						"aria-expanded": f.value === n.gid,
+						onClick: (e) => f.value = f.value === n.gid ? "" : n.gid
+					}, [(V(), U(Gr(f.value === n.gid ? I(oc) : I(ic)), { size: 14 }))], 8, qu)
+				]),
+				f.value === n.gid ? (V(), H("div", Ju, [W("div", Yu, [W("span", null, M(I(Z)("保存到")), 1), W("b", null, M(n.directory || D.value), 1)]), W("div", Xu, [
+					W("span", null, M(I(Z)("单任务限速")), 1),
+					G($, {
+						"model-value": y[n.gid] || "0",
+						options: _.value,
+						disabled: !!t.session.busy || !!b[n.gid],
+						"aria-label": I(Z)("下载速度限制"),
+						"data-transfer-task-limit": "",
+						"menu-min-width": 120,
+						"onUpdate:modelValue": (e) => le(n, e)
+					}, null, 8, [
+						"model-value",
+						"options",
 						"disabled",
+						"aria-label",
 						"onUpdate:modelValue"
-					])
-				])) : Y("", !0)
-			], 40, ql))), 128)), ie.value.length ? Y("", !0) : (U(), W("p", pu, A(r.value === "complete" ? "还没有完成的下载。" : "没有进行中的下载，粘贴链接就能开始。"), 1))])
-		]));
+					]),
+					["complete", "removed"].includes(n.status) ? q("", !0) : (V(), H("button", {
+						key: 0,
+						class: "btn btn--ghost",
+						disabled: !!t.session.busy,
+						onClick: (e) => ce(n, "first")
+					}, [G(I(nc), { size: 13 }), K(M(I(Z)("优先下载")), 1)], 8, Zu)),
+					n.status === "complete" ? (V(), H("button", {
+						key: 1,
+						class: "btn btn--ghost",
+						onClick: (e) => ue(n)
+					}, [G(I(kc), { size: 13 }), K(M(I(Z)("校验文件")), 1)], 8, Qu)) : q("", !0)
+				])])) : q("", !0)
+			], 40, Au))), 128)), re.value.length ? q("", !0) : (V(), H("div", $u, [G(I(sc), {
+				size: 24,
+				"stroke-width": 1.3,
+				"aria-hidden": "true"
+			}), W("div", null, [W("strong", null, M(r.value === "complete" ? I(Z)("还没有完成的文件") : r.value === "all" ? I(Z)("还没有下载记录") : I(Z)("当前没有进行中的文件")), 1), W("p", null, M(r.value === "complete" ? I(Z)("完成的文件会保留在这里。") : I(Z)("粘贴链接，或从浏览器开始下载。")), 1)])]))])
+		], 8, iu));
 	}
-}, hu = { class: "nx2-page" }, gu = { class: "nx2-group" }, _u = {
+}, td = { class: "nx2-page" }, nd = { class: "nx2-group" }, rd = {
 	key: 0,
 	class: "nx2-rows"
-}, vu = { class: "nx2-row-label" }, yu = { class: "nx2-mono" }, bu = { class: "nx2-row-hint" }, xu = ["title"], Su = {
+}, id = { class: "nx2-row-label" }, ad = { class: "nx2-mono" }, od = { class: "nx2-row-hint" }, sd = ["title"], cd = {
 	key: 1,
 	class: "nx2-empty-line"
-}, Cu = { class: "nx2-group" }, wu = { class: "nx2-group-head" }, Tu = { class: "nx2-row-hint" }, Eu = ["disabled"], Du = {
+}, ld = { class: "nx2-group" }, ud = { class: "nx2-group-head" }, dd = { class: "nx2-row-hint" }, fd = ["disabled"], pd = {
 	key: 0,
 	class: "nx2-table"
-}, Ou = { class: "nx2-mono" }, ku = { class: "nx2-mono nx2-dim" }, Au = {
+}, md = { class: "nx2-mono" }, hd = { class: "nx2-mono nx2-dim" }, gd = {
 	key: 1,
 	class: "nx2-empty-line"
-}, ju = {
+}, _d = {
 	key: 2,
 	class: "nx2-note nx2-bad",
 	role: "alert"
-}, Mu = { class: "nx2-group" }, Nu = { class: "nx2-rows" }, Pu = { class: "nx2-row nx2-row--action" }, Fu = {
+}, vd = { class: "nx2-group" }, yd = { class: "nx2-rows" }, bd = { class: "nx2-row nx2-row--action" }, xd = {
 	__name: "InterconnectView",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ I([]), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I(""), a = X(() => t.session.interfaces || []), o = X(() => a.value.flatMap((e) => (e.ipv4 || []).map((t) => ({
+		let t = e, n = /* @__PURE__ */ F([]), r = /* @__PURE__ */ F(!1), i = /* @__PURE__ */ F(""), a = J(() => t.session.interfaces || []), o = J(() => a.value.flatMap((e) => (e.ipv4 || []).map((t) => ({
 			name: e.name,
 			ip: t,
 			gateway: (e.gateway || [])[0] || "",
 			dns: (e.dns || []).join("、")
-		})))), s = X(() => n.value.filter((e) => String(e.state || "").toLowerCase() === "reachable").length);
+		})))), s = J(() => n.value.filter((e) => String(e.state || "").toLowerCase() === "reachable").length);
 		async function c() {
 			r.value = !0, i.value = "";
 			try {
@@ -16152,91 +19096,91 @@ var Nc = [
 		function l() {
 			window.dispatchEvent(new CustomEvent("sunday:open-app-page", { detail: { view: "account" } }));
 		}
-		return Nr(c), (e, t) => (U(), W("div", hu, [
-			K("section", gu, [t[0] ||= K("header", { class: "nx2-group-head" }, [K("h2", null, "本机"), K("span", { class: "nx2-row-hint" }, "这台电脑在局域网里的身份")], -1), o.value.length ? (U(), W("div", _u, [(U(!0), W(V, null, B(o.value, (e) => (U(), W("div", {
+		return Pr(c), (e, t) => (V(), H("div", td, [
+			W("section", nd, [t[0] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "本机"), W("span", { class: "nx2-row-hint" }, "这台电脑在局域网里的身份")], -1), o.value.length ? (V(), H("div", rd, [(V(!0), H(B, null, z(o.value, (e) => (V(), H("div", {
 				key: e.name + e.ip,
 				class: "nx2-row nx2-row--cols"
 			}, [
-				K("span", vu, A(e.name), 1),
-				K("b", yu, A(e.ip), 1),
-				K("span", bu, "网关 " + A(e.gateway || "—"), 1),
-				K("span", {
+				W("span", id, M(e.name), 1),
+				W("b", ad, M(e.ip), 1),
+				W("span", od, "网关 " + M(e.gateway || "—"), 1),
+				W("span", {
 					class: "nx2-row-hint nx2-ellipsis",
 					title: e.dns
-				}, "DNS " + A(e.dns || "—"), 9, xu)
-			]))), 128))])) : (U(), W("p", Su, "还没有读到本机地址，稍后刷新一次。"))]),
-			K("section", Cu, [
-				K("header", wu, [
-					t[1] ||= K("h2", null, "局域网设备", -1),
-					K("span", Tu, A(n.value.length) + " 台，其中 " + A(s.value) + " 台可达", 1),
-					K("button", {
+				}, "DNS " + M(e.dns || "—"), 9, sd)
+			]))), 128))])) : (V(), H("p", cd, "还没有读到本机地址，稍后刷新一次。"))]),
+			W("section", ld, [
+				W("header", ud, [
+					t[1] ||= W("h2", null, "局域网设备", -1),
+					W("span", dd, M(n.value.length) + " 台，其中 " + M(s.value) + " 台可达", 1),
+					W("button", {
 						class: "nx2-icon",
 						"aria-label": "刷新局域网设备",
 						disabled: r.value,
 						onClick: c
-					}, [q(L(dc), { size: 14 })], 8, Eu)
+					}, [G(I(Tc), { size: 14 })], 8, fd)
 				]),
-				n.value.length ? (U(), W("table", Du, [t[2] ||= K("thead", null, [K("tr", null, [
-					K("th", null, "地址"),
-					K("th", null, "物理地址"),
-					K("th", null, "状态")
-				])], -1), K("tbody", null, [(U(!0), W(V, null, B(n.value, (e) => (U(), W("tr", { key: e.IPAddress }, [
-					K("td", Ou, A(e.IPAddress), 1),
-					K("td", ku, A(e.LinkLayerAddress || "—"), 1),
-					K("td", null, A(e.state === "Reachable" ? "可达" : e.state === "Stale" ? "过期缓存" : e.state || "未知"), 1)
-				]))), 128))])])) : (U(), W("p", Au, "邻居缓存里还没有设备。")),
-				t[3] ||= K("p", { class: "nx2-note" }, "来自系统邻居缓存，只能说明近期通信过，不代表现在都在线。", -1),
-				i.value ? (U(), W("p", ju, A(i.value), 1)) : Y("", !0)
+				n.value.length ? (V(), H("table", pd, [t[2] ||= W("thead", null, [W("tr", null, [
+					W("th", null, "地址"),
+					W("th", null, "物理地址"),
+					W("th", null, "状态")
+				])], -1), W("tbody", null, [(V(!0), H(B, null, z(n.value, (e) => (V(), H("tr", { key: e.IPAddress }, [
+					W("td", md, M(e.IPAddress), 1),
+					W("td", hd, M(e.LinkLayerAddress || "—"), 1),
+					W("td", null, M(e.state === "Reachable" ? "可达" : e.state === "Stale" ? "过期缓存" : e.state || "未知"), 1)
+				]))), 128))])])) : (V(), H("p", gd, "邻居缓存里还没有设备。")),
+				t[3] ||= W("p", { class: "nx2-note" }, "来自系统邻居缓存，只能说明近期通信过，不代表现在都在线。", -1),
+				i.value ? (V(), H("p", _d, M(i.value), 1)) : q("", !0)
 			]),
-			K("section", Mu, [t[6] ||= K("header", { class: "nx2-group-head" }, [K("h2", null, "我的设备")], -1), K("div", Nu, [K("div", Pu, [t[5] ||= K("span", { class: "nx2-row-value" }, "配对、发文件、远程操作都在「设备连接」里完成，这里不重复一套。", -1), K("button", {
-				class: "nx2-btn",
+			W("section", vd, [t[6] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "我的设备")], -1), W("div", yd, [W("div", bd, [t[5] ||= W("span", { class: "nx2-row-value" }, "配对、发文件、远程操作都在「设备连接」里完成，这里不重复一套。", -1), W("button", {
+				class: "btn en-action btn--secondary",
 				"data-open-device-page": "",
 				onClick: l
-			}, [t[4] ||= J("打开设备连接", -1), q(L(Us), { size: 13 })])])])]),
-			t[7] ||= K("section", { class: "nx2-group" }, [K("header", { class: "nx2-group-head" }, [K("h2", null, "私人网络（虚拟局域网）"), K("span", { class: "nx2-tag" }, "尚未提供")]), K("p", { class: "nx2-note" }, " 让异地设备像在同一局域网里互访（共享文件夹、NAS、局域网应用）属于可选增强， 需要先评估内核许可与资源占用。当前版本没有实现，界面也不会假装已开启。 ")], -1)
+			}, [t[4] ||= K("打开设备连接", -1), G(I(tc), { size: 13 })])])])]),
+			t[7] ||= W("section", { class: "nx2-group" }, [W("header", { class: "nx2-group-head" }, [W("h2", null, "私人网络（虚拟局域网）"), W("span", { class: "nx2-tag" }, "尚未提供")]), W("p", { class: "nx2-note" }, " 让异地设备像在同一局域网里互访（共享文件夹、NAS、局域网应用）属于可选增强， 需要先评估内核许可与资源占用。当前版本没有实现，界面也不会假装已开启。 ")], -1)
 		]));
 	}
-}, Iu = { class: "nx2-page" }, Lu = {
+}, Sd = { class: "nx2-page" }, Cd = {
 	class: "nx2-check",
 	"data-network-check-block": ""
-}, Ru = ["disabled"], zu = {
+}, wd = ["disabled"], Td = {
 	key: 0,
 	class: "nx2-group",
 	"data-network-result": ""
-}, Bu = { class: "nx2-note" }, Vu = ["aria-expanded"], Hu = {
+}, Ed = { class: "nx2-note" }, Dd = ["aria-expanded"], Od = {
 	key: 0,
 	class: "nx2-rows"
-}, Uu = { class: "nx2-row-label" }, Wu = ["title"], Gu = { class: "nx2-note" }, Ku = { class: "nx2-group" }, qu = ["disabled"], Ju = { class: "nx2-radio-row" }, Yu = {
+}, kd = { class: "nx2-row-label" }, Ad = ["title"], jd = { class: "nx2-note" }, Md = { class: "nx2-group" }, Nd = ["disabled"], Pd = { class: "nx2-radio-row" }, Fd = {
 	key: 0,
 	class: "nx2-site-result",
 	"data-site-result": ""
-}, Xu = { class: "nx2-mono" }, Zu = { class: "nx2-row-hint" }, Qu = { class: "nx2-note" }, $u = ["aria-expanded"], ed = {
+}, Id = { class: "nx2-mono" }, Ld = { class: "nx2-row-hint" }, Rd = { class: "nx2-note" }, zd = ["aria-expanded"], Bd = {
 	key: 0,
 	class: "nx2-rows",
 	"data-check-evidence": ""
-}, td = { class: "nx2-row-label" }, nd = { class: "nx2-row-hint" }, rd = ["title"], id = {
+}, Vd = { class: "nx2-row-label" }, Hd = { class: "nx2-row-hint" }, Ud = ["title"], Wd = {
 	key: 1,
 	class: "nx2-empty-line"
-}, ad = {
+}, Gd = {
 	key: 1,
 	class: "nx2-group"
-}, od = { class: "nx2-group-head" }, sd = { class: "nx2-row-hint" }, cd = { class: "nx2-rows" }, ld = ["onClick"], ud = { class: "nx2-row-value" }, dd = { class: "nx2-row-hint" }, fd = {
+}, Kd = { class: "nx2-group-head" }, qd = { class: "nx2-row-hint" }, Jd = { class: "nx2-rows" }, Yd = ["onClick"], Xd = { class: "nx2-row-value" }, Zd = { class: "nx2-row-hint" }, Qd = {
 	__name: "DiagnoseView",
 	props: {
 		session: Object,
 		report: Object
 	},
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ I("github.com"), r = /* @__PURE__ */ I(null), i = /* @__PURE__ */ I("basic"), a = /* @__PURE__ */ I(!0), o = /* @__PURE__ */ I(!1);
-		Rn(() => t.report, (e) => {
+		let t = e, n = /* @__PURE__ */ F("github.com"), r = /* @__PURE__ */ F(null), i = /* @__PURE__ */ F("basic"), a = /* @__PURE__ */ F(!0), o = /* @__PURE__ */ F(!1);
+		zn(() => t.report, (e) => {
 			e && (e.kind === "network" ? s.value = e : (r.value = e, n.value = e.target || n.value, o.value = !1));
 		}, { immediate: !0 });
-		let s = /* @__PURE__ */ I([...t.session.state?.reports || []].reverse().find((e) => e.kind === "network") || null), c = X(() => t.session.busy === "diagnose");
+		let s = /* @__PURE__ */ F([...t.session.state?.reports || []].reverse().find((e) => e.kind === "network") || null), c = J(() => t.session.busy === "diagnose");
 		async function l() {
 			let e = await t.session.run("diagnose", { kind: "network" }, "");
 			e?.report && (s.value = e.report, a.value = !0);
 		}
-		let u = X(() => {
+		let u = J(() => {
 			let e = t.session.state?.reports || [], n = r.value || [...e].reverse().find((e) => e.kind !== "network") || null;
 			return n && n.kind !== "network" ? n : null;
 		});
@@ -16270,127 +19214,127 @@ var Nc = [
 				ICMP: "网络响应"
 			}[e] || e;
 		}
-		let h = X(() => [...t.session.state?.reports || []].reverse().slice(0, 8));
-		return (t, r) => (U(), W("div", Iu, [
-			K("section", Lu, [K("div", null, [K("h2", null, [q(L(zs), {
+		let h = J(() => [...t.session.state?.reports || []].reverse().slice(0, 8));
+		return (t, r) => (V(), H("div", Sd, [
+			W("section", Cd, [W("div", null, [W("h2", null, [G(I(Zs), {
 				size: 16,
 				"stroke-width": 1.9
-			}), r[6] ||= J("检查这台电脑的网络", -1)]), r[7] ||= K("p", { class: "nx2-note" }, "本机、网关、域名解析、外网、代理五层一次看完，不用先想一个网址。", -1)]), K("button", {
-				class: "nx2-btn nx2-btn--primary nx2-btn--lg",
+			}), r[6] ||= K("检查这台电脑的网络", -1)]), r[7] ||= W("p", { class: "nx2-note" }, "本机、网关、域名解析、外网、代理五层一次看完，不用先想一个网址。", -1)]), W("button", {
+				class: "btn en-action btn--primary en-action--large",
 				"data-network-check": "",
 				disabled: c.value,
 				onClick: l
-			}, [q(L(zs), { size: 15 }), J(A(c.value ? "检查中…" : "检查网络"), 1)], 8, Ru)]),
-			s.value ? (U(), W("section", zu, [
-				K("p", { class: O(["nx2-verdict", { "nx2-bad": s.value.failures > 0 }]) }, A(s.value.conclusion?.text || "检查完成"), 3),
-				K("p", Bu, A(s.value.conclusion?.suggestion), 1),
-				K("button", {
+			}, [G(I(Zs), { size: 15 }), K(M(c.value ? "检查中…" : "检查网络"), 1)], 8, wd)]),
+			s.value ? (V(), H("section", Td, [
+				W("p", { class: j(["nx2-verdict", { "nx2-bad": s.value.failures > 0 }]) }, M(s.value.conclusion?.text || "检查完成"), 3),
+				W("p", Ed, M(s.value.conclusion?.suggestion), 1),
+				W("button", {
 					class: "nx2-link",
 					"aria-expanded": a.value,
 					"data-network-evidence-toggle": "",
 					onClick: r[0] ||= (e) => a.value = !a.value
-				}, [J(A(a.value ? "收起检查详情" : "查看检查详情"), 1), q(L(qs), {
+				}, [K(M(a.value ? "收起检查详情" : "查看检查详情"), 1), G(I(ac), {
 					size: 12,
-					class: O({ "is-open": a.value })
-				}, null, 8, ["class"])], 8, Vu),
-				a.value ? (U(), W("div", Hu, [(U(!0), W(V, null, B(s.value.checks || [], (e, t) => (U(), W("div", {
+					class: j({ "is-open": a.value })
+				}, null, 8, ["class"])], 8, Dd),
+				a.value ? (V(), H("div", Od, [(V(!0), H(B, null, z(s.value.checks || [], (e, t) => (V(), H("div", {
 					key: t,
 					class: "nx2-row nx2-row--cols"
 				}, [
-					K("span", Uu, A(p(e.stage)), 1),
-					K("span", { class: O(["nx2-tag", e.ok ? "is-ok" : "is-bad"]) }, [(U(), G(Wr(e.ok ? L(Gs) : L(yc)), { size: 11 })), J(A(e.ok ? "通过" : "未通过"), 1)], 2),
-					K("span", {
+					W("span", kd, M(p(e.stage)), 1),
+					W("span", { class: j(["nx2-tag", e.ok ? "is-ok" : "is-bad"]) }, [(V(), U(Gr(e.ok ? I(rc) : I(Nc)), { size: 11 })), K(M(e.ok ? "通过" : "未通过"), 1)], 2),
+					W("span", {
 						class: "nx2-row-hint nx2-ellipsis",
 						title: e.evidence
-					}, A(e.evidence), 9, Wu)
-				]))), 128))])) : Y("", !0),
-				K("p", Gu, "检查时间 " + A(L(Cc)(s.value.time)) + " · 只报告测量结果，没有改动任何系统设置。", 1)
-			])) : Y("", !0),
-			K("section", Ku, [
-				r[11] ||= K("header", { class: "nx2-group-head" }, [K("h2", null, "检查某个网站")], -1),
-				K("form", {
+					}, M(e.evidence), 9, Ad)
+				]))), 128))])) : q("", !0),
+				W("p", jd, "检查时间 " + M(I(Lc)(s.value.time)) + " · 只报告测量结果，没有改动任何系统设置。", 1)
+			])) : q("", !0),
+			W("section", Md, [
+				r[11] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "检查某个网站")], -1),
+				W("form", {
 					class: "nx2-composer nx2-composer--inline",
 					"data-diagnose-form": "",
-					onSubmit: Ss(d, ["prevent"])
-				}, [z(K("input", {
+					onSubmit: X(d, ["prevent"])
+				}, [R(W("input", {
 					"onUpdate:modelValue": r[1] ||= (e) => n.value = e,
 					name: "target",
 					class: "nx2-input nx2-input--lg",
 					placeholder: "例如 github.com",
 					required: "",
 					"aria-label": "检测网站"
-				}, null, 512), [[Z, n.value]]), K("button", {
-					class: "nx2-btn",
+				}, null, 512), [[Y, n.value]]), W("button", {
+					class: "btn en-action btn--secondary",
 					disabled: !!e.session.busy
-				}, [q(L(pc), { size: 13 }), J(A(e.session.busy === "diagnose" ? "检查中…" : "开始检测"), 1)], 8, qu)], 32),
-				K("div", Ju, [
-					K("label", null, [z(K("input", {
+				}, [G(I(Dc), { size: 13 }), K(M(e.session.busy === "diagnose" ? "检查中…" : "开始检测"), 1)], 8, Nd)], 32),
+				W("div", Pd, [
+					W("label", null, [R(W("input", {
 						"onUpdate:modelValue": r[2] ||= (e) => i.value = e,
 						type: "radio",
 						value: "basic"
-					}, null, 512), [[fs, i.value]]), r[8] ||= J("快速检查", -1)]),
-					K("label", null, [z(K("input", {
+					}, null, 512), [[hs, i.value]]), r[8] ||= K("快速检查", -1)]),
+					W("label", null, [R(W("input", {
 						"onUpdate:modelValue": r[3] ||= (e) => i.value = e,
 						type: "radio",
 						value: "ping"
-					}, null, 512), [[fs, i.value]]), r[9] ||= J("加测延迟", -1)]),
-					K("label", null, [z(K("input", {
+					}, null, 512), [[hs, i.value]]), r[9] ||= K("加测延迟", -1)]),
+					W("label", null, [R(W("input", {
 						"onUpdate:modelValue": r[4] ||= (e) => i.value = e,
 						type: "radio",
 						value: "traceroute"
-					}, null, 512), [[fs, i.value]]), r[10] ||= J("查看访问路径", -1)])
+					}, null, 512), [[hs, i.value]]), r[10] ||= K("查看访问路径", -1)])
 				]),
-				u.value ? (U(), W("div", Yu, [
-					K("p", { class: O(["nx2-verdict", { "nx2-bad": u.value.failures > 0 }]) }, [K("b", Xu, A(u.value.target), 1), K("span", Zu, A(u.value.failures > 0 ? "有未通过的检查" : "检查通过"), 1)], 2),
-					K("p", Qu, [J(A(u.value.conclusion?.text), 1), u.value.conclusion?.suggestion ? (U(), W(V, { key: 0 }, [J(" · " + A(u.value.conclusion.suggestion), 1)], 64)) : Y("", !0)]),
-					K("button", {
+				u.value ? (V(), H("div", Fd, [
+					W("p", { class: j(["nx2-verdict", { "nx2-bad": u.value.failures > 0 }]) }, [W("b", Id, M(u.value.target), 1), W("span", Ld, M(u.value.failures > 0 ? "有未通过的检查" : "检查通过"), 1)], 2),
+					W("p", Rd, [K(M(u.value.conclusion?.text), 1), u.value.conclusion?.suggestion ? (V(), H(B, { key: 0 }, [K(" · " + M(u.value.conclusion.suggestion), 1)], 64)) : q("", !0)]),
+					W("button", {
 						class: "nx2-link",
 						"aria-expanded": o.value,
 						"data-site-evidence-toggle": "",
 						onClick: r[5] ||= (e) => o.value = !o.value
-					}, [J(A(o.value ? "收起" : "查看检查详情"), 1), q(L(qs), {
+					}, [K(M(o.value ? "收起" : "查看检查详情"), 1), G(I(ac), {
 						size: 12,
-						class: O({ "is-open": o.value })
-					}, null, 8, ["class"])], 8, $u),
-					o.value ? (U(), W("div", ed, [(U(!0), W(V, null, B(u.value.checks || [], (e, t) => (U(), W("div", {
+						class: j({ "is-open": o.value })
+					}, null, 8, ["class"])], 8, zd),
+					o.value ? (V(), H("div", Bd, [(V(!0), H(B, null, z(u.value.checks || [], (e, t) => (V(), H("div", {
 						key: t,
 						class: "nx2-row nx2-row--cols"
 					}, [
-						K("span", td, A(m(e.stage)), 1),
-						K("span", { class: O(["nx2-tag", e.ok ? "is-ok" : "is-bad"]) }, [(U(), G(Wr(e.ok ? L(Gs) : L(yc)), { size: 11 })), J(A(e.ok ? "通过" : "未通过"), 1)], 2),
-						K("span", nd, A(e.ms == null ? "" : `${e.ms} ms`), 1),
-						K("span", {
+						W("span", Vd, M(m(e.stage)), 1),
+						W("span", { class: j(["nx2-tag", e.ok ? "is-ok" : "is-bad"]) }, [(V(), U(Gr(e.ok ? I(rc) : I(Nc)), { size: 11 })), K(M(e.ok ? "通过" : "未通过"), 1)], 2),
+						W("span", Hd, M(e.ms == null ? "" : `${e.ms} ms`), 1),
+						W("span", {
 							class: "nx2-row-hint nx2-ellipsis",
 							title: e.evidence
-						}, A(e.evidence || e.address || e.addresses?.join("、") || (e.status ? `响应 ${e.status}` : "")), 9, rd)
-					]))), 128))])) : Y("", !0)
-				])) : (U(), W("p", id, "还没有检查过网站。输入域名后点「开始检测」。"))
+						}, M(e.evidence || e.address || e.addresses?.join("、") || (e.status ? `响应 ${e.status}` : "")), 9, Ud)
+					]))), 128))])) : q("", !0)
+				])) : (V(), H("p", Wd, "还没有检查过网站。输入域名后点「开始检测」。"))
 			]),
-			h.value.length ? (U(), W("section", ad, [K("header", od, [r[12] ||= K("h2", null, "最近检查", -1), K("span", sd, A(h.value.length) + " 条", 1)]), K("div", cd, [(U(!0), W(V, null, B(h.value, (e) => (U(), W("button", {
+			h.value.length ? (V(), H("section", Gd, [W("header", Kd, [r[12] ||= W("h2", null, "最近检查", -1), W("span", qd, M(h.value.length) + " 条", 1)]), W("div", Jd, [(V(!0), H(B, null, z(h.value, (e) => (V(), H("button", {
 				key: e.id,
 				class: "nx2-row nx2-row--button",
 				onClick: (t) => f(e)
 			}, [
-				K("span", ud, A(e.kind === "network" ? "整机网络" : e.target), 1),
-				K("span", { class: O(["nx2-tag", e.failures > 0 ? "is-bad" : "is-ok"]) }, A(e.failures > 0 ? "有未通过项" : "通过"), 3),
-				K("span", dd, A(L(Cc)(e.time)), 1),
-				q(L(qs), { size: 13 })
-			], 8, ld))), 128))])])) : Y("", !0)
+				W("span", Xd, M(e.kind === "network" ? "整机网络" : e.target), 1),
+				W("span", { class: j(["nx2-tag", e.failures > 0 ? "is-bad" : "is-ok"]) }, M(e.failures > 0 ? "有未通过项" : "通过"), 3),
+				W("span", Zd, M(I(Lc)(e.time)), 1),
+				G(I(ac), { size: 13 })
+			], 8, Yd))), 128))])])) : q("", !0)
 		]));
 	}
-}, pd = {
+}, $d = {
 	class: "nx-panel nx-speed",
 	"data-network-chart": ""
-}, md = { class: "nx-panel-heading" }, hd = { class: "nx-speed-values" }, gd = { class: "nx-plot" }, _d = {
+}, ef = { class: "nx-panel-heading" }, tf = { class: "nx-speed-values" }, nf = { class: "nx-plot" }, rf = {
 	key: 0,
 	viewBox: "0 0 640 164",
 	preserveAspectRatio: "none",
 	role: "img",
 	"aria-label": "实时下载和上传速度趋势"
-}, vd = ["d"], yd = ["d"], bd = ["d"], xd = ["d"], Sd = {
+}, af = ["d"], of = ["d"], sf = ["d"], cf = ["d"], lf = {
 	key: 1,
 	class: "nx-chart-wait"
-}, Cd = { class: "nx-chart-axis" }, wd = { key: 0 }, Td = {
+}, uf = { class: "nx-chart-axis" }, df = { key: 0 }, ff = {
 	__name: "SpeedChart",
 	props: {
 		history: { default: () => [] },
@@ -16398,159 +19342,170 @@ var Nc = [
 		compact: Boolean
 	},
 	setup(t) {
-		let n = t, r = `nx-speed-${vr().replace(/:/g, "")}`, i = X(() => Math.max(1024, ...n.history.flatMap((e) => [Number(e.download || 0), Number(e.upload || 0)])));
+		let n = t, r = `nx-speed-${yr().replace(/:/g, "")}`, i = J(() => Math.max(1024, ...n.history.flatMap((e) => [Number(e.download || 0), Number(e.upload || 0)])));
 		function a(e) {
 			let t = n.history;
 			return t.length < 2 ? "" : t.map((n, r) => `${r ? "L" : "M"}${(r / (t.length - 1) * 640).toFixed(2)},${(154 - Number(n[e] || 0) / i.value * 138).toFixed(2)}`).join(" ");
 		}
-		let o = X(() => a("download")), s = X(() => a("upload")), c = X(() => o.value ? `${o.value} L640,164 L0,164 Z` : "");
-		return (n, a) => (U(), W("section", pd, [
-			K("div", md, [K("h2", null, [q(L(zs), { size: 17 }), a[0] ||= J("实时网速", -1)]), a[1] ||= K("span", { class: "nx-subtle" }, "系统接口", -1)]),
-			K("div", hd, [K("span", null, [
-				q(L(Vs), { size: 17 }),
-				K("strong", null, A(L(xc)(t.traffic?.download)), 1),
-				a[2] ||= K("small", null, "下载", -1)
-			]), K("span", null, [
-				q(L(Ws), { size: 17 }),
-				K("strong", null, A(L(xc)(t.traffic?.upload)), 1),
-				a[3] ||= K("small", null, "上传", -1)
+		let o = J(() => a("download")), s = J(() => a("upload")), c = J(() => o.value ? `${o.value} L640,164 L0,164 Z` : "");
+		return (n, a) => (V(), H("section", $d, [
+			W("div", ef, [W("h2", null, [G(I(Zs), { size: 17 }), a[0] ||= K("实时网速", -1)]), a[1] ||= W("span", { class: "nx-subtle" }, "系统接口", -1)]),
+			W("div", tf, [W("span", null, [
+				G(I($s), { size: 17 }),
+				W("strong", null, M(I(Fc)(t.traffic?.download)), 1),
+				a[2] ||= W("small", null, "下载", -1)
+			]), W("span", null, [
+				G(I(nc), { size: 17 }),
+				W("strong", null, M(I(Fc)(t.traffic?.upload)), 1),
+				a[3] ||= W("small", null, "上传", -1)
 			])]),
-			K("div", gd, [t.history.length > 1 ? (U(), W("svg", _d, [
-				K("defs", null, [K("linearGradient", {
+			W("div", nf, [t.history.length > 1 ? (V(), H("svg", rf, [
+				W("defs", null, [W("linearGradient", {
 					id: r,
 					x1: "0",
 					x2: "0",
 					y1: "0",
 					y2: "1"
-				}, [...a[4] ||= [K("stop", {
+				}, [...a[4] ||= [W("stop", {
 					offset: "0%",
 					"stop-color": "currentColor",
 					"stop-opacity": ".18"
-				}, null, -1), K("stop", {
+				}, null, -1), W("stop", {
 					offset: "100%",
 					"stop-color": "currentColor",
 					"stop-opacity": "0"
 				}, null, -1)]])]),
-				(U(), W(V, null, B([
+				(V(), H(B, null, z([
 					26,
 					72,
 					118,
 					163
-				], (e) => K("path", {
+				], (e) => W("path", {
 					key: e,
 					d: `M0,${e}H640`,
 					class: "nx-chart-grid"
-				}, null, 8, vd)), 64)),
-				K("path", {
+				}, null, 8, af)), 64)),
+				W("path", {
 					d: c.value,
-					style: me({ fill: `url(#${r})` }),
+					style: de({ fill: `url(#${r})` }),
 					class: "nx-chart-area"
-				}, null, 12, yd),
-				K("path", {
+				}, null, 12, of),
+				W("path", {
 					d: s.value,
 					class: "nx-chart-upload"
-				}, null, 8, bd),
-				K("path", {
+				}, null, 8, sf),
+				W("path", {
 					d: o.value,
 					class: "nx-chart-download"
-				}, null, 8, xd)
-			])) : (U(), W("div", Sd, [
-				q(L(zs), { size: 22 }),
-				a[5] ||= K("span", null, "正在收集网速变化", -1),
-				a[6] ||= K("small", null, "新的采样会自动显示在这里", -1)
+				}, null, 8, cf)
+			])) : (V(), H("div", lf, [
+				G(I(Zs), { size: 22 }),
+				a[5] ||= W("span", null, "正在收集网速变化", -1),
+				a[6] ||= W("small", null, "新的采样会自动显示在这里", -1)
 			]))]),
-			K("div", Cd, [
-				K("span", null, A(t.history.length > 1 ? "较早" : "等待采样"), 1),
-				t.history.length > 1 ? (U(), W("span", wd, "最高 " + A(L(e)(i.value)) + "/s", 1)) : Y("", !0),
-				a[7] ||= K("span", null, "现在", -1)
+			W("div", uf, [
+				W("span", null, M(t.history.length > 1 ? "较早" : "等待采样"), 1),
+				t.history.length > 1 ? (V(), H("span", df, "最高 " + M(I(e)(i.value)) + "/s", 1)) : q("", !0),
+				a[7] ||= W("span", null, "现在", -1)
 			])
 		]));
 	}
-}, Ed = { class: "nx2-page" }, Dd = {
+}, pf = {
+	class: "nx2-page",
+	"data-easynet-section": "acceleration"
+}, mf = {
 	class: "nx2-station nx-accel-control",
 	"data-acceleration-station": ""
-}, Od = { class: "nx2-station-top" }, kd = { class: "nx2-station-title" }, Ad = { class: "nx2-row-hint" }, jd = { class: "nx2-station-state" }, Md = {
-	key: 0,
-	class: "nx2-station-state"
-}, Nd = {
-	key: 1,
-	class: "nx2-station-state nx2-bad"
-}, Pd = { class: "nx2-group" }, Fd = { class: "nx2-rows" }, Id = { class: "nx2-row nx2-row--cols" }, Ld = { class: "nx2-row-value" }, Rd = { class: "nx2-group" }, zd = { class: "nx2-group-head" }, Bd = {
+}, hf = { class: "nx2-station-top" }, gf = { class: "nx2-station-title" }, _f = { class: "nx2-row-hint" }, vf = {
+	class: "en-path",
+	"aria-label": "加速线路"
+}, yf = { class: "nx2-group" }, bf = { class: "nx2-row nx2-row--cols" }, xf = { class: "nx2-row-value" }, Sf = { class: "nx2-station" }, Cf = { class: "nx2-station-top" }, wf = ["disabled"], Tf = { class: "nx2-station-state" }, Ef = { class: "nx2-group" }, Df = { class: "nx2-group-head" }, Of = {
 	key: 0,
 	class: "nx2-rows"
-}, Vd = { class: "nx2-row-value" }, Hd = { class: "nx2-row-hint" }, Ud = {
+}, kf = { class: "nx2-row-value" }, Af = { class: "nx2-row-hint" }, jf = {
 	key: 1,
 	class: "nx2-empty-line"
-}, Wd = {
+}, Mf = {
 	__name: "DashboardView",
 	props: { session: Object },
 	emits: ["navigate", "diagnostic"],
 	setup(e, { emit: t }) {
-		let n = e, r = t, i = X(() => !!n.session.accelerated), a = X(() => !!n.session.state?.proxy?.running), o = X(() => [...n.session.state?.events || []].reverse().slice(0, 4));
-		async function s() {
+		let n = e, r = t, i = J(() => !!n.session.accelerated), a = J(() => n.session.systemAccelerated && n.session.ownedProxy?.request?.server === n.session.systemProxy?.server), o = J(() => i.value && n.session.systemProxyReady && (a.value || !n.session.systemProxy?.enabled && !n.session.ownedProxy)), s = J(() => !!n.session.state?.proxy?.running), c = J(() => {
+			let e = n.session.state?.routes?.distribution?.kind;
+			return e === "accelerator" ? "本机加速" : e === "proxy" ? "订阅代理" : "直接连接";
+		}), l = J(() => [...n.session.state?.events || []].reverse().slice(0, 4));
+		async function u() {
 			await n.session.toggleAcceleration();
 		}
-		return (t, n) => (U(), W("div", Ed, [
-			K("section", Dd, [
-				K("div", Od, [
-					K("span", { class: O(["nx2-station-icon", { "is-on": i.value }]) }, [q(L(uc), {
-						size: 18,
-						"stroke-width": 1.8
-					})], 2),
-					K("span", kd, [n[2] ||= J("本机加速", -1), K("small", Ad, A(i.value ? "已开启" : "未开启"), 1)]),
-					q(Wc, {
-						"data-acceleration": "",
-						label: "本机加速",
-						"model-value": i.value,
-						disabled: !!e.session.busy || !e.session.systemProxyReady,
-						"onUpdate:modelValue": s
-					}, null, 8, ["model-value", "disabled"])
-				]),
-				K("p", jd, A(i.value ? "命中 GitHub、Steam 等常用站点时用 DoH 选 IP 直连，不改 hosts、不装证书。" : "不需要订阅。开启后只改系统代理，指向本机加速端口。"), 1),
-				e.session.busy ? (U(), W("p", Md, A(e.session.busy === "proxy.start" ? "正在准备线路…" : e.session.busy === "accelerator.start" ? "正在准备…" : "正在开启…"), 1)) : e.session.systemProxyReady ? Y("", !0) : (U(), W("p", Nd, "系统代理不可用，先到「代理与线路」检查。"))
-			]),
-			K("section", Pd, [n[6] ||= K("header", { class: "nx2-group-head" }, [K("h2", null, "运行方式")], -1), K("div", Fd, [n[5] ||= Ta("<div class=\"nx2-row nx2-row--cols\"><span class=\"nx2-row-label\">加速方式</span><span class=\"nx2-row-value\">DoH 选 IP 直连</span><span class=\"nx2-row-hint\">命中常用站点才走加速</span></div><div class=\"nx2-row nx2-row--cols\"><span class=\"nx2-row-label\">系统改动</span><span class=\"nx2-row-value\">仅系统代理</span><span class=\"nx2-row-hint\">不改 DNS、不改 hosts</span></div><div class=\"nx2-row nx2-row--cols\"><span class=\"nx2-row-label\">证书</span><span class=\"nx2-row-value\">不安装</span><span class=\"nx2-row-hint\">TLS 原样透传</span></div>", 3), K("div", Id, [
-				n[4] ||= K("span", { class: "nx2-row-label" }, "线路兜底", -1),
-				K("span", Ld, A(a.value ? "已就绪" : "未开启"), 1),
-				K("button", {
-					class: "nx2-link",
+		return (t, n) => (V(), H("div", pf, [
+			W("section", mf, [W("div", hf, [
+				W("span", { class: j(["nx2-station-icon", { "is-on": i.value }]) }, [G(I(wc), {
+					size: 18,
+					"stroke-width": 1.8
+				})], 2),
+				W("span", gf, [n[3] ||= K("应用内加速", -1), W("small", _f, M(i.value ? "已开启" : "未开启"), 1)]),
+				G(_l, {
+					"data-acceleration": "",
+					label: "本机加速",
+					"model-value": i.value,
+					disabled: !!e.session.busy || e.session.systemAccelerated,
+					"onUpdate:modelValue": u
+				}, null, 8, ["model-value", "disabled"])
+			]), n[4] ||= W("p", { class: "nx2-station-state" }, "自动下载和支持的资源会优先使用本机加速。指定直连或代理的任务保持原选择。", -1)]),
+			W("section", vf, [
+				W("div", null, [n[5] ||= W("span", null, "自动下载", -1), W("strong", null, M(i.value ? "本机加速" : "直接连接"), 1)]),
+				W("div", null, [n[6] ||= W("span", null, "加速连接失败时", -1), W("strong", null, M(i.value && s.value ? "可回退到代理" : "无备用线路"), 1)]),
+				W("button", {
+					class: "en-link",
 					onClick: n[0] ||= (e) => r("navigate", "proxy")
-				}, [n[3] ||= J("去代理页管理", -1), q(L(qs), { size: 12 })])
-			])])]),
-			q(Td, {
+				}, [n[7] ||= K("管理代理", -1), G(I(ac), { size: 15 })])
+			]),
+			W("section", yf, [n[10] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "资源下载")], -1), W("div", bf, [
+				n[8] ||= W("span", { class: "nx2-row-label" }, "语音包与更新", -1),
+				W("span", xf, M(c.value), 1),
+				n[9] ||= W("span", { class: "nx2-row-hint" }, "通用设置中的代理和例外优先。自动线路不可用时可回退直连。", -1)
+			])]),
+			W("section", Sf, [W("div", Cf, [n[11] ||= W("span", { class: "nx2-station-title" }, "Windows 系统代理", -1), W("button", {
+				class: "btn en-action btn--secondary",
+				"data-system-scope": "",
+				disabled: !!e.session.busy || !o.value,
+				onClick: n[1] ||= (t) => e.session.toggleSystemAcceleration()
+			}, M(a.value ? "恢复原设置" : "用于 Windows"), 9, wf)]), W("p", Tf, M(e.session.systemProxyReady ? a.value ? "系统正在使用加速。请先恢复原设置，再关闭应用内加速。" : e.session.systemProxy?.enabled ? "保留现有系统代理。" : e.session.ownedProxy ? "系统设置已变化，请在 Windows 中检查代理。" : i.value ? "点击后，遵循系统代理的其他应用也会使用本机端口。" : "请先开启应用内加速。" : "无法读取系统设置"), 1)]),
+			G(ff, {
 				history: e.session.state?.history || [],
 				traffic: e.session.state?.traffic
 			}, null, 8, ["history", "traffic"]),
-			K("section", Rd, [K("header", zd, [n[8] ||= K("h2", null, "最近活动", -1), K("button", {
+			W("section", Ef, [W("header", Df, [n[13] ||= W("h2", null, "最近活动", -1), W("button", {
 				class: "nx2-link",
-				onClick: n[1] ||= (e) => r("navigate", "advanced")
-			}, [n[7] ||= J("查看记录", -1), q(L(qs), { size: 12 })])]), o.value.length ? (U(), W("div", Bd, [(U(!0), W(V, null, B(o.value, (e, t) => (U(), W("div", {
+				onClick: n[2] ||= (e) => r("navigate", "advanced")
+			}, [n[12] ||= K("查看记录", -1), G(I(ac), { size: 12 })])]), l.value.length ? (V(), H("div", Of, [(V(!0), H(B, null, z(l.value, (e, t) => (V(), H("div", {
 				key: t,
 				class: "nx2-row"
-			}, [K("span", Vd, A(e.message), 1), K("span", Hd, A(L(Cc)(e.time)), 1)]))), 128))])) : (U(), W("p", Ud, "还没有事件。"))])
+			}, [W("span", kf, M(e.message), 1), W("span", Af, M(I(Lc)(e.time)), 1)]))), 128))])) : (V(), H("p", jf, "还没有事件。"))])
 		]));
 	}
-}, Gd = { class: "nx2-group nx-nodes" }, Kd = { class: "nx2-group-head" }, qd = { class: "nx2-row-hint" }, Jd = ["disabled"], Yd = {
+}, Nf = { class: "nx2-group nx-nodes" }, Pf = { class: "nx2-group-head" }, Ff = { class: "nx2-row-hint" }, If = ["disabled"], Lf = {
 	key: 0,
 	class: "nx-filter-tabs",
 	role: "group",
 	"aria-label": "线路分组"
-}, Xd = ["aria-pressed", "onClick"], Zd = { class: "nx2-rows" }, Qd = [
+}, Rf = ["aria-pressed", "onClick"], zf = { class: "nx2-rows" }, Bf = [
 	"data-node",
 	"aria-pressed",
 	"disabled",
 	"onClick"
-], $d = { class: "nx2-node-check" }, ef = { class: "nx2-node-name" }, tf = {
+], Vf = { class: "nx2-node-check" }, Hf = { class: "nx2-node-name" }, Uf = {
 	key: 0,
 	class: "nx2-row-hint nx2-ellipsis"
-}, nf = { class: "nx2-node-meter" }, rf = { class: "nx2-node-ms" }, af = [
+}, Wf = { class: "nx2-node-meter" }, Gf = { class: "nx2-node-ms" }, Kf = [
 	"disabled",
 	"aria-label",
 	"onClick"
-], of = {
+], qf = {
 	key: 0,
-	class: "nx2-empty-line"
-}, sf = {
+	class: "nx2-empty-line",
+	role: "status"
+}, Jf = {
 	__name: "NodePicker",
 	props: {
 		session: Object,
@@ -16558,14 +19513,18 @@ var Nc = [
 	},
 	emits: ["import"],
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ I(""), r = /* @__PURE__ */ I(""), i = /* @__PURE__ */ I({}), a = X(() => {
+		let t = e, n = /* @__PURE__ */ F(""), r = /* @__PURE__ */ F(""), i = /* @__PURE__ */ F({}), a = J(() => {
 			let e = Object.entries(t.session.proxy?.proxies || {}).filter(([, e]) => Array.isArray(e.all) && e.type === "Selector"), n = t.session.proxy?.mode === "global";
 			return e.sort(([e], [t]) => Number(t === "GLOBAL") * (n ? 1 : -1) - Number(e === "GLOBAL") * (n ? 1 : -1));
 		});
-		Rn(a, (e) => {
+		zn(a, (e) => {
 			e.some(([e]) => e === n.value) || (n.value = e[0]?.[0] || "");
 		}, { immediate: !0 });
-		let o = X(() => a.value.find(([e]) => e === n.value)?.[1]), s = X(() => (o.value?.all || []).filter((e) => e.toLowerCase().includes(r.value.toLowerCase())));
+		let o = J(() => a.value.find(([e]) => e === n.value)?.[1]);
+		zn(n, () => {
+			r.value = "";
+		});
+		let s = J(() => (o.value?.all || []).filter((e) => e.toLowerCase().includes(r.value.toLowerCase())));
 		function c(e, n = 0) {
 			let r = t.session.proxy?.proxies?.[e];
 			if (!r) return 0;
@@ -16604,71 +19563,73 @@ var Nc = [
 			let e = await t.session.optimizeNode(n.value);
 			if (e) for (let t of e.candidates || []) Number(t.delay) > 0 && (i.value[t.name] = t.delay);
 		}
-		return (t, i) => (U(), W("section", Gd, [
-			K("header", Kd, [
-				i[1] ||= K("h2", null, "线路", -1),
-				K("span", qd, A(s.value.length) + " 条", 1),
-				K("button", {
-					class: "nx2-btn",
+		return (t, i) => (V(), H("section", Nf, [
+			W("header", Pf, [
+				i[2] ||= W("h2", null, "线路", -1),
+				W("span", Ff, M(s.value.length) + " 条", 1),
+				W("button", {
+					class: "btn en-action btn--secondary",
 					"data-optimize": "",
 					disabled: !!e.session.busy || !s.value.length,
 					onClick: h
-				}, [q(L(bc), { size: 13 }), J(A(e.session.busy === "proxy.optimize" ? "测速中…" : "选择最快"), 1)], 8, Jd)
+				}, [G(I(Pc), { size: 13 }), K(M(e.session.busy === "proxy.optimize" ? "测速中…" : "选择最快"), 1)], 8, If)
 			]),
-			a.value.length > 1 ? (U(), W("div", Yd, [(U(!0), W(V, null, B(a.value, ([e]) => (U(), W("button", {
+			a.value.length > 1 ? (V(), H("div", Lf, [(V(!0), H(B, null, z(a.value, ([e]) => (V(), H("button", {
 				key: e,
-				class: O({ active: n.value === e }),
+				class: j({ active: n.value === e }),
 				"aria-pressed": n.value === e,
 				onClick: (t) => n.value = e
-			}, A(e), 11, Xd))), 128))])) : Y("", !0),
-			s.value.length > 8 ? z((U(), W("input", {
+			}, M(e), 11, Rf))), 128))])) : q("", !0),
+			r.value || o.value?.all?.length > 8 ? R((V(), H("input", {
 				key: 1,
 				"onUpdate:modelValue": i[0] ||= (e) => r.value = e,
+				type: "search",
+				onKeydown: i[1] ||= Es(X((e) => r.value = "", ["prevent", "stop"]), ["esc"]),
 				class: "nx2-input",
 				placeholder: "搜索线路",
 				"aria-label": "搜索线路"
-			}, null, 512)), [[Z, r.value]]) : Y("", !0),
-			K("div", Zd, [(U(!0), W(V, null, B(s.value, (t) => (U(), W("div", {
+			}, null, 544)), [[Y, r.value]]) : q("", !0),
+			W("div", zf, [(V(!0), H(B, null, z(s.value, (t) => (V(), H("div", {
 				key: t,
 				class: "nx2-row nx2-row--node"
-			}, [K("button", {
+			}, [W("button", {
 				class: "nx2-node-choice",
 				"data-node": t,
 				"aria-pressed": o.value.now === t,
 				disabled: !!e.session.busy,
 				onClick: (r) => e.session.selectNode(n.value, t)
 			}, [
-				K("span", $d, [o.value.now === t ? (U(), G(L(Gs), {
+				W("span", Vf, [o.value.now === t ? (V(), U(I(rc), {
 					key: 0,
 					size: 12,
 					"stroke-width": 2.4
-				})) : Y("", !0)]),
-				K("span", ef, A(t === "DIRECT" ? "直接连接" : t === "REJECT" ? "阻止连接" : t), 1),
-				d(t) ? (U(), W("span", tf, A(d(t)), 1)) : Y("", !0),
-				K("span", nf, [K("i", {
-					class: O(p(t)),
-					style: me({ width: `${f(t)}%` })
+				})) : q("", !0)]),
+				W("span", Hf, M(t === "DIRECT" ? "直接连接" : t === "REJECT" ? "阻止连接" : t), 1),
+				d(t) ? (V(), H("span", Uf, M(d(t)), 1)) : q("", !0),
+				W("span", Wf, [W("i", {
+					class: j(p(t)),
+					style: de({ width: `${f(t)}%` })
 				}, null, 6)]),
-				K("span", rf, A(u(t)), 1)
-			], 8, Qd), e.compact ? Y("", !0) : (U(), W("button", {
+				W("span", Gf, M(u(t)), 1)
+			], 8, Bf), e.compact ? q("", !0) : (V(), H("button", {
 				key: 0,
 				class: "nx2-icon",
 				disabled: !!e.session.busy,
 				"aria-label": `测试 ${t} 的延迟`,
 				onClick: (e) => m(t)
-			}, [q(L(dc), { size: 13 })], 8, af))]))), 128)), s.value.length ? Y("", !0) : (U(), W("p", of, "开启代理后加载线路。"))])
+			}, [G(I(Tc), { size: 13 })], 8, Kf))]))), 128)), s.value.length ? q("", !0) : (V(), H("p", qf, M(r.value ? "没有匹配的线路" : e.session.state?.proxy?.running ? "当前分组没有可选线路" : "开启代理后加载线路。"), 1))])
 		]));
 	}
-}, cf = {
+}, Yf = {
 	class: "nx-panel nx-import",
 	"data-profile-import": ""
-}, lf = { class: "nx-panel-heading" }, uf = { class: "nx-input-with-action" }, df = ["type"], ff = ["aria-label"], pf = ["disabled"], mf = {
+}, Xf = { class: "nx-panel-heading" }, Zf = { class: "nx-input-with-action" }, Qf = ["type"], $f = ["aria-label"], ep = ["disabled"], tp = {
 	key: 0,
 	class: "nx-help"
-}, hf = { class: "nx-import-options" }, gf = ["disabled"], _f = ["aria-expanded"], vf = ["disabled"], yf = {
+}, np = { class: "nx-import-options" }, rp = ["disabled"], ip = ["aria-expanded"], ap = ["disabled"], op = {
 	key: 2,
 	class: "nx-help"
-}, bf = {
+}, sp = {
 	__name: "ImportProfile",
 	props: {
 		session: Object,
@@ -16676,15 +19637,15 @@ var Nc = [
 	},
 	emits: ["close"],
 	setup(e, { emit: t }) {
-		let n = e, r = t, i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I(!1), o = /* @__PURE__ */ I(null), s = /* @__PURE__ */ I(!1), c = /* @__PURE__ */ I("");
+		let n = e, r = t, i = /* @__PURE__ */ F(""), a = /* @__PURE__ */ F(!1), o = /* @__PURE__ */ F(null), s = /* @__PURE__ */ F(!1), c = /* @__PURE__ */ F("");
 		async function l(e) {
-			let t = !!n.session.state?.proxy?.running, a = !!n.session.accelerated;
+			let t = !!n.session.state?.proxy?.running;
 			if (t) {
 				let e = await n.session.run("proxy.stop", {}, "");
 				if (!e || e.cancelled) return;
 			}
-			let o = await n.session.run("proxy.config", e, "");
-			if (!o || o.cancelled) {
+			let a = await n.session.run("proxy.config", e, "");
+			if (!a || a.cancelled) {
 				if (t) {
 					let e = n.session.error, t = n.session.notice, r = await n.session.run("proxy.start", {}, "");
 					r && !r.cancelled && (await n.session.loadProxy(), n.session.error = e, n.session.notice = t);
@@ -16693,10 +19654,10 @@ var Nc = [
 			}
 			if (i.value = "", c.value = "", r("close"), t) {
 				let e = await n.session.run("proxy.start", {}, "");
-				e && !e.cancelled && (n.session.notice = "订阅已更新，线路已重新连接", await n.session.loadProxy(), a && await n.session.toggleAcceleration());
+				e && !e.cancelled && (n.session.notice = "订阅已更新，线路已重新连接", await n.session.loadProxy());
 			} else {
 				let e = await n.session.run("proxy.start", {}, "");
-				e && !e.cancelled ? (n.session.notice = "订阅已保存，节点已加载，可以去选线路了", await n.session.loadProxy()) : n.session.notice = "订阅已保存，开启代理后加载节点", n.autoStart && await n.session.toggleAcceleration();
+				e && !e.cancelled ? (n.session.notice = "订阅已保存，节点已加载，可以去选线路了", await n.session.loadProxy()) : n.session.notice = "订阅已保存，开启代理后加载节点", n.autoStart && !n.session.accelerated && await n.session.toggleAcceleration();
 			}
 		}
 		async function u(e) {
@@ -16709,17 +19670,17 @@ var Nc = [
 				await l({ content: await t.text() });
 			}
 		}
-		return (t, n) => (U(), W("section", cf, [
-			K("div", lf, [K("h2", null, [q(L(ic), { size: 17 }), n[8] ||= J("添加订阅", -1)]), K("button", {
+		return (t, n) => (V(), H("section", Yf, [
+			W("div", Xf, [W("h2", null, [G(I(_c), { size: 17 }), n[8] ||= K("添加订阅", -1)]), W("button", {
 				class: "btn nx-button btn--quiet nx-icon-button",
 				"aria-label": "收起订阅设置",
 				onClick: n[0] ||= (e) => t.$emit("close")
-			}, [q(L(yc), { size: 16 })])]),
-			n[10] ||= K("p", { class: "nx-help" }, "粘贴你的订阅链接。已有配置文件也可以直接导入。", -1),
-			K("form", {
+			}, [G(I(Nc), { size: 16 })])]),
+			n[10] ||= W("p", { class: "nx-help" }, "粘贴你的订阅链接。已有配置文件也可以直接导入。", -1),
+			W("form", {
 				class: "nx-inline-form",
-				onSubmit: n[3] ||= Ss((e) => l({ subscription: i.value.trim() }), ["prevent"])
-			}, [K("label", uf, [z(K("input", {
+				onSubmit: n[3] ||= X((e) => l({ subscription: i.value.trim() }), ["prevent"])
+			}, [W("label", Zf, [R(W("input", {
 				"onUpdate:modelValue": n[1] ||= (e) => i.value = e,
 				type: a.value ? "text" : "password",
 				class: "nx-input",
@@ -16727,28 +19688,28 @@ var Nc = [
 				placeholder: "https://…",
 				"aria-label": "订阅链接",
 				autocomplete: "off"
-			}, null, 8, df), [[_s, i.value]]), K("button", {
+			}, null, 8, Qf), [[bs, i.value]]), W("button", {
 				class: "btn nx-button btn--quiet nx-icon-button",
 				type: "button",
 				"aria-label": a.value ? "隐藏订阅链接" : "显示订阅链接",
 				onClick: n[2] ||= (e) => a.value = !a.value
-			}, [(U(), G(Wr(a.value ? L(Xs) : L(Zs)), { size: 16 }))], 8, ff)]), K("button", {
+			}, [(V(), U(Gr(a.value ? I(cc) : I(lc)), { size: 16 }))], 8, $f)]), W("button", {
 				class: "btn nx-button btn--primary",
 				disabled: !!e.session.busy || !i.value.trim()
-			}, A(e.session.busy === "proxy.config" ? "正在下载…" : "保存订阅"), 9, pf)], 32),
-			e.session.busy === "proxy.config" ? (U(), W("p", mf, " 正在下载订阅。慢速订阅可能需要几十秒，请不要关闭页面。 ")) : Y("", !0),
-			K("div", hf, [
-				K("button", {
+			}, M(e.session.busy === "proxy.config" ? "正在下载…" : "保存订阅"), 9, ep)], 32),
+			e.session.busy === "proxy.config" ? (V(), H("p", tp, " 正在下载订阅。慢速订阅可能需要几十秒，请不要关闭页面。 ")) : q("", !0),
+			W("div", np, [
+				W("button", {
 					class: "btn nx-button btn--quiet",
 					disabled: !!e.session.busy,
 					onClick: n[4] ||= (e) => o.value.click()
-				}, [q(L($s), { size: 14 }), n[9] ||= J("导入配置文件", -1)], 8, gf),
-				K("button", {
+				}, [G(I(dc), { size: 14 }), n[9] ||= K("导入配置文件", -1)], 8, rp),
+				W("button", {
 					class: "btn nx-button btn--quiet",
 					"aria-expanded": s.value,
 					onClick: n[5] ||= (e) => s.value = !s.value
-				}, A(s.value ? "收起文本配置" : "粘贴配置文本"), 9, _f),
-				K("input", {
+				}, M(s.value ? "收起文本配置" : "粘贴配置文本"), 9, ip),
+				W("input", {
 					ref_key: "fileInput",
 					ref: o,
 					type: "file",
@@ -16757,55 +19718,58 @@ var Nc = [
 					onChange: u
 				}, null, 544)
 			]),
-			s.value ? (U(), W("form", {
+			s.value ? (V(), H("form", {
 				key: 1,
 				class: "nx-form",
-				onSubmit: n[7] ||= Ss((e) => l({ content: c.value }), ["prevent"])
-			}, [z(K("textarea", {
+				onSubmit: n[7] ||= X((e) => l({ content: c.value }), ["prevent"])
+			}, [R(W("textarea", {
 				"onUpdate:modelValue": n[6] ||= (e) => c.value = e,
 				class: "nx-input nx-code",
 				rows: "7",
 				"aria-label": "代理配置文本",
 				placeholder: "粘贴 Mihomo / Clash YAML 配置",
 				required: ""
-			}, null, 512), [[Z, c.value]]), K("button", {
+			}, null, 512), [[Y, c.value]]), W("button", {
 				class: "btn nx-button btn--secondary",
 				disabled: !!e.session.busy
-			}, " 保存配置 ", 8, vf)], 32)) : Y("", !0),
-			e.session.state?.proxy?.running ? (U(), W("p", yf, " 当前连接已开启。保存订阅或配置时会自动断开并重新连接，不需要手动关闭。 ")) : Y("", !0)
+			}, " 保存配置 ", 8, ap)], 32)) : q("", !0),
+			e.session.state?.proxy?.running ? (V(), H("p", op, " 当前连接已开启。保存订阅或配置时会自动断开并重新连接，不需要手动关闭。 ")) : q("", !0)
 		]));
 	}
-}, xf = { class: "nx2-page" }, Sf = {
+}, cp = {
+	class: "nx2-page",
+	"data-easynet-section": "proxy"
+}, lp = {
+	class: "nx2-station",
+	"data-proxy-connection": ""
+}, up = { class: "nx2-station-top" }, dp = { class: "nx2-station-title" }, fp = { class: "nx2-row-hint" }, pp = { class: "nx2-station-state" }, mp = {
+	key: 0,
+	class: "nx2-row nx2-row--cols"
+}, hp = {
 	class: "nx2-station",
 	"data-proxy-subscription": ""
-}, Cf = { class: "nx2-station-top" }, wf = { class: "nx2-station-icon" }, Tf = { class: "nx2-station-title" }, Ef = {
+}, gp = { class: "nx2-station-top" }, _p = { class: "nx2-station-icon" }, vp = { class: "nx2-station-title" }, yp = {
 	key: 0,
 	class: "nx2-row-hint",
 	"data-active-subscription": ""
-}, Df = {
+}, bp = {
 	key: 1,
 	class: "nx2-row-hint"
-}, Of = {
+}, xp = {
 	key: 2,
 	class: "nx2-row-hint"
-}, kf = ["aria-expanded"], Af = {
+}, Sp = ["aria-expanded"], Cp = ["aria-expanded"], wp = {
 	key: 0,
 	class: "nx2-rows",
 	"data-subscription-list": ""
-}, jf = ["data-subscription"], Mf = { class: "nx2-row-value" }, Nf = { class: "nx2-row-hint" }, Pf = {
+}, Tp = ["data-subscription"], Ep = { class: "nx2-row-value" }, Dp = { class: "nx2-row-hint" }, Op = {
 	key: 0,
 	class: "nx2-tag is-ok"
-}, Ff = ["disabled", "onClick"], If = ["disabled", "onClick"], Lf = {
-	class: "nx2-station",
-	"data-proxy-connection": ""
-}, Rf = { class: "nx2-station-top" }, zf = { class: "nx2-station-title" }, Bf = { class: "nx2-row-hint" }, Vf = {
-	key: 0,
-	class: "nx2-row nx2-row--cols"
-}, Hf = {
+}, kp = ["disabled", "onClick"], Ap = ["disabled", "onClick"], jp = {
 	__name: "ProxyView",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ I(!1), r = /* @__PURE__ */ I(!1), i = X(() => !!t.session.state?.proxy?.config_saved), a = [
+		let t = e, n = /* @__PURE__ */ F(!1), r = /* @__PURE__ */ F(!1), i = J(() => !!t.session.state?.proxy?.config_saved), a = [
 			{
 				value: "rule",
 				label: "规则模式"
@@ -16818,7 +19782,7 @@ var Nc = [
 				value: "direct",
 				label: "全部直连"
 			}
-		], o = X(() => !!t.session.state?.proxy?.running), s = X(() => t.session.state?.subscriptions || []), c = X(() => s.value.find((e) => e.active) || null);
+		], o = J(() => !!t.session.state?.proxy?.running), s = J(() => t.session.state?.subscriptions || []), c = J(() => s.value.find((e) => e.active) || null);
 		async function l(e) {
 			await t.session.run("proxy.subscriptions", {
 				action: "activate",
@@ -16831,110 +19795,115 @@ var Nc = [
 				id: e.id
 			}, "已删除这条订阅记录");
 		}
-		return (t, d) => (U(), W("div", xf, [
-			K("section", Sf, [
-				K("div", Cf, [
-					K("span", wf, [q(L(ic), {
+		return (t, d) => (V(), H("div", cp, [
+			W("section", lp, [
+				W("div", up, [
+					W("span", { class: j(["nx2-station-icon", { "is-on": o.value }]) }, [G(I(wc), {
+						size: 18,
+						"stroke-width": 1.8
+					})], 2),
+					W("span", dp, [d[6] ||= K("订阅代理 ", -1), W("small", fp, M(o.value ? "已连接" : i.value ? "未连接" : "先添加订阅"), 1)]),
+					G(_l, {
+						"data-proxy-switch": "",
+						label: "代理连接",
+						"model-value": o.value,
+						disabled: !!e.session.busy || !i.value,
+						"onUpdate:modelValue": d[0] ||= (t) => e.session.toggleProxy()
+					}, null, 8, ["model-value", "disabled"])
+				]),
+				W("p", pp, M(o.value ? "关闭后，指定代理的下载会暂停。重新连接后可在下载页继续。" : "开启后可选择节点。不会自动修改 Windows 系统代理。"), 1),
+				i.value ? (V(), H("div", mp, [
+					d[7] ||= W("span", { class: "nx2-row-label" }, "模式", -1),
+					G($, {
+						"model-value": e.session.proxy?.mode || "rule",
+						options: a,
+						disabled: !!e.session.busy || !o.value,
+						"aria-label": "代理模式",
+						"data-proxy-mode": "",
+						"menu-min-width": 150,
+						"onUpdate:modelValue": d[1] ||= (t) => e.session.setMode(t)
+					}, null, 8, ["model-value", "disabled"]),
+					d[8] ||= W("span", { class: "nx2-row-hint" }, "仅影响送入代理的连接。", -1)
+				])) : q("", !0)
+			]),
+			W("section", hp, [
+				W("div", gp, [
+					W("span", _p, [G(I(_c), {
 						size: 18,
 						"stroke-width": 1.8
 					})]),
-					K("span", Tf, [d[6] ||= J("订阅 ", -1), c.value ? (U(), W("small", Ef, A(c.value.host), 1)) : i.value ? (U(), W("small", Df, "本地导入的配置")) : (U(), W("small", Of, "还没有订阅"))]),
-					K("button", {
-						class: O(["nx2-btn", { "nx2-btn--primary": !i.value }]),
-						onClick: d[0] ||= (e) => n.value = !n.value
-					}, A(i.value ? "更新订阅" : "添加订阅"), 3),
-					s.value.length ? (U(), W("button", {
+					W("span", vp, [d[9] ||= K("订阅 ", -1), c.value ? (V(), H("small", yp, M(c.value.host), 1)) : i.value ? (V(), H("small", bp, "本地导入的配置")) : (V(), H("small", xp, "还没有订阅"))]),
+					W("button", {
+						class: j(["btn en-action", i.value ? "btn--secondary" : "btn--primary"]),
+						"aria-expanded": n.value,
+						onClick: d[2] ||= (e) => n.value = !n.value
+					}, M(i.value ? "更新订阅" : "添加订阅"), 11, Sp),
+					s.value.length ? (V(), H("button", {
 						key: 0,
-						class: "nx2-btn nx2-btn--ghost",
+						class: "btn en-action btn--ghost",
 						"data-toggle-subscriptions": "",
 						"aria-expanded": r.value,
-						onClick: d[1] ||= (e) => r.value = !r.value
-					}, " 切换（" + A(s.value.length) + "） ", 9, kf)) : Y("", !0)
+						onClick: d[3] ||= (e) => r.value = !r.value
+					}, " 切换（" + M(s.value.length) + "） ", 9, Cp)) : q("", !0)
 				]),
-				r.value && s.value.length ? (U(), W("div", Af, [(U(!0), W(V, null, B(s.value, (t) => (U(), W("div", {
+				r.value && s.value.length ? (V(), H("div", wp, [(V(!0), H(B, null, z(s.value, (t) => (V(), H("div", {
 					key: t.id,
 					class: "nx2-row nx2-row--cols",
 					"data-subscription": t.id
 				}, [
-					K("span", Mf, A(t.host), 1),
-					K("span", Nf, A(L(Cc)(t.saved_at)), 1),
-					t.active ? (U(), W("span", Pf, "当前")) : (U(), W("button", {
+					W("span", Ep, M(t.host), 1),
+					W("span", Dp, M(I(Lc)(t.saved_at)), 1),
+					t.active ? (V(), H("span", Op, "当前")) : (V(), H("button", {
 						key: 1,
 						class: "nx2-link",
 						disabled: !!e.session.busy,
 						onClick: (e) => l(t)
-					}, "切换", 8, Ff)),
-					K("button", {
+					}, "切换", 8, kp)),
+					W("button", {
 						class: "nx2-link nx2-bad",
 						disabled: !!e.session.busy,
 						onClick: (e) => u(t)
-					}, "删除", 8, If)
-				], 8, jf))), 128))])) : Y("", !0),
-				n.value ? (U(), G(bf, {
+					}, "删除", 8, Ap)
+				], 8, Tp))), 128))])) : q("", !0),
+				n.value ? (V(), U(sp, {
 					key: 1,
 					session: e.session,
-					onClose: d[2] ||= (e) => n.value = !1
-				}, null, 8, ["session"])) : Y("", !0)
+					onClose: d[4] ||= (e) => n.value = !1
+				}, null, 8, ["session"])) : q("", !0)
 			]),
-			K("section", Lf, [K("div", Rf, [
-				K("span", { class: O(["nx2-station-icon", { "is-on": o.value }]) }, [q(L(uc), {
-					size: 18,
-					"stroke-width": 1.8
-				})], 2),
-				K("span", zf, [d[7] ||= J("连接 ", -1), K("small", Bf, A(o.value ? "已连接" : i.value ? "未连接" : "先添加订阅"), 1)]),
-				q(Wc, {
-					"data-proxy-switch": "",
-					label: "代理连接",
-					"model-value": o.value,
-					disabled: !!e.session.busy || !i.value,
-					"onUpdate:modelValue": d[3] ||= (t) => e.session.toggleProxy()
-				}, null, 8, ["model-value", "disabled"])
-			]), i.value ? (U(), W("div", Vf, [
-				d[8] ||= K("span", { class: "nx2-row-label" }, "模式", -1),
-				q($, {
-					"model-value": e.session.proxy?.mode || "rule",
-					options: a,
-					disabled: !!e.session.busy || !o.value,
-					"aria-label": "代理模式",
-					"data-proxy-mode": "",
-					"menu-min-width": 150,
-					"onUpdate:modelValue": d[4] ||= (t) => e.session.setMode(t)
-				}, null, 8, ["model-value", "disabled"]),
-				d[9] ||= K("span", { class: "nx2-row-hint" }, "规则只让匹配的站点走代理；全局全部走代理。", -1)
-			])) : Y("", !0)]),
-			q(sf, {
+			G(Jf, {
 				session: e.session,
 				onImport: d[5] ||= (e) => n.value = !0
 			}, null, 8, ["session"])
 		]));
 	}
-}, Uf = { class: "nx2-page" }, Wf = { class: "nx2-group" }, Gf = { class: "nx2-group-head" }, Kf = ["aria-expanded"], qf = { class: "nx2-table" }, Jf = { class: "nx2-mono" }, Yf = { class: "nx2-mono" }, Xf = { class: "nx2-mono nx2-dim" }, Zf = {
+}, Mp = { class: "nx2-page" }, Np = { class: "nx2-group" }, Pp = { class: "nx2-group-head" }, Fp = ["aria-expanded"], Ip = { class: "nx2-table" }, Lp = { class: "nx2-mono" }, Rp = { class: "nx2-mono" }, zp = { class: "nx2-mono nx2-dim" }, Bp = {
 	key: 0,
 	class: "nx2-station"
-}, Qf = { class: "nx2-station-top" }, $f = { class: "nx2-station-icon" }, ep = { class: "nx2-form-grid" }, tp = { class: "nx2-form-actions" }, np = ["disabled"], rp = { class: "nx2-group" }, ip = ["disabled"], ap = {
+}, Vp = { class: "nx2-station-top" }, Hp = { class: "nx2-station-icon" }, Up = { class: "nx2-form-grid" }, Wp = { class: "nx2-form-actions" }, Gp = ["disabled"], Kp = { class: "nx2-group" }, qp = ["disabled"], Jp = {
 	key: 0,
 	class: "nx2-rows",
 	"data-dns-result": ""
-}, op = {
+}, Yp = {
 	key: 0,
 	class: "nx2-row"
-}, sp = { class: "nx2-row-value nx2-mono" }, cp = { class: "nx2-row-hint" }, lp = {
+}, Xp = { class: "nx2-row-value nx2-mono" }, Zp = { class: "nx2-row-hint" }, Qp = {
 	key: 1,
 	class: "nx2-row"
-}, up = { class: "nx2-row-value nx2-mono" }, dp = { class: "nx2-row-hint" }, fp = {
+}, $p = { class: "nx2-row-value nx2-mono" }, em = { class: "nx2-row-hint" }, tm = {
 	key: 2,
 	class: "nx2-empty-line"
-}, pp = { class: "nx2-group" }, mp = { class: "nx2-group-head" }, hp = ["aria-expanded"], gp = {
+}, nm = { class: "nx2-group" }, rm = { class: "nx2-group-head" }, im = ["aria-expanded"], am = {
 	key: 0,
 	class: "nx2-rows"
-}, _p = ["onUpdate:modelValue"], vp = ["onClick"], yp = { class: "nx2-actions" }, bp = ["disabled"], xp = ["disabled"], Sp = {
+}, om = ["onUpdate:modelValue"], sm = ["onClick"], cm = { class: "nx2-actions" }, lm = ["disabled"], um = ["disabled"], dm = {
 	key: 1,
 	class: "nx2-note"
-}, Cp = {
+}, fm = {
 	__name: "NetworkSettings",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ I(!1), r = /* @__PURE__ */ I(""), i = /* @__PURE__ */ I("1.1.1.1,8.8.8.8"), a = /* @__PURE__ */ I("github.com"), o = /* @__PURE__ */ I("system"), s = /* @__PURE__ */ I(null), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ I(null), u = /* @__PURE__ */ I(""), d = /* @__PURE__ */ I(null), f = X(() => t.session.interfaces.map((e) => ({
+		let t = e, n = /* @__PURE__ */ F(!1), r = /* @__PURE__ */ F(""), i = /* @__PURE__ */ F("1.1.1.1,8.8.8.8"), a = /* @__PURE__ */ F("github.com"), o = /* @__PURE__ */ F("system"), s = /* @__PURE__ */ F(null), c = /* @__PURE__ */ F(!1), l = /* @__PURE__ */ F(null), u = /* @__PURE__ */ F(""), d = /* @__PURE__ */ F(null), f = J(() => t.session.interfaces.map((e) => ({
 			value: String(e.index),
 			label: e.name
 		}))), p = [
@@ -16996,27 +19965,27 @@ var Nc = [
 		async function y() {
 			d.value = await t.session.run("rules.test", { domain: u.value });
 		}
-		return (t, b) => (U(), W("div", Uf, [
-			K("section", Wf, [K("header", Gf, [b[7] ||= K("h2", null, "本机网络", -1), K("button", {
-				class: "nx2-btn",
+		return (t, b) => (V(), H("div", Mp, [
+			W("section", Np, [W("header", Pp, [b[7] ||= W("h2", null, "本机网络", -1), W("button", {
+				class: "btn en-action btn--secondary",
 				"data-dns-toggle": "",
 				"aria-expanded": n.value,
 				onClick: b[0] ||= (e) => n.value = !n.value
-			}, [q(L(mc), { size: 14 }), J(A(n.value ? "收起 DNS 修改" : "调整 DNS"), 1)], 8, Kf)]), K("table", qf, [b[8] ||= K("thead", null, [K("tr", null, [
-				K("th", null, "网卡"),
-				K("th", null, "地址"),
-				K("th", null, "网关"),
-				K("th", null, "DNS")
-			])], -1), K("tbody", null, [(U(!0), W(V, null, B(e.session.interfaces, (e) => (U(), W("tr", { key: e.index }, [
-				K("td", null, A(e.name), 1),
-				K("td", Jf, A((e.ipv4 || []).join("、") || "—"), 1),
-				K("td", Yf, A((e.gateway || []).join("、") || "—"), 1),
-				K("td", Xf, A((e.dns || []).join("、") || "—"), 1)
+			}, [G(I(Oc), { size: 14 }), K(M(n.value ? "收起 DNS 修改" : "调整 DNS"), 1)], 8, Fp)]), W("table", Ip, [b[8] ||= W("thead", null, [W("tr", null, [
+				W("th", null, "网卡"),
+				W("th", null, "地址"),
+				W("th", null, "网关"),
+				W("th", null, "DNS")
+			])], -1), W("tbody", null, [(V(!0), H(B, null, z(e.session.interfaces, (e) => (V(), H("tr", { key: e.index }, [
+				W("td", null, M(e.name), 1),
+				W("td", Lp, M((e.ipv4 || []).join("、") || "—"), 1),
+				W("td", Rp, M((e.gateway || []).join("、") || "—"), 1),
+				W("td", zp, M((e.dns || []).join("、") || "—"), 1)
 			]))), 128))])])]),
-			n.value ? (U(), W("section", Zf, [
-				K("div", Qf, [K("span", $f, [q(L(mc), { size: 18 })]), b[9] ||= K("span", { class: "nx2-station-title" }, [J("调整 DNS"), K("small", { class: "nx2-row-hint" }, "修改前会保存原设置，可恢复")], -1)]),
-				K("div", ep, [
-					K("div", null, [b[10] ||= K("span", null, "网络接口", -1), q($, {
+			n.value ? (V(), H("section", Bp, [
+				W("div", Vp, [W("span", Hp, [G(I(Oc), { size: 18 })]), b[9] ||= W("span", { class: "nx2-station-title" }, [K("调整 DNS"), W("small", { class: "nx2-row-hint" }, "修改前会保存原设置，可恢复")], -1)]),
+				W("div", Up, [
+					W("div", null, [b[10] ||= W("span", null, "网络接口", -1), G($, {
 						modelValue: r.value,
 						"onUpdate:modelValue": b[1] ||= (e) => r.value = e,
 						options: f.value,
@@ -17025,33 +19994,33 @@ var Nc = [
 						"data-network-interface": "",
 						"menu-min-width": 180
 					}, null, 8, ["modelValue", "options"])]),
-					K("label", null, [b[11] ||= K("span", null, "DNS 地址（逗号分隔）", -1), z(K("input", {
+					W("label", null, [b[11] ||= W("span", null, "DNS 地址（逗号分隔）", -1), R(W("input", {
 						"onUpdate:modelValue": b[2] ||= (e) => i.value = e,
 						class: "nx2-input",
 						placeholder: "1.1.1.1, 8.8.8.8"
-					}, null, 512), [[Z, i.value]])]),
-					K("div", tp, [K("button", {
-						class: "nx2-btn nx2-btn--primary",
+					}, null, 512), [[Y, i.value]])]),
+					W("div", Wp, [W("button", {
+						class: "btn en-action btn--primary",
 						"data-dns-apply": "",
 						disabled: !!e.session.busy || !r.value,
 						onClick: g
-					}, "应用", 8, np)])
+					}, "应用", 8, Gp)])
 				]),
-				b[12] ||= K("p", { class: "nx2-note" }, "之后可在「防护 → 网络设置记录」里恢复原设置。", -1)
-			])) : Y("", !0),
-			K("section", rp, [
-				b[16] ||= K("header", { class: "nx2-group-head" }, [K("h2", null, "查询网站地址")], -1),
-				K("form", {
+				b[12] ||= W("p", { class: "nx2-note" }, "之后可在「防护 → 网络设置记录」里恢复原设置。", -1)
+			])) : q("", !0),
+			W("section", Kp, [
+				b[16] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "查询网站地址")], -1),
+				W("form", {
 					class: "nx2-composer nx2-composer--inline",
-					onSubmit: Ss(h, ["prevent"])
+					onSubmit: X(h, ["prevent"])
 				}, [
-					z(K("input", {
+					R(W("input", {
 						"onUpdate:modelValue": b[3] ||= (e) => a.value = e,
 						class: "nx2-input",
 						placeholder: "输入域名",
 						"aria-label": "查询域名"
-					}, null, 512), [[Z, a.value]]),
-					q($, {
+					}, null, 512), [[Y, a.value]]),
+					G($, {
 						modelValue: o.value,
 						"onUpdate:modelValue": b[4] ||= (e) => o.value = e,
 						options: p,
@@ -17059,39 +20028,39 @@ var Nc = [
 						"data-network-dns-provider": "",
 						"menu-min-width": 150
 					}, null, 8, ["modelValue"]),
-					K("button", {
-						class: "nx2-btn",
+					W("button", {
+						class: "btn en-action btn--secondary",
 						disabled: !!e.session.busy
-					}, [q(L(pc), { size: 13 }), b[13] ||= J("查询", -1)], 8, ip)
+					}, [G(I(Dc), { size: 13 }), b[13] ||= K("查询", -1)], 8, qp)
 				], 32),
-				s.value ? (U(), W("div", ap, [s.value.addresses?.length ? (U(), W("div", op, [
-					b[14] ||= K("span", { class: "nx2-row-label" }, "地址", -1),
-					K("span", sp, A(s.value.addresses.join("、")), 1),
-					K("span", cp, A(s.value.ms) + " ms", 1)
-				])) : s.value.answers?.length ? (U(), W("div", lp, [
-					b[15] ||= K("span", { class: "nx2-row-label" }, "记录", -1),
-					K("span", up, A(s.value.answers.slice(0, 4).map((e) => e.data || e.IPAddress || "").join("、")), 1),
-					K("span", dp, A(s.value.ms) + " ms", 1)
-				])) : (U(), W("p", fp, "没有取到解析结果。"))])) : Y("", !0)
+				s.value ? (V(), H("div", Jp, [s.value.addresses?.length ? (V(), H("div", Yp, [
+					b[14] ||= W("span", { class: "nx2-row-label" }, "地址", -1),
+					W("span", Xp, M(s.value.addresses.join("、")), 1),
+					W("span", Zp, M(s.value.ms) + " ms", 1)
+				])) : s.value.answers?.length ? (V(), H("div", Qp, [
+					b[15] ||= W("span", { class: "nx2-row-label" }, "记录", -1),
+					W("span", $p, M(s.value.answers.slice(0, 4).map((e) => e.data || e.IPAddress || "").join("、")), 1),
+					W("span", em, M(s.value.ms) + " ms", 1)
+				])) : (V(), H("p", tm, "没有取到解析结果。"))])) : q("", !0)
 			]),
-			K("section", pp, [
-				K("header", mp, [b[17] ||= K("h2", null, "域名规则", -1), K("button", {
-					class: "nx2-btn nx2-btn--ghost",
+			W("section", nm, [
+				W("header", rm, [b[17] ||= W("h2", null, "域名规则", -1), W("button", {
+					class: "btn en-action btn--ghost",
 					"data-rules-edit": "",
 					"aria-expanded": c.value,
 					onClick: _
-				}, A(c.value ? "收起" : "编辑规则"), 9, hp)]),
-				c.value ? (U(), W("div", gp, [(U(!0), W(V, null, B(l.value, (e, t) => (U(), W("div", {
+				}, M(c.value ? "收起" : "编辑规则"), 9, im)]),
+				c.value ? (V(), H("div", am, [(V(!0), H(B, null, z(l.value, (e, t) => (V(), H("div", {
 					key: t,
 					class: "nx2-row nx2-row--cols"
 				}, [
-					z(K("input", {
+					R(W("input", {
 						"onUpdate:modelValue": (t) => e.domain = t,
 						class: "nx2-input",
 						placeholder: "例如 github.com",
 						"aria-label": "规则域名"
-					}, null, 8, _p), [[Z, e.domain]]),
-					q($, {
+					}, null, 8, om), [[Y, e.domain]]),
+					G($, {
 						modelValue: e.outbound,
 						"onUpdate:modelValue": (t) => e.outbound = t,
 						options: m,
@@ -17099,56 +20068,56 @@ var Nc = [
 						"data-network-rule-outbound": "",
 						"menu-min-width": 140
 					}, null, 8, ["modelValue", "onUpdate:modelValue"]),
-					K("button", {
+					W("button", {
 						class: "nx2-icon",
 						"aria-label": "删除规则",
 						onClick: (e) => l.value.splice(t, 1)
-					}, [q(L(yc), { size: 14 })], 8, vp)
-				]))), 128)), K("div", yp, [K("button", {
-					class: "nx2-btn nx2-btn--ghost",
+					}, [G(I(Nc), { size: 14 })], 8, sm)
+				]))), 128)), W("div", cm, [W("button", {
+					class: "btn en-action btn--ghost",
 					onClick: b[5] ||= (e) => l.value.push({
 						domain: "",
 						outbound: "DIRECT"
 					})
-				}, [q(L(lc), { size: 13 }), b[18] ||= J("添加规则", -1)]), K("button", {
-					class: "nx2-btn",
+				}, [G(I(Cc), { size: 13 }), b[18] ||= K("添加规则", -1)]), W("button", {
+					class: "btn en-action btn--secondary",
 					disabled: !!e.session.busy,
 					onClick: v
-				}, "保存规则", 8, bp)])])) : Y("", !0),
-				K("form", {
+				}, "保存规则", 8, lm)])])) : q("", !0),
+				W("form", {
 					class: "nx2-composer nx2-composer--inline",
-					onSubmit: Ss(y, ["prevent"])
-				}, [z(K("input", {
+					onSubmit: X(y, ["prevent"])
+				}, [R(W("input", {
 					"onUpdate:modelValue": b[6] ||= (e) => u.value = e,
 					class: "nx2-input",
 					placeholder: "输入域名，看看会匹配到哪里",
 					"aria-label": "测试规则域名"
-				}, null, 512), [[Z, u.value]]), K("button", {
-					class: "nx2-btn",
+				}, null, 512), [[Y, u.value]]), W("button", {
+					class: "btn en-action btn--secondary",
 					disabled: !!e.session.busy
-				}, "测试匹配", 8, xp)], 32),
-				d.value ? (U(), W("p", Sp, "匹配结果：" + A(d.value.outbound) + "（未应用到系统代理）。", 1)) : Y("", !0)
+				}, "测试匹配", 8, um)], 32),
+				d.value ? (V(), H("p", dm, "匹配结果：" + M(d.value.outbound) + "（未应用到系统代理）。", 1)) : q("", !0)
 			])
 		]));
 	}
-}, wp = { class: "nx2-page" }, Tp = ["disabled"], Ep = { class: "nx2-row-hint" }, Dp = { class: "nx2-group" }, Op = {
+}, pm = { class: "nx2-page" }, mm = ["disabled"], hm = { class: "nx2-row-hint" }, gm = { class: "nx2-group" }, _m = {
 	key: 0,
 	class: "nx2-table"
-}, kp = ["title"], Ap = {
+}, vm = ["title"], ym = {
 	key: 0,
 	class: "nx2-row-hint"
-}, jp = { class: "nx2-mono" }, Mp = { class: "nx2-mono nx2-dim" }, Np = { class: "nx2-tag" }, Pp = {
+}, bm = { class: "nx2-mono" }, xm = { class: "nx2-mono nx2-dim" }, Sm = { class: "nx2-tag" }, Cm = {
 	key: 1,
 	class: "nx2-rows",
 	"data-connections-loading": ""
-}, Fp = {
+}, wm = {
 	key: 2,
 	class: "nx2-empty-line"
-}, Ip = {
+}, Tm = {
 	__name: "ConnectionsView",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ I(""), r = /* @__PURE__ */ I([]), i = /* @__PURE__ */ I(0), a = /* @__PURE__ */ I(150), o = /* @__PURE__ */ I(!0), s = 0;
+		let t = e, n = /* @__PURE__ */ F(""), r = /* @__PURE__ */ F([]), i = /* @__PURE__ */ F(0), a = /* @__PURE__ */ F(150), o = /* @__PURE__ */ F(!0), s = 0;
 		async function c() {
 			let e = ++s;
 			o.value = !0;
@@ -17160,7 +20129,7 @@ var Nc = [
 				e === s && (o.value = !1);
 			}
 		}
-		let l = X(() => r.value.slice(0, a.value));
+		let l = J(() => r.value.slice(0, a.value));
 		function u(e) {
 			return {
 				Established: "已连接",
@@ -17171,65 +20140,65 @@ var Nc = [
 				SynSent: "正在连接"
 			}[e] || e;
 		}
-		return Nr(c), Ir(() => {
+		return Pr(c), Lr(() => {
 			s += 1;
-		}), (e, t) => (U(), W("div", wp, [K("form", {
+		}), (e, t) => (V(), H("div", pm, [W("form", {
 			class: "nx2-composer nx2-composer--inline",
 			"data-connections-searchbar": "",
-			onSubmit: Ss(c, ["prevent"])
+			onSubmit: X(c, ["prevent"])
 		}, [
-			z(K("input", {
+			R(W("input", {
 				"onUpdate:modelValue": t[0] ||= (e) => n.value = e,
 				class: "nx2-input",
 				placeholder: "搜索应用、IP 或端口",
 				"aria-label": "搜索连接"
-			}, null, 512), [[Z, n.value]]),
-			K("button", {
-				class: "nx2-btn",
+			}, null, 512), [[Y, n.value]]),
+			W("button", {
+				class: "btn en-action btn--secondary",
 				disabled: o.value
-			}, [q(L(dc), { size: 13 }), t[2] ||= J("刷新", -1)], 8, Tp),
-			K("span", Ep, A(i.value) + " 个连接", 1)
-		], 32), K("section", Dp, [l.value.length ? (U(), W("table", Op, [t[3] ||= K("thead", null, [K("tr", null, [
-			K("th", null, "应用"),
-			K("th", null, "本地端口"),
-			K("th", null, "远端"),
-			K("th", null, "协议"),
-			K("th", null, "状态")
-		])], -1), K("tbody", null, [(U(!0), W(V, null, B(l.value, (e, t) => (U(), W("tr", { key: t }, [
-			K("td", { title: e.path || "" }, [K("strong", null, A(e.process || "未知应用"), 1), e.pid ? (U(), W("small", Ap, " PID " + A(e.pid), 1)) : Y("", !0)], 8, kp),
-			K("td", jp, A(e.local_port), 1),
-			K("td", Mp, A(e.remote_address ? `${e.remote_address}:${e.remote_port}` : "—"), 1),
-			K("td", null, [K("span", Np, A(e.protocol), 1)]),
-			K("td", null, [K("span", { class: O(["nx2-tag", { "is-ok": e.state === "Established" }]) }, A(u(e.state)), 3)])
-		]))), 128))])])) : o.value ? (U(), W("div", Pp, [(U(), W(V, null, B(5, (e) => K("div", {
+			}, [G(I(Tc), { size: 13 }), t[2] ||= K("刷新", -1)], 8, mm),
+			W("span", hm, M(i.value) + " 个连接", 1)
+		], 32), W("section", gm, [l.value.length ? (V(), H("table", _m, [t[3] ||= W("thead", null, [W("tr", null, [
+			W("th", null, "应用"),
+			W("th", null, "本地端口"),
+			W("th", null, "远端"),
+			W("th", null, "协议"),
+			W("th", null, "状态")
+		])], -1), W("tbody", null, [(V(!0), H(B, null, z(l.value, (e, t) => (V(), H("tr", { key: t }, [
+			W("td", { title: e.path || "" }, [W("strong", null, M(e.process || "未知应用"), 1), e.pid ? (V(), H("small", ym, " PID " + M(e.pid), 1)) : q("", !0)], 8, vm),
+			W("td", bm, M(e.local_port), 1),
+			W("td", xm, M(e.remote_address ? `${e.remote_address}:${e.remote_port}` : "—"), 1),
+			W("td", null, [W("span", Sm, M(e.protocol), 1)]),
+			W("td", null, [W("span", { class: j(["nx2-tag", { "is-ok": e.state === "Established" }]) }, M(u(e.state)), 3)])
+		]))), 128))])])) : o.value ? (V(), H("div", Cm, [(V(), H(B, null, z(5, (e) => W("div", {
 			key: e,
 			class: "nx2-row"
-		}, [...t[4] ||= [K("span", { class: "nx2-skeleton-line" }, null, -1)]])), 64))])) : (U(), W("p", Fp, "没有匹配的连接。换个应用名、地址或端口试试。")), r.value.length > a.value ? (U(), W("button", {
+		}, [...t[4] ||= [W("span", { class: "nx2-skeleton-line" }, null, -1)]])), 64))])) : (V(), H("p", wm, "没有匹配的连接。换个应用名、地址或端口试试。")), r.value.length > a.value ? (V(), H("button", {
 			key: 3,
-			class: "nx2-btn nx2-btn--ghost nx2-wide",
+			class: "btn en-action btn--ghost nx2-wide",
 			onClick: t[1] ||= (e) => a.value += 150
-		}, "再多显示 150 条")) : Y("", !0)])]));
+		}, "再多显示 150 条")) : q("", !0)])]));
 	}
-}, Lp = { class: "nx2-page" }, Rp = { class: "nx2-group" }, zp = { class: "nx2-group-head" }, Bp = {
+}, Em = { class: "nx2-page" }, Dm = { class: "nx2-group" }, Om = { class: "nx2-group-head" }, km = {
 	key: 0,
 	class: "nx2-station"
-}, Vp = { class: "nx2-composer nx2-composer--inline" }, Hp = { class: "nx2-rows" }, Up = { class: "nx2-row nx2-row--cols" }, Wp = ["disabled"], Gp = { class: "nx2-row nx2-row--cols" }, Kp = ["disabled"], qp = {
+}, Am = { class: "nx2-composer nx2-composer--inline" }, jm = { class: "nx2-rows" }, Mm = { class: "nx2-row nx2-row--cols" }, Nm = ["disabled"], Pm = { class: "nx2-row nx2-row--cols" }, Fm = ["disabled"], Im = {
 	key: 1,
 	class: "nx2-empty-line"
-}, Jp = { class: "nx2-group" }, Yp = { class: "nx2-group-head" }, Xp = { class: "nx2-row-hint" }, Zp = {
+}, Lm = { class: "nx2-group" }, Rm = { class: "nx2-group-head" }, zm = { class: "nx2-row-hint" }, Bm = {
 	key: 0,
 	class: "nx2-rows"
-}, Qp = { class: "nx2-row-value" }, $p = {
+}, Vm = { class: "nx2-row-value" }, Hm = {
 	key: 0,
 	class: "nx2-row-hint"
-}, em = { class: "nx2-row-hint" }, tm = ["disabled", "onClick"], nm = {
+}, Um = { class: "nx2-row-hint" }, Wm = ["disabled", "onClick"], Gm = {
 	key: 1,
 	class: "nx2-empty-line"
-}, rm = {
+}, Km = {
 	__name: "SecurityView",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ I(!1), r = /* @__PURE__ */ I([]), i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I(!1), o = /* @__PURE__ */ I("8000000"), s = X(() => r.value.map((e) => ({
+		let t = e, n = /* @__PURE__ */ F(!1), r = /* @__PURE__ */ F([]), i = /* @__PURE__ */ F(""), a = /* @__PURE__ */ F(!1), o = /* @__PURE__ */ F("8000000"), s = J(() => r.value.map((e) => ({
 			value: e.path,
 			label: `${e.process} · ${e.path.split("\\").at(-1)}`
 		}))), c = [
@@ -17245,7 +20214,7 @@ var Nc = [
 				value: "80000000",
 				label: "10 MB/s"
 			}
-		], l = X(() => [...t.session.state?.transactions || []].reverse());
+		], l = J(() => [...t.session.state?.transactions || []].reverse());
 		async function u() {
 			n.value = !0;
 			let e = await t.session.read("connections", {}), i = /* @__PURE__ */ new Set();
@@ -17282,17 +20251,17 @@ var Nc = [
 				rolled_back: "已撤回"
 			}[e] || e;
 		}
-		return (t, r) => (U(), W("div", Lp, [K("section", Rp, [K("header", zp, [r[7] ||= K("h2", null, "应用联网", -1), K("button", {
-			class: "nx2-btn",
+		return (t, r) => (V(), H("div", Em, [W("section", Dm, [W("header", Om, [r[7] ||= W("h2", null, "应用联网", -1), W("button", {
+			class: "btn en-action btn--secondary",
 			onClick: u
-		}, [q(L(ac), { size: 14 }), r[6] ||= J("选择应用", -1)])]), n.value ? (U(), W("div", Bp, [
-			K("div", Vp, [a.value ? z((U(), W("input", {
+		}, [G(I(yc), { size: 14 }), r[6] ||= K("选择应用", -1)])]), n.value ? (V(), H("div", km, [
+			W("div", Am, [a.value ? R((V(), H("input", {
 				key: 0,
 				"onUpdate:modelValue": r[0] ||= (e) => i.value = e,
 				class: "nx2-input",
 				placeholder: "应用 .exe 的完整路径",
 				"aria-label": "应用路径"
-			}, null, 512)), [[Z, i.value]]) : (U(), G($, {
+			}, null, 512)), [[Y, i.value]]) : (V(), U($, {
 				key: 1,
 				modelValue: i.value,
 				"onUpdate:modelValue": r[1] ||= (e) => i.value = e,
@@ -17301,23 +20270,23 @@ var Nc = [
 				"aria-label": "选择应用",
 				"data-network-application": "",
 				"menu-min-width": 220
-			}, null, 8, ["modelValue", "options"])), K("button", {
-				class: "nx2-btn nx2-btn--ghost",
+			}, null, 8, ["modelValue", "options"])), W("button", {
+				class: "btn en-action btn--ghost",
 				onClick: r[2] ||= (e) => {
 					a.value = !a.value, i.value = "";
 				}
-			}, A(a.value ? "从列表选择" : "手动输入路径"), 1)]),
-			K("div", Hp, [K("div", Up, [
-				r[9] ||= K("span", { class: "nx2-row-label" }, "阻止联网", -1),
-				r[10] ||= K("span", { class: "nx2-row-hint" }, "只对这个应用创建出站防火墙规则", -1),
-				K("button", {
-					class: "nx2-btn",
+			}, M(a.value ? "从列表选择" : "手动输入路径"), 1)]),
+			W("div", jm, [W("div", Mm, [
+				r[9] ||= W("span", { class: "nx2-row-label" }, "阻止联网", -1),
+				r[10] ||= W("span", { class: "nx2-row-hint" }, "只对这个应用创建出站防火墙规则", -1),
+				W("button", {
+					class: "btn en-action btn--secondary",
 					disabled: !i.value || !!e.session.busy,
 					onClick: r[3] ||= (e) => d("firewall")
-				}, [q(L(gc), { size: 13 }), r[8] ||= J("申请阻止", -1)], 8, Wp)
-			]), K("div", Gp, [
-				r[11] ||= K("span", { class: "nx2-row-label" }, "上传限速", -1),
-				q($, {
+				}, [G(I(Ac), { size: 13 }), r[8] ||= K("申请阻止", -1)], 8, Nm)
+			]), W("div", Pm, [
+				r[11] ||= W("span", { class: "nx2-row-label" }, "上传限速", -1),
+				G($, {
 					modelValue: o.value,
 					"onUpdate:modelValue": r[4] ||= (e) => o.value = e,
 					options: c,
@@ -17325,56 +20294,56 @@ var Nc = [
 					"data-network-upload-limit": "",
 					"menu-min-width": 140
 				}, null, 8, ["modelValue"]),
-				K("button", {
-					class: "nx2-btn",
+				W("button", {
+					class: "btn en-action btn--secondary",
 					disabled: !i.value || !!e.session.busy,
 					onClick: r[5] ||= (e) => d("qos")
-				}, "申请限速", 8, Kp)
+				}, "申请限速", 8, Fm)
 			])]),
-			r[12] ||= K("p", { class: "nx2-note" }, "这两项可能需要管理员权限，执行前会显示影响范围。", -1)
-		])) : (U(), W("p", qp, "选择一个应用后，可以只对它阻止联网或限制上传。"))]), K("section", Jp, [K("header", Yp, [r[13] ||= K("h2", null, "网络设置记录", -1), K("span", Xp, A(l.value.length) + " 条", 1)]), l.value.length ? (U(), W("div", Zp, [(U(!0), W(V, null, B(l.value, (t) => (U(), W("div", {
+			r[12] ||= W("p", { class: "nx2-note" }, "这两项可能需要管理员权限，执行前会显示影响范围。", -1)
+		])) : (V(), H("p", Im, "选择一个应用后，可以只对它阻止联网或限制上传。"))]), W("section", Lm, [W("header", Rm, [r[13] ||= W("h2", null, "网络设置记录", -1), W("span", zm, M(l.value.length) + " 条", 1)]), l.value.length ? (V(), H("div", Bm, [(V(!0), H(B, null, z(l.value, (t) => (V(), H("div", {
 			key: t.id,
 			class: "nx2-row nx2-row--cols",
 			"data-transaction": ""
 		}, [
-			K("span", Qp, [J(A(f(t)), 1), t.request?.program ? (U(), W("small", $p, " · " + A(t.request.program.split("\\").at(-1)), 1)) : Y("", !0)]),
-			K("span", { class: O(["nx2-tag", {
+			W("span", Vm, [K(M(f(t)), 1), t.request?.program ? (V(), H("small", Hm, " · " + M(t.request.program.split("\\").at(-1)), 1)) : q("", !0)]),
+			W("span", { class: j(["nx2-tag", {
 				"is-warn": ["external_change", "recovery_required"].includes(t.status),
 				"is-ok": t.status === "applied"
-			}]) }, A(p(t.status)), 3),
-			K("span", em, A(L(Cc)(t.time)), 1),
-			t.status === "applied" ? (U(), W("button", {
+			}]) }, M(p(t.status)), 3),
+			W("span", Um, M(I(Lc)(t.time)), 1),
+			t.status === "applied" ? (V(), H("button", {
 				key: 0,
 				class: "nx2-link",
 				disabled: !!e.session.busy,
 				onClick: (n) => e.session.run("system.restore", { id: t.id }, "已检查并恢复原设置")
-			}, "恢复", 8, tm)) : Y("", !0)
-		]))), 128))])) : (U(), W("p", nm, "还没有修改过系统网络设置。"))])]));
+			}, "恢复", 8, Wm)) : q("", !0)
+		]))), 128))])) : (V(), H("p", Gm, "还没有修改过系统网络设置。"))])]));
 	}
-}, im = { class: "nx2-page" }, am = { class: "nx2-group" }, om = { class: "nx2-group-head" }, sm = ["disabled"], cm = {
+}, qm = { class: "nx2-page" }, Jm = { class: "nx2-group" }, Ym = { class: "nx2-group-head" }, Xm = ["disabled"], Zm = {
 	key: 1,
 	class: "nx2-rows"
-}, lm = { class: "nx2-row-value" }, um = { class: "nx2-row-hint" }, dm = { class: "nx2-actions" }, fm = ["disabled", "onClick"], pm = ["disabled", "onClick"], mm = {
+}, Qm = { class: "nx2-row-value" }, $m = { class: "nx2-row-hint" }, eh = { class: "nx2-actions" }, th = ["disabled", "onClick"], nh = ["disabled", "onClick"], rh = {
 	key: 2,
 	class: "nx2-empty-line"
-}, hm = { class: "nx2-group" }, gm = { class: "nx2-group-head" }, _m = {
+}, ih = { class: "nx2-group" }, ah = { class: "nx2-group-head" }, oh = {
 	key: 0,
 	class: "nx2-table",
 	"data-device-table": ""
-}, vm = { class: "nx2-mono" }, ym = { class: "nx2-mono nx2-dim" }, bm = {
+}, sh = { class: "nx2-mono" }, ch = { class: "nx2-mono nx2-dim" }, lh = {
 	key: 1,
 	class: "nx2-empty-line"
-}, xm = { class: "nx2-group" }, Sm = { class: "nx2-row nx2-row--cols" }, Cm = { class: "nx2-group" }, wm = { class: "nx2-group-head" }, Tm = {
+}, uh = { class: "nx2-group" }, dh = { class: "nx2-row nx2-row--cols" }, fh = { class: "nx2-group" }, ph = { class: "nx2-group-head" }, mh = {
 	key: 0,
 	class: "nx2-rows"
-}, Em = { class: "nx2-row-value" }, Dm = { class: "nx2-row-hint" }, Om = {
+}, hh = { class: "nx2-row-value" }, gh = { class: "nx2-row-hint" }, _h = {
 	key: 1,
 	class: "nx2-empty-line"
-}, km = {
+}, vh = {
 	__name: "AdvancedView",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ I(!1), r = /* @__PURE__ */ I("github.com"), i = /* @__PURE__ */ I("30"), a = /* @__PURE__ */ I(null), o = /* @__PURE__ */ I(String(t.session.state?.settings?.sample_seconds || 5)), s = /* @__PURE__ */ I(!1), c = [
+		let t = e, n = /* @__PURE__ */ F(!1), r = /* @__PURE__ */ F("github.com"), i = /* @__PURE__ */ F("30"), a = /* @__PURE__ */ F(null), o = /* @__PURE__ */ F(String(t.session.state?.settings?.sample_seconds || 5)), s = /* @__PURE__ */ F(!1), c = [
 			{
 				value: "15",
 				label: "每 15 分钟"
@@ -17461,25 +20430,25 @@ var Nc = [
 		async function _() {
 			a.value = await t.session.read("lan");
 		}
-		return (t, d) => (U(), W("div", im, [
-			K("section", am, [
-				K("header", om, [d[3] ||= K("h2", null, "定时检查", -1), K("button", {
-					class: "nx2-btn nx2-btn--ghost",
+		return (t, d) => (V(), H("div", qm, [
+			W("section", Jm, [
+				W("header", Ym, [d[3] ||= W("h2", null, "定时检查", -1), W("button", {
+					class: "btn en-action btn--ghost",
 					"data-add-schedule": "",
 					onClick: d[0] ||= (e) => n.value = !n.value
-				}, A(n.value ? "收起" : "新增计划"), 1)]),
-				n.value ? (U(), W("form", {
+				}, M(n.value ? "收起" : "新增计划"), 1)]),
+				n.value ? (V(), H("form", {
 					key: 0,
 					class: "nx2-composer nx2-composer--inline",
-					onSubmit: Ss(f, ["prevent"])
+					onSubmit: X(f, ["prevent"])
 				}, [
-					z(K("input", {
+					R(W("input", {
 						"onUpdate:modelValue": d[1] ||= (e) => r.value = e,
 						class: "nx2-input",
 						placeholder: "检查哪个网站",
 						"aria-label": "定时检查的网站"
-					}, null, 512), [[Z, r.value]]),
-					q($, {
+					}, null, 512), [[Y, r.value]]),
+					G($, {
 						modelValue: i.value,
 						"onUpdate:modelValue": d[2] ||= (e) => i.value = e,
 						options: c,
@@ -17487,17 +20456,17 @@ var Nc = [
 						"data-network-interval": "",
 						"menu-min-width": 140
 					}, null, 8, ["modelValue"]),
-					K("button", {
-						class: "nx2-btn nx2-btn--primary",
+					W("button", {
+						class: "btn en-action btn--primary",
 						disabled: !!e.session.busy
-					}, "添加计划", 8, sm)
-				], 32)) : Y("", !0),
-				e.session.state?.automations?.length ? (U(), W("div", cm, [(U(!0), W(V, null, B(e.session.state.automations, (t, n) => (U(), W("div", {
+					}, "添加计划", 8, Xm)
+				], 32)) : q("", !0),
+				e.session.state?.automations?.length ? (V(), H("div", Zm, [(V(!0), H(B, null, z(e.session.state.automations, (t, n) => (V(), H("div", {
 					key: n,
 					class: "nx2-row nx2-row--cols",
 					"data-schedule-row": ""
 				}, [
-					q(Wc, {
+					G(_l, {
 						size: "sm",
 						label: `${t.target} 定时检查`,
 						"model-value": t.enabled,
@@ -17509,41 +20478,41 @@ var Nc = [
 						"disabled",
 						"onUpdate:modelValue"
 					]),
-					K("span", lm, A(t.target), 1),
-					K("span", um, "每 " + A(t.interval_minutes) + " 分钟", 1),
-					K("span", dm, [K("button", {
+					W("span", Qm, M(t.target), 1),
+					W("span", $m, "每 " + M(t.interval_minutes) + " 分钟", 1),
+					W("span", eh, [W("button", {
 						class: "nx2-link",
 						disabled: !!e.session.busy,
 						onClick: (e) => h(n)
-					}, [q(L(cc), { size: 12 }), d[4] ||= J("试运行", -1)], 8, fm), K("button", {
+					}, [G(I(Sc), { size: 12 }), d[4] ||= K("试运行", -1)], 8, th), W("button", {
 						class: "nx2-link nx2-bad",
 						disabled: !!e.session.busy,
 						"aria-label": "删除定时检查",
 						onClick: (e) => m(n)
-					}, [q(L(yc), { size: 12 })], 8, pm)])
-				]))), 128))])) : (U(), W("p", mm, "还没有定时检查。它只做只读诊断，不会改网络设置。"))
+					}, [G(I(Nc), { size: 12 })], 8, nh)])
+				]))), 128))])) : (V(), H("p", rh, "还没有定时检查。它只做只读诊断，不会改网络设置。"))
 			]),
-			K("section", hm, [K("header", gm, [
-				d[6] ||= K("h2", null, "局域网设备", -1),
-				d[7] ||= K("span", { class: "nx2-row-hint" }, "系统邻居缓存，只读", -1),
-				K("button", {
-					class: "nx2-btn nx2-btn--ghost",
+			W("section", ih, [W("header", ah, [
+				d[6] ||= W("h2", null, "局域网设备", -1),
+				d[7] ||= W("span", { class: "nx2-row-hint" }, "系统邻居缓存，只读", -1),
+				W("button", {
+					class: "btn en-action btn--ghost",
 					onClick: _
-				}, [q(L(ac), { size: 13 }), d[5] ||= J("查看设备", -1)])
-			]), a.value?.devices?.length ? (U(), W("table", _m, [d[8] ||= K("thead", null, [K("tr", null, [
-				K("th", null, "地址"),
-				K("th", null, "物理地址"),
-				K("th", null, "状态")
-			])], -1), K("tbody", null, [(U(!0), W(V, null, B(a.value.devices, (e) => (U(), W("tr", { key: e.IPAddress }, [
-				K("td", vm, A(e.IPAddress), 1),
-				K("td", ym, A(e.LinkLayerAddress || "—"), 1),
-				K("td", null, A(e.state || "未知"), 1)
-			]))), 128))])])) : (U(), W("p", bm, "点「查看设备」读取系统邻居缓存（不代表都在线）。"))]),
-			K("section", xm, [d[11] ||= K("header", { class: "nx2-group-head" }, [K("h2", null, "更新频率")], -1), K("div", Sm, [
-				d[9] ||= K("span", { class: "nx2-row-label" }, "网速采样", -1),
-				q($, {
+				}, [G(I(yc), { size: 13 }), d[5] ||= K("查看设备", -1)])
+			]), a.value?.devices?.length ? (V(), H("table", oh, [d[8] ||= W("thead", null, [W("tr", null, [
+				W("th", null, "地址"),
+				W("th", null, "物理地址"),
+				W("th", null, "状态")
+			])], -1), W("tbody", null, [(V(!0), H(B, null, z(a.value.devices, (e) => (V(), H("tr", { key: e.IPAddress }, [
+				W("td", sh, M(e.IPAddress), 1),
+				W("td", ch, M(e.LinkLayerAddress || "—"), 1),
+				W("td", null, M(e.state || "未知"), 1)
+			]))), 128))])])) : (V(), H("p", lh, "点「查看设备」读取系统邻居缓存（不代表都在线）。"))]),
+			W("section", uh, [d[11] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "更新频率")], -1), W("div", dh, [
+				d[9] ||= W("span", { class: "nx2-row-label" }, "网速采样", -1),
+				G($, {
 					"model-value": o.value,
-					options: L(l),
+					options: I(l),
 					disabled: !!e.session.busy || s.value,
 					"aria-label": "网速采样间隔",
 					"data-network-sampling": "",
@@ -17554,31 +20523,30 @@ var Nc = [
 					"options",
 					"disabled"
 				]),
-				d[10] ||= K("span", { class: "nx2-row-hint" }, "间隔越短数字越及时，开销也越高。", -1)
+				d[10] ||= W("span", { class: "nx2-row-hint" }, "间隔越短数字越及时，开销也越高。", -1)
 			])]),
-			K("section", Cm, [K("header", wm, [d[13] ||= K("h2", null, "活动记录", -1), K("button", {
-				class: "nx2-btn nx2-btn--ghost",
+			W("section", fh, [W("header", ph, [d[13] ||= W("h2", null, "活动记录", -1), W("button", {
+				class: "btn en-action btn--ghost",
 				onClick: g
-			}, [q(L(Qs), { size: 13 }), d[12] ||= J("导出", -1)])]), e.session.state?.events?.length ? (U(), W("div", Tm, [(U(!0), W(V, null, B([...e.session.state.events].reverse().slice(0, 40), (e, t) => (U(), W("div", {
+			}, [G(I(uc), { size: 13 }), d[12] ||= K("导出", -1)])]), e.session.state?.events?.length ? (V(), H("div", mh, [(V(!0), H(B, null, z([...e.session.state.events].reverse().slice(0, 40), (e, t) => (V(), H("div", {
 				key: t,
 				class: "nx2-row"
-			}, [K("span", Em, A(e.message), 1), K("span", Dm, A(L(Cc)(e.time)), 1)]))), 128))])) : (U(), W("p", Om, "还没有记录。"))])
+			}, [W("span", hh, M(e.message), 1), W("span", gh, M(I(Lc)(e.time)), 1)]))), 128))])) : (V(), H("p", _h, "还没有记录。"))])
 		]));
 	}
-}, Am = {
-	class: "nx2-page nx2-settings",
-	"data-settings-page": ""
-}, jm = {
+}, yh = ["data-easynet-section"], bh = {
+	key: 0,
 	class: "nx2-settings-tabs",
 	"aria-label": "设置分区"
-}, Mm = [
+}, xh = [
 	"data-settings-section",
 	"aria-current",
 	"onClick"
-], Nm = { class: "nx2-settings-body" }, Pm = {
+], Sh = { class: "nx2-settings-body" }, Ch = {
 	__name: "SettingsView",
 	props: {
 		session: Object,
+		standalone: Boolean,
 		section: {
 			type: String,
 			default: "acceleration"
@@ -17595,104 +20563,122 @@ var Nc = [
 	],
 	setup(e, { emit: t }) {
 		let n = e, r = t, i = {
-			acceleration: bc,
-			proxy: nc,
-			network: mc,
-			connections: Hs,
-			security: hc,
-			advanced: _c
+			acceleration: Pc,
+			proxy: hc,
+			network: Oc,
+			connections: ec,
+			security: kc,
+			advanced: jc
 		}, a = {
-			acceleration: Wd,
-			proxy: Hf,
-			network: Cp,
-			connections: Ip,
-			security: rm,
-			advanced: km
-		}, o = X(() => (n.sections || []).map((e) => ({
+			acceleration: Mf,
+			proxy: jp,
+			network: fm,
+			connections: Tm,
+			security: Km,
+			advanced: vh
+		}, o = J(() => (n.sections || []).map((e) => ({
 			...e,
-			icon: i[e.id] || mc
-		}))), s = X(() => a[n.section] ? n.section : "acceleration"), c = X(() => a[s.value]);
-		return (t, n) => (U(), W("div", Am, [K("nav", jm, [(U(!0), W(V, null, B(o.value, (e) => (U(), W("button", {
+			icon: i[e.id] || Oc
+		}))), s = J(() => a[n.section] ? n.section : "acceleration"), c = J(() => a[s.value]);
+		return (t, n) => (V(), H("div", {
+			class: j(["nx2-page", { "nx2-settings": !e.standalone }]),
+			"data-easynet-section": s.value,
+			"data-settings-page": ""
+		}, [e.standalone ? q("", !0) : (V(), H("nav", bh, [(V(!0), H(B, null, z(o.value, (e) => (V(), H("button", {
 			key: e.id,
-			class: O(["nx2-settings-tab", { "is-active": s.value === e.id }]),
+			class: j(["nx2-settings-tab", { "is-active": s.value === e.id }]),
 			"data-settings-section": e.id,
 			"aria-current": s.value === e.id ? "page" : void 0,
 			onClick: (t) => r("section", e.id)
-		}, [(U(), G(Wr(e.icon), {
+		}, [(V(), U(Gr(e.icon), {
 			size: 16,
 			"stroke-width": 1.7
-		})), K("span", null, A(e.title), 1)], 10, Mm))), 128))]), K("section", Nm, [(U(), G(Wr(c.value), {
+		})), W("span", null, M(e.title), 1)], 10, xh))), 128))])), W("section", Sh, [(V(), U(Gr(c.value), {
 			key: s.value,
 			session: e.session,
 			onNavigate: n[0] ||= (e) => r("navigate", e),
 			onDiagnostic: n[1] ||= (e) => r("diagnostic", e)
-		}, null, 40, ["session"]))])]));
+		}, null, 40, ["session"]))])], 10, yh));
 	}
-}, Fm = ["aria-busy"], Im = { class: "nx2-rail" }, Lm = {
+}, wh = ["data-easynet-page", "aria-busy"], Th = {
+	key: 0,
+	class: "nx2-rail"
+}, Eh = {
 	class: "nx2-brand",
 	title: "EasyNet"
-}, Rm = { "aria-label": "网络工具" }, zm = [
+}, Dh = { "aria-label": "网络工具" }, Oh = [
 	"data-page",
 	"aria-current",
+	"aria-label",
 	"title",
 	"onClick"
-], Bm = ["aria-current"], Vm = { class: "nx2-main" }, Hm = { class: "nx2-top" }, Um = {
+], kh = ["aria-current"], Ah = { class: "nx2-main" }, jh = {
+	key: 0,
+	class: "download-sr-only"
+}, Mh = {
+	key: 1,
+	class: "nx2-top"
+}, Nh = { class: "en-heading" }, Ph = { key: 0 }, Fh = {
 	class: "nx2-top-live",
 	"aria-label": "实时网络数据"
-}, Wm = { key: 0 }, Gm = ["disabled"], Km = {
-	key: 0,
+}, Ih = { key: 0 }, Lh = ["disabled"], Rh = {
+	key: 2,
 	class: "nx2-banner nx2-banner--error",
 	role: "alert"
-}, qm = ["role"], Jm = { class: "nx2-body" }, Ym = {
+}, zh = ["role"], Bh = { class: "nx2-body" }, Vh = {
 	key: 1,
 	class: "nx2-loading",
 	"aria-live": "polite"
-}, Xm = "easynet:page", Zm = {
+}, Hh = "easynet:page", Uh = {
 	__name: "NetworkApp",
 	props: { context: {
 		type: Object,
 		required: !0
 	} },
 	setup(t) {
-		let n = Tc(t.context), r = /* @__PURE__ */ I(null), i = [
+		let n = t, r = zc(n.context), i = /* @__PURE__ */ F(null), a = [
 			{
 				id: "overview",
 				title: "概览",
-				icon: rc,
-				component: wl
+				icon: gc,
+				component: Ql
+			},
+			{
+				id: "proxy",
+				title: "代理",
+				icon: hc,
+				component: jp
+			},
+			{
+				id: "acceleration",
+				title: "加速",
+				icon: Pc,
+				component: Mf
 			},
 			{
 				id: "transfer",
 				title: "下载",
-				icon: Ys,
-				component: mu
+				icon: sc,
+				component: ed
 			},
 			{
 				id: "devices",
 				title: "互联",
-				icon: oc,
-				component: Fu
+				icon: bc,
+				component: xd
 			},
 			{
 				id: "diagnose",
 				title: "诊断",
-				icon: zs,
-				component: fd
+				icon: Zs,
+				component: Qd
 			}
-		], a = {
+		], o = {
 			id: "settings",
 			title: "设置",
-			icon: mc,
-			component: Pm
-		}, o = i, s = [
-			{
-				id: "acceleration",
-				title: "加速"
-			},
-			{
-				id: "proxy",
-				title: "代理与线路"
-			},
+			icon: Oc,
+			component: Ch
+		}, s = a, c = [
 			{
 				id: "network",
 				title: "网络与 DNS"
@@ -17709,179 +20695,227 @@ var Nc = [
 				id: "advanced",
 				title: "高级与记录"
 			}
-		], c = /* @__PURE__ */ I("acceleration"), l = {
-			proxy: "proxy",
-			acceleration: "acceleration",
+		], l = n.context.pageId, u = [
+			"transfer",
+			"devices",
+			"diagnose",
+			"acceleration",
+			"proxy",
+			"network-dns",
+			"connections",
+			"security",
+			"advanced"
+		].includes(l) ? l : null, d = /* @__PURE__ */ F("network"), f = {
+			"network-dns": "network",
 			network: "network",
 			connections: "connections",
 			traffic: "connections",
 			security: "security",
 			advanced: "advanced",
-			settings: "acceleration"
+			settings: "network"
 		};
-		function u() {
+		function p() {
 			try {
-				let e = sessionStorage.getItem(Xm);
-				return sessionStorage.removeItem(Xm), !e || e === "home" ? "overview" : l[e] ? (c.value = l[e], "settings") : i.some((t) => t.id === e) ? e : "overview";
+				let e = sessionStorage.getItem(Hh);
+				return sessionStorage.removeItem(Hh), !e || e === "home" ? "overview" : f[e] ? (d.value = f[e], "settings") : a.some((t) => t.id === e) ? e : "overview";
 			} catch {
 				return "overview";
 			}
 		}
-		let d = /* @__PURE__ */ I(u());
-		function f(e) {
-			return i.some((t) => t.id === e) ? { page: e } : e === "home" ? { page: "overview" } : l[e] ? {
+		let m = /* @__PURE__ */ F(u ? "overview" : p());
+		function h(e) {
+			return a.some((t) => t.id === e) ? { page: e } : e === "home" ? { page: "overview" } : f[e] ? {
 				page: "settings",
-				section: l[e]
+				section: f[e]
 			} : { page: "overview" };
 		}
-		function p(e) {
-			let t = f(e);
-			d.value = t.page, t.section && (c.value = t.section), n.notice = "", n.error = "";
+		function g(e) {
+			if (u) {
+				n.context.openPage?.(e === "network" ? "network-dns" : e);
+				return;
+			}
+			let t = h(e);
+			m.value = t.page, t.section && (d.value = t.section), r.notice = "", r.error = "";
 		}
-		function m(e) {
-			d.value = "settings", e && (c.value = l[e] || e);
-		}
-		function h(e) {
-			let t = e.detail?.page;
-			typeof t == "string" && t && p(t);
-		}
-		let g = X(() => d.value === "settings" ? a : i.find((e) => e.id === d.value) || i[0]);
 		function _(e) {
-			r.value = e, d.value = "diagnose";
+			if (e === "proxy" || e === "acceleration") return g(e);
+			m.value = "settings", e && (d.value = f[e] || e);
 		}
-		let v = X(() => Number(n.state?.traffic?.download || 0)), y = X(() => Number(n.state?.traffic?.upload || 0)), b = X(() => {
-			let e = n.proxy?.proxies?.[n.proxy?.proxies?.Auto?.now] || null;
+		function v(e) {
+			if (u) return;
+			let t = e.detail?.page;
+			typeof t == "string" && t && g(t);
+		}
+		let y = u === "network-dns" ? "network" : u, b = J(() => {
+			if (u) {
+				let e = a.find((e) => e.id === u), t = c.find((e) => e.id === y), n = u === "diagnose" ? "网络检查" : u === "proxy" ? "代理" : e?.title || t?.title;
+				return {
+					...e || o,
+					title: Z(n || o.title)
+				};
+			}
+			return m.value === "settings" ? o : a.find((e) => e.id === m.value) || a[0];
+		}), x = {
+			overview: "查看当前线路，管理代理和下载。",
+			proxy: "为使用代理的连接选择订阅和节点。",
+			acceleration: "管理应用内线路和 Windows 代理。",
+			devices: "查看局域网设备和可用服务。",
+			diagnose: "逐步检查域名解析、连接和网站响应。",
+			network: "管理网络、DNS 和分流规则。",
+			connections: "查看应用正在使用的连接。",
+			security: "管理应用的联网权限与限速。",
+			advanced: "管理定时检查，查看操作记录。"
+		}, S = J(() => x[y || (m.value === "settings" ? d.value : m.value)]);
+		function C(e) {
+			if (u) {
+				g("diagnose");
+				return;
+			}
+			i.value = e, m.value = "diagnose";
+		}
+		let w = J(() => Number(r.state?.traffic?.download || 0)), T = J(() => Number(r.state?.traffic?.upload || 0)), E = J(() => {
+			let e = r.proxy?.proxies?.[r.proxy?.proxies?.Auto?.now] || null;
 			return Number(e?.history?.at(-1)?.delay || 0);
 		});
-		return Nr(() => window.addEventListener("sunday:network-plugin-page", h)), Ir(() => window.removeEventListener("sunday:network-plugin-page", h)), (t, i) => (U(), W("div", {
-			class: "nx-app nx2",
-			"aria-busy": !!L(n).busy
-		}, [K("aside", Im, [
-			K("div", Lm, [q(L(tc), {
+		return Pr(() => window.addEventListener("sunday:network-plugin-page", v)), Lr(() => window.removeEventListener("sunday:network-plugin-page", v)), (t, n) => (V(), H("div", {
+			class: j(["nx-app nx2", {
+				"nx2--direct": I(u),
+				"nx2--downloads": I(u) === "transfer"
+			}]),
+			"data-easynet-page": I(u) || "network",
+			"aria-busy": !!I(r).busy
+		}, [I(u) ? q("", !0) : (V(), H("aside", Th, [
+			W("div", Eh, [G(I(mc), {
 				size: 19,
 				"stroke-width": 1.8
-			}), i[6] ||= K("span", null, "EasyNet", -1)]),
-			K("nav", Rm, [(U(!0), W(V, null, B(L(o), (e) => (U(), W("button", {
+			}), n[6] ||= W("span", null, "EasyNet", -1)]),
+			W("nav", Dh, [(V(!0), H(B, null, z(I(s), (e) => (V(), H("button", {
 				key: e.id,
-				class: O(["nx2-rail-item", { "is-active": d.value === e.id }]),
+				class: j(["nx2-rail-item", { "is-active": m.value === e.id }]),
 				"data-page": e.id,
-				"aria-current": d.value === e.id ? "page" : void 0,
+				"aria-current": m.value === e.id ? "page" : void 0,
+				"aria-label": e.title,
 				title: e.title,
-				onClick: (t) => p(e.id)
-			}, [(U(), G(Wr(e.icon), {
+				onClick: (t) => g(e.id)
+			}, [(V(), U(Gr(e.icon), {
 				size: 18,
 				"stroke-width": 1.7
-			})), K("span", null, A(e.title), 1)], 10, zm))), 128))]),
-			K("button", {
-				class: O(["nx2-rail-item nx2-rail-settings", { "is-active": d.value === "settings" }]),
+			})), W("span", null, M(e.title), 1)], 10, Oh))), 128))]),
+			W("button", {
+				class: j(["nx2-rail-item nx2-rail-settings", { "is-active": m.value === "settings" }]),
 				"data-settings": "",
-				"aria-current": d.value === "settings" ? "page" : void 0,
+				"aria-current": m.value === "settings" ? "page" : void 0,
+				"aria-label": "设置",
 				title: "设置",
-				onClick: i[0] ||= (e) => m()
-			}, [q(L(mc), {
+				onClick: n[0] ||= (e) => _()
+			}, [G(I(Oc), {
 				size: 18,
 				"stroke-width": 1.7
-			}), i[7] ||= K("span", null, "设置", -1)], 10, Bm)
-		]), K("div", Vm, [
-			K("header", Hm, [K("h1", null, A(g.value.title), 1), K("div", Um, [
-				K("span", null, [i[8] ||= J("↓ ", -1), K("b", null, A(L(e)(v.value)) + "/s", 1)]),
-				K("span", null, [i[9] ||= J("↑ ", -1), K("b", null, A(L(e)(y.value)) + "/s", 1)]),
-				b.value ? (U(), W("span", Wm, [i[10] ||= J("线路 ", -1), K("b", null, A(b.value) + " ms", 1)])) : Y("", !0),
-				K("button", {
+			}), n[7] ||= W("span", null, "设置", -1)], 10, kh)
+		])), W("div", Ah, [
+			I(u) === "transfer" ? (V(), H("h1", jh, M(b.value.title), 1)) : q("", !0),
+			I(u) === "transfer" ? q("", !0) : (V(), H("header", Mh, [W("div", Nh, [W("h1", null, M(b.value.title), 1), S.value ? (V(), H("p", Ph, M(I(Z)(S.value)), 1)) : q("", !0)]), W("div", Fh, [
+				W("span", null, [n[8] ||= K("↓ ", -1), W("b", null, M(I(e)(w.value)) + "/s", 1)]),
+				W("span", null, [n[9] ||= K("↑ ", -1), W("b", null, M(I(e)(T.value)) + "/s", 1)]),
+				E.value ? (V(), H("span", Ih, [n[10] ||= K("线路 ", -1), W("b", null, M(E.value) + " ms", 1)])) : q("", !0),
+				W("button", {
 					class: "nx2-icon",
-					disabled: !!L(n).busy,
+					disabled: !!I(r).busy,
 					"aria-label": "刷新网络状态",
 					title: "刷新",
-					onClick: i[1] ||= (e) => L(n).refresh()
-				}, [q(L(dc), { size: 14 })], 8, Gm)
-			])]),
-			L(n).connectionError ? (U(), W("p", Km, [i[11] ||= J(" 与服务断开，正在重试。", -1), K("button", {
+					onClick: n[1] ||= (e) => I(r).refresh()
+				}, [G(I(Tc), { size: 14 })], 8, Lh)
+			])])),
+			I(r).connectionError ? (V(), H("p", Rh, [n[11] ||= K(" 与服务断开，正在重试。", -1), W("button", {
 				class: "nx2-link",
-				onClick: i[2] ||= (e) => L(n).refresh()
-			}, "立即重试")])) : L(n).error || L(n).notice ? (U(), W("p", {
-				key: 1,
-				class: O(["nx2-banner", { "nx2-banner--error": L(n).error }]),
-				role: L(n).error ? "alert" : "status"
-			}, [J(A(L(n).error || L(n).notice) + " ", 1), K("button", {
+				onClick: n[2] ||= (e) => I(r).refresh()
+			}, "立即重试")])) : I(r).error || I(r).notice ? (V(), H("p", {
+				key: 3,
+				class: j(["nx2-banner", { "nx2-banner--error": I(r).error }]),
+				role: I(r).error ? "alert" : "status"
+			}, [K(M(I(r).error || I(r).notice) + " ", 1), W("button", {
 				class: "nx2-icon",
 				"aria-label": "关闭提示",
-				onClick: i[3] ||= (e) => (L(n).error = "", L(n).notice = "")
-			}, [q(L(yc), { size: 13 })])], 10, qm)) : Y("", !0),
-			K("main", Jm, [q(ho, { name: "nx-page" }, {
-				default: jn(() => [L(n).state ? (U(), G(Wr(g.value.component), {
-					key: d.value,
-					session: L(n),
-					report: r.value,
-					section: c.value,
-					sections: s,
-					onNavigate: p,
-					onDiagnostic: _,
-					onSettings: m,
-					onSection: i[4] ||= (e) => c.value = e
+				onClick: n[3] ||= (e) => (I(r).error = "", I(r).notice = "")
+			}, [G(I(Nc), { size: 13 })])], 10, zh)) : q("", !0),
+			W("main", Bh, [I(r).state ? (V(), U(go, {
+				key: 0,
+				name: "nx-page",
+				mode: "out-in"
+			}, {
+				default: Mn(() => [(V(), U(Gr(b.value.component), {
+					key: m.value,
+					session: I(r),
+					report: i.value,
+					section: I(y) || d.value,
+					sections: c,
+					standalone: !!I(u),
+					onNavigate: g,
+					onDiagnostic: C,
+					onSettings: _,
+					onSection: n[4] ||= (e) => d.value = e
 				}, null, 40, [
 					"session",
 					"report",
-					"section"
-				])) : (U(), W("div", Ym, [i[12] ||= K("p", null, "正在读取网络状态…", -1), L(n).connectionError ? (U(), W("button", {
-					key: 0,
-					class: "nx2-link",
-					onClick: i[5] ||= (e) => L(n).refresh()
-				}, "重新连接")) : Y("", !0)]))]),
+					"section",
+					"standalone"
+				]))]),
 				_: 1
-			})])
-		])], 8, Fm));
+			})) : (V(), H("div", Vh, [n[12] ||= W("p", null, "正在读取网络状态…", -1), I(r).connectionError ? (V(), H("button", {
+				key: 0,
+				class: "nx2-link",
+				onClick: n[5] ||= (e) => I(r).refresh()
+			}, "重新连接")) : q("", !0)]))])
+		])], 10, wh));
 	}
-}, Qm = {
+}, Wh = {
 	class: "nx-app nx-quick-app",
 	"aria-label": "网络快捷操作"
-}, $m = { class: "nx-pill-list" }, eh = {
+}, Gh = { class: "nx-pill-list" }, Kh = {
 	class: "nx-pill-icon",
 	title: "加速"
-}, th = [
+}, qh = [
 	"aria-pressed",
 	"aria-label",
 	"title",
 	"disabled"
-], nh = {
+], Jh = {
 	class: "nx-pill-icon",
 	title: "代理"
-}, rh = { class: "nx-node-wrap" }, ih = [
+}, Yh = { class: "nx-node-wrap" }, Xh = [
 	"aria-pressed",
 	"aria-label",
 	"title",
 	"disabled"
-], ah = {
+], Zh = {
 	class: "nx-quick-pill",
 	"data-quick": "download"
-}, oh = {
+}, Qh = {
 	class: "nx-pill-icon",
 	title: "下载"
-}, sh = ["disabled"], ch = {
+}, $h = ["disabled"], eg = {
 	key: 0,
 	class: "nx-quick-error",
 	role: "alert"
-}, lh = {
+}, tg = {
 	key: 1,
 	class: "nx-quick-note",
 	role: "status"
-}, uh = {
+}, ng = {
 	__name: "QuickPanel",
 	props: { context: Object },
 	setup(e) {
 		let t = Object.create(e.context);
 		t.compact = !0;
-		let n = Tc(t), r = /* @__PURE__ */ I(""), i = X(() => !!n.state?.proxy?.config_saved), a = X(() => !!n.state?.proxy?.running), o = X(() => Object.entries(n.proxy?.proxies || {}).filter(([e, t]) => e !== "GLOBAL" && Array.isArray(t.all) && t.type === "Selector")), s = X(() => o.value[0] || null), c = X(() => s.value?.[1]?.all || []), l = X(() => s.value?.[1]?.now || ""), u = X(() => c.value.map((e) => ({
+		let n = zc(t), r = /* @__PURE__ */ F(""), i = J(() => !!n.state?.proxy?.config_saved), a = J(() => !!n.state?.proxy?.running), o = J(() => Object.entries(n.proxy?.proxies || {}).filter(([e, t]) => e !== "GLOBAL" && Array.isArray(t.all) && t.type === "Selector")), s = J(() => o.value[0] || null), c = J(() => s.value?.[1]?.all || []), l = J(() => s.value?.[1]?.now || ""), u = J(() => c.value.map((e) => ({
 			value: e,
 			label: e === "DIRECT" ? "直接连接" : e
-		}))), d = X(() => n.systemProxyReady ? n.accelerated ? "已开启" : "未开启" : "读取中");
+		}))), d = J(() => n.state ? n.accelerated ? "已开启" : "未开启" : "读取中");
 		function f(e) {
-			try {
-				sessionStorage.setItem("easynet:page", e);
-			} catch {}
 			window.dispatchEvent(new CustomEvent("sunday:open-plugin-page", { detail: {
 				plugin: "easynet",
-				id: "network"
-			} })), window.dispatchEvent(new CustomEvent("sunday:network-plugin-page", { detail: { page: e } }));
+				id: e
+			} }));
 		}
 		function p() {
 			if (!i.value) {
@@ -17894,35 +20928,35 @@ var Nc = [
 			!e || !s.value || e === l.value || await n.selectNode(s.value[0], e);
 		}
 		async function h() {
-			let e = r.value.trim();
-			await n.run("transfer.add", { url: e }, "已开始下载") && (r.value = "", await n.loadTasks());
+			let e = r.value.trim(), t = await n.run("transfer.add", { url: e }, "已开始下载");
+			!t || t.cancelled || (r.value = "", await n.loadTasks());
 		}
-		return (e, t) => (U(), W("section", Qm, [K("div", $m, [
-			K("div", {
-				class: O(["nx-quick-pill", { "is-on": L(n).accelerated }]),
+		return (e, t) => (V(), H("section", Wh, [W("div", Gh, [
+			W("div", {
+				class: j(["nx-quick-pill", { "is-on": I(n).accelerated }]),
 				"data-quick": "acceleration"
 			}, [
-				K("span", eh, [q(L(bc), { size: 16 })]),
-				K("span", { class: O(["nx-pill-value", { "is-live": L(n).accelerated }]) }, A(d.value), 3),
-				K("button", {
-					class: O(["nx-mini-action", { "is-on": L(n).accelerated }]),
-					"aria-pressed": L(n).accelerated,
-					"aria-label": L(n).accelerated ? "关闭加速" : "开启加速",
-					title: L(n).accelerated ? "关闭加速" : "开启加速",
-					disabled: !!L(n).busy || !L(n).state || !L(n).systemProxyReady,
+				W("span", Kh, [G(I(Pc), { size: 16 })]),
+				W("span", { class: j(["nx-pill-value", { "is-live": I(n).accelerated }]) }, M(d.value), 3),
+				W("button", {
+					class: j(["nx-mini-action", { "is-on": I(n).accelerated }]),
+					"aria-pressed": I(n).accelerated,
+					"aria-label": I(n).accelerated ? "关闭加速" : "开启加速",
+					title: I(n).accelerated ? "关闭加速" : "开启加速",
+					disabled: !!I(n).busy || !I(n).state,
 					"data-quick-action": "acceleration",
-					onClick: t[0] ||= (e) => L(n).toggleAcceleration()
-				}, [q(L(uc), { size: 14 })], 10, th)
+					onClick: t[0] ||= (e) => I(n).toggleAcceleration()
+				}, [G(I(wc), { size: 14 })], 10, qh)
 			], 2),
-			K("div", {
-				class: O(["nx-quick-pill", { "is-on": a.value }]),
+			W("div", {
+				class: j(["nx-quick-pill", { "is-on": a.value }]),
 				"data-quick": "proxy"
 			}, [
-				K("span", nh, [q(L(nc), { size: 16 })]),
-				K("div", rh, [q($, {
+				W("span", Jh, [G(I(hc), { size: 16 })]),
+				W("div", Yh, [G($, {
 					"model-value": l.value,
 					options: u.value,
-					disabled: !!L(n).busy || !c.value.length,
+					disabled: !!I(n).busy || !c.value.length,
 					placeholder: "无可用节点",
 					"aria-label": "更换节点",
 					"data-network-quick-node": "",
@@ -17933,56 +20967,63 @@ var Nc = [
 					"options",
 					"disabled"
 				])]),
-				K("button", {
-					class: O(["nx-mini-action", { "is-on": a.value }]),
+				W("button", {
+					class: j(["nx-mini-action", { "is-on": a.value }]),
 					"aria-pressed": a.value,
 					"aria-label": a.value ? "关闭代理" : "开启代理",
 					title: a.value ? "关闭代理" : "开启代理",
-					disabled: !!L(n).busy || !L(n).state,
+					disabled: !!I(n).busy || !I(n).state,
 					"data-quick-action": "proxy",
 					onClick: p
-				}, [q(L(uc), { size: 14 })], 10, ih)
+				}, [G(I(wc), { size: 14 })], 10, Xh)
 			], 2),
-			K("div", ah, [K("span", oh, [q(L(Ys), { size: 16 })]), K("form", {
+			W("div", Zh, [W("span", Qh, [G(I(sc), { size: 16 })]), W("form", {
 				class: "nx-download-form",
-				onSubmit: Ss(h, ["prevent"])
-			}, [z(K("input", {
+				onSubmit: X(h, ["prevent"])
+			}, [R(W("input", {
 				"onUpdate:modelValue": t[1] ||= (e) => r.value = e,
 				type: "url",
 				"aria-label": "下载链接",
 				placeholder: "URL",
 				required: ""
-			}, null, 512), [[Z, r.value]]), K("button", {
-				class: O(["nx-mini-action", { "is-ready": r.value.trim() }]),
-				disabled: !!L(n).busy || !r.value.trim(),
+			}, null, 512), [[Y, r.value]]), W("button", {
+				class: j(["nx-mini-action", { "is-ready": r.value.trim() }]),
+				disabled: !!I(n).busy || !r.value.trim(),
 				"aria-label": "开始下载",
 				title: "开始下载"
-			}, [q(L(Bs), { size: 14 })], 10, sh)], 32)])
-		]), L(n).error || L(n).connectionError ? (U(), W("p", ch, A(L(n).error || "暂时无法连接网络服务"), 1)) : L(n).notice ? (U(), W("p", lh, A(L(n).notice), 1)) : Y("", !0)]));
+			}, [G(I(Qs), { size: 14 })], 10, $h)], 32)])
+		]), I(n).error || I(n).connectionError ? (V(), H("p", eg, M(I(n).error || "暂时无法连接网络服务"), 1)) : I(n).notice ? (V(), H("p", tg, M(I(n).notice), 1)) : q("", !0)]));
 	}
-}, dh = ".workspace-main.nx-plugin-full{padding:0!important}.workspace-main.nx-plugin-full>.thread-header[data-full-area-header]{display:none}.workspace-main.nx-plugin-full .split-plugin-page{border-radius:0}.workspace-main.nx-plugin-full .split-content-toolbar{display:none}.workspace-main.nx-plugin-full .split-plugin-page__host{padding:0}.workspace-main.nx-plugin-full .plugin-page-instance,.workspace-main.nx-plugin-full .nx-mount{height:100%;min-height:0}.nx-host>.split-content-toolbar{display:none}.nx-host>.split-plugin-page__host{padding:0}.nx-mount{height:min(780px,76vh);min-height:420px}.nx-host .nx-mount{height:100%;min-height:360px}.nx-mount--quick{height:auto!important;min-height:0!important}.nx-app{--nx-bg:var(--theme-main-background,#111416);--nx-rail:color-mix(in srgb, var(--theme-main-background,#111416) 86%, var(--theme-main-text,#e8eeeb));--nx-panel:color-mix(in srgb, var(--theme-main-background,#111416) 92%, var(--theme-main-text,#e8eeeb));--nx-panel-hover:color-mix(in srgb, var(--theme-main-background,#111416) 84%, var(--theme-main-text,#e8eeeb));--nx-input:color-mix(in srgb, var(--theme-main-background,#111416) 78%, var(--theme-main-text,#e8eeeb));--nx-text:var(--theme-main-text,#e8eeeb);--nx-muted:color-mix(in srgb, var(--theme-main-text,#e8eeeb) 62%, transparent);--nx-faint:color-mix(in srgb, var(--theme-main-text,#e8eeeb) 42%, transparent);--nx-line:var(--theme-main-border,color-mix(in srgb, var(--theme-main-text,#e8eeeb) 14%, transparent));--nx-accent:var(--green,#8ae6bf);--nx-accent-ink:color-mix(in srgb, var(--green,#8ae6bf) 18%, #000);--nx-error:var(--red,#ef9c9f);--nx-warning:var(--orange,var(--nx-warning));background:var(--nx-bg);width:100%;height:100%;min-height:360px;color:var(--nx-text);font-family:var(--font-sans,Inter, \"Segoe UI\", \"Microsoft YaHei\", sans-serif);text-align:left;border-radius:0;font-size:13px;line-height:1.5;display:flex;overflow:hidden;container:nx-shell/inline-size}.nx-app *{box-sizing:border-box}.nx-app button,.nx-app input,.nx-app select,.nx-app textarea{font:inherit}.nx-app button{cursor:pointer}.nx-app button:disabled{cursor:default;opacity:.42}.nx-app svg{vertical-align:middle;flex-shrink:0}.nx-app h1,.nx-app h2,.nx-app h3,.nx-app p{margin:0}.nx-app h2{letter-spacing:-.015em;font-size:14px;font-weight:600;line-height:1.5}.nx-app h3{font-size:13px;font-weight:600}.nx-app button:focus-visible,.nx-app a:focus-visible{outline:2px solid var(--nx-accent);outline-offset:3px}.nx-app input:focus-visible,.nx-app textarea:focus-visible,.nx-app select:focus-visible{outline:1px solid color-mix(in srgb, var(--nx-accent) 65%, transparent);outline-offset:1px}.nx-app ::selection{color:var(--nx-text);background:#315846}.nx-sidebar{background:var(--nx-rail);border-right:1px solid var(--nx-line);flex-direction:column;flex:0 0 88px;align-items:stretch;width:88px;padding:22px 12px 16px;display:flex}.nx-brand{color:var(--nx-accent);flex-direction:column;align-items:center;gap:7px;padding-bottom:24px;display:flex}.nx-brand span{letter-spacing:.02em;color:var(--nx-muted);font-size:10px;font-weight:550}.nx-sidebar nav{flex-direction:column;flex:1;gap:5px;min-height:0;display:flex;overflow-y:auto}.nx-nav-item{min-height:53px;color:var(--nx-muted);background:0 0;border:0;border-radius:11px;flex-direction:column;justify-content:center;align-items:center;gap:5px;transition:background .16s,color .16s;display:flex;position:relative}.nx-nav-item span{font-size:11px}.nx-nav-item:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx-nav-item.is-active{background:color-mix(in srgb, var(--nx-accent) 11%, transparent);color:var(--nx-accent)}.nx-nav-item.is-active:before{content:\"\";background:var(--nx-accent);border-radius:2px;width:2px;position:absolute;top:13px;bottom:13px;left:0}.nx-nav-divider{background:var(--nx-line);height:1px;margin:14px 8px}.nx-sidebar-foot{color:var(--nx-faint);justify-content:center;align-items:center;gap:6px;margin-top:auto;padding-top:26px;font-size:10px;display:flex}.nx-live-dot{background:var(--nx-accent);border-radius:50%;flex:none;width:6px;height:6px;display:inline-block}.nx-live-dot.is-offline{background:var(--nx-faint)}.nx-workspace{flex-direction:column;flex:1;min-width:0;display:flex;overflow:hidden}.nx-header{border-bottom:1px solid var(--nx-line);flex-shrink:0;justify-content:space-between;align-items:center;gap:16px;padding:22px 30px 18px;display:flex}.nx-header h1{letter-spacing:-.035em;font-size:25px;font-weight:620;line-height:1.3}.nx-header p{color:var(--nx-faint);margin-top:5px;font-size:12px}.nx-header-actions{align-items:center;gap:15px;display:flex}.nx-live-label{color:var(--nx-muted);align-items:center;gap:7px;font-size:11px;display:flex}.nx-working{color:var(--nx-muted);font-size:12px}.nx-content{flex:1;min-height:0;padding:20px 30px 30px;overflow:auto}.nx-content>*{width:100%;min-width:0;max-width:1180px;margin-inline:auto}.nx-eyebrow{color:var(--nx-faint);letter-spacing:.18em;margin-bottom:6px;font-size:9px;font-weight:600;display:block}.nx-page-enter-active,.nx-page-leave-active{transition:opacity .18s,transform .18s}.nx-page-enter-from{opacity:0;transform:translateY(6px)}.nx-page-leave-to{opacity:0;transform:translateY(-4px)}.nx-home{flex-direction:column;gap:16px;display:flex}.nx-stat-bar{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:16px;grid-template-columns:repeat(4,minmax(0,1fr));display:grid;overflow:hidden}.nx-stat{flex-direction:column;gap:5px;min-width:0;padding:15px 20px;display:flex}.nx-stat+.nx-stat{border-left:1px solid var(--nx-line)}.nx-stat>span{color:var(--nx-muted);align-items:center;gap:6px;font-size:11px;display:flex}.nx-stat>strong{font-variant-numeric:tabular-nums;letter-spacing:-.025em;text-overflow:ellipsis;white-space:nowrap;font-size:20px;font-weight:600;overflow:hidden}.nx-stat[data-stat=download]>strong{color:var(--nx-accent)}.nx-home-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;display:grid}.nx-quick-card{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:18px;flex-direction:column;gap:15px;min-height:236px;padding:20px;transition:border-color .18s;display:flex}.nx-quick-card.is-on{border-color:color-mix(in srgb, var(--nx-accent) 34%, var(--nx-line))}.nx-quick-head{align-items:center;gap:10px;min-width:0;display:flex}.nx-quick-icon{background:var(--nx-input);width:38px;height:38px;color:var(--nx-muted);border-radius:12px;flex:0 0 38px;place-items:center;display:grid}.nx-route-icon{background:color-mix(in srgb, var(--nx-accent) 12%, transparent);width:38px;height:38px;color:var(--nx-accent);border-radius:12px;flex:0 0 38px;place-items:center;display:grid}.nx-quick-card.is-on .nx-quick-icon{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent)}.nx-quick-title{flex:1;min-width:0}.nx-quick-title h2{font-size:14px}.nx-quick-title p{color:var(--nx-faint);margin-top:1px;font-size:10px}.nx-quick-state{border:1px solid var(--nx-line);color:var(--nx-muted);white-space:nowrap;border-radius:999px;padding:3px 8px;font-size:10px}.nx-quick-state.is-live{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent);border-color:#0000}.nx-quick-main{flex-direction:column;gap:3px;min-width:0;display:flex}.nx-quick-main>strong{letter-spacing:-.02em;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:600;overflow:hidden}.nx-quick-main>p{color:var(--nx-muted);text-overflow:ellipsis;white-space:nowrap;font-size:11px;overflow:hidden}.nx-quick-actions{align-items:center;gap:8px;margin-top:auto;display:flex}.nx-quick-actions>.nx-button:first-child{flex:1;min-height:38px}.nx-quick-link{color:var(--nx-muted);gap:3px;padding-inline:8px;font-size:11px}.nx-quick-actions--stack{flex-direction:column;align-items:stretch;gap:6px}.nx-home-download{gap:8px;min-width:0;display:flex}.nx-home-download>.nx-input{flex:1;min-width:0;min-height:38px}.nx-home-download>.nx-button{border-radius:var(--radius-sm,6px);gap:7px;min-height:34px;padding:7px 12px;font-size:12px;font-weight:550;line-height:1.4}.nx-button svg{stroke-width:1.7px}.nx-icon-button{min-width:32px;min-height:32px;padding:6px}.nx-danger-text{color:var(--nx-error)}.nx-actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.nx-notice{background:color-mix(in srgb, var(--nx-accent) 9%, var(--nx-panel));color:var(--nx-text);border:1px solid var(--nx-line);border-radius:10px;flex-shrink:0;justify-content:space-between;align-items:center;gap:12px;margin:0 30px 18px;padding:10px 12px;font-size:12px;display:flex}.nx-notice--error{color:var(--nx-error);background:#2e2023;border-color:#4b3037}.nx-notice>span{overflow-wrap:anywhere;min-width:0}.nx-notice .nx-button{color:inherit;flex-shrink:0}.nx-acceleration{background:color-mix(in srgb, var(--nx-accent) 7%, var(--nx-panel));align-items:center;gap:17px;padding:23px 24px;display:flex}.nx-acceleration-icon{background:color-mix(in srgb, var(--nx-accent) 10%, var(--nx-panel));width:52px;height:52px;color:var(--nx-muted);border-radius:16px;flex:0 0 52px;place-items:center;display:grid}.nx-acceleration-icon.is-on{color:var(--nx-accent);background:#294d3a}.nx-acceleration-copy{flex:1;min-width:0}.nx-acceleration-copy h2{align-items:center;gap:10px;font-size:17px;font-weight:600;display:flex}.nx-acceleration-copy p{color:var(--nx-muted);overflow-wrap:anywhere;margin-top:6px;font-size:12px}.nx-badge{border:1px solid var(--nx-line);color:var(--nx-muted);white-space:nowrap;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:450}.nx-badge.is-on{color:var(--nx-accent);background:#233a2d;border-color:#3e5c4a}.nx-acceleration>.nx-button{min-height:39px;padding-inline:16px}.nx-node-toolbar{justify-content:space-between;align-items:center;gap:12px;margin:-2px 0 10px;display:flex}.nx-optimize{white-space:nowrap;margin-left:auto}.nx-node-head-actions{align-items:center;gap:6px;display:flex}.nx-line-groups{flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px;display:flex}.nx-line-group{border:1px solid var(--nx-line);color:var(--nx-muted);background:0 0;border-radius:999px;padding:6px 12px;font-size:11px;transition:background .16s,border-color .16s,color .16s}.nx-line-group:hover{background:var(--nx-panel-hover);color:var(--nx-text)}.nx-line-group.is-active{border-color:color-mix(in srgb, var(--nx-accent) 42%, var(--nx-line));background:color-mix(in srgb, var(--nx-accent) 10%, transparent);color:var(--nx-text)}.nx-line-groups .nx-subtle{margin-left:auto}.nx-line-list{flex-direction:column;max-height:430px;margin:0 -8px;display:flex;overflow:auto}.nx-line-row{border-bottom:1px solid var(--nx-line);align-items:center;gap:6px;display:flex}.nx-line-row:last-child{border-bottom:0}.nx-line-choice{min-width:0;color:var(--nx-text);text-align:left;background:0 0;border:0;border-radius:10px;flex:1;align-items:center;gap:12px;padding:13px 8px;display:flex}.nx-line-choice:hover{background:var(--nx-panel-hover)}.nx-line-row.is-selected .nx-line-choice{background:color-mix(in srgb, var(--nx-accent) 7%, transparent)}.nx-line-radio{border:1px solid var(--nx-line);width:16px;height:16px;color:var(--nx-accent-ink);border-radius:50%;flex:0 0 16px;place-items:center;display:grid}.nx-line-row.is-selected .nx-line-radio{border-color:var(--nx-accent);background:var(--nx-accent)}.nx-line-name{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx-line-exit{text-overflow:ellipsis;white-space:nowrap;flex:0 auto;max-width:34%;font-size:11px;overflow:hidden}.nx-line-meter{background:var(--nx-line);border-radius:999px;flex:0 0 120px;width:120px;height:4px;overflow:hidden}.nx-line-meter i{border-radius:inherit;background:var(--nx-accent);height:100%;transition:width .3s;display:block}.nx-line-meter.is-mid i{background:var(--nx-warning)}.nx-line-meter.is-slow i{background:var(--nx-error)}.nx-line-meter.is-unknown i{background:var(--nx-faint)}.nx-line-ms{width:62px;color:var(--nx-muted);font-variant-numeric:tabular-nums;text-align:right;flex:0 0 62px;font-size:11px}.nx-line-refresh{opacity:.35}.nx-line-row:hover .nx-line-refresh,.nx-line-row.is-selected .nx-line-refresh{opacity:1}.nx-node-list{max-height:380px;margin-inline:-8px;overflow:auto}.nx-node-list--compact{max-height:206px}.nx-node{border-radius:9px;align-items:center;min-width:0;display:flex}.nx-node:hover{background:color-mix(in srgb, var(--nx-text) 4%, transparent)}.nx-node.is-selected{background:#25352b}.nx-node-choice{text-align:left;width:100%;min-width:0;min-height:43px;color:var(--nx-text);background:0 0;border:0;border-radius:9px;align-items:center;gap:11px;padding:10px 9px;display:flex}.nx-node-name{text-overflow:ellipsis;white-space:nowrap;flex:1;font-size:13px;overflow:hidden}.nx-node-delay{color:var(--nx-faint);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px}.is-selected .nx-node-delay{color:#91b69e}.nx-radio-mark{border:1px solid #4d5a52;border-radius:50%;flex-shrink:0;place-items:center;width:16px;height:16px;display:grid}.is-selected .nx-radio-mark{background:var(--nx-accent);border-color:var(--nx-accent);color:var(--nx-accent-ink)}.nx-node-search{margin-bottom:10px}.nx-add-profile{margin-top:13px;padding-inline:4px;font-size:11px}.nx-select-wrap{align-items:center;gap:6px;min-width:0;display:flex;position:relative}.nx-select-wrap select{appearance:none;color:var(--nx-text);outline-offset:3px;cursor:pointer;background:0 0;border:0;max-width:220px;padding:1px 20px 1px 0;font-size:12px}.nx-select-wrap svg{pointer-events:none;color:var(--nx-faint);position:absolute;right:0}.nx-select-wrap option{background:var(--nx-panel);color:var(--nx-text)}.nx-speed{flex-direction:column;padding-bottom:15px;display:flex}.nx-speed-values{flex-wrap:wrap;gap:30px;margin-top:3px;display:flex}.nx-speed-values>span{align-items:center;gap:7px;min-width:0;display:flex}.nx-speed-values strong{letter-spacing:-.025em;font-variant-numeric:tabular-nums;font-size:19px;font-weight:550}.nx-speed-values small{color:var(--nx-faint);padding-top:4px;font-size:10px}.nx-speed-values>span:first-child>svg{color:var(--nx-accent)}.nx-speed-values>span:nth-child(2)>svg{color:var(--blue,#a2b8c6)}.nx-plot{min-height:153px;color:var(--nx-accent);flex:1;margin:17px -6px 0}.nx-plot>svg{width:100%;height:100%;overflow:visible}.nx-chart-grid{stroke:var(--nx-line);stroke-width:1px;fill:none;vector-effect:non-scaling-stroke}.nx-chart-area{stroke:none}.nx-chart-download{stroke:var(--nx-accent);stroke-width:2px;stroke-linejoin:round;stroke-linecap:round;fill:none;vector-effect:non-scaling-stroke}.nx-chart-upload{stroke:var(--blue,#8a9ca5);stroke-width:1.5px;stroke-dasharray:4 5;fill:none;vector-effect:non-scaling-stroke;opacity:.65}.nx-chart-axis{color:var(--nx-faint);justify-content:space-between;gap:10px;margin-top:8px;font-size:10px;display:flex}.nx-chart-wait{height:100%;color:var(--nx-faint);flex-direction:column;justify-content:center;align-items:center;gap:6px;font-size:12px;display:flex}.nx-chart-wait small{color:var(--nx-faint);font-size:11px}.nx-mode-options{flex-direction:column;gap:5px;display:flex}.nx-mode{width:100%;color:var(--nx-muted);text-align:left;background:0 0;border:1px solid #0000;border-radius:10px;align-items:center;gap:11px;min-width:0;padding:10px 8px;display:flex}.nx-mode:hover:not(:disabled){background:var(--nx-line)}.nx-mode[aria-checked=true]{color:var(--nx-text);background:#28372d;border-color:#3d5143}.nx-mode>span:nth-child(2){flex:1;gap:3px;min-width:0;display:grid}.nx-mode strong{font-size:12px;font-weight:550}.nx-mode small{color:var(--nx-faint);font-size:10px;line-height:1.5}.nx-mode-dot{border:1px solid #5c6c61;border-radius:50%;flex-shrink:0;width:13px;height:13px}.nx-mode[aria-checked=true] .nx-mode-dot{border:4px solid var(--nx-accent)}.nx-modes>.nx-help{margin-top:10px;font-size:11px}.nx-local-info>strong{color:var(--nx-muted);font-size:12px;font-weight:500}.nx-address{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;letter-spacing:-.015em;margin:7px 0 10px;font-size:18px;font-weight:500}.nx-local-info>.nx-button{padding-left:0;font-size:11px}.nx-total>div:not(.nx-panel-heading){justify-content:space-between;align-items:center;gap:12px;margin-top:11px;display:flex}.nx-total>div>span{color:var(--nx-muted);align-items:center;gap:6px;font-size:12px;display:flex}.nx-total strong{font-variant-numeric:tabular-nums;font-size:14px;font-weight:500}.nx-total>.nx-help{color:var(--nx-faint);margin-top:15px;font-size:10px}.nx-input{border:1px solid var(--nx-line);background:var(--nx-input);width:100%;min-width:0;min-height:38px;color:var(--nx-text);accent-color:var(--nx-accent);border-radius:9px;padding:9px 12px;font-size:12px;line-height:1.5}.nx-input::placeholder{color:#839188;opacity:1}.nx-input option{background:var(--nx-panel);color:var(--nx-text)}.nx-inline-form{align-items:center;gap:10px;min-width:0;display:flex}.nx-inline-form>.nx-shared-select{flex:1;min-width:0}.nx-inline-form>.nx-input{flex:1}.nx-inline-form>.nx-button{flex-shrink:0;min-height:38px}.nx-input-with-icon,.nx-input-with-action{flex:1;align-items:center;min-width:0;display:flex;position:relative}.nx-input-with-icon>svg{color:var(--nx-faint);pointer-events:none;position:absolute;left:12px}.nx-input-with-icon>.nx-input{padding-left:38px}.nx-input-with-action>.nx-input{padding-right:42px}.nx-input-with-action>.nx-button{position:absolute;right:4px}.nx-fit-select{min-width:100px;flex:0 auto!important;width:auto!important}.nx-form{gap:15px;display:grid}.nx-form>.nx-button{justify-self:start}.nx-form-grid{grid-template-columns:1fr 1fr;gap:16px;display:grid}.nx-form-grid>:is(label,.nx-form-field){gap:7px;min-width:0;display:grid}.nx-form-grid>:is(label,.nx-form-field)>span{color:var(--nx-muted);font-size:12px}.nx-code{resize:vertical;font-family:Cascadia Code,Consolas,monospace;font-size:12px;line-height:1.7}.nx-import>.nx-help{margin-bottom:13px}.nx-import-options{flex-wrap:wrap;gap:14px;margin-top:8px;display:flex}.nx-import-options>.nx-button{padding-left:0;font-size:11px}.nx-import>.nx-form{margin-top:12px}.nx-import-running{justify-content:space-between;align-items:center;gap:12px;margin-top:14px;display:flex}.nx-import-running .nx-button{font-size:11px}.nx-import>.nx-help:last-child{margin-top:12px;margin-bottom:0}.nx-site-shortcuts{flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px;display:flex}.nx-site-shortcuts>span{color:var(--nx-faint);margin-right:4px;font-size:10px}.nx-site-shortcuts .nx-button{min-height:27px;padding:4px 6px;font-size:10px}.nx-recent{padding:18px 20px}.nx-recent>.nx-section-heading{margin-bottom:9px}.nx-event{border-bottom:1px solid #252e28;align-items:center;gap:11px;padding:11px 0;font-size:12px;display:flex}.nx-event>svg{color:var(--nx-faint)}.nx-event>span{overflow-wrap:anywhere;flex:1;min-width:0}.nx-event>time{color:var(--nx-faint);white-space:nowrap;font-size:10px}.nx-event:last-child{border-bottom:0;padding-bottom:0}.nx-empty{text-align:center;color:var(--nx-faint);flex-direction:column;justify-content:center;align-items:center;gap:11px;padding:52px 20px;display:flex}.nx-empty>svg{color:#83968a;margin-bottom:3px}.nx-empty>strong{color:var(--nx-text);font-size:14px;font-weight:500}.nx-empty>p{max-width:35ch;color:var(--nx-muted);font-size:12px;line-height:1.7}.nx-empty>.nx-button{margin-top:5px}.nx-empty--small{padding:27px 10px}.nx-empty--small strong{font-size:12px}.nx-empty--small p{font-size:11px}.nx-control-row{align-items:center;gap:15px;display:flex}.nx-control-row--plain{padding:0}.nx-control-icon{color:#bfd0c4;background:#28322b;border-radius:11px;flex:0 0 40px;place-items:center;width:40px;height:40px;display:grid}.nx-control-copy{flex:1;min-width:0}.nx-control-copy strong{font-size:13px;font-weight:550}.nx-control-copy p{color:var(--nx-muted);margin-top:4px;font-size:11px;line-height:1.6}.nx-settings-fold{padding-top:3px}.nx-settings-fold>.nx-panel{margin-top:12px}.nx-detail-list{max-width:650px;margin:12px 0}.nx-detail-list>div{border-bottom:1px solid var(--nx-line);color:var(--nx-muted);justify-content:space-between;gap:15px;padding:10px 0;font-size:12px;display:flex}.nx-detail-list>div>span:last-child{align-items:center;gap:5px;display:flex}.nx-detail-list code{color:var(--nx-text);font-size:11px}.nx-download-composer>.nx-inline-form{margin-bottom:5px}.nx-download-stats{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:14px;grid-template-columns:repeat(3,minmax(0,1fr));display:grid;overflow:hidden}.nx-download-stats>div{justify-content:space-between;align-items:baseline;gap:10px;padding:12px 18px;display:flex}.nx-download-stats>div+div{border-left:1px solid var(--nx-line)}.nx-download-stats span{color:var(--nx-muted);font-size:11px}.nx-download-stats strong{font-variant-numeric:tabular-nums;font-size:15px;font-weight:600}.nx-download-composer.is-dragging{border-color:color-mix(in srgb, var(--nx-accent) 55%, var(--nx-line));background:color-mix(in srgb, var(--nx-accent) 7%, var(--nx-panel))}.nx-download-options{flex-wrap:wrap;gap:8px 18px;margin:9px 0 4px;display:flex}.nx-download-options>:is(label,.nx-download-option){color:var(--nx-muted);align-items:center;gap:8px;font-size:11px;display:flex}.nx-download-options select{border:1px solid var(--nx-line);background:var(--nx-input);min-height:30px;color:var(--nx-text);border-radius:8px;padding:4px 8px;font-size:11px}.nx-options-button{padding-left:0;font-size:11px}.nx-download-composer>.nx-form-grid{padding-top:13px}.nx-checkbox{align-self:end;align-items:center;min-height:38px;gap:8px!important;display:flex!important}.nx-checkbox>input{accent-color:var(--nx-accent)}.nx-list-toolbar{justify-content:space-between;align-items:center;gap:12px;display:flex}.nx-filter-tabs{align-items:center;gap:5px;display:flex}.nx-filter-tabs>button{min-height:32px;color:var(--nx-muted);background:0 0;border:0;border-radius:8px;align-items:center;gap:7px;padding:6px 10px;font-size:12px;display:flex}.nx-filter-tabs>button.active{color:var(--nx-text);background:#29332c}.nx-filter-tabs>button:hover{background:#242e27}.nx-filter-tabs>button>span{color:var(--nx-faint);font-size:10px}.nx-task-list{padding:0 20px}.nx-download-row{border-bottom:1px solid var(--nx-line);grid-template-columns:40px minmax(0,1fr) auto;align-items:center;column-gap:15px;padding:23px 0;display:grid}.nx-download-row:last-child{border-bottom:0}.nx-file-icon{color:#b3d5bd;background:#29352c;border-radius:10px;place-items:center;width:40px;height:45px;display:grid}.nx-download-body{min-width:0}.nx-task-title{justify-content:space-between;align-items:baseline;gap:12px;min-width:0;display:flex}.nx-task-title>strong{text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;overflow:hidden}.nx-task-title>span{color:var(--nx-muted);white-space:nowrap;font-size:10px}.nx-progress-track{background:#313b34;border-radius:99px;height:4px;margin:10px 0 8px;overflow:hidden}.nx-progress-track>span{background:var(--nx-accent);border-radius:inherit;height:100%;transition:width .25s;display:block}.nx-task-meta{color:var(--nx-faint);font-variant-numeric:tabular-nums;flex-wrap:wrap;justify-content:space-between;gap:10px;font-size:10px;display:flex}.nx-meta-divider{color:var(--nx-faint);margin-inline:6px}.nx-task-controls{align-items:center;gap:5px;display:flex}.nx-task-details{grid-column:2/-1;gap:13px;padding:17px 0 0;display:grid}.nx-task-details>.nx-subtle{overflow-wrap:anywhere;font-size:11px}.nx-small-select{color:var(--nx-muted);align-items:center;gap:8px;font-size:11px;display:flex}.nx-small-select select{background:var(--nx-input);border:1px solid var(--nx-line);min-height:30px;color:var(--nx-text);border-radius:7px;padding:4px 7px}.nx-state-error{color:var(--nx-error)!important}.nx-diagnose-start{text-align:center;padding:30px 28px 23px}.nx-diagnose-symbol{width:49px;height:49px;color:var(--nx-accent);background:#2a3d30;border-radius:15px;place-items:center;margin:0 auto 15px;display:grid}.nx-diagnose-start>h2{letter-spacing:-.025em;font-size:19px;font-weight:550}.nx-diagnose-start>p{color:var(--nx-muted);margin-top:7px;font-size:12px}.nx-diagnose-start>.nx-inline-form{max-width:580px;margin:22px auto 0}.nx-diagnose-options{color:var(--nx-muted);flex-wrap:wrap;justify-content:center;align-items:center;gap:20px;margin-top:17px;font-size:11px;display:flex}.nx-diagnose-options>label{cursor:pointer;align-items:center;gap:5px;display:flex}.nx-diagnose-options input{accent-color:var(--nx-accent);width:12px;height:12px;margin:0}.nx-report-heading{align-items:center;gap:14px;margin-bottom:20px;display:flex}.nx-result-icon{width:44px;height:44px;color:var(--nx-accent);background:#273f2f;border-radius:13px;place-items:center;display:grid}.nx-result-icon.is-failure{color:var(--nx-warning);background:#3c3324}.nx-report-heading h2{font-size:16px}.nx-report-heading p{color:var(--nx-muted);margin-top:4px;font-size:11px}.nx-check-list{gap:0;display:grid}.nx-check-row{border-bottom:1px solid var(--nx-line);grid-template-columns:20px minmax(0,1fr) auto 66px;align-items:center;gap:11px;min-height:47px;display:grid}.nx-check-row:last-child{border-bottom:0}.nx-check-status{width:18px;height:18px;color:var(--nx-accent);border:1px solid #3f5b49;border-radius:50%;place-items:center;display:grid}.nx-check-status.is-failure{color:var(--nx-error);border-color:#70504d}.nx-check-row strong{font-size:12px;font-weight:450}.nx-check-row>span:not(.nx-check-status){color:var(--nx-muted);font-size:11px}.nx-check-row time{color:var(--nx-faint);text-align:right;font-variant-numeric:tabular-nums;font-size:11px}.nx-report-advice{color:var(--nx-muted);font-size:12px;line-height:1.8;margin-top:17px!important}.nx-report-detail-button{margin-top:10px;padding-left:0;font-size:11px}.nx-check-evidence{gap:14px;margin-top:10px;display:grid}.nx-check-evidence>div{background:var(--nx-input);border-radius:9px;min-width:0;padding:12px}.nx-check-evidence strong{color:var(--nx-muted);font-size:11px;font-weight:500}.nx-check-evidence p{overflow-wrap:anywhere;white-space:pre-wrap;color:var(--nx-faint);margin-top:6px;font-size:11px;line-height:1.7}.nx-history>.nx-section-heading{padding-bottom:10px}.nx-history-row{border:0;border-bottom:1px solid var(--nx-line);text-align:left;width:100%;color:var(--nx-text);background:0 0;align-items:center;gap:12px;padding:13px 2px;display:flex}.nx-history-row:hover{background:color-mix(in srgb, var(--nx-text) 3%, transparent)}.nx-history-row>strong{text-overflow:ellipsis;flex:1;min-width:0;font-size:12px;font-weight:500;overflow:hidden}.nx-history-row>span:not(.nx-history-result),.nx-history-row>time{color:var(--nx-faint);font-size:10px}.nx-history-result{color:var(--nx-accent)}.nx-history-result.is-failure{color:var(--nx-warning)}.nx-diagnose-empty{padding-block:28px;font-size:12px}.nx-diagnose-pending>p{color:var(--nx-muted);margin-block:15px;font-size:12px}.nx-skeleton{background:linear-gradient(100deg, var(--nx-line) 20%, #303b33 45%, var(--nx-line) 70%);background-size:220% 100%;border-radius:8px;animation:1.6s infinite nx-loading-sheen}.nx-skeleton-title{width:180px;height:15px}.nx-skeleton-row{width:100%;height:35px;margin-block:10px}.nx-loading-banner{height:100px}.nx-loading-grid{grid-template-columns:1.7fr 1fr;gap:20px;margin-top:20px;display:grid}.nx-loading-chart{height:250px}.nx-loading>p{color:var(--nx-muted);margin-top:18px;font-size:12px}.nx-loading>.nx-button{margin-top:14px}.nx-interface-list{padding-block:0}.nx-interface{border-bottom:1px solid var(--nx-line);grid-template-columns:40px minmax(0,1fr);gap:16px;padding:22px 0;display:grid}.nx-interface:last-child{border:0}.nx-interface strong{font-size:13px;font-weight:500}.nx-interface dl{gap:7px;margin:10px 0 0;display:grid}.nx-interface dl>div{gap:18px;min-width:0;font-size:11px;display:flex}.nx-interface dt{min-width:52px;color:var(--nx-faint)}.nx-interface dd{color:var(--nx-muted);overflow-wrap:anywhere;margin:0}.nx-query-result{border-top:1px solid var(--nx-line);padding-top:14px}.nx-query-address{font-variant-numeric:tabular-nums;margin-top:8px;font-size:13px}.nx-rule-row{grid-template-columns:minmax(0,1fr) minmax(100px,.65fr) 30px;gap:8px;display:grid}.nx-table-panel{padding:0;overflow:hidden}.nx-table-scroll{max-width:100%;overflow:auto}.nx-table{border-collapse:collapse;white-space:nowrap;text-align:left;width:100%;font-size:12px}.nx-table th{color:var(--nx-faint);border-bottom:1px solid var(--nx-line);padding:13px 17px;font-size:10px;font-weight:450}.nx-table td{color:var(--nx-muted);border-bottom:1px solid #29312c;padding:14px 17px}.nx-table tr:last-child td{border-bottom:0}.nx-table td strong{color:var(--nx-text);text-overflow:ellipsis;max-width:180px;font-size:12px;font-weight:500;display:block;overflow:hidden}.nx-table td small{color:var(--nx-faint);margin-top:3px;font-size:10px;display:block}.nx-table tbody tr:hover{background:#202822}.nx-table .nx-data-cell{font-variant-numeric:tabular-nums;font-size:11px}.nx-protocol{color:var(--nx-faint);border:1px solid #39433c;border-radius:4px;padding:2px 5px;font-size:10px}.nx-connection-state{color:var(--nx-faint);font-size:11px}.nx-connection-state.is-live{color:#9bc9ac}.nx-table-loading{padding:10px 18px}.nx-load-more{border-top:1px solid var(--nx-line);border-radius:0;width:100%;min-height:39px;font-size:11px}.nx-application-actions{grid-template-columns:1fr 1fr;gap:24px;padding-block:8px;display:grid}.nx-application-actions p{color:var(--nx-muted);margin:6px 0 13px;font-size:11px}.nx-transaction-list>.nx-panel-heading{margin-bottom:5px}.nx-transaction{border-bottom:1px solid var(--nx-line);align-items:center;gap:13px;padding:16px 0;display:flex}.nx-transaction:last-child{border-bottom:0}.nx-transaction-icon{color:var(--nx-faint)}.nx-transaction>div{overflow-wrap:anywhere;flex:1;min-width:0}.nx-transaction strong{font-size:12px;font-weight:500}.nx-transaction p,.nx-transaction small{color:var(--nx-faint);margin-top:3px;font-size:10px;display:block}.nx-status-text{color:var(--nx-muted);white-space:nowrap;font-size:10px}.nx-status-text.is-warning{color:var(--nx-warning)}.nx-schedule-form{margin-top:15px}.nx-schedule-row{border-bottom:1px solid var(--nx-line);align-items:center;gap:12px;padding:15px 0;display:flex}.nx-schedule-row:last-child{border-bottom:0}.nx-schedule-row>div{flex:1;min-width:0}.nx-schedule-row strong{overflow-wrap:anywhere;font-size:12px;font-weight:500}.nx-schedule-row small{color:var(--nx-faint);margin-top:4px;font-size:10px;display:block}.nx-settings-rows{padding-block:0}.nx-settings-rows>div{border-bottom:1px solid var(--nx-line);justify-content:space-between;align-items:center;gap:24px;padding:20px 0;display:flex}.nx-settings-rows>div:last-child{border:0}.nx-settings-rows strong{font-size:12px;font-weight:500;display:block}.nx-settings-rows small{color:var(--nx-muted);margin-top:5px;font-size:11px;display:block}.nx-host .plugin-page-instance{height:100%}.nx-quick-app{--nx-text:var(--theme-backdrop-text,var(--theme-main-text,#e8eeeb));--nx-muted:color-mix(in srgb, var(--nx-text) 60%, transparent);--nx-faint:color-mix(in srgb, var(--nx-text) 40%, transparent);--nx-line:color-mix(in srgb, var(--nx-text) 11%, transparent);--nx-accent:var(--green,#8ae6bf);--nx-accent-ink:color-mix(in srgb, var(--green,#8ae6bf) 18%, #000);--nx-panel:transparent;--nx-panel-hover:color-mix(in srgb, var(--nx-text) 7%, transparent);--nx-input:color-mix(in srgb, var(--nx-text) 5%, transparent);background:0 0;border:0;border-radius:0;width:100%;max-width:100%;height:auto;min-height:0;padding:0;display:block;overflow:visible}.nx-pill-list{flex-direction:column;gap:8px;display:flex}.nx-quick-pill{border:1px solid color-mix(in srgb, var(--nx-text) 9%, transparent);background:color-mix(in srgb, var(--nx-text) 4%, transparent);width:100%;min-height:46px;box-shadow:inset 0 1px 0 color-mix(in srgb, var(--nx-text) 5%, transparent);color:var(--nx-text);border-radius:999px;align-items:center;gap:8px;padding:6px 8px 6px 10px;transition:border-color .16s,background .16s;display:flex}.nx-quick-pill:focus-within{border-color:color-mix(in srgb, var(--nx-accent) 42%, var(--nx-line))}.nx-quick-pill.is-on{border-color:color-mix(in srgb, var(--nx-accent) 30%, transparent);background:color-mix(in srgb, var(--nx-accent) 6%, transparent)}.nx-pill-icon{background:color-mix(in srgb, var(--nx-text) 6%, transparent);width:30px;height:30px;color:var(--nx-muted);border-radius:50%;flex:0 0 30px;place-items:center;display:grid}.nx-quick-pill.is-on .nx-pill-icon{background:color-mix(in srgb, var(--nx-accent) 13%, transparent);color:var(--nx-accent)}.nx-pill-value{min-width:0;color:var(--nx-muted);font-variant-numeric:tabular-nums;letter-spacing:-.01em;flex:1;font-size:11px}.nx-pill-value.is-live{color:var(--nx-accent)}.nx-mini-action{border:1px solid var(--nx-line);width:32px;height:32px;color:var(--nx-muted);background:0 0;border-radius:50%;flex:0 0 32px;place-items:center;padding:0;transition:border-color .16s,background .16s,color .16s;display:grid}.nx-mini-action:hover:not(:disabled){border-color:color-mix(in srgb, var(--nx-accent) 36%, var(--nx-line));color:var(--nx-text)}.nx-mini-action.is-on,.nx-mini-action.is-ready{background:var(--nx-accent);color:var(--nx-accent-ink);border-color:#0000}.nx-mini-action:disabled{opacity:.38}.nx-node-wrap{flex:1;align-items:center;min-width:0;display:flex;position:relative}.nx-quick-app .nx-node-wrap .ui-select{width:100%}.nx-quick-app .nx-node-wrap .ui-select-trigger{min-height:32px;color:var(--nx-text);background:0 0;border:0;padding-left:2px;font-size:11px}.nx-download-form{flex:1;align-items:center;gap:6px;min-width:0;display:flex}.nx-download-form>input{min-width:0;height:32px;color:var(--nx-text);background:0 0;border:0;outline:none;flex:1;padding:0 2px;font-size:11px}.nx-download-form>input::placeholder{color:var(--nx-faint)}.nx-quick-error,.nx-quick-note{overflow-wrap:anywhere;font-size:10px;line-height:1.5;margin:8px 4px 0!important}.nx-quick-error{color:var(--nx-error)}.nx-quick-note{color:var(--nx-accent)}@keyframes nx-loading-sheen{to{background-position:-220% 0}}@container nx-shell (width<=850px){.nx-sidebar{flex-basis:76px;width:76px;padding-inline:9px}.nx-header{padding:23px 22px 20px}.nx-content{padding:0 22px 24px}.nx-notice{margin-inline:22px}.nx-panel{padding:17px}.nx-dashboard-grid{grid-template-columns:minmax(0,1.65fr) minmax(205px,1fr);gap:16px}.nx-dashboard-hero{grid-template-columns:minmax(0,1.5fr) minmax(210px,1fr)}.nx-dashboard-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-dashboard-lower{grid-template-columns:minmax(0,1fr)}.nx-stat-bar{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-stat:nth-child(3){border-top:1px solid var(--nx-line);border-left:0}.nx-stat:nth-child(4){border-top:1px solid var(--nx-line)}.nx-home-grid{grid-template-columns:minmax(0,1fr)}.nx-quick-card{min-height:0}.nx-proxy-top{grid-template-columns:minmax(0,1fr)}.nx-accel-control{grid-template-columns:auto minmax(0,1fr)}.nx-accel-control>.nx-button{grid-column:1/-1;width:100%}.nx-accel-grid,.nx-accel-lower{grid-template-columns:minmax(0,1fr)}.nx-dashboard-main,.nx-dashboard-side{gap:16px}.nx-acceleration{gap:13px;padding:19px 20px}.nx-acceleration-copy h2{font-size:16px}.nx-acceleration-icon{border-radius:13px;flex-basis:44px;width:44px;height:44px}.nx-speed-values{gap:19px}.nx-speed-values strong{font-size:17px}.nx-speed-values small{display:none}.nx-two-columns{grid-template-columns:minmax(0,1.4fr) minmax(205px,1fr);gap:16px}.nx-task-list{padding-block:0}.nx-task-meta{font-size:10px}.nx-total strong{font-size:13px}}@container nx-shell (width<=680px){.nx-dashboard-grid,.nx-two-columns{grid-template-columns:minmax(0,1fr)}.nx-line-meter{display:none}.nx-download-stats{grid-template-columns:minmax(0,1fr)}.nx-download-stats>div+div{border-top:1px solid var(--nx-line);border-left:0}.nx-dashboard-side{grid-template-columns:1fr 1fr;display:grid}.nx-dashboard-side>.nx-modes{grid-column:1/-1}.nx-dashboard-side .nx-mode-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;display:grid}.nx-dashboard-side .nx-mode{align-items:flex-start;gap:7px;padding:10px 8px}.nx-dashboard-side .nx-mode>svg{display:none}.nx-dashboard-side .nx-mode-dot{width:12px;height:12px;margin-top:2px}.nx-mode small{font-size:10px}.nx-acceleration-copy p{font-size:11px}.nx-acceleration>.nx-button{padding-inline:12px;font-size:11px}.nx-section-heading{gap:10px}.nx-section-heading p{font-size:11px}.nx-form-grid{grid-template-columns:1fr}.nx-application-actions{grid-template-columns:1fr;gap:22px}.nx-plot{height:160px}.nx-node-list--compact{max-height:190px}}@container nx-shell (width<=520px){.nx-sidebar{flex-basis:59px;width:59px;padding:18px 6px 12px}.nx-brand{padding-bottom:18px}.nx-brand span{display:none}.nx-nav-item{border-radius:9px;gap:4px;min-height:47px}.nx-nav-item span{font-size:10px}.nx-nav-item svg{width:18px;height:18px}.nx-nav-divider{margin-block:11px}.nx-sidebar-foot>span:last-child{display:none}.nx-header{padding:20px 16px 18px}.nx-header h1{font-size:23px}.nx-header p{font-size:11px}.nx-content{padding:0 16px 22px}.nx-notice{margin:0 16px 14px}.nx-header-actions{gap:5px}.nx-live-label{font-size:10px}.nx-live-label>.nx-live-dot{display:none}.nx-acceleration{flex-wrap:wrap;gap:12px;padding:17px}.nx-acceleration-copy{min-width:130px}.nx-acceleration-copy h2{gap:7px}.nx-acceleration>.nx-button{min-height:34px;margin-left:56px}.nx-acceleration-icon{flex-basis:42px;width:42px;height:42px}.nx-panel{padding:16px}.nx-dashboard,.nx-view-stack{gap:16px}.nx-dashboard-side{grid-template-columns:minmax(0,1fr)}.nx-dashboard-side>.nx-modes{grid-column:auto}.nx-dashboard-side .nx-mode-options{display:flex}.nx-dashboard-side .nx-mode>svg{display:block}.nx-dashboard-side .nx-mode{align-items:center}.nx-plot{height:140px}.nx-speed-values{gap:23px}.nx-speed-values strong{font-size:16px}.nx-inline-form{gap:8px}.nx-inline-form>.nx-button{padding-inline:10px;font-size:11px}.nx-inline-form .nx-fit-select{min-width:82px;font-size:11px}.nx-site-shortcuts{gap:1px}.nx-site-shortcuts>span{width:100%;margin-bottom:3px}.nx-download-row{grid-template-columns:28px minmax(0,1fr) auto;gap:10px;padding-block:19px}.nx-file-icon{border-radius:8px;width:28px;height:35px}.nx-file-icon>svg{width:17px}.nx-task-title{flex-direction:column;align-items:flex-start;gap:3px}.nx-task-title>strong{max-width:100%;font-size:12px}.nx-task-title>span{font-size:9px}.nx-task-controls{gap:1px}.nx-task-controls>.nx-icon-button{min-width:27px;padding:4px}.nx-task-meta{gap:4px;font-size:9px}.nx-task-meta>span{width:100%}.nx-task-details{grid-column:1/-1;padding-top:14px}.nx-filter-tabs>button{padding-inline:8px;font-size:11px}.nx-task-list{padding-block:0}.nx-diagnose-start{padding:24px 16px 18px}.nx-diagnose-start>h2{font-size:17px}.nx-diagnose-start>.nx-inline-form{margin-top:18px}.nx-diagnose-options{gap:12px;font-size:10px}.nx-check-row{grid-template-columns:18px minmax(0,1fr) auto 47px;gap:8px}.nx-check-row strong{font-size:11px}.nx-check-row time{font-size:10px}.nx-history-row{gap:9px}.nx-history-row>span:not(.nx-history-result){display:none}.nx-history-row>time{font-size:9px}.nx-section-heading>div{min-width:0}.nx-section-heading h2{font-size:13px}.nx-section-heading>.nx-button{padding-inline:9px;font-size:11px}.nx-schedule-form{flex-wrap:wrap}.nx-schedule-form>.nx-input:first-child{flex-basis:100%}.nx-schedule-row{gap:8px}.nx-schedule-row>.nx-button:not(.nx-icon-button){padding-inline:5px;font-size:10px}.nx-schedule-row strong{font-size:11px}.nx-settings-rows>div{gap:12px}.nx-settings-rows small{font-size:10px}.nx-event{gap:8px;font-size:11px}.nx-event>time{font-size:9px}.nx-rule-row{grid-template-columns:minmax(0,1fr) 96px 24px;gap:5px}.nx-rule-row .nx-input{padding-inline:8px;font-size:11px}.nx-loading-grid{grid-template-columns:1fr}.nx-loading-grid>.nx-skeleton:last-child{display:none}}@media (prefers-reduced-motion:reduce){.nx-app *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}.nx-status-strip{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:16px;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:center;gap:16px;padding:16px 20px;display:grid}.nx-status-cell{flex-direction:column;gap:3px;min-width:0;display:flex}.nx-status-cell>span{color:var(--nx-muted);font-size:11px}.nx-status-cell>strong{text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;overflow:hidden}.nx-status-cell>em{color:var(--nx-faint);text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-style:normal;overflow:hidden}.nx-status-cell>em.is-ok{color:var(--nx-accent)}.nx-status-cell>em.is-warn{color:var(--nx-warning)}.nx-status-action{white-space:nowrap}.nx-home-link{border:1px solid var(--nx-line);background:var(--nx-panel);width:100%;color:inherit;text-align:left;border-radius:16px;align-items:center;gap:12px;padding:14px 18px;display:flex}.nx-home-link:hover{border-color:color-mix(in srgb, var(--nx-accent) 30%, var(--nx-line))}.nx-home-link-copy{flex-direction:column;flex:1;gap:2px;min-width:0;display:flex}.nx-home-link-copy>strong{font-size:13px}.nx-home-link-copy>em{color:var(--nx-muted);font-size:11px;font-style:normal}.nx-settings{grid-template-columns:168px minmax(0,1fr);align-items:start;gap:18px;display:grid}.nx-settings-tabs{flex-direction:column;gap:4px;display:flex;position:sticky;top:0}.nx-settings-tab{color:var(--nx-muted);text-align:left;background:0 0;border:1px solid #0000;border-radius:10px;align-items:center;gap:8px;padding:9px 11px;font-size:12px;display:flex}.nx-settings-tab:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx-settings-tab.is-active{border-color:color-mix(in srgb, var(--nx-accent) 26%, transparent);background:color-mix(in srgb, var(--nx-accent) 11%, transparent);color:var(--nx-accent)}.nx-settings-body{min-width:0}@media (width<=860px){.nx-settings{grid-template-columns:1fr}.nx-settings-tabs{flex-flow:wrap;position:static}}.nx-interconnect-hero{align-items:center;gap:14px;display:flex}.nx-interconnect-hero .nx-control-copy{flex:1;min-width:0}.nx-interconnect-hero h2{font-size:15px}.nx-interconnect-hero p{color:var(--nx-muted);margin-top:3px;font-size:12px}.nx-interconnect-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;display:grid}@media (width<=860px){.nx-interconnect-grid{grid-template-columns:1fr}}.nx-fact-list{flex-direction:column;gap:6px;margin:10px 0;display:flex}.nx-fact{justify-content:space-between;gap:12px;font-size:12px;display:flex}.nx-fact>span{color:var(--nx-muted)}.nx-network-result{border-top:1px solid var(--nx-line);flex-direction:column;gap:8px;margin-top:14px;padding-top:14px;display:flex}.nx-network-result>strong{font-size:14px}.nx-download-settings{padding:0}.nx-settings-toggle{width:100%;color:inherit;text-align:left;background:0 0;border:0;align-items:center;gap:10px;padding:13px 18px;display:flex}.nx-settings-toggle>span:first-of-type{font-size:13px;font-weight:600}.nx-settings-toggle>.nx-subtle{flex:1}.nx-download-settings .nx-form-grid{padding:0 18px 18px}.nx-subscribe-actions{flex-wrap:wrap;gap:8px;display:flex}.nx-subscribe-list{flex-direction:column;gap:8px;display:flex}.nx-subscribe-row{border:1px solid var(--nx-line);border-radius:10px;align-items:center;gap:10px;padding:8px 10px;display:flex}.nx-subscribe-host{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx-form-field--wide{grid-column:span 2}.nx-form-field--wide>small{font-size:11px}", fh = ".btn{justify-content:center;align-items:center;gap:var(--space-1);font:inherit;white-space:nowrap;cursor:pointer;transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);border:1px solid #0000;display:inline-flex}.btn:disabled{opacity:.45;cursor:default}.btn:not(:disabled):active{transform:translateY(1px)}.btn--secondary,.btn--primary,.btn--quiet{border-radius:12px;min-height:32px;padding:8px 11px;font-size:13px}.btn--primary{background:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0));color:var(--settings-control-text,var(--theme-control-text,#2e3138))}.btn--primary.btn--material{background:var(--settings-control-background,var(--theme-control-background,var(--theme-control-solid,#fbf7f0)));background-image:var(--theme-control-image,none);background-size:var(--theme-control-image-size,auto);background-repeat:var(--theme-control-image-repeat,no-repeat);-webkit-backdrop-filter:var(--theme-control-glass-filter,none);backdrop-filter:var(--theme-control-glass-filter,none);background-position:50%}.btn--primary:hover:not(:disabled){filter:brightness(.94)}.btn--secondary{background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent);color:var(--settings-main-text,var(--theme-main-text,#f2efeb))}.btn--secondary:hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--secondary:active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-press), transparent)}:is(.btn--quiet,.btn--ghost){color:var(--settings-main-text,var(--theme-main-text,#f2efeb));background:0 0}:is(.btn--quiet,.btn--ghost):hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}:is(.btn--quiet,.btn--ghost):active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--ghost{border-radius:var(--radius-sm);min-height:32px;padding:0 7px;font-size:12px}.btn--danger{color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)))}.btn--danger:hover:not(:disabled){color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)));background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}.btn.btn--sm{border-radius:var(--radius-sm);min-height:30px;padding:0 14px;font-size:12px}@media (prefers-reduced-motion:reduce){.btn{transition:none}.btn:not(:disabled):active{transform:none}}", ph = ".sunday-switch{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));--sunday-w:40px;--sunday-h:24px;--sunday-pad:3px;--sunday-thumb:16px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb));cursor:pointer;flex:none;align-items:center;display:inline-flex;position:relative}.sunday-switch--sm{--sunday-w:34px;--sunday-h:20px;--sunday-pad:2px;--sunday-thumb:14px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb))}.sunday-switch__input{z-index:2;opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;inset:0}.sunday-switch__input:disabled{cursor:not-allowed}.sunday-switch__track{width:var(--sunday-w);height:var(--sunday-h);border:1px solid color-mix(in srgb, var(--sunday-area-text) 18%, transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--sunday-area-text) 6%, transparent);transition:background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);flex:none;position:relative}.sunday-switch__thumb{top:var(--sunday-pad);left:var(--sunday-pad);width:var(--sunday-thumb);height:var(--sunday-thumb);border-radius:calc(var(--radius-sm) / 2);background:color-mix(in srgb, var(--sunday-area-text) 46%, transparent);transition:transform var(--dur-slow) var(--ease-out), background-color var(--dur-base) var(--ease-out);position:absolute}.sunday-switch:hover .sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 32%, transparent)}.sunday-switch:hover .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 62%, transparent)}.sunday-switch__input:checked+.sunday-switch__track{border-color:var(--sunday-signal);background:var(--sunday-signal)}.sunday-switch__input:checked+.sunday-switch__track .sunday-switch__thumb{background:var(--sunday-signal-ink);transform:translateX(var(--sunday-travel))}.sunday-switch:hover .sunday-switch__input:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink));background:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink))}.sunday-switch__input:focus-visible+.sunday-switch__track{outline:2px solid var(--blue);outline-offset:2px}.sunday-switch:has(.sunday-switch__input:disabled){cursor:not-allowed}.sunday-switch__input:disabled+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 10%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 4%, transparent)}.sunday-switch__input:disabled+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 24%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 12%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 12%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 44%, transparent);transform:translateX(var(--sunday-travel))}.sunday-switch__label{color:inherit;font-size:inherit;white-space:nowrap;margin-inline-start:var(--space-2);line-height:1.3}@media (prefers-reduced-motion:reduce){.sunday-switch__track,.sunday-switch__thumb{transition:none}}", mh = ".ui-select{--ui-select-arrow-inset:11px;--ui-select-arrow-size:7px;--ui-select-arrow-gap:var(--space-1);min-width:0;position:relative}.ui-select-trigger{border:1px solid color-mix(in srgb, var(--settings-control-text,var(--theme-control-text,#f4f1ec)) 12%, transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--settings-control-solid,var(--theme-control-solid,#242424)) 70%, transparent);width:100%;min-height:32px;color:var(--settings-control-text,var(--theme-control-text,#f4f1ec));padding:0 calc(var(--ui-select-arrow-inset) + var(--ui-select-arrow-size) + var(--ui-select-arrow-gap)) 0 var(--space-2);text-align:left;align-items:center;font-size:13px;display:inline-flex}.ui-select-trigger:disabled{opacity:.45;cursor:default}.ui-select-trigger span:first-child{white-space:nowrap;text-overflow:ellipsis;min-width:0;overflow:hidden}.ui-select-arrow{right:var(--ui-select-arrow-inset);width:var(--ui-select-arrow-size);height:var(--ui-select-arrow-size);opacity:.7;transition:transform var(--dur-fast) var(--ease-out);border-bottom:1.5px solid;border-right:1.5px solid;position:absolute;top:50%;transform:translateY(-65%)rotate(45deg)}.ui-select.open .ui-select-arrow{transform:translateY(-35%)rotate(225deg)}.ui-select-menu{z-index:var(--ui-select-layer,var(--z-popover,60));border:1px solid color-mix(in srgb, currentColor 12%, transparent);border-radius:var(--radius);background:var(--settings-control-solid,var(--theme-control-background,#242424));max-height:320px;color:var(--settings-control-text,var(--theme-control-text,#f4f1ec));box-shadow:var(--shadow-md);transform-origin:top;gap:4px;padding:6px;display:grid;position:fixed;top:0;left:0;overflow:auto}.ui-select-menu--up{transform-origin:bottom}.ui-select-group{gap:2px;display:grid}.ui-select-group+.ui-select-group{border-top:1px solid color-mix(in srgb, currentColor 12%, transparent);margin-top:6px;padding-top:6px}.ui-select-group-label{color:color-mix(in srgb, currentColor 72%, transparent);white-space:nowrap;text-overflow:ellipsis;padding:4px 9px 3px;font-size:12px;font-weight:700;line-height:1.35;overflow:hidden}.ui-select-option{min-height:30px;color:inherit;text-align:left;white-space:nowrap;text-overflow:ellipsis;background:0 0;border:0;border-radius:0;padding:5px 9px;font-size:13px;line-height:1.35;display:block;position:relative;overflow:hidden}.ui-select-option:before{content:\"\";pointer-events:none;-webkit-mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);-webkit-mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);background:0 0;border-radius:0;position:absolute;inset:0}.ui-select-option:hover:before,.ui-select-option:focus-visible:before{background:color-mix(in srgb, currentColor var(--alpha-hover), transparent)}.ui-select-option:focus-visible{outline:none}.ui-select-option.active:before{background:color-mix(in srgb, currentColor var(--alpha-active), transparent)}.ui-select-option.active.active-accent{color:var(--green,#32d17d);background:0 0}.ui-select-option.separator-before{margin-top:7px;position:relative}.ui-select-option.separator-before:after{content:\"\";background:color-mix(in srgb, currentColor 16%, transparent);height:1px;position:absolute;top:-4px;left:9px;right:9px}.ui-select-option.disabled{opacity:.45;cursor:default}@media (prefers-reduced-motion:reduce){.ui-select-arrow{transition:none}}";
+}, rg = ".nx-app.nx2{--nx-accent:var(--theme-control-solid,#b3e9d0);--nx-accent-ink:var(--theme-control-text,#17251e);--sunday-signal:var(--nx-accent);--sunday-signal-ink:var(--nx-accent-ink);--sunday-area-text:var(--nx-text);--sunday-w:38px;--sunday-h:22px;--sunday-thumb:16px;--sunday-travel:16px;--sunday-pad:2px;--radius-sm:6px;--dur-base:.15s;--ease-out:cubic-bezier(.16, 1, .3, 1);--nx2-gap:22px;--nx2-rail:168px;grid-template-columns:var(--nx2-rail) minmax(0, 1fr);background:var(--nx-bg);height:100%;min-height:420px;color:var(--nx-text);display:grid}.nx2-rail{border-right:1px solid var(--nx-line);background:var(--nx-rail);scrollbar-width:none;flex-direction:column;gap:6px;padding:18px 12px 14px;display:flex}.nx2-rail::-webkit-scrollbar{display:none}.nx2-brand{color:var(--nx-accent);letter-spacing:.02em;align-items:center;gap:8px;padding:2px 8px 16px;font-size:12px;font-weight:620;display:flex}.nx2-rail nav{flex-direction:column;gap:2px;display:flex}.nx2-rail-item{color:var(--nx-muted);text-align:left;background:0 0;border:0;border-radius:8px;align-items:center;gap:9px;padding:9px 10px;font-size:13px;transition:background .15s,color .15s;display:flex}.nx2-rail-item:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx2-rail-item.is-active{background:var(--nx-accent);color:var(--nx-accent-ink);font-weight:600}.nx2-rail-settings{margin-top:10px}.nx2-dot{background:var(--nx-accent);width:6px;height:6px;box-shadow:0 0 0 3px color-mix(in srgb, var(--nx-accent) 18%, transparent);border-radius:50%;margin:12px 10px 0}.nx2-dot.is-off{background:var(--nx-faint);box-shadow:none}.nx-app.nx2.nx2--direct{grid-template:minmax(0,1fr)/minmax(0,1fr)}.nx2-main{flex-direction:column;min-width:0;display:flex}.nx2-top{border-bottom:1px solid var(--nx-line);flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 14px;padding:16px 26px;display:flex}.nx2-top h1{clip-path:inset(50%);white-space:nowrap;width:1px;height:1px;position:absolute;overflow:hidden}.nx2-top-live{color:var(--nx-muted);font-variant-numeric:tabular-nums;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px 14px;margin-left:auto;font-size:12px;display:flex}.nx2-top-live b{color:var(--nx-text);font-weight:600}.nx2-banner{border-bottom:1px solid var(--nx-line);background:color-mix(in srgb, var(--nx-accent) 8%, transparent);align-items:center;gap:10px;margin:0;padding:9px 26px;font-size:12px;display:flex}.nx2-banner--error{background:color-mix(in srgb, var(--nx-error) 12%, transparent);color:var(--nx-error)}.nx2-body{flex:1;min-height:0;padding:20px 26px 34px;overflow:auto}.nx2-body>*{width:100%;max-width:1080px;margin-inline:auto}.nx2-page{gap:var(--nx2-gap);flex-direction:column;display:flex}.nx2-loading{color:var(--nx-muted);padding:40px 0;font-size:13px}.nx2-metrics{border:1px solid var(--nx-line);border-radius:12px;grid-template-columns:repeat(4,minmax(0,1fr));display:grid;overflow:hidden}.nx2-metric{flex-direction:column;gap:4px;min-width:0;padding:13px 16px;display:flex}.nx2-metric+.nx2-metric{border-left:1px solid var(--nx-line)}.nx2-metric>span{color:var(--nx-muted);align-items:center;gap:5px;font-size:11px;display:flex}.nx2-metric>strong{font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap;text-overflow:ellipsis;font-size:18px;font-weight:600;overflow:hidden}.nx2-metric[data-stat=download]>strong{color:var(--nx-accent)}.nx2-group{flex-direction:column;gap:10px;display:flex}.nx2-group-head{align-items:baseline;gap:10px;display:flex}.nx2-group-head h2{letter-spacing:.01em;color:var(--nx-text);font-size:13px;font-weight:620}.nx2-group-head>.nx2-row-hint{flex:1}.nx2-rows{flex-direction:column;display:flex}.nx2-row{border-top:1px solid color-mix(in srgb, var(--nx-line) 70%, transparent);align-items:center;gap:12px;min-width:0;padding:9px 0;font-size:13px;display:flex}.nx2-row:first-child{border-top-color:var(--nx-line)}.nx2-row--cols{grid-template-columns:104px auto minmax(0,1fr);align-items:center;display:grid}.nx2-row--button{width:100%;color:inherit;text-align:left;background:0 0;border-bottom:0;border-left:0;border-right:0}.nx2-row--button:hover{background:color-mix(in srgb, var(--nx-text) 4%, transparent)}.nx2-row-label{width:104px;color:var(--nx-muted);flex:none;font-size:12px}.nx2-row-value{flex:1;min-width:0}.nx2-row-hint{color:var(--nx-faint);min-width:0;font-size:12px}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto 90px;gap:12px;display:grid}.nx2-mini-track{background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;height:3px;display:block;overflow:hidden}.nx2-mini-track>span{background:var(--nx-accent);border-radius:inherit;height:100%;display:block}.nx2-tag{border:1px solid var(--nx-line);color:var(--nx-muted);white-space:nowrap;border-radius:999px;align-items:center;gap:4px;padding:1px 7px;font-size:11px;display:inline-flex}.nx2-tag.is-ok{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent);border-color:#0000}.nx2-tag.is-bad{background:color-mix(in srgb, var(--nx-error) 16%, transparent);color:var(--nx-error);border-color:#0000}.nx2-tag.is-warn{background:color-mix(in srgb, var(--nx-warning) 16%, transparent);color:var(--nx-warning);border-color:#0000}.nx2-note{color:var(--nx-faint);margin:0;font-size:11px;line-height:1.6}.nx2-note--tight{margin-top:-4px}.nx2-empty-line{color:var(--nx-faint);margin:0;padding:6px 0;font-size:12px}.nx2-bad{color:var(--nx-error)}.nx2-dim{color:var(--nx-faint)}.nx2-mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,Cascadia Mono,Consolas,monospace;font-size:12px}.nx2-ellipsis{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.nx2-wide{justify-content:space-between;width:100%}.nx2-link{color:var(--nx-muted);white-space:nowrap;background:0 0;border:0;align-items:center;gap:4px;padding:2px 0;font-size:12px;display:inline-flex}.nx2-link:hover:not(:disabled){color:var(--nx-accent)}.nx2-icon{width:26px;height:26px;color:var(--nx-muted);background:0 0;border:1px solid #0000;border-radius:7px;place-items:center;display:inline-grid}.nx2-icon:hover:not(:disabled){background:color-mix(in srgb, var(--nx-text) 8%, transparent);color:var(--nx-text)}.nx2-actions{flex-wrap:wrap;gap:8px;display:flex}.nx2-input{border:1px solid var(--nx-line);background:var(--nx-input);min-height:32px;color:var(--nx-text);border-radius:8px;min-width:0;padding:6px 10px;font-size:13px}.nx2-input--lg{min-height:38px;font-size:13px}.nx2-input:focus-visible{outline:1px solid color-mix(in srgb, var(--nx-accent) 70%, transparent);outline-offset:1px}.nx2-composer{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:12px;flex-direction:column;gap:10px;padding:16px;display:flex}.nx2-composer.is-dragging{border-color:var(--nx-accent)}.nx2-composer-line{gap:8px;min-width:0;display:flex}.nx2-composer-line>.nx2-input{flex:1;min-width:0}.nx2-composer--inline{background:0 0;border:0;flex-direction:row;padding:0}.nx2-composer--inline>.nx2-input{flex:1}.nx2-save-line{color:var(--nx-muted);flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;display:flex}.nx2-save-line b{color:var(--nx-text);overflow-wrap:anywhere;font-family:ui-monospace,Cascadia Mono,Consolas,monospace;font-size:12px;font-weight:550}.nx2-dir-editor{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.nx2-dir-editor>.nx2-input{flex:1;min-width:200px}.nx2-advanced-toggle{align-self:flex-start}.nx2-form-grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;display:grid}.nx2-form-grid>label,.nx2-form-grid>div{color:var(--nx-muted);flex-direction:column;gap:5px;font-size:11px;display:flex}.nx2-form-actions{justify-content:flex-end}.nx2-radio-row{color:var(--nx-muted);flex-wrap:wrap;gap:14px;font-size:12px;display:flex}.nx2-radio-row label{align-items:center;gap:5px;display:inline-flex}.nx2-toolbar{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;display:flex}.nx-filter-tabs{border:1px solid var(--nx-line);border-radius:9px;flex-wrap:wrap;gap:2px;padding:2px;display:flex}.nx-filter-tabs button{white-space:nowrap;color:var(--nx-muted);background:0 0;border:0;border-radius:7px;padding:5px 10px;font-size:12px}.nx-filter-tabs button.active{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent)}.nx2-tasks{flex-direction:column;display:flex}.nx2-task{border-top:1px solid var(--nx-line);flex-direction:column;gap:6px;padding:12px 0;display:flex}.nx2-task-main{align-items:center;gap:8px;min-width:0;display:flex}.nx2-task-name{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx2-task-bar{align-items:center;gap:10px;display:flex}.nx2-track{background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;flex:1;height:4px;overflow:hidden}.nx2-track>span{border-radius:inherit;background:var(--nx-accent);height:100%;transition:width .2s;display:block}.nx2-task-pct{text-align:right;width:38px;color:var(--nx-muted);font-variant-numeric:tabular-nums;font-size:11px}.nx2-task-meta{color:var(--nx-faint);flex-wrap:wrap;gap:12px;font-size:11px;display:flex}.nx2-task-actions{flex-wrap:wrap;align-items:center;gap:10px;display:flex}.nx2-task-detail{color:var(--nx-text);flex-wrap:wrap;align-items:center;gap:10px;padding-top:6px;font-size:12px;display:flex}.nx2-table{border-collapse:collapse;width:100%;font-size:12px}.nx2-table th{text-align:left;color:var(--nx-faint);border-bottom:1px solid var(--nx-line);padding:6px 0;font-size:11px;font-weight:500}.nx2-table td{border-bottom:1px solid color-mix(in srgb, var(--nx-line) 60%, transparent);padding:7px 0}.nx2-table td:last-child{white-space:nowrap}.nx2-check{border:1px solid var(--nx-line);background:color-mix(in srgb, var(--nx-accent) 5%, var(--nx-panel));border-radius:12px;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding:18px 20px;display:flex}.nx2-check h2{margin-bottom:3px;font-size:15px;font-weight:620}.nx2-verdict{margin:0;font-size:14px;font-weight:600}.nx2-site-result{flex-direction:column;gap:8px;padding-top:6px;display:flex}.nx2-two{gap:var(--nx2-gap);grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);display:grid}@media (width<=900px){.nx2-two{grid-template-columns:1fr}}@media (width<=760px){.nx-app.nx2{grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr)}.nx2-rail{border-right:0;border-bottom:1px solid var(--nx-line);flex-direction:row;align-items:center;gap:2px;padding:8px 10px;overflow:auto hidden}.nx2-brand{padding:0 6px 0 2px}.nx2-brand span{display:none}.nx2-rail nav{scrollbar-width:none;flex-direction:row;flex:auto;gap:2px;min-width:0;overflow-x:auto}.nx2-rail nav::-webkit-scrollbar{display:none}.nx2-rail-settings{flex:none}.nx2-rail-item{white-space:nowrap;flex-direction:row;flex:none;padding:7px 10px;font-size:12px}.nx2-rail-settings{margin-top:0;margin-left:auto}.nx2-dot{flex:none;margin:0 4px 0 8px}.nx2-top{padding:10px 14px}.nx2-top h1{font-size:16px}.nx2-top-live{gap:10px;font-size:11px}.nx2-top-live>span{white-space:nowrap}.nx2-banner{padding:8px 14px}.nx2-body{padding:12px 14px 26px}.nx2-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.nx2-metric{padding:11px 12px}.nx2-metric>strong{font-size:16px}.nx2-metric:nth-child(3){border-left:0;border-top:1px solid var(--nx-line)}.nx2-metric:nth-child(4){border-top:1px solid var(--nx-line)}.nx2-row--cols{grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:4px 10px;display:grid}.nx2-row--cols>:nth-child(n+3){grid-column:1/-1}.nx2-row-label{white-space:nowrap;width:auto}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto}.nx2-mini-track{display:none}.nx2-task-actions{gap:8px}.nx2-composer{padding:12px}.nx2-toolbar{flex-direction:column;align-items:flex-start}}.nx2-settings{grid-template-columns:150px minmax(0,1fr);align-items:start;gap:26px;display:grid}.nx2-settings-tabs{flex-direction:column;gap:2px;display:flex;position:sticky;top:0}.nx2-settings-tab{color:var(--nx-muted);text-align:left;background:0 0;border:0;border-radius:8px;align-items:center;gap:8px;padding:8px 10px;font-size:12px;display:flex}.nx2-settings-tab:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx2-settings-tab.is-active{background:var(--nx-accent);color:var(--nx-accent-ink);font-weight:600}.nx2-settings-body{min-width:0}@media (width<=900px){.nx2-settings{grid-template-columns:1fr;gap:12px}.nx2-settings-tabs{flex-flow:wrap;position:static}}.nx-kicker{display:none}.nx-panel{background:0 0;border-radius:12px}.nx-section-heading h2{font-size:13px;font-weight:620}.nx-panel-heading{padding-bottom:6px}.nx-view-stack{flex-direction:column;gap:18px;display:flex}.nx-subscribe-actions .nx-button{border-radius:8px;min-height:32px}@media (width<=620px){.nx2-rail-item{gap:5px;padding:7px;font-size:11px}.nx2-brand,.nx2-dot{display:none}}.nx2-home{gap:16px}.nx2-station{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:14px;flex-direction:column;gap:10px;min-width:0;padding:14px 16px;display:flex}.nx2-station-download{align-items:center;gap:10px;min-width:0;display:flex}.nx2-station-download>.nx2-input{flex:1;min-width:0}.nx2-station-icon{background:color-mix(in srgb, var(--nx-text) 7%, transparent);width:34px;height:34px;color:var(--nx-muted);border-radius:10px;flex:0 0 34px;place-items:center;display:grid}.nx2-station-icon.is-on{background:color-mix(in srgb, var(--nx-accent) 16%, transparent);color:var(--nx-accent)}.nx2-station-foot{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;min-width:0;display:flex}.nx2-station-foot>.nx2-row-hint{white-space:normal;overflow-wrap:anywhere;flex:100%;min-width:0}.nx2-station-foot>.nx2-link{margin-left:auto}.nx2-stations{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;display:grid}.nx2-station-top{align-items:center;gap:10px;display:flex}.nx2-station-title{flex:1;font-size:13px;font-weight:600}.nx2-station-state{color:var(--nx-faint);margin:0;font-size:11px}.nx2-station-add{align-self:flex-start}@media (width<=760px){.nx2-stations{grid-template-columns:1fr}}.nx-app .sunday-switch{align-items:center;gap:8px;display:inline-flex;position:relative}.nx-app .sunday-switch__input{opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;inset:0}.nx-app .sunday-switch__track{border:1px solid var(--nx-line);background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;flex:0 0 38px;width:38px;height:22px;transition:background .16s,border-color .16s;display:block;position:relative}.nx-app .sunday-switch__thumb{background:color-mix(in srgb, var(--nx-text) 62%, transparent);border-radius:50%;width:16px;height:16px;transition:transform .16s,background .16s;position:absolute;top:2px;left:2px}.nx-app .sunday-switch__input:checked+.sunday-switch__track{border-color:var(--nx-accent);background:var(--nx-accent)}.nx-app .sunday-switch__input:checked+.sunday-switch__track .sunday-switch__thumb{background:var(--nx-accent-ink);transform:translate(16px)}.nx-app .sunday-switch__input:disabled{cursor:default}.nx-app .sunday-switch:has(.sunday-switch__input:disabled){opacity:.5}.nx-app .ui-select-arrow{border-top-color:var(--nx-text)}.nx2-row--node{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;display:grid}.nx2-node-choice{color:inherit;text-align:left;background:0 0;border:0;grid-template-columns:18px minmax(0,1fr) auto 64px 52px;align-items:center;gap:10px;padding:3px 0;display:grid}.nx2-node-choice[aria-pressed=true]{color:var(--nx-accent)}.nx2-node-check{border:1px solid var(--nx-line);width:18px;height:18px;color:var(--nx-accent);border-radius:50%;place-items:center;display:grid}.nx2-node-choice[aria-pressed=true] .nx2-node-check{border-color:var(--nx-accent);background:color-mix(in srgb, var(--nx-accent) 16%, transparent)}.nx2-node-name{text-overflow:ellipsis;white-space:nowrap;font-size:13px;overflow:hidden}.nx2-node-meter{background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;height:4px;overflow:hidden}.nx2-node-meter>i{background:var(--nx-accent);height:100%;display:block}.nx2-node-meter>i.is-mid{background:var(--nx-warning)}.nx2-node-meter>i.is-slow{background:var(--nx-error)}.nx2-node-meter>i.is-unknown{background:color-mix(in srgb, var(--nx-text) 24%, transparent)}.nx2-node-ms{text-align:right;color:var(--nx-muted);font-variant-numeric:tabular-nums;font-size:11px}.nx2-skeleton-line{background:color-mix(in srgb, var(--nx-text) 10%, transparent);border-radius:6px;width:60%;height:10px;display:block}@media (width<=760px){.nx2-node-choice{grid-template-columns:18px minmax(0,1fr) 56px 48px}.nx2-node-choice>.nx2-row-hint{display:none}}.nx2-tag{justify-self:start;width:fit-content}.nx2-verdict{flex-wrap:wrap;align-items:baseline;gap:4px 8px;display:flex}.nx2-row--action{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;display:flex}.nx2-row--action>.nx2-row-value{flex:240px;min-width:0}.nx2-save-line>b{flex:240px;order:2}.nx2-save-line>.nx2-link{order:3}.nx2-save-line>.nx2-row-hint{order:4}.nx2-check{background:0 0;gap:12px;padding:14px 16px}.nx2-check h2{align-items:center;gap:8px;font-size:14px;display:flex}.nx2-check .nx2-note{font-size:11px}@media (width<=620px){.nx2-settings-tabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;display:grid}.nx2-settings-tab{justify-content:flex-start}.nx2-check{flex-direction:column;align-items:stretch}.nx2-check>.en-action{justify-content:center;width:100%}}.nx-app .nx-panel-heading{flex-wrap:wrap;align-items:center;gap:10px;display:flex}.nx-app .nx-panel-heading h2{align-items:center;gap:6px;font-size:13px;font-weight:620;display:inline-flex}.nx-app .nx-panel-heading .nx-subtle{color:var(--nx-faint);font-size:11px}@media (width<=620px){.nx2-station-download>.nx2-station-icon{display:none}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto;align-items:center;display:grid}.nx2-row--task>.nx2-mini-track{grid-column:1/-1;display:block}}.nx2-row-label{align-items:center;gap:5px;display:inline-flex}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;display:grid}.nx2-row--task>.nx2-mini-track{grid-column:1/-1}@media (width<=620px){.nx2-row--task>.nx2-mini-track{display:block}}.nx2-link>.is-open{transform:rotate(90deg)}.nx2-link>svg{transition:transform .15s}.workspace-main.nx-plugin-full{padding:0!important}.workspace-main.nx-plugin-full>.thread-header[data-full-area-header]{display:none}.workspace-main.nx-plugin-full .split-plugin-page{border-radius:0}.workspace-main.nx-plugin-full .split-content-toolbar{display:none}.workspace-main.nx-plugin-full .split-plugin-page__host{padding:0}.workspace-main.nx-plugin-full .plugin-page-instance,.workspace-main.nx-plugin-full .nx-mount{height:100%;min-height:0}.nx-host>.split-content-toolbar{display:none}.nx-host>.split-plugin-page__host{padding:0}.nx-mount{height:min(780px,76vh);min-height:420px}.nx-host .nx-mount{height:100%;min-height:360px}.nx-mount--quick{height:auto!important;min-height:0!important}.nx-app{--nx-bg:var(--theme-main-background,#111416);--nx-rail:color-mix(in srgb, var(--theme-main-background,#111416) 86%, var(--theme-main-text,#e8eeeb));--nx-panel:color-mix(in srgb, var(--theme-main-background,#111416) 92%, var(--theme-main-text,#e8eeeb));--nx-panel-hover:color-mix(in srgb, var(--theme-main-background,#111416) 84%, var(--theme-main-text,#e8eeeb));--nx-input:color-mix(in srgb, var(--theme-main-background,#111416) 78%, var(--theme-main-text,#e8eeeb));--nx-text:var(--theme-main-text,#e8eeeb);--nx-muted:color-mix(in srgb, var(--theme-main-text,#e8eeeb) 62%, transparent);--nx-faint:color-mix(in srgb, var(--theme-main-text,#e8eeeb) 42%, transparent);--nx-line:var(--theme-main-border,color-mix(in srgb, var(--theme-main-text,#e8eeeb) 14%, transparent));--nx-accent:var(--green,#8ae6bf);--nx-accent-ink:color-mix(in srgb, var(--green,#8ae6bf) 18%, #000);--nx-error:var(--red,#ef9c9f);--nx-warning:var(--orange,var(--nx-warning));background:var(--nx-bg);width:100%;height:100%;min-height:360px;color:var(--nx-text);font-family:var(--font-sans,Inter, \"Segoe UI\", \"Microsoft YaHei\", sans-serif);text-align:left;border-radius:0;font-size:13px;line-height:1.5;display:flex;overflow:hidden;container:nx-shell/inline-size}.nx-app *{box-sizing:border-box}.nx-app button,.nx-app input,.nx-app select,.nx-app textarea{font:inherit}.nx-app button{cursor:pointer}.nx-app button:disabled{cursor:default;opacity:.42}.nx-app svg{vertical-align:middle;flex-shrink:0}.nx-app h1,.nx-app h2,.nx-app h3,.nx-app p{margin:0}.nx-app h2{letter-spacing:-.015em;font-size:14px;font-weight:600;line-height:1.5}.nx-app h3{font-size:13px;font-weight:600}.nx-app button:focus-visible,.nx-app a:focus-visible{outline:2px solid var(--nx-accent);outline-offset:3px}.nx-app input:focus-visible,.nx-app textarea:focus-visible,.nx-app select:focus-visible{outline:1px solid color-mix(in srgb, var(--nx-accent) 65%, transparent);outline-offset:1px}.nx-app ::selection{color:var(--nx-text);background:#315846}.nx-sidebar{background:var(--nx-rail);border-right:1px solid var(--nx-line);flex-direction:column;flex:0 0 88px;align-items:stretch;width:88px;padding:22px 12px 16px;display:flex}.nx-brand{color:var(--nx-accent);flex-direction:column;align-items:center;gap:7px;padding-bottom:24px;display:flex}.nx-brand span{letter-spacing:.02em;color:var(--nx-muted);font-size:10px;font-weight:550}.nx-sidebar nav{flex-direction:column;flex:1;gap:5px;min-height:0;display:flex;overflow-y:auto}.nx-nav-item{min-height:53px;color:var(--nx-muted);background:0 0;border:0;border-radius:11px;flex-direction:column;justify-content:center;align-items:center;gap:5px;transition:background .16s,color .16s;display:flex;position:relative}.nx-nav-item span{font-size:11px}.nx-nav-item:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx-nav-item.is-active{background:color-mix(in srgb, var(--nx-accent) 11%, transparent);color:var(--nx-accent)}.nx-nav-item.is-active:before{content:\"\";background:var(--nx-accent);border-radius:2px;width:2px;position:absolute;top:13px;bottom:13px;left:0}.nx-nav-divider{background:var(--nx-line);height:1px;margin:14px 8px}.nx-sidebar-foot{color:var(--nx-faint);justify-content:center;align-items:center;gap:6px;margin-top:auto;padding-top:26px;font-size:10px;display:flex}.nx-live-dot{background:var(--nx-accent);border-radius:50%;flex:none;width:6px;height:6px;display:inline-block}.nx-live-dot.is-offline{background:var(--nx-faint)}.nx-workspace{flex-direction:column;flex:1;min-width:0;display:flex;overflow:hidden}.nx-header{border-bottom:1px solid var(--nx-line);flex-shrink:0;justify-content:space-between;align-items:center;gap:16px;padding:22px 30px 18px;display:flex}.nx-header h1{letter-spacing:-.035em;font-size:25px;font-weight:620;line-height:1.3}.nx-header p{color:var(--nx-faint);margin-top:5px;font-size:12px}.nx-header-actions{align-items:center;gap:15px;display:flex}.nx-live-label{color:var(--nx-muted);align-items:center;gap:7px;font-size:11px;display:flex}.nx-working{color:var(--nx-muted);font-size:12px}.nx-content{flex:1;min-height:0;padding:20px 30px 30px;overflow:auto}.nx-content>*{width:100%;min-width:0;max-width:1180px;margin-inline:auto}.nx-eyebrow{color:var(--nx-faint);letter-spacing:.18em;margin-bottom:6px;font-size:9px;font-weight:600;display:block}.nx-page-enter-active,.nx-page-leave-active{transition:opacity .18s,transform .18s}.nx-page-enter-from{opacity:0;transform:translateY(6px)}.nx-page-leave-to{opacity:0;transform:translateY(-4px)}.nx-home{flex-direction:column;gap:16px;display:flex}.nx-stat-bar{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:16px;grid-template-columns:repeat(4,minmax(0,1fr));display:grid;overflow:hidden}.nx-stat{flex-direction:column;gap:5px;min-width:0;padding:15px 20px;display:flex}.nx-stat+.nx-stat{border-left:1px solid var(--nx-line)}.nx-stat>span{color:var(--nx-muted);align-items:center;gap:6px;font-size:11px;display:flex}.nx-stat>strong{font-variant-numeric:tabular-nums;letter-spacing:-.025em;text-overflow:ellipsis;white-space:nowrap;font-size:20px;font-weight:600;overflow:hidden}.nx-stat[data-stat=download]>strong{color:var(--nx-accent)}.nx-home-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;display:grid}.nx-quick-card{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:18px;flex-direction:column;gap:15px;min-height:236px;padding:20px;transition:border-color .18s;display:flex}.nx-quick-card.is-on{border-color:color-mix(in srgb, var(--nx-accent) 34%, var(--nx-line))}.nx-quick-head{align-items:center;gap:10px;min-width:0;display:flex}.nx-quick-icon{background:var(--nx-input);width:38px;height:38px;color:var(--nx-muted);border-radius:12px;flex:0 0 38px;place-items:center;display:grid}.nx-route-icon{background:color-mix(in srgb, var(--nx-accent) 12%, transparent);width:38px;height:38px;color:var(--nx-accent);border-radius:12px;flex:0 0 38px;place-items:center;display:grid}.nx-quick-card.is-on .nx-quick-icon{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent)}.nx-quick-title{flex:1;min-width:0}.nx-quick-title h2{font-size:14px}.nx-quick-title p{color:var(--nx-faint);margin-top:1px;font-size:10px}.nx-quick-state{border:1px solid var(--nx-line);color:var(--nx-muted);white-space:nowrap;border-radius:999px;padding:3px 8px;font-size:10px}.nx-quick-state.is-live{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent);border-color:#0000}.nx-quick-main{flex-direction:column;gap:3px;min-width:0;display:flex}.nx-quick-main>strong{letter-spacing:-.02em;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:600;overflow:hidden}.nx-quick-main>p{color:var(--nx-muted);text-overflow:ellipsis;white-space:nowrap;font-size:11px;overflow:hidden}.nx-quick-actions{align-items:center;gap:8px;margin-top:auto;display:flex}.nx-quick-actions>.nx-button:first-child{flex:1;min-height:38px}.nx-quick-link{color:var(--nx-muted);gap:3px;padding-inline:8px;font-size:11px}.nx-quick-actions--stack{flex-direction:column;align-items:stretch;gap:6px}.nx-home-download{gap:8px;min-width:0;display:flex}.nx-home-download>.nx-input{flex:1;min-width:0;min-height:38px}.nx-home-download>.nx-button{border-radius:var(--radius-sm,6px);gap:7px;min-height:34px;padding:7px 12px;font-size:12px;font-weight:550;line-height:1.4}.nx-button svg{stroke-width:1.7px}.nx-icon-button{min-width:32px;min-height:32px;padding:6px}.nx-danger-text{color:var(--nx-error)}.nx-actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.nx-notice{background:color-mix(in srgb, var(--nx-accent) 9%, var(--nx-panel));color:var(--nx-text);border:1px solid var(--nx-line);border-radius:10px;flex-shrink:0;justify-content:space-between;align-items:center;gap:12px;margin:0 30px 18px;padding:10px 12px;font-size:12px;display:flex}.nx-notice--error{color:var(--nx-error);background:#2e2023;border-color:#4b3037}.nx-notice>span{overflow-wrap:anywhere;min-width:0}.nx-notice .nx-button{color:inherit;flex-shrink:0}.nx-acceleration{background:color-mix(in srgb, var(--nx-accent) 7%, var(--nx-panel));align-items:center;gap:17px;padding:23px 24px;display:flex}.nx-acceleration-icon{background:color-mix(in srgb, var(--nx-accent) 10%, var(--nx-panel));width:52px;height:52px;color:var(--nx-muted);border-radius:16px;flex:0 0 52px;place-items:center;display:grid}.nx-acceleration-icon.is-on{color:var(--nx-accent);background:#294d3a}.nx-acceleration-copy{flex:1;min-width:0}.nx-acceleration-copy h2{align-items:center;gap:10px;font-size:17px;font-weight:600;display:flex}.nx-acceleration-copy p{color:var(--nx-muted);overflow-wrap:anywhere;margin-top:6px;font-size:12px}.nx-badge{border:1px solid var(--nx-line);color:var(--nx-muted);white-space:nowrap;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:450}.nx-badge.is-on{color:var(--nx-accent);background:#233a2d;border-color:#3e5c4a}.nx-acceleration>.nx-button{min-height:39px;padding-inline:16px}.nx-node-toolbar{justify-content:space-between;align-items:center;gap:12px;margin:-2px 0 10px;display:flex}.nx-optimize{white-space:nowrap;margin-left:auto}.nx-node-head-actions{align-items:center;gap:6px;display:flex}.nx-line-groups{flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px;display:flex}.nx-line-group{border:1px solid var(--nx-line);color:var(--nx-muted);background:0 0;border-radius:999px;padding:6px 12px;font-size:11px;transition:background .16s,border-color .16s,color .16s}.nx-line-group:hover{background:var(--nx-panel-hover);color:var(--nx-text)}.nx-line-group.is-active{border-color:color-mix(in srgb, var(--nx-accent) 42%, var(--nx-line));background:color-mix(in srgb, var(--nx-accent) 10%, transparent);color:var(--nx-text)}.nx-line-groups .nx-subtle{margin-left:auto}.nx-line-list{flex-direction:column;max-height:430px;margin:0 -8px;display:flex;overflow:auto}.nx-line-row{border-bottom:1px solid var(--nx-line);align-items:center;gap:6px;display:flex}.nx-line-row:last-child{border-bottom:0}.nx-line-choice{min-width:0;color:var(--nx-text);text-align:left;background:0 0;border:0;border-radius:10px;flex:1;align-items:center;gap:12px;padding:13px 8px;display:flex}.nx-line-choice:hover{background:var(--nx-panel-hover)}.nx-line-row.is-selected .nx-line-choice{background:color-mix(in srgb, var(--nx-accent) 7%, transparent)}.nx-line-radio{border:1px solid var(--nx-line);width:16px;height:16px;color:var(--nx-accent-ink);border-radius:50%;flex:0 0 16px;place-items:center;display:grid}.nx-line-row.is-selected .nx-line-radio{border-color:var(--nx-accent);background:var(--nx-accent)}.nx-line-name{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx-line-exit{text-overflow:ellipsis;white-space:nowrap;flex:0 auto;max-width:34%;font-size:11px;overflow:hidden}.nx-line-meter{background:var(--nx-line);border-radius:999px;flex:0 0 120px;width:120px;height:4px;overflow:hidden}.nx-line-meter i{border-radius:inherit;background:var(--nx-accent);height:100%;transition:width .3s;display:block}.nx-line-meter.is-mid i{background:var(--nx-warning)}.nx-line-meter.is-slow i{background:var(--nx-error)}.nx-line-meter.is-unknown i{background:var(--nx-faint)}.nx-line-ms{width:62px;color:var(--nx-muted);font-variant-numeric:tabular-nums;text-align:right;flex:0 0 62px;font-size:11px}.nx-line-refresh{opacity:.35}.nx-line-row:hover .nx-line-refresh,.nx-line-row.is-selected .nx-line-refresh{opacity:1}.nx-node-list{max-height:380px;margin-inline:-8px;overflow:auto}.nx-node-list--compact{max-height:206px}.nx-node{border-radius:9px;align-items:center;min-width:0;display:flex}.nx-node:hover{background:color-mix(in srgb, var(--nx-text) 4%, transparent)}.nx-node.is-selected{background:#25352b}.nx-node-choice{text-align:left;width:100%;min-width:0;min-height:43px;color:var(--nx-text);background:0 0;border:0;border-radius:9px;align-items:center;gap:11px;padding:10px 9px;display:flex}.nx-node-name{text-overflow:ellipsis;white-space:nowrap;flex:1;font-size:13px;overflow:hidden}.nx-node-delay{color:var(--nx-faint);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px}.is-selected .nx-node-delay{color:#91b69e}.nx-radio-mark{border:1px solid #4d5a52;border-radius:50%;flex-shrink:0;place-items:center;width:16px;height:16px;display:grid}.is-selected .nx-radio-mark{background:var(--nx-accent);border-color:var(--nx-accent);color:var(--nx-accent-ink)}.nx-node-search{margin-bottom:10px}.nx-add-profile{margin-top:13px;padding-inline:4px;font-size:11px}.nx-select-wrap{align-items:center;gap:6px;min-width:0;display:flex;position:relative}.nx-select-wrap select{appearance:none;color:var(--nx-text);outline-offset:3px;cursor:pointer;background:0 0;border:0;max-width:220px;padding:1px 20px 1px 0;font-size:12px}.nx-select-wrap svg{pointer-events:none;color:var(--nx-faint);position:absolute;right:0}.nx-select-wrap option{background:var(--nx-panel);color:var(--nx-text)}.nx-speed{flex-direction:column;padding-bottom:15px;display:flex}.nx-speed-values{flex-wrap:wrap;gap:30px;margin-top:3px;display:flex}.nx-speed-values>span{align-items:center;gap:7px;min-width:0;display:flex}.nx-speed-values strong{letter-spacing:-.025em;font-variant-numeric:tabular-nums;font-size:19px;font-weight:550}.nx-speed-values small{color:var(--nx-faint);padding-top:4px;font-size:10px}.nx-speed-values>span:first-child>svg{color:var(--nx-accent)}.nx-speed-values>span:nth-child(2)>svg{color:var(--blue,#a2b8c6)}.nx-plot{min-height:153px;color:var(--nx-accent);flex:1;margin:17px -6px 0}.nx-plot>svg{width:100%;height:100%;overflow:visible}.nx-chart-grid{stroke:var(--nx-line);stroke-width:1px;fill:none;vector-effect:non-scaling-stroke}.nx-chart-area{stroke:none}.nx-chart-download{stroke:var(--nx-accent);stroke-width:2px;stroke-linejoin:round;stroke-linecap:round;fill:none;vector-effect:non-scaling-stroke}.nx-chart-upload{stroke:var(--blue,#8a9ca5);stroke-width:1.5px;stroke-dasharray:4 5;fill:none;vector-effect:non-scaling-stroke;opacity:.65}.nx-chart-axis{color:var(--nx-faint);justify-content:space-between;gap:10px;margin-top:8px;font-size:10px;display:flex}.nx-chart-wait{height:100%;color:var(--nx-faint);flex-direction:column;justify-content:center;align-items:center;gap:6px;font-size:12px;display:flex}.nx-chart-wait small{color:var(--nx-faint);font-size:11px}.nx-mode-options{flex-direction:column;gap:5px;display:flex}.nx-mode{width:100%;color:var(--nx-muted);text-align:left;background:0 0;border:1px solid #0000;border-radius:10px;align-items:center;gap:11px;min-width:0;padding:10px 8px;display:flex}.nx-mode:hover:not(:disabled){background:var(--nx-line)}.nx-mode[aria-checked=true]{color:var(--nx-text);background:#28372d;border-color:#3d5143}.nx-mode>span:nth-child(2){flex:1;gap:3px;min-width:0;display:grid}.nx-mode strong{font-size:12px;font-weight:550}.nx-mode small{color:var(--nx-faint);font-size:10px;line-height:1.5}.nx-mode-dot{border:1px solid #5c6c61;border-radius:50%;flex-shrink:0;width:13px;height:13px}.nx-mode[aria-checked=true] .nx-mode-dot{border:4px solid var(--nx-accent)}.nx-modes>.nx-help{margin-top:10px;font-size:11px}.nx-local-info>strong{color:var(--nx-muted);font-size:12px;font-weight:500}.nx-address{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;letter-spacing:-.015em;margin:7px 0 10px;font-size:18px;font-weight:500}.nx-local-info>.nx-button{padding-left:0;font-size:11px}.nx-total>div:not(.nx-panel-heading){justify-content:space-between;align-items:center;gap:12px;margin-top:11px;display:flex}.nx-total>div>span{color:var(--nx-muted);align-items:center;gap:6px;font-size:12px;display:flex}.nx-total strong{font-variant-numeric:tabular-nums;font-size:14px;font-weight:500}.nx-total>.nx-help{color:var(--nx-faint);margin-top:15px;font-size:10px}.nx-input{border:1px solid var(--nx-line);background:var(--nx-input);width:100%;min-width:0;min-height:38px;color:var(--nx-text);accent-color:var(--nx-accent);border-radius:9px;padding:9px 12px;font-size:12px;line-height:1.5}.nx-input::placeholder{color:#839188;opacity:1}.nx-input option{background:var(--nx-panel);color:var(--nx-text)}.nx-inline-form{align-items:center;gap:10px;min-width:0;display:flex}.nx-inline-form>.nx-shared-select{flex:1;min-width:0}.nx-inline-form>.nx-input{flex:1}.nx-inline-form>.nx-button{flex-shrink:0;min-height:38px}.nx-input-with-icon,.nx-input-with-action{flex:1;align-items:center;min-width:0;display:flex;position:relative}.nx-input-with-icon>svg{color:var(--nx-faint);pointer-events:none;position:absolute;left:12px}.nx-input-with-icon>.nx-input{padding-left:38px}.nx-input-with-action>.nx-input{padding-right:42px}.nx-input-with-action>.nx-button{position:absolute;right:4px}.nx-fit-select{min-width:100px;flex:0 auto!important;width:auto!important}.nx-form{gap:15px;display:grid}.nx-form>.nx-button{justify-self:start}.nx-form-grid{grid-template-columns:1fr 1fr;gap:16px;display:grid}.nx-form-grid>:is(label,.nx-form-field){gap:7px;min-width:0;display:grid}.nx-form-grid>:is(label,.nx-form-field)>span{color:var(--nx-muted);font-size:12px}.nx-code{resize:vertical;font-family:Cascadia Code,Consolas,monospace;font-size:12px;line-height:1.7}.nx-import>.nx-help{margin-bottom:13px}.nx-import-options{flex-wrap:wrap;gap:14px;margin-top:8px;display:flex}.nx-import-options>.nx-button{padding-left:0;font-size:11px}.nx-import>.nx-form{margin-top:12px}.nx-import-running{justify-content:space-between;align-items:center;gap:12px;margin-top:14px;display:flex}.nx-import-running .nx-button{font-size:11px}.nx-import>.nx-help:last-child{margin-top:12px;margin-bottom:0}.nx-site-shortcuts{flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px;display:flex}.nx-site-shortcuts>span{color:var(--nx-faint);margin-right:4px;font-size:10px}.nx-site-shortcuts .nx-button{min-height:27px;padding:4px 6px;font-size:10px}.nx-recent{padding:18px 20px}.nx-recent>.nx-section-heading{margin-bottom:9px}.nx-event{border-bottom:1px solid #252e28;align-items:center;gap:11px;padding:11px 0;font-size:12px;display:flex}.nx-event>svg{color:var(--nx-faint)}.nx-event>span{overflow-wrap:anywhere;flex:1;min-width:0}.nx-event>time{color:var(--nx-faint);white-space:nowrap;font-size:10px}.nx-event:last-child{border-bottom:0;padding-bottom:0}.nx-empty{text-align:center;color:var(--nx-faint);flex-direction:column;justify-content:center;align-items:center;gap:11px;padding:52px 20px;display:flex}.nx-empty>svg{color:#83968a;margin-bottom:3px}.nx-empty>strong{color:var(--nx-text);font-size:14px;font-weight:500}.nx-empty>p{max-width:35ch;color:var(--nx-muted);font-size:12px;line-height:1.7}.nx-empty>.nx-button{margin-top:5px}.nx-empty--small{padding:27px 10px}.nx-empty--small strong{font-size:12px}.nx-empty--small p{font-size:11px}.nx-control-row{align-items:center;gap:15px;display:flex}.nx-control-row--plain{padding:0}.nx-control-icon{color:#bfd0c4;background:#28322b;border-radius:11px;flex:0 0 40px;place-items:center;width:40px;height:40px;display:grid}.nx-control-copy{flex:1;min-width:0}.nx-control-copy strong{font-size:13px;font-weight:550}.nx-control-copy p{color:var(--nx-muted);margin-top:4px;font-size:11px;line-height:1.6}.nx-settings-fold{padding-top:3px}.nx-settings-fold>.nx-panel{margin-top:12px}.nx-detail-list{max-width:650px;margin:12px 0}.nx-detail-list>div{border-bottom:1px solid var(--nx-line);color:var(--nx-muted);justify-content:space-between;gap:15px;padding:10px 0;font-size:12px;display:flex}.nx-detail-list>div>span:last-child{align-items:center;gap:5px;display:flex}.nx-detail-list code{color:var(--nx-text);font-size:11px}.nx-download-composer>.nx-inline-form{margin-bottom:5px}.nx-download-stats{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:14px;grid-template-columns:repeat(3,minmax(0,1fr));display:grid;overflow:hidden}.nx-download-stats>div{justify-content:space-between;align-items:baseline;gap:10px;padding:12px 18px;display:flex}.nx-download-stats>div+div{border-left:1px solid var(--nx-line)}.nx-download-stats span{color:var(--nx-muted);font-size:11px}.nx-download-stats strong{font-variant-numeric:tabular-nums;font-size:15px;font-weight:600}.nx-download-composer.is-dragging{border-color:color-mix(in srgb, var(--nx-accent) 55%, var(--nx-line));background:color-mix(in srgb, var(--nx-accent) 7%, var(--nx-panel))}.nx-download-options{flex-wrap:wrap;gap:8px 18px;margin:9px 0 4px;display:flex}.nx-download-options>:is(label,.nx-download-option){color:var(--nx-muted);align-items:center;gap:8px;font-size:11px;display:flex}.nx-download-options select{border:1px solid var(--nx-line);background:var(--nx-input);min-height:30px;color:var(--nx-text);border-radius:8px;padding:4px 8px;font-size:11px}.nx-options-button{padding-left:0;font-size:11px}.nx-download-composer>.nx-form-grid{padding-top:13px}.nx-checkbox{align-self:end;align-items:center;min-height:38px;gap:8px!important;display:flex!important}.nx-checkbox>input{accent-color:var(--nx-accent)}.nx-list-toolbar{justify-content:space-between;align-items:center;gap:12px;display:flex}.nx-filter-tabs{align-items:center;gap:5px;display:flex}.nx-filter-tabs>button{min-height:32px;color:var(--nx-muted);background:0 0;border:0;border-radius:8px;align-items:center;gap:7px;padding:6px 10px;font-size:12px;display:flex}.nx-filter-tabs>button.active{color:var(--nx-text);background:#29332c}.nx-filter-tabs>button:hover{background:#242e27}.nx-filter-tabs>button>span{color:var(--nx-faint);font-size:10px}.nx-task-list{padding:0 20px}.nx-download-row{border-bottom:1px solid var(--nx-line);grid-template-columns:40px minmax(0,1fr) auto;align-items:center;column-gap:15px;padding:23px 0;display:grid}.nx-download-row:last-child{border-bottom:0}.nx-file-icon{color:#b3d5bd;background:#29352c;border-radius:10px;place-items:center;width:40px;height:45px;display:grid}.nx-download-body{min-width:0}.nx-task-title{justify-content:space-between;align-items:baseline;gap:12px;min-width:0;display:flex}.nx-task-title>strong{text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;overflow:hidden}.nx-task-title>span{color:var(--nx-muted);white-space:nowrap;font-size:10px}.nx-progress-track{background:#313b34;border-radius:99px;height:4px;margin:10px 0 8px;overflow:hidden}.nx-progress-track>span{background:var(--nx-accent);border-radius:inherit;height:100%;transition:width .25s;display:block}.nx-task-meta{color:var(--nx-faint);font-variant-numeric:tabular-nums;flex-wrap:wrap;justify-content:space-between;gap:10px;font-size:10px;display:flex}.nx-meta-divider{color:var(--nx-faint);margin-inline:6px}.nx-task-controls{align-items:center;gap:5px;display:flex}.nx-task-details{grid-column:2/-1;gap:13px;padding:17px 0 0;display:grid}.nx-task-details>.nx-subtle{overflow-wrap:anywhere;font-size:11px}.nx-small-select{color:var(--nx-muted);align-items:center;gap:8px;font-size:11px;display:flex}.nx-small-select select{background:var(--nx-input);border:1px solid var(--nx-line);min-height:30px;color:var(--nx-text);border-radius:7px;padding:4px 7px}.nx-state-error{color:var(--nx-error)!important}.nx-diagnose-start{text-align:center;padding:30px 28px 23px}.nx-diagnose-symbol{width:49px;height:49px;color:var(--nx-accent);background:#2a3d30;border-radius:15px;place-items:center;margin:0 auto 15px;display:grid}.nx-diagnose-start>h2{letter-spacing:-.025em;font-size:19px;font-weight:550}.nx-diagnose-start>p{color:var(--nx-muted);margin-top:7px;font-size:12px}.nx-diagnose-start>.nx-inline-form{max-width:580px;margin:22px auto 0}.nx-diagnose-options{color:var(--nx-muted);flex-wrap:wrap;justify-content:center;align-items:center;gap:20px;margin-top:17px;font-size:11px;display:flex}.nx-diagnose-options>label{cursor:pointer;align-items:center;gap:5px;display:flex}.nx-diagnose-options input{accent-color:var(--nx-accent);width:12px;height:12px;margin:0}.nx-report-heading{align-items:center;gap:14px;margin-bottom:20px;display:flex}.nx-result-icon{width:44px;height:44px;color:var(--nx-accent);background:#273f2f;border-radius:13px;place-items:center;display:grid}.nx-result-icon.is-failure{color:var(--nx-warning);background:#3c3324}.nx-report-heading h2{font-size:16px}.nx-report-heading p{color:var(--nx-muted);margin-top:4px;font-size:11px}.nx-check-list{gap:0;display:grid}.nx-check-row{border-bottom:1px solid var(--nx-line);grid-template-columns:20px minmax(0,1fr) auto 66px;align-items:center;gap:11px;min-height:47px;display:grid}.nx-check-row:last-child{border-bottom:0}.nx-check-status{width:18px;height:18px;color:var(--nx-accent);border:1px solid #3f5b49;border-radius:50%;place-items:center;display:grid}.nx-check-status.is-failure{color:var(--nx-error);border-color:#70504d}.nx-check-row strong{font-size:12px;font-weight:450}.nx-check-row>span:not(.nx-check-status){color:var(--nx-muted);font-size:11px}.nx-check-row time{color:var(--nx-faint);text-align:right;font-variant-numeric:tabular-nums;font-size:11px}.nx-report-advice{color:var(--nx-muted);font-size:12px;line-height:1.8;margin-top:17px!important}.nx-report-detail-button{margin-top:10px;padding-left:0;font-size:11px}.nx-check-evidence{gap:14px;margin-top:10px;display:grid}.nx-check-evidence>div{background:var(--nx-input);border-radius:9px;min-width:0;padding:12px}.nx-check-evidence strong{color:var(--nx-muted);font-size:11px;font-weight:500}.nx-check-evidence p{overflow-wrap:anywhere;white-space:pre-wrap;color:var(--nx-faint);margin-top:6px;font-size:11px;line-height:1.7}.nx-history>.nx-section-heading{padding-bottom:10px}.nx-history-row{border:0;border-bottom:1px solid var(--nx-line);text-align:left;width:100%;color:var(--nx-text);background:0 0;align-items:center;gap:12px;padding:13px 2px;display:flex}.nx-history-row:hover{background:color-mix(in srgb, var(--nx-text) 3%, transparent)}.nx-history-row>strong{text-overflow:ellipsis;flex:1;min-width:0;font-size:12px;font-weight:500;overflow:hidden}.nx-history-row>span:not(.nx-history-result),.nx-history-row>time{color:var(--nx-faint);font-size:10px}.nx-history-result{color:var(--nx-accent)}.nx-history-result.is-failure{color:var(--nx-warning)}.nx-diagnose-empty{padding-block:28px;font-size:12px}.nx-diagnose-pending>p{color:var(--nx-muted);margin-block:15px;font-size:12px}.nx-skeleton{background:linear-gradient(100deg, var(--nx-line) 20%, #303b33 45%, var(--nx-line) 70%);background-size:220% 100%;border-radius:8px;animation:1.6s infinite nx-loading-sheen}.nx-skeleton-title{width:180px;height:15px}.nx-skeleton-row{width:100%;height:35px;margin-block:10px}.nx-loading-banner{height:100px}.nx-loading-grid{grid-template-columns:1.7fr 1fr;gap:20px;margin-top:20px;display:grid}.nx-loading-chart{height:250px}.nx-loading>p{color:var(--nx-muted);margin-top:18px;font-size:12px}.nx-loading>.nx-button{margin-top:14px}.nx-interface-list{padding-block:0}.nx-interface{border-bottom:1px solid var(--nx-line);grid-template-columns:40px minmax(0,1fr);gap:16px;padding:22px 0;display:grid}.nx-interface:last-child{border:0}.nx-interface strong{font-size:13px;font-weight:500}.nx-interface dl{gap:7px;margin:10px 0 0;display:grid}.nx-interface dl>div{gap:18px;min-width:0;font-size:11px;display:flex}.nx-interface dt{min-width:52px;color:var(--nx-faint)}.nx-interface dd{color:var(--nx-muted);overflow-wrap:anywhere;margin:0}.nx-query-result{border-top:1px solid var(--nx-line);padding-top:14px}.nx-query-address{font-variant-numeric:tabular-nums;margin-top:8px;font-size:13px}.nx-rule-row{grid-template-columns:minmax(0,1fr) minmax(100px,.65fr) 30px;gap:8px;display:grid}.nx-table-panel{padding:0;overflow:hidden}.nx-table-scroll{max-width:100%;overflow:auto}.nx-table{border-collapse:collapse;white-space:nowrap;text-align:left;width:100%;font-size:12px}.nx-table th{color:var(--nx-faint);border-bottom:1px solid var(--nx-line);padding:13px 17px;font-size:10px;font-weight:450}.nx-table td{color:var(--nx-muted);border-bottom:1px solid #29312c;padding:14px 17px}.nx-table tr:last-child td{border-bottom:0}.nx-table td strong{color:var(--nx-text);text-overflow:ellipsis;max-width:180px;font-size:12px;font-weight:500;display:block;overflow:hidden}.nx-table td small{color:var(--nx-faint);margin-top:3px;font-size:10px;display:block}.nx-table tbody tr:hover{background:#202822}.nx-table .nx-data-cell{font-variant-numeric:tabular-nums;font-size:11px}.nx-protocol{color:var(--nx-faint);border:1px solid #39433c;border-radius:4px;padding:2px 5px;font-size:10px}.nx-connection-state{color:var(--nx-faint);font-size:11px}.nx-connection-state.is-live{color:#9bc9ac}.nx-table-loading{padding:10px 18px}.nx-load-more{border-top:1px solid var(--nx-line);border-radius:0;width:100%;min-height:39px;font-size:11px}.nx-application-actions{grid-template-columns:1fr 1fr;gap:24px;padding-block:8px;display:grid}.nx-application-actions p{color:var(--nx-muted);margin:6px 0 13px;font-size:11px}.nx-transaction-list>.nx-panel-heading{margin-bottom:5px}.nx-transaction{border-bottom:1px solid var(--nx-line);align-items:center;gap:13px;padding:16px 0;display:flex}.nx-transaction:last-child{border-bottom:0}.nx-transaction-icon{color:var(--nx-faint)}.nx-transaction>div{overflow-wrap:anywhere;flex:1;min-width:0}.nx-transaction strong{font-size:12px;font-weight:500}.nx-transaction p,.nx-transaction small{color:var(--nx-faint);margin-top:3px;font-size:10px;display:block}.nx-status-text{color:var(--nx-muted);white-space:nowrap;font-size:10px}.nx-status-text.is-warning{color:var(--nx-warning)}.nx-schedule-form{margin-top:15px}.nx-schedule-row{border-bottom:1px solid var(--nx-line);align-items:center;gap:12px;padding:15px 0;display:flex}.nx-schedule-row:last-child{border-bottom:0}.nx-schedule-row>div{flex:1;min-width:0}.nx-schedule-row strong{overflow-wrap:anywhere;font-size:12px;font-weight:500}.nx-schedule-row small{color:var(--nx-faint);margin-top:4px;font-size:10px;display:block}.nx-settings-rows{padding-block:0}.nx-settings-rows>div{border-bottom:1px solid var(--nx-line);justify-content:space-between;align-items:center;gap:24px;padding:20px 0;display:flex}.nx-settings-rows>div:last-child{border:0}.nx-settings-rows strong{font-size:12px;font-weight:500;display:block}.nx-settings-rows small{color:var(--nx-muted);margin-top:5px;font-size:11px;display:block}.nx-host .plugin-page-instance{height:100%}.nx-quick-app{--nx-text:var(--theme-backdrop-text,var(--theme-main-text,#e8eeeb));--nx-muted:color-mix(in srgb, var(--nx-text) 60%, transparent);--nx-faint:color-mix(in srgb, var(--nx-text) 40%, transparent);--nx-line:color-mix(in srgb, var(--nx-text) 11%, transparent);--nx-accent:var(--green,#8ae6bf);--nx-accent-ink:color-mix(in srgb, var(--green,#8ae6bf) 18%, #000);--nx-panel:transparent;--nx-panel-hover:color-mix(in srgb, var(--nx-text) 7%, transparent);--nx-input:color-mix(in srgb, var(--nx-text) 5%, transparent);background:0 0;border:0;border-radius:0;width:100%;max-width:100%;height:auto;min-height:0;padding:0;display:block;overflow:visible}.nx-pill-list{flex-direction:column;gap:8px;display:flex}.nx-quick-pill{border:1px solid color-mix(in srgb, var(--nx-text) 9%, transparent);background:color-mix(in srgb, var(--nx-text) 4%, transparent);width:100%;min-height:46px;box-shadow:inset 0 1px 0 color-mix(in srgb, var(--nx-text) 5%, transparent);color:var(--nx-text);border-radius:999px;align-items:center;gap:8px;padding:6px 8px 6px 10px;transition:border-color .16s,background .16s;display:flex}.nx-quick-pill:focus-within{border-color:color-mix(in srgb, var(--nx-accent) 42%, var(--nx-line))}.nx-quick-pill.is-on{border-color:color-mix(in srgb, var(--nx-accent) 30%, transparent);background:color-mix(in srgb, var(--nx-accent) 6%, transparent)}.nx-pill-icon{background:color-mix(in srgb, var(--nx-text) 6%, transparent);width:30px;height:30px;color:var(--nx-muted);border-radius:50%;flex:0 0 30px;place-items:center;display:grid}.nx-quick-pill.is-on .nx-pill-icon{background:color-mix(in srgb, var(--nx-accent) 13%, transparent);color:var(--nx-accent)}.nx-pill-value{min-width:0;color:var(--nx-muted);font-variant-numeric:tabular-nums;letter-spacing:-.01em;flex:1;font-size:11px}.nx-pill-value.is-live{color:var(--nx-accent)}.nx-mini-action{border:1px solid var(--nx-line);width:32px;height:32px;color:var(--nx-muted);background:0 0;border-radius:50%;flex:0 0 32px;place-items:center;padding:0;transition:border-color .16s,background .16s,color .16s;display:grid}.nx-mini-action:hover:not(:disabled){border-color:color-mix(in srgb, var(--nx-accent) 36%, var(--nx-line));color:var(--nx-text)}.nx-mini-action.is-on,.nx-mini-action.is-ready{background:var(--nx-accent);color:var(--nx-accent-ink);border-color:#0000}.nx-mini-action:disabled{opacity:.38}.nx-node-wrap{flex:1;align-items:center;min-width:0;display:flex;position:relative}.nx-quick-app .nx-node-wrap .ui-select{width:100%}.nx-quick-app .nx-node-wrap .ui-select-trigger{min-height:32px;color:var(--nx-text);background:0 0;border:0;padding-left:2px;font-size:11px}.nx-download-form{flex:1;align-items:center;gap:6px;min-width:0;display:flex}.nx-download-form>input{min-width:0;height:32px;color:var(--nx-text);background:0 0;border:0;outline:none;flex:1;padding:0 2px;font-size:11px}.nx-download-form>input::placeholder{color:var(--nx-faint)}.nx-quick-error,.nx-quick-note{overflow-wrap:anywhere;font-size:10px;line-height:1.5;margin:8px 4px 0!important}.nx-quick-error{color:var(--nx-error)}.nx-quick-note{color:var(--nx-accent)}@keyframes nx-loading-sheen{to{background-position:-220% 0}}@container nx-shell (width<=850px){.nx-sidebar{flex-basis:76px;width:76px;padding-inline:9px}.nx-header{padding:23px 22px 20px}.nx-content{padding:0 22px 24px}.nx-notice{margin-inline:22px}.nx-panel{padding:17px}.nx-dashboard-grid{grid-template-columns:minmax(0,1.65fr) minmax(205px,1fr);gap:16px}.nx-dashboard-hero{grid-template-columns:minmax(0,1.5fr) minmax(210px,1fr)}.nx-dashboard-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-dashboard-lower{grid-template-columns:minmax(0,1fr)}.nx-stat-bar{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-stat:nth-child(3){border-top:1px solid var(--nx-line);border-left:0}.nx-stat:nth-child(4){border-top:1px solid var(--nx-line)}.nx-home-grid{grid-template-columns:minmax(0,1fr)}.nx-quick-card{min-height:0}.nx-proxy-top{grid-template-columns:minmax(0,1fr)}.nx-accel-control{grid-template-columns:auto minmax(0,1fr)}.nx-accel-control>.nx-button{grid-column:1/-1;width:100%}.nx-accel-grid,.nx-accel-lower{grid-template-columns:minmax(0,1fr)}.nx-dashboard-main,.nx-dashboard-side{gap:16px}.nx-acceleration{gap:13px;padding:19px 20px}.nx-acceleration-copy h2{font-size:16px}.nx-acceleration-icon{border-radius:13px;flex-basis:44px;width:44px;height:44px}.nx-speed-values{gap:19px}.nx-speed-values strong{font-size:17px}.nx-speed-values small{display:none}.nx-two-columns{grid-template-columns:minmax(0,1.4fr) minmax(205px,1fr);gap:16px}.nx-task-list{padding-block:0}.nx-task-meta{font-size:10px}.nx-total strong{font-size:13px}}@container nx-shell (width<=680px){.nx-dashboard-grid,.nx-two-columns{grid-template-columns:minmax(0,1fr)}.nx-line-meter{display:none}.nx-download-stats{grid-template-columns:minmax(0,1fr)}.nx-download-stats>div+div{border-top:1px solid var(--nx-line);border-left:0}.nx-dashboard-side{grid-template-columns:1fr 1fr;display:grid}.nx-dashboard-side>.nx-modes{grid-column:1/-1}.nx-dashboard-side .nx-mode-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;display:grid}.nx-dashboard-side .nx-mode{align-items:flex-start;gap:7px;padding:10px 8px}.nx-dashboard-side .nx-mode>svg{display:none}.nx-dashboard-side .nx-mode-dot{width:12px;height:12px;margin-top:2px}.nx-mode small{font-size:10px}.nx-acceleration-copy p{font-size:11px}.nx-acceleration>.nx-button{padding-inline:12px;font-size:11px}.nx-section-heading{gap:10px}.nx-section-heading p{font-size:11px}.nx-form-grid{grid-template-columns:1fr}.nx-application-actions{grid-template-columns:1fr;gap:22px}.nx-plot{height:160px}.nx-node-list--compact{max-height:190px}}@container nx-shell (width<=520px){.nx-sidebar{flex-basis:59px;width:59px;padding:18px 6px 12px}.nx-brand{padding-bottom:18px}.nx-brand span{display:none}.nx-nav-item{border-radius:9px;gap:4px;min-height:47px}.nx-nav-item span{font-size:10px}.nx-nav-item svg{width:18px;height:18px}.nx-nav-divider{margin-block:11px}.nx-sidebar-foot>span:last-child{display:none}.nx-header{padding:20px 16px 18px}.nx-header h1{font-size:23px}.nx-header p{font-size:11px}.nx-content{padding:0 16px 22px}.nx-notice{margin:0 16px 14px}.nx-header-actions{gap:5px}.nx-live-label{font-size:10px}.nx-live-label>.nx-live-dot{display:none}.nx-acceleration{flex-wrap:wrap;gap:12px;padding:17px}.nx-acceleration-copy{min-width:130px}.nx-acceleration-copy h2{gap:7px}.nx-acceleration>.nx-button{min-height:34px;margin-left:56px}.nx-acceleration-icon{flex-basis:42px;width:42px;height:42px}.nx-panel{padding:16px}.nx-dashboard,.nx-view-stack{gap:16px}.nx-dashboard-side{grid-template-columns:minmax(0,1fr)}.nx-dashboard-side>.nx-modes{grid-column:auto}.nx-dashboard-side .nx-mode-options{display:flex}.nx-dashboard-side .nx-mode>svg{display:block}.nx-dashboard-side .nx-mode{align-items:center}.nx-plot{height:140px}.nx-speed-values{gap:23px}.nx-speed-values strong{font-size:16px}.nx-inline-form{gap:8px}.nx-inline-form>.nx-button{padding-inline:10px;font-size:11px}.nx-inline-form .nx-fit-select{min-width:82px;font-size:11px}.nx-site-shortcuts{gap:1px}.nx-site-shortcuts>span{width:100%;margin-bottom:3px}.nx-download-row{grid-template-columns:28px minmax(0,1fr) auto;gap:10px;padding-block:19px}.nx-file-icon{border-radius:8px;width:28px;height:35px}.nx-file-icon>svg{width:17px}.nx-task-title{flex-direction:column;align-items:flex-start;gap:3px}.nx-task-title>strong{max-width:100%;font-size:12px}.nx-task-title>span{font-size:9px}.nx-task-controls{gap:1px}.nx-task-controls>.nx-icon-button{min-width:27px;padding:4px}.nx-task-meta{gap:4px;font-size:9px}.nx-task-meta>span{width:100%}.nx-task-details{grid-column:1/-1;padding-top:14px}.nx-filter-tabs>button{padding-inline:8px;font-size:11px}.nx-task-list{padding-block:0}.nx-diagnose-start{padding:24px 16px 18px}.nx-diagnose-start>h2{font-size:17px}.nx-diagnose-start>.nx-inline-form{margin-top:18px}.nx-diagnose-options{gap:12px;font-size:10px}.nx-check-row{grid-template-columns:18px minmax(0,1fr) auto 47px;gap:8px}.nx-check-row strong{font-size:11px}.nx-check-row time{font-size:10px}.nx-history-row{gap:9px}.nx-history-row>span:not(.nx-history-result){display:none}.nx-history-row>time{font-size:9px}.nx-section-heading>div{min-width:0}.nx-section-heading h2{font-size:13px}.nx-section-heading>.nx-button{padding-inline:9px;font-size:11px}.nx-schedule-form{flex-wrap:wrap}.nx-schedule-form>.nx-input:first-child{flex-basis:100%}.nx-schedule-row{gap:8px}.nx-schedule-row>.nx-button:not(.nx-icon-button){padding-inline:5px;font-size:10px}.nx-schedule-row strong{font-size:11px}.nx-settings-rows>div{gap:12px}.nx-settings-rows small{font-size:10px}.nx-event{gap:8px;font-size:11px}.nx-event>time{font-size:9px}.nx-rule-row{grid-template-columns:minmax(0,1fr) 96px 24px;gap:5px}.nx-rule-row .nx-input{padding-inline:8px;font-size:11px}.nx-loading-grid{grid-template-columns:1fr}.nx-loading-grid>.nx-skeleton:last-child{display:none}}@media (prefers-reduced-motion:reduce){.nx-app *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}.nx-status-strip{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:16px;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:center;gap:16px;padding:16px 20px;display:grid}.nx-status-cell{flex-direction:column;gap:3px;min-width:0;display:flex}.nx-status-cell>span{color:var(--nx-muted);font-size:11px}.nx-status-cell>strong{text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;overflow:hidden}.nx-status-cell>em{color:var(--nx-faint);text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-style:normal;overflow:hidden}.nx-status-cell>em.is-ok{color:var(--nx-accent)}.nx-status-cell>em.is-warn{color:var(--nx-warning)}.nx-status-action{white-space:nowrap}.nx-home-link{border:1px solid var(--nx-line);background:var(--nx-panel);width:100%;color:inherit;text-align:left;border-radius:16px;align-items:center;gap:12px;padding:14px 18px;display:flex}.nx-home-link:hover{border-color:color-mix(in srgb, var(--nx-accent) 30%, var(--nx-line))}.nx-home-link-copy{flex-direction:column;flex:1;gap:2px;min-width:0;display:flex}.nx-home-link-copy>strong{font-size:13px}.nx-home-link-copy>em{color:var(--nx-muted);font-size:11px;font-style:normal}.nx-settings{grid-template-columns:168px minmax(0,1fr);align-items:start;gap:18px;display:grid}.nx-settings-tabs{flex-direction:column;gap:4px;display:flex;position:sticky;top:0}.nx-settings-tab{color:var(--nx-muted);text-align:left;background:0 0;border:1px solid #0000;border-radius:10px;align-items:center;gap:8px;padding:9px 11px;font-size:12px;display:flex}.nx-settings-tab:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx-settings-tab.is-active{border-color:color-mix(in srgb, var(--nx-accent) 26%, transparent);background:color-mix(in srgb, var(--nx-accent) 11%, transparent);color:var(--nx-accent)}.nx-settings-body{min-width:0}@media (width<=860px){.nx-settings{grid-template-columns:1fr}.nx-settings-tabs{flex-flow:wrap;position:static}}.nx-interconnect-hero{align-items:center;gap:14px;display:flex}.nx-interconnect-hero .nx-control-copy{flex:1;min-width:0}.nx-interconnect-hero h2{font-size:15px}.nx-interconnect-hero p{color:var(--nx-muted);margin-top:3px;font-size:12px}.nx-interconnect-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;display:grid}@media (width<=860px){.nx-interconnect-grid{grid-template-columns:1fr}}.nx-fact-list{flex-direction:column;gap:6px;margin:10px 0;display:flex}.nx-fact{justify-content:space-between;gap:12px;font-size:12px;display:flex}.nx-fact>span{color:var(--nx-muted)}.nx-network-result{border-top:1px solid var(--nx-line);flex-direction:column;gap:8px;margin-top:14px;padding-top:14px;display:flex}.nx-network-result>strong{font-size:14px}.nx-download-settings{padding:0}.nx-settings-toggle{width:100%;color:inherit;text-align:left;background:0 0;border:0;align-items:center;gap:10px;padding:13px 18px;display:flex}.nx-settings-toggle>span:first-of-type{font-size:13px;font-weight:600}.nx-settings-toggle>.nx-subtle{flex:1}.nx-download-settings .nx-form-grid{padding:0 18px 18px}.nx-subscribe-actions{flex-wrap:wrap;gap:8px;display:flex}.nx-subscribe-list{flex-direction:column;gap:8px;display:flex}.nx-subscribe-row{border:1px solid var(--nx-line);border-radius:10px;align-items:center;gap:10px;padding:8px 10px;display:flex}.nx-subscribe-host{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx-form-field--wide{grid-column:span 2}.nx-form-field--wide>small{font-size:11px}.nx-mount:not(.nx-mount--quick){container:easy/inline-size}.nx2 .en-path{border-block:1px solid var(--nx-line);grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:18px 0;display:grid}.nx2 .en-path>div{border-inline-start:2px solid var(--nx-line);gap:6px;padding-inline:16px;display:grid}.nx2 .en-path>div:first-child{border-color:var(--nx-accent)}.nx2 .en-path span{color:var(--nx-muted);font-size:12px}.nx2 .en-path strong{font-size:16px;font-weight:600}.nx2 button.en-link{color:var(--nx-text);cursor:pointer;background:0 0;border:none;flex:1;align-items:center;gap:6px;padding:5px 0;font-weight:600;display:inline-flex}.nx2 button.en-link:hover{text-decoration:underline}.nx2 :is(button,input,select,textarea,a):focus-visible,.nx2 .sunday-switch:focus-within{outline:2px solid var(--nx-text);outline-offset:2px}.nx2 .nx2-rail-item.is-active{background:var(--nx-panel);color:var(--nx-text);box-shadow:inset 3px 0 var(--nx-accent)}.nx2 .nx2-station-top{flex-wrap:wrap}.nx2 .nx2-station-title{overflow-wrap:anywhere;min-width:0}.nx2 .nx2-page,.nx2 .nx2-station{min-width:0}@container easy (width<=900px){.nx-app.nx2:not(.nx2--direct){grid-template:auto minmax(0,1fr)/minmax(0,1fr)}.nx2 .nx2-rail{flex-direction:row;align-items:center;gap:3px;padding:6px;display:flex}.nx2 .nx2-brand{display:none}.nx2 .nx2-rail nav{flex:1;grid-template-columns:repeat(6,minmax(0,1fr));display:grid}.nx2 .nx2-rail-item{flex-direction:column;justify-content:center;align-items:center;gap:3px;min-width:0;margin:0;padding:7px 2px;font-size:11px;display:flex}.nx2 .nx2-rail-settings{width:14%}.nx2 .nx2-rail-item.is-active{box-shadow:inset 0 -2px var(--nx-accent)}.nx2 .nx2-settings{grid-template-columns:1fr;gap:12px}.nx2 .nx2-settings-tabs{flex-flow:wrap;display:flex;position:static}}@container easy (width<=620px){.nx2 .nx2-stations{grid-template-columns:1fr}.nx2 .nx2-body{padding:12px}.nx2 .en-path{gap:4px;padding:12px 0}.nx2 .en-path>div{padding-inline:6px}.nx2 .en-path strong{font-size:13px}.nx2 .nx2-row{overflow-wrap:anywhere;flex-wrap:wrap}}@media (prefers-reduced-motion:reduce){.nx2 *,.nx2 :after,.nx2 :before{transition:none!important;animation:none!important}}.nx2:not([data-easynet-page=transfer]):not(:has([data-page=transfer].is-active)) .nx2-top h1{clip-path:none;width:auto;height:auto;font-size:var(--type-3xl,22px);font-weight:650;position:static;overflow:visible}.nx2 .nx2-row-hint,.nx2 .nx2-station-state{color:color-mix(in srgb,var(--nx-text) 78%,var(--nx-bg))}.nx2 .nx2-rail-item:focus-visible{outline-offset:-2px}.nx2 .nx2-rail-item{min-height:42px}.nx-app.nx2{--nx-muted:color-mix(in srgb,var(--nx-text) 76%,var(--nx-bg));--nx-faint:color-mix(in srgb,var(--nx-text) 69%,var(--nx-bg));--nx-rail:color-mix(in srgb,var(--nx-text) 4%,var(--nx-bg));--nx-panel:color-mix(in srgb,var(--nx-text) 5%,var(--nx-bg));--nx-input:color-mix(in srgb,var(--nx-text) 9%,var(--nx-bg))}.nx2 .nx2-brand{color:var(--nx-text);font-size:15px}.nx2 .nx2-rail-item{transition:none}.nx2 .nx2-empty-line{color:var(--nx-muted)}.nx2 .nx2-body{scrollbar-gutter:stable}.nx2 .nx2-rail-item.is-active{background:color-mix(in srgb,var(--nx-text) 9%,var(--nx-bg))}.nx2 .nx2-station-top .nx2-station-title{flex-wrap:wrap;align-items:baseline;gap:4px;display:flex}.nx-app.nx2{--settings-main-text:var(--nx-text);--settings-control-solid:var(--nx-accent);--settings-control-text:var(--nx-accent-ink);--space-1:5px;--alpha-hover:8%;--alpha-active:12%;font-family:var(--font-sans,Inter, \"Segoe UI\", \"Microsoft YaHei\", sans-serif)}.nx2 .en-heading{flex:260px;min-width:0}.nx2 .en-heading p{color:var(--nx-muted);font-size:var(--type-sm,12px);margin:5px 0 0;line-height:1.5}.nx2 .nx2-top .en-heading h1{letter-spacing:-.03em;margin:0;line-height:1.25}.nx2 .en-action{border-radius:var(--radius-sm,6px);gap:5px;min-height:32px;padding:6px 11px;font-size:13px}.nx2 .en-action--large{min-height:38px;padding-inline:15px}.nx2 .nx2-station:not([data-home-block]){border:0;border-bottom:1px solid var(--nx-line);background:0 0;border-radius:0;padding:0 0 18px}.nx2 .nx2-station-title .nx2-row-hint{flex-basis:100%;display:block}.nx2 .nx2-station-state{font-size:12px;line-height:1.55}.nx2 .nx2-station-icon{border-radius:var(--radius-sm,6px)}.nx2 .nx2-station:has(.nx-import) .nx-import{background:var(--nx-panel);border-radius:10px;padding:14px}.nx2 .nx2-top .nx2-top-live{margin-inline-start:auto}.nx2 :is(button,input,textarea):focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}@container easy (width<=620px){.nx2 .nx2-top .en-heading{flex-basis:100%}.nx2 .nx2-top .nx2-top-live{width:100%;margin:0}.nx2 .nx2-top .nx2-top-live button{margin-inline-start:auto}}", ig = ".download-workbench,.download-section{--download-text:var(--theme-main-text,#eeeae4);--download-muted:color-mix(in srgb, var(--download-text) 65%, transparent);--download-line:color-mix(in srgb, var(--download-text) 12%, transparent);--download-signal:var(--theme-control-solid,#fbf7f0);font:var(--type-md,13px)/1.5 var(--font-sans,Inter, \"Segoe UI\", \"Microsoft YaHei\", sans-serif);color:var(--download-text)}.download-workbench *,.download-section *{box-sizing:border-box}.download-sr-only{clip-path:inset(50%);white-space:nowrap;width:1px;height:1px;position:absolute;overflow:hidden}.download-workbench__heading,.download-section{width:min(100%,1080px);margin-inline:auto;padding-inline:32px}.download-workbench__heading{padding-block:28px 24px}.download-workbench__eyebrow{color:var(--download-muted);font-size:var(--type-2xs,10px);letter-spacing:.12em;align-items:center;gap:8px;font-weight:600;display:flex}.download-workbench__heading h1{font-size:var(--type-3xl,22px);letter-spacing:-.03em;margin:8px 0;font-weight:650;line-height:1.25}.download-workbench__heading p{color:var(--download-muted);font-size:var(--type-sm,12px);margin:0}.download-section__heading{flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:40px;padding-block:4px 12px;display:flex}.download-section__heading h2{font-size:var(--type-md,13px);margin:0;font-weight:600}.download-section__hint{font-size:var(--type-sm,12px);color:var(--download-muted)}.download-section__heading>button:last-child{margin-inline-start:auto}.download-list{border-block-start:1px solid var(--download-line);margin:0;padding:0;list-style:none}.download-row{border-block-end:1px solid var(--download-line);grid-template-columns:36px minmax(0,1fr) auto;align-items:start;gap:8px 12px;min-inline-size:0;padding:16px 0;display:grid}.download-row__icon{border-radius:var(--radius-sm,6px);width:36px;height:36px;color:var(--download-muted);background:color-mix(in srgb, var(--download-text) 4%, transparent);place-items:center;display:grid}.download-row__body{min-width:0}.download-row__title{flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-height:20px;display:flex}.download-row__title strong{font-size:var(--type-md,13px);overflow-wrap:anywhere;min-width:0;font-weight:550;line-height:1.5}.download-row__version{font-size:var(--type-xs,11px);color:var(--download-muted);font-weight:400}.download-row__meta{color:var(--download-muted);font-size:var(--type-xs,11px);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-block-start:2px;line-height:1.7;display:flex}.download-state{align-items:center;gap:4px;display:inline-flex}.download-state.is-error,.download-error{color:color-mix(in srgb, var(--red,#f5555d) 70%, var(--download-text))}.download-row__progress{color:var(--download-muted);font-size:var(--type-2xs,10px);font-variant-numeric:tabular-nums;align-items:center;gap:12px;padding-block-start:8px;line-height:1;display:flex}.download-row__progress>span{text-align:end;min-width:32px}.download-progress{appearance:none;width:100%;height:var(--interaction-progress-height,6px);border-radius:var(--interaction-track-radius,2px);background:color-mix(in srgb, var(--download-text) 12%, transparent);color:var(--download-signal);border:0;flex:1;display:block;overflow:hidden}.download-progress::-webkit-progress-bar{background:color-mix(in srgb, var(--download-text) 12%, transparent);border-radius:inherit}.download-progress::-webkit-progress-value{background:var(--download-signal);border-radius:inherit;transition:width .18s ease-out}.download-progress::-moz-progress-bar{background:var(--download-signal);border-radius:inherit}.download-row__actions{align-items:center;gap:4px;padding-block-start:2px;display:flex}.download-section .btn{gap:6px;font-family:inherit}.download-section .download-action{border-radius:var(--radius-sm,6px);min-height:32px;font-size:var(--type-sm,12px);padding:0 12px}.download-section .download-icon-button{border-radius:var(--radius-sm,6px);justify-content:center;align-items:center;width:32px;height:32px;padding:0;display:inline-flex}.download-section button:focus-visible{outline:2px solid var(--blue,#79bcff);outline-offset:3px}.download-error{font-size:var(--type-sm,12px);overflow-wrap:anywhere;margin:8px 0 0;line-height:1.6}.download-row__path{color:var(--download-muted);font-size:var(--type-xs,11px);overflow-wrap:anywhere;margin:4px 0 0}.download-files{padding-block:24px 32px}.download-composer{margin:0 0 16px}.download-composer__line{border-radius:var(--radius,12px);border:1px solid var(--download-line);background:var(--theme-composer-background);color:var(--theme-composer-text);align-items:center;gap:12px;padding:8px 8px 8px 12px;display:flex}.download-composer__line>svg{opacity:.65}.download-composer__line input{min-width:0;font:inherit;color:inherit;background:0 0;border:0;outline:0;flex:1;padding:6px 0}.download-composer__line input::placeholder{color:color-mix(in srgb, var(--theme-composer-text) 45%, transparent)}.download-composer.is-dragging .download-composer__line{outline:2px solid var(--blue);outline-offset:2px}.download-composer__footer{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 12px;margin-block-start:4px;display:flex}.download-destination{color:var(--download-muted);font-size:var(--type-xs,11px);flex:220px;align-items:center;gap:6px;min-width:0;display:flex}.download-destination b{font:inherit;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.download-destination>:not(b){flex-shrink:0}.download-file-toolbar{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-block:0 16px;display:flex}.download-throughput{font-size:var(--type-xs,11px);font-variant-numeric:tabular-nums;color:var(--download-text);align-items:center;gap:6px;display:flex}.download-throughput>span{color:var(--download-muted)}.download-options{border-radius:var(--radius-sm,6px);background:var(--theme-main-subtle-background);border:1px solid var(--download-line);margin-block:0 16px;padding:16px}.download-options .nx2-input{background:var(--theme-composer-background);color:var(--theme-composer-text)}.download-row__expanded{font-size:var(--type-sm,12px);color:var(--download-muted);grid-column:2/-1;gap:12px;padding-top:8px;display:grid}.download-detail-path{flex-wrap:wrap;gap:4px 12px;display:flex}.download-detail-path b{color:var(--download-text);overflow-wrap:anywhere;font-weight:400}.download-detail-controls{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.download-detail-controls .ui-select{min-width:110px}.download-empty{color:var(--download-muted);justify-content:center;align-items:center;gap:16px;padding:32px 16px;display:flex}.download-empty strong{font-size:var(--type-md,13px);color:var(--download-text);font-weight:500}.download-empty p{font-size:var(--type-sm,12px);margin:4px 0 0}.download-spin{animation:1.4s linear infinite download-spin}@keyframes download-spin{to{transform:rotate(360deg)}}html.download-document,.download-document body,.download-document #app,.download-document #app>.nx-mount{height:auto;min-height:0;overflow:visible}.download-document #app{max-height:40000px;overflow:auto}.download-document .nx-app.nx2.nx2--downloads{height:auto;min-height:0;display:block;overflow:visible}.nx2--downloads .nx2-body{flex:none;padding:0;overflow:visible}.nx2--downloads .nx2-main{min-height:0}.nx2--downloads .nx2-banner{border-bottom:1px solid var(--download-line);background:0 0;margin-inline:32px;padding:12px 0}@media (width<=720px){.download-workbench__heading,.download-section{padding-inline:20px}.download-workbench__heading{padding-block:24px 20px}.download-row{gap:8px 12px}.download-row__actions{flex-wrap:wrap;justify-content:end}.download-throughput>span{display:none}}@media (width<=440px){.download-workbench__heading,.download-section{padding-inline:16px}.download-row{grid-template-columns:28px minmax(0,1fr) auto;gap:8px}.download-row__icon{background:0 0;width:28px;height:32px}.download-row__actions{max-width:72px}.managed-downloads .download-row__actions{max-width:112px}.managed-downloads .download-action{white-space:normal;text-align:center}.download-section .download-action{padding-inline:8px}.download-composer__line{gap:8px}.download-composer__line>svg{display:none}.download-row__meta{gap:2px 8px}}@media (prefers-reduced-motion:reduce){.download-spin{animation:none}.download-progress::-webkit-progress-value{transition:none}}@media (forced-colors:active){.download-progress{forced-color-adjust:none;color:highlight;background:canvas;border:1px solid canvastext}.download-progress::-webkit-progress-bar{background:canvas}.download-progress::-webkit-progress-value{background:highlight}.download-row__icon{border:1px solid canvastext}.download-section .btn{border:1px solid buttontext}}", ag = ".sunday-switch{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));--sunday-w:40px;--sunday-h:24px;--sunday-pad:3px;--sunday-thumb:16px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb));cursor:pointer;flex:none;align-items:center;display:inline-flex;position:relative}.sunday-switch--sm{--sunday-w:34px;--sunday-h:20px;--sunday-pad:2px;--sunday-thumb:14px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb))}.sunday-switch__input{z-index:2;opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;inset:0}.sunday-switch__input:disabled{cursor:not-allowed}.sunday-switch__track{width:var(--sunday-w);height:var(--sunday-h);border:1px solid color-mix(in srgb, var(--sunday-area-text) 18%, transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--sunday-area-text) 6%, transparent);transition:background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);flex:none;position:relative}.sunday-switch__thumb{top:var(--sunday-pad);left:var(--sunday-pad);width:var(--sunday-thumb);height:var(--sunday-thumb);border-radius:calc(var(--radius-sm) / 2);background:color-mix(in srgb, var(--sunday-area-text) 46%, transparent);transition:transform var(--dur-slow) var(--ease-out), background-color var(--dur-base) var(--ease-out);position:absolute}.sunday-switch:hover .sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 32%, transparent)}.sunday-switch:hover .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 62%, transparent)}.sunday-switch__input:checked+.sunday-switch__track{border-color:var(--sunday-signal);background:var(--sunday-signal)}.sunday-switch__input:checked+.sunday-switch__track .sunday-switch__thumb{background:var(--sunday-signal-ink);transform:translateX(var(--sunday-travel))}.sunday-switch:hover .sunday-switch__input:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink));background:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink))}.sunday-switch__input:focus-visible+.sunday-switch__track{outline:2px solid var(--blue);outline-offset:2px}.sunday-switch:has(.sunday-switch__input:disabled){cursor:not-allowed}.sunday-switch__input:disabled+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 10%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 4%, transparent)}.sunday-switch__input:disabled+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 24%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 12%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 12%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 44%, transparent);transform:translateX(var(--sunday-travel))}.sunday-switch__label{color:inherit;font-size:inherit;white-space:nowrap;margin-inline-start:var(--space-2);line-height:1.3}@media (prefers-reduced-motion:reduce){.sunday-switch__track,.sunday-switch__thumb{transition:none}}.btn{justify-content:center;align-items:center;gap:var(--space-1);font:inherit;white-space:nowrap;cursor:pointer;transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);border:1px solid #0000;display:inline-flex}.btn:disabled{opacity:.45;cursor:default}.btn:not(:disabled):active{transform:translateY(1px)}.btn--secondary,.btn--primary,.btn--quiet{border-radius:12px;min-height:32px;padding:8px 11px;font-size:13px}.btn--primary{background:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0));color:var(--settings-control-text,var(--theme-control-text,#2e3138))}.btn--primary.btn--material{background:var(--settings-control-background,var(--theme-control-background,var(--theme-control-solid,#fbf7f0)));background-image:var(--theme-control-image,none);background-size:var(--theme-control-image-size,auto);background-repeat:var(--theme-control-image-repeat,no-repeat);-webkit-backdrop-filter:var(--theme-control-glass-filter,none);backdrop-filter:var(--theme-control-glass-filter,none);background-position:50%}.btn--primary:hover:not(:disabled){filter:brightness(.94)}.btn--secondary{background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent);color:var(--settings-main-text,var(--theme-main-text,#f2efeb))}.btn--secondary:hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--secondary:active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-press), transparent)}:is(.btn--quiet,.btn--ghost){color:var(--settings-main-text,var(--theme-main-text,#f2efeb));background:0 0}:is(.btn--quiet,.btn--ghost):hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}:is(.btn--quiet,.btn--ghost):active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--ghost{border-radius:var(--radius-sm);min-height:32px;padding:0 7px;font-size:12px}.btn--danger{color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)))}.btn--danger:hover:not(:disabled){color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)));background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}.btn.btn--sm{border-radius:var(--radius-sm);min-height:30px;padding:0 14px;font-size:12px}@media (prefers-reduced-motion:reduce){.btn{transition:none}.btn:not(:disabled):active{transform:none}}.sunday-checkbox{--checkbox-size:16px;--checkbox-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));appearance:none;box-sizing:border-box;width:var(--checkbox-size);height:var(--checkbox-size);min-width:var(--checkbox-size);border:1px solid color-mix(in srgb, var(--checkbox-area-text) 30%, transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--checkbox-area-text) 6%, transparent);cursor:pointer;flex:none;place-content:center;margin:0;padding:0;display:inline-grid}.sunday-checkbox:after{content:\"\";width:calc(var(--checkbox-size) * .44);height:calc(var(--checkbox-size) * .22);border-left:2px solid var(--settings-control-text,var(--theme-control-text,#2e3138));border-bottom:2px solid var(--settings-control-text,var(--theme-control-text,#2e3138));transform:rotate(-45deg)translateY(-1px)scale(0)}.sunday-checkbox:not(:checked):not(:disabled):hover{background:color-mix(in srgb, var(--checkbox-area-text) var(--alpha-hover), transparent)}.sunday-checkbox:not(:checked):not(:disabled):active{background:color-mix(in srgb, var(--checkbox-area-text) var(--alpha-active), transparent)}.sunday-checkbox:checked{border-color:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0));background:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0))}.sunday-checkbox:checked:after{transform:rotate(-45deg)translateY(-1px)scale(1)}.sunday-checkbox:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.sunday-checkbox:disabled{opacity:.45;cursor:not-allowed}.sunday-segmented{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));border:1px solid color-mix(in srgb, var(--sunday-area-text) var(--alpha-active), transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--sunday-area-text) 4%, transparent);isolation:isolate;width:fit-content;max-width:100%;padding:2px;display:inline-flex;position:relative}.sunday-segmented__indicator{z-index:0;border-radius:calc(var(--radius-sm) - 2px);background:var(--sunday-signal);opacity:0;pointer-events:none;width:0;height:calc(100% - 4px);position:absolute;top:2px;left:0}.sunday-segmented[data-ready=true] .sunday-segmented__indicator{opacity:1;transition:transform var(--dur-slow) var(--ease-emphasized), width var(--dur-slow) var(--ease-emphasized), opacity var(--dur-fast) linear}.sunday-segmented__item{z-index:1;height:var(--interaction-height-sm);padding:0 var(--space-3);border-radius:calc(var(--radius-sm) - 2px);color:color-mix(in srgb, var(--sunday-area-text) 66%, transparent);font:inherit;white-space:nowrap;cursor:pointer;transition:color var(--dur-base) var(--ease-out);background:0 0;border:0;font-size:12px;font-weight:650;line-height:1;position:relative}.sunday-segmented__item:hover{color:var(--sunday-area-text)}.sunday-segmented__item[aria-checked=true]{color:var(--sunday-signal-ink)}.sunday-segmented__item:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.sunday-segmented:not([data-ready=true]) .sunday-segmented__item[aria-checked=true]{background:var(--sunday-signal);color:var(--sunday-signal-ink)}.sunday-range{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));gap:var(--space-2);width:100%;min-width:0;display:grid}.sunday-range--bare{flex:auto;width:auto;display:block}.sunday-range__head{justify-content:space-between;align-items:baseline;gap:var(--space-3);display:flex}.sunday-range__label{color:color-mix(in srgb, var(--sunday-area-text) 72%, transparent);font-size:12px;font-weight:500}.sunday-range__value{color:var(--sunday-area-text);font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-size:11px}.sunday-range__track{height:18px;position:relative}.sunday-range__track:before{content:\"\";height:var(--interaction-track);border-radius:var(--interaction-track-radius);background:color-mix(in srgb, var(--sunday-area-text) 16%, transparent);position:absolute;top:50%;left:0;right:0;transform:translateY(-50%)}.sunday-range__fill{width:var(--sunday-range-fill,0%);height:var(--interaction-track);border-radius:var(--interaction-track-radius);background:var(--sunday-signal);position:absolute;top:50%;left:0;transform:translateY(-50%)}.sunday-range__input{z-index:1;cursor:pointer;appearance:none;background:0 0;width:100%;height:18px;margin:0;display:block;position:relative}.sunday-range__input:focus{outline:none}.sunday-range__input::-webkit-slider-runnable-track{background:0 0;height:18px}.sunday-range__input::-webkit-slider-thumb{box-sizing:border-box;width:var(--interaction-thumb);height:var(--interaction-thumb);border:1.5px solid var(--sunday-signal-ink);background:var(--sunday-signal);cursor:pointer;appearance:none;transition:border-color var(--dur-base) var(--ease-out);border-radius:50%;margin-top:1px}.sunday-range__input:focus-visible::-webkit-slider-thumb{outline:2px solid var(--blue);outline-offset:2px}.sunday-range__input::-moz-range-track{background:0 0;height:18px}.sunday-range__input::-moz-range-thumb{box-sizing:border-box;width:var(--interaction-thumb);height:var(--interaction-thumb);border:1.5px solid var(--sunday-signal-ink);background:var(--sunday-signal);cursor:pointer;border-radius:50%}@supports ((-moz-appearance:none)){.sunday-range__input:focus-visible{border-radius:var(--radius-sm);outline:2px solid var(--blue);outline-offset:4px}}:is(.sunday-range:has(.sunday-range__input:disabled) .sunday-range__label,.sunday-range:has(.sunday-range__input:disabled) .sunday-range__value){color:color-mix(in srgb, var(--sunday-area-text) 45%, transparent)}.sunday-range:has(.sunday-range__input:disabled) .sunday-range__fill{background:color-mix(in srgb, var(--sunday-area-text) 16%, transparent)}.sunday-range__input:disabled{cursor:not-allowed}.sunday-range__input:disabled::-webkit-slider-thumb{border-color:color-mix(in srgb, var(--sunday-area-text) 24%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 8%, transparent);cursor:not-allowed}.sunday-range__input:disabled::-moz-range-thumb{border-color:color-mix(in srgb, var(--sunday-area-text) 24%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 8%, transparent)}.sunday-progress{width:100%;height:var(--interaction-progress-height);border-radius:var(--interaction-track-radius);background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) 14%, transparent);position:relative;overflow:hidden}.sunday-progress__fill{border-radius:inherit;background:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));width:0;height:100%;transition:width var(--dur-slow) var(--ease-out);display:block}.sunday-progress--indeterminate .sunday-progress__fill{animation:1.4s ease-in-out infinite alternate sunday-progress-indeterminate}.sunday-motion-preview-reduced .sunday-progress--indeterminate .sunday-progress__fill{animation:none}@keyframes sunday-progress-indeterminate{0%{transform:translate(0)}to{transform:translate(185.7%)}}:where(.btn--secondary,.btn--ghost,.btn-primary,.btn-primary-sm){transition:transform var(--dur-fast) var(--ease-out)}:where(.btn--secondary,.btn--ghost,.btn-primary,.btn-primary-sm):not(:disabled):active{transform:translateY(1px)}@media (prefers-reduced-motion:reduce){.sunday-progress--indeterminate .sunday-progress__fill{animation:none}.sunday-segmented__indicator,.sunday-segmented__item,.sunday-progress__fill{transition:none}.sunday-range__input::-webkit-slider-thumb{transition:none}:where(.btn--secondary,.btn--ghost,.btn-primary,.btn-primary-sm):not(:disabled):active{transform:none}}", og = ".btn{justify-content:center;align-items:center;gap:var(--space-1);font:inherit;white-space:nowrap;cursor:pointer;transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);border:1px solid #0000;display:inline-flex}.btn:disabled{opacity:.45;cursor:default}.btn:not(:disabled):active{transform:translateY(1px)}.btn--secondary,.btn--primary,.btn--quiet{border-radius:12px;min-height:32px;padding:8px 11px;font-size:13px}.btn--primary{background:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0));color:var(--settings-control-text,var(--theme-control-text,#2e3138))}.btn--primary.btn--material{background:var(--settings-control-background,var(--theme-control-background,var(--theme-control-solid,#fbf7f0)));background-image:var(--theme-control-image,none);background-size:var(--theme-control-image-size,auto);background-repeat:var(--theme-control-image-repeat,no-repeat);-webkit-backdrop-filter:var(--theme-control-glass-filter,none);backdrop-filter:var(--theme-control-glass-filter,none);background-position:50%}.btn--primary:hover:not(:disabled){filter:brightness(.94)}.btn--secondary{background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent);color:var(--settings-main-text,var(--theme-main-text,#f2efeb))}.btn--secondary:hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--secondary:active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-press), transparent)}:is(.btn--quiet,.btn--ghost){color:var(--settings-main-text,var(--theme-main-text,#f2efeb));background:0 0}:is(.btn--quiet,.btn--ghost):hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}:is(.btn--quiet,.btn--ghost):active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--ghost{border-radius:var(--radius-sm);min-height:32px;padding:0 7px;font-size:12px}.btn--danger{color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)))}.btn--danger:hover:not(:disabled){color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)));background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}.btn.btn--sm{border-radius:var(--radius-sm);min-height:30px;padding:0 14px;font-size:12px}@media (prefers-reduced-motion:reduce){.btn{transition:none}.btn:not(:disabled):active{transform:none}}", sg = ".sunday-switch{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));--sunday-w:40px;--sunday-h:24px;--sunday-pad:3px;--sunday-thumb:16px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb));cursor:pointer;flex:none;align-items:center;display:inline-flex;position:relative}.sunday-switch--sm{--sunday-w:34px;--sunday-h:20px;--sunday-pad:2px;--sunday-thumb:14px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb))}.sunday-switch__input{z-index:2;opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;inset:0}.sunday-switch__input:disabled{cursor:not-allowed}.sunday-switch__track{width:var(--sunday-w);height:var(--sunday-h);border:1px solid color-mix(in srgb, var(--sunday-area-text) 18%, transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--sunday-area-text) 6%, transparent);transition:background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);flex:none;position:relative}.sunday-switch__thumb{top:var(--sunday-pad);left:var(--sunday-pad);width:var(--sunday-thumb);height:var(--sunday-thumb);border-radius:calc(var(--radius-sm) / 2);background:color-mix(in srgb, var(--sunday-area-text) 46%, transparent);transition:transform var(--dur-slow) var(--ease-out), background-color var(--dur-base) var(--ease-out);position:absolute}.sunday-switch:hover .sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 32%, transparent)}.sunday-switch:hover .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 62%, transparent)}.sunday-switch__input:checked+.sunday-switch__track{border-color:var(--sunday-signal);background:var(--sunday-signal)}.sunday-switch__input:checked+.sunday-switch__track .sunday-switch__thumb{background:var(--sunday-signal-ink);transform:translateX(var(--sunday-travel))}.sunday-switch:hover .sunday-switch__input:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink));background:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink))}.sunday-switch__input:focus-visible+.sunday-switch__track{outline:2px solid var(--blue);outline-offset:2px}.sunday-switch:has(.sunday-switch__input:disabled){cursor:not-allowed}.sunday-switch__input:disabled+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 10%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 4%, transparent)}.sunday-switch__input:disabled+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 24%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 12%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 12%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 44%, transparent);transform:translateX(var(--sunday-travel))}.sunday-switch__label{color:inherit;font-size:inherit;white-space:nowrap;margin-inline-start:var(--space-2);line-height:1.3}@media (prefers-reduced-motion:reduce){.sunday-switch__track,.sunday-switch__thumb{transition:none}}", cg = ".ui-select{--ui-select-arrow-inset:11px;--ui-select-arrow-size:7px;--ui-select-arrow-gap:var(--space-1);min-width:0;position:relative}.ui-select-trigger{border:1px solid color-mix(in srgb, var(--settings-control-text,var(--theme-control-text,#f4f1ec)) 12%, transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--settings-control-solid,var(--theme-control-solid,#242424)) 70%, transparent);width:100%;min-height:32px;color:var(--settings-control-text,var(--theme-control-text,#f4f1ec));padding:0 calc(var(--ui-select-arrow-inset) + var(--ui-select-arrow-size) + var(--ui-select-arrow-gap)) 0 var(--space-2);text-align:left;align-items:center;font-size:13px;display:inline-flex}.ui-select-trigger:disabled{opacity:.45;cursor:default}.ui-select-trigger span:first-child{white-space:nowrap;text-overflow:ellipsis;min-width:0;overflow:hidden}.ui-select-arrow{right:var(--ui-select-arrow-inset);width:var(--ui-select-arrow-size);height:var(--ui-select-arrow-size);opacity:.7;transition:transform var(--dur-fast) var(--ease-out);border-bottom:1.5px solid;border-right:1.5px solid;position:absolute;top:50%;transform:translateY(-65%)rotate(45deg)}.ui-select.open .ui-select-arrow{transform:translateY(-35%)rotate(225deg)}.ui-select-menu{z-index:var(--ui-select-layer,var(--z-popover,60));border:1px solid color-mix(in srgb, currentColor 12%, transparent);border-radius:var(--radius);background:var(--settings-control-solid,var(--theme-control-background,#242424));max-height:320px;color:var(--settings-control-text,var(--theme-control-text,#f4f1ec));box-shadow:var(--shadow-md);transform-origin:top;gap:4px;padding:6px;display:grid;position:fixed;top:0;left:0;overflow:auto}.ui-select-menu--up{transform-origin:bottom}.ui-select-group{gap:2px;display:grid}.ui-select-group+.ui-select-group{border-top:1px solid color-mix(in srgb, currentColor 12%, transparent);margin-top:6px;padding-top:6px}.ui-select-group-label{color:color-mix(in srgb, currentColor 72%, transparent);white-space:nowrap;text-overflow:ellipsis;padding:4px 9px 3px;font-size:12px;font-weight:700;line-height:1.35;overflow:hidden}.ui-select-option{min-height:30px;color:inherit;text-align:left;white-space:nowrap;text-overflow:ellipsis;background:0 0;border:0;border-radius:0;padding:5px 9px;font-size:13px;line-height:1.35;display:block;position:relative;overflow:hidden}.ui-select-option:before{content:\"\";pointer-events:none;-webkit-mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);-webkit-mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);background:0 0;border-radius:0;position:absolute;inset:0}.ui-select-option:hover:before,.ui-select-option:focus-visible:before{background:color-mix(in srgb, currentColor var(--alpha-hover), transparent)}.ui-select-option:focus-visible{outline:none}.ui-select-option.active:before{background:color-mix(in srgb, currentColor var(--alpha-active), transparent)}.ui-select-option.active.active-accent{color:var(--green,#32d17d);background:0 0}.ui-select-option.separator-before{margin-top:7px;position:relative}.ui-select-option.separator-before:after{content:\"\";background:color-mix(in srgb, currentColor 16%, transparent);height:1px;position:absolute;top:-4px;left:9px;right:9px}.ui-select-option.disabled{opacity:.45;cursor:default}@media (prefers-reduced-motion:reduce){.ui-select-arrow{transition:none}}.ui-select-search-row{z-index:1;background:inherit;padding-block:2px 6px;position:sticky;top:-6px}.ui-select-search{box-sizing:border-box;width:100%;min-height:32px;color:inherit;background:color-mix(in srgb, currentColor 6%, transparent);border:1px solid color-mix(in srgb, currentColor 18%, transparent);border-radius:var(--radius-sm);font:inherit;padding-inline:8px}.ui-select-menu--search{scroll-padding-top:44px}.ui-select-menu--directory{overscroll-behavior:contain;scrollbar-width:thin;grid-template-columns:minmax(0,1fr);align-content:start;scroll-padding-top:56px}.ui-select-menu--directory .ui-select-search-row{align-items:center;padding:4px 2px 8px;display:flex}.ui-select-menu--directory .ui-select-search-row>svg,.ui-select-menu--directory .ui-select-search-row>span{pointer-events:none;color:color-mix(in srgb, currentColor 72%, transparent);position:absolute}.ui-select-menu--directory .ui-select-search-row>svg{left:13px}.ui-select-menu--directory .ui-select-search-row>span{font-variant-numeric:tabular-nums;font-size:12px;right:13px}.ui-select-menu--directory .ui-select-search{border:1px solid #0000;outline:none;min-height:38px;padding-inline:33px 46px;font-size:13px}.ui-select-menu--directory .ui-select-search::placeholder{color:color-mix(in srgb, currentColor 68%, transparent)}.ui-select-menu--directory .ui-select-search:focus{border-color:color-mix(in srgb, currentColor 40%, transparent)}.ui-select-menu--directory .ui-select-group{grid-template-columns:minmax(0,1fr);min-width:0}.ui-select-menu--directory .ui-select-group-label{padding-block:7px 4px;font-weight:500}.ui-select-menu--directory .ui-select-option{border-radius:var(--radius-sm);min-height:36px;padding:7px 11px;scroll-margin-top:4px}.ui-select-menu--directory .ui-select-option:before{display:none}.ui-select-menu--directory .ui-select-option:hover{background:color-mix(in srgb, currentColor 5%, transparent)}.ui-select-menu--directory .ui-select-option.active{background:color-mix(in srgb, currentColor 10%, transparent)}.ui-select-menu--directory .ui-select-option:focus-visible{outline-offset:-2px;outline:1px solid}.ui-select-caption{justify-content:space-between;align-items:baseline;gap:10px;display:flex}.ui-select-caption>span,.ui-select-option[data-secondary]:after{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.ui-select-caption:after,.ui-select-option[data-secondary]:after{color:color-mix(in srgb, currentColor 72%, transparent);font-size:11.5px;font-weight:400}.ui-select-caption:after{content:attr(data-meta);font-variant-numeric:tabular-nums}.ui-select-option[data-secondary]:after{content:attr(data-secondary);margin-top:2px;display:block}.ui-select-more{color:inherit;font:inherit;background:0 0;border:0;padding:10px}.ui-select-menu--inline{z-index:auto;background:var(--settings-main-solid,var(--theme-main-background));height:100%;max-height:none;color:inherit;box-shadow:none;border:none;border-radius:0;padding:0 8px 0 0;position:relative;inset:auto}.ui-select-menu--inline .ui-select-search-row{top:0}";
 //#endregion
 //#region ../src/lamtools_core/plugins/bundled/network-exploration/ui/src/page.mjs
-function hh(e, t) {
-	if (t.addStyle) return t.addStyle(`${fh}\n${dh}\n${ph}\n${mh}`);
+function lg(e, t) {
+	if (t.addStyle) return t.addStyle(`${og}\n${rg}\n${sg}\n${cg}\n${ag}\n${ig}`);
 	let n = e.ownerDocument, r = n.createElement("style");
-	return r.nonce = n.querySelector("style[nonce]")?.nonce || "", r.dataset.networkPluginStyle = "true", r.textContent = `${fh}\n${dh}\n${ph}\n${mh}`, n.head.append(r), () => r.remove();
+	return r.nonce = n.querySelector("style[nonce]")?.nonce || "", r.dataset.networkPluginStyle = "true", r.textContent = `${og}\n${rg}\n${sg}\n${cg}\n${ag}\n${ig}`, n.head.append(r), () => r.remove();
 }
-function gh(e, t) {
-	return vh(e, t, Zm);
+function ug(e, t) {
+	return fg(e, t, Uh);
 }
-function _h(e, t) {
-	return vh(e, t, uh);
+function dg(e, t) {
+	return fg(e, t, ng);
 }
-function vh(e, t, n) {
-	let r = hh(e, t), i = !1, a = document.createElement("div");
-	a.className = n === uh ? "nx-mount nx-mount--quick" : "nx-mount", e.append(a), yh++;
+function fg(e, t, n) {
+	let r = lg(e, t), i = !1, a = document.createElement("div");
+	a.className = n === ng ? "nx-mount nx-mount--quick" : "nx-mount", a.addEventListener("click", (e) => {
+		let t = e.target.closest?.("button"), n = t?.form;
+		e.defaultPrevented || t?.type !== "submit" || !n || !a.contains(n) || (e.preventDefault(), !t.disabled && n.reportValidity() && n.dispatchEvent(new SubmitEvent("submit", {
+			submitter: t,
+			bubbles: !0,
+			cancelable: !0
+		})));
+	}), e.append(a), pg++;
 	let o = e.closest(".split-plugin-page");
 	o?.classList.add("nx-host");
 	let s = e.closest(".workspace-main");
 	s?.classList.add("nx-plugin-full");
-	let c = Os(n, { context: t });
-	c.config.idPrefix = `network-${yh}`;
+	let c = As(n, { context: t });
+	c.config.idPrefix = `network-${pg}`;
 	let l = () => {
 		i || (i = !0, t.signal?.removeEventListener("abort", l), c.unmount(), r(), a.remove(), o?.classList.remove("nx-host"), s?.classList.remove("nx-plugin-full"));
 	};
@@ -17993,6 +21034,6 @@ function vh(e, t, n) {
 	}
 	return t.signal?.addEventListener("abort", l, { once: !0 }), l;
 }
-var yh = 0;
+var pg = 0;
 //#endregion
-export { gh as mount, _h as mountQuick };
+export { ug as mount, dg as mountQuick, Hs as setLanguage };

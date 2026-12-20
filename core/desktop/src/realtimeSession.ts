@@ -1,51 +1,61 @@
+import { speechLabel as speechSettingLabel } from '@/composer/dictationSettingsLabels'
 
 import { capturePcm, type PcmCapture } from '@/composer/dictationAudio'
 import { preferredInstalledDictationPack, type DictationPack } from '@/composer/dictationPreferences'
 import { DictationPresentation } from '@/composer/dictationPresentation'
-import { uiLanguage } from '@/i18n'
+import { t, uiLanguage } from '@/i18n'
 import { splitNative } from '@/split/native'
 import type { RealtimeModeController, RealtimeModeEvent, RealtimeModelSelection, RealtimeModeState } from '@/speech/realtimeModeController'
-import { beginWindowsScreen, nextScreenSample, screenThumbnail, type NativeScreenSource } from './realtimeScreen'
+import { nextScreenSample, screenThumbnail } from './realtimeScreen'
 import { visibleUnsentSpeech, type SpeechOffset, type SpeechPreview } from './realtimeSpeechPreview'
+import { REALTIME_VOICE_ACTIVITY } from '@/speech/realtimeVoiceDuck'
 
 type SpeechEvent = { seq: number; turn: number } &
   ({ kind: 'stt_commit'; text: string } | { kind: 'stt_turn_end'; reason: 'pause' | 'stop' })
-type ShortPause = { turn: number; audio_ms: number; quiet_ms: number }
-type AlignedBreak = { turn: number; audio_ms: number; offset: number }
-type SpeechNode = { turn: number; reason: 'aligned_pause' | 'turn_end'; offset: number;
-  text: string; speaking: boolean; pause?: ShortPause; presentation?: DictationPresentation }
-type GatedTurn = { stable: string; sent: number; pauses: Map<number, ShortPause> }
+const realtimeBoundarySource = 'stt_native_punctuation'
+type NativeBoundary = { turn: number; audio_ms: number; offset: number }
+type SpeechNode = { turn: number; reason: 'native_punctuation' | 'turn_end'; offset: number;
+  text: string; speaking: boolean; boundary?: NativeBoundary; presentation?: DictationPresentation }
+type GatedTurn = { stable: string; sent: number }
+type PcmChunk = { samples: Int16Array; rate: number }
 type DictationReply = {
   ready?: DictationPack[]; turns_ready?: boolean; busy?: boolean; issue?: string
-  speaking?: boolean; text?: string; turn_done?: string; speech_events?: SpeechEvent[]; short_pause?: ShortPause; display_breaks?: number[]; aligned_breaks?: AlignedBreak[]
+  replies?: DictationReply[]; transcript_issue?: string
+  speaking?: boolean; text?: string; turn_done?: string; speech_events?: SpeechEvent[]
+  display_breaks?: number[]; native_breaks?: NativeBoundary[]
 }
 type LiveReply = {
-  ok?: boolean; state?: string; watching?: boolean; reply?: string; replySeq?: number
-  firstStableAt?: number; watchArmedAt?: number; watchRevision?: number; frameSeq?: number; frameCapturedAt?: number
-  frameSentAt?: number; firstReplyAt?: number; lastReplyAt?: number; error?: string; detail?: string
-  supportsShortPauses?: boolean; speechReceipt?: SpeechOffset
+  ok?: boolean; state?: string; reply?: string; replySeq?: number
+  firstFrameReceivedAt?: number; firstReplyAt?: number; lastReplyAt?: number; error?: string; detail?: string
+  supportsIndependentFrames?: boolean; speechReceipt?: SpeechOffset
   source?: 'local' | 'opencode-go'; modelLabel?: string
 }
 type Frame = { frame: string; capturedAt: number }
 type Run = {
   id: string; micId: string; abort: AbortController; requestedCore: boolean; core: boolean
-  microphone?: PcmCapture; display?: MediaStream; video?: HTMLVideoElement; nativeScreen?: NativeScreenSource
-  screenTimer?: number; statusTimer?: number; watchdog?: number; lastAudio: number
-  audioQueue: Promise<void>; audioSeconds: number; audioSeq: number; lastSpeech: number
+  microphone?: PcmCapture; display?: MediaStream; video?: HTMLVideoElement
+  screenTimer?: number; statusTimer?: number; watchdog?: number; firstScreenTimer?: number; lastAudio: number
+  audioQueue: PcmChunk[]; audioSending: boolean; audioSeconds: number; audioSeq: number; lastSpeech: number
+  micClosing: boolean; micFinished: boolean; micFailed: boolean; transcriptWarning: boolean
   lastSpeaking: boolean | undefined; speaking: boolean; presentation?: DictationPresentation
   presentationText: string; lastLoud: number; lastTranscript: string
+  voiceDucked?: boolean
   previewTurn: number; preview?: SpeechPreview; accepted?: SpeechOffset
-  supportsShortPauses: boolean; speechQueue: SpeechNode[]; turnSpeech: Map<number, GatedTurn>
-  sending: boolean; seq: number; frame?: Frame; watching: boolean; replySeq?: number
-  armedAt?: number; watchRevision?: number; lastFrameAt: number; reportedFirstFrame: boolean
+  speechQueue: SpeechNode[]; turnSpeech: Map<number, GatedTurn>
+  supportsIndependentFrames?: boolean; frameSending?: boolean; frameSeq?: number; frameFailures?: number
+  sending: boolean; seq: number; frame?: Frame; replySeq?: number
+  lastFrameAt: number
   reference?: Uint8Array; inputFailures: number
-  visualEntrance?: Promise<void>
+  micHasPcm: boolean; screenAccepted: boolean
 }
 
 const bufferSize = 1600
 const maxLongSide = 896
 const maximumAudioDelay = 12
+const nativePcmSamples = 32768 // existing 65,536-byte native PCM payload
 const timeout = 5500
+const firstScreenTimeout = 11000
+const transcriptWarning = '文字记录写入失败，不影响实时操作。'
 
 function errorText(error: unknown) {
   if (error instanceof DOMException) {
@@ -82,6 +92,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
   let view: RealtimeModeState = { phase: 'idle', enabled,
     disabledReason: enabled ? undefined : '当前系统不提供屏幕共享和本机麦克风。' }
   let active: Run | undefined, nextId = 0
+  let visualEntrance = Promise.resolve()
   const listeners = new Set<(state: RealtimeModeState) => void>()
   const dictation = (request: object) => splitNative<DictationReply>('native_dictation', { request })
   function update(patch: Partial<RealtimeModeState>) {
@@ -92,7 +103,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     const event: RealtimeModeEvent = { id: String(++nextId), kind, label, at }
     update({ timeline: [...(view.timeline ?? []).slice(-14), event] })
   }
-  async function local(action: 'start' | 'input' | 'status' | 'stop', r: Run, payload: object = {}) {
+  async function local(action: 'start' | 'input' | 'status' | 'stop' | 'frame', r: Run, payload: object = {}) {
     const signals = [AbortSignal.timeout(timeout)]
     if (action !== 'stop') signals.push(r.abort.signal)
     const resp = await fetch(endpoint, {
@@ -108,26 +119,33 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
   function entrance(r: Run, kind: 'start' | 'ready' | 'cancel') {
     if (!nativeWindows) return
     const body = JSON.stringify({ kind, session: r.id, ...(kind === 'cancel' ? {} : {locale: uiLanguage.value}) })
-    // Preserve visual ordering without putting a request or animation on the audio path.
-    r.visualEntrance = (r.visualEntrance ?? Promise.resolve()).then(async () => {
-      if (kind === 'ready' && active !== r) return
+    // Serialize local visual messages across runs as well, so an older
+    // entrance cannot replace the new one. Never block the audio path on it.
+    visualEntrance = visualEntrance.then(async () => {
+      if (kind !== 'cancel' && active !== r) return
       await fetch(entranceEndpoint, {method:'POST', body, headers:{'content-type':'application/json'},
         cache:'no-store', keepalive:kind === 'cancel', redirect:'error', signal:AbortSignal.timeout(1200)})
     }).catch(() => undefined)
   }
+  function setVoiceDucked(r: Run, value: boolean) {
+    if ((r.voiceDucked ?? false) === value) return
+    r.voiceDucked = value
+    window.dispatchEvent(new CustomEvent(REALTIME_VOICE_ACTIVITY, { detail: value }))
+  }
   function stopMedia(r: Run) {
+    setVoiceDucked(r, false)
     r.abort.abort()
     clearInterval(r.screenTimer); clearInterval(r.statusTimer); clearInterval(r.watchdog)
+    clearTimeout(r.firstScreenTimer)
     r.presentation?.end('cancelled')
     r.presentation = undefined
     for (const t of r.display?.getTracks() ?? []) t.stop()
     r.video?.pause()
     if (r.video) { r.video.srcObject = null; r.video.remove() }
     void r.microphone?.stop().catch(() => {})
-    void r.nativeScreen?.stop().catch(() => {})
     r.reference = undefined; r.frame = undefined; r.presentationText = ''; r.lastTranscript = ''
-    r.speechQueue = []; r.turnSpeech.clear(); r.preview = undefined
-    void dictation({ kind: 'abort', id: r.micId }).catch(() => {})
+    r.audioQueue = []; r.speechQueue = []; r.turnSpeech.clear(); r.preview = undefined
+    void dictation({ kind: 'abort', id: r.micId }).then(reply => observeTranscript(r, reply)).catch(() => {})
   }
   async function stop(reason?: string) {
     const r = active
@@ -137,11 +155,31 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     stopMedia(r)
     update({ phase: reason ? 'error' : 'stopping', status: undefined, error: reason })
     if (r.requestedCore) await local('stop', r).catch(() => {})
-    if (!active && !reason) update({ phase: 'idle', status: undefined, source: undefined, modelLabel: undefined })
+    if (!active && !reason) update({ phase: 'idle', status: r.transcriptWarning ? transcriptWarning : undefined,
+      source: undefined, modelLabel: undefined })
+  }
+  function observeTranscript(r: Run, reply: DictationReply) {
+    if (!reply.transcript_issue || r.transcriptWarning || (active && active !== r)) return
+    r.transcriptWarning = true
+    update({ status: transcriptWarning })
   }
   function fail(r: Run, error: unknown) {
     if (active !== r || r.abort.signal.aborted) return
     void stop(errorText(error))
+  }
+  // user:「做 1-8，最优秀的标准，最高质量，全力以赴」+(首帧与首个真实音频块分别确认，两个都就绪才显示已就绪。)
+  function confirmReadiness(r: Run) {
+    if (active !== r || r.abort.signal.aborted || view.phase !== 'starting') return
+    const mic = !!r.microphone && r.micHasPcm
+    if (mic && r.screenAccepted) {
+      update({ phase: 'active', status: t('听得到，也看得到共享画面。') })
+      entrance(r, 'ready')
+      return
+    }
+    const status = mic ? t('麦克风就绪，正在等待共享画面。')
+      : r.screenAccepted ? t('已收到共享画面，正在准备麦克风。')
+      : t('正在准备麦克风和共享画面。')
+    if (view.status !== status) update({ status })
   }
   function observeStatus(r: Run, d: LiveReply) {
     if (active !== r) return
@@ -149,35 +187,52 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       fail(r, Error(d.error || '实时会话已经结束，请重开。'))
       return
     }
-    const watching = d.watching === true
-    if (watching && (!r.watching || (d.watchRevision !== undefined && d.watchRevision !== r.watchRevision))) {
-      // Static screens still need a fresh frame when the user asks us to watch.
-      // Keep the normal one-pending-frame and motion thresholds after this sample.
-      r.reference = undefined
+    if (!r.screenAccepted && typeof d.firstFrameReceivedAt === 'number' && d.firstFrameReceivedAt > 0) {
+      // A capture handle or a thumbnail is not proof. Only this run's Core
+      // receipt confirms a valid full frame is available.
+      r.screenAccepted = true
+      clearTimeout(r.firstScreenTimer)
+      announce('screen', '已收到共享屏幕的第一帧', d.firstFrameReceivedAt)
+      confirmReadiness(r)
+      if (active !== r) return
     }
-    r.watchRevision = d.watchRevision
-    r.watching = watching
-    if (d.firstStableAt && !r.lastFrameAt) update({ status: '收到语音，正在等共享画面' })
-    if (d.watchArmedAt && r.armedAt !== d.watchArmedAt) {
-      r.armedAt = d.watchArmedAt
-      update({ status: '听懂了，正在观察共享画面' })
-      announce('understood', '已建立观察任务', d.watchArmedAt)
-    }
+    if (view.phase !== 'active') return
     if (d.reply && r.replySeq !== d.replySeq) {
       r.replySeq = d.replySeq
-      update({ status: '已在桌面回应，仍可继续说话' })
+      if (!r.micClosing && !r.transcriptWarning) update({ status: '已在桌面回应，仍可继续说话' })
       announce('respond', '已发出桌面字幕', d.lastReplyAt ?? d.firstReplyAt)
-    } else if (view.status === '已在桌面回应，仍可继续说话' && r.watching) {
-      update({ status: '继续观察共享画面' })
     }
   }
+  function drainFrame(r: Run) {
+    if (active !== r || !r.core || !r.supportsIndependentFrames || r.frameSending || !r.frame) return
+    const frame = r.frame
+    r.frame = undefined
+    r.frameSending = true
+    r.frameSeq = (r.frameSeq ?? 0) + 1
+    void local('frame', r, { seq: r.frameSeq, ...frame })
+      .then(data => {
+        r.frameFailures = 0
+        if (active === r) observeStatus(r, data)
+      }).catch(error => {
+        if (active !== r) return
+        r.frameFailures = (r.frameFailures ?? 0) + 1
+        // Retry capture, never resend stale pixels or interrupt committed speech.
+        r.reference = undefined
+        if (r.frameFailures >= 3) update({ status: errorText(error) })
+      }).finally(() => {
+        r.frameSending = false
+        if (active === r) drainFrame(r)
+      })
+  }
   function drain(r: Run) {
+    if (r.supportsIndependentFrames) drainFrame(r)
+    const frame = r.supportsIndependentFrames ? undefined : r.frame
     if (active !== r || !r.core || r.sending ||
-        !(r.speechQueue.length || r.frame || r.speaking !== r.lastSpeaking)) return
-    const node = r.speechQueue.shift(), frame = r.frame
+        !(r.speechQueue.length || frame || r.speaking !== r.lastSpeaking)) return
+    const node = r.speechQueue.shift()
     const speaking = node?.speaking ?? r.speaking
     const previousSpeaking = r.lastSpeaking
-    r.frame = undefined
+    if (!r.supportsIndependentFrames) r.frame = undefined
     r.lastSpeaking = speaking
     r.sending = true
     // Keep exactly one pending frame and never reorder stable speech behind media.
@@ -185,8 +240,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     const speech = node ? {
       text: node.text,
       speechNode: { turn: node.turn, reason: node.reason, offset: node.offset,
-        ...(node.pause ? { audio_ms: node.pause.audio_ms } : {}) },
-      ...(node.pause && r.supportsShortPauses ? { shortPauses: [node.pause] } : {}),
+        ...(node.boundary ? { audio_ms: node.boundary.audio_ms } : {}) },
     } : {}
     void local('input', r, { seq: ++r.seq, ...speech, ...frame, speaking })
       .then(data => {
@@ -242,45 +296,113 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
   function turnFor(r: Run, id: number) {
     let turn = r.turnSpeech.get(id)
     if (!turn) {
-      turn = { stable: '', sent: 0, pauses: new Map() }
+      turn = { stable: '', sent: 0 }
       r.turnSpeech.set(id, turn)
     }
     if (r.turnSpeech.size > 8) throw Error('Unsealed speech turn queue is full')
     return turn
   }
   const contents = /[\p{L}\p{N}]/u
-  function enqueueSpeech(r: Run, id: number, turn: GatedTurn, offset: number, pause?: ShortPause) {
+  function enqueueSpeech(r: Run, id: number, turn: GatedTurn, offset: number, boundary?: NativeBoundary) {
     const chars = Array.from(turn.stable)
     if (!Number.isSafeInteger(offset) || offset <= turn.sent || offset > chars.length) return false
     const text = chars.slice(turn.sent, offset).join('')
     if (!contents.test(text)) return false
     if (text.length > 1400 || r.speechQueue.length >= 32) throw Error('Stable speech queue is full')
     turn.sent = offset
-    r.speechQueue.push({turn: id, reason: pause ? 'aligned_pause' : 'turn_end', offset,
-      text, speaking: !!pause, presentation: r.presentation, ...(pause ? {pause} : {})})
+    r.speechQueue.push({ turn: id, reason: boundary ? 'native_punctuation' : 'turn_end', offset,
+      text, speaking: !!boundary, presentation: r.presentation, boundary })
     return true
   }
   function onPcm(r: Run, samples: Int16Array, rate: number) {
-    if (active !== r || r.abort.signal.aborted || !samples.length) return
+    if (active !== r || r.abort.signal.aborted || r.micFailed || !samples.length || !Number.isFinite(rate) || rate <= 0) return
     r.lastAudio = performance.now()
+    if (!r.micHasPcm) {
+      r.micHasPcm = true
+      announce('listen', '本地麦克风已收到音频')
+      confirmReadiness(r)
+      if (active !== r) return
+    }
     let energy = 0
     for (const s of samples) energy += (s / 32768) ** 2
     if (Math.sqrt(energy / samples.length) > .012) {
       r.lastLoud = r.lastAudio
+      setVoiceDucked(r, true)
       setSpeaking(r, true)
+    } else if (r.lastAudio - r.lastLoud >= 240) {
+      setVoiceDucked(r, false)
     }
     r.presentation?.audio(samples)
+    r.audioQueue.push({ samples, rate })
     r.audioSeconds += samples.length / rate
-    if (r.audioSeconds > maximumAudioDelay) {
-      fail(r, Error('本机听写跟不上实时输入。已停止麦克风和屏幕共享。'))
-      return
+    if (r.audioSeconds > maximumAudioDelay && !r.micClosing) {
+      r.micClosing = true
+      clearInterval(r.watchdog)
+      update({ micMuted: true, status: '听写积压，已暂停麦克风。已采集的语音继续识别，屏幕和当前任务不会停止。' })
+      // This was already the audio buffer limit. Keep all accepted audio,
+      // including the Worklet's last partial block, without stopping Core.
+      void (r.microphone?.stop(true) ?? Promise.resolve()).then(() => {
+        if (active !== r || r.micFailed) return
+        setVoiceDucked(r, false)
+        r.micFinished = true
+        drainAudio(r)
+      }).catch(error => audioFailure(r, error))
     }
-    r.audioQueue = r.audioQueue.then(async () => {
+    drainAudio(r)
+  }
+  function audioFailure(r: Run, error: unknown) {
+    if (active !== r || r.micFailed || r.abort.signal.aborted) return
+    r.micClosing = r.micFailed = true
+    setVoiceDucked(r, false)
+    clearInterval(r.watchdog)
+    r.audioQueue = []
+    update({ micMuted: true,
+      status: '本机听写中断，尚未处理的语音未送出。共享与当前任务继续。' + errorText(error) })
+    void r.microphone?.stop().catch(() => {})
+    void dictation({ kind: 'abort', id: r.micId }).catch(() => {})
+  }
+  function drainAudio(r: Run) {
+    if (active !== r || r.audioSending || r.micFailed || (!r.audioQueue.length && !r.micFinished)) return
+    r.audioSending = true
+    const first = r.audioQueue.shift()
+    let request: object
+    let seconds = 0
+    if (first) {
+      const chunks = [first.samples]
+      let size = first.samples.length
+      while (r.audioQueue.length && r.audioQueue[0].rate === first.rate &&
+             size + r.audioQueue[0].samples.length <= nativePcmSamples) {
+        const { samples } = r.audioQueue.shift()!
+        chunks.push(samples)
+        size += samples.length
+      }
+      let pcm = first.samples
+      if (chunks.length > 1) {
+        pcm = new Int16Array(size)
+        let offset = 0
+        for (const chunk of chunks) { pcm.set(chunk, offset); offset += chunk.length }
+      }
+      seconds = size / first.rate
+      request = { kind: 'feed', id: r.micId, seq: r.audioSeq++, rate: first.rate, pcm: encodeSamples(pcm),
+        ...(chunks.length > 1 ? { chunks: chunks.map(chunk => chunk.length) } : {}) }
+    } else {
+      r.micFinished = false
+      request = { kind: 'finish', id: r.micId, seq: r.audioSeq }
+    }
+    void dictation(request).then(reply => {
       if (active !== r) return
-      const reply = await dictation({ kind: 'feed', id: r.micId, seq: r.audioSeq++, rate, pcm: encodeSamples(samples) })
-      r.audioSeconds -= samples.length / rate
-      if (active !== r) return
-      if (reply.issue) throw Error('本机听写中断：' + reply.issue)
+      r.audioSeconds -= seconds
+      observeTranscript(r, reply)
+      for (const piece of reply.replies ?? [reply]) {
+        if (piece.issue) throw Error(piece.issue)
+        acceptAudioReply(r, piece)
+      }
+    }).catch(error => audioFailure(r, error)).finally(() => {
+      r.audioSending = false
+      drainAudio(r)
+    })
+  }
+  function acceptAudioReply(r: Run, reply: DictationReply) {
       const endings: SpeechEvent[] = []
       for (const event of reply.speech_events ?? []) {
         if (event.seq <= r.lastSpeech) continue
@@ -302,15 +424,10 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       if (draft) r.preview = { turn: previewTurn, raw: draft.startsWith(stable) ? draft : stable,
         breaks: reply.display_breaks ?? [] }
       r.presentation?.transcript(visibleUnsentSpeech(r.preview, r.accepted))
-      const pause = reply.short_pause
-      if (pause) turnFor(r, pause.turn).pauses.set(pause.audio_ms, pause)
-      for (const aligned of [...(reply.aligned_breaks ?? [])].sort((a,b) =>
-        a.turn - b.turn || a.audio_ms - b.audio_ms)) {
-        const turn = r.turnSpeech.get(aligned.turn)
-        const marker = turn?.pauses.get(aligned.audio_ms)
-        // A sent marker is removed; duplicate alignment events cannot dispatch again.
-        if (turn && marker && enqueueSpeech(r, aligned.turn, turn, aligned.offset, marker))
-          turn.pauses.delete(aligned.audio_ms)
+      for (const boundary of [...(reply.native_breaks ?? [])].sort((a,b) =>
+        a.turn - b.turn || a.offset - b.offset)) {
+        const turn = r.turnSpeech.get(boundary.turn)
+        if (turn) enqueueSpeech(r, boundary.turn, turn, boundary.offset, boundary)
       }
       for (const end of endings) {
         const turn = r.turnSpeech.get(end.turn)
@@ -328,50 +445,16 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       r.lastTranscript = reply.text ?? r.lastTranscript
       if (r.presentation && r.preview?.turn === r.previewTurn)
         r.presentation.transcript(visibleUnsentSpeech(r.preview, r.accepted))
-    }).catch(error => fail(r, error))
   }
   function publishScreenFrame(r: Run, canvas: HTMLCanvasElement, capturedAt: number) {
     const frame = canvas.toDataURL('image/jpeg', .73).split(',', 2)[1]
     if (!frame || frame.length > 500_000) throw Error('无法编码共享画面。')
     r.frame = { frame, capturedAt }
-    if (!r.reportedFirstFrame) {
-      r.reportedFirstFrame = true
-      announce('screen', '已收到整个屏幕的第一帧', capturedAt)
-    }
     drain(r)
   }
 
-  // user:不需要这些，进入实时模式直接共享屏幕，不是共享窗口
-  // Use a tiny native sample for change detection. Only take/encode a model
-  // frame when one can be sent. Never stack capture calls if the desktop is busy.
-  function attachNativeScreen(r: Run, source: NativeScreenSource) {
-    const canvas = document.createElement('canvas')
-    const paint = canvas.getContext('2d', { alpha: false })
-    if (!paint) throw Error('当前系统无法读取共享画面。')
-    let sampling = false
-    const tick = async () => {
-      if (active !== r || !r.core || r.abort.signal.aborted || sampling) return
-      sampling = true
-      try {
-        const thumbnail = screenThumbnail((await source.capture(true)).rgba)
-        if (active !== r || r.abort.signal.aborted) return
-        const sampledAt = Date.now()
-        if (!nextScreenSample(r.reference, thumbnail, sampledAt - r.lastFrameAt, r.watching)) return
-        const capturedAt = Date.now()
-        const pixels = await source.capture(false)
-        if (active !== r || r.abort.signal.aborted) return
-        r.reference = thumbnail; r.lastFrameAt = capturedAt
-        if (canvas.width !== pixels.width) canvas.width = pixels.width
-        if (canvas.height !== pixels.height) canvas.height = pixels.height
-        paint.putImageData(new ImageData(pixels.rgba, pixels.width, pixels.height), 0, 0)
-        publishScreenFrame(r, canvas, capturedAt)
-      } catch (error) { fail(r, error) }
-      finally { sampling = false }
-    }
-    r.screenTimer = window.setInterval(() => void tick(), 260)
-    void tick()
-  }
-
+  // The non-Windows chooser already owns a stream. These frames can be
+  // observed but never translated to Windows desktop coordinates.
   function attachScreen(r: Run, stream: MediaStream) {
     const track = stream.getVideoTracks()[0]
     if (!track || track.readyState === 'ended') throw Error('没有可读取的共享屏幕。')
@@ -390,18 +473,14 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     const canvas = document.createElement('canvas')
     const paint = canvas.getContext('2d', { alpha: false })
     if (!sample || !paint) throw Error('当前系统不能读取共享画面。')
-    const started = Date.now()
     r.screenTimer = window.setInterval(() => {
       if (active !== r || !r.core || r.abort.signal.aborted) return
-      if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
-        if (!r.reportedFirstFrame && Date.now() - started > 11000) fail(r, Error('共享屏幕没有传出图像。'))
-        return
-      }
+      if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return
       try {
         sample.drawImage(video, 0, 0, small.width, small.height)
         const thumbnail = screenThumbnail(sample.getImageData(0, 0, small.width, small.height).data)
         const capturedAt = Date.now()
-        if (!nextScreenSample(r.reference, thumbnail, capturedAt - r.lastFrameAt, r.watching)) return
+        if (!nextScreenSample(r.reference, thumbnail, capturedAt - r.lastFrameAt)) return
         r.reference = thumbnail; r.lastFrameAt = capturedAt
         const scale = Math.min(1, maxLongSide / Math.max(video.videoWidth, video.videoHeight))
         const width = Math.round(video.videoWidth * scale), height = Math.round(video.videoHeight * scale)
@@ -418,11 +497,12 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     const r: Run = {
       id: crypto.randomUUID().replaceAll('-', ''), micId: crypto.randomUUID().replaceAll('-', ''),
       abort: new AbortController(), requestedCore: false, core: false, lastAudio: performance.now(),
-      audioQueue: Promise.resolve(), audioSeconds: 0, audioSeq: 0, lastSpeech: -1,
+      audioQueue: [], audioSending: false, audioSeconds: 0, audioSeq: 0, lastSpeech: -1,
+      micClosing: false, micFinished: false, micFailed: false, transcriptWarning: false,
       speaking: false, presentationText: '', lastLoud: 0, lastTranscript: '', previewTurn: 0,
-      speechQueue: [], turnSpeech: new Map(), supportsShortPauses: false,
-      lastSpeaking: false, sending: false, seq: 0, watching: false,
-      lastFrameAt: 0, reportedFirstFrame: false, inputFailures: 0,
+      speechQueue: [], turnSpeech: new Map(),
+      lastSpeaking: false, sending: false, seq: 0,
+      lastFrameAt: 0, inputFailures: 0, micHasPcm: false, screenAccepted: false,
     }
     active = r
     entrance(r, 'start')
@@ -430,11 +510,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       status: nativeWindows ? '正在启动本地整屏共享' : '请在系统弹窗选择整个屏幕' })
     try {
       let stream: MediaStream | undefined
-      if (nativeWindows) {
-        const monitor = await beginWindowsScreen(r.id, splitNative)
-        if (active !== r) { await monitor.stop().catch(() => {}); return }
-        r.nativeScreen = monitor
-      } else {
+      if (!nativeWindows) {
         // For platforms whose OS requires the chooser, invoke in the trusted
         // click and accept only an entire display, never a window or tab.
         stream = await navigator.mediaDevices.getDisplayMedia({
@@ -450,13 +526,19 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       const provider = selection.label
       update({ status: `正在连接 ${provider}` })
       r.requestedCore = true
-      const [asr, initial] = await Promise.all([
-        dictation({ kind: 'status' }), local('start', r, { modelRecord: selection.id, ...(r.nativeScreen ? { monitor: r.nativeScreen.monitor } : {}) }),
-      ])
+      const opened = (nativeWindows
+        ? splitNative<LiveReply>('realtime_screen_start', { id: r.id, modelRecord: selection.id })
+        : local('start', r, { modelRecord: selection.id })).then(result => {
+        // Stop (or an early microphone failure) can win before the native
+        // request arrives. Always retire that late Core session as well.
+        if (active !== r) void local('stop', r).catch(() => {})
+        return result
+      })
+      const [asr, initial] = await Promise.all([dictation({ kind: 'status' }), opened])
       if (active === r) update({ source: initial.source, modelLabel: initial.modelLabel || selection.label })
       if (active !== r) return
       r.core = true
-      r.supportsShortPauses = initial.supportsShortPauses === true
+      r.supportsIndependentFrames = initial.supportsIndependentFrames === true
       let statusPending = false, statusMisses = 0
       r.statusTimer = window.setInterval(async () => {
         if (active !== r || statusPending) return
@@ -466,24 +548,24 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
         finally { statusPending = false }
       }, 340)
       const pack = selectedPack(asr.ready ?? [])
-      if (!pack || !asr.turns_ready) throw Error('先在设置 → 语音中安装离线识别与连续语音。')
-      if (r.nativeScreen) attachNativeScreen(r, r.nativeScreen)
-      else if (stream) attachScreen(r, stream)
-      else throw Error('无法打开共享屏幕。')
-      update({ status: '正在准备本机语音识别。显示麦克风已连接后就能说话。' })
+      if (!pack) throw Error(speechSettingLabel('installInSettings'))
+      if (!asr.turns_ready) throw Error(speechSettingLabel('continuousUnavailable'))
+      confirmReadiness(r)
+      r.firstScreenTimer = window.setTimeout(() => {
+        if (!r.screenAccepted) fail(r, Error(t('未收到共享屏幕的第一帧，实时模式已停止。')))
+      }, firstScreenTimeout)
+      if (stream) attachScreen(r, stream)
+      observeStatus(r, initial)
       // BEGIN can spend up to 30 s loading and validating cold offline assets.
       // Do not start the microphone's 160 ms producer while that queue cannot drain.
-      const d = await dictation({ kind: 'begin', id: r.micId, pack, turns: true })
+      const d = await dictation({ kind: 'begin', id: r.micId, pack, turns: true, boundarySource: realtimeBoundarySource })
       if (active !== r) return
       if (d.issue) throw Error('无法启动本机听写：' + d.issue)
-      update({ status: '正在连接麦克风。如系统询问，请回到 Sunday 允许。' })
       r.microphone = await capturePcm((pcm, rate) => onPcm(r, pcm, rate),
         () => fail(r, Error('麦克风已中断，已经退出实时模式。')), r.abort.signal)
       if (active !== r) { await r.microphone?.stop(); return }
       r.lastAudio = performance.now()
-      announce('listen', '本机麦克风已连接')
-      update({ phase: 'active', status: '听得到，也看得到共享画面' })
-      entrance(r, 'ready')
+      confirmReadiness(r)
       r.watchdog = window.setInterval(() => {
         if (active === r && performance.now() - r.lastAudio > 5000)
           fail(r, Error('麦克风未继续送入音频，实时模式已停止。'))
@@ -511,8 +593,9 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     subscribe: fn => { listeners.add(fn); return () => { listeners.delete(fn) } },
     start, stop: () => stop(),
     setMicMuted(muted) {
-      if (!active?.microphone || view.phase !== 'active' || view.micMuted === muted) return
+      if (!active?.microphone || active.micClosing || view.phase !== 'active' || view.micMuted === muted) return
       active.microphone.setMuted(muted)
+      if (muted) setVoiceDucked(active, false)
       update({ micMuted: muted })
     },
   }

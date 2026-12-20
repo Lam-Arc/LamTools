@@ -26,16 +26,15 @@ DIGEST = hashlib.sha256(BODY).hexdigest()
 
 @pytest.fixture(autouse=True)
 def clean_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    """Isolate the verified-path registry, the progress state and the download dir."""
-    installer._VERIFIED.clear()
-    installer._CANCEL.clear()
-    installer._set_progress(state="idle", received=0, total=0, name="", sha256="", path="", error="")
+    """Isolate the host's authoritative progress and handoff for this test."""
+    state = {
+        "state": "idle", "received": 0, "total": 0, "name": "", "sha256": "",
+        "version": "", "path": "", "error": "", "route": "",
+    }
+    monkeypatch.setattr(installer, "_PROGRESS", state)
+    monkeypatch.setattr(installer, "_CANCEL", threading.Event())
+    monkeypatch.setattr(installer, "_INSTALL_HANDOFF", None)
     monkeypatch.setenv("LAMTOOLS_UPDATE_DIR", str(tmp_path / "updates"))
-    yield
-    installer._VERIFIED.clear()
-    installer._CANCEL.clear()
-    # 进度是模块级状态：一个测试留下的 "downloading" 不该被下一个测试当成真的在下载。
-    installer._set_progress(state="idle", received=0, total=0, name="", sha256="", path="", error="")
 
 
 @pytest.fixture()
@@ -68,9 +67,12 @@ def test_downloads_verifies_and_publishes(artifact_server: str) -> None:
     assert target.read_bytes() == BODY
     assert result["sha256"] == DIGEST
     assert result["bytes"] == len(BODY)
-    # The verified file is the one an installer may run; the partial is gone.
-    assert not target.with_name(target.name + ".part").exists()
-    assert installer._VERIFIED[str(target)] == DIGEST
+    # The transport primitive alone cannot authorize an install. Only the
+    # Core-owned background worker publishes the verified handoff.
+    assert not list(target.parent.glob("*.part"))
+    assert installer.progress_snapshot()["state"] == "idle"
+    with pytest.raises(UpdateInstallError, match="校验"):
+        run_installer()
 
 
 def test_a_digest_mismatch_discards_the_download(artifact_server: str) -> None:
@@ -80,8 +82,8 @@ def test_a_digest_mismatch_discards_the_download(artifact_server: str) -> None:
         download_update(artifact_server, wrong)
 
     directory = installer.download_dir()
-    assert not [path for path in directory.iterdir()], "nothing may be published"
-    assert not installer._VERIFIED
+    assert not [path for path in directory.rglob("*") if path.is_file()], "nothing may be published"
+    assert installer.progress_snapshot()["state"] == "idle"
 
 
 def test_refuses_a_digest_it_cannot_use(artifact_server: str) -> None:
@@ -100,7 +102,7 @@ def test_a_path_is_reduced_to_its_base_name(artifact_server: str) -> None:
     result = download_update(artifact_server, DIGEST, file_name="../../etc/passwd")
 
     target = Path(result["path"])
-    assert target.parent == installer.download_dir()
+    assert target.parent == installer.download_dir() / DIGEST
     assert target.name == "passwd"
 
 
@@ -119,6 +121,15 @@ def test_run_installer_refuses_a_path_it_did_not_verify(tmp_path: Path) -> None:
 
 def test_run_installer_refuses_when_nothing_was_downloaded() -> None:
     with pytest.raises(UpdateInstallError, match="校验"):
+        run_installer()
+
+
+def test_after_verified_handoff_tampered_file_is_rejected(artifact_server, monkeypatch):
+    snapshot = _verified_download(artifact_server)
+    Path(snapshot["path"]).write_bytes(b"!" * len(BODY))
+    monkeypatch.setattr(installer.subprocess, "Popen", lambda *_a, **_k: pytest.fail("tampered installer launched"))
+
+    with pytest.raises(UpdateInstallError, match="发生变化"):
         run_installer()
 
 
@@ -151,11 +162,16 @@ def fast_launch_confirmation(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(installer, "LAUNCH_CONFIRM_SECONDS", 0.05)
 
 
+def _verified_download(url: str) -> dict:
+    installer.start_download(url, DIGEST)
+    return _wait_for_state("verified")
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows is the platform with a single installer step")
 def test_run_installer_launches_the_verified_file(
     artifact_server: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    result = download_update(artifact_server, DIGEST)
+    result = _verified_download(artifact_server)
     spawned: list[dict] = []
     fake = FakeSetup()
     monkeypatch.setattr(installer, "_process_is_in_a_job", lambda pid: False)
@@ -174,12 +190,14 @@ def test_run_installer_launches_the_verified_file(
     assert spawned == [{
         "argv": [result["path"], *expected_arguments],
         "cwd": str(Path(result["path"]).parent),
-        "creationflags": installer.INSTALLER_SPAWN_FLAGS,
+        "creationflags": installer.INSTALLER_SPAWN_FLAGS & ~installer.CREATE_BREAKAWAY_FROM_JOB,
         "close_fds": True,
     }]
     # The app must exit: the installer replaces the files this process owns.
     assert outcome["quit"] is True
     assert "退出" in outcome["message"]
+    assert run_installer() == outcome  # Repeat clicks reuse the verified live subprocess.
+    assert len(spawned) == 1
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows is the platform with a single installer step")
@@ -215,17 +233,28 @@ def test_the_launch_names_the_failure_report_it_wants_written() -> None:
         "/FAILREPORT=C:/tmp/sunday-update/install-failure.txt" in arguments
 
 
-def test_a_cancelled_download_stops_and_leaves_nothing_behind(artifact_server: str) -> None:
-    installer._CANCEL.set()
-    try:
-        with pytest.raises(installer.UpdateCancelled):
-            download_update(artifact_server, DIGEST)
-    finally:
-        installer._CANCEL.clear()
+def test_a_cancelled_download_stops_and_leaves_nothing_behind(artifact_server, monkeypatch):
+    from lamtools_core import distribution
 
-    leftovers = list(installer.download_dir().iterdir())
+    started, release = threading.Event(), threading.Event()
+    original = distribution.download_file
+
+    def delayed(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(distribution, "download_file", delayed)
+    installer.start_download(artifact_server, DIGEST)
+    try:
+        assert started.wait(3)
+        assert installer.cancel_download()["state"] == "downloading"
+    finally:
+        release.set()
+    assert _wait_for_state("cancelled")["path"] == ""
+
+    leftovers = [path for path in installer.download_dir().rglob("*") if path.is_file()]
     assert leftovers == [], f"a cancelled download left {leftovers} behind"
-    assert str(installer.download_dir() / "sunday-installer.bin") not in installer._VERIFIED
 
 
 def test_the_worker_reports_a_cancel_as_cancelled_not_failed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -257,38 +286,36 @@ def test_run_installer_leaves_the_backend_job_so_the_installer_survives(
     Without the breakaway flag the installer would die at exactly the moment the
     app quits to let it work, so the flags are part of the contract, not a detail.
     """
-    download_update(artifact_server, DIGEST)
-    monkeypatch.setattr(installer.subprocess, "Popen", lambda *a, **k: FakeSetup())
-    monkeypatch.setattr(installer, "_process_is_in_a_job", lambda pid: False)
+    _verified_download(artifact_server)
+    created = []
+    def spawn(*args, **kwargs):
+        created.append(kwargs["creationflags"])
+        return FakeSetup()
+    monkeypatch.setattr(installer.subprocess, "Popen", spawn)
+    monkeypatch.setattr(installer, "_process_is_in_a_job", lambda pid: pid == installer.os.getpid())
 
-    run_installer()
-
-    assert installer.INSTALLER_SPAWN_FLAGS & installer.CREATE_BREAKAWAY_FROM_JOB
-    assert installer.INSTALLER_SPAWN_FLAGS & installer.DETACHED_PROCESS
+    assert run_installer()["quit"] is True
+    assert len(created) == 1
+    assert created[0] & installer.CREATE_BREAKAWAY_FROM_JOB
+    assert created[0] & installer.DETACHED_PROCESS
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows is the platform with a single installer step")
-def test_a_setup_still_inside_a_job_is_handed_to_the_shell_instead(
+def test_a_setup_still_inside_a_job_is_refused_without_shell_handoff(
     artifact_server: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A setup that is still a job member dies with the app, so it must not be used.
-
-    Breaking away only leaves the innermost job; an outer one (a launcher, a
-    terminal, another installer) still kills the setup when this process exits.
-    The check is real, and the fallback is what keeps that machine updating.
-    """
-    download_update(artifact_server, DIGEST)
+    """An updater tied to the app's job must not trigger app shutdown."""
+    _verified_download(artifact_server)
     fake = FakeSetup()
     launched: list[str] = []
     monkeypatch.setattr(installer.subprocess, "Popen", lambda *a, **k: fake)
     monkeypatch.setattr(installer, "_process_is_in_a_job", lambda pid: True)
     monkeypatch.setattr(installer.os, "startfile", lambda path, *a, **k: launched.append(path), raising=False)
 
-    outcome = run_installer()
-
-    assert fake.terminated, "the doomed setup must be ended before the hand-off"
-    assert launched, "the shell hand-off has to start the installer"
-    assert outcome["quit"] is True
+    with pytest.raises(UpdateInstallError, match="继续运行"):
+        run_installer()
+    assert fake.terminated and launched == []
+    assert installer._INSTALL_HANDOFF is None
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows is the platform with a single installer step")
@@ -300,7 +327,7 @@ def test_a_setup_that_exits_at_once_keeps_the_app_running(
     A blocked executable, a refused command line or a broken artifact all show up
     as an immediate exit code; the app must stay up and say so instead of closing.
     """
-    download_update(artifact_server, DIGEST)
+    _verified_download(artifact_server)
     monkeypatch.setattr(installer.subprocess, "Popen", lambda *a, **k: FakeSetup(exit_code=5))
     monkeypatch.setattr(installer, "_process_is_in_a_job", lambda pid: False)
 
@@ -315,7 +342,7 @@ def test_the_launch_is_recorded_for_support(
     """The app is gone while the setup works: this file is what is left to read."""
     import json
 
-    result = download_update(artifact_server, DIGEST)
+    result = _verified_download(artifact_server)
     monkeypatch.setattr(installer.subprocess, "Popen", lambda *a, **k: FakeSetup())
     monkeypatch.setattr(installer, "_process_is_in_a_job", lambda pid: False)
 
@@ -337,7 +364,7 @@ def test_a_stale_failure_report_is_cleared_before_the_launch(
     stale = installer.download_dir() / "install-failure.txt"
     stale.parent.mkdir(parents=True, exist_ok=True)
     stale.write_text("old failure", encoding="utf-8")
-    download_update(artifact_server, DIGEST)
+    _verified_download(artifact_server)
     monkeypatch.setattr(installer.subprocess, "Popen", lambda *a, **k: FakeSetup())
     monkeypatch.setattr(installer, "_process_is_in_a_job", lambda pid: False)
 
@@ -347,27 +374,25 @@ def test_a_stale_failure_report_is_cleared_before_the_launch(
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows is the platform with a single installer step")
-def test_run_installer_falls_back_to_the_shell_hand_off(
+def test_unconfirmed_launch_failure_does_not_use_shell_or_quit(
     artifact_server: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A host without a job object (a plain CLI run) refuses the breakaway flag.
-
-    Losing the update there would be worse than a hand-off the shell can still
-    complete, so the fallback runs the same verified file.
-    """
-    result = download_update(artifact_server, DIGEST)
+    """A failure is reported while Sunday stays running; no untracked setup."""
+    result = _verified_download(artifact_server)
     launched: list[str] = []
 
-    def refuse(*args, **kwargs):  # noqa: ANN002, ANN003
+    def refuse(*args, **kwargs):
         raise OSError(13, "permission denied")
 
     monkeypatch.setattr(installer.subprocess, "Popen", refuse)
     monkeypatch.setattr(installer.os, "startfile", lambda path, *a, **k: launched.append(path), raising=False)
 
-    outcome = run_installer()
-
-    assert launched == [result["path"]]
-    assert outcome["quit"] is True
+    with pytest.raises(UpdateInstallError, match="permission denied") as caught:
+        run_installer()
+    assert result["path"] in str(caught.value)
+    assert isinstance(caught.value.__cause__, PermissionError)
+    assert installer.progress_snapshot()["state"] == "verified"
+    assert launched == [] and installer._INSTALL_HANDOFF is None
 
 
 def test_run_installer_reveals_without_quitting_elsewhere(
@@ -378,7 +403,7 @@ def test_run_installer_reveals_without_quitting_elsewhere(
     Elsewhere the verified file is revealed and the app stays up; `quit: False`
     is what keeps the UI from closing a window that has nothing to wait for.
     """
-    result = download_update(artifact_server, DIGEST)
+    result = _verified_download(artifact_server)
     revealed: list[Path] = []
     monkeypatch.setattr(installer.sys, "platform", "linux")
     monkeypatch.setattr(installer, "_reveal", lambda directory: revealed.append(directory))
@@ -401,7 +426,7 @@ def test_an_installer_that_exited_at_once_reports_its_exit_code(
     """
     import subprocess
 
-    download_update(artifact_server, DIGEST)
+    _verified_download(artifact_server)
     exited = subprocess.Popen(
         [sys.executable, "-c", "raise SystemExit(5)"],
         stdout=subprocess.DEVNULL,
@@ -453,10 +478,10 @@ def test_update_download_refuses_when_the_manifest_has_no_digest(monkeypatch: py
     )
     catalog = operations.build_update_operation_catalog()
 
+    offer = asyncio.run(catalog.execute("update.check", {}))
+    assert "offer_id" not in offer.payload
     result = asyncio.run(catalog.execute("update.download", {}))
-
-    assert result.payload["ok"] is False
-    assert "sha256" in result.payload["error"]
+    assert result.payload == {"ok": False, "reason": "offer_expired"}
 
 
 def test_update_download_hands_back_the_running_transfer(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -512,13 +537,28 @@ def test_update_download_starts_and_reports_progress(
     )
     catalog = operations.build_update_operation_catalog()
 
-    started = asyncio.run(catalog.execute("update.download", {}))
+    prechecked = asyncio.run(catalog.execute("update.check", {}))
+    # Publish a different offer after the first panel renders one. Its
+    # explicit acceptance must still start the original verified source.
+    monkeypatch.setattr(operations, "check_update", lambda: {
+        "status": "update_available", "latest_version": "9.9.10",
+        "download_url": "https://never-used.invalid/new.exe", "sha256": "1" * 64,
+    })
+    other = asyncio.run(catalog.execute("update.check", {}))
+    assert prechecked.payload["offer_id"] != other.payload["offer_id"]
+    # Caller metadata is deliberately forged; the ID only selects host state.
+    started = asyncio.run(catalog.execute("update.download", {
+        "offer_id": prechecked.payload["offer_id"],
+        "url": "https://never-used.invalid/forged.exe", "sha256": "0" * 64,
+        "file_name": "forged.exe",
+    }))
 
     # The request returns at once: a long download must not hold the UI's call open.
     assert started.payload["ok"] is True
     assert started.payload["state"] == "downloading"
 
     verified = _wait_for_state("verified")
+    assert started.payload["version"] == "9.9.9"
     assert verified["sha256"] == DIGEST
     assert Path(verified["path"]).read_bytes() == BODY
 
@@ -561,3 +601,22 @@ def test_update_install_requires_a_verified_download(monkeypatch: pytest.MonkeyP
 
     assert refused.payload["ok"] is False
     assert "校验" in refused.payload["error"]
+
+
+def test_expired_update_offer_does_not_start_or_fetch_new_manifest(monkeypatch):
+    from lamtools_core.update import operations
+    now = [5.0]
+    monkeypatch.setattr(operations, "monotonic", lambda: now[0])
+    monkeypatch.setattr(operations, "check_update", lambda: {
+        "status": "update_available", "latest_version": "9.9.9",
+        "sha256": DIGEST, "download_url": "https://never-used.invalid/fixture.exe",
+    })
+    catalog = operations.build_update_operation_catalog()
+    offer = asyncio.run(catalog.execute("update.check", {}))
+    now[0] += 15 * 60
+    def unexpected(*args, **kwargs):
+        pytest.fail("stale offer must not fetch or start anything")
+    monkeypatch.setattr(operations, "check_update", unexpected)
+    monkeypatch.setattr(operations, "start_download", unexpected)
+    result = asyncio.run(catalog.execute("update.download", {"offer_id": offer.payload["offer_id"]}))
+    assert result.payload == {"ok": False, "reason": "offer_expired"}

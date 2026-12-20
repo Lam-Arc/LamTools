@@ -358,10 +358,10 @@ def create_core_router(
             raise HTTPException(status_code=400, detail="Invalid realtime entrance event")
         realtime = getattr(request.app.state, "local_realtime", None)
         active = getattr(realtime, "session", None)
-        # The desktop reports ready only after STT and microphone startup. An absent
-        # warmReady means no Agent warmup was requested, not an unfinished warmup.
+        # Desktop confirms the first PCM frame; Core independently requires the
+        # first accepted screen sample in the same run. No model prewarm is required.
         if kind == "ready" and (active is None or active.id != payload["session"]
-                                or active.error or active.telemetry.get("warmReady") is False):
+                                or active.error or not active.telemetry.get("firstFrameReceivedAt")):
             return {"accepted": False}
         try:
             return {"accepted": TEXT_PRESETS.realtime_intro(kind, payload["session"], payload.get("locale"))}
@@ -376,9 +376,7 @@ def create_core_router(
         if payload.keys() != {"client", "enabled"}:
             raise HTTPException(status_code=400, detail="Invalid desktop subtitle voice event")
         try:
-            realtime = getattr(request.app.state, "local_realtime", None)
-            return TEXT_PRESETS.subtitle_voice(payload["client"], payload["enabled"],
-                                               hold_new=bool(realtime and realtime.hold_new_subtitle_voice()))
+            return TEXT_PRESETS.subtitle_voice(payload["client"], payload["enabled"])
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -579,7 +577,16 @@ def create_core_router(
 
     @router.get("/sessions")
     async def list_sessions() -> list[dict[str, Any]]:
-        return [s.to_dict() for s in await _store_call(_session_store.list)]
+        sessions = await _store_call(_session_store.list)
+        rows = [session.to_dict() for session in sessions]
+        get_completion_ids = getattr(_session_store, "list_completion_ids", None)
+        if callable(get_completion_ids):
+            completed = [session.id for session in sessions if session.status in ("completed", "done")]
+            completions = await _store_call(get_completion_ids, completed)
+            for row in rows:
+                if completion_id := completions.get(row["id"]):
+                    row["completion_id"] = completion_id
+        return rows
 
     @router.post("/sessions", status_code=201)
     async def create_session(body: SessionCreateRequest) -> dict[str, Any]:

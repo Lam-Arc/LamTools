@@ -37,7 +37,7 @@ class Context {
     return s
   }
 }
-const ready = { busy: false, ready: true }
+const ready = { busy: false, studio: { available: true, ready: true, bytes: 0 } }
 const frame = { busy: false, sampleRate: 24000, pcm: btoa('\x01\x00'.repeat(2400)) }
 function render(text = '你好，欢迎回来。') {
   const w = mount(ReplyReader, { props: { text } })
@@ -91,7 +91,7 @@ describe('desktop answer reading', () => {
     expect(render().find('[data-reader-play]').exists()).toBe(false)
   })
   it('requires an explicit download and never sends text in the status check', async () => {
-    send.mockResolvedValueOnce({ busy: false, ready: false, bytes: 386123060 })
+    send.mockResolvedValueOnce({ busy: false, studio: { available: true, ready: false, bytes: 2_042_833_824 } })
     const w = render()
     await w.get('[data-reader-play]').trigger('click')
     await flushPromises()
@@ -115,19 +115,55 @@ describe('desktop answer reading', () => {
     expect(audible[1].start).toHaveBeenCalledWith(.112)
     expect(w.get('[data-reader-open]').attributes('data-mode')).toBe('playing')
   })
-  it('can choose local CPU instead of retrying a full GPU', async () => {
-    const studio = { ...ready, studio: { available: true, ready: true, bytes: 0 } }
-    send.mockResolvedValueOnce(studio).mockResolvedValueOnce({ busy: false, total: 1 })
-      .mockResolvedValueOnce({ busy: false, issue: 'memory' })
+  it('honors a retired voice preference without audio, downloads, or replacement', async () => {
+    const pref = JSON.stringify({ voice: 'iris', style: 'auto', rate: 1 })
+    localStorage.setItem('sunday.reply-reader.v1', pref)
     const w = render()
     await w.get('[data-reader-play]').trigger('click')
     await flushPromises()
-    expect(w.get('[data-reader-open]').text()).toContain('显存')
-    await w.get('[data-reader-light]').trigger('click')
+    expect(w.get('[data-reader-open]').text()).toContain('已下线')
+    expect(w.find('[data-reader-install]').exists()).toBe(false)
+    expect(send).not.toHaveBeenCalled()
+    expect(audible).toHaveLength(0)
+    expect(localStorage.getItem('sunday.reply-reader.v1')).toBe(pref)
+  })
+  it.each([[false, false, 'star'], [true, false, 'star'], [true, true, 'star'], [true, true, 'sunday-trained-v1']])(
+    'switches to approved and installed trained voice only without an explicit selection (%s/%s/%s)', async (approved, installed, result) => {
+      if (approved && installed && result === 'star') localStorage.setItem('sunday.reply-reader.v1', JSON.stringify({ voice: 'star' }))
+      send.mockResolvedValueOnce({ ...ready, trained: { available: true, ready: installed, default: approved, bytes: 1 } })
+      const w = render()
+      await w.get('[data-reader-play]').trigger('click')
+      await flushPromises()
+      const starts = send.mock.calls.filter(call => call[1].request.kind === 'start')
+      expect(starts.map(call => call[1].request.voice)).toEqual([result])
+      expect(send.mock.calls.some(call => call[1].request.kind === 'install')).toBe(false)
+    },
+  )
+  it.each(['sunday-he-yin-v1', 'sunday-qing-ling-v1'])('starts an explicitly selected optional voice %s on the common route', async id => {
+    const status = { available: true, ready: true, default: false, bytes: 0, runtimeBytes: 0, modelBytes: 0, runtimeReady: true }
+    const storage = JSON.stringify({ voice: id })
+    localStorage.setItem('sunday.reply-reader.v1', storage)
+    send.mockResolvedValueOnce({ ...ready, trainedVoices: { [id]: status, 'sunday-trained-v1': { ...status, default: true } } })
+    const w = render()
+    await w.get('[data-reader-play]').trigger('click')
     await flushPromises()
-    expect(send.mock.calls.filter(call => call[1].request.kind === 'start').map(call => call[1].request.voice))
-      .toEqual(['star', 'iris'])
-    expect(audible).toHaveLength(1)
+    expect(send.mock.calls.filter(call => call[1].request.kind === 'start').map(call => call[1].request.voice)).toEqual([id])
+    expect(send.mock.calls.some(call => call[1].request.kind === 'install')).toBe(false)
+    expect(localStorage.getItem('sunday.reply-reader.v1')).toBe(storage)
+  })
+  it('never hides a saved unavailable optional voice or switches it silently', async () => {
+    const storage = JSON.stringify({ voice: 'sunday-he-yin-v1' })
+    localStorage.setItem('sunday.reply-reader.v1', storage)
+    send.mockResolvedValueOnce({ ...ready, trainedVoices: {
+      'sunday-he-yin-v1': { available: false, ready: false, default: false },
+      'sunday-qing-ling-v1': { available: true, ready: true, default: false },
+    } })
+    const w = render()
+    await w.get('[data-reader-play]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-reader-open]').attributes('data-mode')).toBe('error')
+    expect(send.mock.calls.map(call => call[1].request.kind)).toEqual(['status'])
+    expect(localStorage.getItem('sunday.reply-reader.v1')).toBe(storage)
   })
   it('pauses and stops; an older row cannot stop a newer voice', async () => {
     const a = render()

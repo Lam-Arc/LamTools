@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Component } from 'vue'
-import { BookOpen, Bot, CalendarClock, ChevronLeft, ChevronRight, Circle, FileText, Folder, Gauge, Globe, Image, MessageCircle, Monitor, Pencil, Settings, X } from 'lucide-vue-next'
-import { isEasyNetPage } from '@/split/easyNetPage'
+import { BookOpen, Bot, CalendarClock, ChevronLeft, ChevronRight, Circle, FileText, Folder, Globe, Image, MessageCircle, Monitor, Pencil, Settings, X } from 'lucide-vue-next'
+import { easyNetPageIcon, easyNetPageTitle } from '@/split/easyNetPage'
 import PluginIcon from '@/icons/PluginIcon.vue'
 import { browserTabIcon } from '@/split/browserIcons'
 import { workspaceToolIcon } from '@/right-sidebar/toolIcons'
@@ -149,7 +149,8 @@ watch(tabIds, async (ids) => {
 function favicon(tab: SplitTab) { return tab.kind === 'browser' ? browserTabIcon(tab.id) : undefined }
 function tabIcon(tab: SplitTab) {
   // (旧标签也使用 EasyNet 自己的应用图标)。
-  if (isEasyNetPage(tab)) return Gauge
+  const networkIcon = easyNetPageIcon(tab)
+  if (networkIcon) return networkIcon
   if (tab.kind === 'page' && tab.resource.startsWith('tool:')) return workspaceToolIcon(tab.resource.slice(5))
   return (tab.kind === 'page' && Object.hasOwn(appTabIcons, tab.resource) ? appTabIcons[tab.resource] : tabIcons[tab.kind]) ?? Circle
 }
@@ -183,7 +184,7 @@ function tabIcon(tab: SplitTab) {
             class="ws2-tab"
             :class="{ 'is-active': tab.id === props.activeId }"
             :data-ws2-tab="tab.id"
-            :title="tab.title"
+            :title="easyNetPageTitle(tab, tab.title)"
             @pointerdown="onPointerDown(tab.id, $event)"
             @click="emit('select', tab.id)"
             @dblclick.stop="onRename(tab)"
@@ -194,21 +195,21 @@ function tabIcon(tab: SplitTab) {
               class="ws2-tab__select"
               role="tab"
               :aria-selected="tab.id === props.activeId"
-              :aria-label="tab.title"
+              :aria-label="easyNetPageTitle(tab, tab.title)"
               :tabindex="tab.id === tabStopId ? 0 : -1"
               @keydown="onTabKeydown($event, index)"
             >
               <template v-if="!iconOnly || tab.id !== props.activeId">
                 <img v-if="favicon(tab)" class="ws2-tab__icon" :src="favicon(tab)" alt="" draggable="false">
                 <component :is="tabIcon(tab)" v-else class="ws2-tab__icon" aria-hidden="true" />
-                <span v-if="!iconOnly" class="ws2-tab__title">{{ tab.title }}</span>
+                <span v-if="!iconOnly" class="ws2-tab__title">{{ easyNetPageTitle(tab, tab.title) }}</span>
               </template>
             </button>
             <button
               v-if="!iconOnly || tab.id === props.activeId"
               class="ws2-tab__close"
               type="button"
-              :aria-label="`关闭 ${tab.title}`"
+              :aria-label="`关闭 ${easyNetPageTitle(tab, tab.title)}`"
               :tabindex="tab.id === props.activeId ? 0 : -1"
               @pointerdown.stop
               @click.stop="emit('close', tab.id)"

@@ -5,6 +5,9 @@ from dataclasses import dataclass, field
 
 from ..llm import LLMClientProtocol
 
+OPENCODE_GO_URL = "https://opencode.ai/inference/go/v1"
+OPENCODE_REALTIME_OUTPUT_TOKENS = 4096
+
 @dataclass(frozen=True)
 class RealtimeSelectedModel:
     record_id: str

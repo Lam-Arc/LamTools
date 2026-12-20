@@ -397,6 +397,8 @@ const props = withDefaults(
     /** Whether real projects exist; separate from compatibility groups. */
     hasProjects?: boolean
     activeSessionId?: string
+    /** Optional desktop projection; never changes the underlying session status. */
+    unreadCompletionIds?: ReadonlySet<string>
     /** Max sessions visible per project before fold (0 = no limit) */
     projectSessionLimit?: number
     /** Show + button per project */
@@ -1316,8 +1318,8 @@ function statusClass(status: string): string {
 function shouldShowStatus(session: SessionItem): boolean {
   const status = session.status?.toLowerCase()
   return status === 'running'
-    || status === 'completed'
-    || status === 'done'
+    || ((status === 'completed' || status === 'done')
+      && (props.unreadCompletionIds?.has(session.id) ?? true))
     || status === 'waiting'
     || status === 'pending'
     || status === 'sub_agents'

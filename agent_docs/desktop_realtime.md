@@ -31,24 +31,16 @@ text or playback identifiers. A synthesis result is not a playback result.
 
 ### Native Windows computer actions during realtime
 
-An explicit spoken request to open a named public website in the browser can be interpreted as a WEB intent by the same planner. The controller accepts only its exact committed speech evidence and a plain public host (no path, login, command or query). It uses the normal Windows HTTPS association, including when no browser is running. A launched process is not success: the foreground browser must expose the requested host in its native address control and paint a document. The address value is read only for this verification and is not sent to OpenCode Go. Nothing in this route enters a search term or selects a video; those remain separate spoken actions.
+The realtime Agent interprets confirmed speech. Ordinary desktop tools use structured arguments and real targets; they do not re-read, combine, or compare speech. Stop is recognized once at input. `launch_app` takes the display name of an installed app and Windows supplies the real application identity, without any arguments or command execution. A launch is not claimed successful until the correct foreground window is painted on the shared display.
 
-An explicit "open [app name]" can use APP. This does not bring the installed
-application list into the prompt. After the spoken command is grounded, Core
-looks up that one name in the current Windows user's registered app catalog
-and launches a unique exact match. A running matching window can still be
-switched to through the existing WINDOW path. The app operation accepts
-neither command lines nor arguments, never drives the Start menu, and does
-not ask Windows to elevate. Unlisted/ambiguous apps or shortcuts that require
-arguments are not launched. A visible, painted foreground window on the
-shared display, with identity matching the registered application, is
-required before the success subtitle. A launch acknowledgement alone never
-means the app opened. Stop and mouse/keyboard takeover remain available.
+`open_website` takes a public HTTP(S) URL or a plain host for its home page. A named path, query and fragment are checked against the destination in the current browser address bar. Browser addresses are read locally for that verification. A browser search or address edit can be typed and submitted as one action only when the actual field is verified; ordinary edits and other apps use ordinary clicks and input. Slow startup reports that the action was sent but its visible result is not verified, not that input was refused.
+
+Ordinary input uses structured arguments and the active shared monitor. Frame labels, elapsed time, pixel changes and the previous foreground window do not decide whether an input is allowed. An actual native window/control reference is needed only for actions that name one. Click, scroll and drag hand full-monitor coordinates to Windows; typing and key combinations go to the actual Windows foreground, not to a background message queue. Seeing animation or waiting for a model is not an input error. Checking an operation's visible result is separate from dispatch, and an unobserved result is reported as such. Do not add intent checks, word matching, call-specific denials or regular-expression rules to the ordinary dispatch path.
 
 The monitor is bound at mode entry. A complete, explicit STT commit can start a
 general-purpose GUI task before the utterance ends. Actions reuse Computer Use
-(keys, literal typing, left/right click, scroll and drag). They use a fresh,
-in-memory view of that same monitor. The model copy gets a translucent pixel
+(keys, literal typing, left/right click, scroll and drag). The model receives a
+fresh in-memory image of the same monitor each round. The model copy gets a translucent pixel
 grid after raw change detection; the desktop itself and raw frame stay intact.
 Only a verified visible result is announced through the existing subtitle/TTS
 route; a screenshot repaint alone is never evidence. Completion must cite an

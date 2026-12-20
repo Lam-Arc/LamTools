@@ -13,12 +13,15 @@ import os
 from pathlib import Path
 import tempfile
 from typing import Callable
+from weakref import WeakValueDictionary
 
 import httpx
 
 from lamtools_core.config.network import httpx_client_kwargs
+from lamtools_core.distribution import asset_client
 
 from .hub import Model, destination
+from .speech_download import fetch_pinned, partial_file
 
 
 _HOST = "huggingface.co"
@@ -189,7 +192,7 @@ async def _download(part: Path, model: Model, mirror: bool, progress: Progress, 
             url = origin
             headers = {"Range": f"bytes={received}-"} if received else {}
             try:
-                async with _client(origin) as client:
+                async with asset_client(timeout=httpx.Timeout(35, connect=10)) as client:
                     for _ in range(5):
                         client.cookies.clear()
                         async with client.stream("GET", url, headers=headers) as reply:
@@ -277,3 +280,39 @@ async def acquire(weights: Path, model: Model, mirror: bool, progress: Progress,
         return file
     finally:
         part.unlink(missing_ok=True)
+
+
+# A Reading install and Workshop prepare can ask for exactly the same bytes.
+# Lock until atomic publication, not merely the duration of the HTTP request.
+_speech_transfers = WeakValueDictionary()
+
+
+async def acquire_speech(weights: Path, model: Model, mirror: bool, progress: Progress, *, transfer=None) -> Path:
+    file = destination(weights, model)
+    identity = asyncio.get_running_loop(), file
+    lock = _speech_transfers.setdefault(identity, asyncio.Lock())
+    async with lock:
+        if file.exists():
+            try:
+                await _check(file, model, progress)
+            except ValueError:
+                # Re-verify a distinct partial before repairing the managed
+                # destination. Never truncate existing weights on a failed transfer.
+                pass
+            else:
+                return file
+        file.parent.mkdir(parents=True, exist_ok=True)
+        part = partial_file(weights, model.digest, model.size)
+        origin = f"{_base(mirror)}/{model.repo}/resolve/{model.revision}/{model.filename}"
+        def report(n):
+            progress("hf_download", n * 100 // model.size)
+            if transfer:
+                transfer(n, model.size)
+
+        async with asset_client(timeout=httpx.Timeout(35, connect=10)) as client:
+            await fetch_pinned(client, origin, part, model.size, model.digest,
+                               lambda url: _allowed(url, mirror), report, chunk_size=_CHUNK)
+        if file != destination(weights, model):
+            raise ValueError(_INVALID)
+        part.replace(file)
+        return file

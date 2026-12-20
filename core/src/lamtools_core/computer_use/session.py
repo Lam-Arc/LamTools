@@ -15,7 +15,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 from . import win32
 from .capture import Frame
@@ -66,7 +66,9 @@ class Session:
     state: str = "running"  # running | paused | stopping | stopped | failed
     started_at: float = field(default_factory=time.monotonic)
     deadline: float = 0.0
-    max_steps: int = 40
+    max_steps: int | None = 40
+    _realtime_authority: Callable[[], bool] | None = field(default=None, repr=False, kw_only=True)
+    _realtime_steps: int = 0
     steps: list[Step] = field(default_factory=list)
     pause_reason: str = ""
     stop_reason: str = ""
@@ -100,9 +102,9 @@ class Session:
             "task_id": self.task_id,
             "goal": self.goal,
             "state": self.state,
-            "steps": len(self.steps),
+            "steps": self._realtime_steps if self._realtime_authority is not None else len(self.steps),
             "max_steps": self.max_steps,
-            "remaining_seconds": round(remaining, 1),
+            "remaining_seconds": None if self._realtime_authority is not None else round(remaining, 1),
             "elapsed_seconds": round(time.monotonic() - self.started_at, 1),
             "pause_reason": self.pause_reason,
             "last_error": self.last_error,
@@ -121,9 +123,13 @@ class Session:
 
     def record(self, action: str, detail: str, *, ok: bool, screenshot: str = "", error: str = "") -> None:
         with self._lock:
+            if self._realtime_authority is not None:
+                self._realtime_steps += 1
+                if len(self.steps) >= 160:
+                    del self.steps[:-159]
             self.steps.append(
                 Step(
-                    index=len(self.steps) + 1,
+                    index=self._realtime_steps if self._realtime_authority is not None else len(self.steps) + 1,
                     action=action,
                     detail=detail,
                     ok=ok,
@@ -144,6 +150,10 @@ class Session:
                 self._last_cursor = win32.cursor_position()
             except Exception:
                 self._last_cursor = None
+
+    def input_in_flight(self) -> bool:
+        with self._lock:
+            return self._in_flight_input > 0
 
     def user_took_over(self) -> bool:
         """真实输入检测：注入余波之后又有输入，或者光标被挪走了。"""
@@ -189,7 +199,14 @@ class Session:
             raise GuardError("任务已结束，请重新 start 一个新任务。", reason="session_stopped")
         if state == "failed":
             raise GuardError(f"任务已失败：{self.last_error}。修好问题后重新 start。", reason="session_failed")
-        if count >= max_steps:
+        if self._realtime_authority is not None:
+            if not self._realtime_authority():
+                self.stop("实时共享授权结束", by_user=False)
+                raise GuardError("实时共享已停止。", reason="realtime_authority_ended")
+            if self.user_took_over():
+                self.stop("用户已接管电脑", by_user=True)
+                raise StoppedByUser("用户已接管电脑")
+        if max_steps is not None and count >= max_steps:
             self.fail(f"超过步数上限 {max_steps}，停在「{goal}」")
             raise GuardError(f"超过步数上限 {max_steps}，任务已结束。", reason="step_limit")
         if deadline and time.monotonic() > deadline:
@@ -297,6 +314,20 @@ def start(
         )
         _current = session
         return session
+
+
+def start_realtime(goal: str, *, authority: Callable[[], bool]) -> Session:
+    """Owned only by the local realtime runtime, unavailable through tool JSON."""
+    global _current
+    with _current_lock:
+        if not authority():
+            raise GuardError("实时共享已停止。", reason="realtime_authority_ended")
+        if _current is not None and _current.state in ACTIVE_STATES:
+            raise GuardError("已有另一项电脑控制任务。", reason="desktop_already_owned")
+        _current = Session(task_id=uuid.uuid4().hex[:12], goal=goal.strip() or "实时操作",
+                           presentation="cursor-only", max_steps=None, deadline=0,
+                           _realtime_authority=authority)
+        return _current
 
 
 def clear() -> None:

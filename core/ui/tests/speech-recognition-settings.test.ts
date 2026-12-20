@@ -28,31 +28,51 @@ beforeEach(() => {
   })
 })
 
-it('loads model status without starting a microphone or downloading in Settings', async () => {
+it('shows one explicit download for a fresh or legacy-Chinese-only installation', async () => {
   const view = mount(SpeechRecognitionSettings)
   await flushPromises()
-  expect(view.find('[data-stt-pack="zh"] [data-stt-selected]').exists()).toBe(true)
-  expect(view.get('[data-stt-pack="mixed"]').text()).toContain('134 MB')
-  expect(view.get('[data-stt-pack="turns"]').text()).toContain('0.6 MB')
+  expect(view.get('[data-stt-legacy]').text()).toContain('旧版中文包仍保留')
+  expect(view.find('[data-stt-pack="zh"]').exists()).toBe(false)
+  expect(view.find('[data-stt-pack="turns"]').exists()).toBe(false)
+  expect(view.find('[data-stt-selected]').exists()).toBe(false)
+  expect(view.findAll('[data-stt-install]')).toHaveLength(1)
+  expect(view.get('[data-stt-install]').text()).toContain('下载语音识别模块')
+  expect(view.get('[data-stt-install]').text()).toContain('134 MB')
   expect(vi.mocked(splitNative).mock.calls).toEqual([['native_dictation', { request: { kind: 'status' } }]])
   expect(capturePcm).not.toHaveBeenCalled()
 })
 
-it('downloads only on click, then lets the user pick the installed default pack', async () => {
+it('downloads Mixed only on click and recognizes readiness without changing the legacy preference', async () => {
+  localStorage.setItem('sunday.dictation.pack', 'zh')
   vi.mocked(splitNative).mockImplementation(async (_name, args) => {
     if ((args.request as { kind: string }).kind === 'install') return { ...models, ready: ['zh', 'mixed'], busy: false }
     return { ...models, busy: false }
   })
   const view = mount(SpeechRecognitionSettings)
   await flushPromises()
-  await view.get('[data-stt-pack="mixed"] [data-stt-install]').trigger('click')
+  await view.get('[data-stt-install]').trigger('click')
   await flushPromises()
-  expect(splitNative).toHaveBeenCalledWith('native_dictation', { request: { kind: 'install', pack: 'mixed' } })
-  expect(preferredDictationPack()).toBe('zh')
-  await view.get('[data-stt-pack="mixed"] [data-stt-use]').trigger('click')
+  expect(vi.mocked(splitNative).mock.calls.map(([, data]) => data.request))
+    .toEqual([{ kind: 'status' }, { kind: 'install', pack: 'mixed' }])
   expect(preferredDictationPack()).toBe('mixed')
+  expect(localStorage.getItem('sunday.dictation.pack')).toBe('zh')
   expect(view.find('[data-stt-pack="mixed"] [data-stt-selected]').exists()).toBe(true)
+  expect(view.find('[data-stt-install]').exists()).toBe(false)
   expect(capturePcm).not.toHaveBeenCalled()
+})
+
+it('a fresh installation has no migration warning, and Mixed cache is shown ready without downloads', async () => {
+  vi.mocked(splitNative).mockResolvedValueOnce({ ...models, ready: [], busy: false })
+  const fresh = mount(SpeechRecognitionSettings)
+  await flushPromises()
+  expect(fresh.find('[data-stt-legacy]').exists()).toBe(false)
+  expect(fresh.findAll('[data-stt-install]')).toHaveLength(1)
+  vi.mocked(splitNative).mockResolvedValueOnce({ ...models, ready: ['mixed'], busy: false, turns_ready: true })
+  const cached = mount(SpeechRecognitionSettings)
+  await flushPromises()
+  expect(cached.find('[data-stt-selected]').exists()).toBe(true)
+  expect(cached.find('[data-stt-install]').exists()).toBe(false)
+  expect(vi.mocked(splitNative).mock.calls.map(([, data]) => data.request)).toEqual([{ kind: 'status' }, { kind: 'status' }])
 })
 
 it('records a physical key, rejects a reserved combination, then disables or restores the binding', async () => {
@@ -81,6 +101,7 @@ it('records a physical key, rejects a reserved combination, then disables or res
 
 it('starts and ends visible chat dictation on the configured key, never submits the draft', async () => {
   localStorage.setItem('sunday.dictation.shortcut', 'Ctrl+Shift+J')
+  vi.mocked(splitNative).mockResolvedValueOnce({ ...models, ready: ['mixed', 'zh'], turns_ready: true, busy: false })
   const view = mount(ComposerDictation, { attachTo: document.body, props: { session: 'chat' } })
   const mic = view.get('[data-dictation-mic]').element
   vi.spyOn(mic, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList)

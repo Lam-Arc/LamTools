@@ -26,7 +26,7 @@ it('tests real download controls with isolated tasks', async () => {
     await page.getByRole('button', { name: '1 MB/s', exact: true }).click()
     expect(await page.getByLabel('下载速度限制').innerText()).toContain('1 MB/s')
     expect(await page.locator('[data-local-network-action]').innerText()).toContain('1048576')
-    await page.getByRole('button', { name: /已完成/ }).click()
+    await page.getByRole('radio', { name: /已完成/ }).click()
     expect(await page.locator('[data-task="sample-complete"]').count()).toBe(1)
     expect(await row.count()).toBe(0)
     await page.getByLabel('下载链接').fill('https://example.test/sample.zip')

@@ -41,11 +41,15 @@
             <button class="btn btn--primary" type="button" :disabled="saving || languageSaving" data-onboarding-direct @click="skip">
               {{ t("稍后配置，直接开始") }} <ArrowRight :size="17" aria-hidden="true" />
             </button>
+            <button v-if="voiceAvailable" type="button" class="btn btn--quiet onboarding-voice-entry"
+              data-onboarding-voice-entry :disabled="saving || languageSaving" @click="openVoice(false)">
+              <AudioLines :size="17" aria-hidden="true" />{{ t('语音设置') }}
+            </button>
           </div>
         </div>
         <!-- (后续配置用完整宽度，保留圆形退出入口。) -->
         <button
-          v-if="compactSetup"
+          v-if="compactSetup && !voiceOpen"
           class="btn btn--primary onboarding-quick-start"
           type="button"
           :disabled="saving"
@@ -56,14 +60,24 @@
         <div class="onboarding-setup">
           <div class="onboarding-setup-content">
             <ol v-if="firstRun" class="onboarding-steps" :aria-label="t('配置进度')">
-              <li :aria-current="!modelConfigured ? 'step' : undefined" :class="{ 'is-complete': modelConfigured }">
+              <li :aria-current="!modelConfigured && !voiceOpen ? 'step' : undefined" :class="{ 'is-complete': modelConfigured }">
                 <span><Check v-if="modelConfigured" :size="19" /><KeyRound v-else :size="19" /></span>{{ t("模型") }}
               </li>
-              <li :aria-current="modelConfigured ? 'step' : undefined">
+              <li :aria-current="modelConfigured && !voiceOpen ? 'step' : undefined">
                 <span><SlidersHorizontal :size="19" /></span>{{ t("偏好") }}
               </li>
+              <li v-if="voiceAvailable" :aria-current="voiceOpen ? 'step' : undefined">
+                <span><AudioLines :size="19" /></span>{{ t('语音') }}
+              </li>
             </ol>
-            <header v-if="!localOpen" class="onboarding-header" aria-live="polite">
+            <header v-if="voiceOpen" class="onboarding-header">
+              <span class="onboarding-icon" aria-hidden="true"><AudioLines :size="20" /></span>
+              <div>
+                <h2 ref="voiceHeading" tabindex="-1">{{ t('语音设置') }}</h2>
+                <p class="onboarding-hint">{{ t('下载语音模块，在本机听写和播报。也可以稍后在设置里下载。') }}</p>
+              </div>
+            </header>
+            <header v-else-if="!localOpen" class="onboarding-header" aria-live="polite">
               <span class="onboarding-icon" aria-hidden="true"><KeyRound :size="20" /></span>
               <div>
                 <h2 v-if="firstRun">
@@ -79,7 +93,16 @@
             </header>
 
             <!-- (首次使用可直接部署本地模型，再进入原有偏好设置。) -->
-            <div v-if="readyLanding" class="onboarding-actions">
+            <template v-if="voiceOpen">
+              <OnboardingVoiceSetup />
+              <div class="onboarding-actions onboarding-voice-actions">
+                <button class="btn btn--quiet" type="button" @click="backFromVoice">{{ t('返回') }}</button>
+                <button class="btn btn--primary" type="button" data-onboarding-voice-finish @click="finishVoice">
+                  {{ t('开始使用') }} <ArrowRight :size="16" aria-hidden="true" />
+                </button>
+              </div>
+            </template>
+            <div v-else-if="readyLanding" class="onboarding-actions">
               <button
                 class="btn btn--primary"
                 type="button"
@@ -215,7 +238,7 @@
               <div class="onboarding-actions">
                 <button v-if="!preferences && preferenceError" class="btn btn--secondary" type="button" @click="readPreferences">{{ t("重试") }}</button>
                 <button v-else class="btn btn--primary" type="submit" :disabled="saving || !preferences">
-                  {{ saving ? t("保存中…") : t("完成配置") }} <ArrowRight :size="16" aria-hidden="true" />
+                  {{ saving ? t("保存中…") : (voiceAvailable ? t("下一步：语音") : t("完成配置")) }} <ArrowRight :size="16" aria-hidden="true" />
                 </button>
               </div>
             </form>
@@ -228,7 +251,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowRight, Check, ChevronDown, Cpu, Globe2, KeyRound, LogIn, Plus, SlidersHorizontal } from 'lucide-vue-next'
+import { ArrowRight, AudioLines, Check, ChevronDown, Cpu, Globe2, KeyRound, LogIn, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import '@/styles/sunday-controls.css'
 import { trapDialogTab } from '@/composables/trapDialogTab.ts'
 import { isUiLanguage, t, UI_LANGUAGES, uiLanguage, type UiLanguage } from '@/i18n/index.ts'
@@ -237,6 +260,7 @@ import { inferKnownModel, inferredModelExtra, presetWithDefaultModel, PROVIDER_P
 import { themeToCSSVars, type ThemeData } from '@/helpers/theme.ts'
 import { openExternalUrl } from '@/helpers/openUrl.ts'
 import DesktopLocalModels from '@/components/DesktopLocalModels.vue'
+import OnboardingVoiceSetup from '@/components/OnboardingVoiceSetup.vue'
 import { hasSplitNative } from '@/split/native'
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
@@ -274,7 +298,14 @@ const error = ref('')
 const modelSaved = ref(false)
 const localOpen = ref(false)
 const setupStarted = ref(false)
-const compactSetup = computed(() => props.firstRun && setupStarted.value)
+const voiceOpen = ref(false)
+const voiceHeading = ref<HTMLElement>()
+const voiceAvailable = computed(() => props.firstRun && hasSplitNative()
+  && typeof navigator !== 'undefined' && (/^Win/i.test(navigator.platform) || /Windows/i.test(navigator.userAgent))
+  && !/Android/i.test(navigator.userAgent))
+let voiceAfterPreferences = false
+let voiceOpener: HTMLElement | null = null
+const compactSetup = computed(() => props.firstRun && (setupStarted.value || voiceOpen.value))
 const modelConfigured = computed(() => props.firstRun && (modelSaved.value || props.modelReady))
 const readyLanding = computed(() => modelConfigured.value && !compactSetup.value)
 const onPreferences = computed(() => modelConfigured.value && compactSetup.value)
@@ -455,7 +486,8 @@ async function finishPreferences() {
   preferenceError.value = ''
   try {
     await props.savePreferences?.({ ...preferences.value }, initialPreferences)
-    emit('finish')
+    if (voiceAvailable.value) await openVoice(true)
+    else emit('finish')
   } catch (cause) {
     preferenceError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
@@ -464,6 +496,27 @@ async function finishPreferences() {
 }
 
 watch(onPreferences, (shown) => { if (shown) void readPreferences() }, { immediate: true })
+
+async function openVoice(afterPreferences: boolean) {
+  voiceAfterPreferences = afterPreferences
+  voiceOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  voiceOpen.value = true
+  await nextTick()
+  voiceHeading.value?.focus()
+}
+
+async function backFromVoice() {
+  voiceOpen.value = false
+  await nextTick()
+  if (voiceOpener?.isConnected) voiceOpener.focus()
+  else dialog.value?.querySelector<HTMLElement>(voiceAfterPreferences
+    ? '[data-onboarding-preferences] button[type=submit]' : '[data-onboarding-voice-entry]')?.focus()
+}
+
+function finishVoice() {
+  if (voiceAfterPreferences) emit('finish')
+  else skip()
+}
 
 function skip() {
   if (!saving.value) emit('skip')
@@ -731,6 +784,10 @@ onBeforeUnmount(() => {
   white-space: normal;
 }
 .onboarding-quick-start svg { flex: none; }
+.onboarding-voice-entry.btn { margin-top:var(--space-2); justify-content:center; }
+.onboarding-voice-actions { margin-top:var(--space-4); }
+.onboarding-header h2[tabindex="-1"]:focus { outline:none; }
+.onboarding-voice-actions [data-onboarding-voice-finish] { margin-inline-start:auto; }
 .onboarding-card--first .onboarding-icon { display: none; }
 .onboarding-card--first .onboarding-header h2 { font-size: clamp(26px, 3.8vw, 46px); line-height: 1.1; letter-spacing: -.045em; }
 .onboarding-card--first .onboarding-hint { margin-top: var(--space-3); }

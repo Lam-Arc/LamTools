@@ -4,6 +4,8 @@ mod drop;
 mod http;
 use http::request;
 pub(crate) use http::token;
+#[cfg(windows)]
+pub(crate) use http::realtime_start;
 use tauri::Manager;
 pub(crate) mod read_aloud;
 
@@ -20,12 +22,16 @@ pub enum DictationRequest {
         id: String,
         #[serde(default)]
         turns: bool,
+        #[serde(default, rename = "boundarySource", skip_serializing_if = "Option::is_none")]
+        boundary_source: Option<String>,
     },
     Feed {
         id: String,
         seq: u32,
         rate: u32,
         pcm: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chunks: Option<Vec<usize>>,
     },
     Finish { id: String, seq: u32 },
     Abort { id: String },
@@ -127,4 +133,19 @@ pub async fn native_local_models(
     tauri::async_runtime::spawn_blocking(move || request(&base, payload))
         .await
         .map_err(|_| "本机模型服务请求失败".to_owned())?
+}
+
+#[cfg(test)]
+mod dictation_tests {
+    use super::*;
+
+    #[test]
+    fn realtime_dictation_begin_preserves_the_requested_boundary_source() {
+        let mut begin = json!({"kind": "begin", "pack": "mixed", "id": "s", "turns": true});
+        let ordinary: DictationRequest = serde_json::from_value(begin.clone()).unwrap();
+        assert_eq!(serde_json::to_value(ordinary).unwrap(), begin);
+        begin["boundarySource"] = json!("stt_native_punctuation");
+        let realtime: DictationRequest = serde_json::from_value(begin.clone()).unwrap();
+        assert_eq!(serde_json::to_value(realtime).unwrap(), begin);
+    }
 }

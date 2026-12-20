@@ -268,14 +268,18 @@
 :root:has([data-window-controls]:not(.window-controls--preview)) {
   /* 标题带为圆形抽屉键和三个系统按钮留位。 */
   --window-corner-height: var(--window-cluster-height);
-  --window-corner-width: calc(var(--window-capsule-size) + var(--space-2) * 2);
+  --window-sidebar-control-width: 0px;
+  --window-corner-width: calc(var(--window-capsule-size) + var(--space-2) * 2 + var(--window-sidebar-control-width));
   --workspace-top-actions-inset: calc(var(--window-corner-width) + var(--space-2));
 }
 :root:has([data-native-window-controls]:not(.window-controls--preview)) {
-  --window-corner-width: var(--window-cluster-width);
+  --window-corner-width: calc(var(--window-cluster-width) + var(--window-sidebar-control-width));
 }
 :root:has(.workspace-shell--single-column [data-native-window-controls]:not(.window-controls--preview)) {
-  --window-corner-width: calc(var(--window-cluster-width) - var(--window-capsule-size) - var(--window-control-gap));
+  --window-corner-width: calc(var(--window-cluster-width) - var(--window-capsule-size) - var(--window-control-gap) + var(--window-sidebar-control-width));
+}
+:root:has([data-window-controls]:not(.window-controls--preview) [data-project-sidebar-placement='titlebar-right']) {
+  --window-sidebar-control-width: calc(var(--interaction-height-sm) + var(--window-control-gap));
 }
 
 /* user:“与最大化、最小化以及关闭并列”+(抽屉和系统窗口按钮共用尺寸、图标和交互状态)。 */

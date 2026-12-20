@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
+import '@/styles/download-workbench.css'
 import TransferView from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue'
 
 // user:“交互测试”+(模拟下载任务与操作，不访问网络、文件或系统下载器)。
@@ -46,5 +47,5 @@ const session = reactive({
 
 <style scoped>
 .network-transfer-preview { display: grid; gap: var(--space-3); width: 100%; }
-.network-transfer-preview__surface { display: block; width: 100%; min-height: 0; height: auto; padding: var(--space-3); }
+.network-transfer-preview__surface { display: block; width: 100%; min-height: 0; height: auto; padding: 0; }
 </style>

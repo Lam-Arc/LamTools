@@ -259,12 +259,13 @@ describe('install hand-off and app exit', () => {
     expect(quit).not.toHaveBeenCalled()
   })
 
-  it('installs without a quit bridge (browser dev, website showcase)', async () => {
+  it('keeps the verified package retryable when the host needs to quit but has no quit bridge', async () => {
     const state = readyState({ ok: true, quit: true, message: '已启动安装程序' })
 
     await state.downloadInstaller()
 
-    await expect(state.runInstaller()).resolves.toBe(true)
+    await expect(state.runInstaller()).resolves.toBe(false)
+    expect(state.installError.value).toContain('Sunday')
     // Nothing quit, so the state stays retryable instead of claiming an install
     // that is still waiting for this process to end.
     expect(state.installState.value).toBe('downloaded')
@@ -424,7 +425,9 @@ describe('CoreSettings 关于与更新 section (source contract)', () => {
     // 新版本只有一个入口：左侧竖栏里、账号上方那一枚（AppRail 自己渲染），
     // 横幅已经下线——横跨窗口的提示条只留给后端崩溃。
     expect(source).not.toContain('data-update-banner')
-    expect(source).toContain(':update-available="updateStatus === \'update_available\'"')
+    expect(source).toContain(':update-available="showUpdateShortcut"')
+    expect(source).toContain("updateStatus.value === 'update_available' || updateCardOpen.value")
+    expect(source).toContain("['downloading', 'downloaded', 'installing'].includes(updateInstallState.value)")
     expect(source).toContain('@update="onRailUpdate"')
     expect(source).toContain('onRailUpdate')
 

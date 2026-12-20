@@ -810,6 +810,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
 }
 
 interface RawSession {
+  completion_id?: string
   id: string
   title?: string
   status?: string
@@ -842,6 +843,7 @@ function isRawSession(value: unknown): value is RawSession {
 
 function toSession(raw: RawSession): CoreSessionListItem {
   return {
+    completionId: typeof raw.completion_id === 'string' ? raw.completion_id || undefined : undefined,
     id: raw.id,
     title: raw.title || raw.id,
     status: raw.status,

@@ -1,3 +1,4 @@
+@import "./redesign.css";
 /* user:“高级、简洁、现代…可交互式…不需要太专业”+(独立石墨色界面，以常用操作和真实数据为中心)。 */
 /* user:“能不能让自绘样式铺满整页？”+(插件页面接管主区时隐藏宿主标题条/工具栏与内边距)。 */
 .workspace-main.nx-plugin-full {
@@ -2791,4 +2792,95 @@
 }
 .nx-form-field--wide > small {
   font-size: 11px;
+}
+
+/* user:“UI 也一起重做”+(共用主题和焦点状态，分屏宽度由插件容器决定) */
+.nx-mount:not(.nx-mount--quick) { container: easy / inline-size; }
+.nx2 .en-path { display:grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding:18px 0; border-block:1px solid var(--nx-line); gap:12px; }
+.nx2 .en-path > div { display:grid; gap:6px; padding-inline:16px; border-inline-start:2px solid var(--nx-line); }
+.nx2 .en-path > div:first-child { border-color:var(--nx-accent); }
+.nx2 .en-path span { color:var(--nx-muted); font-size:12px; }
+.nx2 .en-path strong { font-size:16px; font-weight:600; }
+.nx2 button.en-link { display:inline-flex; align-items:center; gap:6px; flex:1; color:var(--nx-text); font-weight:600; background:none; border:none; cursor:pointer; padding:5px 0; }
+.nx2 button.en-link:hover { text-decoration:underline; }
+.nx2 :is(button,input,select,textarea,a):focus-visible,.nx2 .sunday-switch:focus-within {outline:2px solid var(--nx-text);outline-offset:2px;}
+.nx2 .nx2-rail-item.is-active { background:var(--nx-panel); color:var(--nx-text); box-shadow:inset 3px 0 var(--nx-accent); }
+.nx2 .nx2-station-top { flex-wrap:wrap; }
+.nx2 .nx2-station-title { overflow-wrap:anywhere; min-width:0; }
+.nx2 .nx2-page { min-width:0; }
+.nx2 .nx2-station { min-width:0; }
+@container easy (max-width:900px) {
+ .nx-app.nx2:not(.nx2--direct) { grid-template: auto minmax(0,1fr) / minmax(0,1fr); }
+ .nx2 .nx2-rail { display:flex; flex-direction:row; align-items:center; padding:6px; gap:3px; }
+ .nx2 .nx2-brand { display:none; }
+ .nx2 .nx2-rail nav { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); flex:1; }
+ .nx2 .nx2-rail-item { display:flex; flex-direction:column; gap:3px; justify-content:center; align-items:center; font-size:11px; padding:7px 2px; margin:0; min-width:0; }
+ .nx2 .nx2-rail-settings { width:14%; }
+ .nx2 .nx2-rail-item.is-active {box-shadow:inset 0 -2px var(--nx-accent);}
+ .nx2 .nx2-settings {grid-template-columns:1fr; gap:12px;}
+ .nx2 .nx2-settings-tabs {display:flex;flex-flow:row wrap;position:static;}
+}
+@container easy (max-width:620px) {
+ .nx2 .nx2-stations { grid-template-columns:1fr; }
+ .nx2 .nx2-body {padding:12px;}
+ .nx2 .en-path {gap:4px;padding:12px 0;}
+ .nx2 .en-path > div {padding-inline:6px;}
+ .nx2 .en-path strong {font-size:13px;}
+ .nx2 .nx2-row {flex-wrap:wrap;overflow-wrap:anywhere;}
+}
+@media (prefers-reduced-motion:reduce) {
+ .nx2 *, .nx2 *::after, .nx2 *::before {animation:none!important;transition:none!important;}
+}
+
+.nx2:not([data-easynet-page="transfer"]):not(:has([data-page="transfer"].is-active)) .nx2-top h1 {
+  position:static; clip-path:none; width:auto; height:auto; overflow:visible; font-size:var(--type-3xl,22px); font-weight:650;
+}
+.nx2 .nx2-row-hint,.nx2 .nx2-station-state {color:color-mix(in srgb,var(--nx-text) 78%,var(--nx-bg));}
+.nx2 .nx2-rail-item:focus-visible { outline-offset:-2px; }
+.nx2 .nx2-rail-item { min-height:42px; }
+
+
+.nx-app.nx2 {
+  --nx-muted:color-mix(in srgb,var(--nx-text) 76%,var(--nx-bg));
+  --nx-faint:color-mix(in srgb,var(--nx-text) 69%,var(--nx-bg));
+  --nx-rail:color-mix(in srgb,var(--nx-text) 4%,var(--nx-bg));
+  --nx-panel:color-mix(in srgb,var(--nx-text) 5%,var(--nx-bg));
+  --nx-input:color-mix(in srgb,var(--nx-text) 9%,var(--nx-bg));
+}
+.nx2 .nx2-brand {color:var(--nx-text); font-size:15px;}
+.nx2 .nx2-rail-item {transition:none;}
+.nx2 .nx2-empty-line {color:var(--nx-muted);}
+.nx2 .nx2-body {scrollbar-gutter:stable;}
+.nx2 .nx2-rail-item.is-active {background:color-mix(in srgb,var(--nx-text) 9%,var(--nx-bg));}
+.nx2 .nx2-station-top .nx2-station-title {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;}
+
+/* user:“UI 重做也交给 codex 做”+(沿用下载工作台的按钮、文字层级和分隔线；保留宿主主题。) */
+.nx-app.nx2 {
+  --settings-main-text: var(--nx-text);
+  --settings-control-solid: var(--nx-accent);
+  --settings-control-text: var(--nx-accent-ink);
+  --space-1: 5px;
+  --alpha-hover: 8%;
+  --alpha-active: 12%;
+  font-family: var(--font-sans, Inter, "Segoe UI", "Microsoft YaHei", sans-serif);
+}
+.nx2 .en-heading { min-width:0; flex:1 1 260px; }
+.nx2 .en-heading p { margin:5px 0 0; color:var(--nx-muted); font-size:var(--type-sm,12px); line-height:1.5; }
+.nx2 .nx2-top .en-heading h1 { margin:0; line-height:1.25; letter-spacing:-.03em; }
+.nx2 .en-action { gap:5px; min-height:32px; padding:6px 11px; border-radius:var(--radius-sm,6px); font-size:13px; }
+.nx2 .en-action--large { min-height:38px; padding-inline:15px; }
+.nx2 .nx2-station:not([data-home-block]) {
+  background:transparent; border:0; border-bottom:1px solid var(--nx-line);
+  border-radius:0; padding:0 0 18px;
+}
+.nx2 .nx2-station-title .nx2-row-hint { display:block; flex-basis:100%; }
+.nx2 .nx2-station-state { font-size:12px; line-height:1.55; }
+.nx2 .nx2-station-icon { border-radius:var(--radius-sm,6px); }
+.nx2 .nx2-station:has(.nx-import) .nx-import { background:var(--nx-panel); padding:14px; border-radius:10px; }
+.nx2 .nx2-top .nx2-top-live { margin-inline-start:auto; }
+.nx2 :is(button,input,textarea):focus-visible { outline:2px solid var(--nx-accent); outline-offset:2px; }
+@container easy (max-width:620px) {
+  .nx2 .nx2-top .en-heading { flex-basis:100%; }
+  .nx2 .nx2-top .nx2-top-live { width:100%; margin:0; }
+  .nx2 .nx2-top .nx2-top-live button { margin-inline-start:auto; }
 }

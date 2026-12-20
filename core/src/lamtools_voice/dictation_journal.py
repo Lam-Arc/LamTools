@@ -1,9 +1,11 @@
-"""Append-only transcript records. Success is returned only after fsync."""
+"""Ordered live transcript records with append-only background persistence."""
 # user:“落盘项不能被二次修改，以及整段结束信号”+
-# (只用独占新文件，之后仅追加；确认后的同一份记录才作为事件返回。)
+# (确认文字先发布，稍后按轮追加同一份记录；不保存音频或可变草稿。)
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -65,3 +67,64 @@ class TranscriptJournal:
         if self._file is not None:
             f, self._file = self._file, None
             f.close()
+
+
+class BackgroundTranscript:
+    """Publish stable records now; durably append complete turns in order."""
+
+    def __init__(self, directory: Path, session: str):
+        self.file = TranscriptJournal(directory, session)
+        self.session = session
+        self.seq = 0
+        self.pending: list[dict] = []
+        self.ready: list[dict] = []
+        self.task: asyncio.Task[str | None] | None = None
+        self.closing = False
+        self.issue: str | None = None
+
+    def publish(self, events: list[dict]) -> list[dict]:
+        rows = [{**event, "session": self.session, "seq": self.seq + i}
+                for i, event in enumerate(events)]
+        self.seq += len(rows)
+        if not self.issue and not self.closing:
+            for row in rows:
+                self.pending.append(row)
+                if row["kind"] == "stt_turn_end":
+                    self.ready.extend(self.pending)
+                    self.pending.clear()
+            if self.ready:
+                self._start()
+        return rows
+
+    def finish(self) -> asyncio.Task[str | None]:
+        self.closing = True
+        self.ready.extend(self.pending)
+        self.pending.clear()
+        return self._start()
+
+    def _start(self) -> asyncio.Task[str | None]:
+        if self.task is None or self.task.done():
+            self.task = asyncio.create_task(self._write())
+        return self.task
+
+    async def _write(self) -> str | None:
+        try:
+            while self.ready and not self.issue:
+                rows, self.ready = self.ready, []
+                await asyncio.to_thread(self.file.append, rows)
+        except OSError:
+            self._failed()
+        finally:
+            if self.closing or self.issue:
+                try:
+                    await asyncio.to_thread(self.file.close)
+                except OSError:
+                    self._failed()
+        return self.issue
+
+    def _failed(self) -> None:
+        if not self.issue:
+            logging.getLogger(__name__).warning("Speech transcript write failed; recognition continues.")
+        self.issue = "transcript_disk"
+        self.pending.clear()
+        self.ready.clear()

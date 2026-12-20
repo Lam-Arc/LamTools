@@ -13,6 +13,8 @@ pub type Reply = Result<Value, String>;
 #[derive(Serialize, Deserialize, Default)]
 pub struct Saved {
     pub revision: u64,
+    #[serde(default, skip_serializing)]
+    pub local_enabled: Option<bool>,
     pub settings: Value,
     #[serde(default)]
     pub rules: Vec<Value>,
@@ -48,7 +50,7 @@ impl Controller {
     pub fn new(data: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
         let path = data.join("state.json");
-        let saved = if path.exists() {
+        let mut saved: Saved = if path.exists() {
             serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
                 .map_err(|_| "插件状态损坏；保留原文件并从备份恢复")?
         } else {
@@ -57,6 +59,13 @@ impl Controller {
                 ..Default::default()
             }
         };
+        // user:“尤其是代理、加速和下载的关系”+(旧版回写会丢弃未知顶层字段。仅在磁盘借用旧版保留的 settings，避免把内部选择暴露给设置 RPC。)
+        if let Some(settings) = saved.settings.as_object_mut() {
+            let preference = settings.remove("_easynet_local_enabled");
+            if saved.local_enabled.is_none() {
+                saved.local_enabled = preference.and_then(|value| value.as_bool());
+            }
+        }
         let mut networks = Networks::new_with_refreshed_list();
         networks.refresh(true);
         let total = networks.values().fold((0, 0), |(r, t), n| {
@@ -78,7 +87,12 @@ impl Controller {
     pub fn persist(&self) -> Result<(), String> {
         let destination = self.data.join("state.json");
         let temporary = self.data.join("state.next.json");
-        let bytes = serde_json::to_vec_pretty(&self.saved).map_err(|e| e.to_string())?;
+        let mut durable = serde_json::to_value(&self.saved).map_err(|e| e.to_string())?;
+        if let Some(enabled) = self.saved.local_enabled {
+            let settings = durable["settings"].as_object_mut().ok_or("插件设置损坏")?;
+            settings.insert("_easynet_local_enabled".into(), json!(enabled));
+        }
+        let bytes = serde_json::to_vec_pretty(&durable).map_err(|e| e.to_string())?;
         use std::io::Write;
         let mut file = std::fs::File::create(&temporary).map_err(|e| e.to_string())?;
         file.write_all(&bytes)
@@ -163,29 +177,33 @@ impl Controller {
                     .find(|row| row["id"].as_str() == Some(id.as_str()))
                     .cloned()
                     .ok_or("这条订阅已经不在列表里")?;
-                let url = crate::engines::unprotect(
-                    row["protected_url"].as_str().ok_or("订阅记录损坏")?,
-                )
-                .await?;
+                let url =
+                    crate::engines::unprotect(row["protected_url"].as_str().ok_or("订阅记录损坏")?)
+                        .await?;
                 let was_running = self.engines.proxy.is_some();
                 if was_running {
                     // 切换前先把系统代理还原，避免把系统指向一个即将停掉的端口。
-                    let _ = self.rollback_kind("proxy").await;
-                    let _ = self.engines.stop_proxy().await;
+                    self.stop_subscription().await?;
                 }
                 let result = self.engines.proxy_config(json!({"subscription":url})).await;
                 match result {
                     Ok(value) => {
                         self.saved.active_subscription = id;
-                        if was_running {
-                            let _ = self.engines.start_proxy(json!({})).await;
-                        }
                         self.persist()?;
-                        Ok(json!({"active":self.subscription_list(),"restarted":was_running,"result":value}))
+                        if was_running {
+                            self.start_subscription(json!({}))
+                                .await
+                                .map_err(|err| format!("订阅已切换，重新连接失败：{err}"))?;
+                        }
+                        Ok(
+                            json!({"active":self.subscription_list(),"restarted":was_running,"result":value}),
+                        )
                     }
                     Err(error) => {
                         if was_running {
-                            let _ = self.engines.start_proxy(json!({})).await;
+                            self.start_subscription(json!({}))
+                                .await
+                                .map_err(|err| format!("切换失败且旧代理未能恢复：{err}"))?;
                         }
                         Err(error)
                     }
@@ -222,6 +240,7 @@ impl Controller {
         }
     }
     pub async fn call(&mut self, method: &str, p: Value) -> Reply {
+        self.check_proxy_exit().await;
         match method {
             "status" => self.status().await,
             "settings.update" => self.update_settings(p).await,
@@ -232,21 +251,8 @@ impl Controller {
             "diagnose" => self.diagnose(p).await,
             "rules.save" => self.save_rules(p),
             "rules.test" => crate::observe::match_rule(&self.saved.rules, p),
-            "proxy.start" => {
-                let result = self.engines.start_proxy(p).await;
-                if result.is_ok() {
-                    self.proxy_expected = true;
-                    // user:“修”+(线路启停同步到已运行的本机加速器)。
-                    self.accelerator.set_fallback(Some(17890));
-                }
-                result
-            }
-            "proxy.stop" => {
-                self.rollback_kind("proxy").await?;
-                self.proxy_expected = false;
-                self.accelerator.set_fallback(None);
-                self.engines.stop_proxy().await
-            }
+            "proxy.start" => self.start_subscription(p).await,
+            "proxy.stop" => self.stop_subscription().await,
             "proxy.inspect" => self.engines.proxy_inspect().await,
             "proxy.select" => self.engines.proxy_select(p).await,
             "proxy.delay" => self.engines.proxy_delay(p).await,
@@ -261,19 +267,17 @@ impl Controller {
             }
             "proxy.subscriptions" => self.subscription_action(p).await,
             // user:“本机加速层 你学习一下呗…它该抄就抄”+(本地 CONNECT 加速，代理内核只作为非命中域名的兜底)。
-            "accelerator.start" => {
-                let fallback = self.proxy_expected.then_some(17890);
-                let result = self.accelerator.start(fallback).await?;
-                self.reroute_auto_downloads(Some(self.accelerator.port)).await?;
-                Ok(result)
+            "routes.current" => Ok(self.routes()),
+            "routes.restore" => {
+                if self.saved.local_enabled.unwrap_or(true) {
+                    self.accelerator
+                        .start(self.proxy_expected.then_some(crate::routes::MIXED))
+                        .await?;
+                }
+                Ok(self.routes())
             }
-            "accelerator.stop" => {
-                // user:“修”+(后台同样先恢复系统代理；恢复失败不关闭监听，避免断网)。
-                self.rollback_accelerator().await?;
-                self.reroute_auto_downloads(None).await?;
-                self.accelerator.stop();
-                Ok(json!({"running":false,"port":0}))
-            }
+            "accelerator.start" => self.switch_local(true).await,
+            "accelerator.stop" => self.switch_local(false).await,
             "transfer.add" => self.add_download(p).await,
             "transfer.list" => self.download_snapshot().await,
             "transfer.action" => self.transfer_action(p).await,
@@ -292,7 +296,6 @@ impl Controller {
         }
     }
     pub async fn status(&mut self) -> Reply {
-        self.check_proxy_exit().await;
         let proxy = self.engines.proxy_status().await;
         // user:“修”+(所有面板直接消费统一下载快照，避免首页速度和数量停留在旧值)。
         let downloads = self.download_snapshot().await?["tasks"].clone();
@@ -300,7 +303,7 @@ impl Controller {
         Ok(
             json!({"controller_pid":std::process::id(),"revision":self.saved.revision,"settings":self.saved.settings,
             "proxy":proxy,"engines":self.engines.available(),"traffic_source":"system_interfaces",
-            "accelerator":self.accelerator.status(),
+            "accelerator":self.accelerator.status(),"routes":self.routes(),
             "traffic":self.history.back(),"history":self.history,"rules":self.saved.rules,"reports":self.saved.reports,
             "transactions":transactions,"events":self.saved.events,"downloads":downloads,
             "download_default":self.default_download_directory(),"subscriptions":self.subscription_list(),
@@ -326,7 +329,10 @@ impl Controller {
         if let Some(download) = value.get("download") {
             let map = download.as_object().ok_or("download 必须是对象")?;
             for key in map.keys() {
-                if !matches!(key.as_str(), "concurrency" | "max_tries" | "bytes_per_second" | "directory") {
+                if !matches!(
+                    key.as_str(),
+                    "concurrency" | "max_tries" | "bytes_per_second" | "directory"
+                ) {
                     return Err(format!("未知下载设置 {key}"));
                 }
             }
@@ -381,7 +387,10 @@ impl Controller {
                 "max-concurrent-downloads": download["concurrency"].as_u64().unwrap_or(3).to_string(),
                 "max-overall-download-limit": download["bytes_per_second"].as_u64().unwrap_or(0).to_string(),
             });
-            let _ = self.engines.aria_rpc("changeGlobalOption", vec![options]).await;
+            let _ = self
+                .engines
+                .aria_rpc("changeGlobalOption", vec![options])
+                .await;
         }
         Ok(json!({"revision":self.saved.revision,"settings":self.saved.settings}))
     }
@@ -466,8 +475,11 @@ impl Controller {
             .unwrap_or(false);
         if !alive {
             self.proxy_expected = false;
+            if let Err(error) = self.pause_proxy_downloads().await {
+                self.event("transfer", &error);
+            }
             self.accelerator.set_fallback(None);
-            if let Err(error) = self.rollback_kind("proxy").await {
+            if let Err(error) = self.rollback_endpoint(crate::routes::MIXED).await {
                 self.event("recovery", &error);
             }
             let _ = self.engines.stop_proxy().await;

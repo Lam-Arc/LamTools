@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import base64
+import asyncio
 import json
 import os
+import threading
 from pathlib import Path
 import wave
 
@@ -121,7 +123,7 @@ def test_journal_fsync_appends_and_never_reopens_an_existing_session(tmp_path, m
 
 
 @pytest.mark.asyncio
-async def test_desktop_bridge_only_acknowledges_the_synced_log_and_keeps_manual_dictation_ephemeral(
+async def test_desktop_bridge_publishes_immediately_and_normal_stop_flushes_the_partial_turn(
         tmp_path, monkeypatch):
     video_call_id = "2"*32
     microphone_id = "3"*32
@@ -144,12 +146,11 @@ async def test_desktop_bridge_only_acknowledges_the_synced_log_and_keeps_manual_
     response = await server.action(feed)
     assert len(response["speech_events"]) == 1
     durable = dir_ / (video_call_id + ".jsonl")
-    content = durable.read_bytes()
-    assert json.loads(content) == response["speech_events"][0]
+    assert not durable.exists()
     with pytest.raises(ValueError, match="stale"):
         await server.action(feed)
     await server.action({"kind": "abort", "id": video_call_id})
-    assert durable.read_bytes() == content
+    assert json.loads(durable.read_bytes()) == response["speech_events"][0]
 
     await server.action({"kind": "begin", "id": microphone_id, "pack": "mixed"})
     response = await server.action({**feed, "id": microphone_id})
@@ -159,7 +160,47 @@ async def test_desktop_bridge_only_acknowledges_the_synced_log_and_keeps_manual_
 
 
 @pytest.mark.asyncio
-async def test_write_failure_does_not_signal_commits_and_ends_only_this_session(tmp_path, monkeypatch):
+async def test_pcm_batch_preserves_worker_packets_and_committed_offsets(tmp_path, monkeypatch):
+    monkeypatch.setattr(backend.assets, "ready", lambda *_a, **_k: True)
+    monkeypatch.setattr(backend.assets, "turn_ready", lambda *_a, **_k: True)
+    key = "5"*32
+    server = backend.Dictation(tmp_path/"models", transcript_root=tmp_path/"transcripts")
+    packets = []
+    writes = []
+    durable = TranscriptJournal.append
+    def record_write(self, events):
+        writes.append(len(events))
+        return durable(self, events)
+    monkeypatch.setattr(TranscriptJournal,"append",record_write)
+    def exchange(_, packet):
+        if packet.startswith(backend.worker.AUDIO):
+            packets.append(packet[5:])
+            events = [{"kind":"stt_commit", "turn":0, "audio_ms":160*len(packets), "text":str(len(packets))}]
+        else:
+            events = []
+        return {"text":"draft", "turn_done":"", "speaking":True, "speech_events":events}
+
+    monkeypatch.setattr(server, "_exchange", exchange)
+    await server.action({"kind":"begin", "id":key, "pack":"mixed", "turns":True})
+    chunks = [b"\0\1\2\3", b"\4\5", b"\6\7\10\11"]
+    feed = {"kind":"feed", "id":key, "seq":0, "rate":16000, "pcm":base64.b64encode(b"".join(chunks)).decode()}
+    with pytest.raises(ValueError, match="invalid"):
+        await server.action({**feed, "chunks":[2,2]})
+    assert packets == []
+    response = await server.action({**feed, "chunks":[2,1,2]})
+    assert packets == chunks and server.seq == 1
+    events = [reply["speech_events"][0] for reply in response["replies"]]
+    assert [e["seq"] for e in events] == [0,1,2]
+    assert [e["audio_ms"] for e in events] == [160,320,480]
+    assert not writes  # per-PCM packet boundaries do not cause transcript writes
+    await server.action({"kind":"abort","id":key})
+    assert writes == [3]  # the partial turn is appended together on exit
+    assert list(map(json.loads,(tmp_path/"transcripts"/(key+".jsonl")).read_text("utf-8").splitlines())) == events
+    await server.close()
+
+
+@pytest.mark.asyncio
+async def test_write_failure_is_visible_but_does_not_end_recognition_or_drop_new_events(tmp_path, monkeypatch):
     monkeypatch.setattr(backend.assets, "ready", lambda *_a, **_k: True)
     monkeypatch.setattr(backend.assets, "turn_ready", lambda *_a, **_k: True)
     key = "4"*32
@@ -167,16 +208,73 @@ async def test_write_failure_does_not_signal_commits_and_ends_only_this_session(
     monkeypatch.setattr(server, "_exchange", lambda _pack, packet: {
         "text": "表格整理", "turn_done": "", "speaking": True, "speech_events": [
             {"kind": "stt_commit", "turn": 0, "audio_ms": 160, "text": "表格整理"},
+            {"kind": "stt_turn_end", "turn": 0, "audio_ms": 320, "reason": "pause"},
         ] if packet.startswith(b"A") else [],
     })
     monkeypatch.setattr(TranscriptJournal, "append",
                         lambda *_a: (_ for _ in ()).throw(OSError("disk full")))
     assert not (await server.action({"kind": "begin", "id": key, "pack": "zh", "turns": True})).get("issue")
-    assert await server.action({"kind": "feed", "id": key, "seq": 0, "rate": 16000, "pcm": "AAA="}) == {
-        "busy": False, "issue": "transcript_disk",
-    }
-    assert server.session == ""
+    feed = {"kind": "feed", "id": key, "seq": 0, "rate": 16000, "pcm": "AAA="}
+    first = await server.action(feed)
+    assert [event["seq"] for event in first["speech_events"]] == [0,1]
+    await server.journal.task
+    second = await server.action({**feed,"seq":1})
+    assert second["transcript_issue"] == "transcript_disk"
+    assert "issue" not in second and server.session == key
+    assert [event["seq"] for event in second["speech_events"]] == [2,3]
     await server.close()
+
+
+@pytest.mark.asyncio
+async def test_real_file_flush_can_stall_without_stalling_the_next_live_message(tmp_path, monkeypatch):
+    monkeypatch.setattr(backend.assets,"ready",lambda *_a,**_k:True)
+    monkeypatch.setattr(backend.assets,"turn_ready",lambda *_a,**_k:True)
+    key = "7"*32
+    server = backend.Dictation(tmp_path/"models",transcript_root=tmp_path/"transcripts")
+    waiting, release = threading.Event(), threading.Event()
+    real_fsync = os.fsync
+    flushes = []
+
+    def paused_flush(fd):
+        flushes.append(fd)
+        waiting.set()
+        assert release.wait(6)
+        real_fsync(fd)
+
+    monkeypatch.setattr(os,"fsync",paused_flush)
+    seen = 0
+
+    def exchange(_, packet):
+        nonlocal seen
+        if not packet.startswith(b"A"):
+            return {"text":"","turn_done":"","speaking":False,"speech_events":[]}
+        turn = 0 if seen < 4 else 1
+        seen += 1
+        events = [{"kind":"stt_commit","turn":turn,"audio_ms":seen*160,"text":str(seen)}]
+        if seen == 4:
+            events.append({"kind":"stt_turn_end","turn":0,"audio_ms":seen*160,"reason":"pause"})
+        return {"text":str(seen),"turn_done":"","speaking":True,"speech_events":events}
+
+    monkeypatch.setattr(server,"_exchange",exchange)
+    feed = {"kind":"feed","id":key,"seq":0,"rate":16000,"pcm":"AAA="}
+    await server.action({"kind":"begin","id":key,"pack":"mixed","turns":True})
+    returned = []
+    try:
+        for n in range(3):
+            returned += (await server.action({**feed,"seq":n}))["speech_events"]
+        assert not waiting.is_set()  # no per-word fsync
+        returned += (await server.action({**feed,"seq":3}))["speech_events"]
+        assert await asyncio.to_thread(waiting.wait,2)
+        next_message = await asyncio.wait_for(server.action({**feed,"seq":4}),1)
+        returned += next_message["speech_events"]
+        assert returned[-1]["text"] == "5" and server.session == key
+        assert len(flushes)==1 and not release.is_set()
+    finally:
+        release.set()
+        await server.action({"kind":"abort","id":key})
+        await server.close()
+    assert len(flushes)==2
+    assert list(map(json.loads,(tmp_path/"transcripts"/(key+".jsonl")).read_text("utf8").splitlines()))==returned
 
 
 @pytest.mark.asyncio
@@ -221,6 +319,7 @@ async def test_real_windows_voice_packs_emit_before_end_and_match_disk(tmp_path,
         end = await server.action({"kind": "finish", "id": key, "seq": cursor})
         assert not end.get("issue")
         assert end["text"] == "" and end["speech_events"] == []
+        await server.close()  # Published STT events are not disk receipts.
         log = tmp_path / "voice" / (key + ".jsonl")
         disk = list(map(json.loads, log.read_text(encoding="utf-8").splitlines()))
         assert disk == seen

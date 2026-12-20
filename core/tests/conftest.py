@@ -233,3 +233,33 @@ def _agent_skills_available() -> None:
             "或从主工作区复制到当前检出的 .agents/skills（测试会尝试自动复制）。",
             pytrace=False,
         )
+
+
+@pytest.fixture
+def fake_native_monitor(monkeypatch):
+    """Isolate the physical display source without ever taking the user's foreground."""
+    from types import SimpleNamespace
+    from PIL import Image
+    from lamtools_core.local_models import realtime_capture as capture
+
+    def build(display):
+        monitor = SimpleNamespace(id=display.name, x=display.bounds[0], y=display.bounds[1],
+                                  width=display.bounds[2], height=display.bounds[3], scale=1.5)
+        info = SimpleNamespace(hwnd=42, pid=19, class_name="FixtureWindow", x=monitor.x, y=monitor.y,
+                               width=monitor.width, height=monitor.height, elevated=False,
+                               minimized=False, title="Dummy window")
+        state = SimpleNamespace(monitor=monitor, info=info, tick=100, copies=0, color=(67, 71, 81))
+        monkeypatch.setattr(capture.win32, "monitors", lambda: [state.monitor])
+        monkeypatch.setattr(capture.win32, "foreground_window", lambda: state.info.hwnd)
+        monkeypatch.setattr(capture.win32, "last_input_tick", lambda: state.tick)
+        monkeypatch.setattr(capture.win32, "window_info", lambda hwnd: state.info)
+
+        def pixels(source, w, h):
+            assert (source.id, capture.rect(source)) == (display.name, display.bounds)
+            state.copies += 1
+            return Image.new("RGB", (w, h), state.color).tobytes("raw", "BGRX")
+
+        monkeypatch.setattr(capture.win32, "sample_physical_display", pixels)
+        return state
+
+    return build

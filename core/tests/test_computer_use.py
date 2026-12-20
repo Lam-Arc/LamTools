@@ -502,9 +502,9 @@ async def test_realtime_cursor_presentation_is_not_a_model_tool_argument(tmp_pat
 
     monkeypatch.setattr(realtime_desktop, "_contains_display", lambda _bounds: True)
     native = realtime_desktop.NativeDesktop((0, 0, 800, 600))
-    await native.open("realtime")
+    await native.open_realtime("realtime", lambda: True)
     active = session.current()
     assert active is native.owner and active.presentation == "cursor-only"
-    assert active.max_steps == 12
+    assert active.max_steps is None
     active.stop("test escape equivalent", by_user=True)
     assert active.stopped_by_user

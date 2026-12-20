@@ -34,6 +34,7 @@
 ## core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue
 
 - [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/page.mjs](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/page.mjs)
+- [core/ui/src/preview/easynet-preview.ts](../core/ui/src/preview/easynet-preview.ts)
 
 ## core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkSettings.vue
 
@@ -962,6 +963,7 @@
 
 ## core/ui/src/components/SundaySegmented.vue
 
+- [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue)
 - [core/ui/src/components/CoreBubbleAppearance.vue](../core/ui/src/components/CoreBubbleAppearance.vue)
 - [core/ui/src/components/CoreModelCatalog.vue](../core/ui/src/components/CoreModelCatalog.vue)
 - [core/ui/src/components/CorePluginSystemEditor.vue](../core/ui/src/components/CorePluginSystemEditor.vue)
@@ -1366,15 +1368,9 @@
 
 ## core/ui/src/components/settings/SpeechSynthesisSettings.vue
 
-- [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
-
-### Realtime desktop entry
-
-[RealtimeModeEntry](../core/ui/src/components/RealtimeModeEntry.vue) displays
-the active route, activity timeline, and exit control. It uses the injected
-desktop controller and never starts capture on mount. The primary button is
-local; the options panel offers an explicit per-session external route and
-explains what it sends. See [desktop realtime](desktop_realtime.md).
+- `CoreSettings.vue` 的 Windows「语音」设置使用。
+- `design-system/Gallery.vue` 展示组件源码和浏览器不支持状态；原生功能通过设置入口验证。
+- 复用 `UiSelect.vue`、`SundaySwitch.vue` 与 `styles/sunday-controls.css`；不维护第二套开关和下拉样式。
 
 ## core/ui/src/components/settings/SpeechSynthesisSettings.vue
 
@@ -1387,3 +1383,11 @@ explains what it sends. See [desktop realtime](desktop_realtime.md).
 - 由朗读页「音色工坊」打开的原生对话框。
 - 素材和台词在主滚动区，开始/取消训练固定在下方；右侧独立显示已训练音色。
 - 本次只变更布局、文案层级与控件表现。原生调用、转写、训练、取消、试听和应用接口保持不变。
+
+## core/ui/src/components/ManagedDownloads.vue
+
+- [core/ui/src/components/CoreSplitPluginPage.vue](../core/ui/src/components/CoreSplitPluginPage.vue)
+
+## core/ui/src/components/PluginDocumentFrame.vue
+
+- [core/ui/src/components/CoreSplitPluginPage.vue](../core/ui/src/components/CoreSplitPluginPage.vue)

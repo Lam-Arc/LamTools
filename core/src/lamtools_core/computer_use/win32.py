@@ -205,6 +205,8 @@ if IS_WINDOWS:
     user32.WindowFromPoint.restype = w.HWND
     user32.GetAncestor.argtypes = [w.HWND, w.UINT]
     user32.GetAncestor.restype = w.HWND
+    user32.GetWindow.argtypes = [w.HWND, w.UINT]
+    user32.GetWindow.restype = w.HWND
     user32.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
     user32.GetWindowThreadProcessId.restype = w.DWORD
     user32.AttachThreadInput.argtypes = [w.DWORD, w.DWORD, w.BOOL]
@@ -265,6 +267,13 @@ if IS_WINDOWS:
     gdi32.SelectObject.restype = w.HGDIOBJ
     gdi32.BitBlt.argtypes = [w.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.HDC, ctypes.c_int, ctypes.c_int, w.DWORD]
     gdi32.BitBlt.restype = w.BOOL
+    gdi32.StretchBlt.argtypes = [w.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                w.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.DWORD]
+    gdi32.StretchBlt.restype = w.BOOL
+    gdi32.SetStretchBltMode.argtypes = [w.HDC, ctypes.c_int]
+    gdi32.SetStretchBltMode.restype = ctypes.c_int
+    gdi32.SetBrushOrgEx.argtypes = [w.HDC, ctypes.c_int, ctypes.c_int, ctypes.POINTER(w.POINT)]
+    gdi32.SetBrushOrgEx.restype = w.BOOL
     gdi32.GetDIBits.argtypes = [w.HDC, w.HBITMAP, w.UINT, w.UINT, ctypes.c_void_p, ctypes.POINTER(BITMAPINFOHEADER), w.UINT]
     gdi32.GetDIBits.restype = ctypes.c_int
     gdi32.DeleteObject.argtypes = [w.HGDIOBJ]
@@ -381,7 +390,10 @@ def _dpi_scale(hmon: w.HMONITOR) -> float:
         shcore = ctypes.WinDLL("shcore")
         dx = ctypes.c_uint(96)
         dy = ctypes.c_uint(96)
-        if shcore.GetDpiForMonitor(hmon, 0, ctypes.byref(dx), ctypes.byref(dy)) == 0:
+        get_dpi = shcore.GetDpiForMonitor
+        get_dpi.argtypes = [w.HMONITOR, ctypes.c_int, ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint)]
+        get_dpi.restype = w.LONG
+        if get_dpi(hmon, 0, ctypes.byref(dx), ctypes.byref(dy)) == 0:
             return max(dx.value, 1) / 96.0
     except OSError:
         pass
@@ -491,6 +503,57 @@ def capture_rect(x: int, y: int, width: int, height: int) -> tuple[int, int, byt
         gdi32.DeleteObject(bitmap)
         gdi32.DeleteDC(mem_dc)
         user32.ReleaseDC(None, screen_dc)
+
+
+def sample_physical_display(monitor: Monitor, width: int, height: int) -> bytes:
+    """Stretch the entire physical monitor once, with no full-size readback."""
+    _require_windows()
+    if not (1 <= width <= 896 and 1 <= height <= 896 and monitor.width > 0 and monitor.height > 0):
+        raise Win32Error("invalid realtime display sample geometry")
+    screen = user32.GetDC(None)
+    if not screen:
+        raise _last_error("GetDC")
+    memory = gdi32.CreateCompatibleDC(screen)
+    bitmap = previous = None
+    try:
+        if not memory:
+            raise _last_error("CreateCompatibleDC")
+        bitmap = gdi32.CreateCompatibleBitmap(screen, width, height)
+        if not bitmap:
+            raise _last_error("CreateCompatibleBitmap")
+        previous = gdi32.SelectObject(memory, bitmap)
+        if not previous or previous == ctypes.c_void_p(-1).value:
+            previous = None
+            raise _last_error("SelectObject")
+        if not gdi32.SetStretchBltMode(memory, 4):  # HALFTONE
+            raise _last_error("SetStretchBltMode")
+        gdi32.SetBrushOrgEx(memory, 0, 0, None)
+        if not gdi32.StretchBlt(memory, 0, 0, width, height, screen, monitor.x, monitor.y,
+                               monitor.width, monitor.height, SRCCOPY | CAPTUREBLT):
+            raise _last_error("StretchBlt")
+        # GetDIBits requires the bitmap not to be selected into a DC.
+        if not gdi32.SelectObject(memory, previous):
+            raise _last_error("SelectObject")
+        previous = None
+        header = BITMAPINFOHEADER()
+        header.biSize = ctypes.sizeof(header)
+        header.biWidth = width
+        header.biHeight = -height
+        header.biPlanes = 1
+        header.biBitCount = 32
+        header.biCompression = BI_RGB
+        buffer = ctypes.create_string_buffer(width * height * 4)
+        if gdi32.GetDIBits(memory, bitmap, 0, height, buffer, ctypes.byref(header), DIB_RGB_COLORS) != height:
+            raise _last_error("GetDIBits")
+        return buffer.raw
+    finally:
+        if previous:
+            gdi32.SelectObject(memory, previous)
+        if bitmap:
+            gdi32.DeleteObject(bitmap)
+        if memory:
+            gdi32.DeleteDC(memory)
+        user32.ReleaseDC(None, screen)
 
 
 def capture_monitor(monitor: Monitor) -> tuple[int, int, bytes]:

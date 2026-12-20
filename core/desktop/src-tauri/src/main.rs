@@ -1089,7 +1089,6 @@ fn main() {
         .manage(state)
         // user:“你现在负责在现有 Sunday 项目中实现「Sunday 桌宠 V1.0」”+(桌宠覆盖层状态独立托管，禁用时不注册任何窗口/钩子)
         .manage(pet::PetState::default())
-        .manage(realtime_screen::RealtimeScreen::default())
         // user:“P2P 作为独立、可复用的传输组件”+(桌面只托管那个进程与它的票据)。
         .manage(p2p_host::P2pHostState::default())
         // (远控会话状态归实际桌面宿主托管)。
@@ -1391,9 +1390,7 @@ fn main() {
             pet::pet_cursor,
             pet::pet_capture_monitor_under_cursor,
             pet::pet_capture_monitor,
-            realtime_screen::realtime_screen_begin,
-            realtime_screen::realtime_screen_capture,
-            realtime_screen::realtime_screen_stop,
+            realtime_screen::realtime_screen_start,
             // user:“重新设计与实现 Ping 的框选工具”+(独立截图窗口 + 心跳看门狗)
             pet::pet_ping_capture_open,
             pet::pet_ping_capture_region,

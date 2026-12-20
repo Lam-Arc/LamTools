@@ -73,7 +73,7 @@ const history = computed(() => [...(props.session.state?.reports || [])].reverse
         <h2><Activity :size="16" :stroke-width="1.9" />检查这台电脑的网络</h2>
         <p class="nx2-note">本机、网关、域名解析、外网、代理五层一次看完，不用先想一个网址。</p>
       </div>
-      <button class="nx2-btn nx2-btn--primary nx2-btn--lg" data-network-check :disabled="networkBusy" @click="checkNetwork">
+      <button class="btn en-action btn--primary en-action--large" data-network-check :disabled="networkBusy" @click="checkNetwork">
         <Activity :size="15" />{{ networkBusy ? "检查中…" : "检查网络" }}
       </button>
     </section>
@@ -98,7 +98,7 @@ const history = computed(() => [...(props.session.state?.reports || [])].reverse
       <header class="nx2-group-head"><h2>检查某个网站</h2></header>
       <form class="nx2-composer nx2-composer--inline" data-diagnose-form @submit.prevent="diagnose">
         <input v-model="target" name="target" class="nx2-input nx2-input--lg" placeholder="例如 github.com" required aria-label="检测网站" />
-        <button class="nx2-btn" :disabled="Boolean(session.busy)"><Search :size="13" />{{ session.busy === "diagnose" ? "检查中…" : "开始检测" }}</button>
+        <button class="btn en-action btn--secondary" :disabled="Boolean(session.busy)"><Search :size="13" />{{ session.busy === "diagnose" ? "检查中…" : "开始检测" }}</button>
       </form>
       <div class="nx2-radio-row">
         <label><input v-model="kind" type="radio" value="basic" />快速检查</label>

@@ -3,205 +3,240 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 
+const activitySource = readFileSync(new URL('../../ui/src/speech/realtimeVoiceDuck.ts', import.meta.url), 'utf8')
+const activity = ts.transpileModule(activitySource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
+const { REALTIME_VOICE_ACTIVITY } = await import(`data:text/javascript;base64,${Buffer.from(activity).toString('base64')}`)
+
 const source = readFileSync(new URL('../src/realtimeSession.ts', import.meta.url), 'utf8')
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
 const runtime = js.replace(/^import .*;\r?\n/gm, '')
-const code = `export function controllerForBrowserTest(stubs) {
-  const { window, navigator, document, fetch, splitNative, capturePcm,
-    preferredInstalledDictationPack, DictationPresentation, screenThumbnail, nextScreenSample,
-    beginWindowsScreen, ImageData } = stubs;
-  ${runtime.replace('export function desktopRealtimeController', 'function desktopRealtimeController')}
-  return desktopRealtimeController('http://127.0.0.1:27001');
-}`
-const {controllerForBrowserTest} = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
-function harness(native = false) {
-  const events = [], intervals = new Map()
-  let unhold, releaseBegin = new Promise(resolve => { unhold = resolve })
-  let next = 0
-  let replyState = {}, sentFrames = 0, beginPayload, microphone
-  const inputs = [], transcripts = [], dictationPackets = []
-  const track = { readyState: 'live', getSettings: () => ({displaySurface:'monitor'}), addEventListener() {}, stop() { events.push('screen-stopped') } }
-  const app = controllerForBrowserTest({
-    window: {
-      AudioContext: class {}, AudioWorkletNode: class {},
-      addEventListener() {},
-      setInterval(fn, delay) { intervals.set(++next, {fn, delay}); return next },
+const code = 'export function make(stubs) {\n' +
+  'const { window, navigator, document, fetch, splitNative, capturePcm, preferredInstalledDictationPack, DictationPresentation, screenThumbnail, nextScreenSample, visibleUnsentSpeech, t, uiLanguage, REALTIME_VOICE_ACTIVITY }=stubs;\n' +
+  runtime.replace('export function desktopRealtimeController','function desktopRealtimeController') +
+  '\nreturn desktopRealtimeController("http://127.0.0.1:27001");\n}'
+const {make} = await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))
+const turn = () => new Promise(resolve=>setImmediate(resolve))
+const selection = {id:'tide-record',label:'Tide',external:false}
+
+function fallback(surface = 'monitor', onAudio = () => ({})) {
+  const trace=[], requests=[]
+  let timer, feed, endCold
+  const cold = new Promise(resolve=>{endCold=resolve})
+  const track = {readyState:'live',getSettings:()=>({displaySurface:surface}),addEventListener(){},stop(){trace.push('display-stop')}}
+  const app = make({ REALTIME_VOICE_ACTIVITY,
+    window:{AudioContext:class{},AudioWorkletNode:class{},addEventListener(){},dispatchEvent(event){assert.equal(event.type,REALTIME_VOICE_ACTIVITY);return true},setTimeout(){return 0},
+      setInterval(fn,delay){if(delay===260)timer=fn;return 0}},
+    navigator:{userAgent:'Linux',mediaDevices:{getUserMedia(){},getDisplayMedia:async spec=>{
+      assert.equal(spec.video.displaySurface,'monitor')
+      assert.equal(spec.audio,false)
+      trace.push('display-picker')
+      return {getTracks:()=>[track],getVideoTracks:()=>[track]}
+    }}},
+    document:{body:{appendChild(){}},createElement(tag){return tag==='video'
+      ?{setAttribute(){},style:{},play:async()=>{},pause(){},remove(){},readyState:2,videoWidth:1920,videoHeight:1080}
+      :{getContext:()=>({drawImage(){},getImageData:()=>({data:new Uint8ClampedArray(4)})}),
+         toDataURL:()=> 'data:image/jpeg;base64,fixture'}
+    }},
+    fetch:async (_url,options)=>{
+      const row=JSON.parse(options.body);requests.push(row)
+      return {ok:true,json:async()=>({ok:true,state:'active',supportsIndependentFrames:true,supportsShortPauses:true,
+        ...(row.speechNode?{speechReceipt:row.speechNode}:{}),
+        ...(row.action==='frame'?{firstFrameReceivedAt:1000}:{})})}
     },
-    navigator: { userAgent: native ? 'Windows' : 'Linux', mediaDevices: {
-      async getDisplayMedia(spec) {
-        assert.equal(spec.video.displaySurface, 'monitor')
-        assert.equal(spec.audio, false)
-        events.push('real-picker')
-        return { getTracks: () => [track], getVideoTracks: () => [track] }
-      },
-      getUserMedia() {},
-    } },
-    document: {
-      body: { appendChild() {} },
-      createElement(name) { return name === 'video' ? {
-        setAttribute() {}, style: {}, play: async () => {}, pause() {}, remove() {},
-        readyState: 2, videoWidth: 1920, videoHeight: 1080,
-      } : {
-        getContext: () => ({putImageData() {}, drawImage() {}, getImageData: () => ({data: new Uint8ClampedArray(4)})}),
-        toDataURL: () => 'data:image/jpeg;base64,fixture',
-      } },
-    },
-    async fetch(_url, options) {
-      const payload = JSON.parse(options.body)
-      const {action, frame, monitor} = payload
-      if (action === "input") inputs.push(payload)
-      if (action === "start") beginPayload = monitor
-      if (action === "input" && frame) sentFrames++
-      events.push(action)
-      return { ok: true, json: async () => ({ ok: true, state: 'active', ...replyState }) }
-    },
-    async splitNative(_command, {request}) {
-      events.push(`stt-${request.kind}`)
-      if (request.kind === 'begin') return releaseBegin
-      if (request.kind === 'feed') return dictationPackets.shift() ?? {}
-      return {ready:['mixed'], turns_ready:true}
-    },
-    ImageData: class {},
-    async beginWindowsScreen() {
-      events.push('native-screen')
-      return {
-        monitor: [-1920, 0, 1920, 1080],
-        capture: async () => ({width: 16, height: 16, rgba: new Uint8ClampedArray(1024)}),
-        stop: async () => events.push('native-screen-stopped'),
+    splitNative:async (command,{request})=>{
+      assert.equal(command,'native_dictation','browser fallback cannot call native capture')
+      trace.push('dictation-'+request.kind)
+      if(request.kind==='begin') {
+        assert.equal(request.boundarySource,'stt_native_punctuation')
+        return cold
       }
+      if(request.kind==='feed'||request.kind==='finish') return onAudio(request)
+      return {ready:['mixed'],turns_ready:true}
     },
-    async capturePcm(callback) {
-      microphone = callback; events.push('mic-open')
-      return {stop: async () => events.push('mic-closed')}
-    },
-    DictationPresentation: class {
-      start() {} audio() {} end() {}
-      transcript(text) { transcripts.push(text) }
-    },
-    preferredInstalledDictationPack: ready => ready[0],
-    screenThumbnail: () => new Uint8Array([1]),
-    nextScreenSample: before => before === undefined,
+    capturePcm:async cb=>{feed=cb;trace.push('microphone-open');return {stop:async()=>trace.push('microphone-stop')}},
+    t:x=>x,uiLanguage:{value:'zh'},
+    DictationPresentation:class{start(){}audio(){}transcript(){}end(){}submitted(){}},
+    preferredInstalledDictationPack:ready=>ready[0],
+    screenThumbnail:()=>new Uint8Array([1]),
+    nextScreenSample:previous=>previous===undefined,
+    visibleUnsentSpeech:()=> '',
   })
-  return {inputs, transcripts, speak: packet => {
-    dictationPackets.push(packet); microphone(new Int16Array([4000]), 16000)
-  }, app, events, intervals, unblock: unhold, reply: state => {replyState = state}, frames: () => sentFrames, bounds: () => beginPayload}
+  return {app,trace,requests,endCold,sample:()=>timer(),pcm:(samples=new Int16Array(4))=>feed(samples,16000)}
 }
-const yieldWork = () => new Promise(resolve => setImmediate(resolve))
 
-test('cold STT does not open or queue the mic, but the granted real screen keeps a backend lease', async () => {
-  const {app, events, intervals, unblock} = harness()
-  const opening = app.start()
-  await yieldWork()
-  assert.deepEqual(events.slice(0,4), ['real-picker', 'stt-status', 'start', 'stt-begin'])
-  assert.equal(app.getState().phase, 'starting')
-  assert.match(app.getState().status,/正在准备本机语音识别/)
-  assert.equal(events.includes('mic-open'), false)
-  const heartbeat = [...intervals.values()].find(({delay}) => delay === 340)
-  await heartbeat.fn()
-  assert.equal(events.includes('status'), true)
-  unblock({})
+test('full-display browser fallback uploads one observation even while the recognizer is cold',async()=>{
+  const f=fallback()
+  const opening=f.app.start(selection)
+  await turn()
+  assert.ok(f.trace.includes('dictation-begin'))
+  assert.ok(!f.trace.includes('microphone-open'))
+  f.sample();await turn()
+  assert.equal(f.requests.filter(p=>p.action==='frame').length,1)
+  assert.equal(f.app.getState().phase,'starting')
+  assert.ok(!('monitor' in f.requests.find(x=>x.action==='start')))
+  f.endCold({})
   await opening
-  assert.equal(events.includes('mic-open'), true)
-  assert.equal(app.getState().phase, 'active')
-  await app.stop()
+  f.pcm()
+  assert.equal(f.app.getState().phase,'active')
+  f.sample();await turn()
+  assert.equal(f.requests.filter(p=>p.action==='frame').length,1)
+  await f.app.stop()
+  assert.ok(f.trace.includes('display-stop'))
 })
 
-test('leaving while STT validates never starts a microphone later', async () => {
-  const {app, events, unblock} = harness()
-  const opening = app.start()
-  await yieldWork()
-  await app.stop()
-  unblock({})
+test('closing the fallback during cold start does not open the microphone later',async()=>{
+  const f=fallback()
+  const opening=f.app.start(selection)
+  await turn()
+  await f.app.stop()
+  f.endCold({})
   await opening
-  assert.equal(events.includes('screen-stopped'), true)
-  assert.equal(events.includes('stt-abort'), true)
-  assert.equal(events.includes('mic-open'), false)
-  assert.equal(app.getState().phase, 'idle')
+  assert.ok(f.trace.includes('display-stop'))
+  assert.ok(!f.trace.includes('microphone-open'))
+  assert.equal(f.app.getState().phase,'idle')
 })
 
-test('a failed recognizer initialization exits visibly without ever opening the mic', async () => {
-  const {app, events, unblock} = harness()
-  const opening = app.start()
-  await yieldWork()
-  unblock({issue:'timeout'})
-  await opening
-  assert.equal(events.includes('screen-stopped'), true)
-  assert.equal(events.includes('mic-open'), false)
-  assert.equal(app.getState().phase, 'error')
-  assert.match(app.getState().error, /timeout/)
+test('a browser window or tab never stands in for an entire display',async()=>{
+  const f=fallback('window')
+  await f.app.start(selection)
+  assert.equal(f.app.getState().phase,'error')
+  assert.match(f.app.getState().error,/整个屏幕/)
+  assert.ok(f.trace.includes('display-stop'))
+  assert.ok(!f.requests.some(x=>x.action==='start'))
 })
 
-
-test('one fresh static frame on each newly accepted watch revision', async () => {
-  const {app, intervals, unblock, reply, frames} = harness()
-  const opening = app.start()
-  await yieldWork()
-  unblock({})
+async function readyWithMic(f) {
+  const opening=f.app.start(selection)
+  await turn()
+  f.sample()
+  await turn()
+  f.endCold({})
   await opening
-  const status = [...intervals.values()].find(({delay}) => delay === 340)
-  const screen = [...intervals.values()].find(({delay}) => delay === 260)
-  screen.fn()
-  await yieldWork()
-  assert.equal(frames(), 1)
-  screen.fn()
-  await yieldWork()
-  assert.equal(frames(), 1)
-  reply({watching:true, watchRevision:1})
-  await status.fn()
-  screen.fn()
-  await yieldWork()
-  assert.equal(frames(), 2)
-  await status.fn()
-  screen.fn()
-  await yieldWork()
-  assert.equal(frames(), 2)
-  reply({watching:true, watchRevision:2})
-  await status.fn()
-  screen.fn()
-  await yieldWork()
-  assert.equal(frames(), 3)
-  await app.stop()
-})
+}
 
-
-test('Windows entry uses the whole native display and binds its physical bounds to Core', async () => {
-  const {app, events, unblock, bounds, frames} = harness(true)
-  const opening = app.start()
-  await yieldWork()
-  assert.equal(events.includes('real-picker'), false)
-  assert.equal(events[0], 'native-screen')
-  assert.deepEqual(bounds(), [-1920, 0, 1920, 1080])
-  assert.equal(frames(), 1)
-  assert.equal(events.includes('mic-open'), false)
-  unblock({})
-  await opening
-  await app.stop()
-  assert.equal(events.includes('native-screen-stopped'), true)
-})
-
-for (const supported of [true, false]) {
-  test('short pause displays one space without changing stable text, with compatible transport: ' + supported, async () => {
-    const {app, unblock, reply, speak, inputs, transcripts} = harness()
-    if (supported) reply({supportsShortPauses: true})
-    unblock({})
-    await app.start()
-    try {
-      speak({speaking: true, text: '打开浏览器', speech_events: [
-        {kind: 'stt_commit', seq: 0, turn: 0, text: '打开浏览器'},
-      ]})
-      await yieldWork()
-      assert.deepEqual(inputs.filter(p => p.text).map(p => p.text), ['打开浏览器'])
-      const mark = {turn: 0, audio_ms: 1440, quiet_ms: 320}
-      speak({speaking: false, text: '打开浏览器', speech_events: [], short_pause: mark})
-      await yieldWork()
-      assert.deepEqual(inputs.filter(p => p.shortPauses).flatMap(p => p.shortPauses), supported ? [mark] : [])
-      assert.equal(inputs.at(-1).speaking, true)
-      speak({speaking: true, text: '打开浏览器搜索 hello world', display_breaks: [5], speech_events: [
-        {kind: 'stt_commit', seq: 1, turn: 0, text: '搜索 hello world'},
-      ]})
-      await yieldWork()
-      assert.deepEqual(inputs.filter(p => p.text).map(p => p.text), ['打开浏览器', '搜索 hello world'])
-      assert.equal(transcripts.at(-1), '打开浏览器 搜索 hello world')
-    } finally { await app.stop() }
+test('PCM arriving during a feed is sent together, byte-for-byte and in the original order',async()=>{
+  let release
+  const first=new Promise(resolve=>{release=resolve})
+  const calls=[]
+  const f=fallback('monitor',request=>{
+    calls.push(request)
+    if(calls.length===1)return first
+    return {replies:request.chunks.map(()=>({}))}
   })
-}
+  await readyWithMic(f)
+  for(const word of [12,34,56,78])f.pcm(new Int16Array([word,0]))
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].chunks,undefined)
+  release({})
+  await turn()
+  assert.equal(calls.length,2)
+  assert.deepEqual(calls[1].chunks,[2,2,2])
+  assert.deepEqual([...new Int16Array(Uint8Array.from(Buffer.from(calls[1].pcm,'base64')).buffer)],[34,0,56,0,78,0])
+  assert.deepEqual(calls.map(c=>c.seq),[0,1])
+  await f.app.stop()
+})
+
+test('audio overload drains all captured samples without stopping sharing or the submitted task',async()=>{
+  let release
+  const slow=new Promise(resolve=>{release=resolve})
+  const calls=[]
+  const f=fallback('monitor',request=>{
+    calls.push(request)
+    if(request.kind==='finish')return {}
+    if(request.seq===0)return {text:'打开测试网站',turn_done:'打开测试网站',speech_events:[
+      {seq:0,turn:0,kind:'stt_commit',text:'打开测试网站'},
+      {seq:1,turn:0,kind:'stt_turn_end',reason:'pause'},
+    ]}
+    if(request.seq===1)return slow
+    return {replies:request.chunks?.map(()=>({})) ?? [{}]}
+  })
+  await readyWithMic(f)
+  f.pcm(new Int16Array(2560))
+  await turn()
+  assert.ok(f.requests.some(r=>r.action==='input' && r.text==='打开测试网站'))
+  for(let i=1;i<=76;i++) f.pcm(new Int16Array(2560).fill(i))
+  assert.equal(f.app.getState().phase,'active')
+  assert.equal(f.app.getState().micMuted,true)
+  assert.ok(f.trace.includes('microphone-stop'))
+  assert.ok(!f.trace.includes('display-stop'))
+  assert.ok(!f.requests.some(r=>r.action==='stop'))
+  release({})
+  for(let i=0;i<25 && !calls.some(c=>c.kind==='finish');i++)await turn()
+  const blocks=calls.filter(c=>c.kind==='feed')
+  const raw=Buffer.concat(blocks.map(c=>Buffer.from(c.pcm,'base64')))
+  assert.equal(raw.length,77*2560*2)
+  for(let i=0;i<77;i++)assert.equal(raw.readInt16LE(i*2560*2),i)
+  assert.ok(blocks.length<77)
+  assert.equal(calls.at(-1).kind,'finish')
+  assert.equal(f.app.getState().phase,'active')
+  assert.ok(!f.requests.some(r=>r.action==='stop'))
+  await f.app.stop()
+  assert.ok(f.trace.includes('display-stop'))
+  assert.equal(f.requests.filter(r=>r.action==='stop').length,1)
+})
+
+test('a transcript write warning still allows live speech to reach Core',async()=>{
+  const f=fallback('monitor',request=>request.kind==='feed'?{
+    transcript_issue:'transcript_disk',text:'继续操作',turn_done:'继续操作',speech_events:[
+      {seq:0,turn:0,kind:'stt_commit',text:'继续操作'},
+      {seq:1,turn:0,kind:'stt_turn_end',reason:'pause'},
+    ]
+  }:{})
+  await readyWithMic(f)
+  f.pcm()
+  await turn()
+  assert.equal(f.app.getState().phase,'active')
+  assert.match(f.app.getState().status,/文字记录写入失败/)
+  assert.ok(f.requests.some(r=>r.action==='input' && r.text==='继续操作'))
+  assert.ok(!f.requests.some(r=>r.action==='stop'))
+  assert.ok(!f.trace.includes('display-stop'))
+  await f.app.stop()
+})
+
+
+test('normal realtime sends only stable model punctuation boundaries and the final STT tail',async()=>{
+  const speech = '去图书馆，'
+  const suffix = '借一本书'
+  const offset = Array.from(speech).length
+  const full = speech+suffix
+  const f=fallback('monitor',request=>{
+    if(request.kind!=='feed')return {}
+    if(request.seq===0)return {
+      text:full, speaking:true,
+      speech_events:[{seq:0,turn:0,kind:'stt_commit',text:'去图书'}],
+      native_breaks:[{turn:0,offset,audio_ms:900}],
+      // A draft mark, even if supplied alongside a compatible legacy marker, cannot send a partial word.
+      short_pause:{turn:0,audio_ms:320,quiet_ms:320},
+      aligned_breaks:[{turn:0,offset:3,audio_ms:320}],
+    }
+    if(request.seq===1)return {
+      text:full, speaking:true,
+      speech_events:[{seq:1,turn:0,kind:'stt_commit',text:'馆，'}],
+      native_breaks:[{turn:0,offset,audio_ms:900}],
+    }
+    if(request.seq===2)return {
+      text:full, speaking:true,
+      speech_events:[{seq:2,turn:0,kind:'stt_commit',text:suffix}],
+      native_breaks:[{turn:0,offset,audio_ms:940}],
+      short_pause:{turn:0,audio_ms:1500,quiet_ms:320},
+      aligned_breaks:[{turn:0,offset:full.length,audio_ms:1500}],
+    }
+    return {turn_done:full,speech_events:[{seq:3,turn:0,kind:'stt_turn_end',reason:'pause'}]}
+  })
+  await readyWithMic(f)
+  const sent=()=>f.requests.filter(req=>req.action==='input' && req.speechNode)
+  f.pcm(new Int16Array([1,0])); await turn()
+  assert.deepEqual(sent(),[])
+  f.pcm(new Int16Array([2,0])); await turn()
+  assert.deepEqual(sent().map(x=>[x.text,x.speechNode,x.shortPauses]),[
+    [speech,{turn:0,reason:'native_punctuation',offset,audio_ms:900},undefined],
+  ])
+  f.pcm(new Int16Array([3,0])); await turn()
+  assert.equal(sent().length,1)
+  f.pcm(new Int16Array([4,0])); await turn()
+  assert.deepEqual(sent().map(x=>[x.text,x.speechNode,x.shortPauses]),[
+    [speech,{turn:0,reason:'native_punctuation',offset,audio_ms:900},undefined],
+    [suffix,{turn:0,reason:'turn_end',offset:full.length},undefined],
+  ])
+  await f.app.stop()
+})

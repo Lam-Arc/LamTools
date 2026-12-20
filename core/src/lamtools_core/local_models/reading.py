@@ -16,9 +16,8 @@ import time
 
 import httpx
 
-from lamtools_voice import reading_engine as engine
+from lamtools_voice import reading_engine as engine, sunday_trained_voice as trained
 
-from . import speech_assets as assets
 from .reading_text import Clause, STYLES, passages, plan
 from . import studio_assets
 from .studio_speech import Studio
@@ -64,11 +63,14 @@ class Reader:
         self.studio = Studio(self.root)
         self.workshop = VoiceWorkshop(self.root)
         self._workshop_starting = False
-        self._install_voice = 'light'
+        self._install_voice = 'star'
         self.session: _Session | None = None
         self._job: asyncio.Task | None = None
-        self._issue = ""
+        self._install_gate = asyncio.Lock()
+        self._issue = self._failed_phase = ""
         self._phase, self._progress = "", 0
+        self._download_received = self._download_total = 0
+        self._asset_catalog = {"studio": {"ready": False, "bytes": 0}, "trained": {}, "trainedVoices": {}}
         self._child = self._pipe = None
         self._serial = threading.Lock()
         self._closed = False
@@ -77,37 +79,50 @@ class Reader:
     def _progress_report(self, phase: str, percent: int):
         self._phase, self._progress = phase, percent
 
+    def _transfer_report(self, count: int, total: int):
+        self._download_received, self._download_total = count, total
+
     def _busy(self):
         return self._job is not None and not self._job.done()
 
     async def _status(self):
-        studio = await asyncio.to_thread(self.studio.status)
-        if self._issue == "integrity" and self._install_voice == "star":
-            studio["ready"] = False
-        return {"studio": studio, "pack": self._install_voice, "busy": self._busy(), "phase": self._phase, "progress": self._progress,
-                "issue": self._issue, "bytes": assets.needed_bytes(self.root),
-                "ready": not (self._issue == "integrity" and self._install_voice == "light")
-                and assets.ready(self.root, quick=True)}
+        busy = self._busy()
+        preparing_shared = self.workshop.preparing()
+        if not busy and not preparing_shared:
+            studio = await asyncio.to_thread(self.studio.status)
+            if self._issue == "integrity" and self._install_voice == "star":
+                studio["ready"] = False
+            trained_catalog = await asyncio.to_thread(self.workshop.trained_catalog)
+            self._asset_catalog = {"studio": studio, "trained": trained_catalog[trained.VOICE_ID], "trainedVoices": trained_catalog}
+        studio = self._asset_catalog["studio"]
+        return {**self._asset_catalog, "pack": self._install_voice, "busy": busy, "phase": self._phase, "progress": self._progress,
+                "downloadReceivedBytes": self._download_received, "downloadTotalBytes": self._download_total,
+                "issue": self._issue, "failedPhase": self._failed_phase, "ready": studio["ready"], "bytes": studio["bytes"],
+                "waitingForWorkshop": preparing_shared and not busy}
 
     async def _install(self):
         try:
             if self._install_voice == "star":
                 await studio_assets.install(self.studio.pack, self._progress_report)
-            else:
-                await assets.install(self.root, self._progress_report)
+            elif self._install_voice in trained.VOICE_IDS:
+                await self.workshop.install_trained(self._progress_report, self._install_voice,
+                                                    transfer=self._transfer_report)
         except (httpx.HTTPError, TimeoutError):
             self._issue = "network"
         except ValueError as exc:
-            self._issue = str(exc) if str(exc) in ("integrity", "space", "network") else "install"
+            self._issue = str(exc) if str(exc) in ("integrity", "space", "network", "unsupported") else "install"
         except Exception:
             self._issue = "install"
         finally:
+            self._failed_phase = self._phase if self._issue else ""
             self._progress_report("", 0)
 
     async def _cancel(self):
         if self._busy():
             self._job.cancel()
             await asyncio.gather(self._job, return_exceptions=True)
+            self._failed_phase = ""
+            self._issue = "cancelled"
             self._progress_report("", 0)
 
     def _drop(self):
@@ -189,23 +204,25 @@ class Reader:
             return _error("invalid")
         voice, style, rate = req["voice"], req["style"], req["rate"]
         text, offset = req.get("text", ""), req.get("offset", 0)
-        custom = isinstance(voice, str) and re.fullmatch(r"user_[0-9a-f]{32}", voice) is not None
-        if (not isinstance(voice, str) or (not custom and voice not in (*engine.VOICES, "star")) or style not in ("auto", *STYLES)
+        custom = isinstance(voice, str) and (voice in trained.VOICE_IDS or re.fullmatch(r"user_[0-9a-f]{32}", voice) is not None)
+        if isinstance(voice, str) and voice in engine.VOICES:
+            return _error("voice_retired")
+        if (not isinstance(voice, str) or (not custom and voice != "star") or style not in ("auto", *STYLES)
                 or type(rate) not in (float, int) or not .7 <= rate <= 1.5 or not math.isfinite(rate)
                 or type(offset) is not int or offset < 0 or not self._valid_text(text)):
             return _error("invalid")
-        if custom and (self._workshop_starting or self.workshop.busy()):
+        if custom and (self._workshop_starting or self.workshop.training_busy()):
             return _error("busy")
-        config = await asyncio.to_thread(self.workshop.voice_config, voice) if custom else None
+        config = (await asyncio.to_thread(self.workshop.trained_voice_config, voice) if voice in trained.VOICE_IDS else
+                  await asyncio.to_thread(self.workshop.voice_config, voice) if custom else None)
         if self._closed:
             return _error("stale")
         if custom and config is None:
             return _error("missing")
         studio = voice == "star" or custom
-        if studio and (self._workshop_starting or self.workshop.busy()):
+        if studio and (self._workshop_starting or self.workshop.training_busy()):
             return _error("busy")
-        if self._busy() or (not custom and not (studio_assets.ready(self.studio.pack, quick=True) if studio
-                                 else assets.ready(self.root, quick=True))):
+        if self._busy() or (not custom and not studio_assets.ready(self.studio.pack, quick=True)):
             return _error("missing")
         clauses: list[Clause] = []
         if not streaming:
@@ -220,7 +237,7 @@ class Reader:
         if config and config.get("backend") == "private-s2" and self._prepare_private_voice:
             if not await self._prepare_private_voice():
                 return _error("memory")
-            if self._closed or self._workshop_starting or self.workshop.busy():
+            if self._closed or self._workshop_starting or self.workshop.training_busy():
                 return _error("busy")
         self._drop()
         self.session = _Session(req["id"], clauses, voice, rate, offset, 0., offset,
@@ -312,7 +329,7 @@ class Reader:
             self._drop()
             if str(exc) == "integrity" and session.voice_config is None:
                 self._issue = "integrity"
-                self._install_voice = "star" if session.voice == "star" else "light"
+                self._install_voice = session.voice if session.voice in trained.VOICE_IDS else "star"
             return _error(str(exc) if str(exc) in ("integrity", "timeout", "stale", "memory") else "engine")
         if self.session is not session:
             return _error("stale")
@@ -339,6 +356,13 @@ class Reader:
             return _error("invalid")
         kind = req.get("kind")
         if isinstance(kind, str) and kind.startswith("workshop_"):
+            if kind in {"workshop_prepare", "workshop_download_prepare", "workshop_import_assets"}:
+                async with self._install_gate:
+                    if self._busy():
+                        return _error("busy")
+                    return await self.workshop.action(req)
+            if kind == "workshop_download_status" and set(req) == {"kind"} and self._busy():
+                return {"setup": {"state": "waiting_for_playback"}, "busy": False}
             if kind != "workshop_start":
                 return await self.workshop.action(req)
             if self._workshop_starting or self.workshop.busy() or (self.session and self.session.use_studio):
@@ -352,18 +376,31 @@ class Reader:
                 return await self.workshop.action(req)
             finally:
                 self._workshop_starting = False
+        if kind == "install" and req.get("pack") == "light":
+            return _error("voice_retired")
         if (kind in ("status", "cancel_install") and len(req) == 1
-                or kind == "install" and set(req) <= {"kind", "pack"} and req.get("pack", "light") in ("light", "star")):
-            if kind == "install" and not self._busy():
-                pack = req.get("pack", "light")
-                if pack == "star" and not self.studio.available:
-                    return _error("unsupported")
-                self._install_voice = pack
-                self._issue = ""
-                self._progress_report("verify", 0)
-                self._job = asyncio.create_task(self._install())
-            elif kind == "cancel_install":
-                await self._cancel()
+                or kind == "install" and set(req) <= {"kind", "pack"} and req.get("pack", "star") in ("star", *trained.VOICE_IDS)):
+            if kind != "status":
+                # Popup and Settings can request the same resources together.
+                # Hold the admission lock across slow hardware/status checks.
+                async with self._install_gate:
+                    if kind == "cancel_install":
+                        await self._cancel()
+                    elif not self._busy():
+                        pack = req.get("pack", "star")
+                        if pack in trained.VOICE_IDS and self.workshop.preparing():
+                            return _error("busy")
+                        if pack == "star" and not self.studio.available:
+                            return _error("unsupported")
+                        if pack in trained.VOICE_IDS and not (await asyncio.to_thread(self.workshop.trained_status, pack))["available"]:
+                            return _error("unsupported")
+                        if self._closed:
+                            return _error("stale")
+                        self._install_voice = pack
+                        self._issue = self._failed_phase = ""
+                        self._progress_report("verify", 0)
+                        self._transfer_report(0, 0)
+                        self._job = asyncio.create_task(self._install())
             return await self._status()
         if not isinstance(req.get("id"), str) or not re.fullmatch("[0-9a-f]{32}", req["id"]):
             return _error("invalid")

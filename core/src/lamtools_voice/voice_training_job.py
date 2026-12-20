@@ -98,13 +98,14 @@ def run(manifest: Path):
     cancelled = signal.exists
     l = json.loads(manifest.read_bytes())
     os.environ["GGML_BACKEND"] = "CUDA0"
+    os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
     os.environ["OMP_NUM_THREADS"] = "2"
     def status(phase, progress):
         print(json.dumps({"phase": phase, "progress": int(progress)}, separators=(",", ":")), flush=True)
 
     from .voice_training_math import train_model
     train, valid = prepare(job, l, cancelled, status)
-    scores = train_model(Path(l["base"]), train, valid, model_out, status, cancelled)
+    scores = train_model(Path(l["base"]), train, valid, model_out, status, cancelled, compact=l.get("shared_base") is True)
     # A short holdout is noisy: only block gross degradation, not a tiny loss fluctuation.
     if scores["selected_holdout_loss"] > 1.35 * scores["baseline_holdout_loss"]:
         raise ValueError("quality")
@@ -122,7 +123,9 @@ if __name__ == "__main__":
     except Exception as exc:
         # Don't echo a transcript, filename, or any model error text into an IPC log.
         issue = str(exc)
-        recognized = {"gpu", "audio", "codec", "few_samples", "base", "train", "speaker", "quality",
+        if type(exc).__name__ == "OutOfMemoryError" or "cuda out of memory" in issue.lower():
+            issue = "memory"
+        recognized = {"gpu", "audio", "codec", "few_samples", "base", "train", "speaker", "quality", "memory",
                       "timeout", "format"}
         if re.fullmatch(r"sample_[0-9]{1,3}_(audio|audio_duration|text_match)", issue) or issue in recognized:
             code = issue

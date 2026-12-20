@@ -77,24 +77,24 @@ function status(value) {
     <section class="nx2-group">
       <header class="nx2-group-head">
         <h2>应用联网</h2>
-        <button class="nx2-btn" @click="loadApps"><Monitor :size="14" />选择应用</button>
+        <button class="btn en-action btn--secondary" @click="loadApps"><Monitor :size="14" />选择应用</button>
       </header>
       <div v-if="choosing" class="nx2-station">
         <div class="nx2-composer nx2-composer--inline">
           <input v-if="manual" v-model="selected" class="nx2-input" placeholder="应用 .exe 的完整路径" aria-label="应用路径" />
           <UiSelect v-else v-model="selected" :options="appOptions" placeholder="从当前连接的应用中选择" aria-label="选择应用" data-network-application :menu-min-width="220" />
-          <button class="nx2-btn nx2-btn--ghost" @click="manual = !manual; selected = ''">{{ manual ? "从列表选择" : "手动输入路径" }}</button>
+          <button class="btn en-action btn--ghost" @click="manual = !manual; selected = ''">{{ manual ? "从列表选择" : "手动输入路径" }}</button>
         </div>
         <div class="nx2-rows">
           <div class="nx2-row nx2-row--cols">
             <span class="nx2-row-label">阻止联网</span>
             <span class="nx2-row-hint">只对这个应用创建出站防火墙规则</span>
-            <button class="nx2-btn" :disabled="!selected || Boolean(session.busy)" @click="apply('firewall')"><ShieldOff :size="13" />申请阻止</button>
+            <button class="btn en-action btn--secondary" :disabled="!selected || Boolean(session.busy)" @click="apply('firewall')"><ShieldOff :size="13" />申请阻止</button>
           </div>
           <div class="nx2-row nx2-row--cols">
             <span class="nx2-row-label">上传限速</span>
             <UiSelect v-model="speed" :options="speedOptions" aria-label="应用上传速度上限" data-network-upload-limit :menu-min-width="140" />
-            <button class="nx2-btn" :disabled="!selected || Boolean(session.busy)" @click="apply('qos')">申请限速</button>
+            <button class="btn en-action btn--secondary" :disabled="!selected || Boolean(session.busy)" @click="apply('qos')">申请限速</button>
           </div>
         </div>
         <p class="nx2-note">这两项可能需要管理员权限，执行前会显示影响范围。</p>

@@ -2,7 +2,7 @@
  * Update-check state for the "关于与更新" settings section.
  *
  * The check itself runs on the backend (`update.check` RPC — the official
- * site manifest first, GitHub Releases as the fallback, compared against the
+ * GitHub Releases first, the official site manifest as fallback, compared against the
  * host's version); this composable drives the UI state machine around it, so it
  * stays pure and testable with a fake `requestRpc`.
  *
@@ -18,7 +18,7 @@
  * 后的卡片继承进度”).
  */
 
-import { computed, ref } from 'vue'
+import { computed, ref, type InjectionKey } from 'vue'
 import { getAppVersion, openUpdatePage, quitApp } from '@/helpers/update.ts'
 import { t } from '@/i18n/index.ts'
 
@@ -46,8 +46,10 @@ export interface CoreUpdateCheckPayload {
    * in-app path possible: it is the only thing the downloaded bytes can be
    * checked against before an installer is handed them.
    */
+  offer_id?: string
   sha256?: string
   size?: number
+  missing_bytes?: number
   /** True when this host can download, verify and hand the artifact to an installer. */
   install_supported?: boolean
   /** Platform-specific wording for what the install step does. */
@@ -55,6 +57,8 @@ export interface CoreUpdateCheckPayload {
 }
 
 export type CoreUpdateRequestRpc = (method: string, params?: Record<string, unknown>) => Promise<unknown>
+
+export const coreUpdateStateKey: InjectionKey<CoreUpdateState> = Symbol('coreUpdateState')
 
 const AUTO_CHECK_STORAGE_KEY = 'lamtools.update.autoCheck'
 /** How often the section asks the host how far the download has come. */
@@ -101,7 +105,30 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
   const installProgress = ref<number | null>(null)
   const installReceived = ref(0)
   const installTotal = ref(0)
-  const packageSize = ref(0)
+  const packageSize = ref<number | null>(null)
+  const transferPhase = ref('')
+  const checkedOffer = ref<CoreUpdateCheckPayload>()
+  const hostProgress = ref<Record<string, unknown>>()
+  let checking: Promise<void> | null = null
+  let reading: Promise<Record<string, unknown>> | null = null
+
+  function readHostStatus(): Promise<Record<string, unknown>> {
+    if (reading) return reading
+    const task = requestRpc('update.status', {}).then(raw => (raw ?? {}) as Record<string, unknown>)
+    reading = task
+    const clear = () => { if (reading === task) reading = null }
+    void task.then(clear, clear)
+    return task
+  }
+
+  function check(): Promise<void> {
+    if (checking) return checking
+    const task = checkOnce()
+    checking = task
+    const clear = () => { if (checking === task) checking = null }
+    void task.then(clear, clear)
+    return task
+  }
 
   /** The single poll loop this state object runs; shared by every caller. */
   let watching: Promise<boolean> | null = null
@@ -109,12 +136,13 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
   let starting: Promise<boolean> | null = null
 
   /** Run `update.check` through the injected RPC channel and fold the result into state. */
-  async function check(): Promise<void> {
+  async function checkOnce(): Promise<void> {
     status.value = 'checking'
     error.value = ''
     try {
       const raw = (await requestRpc('update.check', {})) as CoreUpdateCheckPayload | null | undefined
       const payload = (raw ?? {}) as CoreUpdateCheckPayload
+      checkedOffer.value = payload
       const resultStatus = payload.status || 'check_failed'
       if (payload.current_version) currentVersion.value = payload.current_version
       if (payload.latest_version) latestVersion.value = payload.latest_version
@@ -127,7 +155,7 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
         releaseUrl.value = payload.release_url || ''
         installSupported.value = payload.install_supported === true
         installHint.value = payload.install_hint || ''
-        packageSize.value = Number(payload.size || 0) || 0
+        packageSize.value = payload.missing_bytes ?? (payload.size || null)
       } else if (resultStatus === 'up_to_date') {
         status.value = 'up_to_date'
         releaseNotes.value = ''
@@ -135,7 +163,7 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
         releaseUrl.value = ''
         installSupported.value = false
         installHint.value = ''
-        packageSize.value = 0
+        packageSize.value = null
         // 已经在下载/安装时不回退这一侧的状态：并发的“检查更新”不该把正在跑的下载
         // 显示成还没开始。
         if (installState.value !== 'downloading' && installState.value !== 'installing') {
@@ -148,6 +176,7 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
         error.value = payload.error || '检查更新失败'
       }
     } catch (err) {
+      checkedOffer.value = undefined
       status.value = 'check_failed'
       source.value = ''
       reason.value = ''
@@ -162,6 +191,7 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
 
   /** Fold one `update.status` answer into the reactive fields. */
   function applyHostStatus(status: Record<string, unknown>): void {
+    hostProgress.value = status
     const received = Number(status.received || 0)
     const total = Number(status.total || 0)
     installReceived.value = Number.isFinite(received) && received > 0 ? received : 0
@@ -169,6 +199,7 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
     installProgress.value = installTotal.value > 0
       ? Math.min(1, installReceived.value / installTotal.value)
       : null
+    transferPhase.value = String(status.phase || '')
     installRoute.value = String(status.route || '')
     installMessage.value = String(status.message || '')
   }
@@ -180,14 +211,24 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
    * promise instead of starting a parallel poll. `true` means the artifact is
    * downloaded and verified, `false` means cancelled (or the host forgot it).
    */
-  function watchDownload(): Promise<boolean> {
+  function watchDownload(statusJustRead = false): Promise<boolean> {
     if (watching) return watching
     const task = (async (): Promise<boolean> => {
       const deadline = Date.now() + DOWNLOAD_TIMEOUT_MS
+      let disconnected = 0
+      if (statusJustRead) await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_POLL_MS))
       for (;;) {
-        const raw = (await requestRpc('update.status', {})) as Record<string, unknown> | null
-        const status = (raw ?? {}) as Record<string, unknown>
-        if (status.ok !== true) throw new Error(String(status.error || '无法读取下载进度'))
+        let status: Record<string, unknown>
+        try {
+          status = await readHostStatus()
+          if (status.ok !== true) throw new Error(String(status.error || '无法获取下载进度'))
+          disconnected = 0
+        } catch (error) {
+          // A brief RPC reconnect is not cancellation of the Core-owned transfer.
+          if (++disconnected >= 3 || Date.now() > deadline) throw error
+          await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_POLL_MS))
+          continue
+        }
         applyHostStatus(status)
         const state = String(status.state || '')
         if (state === 'downloading') {
@@ -239,8 +280,9 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
    * user:“更新时可以后台下载。再次点更新键后的卡片继承进度”+(只有真正空闲时才开新的
    * 传输；卡片关掉后下载照旧，重新点“更新”接上的是同一条进度，不会从 0 重来。)
    *
-   * The host owns the URL and the digest (it read the manifest), so this takes
-   * no arguments, and it answers at once: a 60-95 MB transfer takes a while, so
+   * The host owns the URL and digest; the client only names the offer it saw.
+   * Hosts with their own offer ownership may omit the identifier. This answers
+   * at once: a large transfer takes a while, so
    * progress comes from polling `update.status` instead of holding one call open.
    */
   function downloadInstaller(): Promise<boolean> {
@@ -255,8 +297,15 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
     installProgress.value = null
     const begin = (async (): Promise<boolean> => {
       try {
-        const started = (await requestRpc('update.download', {})) as Record<string, unknown> | null
+        const offerId = checkedOffer.value?.offer_id
+        const started = (await requestRpc('update.download', offerId ? { offer_id: offerId } : {})) as Record<string, unknown> | null
         const start = (started ?? {}) as Record<string, unknown>
+        if (start.reason === 'offer_expired') {
+          installState.value = 'idle'
+          await check()
+          installError.value = t('更新信息已刷新，请确认后重新下载。')
+          return false
+        }
         if (start.ok !== true) throw new Error(String(start.error || '下载安装包失败'))
         // 主机可能已经在下载了（上一次点击、设置页开的）：它回的就是当前进度。
         applyHostStatus(start)
@@ -283,21 +332,19 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
    * 不必再点一次“更新”，更不会从 0 重来。)
    */
   async function syncFromHost(): Promise<void> {
-    if (installState.value === 'installing') return
+    if (installState.value === 'installing' || watching || starting) return
     try {
-      const raw = (await requestRpc('update.status', {})) as Record<string, unknown> | null
-      const status = (raw ?? {}) as Record<string, unknown>
-      if (status.ok !== true) return
+      const status = await readHostStatus()
+      if (watching || starting || installState.value === ('installing' as CoreUpdateInstallState) || status.ok !== true) return
+      applyHostStatus(status)
       const state = String(status.state || '')
       if (state === 'downloading') {
-        applyHostStatus(status)
         installState.value = 'downloading'
         installError.value = ''
-        void watchDownload()
+        void watchDownload(true)
         return
       }
       if (state === 'verified') {
-        applyHostStatus(status)
         installState.value = 'downloaded'
         installProgress.value = null
         if (!installMessage.value) installMessage.value = '安装包已下载并校验通过'
@@ -369,6 +416,7 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
   /** "正在下载 42%（25.6 MB / 61.1 MB）" while a transfer runs. */
   const installProgressLabel = computed(() => {
     if (installState.value !== 'downloading') return ''
+    if (transferPhase.value === 'verify') return t('正在校验安装包')
     const received = formatMegabytes(installReceived.value)
     const route = installRoute.value === 'accelerator'
       ? ' · EasyNet 加速'
@@ -383,7 +431,7 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
   })
 
   /** The installer's size, when the manifest said it, to set expectations. */
-  const packageSizeLabel = computed(() => packageSize.value > 0 ? formatMegabytes(packageSize.value) : '')
+  const packageSizeLabel = computed(() => packageSize.value === null ? '' : packageSize.value === 0 ? t('已缓存，无需下载') : formatMegabytes(packageSize.value))
 
   /** Human-readable label for whichever source answered the last check. */
   const sourceLabel = computed(() => {
@@ -422,6 +470,8 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
     installTotal,
     installProgressLabel,
     packageSizeLabel,
+    checkedOffer,
+    hostProgress,
     check,
     download,
     downloadInstaller,

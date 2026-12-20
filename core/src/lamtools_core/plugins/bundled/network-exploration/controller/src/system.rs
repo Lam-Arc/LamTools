@@ -249,7 +249,7 @@ impl Controller {
             .strip_prefix("127.0.0.1:")
             .and_then(|value| value.parse::<u16>().ok())
             .ok_or("系统代理地址无效")?;
-        if (port == 17890 && self.engines.proxy.is_some())
+        if (port == crate::routes::MIXED && self.engines.proxy.is_some())
             || (port > 0
                 && port == self.accelerator.port
                 && self.accelerator.status()["running"] == true)
@@ -371,28 +371,22 @@ impl Controller {
         self.restore_index(index).await
     }
     // user:“修”+(关闭加速只恢复指向自身端口的事务，不影响独立运行的代理)。
-    pub async fn rollback_accelerator(&mut self) -> Result<(), String> {
-        let server = format!("127.0.0.1:{}", self.accelerator.port);
+    // user:“尤其是代理、加速和下载的关系”+(只恢复本次停止的端口，兼容早期未显式记录 server 的订阅代理)
+    pub async fn rollback_endpoint(&mut self, port: u16) -> Result<(), String> {
+        let server = format!("127.0.0.1:{port}");
         for index in (0..self.saved.transactions.len()).rev() {
             let row = &self.saved.transactions[index];
             if row["request"]["kind"] == "proxy"
-                && row["request"]["server"] == server
+                && row["request"]["server"]
+                    .as_str()
+                    .unwrap_or("127.0.0.1:17890")
+                    == server
                 && matches!(
                     row["status"].as_str(),
                     Some("applied" | "prepared" | "recovery_required")
                 )
             {
                 self.restore_index(index).await?;
-            }
-        }
-        Ok(())
-    }
-    pub async fn rollback_kind(&mut self, kind: &str) -> Result<(), String> {
-        for i in (0..self.saved.transactions.len()).rev() {
-            if self.saved.transactions[i]["request"]["kind"] == kind
-                && self.saved.transactions[i]["status"] == "applied"
-            {
-                self.restore_index(i).await?;
             }
         }
         Ok(())
@@ -574,6 +568,11 @@ mod tests {
         controller.accelerator.start(None).await.unwrap();
         let port = controller.accelerator.port;
         controller.saved.transactions.push(json!({"request":{"kind":"proxy","server":format!("127.0.0.1:{port}")},"status":"applied","before":{"protected":"invalid"}}));
+        controller
+            .call("proxy.stop", json!({}))
+            .await
+            .expect("subscription stop must leave accelerator ownership alone");
+        assert_eq!(controller.saved.transactions[0]["status"], "applied");
         assert!(controller
             .call("accelerator.stop", json!({}))
             .await

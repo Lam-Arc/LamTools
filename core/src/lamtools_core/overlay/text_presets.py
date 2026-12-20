@@ -256,7 +256,7 @@ class DesktopText:
             # Budget actual reading work. Unknown audio duration is not queued text.
             pending = iter(self._subtitle_pages)
             head = next(pending, None)
-            subtitle_now = self._listening.started_at if self._listening else now
+            subtitle_now = self._listening.started_at if self._listening and not self._listening.realtime else now
             remaining = (.85 if head is None else
                          max(0, self._subtitle_start + head.duration - subtitle_now)
                          + sum(page.duration for page in pending))
@@ -295,7 +295,7 @@ class DesktopText:
             _logger.info("subtitle.playback_ended reason=%s elapsed_ms=%d", reason, elapsed_ms)
         return True
 
-    def subtitle_voice(self, client: str, enabled: bool, *, hold_new: bool = False) -> dict:
+    def subtitle_voice(self, client: str, enabled: bool) -> dict:
         """Tie automatic speech to one explicitly enabled, live desktop WebView."""
         if not isinstance(client, str) or not PLAYBACK_ID.fullmatch(client) or type(enabled) is not bool:
             raise ValueError("需要本机字幕朗读的关联编号和开关。")
@@ -310,7 +310,7 @@ class DesktopText:
                 return {"caption": None}
             self._voice_client = client
             self._voice_renewed = now
-            if hold_new or not self._subtitle_pages or now < self._subtitle_start:
+            if not self._subtitle_pages or now < self._subtitle_start:
                 return {"caption": None}
             playback_id = self._subtitle_pages[0].utterance_id
             playback = self._playbacks.get(playback_id) if playback_id else None
@@ -381,13 +381,12 @@ class DesktopText:
                     # A deliberate new mic session supersedes the finish animation,
                     # not the actual time already spent in the previous hold.
                     self._resume_listening(now)
-                if not self._subtitle_pages or now < self._subtitle_start:
-                    if not allow_unbound:
-                        return {"accepted": False}
-                    # A live session can show the existing waveform before its
-                    # first reply. Nothing is queued or voiced just to show it.
+                if allow_unbound:
+                    # Live input presentation runs in parallel with reply pages.
                     self._listening = _SubtitleListening(session, now, now, None, realtime=True)
                     return {"accepted": True, "playbackId": None}
+                if not self._subtitle_pages or now < self._subtitle_start:
+                    return {"accepted": False}
                 lead = self._subtitle_pages[0]
                 if now >= self._subtitle_page(lead, self._subtitle_start, now)["fade_at"]:
                     return {"accepted": False}
@@ -418,7 +417,8 @@ class DesktopText:
     def _resume_listening(self, release_at: float) -> None:
         listening = self._listening
         assert listening is not None
-        self._subtitle_start += max(0, release_at - listening.started_at)
+        if not listening.realtime:
+            self._subtitle_start += max(0, release_at - listening.started_at)
         self._settled_listens[listening.session] = None
         if len(self._settled_listens) > SETTLED_PLAYBACKS:
             self._settled_listens.popitem(last=False)
@@ -456,7 +456,7 @@ class DesktopText:
         self._sync_listening(now)
         if self._voice_client is not None and now >= self._voice_renewed + SUBTITLE_VOICE_LEASE_SECONDS:
             self._release_voice_client(self._voice_renewed + SUBTITLE_VOICE_LEASE_SECONDS)
-        if self._listening is not None:
+        if self._listening is not None and not self._listening.realtime:
             return
         while self._subtitle_pages:
             page = self._subtitle_pages[0]
@@ -474,7 +474,7 @@ class DesktopText:
         self._prune_subtitles(now)
         listening = self._listening
         start = self._subtitle_start
-        if listening is not None:
+        if listening is not None and not listening.realtime:
             if not self._subtitle_pages or start > listening.started_at:
                 return {"id": listening.session, "pages": [], "expires_at": now + 1,
                         "listening": listening.snapshot(now)}
@@ -490,7 +490,10 @@ class DesktopText:
                 # Do not give later pages provisional times that could steal the
                 # held page on a delayed foreground poll or after a sleep.
                 break
-        return {"id": self._subtitle_id, "pages": rows, "expires_at": start} if rows else None
+        return ({"id": self._subtitle_id or (listening.session if listening else ""),
+                 "pages": rows, "expires_at": max(start if rows else 0, now + 1 if listening else 0),
+                 **({"listening": listening.snapshot(now)} if listening else {})}
+                if rows or listening else None)
 
     def danmaku(self, lines: list[str]) -> dict:
         if not isinstance(lines, list) or not 1 <= len(lines) <= MAX_LINES:

@@ -16,10 +16,10 @@
 | TransferPanel | 文件互传面板：传输进度（方向/文件名/进度/状态）、取消、重试、打开所在文件夹；收到的文件可预览与定位 | props `invoke`（宿主命令通道，可注入替身）、`sendSources`（本窗口发起的传输→源文件）、`now`（新文件提示判定）；事件 `retry` 携带原传输编号，桌面宿主按原接收设备续传。进度使用 `SundayProgress` 和宿主 `p2p-state` 推送；界面不可见时停动画。展厅可取消、续传和预览示例文件 | `core/ui/src/components/TransferPanel.vue`；整形与错误码在 `core/ui/src/transfer/shape.ts`、`core/ui/src/transfer/codes.ts`、`core/ui/src/transfer/received.ts` |
 | SendToDeviceMenu | 「发送到设备」的设备清单：可信名单 + 在线名册 + 本机票据合成，选中即开始传输 | props `path`、`name`、`size`、`invoke`；事件 `sent`、`close`。展厅只模拟发送，不读取实际配对记录；不能发的行当场写明原因（未配对/离线/无票据/超 8 GiB/非本机路径）；资格判定在 `core/ui/src/transfer/send.ts`，宿主命令在 `core/ui/src/transfer/dispatch.ts` | `core/ui/src/components/SendToDeviceMenu.vue` |
 | SpeedChart | 随附网络工具的实时网速趋势和等待采样 | `history`、`traffic`、`compact`；展厅使用本地示例，不访问网络服务 | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SpeedChart.vue`；样式 `ui/src/style.css` |
-| NetworkHome / HomeView | 随附网络工具的概览三操作台：下载、加速、代理 | `session`、`navigate`；没有订阅时代理块给「添加订阅」按钮而不是禁用开关；展厅以本地数据模拟开关、订阅、处理中和下载失败，不访问网络服务。钩子：`[data-home-block]`、`[data-acceleration]`、`[data-home-proxy]`、`[data-home-download]` | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/HomeView.vue`；样式 `ui/src/style.css` + `ui/src/redesign.css` |
-| NetworkDashboard / DashboardView | 随附网络工具的加速状态、运行方式与最近活动（网站检查已挪到诊断页） | `session`、`navigate`；加速与首页同一个开关（`[data-acceleration]`），展厅与首页复用隔离数据 | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/DashboardView.vue`；图表 `SpeedChart.vue` |
+| NetworkHome / HomeView | EasyNet 概览，分开展示自动下载、指定代理和 Windows 代理，入口直达代理与加速 | `session`、`navigate`；没有订阅时代理块给「添加订阅」按钮而不是禁用开关；展厅以本地数据模拟开关、订阅、处理中和下载失败，不访问网络服务。钩子：`[data-home-block]`、`[data-acceleration]`、`[data-home-proxy]`、`[data-home-download]` | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/HomeView.vue`；样式 `ui/src/style.css` + `ui/src/redesign.css` |
+| NetworkDashboard / DashboardView | EasyNet 应用内加速、资源路线、单独的 Windows 授权及最近活动 | `session`、`navigate`；加速与首页同一个开关（`[data-acceleration]`），展厅与首页复用隔离数据 | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/DashboardView.vue`；图表 `SpeedChart.vue` |
 | NetworkTransfer / TransferView | 随附网络工具的下载：链接输入、保存位置（显性路径 + 浏览…）、下载设置、任务列表与详情 | `session`（含 `pickDirectory`、`openFile`）；「更多选项」默认收起；钩子 `[data-task-toggle]`、`[data-transfer-task-limit]`；展厅在内存模拟下载、暂停、继续和限速失败，成功后才显示新限速 | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue`；样式 `ui/src/style.css` + `ui/src/redesign.css` |
-| NetworkProxy / ProxyView | 随附网络工具的订阅、连接及线路选择 | `session`；展厅模拟订阅取消、连接、选线和测速，不发送真实订阅 | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue`；子组件 `ImportProfile.vue`、`NodePicker.vue` |
+| NetworkProxy / ProxyView | EasyNet 代理、订阅和可用线路，搜索可用 Escape 清空 | `session`；展厅模拟订阅取消、连接、选线和测速，不发送真实订阅 | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue`；子组件 `ImportProfile.vue`、`NodePicker.vue` |
 | NetworkConnections / ConnectionsView | 随附网络工具的连接搜索和列表 | `session.read`；只展示最新查询结果，展厅仅搜索示例数据。钩子：`[data-connections-searchbar]`、`[data-connections-loading]` | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ConnectionsView.vue` |
 | NetworkDiagnose / DiagnoseView | 随附网络工具的诊断：整机五层检查（主动作）+ 单个网站检查（次要）+ 最近检查 | `session`、可选 `report`；证据默认折叠；网站结果不会回落成整机结果。钩子：`[data-network-check]`、`[data-site-result]`、`[data-check-evidence]`；展厅模拟检查和详情，不访问真实网站 | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/DiagnoseView.vue` |
 | NetworkSettings / NetworkSettings | 随附网络工具的网络接口、DNS 和规则 | `session`；钩子 `[data-dns-toggle]`、`[data-dns-apply]`、`[data-dns-result]`、`[data-rules-edit]`；展厅使用内存接口及查询结果，不修改系统设置 | `core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkSettings.vue` |
@@ -230,3 +230,11 @@ SundaySegmented、项目图标及颜色、主题外观、填充和玻璃材质�
 完整交互在 Windows 原生设置入口验证；展厅浏览器展示不支持状态及源码，不伪装可训练。
 
 - 默认内置音色现显示为 `sunday`，底层仍是 `star`；无保存偏好时默认使用，已有用户选择不迁移。设置、聊天朗读条共用同一偏好。
+
+## 统一下载工作台（2026-12-20）
+
+- `CoreSplitPluginPage` 的 `easynet:transfer` 路由使用统一标题、应用与组件、文件下载三个层级。原生任务与沙箱文件任务不合并权限，仅统一呈现。
+- `ManagedDownloads` 保留语音识别、语音播报、工坊依赖、应用更新四种既有任务；进度、校验、解包、训练与安装分别显示，未知总量不编造百分比。
+- `TransferView` 复用 `SundaySegmented`、`UiSelect`、`.btn`。主行放暂停/继续、取消或打开，优先与校验在可键盘展开的详情里；保存位置常显，低频设置折叠。
+- 视觉配方：`core/ui/src/styles/download-workbench.css`。原生与 sandbox 通过相同主题/字号/间距变量使用，不另设色板。深浅色、减少动态效果、高对比都适配。
+- 展厅 `NetworkTransfer` 继续挂真实 `TransferView`，仅操作内存示例任务；显式导入共享下载样式。原生四类任务及真实 sandbox 入口验收见 [下载 UI 合同与验收](download-workbench.md)。

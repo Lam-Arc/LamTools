@@ -12,7 +12,7 @@ from fastapi import FastAPI
 import httpx
 import pytest
 
-from lamtools_core.local_models import speech_assets as assets, reading_text
+from lamtools_core.local_models import speech_assets as assets, reading_text, studio_assets
 from lamtools_voice import reading_engine
 from lamtools_core.local_models.reading import Reader
 from lamtools_core.local_models.router import create_router
@@ -24,7 +24,7 @@ SECOND = FIRST[::-1].replace("0", "1")
 
 
 def begin(sid=FIRST, **changes):
-    return {"kind": "start", "id": sid, "voice": "luna", "style": "auto", "rate": 1.0,
+    return {"kind": "start", "id": sid, "voice": "star", "style": "auto", "rate": 1.0,
             "text": "别着急，我在呢。太好了！我们成功了！", "offset": 0, **changes}
 
 
@@ -128,6 +128,9 @@ async def test_untrusted_requests_cannot_create_files_or_trigger_downloads(tmp_p
                 begin(style="unknown"), begin(text="a" * 33000), begin(file="leak")]:
         assert (await r.action(bad))["issue"] == "invalid"
     assert (await r.action(begin()))["issue"] == "missing"
+    for voice in ("luna", "iris", "kai", "river"):
+        assert (await r.action(begin(voice=voice)))["issue"] == "voice_retired"
+    assert (await r.action({"kind": "install", "pack": "light"}))["issue"] == "voice_retired"
     assert not list(tmp_path.iterdir())
     await r.close()
 
@@ -135,17 +138,17 @@ async def test_untrusted_requests_cannot_create_files_or_trigger_downloads(tmp_p
 @pytest.mark.asyncio
 async def test_stop_and_replace_drop_late_audio_without_interleaving(tmp_path, monkeypatch):
     r = Reader(tmp_path)
-    monkeypatch.setattr(assets, "ready", lambda *a, **k: True)
+    monkeypatch.setattr(studio_assets, "ready", lambda *a, **k: True)
     started, finish = threading.Event(), threading.Event()
 
     def slow_render(*args):
         started.set()
         assert finish.wait(4)
-        return b"\x01\x02" * 1800
+        return b"\x01\x02" * 1800, True
 
-    monkeypatch.setattr(r, "_render", slow_render)
+    monkeypatch.setattr(r.studio, "render", slow_render)
     first = await r.action(begin())
-    assert first["total"] >= 2
+    assert first["total"] >= 1
     pending = asyncio.create_task(r.action({"kind": "next", "id": FIRST, "seq": 0}))
     assert await asyncio.to_thread(started.wait, 2)
     await r.action({"kind": "stop", "id": FIRST})
@@ -172,7 +175,8 @@ async def test_loading_and_cancel_never_start_audio(tmp_path, monkeypatch):
         started.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(assets, "install", install)
+    monkeypatch.setattr(studio_assets, "install", install)
+    r.studio.available = True
     result = await r.action({"kind": "install"})
     assert result["busy"]
     await asyncio.wait_for(started.wait(), 1)

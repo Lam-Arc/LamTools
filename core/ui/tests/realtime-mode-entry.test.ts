@@ -127,6 +127,39 @@ describe('desktop Realtime Mode entry', () => {
     expect(h.wrapper.find('.rt-start').exists()).toBe(false)
     h.wrapper.unmount()
   })
+  it.each([
+    { dev: false, nativeDebug: 'false', showTimeline: false },
+    { dev: true, nativeDebug: '', showTimeline: true },
+    { dev: false, nativeDebug: 'true', showTimeline: true },
+  ])('gates only the diagnostic timeline ($dev/$nativeDebug)', async ({ dev, nativeDebug, showTimeline }) => {
+    vi.stubEnv('DEV', dev)
+    vi.stubEnv('TAURI_ENV_DEBUG', nativeDebug)
+    const timeline = [{ id: 'diagnostic', at: 1000, kind: 'screen', label: 'Internal frame event' }] as const
+    const h = fixture({ phase: 'idle', enabled: true, status: 'Starting screen share', timeline: [...timeline] }, null)
+    try {
+      await h.wrapper.get('.rt-entry').trigger('click')
+      await h.wrapper.setProps({ selection: local })
+      const panel = h.wrapper.get('.rt-panel')
+      const heading = showTimeline ? '\u5b9e\u65f6\u65f6\u95f4\u8f74' : '\u5b9e\u65f6\u6a21\u5f0f'
+      expect(panel.attributes('aria-label')).toBe(heading)
+      expect(panel.get('header').text()).toBe(heading)
+      expect(panel.get('.rt-status').text()).toBe('Starting screen share')
+      expect(panel.get('.rt-status').attributes('role')).toBe('status')
+      expect(panel.find('.rt-start').exists()).toBe(true)
+      expect(panel.find('.rt-timeline').exists()).toBe(showTimeline)
+      expect(panel.text().includes('Internal frame event')).toBe(showTimeline)
+
+      h.publish({ phase: 'error', enabled: true, error: 'Microphone permission denied', timeline: [...timeline] })
+      await flushPromises()
+      expect(panel.get('.rt-status').text()).toBe('Microphone permission denied')
+      expect(panel.get('.rt-status').attributes('role')).toBe('alert')
+      expect(panel.find('.rt-timeline').exists()).toBe(showTimeline)
+    } finally {
+      h.wrapper.unmount()
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('can stop while a startup request is pending', async () => {
     const h = fixture()
     let finish!: () => void

@@ -1,4 +1,5 @@
 import './frontendConsoleLog'
+import { handleDesktopContextMenu } from '@/components/context-menu/desktop-editing'
 import { waitForBackendApiBase } from './backendReady'
 import { createDesktopFilePicker } from '@/app/desktopFilePicker'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
@@ -17,10 +18,9 @@ import {
   startStartupSplash,
 } from '@/motion/startupSplash.ts'
 
-// The desktop shell owns every right-click interaction. Prevent WebView's
-// native browser menu globally without stopping propagation, so scoped custom
-// menus (workflow canvas, sidebar, etc.) still receive the event.
-document.addEventListener('contextmenu', (event) => event.preventDefault(), { capture: true })
+// Keep app menus on ordinary surfaces; editable fields keep the WebView's
+// real clipboard commands and undo unless a surface supplies its own editor menu.
+window.addEventListener('contextmenu', handleDesktopContextMenu, { capture: true })
 
 startStartupSplash()
 

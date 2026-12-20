@@ -4,6 +4,7 @@ mod credentials;
 mod engines;
 mod observe;
 mod state;
+mod routes;
 mod system;
 mod transfer;
 use fs2::FileExt;
@@ -48,7 +49,8 @@ async fn run() -> Result<(), String> {
                 line.clear();
                 let method = request["method"].as_str().unwrap_or("");
                 let result = controller.call(method, request.get("params").cloned().unwrap_or(json!({}))).await;
-                let response = match result { Ok(value) => json!({"id":request["id"],"result":value}), Err(error) => json!({"id":request["id"],"error":error}) };
+                let mut response = match result { Ok(value) => json!({"id":request["id"],"result":value}), Err(error) => json!({"id":request["id"],"error":error}) };
+                response["routes"]=controller.routes();
                 let mut bytes = serde_json::to_vec(&response).map_err(|e| e.to_string())?; bytes.push(b'\n');
                 output.write_all(&bytes).await.map_err(|e| e.to_string())?;
                 output.flush().await.map_err(|e| e.to_string())?;

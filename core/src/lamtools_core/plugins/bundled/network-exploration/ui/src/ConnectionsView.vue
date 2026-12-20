@@ -47,7 +47,7 @@ onBeforeUnmount(() => { generation += 1; });
   <div class="nx2-page">
     <form class="nx2-composer nx2-composer--inline" data-connections-searchbar @submit.prevent="query">
       <input v-model="filter" class="nx2-input" placeholder="搜索应用、IP 或端口" aria-label="搜索连接" />
-      <button class="nx2-btn" :disabled="loading"><RefreshCw :size="13" />刷新</button>
+      <button class="btn en-action btn--secondary" :disabled="loading"><RefreshCw :size="13" />刷新</button>
       <span class="nx2-row-hint">{{ total }} 个连接</span>
     </form>
 
@@ -68,7 +68,7 @@ onBeforeUnmount(() => { generation += 1; });
         <div v-for="n in 5" :key="n" class="nx2-row"><span class="nx2-skeleton-line" /></div>
       </div>
       <p v-else class="nx2-empty-line">没有匹配的连接。换个应用名、地址或端口试试。</p>
-      <button v-if="rows.length > limit" class="nx2-btn nx2-btn--ghost nx2-wide" @click="limit += 150">再多显示 150 条</button>
+      <button v-if="rows.length > limit" class="btn en-action btn--ghost nx2-wide" @click="limit += 150">再多显示 150 条</button>
     </section>
   </div>
 </template>

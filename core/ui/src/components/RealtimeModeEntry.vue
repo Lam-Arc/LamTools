@@ -109,12 +109,15 @@ const availableHere = computed(() => ongoing.value || inFooter.value || props.fo
 const caption = computed(() => phase.value === 'starting' ? t('正在进入实时模式')
   : phase.value === 'stopping' ? t('正在退出实时模式')
   : phase.value === 'active' ? t('实时中') : t('实时'))
+// The event trace is a developer diagnostic; keep only user-facing status in release builds.
+const showDebugTimeline = import.meta.env.DEV || import.meta.env.TAURI_ENV_DEBUG === 'true'
 const timeline = computed(() => (state.value.timeline ?? []).slice(-8).reverse())
 const details = computed(() => failure.value || state.value.error || (!state.value.enabled
   ? state.value.disabledReason || t('实时模式在此设备上关闭。')
   : state.value.status || (!selection.value ? t(props.modelCatalog ? '请在更多中选择可用的实时模型。' : '请先在对话的模型选择器选一个支持图像的模型。')
     : selection.value.external ? t('实时模式使用所选模型 {0}。屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。', { 0: selection.value.label })
     : t('实时模式使用所选模型 {0}，会开启整屏共享和麦克风。', { 0: selection.value.label }))))
+const panelLabel = computed(() => t(showDebugTimeline ? '实时时间轴' : '实时模式'))
 const eventLabels = { listen:'语音', screen:'画面', understood:'理解', respond:'回应', system:'系统' }
 
 function close() {
@@ -239,7 +242,7 @@ function time(at: number) { return Number.isFinite(at) ? new Date(at).toLocaleTi
           <VolumeX v-else :size="15" aria-hidden="true" />
         </button>
       </template>
-      <span v-else-if="ongoing" class="rt-phase-glyph" role="status" :aria-label="caption" :title="caption">
+      <span v-else-if="ongoing" class="rt-phase-glyph" role="status" :aria-label="phase === 'starting' ? details : caption" :title="phase === 'starting' ? details : caption">
         <LoaderCircle :size="13" aria-hidden="true" />
       </span>
       <button v-if="ongoing" ref="finish" class="rt-stop" type="button" :disabled="phase === 'stopping'" @click.stop="request('stop')">
@@ -251,12 +254,12 @@ function time(at: number) { return Number.isFinite(at) ? new Date(at).toLocaleTi
         <Menu :size="15" :stroke-width="1.55" aria-hidden="true" />
       </button>
     </div>
-    <section v-if="panel && phase !== 'active'" :id="panelId" class="rt-panel" :aria-label="t('实时时间轴')">
+    <section v-if="panel && phase !== 'active'" :id="panelId" class="rt-panel" :aria-label="panelLabel">
       <header>
-        <strong>{{ t('实时时间轴') }}</strong>
+        <strong>{{ panelLabel }}</strong>
       </header>
       <p class="rt-status" :role="failure || state.error ? 'alert' : 'status'">{{ details }}</p>
-      <ol v-if="timeline.length" class="rt-timeline">
+      <ol v-if="showDebugTimeline && timeline.length" class="rt-timeline">
         <li v-for="event in timeline" :key="event.id">
           <span class="rt-event-kind">{{ t(eventLabels[event.kind]) }}</span>
           <span class="rt-event-label">{{ event.label }}</span>

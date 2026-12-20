@@ -14,6 +14,8 @@ import zipfile
 import httpx
 
 from lamtools_core.config.network import httpx_client_kwargs
+from .speech_download import fetch_pinned, partial_file, partial_size
+from .download_budget import pinned_installed, pinned_remaining
 from lamtools_voice.dictation_files import Archive, Member, PACKS, _matches, components, ready, turn_components, turn_ready, valid
 
 
@@ -73,68 +75,53 @@ def _safe_url(url: httpx.URL) -> bool:
 async def _fetch(archive: Archive, path: Path, report: Callable[[int], None]):
     async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=12), headers={"Accept-Encoding": "identity"},
                                  **httpx_client_kwargs(archive.url)) as client:
-        for attempt in range(3):
-            offset = path.stat().st_size if path.exists() else 0
-            url = httpx.URL(archive.url)
-            try:
-                for _ in range(5):
-                    if not _safe_url(url):
-                        raise ValueError("integrity")
-                    headers = {"Range": f"bytes={offset}-"} if offset else {}
-                    async with client.stream("GET", url, headers=headers) as response:
-                        if response.is_redirect and response.next_request:
-                            url = response.next_request.url
-                            continue
-                        response.raise_for_status()
-                        if response.status_code == 206:
-                            if not response.headers.get("Content-Range", "").startswith(f"bytes {offset}-"):
-                                raise ValueError("integrity")
-                        else:
-                            offset = 0
-                        with path.open("ab" if offset else "wb") as output:
-                            async for chunk in response.aiter_bytes(256 * 1024):
-                                offset += len(chunk)
-                                if offset > archive.size:
-                                    raise ValueError("integrity")
-                                output.write(chunk)
-                                report(offset)
-                        if offset == archive.size:
-                            return
-                        break
-            except httpx.HTTPError:
-                if attempt == 2:
-                    raise
-    raise ValueError("network")
+        await fetch_pinned(client, archive.url, path, archive.size, archive.digest, _safe_url, report)
 
 
-async def install(root: Path, pack: str, progress: Callable[[str, int], None]):
+def verified_installed(folder: Path, spec: Archive) -> bool:
+    return all(pinned_installed(folder / m.filename, m.digest, m.size) for m in spec.members)
+
+
+def remaining_bytes(root: Path, components) -> int:
+    return sum(pinned_remaining(root, item.digest, item.size) for item, folder in components
+               if not verified_installed(folder, item))
+
+
+async def install(root: Path, pack: str, progress: Callable[[str, int], None], *, transfer=None):
     if root.is_symlink() or root.is_junction():
         raise ValueError("integrity")
+    if pack == "turns" and await asyncio.to_thread(turn_ready, root):
+        return
     root.mkdir(parents=True, exist_ok=True)
     options = turn_components(root) if pack == "turns" else components(root, pack)
     pending = [(item, folder) for item, folder in options
                if not await asyncio.to_thread(valid, folder, item)]
     total = sum(a.size for a, _ in pending)
+    if transfer:
+        transfer(0, total)
     needed = sum(sum(m.size for m in a.members) for a, _ in pending)
-    if shutil.disk_usage(root).free < needed + max((a.size for a, _ in pending), default=0) + 8_000_000:
+    if shutil.disk_usage(root).free < needed + max((a.size - partial_size(partial_file(root, a.digest, a.size), a.size)
+                                                   for a, _ in pending), default=0) + 8_000_000:
         raise ValueError("space")
     done = 0
     for item, folder in pending:
         def report(n):
             progress("download", int(100 * (done + n) / total))
+            if transfer:
+                transfer(done + n, total)
 
-        with tempfile.TemporaryDirectory(dir=root) as scratch:
-            path = Path(scratch) / "asset"
-            report(0)
-            await _fetch(item, path, report)
-            progress("verify", int(100 * (done + item.size) / total))
-            # Never orphan a live decompressor with a deleted staging folder.
-            cancelled = threading.Event()
-            job = asyncio.create_task(asyncio.to_thread(unpack, path, folder, item, cancelled))
-            try:
-                await asyncio.shield(job)
-            except asyncio.CancelledError:
-                cancelled.set()
-                await asyncio.gather(job, return_exceptions=True)
-                raise
+        path = partial_file(root, item.digest, item.size)
+        report(partial_size(path, item.size))
+        await _fetch(item, path, report)
+        progress("extract", int(100 * (done + item.size) / total))
+        # Never orphan a live decompressor with a deleted staging folder.
+        cancelled = threading.Event()
+        job = asyncio.create_task(asyncio.to_thread(unpack, path, folder, item, cancelled))
+        try:
+            await asyncio.shield(job)
+        except asyncio.CancelledError:
+            cancelled.set()
+            await asyncio.gather(job, return_exceptions=True)
+            raise
+        path.unlink(missing_ok=True)
         done += item.size

@@ -266,9 +266,7 @@ function easyNetOpen(task: EasyNetTask) {
   window.dispatchEvent(new CustomEvent('sunday:easynet-download-open', { detail: { gid: task.gid, path } }))
 }
 function openEasyNetDownloads() {
-  try { sessionStorage.setItem('easynet:page', 'transfer') } catch { /* 没有 sessionStorage 也照样能跳 */ }
-  // (下载详情进入正式网络应用)。
-  window.dispatchEvent(new CustomEvent('sunday:open-app-page', { detail: { view: 'easynet' } }))
+  window.dispatchEvent(new CustomEvent('sunday:open-plugin-page', { detail: { plugin: 'easynet', id: 'transfer' } }))
 }
 onMounted(() => window.addEventListener('sunday:easynet-download-progress', onEasyNetProgress))
 onBeforeUnmount(() => window.removeEventListener('sunday:easynet-download-progress', onEasyNetProgress))

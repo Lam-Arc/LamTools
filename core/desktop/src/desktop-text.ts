@@ -124,7 +124,7 @@ function render(): void {
   const timed = (item: Timed) => now >= item.starts_at && now < item.ends_at
   // user:“TTS 完成后，字幕再关闭 time=max（音频，长度补偿时间）”+(音频尚未结束时即使本机轮询有延迟，也不提前淡出)
   const listening = state.subtitle?.listening
-  const captionNow = listening?.frozen_at ?? now
+  const captionNow = listening && !listening.realtime ? listening.frozen_at : now
   const page = state.subtitle?.pages.find(p => captionNow >= p.starts_at && (p.awaiting_playback || captionNow < p.ends_at))
   const entering = paintEntrance(state.realtime_intro, now, reduced.matches, Boolean(page || listening))
   subtitle.hidden = entering || (!page && !listening)

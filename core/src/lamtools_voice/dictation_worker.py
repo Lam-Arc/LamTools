@@ -42,7 +42,8 @@ def join_segments(first: str, second: str) -> str:
 
 
 def recognizer(root: Path, pack: str, *, turns: bool = False):
-    if not assets.ready(root, pack) or (turns and not assets.turn_ready(root)):
+    turn_model = assets.turn_model(root) if turns else None
+    if not assets.ready(root, pack) or (turns and turn_model is None):
         raise ValueError("integrity")
     files = assets.components(root, pack)
     runtime, lib = files[1]
@@ -78,21 +79,20 @@ def recognizer(root: Path, pack: str, *, turns: bool = False):
     engine = api.OnlineRecognizer(config)
     if not turns:
         return engine
-    spec, folder = assets.turn_components(root)[0]
     acoustic = api.VadModelConfig(silero_vad=api.SileroVadModelConfig(
-        model=str(folder / spec.members[0].filename),
+        model=str(turn_model),
         threshold=0.5, min_speech_duration=0.032, min_silence_duration=0.064,
         window_size=512, max_speech_duration=300,
     ), num_threads=1, provider="cpu")
     return engine, api.VadModel.create(acoustic)
 
 
-def run(pipe: Connection, root: Path, pack: str, turns: bool = False):
+def run(pipe: Connection, root: Path, pack: str, turns: bool = False, native_boundaries: bool = False):
     """A single active stream. The IPC protocol is raw bytes, not unpickled audio."""
     try:
         native = recognizer(root, pack, turns=turns)
         if turns:
-            _run_turns(pipe, native)
+            _run_turns(pipe, native, native_boundaries=native_boundaries)
             return
         engine = native
         while pipe.poll(IDLE_SECONDS):
@@ -136,14 +136,14 @@ def run(pipe: Connection, root: Path, pack: str, turns: bool = False):
         pipe.close()
 
 
-def _run_turns(pipe: Connection, native):
+def _run_turns(pipe: Connection, native, *, native_boundaries: bool = False):
     engine, vad = native
     session = None
     while pipe.poll(IDLE_SECONDS):
         packet = pipe.recv_bytes(MAX_FRAME + 5)
         if packet == BEGIN:
             vad.reset()
-            session = ConversationSpeech(engine, vad, clean)
+            session = ConversationSpeech(engine, vad, clean, native_boundaries=native_boundaries)
             result = {"text": "", "turn_done": "", "speaking": False, "speech_events": []}
         elif session is not None and packet == END:
             result = session.finish_session()

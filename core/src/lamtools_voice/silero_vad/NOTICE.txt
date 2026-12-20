@@ -1,0 +1,7 @@
+Silero VAD v4, 16 kHz-only re-export, unquantized variant.
+Original model: Silero Team, MIT; original version is pinned to 915dd3d639b8333a52e001af095f87c5b7f1e0ac (v4.0).
+16 kHz-only re-export: k2-fsa/sherpa-onnx contributors; see the Apache-2.0 upstream distribution license included alongside the Silero license.
+Export provenance: https://github.com/k2-fsa/sherpa-onnx/pull/2372
+Source asset: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+SHA-256: 9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6
+Size: 643854 bytes. Model file only; no recognizer, microphone capture or native runtime is distributed in this directory.

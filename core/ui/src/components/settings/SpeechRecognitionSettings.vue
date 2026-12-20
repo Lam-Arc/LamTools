@@ -8,8 +8,8 @@ import { splitNative } from '@/split/native'
 import { isModifierKey } from '@/pet/ui/hotkeyAccelerator'
 import { speechLabel as s } from '@/composer/dictationSettingsLabels'
 import {
-  captureDictationShortcut, DEFAULT_DICTATION_SHORTCUT, DICTATION_PACKS,
-  preferredInstalledDictationPack, readDictationShortcut, setPreferredDictationPack, writeDictationShortcut,
+  captureDictationShortcut, DEFAULT_DICTATION_SHORTCUT, DICTATION_MODULE,
+  readDictationShortcut, writeDictationShortcut,
   type DictationPack,
 } from '@/composer/dictationPreferences'
 
@@ -30,14 +30,19 @@ const shortcut = ref(readDictationShortcut())
 const capture = ref(false)
 const shortcutMessage = ref('')
 const recordButton = ref<HTMLButtonElement>()
-const selected = ref<DictationPack>()
 const status = ref<SpeechStatus>()
 const statusLoading = ref(true)
 const actionPending = ref(false)
 const statusIssue = ref('')
 const installed = computed(() => status.value?.ready ?? [])
+const moduleReady = computed(() => installed.value.includes(DICTATION_MODULE))
+const legacyOnly = computed(() => !moduleReady.value && installed.value.includes('zh'))
 const busy = computed(() => Boolean(status.value?.busy))
-const percentage = computed(() => Math.round(Math.max(0, Math.min(100, Number(status.value?.progress) || 0))))
+const percentage = computed(() => {
+  const progress = Number(status.value?.progress)
+  return progress > 0 && Number.isFinite(progress) && !['verify', 'extract'].includes(status.value?.phase || '')
+    ? Math.round(Math.min(100, progress)) : undefined
+})
 const shortcutKeys = computed(() => shortcut.value ? shortcut.value.split('+').map(key => key === 'Space' ? s('space') : key) : [])
 let disposed = false
 let revision = 0
@@ -51,18 +56,8 @@ function errorMessage(code: string) {
   return s('statusIssue')
 }
 
-function isReady(asset: Asset) {
-  return asset === 'turns' ? Boolean(status.value?.turns_ready) : installed.value.includes(asset)
-}
-function bytesFor(asset: Asset) {
-  return asset === 'turns' ? status.value?.turns_download : status.value?.downloads?.[asset]
-}
-function assetName(asset: Asset) {
-  if (asset === 'turns') return s('continuous')
-  return t(asset === 'zh' ? '轻量中文' : '中英混说')
-}
-function formattedSize(asset: Asset) {
-  const bytes = bytesFor(asset)
+function formattedSize() {
+  const bytes = status.value?.downloads?.[DICTATION_MODULE]
   return bytes && bytes > 0 ? new Intl.NumberFormat(uiLanguage.value, { maximumFractionDigits: 1 })
     .format(bytes / 1_000_000) + ' MB' : ''
 }
@@ -76,8 +71,7 @@ async function reload(request: Record<string, unknown> = { kind: 'status' }) {
     const next = await splitNative<SpeechStatus>('native_dictation', { request })
     if (disposed || requestRevision !== revision) return
     status.value = next
-    selected.value = preferredInstalledDictationPack(installed.value)
-    statusIssue.value = next.issue || ''
+    statusIssue.value = next.pack === 'zh' || next.pack === 'turns' ? '' : next.issue || ''
     if (next.busy) poll = setTimeout(() => void reload(), 550)
   } catch {
     if (!disposed && requestRevision === revision) statusIssue.value = 'engine'
@@ -88,22 +82,9 @@ async function reload(request: Record<string, unknown> = { kind: 'status' }) {
     }
   }
 }
-function download(asset: Asset) {
-  if (busy.value || actionPending.value || statusIssue.value === 'unsupported') return
-  if (asset === 'turns') void reload({ kind: 'install_turns' })
-  else void reload({ kind: 'install', pack: asset })
-}
-function retry() {
-  const recent = status.value?.pack
-  if (recent && ['network', 'space', 'disk', 'integrity'].includes(statusIssue.value)) download(recent)
-  else void reload()
-}
-function pick(pack: DictationPack) {
-  if (!isReady(pack)) return
-  if (setPreferredDictationPack(pack)) {
-    selected.value = pack
-    statusIssue.value = ''
-  } else statusIssue.value = 'preferences'
+function download() {
+  if (moduleReady.value || busy.value || actionPending.value || statusIssue.value === 'unsupported') return
+  void reload({ kind: 'install', pack: DICTATION_MODULE })
 }
 
 function stopCapture(message = '') {
@@ -200,48 +181,34 @@ onBeforeUnmount(() => {
       </div>
       <template v-else>
         <div v-if="statusIssue" class="stt-issue" role="alert">
-          <span>{{ statusIssue === 'preferences' ? s('saveIssue') : errorMessage(statusIssue) }}</span>
-          <button v-if="statusIssue !== 'unsupported'" class="stt-button" type="button"
-            data-stt-refresh @click="retry()">{{ t('重试') }}</button>
+          <span>{{ errorMessage(statusIssue) }}</span>
+          <button v-if="!status && statusIssue !== 'unsupported'" class="stt-button" type="button"
+            data-stt-refresh @click="reload()">{{ t('重试') }}</button>
         </div>
 
         <div v-if="status && statusIssue !== 'unsupported'" class="stt-assets">
-          <div v-for="p in DICTATION_PACKS" :key="p" class="stt-asset" :data-stt-pack="p">
+          <div class="stt-asset" data-stt-pack="mixed">
             <div class="stt-copy">
-              <strong>{{ assetName(p) }}</strong>
-              <p>{{ p === 'zh' ? t('普通话 · 低占用') : t('中文与英文 · 自动标点') }}</p>
+              <p v-if="legacyOnly" data-stt-legacy>{{ s('legacyModule') }}</p>
+              <p v-else-if="moduleReady && status.turns_ready === false">{{ s('continuousUnavailable') }}</p>
             </div>
-            <div class="stt-asset-actions">
-              <span v-if="isReady(p) && p === selected" class="stt-selected" data-stt-selected>
-                <Check :size="14" aria-hidden="true" />{{ s('current') }}
+            <div v-if="!busy" class="stt-asset-actions">
+              <span v-if="moduleReady" class="stt-selected" data-stt-selected>
+                <Check :size="14" aria-hidden="true" />{{ s('ready') }}
               </span>
-              <button v-else-if="isReady(p)" class="stt-button" type="button" data-stt-use
-                @click="pick(p)">{{ s('use') }}</button>
               <button v-else class="stt-button" type="button" data-stt-install
-                :disabled="busy || actionPending" @click="download(p)">
-                <Download :size="13" aria-hidden="true" />{{ s('downloading') }}
-                <span v-if="formattedSize(p)" class="stt-secondary">{{ formattedSize(p) }}</span>
+                :disabled="actionPending" @click="download()">
+                <Download :size="13" aria-hidden="true" />{{ s('downloadModule') }}
+                <span v-if="formattedSize()" class="stt-secondary">{{ formattedSize() }}</span>
               </button>
             </div>
-          </div>
-          <div class="stt-asset" data-stt-pack="turns">
-            <div class="stt-copy">
-              <strong>{{ s('continuous') }}</strong>
-              <p>{{ s('continuousAbout') }}</p>
-            </div>
-            <span v-if="isReady('turns')" class="stt-selected"><Check :size="14" aria-hidden="true" />{{ s('ready') }}</span>
-            <button v-else class="stt-button" type="button" data-stt-install
-              :disabled="busy || actionPending" @click="download('turns')">
-              <Download :size="13" aria-hidden="true" />{{ s('downloading') }}
-              <span v-if="formattedSize('turns')" class="stt-secondary">{{ formattedSize('turns') }}</span>
-            </button>
           </div>
         </div>
 
         <div v-if="busy" class="stt-download" role="status" data-stt-download>
           <div>
-            <strong>{{ t(status?.phase === 'verify' ? '正在校验语音包' : '正在下载语音包') }}</strong>
-            <span>{{ status?.pack ? assetName(status.pack) + ' · ' : '' }}{{ percentage }}%</span>
+            <strong>{{ t(status?.phase === 'extract' ? '正在解包' : status?.phase === 'verify' ? '正在校验语音包' : '正在下载语音包') }}</strong>
+            <span v-if="percentage !== undefined">{{ percentage }}%</span>
           </div>
           <progress :value="percentage" max="100" :aria-label="t('下载进度')" />
           <button class="stt-button stt-quiet" type="button" data-stt-cancel :disabled="actionPending"

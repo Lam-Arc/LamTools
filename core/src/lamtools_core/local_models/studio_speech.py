@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
+import json
 import os
 from pathlib import Path
 import queue
@@ -12,8 +13,10 @@ import subprocess
 import threading
 import time
 
+from lamtools_voice import sunday_trained_voice as trained_preset
+
 from . import studio_assets as assets
-from .device import device_snapshot
+from .device import cuda_playback_device, device_snapshot
 from .private_s2 import PRIVATE_S2_MIN_FREE_MIB, PrivateS2Talker
 
 # The CLI's pinned version emits a streaming WAV header for each non-empty
@@ -106,12 +109,27 @@ def _read_lengths(pipe, events):
         events.put(b"")
 
 
+def _shared_key(config):
+    if config and config.get("backend") == "shared-base-v1":
+        return (*tuple(config[k] for k in ("binary", "model", "codec")), config.get("device", "CPU"))
+    return None
+
+
+def _shared_command(config, text):
+    # Plain speech can never become a control record: it is always JSON data.
+    return json.dumps({"adapter": str(config["adapter"]), "speaker": str(config["speaker"]),
+                       "key": ":".join(config["config_key"]), "text": text},
+                      ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+
+
 class _Talker:
     def __init__(self, pack, style, rate, voice_config=None):
         self.events = queue.SimpleQueue()
+        self.shared_key = _shared_key(voice_config)
+        self.voice_config = voice_config
         if voice_config is None and not assets.ready(pack):
             raise ValueError("integrity")
-        if pack.backend == "cuda" and device_snapshot().get("vramFreeMiB", 0) < PRIVATE_S2_MIN_FREE_MIB:
+        if not self.shared_key and pack.backend == "cuda" and device_snapshot().get("vramFreeMiB", 0) < PRIVATE_S2_MIN_FREE_MIB:
             raise ValueError("memory")
         speed = " Slower and unhurried." if rate < 1 else " Quick and clear." if rate > 1 else ""
         env = {k: v for k, v in os.environ.items() if k.upper() in {
@@ -125,10 +143,23 @@ class _Talker:
         voice_args = ["--ref-spk", str(voice_config["speaker"])] if voice_config else [
             "--instruct", (_SUNNY if style == "auto" else _VOICE + _STYLE[style]) + speed,
         ]
+        if self.shared_key:
+            device = voice_config.get("device", "CPU")
+            if device == "CUDA0":
+                spec = trained_preset.release()
+                if spec is None or trained_preset.native_files(binary.parent, spec)["qwen-tts.exe"] != binary:
+                    raise ValueError("integrity")
+                if cuda_playback_device().get("vramFreeMiB", 0) < trained_preset.MIN_FREE_GPU_MIB:
+                    raise ValueError("memory")
+                env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+            env.update(GGML_BACKEND=device)
+            if device == "CPU":
+                env["QWEN_N_THREADS"] = "2"
+            voice_args = ["--sunday-worker"]
         args = [
             str(binary), "--model", str(model), "--codec", str(codec), "--lang", "chinese",
             *voice_args, "--seed", "42",
-            "--temp", "0.80", "--sub-temp", "0.85", "--max-new", str(_LIMIT),
+            "--temp", "0.80", "--sub-temp", "0.85", "--max-new", str(_LIMIT - 1 if self.shared_key else _LIMIT),
             "--codec-chunk-dur", "0.8", "--codec-left-dur", "2",
             "--stream-by-line", "-o", "-",
         ]
@@ -140,13 +171,29 @@ class _Talker:
         threading.Thread(target=_read_lengths, args=(self.child.stderr, self.events), daemon=True).start()
         self.buffer = None
 
+    def switch_shared_voice(self, config):
+        if not self.shared_key or self.shared_key != _shared_key(config) or self.buffer is not None:
+            raise ValueError("engine")
+        self.voice_config = config
+
     def take(self, text: str):
         if self.buffer is None:
             self.buffer = FrameBuffer()
-            self.child.stdin.write(text.encode("utf-8") + b"\n")
+            payload = _shared_command(self.voice_config, text) if self.shared_key else text.encode("utf-8") + b"\n"
+            if self.shared_key:
+                if len(payload) > 65536:
+                    raise ValueError("format")
+                remaining = memoryview(payload)
+                while remaining:
+                    wrote = self.child.stdin.write(remaining)
+                    if not wrote:
+                        raise ValueError("engine")
+                    remaining = remaining[wrote:]
+            else:
+                self.child.stdin.write(payload)
             self.child.stdin.flush()
         # An uncached first CUDA load can take longer on an active external HDD.
-        deadline = time.monotonic() + (90 if not self.buffer.sent else 30)
+        deadline = time.monotonic() + (240 if self.shared_key else 90 if not self.buffer.sent else 30)
         while not (packet := self.buffer.pop()):
             try:
                 self.buffer.accept(self.events.get(timeout=max(0., deadline - time.monotonic())))
@@ -294,7 +341,13 @@ class Studio:
             key = (session.voice, clause.style, session.rate, config and config.get("config_key"))
             if self._key != key or (self._running is not None and self._running is not session):
                 self._tail.clear()
-                self._release()
+                shared_key = _shared_key(config)
+                if (shared_key and self._running is None and isinstance(self._talker, _Talker)
+                        and self._talker.shared_key == shared_key):
+                    self._talker.switch_shared_voice(config)
+                    self._key = key
+                else:
+                    self._release()
             if self._tail:
                 packet = self._tail.popleft()
                 if packet[1]:

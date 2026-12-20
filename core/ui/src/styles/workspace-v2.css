@@ -111,7 +111,7 @@ body:has(.workspace-shell--browser-live),
 .workspace-shell:not(.left-open) .thread-header {
   padding-left: calc(var(--space-4) + 76px);
 }
-.workspace-shell:not(.left-open):has([data-project-sidebar-toggle]) .thread-header[data-session-header] {
+.workspace-shell:not(.left-open):has(.core-root-bento-anchor [data-project-sidebar-toggle]) .thread-header[data-session-header] {
   padding-left: calc(var(--space-4) + 76px + var(--interaction-height-sm) + var(--space-1));
 }
 .core-sidebar-mode-spacer {

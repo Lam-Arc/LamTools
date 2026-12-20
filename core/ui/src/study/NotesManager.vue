@@ -9,6 +9,7 @@ import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import { openContextMenu, registerTextSelectionMenuContributor } from '@/components/context-menu/index.ts'
 import type { ContextMenuEntry, TextSelectionMenuContext } from '@/components/context-menu/index.ts'
+import { textareaEditingItems } from '@/components/context-menu/editor-textarea'
 import { extractMarkdownHeadings } from '@/study/api.ts'
 import StudyNoteReferences from '@/study/StudyNoteReferences.vue'
 import type { StudyMarkdownHeading } from '@/study/api.ts'
@@ -304,12 +305,22 @@ async function lockSelection(range: NoteRange): Promise<void> {
   try { await props.onLockRange(note, range) }
   catch (cause) { lockError.value = saveErrorMessage(cause) }
 }
-function openLockMenu(event: MouseEvent, range: NoteRange | null): void {
-  if (!range || !props.selected || !props.onLockRange) return
-  event.preventDefault(); event.stopPropagation()
-  openContextMenu({ event, ariaLabel: '笔记内容保护', items: [{ get label() { return t("锁定选中内容") }, icon: LockKeyhole, action: () => lockSelection(range) }] })
+function handleEditorContextMenu(event: MouseEvent): void {
+  const note = props.selected
+  const field = editor.value
+  const range = rangeFromTextarea()
+  // Leave normal notes/no selection to the platform menu; retain the existing
+  // note lock when applicable, now alongside all four standard editor actions.
+  if (!field || !note || !range || !props.onLockRange) return
+  const sameNote = () => props.selected?.id === note.id && editor.value === field
+  const original = field.value
+  const items = textareaEditingItems(field, sameNote, message => { lockError.value = message })
+  items.push({ type: 'separator' }, {
+    get label() { return t('锁定选中内容') }, icon:LockKeyhole,
+    action: () => { if (sameNote() && field.value === original) return lockSelection(range) },
+  })
+  openContextMenu({ event, ariaLabel: t('文本操作'), items })
 }
-function handleEditorContextMenu(event: MouseEvent): void { openLockMenu(event, rangeFromTextarea()) }
 /** Note entries appended to the shared text-selection menu of the reading view. */
 function contributeSelectionMenu(context: TextSelectionMenuContext): ContextMenuEntry[] | null {
   if (!(context.target instanceof Element) || !context.target.closest('[data-study-note-document]')) return null
@@ -411,7 +422,7 @@ defineExpose({ requestNavigation, isDirty: dirty })
       <div class="study-note-document-layout">
         <aside v-if="outline.length" class="study-note-outline" :aria-label="t('文档大纲')"><h3>{{ t("大纲") }}</h3><button v-for="heading in outline" :key="heading.id" class="study-note-outline-link" type="button" :style="{ paddingLeft: `calc(var(--space-2) + (var(--space-2) * ${heading.level - 1}))` }" @click="scrollHeading(heading)">{{ heading.text }}</button></aside>
         <main class="study-note-main">
-          <div v-if="editMode" class="study-note-editor-shell" data-study-note-document><textarea ref="editor" class="study-note-full-editor" :aria-label="t('编辑笔记全文')" :value="bodyMd" spellcheck="true" @input="updateBody(($event.target as HTMLTextAreaElement).value)" @contextmenu="handleEditorContextMenu" /></div>
+          <div v-if="editMode" class="study-note-editor-shell" data-study-note-document><textarea ref="editor" class="study-note-full-editor" data-app-edit-context-menu :aria-label="t('编辑笔记全文')" :value="bodyMd" spellcheck="true" @input="updateBody(($event.target as HTMLTextAreaElement).value)" @contextmenu="handleEditorContextMenu" /></div>
           <div v-else ref="preview" class="study-note-reading study-note-document" data-study-note-document @click="handleDocumentClick"><MarkdownRenderer :content="renderedBody" :mermaid="true" /></div>
           <section v-if="selected.locks.length" class="study-note-locks" :aria-label="t('已锁定区域')"><h3><LockKeyhole :size="13" />{{ t("Agent 保护区域") }}</h3><ul><li v-for="lock in selected.locks" :key="lock.id"><span class="study-note-lock-quote">{{ lock.quote || `${lock.start}–${lock.end}` }}</span><button v-if="onUnlockRange" class="btn btn--ghost" type="button" :aria-label="t('解锁 {0}', { 0: lock.quote || lock.id })" @click="unlock(lock)"><UnlockKeyhole :size="13" />{{ t("解锁") }}</button></li></ul></section>
           <StudyNoteReferences :resources="selected.resources" />

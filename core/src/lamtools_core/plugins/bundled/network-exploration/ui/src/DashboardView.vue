@@ -8,51 +8,61 @@ import { dateLabel } from "./session.mjs";
 const props = defineProps({ session: Object });
 const emit = defineEmits(["navigate", "diagnostic"]);
 const active = computed(() => Boolean(props.session.accelerated));
+// user:“尤其是代理、加速和下载的关系”+(仅允许恢复当前仍由 EasyNet 管理的代理，外部代理保留。)
+const canRestore = computed(() => props.session.systemAccelerated &&
+  props.session.ownedProxy?.request?.server === props.session.systemProxy?.server);
+const systemActionReady = computed(() => active.value && props.session.systemProxyReady &&
+  (canRestore.value || (!props.session.systemProxy?.enabled && !props.session.ownedProxy)));
 const proxyRunning = computed(() => Boolean(props.session.state?.proxy?.running));
-const running = computed(() => Boolean(props.session.state?.proxy?.running && props.session.state?.proxy?.config_saved));
+const resources = computed(() => {
+  const kind = props.session.state?.routes?.distribution?.kind;
+  if (kind === "accelerator") return "本机加速";
+  if (kind === "proxy") return "订阅代理";
+  return "直接连接";
+});
 const events = computed(() => [...(props.session.state?.events || [])].reverse().slice(0, 4));
 async function oneClick() {
   await props.session.toggleAcceleration();
 }
 </script>
 <template>
-  <div class="nx2-page">
+  <div class="nx2-page" data-easynet-section="acceleration">
     <!-- user:“按照这个思路，其他页面也一样处理一下”+(加速就是开没开：和首页同一个开关、同一种形状，不在这里换成另一种控件)。 -->
     <section class="nx2-station nx-accel-control" data-acceleration-station>
       <div class="nx2-station-top">
         <span class="nx2-station-icon" :class="{ 'is-on': active }"><Power :size="18" :stroke-width="1.8" /></span>
-        <span class="nx2-station-title">本机加速<small class="nx2-row-hint">{{ active ? "已开启" : "未开启" }}</small></span>
+        <span class="nx2-station-title">应用内加速<small class="nx2-row-hint">{{ active ? "已开启" : "未开启" }}</small></span>
         <SundaySwitch
           data-acceleration
           label="本机加速"
           :model-value="active"
-          :disabled="Boolean(session.busy) || !session.systemProxyReady"
+          :disabled="Boolean(session.busy) || session.systemAccelerated"
           @update:model-value="oneClick"
         />
       </div>
-      <p class="nx2-station-state">
-        {{ active
-          ? "命中 GitHub、Steam 等常用站点时用 DoH 选 IP 直连，不改 hosts、不装证书。"
-          : "不需要订阅。开启后只改系统代理，指向本机加速端口。" }}
-      </p>
-      <p v-if="session.busy" class="nx2-station-state">
-        {{ session.busy === "proxy.start" ? "正在准备线路…" : session.busy === "accelerator.start" ? "正在准备…" : "正在开启…" }}
-      </p>
-      <p v-else-if="!session.systemProxyReady" class="nx2-station-state nx2-bad">系统代理不可用，先到「代理与线路」检查。</p>
+      <p class="nx2-station-state">自动下载和支持的资源会优先使用本机加速。指定直连或代理的任务保持原选择。</p>
     </section>
-
+    <section class="en-path" aria-label="加速线路">
+      <div><span>自动下载</span><strong>{{ active ? "本机加速" : "直接连接" }}</strong></div>
+      <div><span>加速连接失败时</span><strong>{{ active && proxyRunning ? "可回退到代理" : "无备用线路" }}</strong></div>
+      <button class="en-link" @click="emit('navigate', 'proxy')">管理代理<ChevronRight :size="15" /></button>
+    </section>
     <section class="nx2-group">
-      <header class="nx2-group-head"><h2>运行方式</h2></header>
-      <div class="nx2-rows">
-        <div class="nx2-row nx2-row--cols"><span class="nx2-row-label">加速方式</span><span class="nx2-row-value">DoH 选 IP 直连</span><span class="nx2-row-hint">命中常用站点才走加速</span></div>
-        <div class="nx2-row nx2-row--cols"><span class="nx2-row-label">系统改动</span><span class="nx2-row-value">仅系统代理</span><span class="nx2-row-hint">不改 DNS、不改 hosts</span></div>
-        <div class="nx2-row nx2-row--cols"><span class="nx2-row-label">证书</span><span class="nx2-row-value">不安装</span><span class="nx2-row-hint">TLS 原样透传</span></div>
-        <div class="nx2-row nx2-row--cols">
-          <span class="nx2-row-label">线路兜底</span>
-          <span class="nx2-row-value">{{ proxyRunning ? "已就绪" : "未开启" }}</span>
-          <button class="nx2-link" @click="emit('navigate', 'proxy')">去代理页管理<ChevronRight :size="12" /></button>
-        </div>
+      <header class="nx2-group-head"><h2>资源下载</h2></header>
+      <div class="nx2-row nx2-row--cols">
+        <span class="nx2-row-label">语音包与更新</span>
+        <span class="nx2-row-value">{{ resources }}</span>
+        <span class="nx2-row-hint">通用设置中的代理和例外优先。自动线路不可用时可回退直连。</span>
       </div>
+    </section>
+    <section class="nx2-station">
+      <div class="nx2-station-top">
+        <span class="nx2-station-title">Windows 系统代理</span>
+        <button class="btn en-action btn--secondary" data-system-scope :disabled="Boolean(session.busy) || !systemActionReady" @click="session.toggleSystemAcceleration()">
+          {{ canRestore ? "恢复原设置" : "用于 Windows" }}
+        </button>
+      </div>
+      <p class="nx2-station-state">{{ !session.systemProxyReady ? "无法读取系统设置" : canRestore ? "系统正在使用加速。请先恢复原设置，再关闭应用内加速。" : session.systemProxy?.enabled ? "保留现有系统代理。" : session.ownedProxy ? "系统设置已变化，请在 Windows 中检查代理。" : !active ? "请先开启应用内加速。" : "点击后，遵循系统代理的其他应用也会使用本机端口。" }}</p>
     </section>
 
     <!-- 网速图自己带标题与数值，外面不再套一层重复标题。 -->

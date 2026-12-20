@@ -104,6 +104,8 @@ function lamtoolsImportMap(): Plugin {
 }
 
 export default defineConfig({
+  // Native debug packages still use Vite build, so expose only Tauri's debug flag.
+  define: { 'import.meta.env.TAURI_ENV_DEBUG': JSON.stringify(process.env.TAURI_ENV_DEBUG ?? '') },
   cacheDir: resolve(__dirname, '.vite-cache'),
   base: './',
   plugins: [vue(), lamtoolsImportMap(), devWikiNotes()],

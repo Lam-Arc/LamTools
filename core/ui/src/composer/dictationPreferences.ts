@@ -2,7 +2,8 @@
 import { isReservedAccelerator } from '@/pet/ui/hotkeyAccelerator'
 
 export type DictationPack = 'zh' | 'mixed'
-export const DICTATION_PACKS: readonly DictationPack[] = ['zh', 'mixed']
+// Preserve legacy IDs in status replies; new Windows entry points use only Mixed.
+export const DICTATION_MODULE = 'mixed' as const
 export const DICTATION_PACK_KEY = 'sunday.dictation.pack'
 const SHORTCUT_KEY = 'sunday.dictation.shortcut'
 export const DEFAULT_DICTATION_SHORTCUT = 'Ctrl+Shift+Space'
@@ -24,15 +25,13 @@ function remember(key: string, value: string) {
     return true
   } catch { return false }
 }
-export function preferredDictationPack(): DictationPack {
-  return stored(DICTATION_PACK_KEY) === 'mixed' ? 'mixed' : 'zh'
+export function preferredDictationPack(): typeof DICTATION_MODULE {
+  // Do not migrate the old localStorage key on disk; a rollback may still use it.
+  return DICTATION_MODULE
 }
-export function setPreferredDictationPack(pack: DictationPack) {
-  return remember(DICTATION_PACK_KEY, pack)
-}
-export function preferredInstalledDictationPack(available: readonly DictationPack[]): DictationPack | undefined {
-  const pick = preferredDictationPack()
-  return available.includes(pick) ? pick : available[0]
+
+export function preferredInstalledDictationPack(available: readonly DictationPack[]): typeof DICTATION_MODULE | undefined {
+  return available.includes(DICTATION_MODULE) ? DICTATION_MODULE : undefined
 }
 
 // The workbench's Ctrl+K/N/O/B and drawer's Ctrl+E handlers also consume

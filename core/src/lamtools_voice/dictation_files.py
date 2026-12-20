@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import sys
 from pathlib import Path
 
 
@@ -81,9 +82,35 @@ def turn_components(root: Path):
     return [(SILERO_VAD, root / "turn-v1")]
 
 
+def _bundled_turn_model() -> Path | None:
+    if sys.platform != "win32":
+        return None
+    # The source build and both frozen Windows packages ship the same pin.
+    directory = (Path(sys._MEIPASS) / "lamtools_voice"
+                 if getattr(sys, "frozen", False) else Path(__file__).resolve().parent)
+    return directory / "silero_vad" / SILERO_VAD.members[0].filename
+
+
+def turn_model(root: Path) -> Path | None:
+    """Use the validated existing model first, otherwise the immutable Windows asset."""
+    if root.is_symlink() or root.is_junction():
+        return None
+    spec, folder = turn_components(root)[0]
+    member = spec.members[0]
+    for path in (folder / member.filename, _bundled_turn_model()):
+        try:
+            if (path is not None and not path.parent.is_symlink() and not path.parent.is_junction()
+                    and _matches(path, member)):
+                return path
+        except OSError:
+            continue
+    return None
+
+
 def turn_ready(root: Path, *, quick=False):
-    return (not root.is_symlink() and not root.is_junction()
-            and all(valid(folder, spec, quick=quick) for spec, folder in turn_components(root)))
+    # The model is < 1 MB: verify even during status, keeping availability
+    # and the worker's load decision consistent for same-sized corruption.
+    return turn_model(root) is not None
 
 
 def components(root: Path, pack: str):

@@ -27,6 +27,7 @@
     :platform="appRuntime.platform"
     :compact-chrome="appRuntime.platform !== 'mobile'"
     :require-left-sidebar="Boolean(sidebarNavView)"
+    :titlebar-left-sidebar="appRuntime.platform === 'desktop'"
     :class="{
       'workspace-shell--mobile-chat-detail': mobileChatHeaderOpen,
       'workspace-shell--split': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible,
@@ -77,8 +78,23 @@
       <RealtimeModeEntry :model-catalog="realtimeCatalog" :model-catalog-loading="modelsPending" :footer-target="realtimeFooterTarget"
         :footer-visible="Boolean(shellRef?.leftDrawerShown)" :request-rpc="appRuntime.requestRpc" />
     </template>
-    <template v-if="appRuntime.platform !== 'mobile'" #window-controls="{ singleColumn }">
+    <template v-if="appRuntime.platform !== 'mobile'" #window-controls="{ singleColumn, leftSidebar }">
       <WindowControls :show-in-preview="props.showPreviewTitleBar">
+        <button
+          v-if="leftSidebar"
+          :ref="leftSidebar.setElement"
+          type="button"
+          class="btn btn--ghost project-sidebar-toggle window-left-sidebar-toggle"
+          data-project-sidebar-toggle
+          data-project-sidebar-placement="titlebar-right"
+          :aria-controls="leftSidebar.controls"
+          :aria-expanded="leftSidebar.expanded"
+          :aria-label="leftSidebar.label"
+          :title="leftSidebar.label"
+          @click="leftSidebar.toggle"
+        >
+          <PanelLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
+        </button>
         <!-- (不在窄窗另设远程桌面文字键，复用设备连接入口)。 -->
         <CoreWorkspaceTabDrawer v-if="!singleColumn" :controller="workspace" />
       </WindowControls>
@@ -116,7 +132,7 @@
       <div ref="realtimeFooterTarget" class="core-realtime-footer-target" data-realtime-footer-target></div>
     </template>
     <template v-if="appRuntime.platform !== 'mobile' && !sidebarNavView && !fullAreaView" #root-entry>
-      <CoreContentRoot :controller="workspace" :browser-entries="browserWorkspaceMenu" :select-layout="selectDesktopLayout" variant="axis" />
+      <CoreContentRoot :controller="workspace" :browser-entries="browserWorkspaceMenu" :select-layout="selectDesktopLayout" :icon-only="appRuntime.platform === 'desktop'" variant="axis" />
     </template>
 
     <template #primary>
@@ -206,6 +222,7 @@
         :project-session-limit="8"
         pin-storage-key="lamtools-core.sidebar.pinned-projects"
         :active-session-id="sidebarActiveSessionId"
+        :unread-completion-ids="unreadCompletionIds"
         :busy-project-ids="sidebarBusyProjectIds"
         :allow-project-new-session="sidebarAllowProjectNewSession"
         :allow-project-delete="sidebarAllowProjectDelete"
@@ -822,6 +839,7 @@
 </template>
 
 <script setup lang="ts">
+import { loadedCompletion, useCompletionReminders } from '@/composables/useCompletionReminders'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import RemoteControlConsent from '@/components/RemoteControlConsent.vue'
 import { encodeMultipartFile, RemoteUploadFileTooLargeError } from '@/composer/upload'
@@ -862,7 +880,6 @@ import {
   ClipboardPaste,
   Copy,
   FolderOpen,
-  Gauge,
   Globe,
   LoaderCircle,
   LibraryBig,
@@ -923,6 +940,7 @@ import {
   useCoreGoals,
   usePendingAttachments,
   useCoreUiPreferences,
+  coreUpdateStateKey,
   useCoreUpdateState,
   createCoreConnectionErrorToastGate,
   showToast,
@@ -983,7 +1001,7 @@ import { selectionEvents } from '@/study/annotations.ts'
 import { openContextMenu } from '@/components/context-menu/context-menu.ts'
 import type { ContextMenuEntry } from '@/components/context-menu/types.ts'
 import type { BrowserHomeShortcuts } from '@/split/browserHome'
-import { EASYNET_PAGE, isEasyNetPage } from '@/split/easyNetPage'
+import { EASYNET_DIRECT_PAGES, EASYNET_PAGE, isEasyNetPage, legacyEasyNetTarget } from '@/split/easyNetPage'
 import PluginIcon from '@/icons/PluginIcon.vue'
 import OnboardingWizard from '@/components/OnboardingWizard.vue'
 import FullAreaSidebarNav from '@/components/FullAreaSidebarNav.vue'
@@ -1049,6 +1067,7 @@ import { absoluteArtifactPath } from '@/artifacts/model.ts'
 
 
 type RawSession = {
+  completion_id?: string
   id: string
   title: string
   project_id?: string
@@ -1407,20 +1426,38 @@ function openMainPluginPage(page: PluginPageEntry) {
   })
 }
 function openRelatedPluginPage(target: { plugin: string; id: string }) {
-  // (以前的快捷入口仍能导航到正式应用)。
-  if (isEasyNetPage(target)) { void openEasyNet(); return }
+  if (isEasyNetPage(target)) { void openEasyNet(target.id); return }
   const page = contributionState().pages.find(page => page.plugin === target.plugin && page.id === target.id)
   if (page) openMainPluginPage(page)
 }
-async function openEasyNet() {
+async function openEasyNet(id: string = EASYNET_PAGE.id) {
   if (appRuntime.platform === 'mobile') return
   if (!contributionState().loaded) await ensureContributions(requestConfigOperation)
-  const page = contributionState().pages.find(isEasyNetPage)
-  if (page) {
-    openMainPluginPage(page)
-    window.dispatchEvent(new Event('sunday:network-plugin-page'))
+  let requested = ''
+  if (id === EASYNET_PAGE.id) {
+    try { requested = sessionStorage.getItem('easynet:page') || '' } catch { /* Legacy storage may be unavailable. */ }
   }
-  else showToast('error', t('EasyNet 暂不可用，请检查 Sunday 的网络服务'))
+  const pages = contributionState().pages.filter(page => page.plugin === EASYNET_PAGE.plugin)
+  const direct = legacyEasyNetTarget(requested || (id === EASYNET_PAGE.id ? null : id))
+  const entry = direct && pages.find(page => page.id === direct.id)
+  if (entry) {
+    if (requested) {
+      try { sessionStorage.removeItem('easynet:page') } catch { /* The route has already been chosen. */ }
+    }
+    openMainPluginPage(entry)
+    return
+  }
+  const legacy = pages.find(page => page.id === EASYNET_PAGE.id)
+  if (legacy) {
+    // One-way compatibility for old shortcuts and an older restored plugin catalog.
+    if (direct && !requested) {
+      try { sessionStorage.setItem('easynet:page', direct.id === 'network-dns' ? 'network' : direct.id) } catch { /* Optional. */ }
+    }
+    openMainPluginPage(legacy)
+    window.dispatchEvent(new Event('sunday:network-plugin-page'))
+    return
+  }
+  showToast('error', t('EasyNet 暂不可用，请检查 Sunday 的网络服务'))
 }
 // user:“该修就修，不用停下”+(主界面插件链接也使用挂载时绑定的项目打开文件)。
 async function openMainPluginFile(path: string, scope: {workRoot: string; projectId?: string; sessionId?: string}) {
@@ -1696,9 +1733,15 @@ const browserHomeShortcuts = computed<BrowserHomeShortcuts>(() => {
   return {
     apps: [
       ...layoutItems.map(({ id, icon }) => ({ id, label: t(browserPageTitles[id]), icon, action: () => openBrowserAppPage(id) })),
-      ...(commandShellPlatform === 'windows' || contributionState().pages.some(isEasyNetPage)
-        ? [{ id: EASYNET_PAGE.plugin, label: EASYNET_PAGE.title, icon: Gauge, action: () => { void openEasyNet() } }]
-        : []),
+      ...EASYNET_DIRECT_PAGES.filter(entry =>
+        contributionState().pages.some(page => page.plugin === EASYNET_PAGE.plugin && page.id === entry.id)
+        || (!contributionState().loaded && commandShellPlatform === 'windows')
+        || (contributionState().pages.some(page => page.plugin === EASYNET_PAGE.plugin && page.id === EASYNET_PAGE.id)
+          && !contributionState().pages.some(page => page.plugin === EASYNET_PAGE.plugin && page.id !== EASYNET_PAGE.id)),
+      ).map(entry => ({
+        id: `easynet:${entry.id}`, label: t(entry.label), icon: entry.icon,
+        action: () => { void openEasyNet(entry.id) },
+      })),
       // (Windows 桌面用户从 Browser 应用直接连接)。
       ...(commandShellPlatform === 'windows'
         ? [{ id: 'remote-desktop', label: t(browserPageTitles['remote-desktop']), icon: Monitor, action: () => openBrowserAppPage('remote-desktop') }]
@@ -3209,6 +3252,32 @@ const splitEnabled = computed(() => splitPaneCount.value > 0 || workspace.floats
 const desktopWorkspaceVisible = computed(() => appRuntime.platform !== 'mobile' && !fullAreaView.value
   && (!activePluginMode.value || workspace.state.layout === 'browser'
     || workspace.tabs.value.some(({ tab, pane }) => pane !== 'main' && pane !== 'float' && tab.kind === 'page' && tab.resource.startsWith('tool:'))))
+const viewingCompletion = computed(() => {
+  const id = activeSessionId.value
+  const chatVisible = desktopWorkspaceVisible.value && !activePluginMode.value
+    && !showOnboarding.value && !firstRunSetupVisible.value
+    && !shellRef.value?.desktopLeftDrawerOverlayShown && !shellRef.value?.rightDrawerModal
+    && workspace.state.layout !== 'browser'
+    && (workspace.state.hidden || !workspace.state.mainTab)
+    && threadScroll.atBottom.value
+  return loadedCompletion(sessions.value.find(row => row.id === id), snapshot.value, chatVisible, historyLoading.value)
+})
+// The active transcript can settle before the busy-list poll would fire.
+if (appRuntime.platform === 'desktop') {
+  watch([activeSessionId, latestStatus], ([id, status], [previousId, previousStatus]) => {
+    if (id && id === previousId && status === 'completed' && previousStatus !== 'completed'
+      && startupLoad.value.sessions && snapshot.value?.thread_id === id) {
+      void refreshSessions().catch(() => undefined)
+    }
+  })
+}
+const unreadCompletionIds = appRuntime.platform === 'desktop'
+  ? useCompletionReminders(sessions, computed(() => startupLoad.value.sessions), viewingCompletion, () => {
+    const el = threadScrollEl.value
+    return Boolean(el?.isConnected && !el.closest('[inert]') && el.clientWidth > 0 && el.clientHeight > 0
+      && el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
+  })
+  : undefined
 const mobilePageTabs = computed<MobileTabItem[]>(() => workspace.tabs.value
   .filter((entry) => entry.tab.kind !== 'agent')
   .map((entry) => ({
@@ -5152,6 +5221,7 @@ async function requestConfigOperation(method: string, params: Record<string, unk
 
 // ── 软件更新（设置 → 关于与更新；启动时静默自动检查）──
 const updateState = useCoreUpdateState(requestConfigOperation)
+provide(coreUpdateStateKey, updateState)
 // 解构到 setup 顶层供模板使用（嵌套 ref 在模板中不会自动解包）
 const {
   status: updateStatus,
@@ -5701,6 +5771,7 @@ function startConfigNoticePolling(): void {
 
 function toSession(raw: RawSession): CoreSessionListItem {
   return {
+    completionId: typeof raw.completion_id === 'string' ? raw.completion_id || undefined : undefined,
     id: raw.id,
     title: raw.title || raw.id,
     createdAt: raw.created_at || raw.createdAt || '',

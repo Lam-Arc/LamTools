@@ -101,12 +101,12 @@ async function loadDevices() {
     <section class="nx2-group">
       <header class="nx2-group-head">
         <h2>定时检查</h2>
-        <button class="nx2-btn nx2-btn--ghost" data-add-schedule @click="creating = !creating">{{ creating ? "收起" : "新增计划" }}</button>
+        <button class="btn en-action btn--ghost" data-add-schedule @click="creating = !creating">{{ creating ? "收起" : "新增计划" }}</button>
       </header>
       <form v-if="creating" class="nx2-composer nx2-composer--inline" @submit.prevent="add">
         <input v-model="target" class="nx2-input" placeholder="检查哪个网站" aria-label="定时检查的网站" />
         <UiSelect v-model="interval" :options="intervalOptions" aria-label="检查间隔" data-network-interval :menu-min-width="140" />
-        <button class="nx2-btn nx2-btn--primary" :disabled="Boolean(session.busy)">添加计划</button>
+        <button class="btn en-action btn--primary" :disabled="Boolean(session.busy)">添加计划</button>
       </form>
       <div v-if="session.state?.automations?.length" class="nx2-rows">
         <div v-for="(row, index) in session.state.automations" :key="index" class="nx2-row nx2-row--cols" data-schedule-row>
@@ -127,7 +127,7 @@ async function loadDevices() {
       <header class="nx2-group-head">
         <h2>局域网设备</h2>
         <span class="nx2-row-hint">系统邻居缓存，只读</span>
-        <button class="nx2-btn nx2-btn--ghost" @click="loadDevices"><Monitor :size="13" />查看设备</button>
+        <button class="btn en-action btn--ghost" @click="loadDevices"><Monitor :size="13" />查看设备</button>
       </header>
       <table v-if="devices?.devices?.length" class="nx2-table" data-device-table>
         <thead><tr><th>地址</th><th>物理地址</th><th>状态</th></tr></thead>
@@ -154,7 +154,7 @@ async function loadDevices() {
     <section class="nx2-group">
       <header class="nx2-group-head">
         <h2>活动记录</h2>
-        <button class="nx2-btn nx2-btn--ghost" @click="exportReports"><FileDown :size="13" />导出</button>
+        <button class="btn en-action btn--ghost" @click="exportReports"><FileDown :size="13" />导出</button>
       </header>
       <div v-if="session.state?.events?.length" class="nx2-rows">
         <div v-for="(event, index) in [...session.state.events].reverse().slice(0, 40)" :key="index" class="nx2-row">

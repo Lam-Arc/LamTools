@@ -21,12 +21,17 @@ from lamtools_core.tool.approval import ApprovalGate
 ROOT = Path(__file__).resolve().parents[1] / 'src/lamtools_core/plugins/bundled/network-exploration'
 
 
-def test_manifest_has_a_navigable_page_right_region_and_no_duplicate_agent_tools(tmp_path):
+def test_manifest_has_direct_workspace_pages_legacy_route_and_no_duplicate_agent_tools(tmp_path):
     host = PluginHost(roots=[ROOT.parent], state_path=tmp_path / 'ledger.json')
     plugin = host.get('easynet')
     assert plugin is not None
     ui = read_ui(plugin)
-    assert any(page.id == 'network' and page.navigation for page in ui.pages)
+    assert [page.id for page in ui.pages] == [
+        'network', 'proxy', 'transfer', 'acceleration', 'devices', 'diagnose',
+        'network-dns', 'connections', 'security', 'advanced',
+    ]
+    assert len({page.entry for page in ui.pages}) == 1
+    assert all(not page.navigation for page in ui.pages), 'the workspace owns navigation, not the generic plugin rail'
     # user:“左侧入口就保留3个就行”+(左侧插件入口由可导航页面提供，不再声明空的 appRail 区域)。
     assert 'right' in {item.region for item in ui.regions}
     # user:“把 download 给做成一个工具”+(插件只声明自己那一份工具文件，不再复制宿主已有的工具)。

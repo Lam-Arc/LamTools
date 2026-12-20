@@ -73,7 +73,7 @@ onMounted(loadNeighbors);
       <div class="nx2-rows">
         <div class="nx2-row nx2-row--action">
           <span class="nx2-row-value">配对、发文件、远程操作都在「设备连接」里完成，这里不重复一套。</span>
-          <button class="nx2-btn" data-open-device-page @click="openDevicePage">打开设备连接<ArrowUpRight :size="13" /></button>
+          <button class="btn en-action btn--secondary" data-open-device-page @click="openDevicePage">打开设备连接<ArrowUpRight :size="13" /></button>
         </div>
       </div>
     </section>

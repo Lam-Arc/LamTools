@@ -1,5 +1,6 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { REALTIME_VOICE_ACTIVITY } from '@/speech/realtimeVoiceDuck'
 import { connectDesktopSubtitles } from '@/speech/desktopSubtitleLink'
 import { STT_PRESENTATION_EVENT } from '@/composer/dictationPresentation'
 import { SUBTITLE_VOICE_PREFERENCE } from '@/speech/subtitleVoicePreference'
@@ -8,7 +9,8 @@ function setup(post = vi.fn(async (_endpoint: string, _data: any): Promise<any> 
   const target = new EventTarget()
   const events = new EventTarget()
   const close = vi.fn()
-  const open = vi.fn((_data: any, _pause: boolean) => ({ close }))
+  const duck = vi.fn()
+  const open = vi.fn((_data: any, _pause: boolean, _duck?: boolean) => ({ close, duck }))
   const paused = vi.fn((_id: string, _paused: boolean) => true)
   const stop = connectDesktopSubtitles({ eventTarget: target, post, client: 'native-window', enabled,
     voice: { paused, open, events } })
@@ -17,7 +19,8 @@ function setup(post = vi.fn(async (_endpoint: string, _data: any): Promise<any> 
   }
   const opt = (value: boolean) =>
     target.dispatchEvent(new CustomEvent(SUBTITLE_VOICE_PREFERENCE, { detail: value }))
-  return { post, mic, opt, open, close, paused, stop, events }
+  const activity = (value: boolean) => target.dispatchEvent(new CustomEvent(REALTIME_VOICE_ACTIVITY, { detail: value }))
+  return { post, mic, opt, open, close, paused, stop, events, duck, activity }
 }
 const flush = async () => { for (let i = 0; i < 9; i++) await Promise.resolve() }
 
@@ -134,5 +137,30 @@ it('forwards real-time submission independently of coalescing and even on termin
   expect(ui.post.mock.calls.map(([_, body]) => [body.kind, body.submitted ?? body.text])).toEqual([
     ['start', undefined], ['frame', 'A B C'], ['submit', 'A'], ['submit', 'B'], ['end', 'C'], ['submit', 'C'],
   ])
+  ui.stop()
+})
+
+
+it('starts live playback silently without waiting for listen acknowledgement, then restores output only', async () => {
+  const cue = { playbackId: 'caption-new', text: 'The library is open.' }
+  const ui = setup(vi.fn(async (endpoint, body) => {
+    if (endpoint === 'subtitle-listening' && body.kind === 'start') return new Promise(() => {})
+    if (endpoint === 'subtitle-voice') return { caption: cue }
+    return { accepted: true }
+  }))
+  ui.mic('start', 'live', {source: 'realtime'})
+  ui.activity(true)
+  ui.opt(true)
+  await flush()
+  expect(ui.open).toHaveBeenCalledExactlyOnceWith(cue, false, true)
+  expect(ui.paused).not.toHaveBeenCalled()
+  ui.activity(false)
+  ui.activity(true)
+  ui.activity(false)
+  expect(ui.duck.mock.calls).toEqual([[false], [true], [false]])
+  expect(ui.close).not.toHaveBeenCalled()
+  ui.events.dispatchEvent(new CustomEvent('ended', { detail: { playbackId: cue.playbackId, at: 123, reason: 'completed' } }))
+  await flush()
+  expect(ui.post).toHaveBeenCalledWith('subtitle-playback', { action:'ended', playbackId:cue.playbackId, at:123, reason:'completed' })
   ui.stop()
 })

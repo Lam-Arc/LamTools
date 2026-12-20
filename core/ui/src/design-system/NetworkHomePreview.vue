@@ -12,6 +12,12 @@ const session = reactive({
   accelerated: false,
   busy: '',
   systemProxyReady: true,
+  systemAccelerated: false,
+  systemProxy: { enabled: 0 },
+  async toggleSystemAcceleration() {
+    session.systemAccelerated = !session.systemAccelerated
+    session.systemProxy.enabled = Number(session.systemAccelerated)
+  },
   state: {
     traffic: { download: 4096, upload: 1024, received: 409600, sent: 102400 },
     proxy: { config_saved: false, running: false },
@@ -39,7 +45,7 @@ const busy = computed({ get: () => Boolean(session.busy), set: (value: boolean) 
     <label v-if="view === 'home'"><input v-model="session.state.proxy.config_saved" type="checkbox" class="sunday-checkbox" />模拟已有订阅</label>
     <label v-if="view === 'home'"><input v-model="failDownload" type="checkbox" class="sunday-checkbox" />模拟下载失败</label>
     <label><input v-model="busy" type="checkbox" class="sunday-checkbox" />模拟处理中</label>
-    <div class="nx-app network-home-preview__surface"><HomeView v-if="view === 'home'" :session="session" @navigate="navigation = $event" /><DashboardView v-else :session="session" @navigate="navigation = $event" @diagnostic="diagnostic = $event.target" /></div>
+    <div class="nx-app nx2 network-home-preview__surface"><HomeView v-if="view === 'home'" :session="session" @navigate="navigation = $event" /><DashboardView v-else :session="session" @navigate="navigation = $event" @diagnostic="diagnostic = $event.target" /></div>
     <span v-if="navigation">本地导航：{{ navigation }}</span>
     <span v-if="diagnostic">本地检查：{{ diagnostic }}</span>
   </div>
@@ -47,5 +53,5 @@ const busy = computed({ get: () => Boolean(session.busy), set: (value: boolean) 
 
 <style scoped>
 .network-home-preview { display: grid; gap: var(--space-3); width: 100%; }
-.network-home-preview__surface { display: block; width: 100%; min-height: 0; height: auto; padding: var(--space-3); }
+.nx-app.nx2.network-home-preview__surface { display: block; width: 100%; min-height: 0; height: auto; padding: var(--space-3); }
 </style>

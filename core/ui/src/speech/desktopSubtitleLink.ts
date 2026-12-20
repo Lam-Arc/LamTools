@@ -1,5 +1,6 @@
 
 import { watch } from 'vue'
+import { REALTIME_VOICE_ACTIVITY } from './realtimeVoiceDuck'
 import { desktopSubtitlesSpeak, SUBTITLE_VOICE_PREFERENCE } from './subtitleVoicePreference'
 import { ReplyPlayback, replyPlaybackEvents, setLinkedReplyListening, unlinkedReplyPlaybackActive, type ReplyPlaybackEnd } from './replyPlayback'
 import { STT_PRESENTATION_EVENT, type STTPresentationDetail as DictationFrame } from '@/composer/dictationPresentation'
@@ -9,7 +10,7 @@ type Result = { accepted?: boolean; playbackId?: string | null; caption?: Captio
 type Post = (action: 'subtitle-listening' | 'subtitle-playback' | 'subtitle-voice', body: object) => Promise<Result>
 type Voice = {
   paused(id: string, listening: boolean): boolean
-  open(caption: Caption, paused: boolean): { close: () => void }
+  open(caption: Caption, paused: boolean, ducked?: boolean): { close: () => void; duck?: (value: boolean) => void }
   readonly events: EventTarget
 }
 type Listen = {
@@ -33,7 +34,12 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
   eventTarget: EventTarget; post: Post; voice: Voice; client: string; enabled: boolean
 }) {
   let active: Listen | undefined, retiring: Listen | undefined
-  let current: { id: string; close: () => void } | undefined
+  let current: { id: string; close: () => void; duck?: (value: boolean) => void } | undefined
+  let realtimeSpeaking = false
+  const onRealtimeActivity = (event: Event) => {
+    realtimeSpeaking = (event as CustomEvent<boolean>).detail === true
+    current?.duck?.(realtimeSpeaking)
+  }
   let disposed = false, enabled = initial, epoch = 0
   let seen: string | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -96,7 +102,7 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
         ...(frame.source === 'realtime' ? { source: 'realtime' } : {}) })).then(result => {
         row.accepted = result.accepted === true
         row.playbackId = typeof result.playbackId === 'string' && playable.test(result.playbackId) ? result.playbackId : null
-        if (active === row && !row.end && row.accepted && row.playbackId) voice.paused(row.playbackId, true)
+        if (active === row && !row.realtime && !row.end && row.accepted && row.playbackId) voice.paused(row.playbackId, true)
         drain(row)
       })
     } else if (frame.kind === 'submit') {
@@ -135,20 +141,19 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
     if (!enabled || disposed || version !== epoch) return
     if (caption && typeof caption.text === 'string' && playable.test(caption.playbackId)
         && seen !== caption.playbackId) {
-      if (active) await active.started
+      if (active && !active.realtime) await active.started
       if (!enabled || disposed || version !== epoch) return
-      // A new caption can appear during speech even if no caption existed when
-      // the microphone started. Show it, but do not launch an unbound player
-      // (and consume the local model's GPU) until this microphone turn ends.
-      if (!active || active.playbackId === caption.playbackId) {
+      if (!active || active.realtime || active.playbackId === caption.playbackId) {
         seen = caption.playbackId
         if (current) closeCurrent()
         try {
           const id = caption.playbackId
-          const slot = { id, close: () => {} }
+          const slot: { id: string; close: () => void; duck?: (value: boolean) => void } = { id, close: () => {} }
           current = slot
-          const player = voice.open(caption, active?.playbackId === id)
+          const paused = !active?.realtime && active?.playbackId === id
+          const player = realtimeSpeaking ? voice.open(caption, paused, true) : voice.open(caption, paused)
           slot.close = player.close
+          slot.duck = player.duck
         } catch {
           current = undefined
           void stopped(Date.now(), caption.playbackId, 'cancelled')
@@ -175,6 +180,7 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
   function onPref(event: Event) {
     setEnabled((event as CustomEvent<boolean>).detail === true)
   }
+  eventTarget.addEventListener(REALTIME_VOICE_ACTIVITY, onRealtimeActivity)
   eventTarget.addEventListener(STT_PRESENTATION_EVENT, onFrame)
   eventTarget.addEventListener(SUBTITLE_VOICE_PREFERENCE, onPref)
   voice.events.addEventListener('ended', onEnded)
@@ -186,6 +192,7 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
     disposed = true
     clearTimeout(timer)
     if (active) finish(active, { kind: 'end', session: active.session, reason: 'cancelled', text: '' })
+    eventTarget.removeEventListener(REALTIME_VOICE_ACTIVITY, onRealtimeActivity)
     eventTarget.removeEventListener(STT_PRESENTATION_EVENT, onFrame)
     eventTarget.removeEventListener(SUBTITLE_VOICE_PREFERENCE, onPref)
     voice.events.removeEventListener('ended', onEnded)
@@ -207,7 +214,7 @@ export function installDesktopSubtitleLink(base: string): () => void {
   const voice: Voice = {
     paused: setLinkedReplyListening,
     events: replyPlaybackEvents,
-    open(caption, listening) {
+    open(caption, listening, ducked = false) {
       if (unlinkedReplyPlaybackActive()) throw new Error('The manually opened player keeps priority')
       let cancelled = false
       let unwatch: (() => void) | undefined
@@ -220,6 +227,7 @@ export function installDesktopSubtitleLink(base: string): () => void {
       }
       const player = new ReplyPlayback(() => { unwatch?.() })
       player.setListening(listening)
+      player.setRealtimeCaptionDuck(ducked)
       unwatch = watch(() => player.state.mode, value => {
         if (value === 'ask' || value === 'error') {
           // Turning on captions is not consent to download another model.
@@ -228,7 +236,7 @@ export function installDesktopSubtitleLink(base: string): () => void {
         }
       })
       void player.open(caption.text, false, caption.playbackId).catch(cancelNoAudio)
-      return { close: () => { unwatch?.(); player.close() } }
+      return { close: () => { unwatch?.(); player.close() }, duck: value => player.setRealtimeCaptionDuck(value) }
     },
   }
   return connectDesktopSubtitles({ eventTarget: window, post, voice,

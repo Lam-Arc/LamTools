@@ -28,6 +28,8 @@ Write-Host "=== Step 1/4: Build Sunday Desktop UI frontend ===" -ForegroundColor
 
 Push-Location "$Root\core\desktop"
 try {
+    & node --test tests/realtime-session.test.mjs
+    if ($LASTEXITCODE -ne 0) { throw "Realtime STT submission contract failed." }
     & npm.cmd run build
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[FAIL] Frontend build failed." -ForegroundColor Red
@@ -78,7 +80,7 @@ try {
         --exe "$Root\core\dist\SundayCore\SundayCore.exe" `
         --port (Get-Random -Minimum 5901 -Maximum 65000)
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[FAIL] Packaged backend WebSocket/Study RPC smoke failed." -ForegroundColor Red
+        Write-Host "[FAIL] Packaged backend WebSocket/Study/native STT RPC smoke failed." -ForegroundColor Red
         exit 1
     }
     Write-Host "  Packaged backend Study RPC verified." -ForegroundColor Green

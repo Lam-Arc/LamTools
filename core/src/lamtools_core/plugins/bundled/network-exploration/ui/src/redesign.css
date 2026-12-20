@@ -68,6 +68,7 @@
 }
 .nx2-dot.is-off { background: var(--nx-faint); box-shadow: none; }
 
+.nx-app.nx2.nx2--direct { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .nx2-main { display: flex; min-width: 0; flex-direction: column; }
 .nx2-top {
   display: flex;
@@ -156,19 +157,6 @@
 .nx2-mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
 .nx2-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.nx2-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 32px; padding: 6px 12px;
-  border: 1px solid var(--nx-line); border-radius: 8px;
-  background: color-mix(in srgb, var(--nx-text) 5%, transparent);
-  color: var(--nx-text); font-size: 12px; white-space: nowrap;
-}
-.nx2-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--nx-text) 9%, transparent); }
-.nx2-btn--primary { border-color: transparent; background: var(--nx-accent); color: var(--nx-accent-ink); font-weight: 600; }
-.nx2-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--nx-accent), var(--nx-accent-ink) var(--alpha-hover, 8%)); }
-.nx2-btn--ghost { background: transparent; border-color: transparent; color: var(--nx-muted); padding-inline: 8px; }
-.nx2-btn--ghost:hover:not(:disabled) { color: var(--nx-text); background: color-mix(in srgb, var(--nx-text) 6%, transparent); }
-.nx2-btn--lg { min-height: 38px; padding-inline: 16px; font-size: 13px; }
 .nx2-wide { width: 100%; justify-content: space-between; }
 .nx2-link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--nx-muted); font-size: 12px; padding: 2px 0; white-space: nowrap; }
 .nx2-link:hover:not(:disabled) { color: var(--nx-accent); }
@@ -423,7 +411,7 @@
   .nx2-settings-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .nx2-settings-tab { justify-content: flex-start; }
   .nx2-check { flex-direction: column; align-items: stretch; }
-  .nx2-check > .nx2-btn { width: 100%; justify-content: center; }
+  .nx2-check > .en-action { width: 100%; justify-content: center; }
 }
 
 /* 网速图沿用旧面板结构：标题、口径、曲线排成一行，窄屏也不折成三层。 */

@@ -29,21 +29,13 @@ const nodes = computed(() => group.value?.[1]?.all || []);
 const currentNode = computed(() => group.value?.[1]?.now || "");
 const nodeOptions = computed(() => nodes.value.map(name => ({ value: name, label: name === "DIRECT" ? "直接连接" : name })));
 const accelerationText = computed(() =>
-  !s.systemProxyReady ? "读取中" : s.accelerated ? "已开启" : "未开启",
+  !s.state ? "读取中" : s.accelerated ? "已开启" : "未开启",
 );
 function open(page) {
-  try {
-    sessionStorage.setItem("easynet:page", page);
-  } catch {
-    // 没有 sessionStorage 时仍然可以打开插件页。
-  }
   window.dispatchEvent(
     new CustomEvent("sunday:open-plugin-page", {
-      detail: { plugin: "easynet", id: "network" },
+      detail: { plugin: "easynet", id: page },
     }),
-  );
-  window.dispatchEvent(
-    new CustomEvent("sunday:network-plugin-page", { detail: { page } }),
   );
 }
 function toggleProxy() {
@@ -61,7 +53,7 @@ async function startDownload() {
   const link = url.value.trim();
   // user:“修”+(快捷入口只提交链接，文件名、默认参数与线路由后台决定)。
   const result = await s.run("transfer.add", { url: link }, "已开始下载");
-  if (!result) return;
+  if (!result || result.cancelled) return;
   url.value = "";
   await s.loadTasks();
 }
@@ -84,7 +76,7 @@ async function startDownload() {
           :aria-pressed="s.accelerated"
           :aria-label="s.accelerated ? '关闭加速' : '开启加速'"
           :title="s.accelerated ? '关闭加速' : '开启加速'"
-          :disabled="Boolean(s.busy) || !s.state || !s.systemProxyReady"
+          :disabled="Boolean(s.busy) || !s.state"
           data-quick-action="acceleration"
           @click="s.toggleAcceleration()"
         >

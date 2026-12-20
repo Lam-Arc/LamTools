@@ -19,13 +19,15 @@ async def test_turn_component_is_an_explicit_download(tmp_path, monkeypatch):
     import asyncio
     work = []
     started = asyncio.Event()
-    async def fake(root, pack, notify):
+    async def fake(root, pack, notify, *, transfer=None):
         assert root == tmp_path
         work.append(pack)
         notify("verify", 17)
         started.set()
         await asyncio.Event().wait()
 
+    # Exercise the missing-asset path even in a Windows source build with bundled VAD.
+    monkeypatch.setattr('lamtools_voice.dictation_files._bundled_turn_model', lambda: None)
     monkeypatch.setattr(assets, 'install', fake)
     monkeypatch.setattr('lamtools_core.local_models.dictation.supported', lambda: True)
     v = Dictation(tmp_path)
@@ -97,3 +99,28 @@ async def test_real_two_turns_do_not_duplicate_when_finished(pack, tmp_path):
         assert sorted((s/'dictation').rglob('*')) == prior  # No saved audio or cache.
     finally:
         await v.close()
+
+
+async def test_explicit_native_boundary_source_is_selected_for_the_worker_not_other_listeners(tmp_path, monkeypatch):
+    from lamtools_voice.conversation_speech import NATIVE_PUNCTUATION_SOURCE
+
+    monkeypatch.setattr(assets, "ready", lambda *a, **k: True)
+    monkeypatch.setattr(assets, "turn_ready", lambda *a, **k: True)
+    d = Dictation(tmp_path, transcript_root=tmp_path / "transcripts")
+    modes = []
+
+    def exchange(_pack, _packet):
+        modes.append(d.native_boundaries)
+        return {"text": "", "turn_done": "", "speaking": False, "speech_events": []}
+
+    monkeypatch.setattr(d, "_exchange", exchange)
+    try:
+        assert (await d.action({"kind": "status"}))["realtimeBoundarySource"] == NATIVE_PUNCTUATION_SOURCE
+        realtime = dict(kind="begin", id="a"*32, pack="mixed", turns=True,
+                        boundarySource=NATIVE_PUNCTUATION_SOURCE)
+        assert (await d.action(realtime))["boundarySource"] == NATIVE_PUNCTUATION_SOURCE
+        ordinary = dict(kind="begin", id="b"*32, pack="mixed", turns=True)
+        assert "boundarySource" not in await d.action(ordinary)
+        assert modes == [True, False]
+    finally:
+        await d.close()

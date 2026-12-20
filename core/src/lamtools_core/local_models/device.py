@@ -67,6 +67,57 @@ def device_snapshot() -> dict:
     return info
 
 
+
+def parse_cuda_playback_device(output: str) -> dict:
+    """Match CUDA0 after the worker sets CUDA_DEVICE_ORDER=PCI_BUS_ID."""
+    devices = []
+    for row in output.splitlines():
+        try:
+            bus, capability, driver, total, free = (part.strip() for part in row.split(","))
+            domain, slot, function = bus.lower().split(":")
+            device, sub = function.split(".")
+            pci = tuple(int(part, 16) for part in (domain, slot, device, sub))
+        except ValueError:
+            return {}
+        devices.append((pci, capability, driver, total, free))
+    if not devices:
+        return {}
+    _, capability, driver, total, free = min(devices)
+    try:
+        major, minor = map(int, capability.split("."))
+        total_mib, free_mib = int(total), int(free)
+        version = tuple(map(int, driver.split(".")))
+    except ValueError:
+        return {}
+    if not 0 <= minor <= 9 or not 0 <= free_mib <= total_mib or len(version) not in (2, 3):
+        return {}
+    return {"capability": 10 * major + minor, "driver": (version + (0,))[:3],
+            "vramMiB": total_mib, "vramFreeMiB": free_mib}
+
+
+def cuda_playback_device() -> dict:
+    if sys.platform != "win32":
+        return {}
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        kernel = ctypes.WinDLL("kernel32")
+        if not 0 < kernel.GetSystemDirectoryW(buffer, len(buffer)) < len(buffer):
+            return {}
+        system = Path(buffer.value)
+        tool = system / "nvidia-smi.exe"
+        if not tool.is_file():
+            return {}
+        check = subprocess.run(
+            [str(tool), "--query-gpu=pci.bus_id,compute_cap,driver_version,memory.total,memory.free",
+             "--format=csv,noheader,nounits"], cwd=system, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env={k: v for k, v in os.environ.items() if k.upper() in {"SYSTEMROOT", "WINDIR", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)"}},
+            timeout=2, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        return parse_cuda_playback_device(check.stdout.decode("utf-8", "replace")) if check.returncode == 0 else {}
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+
 # (通过只读卷属性估计寻道延迟，不根据盘符猜测 SSD。)
 def disk_media(folder: Path) -> str:
     if sys.platform != "win32" or len(folder.drive) != 2 or not folder.drive.endswith(":"):

@@ -13,7 +13,7 @@ const url = ref(""),
 async function save(payload) {
   // user:“添加不了订阅”“把操作傻瓜化”+(保存订阅时自动暂停并重连，不再要求先手动关闭连接)。
   const wasRunning = Boolean(props.session.state?.proxy?.running);
-  const wasAccelerated = Boolean(props.session.accelerated);
+  // user:“尤其是代理、加速和下载的关系”+(Rust 更新备用线路，订阅重连不改变应用内加速选择。)
   if (wasRunning) {
     const stopped = await props.session.run("proxy.stop", {}, "");
     // user:“确保视觉、功能和交互不退化”+(取消或失败时保留输入，不能继续执行后续步骤)。
@@ -42,7 +42,6 @@ async function save(payload) {
     if (started && !started.cancelled) {
       props.session.notice = "订阅已更新，线路已重新连接";
       await props.session.loadProxy();
-      if (wasAccelerated) await props.session.toggleAcceleration();
     }
   } else {
     // user:“导入订阅之后会不会直接显示节点”+(保存后直接拉起代理内核，节点立刻出现，不用再点一次开关)。
@@ -53,7 +52,7 @@ async function save(payload) {
     } else {
       props.session.notice = "订阅已保存，开启代理后加载节点";
     }
-    if (props.autoStart) {
+    if (props.autoStart && !props.session.accelerated) {
       // user:“就像是用 watt toolkit 一样，点一下‘一键加速’”+(添加完订阅直接开启加速，不用再点第二次)。
       await props.session.toggleAcceleration();
     }

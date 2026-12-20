@@ -33,7 +33,7 @@ def transport_fields(request, local):
     async def trace(name, info):
         # httpcore reports completion of the send operation, not remote admission.
         if name in ("http11.send_request_body.complete","http2.send_request_body.complete"):
-            stamp("core", "http_body_sent", wire=trace_id)
+            stamp("core", "http_body_sent", wire=trace_id, route="loopback_tide" if local else "remote_provider")
         domain, sep, tail = name.partition(".")
         phase, _, boundary = tail.partition(".")
         if (sep and domain in {"connection", "proxy", "http11", "http2"}

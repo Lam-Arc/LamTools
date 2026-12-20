@@ -26,6 +26,27 @@ pub(super) fn request_with_timeout(
     payload: Value,
     timeout: Duration,
 ) -> Result<Value, String> {
+    let result = request_owned(base, "/api/core/local-models", payload, timeout)?;
+    if result.get("busy").is_none() {
+        return Err(result["error"]
+            .as_str()
+            .unwrap_or("本机服务返回无效结果。")
+            .to_owned());
+    }
+    Ok(result)
+}
+
+#[cfg(windows)]
+pub(crate) fn realtime_start(base: &str, payload: Value) -> Result<Value, String> {
+    request_owned(base, "/api/core/realtime", payload, Duration::from_secs(10))
+}
+
+fn request_owned(
+    base: &str,
+    endpoint: &str,
+    payload: Value,
+    timeout: Duration,
+) -> Result<Value, String> {
     let url = url::Url::parse(base).map_err(|_| "本机服务地址无效")?;
     if url.scheme() != "http"
         || url.host_str() != Some("127.0.0.1")
@@ -41,22 +62,24 @@ pub(super) fn request_with_timeout(
     let agent = ureq::Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
+        .http_status_as_error(false)
         .timeout_global(Some(timeout))
         .build()
         .new_agent();
-    let result: Value = agent
-        .post(format!(
-            "{}/api/core/local-models",
-            base.trim_end_matches('/')
-        ))
+    let mut reply = agent
+        .post(format!("{}{endpoint}", base.trim_end_matches('/')))
         .header("X-Sunday-Models", token()?)
         .send_json(payload)
-        .and_then(|mut reply| reply.body_mut().read_json())
         .map_err(|_| "本机模型服务不可用，请确认已更新并重启桌面端。".to_owned())?;
-    if result.get("busy").is_none() {
-        return Err(result["error"]
+    let ok = reply.status().is_success();
+    let result: Value = reply
+        .body_mut()
+        .read_json()
+        .map_err(|_| "本机服务返回无效结果。".to_owned())?;
+    if !ok {
+        return Err(result["detail"]
             .as_str()
-            .unwrap_or("本机服务返回无效结果。")
+            .unwrap_or("本机服务拒绝此请求。")
             .to_owned());
     }
     Ok(result)

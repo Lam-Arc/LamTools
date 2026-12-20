@@ -1,0 +1,18 @@
+Sunday distilled voice presets
+--------------------------------
+sunday, He Yin (和音), and Qing Ling (晴铃) contain project-generated Q/V
+LoRA adapters and speaker feature vectors only. They were trained on
+synthesized readings of separately written text, not any reference recording.
+The shared weights, teacher checkpoint, and training recordings are not
+distributed with these small presets.
+
+Upstream models and codec: Qwen3-TTS, Qwen team, Apache License 2.0.
+  https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
+  https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base
+  https://huggingface.co/Qwen/Qwen3-TTS-Tokenizer-12Hz
+
+Pinned Q8_0 conversion source:
+  https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/tree/b7ee2e8c7459c3bea99da23e3d178125a7d1713c
+The downloaded GGUF files are this separate conversion, not the upstream
+directly published weight binaries. Per-preset manifests document the pins.
+See LICENSE-APACHE-2.0.txt for the upstream model and codec license text.

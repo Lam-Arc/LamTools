@@ -14,10 +14,12 @@ files.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -29,6 +31,7 @@ from urllib.parse import urlparse
 
 from lamtools_core.config.network import httpx_client_kwargs
 from lamtools_core.distribution import DEFAULT_CONNECTIONS
+from lamtools_core.local_models.download_budget import retained_bytes
 
 _log = logging.getLogger(__name__)
 
@@ -77,10 +80,12 @@ _PROGRESS: dict[str, Any] = {
     "total": 0,
     "name": "",
     "sha256": "",
+    "version": "",
     "path": "",
     "error": "",
     # 这条下载实际走的出口：accelerator | proxy | configured | direct。
     "route": "",
+    "phase": "",
 }
 
 
@@ -128,7 +133,8 @@ def _artifact_budget(expected_size: int) -> int:
 
 
 def start_download(
-    url: str, sha256: str, file_name: str = "", fallback_url: str = "", *, expected_size: int = 0,
+    url: str, sha256: str, file_name: str = "", fallback_url: str = "", *,
+    expected_size: int = 0, target_version: str = "",
 ) -> dict[str, Any]:
     """Begin a download in a worker thread and return at once.
 
@@ -138,20 +144,27 @@ def start_download(
     """
     expected = str(sha256 or "").strip().lower()
     _artifact_budget(expected_size)
+    name = _safe_name(file_name or url.rsplit("/", 1)[-1])
     with _DOWNLOAD_GATE:
         current = progress_snapshot()
         if current["state"] == "downloading":
-            if current["sha256"] != expected:
+            if (current["sha256"], current.get("version", ""), current.get("name", "")) != (
+                expected, target_version, name,
+            ):
                 raise UpdateInstallError("另一个版本正在下载，请等它结束或先取消")
             return current
         _CANCEL.clear()
         _set_progress(
-            state="downloading", received=0, total=expected_size, name="", sha256=expected,
-            path="", error="", route="",
+            state="downloading", received=0, total=expected_size, name=name, sha256=expected,
+            version=target_version,
+            path="", error="", route="", phase="prepare",
         )
+        options = {"expected_size": expected_size} if expected_size else {}
+        if target_version:
+            options["target_version"] = target_version
         worker = threading.Thread(
             target=_download_worker, args=(url, expected, file_name, fallback_url),
-            kwargs={"expected_size": expected_size} if expected_size else {},
+            kwargs=options,
             daemon=True, name="sunday-update-download",
         )
         try:
@@ -177,10 +190,13 @@ def cancel_download() -> dict[str, Any]:
 
 
 def _download_worker(
-    url: str, sha256: str, file_name: str, fallback_url: str = "", *, expected_size: int = 0,
+    url: str, sha256: str, file_name: str, fallback_url: str = "", *,
+    expected_size: int = 0, target_version: str = "",
 ) -> None:
     try:
         options = {"expected_size": expected_size} if expected_size else {}
+        if target_version:
+            options["target_version"] = target_version
         result = download_update(url, sha256, file_name, fallback_url, **options)
     except UpdateCancelled:
         _set_progress(state="cancelled", error="")
@@ -191,6 +207,7 @@ def _download_worker(
     else:
         _set_progress(
             state="verified",
+            phase="",
             received=result["bytes"],
             total=result["bytes"],
             name=result["name"],
@@ -200,8 +217,106 @@ def _download_worker(
         )
 
 
+@contextmanager
+def _exclusive_partial(path: Path):
+    """One Windows Core owns this target even with multiple portable copies."""
+    import msvcrt
+
+    lock = path.with_suffix(path.suffix + ".lock")
+    if lock.is_symlink():
+        raise UpdateInstallError("更新缓存目录不可用")
+    with lock.open("a+b") as handle:
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            raise UpdateInstallError("另一个 Sunday 正在下载同一安装包，请稍后重试") from exc
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _allow_resume(name, version, size):
+    return (sys.platform == "win32" and size > 0 and isinstance(version, str)
+            and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version)
+            and name == f"Sunday_{version}_x64-setup.exe")
+
+
+def missing_update_bytes(name: str, version: str, size: int, digest: str) -> int:
+    """Only the manifest-bound Windows cache is eligible for reuse here."""
+    if not _allow_resume(name, version, size) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        return size
+    override = os.environ.get("LAMTOOLS_UPDATE_DIR", "").strip()
+    root = Path(override) if override else Path(tempfile.gettempdir()) / "sunday-update"
+    target = root / digest / name
+    if retained_bytes(target, digest, size) == size:
+        return 0
+    partial = target.with_name(f".{name}.{size}.part")
+    return size - retained_bytes(partial, digest, size)
+
+
+def _track_bytes(count, total):
+    _set_progress(received=count, total=total, phase="verify" if total and count == total else "download")
+
+
+def _download_resumable_update(url, target, expected, size, fallback_url):
+    import httpx
+    from lamtools_core.distribution import download_file
+
+    partial = target.with_name(f".{target.name}.{size}.part")
+    if partial.is_symlink() or target.is_symlink() or any(
+            x.is_symlink() or x.is_junction() for x in (target.parent, target.parent.parent)):
+        raise UpdateInstallError("更新缓存目录不可用")
+
+    def check_cancelled():
+        if _CANCEL.is_set():
+            raise UpdateCancelled("下载已取消")
+    with _exclusive_partial(partial):
+        try:
+            check_cancelled()
+            if target.is_file() and target.stat().st_size == size:
+                try:
+                    _set_progress(phase="verify")
+                    _verify_current_download(target, expected)
+                except UpdateInstallError:
+                    pass
+                else:
+                    check_cancelled()
+                    return {"path": str(target), "name": target.name, "bytes": size, "sha256": expected}
+            partial.touch(exist_ok=True)
+            if not partial.is_file():
+                raise UpdateInstallError("更新缓存目录不可用")
+            download_file(url, partial, expected_sha256=expected, max_bytes=size, resume_size=size,
+                          timeout=DOWNLOAD_IDLE_TIMEOUT_SECONDS,
+                          headers={"User-Agent": _user_agent(), "Accept": "application/octet-stream"},
+                          progress=_track_bytes,
+                          cancel=check_cancelled, fallback_urls=(fallback_url,) if fallback_url else (),
+                          on_route=lambda kind: _set_progress(route=kind))
+            check_cancelled()
+            os.replace(partial, target)
+        except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+            if partial.is_file() and 0 < partial.stat().st_size < size:
+                raise UpdateInstallError("下载连接中断，已保留进度。再次下载可继续。") from exc
+            partial.unlink(missing_ok=True)
+            raise UpdateInstallError("下载连接中断，请重试。") from exc
+        except UpdateCancelled:
+            partial.unlink(missing_ok=True)
+            raise
+        except Exception as exc:
+            partial.unlink(missing_ok=True)
+            if isinstance(exc, UpdateInstallError):
+                raise
+            if "sha256 mismatch" in str(exc):
+                raise UpdateInstallError("安装包摘要不一致，已删除，请重新下载。") from exc
+            raise UpdateInstallError("下载未通过校验，请重新下载。") from exc
+    return {"path": str(target), "name": target.name, "bytes": size, "sha256": expected}
+
+
 def download_update(
-    url: str, sha256: str, file_name: str = "", fallback_url: str = "", *, expected_size: int = 0,
+    url: str, sha256: str, file_name: str = "", fallback_url: str = "", *,
+    expected_size: int = 0, target_version: str = "",
 ) -> dict[str, Any]:
     """Stream ``url`` into the update directory, verifying ``sha256``.
 
@@ -223,6 +338,8 @@ def download_update(
     directory = download_dir() / expected
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / name
+    if _allow_resume(name, target_version, expected_size):
+        return _download_resumable_update(url, target, expected, expected_size, fallback_url)
     handle, partial_name = tempfile.mkstemp(prefix=target.name + ".", suffix=".part", dir=target.parent)
     os.close(handle)
     partial = Path(partial_name)
@@ -237,7 +354,7 @@ def download_update(
         result = download_file(url, partial, expected_sha256=expected, max_bytes=budget,
                                timeout=DOWNLOAD_IDLE_TIMEOUT_SECONDS,
                                headers={"User-Agent": _user_agent(), "Accept": "application/octet-stream"},
-                               progress=lambda count, total: _set_progress(received=count, total=total),
+                               progress=_track_bytes,
                                cancel=check_cancelled, fallback_urls=(fallback_url,) if fallback_url else (),
                                connections=DEFAULT_CONNECTIONS,
                                on_route=lambda kind: _set_progress(route=kind))

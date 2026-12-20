@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="inline-file-composer" :style="{ '--composer-editor-max-height': composerEditorMaxHeight() }" @pointerdown="focusEmptyEditor" @contextmenu="$emit('contextmenu', $event)">
+  <div ref="root" class="inline-file-composer" data-app-edit-context-menu :style="{ '--composer-editor-max-height': composerEditorMaxHeight() }" @pointerdown="focusEmptyEditor" @contextmenu="$emit('contextmenu', $event)">
     <CommandPalette v-if="completionItems.length && !dismissed" :commands="completionItems" :active-index="activeIndex" @select="selectCompletion" />
     <div ref="editorHost" />
 

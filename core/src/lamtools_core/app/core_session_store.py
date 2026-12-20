@@ -332,6 +332,50 @@ class CoreDbSessionStore:
         return [record for record in records if member_id is None or record.member_id == member_id]
 
 
+    async def list_completion_ids(self, session_ids: list[str]) -> dict[str, str]:
+        """Stable display-only identity; session edits are not completions."""
+        if not session_ids:
+            return {}
+        db = self._db_provider()
+        turn = CoreThreadSnapshotTurn
+        thread = CoreThreadSnapshot
+        latest = (
+            select(turn.turn_id)
+            .where(turn.thread_id == thread.thread_id, turn.status.in_(("completed", "done")))
+            .order_by(turn.seq.desc(), turn.turn_id.desc())
+            .limit(1)
+            .correlate(thread)
+            .scalar_subquery()
+        )
+        result: dict[str, str] = {}
+        async with db.session_factory() as connection:
+            for start in range(0, len(session_ids), 400):
+                ids = session_ids[start : start + 400]
+                rows = (await connection.execute(
+                    select(thread.thread_id, latest).where(thread.thread_id.in_(ids))
+                )).all()
+                for thread_id, turn_id in rows:
+                    if turn_id:
+                        result[thread_id] = turn_id
+                # Older databases keep their terminal turns inline rather than
+                # in the indexed projection. Read only those legacy turn fields.
+                legacy = [thread_id for thread_id, turn_id in rows if not turn_id]
+                if not legacy:
+                    continue
+                inline = (await connection.execute(
+                    select(
+                        thread.thread_id,
+                        func.json_extract(thread.snapshot_json, "$.turns"),
+                        func.json_extract(thread.snapshot_json, "$.core.turns"),
+                    ).where(thread.thread_id.in_(legacy))
+                )).all()
+                for thread_id, app, core in inline:
+                    best = _last_inline_completed_turn(app, core)
+                    if best:
+                        result[thread_id] = best
+        return result
+
+
     async def migrate_legacy_metadata(self) -> int:
         """Explicit startup repair, never invoked by a history or list read."""
         db = self._db_provider()
@@ -932,6 +976,24 @@ async def delete_session_records(connection, session_ids: list[str]) -> None:
     await connection.execute(delete(CoreArrangeJob).where(CoreArrangeJob.thread_id.in_(owned_ids)))
     # Managed blobs may be shared by different attachment IDs, and reference
     # records may point at user-owned files. This transaction deletes rows only.
+
+
+def _last_inline_completed_turn(*sources: object) -> str:
+    candidates: list[tuple[int, str]] = []
+    for value in sources:
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                continue
+        if not isinstance(value, dict):
+            continue
+        for turn_id, turn in value.items():
+            if not turn_id or not isinstance(turn, dict) or turn.get("status") not in ("completed", "done"):
+                continue
+            seq = turn.get("last_seq") or turn.get("seq") or 0
+            candidates.append((seq if isinstance(seq, int) else 0, turn_id))
+    return max(candidates, default=(0, ""))[1]
 
 
 def session_record_from_snapshot(row: CoreThreadSnapshot) -> SessionRecord:

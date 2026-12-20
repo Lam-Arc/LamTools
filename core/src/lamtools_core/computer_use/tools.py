@@ -17,7 +17,7 @@ import threading
 import os
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from lamtools_core.browser import agent as host_channel
 from lamtools_core.file_library.image_delivery import prepare_image_delivery
@@ -94,6 +94,8 @@ def _ensure_target(hwnd: int, *, require_foreground: bool = False) -> win32.Wind
 
 # 实测不接收后台键盘消息的窗口类，命中直接走真实输入。
 # Chromium 和传统 Win32 控件都能后台收键盘，所以这里只列确定不行的 WinUI 系。
+MAX_TYPED_CHARACTERS = 4000
+
 _FOREGROUND_ONLY_KEYS = {
     "Notepad",                       # Windows 11 记事本，WinUI 3
     "ApplicationFrameWindow",        # UWP 外壳
@@ -526,7 +528,7 @@ def _type(args: dict[str, Any], active: session.Session) -> str:
     text = str(_arg(args, "text", ""))
     if not text:
         raise ValueError("text 不能为空")
-    if len(text) > 4000:
+    if len(text) > MAX_TYPED_CHARACTERS:
         raise ValueError("一次最多输入 4000 字符，长文本请分段")
     ref = str(_arg(args, "ref", "")).strip()
     mode = str(_arg(args, "mode", "unicode")).lower()
@@ -647,6 +649,7 @@ def _focus(args: dict[str, Any], active: session.Session) -> str:
 
 async def handle(
     call: ToolCall, *, work_root: str | Path, presentation: session.ControlPresentation = "capsule",
+    cancel_before_input: Callable[[], bool] | None = None,
 ) -> ToolResult:
     args = call.arguments if isinstance(call.arguments, dict) else {}
     action = str(args.get("action") or "").strip().lower()
@@ -739,7 +742,8 @@ async def handle(
             cancelled = threading.Event()
             try:
                 detail = await asyncio.to_thread(
-                    active.run_input, action, lambda: handler(args, active), cancelled=cancelled.is_set,
+                    active.run_input, action, lambda: handler(args, active),
+                    cancelled=lambda: cancelled.is_set() or (cancel_before_input is not None and cancel_before_input()),
                 )
             except asyncio.CancelledError:
                 cancelled.set()

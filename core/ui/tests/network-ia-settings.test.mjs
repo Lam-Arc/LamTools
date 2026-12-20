@@ -83,14 +83,14 @@ async function openSettings(view, section) {
 it("makes every settings section reachable from the gear entry", async () => {
   // user:“代理和高级网络设置置于设置页，不新增大量平级入口”+(六个分区都能打开，不再有写了却点不到的页面)。
   const { view } = await setup();
+  expect(view.get('[data-page="proxy"]').exists()).toBe(true);
+  expect(view.get('[data-page="acceleration"]').exists()).toBe(true);
   await openSettings(view);
   expect(
     view
       .findAll("[data-settings-section]")
       .map((tab) => tab.attributes("data-settings-section")),
   ).toEqual([
-    "acceleration",
-    "proxy",
     "network",
     "connections",
     "security",
@@ -137,7 +137,7 @@ it("saves global download settings with the current revision", async () => {
   const { view, rpc } = await setup();
   await view.get('[data-page="transfer"]').trigger("click");
   await flushPromises();
-  await view.get("[data-download-settings] button").trigger("click");
+  await view.get('button[aria-label="下载设置"]').trigger("click");
   await flushPromises();
   const save = view
     .findAll("[data-download-settings] button")
@@ -186,7 +186,8 @@ it("summarises the live connection on the overview", async () => {
 it("starts the proxy right after a subscription is saved", async () => {
   // user:“导入订阅之后会不会直接显示节点”+(保存后直接拉起代理，节点列表立刻出现)。
   const { view, rpc } = await setup({ proxy: { running: false, config_saved: false } });
-  await openSettings(view, "proxy");
+  await view.get('[data-page="proxy"]').trigger("click");
+  await flushPromises();
   await view
     .findAll("button")
     .find((button) => button.text().includes("添加订阅"))
@@ -232,7 +233,8 @@ it("switches between saved subscriptions", async () => {
       { id: "bbb", host: "backup.example.com", saved_at: "2026-11-21T11:00:00Z", active: false },
     ],
   });
-  await openSettings(view, "proxy");
+  await view.get('[data-page="proxy"]').trigger("click");
+  await flushPromises();
   expect(view.get("[data-active-subscription]").text()).toContain("sub.example.com");
   await view.get("[data-toggle-subscriptions]").trigger("click");
   await flushPromises();
@@ -262,7 +264,7 @@ it("opens a finished download on double click", async () => {
   await view.get('[data-page="transfer"]').trigger("click");
   await flushPromises();
   await view
-    .findAll(".nx-filter-tabs button")
+    .findAll("[role=radio]")
     .find((button) => button.text().includes("已完成"))
     .trigger("click");
   await flushPromises();

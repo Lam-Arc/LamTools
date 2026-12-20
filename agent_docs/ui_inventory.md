@@ -2,21 +2,21 @@
 
 由 `node scripts/ui-inventory.mjs` 从源码生成。范围包括 Sunday 桌面入口、界面及随附插件界面；不扫描移动端、官网、独立插件和归档。文件存在或匹配某种写法不等于该界面一定可达、组件可复用或存在缺陷。需要结合调用关系、实际状态和主题逐项核对。
 
-共 683 个文件。标记是粗略线索，不是问题数量：
+共 693 个文件。标记是粗略线索，不是问题数量：
 
-- button: 201
+- button: 205
 - checkbox: 38
-- switch: 15
+- switch: 17
 - range: 13
-- select: 37
+- select: 38
 - dialog: 26
-- event: 271
-- grid: 173
-- flex: 185
-- animation: 112
-- reduced-motion: 132
-- theme: 191
-- tokens: 191
+- event: 278
+- grid: 176
+- flex: 189
+- animation: 114
+- reduced-motion: 134
+- theme: 196
+- tokens: 192
 
 ## 原生控件候选
 
@@ -60,6 +60,7 @@
 | [core/desktop/tmp-gap-check.html](../core/desktop/tmp-gap-check.html) | — |
 | [core/desktop/tmp-gap-inner.html](../core/desktop/tmp-gap-inner.html) | — |
 | [core/desktop/tray.html](../core/desktop/tray.html) | — |
+| [core/src/lamtools_core/plugins/bundled/network-exploration/ui/browser.mjs](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/browser.mjs) | event |
 | [core/src/lamtools_core/plugins/bundled/network-exploration/ui/page.mjs](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/page.mjs) | event、grid、flex、animation、reduced-motion、theme、tokens |
 | [core/src/lamtools_core/plugins/bundled/network-exploration/ui/quick.mjs](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/quick.mjs) | — |
 | [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/AdvancedView.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/AdvancedView.vue) | button、switch、select、event |
@@ -254,6 +255,7 @@
 | [core/ui/src/components/LibrarySearchField.vue](../core/ui/src/components/LibrarySearchField.vue) | — |
 | [core/ui/src/components/LibraryViewToggle.vue](../core/ui/src/components/LibraryViewToggle.vue) | button、event |
 | [core/ui/src/components/LocalFilesView.vue](../core/ui/src/components/LocalFilesView.vue) | button、select、dialog、event、grid、flex、animation、theme、tokens |
+| [core/ui/src/components/ManagedDownloads.vue](../core/ui/src/components/ManagedDownloads.vue) | button、event |
 | [core/ui/src/components/markdownRenderCache.ts](../core/ui/src/components/markdownRenderCache.ts) | — |
 | [core/ui/src/components/MarkdownRenderer.vue](../core/ui/src/components/MarkdownRenderer.vue) | button、event、grid、flex、reduced-motion、theme、tokens |
 | [core/ui/src/components/MaterialsView.vue](../core/ui/src/components/MaterialsView.vue) | button、dialog、event、animation |
@@ -269,6 +271,7 @@
 | [core/ui/src/components/PingCaptureSandbox.vue](../core/ui/src/components/PingCaptureSandbox.vue) | button、event、grid、flex |
 | [core/ui/src/components/PlanLibraryView.vue](../core/ui/src/components/PlanLibraryView.vue) | button、event、animation |
 | [core/ui/src/components/PluginConfigPanel.vue](../core/ui/src/components/PluginConfigPanel.vue) | button、checkbox、select、event、grid、flex、animation、reduced-motion、tokens |
+| [core/ui/src/components/PluginDocumentFrame.vue](../core/ui/src/components/PluginDocumentFrame.vue) | event、theme |
 | [core/ui/src/components/PluginMarket.vue](../core/ui/src/components/PluginMarket.vue) | button、event、grid、flex、theme、tokens |
 | [core/ui/src/components/PluginModeHost.vue](../core/ui/src/components/PluginModeHost.vue) | grid、theme、tokens |
 | [core/ui/src/components/PluginRegionBlocks.vue](../core/ui/src/components/PluginRegionBlocks.vue) | button、checkbox、event、grid、flex、theme、tokens |
@@ -302,6 +305,8 @@
 | [core/ui/src/components/SendToDeviceMenu.vue](../core/ui/src/components/SendToDeviceMenu.vue) | button、event、grid、flex、theme、tokens |
 | [core/ui/src/components/SessionSidebar.vue](../core/ui/src/components/SessionSidebar.vue) | button、event、flex、animation、theme、tokens |
 | [core/ui/src/components/settings/MessageStreamSettings.vue](../core/ui/src/components/settings/MessageStreamSettings.vue) | button、switch、range、select、event、grid、flex、animation、reduced-motion、theme、tokens |
+| [core/ui/src/components/settings/SpeechRecognitionSettings.vue](../core/ui/src/components/settings/SpeechRecognitionSettings.vue) | button、event、grid、flex、reduced-motion、theme |
+| [core/ui/src/components/settings/SpeechSynthesisSettings.vue](../core/ui/src/components/settings/SpeechSynthesisSettings.vue) | button、select、event、grid、flex、theme |
 | [core/ui/src/components/SettingsDraftDialog.vue](../core/ui/src/components/SettingsDraftDialog.vue) | — |
 | [core/ui/src/components/settingsSections.ts](../core/ui/src/components/settingsSections.ts) | — |
 | [core/ui/src/components/SettingsShell.vue](../core/ui/src/components/SettingsShell.vue) | button、event、animation、reduced-motion |
@@ -367,7 +372,9 @@
 | [core/ui/src/composer/commandIcons.ts](../core/ui/src/composer/commandIcons.ts) | — |
 | [core/ui/src/composer/composerColumn.ts](../core/ui/src/composer/composerColumn.ts) | — |
 | [core/ui/src/composer/dictationAudio.ts](../core/ui/src/composer/dictationAudio.ts) | event |
+| [core/ui/src/composer/dictationPreferences.ts](../core/ui/src/composer/dictationPreferences.ts) | — |
 | [core/ui/src/composer/dictationProcessor.js](../core/ui/src/composer/dictationProcessor.js) | — |
+| [core/ui/src/composer/dictationSettingsLabels.ts](../core/ui/src/composer/dictationSettingsLabels.ts) | — |
 | [core/ui/src/composer/drafts.ts](../core/ui/src/composer/drafts.ts) | — |
 | [core/ui/src/composer/editorHeight.ts](../core/ui/src/composer/editorHeight.ts) | — |
 | [core/ui/src/composer/execution.ts](../core/ui/src/composer/execution.ts) | — |
@@ -546,6 +553,7 @@
 | [core/ui/src/plugins/consent.ts](../core/ui/src/plugins/consent.ts) | event |
 | [core/ui/src/plugins/context.ts](../core/ui/src/plugins/context.ts) | — |
 | [core/ui/src/plugins/contributions.ts](../core/ui/src/plugins/contributions.ts) | — |
+| [core/ui/src/plugins/downloadDocumentLayout.ts](../core/ui/src/plugins/downloadDocumentLayout.ts) | — |
 | [core/ui/src/plugins/pages.ts](../core/ui/src/plugins/pages.ts) | — |
 | [core/ui/src/plugins/registry.ts](../core/ui/src/plugins/registry.ts) | — |
 | [core/ui/src/plugins/styles.ts](../core/ui/src/plugins/styles.ts) | event |
@@ -634,6 +642,7 @@
 | [core/ui/src/styles/core-settings-permissions.css](../core/ui/src/styles/core-settings-permissions.css) | grid、flex、reduced-motion、theme、tokens |
 | [core/ui/src/styles/core-settings-surface.css](../core/ui/src/styles/core-settings-surface.css) | grid、flex、theme、tokens |
 | [core/ui/src/styles/core-settings-workspace.css](../core/ui/src/styles/core-settings-workspace.css) | grid、flex、reduced-motion、theme、tokens |
+| [core/ui/src/styles/download-workbench.css](../core/ui/src/styles/download-workbench.css) | event、grid、flex、animation、reduced-motion、theme、tokens |
 | [core/ui/src/styles/full-area-buttons.css](../core/ui/src/styles/full-area-buttons.css) | flex、reduced-motion、theme、tokens |
 | [core/ui/src/styles/hud-pill.css](../core/ui/src/styles/hud-pill.css) | event、flex、animation、reduced-motion |
 | [core/ui/src/styles/layout.css](../core/ui/src/styles/layout.css) | button、checkbox、range、event、grid、flex、animation、reduced-motion、theme、tokens |
@@ -717,7 +726,3 @@
 | [core/ui/src/workspace/useWorkspace.ts](../core/ui/src/workspace/useWorkspace.ts) | event |
 | [core/ui/src/workspace/visibility.ts](../core/ui/src/workspace/visibility.ts) | — |
 | [core/ui/thinking-lab.html](../core/ui/thinking-lab.html) | grid、flex、theme |
-| [core/ui/src/components/settings/SpeechRecognitionSettings.vue](../core/ui/src/components/settings/SpeechRecognitionSettings.vue) | button、event、grid、flex、reduced-motion、theme |
-| [core/ui/src/components/settings/SpeechSynthesisSettings.vue](../core/ui/src/components/settings/SpeechSynthesisSettings.vue) | button、select、event、grid、flex、theme |
-| [core/ui/src/composer/dictationPreferences.ts](../core/ui/src/composer/dictationPreferences.ts) | — |
-| [core/ui/src/composer/dictationSettingsLabels.ts](../core/ui/src/composer/dictationSettingsLabels.ts) | — |

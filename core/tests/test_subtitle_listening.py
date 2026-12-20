@@ -153,48 +153,49 @@ def test_closed_speaking_webview_cannot_keep_subtitle_forever(clock):
     assert store.subtitle_voice("new-window",True)=={"caption":None}
 
 
-def test_pending_native_realtime_action_retains_caption_and_defers_new_voice(clock, monkeypatch):
+def test_realtime_voice_cue_is_not_held_by_pending_action(clock, monkeypatch):
     from types import SimpleNamespace
 
     store = presets.DesktopText()
     monkeypatch.setattr(presets, "TEXT_PRESETS", store)
-    waiting = True
     app = FastAPI()
-    app.state.local_realtime = SimpleNamespace(hold_new_subtitle_voice=lambda: waiting)
+    app.state.local_realtime = SimpleNamespace(session=SimpleNamespace(
+        error=None, monitor=True, telemetry={"speaking": True},
+        main_agent=SimpleNamespace(running=True, pending=True)))
     app.include_router(create_core_router(), prefix="/api/core")
     local = TestClient(app, client=("127.0.0.1", 60001))
     path = "/api/core/overlay/presets/subtitle-voice"
     poll = lambda: local.post(path, json={"client": "our-window", "enabled": True}).json()
     assert poll() == {"caption": None}
     store.subtitle("Opened the window.")
-    for _ in range(7):
-        clock[0] += 1.5
-        assert poll() == {"caption": None}
-        assert state(store)["pages"][0]["text"] == "Opened the window."
-    waiting = False
+    clock[0] += .9
     assert poll()["caption"]["text"] == "Opened the window."
 
 
-def test_live_waveform_shows_without_caption_and_defers_first_page(clock):
+@pytest.mark.parametrize("reason", ["completed", "cancelled"])
+def test_live_waveform_does_not_freeze_or_hold_completed_caption(clock, reason):
     store = presets.DesktopText()
+    store.subtitle_voice("window", True)
     start = {"kind": "start", "session": "live-mic"}
     assert store.subtitle_listening(start, allow_unbound=True) == {"accepted": True, "playbackId": None}
-    initial = state(store)
-    assert initial["pages"] == []
-    assert initial["listening"]["frozen_at"] == clock[0]
-    clock[0] += .4
-    assert event(store, "frame", "live-mic", levels=[.4, .02, .8], text="Open the browser")["accepted"]
-    assert state(store)["listening"]["text"] == "Open the browser"
-    clock[0] += .3
-    store.subtitle("The browser is open.")
     assert state(store)["pages"] == []
-    assert event(store, "end", "live-mic", reason="completed", text="Open the browser")["accepted"]
-    release_at = clock[0] + presets.LISTEN_FINISH_SECONDS
-    clock[0] = release_at + .02
-    first = state(store)
-    assert "listening" not in first
-    assert first["pages"][0]["text"] == "The browser is open."
-    assert first["pages"][0]["starts_at"] == pytest.approx(release_at + .85)
+    assert event(store, "frame", "live-mic", levels=[.4, .02, .8], text="Consider a winter morning.")["accepted"]
+    store.subtitle("The library is open.")
+    expected = clock[0] + .85
+    clock[0] += .9
+    visible = state(store)
+    assert visible["listening"]["realtime"]
+    assert visible["pages"][0]["starts_at"] == pytest.approx(expected)
+    cue = store.subtitle_voice("window", True)["caption"]
+    assert cue["text"] == "The library is open."
+    assert store.subtitle_playback_ended(cue["playbackId"], reason, round(clock[0] * 1000))
+    assert not state(store)["pages"][0].get("awaiting_playback")
+    clock[0] += 2
+    assert event(store, "frame", "live-mic", levels=[.3], text="Still speaking.")["accepted"]
+    clock[0] = visible["pages"][0]["ends_at"] + .2
+    assert event(store, "frame", "live-mic", levels=[.3], text="Still speaking.")["accepted"]
+    assert not state(store)["pages"]
+    assert state(store)["listening"]["text"] == "Still speaking."
 
 
 def test_realtime_listening_and_share_badge_follow_live_session(clock, monkeypatch):
@@ -230,8 +231,7 @@ def test_realtime_listening_and_share_badge_follow_live_session(clock, monkeypat
     assert "realtime_sharing" not in client.get(base).json()
 
 
-@pytest.mark.parametrize("warm", [False, True])
-def test_realtime_intro_is_local_and_ready_requires_the_live_session(clock, monkeypatch, warm):
+def test_realtime_intro_is_local_and_ready_requires_the_live_session(clock, monkeypatch):
     from types import SimpleNamespace
 
     store = presets.DesktopText()
@@ -254,10 +254,8 @@ def test_realtime_intro_is_local_and_ready_requires_the_live_session(clock, monk
     session.error = "audio startup failed"
     assert not client.post(endpoint, json=ready).json()["accepted"]
     session.error = None
-    if warm:
-        session.telemetry["warmReady"] = False
-        assert not client.post(endpoint, json=ready).json()["accepted"]
-        session.telemetry["warmReady"] = True
+    assert not client.post(endpoint, json=ready).json()["accepted"]
+    session.telemetry["firstFrameReceivedAt"] = 1000
     assert client.post(endpoint, json=ready).json()["accepted"]
     result = client.get(base).json()
     assert result["subtitle"] is None  # A courtesy greeting is visual only, never a TTS/Agent subtitle.

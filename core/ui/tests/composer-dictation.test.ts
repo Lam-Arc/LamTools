@@ -16,7 +16,7 @@ function render() {
   return mount(ComposerDictation, { props: { session: 'chat1' } })
 }
 beforeEach(() => {
-  ready = ['zh']
+  ready = ['mixed']
   vi.clearAllMocks()
   localStorage.clear()
   vi.mocked(capturePcm).mockImplementation(async (onFrame) => {
@@ -25,22 +25,22 @@ beforeEach(() => {
   })
   vi.mocked(splitNative).mockImplementation(async (_cmd, args) => {
     const { kind } = args.request as { kind: string }
-    if (kind === 'install') ready = ['zh']
+    if (kind === 'install') ready = ['mixed']
     if (kind === 'feed') return { text: '今天' }
     if (kind === 'finish') return { text: '今天的会议记录' }
     return { ready, busy: false, downloads: { zh: 42531842, mixed: 155162865 } }
   })
 })
 
-it('first click only offers offline packs; downloading never turns the microphone on', async () => {
+it('first click only offers the Mixed module; downloading never turns the microphone on', async () => {
   ready = []
   const view = render()
   expect(splitNative).not.toHaveBeenCalled()
   await view.get('[data-dictation-mic]').trigger('click')
   await flushPromises()
-  expect(view.text()).toContain('43 MB')
+  expect(view.text()).not.toContain('43 MB')
   expect(view.text()).toContain('155 MB')
-  await view.get('[data-pack=zh]').trigger('click')
+  await view.get('[data-pack=mixed]').trigger('click')
   await flushPromises()
   expect(capturePcm).not.toHaveBeenCalled()
   expect(view.emitted('commit')).toBeUndefined()
@@ -107,17 +107,32 @@ it('queues the first capture frame until the recognizer is ready', async () => {
     .toEqual(['status', 'begin', 'feed'])
 })
 
-it('a failed optional installation cannot disable a different working pack', async () => {
+it('never uses a legacy zh cache as a fallback after a failed Mixed installation', async () => {
+  localStorage.setItem('sunday.dictation.pack', 'zh')
   vi.mocked(splitNative).mockResolvedValueOnce({ ready: ['zh'], issue: 'network', busy: false, pack: 'mixed' })
   const view = render()
   await view.get('[data-dictation-mic]').trigger('click')
   await flushPromises()
-  expect(capturePcm).toHaveBeenCalledTimes(1)
-  expect(splitNative).toHaveBeenCalledWith('native_dictation', {
-    request: expect.objectContaining({ kind: 'begin', pack: 'zh' }),
-  })
+  expect(capturePcm).not.toHaveBeenCalled()
+  expect(view.find('[data-pack=zh]').exists()).toBe(false)
+  expect(view.get('[data-pack=mixed]').text()).toContain('下载语音识别模块')
+  expect(vi.mocked(splitNative).mock.calls.map(([, args]) => args.request)).toEqual([{ kind: 'status' }])
+  expect(localStorage.getItem('sunday.dictation.pack')).toBe('zh')
 })
-
+it('starts Mixed even with older zh preference and uses only embedded VAD for continuous speech', async () => {
+  localStorage.setItem('sunday.dictation.pack', 'zh')
+  vi.mocked(splitNative).mockResolvedValueOnce({ ready: ['zh', 'mixed'], turns_ready: true, busy: false })
+  const view = render()
+  await view.get('[data-dictation-mic]').trigger('contextmenu')
+  await flushPromises()
+  await view.get('[data-speech-turns]').trigger('click')
+  await flushPromises()
+  expect(splitNative).toHaveBeenCalledWith('native_dictation', {
+    request: expect.objectContaining({ kind: 'begin', pack: 'mixed', turns: true }),
+  })
+  expect(vi.mocked(splitNative).mock.calls.map(([, args]) => (args.request as { kind: string }).kind))
+    .toEqual(['status', 'begin'])
+})
 it('a late result cannot edit a different conversation', async () => {
   const view = render()
   await view.get('[data-dictation-mic]').trigger('click')

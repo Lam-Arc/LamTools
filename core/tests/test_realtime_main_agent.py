@@ -27,16 +27,17 @@ async def until(predicate):
     pytest.fail("main Agent did not reach the expected step")
 
 
-def node(seq, text, *, ending=False):
+def node(seq, text, *, ending=False, boundary="aligned_pause"):
     return dict(seq=seq, text=text, speaking=not ending, speechNode=dict(
-        turn=seq//10, offset=seq+1, reason="turn_end" if ending else "aligned_pause",
+        turn=seq//10, offset=seq+1, reason="turn_end" if ending else boundary,
         **({} if ending else {"audio_ms": 320*(seq+1)}),
     ))
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("first_finishes", [False, True])
-async def test_next_main_agent_request_takes_all_guidance_without_interrupting_current_output(make, first_finishes):
+@pytest.mark.parametrize("boundary", ["native_punctuation", "aligned_pause"])
+async def test_next_main_agent_request_takes_all_guidance_without_interrupting_current_output(make, first_finishes, boundary):
     calls, captions = [], []
     first_in_flight, release_first = asyncio.Event(), asyncio.Event()
     steering = RuntimeTaskRegistry()
@@ -64,9 +65,9 @@ async def test_next_main_agent_request_takes_all_guidance_without_interrupting_c
     send = lambda cmd, **kw: service.dispatch(dict(action=cmd, id=ID, **kw))
     try:
         await send("start")
-        assert (await send("input", **node(0, "confirmed A")))["speechReceipt"] == {"turn": 0, "offset": 1}
+        assert (await send("input", **node(0, "confirmed A", boundary=boundary)))["speechReceipt"] == {"turn": 0, "offset": 1}
         await asyncio.wait_for(first_in_flight.wait(), 1)
-        assert (await send("input", **node(1, "confirmed B")))["speechReceipt"] == {"turn": 0, "offset": 2}
+        assert (await send("input", **node(1, "confirmed B", boundary=boundary)))["speechReceipt"] == {"turn": 0, "offset": 2}
         assert (await send("input", **node(2, "confirmed C", ending=True)))["speechReceipt"] == {"turn": 0, "offset": 3}
         assert "speechReceipt" not in await send("input", **node(2, "same IPC retry", ending=True))
         assert "speechReceipt" not in await send("status")
@@ -85,7 +86,7 @@ async def test_next_main_agent_request_takes_all_guidance_without_interrupting_c
 
 
 @pytest.mark.asyncio
-async def test_saved_realtime_constraints_warm_and_run_with_new_history_for_each_session(make, isolated_config_root):
+async def test_saved_realtime_constraints_run_with_new_history_for_each_session_without_warming(make, isolated_config_root):
     from lamtools_core.config.realtime_preferences import REALTIME_NAMESPACE, realtime_constraints, validated_constraints
     from lamtools_core.config.settings_store import set_setting
 
@@ -112,12 +113,12 @@ async def test_saved_realtime_constraints_warm_and_run_with_new_history_for_each
         for i, (saved, speech, id_) in enumerate(((first_rules, "first content", "a" * 32),
                                                    (second_rules, "second content", "b" * 32))):
             set_setting(REALTIME_NAMESPACE, {"constraints": saved})
-            await service.dispatch(dict(action="start", id=id_, warm=True))
-            await until(lambda: len(actual) == 2 * i + 1)
+            await service.dispatch(dict(action="start", id=id_))
+            assert len(actual) == i
             await service.dispatch(dict(action="input", id=id_, **node(0, speech, ending=True)))
-            await until(lambda: len(actual) == 2 * i + 2)
-            warm, turn = actual[-2][1], actual[-1][1]
-            assert warm.messages[0].content == turn.messages[0].content
+            await until(lambda: len(actual) == i+1)
+            tag, turn = actual[-1]
+            assert tag=="turn"
             assert turn.messages[0].content.endswith(saved)
             assert "authorization checks above" in turn.messages[0].content
             assert [msg.content for msg in turn.messages if msg.role == "user"] == [speech]
@@ -184,12 +185,20 @@ async def test_settings_save_changes_next_tool_continuation_in_same_realtime_tur
         await service.close()
 
 
-def test_realtime_http_routes_confirmed_name_through_main_agent_tool(make):
+@pytest.mark.parametrize(('spoken', 'app_name'), [
+    ('帮我用合适的工具算一道算术题。', '计算器'),
+    ('我想在轻量应用里记几行纯文字草稿。', '记事本'),
+])
+def test_realtime_http_launches_the_registered_gui_object_selected_by_the_model(make, monkeypatch, fake_native_monitor, spoken, app_name):
     import time
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from lamtools_core.local_models.realtime import create_realtime_router
 
+    from lamtools_core.local_models import realtime_capture as screen
+    display = screen.Display("QA-WINDOW", (0,0,1920,1080))
+    fake_native_monitor(display)
+    monkeypatch.setattr(screen.win32, "IS_WINDOWS", True)
     requests, actions, captions = [], [], []
     class Caller:
         async def stream(self, request):
@@ -198,23 +207,24 @@ def test_realtime_http_routes_confirmed_name_through_main_agent_tool(make):
                 assert any(tool["function"]["name"]=="realtime_desktop" for tool in request.tools)
                 yield LLMStreamEvent(kind="done", finish_reason="tool_calls", tool_calls=[
                     LLMToolCall(id="app-1", name="realtime_desktop", arguments={
-                        "action":"launch_app", "evidence":"请启动系统的计算器应用",
+                        "action":"launch_app", "app_name":app_name,
                     }),
                 ])
             else:
-                assert any(msg.role=="tool" and "已打开「计算器」" in str(msg.content) for msg in request.messages)
-                yield LLMStreamEvent(kind="content_delta", content="已打开计算器。")
+                assert any(msg.role=="tool" and f"已打开「{app_name}」" in str(msg.content) for msg in request.messages), request.messages
+                yield LLMStreamEvent(kind="content_delta", content=f"已打开{app_name}。")
                 yield LLMStreamEvent(kind="done", finish_reason="stop")
 
     class Desktop:
-        def __init__(self, monitor):
-            assert monitor==(0,0,1920,1080)
-        async def open(self, goal):
+        def __init__(self, monitor, source):
+            assert monitor == display.bounds and source.display == display
+        async def open_realtime(self, goal, authority):
+            assert authority()
             actions.append(("start", goal))
         async def launch_app_verified(self, name, live):
             assert live()
             actions.append(("app", name))
-            return "verified", "已打开「计算器」。"
+            return "verified", f"已打开「{name}」。"
         def release(self):
             actions.append(("release", None))
 
@@ -223,23 +233,33 @@ def test_realtime_http_routes_confirmed_name_through_main_agent_tool(make):
                        main_agent_factory=lambda service, session:
                        RealtimeMainAgent(service, session, steering, client=Caller()))
     app = FastAPI()
-    app.include_router(create_realtime_router(service), prefix="/api/core")
+    app.include_router(create_realtime_router(service, native_token="synthetic-native"), prefix="/api/core")
     with TestClient(app, client=("127.0.0.1", 60001)) as client:
         def req(action, **kw):
             return client.post("/api/core/realtime", headers={"Origin":"http://tauri.localhost"},
                                json=dict(action=action,id=ID,**kw))
         assert req("start", source="opencode-go", monitor=[0,0,1920,1080]).status_code==409
-        assert req("start", monitor=[0,0,1920,1080]).status_code==200
-        assert req("input", **node(0, "请启动系统的计算器应用")).status_code==200
+        raw = dict(name=display.name,bounds=display.bounds)
+        assert req("start", nativeDisplay=raw).status_code == 403
+        assert client.post("/api/core/realtime", headers={"X-Sunday-Models":"synthetic-native"},
+            json=dict(action="start",id=ID,nativeDisplay=raw)).status_code == 200
+        until = time.monotonic()+2
+        while not req("status").json().get("firstFrameReceivedAt") and time.monotonic()<until:
+            time.sleep(.005)
+        assert req("status").json()["firstFrameReceivedAt"] > 0
+        assert req("input", **node(0, spoken)).status_code==200
         until = time.monotonic()+2
         while not captions and time.monotonic()<until:
             time.sleep(.005)
-        assert captions == ["已打开计算器。"]
-        assert actions == [("start","请启动系统的计算器应用"), ("app","计算器"), ("release",None)]
+        assert captions == [f"已打开{app_name}。"]
+        assert actions[0][0] == "start" and actions[1] == ("app",app_name)
+        fields = next(t["function"]["parameters"]["properties"] for t in requests[0].tools
+                      if t["function"]["name"] == "realtime_desktop")
+        assert "app_name" in fields and "evidence" not in fields
         assert req("stop").json()["state"] == "stopped"
 
 
-def test_selected_normal_model_reaches_standard_opencode_transport_without_legacy_mode(tmp_path, monkeypatch):
+def test_selected_normal_model_reaches_standard_opencode_transport_without_legacy_mode(tmp_path, monkeypatch, fake_native_monitor):
     import json
     import time
     import httpx
@@ -273,6 +293,10 @@ def test_selected_normal_model_reaches_standard_opencode_transport_without_legac
                               content=b'data: {"choices":[{"delta":{"content":"WAIT"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs:original(**kwargs, transport=httpx.MockTransport(transport)))
 
+    from lamtools_core.local_models import realtime_capture as screen
+    display = screen.Display("QA-WINDOW", (0,0,1920,1080))
+    fake_native_monitor(display)
+    monkeypatch.setattr(screen.win32, "IS_WINDOWS", True)
     app = create_core_agent_http_app(core_db=tmp_path / "test.db", data_dir=tmp_path / "data",
                                     work_root=tmp_path / "project")
     with TestClient(app, client=("127.0.0.1", 50001)) as client:
@@ -290,32 +314,27 @@ def test_selected_normal_model_reaches_standard_opencode_transport_without_legac
         assert call("start", modelRecord="disabled-selection",monitor=mon).status_code == 409
         assert call("start", modelRecord="vision-normal-selection").status_code == 400
         assert call("start", modelRecord="deepseek-v4.1-flash",monitor=mon).status_code == 409
-        response = call("start", modelRecord="vision-normal-selection",monitor=mon,warm=True)
+        response = client.post("/api/core/realtime", headers={"X-Sunday-Models":"test-local-model-token"},
+            json=dict(action="start",id=ID,modelRecord="vision-normal-selection",
+                      nativeDisplay={"name":display.name,"bounds":mon}))
         assert response.status_code == 200
         assert response.json()["source"] == "opencode-go"
         assert response.json()["modelLabel"] == "Ordinary Vision"
-        for _ in range(300):
-            if call("status").json().get("warmReady") is True:
-                break
-            time.sleep(.01)
-        assert call("status").json()["warmReady"] is True
+        assert not sent  # Entering the mode does not prewarm the model.
         assert call("input", **node(0, "confirmed ordinary model")).status_code == 200
         for _ in range(300):
-            if len(sent) == 2:
+            if len(sent) == 1:
                 break
             time.sleep(.01)
-        assert len(sent) == 2
-        url, key, session, body = sent[1]
-        assert session and sent[0][2] == session and sent[0][3]["max_tokens"] == 12
+        assert len(sent) == 1
+        url, key, session, body = sent[0]
+        assert session
         assert str(url) == "https://opencode.ai/inference/go/openai/v1/chat/completions"
         assert key == "Bearer safe-fake-key"
         assert body["model"] == "deepseek-v4.1-flash"
         assert body["max_tokens"] == 4096
-        for payload in (sent[0][3], body):
-            assert any(
-                item["role"] == "system" and "For simple replies, use no more than 30 characters."
-                in item["content"] for item in payload["messages"]
-            )
+        assert any(item["role"] == "system" and "For simple replies, use no more than 30 characters."
+                   in item["content"] for item in body["messages"])
         assert {"realtime_screen", "realtime_desktop"} == {tool["function"]["name"] for tool in body["tools"]}
         assert any(item["role"] == "user" and item["content"] == "confirmed ordinary model"
                    for item in body["messages"])
@@ -329,11 +348,11 @@ def test_selected_normal_model_reaches_standard_opencode_transport_without_legac
         assert saved.status == "ok"
         assert call("input", **node(1, "after saving without restart", ending=True)).status_code == 200
         for _ in range(300):
-            if len(sent) == 3:
+            if len(sent) == 2:
                 break
             time.sleep(.01)
-        assert len(sent) == 3 and sent[2][2] == session
-        updated = sent[2][3]["messages"]
+        assert len(sent) == 2 and sent[1][2] == session
+        updated = sent[1][3]["messages"]
         assert [m["role"] for m in updated if rule in m["content"]] == ["system"]
         assert any(m["content"] == "confirmed ordinary model" for m in updated if m["role"] == "user")
         assert all(rule not in m["content"] for m in body["messages"])
@@ -346,6 +365,68 @@ def test_selected_normal_model_reaches_standard_opencode_transport_without_legac
             if call("status").json().get("replySeq", 0):
                 break
             time.sleep(.01)
-        assert len(sent) == 3
+        assert len(sent) == 2
         assert call("status").json()["replySeq"] == 1
         assert call("stop").json()["state"] == "stopped"
+
+
+@pytest.mark.asyncio
+async def test_realtime_wire_marks_new_nodes_and_distinguishes_first_output_channels(monkeypatch):
+    from lamtools_core.llm import ChatMessage, LLMRequest
+    from lamtools_core.local_models.realtime_agent import _ObservedRealtimeClient
+    from lamtools_voice import realtime_latency as qa
+
+    stamps = []
+    monkeypatch.setattr(qa, "stamp", lambda layer, event, **fields: stamps.append((layer, event, fields)))
+
+    class Client:
+        async def stream(self, request):
+            assert request.metadata["_qa_realtime_wire"]
+            yield LLMStreamEvent(kind="usage")
+            yield LLMStreamEvent(kind="content_delta", content=" ")
+            yield LLMStreamEvent(kind="thinking_delta", content="PRIVATE-THINKING")
+            yield LLMStreamEvent(kind="thinking_delta", content="PRIVATE-MORE")
+            yield LLMStreamEvent(kind="tool_call_delta", metadata={"tool_calls_delta":[{"value":"PRIVATE-TOOL"}]})
+            yield LLMStreamEvent(kind="content_delta", content="PRIVATE-REPLY")
+            yield LLMStreamEvent(kind="done", finish_reason="stop")
+
+    client = _ObservedRealtimeClient(Client())
+    speech = {"turn":0,"reason":"aligned_pause","audio_ms":320,"offset":1}
+    fragments = [
+        ChatMessage(role="user", content="PRIVATE-FIRST", metadata={"guidance_ids": ["speech:0:native_punctuation:480:3"]}),
+        ChatMessage(role="user", content="PRIVATE-SECOND", metadata={"guidance_ids": ["speech:0:native_punctuation:480:5"]}),
+        ChatMessage(role="user", content="PRIVATE-TAIL", metadata={"guidance_ids": ["speech:0:turn_end:None:7"]}),
+    ]
+    req = LLMRequest(model="local", messages=fragments, metadata={"_qa_realtime_initial_node": speech})
+    for _ in range(2):
+        assert len([event async for event in client.stream(req)]) == 7
+    [first, second] = [fields for _, event, fields in stamps if event == "request_built"]
+    assert len(first["nodes"]) == len(first["new_nodes"]) == 4
+    assert [(n["offset"], n["reason"]) for n in first["new_nodes"]] == [
+        (1, "aligned_pause"), (3, "native_punctuation"), (5, "native_punctuation"), (7, "turn_end"),
+    ]
+    assert len(second["nodes"]) == 4 and second["new_nodes"] == []
+    assert first["wire"] != second["wire"]
+    first_wire = [(event, fields) for _,event,fields in stamps if fields.get("wire") == first["wire"]]
+    assert [event for event, _ in first_wire] == [
+        "request_built","first_model_output","first_thinking","first_tool_payload","first_text",
+        "stream_response_end","stream_finished"]
+    assert first_wire[1][1]["output_kind"] == "thinking"
+    assert "PRIVATE-" not in repr(stamps)
+
+
+@pytest.mark.asyncio
+async def test_transport_send_reports_route_without_exposing_remote_correlation_header(monkeypatch):
+    from lamtools_core.llm import LLMRequest
+    from lamtools_voice import realtime_latency as qa
+
+    stamps = []
+    monkeypatch.setattr(qa, "DIRECTORY", "test")
+    monkeypatch.setattr(qa, "stamp", lambda layer,event,**fields: stamps.append((layer,event,fields)))
+    req = LLMRequest(model="local",messages=[],metadata={"_qa_realtime_wire":"mock-wire"})
+    for local, route in [(True,"loopback_tide"),(False,"remote_provider")]:
+        headers, extra = qa.transport_fields(req,local)
+        assert headers == ({"X-Sunday-QA-Latency":"mock-wire"} if local else {})
+        await extra["extensions"]["trace"]("http11.send_request_body.complete", {"data":"PRIVATE"})
+        assert ("core","http_body_sent",{"wire":"mock-wire","route":route}) in stamps
+    assert "PRIVATE" not in repr(stamps)

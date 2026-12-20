@@ -90,6 +90,8 @@ export interface CoreApiMapper<TRaw, TCore> {
 // ---------------------------------------------------------------------------
 
 export interface CoreSessionListItem {
+  /** Identity of the latest completed turn for the unread sidebar mark. */
+  completionId?: string;
   id: string;
   title: string;
   createdAt: string;

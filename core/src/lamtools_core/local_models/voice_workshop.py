@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 from uuid import uuid4
@@ -21,10 +22,10 @@ import wave
 
 import httpx
 
-from . import dictation_assets, studio_assets, voice_training_assets as assets
-from .device import device_snapshot
+from . import studio_assets, voice_training_assets as assets
+from . import trained_voice_assets as trained_assets
 from .private_s2 import Registry as PrivateS2Registry
-from lamtools_voice import dictation_files
+from lamtools_voice import dictation_files, shared_base_adapter as shared, sunday_trained_voice as trained
 from lamtools_voice.training_transcript import transcribe_audio
 
 
@@ -34,8 +35,8 @@ _MAX_SAMPLE = 120_000_000
 _STT_ERRORS = {"missing", "integrity", "format", "too_long", "no_speech", "invalid", "unsupported", "engine", "timeout"}
 _JOB_ERRORS = {"unsupported", "memory", "space", "runtime", "network", "integrity", "cancelled",
                "few_samples", "gpu", "audio", "codec", "base", "train", "speaker", "quality", "timeout", "format",
-               "preview", "engine"}
-_PHASES = {"prepare_assets", "prepare", "encode", "train", "export", "verify"}
+               "preview", "engine", "setup_required"}
+_PHASES = {"prepare_assets", "prepare", "encode", "train", "export", "verify", "preview"}
 _PHASE_ALIASES = {"preparing": "prepare_assets", "checking": "prepare", "encoding": "encode",
                   "training": "train", "validating": "verify", "exporting": "export", "packaging": "export"}
 
@@ -109,18 +110,33 @@ def _digest(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def _result(model_dir, label):
-    outputs = {"talker.gguf": model_dir / "talker.gguf", "speaker.spk": model_dir / "speaker.spk"}
-    with outputs["talker.gguf"].open("rb") as f:
-        if f.read(4) != b"GGUF":
+def _result(model_dir, label, *, compact=False):
+    file = shared.ADAPTER if compact else "talker.gguf"
+    outputs = {name: model_dir / name for name in (file, shared.SPEAKER)}
+    if compact:
+        # A compact job must not publish even an accidental second full model.
+        # This directory is still a private temporary workspace at this point.
+        expected = {shared.ADAPTER, shared.SPEAKER, "training.json"}
+        entries = list(model_dir.iterdir())
+        if ({path.name for path in entries} != expected
+                or any(not path.is_file() or path.is_symlink() or path.is_junction() for path in entries)):
             raise ValueError("quality")
+        shared.read(outputs[file])
+        shared.validate_speaker(outputs[shared.SPEAKER])
+    else:
+        with outputs[file].open("rb") as f:
+            if f.read(4) != b"GGUF":
+                raise ValueError("quality")
     if outputs["speaker.spk"].stat().st_size != 8192:
         raise ValueError("quality")
     scores = json.loads((model_dir / "training.json").read_bytes())
     for key in ("baseline_holdout_loss", "selected_holdout_loss"):
         if type(scores.get(key)) not in (float, int) or not math.isfinite(scores[key]):
             raise ValueError("quality")
-    result = {"version": 1, "label": label, "sha256": {k: _digest(v) for k, v in outputs.items()}}
+    result = {"version": 2 if compact else 1, "label": label,
+              "sha256": {k: _digest(v) for k, v in outputs.items()}}
+    if compact:
+        result["base_sha256"] = shared.BASE_SHA256
     (model_dir / "manifest.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf8")
 
 
@@ -130,9 +146,13 @@ def _manifest(directory):
         if raw.is_symlink() or raw.stat().st_size > 2048 or directory.is_symlink() or directory.is_junction():
             return None
         data = json.loads(raw.read_bytes())
-        if data.get("version") != 1 or _valid_name(data["label"]) != data["label"]:
+        version = data.get("version")
+        if type(version) is not int or version not in (1, 2) or _valid_name(data["label"]) != data["label"]:
             return None
-        if set(data["sha256"]) != {"talker.gguf", "speaker.spk"} or any(
+        if version == 2 and data.get("base_sha256") != shared.BASE_SHA256:
+            return None
+        file = shared.ADAPTER if version == 2 else "talker.gguf"
+        if set(data["sha256"]) != {file, shared.SPEAKER} or any(
             not isinstance(v, str) or not re.fullmatch("[0-9a-f]{64}", v) for v in data["sha256"].values()
         ):
             return None
@@ -141,6 +161,73 @@ def _manifest(directory):
         return data
     except (KeyError, AttributeError, TypeError, ValueError, OSError):
         return None
+
+
+def _read_external(path, limit, issue):
+    try:
+        path = _safe_dir(path)
+        if not path.is_file():
+            raise ValueError("import_files")
+        with path.open("rb") as handle:
+            data = handle.read(limit + 1)
+    except (ValueError, OSError) as exc:
+        if str(exc) in {"import_files", "integrity"} or isinstance(exc, OSError):
+            raise ValueError("import_files") from None
+        raise
+    if not data or len(data) > limit:
+        raise ValueError(issue)
+    return data
+
+
+def _external_voice_files(selected):
+    if not isinstance(selected, list) or not 1 <= len(selected) <= 3:
+        raise ValueError("import_files")
+    paths = {}
+    for value in selected:
+        if not isinstance(value, str) or not 0 < len(value) <= 4096 or "\0" in value:
+            raise ValueError("import_files")
+        path = Path(value)
+        if not path.is_absolute() or path.drive.startswith("\\\\") or ":" in str(path)[len(path.drive):]:
+            raise ValueError("import_files")
+        suffix = path.suffix.lower()
+        name = ("manifest.json" if path.name.lower() == "manifest.json" else
+                shared.ADAPTER if suffix == ".lora" else shared.SPEAKER if suffix == ".spk" else "")
+        if not name:
+            raise ValueError("import_format")
+        if name in paths:
+            raise ValueError("import_files")
+        paths[name] = path
+    manifest = paths.pop("manifest.json", None)
+    required = {shared.ADAPTER, shared.SPEAKER}
+    document = None
+    if manifest is not None:
+        try:
+            document = json.loads(_read_external(manifest, 2048, "import_format"))
+            if not isinstance(document, dict) or type(document.get("version")) is not int or document["version"] != 2:
+                raise ValueError("import_format")
+            if document.get("base_sha256") != shared.BASE_SHA256:
+                raise ValueError("import_base")
+            digests = document.get("sha256")
+            if (not isinstance(digests, dict) or set(digests) != required
+                    or any(not isinstance(v, str) or len(v) != 64 or
+                           any(c not in "0123456789abcdef" for c in v) for v in digests.values())):
+                raise ValueError("import_format")
+            label = _valid_name(document.get("label"))
+        except (UnicodeError, ValueError) as exc:
+            raise ValueError(str(exc) if str(exc) in {"import_files", "import_base"} else "import_format") from None
+        if not paths:
+            paths = {name: manifest.parent / name for name in required}
+    else:
+        adapter = paths.get(shared.ADAPTER)
+        label = (adapter.parent.name if adapter and adapter.name.lower() == shared.ADAPTER else
+                 (adapter.stem if adapter else ""))[:48]
+        try:
+            label = _valid_name(label)
+        except ValueError:
+            label = "导入音色"
+    if set(paths) != required:
+        raise ValueError("import_files")
+    return paths, document, label
 
 
 def _subprocess_env(*, cuda=False):
@@ -176,7 +263,15 @@ class VoiceWorkshop:
         self._cancel = False
         self._preview_voice = ""
         self._phase, self._progress, self._issue = "", 0, ""
+        self._voice_import_lock = threading.Lock()
         self._asr_lock = asyncio.Lock()
+        self._ffmpeg_lock = asyncio.Lock()
+        self._setup_task = False
+        self._setup_phase = ""
+        self._setup_done = 0
+        self._setup_total = 0
+        self._setup_issue = ""
+        self._setup_verified = False
         self._asr_jobs: dict[str, tuple[asyncio.Task, float]] = {}
         self._runtime = None
         self._private_s2 = PrivateS2Registry(self.root, _valid_name)
@@ -184,6 +279,12 @@ class VoiceWorkshop:
 
     def busy(self):
         return self._job is not None and not self._job.done()
+
+    def preparing(self):
+        return self._setup_task and self.busy()
+
+    def training_busy(self):
+        return self.busy() and not self._setup_task
 
     def _catalog(self):
         _safe_dir(self.voices)
@@ -200,9 +301,83 @@ class VoiceWorkshop:
     def _status(self):
         packet = {"busy": self.busy(), "phase": self._phase, "progress": self._progress,
                   "issue": self._issue, "voices": self._catalog()}
+        packet["setup"] = self._setup_status()
         if self._preview_voice:
             packet["previewVoice"] = self._preview_voice
         return packet
+
+    def _setup_status(self):
+        # Status must stay responsive while native libraries/model archives are
+        # being verified or extracted. Do not re-hash them to paint a progress row.
+        if self.preparing():
+            return {"state": "preparing", "knownBytes": 0, "additional": True,
+                    "phase": self._setup_phase, "currentBytes": self._setup_done,
+                    "currentTotal": self._setup_total}
+        try:
+            spec = self._workshop_release()
+            if spec is None:
+                status = {"state": "failed", "knownBytes": 0, "additional": False,
+                          "issue": "unsupported", "playbackReady": False, "playbackBytes": 0}
+            else:
+                status = assets.setup_status(_safe_dir(self.assets), dev_ready=self._setup_verified)
+                ready, remaining = trained_assets.runtime_status(self._trained_store, spec)
+                status.update(playbackReady=ready, playbackBytes=remaining)
+                status["knownBytes"] += trained_assets.runtime_remaining(self._trained_store, spec, remaining)
+                if not ready and status["state"] == "ready":
+                    status["state"] = "missing"
+        except (ValueError, OSError):
+            status = {"state": "unknown", "knownBytes": 0, "additional": True}
+        if self._setup_issue:
+            status.update(state="failed", issue=self._setup_issue, failedPhase=self._setup_phase)
+        return status
+
+    def _workshop_release(self):
+        spec, _device = trained_assets.compatible_release()
+        return spec
+
+    def _setup_report(self, phase, count, total):
+        self._setup_phase = phase
+        self._setup_done, self._setup_total = count, total
+
+    async def _prepare_assets(self, paths=None, copy_temporary=False):
+        try:
+            root = _safe_dir(self.assets)
+            if paths is not None:
+                for path in paths:
+                    job = asyncio.create_task(asyncio.to_thread(
+                        assets.cache_import, root, path, self._setup_report, lambda: self._cancel,
+                        copy_temporary=copy_temporary))
+                    try:
+                        await asyncio.shield(job)
+                    except asyncio.CancelledError:
+                        self._cancel = True
+                        await asyncio.gather(job, return_exceptions=True)
+                        raise
+                return
+            spec = await asyncio.to_thread(self._workshop_release)
+            if spec is None:
+                raise ValueError("unsupported")
+            runtime = await assets.prepare(root, lambda *_: None,
+                    lambda: self._cancel, transfer=self._setup_report,
+                    ffmpeg_lock=self._ffmpeg_lock)
+            # A source-build QA runtime can be outside the managed directory.
+            self._setup_verified = not runtime.get("embedded", False)
+            if self._cancel:
+                raise InterruptedError
+            self._setup_report("runtime", 0, 0)
+            await trained_assets.install(
+                self._trained_store, spec, lambda phase, _: self._setup_report(phase, 0, 0)
+                if phase in {"verify", "extract"} else None,
+                transfer=lambda count, total: self._setup_report("runtime", count, total),
+            )
+        except (InterruptedError, asyncio.CancelledError):
+            self._setup_issue = "cancelled"
+        except (httpx.HTTPError, TimeoutError):
+            self._setup_issue = "network"
+        except ValueError as exc:
+            self._setup_issue = str(exc) if str(exc) in _JOB_ERRORS | {"invalid", "unrecognized_asset", "temporary_asset"} else "engine"
+        except Exception:
+            self._setup_issue = "engine"
 
     def _report(self, phase, progress):
         self._phase = _PHASE_ALIASES.get(phase, phase)
@@ -216,29 +391,42 @@ class VoiceWorkshop:
             _safe_dir(self.assets)
             _safe_dir(self.voices)
             self.voices.mkdir(parents=True, exist_ok=True)
-            gpu = await asyncio.to_thread(device_snapshot)
-            if sys.platform != "win32" or not gpu.get("gpu") or gpu.get("vramMiB", 0) < 9500:
+            if await asyncio.to_thread(self._workshop_release) is None:
                 raise ValueError("unsupported")
-            if gpu.get("vramFreeMiB", 0) < 8600:
-                raise ValueError("memory")
-            # Includes one atomic output of the quantized model, scratch and normalized samples.
+            # Free VRAM varies across the job. Let the CUDA worker try and
+            # report a recoverable OOM; playback's floor is checked separately.
+            # Conservatively budget training scratch and normalized input, not an output GGUF.
             if shutil.disk_usage(self.root).free < 3_700_000_000:
                 raise ValueError("space")
+            playback = await asyncio.to_thread(self._shared_playback)
+            if playback is None:
+                raise ValueError("setup_required")
             with tempfile.TemporaryDirectory(prefix="training-", dir=self.root) as work:
                 self._job_dir = job_dir = Path(work)
-                runtime = await assets.prepare(self.assets, self._report, lambda: self._cancel)
+                runtime = await assets.prepare(self.assets, self._report, lambda: self._cancel,
+                                               ffmpeg_lock=self._ffmpeg_lock, download=False)
                 if self._cancel:
                     raise InterruptedError
                 self._runtime = runtime
                 manifest = job_dir / "request.json"
-                manifest.write_text(json.dumps({**runtime, "examples": examples}, ensure_ascii=False), encoding="utf8")
+                manifest.write_text(json.dumps({**runtime, "examples": examples, "shared_base": True},
+                                               ensure_ascii=False), encoding="utf8")
                 await self._worker(runtime, manifest)
                 if self._cancel:
                     raise InterruptedError
                 model_dir = job_dir / "trained"
                 self._report("verify", 96)
-                await self._preview(runtime, model_dir, job_dir)
-                await asyncio.to_thread(_result, model_dir, label)
+                verification = asyncio.create_task(asyncio.to_thread(_result, model_dir, label, compact=True))
+                try:
+                    await asyncio.shield(verification)
+                except asyncio.CancelledError:
+                    # Close may interrupt while the thread is writing the manifest.
+                    await asyncio.gather(verification, return_exceptions=True)
+                    raise
+                if self._cancel:
+                    raise InterruptedError
+                self._report("preview", 98)
+                await self._preview(model_dir, job_dir)
                 if self._cancel:
                     raise InterruptedError
                 # Preserve each independently trained voice; never overwrite one.
@@ -263,6 +451,8 @@ class VoiceWorkshop:
             self._job_dir = None
             if self._issue:
                 self._phase, self._progress = "", 0
+                if self._issue in {"integrity", "setup_required"}:
+                    self._setup_issue = self._issue
 
     async def _worker(self, runtime, manifest):
         src = (Path(sys._MEIPASS) / "voice_training_source" if getattr(sys, "frozen", False)
@@ -302,24 +492,140 @@ class VoiceWorkshop:
                     child.kill()
                     await child.wait()
 
-    async def _preview(self, runtime, model_dir, job_dir):
-        output = job_dir / "preview.wav"
-        binary = Path(runtime["qwen_tts"])
-        cmd = [str(binary), "--model", str(model_dir / "talker.gguf"), "--codec", runtime["codec"],
-               "--ref-spk", str(model_dir / "speaker.spk"), "--lang", "chinese", "--seed", "42",
-               "--max-new", "180", "-o", str(output)]
-        proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(binary.parent),
-            env=_subprocess_env(cuda=True), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    def _trained_models(self):
+        return assets.model_path(self.assets, assets.BASE), assets.model_path(self.assets, studio_assets.CODEC)
+
+    @property
+    def _trained_store(self):
+        return self.models_root / "reading" / "sunday-cuda"
+
+    def trained_status(self, voice_id=trained.VOICE_ID):
+        return self.trained_catalog((voice_id,))[voice_id]
+
+    def trained_catalog(self, voice_ids=trained.VOICE_IDS):
+        unavailable = {"available": False, "ready": False, "default": False, "bytes": 0,
+                       "runtimeBytes": 0, "modelBytes": 0, "runtimeReady": False}
+        catalog = {voice_id: dict(unavailable) for voice_id in voice_ids}
         try:
-            await asyncio.wait_for(proc.communicate("你好，这是一段语音试听。".encode()), 90)
+            spec, info = trained_assets.compatible_release()
+            if spec is None:
+                return catalog
+            native_ready, runtime_bytes = trained_assets.runtime_status(self._trained_store, spec)
+            base, codec = self._trained_models()
+        except (OSError, ValueError):
+            return catalog
+        model_bytes = sum(assets.pinned_remaining(self.assets, item.digest, item.size)
+                          for item, cached in ((assets.BASE, base), (studio_assets.CODEC, codec))
+                          if cached is None)
+        models_ready = base is not None and codec is not None
+        runtime_bytes = trained_assets.runtime_remaining(self._trained_store, spec, runtime_bytes)
+        for voice_id in voice_ids:
+            try:
+                trained.artifacts(voice_id)
+            except (OSError, ValueError):
+                continue
+            catalog[voice_id] = {
+                "available": True, "ready": native_ready and models_ready,
+                "default": voice_id == trained.VOICE_ID and trained.DEFAULT_APPROVED and native_ready
+                and info.get("vramFreeMiB", 0) >= trained.MIN_FREE_GPU_MIB,
+                "bytes": runtime_bytes + model_bytes,
+                "runtimeBytes": runtime_bytes, "modelBytes": model_bytes, "runtimeReady": native_ready,
+            }
+        return catalog
+
+    async def install_trained(self, progress, voice_id=trained.VOICE_ID, *, transfer=None):
+        # Explicit reading-pack setup only. No Workshop/Python/Torch preparation.
+        spec, _ = await asyncio.to_thread(trained_assets.compatible_release)
+        if spec is None:
+            raise ValueError("unsupported")
+        await asyncio.to_thread(trained.artifacts, voice_id)
+        target = _safe_dir(self.assets)
+        target.mkdir(parents=True, exist_ok=True)
+        _, runtime_bytes = await asyncio.to_thread(trained_assets.runtime_status, self._trained_store, spec)
+        base, codec = await asyncio.to_thread(self._trained_models)
+        model_bytes = (assets.BASE.size if base is None else 0) + (studio_assets.CODEC.size if codec is None else 0)
+        # Keep one contiguous percentage when install has both native and model transfers.
+        border = int(100 * runtime_bytes / max(1, runtime_bytes + model_bytes))
+        if transfer:
+            transfer(0, runtime_bytes + model_bytes)
+        native_transfer = {"transfer": lambda n, _: transfer(n, runtime_bytes + model_bytes)} if transfer and runtime_bytes else {}
+        await trained_assets.install(self._trained_store, spec, lambda phase, n: progress(phase, border * n // 100),
+                                     **native_transfer)
+        weight_transfer = {"transfer": lambda n, size: transfer(runtime_bytes + n, runtime_bytes + size)} if transfer else {}
+        await assets.acquire_playback_weights(target, lambda phase, n: progress(phase, border + (100 - border) * n // 100),
+                                              **weight_transfer)
+
+    def trained_voice_config(self, voice_id=trained.VOICE_ID):
+        try:
+            spec, _ = trained_assets.compatible_release()
+            if spec is None:
+                return None
+            binary = trained_assets.ready_binary(self._trained_store, spec)
+            base, codec = self._trained_models()
+            return trained.voice_config(binary, base, codec, studio_assets.CODEC, assets.BASE.size, voice_id)
+        except (OSError, ValueError):
+            return None
+
+    def _shared_playback(self):
+        """Resolve the same sealed GPU runtime as built-in trained voices."""
+        spec, device = trained_assets.compatible_release()
+        if spec is None:
+            return None
+        binary = trained_assets.ready_binary(self._trained_store, spec)
+        if binary is None:
+            return None
+        base, codec = self._trained_models()
+        if base is None or codec is None:
+            return None
+        return {
+            "binary": binary,
+            "model": shared.verified(base, shared.BASE_SHA256, assets.BASE.size),
+            "codec": shared.verified(codec, studio_assets.CODEC.digest, studio_assets.CODEC.size),
+            "device": "CUDA0",
+            "free_mib": device.get("vramFreeMiB", 0),
+        }
+
+    async def _preview(self, model_dir, job_dir):
+        # The training subprocess has exited before this fresh GPU admission.
+        playback = await asyncio.to_thread(self._shared_playback)
+        if playback is None:
+            raise ValueError("setup_required")
+        if playback["free_mib"] < trained.MIN_FREE_GPU_MIB:
+            raise ValueError("memory")
+        if self._cancel:
+            raise InterruptedError
+        output = job_dir / "preview.wav"
+        binary, model, codec = (playback[k] for k in ("binary", "model", "codec"))
+        env = _subprocess_env(cuda=True)
+        env.pop("PATH", None)
+        env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+        cmd = [str(binary), "--model", str(model), "--codec", str(codec),
+               "--adapter", str(model_dir / shared.ADAPTER), "--ref-spk", str(model_dir / shared.SPEAKER),
+               "--lang", "chinese", "--seed", "42", "--max-new", "180", "-o", str(output)]
+        spawn = asyncio.create_task(asyncio.create_subprocess_exec(
+            *cmd, cwd=str(binary.parent), env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)))
+        proc = None
+        try:
+            proc = await asyncio.shield(spawn)
+            await asyncio.wait_for(proc.communicate("早上好！今天天气不错，一起出去走走吧。".encode()), 240)
+            if self._cancel:
+                raise InterruptedError
             if proc.returncode or not await asyncio.to_thread(_pcm_nonempty, output):
                 raise ValueError("preview")
         except (OSError, wave.Error, TimeoutError):
             raise ValueError("preview") from None
         finally:
-            if proc.returncode is None:
-                proc.kill()
+            if proc is None:
+                # A cancel can land while Windows is creating the child.
+                created, = await asyncio.gather(spawn, return_exceptions=True)
+                if not isinstance(created, BaseException):
+                    proc = created
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
                 await proc.wait()
 
     def voice_config(self, voice):
@@ -335,19 +641,42 @@ class VoiceWorkshop:
             return None
         if not (record := _manifest(folder)):
             return None
+        if record["version"] == 2:
+            try:
+                folder = _safe_dir(folder)
+                adapter, speaker = folder / shared.ADAPTER, folder / shared.SPEAKER
+                key = tuple(record["sha256"][p.name] for p in (adapter, speaker))
+                for path, digest in zip((adapter, speaker), key):
+                    file, stat = shared._metadata(path)
+                    shared.verified(file, digest, stat.st_size)
+                shared.read(adapter)
+                shared.validate_speaker(speaker)
+                resolved = self._shared_playback()
+                if resolved is None:
+                    return None
+                resolved.pop("free_mib")
+                return {**resolved, "backend": "shared-base-v1", "adapter": adapter,
+                        "speaker": speaker, "config_key": key}
+            except (OSError, ValueError):
+                return None
         runtime = self._runtime
         if runtime is None:
             try:
                 runtime = assets._dev()
                 if runtime is None:
                     native = _safe_dir(self.assets / "native")
-                    codec = _safe_dir(studio_assets.Pack(self.assets).path(studio_assets.CODEC))
-                    if not studio_assets.trusted_runtime(native, assets.TRAIN_CLI, quick=True) or not codec.is_file():
+                    codec = assets.model_path(self.assets, studio_assets.CODEC)
+                    if not studio_assets.trusted_runtime(native, assets.TRAIN_CLI, quick=True) or codec is None:
                         return None
                     runtime = {"qwen_tts": str(native / "qwen-tts.exe"), "codec": str(codec)}
-                self._runtime = runtime
             except (OSError, ValueError):
                 return None
+        if runtime.get("embedded", False):
+            # A registered codec can be moved or replaced after training.
+            codec = assets.model_path(self.assets, studio_assets.CODEC)
+            if codec is None:
+                return None
+            runtime = {**runtime, "codec": str(codec)}
         model, speaker = folder / "talker.gguf", folder / "speaker.spk"
         try:
             for node in (model, speaker):
@@ -369,18 +698,19 @@ class VoiceWorkshop:
         try:
             path = await asyncio.to_thread(_file, path)
             async with self._asr_lock:
-                _safe_dir(self.root).mkdir(parents=True, exist_ok=True)
-                # Pre-existing app-managed STT packs are reused. If absent, get only the
-                # fixed multilingual dictation pack, keeping the imported recording local.
+                # Speech setup is explicit. Never download the recognition module
+                # as a side effect of importing a workshop recording.
                 if not await asyncio.to_thread(dictation_files.ready, self.models_root / "dictation", "mixed", quick=True):
-                    await dictation_assets.install(self.models_root / "dictation", "mixed", lambda *_: None)
+                    return _problem("speech_setup_required")
+                _safe_dir(self.root).mkdir(parents=True, exist_ok=True)
                 if path.suffix.lower() == ".wav":
                     try:
                         return await self._recognize(path)
                     except ValueError as exc:
                         if str(exc) != "format":
                             raise
-                ffmpeg = await assets.get_ffmpeg(self.assets, lambda *_: None, lambda: False)
+                async with self._ffmpeg_lock:
+                    ffmpeg = await assets.get_ffmpeg(self.assets, lambda *_: None, lambda: False)
                 with tempfile.TemporaryDirectory(prefix="transcript-", dir=self.root) as work:
                     audio = Path(work) / "audio.wav"
                     from lamtools_voice.voice_training_audio import pcm_wave
@@ -424,10 +754,72 @@ class VoiceWorkshop:
         self._asr_jobs[key] = (asyncio.create_task(self._transcribe(path)), time.monotonic())
         return {"busy": True, "transcriptJob": key}
 
+    def _import_external_voice(self, paths):
+        """Publish only a verified, copied adapter pair into the normal catalog."""
+        sources, external, label = _external_voice_files(paths)
+        try:
+            with self._voice_import_lock:
+                _safe_dir(self.voices).mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(prefix=".import-voice-", dir=self.voices) as temp:
+                    staged = Path(temp) / "voice"
+                    staged.mkdir()
+                    for name, limit in ((shared.ADAPTER, shared.MAX_BYTES), (shared.SPEAKER, 8192)):
+                        raw = _read_external(sources[name], limit, "import_speaker" if name == shared.SPEAKER else "import_format")
+                        (staged / name).write_bytes(raw)
+                    with (staged / shared.ADAPTER).open("rb") as handle:
+                        header = handle.read(shared.HEADER.size)
+                    if len(header) != shared.HEADER.size or not header.startswith(shared.MAGIC):
+                        raise ValueError("import_format")
+                    if shared.HEADER.unpack(header)[1] != bytes.fromhex(shared.BASE_SHA256):
+                        raise ValueError("import_base")
+                    try:
+                        shared.read(staged / shared.ADAPTER, require_native_shape=True)
+                    except ValueError:
+                        raise ValueError("import_format") from None
+                    try:
+                        shared.validate_speaker(staged / shared.SPEAKER)
+                    except ValueError:
+                        raise ValueError("import_speaker") from None
+                    checksums = {name: _digest(staged / name) for name in sources}
+                    if external is not None and external["sha256"] != checksums:
+                        raise ValueError("import_integrity")
+                    for item in self.voices.iterdir():
+                        if not _ID.fullmatch(item.name):
+                            continue
+                        record = _manifest(item)
+                        if record and record["version"] == 2 and record["sha256"] == checksums:
+                            # Do not reuse a record whose bytes no longer match its manifest.
+                            try:
+                                if all(_digest(_safe_dir(item / name)) == digest for name, digest in checksums.items()):
+                                    return item.name, record["label"], True
+                            except (ValueError, OSError):
+                                continue
+                    data = {"version": 2, "label": label, "base_sha256": shared.BASE_SHA256, "sha256": checksums}
+                    (staged / "manifest.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                    voice_id = f"user_{uuid4().hex}"
+                    staged.rename(self.voices / voice_id)
+                    return voice_id, label, False
+        except ValueError as exc:
+            if str(exc) == "integrity":
+                raise ValueError("import_storage") from None
+            raise
+
     async def action(self, req):
         kind = req.get("kind")
         fields = set(req)
         try:
+            if kind == "workshop_import_voice" and fields == {"kind", "paths"}:
+                try:
+                    voice_id, label, existing = await asyncio.to_thread(self._import_external_voice, req["paths"])
+                except ValueError as exc:
+                    return {"busy": self.busy(), "issue": str(exc)}
+                except OSError:
+                    return {"busy": self.busy(), "issue": "import_storage"}
+                return {"busy": self.busy(), "importedVoice": voice_id, "importedLabel": label, "existing": existing,
+                        "voices": await asyncio.to_thread(self._catalog)}
+            if kind == "workshop_download_status" and fields == {"kind"}:
+                setup = await asyncio.to_thread(self._setup_status)
+                return {"setup": setup, "busy": self.busy()}
             if kind in ("workshop_status", "workshop_voices") and fields == {"kind"}:
                 return await asyncio.to_thread(self._status)
             if kind == "workshop_transcribe" and fields == {"kind", "path"}:
@@ -436,6 +828,28 @@ class VoiceWorkshop:
                 return self._asr_submit(req["path"])
             if kind == "workshop_transcript" and fields == {"kind", "transcriptJob"}:
                 return self._asr_status(req["transcriptJob"])
+            if (kind in {"workshop_prepare", "workshop_download_prepare"} and fields == {"kind"}
+                    or kind == "workshop_import_assets" and fields == {"kind", "paths", "copyTemporary"}):
+                paths = req.get("paths")
+                copy_temporary = req.get("copyTemporary", False)
+                if kind == "workshop_import_assets" and (
+                    type(copy_temporary) is not bool or not isinstance(paths, list) or not 1 <= len(paths) <= 4
+                    or any(not isinstance(p, str) or not 0 < len(p) <= 4096 or "\0" in p for p in paths)
+                ):
+                    return _problem("invalid")
+                if self.busy():
+                    return {"busy": True, "issue": "busy"}
+                if sys.platform != "win32":
+                    return _problem("unsupported")
+                self._cancel, self._setup_issue = False, ""
+                self._setup_phase, self._setup_done, self._setup_total = "", 0, 0
+                self._setup_task = True
+                self._phase, self._progress, self._issue = "", 0, ""
+                self._job = asyncio.create_task(self._prepare_assets(paths, copy_temporary))
+                if kind == "workshop_download_prepare":
+                    setup = await asyncio.to_thread(self._setup_status)
+                    return {"setup": setup, "busy": self.busy()}
+                return await asyncio.to_thread(self._status)
             if kind == "workshop_start" and fields == {"kind", "name", "examples"}:
                 if self.busy():
                     return {"busy": True, "issue": "busy"}
@@ -443,20 +857,31 @@ class VoiceWorkshop:
                 examples = await asyncio.to_thread(_examples, req["examples"])
                 if self.busy():
                     return {"busy": True, "issue": "busy"}
+                status = await asyncio.to_thread(self._setup_status)
+                if self.busy():
+                    return {"busy": True, "issue": "busy"}
+                if status["state"] != "ready":
+                    return _problem("unsupported" if status.get("issue") == "unsupported" else "setup_required")
+                self._setup_task = False
                 self._cancel, self._issue, self._preview_voice = False, "", ""
                 self._phase, self._progress = "prepare_assets", 0
                 self._job = asyncio.create_task(self._training(label, examples))
-                return self._status()
-            if kind == "workshop_cancel" and fields == {"kind"}:
-                if self.busy():
+                return await asyncio.to_thread(self._status)
+            if kind in {"workshop_cancel", "workshop_cancel_prepare"} and fields == {"kind"}:
+                if self.busy() and (kind == "workshop_cancel" or self.preparing()):
                     self._cancel = True
-                    if self._job_dir is not None:
+                    if self._phase == "preview" or (self._setup_task and self._setup_phase == "runtime"):
+                        self._job.cancel()
+                    elif self._job_dir is not None:
                         (self._job_dir / "cancel").touch()
-                return self._status()
+                if kind == "workshop_cancel_prepare":
+                    setup = await asyncio.to_thread(self._setup_status)
+                    return {"setup": setup, "busy": self.busy()}
+                return await asyncio.to_thread(self._status)
             if kind == "workshop_apply" and fields == {"kind", "voice"}:
                 if not await asyncio.to_thread(self.voice_config, req["voice"]):
                     return _problem("missing")
-                return self._status()
+                return await asyncio.to_thread(self._status)
         except ValueError as exc:
             code = str(exc)
             return _problem(code if code in {"invalid", "few_samples", "space", "integrity"} else "invalid")

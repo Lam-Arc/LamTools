@@ -13,7 +13,8 @@ import zipfile
 
 import httpx
 
-from lamtools_core.config.network import httpx_client_kwargs
+from lamtools_core.distribution import asset_client
+from .speech_download import fetch_pinned, partial_file, partial_size
 from lamtools_voice import reading_engine
 from lamtools_voice.reading_files import (
     Archive, Member, KOKORO, INSTALLED, _matches, components, ready, valid,
@@ -22,7 +23,7 @@ from lamtools_voice.reading_files import (
 __all__ = ["Archive", "Member", "install", "ready", "unpack", "needed_bytes"]
 
 
-def unpack(path: Path, folder: Path, spec: Archive, cancelled: threading.Event | None = None):
+def unpack(path: Path, folder: Path, spec: Archive, cancelled: threading.Event | None = None, *, source=None):
     def check_cancelled():
         if cancelled and cancelled.is_set():
             raise asyncio.CancelledError
@@ -30,7 +31,8 @@ def unpack(path: Path, folder: Path, spec: Archive, cancelled: threading.Event |
     check_cancelled()
     # Never extract paths from an archive. Verify the container, then each
     # individual file, and publish only complete files by atomic rename.
-    if not _matches(path, spec) or folder.is_symlink() or folder.is_junction():
+    # A provided stream is verified by the caller and kept open through extraction.
+    if (source is None and not _matches(path, spec)) or folder.is_symlink() or folder.is_junction():
         raise ValueError("integrity")
     folder.mkdir(parents=True, exist_ok=True)
     members = {m.name: m for m in spec.members}
@@ -45,11 +47,12 @@ def unpack(path: Path, folder: Path, spec: Archive, cancelled: threading.Event |
                 raise ValueError("integrity")
 
         if spec.url.endswith((".whl", ".zip")):
-            with zipfile.ZipFile(path) as archive:
+            with zipfile.ZipFile(path if source is None else source) as archive:
                 for m in spec.members:
                     copy(m, archive.open(m.name))
         else:
-            with tarfile.open(path, "r|bz2", bufsize=256 * 1024) as archive:
+            with tarfile.open(path if source is None else None, "r|bz2", fileobj=source,
+                              bufsize=256 * 1024) as archive:
                 for entry in archive:
                     check_cancelled()
                     name = entry.name.removeprefix("./")
@@ -79,40 +82,8 @@ def _safe_url(url: httpx.URL) -> bool:
 
 
 async def _fetch(archive: Archive, path: Path, report: Callable[[int], None]):
-    async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=12), headers={"Accept-Encoding": "identity"},
-                                 **httpx_client_kwargs(archive.url)) as client:
-        for attempt in range(3):
-            offset = path.stat().st_size if path.exists() else 0
-            url = httpx.URL(archive.url)
-            try:
-                for _ in range(5):
-                    if not _safe_url(url):
-                        raise ValueError("integrity")
-                    headers = {"Range": f"bytes={offset}-"} if offset else {}
-                    async with client.stream("GET", url, headers=headers) as response:
-                        if response.is_redirect and response.next_request:
-                            url = response.next_request.url
-                            continue
-                        response.raise_for_status()
-                        if response.status_code == 206:
-                            if not response.headers.get("Content-Range", "").startswith(f"bytes {offset}-"):
-                                raise ValueError("integrity")
-                        else:
-                            offset = 0
-                        with path.open("ab" if offset else "wb") as output:
-                            async for chunk in response.aiter_bytes(256 * 1024):
-                                offset += len(chunk)
-                                if offset > archive.size:
-                                    raise ValueError("integrity")
-                                output.write(chunk)
-                                report(offset)
-                        if offset == archive.size:
-                            return
-                        break
-            except httpx.HTTPError:
-                if attempt == 2:
-                    raise
-    raise ValueError("network")
+    async with asset_client(timeout=httpx.Timeout(45, connect=12)) as client:
+        await fetch_pinned(client, archive.url, path, archive.size, archive.digest, _safe_url, report)
 
 
 def needed_bytes(root: Path):
@@ -140,17 +111,18 @@ async def install(root: Path, progress: Callable[[str, int], None]):
 
 
 async def retrieve(root: Path, item: Archive, folder: Path, report, verify):
-    with tempfile.TemporaryDirectory(dir=root) as scratch:
-        path = Path(scratch) / "asset"
-        report(0)
-        await _fetch(item, path, report)
-        verify()
-        # Never orphan a live decompressor with a deleted staging folder.
-        cancelled = threading.Event()
-        job = asyncio.create_task(asyncio.to_thread(unpack, path, folder, item, cancelled))
-        try:
-            await asyncio.shield(job)
-        except asyncio.CancelledError:
-            cancelled.set()
-            await asyncio.gather(job, return_exceptions=True)
-            raise
+    path = partial_file(root, item.digest, item.size)
+    report(0)
+    await _fetch(item, path, report)
+    verify()
+    # Never orphan a live decompressor. The verified archive remains on disk
+    # if we are stopped during extraction; retry rechecks and reuses it.
+    cancelled = threading.Event()
+    job = asyncio.create_task(asyncio.to_thread(unpack, path, folder, item, cancelled))
+    try:
+        await asyncio.shield(job)
+    except asyncio.CancelledError:
+        cancelled.set()
+        await asyncio.gather(job, return_exceptions=True)
+        raise
+    path.unlink(missing_ok=True)

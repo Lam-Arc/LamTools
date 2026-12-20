@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 from dataclasses import replace
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -11,14 +13,18 @@ from pathlib import Path, PurePosixPath
 import shutil
 import sys
 import tempfile
+import threading
 import zipfile
 
 import httpx
+from lamtools_core.distribution import asset_client
 
 from lamtools_voice.reading_files import Member
 from lamtools_voice.studio_files import CUDA
 from . import hf_download, speech_assets, studio_assets
 from .hub import Model
+from .download_budget import pinned_remaining, retained_bytes
+from .speech_download import partial_file, partial_size
 
 
 BASE = Model("Qwen3-TTS 1.7B Base", "speech", "Q8_0", 0, 0, studio_assets.TALKER.repo,
@@ -55,21 +61,25 @@ def _verified(path: Path, digest: str, size: int | None = None):
         return hashlib.file_digest(f, "sha256").hexdigest() == digest
 
 
-async def _download(url, digest, upper, target, progress, cancel, *, size=None):
+async def _download(url, digest, upper, target, progress, cancel, *, size=None, verify=None):
     if cancel():
         raise InterruptedError
+    if target.is_file() and verify:
+        verify()
     if await asyncio.to_thread(_verified, target, digest, size):
         return target
     pending = target.with_suffix(target.suffix + ".part")
     if pending.is_symlink():
         raise ValueError("integrity")
-    async with httpx.AsyncClient(timeout=httpx.Timeout(90., connect=20.), follow_redirects=False) as client:
+    async with asset_client(timeout=httpx.Timeout(90., connect=20.)) as client:
         for attempt in range(3):
             current = httpx.URL(url)
             offset = pending.stat().st_size if pending.exists() else 0
-            if size and offset == size and await asyncio.to_thread(_verified, pending, digest, size):
-                pending.replace(target)
-                return target
+            if size and offset == size:
+                if await asyncio.to_thread(_verified, pending, digest, size):
+                    pending.replace(target)
+                    return target
+                offset = 0
             if offset > upper:
                 offset = 0
             written = offset
@@ -80,6 +90,7 @@ async def _download(url, digest, upper, target, progress, cancel, *, size=None):
                     head = {"Accept-Encoding": "identity"}
                     if offset:
                         head["Range"] = f"bytes={offset}-"
+                    client.cookies.clear()
                     async with client.stream("GET", current, headers=head) as response:
                         if response.is_redirect and response.next_request:
                             current = response.next_request.url
@@ -100,6 +111,8 @@ async def _download(url, digest, upper, target, progress, cancel, *, size=None):
                                 output.write(block)
                                 progress(written, size or upper)
                         break
+                if verify:
+                    verify()
                 if await asyncio.to_thread(_verified, pending, digest, size):
                     pending.replace(target)
                     return target
@@ -125,8 +138,8 @@ def _wheel_rank(name: str):
     return 0
 
 
-async def _wheel(root, name, version, progress, cancel):
-    async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
+async def _wheel(root, name, version, progress, cancel, *, verify=None):
+    async with asset_client(timeout=30) as client:
         try:
             response = await client.get(f"https://pypi.org/pypi/{name}/{version}/json")
             response.raise_for_status()
@@ -141,7 +154,7 @@ async def _wheel(root, name, version, progress, cancel):
     if path.parent != root:
         raise ValueError("integrity")
     return await _download(choice["url"], choice["digests"]["sha256"], choice["size"], path,
-                           progress, cancel, size=choice["size"])
+                           progress, cancel, size=choice["size"], verify=verify)
 
 
 def _unzip(archive: Path, dest: Path, cancel, *, wheel=False, which=None, torch=False):
@@ -201,7 +214,7 @@ def _dev():
     return asset
 
 
-async def get_ffmpeg(root: Path, progress, cancel):
+async def get_ffmpeg(root: Path, progress, cancel, *, download=True, stage=lambda _: None):
     ref = os.environ.get("SUNDAY_WORKSHOP_QA_ASSETS") if not getattr(sys, "frozen", False) else None
     if ref:
         f = Path(json.loads(Path(ref).read_bytes())["ffmpeg"])
@@ -213,7 +226,10 @@ async def get_ffmpeg(root: Path, progress, cancel):
     exe = target / "ffmpeg-win-x86_64-v7.1.exe"
     if exe.is_file() and not exe.is_symlink():
         return exe
-    pkg = await _wheel(stash, "imageio-ffmpeg", "0.6.0", progress, cancel)
+    if not download:
+        raise ValueError("setup_required")
+    pkg = await _wheel(stash, "imageio-ffmpeg", "0.6.0", progress, cancel, verify=lambda: stage("verify"))
+    stage("extract")
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         with zipfile.ZipFile(pkg) as z:
             choices = [f for f in z.namelist() if f.startswith("imageio_ffmpeg/binaries/") and f.endswith(".exe")]
@@ -225,45 +241,348 @@ async def get_ffmpeg(root: Path, progress, cancel):
     return exe
 
 
-async def _weight(root, item, report, cancel):
-    # Each source must carry the same pinned LFS object. Pick the quickest
-    # approved reachable source; the standard downloader still verifies bytes.
-    routes = await asyncio.gather(*(hf_download.probe(source, item) for source in (False, True)))
-    order = sorted(range(2), key=lambda index: routes[index] != "online")
-    for index in order:
+async def _weight(root, item, report, cancel, *, transfer=None):
+    # Whichever pinned metadata check succeeds first can start. Keep bounded
+    # probes for the other source in flight only as a fallback.
+    async def check(mirror):
+        return mirror, await hf_download.probe(mirror, item)
+
+    pending = [asyncio.create_task(check(mirror)) for mirror in (False, True)]
+    offline = []
+
+    async def attempt(mirror):
         if cancel():
             raise InterruptedError
-        def progress(phase, pct):
+
+        def progress(_phase, pct):
             if cancel():
                 raise InterruptedError
             report(pct, 100)
+
         try:
-            return await hf_download.acquire(root, item, bool(index), progress)
+            kwargs = {"transfer": transfer} if transfer else {}
+            return await hf_download.acquire_speech(root, item, mirror, progress, **kwargs)
         except (httpx.HTTPError, TimeoutError, ValueError):
             if cancel():
                 raise InterruptedError
-    raise ValueError("network")
+            return None
+
+    try:
+        for finished in asyncio.as_completed(pending):
+            mirror, state = await finished
+            if state == "online":
+                result = await attempt(mirror)
+                if result is not None:
+                    return result
+            elif state == "offline":
+                # Metadata API may be unavailable; the fixed source still
+                # must pass endpoint, byte count and pinned digest checks.
+                offline.append(mirror)
+        for mirror in sorted(offline):
+            result = await attempt(mirror)
+            if result is not None:
+                return result
+        raise ValueError("network")
+    finally:
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+
 
 
 def _asset_progress(progress):
     return lambda n, total: progress("preparing", min(7, int(n / max(1, total) * 7)))
 
 
-async def prepare(root: Path, progress, cancel):
+def _shared_model(root: Path, item: Model):
+    origin = root.parents[1]
+    if item is studio_assets.CODEC:
+        origin = origin / "reading" / "studio"
+    shared = studio_assets.Pack(origin).path(item)
+    if any(node.is_symlink() or node.is_junction() for node in (shared, *shared.parents)):
+        return None
+    return shared
+
+
+def _stable_local(path: Path):
+    return (path.is_absolute() and not path.drive.startswith("\\\\")
+            and ":" not in str(path)[len(path.drive):]
+            and not any(p.is_symlink() or p.is_junction() for p in (path, *path.parents))
+            and path.is_file())
+
+
+def _temporary(path: Path):
+    roots = {Path(tempfile.gettempdir()).resolve()}
+    if local := os.environ.get("LOCALAPPDATA"):
+        roots.add((Path(local) / "Temp").resolve())
+    return any(temp == path.parent or temp in path.parents for temp in roots)
+
+
+def _asset_registry(root: Path):
+    path = root / "registered-assets-v1.json"
+    try:
+        if not _stable_local(path) or path.stat().st_size > 32_768:
+            return {}
+        value = json.loads(path.read_bytes())
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError, UnicodeError):
+        return {}
+
+
+def _registered(root: Path, key, digest, size):
+    record = _asset_registry(root).get(key)
+    if not isinstance(record, dict) or record.get("sha256") != digest or record.get("bytes") != size:
+        return None
+    raw = record.get("path")
+    if not isinstance(raw, str):
+        return None
+    path = Path(raw)
+    if (_stable_local(path) and path.resolve() == path and not _temporary(path)
+            and _pinned_local(path, digest, size)):
+        return path
+    return None
+
+
+def _register(root: Path, key, source, digest, size, progress, cancel):
+    start = _identity(source)
+    actual = hashlib.sha256()
+    count = 0
+    with source.open("rb") as stream:
+        fd_identity = _identity(os.fstat(stream.fileno()))
+        while chunk := stream.read(1024 * 1024):
+            if cancel():
+                raise InterruptedError
+            count += len(chunk)
+            if count > size:
+                raise ValueError("unrecognized_asset")
+            progress("import", count, size)
+            actual.update(chunk)
+        if (_identity(os.fstat(stream.fileno())) != fd_identity or _identity(source) != start
+                or count != size or actual.hexdigest() != digest):
+            raise ValueError("unrecognized_asset")
+    if cancel():
+        raise InterruptedError
+    existing = _asset_registry(root)
+    existing[key] = {"path": str(source), "sha256": digest, "bytes": size}
+    root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root) as work:
+        sidecar = Path(work) / "assets.json"
+        sidecar.write_text(json.dumps(existing, ensure_ascii=False), encoding="utf-8")
+        sidecar.replace(root / "registered-assets-v1.json")
+
+
+def cache_import(root: Path, selected: str, progress, cancel, *, copy_temporary=False):
+    source = Path(selected)
+    if source.suffix.lower() not in {".gguf", ".whl", ".zip"} or not _stable_local(source):
+        raise ValueError("invalid")
+    source = source.resolve(strict=True)
+    size = source.stat().st_size
+    pack = studio_assets.Pack(root)
+    pins = (
+        ("base", BASE.size, BASE.digest, pack.path(BASE)),
+        ("codec", studio_assets.CODEC.size, studio_assets.CODEC.digest, pack.path(studio_assets.CODEC)),
+        ("torch", TORCH[2], TORCH[1], root / "downloads" / "torch.whl"),
+        ("cuda", TRAIN_CLI.size, TRAIN_CLI.digest, root / "downloads" / "training-cuda.zip"),
+    )
+    match = next((x for x in pins if x[1] == size), None)
+    if match is None:
+        raise ValueError("unrecognized_asset")
+    key, _, expected, target = match
+    if any(p.is_symlink() or p.is_junction() for p in (target, *target.parents)):
+        raise ValueError("integrity")
+    if cancel():
+        raise InterruptedError
+    if not _temporary(source):
+        if _registered(root, key, expected, size) != source:
+            _register(root, key, source, expected, size, progress, cancel)
+        return
+    if not copy_temporary:
+        raise ValueError("temporary_asset")
+    if _verified(target, expected, size):
+        if source == target or _verified(source, expected, size):
+            return
+        raise ValueError("unrecognized_asset")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        staged = Path(tmp) / "asset"
+        digest = hashlib.sha256()
+        read = 0
+        with source.open("rb") as input_file, staged.open("xb") as output_file:
+            while chunk := input_file.read(1024 * 1024):
+                if cancel():
+                    raise InterruptedError
+                read += len(chunk)
+                if read > size:
+                    raise ValueError("unrecognized_asset")
+                digest.update(chunk)
+                output_file.write(chunk)
+                progress("import", read, size)
+        if read != size or digest.hexdigest() != expected:
+            raise ValueError("unrecognized_asset")
+        if cancel():
+            raise InterruptedError
+        staged.replace(target)
+
+
+@lru_cache(maxsize=32)
+def _verified_snapshot(path, digest, size, identity):
+    # A later launch still checks the actual pinned assets before execution.
+    return _verified(path, digest, size) and _identity(path) == identity
+
+
+def _identity(path):
+    st = path.stat() if isinstance(path, Path) else path
+    return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_dev, st.st_ino)
+
+
+def _pinned_local(path, digest, size):
+    if not path.is_file() or path.is_symlink() or path.is_junction():
+        return False
+    identity = _identity(path)
+    return identity[0] == size and _verified_snapshot(path, digest, size, identity)
+
+
+def _local_asset(root, key, managed, digest, size):
+    return managed if _pinned_local(managed, digest, size) else _registered(root, key, digest, size)
+
+
+def model_path(root: Path, model: Model):
+    key = "base" if model is BASE else "codec"
+    managed = _local_asset(root, key, studio_assets.Pack(root).path(model), model.digest, model.size)
+    if managed is not None:
+        return managed
+    shared = _shared_model(root, model)
+    return shared if shared is not None and _pinned_local(shared, model.digest, model.size) else None
+
+
+def _checked_model(root, model):
+    file = model_path(root, model)
+    if file is None or not _stable_local(file):
+        return None
+    identity = _identity(file)
+    if _verified(file, model.digest, model.size) and _identity(file) == identity:
+        return file
+    return None
+
+
+@contextmanager
+def _verified_archive(path, digest, size, cancel):
+    if not _stable_local(path):
+        raise ValueError("integrity")
+    initial = _identity(path)
+    with path.open("rb") as f:
+        fd_identity = _identity(os.fstat(f.fileno()))
+        h = hashlib.sha256()
+        count = 0
+        while block := f.read(1024 * 1024):
+            if cancel():
+                raise InterruptedError
+            count += len(block)
+            if count > size:
+                raise ValueError("integrity")
+            h.update(block)
+        if count != size or h.hexdigest() != digest or _identity(os.fstat(f.fileno())) != fd_identity or _identity(path) != initial:
+            raise ValueError("integrity")
+        f.seek(0)
+        yield f
+        if _identity(os.fstat(f.fileno())) != fd_identity:
+            raise ValueError("integrity")
+
+
+def setup_status(root: Path, *, dev_ready=False):
+    """Local, cheap estimate; prepare still verifies pinned content before use."""
+    if dev_ready:
+        return {"state": "ready", "knownBytes": 0, "additional": False}
+    stash, packages = root / "downloads", root / "python-3.14"
+    ffmpeg = root / "audio-tools" / "ffmpeg-win-x86_64-v7.1.exe"
+    missing_ffmpeg = not ffmpeg.is_file() or ffmpeg.is_symlink()
+    missing_python = not (packages.joinpath("python.exe").is_file()
+                          and packages.joinpath("installed-v1").is_file())
+    missing_native = not studio_assets.trusted_runtime(root / "native", TRAIN_CLI, quick=True)
+    known = (pinned_remaining(root, TRAIN_CLI.digest, TRAIN_CLI.size)
+             if missing_native and _local_asset(root, "cuda", stash / "training-cuda.zip", TRAIN_CLI.digest, TRAIN_CLI.size) is None else 0)
+    if missing_python and _local_asset(root, "torch", stash / "torch.whl", TORCH[1], TORCH[2]) is None:
+        known += TORCH[2] - retained_bytes(stash / "torch.whl.part", TORCH[1], TORCH[2])
+    missing_weights = [item for item in (BASE, studio_assets.CODEC) if model_path(root, item) is None]
+    known += sum(pinned_remaining(root, item.digest, item.size) for item in missing_weights)
+    missing = missing_ffmpeg or missing_python or missing_native or bool(missing_weights)
+    return {"state": "missing" if missing else "ready", "knownBytes": known,
+            "additional": missing_python or missing_ffmpeg}
+
+
+async def acquire_playback_weights(root: Path, progress, *, transfer=None):
+    items = (BASE, studio_assets.CODEC)
+    missing = [item for item in items if await asyncio.to_thread(_checked_model, root, item) is None]
+    if not missing:
+        if transfer:
+            transfer(0, 0)
+        return
+    total = sum(item.size for item in missing)
+    if transfer:
+        transfer(0, total)
+    remaining = sum(item.size - partial_size(partial_file(root, item.digest, item.size), item.size)
+                    for item in missing)
+    if shutil.disk_usage(root).free < remaining + 256 * 1024**2:
+        raise ValueError("space")
+    done = 0
+    pack = studio_assets.Pack(root)
+    for item in missing:
+        def report(n, upper):
+            progress("model", min(99, int(100 * (done + item.size * n / max(1, upper)) / total)))
+        def bytes_for_item(count, _):
+            transfer(done + count, total)
+
+        kwargs = {"transfer": bytes_for_item} if transfer else {}
+        resolved = await _weight(root, item, lambda pct, _: report(pct, 100), lambda: False, **kwargs)
+        target = pack.path(item)
+        if resolved != target and await asyncio.to_thread(_checked_model, root, item) is None:
+            # Keep the verified external-override interface for tests and cached sources.
+            target.parent.mkdir(parents=True, exist_ok=True)
+            resolved.replace(target)
+        if await asyncio.to_thread(_checked_model, root, item) is None:
+            raise ValueError("integrity")
+        done += item.size
+        if transfer:
+            transfer(done, total)
+    progress("model", 100)
+
+
+async def prepare(root: Path, progress, cancel, *, transfer=None, ffmpeg_lock=None, download=True):
     if prebuilt := await asyncio.to_thread(_dev):
         return prebuilt
+    if not download and (await asyncio.to_thread(setup_status, root))["state"] != "ready":
+        raise ValueError("setup_required")
     root.mkdir(parents=True, exist_ok=True)
     stash = root / "downloads"
     stash.mkdir(exist_ok=True)
     packages = root / "python-3.14"
     bin_dir = root / "native"
-    report = _asset_progress(progress)
-    ffmpeg = await get_ffmpeg(root, report, cancel)
+    def stage(label):
+        if transfer is not None:
+            transfer(label, 0, 0)
+        def report(n, total):
+            _asset_progress(progress)(n, total)
+            if transfer is not None:
+                transfer(label, n, 0 if label == "python" else total)
+        return report
+    report = stage("audio")
+    if ffmpeg_lock is None:
+        ffmpeg = await get_ffmpeg(root, report, cancel, download=download, stage=stage)
+    else:
+        async with ffmpeg_lock:
+            ffmpeg = await get_ffmpeg(root, report, cancel, download=download, stage=stage)
     if not ((packages / "python.exe").is_file() and (packages / "installed-v1").is_file()):
+        if not download:
+            raise ValueError("setup_required")
         if shutil.disk_usage(root).free < 13 * 1024**3:
             raise ValueError("space")
-        desktop = await _download(*EMBED, stash / "python-embed.zip", report, cancel)
-        wheel = await _download(*TORCH, stash / "torch.whl", report, cancel, size=TORCH[2])
+        desktop = await _download(*EMBED, stash / "python-embed.zip", stage("python"), cancel,
+                                  verify=lambda: stage("verify"))
+        wheel = await asyncio.to_thread(_local_asset, root, "torch", stash / "torch.whl", TORCH[1], TORCH[2])
+        if wheel is None:
+            wheel = await _download(*TORCH, stash / "torch.whl", stage("torch"), cancel, size=TORCH[2],
+                                    verify=lambda: stage("verify"))
+        stage("extract")
         with tempfile.TemporaryDirectory(dir=root) as temp:
             runtime = Path(temp) / "runtime"
             runtime.mkdir()
@@ -271,25 +590,62 @@ async def prepare(root: Path, progress, cancel):
             site = runtime / "Lib" / "site-packages"
             site.mkdir(parents=True)
             (runtime / "python314._pth").write_text("python314.zip\n.\nLib/site-packages\nimport site\n", encoding="ascii")
-            await asyncio.to_thread(_unzip, wheel, site, cancel, wheel=True, torch=True)
+            def unpack_torch():
+                with _verified_archive(wheel, TORCH[1], TORCH[2], cancel) as archive:
+                    _unzip(archive, site, cancel, wheel=True, torch=True)
+            await asyncio.to_thread(unpack_torch)
             for name, version in WHEELS.items():
-                asset = await _wheel(stash, name, version, report, cancel)
+                asset = await _wheel(stash, name, version, stage("dependency"), cancel, verify=lambda: stage("verify"))
+                stage("extract")
                 await asyncio.to_thread(_unzip, asset, site, cancel, wheel=True)
             (runtime / "installed-v1").write_text("Sunday Voice Workshop\n", encoding="ascii")
             if packages.exists():
                 raise ValueError("runtime")
             runtime.replace(packages)
     if not await asyncio.to_thread(studio_assets.trusted_runtime, bin_dir, TRAIN_CLI):
-        await speech_assets.retrieve(root, TRAIN_CLI, bin_dir, lambda n: report(n, TRAIN_CLI.size), lambda: None)
+        if not download:
+            raise ValueError("integrity")
+        report = stage("native")
+        def native_transfer(n):
+            if cancel():
+                raise InterruptedError
+            report(n, TRAIN_CLI.size)
+        cached = await asyncio.to_thread(_local_asset, root, "cuda", stash / "training-cuda.zip",
+                                         TRAIN_CLI.digest, TRAIN_CLI.size)
+        if cached is not None:
+            stage("extract")
+            stop = threading.Event()
+            def unpack_cuda():
+                with _verified_archive(cached, TRAIN_CLI.digest, TRAIN_CLI.size,
+                                       lambda: cancel() or stop.is_set()) as archive:
+                    speech_assets.unpack(cached, bin_dir, TRAIN_CLI, stop, source=archive)
+            job = asyncio.create_task(asyncio.to_thread(unpack_cuda))
+            try:
+                await asyncio.shield(job)
+            except asyncio.CancelledError:
+                stop.set()
+                await asyncio.gather(job, return_exceptions=True)
+                raise
+        else:
+            await speech_assets.retrieve(root, TRAIN_CLI, bin_dir, native_transfer, lambda: stage("extract"))
     pack = studio_assets.Pack(root)
+    resolved_models = {}
     for item in (BASE, studio_assets.CODEC):
-        file = pack.path(item)
-        if not await asyncio.to_thread(_verified, file, item.digest, item.size):
-            with tempfile.TemporaryDirectory(dir=root) as temp:
-                resolved = await _weight(Path(temp), item, report, cancel)
-                file.parent.mkdir(parents=True, exist_ok=True)
-                resolved.replace(file)
-    return {"python": str(packages / "python.exe"), "base": str(pack.path(BASE)),
-            "codec": str(pack.path(studio_assets.CODEC)), "qwen_codec": str(bin_dir / "qwen-codec.exe"),
+        found = await asyncio.to_thread(_checked_model, root, item)
+        if found is None:
+            if not download:
+                raise ValueError("integrity")
+            weight_progress = stage("base" if item is BASE else "codec")
+            resolved = await _weight(root, item,
+                lambda pct, _: weight_progress(item.size * pct // 100, item.size), cancel)
+            if cancel():
+                raise InterruptedError
+            found = pack.path(item)
+            if resolved != found:
+                found.parent.mkdir(parents=True, exist_ok=True)
+                resolved.replace(found)
+        resolved_models[item] = found
+    return {"python": str(packages / "python.exe"), "base": str(resolved_models[BASE]),
+            "codec": str(resolved_models[studio_assets.CODEC]), "qwen_codec": str(bin_dir / "qwen-codec.exe"),
             "qwen_tts": str(bin_dir / "qwen-tts.exe"), "ffmpeg": str(ffmpeg),
             "site": str(packages / "Lib" / "site-packages"), "embedded": True}

@@ -8,8 +8,10 @@ import type { PluginRpc } from '@/plugins/types'
 import { contributionState, ensureContributions } from '@/plugins/contributions'
 import { createPluginPageInstance, loadPluginPageModule, parsePluginPageKey } from '@/plugins/pages'
 import PluginDocumentFrame from './PluginDocumentFrame.vue'
+import ManagedDownloads from './ManagedDownloads.vue'
+import { ArrowDownToLine } from 'lucide-vue-next'
 import { pickDirectory } from '@/split/native'
-import { isEasyNetPage } from '@/split/easyNetPage'
+import { easyNetDirectPage, isEasyNetPage } from '@/split/easyNetPage'
 import { t } from '@/i18n'
 const props = defineProps<{ tab: SplitTab; visible: boolean; workRoot: string; requestRpc: PluginRpc }>()
 const emit = defineEmits<{ 'open-page': [target: { plugin: string; id: string }]; 'open-file': [path: string, scope: {workRoot: string; projectId?: string; sessionId?: string}] }>()
@@ -18,10 +20,11 @@ const page = computed(() => {
   const key = parsePluginPageKey(props.tab.resource)
   return key ? contributionState().pages.find(page => page.plugin === key[0] && page.id === key[1]) : undefined
 })
-const signature = computed(() => JSON.stringify([props.tab.id, page.value?.entry_url, page.value?.version]))
+const signature = computed(() => JSON.stringify([props.tab.id, page.value?.id, page.value?.entry_url, page.value?.version]))
 const documentPage = computed(() => page.value && /\.html$/i.test(page.value.entry_url) ? page.value : null)
 const bound = computed(() => ({ instanceId: props.tab.id, workRoot: props.tab.root || props.workRoot,
   projectId: props.tab.projectId, sessionId: props.tab.sessionId, filePath: parsePluginPageKey(props.tab.resource)?.[2] }))
+const downloadPage = computed(() => easyNetDirectPage(props.tab)?.id === 'transfer')
 const documentOpened = ref(props.visible)
 watch(() => props.visible, visible => { if (visible) documentOpened.value = true })
 let instance: ReturnType<typeof createPluginPageInstance> | undefined, lastSignature = '', generation = 0, alive = true
@@ -59,12 +62,20 @@ onMounted(() => { void refresh(false) })
 onBeforeUnmount(() => { alive = false; generation++; dispose() })
 </script>
 <template>
-  <div class="split-plugin-page">
+  <div class="split-plugin-page" :class="{ 'download-workbench': downloadPage }">
     <!-- (HTML 文档铺满标签内容，页名由统一标签栏承担) -->
-    <div v-if="!documentPage" class="split-content-toolbar"><span>{{ page?.title || tab.title }}</span><button class="split-text-button" type="button" :disabled="loading" @click="refresh()">{{ t('刷新') }}</button></div>
+    <div v-if="!documentPage && !downloadPage" class="split-content-toolbar"><span>{{ page?.title || tab.title }}</span><button class="split-text-button" type="button" :disabled="loading" @click="refresh()">{{ t('刷新') }}</button></div>
     <p v-if="loading" class="split-content-notice"><SundayStatus kind="loading">{{ t('正在打开插件页面…') }}</SundayStatus></p>
     <p v-if="error" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ error }}</p>
-    <PluginDocumentFrame v-if="documentPage && documentOpened" :key="signature" :page="documentPage" :scope="bound" :visible="visible" :request-rpc="requestRpc"
+    <header v-if="downloadPage" class="download-workbench__heading">
+      <div><span class="download-workbench__eyebrow"><ArrowDownToLine :size="14" aria-hidden="true" /> SUNDAY</span><h1>{{ t('下载') }}</h1><p>{{ t('下载在后台继续，随时回来查看。') }}</p></div>
+    </header>
+    <!-- Official transfers stay in the trusted shell; the EasyNet file queue
+         below remains sandboxed and cannot invoke the app installer. -->
+    <div v-if="downloadPage" class="split-plugin-page__managed">
+      <ManagedDownloads :visible="visible" :request-rpc="requestRpc" />
+    </div>
+    <PluginDocumentFrame v-if="documentPage && documentOpened" :key="signature" :page="documentPage" :scope="bound" :visible="visible" :request-rpc="requestRpc" :content-height="downloadPage"
       @open-page="id => emit('open-page', { plugin: documentPage!.plugin, id })" @open-file="path => emit('open-file', path, bound)" />
     <div v-show="!documentPage" ref="host" class="split-plugin-page__host" />
   </div>
@@ -72,4 +83,9 @@ onBeforeUnmount(() => { alive = false; generation++; dispose() })
 <style scoped>
 .split-plugin-page { display: flex; flex-direction: column; min-height: 0; height: 100%; color: var(--theme-main-text); background: var(--theme-main-background); }
 .split-plugin-page__host { flex: 1; min-height: 0; overflow: auto; padding: var(--space-3); }
+.download-workbench { display: block; overflow: auto; scrollbar-gutter: stable; }
+.split-plugin-page__managed { padding: 0; }
+.download-workbench :deep(.plugin-document-frame) { flex: none; min-block-size: 200px; }
+.download-workbench .split-plugin-page__host { padding: 0; }
+.download-workbench :deep(.nx-mount) { height: auto; min-height: 0; }
 </style>

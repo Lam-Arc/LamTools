@@ -2,7 +2,7 @@
   <!-- user:“好他妈丑，重做，按照最优秀的标准，全力以赴”+(工坊以素材准备为主线，训练动作和已有音色始终可见，保留全部原生训练行为)。 -->
   <dialog ref="dialog" class="workshop" aria-label="音色工坊" @close="emit('close')">
     <header class="workshop-header">
-      <div class="workshop-title"><span class="workshop-mark" aria-hidden="true"><AudioLines :size="24" :stroke-width="1.5" /></span><div><h2>音色工坊</h2><p>从录音到你的专属声音。</p></div></div>
+      <div class="workshop-title"><span class="workshop-mark" aria-hidden="true"><AudioLines :size="24" :stroke-width="1.5" /></span><div><h2>音色工坊</h2><p>在本机训练新音色，共用一份底模。已有音色仍可试听和使用。</p></div></div>
       <button type="button" class="btn btn--ghost close-button" aria-label="关闭音色工坊" @click="emit('close')"><X :size="19" aria-hidden="true" /></button>
     </header>
     <div class="workshop-layout">
@@ -33,13 +33,33 @@
           <p v-if="issue || previewError" class="issue" role="alert">{{ issue || previewError }}</p>
         </div>
         <footer class="training-footer">
-          <div v-if="busy" class="training-progress" aria-live="polite"><p>{{ phaseLabel }} <span>{{ progress }}%</span></p><div class="sunday-progress" role="progressbar" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100" aria-label="训练进度"><span :style="{width: progress + '%'}" /></div></div>
-          <div class="training-action"><p id="voice-training-hint">{{ trainingHint }}</p><button v-if="busy" class="btn btn--secondary" type="button" :disabled="pending" @click="cancel">取消训练</button><button v-else data-voice-train class="btn btn--primary" type="submit" :disabled="pending || !canTrain" aria-describedby="voice-training-hint">开始训练<ArrowRight :size="15" aria-hidden="true" /></button></div>
+          <section v-if="setup && (!busy || preparingSetup)" class="workshop-setup" aria-live="polite">
+            <div>
+              <p>{{ setupTitle }}</p>
+              <small>{{ setupDetail }}</small>
+            </div>
+            <div v-if="!busy && !unsupportedSetup && (setup.state === 'missing' || setup.state === 'failed')" class="setup-actions">
+              <button class="btn btn--ghost" type="button" :disabled="pending" @click="importTrainingAssets(false)">使用已有官方文件</button>
+              <button v-if="setup.issue === 'temporary_asset'" class="btn btn--ghost" type="button"
+                      :disabled="pending" @click="importTrainingAssets(true)">复制临时文件到 Sunday</button>
+              <button class="btn btn--secondary" type="button" :disabled="pending" @click="prepareTraining">{{ setup.state === 'failed' ? '继续准备' : (setup.knownBytes || setup.additional ? '下载训练组件' : '准备训练组件') }}</button>
+            </div>
+            <div v-else-if="preparingSetup && setup.currentTotal" class="sunday-progress" role="progressbar"
+                 aria-label="当前组件进度" :aria-valuenow="setupPercent" aria-valuemin="0" aria-valuemax="100">
+              <span :style="{width: setupPercent + '%'}" />
+            </div>
+          </section>
+          <div v-if="busy && !preparingSetup" class="training-progress" aria-live="polite"><p>{{ phaseLabel }} <span>{{ progress }}%</span></p><div class="sunday-progress" role="progressbar" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100" aria-label="训练进度"><span :style="{width: progress + '%'}" /></div></div>
+          <div class="training-action"><p id="voice-training-hint">{{ trainingHint }}</p><button v-if="busy" class="btn btn--secondary" type="button" :disabled="pending" @click="cancel">{{ preparingSetup ? '取消准备' : '取消训练' }}</button><button v-else data-voice-train class="btn btn--primary" type="submit" :disabled="pending || !canTrain" aria-describedby="voice-training-hint">开始训练<ArrowRight :size="15" aria-hidden="true" /></button></div>
         </footer>
       </form>
       <aside class="workshop-result" aria-label="我的音色">
         <div class="library-heading"><h3>我的音色</h3><span>{{ saved.length }}</span></div>
-        <p class="library-description">训练好的声音，随时可以使用。</p>
+        <p class="library-description">训练或导入的音色，随时可以使用。</p>
+        <button data-workshop-import-lora class="btn btn--secondary import-lora" type="button" :disabled="pending" aria-describedby="workshop-import-lora-hint" @click="importVoice"><FolderOpen :size="15" aria-hidden="true" />导入 LoRA</button>
+        <small id="workshop-import-lora-hint" class="import-lora-hint">选择 adapter.lora 和 speaker.spk，或选择 manifest.json。</small>
+        <p v-if="voiceImportIssue" class="issue" role="alert">{{ voiceImportIssue }}</p>
+        <p v-if="voiceImportNote" data-lora-note class="completion-note" role="status">{{ voiceImportNote }}</p>
         <button v-if="previewing" class="btn btn--secondary stop-preview" type="button" @click="emit('stop-preview')"><Square :size="13" aria-hidden="true" />停止试听</button>
         <p v-if="newVoice && !busy" class="completion-note" role="status"><Check :size="15" aria-hidden="true" />训练完成，可以试听新音色。</p>
         <div v-if="!saved.length" class="library-empty"><AudioLines :size="22" :stroke-width="1.4" aria-hidden="true" /><p>第一个声音<br />从左侧的录音开始。</p></div>
@@ -47,7 +67,7 @@
           <div v-for="voice in saved" :key="voice.id" class="saved-voice">
             <span class="saved-symbol" aria-hidden="true"><AudioLines :size="22" :stroke-width="1.5" /></span>
             <div class="saved-info"><strong>{{ voice.label }}</strong><small>本地音色</small></div>
-            <div class="saved-actions"><button class="btn btn--secondary" type="button" :disabled="busy || pending" @click="emit('preview', voice.id)"><Play :size="13" aria-hidden="true" />试听</button><button class="btn btn--ghost use-voice" type="button" :disabled="busy || pending" @click="apply(voice.id)">用这个音色朗读<ArrowRight :size="13" aria-hidden="true" /></button></div>
+            <div class="saved-actions"><button class="btn btn--secondary" type="button" :disabled="(busy && !preparingSetup) || pending" @click="emit('preview', voice.id)"><Play :size="13" aria-hidden="true" />试听</button><button class="btn btn--ghost use-voice" type="button" :disabled="(busy && !preparingSetup) || pending" @click="apply(voice.id)">用这个音色朗读<ArrowRight :size="13" aria-hidden="true" /></button></div>
           </div>
         </div>
         <p class="local-note"><AudioLines :size="13" aria-hidden="true" /> 训练与合成均在本机完成</p>
@@ -57,21 +77,29 @@
 </template>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ArrowRight, AudioLines, Check, FileAudio, Plus, Play, Square, X } from 'lucide-vue-next'
+import { ArrowRight, AudioLines, Check, FileAudio, FolderOpen, Plus, Play, Square, X } from 'lucide-vue-next'
 import '@/styles/sunday-controls.css'
 import { splitNative } from '@/split/native'
 import { isWorkshopVoice, saveWorkshopVoice } from '@/speech/replyPlayback'
+import { speechLabel } from '@/composer/dictationSettingsLabels'
+import { formatSpeechDownloadBytes } from '@/speech/formatSpeechDownloadBytes'
 
 interface Sample { path: string; name: string; text: string; note?: string }
 interface Voice { id: string; label: string }
-interface Reply { busy?: boolean; phase?: string; progress?: number; issue?: string; voices?: Voice[]; transcript?: string; transcriptJob?: string; previewVoice?: string }
+interface Setup { state: 'ready' | 'missing' | 'unknown' | 'preparing' | 'failed'; knownBytes: number; additional: boolean; issue?: string; phase?: string; currentBytes?: number; currentTotal?: number; playbackReady?: boolean; playbackBytes?: number }
+interface Reply { setup?: Setup; busy?: boolean; phase?: string; progress?: number; issue?: string; voices?: Voice[]; transcript?: string; transcriptJob?: string; previewVoice?: string; importedVoice?: string; importedLabel?: string; existing?: boolean }
 const emit = defineEmits<{ close: []; applied: [voice: string]; preview: [voice: string]; 'stop-preview': [] }>()
 defineProps<{ previewing?: boolean; previewError?: string }>()
 const dialog = ref<HTMLDialogElement>()
 const name = ref('')
 const rows = ref<Sample[]>([])
 const saved = ref<Voice[]>([])
+const voiceImportIssue = ref('')
+const voiceImportNote = ref('')
 const busy = ref(false)
+const setup = ref<Setup>()
+const preparingSetup = computed(() => setup.value?.state === 'preparing')
+const unsupportedSetup = computed(() => setup.value?.state === 'failed' && setup.value.issue === 'unsupported')
 const pending = ref(false)
 const transcribing = ref(false)
 const attempted = new Set<string>()
@@ -87,10 +115,14 @@ const maxSamples = 200
 const maxName = 48
 const maxTranscript = 2000
 const ready = computed(() => rows.value.filter(x => x.text.trim() && x.text.length <= maxTranscript).length)
-const canTrain = computed(() => name.value.trim() && name.value.length <= maxName &&
+const setupReady = computed(() => setup.value?.state === 'ready' && setup.value.playbackReady !== false)
+const canTrain = computed(() => setupReady.value && name.value.trim() && name.value.length <= maxName &&
   rows.value.length >= minSamples && rows.value.length <= maxSamples && ready.value === rows.value.length)
 const trainingHint = computed(() => {
+  if (preparingSetup.value) return '组件就绪后可以开始训练。'
   if (busy.value) return phaseLabel.value
+  if (unsupportedSetup.value) return '此设备暂不支持本地训练音色。'
+  if (!setupReady.value) return '开始训练前，请准备本地训练组件。'
   if (!rows.value.length) return '添加至少 10 段录音后，即可开始。'
   if (rows.value.length < minSamples) return `还需 ${minSamples - rows.value.length} 段录音。`
   if (ready.value < rows.value.length) return `还有 ${rows.value.length - ready.value} 段台词待填写。`
@@ -101,6 +133,7 @@ const phases: Record<string, string> = {
   prepare: '正在检查素材', inspect: '正在检查素材', prepare_assets: '正在准备训练工具',
   download: '正在下载训练文件', encode: '正在处理录音', preprocess: '正在处理录音',
   train: '正在学习音色', training: '正在学习音色', export: '正在保存音色', verify: '正在检查训练结果',
+  preview: '正在合成试听',
 }
 const phaseLabel = computed(() => phases[phase.value] ?? '正在处理')
 const issues: Record<string, string> = {
@@ -108,9 +141,14 @@ const issues: Record<string, string> = {
   invalid: '请检查录音、台词和音色名称。', insufficient: '可用录音太少，请再添加一些。',
   unsupported: '此设备暂不能在本机训练音色。', memory: '电脑当前没有足够的可用显存，请关闭占用显存的程序后重试。',
   space: '存储空间不足，请腾出空间后重试。', busy: '已经有一项训练在运行。',
+  setup_required: '请先下载训练所需组件。',
   cancelled: '训练已取消。', network: '下载中断，请检查网络后重试。',
+  preview: '试听未通过，没有保存新音色。',
+  missing: '暂时无法使用这个音色，请在语音设置中准备本地播报组件。',
 }
 function issueMessage(issue: string) {
+  if (issue === 'speech_setup_required') return speechLabel('installInSettings')
+  if (issue === 'setup_required') return '请先下载训练所需组件。'
   const sample = /^sample_(\d+)_(audio|audio_duration|text_match)$/.exec(issue)
   if (!sample) return issues[issue]
   const detail: Record<string, string> = {
@@ -120,16 +158,101 @@ function issueMessage(issue: string) {
   }
   return `第 ${sample[1]} 段录音${detail[sample[2]]}`
 }
+const setupStages: Record<string, string> = {
+  import: '校验已有官方文件', audio: '音频处理组件', python: '本地运行环境', torch: '训练运行库', dependency: '运行依赖',
+  verify: '校验组件文件', extract: '解压与安装', reuse: '复用已安装的音频编码模型', native: '音色工具', runtime: '本地播报组件', base: '训练底模', codec: '音频编码模型',
+}
+const setupTitle = computed(() => unsupportedSetup.value ? '此设备不支持本地训练'
+  : setup.value?.state === 'ready' && !setupReady.value ? '本地播报组件未就绪' : ({
+  ready: '训练组件已就绪', missing: '训练组件尚未准备', preparing: '正在准备训练组件',
+  failed: '训练组件尚未准备完成', unknown: '暂时无法检查训练组件',
+})[setup.value?.state ?? 'unknown'])
+const setupPercent = computed(() => Math.max(0, Math.min(100, Math.floor(
+  (setup.value?.currentBytes ?? 0) / (setup.value?.currentTotal || 1) * 100,
+))))
+const setupDetail = computed(() => {
+  const info = setup.value
+  if (!info) return ''
+  if (unsupportedSetup.value) return issues.unsupported
+  if (info.state === 'ready') return setupReady.value ? '导入录音、核对台词后即可开始训练。' : '暂时无法确认本地播报组件已就绪。'
+  if (info.state === 'unknown') return '稍后再打开音色工坊检查。'
+  if (info.state === 'preparing') {
+    const phase = setupStages[info.phase ?? ''] ?? '检查本地文件'
+    if (!info.currentTotal) return phase
+    const current = info.currentBytes
+    const total = info.currentTotal
+    const transferred = typeof current === 'number' && Number.isSafeInteger(current) && Number.isSafeInteger(total)
+      && current >= 0 && current <= total
+      ? '（' + formatSpeechDownloadBytes(current) + ' / ' + formatSpeechDownloadBytes(total) + '）' : ''
+    return phase + ' · 当前文件 ' + setupPercent.value + '%' + transferred
+  }
+  const size = info.knownBytes ? (info.additional ? '已知至少需下载约 ' : '预计需下载约 ') + formatSpeechDownloadBytes(info.knownBytes) : ''
+  const extra = info.additional ? '部分依赖大小将在下载时确认。' : ''
+  const estimate = [size, extra].filter(Boolean).join('；')
+  if (info.state === 'failed') {
+    const error = info.issue === 'cancelled' ? '已停止。' :
+      info.issue === 'temporary_asset' ? '临时目录里的文件不适合长期登记，可选择复制到 Sunday。' :
+      info.issue === 'unrecognized_asset' || info.issue === 'invalid' ? '文件不符合所需官方版本。' :
+      (issues[info.issue ?? ''] ?? '准备失败，请重试。')
+    return error + (estimate ? ' ' + estimate : '')
+  }
+  return estimate || '点击后检查并下载缺失组件。'
+})
+const voiceImportErrors: Record<string, string> = {
+  import_files: '请选择 adapter.lora 和 speaker.spk，或选择与它们同目录的 manifest.json。',
+  import_format: '这不是 Sunday 原生 LoRA，或模型参数不兼容。不支持整模和第三方 LoRA。',
+  import_base: '这个 LoRA 使用的底模不同，需要 Sunday 的共享 Qwen Base。',
+  import_speaker: '声纹文件不正确，请选用同一音色的 speaker.spk。',
+  import_integrity: '文件与清单不一致，请选用同一份音色里的文件。',
+  import_storage: '无法写入本机音色目录，请检查存储空间后重试。',
+}
+function importVoice() {
+  return act(async () => {
+    voiceImportNote.value = ''
+    voiceImportIssue.value = ''
+    try {
+      const paths = await splitNative<string[] | null>('pick_files', {})
+      if (disposed || !paths?.length) return
+      if (paths.length > 3) { voiceImportIssue.value = voiceImportErrors.import_files; return }
+      const result = await call('workshop_import_voice', { paths })
+      if (disposed) return
+      if (result.issue || !isWorkshopVoice(result.importedVoice)) {
+        voiceImportIssue.value = voiceImportErrors[result.issue ?? ''] ?? '导入音色失败，请重试。'
+        return
+      }
+      if (Array.isArray(result.voices)) saved.value = result.voices.filter(v => isWorkshopVoice(v?.id) && typeof v.label === 'string')
+      voiceImportNote.value = result.existing ? '此音色已在列表中。' : '已导入，可以先试听。'
+    } catch {
+      if (!disposed) voiceImportIssue.value = '暂时无法导入音色，请重试。'
+    }
+  })
+}
+function importTrainingAssets(copyTemporary: boolean) {
+  return act(async () => {
+    const paths = await splitNative<string[] | null>('pick_files', {})
+    if (disposed || !paths?.length) return
+    if (paths.length > 4) { issue.value = '一次最多选择 4 个官方组件文件。'; return }
+    const result = await call('workshop_import_assets', { paths, copyTemporary })
+    if (!disposed) update(result)
+  })
+}
+function prepareTraining() {
+  return act(async () => {
+    const result = await call('workshop_prepare')
+    if (!disposed) update(result)
+  })
+}
 function call(kind: string, fields: Record<string, unknown> = {}) {
   return splitNative<Reply>('native_read_aloud', { request: { kind, ...fields } })
 }
 function update(r: Reply) {
   busy.value = !!r.busy
+  if (r.setup) setup.value = r.setup
   phase.value = r.phase ?? ''
   progress.value = Math.max(0, Math.min(100, Math.round(r.progress ?? 0)))
   if (Array.isArray(r.voices)) saved.value = r.voices.filter(v => isWorkshopVoice(v?.id) && typeof v.label === 'string')
   if (isWorkshopVoice(r.previewVoice)) newVoice.value = r.previewVoice
-  if (busy.value) newVoice.value = ''
+  if (busy.value && !preparingSetup.value) newVoice.value = ''
   if (r.issue) issue.value = issueMessage(r.issue) ?? '训练未完成，请检查素材或稍后重试。'
   clearTimeout(timer)
   if (!disposed && busy.value) timer = setTimeout(refresh, 800)
@@ -140,12 +263,7 @@ async function refresh() {
     const r = await call('workshop_status')
     if (disposed || pending.value) return
     update(r)
-    if (!r.busy && !Array.isArray(r.voices)) {
-      const catalog = await call('workshop_voices')
-      if (!disposed && !pending.value && Array.isArray(catalog.voices)) {
-        saved.value = catalog.voices.filter(v => isWorkshopVoice(v?.id) && typeof v.label === 'string')
-      }
-    }
+
   }
   catch { if (!disposed) { issue.value = '暂时无法读取训练进度，正在重试。'; timer = setTimeout(refresh, 1600) } }
 }
@@ -212,6 +330,11 @@ async function transcribe() {
         row.note = '自动生成，请核对。如无误可直接训练。'
       } else {
         row.note = issueMessage(r.issue ?? '') ?? '未能自动生成台词，可以直接填写。'
+        if (r.issue === 'speech_setup_required') {
+          attempted.delete(row.path)
+          issue.value = speechLabel('installInSettings')
+          break
+        }
       }
     }
   } finally { transcribing.value = false }
@@ -283,6 +406,12 @@ textarea { resize:vertical; min-block-size:66px; line-height:1.6 }
 .remove-sample { inline-size:26px; min-height:26px }
 .samples small { display:block; font-size:var(--type-sm); margin-top:5px; color:color-mix(in srgb,currentColor 68%,transparent) }
 .training-footer { flex:none; padding:17px 30px; border-top:1px solid color-mix(in srgb,currentColor 10%,transparent) }
+.workshop-setup { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 14px; margin-block-end:14px }
+.setup-actions { display:flex; flex-wrap:wrap; gap:6px }
+.workshop-setup > .sunday-progress { flex:1 0 100% }
+.workshop-setup > .sunday-progress span { display:block; height:100%; background:var(--theme-control-solid) }
+.workshop-setup p { font-size:var(--type-md); font-weight:600 }
+.workshop-setup small { display:block; margin-top:3px; color:color-mix(in srgb,currentColor 70%,transparent) }
 .training-action { display:flex; align-items:center; justify-content:space-between; gap:16px }
 .training-action p { font-size:var(--type-sm); color:color-mix(in srgb,currentColor 70%,transparent) }
 .training-action .btn { flex:none }
@@ -299,6 +428,8 @@ textarea { resize:vertical; min-block-size:66px; line-height:1.6 }
 .saved-symbol { display:grid; place-items:center; inline-size:36px; block-size:36px; border-radius:50%; background:color-mix(in srgb,currentColor 6%,transparent) }
 .saved-info { min-inline-size:0 }.saved-info strong { display:block; font-size:var(--type-md); font-weight:600; overflow-wrap:anywhere }.saved-info small { display:block; margin-top:2px; font-size:var(--type-sm); color:color-mix(in srgb,currentColor 62%,transparent) }
 .saved-actions { display:flex; gap:5px; flex-wrap:wrap; grid-column:1/-1; margin-top:3px }
+.import-lora { align-self:flex-start }
+.import-lora-hint { display:block; margin-block:6px 12px; font-size:var(--type-sm); overflow-wrap:anywhere; opacity:.75 }
 .saved-actions .btn { font-size:var(--type-sm) }.saved-actions .use-voice { padding-inline:5px }
 .local-note { display:flex; gap:6px; align-items:center; margin-top:auto; padding-top:28px; font-size:var(--type-xs); color:color-mix(in srgb,currentColor 60%,transparent) }
 .stop-preview { align-self:flex-start; margin-bottom:15px }

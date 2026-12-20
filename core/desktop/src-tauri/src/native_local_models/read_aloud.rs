@@ -11,6 +11,18 @@ pub enum ReadingRequest {
         examples: Vec<VoiceWorkshopExample>,
     },
     WorkshopStatus,
+    WorkshopDownloadStatus,
+    WorkshopDownloadPrepare,
+    WorkshopCancelPrepare,
+    WorkshopPrepare,
+    WorkshopImportAssets {
+        paths: Vec<String>,
+        #[serde(rename = "copyTemporary")]
+        copy_temporary: bool,
+    },
+    WorkshopImportVoice {
+        paths: Vec<String>,
+    },
     WorkshopCancel,
     WorkshopVoices,
     WorkshopApply {
@@ -187,9 +199,35 @@ pub async fn native_read_aloud(
             return Err("录音或台词超出了单次训练的大小限制。".into());
         }
     }
+    if let ReadingRequest::WorkshopImportAssets { paths, .. } = &request {
+        if paths.is_empty() || paths.len() > 4 || paths.iter().any(|p| p.len() > 16_384) {
+            return Err("请选择 1–4 个官方组件文件。".into());
+        }
+    }
+    if let ReadingRequest::WorkshopImportVoice { paths } = &request {
+        if paths.is_empty() || paths.len() > 3 || paths.iter().any(|p| p.len() > 16_384) {
+            return Err("请选择音色清单，或 Adapter 与声纹文件。".into());
+        }
+    }
     let base = crate::get_api_base(state)?;
     let payload = json!({"action": "read_aloud", "request": request});
     tauri::async_runtime::spawn_blocking(move || http::request(&base, payload))
         .await
         .map_err(|_| "无法连接本机语音服务。".to_owned())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workshop_import_voice_serializes_as_a_native_reading_request() {
+        let payload = json!({"kind":"workshop_import_voice","paths":[r"C:\example\manifest.json"]});
+        let request: ReadingRequest = serde_json::from_value(payload.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), payload);
+        assert!(serde_json::from_value::<ReadingRequest>(
+            json!({"kind":"workshop_import_voice","paths":[],"voice":"unrelated"})
+        )
+        .is_err());
+    }
 }

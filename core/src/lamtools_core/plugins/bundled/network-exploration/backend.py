@@ -29,8 +29,6 @@ class NetworkRuntime:
         self._watchdog = None
         self._shutting_down = False
         self._proxy_desired = False
-        self._proxy_running = False
-        self._accelerator_port = 0
 
     @property
     def lifecycle_processes(self):
@@ -130,11 +128,8 @@ class NetworkRuntime:
                 self._shutting_down = False
                 self._watchdog = asyncio.create_task(self._watch())
             state = await self.call('status', {})
-            # user:“自动通过网络拓展加速（如果需要）”+(启用本机 CONNECT 加速并供宿主分发请求共享，不更改系统代理)。
-            accelerator = await self.call('accelerator.start', {})
-            self._accelerator_port = int(accelerator.get('port') or 0)
-            self._proxy_running = bool(state.get('proxy', {}).get('running'))
-            self._sync_distribution_route()
+            # user:“尤其是代理、加速和下载的关系”+(仅恢复控制器记住的应用内线路，不隐式应用系统设置)
+            await self.call('routes.restore', {})
             if any(row.get('status') not in {'complete', 'removed'} for row in state.get('downloads', [])):
                 await self.call('transfer.recover', {})
         except BaseException:
@@ -175,6 +170,8 @@ class NetworkRuntime:
                     dead = process is None or process.returncode is not None or self._protocol_failed
                 if dead:
                     await self._restart_controller()
+                else:
+                    await self._call_once('routes.current', {})
             except Exception:  # noqa: BLE001 - 看门狗不能把插件带崩
                 continue
 
@@ -222,50 +219,33 @@ class NetworkRuntime:
                 # Closing stdin lets Rust restore its owned network settings.
                 if process.stdin:
                     process.stdin.close()
+                from lamtools_core.distribution import clear_local_route
+                clear_local_route(self)
                 self._protocol_failed = True
                 raise
+            if 'routes' in response:
+                self._sync_distribution_route(response['routes'])
             if 'error' in response:
                 raise ValueError(response['error'])
-            result = response['result']
-            if method == 'proxy.start':
-                self._proxy_desired = True
-                self._proxy_running = True
-                self._sync_distribution_route()
-            elif method == 'proxy.stop':
-                self._proxy_desired = False
-                self._proxy_running = False
-                self._sync_distribution_route()
-            # user:“自动通过网络拓展加速（如果需要）”+(手动启停加速器时同步宿主路由，避免保留过期端口)。
-            if method == 'accelerator.start':
-                self._accelerator_port = int(result.get('port') or 0)
-                self._sync_distribution_route()
-            elif method == 'accelerator.stop':
-                self._accelerator_port = 0
-                self._sync_distribution_route()
-            return result
+            return response['result']
 
     async def install_engine(self, params):
         from .engine_install import install_engine
         return await install_engine(self.data_dir, params)
 
-    #: 订阅代理的混合端口由 Rust 控制器固定（controller/src/engines.rs 的 mixed-port）。
-    PROXY_MIXED_PORT = 17890
-
-    def _sync_distribution_route(self):
-        # user:“sunday更新 可以优先 easy net 吗？这样更新的速度会快一些”+(加速器优先，其次订阅代理；都没有时清掉，宿主分发按直连走)。
+    def _sync_distribution_route(self, routes):
         from lamtools_core.distribution import clear_local_route, register_local_route
-        if self._accelerator_port > 0:
-            register_local_route(self, f"http://127.0.0.1:{self._accelerator_port}", kind='accelerator')
-        elif self._proxy_running:
-            register_local_route(self, f"http://127.0.0.1:{self.PROXY_MIXED_PORT}", kind='proxy')
+        self._proxy_desired = bool(routes.get('proxy'))
+        endpoint = routes.get('distribution') or {}
+        port = endpoint.get('port')
+        if endpoint.get('kind') in ('accelerator', 'proxy') and type(port) is int and 0 < port <= 65535:
+            register_local_route(self, f"http://127.0.0.1:{port}", kind=endpoint['kind'])
         else:
             clear_local_route(self)
 
     async def stop(self, context=None):
         from lamtools_core.distribution import clear_local_route
         clear_local_route(self)
-        self._accelerator_port = 0
-        self._proxy_running = False
         self._shutting_down = True
         watchdog = self._watchdog
         self._watchdog = None

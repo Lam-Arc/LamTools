@@ -197,8 +197,21 @@ class VoiceAdaptation(nn.Module):
         expected = F.pad(code[:, 0], (0, 1), value=2150)
         return F.cross_entropy(predictions, expected) + .3 * self.shift.square().mean()
 
-    def export(self):
+    def export(self, *, compact=False):
         embedding = (self.origin + self.shift).detach().cpu().numpy().astype("<f4")
+        if compact:
+            records = []
+            for index, layer in enumerate(self.layers):
+                for name, adapter in layer.a.items():
+                    a = adapter.a.detach().float().cpu().numpy().astype("<f4")
+                    b = adapter.b.detach().float().cpu().numpy().astype("<f4")
+                    rank, width = a.shape
+                    height, b_rank = b.shape
+                    if rank != b_rank or rank != adapter.rank:
+                        raise ValueError("format")
+                    records.append((index, {"q": 0, "v": 1}[name], width, height, rank,
+                                    adapter.alpha / rank, a.tobytes(), b.tobytes()))
+            return embedding, records
         changes = {
             f"talker.blk.{index}.attn_{name}.weight": adapter.delta().detach().float().cpu().numpy()
             for index, layer in enumerate(self.layers) for name, adapter in layer.a.items()
@@ -252,7 +265,7 @@ def merge_weights(base: Path, path: Path, deltas):
         out.write(header)
 
 
-def train_model(base, train, validation, outputs, update, should_stop, epochs=4):
+def train_model(base, train, validation, outputs, update, should_stop, epochs=4, *, compact=False):
     torch.set_num_threads(2)
     if not torch.cuda.is_available():
         raise ValueError("gpu")
@@ -305,16 +318,24 @@ def train_model(base, train, validation, outputs, update, should_stop, epochs=4)
         if not math.isfinite(val):
             raise ValueError("train")
         if selected is None or val < best:
-            best, selected = val, adaptation.export()
+            best, selected = val, adaptation.export(compact=compact)
     if should_stop():
         raise InterruptedError
     embedding, delta = selected
-    if not any(np.any(d) for d in delta.values()):
+    if compact:
+        if not any(np.any(np.frombuffer(row[-2], dtype="<f4")) and
+                   np.any(np.frombuffer(row[-1], dtype="<f4")) for row in delta):
+            raise ValueError("quality")
+    elif not any(np.any(d) for d in delta.values()):
         raise ValueError("quality")
     outputs.mkdir()
     embedding.tofile(outputs / "speaker.spk")
     update("packaging", 89)
-    merge_weights(base, outputs / "talker.gguf", delta)
+    if compact:
+        from .shared_base_adapter import ADAPTER, write
+        write(outputs / ADAPTER, delta)
+    else:
+        merge_weights(base, outputs / "talker.gguf", delta)
     # Release VRAM before the renderer runs the trained voice.
     del adaptation, weight, opt
     torch.cuda.empty_cache()

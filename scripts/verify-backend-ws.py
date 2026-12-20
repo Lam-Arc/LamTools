@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -126,6 +127,24 @@ def verify_ws(port: int) -> tuple[bool, str]:
     return asyncio.run(_run())
 
 
+def verify_realtime_boundary_source(port: int, token: str) -> tuple[bool, str]:
+    """Ask the frozen backend over the same native dictation endpoint as the desktop."""
+    status = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/core/local-models",
+        data=json.dumps({"action": "dictation", "request": {"kind": "status"}}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "X-Sunday-Models": token},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(status, timeout=10) as response:
+            value = json.load(response)
+    except (OSError, ValueError) as error:
+        return False, str(error)
+    if not isinstance(value, dict) or value.get("realtimeBoundarySource") != "stt_native_punctuation":
+        return False, "Packaged dictation does not expose the STT native punctuation contract"
+    return True, ""
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", required=True, help="Path to packaged SundayCore.exe")
@@ -142,6 +161,8 @@ def main() -> int:
     # A pre-migration build still reads the old spelling.
     env["LAMCORE_PORT"] = str(args.port)
     env["LAMTOOLS_HOME"] = tmp_home
+    local_models_token = secrets.token_hex(32)
+    env["SUNDAY_LOCAL_MODELS_TOKEN"] = local_models_token
 
     proc = subprocess.Popen(
         [args.exe],
@@ -154,6 +175,11 @@ def main() -> int:
             print("[FAIL] backend did not reach /api/health")
             return 1
         print("[OK] REST /api/health reachable")
+        source_ok, source_error = verify_realtime_boundary_source(args.port, local_models_token)
+        if not source_ok:
+            print(f"[FAIL] packaged realtime STT contract smoke failed: {source_error}")
+            return 1
+        print("[OK] packaged native dictation exposes the STT punctuation source")
 
         ws_ok, ws_error = verify_ws(args.port)
         if ws_ok:
