@@ -40,7 +40,7 @@ function transferStage(phase: unknown, received: unknown, total: unknown): Downl
 
 export function projectManagedDownload(id: DownloadId, input?: DownloadPayload, rawCheck?: DownloadPayload): ManagedDownloadRow {
   const row: ManagedDownloadRow = { id, stage: 'checking', issue: '' }
-  if (!input) return row
+  if (!input || input.checking === true) return row
   if (id === 'update') {
     row.issue = str(input.error)
     row.failedPhase = input.phase

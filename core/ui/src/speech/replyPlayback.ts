@@ -79,7 +79,7 @@ export function saveWorkshopVoice(voice: string) {
 }
 
 type Reply = {
-  busy: boolean; issue?: string; progress?: number; phase?: string; ready?: boolean; bytes?: number
+  busy: boolean; checking?: boolean; issue?: string; progress?: number; phase?: string; ready?: boolean; bytes?: number
   total?: number; sampleRate?: number; pcm?: string; continues?: boolean; waiting?: boolean; finished?: boolean
   studio?: { available: boolean; ready: boolean; bytes: number }; pack?: string
   trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog
@@ -260,6 +260,11 @@ export class ReplyPlayback {
       if (data.busy) {
         this.state.mode = data.phase === 'extract' || data.phase === 'verify' ? data.phase : 'download'
         this.state.progress = data.progress ?? 0
+        this.timer = setTimeout(() => this.check(), 450)
+        return
+      }
+      if (data.checking) {
+        this.state.mode = 'checking'
         this.timer = setTimeout(() => this.check(), 450)
         return
       }

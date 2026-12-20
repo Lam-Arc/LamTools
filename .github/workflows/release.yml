@@ -293,7 +293,11 @@ jobs:
         with:
           node-version: '22'
       - name: Check isolated release feed contract
-        run: python -B scripts/test_windows_update_ui_feed.py
+        shell: pwsh
+        run: |
+          python -B scripts/test_windows_update_ui_feed.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test scripts/test_windows_update_ui_target.mjs
       - name: Check installed native files, cold start, upgrade, locked files and uninstall
         shell: pwsh
         run: |

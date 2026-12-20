@@ -9,6 +9,7 @@ import { isTrainedReadingVoice, trainedVoiceId, trainedVoiceStatus, type Trained
 
 type Status = {
   busy: boolean
+  checking?: boolean
   ready?: unknown
   pack?: string
   progress?: number
@@ -120,7 +121,7 @@ async function request(module: Module, kind: 'status' | 'install') {
   else polling[id] = true
   try {
     const status = await splitNative<Status>(module.method, { request: kind === 'status' ? { kind } : { kind, pack: module.pack } })
-    if (!active || revision !== requestIds[id]) return
+    if (!active || revision !== requestIds[id] || status.checking) return
     statuses.value[id] = status
     failures.value[id] = ''
   } catch (cause) {

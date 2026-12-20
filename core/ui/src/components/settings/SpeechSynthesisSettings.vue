@@ -53,7 +53,7 @@ import { hasSplitNative, splitNative } from '@/split/native'
 import { availableTrainedVoices, isRetiredReadingVoice, isTrainedReadingVoice, isWorkshopVoice, preferences, rates, recommendPrimaryReadingVoice, ReplyPlayback, saveReadingPreferences, styles, trainedVoiceId, trainedVoices, trainedVoiceStatus, voices, type TrainedVoiceCatalog, type TrainedVoiceStatus } from '@/speech/replyPlayback'
 
 type Voice = { id: ReturnType<typeof preferences>['voice']; label: string }
-type Status = { busy?: boolean; phase?: string; progress?: number; pack?: string; issue?: string; ready?: boolean; studio?: { ready?: boolean; available?: boolean }; trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog }
+type Status = { busy?: boolean; checking?: boolean; phase?: string; progress?: number; pack?: string; issue?: string; ready?: boolean; studio?: { ready?: boolean; available?: boolean }; trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog }
 import { desktopSubtitlesSpeak, setDesktopSubtitlesSpeak } from '@/speech/subtitleVoicePreference'
 
 const subtitleSpeech = ref(desktopSubtitlesSpeak())
@@ -131,7 +131,7 @@ async function refreshDownloadStatus() {
   statusPending = true
   try {
     const next = await splitNative<Status>('native_read_aloud', { request: { kind: 'status' } })
-    if (disposed) return
+    if (disposed || next.checking) return
     status.value = next
     if (recommendPrimaryReadingVoice(next)) prefs.voice = trainedVoiceId
   } catch { /* Preserve the last status during a transient bridge interruption. */ }

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from contextlib import contextmanager
 from dataclasses import replace
-from functools import lru_cache
 import hashlib
 import json
 import os
@@ -19,6 +18,7 @@ import zipfile
 import httpx
 from lamtools_core.distribution import asset_client
 
+from lamtools_voice import shared_base_adapter
 from lamtools_voice.reading_files import Member
 from lamtools_voice.studio_files import CUDA
 from . import hf_download, speech_assets, studio_assets
@@ -424,22 +424,17 @@ def cache_import(root: Path, selected: str, progress, cancel, *, copy_temporary=
         staged.replace(target)
 
 
-@lru_cache(maxsize=32)
-def _verified_snapshot(path, digest, size, identity):
-    # A later launch still checks the actual pinned assets before execution.
-    return _verified(path, digest, size) and _identity(path) == identity
-
-
 def _identity(path):
     st = path.stat() if isinstance(path, Path) else path
     return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_dev, st.st_ino)
 
 
 def _pinned_local(path, digest, size):
-    if not path.is_file() or path.is_symlink() or path.is_junction():
+    try:
+        shared_base_adapter.verified(path, digest, size)
+        return True
+    except (OSError, ValueError):
         return False
-    identity = _identity(path)
-    return identity[0] == size and _verified_snapshot(path, digest, size, identity)
 
 
 def _local_asset(root, key, managed, digest, size):
@@ -459,10 +454,10 @@ def _checked_model(root, model):
     file = model_path(root, model)
     if file is None or not _stable_local(file):
         return None
-    identity = _identity(file)
-    if _verified(file, model.digest, model.size) and _identity(file) == identity:
-        return file
-    return None
+    try:
+        return shared_base_adapter.verified(file, model.digest, model.size)
+    except (OSError, ValueError):
+        return None
 
 
 @contextmanager

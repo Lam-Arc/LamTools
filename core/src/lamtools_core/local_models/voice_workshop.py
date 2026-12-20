@@ -267,6 +267,7 @@ class VoiceWorkshop:
         self._asr_lock = asyncio.Lock()
         self._ffmpeg_lock = asyncio.Lock()
         self._setup_task = False
+        self._setup_probe: asyncio.Task | None = None
         self._setup_phase = ""
         self._setup_done = 0
         self._setup_total = 0
@@ -298,13 +299,34 @@ class VoiceWorkshop:
             rows[private["id"]] = private
         return sorted(rows.values(), key=lambda x: (x["label"].casefold(), x["id"]))
 
-    def _status(self):
+    def _voice_status(self):
         packet = {"busy": self.busy(), "phase": self._phase, "progress": self._progress,
                   "issue": self._issue, "voices": self._catalog()}
-        packet["setup"] = self._setup_status()
         if self._preview_voice:
             packet["previewVoice"] = self._preview_voice
         return packet
+
+    def _status(self):
+        return {**self._voice_status(), "setup": self._setup_status()}
+
+    async def _poll_setup(self):
+        # Voice and download views can ask concurrently. Never restart a cold
+        # asset scan just because the desktop is polling for its result.
+        if self.preparing():
+            return {"setup": self._setup_status()}
+        probe = self._setup_probe
+        if probe is None:
+            probe = self._setup_probe = asyncio.create_task(asyncio.to_thread(self._setup_status))
+        done, _ = await asyncio.wait([probe], timeout=.12)
+        if self.preparing():
+            return {"setup": self._setup_status()}
+        if not done:
+            return {"checking": True}
+        if self._setup_probe is probe:
+            self._setup_probe = None
+        if probe.cancelled():
+            return {"setup": {"state": "unknown", "knownBytes": 0, "additional": True}}
+        return {"setup": probe.result()}
 
     def _setup_status(self):
         # Status must stay responsive while native libraries/model archives are
@@ -818,10 +840,14 @@ class VoiceWorkshop:
                 return {"busy": self.busy(), "importedVoice": voice_id, "importedLabel": label, "existing": existing,
                         "voices": await asyncio.to_thread(self._catalog)}
             if kind == "workshop_download_status" and fields == {"kind"}:
-                setup = await asyncio.to_thread(self._setup_status)
-                return {"setup": setup, "busy": self.busy()}
-            if kind in ("workshop_status", "workshop_voices") and fields == {"kind"}:
-                return await asyncio.to_thread(self._status)
+                status = await self._poll_setup()
+                return {**status, "busy": self.busy()}
+            if kind == "workshop_voices" and fields == {"kind"}:
+                return await asyncio.to_thread(self._voice_status)
+            if kind == "workshop_status" and fields == {"kind"}:
+                catalog, status = await asyncio.gather(
+                    asyncio.to_thread(self._voice_status), self._poll_setup())
+                return {**catalog, **status}
             if kind == "workshop_transcribe" and fields == {"kind", "path"}:
                 if not isinstance(req["path"], str) or len(req["path"]) > 4096:
                     return _problem("invalid")
@@ -890,6 +916,10 @@ class VoiceWorkshop:
         return _problem("invalid")
 
     async def close(self):
+        probe, self._setup_probe = self._setup_probe, None
+        if probe is not None:
+            probe.cancel()
+            await asyncio.gather(probe, return_exceptions=True)
         asr = [task for task, _ in self._asr_jobs.values() if not task.done()]
         if asr:
             for task in asr:

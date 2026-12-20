@@ -33,12 +33,12 @@
           <p v-if="issue || previewError" class="issue" role="alert">{{ issue || previewError }}</p>
         </div>
         <footer class="training-footer">
-          <section v-if="setup && (!busy || preparingSetup)" class="workshop-setup" aria-live="polite">
+          <section v-if="(setup || checkingAssets) && (!busy || preparingSetup)" class="workshop-setup" aria-live="polite">
             <div>
               <p>{{ setupTitle }}</p>
               <small>{{ setupDetail }}</small>
             </div>
-            <div v-if="!busy && !unsupportedSetup && (setup.state === 'missing' || setup.state === 'failed')" class="setup-actions">
+            <div v-if="setup && !checkingAssets && !busy && !unsupportedSetup && (setup.state === 'missing' || setup.state === 'failed')" class="setup-actions">
               <button class="btn btn--ghost" type="button" :disabled="pending" @click="importTrainingAssets(false)">使用已有官方文件</button>
               <button v-if="setup.issue === 'temporary_asset'" class="btn btn--ghost" type="button"
                       :disabled="pending" @click="importTrainingAssets(true)">复制临时文件到 Sunday</button>
@@ -87,7 +87,7 @@ import { formatSpeechDownloadBytes } from '@/speech/formatSpeechDownloadBytes'
 interface Sample { path: string; name: string; text: string; note?: string }
 interface Voice { id: string; label: string }
 interface Setup { state: 'ready' | 'missing' | 'unknown' | 'preparing' | 'failed'; knownBytes: number; additional: boolean; issue?: string; phase?: string; currentBytes?: number; currentTotal?: number; playbackReady?: boolean; playbackBytes?: number }
-interface Reply { setup?: Setup; busy?: boolean; phase?: string; progress?: number; issue?: string; voices?: Voice[]; transcript?: string; transcriptJob?: string; previewVoice?: string; importedVoice?: string; importedLabel?: string; existing?: boolean }
+interface Reply { setup?: Setup; checking?: boolean; busy?: boolean; phase?: string; progress?: number; issue?: string; voices?: Voice[]; transcript?: string; transcriptJob?: string; previewVoice?: string; importedVoice?: string; importedLabel?: string; existing?: boolean }
 const emit = defineEmits<{ close: []; applied: [voice: string]; preview: [voice: string]; 'stop-preview': [] }>()
 defineProps<{ previewing?: boolean; previewError?: string }>()
 const dialog = ref<HTMLDialogElement>()
@@ -98,6 +98,7 @@ const voiceImportIssue = ref('')
 const voiceImportNote = ref('')
 const busy = ref(false)
 const setup = ref<Setup>()
+const checkingAssets = ref(false)
 const preparingSetup = computed(() => setup.value?.state === 'preparing')
 const unsupportedSetup = computed(() => setup.value?.state === 'failed' && setup.value.issue === 'unsupported')
 const pending = ref(false)
@@ -162,7 +163,7 @@ const setupStages: Record<string, string> = {
   import: '校验已有官方文件', audio: '音频处理组件', python: '本地运行环境', torch: '训练运行库', dependency: '运行依赖',
   verify: '校验组件文件', extract: '解压与安装', reuse: '复用已安装的音频编码模型', native: '音色工具', runtime: '本地播报组件', base: '训练底模', codec: '音频编码模型',
 }
-const setupTitle = computed(() => unsupportedSetup.value ? '此设备不支持本地训练'
+const setupTitle = computed(() => checkingAssets.value ? '正在校验本地组件' : unsupportedSetup.value ? '此设备不支持本地训练'
   : setup.value?.state === 'ready' && !setupReady.value ? '本地播报组件未就绪' : ({
   ready: '训练组件已就绪', missing: '训练组件尚未准备', preparing: '正在准备训练组件',
   failed: '训练组件尚未准备完成', unknown: '暂时无法检查训练组件',
@@ -171,6 +172,7 @@ const setupPercent = computed(() => Math.max(0, Math.min(100, Math.floor(
   (setup.value?.currentBytes ?? 0) / (setup.value?.currentTotal || 1) * 100,
 ))))
 const setupDetail = computed(() => {
+  if (checkingAssets.value) return '先显示已有音色，组件在后台校验。'
   const info = setup.value
   if (!info) return ''
   if (unsupportedSetup.value) return issues.unsupported
@@ -247,6 +249,7 @@ function call(kind: string, fields: Record<string, unknown> = {}) {
 }
 function update(r: Reply) {
   busy.value = !!r.busy
+  checkingAssets.value = r.checking === true
   if (r.setup) setup.value = r.setup
   phase.value = r.phase ?? ''
   progress.value = Math.max(0, Math.min(100, Math.round(r.progress ?? 0)))
@@ -255,7 +258,7 @@ function update(r: Reply) {
   if (busy.value && !preparingSetup.value) newVoice.value = ''
   if (r.issue) issue.value = issueMessage(r.issue) ?? '训练未完成，请检查素材或稍后重试。'
   clearTimeout(timer)
-  if (!disposed && busy.value) timer = setTimeout(refresh, 800)
+  if (!disposed && (busy.value || checkingAssets.value)) timer = setTimeout(refresh, 800)
 }
 async function refresh() {
   if (disposed || pending.value) return
@@ -275,7 +278,7 @@ async function act(operation: () => Promise<void>) {
   catch { if (!disposed) issue.value = '暂时无法完成操作，请重试。' }
   finally {
     pending.value = false
-    if (busy.value && !disposed) { clearTimeout(timer); timer = setTimeout(refresh, 800) }
+    if ((busy.value || checkingAssets.value) && !disposed) { clearTimeout(timer); timer = setTimeout(refresh, 800) }
   }
 }
 function pick() {

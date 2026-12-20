@@ -1,4 +1,5 @@
 /** Drive the release app UI, not a mock renderer or update RPC. Node >=22. */
+import { mainWebViewTarget } from './windows-update-ui-target.mjs'
 const [port, phase, oldVersion, version, fixtureId] = process.argv.slice(2)
 if (!/^\d{2,5}$/.test(port) || !['update', 'shell'].includes(phase)
   || !/^\d+\.\d+\.\d+$/.test(oldVersion) || !/^\d+\.\d+\.\d+$/.test(version) || !/^[a-f0-9]{32}$/.test(fixtureId)) throw Error('Bad UI gate arguments')
@@ -16,9 +17,12 @@ const cdp = await poll(async () => {
   try {
     const res = await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(1500) })
     const rows = await res.json()
-    return rows.find((tab) => tab.type === 'page' && /^https?:\/\/tauri\.localhost(?:[/:]|$)/.test(tab.url))?.webSocketDebuggerUrl
+    const target = mainWebViewTarget(rows)
+    if (!target) return null
+    console.log('Selected packaged main WebView: ' + new URL(target.url).pathname)
+    return target.webSocketDebuggerUrl
   } catch { return null }
-}, 'packaged Sunday WebView')
+}, 'packaged Sunday main WebView (not subtitle, playback, tray, or Ping)')
 const wsUrl = new URL(cdp)
 if (wsUrl.protocol !== 'ws:' || !['127.0.0.1', 'localhost'].includes(wsUrl.hostname) || wsUrl.port !== port) {
   throw Error('Refusing a non-fixture WebView')
@@ -51,8 +55,15 @@ const evaluate = async (expression) => {
   if (v.exceptionDetails) throw Error(v.exceptionDetails.text)
   return v.result.value
 }
-const body = await poll(() => evaluate('Boolean(document.body && document.querySelector("#app"))'), 'app root')
-if (!body) throw Error('Packaged app failed to boot')
+try {
+  await poll(() => evaluate('Boolean(document.body && document.querySelector("#app"))'), 'app root')
+} catch (error) {
+  console.error('Windows update fixture main WebView:', await evaluate(
+    '({path:location.pathname, state:document.readyState, title:document.title, root:Boolean(document.querySelector("#app"))})'
+  ).catch(() => 'no longer reachable'))
+  ws.close()
+  throw error
+}
 const bounds = (selector) => evaluate('(()=>{ const el=document.querySelector(' + JSON.stringify(selector)
   + '); if(!el || el.disabled)return null; const b=el.getBoundingClientRect(), x=b.x+b.width/2, y=b.y+b.height/2;'
   + ' return b.width>0 && b.height>0 && el.contains(document.elementFromPoint(x,y)) ? {x,y} : null })()')

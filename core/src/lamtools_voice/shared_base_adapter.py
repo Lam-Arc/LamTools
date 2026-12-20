@@ -3,9 +3,12 @@ from array import array
 from functools import lru_cache
 import hashlib
 import math
+import os
 from pathlib import Path
+import stat
 import struct
 import sys
+from threading import Lock
 
 MAGIC = b"SNDLORA1"
 BASE_SHA256 = "4b9a33a236908dd9435a42f7a396e38038329d053b704342a6413c08544c4fda"
@@ -23,22 +26,53 @@ def _metadata(path):
         if parent.is_symlink() or getattr(parent, "is_junction", lambda: False)():
             raise ValueError("integrity")
     resolved = path.resolve(strict=True)
-    stat = resolved.stat()
-    if not resolved.is_file():
+    info = resolved.stat()
+    if not stat.S_ISREG(info.st_mode):
         raise ValueError("integrity")
-    return resolved, stat
+    return resolved, info
+
+
+def _identity(info):
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("integrity")
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+# Discovery, training and reading use the same process-local verified bytes.
+# Bounded locks also coalesce simultaneous cold reads when callers use threads.
+_DIGEST_LOCKS = tuple(Lock() for _ in range(32))
 
 
 @lru_cache(maxsize=128)
-def _digest_cached(path, size, modified, inode, ctime):
+def _digest_cached(path, identity):
     with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
+        opened = _identity(os.fstat(file.fileno()))
+        # Windows path stat and descriptor fstat can represent ctime
+        # differently. Match the common file/time fields across APIs, and
+        # compare the full respective snapshots before and after the read.
+        same_file = opened[:4] == identity[:4] if os.name == "nt" else opened == identity
+        if not same_file:
+            raise ValueError("integrity")
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+        if _identity(os.fstat(file.fileno())) != opened:
+            raise ValueError("integrity")
+    return digest
 
 
 def verified(path, digest, size):
-    node, st = _metadata(Path(path))
-    if st.st_size != size or _digest_cached(node, st.st_size, st.st_mtime_ns, st.st_ino, st.st_ctime_ns) != digest:
+    path = Path(path)
+    node, info = _metadata(path)
+    identity = _identity(info)
+    if info.st_size != size:
         raise ValueError("integrity")
+    with _DIGEST_LOCKS[hash(node) % len(_DIGEST_LOCKS)]:
+        if _digest_cached(node, identity) != digest:
+            raise ValueError("integrity")
+        # Re-check even on a cache hit: a same-size file may have been replaced
+        # or a different file may now be at the registered location.
+        current, current_info = _metadata(path)
+        if current != node or _identity(current_info) != identity:
+            raise ValueError("integrity")
     return node
 
 
