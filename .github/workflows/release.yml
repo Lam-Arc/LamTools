@@ -108,7 +108,7 @@ jobs:
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'installer-043/Sunday_0.4.3_x64-setup.exe'
           $prior = Join-Path $env:RUNNER_TEMP 'installer-043/Sunday_0.4.2_x64-setup.exe'
-          ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer -PriorInstaller $prior
+          ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer -PriorInstaller $prior -WorkRoot $env:RUNNER_TEMP
           [ordered]@{
             prior_version='0.4.2'; version='0.4.3'
             installer_sha256=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()

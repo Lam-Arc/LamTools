@@ -110,6 +110,16 @@ function Invoke-Installer {
         Fail "installer run '$Label' did not finish within 300s (a dialog was waiting for input)"
     }
     Write-Host "  $Label exited with $($process.ExitCode)"
+    if ($process.ExitCode -ne 0 -and (Test-Path -LiteralPath $log)) {
+        Write-Host "  Bounded installer log for $Label"
+        Get-Content -LiteralPath $log -Tail 30 -ErrorAction SilentlyContinue | Out-Host
+        if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_TEMP) {
+            $diagnostics = Join-Path $env:RUNNER_TEMP 'sunday-windows-update-ui-diagnosis'
+            New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null
+            Get-Content -LiteralPath $log -Tail 160 -ErrorAction SilentlyContinue |
+                Set-Content -LiteralPath (Join-Path $diagnostics "$Label.log") -Encoding utf8NoBOM
+        }
+    }
     return [int]$process.ExitCode
 }
 
