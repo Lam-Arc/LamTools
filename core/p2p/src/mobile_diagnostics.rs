@@ -21,7 +21,7 @@ struct Journal {
     entries: Vec<Value>,
 }
 
-/// (原生 P2P 按配对目标持久化脱敏记录，重连接上后补传)。
+/// user:“同步”+(原生 P2P 按配对目标持久化脱敏记录，重连接上后补传)。
 pub struct MobileDiagnostics {
     root: PathBuf,
     files: Mutex<()>,

@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from lamtools_core.app.http_agent_app import create_core_agent_http_app
+from lamtools_core.plugin_system.jsonc import load_jsonc_text
 from lamtools_core.plugin_system.state import PluginStateStore
 
 ROOT = Path(__file__).resolve().parents[1] / 'src/lamtools_core/plugins/bundled'
@@ -13,7 +14,8 @@ def test_running_host_exposes_network_page_and_one_controller(tmp_path):
     data = tmp_path / 'core-data'
     ledger = PluginStateStore(data / 'plugin-system.jsonc')
     for manifest in ROOT.glob('*/plugin.json'):
-        ledger.set_enabled(manifest.parent.name, manifest.parent.name == 'network-exploration')
+        name = load_jsonc_text(manifest)['name']
+        ledger.set_enabled(name, name == 'easynet')
     app = create_core_agent_http_app(core_db=tmp_path / 'core.db', data_dir=data, work_root=tmp_path / 'workspace', plugin_roots=(ROOT,))
     with TestClient(app) as client:
         with client.websocket_connect('/api/core/app-server') as websocket:
@@ -30,10 +32,12 @@ def test_running_host_exposes_network_page_and_one_controller(tmp_path):
                 raise AssertionError('RPC response missing')
             rpc('initialize', {'clientInfo': {'name': 'network-plugin-verification'}})
             catalog = rpc('plugin.system.ui')
-            page = next(page for page in catalog['pages'] if page['plugin'] == 'network-exploration')
-            assert page['navigation'] is True
-            assert client.get(page['entry_url']).status_code == 200
-            config = rpc('plugin.system.config.get', {'name': 'network-exploration'})
+            pages = {page['id']: page for page in catalog['pages'] if page['plugin'] == 'easynet'}
+            assert {'network', 'proxy', 'transfer'} <= pages.keys()
+            assert all(not pages[key]['navigation'] for key in ('network', 'proxy', 'transfer'))
+            assert client.get(pages['proxy']['entry_url']).status_code == 200
+            assert client.get(pages['transfer']['entry_url']).status_code == 200
+            config = rpc('plugin.system.config.get', {'name': 'easynet'})
             assert config['has_panel'] is True
             assert client.get(config['panel_url']).status_code == 200
             first = rpc('easynet.status')

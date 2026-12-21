@@ -20,6 +20,7 @@ import InterconnectView from "./InterconnectView.vue";
 import DiagnoseView from "./DiagnoseView.vue";
 import DashboardView from "./DashboardView.vue";
 import ProxyView from "./ProxyView.vue";
+import ProxyWorkspaceView from "./ProxyWorkspaceView.vue";
 import SettingsView from "./SettingsView.vue";
 const props = defineProps({ context: { type: Object, required: true } });
 const s = useNetwork(props.context),
@@ -141,7 +142,8 @@ onMounted(() => window.addEventListener("sunday:network-plugin-page", quickPage)
 onBeforeUnmount(() => window.removeEventListener("sunday:network-plugin-page", quickPage));
 </script>
 <template>
-  <div class="nx-app nx2" :class="{ 'nx2--direct': directPageId, 'nx2--downloads': directPageId === 'transfer' }" :data-easynet-page="directPageId || 'network'" :aria-busy="Boolean(s.busy)">
+  <ProxyWorkspaceView v-if="directPageId === 'proxy'" :session="s" @navigate="show" />
+  <div v-else class="nx-app nx2" :class="{ 'nx2--direct': directPageId, 'nx2--downloads': directPageId === 'transfer' }" :data-easynet-page="directPageId || 'network'" :aria-busy="Boolean(s.busy)">
     <aside v-if="!directPageId" class="nx2-rail">
       <div class="nx2-brand" title="EasyNet"><Gauge :size="19" :stroke-width="1.8" /><span>EasyNet</span></div>
       <nav aria-label="网络工具">

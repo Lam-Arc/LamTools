@@ -10,9 +10,9 @@ const now = () => Math.floor(Date.now() / 1000)
 const qr = (ticket: string) => ({ svg: `<svg data-ticket="${ticket}"></svg>` })
 let wrapper: VueWrapper | undefined
 
-function openPanel(invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>) {
+function openPanel(invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>, pairOnOpen = false) {
   vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
-  wrapper = mount(RemoteConnectionPanel, { props: { platform: 'desktop' } })
+  wrapper = mount(RemoteConnectionPanel, { props: { platform: 'desktop', pairOnOpen } })
   return wrapper
 }
 
@@ -39,7 +39,8 @@ it('updates the desktop pairing code on push and ignores a superseded QR render'
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', { clipboard: { writeText } })
   const panel = openPanel(vi.fn(async (command, args) => {
-    if (command === 'p2p_status') return status
+    if (command === 'get_api_base') return 'http://127.0.0.1:8787'
+    if (command === 'p2p_status' || command === 'p2p_ticket') return status
     if (command === 'p2p_qr') {
       const ticket = String(args?.ticket)
       if (ticket === middle) return new Promise<ReturnType<typeof qr>>((resolve) => { renderMiddle = resolve })
@@ -47,6 +48,12 @@ it('updates the desktop pairing code on push and ignores a superseded QR render'
     }
     return {}
   }))
+  await flushPromises()
+  // Auto-start or returning to the page doesn't expose a live credential.
+  expect(panel.find(`svg[data-ticket="${first}"]`).exists()).toBe(false)
+  expect(panel.find('[data-remote-ticket]').exists()).toBe(false)
+  expect(panel.find('[data-p2p-copy]').exists()).toBe(false)
+  await panel.get('[data-p2p-generate]').trigger('click')
   await flushPromises()
   expect(panel.find(`svg[data-ticket="${first}"]`).exists()).toBe(true)
 
@@ -81,7 +88,8 @@ it('shows QR rendering errors and can copy the code or retry rendering the same 
   vi.stubGlobal('navigator', { clipboard: { writeText } })
   let fail = true
   const invoke = vi.fn(async (command: string, args?: Record<string, unknown>) => {
-    if (command === 'p2p_status') return { running: true, ticket, expiresAt: now() + 120 }
+    if (command === 'get_api_base') return 'http://127.0.0.1:8787'
+    if (command === 'p2p_status' || command === 'p2p_ticket') return { running: true, ticket, expiresAt: now() + 120 }
     if (command === 'p2p_qr') {
       if (fail) throw new Error('encoder unavailable')
       return qr(String(args?.ticket))
@@ -89,6 +97,8 @@ it('shows QR rendering errors and can copy the code or retry rendering the same 
     return {}
   })
   const panel = openPanel(invoke)
+  await flushPromises()
+  await panel.get('[data-p2p-generate]').trigger('click')
   await flushPromises()
 
   expect(panel.get('[data-p2p-qr-error]').text()).toContain('二维码生成失败')
@@ -181,4 +191,143 @@ it('retries the original transfer by ID even when another device is selected', a
   await flushPromises()
   expect(invoke).toHaveBeenCalledWith('p2p_retry_transfer', { id: 'original-transfer' })
   expect(invoke.mock.calls.some(([name]) => name === 'p2p_send_file')).toBe(false)
+})
+
+it('opens explicit pairing only in the foreground, issues one short-lived code and copies it directly', async () => {
+  let foreground = false
+  vi.spyOn(document, 'hasFocus').mockImplementation(() => foreground)
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const ticket = 'sunday2:foreground-fixture'
+  let issued = false
+  const fakeCopy = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText: fakeCopy } })
+  const invoke = vi.fn(async (command: string) => {
+    if (command === 'p2p_ticket') issued = true
+    if (command === 'get_api_base') return 'http://127.0.0.1:8787'
+    if (command === 'p2p_ticket' || command === 'p2p_status') {
+      return issued ? { running: true, ticket, expiresAt: now() + 90, pairingCodeRevision: 1 } : { running: false }
+    }
+    if (command === 'p2p_qr') return qr(ticket)
+    return {}
+  })
+  const panel = openPanel(invoke, true)
+  await flushPromises()
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'p2p_ticket')).toHaveLength(0)
+  foreground = true
+  window.dispatchEvent(new Event('focus'))
+  await flushPromises()
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'p2p_ticket')).toHaveLength(1)
+  expect(panel.findAll('[data-p2p-copy]')).toHaveLength(1)
+  expect(panel.get('[data-p2p-copy]').text()).toBe('复制配对码')
+  await panel.get('[data-p2p-copy]').trigger('click')
+  expect(fakeCopy).toHaveBeenCalledExactlyOnceWith(ticket)
+  foreground = false
+  window.dispatchEvent(new Event('blur'))
+  await flushPromises()
+  expect(panel.find('[data-p2p-copy]').exists()).toBe(false)
+  expect(panel.find('[data-remote-ticket]').exists()).toBe(false)
+  foreground = true
+  window.dispatchEvent(new Event('focus'))
+  await flushPromises()
+  expect(panel.find('[data-p2p-copy]').exists()).toBe(true)
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'p2p_ticket')).toHaveLength(1)
+})
+
+it('opens pairing with an already active code without rotating it, and leaves a pending device intact', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const ticket = 'sunday2:already-valid-fixture'
+  const invoke = vi.fn(async (command: string) => {
+    if (command === 'p2p_status') return { running: true, serving: true, ticket, expiresAt: now() + 90, pairingCodeRevision: 1 }
+    if (command === 'p2p_qr') return qr(ticket)
+    return {}
+  })
+  const panel = openPanel(invoke, true)
+  await flushPromises()
+  expect(panel.find('[data-p2p-copy]').exists()).toBe(true)
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'p2p_ticket')).toHaveLength(0)
+  pushStatus({ pending: [{ id: 'synthetic-device', name: '示例设备' }] })
+  await flushPromises()
+  expect(panel.get('[data-p2p-pending]').text()).toContain('示例设备')
+  expect(panel.find('[data-p2p-copy]').exists()).toBe(false)
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'p2p_ticket')).toHaveLength(0)
+})
+
+
+it('keeps a persistent invite until a bound confirmation, then hides the replacement', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const first = 'sunday3:persistent-first-fixture'
+  const next = 'sunday3:persistent-next-fixture'
+  const device = { id: 'aa'.repeat(32), name: '示例平板', expiresAt: 0, requestId: 'request-fixture-first' }
+  let state = { running: true, persistentPairing: true, ticket: first, expiresAt: 0, pairingCodeRevision: 10, pending: [] as typeof device[] }
+  const copy = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText: copy } })
+  const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+    if (cmd === 'p2p_status' || cmd === 'p2p_ticket') return state
+    if (cmd === 'p2p_qr') return qr(String(args?.ticket))
+    if (cmd === 'p2p_confirm_device') {
+      state = { ...state, ticket: next, pending: [], pairingCodeRevision: 11 }
+      return { ok: true }
+    }
+    return {}
+  })
+  const panel = openPanel(invoke, true)
+  await flushPromises()
+  expect(panel.text()).toContain('成功配对一次后失效')
+  await panel.get('[data-p2p-copy]').trigger('click')
+  expect(copy).toHaveBeenCalledExactlyOnceWith(first)
+  state = { ...state, pending: [device] }
+  pushStatus(state)
+  await flushPromises()
+  const confirmation = panel.findAll('[data-p2p-pending] button').find(button => button.text() === '确认')!
+  await confirmation.trigger('click')
+  await flushPromises()
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'p2p_confirm_device')).toEqual([
+    ['p2p_confirm_device', { id: device.id, requestId: device.requestId }],
+  ])
+  expect(panel.find('[data-p2p-copy]').exists()).toBe(false)
+  expect(panel.find('[data-remote-ticket]').exists()).toBe(false)
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'p2p_ticket')).toHaveLength(0)
+  expect(panel.text()).toContain('已确认')
+})
+
+
+it('rejects one exact request without rotating a persistent invitation', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const ticket = 'sunday3:persistent-reject-fixture'
+  const device = { id: 'bb'.repeat(32), name: '示例手机', expiresAt: 0, requestId: 'reject-fixture' }
+  let state = { running: true, persistentPairing: true, ticket, expiresAt: 0, pairingCodeRevision: 9, pending: [device] }
+  let finish!: (result: { ok: boolean }) => void
+  const copy = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText: copy } })
+  const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+    if (cmd === 'get_api_base') return 'http://127.0.0.1:8787'
+    if (cmd === 'p2p_status' || cmd === 'p2p_ticket') return state
+    if (cmd === 'p2p_qr') return qr(String(args?.ticket))
+    if (cmd === 'p2p_reject_device') return new Promise(resolve => { finish = resolve })
+    return {}
+  })
+  const panel = openPanel(invoke, true)
+  await flushPromises()
+  expect(panel.find('[data-p2p-copy]').exists()).toBe(false)
+  const reject = panel.findAll('[data-p2p-pending] button').find(button => button.text() === '拒绝')!
+  await reject.trigger('click')
+  await reject.trigger('click')
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'p2p_reject_device')).toEqual([
+    ['p2p_reject_device', { id: device.id, requestId: device.requestId }],
+  ])
+  expect(panel.findAll('[data-p2p-pending] button').every(button => button.attributes('disabled') !== undefined)).toBe(true)
+  state = { ...state, pending: [] }
+  finish({ ok: true })
+  await flushPromises()
+  expect(panel.text()).toContain('配对码未使用')
+  await panel.get('[data-p2p-generate]').trigger('click')
+  await flushPromises()
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'p2p_ticket')).toEqual([
+    ['p2p_ticket', { apiBase: 'http://127.0.0.1:8787', renew: false }],
+  ])
+  await panel.get('[data-p2p-copy]').trigger('click')
+  expect(copy).toHaveBeenCalledExactlyOnceWith(ticket)
 })

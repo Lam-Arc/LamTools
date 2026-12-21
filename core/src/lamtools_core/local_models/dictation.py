@@ -149,7 +149,8 @@ class Dictation:
                 raise ValueError("engine")
             ctx = mp.get_context("spawn")
             self.pipe, child = ctx.Pipe()
-            proc = ctx.Process(target=worker.run, args=(child, self.root, *identity), daemon=True)
+            proc = ctx.Process(target=worker.run, args=(child, self.root, *identity),
+                               kwargs={"warm_idle_seconds": worker.finished_idle_seconds()}, daemon=True)
             try:
                 proc.start()
                 self.process, self.loaded = proc, identity
@@ -261,7 +262,14 @@ class Dictation:
                 if (type(turns) is not bool or not set(request) <= {"kind", "id", "pack", "turns", "boundarySource"}
                         or (boundary_source is not None and (not turns or boundary_source != NATIVE_PUNCTUATION_SOURCE))):
                     raise ValueError("invalid")
-                if not assets.ready(self.root, pack, quick=True) or (turns and not assets.turn_ready(self.root, quick=True)):
+                realtime = boundary_source == NATIVE_PUNCTUATION_SOURCE
+                if not assets.ready(self.root, pack, quick=True):
+                    if realtime:
+                        return {"busy": False, "issue": "missing"}
+                    raise ValueError("missing")
+                if turns and not assets.turn_ready(self.root, quick=True):
+                    if realtime:
+                        return {"busy": False, "issue": "turns_missing"}
                     raise ValueError("missing")
                 self._close_journal()
                 self.session, self.pack, self.seq, self.rate, self.turns = key, pack, 0, 0, turns

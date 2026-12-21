@@ -86,13 +86,13 @@ describe('资料库 · 全局库', () => {
       artifact('a2', '乙.md', 'p2'),
     ])
 
-    await wrapper.get('[data-materials-project-filter]').setValue('p2')
+    await wrapper.getComponent('[data-materials-project-filter]').vm.$emit('update:modelValue', 'p2')
     await flushPromises()
     expect(calls.filter(call => call.method === 'artifact.list').pop()?.params).toMatchObject({ project_id: 'p2' })
     expect(wrapper.findAll('[data-material]')).toHaveLength(1)
     expect(wrapper.get('[data-materials-usage]').text()).toContain('乙项目')
 
-    await wrapper.get('[data-materials-project-filter]').setValue('')
+    await wrapper.getComponent('[data-materials-project-filter]').vm.$emit('update:modelValue', '')
     await flushPromises()
     expect(calls.filter(call => call.method === 'artifact.list').pop()?.params).toMatchObject({ all_projects: true })
     expect(wrapper.findAll('[data-material]')).toHaveLength(2)
@@ -121,7 +121,7 @@ describe('资料库 · 全局库', () => {
     const { wrapper } = await mountView([artifact('a1', '甲.md', 'p1', { folder: '素材' })])
 
     expect(wrapper.find('[data-materials-tab="folders"]').exists()).toBe(false)
-    await wrapper.get('[data-materials-project-filter]').setValue('p1')
+    await wrapper.getComponent('[data-materials-project-filter]').vm.$emit('update:modelValue', 'p1')
     await flushPromises()
     expect(wrapper.find('[data-materials-tab="folders"]').exists()).toBe(true)
 
@@ -135,11 +135,39 @@ it('只有一个项目时仍可进入它的归档文件夹', async () => {
     [{ id: 'p1', name: '甲项目' }],
   )
 
-  await wrapper.get('[data-materials-project-filter]').setValue('p1')
+  await wrapper.getComponent('[data-materials-project-filter]').vm.$emit('update:modelValue', 'p1')
   await flushPromises()
   await wrapper.get('[data-materials-tab="folders"]').trigger('click')
   await wrapper.get('[data-materials-folder="素材"]').trigger('click')
   expect(wrapper.get('[data-material="a1"]').text()).toContain('甲.md')
 
   wrapper.unmount()
+})
+
+
+it('includes later pages in the global material view', async () => {
+  const rpc = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
+    if (method !== 'artifact.list') return {}
+    if (params.cursor === 'second') return { artifacts: [artifact('a2', 'second.md', 'p2')] }
+    return { artifacts: [artifact('a1', 'first.md', 'p1')], next_cursor: 'second' }
+  })
+  const wrapper = mount(MaterialsView, {
+    props: {
+      projectId: 'p1',
+      projects: [{ id: 'p1', name: 'First' }, { id: 'p2', name: 'Second' }],
+      workRoot: 'C:/work/a',
+      requestRpc: rpc as never,
+      transport: {} as never,
+      uploadFiles: async () => {},
+    },
+  })
+  try {
+    await flushPromises()
+    expect(rpc).toHaveBeenCalledWith('artifact.list', {
+      all_projects: true, include_deleted: false, cursor: 'second',
+    })
+    expect(wrapper.findAll('[data-material]')).toHaveLength(2)
+  } finally {
+    wrapper.unmount()
+  }
 })

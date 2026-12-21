@@ -164,3 +164,68 @@ it('starts live playback silently without waiting for listen acknowledgement, th
   expect(ui.post).toHaveBeenCalledWith('subtitle-playback', { action:'ended', playbackId:cue.playbackId, at:123, reason:'completed' })
   ui.stop()
 })
+
+it.each([false, true])('retries a new mic binding behind the last frame without pausing realtime output (%s)', async realtime => {
+  let owner = ''
+  let release!: () => void
+  const post = vi.fn(async (_action: string, frame: any) => {
+    if (frame.kind === 'start') {
+      if (owner) return { accepted: false }
+      owner = frame.session
+      return { accepted: true, playbackId: 'caption-1' }
+    }
+    if (frame.kind === 'frame' && frame.session === 'first') {
+      await new Promise<void>(resolve => { release = resolve })
+    }
+    if (frame.kind === 'end' && owner === frame.session) owner = ''
+    return { accepted: true }
+  })
+  const ui = setup(post)
+  const source = realtime ? { source: 'realtime' } : {}
+  ui.mic('start', 'first', source)
+  await flush()
+  ui.mic('frame', 'first', { text: 'first', levels: [.2] })
+  ui.mic('end', 'first', { reason: 'completed', text: 'first' })
+  ui.mic('start', 'second', source)
+  await flush()
+  expect(ui.paused.mock.calls).toEqual(realtime ? [] : [['caption-1', true], ['caption-1', false]])
+  expect(owner).toBe('first')
+
+  release()
+  await flush()
+  await flush()
+  expect(owner).toBe('second')
+  expect(ui.paused.mock.calls).toEqual(realtime ? [] : [
+    ['caption-1', true], ['caption-1', false], ['caption-1', true],
+  ])
+  ui.mic('end', 'second', { reason: 'cancelled', text: '' })
+  await flush()
+  expect(owner).toBe('')
+  if (realtime) expect(ui.paused).not.toHaveBeenCalled()
+  else expect(ui.paused).toHaveBeenLastCalledWith('caption-1', false)
+  ui.stop()
+})
+
+it('does not attempt a deferred binding after the follow-up mic was cancelled', async () => {
+  let release!: () => void
+  const post = vi.fn(async (_action: string, frame: any) => {
+    if (frame.kind === 'start') return frame.session === 'first'
+      ? { accepted: true, playbackId: 'caption-1' } : { accepted: false }
+    if (frame.kind === 'frame') await new Promise<void>(resolve => { release = resolve })
+    return { accepted: true }
+  })
+  const ui = setup(post)
+  ui.mic('start', 'first')
+  await flush()
+  ui.mic('frame', 'first', { text: 'first', levels: [.2] })
+  ui.mic('end', 'first', { reason: 'completed', text: 'first' })
+  ui.mic('start', 'second')
+  await flush()
+  ui.mic('end', 'second', { reason: 'cancelled', text: '' })
+  release()
+  await flush()
+  await flush()
+  expect(post.mock.calls.filter(([,f]) => f.kind === 'start' && f.session === 'second')).toHaveLength(1)
+  expect(ui.paused.mock.calls).toEqual([['caption-1', true], ['caption-1', false]])
+  ui.stop()
+})

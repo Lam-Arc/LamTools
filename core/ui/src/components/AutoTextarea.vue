@@ -95,6 +95,7 @@ defineExpose({ focus })
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
   padding: var(--space-1) var(--space-2);

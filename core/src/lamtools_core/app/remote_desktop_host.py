@@ -73,7 +73,7 @@ def create_remote_desktop_host_router(data_dir: Path, local_token: str) -> APIRo
             return {"deviceId": connection.deviceId if connection else None,
                     "needsPasswordRotation": bool(connection)}
 
-    # (跟现有配对传输走同一个 Core 通道)。
+    # user:“这些配对不是单独的，整个 Sunday 的配对体系是统一的”+(跟现有配对传输走同一个 Core 通道)。
     @router.get("/connect")
     def connect(response: Response):
         with registration:

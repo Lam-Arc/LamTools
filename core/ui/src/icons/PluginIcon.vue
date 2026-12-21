@@ -6,7 +6,7 @@ withDefaults(defineProps<{
 </script>
 
 <template>
-  <!-- (用圆角拼片的轮廓表示可装入的插件模块)。 -->
+  <!-- user:“现在的插件图标太丑了，你自绘一个吧”+(用圆角拼片的轮廓表示可装入的插件模块)。 -->
   <svg
     data-plugin-icon
     xmlns="http://www.w3.org/2000/svg"

@@ -3,7 +3,7 @@
 import re
 from urllib.parse import unquote
 
-# (笔记与学习共用现有双链解析规则)。
+# user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(笔记与学习共用现有双链解析规则)。
 WIKILINK_RE = re.compile(r'\[\[([^\]\r\n]+)\]\]')
 STANDARD_NOTE_LINK_RE = re.compile(r'(?<![!\\\[])\[([^\]\r\n]+)\]\(\s*(?:<([^<>]+)>|([^\s)]+))(?:\s+"[^"]*")?\s*\)')
 
@@ -66,7 +66,7 @@ def parse_wikilinks(markdown: str, *, include_markdown_notes: bool = False) -> l
             label = label.strip() if separator else target
             links.append({'target': target, 'label': label or target})
         if include_markdown_notes:
-            # (普通 Markdown 文档引用和双链都可被笔记库反查)。
+            # user:“检查反链能否正常跳转/返回”+(普通 Markdown 文档引用和双链都可被笔记库反查)。
             for match in STANDARD_NOTE_LINK_RE.finditer(text):
                 href = match.group(2) or match.group(3)
                 if href.startswith(('/', '\\')) or re.match(r'^[a-zA-Z][\w+.-]*:', href):

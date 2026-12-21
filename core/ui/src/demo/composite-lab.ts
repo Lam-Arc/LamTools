@@ -26,7 +26,7 @@ const CHEVRON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" str
 function composerBlock() {
   return h('div', { class: 'composer-demo' }, [
     h('div', { class: 'composer-root composer-root--floating' }, [
-      h('div', { class: 'floating-composer composer-bar--floating' }, [
+      h('div', { class: 'floating-composer composer-bar--floating composer-surface message-surface-edge' }, [
         h('div', { class: 'composer-main-card' }, [
           h('div', { class: 'composer-input-row' }, [
             h('textarea', {

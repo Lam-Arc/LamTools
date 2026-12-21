@@ -1131,6 +1131,7 @@ class _FakeAttachment:
 
     def __init__(self, att_id: str, path: Path, mime: str = "image/png"):
         self.id = att_id
+        self.session_id = "core-sub-agent"
         self.storage_path = str(path)
         self.filename = f"{att_id}.png"
         self.mime_type = mime
@@ -1168,9 +1169,10 @@ class AttachmentInspectingLLM:
 
 @pytest.mark.asyncio
 async def test_sub_agent_runner_forwards_image_attachment_to_multimodal_sub_agent(tmp_path):
-    # Create a tiny PNG file the fake attachment service will resolve.
+    # user:“比如图片，可以直传”+(用可解码图片验证子代理的最终消息。)
+    from PIL import Image
     png_path = tmp_path / "test.png"
-    png_path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+    Image.new("RGB", (2, 2), (11, 22, 33)).save(png_path)
     att = _FakeAttachment("att-img", png_path)
     service = _FakeAttachmentService({"att-img": att})
     # jsonc is the single source of truth: declare a multimodal model in the
@@ -1192,14 +1194,12 @@ async def test_sub_agent_runner_forwards_image_attachment_to_multimodal_sub_agen
     )
 
     assert result.succeeded is True
-    # Pointer-only contract: even a multimodal child receives the absolute path
-    # and reads the image through read_file, so no image block is uploaded.
     user_msg = llm.requests[0].messages[-1]
     assert user_msg.role == "user"
-    assert isinstance(user_msg.content, str)
-    assert "att-img.png" in user_msg.content
-    assert (tmp_path / "test.png").resolve().as_posix() in user_msg.content
-    assert "image_url" not in user_msg.content
+    assert isinstance(user_msg.content, list)
+    assert "att-img.png" in user_msg.content[0]["text"]
+    assert png_path.resolve().as_posix() in user_msg.content[0]["text"]
+    assert user_msg.content[1]["image_url"]["url"].startswith("data:image/png;base64,")
 
 
 @pytest.mark.asyncio
@@ -1308,8 +1308,9 @@ async def test_sub_agent_runner_resolves_display_name_for_multimodal(tmp_path, m
     # Declare the resolved model multimodal in the project model dir (jsonc is
     # the single source of truth for capability).
     _write_project_model(tmp_path, "xopkimik26", "multimodal", display_name="Kimi-K2.6")
+    from PIL import Image
     png_path = tmp_path / "test.png"
-    png_path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+    Image.new("RGB", (2, 2), (11, 22, 33)).save(png_path)
     att = _FakeAttachment("att-img", png_path)
     service = _FakeAttachmentService({"att-img": att})
     llm = AttachmentInspectingLLM(expected_model="xopkimik26")
@@ -1330,9 +1331,9 @@ async def test_sub_agent_runner_resolves_display_name_for_multimodal(tmp_path, m
 
     assert result.succeeded is True
     user_msg = llm.requests[0].messages[-1]
-    assert isinstance(user_msg.content, str)
-    assert "att-img.png" in user_msg.content
-    assert "image_url" not in user_msg.content
+    assert isinstance(user_msg.content, list)
+    assert "att-img.png" in user_msg.content[0]["text"]
+    assert user_msg.content[1]["image_url"]["url"].startswith("data:image/png;base64,")
 
 
 @pytest.mark.asyncio

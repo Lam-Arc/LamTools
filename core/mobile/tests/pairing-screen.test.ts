@@ -9,9 +9,9 @@ const template = source.slice(source.indexOf('<template>'), templateEnd + '\n</t
 
 describe('PairingScreen account entry', () => {
   it('keeps the default account card limited to credentials and authentication actions', () => {
-    const moreStart = template.indexOf('<section v-if="moreOpen"')
-    const defaultView = template.slice(0, moreStart)
-    const advancedView = template.slice(moreStart)
+    const codeStart = template.indexOf('<details class="pairing-screen__advanced">')
+    const defaultView = template.slice(0, codeStart)
+    const advancedView = template.slice(codeStart)
 
     expect(defaultView).toContain('autocomplete="username"')
     expect(defaultView).toContain(":autocomplete=\"authMode === 'login' ? 'current-password' : 'new-password'\"")
@@ -24,10 +24,12 @@ describe('PairingScreen account entry', () => {
     expect(advancedView).toContain('id="server-url"')
   })
 
-  it('keeps advanced connection methods behind the More disclosure', () => {
-    expect(template).toContain(':aria-expanded="moreOpen"')
-    expect(template).toContain('@click="moreOpen = !moreOpen"')
-    expect(template).toContain('<section v-if="moreOpen"')
+  it('keeps manual network options in the advanced disclosure', () => {
+    const advanced = template.slice(template.indexOf('<details class="pairing-screen__advanced">'))
+    expect(advanced).toContain('<summary')
+    expect(advanced).toContain('id="server-url"')
+    expect(advanced).toContain('id="gateway-url"')
+    expect(advanced).toContain('旧版六位配对码')
   })
 
   it('supports a non-dismissible first-login card', () => {
@@ -42,7 +44,7 @@ describe('PairingScreen account entry', () => {
 
   it('shows the signed-in account device topology before advanced pairing controls', () => {
     const devices = template.indexOf('设备与工作环境')
-    const more = template.indexOf('pairing-screen__more-toggle')
+    const more = template.indexOf('<details class="pairing-screen__advanced">')
 
     expect(devices).toBeGreaterThan(-1)
     expect(devices).toBeLessThan(more)
@@ -50,9 +52,10 @@ describe('PairingScreen account entry', () => {
     expect(template).toContain("$emit('workspace-select', device.workspaceId)")
   })
 
-  it('shares the mobile host account state and actions with Core settings', () => {
-    expect(appSource).toContain(':account-context="accountContext"')
-    expect(appSource).toContain('@account-submit="authenticateCoreAccount"')
+  it('uses the same mobile host account session for the menu and pairing dialog', () => {
+    expect(appSource).toContain(':account-label="mobileAccountLabel"')
+    expect(appSource).toContain(':account-session="accountClient?.session || null"')
+    expect(appSource).toContain('@account-authenticate="authenticateAccount"')
     expect(appSource).toContain('@account-logout="logoutAccount"')
   })
 
@@ -115,7 +118,7 @@ describe('PairingScreen account entry', () => {
     expect(appSource).toContain("'mobile-host--left-drawer-open': leftDrawerOpen")
     expect(appSource).toContain('.mobile-host--left-drawer-open::before')
     expect(appSource).toContain('background: var(--theme-backdrop-background)')
-    expect(appSource).toMatch(/\.mobile-host \.workspace-main \{[\s\S]*?padding-top: calc\(var\(--space-6\) \+ var\(--space-1\)\);[\s\S]*?border: 0;/)
+    expect(appSource).toMatch(/\.mobile-host \.workspace-main \{\s*padding-top: 0;\s*border: 0;/)
     expect(appSource).toContain('.mobile-host .drawer-left { padding-top: var(--space-4); }')
   })
 })

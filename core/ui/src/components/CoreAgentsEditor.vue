@@ -80,6 +80,7 @@ function save() {
   line-height: 1;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 
@@ -96,6 +97,7 @@ function save() {
   resize: vertical;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);

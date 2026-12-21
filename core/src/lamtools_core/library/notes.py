@@ -61,7 +61,7 @@ class IndexedNote:
 
 
 class MarkdownVault:
-    # (原 Markdown 文件为唯一来源，关系索引按文件变化刷新)。
+    # user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(原 Markdown 文件为唯一来源，关系索引按文件变化刷新)。
     def __init__(self) -> None:
         self._lock = RLock()
         self._root: Path | None = None
@@ -101,7 +101,7 @@ class MarkdownVault:
 
     def list_notes(self, directory: str, query: str = "") -> dict[str, Any]:
         root = _root(directory)
-        # (新笔记可以保存到已有的空文件夹，复用笔记索引的目录遍历)。
+        # user:“方便整理”+(新笔记可以保存到已有的空文件夹，复用笔记索引的目录遍历)。
         folders: list[str] = []
         with self._lock:
             index = self._refresh_index(root, folders).copy()

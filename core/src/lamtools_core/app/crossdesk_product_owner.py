@@ -98,7 +98,7 @@ class OwnerConfig:
             realm = doc["realm"]
             if realm not in ("127.0.0.1", "localhost"):
                 raise ValueError()
-            # (原版 WSS 通过明确配置的 TLS 入口接收两端连接)
+            # user:“UI 不变，远控链路整体移交 corssdesk 源码”+(原版 WSS 通过明确配置的 TLS 入口接收两端连接)
             advertised = None
             if "clientEndpoint" in doc:
                 endpoint = doc["clientEndpoint"]
@@ -140,7 +140,7 @@ class NativeActor:
             self.cfg.check_digest()
             env = {k: v for k, v in os.environ.items() if k.upper() in
                    {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "TZ"}}
-            # (音视频地址探测配置仍交给原版 CrossDesk)。
+            # user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(音视频地址探测配置仍交给原版 CrossDesk)。
             if self.cfg.stun_url:
                 env["CROSSDESK_ICE_SERVERS"] = json.dumps([{"urls": [self.cfg.stun_url]}])
             self._proc = p = subprocess.Popen(

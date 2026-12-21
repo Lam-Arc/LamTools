@@ -314,7 +314,7 @@ def build_capability_aware_attachment_input(
     capability: str,
 ) -> tuple[str, list[dict[str, Any]], list[str]]:
     """Keep a durable tool reference; attach only this turn's eligible images."""
-    # 设计说明：
+    # user:“按情况直接将附件内容交给agent还是给地址让agent自己处理，比如图片，可以直传”
     # +(原件留在现有库；能看图的模型直接拿本轮图片，文档和超限文件仍由工具按需处理。)
     from lamtools_core.llm.model_capabilities import resolve_capability
 

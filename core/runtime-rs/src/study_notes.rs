@@ -898,7 +898,7 @@ fn create_note(store: &StudyStore, db: &Transaction<'_>, payload: &Value) -> Stu
     if resolve_path(&vault_root(store), &path)?.exists() {
         return Err(StudyError::new("NOTE_PATH_EXISTS"));
     }
-    let body = string(payload, "body_md");
+    let body = canonical_body(&string(payload, "body_md"));
     let metadata = note_metadata(
         &id,
         &title,
@@ -946,7 +946,7 @@ fn update_note(
             [("content_hash", json!(current.content_hash))],
         ));
     }
-    let body = string(payload, "body_md");
+    let body = canonical_body(&string(payload, "body_md"));
     let resources = validate_resources(store, db, payload.get("resource_ids"))?;
     let title = payload
         .get("title")
@@ -1020,14 +1020,14 @@ fn update_note(
         revision,
         resource_refs(store, db, &resources)?,
     );
+    if !locks.is_empty() {
+        reanchor_locks(store, db, &current.body, &body, &locks, changed)?;
+    }
     let document = write_document(&vault_root(store), &row.path, &metadata, &body)?;
     let db_result: StudyResult<()> = (|| {
         db.execute(
             "UPDATE study_notes SET title=?1,revision=?2,source_json=?3,parent_id=?4,content_hash=?5 WHERE scope_key=?6 AND id=?7",
             params![title, revision, json!({"resource_ids": resources}).to_string(), parent, document.content_hash, store.scope.key(), id])?;
-        if writer == NoteWriter::User {
-            reanchor_locks(store, db, &id, &body, &locks, changed)?;
-        }
         Ok(())
     })();
     if let Err(error) = db_result {
@@ -1049,7 +1049,7 @@ fn mutate_lock(
         let lock_id = string(payload, "lock_id");
         let changed = db.execute(
             "UPDATE study_note_locks SET state='released',revision=revision+1,updated_at=CURRENT_TIMESTAMP
-             WHERE scope_key=?1 AND note_id=?2 AND id=?3 AND state='active'",
+             WHERE scope_key=?1 AND note_id=?2 AND id=?3 AND state IN ('active','orphaned')",
             params![store.scope.key(), note_id, lock_id])?;
         if changed == 0 {
             return Err(StudyError::new("UNKNOWN_NOTE_LOCK"));
@@ -1290,46 +1290,48 @@ fn active_locks(store: &StudyStore, db: &Connection, note_id: &str) -> StudyResu
 fn reanchor_locks(
     store: &StudyStore,
     db: &Connection,
-    _note_id: &str,
+    old_body: &str,
     body: &str,
     locks: &[Value],
     changed: (usize, usize),
 ) -> StudyResult<()> {
+    let chars = body.chars().collect::<Vec<_>>();
+    let old_len = old_body.chars().count();
+    let shift = chars.len() as isize - old_len as isize;
     for lock in locks {
         let id = lock["id"].as_str().unwrap_or("");
         let quote = lock["quote"].as_str().unwrap_or("");
-        let occurrences = char_occurrences(body, quote);
-        let old_start = utf16_to_char(
-            body,
-            lock["start_offset"].as_i64().unwrap_or(0).max(0) as usize,
-        )
-        .unwrap_or(0);
-        let candidate = if occurrences.len() == 1 {
-            Some(occurrences[0])
+        let needle = quote.chars().collect::<Vec<_>>();
+        let old_offset = lock["start_offset"].as_i64().unwrap_or(0).max(0) as usize;
+        let mapped = utf16_to_char(old_body, old_offset).ok().and_then(|old_start| {
+            let old_end = old_start + needle.len();
+            if old_end <= changed.0 {
+                Some(old_start)
+            } else if old_start >= changed.1 {
+                old_start.checked_add_signed(shift)
+            } else {
+                None
+            }
+        }).filter(|start| {
+            !needle.is_empty() && chars.get(*start..*start + needle.len()) == Some(needle.as_slice())
+        });
+        let start = mapped.or_else(|| unique_quote_at(&chars, &needle));
+        if let Some(start) = start {
+            let end = start + needle.len();
+            let prefix = chars[start.saturating_sub(32)..start].iter().collect::<String>();
+            let suffix = chars[end..(end + 32).min(chars.len())].iter().collect::<String>();
+            db.execute(
+                "UPDATE study_note_locks SET start_offset=?1,end_offset=?2,prefix=?3,suffix=?4,state='active',revision=revision+1,updated_at=CURRENT_TIMESTAMP
+                 WHERE scope_key=?5 AND id=?6",
+                params![char_to_utf16(body, start), char_to_utf16(body, end), prefix, suffix, store.scope.key(), id],
+            )?;
         } else {
-            None
-        };
-        let (start, end, state) = if let Some(start) = candidate {
-            (start, start + quote.chars().count(), "active")
-        } else if !overlaps_interval(old_start, old_start + quote.chars().count(), changed)
-            && old_start + quote.chars().count() <= body.chars().count()
-        {
-            (old_start, old_start + quote.chars().count(), "active")
-        } else {
-            (0, 0, "orphaned")
-        };
-        let chars = body.chars().collect::<Vec<_>>();
-        let current_quote = chars[start..end].iter().collect::<String>();
-        let prefix = chars[start.saturating_sub(32)..start]
-            .iter()
-            .collect::<String>();
-        let suffix = chars[end..(end + 32).min(chars.len())]
-            .iter()
-            .collect::<String>();
-        db.execute(
-            "UPDATE study_note_locks SET start_offset=?1,end_offset=?2,quote=?3,prefix=?4,suffix=?5,state=?6,revision=revision+1,updated_at=CURRENT_TIMESTAMP
-             WHERE scope_key=?7 AND id=?8",
-            params![char_to_utf16(body, start), char_to_utf16(body, end), current_quote, prefix, suffix, state, store.scope.key(), id])?;
+            db.execute(
+                "UPDATE study_note_locks SET start_offset=0,end_offset=0,state='orphaned',revision=revision+1,updated_at=CURRENT_TIMESTAMP
+                 WHERE scope_key=?1 AND id=?2",
+                params![store.scope.key(), id],
+            )?;
+        }
     }
     Ok(())
 }
@@ -1524,7 +1526,7 @@ fn write_document_with_policy(
             error.into()
         });
     }
-    let body = body.trim_end_matches('\n').to_owned();
+    let body = canonical_body(body);
     Ok(Document {
         content_hash: hex_hash(&body),
         body,
@@ -1609,6 +1611,7 @@ fn read_document(root: &Path, relative: &str) -> StudyResult<Document> {
         std::io::ErrorKind::InvalidData => StudyError::new("NOTE_FILE_NOT_UTF8"),
         _ => error.into(),
     })?;
+    let raw = canonical_body(&raw);
     let mut content = raw.as_str();
     if content.starts_with("---\n") {
         if let Some(end) = content[4..].find("\n---\n") {
@@ -1616,13 +1619,20 @@ fn read_document(root: &Path, relative: &str) -> StudyResult<Document> {
         }
     }
     if let Some(start) = content.rfind("\n<!-- lamtools:sources-begin -->\n") {
-        content = &content[..start];
+        let footer = &content[start..];
+        if footer.contains("\n<!-- lamtools:sources ") && footer.trim_end().ends_with(" -->") {
+            content = content[..start].strip_suffix('\n').unwrap_or(&content[..start]);
+        }
     }
-    let body = content.trim_end_matches('\n').to_owned();
+    let body = content.to_owned();
     Ok(Document {
         content_hash: hex_hash(&body),
         body,
     })
+}
+
+fn canonical_body(body: &str) -> String {
+    body.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 fn serialize_document(metadata: &Value, body: &str) -> String {
@@ -1634,7 +1644,7 @@ fn serialize_document(metadata: &Value, body: &str) -> String {
         ));
     }
     lines.push("---".into());
-    lines.push(body.trim_end_matches('\n').to_owned());
+    lines.push(canonical_body(body));
     lines.push(String::new());
     lines.push("<!-- lamtools:sources-begin -->".into());
     let refs = metadata
@@ -1903,19 +1913,14 @@ fn slice_chars(value: &str, start: usize, end: usize) -> String {
         .take(end.saturating_sub(start))
         .collect()
 }
-fn char_occurrences(value: &str, needle: &str) -> Vec<usize> {
-    if needle.is_empty() {
-        return Vec::new();
+fn unique_quote_at(body: &[char], needle: &[char]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > body.len() {
+        return None;
     }
-    let mut result = Vec::new();
-    let chars = value.chars().collect::<Vec<_>>();
-    let needle = needle.chars().collect::<Vec<_>>();
-    for index in 0..=chars.len().saturating_sub(needle.len()) {
-        if chars[index..index + needle.len()] == needle {
-            result.push(index);
-        }
-    }
-    result
+    let mut matches = body.windows(needle.len()).enumerate()
+        .filter_map(|(index, chunk)| (chunk == needle).then_some(index));
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
 }
 
 fn page(payload: &Value) -> (i64, i64) {

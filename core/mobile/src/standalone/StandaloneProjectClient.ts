@@ -35,17 +35,17 @@ import {
 
 export function createStandaloneProjectClient(repository: LocalRepository): CoreProjectClient {
   /** Read one project file in either storage mode, normalized for the plan ops. */
-  async function readPlanSource(projectId: string, path: string): Promise<{ content: string; mtime: number } | null> {
+  async function readPlanSource(projectId: string, path: string): Promise<{ content: string; mtime: number; revision: string } | null> {
     if (hasEmbeddedRustCore()) {
       const file = await readEmbeddedProjectFile(projectId, path)
-      return file ? { content: file.content, mtime: Date.now() / 1000 } : null
+      return file ? { content: file.content, mtime: Date.now() / 1000, revision: file.revision } : null
     }
     const file = await repository.readProjectFile(projectId, path)
-    return file ? { content: file.content, mtime: Date.parse(file.updatedAt) / 1000 || 0 } : null
+    return file ? { content: file.content, mtime: Date.parse(file.updatedAt) / 1000 || 0, revision: 'local:' + file.updatedAt } : null
   }
-  async function writePlanSource(projectId: string, path: string, content: string): Promise<void> {
-    if (hasEmbeddedRustCore()) await writeEmbeddedProjectFile(projectId, path, content)
-    else await repository.writeProjectFile(projectId, path, content)
+  async function writePlanSource(projectId: string, path: string, content: string, expectedRevision: string): Promise<string> {
+    if (hasEmbeddedRustCore()) return (await writeEmbeddedProjectFile(projectId, path, content, expectedRevision)).revision
+    return 'local:' + (await repository.writeProjectFile(projectId, path, content, expectedRevision)).updatedAt
   }
   async function deletePlanSource(projectId: string, path: string): Promise<void> {
     if (hasEmbeddedRustCore()) await deleteEmbeddedProjectFile(projectId, path)
@@ -170,7 +170,10 @@ export function createStandaloneProjectClient(repository: LocalRepository): Core
           let existing
           try { existing = await readEmbeddedProjectFile(projectId, legacy.path) }
           catch { continue } // An unreadable native file must never be replaced by legacy text.
-          if (!existing) await writeEmbeddedProjectFile(projectId, legacy.path, legacy.content)
+          if (!existing) {
+            try { await writeEmbeddedProjectFile(projectId, legacy.path, legacy.content, '') }
+            catch (cause) { if (!String(cause).includes('revision conflict')) throw cause }
+          }
         }
         return { path, entries: await listEmbeddedProjectFiles(projectId, path) }
       }
@@ -182,19 +185,25 @@ export function createStandaloneProjectClient(repository: LocalRepository): Core
         let file = await readEmbeddedProjectFile(projectId, path)
         if (!file) {
           const legacy = await repository.readProjectFile(projectId, path)
-          if (legacy) file = await writeEmbeddedProjectFile(projectId, legacy.path, legacy.content)
+          if (legacy) {
+            try { file = await writeEmbeddedProjectFile(projectId, legacy.path, legacy.content, '') }
+            catch (cause) {
+              if (!String(cause).includes('revision conflict')) throw cause
+              file = await readEmbeddedProjectFile(projectId, path)
+            }
+          }
         }
         if (!file) throw new Error('文件不存在')
         return file
       }
       const file = await repository.readProjectFile(projectId, path)
       if (!file) throw new Error('文件不存在')
-      return { content: file.content, path: file.path }
+      return { content: file.content, path: file.path, revision: 'local:' + file.updatedAt }
     },
-    async writeFile(projectId, path, content) {
-      if (hasEmbeddedRustCore()) return await writeEmbeddedProjectFile(projectId, path, content)
-      const file = await repository.writeProjectFile(projectId, path, content)
-      return { content: file.content, path: file.path }
+    async writeFile(projectId, path, content, expectedRevision) {
+      if (hasEmbeddedRustCore()) return await writeEmbeddedProjectFile(projectId, path, content, expectedRevision)
+      const file = await repository.writeProjectFile(projectId, path, content, expectedRevision)
+      return { content: file.content, path: file.path, revision: 'local:' + file.updatedAt }
     },
     async listPlanLibrary(projectId) {
       const root = PLAN_LIBRARY_DIRNAME
@@ -239,10 +248,10 @@ export function createStandaloneProjectClient(repository: LocalRepository): Core
       const existing = await readPlanSource(projectId, path)
       if (existing) throw new Error('同名方案已存在')
       const skeleton = `---\n状态: 草稿\n摘要:\n---\n\n# ${fileName.slice(0, -3)}\n\n（在这里写下方案内容。就绪后对助手说「可以开工了」。）\n`
-      await writePlanSource(projectId, path, skeleton)
+      const revision = await writePlanSource(projectId, path, skeleton, '')
       const written = await readPlanSource(projectId, path)
       if (!written) throw new Error('方案创建失败')
-      return { entry: parsePlanDocument(written.content, fileName, written.mtime, path) }
+      return { entry: { ...parsePlanDocument(written.content, fileName, written.mtime, path), revision } }
     },
     async createPlanLibraryFolder(projectId, path) {
       const dir = cleanPlanFolderPath(path)
@@ -284,7 +293,7 @@ export function createStandaloneProjectClient(repository: LocalRepository): Core
       if (renamedPath !== path) {
         const clash = await readPlanSource(projectId, renamedPath)
         if (clash) throw new Error('同名方案已存在')
-        await writePlanSource(projectId, renamedPath, source.content)
+        await writePlanSource(projectId, renamedPath, source.content, '')
         await deletePlanSource(projectId, path)
       }
       return { entry: parsePlanDocument(source.content, fileName, source.mtime, renamedPath) }
@@ -301,7 +310,7 @@ export function createStandaloneProjectClient(repository: LocalRepository): Core
       if (destination !== path) {
         const clash = await readPlanSource(projectId, destination)
         if (clash) throw new Error('目标文件夹里有同名方案')
-        await writePlanSource(projectId, destination, source.content)
+        await writePlanSource(projectId, destination, source.content, '')
         await deletePlanSource(projectId, path)
       }
       return { entry: parsePlanDocument(source.content, name, source.mtime, destination) }
@@ -311,7 +320,7 @@ export function createStandaloneProjectClient(repository: LocalRepository): Core
       const source = await readPlanSource(projectId, path)
       if (!source) throw new Error('方案不存在')
       const updated = upsertPlanFrontmatterField(source.content, '收藏', favorite ? 'true' : null)
-      if (updated !== source.content) await writePlanSource(projectId, path, updated)
+      if (updated !== source.content) await writePlanSource(projectId, path, updated, source.revision)
       return { entry: parsePlanDocument(
         updated,
         path.split('/').pop() ?? path,
@@ -336,7 +345,8 @@ export function createStandaloneProjectClient(repository: LocalRepository): Core
           // One-time migration of a file that only exists in the legacy store.
           const legacy = await repository.readProjectFile(projectId, path)
           if (legacy) {
-            await writeEmbeddedProjectFile(projectId, legacy.path, legacy.content)
+            try { await writeEmbeddedProjectFile(projectId, legacy.path, legacy.content, '') }
+            catch (cause) { if (!String(cause).includes('revision conflict')) throw cause }
             raw = await readEmbeddedProjectFileRaw(projectId, path)
           }
         }

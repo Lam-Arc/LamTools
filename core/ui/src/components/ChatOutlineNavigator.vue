@@ -176,7 +176,7 @@
           v-if="!catalogEntries.length"
           class="chat-outline-navigator__catalog-empty"
           data-chat-outline-catalog-empty
-        ><SundayStatus kind="empty">{{ t("没有匹配的用户消息") }}</SundayStatus></li>
+        >{{ t("没有匹配的用户消息") }}</li>
       </ul>
     </div>
 
@@ -213,7 +213,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { ChevronDown, ChevronUp, List } from 'lucide-vue-next'
@@ -954,6 +953,7 @@ defineExpose({ updateScroll, refreshOutline })
      +(翻页键常驻淡灰圆底：浅色主题取深字色的低比例=淡灰，深色主题取浅字色的低比例=淡亮灰；
        不用阴影，只靠这层底色) */
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--text) 10%, transparent);
   /* 圆底和标记条共用同一条中心线：圆比 12px 标记宽时向两侧对称让出。 */
   margin-left: calc((var(--outline-marker-width, 12px) - var(--space-5)) / 2);
@@ -1044,6 +1044,7 @@ defineExpose({ updateScroll, refreshOutline })
   box-sizing: border-box;
   padding: var(--space-3);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -1082,6 +1083,7 @@ defineExpose({ updateScroll, refreshOutline })
   padding: var(--space-1) var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text);
   font: inherit;
@@ -1105,6 +1107,7 @@ defineExpose({ updateScroll, refreshOutline })
   padding: 2px var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 68%, transparent);
   font: inherit;
@@ -1156,6 +1159,7 @@ defineExpose({ updateScroll, refreshOutline })
   padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1200,6 +1204,7 @@ defineExpose({ updateScroll, refreshOutline })
 .chat-outline-navigator__catalog-item-badge {
   padding: 0 4px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 14%, transparent);
   color: color-mix(in srgb, var(--text) 78%, transparent);
   font-weight: 600;
@@ -1240,6 +1245,7 @@ defineExpose({ updateScroll, refreshOutline })
   box-sizing: border-box;
   padding: var(--space-3);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -1273,6 +1279,7 @@ defineExpose({ updateScroll, refreshOutline })
   margin-left: var(--space-1);
   padding: 0 4px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 14%, transparent);
   color: color-mix(in srgb, var(--text) 78%, transparent);
   font-size: 10px;

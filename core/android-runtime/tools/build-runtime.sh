@@ -36,7 +36,7 @@ esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CORE_DIR="$(cd "$HERE/../.." && pwd)"          # core/
-REPO_DIR="$(cd "$CORE_DIR/.." && pwd)"         # repo root
+CORE_SRC_DIR="${SUNDAY_RUNTIME_CORE_SRC:-$CORE_DIR/src}"
 CACHE="${SUNDAY_RT_CACHE:-$HOME/.cache/sunday-rt}"
 OUT="${SUNDAY_RT_OUT:-$HERE/out}"
 WORK="$CACHE/work-$ABI"
@@ -67,11 +67,18 @@ PIP_INDEX="${PIP_INDEX_URL:-https://pypi.org/simple}"
 # user:“桌面端如果更新，手机端应该能够做到无需独立维护自动同步升级”+(版本号里带上核心
 # 版本：核心一动运行时就换号，装上新包时宿主据此整体替换 rootfs，而不是像现在这样
 # 静静地继续跑 0.3.38 的旧后端，把新界面发来的参数一律拒掉)。
-CORE_STAMP="$(sed -n 's/^version = "\([^"]*\)".*$/\1/p' "$CORE_DIR/pyproject.toml" | head -1 | tr -d '\r')"
-RUNTIME_VERSION="1-${CORE_STAMP:-unknown}-$(date -u +%Y%m%d%H%M)"
 
 log() { printf '\033[1;34m[runtime %s]\033[0m %s\n' "$ABI" "$*" >&2; }
 die() { printf '\033[1;31m[runtime %s] error:\033[0m %s\n' "$ABI" "$*" >&2; exit 1; }
+# The Android candidate may use a separate snapshot of the same Python core.
+case "$CORE_SRC_DIR" in
+  /*) ;;
+  *) die "SUNDAY_RUNTIME_CORE_SRC must be an absolute src directory" ;;
+esac
+[ -f "$CORE_SRC_DIR/lamtools_core/app/http_agent_app.py" ] \
+  && [ -f "$CORE_SRC_DIR/lamtools_core/file_library/http.py" ] \
+  || die "selected Python source lacks the Core / File & Library entrypoints"
+
 
 for tool in curl tar xz python3; do
   command -v "$tool" >/dev/null || die "missing host tool: $tool"
@@ -187,13 +194,19 @@ rm -rf "$APP"; mkdir -p "$APP"
 tar -C "$CORE_DIR" -cf - \
   --exclude='__pycache__' --exclude='*.pyc' \
   --exclude='target' --exclude='node_modules' --exclude='.git' \
-  src config skills \
+  config skills \
   | tar -C "$APP" -xf -
+mkdir -p "$APP/src"
+tar -C "$CORE_SRC_DIR" -cf - \
+  --exclude='__pycache__' --exclude='*.pyc' \
+  --exclude='target' --exclude='node_modules' --exclude='.git' . \
+  | tar -C "$APP/src" -xf -
 # The config loader resolves bundled defaults as <pkg>/../../../config/resources.
 [ -d "$APP/config/resources" ] || die "bundled resources missing from the image"
 
 CORE_VERSION="$(sed -n 's/^version = "\([^"]*\)".*$/\1/p' "$CORE_DIR/pyproject.toml" | head -1 | tr -d '\r')"
 [ -n "$CORE_VERSION" ] || die "could not read the core version from pyproject.toml"
+CORE_SOURCE_SHA="$(python3 "$HERE/runtime_identity.py" "$APP")"
 
 # ---------------------------------------------------------------- guest entry
 # android-shmem needs the directory proot binds over /dev/shm; both stay inside the
@@ -279,6 +292,8 @@ UNCOMPRESSED="$(du -sb "$ROOTFS" | cut -f1)"
 tar -C "$ROOTFS" -czf "$OUT/$ABI/assets/runtime/$ROOTFS_NAME" --numeric-owner .
 ROOTFS_BYTES="$(stat -c %s "$OUT/$ABI/assets/runtime/$ROOTFS_NAME")"
 ROOTFS_SHA="$(sha_of "$OUT/$ABI/assets/runtime/$ROOTFS_NAME")"
+# A rebuild can reuse the version string/minute, but never install a different rootfs as it.
+RUNTIME_VERSION="2-$CORE_VERSION-$ABI-${ROOTFS_SHA:0:24}"
 
 # How many bytes the archive writes when it is unpacked: the sum of its entry sizes.
 # The app's boot screen shows `unpacked / this` as a real percentage, which is why the
@@ -312,6 +327,7 @@ cat > "$OUT/$ABI/assets/runtime/manifest.json" <<JSON
   "uncompressedBytes": $UNCOMPRESSED,
   "pythonVersion": "$PYTHON_VERSION",
   "coreVersion": "$CORE_VERSION",
+  "coreSourceSha256": "$CORE_SOURCE_SHA",
   "prootVersion": "$PROOT_VERSION",
   "launch": {
     "argv": [

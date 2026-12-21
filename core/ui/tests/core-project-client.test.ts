@@ -49,7 +49,7 @@ describe('Core project client', () => {
     await expect(client.listSessions('project-1')).resolves.toEqual([{ id: 'session-1', title: 'Docs' }])
     await expect(client.readAgents('project-1')).resolves.toEqual({ content: '# Instructions', exists: true })
     await expect(client.writeAgents('project-1', '# Updated')).resolves.toEqual({ content: '# Updated', exists: true })
-    await expect(client.delete('project-1')).resolves.toBeUndefined()
+    await expect(client.delete('project-1', 8)).resolves.toBeUndefined()
 
     expect(fetchCalls(fetch)).toEqual(expect.arrayContaining([
       { url: '/api/core/projects', method: 'GET' },
@@ -64,14 +64,14 @@ describe('Core project client', () => {
       { url: '/api/core/projects/project-1/sessions', method: 'GET' },
       { url: '/api/core/projects/project-1/agents-md', method: 'GET' },
       { url: '/api/core/projects/project-1/agents-md', method: 'PUT', body: { content: '# Updated' } },
-      { url: '/api/core/projects/project-1', method: 'DELETE' },
+      { url: '/api/core/projects/project-1?expected_revision=8', method: 'DELETE' },
     ]))
   })
 
   it('reports the backend response when an operation fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Project is active', { status: 409 })))
 
-    await expect(createCoreProjectClient(createDirectTransport({ apiBase: '/api/core', fetchImpl: fetch })).delete('project-1'))
+    await expect(createCoreProjectClient(createDirectTransport({ apiBase: '/api/core', fetchImpl: fetch })).delete('project-1', 8))
       .rejects.toThrow('Project is active')
   })
 })

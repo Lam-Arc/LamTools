@@ -28,7 +28,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use sunday_protocol::PROTOCOL_VERSION;
+use sunday_protocol::{CommandReceipt, PROTOCOL_VERSION};
 use tungstenite::{accept, Message};
 
 pub const APP_SERVER_PROTOCOL: &str = "core.app_server.v1";
@@ -73,7 +73,25 @@ pub struct HistoryPage {
 /// the workbench does not call are deliberately absent: an unimplemented method
 /// answering `METHOD_NOT_FOUND` is honest, but a method that exists and returns
 /// an empty object is not.
+pub trait PreparedTurn: Send {
+    fn run(self: Box<Self>, sink: EventSink<'_>) -> Result<(), String>;
+}
+
+pub struct AdmittedTurn {
+    pub receipt: CommandReceipt,
+    pub accepted: BridgeEvent,
+    pub worker: Option<Box<dyn PreparedTurn>>,
+}
+
 pub trait TurnRunner: Send + Sync {
+    // An adapter without a persistent command store may retain the legacy asynchronous
+    // fixture contract. The real CoreRunner commits admission before answering RPC.
+    fn admit_turn(
+        self: Arc<Self>, _thread: &str, _prompt: &str, _message_id: &str,
+    ) -> Result<Option<AdmittedTurn>, String> {
+        Ok(None)
+    }
+
     /// Starts a turn. Emit `turn/accepted` first: the client treats that event
     /// as the authoritative acceptance and stops waiting on the RPC reply.
     fn start_turn(
@@ -578,6 +596,45 @@ fn normalise_decision(raw: &str) -> &str {
     }
 }
 
+fn thread_status(runner: &dyn TurnRunner, thread: &str) -> Result<&'static str, String> {
+    if runner.running_threads().iter().any(|active| active == thread) {
+        Ok("running")
+    } else if runner.has_pending_approval(thread)? {
+        Ok("waiting_for_approval")
+    } else {
+        Ok("idle")
+    }
+}
+
+fn launch_turn(
+    runner: Arc<dyn TurnRunner>, tx: &Arc<dyn FrameSink>, thread: String,
+    prompt: String, client_id: String,
+) -> Result<serde_json::Value, String> {
+    let admitted = runner.clone().admit_turn(&thread, &prompt, &client_id)?;
+    let tx = Arc::clone(tx);
+    if let Some(AdmittedTurn { receipt, accepted, worker }) = admitted {
+        tx.event(event_json(&thread, &accepted));
+        let replay = worker.is_none();
+        if let Some(worker) = worker {
+            std::thread::spawn(move || {
+                let sink = |event| tx.event(event_json(&thread, &event));
+                if let Err(error) = worker.run(&sink) {
+                    // The acceptance is durable. Losing the reply cannot run it twice.
+                    tx.orphan_error(-32000, error);
+                }
+            });
+        }
+        return Ok(serde_json::json!({ "receipt": receipt, "replayed": replay }));
+    }
+    std::thread::spawn(move || {
+        let sink = |event| tx.event(event_json(&thread, &event));
+        if let Err(error) = runner.start_turn(&thread, &prompt, &client_id, &sink) {
+            tx.orphan_error(-32000, error);
+        }
+    });
+    Ok(serde_json::json!({}))
+}
+
 fn dispatch(
     method: &str,
     params: &serde_json::Value,
@@ -644,60 +701,11 @@ fn dispatch(
             state.thread_id = thread.clone();
             // Close anything that aged out before replaying the thread, so a dead
             // card cannot keep the composer taken over for another session.
-            let settled = runner
-                .settled_approvals(&thread, crate::runner::now_epoch())
-                .unwrap_or_default();
-            let mut events = runner.open_thread(&thread).map_err(|e| (-32000, e, None))?;
-            // Recovery: close every turn that opened and never closed.
-            //
-            // Older runs recorded an approval decision without ending its turn, and
-            // nothing else ever closed it, so the replayed transcript carried turns
-            // that read "running" forever — the composer offered Stop on a
-            // conversation with nothing left to do. Closing only the newest turn was
-            // not enough: a thread accumulates several.
-            //
-            // This is skipped entirely while something is still pending, because a
-            // genuine wait must keep its card answerable.
-            let still_waiting = runner.has_pending_approval(&thread).unwrap_or(true);
-            if !still_waiting {
-                let mut opened: Vec<String> = Vec::new();
-                let mut closed: Vec<String> = Vec::new();
-                for event in &events {
-                    let turn = event
-                        .payload
-                        .get("turn_id")
-                        .and_then(|value| value.as_str())
-                        .unwrap_or_default()
-                        .to_owned();
-                    if turn.is_empty() {
-                        continue;
-                    }
-                    match event.method.as_str() {
-                        "turn/started" => opened.push(turn),
-                        "turn/completed" | "turn/cancelled" => closed.push(turn),
-                        _ => {}
-                    }
-                }
-                for turn in opened {
-                    if closed.contains(&turn) {
-                        continue;
-                    }
-                    events.push(BridgeEvent {
-                        method: "turn/completed".into(),
-                        seq: 0,
-                        client_message_id: None,
-                        // Synthesised at resume: no row, so no time to report.
-                        created_at_ms: None,
-                        payload: serde_json::json!({
-                            "text": "",
-                            "recovered": true,
-                            // Names the turn this closes, so the client updates that
-                            // turn rather than inventing another.
-                            "turn_id": turn,
-                        }),
-                    });
-                }
-            }
+            let settled = runner.settled_approvals(&thread, crate::runner::now_epoch())
+                .map_err(|e| (-32000, e, None))?;
+            let journal = runner.open_thread(&thread).map_err(|e| (-32000, e, None))?;
+            let mut events = journal;
+            let status = thread_status(runner.as_ref(), &thread).map_err(|e| (-32000, e, None))?;
             for (approval_id, status) in settled {
                 events.push(BridgeEvent {
                     // Derived from the approval id, so a second resume reports the
@@ -740,7 +748,7 @@ fn dispatch(
                     "thread_id": thread,
                     "snapshot_seq": 0,
                     "revision": 0,
-                    "status": "idle",
+                    "status": status,
                     "turns": {},
                     "items": {},
                     "item_order": [],
@@ -792,7 +800,7 @@ fn dispatch(
                     "has_more": page.has_more,
                     "next_before_seq": next_before,
                 },
-                "status": "idle",
+                "status": thread_status(runner.as_ref(), &thread).map_err(|e| (-32000, e, None))?,
                 "turns": {},
                 "items": {},
                 "item_order": [],
@@ -923,22 +931,10 @@ fn dispatch(
                 .and_then(|value| value.as_str())
                 .unwrap_or_default()
                 .to_owned();
-            let worker = runner.clone();
-            let sink_sender = Arc::clone(tx);
-            let error_sender = Arc::clone(tx);
-            let thread_for_run = thread.clone();
-            let prompt = expanded.clone();
-            std::thread::spawn(move || {
-                let sink = move |event: BridgeEvent| {
-                    sink_sender.event(event_json(&thread_for_run, &event));
-                };
-                // A command runs as an ordinary turn: it gets the same journal,
-                // approvals and cancellation as anything else.
-                if let Err(error) = worker.start_turn(&thread, &prompt, &client_id, &sink) {
-                    error_sender.orphan_error(-32000, error);
-                }
-            });
-            Ok(serde_json::json!({ "expanded": expanded }))
+            let mut reply = launch_turn(runner, tx, thread, expanded.clone(), client_id)
+                .map_err(|error| (-32000, error, None))?;
+            reply["expanded"] = serde_json::json!(expanded);
+            Ok(reply)
         }
         "turn/steer" => {
             let thread = if thread.is_empty() {
@@ -1010,11 +1006,12 @@ fn dispatch(
             let events = runner.events(&thread, 0).map_err(|e| (-32000, e, None))?;
             Ok(serde_json::json!({
                 "thread_id": thread,
-                "snapshot_seq": events.last().map(|e| e.seq).unwrap_or(0),
+                "snapshot_seq": 0,
                 "turns": {},
                 "items": {},
                 "item_order": [],
-                "status": "idle",
+                "status": thread_status(runner.as_ref(), &thread).map_err(|e| (-32000, e, None))?,
+                "events": events.iter().map(|event| event_json(&thread, event)).collect::<Vec<_>>(),
             }))
         }
         "turn/start" | "turn/resume" => {
@@ -1037,21 +1034,7 @@ fn dispatch(
             }
             state.thread_id = thread.clone();
 
-            // The turn runs on its own thread so this loop can still read a
-            // `turn/cancel` while the answer streams.
-            let worker = runner.clone();
-            let sink_sender = Arc::clone(tx);
-            let error_sender = Arc::clone(tx);
-            let thread_for_run = thread.clone();
-            std::thread::spawn(move || {
-                let sink = move |event: BridgeEvent| {
-                    sink_sender.event(event_json(&thread_for_run, &event));
-                };
-                if let Err(error) = worker.start_turn(&thread, &prompt, &client_id, &sink) {
-                    error_sender.orphan_error(-32000, error);
-                }
-            });
-            Ok(serde_json::json!({}))
+            launch_turn(runner, tx, thread, prompt, client_id).map_err(|error| (-32000, error, None))
         }
         "turn/cancel" => {
             let thread = if thread.is_empty() {
@@ -1217,7 +1200,11 @@ fn prompt_param(params: &serde_json::Value) -> String {
 /// its identity and the client's seen-set drops the copy.
 pub fn event_json(thread: &str, event: &BridgeEvent) -> serde_json::Value {
     let mut frame = serde_json::json!({
-        "event_id": format!("{thread}:{}", event.seq),
+        "event_id": if event.seq == 0 {
+            event.payload.get("approval_id").and_then(|value| value.as_str())
+                .map(|id| format!("{thread}:approval-settled:{id}"))
+                .unwrap_or_else(|| format!("{thread}:notice:{}", event.method))
+        } else { format!("{thread}:{}", event.seq) },
         "protocol_version": APP_SERVER_PROTOCOL,
         "seq": event.seq,
         "thread_id": thread,

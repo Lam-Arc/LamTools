@@ -1,5 +1,5 @@
 import { bytes as e, networkStore as t } from "./store.mjs";
-//#region node_modules/@vue/shared/dist/shared.esm-bundler.js
+//#region ../../../S042G2Final-20261220/core/ui/node_modules/@vue/shared/dist/shared.esm-bundler.js
 // @__NO_SIDE_EFFECTS__
 function n(e) {
 	let t = /* @__PURE__ */ Object.create(null);
@@ -12,84 +12,84 @@ var r = {}, i = [], a = () => {}, o = () => !1, s = (e) => e.charCodeAt(0) === 1
 }, d = Object.prototype.hasOwnProperty, f = (e, t) => d.call(e, t), p = Array.isArray, m = (e) => C(e) === "[object Map]", h = (e) => C(e) === "[object Set]", g = (e) => C(e) === "[object Date]", _ = (e) => typeof e == "function", v = (e) => typeof e == "string", y = (e) => typeof e == "symbol", b = (e) => typeof e == "object" && !!e, x = (e) => (b(e) || _(e)) && _(e.then) && _(e.catch), S = Object.prototype.toString, C = (e) => S.call(e), w = (e) => C(e).slice(8, -1), T = (e) => C(e) === "[object Object]", E = (e) => v(e) && e !== "NaN" && e[0] !== "-" && "" + parseInt(e, 10) === e, ee = /* @__PURE__ */ n(",key,ref,ref_for,ref_key,onVnodeBeforeMount,onVnodeMounted,onVnodeBeforeUpdate,onVnodeUpdated,onVnodeBeforeUnmount,onVnodeUnmounted"), D = (e) => {
 	let t = /* @__PURE__ */ Object.create(null);
 	return ((n) => t[n] || (t[n] = e(n)));
-}, te = /-\w/g, O = D((e) => e.replace(te, (e) => e.slice(1).toUpperCase())), ne = /\B([A-Z])/g, re = D((e) => e.replace(ne, "-$1").toLowerCase()), k = D((e) => e.charAt(0).toUpperCase() + e.slice(1)), ie = D((e) => e ? `on${k(e)}` : ""), A = (e, t) => !Object.is(e, t), ae = (e, ...t) => {
+}, te = /-\w/g, O = D((e) => e.replace(te, (e) => e.slice(1).toUpperCase())), ne = /\B([A-Z])/g, k = D((e) => e.replace(ne, "-$1").toLowerCase()), A = D((e) => e.charAt(0).toUpperCase() + e.slice(1)), re = D((e) => e ? `on${A(e)}` : ""), j = (e, t) => !Object.is(e, t), ie = (e, ...t) => {
 	for (let n = 0; n < e.length; n++) e[n](...t);
-}, oe = (e, t, n, r = !1) => {
+}, ae = (e, t, n, r = !1) => {
 	Object.defineProperty(e, t, {
 		configurable: !0,
 		enumerable: !1,
 		writable: r,
 		value: n
 	});
-}, se = (e) => {
+}, oe = (e) => {
 	let t = parseFloat(e);
 	return isNaN(t) ? e : t;
-}, ce = (e) => {
+}, se = (e) => {
 	let t = v(e) ? Number(e) : NaN;
 	return isNaN(t) ? e : t;
-}, le, ue = () => le ||= typeof globalThis < "u" ? globalThis : typeof self < "u" ? self : typeof window < "u" ? window : typeof global < "u" ? global : {};
-function de(e) {
+}, ce, le = () => ce ||= typeof globalThis < "u" ? globalThis : typeof self < "u" ? self : typeof window < "u" ? window : typeof global < "u" ? global : {};
+function ue(e) {
 	if (p(e)) {
 		let t = {};
 		for (let n = 0; n < e.length; n++) {
-			let r = e[n], i = v(r) ? he(r) : de(r);
+			let r = e[n], i = v(r) ? me(r) : ue(r);
 			if (i) for (let e in i) t[e] = i[e];
 		}
 		return t;
 	} else if (v(e) || b(e)) return e;
 }
-var fe = /;(?![^(]*\))/g, pe = /:([^]+)/, me = /\/\*[^]*?\*\//g;
-function he(e) {
+var de = /;(?![^(]*\))/g, fe = /:([^]+)/, pe = /\/\*[^]*?\*\//g;
+function me(e) {
 	let t = {};
-	return e.replace(me, "").split(fe).forEach((e) => {
+	return e.replace(pe, "").split(de).forEach((e) => {
 		if (e) {
-			let n = e.split(pe);
+			let n = e.split(fe);
 			n.length > 1 && (t[n[0].trim()] = n[1].trim());
 		}
 	}), t;
 }
-function j(e) {
+function M(e) {
 	let t = "";
 	if (v(e)) t = e;
 	else if (p(e)) for (let n = 0; n < e.length; n++) {
-		let r = j(e[n]);
+		let r = M(e[n]);
 		r && (t += r + " ");
 	}
 	else if (b(e)) for (let n in e) e[n] && (t += n + " ");
 	return t.trim();
 }
-var ge = "itemscope,allowfullscreen,formnovalidate,ismap,nomodule,novalidate,readonly", _e = /* @__PURE__ */ n(ge);
-ge + "";
-function ve(e) {
+var he = "itemscope,allowfullscreen,formnovalidate,ismap,nomodule,novalidate,readonly", ge = /* @__PURE__ */ n(he);
+he + "";
+function _e(e) {
 	return !!e || e === "";
 }
-function ye(e, t) {
+function ve(e, t) {
 	if (e.length !== t.length) return !1;
 	let n = !0;
-	for (let r = 0; n && r < e.length; r++) n = be(e[r], t[r]);
+	for (let r = 0; n && r < e.length; r++) n = ye(e[r], t[r]);
 	return n;
 }
-function be(e, t) {
+function ye(e, t) {
 	if (e === t) return !0;
 	let n = g(e), r = g(t);
 	if (n || r) return n && r ? e.getTime() === t.getTime() : !1;
 	if (n = y(e), r = y(t), n || r) return e === t;
-	if (n = p(e), r = p(t), n || r) return n && r ? ye(e, t) : !1;
+	if (n = p(e), r = p(t), n || r) return n && r ? ve(e, t) : !1;
 	if (n = b(e), r = b(t), n || r) {
 		if (!n || !r || Object.keys(e).length !== Object.keys(t).length) return !1;
 		for (let n in e) {
 			let r = e.hasOwnProperty(n), i = t.hasOwnProperty(n);
-			if (r && !i || !r && i || !be(e[n], t[n])) return !1;
+			if (r && !i || !r && i || !ye(e[n], t[n])) return !1;
 		}
 	}
 	return String(e) === String(t);
 }
-function xe(e, t) {
-	return e.findIndex((e) => be(e, t));
+function be(e, t) {
+	return e.findIndex((e) => ye(e, t));
 }
-var Se = (e) => !!(e && e.__v_isRef === !0), M = (e) => v(e) ? e : e == null ? "" : p(e) || b(e) && (e.toString === S || !_(e.toString)) ? Se(e) ? M(e.value) : JSON.stringify(e, Ce, 2) : String(e), Ce = (e, t) => Se(t) ? Ce(e, t.value) : m(t) ? { [`Map(${t.size})`]: [...t.entries()].reduce((e, [t, n], r) => (e[we(t, r) + " =>"] = n, e), {}) } : h(t) ? { [`Set(${t.size})`]: [...t.values()].map((e) => we(e)) } : y(t) ? we(t) : b(t) && !p(t) && !T(t) ? String(t) : t, we = (e, t = "") => y(e) ? `Symbol(${e.description ?? t})` : e, Te, Ee = class {
+var xe = (e) => !!(e && e.__v_isRef === !0), N = (e) => v(e) ? e : e == null ? "" : p(e) || b(e) && (e.toString === S || !_(e.toString)) ? xe(e) ? N(e.value) : JSON.stringify(e, Se, 2) : String(e), Se = (e, t) => xe(t) ? Se(e, t.value) : m(t) ? { [`Map(${t.size})`]: [...t.entries()].reduce((e, [t, n], r) => (e[Ce(t, r) + " =>"] = n, e), {}) } : h(t) ? { [`Set(${t.size})`]: [...t.values()].map((e) => Ce(e)) } : y(t) ? Ce(t) : b(t) && !p(t) && !T(t) ? String(t) : t, Ce = (e, t = "") => y(e) ? `Symbol(${e.description ?? t})` : e, we, Te = class {
 	constructor(e = !1) {
-		this.detached = e, this._active = !0, this._on = 0, this.effects = [], this.cleanups = [], this._isPaused = !1, this._warnOnRun = !0, this.__v_skip = !0, !e && Te && (Te.active ? (this.parent = Te, this.index = (Te.scopes ||= []).push(this) - 1) : (this._active = !1, this._warnOnRun = !1));
+		this.detached = e, this._active = !0, this._on = 0, this.effects = [], this.cleanups = [], this._isPaused = !1, this._warnOnRun = !0, this.__v_skip = !0, !e && we && (we.active ? (this.parent = we, this.index = (we.scopes ||= []).push(this) - 1) : (this._active = !1, this._warnOnRun = !1));
 	}
 	get active() {
 		return this._active;
@@ -112,22 +112,22 @@ var Se = (e) => !!(e && e.__v_isRef === !0), M = (e) => v(e) ? e : e == null ? "
 	}
 	run(e) {
 		if (this._active) {
-			let t = Te;
+			let t = we;
 			try {
-				return Te = this, e();
+				return we = this, e();
 			} finally {
-				Te = t;
+				we = t;
 			}
 		}
 	}
 	on() {
-		++this._on === 1 && (this.prevScope = Te, Te = this);
+		++this._on === 1 && (this.prevScope = we, we = this);
 	}
 	off() {
 		if (this._on > 0 && --this._on === 0) {
-			if (Te === this) Te = this.prevScope;
+			if (we === this) we = this.prevScope;
 			else {
-				let e = Te;
+				let e = we;
 				for (; e;) {
 					if (e.prevScope === this) {
 						e.prevScope = this.prevScope;
@@ -157,72 +157,72 @@ var Se = (e) => !!(e && e.__v_isRef === !0), M = (e) => v(e) ? e : e == null ? "
 		}
 	}
 };
-function De() {
-	return Te;
+function Ee() {
+	return we;
 }
-var N, Oe = /* @__PURE__ */ new WeakSet(), ke = class {
+var P, De = /* @__PURE__ */ new WeakSet(), Oe = class {
 	constructor(e) {
-		this.fn = e, this.deps = void 0, this.depsTail = void 0, this.flags = 5, this.next = void 0, this.cleanup = void 0, this.scheduler = void 0, Te && (Te.active ? Te.effects.push(this) : this.flags &= -2);
+		this.fn = e, this.deps = void 0, this.depsTail = void 0, this.flags = 5, this.next = void 0, this.cleanup = void 0, this.scheduler = void 0, we && (we.active ? we.effects.push(this) : this.flags &= -2);
 	}
 	pause() {
 		this.flags |= 64;
 	}
 	resume() {
-		this.flags & 64 && (this.flags &= -65, Oe.has(this) && (Oe.delete(this), this.trigger()));
+		this.flags & 64 && (this.flags &= -65, De.has(this) && (De.delete(this), this.trigger()));
 	}
 	notify() {
-		this.flags & 2 && !(this.flags & 32) || this.flags & 8 || Ne(this);
+		this.flags & 2 && !(this.flags & 32) || this.flags & 8 || Me(this);
 	}
 	run() {
 		if (!(this.flags & 1)) return this.fn();
-		this.flags |= 2, Ke(this), Ie(this);
-		let e = N, t = He;
-		N = this, He = !0;
+		this.flags |= 2, Ge(this), Fe(this);
+		let e = P, t = Ve;
+		P = this, Ve = !0;
 		try {
 			return this.fn();
 		} finally {
-			Le(this), N = e, He = t, this.flags &= -3;
+			Ie(this), P = e, Ve = t, this.flags &= -3;
 		}
 	}
 	stop() {
 		if (this.flags & 1) {
-			for (let e = this.deps; e; e = e.nextDep) Be(e);
-			this.deps = this.depsTail = void 0, Ke(this), this.onStop && this.onStop(), this.flags &= -2;
+			for (let e = this.deps; e; e = e.nextDep) ze(e);
+			this.deps = this.depsTail = void 0, Ge(this), this.onStop && this.onStop(), this.flags &= -2;
 		}
 	}
 	trigger() {
-		this.flags & 64 ? Oe.add(this) : this.scheduler ? this.scheduler() : this.runIfDirty();
+		this.flags & 64 ? De.add(this) : this.scheduler ? this.scheduler() : this.runIfDirty();
 	}
 	runIfDirty() {
-		Re(this) && this.run();
+		Le(this) && this.run();
 	}
 	get dirty() {
-		return Re(this);
+		return Le(this);
 	}
-}, Ae = 0, je, Me;
-function Ne(e, t = !1) {
+}, ke = 0, Ae, je;
+function Me(e, t = !1) {
 	if (e.flags |= 8, t) {
-		e.next = Me, Me = e;
+		e.next = je, je = e;
 		return;
 	}
-	e.next = je, je = e;
+	e.next = Ae, Ae = e;
+}
+function Ne() {
+	ke++;
 }
 function Pe() {
-	Ae++;
-}
-function Fe() {
-	if (--Ae > 0) return;
-	if (Me) {
-		let e = Me;
-		for (Me = void 0; e;) {
+	if (--ke > 0) return;
+	if (je) {
+		let e = je;
+		for (je = void 0; e;) {
 			let t = e.next;
 			e.next = void 0, e.flags &= -9, e = t;
 		}
 	}
 	let e;
-	for (; je;) {
-		let t = je;
-		for (je = void 0; t;) {
+	for (; Ae;) {
+		let t = Ae;
+		for (Ae = void 0; t;) {
 			let n = t.next;
 			if (t.next = void 0, t.flags &= -9, t.flags & 1) try {
 				t.trigger();
@@ -234,294 +234,294 @@ function Fe() {
 	}
 	if (e) throw e;
 }
-function Ie(e) {
+function Fe(e) {
 	for (let t = e.deps; t; t = t.nextDep) t.version = -1, t.prevActiveLink = t.dep.activeLink, t.dep.activeLink = t;
 }
-function Le(e) {
+function Ie(e) {
 	let t, n = e.depsTail, r = n;
 	for (; r;) {
 		let e = r.prevDep;
-		r.version === -1 ? (r === n && (n = e), Be(r), Ve(r)) : t = r, r.dep.activeLink = r.prevActiveLink, r.prevActiveLink = void 0, r = e;
+		r.version === -1 ? (r === n && (n = e), ze(r), Be(r)) : t = r, r.dep.activeLink = r.prevActiveLink, r.prevActiveLink = void 0, r = e;
 	}
 	e.deps = t, e.depsTail = n;
 }
-function Re(e) {
-	for (let t = e.deps; t; t = t.nextDep) if (t.dep.version !== t.version || t.dep.computed && (ze(t.dep.computed) || t.dep.version !== t.version)) return !0;
+function Le(e) {
+	for (let t = e.deps; t; t = t.nextDep) if (t.dep.version !== t.version || t.dep.computed && (Re(t.dep.computed) || t.dep.version !== t.version)) return !0;
 	return !!e._dirty;
 }
-function ze(e) {
-	if (e.flags & 4 && !(e.flags & 16) || (e.flags &= -17, e.globalVersion === qe) || (e.globalVersion = qe, !e.isSSR && e.flags & 128 && (!e.deps && !e._dirty || !Re(e)))) return;
+function Re(e) {
+	if (e.flags & 4 && !(e.flags & 16) || (e.flags &= -17, e.globalVersion === Ke) || (e.globalVersion = Ke, !e.isSSR && e.flags & 128 && (!e.deps && !e._dirty || !Le(e)))) return;
 	e.flags |= 2;
-	let t = e.dep, n = N, r = He;
-	N = e, He = !0;
+	let t = e.dep, n = P, r = Ve;
+	P = e, Ve = !0;
 	try {
-		Ie(e);
+		Fe(e);
 		let n = e.fn(e._value);
-		(t.version === 0 || A(n, e._value)) && (e.flags |= 128, e._value = n, t.version++);
+		(t.version === 0 || j(n, e._value)) && (e.flags |= 128, e._value = n, t.version++);
 	} catch (e) {
 		throw t.version++, e;
 	} finally {
-		N = n, He = r, Le(e), e.flags &= -3;
+		P = n, Ve = r, Ie(e), e.flags &= -3;
 	}
 }
-function Be(e, t = !1) {
+function ze(e, t = !1) {
 	let { dep: n, prevSub: r, nextSub: i } = e;
 	if (r && (r.nextSub = i, e.prevSub = void 0), i && (i.prevSub = r, e.nextSub = void 0), n.subs === e && (n.subs = r, !r && n.computed)) {
 		n.computed.flags &= -5;
-		for (let e = n.computed.deps; e; e = e.nextDep) Be(e, !0);
+		for (let e = n.computed.deps; e; e = e.nextDep) ze(e, !0);
 	}
 	!t && !--n.sc && n.map && n.map.delete(n.key);
 }
-function Ve(e) {
+function Be(e) {
 	let { prevDep: t, nextDep: n } = e;
 	t && (t.nextDep = n, e.prevDep = void 0), n && (n.prevDep = t, e.nextDep = void 0);
 }
-var He = !0, Ue = [];
+var Ve = !0, He = [];
+function Ue() {
+	He.push(Ve), Ve = !1;
+}
 function We() {
-	Ue.push(He), He = !1;
+	let e = He.pop();
+	Ve = e === void 0 ? !0 : e;
 }
-function Ge() {
-	let e = Ue.pop();
-	He = e === void 0 ? !0 : e;
-}
-function Ke(e) {
+function Ge(e) {
 	let { cleanup: t } = e;
 	if (e.cleanup = void 0, t) {
-		let e = N;
-		N = void 0;
+		let e = P;
+		P = void 0;
 		try {
 			t();
 		} finally {
-			N = e;
+			P = e;
 		}
 	}
 }
-var qe = 0, Je = class {
+var Ke = 0, qe = class {
 	constructor(e, t) {
 		this.sub = e, this.dep = t, this.version = t.version, this.nextDep = this.prevDep = this.nextSub = this.prevSub = this.prevActiveLink = void 0;
 	}
-}, Ye = class {
+}, Je = class {
 	constructor(e) {
 		this.computed = e, this.version = 0, this.activeLink = void 0, this.subs = void 0, this.map = void 0, this.key = void 0, this.sc = 0, this.__v_skip = !0;
 	}
 	track(e) {
-		if (!N || !He || N === this.computed) return;
+		if (!P || !Ve || P === this.computed) return;
 		let t = this.activeLink;
-		if (t === void 0 || t.sub !== N) t = this.activeLink = new Je(N, this), N.deps ? (t.prevDep = N.depsTail, N.depsTail.nextDep = t, N.depsTail = t) : N.deps = N.depsTail = t, Xe(t);
+		if (t === void 0 || t.sub !== P) t = this.activeLink = new qe(P, this), P.deps ? (t.prevDep = P.depsTail, P.depsTail.nextDep = t, P.depsTail = t) : P.deps = P.depsTail = t, Ye(t);
 		else if (t.version === -1 && (t.version = this.version, t.nextDep)) {
 			let e = t.nextDep;
-			e.prevDep = t.prevDep, t.prevDep && (t.prevDep.nextDep = e), t.prevDep = N.depsTail, t.nextDep = void 0, N.depsTail.nextDep = t, N.depsTail = t, N.deps === t && (N.deps = e);
+			e.prevDep = t.prevDep, t.prevDep && (t.prevDep.nextDep = e), t.prevDep = P.depsTail, t.nextDep = void 0, P.depsTail.nextDep = t, P.depsTail = t, P.deps === t && (P.deps = e);
 		}
 		return t;
 	}
 	trigger(e) {
-		this.version++, qe++, this.notify(e);
+		this.version++, Ke++, this.notify(e);
 	}
 	notify(e) {
-		Pe();
+		Ne();
 		try {
 			for (let e = this.subs; e; e = e.prevSub) e.sub.notify() && e.sub.dep.notify();
 		} finally {
-			Fe();
+			Pe();
 		}
 	}
 };
-function Xe(e) {
+function Ye(e) {
 	if (e.dep.sc++, e.sub.flags & 4) {
 		let t = e.dep.computed;
 		if (t && !e.dep.subs) {
 			t.flags |= 20;
-			for (let e = t.deps; e; e = e.nextDep) Xe(e);
+			for (let e = t.deps; e; e = e.nextDep) Ye(e);
 		}
 		let n = e.dep.subs;
 		n !== e && (e.prevSub = n, n && (n.nextSub = e)), e.dep.subs = e;
 	}
 }
-var Ze = /* @__PURE__ */ new WeakMap(), Qe = /* @__PURE__ */ Symbol(""), $e = /* @__PURE__ */ Symbol(""), et = /* @__PURE__ */ Symbol("");
-function tt(e, t, n) {
-	if (He && N) {
-		let t = Ze.get(e);
-		t || Ze.set(e, t = /* @__PURE__ */ new Map());
+var Xe = /* @__PURE__ */ new WeakMap(), Ze = /* @__PURE__ */ Symbol(""), Qe = /* @__PURE__ */ Symbol(""), $e = /* @__PURE__ */ Symbol("");
+function et(e, t, n) {
+	if (Ve && P) {
+		let t = Xe.get(e);
+		t || Xe.set(e, t = /* @__PURE__ */ new Map());
 		let r = t.get(n);
-		r || (t.set(n, r = new Ye()), r.map = t, r.key = n), r.track();
+		r || (t.set(n, r = new Je()), r.map = t, r.key = n), r.track();
 	}
 }
-function nt(e, t, n, r, i, a) {
-	let o = Ze.get(e);
+function tt(e, t, n, r, i, a) {
+	let o = Xe.get(e);
 	if (!o) {
-		qe++;
+		Ke++;
 		return;
 	}
 	let s = (e) => {
 		e && e.trigger();
 	};
-	if (Pe(), t === "clear") o.forEach(s);
+	if (Ne(), t === "clear") o.forEach(s);
 	else {
 		let i = p(e), a = i && E(n);
 		if (i && n === "length") {
 			let e = Number(r);
 			o.forEach((t, n) => {
-				(n === "length" || n === et || !y(n) && n >= e) && s(t);
+				(n === "length" || n === $e || !y(n) && n >= e) && s(t);
 			});
-		} else switch ((n !== void 0 || o.has(void 0)) && s(o.get(n)), a && s(o.get(et)), t) {
+		} else switch ((n !== void 0 || o.has(void 0)) && s(o.get(n)), a && s(o.get($e)), t) {
 			case "add":
-				i ? a && s(o.get("length")) : (s(o.get(Qe)), m(e) && s(o.get($e)));
+				i ? a && s(o.get("length")) : (s(o.get(Ze)), m(e) && s(o.get(Qe)));
 				break;
 			case "delete":
-				i || (s(o.get(Qe)), m(e) && s(o.get($e)));
+				i || (s(o.get(Ze)), m(e) && s(o.get(Qe)));
 				break;
 			case "set":
-				m(e) && s(o.get(Qe));
+				m(e) && s(o.get(Ze));
 				break;
 		}
 	}
-	Fe();
+	Pe();
+}
+function nt(e) {
+	let t = /* @__PURE__ */ F(e);
+	return t === e ? t : (et(t, "iterate", $e), /* @__PURE__ */ Vt(e) ? t : t.map(Wt));
 }
 function rt(e) {
-	let t = /* @__PURE__ */ P(e);
-	return t === e ? t : (tt(t, "iterate", et), /* @__PURE__ */ Ht(e) ? t : t.map(Gt));
+	return et(e = /* @__PURE__ */ F(e), "iterate", $e), e;
 }
-function it(e) {
-	return tt(e = /* @__PURE__ */ P(e), "iterate", et), e;
+function it(e, t) {
+	return /* @__PURE__ */ Bt(e) ? Gt(/* @__PURE__ */ zt(e) ? Wt(t) : t) : Wt(t);
 }
-function at(e, t) {
-	return /* @__PURE__ */ Vt(e) ? Kt(/* @__PURE__ */ Bt(e) ? Gt(t) : t) : Gt(t);
-}
-var ot = {
+var at = {
 	__proto__: null,
 	[Symbol.iterator]() {
-		return st(this, Symbol.iterator, (e) => at(this, e));
+		return ot(this, Symbol.iterator, (e) => it(this, e));
 	},
 	concat(...e) {
-		return rt(this).concat(...e.map((e) => p(e) ? rt(e) : e));
+		return nt(this).concat(...e.map((e) => p(e) ? nt(e) : e));
 	},
 	entries() {
-		return st(this, "entries", (e) => (e[1] = at(this, e[1]), e));
+		return ot(this, "entries", (e) => (e[1] = it(this, e[1]), e));
 	},
 	every(e, t) {
-		return lt(this, "every", e, t, void 0, arguments);
+		return ct(this, "every", e, t, void 0, arguments);
 	},
 	filter(e, t) {
-		return lt(this, "filter", e, t, (e) => e.map((e) => at(this, e)), arguments);
+		return ct(this, "filter", e, t, (e) => e.map((e) => it(this, e)), arguments);
 	},
 	find(e, t) {
-		return lt(this, "find", e, t, (e) => at(this, e), arguments);
+		return ct(this, "find", e, t, (e) => it(this, e), arguments);
 	},
 	findIndex(e, t) {
-		return lt(this, "findIndex", e, t, void 0, arguments);
+		return ct(this, "findIndex", e, t, void 0, arguments);
 	},
 	findLast(e, t) {
-		return lt(this, "findLast", e, t, (e) => at(this, e), arguments);
+		return ct(this, "findLast", e, t, (e) => it(this, e), arguments);
 	},
 	findLastIndex(e, t) {
-		return lt(this, "findLastIndex", e, t, void 0, arguments);
+		return ct(this, "findLastIndex", e, t, void 0, arguments);
 	},
 	forEach(e, t) {
-		return lt(this, "forEach", e, t, void 0, arguments);
+		return ct(this, "forEach", e, t, void 0, arguments);
 	},
 	includes(...e) {
-		return dt(this, "includes", e);
+		return ut(this, "includes", e);
 	},
 	indexOf(...e) {
-		return dt(this, "indexOf", e);
+		return ut(this, "indexOf", e);
 	},
 	join(e) {
-		return rt(this).join(e);
+		return nt(this).join(e);
 	},
 	lastIndexOf(...e) {
-		return dt(this, "lastIndexOf", e);
+		return ut(this, "lastIndexOf", e);
 	},
 	map(e, t) {
-		return lt(this, "map", e, t, void 0, arguments);
+		return ct(this, "map", e, t, void 0, arguments);
 	},
 	pop() {
-		return ft(this, "pop");
+		return dt(this, "pop");
 	},
 	push(...e) {
-		return ft(this, "push", e);
+		return dt(this, "push", e);
 	},
 	reduce(e, ...t) {
-		return ut(this, "reduce", e, t);
+		return lt(this, "reduce", e, t);
 	},
 	reduceRight(e, ...t) {
-		return ut(this, "reduceRight", e, t);
+		return lt(this, "reduceRight", e, t);
 	},
 	shift() {
-		return ft(this, "shift");
+		return dt(this, "shift");
 	},
 	some(e, t) {
-		return lt(this, "some", e, t, void 0, arguments);
+		return ct(this, "some", e, t, void 0, arguments);
 	},
 	splice(...e) {
-		return ft(this, "splice", e);
+		return dt(this, "splice", e);
 	},
 	toReversed() {
-		return rt(this).toReversed();
+		return nt(this).toReversed();
 	},
 	toSorted(e) {
-		return rt(this).toSorted(e);
+		return nt(this).toSorted(e);
 	},
 	toSpliced(...e) {
-		return rt(this).toSpliced(...e);
+		return nt(this).toSpliced(...e);
 	},
 	unshift(...e) {
-		return ft(this, "unshift", e);
+		return dt(this, "unshift", e);
 	},
 	values() {
-		return st(this, "values", (e) => at(this, e));
+		return ot(this, "values", (e) => it(this, e));
 	}
 };
-function st(e, t, n) {
-	let r = it(e), i = r[t]();
-	return r !== e && !/* @__PURE__ */ Ht(e) && (i._next = i.next, i.next = () => {
+function ot(e, t, n) {
+	let r = rt(e), i = r[t]();
+	return r !== e && !/* @__PURE__ */ Vt(e) && (i._next = i.next, i.next = () => {
 		let e = i._next();
 		return e.done || (e.value = n(e.value)), e;
 	}), i;
 }
-var ct = Array.prototype;
-function lt(e, t, n, r, i, a) {
-	let o = it(e), s = o !== e && !/* @__PURE__ */ Ht(e), c = o[t];
-	if (c !== ct[t]) {
+var st = Array.prototype;
+function ct(e, t, n, r, i, a) {
+	let o = rt(e), s = o !== e && !/* @__PURE__ */ Vt(e), c = o[t];
+	if (c !== st[t]) {
 		let t = c.apply(e, a);
-		return s ? Gt(t) : t;
+		return s ? Wt(t) : t;
 	}
 	let l = n;
 	o !== e && (s ? l = function(t, r) {
-		return n.call(this, at(e, t), r, e);
+		return n.call(this, it(e, t), r, e);
 	} : n.length > 2 && (l = function(t, r) {
 		return n.call(this, t, r, e);
 	}));
 	let u = c.call(o, l, r);
 	return s && i ? i(u) : u;
 }
-function ut(e, t, n, r) {
-	let i = it(e), a = i !== e && !/* @__PURE__ */ Ht(e), o = n, s = !1;
+function lt(e, t, n, r) {
+	let i = rt(e), a = i !== e && !/* @__PURE__ */ Vt(e), o = n, s = !1;
 	i !== e && (a ? (s = r.length === 0, o = function(t, r, i) {
-		return s && (s = !1, t = at(e, t)), n.call(this, t, at(e, r), i, e);
+		return s && (s = !1, t = it(e, t)), n.call(this, t, it(e, r), i, e);
 	}) : n.length > 3 && (o = function(t, r, i) {
 		return n.call(this, t, r, i, e);
 	}));
 	let c = i[t](o, ...r);
-	return s ? at(e, c) : c;
+	return s ? it(e, c) : c;
 }
-function dt(e, t, n) {
-	let r = /* @__PURE__ */ P(e);
-	tt(r, "iterate", et);
+function ut(e, t, n) {
+	let r = /* @__PURE__ */ F(e);
+	et(r, "iterate", $e);
 	let i = r[t](...n);
-	return (i === -1 || i === !1) && /* @__PURE__ */ Ut(n[0]) ? (n[0] = /* @__PURE__ */ P(n[0]), r[t](...n)) : i;
+	return (i === -1 || i === !1) && /* @__PURE__ */ Ht(n[0]) ? (n[0] = /* @__PURE__ */ F(n[0]), r[t](...n)) : i;
 }
-function ft(e, t, n = []) {
-	We(), Pe();
-	let r = (/* @__PURE__ */ P(e))[t].apply(e, n);
-	return Fe(), Ge(), r;
+function dt(e, t, n = []) {
+	Ue(), Ne();
+	let r = (/* @__PURE__ */ F(e))[t].apply(e, n);
+	return Pe(), We(), r;
 }
-var pt = /* @__PURE__ */ n("__proto__,__v_isRef,__isVue"), mt = new Set(/* @__PURE__ */ Object.getOwnPropertyNames(Symbol).filter((e) => e !== "arguments" && e !== "caller").map((e) => Symbol[e]).filter(y));
-function ht(e) {
+var ft = /* @__PURE__ */ n("__proto__,__v_isRef,__isVue"), pt = new Set(/* @__PURE__ */ Object.getOwnPropertyNames(Symbol).filter((e) => e !== "arguments" && e !== "caller").map((e) => Symbol[e]).filter(y));
+function mt(e) {
 	y(e) || (e = String(e));
-	let t = /* @__PURE__ */ P(this);
-	return tt(t, "has", e), t.hasOwnProperty(e);
+	let t = /* @__PURE__ */ F(this);
+	return et(t, "has", e), t.hasOwnProperty(e);
 }
-var gt = class {
+var ht = class {
 	constructor(e = !1, t = !1) {
 		this._isReadonly = e, this._isShallow = t;
 	}
@@ -531,46 +531,46 @@ var gt = class {
 		if (t === "__v_isReactive") return !r;
 		if (t === "__v_isReadonly") return r;
 		if (t === "__v_isShallow") return i;
-		if (t === "__v_raw") return n === (r ? i ? Pt : Nt : i ? Mt : jt).get(e) || Object.getPrototypeOf(e) === Object.getPrototypeOf(n) ? e : void 0;
+		if (t === "__v_raw") return n === (r ? i ? Nt : Mt : i ? jt : At).get(e) || Object.getPrototypeOf(e) === Object.getPrototypeOf(n) ? e : void 0;
 		let a = p(e);
 		if (!r) {
 			let e;
-			if (a && (e = ot[t])) return e;
-			if (t === "hasOwnProperty") return ht;
+			if (a && (e = at[t])) return e;
+			if (t === "hasOwnProperty") return mt;
 		}
-		let o = Reflect.get(e, t, /* @__PURE__ */ qt(e) ? e : n);
-		if ((y(t) ? mt.has(t) : pt(t)) || (r || tt(e, "get", t), i)) return o;
-		if (/* @__PURE__ */ qt(o)) {
+		let o = Reflect.get(e, t, /* @__PURE__ */ Kt(e) ? e : n);
+		if ((y(t) ? pt.has(t) : ft(t)) || (r || et(e, "get", t), i)) return o;
+		if (/* @__PURE__ */ Kt(o)) {
 			let e = a && E(t) ? o : o.value;
-			return r && b(e) ? /* @__PURE__ */ Rt(e) : e;
+			return r && b(e) ? /* @__PURE__ */ Lt(e) : e;
 		}
-		return b(o) ? r ? /* @__PURE__ */ Rt(o) : /* @__PURE__ */ It(o) : o;
+		return b(o) ? r ? /* @__PURE__ */ Lt(o) : /* @__PURE__ */ Ft(o) : o;
 	}
-}, _t = class extends gt {
+}, gt = class extends ht {
 	constructor(e = !1) {
 		super(!1, e);
 	}
 	set(e, t, n, r) {
 		let i = e[t], a = p(e) && E(t);
 		if (!this._isShallow) {
-			let e = /* @__PURE__ */ Vt(i);
-			if (!/* @__PURE__ */ Ht(n) && !/* @__PURE__ */ Vt(n) && (i = /* @__PURE__ */ P(i), n = /* @__PURE__ */ P(n)), !a && /* @__PURE__ */ qt(i) && !/* @__PURE__ */ qt(n)) return e || (i.value = n), !0;
+			let e = /* @__PURE__ */ Bt(i);
+			if (!/* @__PURE__ */ Vt(n) && !/* @__PURE__ */ Bt(n) && (i = /* @__PURE__ */ F(i), n = /* @__PURE__ */ F(n)), !a && /* @__PURE__ */ Kt(i) && !/* @__PURE__ */ Kt(n)) return e || (i.value = n), !0;
 		}
-		let o = a ? Number(t) < e.length : f(e, t), s = Reflect.set(e, t, n, /* @__PURE__ */ qt(e) ? e : r);
-		return e === /* @__PURE__ */ P(r) && (o ? A(n, i) && nt(e, "set", t, n, i) : nt(e, "add", t, n)), s;
+		let o = a ? Number(t) < e.length : f(e, t), s = Reflect.set(e, t, n, /* @__PURE__ */ Kt(e) ? e : r);
+		return e === /* @__PURE__ */ F(r) && (o ? j(n, i) && tt(e, "set", t, n, i) : tt(e, "add", t, n)), s;
 	}
 	deleteProperty(e, t) {
 		let n = f(e, t), r = e[t], i = Reflect.deleteProperty(e, t);
-		return i && n && nt(e, "delete", t, void 0, r), i;
+		return i && n && tt(e, "delete", t, void 0, r), i;
 	}
 	has(e, t) {
 		let n = Reflect.has(e, t);
-		return (!y(t) || !mt.has(t)) && tt(e, "has", t), n;
+		return (!y(t) || !pt.has(t)) && et(e, "has", t), n;
 	}
 	ownKeys(e) {
-		return tt(e, "iterate", p(e) ? "length" : Qe), Reflect.ownKeys(e);
+		return et(e, "iterate", p(e) ? "length" : Ze), Reflect.ownKeys(e);
 	}
-}, vt = class extends gt {
+}, _t = class extends ht {
 	constructor(e = !1) {
 		super(!0, e);
 	}
@@ -580,11 +580,11 @@ var gt = class {
 	deleteProperty(e, t) {
 		return !0;
 	}
-}, yt = /* @__PURE__ */ new _t(), bt = /* @__PURE__ */ new vt(), xt = /* @__PURE__ */ new _t(!0), St = (e) => e, Ct = (e) => Reflect.getPrototypeOf(e);
-function wt(e, t, n) {
+}, vt = /* @__PURE__ */ new gt(), yt = /* @__PURE__ */ new _t(), bt = /* @__PURE__ */ new gt(!0), xt = (e) => e, St = (e) => Reflect.getPrototypeOf(e);
+function Ct(e, t, n) {
 	return function(...r) {
-		let i = this.__v_raw, a = /* @__PURE__ */ P(i), o = m(a), s = e === "entries" || e === Symbol.iterator && o, c = e === "keys" && o, u = i[e](...r), d = n ? St : t ? Kt : Gt;
-		return !t && tt(a, "iterate", c ? $e : Qe), l(Object.create(u), { next() {
+		let i = this.__v_raw, a = /* @__PURE__ */ F(i), o = m(a), s = e === "entries" || e === Symbol.iterator && o, c = e === "keys" && o, u = i[e](...r), d = n ? xt : t ? Gt : Wt;
+		return !t && et(a, "iterate", c ? Qe : Ze), l(Object.create(u), { next() {
 			let { value: e, done: t } = u.next();
 			return t ? {
 				value: e,
@@ -596,60 +596,60 @@ function wt(e, t, n) {
 		} });
 	};
 }
-function Tt(e) {
+function wt(e) {
 	return function(...t) {
 		return e === "delete" ? !1 : e === "clear" ? void 0 : this;
 	};
 }
-function Et(e, t) {
+function Tt(e, t) {
 	let n = {
 		get(n) {
-			let r = this.__v_raw, i = /* @__PURE__ */ P(r), a = /* @__PURE__ */ P(n);
-			e || (A(n, a) && tt(i, "get", n), tt(i, "get", a));
-			let { has: o } = Ct(i), s = t ? St : e ? Kt : Gt;
+			let r = this.__v_raw, i = /* @__PURE__ */ F(r), a = /* @__PURE__ */ F(n);
+			e || (j(n, a) && et(i, "get", n), et(i, "get", a));
+			let { has: o } = St(i), s = t ? xt : e ? Gt : Wt;
 			if (o.call(i, n)) return s(r.get(n));
 			if (o.call(i, a)) return s(r.get(a));
 			r !== i && r.get(n);
 		},
 		get size() {
 			let t = this.__v_raw;
-			return !e && tt(/* @__PURE__ */ P(t), "iterate", Qe), t.size;
+			return !e && et(/* @__PURE__ */ F(t), "iterate", Ze), t.size;
 		},
 		has(t) {
-			let n = this.__v_raw, r = /* @__PURE__ */ P(n), i = /* @__PURE__ */ P(t);
-			return e || (A(t, i) && tt(r, "has", t), tt(r, "has", i)), t === i ? n.has(t) : n.has(t) || n.has(i);
+			let n = this.__v_raw, r = /* @__PURE__ */ F(n), i = /* @__PURE__ */ F(t);
+			return e || (j(t, i) && et(r, "has", t), et(r, "has", i)), t === i ? n.has(t) : n.has(t) || n.has(i);
 		},
 		forEach(n, r) {
-			let i = this, a = i.__v_raw, o = /* @__PURE__ */ P(a), s = t ? St : e ? Kt : Gt;
-			return !e && tt(o, "iterate", Qe), a.forEach((e, t) => n.call(r, s(e), s(t), i));
+			let i = this, a = i.__v_raw, o = /* @__PURE__ */ F(a), s = t ? xt : e ? Gt : Wt;
+			return !e && et(o, "iterate", Ze), a.forEach((e, t) => n.call(r, s(e), s(t), i));
 		}
 	};
 	return l(n, e ? {
-		add: Tt("add"),
-		set: Tt("set"),
-		delete: Tt("delete"),
-		clear: Tt("clear")
+		add: wt("add"),
+		set: wt("set"),
+		delete: wt("delete"),
+		clear: wt("clear")
 	} : {
 		add(e) {
-			let n = /* @__PURE__ */ P(this), r = Ct(n), i = /* @__PURE__ */ P(e), a = !t && !/* @__PURE__ */ Ht(e) && !/* @__PURE__ */ Vt(e) ? i : e;
-			return r.has.call(n, a) || A(e, a) && r.has.call(n, e) || A(i, a) && r.has.call(n, i) || (n.add(a), nt(n, "add", a, a)), this;
+			let n = /* @__PURE__ */ F(this), r = St(n), i = /* @__PURE__ */ F(e), a = !t && !/* @__PURE__ */ Vt(e) && !/* @__PURE__ */ Bt(e) ? i : e;
+			return r.has.call(n, a) || j(e, a) && r.has.call(n, e) || j(i, a) && r.has.call(n, i) || (n.add(a), tt(n, "add", a, a)), this;
 		},
 		set(e, n) {
-			!t && !/* @__PURE__ */ Ht(n) && !/* @__PURE__ */ Vt(n) && (n = /* @__PURE__ */ P(n));
-			let r = /* @__PURE__ */ P(this), { has: i, get: a } = Ct(r), o = i.call(r, e);
-			o ||= (e = /* @__PURE__ */ P(e), i.call(r, e));
+			!t && !/* @__PURE__ */ Vt(n) && !/* @__PURE__ */ Bt(n) && (n = /* @__PURE__ */ F(n));
+			let r = /* @__PURE__ */ F(this), { has: i, get: a } = St(r), o = i.call(r, e);
+			o ||= (e = /* @__PURE__ */ F(e), i.call(r, e));
 			let s = a.call(r, e);
-			return r.set(e, n), o ? A(n, s) && nt(r, "set", e, n, s) : nt(r, "add", e, n), this;
+			return r.set(e, n), o ? j(n, s) && tt(r, "set", e, n, s) : tt(r, "add", e, n), this;
 		},
 		delete(e) {
-			let t = /* @__PURE__ */ P(this), { has: n, get: r } = Ct(t), i = n.call(t, e);
-			i ||= (e = /* @__PURE__ */ P(e), n.call(t, e));
+			let t = /* @__PURE__ */ F(this), { has: n, get: r } = St(t), i = n.call(t, e);
+			i ||= (e = /* @__PURE__ */ F(e), n.call(t, e));
 			let a = r ? r.call(t, e) : void 0, o = t.delete(e);
-			return i && nt(t, "delete", e, void 0, a), o;
+			return i && tt(t, "delete", e, void 0, a), o;
 		},
 		clear() {
-			let e = /* @__PURE__ */ P(this), t = e.size !== 0, n = e.clear();
-			return t && nt(e, "clear", void 0, void 0, void 0), n;
+			let e = /* @__PURE__ */ F(this), t = e.size !== 0, n = e.clear();
+			return t && tt(e, "clear", void 0, void 0, void 0), n;
 		}
 	}), [
 		"keys",
@@ -657,15 +657,15 @@ function Et(e, t) {
 		"entries",
 		Symbol.iterator
 	].forEach((r) => {
-		n[r] = wt(r, e, t);
+		n[r] = Ct(r, e, t);
 	}), n;
 }
-function Dt(e, t) {
-	let n = Et(e, t);
+function Et(e, t) {
+	let n = Tt(e, t);
 	return (t, r, i) => r === "__v_isReactive" ? !e : r === "__v_isReadonly" ? e : r === "__v_raw" ? t : Reflect.get(f(n, r) && r in t ? n : t, r, i);
 }
-var Ot = { get: /* @__PURE__ */ Dt(!1, !1) }, kt = { get: /* @__PURE__ */ Dt(!1, !0) }, At = { get: /* @__PURE__ */ Dt(!0, !1) }, jt = /* @__PURE__ */ new WeakMap(), Mt = /* @__PURE__ */ new WeakMap(), Nt = /* @__PURE__ */ new WeakMap(), Pt = /* @__PURE__ */ new WeakMap();
-function Ft(e) {
+var Dt = { get: /* @__PURE__ */ Et(!1, !1) }, Ot = { get: /* @__PURE__ */ Et(!1, !0) }, kt = { get: /* @__PURE__ */ Et(!0, !1) }, At = /* @__PURE__ */ new WeakMap(), jt = /* @__PURE__ */ new WeakMap(), Mt = /* @__PURE__ */ new WeakMap(), Nt = /* @__PURE__ */ new WeakMap();
+function Pt(e) {
 	switch (e) {
 		case "Object":
 		case "Array": return 1;
@@ -677,95 +677,95 @@ function Ft(e) {
 	}
 }
 // @__NO_SIDE_EFFECTS__
+function Ft(e) {
+	return /* @__PURE__ */ Bt(e) ? e : Rt(e, !1, vt, Dt, At);
+}
+// @__NO_SIDE_EFFECTS__
 function It(e) {
-	return /* @__PURE__ */ Vt(e) ? e : zt(e, !1, yt, Ot, jt);
+	return Rt(e, !1, bt, Ot, jt);
 }
 // @__NO_SIDE_EFFECTS__
 function Lt(e) {
-	return zt(e, !1, xt, kt, Mt);
+	return Rt(e, !0, yt, kt, Mt);
 }
-// @__NO_SIDE_EFFECTS__
-function Rt(e) {
-	return zt(e, !0, bt, At, Nt);
-}
-function zt(e, t, n, r, i) {
+function Rt(e, t, n, r, i) {
 	if (!b(e) || e.__v_raw && !(t && e.__v_isReactive) || e.__v_skip || !Object.isExtensible(e)) return e;
 	let a = i.get(e);
 	if (a) return a;
-	let o = Ft(w(e));
+	let o = Pt(w(e));
 	if (o === 0) return e;
 	let s = new Proxy(e, o === 2 ? r : n);
 	return i.set(e, s), s;
 }
 // @__NO_SIDE_EFFECTS__
-function Bt(e) {
-	return /* @__PURE__ */ Vt(e) ? /* @__PURE__ */ Bt(e.__v_raw) : !!(e && e.__v_isReactive);
+function zt(e) {
+	return /* @__PURE__ */ Bt(e) ? /* @__PURE__ */ zt(e.__v_raw) : !!(e && e.__v_isReactive);
 }
 // @__NO_SIDE_EFFECTS__
-function Vt(e) {
+function Bt(e) {
 	return !!(e && e.__v_isReadonly);
 }
 // @__NO_SIDE_EFFECTS__
-function Ht(e) {
+function Vt(e) {
 	return !!(e && e.__v_isShallow);
 }
 // @__NO_SIDE_EFFECTS__
-function Ut(e) {
+function Ht(e) {
 	return e ? !!e.__v_raw : !1;
 }
 // @__NO_SIDE_EFFECTS__
-function P(e) {
+function F(e) {
 	let t = e && e.__v_raw;
-	return t ? /* @__PURE__ */ P(t) : e;
+	return t ? /* @__PURE__ */ F(t) : e;
 }
-function Wt(e) {
-	return !f(e, "__v_skip") && Object.isExtensible(e) && oe(e, "__v_skip", !0), e;
+function Ut(e) {
+	return !f(e, "__v_skip") && Object.isExtensible(e) && ae(e, "__v_skip", !0), e;
 }
-var Gt = (e) => b(e) ? /* @__PURE__ */ It(e) : e, Kt = (e) => b(e) ? /* @__PURE__ */ Rt(e) : e;
+var Wt = (e) => b(e) ? /* @__PURE__ */ Ft(e) : e, Gt = (e) => b(e) ? /* @__PURE__ */ Lt(e) : e;
 // @__NO_SIDE_EFFECTS__
-function qt(e) {
+function Kt(e) {
 	return e ? e.__v_isRef === !0 : !1;
 }
 // @__NO_SIDE_EFFECTS__
-function F(e) {
-	return Yt(e, !1);
+function I(e) {
+	return Jt(e, !1);
 }
 // @__NO_SIDE_EFFECTS__
-function Jt(e) {
-	return Yt(e, !0);
+function qt(e) {
+	return Jt(e, !0);
 }
-function Yt(e, t) {
-	return /* @__PURE__ */ qt(e) ? e : new Xt(e, t);
+function Jt(e, t) {
+	return /* @__PURE__ */ Kt(e) ? e : new Yt(e, t);
 }
-var Xt = class {
+var Yt = class {
 	constructor(e, t) {
-		this.dep = new Ye(), this.__v_isRef = !0, this.__v_isShallow = !1, this._rawValue = t ? e : /* @__PURE__ */ P(e), this._value = t ? e : Gt(e), this.__v_isShallow = t;
+		this.dep = new Je(), this.__v_isRef = !0, this.__v_isShallow = !1, this._rawValue = t ? e : /* @__PURE__ */ F(e), this._value = t ? e : Wt(e), this.__v_isShallow = t;
 	}
 	get value() {
 		return this.dep.track(), this._value;
 	}
 	set value(e) {
-		let t = this._rawValue, n = this.__v_isShallow || /* @__PURE__ */ Ht(e) || /* @__PURE__ */ Vt(e);
-		e = n ? e : /* @__PURE__ */ P(e), A(e, t) && (this._rawValue = e, this._value = n ? e : Gt(e), this.dep.trigger());
+		let t = this._rawValue, n = this.__v_isShallow || /* @__PURE__ */ Vt(e) || /* @__PURE__ */ Bt(e);
+		e = n ? e : /* @__PURE__ */ F(e), j(e, t) && (this._rawValue = e, this._value = n ? e : Wt(e), this.dep.trigger());
 	}
 };
-function I(e) {
-	return /* @__PURE__ */ qt(e) ? e.value : e;
+function L(e) {
+	return /* @__PURE__ */ Kt(e) ? e.value : e;
 }
-var Zt = {
-	get: (e, t, n) => t === "__v_raw" ? e : I(Reflect.get(e, t, n)),
+var Xt = {
+	get: (e, t, n) => t === "__v_raw" ? e : L(Reflect.get(e, t, n)),
 	set: (e, t, n, r) => {
 		let i = e[t];
-		return /* @__PURE__ */ qt(i) && !/* @__PURE__ */ qt(n) ? (i.value = n, !0) : Reflect.set(e, t, n, r);
+		return /* @__PURE__ */ Kt(i) && !/* @__PURE__ */ Kt(n) ? (i.value = n, !0) : Reflect.set(e, t, n, r);
 	}
 };
-function Qt(e) {
-	return /* @__PURE__ */ Bt(e) ? e : new Proxy(e, Zt);
+function Zt(e) {
+	return /* @__PURE__ */ zt(e) ? e : new Proxy(e, Xt);
 }
-var $t = class {
+var Qt = class {
 	constructor(e) {
 		this.__v_isRef = !0, this._value = void 0;
-		let t = this.dep = new Ye(), { get: n, set: r } = e(t.track.bind(t), t.trigger.bind(t));
+		let t = this.dep = new Je(), { get: n, set: r } = e(t.track.bind(t), t.trigger.bind(t));
 		this._get = n, this._set = r;
 	}
 	get value() {
@@ -775,63 +775,63 @@ var $t = class {
 		this._set(e);
 	}
 };
-function en(e) {
-	return new $t(e);
+function $t(e) {
+	return new Qt(e);
 }
-var tn = class {
+var en = class {
 	constructor(e, t, n) {
-		this.fn = e, this.setter = t, this._value = void 0, this.dep = new Ye(this), this.__v_isRef = !0, this.deps = void 0, this.depsTail = void 0, this.flags = 16, this.globalVersion = qe - 1, this.next = void 0, this.effect = this, this.__v_isReadonly = !t, this.isSSR = n;
+		this.fn = e, this.setter = t, this._value = void 0, this.dep = new Je(this), this.__v_isRef = !0, this.deps = void 0, this.depsTail = void 0, this.flags = 16, this.globalVersion = Ke - 1, this.next = void 0, this.effect = this, this.__v_isReadonly = !t, this.isSSR = n;
 	}
 	notify() {
-		if (this.flags |= 16, !(this.flags & 8) && N !== this) return Ne(this, !0), !0;
+		if (this.flags |= 16, !(this.flags & 8) && P !== this) return Me(this, !0), !0;
 	}
 	get value() {
 		let e = this.dep.track();
-		return ze(this), e && (e.version = this.dep.version), this._value;
+		return Re(this), e && (e.version = this.dep.version), this._value;
 	}
 	set value(e) {
 		this.setter && this.setter(e);
 	}
 };
 // @__NO_SIDE_EFFECTS__
-function nn(e, t, n = !1) {
+function tn(e, t, n = !1) {
 	let r, i;
-	return _(e) ? r = e : (r = e.get, i = e.set), new tn(r, i, n);
+	return _(e) ? r = e : (r = e.get, i = e.set), new en(r, i, n);
 }
-var rn = {}, an = /* @__PURE__ */ new WeakMap(), on = void 0;
-function sn(e, t = !1, n = on) {
+var nn = {}, rn = /* @__PURE__ */ new WeakMap(), an = void 0;
+function on(e, t = !1, n = an) {
 	if (n) {
-		let t = an.get(n);
-		t || an.set(n, t = []), t.push(e);
+		let t = rn.get(n);
+		t || rn.set(n, t = []), t.push(e);
 	}
 }
-function cn(e, t, n = r) {
-	let { immediate: i, deep: o, once: s, scheduler: c, augmentJob: l, call: d } = n, f = (e) => o ? e : /* @__PURE__ */ Ht(e) || o === !1 || o === 0 ? ln(e, 1) : ln(e), m, h, g, v, y = !1, b = !1;
-	if (/* @__PURE__ */ qt(e) ? (h = () => e.value, y = /* @__PURE__ */ Ht(e)) : /* @__PURE__ */ Bt(e) ? (h = () => f(e), y = !0) : p(e) ? (b = !0, y = e.some((e) => /* @__PURE__ */ Bt(e) || /* @__PURE__ */ Ht(e)), h = () => e.map((e) => {
-		if (/* @__PURE__ */ qt(e)) return e.value;
-		if (/* @__PURE__ */ Bt(e)) return f(e);
+function sn(e, t, n = r) {
+	let { immediate: i, deep: o, once: s, scheduler: c, augmentJob: l, call: d } = n, f = (e) => o ? e : /* @__PURE__ */ Vt(e) || o === !1 || o === 0 ? cn(e, 1) : cn(e), m, h, g, v, y = !1, b = !1;
+	if (/* @__PURE__ */ Kt(e) ? (h = () => e.value, y = /* @__PURE__ */ Vt(e)) : /* @__PURE__ */ zt(e) ? (h = () => f(e), y = !0) : p(e) ? (b = !0, y = e.some((e) => /* @__PURE__ */ zt(e) || /* @__PURE__ */ Vt(e)), h = () => e.map((e) => {
+		if (/* @__PURE__ */ Kt(e)) return e.value;
+		if (/* @__PURE__ */ zt(e)) return f(e);
 		if (_(e)) return d ? d(e, 2) : e();
 	})) : h = _(e) ? t ? d ? () => d(e, 2) : e : () => {
 		if (g) {
-			We();
+			Ue();
 			try {
 				g();
 			} finally {
-				Ge();
+				We();
 			}
 		}
-		let t = on;
-		on = m;
+		let t = an;
+		an = m;
 		try {
 			return d ? d(e, 3, [v]) : e(v);
 		} finally {
-			on = t;
+			an = t;
 		}
 	} : a, t && o) {
 		let e = h, t = o === !0 ? Infinity : o;
-		h = () => ln(e(), t);
+		h = () => cn(e(), t);
 	}
-	let x = De(), S = () => {
+	let x = Ee(), S = () => {
 		m.stop(), x && x.active && u(x.effects, m);
 	};
 	if (s && t) {
@@ -841,71 +841,71 @@ function cn(e, t, n = r) {
 			return S(), n;
 		};
 	}
-	let C = b ? Array(e.length).fill(rn) : rn, w = (e) => {
+	let C = b ? Array(e.length).fill(nn) : nn, w = (e) => {
 		if (!(!(m.flags & 1) || !m.dirty && !e)) if (t) {
 			let n = m.run();
-			if (e || o || y || (b ? n.some((e, t) => A(e, C[t])) : A(n, C))) {
+			if (e || o || y || (b ? n.some((e, t) => j(e, C[t])) : j(n, C))) {
 				g && g();
-				let e = on;
-				on = m;
+				let e = an;
+				an = m;
 				try {
 					let e = [
 						n,
-						C === rn ? void 0 : b && C[0] === rn ? [] : C,
+						C === nn ? void 0 : b && C[0] === nn ? [] : C,
 						v
 					];
 					C = n, d ? d(t, 3, e) : t(...e);
 				} finally {
-					on = e;
+					an = e;
 				}
 			}
 		} else m.run();
 	};
-	return l && l(w), m = new ke(h), m.scheduler = c ? () => c(w, !1) : w, v = (e) => sn(e, !1, m), g = m.onStop = () => {
-		let e = an.get(m);
+	return l && l(w), m = new Oe(h), m.scheduler = c ? () => c(w, !1) : w, v = (e) => on(e, !1, m), g = m.onStop = () => {
+		let e = rn.get(m);
 		if (e) {
 			if (d) d(e, 4);
 			else for (let t of e) t();
-			an.delete(m);
+			rn.delete(m);
 		}
 	}, t ? i ? w(!0) : C = m.run() : c ? c(w.bind(null, !0), !0) : m.run(), S.pause = m.pause.bind(m), S.resume = m.resume.bind(m), S.stop = S, S;
 }
-function ln(e, t = Infinity, n) {
+function cn(e, t = Infinity, n) {
 	if (t <= 0 || !b(e) || e.__v_skip || (n ||= /* @__PURE__ */ new Map(), (n.get(e) || 0) >= t)) return e;
-	if (n.set(e, t), t--, /* @__PURE__ */ qt(e)) ln(e.value, t, n);
-	else if (p(e)) for (let r = 0; r < e.length; r++) ln(e[r], t, n);
+	if (n.set(e, t), t--, /* @__PURE__ */ Kt(e)) cn(e.value, t, n);
+	else if (p(e)) for (let r = 0; r < e.length; r++) cn(e[r], t, n);
 	else if (h(e) || m(e)) e.forEach((e) => {
-		ln(e, t, n);
+		cn(e, t, n);
 	});
 	else if (T(e)) {
-		for (let r in e) ln(e[r], t, n);
-		for (let r of Object.getOwnPropertySymbols(e)) Object.prototype.propertyIsEnumerable.call(e, r) && ln(e[r], t, n);
+		for (let r in e) cn(e[r], t, n);
+		for (let r of Object.getOwnPropertySymbols(e)) Object.prototype.propertyIsEnumerable.call(e, r) && cn(e[r], t, n);
 	}
 	return e;
 }
 //#endregion
-//#region node_modules/@vue/runtime-core/dist/runtime-core.esm-bundler.js
-function un(e, t, n, r) {
+//#region ../../../S042G2Final-20261220/core/ui/node_modules/@vue/runtime-core/dist/runtime-core.esm-bundler.js
+function ln(e, t, n, r) {
 	try {
 		return r ? e(...r) : e();
 	} catch (e) {
-		fn(e, t, n);
+		dn(e, t, n);
 	}
 }
-function dn(e, t, n, r) {
+function un(e, t, n, r) {
 	if (_(e)) {
-		let i = un(e, t, n, r);
+		let i = ln(e, t, n, r);
 		return i && x(i) && i.catch((e) => {
-			fn(e, t, n);
+			dn(e, t, n);
 		}), i;
 	}
 	if (p(e)) {
 		let i = [];
-		for (let a = 0; a < e.length; a++) i.push(dn(e[a], t, n, r));
+		for (let a = 0; a < e.length; a++) i.push(un(e[a], t, n, r));
 		return i;
 	}
 }
-function fn(e, t, n, i = !0) {
+function dn(e, t, n, i = !0) {
 	let a = t ? t.vnode : null, { errorHandler: o, throwUnhandledErrorInProduction: s } = t && t.appContext.config || r;
 	if (t) {
 		let r = t.parent, i = t.proxy, a = `https://vuejs.org/error-reference/#runtime-${n}`;
@@ -917,89 +917,89 @@ function fn(e, t, n, i = !0) {
 			r = r.parent;
 		}
 		if (o) {
-			We(), un(o, null, 10, [
+			Ue(), ln(o, null, 10, [
 				e,
 				i,
 				a
-			]), Ge();
+			]), We();
 			return;
 		}
 	}
-	pn(e, n, a, i, s);
+	fn(e, n, a, i, s);
 }
-function pn(e, t, n, r = !0, i = !1) {
+function fn(e, t, n, r = !0, i = !1) {
 	if (i) throw e;
 	console.error(e);
 }
-var mn = [], hn = -1, gn = [], _n = null, vn = 0, yn = /* @__PURE__ */ Promise.resolve(), bn = null;
-function xn(e) {
-	let t = bn || yn;
+var pn = [], mn = -1, hn = [], gn = null, _n = 0, vn = /* @__PURE__ */ Promise.resolve(), yn = null;
+function bn(e) {
+	let t = yn || vn;
 	return e ? t.then(this ? e.bind(this) : e) : t;
 }
-function Sn(e) {
-	let t = hn + 1, n = mn.length;
+function xn(e) {
+	let t = mn + 1, n = pn.length;
 	for (; t < n;) {
-		let r = t + n >>> 1, i = mn[r], a = On(i);
+		let r = t + n >>> 1, i = pn[r], a = Dn(i);
 		a < e || a === e && i.flags & 2 ? t = r + 1 : n = r;
 	}
 	return t;
 }
-function Cn(e) {
+function Sn(e) {
 	if (!(e.flags & 1)) {
-		let t = On(e), n = mn[mn.length - 1];
-		!n || !(e.flags & 2) && t >= On(n) ? mn.push(e) : mn.splice(Sn(t), 0, e), e.flags |= 1, wn();
+		let t = Dn(e), n = pn[pn.length - 1];
+		!n || !(e.flags & 2) && t >= Dn(n) ? pn.push(e) : pn.splice(xn(t), 0, e), e.flags |= 1, Cn();
 	}
 }
-function wn() {
-	bn ||= yn.then(kn);
+function Cn() {
+	yn ||= vn.then(On);
 }
-function Tn(e) {
-	p(e) ? gn.push(...e) : _n && e.id === -1 ? _n.splice(vn + 1, 0, e) : e.flags & 1 || (gn.push(e), e.flags |= 1), wn();
+function wn(e) {
+	p(e) ? hn.push(...e) : gn && e.id === -1 ? gn.splice(_n + 1, 0, e) : e.flags & 1 || (hn.push(e), e.flags |= 1), Cn();
 }
-function En(e, t, n = hn + 1) {
-	for (; n < mn.length; n++) {
-		let t = mn[n];
+function Tn(e, t, n = mn + 1) {
+	for (; n < pn.length; n++) {
+		let t = pn[n];
 		if (t && t.flags & 2) {
 			if (e && t.id !== e.uid) continue;
-			mn.splice(n, 1), n--, t.flags & 4 && (t.flags &= -2), t(), t.flags & 4 || (t.flags &= -2);
+			pn.splice(n, 1), n--, t.flags & 4 && (t.flags &= -2), t(), t.flags & 4 || (t.flags &= -2);
 		}
 	}
 }
-function Dn(e) {
-	if (gn.length) {
-		let e = [...new Set(gn)].sort((e, t) => On(e) - On(t));
-		if (gn.length = 0, _n) {
-			_n.push(...e);
+function En(e) {
+	if (hn.length) {
+		let e = [...new Set(hn)].sort((e, t) => Dn(e) - Dn(t));
+		if (hn.length = 0, gn) {
+			gn.push(...e);
 			return;
 		}
-		for (_n = e, vn = 0; vn < _n.length; vn++) {
-			let e = _n[vn];
+		for (gn = e, _n = 0; _n < gn.length; _n++) {
+			let e = gn[_n];
 			e.flags & 4 && (e.flags &= -2), e.flags & 8 || e(), e.flags &= -2;
 		}
-		_n = null, vn = 0;
+		gn = null, _n = 0;
 	}
 }
-var On = (e) => e.id == null ? e.flags & 2 ? -1 : Infinity : e.id;
-function kn(e) {
+var Dn = (e) => e.id == null ? e.flags & 2 ? -1 : Infinity : e.id;
+function On(e) {
 	try {
-		for (hn = 0; hn < mn.length; hn++) {
-			let e = mn[hn];
-			e && !(e.flags & 8) && (e.flags & 4 && (e.flags &= -2), un(e, e.i, e.i ? 15 : 14), e.flags & 4 || (e.flags &= -2));
+		for (mn = 0; mn < pn.length; mn++) {
+			let e = pn[mn];
+			e && !(e.flags & 8) && (e.flags & 4 && (e.flags &= -2), ln(e, e.i, e.i ? 15 : 14), e.flags & 4 || (e.flags &= -2));
 		}
 	} finally {
-		for (; hn < mn.length; hn++) {
-			let e = mn[hn];
+		for (; mn < pn.length; mn++) {
+			let e = pn[mn];
 			e && (e.flags &= -2);
 		}
-		hn = -1, mn.length = 0, Dn(e), bn = null, (mn.length || gn.length) && kn(e);
+		mn = -1, pn.length = 0, En(e), yn = null, (pn.length || hn.length) && On(e);
 	}
 }
-var L = null, An = null;
+var kn = null, An = null;
 function jn(e) {
-	let t = L;
-	return L = e, An = e && e.type.__scopeId || null, t;
+	let t = kn;
+	return kn = e, An = e && e.type.__scopeId || null, t;
 }
-function Mn(e, t = L, n) {
+function Mn(e, t = kn, n) {
 	if (!t || e._n) return e;
 	let r = (...n) => {
 		r._d && va(-1);
@@ -1014,14 +1014,14 @@ function Mn(e, t = L, n) {
 	return r._n = !0, r._c = !0, r._d = !0, r;
 }
 function R(e, t) {
-	if (L === null) return e;
-	let n = Za(L), i = e.dirs ||= [];
+	if (kn === null) return e;
+	let n = Za(kn), i = e.dirs ||= [];
 	for (let e = 0; e < t.length; e++) {
 		let [a, o, s, c = r] = t[e];
 		a && (_(a) && (a = {
 			mounted: a,
 			updated: a
-		}), a.deep && ln(o), i.push({
+		}), a.deep && cn(o), i.push({
 			dir: a,
 			instance: n,
 			value: o,
@@ -1038,12 +1038,12 @@ function Nn(e, t, n, r) {
 		let s = i[o];
 		a && (s.oldValue = a[o].value);
 		let c = s.dir[r];
-		c && (We(), dn(c, n, 8, [
+		c && (Ue(), un(c, n, 8, [
 			e.el,
 			s,
 			e,
 			t
-		]), Ge());
+		]), We());
 	}
 }
 function Pn(e, t) {
@@ -1079,16 +1079,16 @@ function Bn(e, t, n = r) {
 		}
 	}
 	let p = Fa;
-	u.call = (e, t, n) => dn(e, p, t, n);
+	u.call = (e, t, n) => un(e, p, t, n);
 	let m = !1;
 	s === "post" ? u.scheduler = (e) => {
 		Qi(e, p && p.suspense);
 	} : s !== "sync" && (m = !0, u.scheduler = (e, t) => {
-		t ? e() : Cn(e);
+		t ? e() : Sn(e);
 	}), u.augmentJob = (e) => {
 		t && (e.flags |= 4), m && (e.flags |= 2, p && (e.id = p.uid, e.i = p));
 	};
-	let h = cn(e, t, u);
+	let h = sn(e, t, u);
 	return Ha && (f ? f.push(h) : d && h()), h;
 }
 function Vn(e, t, n) {
@@ -1241,7 +1241,7 @@ var or = [Function, Array], sr = {
 		return () => {
 			let i = t.default && _r(t.default(), !0), a = i && i.length ? ur(i) : n.subTree ? q() : void 0;
 			if (!a) return;
-			let o = /* @__PURE__ */ P(e), { mode: s } = o;
+			let o = /* @__PURE__ */ F(e), { mode: s } = o;
 			if (r.isLeaving) return mr(a);
 			let c = hr(a);
 			if (!c) return mr(a);
@@ -1283,7 +1283,7 @@ function fr(e, t) {
 }
 function pr(e, t, n, r, i) {
 	let { appear: a, mode: o, persisted: s = !1, onBeforeEnter: c, onEnter: l, onAfterEnter: u, onEnterCancelled: d, onBeforeLeave: f, onLeave: m, onAfterLeave: h, onLeaveCancelled: g, onBeforeAppear: _, onAppear: v, onAfterAppear: y, onAppearCancelled: b } = t, x = String(e.key), S = fr(n, e), C = (e, t) => {
-		e && dn(e, r, 9, t);
+		e && un(e, r, 9, t);
 	}, w = (e, t) => {
 		let n = t[1];
 		C(e, t), p(e) ? e.every((e) => e.length <= 1) && n() : e.length <= 1 && n();
@@ -1381,17 +1381,17 @@ function Cr(e, t, n, i, a = !1) {
 		i.shapeFlag & 512 && i.type.__asyncResolved && i.component.subTree.component && Cr(e, t, n, i.component.subTree);
 		return;
 	}
-	let s = i.shapeFlag & 4 ? Za(i.component) : i.el, c = a ? null : s, { i: l, r: d } = e, m = t && t.r, h = l.refs === r ? l.refs = {} : l.refs, g = l.setupState, y = /* @__PURE__ */ P(g), b = g === r ? o : (e) => xr(h, e) ? !1 : f(y, e), x = (e, t) => !(t && xr(h, t));
+	let s = i.shapeFlag & 4 ? Za(i.component) : i.el, c = a ? null : s, { i: l, r: d } = e, m = t && t.r, h = l.refs === r ? l.refs = {} : l.refs, g = l.setupState, y = /* @__PURE__ */ F(g), b = g === r ? o : (e) => xr(h, e) ? !1 : f(y, e), x = (e, t) => !(t && xr(h, t));
 	if (m != null && m !== d) {
 		if (wr(t), v(m)) h[m] = null, b(m) && (g[m] = null);
-		else if (/* @__PURE__ */ qt(m)) {
+		else if (/* @__PURE__ */ Kt(m)) {
 			let e = t;
 			x(m, e.k) && (m.value = null), e.k && (h[e.k] = null);
 		}
 	}
-	if (_(d)) un(d, l, 12, [c, h]);
+	if (_(d)) ln(d, l, 12, [c, h]);
 	else {
-		let t = v(d), r = /* @__PURE__ */ qt(d);
+		let t = v(d), r = /* @__PURE__ */ Kt(d);
 		if (t || r) {
 			let i = () => {
 				if (e.f) {
@@ -1418,7 +1418,7 @@ function wr(e) {
 	let t = Sr.get(e);
 	t && (t.flags |= 8, Sr.delete(e));
 }
-ue().requestIdleCallback, ue().cancelIdleCallback;
+le().requestIdleCallback, le().cancelIdleCallback;
 var Tr = (e) => !!e.type.__asyncLoader, Er = (e) => e.type.__isKeepAlive;
 function Dr(e, t) {
 	kr(e, "a", t);
@@ -1449,9 +1449,9 @@ function Ar(e, t, n, r) {
 function jr(e, t, n = Fa, r = !1) {
 	if (n) {
 		let i = n[e] || (n[e] = []), a = t.__weh ||= (...r) => {
-			We();
-			let i = za(n), a = dn(t, n, e, r);
-			return i(), Ge(), a;
+			Ue();
+			let i = za(n), a = un(t, n, e, r);
+			return i(), We(), a;
 		};
 		return r ? i.unshift(a) : i.push(a), a;
 	}
@@ -1467,26 +1467,26 @@ function Gr(e) {
 	return v(e) ? Kr(Ur, e, !1) || e : e || Wr;
 }
 function Kr(e, t, n = !0, r = !1) {
-	let i = L || Fa;
+	let i = kn || Fa;
 	if (i) {
 		let n = i.type;
 		if (e === Ur) {
 			let e = Qa(n, !1);
-			if (e && (e === t || e === O(t) || e === k(O(t)))) return n;
+			if (e && (e === t || e === O(t) || e === A(O(t)))) return n;
 		}
 		let a = qr(i[e] || n[e], t) || qr(i.appContext[e], t);
 		return !a && r ? n : a;
 	}
 }
 function qr(e, t) {
-	return e && (e[t] || e[O(t)] || e[k(O(t))]);
+	return e && (e[t] || e[O(t)] || e[A(O(t))]);
 }
 function z(e, t, n, r) {
 	let i, a = n && n[r], o = p(e);
 	if (o || v(e)) {
-		let n = o && /* @__PURE__ */ Bt(e), r = !1, s = !1;
-		n && (r = !/* @__PURE__ */ Ht(e), s = /* @__PURE__ */ Vt(e), e = it(e)), i = Array(e.length);
-		for (let n = 0, o = e.length; n < o; n++) i[n] = t(r ? s ? Kt(Gt(e[n])) : Gt(e[n]) : e[n], n, void 0, a && a[n]);
+		let n = o && /* @__PURE__ */ zt(e), r = !1, s = !1;
+		n && (r = !/* @__PURE__ */ Vt(e), s = /* @__PURE__ */ Bt(e), e = rt(e)), i = Array(e.length);
+		for (let n = 0, o = e.length; n < o; n++) i[n] = t(r ? s ? Gt(Wt(e[n])) : Wt(e[n]) : e[n], n, void 0, a && a[n]);
 	} else if (typeof e == "number") {
 		i = Array(e);
 		for (let n = 0; n < e; n++) i[n] = t(n + 1, n, void 0, a && a[n]);
@@ -1503,7 +1503,7 @@ function z(e, t, n, r) {
 	return n && (n[r] = i), i;
 }
 function Jr(e, t, n = {}, r, i) {
-	if (L.ce || L.parent && Tr(L.parent) && L.parent.ce) {
+	if (kn.ce || kn.parent && Tr(kn.parent) && kn.parent.ce) {
 		let e = Object.keys(n).length > 0;
 		return t !== "default" && (n.name = t), V(), U(B, null, [G("slot", n, r && r())], e ? -2 : 64);
 	}
@@ -1529,9 +1529,9 @@ var Xr = (e) => e ? Va(e) ? Za(e) : Xr(e.parent) : null, Zr = /* @__PURE__ */ l(
 	$emit: (e) => e.emit,
 	$options: (e) => si(e),
 	$forceUpdate: (e) => e.f ||= () => {
-		Cn(e.update);
+		Sn(e.update);
 	},
-	$nextTick: (e) => e.n ||= xn.bind(e.proxy),
+	$nextTick: (e) => e.n ||= bn.bind(e.proxy),
 	$watch: (e) => Vn.bind(e)
 }), Qr = (e, t) => e !== r && !e.__isScriptSetup && f(e, t), $r = {
 	get({ _: e }, t) {
@@ -1552,7 +1552,7 @@ var Xr = (e) => e ? Va(e) ? Za(e) : Xr(e.parent) : null, Zr = /* @__PURE__ */ l(
 			else ni && (s[t] = 0);
 		}
 		let u = Zr[t], d, p;
-		if (u) return t === "$attrs" && tt(e.attrs, "get", ""), u(e);
+		if (u) return t === "$attrs" && et(e.attrs, "get", ""), u(e);
 		if ((d = c.__cssModules) && (d = d[t])) return d;
 		if (n !== r && f(n, t)) return s[t] = 4, n[t];
 		if (p = l.config.globalProperties, f(p, t)) return p[t];
@@ -1579,14 +1579,14 @@ var ni = !0;
 function ri(e) {
 	let t = si(e), n = e.proxy, r = e.ctx;
 	ni = !1, t.beforeCreate && ai(t.beforeCreate, e, "bc");
-	let { data: i, computed: o, methods: s, watch: c, provide: l, inject: u, created: d, beforeMount: f, mounted: m, beforeUpdate: h, updated: g, activated: v, deactivated: y, beforeDestroy: x, beforeUnmount: S, destroyed: C, unmounted: w, render: T, renderTracked: E, renderTriggered: ee, errorCaptured: D, serverPrefetch: te, expose: O, inheritAttrs: ne, components: re, directives: k, filters: ie } = t;
+	let { data: i, computed: o, methods: s, watch: c, provide: l, inject: u, created: d, beforeMount: f, mounted: m, beforeUpdate: h, updated: g, activated: v, deactivated: y, beforeDestroy: x, beforeUnmount: S, destroyed: C, unmounted: w, render: T, renderTracked: E, renderTriggered: ee, errorCaptured: D, serverPrefetch: te, expose: O, inheritAttrs: ne, components: k, directives: A, filters: re } = t;
 	if (u && ii(u, r, null), s) for (let e in s) {
 		let t = s[e];
 		_(t) && (r[e] = t.bind(n));
 	}
 	if (i) {
 		let t = i.call(n, n);
-		b(t) && (e.data = /* @__PURE__ */ It(t));
+		b(t) && (e.data = /* @__PURE__ */ Ft(t));
 	}
 	if (ni = !0, o) for (let e in o) {
 		let t = o[e], i = J({
@@ -1608,10 +1608,10 @@ function ri(e) {
 		});
 	}
 	d && ai(d, e, "c");
-	function A(e, t) {
+	function j(e, t) {
 		p(t) ? t.forEach((t) => e(t.bind(n))) : t && e(t.bind(n));
 	}
-	if (A(Nr, f), A(Pr, m), A(Fr, h), A(Ir, g), A(Dr, v), A(Or, y), A(Hr, D), A(Vr, E), A(Br, ee), A(Lr, S), A(Rr, w), A(zr, te), p(O)) if (O.length) {
+	if (j(Nr, f), j(Pr, m), j(Fr, h), j(Ir, g), j(Dr, v), j(Or, y), j(Hr, D), j(Vr, E), j(Br, ee), j(Lr, S), j(Rr, w), j(zr, te), p(O)) if (O.length) {
 		let t = e.exposed ||= {};
 		O.forEach((e) => {
 			Object.defineProperty(t, e, {
@@ -1621,13 +1621,13 @@ function ri(e) {
 			});
 		});
 	} else e.exposed ||= {};
-	T && e.render === a && (e.render = T), ne != null && (e.inheritAttrs = ne), re && (e.components = re), k && (e.directives = k), te && br(e);
+	T && e.render === a && (e.render = T), ne != null && (e.inheritAttrs = ne), k && (e.components = k), A && (e.directives = A), te && br(e);
 }
 function ii(e, t, n = a) {
 	p(e) && (e = fi(e));
 	for (let n in e) {
 		let r = e[n], i;
-		i = b(r) ? "default" in r ? Fn(r.from || n, r.default, !0) : Fn(r.from || n) : Fn(r), /* @__PURE__ */ qt(i) ? Object.defineProperty(t, n, {
+		i = b(r) ? "default" in r ? Fn(r.from || n, r.default, !0) : Fn(r.from || n) : Fn(r), /* @__PURE__ */ Kt(i) ? Object.defineProperty(t, n, {
 			enumerable: !0,
 			configurable: !0,
 			get: () => i.value,
@@ -1636,7 +1636,7 @@ function ii(e, t, n = a) {
 	}
 }
 function ai(e, t, n) {
-	dn(p(e) ? e.map((e) => e.bind(t.proxy)) : e.bind(t.proxy), t, n);
+	un(p(e) ? e.map((e) => e.bind(t.proxy)) : e.bind(t.proxy), t, n);
 }
 function oi(e, t, n, r) {
 	let i = r.includes(".") ? Hn(n, r) : () => n[r];
@@ -1780,7 +1780,7 @@ function yi(e, t) {
 				o.push(e);
 			},
 			unmount() {
-				s && (dn(o, c._instance, 16), e(null, c._container), delete c._container.__vue_app__);
+				s && (un(o, c._instance, 16), e(null, c._container), delete c._container.__vue_app__);
 			},
 			provide(e, t) {
 				return i.provides[e] = t, c;
@@ -1800,20 +1800,20 @@ function yi(e, t) {
 }
 var bi = null;
 function xi(e, t, n = r) {
-	let i = Ia(), a = O(t), o = re(t), s = Si(e, a), c = en((s, c) => {
+	let i = Ia(), a = O(t), o = k(t), s = Si(e, a), c = $t((s, c) => {
 		let l, u = r, d;
 		return Rn(() => {
 			let t = e[a];
-			A(l, t) && (l = t, c());
+			j(l, t) && (l = t, c());
 		}), {
 			get() {
 				return s(), n.get ? n.get(l) : l;
 			},
 			set(e) {
 				let s = n.set ? n.set(e) : e;
-				if (!A(s, l) && !(u !== r && A(e, u))) return;
+				if (!j(s, l) && !(u !== r && j(e, u))) return;
 				let f = i.vnode.props, p = !!(f && (t in f || a in f || o in f) && (`onUpdate:${t}` in f || `onUpdate:${a}` in f || `onUpdate:${o}` in f));
-				p || (l = e, c()), i.emit(`update:${t}`, s), A(e, u) && (A(e, s) && !A(s, d) || p && u !== r && !A(s, l)) && c(), u = e, d = s;
+				p || (l = e, c()), i.emit(`update:${t}`, s), j(e, u) && (j(e, s) && !j(s, d) || p && u !== r && !j(s, l)) && c(), u = e, d = s;
 			}
 		};
 	});
@@ -1827,18 +1827,18 @@ function xi(e, t, n = r) {
 		} };
 	}, c;
 }
-var Si = (e, t) => t === "modelValue" || t === "model-value" ? e.modelModifiers : e[`${t}Modifiers`] || e[`${O(t)}Modifiers`] || e[`${re(t)}Modifiers`];
+var Si = (e, t) => t === "modelValue" || t === "model-value" ? e.modelModifiers : e[`${t}Modifiers`] || e[`${O(t)}Modifiers`] || e[`${k(t)}Modifiers`];
 function Ci(e, t, ...n) {
 	if (e.isUnmounted) return;
 	let i = e.vnode.props || r, a = n, o = t.startsWith("update:"), s = o && Si(i, t.slice(7));
-	s && (s.trim && (a = n.map((e) => v(e) ? e.trim() : e)), s.number && (a = n.map(se)));
-	let c, l = i[c = ie(t)] || i[c = ie(O(t))];
-	!l && o && (l = i[c = ie(re(t))]), l && dn(l, e, 6, a);
+	s && (s.trim && (a = n.map((e) => v(e) ? e.trim() : e)), s.number && (a = n.map(oe)));
+	let c, l = i[c = re(t)] || i[c = re(O(t))];
+	!l && o && (l = i[c = re(k(t))]), l && un(l, e, 6, a);
 	let u = i[c + "Once"];
 	if (u) {
 		if (!e.emitted) e.emitted = {};
 		else if (e.emitted[c]) return;
-		e.emitted[c] = !0, dn(u, e, 6, a);
+		e.emitted[c] = !0, un(u, e, 6, a);
 	}
 }
 var wi = /* @__PURE__ */ new WeakMap();
@@ -1856,7 +1856,7 @@ function Ti(e, t, n = !1) {
 	return !a && !s ? (b(e) && r.set(e, null), null) : (p(a) ? a.forEach((e) => o[e] = null) : l(o, a), b(e) && r.set(e, o), o);
 }
 function Ei(e, t) {
-	return !e || !s(t) ? !1 : (t = t.slice(2).replace(/Once$/, ""), f(e, t[0].toLowerCase() + t.slice(1)) || f(e, re(t)) || f(e, t));
+	return !e || !s(t) ? !1 : (t = t.slice(2).replace(/Once$/, ""), f(e, t[0].toLowerCase() + t.slice(1)) || f(e, k(t)) || f(e, t));
 }
 function Di(e) {
 	let { type: t, vnode: n, proxy: r, withProxy: i, propsOptions: [a], slots: o, attrs: s, emit: l, render: u, renderCache: d, props: f, data: p, setupState: m, ctx: h, inheritAttrs: g } = e, _ = jn(e), v, y;
@@ -1873,7 +1873,7 @@ function Di(e) {
 			}) : e(f, null)), y = t.props ? s : Oi(s);
 		}
 	} catch (t) {
-		ma.length = 0, fn(t, e, 1), v = G(fa);
+		ma.length = 0, dn(t, e, 1), v = G(fa);
 	}
 	let b = v;
 	if (y && g !== !1) {
@@ -1918,7 +1918,7 @@ function ji(e, t, n) {
 }
 function Mi(e, t, n) {
 	let r = e[n], i = t[n];
-	return n === "style" && b(r) && b(i) ? !be(r, i) : r !== i;
+	return n === "style" && b(r) && b(i) ? !ye(r, i) : r !== i;
 }
 function Ni({ vnode: e, parent: t, suspense: n }, r) {
 	for (; t;) {
@@ -1933,10 +1933,10 @@ function Li(e, t, n, r = !1) {
 	let i = {}, a = Fi();
 	e.propsDefaults = /* @__PURE__ */ Object.create(null), zi(e, t, i, a);
 	for (let t in e.propsOptions[0]) t in i || (i[t] = void 0);
-	n ? e.props = r ? i : /* @__PURE__ */ Lt(i) : e.type.props ? e.props = i : e.props = a, e.attrs = a;
+	n ? e.props = r ? i : /* @__PURE__ */ It(i) : e.type.props ? e.props = i : e.props = a, e.attrs = a;
 }
 function Ri(e, t, n, r) {
-	let { props: i, attrs: a, vnode: { patchFlag: o } } = e, s = /* @__PURE__ */ P(i), [c] = e.propsOptions, l = !1;
+	let { props: i, attrs: a, vnode: { patchFlag: o } } = e, s = /* @__PURE__ */ F(i), [c] = e.propsOptions, l = !1;
 	if ((r || o > 0) && !(o & 16)) {
 		if (o & 8) {
 			let n = e.vnode.dynamicProps;
@@ -1955,10 +1955,10 @@ function Ri(e, t, n, r) {
 	} else {
 		zi(e, t, i, a) && (l = !0);
 		let r;
-		for (let a in s) (!t || !f(t, a) && ((r = re(a)) === a || !f(t, r))) && (c ? n && (n[a] !== void 0 || n[r] !== void 0) && (i[a] = Bi(c, s, a, void 0, e, !0)) : delete i[a]);
+		for (let a in s) (!t || !f(t, a) && ((r = k(a)) === a || !f(t, r))) && (c ? n && (n[a] !== void 0 || n[r] !== void 0) && (i[a] = Bi(c, s, a, void 0, e, !0)) : delete i[a]);
 		if (a !== s) for (let e in a) (!t || !f(t, e)) && (delete a[e], l = !0);
 	}
-	l && nt(e.attrs, "set", "");
+	l && tt(e.attrs, "set", "");
 }
 function zi(e, t, n, i) {
 	let [a, o] = e.propsOptions, s = !1, c;
@@ -1968,7 +1968,7 @@ function zi(e, t, n, i) {
 		a && f(a, u = O(r)) ? !o || !o.includes(u) ? n[u] = l : (c ||= {})[u] = l : Ei(e.emitsOptions, r) || (!(r in i) || l !== i[r]) && (i[r] = l, s = !0);
 	}
 	if (o) {
-		let t = /* @__PURE__ */ P(n), i = c || r;
+		let t = /* @__PURE__ */ F(n), i = c || r;
 		for (let r = 0; r < o.length; r++) {
 			let s = o[r];
 			n[s] = Bi(a, t, s, i[s], e, !f(i, s));
@@ -1992,7 +1992,7 @@ function Bi(e, t, n, r, i, a) {
 			} else r = e;
 			i.ce && i.ce._setProp(n, r);
 		}
-		o[0] && (a && !e ? r = !1 : o[1] && (r === "" || r === re(n)) && (r = !0));
+		o[0] && (a && !e ? r = !1 : o[1] && (r === "" || r === k(n)) && (r = !0));
 	}
 	return r;
 }
@@ -2059,7 +2059,7 @@ var Wi = (e) => e === "_" || e === "_ctx" || e === "$stable", Gi = (e) => p(e) ?
 	let r = e.slots = Fi();
 	if (e.vnode.shapeFlag & 32) {
 		let e = t._;
-		e ? (Yi(r, t, n), n && oe(r, "_", e, !0)) : qi(t, r);
+		e ? (Yi(r, t, n), n && ae(r, "_", e, !0)) : qi(t, r);
 	} else t && Ji(e, t);
 }, Zi = (e, t, n) => {
 	let { vnode: i, slots: a } = e, o = !0, s = r;
@@ -2073,11 +2073,11 @@ function $i(e) {
 	return ea(e);
 }
 function ea(e, t) {
-	let n = ue();
+	let n = le();
 	n.__VUE__ = !0;
 	let { insert: o, remove: s, patchProp: c, createElement: l, createText: u, createComment: d, setText: f, setElementText: p, parentNode: m, nextSibling: h, setScopeId: g = a, insertStaticContent: _ } = e, v = (e, t, n, r = null, i = null, a = null, o = void 0, s = null, c = !!t.dynamicChildren) => {
 		if (e === t) return;
-		e && !xa(e, t) && (r = _e(e), pe(e, i, a, !0), e = null), t.patchFlag === -2 && (c = !1, t.dynamicChildren = null);
+		e && !xa(e, t) && (r = ge(e), fe(e, i, a, !0), e = null), t.patchFlag === -2 && (c = !1, t.dynamicChildren = null);
 		let { type: l, ref: u, shapeFlag: d } = t;
 		switch (l) {
 			case da:
@@ -2090,9 +2090,9 @@ function ea(e, t) {
 				e ?? x(t, n, r, o);
 				break;
 			case B:
-				re(e, t, n, r, i, a, o, s, c);
+				k(e, t, n, r, i, a, o, s, c);
 				break;
-			default: d & 1 ? w(e, t, n, r, i, a, o, s, c) : d & 6 ? k(e, t, n, r, i, a, o, s, c) : (d & 64 || d & 128) && l.process(e, t, n, r, i, a, o, s, c, be);
+			default: d & 1 ? w(e, t, n, r, i, a, o, s, c) : d & 6 ? A(e, t, n, r, i, a, o, s, c) : (d & 64 || d & 128) && l.process(e, t, n, r, i, a, o, s, c, ye);
 		}
 		u != null && i ? Cr(u, e && e.ref, a, t || e, !t) : u == null && e && e.ref != null && Cr(e.ref, null, a, e, !0);
 	}, y = (e, t, n, r) => {
@@ -2151,7 +2151,7 @@ function ea(e, t) {
 		let l = t.el = e.el, { patchFlag: u, dynamicChildren: d, dirs: f } = t;
 		u |= e.patchFlag & 16;
 		let m = e.props || r, h = t.props || r, g;
-		if (n && na(n, !1), (g = h.onVnodeBeforeUpdate) && ja(g, n, t, e), f && Nn(t, e, n, "beforeUpdate"), n && na(n, !0), (m.innerHTML && h.innerHTML == null || m.textContent && h.textContent == null) && p(l, ""), d ? O(e.dynamicChildren, d, l, n, i, ta(t, a), o) : s || ce(e, t, l, null, n, i, ta(t, a), o, !1), u > 0) {
+		if (n && na(n, !1), (g = h.onVnodeBeforeUpdate) && ja(g, n, t, e), f && Nn(t, e, n, "beforeUpdate"), n && na(n, !0), (m.innerHTML && h.innerHTML == null || m.textContent && h.textContent == null) && p(l, ""), d ? O(e.dynamicChildren, d, l, n, i, ta(t, a), o) : s || se(e, t, l, null, n, i, ta(t, a), o, !1), u > 0) {
 			if (u & 16) ne(l, m, h, n, a);
 			else if (u & 2 && m.class !== h.class && c(l, "class", null, h.class, a), u & 4 && c(l, "style", m.style, h.style, a), u & 8) {
 				let e = t.dynamicProps;
@@ -2180,34 +2180,34 @@ function ea(e, t) {
 			}
 			"value" in n && c(e, "value", t.value, n.value, a);
 		}
-	}, re = (e, t, n, r, i, a, s, c, l) => {
+	}, k = (e, t, n, r, i, a, s, c, l) => {
 		let d = t.el = e ? e.el : u(""), f = t.anchor = e ? e.anchor : u(""), { patchFlag: p, dynamicChildren: m, slotScopeIds: h } = t;
-		h && (c = c ? c.concat(h) : h), e == null ? (o(d, n, r), o(f, n, r), D(t.children || [], n, f, i, a, s, c, l)) : p > 0 && p & 64 && m && e.dynamicChildren && e.dynamicChildren.length === m.length ? (O(e.dynamicChildren, m, n, i, a, s, c), (t.key != null || i && t === i.subTree) && ia(e, t, !0)) : ce(e, t, n, f, i, a, s, c, l);
-	}, k = (e, t, n, r, i, a, o, s, c) => {
-		t.slotScopeIds = s, e == null ? t.shapeFlag & 512 ? i.ctx.activate(t, n, r, o, c) : ie(t, n, r, i, a, o, c) : A(e, t, c);
-	}, ie = (e, t, n, r, i, a, o) => {
+		h && (c = c ? c.concat(h) : h), e == null ? (o(d, n, r), o(f, n, r), D(t.children || [], n, f, i, a, s, c, l)) : p > 0 && p & 64 && m && e.dynamicChildren && e.dynamicChildren.length === m.length ? (O(e.dynamicChildren, m, n, i, a, s, c), (t.key != null || i && t === i.subTree) && ia(e, t, !0)) : se(e, t, n, f, i, a, s, c, l);
+	}, A = (e, t, n, r, i, a, o, s, c) => {
+		t.slotScopeIds = s, e == null ? t.shapeFlag & 512 ? i.ctx.activate(t, n, r, o, c) : re(t, n, r, i, a, o, c) : j(e, t, c);
+	}, re = (e, t, n, r, i, a, o) => {
 		let s = e.component = Pa(e, r, i);
-		if (Er(e) && (s.ctx.renderer = be), Ua(s, !1, o), s.asyncDep) {
-			if (i && i.registerDep(s, oe, o), !e.el) {
+		if (Er(e) && (s.ctx.renderer = ye), Ua(s, !1, o), s.asyncDep) {
+			if (i && i.registerDep(s, ae, o), !e.el) {
 				let r = s.subTree = G(fa);
 				b(null, r, t, n), e.placeholder = r.el;
 			}
-		} else oe(s, e, t, n, i, a, o);
-	}, A = (e, t, n) => {
+		} else ae(s, e, t, n, i, a, o);
+	}, j = (e, t, n) => {
 		let r = t.component = e.component;
 		if (Ai(e, t, n)) if (r.asyncDep && !r.asyncResolved) {
-			se(r, t, n);
+			oe(r, t, n);
 			return;
 		} else r.next = t, r.update();
 		else t.el = e.el, r.vnode = t;
-	}, oe = (e, t, n, r, i, a, o) => {
+	}, ae = (e, t, n, r, i, a, o) => {
 		let s = () => {
 			if (e.isMounted) {
 				let { next: t, bu: n, u: r, parent: s, vnode: c } = e;
 				{
 					let n = oa(e);
 					if (n) {
-						t && (t.el = c.el, se(e, t, o)), n.asyncDep.then(() => {
+						t && (t.el = c.el, oe(e, t, o)), n.asyncDep.then(() => {
 							Qi(() => {
 								e.isUnmounted || l();
 							}, i);
@@ -2216,14 +2216,14 @@ function ea(e, t) {
 					}
 				}
 				let u = t, d;
-				na(e, !1), t ? (t.el = c.el, se(e, t, o)) : t = c, n && ae(n), (d = t.props && t.props.onVnodeBeforeUpdate) && ja(d, s, t, c), na(e, !0);
+				na(e, !1), t ? (t.el = c.el, oe(e, t, o)) : t = c, n && ie(n), (d = t.props && t.props.onVnodeBeforeUpdate) && ja(d, s, t, c), na(e, !0);
 				let f = Di(e), p = e.subTree;
-				e.subTree = f, v(p, f, m(p.el), _e(p), e, i, a), t.el = f.el, u === null && Ni(e, f.el), r && Qi(r, i), (d = t.props && t.props.onVnodeUpdated) && Qi(() => ja(d, s, t, c), i);
+				e.subTree = f, v(p, f, m(p.el), ge(p), e, i, a), t.el = f.el, u === null && Ni(e, f.el), r && Qi(r, i), (d = t.props && t.props.onVnodeUpdated) && Qi(() => ja(d, s, t, c), i);
 			} else {
 				let o, { el: s, props: c } = t, { bm: l, m: u, parent: d, root: f, type: p } = e, m = Tr(t);
-				if (na(e, !1), l && ae(l), !m && (o = c && c.onVnodeBeforeMount) && ja(o, d, t), na(e, !0), s && Se) {
+				if (na(e, !1), l && ie(l), !m && (o = c && c.onVnodeBeforeMount) && ja(o, d, t), na(e, !0), s && xe) {
 					let t = () => {
-						e.subTree = Di(e), Se(s, e.subTree, e, i, null);
+						e.subTree = Di(e), xe(s, e.subTree, e, i, null);
 					};
 					m && p.__asyncHydrate ? p.__asyncHydrate(s, e, t) : t();
 				} else {
@@ -2239,35 +2239,35 @@ function ea(e, t) {
 			}
 		};
 		e.scope.on();
-		let c = e.effect = new ke(s);
+		let c = e.effect = new Oe(s);
 		e.scope.off();
 		let l = e.update = c.run.bind(c), u = e.job = c.runIfDirty.bind(c);
-		u.i = e, u.id = e.uid, c.scheduler = () => Cn(u), na(e, !0), l();
-	}, se = (e, t, n) => {
+		u.i = e, u.id = e.uid, c.scheduler = () => Sn(u), na(e, !0), l();
+	}, oe = (e, t, n) => {
 		t.component = e;
 		let r = e.vnode.props;
-		e.vnode = t, e.next = null, Ri(e, t.props, r, n), Zi(e, t.children, n), We(), En(e), Ge();
-	}, ce = (e, t, n, r, i, a, o, s, c = !1) => {
+		e.vnode = t, e.next = null, Ri(e, t.props, r, n), Zi(e, t.children, n), Ue(), Tn(e), We();
+	}, se = (e, t, n, r, i, a, o, s, c = !1) => {
 		let l = e && e.children, u = e ? e.shapeFlag : 0, d = t.children, { patchFlag: f, shapeFlag: m } = t;
 		if (f > 0) {
 			if (f & 128) {
-				de(l, d, n, r, i, a, o, s, c);
+				ue(l, d, n, r, i, a, o, s, c);
 				return;
 			} else if (f & 256) {
-				le(l, d, n, r, i, a, o, s, c);
+				ce(l, d, n, r, i, a, o, s, c);
 				return;
 			}
 		}
-		m & 8 ? (u & 16 && ge(l, i, a), d !== l && p(n, d)) : u & 16 ? m & 16 ? de(l, d, n, r, i, a, o, s, c) : ge(l, i, a, !0) : (u & 8 && p(n, ""), m & 16 && D(d, n, r, i, a, o, s, c));
-	}, le = (e, t, n, r, a, o, s, c, l) => {
+		m & 8 ? (u & 16 && he(l, i, a), d !== l && p(n, d)) : u & 16 ? m & 16 ? ue(l, d, n, r, i, a, o, s, c) : he(l, i, a, !0) : (u & 8 && p(n, ""), m & 16 && D(d, n, r, i, a, o, s, c));
+	}, ce = (e, t, n, r, a, o, s, c, l) => {
 		e ||= i, t ||= i;
 		let u = e.length, d = t.length, f = Math.min(u, d), p;
 		for (p = 0; p < f; p++) {
 			let r = t[p] = l ? Oa(t[p]) : Da(t[p]);
 			v(e[p], r, n, null, a, o, s, c, l);
 		}
-		u > d ? ge(e, a, o, !0, !1, f) : D(t, n, r, a, o, s, c, l, f);
-	}, de = (e, t, n, r, a, o, s, c, l) => {
+		u > d ? he(e, a, o, !0, !1, f) : D(t, n, r, a, o, s, c, l, f);
+	}, ue = (e, t, n, r, a, o, s, c, l) => {
 		let u = 0, d = t.length, f = e.length - 1, p = d - 1;
 		for (; u <= f && u <= p;) {
 			let r = e[u], i = t[u] = l ? Oa(t[u]) : Da(t[u]);
@@ -2286,7 +2286,7 @@ function ea(e, t) {
 				let e = p + 1, i = e < d ? t[e].el : r;
 				for (; u <= p;) v(null, t[u] = l ? Oa(t[u]) : Da(t[u]), n, i, a, o, s, c, l), u++;
 			}
-		} else if (u > p) for (; u <= f;) pe(e[u], a, o, !0), u++;
+		} else if (u > p) for (; u <= f;) fe(e[u], a, o, !0), u++;
 		else {
 			let m = u, h = u, g = /* @__PURE__ */ new Map();
 			for (u = h; u <= p; u++) {
@@ -2298,7 +2298,7 @@ function ea(e, t) {
 			for (u = m; u <= f; u++) {
 				let r = e[u];
 				if (y >= b) {
-					pe(r, a, o, !0);
+					fe(r, a, o, !0);
 					continue;
 				}
 				let i;
@@ -2307,18 +2307,18 @@ function ea(e, t) {
 					i = _;
 					break;
 				}
-				i === void 0 ? pe(r, a, o, !0) : (C[i - h] = u + 1, i >= S ? S = i : x = !0, v(r, t[i], n, null, a, o, s, c, l), y++);
+				i === void 0 ? fe(r, a, o, !0) : (C[i - h] = u + 1, i >= S ? S = i : x = !0, v(r, t[i], n, null, a, o, s, c, l), y++);
 			}
 			let w = x ? aa(C) : i;
 			for (_ = w.length - 1, u = b - 1; u >= 0; u--) {
 				let e = h + u, i = t[e], f = t[e + 1], p = e + 1 < d ? f.el || ca(f) : r;
-				C[u] === 0 ? v(null, i, n, p, a, o, s, c, l) : x && (_ < 0 || u !== w[_] ? fe(i, n, p, 2) : _--);
+				C[u] === 0 ? v(null, i, n, p, a, o, s, c, l) : x && (_ < 0 || u !== w[_] ? de(i, n, p, 2) : _--);
 			}
 		}
-	}, fe = (e, t, n, r, i = null) => {
+	}, de = (e, t, n, r, i = null) => {
 		let { el: a, type: c, transition: l, children: u, shapeFlag: d } = e;
 		if (d & 6) {
-			fe(e.component.subTree, t, n, r);
+			de(e.component.subTree, t, n, r);
 			return;
 		}
 		if (d & 128) {
@@ -2326,12 +2326,12 @@ function ea(e, t) {
 			return;
 		}
 		if (d & 64) {
-			c.move(e, t, n, be);
+			c.move(e, t, n, ye);
 			return;
 		}
 		if (c === B) {
 			o(a, t, n);
-			for (let e = 0; e < u.length; e++) fe(u[e], t, n, r);
+			for (let e = 0; e < u.length; e++) de(u[e], t, n, r);
 			o(e.anchor, t, n);
 			return;
 		}
@@ -2352,29 +2352,29 @@ function ea(e, t) {
 			i ? i(a, u, d) : d();
 		}
 		else o(a, t, n);
-	}, pe = (e, t, n, r = !1, i = !1) => {
+	}, fe = (e, t, n, r = !1, i = !1) => {
 		let { type: a, props: o, ref: s, children: c, dynamicChildren: l, shapeFlag: u, patchFlag: d, dirs: f, cacheIndex: p, memo: m } = e;
-		if (d === -2 && (i = !1), s != null && (We(), Cr(s, null, n, e, !0), Ge()), p != null && (t.renderCache[p] = void 0), u & 256) {
+		if (d === -2 && (i = !1), s != null && (Ue(), Cr(s, null, n, e, !0), We()), p != null && (t.renderCache[p] = void 0), u & 256) {
 			t.ctx.deactivate(e);
 			return;
 		}
 		let h = u & 1 && f, g = !Tr(e), _;
-		if (g && (_ = o && o.onVnodeBeforeUnmount) && ja(_, t, e), u & 6) j(e.component, n, r);
+		if (g && (_ = o && o.onVnodeBeforeUnmount) && ja(_, t, e), u & 6) M(e.component, n, r);
 		else {
 			if (u & 128) {
 				e.suspense.unmount(n, r);
 				return;
 			}
-			h && Nn(e, null, t, "beforeUnmount"), u & 64 ? e.type.remove(e, t, n, be, r) : l && !l.hasOnce && (a !== B || d > 0 && d & 64) ? ge(l, t, n, !1, !0) : (a === B && d & 384 || !i && u & 16) && ge(c, t, n), r && me(e);
+			h && Nn(e, null, t, "beforeUnmount"), u & 64 ? e.type.remove(e, t, n, ye, r) : l && !l.hasOnce && (a !== B || d > 0 && d & 64) ? he(l, t, n, !1, !0) : (a === B && d & 384 || !i && u & 16) && he(c, t, n), r && pe(e);
 		}
 		let v = m != null && p == null;
 		(g && (_ = o && o.onVnodeUnmounted) || h || v) && Qi(() => {
 			_ && ja(_, t, e), h && Nn(e, null, t, "unmounted"), v && (e.el = null);
 		}, n);
-	}, me = (e) => {
+	}, pe = (e) => {
 		let { type: t, el: n, anchor: r, transition: i } = e;
 		if (t === B) {
-			he(n, r);
+			me(n, r);
 			return;
 		}
 		if (t === pa) {
@@ -2388,41 +2388,41 @@ function ea(e, t) {
 			let { leave: t, delayLeave: r } = i, o = () => t(n, a);
 			r ? r(e.el, a, o) : o();
 		} else a();
-	}, he = (e, t) => {
+	}, me = (e, t) => {
 		let n;
 		for (; e !== t;) n = h(e), s(e), e = n;
 		s(t);
-	}, j = (e, t, n) => {
+	}, M = (e, t, n) => {
 		let { bum: r, scope: i, job: a, subTree: o, um: s, m: c, a: l } = e;
-		sa(c), sa(l), r && ae(r), i.stop(), a && (a.flags |= 8, pe(o, e, t, n)), s && Qi(s, t), Qi(() => {
+		sa(c), sa(l), r && ie(r), i.stop(), a && (a.flags |= 8, fe(o, e, t, n)), s && Qi(s, t), Qi(() => {
 			e.isUnmounted = !0;
 		}, t);
-	}, ge = (e, t, n, r = !1, i = !1, a = 0) => {
-		for (let o = a; o < e.length; o++) pe(e[o], t, n, r, i);
-	}, _e = (e) => {
-		if (e.shapeFlag & 6) return _e(e.component.subTree);
+	}, he = (e, t, n, r = !1, i = !1, a = 0) => {
+		for (let o = a; o < e.length; o++) fe(e[o], t, n, r, i);
+	}, ge = (e) => {
+		if (e.shapeFlag & 6) return ge(e.component.subTree);
 		if (e.shapeFlag & 128) return e.suspense.next();
 		let t = h(e.anchor || e.el), n = t && t[Wn];
 		return n ? h(n) : t;
-	}, ve = !1, ye = (e, t, n) => {
+	}, _e = !1, ve = (e, t, n) => {
 		let r;
-		e == null ? t._vnode && (pe(t._vnode, null, null, !0), r = t._vnode.component) : v(t._vnode || null, e, t, null, null, null, n), t._vnode = e, ve ||= (ve = !0, En(r), Dn(), !1);
-	}, be = {
+		e == null ? t._vnode && (fe(t._vnode, null, null, !0), r = t._vnode.component) : v(t._vnode || null, e, t, null, null, null, n), t._vnode = e, _e ||= (_e = !0, Tn(r), En(), !1);
+	}, ye = {
 		p: v,
-		um: pe,
-		m: fe,
-		r: me,
-		mt: ie,
+		um: fe,
+		m: de,
+		r: pe,
+		mt: re,
 		mc: D,
-		pc: ce,
+		pc: se,
 		pbc: O,
-		n: _e,
+		n: ge,
 		o: e
-	}, xe, Se;
-	return t && ([xe, Se] = t(be)), {
-		render: ye,
-		hydrate: xe,
-		createApp: yi(ye, xe)
+	}, be, xe;
+	return t && ([be, xe] = t(ye)), {
+		render: ve,
+		hydrate: be,
+		createApp: yi(ve, be)
 	};
 }
 function ta({ type: e, props: t }, n) {
@@ -2471,7 +2471,7 @@ function ca(e) {
 }
 var la = (e) => e.__isSuspense;
 function ua(e, t) {
-	t && t.pendingBranch ? p(e) ? t.effects.push(...e) : t.effects.push(e) : Tn(e);
+	t && t.pendingBranch ? p(e) ? t.effects.push(...e) : t.effects.push(e) : wn(e);
 }
 var B = /* @__PURE__ */ Symbol.for("v-fgt"), da = /* @__PURE__ */ Symbol.for("v-txt"), fa = /* @__PURE__ */ Symbol.for("v-cmt"), pa = /* @__PURE__ */ Symbol.for("v-stc"), ma = [], ha = null;
 function V(e = !1) {
@@ -2499,8 +2499,8 @@ function ba(e) {
 function xa(e, t) {
 	return e.type === t.type && e.key === t.key;
 }
-var Sa = ({ key: e }) => e ?? null, Ca = ({ ref: e, ref_key: t, ref_for: n }) => (typeof e == "number" && (e = "" + e), e == null ? null : v(e) || /* @__PURE__ */ qt(e) || _(e) ? {
-	i: L,
+var Sa = ({ key: e }) => e ?? null, Ca = ({ ref: e, ref_key: t, ref_for: n }) => (typeof e == "number" && (e = "" + e), e == null ? null : v(e) || /* @__PURE__ */ Kt(e) || _(e) ? {
+	i: kn,
 	r: e,
 	k: t,
 	f: !!n
@@ -2533,7 +2533,7 @@ function W(e, t = null, n = null, r = 0, i = null, a = e === B ? 0 : 1, o = !1, 
 		dynamicProps: i,
 		dynamicChildren: null,
 		appContext: null,
-		ctx: L
+		ctx: kn
 	};
 	return s ? (ka(c, n), a & 128 && e.normalize(c)) : n && (c.shapeFlag |= v(n) ? 8 : 16), _a > 0 && !o && ha && (c.patchFlag > 0 || a & 6) && c.patchFlag !== 32 && ha.push(c), c;
 }
@@ -2546,13 +2546,13 @@ function wa(e, t = null, n = null, r = 0, i = null, a = !1) {
 	if ($a(e) && (e = e.__vccOpts), t) {
 		t = Ta(t);
 		let { class: e, style: n } = t;
-		e && !v(e) && (t.class = j(e)), b(n) && (/* @__PURE__ */ Ut(n) && !p(n) && (n = l({}, n)), t.style = de(n));
+		e && !v(e) && (t.class = M(e)), b(n) && (/* @__PURE__ */ Ht(n) && !p(n) && (n = l({}, n)), t.style = ue(n));
 	}
 	let o = v(e) ? 1 : la(e) ? 128 : Gn(e) ? 64 : b(e) ? 4 : _(e) ? 2 : 0;
 	return W(e, t, n, r, i, o, a, !0);
 }
 function Ta(e) {
-	return e ? /* @__PURE__ */ Ut(e) || Ii(e) ? l({}, e) : e : null;
+	return e ? /* @__PURE__ */ Ht(e) || Ii(e) ? l({}, e) : e : null;
 }
 function Ea(e, t, n = !1, r = !1) {
 	let { props: i, ref: a, patchFlag: o, children: s, transition: c } = e, l = t ? Aa(i || {}, t) : i, u = {
@@ -2611,11 +2611,11 @@ function ka(e, t) {
 	} else {
 		n = 32;
 		let r = t._;
-		!r && !Ii(t) ? t._ctx = L : r === 3 && L && (L.slots._ === 1 ? t._ = 1 : (t._ = 2, e.patchFlag |= 1024));
+		!r && !Ii(t) ? t._ctx = kn : r === 3 && kn && (kn.slots._ === 1 ? t._ = 1 : (t._ = 2, e.patchFlag |= 1024));
 	}
 	else _(t) ? (t = {
 		default: t,
-		_ctx: L
+		_ctx: kn
 	}, n = 32) : (t = String(t), r & 64 ? (n = 16, t = [K(t)]) : n = 8);
 	e.children = t, e.shapeFlag |= n;
 }
@@ -2623,8 +2623,8 @@ function Aa(...e) {
 	let t = {};
 	for (let n = 0; n < e.length; n++) {
 		let r = e[n];
-		for (let e in r) if (e === "class") t.class !== r.class && (t.class = j([t.class, r.class]));
-		else if (e === "style") t.style = de([t.style, r.style]);
+		for (let e in r) if (e === "class") t.class !== r.class && (t.class = M([t.class, r.class]));
+		else if (e === "style") t.style = ue([t.style, r.style]);
 		else if (s(e)) {
 			let n = t[e], i = r[e];
 			i && n !== i && !(p(n) && n.includes(i)) ? t[e] = n ? [].concat(n, i) : i : i == null && n == null && !c(e) && (t[e] = i);
@@ -2633,7 +2633,7 @@ function Aa(...e) {
 	return t;
 }
 function ja(e, t, n, r = null) {
-	dn(e, t, 7, [n, r]);
+	un(e, t, 7, [n, r]);
 }
 var Ma = _i(), Na = 0;
 function Pa(e, t, n) {
@@ -2649,7 +2649,7 @@ function Pa(e, t, n) {
 		effect: null,
 		update: null,
 		job: null,
-		scope: new Ee(!0),
+		scope: new Te(!0),
 		render: null,
 		proxy: null,
 		exposed: null,
@@ -2703,9 +2703,9 @@ function Pa(e, t, n) {
 	};
 	return o.ctx = { _: o }, o.root = t ? t.root : o, o.emit = Ci.bind(null, o), e.ce && e.ce(o), o;
 }
-var Fa = null, Ia = () => Fa || L, La, Ra;
+var Fa = null, Ia = () => Fa || kn, La, Ra;
 {
-	let e = ue(), t = (t, n) => {
+	let e = le(), t = (t, n) => {
 		let r;
 		return (r = e[t]) || (r = e[t] = []), r.push(n), (e) => {
 			r.length > 1 ? r.forEach((t) => t(e)) : r[0](e);
@@ -2737,20 +2737,20 @@ function Wa(e, t) {
 	e.accessCache = /* @__PURE__ */ Object.create(null), e.proxy = new Proxy(e.ctx, $r);
 	let { setup: r } = n;
 	if (r) {
-		We();
-		let n = e.setupContext = r.length > 1 ? Xa(e) : null, i = za(e), a = un(r, e, 0, [e.props, n]), o = x(a);
-		if (Ge(), i(), (o || e.sp) && !Tr(e) && br(e), o) {
+		Ue();
+		let n = e.setupContext = r.length > 1 ? Xa(e) : null, i = za(e), a = ln(r, e, 0, [e.props, n]), o = x(a);
+		if (We(), i(), (o || e.sp) && !Tr(e) && br(e), o) {
 			if (a.then(Ba, Ba), t) return a.then((n) => {
 				Ga(e, n, t);
 			}).catch((t) => {
-				fn(t, e, 0);
+				dn(t, e, 0);
 			});
 			e.asyncDep = a;
 		} else Ga(e, a, t);
 	} else Ja(e, t);
 }
 function Ga(e, t, n) {
-	_(t) ? e.type.__ssrInlineRender ? e.ssrRender = t : e.render = t : b(t) && (e.setupState = Qt(t)), Ja(e, n);
+	_(t) ? e.type.__ssrInlineRender ? e.ssrRender = t : e.render = t : b(t) && (e.setupState = Zt(t)), Ja(e, n);
 }
 var Ka, qa;
 function Ja(e, t, n) {
@@ -2770,16 +2770,16 @@ function Ja(e, t, n) {
 	}
 	{
 		let t = za(e);
-		We();
+		Ue();
 		try {
 			ri(e);
 		} finally {
-			Ge(), t();
+			We(), t();
 		}
 	}
 }
 var Ya = { get(e, t) {
-	return tt(e, "get", ""), e[t];
+	return et(e, "get", ""), e[t];
 } };
 function Xa(e) {
 	return {
@@ -2792,7 +2792,7 @@ function Xa(e) {
 	};
 }
 function Za(e) {
-	return e.exposed ? e.exposeProxy ||= new Proxy(Qt(Wt(e.exposed)), {
+	return e.exposed ? e.exposeProxy ||= new Proxy(Zt(Ut(e.exposed)), {
 		get(t, n) {
 			if (n in t) return t[n];
 			if (n in Zr) return Zr[n](e);
@@ -2808,7 +2808,7 @@ function Qa(e, t = !0) {
 function $a(e) {
 	return _(e) && "__vccOpts" in e;
 }
-var J = (e, t) => /* @__PURE__ */ nn(e, t, Ha);
+var J = (e, t) => /* @__PURE__ */ tn(e, t, Ha);
 function eo(e, t, n) {
 	try {
 		va(-1);
@@ -2937,7 +2937,7 @@ function bo(e) {
 	}
 }
 function xo(e) {
-	return ce(e);
+	return se(e);
 }
 function So(e, t) {
 	t.split(/\s+/).forEach((t) => t && e.classList.add(t)), (e[po] || (e[po] = /* @__PURE__ */ new Set())).add(t);
@@ -3042,7 +3042,7 @@ function Bo(e, t, n) {
 	else if (n ??= "", t.startsWith("--")) e.setProperty(t, n);
 	else {
 		let r = Uo(e, t);
-		zo.test(n) ? e.setProperty(re(r), n.replace(zo, ""), "important") : e[r] = n;
+		zo.test(n) ? e.setProperty(k(r), n.replace(zo, ""), "important") : e[r] = n;
 	}
 }
 var Vo = [
@@ -3055,7 +3055,7 @@ function Uo(e, t) {
 	if (n) return n;
 	let r = O(t);
 	if (r !== "filter" && r in e) return Ho[t] = r;
-	r = k(r);
+	r = A(r);
 	for (let n = 0; n < Vo.length; n++) {
 		let i = Vo[n] + r;
 		if (i in e) return Ho[t] = i;
@@ -3066,8 +3066,8 @@ function Wo(e, t, n, r) {
 	return e.tagName === "TEXTAREA" && (t === "width" || t === "height") && v(r) && n === r;
 }
 var Go = "http://www.w3.org/1999/xlink";
-function Ko(e, t, n, r, i, a = _e(t)) {
-	r && t.startsWith("xlink:") ? n == null ? e.removeAttributeNS(Go, t.slice(6, t.length)) : e.setAttributeNS(Go, t, n) : n == null || a && !ve(n) ? e.removeAttribute(t) : e.setAttribute(t, a ? "" : y(n) ? String(n) : n);
+function Ko(e, t, n, r, i, a = ge(t)) {
+	r && t.startsWith("xlink:") ? n == null ? e.removeAttributeNS(Go, t.slice(6, t.length)) : e.setAttributeNS(Go, t, n) : n == null || a && !_e(n) ? e.removeAttribute(t) : e.setAttribute(t, a ? "" : y(n) ? String(n) : n);
 }
 function qo(e, t, n, r, i) {
 	if (t === "innerHTML" || t === "textContent") {
@@ -3083,7 +3083,7 @@ function qo(e, t, n, r, i) {
 	let o = !1;
 	if (n === "" || n == null) {
 		let r = typeof e[t];
-		r === "boolean" ? n = ve(n) : n == null && r === "string" ? (n = "", o = !0) : r === "number" && (n = 0, o = !0);
+		r === "boolean" ? n = _e(n) : n == null && r === "string" ? (n = "", o = !0) : r === "number" && (n = 0, o = !0);
 	}
 	try {
 		e[t] = n;
@@ -3113,7 +3113,7 @@ function $o(e) {
 		let n;
 		for (; n = e.match(Qo);) e = e.slice(0, e.length - n[0].length), t[n[0].toLowerCase()] = !0;
 	}
-	return [e[2] === ":" ? e.slice(3) : re(e.slice(2)), t];
+	return [e[2] === ":" ? e.slice(3) : k(e.slice(2)), t];
 }
 var es = 0, ts = /* @__PURE__ */ Promise.resolve(), ns = () => es ||= (ts.then(() => es = 0), Date.now());
 function rs(e, t) {
@@ -3129,9 +3129,9 @@ function rs(e, t) {
 			let i = r.slice(), a = [e];
 			for (let n = 0; n < i.length && !e._stopped; n++) {
 				let e = i[n];
-				e && dn(e, t, 5, a);
+				e && un(e, t, 5, a);
 			}
-		} else dn(r, t, 5, [e]);
+		} else un(r, t, 5, [e]);
 	};
 	return n.value = e, n.attached = ns(), n;
 }
@@ -3156,7 +3156,7 @@ function ss(e, t) {
 }
 var cs = (e) => {
 	let t = e.props["onUpdate:modelValue"] || !1;
-	return p(t) ? (e) => ae(t, e) : t;
+	return p(t) ? (e) => ie(t, e) : t;
 };
 function ls(e) {
 	e.target.composing = !0;
@@ -3167,7 +3167,7 @@ function us(e) {
 }
 var ds = /* @__PURE__ */ Symbol("_assign");
 function fs(e, t, n) {
-	return t && (e = e.trim()), n && (e = se(e)), e;
+	return t && (e = e.trim()), n && (e = oe(e)), e;
 }
 var Y = {
 	created(e, { modifiers: { lazy: t, trim: n, number: r } }, i) {
@@ -3184,7 +3184,7 @@ var Y = {
 	},
 	beforeUpdate(e, { value: t, oldValue: n, modifiers: { lazy: r, trim: i, number: a } }, o) {
 		if (e[ds] = cs(o), e.composing) return;
-		let s = (a || e.type === "number") && !/^0\d/.test(e.value) ? se(e.value) : e.value, c = t ?? "";
+		let s = (a || e.type === "number") && !/^0\d/.test(e.value) ? oe(e.value) : e.value, c = t ?? "";
 		if (s === c) return;
 		let l = e.getRootNode();
 		(l instanceof Document || l instanceof ShadowRoot) && l.activeElement === e && e.type !== "range" && (r && t === n || i && e.value.trim() === c) || (e.value = c);
@@ -3195,7 +3195,7 @@ var Y = {
 		e[ds] = cs(n), Jo(e, "change", () => {
 			let t = e._modelValue, n = vs(e), r = e.checked, i = e[ds];
 			if (p(t)) {
-				let e = xe(t, n), a = e !== -1;
+				let e = be(t, n), a = e !== -1;
 				if (r && !a) i(t.concat(n));
 				else if (!r && a) {
 					let n = [...t];
@@ -3215,30 +3215,30 @@ var Y = {
 function ms(e, { value: t, oldValue: n }, r) {
 	e._modelValue = t;
 	let i;
-	if (p(t)) i = xe(t, r.props.value) > -1;
+	if (p(t)) i = be(t, r.props.value) > -1;
 	else if (h(t)) i = t.has(r.props.value);
 	else {
 		if (t === n) return;
-		i = be(t, ys(e, !0));
+		i = ye(t, ys(e, !0));
 	}
 	e.checked !== i && (e.checked = i);
 }
 var hs = {
 	created(e, { value: t }, n) {
-		e.checked = be(t, n.props.value), e[ds] = cs(n), Jo(e, "change", () => {
+		e.checked = ye(t, n.props.value), e[ds] = cs(n), Jo(e, "change", () => {
 			e[ds](vs(e));
 		});
 	},
 	beforeUpdate(e, { value: t, oldValue: n }, r) {
-		e[ds] = cs(r), t !== n && (e.checked = be(t, r.props.value));
+		e[ds] = cs(r), t !== n && (e.checked = ye(t, r.props.value));
 	}
 }, gs = {
 	deep: !0,
 	created(e, { value: t, modifiers: { number: n } }, r) {
 		let i = h(t);
 		Jo(e, "change", () => {
-			let t = Array.prototype.filter.call(e.options, (e) => e.selected).map((e) => n ? se(vs(e)) : vs(e));
-			e[ds](e.multiple ? i ? new Set(t) : t : t[0]), e._assigning = !0, xn(() => {
+			let t = Array.prototype.filter.call(e.options, (e) => e.selected).map((e) => n ? oe(vs(e)) : vs(e));
+			e[ds](e.multiple ? i ? new Set(t) : t : t[0]), e._assigning = !0, bn(() => {
 				e._assigning = !1;
 			});
 		}), e[ds] = cs(r);
@@ -3260,9 +3260,9 @@ function _s(e, t) {
 			let a = e.options[i], o = vs(a);
 			if (n) if (r) {
 				let e = typeof o;
-				e === "string" || e === "number" ? a.selected = t.some((e) => String(e) === String(o)) : a.selected = xe(t, o) > -1;
+				e === "string" || e === "number" ? a.selected = t.some((e) => String(e) === String(o)) : a.selected = be(t, o) > -1;
 			} else a.selected = t.has(o);
-			else if (be(vs(a), t)) {
+			else if (ye(vs(a), t)) {
 				e.selectedIndex !== i && (e.selectedIndex = i);
 				return;
 			}
@@ -3345,7 +3345,7 @@ var Cs = [
 	let n = e._withKeys ||= {}, r = t.join(".");
 	return n[r] || (n[r] = ((n) => {
 		if (!("key" in n)) return;
-		let r = re(n.key);
+		let r = k(n.key);
 		if (t.some((e) => e === r || Ts[e] === r)) return e(n);
 	}));
 }, Ds = /* @__PURE__ */ l({ patchProp: as }, lo), Os;
@@ -3371,6 +3371,67 @@ function Ms(e) {
 	return v(e) ? document.querySelector(e) : e;
 }
 var Ns = {
+	"填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。": "填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。",
+	网络代理管理: "网络代理管理",
+	"Easy Net 导航": "Easy Net 导航",
+	连接由你掌控: "连接由你掌控",
+	代理连接: "代理连接",
+	"仅控制 Easy Net 本地代理，不会自动修改 Windows 系统代理。": "仅控制 Easy Net 本地代理，不会自动修改 Windows 系统代理。",
+	"切换中…": "切换中…",
+	代理未就绪: "代理未就绪",
+	代理连接路径: "代理连接路径",
+	暂无地址: "暂无地址",
+	代理下载速度波形: "代理下载速度波形",
+	"正在收集代理流量…": "正在收集代理流量…",
+	"代理未连接，未采样": "代理未连接，未采样",
+	实时代理流量: "实时代理流量",
+	公网出口位置: "公网出口位置",
+	节点名称不是公网出口位置: "节点名称不是公网出口位置",
+	"下载（实时）": "下载（实时）",
+	"上传（实时）": "上传（实时）",
+	节点选择: "节点选择",
+	按节点名称中的地区筛选: "按节点名称中的地区筛选",
+	亚洲: "亚洲",
+	美洲: "美洲",
+	信号: "信号",
+	路由模式: "路由模式",
+	"按规则分流访问流量（推荐）": "按规则分流访问流量（推荐）",
+	"送入 Easy Net 的连接统一使用全局线路。": "送入 Easy Net 的连接统一使用全局线路。",
+	"送入 Easy Net 的连接直接访问，不经订阅节点。": "送入 Easy Net 的连接直接访问，不经订阅节点。",
+	"开启代理后可切换路由模式。": "开启代理后可切换路由模式。",
+	订阅管理: "订阅管理",
+	我的订阅: "我的订阅",
+	"更新于 {time}": "更新于 {time}",
+	本地导入的配置: "本地导入的配置",
+	还没有订阅: "还没有订阅",
+	"正在读取节点…": "正在读取节点…",
+	"出口 IP 未检测": "出口 IP 未检测",
+	不经过订阅节点: "不经过订阅节点",
+	此选中线路会阻止连接: "此选中线路会阻止连接",
+	等待代理返回线路信息: "等待代理返回线路信息",
+	开启代理后加载线路: "开启代理后加载线路",
+	"按延迟估算，第 {level} 档": "按延迟估算，第 {level} 档",
+	"测试 {node} 的延迟": "测试 {node} 的延迟",
+	当前分组没有可选线路: "当前分组没有可选线路",
+	没有匹配的线路: "没有匹配的线路",
+	选择最快: "选择最快",
+	未测速: "未测速",
+	"测速中…": "测速中…",
+	未检测: "未检测",
+	"正在读取网络状态…": "正在读取网络状态…",
+	已保存模型选择: "已保存模型选择",
+	全局约束已保存: "全局约束已保存",
+	需要准备: "需要准备",
+	此设备不支持: "此设备不支持",
+	状态不可用: "状态不可用",
+	"没有可用的实时模型。请先在模型与供应商设置中配置。": "没有可用的实时模型。请先在模型与供应商设置中配置。",
+	"已保存的模型不可用。请选择一个可用模型。": "已保存的模型不可用。请选择一个可用模型。",
+	打开语音设置: "打开语音设置",
+	朗读桌面字幕: "朗读桌面字幕",
+	"请不要使用控制字符，且不超过 2000 字。": "请不要使用控制字符，且不超过 2000 字。",
+	约束有未保存的修改: "约束有未保存的修改",
+	保存约束: "保存约束",
+	"未启用模型（{0}）": "未启用模型（{0}）",
 	语音识别模块: "语音识别模块",
 	语音播报模块: "语音播报模块",
 	音色工坊依赖: "音色工坊依赖",
@@ -3418,6 +3479,8 @@ var Ns = {
 	实时模式模型: "实时模式模型",
 	"请在更多中选择可用的实时模型。": "请在更多中选择可用的实时模型。",
 	"所选模型下次进入生效。": "所选模型下次进入生效。",
+	"实时模式使用所选模型 {0}，会开启整屏共享和麦克风。": "实时模式使用所选模型 {0}，会开启整屏共享和麦克风。",
+	"正在共享整屏。结束实时模式可停止共享。": "正在共享整屏。结束实时模式可停止共享。",
 	"屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。": "屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。",
 	"无法读取实时模式模型。": "无法读取实时模式模型。",
 	"无法保存实时模式模型。": "无法保存实时模式模型。",
@@ -3427,6 +3490,9 @@ var Ns = {
 	"使用 OpenCode Go": "使用 OpenCode Go",
 	"进入后共享整个屏幕并启用麦克风。使用本地 Tide 时，实时输入输出只在本机处理。": "进入后共享整个屏幕并启用麦克风。使用本地 Tide 时，实时输入输出只在本机处理。",
 	语音: "语音",
+	正在朗读: "正在朗读",
+	"显存不足，请释放显存后重试": "显存不足，请释放显存后重试",
+	关闭本地听写: "关闭本地听写",
 	朗读回复: "朗读回复",
 	"本机合成，正文不上传": "本机合成，正文不上传",
 	下载并朗读: "下载并朗读",
@@ -3881,6 +3947,8 @@ var Ns = {
 	保存触发器: "保存触发器",
 	保存配置: "保存配置",
 	保持电脑运行: "保持电脑运行",
+	工作时防止自动熄屏: "工作时防止自动熄屏",
+	"任务执行或实时会话期间保持屏幕开启。工作结束后恢复系统设置，手动锁屏和熄屏不受影响。": "任务执行或实时会话期间保持屏幕开启。工作结束后恢复系统设置，手动锁屏和熄屏不受影响。",
 	"保留最近的 Step": "保留最近的 Step",
 	保留本地修改并用远端版本号重试保存: "保留本地修改并用远端版本号重试保存",
 	保留本地并重试: "保留本地并重试",
@@ -4245,6 +4313,8 @@ var Ns = {
 	定时任务模板: "定时任务模板",
 	定时切换: "定时切换",
 	实时: "实时",
+	字幕暗底: "字幕暗底",
+	"未能保存字幕暗底。": "未能保存字幕暗底。",
 	实时模式设置: "实时模式设置",
 	"实时模式下一次模型请求生效，不影响普通聊天。": "实时模式下一次模型请求生效，不影响普通聊天。",
 	留空使用默认行为: "留空使用默认行为",
@@ -4555,13 +4625,6 @@ var Ns = {
 	打开工作区: "打开工作区",
 	打开左侧会话栏: "打开左侧会话栏",
 	"打开快捷操作，当前模式 {0}": "打开快捷操作，当前模式 {0}",
-	接收文件夹: "接收文件夹",
-	更改文件夹: "更改文件夹",
-	历史位置: "历史位置",
-	"接收文件夹不可用，请连接磁盘或更改位置。": "接收文件夹不可用，请连接磁盘或更改位置。",
-	"新文件直接存到这里，旧文件不会移动。": "新文件直接存到这里，旧文件不会移动。",
-	"默认按日期分文件夹保存。": "默认按日期分文件夹保存。",
-	无法读取接收文件夹: "无法读取接收文件夹",
 	打开文件夹: "打开文件夹",
 	"打开文件夹 {0}": "打开文件夹 {0}",
 	打开的工作流: "打开的工作流",
@@ -6487,7 +6550,6 @@ var Ns = {
 	剪贴板: "剪贴板",
 	允许此设备同步剪贴板: "允许此设备同步剪贴板",
 	查看密码: "查看密码",
-	设置密码: "设置密码",
 	等待手机配对: "等待手机配对",
 	等待连接密码就绪: "等待连接密码就绪",
 	允许连接本机: "允许连接本机",
@@ -6753,9 +6815,78 @@ var Ns = {
 	"{count} 个": "{count} 个",
 	"{count} 次": "{count} 次",
 	下载失败: "下载失败",
-	待恢复: "待恢复"
+	待恢复: "待恢复",
+	跳过这段: "跳过这段",
+	停止播报: "停止播报",
+	继续播报: "继续播报",
+	"暂时无法控制播报。": "暂时无法控制播报。",
+	暂无可用的实时模型: "暂无可用的实时模型",
+	语音与字幕: "语音与字幕",
+	配置模型: "配置模型",
+	字幕: "字幕"
 }, Ps = {
+	"填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。": "填寫後優先使用此代理伺服器。留空時自動使用 Easy Net 已連線的代理伺服器，再使用 Windows 手動系統代理伺服器；均未設定時直接連線。略過代理的位址保持直接連線，網頁介面仍遵循系統設定。",
+	网络代理管理: "網路代理管理",
+	"Easy Net 导航": "Easy Net 導覽",
+	连接由你掌控: "連線由你掌控",
+	代理连接: "代理連線",
+	"仅控制 Easy Net 本地代理，不会自动修改 Windows 系统代理。": "只控制 Easy Net 本機代理，不會自動修改 Windows 系統代理。",
+	"切换中…": "切換中…",
+	代理未就绪: "代理未就緒",
+	代理连接路径: "代理連線路徑",
+	暂无地址: "尚無位址",
+	代理下载速度波形: "代理下載速度波形",
+	"正在收集代理流量…": "正在收集代理流量…",
+	"代理未连接，未采样": "代理未連線，尚未取樣",
+	实时代理流量: "即時代理流量",
+	公网出口位置: "公網出口位置",
+	节点名称不是公网出口位置: "節點名稱不是經驗證的公網出口位置。",
+	"下载（实时）": "下載（即時）",
+	"上传（实时）": "上傳（即時）",
+	节点选择: "節點選擇",
+	按节点名称中的地区筛选: "按節點名稱中的地區篩選",
+	亚洲: "亞洲",
+	美洲: "美洲",
+	信号: "訊號",
+	路由模式: "路由模式",
+	"按规则分流访问流量（推荐）": "按規則分流存取流量（建議）",
+	"送入 Easy Net 的连接统一使用全局线路。": "送入 Easy Net 的連線統一使用全域線路。",
+	"送入 Easy Net 的连接直接访问，不经订阅节点。": "送入 Easy Net 的連線直接存取，不經訂閱節點。",
+	"开启代理后可切换路由模式。": "開啟代理後可切換路由模式。",
+	订阅管理: "訂閱管理",
+	我的订阅: "我的訂閱",
+	"更新于 {time}": "更新於 {time}",
+	本地导入的配置: "本機匯入的設定",
+	还没有订阅: "還沒有訂閱",
+	"正在读取节点…": "正在讀取節點…",
+	"出口 IP 未检测": "出口 IP 未檢測",
+	不经过订阅节点: "不經訂閱節點",
+	此选中线路会阻止连接: "此選中線路會阻止連線",
+	等待代理返回线路信息: "等待代理回傳線路資訊",
+	开启代理后加载线路: "開啟代理後載入線路",
+	"按延迟估算，第 {level} 档": "按延遲估算，第 {level} 檔",
+	"测试 {node} 的延迟": "測試 {node} 的延遲",
+	当前分组没有可选线路: "目前分組沒有可選線路",
+	没有匹配的线路: "沒有符合的線路",
+	选择最快: "選擇最快",
+	未测速: "未測速",
+	"测速中…": "測速中…",
+	未检测: "未檢測",
+	"正在读取网络状态…": "正在讀取網路狀態…",
+	"未启用模型（{0}）": "未啟用模型（{0}）",
 	"更新信息已刷新，请确认后重新下载。": "更新資訊已重新整理，請確認後重新下載。",
+	已保存模型选择: "已儲存模型選擇",
+	全局约束已保存: "全域約束已儲存",
+	需要准备: "需要準備",
+	此设备不支持: "此裝置不支援",
+	状态不可用: "無法取得狀態",
+	"没有可用的实时模型。请先在模型与供应商设置中配置。": "沒有可用的即時模型。請先在「模型與供應商」中設定。",
+	"已保存的模型不可用。请选择一个可用模型。": "已儲存的模型無法使用。請選擇可用的模型。",
+	打开语音设置: "開啟語音設定",
+	朗读桌面字幕: "朗讀桌面字幕",
+	"请不要使用控制字符，且不超过 2000 字。": "請勿使用控制字元，且不可超過 2,000 字。",
+	约束有未保存的修改: "約束有未儲存的變更",
+	保存约束: "儲存約束",
 	语音识别模块: "語音辨識模組",
 	语音播报模块: "語音播報模組",
 	音色工坊依赖: "音色工坊相依套件",
@@ -6803,6 +6934,8 @@ var Ns = {
 	实时模式模型: "即時模式模型",
 	"请在更多中选择可用的实时模型。": "請在更多中選擇可用的即時模型。",
 	"所选模型下次进入生效。": "所選模型下次進入時生效。",
+	"实时模式使用所选模型 {0}，会开启整屏共享和麦克风。": "即時模式使用選取的模型 {0}，會開啟整個螢幕的共享和麥克風。",
+	"正在共享整屏。结束实时模式可停止共享。": "正在共享整個螢幕。結束即時模式即可停止共享。",
 	"屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。": "螢幕畫面和辨識文字會傳送到 OpenCode Go；麥克風音訊留在本機。",
 	"无法读取实时模式模型。": "無法讀取即時模式模型。",
 	"无法保存实时模式模型。": "無法儲存即時模式模型。",
@@ -6812,6 +6945,9 @@ var Ns = {
 	"使用 OpenCode Go": "使用 OpenCode Go",
 	"进入后共享整个屏幕并启用麦克风。使用本地 Tide 时，实时输入输出只在本机处理。": "進入後共享整個螢幕並啟用麥克風。使用本機 Tide 時，即時輸入輸出只在本機處理。",
 	语音: "語音",
+	正在朗读: "正在朗讀",
+	"显存不足，请释放显存后重试": "顯示記憶體不足，請釋放後再試",
+	关闭本地听写: "關閉本機聽寫",
 	朗读回复: "朗讀回覆",
 	"本机合成，正文不上传": "本機合成，不上傳內文",
 	下载并朗读: "下載並朗讀",
@@ -7266,6 +7402,8 @@ var Ns = {
 	保存触发器: "儲存觸發器",
 	保存配置: "儲存配置",
 	保持电脑运行: "維持電腦運作",
+	工作时防止自动熄屏: "工作時防止自動熄屏",
+	"任务执行或实时会话期间保持屏幕开启。工作结束后恢复系统设置，手动锁屏和熄屏不受影响。": "執行任務或即時工作階段期間保持螢幕開啟。工作結束後恢復系統設定，仍可手動鎖定或關閉螢幕。",
 	"保留最近的 Step": "保留最近的 Step",
 	保留本地修改并用远端版本号重试保存: "保留本地修改並以遠端版本號重試保存",
 	保留本地并重试: "保留本地並重試",
@@ -7630,6 +7768,8 @@ var Ns = {
 	定时任务模板: "定時任務模板",
 	定时切换: "定時切換",
 	实时: "實時",
+	字幕暗底: "字幕暗底",
+	"未能保存字幕暗底。": "無法儲存字幕暗底。",
 	实时模式设置: "即時模式設定",
 	"实时模式下一次模型请求生效，不影响普通聊天。": "即時模式下一次模型請求生效，不影響一般聊天。",
 	留空使用默认行为: "留白以使用預設行為",
@@ -7940,13 +8080,6 @@ var Ns = {
 	打开工作区: "開啟工作區",
 	打开左侧会话栏: "打开左侧会话栏",
 	"打开快捷操作，当前模式 {0}": "開啟快速操作，目前模式 {0}",
-	接收文件夹: "接收資料夾",
-	更改文件夹: "變更資料夾",
-	历史位置: "歷史位置",
-	"接收文件夹不可用，请连接磁盘或更改位置。": "接收資料夾無法使用，請連接磁碟或變更位置。",
-	"新文件直接存到这里，旧文件不会移动。": "新檔案直接存到這裡，舊檔案不會移動。",
-	"默认按日期分文件夹保存。": "預設依日期分資料夾儲存。",
-	无法读取接收文件夹: "無法讀取接收資料夾",
 	打开文件夹: "開啟資料夾",
 	"打开文件夹 {0}": "開啟資料夾 {0}",
 	打开的工作流: "打开的工作流",
@@ -9892,7 +10025,6 @@ var Ns = {
 	剪贴板: "剪貼簿",
 	允许此设备同步剪贴板: "允許此裝置同步剪貼簿",
 	查看密码: "檢視密碼",
-	设置密码: "設定密碼",
 	等待手机配对: "等候手機配對",
 	等待连接密码就绪: "正在準備連線密碼",
 	允许连接本机: "允許連接本機",
@@ -10158,12 +10290,81 @@ var Ns = {
 	"{count} 个": "{count} 個",
 	"{count} 次": "{count} 次",
 	下载失败: "下載失敗",
-	待恢复: "待恢復"
+	待恢复: "待恢復",
+	跳过这段: "跳過這段",
+	停止播报: "停止播報",
+	继续播报: "繼續播報",
+	"暂时无法控制播报。": "暫時無法控制播報。",
+	暂无可用的实时模型: "暫無可用的即時模型",
+	语音与字幕: "語音與字幕",
+	配置模型: "設定模型",
+	字幕: "字幕"
 }, Fs = {
+	"填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。": "ここで指定したプロキシが優先されます。空欄の場合、接続中の Easy Net、Windows の手動プロキシ設定の順に使用し、どちらも未設定なら直接接続します。除外アドレスは直接接続し、Web ページはシステム設定に従います。",
+	网络代理管理: "ネットワークプロキシ管理",
+	"Easy Net 导航": "Easy Net ナビゲーション",
+	连接由你掌控: "接続を自分で管理",
+	代理连接: "プロキシ接続",
+	"仅控制 Easy Net 本地代理，不会自动修改 Windows 系统代理。": "Easy Net のローカルプロキシだけを操作します。Windows のシステムプロキシは変更しません。",
+	"切换中…": "切り替え中…",
+	代理未就绪: "プロキシは準備中です",
+	代理连接路径: "プロキシ接続経路",
+	暂无地址: "アドレスはまだありません",
+	代理下载速度波形: "プロキシのダウンロード速度の推移",
+	"正在收集代理流量…": "プロキシ通信量を取得中…",
+	"代理未连接，未采样": "未接続のため通信サンプルはありません",
+	实时代理流量: "プロキシのリアルタイム通信量",
+	公网出口位置: "公開出口の所在地",
+	节点名称不是公网出口位置: "ノード名は実際の公開出口所在地を示しません。",
+	"下载（实时）": "ダウンロード（リアルタイム）",
+	"上传（实时）": "アップロード（リアルタイム）",
+	节点选择: "ノードを選択",
+	按节点名称中的地区筛选: "ノード名の地域で絞り込む",
+	亚洲: "アジア",
+	美洲: "南北アメリカ",
+	信号: "信号",
+	路由模式: "ルーティングモード",
+	"按规则分流访问流量（推荐）": "ルールに従って通信を振り分けます（推奨）",
+	"送入 Easy Net 的连接统一使用全局线路。": "Easy Net に送信された接続はグローバル経路を使用します。",
+	"送入 Easy Net 的连接直接访问，不经订阅节点。": "Easy Net に送信された接続は購読ノードを経由しません。",
+	"开启代理后可切换路由模式。": "プロキシに接続するとモードを切り替えられます。",
+	订阅管理: "購読を管理",
+	我的订阅: "自分の購読",
+	"更新于 {time}": "更新: {time}",
+	本地导入的配置: "ローカルから読み込んだ設定",
+	还没有订阅: "購読はまだありません",
+	"正在读取节点…": "ノードを読み込み中…",
+	"出口 IP 未检测": "出口 IP は未確認",
+	不经过订阅节点: "購読ノードは経由しません",
+	此选中线路会阻止连接: "選択した経路は接続をブロックします",
+	等待代理返回线路信息: "プロキシの経路情報を待機中",
+	开启代理后加载线路: "接続すると経路が読み込まれます",
+	"按延迟估算，第 {level} 档": "遅延に基づく目安：レベル {level}",
+	"测试 {node} 的延迟": "{node} の遅延を測定",
+	当前分组没有可选线路: "このグループに経路がありません",
+	没有匹配的线路: "一致する経路がありません",
+	选择最快: "最速を選択",
+	未测速: "未測定",
+	"测速中…": "測定中…",
+	未检测: "未確認",
+	"正在读取网络状态…": "ネットワーク状態を読み込み中…",
+	"未启用模型（{0}）": "無効なモデル（{0}）",
 	"更新信息已刷新，请确认后重新下载。": "アップデート情報を更新しました。確認してから、もう一度ダウンロードしてください。",
-	语音识别模块: "音声認識",
-	语音播报模块: "音声読み上げ",
-	音色工坊依赖: "音声ワークショップの依存関係",
+	语音识别模块: "音声認識モジュール",
+	语音播报模块: "読み上げモジュール",
+	音色工坊依赖: "ボイス工房の依存関係",
+	已保存模型选择: "モデルの選択を保存しました",
+	全局约束已保存: "共通の指示を保存しました",
+	需要准备: "準備が必要",
+	此设备不支持: "このデバイスでは非対応",
+	状态不可用: "状態を確認できません",
+	"没有可用的实时模型。请先在模型与供应商设置中配置。": "利用できるリアルタイムモデルがありません。「モデルとプロバイダー」で設定してください。",
+	"已保存的模型不可用。请选择一个可用模型。": "保存したモデルが利用できません。利用可能なモデルを選択してください。",
+	打开语音设置: "音声設定を開く",
+	朗读桌面字幕: "デスクトップ字幕を読み上げる",
+	"请不要使用控制字符，且不超过 2000 字。": "制御文字は使わず、2,000 文字以内で入力してください。",
+	约束有未保存的修改: "指示の変更が未保存です",
+	保存约束: "指示を保存",
 	"Sunday 更新": "Sunday の更新",
 	"Sunday 下载": "Sunday のダウンロード",
 	正在读取状态: "状態を取得中",
@@ -10208,6 +10409,8 @@ var Ns = {
 	实时模式模型: "リアルタイムモデル",
 	"请在更多中选择可用的实时模型。": "その他のメニューから利用できるリアルタイムモデルを選択してください。",
 	"所选模型下次进入生效。": "選択したモデルは次回開始時に適用されます。",
+	"实时模式使用所选模型 {0}，会开启整屏共享和麦克风。": "リアルタイムモードでは {0} を使用し、画面全体の共有とマイクをオンにします。",
+	"正在共享整屏。结束实时模式可停止共享。": "画面全体を共有中。リアルタイムモードを終了すると共有も停止します。",
 	"屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。": "画面の画像と文字起こしは OpenCode Go に送信されます。マイク音声はデバイス内に留まります。",
 	"无法读取实时模式模型。": "リアルタイムモデルを読み込めませんでした。",
 	"无法保存实时模式模型。": "リアルタイムモデルを保存できませんでした。",
@@ -10217,6 +10420,9 @@ var Ns = {
 	"使用 OpenCode Go": "OpenCode Go を使用",
 	"进入后共享整个屏幕并启用麦克风。使用本地 Tide 时，实时输入输出只在本机处理。": "リアルタイムモードでは画面全体とマイクを使用します。ローカル Tide では、リアルタイムの入出力はこのデバイス内で処理されます。",
 	语音: "音声",
+	正在朗读: "読み上げ中",
+	"显存不足，请释放显存后重试": "GPU メモリが不足しています。空きを確保して再試行してください。",
+	关闭本地听写: "ローカル音声入力を閉じる",
 	朗读回复: "返信を読み上げる",
 	"本机合成，正文不上传": "音声合成は端末内で行われ、本文は送信されません",
 	下载并朗读: "ダウンロードして読み上げる",
@@ -10671,6 +10877,8 @@ var Ns = {
 	保存触发器: "トリガーの保存",
 	保存配置: "構成の保存",
 	保持电脑运行: "コンピューターを実行し続けます",
+	工作时防止自动熄屏: "作業中の画面の自動消灯を防ぐ",
+	"任务执行或实时会话期间保持屏幕开启。工作结束后恢复系统设置，手动锁屏和熄屏不受影响。": "タスクの実行中やリアルタイムセッション中は画面を点灯したままにします。作業終了後はシステム設定に戻り、手動で画面のロックや消灯ができます。",
 	"保留最近的 Step": "最新のステップを保持します",
 	保留本地修改并用远端版本号重试保存: "ローカルの変更を保持し、リモートのバージョン番号を使用して再度保存してください",
 	保留本地并重试: "ローカルを維持して再試行してください",
@@ -11035,6 +11243,8 @@ var Ns = {
 	定时任务模板: "スケジュールされたタスクのテンプレート",
 	定时切换: "スケジュールされた切り替え",
 	实时: "リアルタイム",
+	字幕暗底: "字幕の暗い背景",
+	"未能保存字幕暗底。": "字幕背景を保存できませんでした。",
 	实时模式设置: "リアルタイムモードの設定",
 	"实时模式下一次模型请求生效，不影响普通聊天。": "リアルタイムモードの次のモデルリクエストから適用され、通常のチャットには影響しません。",
 	留空使用默认行为: "空欄にすると既定の動作になります",
@@ -11345,13 +11555,6 @@ var Ns = {
 	打开工作区: "ワークスペースを開く",
 	打开左侧会话栏: "左側の会話バーを開く",
 	"打开快捷操作，当前模式 {0}": "ショートカット操作を開く、現在のモード {0}",
-	接收文件夹: "受信フォルダー",
-	更改文件夹: "変更",
-	历史位置: "以前の場所",
-	"接收文件夹不可用，请连接磁盘或更改位置。": "受信先を利用できません。ドライブを接続するか、保存先を変更してください。",
-	"新文件直接存到这里，旧文件不会移动。": "新しいファイルだけをここに保存します。既存のファイルは移動しません。",
-	"默认按日期分文件夹保存。": "既定では日付別のフォルダーに保存します。",
-	无法读取接收文件夹: "受信先を読み込めません",
 	打开文件夹: "フォルダーを開く",
 	"打开文件夹 {0}": "フォルダー {0} を開きます",
 	打开的工作流: "ワークフローを開く",
@@ -13297,7 +13500,6 @@ var Ns = {
 	剪贴板: "クリップボード",
 	允许此设备同步剪贴板: "このデバイスにクリップボードの同期を許可",
 	查看密码: "パスワードを表示",
-	设置密码: "パスワードを設定",
 	等待手机配对: "スマホのペアリングを待機中",
 	等待连接密码就绪: "接続パスワードを準備中",
 	允许连接本机: "この PC への接続を許可",
@@ -13563,9 +13765,78 @@ var Ns = {
 	"{count} 个": "{count} 件",
 	"{count} 次": "{count} 回",
 	下载失败: "失敗",
-	待恢复: "再開待ち"
+	待恢复: "再開待ち",
+	跳过这段: "この返答をスキップ",
+	停止播报: "読み上げを停止",
+	继续播报: "読み上げを再開",
+	"暂时无法控制播报。": "読み上げを操作できません。",
+	暂无可用的实时模型: "利用できるリアルタイムモデルはありません",
+	语音与字幕: "音声と字幕",
+	配置模型: "モデルを設定",
+	字幕: "字幕"
 }, Is = {
+	"填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。": "This proxy takes priority. Leave it blank to use the connected Easy Net proxy, then the Windows manual system proxy, or connect directly if neither is set. Bypass addresses always connect directly. Web pages follow system settings.",
+	网络代理管理: "Network proxy management",
+	"Easy Net 导航": "Easy Net navigation",
+	连接由你掌控: "Your connection, your way",
+	代理连接: "Proxy connection",
+	"仅控制 Easy Net 本地代理，不会自动修改 Windows 系统代理。": "Controls the local Easy Net proxy, not the Windows system proxy.",
+	"切换中…": "Switching…",
+	代理未就绪: "Proxy not ready",
+	代理连接路径: "Proxy connection path",
+	暂无地址: "No address yet",
+	代理下载速度波形: "Proxy download speed chart",
+	"正在收集代理流量…": "Sampling proxy traffic…",
+	"代理未连接，未采样": "Not connected; no traffic samples",
+	实时代理流量: "Live proxy traffic",
+	公网出口位置: "Public egress location",
+	节点名称不是公网出口位置: "A node label is not its verified public egress location.",
+	"下载（实时）": "Download (live)",
+	"上传（实时）": "Upload (live)",
+	节点选择: "Select a node",
+	按节点名称中的地区筛选: "Filter by region in the node name",
+	亚洲: "Asia",
+	美洲: "Americas",
+	信号: "Signal",
+	路由模式: "Routing mode",
+	"按规则分流访问流量（推荐）": "Route traffic by rules (recommended)",
+	"送入 Easy Net 的连接统一使用全局线路。": "Connections sent to Easy Net use the global route.",
+	"送入 Easy Net 的连接直接访问，不经订阅节点。": "Connections sent to Easy Net bypass subscription nodes.",
+	"开启代理后可切换路由模式。": "Connect the proxy to change routing modes.",
+	订阅管理: "Manage subscriptions",
+	我的订阅: "My subscription",
+	"更新于 {time}": "Updated {time}",
+	本地导入的配置: "Locally imported configuration",
+	还没有订阅: "No subscription yet",
+	"正在读取节点…": "Reading nodes…",
+	"出口 IP 未检测": "Egress IP not checked",
+	不经过订阅节点: "Bypasses subscription nodes",
+	此选中线路会阻止连接: "This selected route blocks connections",
+	等待代理返回线路信息: "Waiting for proxy route details",
+	开启代理后加载线路: "Connect to load routes",
+	"按延迟估算，第 {level} 档": "Estimated from latency, level {level}",
+	"测试 {node} 的延迟": "Test latency for {node}",
+	当前分组没有可选线路: "No routes in the current group",
+	没有匹配的线路: "No matching routes",
+	选择最快: "Choose fastest",
+	未测速: "Not tested",
+	"测速中…": "Testing…",
+	未检测: "Not checked",
+	"正在读取网络状态…": "Reading network status…",
+	"未启用模型（{0}）": "Disabled models ({0})",
 	"更新信息已刷新，请确认后重新下载。": "Update details were refreshed. Confirm before downloading again.",
+	已保存模型选择: "Model choice saved",
+	全局约束已保存: "Global instructions saved",
+	需要准备: "Needs setup",
+	此设备不支持: "Unsupported on this device",
+	状态不可用: "Status unavailable",
+	"没有可用的实时模型。请先在模型与供应商设置中配置。": "No realtime model is available. Set one up in Models and providers.",
+	"已保存的模型不可用。请选择一个可用模型。": "Your saved model is unavailable. Choose an available model.",
+	打开语音设置: "Voice settings",
+	朗读桌面字幕: "Read desktop subtitles aloud",
+	"请不要使用控制字符，且不超过 2000 字。": "Use up to 2,000 characters, without control characters.",
+	约束有未保存的修改: "Unsaved instructions",
+	保存约束: "Save instructions",
 	语音识别模块: "Speech recognition",
 	语音播报模块: "Speech playback",
 	音色工坊依赖: "Voice Workshop dependencies",
@@ -13613,6 +13884,8 @@ var Ns = {
 	实时模式模型: "Realtime model",
 	"请在更多中选择可用的实时模型。": "Choose an available realtime model in More.",
 	"所选模型下次进入生效。": "Your model choice applies the next time you enter realtime mode.",
+	"实时模式使用所选模型 {0}，会开启整屏共享和麦克风。": "Realtime uses {0} and turns on full-screen sharing and your microphone.",
+	"正在共享整屏。结束实时模式可停止共享。": "Sharing your entire screen. End realtime mode to stop sharing.",
 	"屏幕画面和识别文字会发送至 OpenCode Go；麦克风音频留在本机。": "Screen images and transcribed text are sent to OpenCode Go. Microphone audio stays on this device.",
 	"无法读取实时模式模型。": "Could not load realtime models.",
 	"无法保存实时模式模型。": "Could not save the realtime model.",
@@ -13622,6 +13895,9 @@ var Ns = {
 	"使用 OpenCode Go": "Use OpenCode Go",
 	"进入后共享整个屏幕并启用麦克风。使用本地 Tide 时，实时输入输出只在本机处理。": "Realtime shares your entire screen and uses your microphone. With local Tide, realtime input and output stay on this device.",
 	语音: "Voice",
+	正在朗读: "Reading aloud",
+	"显存不足，请释放显存后重试": "Not enough GPU memory. Free some and try again.",
+	关闭本地听写: "Close local dictation",
 	朗读回复: "Read aloud",
 	"本机合成，正文不上传": "Local speech. Your text stays on this device.",
 	下载并朗读: "Download & play",
@@ -14076,6 +14352,8 @@ var Ns = {
 	保存触发器: "Save trigger",
 	保存配置: "Save configuration",
 	保持电脑运行: "Keep your computer running",
+	工作时防止自动熄屏: "Keep the display on while working",
+	"任务执行或实时会话期间保持屏幕开启。工作结束后恢复系统设置，手动锁屏和熄屏不受影响。": "Keep the display on during tasks and realtime sessions. Normal display timeout resumes when work ends. You can still lock the screen or turn it off manually.",
 	"保留最近的 Step": "Keep the most recent Step",
 	保留本地修改并用远端版本号重试保存: "Keep local modifications and try saving again with remote version number",
 	保留本地并重试: "Keep local and try again",
@@ -14440,6 +14718,8 @@ var Ns = {
 	定时任务模板: "Scheduled task template",
 	定时切换: "Scheduled switching",
 	实时: "real time",
+	字幕暗底: "Dim subtitle background",
+	"未能保存字幕暗底。": "Could not save the subtitle background.",
 	实时模式设置: "Realtime settings",
 	"实时模式下一次模型请求生效，不影响普通聊天。": "Applies to the next model request in realtime mode, not regular chats.",
 	留空使用默认行为: "Leave blank to use defaults",
@@ -14750,13 +15030,6 @@ var Ns = {
 	打开工作区: "Open workspace",
 	打开左侧会话栏: "Open the left conversation bar",
 	"打开快捷操作，当前模式 {0}": "Open shortcut operation, current mode {0}",
-	接收文件夹: "Receive folder",
-	更改文件夹: "Change folder",
-	历史位置: "Previous folders",
-	"接收文件夹不可用，请连接磁盘或更改位置。": "Folder unavailable. Reconnect your drive or choose a different folder.",
-	"新文件直接存到这里，旧文件不会移动。": "New files go here. Existing files stay where they are.",
-	"默认按日期分文件夹保存。": "Saved in dated folders by default.",
-	无法读取接收文件夹: "Cannot load the receive folder",
 	打开文件夹: "Open folder",
 	"打开文件夹 {0}": "Open folder {0}",
 	打开的工作流: "Open workflow",
@@ -16702,7 +16975,6 @@ var Ns = {
 	剪贴板: "Clipboard",
 	允许此设备同步剪贴板: "Allow this device to sync the clipboard",
 	查看密码: "View password",
-	设置密码: "Set password",
 	等待手机配对: "Waiting for a phone to pair",
 	等待连接密码就绪: "Getting the connection password ready",
 	允许连接本机: "Allow connections to this computer",
@@ -16968,7 +17240,15 @@ var Ns = {
 	"{count} 个": "{count}",
 	"{count} 次": "{count}",
 	下载失败: "Failed",
-	待恢复: "Ready to resume"
+	待恢复: "Ready to resume",
+	跳过这段: "Skip this reply",
+	停止播报: "Stop reading aloud",
+	继续播报: "Resume reading aloud",
+	"暂时无法控制播报。": "Could not control audio playback.",
+	暂无可用的实时模型: "No realtime models available",
+	语音与字幕: "Voice and subtitles",
+	配置模型: "Set up models",
+	字幕: "Subtitles"
 }, Ls = [
 	{
 		value: "zh-CN",
@@ -16986,30 +17266,30 @@ var Ns = {
 		value: "en",
 		label: "English"
 	}
-], Rs = /* @__PURE__ */ F("zh-CN"), zs = 0, Bs = {
+], Rs = /* @__PURE__ */ I("zh-CN"), zs = 0, Bs = /* @__PURE__ */ Lt(Rs), Vs = {
 	"zh-CN": Ns,
 	"zh-TW": Ps,
 	ja: Fs,
 	en: Is
 };
-function Vs(e) {
+function Hs(e) {
 	return Ls.some((t) => t.value === e);
 }
-function Hs(e) {
-	zs++, Rs.value = Vs(e) ? e : "zh-CN", typeof document < "u" && (document.documentElement.lang = Rs.value);
+function Us(e) {
+	zs++, Rs.value = Hs(e) ? e : "zh-CN", typeof document < "u" && (document.documentElement.lang = Rs.value);
 }
 function Z(e, t = {}) {
-	return (Bs[Rs.value][e] ?? Bs["zh-CN"][e] ?? e).replace(/\{(\w+)\}/g, (e, n) => Object.hasOwn(t, n) ? String(t[n]) : e);
+	return (Vs[Rs.value][e] ?? Vs["zh-CN"][e] ?? e).replace(/\{(\w+)\}/g, (e, n) => Object.hasOwn(t, n) ? String(t[n]) : e);
 }
 //#endregion
-//#region node_modules/lucide-vue-next/dist/esm/shared/src/utils/hasA11yProp.js
-var Us = (e) => {
+//#region ../../../S042G2Final-20261220/core/ui/node_modules/lucide-vue-next/dist/esm/shared/src/utils/hasA11yProp.js
+var Ws = (e) => {
 	for (let t in e) if (t.startsWith("aria-") || t === "role" || t === "title") return !0;
 	return !1;
-}, Ws = (e) => e === "", Gs = (...e) => e.filter((e, t, n) => !!e && e.trim() !== "" && n.indexOf(e) === t).join(" ").trim(), Ks = (e) => e.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase(), qs = (e) => e.replace(/^([A-Z])|[\s-_]+(\w)/g, (e, t, n) => n ? n.toUpperCase() : t.toLowerCase()), Js = (e) => {
-	let t = qs(e);
+}, Gs = (e) => e === "", Ks = (...e) => e.filter((e, t, n) => !!e && e.trim() !== "" && n.indexOf(e) === t).join(" ").trim(), qs = (e) => e.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase(), Js = (e) => e.replace(/^([A-Z])|[\s-_]+(\w)/g, (e, t, n) => n ? n.toUpperCase() : t.toLowerCase()), Ys = (e) => {
+	let t = Js(e);
 	return t.charAt(0).toUpperCase() + t.slice(1);
-}, Ys = {
+}, Xs = {
 	xmlns: "http://www.w3.org/2000/svg",
 	width: 24,
 	height: 24,
@@ -17019,24 +17299,24 @@ var Us = (e) => {
 	"stroke-width": 2,
 	"stroke-linecap": "round",
 	"stroke-linejoin": "round"
-}, Xs = ({ name: e, iconNode: t, absoluteStrokeWidth: n, "absolute-stroke-width": r, strokeWidth: i, "stroke-width": a, size: o = Ys.width, color: s = Ys.stroke, ...c }, { slots: l }) => eo("svg", {
-	...Ys,
+}, Zs = ({ name: e, iconNode: t, absoluteStrokeWidth: n, "absolute-stroke-width": r, strokeWidth: i, "stroke-width": a, size: o = Xs.width, color: s = Xs.stroke, ...c }, { slots: l }) => eo("svg", {
+	...Xs,
 	...c,
 	width: o,
 	height: o,
 	stroke: s,
-	"stroke-width": Ws(n) || Ws(r) || n === !0 || r === !0 ? Number(i || a || Ys["stroke-width"]) * 24 / Number(o) : i || a || Ys["stroke-width"],
-	class: Gs("lucide", c.class, ...e ? [`lucide-${Ks(Js(e))}-icon`, `lucide-${Ks(e)}`] : ["lucide-icon"]),
-	...!l.default && !Us(c) && { "aria-hidden": "true" }
-}, [...t.map((e) => eo(...e)), ...l.default ? [l.default()] : []]), Q = (e, t) => (n, { slots: r, attrs: i }) => eo(Xs, {
+	"stroke-width": Gs(n) || Gs(r) || n === !0 || r === !0 ? Number(i || a || Xs["stroke-width"]) * 24 / Number(o) : i || a || Xs["stroke-width"],
+	class: Ks("lucide", c.class, ...e ? [`lucide-${qs(Ys(e))}-icon`, `lucide-${qs(e)}`] : ["lucide-icon"]),
+	...!l.default && !Ws(c) && { "aria-hidden": "true" }
+}, [...t.map((e) => eo(...e)), ...l.default ? [l.default()] : []]), Q = (e, t) => (n, { slots: r, attrs: i }) => eo(Zs, {
 	...i,
 	...n,
 	iconNode: t,
 	name: e
-}, r), Zs = Q("activity", [["path", {
+}, r), Qs = Q("activity", [["path", {
 	d: "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2",
 	key: "169zse"
-}]]), Qs = Q("arrow-down-to-line", [
+}]]), $s = Q("arrow-down-to-line", [
 	["path", {
 		d: "M12 17V3",
 		key: "1cwfxf"
@@ -17049,13 +17329,13 @@ var Us = (e) => {
 		d: "M19 21H5",
 		key: "150jfl"
 	}]
-]), $s = Q("arrow-down", [["path", {
+]), ec = Q("arrow-down", [["path", {
 	d: "M12 5v14",
 	key: "s699le"
 }], ["path", {
 	d: "m19 12-7 7-7-7",
 	key: "1idqje"
-}]]), ec = Q("arrow-left-right", [
+}]]), tc = Q("arrow-left-right", [
 	["path", {
 		d: "M8 3 4 7l4 4",
 		key: "9rb6wj"
@@ -17072,31 +17352,48 @@ var Us = (e) => {
 		d: "M20 17H4",
 		key: "h6l3hr"
 	}]
-]), tc = Q("arrow-up-right", [["path", {
+]), nc = Q("arrow-up-right", [["path", {
 	d: "M7 7h10v10",
 	key: "1tivn9"
 }], ["path", {
 	d: "M7 17 17 7",
 	key: "1vkiza"
-}]]), nc = Q("arrow-up", [["path", {
+}]]), rc = Q("arrow-up", [["path", {
 	d: "m5 12 7-7 7 7",
 	key: "hav0vg"
 }], ["path", {
 	d: "M12 19V5",
 	key: "x0mq9r"
-}]]), rc = Q("check", [["path", {
+}]]), ic = Q("check", [["path", {
 	d: "M20 6 9 17l-5-5",
 	key: "1gmf2c"
-}]]), ic = Q("chevron-down", [["path", {
+}]]), ac = Q("chevron-down", [["path", {
 	d: "m6 9 6 6 6-6",
 	key: "qrunsl"
-}]]), ac = Q("chevron-right", [["path", {
+}]]), oc = Q("chevron-right", [["path", {
 	d: "m9 18 6-6-6-6",
 	key: "mthhwq"
-}]]), oc = Q("chevron-up", [["path", {
+}]]), sc = Q("chevron-up", [["path", {
 	d: "m18 15-6-6-6 6",
 	key: "153udz"
-}]]), sc = Q("download", [
+}]]), cc = Q("component", [
+	["path", {
+		d: "M15.536 11.293a1 1 0 0 0 0 1.414l2.376 2.377a1 1 0 0 0 1.414 0l2.377-2.377a1 1 0 0 0 0-1.414l-2.377-2.377a1 1 0 0 0-1.414 0z",
+		key: "1uwlt4"
+	}],
+	["path", {
+		d: "M2.297 11.293a1 1 0 0 0 0 1.414l2.377 2.377a1 1 0 0 0 1.414 0l2.377-2.377a1 1 0 0 0 0-1.414L6.088 8.916a1 1 0 0 0-1.414 0z",
+		key: "10291m"
+	}],
+	["path", {
+		d: "M8.916 17.912a1 1 0 0 0 0 1.415l2.377 2.376a1 1 0 0 0 1.414 0l2.377-2.376a1 1 0 0 0 0-1.415l-2.377-2.376a1 1 0 0 0-1.414 0z",
+		key: "1tqoq1"
+	}],
+	["path", {
+		d: "M8.916 4.674a1 1 0 0 0 0 1.414l2.377 2.376a1 1 0 0 0 1.414 0l2.377-2.376a1 1 0 0 0 0-1.414l-2.377-2.377a1 1 0 0 0-1.414 0z",
+		key: "1x6lto"
+	}]
+]), lc = Q("download", [
 	["path", {
 		d: "M12 15V3",
 		key: "m9g1x1"
@@ -17109,7 +17406,7 @@ var Us = (e) => {
 		d: "m7 10 5 5 5-5",
 		key: "brsn70"
 	}]
-]), cc = Q("eye-off", [
+]), uc = Q("eye-off", [
 	["path", {
 		d: "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49",
 		key: "ct8e1f"
@@ -17126,7 +17423,7 @@ var Us = (e) => {
 		d: "m2 2 20 20",
 		key: "1ooewy"
 	}]
-]), lc = Q("eye", [["path", {
+]), dc = Q("eye", [["path", {
 	d: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",
 	key: "1nclc0"
 }], ["circle", {
@@ -17134,7 +17431,7 @@ var Us = (e) => {
 	cy: "12",
 	r: "3",
 	key: "1v7zrd"
-}]]), uc = Q("file-down", [
+}]]), fc = Q("file-down", [
 	["path", {
 		d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
 		key: "1oefj6"
@@ -17151,7 +17448,7 @@ var Us = (e) => {
 		d: "m9 15 3 3 3-3",
 		key: "1npd3o"
 	}]
-]), dc = Q("file-up", [
+]), pc = Q("file-up", [
 	["path", {
 		d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
 		key: "1oefj6"
@@ -17168,22 +17465,22 @@ var Us = (e) => {
 		d: "m15 15-3-3-3 3",
 		key: "15xj92"
 	}]
-]), fc = Q("file", [["path", {
+]), mc = Q("file", [["path", {
 	d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
 	key: "1oefj6"
 }], ["path", {
 	d: "M14 2v5a1 1 0 0 0 1 1h5",
 	key: "wfsgrz"
-}]]), pc = Q("folder-open", [["path", {
+}]]), hc = Q("folder-open", [["path", {
 	d: "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
 	key: "usdka0"
-}]]), mc = Q("gauge", [["path", {
+}]]), gc = Q("gauge", [["path", {
 	d: "m12 14 4-4",
 	key: "9kzdfg"
 }], ["path", {
 	d: "M3.34 19a10 10 0 1 1 17.32 0",
 	key: "19p75a"
-}]]), hc = Q("globe", [
+}]]), _c = Q("globe", [
 	["circle", {
 		cx: "12",
 		cy: "12",
@@ -17198,22 +17495,49 @@ var Us = (e) => {
 		d: "M2 12h20",
 		key: "9i4pu4"
 	}]
-]), gc = Q("house", [["path", {
+]), vc = Q("house", [["path", {
 	d: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8",
 	key: "5wwlr5"
 }], ["path", {
 	d: "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
 	key: "r6nss1"
-}]]), _c = Q("link", [["path", {
+}]]), yc = Q("laptop", [["path", {
+	d: "M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z",
+	key: "1pdavp"
+}], ["path", {
+	d: "M20.054 15.987H3.946",
+	key: "14rxg9"
+}]]), bc = Q("layers", [
+	["path", {
+		d: "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z",
+		key: "zw3jo"
+	}],
+	["path", {
+		d: "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12",
+		key: "1wduqc"
+	}],
+	["path", {
+		d: "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17",
+		key: "kqbvx6"
+	}]
+]), xc = Q("link", [["path", {
 	d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71",
 	key: "1cjeqo"
 }], ["path", {
 	d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
 	key: "19qd67"
-}]]), vc = Q("loader-circle", [["path", {
+}]]), Sc = Q("loader-circle", [["path", {
 	d: "M21 12a9 9 0 1 1-6.219-8.56",
 	key: "13zald"
-}]]), yc = Q("monitor", [
+}]]), Cc = Q("map-pin", [["path", {
+	d: "M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0",
+	key: "1r0f0z"
+}], ["circle", {
+	cx: "12",
+	cy: "10",
+	r: "3",
+	key: "ilqhr7"
+}]]), wc = Q("monitor", [
 	["rect", {
 		width: "20",
 		height: "14",
@@ -17236,7 +17560,7 @@ var Us = (e) => {
 		y2: "21",
 		key: "vw1qmm"
 	}]
-]), bc = Q("network", [
+]), Tc = Q("network", [
 	["rect", {
 		x: "16",
 		y: "16",
@@ -17269,7 +17593,7 @@ var Us = (e) => {
 		d: "M12 12V8",
 		key: "2874zd"
 	}]
-]), xc = Q("pause", [["rect", {
+]), Ec = Q("pause", [["rect", {
 	x: "14",
 	y: "3",
 	width: "5",
@@ -17283,22 +17607,22 @@ var Us = (e) => {
 	height: "18",
 	rx: "1",
 	key: "1wsw3u"
-}]]), Sc = Q("play", [["path", {
+}]]), Dc = Q("play", [["path", {
 	d: "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z",
 	key: "10ikf1"
-}]]), Cc = Q("plus", [["path", {
+}]]), Oc = Q("plus", [["path", {
 	d: "M5 12h14",
 	key: "1ays0h"
 }], ["path", {
 	d: "M12 5v14",
 	key: "s699le"
-}]]), wc = Q("power", [["path", {
+}]]), kc = Q("power", [["path", {
 	d: "M12 2v10",
 	key: "mnfbl"
 }], ["path", {
 	d: "M18.4 6.6a9 9 0 1 1-12.77.04",
 	key: "obofu9"
-}]]), Tc = Q("refresh-cw", [
+}]]), Ac = Q("refresh-cw", [
 	["path", {
 		d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
 		key: "v9h5vc"
@@ -17315,7 +17639,7 @@ var Us = (e) => {
 		d: "M8 16H3v5",
 		key: "1cv678"
 	}]
-]), Ec = Q("router", [
+]), jc = Q("router", [
 	["rect", {
 		width: "20",
 		height: "8",
@@ -17344,7 +17668,22 @@ var Us = (e) => {
 		d: "M20.66 4.34a8 8 0 0 0-11.31 0",
 		key: "6a5xfq"
 	}]
-]), Dc = Q("search", [["path", {
+]), Mc = Q("rss", [
+	["path", {
+		d: "M4 11a9 9 0 0 1 9 9",
+		key: "pv89mb"
+	}],
+	["path", {
+		d: "M4 4a16 16 0 0 1 16 16",
+		key: "k0647b"
+	}],
+	["circle", {
+		cx: "5",
+		cy: "19",
+		r: "1",
+		key: "bfqh0e"
+	}]
+]), Nc = Q("search", [["path", {
 	d: "m21 21-4.34-4.34",
 	key: "14j7rj"
 }], ["circle", {
@@ -17352,7 +17691,7 @@ var Us = (e) => {
 	cy: "11",
 	r: "8",
 	key: "4ej97u"
-}]]), Oc = Q("settings-2", [
+}]]), Pc = Q("settings-2", [
 	["path", {
 		d: "M14 17H5",
 		key: "gfn3mx"
@@ -17373,13 +17712,21 @@ var Us = (e) => {
 		r: "3",
 		key: "dfmy0x"
 	}]
-]), kc = Q("shield-check", [["path", {
+]), Fc = Q("settings", [["path", {
+	d: "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915",
+	key: "1i5ecw"
+}], ["circle", {
+	cx: "12",
+	cy: "12",
+	r: "3",
+	key: "1v7zrd"
+}]]), Ic = Q("shield-check", [["path", {
 	d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
 	key: "oel41y"
 }], ["path", {
 	d: "m9 12 2 2 4-4",
 	key: "dzmm74"
-}]]), Ac = Q("shield-off", [
+}]]), Lc = Q("shield-off", [
 	["path", {
 		d: "m2 2 20 20",
 		key: "1ooewy"
@@ -17392,7 +17739,7 @@ var Us = (e) => {
 		d: "M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264",
 		key: "18rp1v"
 	}]
-]), jc = Q("sliders-horizontal", [
+]), Rc = Q("sliders-horizontal", [
 	["path", {
 		d: "M10 5H3",
 		key: "1qgfaw"
@@ -17429,7 +17776,7 @@ var Us = (e) => {
 		d: "M8 12H3",
 		key: "a7s4jb"
 	}]
-]), Mc = Q("wifi", [
+]), zc = Q("wifi", [
 	["path", {
 		d: "M12 20h.01",
 		key: "zekei9"
@@ -17446,16 +17793,16 @@ var Us = (e) => {
 		d: "M8.5 16.429a5 5 0 0 1 7 0",
 		key: "1bycff"
 	}]
-]), Nc = Q("x", [["path", {
+]), Bc = Q("x", [["path", {
 	d: "M18 6 6 18",
 	key: "1bl5f8"
 }], ["path", {
 	d: "m6 6 12 12",
 	key: "d8bk6v"
-}]]), Pc = Q("zap", [["path", {
+}]]), Vc = Q("zap", [["path", {
 	d: "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z",
 	key: "1xq2db"
-}]]), Fc = (t) => t == null ? "—" : `${e(t)}/s`, Ic = (e) => ({
+}]]), Hc = (t) => t == null ? "—" : `${e(t)}/s`, Uc = (e) => ({
 	active: "下载中",
 	waiting: "等待中",
 	paused: "已暂停",
@@ -17463,14 +17810,14 @@ var Us = (e) => {
 	removed: "已取消",
 	error: "下载失败",
 	recoverable: "待恢复"
-})[e] || "等待中", Lc = (e) => e ? new Date(e).toLocaleString("zh-CN", {
+})[e] || "等待中", Wc = (e) => e ? new Date(e).toLocaleString("zh-CN", {
 	month: "2-digit",
 	day: "2-digit",
 	hour: "2-digit",
 	minute: "2-digit"
-}) : "刚刚", Rc = (e) => e === "DIRECT" ? "直接连接" : e === "REJECT" ? "阻止连接" : e || "尚未选择线路";
-function zc(e) {
-	let n = /* @__PURE__ */ Jt(null), r = /* @__PURE__ */ F(null), i = /* @__PURE__ */ F([]), a = /* @__PURE__ */ F(!1), o = J(() => n.value?.downloads || []), s = /* @__PURE__ */ F(null), c = /* @__PURE__ */ F(""), l = /* @__PURE__ */ F(""), u = /* @__PURE__ */ F(""), d = /* @__PURE__ */ F(""), f = !1, p, m = async (t, n = {}) => {
+}) : "刚刚", Gc = (e) => e === "DIRECT" ? "直接连接" : e === "REJECT" ? "阻止连接" : e || "尚未选择线路";
+function Kc(e) {
+	let n = /* @__PURE__ */ qt(null), r = /* @__PURE__ */ I(null), i = /* @__PURE__ */ I([]), a = /* @__PURE__ */ I(!1), o = J(() => n.value?.downloads || []), s = /* @__PURE__ */ I(null), c = /* @__PURE__ */ I(""), l = /* @__PURE__ */ I(""), u = /* @__PURE__ */ I(""), d = /* @__PURE__ */ I(""), f = !1, p, m = async (t, n = {}) => {
 		if (f || e.signal?.aborted) throw Error("页面已关闭");
 		let r = await e.rpc(`easynet.${t}`, n);
 		if (f || e.signal?.aborted) throw Error("页面已关闭");
@@ -17588,22 +17935,22 @@ function zc(e) {
 			kind: t
 		});
 	}
-	let re = t.subscribe({
+	let k = t.subscribe({
 		rpc: e.rpc,
 		signal: e.signal,
 		visible: () => e.visible !== !1,
 		update(e, t) {
 			f || (n.value = e, d.value = t || "");
 		}
-	}), k = e.onVisibilityChange?.(() => t.visibilityChanged()) || (() => {});
+	}), A = e.onVisibilityChange?.(() => t.visibilityChanged()) || (() => {});
 	zn(() => n.value?.proxy?.running, () => {
 		g();
 	}, { immediate: !0 }), Pr(async () => {
 		await Promise.all([v(), _()]);
 	}), Lr(() => {
-		f = !0, re(), k();
+		f = !0, k(), A();
 	});
-	async function ie() {
+	async function re() {
 		await Promise.all([
 			t.refresh(),
 			v(),
@@ -17611,7 +17958,7 @@ function zc(e) {
 			_()
 		]);
 	}
-	return /* @__PURE__ */ It({
+	return /* @__PURE__ */ Ft({
 		state: n,
 		proxy: r,
 		interfaces: i,
@@ -17631,7 +17978,7 @@ function zc(e) {
 		read: h,
 		openFile: (t) => e.openFile?.(t),
 		pickDirectory: () => e.pickDirectory?.() ?? Promise.resolve(null),
-		refresh: ie,
+		refresh: re,
 		loadProxy: g,
 		loadTasks: y,
 		loadSystemProxy: v,
@@ -17644,141 +17991,33 @@ function zc(e) {
 	});
 }
 //#endregion
-//#region src/components/SundayStatusMark.vue?vue&type=script&setup=true&lang.ts
-var Bc = ["data-sunday-state"], Vc = ["d"];
-function Hc(e, t) {
-	return "M" + [
-		,
-		,
-		,
-		,
-	].fill(`${e} ${t}`).join(" ") + "Z";
-}
-function Uc(e, t, n) {
-	return e + Hc(t, n).repeat(2);
-}
-function Wc(e) {
-	return [
-		"M20 .4 39.8 17.6 20 36 .2 17.6Z" + e,
-		"M.25 19.45 19.34 37.2 19.34 45.6 3.56 29.15Z",
-		"M39.75 19.45 20.66 37.2 20.66 45.6 36.44 29.15Z"
-	];
-}
-var Gc = {
-	loading: [
-		Uc("M20 .4 37.62 10.57 20 20.74 2.38 10.57Z", 20, 10.57),
-		"M0 14.7 17.62 24.87 17.62 45.21 0 35.04Z",
-		"M40 14.7 22.38 24.87 22.38 45.21 40 35.04Z"
-	],
-	paused: [
-		Uc("M8.5 3.08 25.49 12.89 19.72 22.84 8.5 22.84Z", 15, 15),
-		"M8.5 23.16 19.72 23.16 25.49 33.11 8.5 42.92Z",
-		"M43 23 25.76 13.04 20.04 23 25.76 32.96Z"
-	],
-	success: [
-		Uc("M20 .4 39.32 11.56 20 22.72 .68 11.56Z", 20, 11.56),
-		"M0 12.72 19.32 23.88 19.32 45.98 0 35.03Z",
-		"M40 12.72 20.68 23.88 20.68 45.98 40 35.03Z"
-	],
-	empty: Wc("M20 7.35 32.1 17.86 20 29.1 7.9 17.86Z" + Hc(20, 29.1)),
-	error: Wc("M16.6 7.2 23.4 7.2 22.45 20.1 17.55 20.1Z M17.15 23.3 22.85 23.3 22.85 28.9 17.15 28.9Z"),
-	notice: Wc("M17.15 7.2 22.85 7.2 22.85 12.8 17.15 12.8Z M17.15 16 22.85 16 22.85 28.9 17.15 28.9Z")
-}, Kc = /*@__PURE__*/ vr({
-	__name: "SundayStatusMark",
-	props: {
-		kind: { default: "notice" },
-		size: { default: 40 }
-	},
-	setup(e) {
-		let t = e, n = /* @__PURE__ */ F();
-		return zn(() => t.kind, async (e) => {
-			let r = n.value;
-			if (!r?.animate || r.closest(".sunday-motion-preview-reduced")) return;
-			let i = window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)");
-			if (i.matches) return;
-			let a = Array.from(r.querySelectorAll("path")), o = a.map((e) => getComputedStyle(e).opacity);
-			if (await xn(), e !== t.kind || !r.isConnected || i.matches) return;
-			let s = a.map((e, t) => {
-				for (let t of e.getAnimations()) t.id === "sunday-blend" && t.cancel();
-				return e.animate([{
-					opacity: o[t],
-					offset: 0
-				}, { offset: 1 }], {
-					id: "sunday-blend",
-					duration: 240,
-					easing: "cubic-bezier(.32,0,.18,1)"
-				});
-			}), c = () => s.forEach((e) => e.cancel());
-			i.addEventListener("change", c, { once: !0 }), Promise.allSettled(s.map((e) => e.finished)).then(() => i.removeEventListener("change", c));
-		}), (t, r) => (V(), H("svg", {
-			ref_key: "mark",
-			ref: n,
-			class: "sunday-status-mark",
-			"data-sunday-state": e.kind,
-			style: de({ "--status-size": e.size + "px" }),
-			viewBox: "0 0 40 46",
-			fill: "currentColor",
-			"fill-rule": "evenodd",
-			"aria-hidden": "true",
-			focusable: "false"
-		}, [(V(!0), H(B, null, z(Gc[e.kind], (e, t) => (V(), H("path", {
-			key: t,
-			d: e
-		}, null, 8, Vc))), 128))], 12, Bc));
-	}
-}), qc = (e, t) => {
-	let n = e.__vccOpts || e;
-	for (let [e, r] of t) n[e] = r;
-	return n;
-}, Jc = /*#__PURE__*/ qc(Kc, [["__scopeId", "data-v-3d518b61"]]), Yc = { class: "sunday-status__text" }, Xc = /*#__PURE__*/ qc(/* @__PURE__ */ vr({
-	__name: "SundayStatus",
-	props: {
-		kind: {},
-		stacked: { type: Boolean }
-	},
-	setup(e) {
-		return (t, n) => (V(), H("span", { class: j(["sunday-status", { "sunday-status--stacked": e.stacked }]) }, [G(Jc, {
-			kind: e.kind,
-			size: e.stacked ? 40 : 18
-		}, null, 8, ["kind", "size"]), W("span", Yc, [Jr(t.$slots, "default", {}, void 0, !0)])], 2));
-	}
-}), [["__scopeId", "data-v-954c48c5"]]), Zc = /* @__PURE__ */ F("zh-CN"), Qc = {
-	"zh-CN": Ns,
-	"zh-TW": Ps,
-	ja: Fs,
-	en: Is
-};
-function $c(e, t = {}) {
-	return (Qc[Zc.value][e] ?? Qc["zh-CN"][e] ?? e).replace(/\{(\w+)\}/g, (e, n) => Object.hasOwn(t, n) ? String(t[n]) : e);
-}
-//#endregion
 //#region src/components/UiSelect.vue?vue&type=script&setup=true&lang.ts
-var el = [
+var qc = [
 	"disabled",
 	"aria-label",
 	"title",
 	"aria-expanded"
-], tl = {
+], Jc = {
 	key: 0,
 	class: "ui-select-arrow"
-}, nl = {
+}, Yc = {
 	key: 0,
 	class: "ui-select-search-row"
-}, rl = [
+}, Xc = [
 	"placeholder",
 	"aria-label",
 	"disabled"
-], il = {
+], Zc = {
 	key: 1,
 	role: "status"
-}, al = {
+}, Qc = {
 	key: 1,
 	class: "ui-select-group-label",
 	role: "status"
-}, ol = {
+}, $c = {
 	key: 0,
 	class: "ui-select-group-label"
-}, sl = [
+}, el = [
 	"disabled",
 	"aria-pressed",
 	"data-option-id",
@@ -17786,7 +18025,11 @@ var el = [
 	"title",
 	"tabindex",
 	"onClick"
-], cl = ["data-meta"], ll = 8, ul = 6, dl = 96, fl = 40, $ = /*#__PURE__*/ qc(/* @__PURE__ */ vr({
+], tl = ["data-meta"], nl = 8, rl = 6, il = 96, al = 40, $ = /*#__PURE__*/ ((e, t) => {
+	let n = e.__vccOpts || e;
+	for (let [e, r] of t) n[e] = r;
+	return n;
+})(/* @__PURE__ */ vr({
 	name: "UiSelect",
 	__name: "UiSelect",
 	props: {
@@ -17807,7 +18050,7 @@ var el = [
 	},
 	emits: ["update:modelValue", "select-match"],
 	setup(e, { emit: t }) {
-		let n = e, r = t, i = /* @__PURE__ */ F(!1), a = /* @__PURE__ */ F(null), o = /* @__PURE__ */ F(null), s = /* @__PURE__ */ F(null), c = /* @__PURE__ */ F(null), l = /* @__PURE__ */ F(""), u = /* @__PURE__ */ F({
+		let n = e, r = t, i = /* @__PURE__ */ I(!1), a = /* @__PURE__ */ I(null), o = /* @__PURE__ */ I(null), s = /* @__PURE__ */ I(null), c = /* @__PURE__ */ I(null), l = /* @__PURE__ */ I(""), u = /* @__PURE__ */ I({
 			up: !1,
 			alignRight: !1,
 			left: 0,
@@ -17815,7 +18058,7 @@ var el = [
 			bottom: null,
 			width: 280,
 			maxHeight: 320
-		}), d = /* @__PURE__ */ F(0), f = /* @__PURE__ */ F(!1), p = /* @__PURE__ */ F({}), m = [
+		}), d = /* @__PURE__ */ I(0), f = /* @__PURE__ */ I(!1), p = /* @__PURE__ */ I({}), m = [
 			"--settings-control-solid",
 			"--settings-control-text",
 			"--ui-select-layer"
@@ -17841,18 +18084,18 @@ var el = [
 				top: 0,
 				bottom: 0,
 				width: 0
-			}, s = Math.max(120, r - ll * 2), c = Math.min(n.menuWidth ?? Math.max(n.menuMinWidth, a.width), s), l = i - a.bottom - ul - ll, u = a.top - ul - ll, d = n.direction === "up";
+			}, s = Math.max(120, r - nl * 2), c = Math.min(n.menuWidth ?? Math.max(n.menuMinWidth, a.width), s), l = i - a.bottom - rl - nl, u = a.top - rl - nl, d = n.direction === "up";
 			if (!(d ? u >= e : l >= e)) {
 				let e = u > l;
 				(d ? !e : e) && (d = !d);
 			}
-			let f = Math.max(dl, Math.min(n.menuMaxHeight, d ? u : l)), p = n.menuAlign === "right" || !n.menuAlign && a.left + c > r - ll, m = p ? a.right - c : a.left;
+			let f = Math.max(il, Math.min(n.menuMaxHeight, d ? u : l)), p = n.menuAlign === "right" || !n.menuAlign && a.left + c > r - nl, m = p ? a.right - c : a.left;
 			return {
 				up: d,
 				alignRight: p,
-				left: Math.min(Math.max(ll, m), Math.max(ll, r - ll - c)),
-				top: d ? null : a.bottom + ul,
-				bottom: d ? i - a.top + ul : null,
+				left: Math.min(Math.max(nl, m), Math.max(nl, r - nl - c)),
+				top: d ? null : a.bottom + rl,
+				bottom: d ? i - a.top + rl : null,
 				width: c,
 				maxHeight: f
 			};
@@ -17879,7 +18122,7 @@ var el = [
 			window.removeEventListener("resize", y), document.removeEventListener("scroll", y, !0);
 		}
 		async function S() {
-			l.value = "", p.value = h(), d.value = n.menuMaxHeight, f.value = !1, u.value = _(n.menuMaxHeight), i.value = !0, b(), await xn(), i.value && (d.value = g(), u.value = _(d.value), f.value = !0, await xn(), i.value && (c.value || k()[0])?.focus());
+			l.value = "", p.value = h(), d.value = n.menuMaxHeight, f.value = !1, u.value = _(n.menuMaxHeight), i.value = !0, b(), await bn(), i.value && (d.value = g(), u.value = _(d.value), f.value = !0, await bn(), i.value && (c.value || A()[0])?.focus());
 		}
 		function C() {
 			i.value = !1, f.value = !1, x();
@@ -17889,13 +18132,13 @@ var el = [
 		}, { flush: "sync" }), zn(() => n.options, () => {
 			if (!i.value) return;
 			let e = document.activeElement instanceof HTMLButtonElement && s.value?.contains(document.activeElement) ? document.activeElement : null;
-			xn(() => {
-				i.value && (d.value = g(), u.value = _(d.value), e && (!e.isConnected || e.disabled) && (document.activeElement === e || document.activeElement === document.body) && (k()[0] || c.value || o.value)?.focus());
+			bn(() => {
+				i.value && (d.value = g(), u.value = _(d.value), e && (!e.isConnected || e.disabled) && (document.activeElement === e || document.activeElement === document.body) && (A()[0] || c.value || o.value)?.focus());
 			});
 		}, { deep: !0 });
 		let w = J(() => {
 			let e = n.options.find((e) => e.value === n.modelValue);
-			return e?.selectedLabel || e?.label?.replace(/^\s*-\s*/, "") || n.placeholder || $c("未指定");
+			return e?.selectedLabel || e?.label?.replace(/^\s*-\s*/, "") || n.placeholder || Z("未指定");
 		}), T = J(() => ({
 			open: i.value,
 			"ui-select--inline": n.inline,
@@ -17924,24 +18167,24 @@ var el = [
 				e.match
 			].some((e) => e?.toLowerCase() === i), o = (e, t) => Number(a(t)) - Number(a(e));
 			return t.sort(o).concat(r.sort(o));
-		}), ee = J(() => E.value.filter((e) => !e.utility).length), D = /* @__PURE__ */ F(fl);
+		}), ee = J(() => E.value.filter((e) => !e.utility).length), D = /* @__PURE__ */ I(al);
 		zn([
 			l,
 			i,
 			() => n.inline,
 			() => n.options
 		], () => {
-			n.directory && (D.value = fl, s.value && (s.value.scrollTop = 0));
+			n.directory && (D.value = al, s.value && (s.value.scrollTop = 0));
 		}), zn(() => n.inline, () => {
 			i.value && C();
 		});
 		function te() {
 			let e = s.value;
-			n.directory && e && D.value < E.value.length && e.scrollTop + e.clientHeight >= e.scrollHeight - 80 && (D.value += fl);
+			n.directory && e && D.value < E.value.length && e.scrollTop + e.clientHeight >= e.scrollHeight - 80 && (D.value += al);
 		}
 		async function O() {
-			let e = k().length;
-			D.value += fl, await xn(), k()[e]?.focus();
+			let e = A().length;
+			D.value += al, await bn(), A()[e]?.focus();
 		}
 		let ne = J(() => {
 			let e = [], t = /* @__PURE__ */ new Map();
@@ -17954,13 +18197,13 @@ var el = [
 			}
 			return e;
 		});
-		function re() {
+		function k() {
 			n.disabled || (i.value ? C() : S());
 		}
-		function k() {
+		function A() {
 			return Array.from(s.value?.querySelectorAll(".ui-select-option:not(:disabled)") ?? []);
 		}
-		function ie(e) {
+		function re(e) {
 			if (e.isComposing) return;
 			if (e.key === "Tab") {
 				if (n.inline) return;
@@ -17974,11 +18217,11 @@ var el = [
 			}
 			let t = e.target === c.value;
 			if (t && e.key === "Enter") {
-				e.preventDefault(), n.directory && k()[0]?.click();
+				e.preventDefault(), n.directory && A()[0]?.click();
 				return;
 			}
 			if (t && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-			let r = k();
+			let r = A();
 			if (!r.length) return;
 			let i = r.indexOf(document.activeElement), a;
 			if (e.key === "ArrowDown") a = (i + 1) % r.length;
@@ -17991,34 +18234,34 @@ var el = [
 			else return;
 			e.preventDefault(), r[a]?.focus();
 		}
-		function A(e) {
+		function j(e) {
 			n.disabled || e.disabled || (r("update:modelValue", e.value), e.match && r("select-match", e.match), !n.inline && (C(), o.value?.focus()));
 		}
-		function ae(e) {
+		function ie(e) {
 			let t = e.target;
 			t && (a.value?.contains(t) || s.value?.contains(t) || C());
 		}
 		return Pr(() => {
-			document.addEventListener("pointerdown", ae);
+			document.addEventListener("pointerdown", ie);
 		}), Rr(() => {
-			document.removeEventListener("pointerdown", ae), x();
+			document.removeEventListener("pointerdown", ie), x();
 		}), (t, n) => (V(), H("div", {
 			ref_key: "root",
 			ref: a,
-			class: j(["ui-select", T.value])
+			class: M(["ui-select", T.value])
 		}, [e.inline ? q("", !0) : (V(), H("button", {
 			key: 0,
 			ref_key: "triggerEl",
 			ref: o,
-			class: j(["ui-select-trigger", { "has-choices": e.options.some((e) => !e.disabled) }]),
+			class: M(["ui-select-trigger", { "has-choices": e.options.some((e) => !e.disabled) }]),
 			type: "button",
 			disabled: e.disabled,
-			"aria-label": e.ariaLabel || I($c)("当前选择：{0}", { 0: w.value }),
+			"aria-label": e.ariaLabel || L(Z)("当前选择：{0}", { 0: w.value }),
 			title: e.directory ? w.value : void 0,
 			"aria-expanded": i.value,
-			onClick: re,
-			onKeydown: [n[0] ||= Es((e) => i.value && ie(e), ["esc"]), n[1] ||= Es((e) => i.value && C(), ["tab"])]
-		}, [W("span", null, M(w.value), 1), e.hideArrow ? q("", !0) : (V(), H("span", tl))], 42, el)), (V(), U(er, {
+			onClick: k,
+			onKeydown: [n[0] ||= Es((e) => i.value && re(e), ["esc"]), n[1] ||= Es((e) => i.value && C(), ["tab"])]
+		}, [W("span", null, N(w.value), 1), e.hideArrow ? q("", !0) : (V(), H("span", Jc))], 42, qc)), (V(), U(er, {
 			to: "body",
 			disabled: e.inline
 		}, [G(go, {
@@ -18029,18 +18272,18 @@ var el = [
 				key: 0,
 				ref_key: "menuEl",
 				ref: s,
-				class: j(["ui-select-menu sunday-motion-popover", {
+				class: M(["ui-select-menu sunday-motion-popover", {
 					"ui-select-menu--up": u.value.up,
 					"ui-select-menu--search": e.searchPlaceholder,
 					"ui-select-menu--inline": e.inline,
 					"ui-select-menu--directory": e.directory
 				}]),
-				style: de(e.inline ? void 0 : v.value),
+				style: ue(e.inline ? void 0 : v.value),
 				onScroll: te,
-				onKeydown: ie
+				onKeydown: re
 			}, [
-				e.searchPlaceholder ? (V(), H("div", nl, [
-					e.directory ? (V(), U(I(Dc), {
+				e.searchPlaceholder ? (V(), H("div", Yc, [
+					e.directory ? (V(), U(L(Nc), {
 						key: 0,
 						size: 15,
 						"aria-hidden": "true"
@@ -18055,19 +18298,16 @@ var el = [
 						"aria-label": e.searchPlaceholder,
 						autocomplete: "off",
 						disabled: e.disabled
-					}, null, 8, rl), [[Y, l.value]]),
-					e.directory && ee.value ? (V(), H("span", il, M(ee.value), 1)) : q("", !0)
+					}, null, 8, Xc), [[Y, l.value]]),
+					e.directory && ee.value ? (V(), H("span", Zc, N(ee.value), 1)) : q("", !0)
 				])) : q("", !0),
-				e.searchPlaceholder && !E.value.length ? (V(), H("div", al, [G(Xc, { kind: "empty" }, {
-					default: Mn(() => [K(M(I($c)("无匹配结果")), 1)]),
-					_: 1
-				})])) : q("", !0),
+				e.searchPlaceholder && !E.value.length ? (V(), H("div", Qc, N(L(Z)("无匹配结果")), 1)) : q("", !0),
 				(V(!0), H(B, null, z(ne.value, (t) => (V(), H("div", {
 					key: t.group || "default",
 					class: "ui-select-group"
-				}, [t.group ? (V(), H("div", ol, M(t.group), 1)) : q("", !0), (V(!0), H(B, null, z(t.options, (t) => (V(), H("button", {
+				}, [t.group ? (V(), H("div", $c, N(t.group), 1)) : q("", !0), (V(!0), H(B, null, z(t.options, (t) => (V(), H("button", {
 					key: t.value,
-					class: j(["ui-select-option", {
+					class: M(["ui-select-option", {
 						active: t.selected ?? t.value === e.modelValue,
 						"active-accent": t.activeAccent,
 						"separator-before": t.separatorBefore,
@@ -18080,33 +18320,33 @@ var el = [
 					"data-secondary": t.secondary,
 					title: e.directory ? [t.label, t.secondary].filter(Boolean).join(" · ") : void 0,
 					tabindex: e.directory ? -1 : void 0,
-					onClick: (e) => A(t)
+					onClick: (e) => j(t)
 				}, [e.directory ? (V(), H("span", {
 					key: 0,
 					class: "ui-select-caption",
 					"data-meta": t.meta
-				}, [W("span", null, M(t.label), 1)], 8, cl)) : (V(), H(B, { key: 1 }, [K(M(t.label), 1)], 64))], 10, sl))), 128))]))), 128)),
+				}, [W("span", null, N(t.label), 1)], 8, tl)) : (V(), H(B, { key: 1 }, [K(N(t.label), 1)], 64))], 10, el))), 128))]))), 128)),
 				e.directory && D.value < E.value.length ? (V(), H("button", {
 					key: 2,
 					type: "button",
 					class: "ui-select-more",
 					onClick: O
-				}, M(I($c)("显示更多")), 1)) : q("", !0)
+				}, N(L(Z)("显示更多")), 1)) : q("", !0)
 			], 38)) : q("", !0)]),
 			_: 1
 		})], 8, ["disabled"]))], 2));
 	}
-}), [["__scopeId", "data-v-48f5738a"]]), pl = [
+}), [["__scopeId", "data-v-20f506b5"]]), ol = [
 	"checked",
 	"disabled",
 	"aria-label"
-], ml = {
+], sl = {
 	class: "sunday-switch__track",
 	"aria-hidden": "true"
-}, hl = { class: "sunday-switch__thumb" }, gl = {
+}, cl = { class: "sunday-switch__thumb" }, ll = {
 	key: 0,
 	class: "sunday-switch__label"
-}, _l = /* @__PURE__ */ vr({
+}, ul = /* @__PURE__ */ vr({
 	name: "SundaySwitch",
 	__name: "SundaySwitch",
 	props: /*@__PURE__*/ ti({
@@ -18128,11 +18368,11 @@ var el = [
 		let t = xi(e, "modelValue");
 		function n(e) {
 			let n = e.target;
-			t.value = n.checked, xn(() => {
+			t.value = n.checked, bn(() => {
 				n.checked = t.value;
 			});
 		}
-		return (r, i) => (V(), H("label", { class: j(["sunday-switch", { "sunday-switch--sm": e.size === "sm" }]) }, [
+		return (r, i) => (V(), H("label", { class: M(["sunday-switch", { "sunday-switch--sm": e.size === "sm" }]) }, [
 			W("input", {
 				class: "sunday-switch__input",
 				type: "checkbox",
@@ -18141,49 +18381,49 @@ var el = [
 				disabled: e.disabled,
 				"aria-label": e.label,
 				onChange: n
-			}, null, 40, pl),
-			W("span", ml, [W("span", hl, [Jr(r.$slots, "thumb")])]),
-			r.$slots.default ? (V(), H("span", gl, [Jr(r.$slots, "default")])) : q("", !0)
+			}, null, 40, ol),
+			W("span", sl, [W("span", cl, [Jr(r.$slots, "thumb")])]),
+			r.$slots.default ? (V(), H("span", ll, [Jr(r.$slots, "default")])) : q("", !0)
 		], 2));
 	}
-}), vl = { class: "nx2-page nx2-home" }, yl = {
+}), dl = { class: "nx2-page nx2-home" }, fl = {
 	class: "en-path",
 	"aria-label": "当前线路"
-}, bl = { class: "nx2-stations" }, xl = {
+}, pl = { class: "nx2-stations" }, ml = {
 	class: "nx2-station",
 	"data-home-block": "acceleration"
-}, Sl = { class: "nx2-station-top" }, Cl = { class: "nx2-station-state" }, wl = {
+}, hl = { class: "nx2-station-top" }, gl = { class: "nx2-station-state" }, _l = {
 	class: "nx2-station",
 	"data-home-block": "proxy"
-}, Tl = { class: "nx2-station-top" }, El = {
+}, vl = { class: "nx2-station-top" }, yl = {
 	key: 0,
 	class: "nx2-station-select"
-}, Dl = {
+}, bl = {
 	key: 1,
 	class: "nx2-station-state"
-}, Ol = {
+}, xl = {
 	key: 2,
 	class: "nx2-station-state"
-}, kl = {
+}, Sl = {
 	class: "nx2-station",
 	"data-home-block": "transfer"
-}, Al = { class: "nx2-station-icon" }, jl = ["disabled"], Ml = { class: "nx2-station-foot" }, Nl = ["title"], Pl = {
+}, Cl = { class: "nx2-station-icon" }, wl = ["disabled"], Tl = { class: "nx2-station-foot" }, El = ["title"], Dl = {
 	key: 0,
 	class: "nx2-group"
-}, Fl = { class: "nx2-group-head" }, Il = { class: "nx2-row-hint" }, Ll = { class: "nx2-rows" }, Rl = ["title"], zl = {
+}, Ol = { class: "nx2-group-head" }, kl = { class: "nx2-row-hint" }, Al = { class: "nx2-rows" }, jl = ["title"], Ml = {
 	key: 0,
 	class: "nx2-row-hint"
-}, Bl = { class: "nx2-mini-track" }, Vl = { class: "nx2-group" }, Hl = { class: "nx2-group-head" }, Ul = {
+}, Nl = { class: "nx2-mini-track" }, Pl = { class: "nx2-group" }, Fl = { class: "nx2-group-head" }, Il = {
 	class: "nx2-rows",
 	"data-network-strip": ""
-}, Wl = { class: "nx2-row nx2-row--cols" }, Gl = { class: "nx2-row-label" }, Kl = { class: "nx2-row-value" }, ql = { class: "nx2-row-hint nx2-mono" }, Jl = { class: "nx2-row nx2-row--cols" }, Yl = { class: "nx2-row-label" }, Xl = { class: "nx2-row-value nx2-mono" }, Zl = { class: "nx2-row-hint" }, Ql = {
+}, Ll = { class: "nx2-row nx2-row--cols" }, Rl = { class: "nx2-row-label" }, zl = { class: "nx2-row-value" }, Bl = { class: "nx2-row-hint nx2-mono" }, Vl = { class: "nx2-row nx2-row--cols" }, Hl = { class: "nx2-row-label" }, Ul = { class: "nx2-row-value nx2-mono" }, Wl = { class: "nx2-row-hint" }, Gl = {
 	__name: "HomeView",
 	props: { session: Object },
 	emits: ["navigate"],
 	setup(e, { emit: t }) {
-		let n = e, r = t, i = /* @__PURE__ */ F(""), a = J(() => !!n.session.accelerated), o = J(() => !!n.session.state?.proxy?.running), s = J(() => !!n.session.state?.proxy?.config_saved), c = J(() => n.session.state?.download_default || "读取中"), l = J(() => Object.entries(n.session.proxy?.proxies || {}).filter(([e, t]) => e !== "GLOBAL" && Array.isArray(t.all) && t.type === "Selector")), u = J(() => l.value[0] || null), d = J(() => u.value?.[1]?.all || []), f = J(() => u.value?.[1]?.now || ""), p = J(() => d.value.map((e) => ({
+		let n = e, r = t, i = /* @__PURE__ */ I(""), a = J(() => !!n.session.accelerated), o = J(() => !!n.session.state?.proxy?.running), s = J(() => !!n.session.state?.proxy?.config_saved), c = J(() => n.session.state?.download_default || "读取中"), l = J(() => Object.entries(n.session.proxy?.proxies || {}).filter(([e, t]) => e !== "GLOBAL" && Array.isArray(t.all) && t.type === "Selector")), u = J(() => l.value[0] || null), d = J(() => u.value?.[1]?.all || []), f = J(() => u.value?.[1]?.now || ""), p = J(() => d.value.map((e) => ({
 			value: e,
-			label: Rc(e)
+			label: Gc(e)
 		}))), m = J(() => Number(n.session.proxy?.proxies?.[f.value]?.history?.at(-1)?.delay || 0));
 		async function h(e) {
 			!e || !u.value || e === f.value || await n.session.selectNode(u.value[0], e);
@@ -18228,39 +18468,39 @@ var el = [
 			}
 			n.session.toggleProxy();
 		}
-		return (t, n) => (V(), H("div", vl, [
-			W("section", yl, [
-				W("div", null, [n[7] ||= W("span", null, "自动下载", -1), W("strong", null, M(a.value ? "本机加速" : "直接连接"), 1)]),
-				W("div", null, [n[8] ||= W("span", null, "指定代理", -1), W("strong", null, M(o.value ? "可用" : "等待开启"), 1)]),
-				W("div", null, [n[9] ||= W("span", null, "Windows 代理", -1), W("strong", null, M(e.session.systemProxyReady ? e.session.systemAccelerated ? "使用加速" : e.session.systemProxy?.enabled ? "其他代理" : "未开启" : "未知"), 1)])
+		return (t, n) => (V(), H("div", dl, [
+			W("section", fl, [
+				W("div", null, [n[7] ||= W("span", null, "自动下载", -1), W("strong", null, N(a.value ? "本机加速" : "直接连接"), 1)]),
+				W("div", null, [n[8] ||= W("span", null, "指定代理", -1), W("strong", null, N(o.value ? "可用" : "等待开启"), 1)]),
+				W("div", null, [n[9] ||= W("span", null, "Windows 代理", -1), W("strong", null, N(e.session.systemProxyReady ? e.session.systemAccelerated ? "使用加速" : e.session.systemProxy?.enabled ? "其他代理" : "未开启" : "未知"), 1)])
 			]),
-			W("div", bl, [W("section", xl, [W("div", Sl, [
-				W("span", { class: j(["nx2-station-icon", { "is-on": a.value }]) }, [G(I(Pc), {
+			W("div", pl, [W("section", ml, [W("div", hl, [
+				W("span", { class: M(["nx2-station-icon", { "is-on": a.value }]) }, [G(L(Vc), {
 					size: 18,
 					"stroke-width": 1.8
 				})], 2),
 				W("button", {
 					class: "en-link",
 					onClick: n[0] ||= (e) => r("navigate", "acceleration")
-				}, [n[10] ||= K("应用内加速", -1), G(I(ac), { size: 15 })]),
-				G(_l, {
+				}, [n[10] ||= K("应用内加速", -1), G(L(oc), { size: 15 })]),
+				G(ul, {
 					"data-acceleration": "",
 					label: "本机加速",
 					"model-value": a.value,
 					disabled: !!e.session.busy,
 					"onUpdate:modelValue": te
 				}, null, 8, ["model-value", "disabled"])
-			]), W("p", Cl, [K(M(a.value ? "已开启" : "未开启"), 1), o.value ? (V(), H(B, { key: 0 }, [K(" · 代理可用")], 64)) : q("", !0)])]), W("section", wl, [
-				W("div", Tl, [
-					W("span", { class: j(["nx2-station-icon", { "is-on": o.value }]) }, [G(I(hc), {
+			]), W("p", gl, [K(N(a.value ? "已开启" : "未开启"), 1), o.value ? (V(), H(B, { key: 0 }, [K(" · 代理可用")], 64)) : q("", !0)])]), W("section", _l, [
+				W("div", vl, [
+					W("span", { class: M(["nx2-station-icon", { "is-on": o.value }]) }, [G(L(_c), {
 						size: 18,
 						"stroke-width": 1.8
 					})], 2),
 					W("button", {
 						class: "en-link",
 						onClick: n[1] ||= (e) => r("navigate", "proxy")
-					}, [n[11] ||= K("代理与线路", -1), G(I(ac), { size: 15 })]),
-					s.value ? (V(), U(_l, {
+					}, [n[11] ||= K("代理与线路", -1), G(L(oc), { size: 15 })]),
+					s.value ? (V(), U(ul, {
 						key: 0,
 						"data-home-proxy": "",
 						label: "代理连接",
@@ -18272,9 +18512,9 @@ var el = [
 						class: "btn en-action btn--primary",
 						"data-home-proxy": "",
 						onClick: n[2] ||= (e) => r("navigate", "proxy")
-					}, [G(I(Cc), { size: 13 }), n[12] ||= K("添加订阅 ", -1)]))
+					}, [G(L(Oc), { size: 13 }), n[12] ||= K("添加订阅 ", -1)]))
 				]),
-				s.value && d.value.length ? (V(), H("div", El, [G($, {
+				s.value && d.value.length ? (V(), H("div", yl, [G($, {
 					"model-value": f.value,
 					options: p.value,
 					disabled: !!e.session.busy || !o.value,
@@ -18286,15 +18526,15 @@ var el = [
 					"model-value",
 					"options",
 					"disabled"
-				])])) : s.value ? (V(), H("p", Dl, "开启后加载线路")) : q("", !0),
-				o.value && m.value ? (V(), H("p", Ol, "当前线路 " + M(m.value) + " ms", 1)) : q("", !0)
+				])])) : s.value ? (V(), H("p", bl, "开启后加载线路")) : q("", !0),
+				o.value && m.value ? (V(), H("p", xl, "当前线路 " + N(m.value) + " ms", 1)) : q("", !0)
 			])]),
-			W("section", kl, [W("form", {
+			W("section", Sl, [W("form", {
 				class: "nx2-station-download",
 				"data-home-download": "",
 				onSubmit: X(D, ["prevent"])
 			}, [
-				W("span", Al, [G(I(sc), {
+				W("span", Cl, [G(L(lc), {
 					size: 18,
 					"stroke-width": 1.8
 				})]),
@@ -18310,73 +18550,73 @@ var el = [
 					"aria-label": "开始下载",
 					"data-home-download-submit": "",
 					disabled: !!e.session.busy || !i.value.trim()
-				}, [G(I(sc), {
+				}, [G(L(lc), {
 					size: 16,
 					"stroke-width": 2
-				})], 8, jl)
-			], 32), W("div", Ml, [W("span", {
+				})], 8, wl)
+			], 32), W("div", Tl, [W("span", {
 				class: "nx2-row-hint nx2-ellipsis",
 				title: c.value
-			}, "保存到 " + M(c.value), 9, Nl), W("button", {
+			}, "保存到 " + N(c.value), 9, El), W("button", {
 				class: "nx2-link",
 				"data-home-open": "transfer",
 				onClick: n[4] ||= (e) => r("navigate", "transfer")
 			}, [
 				n[13] ||= K(" 全部任务", -1),
-				_.value.length ? (V(), H(B, { key: 0 }, [K("（" + M(_.value.length) + "）", 1)], 64)) : q("", !0),
-				G(I(ac), { size: 12 })
+				_.value.length ? (V(), H(B, { key: 0 }, [K("（" + N(_.value.length) + "）", 1)], 64)) : q("", !0),
+				G(L(oc), { size: 12 })
 			])])]),
-			v.value.length ? (V(), H("section", Pl, [W("header", Fl, [n[14] ||= W("h2", null, "下载队列", -1), W("span", Il, M(I(Fc)(y.value)), 1)]), W("div", Ll, [(V(!0), H(B, null, z(v.value, (e) => (V(), H("div", {
+			v.value.length ? (V(), H("section", Dl, [W("header", Ol, [n[14] ||= W("h2", null, "下载队列", -1), W("span", kl, N(L(Hc)(y.value)), 1)]), W("div", Al, [(V(!0), H(B, null, z(v.value, (e) => (V(), H("div", {
 				key: e.gid,
 				class: "nx2-row nx2-row--task"
 			}, [
 				W("span", {
 					class: "nx2-row-value nx2-ellipsis",
 					title: e.filename
-				}, M(e.filename), 9, Rl),
-				e.status === "active" ? (V(), H("span", zl, M(I(Fc)(e.downloadSpeed)), 1)) : (V(), H("span", {
+				}, N(e.filename), 9, jl),
+				e.status === "active" ? (V(), H("span", Ml, N(L(Hc)(e.downloadSpeed)), 1)) : (V(), H("span", {
 					key: 1,
-					class: j(["nx2-tag", { "is-bad": e.status === "error" }])
-				}, M(E(e.status)), 3)),
-				W("span", Bl, [W("span", { style: de({ width: `${ee(e)}%` }) }, null, 4)])
+					class: M(["nx2-tag", { "is-bad": e.status === "error" }])
+				}, N(E(e.status)), 3)),
+				W("span", Nl, [W("span", { style: ue({ width: `${ee(e)}%` }) }, null, 4)])
 			]))), 128))])])) : q("", !0),
-			W("section", Vl, [W("header", Hl, [
+			W("section", Pl, [W("header", Fl, [
 				n[16] ||= W("h2", null, "网络", -1),
-				W("span", { class: j(["nx2-tag", `is-${C.value.tone}`]) }, M(C.value.text), 3),
+				W("span", { class: M(["nx2-tag", `is-${C.value.tone}`]) }, N(C.value.text), 3),
 				W("button", {
 					class: "nx2-link",
 					"data-home-diagnose": "",
 					onClick: n[5] ||= (e) => r("navigate", "diagnose")
-				}, [n[15] ||= K("检查网络", -1), G(I(ac), { size: 12 })])
-			]), W("div", Ul, [W("div", Wl, [
-				W("span", Gl, [G(I(Mc), {
+				}, [n[15] ||= K("检查网络", -1), G(L(oc), { size: 12 })])
+			]), W("div", Il, [W("div", Ll, [
+				W("span", Rl, [G(L(zc), {
 					size: 12,
 					"stroke-width": 1.9
 				}), n[17] ||= K("连接", -1)]),
-				W("span", Kl, M(b.value?.name || (e.session.interfacesReady ? "暂无连接" : "读取中")), 1),
-				W("span", ql, M(x.value || "无地址"), 1)
-			]), W("div", Jl, [
-				W("span", Yl, [G(I(Ec), {
+				W("span", zl, N(b.value?.name || (e.session.interfacesReady ? "暂无连接" : "读取中")), 1),
+				W("span", Bl, N(x.value || "无地址"), 1)
+			]), W("div", Vl, [
+				W("span", Hl, [G(L(jc), {
 					size: 12,
 					"stroke-width": 1.9
 				}), n[18] ||= K("网关", -1)]),
-				W("span", Xl, M(S.value || "没有默认网关"), 1),
-				W("span", Zl, M(w.value ? w.value.failures > 0 ? "上次检查有未通过项" : "上次检查通过" : "还没检查过"), 1)
+				W("span", Ul, N(S.value || "没有默认网关"), 1),
+				W("span", Wl, N(w.value ? w.value.failures > 0 ? "上次检查有未通过项" : "上次检查通过" : "还没检查过"), 1)
 			])])]),
 			W("button", {
 				class: "btn en-action btn--ghost nx2-wide",
 				"data-home-open": "devices",
 				onClick: n[6] ||= (e) => r("navigate", "devices")
-			}, [n[19] ||= K(" 我的设备", -1), G(I(ac), { size: 13 })])
+			}, [n[19] ||= K(" 我的设备", -1), G(L(oc), { size: 13 })])
 		]));
 	}
 };
 //#endregion
 //#region src/composables/radioGroupKeyboard.ts
-function $l(e) {
-	eu(e, "radio");
+function Kl(e) {
+	ql(e, "radio");
 }
-function eu(e, t, n = !0) {
+function ql(e, t, n = !0) {
 	let r = e.currentTarget, i = e.target;
 	if (!(r instanceof HTMLElement) || !(i instanceof Element)) return;
 	let a = i.closest(`button[role="${t}"]`);
@@ -18397,12 +18637,12 @@ function eu(e, t, n = !0) {
 }
 //#endregion
 //#region src/components/SundaySegmented.vue?vue&type=script&setup=true&lang.ts
-var tu = ["aria-label", "aria-disabled"], nu = [
+var Jl = ["aria-label", "aria-disabled"], Yl = [
 	"disabled",
 	"aria-checked",
 	"tabindex",
 	"onClick"
-], ru = /* @__PURE__ */ vr({
+], Xl = /* @__PURE__ */ vr({
 	name: "SundaySegmented",
 	__name: "SundaySegmented",
 	props: {
@@ -18413,7 +18653,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 	},
 	emits: ["update:modelValue"],
 	setup(e, { emit: t }) {
-		let n = e, r = t, i = /* @__PURE__ */ F(null), a = /* @__PURE__ */ F(null), o = J(() => n.options.some((e) => e.value === n.modelValue)), s = J(() => o.value ? n.modelValue : n.options[0]?.value), c = null, l = 0;
+		let n = e, r = t, i = /* @__PURE__ */ I(null), a = /* @__PURE__ */ I(null), o = J(() => n.options.some((e) => e.value === n.modelValue)), s = J(() => o.value ? n.modelValue : n.options[0]?.value), c = null, l = 0;
 		function u() {
 			let e = i.value, t = a.value;
 			if (!e || !t) return;
@@ -18436,7 +18676,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			t.querySelectorAll("[role=\"radio\"]")[r]?.focus();
 		}
 		function p(e) {
-			n.disabled || (e !== n.modelValue && r("update:modelValue", e), xn(() => {
+			n.disabled || (e !== n.modelValue && r("update:modelValue", e), bn(() => {
 				u(), f(e);
 			}));
 		}
@@ -18445,7 +18685,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 		}), Lr(() => {
 			c?.disconnect(), cancelAnimationFrame(l);
 		}), zn(() => [n.modelValue, ...n.options.flatMap((e) => [e.value, e.label])], () => {
-			xn(() => u());
+			bn(() => u());
 		}), (t, n) => (V(), H("div", {
 			ref_key: "rootEl",
 			ref: i,
@@ -18453,7 +18693,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			role: "radiogroup",
 			"aria-label": e.label,
 			"aria-disabled": e.disabled || void 0,
-			onKeydown: n[0] ||= (t) => !e.disabled && I($l)(t)
+			onKeydown: n[0] ||= (t) => !e.disabled && L(Kl)(t)
 		}, [R(W("span", {
 			ref_key: "indicatorEl",
 			ref: a,
@@ -18468,78 +18708,78 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			"aria-checked": t.value === e.modelValue,
 			tabindex: t.value === s.value ? 0 : -1,
 			onClick: (e) => p(t.value)
-		}, M(t.label), 9, nu))), 128))], 40, tu));
+		}, N(t.label), 9, Yl))), 128))], 40, Jl));
 	}
-}), iu = ["aria-label"], au = { class: "download-section__heading" }, ou = { class: "download-section__hint" }, su = [
+}), Zl = ["aria-label"], Ql = { class: "download-section__heading" }, $l = { class: "download-section__hint" }, eu = [
 	"aria-label",
 	"title",
 	"aria-expanded"
-], cu = {
+], tu = {
 	key: 0,
 	class: "download-options",
 	"data-download-settings": ""
-}, lu = { class: "nx2-form-grid" }, uu = { class: "nx2-form-actions" }, du = ["disabled"], fu = { class: "download-composer__line" }, pu = [
+}, nu = { class: "nx2-form-grid" }, ru = { class: "nx2-form-actions" }, iu = ["disabled"], au = { class: "download-composer__line" }, ou = [
 	"onKeydown",
 	"placeholder",
 	"aria-label"
-], mu = ["disabled"], hu = { class: "download-composer__footer" }, gu = { class: "download-destination" }, _u = ["title"], vu = ["aria-expanded"], yu = {
+], su = ["disabled"], cu = { class: "download-composer__footer" }, lu = { class: "download-destination" }, uu = ["title"], du = ["aria-expanded"], fu = {
 	key: 0,
 	class: "nx2-dir-editor download-options"
-}, bu = ["aria-label"], xu = ["disabled"], Su = ["disabled"], Cu = ["disabled"], wu = {
+}, pu = ["aria-label"], mu = ["disabled"], hu = ["disabled"], gu = ["disabled"], _u = {
 	key: 1,
 	class: "nx2-form-grid download-options"
-}, Tu = ["onKeydown", "placeholder"], Eu = ["onKeydown", "placeholder"], Du = { class: "download-file-toolbar" }, Ou = { class: "download-throughput" }, ku = { class: "download-list" }, Au = [
+}, vu = ["onKeydown", "placeholder"], yu = ["onKeydown", "placeholder"], bu = { class: "download-file-toolbar" }, xu = { class: "download-throughput" }, Su = { class: "download-list" }, Cu = [
 	"data-task",
 	"data-stage",
 	"title",
 	"onDblclick"
-], ju = { class: "download-row__icon" }, Mu = { class: "download-row__body" }, Nu = { class: "download-row__title" }, Pu = ["title"], Fu = {
+], wu = { class: "download-row__icon" }, Tu = { class: "download-row__body" }, Eu = { class: "download-row__title" }, Du = ["title"], Ou = {
 	key: 0,
 	class: "download-row__version"
-}, Iu = { class: "download-row__meta" }, Lu = { key: 0 }, Ru = {
+}, ku = { class: "download-row__meta" }, Au = { key: 0 }, ju = {
 	key: 0,
 	class: "download-row__progress"
-}, zu = [
+}, Mu = [
 	"value",
 	"max",
 	"aria-label"
-], Bu = {
+], Nu = {
 	key: 1,
 	"data-task-error": "",
 	class: "download-error",
 	role: "alert"
-}, Vu = ["title"], Hu = { class: "download-row__actions" }, Uu = [
+}, Pu = ["title"], Fu = { class: "download-row__actions" }, Iu = [
 	"aria-label",
 	"title",
 	"disabled",
 	"onClick"
-], Wu = [
+], Lu = [
 	"aria-label",
 	"title",
 	"disabled",
 	"onClick"
-], Gu = ["onClick"], Ku = [
+], Ru = ["onClick"], zu = [
 	"aria-label",
 	"title",
 	"disabled",
 	"onClick"
-], qu = [
+], Bu = [
 	"aria-label",
 	"title",
 	"aria-expanded",
 	"onClick"
-], Ju = {
+], Vu = {
 	key: 0,
 	class: "download-row__expanded"
-}, Yu = { class: "download-detail-path" }, Xu = { class: "download-detail-controls" }, Zu = ["disabled", "onClick"], Qu = ["onClick"], $u = {
+}, Hu = { class: "download-detail-path" }, Uu = { class: "download-detail-controls" }, Wu = ["disabled", "onClick"], Gu = ["onClick"], Ku = {
 	key: 0,
 	class: "download-empty",
 	role: "status"
-}, ed = {
+}, qu = {
 	__name: "TransferView",
 	props: { session: Object },
 	setup(t) {
-		let n = t, r = /* @__PURE__ */ F("active"), i = /* @__PURE__ */ F(""), a = /* @__PURE__ */ F(""), o = /* @__PURE__ */ F(""), s = /* @__PURE__ */ F("auto"), c = /* @__PURE__ */ F(!1), l = /* @__PURE__ */ F(8), u = /* @__PURE__ */ F(0), d = /* @__PURE__ */ F(!1), f = /* @__PURE__ */ F(""), p = /* @__PURE__ */ F(!1), m = /* @__PURE__ */ F(!1), h = /* @__PURE__ */ F(""), g = [
+		let n = t, r = /* @__PURE__ */ I("active"), i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I(""), o = /* @__PURE__ */ I(""), s = /* @__PURE__ */ I("auto"), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ I(8), u = /* @__PURE__ */ I(0), d = /* @__PURE__ */ I(!1), f = /* @__PURE__ */ I(""), p = /* @__PURE__ */ I(!1), m = /* @__PURE__ */ I(!1), h = /* @__PURE__ */ I(""), g = [
 			1,
 			2,
 			4,
@@ -18579,7 +18819,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				label: Z("当前代理"),
 				disabled: !n.session.state?.proxy?.running
 			}
-		]), y = /* @__PURE__ */ It({}), b = /* @__PURE__ */ It({}), x = /* @__PURE__ */ F("3"), S = /* @__PURE__ */ F("5"), C = /* @__PURE__ */ F("0"), w = /* @__PURE__ */ F(!1), T = /* @__PURE__ */ F(!1), E = J(() => [
+		]), y = /* @__PURE__ */ Ft({}), b = /* @__PURE__ */ Ft({}), x = /* @__PURE__ */ I("3"), S = /* @__PURE__ */ I("5"), C = /* @__PURE__ */ I("0"), w = /* @__PURE__ */ I(!1), T = /* @__PURE__ */ I(!1), E = J(() => [
 			1,
 			2,
 			3,
@@ -18601,34 +18841,34 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 		}))), D = J(() => n.session.state?.download_default || Z("读取中")), te = J(() => String(n.session.state?.settings?.download?.directory || "")), O = J(() => [
 			{
 				value: "active",
-				label: Z("进行中 {count}", { count: k.value })
+				label: Z("进行中 {count}", { count: A.value })
 			},
 			{
 				value: "complete",
-				label: Z("已完成 {count}", { count: ie.value })
+				label: Z("已完成 {count}", { count: re.value })
 			},
 			{
 				value: "all",
 				label: Z("全部")
 			}
-		]), ne = J(() => n.session.tasks.reduce((e, t) => e + (Number(t.downloadSpeed) || 0), 0)), re = J(() => n.session.tasks.map((e) => ({
+		]), ne = J(() => n.session.tasks.reduce((e, t) => e + (Number(t.downloadSpeed) || 0), 0)), k = J(() => n.session.tasks.map((e) => ({
 			...n.session.state?.downloads?.find((t) => t.gid === e.gid),
 			...e
-		})).filter((e) => r.value === "all" || (r.value === "complete" ? e.status === "complete" : !["complete", "removed"].includes(e.status)))), k = J(() => n.session.tasks.filter((e) => !["complete", "removed"].includes(e.status)).length), ie = J(() => n.session.tasks.filter((e) => e.status === "complete").length);
+		})).filter((e) => r.value === "all" || (r.value === "complete" ? e.status === "complete" : !["complete", "removed"].includes(e.status)))), A = J(() => n.session.tasks.filter((e) => !["complete", "removed"].includes(e.status)).length), re = J(() => n.session.tasks.filter((e) => e.status === "complete").length);
 		zn(() => n.session.state?.settings?.download, (e) => {
 			e && (x.value = String(e.concurrency ?? 3), S.value = String(e.max_tries ?? 5), C.value = String(e.bytes_per_second ?? 0));
 		}, {
 			immediate: !0,
 			deep: !0
 		});
-		function A(e) {
+		function j(e) {
 			return Math.min(100, Number(e.completedLength || 0) / Math.max(1, Number(e.totalLength || 0)) * 100);
 		}
-		function ae(e) {
+		function ie(e) {
 			let t = (Number(e.totalLength || 0) - Number(e.completedLength || 0)) / Math.max(0, Number(e.downloadSpeed || 0));
 			return Number.isFinite(t) && t > 0 ? t < 60 ? Z("约 {count} 秒", { count: Math.ceil(t) }) : Z("约 {count} 分钟", { count: Math.ceil(t / 60) }) : Z("等待传输");
 		}
-		async function oe() {
+		async function ae() {
 			if (n.session.busy || !i.value.trim()) return;
 			let e = a.value.trim(), t = {
 				url: i.value.trim(),
@@ -18641,7 +18881,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			}, r = await n.session.run("transfer.add", t, "已开始下载");
 			r && !r.cancelled && (i.value = "", a.value = "", o.value = "", await n.session.loadTasks());
 		}
-		function se(e) {
+		function oe(e) {
 			d.value = !1;
 			let t = (e.dataTransfer?.getData("text/uri-list") || e.dataTransfer?.getData("text/plain") || "").split(/\r?\n/).map((e) => e.trim()).find(Boolean);
 			if (!t || !/^https?:\/\//i.test(t)) {
@@ -18650,13 +18890,13 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			}
 			i.value = t, n.session.notice = "链接已填入，点「开始下载」";
 		}
-		async function ce(e, t) {
+		async function se(e, t) {
 			e.status === "recoverable" && t === "resume" && !await n.session.run("transfer.recover", {}) || (await n.session.run("transfer.action", {
 				gid: e.gid,
 				action: t
 			}), await n.session.loadTasks());
 		}
-		async function le(e, t) {
+		async function ce(e, t) {
 			if (!(b[e.gid] || t === (y[e.gid] || "0"))) {
 				b[e.gid] = !0;
 				try {
@@ -18671,11 +18911,11 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				}
 			}
 		}
-		async function ue(e) {
+		async function le(e) {
 			let t = await n.session.run("transfer.verify", { gid: e.gid });
 			t && (t.verified === !1 ? n.session.error = "文件与预期校验值不一致，请核对下载来源" : n.session.notice = t.verified === !0 ? "文件校验通过" : `文件校验值：${t.sha256}`);
 		}
-		function de(e) {
+		function ue(e) {
 			let t = e.path || [e.directory, e.filename].filter(Boolean).join("\\");
 			if (!t) {
 				n.session.error = "还没有文件路径，稍后刷新一次";
@@ -18683,14 +18923,14 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			}
 			n.session.openFile(t);
 		}
-		function fe() {
+		function de() {
 			h.value = te.value || D.value, p.value = !0;
 		}
-		async function pe() {
+		async function fe() {
 			let e = await n.session.pickDirectory();
 			e && (h.value = e);
 		}
-		async function me(e) {
+		async function pe(e) {
 			if (!m.value) {
 				m.value = !0;
 				try {
@@ -18703,7 +18943,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				}
 			}
 		}
-		async function he() {
+		async function me() {
 			if (!T.value) {
 				T.value = !0;
 				try {
@@ -18720,28 +18960,28 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				}
 			}
 		}
-		return (n, k) => (V(), H("section", {
+		return (n, A) => (V(), H("section", {
 			class: "download-section download-files",
-			"aria-label": I(Z)("文件下载")
+			"aria-label": L(Z)("文件下载")
 		}, [
-			W("header", au, [
-				W("h2", null, M(I(Z)("文件下载")), 1),
-				W("span", ou, M(I(Z)("链接与浏览器文件")), 1),
+			W("header", Ql, [
+				W("h2", null, N(L(Z)("文件下载")), 1),
+				W("span", $l, N(L(Z)("链接与浏览器文件")), 1),
 				W("button", {
 					type: "button",
 					class: "btn btn--ghost download-icon-button",
-					"aria-label": I(Z)("下载设置"),
-					title: I(Z)("下载设置"),
+					"aria-label": L(Z)("下载设置"),
+					title: L(Z)("下载设置"),
 					"aria-expanded": w.value,
-					onClick: k[0] ||= (e) => w.value = !w.value
-				}, [G(I(Oc), { size: 16 })], 8, su)
+					onClick: A[0] ||= (e) => w.value = !w.value
+				}, [G(L(Pc), { size: 16 })], 8, eu)
 			]),
-			w.value ? (V(), H("section", cu, [W("div", lu, [
-				W("div", null, [W("span", null, M(I(Z)("同时下载")), 1), G($, {
+			w.value ? (V(), H("section", tu, [W("div", nu, [
+				W("div", null, [W("span", null, N(L(Z)("同时下载")), 1), G($, {
 					modelValue: x.value,
-					"onUpdate:modelValue": k[1] ||= (e) => x.value = e,
+					"onUpdate:modelValue": A[1] ||= (e) => x.value = e,
 					options: E.value,
-					"aria-label": I(Z)("同时下载数量"),
+					"aria-label": L(Z)("同时下载数量"),
 					"data-download-concurrency": "",
 					"menu-min-width": 110
 				}, null, 8, [
@@ -18749,11 +18989,11 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					"options",
 					"aria-label"
 				])]),
-				W("div", null, [W("span", null, M(I(Z)("失败重试")), 1), G($, {
+				W("div", null, [W("span", null, N(L(Z)("失败重试")), 1), G($, {
 					modelValue: S.value,
-					"onUpdate:modelValue": k[2] ||= (e) => S.value = e,
+					"onUpdate:modelValue": A[2] ||= (e) => S.value = e,
 					options: ee.value,
-					"aria-label": I(Z)("失败重试次数"),
+					"aria-label": L(Z)("失败重试次数"),
 					"data-download-retries": "",
 					"menu-min-width": 110
 				}, null, 8, [
@@ -18761,11 +19001,11 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					"options",
 					"aria-label"
 				])]),
-				W("div", null, [W("span", null, M(I(Z)("全局限速")), 1), G($, {
+				W("div", null, [W("span", null, N(L(Z)("全局限速")), 1), G($, {
 					modelValue: C.value,
-					"onUpdate:modelValue": k[3] ||= (e) => C.value = e,
+					"onUpdate:modelValue": A[3] ||= (e) => C.value = e,
 					options: _.value,
-					"aria-label": I(Z)("全局下载限速"),
+					"aria-label": L(Z)("全局下载限速"),
 					"data-download-limit": "",
 					"menu-min-width": 120
 				}, null, 8, [
@@ -18773,141 +19013,141 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					"options",
 					"aria-label"
 				])]),
-				W("div", uu, [W("button", {
+				W("div", ru, [W("button", {
 					type: "button",
 					class: "btn btn--secondary",
 					disabled: T.value,
-					onClick: he
-				}, M(I(Z)("保存设置")), 9, du)])
+					onClick: me
+				}, N(L(Z)("保存设置")), 9, iu)])
 			])])) : q("", !0),
 			W("form", {
-				class: j(["download-composer", { "is-dragging": d.value }]),
+				class: M(["download-composer", { "is-dragging": d.value }]),
 				"data-download-drop": "",
-				onSubmit: X(oe, ["prevent"]),
-				onDragover: k[15] ||= X(() => {}, ["prevent"]),
-				onDragenter: k[16] ||= X((e) => d.value = !0, ["prevent"]),
-				onDragleave: k[17] ||= (e) => d.value = !1,
-				onDrop: X(se, ["prevent"])
+				onSubmit: X(ae, ["prevent"]),
+				onDragover: A[15] ||= X(() => {}, ["prevent"]),
+				onDragenter: A[16] ||= X((e) => d.value = !0, ["prevent"]),
+				onDragleave: A[17] ||= (e) => d.value = !1,
+				onDrop: X(oe, ["prevent"])
 			}, [
-				W("div", fu, [
-					G(I(_c), {
+				W("div", au, [
+					G(L(xc), {
 						size: 16,
 						"aria-hidden": "true"
 					}),
 					R(W("input", {
-						"onUpdate:modelValue": k[4] ||= (e) => i.value = e,
+						"onUpdate:modelValue": A[4] ||= (e) => i.value = e,
 						name: "url",
 						required: "",
-						onKeydown: Es(X(oe, ["prevent"]), ["enter"]),
-						placeholder: I(Z)("粘贴下载链接，或拖到这里"),
-						"aria-label": I(Z)("下载链接")
-					}, null, 40, pu), [[Y, i.value]]),
+						onKeydown: Es(X(ae, ["prevent"]), ["enter"]),
+						placeholder: L(Z)("粘贴下载链接，或拖到这里"),
+						"aria-label": L(Z)("下载链接")
+					}, null, 40, ou), [[Y, i.value]]),
 					W("button", {
 						type: "button",
 						class: "btn btn--primary download-action",
 						disabled: !!t.session.busy || !i.value.trim(),
-						onClick: oe
-					}, [G(I(Qs), { size: 14 }), K(M(I(Z)("开始下载")), 1)], 8, mu)
+						onClick: ae
+					}, [G(L($s), { size: 14 }), K(N(L(Z)("开始下载")), 1)], 8, su)
 				]),
-				W("div", hu, [W("div", gu, [
-					G(I(pc), {
+				W("div", cu, [W("div", lu, [
+					G(L(hc), {
 						size: 13,
 						"aria-hidden": "true"
 					}),
-					W("span", null, M(I(Z)("保存到")), 1),
+					W("span", null, N(L(Z)("保存到")), 1),
 					W("b", {
 						"data-download-default": "",
 						title: D.value
-					}, M(D.value), 9, _u),
+					}, N(D.value), 9, uu),
 					p.value ? q("", !0) : (V(), H("button", {
 						key: 0,
 						type: "button",
 						class: "btn btn--ghost",
 						"data-change-directory": "",
-						onClick: fe
-					}, M(I(Z)("更改")), 1))
+						onClick: de
+					}, N(L(Z)("更改")), 1))
 				]), W("button", {
 					type: "button",
 					class: "btn btn--ghost",
 					"aria-expanded": c.value,
-					onClick: k[5] ||= (e) => c.value = !c.value
-				}, [K(M(I(Z)("更多选项")), 1), (V(), U(Gr(c.value ? I(oc) : I(ic)), { size: 12 }))], 8, vu)]),
-				p.value ? (V(), H("div", yu, [
+					onClick: A[5] ||= (e) => c.value = !c.value
+				}, [K(N(L(Z)("更多选项")), 1), (V(), U(Gr(c.value ? L(sc) : L(ac)), { size: 12 }))], 8, du)]),
+				p.value ? (V(), H("div", fu, [
 					R(W("input", {
-						"onUpdate:modelValue": k[6] ||= (e) => h.value = e,
+						"onUpdate:modelValue": A[6] ||= (e) => h.value = e,
 						class: "nx2-input",
 						"data-download-directory": "",
-						"aria-label": I(Z)("下载默认保存位置"),
+						"aria-label": L(Z)("下载默认保存位置"),
 						placeholder: "D:\\Downloads"
-					}, null, 8, bu), [[Y, h.value]]),
+					}, null, 8, pu), [[Y, h.value]]),
 					W("button", {
 						type: "button",
 						class: "btn btn--secondary",
 						"data-browse-directory": "",
-						onClick: pe
-					}, M(I(Z)("浏览…")), 1),
+						onClick: fe
+					}, N(L(Z)("浏览…")), 1),
 					W("button", {
 						type: "button",
 						class: "btn btn--primary",
 						disabled: m.value,
-						onClick: k[7] ||= (e) => me(h.value.trim())
-					}, M(I(Z)("保存")), 9, xu),
+						onClick: A[7] ||= (e) => pe(h.value.trim())
+					}, N(L(Z)("保存")), 9, mu),
 					W("button", {
 						type: "button",
 						class: "btn btn--ghost",
 						disabled: m.value,
-						onClick: k[8] ||= (e) => p.value = !1
-					}, M(I(Z)("取消")), 9, Su),
+						onClick: A[8] ||= (e) => p.value = !1
+					}, N(L(Z)("取消")), 9, hu),
 					te.value ? (V(), H("button", {
 						key: 0,
 						type: "button",
 						class: "btn btn--ghost",
 						disabled: m.value,
-						onClick: k[9] ||= (e) => me("")
-					}, M(I(Z)("恢复默认")), 9, Cu)) : q("", !0)
+						onClick: A[9] ||= (e) => pe("")
+					}, N(L(Z)("恢复默认")), 9, gu)) : q("", !0)
 				])) : q("", !0),
-				c.value ? (V(), H("div", wu, [
-					W("label", null, [W("span", null, M(I(Z)("文件名")), 1), R(W("input", {
-						"onUpdate:modelValue": k[10] ||= (e) => a.value = e,
+				c.value ? (V(), H("div", _u, [
+					W("label", null, [W("span", null, N(L(Z)("文件名")), 1), R(W("input", {
+						"onUpdate:modelValue": A[10] ||= (e) => a.value = e,
 						class: "nx2-input",
-						onKeydown: Es(X(oe, ["prevent"]), ["enter"]),
-						placeholder: I(Z)("自动使用链接中的文件名")
-					}, null, 40, Tu), [[Y, a.value]])]),
-					W("div", null, [W("span", null, M(I(Z)("并行数量")), 1), G($, {
+						onKeydown: Es(X(ae, ["prevent"]), ["enter"]),
+						placeholder: L(Z)("自动使用链接中的文件名")
+					}, null, 40, vu), [[Y, a.value]])]),
+					W("div", null, [W("span", null, N(L(Z)("并行数量")), 1), G($, {
 						"model-value": String(l.value),
-						options: I(g),
-						"aria-label": I(Z)("并行数量"),
+						options: L(g),
+						"aria-label": L(Z)("并行数量"),
 						"data-transfer-connections": "",
 						"menu-min-width": 100,
-						"onUpdate:modelValue": k[11] ||= (e) => l.value = Number(e)
+						"onUpdate:modelValue": A[11] ||= (e) => l.value = Number(e)
 					}, null, 8, [
 						"model-value",
 						"options",
 						"aria-label"
 					])]),
-					W("div", null, [W("span", null, M(I(Z)("本次限速")), 1), G($, {
+					W("div", null, [W("span", null, N(L(Z)("本次限速")), 1), G($, {
 						"model-value": String(u.value),
 						options: _.value,
-						"aria-label": I(Z)("下载限速"),
+						"aria-label": L(Z)("下载限速"),
 						"data-transfer-speed": "",
 						"menu-min-width": 120,
-						"onUpdate:modelValue": k[12] ||= (e) => u.value = Number(e)
+						"onUpdate:modelValue": A[12] ||= (e) => u.value = Number(e)
 					}, null, 8, [
 						"model-value",
 						"options",
 						"aria-label"
 					])]),
-					W("label", null, [W("span", null, M(I(Z)("SHA-256（可选）")), 1), R(W("input", {
-						"onUpdate:modelValue": k[13] ||= (e) => o.value = e,
+					W("label", null, [W("span", null, N(L(Z)("SHA-256（可选）")), 1), R(W("input", {
+						"onUpdate:modelValue": A[13] ||= (e) => o.value = e,
 						class: "nx2-input",
-						onKeydown: Es(X(oe, ["prevent"]), ["enter"]),
-						placeholder: I(Z)("下载完成后自动校验")
-					}, null, 40, Eu), [[Y, o.value]])]),
-					W("div", null, [W("span", null, M(I(Z)("线路")), 1), G($, {
+						onKeydown: Es(X(ae, ["prevent"]), ["enter"]),
+						placeholder: L(Z)("下载完成后自动校验")
+					}, null, 40, yu), [[Y, o.value]])]),
+					W("div", null, [W("span", null, N(L(Z)("线路")), 1), G($, {
 						modelValue: s.value,
-						"onUpdate:modelValue": k[14] ||= (e) => s.value = e,
+						"onUpdate:modelValue": A[14] ||= (e) => s.value = e,
 						options: v.value,
-						"aria-label": I(Z)("下载线路"),
+						"aria-label": L(Z)("下载线路"),
 						"data-transfer-route": "",
 						"menu-min-width": 180
 					}, null, 8, [
@@ -18917,121 +19157,121 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					])])
 				])) : q("", !0)
 			], 34),
-			W("div", Du, [G(ru, {
+			W("div", bu, [G(Xl, {
 				modelValue: r.value,
-				"onUpdate:modelValue": k[18] ||= (e) => r.value = e,
+				"onUpdate:modelValue": A[18] ||= (e) => r.value = e,
 				options: O.value,
-				label: I(Z)("筛选文件下载")
+				label: L(Z)("筛选文件下载")
 			}, null, 8, [
 				"modelValue",
 				"options",
 				"label"
-			]), W("span", Ou, [
-				G(I(Qs), {
+			]), W("span", xu, [
+				G(L($s), {
 					size: 13,
 					"aria-hidden": "true"
 				}),
-				K(M(I(Fc)(ne.value)), 1),
-				W("span", null, M(I(Z)("总速度")), 1)
+				K(N(L(Hc)(ne.value)), 1),
+				W("span", null, N(L(Z)("总速度")), 1)
 			])]),
-			W("div", ku, [(V(!0), H(B, null, z(re.value, (n) => (V(), H("article", {
+			W("div", Su, [(V(!0), H(B, null, z(k.value, (n) => (V(), H("article", {
 				key: n.gid,
 				class: "download-row",
 				"data-task": n.gid,
 				"data-stage": n.status,
-				title: n.status === "complete" ? I(Z)("双击打开文件") : "",
-				onDblclick: (e) => n.status === "complete" && de(n)
+				title: n.status === "complete" ? L(Z)("双击打开文件") : "",
+				onDblclick: (e) => n.status === "complete" && ue(n)
 			}, [
-				W("span", ju, [G(I(fc), {
+				W("span", wu, [G(L(mc), {
 					size: 19,
 					"stroke-width": 1.65,
 					"aria-hidden": "true"
 				})]),
-				W("div", Mu, [
-					W("div", Nu, [W("strong", { title: n.filename }, M(n.filename || I(Z)("未命名下载")), 9, Pu), n.source === "browser" ? (V(), H("span", Fu, M(I(Z)("浏览器")), 1)) : q("", !0)]),
-					W("div", Iu, [
-						W("span", { class: j(["download-state", { "is-error": n.status === "error" }]) }, [n.status === "complete" ? (V(), U(I(rc), {
+				W("div", Tu, [
+					W("div", Eu, [W("strong", { title: n.filename }, N(n.filename || L(Z)("未命名下载")), 9, Du), n.source === "browser" ? (V(), H("span", Ou, N(L(Z)("浏览器")), 1)) : q("", !0)]),
+					W("div", ku, [
+						W("span", { class: M(["download-state", { "is-error": n.status === "error" }]) }, [n.status === "complete" ? (V(), U(L(ic), {
 							key: 0,
 							size: 12,
 							"aria-hidden": "true"
-						})) : n.status === "paused" ? (V(), U(I(xc), {
+						})) : n.status === "paused" ? (V(), U(L(Ec), {
 							key: 1,
 							size: 12,
 							"aria-hidden": "true"
-						})) : n.status === "active" ? (V(), U(I(vc), {
+						})) : n.status === "active" ? (V(), U(L(Sc), {
 							key: 2,
 							size: 12,
 							class: "download-spin",
 							"aria-hidden": "true"
-						})) : q("", !0), K(M(I(Z)(I(Ic)(n.status))), 1)], 2),
-						W("span", null, [K(M(I(e)(n.completedLength)), 1), Number(n.totalLength) > 0 ? (V(), H(B, { key: 0 }, [K(" / " + M(I(e)(n.totalLength)), 1)], 64)) : (V(), H(B, { key: 1 }, [K(" · " + M(I(Z)("总量待确认")), 1)], 64))]),
-						n.status === "active" ? (V(), H("span", Lu, M(I(Fc)(n.downloadSpeed)) + " · " + M(ae(n)), 1)) : q("", !0)
+						})) : q("", !0), K(N(L(Z)(L(Uc)(n.status))), 1)], 2),
+						W("span", null, [K(N(L(e)(n.completedLength)), 1), Number(n.totalLength) > 0 ? (V(), H(B, { key: 0 }, [K(" / " + N(L(e)(n.totalLength)), 1)], 64)) : (V(), H(B, { key: 1 }, [K(" · " + N(L(Z)("总量待确认")), 1)], 64))]),
+						n.status === "active" ? (V(), H("span", Au, N(L(Hc)(n.downloadSpeed)) + " · " + N(ie(n)), 1)) : q("", !0)
 					]),
-					Number(n.totalLength) > 0 && !["complete", "removed"].includes(n.status) ? (V(), H("div", Ru, [W("progress", {
+					Number(n.totalLength) > 0 && !["complete", "removed"].includes(n.status) ? (V(), H("div", ju, [W("progress", {
 						class: "download-progress",
 						value: Number(n.completedLength),
 						max: Number(n.totalLength),
-						"aria-label": n.filename || I(Z)("文件下载")
-					}, null, 8, zu), W("span", null, M(Math.round(A(n))) + "%", 1)])) : q("", !0),
-					n.status === "error" ? (V(), H("p", Bu, M(n.errorText || I(Z)("下载失败，请检查链接或稍后重试")), 1)) : q("", !0),
+						"aria-label": n.filename || L(Z)("文件下载")
+					}, null, 8, Mu), W("span", null, N(Math.round(j(n))) + "%", 1)])) : q("", !0),
+					n.status === "error" ? (V(), H("p", Nu, N(n.errorText || L(Z)("下载失败，请检查链接或稍后重试")), 1)) : q("", !0),
 					n.status === "complete" ? (V(), H("p", {
 						key: 2,
 						class: "download-row__path",
 						title: n.directory
-					}, M(n.directory || D.value), 9, Vu)) : q("", !0)
+					}, N(n.directory || D.value), 9, Pu)) : q("", !0)
 				]),
-				W("div", Hu, [
+				W("div", Fu, [
 					n.status === "active" || n.status === "waiting" ? (V(), H("button", {
 						key: 0,
 						class: "btn btn--secondary download-icon-button",
-						"aria-label": I(Z)("暂停下载"),
-						title: I(Z)("暂停下载"),
+						"aria-label": L(Z)("暂停下载"),
+						title: L(Z)("暂停下载"),
 						"data-task-action": "pause",
 						disabled: !!t.session.busy,
-						onClick: (e) => ce(n, "pause")
-					}, [G(I(xc), { size: 15 })], 8, Uu)) : ["paused", "recoverable"].includes(n.status) ? (V(), H("button", {
+						onClick: (e) => se(n, "pause")
+					}, [G(L(Ec), { size: 15 })], 8, Iu)) : ["paused", "recoverable"].includes(n.status) ? (V(), H("button", {
 						key: 1,
 						class: "btn btn--secondary download-icon-button",
-						"aria-label": I(Z)("继续下载"),
-						title: I(Z)("继续下载"),
+						"aria-label": L(Z)("继续下载"),
+						title: L(Z)("继续下载"),
 						"data-task-action": "resume",
 						disabled: !!t.session.busy,
-						onClick: (e) => ce(n, "resume")
-					}, [G(I(Sc), { size: 15 })], 8, Wu)) : q("", !0),
+						onClick: (e) => se(n, "resume")
+					}, [G(L(Dc), { size: 15 })], 8, Lu)) : q("", !0),
 					n.status === "complete" ? (V(), H("button", {
 						key: 2,
 						class: "btn btn--secondary download-action",
 						"data-task-open": "",
-						onClick: (e) => de(n)
-					}, [G(I(pc), { size: 14 }), K(M(I(Z)("打开")), 1)], 8, Gu)) : q("", !0),
+						onClick: (e) => ue(n)
+					}, [G(L(hc), { size: 14 }), K(N(L(Z)("打开")), 1)], 8, Ru)) : q("", !0),
 					["complete", "removed"].includes(n.status) ? q("", !0) : (V(), H("button", {
 						key: 3,
 						class: "btn btn--ghost download-icon-button",
-						"aria-label": I(Z)("取消下载"),
-						title: I(Z)("取消下载"),
+						"aria-label": L(Z)("取消下载"),
+						title: L(Z)("取消下载"),
 						disabled: !!t.session.busy,
 						"data-task-action": "cancel",
-						onClick: (e) => ce(n, "cancel")
-					}, [G(I(Nc), { size: 15 })], 8, Ku)),
+						onClick: (e) => se(n, "cancel")
+					}, [G(L(Bc), { size: 15 })], 8, zu)),
 					W("button", {
 						class: "btn btn--ghost download-icon-button",
 						"data-task-toggle": "",
-						"aria-label": f.value === n.gid ? I(Z)("收起下载详情") : I(Z)("展开下载详情"),
-						title: I(Z)("下载详情"),
+						"aria-label": f.value === n.gid ? L(Z)("收起下载详情") : L(Z)("展开下载详情"),
+						title: L(Z)("下载详情"),
 						"aria-expanded": f.value === n.gid,
 						onClick: (e) => f.value = f.value === n.gid ? "" : n.gid
-					}, [(V(), U(Gr(f.value === n.gid ? I(oc) : I(ic)), { size: 14 }))], 8, qu)
+					}, [(V(), U(Gr(f.value === n.gid ? L(sc) : L(ac)), { size: 14 }))], 8, Bu)
 				]),
-				f.value === n.gid ? (V(), H("div", Ju, [W("div", Yu, [W("span", null, M(I(Z)("保存到")), 1), W("b", null, M(n.directory || D.value), 1)]), W("div", Xu, [
-					W("span", null, M(I(Z)("单任务限速")), 1),
+				f.value === n.gid ? (V(), H("div", Vu, [W("div", Hu, [W("span", null, N(L(Z)("保存到")), 1), W("b", null, N(n.directory || D.value), 1)]), W("div", Uu, [
+					W("span", null, N(L(Z)("单任务限速")), 1),
 					G($, {
 						"model-value": y[n.gid] || "0",
 						options: _.value,
 						disabled: !!t.session.busy || !!b[n.gid],
-						"aria-label": I(Z)("下载速度限制"),
+						"aria-label": L(Z)("下载速度限制"),
 						"data-transfer-task-limit": "",
 						"menu-min-width": 120,
-						"onUpdate:modelValue": (e) => le(n, e)
+						"onUpdate:modelValue": (e) => ce(n, e)
 					}, null, 8, [
 						"model-value",
 						"options",
@@ -19043,42 +19283,42 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 						key: 0,
 						class: "btn btn--ghost",
 						disabled: !!t.session.busy,
-						onClick: (e) => ce(n, "first")
-					}, [G(I(nc), { size: 13 }), K(M(I(Z)("优先下载")), 1)], 8, Zu)),
+						onClick: (e) => se(n, "first")
+					}, [G(L(rc), { size: 13 }), K(N(L(Z)("优先下载")), 1)], 8, Wu)),
 					n.status === "complete" ? (V(), H("button", {
 						key: 1,
 						class: "btn btn--ghost",
-						onClick: (e) => ue(n)
-					}, [G(I(kc), { size: 13 }), K(M(I(Z)("校验文件")), 1)], 8, Qu)) : q("", !0)
+						onClick: (e) => le(n)
+					}, [G(L(Ic), { size: 13 }), K(N(L(Z)("校验文件")), 1)], 8, Gu)) : q("", !0)
 				])])) : q("", !0)
-			], 40, Au))), 128)), re.value.length ? q("", !0) : (V(), H("div", $u, [G(I(sc), {
+			], 40, Cu))), 128)), k.value.length ? q("", !0) : (V(), H("div", Ku, [G(L(lc), {
 				size: 24,
 				"stroke-width": 1.3,
 				"aria-hidden": "true"
-			}), W("div", null, [W("strong", null, M(r.value === "complete" ? I(Z)("还没有完成的文件") : r.value === "all" ? I(Z)("还没有下载记录") : I(Z)("当前没有进行中的文件")), 1), W("p", null, M(r.value === "complete" ? I(Z)("完成的文件会保留在这里。") : I(Z)("粘贴链接，或从浏览器开始下载。")), 1)])]))])
-		], 8, iu));
+			}), W("div", null, [W("strong", null, N(r.value === "complete" ? L(Z)("还没有完成的文件") : r.value === "all" ? L(Z)("还没有下载记录") : L(Z)("当前没有进行中的文件")), 1), W("p", null, N(r.value === "complete" ? L(Z)("完成的文件会保留在这里。") : L(Z)("粘贴链接，或从浏览器开始下载。")), 1)])]))])
+		], 8, Zl));
 	}
-}, td = { class: "nx2-page" }, nd = { class: "nx2-group" }, rd = {
+}, Ju = { class: "nx2-page" }, Yu = { class: "nx2-group" }, Xu = {
 	key: 0,
 	class: "nx2-rows"
-}, id = { class: "nx2-row-label" }, ad = { class: "nx2-mono" }, od = { class: "nx2-row-hint" }, sd = ["title"], cd = {
+}, Zu = { class: "nx2-row-label" }, Qu = { class: "nx2-mono" }, $u = { class: "nx2-row-hint" }, ed = ["title"], td = {
 	key: 1,
 	class: "nx2-empty-line"
-}, ld = { class: "nx2-group" }, ud = { class: "nx2-group-head" }, dd = { class: "nx2-row-hint" }, fd = ["disabled"], pd = {
+}, nd = { class: "nx2-group" }, rd = { class: "nx2-group-head" }, id = { class: "nx2-row-hint" }, ad = ["disabled"], od = {
 	key: 0,
 	class: "nx2-table"
-}, md = { class: "nx2-mono" }, hd = { class: "nx2-mono nx2-dim" }, gd = {
+}, sd = { class: "nx2-mono" }, cd = { class: "nx2-mono nx2-dim" }, ld = {
 	key: 1,
 	class: "nx2-empty-line"
-}, _d = {
+}, ud = {
 	key: 2,
 	class: "nx2-note nx2-bad",
 	role: "alert"
-}, vd = { class: "nx2-group" }, yd = { class: "nx2-rows" }, bd = { class: "nx2-row nx2-row--action" }, xd = {
+}, dd = { class: "nx2-group" }, fd = { class: "nx2-rows" }, pd = { class: "nx2-row nx2-row--action" }, md = {
 	__name: "InterconnectView",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ F([]), r = /* @__PURE__ */ F(!1), i = /* @__PURE__ */ F(""), a = J(() => t.session.interfaces || []), o = J(() => a.value.flatMap((e) => (e.ipv4 || []).map((t) => ({
+		let t = e, n = /* @__PURE__ */ I([]), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I(""), a = J(() => t.session.interfaces || []), o = J(() => a.value.flatMap((e) => (e.ipv4 || []).map((t) => ({
 			name: e.name,
 			ip: t,
 			gateway: (e.gateway || [])[0] || "",
@@ -19096,86 +19336,86 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 		function l() {
 			window.dispatchEvent(new CustomEvent("sunday:open-app-page", { detail: { view: "account" } }));
 		}
-		return Pr(c), (e, t) => (V(), H("div", td, [
-			W("section", nd, [t[0] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "本机"), W("span", { class: "nx2-row-hint" }, "这台电脑在局域网里的身份")], -1), o.value.length ? (V(), H("div", rd, [(V(!0), H(B, null, z(o.value, (e) => (V(), H("div", {
+		return Pr(c), (e, t) => (V(), H("div", Ju, [
+			W("section", Yu, [t[0] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "本机"), W("span", { class: "nx2-row-hint" }, "这台电脑在局域网里的身份")], -1), o.value.length ? (V(), H("div", Xu, [(V(!0), H(B, null, z(o.value, (e) => (V(), H("div", {
 				key: e.name + e.ip,
 				class: "nx2-row nx2-row--cols"
 			}, [
-				W("span", id, M(e.name), 1),
-				W("b", ad, M(e.ip), 1),
-				W("span", od, "网关 " + M(e.gateway || "—"), 1),
+				W("span", Zu, N(e.name), 1),
+				W("b", Qu, N(e.ip), 1),
+				W("span", $u, "网关 " + N(e.gateway || "—"), 1),
 				W("span", {
 					class: "nx2-row-hint nx2-ellipsis",
 					title: e.dns
-				}, "DNS " + M(e.dns || "—"), 9, sd)
-			]))), 128))])) : (V(), H("p", cd, "还没有读到本机地址，稍后刷新一次。"))]),
-			W("section", ld, [
-				W("header", ud, [
+				}, "DNS " + N(e.dns || "—"), 9, ed)
+			]))), 128))])) : (V(), H("p", td, "还没有读到本机地址，稍后刷新一次。"))]),
+			W("section", nd, [
+				W("header", rd, [
 					t[1] ||= W("h2", null, "局域网设备", -1),
-					W("span", dd, M(n.value.length) + " 台，其中 " + M(s.value) + " 台可达", 1),
+					W("span", id, N(n.value.length) + " 台，其中 " + N(s.value) + " 台可达", 1),
 					W("button", {
 						class: "nx2-icon",
 						"aria-label": "刷新局域网设备",
 						disabled: r.value,
 						onClick: c
-					}, [G(I(Tc), { size: 14 })], 8, fd)
+					}, [G(L(Ac), { size: 14 })], 8, ad)
 				]),
-				n.value.length ? (V(), H("table", pd, [t[2] ||= W("thead", null, [W("tr", null, [
+				n.value.length ? (V(), H("table", od, [t[2] ||= W("thead", null, [W("tr", null, [
 					W("th", null, "地址"),
 					W("th", null, "物理地址"),
 					W("th", null, "状态")
 				])], -1), W("tbody", null, [(V(!0), H(B, null, z(n.value, (e) => (V(), H("tr", { key: e.IPAddress }, [
-					W("td", md, M(e.IPAddress), 1),
-					W("td", hd, M(e.LinkLayerAddress || "—"), 1),
-					W("td", null, M(e.state === "Reachable" ? "可达" : e.state === "Stale" ? "过期缓存" : e.state || "未知"), 1)
-				]))), 128))])])) : (V(), H("p", gd, "邻居缓存里还没有设备。")),
+					W("td", sd, N(e.IPAddress), 1),
+					W("td", cd, N(e.LinkLayerAddress || "—"), 1),
+					W("td", null, N(e.state === "Reachable" ? "可达" : e.state === "Stale" ? "过期缓存" : e.state || "未知"), 1)
+				]))), 128))])])) : (V(), H("p", ld, "邻居缓存里还没有设备。")),
 				t[3] ||= W("p", { class: "nx2-note" }, "来自系统邻居缓存，只能说明近期通信过，不代表现在都在线。", -1),
-				i.value ? (V(), H("p", _d, M(i.value), 1)) : q("", !0)
+				i.value ? (V(), H("p", ud, N(i.value), 1)) : q("", !0)
 			]),
-			W("section", vd, [t[6] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "我的设备")], -1), W("div", yd, [W("div", bd, [t[5] ||= W("span", { class: "nx2-row-value" }, "配对、发文件、远程操作都在「设备连接」里完成，这里不重复一套。", -1), W("button", {
+			W("section", dd, [t[6] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "我的设备")], -1), W("div", fd, [W("div", pd, [t[5] ||= W("span", { class: "nx2-row-value" }, "配对、发文件、远程操作都在「设备连接」里完成，这里不重复一套。", -1), W("button", {
 				class: "btn en-action btn--secondary",
 				"data-open-device-page": "",
 				onClick: l
-			}, [t[4] ||= K("打开设备连接", -1), G(I(tc), { size: 13 })])])])]),
+			}, [t[4] ||= K("打开设备连接", -1), G(L(nc), { size: 13 })])])])]),
 			t[7] ||= W("section", { class: "nx2-group" }, [W("header", { class: "nx2-group-head" }, [W("h2", null, "私人网络（虚拟局域网）"), W("span", { class: "nx2-tag" }, "尚未提供")]), W("p", { class: "nx2-note" }, " 让异地设备像在同一局域网里互访（共享文件夹、NAS、局域网应用）属于可选增强， 需要先评估内核许可与资源占用。当前版本没有实现，界面也不会假装已开启。 ")], -1)
 		]));
 	}
-}, Sd = { class: "nx2-page" }, Cd = {
+}, hd = { class: "nx2-page" }, gd = {
 	class: "nx2-check",
 	"data-network-check-block": ""
-}, wd = ["disabled"], Td = {
+}, _d = ["disabled"], vd = {
 	key: 0,
 	class: "nx2-group",
 	"data-network-result": ""
-}, Ed = { class: "nx2-note" }, Dd = ["aria-expanded"], Od = {
+}, yd = { class: "nx2-note" }, bd = ["aria-expanded"], xd = {
 	key: 0,
 	class: "nx2-rows"
-}, kd = { class: "nx2-row-label" }, Ad = ["title"], jd = { class: "nx2-note" }, Md = { class: "nx2-group" }, Nd = ["disabled"], Pd = { class: "nx2-radio-row" }, Fd = {
+}, Sd = { class: "nx2-row-label" }, Cd = ["title"], wd = { class: "nx2-note" }, Td = { class: "nx2-group" }, Ed = ["disabled"], Dd = { class: "nx2-radio-row" }, Od = {
 	key: 0,
 	class: "nx2-site-result",
 	"data-site-result": ""
-}, Id = { class: "nx2-mono" }, Ld = { class: "nx2-row-hint" }, Rd = { class: "nx2-note" }, zd = ["aria-expanded"], Bd = {
+}, kd = { class: "nx2-mono" }, Ad = { class: "nx2-row-hint" }, jd = { class: "nx2-note" }, Md = ["aria-expanded"], Nd = {
 	key: 0,
 	class: "nx2-rows",
 	"data-check-evidence": ""
-}, Vd = { class: "nx2-row-label" }, Hd = { class: "nx2-row-hint" }, Ud = ["title"], Wd = {
+}, Pd = { class: "nx2-row-label" }, Fd = { class: "nx2-row-hint" }, Id = ["title"], Ld = {
 	key: 1,
 	class: "nx2-empty-line"
-}, Gd = {
+}, Rd = {
 	key: 1,
 	class: "nx2-group"
-}, Kd = { class: "nx2-group-head" }, qd = { class: "nx2-row-hint" }, Jd = { class: "nx2-rows" }, Yd = ["onClick"], Xd = { class: "nx2-row-value" }, Zd = { class: "nx2-row-hint" }, Qd = {
+}, zd = { class: "nx2-group-head" }, Bd = { class: "nx2-row-hint" }, Vd = { class: "nx2-rows" }, Hd = ["onClick"], Ud = { class: "nx2-row-value" }, Wd = { class: "nx2-row-hint" }, Gd = {
 	__name: "DiagnoseView",
 	props: {
 		session: Object,
 		report: Object
 	},
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ F("github.com"), r = /* @__PURE__ */ F(null), i = /* @__PURE__ */ F("basic"), a = /* @__PURE__ */ F(!0), o = /* @__PURE__ */ F(!1);
+		let t = e, n = /* @__PURE__ */ I("github.com"), r = /* @__PURE__ */ I(null), i = /* @__PURE__ */ I("basic"), a = /* @__PURE__ */ I(!0), o = /* @__PURE__ */ I(!1);
 		zn(() => t.report, (e) => {
 			e && (e.kind === "network" ? s.value = e : (r.value = e, n.value = e.target || n.value, o.value = !1));
 		}, { immediate: !0 });
-		let s = /* @__PURE__ */ F([...t.session.state?.reports || []].reverse().find((e) => e.kind === "network") || null), c = J(() => t.session.busy === "diagnose");
+		let s = /* @__PURE__ */ I([...t.session.state?.reports || []].reverse().find((e) => e.kind === "network") || null), c = J(() => t.session.busy === "diagnose");
 		async function l() {
 			let e = await t.session.run("diagnose", { kind: "network" }, "");
 			e?.report && (s.value = e.report, a.value = !0);
@@ -19215,8 +19455,8 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			}[e] || e;
 		}
 		let h = J(() => [...t.session.state?.reports || []].reverse().slice(0, 8));
-		return (t, r) => (V(), H("div", Sd, [
-			W("section", Cd, [W("div", null, [W("h2", null, [G(I(Zs), {
+		return (t, r) => (V(), H("div", hd, [
+			W("section", gd, [W("div", null, [W("h2", null, [G(L(Qs), {
 				size: 16,
 				"stroke-width": 1.9
 			}), r[6] ||= K("检查这台电脑的网络", -1)]), r[7] ||= W("p", { class: "nx2-note" }, "本机、网关、域名解析、外网、代理五层一次看完，不用先想一个网址。", -1)]), W("button", {
@@ -19224,33 +19464,33 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				"data-network-check": "",
 				disabled: c.value,
 				onClick: l
-			}, [G(I(Zs), { size: 15 }), K(M(c.value ? "检查中…" : "检查网络"), 1)], 8, wd)]),
-			s.value ? (V(), H("section", Td, [
-				W("p", { class: j(["nx2-verdict", { "nx2-bad": s.value.failures > 0 }]) }, M(s.value.conclusion?.text || "检查完成"), 3),
-				W("p", Ed, M(s.value.conclusion?.suggestion), 1),
+			}, [G(L(Qs), { size: 15 }), K(N(c.value ? "检查中…" : "检查网络"), 1)], 8, _d)]),
+			s.value ? (V(), H("section", vd, [
+				W("p", { class: M(["nx2-verdict", { "nx2-bad": s.value.failures > 0 }]) }, N(s.value.conclusion?.text || "检查完成"), 3),
+				W("p", yd, N(s.value.conclusion?.suggestion), 1),
 				W("button", {
 					class: "nx2-link",
 					"aria-expanded": a.value,
 					"data-network-evidence-toggle": "",
 					onClick: r[0] ||= (e) => a.value = !a.value
-				}, [K(M(a.value ? "收起检查详情" : "查看检查详情"), 1), G(I(ac), {
+				}, [K(N(a.value ? "收起检查详情" : "查看检查详情"), 1), G(L(oc), {
 					size: 12,
-					class: j({ "is-open": a.value })
-				}, null, 8, ["class"])], 8, Dd),
-				a.value ? (V(), H("div", Od, [(V(!0), H(B, null, z(s.value.checks || [], (e, t) => (V(), H("div", {
+					class: M({ "is-open": a.value })
+				}, null, 8, ["class"])], 8, bd),
+				a.value ? (V(), H("div", xd, [(V(!0), H(B, null, z(s.value.checks || [], (e, t) => (V(), H("div", {
 					key: t,
 					class: "nx2-row nx2-row--cols"
 				}, [
-					W("span", kd, M(p(e.stage)), 1),
-					W("span", { class: j(["nx2-tag", e.ok ? "is-ok" : "is-bad"]) }, [(V(), U(Gr(e.ok ? I(rc) : I(Nc)), { size: 11 })), K(M(e.ok ? "通过" : "未通过"), 1)], 2),
+					W("span", Sd, N(p(e.stage)), 1),
+					W("span", { class: M(["nx2-tag", e.ok ? "is-ok" : "is-bad"]) }, [(V(), U(Gr(e.ok ? L(ic) : L(Bc)), { size: 11 })), K(N(e.ok ? "通过" : "未通过"), 1)], 2),
 					W("span", {
 						class: "nx2-row-hint nx2-ellipsis",
 						title: e.evidence
-					}, M(e.evidence), 9, Ad)
+					}, N(e.evidence), 9, Cd)
 				]))), 128))])) : q("", !0),
-				W("p", jd, "检查时间 " + M(I(Lc)(s.value.time)) + " · 只报告测量结果，没有改动任何系统设置。", 1)
+				W("p", wd, "检查时间 " + N(L(Wc)(s.value.time)) + " · 只报告测量结果，没有改动任何系统设置。", 1)
 			])) : q("", !0),
-			W("section", Md, [
+			W("section", Td, [
 				r[11] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "检查某个网站")], -1),
 				W("form", {
 					class: "nx2-composer nx2-composer--inline",
@@ -19266,8 +19506,8 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				}, null, 512), [[Y, n.value]]), W("button", {
 					class: "btn en-action btn--secondary",
 					disabled: !!e.session.busy
-				}, [G(I(Dc), { size: 13 }), K(M(e.session.busy === "diagnose" ? "检查中…" : "开始检测"), 1)], 8, Nd)], 32),
-				W("div", Pd, [
+				}, [G(L(Nc), { size: 13 }), K(N(e.session.busy === "diagnose" ? "检查中…" : "开始检测"), 1)], 8, Ed)], 32),
+				W("div", Dd, [
 					W("label", null, [R(W("input", {
 						"onUpdate:modelValue": r[2] ||= (e) => i.value = e,
 						type: "radio",
@@ -19284,57 +19524,57 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 						value: "traceroute"
 					}, null, 512), [[hs, i.value]]), r[10] ||= K("查看访问路径", -1)])
 				]),
-				u.value ? (V(), H("div", Fd, [
-					W("p", { class: j(["nx2-verdict", { "nx2-bad": u.value.failures > 0 }]) }, [W("b", Id, M(u.value.target), 1), W("span", Ld, M(u.value.failures > 0 ? "有未通过的检查" : "检查通过"), 1)], 2),
-					W("p", Rd, [K(M(u.value.conclusion?.text), 1), u.value.conclusion?.suggestion ? (V(), H(B, { key: 0 }, [K(" · " + M(u.value.conclusion.suggestion), 1)], 64)) : q("", !0)]),
+				u.value ? (V(), H("div", Od, [
+					W("p", { class: M(["nx2-verdict", { "nx2-bad": u.value.failures > 0 }]) }, [W("b", kd, N(u.value.target), 1), W("span", Ad, N(u.value.failures > 0 ? "有未通过的检查" : "检查通过"), 1)], 2),
+					W("p", jd, [K(N(u.value.conclusion?.text), 1), u.value.conclusion?.suggestion ? (V(), H(B, { key: 0 }, [K(" · " + N(u.value.conclusion.suggestion), 1)], 64)) : q("", !0)]),
 					W("button", {
 						class: "nx2-link",
 						"aria-expanded": o.value,
 						"data-site-evidence-toggle": "",
 						onClick: r[5] ||= (e) => o.value = !o.value
-					}, [K(M(o.value ? "收起" : "查看检查详情"), 1), G(I(ac), {
+					}, [K(N(o.value ? "收起" : "查看检查详情"), 1), G(L(oc), {
 						size: 12,
-						class: j({ "is-open": o.value })
-					}, null, 8, ["class"])], 8, zd),
-					o.value ? (V(), H("div", Bd, [(V(!0), H(B, null, z(u.value.checks || [], (e, t) => (V(), H("div", {
+						class: M({ "is-open": o.value })
+					}, null, 8, ["class"])], 8, Md),
+					o.value ? (V(), H("div", Nd, [(V(!0), H(B, null, z(u.value.checks || [], (e, t) => (V(), H("div", {
 						key: t,
 						class: "nx2-row nx2-row--cols"
 					}, [
-						W("span", Vd, M(m(e.stage)), 1),
-						W("span", { class: j(["nx2-tag", e.ok ? "is-ok" : "is-bad"]) }, [(V(), U(Gr(e.ok ? I(rc) : I(Nc)), { size: 11 })), K(M(e.ok ? "通过" : "未通过"), 1)], 2),
-						W("span", Hd, M(e.ms == null ? "" : `${e.ms} ms`), 1),
+						W("span", Pd, N(m(e.stage)), 1),
+						W("span", { class: M(["nx2-tag", e.ok ? "is-ok" : "is-bad"]) }, [(V(), U(Gr(e.ok ? L(ic) : L(Bc)), { size: 11 })), K(N(e.ok ? "通过" : "未通过"), 1)], 2),
+						W("span", Fd, N(e.ms == null ? "" : `${e.ms} ms`), 1),
 						W("span", {
 							class: "nx2-row-hint nx2-ellipsis",
 							title: e.evidence
-						}, M(e.evidence || e.address || e.addresses?.join("、") || (e.status ? `响应 ${e.status}` : "")), 9, Ud)
+						}, N(e.evidence || e.address || e.addresses?.join("、") || (e.status ? `响应 ${e.status}` : "")), 9, Id)
 					]))), 128))])) : q("", !0)
-				])) : (V(), H("p", Wd, "还没有检查过网站。输入域名后点「开始检测」。"))
+				])) : (V(), H("p", Ld, "还没有检查过网站。输入域名后点「开始检测」。"))
 			]),
-			h.value.length ? (V(), H("section", Gd, [W("header", Kd, [r[12] ||= W("h2", null, "最近检查", -1), W("span", qd, M(h.value.length) + " 条", 1)]), W("div", Jd, [(V(!0), H(B, null, z(h.value, (e) => (V(), H("button", {
+			h.value.length ? (V(), H("section", Rd, [W("header", zd, [r[12] ||= W("h2", null, "最近检查", -1), W("span", Bd, N(h.value.length) + " 条", 1)]), W("div", Vd, [(V(!0), H(B, null, z(h.value, (e) => (V(), H("button", {
 				key: e.id,
 				class: "nx2-row nx2-row--button",
 				onClick: (t) => f(e)
 			}, [
-				W("span", Xd, M(e.kind === "network" ? "整机网络" : e.target), 1),
-				W("span", { class: j(["nx2-tag", e.failures > 0 ? "is-bad" : "is-ok"]) }, M(e.failures > 0 ? "有未通过项" : "通过"), 3),
-				W("span", Zd, M(I(Lc)(e.time)), 1),
-				G(I(ac), { size: 13 })
-			], 8, Yd))), 128))])])) : q("", !0)
+				W("span", Ud, N(e.kind === "network" ? "整机网络" : e.target), 1),
+				W("span", { class: M(["nx2-tag", e.failures > 0 ? "is-bad" : "is-ok"]) }, N(e.failures > 0 ? "有未通过项" : "通过"), 3),
+				W("span", Wd, N(L(Wc)(e.time)), 1),
+				G(L(oc), { size: 13 })
+			], 8, Hd))), 128))])])) : q("", !0)
 		]));
 	}
-}, $d = {
+}, Kd = {
 	class: "nx-panel nx-speed",
 	"data-network-chart": ""
-}, ef = { class: "nx-panel-heading" }, tf = { class: "nx-speed-values" }, nf = { class: "nx-plot" }, rf = {
+}, qd = { class: "nx-panel-heading" }, Jd = { class: "nx-speed-values" }, Yd = { class: "nx-plot" }, Xd = {
 	key: 0,
 	viewBox: "0 0 640 164",
 	preserveAspectRatio: "none",
 	role: "img",
 	"aria-label": "实时下载和上传速度趋势"
-}, af = ["d"], of = ["d"], sf = ["d"], cf = ["d"], lf = {
+}, Zd = ["d"], Qd = ["d"], $d = ["d"], ef = ["d"], tf = {
 	key: 1,
 	class: "nx-chart-wait"
-}, uf = { class: "nx-chart-axis" }, df = { key: 0 }, ff = {
+}, nf = { class: "nx-chart-axis" }, rf = { key: 0 }, af = {
 	__name: "SpeedChart",
 	props: {
 		history: { default: () => [] },
@@ -19348,18 +19588,18 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			return t.length < 2 ? "" : t.map((n, r) => `${r ? "L" : "M"}${(r / (t.length - 1) * 640).toFixed(2)},${(154 - Number(n[e] || 0) / i.value * 138).toFixed(2)}`).join(" ");
 		}
 		let o = J(() => a("download")), s = J(() => a("upload")), c = J(() => o.value ? `${o.value} L640,164 L0,164 Z` : "");
-		return (n, a) => (V(), H("section", $d, [
-			W("div", ef, [W("h2", null, [G(I(Zs), { size: 17 }), a[0] ||= K("实时网速", -1)]), a[1] ||= W("span", { class: "nx-subtle" }, "系统接口", -1)]),
-			W("div", tf, [W("span", null, [
-				G(I($s), { size: 17 }),
-				W("strong", null, M(I(Fc)(t.traffic?.download)), 1),
+		return (n, a) => (V(), H("section", Kd, [
+			W("div", qd, [W("h2", null, [G(L(Qs), { size: 17 }), a[0] ||= K("实时网速", -1)]), a[1] ||= W("span", { class: "nx-subtle" }, "系统接口", -1)]),
+			W("div", Jd, [W("span", null, [
+				G(L(ec), { size: 17 }),
+				W("strong", null, N(L(Hc)(t.traffic?.download)), 1),
 				a[2] ||= W("small", null, "下载", -1)
 			]), W("span", null, [
-				G(I(nc), { size: 17 }),
-				W("strong", null, M(I(Fc)(t.traffic?.upload)), 1),
+				G(L(rc), { size: 17 }),
+				W("strong", null, N(L(Hc)(t.traffic?.upload)), 1),
 				a[3] ||= W("small", null, "上传", -1)
 			])]),
-			W("div", nf, [t.history.length > 1 ? (V(), H("svg", rf, [
+			W("div", Yd, [t.history.length > 1 ? (V(), H("svg", Xd, [
 				W("defs", null, [W("linearGradient", {
 					id: r,
 					x1: "0",
@@ -19384,48 +19624,48 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					key: e,
 					d: `M0,${e}H640`,
 					class: "nx-chart-grid"
-				}, null, 8, af)), 64)),
+				}, null, 8, Zd)), 64)),
 				W("path", {
 					d: c.value,
-					style: de({ fill: `url(#${r})` }),
+					style: ue({ fill: `url(#${r})` }),
 					class: "nx-chart-area"
-				}, null, 12, of),
+				}, null, 12, Qd),
 				W("path", {
 					d: s.value,
 					class: "nx-chart-upload"
-				}, null, 8, sf),
+				}, null, 8, $d),
 				W("path", {
 					d: o.value,
 					class: "nx-chart-download"
-				}, null, 8, cf)
-			])) : (V(), H("div", lf, [
-				G(I(Zs), { size: 22 }),
+				}, null, 8, ef)
+			])) : (V(), H("div", tf, [
+				G(L(Qs), { size: 22 }),
 				a[5] ||= W("span", null, "正在收集网速变化", -1),
 				a[6] ||= W("small", null, "新的采样会自动显示在这里", -1)
 			]))]),
-			W("div", uf, [
-				W("span", null, M(t.history.length > 1 ? "较早" : "等待采样"), 1),
-				t.history.length > 1 ? (V(), H("span", df, "最高 " + M(I(e)(i.value)) + "/s", 1)) : q("", !0),
+			W("div", nf, [
+				W("span", null, N(t.history.length > 1 ? "较早" : "等待采样"), 1),
+				t.history.length > 1 ? (V(), H("span", rf, "最高 " + N(L(e)(i.value)) + "/s", 1)) : q("", !0),
 				a[7] ||= W("span", null, "现在", -1)
 			])
 		]));
 	}
-}, pf = {
+}, of = {
 	class: "nx2-page",
 	"data-easynet-section": "acceleration"
-}, mf = {
+}, sf = {
 	class: "nx2-station nx-accel-control",
 	"data-acceleration-station": ""
-}, hf = { class: "nx2-station-top" }, gf = { class: "nx2-station-title" }, _f = { class: "nx2-row-hint" }, vf = {
+}, cf = { class: "nx2-station-top" }, lf = { class: "nx2-station-title" }, uf = { class: "nx2-row-hint" }, df = {
 	class: "en-path",
 	"aria-label": "加速线路"
-}, yf = { class: "nx2-group" }, bf = { class: "nx2-row nx2-row--cols" }, xf = { class: "nx2-row-value" }, Sf = { class: "nx2-station" }, Cf = { class: "nx2-station-top" }, wf = ["disabled"], Tf = { class: "nx2-station-state" }, Ef = { class: "nx2-group" }, Df = { class: "nx2-group-head" }, Of = {
+}, ff = { class: "nx2-group" }, pf = { class: "nx2-row nx2-row--cols" }, mf = { class: "nx2-row-value" }, hf = { class: "nx2-station" }, gf = { class: "nx2-station-top" }, _f = ["disabled"], vf = { class: "nx2-station-state" }, yf = { class: "nx2-group" }, bf = { class: "nx2-group-head" }, xf = {
 	key: 0,
 	class: "nx2-rows"
-}, kf = { class: "nx2-row-value" }, Af = { class: "nx2-row-hint" }, jf = {
+}, Sf = { class: "nx2-row-value" }, Cf = { class: "nx2-row-hint" }, wf = {
 	key: 1,
 	class: "nx2-empty-line"
-}, Mf = {
+}, Tf = {
 	__name: "DashboardView",
 	props: { session: Object },
 	emits: ["navigate", "diagnostic"],
@@ -19437,14 +19677,14 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 		async function u() {
 			await n.session.toggleAcceleration();
 		}
-		return (t, n) => (V(), H("div", pf, [
-			W("section", mf, [W("div", hf, [
-				W("span", { class: j(["nx2-station-icon", { "is-on": i.value }]) }, [G(I(wc), {
+		return (t, n) => (V(), H("div", of, [
+			W("section", sf, [W("div", cf, [
+				W("span", { class: M(["nx2-station-icon", { "is-on": i.value }]) }, [G(L(kc), {
 					size: 18,
 					"stroke-width": 1.8
 				})], 2),
-				W("span", gf, [n[3] ||= K("应用内加速", -1), W("small", _f, M(i.value ? "已开启" : "未开启"), 1)]),
-				G(_l, {
+				W("span", lf, [n[3] ||= K("应用内加速", -1), W("small", uf, N(i.value ? "已开启" : "未开启"), 1)]),
+				G(ul, {
 					"data-acceleration": "",
 					label: "本机加速",
 					"model-value": i.value,
@@ -19452,60 +19692,60 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					"onUpdate:modelValue": u
 				}, null, 8, ["model-value", "disabled"])
 			]), n[4] ||= W("p", { class: "nx2-station-state" }, "自动下载和支持的资源会优先使用本机加速。指定直连或代理的任务保持原选择。", -1)]),
-			W("section", vf, [
-				W("div", null, [n[5] ||= W("span", null, "自动下载", -1), W("strong", null, M(i.value ? "本机加速" : "直接连接"), 1)]),
-				W("div", null, [n[6] ||= W("span", null, "加速连接失败时", -1), W("strong", null, M(i.value && s.value ? "可回退到代理" : "无备用线路"), 1)]),
+			W("section", df, [
+				W("div", null, [n[5] ||= W("span", null, "自动下载", -1), W("strong", null, N(i.value ? "本机加速" : "直接连接"), 1)]),
+				W("div", null, [n[6] ||= W("span", null, "加速连接失败时", -1), W("strong", null, N(i.value && s.value ? "可回退到代理" : "无备用线路"), 1)]),
 				W("button", {
 					class: "en-link",
 					onClick: n[0] ||= (e) => r("navigate", "proxy")
-				}, [n[7] ||= K("管理代理", -1), G(I(ac), { size: 15 })])
+				}, [n[7] ||= K("管理代理", -1), G(L(oc), { size: 15 })])
 			]),
-			W("section", yf, [n[10] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "资源下载")], -1), W("div", bf, [
+			W("section", ff, [n[10] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "资源下载")], -1), W("div", pf, [
 				n[8] ||= W("span", { class: "nx2-row-label" }, "语音包与更新", -1),
-				W("span", xf, M(c.value), 1),
+				W("span", mf, N(c.value), 1),
 				n[9] ||= W("span", { class: "nx2-row-hint" }, "通用设置中的代理和例外优先。自动线路不可用时可回退直连。", -1)
 			])]),
-			W("section", Sf, [W("div", Cf, [n[11] ||= W("span", { class: "nx2-station-title" }, "Windows 系统代理", -1), W("button", {
+			W("section", hf, [W("div", gf, [n[11] ||= W("span", { class: "nx2-station-title" }, "Windows 系统代理", -1), W("button", {
 				class: "btn en-action btn--secondary",
 				"data-system-scope": "",
 				disabled: !!e.session.busy || !o.value,
 				onClick: n[1] ||= (t) => e.session.toggleSystemAcceleration()
-			}, M(a.value ? "恢复原设置" : "用于 Windows"), 9, wf)]), W("p", Tf, M(e.session.systemProxyReady ? a.value ? "系统正在使用加速。请先恢复原设置，再关闭应用内加速。" : e.session.systemProxy?.enabled ? "保留现有系统代理。" : e.session.ownedProxy ? "系统设置已变化，请在 Windows 中检查代理。" : i.value ? "点击后，遵循系统代理的其他应用也会使用本机端口。" : "请先开启应用内加速。" : "无法读取系统设置"), 1)]),
-			G(ff, {
+			}, N(a.value ? "恢复原设置" : "用于 Windows"), 9, _f)]), W("p", vf, N(e.session.systemProxyReady ? a.value ? "系统正在使用加速。请先恢复原设置，再关闭应用内加速。" : e.session.systemProxy?.enabled ? "保留现有系统代理。" : e.session.ownedProxy ? "系统设置已变化，请在 Windows 中检查代理。" : i.value ? "点击后，遵循系统代理的其他应用也会使用本机端口。" : "请先开启应用内加速。" : "无法读取系统设置"), 1)]),
+			G(af, {
 				history: e.session.state?.history || [],
 				traffic: e.session.state?.traffic
 			}, null, 8, ["history", "traffic"]),
-			W("section", Ef, [W("header", Df, [n[13] ||= W("h2", null, "最近活动", -1), W("button", {
+			W("section", yf, [W("header", bf, [n[13] ||= W("h2", null, "最近活动", -1), W("button", {
 				class: "nx2-link",
 				onClick: n[2] ||= (e) => r("navigate", "advanced")
-			}, [n[12] ||= K("查看记录", -1), G(I(ac), { size: 12 })])]), l.value.length ? (V(), H("div", Of, [(V(!0), H(B, null, z(l.value, (e, t) => (V(), H("div", {
+			}, [n[12] ||= K("查看记录", -1), G(L(oc), { size: 12 })])]), l.value.length ? (V(), H("div", xf, [(V(!0), H(B, null, z(l.value, (e, t) => (V(), H("div", {
 				key: t,
 				class: "nx2-row"
-			}, [W("span", kf, M(e.message), 1), W("span", Af, M(I(Lc)(e.time)), 1)]))), 128))])) : (V(), H("p", jf, "还没有事件。"))])
+			}, [W("span", Sf, N(e.message), 1), W("span", Cf, N(L(Wc)(e.time)), 1)]))), 128))])) : (V(), H("p", wf, "还没有事件。"))])
 		]));
 	}
-}, Nf = { class: "nx2-group nx-nodes" }, Pf = { class: "nx2-group-head" }, Ff = { class: "nx2-row-hint" }, If = ["disabled"], Lf = {
+}, Ef = { class: "nx2-group nx-nodes" }, Df = { class: "nx2-group-head" }, Of = { class: "nx2-row-hint" }, kf = ["disabled"], Af = {
 	key: 0,
 	class: "nx-filter-tabs",
 	role: "group",
 	"aria-label": "线路分组"
-}, Rf = ["aria-pressed", "onClick"], zf = { class: "nx2-rows" }, Bf = [
+}, jf = ["aria-pressed", "onClick"], Mf = { class: "nx2-rows" }, Nf = [
 	"data-node",
 	"aria-pressed",
 	"disabled",
 	"onClick"
-], Vf = { class: "nx2-node-check" }, Hf = { class: "nx2-node-name" }, Uf = {
+], Pf = { class: "nx2-node-check" }, Ff = { class: "nx2-node-name" }, If = {
 	key: 0,
 	class: "nx2-row-hint nx2-ellipsis"
-}, Wf = { class: "nx2-node-meter" }, Gf = { class: "nx2-node-ms" }, Kf = [
+}, Lf = { class: "nx2-node-meter" }, Rf = { class: "nx2-node-ms" }, zf = [
 	"disabled",
 	"aria-label",
 	"onClick"
-], qf = {
+], Bf = {
 	key: 0,
 	class: "nx2-empty-line",
 	role: "status"
-}, Jf = {
+}, Vf = {
 	__name: "NodePicker",
 	props: {
 		session: Object,
@@ -19513,7 +19753,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 	},
 	emits: ["import"],
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ F(""), r = /* @__PURE__ */ F(""), i = /* @__PURE__ */ F({}), a = J(() => {
+		let t = e, n = /* @__PURE__ */ I(""), r = /* @__PURE__ */ I(""), i = /* @__PURE__ */ I({}), a = J(() => {
 			let e = Object.entries(t.session.proxy?.proxies || {}).filter(([, e]) => Array.isArray(e.all) && e.type === "Selector"), n = t.session.proxy?.mode === "global";
 			return e.sort(([e], [t]) => Number(t === "GLOBAL") * (n ? 1 : -1) - Number(e === "GLOBAL") * (n ? 1 : -1));
 		});
@@ -19563,23 +19803,23 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			let e = await t.session.optimizeNode(n.value);
 			if (e) for (let t of e.candidates || []) Number(t.delay) > 0 && (i.value[t.name] = t.delay);
 		}
-		return (t, i) => (V(), H("section", Nf, [
-			W("header", Pf, [
+		return (t, i) => (V(), H("section", Ef, [
+			W("header", Df, [
 				i[2] ||= W("h2", null, "线路", -1),
-				W("span", Ff, M(s.value.length) + " 条", 1),
+				W("span", Of, N(s.value.length) + " 条", 1),
 				W("button", {
 					class: "btn en-action btn--secondary",
 					"data-optimize": "",
 					disabled: !!e.session.busy || !s.value.length,
 					onClick: h
-				}, [G(I(Pc), { size: 13 }), K(M(e.session.busy === "proxy.optimize" ? "测速中…" : "选择最快"), 1)], 8, If)
+				}, [G(L(Vc), { size: 13 }), K(N(e.session.busy === "proxy.optimize" ? "测速中…" : "选择最快"), 1)], 8, kf)
 			]),
-			a.value.length > 1 ? (V(), H("div", Lf, [(V(!0), H(B, null, z(a.value, ([e]) => (V(), H("button", {
+			a.value.length > 1 ? (V(), H("div", Af, [(V(!0), H(B, null, z(a.value, ([e]) => (V(), H("button", {
 				key: e,
-				class: j({ active: n.value === e }),
+				class: M({ active: n.value === e }),
 				"aria-pressed": n.value === e,
 				onClick: (t) => n.value = e
-			}, M(e), 11, Rf))), 128))])) : q("", !0),
+			}, N(e), 11, jf))), 128))])) : q("", !0),
 			r.value || o.value?.all?.length > 8 ? R((V(), H("input", {
 				key: 1,
 				"onUpdate:modelValue": i[0] ||= (e) => r.value = e,
@@ -19589,7 +19829,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				placeholder: "搜索线路",
 				"aria-label": "搜索线路"
 			}, null, 544)), [[Y, r.value]]) : q("", !0),
-			W("div", zf, [(V(!0), H(B, null, z(s.value, (t) => (V(), H("div", {
+			W("div", Mf, [(V(!0), H(B, null, z(s.value, (t) => (V(), H("div", {
 				key: t,
 				class: "nx2-row nx2-row--node"
 			}, [W("button", {
@@ -19599,37 +19839,37 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				disabled: !!e.session.busy,
 				onClick: (r) => e.session.selectNode(n.value, t)
 			}, [
-				W("span", Vf, [o.value.now === t ? (V(), U(I(rc), {
+				W("span", Pf, [o.value.now === t ? (V(), U(L(ic), {
 					key: 0,
 					size: 12,
 					"stroke-width": 2.4
 				})) : q("", !0)]),
-				W("span", Hf, M(t === "DIRECT" ? "直接连接" : t === "REJECT" ? "阻止连接" : t), 1),
-				d(t) ? (V(), H("span", Uf, M(d(t)), 1)) : q("", !0),
-				W("span", Wf, [W("i", {
-					class: j(p(t)),
-					style: de({ width: `${f(t)}%` })
+				W("span", Ff, N(t === "DIRECT" ? "直接连接" : t === "REJECT" ? "阻止连接" : t), 1),
+				d(t) ? (V(), H("span", If, N(d(t)), 1)) : q("", !0),
+				W("span", Lf, [W("i", {
+					class: M(p(t)),
+					style: ue({ width: `${f(t)}%` })
 				}, null, 6)]),
-				W("span", Gf, M(u(t)), 1)
-			], 8, Bf), e.compact ? q("", !0) : (V(), H("button", {
+				W("span", Rf, N(u(t)), 1)
+			], 8, Nf), e.compact ? q("", !0) : (V(), H("button", {
 				key: 0,
 				class: "nx2-icon",
 				disabled: !!e.session.busy,
 				"aria-label": `测试 ${t} 的延迟`,
 				onClick: (e) => m(t)
-			}, [G(I(Tc), { size: 13 })], 8, Kf))]))), 128)), s.value.length ? q("", !0) : (V(), H("p", qf, M(r.value ? "没有匹配的线路" : e.session.state?.proxy?.running ? "当前分组没有可选线路" : "开启代理后加载线路。"), 1))])
+			}, [G(L(Ac), { size: 13 })], 8, zf))]))), 128)), s.value.length ? q("", !0) : (V(), H("p", Bf, N(r.value ? "没有匹配的线路" : e.session.state?.proxy?.running ? "当前分组没有可选线路" : "开启代理后加载线路。"), 1))])
 		]));
 	}
-}, Yf = {
+}, Hf = {
 	class: "nx-panel nx-import",
 	"data-profile-import": ""
-}, Xf = { class: "nx-panel-heading" }, Zf = { class: "nx-input-with-action" }, Qf = ["type"], $f = ["aria-label"], ep = ["disabled"], tp = {
+}, Uf = { class: "nx-panel-heading" }, Wf = { class: "nx-input-with-action" }, Gf = ["type"], Kf = ["aria-label"], qf = ["disabled"], Jf = {
 	key: 0,
 	class: "nx-help"
-}, np = { class: "nx-import-options" }, rp = ["disabled"], ip = ["aria-expanded"], ap = ["disabled"], op = {
+}, Yf = { class: "nx-import-options" }, Xf = ["disabled"], Zf = ["aria-expanded"], Qf = ["disabled"], $f = {
 	key: 2,
 	class: "nx-help"
-}, sp = {
+}, ep = {
 	__name: "ImportProfile",
 	props: {
 		session: Object,
@@ -19637,7 +19877,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 	},
 	emits: ["close"],
 	setup(e, { emit: t }) {
-		let n = e, r = t, i = /* @__PURE__ */ F(""), a = /* @__PURE__ */ F(!1), o = /* @__PURE__ */ F(null), s = /* @__PURE__ */ F(!1), c = /* @__PURE__ */ F("");
+		let n = e, r = t, i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I(!1), o = /* @__PURE__ */ I(null), s = /* @__PURE__ */ I(!1), c = /* @__PURE__ */ I("");
 		async function l(e) {
 			let t = !!n.session.state?.proxy?.running;
 			if (t) {
@@ -19670,17 +19910,17 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				await l({ content: await t.text() });
 			}
 		}
-		return (t, n) => (V(), H("section", Yf, [
-			W("div", Xf, [W("h2", null, [G(I(_c), { size: 17 }), n[8] ||= K("添加订阅", -1)]), W("button", {
+		return (t, n) => (V(), H("section", Hf, [
+			W("div", Uf, [W("h2", null, [G(L(xc), { size: 17 }), n[8] ||= K("添加订阅", -1)]), W("button", {
 				class: "btn nx-button btn--quiet nx-icon-button",
 				"aria-label": "收起订阅设置",
 				onClick: n[0] ||= (e) => t.$emit("close")
-			}, [G(I(Nc), { size: 16 })])]),
+			}, [G(L(Bc), { size: 16 })])]),
 			n[10] ||= W("p", { class: "nx-help" }, "粘贴你的订阅链接。已有配置文件也可以直接导入。", -1),
 			W("form", {
 				class: "nx-inline-form",
 				onSubmit: n[3] ||= X((e) => l({ subscription: i.value.trim() }), ["prevent"])
-			}, [W("label", Zf, [R(W("input", {
+			}, [W("label", Wf, [R(W("input", {
 				"onUpdate:modelValue": n[1] ||= (e) => i.value = e,
 				type: a.value ? "text" : "password",
 				class: "nx-input",
@@ -19688,27 +19928,27 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				placeholder: "https://…",
 				"aria-label": "订阅链接",
 				autocomplete: "off"
-			}, null, 8, Qf), [[bs, i.value]]), W("button", {
+			}, null, 8, Gf), [[bs, i.value]]), W("button", {
 				class: "btn nx-button btn--quiet nx-icon-button",
 				type: "button",
 				"aria-label": a.value ? "隐藏订阅链接" : "显示订阅链接",
 				onClick: n[2] ||= (e) => a.value = !a.value
-			}, [(V(), U(Gr(a.value ? I(cc) : I(lc)), { size: 16 }))], 8, $f)]), W("button", {
+			}, [(V(), U(Gr(a.value ? L(uc) : L(dc)), { size: 16 }))], 8, Kf)]), W("button", {
 				class: "btn nx-button btn--primary",
 				disabled: !!e.session.busy || !i.value.trim()
-			}, M(e.session.busy === "proxy.config" ? "正在下载…" : "保存订阅"), 9, ep)], 32),
-			e.session.busy === "proxy.config" ? (V(), H("p", tp, " 正在下载订阅。慢速订阅可能需要几十秒，请不要关闭页面。 ")) : q("", !0),
-			W("div", np, [
+			}, N(e.session.busy === "proxy.config" ? "正在下载…" : "保存订阅"), 9, qf)], 32),
+			e.session.busy === "proxy.config" ? (V(), H("p", Jf, " 正在下载订阅。慢速订阅可能需要几十秒，请不要关闭页面。 ")) : q("", !0),
+			W("div", Yf, [
 				W("button", {
 					class: "btn nx-button btn--quiet",
 					disabled: !!e.session.busy,
 					onClick: n[4] ||= (e) => o.value.click()
-				}, [G(I(dc), { size: 14 }), n[9] ||= K("导入配置文件", -1)], 8, rp),
+				}, [G(L(pc), { size: 14 }), n[9] ||= K("导入配置文件", -1)], 8, Xf),
 				W("button", {
 					class: "btn nx-button btn--quiet",
 					"aria-expanded": s.value,
 					onClick: n[5] ||= (e) => s.value = !s.value
-				}, M(s.value ? "收起文本配置" : "粘贴配置文本"), 9, ip),
+				}, N(s.value ? "收起文本配置" : "粘贴配置文本"), 9, Zf),
 				W("input", {
 					ref_key: "fileInput",
 					ref: o,
@@ -19732,44 +19972,44 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			}, null, 512), [[Y, c.value]]), W("button", {
 				class: "btn nx-button btn--secondary",
 				disabled: !!e.session.busy
-			}, " 保存配置 ", 8, ap)], 32)) : q("", !0),
-			e.session.state?.proxy?.running ? (V(), H("p", op, " 当前连接已开启。保存订阅或配置时会自动断开并重新连接，不需要手动关闭。 ")) : q("", !0)
+			}, " 保存配置 ", 8, Qf)], 32)) : q("", !0),
+			e.session.state?.proxy?.running ? (V(), H("p", $f, " 当前连接已开启。保存订阅或配置时会自动断开并重新连接，不需要手动关闭。 ")) : q("", !0)
 		]));
 	}
-}, cp = {
+}, tp = {
 	class: "nx2-page",
 	"data-easynet-section": "proxy"
-}, lp = {
+}, np = {
 	class: "nx2-station",
 	"data-proxy-connection": ""
-}, up = { class: "nx2-station-top" }, dp = { class: "nx2-station-title" }, fp = { class: "nx2-row-hint" }, pp = { class: "nx2-station-state" }, mp = {
+}, rp = { class: "nx2-station-top" }, ip = { class: "nx2-station-title" }, ap = { class: "nx2-row-hint" }, op = { class: "nx2-station-state" }, sp = {
 	key: 0,
 	class: "nx2-row nx2-row--cols"
-}, hp = {
+}, cp = {
 	class: "nx2-station",
 	"data-proxy-subscription": ""
-}, gp = { class: "nx2-station-top" }, _p = { class: "nx2-station-icon" }, vp = { class: "nx2-station-title" }, yp = {
+}, lp = { class: "nx2-station-top" }, up = { class: "nx2-station-icon" }, dp = { class: "nx2-station-title" }, fp = {
 	key: 0,
 	class: "nx2-row-hint",
 	"data-active-subscription": ""
-}, bp = {
+}, pp = {
 	key: 1,
 	class: "nx2-row-hint"
-}, xp = {
+}, mp = {
 	key: 2,
 	class: "nx2-row-hint"
-}, Sp = ["aria-expanded"], Cp = ["aria-expanded"], wp = {
+}, hp = ["aria-expanded"], gp = ["aria-expanded"], _p = {
 	key: 0,
 	class: "nx2-rows",
 	"data-subscription-list": ""
-}, Tp = ["data-subscription"], Ep = { class: "nx2-row-value" }, Dp = { class: "nx2-row-hint" }, Op = {
+}, vp = ["data-subscription"], yp = { class: "nx2-row-value" }, bp = { class: "nx2-row-hint" }, xp = {
 	key: 0,
 	class: "nx2-tag is-ok"
-}, kp = ["disabled", "onClick"], Ap = ["disabled", "onClick"], jp = {
+}, Sp = ["disabled", "onClick"], Cp = ["disabled", "onClick"], wp = {
 	__name: "ProxyView",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ F(!1), r = /* @__PURE__ */ F(!1), i = J(() => !!t.session.state?.proxy?.config_saved), a = [
+		let t = e, n = /* @__PURE__ */ I(!1), r = /* @__PURE__ */ I(!1), i = J(() => !!t.session.state?.proxy?.config_saved), a = [
 			{
 				value: "rule",
 				label: "规则模式"
@@ -19795,15 +20035,15 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				id: e.id
 			}, "已删除这条订阅记录");
 		}
-		return (t, d) => (V(), H("div", cp, [
-			W("section", lp, [
-				W("div", up, [
-					W("span", { class: j(["nx2-station-icon", { "is-on": o.value }]) }, [G(I(wc), {
+		return (t, d) => (V(), H("div", tp, [
+			W("section", np, [
+				W("div", rp, [
+					W("span", { class: M(["nx2-station-icon", { "is-on": o.value }]) }, [G(L(kc), {
 						size: 18,
 						"stroke-width": 1.8
 					})], 2),
-					W("span", dp, [d[6] ||= K("订阅代理 ", -1), W("small", fp, M(o.value ? "已连接" : i.value ? "未连接" : "先添加订阅"), 1)]),
-					G(_l, {
+					W("span", ip, [d[6] ||= K("订阅代理 ", -1), W("small", ap, N(o.value ? "已连接" : i.value ? "未连接" : "先添加订阅"), 1)]),
+					G(ul, {
 						"data-proxy-switch": "",
 						label: "代理连接",
 						"model-value": o.value,
@@ -19811,8 +20051,8 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 						"onUpdate:modelValue": d[0] ||= (t) => e.session.toggleProxy()
 					}, null, 8, ["model-value", "disabled"])
 				]),
-				W("p", pp, M(o.value ? "关闭后，指定代理的下载会暂停。重新连接后可在下载页继续。" : "开启后可选择节点。不会自动修改 Windows 系统代理。"), 1),
-				i.value ? (V(), H("div", mp, [
+				W("p", op, N(o.value ? "关闭后，指定代理的下载会暂停。重新连接后可在下载页继续。" : "开启后可选择节点。不会自动修改 Windows 系统代理。"), 1),
+				i.value ? (V(), H("div", sp, [
 					d[7] ||= W("span", { class: "nx2-row-label" }, "模式", -1),
 					G($, {
 						"model-value": e.session.proxy?.mode || "rule",
@@ -19826,84 +20066,745 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					d[8] ||= W("span", { class: "nx2-row-hint" }, "仅影响送入代理的连接。", -1)
 				])) : q("", !0)
 			]),
-			W("section", hp, [
-				W("div", gp, [
-					W("span", _p, [G(I(_c), {
+			W("section", cp, [
+				W("div", lp, [
+					W("span", up, [G(L(xc), {
 						size: 18,
 						"stroke-width": 1.8
 					})]),
-					W("span", vp, [d[9] ||= K("订阅 ", -1), c.value ? (V(), H("small", yp, M(c.value.host), 1)) : i.value ? (V(), H("small", bp, "本地导入的配置")) : (V(), H("small", xp, "还没有订阅"))]),
+					W("span", dp, [d[9] ||= K("订阅 ", -1), c.value ? (V(), H("small", fp, N(c.value.host), 1)) : i.value ? (V(), H("small", pp, "本地导入的配置")) : (V(), H("small", mp, "还没有订阅"))]),
 					W("button", {
-						class: j(["btn en-action", i.value ? "btn--secondary" : "btn--primary"]),
+						class: M(["btn en-action", i.value ? "btn--secondary" : "btn--primary"]),
 						"aria-expanded": n.value,
 						onClick: d[2] ||= (e) => n.value = !n.value
-					}, M(i.value ? "更新订阅" : "添加订阅"), 11, Sp),
+					}, N(i.value ? "更新订阅" : "添加订阅"), 11, hp),
 					s.value.length ? (V(), H("button", {
 						key: 0,
 						class: "btn en-action btn--ghost",
 						"data-toggle-subscriptions": "",
 						"aria-expanded": r.value,
 						onClick: d[3] ||= (e) => r.value = !r.value
-					}, " 切换（" + M(s.value.length) + "） ", 9, Cp)) : q("", !0)
+					}, " 切换（" + N(s.value.length) + "） ", 9, gp)) : q("", !0)
 				]),
-				r.value && s.value.length ? (V(), H("div", wp, [(V(!0), H(B, null, z(s.value, (t) => (V(), H("div", {
+				r.value && s.value.length ? (V(), H("div", _p, [(V(!0), H(B, null, z(s.value, (t) => (V(), H("div", {
 					key: t.id,
 					class: "nx2-row nx2-row--cols",
 					"data-subscription": t.id
 				}, [
-					W("span", Ep, M(t.host), 1),
-					W("span", Dp, M(I(Lc)(t.saved_at)), 1),
-					t.active ? (V(), H("span", Op, "当前")) : (V(), H("button", {
+					W("span", yp, N(t.host), 1),
+					W("span", bp, N(L(Wc)(t.saved_at)), 1),
+					t.active ? (V(), H("span", xp, "当前")) : (V(), H("button", {
 						key: 1,
 						class: "nx2-link",
 						disabled: !!e.session.busy,
 						onClick: (e) => l(t)
-					}, "切换", 8, kp)),
+					}, "切换", 8, Sp)),
 					W("button", {
 						class: "nx2-link nx2-bad",
 						disabled: !!e.session.busy,
 						onClick: (e) => u(t)
-					}, "删除", 8, Ap)
-				], 8, Tp))), 128))])) : q("", !0),
-				n.value ? (V(), U(sp, {
+					}, "删除", 8, Cp)
+				], 8, vp))), 128))])) : q("", !0),
+				n.value ? (V(), U(ep, {
 					key: 1,
 					session: e.session,
 					onClose: d[4] ||= (e) => n.value = !1
 				}, null, 8, ["session"])) : q("", !0)
 			]),
-			G(Jf, {
+			G(Vf, {
 				session: e.session,
 				onImport: d[5] ||= (e) => n.value = !0
 			}, null, 8, ["session"])
 		]));
 	}
-}, Mp = { class: "nx2-page" }, Np = { class: "nx2-group" }, Pp = { class: "nx2-group-head" }, Fp = ["aria-expanded"], Ip = { class: "nx2-table" }, Lp = { class: "nx2-mono" }, Rp = { class: "nx2-mono" }, zp = { class: "nx2-mono nx2-dim" }, Bp = {
+}, Tp = {
+	jp: ["asia", /🇯🇵|日本|東京|东京|大阪|Japan|\bTokyo\b|\bOsaka\b|(?:^|[\s._-])JP(?:[\s._-]|$)/iu],
+	sg: ["asia", /🇸🇬|新加坡|狮城|獅城|Singapore|(?:^|[\s._-])SG(?:[\s._-]|$)/iu],
+	hk: ["asia", /🇭🇰|香港|Hong[\s-]?Kong|(?:^|[\s._-])HK(?:[\s._-]|$)/iu],
+	us: ["america", /🇺🇸|美国|美國|洛杉矶|洛杉磯|纽约|紐約|西雅图|西雅圖|United States|Los Angeles|New York|Seattle|(?:^|[\s._-])US(?:[\s._-]|$)/iu]
+}, Ep = {
+	asia: /🇨🇳|🇹🇼|🇰🇷|🇲🇾|🇹🇭|🇻🇳|🇮🇳|中国|中國|台灣|台湾|韩国|韓國|首尔|首爾|马来西亚|馬來西亞|泰国|泰國|越南|印度|Taiwan|Seoul|Korea|Malaysia|Thailand|Vietnam|India/iu,
+	america: /🇨🇦|🇲🇽|🇧🇷|加拿大|多伦多|多倫多|温哥华|溫哥華|墨西哥|巴西|Canada|Toronto|Vancouver|Mexico|Brazil/iu
+};
+function Dp(e) {
+	let t = String(e || "");
+	for (let [e, [n, r]] of Object.entries(Tp)) if (r.test(t)) return {
+		flag: e,
+		region: n
+	};
+	for (let [e, n] of Object.entries(Ep)) if (n.test(t)) return {
+		flag: null,
+		region: e
+	};
+	return {
+		flag: null,
+		region: null
+	};
+}
+function Op(e, t) {
+	return Object.entries(e || {}).filter(([, e]) => e?.type === "Selector" && Array.isArray(e.all)).sort(([e], [n]) => (Number(n === "GLOBAL") - Number(e === "GLOBAL")) * (t === "global" ? 1 : -1));
+}
+function kp(e, t) {
+	let n = t, r = /* @__PURE__ */ new Set();
+	for (; typeof n == "string" && n && !r.has(n) && r.size < 16;) {
+		r.add(n);
+		let t = e?.[n]?.now;
+		if (typeof t != "string" || !t) return n;
+		n = t;
+	}
+	return null;
+}
+function Ap(e, t, n = {}) {
+	let r = t, i = /* @__PURE__ */ new Set();
+	for (; typeof r == "string" && r && !i.has(r) && i.size < 16;) {
+		i.add(r);
+		let t = e?.[r], a = Number(Object.hasOwn(n, r) ? n[r] : t?.history?.at(-1)?.delay);
+		if (Number.isFinite(a) && a > 0) return a;
+		r = t?.now;
+	}
+	return null;
+}
+function jp(e) {
+	return e == null ? 0 : e <= 80 ? 4 : e <= 150 ? 3 : e <= 260 ? 2 : 1;
+}
+function Mp(e) {
+	if (typeof e != "number" && (typeof e != "string" || !e.trim())) return null;
+	let t = Number(e);
+	return Number.isFinite(t) && t >= 0 ? t : null;
+}
+function Np(e) {
+	if (!e?.running || !e.traffic) return null;
+	let t = Mp(e.traffic.down), n = Mp(e.traffic.up);
+	return t == null && n == null ? null : {
+		down: t,
+		up: n
+	};
+}
+function Pp(e) {
+	let t = Array.isArray(e) ? e : [], n = (e) => typeof e == "string" && !!e && !/^(?:127\.|169\.254\.|0\.0\.0\.0$|::(?:1)?(?:\/\d+)?$|fe80:)/i.test(e), r = (e) => (e.ipv4 || []).find(n) || (e.ipv6 || []).find(n);
+	return r(t.find((e) => r(e) && e.gateway?.length) || {}) || r(t.find(r) || {}) || null;
+}
+function Fp({ running: e, mode: t, proxies: n, selectedGroup: r }) {
+	if (!e) return {
+		type: "offline",
+		name: null
+	};
+	if (t === "direct") return {
+		type: "direct",
+		name: "DIRECT"
+	};
+	if (t !== "global" && t !== "rule") return {
+		type: "pending",
+		name: null
+	};
+	let i = kp(n, n?.[t === "global" ? "GLOBAL" : r]?.now);
+	return i === "DIRECT" ? {
+		type: "direct",
+		name: i
+	} : i === "REJECT" || i === "REJECT-DROP" ? {
+		type: "blocked",
+		name: i
+	} : i ? {
+		type: "node",
+		name: i
+	} : {
+		type: "pending",
+		name: null
+	};
+}
+function Ip(e) {
+	let t = Array.isArray(e) ? e.slice(-30) : [];
+	if (!t.some((e, n) => Mp(e) !== null && Mp(t[n + 1]) !== null)) return null;
+	let n = Math.max(1, ...t.map((e) => Mp(e) ?? 0)), r = [], i = [];
+	for (let e = 0; e <= t.length; e++) {
+		let a = Mp(t[e]);
+		if (a !== null) {
+			i.push([640 * e / (t.length - 1), 36 - 31 * a / n]);
+			continue;
+		}
+		if (i.length > 1) {
+			let [e, t] = i[0], n = i.slice(1).reduce((e, [t, n], r) => {
+				let [a, o] = i[r], s = ((a + t) / 2).toFixed(2);
+				return e + " C" + s + "," + o.toFixed(2) + " " + s + "," + n.toFixed(2) + " " + t.toFixed(2) + "," + n.toFixed(2);
+			}, "M" + e.toFixed(2) + "," + t.toFixed(2));
+			r.push({
+				d: n,
+				area: n + " L" + i.at(-1)[0].toFixed(2) + ",42 L" + e.toFixed(2) + ",42 Z"
+			});
+		}
+		i = [];
+	}
+	return r.length ? r : null;
+}
+//#endregion
+//#region ../src/lamtools_core/plugins/bundled/network-exploration/ui/src/proxy-flags/flags.mjs
+var Lp = "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"flag-icons-jp\" viewBox=\"0 0 640 480\">\n  <defs>\n    <clipPath id=\"jp-a\">\n      <path fill-opacity=\".7\" d=\"M-88 32h640v480H-88z\"/>\n    </clipPath>\n  </defs>\n  <g fill-rule=\"evenodd\" stroke-width=\"1pt\" clip-path=\"url(#jp-a)\" transform=\"translate(88 -32)\">\n    <path fill=\"#fff\" d=\"M-128 32h720v480h-720z\"/>\n    <circle cx=\"523.1\" cy=\"344.1\" r=\"194.9\" fill=\"#bc002d\" transform=\"translate(-168.4 8.6)scale(.76554)\"/>\n  </g>\n</svg>", Rp = "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"flag-icons-sg\" viewBox=\"0 0 640 480\">\n  <defs>\n    <clipPath id=\"sg-a\">\n      <path fill-opacity=\".7\" d=\"M0 0h640v480H0z\"/>\n    </clipPath>\n  </defs>\n  <g fill-rule=\"evenodd\" clip-path=\"url(#sg-a)\">\n    <path fill=\"#fff\" d=\"M-20 0h720v480H-20z\"/>\n    <path fill=\"#df0000\" d=\"M-20 0h720v240H-20z\"/>\n    <path fill=\"#fff\" d=\"M146 40.2a84.4 84.4 0 0 0 .8 165.2 86 86 0 0 1-106.6-59 86 86 0 0 1 59-106c16-4.6 30.8-4.7 46.9-.2z\"/>\n    <path fill=\"#fff\" d=\"m133 110 4.9 15-13-9.2-12.8 9.4 4.7-15.2-12.8-9.3 15.9-.2 5-15 5 15h15.8zm17.5 52 5 15.1-13-9.2-12.9 9.3 4.8-15.1-12.8-9.4 15.9-.1 4.9-15.1 5 15h16zm58.5-.4 4.9 15.2-13-9.3-12.8 9.3 4.7-15.1-12.8-9.3 15.9-.2 5-15 5 15h15.8zm17.4-51.6 4.9 15.1-13-9.2-12.8 9.3 4.8-15.1-12.9-9.4 16-.1 4.8-15.1 5 15h16zm-46.3-34.3 5 15.2-13-9.3-12.9 9.4 4.8-15.2-12.8-9.4 15.8-.1 5-15.1 5 15h16z\"/>\n  </g>\n</svg>", zp = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" id=\"flag-icons-hk\" viewBox=\"0 0 640 480\">\n  <path fill=\"#EC1B2E\" d=\"M0 0h640v480H0\"/>\n  <path id=\"hk-a\" fill=\"#fff\" d=\"M346.3 103.1C267 98 230.6 201.9 305.6 240.3c-26-22.4-20.6-55.3-10.1-72.4l1.9 1.1c-13.8 23.5-11.2 52.7 11.1 71-12.7-12.3-9.5-39 12.1-48.9s23.6-39.3 16.4-49.1q-14.7-25.6 9.3-38.9M307.9 164l-4.7 7.4-1.8-8.6-8.6-2.3 7.8-4.3-.6-8.9 6.5 6.1 8.3-3.3-3.7 8.1 5.6 6.8z\"/>\n  <use xlink:href=\"#hk-a\" transform=\"rotate(72 312.5 243.5)\"/>\n  <use xlink:href=\"#hk-a\" transform=\"rotate(144 312.5 243.5)\"/>\n  <use xlink:href=\"#hk-a\" transform=\"rotate(216 312.5 243.5)\"/>\n  <use xlink:href=\"#hk-a\" transform=\"rotate(288 312.5 243.5)\"/>\n</svg>", Bp = "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"flag-icons-us\" viewBox=\"0 0 640 480\">\n  <path fill=\"#bd3d44\" d=\"M0 0h640v480H0\"/>\n  <path stroke=\"#fff\" stroke-width=\"37\" d=\"M0 55.3h640M0 129h640M0 203h640M0 277h640M0 351h640M0 425h640\"/>\n  <path fill=\"#192f5d\" d=\"M0 0h364.8v258.5H0\"/>\n  <marker id=\"us-a\" markerHeight=\"30\" markerWidth=\"30\">\n    <path fill=\"#fff\" d=\"m14 0 9 27L0 10h28L5 27z\"/>\n  </marker>\n  <path fill=\"none\" marker-mid=\"url(#us-a)\" d=\"m0 0 16 11h61 61 61 61 60L47 37h61 61 60 61L16 63h61 61 61 61 60L47 89h61 61 60 61L16 115h61 61 61 61 60L47 141h61 61 60 61L16 166h61 61 61 61 60L47 192h61 61 60 61L16 218h61 61 61 61 60z\"/>\n</svg>", Vp = ["aria-busy"], Hp = { class: "px-rail" }, Up = { class: "px-brand" }, Wp = { class: "px-app-mark" }, Gp = { class: "px-app-icon" }, Kp = ["aria-label"], qp = {
+	type: "button",
+	"aria-current": "page"
+}, Jp = ["title"], Yp = { class: "px-main" }, Xp = { class: "px-header" }, Zp = [
+	"aria-checked",
+	"aria-label",
+	"disabled",
+	"title"
+], Qp = ["role"], $p = ["aria-label"], em = ["aria-label"], tm = ["data-route-kind"], nm = { class: "px-node px-node--client" }, rm = {
+	dir: "auto",
+	"data-proxy-local-address": ""
+}, im = {
+	class: "px-dotted",
+	"aria-hidden": "true"
+}, am = ["src"], om = ["title"], sm = { "data-proxy-route-sub": "" }, cm = {
+	class: "px-dotted",
+	"aria-hidden": "true"
+}, lm = { class: "px-node px-node--internet" }, um = { class: "px-path-footer" }, dm = { class: "px-wave" }, fm = ["aria-label"], pm = ["d", "fill"], mm = ["d"], hm = {
+	key: 1,
+	class: "px-wave-empty"
+}, gm = ["aria-label"], _m = { "data-proxy-down": "" }, vm = { "data-proxy-up": "" }, ym = { class: "px-card px-metrics" }, bm = ["title"], xm = { class: "px-lower" }, Sm = { class: "px-card px-node-list" }, Cm = { class: "px-nodes-heading" }, wm = ["aria-label"], Tm = [
+	"data-proxy-region",
+	"aria-pressed",
+	"onClick"
+], Em = {
+	key: 0,
+	class: "px-node-controls"
+}, Dm = ["placeholder", "aria-label"], Om = { class: "px-node-head" }, km = { class: "px-node-column" }, Am = [
+	"title",
+	"aria-label",
+	"disabled"
+], jm = { class: "px-node-rows" }, Mm = [
+	"data-node",
+	"aria-pressed",
+	"disabled",
+	"onClick"
+], Nm = { class: "px-choice-label" }, Pm = ["src"], Fm = {
+	key: 1,
+	class: "px-flag px-flag--unknown"
+}, Im = ["title"], Lm = { key: 0 }, Rm = ["title", "aria-label"], zm = { class: "px-check" }, Bm = [
+	"aria-label",
+	"title",
+	"disabled",
+	"onClick"
+], Vm = {
+	key: 0,
+	class: "px-empty",
+	role: "status"
+}, Hm = { class: "px-side" }, Um = { class: "px-card px-mode" }, Wm = ["aria-label"], Gm = [
+	"data-proxy-route-mode",
+	"disabled",
+	"aria-pressed",
+	"onClick"
+], Km = {
+	class: "px-card px-subscriptions",
+	"data-proxy-subscription": ""
+}, qm = { class: "px-subscription-current" }, Jm = { class: "px-subscription-label" }, Ym = ["title"], Xm = { key: 0 }, Zm = { key: 1 }, Qm = { key: 2 }, $m = { class: "px-sub-actions" }, eh = ["aria-expanded"], th = ["aria-expanded", "disabled"], nh = {
+	key: 0,
+	class: "px-sub-list"
+}, rh = { key: 0 }, ih = { key: 1 }, ah = ["disabled", "onClick"], oh = ["disabled", "onClick"], sh = {
+	__name: "ProxyWorkspaceView",
+	props: { session: {
+		type: Object,
+		required: !0
+	} },
+	emits: ["navigate"],
+	setup(t, { emit: n }) {
+		let r = t, i = n, a = [
+			{
+				id: "rule",
+				label: "规则",
+				icon: bc,
+				description: "按规则分流访问流量（推荐）"
+			},
+			{
+				id: "global",
+				label: "全局",
+				icon: _c,
+				description: "送入 Easy Net 的连接统一使用全局线路。"
+			},
+			{
+				id: "direct",
+				label: "直连",
+				icon: tc,
+				description: "送入 Easy Net 的连接直接访问，不经订阅节点。"
+			}
+		], o = [
+			{
+				id: "all",
+				title: "全部"
+			},
+			{
+				id: "asia",
+				title: "亚洲"
+			},
+			{
+				id: "america",
+				title: "美洲"
+			}
+		], s = Object.fromEntries(Object.entries({
+			jp: Lp,
+			sg: Rp,
+			hk: zp,
+			us: Bp
+		}).map(([e, t]) => [e, "data:image/svg+xml," + encodeURIComponent(t)])), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ I(!1), u = /* @__PURE__ */ I(""), d = /* @__PURE__ */ I("all"), f = /* @__PURE__ */ I(""), p = /* @__PURE__ */ I(Object.create(null)), m = /* @__PURE__ */ I([]), h = "proxy-speed-" + yr().replace(/[^a-z0-9_-]/gi, ""), g = J(() => r.session.state?.proxy), _ = J(() => !!g.value?.config_saved), v = J(() => !!g.value?.running), y = J(() => ["proxy.start", "proxy.stop"].includes(r.session.busy)), b = J(() => v.value && g.value?.healthy !== !1), x = J(() => r.session.proxy?.proxies || {}), S = J(() => r.session.proxy?.mode || null), C = J(() => Op(x.value, S.value)), w = J(() => C.value.map(([e]) => ({
+			value: e,
+			label: e
+		}))), T = J(() => C.value.find(([e]) => e === u.value)?.[1]);
+		zn([C, S], ([e, t], [, n] = []) => {
+			n !== void 0 && n !== t && e.length ? u.value = e[0][0] : e.some(([e]) => e === u.value) || (u.value = e[0]?.[0] || "");
+		}, { immediate: !0 }), zn(u, () => {
+			d.value = "all", f.value = "";
+		});
+		let E = J(() => r.session.state?.subscriptions || []), ee = J(() => E.value.find((e) => e.active) || null), D = J(() => !!f.value || (T.value?.all?.length || 0) > 8), te = J(() => Pp(r.session.interfaces)), O = J(() => Fp({
+			running: b.value,
+			mode: S.value,
+			proxies: x.value,
+			selectedGroup: u.value
+		})), ne = (e) => s[Dp(e).flag] || null, k = J(() => O.value.type === "node" ? ne(O.value.name) : null);
+		function A(e) {
+			return e === "DIRECT" || e === "REJECT" ? Z(Gc(e)) : e;
+		}
+		let re = J(() => O.value.name ? A(O.value.name) : Z(O.value.type === "pending" ? "正在读取节点…" : "未连接")), j = J(() => O.value.type === "node" ? Z("出口 IP 未检测") : Z({
+			direct: "不经过订阅节点",
+			blocked: "此选中线路会阻止连接",
+			pending: "等待代理返回线路信息"
+		}[O.value.type] || "开启代理后加载线路")), ie = J(() => O.value.type === "node" ? Ap(x.value, O.value.name, p.value) : null), ae = J(() => b.value ? Np(g.value) : null), oe = J(() => Ip(m.value));
+		zn([
+			() => r.session.state,
+			v,
+			() => g.value?.started_at
+		], ([e, t, n], [r, i, a] = []) => {
+			if (!t) {
+				m.value = [], p.value = Object.create(null);
+				return;
+			}
+			(!i || a !== n) && (m.value = []), e !== r && (m.value = [...m.value, Np(e?.proxy)?.down ?? null].slice(-30));
+		}, { immediate: !0 });
+		let se = J(() => (T.value?.all || []).map((e) => {
+			let t = kp(x.value, e), n = Dp(t || e);
+			return {
+				name: e,
+				end: t && t !== e ? t : null,
+				...n,
+				icon: s[n.flag] || null,
+				delay: Ap(x.value, e, p.value)
+			};
+		}).filter((e) => (d.value === "all" || e.region === d.value) && (!f.value.trim() || (e.name + " " + (e.end || "")).toLowerCase().includes(f.value.trim().toLowerCase()))));
+		function ce(e) {
+			if (!e) return "";
+			let t = new Date(e);
+			return Number.isNaN(t.getTime()) ? "" : new Intl.DateTimeFormat(Bs.value, {
+				month: "short",
+				day: "numeric",
+				hour: "2-digit",
+				minute: "2-digit"
+			}).format(t);
+		}
+		let le = J(() => ce(ee.value?.saved_at)), ue = (t) => t == null ? "—" : e(t) + "/s";
+		function de(e) {
+			return e == null ? Z("未测速") : Z("按延迟估算，第 {level} 档", { level: jp(e) });
+		}
+		async function fe(e) {
+			let t = await r.session.run("proxy.delay", { name: e });
+			t?.delay != null && (p.value = {
+				...p.value,
+				[e]: t.delay
+			});
+		}
+		async function pe() {
+			let e = await r.session.optimizeNode(u.value);
+			if (!e) return;
+			let t = Object.fromEntries((e.candidates || []).filter((e) => Number(e.delay) > 0).map((e) => [e.name, e.delay]));
+			p.value = {
+				...p.value,
+				...t
+			};
+		}
+		async function me(e) {
+			let t = await r.session.run("proxy.subscriptions", {
+				action: "activate",
+				id: e.id
+			});
+			t && !t.cancelled && (l.value = !1, p.value = Object.create(null), m.value = [], await r.session.loadProxy());
+		}
+		async function he(e) {
+			await r.session.run("proxy.subscriptions", {
+				action: "remove",
+				id: e.id
+			});
+		}
+		return (e, n) => (V(), H("div", {
+			class: "nx-app proxy-workspace",
+			"data-easynet-page": "proxy",
+			"data-easynet-section": "proxy",
+			"aria-busy": !!t.session.busy
+		}, [W("aside", Hp, [
+			W("div", Up, [G(L(cc), {
+				size: 32,
+				"stroke-width": 1.8,
+				fill: "currentColor",
+				"aria-hidden": "true"
+			}), n[11] ||= W("b", null, "Sunday", -1)]),
+			W("div", Wp, [W("span", Gp, [G(L(zc), {
+				size: 31,
+				"stroke-width": 2.25,
+				"aria-hidden": "true"
+			})]), W("div", null, [n[12] ||= W("b", null, "Easy Net", -1), W("small", null, N(L(Z)("网络代理管理")), 1)])]),
+			W("nav", {
+				class: "px-nav",
+				"aria-label": L(Z)("Easy Net 导航")
+			}, [
+				W("button", qp, [G(L(Tc), {
+					size: 25,
+					"aria-hidden": "true"
+				}), W("span", null, N(L(Z)("代理")), 1)]),
+				W("button", {
+					type: "button",
+					"data-proxy-go": "transfer",
+					onClick: n[0] ||= (e) => i("navigate", "transfer")
+				}, [G(L(lc), {
+					size: 25,
+					"aria-hidden": "true"
+				}), W("span", null, N(L(Z)("下载")), 1)]),
+				W("button", {
+					type: "button",
+					"data-proxy-go": "network-dns",
+					title: L(Z)("网络与 DNS"),
+					onClick: n[1] ||= (e) => i("navigate", "network-dns")
+				}, [G(L(Fc), {
+					size: 26,
+					"aria-hidden": "true"
+				}), W("span", null, N(L(Z)("设置")), 1)], 8, Jp)
+			], 8, Kp)
+		]), W("main", Yp, [
+			W("header", Xp, [W("div", null, [W("h1", null, N(L(Z)("代理")), 1), W("p", null, N(L(Z)("连接由你掌控")), 1)]), W("button", {
+				class: M(["px-power", { "is-connected": b.value }]),
+				type: "button",
+				"data-proxy-switch": "",
+				role: "switch",
+				"aria-checked": v.value,
+				"aria-label": L(Z)("代理连接"),
+				disabled: !_.value || !!t.session.busy || !!t.session.connectionError,
+				title: L(Z)("仅控制 Easy Net 本地代理，不会自动修改 Windows 系统代理。"),
+				onClick: n[2] ||= (e) => t.session.toggleProxy()
+			}, [G(L(kc), {
+				size: 34,
+				"stroke-width": 2.2,
+				"aria-hidden": "true"
+			}), W("b", null, N(L(Z)(y.value ? "切换中…" : b.value ? "已连接" : v.value ? "代理未就绪" : "未连接")), 1)], 10, Zp)]),
+			t.session.connectionError || t.session.error || t.session.notice ? (V(), H("p", {
+				key: 0,
+				class: "px-message",
+				role: t.session.connectionError || t.session.error ? "alert" : "status"
+			}, [K(N(t.session.connectionError ? L(Z)("与服务断开，正在重试。") : t.session.error || t.session.notice) + " ", 1), t.session.connectionError ? (V(), H("button", {
+				key: 0,
+				type: "button",
+				class: "px-text",
+				onClick: n[3] ||= (e) => t.session.refresh()
+			}, N(L(Z)("立即重试")), 1)) : (V(), H("button", {
+				key: 1,
+				type: "button",
+				class: "px-icon-action",
+				"aria-label": L(Z)("关闭提示"),
+				onClick: n[4] ||= (e) => (t.session.error = "", t.session.notice = "")
+			}, [G(L(Bc), { size: 17 })], 8, $p))], 8, Qp)) : q("", !0),
+			W("section", {
+				class: "px-card px-path",
+				"aria-label": L(Z)("代理连接路径")
+			}, [W("div", {
+				class: "px-flow",
+				"data-route-kind": O.value.type
+			}, [
+				W("div", nm, [G(L(yc), {
+					size: 43,
+					"stroke-width": 1.55,
+					"aria-hidden": "true"
+				}), W("div", null, [W("strong", null, N(L(Z)("本机")), 1), W("small", rm, N(te.value || L(Z)(t.session.interfacesReady ? "暂无地址" : "正在读取…")), 1)])]),
+				W("span", im, [(V(), H(B, null, z(6, (e) => W("i", { key: e })), 64)), G(L(oc), {
+					size: 20,
+					"stroke-width": 3
+				})]),
+				W("div", { class: M(["px-node px-node--out", { "is-active": O.value.type === "node" }]) }, [k.value ? (V(), H("img", {
+					key: 0,
+					src: k.value,
+					class: "px-path-flag",
+					alt: ""
+				}, null, 8, am)) : (V(), U(L(Tc), {
+					key: 1,
+					size: 38,
+					"stroke-width": 1.7,
+					"aria-hidden": "true"
+				})), W("div", null, [W("strong", {
+					title: re.value,
+					"data-proxy-route-name": ""
+				}, N(re.value), 9, om), W("small", sm, N(j.value), 1)])], 2),
+				W("span", cm, [(V(), H(B, null, z(6, (e) => W("i", { key: e })), 64)), G(L(oc), {
+					size: 20,
+					"stroke-width": 3
+				})]),
+				W("div", lm, [G(L(_c), {
+					size: 43,
+					"stroke-width": 1.65,
+					"aria-hidden": "true"
+				}), n[13] ||= W("strong", null, "Internet", -1)])
+			], 8, tm), W("div", um, [W("div", dm, [oe.value ? (V(), H("svg", {
+				key: 0,
+				viewBox: "0 0 640 42",
+				preserveAspectRatio: "none",
+				role: "img",
+				"aria-label": L(Z)("代理下载速度波形"),
+				"data-proxy-wave": ""
+			}, [W("defs", null, [W("linearGradient", {
+				id: h,
+				x1: "0",
+				y1: "0",
+				x2: "0",
+				y2: "1"
+			}, [...n[14] ||= [W("stop", {
+				offset: "0",
+				"stop-color": "#6b44ff",
+				"stop-opacity": ".23"
+			}, null, -1), W("stop", {
+				offset: "1",
+				"stop-color": "#6b44ff",
+				"stop-opacity": ".02"
+			}, null, -1)]])]), (V(!0), H(B, null, z(oe.value, (e) => (V(), H(B, { key: e.d }, [W("path", {
+				d: e.area,
+				fill: "url(#" + h + ")"
+			}, null, 8, pm), W("path", {
+				d: e.d,
+				stroke: "#7253f3",
+				"stroke-width": "1",
+				"vector-effect": "non-scaling-stroke",
+				fill: "none"
+			}, null, 8, mm)], 64))), 128))], 8, fm)) : (V(), H("span", hm, [G(L(Qs), {
+				size: 17,
+				"aria-hidden": "true"
+			}), K(N(L(Z)(b.value ? "正在收集代理流量…" : "代理未连接，未采样")), 1)]))]), W("div", {
+				class: "px-rates",
+				"aria-label": L(Z)("实时代理流量")
+			}, [W("span", null, [G(L(ec), {
+				size: 22,
+				"aria-hidden": "true"
+			}), W("b", _m, N(ue(ae.value?.down)), 1)]), W("span", null, [G(L(rc), {
+				size: 22,
+				"aria-hidden": "true"
+			}), W("b", vm, N(ue(ae.value?.up)), 1)])], 8, gm)])], 8, em),
+			W("dl", ym, [
+				W("div", null, [G(L(Cc), {
+					size: 27,
+					"aria-hidden": "true"
+				}), W("div", null, [W("dt", null, N(L(Z)("公网出口位置")), 1), W("dd", { title: L(Z)("节点名称不是公网出口位置") }, N(L(Z)("未检测")), 9, bm)])]),
+				W("div", null, [G(L(Vc), {
+					size: 26,
+					"aria-hidden": "true"
+				}), W("div", null, [W("dt", null, N(L(Z)("延迟")), 1), W("dd", {
+					"data-proxy-current-delay": "",
+					class: M({ "px-green": ie.value && ie.value <= 90 })
+				}, N(ie.value == null ? "—" : ie.value + " ms"), 3)])]),
+				W("div", null, [G(L(ec), {
+					size: 26,
+					"aria-hidden": "true"
+				}), W("div", null, [W("dt", null, N(L(Z)("下载（实时）")), 1), W("dd", null, N(ue(ae.value?.down)), 1)])]),
+				W("div", null, [G(L(rc), {
+					size: 26,
+					"aria-hidden": "true"
+				}), W("div", null, [W("dt", null, N(L(Z)("上传（实时）")), 1), W("dd", null, N(ue(ae.value?.up)), 1)])])
+			]),
+			W("div", xm, [W("section", Sm, [
+				W("header", Cm, [W("h2", null, N(L(Z)("节点选择")), 1), W("div", {
+					class: "px-filters",
+					role: "group",
+					"aria-label": L(Z)("按节点名称中的地区筛选")
+				}, [(V(), H(B, null, z(o, (e) => W("button", {
+					key: e.id,
+					type: "button",
+					"data-proxy-region": e.id,
+					"aria-pressed": d.value === e.id,
+					onClick: (t) => d.value = e.id
+				}, N(L(Z)(e.title)), 9, Tm)), 64))], 8, wm)]),
+				D.value ? (V(), H("div", Em, [R(W("input", {
+					"onUpdate:modelValue": n[5] ||= (e) => f.value = e,
+					type: "search",
+					placeholder: L(Z)("搜索线路"),
+					"aria-label": L(Z)("搜索线路"),
+					onKeydown: n[6] ||= Es(X((e) => f.value = "", ["prevent", "stop"]), ["esc"])
+				}, null, 40, Dm), [[Y, f.value]])])) : q("", !0),
+				W("div", Om, [
+					W("div", km, [W("span", null, N(L(Z)("节点")), 1), C.value.length > 1 ? (V(), U($, {
+						key: 0,
+						class: "px-group-inline",
+						"model-value": u.value,
+						options: w.value,
+						"data-proxy-group": "",
+						"aria-label": L(Z)("线路分组"),
+						"menu-min-width": 135,
+						"onUpdate:modelValue": n[7] ||= (e) => u.value = e
+					}, null, 8, [
+						"model-value",
+						"options",
+						"aria-label"
+					])) : q("", !0)]),
+					W("span", null, N(L(Z)("延迟")), 1),
+					W("span", null, N(L(Z)("信号")), 1),
+					T.value?.all?.length ? (V(), H("button", {
+						key: 0,
+						type: "button",
+						class: "px-icon-action",
+						"data-optimize": "",
+						title: L(Z)(t.session.busy === "proxy.optimize" ? "测速中…" : "选择最快"),
+						"aria-label": L(Z)("选择最快"),
+						disabled: !!t.session.busy,
+						onClick: pe
+					}, [G(L(Vc), { size: 18 })], 8, Am)) : q("", !0)
+				]),
+				W("div", jm, [(V(!0), H(B, null, z(se.value, (e) => (V(), H("div", {
+					key: e.name,
+					class: M(["px-choice-row", { "is-selected": T.value?.now === e.name }])
+				}, [W("button", {
+					class: "px-choice",
+					type: "button",
+					"data-node": e.name,
+					"aria-pressed": T.value?.now === e.name,
+					disabled: !b.value || !!t.session.busy,
+					onClick: (n) => t.session.selectNode(u.value, e.name)
+				}, [
+					W("span", Nm, [
+						n[15] ||= W("span", { class: "px-radio" }, null, -1),
+						e.icon ? (V(), H("img", {
+							key: 0,
+							class: "px-flag",
+							src: e.icon,
+							alt: ""
+						}, null, 8, Pm)) : (V(), H("span", Fm, [G(L(_c), {
+							size: 15,
+							"aria-hidden": "true"
+						})])),
+						W("span", {
+							class: "px-node-title",
+							title: e.end ? e.name + " → " + e.end : e.name
+						}, [W("strong", null, N(A(e.name)), 1), e.end ? (V(), H("small", Lm, N(A(e.end)), 1)) : q("", !0)], 8, Im)
+					]),
+					W("span", { class: M(["px-delay", { "px-green": e.delay && e.delay <= 90 }]) }, N(e.delay == null ? L(Z)("未测速") : e.delay + " ms"), 3),
+					W("span", {
+						class: "px-signal",
+						title: de(e.delay),
+						"aria-label": de(e.delay)
+					}, [(V(), H(B, null, z(4, (t) => W("i", {
+						key: t,
+						class: M({ "is-filled": t <= L(jp)(e.delay) })
+					}, null, 2)), 64))], 8, Rm),
+					W("span", zm, [T.value?.now === e.name ? (V(), U(L(ic), {
+						key: 0,
+						size: 25,
+						"stroke-width": 2.1,
+						"aria-hidden": "true"
+					})) : q("", !0)])
+				], 8, Mm), W("button", {
+					type: "button",
+					class: M(["px-icon-action px-test-delay", { "px-test-delay--selected": T.value?.now === e.name }]),
+					"aria-label": L(Z)("测试 {node} 的延迟", { node: e.name }),
+					title: L(Z)("测速"),
+					disabled: !!t.session.busy,
+					onClick: (t) => fe(e.name)
+				}, [G(L(Ac), { size: 16 })], 10, Bm)], 2))), 128)), se.value.length ? q("", !0) : (V(), H("p", Vm, N(L(Z)(t.session.state ? v.value ? b.value ? d.value !== "all" || f.value ? "没有匹配的线路" : "当前分组没有可选线路" : "代理未就绪" : "开启代理后加载线路" : "正在读取网络状态…")), 1))])
+			]), W("div", Hm, [W("section", Um, [
+				W("h2", null, N(L(Z)("路由模式")), 1),
+				W("div", {
+					class: "px-modes",
+					"data-proxy-mode": "",
+					role: "group",
+					"aria-label": L(Z)("代理模式")
+				}, [(V(), H(B, null, z(a, (e) => W("button", {
+					key: e.id,
+					type: "button",
+					"data-proxy-route-mode": e.id,
+					disabled: !b.value || !!t.session.busy,
+					"aria-pressed": S.value === e.id,
+					onClick: (n) => t.session.setMode(e.id)
+				}, [(V(), U(Gr(e.icon), {
+					size: 27,
+					"stroke-width": 1.75,
+					"aria-hidden": "true"
+				})), K(N(L(Z)(e.label)), 1)], 8, Gm)), 64))], 8, Wm),
+				W("p", null, N(L(Z)(a.find((e) => e.id === S.value)?.description || "开启代理后可切换路由模式。")), 1)
+			]), W("section", Km, [
+				W("header", null, [G(L(Mc), {
+					size: 27,
+					"aria-hidden": "true"
+				}), W("h2", null, N(L(Z)("订阅管理")), 1)]),
+				W("div", qm, [W("div", null, [W("div", Jm, [W("strong", null, N(L(Z)("我的订阅")), 1), ee.value ? (V(), H("small", {
+					key: 0,
+					"data-active-subscription": "",
+					title: ee.value.host
+				}, N(ee.value.host), 9, Ym)) : q("", !0)]), le.value ? (V(), H("small", Xm, N(L(Z)("更新于 {time}", { time: le.value })), 1)) : _.value ? (V(), H("small", Zm, N(L(Z)("本地导入的配置")), 1)) : (V(), H("small", Qm, N(L(Z)("还没有订阅")), 1))]), W("div", $m, [E.value.length ? (V(), H("button", {
+					key: 0,
+					class: "px-text",
+					type: "button",
+					"aria-expanded": l.value,
+					onClick: n[8] ||= (e) => l.value = !l.value
+				}, N(L(Z)("切换")), 9, eh)) : q("", !0), W("button", {
+					type: "button",
+					class: "px-outline",
+					"data-proxy-import": "",
+					"aria-expanded": c.value,
+					disabled: !!t.session.busy,
+					onClick: n[9] ||= (e) => c.value = !c.value
+				}, [G(L(Ac), {
+					size: 24,
+					"stroke-width": 1.8,
+					"aria-hidden": "true"
+				}), K(N(L(Z)(_.value ? "更新" : "添加订阅")), 1)], 8, th)])]),
+				l.value ? (V(), H("ul", nh, [(V(!0), H(B, null, z(E.value, (e) => (V(), H("li", { key: e.id }, [
+					W("b", null, N(e.host), 1),
+					e.saved_at ? (V(), H("small", rh, N(ce(e.saved_at)), 1)) : q("", !0),
+					e.active ? (V(), H("span", ih, N(L(Z)("当前")), 1)) : (V(), H("button", {
+						key: 2,
+						class: "px-text",
+						type: "button",
+						disabled: !!t.session.busy,
+						onClick: (t) => me(e)
+					}, N(L(Z)("切换")), 9, ah)),
+					W("button", {
+						class: "px-text",
+						type: "button",
+						disabled: !!t.session.busy,
+						onClick: (t) => he(e)
+					}, N(L(Z)("删除")), 9, oh)
+				]))), 128))])) : q("", !0),
+				c.value ? (V(), U(ep, {
+					key: 1,
+					session: t.session,
+					onClose: n[10] ||= (e) => {
+						c.value = !1, p.value = Object.create(null);
+					}
+				}, null, 8, ["session"])) : q("", !0)
+			])])])
+		])], 8, Vp));
+	}
+}, ch = { class: "nx2-page" }, lh = { class: "nx2-group" }, uh = { class: "nx2-group-head" }, dh = ["aria-expanded"], fh = { class: "nx2-table" }, ph = { class: "nx2-mono" }, mh = { class: "nx2-mono" }, hh = { class: "nx2-mono nx2-dim" }, gh = {
 	key: 0,
 	class: "nx2-station"
-}, Vp = { class: "nx2-station-top" }, Hp = { class: "nx2-station-icon" }, Up = { class: "nx2-form-grid" }, Wp = { class: "nx2-form-actions" }, Gp = ["disabled"], Kp = { class: "nx2-group" }, qp = ["disabled"], Jp = {
+}, _h = { class: "nx2-station-top" }, vh = { class: "nx2-station-icon" }, yh = { class: "nx2-form-grid" }, bh = { class: "nx2-form-actions" }, xh = ["disabled"], Sh = { class: "nx2-group" }, Ch = ["disabled"], wh = {
 	key: 0,
 	class: "nx2-rows",
 	"data-dns-result": ""
-}, Yp = {
+}, Th = {
 	key: 0,
 	class: "nx2-row"
-}, Xp = { class: "nx2-row-value nx2-mono" }, Zp = { class: "nx2-row-hint" }, Qp = {
+}, Eh = { class: "nx2-row-value nx2-mono" }, Dh = { class: "nx2-row-hint" }, Oh = {
 	key: 1,
 	class: "nx2-row"
-}, $p = { class: "nx2-row-value nx2-mono" }, em = { class: "nx2-row-hint" }, tm = {
+}, kh = { class: "nx2-row-value nx2-mono" }, Ah = { class: "nx2-row-hint" }, jh = {
 	key: 2,
 	class: "nx2-empty-line"
-}, nm = { class: "nx2-group" }, rm = { class: "nx2-group-head" }, im = ["aria-expanded"], am = {
+}, Mh = { class: "nx2-group" }, Nh = { class: "nx2-group-head" }, Ph = ["aria-expanded"], Fh = {
 	key: 0,
 	class: "nx2-rows"
-}, om = ["onUpdate:modelValue"], sm = ["onClick"], cm = { class: "nx2-actions" }, lm = ["disabled"], um = ["disabled"], dm = {
+}, Ih = ["onUpdate:modelValue"], Lh = ["onClick"], Rh = { class: "nx2-actions" }, zh = ["disabled"], Bh = ["disabled"], Vh = {
 	key: 1,
 	class: "nx2-note"
-}, fm = {
+}, Hh = {
 	__name: "NetworkSettings",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ F(!1), r = /* @__PURE__ */ F(""), i = /* @__PURE__ */ F("1.1.1.1,8.8.8.8"), a = /* @__PURE__ */ F("github.com"), o = /* @__PURE__ */ F("system"), s = /* @__PURE__ */ F(null), c = /* @__PURE__ */ F(!1), l = /* @__PURE__ */ F(null), u = /* @__PURE__ */ F(""), d = /* @__PURE__ */ F(null), f = J(() => t.session.interfaces.map((e) => ({
+		let t = e, n = /* @__PURE__ */ I(!1), r = /* @__PURE__ */ I(""), i = /* @__PURE__ */ I("1.1.1.1,8.8.8.8"), a = /* @__PURE__ */ I("github.com"), o = /* @__PURE__ */ I("system"), s = /* @__PURE__ */ I(null), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ I(null), u = /* @__PURE__ */ I(""), d = /* @__PURE__ */ I(null), f = J(() => t.session.interfaces.map((e) => ({
 			value: String(e.index),
 			label: e.name
 		}))), p = [
@@ -19965,26 +20866,26 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 		async function y() {
 			d.value = await t.session.run("rules.test", { domain: u.value });
 		}
-		return (t, b) => (V(), H("div", Mp, [
-			W("section", Np, [W("header", Pp, [b[7] ||= W("h2", null, "本机网络", -1), W("button", {
+		return (t, b) => (V(), H("div", ch, [
+			W("section", lh, [W("header", uh, [b[7] ||= W("h2", null, "本机网络", -1), W("button", {
 				class: "btn en-action btn--secondary",
 				"data-dns-toggle": "",
 				"aria-expanded": n.value,
 				onClick: b[0] ||= (e) => n.value = !n.value
-			}, [G(I(Oc), { size: 14 }), K(M(n.value ? "收起 DNS 修改" : "调整 DNS"), 1)], 8, Fp)]), W("table", Ip, [b[8] ||= W("thead", null, [W("tr", null, [
+			}, [G(L(Pc), { size: 14 }), K(N(n.value ? "收起 DNS 修改" : "调整 DNS"), 1)], 8, dh)]), W("table", fh, [b[8] ||= W("thead", null, [W("tr", null, [
 				W("th", null, "网卡"),
 				W("th", null, "地址"),
 				W("th", null, "网关"),
 				W("th", null, "DNS")
 			])], -1), W("tbody", null, [(V(!0), H(B, null, z(e.session.interfaces, (e) => (V(), H("tr", { key: e.index }, [
-				W("td", null, M(e.name), 1),
-				W("td", Lp, M((e.ipv4 || []).join("、") || "—"), 1),
-				W("td", Rp, M((e.gateway || []).join("、") || "—"), 1),
-				W("td", zp, M((e.dns || []).join("、") || "—"), 1)
+				W("td", null, N(e.name), 1),
+				W("td", ph, N((e.ipv4 || []).join("、") || "—"), 1),
+				W("td", mh, N((e.gateway || []).join("、") || "—"), 1),
+				W("td", hh, N((e.dns || []).join("、") || "—"), 1)
 			]))), 128))])])]),
-			n.value ? (V(), H("section", Bp, [
-				W("div", Vp, [W("span", Hp, [G(I(Oc), { size: 18 })]), b[9] ||= W("span", { class: "nx2-station-title" }, [K("调整 DNS"), W("small", { class: "nx2-row-hint" }, "修改前会保存原设置，可恢复")], -1)]),
-				W("div", Up, [
+			n.value ? (V(), H("section", gh, [
+				W("div", _h, [W("span", vh, [G(L(Pc), { size: 18 })]), b[9] ||= W("span", { class: "nx2-station-title" }, [K("调整 DNS"), W("small", { class: "nx2-row-hint" }, "修改前会保存原设置，可恢复")], -1)]),
+				W("div", yh, [
 					W("div", null, [b[10] ||= W("span", null, "网络接口", -1), G($, {
 						modelValue: r.value,
 						"onUpdate:modelValue": b[1] ||= (e) => r.value = e,
@@ -19999,16 +20900,16 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 						class: "nx2-input",
 						placeholder: "1.1.1.1, 8.8.8.8"
 					}, null, 512), [[Y, i.value]])]),
-					W("div", Wp, [W("button", {
+					W("div", bh, [W("button", {
 						class: "btn en-action btn--primary",
 						"data-dns-apply": "",
 						disabled: !!e.session.busy || !r.value,
 						onClick: g
-					}, "应用", 8, Gp)])
+					}, "应用", 8, xh)])
 				]),
 				b[12] ||= W("p", { class: "nx2-note" }, "之后可在「防护 → 网络设置记录」里恢复原设置。", -1)
 			])) : q("", !0),
-			W("section", Kp, [
+			W("section", Sh, [
 				b[16] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "查询网站地址")], -1),
 				W("form", {
 					class: "nx2-composer nx2-composer--inline",
@@ -20031,26 +20932,26 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					W("button", {
 						class: "btn en-action btn--secondary",
 						disabled: !!e.session.busy
-					}, [G(I(Dc), { size: 13 }), b[13] ||= K("查询", -1)], 8, qp)
+					}, [G(L(Nc), { size: 13 }), b[13] ||= K("查询", -1)], 8, Ch)
 				], 32),
-				s.value ? (V(), H("div", Jp, [s.value.addresses?.length ? (V(), H("div", Yp, [
+				s.value ? (V(), H("div", wh, [s.value.addresses?.length ? (V(), H("div", Th, [
 					b[14] ||= W("span", { class: "nx2-row-label" }, "地址", -1),
-					W("span", Xp, M(s.value.addresses.join("、")), 1),
-					W("span", Zp, M(s.value.ms) + " ms", 1)
-				])) : s.value.answers?.length ? (V(), H("div", Qp, [
+					W("span", Eh, N(s.value.addresses.join("、")), 1),
+					W("span", Dh, N(s.value.ms) + " ms", 1)
+				])) : s.value.answers?.length ? (V(), H("div", Oh, [
 					b[15] ||= W("span", { class: "nx2-row-label" }, "记录", -1),
-					W("span", $p, M(s.value.answers.slice(0, 4).map((e) => e.data || e.IPAddress || "").join("、")), 1),
-					W("span", em, M(s.value.ms) + " ms", 1)
-				])) : (V(), H("p", tm, "没有取到解析结果。"))])) : q("", !0)
+					W("span", kh, N(s.value.answers.slice(0, 4).map((e) => e.data || e.IPAddress || "").join("、")), 1),
+					W("span", Ah, N(s.value.ms) + " ms", 1)
+				])) : (V(), H("p", jh, "没有取到解析结果。"))])) : q("", !0)
 			]),
-			W("section", nm, [
-				W("header", rm, [b[17] ||= W("h2", null, "域名规则", -1), W("button", {
+			W("section", Mh, [
+				W("header", Nh, [b[17] ||= W("h2", null, "域名规则", -1), W("button", {
 					class: "btn en-action btn--ghost",
 					"data-rules-edit": "",
 					"aria-expanded": c.value,
 					onClick: _
-				}, M(c.value ? "收起" : "编辑规则"), 9, im)]),
-				c.value ? (V(), H("div", am, [(V(!0), H(B, null, z(l.value, (e, t) => (V(), H("div", {
+				}, N(c.value ? "收起" : "编辑规则"), 9, Ph)]),
+				c.value ? (V(), H("div", Fh, [(V(!0), H(B, null, z(l.value, (e, t) => (V(), H("div", {
 					key: t,
 					class: "nx2-row nx2-row--cols"
 				}, [
@@ -20059,7 +20960,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 						class: "nx2-input",
 						placeholder: "例如 github.com",
 						"aria-label": "规则域名"
-					}, null, 8, om), [[Y, e.domain]]),
+					}, null, 8, Ih), [[Y, e.domain]]),
 					G($, {
 						modelValue: e.outbound,
 						"onUpdate:modelValue": (t) => e.outbound = t,
@@ -20072,18 +20973,18 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 						class: "nx2-icon",
 						"aria-label": "删除规则",
 						onClick: (e) => l.value.splice(t, 1)
-					}, [G(I(Nc), { size: 14 })], 8, sm)
-				]))), 128)), W("div", cm, [W("button", {
+					}, [G(L(Bc), { size: 14 })], 8, Lh)
+				]))), 128)), W("div", Rh, [W("button", {
 					class: "btn en-action btn--ghost",
 					onClick: b[5] ||= (e) => l.value.push({
 						domain: "",
 						outbound: "DIRECT"
 					})
-				}, [G(I(Cc), { size: 13 }), b[18] ||= K("添加规则", -1)]), W("button", {
+				}, [G(L(Oc), { size: 13 }), b[18] ||= K("添加规则", -1)]), W("button", {
 					class: "btn en-action btn--secondary",
 					disabled: !!e.session.busy,
 					onClick: v
-				}, "保存规则", 8, lm)])])) : q("", !0),
+				}, "保存规则", 8, zh)])])) : q("", !0),
 				W("form", {
 					class: "nx2-composer nx2-composer--inline",
 					onSubmit: X(y, ["prevent"])
@@ -20095,29 +20996,29 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				}, null, 512), [[Y, u.value]]), W("button", {
 					class: "btn en-action btn--secondary",
 					disabled: !!e.session.busy
-				}, "测试匹配", 8, um)], 32),
-				d.value ? (V(), H("p", dm, "匹配结果：" + M(d.value.outbound) + "（未应用到系统代理）。", 1)) : q("", !0)
+				}, "测试匹配", 8, Bh)], 32),
+				d.value ? (V(), H("p", Vh, "匹配结果：" + N(d.value.outbound) + "（未应用到系统代理）。", 1)) : q("", !0)
 			])
 		]));
 	}
-}, pm = { class: "nx2-page" }, mm = ["disabled"], hm = { class: "nx2-row-hint" }, gm = { class: "nx2-group" }, _m = {
+}, Uh = { class: "nx2-page" }, Wh = ["disabled"], Gh = { class: "nx2-row-hint" }, Kh = { class: "nx2-group" }, qh = {
 	key: 0,
 	class: "nx2-table"
-}, vm = ["title"], ym = {
+}, Jh = ["title"], Yh = {
 	key: 0,
 	class: "nx2-row-hint"
-}, bm = { class: "nx2-mono" }, xm = { class: "nx2-mono nx2-dim" }, Sm = { class: "nx2-tag" }, Cm = {
+}, Xh = { class: "nx2-mono" }, Zh = { class: "nx2-mono nx2-dim" }, Qh = { class: "nx2-tag" }, $h = {
 	key: 1,
 	class: "nx2-rows",
 	"data-connections-loading": ""
-}, wm = {
+}, eg = {
 	key: 2,
 	class: "nx2-empty-line"
-}, Tm = {
+}, tg = {
 	__name: "ConnectionsView",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ F(""), r = /* @__PURE__ */ F([]), i = /* @__PURE__ */ F(0), a = /* @__PURE__ */ F(150), o = /* @__PURE__ */ F(!0), s = 0;
+		let t = e, n = /* @__PURE__ */ I(""), r = /* @__PURE__ */ I([]), i = /* @__PURE__ */ I(0), a = /* @__PURE__ */ I(150), o = /* @__PURE__ */ I(!0), s = 0;
 		async function c() {
 			let e = ++s;
 			o.value = !0;
@@ -20142,7 +21043,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 		}
 		return Pr(c), Lr(() => {
 			s += 1;
-		}), (e, t) => (V(), H("div", pm, [W("form", {
+		}), (e, t) => (V(), H("div", Uh, [W("form", {
 			class: "nx2-composer nx2-composer--inline",
 			"data-connections-searchbar": "",
 			onSubmit: X(c, ["prevent"])
@@ -20156,49 +21057,49 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			W("button", {
 				class: "btn en-action btn--secondary",
 				disabled: o.value
-			}, [G(I(Tc), { size: 13 }), t[2] ||= K("刷新", -1)], 8, mm),
-			W("span", hm, M(i.value) + " 个连接", 1)
-		], 32), W("section", gm, [l.value.length ? (V(), H("table", _m, [t[3] ||= W("thead", null, [W("tr", null, [
+			}, [G(L(Ac), { size: 13 }), t[2] ||= K("刷新", -1)], 8, Wh),
+			W("span", Gh, N(i.value) + " 个连接", 1)
+		], 32), W("section", Kh, [l.value.length ? (V(), H("table", qh, [t[3] ||= W("thead", null, [W("tr", null, [
 			W("th", null, "应用"),
 			W("th", null, "本地端口"),
 			W("th", null, "远端"),
 			W("th", null, "协议"),
 			W("th", null, "状态")
 		])], -1), W("tbody", null, [(V(!0), H(B, null, z(l.value, (e, t) => (V(), H("tr", { key: t }, [
-			W("td", { title: e.path || "" }, [W("strong", null, M(e.process || "未知应用"), 1), e.pid ? (V(), H("small", ym, " PID " + M(e.pid), 1)) : q("", !0)], 8, vm),
-			W("td", bm, M(e.local_port), 1),
-			W("td", xm, M(e.remote_address ? `${e.remote_address}:${e.remote_port}` : "—"), 1),
-			W("td", null, [W("span", Sm, M(e.protocol), 1)]),
-			W("td", null, [W("span", { class: j(["nx2-tag", { "is-ok": e.state === "Established" }]) }, M(u(e.state)), 3)])
-		]))), 128))])])) : o.value ? (V(), H("div", Cm, [(V(), H(B, null, z(5, (e) => W("div", {
+			W("td", { title: e.path || "" }, [W("strong", null, N(e.process || "未知应用"), 1), e.pid ? (V(), H("small", Yh, " PID " + N(e.pid), 1)) : q("", !0)], 8, Jh),
+			W("td", Xh, N(e.local_port), 1),
+			W("td", Zh, N(e.remote_address ? `${e.remote_address}:${e.remote_port}` : "—"), 1),
+			W("td", null, [W("span", Qh, N(e.protocol), 1)]),
+			W("td", null, [W("span", { class: M(["nx2-tag", { "is-ok": e.state === "Established" }]) }, N(u(e.state)), 3)])
+		]))), 128))])])) : o.value ? (V(), H("div", $h, [(V(), H(B, null, z(5, (e) => W("div", {
 			key: e,
 			class: "nx2-row"
-		}, [...t[4] ||= [W("span", { class: "nx2-skeleton-line" }, null, -1)]])), 64))])) : (V(), H("p", wm, "没有匹配的连接。换个应用名、地址或端口试试。")), r.value.length > a.value ? (V(), H("button", {
+		}, [...t[4] ||= [W("span", { class: "nx2-skeleton-line" }, null, -1)]])), 64))])) : (V(), H("p", eg, "没有匹配的连接。换个应用名、地址或端口试试。")), r.value.length > a.value ? (V(), H("button", {
 			key: 3,
 			class: "btn en-action btn--ghost nx2-wide",
 			onClick: t[1] ||= (e) => a.value += 150
 		}, "再多显示 150 条")) : q("", !0)])]));
 	}
-}, Em = { class: "nx2-page" }, Dm = { class: "nx2-group" }, Om = { class: "nx2-group-head" }, km = {
+}, ng = { class: "nx2-page" }, rg = { class: "nx2-group" }, ig = { class: "nx2-group-head" }, ag = {
 	key: 0,
 	class: "nx2-station"
-}, Am = { class: "nx2-composer nx2-composer--inline" }, jm = { class: "nx2-rows" }, Mm = { class: "nx2-row nx2-row--cols" }, Nm = ["disabled"], Pm = { class: "nx2-row nx2-row--cols" }, Fm = ["disabled"], Im = {
+}, og = { class: "nx2-composer nx2-composer--inline" }, sg = { class: "nx2-rows" }, cg = { class: "nx2-row nx2-row--cols" }, lg = ["disabled"], ug = { class: "nx2-row nx2-row--cols" }, dg = ["disabled"], fg = {
 	key: 1,
 	class: "nx2-empty-line"
-}, Lm = { class: "nx2-group" }, Rm = { class: "nx2-group-head" }, zm = { class: "nx2-row-hint" }, Bm = {
+}, pg = { class: "nx2-group" }, mg = { class: "nx2-group-head" }, hg = { class: "nx2-row-hint" }, gg = {
 	key: 0,
 	class: "nx2-rows"
-}, Vm = { class: "nx2-row-value" }, Hm = {
+}, _g = { class: "nx2-row-value" }, vg = {
 	key: 0,
 	class: "nx2-row-hint"
-}, Um = { class: "nx2-row-hint" }, Wm = ["disabled", "onClick"], Gm = {
+}, yg = { class: "nx2-row-hint" }, bg = ["disabled", "onClick"], xg = {
 	key: 1,
 	class: "nx2-empty-line"
-}, Km = {
+}, Sg = {
 	__name: "SecurityView",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ F(!1), r = /* @__PURE__ */ F([]), i = /* @__PURE__ */ F(""), a = /* @__PURE__ */ F(!1), o = /* @__PURE__ */ F("8000000"), s = J(() => r.value.map((e) => ({
+		let t = e, n = /* @__PURE__ */ I(!1), r = /* @__PURE__ */ I([]), i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I(!1), o = /* @__PURE__ */ I("8000000"), s = J(() => r.value.map((e) => ({
 			value: e.path,
 			label: `${e.process} · ${e.path.split("\\").at(-1)}`
 		}))), c = [
@@ -20251,11 +21152,11 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				rolled_back: "已撤回"
 			}[e] || e;
 		}
-		return (t, r) => (V(), H("div", Em, [W("section", Dm, [W("header", Om, [r[7] ||= W("h2", null, "应用联网", -1), W("button", {
+		return (t, r) => (V(), H("div", ng, [W("section", rg, [W("header", ig, [r[7] ||= W("h2", null, "应用联网", -1), W("button", {
 			class: "btn en-action btn--secondary",
 			onClick: u
-		}, [G(I(yc), { size: 14 }), r[6] ||= K("选择应用", -1)])]), n.value ? (V(), H("div", km, [
-			W("div", Am, [a.value ? R((V(), H("input", {
+		}, [G(L(wc), { size: 14 }), r[6] ||= K("选择应用", -1)])]), n.value ? (V(), H("div", ag, [
+			W("div", og, [a.value ? R((V(), H("input", {
 				key: 0,
 				"onUpdate:modelValue": r[0] ||= (e) => i.value = e,
 				class: "nx2-input",
@@ -20275,16 +21176,16 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				onClick: r[2] ||= (e) => {
 					a.value = !a.value, i.value = "";
 				}
-			}, M(a.value ? "从列表选择" : "手动输入路径"), 1)]),
-			W("div", jm, [W("div", Mm, [
+			}, N(a.value ? "从列表选择" : "手动输入路径"), 1)]),
+			W("div", sg, [W("div", cg, [
 				r[9] ||= W("span", { class: "nx2-row-label" }, "阻止联网", -1),
 				r[10] ||= W("span", { class: "nx2-row-hint" }, "只对这个应用创建出站防火墙规则", -1),
 				W("button", {
 					class: "btn en-action btn--secondary",
 					disabled: !i.value || !!e.session.busy,
 					onClick: r[3] ||= (e) => d("firewall")
-				}, [G(I(Ac), { size: 13 }), r[8] ||= K("申请阻止", -1)], 8, Nm)
-			]), W("div", Pm, [
+				}, [G(L(Lc), { size: 13 }), r[8] ||= K("申请阻止", -1)], 8, lg)
+			]), W("div", ug, [
 				r[11] ||= W("span", { class: "nx2-row-label" }, "上传限速", -1),
 				G($, {
 					modelValue: o.value,
@@ -20298,52 +21199,52 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					class: "btn en-action btn--secondary",
 					disabled: !i.value || !!e.session.busy,
 					onClick: r[5] ||= (e) => d("qos")
-				}, "申请限速", 8, Fm)
+				}, "申请限速", 8, dg)
 			])]),
 			r[12] ||= W("p", { class: "nx2-note" }, "这两项可能需要管理员权限，执行前会显示影响范围。", -1)
-		])) : (V(), H("p", Im, "选择一个应用后，可以只对它阻止联网或限制上传。"))]), W("section", Lm, [W("header", Rm, [r[13] ||= W("h2", null, "网络设置记录", -1), W("span", zm, M(l.value.length) + " 条", 1)]), l.value.length ? (V(), H("div", Bm, [(V(!0), H(B, null, z(l.value, (t) => (V(), H("div", {
+		])) : (V(), H("p", fg, "选择一个应用后，可以只对它阻止联网或限制上传。"))]), W("section", pg, [W("header", mg, [r[13] ||= W("h2", null, "网络设置记录", -1), W("span", hg, N(l.value.length) + " 条", 1)]), l.value.length ? (V(), H("div", gg, [(V(!0), H(B, null, z(l.value, (t) => (V(), H("div", {
 			key: t.id,
 			class: "nx2-row nx2-row--cols",
 			"data-transaction": ""
 		}, [
-			W("span", Vm, [K(M(f(t)), 1), t.request?.program ? (V(), H("small", Hm, " · " + M(t.request.program.split("\\").at(-1)), 1)) : q("", !0)]),
-			W("span", { class: j(["nx2-tag", {
+			W("span", _g, [K(N(f(t)), 1), t.request?.program ? (V(), H("small", vg, " · " + N(t.request.program.split("\\").at(-1)), 1)) : q("", !0)]),
+			W("span", { class: M(["nx2-tag", {
 				"is-warn": ["external_change", "recovery_required"].includes(t.status),
 				"is-ok": t.status === "applied"
-			}]) }, M(p(t.status)), 3),
-			W("span", Um, M(I(Lc)(t.time)), 1),
+			}]) }, N(p(t.status)), 3),
+			W("span", yg, N(L(Wc)(t.time)), 1),
 			t.status === "applied" ? (V(), H("button", {
 				key: 0,
 				class: "nx2-link",
 				disabled: !!e.session.busy,
 				onClick: (n) => e.session.run("system.restore", { id: t.id }, "已检查并恢复原设置")
-			}, "恢复", 8, Wm)) : q("", !0)
-		]))), 128))])) : (V(), H("p", Gm, "还没有修改过系统网络设置。"))])]));
+			}, "恢复", 8, bg)) : q("", !0)
+		]))), 128))])) : (V(), H("p", xg, "还没有修改过系统网络设置。"))])]));
 	}
-}, qm = { class: "nx2-page" }, Jm = { class: "nx2-group" }, Ym = { class: "nx2-group-head" }, Xm = ["disabled"], Zm = {
+}, Cg = { class: "nx2-page" }, wg = { class: "nx2-group" }, Tg = { class: "nx2-group-head" }, Eg = ["disabled"], Dg = {
 	key: 1,
 	class: "nx2-rows"
-}, Qm = { class: "nx2-row-value" }, $m = { class: "nx2-row-hint" }, eh = { class: "nx2-actions" }, th = ["disabled", "onClick"], nh = ["disabled", "onClick"], rh = {
+}, Og = { class: "nx2-row-value" }, kg = { class: "nx2-row-hint" }, Ag = { class: "nx2-actions" }, jg = ["disabled", "onClick"], Mg = ["disabled", "onClick"], Ng = {
 	key: 2,
 	class: "nx2-empty-line"
-}, ih = { class: "nx2-group" }, ah = { class: "nx2-group-head" }, oh = {
+}, Pg = { class: "nx2-group" }, Fg = { class: "nx2-group-head" }, Ig = {
 	key: 0,
 	class: "nx2-table",
 	"data-device-table": ""
-}, sh = { class: "nx2-mono" }, ch = { class: "nx2-mono nx2-dim" }, lh = {
+}, Lg = { class: "nx2-mono" }, Rg = { class: "nx2-mono nx2-dim" }, zg = {
 	key: 1,
 	class: "nx2-empty-line"
-}, uh = { class: "nx2-group" }, dh = { class: "nx2-row nx2-row--cols" }, fh = { class: "nx2-group" }, ph = { class: "nx2-group-head" }, mh = {
+}, Bg = { class: "nx2-group" }, Vg = { class: "nx2-row nx2-row--cols" }, Hg = { class: "nx2-group" }, Ug = { class: "nx2-group-head" }, Wg = {
 	key: 0,
 	class: "nx2-rows"
-}, hh = { class: "nx2-row-value" }, gh = { class: "nx2-row-hint" }, _h = {
+}, Gg = { class: "nx2-row-value" }, Kg = { class: "nx2-row-hint" }, qg = {
 	key: 1,
 	class: "nx2-empty-line"
-}, vh = {
+}, Jg = {
 	__name: "AdvancedView",
 	props: { session: Object },
 	setup(e) {
-		let t = e, n = /* @__PURE__ */ F(!1), r = /* @__PURE__ */ F("github.com"), i = /* @__PURE__ */ F("30"), a = /* @__PURE__ */ F(null), o = /* @__PURE__ */ F(String(t.session.state?.settings?.sample_seconds || 5)), s = /* @__PURE__ */ F(!1), c = [
+		let t = e, n = /* @__PURE__ */ I(!1), r = /* @__PURE__ */ I("github.com"), i = /* @__PURE__ */ I("30"), a = /* @__PURE__ */ I(null), o = /* @__PURE__ */ I(String(t.session.state?.settings?.sample_seconds || 5)), s = /* @__PURE__ */ I(!1), c = [
 			{
 				value: "15",
 				label: "每 15 分钟"
@@ -20430,13 +21331,13 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 		async function _() {
 			a.value = await t.session.read("lan");
 		}
-		return (t, d) => (V(), H("div", qm, [
-			W("section", Jm, [
-				W("header", Ym, [d[3] ||= W("h2", null, "定时检查", -1), W("button", {
+		return (t, d) => (V(), H("div", Cg, [
+			W("section", wg, [
+				W("header", Tg, [d[3] ||= W("h2", null, "定时检查", -1), W("button", {
 					class: "btn en-action btn--ghost",
 					"data-add-schedule": "",
 					onClick: d[0] ||= (e) => n.value = !n.value
-				}, M(n.value ? "收起" : "新增计划"), 1)]),
+				}, N(n.value ? "收起" : "新增计划"), 1)]),
 				n.value ? (V(), H("form", {
 					key: 0,
 					class: "nx2-composer nx2-composer--inline",
@@ -20459,14 +21360,14 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					W("button", {
 						class: "btn en-action btn--primary",
 						disabled: !!e.session.busy
-					}, "添加计划", 8, Xm)
+					}, "添加计划", 8, Eg)
 				], 32)) : q("", !0),
-				e.session.state?.automations?.length ? (V(), H("div", Zm, [(V(!0), H(B, null, z(e.session.state.automations, (t, n) => (V(), H("div", {
+				e.session.state?.automations?.length ? (V(), H("div", Dg, [(V(!0), H(B, null, z(e.session.state.automations, (t, n) => (V(), H("div", {
 					key: n,
 					class: "nx2-row nx2-row--cols",
 					"data-schedule-row": ""
 				}, [
-					G(_l, {
+					G(ul, {
 						size: "sm",
 						label: `${t.target} 定时检查`,
 						"model-value": t.enabled,
@@ -20478,41 +21379,41 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 						"disabled",
 						"onUpdate:modelValue"
 					]),
-					W("span", Qm, M(t.target), 1),
-					W("span", $m, "每 " + M(t.interval_minutes) + " 分钟", 1),
-					W("span", eh, [W("button", {
+					W("span", Og, N(t.target), 1),
+					W("span", kg, "每 " + N(t.interval_minutes) + " 分钟", 1),
+					W("span", Ag, [W("button", {
 						class: "nx2-link",
 						disabled: !!e.session.busy,
 						onClick: (e) => h(n)
-					}, [G(I(Sc), { size: 12 }), d[4] ||= K("试运行", -1)], 8, th), W("button", {
+					}, [G(L(Dc), { size: 12 }), d[4] ||= K("试运行", -1)], 8, jg), W("button", {
 						class: "nx2-link nx2-bad",
 						disabled: !!e.session.busy,
 						"aria-label": "删除定时检查",
 						onClick: (e) => m(n)
-					}, [G(I(Nc), { size: 12 })], 8, nh)])
-				]))), 128))])) : (V(), H("p", rh, "还没有定时检查。它只做只读诊断，不会改网络设置。"))
+					}, [G(L(Bc), { size: 12 })], 8, Mg)])
+				]))), 128))])) : (V(), H("p", Ng, "还没有定时检查。它只做只读诊断，不会改网络设置。"))
 			]),
-			W("section", ih, [W("header", ah, [
+			W("section", Pg, [W("header", Fg, [
 				d[6] ||= W("h2", null, "局域网设备", -1),
 				d[7] ||= W("span", { class: "nx2-row-hint" }, "系统邻居缓存，只读", -1),
 				W("button", {
 					class: "btn en-action btn--ghost",
 					onClick: _
-				}, [G(I(yc), { size: 13 }), d[5] ||= K("查看设备", -1)])
-			]), a.value?.devices?.length ? (V(), H("table", oh, [d[8] ||= W("thead", null, [W("tr", null, [
+				}, [G(L(wc), { size: 13 }), d[5] ||= K("查看设备", -1)])
+			]), a.value?.devices?.length ? (V(), H("table", Ig, [d[8] ||= W("thead", null, [W("tr", null, [
 				W("th", null, "地址"),
 				W("th", null, "物理地址"),
 				W("th", null, "状态")
 			])], -1), W("tbody", null, [(V(!0), H(B, null, z(a.value.devices, (e) => (V(), H("tr", { key: e.IPAddress }, [
-				W("td", sh, M(e.IPAddress), 1),
-				W("td", ch, M(e.LinkLayerAddress || "—"), 1),
-				W("td", null, M(e.state || "未知"), 1)
-			]))), 128))])])) : (V(), H("p", lh, "点「查看设备」读取系统邻居缓存（不代表都在线）。"))]),
-			W("section", uh, [d[11] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "更新频率")], -1), W("div", dh, [
+				W("td", Lg, N(e.IPAddress), 1),
+				W("td", Rg, N(e.LinkLayerAddress || "—"), 1),
+				W("td", null, N(e.state || "未知"), 1)
+			]))), 128))])])) : (V(), H("p", zg, "点「查看设备」读取系统邻居缓存（不代表都在线）。"))]),
+			W("section", Bg, [d[11] ||= W("header", { class: "nx2-group-head" }, [W("h2", null, "更新频率")], -1), W("div", Vg, [
 				d[9] ||= W("span", { class: "nx2-row-label" }, "网速采样", -1),
 				G($, {
 					"model-value": o.value,
-					options: I(l),
+					options: L(l),
 					disabled: !!e.session.busy || s.value,
 					"aria-label": "网速采样间隔",
 					"data-network-sampling": "",
@@ -20525,24 +21426,24 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				]),
 				d[10] ||= W("span", { class: "nx2-row-hint" }, "间隔越短数字越及时，开销也越高。", -1)
 			])]),
-			W("section", fh, [W("header", ph, [d[13] ||= W("h2", null, "活动记录", -1), W("button", {
+			W("section", Hg, [W("header", Ug, [d[13] ||= W("h2", null, "活动记录", -1), W("button", {
 				class: "btn en-action btn--ghost",
 				onClick: g
-			}, [G(I(uc), { size: 13 }), d[12] ||= K("导出", -1)])]), e.session.state?.events?.length ? (V(), H("div", mh, [(V(!0), H(B, null, z([...e.session.state.events].reverse().slice(0, 40), (e, t) => (V(), H("div", {
+			}, [G(L(fc), { size: 13 }), d[12] ||= K("导出", -1)])]), e.session.state?.events?.length ? (V(), H("div", Wg, [(V(!0), H(B, null, z([...e.session.state.events].reverse().slice(0, 40), (e, t) => (V(), H("div", {
 				key: t,
 				class: "nx2-row"
-			}, [W("span", hh, M(e.message), 1), W("span", gh, M(I(Lc)(e.time)), 1)]))), 128))])) : (V(), H("p", _h, "还没有记录。"))])
+			}, [W("span", Gg, N(e.message), 1), W("span", Kg, N(L(Wc)(e.time)), 1)]))), 128))])) : (V(), H("p", qg, "还没有记录。"))])
 		]));
 	}
-}, yh = ["data-easynet-section"], bh = {
+}, Yg = ["data-easynet-section"], Xg = {
 	key: 0,
 	class: "nx2-settings-tabs",
 	"aria-label": "设置分区"
-}, xh = [
+}, Zg = [
 	"data-settings-section",
 	"aria-current",
 	"onClick"
-], Sh = { class: "nx2-settings-body" }, Ch = {
+], Qg = { class: "nx2-settings-body" }, $g = {
 	__name: "SettingsView",
 	props: {
 		session: Object,
@@ -20563,121 +21464,121 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 	],
 	setup(e, { emit: t }) {
 		let n = e, r = t, i = {
-			acceleration: Pc,
-			proxy: hc,
-			network: Oc,
-			connections: ec,
-			security: kc,
-			advanced: jc
+			acceleration: Vc,
+			proxy: _c,
+			network: Pc,
+			connections: tc,
+			security: Ic,
+			advanced: Rc
 		}, a = {
-			acceleration: Mf,
-			proxy: jp,
-			network: fm,
-			connections: Tm,
-			security: Km,
-			advanced: vh
+			acceleration: Tf,
+			proxy: wp,
+			network: Hh,
+			connections: tg,
+			security: Sg,
+			advanced: Jg
 		}, o = J(() => (n.sections || []).map((e) => ({
 			...e,
-			icon: i[e.id] || Oc
+			icon: i[e.id] || Pc
 		}))), s = J(() => a[n.section] ? n.section : "acceleration"), c = J(() => a[s.value]);
 		return (t, n) => (V(), H("div", {
-			class: j(["nx2-page", { "nx2-settings": !e.standalone }]),
+			class: M(["nx2-page", { "nx2-settings": !e.standalone }]),
 			"data-easynet-section": s.value,
 			"data-settings-page": ""
-		}, [e.standalone ? q("", !0) : (V(), H("nav", bh, [(V(!0), H(B, null, z(o.value, (e) => (V(), H("button", {
+		}, [e.standalone ? q("", !0) : (V(), H("nav", Xg, [(V(!0), H(B, null, z(o.value, (e) => (V(), H("button", {
 			key: e.id,
-			class: j(["nx2-settings-tab", { "is-active": s.value === e.id }]),
+			class: M(["nx2-settings-tab", { "is-active": s.value === e.id }]),
 			"data-settings-section": e.id,
 			"aria-current": s.value === e.id ? "page" : void 0,
 			onClick: (t) => r("section", e.id)
 		}, [(V(), U(Gr(e.icon), {
 			size: 16,
 			"stroke-width": 1.7
-		})), W("span", null, M(e.title), 1)], 10, xh))), 128))])), W("section", Sh, [(V(), U(Gr(c.value), {
+		})), W("span", null, N(e.title), 1)], 10, Zg))), 128))])), W("section", Qg, [(V(), U(Gr(c.value), {
 			key: s.value,
 			session: e.session,
 			onNavigate: n[0] ||= (e) => r("navigate", e),
 			onDiagnostic: n[1] ||= (e) => r("diagnostic", e)
-		}, null, 40, ["session"]))])], 10, yh));
+		}, null, 40, ["session"]))])], 10, Yg));
 	}
-}, wh = ["data-easynet-page", "aria-busy"], Th = {
+}, e_ = ["data-easynet-page", "aria-busy"], t_ = {
 	key: 0,
 	class: "nx2-rail"
-}, Eh = {
+}, n_ = {
 	class: "nx2-brand",
 	title: "EasyNet"
-}, Dh = { "aria-label": "网络工具" }, Oh = [
+}, r_ = { "aria-label": "网络工具" }, i_ = [
 	"data-page",
 	"aria-current",
 	"aria-label",
 	"title",
 	"onClick"
-], kh = ["aria-current"], Ah = { class: "nx2-main" }, jh = {
+], a_ = ["aria-current"], o_ = { class: "nx2-main" }, s_ = {
 	key: 0,
 	class: "download-sr-only"
-}, Mh = {
+}, c_ = {
 	key: 1,
 	class: "nx2-top"
-}, Nh = { class: "en-heading" }, Ph = { key: 0 }, Fh = {
+}, l_ = { class: "en-heading" }, u_ = { key: 0 }, d_ = {
 	class: "nx2-top-live",
 	"aria-label": "实时网络数据"
-}, Ih = { key: 0 }, Lh = ["disabled"], Rh = {
+}, f_ = { key: 0 }, p_ = ["disabled"], m_ = {
 	key: 2,
 	class: "nx2-banner nx2-banner--error",
 	role: "alert"
-}, zh = ["role"], Bh = { class: "nx2-body" }, Vh = {
+}, h_ = ["role"], g_ = { class: "nx2-body" }, __ = {
 	key: 1,
 	class: "nx2-loading",
 	"aria-live": "polite"
-}, Hh = "easynet:page", Uh = {
+}, v_ = "easynet:page", y_ = {
 	__name: "NetworkApp",
 	props: { context: {
 		type: Object,
 		required: !0
 	} },
 	setup(t) {
-		let n = t, r = zc(n.context), i = /* @__PURE__ */ F(null), a = [
+		let n = t, r = Kc(n.context), i = /* @__PURE__ */ I(null), a = [
 			{
 				id: "overview",
 				title: "概览",
-				icon: gc,
-				component: Ql
+				icon: vc,
+				component: Gl
 			},
 			{
 				id: "proxy",
 				title: "代理",
-				icon: hc,
-				component: jp
+				icon: _c,
+				component: wp
 			},
 			{
 				id: "acceleration",
 				title: "加速",
-				icon: Pc,
-				component: Mf
+				icon: Vc,
+				component: Tf
 			},
 			{
 				id: "transfer",
 				title: "下载",
-				icon: sc,
-				component: ed
+				icon: lc,
+				component: qu
 			},
 			{
 				id: "devices",
 				title: "互联",
-				icon: bc,
-				component: xd
+				icon: Tc,
+				component: md
 			},
 			{
 				id: "diagnose",
 				title: "诊断",
-				icon: Zs,
-				component: Qd
+				icon: Qs,
+				component: Gd
 			}
 		], o = {
 			id: "settings",
 			title: "设置",
-			icon: Oc,
-			component: Ch
+			icon: Pc,
+			component: $g
 		}, s = a, c = [
 			{
 				id: "network",
@@ -20705,7 +21606,7 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			"connections",
 			"security",
 			"advanced"
-		].includes(l) ? l : null, d = /* @__PURE__ */ F("network"), f = {
+		].includes(l) ? l : null, d = /* @__PURE__ */ I("network"), f = {
 			"network-dns": "network",
 			network: "network",
 			connections: "connections",
@@ -20716,13 +21617,13 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 		};
 		function p() {
 			try {
-				let e = sessionStorage.getItem(Hh);
-				return sessionStorage.removeItem(Hh), !e || e === "home" ? "overview" : f[e] ? (d.value = f[e], "settings") : a.some((t) => t.id === e) ? e : "overview";
+				let e = sessionStorage.getItem(v_);
+				return sessionStorage.removeItem(v_), !e || e === "home" ? "overview" : f[e] ? (d.value = f[e], "settings") : a.some((t) => t.id === e) ? e : "overview";
 			} catch {
 				return "overview";
 			}
 		}
-		let m = /* @__PURE__ */ F(u ? "overview" : p());
+		let m = /* @__PURE__ */ I(u ? "overview" : p());
 		function h(e) {
 			return a.some((t) => t.id === e) ? { page: e } : e === "home" ? { page: "overview" } : f[e] ? {
 				page: "settings",
@@ -20777,21 +21678,26 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			let e = r.proxy?.proxies?.[r.proxy?.proxies?.Auto?.now] || null;
 			return Number(e?.history?.at(-1)?.delay || 0);
 		});
-		return Pr(() => window.addEventListener("sunday:network-plugin-page", v)), Lr(() => window.removeEventListener("sunday:network-plugin-page", v)), (t, n) => (V(), H("div", {
-			class: j(["nx-app nx2", {
-				"nx2--direct": I(u),
-				"nx2--downloads": I(u) === "transfer"
+		return Pr(() => window.addEventListener("sunday:network-plugin-page", v)), Lr(() => window.removeEventListener("sunday:network-plugin-page", v)), (t, n) => L(u) === "proxy" ? (V(), U(sh, {
+			key: 0,
+			session: L(r),
+			onNavigate: g
+		}, null, 8, ["session"])) : (V(), H("div", {
+			key: 1,
+			class: M(["nx-app nx2", {
+				"nx2--direct": L(u),
+				"nx2--downloads": L(u) === "transfer"
 			}]),
-			"data-easynet-page": I(u) || "network",
-			"aria-busy": !!I(r).busy
-		}, [I(u) ? q("", !0) : (V(), H("aside", Th, [
-			W("div", Eh, [G(I(mc), {
+			"data-easynet-page": L(u) || "network",
+			"aria-busy": !!L(r).busy
+		}, [L(u) ? q("", !0) : (V(), H("aside", t_, [
+			W("div", n_, [G(L(gc), {
 				size: 19,
 				"stroke-width": 1.8
 			}), n[6] ||= W("span", null, "EasyNet", -1)]),
-			W("nav", Dh, [(V(!0), H(B, null, z(I(s), (e) => (V(), H("button", {
+			W("nav", r_, [(V(!0), H(B, null, z(L(s), (e) => (V(), H("button", {
 				key: e.id,
-				class: j(["nx2-rail-item", { "is-active": m.value === e.id }]),
+				class: M(["nx2-rail-item", { "is-active": m.value === e.id }]),
 				"data-page": e.id,
 				"aria-current": m.value === e.id ? "page" : void 0,
 				"aria-label": e.title,
@@ -20800,56 +21706,56 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			}, [(V(), U(Gr(e.icon), {
 				size: 18,
 				"stroke-width": 1.7
-			})), W("span", null, M(e.title), 1)], 10, Oh))), 128))]),
+			})), W("span", null, N(e.title), 1)], 10, i_))), 128))]),
 			W("button", {
-				class: j(["nx2-rail-item nx2-rail-settings", { "is-active": m.value === "settings" }]),
+				class: M(["nx2-rail-item nx2-rail-settings", { "is-active": m.value === "settings" }]),
 				"data-settings": "",
 				"aria-current": m.value === "settings" ? "page" : void 0,
 				"aria-label": "设置",
 				title: "设置",
 				onClick: n[0] ||= (e) => _()
-			}, [G(I(Oc), {
+			}, [G(L(Pc), {
 				size: 18,
 				"stroke-width": 1.7
-			}), n[7] ||= W("span", null, "设置", -1)], 10, kh)
-		])), W("div", Ah, [
-			I(u) === "transfer" ? (V(), H("h1", jh, M(b.value.title), 1)) : q("", !0),
-			I(u) === "transfer" ? q("", !0) : (V(), H("header", Mh, [W("div", Nh, [W("h1", null, M(b.value.title), 1), S.value ? (V(), H("p", Ph, M(I(Z)(S.value)), 1)) : q("", !0)]), W("div", Fh, [
-				W("span", null, [n[8] ||= K("↓ ", -1), W("b", null, M(I(e)(w.value)) + "/s", 1)]),
-				W("span", null, [n[9] ||= K("↑ ", -1), W("b", null, M(I(e)(T.value)) + "/s", 1)]),
-				E.value ? (V(), H("span", Ih, [n[10] ||= K("线路 ", -1), W("b", null, M(E.value) + " ms", 1)])) : q("", !0),
+			}), n[7] ||= W("span", null, "设置", -1)], 10, a_)
+		])), W("div", o_, [
+			L(u) === "transfer" ? (V(), H("h1", s_, N(b.value.title), 1)) : q("", !0),
+			L(u) === "transfer" ? q("", !0) : (V(), H("header", c_, [W("div", l_, [W("h1", null, N(b.value.title), 1), S.value ? (V(), H("p", u_, N(L(Z)(S.value)), 1)) : q("", !0)]), W("div", d_, [
+				W("span", null, [n[8] ||= K("↓ ", -1), W("b", null, N(L(e)(w.value)) + "/s", 1)]),
+				W("span", null, [n[9] ||= K("↑ ", -1), W("b", null, N(L(e)(T.value)) + "/s", 1)]),
+				E.value ? (V(), H("span", f_, [n[10] ||= K("线路 ", -1), W("b", null, N(E.value) + " ms", 1)])) : q("", !0),
 				W("button", {
 					class: "nx2-icon",
-					disabled: !!I(r).busy,
+					disabled: !!L(r).busy,
 					"aria-label": "刷新网络状态",
 					title: "刷新",
-					onClick: n[1] ||= (e) => I(r).refresh()
-				}, [G(I(Tc), { size: 14 })], 8, Lh)
+					onClick: n[1] ||= (e) => L(r).refresh()
+				}, [G(L(Ac), { size: 14 })], 8, p_)
 			])])),
-			I(r).connectionError ? (V(), H("p", Rh, [n[11] ||= K(" 与服务断开，正在重试。", -1), W("button", {
+			L(r).connectionError ? (V(), H("p", m_, [n[11] ||= K(" 与服务断开，正在重试。", -1), W("button", {
 				class: "nx2-link",
-				onClick: n[2] ||= (e) => I(r).refresh()
-			}, "立即重试")])) : I(r).error || I(r).notice ? (V(), H("p", {
+				onClick: n[2] ||= (e) => L(r).refresh()
+			}, "立即重试")])) : L(r).error || L(r).notice ? (V(), H("p", {
 				key: 3,
-				class: j(["nx2-banner", { "nx2-banner--error": I(r).error }]),
-				role: I(r).error ? "alert" : "status"
-			}, [K(M(I(r).error || I(r).notice) + " ", 1), W("button", {
+				class: M(["nx2-banner", { "nx2-banner--error": L(r).error }]),
+				role: L(r).error ? "alert" : "status"
+			}, [K(N(L(r).error || L(r).notice) + " ", 1), W("button", {
 				class: "nx2-icon",
 				"aria-label": "关闭提示",
-				onClick: n[3] ||= (e) => (I(r).error = "", I(r).notice = "")
-			}, [G(I(Nc), { size: 13 })])], 10, zh)) : q("", !0),
-			W("main", Bh, [I(r).state ? (V(), U(go, {
+				onClick: n[3] ||= (e) => (L(r).error = "", L(r).notice = "")
+			}, [G(L(Bc), { size: 13 })])], 10, h_)) : q("", !0),
+			W("main", g_, [L(r).state ? (V(), U(go, {
 				key: 0,
 				name: "nx-page",
 				mode: "out-in"
 			}, {
 				default: Mn(() => [(V(), U(Gr(b.value.component), {
 					key: m.value,
-					session: I(r),
+					session: L(r),
 					report: i.value,
-					section: I(y) || d.value,
+					section: L(y) || d.value,
 					sections: c,
-					standalone: !!I(u),
+					standalone: !!L(u),
 					onNavigate: g,
 					onDiagnostic: C,
 					onSettings: _,
@@ -20861,53 +21767,53 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					"standalone"
 				]))]),
 				_: 1
-			})) : (V(), H("div", Vh, [n[12] ||= W("p", null, "正在读取网络状态…", -1), I(r).connectionError ? (V(), H("button", {
+			})) : (V(), H("div", __, [n[12] ||= W("p", null, "正在读取网络状态…", -1), L(r).connectionError ? (V(), H("button", {
 				key: 0,
 				class: "nx2-link",
-				onClick: n[5] ||= (e) => I(r).refresh()
+				onClick: n[5] ||= (e) => L(r).refresh()
 			}, "重新连接")) : q("", !0)]))])
-		])], 10, wh));
+		])], 10, e_));
 	}
-}, Wh = {
+}, b_ = {
 	class: "nx-app nx-quick-app",
 	"aria-label": "网络快捷操作"
-}, Gh = { class: "nx-pill-list" }, Kh = {
+}, x_ = { class: "nx-pill-list" }, S_ = {
 	class: "nx-pill-icon",
 	title: "加速"
-}, qh = [
+}, C_ = [
 	"aria-pressed",
 	"aria-label",
 	"title",
 	"disabled"
-], Jh = {
+], w_ = {
 	class: "nx-pill-icon",
 	title: "代理"
-}, Yh = { class: "nx-node-wrap" }, Xh = [
+}, T_ = { class: "nx-node-wrap" }, E_ = [
 	"aria-pressed",
 	"aria-label",
 	"title",
 	"disabled"
-], Zh = {
+], D_ = {
 	class: "nx-quick-pill",
 	"data-quick": "download"
-}, Qh = {
+}, O_ = {
 	class: "nx-pill-icon",
 	title: "下载"
-}, $h = ["disabled"], eg = {
+}, k_ = ["disabled"], A_ = {
 	key: 0,
 	class: "nx-quick-error",
 	role: "alert"
-}, tg = {
+}, j_ = {
 	key: 1,
 	class: "nx-quick-note",
 	role: "status"
-}, ng = {
+}, M_ = {
 	__name: "QuickPanel",
 	props: { context: Object },
 	setup(e) {
 		let t = Object.create(e.context);
 		t.compact = !0;
-		let n = zc(t), r = /* @__PURE__ */ F(""), i = J(() => !!n.state?.proxy?.config_saved), a = J(() => !!n.state?.proxy?.running), o = J(() => Object.entries(n.proxy?.proxies || {}).filter(([e, t]) => e !== "GLOBAL" && Array.isArray(t.all) && t.type === "Selector")), s = J(() => o.value[0] || null), c = J(() => s.value?.[1]?.all || []), l = J(() => s.value?.[1]?.now || ""), u = J(() => c.value.map((e) => ({
+		let n = Kc(t), r = /* @__PURE__ */ I(""), i = J(() => !!n.state?.proxy?.config_saved), a = J(() => !!n.state?.proxy?.running), o = J(() => Object.entries(n.proxy?.proxies || {}).filter(([e, t]) => e !== "GLOBAL" && Array.isArray(t.all) && t.type === "Selector")), s = J(() => o.value[0] || null), c = J(() => s.value?.[1]?.all || []), l = J(() => s.value?.[1]?.now || ""), u = J(() => c.value.map((e) => ({
 			value: e,
 			label: e === "DIRECT" ? "直接连接" : e
 		}))), d = J(() => n.state ? n.accelerated ? "已开启" : "未开启" : "读取中");
@@ -20931,32 +21837,32 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 			let e = r.value.trim(), t = await n.run("transfer.add", { url: e }, "已开始下载");
 			!t || t.cancelled || (r.value = "", await n.loadTasks());
 		}
-		return (e, t) => (V(), H("section", Wh, [W("div", Gh, [
+		return (e, t) => (V(), H("section", b_, [W("div", x_, [
 			W("div", {
-				class: j(["nx-quick-pill", { "is-on": I(n).accelerated }]),
+				class: M(["nx-quick-pill", { "is-on": L(n).accelerated }]),
 				"data-quick": "acceleration"
 			}, [
-				W("span", Kh, [G(I(Pc), { size: 16 })]),
-				W("span", { class: j(["nx-pill-value", { "is-live": I(n).accelerated }]) }, M(d.value), 3),
+				W("span", S_, [G(L(Vc), { size: 16 })]),
+				W("span", { class: M(["nx-pill-value", { "is-live": L(n).accelerated }]) }, N(d.value), 3),
 				W("button", {
-					class: j(["nx-mini-action", { "is-on": I(n).accelerated }]),
-					"aria-pressed": I(n).accelerated,
-					"aria-label": I(n).accelerated ? "关闭加速" : "开启加速",
-					title: I(n).accelerated ? "关闭加速" : "开启加速",
-					disabled: !!I(n).busy || !I(n).state,
+					class: M(["nx-mini-action", { "is-on": L(n).accelerated }]),
+					"aria-pressed": L(n).accelerated,
+					"aria-label": L(n).accelerated ? "关闭加速" : "开启加速",
+					title: L(n).accelerated ? "关闭加速" : "开启加速",
+					disabled: !!L(n).busy || !L(n).state,
 					"data-quick-action": "acceleration",
-					onClick: t[0] ||= (e) => I(n).toggleAcceleration()
-				}, [G(I(wc), { size: 14 })], 10, qh)
+					onClick: t[0] ||= (e) => L(n).toggleAcceleration()
+				}, [G(L(kc), { size: 14 })], 10, C_)
 			], 2),
 			W("div", {
-				class: j(["nx-quick-pill", { "is-on": a.value }]),
+				class: M(["nx-quick-pill", { "is-on": a.value }]),
 				"data-quick": "proxy"
 			}, [
-				W("span", Jh, [G(I(hc), { size: 16 })]),
-				W("div", Yh, [G($, {
+				W("span", w_, [G(L(_c), { size: 16 })]),
+				W("div", T_, [G($, {
 					"model-value": l.value,
 					options: u.value,
-					disabled: !!I(n).busy || !c.value.length,
+					disabled: !!L(n).busy || !c.value.length,
 					placeholder: "无可用节点",
 					"aria-label": "更换节点",
 					"data-network-quick-node": "",
@@ -20968,16 +21874,16 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 					"disabled"
 				])]),
 				W("button", {
-					class: j(["nx-mini-action", { "is-on": a.value }]),
+					class: M(["nx-mini-action", { "is-on": a.value }]),
 					"aria-pressed": a.value,
 					"aria-label": a.value ? "关闭代理" : "开启代理",
 					title: a.value ? "关闭代理" : "开启代理",
-					disabled: !!I(n).busy || !I(n).state,
+					disabled: !!L(n).busy || !L(n).state,
 					"data-quick-action": "proxy",
 					onClick: p
-				}, [G(I(wc), { size: 14 })], 10, Xh)
+				}, [G(L(kc), { size: 14 })], 10, E_)
 			], 2),
-			W("div", Zh, [W("span", Qh, [G(I(sc), { size: 16 })]), W("form", {
+			W("div", D_, [W("span", O_, [G(L(lc), { size: 16 })]), W("form", {
 				class: "nx-download-form",
 				onSubmit: X(h, ["prevent"])
 			}, [R(W("input", {
@@ -20987,43 +21893,43 @@ var tu = ["aria-label", "aria-disabled"], nu = [
 				placeholder: "URL",
 				required: ""
 			}, null, 512), [[Y, r.value]]), W("button", {
-				class: j(["nx-mini-action", { "is-ready": r.value.trim() }]),
-				disabled: !!I(n).busy || !r.value.trim(),
+				class: M(["nx-mini-action", { "is-ready": r.value.trim() }]),
+				disabled: !!L(n).busy || !r.value.trim(),
 				"aria-label": "开始下载",
 				title: "开始下载"
-			}, [G(I(Qs), { size: 14 })], 10, $h)], 32)])
-		]), I(n).error || I(n).connectionError ? (V(), H("p", eg, M(I(n).error || "暂时无法连接网络服务"), 1)) : I(n).notice ? (V(), H("p", tg, M(I(n).notice), 1)) : q("", !0)]));
+			}, [G(L($s), { size: 14 })], 10, k_)], 32)])
+		]), L(n).error || L(n).connectionError ? (V(), H("p", A_, N(L(n).error || "暂时无法连接网络服务"), 1)) : L(n).notice ? (V(), H("p", j_, N(L(n).notice), 1)) : q("", !0)]));
 	}
-}, rg = ".nx-app.nx2{--nx-accent:var(--theme-control-solid,#b3e9d0);--nx-accent-ink:var(--theme-control-text,#17251e);--sunday-signal:var(--nx-accent);--sunday-signal-ink:var(--nx-accent-ink);--sunday-area-text:var(--nx-text);--sunday-w:38px;--sunday-h:22px;--sunday-thumb:16px;--sunday-travel:16px;--sunday-pad:2px;--radius-sm:6px;--dur-base:.15s;--ease-out:cubic-bezier(.16, 1, .3, 1);--nx2-gap:22px;--nx2-rail:168px;grid-template-columns:var(--nx2-rail) minmax(0, 1fr);background:var(--nx-bg);height:100%;min-height:420px;color:var(--nx-text);display:grid}.nx2-rail{border-right:1px solid var(--nx-line);background:var(--nx-rail);scrollbar-width:none;flex-direction:column;gap:6px;padding:18px 12px 14px;display:flex}.nx2-rail::-webkit-scrollbar{display:none}.nx2-brand{color:var(--nx-accent);letter-spacing:.02em;align-items:center;gap:8px;padding:2px 8px 16px;font-size:12px;font-weight:620;display:flex}.nx2-rail nav{flex-direction:column;gap:2px;display:flex}.nx2-rail-item{color:var(--nx-muted);text-align:left;background:0 0;border:0;border-radius:8px;align-items:center;gap:9px;padding:9px 10px;font-size:13px;transition:background .15s,color .15s;display:flex}.nx2-rail-item:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx2-rail-item.is-active{background:var(--nx-accent);color:var(--nx-accent-ink);font-weight:600}.nx2-rail-settings{margin-top:10px}.nx2-dot{background:var(--nx-accent);width:6px;height:6px;box-shadow:0 0 0 3px color-mix(in srgb, var(--nx-accent) 18%, transparent);border-radius:50%;margin:12px 10px 0}.nx2-dot.is-off{background:var(--nx-faint);box-shadow:none}.nx-app.nx2.nx2--direct{grid-template:minmax(0,1fr)/minmax(0,1fr)}.nx2-main{flex-direction:column;min-width:0;display:flex}.nx2-top{border-bottom:1px solid var(--nx-line);flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 14px;padding:16px 26px;display:flex}.nx2-top h1{clip-path:inset(50%);white-space:nowrap;width:1px;height:1px;position:absolute;overflow:hidden}.nx2-top-live{color:var(--nx-muted);font-variant-numeric:tabular-nums;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px 14px;margin-left:auto;font-size:12px;display:flex}.nx2-top-live b{color:var(--nx-text);font-weight:600}.nx2-banner{border-bottom:1px solid var(--nx-line);background:color-mix(in srgb, var(--nx-accent) 8%, transparent);align-items:center;gap:10px;margin:0;padding:9px 26px;font-size:12px;display:flex}.nx2-banner--error{background:color-mix(in srgb, var(--nx-error) 12%, transparent);color:var(--nx-error)}.nx2-body{flex:1;min-height:0;padding:20px 26px 34px;overflow:auto}.nx2-body>*{width:100%;max-width:1080px;margin-inline:auto}.nx2-page{gap:var(--nx2-gap);flex-direction:column;display:flex}.nx2-loading{color:var(--nx-muted);padding:40px 0;font-size:13px}.nx2-metrics{border:1px solid var(--nx-line);border-radius:12px;grid-template-columns:repeat(4,minmax(0,1fr));display:grid;overflow:hidden}.nx2-metric{flex-direction:column;gap:4px;min-width:0;padding:13px 16px;display:flex}.nx2-metric+.nx2-metric{border-left:1px solid var(--nx-line)}.nx2-metric>span{color:var(--nx-muted);align-items:center;gap:5px;font-size:11px;display:flex}.nx2-metric>strong{font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap;text-overflow:ellipsis;font-size:18px;font-weight:600;overflow:hidden}.nx2-metric[data-stat=download]>strong{color:var(--nx-accent)}.nx2-group{flex-direction:column;gap:10px;display:flex}.nx2-group-head{align-items:baseline;gap:10px;display:flex}.nx2-group-head h2{letter-spacing:.01em;color:var(--nx-text);font-size:13px;font-weight:620}.nx2-group-head>.nx2-row-hint{flex:1}.nx2-rows{flex-direction:column;display:flex}.nx2-row{border-top:1px solid color-mix(in srgb, var(--nx-line) 70%, transparent);align-items:center;gap:12px;min-width:0;padding:9px 0;font-size:13px;display:flex}.nx2-row:first-child{border-top-color:var(--nx-line)}.nx2-row--cols{grid-template-columns:104px auto minmax(0,1fr);align-items:center;display:grid}.nx2-row--button{width:100%;color:inherit;text-align:left;background:0 0;border-bottom:0;border-left:0;border-right:0}.nx2-row--button:hover{background:color-mix(in srgb, var(--nx-text) 4%, transparent)}.nx2-row-label{width:104px;color:var(--nx-muted);flex:none;font-size:12px}.nx2-row-value{flex:1;min-width:0}.nx2-row-hint{color:var(--nx-faint);min-width:0;font-size:12px}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto 90px;gap:12px;display:grid}.nx2-mini-track{background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;height:3px;display:block;overflow:hidden}.nx2-mini-track>span{background:var(--nx-accent);border-radius:inherit;height:100%;display:block}.nx2-tag{border:1px solid var(--nx-line);color:var(--nx-muted);white-space:nowrap;border-radius:999px;align-items:center;gap:4px;padding:1px 7px;font-size:11px;display:inline-flex}.nx2-tag.is-ok{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent);border-color:#0000}.nx2-tag.is-bad{background:color-mix(in srgb, var(--nx-error) 16%, transparent);color:var(--nx-error);border-color:#0000}.nx2-tag.is-warn{background:color-mix(in srgb, var(--nx-warning) 16%, transparent);color:var(--nx-warning);border-color:#0000}.nx2-note{color:var(--nx-faint);margin:0;font-size:11px;line-height:1.6}.nx2-note--tight{margin-top:-4px}.nx2-empty-line{color:var(--nx-faint);margin:0;padding:6px 0;font-size:12px}.nx2-bad{color:var(--nx-error)}.nx2-dim{color:var(--nx-faint)}.nx2-mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,Cascadia Mono,Consolas,monospace;font-size:12px}.nx2-ellipsis{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.nx2-wide{justify-content:space-between;width:100%}.nx2-link{color:var(--nx-muted);white-space:nowrap;background:0 0;border:0;align-items:center;gap:4px;padding:2px 0;font-size:12px;display:inline-flex}.nx2-link:hover:not(:disabled){color:var(--nx-accent)}.nx2-icon{width:26px;height:26px;color:var(--nx-muted);background:0 0;border:1px solid #0000;border-radius:7px;place-items:center;display:inline-grid}.nx2-icon:hover:not(:disabled){background:color-mix(in srgb, var(--nx-text) 8%, transparent);color:var(--nx-text)}.nx2-actions{flex-wrap:wrap;gap:8px;display:flex}.nx2-input{border:1px solid var(--nx-line);background:var(--nx-input);min-height:32px;color:var(--nx-text);border-radius:8px;min-width:0;padding:6px 10px;font-size:13px}.nx2-input--lg{min-height:38px;font-size:13px}.nx2-input:focus-visible{outline:1px solid color-mix(in srgb, var(--nx-accent) 70%, transparent);outline-offset:1px}.nx2-composer{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:12px;flex-direction:column;gap:10px;padding:16px;display:flex}.nx2-composer.is-dragging{border-color:var(--nx-accent)}.nx2-composer-line{gap:8px;min-width:0;display:flex}.nx2-composer-line>.nx2-input{flex:1;min-width:0}.nx2-composer--inline{background:0 0;border:0;flex-direction:row;padding:0}.nx2-composer--inline>.nx2-input{flex:1}.nx2-save-line{color:var(--nx-muted);flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;display:flex}.nx2-save-line b{color:var(--nx-text);overflow-wrap:anywhere;font-family:ui-monospace,Cascadia Mono,Consolas,monospace;font-size:12px;font-weight:550}.nx2-dir-editor{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.nx2-dir-editor>.nx2-input{flex:1;min-width:200px}.nx2-advanced-toggle{align-self:flex-start}.nx2-form-grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;display:grid}.nx2-form-grid>label,.nx2-form-grid>div{color:var(--nx-muted);flex-direction:column;gap:5px;font-size:11px;display:flex}.nx2-form-actions{justify-content:flex-end}.nx2-radio-row{color:var(--nx-muted);flex-wrap:wrap;gap:14px;font-size:12px;display:flex}.nx2-radio-row label{align-items:center;gap:5px;display:inline-flex}.nx2-toolbar{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;display:flex}.nx-filter-tabs{border:1px solid var(--nx-line);border-radius:9px;flex-wrap:wrap;gap:2px;padding:2px;display:flex}.nx-filter-tabs button{white-space:nowrap;color:var(--nx-muted);background:0 0;border:0;border-radius:7px;padding:5px 10px;font-size:12px}.nx-filter-tabs button.active{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent)}.nx2-tasks{flex-direction:column;display:flex}.nx2-task{border-top:1px solid var(--nx-line);flex-direction:column;gap:6px;padding:12px 0;display:flex}.nx2-task-main{align-items:center;gap:8px;min-width:0;display:flex}.nx2-task-name{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx2-task-bar{align-items:center;gap:10px;display:flex}.nx2-track{background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;flex:1;height:4px;overflow:hidden}.nx2-track>span{border-radius:inherit;background:var(--nx-accent);height:100%;transition:width .2s;display:block}.nx2-task-pct{text-align:right;width:38px;color:var(--nx-muted);font-variant-numeric:tabular-nums;font-size:11px}.nx2-task-meta{color:var(--nx-faint);flex-wrap:wrap;gap:12px;font-size:11px;display:flex}.nx2-task-actions{flex-wrap:wrap;align-items:center;gap:10px;display:flex}.nx2-task-detail{color:var(--nx-text);flex-wrap:wrap;align-items:center;gap:10px;padding-top:6px;font-size:12px;display:flex}.nx2-table{border-collapse:collapse;width:100%;font-size:12px}.nx2-table th{text-align:left;color:var(--nx-faint);border-bottom:1px solid var(--nx-line);padding:6px 0;font-size:11px;font-weight:500}.nx2-table td{border-bottom:1px solid color-mix(in srgb, var(--nx-line) 60%, transparent);padding:7px 0}.nx2-table td:last-child{white-space:nowrap}.nx2-check{border:1px solid var(--nx-line);background:color-mix(in srgb, var(--nx-accent) 5%, var(--nx-panel));border-radius:12px;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding:18px 20px;display:flex}.nx2-check h2{margin-bottom:3px;font-size:15px;font-weight:620}.nx2-verdict{margin:0;font-size:14px;font-weight:600}.nx2-site-result{flex-direction:column;gap:8px;padding-top:6px;display:flex}.nx2-two{gap:var(--nx2-gap);grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);display:grid}@media (width<=900px){.nx2-two{grid-template-columns:1fr}}@media (width<=760px){.nx-app.nx2{grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr)}.nx2-rail{border-right:0;border-bottom:1px solid var(--nx-line);flex-direction:row;align-items:center;gap:2px;padding:8px 10px;overflow:auto hidden}.nx2-brand{padding:0 6px 0 2px}.nx2-brand span{display:none}.nx2-rail nav{scrollbar-width:none;flex-direction:row;flex:auto;gap:2px;min-width:0;overflow-x:auto}.nx2-rail nav::-webkit-scrollbar{display:none}.nx2-rail-settings{flex:none}.nx2-rail-item{white-space:nowrap;flex-direction:row;flex:none;padding:7px 10px;font-size:12px}.nx2-rail-settings{margin-top:0;margin-left:auto}.nx2-dot{flex:none;margin:0 4px 0 8px}.nx2-top{padding:10px 14px}.nx2-top h1{font-size:16px}.nx2-top-live{gap:10px;font-size:11px}.nx2-top-live>span{white-space:nowrap}.nx2-banner{padding:8px 14px}.nx2-body{padding:12px 14px 26px}.nx2-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.nx2-metric{padding:11px 12px}.nx2-metric>strong{font-size:16px}.nx2-metric:nth-child(3){border-left:0;border-top:1px solid var(--nx-line)}.nx2-metric:nth-child(4){border-top:1px solid var(--nx-line)}.nx2-row--cols{grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:4px 10px;display:grid}.nx2-row--cols>:nth-child(n+3){grid-column:1/-1}.nx2-row-label{white-space:nowrap;width:auto}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto}.nx2-mini-track{display:none}.nx2-task-actions{gap:8px}.nx2-composer{padding:12px}.nx2-toolbar{flex-direction:column;align-items:flex-start}}.nx2-settings{grid-template-columns:150px minmax(0,1fr);align-items:start;gap:26px;display:grid}.nx2-settings-tabs{flex-direction:column;gap:2px;display:flex;position:sticky;top:0}.nx2-settings-tab{color:var(--nx-muted);text-align:left;background:0 0;border:0;border-radius:8px;align-items:center;gap:8px;padding:8px 10px;font-size:12px;display:flex}.nx2-settings-tab:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx2-settings-tab.is-active{background:var(--nx-accent);color:var(--nx-accent-ink);font-weight:600}.nx2-settings-body{min-width:0}@media (width<=900px){.nx2-settings{grid-template-columns:1fr;gap:12px}.nx2-settings-tabs{flex-flow:wrap;position:static}}.nx-kicker{display:none}.nx-panel{background:0 0;border-radius:12px}.nx-section-heading h2{font-size:13px;font-weight:620}.nx-panel-heading{padding-bottom:6px}.nx-view-stack{flex-direction:column;gap:18px;display:flex}.nx-subscribe-actions .nx-button{border-radius:8px;min-height:32px}@media (width<=620px){.nx2-rail-item{gap:5px;padding:7px;font-size:11px}.nx2-brand,.nx2-dot{display:none}}.nx2-home{gap:16px}.nx2-station{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:14px;flex-direction:column;gap:10px;min-width:0;padding:14px 16px;display:flex}.nx2-station-download{align-items:center;gap:10px;min-width:0;display:flex}.nx2-station-download>.nx2-input{flex:1;min-width:0}.nx2-station-icon{background:color-mix(in srgb, var(--nx-text) 7%, transparent);width:34px;height:34px;color:var(--nx-muted);border-radius:10px;flex:0 0 34px;place-items:center;display:grid}.nx2-station-icon.is-on{background:color-mix(in srgb, var(--nx-accent) 16%, transparent);color:var(--nx-accent)}.nx2-station-foot{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;min-width:0;display:flex}.nx2-station-foot>.nx2-row-hint{white-space:normal;overflow-wrap:anywhere;flex:100%;min-width:0}.nx2-station-foot>.nx2-link{margin-left:auto}.nx2-stations{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;display:grid}.nx2-station-top{align-items:center;gap:10px;display:flex}.nx2-station-title{flex:1;font-size:13px;font-weight:600}.nx2-station-state{color:var(--nx-faint);margin:0;font-size:11px}.nx2-station-add{align-self:flex-start}@media (width<=760px){.nx2-stations{grid-template-columns:1fr}}.nx-app .sunday-switch{align-items:center;gap:8px;display:inline-flex;position:relative}.nx-app .sunday-switch__input{opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;inset:0}.nx-app .sunday-switch__track{border:1px solid var(--nx-line);background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;flex:0 0 38px;width:38px;height:22px;transition:background .16s,border-color .16s;display:block;position:relative}.nx-app .sunday-switch__thumb{background:color-mix(in srgb, var(--nx-text) 62%, transparent);border-radius:50%;width:16px;height:16px;transition:transform .16s,background .16s;position:absolute;top:2px;left:2px}.nx-app .sunday-switch__input:checked+.sunday-switch__track{border-color:var(--nx-accent);background:var(--nx-accent)}.nx-app .sunday-switch__input:checked+.sunday-switch__track .sunday-switch__thumb{background:var(--nx-accent-ink);transform:translate(16px)}.nx-app .sunday-switch__input:disabled{cursor:default}.nx-app .sunday-switch:has(.sunday-switch__input:disabled){opacity:.5}.nx-app .ui-select-arrow{border-top-color:var(--nx-text)}.nx2-row--node{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;display:grid}.nx2-node-choice{color:inherit;text-align:left;background:0 0;border:0;grid-template-columns:18px minmax(0,1fr) auto 64px 52px;align-items:center;gap:10px;padding:3px 0;display:grid}.nx2-node-choice[aria-pressed=true]{color:var(--nx-accent)}.nx2-node-check{border:1px solid var(--nx-line);width:18px;height:18px;color:var(--nx-accent);border-radius:50%;place-items:center;display:grid}.nx2-node-choice[aria-pressed=true] .nx2-node-check{border-color:var(--nx-accent);background:color-mix(in srgb, var(--nx-accent) 16%, transparent)}.nx2-node-name{text-overflow:ellipsis;white-space:nowrap;font-size:13px;overflow:hidden}.nx2-node-meter{background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;height:4px;overflow:hidden}.nx2-node-meter>i{background:var(--nx-accent);height:100%;display:block}.nx2-node-meter>i.is-mid{background:var(--nx-warning)}.nx2-node-meter>i.is-slow{background:var(--nx-error)}.nx2-node-meter>i.is-unknown{background:color-mix(in srgb, var(--nx-text) 24%, transparent)}.nx2-node-ms{text-align:right;color:var(--nx-muted);font-variant-numeric:tabular-nums;font-size:11px}.nx2-skeleton-line{background:color-mix(in srgb, var(--nx-text) 10%, transparent);border-radius:6px;width:60%;height:10px;display:block}@media (width<=760px){.nx2-node-choice{grid-template-columns:18px minmax(0,1fr) 56px 48px}.nx2-node-choice>.nx2-row-hint{display:none}}.nx2-tag{justify-self:start;width:fit-content}.nx2-verdict{flex-wrap:wrap;align-items:baseline;gap:4px 8px;display:flex}.nx2-row--action{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;display:flex}.nx2-row--action>.nx2-row-value{flex:240px;min-width:0}.nx2-save-line>b{flex:240px;order:2}.nx2-save-line>.nx2-link{order:3}.nx2-save-line>.nx2-row-hint{order:4}.nx2-check{background:0 0;gap:12px;padding:14px 16px}.nx2-check h2{align-items:center;gap:8px;font-size:14px;display:flex}.nx2-check .nx2-note{font-size:11px}@media (width<=620px){.nx2-settings-tabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;display:grid}.nx2-settings-tab{justify-content:flex-start}.nx2-check{flex-direction:column;align-items:stretch}.nx2-check>.en-action{justify-content:center;width:100%}}.nx-app .nx-panel-heading{flex-wrap:wrap;align-items:center;gap:10px;display:flex}.nx-app .nx-panel-heading h2{align-items:center;gap:6px;font-size:13px;font-weight:620;display:inline-flex}.nx-app .nx-panel-heading .nx-subtle{color:var(--nx-faint);font-size:11px}@media (width<=620px){.nx2-station-download>.nx2-station-icon{display:none}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto;align-items:center;display:grid}.nx2-row--task>.nx2-mini-track{grid-column:1/-1;display:block}}.nx2-row-label{align-items:center;gap:5px;display:inline-flex}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;display:grid}.nx2-row--task>.nx2-mini-track{grid-column:1/-1}@media (width<=620px){.nx2-row--task>.nx2-mini-track{display:block}}.nx2-link>.is-open{transform:rotate(90deg)}.nx2-link>svg{transition:transform .15s}.workspace-main.nx-plugin-full{padding:0!important}.workspace-main.nx-plugin-full>.thread-header[data-full-area-header]{display:none}.workspace-main.nx-plugin-full .split-plugin-page{border-radius:0}.workspace-main.nx-plugin-full .split-content-toolbar{display:none}.workspace-main.nx-plugin-full .split-plugin-page__host{padding:0}.workspace-main.nx-plugin-full .plugin-page-instance,.workspace-main.nx-plugin-full .nx-mount{height:100%;min-height:0}.nx-host>.split-content-toolbar{display:none}.nx-host>.split-plugin-page__host{padding:0}.nx-mount{height:min(780px,76vh);min-height:420px}.nx-host .nx-mount{height:100%;min-height:360px}.nx-mount--quick{height:auto!important;min-height:0!important}.nx-app{--nx-bg:var(--theme-main-background,#111416);--nx-rail:color-mix(in srgb, var(--theme-main-background,#111416) 86%, var(--theme-main-text,#e8eeeb));--nx-panel:color-mix(in srgb, var(--theme-main-background,#111416) 92%, var(--theme-main-text,#e8eeeb));--nx-panel-hover:color-mix(in srgb, var(--theme-main-background,#111416) 84%, var(--theme-main-text,#e8eeeb));--nx-input:color-mix(in srgb, var(--theme-main-background,#111416) 78%, var(--theme-main-text,#e8eeeb));--nx-text:var(--theme-main-text,#e8eeeb);--nx-muted:color-mix(in srgb, var(--theme-main-text,#e8eeeb) 62%, transparent);--nx-faint:color-mix(in srgb, var(--theme-main-text,#e8eeeb) 42%, transparent);--nx-line:var(--theme-main-border,color-mix(in srgb, var(--theme-main-text,#e8eeeb) 14%, transparent));--nx-accent:var(--green,#8ae6bf);--nx-accent-ink:color-mix(in srgb, var(--green,#8ae6bf) 18%, #000);--nx-error:var(--red,#ef9c9f);--nx-warning:var(--orange,var(--nx-warning));background:var(--nx-bg);width:100%;height:100%;min-height:360px;color:var(--nx-text);font-family:var(--font-sans,Inter, \"Segoe UI\", \"Microsoft YaHei\", sans-serif);text-align:left;border-radius:0;font-size:13px;line-height:1.5;display:flex;overflow:hidden;container:nx-shell/inline-size}.nx-app *{box-sizing:border-box}.nx-app button,.nx-app input,.nx-app select,.nx-app textarea{font:inherit}.nx-app button{cursor:pointer}.nx-app button:disabled{cursor:default;opacity:.42}.nx-app svg{vertical-align:middle;flex-shrink:0}.nx-app h1,.nx-app h2,.nx-app h3,.nx-app p{margin:0}.nx-app h2{letter-spacing:-.015em;font-size:14px;font-weight:600;line-height:1.5}.nx-app h3{font-size:13px;font-weight:600}.nx-app button:focus-visible,.nx-app a:focus-visible{outline:2px solid var(--nx-accent);outline-offset:3px}.nx-app input:focus-visible,.nx-app textarea:focus-visible,.nx-app select:focus-visible{outline:1px solid color-mix(in srgb, var(--nx-accent) 65%, transparent);outline-offset:1px}.nx-app ::selection{color:var(--nx-text);background:#315846}.nx-sidebar{background:var(--nx-rail);border-right:1px solid var(--nx-line);flex-direction:column;flex:0 0 88px;align-items:stretch;width:88px;padding:22px 12px 16px;display:flex}.nx-brand{color:var(--nx-accent);flex-direction:column;align-items:center;gap:7px;padding-bottom:24px;display:flex}.nx-brand span{letter-spacing:.02em;color:var(--nx-muted);font-size:10px;font-weight:550}.nx-sidebar nav{flex-direction:column;flex:1;gap:5px;min-height:0;display:flex;overflow-y:auto}.nx-nav-item{min-height:53px;color:var(--nx-muted);background:0 0;border:0;border-radius:11px;flex-direction:column;justify-content:center;align-items:center;gap:5px;transition:background .16s,color .16s;display:flex;position:relative}.nx-nav-item span{font-size:11px}.nx-nav-item:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx-nav-item.is-active{background:color-mix(in srgb, var(--nx-accent) 11%, transparent);color:var(--nx-accent)}.nx-nav-item.is-active:before{content:\"\";background:var(--nx-accent);border-radius:2px;width:2px;position:absolute;top:13px;bottom:13px;left:0}.nx-nav-divider{background:var(--nx-line);height:1px;margin:14px 8px}.nx-sidebar-foot{color:var(--nx-faint);justify-content:center;align-items:center;gap:6px;margin-top:auto;padding-top:26px;font-size:10px;display:flex}.nx-live-dot{background:var(--nx-accent);border-radius:50%;flex:none;width:6px;height:6px;display:inline-block}.nx-live-dot.is-offline{background:var(--nx-faint)}.nx-workspace{flex-direction:column;flex:1;min-width:0;display:flex;overflow:hidden}.nx-header{border-bottom:1px solid var(--nx-line);flex-shrink:0;justify-content:space-between;align-items:center;gap:16px;padding:22px 30px 18px;display:flex}.nx-header h1{letter-spacing:-.035em;font-size:25px;font-weight:620;line-height:1.3}.nx-header p{color:var(--nx-faint);margin-top:5px;font-size:12px}.nx-header-actions{align-items:center;gap:15px;display:flex}.nx-live-label{color:var(--nx-muted);align-items:center;gap:7px;font-size:11px;display:flex}.nx-working{color:var(--nx-muted);font-size:12px}.nx-content{flex:1;min-height:0;padding:20px 30px 30px;overflow:auto}.nx-content>*{width:100%;min-width:0;max-width:1180px;margin-inline:auto}.nx-eyebrow{color:var(--nx-faint);letter-spacing:.18em;margin-bottom:6px;font-size:9px;font-weight:600;display:block}.nx-page-enter-active,.nx-page-leave-active{transition:opacity .18s,transform .18s}.nx-page-enter-from{opacity:0;transform:translateY(6px)}.nx-page-leave-to{opacity:0;transform:translateY(-4px)}.nx-home{flex-direction:column;gap:16px;display:flex}.nx-stat-bar{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:16px;grid-template-columns:repeat(4,minmax(0,1fr));display:grid;overflow:hidden}.nx-stat{flex-direction:column;gap:5px;min-width:0;padding:15px 20px;display:flex}.nx-stat+.nx-stat{border-left:1px solid var(--nx-line)}.nx-stat>span{color:var(--nx-muted);align-items:center;gap:6px;font-size:11px;display:flex}.nx-stat>strong{font-variant-numeric:tabular-nums;letter-spacing:-.025em;text-overflow:ellipsis;white-space:nowrap;font-size:20px;font-weight:600;overflow:hidden}.nx-stat[data-stat=download]>strong{color:var(--nx-accent)}.nx-home-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;display:grid}.nx-quick-card{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:18px;flex-direction:column;gap:15px;min-height:236px;padding:20px;transition:border-color .18s;display:flex}.nx-quick-card.is-on{border-color:color-mix(in srgb, var(--nx-accent) 34%, var(--nx-line))}.nx-quick-head{align-items:center;gap:10px;min-width:0;display:flex}.nx-quick-icon{background:var(--nx-input);width:38px;height:38px;color:var(--nx-muted);border-radius:12px;flex:0 0 38px;place-items:center;display:grid}.nx-route-icon{background:color-mix(in srgb, var(--nx-accent) 12%, transparent);width:38px;height:38px;color:var(--nx-accent);border-radius:12px;flex:0 0 38px;place-items:center;display:grid}.nx-quick-card.is-on .nx-quick-icon{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent)}.nx-quick-title{flex:1;min-width:0}.nx-quick-title h2{font-size:14px}.nx-quick-title p{color:var(--nx-faint);margin-top:1px;font-size:10px}.nx-quick-state{border:1px solid var(--nx-line);color:var(--nx-muted);white-space:nowrap;border-radius:999px;padding:3px 8px;font-size:10px}.nx-quick-state.is-live{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent);border-color:#0000}.nx-quick-main{flex-direction:column;gap:3px;min-width:0;display:flex}.nx-quick-main>strong{letter-spacing:-.02em;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:600;overflow:hidden}.nx-quick-main>p{color:var(--nx-muted);text-overflow:ellipsis;white-space:nowrap;font-size:11px;overflow:hidden}.nx-quick-actions{align-items:center;gap:8px;margin-top:auto;display:flex}.nx-quick-actions>.nx-button:first-child{flex:1;min-height:38px}.nx-quick-link{color:var(--nx-muted);gap:3px;padding-inline:8px;font-size:11px}.nx-quick-actions--stack{flex-direction:column;align-items:stretch;gap:6px}.nx-home-download{gap:8px;min-width:0;display:flex}.nx-home-download>.nx-input{flex:1;min-width:0;min-height:38px}.nx-home-download>.nx-button{border-radius:var(--radius-sm,6px);gap:7px;min-height:34px;padding:7px 12px;font-size:12px;font-weight:550;line-height:1.4}.nx-button svg{stroke-width:1.7px}.nx-icon-button{min-width:32px;min-height:32px;padding:6px}.nx-danger-text{color:var(--nx-error)}.nx-actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.nx-notice{background:color-mix(in srgb, var(--nx-accent) 9%, var(--nx-panel));color:var(--nx-text);border:1px solid var(--nx-line);border-radius:10px;flex-shrink:0;justify-content:space-between;align-items:center;gap:12px;margin:0 30px 18px;padding:10px 12px;font-size:12px;display:flex}.nx-notice--error{color:var(--nx-error);background:#2e2023;border-color:#4b3037}.nx-notice>span{overflow-wrap:anywhere;min-width:0}.nx-notice .nx-button{color:inherit;flex-shrink:0}.nx-acceleration{background:color-mix(in srgb, var(--nx-accent) 7%, var(--nx-panel));align-items:center;gap:17px;padding:23px 24px;display:flex}.nx-acceleration-icon{background:color-mix(in srgb, var(--nx-accent) 10%, var(--nx-panel));width:52px;height:52px;color:var(--nx-muted);border-radius:16px;flex:0 0 52px;place-items:center;display:grid}.nx-acceleration-icon.is-on{color:var(--nx-accent);background:#294d3a}.nx-acceleration-copy{flex:1;min-width:0}.nx-acceleration-copy h2{align-items:center;gap:10px;font-size:17px;font-weight:600;display:flex}.nx-acceleration-copy p{color:var(--nx-muted);overflow-wrap:anywhere;margin-top:6px;font-size:12px}.nx-badge{border:1px solid var(--nx-line);color:var(--nx-muted);white-space:nowrap;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:450}.nx-badge.is-on{color:var(--nx-accent);background:#233a2d;border-color:#3e5c4a}.nx-acceleration>.nx-button{min-height:39px;padding-inline:16px}.nx-node-toolbar{justify-content:space-between;align-items:center;gap:12px;margin:-2px 0 10px;display:flex}.nx-optimize{white-space:nowrap;margin-left:auto}.nx-node-head-actions{align-items:center;gap:6px;display:flex}.nx-line-groups{flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px;display:flex}.nx-line-group{border:1px solid var(--nx-line);color:var(--nx-muted);background:0 0;border-radius:999px;padding:6px 12px;font-size:11px;transition:background .16s,border-color .16s,color .16s}.nx-line-group:hover{background:var(--nx-panel-hover);color:var(--nx-text)}.nx-line-group.is-active{border-color:color-mix(in srgb, var(--nx-accent) 42%, var(--nx-line));background:color-mix(in srgb, var(--nx-accent) 10%, transparent);color:var(--nx-text)}.nx-line-groups .nx-subtle{margin-left:auto}.nx-line-list{flex-direction:column;max-height:430px;margin:0 -8px;display:flex;overflow:auto}.nx-line-row{border-bottom:1px solid var(--nx-line);align-items:center;gap:6px;display:flex}.nx-line-row:last-child{border-bottom:0}.nx-line-choice{min-width:0;color:var(--nx-text);text-align:left;background:0 0;border:0;border-radius:10px;flex:1;align-items:center;gap:12px;padding:13px 8px;display:flex}.nx-line-choice:hover{background:var(--nx-panel-hover)}.nx-line-row.is-selected .nx-line-choice{background:color-mix(in srgb, var(--nx-accent) 7%, transparent)}.nx-line-radio{border:1px solid var(--nx-line);width:16px;height:16px;color:var(--nx-accent-ink);border-radius:50%;flex:0 0 16px;place-items:center;display:grid}.nx-line-row.is-selected .nx-line-radio{border-color:var(--nx-accent);background:var(--nx-accent)}.nx-line-name{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx-line-exit{text-overflow:ellipsis;white-space:nowrap;flex:0 auto;max-width:34%;font-size:11px;overflow:hidden}.nx-line-meter{background:var(--nx-line);border-radius:999px;flex:0 0 120px;width:120px;height:4px;overflow:hidden}.nx-line-meter i{border-radius:inherit;background:var(--nx-accent);height:100%;transition:width .3s;display:block}.nx-line-meter.is-mid i{background:var(--nx-warning)}.nx-line-meter.is-slow i{background:var(--nx-error)}.nx-line-meter.is-unknown i{background:var(--nx-faint)}.nx-line-ms{width:62px;color:var(--nx-muted);font-variant-numeric:tabular-nums;text-align:right;flex:0 0 62px;font-size:11px}.nx-line-refresh{opacity:.35}.nx-line-row:hover .nx-line-refresh,.nx-line-row.is-selected .nx-line-refresh{opacity:1}.nx-node-list{max-height:380px;margin-inline:-8px;overflow:auto}.nx-node-list--compact{max-height:206px}.nx-node{border-radius:9px;align-items:center;min-width:0;display:flex}.nx-node:hover{background:color-mix(in srgb, var(--nx-text) 4%, transparent)}.nx-node.is-selected{background:#25352b}.nx-node-choice{text-align:left;width:100%;min-width:0;min-height:43px;color:var(--nx-text);background:0 0;border:0;border-radius:9px;align-items:center;gap:11px;padding:10px 9px;display:flex}.nx-node-name{text-overflow:ellipsis;white-space:nowrap;flex:1;font-size:13px;overflow:hidden}.nx-node-delay{color:var(--nx-faint);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px}.is-selected .nx-node-delay{color:#91b69e}.nx-radio-mark{border:1px solid #4d5a52;border-radius:50%;flex-shrink:0;place-items:center;width:16px;height:16px;display:grid}.is-selected .nx-radio-mark{background:var(--nx-accent);border-color:var(--nx-accent);color:var(--nx-accent-ink)}.nx-node-search{margin-bottom:10px}.nx-add-profile{margin-top:13px;padding-inline:4px;font-size:11px}.nx-select-wrap{align-items:center;gap:6px;min-width:0;display:flex;position:relative}.nx-select-wrap select{appearance:none;color:var(--nx-text);outline-offset:3px;cursor:pointer;background:0 0;border:0;max-width:220px;padding:1px 20px 1px 0;font-size:12px}.nx-select-wrap svg{pointer-events:none;color:var(--nx-faint);position:absolute;right:0}.nx-select-wrap option{background:var(--nx-panel);color:var(--nx-text)}.nx-speed{flex-direction:column;padding-bottom:15px;display:flex}.nx-speed-values{flex-wrap:wrap;gap:30px;margin-top:3px;display:flex}.nx-speed-values>span{align-items:center;gap:7px;min-width:0;display:flex}.nx-speed-values strong{letter-spacing:-.025em;font-variant-numeric:tabular-nums;font-size:19px;font-weight:550}.nx-speed-values small{color:var(--nx-faint);padding-top:4px;font-size:10px}.nx-speed-values>span:first-child>svg{color:var(--nx-accent)}.nx-speed-values>span:nth-child(2)>svg{color:var(--blue,#a2b8c6)}.nx-plot{min-height:153px;color:var(--nx-accent);flex:1;margin:17px -6px 0}.nx-plot>svg{width:100%;height:100%;overflow:visible}.nx-chart-grid{stroke:var(--nx-line);stroke-width:1px;fill:none;vector-effect:non-scaling-stroke}.nx-chart-area{stroke:none}.nx-chart-download{stroke:var(--nx-accent);stroke-width:2px;stroke-linejoin:round;stroke-linecap:round;fill:none;vector-effect:non-scaling-stroke}.nx-chart-upload{stroke:var(--blue,#8a9ca5);stroke-width:1.5px;stroke-dasharray:4 5;fill:none;vector-effect:non-scaling-stroke;opacity:.65}.nx-chart-axis{color:var(--nx-faint);justify-content:space-between;gap:10px;margin-top:8px;font-size:10px;display:flex}.nx-chart-wait{height:100%;color:var(--nx-faint);flex-direction:column;justify-content:center;align-items:center;gap:6px;font-size:12px;display:flex}.nx-chart-wait small{color:var(--nx-faint);font-size:11px}.nx-mode-options{flex-direction:column;gap:5px;display:flex}.nx-mode{width:100%;color:var(--nx-muted);text-align:left;background:0 0;border:1px solid #0000;border-radius:10px;align-items:center;gap:11px;min-width:0;padding:10px 8px;display:flex}.nx-mode:hover:not(:disabled){background:var(--nx-line)}.nx-mode[aria-checked=true]{color:var(--nx-text);background:#28372d;border-color:#3d5143}.nx-mode>span:nth-child(2){flex:1;gap:3px;min-width:0;display:grid}.nx-mode strong{font-size:12px;font-weight:550}.nx-mode small{color:var(--nx-faint);font-size:10px;line-height:1.5}.nx-mode-dot{border:1px solid #5c6c61;border-radius:50%;flex-shrink:0;width:13px;height:13px}.nx-mode[aria-checked=true] .nx-mode-dot{border:4px solid var(--nx-accent)}.nx-modes>.nx-help{margin-top:10px;font-size:11px}.nx-local-info>strong{color:var(--nx-muted);font-size:12px;font-weight:500}.nx-address{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;letter-spacing:-.015em;margin:7px 0 10px;font-size:18px;font-weight:500}.nx-local-info>.nx-button{padding-left:0;font-size:11px}.nx-total>div:not(.nx-panel-heading){justify-content:space-between;align-items:center;gap:12px;margin-top:11px;display:flex}.nx-total>div>span{color:var(--nx-muted);align-items:center;gap:6px;font-size:12px;display:flex}.nx-total strong{font-variant-numeric:tabular-nums;font-size:14px;font-weight:500}.nx-total>.nx-help{color:var(--nx-faint);margin-top:15px;font-size:10px}.nx-input{border:1px solid var(--nx-line);background:var(--nx-input);width:100%;min-width:0;min-height:38px;color:var(--nx-text);accent-color:var(--nx-accent);border-radius:9px;padding:9px 12px;font-size:12px;line-height:1.5}.nx-input::placeholder{color:#839188;opacity:1}.nx-input option{background:var(--nx-panel);color:var(--nx-text)}.nx-inline-form{align-items:center;gap:10px;min-width:0;display:flex}.nx-inline-form>.nx-shared-select{flex:1;min-width:0}.nx-inline-form>.nx-input{flex:1}.nx-inline-form>.nx-button{flex-shrink:0;min-height:38px}.nx-input-with-icon,.nx-input-with-action{flex:1;align-items:center;min-width:0;display:flex;position:relative}.nx-input-with-icon>svg{color:var(--nx-faint);pointer-events:none;position:absolute;left:12px}.nx-input-with-icon>.nx-input{padding-left:38px}.nx-input-with-action>.nx-input{padding-right:42px}.nx-input-with-action>.nx-button{position:absolute;right:4px}.nx-fit-select{min-width:100px;flex:0 auto!important;width:auto!important}.nx-form{gap:15px;display:grid}.nx-form>.nx-button{justify-self:start}.nx-form-grid{grid-template-columns:1fr 1fr;gap:16px;display:grid}.nx-form-grid>:is(label,.nx-form-field){gap:7px;min-width:0;display:grid}.nx-form-grid>:is(label,.nx-form-field)>span{color:var(--nx-muted);font-size:12px}.nx-code{resize:vertical;font-family:Cascadia Code,Consolas,monospace;font-size:12px;line-height:1.7}.nx-import>.nx-help{margin-bottom:13px}.nx-import-options{flex-wrap:wrap;gap:14px;margin-top:8px;display:flex}.nx-import-options>.nx-button{padding-left:0;font-size:11px}.nx-import>.nx-form{margin-top:12px}.nx-import-running{justify-content:space-between;align-items:center;gap:12px;margin-top:14px;display:flex}.nx-import-running .nx-button{font-size:11px}.nx-import>.nx-help:last-child{margin-top:12px;margin-bottom:0}.nx-site-shortcuts{flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px;display:flex}.nx-site-shortcuts>span{color:var(--nx-faint);margin-right:4px;font-size:10px}.nx-site-shortcuts .nx-button{min-height:27px;padding:4px 6px;font-size:10px}.nx-recent{padding:18px 20px}.nx-recent>.nx-section-heading{margin-bottom:9px}.nx-event{border-bottom:1px solid #252e28;align-items:center;gap:11px;padding:11px 0;font-size:12px;display:flex}.nx-event>svg{color:var(--nx-faint)}.nx-event>span{overflow-wrap:anywhere;flex:1;min-width:0}.nx-event>time{color:var(--nx-faint);white-space:nowrap;font-size:10px}.nx-event:last-child{border-bottom:0;padding-bottom:0}.nx-empty{text-align:center;color:var(--nx-faint);flex-direction:column;justify-content:center;align-items:center;gap:11px;padding:52px 20px;display:flex}.nx-empty>svg{color:#83968a;margin-bottom:3px}.nx-empty>strong{color:var(--nx-text);font-size:14px;font-weight:500}.nx-empty>p{max-width:35ch;color:var(--nx-muted);font-size:12px;line-height:1.7}.nx-empty>.nx-button{margin-top:5px}.nx-empty--small{padding:27px 10px}.nx-empty--small strong{font-size:12px}.nx-empty--small p{font-size:11px}.nx-control-row{align-items:center;gap:15px;display:flex}.nx-control-row--plain{padding:0}.nx-control-icon{color:#bfd0c4;background:#28322b;border-radius:11px;flex:0 0 40px;place-items:center;width:40px;height:40px;display:grid}.nx-control-copy{flex:1;min-width:0}.nx-control-copy strong{font-size:13px;font-weight:550}.nx-control-copy p{color:var(--nx-muted);margin-top:4px;font-size:11px;line-height:1.6}.nx-settings-fold{padding-top:3px}.nx-settings-fold>.nx-panel{margin-top:12px}.nx-detail-list{max-width:650px;margin:12px 0}.nx-detail-list>div{border-bottom:1px solid var(--nx-line);color:var(--nx-muted);justify-content:space-between;gap:15px;padding:10px 0;font-size:12px;display:flex}.nx-detail-list>div>span:last-child{align-items:center;gap:5px;display:flex}.nx-detail-list code{color:var(--nx-text);font-size:11px}.nx-download-composer>.nx-inline-form{margin-bottom:5px}.nx-download-stats{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:14px;grid-template-columns:repeat(3,minmax(0,1fr));display:grid;overflow:hidden}.nx-download-stats>div{justify-content:space-between;align-items:baseline;gap:10px;padding:12px 18px;display:flex}.nx-download-stats>div+div{border-left:1px solid var(--nx-line)}.nx-download-stats span{color:var(--nx-muted);font-size:11px}.nx-download-stats strong{font-variant-numeric:tabular-nums;font-size:15px;font-weight:600}.nx-download-composer.is-dragging{border-color:color-mix(in srgb, var(--nx-accent) 55%, var(--nx-line));background:color-mix(in srgb, var(--nx-accent) 7%, var(--nx-panel))}.nx-download-options{flex-wrap:wrap;gap:8px 18px;margin:9px 0 4px;display:flex}.nx-download-options>:is(label,.nx-download-option){color:var(--nx-muted);align-items:center;gap:8px;font-size:11px;display:flex}.nx-download-options select{border:1px solid var(--nx-line);background:var(--nx-input);min-height:30px;color:var(--nx-text);border-radius:8px;padding:4px 8px;font-size:11px}.nx-options-button{padding-left:0;font-size:11px}.nx-download-composer>.nx-form-grid{padding-top:13px}.nx-checkbox{align-self:end;align-items:center;min-height:38px;gap:8px!important;display:flex!important}.nx-checkbox>input{accent-color:var(--nx-accent)}.nx-list-toolbar{justify-content:space-between;align-items:center;gap:12px;display:flex}.nx-filter-tabs{align-items:center;gap:5px;display:flex}.nx-filter-tabs>button{min-height:32px;color:var(--nx-muted);background:0 0;border:0;border-radius:8px;align-items:center;gap:7px;padding:6px 10px;font-size:12px;display:flex}.nx-filter-tabs>button.active{color:var(--nx-text);background:#29332c}.nx-filter-tabs>button:hover{background:#242e27}.nx-filter-tabs>button>span{color:var(--nx-faint);font-size:10px}.nx-task-list{padding:0 20px}.nx-download-row{border-bottom:1px solid var(--nx-line);grid-template-columns:40px minmax(0,1fr) auto;align-items:center;column-gap:15px;padding:23px 0;display:grid}.nx-download-row:last-child{border-bottom:0}.nx-file-icon{color:#b3d5bd;background:#29352c;border-radius:10px;place-items:center;width:40px;height:45px;display:grid}.nx-download-body{min-width:0}.nx-task-title{justify-content:space-between;align-items:baseline;gap:12px;min-width:0;display:flex}.nx-task-title>strong{text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;overflow:hidden}.nx-task-title>span{color:var(--nx-muted);white-space:nowrap;font-size:10px}.nx-progress-track{background:#313b34;border-radius:99px;height:4px;margin:10px 0 8px;overflow:hidden}.nx-progress-track>span{background:var(--nx-accent);border-radius:inherit;height:100%;transition:width .25s;display:block}.nx-task-meta{color:var(--nx-faint);font-variant-numeric:tabular-nums;flex-wrap:wrap;justify-content:space-between;gap:10px;font-size:10px;display:flex}.nx-meta-divider{color:var(--nx-faint);margin-inline:6px}.nx-task-controls{align-items:center;gap:5px;display:flex}.nx-task-details{grid-column:2/-1;gap:13px;padding:17px 0 0;display:grid}.nx-task-details>.nx-subtle{overflow-wrap:anywhere;font-size:11px}.nx-small-select{color:var(--nx-muted);align-items:center;gap:8px;font-size:11px;display:flex}.nx-small-select select{background:var(--nx-input);border:1px solid var(--nx-line);min-height:30px;color:var(--nx-text);border-radius:7px;padding:4px 7px}.nx-state-error{color:var(--nx-error)!important}.nx-diagnose-start{text-align:center;padding:30px 28px 23px}.nx-diagnose-symbol{width:49px;height:49px;color:var(--nx-accent);background:#2a3d30;border-radius:15px;place-items:center;margin:0 auto 15px;display:grid}.nx-diagnose-start>h2{letter-spacing:-.025em;font-size:19px;font-weight:550}.nx-diagnose-start>p{color:var(--nx-muted);margin-top:7px;font-size:12px}.nx-diagnose-start>.nx-inline-form{max-width:580px;margin:22px auto 0}.nx-diagnose-options{color:var(--nx-muted);flex-wrap:wrap;justify-content:center;align-items:center;gap:20px;margin-top:17px;font-size:11px;display:flex}.nx-diagnose-options>label{cursor:pointer;align-items:center;gap:5px;display:flex}.nx-diagnose-options input{accent-color:var(--nx-accent);width:12px;height:12px;margin:0}.nx-report-heading{align-items:center;gap:14px;margin-bottom:20px;display:flex}.nx-result-icon{width:44px;height:44px;color:var(--nx-accent);background:#273f2f;border-radius:13px;place-items:center;display:grid}.nx-result-icon.is-failure{color:var(--nx-warning);background:#3c3324}.nx-report-heading h2{font-size:16px}.nx-report-heading p{color:var(--nx-muted);margin-top:4px;font-size:11px}.nx-check-list{gap:0;display:grid}.nx-check-row{border-bottom:1px solid var(--nx-line);grid-template-columns:20px minmax(0,1fr) auto 66px;align-items:center;gap:11px;min-height:47px;display:grid}.nx-check-row:last-child{border-bottom:0}.nx-check-status{width:18px;height:18px;color:var(--nx-accent);border:1px solid #3f5b49;border-radius:50%;place-items:center;display:grid}.nx-check-status.is-failure{color:var(--nx-error);border-color:#70504d}.nx-check-row strong{font-size:12px;font-weight:450}.nx-check-row>span:not(.nx-check-status){color:var(--nx-muted);font-size:11px}.nx-check-row time{color:var(--nx-faint);text-align:right;font-variant-numeric:tabular-nums;font-size:11px}.nx-report-advice{color:var(--nx-muted);font-size:12px;line-height:1.8;margin-top:17px!important}.nx-report-detail-button{margin-top:10px;padding-left:0;font-size:11px}.nx-check-evidence{gap:14px;margin-top:10px;display:grid}.nx-check-evidence>div{background:var(--nx-input);border-radius:9px;min-width:0;padding:12px}.nx-check-evidence strong{color:var(--nx-muted);font-size:11px;font-weight:500}.nx-check-evidence p{overflow-wrap:anywhere;white-space:pre-wrap;color:var(--nx-faint);margin-top:6px;font-size:11px;line-height:1.7}.nx-history>.nx-section-heading{padding-bottom:10px}.nx-history-row{border:0;border-bottom:1px solid var(--nx-line);text-align:left;width:100%;color:var(--nx-text);background:0 0;align-items:center;gap:12px;padding:13px 2px;display:flex}.nx-history-row:hover{background:color-mix(in srgb, var(--nx-text) 3%, transparent)}.nx-history-row>strong{text-overflow:ellipsis;flex:1;min-width:0;font-size:12px;font-weight:500;overflow:hidden}.nx-history-row>span:not(.nx-history-result),.nx-history-row>time{color:var(--nx-faint);font-size:10px}.nx-history-result{color:var(--nx-accent)}.nx-history-result.is-failure{color:var(--nx-warning)}.nx-diagnose-empty{padding-block:28px;font-size:12px}.nx-diagnose-pending>p{color:var(--nx-muted);margin-block:15px;font-size:12px}.nx-skeleton{background:linear-gradient(100deg, var(--nx-line) 20%, #303b33 45%, var(--nx-line) 70%);background-size:220% 100%;border-radius:8px;animation:1.6s infinite nx-loading-sheen}.nx-skeleton-title{width:180px;height:15px}.nx-skeleton-row{width:100%;height:35px;margin-block:10px}.nx-loading-banner{height:100px}.nx-loading-grid{grid-template-columns:1.7fr 1fr;gap:20px;margin-top:20px;display:grid}.nx-loading-chart{height:250px}.nx-loading>p{color:var(--nx-muted);margin-top:18px;font-size:12px}.nx-loading>.nx-button{margin-top:14px}.nx-interface-list{padding-block:0}.nx-interface{border-bottom:1px solid var(--nx-line);grid-template-columns:40px minmax(0,1fr);gap:16px;padding:22px 0;display:grid}.nx-interface:last-child{border:0}.nx-interface strong{font-size:13px;font-weight:500}.nx-interface dl{gap:7px;margin:10px 0 0;display:grid}.nx-interface dl>div{gap:18px;min-width:0;font-size:11px;display:flex}.nx-interface dt{min-width:52px;color:var(--nx-faint)}.nx-interface dd{color:var(--nx-muted);overflow-wrap:anywhere;margin:0}.nx-query-result{border-top:1px solid var(--nx-line);padding-top:14px}.nx-query-address{font-variant-numeric:tabular-nums;margin-top:8px;font-size:13px}.nx-rule-row{grid-template-columns:minmax(0,1fr) minmax(100px,.65fr) 30px;gap:8px;display:grid}.nx-table-panel{padding:0;overflow:hidden}.nx-table-scroll{max-width:100%;overflow:auto}.nx-table{border-collapse:collapse;white-space:nowrap;text-align:left;width:100%;font-size:12px}.nx-table th{color:var(--nx-faint);border-bottom:1px solid var(--nx-line);padding:13px 17px;font-size:10px;font-weight:450}.nx-table td{color:var(--nx-muted);border-bottom:1px solid #29312c;padding:14px 17px}.nx-table tr:last-child td{border-bottom:0}.nx-table td strong{color:var(--nx-text);text-overflow:ellipsis;max-width:180px;font-size:12px;font-weight:500;display:block;overflow:hidden}.nx-table td small{color:var(--nx-faint);margin-top:3px;font-size:10px;display:block}.nx-table tbody tr:hover{background:#202822}.nx-table .nx-data-cell{font-variant-numeric:tabular-nums;font-size:11px}.nx-protocol{color:var(--nx-faint);border:1px solid #39433c;border-radius:4px;padding:2px 5px;font-size:10px}.nx-connection-state{color:var(--nx-faint);font-size:11px}.nx-connection-state.is-live{color:#9bc9ac}.nx-table-loading{padding:10px 18px}.nx-load-more{border-top:1px solid var(--nx-line);border-radius:0;width:100%;min-height:39px;font-size:11px}.nx-application-actions{grid-template-columns:1fr 1fr;gap:24px;padding-block:8px;display:grid}.nx-application-actions p{color:var(--nx-muted);margin:6px 0 13px;font-size:11px}.nx-transaction-list>.nx-panel-heading{margin-bottom:5px}.nx-transaction{border-bottom:1px solid var(--nx-line);align-items:center;gap:13px;padding:16px 0;display:flex}.nx-transaction:last-child{border-bottom:0}.nx-transaction-icon{color:var(--nx-faint)}.nx-transaction>div{overflow-wrap:anywhere;flex:1;min-width:0}.nx-transaction strong{font-size:12px;font-weight:500}.nx-transaction p,.nx-transaction small{color:var(--nx-faint);margin-top:3px;font-size:10px;display:block}.nx-status-text{color:var(--nx-muted);white-space:nowrap;font-size:10px}.nx-status-text.is-warning{color:var(--nx-warning)}.nx-schedule-form{margin-top:15px}.nx-schedule-row{border-bottom:1px solid var(--nx-line);align-items:center;gap:12px;padding:15px 0;display:flex}.nx-schedule-row:last-child{border-bottom:0}.nx-schedule-row>div{flex:1;min-width:0}.nx-schedule-row strong{overflow-wrap:anywhere;font-size:12px;font-weight:500}.nx-schedule-row small{color:var(--nx-faint);margin-top:4px;font-size:10px;display:block}.nx-settings-rows{padding-block:0}.nx-settings-rows>div{border-bottom:1px solid var(--nx-line);justify-content:space-between;align-items:center;gap:24px;padding:20px 0;display:flex}.nx-settings-rows>div:last-child{border:0}.nx-settings-rows strong{font-size:12px;font-weight:500;display:block}.nx-settings-rows small{color:var(--nx-muted);margin-top:5px;font-size:11px;display:block}.nx-host .plugin-page-instance{height:100%}.nx-quick-app{--nx-text:var(--theme-backdrop-text,var(--theme-main-text,#e8eeeb));--nx-muted:color-mix(in srgb, var(--nx-text) 60%, transparent);--nx-faint:color-mix(in srgb, var(--nx-text) 40%, transparent);--nx-line:color-mix(in srgb, var(--nx-text) 11%, transparent);--nx-accent:var(--green,#8ae6bf);--nx-accent-ink:color-mix(in srgb, var(--green,#8ae6bf) 18%, #000);--nx-panel:transparent;--nx-panel-hover:color-mix(in srgb, var(--nx-text) 7%, transparent);--nx-input:color-mix(in srgb, var(--nx-text) 5%, transparent);background:0 0;border:0;border-radius:0;width:100%;max-width:100%;height:auto;min-height:0;padding:0;display:block;overflow:visible}.nx-pill-list{flex-direction:column;gap:8px;display:flex}.nx-quick-pill{border:1px solid color-mix(in srgb, var(--nx-text) 9%, transparent);background:color-mix(in srgb, var(--nx-text) 4%, transparent);width:100%;min-height:46px;box-shadow:inset 0 1px 0 color-mix(in srgb, var(--nx-text) 5%, transparent);color:var(--nx-text);border-radius:999px;align-items:center;gap:8px;padding:6px 8px 6px 10px;transition:border-color .16s,background .16s;display:flex}.nx-quick-pill:focus-within{border-color:color-mix(in srgb, var(--nx-accent) 42%, var(--nx-line))}.nx-quick-pill.is-on{border-color:color-mix(in srgb, var(--nx-accent) 30%, transparent);background:color-mix(in srgb, var(--nx-accent) 6%, transparent)}.nx-pill-icon{background:color-mix(in srgb, var(--nx-text) 6%, transparent);width:30px;height:30px;color:var(--nx-muted);border-radius:50%;flex:0 0 30px;place-items:center;display:grid}.nx-quick-pill.is-on .nx-pill-icon{background:color-mix(in srgb, var(--nx-accent) 13%, transparent);color:var(--nx-accent)}.nx-pill-value{min-width:0;color:var(--nx-muted);font-variant-numeric:tabular-nums;letter-spacing:-.01em;flex:1;font-size:11px}.nx-pill-value.is-live{color:var(--nx-accent)}.nx-mini-action{border:1px solid var(--nx-line);width:32px;height:32px;color:var(--nx-muted);background:0 0;border-radius:50%;flex:0 0 32px;place-items:center;padding:0;transition:border-color .16s,background .16s,color .16s;display:grid}.nx-mini-action:hover:not(:disabled){border-color:color-mix(in srgb, var(--nx-accent) 36%, var(--nx-line));color:var(--nx-text)}.nx-mini-action.is-on,.nx-mini-action.is-ready{background:var(--nx-accent);color:var(--nx-accent-ink);border-color:#0000}.nx-mini-action:disabled{opacity:.38}.nx-node-wrap{flex:1;align-items:center;min-width:0;display:flex;position:relative}.nx-quick-app .nx-node-wrap .ui-select{width:100%}.nx-quick-app .nx-node-wrap .ui-select-trigger{min-height:32px;color:var(--nx-text);background:0 0;border:0;padding-left:2px;font-size:11px}.nx-download-form{flex:1;align-items:center;gap:6px;min-width:0;display:flex}.nx-download-form>input{min-width:0;height:32px;color:var(--nx-text);background:0 0;border:0;outline:none;flex:1;padding:0 2px;font-size:11px}.nx-download-form>input::placeholder{color:var(--nx-faint)}.nx-quick-error,.nx-quick-note{overflow-wrap:anywhere;font-size:10px;line-height:1.5;margin:8px 4px 0!important}.nx-quick-error{color:var(--nx-error)}.nx-quick-note{color:var(--nx-accent)}@keyframes nx-loading-sheen{to{background-position:-220% 0}}@container nx-shell (width<=850px){.nx-sidebar{flex-basis:76px;width:76px;padding-inline:9px}.nx-header{padding:23px 22px 20px}.nx-content{padding:0 22px 24px}.nx-notice{margin-inline:22px}.nx-panel{padding:17px}.nx-dashboard-grid{grid-template-columns:minmax(0,1.65fr) minmax(205px,1fr);gap:16px}.nx-dashboard-hero{grid-template-columns:minmax(0,1.5fr) minmax(210px,1fr)}.nx-dashboard-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-dashboard-lower{grid-template-columns:minmax(0,1fr)}.nx-stat-bar{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-stat:nth-child(3){border-top:1px solid var(--nx-line);border-left:0}.nx-stat:nth-child(4){border-top:1px solid var(--nx-line)}.nx-home-grid{grid-template-columns:minmax(0,1fr)}.nx-quick-card{min-height:0}.nx-proxy-top{grid-template-columns:minmax(0,1fr)}.nx-accel-control{grid-template-columns:auto minmax(0,1fr)}.nx-accel-control>.nx-button{grid-column:1/-1;width:100%}.nx-accel-grid,.nx-accel-lower{grid-template-columns:minmax(0,1fr)}.nx-dashboard-main,.nx-dashboard-side{gap:16px}.nx-acceleration{gap:13px;padding:19px 20px}.nx-acceleration-copy h2{font-size:16px}.nx-acceleration-icon{border-radius:13px;flex-basis:44px;width:44px;height:44px}.nx-speed-values{gap:19px}.nx-speed-values strong{font-size:17px}.nx-speed-values small{display:none}.nx-two-columns{grid-template-columns:minmax(0,1.4fr) minmax(205px,1fr);gap:16px}.nx-task-list{padding-block:0}.nx-task-meta{font-size:10px}.nx-total strong{font-size:13px}}@container nx-shell (width<=680px){.nx-dashboard-grid,.nx-two-columns{grid-template-columns:minmax(0,1fr)}.nx-line-meter{display:none}.nx-download-stats{grid-template-columns:minmax(0,1fr)}.nx-download-stats>div+div{border-top:1px solid var(--nx-line);border-left:0}.nx-dashboard-side{grid-template-columns:1fr 1fr;display:grid}.nx-dashboard-side>.nx-modes{grid-column:1/-1}.nx-dashboard-side .nx-mode-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;display:grid}.nx-dashboard-side .nx-mode{align-items:flex-start;gap:7px;padding:10px 8px}.nx-dashboard-side .nx-mode>svg{display:none}.nx-dashboard-side .nx-mode-dot{width:12px;height:12px;margin-top:2px}.nx-mode small{font-size:10px}.nx-acceleration-copy p{font-size:11px}.nx-acceleration>.nx-button{padding-inline:12px;font-size:11px}.nx-section-heading{gap:10px}.nx-section-heading p{font-size:11px}.nx-form-grid{grid-template-columns:1fr}.nx-application-actions{grid-template-columns:1fr;gap:22px}.nx-plot{height:160px}.nx-node-list--compact{max-height:190px}}@container nx-shell (width<=520px){.nx-sidebar{flex-basis:59px;width:59px;padding:18px 6px 12px}.nx-brand{padding-bottom:18px}.nx-brand span{display:none}.nx-nav-item{border-radius:9px;gap:4px;min-height:47px}.nx-nav-item span{font-size:10px}.nx-nav-item svg{width:18px;height:18px}.nx-nav-divider{margin-block:11px}.nx-sidebar-foot>span:last-child{display:none}.nx-header{padding:20px 16px 18px}.nx-header h1{font-size:23px}.nx-header p{font-size:11px}.nx-content{padding:0 16px 22px}.nx-notice{margin:0 16px 14px}.nx-header-actions{gap:5px}.nx-live-label{font-size:10px}.nx-live-label>.nx-live-dot{display:none}.nx-acceleration{flex-wrap:wrap;gap:12px;padding:17px}.nx-acceleration-copy{min-width:130px}.nx-acceleration-copy h2{gap:7px}.nx-acceleration>.nx-button{min-height:34px;margin-left:56px}.nx-acceleration-icon{flex-basis:42px;width:42px;height:42px}.nx-panel{padding:16px}.nx-dashboard,.nx-view-stack{gap:16px}.nx-dashboard-side{grid-template-columns:minmax(0,1fr)}.nx-dashboard-side>.nx-modes{grid-column:auto}.nx-dashboard-side .nx-mode-options{display:flex}.nx-dashboard-side .nx-mode>svg{display:block}.nx-dashboard-side .nx-mode{align-items:center}.nx-plot{height:140px}.nx-speed-values{gap:23px}.nx-speed-values strong{font-size:16px}.nx-inline-form{gap:8px}.nx-inline-form>.nx-button{padding-inline:10px;font-size:11px}.nx-inline-form .nx-fit-select{min-width:82px;font-size:11px}.nx-site-shortcuts{gap:1px}.nx-site-shortcuts>span{width:100%;margin-bottom:3px}.nx-download-row{grid-template-columns:28px minmax(0,1fr) auto;gap:10px;padding-block:19px}.nx-file-icon{border-radius:8px;width:28px;height:35px}.nx-file-icon>svg{width:17px}.nx-task-title{flex-direction:column;align-items:flex-start;gap:3px}.nx-task-title>strong{max-width:100%;font-size:12px}.nx-task-title>span{font-size:9px}.nx-task-controls{gap:1px}.nx-task-controls>.nx-icon-button{min-width:27px;padding:4px}.nx-task-meta{gap:4px;font-size:9px}.nx-task-meta>span{width:100%}.nx-task-details{grid-column:1/-1;padding-top:14px}.nx-filter-tabs>button{padding-inline:8px;font-size:11px}.nx-task-list{padding-block:0}.nx-diagnose-start{padding:24px 16px 18px}.nx-diagnose-start>h2{font-size:17px}.nx-diagnose-start>.nx-inline-form{margin-top:18px}.nx-diagnose-options{gap:12px;font-size:10px}.nx-check-row{grid-template-columns:18px minmax(0,1fr) auto 47px;gap:8px}.nx-check-row strong{font-size:11px}.nx-check-row time{font-size:10px}.nx-history-row{gap:9px}.nx-history-row>span:not(.nx-history-result){display:none}.nx-history-row>time{font-size:9px}.nx-section-heading>div{min-width:0}.nx-section-heading h2{font-size:13px}.nx-section-heading>.nx-button{padding-inline:9px;font-size:11px}.nx-schedule-form{flex-wrap:wrap}.nx-schedule-form>.nx-input:first-child{flex-basis:100%}.nx-schedule-row{gap:8px}.nx-schedule-row>.nx-button:not(.nx-icon-button){padding-inline:5px;font-size:10px}.nx-schedule-row strong{font-size:11px}.nx-settings-rows>div{gap:12px}.nx-settings-rows small{font-size:10px}.nx-event{gap:8px;font-size:11px}.nx-event>time{font-size:9px}.nx-rule-row{grid-template-columns:minmax(0,1fr) 96px 24px;gap:5px}.nx-rule-row .nx-input{padding-inline:8px;font-size:11px}.nx-loading-grid{grid-template-columns:1fr}.nx-loading-grid>.nx-skeleton:last-child{display:none}}@media (prefers-reduced-motion:reduce){.nx-app *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}.nx-status-strip{border:1px solid var(--nx-line);background:var(--nx-panel);border-radius:16px;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:center;gap:16px;padding:16px 20px;display:grid}.nx-status-cell{flex-direction:column;gap:3px;min-width:0;display:flex}.nx-status-cell>span{color:var(--nx-muted);font-size:11px}.nx-status-cell>strong{text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;overflow:hidden}.nx-status-cell>em{color:var(--nx-faint);text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-style:normal;overflow:hidden}.nx-status-cell>em.is-ok{color:var(--nx-accent)}.nx-status-cell>em.is-warn{color:var(--nx-warning)}.nx-status-action{white-space:nowrap}.nx-home-link{border:1px solid var(--nx-line);background:var(--nx-panel);width:100%;color:inherit;text-align:left;border-radius:16px;align-items:center;gap:12px;padding:14px 18px;display:flex}.nx-home-link:hover{border-color:color-mix(in srgb, var(--nx-accent) 30%, var(--nx-line))}.nx-home-link-copy{flex-direction:column;flex:1;gap:2px;min-width:0;display:flex}.nx-home-link-copy>strong{font-size:13px}.nx-home-link-copy>em{color:var(--nx-muted);font-size:11px;font-style:normal}.nx-settings{grid-template-columns:168px minmax(0,1fr);align-items:start;gap:18px;display:grid}.nx-settings-tabs{flex-direction:column;gap:4px;display:flex;position:sticky;top:0}.nx-settings-tab{color:var(--nx-muted);text-align:left;background:0 0;border:1px solid #0000;border-radius:10px;align-items:center;gap:8px;padding:9px 11px;font-size:12px;display:flex}.nx-settings-tab:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx-settings-tab.is-active{border-color:color-mix(in srgb, var(--nx-accent) 26%, transparent);background:color-mix(in srgb, var(--nx-accent) 11%, transparent);color:var(--nx-accent)}.nx-settings-body{min-width:0}@media (width<=860px){.nx-settings{grid-template-columns:1fr}.nx-settings-tabs{flex-flow:wrap;position:static}}.nx-interconnect-hero{align-items:center;gap:14px;display:flex}.nx-interconnect-hero .nx-control-copy{flex:1;min-width:0}.nx-interconnect-hero h2{font-size:15px}.nx-interconnect-hero p{color:var(--nx-muted);margin-top:3px;font-size:12px}.nx-interconnect-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;display:grid}@media (width<=860px){.nx-interconnect-grid{grid-template-columns:1fr}}.nx-fact-list{flex-direction:column;gap:6px;margin:10px 0;display:flex}.nx-fact{justify-content:space-between;gap:12px;font-size:12px;display:flex}.nx-fact>span{color:var(--nx-muted)}.nx-network-result{border-top:1px solid var(--nx-line);flex-direction:column;gap:8px;margin-top:14px;padding-top:14px;display:flex}.nx-network-result>strong{font-size:14px}.nx-download-settings{padding:0}.nx-settings-toggle{width:100%;color:inherit;text-align:left;background:0 0;border:0;align-items:center;gap:10px;padding:13px 18px;display:flex}.nx-settings-toggle>span:first-of-type{font-size:13px;font-weight:600}.nx-settings-toggle>.nx-subtle{flex:1}.nx-download-settings .nx-form-grid{padding:0 18px 18px}.nx-subscribe-actions{flex-wrap:wrap;gap:8px;display:flex}.nx-subscribe-list{flex-direction:column;gap:8px;display:flex}.nx-subscribe-row{border:1px solid var(--nx-line);border-radius:10px;align-items:center;gap:10px;padding:8px 10px;display:flex}.nx-subscribe-host{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx-form-field--wide{grid-column:span 2}.nx-form-field--wide>small{font-size:11px}.nx-mount:not(.nx-mount--quick){container:easy/inline-size}.nx2 .en-path{border-block:1px solid var(--nx-line);grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:18px 0;display:grid}.nx2 .en-path>div{border-inline-start:2px solid var(--nx-line);gap:6px;padding-inline:16px;display:grid}.nx2 .en-path>div:first-child{border-color:var(--nx-accent)}.nx2 .en-path span{color:var(--nx-muted);font-size:12px}.nx2 .en-path strong{font-size:16px;font-weight:600}.nx2 button.en-link{color:var(--nx-text);cursor:pointer;background:0 0;border:none;flex:1;align-items:center;gap:6px;padding:5px 0;font-weight:600;display:inline-flex}.nx2 button.en-link:hover{text-decoration:underline}.nx2 :is(button,input,select,textarea,a):focus-visible,.nx2 .sunday-switch:focus-within{outline:2px solid var(--nx-text);outline-offset:2px}.nx2 .nx2-rail-item.is-active{background:var(--nx-panel);color:var(--nx-text);box-shadow:inset 3px 0 var(--nx-accent)}.nx2 .nx2-station-top{flex-wrap:wrap}.nx2 .nx2-station-title{overflow-wrap:anywhere;min-width:0}.nx2 .nx2-page,.nx2 .nx2-station{min-width:0}@container easy (width<=900px){.nx-app.nx2:not(.nx2--direct){grid-template:auto minmax(0,1fr)/minmax(0,1fr)}.nx2 .nx2-rail{flex-direction:row;align-items:center;gap:3px;padding:6px;display:flex}.nx2 .nx2-brand{display:none}.nx2 .nx2-rail nav{flex:1;grid-template-columns:repeat(6,minmax(0,1fr));display:grid}.nx2 .nx2-rail-item{flex-direction:column;justify-content:center;align-items:center;gap:3px;min-width:0;margin:0;padding:7px 2px;font-size:11px;display:flex}.nx2 .nx2-rail-settings{width:14%}.nx2 .nx2-rail-item.is-active{box-shadow:inset 0 -2px var(--nx-accent)}.nx2 .nx2-settings{grid-template-columns:1fr;gap:12px}.nx2 .nx2-settings-tabs{flex-flow:wrap;display:flex;position:static}}@container easy (width<=620px){.nx2 .nx2-stations{grid-template-columns:1fr}.nx2 .nx2-body{padding:12px}.nx2 .en-path{gap:4px;padding:12px 0}.nx2 .en-path>div{padding-inline:6px}.nx2 .en-path strong{font-size:13px}.nx2 .nx2-row{overflow-wrap:anywhere;flex-wrap:wrap}}@media (prefers-reduced-motion:reduce){.nx2 *,.nx2 :after,.nx2 :before{transition:none!important;animation:none!important}}.nx2:not([data-easynet-page=transfer]):not(:has([data-page=transfer].is-active)) .nx2-top h1{clip-path:none;width:auto;height:auto;font-size:var(--type-3xl,22px);font-weight:650;position:static;overflow:visible}.nx2 .nx2-row-hint,.nx2 .nx2-station-state{color:color-mix(in srgb,var(--nx-text) 78%,var(--nx-bg))}.nx2 .nx2-rail-item:focus-visible{outline-offset:-2px}.nx2 .nx2-rail-item{min-height:42px}.nx-app.nx2{--nx-muted:color-mix(in srgb,var(--nx-text) 76%,var(--nx-bg));--nx-faint:color-mix(in srgb,var(--nx-text) 69%,var(--nx-bg));--nx-rail:color-mix(in srgb,var(--nx-text) 4%,var(--nx-bg));--nx-panel:color-mix(in srgb,var(--nx-text) 5%,var(--nx-bg));--nx-input:color-mix(in srgb,var(--nx-text) 9%,var(--nx-bg))}.nx2 .nx2-brand{color:var(--nx-text);font-size:15px}.nx2 .nx2-rail-item{transition:none}.nx2 .nx2-empty-line{color:var(--nx-muted)}.nx2 .nx2-body{scrollbar-gutter:stable}.nx2 .nx2-rail-item.is-active{background:color-mix(in srgb,var(--nx-text) 9%,var(--nx-bg))}.nx2 .nx2-station-top .nx2-station-title{flex-wrap:wrap;align-items:baseline;gap:4px;display:flex}.nx-app.nx2{--settings-main-text:var(--nx-text);--settings-control-solid:var(--nx-accent);--settings-control-text:var(--nx-accent-ink);--space-1:5px;--alpha-hover:8%;--alpha-active:12%;font-family:var(--font-sans,Inter, \"Segoe UI\", \"Microsoft YaHei\", sans-serif)}.nx2 .en-heading{flex:260px;min-width:0}.nx2 .en-heading p{color:var(--nx-muted);font-size:var(--type-sm,12px);margin:5px 0 0;line-height:1.5}.nx2 .nx2-top .en-heading h1{letter-spacing:-.03em;margin:0;line-height:1.25}.nx2 .en-action{border-radius:var(--radius-sm,6px);gap:5px;min-height:32px;padding:6px 11px;font-size:13px}.nx2 .en-action--large{min-height:38px;padding-inline:15px}.nx2 .nx2-station:not([data-home-block]){border:0;border-bottom:1px solid var(--nx-line);background:0 0;border-radius:0;padding:0 0 18px}.nx2 .nx2-station-title .nx2-row-hint{flex-basis:100%;display:block}.nx2 .nx2-station-state{font-size:12px;line-height:1.55}.nx2 .nx2-station-icon{border-radius:var(--radius-sm,6px)}.nx2 .nx2-station:has(.nx-import) .nx-import{background:var(--nx-panel);border-radius:10px;padding:14px}.nx2 .nx2-top .nx2-top-live{margin-inline-start:auto}.nx2 :is(button,input,textarea):focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}@container easy (width<=620px){.nx2 .nx2-top .en-heading{flex-basis:100%}.nx2 .nx2-top .nx2-top-live{width:100%;margin:0}.nx2 .nx2-top .nx2-top-live button{margin-inline-start:auto}}", ig = ".download-workbench,.download-section{--download-text:var(--theme-main-text,#eeeae4);--download-muted:color-mix(in srgb, var(--download-text) 65%, transparent);--download-line:color-mix(in srgb, var(--download-text) 12%, transparent);--download-signal:var(--theme-control-solid,#fbf7f0);font:var(--type-md,13px)/1.5 var(--font-sans,Inter, \"Segoe UI\", \"Microsoft YaHei\", sans-serif);color:var(--download-text)}.download-workbench *,.download-section *{box-sizing:border-box}.download-sr-only{clip-path:inset(50%);white-space:nowrap;width:1px;height:1px;position:absolute;overflow:hidden}.download-workbench__heading,.download-section{width:min(100%,1080px);margin-inline:auto;padding-inline:32px}.download-workbench__heading{padding-block:28px 24px}.download-workbench__eyebrow{color:var(--download-muted);font-size:var(--type-2xs,10px);letter-spacing:.12em;align-items:center;gap:8px;font-weight:600;display:flex}.download-workbench__heading h1{font-size:var(--type-3xl,22px);letter-spacing:-.03em;margin:8px 0;font-weight:650;line-height:1.25}.download-workbench__heading p{color:var(--download-muted);font-size:var(--type-sm,12px);margin:0}.download-section__heading{flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:40px;padding-block:4px 12px;display:flex}.download-section__heading h2{font-size:var(--type-md,13px);margin:0;font-weight:600}.download-section__hint{font-size:var(--type-sm,12px);color:var(--download-muted)}.download-section__heading>button:last-child{margin-inline-start:auto}.download-list{border-block-start:1px solid var(--download-line);margin:0;padding:0;list-style:none}.download-row{border-block-end:1px solid var(--download-line);grid-template-columns:36px minmax(0,1fr) auto;align-items:start;gap:8px 12px;min-inline-size:0;padding:16px 0;display:grid}.download-row__icon{border-radius:var(--radius-sm,6px);width:36px;height:36px;color:var(--download-muted);background:color-mix(in srgb, var(--download-text) 4%, transparent);place-items:center;display:grid}.download-row__body{min-width:0}.download-row__title{flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-height:20px;display:flex}.download-row__title strong{font-size:var(--type-md,13px);overflow-wrap:anywhere;min-width:0;font-weight:550;line-height:1.5}.download-row__version{font-size:var(--type-xs,11px);color:var(--download-muted);font-weight:400}.download-row__meta{color:var(--download-muted);font-size:var(--type-xs,11px);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-block-start:2px;line-height:1.7;display:flex}.download-state{align-items:center;gap:4px;display:inline-flex}.download-state.is-error,.download-error{color:color-mix(in srgb, var(--red,#f5555d) 70%, var(--download-text))}.download-row__progress{color:var(--download-muted);font-size:var(--type-2xs,10px);font-variant-numeric:tabular-nums;align-items:center;gap:12px;padding-block-start:8px;line-height:1;display:flex}.download-row__progress>span{text-align:end;min-width:32px}.download-progress{appearance:none;width:100%;height:var(--interaction-progress-height,6px);border-radius:var(--interaction-track-radius,2px);background:color-mix(in srgb, var(--download-text) 12%, transparent);color:var(--download-signal);border:0;flex:1;display:block;overflow:hidden}.download-progress::-webkit-progress-bar{background:color-mix(in srgb, var(--download-text) 12%, transparent);border-radius:inherit}.download-progress::-webkit-progress-value{background:var(--download-signal);border-radius:inherit;transition:width .18s ease-out}.download-progress::-moz-progress-bar{background:var(--download-signal);border-radius:inherit}.download-row__actions{align-items:center;gap:4px;padding-block-start:2px;display:flex}.download-section .btn{gap:6px;font-family:inherit}.download-section .download-action{border-radius:var(--radius-sm,6px);min-height:32px;font-size:var(--type-sm,12px);padding:0 12px}.download-section .download-icon-button{border-radius:var(--radius-sm,6px);justify-content:center;align-items:center;width:32px;height:32px;padding:0;display:inline-flex}.download-section button:focus-visible{outline:2px solid var(--blue,#79bcff);outline-offset:3px}.download-error{font-size:var(--type-sm,12px);overflow-wrap:anywhere;margin:8px 0 0;line-height:1.6}.download-row__path{color:var(--download-muted);font-size:var(--type-xs,11px);overflow-wrap:anywhere;margin:4px 0 0}.download-files{padding-block:24px 32px}.download-composer{margin:0 0 16px}.download-composer__line{border-radius:var(--radius,12px);border:1px solid var(--download-line);background:var(--theme-composer-background);color:var(--theme-composer-text);align-items:center;gap:12px;padding:8px 8px 8px 12px;display:flex}.download-composer__line>svg{opacity:.65}.download-composer__line input{min-width:0;font:inherit;color:inherit;background:0 0;border:0;outline:0;flex:1;padding:6px 0}.download-composer__line input::placeholder{color:color-mix(in srgb, var(--theme-composer-text) 45%, transparent)}.download-composer.is-dragging .download-composer__line{outline:2px solid var(--blue);outline-offset:2px}.download-composer__footer{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 12px;margin-block-start:4px;display:flex}.download-destination{color:var(--download-muted);font-size:var(--type-xs,11px);flex:220px;align-items:center;gap:6px;min-width:0;display:flex}.download-destination b{font:inherit;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.download-destination>:not(b){flex-shrink:0}.download-file-toolbar{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-block:0 16px;display:flex}.download-throughput{font-size:var(--type-xs,11px);font-variant-numeric:tabular-nums;color:var(--download-text);align-items:center;gap:6px;display:flex}.download-throughput>span{color:var(--download-muted)}.download-options{border-radius:var(--radius-sm,6px);background:var(--theme-main-subtle-background);border:1px solid var(--download-line);margin-block:0 16px;padding:16px}.download-options .nx2-input{background:var(--theme-composer-background);color:var(--theme-composer-text)}.download-row__expanded{font-size:var(--type-sm,12px);color:var(--download-muted);grid-column:2/-1;gap:12px;padding-top:8px;display:grid}.download-detail-path{flex-wrap:wrap;gap:4px 12px;display:flex}.download-detail-path b{color:var(--download-text);overflow-wrap:anywhere;font-weight:400}.download-detail-controls{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.download-detail-controls .ui-select{min-width:110px}.download-empty{color:var(--download-muted);justify-content:center;align-items:center;gap:16px;padding:32px 16px;display:flex}.download-empty strong{font-size:var(--type-md,13px);color:var(--download-text);font-weight:500}.download-empty p{font-size:var(--type-sm,12px);margin:4px 0 0}.download-spin{animation:1.4s linear infinite download-spin}@keyframes download-spin{to{transform:rotate(360deg)}}html.download-document,.download-document body,.download-document #app,.download-document #app>.nx-mount{height:auto;min-height:0;overflow:visible}.download-document #app{max-height:40000px;overflow:auto}.download-document .nx-app.nx2.nx2--downloads{height:auto;min-height:0;display:block;overflow:visible}.nx2--downloads .nx2-body{flex:none;padding:0;overflow:visible}.nx2--downloads .nx2-main{min-height:0}.nx2--downloads .nx2-banner{border-bottom:1px solid var(--download-line);background:0 0;margin-inline:32px;padding:12px 0}@media (width<=720px){.download-workbench__heading,.download-section{padding-inline:20px}.download-workbench__heading{padding-block:24px 20px}.download-row{gap:8px 12px}.download-row__actions{flex-wrap:wrap;justify-content:end}.download-throughput>span{display:none}}@media (width<=440px){.download-workbench__heading,.download-section{padding-inline:16px}.download-row{grid-template-columns:28px minmax(0,1fr) auto;gap:8px}.download-row__icon{background:0 0;width:28px;height:32px}.download-row__actions{max-width:72px}.managed-downloads .download-row__actions{max-width:112px}.managed-downloads .download-action{white-space:normal;text-align:center}.download-section .download-action{padding-inline:8px}.download-composer__line{gap:8px}.download-composer__line>svg{display:none}.download-row__meta{gap:2px 8px}}@media (prefers-reduced-motion:reduce){.download-spin{animation:none}.download-progress::-webkit-progress-value{transition:none}}@media (forced-colors:active){.download-progress{forced-color-adjust:none;color:highlight;background:canvas;border:1px solid canvastext}.download-progress::-webkit-progress-bar{background:canvas}.download-progress::-webkit-progress-value{background:highlight}.download-row__icon{border:1px solid canvastext}.download-section .btn{border:1px solid buttontext}}", ag = ".sunday-switch{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));--sunday-w:40px;--sunday-h:24px;--sunday-pad:3px;--sunday-thumb:16px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb));cursor:pointer;flex:none;align-items:center;display:inline-flex;position:relative}.sunday-switch--sm{--sunday-w:34px;--sunday-h:20px;--sunday-pad:2px;--sunday-thumb:14px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb))}.sunday-switch__input{z-index:2;opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;inset:0}.sunday-switch__input:disabled{cursor:not-allowed}.sunday-switch__track{width:var(--sunday-w);height:var(--sunday-h);border:1px solid color-mix(in srgb, var(--sunday-area-text) 18%, transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--sunday-area-text) 6%, transparent);transition:background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);flex:none;position:relative}.sunday-switch__thumb{top:var(--sunday-pad);left:var(--sunday-pad);width:var(--sunday-thumb);height:var(--sunday-thumb);border-radius:calc(var(--radius-sm) / 2);background:color-mix(in srgb, var(--sunday-area-text) 46%, transparent);transition:transform var(--dur-slow) var(--ease-out), background-color var(--dur-base) var(--ease-out);position:absolute}.sunday-switch:hover .sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 32%, transparent)}.sunday-switch:hover .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 62%, transparent)}.sunday-switch__input:checked+.sunday-switch__track{border-color:var(--sunday-signal);background:var(--sunday-signal)}.sunday-switch__input:checked+.sunday-switch__track .sunday-switch__thumb{background:var(--sunday-signal-ink);transform:translateX(var(--sunday-travel))}.sunday-switch:hover .sunday-switch__input:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink));background:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink))}.sunday-switch__input:focus-visible+.sunday-switch__track{outline:2px solid var(--blue);outline-offset:2px}.sunday-switch:has(.sunday-switch__input:disabled){cursor:not-allowed}.sunday-switch__input:disabled+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 10%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 4%, transparent)}.sunday-switch__input:disabled+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 24%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 12%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 12%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 44%, transparent);transform:translateX(var(--sunday-travel))}.sunday-switch__label{color:inherit;font-size:inherit;white-space:nowrap;margin-inline-start:var(--space-2);line-height:1.3}@media (prefers-reduced-motion:reduce){.sunday-switch__track,.sunday-switch__thumb{transition:none}}.btn{justify-content:center;align-items:center;gap:var(--space-1);font:inherit;white-space:nowrap;cursor:pointer;transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);border:1px solid #0000;display:inline-flex}.btn:disabled{opacity:.45;cursor:default}.btn:not(:disabled):active{transform:translateY(1px)}.btn--secondary,.btn--primary,.btn--quiet{border-radius:12px;min-height:32px;padding:8px 11px;font-size:13px}.btn--primary{background:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0));color:var(--settings-control-text,var(--theme-control-text,#2e3138))}.btn--primary.btn--material{background:var(--settings-control-background,var(--theme-control-background,var(--theme-control-solid,#fbf7f0)));background-image:var(--theme-control-image,none);background-size:var(--theme-control-image-size,auto);background-repeat:var(--theme-control-image-repeat,no-repeat);-webkit-backdrop-filter:var(--theme-control-glass-filter,none);backdrop-filter:var(--theme-control-glass-filter,none);background-position:50%}.btn--primary:hover:not(:disabled){filter:brightness(.94)}.btn--secondary{background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent);color:var(--settings-main-text,var(--theme-main-text,#f2efeb))}.btn--secondary:hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--secondary:active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-press), transparent)}:is(.btn--quiet,.btn--ghost){color:var(--settings-main-text,var(--theme-main-text,#f2efeb));background:0 0}:is(.btn--quiet,.btn--ghost):hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}:is(.btn--quiet,.btn--ghost):active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--ghost{border-radius:var(--radius-sm);min-height:32px;padding:0 7px;font-size:12px}.btn--danger{color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)))}.btn--danger:hover:not(:disabled){color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)));background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}.btn.btn--sm{border-radius:var(--radius-sm);min-height:30px;padding:0 14px;font-size:12px}@media (prefers-reduced-motion:reduce){.btn{transition:none}.btn:not(:disabled):active{transform:none}}.sunday-checkbox{--checkbox-size:16px;--checkbox-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));appearance:none;box-sizing:border-box;width:var(--checkbox-size);height:var(--checkbox-size);min-width:var(--checkbox-size);border:1px solid color-mix(in srgb, var(--checkbox-area-text) 30%, transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--checkbox-area-text) 6%, transparent);cursor:pointer;flex:none;place-content:center;margin:0;padding:0;display:inline-grid}.sunday-checkbox:after{content:\"\";width:calc(var(--checkbox-size) * .44);height:calc(var(--checkbox-size) * .22);border-left:2px solid var(--settings-control-text,var(--theme-control-text,#2e3138));border-bottom:2px solid var(--settings-control-text,var(--theme-control-text,#2e3138));transform:rotate(-45deg)translateY(-1px)scale(0)}.sunday-checkbox:not(:checked):not(:disabled):hover{background:color-mix(in srgb, var(--checkbox-area-text) var(--alpha-hover), transparent)}.sunday-checkbox:not(:checked):not(:disabled):active{background:color-mix(in srgb, var(--checkbox-area-text) var(--alpha-active), transparent)}.sunday-checkbox:checked{border-color:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0));background:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0))}.sunday-checkbox:checked:after{transform:rotate(-45deg)translateY(-1px)scale(1)}.sunday-checkbox:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.sunday-checkbox:disabled{opacity:.45;cursor:not-allowed}.sunday-segmented{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));border:1px solid color-mix(in srgb, var(--sunday-area-text) var(--alpha-active), transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--sunday-area-text) 4%, transparent);isolation:isolate;width:fit-content;max-width:100%;padding:2px;display:inline-flex;position:relative}.sunday-segmented__indicator{z-index:0;border-radius:calc(var(--radius-sm) - 2px);background:var(--sunday-signal);opacity:0;pointer-events:none;width:0;height:calc(100% - 4px);position:absolute;top:2px;left:0}.sunday-segmented[data-ready=true] .sunday-segmented__indicator{opacity:1;transition:transform var(--dur-slow) var(--ease-emphasized), width var(--dur-slow) var(--ease-emphasized), opacity var(--dur-fast) linear}.sunday-segmented__item{z-index:1;height:var(--interaction-height-sm);padding:0 var(--space-3);border-radius:calc(var(--radius-sm) - 2px);color:color-mix(in srgb, var(--sunday-area-text) 66%, transparent);font:inherit;white-space:nowrap;cursor:pointer;transition:color var(--dur-base) var(--ease-out);background:0 0;border:0;font-size:12px;font-weight:650;line-height:1;position:relative}.sunday-segmented__item:hover{color:var(--sunday-area-text)}.sunday-segmented__item[aria-checked=true]{color:var(--sunday-signal-ink)}.sunday-segmented__item:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.sunday-segmented:not([data-ready=true]) .sunday-segmented__item[aria-checked=true]{background:var(--sunday-signal);color:var(--sunday-signal-ink)}.sunday-range{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));gap:var(--space-2);width:100%;min-width:0;display:grid}.sunday-range--bare{flex:auto;width:auto;display:block}.sunday-range__head{justify-content:space-between;align-items:baseline;gap:var(--space-3);display:flex}.sunday-range__label{color:color-mix(in srgb, var(--sunday-area-text) 72%, transparent);font-size:12px;font-weight:500}.sunday-range__value{color:var(--sunday-area-text);font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-size:11px}.sunday-range__track{height:18px;position:relative}.sunday-range__track:before{content:\"\";height:var(--interaction-track);border-radius:var(--interaction-track-radius);background:color-mix(in srgb, var(--sunday-area-text) 16%, transparent);position:absolute;top:50%;left:0;right:0;transform:translateY(-50%)}.sunday-range__fill{width:var(--sunday-range-fill,0%);height:var(--interaction-track);border-radius:var(--interaction-track-radius);background:var(--sunday-signal);position:absolute;top:50%;left:0;transform:translateY(-50%)}.sunday-range__input{z-index:1;cursor:pointer;appearance:none;background:0 0;width:100%;height:18px;margin:0;display:block;position:relative}.sunday-range__input:focus{outline:none}.sunday-range__input::-webkit-slider-runnable-track{background:0 0;height:18px}.sunday-range__input::-webkit-slider-thumb{box-sizing:border-box;width:var(--interaction-thumb);height:var(--interaction-thumb);border:1.5px solid var(--sunday-signal-ink);background:var(--sunday-signal);cursor:pointer;appearance:none;transition:border-color var(--dur-base) var(--ease-out);border-radius:50%;margin-top:1px}.sunday-range__input:focus-visible::-webkit-slider-thumb{outline:2px solid var(--blue);outline-offset:2px}.sunday-range__input::-moz-range-track{background:0 0;height:18px}.sunday-range__input::-moz-range-thumb{box-sizing:border-box;width:var(--interaction-thumb);height:var(--interaction-thumb);border:1.5px solid var(--sunday-signal-ink);background:var(--sunday-signal);cursor:pointer;border-radius:50%}@supports ((-moz-appearance:none)){.sunday-range__input:focus-visible{border-radius:var(--radius-sm);outline:2px solid var(--blue);outline-offset:4px}}:is(.sunday-range:has(.sunday-range__input:disabled) .sunday-range__label,.sunday-range:has(.sunday-range__input:disabled) .sunday-range__value){color:color-mix(in srgb, var(--sunday-area-text) 45%, transparent)}.sunday-range:has(.sunday-range__input:disabled) .sunday-range__fill{background:color-mix(in srgb, var(--sunday-area-text) 16%, transparent)}.sunday-range__input:disabled{cursor:not-allowed}.sunday-range__input:disabled::-webkit-slider-thumb{border-color:color-mix(in srgb, var(--sunday-area-text) 24%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 8%, transparent);cursor:not-allowed}.sunday-range__input:disabled::-moz-range-thumb{border-color:color-mix(in srgb, var(--sunday-area-text) 24%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 8%, transparent)}.sunday-progress{width:100%;height:var(--interaction-progress-height);border-radius:var(--interaction-track-radius);background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) 14%, transparent);position:relative;overflow:hidden}.sunday-progress__fill{border-radius:inherit;background:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));width:0;height:100%;transition:width var(--dur-slow) var(--ease-out);display:block}.sunday-progress--indeterminate .sunday-progress__fill{animation:1.4s ease-in-out infinite alternate sunday-progress-indeterminate}.sunday-motion-preview-reduced .sunday-progress--indeterminate .sunday-progress__fill{animation:none}@keyframes sunday-progress-indeterminate{0%{transform:translate(0)}to{transform:translate(185.7%)}}:where(.btn--secondary,.btn--ghost,.btn-primary,.btn-primary-sm){transition:transform var(--dur-fast) var(--ease-out)}:where(.btn--secondary,.btn--ghost,.btn-primary,.btn-primary-sm):not(:disabled):active{transform:translateY(1px)}@media (prefers-reduced-motion:reduce){.sunday-progress--indeterminate .sunday-progress__fill{animation:none}.sunday-segmented__indicator,.sunday-segmented__item,.sunday-progress__fill{transition:none}.sunday-range__input::-webkit-slider-thumb{transition:none}:where(.btn--secondary,.btn--ghost,.btn-primary,.btn-primary-sm):not(:disabled):active{transform:none}}", og = ".btn{justify-content:center;align-items:center;gap:var(--space-1);font:inherit;white-space:nowrap;cursor:pointer;transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);border:1px solid #0000;display:inline-flex}.btn:disabled{opacity:.45;cursor:default}.btn:not(:disabled):active{transform:translateY(1px)}.btn--secondary,.btn--primary,.btn--quiet{border-radius:12px;min-height:32px;padding:8px 11px;font-size:13px}.btn--primary{background:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0));color:var(--settings-control-text,var(--theme-control-text,#2e3138))}.btn--primary.btn--material{background:var(--settings-control-background,var(--theme-control-background,var(--theme-control-solid,#fbf7f0)));background-image:var(--theme-control-image,none);background-size:var(--theme-control-image-size,auto);background-repeat:var(--theme-control-image-repeat,no-repeat);-webkit-backdrop-filter:var(--theme-control-glass-filter,none);backdrop-filter:var(--theme-control-glass-filter,none);background-position:50%}.btn--primary:hover:not(:disabled){filter:brightness(.94)}.btn--secondary{background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent);color:var(--settings-main-text,var(--theme-main-text,#f2efeb))}.btn--secondary:hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--secondary:active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-press), transparent)}:is(.btn--quiet,.btn--ghost){color:var(--settings-main-text,var(--theme-main-text,#f2efeb));background:0 0}:is(.btn--quiet,.btn--ghost):hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}:is(.btn--quiet,.btn--ghost):active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--ghost{border-radius:var(--radius-sm);min-height:32px;padding:0 7px;font-size:12px}.btn--danger{color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)))}.btn--danger:hover:not(:disabled){color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)));background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}.btn.btn--sm{border-radius:var(--radius-sm);min-height:30px;padding:0 14px;font-size:12px}@media (prefers-reduced-motion:reduce){.btn{transition:none}.btn:not(:disabled):active{transform:none}}", sg = ".sunday-switch{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));--sunday-w:40px;--sunday-h:24px;--sunday-pad:3px;--sunday-thumb:16px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb));cursor:pointer;flex:none;align-items:center;display:inline-flex;position:relative}.sunday-switch--sm{--sunday-w:34px;--sunday-h:20px;--sunday-pad:2px;--sunday-thumb:14px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb))}.sunday-switch__input{z-index:2;opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;inset:0}.sunday-switch__input:disabled{cursor:not-allowed}.sunday-switch__track{width:var(--sunday-w);height:var(--sunday-h);border:1px solid color-mix(in srgb, var(--sunday-area-text) 18%, transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--sunday-area-text) 6%, transparent);transition:background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);flex:none;position:relative}.sunday-switch__thumb{top:var(--sunday-pad);left:var(--sunday-pad);width:var(--sunday-thumb);height:var(--sunday-thumb);border-radius:calc(var(--radius-sm) / 2);background:color-mix(in srgb, var(--sunday-area-text) 46%, transparent);transition:transform var(--dur-slow) var(--ease-out), background-color var(--dur-base) var(--ease-out);position:absolute}.sunday-switch:hover .sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 32%, transparent)}.sunday-switch:hover .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 62%, transparent)}.sunday-switch__input:checked+.sunday-switch__track{border-color:var(--sunday-signal);background:var(--sunday-signal)}.sunday-switch__input:checked+.sunday-switch__track .sunday-switch__thumb{background:var(--sunday-signal-ink);transform:translateX(var(--sunday-travel))}.sunday-switch:hover .sunday-switch__input:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink));background:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink))}.sunday-switch__input:focus-visible+.sunday-switch__track{outline:2px solid var(--blue);outline-offset:2px}.sunday-switch:has(.sunday-switch__input:disabled){cursor:not-allowed}.sunday-switch__input:disabled+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 10%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 4%, transparent)}.sunday-switch__input:disabled+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 24%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 12%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 12%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 44%, transparent);transform:translateX(var(--sunday-travel))}.sunday-switch__label{color:inherit;font-size:inherit;white-space:nowrap;margin-inline-start:var(--space-2);line-height:1.3}@media (prefers-reduced-motion:reduce){.sunday-switch__track,.sunday-switch__thumb{transition:none}}", cg = ".ui-select{--ui-select-arrow-inset:11px;--ui-select-arrow-size:7px;--ui-select-arrow-gap:var(--space-1);min-width:0;position:relative}.ui-select-trigger{border:1px solid color-mix(in srgb, var(--settings-control-text,var(--theme-control-text,#f4f1ec)) 12%, transparent);border-radius:var(--radius-sm);background:color-mix(in srgb, var(--settings-control-solid,var(--theme-control-solid,#242424)) 70%, transparent);width:100%;min-height:32px;color:var(--settings-control-text,var(--theme-control-text,#f4f1ec));padding:0 calc(var(--ui-select-arrow-inset) + var(--ui-select-arrow-size) + var(--ui-select-arrow-gap)) 0 var(--space-2);text-align:left;align-items:center;font-size:13px;display:inline-flex}.ui-select-trigger:disabled{opacity:.45;cursor:default}.ui-select-trigger span:first-child{white-space:nowrap;text-overflow:ellipsis;min-width:0;overflow:hidden}.ui-select-arrow{right:var(--ui-select-arrow-inset);width:var(--ui-select-arrow-size);height:var(--ui-select-arrow-size);opacity:.7;transition:transform var(--dur-fast) var(--ease-out);border-bottom:1.5px solid;border-right:1.5px solid;position:absolute;top:50%;transform:translateY(-65%)rotate(45deg)}.ui-select.open .ui-select-arrow{transform:translateY(-35%)rotate(225deg)}.ui-select-menu{z-index:var(--ui-select-layer,var(--z-popover,60));border:1px solid color-mix(in srgb, currentColor 12%, transparent);border-radius:var(--radius);background:var(--settings-control-solid,var(--theme-control-background,#242424));max-height:320px;color:var(--settings-control-text,var(--theme-control-text,#f4f1ec));box-shadow:var(--shadow-md);transform-origin:top;gap:4px;padding:6px;display:grid;position:fixed;top:0;left:0;overflow:auto}.ui-select-menu--up{transform-origin:bottom}.ui-select-group{gap:2px;display:grid}.ui-select-group+.ui-select-group{border-top:1px solid color-mix(in srgb, currentColor 12%, transparent);margin-top:6px;padding-top:6px}.ui-select-group-label{color:color-mix(in srgb, currentColor 72%, transparent);white-space:nowrap;text-overflow:ellipsis;padding:4px 9px 3px;font-size:12px;font-weight:700;line-height:1.35;overflow:hidden}.ui-select-option{min-height:30px;color:inherit;text-align:left;white-space:nowrap;text-overflow:ellipsis;background:0 0;border:0;border-radius:0;padding:5px 9px;font-size:13px;line-height:1.35;display:block;position:relative;overflow:hidden}.ui-select-option:before{content:\"\";pointer-events:none;-webkit-mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);-webkit-mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);background:0 0;border-radius:0;position:absolute;inset:0}.ui-select-option:hover:before,.ui-select-option:focus-visible:before{background:color-mix(in srgb, currentColor var(--alpha-hover), transparent)}.ui-select-option:focus-visible{outline:none}.ui-select-option.active:before{background:color-mix(in srgb, currentColor var(--alpha-active), transparent)}.ui-select-option.active.active-accent{color:var(--green,#32d17d);background:0 0}.ui-select-option.separator-before{margin-top:7px;position:relative}.ui-select-option.separator-before:after{content:\"\";background:color-mix(in srgb, currentColor 16%, transparent);height:1px;position:absolute;top:-4px;left:9px;right:9px}.ui-select-option.disabled{opacity:.45;cursor:default}@media (prefers-reduced-motion:reduce){.ui-select-arrow{transition:none}}.ui-select-search-row{z-index:1;background:inherit;padding-block:2px 6px;position:sticky;top:-6px}.ui-select-search{box-sizing:border-box;width:100%;min-height:32px;color:inherit;background:color-mix(in srgb, currentColor 6%, transparent);border:1px solid color-mix(in srgb, currentColor 18%, transparent);border-radius:var(--radius-sm);font:inherit;padding-inline:8px}.ui-select-menu--search{scroll-padding-top:44px}.ui-select-menu--directory{overscroll-behavior:contain;scrollbar-width:thin;grid-template-columns:minmax(0,1fr);align-content:start;scroll-padding-top:56px}.ui-select-menu--directory .ui-select-search-row{align-items:center;padding:4px 2px 8px;display:flex}.ui-select-menu--directory .ui-select-search-row>svg,.ui-select-menu--directory .ui-select-search-row>span{pointer-events:none;color:color-mix(in srgb, currentColor 72%, transparent);position:absolute}.ui-select-menu--directory .ui-select-search-row>svg{left:13px}.ui-select-menu--directory .ui-select-search-row>span{font-variant-numeric:tabular-nums;font-size:12px;right:13px}.ui-select-menu--directory .ui-select-search{border:1px solid #0000;outline:none;min-height:38px;padding-inline:33px 46px;font-size:13px}.ui-select-menu--directory .ui-select-search::placeholder{color:color-mix(in srgb, currentColor 68%, transparent)}.ui-select-menu--directory .ui-select-search:focus{border-color:color-mix(in srgb, currentColor 40%, transparent)}.ui-select-menu--directory .ui-select-group{grid-template-columns:minmax(0,1fr);min-width:0}.ui-select-menu--directory .ui-select-group-label{padding-block:7px 4px;font-weight:500}.ui-select-menu--directory .ui-select-option{border-radius:var(--radius-sm);min-height:36px;padding:7px 11px;scroll-margin-top:4px}.ui-select-menu--directory .ui-select-option:before{display:none}.ui-select-menu--directory .ui-select-option:hover{background:color-mix(in srgb, currentColor 5%, transparent)}.ui-select-menu--directory .ui-select-option.active{background:color-mix(in srgb, currentColor 10%, transparent)}.ui-select-menu--directory .ui-select-option:focus-visible{outline-offset:-2px;outline:1px solid}.ui-select-caption{justify-content:space-between;align-items:baseline;gap:10px;display:flex}.ui-select-caption>span,.ui-select-option[data-secondary]:after{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.ui-select-caption:after,.ui-select-option[data-secondary]:after{color:color-mix(in srgb, currentColor 72%, transparent);font-size:11.5px;font-weight:400}.ui-select-caption:after{content:attr(data-meta);font-variant-numeric:tabular-nums}.ui-select-option[data-secondary]:after{content:attr(data-secondary);margin-top:2px;display:block}.ui-select-more{color:inherit;font:inherit;background:0 0;border:0;padding:10px}.ui-select-menu--inline{z-index:auto;background:var(--settings-main-solid,var(--theme-main-background));height:100%;max-height:none;color:inherit;box-shadow:none;border:none;border-radius:0;padding:0 8px 0 0;position:relative;inset:auto}.ui-select-menu--inline .ui-select-search-row{top:0}";
+}, N_ = ".nx-app.nx2{--nx-accent:var(--theme-control-solid,#b3e9d0);--nx-accent-ink:var(--theme-control-text,#17251e);--sunday-signal:var(--nx-accent);--sunday-signal-ink:var(--nx-accent-ink);--sunday-area-text:var(--nx-text);--sunday-w:38px;--sunday-h:22px;--sunday-thumb:16px;--sunday-travel:16px;--sunday-pad:2px;--radius-sm:6px;--dur-base:.15s;--ease-out:cubic-bezier(.16, 1, .3, 1);--nx2-gap:22px;--nx2-rail:168px;grid-template-columns:var(--nx2-rail) minmax(0, 1fr);background:var(--nx-bg);height:100%;min-height:420px;color:var(--nx-text);display:grid}.nx2-rail{border-right:1px solid var(--nx-line);background:var(--nx-rail);scrollbar-width:none;flex-direction:column;gap:6px;padding:18px 12px 14px;display:flex}.nx2-rail::-webkit-scrollbar{display:none}.nx2-brand{color:var(--nx-accent);letter-spacing:.02em;align-items:center;gap:8px;padding:2px 8px 16px;font-size:12px;font-weight:620;display:flex}.nx2-rail nav{flex-direction:column;gap:2px;display:flex}.nx2-rail-item{corner-shape:var(--sunday-g2-corner,superellipse(2));color:var(--nx-muted);text-align:left;background:0 0;border:0;border-radius:8px;align-items:center;gap:9px;padding:9px 10px;font-size:13px;transition:background .15s,color .15s;display:flex}.nx2-rail-item:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx2-rail-item.is-active{background:var(--nx-accent);color:var(--nx-accent-ink);font-weight:600}.nx2-rail-settings{margin-top:10px}.nx2-dot{corner-shape:round;background:var(--nx-accent);width:6px;height:6px;box-shadow:0 0 0 3px color-mix(in srgb, var(--nx-accent) 18%, transparent);border-radius:50%;margin:12px 10px 0}.nx2-dot.is-off{background:var(--nx-faint);box-shadow:none}.nx-app.nx2.nx2--direct{grid-template:minmax(0,1fr)/minmax(0,1fr)}.nx2-main{flex-direction:column;min-width:0;display:flex}.nx2-top{border-bottom:1px solid var(--nx-line);flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 14px;padding:16px 26px;display:flex}.nx2-top h1{clip-path:inset(50%);white-space:nowrap;width:1px;height:1px;position:absolute;overflow:hidden}.nx2-top-live{color:var(--nx-muted);font-variant-numeric:tabular-nums;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px 14px;margin-left:auto;font-size:12px;display:flex}.nx2-top-live b{color:var(--nx-text);font-weight:600}.nx2-banner{border-bottom:1px solid var(--nx-line);background:color-mix(in srgb, var(--nx-accent) 8%, transparent);align-items:center;gap:10px;margin:0;padding:9px 26px;font-size:12px;display:flex}.nx2-banner--error{background:color-mix(in srgb, var(--nx-error) 12%, transparent);color:var(--nx-error)}.nx2-body{flex:1;min-height:0;padding:20px 26px 34px;overflow:auto}.nx2-body>*{width:100%;max-width:1080px;margin-inline:auto}.nx2-page{gap:var(--nx2-gap);flex-direction:column;display:flex}.nx2-loading{color:var(--nx-muted);padding:40px 0;font-size:13px}.nx2-metrics{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:12px;grid-template-columns:repeat(4,minmax(0,1fr));display:grid;overflow:hidden}.nx2-metric{flex-direction:column;gap:4px;min-width:0;padding:13px 16px;display:flex}.nx2-metric+.nx2-metric{border-left:1px solid var(--nx-line)}.nx2-metric>span{color:var(--nx-muted);align-items:center;gap:5px;font-size:11px;display:flex}.nx2-metric>strong{font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap;text-overflow:ellipsis;font-size:18px;font-weight:600;overflow:hidden}.nx2-metric[data-stat=download]>strong{color:var(--nx-accent)}.nx2-group{flex-direction:column;gap:10px;display:flex}.nx2-group-head{align-items:baseline;gap:10px;display:flex}.nx2-group-head h2{letter-spacing:.01em;color:var(--nx-text);font-size:13px;font-weight:620}.nx2-group-head>.nx2-row-hint{flex:1}.nx2-rows{flex-direction:column;display:flex}.nx2-row{border-top:1px solid color-mix(in srgb, var(--nx-line) 70%, transparent);align-items:center;gap:12px;min-width:0;padding:9px 0;font-size:13px;display:flex}.nx2-row:first-child{border-top-color:var(--nx-line)}.nx2-row--cols{grid-template-columns:104px auto minmax(0,1fr);align-items:center;display:grid}.nx2-row--button{width:100%;color:inherit;text-align:left;background:0 0;border-bottom:0;border-left:0;border-right:0}.nx2-row--button:hover{background:color-mix(in srgb, var(--nx-text) 4%, transparent)}.nx2-row-label{width:104px;color:var(--nx-muted);flex:none;font-size:12px}.nx2-row-value{flex:1;min-width:0}.nx2-row-hint{color:var(--nx-faint);min-width:0;font-size:12px}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto 90px;gap:12px;display:grid}.nx2-mini-track{corner-shape:round;background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;height:3px;display:block;overflow:hidden}.nx2-mini-track>span{background:var(--nx-accent);border-radius:inherit;corner-shape:inherit;height:100%;display:block}.nx2-tag{corner-shape:var(--sunday-g2-corner,superellipse(2));border:1px solid var(--nx-line);color:var(--nx-muted);white-space:nowrap;border-radius:999px;align-items:center;gap:4px;padding:1px 7px;font-size:11px;display:inline-flex}.nx2-tag.is-ok{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent);border-color:#0000}.nx2-tag.is-bad{background:color-mix(in srgb, var(--nx-error) 16%, transparent);color:var(--nx-error);border-color:#0000}.nx2-tag.is-warn{background:color-mix(in srgb, var(--nx-warning) 16%, transparent);color:var(--nx-warning);border-color:#0000}.nx2-note{color:var(--nx-faint);margin:0;font-size:11px;line-height:1.6}.nx2-note--tight{margin-top:-4px}.nx2-empty-line{color:var(--nx-faint);margin:0;padding:6px 0;font-size:12px}.nx2-bad{color:var(--nx-error)}.nx2-dim{color:var(--nx-faint)}.nx2-mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,Cascadia Mono,Consolas,monospace;font-size:12px}.nx2-ellipsis{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.nx2-wide{justify-content:space-between;width:100%}.nx2-link{color:var(--nx-muted);white-space:nowrap;background:0 0;border:0;align-items:center;gap:4px;padding:2px 0;font-size:12px;display:inline-flex}.nx2-link:hover:not(:disabled){color:var(--nx-accent)}.nx2-icon{corner-shape:var(--sunday-g2-corner,superellipse(2));width:26px;height:26px;color:var(--nx-muted);background:0 0;border:1px solid #0000;border-radius:7px;place-items:center;display:inline-grid}.nx2-icon:hover:not(:disabled){background:color-mix(in srgb, var(--nx-text) 8%, transparent);color:var(--nx-text)}.nx2-actions{flex-wrap:wrap;gap:8px;display:flex}.nx2-input{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-input);min-height:32px;color:var(--nx-text);border-radius:8px;min-width:0;padding:6px 10px;font-size:13px}.nx2-input--lg{min-height:38px;font-size:13px}.nx2-input:focus-visible{outline:1px solid color-mix(in srgb, var(--nx-accent) 70%, transparent);outline-offset:1px}.nx2-composer{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-panel);border-radius:12px;flex-direction:column;gap:10px;padding:16px;display:flex}.nx2-composer.is-dragging{border-color:var(--nx-accent)}.nx2-composer-line{gap:8px;min-width:0;display:flex}.nx2-composer-line>.nx2-input{flex:1;min-width:0}.nx2-composer--inline{background:0 0;border:0;flex-direction:row;padding:0}.nx2-composer--inline>.nx2-input{flex:1}.nx2-save-line{color:var(--nx-muted);flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;display:flex}.nx2-save-line b{color:var(--nx-text);overflow-wrap:anywhere;font-family:ui-monospace,Cascadia Mono,Consolas,monospace;font-size:12px;font-weight:550}.nx2-dir-editor{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.nx2-dir-editor>.nx2-input{flex:1;min-width:200px}.nx2-advanced-toggle{align-self:flex-start}.nx2-form-grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;display:grid}.nx2-form-grid>label,.nx2-form-grid>div{color:var(--nx-muted);flex-direction:column;gap:5px;font-size:11px;display:flex}.nx2-form-actions{justify-content:flex-end}.nx2-radio-row{color:var(--nx-muted);flex-wrap:wrap;gap:14px;font-size:12px;display:flex}.nx2-radio-row label{align-items:center;gap:5px;display:inline-flex}.nx2-toolbar{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;display:flex}.nx-filter-tabs{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:9px;flex-wrap:wrap;gap:2px;padding:2px;display:flex}.nx-filter-tabs button{white-space:nowrap;corner-shape:var(--sunday-g2-corner,superellipse(2));color:var(--nx-muted);background:0 0;border:0;border-radius:7px;padding:5px 10px;font-size:12px}.nx-filter-tabs button.active{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent)}.nx2-tasks{flex-direction:column;display:flex}.nx2-task{border-top:1px solid var(--nx-line);flex-direction:column;gap:6px;padding:12px 0;display:flex}.nx2-task-main{align-items:center;gap:8px;min-width:0;display:flex}.nx2-task-name{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx2-task-bar{align-items:center;gap:10px;display:flex}.nx2-track{corner-shape:round;background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;flex:1;height:4px;overflow:hidden}.nx2-track>span{border-radius:inherit;corner-shape:inherit;background:var(--nx-accent);height:100%;transition:width .2s;display:block}.nx2-task-pct{text-align:right;width:38px;color:var(--nx-muted);font-variant-numeric:tabular-nums;font-size:11px}.nx2-task-meta{color:var(--nx-faint);flex-wrap:wrap;gap:12px;font-size:11px;display:flex}.nx2-task-actions{flex-wrap:wrap;align-items:center;gap:10px;display:flex}.nx2-task-detail{color:var(--nx-text);flex-wrap:wrap;align-items:center;gap:10px;padding-top:6px;font-size:12px;display:flex}.nx2-table{border-collapse:collapse;width:100%;font-size:12px}.nx2-table th{text-align:left;color:var(--nx-faint);border-bottom:1px solid var(--nx-line);padding:6px 0;font-size:11px;font-weight:500}.nx2-table td{border-bottom:1px solid color-mix(in srgb, var(--nx-line) 60%, transparent);padding:7px 0}.nx2-table td:last-child{white-space:nowrap}.nx2-check{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--nx-accent) 5%, var(--nx-panel));border-radius:12px;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding:18px 20px;display:flex}.nx2-check h2{margin-bottom:3px;font-size:15px;font-weight:620}.nx2-verdict{margin:0;font-size:14px;font-weight:600}.nx2-site-result{flex-direction:column;gap:8px;padding-top:6px;display:flex}.nx2-two{gap:var(--nx2-gap);grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);display:grid}@media (width<=900px){.nx2-two{grid-template-columns:1fr}}@media (width<=760px){.nx-app.nx2{grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr)}.nx2-rail{border-right:0;border-bottom:1px solid var(--nx-line);flex-direction:row;align-items:center;gap:2px;padding:8px 10px;overflow:auto hidden}.nx2-brand{padding:0 6px 0 2px}.nx2-brand span{display:none}.nx2-rail nav{scrollbar-width:none;flex-direction:row;flex:auto;gap:2px;min-width:0;overflow-x:auto}.nx2-rail nav::-webkit-scrollbar{display:none}.nx2-rail-settings{flex:none}.nx2-rail-item{white-space:nowrap;flex-direction:row;flex:none;padding:7px 10px;font-size:12px}.nx2-rail-settings{margin-top:0;margin-left:auto}.nx2-dot{flex:none;margin:0 4px 0 8px}.nx2-top{padding:10px 14px}.nx2-top h1{font-size:16px}.nx2-top-live{gap:10px;font-size:11px}.nx2-top-live>span{white-space:nowrap}.nx2-banner{padding:8px 14px}.nx2-body{padding:12px 14px 26px}.nx2-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.nx2-metric{padding:11px 12px}.nx2-metric>strong{font-size:16px}.nx2-metric:nth-child(3){border-left:0;border-top:1px solid var(--nx-line)}.nx2-metric:nth-child(4){border-top:1px solid var(--nx-line)}.nx2-row--cols{grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:4px 10px;display:grid}.nx2-row--cols>:nth-child(n+3){grid-column:1/-1}.nx2-row-label{white-space:nowrap;width:auto}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto}.nx2-mini-track{display:none}.nx2-task-actions{gap:8px}.nx2-composer{padding:12px}.nx2-toolbar{flex-direction:column;align-items:flex-start}}.nx2-settings{grid-template-columns:150px minmax(0,1fr);align-items:start;gap:26px;display:grid}.nx2-settings-tabs{flex-direction:column;gap:2px;display:flex;position:sticky;top:0}.nx2-settings-tab{corner-shape:var(--sunday-g2-corner,superellipse(2));color:var(--nx-muted);text-align:left;background:0 0;border:0;border-radius:8px;align-items:center;gap:8px;padding:8px 10px;font-size:12px;display:flex}.nx2-settings-tab:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx2-settings-tab.is-active{background:var(--nx-accent);color:var(--nx-accent-ink);font-weight:600}.nx2-settings-body{min-width:0}@media (width<=900px){.nx2-settings{grid-template-columns:1fr;gap:12px}.nx2-settings-tabs{flex-flow:wrap;position:static}}.nx-kicker{display:none}.nx-panel{corner-shape:var(--sunday-g2-corner,superellipse(2));background:0 0;border-radius:12px}.nx-section-heading h2{font-size:13px;font-weight:620}.nx-panel-heading{padding-bottom:6px}.nx-view-stack{flex-direction:column;gap:18px;display:flex}.nx-subscribe-actions .nx-button{corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:8px;min-height:32px}@media (width<=620px){.nx2-rail-item{gap:5px;padding:7px;font-size:11px}.nx2-brand,.nx2-dot{display:none}}.nx2-home{gap:16px}.nx2-station{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-panel);border-radius:14px;flex-direction:column;gap:10px;min-width:0;padding:14px 16px;display:flex}.nx2-station-download{align-items:center;gap:10px;min-width:0;display:flex}.nx2-station-download>.nx2-input{flex:1;min-width:0}.nx2-station-icon{corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--nx-text) 7%, transparent);width:34px;height:34px;color:var(--nx-muted);border-radius:10px;flex:0 0 34px;place-items:center;display:grid}.nx2-station-icon.is-on{background:color-mix(in srgb, var(--nx-accent) 16%, transparent);color:var(--nx-accent)}.nx2-station-foot{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;min-width:0;display:flex}.nx2-station-foot>.nx2-row-hint{white-space:normal;overflow-wrap:anywhere;flex:100%;min-width:0}.nx2-station-foot>.nx2-link{margin-left:auto}.nx2-stations{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;display:grid}.nx2-station-top{align-items:center;gap:10px;display:flex}.nx2-station-title{flex:1;font-size:13px;font-weight:600}.nx2-station-state{color:var(--nx-faint);margin:0;font-size:11px}.nx2-station-add{align-self:flex-start}@media (width<=760px){.nx2-stations{grid-template-columns:1fr}}.nx-app .sunday-switch{align-items:center;gap:8px;display:inline-flex;position:relative}.nx-app .sunday-switch__input{opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;inset:0}.nx-app .sunday-switch__track{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;flex:0 0 38px;width:38px;height:22px;transition:background .16s,border-color .16s;display:block;position:relative}.nx-app .sunday-switch__thumb{corner-shape:round;background:color-mix(in srgb, var(--nx-text) 62%, transparent);border-radius:50%;width:16px;height:16px;transition:transform .16s,background .16s;position:absolute;top:2px;left:2px}.nx-app .sunday-switch__input:checked+.sunday-switch__track{border-color:var(--nx-accent);background:var(--nx-accent)}.nx-app .sunday-switch__input:checked+.sunday-switch__track .sunday-switch__thumb{background:var(--nx-accent-ink);transform:translate(16px)}.nx-app .sunday-switch__input:disabled{cursor:default}.nx-app .sunday-switch:has(.sunday-switch__input:disabled){opacity:.5}.nx-app .ui-select-arrow{border-top-color:var(--nx-text)}.nx2-row--node{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;display:grid}.nx2-node-choice{color:inherit;text-align:left;background:0 0;border:0;grid-template-columns:18px minmax(0,1fr) auto 64px 52px;align-items:center;gap:10px;padding:3px 0;display:grid}.nx2-node-choice[aria-pressed=true]{color:var(--nx-accent)}.nx2-node-check{border:1px solid var(--nx-line);corner-shape:round;width:18px;height:18px;color:var(--nx-accent);border-radius:50%;place-items:center;display:grid}.nx2-node-choice[aria-pressed=true] .nx2-node-check{border-color:var(--nx-accent);background:color-mix(in srgb, var(--nx-accent) 16%, transparent)}.nx2-node-name{text-overflow:ellipsis;white-space:nowrap;font-size:13px;overflow:hidden}.nx2-node-meter{corner-shape:round;background:color-mix(in srgb, var(--nx-text) 12%, transparent);border-radius:999px;height:4px;overflow:hidden}.nx2-node-meter>i{background:var(--nx-accent);height:100%;display:block}.nx2-node-meter>i.is-mid{background:var(--nx-warning)}.nx2-node-meter>i.is-slow{background:var(--nx-error)}.nx2-node-meter>i.is-unknown{background:color-mix(in srgb, var(--nx-text) 24%, transparent)}.nx2-node-ms{text-align:right;color:var(--nx-muted);font-variant-numeric:tabular-nums;font-size:11px}.nx2-skeleton-line{corner-shape:round;background:color-mix(in srgb, var(--nx-text) 10%, transparent);border-radius:6px;width:60%;height:10px;display:block}@media (width<=760px){.nx2-node-choice{grid-template-columns:18px minmax(0,1fr) 56px 48px}.nx2-node-choice>.nx2-row-hint{display:none}}.nx2-tag{justify-self:start;width:fit-content}.nx2-verdict{flex-wrap:wrap;align-items:baseline;gap:4px 8px;display:flex}.nx2-row--action{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;display:flex}.nx2-row--action>.nx2-row-value{flex:240px;min-width:0}.nx2-save-line>b{flex:240px;order:2}.nx2-save-line>.nx2-link{order:3}.nx2-save-line>.nx2-row-hint{order:4}.nx2-check{background:0 0;gap:12px;padding:14px 16px}.nx2-check h2{align-items:center;gap:8px;font-size:14px;display:flex}.nx2-check .nx2-note{font-size:11px}@media (width<=620px){.nx2-settings-tabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;display:grid}.nx2-settings-tab{justify-content:flex-start}.nx2-check{flex-direction:column;align-items:stretch}.nx2-check>.en-action{justify-content:center;width:100%}}.nx-app .nx-panel-heading{flex-wrap:wrap;align-items:center;gap:10px;display:flex}.nx-app .nx-panel-heading h2{align-items:center;gap:6px;font-size:13px;font-weight:620;display:inline-flex}.nx-app .nx-panel-heading .nx-subtle{color:var(--nx-faint);font-size:11px}@media (width<=620px){.nx2-station-download>.nx2-station-icon{display:none}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto;align-items:center;display:grid}.nx2-row--task>.nx2-mini-track{grid-column:1/-1;display:block}}.nx2-row-label{align-items:center;gap:5px;display:inline-flex}.nx2-row--task{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;display:grid}.nx2-row--task>.nx2-mini-track{grid-column:1/-1}@media (width<=620px){.nx2-row--task>.nx2-mini-track{display:block}}.nx2-link>.is-open{transform:rotate(90deg)}.nx2-link>svg{transition:transform .15s}.workspace-main.nx-plugin-full{padding:0!important}.workspace-main.nx-plugin-full>.thread-header[data-full-area-header]{display:none}.workspace-main.nx-plugin-full .split-plugin-page{border-radius:0}.workspace-main.nx-plugin-full .split-content-toolbar{display:none}.workspace-main.nx-plugin-full .split-plugin-page__host{padding:0}.workspace-main.nx-plugin-full .plugin-page-instance,.workspace-main.nx-plugin-full .nx-mount{height:100%;min-height:0}.nx-host>.split-content-toolbar{display:none}.nx-host>.split-plugin-page__host{padding:0}.nx-mount{height:min(780px,76vh);min-height:420px}.nx-host .nx-mount{height:100%;min-height:360px}.nx-mount--quick{height:auto!important;min-height:0!important}.nx-app{--nx-bg:var(--theme-main-background,#111416);--nx-rail:color-mix(in srgb, var(--theme-main-background,#111416) 86%, var(--theme-main-text,#e8eeeb));--nx-panel:color-mix(in srgb, var(--theme-main-background,#111416) 92%, var(--theme-main-text,#e8eeeb));--nx-panel-hover:color-mix(in srgb, var(--theme-main-background,#111416) 84%, var(--theme-main-text,#e8eeeb));--nx-input:color-mix(in srgb, var(--theme-main-background,#111416) 78%, var(--theme-main-text,#e8eeeb));--nx-text:var(--theme-main-text,#e8eeeb);--nx-muted:color-mix(in srgb, var(--theme-main-text,#e8eeeb) 62%, transparent);--nx-faint:color-mix(in srgb, var(--theme-main-text,#e8eeeb) 42%, transparent);--nx-line:var(--theme-main-border,color-mix(in srgb, var(--theme-main-text,#e8eeeb) 14%, transparent));--nx-accent:var(--green,#8ae6bf);--nx-accent-ink:color-mix(in srgb, var(--green,#8ae6bf) 18%, #000);--nx-error:var(--red,#ef9c9f);--nx-warning:var(--orange,var(--nx-warning));background:var(--nx-bg);width:100%;height:100%;min-height:360px;color:var(--nx-text);font-family:var(--font-sans,Inter, \"Segoe UI\", \"Microsoft YaHei\", sans-serif);text-align:left;border-radius:0;font-size:13px;line-height:1.5;display:flex;overflow:hidden;container:nx-shell/inline-size}.nx-app *{box-sizing:border-box}.nx-app button,.nx-app input,.nx-app select,.nx-app textarea{font:inherit}.nx-app button{cursor:pointer}.nx-app button:disabled{cursor:default;opacity:.42}.nx-app svg{vertical-align:middle;flex-shrink:0}.nx-app h1,.nx-app h2,.nx-app h3,.nx-app p{margin:0}.nx-app h2{letter-spacing:-.015em;font-size:14px;font-weight:600;line-height:1.5}.nx-app h3{font-size:13px;font-weight:600}.nx-app button:focus-visible,.nx-app a:focus-visible{outline:2px solid var(--nx-accent);outline-offset:3px}.nx-app input:focus-visible,.nx-app textarea:focus-visible,.nx-app select:focus-visible{outline:1px solid color-mix(in srgb, var(--nx-accent) 65%, transparent);outline-offset:1px}.nx-app ::selection{color:var(--nx-text);background:#315846}.nx-sidebar{background:var(--nx-rail);border-right:1px solid var(--nx-line);flex-direction:column;flex:0 0 88px;align-items:stretch;width:88px;padding:22px 12px 16px;display:flex}.nx-brand{color:var(--nx-accent);flex-direction:column;align-items:center;gap:7px;padding-bottom:24px;display:flex}.nx-brand span{letter-spacing:.02em;color:var(--nx-muted);font-size:10px;font-weight:550}.nx-sidebar nav{flex-direction:column;flex:1;gap:5px;min-height:0;display:flex;overflow-y:auto}.nx-nav-item{corner-shape:var(--sunday-g2-corner,superellipse(2));min-height:53px;color:var(--nx-muted);background:0 0;border:0;border-radius:11px;flex-direction:column;justify-content:center;align-items:center;gap:5px;transition:background .16s,color .16s;display:flex;position:relative}.nx-nav-item span{font-size:11px}.nx-nav-item:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx-nav-item.is-active{background:color-mix(in srgb, var(--nx-accent) 11%, transparent);color:var(--nx-accent)}.nx-nav-item.is-active:before{content:\"\";corner-shape:round;background:var(--nx-accent);border-radius:2px;width:2px;position:absolute;top:13px;bottom:13px;left:0}.nx-nav-divider{background:var(--nx-line);height:1px;margin:14px 8px}.nx-sidebar-foot{color:var(--nx-faint);justify-content:center;align-items:center;gap:6px;margin-top:auto;padding-top:26px;font-size:10px;display:flex}.nx-live-dot{background:var(--nx-accent);corner-shape:round;border-radius:50%;flex:none;width:6px;height:6px;display:inline-block}.nx-live-dot.is-offline{background:var(--nx-faint)}.nx-workspace{flex-direction:column;flex:1;min-width:0;display:flex;overflow:hidden}.nx-header{border-bottom:1px solid var(--nx-line);flex-shrink:0;justify-content:space-between;align-items:center;gap:16px;padding:22px 30px 18px;display:flex}.nx-header h1{letter-spacing:-.035em;font-size:25px;font-weight:620;line-height:1.3}.nx-header p{color:var(--nx-faint);margin-top:5px;font-size:12px}.nx-header-actions{align-items:center;gap:15px;display:flex}.nx-live-label{color:var(--nx-muted);align-items:center;gap:7px;font-size:11px;display:flex}.nx-working{color:var(--nx-muted);font-size:12px}.nx-content{flex:1;min-height:0;padding:20px 30px 30px;overflow:auto}.nx-content>*{width:100%;min-width:0;max-width:1180px;margin-inline:auto}.nx-eyebrow{color:var(--nx-faint);letter-spacing:.18em;margin-bottom:6px;font-size:9px;font-weight:600;display:block}.nx-page-enter-active,.nx-page-leave-active{transition:opacity .18s,transform .18s}.nx-page-enter-from{opacity:0;transform:translateY(6px)}.nx-page-leave-to{opacity:0;transform:translateY(-4px)}.nx-home{flex-direction:column;gap:16px;display:flex}.nx-stat-bar{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-panel);border-radius:16px;grid-template-columns:repeat(4,minmax(0,1fr));display:grid;overflow:hidden}.nx-stat{flex-direction:column;gap:5px;min-width:0;padding:15px 20px;display:flex}.nx-stat+.nx-stat{border-left:1px solid var(--nx-line)}.nx-stat>span{color:var(--nx-muted);align-items:center;gap:6px;font-size:11px;display:flex}.nx-stat>strong{font-variant-numeric:tabular-nums;letter-spacing:-.025em;text-overflow:ellipsis;white-space:nowrap;font-size:20px;font-weight:600;overflow:hidden}.nx-stat[data-stat=download]>strong{color:var(--nx-accent)}.nx-home-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;display:grid}.nx-quick-card{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-panel);border-radius:18px;flex-direction:column;gap:15px;min-height:236px;padding:20px;transition:border-color .18s;display:flex}.nx-quick-card.is-on{border-color:color-mix(in srgb, var(--nx-accent) 34%, var(--nx-line))}.nx-quick-head{align-items:center;gap:10px;min-width:0;display:flex}.nx-quick-icon{corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-input);width:38px;height:38px;color:var(--nx-muted);border-radius:12px;flex:0 0 38px;place-items:center;display:grid}.nx-route-icon{corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--nx-accent) 12%, transparent);width:38px;height:38px;color:var(--nx-accent);border-radius:12px;flex:0 0 38px;place-items:center;display:grid}.nx-quick-card.is-on .nx-quick-icon{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent)}.nx-quick-title{flex:1;min-width:0}.nx-quick-title h2{font-size:14px}.nx-quick-title p{color:var(--nx-faint);margin-top:1px;font-size:10px}.nx-quick-state{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));color:var(--nx-muted);white-space:nowrap;border-radius:999px;padding:3px 8px;font-size:10px}.nx-quick-state.is-live{background:color-mix(in srgb, var(--nx-accent) 14%, transparent);color:var(--nx-accent);border-color:#0000}.nx-quick-main{flex-direction:column;gap:3px;min-width:0;display:flex}.nx-quick-main>strong{letter-spacing:-.02em;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:600;overflow:hidden}.nx-quick-main>p{color:var(--nx-muted);text-overflow:ellipsis;white-space:nowrap;font-size:11px;overflow:hidden}.nx-quick-actions{align-items:center;gap:8px;margin-top:auto;display:flex}.nx-quick-actions>.nx-button:first-child{flex:1;min-height:38px}.nx-quick-link{color:var(--nx-muted);gap:3px;padding-inline:8px;font-size:11px}.nx-quick-actions--stack{flex-direction:column;align-items:stretch;gap:6px}.nx-home-download{gap:8px;min-width:0;display:flex}.nx-home-download>.nx-input{flex:1;min-width:0;min-height:38px}.nx-home-download>.nx-button{border-radius:var(--radius-sm,6px);corner-shape:var(--sunday-g2-corner,superellipse(2));gap:7px;min-height:34px;padding:7px 12px;font-size:12px;font-weight:550;line-height:1.4}.nx-button svg{stroke-width:1.7px}.nx-icon-button{min-width:32px;min-height:32px;padding:6px}.nx-danger-text{color:var(--nx-error)}.nx-actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.nx-notice{corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--nx-accent) 9%, var(--nx-panel));color:var(--nx-text);border:1px solid var(--nx-line);border-radius:10px;flex-shrink:0;justify-content:space-between;align-items:center;gap:12px;margin:0 30px 18px;padding:10px 12px;font-size:12px;display:flex}.nx-notice--error{color:var(--nx-error);background:#2e2023;border-color:#4b3037}.nx-notice>span{overflow-wrap:anywhere;min-width:0}.nx-notice .nx-button{color:inherit;flex-shrink:0}.nx-acceleration{background:color-mix(in srgb, var(--nx-accent) 7%, var(--nx-panel));align-items:center;gap:17px;padding:23px 24px;display:flex}.nx-acceleration-icon{corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--nx-accent) 10%, var(--nx-panel));width:52px;height:52px;color:var(--nx-muted);border-radius:16px;flex:0 0 52px;place-items:center;display:grid}.nx-acceleration-icon.is-on{color:var(--nx-accent);background:#294d3a}.nx-acceleration-copy{flex:1;min-width:0}.nx-acceleration-copy h2{align-items:center;gap:10px;font-size:17px;font-weight:600;display:flex}.nx-acceleration-copy p{color:var(--nx-muted);overflow-wrap:anywhere;margin-top:6px;font-size:12px}.nx-badge{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));color:var(--nx-muted);white-space:nowrap;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:450}.nx-badge.is-on{color:var(--nx-accent);background:#233a2d;border-color:#3e5c4a}.nx-acceleration>.nx-button{min-height:39px;padding-inline:16px}.nx-node-toolbar{justify-content:space-between;align-items:center;gap:12px;margin:-2px 0 10px;display:flex}.nx-optimize{white-space:nowrap;margin-left:auto}.nx-node-head-actions{align-items:center;gap:6px;display:flex}.nx-line-groups{flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px;display:flex}.nx-line-group{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));color:var(--nx-muted);background:0 0;border-radius:999px;padding:6px 12px;font-size:11px;transition:background .16s,border-color .16s,color .16s}.nx-line-group:hover{background:var(--nx-panel-hover);color:var(--nx-text)}.nx-line-group.is-active{border-color:color-mix(in srgb, var(--nx-accent) 42%, var(--nx-line));background:color-mix(in srgb, var(--nx-accent) 10%, transparent);color:var(--nx-text)}.nx-line-groups .nx-subtle{margin-left:auto}.nx-line-list{flex-direction:column;max-height:430px;margin:0 -8px;display:flex;overflow:auto}.nx-line-row{border-bottom:1px solid var(--nx-line);align-items:center;gap:6px;display:flex}.nx-line-row:last-child{border-bottom:0}.nx-line-choice{corner-shape:var(--sunday-g2-corner,superellipse(2));min-width:0;color:var(--nx-text);text-align:left;background:0 0;border:0;border-radius:10px;flex:1;align-items:center;gap:12px;padding:13px 8px;display:flex}.nx-line-choice:hover{background:var(--nx-panel-hover)}.nx-line-row.is-selected .nx-line-choice{background:color-mix(in srgb, var(--nx-accent) 7%, transparent)}.nx-line-radio{border:1px solid var(--nx-line);corner-shape:round;width:16px;height:16px;color:var(--nx-accent-ink);border-radius:50%;flex:0 0 16px;place-items:center;display:grid}.nx-line-row.is-selected .nx-line-radio{border-color:var(--nx-accent);background:var(--nx-accent)}.nx-line-name{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx-line-exit{text-overflow:ellipsis;white-space:nowrap;flex:0 auto;max-width:34%;font-size:11px;overflow:hidden}.nx-line-meter{corner-shape:round;background:var(--nx-line);border-radius:999px;flex:0 0 120px;width:120px;height:4px;overflow:hidden}.nx-line-meter i{border-radius:inherit;corner-shape:inherit;background:var(--nx-accent);height:100%;transition:width .3s;display:block}.nx-line-meter.is-mid i{background:var(--nx-warning)}.nx-line-meter.is-slow i{background:var(--nx-error)}.nx-line-meter.is-unknown i{background:var(--nx-faint)}.nx-line-ms{width:62px;color:var(--nx-muted);font-variant-numeric:tabular-nums;text-align:right;flex:0 0 62px;font-size:11px}.nx-line-refresh{opacity:.35}.nx-line-row:hover .nx-line-refresh,.nx-line-row.is-selected .nx-line-refresh{opacity:1}.nx-node-list{max-height:380px;margin-inline:-8px;overflow:auto}.nx-node-list--compact{max-height:206px}.nx-node{corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:9px;align-items:center;min-width:0;display:flex}.nx-node:hover{background:color-mix(in srgb, var(--nx-text) 4%, transparent)}.nx-node.is-selected{background:#25352b}.nx-node-choice{text-align:left;corner-shape:var(--sunday-g2-corner,superellipse(2));width:100%;min-width:0;min-height:43px;color:var(--nx-text);background:0 0;border:0;border-radius:9px;align-items:center;gap:11px;padding:10px 9px;display:flex}.nx-node-name{text-overflow:ellipsis;white-space:nowrap;flex:1;font-size:13px;overflow:hidden}.nx-node-delay{color:var(--nx-faint);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px}.is-selected .nx-node-delay{color:#91b69e}.nx-radio-mark{corner-shape:round;border:1px solid #4d5a52;border-radius:50%;flex-shrink:0;place-items:center;width:16px;height:16px;display:grid}.is-selected .nx-radio-mark{background:var(--nx-accent);border-color:var(--nx-accent);color:var(--nx-accent-ink)}.nx-node-search{margin-bottom:10px}.nx-add-profile{margin-top:13px;padding-inline:4px;font-size:11px}.nx-select-wrap{align-items:center;gap:6px;min-width:0;display:flex;position:relative}.nx-select-wrap select{appearance:none;color:var(--nx-text);outline-offset:3px;cursor:pointer;background:0 0;border:0;max-width:220px;padding:1px 20px 1px 0;font-size:12px}.nx-select-wrap svg{pointer-events:none;color:var(--nx-faint);position:absolute;right:0}.nx-select-wrap option{background:var(--nx-panel);color:var(--nx-text)}.nx-speed{flex-direction:column;padding-bottom:15px;display:flex}.nx-speed-values{flex-wrap:wrap;gap:30px;margin-top:3px;display:flex}.nx-speed-values>span{align-items:center;gap:7px;min-width:0;display:flex}.nx-speed-values strong{letter-spacing:-.025em;font-variant-numeric:tabular-nums;font-size:19px;font-weight:550}.nx-speed-values small{color:var(--nx-faint);padding-top:4px;font-size:10px}.nx-speed-values>span:first-child>svg{color:var(--nx-accent)}.nx-speed-values>span:nth-child(2)>svg{color:var(--blue,#a2b8c6)}.nx-plot{min-height:153px;color:var(--nx-accent);flex:1;margin:17px -6px 0}.nx-plot>svg{width:100%;height:100%;overflow:visible}.nx-chart-grid{stroke:var(--nx-line);stroke-width:1px;fill:none;vector-effect:non-scaling-stroke}.nx-chart-area{stroke:none}.nx-chart-download{stroke:var(--nx-accent);stroke-width:2px;stroke-linejoin:round;stroke-linecap:round;fill:none;vector-effect:non-scaling-stroke}.nx-chart-upload{stroke:var(--blue,#8a9ca5);stroke-width:1.5px;stroke-dasharray:4 5;fill:none;vector-effect:non-scaling-stroke;opacity:.65}.nx-chart-axis{color:var(--nx-faint);justify-content:space-between;gap:10px;margin-top:8px;font-size:10px;display:flex}.nx-chart-wait{height:100%;color:var(--nx-faint);flex-direction:column;justify-content:center;align-items:center;gap:6px;font-size:12px;display:flex}.nx-chart-wait small{color:var(--nx-faint);font-size:11px}.nx-mode-options{flex-direction:column;gap:5px;display:flex}.nx-mode{corner-shape:var(--sunday-g2-corner,superellipse(2));width:100%;color:var(--nx-muted);text-align:left;background:0 0;border:1px solid #0000;border-radius:10px;align-items:center;gap:11px;min-width:0;padding:10px 8px;display:flex}.nx-mode:hover:not(:disabled){background:var(--nx-line)}.nx-mode[aria-checked=true]{color:var(--nx-text);background:#28372d;border-color:#3d5143}.nx-mode>span:nth-child(2){flex:1;gap:3px;min-width:0;display:grid}.nx-mode strong{font-size:12px;font-weight:550}.nx-mode small{color:var(--nx-faint);font-size:10px;line-height:1.5}.nx-mode-dot{corner-shape:round;border:1px solid #5c6c61;border-radius:50%;flex-shrink:0;width:13px;height:13px}.nx-mode[aria-checked=true] .nx-mode-dot{border:4px solid var(--nx-accent)}.nx-modes>.nx-help{margin-top:10px;font-size:11px}.nx-local-info>strong{color:var(--nx-muted);font-size:12px;font-weight:500}.nx-address{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;letter-spacing:-.015em;margin:7px 0 10px;font-size:18px;font-weight:500}.nx-local-info>.nx-button{padding-left:0;font-size:11px}.nx-total>div:not(.nx-panel-heading){justify-content:space-between;align-items:center;gap:12px;margin-top:11px;display:flex}.nx-total>div>span{color:var(--nx-muted);align-items:center;gap:6px;font-size:12px;display:flex}.nx-total strong{font-variant-numeric:tabular-nums;font-size:14px;font-weight:500}.nx-total>.nx-help{color:var(--nx-faint);margin-top:15px;font-size:10px}.nx-input{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-input);width:100%;min-width:0;min-height:38px;color:var(--nx-text);accent-color:var(--nx-accent);border-radius:9px;padding:9px 12px;font-size:12px;line-height:1.5}.nx-input::placeholder{color:#839188;opacity:1}.nx-input option{background:var(--nx-panel);color:var(--nx-text)}.nx-inline-form{align-items:center;gap:10px;min-width:0;display:flex}.nx-inline-form>.nx-shared-select{flex:1;min-width:0}.nx-inline-form>.nx-input{flex:1}.nx-inline-form>.nx-button{flex-shrink:0;min-height:38px}.nx-input-with-icon,.nx-input-with-action{flex:1;align-items:center;min-width:0;display:flex;position:relative}.nx-input-with-icon>svg{color:var(--nx-faint);pointer-events:none;position:absolute;left:12px}.nx-input-with-icon>.nx-input{padding-left:38px}.nx-input-with-action>.nx-input{padding-right:42px}.nx-input-with-action>.nx-button{position:absolute;right:4px}.nx-fit-select{min-width:100px;flex:0 auto!important;width:auto!important}.nx-form{gap:15px;display:grid}.nx-form>.nx-button{justify-self:start}.nx-form-grid{grid-template-columns:1fr 1fr;gap:16px;display:grid}.nx-form-grid>:is(label,.nx-form-field){gap:7px;min-width:0;display:grid}.nx-form-grid>:is(label,.nx-form-field)>span{color:var(--nx-muted);font-size:12px}.nx-code{resize:vertical;font-family:Cascadia Code,Consolas,monospace;font-size:12px;line-height:1.7}.nx-import>.nx-help{margin-bottom:13px}.nx-import-options{flex-wrap:wrap;gap:14px;margin-top:8px;display:flex}.nx-import-options>.nx-button{padding-left:0;font-size:11px}.nx-import>.nx-form{margin-top:12px}.nx-import-running{justify-content:space-between;align-items:center;gap:12px;margin-top:14px;display:flex}.nx-import-running .nx-button{font-size:11px}.nx-import>.nx-help:last-child{margin-top:12px;margin-bottom:0}.nx-site-shortcuts{flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px;display:flex}.nx-site-shortcuts>span{color:var(--nx-faint);margin-right:4px;font-size:10px}.nx-site-shortcuts .nx-button{min-height:27px;padding:4px 6px;font-size:10px}.nx-recent{padding:18px 20px}.nx-recent>.nx-section-heading{margin-bottom:9px}.nx-event{border-bottom:1px solid #252e28;align-items:center;gap:11px;padding:11px 0;font-size:12px;display:flex}.nx-event>svg{color:var(--nx-faint)}.nx-event>span{overflow-wrap:anywhere;flex:1;min-width:0}.nx-event>time{color:var(--nx-faint);white-space:nowrap;font-size:10px}.nx-event:last-child{border-bottom:0;padding-bottom:0}.nx-empty{text-align:center;color:var(--nx-faint);flex-direction:column;justify-content:center;align-items:center;gap:11px;padding:52px 20px;display:flex}.nx-empty>svg{color:#83968a;margin-bottom:3px}.nx-empty>strong{color:var(--nx-text);font-size:14px;font-weight:500}.nx-empty>p{max-width:35ch;color:var(--nx-muted);font-size:12px;line-height:1.7}.nx-empty>.nx-button{margin-top:5px}.nx-empty--small{padding:27px 10px}.nx-empty--small strong{font-size:12px}.nx-empty--small p{font-size:11px}.nx-control-row{align-items:center;gap:15px;display:flex}.nx-control-row--plain{padding:0}.nx-control-icon{corner-shape:var(--sunday-g2-corner,superellipse(2));color:#bfd0c4;background:#28322b;border-radius:11px;flex:0 0 40px;place-items:center;width:40px;height:40px;display:grid}.nx-control-copy{flex:1;min-width:0}.nx-control-copy strong{font-size:13px;font-weight:550}.nx-control-copy p{color:var(--nx-muted);margin-top:4px;font-size:11px;line-height:1.6}.nx-settings-fold{padding-top:3px}.nx-settings-fold>.nx-panel{margin-top:12px}.nx-detail-list{max-width:650px;margin:12px 0}.nx-detail-list>div{border-bottom:1px solid var(--nx-line);color:var(--nx-muted);justify-content:space-between;gap:15px;padding:10px 0;font-size:12px;display:flex}.nx-detail-list>div>span:last-child{align-items:center;gap:5px;display:flex}.nx-detail-list code{color:var(--nx-text);font-size:11px}.nx-download-composer>.nx-inline-form{margin-bottom:5px}.nx-download-stats{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-panel);border-radius:14px;grid-template-columns:repeat(3,minmax(0,1fr));display:grid;overflow:hidden}.nx-download-stats>div{justify-content:space-between;align-items:baseline;gap:10px;padding:12px 18px;display:flex}.nx-download-stats>div+div{border-left:1px solid var(--nx-line)}.nx-download-stats span{color:var(--nx-muted);font-size:11px}.nx-download-stats strong{font-variant-numeric:tabular-nums;font-size:15px;font-weight:600}.nx-download-composer.is-dragging{border-color:color-mix(in srgb, var(--nx-accent) 55%, var(--nx-line));background:color-mix(in srgb, var(--nx-accent) 7%, var(--nx-panel))}.nx-download-options{flex-wrap:wrap;gap:8px 18px;margin:9px 0 4px;display:flex}.nx-download-options>:is(label,.nx-download-option){color:var(--nx-muted);align-items:center;gap:8px;font-size:11px;display:flex}.nx-download-options select{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-input);min-height:30px;color:var(--nx-text);border-radius:8px;padding:4px 8px;font-size:11px}.nx-options-button{padding-left:0;font-size:11px}.nx-download-composer>.nx-form-grid{padding-top:13px}.nx-checkbox{align-self:end;align-items:center;min-height:38px;gap:8px!important;display:flex!important}.nx-checkbox>input{accent-color:var(--nx-accent)}.nx-list-toolbar{justify-content:space-between;align-items:center;gap:12px;display:flex}.nx-filter-tabs{align-items:center;gap:5px;display:flex}.nx-filter-tabs>button{corner-shape:var(--sunday-g2-corner,superellipse(2));min-height:32px;color:var(--nx-muted);background:0 0;border:0;border-radius:8px;align-items:center;gap:7px;padding:6px 10px;font-size:12px;display:flex}.nx-filter-tabs>button.active{color:var(--nx-text);background:#29332c}.nx-filter-tabs>button:hover{background:#242e27}.nx-filter-tabs>button>span{color:var(--nx-faint);font-size:10px}.nx-task-list{padding:0 20px}.nx-download-row{border-bottom:1px solid var(--nx-line);grid-template-columns:40px minmax(0,1fr) auto;align-items:center;column-gap:15px;padding:23px 0;display:grid}.nx-download-row:last-child{border-bottom:0}.nx-file-icon{color:#b3d5bd;corner-shape:var(--sunday-g2-corner,superellipse(2));background:#29352c;border-radius:10px;place-items:center;width:40px;height:45px;display:grid}.nx-download-body{min-width:0}.nx-task-title{justify-content:space-between;align-items:baseline;gap:12px;min-width:0;display:flex}.nx-task-title>strong{text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;overflow:hidden}.nx-task-title>span{color:var(--nx-muted);white-space:nowrap;font-size:10px}.nx-progress-track{corner-shape:round;background:#313b34;border-radius:99px;height:4px;margin:10px 0 8px;overflow:hidden}.nx-progress-track>span{background:var(--nx-accent);border-radius:inherit;corner-shape:inherit;height:100%;transition:width .25s;display:block}.nx-task-meta{color:var(--nx-faint);font-variant-numeric:tabular-nums;flex-wrap:wrap;justify-content:space-between;gap:10px;font-size:10px;display:flex}.nx-meta-divider{color:var(--nx-faint);margin-inline:6px}.nx-task-controls{align-items:center;gap:5px;display:flex}.nx-task-details{grid-column:2/-1;gap:13px;padding:17px 0 0;display:grid}.nx-task-details>.nx-subtle{overflow-wrap:anywhere;font-size:11px}.nx-small-select{color:var(--nx-muted);align-items:center;gap:8px;font-size:11px;display:flex}.nx-small-select select{background:var(--nx-input);border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));min-height:30px;color:var(--nx-text);border-radius:7px;padding:4px 7px}.nx-state-error{color:var(--nx-error)!important}.nx-diagnose-start{text-align:center;padding:30px 28px 23px}.nx-diagnose-symbol{corner-shape:var(--sunday-g2-corner,superellipse(2));width:49px;height:49px;color:var(--nx-accent);background:#2a3d30;border-radius:15px;place-items:center;margin:0 auto 15px;display:grid}.nx-diagnose-start>h2{letter-spacing:-.025em;font-size:19px;font-weight:550}.nx-diagnose-start>p{color:var(--nx-muted);margin-top:7px;font-size:12px}.nx-diagnose-start>.nx-inline-form{max-width:580px;margin:22px auto 0}.nx-diagnose-options{color:var(--nx-muted);flex-wrap:wrap;justify-content:center;align-items:center;gap:20px;margin-top:17px;font-size:11px;display:flex}.nx-diagnose-options>label{cursor:pointer;align-items:center;gap:5px;display:flex}.nx-diagnose-options input{accent-color:var(--nx-accent);width:12px;height:12px;margin:0}.nx-report-heading{align-items:center;gap:14px;margin-bottom:20px;display:flex}.nx-result-icon{width:44px;height:44px;color:var(--nx-accent);corner-shape:var(--sunday-g2-corner,superellipse(2));background:#273f2f;border-radius:13px;place-items:center;display:grid}.nx-result-icon.is-failure{color:var(--nx-warning);background:#3c3324}.nx-report-heading h2{font-size:16px}.nx-report-heading p{color:var(--nx-muted);margin-top:4px;font-size:11px}.nx-check-list{gap:0;display:grid}.nx-check-row{border-bottom:1px solid var(--nx-line);grid-template-columns:20px minmax(0,1fr) auto 66px;align-items:center;gap:11px;min-height:47px;display:grid}.nx-check-row:last-child{border-bottom:0}.nx-check-status{corner-shape:round;width:18px;height:18px;color:var(--nx-accent);border:1px solid #3f5b49;border-radius:50%;place-items:center;display:grid}.nx-check-status.is-failure{color:var(--nx-error);border-color:#70504d}.nx-check-row strong{font-size:12px;font-weight:450}.nx-check-row>span:not(.nx-check-status){color:var(--nx-muted);font-size:11px}.nx-check-row time{color:var(--nx-faint);text-align:right;font-variant-numeric:tabular-nums;font-size:11px}.nx-report-advice{color:var(--nx-muted);font-size:12px;line-height:1.8;margin-top:17px!important}.nx-report-detail-button{margin-top:10px;padding-left:0;font-size:11px}.nx-check-evidence{gap:14px;margin-top:10px;display:grid}.nx-check-evidence>div{background:var(--nx-input);corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:9px;min-width:0;padding:12px}.nx-check-evidence strong{color:var(--nx-muted);font-size:11px;font-weight:500}.nx-check-evidence p{overflow-wrap:anywhere;white-space:pre-wrap;color:var(--nx-faint);margin-top:6px;font-size:11px;line-height:1.7}.nx-history>.nx-section-heading{padding-bottom:10px}.nx-history-row{border:0;border-bottom:1px solid var(--nx-line);text-align:left;width:100%;color:var(--nx-text);background:0 0;align-items:center;gap:12px;padding:13px 2px;display:flex}.nx-history-row:hover{background:color-mix(in srgb, var(--nx-text) 3%, transparent)}.nx-history-row>strong{text-overflow:ellipsis;flex:1;min-width:0;font-size:12px;font-weight:500;overflow:hidden}.nx-history-row>span:not(.nx-history-result),.nx-history-row>time{color:var(--nx-faint);font-size:10px}.nx-history-result{color:var(--nx-accent)}.nx-history-result.is-failure{color:var(--nx-warning)}.nx-diagnose-empty{padding-block:28px;font-size:12px}.nx-diagnose-pending>p{color:var(--nx-muted);margin-block:15px;font-size:12px}.nx-skeleton{background:linear-gradient(100deg, var(--nx-line) 20%, #303b33 45%, var(--nx-line) 70%);corner-shape:var(--sunday-g2-corner,superellipse(2));background-size:220% 100%;border-radius:8px;animation:1.6s infinite nx-loading-sheen}.nx-skeleton-title{width:180px;height:15px}.nx-skeleton-row{width:100%;height:35px;margin-block:10px}.nx-loading-banner{height:100px}.nx-loading-grid{grid-template-columns:1.7fr 1fr;gap:20px;margin-top:20px;display:grid}.nx-loading-chart{height:250px}.nx-loading>p{color:var(--nx-muted);margin-top:18px;font-size:12px}.nx-loading>.nx-button{margin-top:14px}.nx-interface-list{padding-block:0}.nx-interface{border-bottom:1px solid var(--nx-line);grid-template-columns:40px minmax(0,1fr);gap:16px;padding:22px 0;display:grid}.nx-interface:last-child{border:0}.nx-interface strong{font-size:13px;font-weight:500}.nx-interface dl{gap:7px;margin:10px 0 0;display:grid}.nx-interface dl>div{gap:18px;min-width:0;font-size:11px;display:flex}.nx-interface dt{min-width:52px;color:var(--nx-faint)}.nx-interface dd{color:var(--nx-muted);overflow-wrap:anywhere;margin:0}.nx-query-result{border-top:1px solid var(--nx-line);padding-top:14px}.nx-query-address{font-variant-numeric:tabular-nums;margin-top:8px;font-size:13px}.nx-rule-row{grid-template-columns:minmax(0,1fr) minmax(100px,.65fr) 30px;gap:8px;display:grid}.nx-table-panel{padding:0;overflow:hidden}.nx-table-scroll{max-width:100%;overflow:auto}.nx-table{border-collapse:collapse;white-space:nowrap;text-align:left;width:100%;font-size:12px}.nx-table th{color:var(--nx-faint);border-bottom:1px solid var(--nx-line);padding:13px 17px;font-size:10px;font-weight:450}.nx-table td{color:var(--nx-muted);border-bottom:1px solid #29312c;padding:14px 17px}.nx-table tr:last-child td{border-bottom:0}.nx-table td strong{color:var(--nx-text);text-overflow:ellipsis;max-width:180px;font-size:12px;font-weight:500;display:block;overflow:hidden}.nx-table td small{color:var(--nx-faint);margin-top:3px;font-size:10px;display:block}.nx-table tbody tr:hover{background:#202822}.nx-table .nx-data-cell{font-variant-numeric:tabular-nums;font-size:11px}.nx-protocol{color:var(--nx-faint);corner-shape:var(--sunday-g2-corner,superellipse(2));border:1px solid #39433c;border-radius:4px;padding:2px 5px;font-size:10px}.nx-connection-state{color:var(--nx-faint);font-size:11px}.nx-connection-state.is-live{color:#9bc9ac}.nx-table-loading{padding:10px 18px}.nx-load-more{border-top:1px solid var(--nx-line);border-radius:0;width:100%;min-height:39px;font-size:11px}.nx-application-actions{grid-template-columns:1fr 1fr;gap:24px;padding-block:8px;display:grid}.nx-application-actions p{color:var(--nx-muted);margin:6px 0 13px;font-size:11px}.nx-transaction-list>.nx-panel-heading{margin-bottom:5px}.nx-transaction{border-bottom:1px solid var(--nx-line);align-items:center;gap:13px;padding:16px 0;display:flex}.nx-transaction:last-child{border-bottom:0}.nx-transaction-icon{color:var(--nx-faint)}.nx-transaction>div{overflow-wrap:anywhere;flex:1;min-width:0}.nx-transaction strong{font-size:12px;font-weight:500}.nx-transaction p,.nx-transaction small{color:var(--nx-faint);margin-top:3px;font-size:10px;display:block}.nx-status-text{color:var(--nx-muted);white-space:nowrap;font-size:10px}.nx-status-text.is-warning{color:var(--nx-warning)}.nx-schedule-form{margin-top:15px}.nx-schedule-row{border-bottom:1px solid var(--nx-line);align-items:center;gap:12px;padding:15px 0;display:flex}.nx-schedule-row:last-child{border-bottom:0}.nx-schedule-row>div{flex:1;min-width:0}.nx-schedule-row strong{overflow-wrap:anywhere;font-size:12px;font-weight:500}.nx-schedule-row small{color:var(--nx-faint);margin-top:4px;font-size:10px;display:block}.nx-settings-rows{padding-block:0}.nx-settings-rows>div{border-bottom:1px solid var(--nx-line);justify-content:space-between;align-items:center;gap:24px;padding:20px 0;display:flex}.nx-settings-rows>div:last-child{border:0}.nx-settings-rows strong{font-size:12px;font-weight:500;display:block}.nx-settings-rows small{color:var(--nx-muted);margin-top:5px;font-size:11px;display:block}.nx-host .plugin-page-instance{height:100%}.nx-quick-app{--nx-text:var(--theme-backdrop-text,var(--theme-main-text,#e8eeeb));--nx-muted:color-mix(in srgb, var(--nx-text) 60%, transparent);--nx-faint:color-mix(in srgb, var(--nx-text) 40%, transparent);--nx-line:color-mix(in srgb, var(--nx-text) 11%, transparent);--nx-accent:var(--green,#8ae6bf);--nx-accent-ink:color-mix(in srgb, var(--green,#8ae6bf) 18%, #000);--nx-panel:transparent;--nx-panel-hover:color-mix(in srgb, var(--nx-text) 7%, transparent);--nx-input:color-mix(in srgb, var(--nx-text) 5%, transparent);background:0 0;border:0;border-radius:0;width:100%;max-width:100%;height:auto;min-height:0;padding:0;display:block;overflow:visible}.nx-pill-list{flex-direction:column;gap:8px;display:flex}.nx-quick-pill{border:1px solid color-mix(in srgb, var(--nx-text) 9%, transparent);corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--nx-text) 4%, transparent);width:100%;min-height:46px;box-shadow:inset 0 1px 0 color-mix(in srgb, var(--nx-text) 5%, transparent);color:var(--nx-text);border-radius:999px;align-items:center;gap:8px;padding:6px 8px 6px 10px;transition:border-color .16s,background .16s;display:flex}.nx-quick-pill:focus-within{border-color:color-mix(in srgb, var(--nx-accent) 42%, var(--nx-line))}.nx-quick-pill.is-on{border-color:color-mix(in srgb, var(--nx-accent) 30%, transparent);background:color-mix(in srgb, var(--nx-accent) 6%, transparent)}.nx-pill-icon{corner-shape:round;background:color-mix(in srgb, var(--nx-text) 6%, transparent);width:30px;height:30px;color:var(--nx-muted);border-radius:50%;flex:0 0 30px;place-items:center;display:grid}.nx-quick-pill.is-on .nx-pill-icon{background:color-mix(in srgb, var(--nx-accent) 13%, transparent);color:var(--nx-accent)}.nx-pill-value{min-width:0;color:var(--nx-muted);font-variant-numeric:tabular-nums;letter-spacing:-.01em;flex:1;font-size:11px}.nx-pill-value.is-live{color:var(--nx-accent)}.nx-mini-action{border:1px solid var(--nx-line);corner-shape:round;width:32px;height:32px;color:var(--nx-muted);background:0 0;border-radius:50%;flex:0 0 32px;place-items:center;padding:0;transition:border-color .16s,background .16s,color .16s;display:grid}.nx-mini-action:hover:not(:disabled){border-color:color-mix(in srgb, var(--nx-accent) 36%, var(--nx-line));color:var(--nx-text)}.nx-mini-action.is-on,.nx-mini-action.is-ready{background:var(--nx-accent);color:var(--nx-accent-ink);border-color:#0000}.nx-mini-action:disabled{opacity:.38}.nx-node-wrap{flex:1;align-items:center;min-width:0;display:flex;position:relative}.nx-quick-app .nx-node-wrap .ui-select{width:100%}.nx-quick-app .nx-node-wrap .ui-select-trigger{min-height:32px;color:var(--nx-text);background:0 0;border:0;padding-left:2px;font-size:11px}.nx-download-form{flex:1;align-items:center;gap:6px;min-width:0;display:flex}.nx-download-form>input{min-width:0;height:32px;color:var(--nx-text);background:0 0;border:0;outline:none;flex:1;padding:0 2px;font-size:11px}.nx-download-form>input::placeholder{color:var(--nx-faint)}.nx-quick-error,.nx-quick-note{overflow-wrap:anywhere;font-size:10px;line-height:1.5;margin:8px 4px 0!important}.nx-quick-error{color:var(--nx-error)}.nx-quick-note{color:var(--nx-accent)}@keyframes nx-loading-sheen{to{background-position:-220% 0}}@container nx-shell (width<=850px){.nx-sidebar{flex-basis:76px;width:76px;padding-inline:9px}.nx-header{padding:23px 22px 20px}.nx-content{padding:0 22px 24px}.nx-notice{margin-inline:22px}.nx-panel{padding:17px}.nx-dashboard-grid{grid-template-columns:minmax(0,1.65fr) minmax(205px,1fr);gap:16px}.nx-dashboard-hero{grid-template-columns:minmax(0,1.5fr) minmax(210px,1fr)}.nx-dashboard-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-dashboard-lower{grid-template-columns:minmax(0,1fr)}.nx-stat-bar{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-stat:nth-child(3){border-top:1px solid var(--nx-line);border-left:0}.nx-stat:nth-child(4){border-top:1px solid var(--nx-line)}.nx-home-grid{grid-template-columns:minmax(0,1fr)}.nx-quick-card{min-height:0}.nx-proxy-top{grid-template-columns:minmax(0,1fr)}.nx-accel-control{grid-template-columns:auto minmax(0,1fr)}.nx-accel-control>.nx-button{grid-column:1/-1;width:100%}.nx-accel-grid,.nx-accel-lower{grid-template-columns:minmax(0,1fr)}.nx-dashboard-main,.nx-dashboard-side{gap:16px}.nx-acceleration{gap:13px;padding:19px 20px}.nx-acceleration-copy h2{font-size:16px}.nx-acceleration-icon{corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:13px;flex-basis:44px;width:44px;height:44px}.nx-speed-values{gap:19px}.nx-speed-values strong{font-size:17px}.nx-speed-values small{display:none}.nx-two-columns{grid-template-columns:minmax(0,1.4fr) minmax(205px,1fr);gap:16px}.nx-task-list{padding-block:0}.nx-task-meta{font-size:10px}.nx-total strong{font-size:13px}}@container nx-shell (width<=680px){.nx-dashboard-grid,.nx-two-columns{grid-template-columns:minmax(0,1fr)}.nx-line-meter{display:none}.nx-download-stats{grid-template-columns:minmax(0,1fr)}.nx-download-stats>div+div{border-top:1px solid var(--nx-line);border-left:0}.nx-dashboard-side{grid-template-columns:1fr 1fr;display:grid}.nx-dashboard-side>.nx-modes{grid-column:1/-1}.nx-dashboard-side .nx-mode-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;display:grid}.nx-dashboard-side .nx-mode{align-items:flex-start;gap:7px;padding:10px 8px}.nx-dashboard-side .nx-mode>svg{display:none}.nx-dashboard-side .nx-mode-dot{width:12px;height:12px;margin-top:2px}.nx-mode small{font-size:10px}.nx-acceleration-copy p{font-size:11px}.nx-acceleration>.nx-button{padding-inline:12px;font-size:11px}.nx-section-heading{gap:10px}.nx-section-heading p{font-size:11px}.nx-form-grid{grid-template-columns:1fr}.nx-application-actions{grid-template-columns:1fr;gap:22px}.nx-plot{height:160px}.nx-node-list--compact{max-height:190px}}@container nx-shell (width<=520px){.nx-sidebar{flex-basis:59px;width:59px;padding:18px 6px 12px}.nx-brand{padding-bottom:18px}.nx-brand span{display:none}.nx-nav-item{corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:9px;gap:4px;min-height:47px}.nx-nav-item span{font-size:10px}.nx-nav-item svg{width:18px;height:18px}.nx-nav-divider{margin-block:11px}.nx-sidebar-foot>span:last-child{display:none}.nx-header{padding:20px 16px 18px}.nx-header h1{font-size:23px}.nx-header p{font-size:11px}.nx-content{padding:0 16px 22px}.nx-notice{margin:0 16px 14px}.nx-header-actions{gap:5px}.nx-live-label{font-size:10px}.nx-live-label>.nx-live-dot{display:none}.nx-acceleration{flex-wrap:wrap;gap:12px;padding:17px}.nx-acceleration-copy{min-width:130px}.nx-acceleration-copy h2{gap:7px}.nx-acceleration>.nx-button{min-height:34px;margin-left:56px}.nx-acceleration-icon{flex-basis:42px;width:42px;height:42px}.nx-panel{padding:16px}.nx-dashboard,.nx-view-stack{gap:16px}.nx-dashboard-side{grid-template-columns:minmax(0,1fr)}.nx-dashboard-side>.nx-modes{grid-column:auto}.nx-dashboard-side .nx-mode-options{display:flex}.nx-dashboard-side .nx-mode>svg{display:block}.nx-dashboard-side .nx-mode{align-items:center}.nx-plot{height:140px}.nx-speed-values{gap:23px}.nx-speed-values strong{font-size:16px}.nx-inline-form{gap:8px}.nx-inline-form>.nx-button{padding-inline:10px;font-size:11px}.nx-inline-form .nx-fit-select{min-width:82px;font-size:11px}.nx-site-shortcuts{gap:1px}.nx-site-shortcuts>span{width:100%;margin-bottom:3px}.nx-download-row{grid-template-columns:28px minmax(0,1fr) auto;gap:10px;padding-block:19px}.nx-file-icon{corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:8px;width:28px;height:35px}.nx-file-icon>svg{width:17px}.nx-task-title{flex-direction:column;align-items:flex-start;gap:3px}.nx-task-title>strong{max-width:100%;font-size:12px}.nx-task-title>span{font-size:9px}.nx-task-controls{gap:1px}.nx-task-controls>.nx-icon-button{min-width:27px;padding:4px}.nx-task-meta{gap:4px;font-size:9px}.nx-task-meta>span{width:100%}.nx-task-details{grid-column:1/-1;padding-top:14px}.nx-filter-tabs>button{padding-inline:8px;font-size:11px}.nx-task-list{padding-block:0}.nx-diagnose-start{padding:24px 16px 18px}.nx-diagnose-start>h2{font-size:17px}.nx-diagnose-start>.nx-inline-form{margin-top:18px}.nx-diagnose-options{gap:12px;font-size:10px}.nx-check-row{grid-template-columns:18px minmax(0,1fr) auto 47px;gap:8px}.nx-check-row strong{font-size:11px}.nx-check-row time{font-size:10px}.nx-history-row{gap:9px}.nx-history-row>span:not(.nx-history-result){display:none}.nx-history-row>time{font-size:9px}.nx-section-heading>div{min-width:0}.nx-section-heading h2{font-size:13px}.nx-section-heading>.nx-button{padding-inline:9px;font-size:11px}.nx-schedule-form{flex-wrap:wrap}.nx-schedule-form>.nx-input:first-child{flex-basis:100%}.nx-schedule-row{gap:8px}.nx-schedule-row>.nx-button:not(.nx-icon-button){padding-inline:5px;font-size:10px}.nx-schedule-row strong{font-size:11px}.nx-settings-rows>div{gap:12px}.nx-settings-rows small{font-size:10px}.nx-event{gap:8px;font-size:11px}.nx-event>time{font-size:9px}.nx-rule-row{grid-template-columns:minmax(0,1fr) 96px 24px;gap:5px}.nx-rule-row .nx-input{padding-inline:8px;font-size:11px}.nx-loading-grid{grid-template-columns:1fr}.nx-loading-grid>.nx-skeleton:last-child{display:none}}@media (prefers-reduced-motion:reduce){.nx-app *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}.nx-status-strip{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-panel);border-radius:16px;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:center;gap:16px;padding:16px 20px;display:grid}.nx-status-cell{flex-direction:column;gap:3px;min-width:0;display:flex}.nx-status-cell>span{color:var(--nx-muted);font-size:11px}.nx-status-cell>strong{text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;overflow:hidden}.nx-status-cell>em{color:var(--nx-faint);text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-style:normal;overflow:hidden}.nx-status-cell>em.is-ok{color:var(--nx-accent)}.nx-status-cell>em.is-warn{color:var(--nx-warning)}.nx-status-action{white-space:nowrap}.nx-home-link{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--nx-panel);width:100%;color:inherit;text-align:left;border-radius:16px;align-items:center;gap:12px;padding:14px 18px;display:flex}.nx-home-link:hover{border-color:color-mix(in srgb, var(--nx-accent) 30%, var(--nx-line))}.nx-home-link-copy{flex-direction:column;flex:1;gap:2px;min-width:0;display:flex}.nx-home-link-copy>strong{font-size:13px}.nx-home-link-copy>em{color:var(--nx-muted);font-size:11px;font-style:normal}.nx-settings{grid-template-columns:168px minmax(0,1fr);align-items:start;gap:18px;display:grid}.nx-settings-tabs{flex-direction:column;gap:4px;display:flex;position:sticky;top:0}.nx-settings-tab{corner-shape:var(--sunday-g2-corner,superellipse(2));color:var(--nx-muted);text-align:left;background:0 0;border:1px solid #0000;border-radius:10px;align-items:center;gap:8px;padding:9px 11px;font-size:12px;display:flex}.nx-settings-tab:hover{background:color-mix(in srgb, var(--nx-text) 6%, transparent);color:var(--nx-text)}.nx-settings-tab.is-active{border-color:color-mix(in srgb, var(--nx-accent) 26%, transparent);background:color-mix(in srgb, var(--nx-accent) 11%, transparent);color:var(--nx-accent)}.nx-settings-body{min-width:0}@media (width<=860px){.nx-settings{grid-template-columns:1fr}.nx-settings-tabs{flex-flow:wrap;position:static}}.nx-interconnect-hero{align-items:center;gap:14px;display:flex}.nx-interconnect-hero .nx-control-copy{flex:1;min-width:0}.nx-interconnect-hero h2{font-size:15px}.nx-interconnect-hero p{color:var(--nx-muted);margin-top:3px;font-size:12px}.nx-interconnect-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;display:grid}@media (width<=860px){.nx-interconnect-grid{grid-template-columns:1fr}}.nx-fact-list{flex-direction:column;gap:6px;margin:10px 0;display:flex}.nx-fact{justify-content:space-between;gap:12px;font-size:12px;display:flex}.nx-fact>span{color:var(--nx-muted)}.nx-network-result{border-top:1px solid var(--nx-line);flex-direction:column;gap:8px;margin-top:14px;padding-top:14px;display:flex}.nx-network-result>strong{font-size:14px}.nx-download-settings{padding:0}.nx-settings-toggle{width:100%;color:inherit;text-align:left;background:0 0;border:0;align-items:center;gap:10px;padding:13px 18px;display:flex}.nx-settings-toggle>span:first-of-type{font-size:13px;font-weight:600}.nx-settings-toggle>.nx-subtle{flex:1}.nx-download-settings .nx-form-grid{padding:0 18px 18px}.nx-subscribe-actions{flex-wrap:wrap;gap:8px;display:flex}.nx-subscribe-list{flex-direction:column;gap:8px;display:flex}.nx-subscribe-row{border:1px solid var(--nx-line);corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:10px;align-items:center;gap:10px;padding:8px 10px;display:flex}.nx-subscribe-host{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;overflow:hidden}.nx-form-field--wide{grid-column:span 2}.nx-form-field--wide>small{font-size:11px}.nx-mount:not(.nx-mount--quick){container:easy/inline-size}.nx2 .en-path{border-block:1px solid var(--nx-line);grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:18px 0;display:grid}.nx2 .en-path>div{border-inline-start:2px solid var(--nx-line);gap:6px;padding-inline:16px;display:grid}.nx2 .en-path>div:first-child{border-color:var(--nx-accent)}.nx2 .en-path span{color:var(--nx-muted);font-size:12px}.nx2 .en-path strong{font-size:16px;font-weight:600}.nx2 button.en-link{color:var(--nx-text);cursor:pointer;background:0 0;border:none;flex:1;align-items:center;gap:6px;padding:5px 0;font-weight:600;display:inline-flex}.nx2 button.en-link:hover{text-decoration:underline}.nx2 :is(button,input,select,textarea,a):focus-visible,.nx2 .sunday-switch:focus-within{outline:2px solid var(--nx-text);outline-offset:2px}.nx2 .nx2-rail-item.is-active{background:var(--nx-panel);color:var(--nx-text);box-shadow:inset 3px 0 var(--nx-accent)}.nx2 .nx2-station-top{flex-wrap:wrap}.nx2 .nx2-station-title{overflow-wrap:anywhere;min-width:0}.nx2 .nx2-page,.nx2 .nx2-station{min-width:0}@container easy (width<=900px){.nx-app.nx2:not(.nx2--direct){grid-template:auto minmax(0,1fr)/minmax(0,1fr)}.nx2 .nx2-rail{flex-direction:row;align-items:center;gap:3px;padding:6px;display:flex}.nx2 .nx2-brand{display:none}.nx2 .nx2-rail nav{flex:1;grid-template-columns:repeat(6,minmax(0,1fr));display:grid}.nx2 .nx2-rail-item{flex-direction:column;justify-content:center;align-items:center;gap:3px;min-width:0;margin:0;padding:7px 2px;font-size:11px;display:flex}.nx2 .nx2-rail-settings{width:14%}.nx2 .nx2-rail-item.is-active{box-shadow:inset 0 -2px var(--nx-accent)}.nx2 .nx2-settings{grid-template-columns:1fr;gap:12px}.nx2 .nx2-settings-tabs{flex-flow:wrap;display:flex;position:static}}@container easy (width<=620px){.nx2 .nx2-stations{grid-template-columns:1fr}.nx2 .nx2-body{padding:12px}.nx2 .en-path{gap:4px;padding:12px 0}.nx2 .en-path>div{padding-inline:6px}.nx2 .en-path strong{font-size:13px}.nx2 .nx2-row{overflow-wrap:anywhere;flex-wrap:wrap}}@media (prefers-reduced-motion:reduce){.nx2 *,.nx2 :after,.nx2 :before{transition:none!important;animation:none!important}}.nx2:not([data-easynet-page=transfer]):not(:has([data-page=transfer].is-active)) .nx2-top h1{clip-path:none;width:auto;height:auto;font-size:var(--type-3xl,22px);font-weight:650;position:static;overflow:visible}.nx2 .nx2-row-hint,.nx2 .nx2-station-state{color:color-mix(in srgb,var(--nx-text) 78%,var(--nx-bg))}.nx2 .nx2-rail-item:focus-visible{outline-offset:-2px}.nx2 .nx2-rail-item{min-height:42px}.nx-app.nx2{--nx-muted:color-mix(in srgb,var(--nx-text) 76%,var(--nx-bg));--nx-faint:color-mix(in srgb,var(--nx-text) 69%,var(--nx-bg));--nx-rail:color-mix(in srgb,var(--nx-text) 4%,var(--nx-bg));--nx-panel:color-mix(in srgb,var(--nx-text) 5%,var(--nx-bg));--nx-input:color-mix(in srgb,var(--nx-text) 9%,var(--nx-bg))}.nx2 .nx2-brand{color:var(--nx-text);font-size:15px}.nx2 .nx2-rail-item{transition:none}.nx2 .nx2-empty-line{color:var(--nx-muted)}.nx2 .nx2-body{scrollbar-gutter:stable}.nx2 .nx2-rail-item.is-active{background:color-mix(in srgb,var(--nx-text) 9%,var(--nx-bg))}.nx2 .nx2-station-top .nx2-station-title{flex-wrap:wrap;align-items:baseline;gap:4px;display:flex}.nx-app.nx2{--settings-main-text:var(--nx-text);--settings-control-solid:var(--nx-accent);--settings-control-text:var(--nx-accent-ink);--space-1:5px;--alpha-hover:8%;--alpha-active:12%;font-family:var(--font-sans,Inter, \"Segoe UI\", \"Microsoft YaHei\", sans-serif)}.nx2 .en-heading{flex:260px;min-width:0}.nx2 .en-heading p{color:var(--nx-muted);font-size:var(--type-sm,12px);margin:5px 0 0;line-height:1.5}.nx2 .nx2-top .en-heading h1{letter-spacing:-.03em;margin:0;line-height:1.25}.nx2 .en-action{border-radius:var(--radius-sm,6px);corner-shape:var(--sunday-g2-corner,superellipse(2));gap:5px;min-height:32px;padding:6px 11px;font-size:13px}.nx2 .en-action--large{min-height:38px;padding-inline:15px}.nx2 .nx2-station:not([data-home-block]){border:0;border-bottom:1px solid var(--nx-line);background:0 0;border-radius:0;padding:0 0 18px}.nx2 .nx2-station-title .nx2-row-hint{flex-basis:100%;display:block}.nx2 .nx2-station-state{font-size:12px;line-height:1.55}.nx2 .nx2-station-icon{border-radius:var(--radius-sm,6px);corner-shape:var(--sunday-g2-corner,superellipse(2))}.nx2 .nx2-station:has(.nx-import) .nx-import{background:var(--nx-panel);corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:10px;padding:14px}.nx2 .nx2-top .nx2-top-live{margin-inline-start:auto}.nx2 :is(button,input,textarea):focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}@container easy (width<=620px){.nx2 .nx2-top .en-heading{flex-basis:100%}.nx2 .nx2-top .nx2-top-live{width:100%;margin:0}.nx2 .nx2-top .nx2-top-live button{margin-inline-start:auto}}", P_ = ".proxy-workspace{--px-bg:#fbf7f6;--px-card:#fcf8f7;--px-ink:#141518;--px-muted:#56555f;--px-line:#d9d2d5;--px-soft-line:#e3dde0;--px-purple:#4931d2;--px-accent-line:#8061f4;--px-lavender:#eee7fc;--px-green:#157c32;--nx-bg:var(--px-bg);--nx-surface:var(--px-card);--nx-text:var(--px-ink);--nx-muted:var(--px-muted);--nx-faint:var(--px-muted);--nx-line:var(--px-line);--theme-main-text:var(--px-ink);--theme-main-background:var(--px-bg);--theme-main-border:var(--px-line);--theme-main-soft-background:#f0eaf8;--theme-main-subtle-background:#f5f0f1;--theme-main-sunken-background:#f2edee;--theme-control-text:var(--px-ink);--theme-control-background:#f8f3f3;--theme-control-solid:var(--px-purple);--theme-control-soft-background:var(--px-lavender);--theme-composer-background:snow;--theme-composer-text:var(--px-ink);block-size:100%;min-block-size:0;color:var(--px-ink);background:var(--px-bg);--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;grid-template:minmax(0,1fr)/clamp(168px,15.43%,237px) minmax(0,1fr);font:400 16px/1.4 system-ui,Microsoft YaHei UI,PingFang SC,sans-serif;display:grid}.proxy-workspace *,.proxy-workspace :before,.proxy-workspace :after{box-sizing:border-box}.proxy-workspace :is(h1,h2,p,dd,dl){margin:0}.proxy-workspace button{color:inherit;font:inherit;cursor:pointer}.proxy-workspace button:disabled{opacity:.55;cursor:default}.proxy-workspace :where(button,input,[role=combobox]):focus-visible{outline:2px solid var(--px-purple);outline-offset:3px}.px-rail{border-inline-end:1px solid var(--px-soft-line);background:#faf6f4;flex-direction:column;align-items:stretch;min-inline-size:0;padding:25px 13px 18px 15px;display:flex}.px-brand,.px-app-mark{align-items:center;gap:10px;display:flex}.px-brand{letter-spacing:-.025em;margin:0 14px;font-size:27px;font-weight:720}.px-brand svg{flex:none}.px-app-mark{gap:17px;margin:39px 11px 35px}.px-app-mark>div{min-inline-size:0}.px-app-mark b,.px-app-mark small{display:block}.px-app-mark b{white-space:nowrap;font-size:24px}.px-app-mark small{color:var(--px-muted);overflow-wrap:anywhere;font-size:16px}.px-app-icon{corner-shape:var(--sunday-g2-corner,superellipse(2));block-size:52px;color:var(--px-purple);background:#eae2f9;border-radius:12px;flex:0 0 52px;place-items:center;display:grid}.px-nav{gap:9px;display:grid}.px-nav button{corner-shape:var(--sunday-g2-corner,superellipse(2));text-align:start;background:0 0;border:0;border-radius:13px;align-items:center;gap:23px;min-block-size:55px;min-inline-size:0;padding:7px 17px 7px 24px;font-size:22px;font-weight:580;display:flex}.px-nav button:hover{background:#f3edef}.px-nav button[aria-current]{color:#2915b3;background:#eae1fa}.px-nav svg{flex:none}.px-main{overscroll-behavior:contain;min-block-size:0;min-inline-size:0;padding:42px 23px 55px 31px;overflow:auto}.px-header{justify-content:space-between;align-items:flex-start;gap:16px;margin-block-end:29px;padding:0 4px 0 19px;display:flex}.px-header h1{letter-spacing:-.035em;font-size:clamp(38px,3.65vw,56px);font-weight:750;line-height:1.14}.px-header p{color:var(--px-muted);margin-block-start:4px;font-size:23px}.px-power{corner-shape:var(--sunday-g2-corner,superellipse(2));white-space:nowrap;background:#efeaec;border:1px solid #d4cdd2;border-radius:100px;justify-content:center;align-self:flex-start;align-items:center;gap:17px;min-block-size:67px;min-inline-size:201px;margin-block-start:14px;padding:7px 22px;display:inline-flex;font-size:25px!important}.px-power:not(:disabled):hover{filter:brightness(.965)}.px-power.is-connected{color:#fff;background:#1e9039;border-color:#137f2f}.px-message{color:#383543;border-inline-start:1px solid var(--px-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:#f1eaf7;border-radius:8px;justify-content:space-between;align-items:center;gap:14px;padding:10px 17px;display:flex;margin-block-end:14px!important}.px-message[role=alert]{color:#8c2832;background:#f9e9ec}.px-card{border:1px solid var(--px-line);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--px-card);border-radius:18px;min-inline-size:0}.px-path{padding:26px 30px 23px 34px}.px-flow{grid-template-columns:1fr minmax(38px,.59fr) 1.27fr minmax(38px,.6fr) 1fr;align-items:center;gap:3px;display:grid}.px-node{border:1px solid var(--px-line);corner-shape:var(--sunday-g2-corner,superellipse(2));min-block-size:89px;min-inline-size:0;color:var(--px-ink);background:#f8f3f3;border-radius:23px;justify-content:center;align-items:center;gap:22px;padding:8px 16px;display:flex}.px-node>div{min-inline-size:0}.px-node svg,.px-node img{flex:none}.px-node strong,.px-node small{text-overflow:ellipsis;white-space:nowrap;min-inline-size:0;display:block;overflow:hidden}.px-node strong{letter-spacing:-.02em;font-size:25px;font-weight:700}.px-node small{color:var(--px-muted);font-variant-numeric:tabular-nums;margin-block-start:3px;font-size:18px}.px-node--out{gap:21px;min-block-size:92px}.px-node--out.is-active{border-color:var(--px-accent-line);background:#eee7fc}.px-path-flag{object-fit:cover;corner-shape:var(--sunday-g2-corner,superellipse(2));border:1px solid #dcd5e3;border-radius:5px;block-size:39px;inline-size:54px}.px-dotted{color:#bdabd0;justify-content:center;align-items:center;gap:min(8%,11px);display:flex}.px-dotted i{background:currentColor;border-radius:50%;flex:none;block-size:6px;inline-size:6px}.px-dotted svg{flex:none;margin-inline-start:-4px}.px-dotted i:first-child{opacity:.28}.px-dotted i:nth-child(2){opacity:.43}.px-dotted i:nth-child(3){opacity:.58}.px-dotted i:nth-child(4){opacity:.72}.px-dotted i:nth-child(5){opacity:.85}.px-flow[data-route-kind=node] .px-dotted{color:#815cff}.px-path-footer{justify-content:space-between;align-items:flex-end;gap:29px;min-block-size:60px;margin-block-start:23px;display:flex}.px-wave{flex:1;align-self:stretch;align-items:flex-end;min-inline-size:0;display:flex}.px-wave svg[data-proxy-wave]{block-size:49px;inline-size:100%;overflow:visible}.px-wave-empty{color:var(--px-muted);align-items:center;gap:10px;padding:12px 0;font-size:15px;display:inline-flex}.px-wave-empty svg{color:var(--px-purple);opacity:.65}.px-rates{white-space:nowrap;align-self:center;align-items:center;gap:26px;display:flex}.px-rates>span{align-items:center;gap:6px;display:flex}.px-rates>span+span{border-inline-start:1px solid var(--px-line);padding-inline-start:26px}.px-rates svg,.px-metrics>div:nth-child(n+3) svg{color:var(--px-purple)}.px-rates b,.px-metrics dd{font-variant-numeric:tabular-nums}.px-rates b{font-size:20px;font-weight:680}.px-metrics{grid-template-columns:1.05fr .93fr 1.05fr .98fr;align-items:center;min-block-size:110px;display:grid;margin-block-start:21px!important}.px-metrics>div{justify-content:center;gap:17px;min-inline-size:0;padding:4px 12px;display:flex;position:relative}.px-metrics>div:first-child{justify-content:flex-start;padding-inline-start:37px}.px-metrics>div+div:before{content:\"\";background:var(--px-line);inline-size:1px;position:absolute;inset-block:7px;inset-inline-start:0}.px-metrics svg{color:#61606f;flex:none;margin-block-start:2px}.px-metrics dt{color:var(--px-muted);font-size:18px}.px-metrics dd{white-space:nowrap;font-size:27px;font-weight:700}.proxy-workspace .px-green{color:var(--px-green)}.px-lower{grid-template-columns:minmax(0,1.545fr) minmax(0,1fr);gap:21px;margin-block-start:28px;display:grid}.px-lower h2{letter-spacing:-.025em;font-size:26px;font-weight:720}.px-node-list{min-block-size:406px;padding:20px 15px 14px}.px-nodes-heading{border-block-end:1px solid var(--px-soft-line);justify-content:space-between;align-items:center;gap:9px;min-block-size:58px;margin:0 8px;padding:0 2px 19px;display:flex}.px-filters{flex-wrap:wrap;justify-content:flex-end;gap:4px;display:flex}.px-filters button{corner-shape:var(--sunday-g2-corner,superellipse(2));text-align:center;white-space:nowrap;color:var(--px-muted);background:0 0;border:0;border-radius:13px;padding:6px 18px;font-size:18px}.px-filters button[aria-pressed=true],.px-filters button:hover{color:#2c16ba;background:#ece4fa}.px-node-controls{border-block-end:1px solid var(--px-soft-line);flex-wrap:wrap;align-items:center;gap:8px;margin:0 10px;padding:10px 1px;display:flex}.px-node-controls input{border:1px solid var(--px-line);corner-shape:var(--sunday-g2-corner,superellipse(2));min-block-size:34px;min-inline-size:0;color:var(--px-ink);font:inherit;background:snow;border-radius:8px;flex:135px;padding:4px 9px}.px-node-head,.px-choice{grid-template-columns:minmax(0,1fr) 89px 69px 35px;align-items:center;gap:10px;display:grid}.px-node-head{min-block-size:59px;color:var(--px-muted);padding:3px 12px 4px 51px;font-size:17px}.px-node-column{align-items:center;gap:12px;min-inline-size:0;display:flex}.px-node-column>span{flex:none}.px-group-inline{min-inline-size:0;max-inline-size:min(80%,160px)}.px-node-head>span:nth-child(2),.px-node-head>span:nth-child(3){text-align:center}.px-node-rows{display:grid}.px-choice-row{min-inline-size:0;position:relative}.px-choice-row:not(:last-child):after{content:\"\";border-block-end:1px solid var(--px-soft-line);pointer-events:none;position:absolute;inset-block-end:0;inset-inline:12px}.px-choice-row.is-selected:after{content:none}.px-choice{corner-shape:var(--sunday-g2-corner,superellipse(2));text-align:start;background:0 0;border:0;border-radius:10px;min-block-size:63px;inline-size:100%;padding:6px 12px}.px-choice:hover{background:#f4edf8}.px-choice-row.is-selected .px-choice{background:var(--px-lavender);min-block-size:59px;margin-block:1px 3px}.px-choice-label{align-items:center;gap:15px;min-inline-size:0;display:flex}.px-radio{background:snow;border:1.5px solid #bdb7bf;border-radius:50%;flex:0 0 22px;place-items:center;block-size:22px;display:grid}.px-choice[aria-pressed=true] .px-radio{border-color:#4c33d4}.px-choice[aria-pressed=true] .px-radio:after{content:\"\";background:#4c33d4;border-radius:50%;block-size:10px;inline-size:10px}.px-flag{corner-shape:var(--sunday-g2-corner,superellipse(2));object-fit:cover;border:1px solid #dfd8dc;border-radius:3px;flex:0 0 37px;block-size:26px;inline-size:37px}.px-flag--unknown{color:#7a707d;background:#f3edef;place-items:center;display:grid}.px-node-title{min-inline-size:0;overflow:hidden}.px-node-title strong,.px-node-title small{text-overflow:ellipsis;white-space:nowrap;display:block;overflow:hidden}.px-node-title strong{font-size:20px;font-weight:650}.px-node-title small{color:var(--px-muted);font-size:13px}.px-delay{text-align:center;font-variant-numeric:tabular-nums;font-size:19px}.px-signal{justify-content:center;align-self:center;align-items:flex-end;gap:3px;min-block-size:23px;display:flex}.px-signal i{background:#ccc4cc;border-radius:2px;block-size:7px;inline-size:4px}.px-signal i:nth-child(2){block-size:11px}.px-signal i:nth-child(3){block-size:16px}.px-signal i:nth-child(4){block-size:22px}.px-signal i.is-filled{background:#169b3e}.px-check{color:var(--px-purple);place-items:center;display:grid}.px-icon-action{corner-shape:var(--sunday-g2-corner,superellipse(2));min-block-size:28px;min-inline-size:28px;color:var(--px-muted);background:0 0;border:0;border-radius:7px;place-items:center;display:inline-grid}.px-icon-action:hover{background:#e9def4}.px-test-delay{color:#645864;opacity:0;position:absolute;inset-block-start:50%;inset-inline-end:16px;transform:translateY(-50%)}@media (hover:none){.px-test-delay:not(.px-test-delay--selected){opacity:1}}.px-choice-row:hover .px-test-delay,.px-test-delay:focus-visible{opacity:1}:is(.px-choice-row:hover .px-check,.px-choice-row:focus-within .px-check:has(svg)){opacity:0}.px-empty{color:var(--px-muted);padding:23px 14px;font-size:16px}.px-side{align-content:start;gap:20px;min-inline-size:0;display:grid}.px-mode,.px-subscriptions{padding:20px 20px 24px}.px-mode{min-block-size:210px}.px-mode p{color:var(--px-muted);margin:14px 6px 0;font-size:18px}.px-modes{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-block-start:27px;display:grid}.px-modes button{border:1px solid var(--px-line);corner-shape:var(--sunday-g2-corner,superellipse(2));white-space:nowrap;background:#fbf7f6;border-radius:11px;justify-content:center;align-items:center;gap:9px;min-block-size:56px;min-inline-size:0;padding:4px 8px;font-size:19px;display:flex}.px-modes button svg{color:var(--px-muted);flex:none}.px-modes button[aria-pressed=true]{color:#2914ba;background:#f1eafc;border-color:#6544e6}.px-modes button[aria-pressed=true] svg{color:var(--px-purple)}.px-modes button:not(:disabled):hover{background:#f1eafc}.px-subscriptions{min-block-size:175px}.px-subscriptions header{border-block-end:1px solid var(--px-soft-line);align-items:center;gap:9px;padding-block-end:18px;display:flex}.px-subscription-current{justify-content:space-between;align-items:center;gap:10px;margin-block-start:18px;display:flex}.px-subscription-current>div:first-child{min-inline-size:0}.px-subscription-label{align-items:baseline;gap:9px;display:flex}.px-subscription-label strong{flex:none}.px-subscription-current .px-subscription-label small{text-overflow:ellipsis;white-space:nowrap;font-size:13px;overflow:hidden}.px-subscription-current strong{font-size:20px;display:block}.px-subscription-current small{color:var(--px-muted);overflow-wrap:anywhere;font-size:17px;display:block}.px-sub-actions{flex:none;align-items:center;gap:4px;display:flex}.px-outline,.px-text{corner-shape:var(--sunday-g2-corner,superellipse(2));white-space:nowrap;background:0 0;border-radius:9px;justify-content:center;align-items:center;gap:7px;display:inline-flex}.px-outline{border:1px solid var(--px-accent-line);background:#f4edfc;min-block-size:47px;padding:7px 17px;color:#3820c0!important;font-size:18px!important}.px-outline:not(:disabled):hover{background:#eae0f6}.px-text{border:0;min-block-size:30px;padding:3px 7px;color:var(--px-purple)!important;font-size:14px!important}.px-text:not(:disabled):hover{background:#eee5fa}.px-sub-list{margin-block:13px 0;padding:0;list-style:none}.px-sub-list li{border-block-start:1px solid var(--px-soft-line);align-items:center;gap:5px;padding:6px 0;display:flex}.px-sub-list li small{color:var(--px-muted);font-size:12px}.px-sub-list li b{overflow-wrap:anywhere;flex:1;min-inline-size:0;font-weight:550}.px-subscriptions>.nx-panel{margin-block-start:13px}@media (width<=1320px){.px-app-mark{gap:11px}.px-app-mark b{font-size:21px}.px-app-mark small{font-size:14px}.px-nav button{gap:16px;padding-inline-start:17px}.px-node{gap:12px}.px-node strong{font-size:22px}.px-node small{font-size:15px}.px-path{padding-inline:24px}.px-mode,.px-subscriptions{padding-inline:14px}.px-modes button{gap:6px;font-size:17px}.px-modes button svg{inline-size:21px}.px-choice-label{gap:9px}.px-node-title strong{font-size:18px}.px-node-head,.px-choice{grid-template-columns:minmax(0,1fr) 70px 50px 28px;gap:7px}.px-test-delay{inset-inline-end:12px}}@media (width<=1060px){.proxy-workspace{grid-template-columns:144px minmax(0,1fr)}.px-brand{margin-inline:4px;font-size:22px}.px-brand svg{inline-size:25px}.px-app-mark{gap:8px;margin-inline:3px}.px-app-mark b{font-size:17px}.px-app-mark small{font-size:12px}.px-app-icon{flex-basis:39px;block-size:39px}.px-app-icon svg{inline-size:24px}.px-nav button{min-block-size:44px;font-size:17px}.px-main{padding:28px 19px 36px}.px-header{padding-inline-start:4px}.px-header p{font-size:19px}.px-power{gap:10px;min-block-size:52px;min-inline-size:148px;font-size:19px!important}.px-power svg{inline-size:25px}.px-node{gap:8px;min-block-size:72px}.px-node strong{font-size:17px}.px-node small{font-size:13px}.px-node svg{inline-size:29px}.px-path-flag{block-size:26px;inline-size:35px}.px-path-footer{gap:15px}.px-rates{gap:13px}.px-rates>span+span{padding-inline-start:13px}.px-rates b{font-size:16px}.px-metrics>div:first-child{padding-inline-start:16px}.px-metrics>div{gap:7px}.px-metrics svg{inline-size:20px}.px-metrics dt{font-size:15px}.px-metrics dd{font-size:21px}.px-lower{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:13px;margin-block-start:21px}.px-lower h2{font-size:21px}.px-filters button{padding-inline:9px;font-size:15px}.px-mode p,.px-subscription-current small{font-size:15px}}@media (width<=820px){.proxy-workspace{grid-template-columns:63px minmax(0,1fr)}.px-rail{padding-inline:7px}.px-brand,.px-app-mark{justify-content:center;margin-inline:0}.px-brand b,.px-app-mark>div,.px-nav span{position:absolute;inset-inline-start:-9999px}.px-app-mark{margin-block:25px 22px}.px-nav{gap:6px}.px-nav button{justify-content:center;padding-inline:6px}.px-main{padding-inline:14px}.px-path{padding:15px 15px 14px}.px-node{corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:15px;padding-inline:6px}.px-node>svg{inline-size:22px}.px-dotted{gap:3px}.px-dotted i{block-size:3px;inline-size:3px}.px-dotted svg{inline-size:14px;margin-inline-start:0}.px-lower{grid-template-columns:minmax(0,1fr)}.px-side{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.px-mode,.px-subscriptions{min-block-size:176px}.px-node-list{min-block-size:0}}@media (width<=560px){.proxy-workspace{grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr)}.px-rail{border-inline-end:0;border-block-end:1px solid var(--px-line);flex-direction:row;align-items:center;gap:11px;padding:6px 12px}.px-app-mark{display:none}.px-nav{margin-inline-start:auto;display:flex}.px-nav button{min-block-size:38px;min-inline-size:41px}.px-nav svg{inline-size:19px}.px-main{padding:15px 12px 24px}.px-header{margin-block-end:17px}.px-header h1{font-size:31px}.px-header p{font-size:15px}.px-power{min-block-size:42px;min-inline-size:108px;margin-block-start:3px;padding-inline:12px;font-size:15px!important}.px-power svg{inline-size:20px}.px-flow{grid-template-columns:1fr 17px 1.14fr 17px .94fr;gap:2px}.px-node{text-align:center;align-content:center;justify-items:center;gap:4px;min-block-size:79px;padding-inline:4px;display:grid}.px-node strong{max-inline-size:100%;font-size:12px}.px-node small{font-size:10px}.px-node>div{max-inline-size:100%}.px-node>svg{block-size:19px}.px-node .px-path-flag{block-size:16px;inline-size:22px}.px-dotted i:nth-child(-n+5){display:none}.px-path-footer{flex-wrap:wrap;min-block-size:0;margin-block-start:9px}.px-wave{flex-basis:100%}.px-wave-empty{padding-block:4px;font-size:13px}.px-rates{justify-content:flex-end;inline-size:100%}.px-metrics{grid-template-columns:repeat(2,minmax(0,1fr));min-block-size:auto}.px-metrics>div,.px-metrics>div:first-child{justify-content:flex-start;padding:9px 10px}.px-metrics>div:nth-child(3):before{display:none}.px-metrics>div:nth-child(n+3){border-block-start:1px solid var(--px-soft-line)}.px-metrics dt{font-size:13px}.px-metrics dd{font-size:18px}.px-lower,.px-side{grid-template-columns:minmax(0,1fr)}.px-node-list{padding-inline:6px}.px-sub-list li small{display:none}.px-node-head,.px-choice{grid-template-columns:minmax(0,1fr) 59px 38px 23px;gap:5px}.px-node-head{padding-inline-start:23px}.px-node-column{gap:5px}.px-node-title strong,.px-delay{font-size:15px}.px-flag{flex-basis:24px;block-size:18px;inline-size:24px}.px-radio{flex-basis:16px;block-size:16px}.px-choice[aria-pressed=true] .px-radio:after{block-size:7px;inline-size:7px}.px-choice,.px-choice-row.is-selected .px-choice{min-block-size:49px}.px-test-delay{inset-inline-end:7px}}", F_ = ".download-workbench,.download-section{--download-text:var(--theme-main-text,#eeeae4);--download-muted:color-mix(in srgb, var(--download-text) 65%, transparent);--download-line:color-mix(in srgb, var(--download-text) 12%, transparent);--download-signal:var(--theme-control-solid,#fbf7f0);font:var(--type-md,13px)/1.5 var(--font-sans,Inter, \"Segoe UI\", \"Microsoft YaHei\", sans-serif);color:var(--download-text)}.download-workbench *,.download-section *{box-sizing:border-box}.download-sr-only{clip-path:inset(50%);white-space:nowrap;width:1px;height:1px;position:absolute;overflow:hidden}.download-workbench__heading,.download-section{width:min(100%,1080px);margin-inline:auto;padding-inline:32px}.download-workbench__heading{padding-block:28px 24px}.download-workbench__eyebrow{color:var(--download-muted);font-size:var(--type-2xs,10px);letter-spacing:.12em;align-items:center;gap:8px;font-weight:600;display:flex}.download-workbench__heading h1{font-size:var(--type-3xl,22px);letter-spacing:-.03em;margin:8px 0;font-weight:650;line-height:1.25}.download-workbench__heading p{color:var(--download-muted);font-size:var(--type-sm,12px);margin:0}.download-section__heading{flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:40px;padding-block:4px 12px;display:flex}.download-section__heading h2{font-size:var(--type-md,13px);margin:0;font-weight:600}.download-section__hint{font-size:var(--type-sm,12px);color:var(--download-muted)}.download-section__heading>button:last-child{margin-inline-start:auto}.download-list{border-block-start:1px solid var(--download-line);margin:0;padding:0;list-style:none}.download-row{border-block-end:1px solid var(--download-line);grid-template-columns:36px minmax(0,1fr) auto;align-items:start;gap:8px 12px;min-inline-size:0;padding:16px 0;display:grid}.download-row__icon{border-radius:var(--radius-sm,6px);corner-shape:var(--sunday-g2-corner,superellipse(2));width:36px;height:36px;color:var(--download-muted);background:color-mix(in srgb, var(--download-text) 4%, transparent);place-items:center;display:grid}.download-row__body{min-width:0}.download-row__title{flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-height:20px;display:flex}.download-row__title strong{font-size:var(--type-md,13px);overflow-wrap:anywhere;min-width:0;font-weight:550;line-height:1.5}.download-row__version{font-size:var(--type-xs,11px);color:var(--download-muted);font-weight:400}.download-row__meta{color:var(--download-muted);font-size:var(--type-xs,11px);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-block-start:2px;line-height:1.7;display:flex}.download-state{align-items:center;gap:4px;display:inline-flex}.download-state.is-error,.download-error{color:color-mix(in srgb, var(--red,#f5555d) 70%, var(--download-text))}.download-row__progress{color:var(--download-muted);font-size:var(--type-2xs,10px);font-variant-numeric:tabular-nums;align-items:center;gap:12px;padding-block-start:8px;line-height:1;display:flex}.download-row__progress>span{text-align:end;min-width:32px}.download-progress{appearance:none;width:100%;height:var(--interaction-progress-height,6px);border-radius:var(--interaction-track-radius,2px);corner-shape:round;background:color-mix(in srgb, var(--download-text) 12%, transparent);color:var(--download-signal);border:0;flex:1;display:block;overflow:hidden}.download-progress::-webkit-progress-bar{background:color-mix(in srgb, var(--download-text) 12%, transparent);border-radius:inherit;corner-shape:inherit}.download-progress::-webkit-progress-value{background:var(--download-signal);border-radius:inherit;corner-shape:inherit;transition:width .18s ease-out}.download-progress::-moz-progress-bar{background:var(--download-signal);border-radius:inherit;corner-shape:inherit}.download-row__actions{align-items:center;gap:4px;padding-block-start:2px;display:flex}.download-section .btn{gap:6px;font-family:inherit}.download-section .download-action{border-radius:var(--radius-sm,6px);corner-shape:var(--sunday-g2-corner,superellipse(2));min-height:32px;font-size:var(--type-sm,12px);padding:0 12px}.download-section .download-icon-button{border-radius:var(--radius-sm,6px);corner-shape:var(--sunday-g2-corner,superellipse(2));justify-content:center;align-items:center;width:32px;height:32px;padding:0;display:inline-flex}.download-section button:focus-visible{outline:2px solid var(--blue,#79bcff);outline-offset:3px}.download-error{font-size:var(--type-sm,12px);overflow-wrap:anywhere;margin:8px 0 0;line-height:1.6}.download-row__path{color:var(--download-muted);font-size:var(--type-xs,11px);overflow-wrap:anywhere;margin:4px 0 0}.download-files{padding-block:24px 32px}.download-composer{margin:0 0 16px}.download-composer__line{border-radius:var(--radius,12px);corner-shape:var(--sunday-g2-corner,superellipse(2));border:1px solid var(--download-line);background:var(--theme-composer-background);color:var(--theme-composer-text);align-items:center;gap:12px;padding:8px 8px 8px 12px;display:flex}.download-composer__line>svg{opacity:.65}.download-composer__line input{min-width:0;font:inherit;color:inherit;background:0 0;border:0;outline:0;flex:1;padding:6px 0}.download-composer__line input::placeholder{color:color-mix(in srgb, var(--theme-composer-text) 45%, transparent)}.download-composer.is-dragging .download-composer__line{outline:2px solid var(--blue);outline-offset:2px}.download-composer__footer{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 12px;margin-block-start:4px;display:flex}.download-destination{color:var(--download-muted);font-size:var(--type-xs,11px);flex:220px;align-items:center;gap:6px;min-width:0;display:flex}.download-destination b{font:inherit;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.download-destination>:not(b){flex-shrink:0}.download-file-toolbar{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-block:0 16px;display:flex}.download-throughput{font-size:var(--type-xs,11px);font-variant-numeric:tabular-nums;color:var(--download-text);align-items:center;gap:6px;display:flex}.download-throughput>span{color:var(--download-muted)}.download-options{border-radius:var(--radius-sm,6px);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--theme-main-subtle-background);border:1px solid var(--download-line);margin-block:0 16px;padding:16px}.download-options .nx2-input{background:var(--theme-composer-background);color:var(--theme-composer-text)}.download-row__expanded{font-size:var(--type-sm,12px);color:var(--download-muted);grid-column:2/-1;gap:12px;padding-top:8px;display:grid}.download-detail-path{flex-wrap:wrap;gap:4px 12px;display:flex}.download-detail-path b{color:var(--download-text);overflow-wrap:anywhere;font-weight:400}.download-detail-controls{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.download-detail-controls .ui-select{min-width:110px}.download-empty{color:var(--download-muted);justify-content:center;align-items:center;gap:16px;padding:32px 16px;display:flex}.download-empty strong{font-size:var(--type-md,13px);color:var(--download-text);font-weight:500}.download-empty p{font-size:var(--type-sm,12px);margin:4px 0 0}.download-spin{animation:1.4s linear infinite download-spin}@keyframes download-spin{to{transform:rotate(360deg)}}html.download-document,.download-document body,.download-document #app,.download-document #app>.nx-mount{height:auto;min-height:0;overflow:visible}.download-document #app{max-height:40000px;overflow:auto}.download-document .nx-app.nx2.nx2--downloads{height:auto;min-height:0;display:block;overflow:visible}.nx2--downloads .nx2-body{flex:none;padding:0;overflow:visible}.nx2--downloads .nx2-main{min-height:0}.nx2--downloads .nx2-banner{border-bottom:1px solid var(--download-line);background:0 0;margin-inline:32px;padding:12px 0}@media (width<=720px){.download-workbench__heading,.download-section{padding-inline:20px}.download-workbench__heading{padding-block:24px 20px}.download-row{gap:8px 12px}.download-row__actions{flex-wrap:wrap;justify-content:end}.download-throughput>span{display:none}}@media (width<=440px){.download-workbench__heading,.download-section{padding-inline:16px}.download-row{grid-template-columns:28px minmax(0,1fr) auto;gap:8px}.download-row__icon{background:0 0;width:28px;height:32px}.download-row__actions{max-width:72px}.managed-downloads .download-row__actions{max-width:112px}.managed-downloads .download-action{white-space:normal;text-align:center}.download-section .download-action{padding-inline:8px}.download-composer__line{gap:8px}.download-composer__line>svg{display:none}.download-row__meta{gap:2px 8px}}@media (prefers-reduced-motion:reduce){.download-spin{animation:none}.download-progress::-webkit-progress-value{transition:none}}@media (forced-colors:active){.download-progress{forced-color-adjust:none;color:highlight;background:canvas;border:1px solid canvastext}.download-progress::-webkit-progress-bar{background:canvas}.download-progress::-webkit-progress-value{background:highlight}.download-row__icon{border:1px solid canvastext}.download-section .btn{border:1px solid buttontext}}", I_ = ".sunday-switch{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));--sunday-w:40px;--sunday-h:24px;--sunday-pad:3px;--sunday-thumb:16px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb));cursor:pointer;flex:none;align-items:center;display:inline-flex;position:relative}.sunday-switch--sm{--sunday-w:34px;--sunday-h:20px;--sunday-pad:2px;--sunday-thumb:14px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb))}.sunday-switch__input{z-index:2;opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;inset:0}.sunday-switch__input:disabled{cursor:not-allowed}.sunday-switch__track{width:var(--sunday-w);height:var(--sunday-h);border:1px solid color-mix(in srgb, var(--sunday-area-text) 18%, transparent);border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--sunday-area-text) 6%, transparent);transition:background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);flex:none;position:relative}.sunday-switch__thumb{top:var(--sunday-pad);left:var(--sunday-pad);width:var(--sunday-thumb);height:var(--sunday-thumb);border-radius:calc(var(--radius-sm) / 2);corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--sunday-area-text) 46%, transparent);transition:transform var(--dur-slow) var(--ease-out), background-color var(--dur-base) var(--ease-out);position:absolute}.sunday-switch:hover .sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 32%, transparent)}.sunday-switch:hover .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 62%, transparent)}.sunday-switch__input:checked+.sunday-switch__track{border-color:var(--sunday-signal);background:var(--sunday-signal)}.sunday-switch__input:checked+.sunday-switch__track .sunday-switch__thumb{background:var(--sunday-signal-ink);transform:translateX(var(--sunday-travel))}.sunday-switch:hover .sunday-switch__input:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink));background:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink))}.sunday-switch__input:focus-visible+.sunday-switch__track{outline:2px solid var(--blue);outline-offset:2px}.sunday-switch:has(.sunday-switch__input:disabled){cursor:not-allowed}.sunday-switch__input:disabled+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 10%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 4%, transparent)}.sunday-switch__input:disabled+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 24%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 12%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 12%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 44%, transparent);transform:translateX(var(--sunday-travel))}.sunday-switch__label{color:inherit;font-size:inherit;white-space:nowrap;margin-inline-start:var(--space-2);line-height:1.3}@media (prefers-reduced-motion:reduce){.sunday-switch__track,.sunday-switch__thumb{transition:none}}.btn{justify-content:center;align-items:center;gap:var(--space-1);font:inherit;white-space:nowrap;cursor:pointer;transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);border:1px solid #0000;display:inline-flex}.btn:disabled{opacity:.45;cursor:default}.btn:not(:disabled):active{transform:translateY(1px)}.btn--secondary,.btn--primary,.btn--quiet{corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:12px;min-height:32px;padding:8px 11px;font-size:13px}.btn--primary{background:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0));color:var(--settings-control-text,var(--theme-control-text,#2e3138))}.btn--primary.btn--material{background:var(--settings-control-background,var(--theme-control-background,var(--theme-control-solid,#fbf7f0)));background-image:var(--theme-control-image,none);background-size:var(--theme-control-image-size,auto);background-repeat:var(--theme-control-image-repeat,no-repeat);-webkit-backdrop-filter:var(--theme-control-glass-filter,none);backdrop-filter:var(--theme-control-glass-filter,none);background-position:50%}.btn--primary:hover:not(:disabled){filter:brightness(.94)}.btn--secondary{background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent);color:var(--settings-main-text,var(--theme-main-text,#f2efeb))}.btn--secondary:hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--secondary:active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-press), transparent)}:is(.btn--quiet,.btn--ghost){color:var(--settings-main-text,var(--theme-main-text,#f2efeb));background:0 0}:is(.btn--quiet,.btn--ghost):hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}:is(.btn--quiet,.btn--ghost):active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--ghost{border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));min-height:32px;padding:0 7px;font-size:12px}.btn--danger{color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)))}.btn--danger:hover:not(:disabled){color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)));background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}.btn.btn--sm{border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));min-height:30px;padding:0 14px;font-size:12px}@media (prefers-reduced-motion:reduce){.btn{transition:none}.btn:not(:disabled):active{transform:none}}.sunday-checkbox{--checkbox-size:16px;--checkbox-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));appearance:none;box-sizing:border-box;width:var(--checkbox-size);height:var(--checkbox-size);min-width:var(--checkbox-size);border:1px solid color-mix(in srgb, var(--checkbox-area-text) 30%, transparent);border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--checkbox-area-text) 6%, transparent);cursor:pointer;flex:none;place-content:center;margin:0;padding:0;display:inline-grid}.sunday-checkbox:after{content:\"\";width:calc(var(--checkbox-size) * .44);height:calc(var(--checkbox-size) * .22);border-left:2px solid var(--settings-control-text,var(--theme-control-text,#2e3138));border-bottom:2px solid var(--settings-control-text,var(--theme-control-text,#2e3138));transform:rotate(-45deg)translateY(-1px)scale(0)}.sunday-checkbox:not(:checked):not(:disabled):hover{background:color-mix(in srgb, var(--checkbox-area-text) var(--alpha-hover), transparent)}.sunday-checkbox:not(:checked):not(:disabled):active{background:color-mix(in srgb, var(--checkbox-area-text) var(--alpha-active), transparent)}.sunday-checkbox:checked{border-color:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0));background:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0))}.sunday-checkbox:checked:after{transform:rotate(-45deg)translateY(-1px)scale(1)}.sunday-checkbox:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.sunday-checkbox:disabled{opacity:.45;cursor:not-allowed}.sunday-segmented{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));border:1px solid color-mix(in srgb, var(--sunday-area-text) var(--alpha-active), transparent);border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--sunday-area-text) 4%, transparent);isolation:isolate;width:fit-content;max-width:100%;padding:2px;display:inline-flex;position:relative}.sunday-segmented__indicator{z-index:0;border-radius:calc(var(--radius-sm) - 2px);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--sunday-signal);opacity:0;pointer-events:none;width:0;height:calc(100% - 4px);position:absolute;top:2px;left:0}.sunday-segmented[data-ready=true] .sunday-segmented__indicator{opacity:1;transition:transform var(--dur-slow) var(--ease-emphasized), width var(--dur-slow) var(--ease-emphasized), opacity var(--dur-fast) linear}.sunday-segmented__item{z-index:1;height:var(--interaction-height-sm);padding:0 var(--space-3);border-radius:calc(var(--radius-sm) - 2px);corner-shape:var(--sunday-g2-corner,superellipse(2));color:color-mix(in srgb, var(--sunday-area-text) 66%, transparent);font:inherit;white-space:nowrap;cursor:pointer;transition:color var(--dur-base) var(--ease-out);background:0 0;border:0;font-size:12px;font-weight:650;line-height:1;position:relative}.sunday-segmented__item:hover{color:var(--sunday-area-text)}.sunday-segmented__item[aria-checked=true]{color:var(--sunday-signal-ink)}.sunday-segmented__item:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.sunday-segmented:not([data-ready=true]) .sunday-segmented__item[aria-checked=true]{background:var(--sunday-signal);color:var(--sunday-signal-ink)}.sunday-range{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));gap:var(--space-2);width:100%;min-width:0;display:grid}.sunday-range--bare{flex:auto;width:auto;display:block}.sunday-range__head{justify-content:space-between;align-items:baseline;gap:var(--space-3);display:flex}.sunday-range__label{color:color-mix(in srgb, var(--sunday-area-text) 72%, transparent);font-size:12px;font-weight:500}.sunday-range__value{color:var(--sunday-area-text);font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-size:11px}.sunday-range__track{height:18px;position:relative}.sunday-range__track:before{content:\"\";height:var(--interaction-track);border-radius:var(--interaction-track-radius);corner-shape:round;background:color-mix(in srgb, var(--sunday-area-text) 16%, transparent);position:absolute;top:50%;left:0;right:0;transform:translateY(-50%)}.sunday-range__fill{width:var(--sunday-range-fill,0%);height:var(--interaction-track);border-radius:var(--interaction-track-radius);corner-shape:round;background:var(--sunday-signal);position:absolute;top:50%;left:0;transform:translateY(-50%)}.sunday-range__input{z-index:1;cursor:pointer;appearance:none;background:0 0;width:100%;height:18px;margin:0;display:block;position:relative}.sunday-range__input:focus{outline:none}.sunday-range__input::-webkit-slider-runnable-track{background:0 0;height:18px}.sunday-range__input::-webkit-slider-thumb{box-sizing:border-box;width:var(--interaction-thumb);height:var(--interaction-thumb);border:1.5px solid var(--sunday-signal-ink);corner-shape:round;background:var(--sunday-signal);cursor:pointer;appearance:none;transition:border-color var(--dur-base) var(--ease-out);border-radius:50%;margin-top:1px}.sunday-range__input:focus-visible::-webkit-slider-thumb{outline:2px solid var(--blue);outline-offset:2px}.sunday-range__input::-moz-range-track{background:0 0;height:18px}.sunday-range__input::-moz-range-thumb{box-sizing:border-box;width:var(--interaction-thumb);height:var(--interaction-thumb);border:1.5px solid var(--sunday-signal-ink);corner-shape:round;background:var(--sunday-signal);cursor:pointer;border-radius:50%}@supports ((-moz-appearance:none)){.sunday-range__input:focus-visible{border-radius:var(--radius-sm);corner-shape:round;outline:2px solid var(--blue);outline-offset:4px}}:is(.sunday-range:has(.sunday-range__input:disabled) .sunday-range__label,.sunday-range:has(.sunday-range__input:disabled) .sunday-range__value){color:color-mix(in srgb, var(--sunday-area-text) 45%, transparent)}.sunday-range:has(.sunday-range__input:disabled) .sunday-range__fill{background:color-mix(in srgb, var(--sunday-area-text) 16%, transparent)}.sunday-range__input:disabled{cursor:not-allowed}.sunday-range__input:disabled::-webkit-slider-thumb{border-color:color-mix(in srgb, var(--sunday-area-text) 24%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 8%, transparent);cursor:not-allowed}.sunday-range__input:disabled::-moz-range-thumb{border-color:color-mix(in srgb, var(--sunday-area-text) 24%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 8%, transparent)}.sunday-progress{width:100%;height:var(--interaction-progress-height);border-radius:var(--interaction-track-radius);corner-shape:round;background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) 14%, transparent);position:relative;overflow:hidden}.sunday-progress__fill{border-radius:inherit;corner-shape:inherit;background:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));width:0;height:100%;transition:width var(--dur-slow) var(--ease-out);display:block}.sunday-progress--indeterminate .sunday-progress__fill{animation:1.4s ease-in-out infinite alternate sunday-progress-indeterminate}.sunday-motion-preview-reduced .sunday-progress--indeterminate .sunday-progress__fill{animation:none}@keyframes sunday-progress-indeterminate{0%{transform:translate(0)}to{transform:translate(185.7%)}}:where(.btn--secondary,.btn--ghost,.btn-primary,.btn-primary-sm){transition:transform var(--dur-fast) var(--ease-out)}:where(.btn--secondary,.btn--ghost,.btn-primary,.btn-primary-sm):not(:disabled):active{transform:translateY(1px)}@media (prefers-reduced-motion:reduce){.sunday-progress--indeterminate .sunday-progress__fill{animation:none}.sunday-segmented__indicator,.sunday-segmented__item,.sunday-progress__fill{transition:none}.sunday-range__input::-webkit-slider-thumb{transition:none}:where(.btn--secondary,.btn--ghost,.btn-primary,.btn-primary-sm):not(:disabled):active{transform:none}}", L_ = ".btn{justify-content:center;align-items:center;gap:var(--space-1);font:inherit;white-space:nowrap;cursor:pointer;transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);border:1px solid #0000;display:inline-flex}.btn:disabled{opacity:.45;cursor:default}.btn:not(:disabled):active{transform:translateY(1px)}.btn--secondary,.btn--primary,.btn--quiet{corner-shape:var(--sunday-g2-corner,superellipse(2));border-radius:12px;min-height:32px;padding:8px 11px;font-size:13px}.btn--primary{background:var(--settings-control-solid,var(--theme-control-solid,#fbf7f0));color:var(--settings-control-text,var(--theme-control-text,#2e3138))}.btn--primary.btn--material{background:var(--settings-control-background,var(--theme-control-background,var(--theme-control-solid,#fbf7f0)));background-image:var(--theme-control-image,none);background-size:var(--theme-control-image-size,auto);background-repeat:var(--theme-control-image-repeat,no-repeat);-webkit-backdrop-filter:var(--theme-control-glass-filter,none);backdrop-filter:var(--theme-control-glass-filter,none);background-position:50%}.btn--primary:hover:not(:disabled){filter:brightness(.94)}.btn--secondary{background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent);color:var(--settings-main-text,var(--theme-main-text,#f2efeb))}.btn--secondary:hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--secondary:active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-press), transparent)}:is(.btn--quiet,.btn--ghost){color:var(--settings-main-text,var(--theme-main-text,#f2efeb));background:0 0}:is(.btn--quiet,.btn--ghost):hover:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}:is(.btn--quiet,.btn--ghost):active:not(:disabled){background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-active), transparent)}.btn--ghost{border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));min-height:32px;padding:0 7px;font-size:12px}.btn--danger{color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)))}.btn--danger:hover:not(:disabled){color:color-mix(in srgb, var(--red) 55%, var(--settings-main-text,var(--theme-main-text,#f2efeb)));background:color-mix(in srgb, var(--settings-main-text,var(--theme-main-text,#f2efeb)) var(--alpha-hover), transparent)}.btn.btn--sm{border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));min-height:30px;padding:0 14px;font-size:12px}@media (prefers-reduced-motion:reduce){.btn{transition:none}.btn:not(:disabled):active{transform:none}}", R_ = ".sunday-switch{--sunday-signal:var(--settings-control-solid,var(--theme-control-solid,var(--theme-control-background,#fbf7f0)));--sunday-signal-ink:var(--settings-control-text,var(--theme-control-text,#2e3138));--sunday-area-text:var(--settings-main-text,var(--theme-main-text,#f2efeb));--sunday-w:40px;--sunday-h:24px;--sunday-pad:3px;--sunday-thumb:16px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb));cursor:pointer;flex:none;align-items:center;display:inline-flex;position:relative}.sunday-switch--sm{--sunday-w:34px;--sunday-h:20px;--sunday-pad:2px;--sunday-thumb:14px;--sunday-travel:calc(var(--sunday-w) - 2px - (var(--sunday-pad) * 2) - var(--sunday-thumb))}.sunday-switch__input{z-index:2;opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;inset:0}.sunday-switch__input:disabled{cursor:not-allowed}.sunday-switch__track{width:var(--sunday-w);height:var(--sunday-h);border:1px solid color-mix(in srgb, var(--sunday-area-text) 18%, transparent);border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--sunday-area-text) 6%, transparent);transition:background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);flex:none;position:relative}.sunday-switch__thumb{top:var(--sunday-pad);left:var(--sunday-pad);width:var(--sunday-thumb);height:var(--sunday-thumb);border-radius:calc(var(--radius-sm) / 2);corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--sunday-area-text) 46%, transparent);transition:transform var(--dur-slow) var(--ease-out), background-color var(--dur-base) var(--ease-out);position:absolute}.sunday-switch:hover .sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 32%, transparent)}.sunday-switch:hover .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 62%, transparent)}.sunday-switch__input:checked+.sunday-switch__track{border-color:var(--sunday-signal);background:var(--sunday-signal)}.sunday-switch__input:checked+.sunday-switch__track .sunday-switch__thumb{background:var(--sunday-signal-ink);transform:translateX(var(--sunday-travel))}.sunday-switch:hover .sunday-switch__input:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink));background:color-mix(in srgb, var(--sunday-signal) 92%, var(--sunday-signal-ink))}.sunday-switch__input:focus-visible+.sunday-switch__track{outline:2px solid var(--blue);outline-offset:2px}.sunday-switch:has(.sunday-switch__input:disabled){cursor:not-allowed}.sunday-switch__input:disabled+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 10%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 4%, transparent)}.sunday-switch__input:disabled+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 24%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track{border-color:color-mix(in srgb, var(--sunday-area-text) 12%, transparent);background:color-mix(in srgb, var(--sunday-area-text) 12%, transparent)}.sunday-switch__input:disabled:checked+.sunday-switch__track .sunday-switch__thumb{background:color-mix(in srgb, var(--sunday-area-text) 44%, transparent);transform:translateX(var(--sunday-travel))}.sunday-switch__label{color:inherit;font-size:inherit;white-space:nowrap;margin-inline-start:var(--space-2);line-height:1.3}@media (prefers-reduced-motion:reduce){.sunday-switch__track,.sunday-switch__thumb{transition:none}}", z_ = ".ui-select{--ui-select-arrow-inset:11px;--ui-select-arrow-size:7px;--ui-select-arrow-gap:var(--space-1);min-width:0;position:relative}.ui-select-trigger{border:1px solid color-mix(in srgb, var(--settings-control-text,var(--theme-control-text,#f4f1ec)) 12%, transparent);border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));background:color-mix(in srgb, var(--settings-control-solid,var(--theme-control-solid,#242424)) 70%, transparent);width:100%;min-height:32px;color:var(--settings-control-text,var(--theme-control-text,#f4f1ec));padding:0 calc(var(--ui-select-arrow-inset) + var(--ui-select-arrow-size) + var(--ui-select-arrow-gap)) 0 var(--space-2);text-align:left;align-items:center;font-size:13px;display:inline-flex}.ui-select-trigger:disabled{opacity:.45;cursor:default}.ui-select-trigger span:first-child{white-space:nowrap;text-overflow:ellipsis;min-width:0;overflow:hidden}.ui-select-arrow{right:var(--ui-select-arrow-inset);width:var(--ui-select-arrow-size);height:var(--ui-select-arrow-size);opacity:.7;transition:transform var(--dur-fast) var(--ease-out);border-bottom:1.5px solid;border-right:1.5px solid;position:absolute;top:50%;transform:translateY(-65%)rotate(45deg)}.ui-select.open .ui-select-arrow{transform:translateY(-35%)rotate(225deg)}.ui-select-menu{z-index:var(--ui-select-layer,var(--z-popover,60));border:1px solid color-mix(in srgb, currentColor 12%, transparent);border-radius:var(--radius);corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--settings-control-solid,var(--theme-control-background,#242424));max-height:320px;color:var(--settings-control-text,var(--theme-control-text,#f4f1ec));box-shadow:var(--shadow-md);transform-origin:top;gap:4px;padding:6px;display:grid;position:fixed;top:0;left:0;overflow:auto}.ui-select-menu--up{transform-origin:bottom}.ui-select-group{gap:2px;display:grid}.ui-select-group+.ui-select-group{border-top:1px solid color-mix(in srgb, currentColor 12%, transparent);margin-top:6px;padding-top:6px}.ui-select-group-label{color:color-mix(in srgb, currentColor 72%, transparent);white-space:nowrap;text-overflow:ellipsis;padding:4px 9px 3px;font-size:12px;font-weight:700;line-height:1.35;overflow:hidden}.ui-select-option{min-height:30px;color:inherit;text-align:left;white-space:nowrap;text-overflow:ellipsis;background:0 0;border:0;border-radius:0;padding:5px 9px;font-size:13px;line-height:1.35;display:block;position:relative;overflow:hidden}.ui-select-option:before{content:\"\";pointer-events:none;-webkit-mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);-webkit-mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);mask-image:linear-gradient(to right, #0003 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), #0003 100%);background:0 0;border-radius:0;position:absolute;inset:0}.ui-select-option:hover:before,.ui-select-option:focus-visible:before{background:color-mix(in srgb, currentColor var(--alpha-hover), transparent)}.ui-select-option:focus-visible{outline:none}.ui-select-option.active:before{background:color-mix(in srgb, currentColor var(--alpha-active), transparent)}.ui-select-option.active.active-accent{color:var(--green,#32d17d);background:0 0}.ui-select-option.separator-before{margin-top:7px;position:relative}.ui-select-option.separator-before:after{content:\"\";background:color-mix(in srgb, currentColor 16%, transparent);height:1px;position:absolute;top:-4px;left:9px;right:9px}.ui-select-option.disabled{opacity:.45;cursor:default}@media (prefers-reduced-motion:reduce){.ui-select-arrow{transition:none}}.ui-select-search-row{z-index:1;background:inherit;padding-block:2px 6px;position:sticky;top:-6px}.ui-select-search{box-sizing:border-box;width:100%;min-height:32px;color:inherit;background:color-mix(in srgb, currentColor 6%, transparent);border:1px solid color-mix(in srgb, currentColor 18%, transparent);border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));font:inherit;padding-inline:8px}.ui-select-menu--search{scroll-padding-top:44px}.ui-select-menu--directory{overscroll-behavior:contain;scrollbar-width:thin;grid-template-columns:minmax(0,1fr);align-content:start;scroll-padding-top:56px}.ui-select-menu--directory .ui-select-search-row{align-items:center;padding:4px 2px 8px;display:flex}.ui-select-menu--directory .ui-select-search-row>svg,.ui-select-menu--directory .ui-select-search-row>span{pointer-events:none;color:color-mix(in srgb, currentColor 72%, transparent);position:absolute}.ui-select-menu--directory .ui-select-search-row>svg{left:13px}.ui-select-menu--directory .ui-select-search-row>span{font-variant-numeric:tabular-nums;font-size:12px;right:13px}.ui-select-menu--directory .ui-select-search{border:1px solid #0000;outline:none;min-height:38px;padding-inline:33px 46px;font-size:13px}.ui-select-menu--directory .ui-select-search::placeholder{color:color-mix(in srgb, currentColor 68%, transparent)}.ui-select-menu--directory .ui-select-search:focus{border-color:color-mix(in srgb, currentColor 40%, transparent)}.ui-select-menu--directory .ui-select-group{grid-template-columns:minmax(0,1fr);min-width:0}.ui-select-menu--directory .ui-select-group-label{padding-block:7px 4px;font-weight:500}.ui-select-menu--directory .ui-select-option{border-radius:var(--radius-sm);corner-shape:var(--sunday-g2-corner,superellipse(2));min-height:36px;padding:7px 11px;scroll-margin-top:4px}.ui-select-menu--directory .ui-select-option:before{display:none}.ui-select-menu--directory .ui-select-option:hover{background:color-mix(in srgb, currentColor 5%, transparent)}.ui-select-menu--directory .ui-select-option.active{background:color-mix(in srgb, currentColor 10%, transparent)}.ui-select-menu--directory .ui-select-option:focus-visible{outline-offset:-2px;outline:1px solid}.ui-select-caption{justify-content:space-between;align-items:baseline;gap:10px;display:flex}.ui-select-caption>span,.ui-select-option[data-secondary]:after{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.ui-select-caption:after,.ui-select-option[data-secondary]:after{color:color-mix(in srgb, currentColor 72%, transparent);font-size:11.5px;font-weight:400}.ui-select-caption:after{content:attr(data-meta);font-variant-numeric:tabular-nums}.ui-select-option[data-secondary]:after{content:attr(data-secondary);margin-top:2px;display:block}.ui-select-more{color:inherit;font:inherit;background:0 0;border:0;padding:10px}.ui-select-menu--inline{z-index:auto;background:var(--settings-main-solid,var(--theme-main-background));height:100%;max-height:none;color:inherit;box-shadow:none;border:none;border-radius:0;padding:0 8px 0 0;position:relative;inset:auto}.ui-select-menu--inline .ui-select-search-row{top:0}";
 //#endregion
 //#region ../src/lamtools_core/plugins/bundled/network-exploration/ui/src/page.mjs
-function lg(e, t) {
-	if (t.addStyle) return t.addStyle(`${og}\n${rg}\n${sg}\n${cg}\n${ag}\n${ig}`);
+function B_(e, t) {
+	if (t.addStyle) return t.addStyle(`${L_}\n${N_}\n${R_}\n${z_}\n${P_}\n${I_}\n${F_}`);
 	let n = e.ownerDocument, r = n.createElement("style");
-	return r.nonce = n.querySelector("style[nonce]")?.nonce || "", r.dataset.networkPluginStyle = "true", r.textContent = `${og}\n${rg}\n${sg}\n${cg}\n${ag}\n${ig}`, n.head.append(r), () => r.remove();
+	return r.nonce = n.querySelector("style[nonce]")?.nonce || "", r.dataset.networkPluginStyle = "true", r.textContent = `${L_}\n${N_}\n${R_}\n${z_}\n${P_}\n${I_}\n${F_}`, n.head.append(r), () => r.remove();
 }
-function ug(e, t) {
-	return fg(e, t, Uh);
+function V_(e, t) {
+	return U_(e, t, y_);
 }
-function dg(e, t) {
-	return fg(e, t, ng);
+function H_(e, t) {
+	return U_(e, t, M_);
 }
-function fg(e, t, n) {
-	let r = lg(e, t), i = !1, a = document.createElement("div");
-	a.className = n === ng ? "nx-mount nx-mount--quick" : "nx-mount", a.addEventListener("click", (e) => {
+function U_(e, t, n) {
+	let r = B_(e, t), i = !1, a = document.createElement("div");
+	a.className = n === M_ ? "nx-mount nx-mount--quick" : "nx-mount", a.addEventListener("click", (e) => {
 		let t = e.target.closest?.("button"), n = t?.form;
 		e.defaultPrevented || t?.type !== "submit" || !n || !a.contains(n) || (e.preventDefault(), !t.disabled && n.reportValidity() && n.dispatchEvent(new SubmitEvent("submit", {
 			submitter: t,
 			bubbles: !0,
 			cancelable: !0
 		})));
-	}), e.append(a), pg++;
+	}), e.append(a), W_++;
 	let o = e.closest(".split-plugin-page");
 	o?.classList.add("nx-host");
 	let s = e.closest(".workspace-main");
 	s?.classList.add("nx-plugin-full");
 	let c = As(n, { context: t });
-	c.config.idPrefix = `network-${pg}`;
+	c.config.idPrefix = `network-${W_}`;
 	let l = () => {
 		i || (i = !0, t.signal?.removeEventListener("abort", l), c.unmount(), r(), a.remove(), o?.classList.remove("nx-host"), s?.classList.remove("nx-plugin-full"));
 	};
@@ -21034,6 +21940,6 @@ function fg(e, t, n) {
 	}
 	return t.signal?.addEventListener("abort", l, { once: !0 }), l;
 }
-var pg = 0;
+var W_ = 0;
 //#endregion
-export { ug as mount, dg as mountQuick, Hs as setLanguage };
+export { V_ as mount, H_ as mountQuick, Us as setLanguage };

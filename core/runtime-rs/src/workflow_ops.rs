@@ -115,6 +115,7 @@ fn saved_payload(document: Value) -> WorkflowOperationResult<Value> {
 struct ActiveRun {
     thread_id: String,
     cancellation: Arc<AtomicBool>,
+    accepting_cancellation: bool,
 }
 
 fn active_runs() -> &'static Mutex<HashMap<String, ActiveRun>> {
@@ -123,6 +124,16 @@ fn active_runs() -> &'static Mutex<HashMap<String, ActiveRun>> {
 }
 
 struct ActiveRunGuard(String);
+
+impl ActiveRunGuard {
+    fn stop_accepting_cancellation(&self) {
+        if let Ok(mut runs) = active_runs().lock() {
+            if let Some(run) = runs.get_mut(&self.0) {
+                run.accepting_cancellation = false;
+            }
+        }
+    }
+}
 
 impl Drop for ActiveRunGuard {
     fn drop(&mut self) {
@@ -150,6 +161,7 @@ fn register_active_run(
         ActiveRun {
             thread_id: thread_id.to_owned(),
             cancellation: Arc::clone(&cancellation),
+            accepting_cancellation: true,
         },
     );
     Ok((cancellation, ActiveRunGuard(run_id.to_owned())))
@@ -160,7 +172,7 @@ fn cancel_active_run(thread_id: &str, run_id: &str) -> bool {
         return false;
     };
     let matches = runs.iter().filter(|(id, run)| {
-        (run_id.is_empty() || id.as_str() == run_id)
+        run.accepting_cancellation && (run_id.is_empty() || id.as_str() == run_id)
             && (thread_id.is_empty() || run.thread_id == thread_id)
     });
     let mut cancelled = false;
@@ -182,6 +194,15 @@ fn run_workflow(
     store: &WorkflowStore,
     params: &Value,
     project_root: Option<&Path>,
+) -> WorkflowOperationResult<Value> {
+    let document = find_document(store, params, project_root)?;
+    run_workflow_document(params, document, None)
+}
+
+fn run_workflow_document(
+    params: &Value,
+    document: Value,
+    claimed: Option<Arc<AtomicBool>>,
 ) -> WorkflowOperationResult<Value> {
     let permissions = params.get("permissions").or_else(|| {
         params
@@ -213,7 +234,6 @@ fn run_workflow(
             "This mobile runner does not support resumed or partial workflow runs yet.".into(),
         ));
     }
-    let document = find_document(store, params, project_root)?;
     let inputs = match params.get("inputs") {
         None | Some(Value::Null) => serde_json::Map::new(),
         Some(Value::Object(inputs)) => inputs.clone(),
@@ -240,7 +260,13 @@ fn run_workflow(
     } else {
         thread_id
     };
-    let (cancellation, _active_run) = register_active_run(&run_id, &thread_id)?;
+    let (cancellation, _active_run) = match claimed {
+        Some(cancellation) => (cancellation, None),
+        None => {
+            let (cancellation, guard) = register_active_run(&run_id, &thread_id)?;
+            (cancellation, Some(guard))
+        }
+    };
     let result = run_document(&document, &inputs, &NoExternalNodes, Some(&cancellation))
         .map_err(|error| WorkflowOperationError::Invalid(error.to_string()))?;
     let mut node_states = serde_json::Map::new();
@@ -632,11 +658,33 @@ fn queue_list(
     })
 }
 
+pub struct QueuedWorkflow {
+    queue_id: String,
+    run_id: String,
+    thread_id: String,
+    document: Value,
+    params: Value,
+}
+
 fn enqueue_workflow(
     store: &WorkflowStore,
     params: &Value,
     project_root: Option<&Path>,
 ) -> WorkflowOperationResult<Value> {
+    let (accepted, launch) = prepare_enqueue(store, params, project_root)?;
+    match launch {
+        Some(launch) => execute_enqueue(store, launch, project_root),
+        None => Ok(accepted),
+    }
+}
+
+/// Return after the queue record is persisted. Native callers schedule the
+/// same executor off their message thread rather than waiting for completion.
+pub fn prepare_enqueue(
+    store: &WorkflowStore,
+    params: &Value,
+    project_root: Option<&Path>,
+) -> WorkflowOperationResult<(Value, Option<QueuedWorkflow>)> {
     let document = find_document(store, params, project_root)?;
     let workflow_id = document["resource"]["id"].as_str().unwrap_or_default();
     let workflow_name = document["resource"]["name"].as_str().unwrap_or_default();
@@ -701,40 +749,85 @@ fn enqueue_workflow(
         project_root,
         |items| {
             if let Some(existing) = queue_record_by_id(items, &queue_id, &run_id) {
-                return (existing.clone(), false);
+                let explicit_run = !text_field(params, &["run_id", "runId"]).is_empty();
+                if ["workflow_id", "workflow_revision", "thread_id", "inputs"].iter()
+                    .any(|key| existing[*key] != item[*key])
+                    || (explicit_run && existing["run_id"] != item["run_id"])
+                {
+                    return Err(WorkflowOperationError::Invalid("workflow queue identity already belongs to another request".into()));
+                }
+                return Ok((existing.clone(), false));
+            }
+            while items.len() >= MAX_QUEUE_ITEMS {
+                let oldest_finished = items.iter().position(|entry| entry["status"].as_str()
+                    .is_some_and(|status| TERMINAL_QUEUE_STATUSES.contains(&status)));
+                let Some(index) = oldest_finished else {
+                    return Err(WorkflowOperationError::Invalid("workflow queue is full".into()));
+                };
+                items.remove(index);
             }
             items.push(item.clone());
-            if items.len() > MAX_QUEUE_ITEMS {
-                let remove_count = items.len() - MAX_QUEUE_ITEMS;
-                items.drain(0..remove_count);
-            }
-            (item.clone(), true)
+            Ok((item.clone(), true))
         },
-    )?;
-    if !is_new {
-        return Ok(queue_envelope(accepted));
-    }
+    )??;
+
+    let launch = if is_new {
+        let mut run_params = params.clone();
+        if let Some(object) = run_params.as_object_mut() {
+            object.insert("workflow_id".into(), Value::String(workflow_id.into()));
+            object.insert("thread_id".into(), Value::String(thread_id.clone()));
+            object.insert("run_id".into(), Value::String(run_id.clone()));
+        }
+        Some(QueuedWorkflow { queue_id, run_id, thread_id, document, params: run_params })
+    } else {
+        None
+    };
+    Ok((queue_envelope(accepted), launch))
+}
+
+pub fn execute_enqueue(
+    store: &WorkflowStore,
+    launch: QueuedWorkflow,
+    project_root: Option<&Path>,
+) -> WorkflowOperationResult<Value> {
+    let QueuedWorkflow { queue_id, run_id, thread_id, document, params } = launch;
+    let registered = register_active_run(&run_id, &thread_id);
+    let owner = Uuid::new_v4().simple().to_string();
     let started_at = timestamp();
-    let _ = store.mutate_runtime_records(
+    let claim = store.mutate_runtime_records(
         WorkflowRuntimeBucket::Queue,
         project_root,
         |items| {
-            if let Some(item) = items.iter_mut().find(|item| {
+            let entry = items.iter_mut().find(|item| {
                 item["queue_id"].as_str() == Some(queue_id.as_str())
-            }) {
-                item["status"] = Value::String("running".into());
-                item["started_at"] = Value::String(started_at.clone());
-                item["updated_at"] = Value::String(started_at.clone());
+                    && item["run_id"].as_str() == Some(run_id.as_str())
+            })?;
+            if entry["status"] != "queued" {
+                return Some((entry.clone(), false));
             }
+            if let Err(error) = &registered {
+                entry["status"] = Value::String("failed".into());
+                entry["error"] = Value::String(error.to_string());
+                entry["finished_at"] = Value::String(started_at.clone());
+                entry["updated_at"] = Value::String(started_at.clone());
+                return Some((entry.clone(), false));
+            }
+            entry["status"] = Value::String("running".into());
+            entry["run_owner"] = Value::String(owner.clone());
+            entry["started_at"] = Value::String(started_at.clone());
+            entry["updated_at"] = Value::String(started_at.clone());
+            Some((entry.clone(), true))
         },
     )?;
-    let mut run_params = params.clone();
-    if let Some(object) = run_params.as_object_mut() {
-        object.insert("workflow_id".into(), Value::String(workflow_id.into()));
-        object.insert("thread_id".into(), Value::String(thread_id));
-        object.insert("run_id".into(), Value::String(run_id.clone()));
+    let Some((accepted, claimed)) = claim else {
+        return Err(WorkflowOperationError::NotFound("workflow queue item".into()));
+    };
+    if !claimed {
+        return Ok(queue_envelope(accepted));
     }
-    let result = run_workflow(store, &run_params, project_root);
+    let (cancellation, active_run) = registered?;
+    let result = run_workflow_document(&params, document, Some(Arc::clone(&cancellation)));
+    active_run.stop_accepting_cancellation();
     let finished_at = timestamp();
     let (status, run, error) = match result {
         Ok(response) => {
@@ -768,15 +861,26 @@ fn enqueue_workflow(
         |items| {
             let Some(item) = items
                 .iter_mut()
-                .find(|item| item["queue_id"].as_str() == Some(queue_id.as_str()))
+                .find(|item| item["queue_id"].as_str() == Some(queue_id.as_str())
+                    && item["run_id"].as_str() == Some(run_id.as_str()))
             else {
                 return None;
             };
-            item["status"] = Value::String(status.into());
+            if item["status"] != "running" || item["run_owner"].as_str() != Some(owner.as_str()) {
+                return Some(item.clone());
+            }
+            let cancelled = cancellation.load(Ordering::SeqCst);
+            item["status"] = Value::String(if cancelled { "cancelled" } else { status }.into());
             item["updated_at"] = Value::String(finished_at.clone());
             item["finished_at"] = Value::String(finished_at.clone());
             item["result"] = run.clone();
-            item["error"] = Value::String(error.clone());
+            item["error"] = Value::String(if cancelled { "cancelled".into() } else { error.clone() });
+            if cancelled && item["result"].is_object() {
+                item["result"]["status"] = Value::String("cancelled".into());
+            }
+            if let Some(record) = item.as_object_mut() {
+                record.remove("run_owner");
+            }
             Some(item.clone())
         },
     )?;
@@ -795,20 +899,6 @@ fn cancel_queue_item(
             "queue_id or run_id is required".into(),
         ));
     }
-    let existing = store
-        .runtime_records(WorkflowRuntimeBucket::Queue, project_root)?
-        .into_iter()
-        .find(|item| queue_record_by_id(std::slice::from_ref(item), &queue_id, &run_id).is_some())
-        .ok_or_else(|| WorkflowOperationError::NotFound("workflow queue item".into()))?;
-    let status = existing["status"].as_str().unwrap_or_default();
-    let cancellation_requested = if status == "running" {
-        cancel_active_run(
-            existing["thread_id"].as_str().unwrap_or_default(),
-            existing["run_id"].as_str().unwrap_or_default(),
-        )
-    } else {
-        false
-    };
     let cancelled_at = timestamp();
     let updated = store.mutate_runtime_records(
         WorkflowRuntimeBucket::Queue,
@@ -820,6 +910,18 @@ fn cancel_queue_item(
             }) else {
                 return None;
             };
+            let cancellation_requested = if item["status"] == "running" {
+                let stored_thread = item["thread_id"].as_str().unwrap_or_default();
+                let stored_run = item["run_id"].as_str().unwrap_or_default();
+                !stored_thread.is_empty() && !stored_run.is_empty()
+                    && cancel_active_run(stored_thread, stored_run)
+            } else {
+                false
+            };
+            if cancellation_requested {
+                item["cancellation_requested"] = Value::Bool(true);
+                item["updated_at"] = Value::String(cancelled_at.clone());
+            }
             if item["status"] == "queued" {
                 item["status"] = Value::String("cancelled".into());
                 item["error"] = Value::String("cancelled".into());
@@ -831,14 +933,13 @@ fn cancel_queue_item(
                     "run_id":item["run_id"], "steps_remaining":0,
                 });
             }
-            Some(item.clone())
+            Some((item.clone(), cancellation_requested))
         },
     )?;
-    let item = updated.ok_or_else(|| WorkflowOperationError::NotFound("workflow queue item".into()))?;
+    let (item, cancellation_requested) = updated
+        .ok_or_else(|| WorkflowOperationError::NotFound("workflow queue item".into()))?;
     let mut envelope = queue_envelope(item);
-    envelope["cancelled"] = Value::Bool(
-        envelope["queue"]["status"] == "cancelled" || cancellation_requested,
-    );
+    envelope["cancelled"] = Value::Bool(envelope["queue"]["status"] == "cancelled");
     envelope["cancellation_requested"] = Value::Bool(cancellation_requested);
     Ok(envelope)
 }

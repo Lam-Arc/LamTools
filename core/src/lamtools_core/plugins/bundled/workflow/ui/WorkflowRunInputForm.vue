@@ -129,11 +129,11 @@ function submit(): void {
 .wf-run-input-label { display: flex; gap: var(--space-1); color: color-mix(in srgb, var(--theme-backdrop-text) 76%, transparent); font-size: 11px; }
 .wf-run-input-label em { color: var(--orange); font-size: 9px; font-style: normal; }
 .wf-run-input-field small { color: color-mix(in srgb, var(--theme-backdrop-text) 48%, transparent); font-size: 10px; line-height: 1.3; }
-.wf-run-input-field input:not([type='checkbox']), .wf-run-input-field textarea { width: 100%; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); caret-color: var(--theme-composer-text); padding: var(--space-1) var(--space-2); font: inherit; font-size: 11px; outline: 0; }
+.wf-run-input-field input:not([type='checkbox']), .wf-run-input-field textarea { width: 100%; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); caret-color: var(--theme-composer-text); padding: var(--space-1) var(--space-2); font: inherit; font-size: 11px; outline: 0; }
 .wf-run-input-field textarea { min-height: 46px; resize: vertical; font-family: var(--font-mono); }
 .wf-run-input-toggle { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--theme-control-text); font-size: 11px; }
 .wf-run-input-error { margin: 0; color: var(--red); font-size: 10px; }
-.wf-run-input-submit { min-height: 30px; border: 0; border-radius: var(--radius-sm); background: var(--theme-control-background); color: var(--theme-control-text); cursor: pointer; font-size: 11px; font-weight: 650; }
+.wf-run-input-submit { min-height: 30px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-control-background); color: var(--theme-control-text); cursor: pointer; font-size: 11px; font-weight: 650; }
 .wf-run-input-submit:hover:not(:disabled) { filter: brightness(.94); }
 .wf-run-input-submit:disabled { opacity: .45; cursor: default; }
 @media (max-width: 640px) { .wf-run-input-submit { min-height: 44px; } }

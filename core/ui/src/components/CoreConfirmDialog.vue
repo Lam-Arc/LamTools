@@ -169,6 +169,7 @@ useOutsidePointerDismiss({
   gap: var(--space-2);
   width: min(520px, 100%);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
   background: var(--theme-main-background);
   box-shadow: var(--shadow-lg);
@@ -177,7 +178,7 @@ useOutsidePointerDismiss({
 
 .core-confirm--input-feedback {
   display: grid; grid-template-columns: minmax(0, 1fr); align-items: start;
-  gap: var(--space-2, 8px); width: min(360px, 100%); padding: var(--space-4, 16px); border-radius: 20px;
+  gap: var(--space-2, 8px); width: min(360px, 100%); padding: var(--space-4, 16px); border-radius: 20px; corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .core-confirm--input-feedback .core-confirm__title { font-size: 16px; }
 .core-confirm--input-feedback .core-confirm__input { height: 44px; font-size: 16px; }
@@ -216,6 +217,7 @@ useOutsidePointerDismiss({
   height: 30px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
   color: var(--text);
@@ -239,6 +241,7 @@ useOutsidePointerDismiss({
   height: 30px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   font: inherit;
   font-size: 12px;
@@ -280,6 +283,7 @@ useOutsidePointerDismiss({
   .core-confirm:has(.core-confirm__actions button:nth-child(3)) {
     flex-wrap: wrap;
     border-radius: var(--radius);
+    corner-shape: var(--sunday-g2-corner, superellipse(2));
     padding: var(--space-3);
   }
   .core-confirm:has(.core-confirm__actions button:nth-child(3)) .core-confirm__detail {

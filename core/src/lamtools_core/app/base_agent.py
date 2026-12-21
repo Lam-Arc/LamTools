@@ -182,7 +182,7 @@ _COMMON_TOOL_PROTOCOL = (
     "Use load_skill when an available skill matches the task.",
     "After receiving a tool result, continue to the next step or give the final response.",
     "Reuse successful tool results; query the same resource again only for missing or changed facts.",
-    # (常规操作不播报，只在用户需要知道或参与时打断)。
+    # user:“现在每步它都会说话，太频繁了，我希望交流更加高效”+(常规操作不播报，只在用户需要知道或参与时打断)。
     "Answer simple requests directly. For substantial work, briefly show what you understood "
     "and what you will do first, then proceed. "
     "Run routine tool calls and retries without commentary. Honor requests for quiet. "
@@ -1247,7 +1247,7 @@ class CoreBaseAgentKit:
         # user:“任何属于系统提示词，在上下文压缩之前绝不变动”+每个压缩周期只发送第一次渲染的文本；之后只比较当前块，变化走尾部通知。
         current_turn_id = str((state.metadata or {}).get("turn_id") or "").strip()
         previous_epoch = state.metadata.get(MOVABLE_CONTEXT_METADATA_KEY)
-        # (活跃轮次视图不跟着背景写入变；新轮仅在记忆实际
+        # user:“只整理真正结束的轮次”+(活跃轮次视图不跟着背景写入变；新轮仅在记忆实际
         # 改变时重建，显式关闭或删除必须直接从头部移除，不能发一条尾注盖过去)。
         digest = state.metadata[AUTOMATIC_MEMORY_VIEW_KEY]["digest"]
         if isinstance(previous_epoch, dict):

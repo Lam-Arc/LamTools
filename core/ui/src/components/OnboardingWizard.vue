@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <!-- (先选服务，再显示所需字段，取密钥的入口与密钥输入放在一起。) -->
+    <!-- user:“你去重做“新人引导” 先设计好引导流程然后再设计UI”+(先选服务，再显示所需字段，取密钥的入口与密钥输入放在一起。) -->
     <div class="onboarding-overlay" :class="{ 'onboarding-overlay--first': firstRun }" :style="overlayStyle">
       <section
         ref="dialog"
@@ -14,15 +14,15 @@
         @keydown.esc.stop="!firstRun && skip()"
         @keydown.tab="trapDialogTab"
       >
-        <!-- (用入口图形和步骤轨道让两条路径一眼可辨。) -->
+        <!-- user:“左白色背景‘直接开始’，右黑色背景白色控件多步”+(用入口图形和步骤轨道让两条路径一眼可辨。) -->
         <div v-if="firstRun && !compactSetup" class="onboarding-direct">
           <span class="onboarding-wordmark">Sunday</span>
           <div class="onboarding-direct-content">
             <span class="onboarding-entry-icon" aria-hidden="true"><LogIn :size="56" :stroke-width="1.4" /></span>
             <h1><span lang="zh-Hans">直接开始</span><span class="onboarding-heading-en" lang="en">Start now</span></h1>
-            <!-- (按钮直接说明跳过配置，去掉重复的说明段落)。 -->
+            <!-- user:“稍后配置，直接开始”+(按钮直接说明跳过配置，去掉重复的说明段落)。 -->
             <div class="onboarding-language">
-              <!-- (非英文界面补上英文入口提示，不挤占下拉框宽度)。 -->
+              <!-- user:“这里，要再配一个英语”+(非英文界面补上英文入口提示，不挤占下拉框宽度)。 -->
               <span class="onboarding-language-label">
                 <Globe2 :size="15" aria-hidden="true" />
                 <span>{{ t("界面语言") }}<small v-if="uiLanguage !== 'en'" lang="en">Language</small></span>
@@ -47,7 +47,7 @@
             </button>
           </div>
         </div>
-        <!-- (后续配置用完整宽度，保留圆形退出入口。) -->
+        <!-- user:“后续白屏缩小为一个‘快速开始’圆形按钮即可”+(后续配置用完整宽度，保留圆形退出入口。) -->
         <button
           v-if="compactSetup && !voiceOpen"
           class="btn btn--primary onboarding-quick-start"
@@ -117,7 +117,7 @@
             <form v-else-if="!onPreferences" class="onboarding-form" @submit.prevent="submitProvider">
               <div class="field">
                 <span>{{ t("模型服务") }}</span>
-                <!-- (自定义服务和预设都在首行可见，切换回预设直接打开列表。) -->
+                <!-- user:“你自行优化吧”+(自定义服务和预设都在首行可见，切换回预设直接打开列表。) -->
                 <div class="onboarding-provider-choice" :class="{ 'onboarding-provider-choice--split': firstRun }">
                   <span v-if="firstRun && customService" class="onboarding-custom-service">
                     <Check :size="16" aria-hidden="true" />{{ t("自定义（兼容 OpenAI）") }}
@@ -211,7 +211,7 @@
               </div>
             </form>
             <form v-else class="onboarding-form" data-onboarding-preferences @submit.prevent="finishPreferences">
-              <!-- (第二步调整代理和工作台的全局偏好。) -->
+              <!-- user:“不是针对第一个对话的设置”+(第二步调整代理和工作台的全局偏好。) -->
               <p v-if="preferencesLoading" class="onboarding-hint" role="status">{{ t("加载中…") }}</p>
               <template v-else-if="preferences">
                 <div class="field">
@@ -329,9 +329,9 @@ const presetOptions = computed(() => [
   ...providerBrowseOptions(PROVIDER_PRESETS),
 ])
 const selectedPreset = computed(() => PROVIDER_PRESETS.find(preset => preset.id === presetId.value))
-// (首屏可搜全部型号，没有精选时让用户主动选择。)
+// user:“优选一些模型启用，其他默认不启用”+(首屏可搜全部型号，没有精选时让用户主动选择。)
 const presetModelOptions = computed(() => providerModelOptions(selectedPreset.value))
-// (先选服务，只有自定义服务才需要填写模型 ID。)
+// user:“开局的引导体验极差且有bug”+(先选服务，只有自定义服务才需要填写模型 ID。)
 const customService = computed(() => presetId.value === 'custom')
 const editableService = computed(() => customService.value || selectedPreset.value?.baseUrlEditable
   || hasProviderUrlPlaceholder(selectedPreset.value?.baseUrl || ''))
@@ -372,7 +372,7 @@ async function returnToPresets() {
   trigger?.click()
 }
 
-// (不改表单就重试同一笔保存，改变内容后才生成新编号。)
+// user:“该修就修”+(不改表单就重试同一笔保存，改变内容后才生成新编号。)
 watch([presetId, presetModelId, providerName, providerBaseUrl, customModelId, apiKey, deploymentName, tenantValue, customApiType], () => {
   requestId = undefined
   error.value = ''
@@ -395,7 +395,7 @@ async function submitProvider() {
       preset.tenantField ? tenantValue.value : undefined,
     )
   } else {
-    // (按模型 ID 预填参数，原样保存用户输入的 ID。)
+    // user:“最好别看命名，去看 iD”+(按模型 ID 预填参数，原样保存用户输入的 ID。)
     const known = inferKnownModel(customModelId.value, providerBaseUrl.value)
     const manualProfile = explicitManualProfile(customApiType.value)
     if (manualProfile) payload.extra = manualProfileDefaults(customApiType.value, providerBaseUrl.value)
@@ -552,6 +552,7 @@ onBeforeUnmount(() => {
   padding: var(--space-6);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--theme-main-text);
   box-shadow: var(--shadow-lg);
@@ -577,6 +578,7 @@ onBeforeUnmount(() => {
   width: var(--interaction-height-lg);
   height: var(--interaction-height-lg);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-solid);
   color: var(--theme-control-text);
 }
@@ -602,6 +604,7 @@ onBeforeUnmount(() => {
   padding: 0 var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   outline: none;
@@ -623,7 +626,7 @@ onBeforeUnmount(() => {
 }
 .onboarding-error { margin: 0; color: var(--red); font-size: 13px; overflow-wrap: anywhere; }
 
-/* (左单一入口，右用图标节点和白色控件表达配置路径。) */
+/* user:“假设完全没有文字/仅大字/少量小字的情况下，能不能大概猜到要干什么”+(左单一入口，右用图标节点和白色控件表达配置路径。) */
 .onboarding-overlay--first {
   padding: 0;
   background: #101010;
@@ -691,7 +694,7 @@ onBeforeUnmount(() => {
 
 .onboarding-direct-content {
   align-self: safe center;
-  /* (入口图形、标题和按钮围绕白栏自身的中心对齐。) */
+  /* user:“有没有都挤在一边或者挤在某一块儿”+(入口图形、标题和按钮围绕白栏自身的中心对齐。) */
   justify-self: center;
   width: min(100%, 296px);
   padding-block: calc(var(--space-6) + var(--space-4)) var(--space-3);
@@ -706,6 +709,7 @@ onBeforeUnmount(() => {
   margin: 0 auto var(--space-6);
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   border-radius: var(--radius-xl);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .onboarding-direct h1 {
@@ -742,14 +746,15 @@ onBeforeUnmount(() => {
   gap: var(--space-3);
   padding-inline: var(--space-4);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-weight: 680;
 }
 
 .onboarding-card--first .onboarding-setup {
   display: grid;
   align-items: start;
-  /* (字段增减和切换步骤时，步骤轨道与标题留在同一条水平线上。) */
-  /* (满宽按钮增重后，两步共用稍抬高的起点。) */
+  /* user:“每一页都要按照这种方式处理一下”+(字段增减和切换步骤时，步骤轨道与标题留在同一条水平线上。) */
+  /* user:“还是要模糊化然后光学对齐”+(满宽按钮增重后，两步共用稍抬高的起点。) */
   padding-block-start: clamp(var(--space-6), 21vh, 224px);
   padding-block-end: var(--space-5);
   background: var(--onboarding-black);
@@ -779,6 +784,7 @@ onBeforeUnmount(() => {
   gap: var(--space-1);
   padding: 0 var(--space-1);
   border-radius: 50%;
+  corner-shape: round;
   font-size: 11px;
   line-height: 1.15;
   white-space: normal;
@@ -810,9 +816,10 @@ onBeforeUnmount(() => {
   min-height: var(--interaction-height-lg);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 @container (min-width: 360px) {
-  /* (两项短字段并排，地址和验证按钮保持同一整行宽度。) */
+  /* user:“你自行优化吧”+(两项短字段并排，地址和验证按钮保持同一整行宽度。) */
   .onboarding-service-fields--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-3); }
   .onboarding-service-fields--compact .onboarding-service-address { grid-column: 1 / -1; }
 }
@@ -828,7 +835,7 @@ onBeforeUnmount(() => {
   color: var(--onboarding-black);
 }
 .onboarding-card--first .onboarding-actions .btn {
-  /* (底部按钮和上方表单共享两条对齐边。) */
+  /* user:“右下按钮铺满整行，不然不对称”+(底部按钮和上方表单共享两条对齐边。) */
   position: relative;
   width: 100%;
   padding-inline: var(--space-6);
@@ -867,6 +874,7 @@ onBeforeUnmount(() => {
   height: var(--interaction-height-lg);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .onboarding-steps li[aria-current],

@@ -79,7 +79,7 @@
           <span>{{ option.label }}</span>
           <span v-if="option.value === activeMode" class="core-runtime-menu__check" aria-hidden="true">✓</span>
         </button>
-        <div v-if="modeOptions.length === 0" class="core-runtime-menu__empty"><SundayStatus kind="empty">{{ t("当前模式由插件提供") }}</SundayStatus></div>
+        <div v-if="modeOptions.length === 0" class="core-runtime-menu__empty">{{ t("当前模式由插件提供") }}</div>
       </section>
 
       <section
@@ -116,7 +116,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { focusMenuItems } from '@/composables/focusMenuItems'
 import { t } from '@/i18n/index.ts'
 
@@ -320,6 +319,7 @@ onUnmounted(() => {
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -388,6 +388,7 @@ onUnmounted(() => {
   padding: var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) var(--alpha-active), transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-composer-background);
   box-shadow: var(--shadow-md);
 }

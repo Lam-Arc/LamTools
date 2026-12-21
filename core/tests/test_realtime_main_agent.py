@@ -335,7 +335,7 @@ def test_selected_normal_model_reaches_standard_opencode_transport_without_legac
         assert body["max_tokens"] == 4096
         assert any(item["role"] == "system" and "For simple replies, use no more than 30 characters."
                    in item["content"] for item in body["messages"])
-        assert {"realtime_screen", "realtime_desktop"} == {tool["function"]["name"] for tool in body["tools"]}
+        assert {"realtime_screen", "realtime_speech", "realtime_desktop"} == {tool["function"]["name"] for tool in body["tools"]}
         assert any(item["role"] == "user" and item["content"] == "confirmed ordinary model"
                    for item in body["messages"])
         assert call("start", modelRecord="disabled-selection",monitor=mon).status_code == 409
@@ -464,40 +464,89 @@ async def test_completed_replies_drain_in_order_without_blocking_realtime_speech
         first = await send("input", **node(0, "请讲这个故事", boundary="native_punctuation"))
         assert first["speechReceipt"] == {"turn": 0, "offset": 1}
         await until(lambda: service.session.reply_seq == 1)
-        clock[0] += 3.25
-        first_cue = desktop.subtitle_voice(voice_id, True)["caption"]
-        assert first_cue and first_cue["text"] == replies[0]
+        first = desktop.subtitle_voice(voice_id, True)["realtime"]
+        assert [row["text"] for row in first["items"]] == [replies[0]]
+        assert desktop.snapshot()["subtitle"] is None
 
-        # The same workload used to overflow the temporary subtitle budget.
-        await send("input", **node(1, "继续", ending=True))
+        # New input is accepted while the previous reply is still unplayed.
+        await send("input", **node(1, "second", ending=True))
         await until(lambda: service.session.reply_seq == 2)
-        assert desktop.subtitle_voice(voice_id, True)["caption"] == first_cue
-        with pytest.raises(ValueError, match="字幕"):
-            desktop.subtitle("普通短字幕")
+        ahead = desktop.subtitle_voice(voice_id, True)["realtime"]
+        assert [row["text"] for row in ahead["items"]] == replies[:2]
+        assert ahead["items"][0] == first["items"][0]
 
-        # While the first reply is still being voiced, a new speech turn is
-        # accepted and the full next result is retained beyond 520 characters.
-        third = await send("input", **node(10, "第三条正常语音", ending=True))
+        third = await send("input", **node(10, "full extended reply", ending=True))
         assert third["speechReceipt"] == {"turn": 1, "offset": 11}
         await until(lambda: service.session.reply_seq == 3)
         status = await send("status")
         assert status["state"] == "active" and status["reply"] == replies[2]
-        assert requests[-1][-1] == "第三条正常语音"
-        assert desktop.subtitle_voice(voice_id, True)["caption"] == first_cue
+        assert requests[-1][-1] == "full extended reply"
 
-        # Clock advancement stands in for time, not renderer/voice receipt.
-        # Consume native playback IDs, including the replies queued above.
-        actual_voiced = {}
-        for _ in range(1500):
-            clock[0] += .25
-            cue = desktop.subtitle_voice(voice_id, True)["caption"]
-            if cue and cue["playbackId"] not in actual_voiced:
-                actual_voiced[cue["playbackId"]] = cue["text"]
-                assert desktop.subtitle_playback_ended(cue["playbackId"], "completed", round(clock[0]*1000))
-            if len(actual_voiced) == 3:
-                break
-        assert list(actual_voiced.values()) == replies
+        actual_voiced = []
+        for _ in replies:
+            state = desktop.subtitle_voice(voice_id, True)["realtime"]
+            item = state["items"][0]
+            actual_voiced.append(item["text"])
+            assert desktop.realtime_playback_event(voice_id, state["generation"],
+                                                   item["playbackId"], "completed", round(clock[0]*1000))
+        assert actual_voiced == replies
         await send("stop")
         assert service.session is None
+    finally:
+        await service.close()
+
+
+@pytest.mark.asyncio
+async def test_semantic_speech_control_and_ui_use_same_retained_queue_without_stopping_agent(make):
+    from lamtools_core.overlay.text_presets import DesktopText
+    desktop = DesktopText()
+    desktop.subtitle_voice("window", True)
+    desktop.enqueue_realtime_reply("First reply unchanged")
+    desktop.enqueue_realtime_reply("Second reply unchanged")
+    registry = RuntimeTaskRegistry()
+    requests = []
+
+    class Caller:
+        async def stream(self, request):
+            requests.append(request)
+            if len(requests) == 1:
+                yield LLMStreamEvent(kind="done", finish_reason="tool_calls", tool_calls=[
+                    LLMToolCall(id="voice-control-1", name="realtime_speech", arguments={"action":"stop"})
+                ])
+                return
+            if len(requests) == 2:
+                yield LLMStreamEvent(kind="content_delta", content="WAIT")
+            else:
+                yield LLMStreamEvent(kind="content_delta", content="A new reply during the pause")
+            yield LLMStreamEvent(kind="done", finish_reason="stop")
+
+    service = Realtime(make, subtitle=desktop.enqueue_realtime_reply,
+                       speech_control=desktop.control_realtime_voice, speech_stopped=desktop.realtime_voice_stopped,
+                       main_agent_factory=lambda owner, session:
+                       RealtimeMainAgent(owner, session, registry, client=Caller()))
+    send = lambda action, **kw: service.dispatch(dict(action=action, id=ID, **kw))
+    try:
+        await send("start")
+        old = desktop.subtitle_voice("window", True)["realtime"]
+        await send("input", **node(0, "I'd like the replies to be silent for a bit", ending=True))
+        await until(desktop.realtime_voice_stopped)
+        await until(lambda: len(requests) == 2)
+        paused = desktop.subtitle_voice("window", True)["realtime"]
+        assert paused["stopped"] and not paused["items"]
+        assert paused["generation"] != old["generation"]
+        assert not desktop.realtime_playback_event("window", old["generation"],
+                                                   old["items"][0]["playbackId"], "completed", 1)
+        reply = await send("input", **node(10, "Keep working on the second thing", ending=True))
+        assert reply["speechReceipt"] == {"turn": 1, "offset": 11}
+        await until(lambda: service.session.reply_seq == 1)
+        assert (await send("status"))["speechStopped"] is True
+        assert (await send("speech", command="resume"))["speechStopped"] is False
+        resumed = desktop.subtitle_voice("window", True)["realtime"]
+        assert resumed["items"] == old["items"]
+        assert (await send("speech", command="skip"))["state"] == "active"
+        after = desktop.subtitle_voice("window", True)["realtime"]
+        assert [item["text"] for item in after["items"]] == [
+            "Second reply unchanged", "A new reply during the pause",
+        ]
     finally:
         await service.close()

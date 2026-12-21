@@ -40,6 +40,7 @@
   padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: color-mix(in srgb, var(--theme-control-text) 66%, transparent);
   display: flex;
@@ -84,6 +85,7 @@
   overflow: hidden;
   border: 1px solid transparent;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   transition:
     width var(--dur-base) var(--ease-out),
@@ -188,6 +190,7 @@
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 .sidebar-section-toggle:hover,
@@ -208,6 +211,7 @@
 .project-block {
   position: relative;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: var(--sidebar-padding-y) var(--space-2);
   margin-bottom: var(--sidebar-list-gap);
   background: transparent;
@@ -310,6 +314,7 @@
 .project-action {
   width: var(--sidebar-icon-size); height: var(--sidebar-icon-size);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--sidebar-text-muted);
   display: grid;
@@ -370,6 +375,7 @@
   width: 100%; min-width: 0;
   border: 0;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   padding: 0 0 0 var(--space-2);
   height: var(--sidebar-row-height);
@@ -385,7 +391,8 @@
 /* 行式高亮：沿用最初设计的左右渐隐遮罩，背景只表达 hover/active 状态。 */
 .conversation::before {
   content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--space-2) * -1); right: calc(var(--space-2) * -1); z-index: -1;
-  border-radius: var(--sidebar-row-radius); background: transparent; pointer-events: none;
+  border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; pointer-events: none;
   -webkit-mask-image: linear-gradient(
     180deg,
     transparent 0,
@@ -436,6 +443,7 @@
     /* 只缩绘制层；保留行、按钮和键盘焦点的实际几何。 */
     inset: var(--session-plate-inset, 3px) calc(-1 * var(--space-2) - 3px);
     border-radius: calc(var(--sidebar-row-height) / 2);
+    corner-shape: var(--sunday-g2-corner, superellipse(2));
     background: color-mix(in srgb, currentColor 10%, transparent);
     -webkit-mask-image: none;
     mask-image: none;
@@ -447,6 +455,7 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 @media (forced-colors: active) {
   .conversation.active::before { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -544,6 +553,7 @@
   transition: background .14s ease, color .14s ease;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 .session-menu-button:hover,
@@ -571,18 +581,66 @@
   transition: opacity .12s ease;
 }
 
-/* (图标共用原位置，悬停菜单和读屏状态仍由会话行管理)。 */
+/* Session status indicators — 点色以 backdrop area 文字为底，靠动画/混合区分状态 */
 .conversation .status {
-  width: 16px;
-  height: 16px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--theme-backdrop-text) 54%, transparent);
+  box-shadow: none;
+  justify-self: end;
+}
+/* 运行中：spinner 转圈——复用发送后等待回复的绿色圆环（stream-spinner）配方 */
+.conversation .status.running {
+  width: 9px; height: 9px;
+  border: 2px solid color-mix(in srgb, var(--theme-backdrop-text) 14%, transparent);
+  border-top-color: var(--green);
+  background: transparent;
+  border-radius: 50%;
+  box-shadow: none;
+}
+.conversation .status.completed {
+  background: var(--theme-backdrop-text);
+  box-shadow: none;
+}
+.conversation .status.failed {
+  background: color-mix(in srgb, var(--theme-backdrop-text) 30%, var(--red) 70%);
+  box-shadow: none;
+}
+.conversation .status.waiting,
+.conversation .status.sub_agents {
+  background: color-mix(in srgb, var(--theme-backdrop-text) 30%, var(--orange) 70%);
+  box-shadow: none;
+  /* 等待 = 呼吸（区别于 running 的转圈）。sub_agents（主代理已结束、子代理仍在
+     运行）共用等待配方：它比运行中安静，且必须读作"主代理停了"。 */
+  animation: status-breathe 1.6s ease-in-out infinite;
+}
+/* 已暂停：暂停图标。不再是色点——它是"停在这里等你"的图形语言，与
+   运行的转圈、等待的呼吸都不重复。 */
+.conversation .status.paused {
+  width: 13px;
+  height: 13px;
+  background: transparent;
+  color: color-mix(in srgb, var(--theme-backdrop-text) 78%, transparent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  justify-self: end;
-  color: var(--theme-backdrop-text);
-  --sunday-state-ink: var(--theme-backdrop-text);
+  animation: none;
 }
-.conversation .status.failed { color: var(--red); }
+.conversation .status.idle {
+  background: color-mix(in srgb, var(--theme-backdrop-text) 54%, transparent);
+}
+@keyframes status-breathe {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: .62;
+    transform: scale(.86);
+  }
+}
+
 
 /* Sidebar empty state */
 .sidebar-empty {
@@ -599,6 +657,7 @@
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent);
   color: var(--sidebar-text-secondary);
   font: inherit;
@@ -687,6 +746,7 @@
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--sidebar-text-secondary);
   font-size: var(--sidebar-font);
@@ -728,6 +788,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
+  corner-shape: round;
   background: currentColor;
   opacity: 0.55;
 }

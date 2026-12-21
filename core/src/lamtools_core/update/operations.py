@@ -88,7 +88,7 @@ def build_update_operation_catalog() -> OperationCatalog:
         digest = str(checked["sha256"])
         # Returns immediately: a 90 MB download must not hold the request open.
         # The caller polls update.status for progress.
-        # (公开安装包地址优先，避免匿名资产 API 返回元数据；保留 API 作为备用。)
+        # user:“用户说无法自动更新”+(公开安装包地址优先，避免匿名资产 API 返回元数据；保留 API 作为备用。)
         download_url = str(checked.get("download_url") or "")
         api_url = str(checked.get("api_download_url") or "")
         size = checked.get("size")

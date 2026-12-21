@@ -613,6 +613,7 @@ async function confirm(): Promise<void> {
   display: flex;
   flex-direction: column;
   border-radius: 18px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(19, 22, 28, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 26px 60px rgba(0, 0, 0, 0.5);
@@ -661,6 +662,7 @@ async function confirm(): Promise<void> {
   position: relative;
   width: 100%;
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow: hidden;
   background: #11141a;
 }
@@ -697,6 +699,7 @@ async function confirm(): Promise<void> {
   gap: 6px;
   padding: 8px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(255, 255, 255, 0.04);
 }
 
@@ -717,6 +720,7 @@ async function confirm(): Promise<void> {
 .preview__group button {
   padding: 4px 9px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.06);
   color: inherit;
@@ -734,6 +738,7 @@ async function confirm(): Promise<void> {
 .preview__group input[type='number'] {
   padding: 3px 6px;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.3);
   color: inherit;
@@ -773,6 +778,7 @@ async function confirm(): Promise<void> {
 .preview__message {
   padding: 6px 8px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(96, 148, 255, 0.14);
   font-size: 11px;
   line-height: 1.5;

@@ -11,7 +11,7 @@ use tokio::{
     time::timeout,
 };
 
-// (同一个 Iroh 端点，远桌和 Core RPC 各自验权)。
+// user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(同一个 Iroh 端点，远桌和 Core RPC 各自验权)。
 pub const ALPN: &[u8] = b"sunday/remote-desktop/1";
 const OPEN: u8 = 1;
 const DENIED: u8 = 2;
@@ -65,7 +65,7 @@ async fn serve_to(connection: Connection, grants: &Path, destination: SocketAddr
         Ok(Ok(socket)) => socket,
         _ => return reject(&mut send, WINDOWS_UNAVAILABLE).await,
     };
-    // (一次性邀请移动后成为当前设备的持久授权)。
+    // user:“最好是点一下自动连，这些还是太麻烦了”+(一次性邀请移动后成为当前设备的持久授权)。
     if let Some(file) = live_invite {
         let granted = fs::create_dir_all(grants).and_then(|_| fs::rename(file, &allowed));
         if granted.is_err() && !is_granted(&allowed) {

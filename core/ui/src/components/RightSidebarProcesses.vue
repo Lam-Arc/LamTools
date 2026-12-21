@@ -17,9 +17,9 @@
     </div>
 
     <div class="core-process-panel__list">
-      <p v-if="errorText" class="core-process-panel__notice is-error" role="alert"><SundayStatus kind="error">{{ errorText }}</SundayStatus></p>
-      <p v-else-if="actionError" class="core-process-panel__notice is-error" role="alert"><SundayStatus kind="error">{{ actionError }}</SundayStatus></p>
-      <p v-else-if="loading && processes.length === 0" class="core-process-panel__notice" role="status"><SundayStatus kind="loading">{{ t("正在读取后台进程…") }}</SundayStatus></p>
+      <p v-if="errorText" class="core-process-panel__notice is-error" role="alert">{{ errorText }}</p>
+      <p v-else-if="actionError" class="core-process-panel__notice is-error" role="alert">{{ actionError }}</p>
+      <p v-else-if="loading && processes.length === 0" class="core-process-panel__notice" role="status">{{ t("正在读取后台进程…") }}</p>
 
       <div v-for="process in processes" :key="process.pid" class="core-process-panel__item" :data-process-pid="process.pid">
         <div class="core-process-panel__row">
@@ -89,13 +89,12 @@
         </Transition>
       </div>
 
-      <p v-if="processes.length === 0 && !loading && !errorText" class="core-process-panel__empty"><SundayStatus kind="empty">{{ t("没有正在登记的后台进程") }}</SundayStatus></p>
+      <p v-if="processes.length === 0 && !loading && !errorText" class="core-process-panel__empty">{{ t("没有正在登记的后台进程") }}</p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(进程刷新使用共享旋转反馈)。
 import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
@@ -354,7 +353,7 @@ watch(() => props.processSignal, (event) => {
   void fetchProcesses()
 })
 
-// (后台进程页在隐藏标签中暂停轮询，返回时更新)。
+// user:“右侧栏上方所有项均收进broswer”+(后台进程页在隐藏标签中暂停轮询，返回时更新)。
 function syncPolling() {
   if (pollTimer) clearInterval(pollTimer)
   if (tickTimer) clearInterval(tickTimer)
@@ -407,6 +406,7 @@ defineExpose({ fetchProcesses })
   color: color-mix(in srgb, var(--text) 58%, transparent);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 
@@ -473,6 +473,7 @@ defineExpose({ fetchProcesses })
     transform var(--dur-fast) var(--ease-out);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 
@@ -489,6 +490,7 @@ defineExpose({ fetchProcesses })
   width: .625rem;
   height: .625rem;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--text) 24%, transparent);
 }
 
@@ -590,6 +592,7 @@ defineExpose({ fetchProcesses })
   min-height: 22px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 55%, transparent);
   padding: 0 var(--space-2);
@@ -614,6 +617,7 @@ defineExpose({ fetchProcesses })
   margin: 0;
   padding: var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-sunken-background, transparent) 88%, transparent);
   color: color-mix(in srgb, var(--text) 82%, transparent);
   font-family: var(--font-mono);

@@ -186,6 +186,17 @@ pub enum ApprovalStatus {
     Answered,
 }
 
+pub enum CommandAcceptance {
+    New(CommandReceipt),
+    Replay(CommandReceipt),
+}
+
+impl CommandAcceptance {
+    pub fn receipt(self) -> CommandReceipt {
+        match self { Self::New(receipt) | Self::Replay(receipt) => receipt }
+    }
+}
+
 pub struct Store {
     conn: Connection,
 }
@@ -352,6 +363,14 @@ impl Store {
         workspace: &str,
         env: &CommandEnvelope,
     ) -> Result<CommandReceipt, CoreError> {
+        self.admit_command(workspace, env, true, None).map(CommandAcceptance::receipt)
+    }
+
+    /// Duplicate receipt lookup and the decision to accept fresh work are one transaction.
+    pub fn admit_command(
+        &mut self, workspace: &str, env: &CommandEnvelope, allow_new: bool,
+        turn_id: Option<&str>,
+    ) -> Result<CommandAcceptance, CoreError> {
         let digest = env.payload_digest();
         let tx = self
             .conn
@@ -377,7 +396,12 @@ impl Store {
             .map_err(CoreError::storage)?;
 
         if let Some((stored_digest, status, thread_id, seq, revision)) = existing {
-            if stored_digest != digest {
+            let belongs_to_workspace = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM journal_events WHERE workspace_id = ?1 AND thread_id = ?2 AND event_id = ?3)",
+                params![workspace, thread_id, format!("{}:accepted", env.request_id)],
+                |row| row.get::<_, bool>(0),
+            ).map_err(CoreError::storage)?;
+            if stored_digest != digest || thread_id != env.thread_id || !belongs_to_workspace {
                 // Same id, different body: refuse instead of replaying a receipt
                 // that describes a different command.
                 return Err(CoreError::Rejected {
@@ -387,13 +411,17 @@ impl Store {
                     ),
                 });
             }
-            return Ok(CommandReceipt {
+            return Ok(CommandAcceptance::Replay(CommandReceipt {
                 request_id: env.request_id.clone(),
                 status: CommandStatus::parse(&status).unwrap_or(CommandStatus::Rejected),
                 thread_id,
                 seq: seq.map(|v| v as u64),
                 revision: revision as u64,
-            });
+            }));
+        }
+
+        if !allow_new {
+            return Err(CoreError::Rejected { reason: "conversation already has an active turn or a pending decision".into() });
         }
 
         let current = {
@@ -443,6 +471,9 @@ impl Store {
                     // user asked, and a resumed screen must be able to show it
                     // without a second lookup that does not survive a restart.
                     let mut payload = json!({"kind": env.payload.kind()});
+                    if let (Some(turn), Some(object)) = (turn_id, payload.as_object_mut()) {
+                        object.insert("turn_id".into(), json!(turn));
+                    }
                     if let sunday_protocol::Command::TurnStart { text } = &env.payload {
                         if let Some(object) = payload.as_object_mut() {
                             object.insert("text".into(), json!(text));
@@ -485,13 +516,13 @@ impl Store {
 
         tx.commit().map_err(CoreError::storage)?;
 
-        Ok(CommandReceipt {
+        Ok(CommandAcceptance::New(CommandReceipt {
             request_id: env.request_id.clone(),
             status: CommandStatus::Accepted,
             thread_id: env.thread_id.clone(),
             seq: Some(seq),
             revision,
-        })
+        }))
     }
 
     /// Appends one event. Re-sending the same `event_id` is a no-op that returns
@@ -997,6 +1028,19 @@ impl Store {
         Ok(())
     }
 
+    pub fn transition_turn_receipt(
+        &mut self, thread: &str, request: &str, before: CommandStatus, after: CommandStatus,
+    ) -> Result<(), CoreError> {
+        let changed = self.conn.execute(
+            "UPDATE command_receipts SET status=?4,updated_at=?5 WHERE thread_id=?1 AND request_id=?2 AND status=?3 AND command_kind='turn_start'",
+            params![thread, request, before.as_str(), after.as_str(), now_ms()],
+        ).map_err(CoreError::storage)?;
+        if changed != 1 {
+            return Err(CoreError::Rejected { reason: "turn receipt changed or no longer belongs to the conversation".into() });
+        }
+        Ok(())
+    }
+
     pub fn receipt(&self, request_id: &str) -> Result<Option<CommandReceipt>, CoreError> {
         self.conn
             .query_row(
@@ -1388,6 +1432,11 @@ impl Store {
         Ok(())
     }
 
+    pub fn approval_owner(&self, approval: &str) -> Result<Option<String>, CoreError> {
+        self.conn.query_row("SELECT thread_id FROM approvals WHERE approval_id = ?1", params![approval], |row| row.get(0))
+            .optional().map_err(CoreError::storage)
+    }
+
     pub fn approval_status(&self, approval_id: &str) -> Result<Option<String>, CoreError> {
         self.conn
             .query_row(
@@ -1402,15 +1451,19 @@ impl Store {
     // ---- reads --------------------------------------------------------
 
     pub fn events(&self, thread: &str, after: u64) -> Result<Vec<Event>, CoreError> {
+        self.events_through(thread, after, i64::MAX as u64)
+    }
+
+    pub fn events_through(&self, thread: &str, after: u64, through: u64) -> Result<Vec<Event>, CoreError> {
         let mut stmt = self
             .conn
             .prepare(
                 "SELECT thread_id, seq, event_id, kind, payload, created_at FROM journal_events \
-                 WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq",
+                 WHERE thread_id = ?1 AND seq > ?2 AND seq <= ?3 ORDER BY seq",
             )
             .map_err(CoreError::storage)?;
         let rows = stmt
-            .query_map(params![thread, after as i64], |row| {
+            .query_map(params![thread, after.min(i64::MAX as u64) as i64, through.min(i64::MAX as u64) as i64], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, i64>(1)? as u64,
@@ -1432,7 +1485,7 @@ impl Store {
                 kind: EventKind::parse(&kind).ok_or_else(|| CoreError::Storage {
                     reason: format!("unknown event kind {kind}"),
                 })?,
-                payload: serde_json::from_str(&payload).unwrap_or(Value::Null),
+                payload: serde_json::from_str(&payload).map_err(CoreError::storage)?,
                 created_at,
             });
         }

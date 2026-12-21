@@ -320,6 +320,7 @@ function submitGuide() {
   padding: 4px var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 72%, transparent);
   font: inherit;
@@ -466,6 +467,7 @@ function submitGuide() {
   padding: 4px 7px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -553,6 +555,7 @@ function submitGuide() {
   padding: 8px var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--text);
   font: inherit;
@@ -578,6 +581,7 @@ function submitGuide() {
   padding: 6px var(--space-3);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-background);
   color: var(--theme-control-text);
   font: inherit;

@@ -273,7 +273,7 @@ async def test_upload_is_input_and_generated_image_is_durable_output(tmp_path: P
 
 
 @pytest.mark.asyncio
-async def test_completed_agent_message_registers_existing_workspace_paths(tmp_path: Path) -> None:
+async def test_completed_agent_message_links_existing_workspace_paths_without_registering(tmp_path: Path) -> None:
     work_root = tmp_path / "work"
     output = work_root / "gui-run-01" / "financial-model.xlsx"
     output.parent.mkdir(parents=True)
@@ -294,7 +294,7 @@ async def test_completed_agent_message_registers_existing_workspace_paths(tmp_pa
             "content": (
                 "交付：`gui-run-01/financial-model.xlsx`，重复链接 "
                 "[模型](gui-run-01/financial-model.xlsx)。\n"
-                f"不要挂载项目外文件 `{outside}` 或不存在的 `missing.pdf`。"
+                "拒绝越出工作区的相对路径 `../outside.txt` 和不存在的 `missing.pdf`。"
             ),
         },
     )
@@ -303,15 +303,42 @@ async def test_completed_agent_message_registers_existing_workspace_paths(tmp_pa
 
     assert len(item.artifacts) == 1
     assert item.artifacts[0]["uri"] == "gui-run-01/financial-model.xlsx"
-    assert item.artifacts[0]["role"] == "deliverable"
-    record = await db.artifact_store.get(item.artifacts[0]["artifact_id"])
-    assert record is not None
-    assert record.path == "workspace://gui-run-01/financial-model.xlsx"
-    assert record.thread_id == "thread-final"
-    assert record.turn_id == "turn-final"
-    assert record.item_id == "turn-final:model_text"
-    assert record.provenance["discovered_from"] == "final_response_path"
+    assert item.artifacts[0]["role"] == "reference"
+    assert item.artifacts[0]["path"] == "workspace://gui-run-01/financial-model.xlsx"
+    assert "artifact_id" not in item.artifacts[0]
+    assert await db.artifact_store.list(project.id) == []
     await db.close()
+
+
+@pytest.mark.asyncio
+async def test_final_message_cannot_revive_or_relabel_artifacts(tmp_path: Path) -> None:
+    work_root = tmp_path / "work"
+    work_root.mkdir()
+    for name in ("hidden.txt", "original.txt"):
+        (work_root / name).write_text("old", encoding="utf-8")
+    db = await open_core_app_db(tmp_path / "core.db")
+    try:
+        project, _ = await db.project_store.create(work_root)
+        hidden = await db.artifact_store.register(
+            project_id=project.id, work_root=work_root, path="hidden.txt", kind="document",
+            provenance={"thread_id": "original", "turn_id": "original-turn"},
+        )
+        original = await db.artifact_store.register(
+            project_id=project.id, work_root=work_root, path="original.txt", kind="document",
+            provenance={"thread_id": "original", "turn_id": "original-turn"},
+        )
+        await db.artifact_store.soft_remove([hidden.artifact_id], project_id=project.id)
+        item = RunItemEvent(
+            kind="message", thread_id="new", turn_id="new-turn", item_id="answer",
+            status="completed", payload={"type": "agentMessage", "content": "See `hidden.txt` and `original.txt`."},
+        )
+        await db.artifact_store.ingest_run_item(item, project_id=project.id, work_root=work_root)
+        assert [entry["name"] for entry in item.artifacts] == ["original.txt"]
+        assert "artifact_id" not in item.artifacts[0]
+        assert (await db.artifact_store.get(hidden.artifact_id)).deleted is True
+        assert (await db.artifact_store.get(original.artifact_id)).turn_id == "original-turn"
+    finally:
+        await db.close()
 
 
 @pytest.mark.asyncio

@@ -364,7 +364,7 @@ function nodeKindIcon(kind: string): LucideIcon {
 .wf-exposure-toggle:disabled { opacity: .45; cursor: default; }
 .wf-right-nodes { flex: 0 0 auto; max-height: 38vh; padding: var(--space-3); overflow: auto; }
 .wf-node-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
-.wf-node-list-item { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); color: var(--inspector-text); cursor: pointer; outline: 0; }
+.wf-node-list-item { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); color: var(--inspector-text); cursor: pointer; outline: 0; }
 .wf-node-list-item:hover { background: color-mix(in srgb, var(--inspector-text) var(--alpha-hover), transparent); }
 .wf-node-list-item.active { background: color-mix(in srgb, var(--blue) 22%, transparent); }
 .wf-node-list-item:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 60%, transparent); }
@@ -378,13 +378,13 @@ function nodeKindIcon(kind: string): LucideIcon {
 .wf-node-info-row { display: flex; justify-content: space-between; gap: var(--space-2); margin: 0; }
 .wf-node-info-row > span, .wf-node-info-block > span { color: color-mix(in srgb, var(--inspector-text) 56%, transparent); }
 .wf-node-info-block { margin: 0; display: grid; gap: var(--space-1); }
-.wf-node-info-block pre { margin: 0; max-height: 160px; overflow: auto; padding: var(--space-2); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-backdrop-background) 82%, var(--theme-main-background)); font-size: 11px; white-space: pre-wrap; word-break: break-word; }
+.wf-node-info-block pre { margin: 0; max-height: 160px; overflow: auto; padding: var(--space-2); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-backdrop-background) 82%, var(--theme-main-background)); font-size: 11px; white-space: pre-wrap; word-break: break-word; }
 .wf-node-info-block code { font-size: 11px; word-break: break-all; }
-.wf-convo-card { display: flex; flex-direction: column; min-height: 320px; border: 1px solid color-mix(in srgb, var(--inspector-text) 12%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--theme-backdrop-background) 72%, transparent); overflow: hidden; }
+.wf-convo-card { display: flex; flex-direction: column; min-height: 320px; border: 1px solid color-mix(in srgb, var(--inspector-text) 12%, transparent); border-radius: var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-backdrop-background) 72%, transparent); overflow: hidden; }
 .wf-convo-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid color-mix(in srgb, var(--inspector-text) 10%, transparent); }
 .wf-convo-head h3 { margin: 0; }
 .wf-convo-body { flex: 1 1 auto; min-height: 0; max-height: 46vh; overflow: auto; padding: var(--space-2); }
-.text-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--inspector-text) 68%, transparent); cursor: pointer; }
+.text-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--inspector-text) 68%, transparent); cursor: pointer; }
 .text-btn:hover { background: color-mix(in srgb, var(--inspector-text) var(--alpha-hover), transparent); color: var(--inspector-text); }
 .text-btn:active { background: color-mix(in srgb, var(--inspector-text) var(--alpha-active), transparent); }
 .text-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--blue) 75%, transparent); outline-offset: 1px; }

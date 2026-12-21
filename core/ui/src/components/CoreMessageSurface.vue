@@ -2,7 +2,7 @@
 /**
  * user:“全部统一以这个为示例 可复用化，可调参数为胶囊/卡片,填充颜色,是否玻璃”
  * +(消息气泡的唯一外壳：形状、填充、玻璃三个参数；排布与尺寸仍由宿主类负责，
- *   surface=false 时只做一个普通容器，用于“无气泡正文”等不套材质的地方)。
+ *   surface=false 时只做普通容器；用户和助手气泡不铺模拟光影，玻璃开关只控制真实背景模糊)。
  *
  * user:“这里的阴影为什么会有清晰边界？能够解决吗？”+
  * (backdrop-filter 会把投影一起纳入模糊层，纹理背景上就出现一块矩形硬边；
@@ -20,7 +20,7 @@ import { messageSurfaceEdgeAngle } from '@/helpers/messageSurfaceAngle.ts'
 
 const props = withDefaults(
   defineProps<{
-    /** card=28px 圆角卡片；capsule=两端全圆的胶囊 */
+    /** card=28px 圆角卡片；capsule=高圆角胶囊 */
     shape?: 'card' | 'capsule'
     /** 填充颜色：任意 CSS 颜色；留空使用主题角色色 */
     fill?: string
@@ -28,7 +28,7 @@ const props = withDefaults(
     glass?: boolean
     /** 是否套材质；关闭时只渲染容器，不产生任何气泡外观 */
     surface?: boolean
-    /** 仅用户 / 助手气泡使用平面填充；工具栏等仍走原有玻璃材质 */
+    /** 标记用户 / 助手消息，让伪造反光只留给非消息工具界面 */
     tone?: 'user' | 'assistant' | ''
   }>(),
   { shape: 'card', fill: '', glass: true, surface: true, tone: '' },
@@ -78,6 +78,7 @@ onBeforeUnmount(() => {
     :class="[
       `message-surface--${shape}`,
       glass ? 'message-surface--glass' : 'message-surface--solid',
+      tone ? 'message-surface--chat' : 'message-surface--decorative',
     ]"
     :style="surfaceStyle"
   >

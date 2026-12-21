@@ -40,6 +40,7 @@ it('opens the bundled wiki from the real library tab', async () => {
   const wrapper = mount(LibraryHomeView, { props: { client: {} as never, requestRpc: rpc },
     global: { stubs: { MaterialsView: true, MemoryView: true, PlanLibraryView: true, MarkdownRenderer: true } } })
   try {
+    await wrapper.get('[data-library-category="knowledge"]').trigger('click')
     await wrapper.get('[data-library-section="wiki"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Bundled help')

@@ -8,6 +8,7 @@ import CoreSplitTextEditor from '@/components/CoreSplitTextEditor.vue'
 import SessionSidebar from '@/components/SessionSidebar.vue'
 import WorkspaceShell from '@/components/WorkspaceShell.vue'
 import WindowControls from '@/components/TitleBar.vue'
+import AppRail from '@/components/AppRail.vue'
 import { showToast } from '@/composables/useCoreToast'
 import { t } from '@/i18n'
 import '@/styles/split-workspace.css'
@@ -21,6 +22,7 @@ controller.add('editor', '', '示例文档', pane)
 controller.add('editor', '', '示例笔记', pane)
 const dirtyTabs = reactive(new Set<string>())
 const shellGeometry = ref<Record<string, string>>({})
+const demoShell = ref<InstanceType<typeof WorkspaceShell> | null>(null)
 const sessionTitle = ref('示例会话')
 // user:“再track目前最大卡顿因素是什么，然后修复”+(展厅用本地会话演示侧栏拖动排序)。
 const previewSidebarGroups = [
@@ -32,6 +34,13 @@ const previewSidebarGroups = [
 async function renameSession(title: string) { sessionTitle.value = title }
 // user:“标签页过多时应该是这样的”+(展厅用真实分屏标签条演示标题、图标和翻页)。
 const previewTabPane = ref<string | null>(null)
+// user:“上方所有项均收进broswer”+(展厅用同一个菜单和工作区控制器演示当前入口)。
+const browserMenuPreview = [
+  ['arrange', '定时任务'], ['settings', '设置'], ['plugins', '插件'], ['library', '资料库'],
+].map(([page, label]) => ({
+  label,
+  action: () => { controller.openBrowserTab('page', page, label) },
+}))
 function previewTabOverflow() {
   if (previewTabPane.value) return
   const target = controller.split(pane, 'bottom')
@@ -44,6 +53,13 @@ const subAgentPreviewReady = ref(false)
 function previewSubAgentTab() {
   if (subAgentPreviewReady.value) return
   subAgentPreviewReady.value = Boolean(controller.add('agent', '', '示例子代理', pane))
+}
+// user:“全部都变成browser统一为browser的标签页”+(展厅使用真实标签控制器演示网页与应用页混排)。
+function previewBrowserPages() {
+  controller.openBrowserTab('browser', '', '新标签', {}, true)
+  for (const [page, title] of [['arrange', '定时任务'], ['settings', '设置'], ['plugins', '插件'], ['library', '资料库']]) {
+    controller.openBrowserTab('page', page, title)
+  }
 }
 const sampleDocuments = new Map<string, SplitDocumentHandle>()
 // user:“交互测试”+(真实编辑器的读写和草稿仅存内存，不接触本机文件或备份)。
@@ -68,13 +84,18 @@ function setDirty(id: string, value: boolean) { if (value) dirtyTabs.add(id); el
 
 <template>
   <div data-gallery-split>
-    <!-- user:“手动缩回后也应该有打开方式”+(展厅复用真实外壳以演示项目侧栏开关)。 -->
-    <WorkspaceShell class="workspace-shell--split" :class="{ 'workspace-shell--main-replaced': Boolean(controller.state.mainTab) }" :collapse-left-sidebar="controller.state.layout === 'browser'" :style="shellGeometry" product-name="Sunday" platform="desktop" storage-key="sunday.gallery.workspace" compact-chrome hide-composer :show-sidebar-header="false" :show-sidebar-search-action="false" :show-sidebar-plugins-action="false" :show-sidebar-settings-action="false" :show-right-panel="false">
-      <template #root-entry><CoreContentRoot :controller="controller" variant="axis" /></template>
+    <!-- user:“也仅在左侧栏收起时播放”+(展厅与主程序一致，单纯切换 Browser 不强制收起)。 -->
+    <WorkspaceShell ref="demoShell" class="workspace-shell--split" :class="{ 'workspace-shell--main-replaced': Boolean(controller.state.mainTab) }" :style="shellGeometry" product-name="Sunday" platform="desktop" storage-key="sunday.gallery.workspace" compact-chrome hide-app-rail hide-composer :show-sidebar-header="false" :show-sidebar-search-action="false" :show-sidebar-plugins-action="false" :show-sidebar-settings-action="false" :show-right-panel="false">
+      <template #root-entry><CoreContentRoot :controller="controller" variant="axis" :browser-entries="browserMenuPreview"
+        :select-layout="layout => demoShell?.switchWorkspaceLayout(controller.state.layout, layout, () => controller.setLayout(layout))" /></template>
+      <template #root-utilities>
+        <AppRail utilities-only @open="controller.openBrowserTab('page', 'account', '设备连接')" />
+      </template>
       <template #primary><div class="core-sidebar-mode-spacer" aria-hidden="true" /></template>
       <template #sidebar-body>
         <button type="button" class="btn btn--ghost" :disabled="Boolean(previewTabPane)" @click="previewTabOverflow">预览标签溢出</button>
         <button type="button" class="btn btn--ghost" :disabled="subAgentPreviewReady || !controller.state.panes[pane]" @click="previewSubAgentTab">预览子代理标签</button>
+        <button type="button" class="btn btn--ghost" @click="previewBrowserPages">预览 Browser 应用标签</button>
         <SessionSidebar :project-groups="previewSidebarGroups" />
       </template>
       <template #main-header>

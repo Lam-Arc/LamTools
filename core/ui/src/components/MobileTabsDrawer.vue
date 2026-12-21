@@ -113,7 +113,7 @@ function iconFor(kind: string) {
 }
 
 .mobile-tabs__sheet {
-  /* (横屏底部面板按内容限宽，背景仍挡住整屏)。 */
+  /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(横屏底部面板按内容限宽，背景仍挡住整屏)。 */
   box-sizing: border-box;
   inline-size: min(100%, 560px);
   margin-inline: auto;

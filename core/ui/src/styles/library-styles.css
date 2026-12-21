@@ -58,6 +58,7 @@
   padding: 6px 13px;
   border: 1px solid color-mix(in srgb, var(--text) 13%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 74%, transparent);
   font-size: 12.5px;
@@ -95,6 +96,7 @@
   padding: 3px 10px;
   border: 1px solid transparent;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 5%, transparent);
   color: color-mix(in srgb, var(--text) 62%, transparent);
   font-size: 11.5px;
@@ -142,6 +144,7 @@
   padding: 4px 10px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: color-mix(in srgb, var(--text) 56%, transparent);
   font-size: 11.5px;
@@ -157,7 +160,7 @@
   min-width: 0;
   cursor: pointer;
 }
-.library-surface .style-view .spec-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: var(--radius); }
+.library-surface .style-view .spec-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 
 .library-surface .style-view .spec-stage {
   position: relative;
@@ -168,6 +171,7 @@
   padding: 16px 12px 8px;
   border: 1px solid color-mix(in srgb, var(--text) 15%, transparent);
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--text) 6%, transparent), transparent 46%),
     color-mix(in srgb, #000 34%, var(--theme-main-background));
@@ -279,12 +283,13 @@
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--theme-main-background) 70%, transparent);
   color: color-mix(in srgb, var(--text) 70%, transparent);
   cursor: pointer;
   z-index: 2;
 }
-.spec-replay--big { right: 12px; bottom: 12px; width: auto; height: 28px; padding: 0 12px; gap: 6px; border-radius: 999px; font-size: 11.5px; }
+.spec-replay--big { right: 12px; bottom: 12px; width: auto; height: 28px; padding: 0 12px; gap: 6px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 11.5px; }
 
 /* 关键帧演示方块：没有元素在用时也能看这段动效。 */
 .motion-frames-demo {
@@ -292,6 +297,7 @@
   height: 44px;
   margin: 0 auto;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--blue);
 }
 
@@ -392,6 +398,7 @@
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 66%, transparent);
   cursor: pointer;
@@ -417,6 +424,7 @@
   padding: 28px 22px;
   border: 1px solid color-mix(in srgb, var(--text) 15%, transparent);
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--text) 6%, transparent), transparent 46%),
     color-mix(in srgb, #000 34%, var(--theme-main-background));
@@ -432,6 +440,7 @@
 .style-tag-chip {
   padding: 2px 9px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 7%, transparent);
   font-size: 11px;
   color: color-mix(in srgb, var(--text) 66%, transparent);
@@ -469,6 +478,7 @@
   padding: 3px 9px;
   border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 62%, transparent);
   font-size: 11px;
@@ -497,6 +507,7 @@
   display: block;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -507,6 +518,7 @@
 .style-state-chip {
   padding: 2px 8px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--blue) 16%, transparent);
   color: var(--blue);
   font-size: 11px;
@@ -518,6 +530,7 @@
   overflow: auto;
   padding: var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-sunken-background, color-mix(in srgb, #000 34%, transparent));
   font-family: var(--font-mono);
   font-size: 11px;
@@ -532,6 +545,7 @@
   padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 4%, transparent);
   color: var(--text);
   font: inherit;
@@ -548,6 +562,7 @@
   border-left: 2px solid color-mix(in srgb, var(--blue) 55%, transparent);
   background: color-mix(in srgb, var(--text) 3%, transparent);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12.5px;
 }
 .style-notes time { font-size: 10.5px; color: color-mix(in srgb, var(--text) 38%, transparent); }
@@ -560,6 +575,7 @@
   margin: 0;
   padding: var(--space-2) var(--space-4);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-background);
   color: var(--theme-control-text);
   font-size: 12.5px;
@@ -620,6 +636,7 @@
   overflow: hidden;
   max-height: 34px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .library-surface .material-css-preview .style-specimen-item > * { max-width: 100%; }
 .library-surface .material-thumb:has(.material-css-preview) { min-height: 118px; }
@@ -636,6 +653,7 @@
   padding: 1px 7px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--blue) 16%, transparent);
   color: var(--blue);
   font-size: 10px;
@@ -664,6 +682,7 @@
   padding: 0 7px;
   border: 1px dashed color-mix(in srgb, var(--text) 22%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--text);
   font-size: 10px;
@@ -688,6 +707,7 @@
   padding: 4px;
   border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   box-shadow: var(--shadow-md);
 }
@@ -695,6 +715,7 @@
   padding: 2px 8px;
   border: 0;
   border-radius: 5px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 68%, transparent);
   font: inherit;
@@ -747,6 +768,7 @@
   padding: 16px;
   border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background, #1b1d22);
   color: var(--text);
   overflow: auto;
@@ -785,6 +807,7 @@
   flex-direction: column;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow: hidden;
   background: color-mix(in srgb, var(--text) 3%, transparent);
 }

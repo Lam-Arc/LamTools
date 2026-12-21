@@ -59,7 +59,7 @@
         :aria-label="t('快捷操作')"
         data-mobile-command-panel
       >
-        <!-- (只列可切换的模式和底栏没有的操作)。 -->
+        <!-- user:“不需要的入口该删就删，M 的 UI 你全权负责做主”+(只列可切换的模式和底栏没有的操作)。 -->
         <div v-if="!embedded || modeOptions.length > 1" class="mobile-command-dock__heading">
           <span>{{ t("切换模式") }}</span>
         </div>
@@ -106,7 +106,7 @@
             <UserRound :size="16" :stroke-width="1.8" aria-hidden="true" />
             <span>{{ defaultUiText(accountLabel, '登录 / 账号') }}</span>
           </button>
-          <!-- (在 Sunday M 快捷菜单直接打开远程桌面)。 -->
+          <!-- user:“先在sunday M内接入，然后再把电脑端连接在sunday窗口内做好”+(在 Sunday M 快捷菜单直接打开远程桌面)。 -->
           <button v-if="embedded && remoteDesktopAvailable" type="button" data-mobile-remote-desktop @click="runAction('open-remote-desktop')">
             <Monitor :size="16" :stroke-width="1.8" aria-hidden="true" />
             <span>{{ t('远程桌面') }}</span>

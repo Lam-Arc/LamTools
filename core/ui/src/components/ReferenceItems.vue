@@ -277,7 +277,7 @@ defineExpose({ previewPath(path: string) {
   font-size: 11px;
   line-height: 1.35;
 }
-.reference-item { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; border: 0; border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); color: var(--blue); background: color-mix(in srgb,var(--text) 4%,transparent); cursor: pointer; font: inherit; font-size: 12px; }
+.reference-item { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: var(--space-1) var(--space-2); color: var(--blue); background: color-mix(in srgb,var(--text) 4%,transparent); cursor: pointer; font: inherit; font-size: 12px; }
 .reference-item:hover { background: color-mix(in srgb,var(--text) var(--alpha-hover),transparent); }
 .reference-item:active { background: color-mix(in srgb,var(--text) var(--alpha-active),transparent); }
 .reference-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -286,7 +286,7 @@ defineExpose({ previewPath(path: string) {
    “展开其余 N 项/收起”与普通条目同排，虚线边界表明它是操作而不是文件)。 */
 .reference-item--more { color: color-mix(in srgb, var(--text) 65%, transparent); background: transparent; border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent); }
 .reference-item--more:hover { color: var(--text); background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); }
-.reference-item img:not(.reference-item-media) { width: 20px; height: 20px; object-fit: cover; border-radius: var(--radius-sm); }
+.reference-item img:not(.reference-item-media) { width: 20px; height: 20px; object-fit: cover; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .reference-items--icons .reference-item { width: 32px; height: 32px; justify-content: center; padding: var(--space-1); }
 .reference-items--icons .reference-item img:not(.reference-item-media) { width: 24px; height: 24px; }
 /* user:“图片和视频附件以大缩略显示”+(媒体卡片固定 108×108，裁切铺满；
@@ -301,6 +301,7 @@ defineExpose({ previewPath(path: string) {
   gap: var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3) 0 5px;
   background: color-mix(in srgb, var(--text) 5%, transparent);
   color: var(--text);
@@ -333,6 +334,7 @@ defineExpose({ previewPath(path: string) {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
   cursor: pointer;
 }
@@ -382,6 +384,7 @@ defineExpose({ previewPath(path: string) {
   height: 20px;
   place-items: center;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, #000 48%, transparent);
   color: #fff;
 }

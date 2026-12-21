@@ -178,6 +178,7 @@ onMounted(reset)
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--panel, var(--surface, transparent));
 }
 .ping-capture-sandbox header {
@@ -202,11 +203,13 @@ onMounted(reset)
   min-height: 180px;
   border: 1px dashed var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .ping-capture-sandbox__result {
   padding: 7px 9px;
   border: 1px solid var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--success, #4f9d69) !important;
 }
 </style>

@@ -52,10 +52,10 @@
 
     <template v-else-if="document && document.mode !== 'unsupported'">
       <div v-if="!ready && !failure" class="preview-surface__status" role="status">
-        <SundayStatus kind="loading">{{ loadingLabel }}</SundayStatus>
+        <span class="preview-surface__spinner" aria-hidden="true" />
+        <span>{{ loadingLabel }}</span>
       </div>
       <p v-if="failure" class="preview-surface__error" role="alert">
-        <SundayStatusMark kind="error" :size="20" />
         <span class="preview-surface__error-text">{{ failure }}</span>
         <button type="button" class="preview-surface__action" @click="reload">重试</button>
       </p>
@@ -72,7 +72,7 @@
     </template>
 
     <div v-else-if="document" class="preview-surface__unsupported">
-      <p class="preview-surface__reason" role="alert"><SundayStatus kind="error">{{ document.reason }}</SundayStatus></p>
+      <p class="preview-surface__reason" role="alert">{{ document.reason }}</p>
       <span class="preview-surface__actions">
         <button
           v-if="canOpenWithDefaultApp"
@@ -90,16 +90,15 @@
     </div>
 
     <div v-else-if="busy" class="preview-surface__status" role="status">
-      <SundayStatus kind="loading">{{ loadingLabel }}</SundayStatus>
+      <span class="preview-surface__spinner" aria-hidden="true" />
+      <span>{{ loadingLabel }}</span>
     </div>
 
-    <div v-else class="preview-surface__empty" role="status"><SundayStatus kind="empty" stacked>选择一个文件后在这里查看</SundayStatus></div>
+    <div v-else class="preview-surface__empty" role="status">选择一个文件后在这里查看</div>
   </div>
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 /**
  * user:“浏览器表面组件：native → iframe :src，rendered → iframe :srcdoc”+
  * (音视频、PDF、纯文本与转换出来的 HTML 都交给浏览器自己显示，不再为每种类型各写一套查看器；
@@ -289,6 +288,19 @@ defineExpose({ reload, imageViewer, mediaPlayer, pdfViewer, textViewer })
   pointer-events: none;
 }
 
+.preview-surface__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
+  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
+  border-radius: 50%;
+  animation: preview-surface-spin 900ms linear infinite;
+}
+
+@keyframes preview-surface-spin {
+  to { transform: rotate(360deg); }
+}
+
 .preview-surface__error,
 .preview-surface__reason {
   margin: 0;
@@ -318,7 +330,7 @@ defineExpose({ reload, imageViewer, mediaPlayer, pdfViewer, textViewer })
 
 .preview-surface__empty {
   align-items: center;
-  color: color-mix(in srgb, var(--theme-main-text) 72%, transparent);
+  color: color-mix(in srgb, var(--theme-main-text) 52%, transparent);
   font-size: 12px;
 }
 
@@ -337,6 +349,7 @@ defineExpose({ reload, imageViewer, mediaPlayer, pdfViewer, textViewer })
   height: 28px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -359,4 +372,7 @@ defineExpose({ reload, imageViewer, mediaPlayer, pdfViewer, textViewer })
   filter: brightness(.94);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .preview-surface__spinner { animation-duration: 0ms; }
+}
 </style>

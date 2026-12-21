@@ -20,14 +20,36 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use tauri::{Manager, State};
 
+mod android_file_send;
+mod android_incoming_files;
 mod android_jni;
+mod remote_trace_build;
+mod android_send_candidate;
+mod android_stage_candidate;
 mod browser_host;
 mod client;
 mod device_control;
 mod p2p_bridge;
+#[cfg(target_os = "android")]
+mod android_iroh_network_hint;
+mod p2p_endpoint_boot;
+mod p2p_pair_wait;
+mod video_bridge;
+#[cfg(target_os = "android")]
+mod remote_video_surface;
+#[cfg(target_os = "android")]
+mod crossdesk_original_android;
+#[cfg(target_os = "android")]
+mod surface_session;
+#[cfg(all(target_os = "android", target_arch = "aarch64"))]
+mod rtc_surface_session;
+#[cfg(all(target_os = "android", target_arch = "aarch64"))]
+mod rtc_selected;
 mod picker;
 mod runtime;
 mod runtime_database;
+mod runtime_userdata;
+mod file_library_stage;
 
 use client::CoreLink;
 use runtime::Runtime;
@@ -196,15 +218,9 @@ async fn core_start(state: State<'_, HostState>) -> Result<Value, String> {
         // user:“Android 宿主只承担进程存活、启动和必要的连接恢复”+(这条命令会被重复
         // 调用：界面重载、Activity 重建都会重新进来。已经在跑的 guest 直接复用，只有打包
         // 的镜像版本变了才在 ensure_started 里换一个新的，绝不因为一次重载杀掉正在执行的回合)。
-        let port = inner.runtime.ensure_started()?;
-        // The UI renders as soon as this resolves and immediately asks for its
-        // project list; returning before uvicorn binds the port made that first
-        // request fail, and the start screen then claimed there were no projects.
-        inner
-            .runtime
-            .wait_ready(std::time::Duration::from_secs(180))?;
-        inner.link.retarget(port, &inner.runtime.token());
-        Ok::<_, String>(port)
+        let target = inner.runtime.ensure_started()?;
+        inner.runtime.with_ready_target(&target, || inner.link.retarget(target.port, &target.token))?;
+        Ok::<_, String>(target.port)
     })
     .await
     .map_err(|error| format!("the start task was lost: {error}"))?;
@@ -222,7 +238,7 @@ fn core_status(state: State<'_, HostState>) -> Value {
 
 #[tauri::command]
 fn core_stop(state: State<'_, HostState>) {
-    state.inner.runtime.stop();
+    state.inner.runtime.stop(|| state.inner.link.retarget(0, ""));
 }
 
 #[tauri::command]
@@ -234,6 +250,10 @@ fn core_info(state: State<'_, HostState>) -> Value {
         "runtimeVersion": status["runtimeVersion"],
         "coreVersion": status["coreVersion"],
         "pythonVersion": status["pythonVersion"],
+        "generation": status["generation"],
+        "stagedRuntimeVersion": status["stagedRuntimeVersion"],
+        "stagedCoreVersion": status["stagedCoreVersion"],
+        "expectedCoreVersion": status["expectedCoreVersion"],
         "phase": status["phase"],
         "workRoot": runtime::GUEST_WORK_ROOT,
         "logTail": runtime::read_log_tail(&state.inner.app, 12),
@@ -279,10 +299,37 @@ async fn core_http(
     method: String,
     path: String,
     body: Option<String>,
+    body_base64: Option<String>,
+    content_type: Option<String>,
 ) -> Result<Value, String> {
+    let binary = if let Some(encoded) = body_base64 {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        const MAX: usize = 51 * 1024 * 1024;
+        let uri = path.split('?').next().unwrap_or("");
+        let uri = uri.strip_prefix("/api/core").unwrap_or(uri);
+        let route: Vec<&str> = uri.split('/').collect();
+        if method != "POST" || body.is_some() || !matches!(
+            route.as_slice(), ["", "projects", id, "artifacts"] | ["", "sessions", id, "attachments"] if !id.is_empty()
+        ) {
+            return Err("这个入口只接收单一项目资料或会话附件".into());
+        }
+        let media_type = content_type.filter(|value| {
+            value.starts_with("multipart/form-data; boundary=") && value.len() < 160
+                && reqwest::header::HeaderValue::from_str(value).is_ok()
+        }).ok_or("无效的文件上传格式")?;
+        if encoded.len() > MAX.div_ceil(3) * 4 {
+            return Err("文件上传超过 50 MiB 限制".into());
+        }
+        let bytes = STANDARD.decode(encoded).map_err(|_| "无效的文件上传内容")?;
+        if bytes.len() > MAX { return Err("文件上传超过 50 MiB 限制".into()); }
+        Some((media_type, bytes))
+    } else { None };
     let inner = Arc::clone(&state.inner);
-    let port = inner.runtime.ensure_started()?;
-    let token = inner.runtime.token();
+    let runtime_owner = Arc::clone(&inner);
+    let target = tauri::async_runtime::spawn_blocking(move || runtime_owner.runtime.ensure_started())
+        .await
+        .map_err(|error| format!("the start task was lost: {error}"))??;
+    let port = target.port;
     // The shared UI asks for `/projects`, `/files/...` and so on; on desktop the base URL
     // carries the `/api/core` prefix, which the direct transport prepends. IPC has no base
     // URL, so the prefix has to be applied here — without it every such call is a 404,
@@ -301,8 +348,10 @@ async fn core_http(
         reqwest::Method::from_bytes(method.as_bytes()).map_err(|error| error.to_string())?,
         &url,
     );
-    request = request.bearer_auth(token);
-    if let Some(body) = body {
+    request = request.bearer_auth(&target.token);
+    if let Some((media_type, bytes)) = binary {
+        request = request.header("content-type", media_type).body(bytes);
+    } else if let Some(body) = body {
         request = request
             .header("content-type", "application/json")
             .body(body);
@@ -323,6 +372,7 @@ async fn core_http(
         .unwrap_or("application/json")
         .to_owned();
     let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+    inner.runtime.with_ready_target(&target, || ())?;
     // Text stays text so the UI can parse JSON without a base64 round trip; only real
     // binaries (attachment downloads) take the base64 path.
     let is_text = content_type.starts_with("application/json")
@@ -378,12 +428,42 @@ fn connection_service_set(enabled: bool) -> Result<Value, String> {
 /// user:“使用 Android SAF 桥接现有 Python Core 附件接口”+(共享 UI 拿到路径后走它本来
 /// 就用的 attachment reference 接口，宿主不解析附件、不保存附件记录)。
 #[tauri::command]
+async fn p2p_send_local_project_file(
+    host: State<'_, HostState>,
+    state: State<'_, Arc<p2p_bridge::P2pState>>,
+    project_id: String,
+    path: String,
+    expected_peer: String,
+    id: String,
+) -> Result<Value, String> {
+    if project_id.is_empty() || project_id.len() > 128
+        || !project_id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        || path.is_empty() || path.len() > 4096
+    {
+        return Err("项目文件引用无效".to_owned());
+    }
+    let response = core_http(
+        host, "POST".into(), format!("/file-library/projects/{project_id}/phone-source"),
+        Some(json!({ "path": path }).to_string()), None, None,
+    ).await?;
+    let body: Value = serde_json::from_str(response["body"].as_str().unwrap_or("{}"))
+        .map_err(|_| "未收到手机项目原件".to_owned())?;
+    if response["status"].as_u64() != Some(200) {
+        return Err(body["detail"].as_str().unwrap_or("手机项目原件已不可用").to_owned());
+    }
+    let source = body["source"].as_str().ok_or_else(|| "未收到手机项目原件".to_owned())?;
+    let name = body["name"].as_str().unwrap_or("file");
+    p2p_bridge::send_guest_project_file(state.inner(), id, expected_peer, source, name).await
+}
+
+#[tauri::command]
 async fn pick_paths(source: Option<String>, accept: Option<String>) -> Result<Vec<String>, String> {
-    picker::pick_paths(
-        source.unwrap_or_else(|| "file".to_owned()),
-        accept.unwrap_or_default(),
-    )
-    .await
+    picker::pick_paths(source.unwrap_or_else(|| "file".to_owned()), accept.unwrap_or_default()).await
+}
+
+#[tauri::command]
+async fn pick_attachment_selection(source: Option<String>, accept: Option<String>) -> Result<picker::AttachmentSelection, String> {
+    picker::pick_attachment_selection(source.unwrap_or_else(|| "file".to_owned()), accept.unwrap_or_default()).await
 }
 
 /// Progress and diagnostics for the installing screen.
@@ -501,8 +581,15 @@ pub extern "system" fn Java_com_lamtools_sunday_core_MainActivity_nativeSetFiles
     }
 }
 
+#[cfg(target_os = "android")]
+mod startup_tls;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // This must run before Tauri setup or its background transport tasks build a client.
+    #[cfg(target_os = "android")]
+    startup_tls::install_ring_if_unset();
+
     tauri::Builder::default()
         .setup(|app| {
             let handle = app.handle().clone();
@@ -515,7 +602,9 @@ pub fn run() {
             let _ = APP.set(handle.clone());
             // user:“P2P 作为独立、可复用的传输组件”+(宿主只保存身份与当前连接，
             // 协议本身在 core/p2p)。
-            let p2p_state = Arc::new(p2p_bridge::P2pState::new(data_dir.join("p2p")));
+            let private_receive = handle.path().app_cache_dir().unwrap_or_else(|_| data_dir.join("cache"))
+                .join("sunday-ordinary-received");
+            let p2p_state = Arc::new(p2p_bridge::P2pState::new(data_dir.join("p2p"), private_receive));
             app.manage(Arc::clone(&p2p_state));
             let link = CoreLink::new(handle.clone());
             let runtime = Runtime::new(handle.clone());
@@ -542,6 +631,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             core_start,
             core_status,
+            remote_trace_build::mobile_remote_trace_build,
             core_stop,
             core_info,
             core_rpc,
@@ -556,17 +646,51 @@ pub fn run() {
             browser_host::browser_state,
             browser_host::browser_html,
             pick_paths,
+            pick_attachment_selection,
             app_background,
             connection_service_set,
             p2p_bridge::p2p_ticket,
             p2p_bridge::p2p_connect,
+            p2p_bridge::p2p_cancel_pair_wait,
+            p2p_bridge::p2p_cancel_connect_attempt,
+            p2p_bridge::p2p_probe,
             p2p_bridge::p2p_call,
+            p2p_bridge::p2p_wallpaper_thumbnail,
+            p2p_send_local_project_file,
+            p2p_bridge::p2p_send_selected_file,
+            p2p_bridge::p2p_cancel_transfer,
+            p2p_bridge::p2p_save_received_file,
+            p2p_bridge::p2p_stage_received_for_library,
+            p2p_bridge::p2p_discard_file_library_stage,
             p2p_bridge::p2p_scan,
             p2p_bridge::p2p_qr,
+            p2p_bridge::p2p_pairing_invite_preview,
             p2p_bridge::p2p_status,
             p2p_bridge::p2p_disconnect,
+            p2p_bridge::p2p_video_candidate_enabled,
+            p2p_bridge::p2p_video_open,
+            p2p_bridge::p2p_video_next,
+            p2p_bridge::p2p_video_trace_configure,
+            p2p_bridge::p2p_video_trace_drain,
+            p2p_bridge::p2p_video_surface_capable,
+            p2p_bridge::p2p_video_surface_bind,
+            p2p_bridge::p2p_video_drawn,
+            p2p_bridge::p2p_video_close,
+            #[cfg(target_os = "android")]
+            p2p_bridge::p2p_crossdesk_enabled,
+            #[cfg(target_os = "android")]
+            p2p_bridge::p2p_crossdesk_open,
+            #[cfg(target_os = "android")]
+            p2p_bridge::p2p_crossdesk_link_state,
+            #[cfg(target_os = "android")]
+            p2p_bridge::p2p_crossdesk_viewport,
+            #[cfg(target_os = "android")]
+            p2p_bridge::p2p_crossdesk_command,
+            #[cfg(target_os = "android")]
+            p2p_bridge::p2p_crossdesk_close,
             p2p_bridge::p2p_devices,
             p2p_bridge::p2p_revoke,
+            p2p_bridge::p2p_allow,
             runtime_log,
             overlay_permission,
             overlay_open_settings,

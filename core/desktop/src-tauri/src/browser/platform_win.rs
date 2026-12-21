@@ -568,7 +568,7 @@ mod imp {
             }
         }
         let key_down = kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
-        // (网页持有键盘焦点时，Esc 也能退出播放器全屏)。
+        // user:“而且无法进入全屏，不知道为什么？点一下就跳转然后刷新”+(网页持有键盘焦点时，Esc 也能退出播放器全屏)。
         if key_down && key == u32::from(VK_ESCAPE.0) {
             let is_fullscreen = super::super::with_runtime(|rt| Ok(rt.fullscreen.as_deref() == Some(tab)))
                 .unwrap_or(false);

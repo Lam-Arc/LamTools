@@ -124,6 +124,8 @@ core easynet call diagnose --arguments-file E:\temp\diagnose.json
 
 工具 `network_download`、右侧栏、首页和下载页都使用 `transfer.add`，由 Rust 统一补默认值和验证参数。默认并行数为 8，文件名从 URL 推导，目录优先使用保存的设置。
 
-`route` 支持 `auto`（默认：本机加速可用时使用，否则直连）、`direct`、`proxy`（要求 Mihomo 已启动）。旧 `proxy` 布尔参数继续支持；显式 `route` 优先。加速启停会更新自动任务后续连接的线路，关闭监听会释放相关隧道，由下载内核按原任务重试；恢复任务会重新获取当前端口。所有入口支持相同的后台参数，快捷入口仅暴露 URL。
+`route` 支持 `auto`（默认）、`direct`、`proxy`（只用已启动的 Easy Net 订阅，不回落）。旧 `proxy` 布尔参数继续支持；显式 `route` 优先。Auto 根据原始目标选择：通用设置的直连地址与本机地址保持直连；否则优先「设置 → 通用」明确填写的代理，其次使用已连接的 Easy Net 订阅，再读 Windows 当前用户的手动系统代理及其例外；均不可用时使用已启用的本机加速或直连。新增或手动恢复任务会读取当前配置；已开始的连接不会因编辑通用代理而被强制切换。所有入口使用相同的后台参数。
+
+Agent API、更新/模型下载使用同一出口优先级。可选的 Easy Net DoH 加速只用于下载资源，不自动置于 Agent API 前。Windows 系统级代理不被修改；PAC/WPAD、WinHTTP 不在这条配置读取范围，WebView2 仍使用系统自己的代理策略。aria2 Auto 对原始 URL 选择路线，重定向由内核沿任务线路处理，不能重新解释每一跳的系统绕过规则；aria2 只支持 HTTP 代理，遇到 SOCKS 或 TLS 代理会说明原因，不悄悄直连。手动填写的 General 代理不因连接错误自动退回另一条路。
 
 `status.downloads` 与 `transfer.list.tasks` 使用同一份包含文件名、目录和真实状态的快照。工具前台等待遇到暂停或待恢复时返回对应状态；超时返回最后一次观察到的状态并标记 `timed_out`，不会把暂停误报为下载中。

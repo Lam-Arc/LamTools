@@ -460,7 +460,7 @@ export class StandaloneTransport implements LamToolsTransport {
     if (method.startsWith('workflow.')) return await this.handleWorkflowRpc(method, params)
     const arrangeResult = await this.arrange.handleRpc(method, params)
     if (arrangeResult) return arrangeResult
-    const artifactResult = await artifactRpc(method, params)
+    const artifactResult = await artifactRpc(method, params, () => this.repository.listProjects())
     if (artifactResult) return artifactResult
     const goalResult = await goalRpc(method, params)
     if (goalResult) return goalResult
@@ -504,7 +504,8 @@ export class StandaloneTransport implements LamToolsTransport {
       const threadId = String(params.thread_id || '')
       return { snapshot_page: await this.snapshotFor(threadId) }
     }
-    if (method === 'command.catalog') throw new Error('移动端独立模式尚不支持命令目录')
+    // user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(命令为空时不在新会话报错)。
+    if (method === 'command.catalog') return { commands: [] }
     if (method === 'sub_agent.list' || method === 'sub_agent.snapshot') {
       const threadId = String(params.thread_id || params.session_id || '')
       if (!threadId) throw new Error('会话不存在')

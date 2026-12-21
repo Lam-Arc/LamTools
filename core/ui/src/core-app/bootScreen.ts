@@ -68,7 +68,7 @@ function interfacePainted(): boolean {
   if (!node || node.childElementCount === 0) return false
   // The shell is positioned `fixed`, so `#app` itself can have zero height while the
   // interface is fully painted. A child with a real box is the honest signal.
-  // (远控遮罩的无盒容器不能把已经绘制的工作台判作空白)。
+  // user:“现在要做远程连接/手机端/远程控制/远程桌面/remote，你去把它做好”+(远控遮罩的无盒容器不能把已经绘制的工作台判作空白)。
   const hasPaintedChild = (parent: Element): boolean => Array.from(parent.children).some((child) => {
     const box = child.getBoundingClientRect()
     return (box.width > 1 && box.height > 1) ||

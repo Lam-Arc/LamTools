@@ -12,7 +12,7 @@
     <!-- user:“不再留拖拽的空位”+(这一簇里不再单独占一段可拖拽空白；拖窗交给标题带的空白区域)。 -->
     <!-- user:“与最大化、最小化以及关闭并列”+(工作区按钮放在系统窗口按钮之前，和它们共用一行)。 -->
     <slot />
-    <!-- (三个原生操作各自直接放在标题带上，保留独立反馈与空白拖动。) -->
+    <!-- user:“去掉窗口操作的胶囊吧，简单一些”+(三个原生操作各自直接放在标题带上，保留独立反馈与空白拖动。) -->
     <template v-if="visible">
       <button type="button" class="ctrl-btn window-control-button" data-window-control="minimize" :title="t('最小化')" :aria-label="t('最小化')" @click="onMinimize">
         <svg viewBox="0 0 14 14"><rect x="2" y="6" width="10" height="1.5" rx="0.75" /></svg>
@@ -36,7 +36,7 @@
 
 <script setup lang="ts">
 import { t } from '@/i18n/index.ts'
-// (外层依然是标题带的空白：按住就拖窗，按钮照旧)。
+// user:“非圆/胶囊区是否可拖拽移动？”+(外层依然是标题带的空白：按住就拖窗，按钮照旧)。
 import { startWindowDragFromBlank } from '@/composables/useWindowDrag.ts'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isTauri } from '@tauri-apps/api/core'
@@ -80,7 +80,7 @@ function onClose() { runWindowAction('close') }
   align-items: center;
   gap: var(--window-control-gap);
   height: var(--window-cluster-height);
-  /* (只透出标题栏原底，空白区仍可拖拽，按钮各自保留底色)。 */
+  /* user:“灰色区去除，使用正常背景”+(只透出标题栏原底，空白区仍可拖拽，按钮各自保留底色)。 */
   padding: 0 var(--space-2);
   background: transparent;
   /* 圆形工作区入口继续使用独立描边。 */
@@ -94,6 +94,7 @@ function onClose() { runWindowAction('close') }
   width: fit-content;
   padding: 0 var(--space-2);
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .ctrl-btn.close:hover {

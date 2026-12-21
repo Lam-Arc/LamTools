@@ -1,6 +1,6 @@
 interface FileCrumb { label: string; path: string }
 
-// (面包屑和上一级识别盘符根目录及网络共享，不丢掉前导分隔符)。
+// user:“修，如有类似问题都修”+(面包屑和上一级识别盘符根目录及网络共享，不丢掉前导分隔符)。
 export function fileLocationCrumbs(path: string): FileCrumb[] {
   if (!path) return []
   const unix = path.startsWith('/') && !path.startsWith('//')
@@ -21,7 +21,7 @@ export function parentFileLocation(path: string): string {
   return fileLocationCrumbs(path).at(-2)?.path ?? ''
 }
 
-// (路径格式不同也能识别同一个项目位置)。
+// user:“左栏可以有一个快捷入口直接导航到项目目录”+(路径格式不同也能识别同一个项目位置)。
 export function fileLocationKey(path: string): string {
   const location = fileLocationCrumbs(path).at(-1)?.path.replace(/\\/g, '/') ?? ''
   return /^(?:[a-z]:\/|\/\/)/i.test(location) ? location.toLowerCase() : location

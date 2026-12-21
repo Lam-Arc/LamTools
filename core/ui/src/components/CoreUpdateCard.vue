@@ -271,6 +271,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   padding: var(--space-4);
   border: 1px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 10%, transparent);
   border-radius: var(--radius-xl);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background, var(--panel));
   box-shadow: var(--shadow-lg);
   color: var(--theme-main-text, var(--text));
@@ -306,6 +307,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 .core-update-card__dismiss:hover {
@@ -374,6 +376,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   padding: 6px var(--space-3);
   border: 1px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 16%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-main-text, var(--text));
   font: inherit;

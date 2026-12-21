@@ -58,7 +58,7 @@ export function providerPresetModelExtra(model: ProviderPresetModel): Record<str
   return extra
 }
 
-// (保留上游硬上限，预设保存半额，并限制思考预算。)
+// user:“输出不要填最大输出，配置为最大输出的一半”+(保留上游硬上限，预设保存半额，并限制思考预算。)
 function publishedModels(rows: readonly PublishedModel[], enabledIds: readonly string[], nativeMessages = false): ProviderPresetModel[] {
   const enabled = new Set(enabledIds)
   return rows.map(([modelId, displayName, contextWindow, upstreamMaxOutputTokens, inputs, reasoning, protocol]) => {
@@ -111,7 +111,7 @@ export function inferredModelExtra(model: InferredModel): Record<string, unknown
   }
 }
 
-// (目录模型按声明协议绑定，兼容网关不得凭模型名改写协议。)
+// user:“覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(目录模型按声明协议绑定，兼容网关不得凭模型名改写协议。)
 const directoryProfiles: Record<DirectoryWire, string> = {
   chat: 'openai-compatible', responses: 'openai-responses', messages: 'anthropic-messages', gemini: 'gemini',
 }
@@ -163,7 +163,7 @@ function directoryModel(id: string, entry: DirectoryModel, enabled: boolean): Pr
 function directoryPreset([id, name, baseUrl, docsUrl, wire, entries]: DirectoryRow): ProviderPreset {
   const mixed = entries.some(entry => entry[6] !== wire)
   const override = mixed ? undefined : wireOverride(id, wire)
-  // (目录与启用分开，精选为空时不能猜一个默认型号。)
+  // user:“优选一些模型启用，其他默认不启用”+(目录与启用分开，精选为空时不能猜一个默认型号。)
   const models = (directorySnapshot.starters[id] ?? []).flatMap(modelId => {
     const entry = entries.find(row => row[0] === modelId)
     return entry && entry[7] ? [directoryModel(id, entry, true)] : []
@@ -410,7 +410,7 @@ const curatedPresets: ProviderPreset[] = [
 
 export const PROVIDER_PRESETS = [...curatedPresets, ...directorySnapshot.rows.map(directoryPreset)]
 const directoryById = new Map(directorySnapshot.rows.map(row => [row[0], row]))
-// (手动选中的型号优先，不额外启用第三个型号。)
+// user:“优选一些模型启用，其他默认不启用”+(手动选中的型号优先，不额外启用第三个型号。)
 export function presetWithDefaultModel(preset: ProviderPreset, modelId: string): ProviderPreset {
   if (!modelId || preset.deploymentRequired || modelId === preset.defaultModelId) return preset
   const existing = preset.models.find(item => item.modelId === modelId)
@@ -434,7 +434,7 @@ for (const row of directorySnapshot.rows) {
   if (key && !row[2].includes('{')) directoryByRoot.set(key, [...(directoryByRoot.get(key) ?? []), row])
 }
 
-// (保留版本号和具体变体，只规整 ID 的常用写法。)
+// user:“最好别看命名，去看 iD”+(保留版本号和具体变体，只规整 ID 的常用写法。)
 function normalizeModelId(value: string): string {
   return value.trim().toLowerCase().replace(/[\s_]+/g, '-')
     .replace(/(^|\/)deepseek-?v?(\d+(?:\.\d+)?)-?flash(?=$|[:-])/, '$1deepseek-v$2-flash')

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import '@/styles/sunday-motion.css'
 import { t } from '@/i18n/index.ts'
 
@@ -249,7 +248,7 @@ const rootClasses = computed(() => ({
   'ui-select--right': props.menuAlign === 'right' || (!props.menuAlign && placement.value.alignRight),
 }))
 
-// (大量供应商时支持按名称和 ID 查找，仅在传入搜索占位时启用)。
+// user:“让Astra ultra去做模型协议适配，覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(大量供应商时支持按名称和 ID 查找，仅在传入搜索占位时启用)。
 const visibleOptions = computed<SelectOption[]>(() => {
   const terms = props.searchPlaceholder ? search.value.trim().toLowerCase().split(/\s+/).filter(Boolean) : []
   if (!terms.length) return props.options
@@ -272,7 +271,7 @@ const visibleOptions = computed<SelectOption[]>(() => {
 })
 const resultCount = computed(() => visibleOptions.value.filter(option => !option.utility).length)
 
-// (只绘制首批结果，滚动续载；保留键盘操作的入口。)
+// user:“同时因数量激增，UI同步重做”+(只绘制首批结果，滚动续载；保留键盘操作的入口。)
 const chunk = 40
 const limit = ref(chunk)
 watch([search, open, () => props.inline, () => props.options], () => {
@@ -437,7 +436,7 @@ onUnmounted(() => {
             />
             <span v-if="directory && resultCount" role="status">{{ resultCount }}</span>
           </div>
-          <div v-if="searchPlaceholder && !visibleOptions.length" class="ui-select-group-label" role="status"><SundayStatus kind="empty">{{ t('无匹配结果') }}</SundayStatus></div>
+          <div v-if="searchPlaceholder && !visibleOptions.length" class="ui-select-group-label" role="status">{{ t('无匹配结果') }}</div>
           <div v-for="group in groupedOptions" :key="group.group || 'default'" class="ui-select-group">
             <div v-if="group.group" class="ui-select-group-label">{{ group.group }}</div>
             <button

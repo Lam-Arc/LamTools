@@ -66,7 +66,7 @@ const childBase = computed(() => {
   if (props.entry.path) return props.entry.path
   if (!props.basePath) return props.entry.name
   const sep = props.basePath.includes('\\') ? '\\' : '/'
-  // (从磁盘或共享根目录展开子项时只拼接一个分隔符)。
+  // user:“修，如有类似问题都修”+(从磁盘或共享根目录展开子项时只拼接一个分隔符)。
   return props.basePath.replace(/[\\/]+$/, '') + sep + props.entry.name
 })
 
@@ -180,6 +180,7 @@ function onChildNavigate(path: string) {
   text-align: left;
   cursor: pointer;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   transition: background 100ms ease;
 }
 

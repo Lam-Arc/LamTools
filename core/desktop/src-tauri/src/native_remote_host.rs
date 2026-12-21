@@ -1,4 +1,4 @@
-// (Core 和 P2P 使用同一个本机令牌，桌面可查询或结束实际远控)。
+// user:“把你审查出的问题给处理掉”+(Core 和 P2P 使用同一个本机令牌，桌面可查询或结束实际远控)。
 pub(crate) fn local_host_token() -> Result<&'static str, String> {
     static TOKEN: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
     TOKEN

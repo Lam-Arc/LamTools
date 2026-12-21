@@ -195,7 +195,11 @@ class NetworkRuntime:
             if process is None or process.returncode is not None or self._protocol_failed:
                 raise RuntimeError('网络控制器未运行，请重新启用插件；原有状态会保留')
             self._sequence += 1
-            request = json.dumps({'id': self._sequence, 'method': method, 'params': params}, ensure_ascii=False).encode() + b'\n'
+            request_data = {'id': self._sequence, 'method': method, 'params': params}
+            if method in {'transfer.add', 'transfer.action', 'accelerator.start', 'accelerator.stop'}:
+                from lamtools_core.config.network import transfer_policy_snapshot
+                request_data['network'] = transfer_policy_snapshot()
+            request = json.dumps(request_data, ensure_ascii=False).encode() + b'\n'
             if len(request) > 2 * 1024 * 1024:
                 raise ValueError('请求超过 2 MB')
             try:
@@ -234,14 +238,23 @@ class NetworkRuntime:
         return await install_engine(self.data_dir, params)
 
     def _sync_distribution_route(self, routes):
-        from lamtools_core.distribution import clear_local_route, register_local_route
+        from lamtools_core.config.network import register_easynet_routes
         self._proxy_desired = bool(routes.get('proxy'))
-        endpoint = routes.get('distribution') or {}
-        port = endpoint.get('port')
-        if endpoint.get('kind') in ('accelerator', 'proxy') and type(port) is int and 0 < port <= 65535:
-            register_local_route(self, f"http://127.0.0.1:{port}", kind=endpoint['kind'])
+
+        def url(port):
+            return f"http://127.0.0.1:{port}" if type(port) is int and 0 < port <= 65535 else ""
+
+        if 'proxy_endpoint' in routes or 'accelerator_endpoint' in routes:
+            register_easynet_routes(
+                self, proxy=url(routes.get('proxy_endpoint')), accelerator=url(routes.get('accelerator_endpoint')),
+            )
         else:
-            clear_local_route(self)
+            endpoint = routes.get('distribution') or {}
+            kind, port = endpoint.get('kind'), endpoint.get('port')
+            register_easynet_routes(
+                self, proxy=url(port) if kind == 'proxy' else "",
+                accelerator=url(port) if kind == 'accelerator' else "",
+            )
 
     async def stop(self, context=None):
         from lamtools_core.distribution import clear_local_route

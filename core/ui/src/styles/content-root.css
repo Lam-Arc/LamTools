@@ -14,6 +14,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-main-text);
   font: inherit;
@@ -63,7 +64,7 @@
 .content-root--axis {
   padding: var(--space-1) 0;
   color: var(--sidebar-text-primary, var(--theme-main-text));
-  /* (只调整左上模式入口)。 */
+  /* user:“‘agent’的字号改大一些，一眼就能看见”+(只调整左上模式入口)。 */
   font-size: var(--type-lg);
 }
 .content-root--axis .content-root__label {

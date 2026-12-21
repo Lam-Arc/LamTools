@@ -12,8 +12,7 @@ import httpx
 from lamtools_core.app import OperationCatalog
 from lamtools_core.plugin_system import PluginHost
 from lamtools_core.plugin_system.context import PluginContext
-from lamtools_core.plugin_system.lifecycle import load_plugin_backend, start_plugin_backend, stop_plugin_backend
-from lamtools_core.plugin_system.backend_runtime import remember_context, forget_context
+from lamtools_core.plugin_system.backend_runtime import register_manager
 from lamtools_core.plugin_system.operations import register_plugin_system_operations
 from lamtools_core.plugin_system.ui import read_ui
 from lamtools_core.tool.approval import ApprovalGate
@@ -56,15 +55,15 @@ def test_system_proxy_operations_are_auto_allowed_on_desktop(tmp_path):
 
 async def test_host_controls_one_rust_service_and_persistent_state(tmp_path):
     host = PluginHost(roots=[ROOT.parent], state_path=tmp_path / 'ledger.json')
-    plugin = host.get('easynet')
-    assert plugin is not None
     context = PluginContext(work_root=tmp_path, data_dir=tmp_path, permission_service=ApprovalGate(work_root=tmp_path, tool_permissions={}))
-    handle = load_plugin_backend(plugin, context)
-    await start_plugin_backend(handle, context)
-    remember_context(plugin.name, handle.context)
+    manager = register_manager(host, [], context)
     catalog = OperationCatalog()
     register_plugin_system_operations(catalog, host)
+    # The desktop catalog exposes backend operations only for supervised, ready plugins.
+    assert not host.available('easynet')
     try:
+        assert await manager.start('easynet')
+        handle = manager.get('easynet')
         states = await asyncio.gather(*(catalog.execute('easynet.status', {}) for _ in range(3)))
         assert all(result.status == 'ok' for result in states)
         assert len({result.payload['controller_pid'] for result in states}) == 1
@@ -77,8 +76,8 @@ async def test_host_controls_one_rust_service_and_persistent_state(tmp_path):
         assert invalid.status == 'error'
         process = handle.value.process
     finally:
-        await stop_plugin_backend(handle)
-        forget_context(plugin.name)
+        await manager.stop('easynet')
+    assert not host.available('easynet')
     assert process.returncode is not None
     assert json.loads((handle.value.data_dir / 'state.json').read_text())['revision'] == 1
 
@@ -118,9 +117,7 @@ async def test_real_aria2_download_pause_restart_resume_and_hash(tmp_path):
     worker.start()
     host = PluginHost(roots=[ROOT.parent], state_path=tmp_path / 'ledger.json')
     context = PluginContext(work_root=tmp_path, data_dir=tmp_path)
-    handle = load_plugin_backend(host.get('easynet'), context)
-    await start_plugin_backend(handle, context)
-    remember_context('easynet', handle.context)
+    manager = register_manager(host, [], context)
     catalog = OperationCatalog()
     register_plugin_system_operations(catalog, host)
 
@@ -139,15 +136,15 @@ async def test_real_aria2_download_pause_restart_resume_and_hash(tmp_path):
         pytest.fail('Download did not reach the expected state')
 
     try:
+        assert await manager.start('easynet')
         result = await invoke('transfer.add', {'url': f'http://127.0.0.1:{server.server_port}/file.bin', 'filename': 'sample.bin', 'connections': 2, 'bytes_per_second': 524288, 'sha256': expected})
         gid = result['gid']
         await wait_for_task(gid, lambda task: int(task.get('completedLength', 0)) >= 1024 * 1024)
         await invoke('transfer.action', {'gid': gid, 'action': 'pause'})
         paused = await wait_for_task(gid, lambda task: task.get('status') == 'paused')
         assert 0 < int(paused['completedLength']) < len(content)
-        await stop_plugin_backend(handle)
-        await start_plugin_backend(handle, context)
-        remember_context('easynet', handle.context)
+        assert await manager.stop('easynet')
+        assert await manager.start('easynet')
         recovered = await wait_for_task(gid, lambda task: task.get('status') == 'paused')
         assert recovered['status'] == 'paused'
         ranges.clear()
@@ -159,10 +156,9 @@ async def test_real_aria2_download_pause_restart_resume_and_hash(tmp_path):
         assert any(offset > 0 for offset in ranges), 'Resume must request remaining bytes rather than downloading everything again'
         state = await invoke('status')
         assert 'protected_request' not in json.dumps(state)
-        assert (handle.value.data_dir / 'downloads/sample.bin').read_bytes() == content
+        assert (manager.get('easynet').value.data_dir / 'downloads/sample.bin').read_bytes() == content
     finally:
-        await stop_plugin_backend(handle)
-        forget_context('easynet')
+        await manager.stop('easynet')
         server.shutdown()
         server.server_close()
         worker.join()
@@ -183,9 +179,7 @@ async def test_integrated_mihomo_forwards_without_system_proxy_or_tun(tmp_path):
     worker.start()
     host = PluginHost(roots=[ROOT.parent], state_path=tmp_path / 'ledger.json')
     context = PluginContext(work_root=tmp_path, data_dir=tmp_path)
-    handle = load_plugin_backend(host.get('easynet'), context)
-    await start_plugin_backend(handle, context)
-    remember_context('easynet', handle.context)
+    manager = register_manager(host, [], context)
     catalog = OperationCatalog()
     register_plugin_system_operations(catalog, host)
     async def invoke(method, params=None):
@@ -193,6 +187,7 @@ async def test_integrated_mihomo_forwards_without_system_proxy_or_tun(tmp_path):
         assert result.status == 'ok', result.payload
         return result.payload
     try:
+        assert await manager.start('easynet')
         await invoke('proxy.config', {'content': 'mode: direct\nrules:\n  - MATCH,DIRECT\n'})
         result = await invoke('proxy.start')
         assert result['tun'] is False
@@ -207,10 +202,9 @@ async def test_integrated_mihomo_forwards_without_system_proxy_or_tun(tmp_path):
         assert state['transactions'] == []
         await invoke('proxy.stop')
         assert (await invoke('status'))['proxy']['running'] is False
-        assert not (handle.value.data_dir / 'runtime/mihomo.yaml').exists()
+        assert not (manager.get('easynet').value.data_dir / 'runtime/mihomo.yaml').exists()
     finally:
-        await stop_plugin_backend(handle)
-        forget_context('easynet')
+        await manager.stop('easynet')
         server.shutdown()
         server.server_close()
         worker.join()

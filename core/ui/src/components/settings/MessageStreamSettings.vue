@@ -777,6 +777,7 @@ onUnmounted(() => {
   padding: var(--space-3);
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 10%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 3%, transparent);
 }
 
@@ -814,6 +815,7 @@ onUnmounted(() => {
 .ms-proc-title.is-bordered {
   border: var(--ms-proc-border-width-bordered) var(--ms-proc-border-style) var(--ms-proc-border-color);
   border-radius: var(--ms-proc-radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   padding: var(--space-2) var(--space-3);
 }
@@ -823,6 +825,7 @@ onUnmounted(() => {
 .ms-proc-body.is-card {
   border: var(--ms-proc-border-width) var(--ms-proc-border-style) var(--ms-proc-border-color);
   border-radius: var(--ms-proc-radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background-color: color-mix(in srgb, var(--ms-proc-fill-color) var(--ms-proc-fill-alpha), transparent);
   background-image: var(--ms-proc-fill-gradient);
   box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.18));
@@ -839,6 +842,7 @@ onUnmounted(() => {
 .ms-proc-title.is-pill {
   border: var(--ms-proc-border-width) solid var(--ms-proc-border-color);
   border-radius: 9999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background-color: color-mix(in srgb, var(--ms-proc-fill-color) var(--ms-proc-fill-alpha), transparent);
   background-image: var(--ms-proc-fill-gradient);
   padding: 2px var(--space-3);
@@ -922,6 +926,7 @@ onUnmounted(() => {
   inset: 0;
   z-index: 1;
   border-radius: inherit;
+  corner-shape: inherit;
   padding: var(--ms-proc-border-width, 2px);
   background-image: linear-gradient(
     100deg,
@@ -1003,6 +1008,7 @@ onUnmounted(() => {
   padding: 0 var(--space-2);
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--theme-control-text, #f4f1ec)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-control-solid, var(--theme-control-solid, #242424)) 70%, transparent);
   color: var(--settings-control-text, var(--theme-control-text, #f4f1ec));
   font-size: var(--type-md);
@@ -1021,6 +1027,7 @@ onUnmounted(() => {
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, #fff) 22%, transparent);
   border-radius: 50%;
+  corner-shape: round;
   cursor: pointer;
 }
 

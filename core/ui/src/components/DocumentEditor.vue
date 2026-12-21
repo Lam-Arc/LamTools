@@ -32,7 +32,7 @@
       <span class="doc-editor-hint" aria-hidden="true">{{ t("Enter 续列表 · Tab 缩进") }}</span>
     </div>
 
-    <!-- (实时预览复用同一份草稿，切换预览时保留编辑光标)。 -->
+    <!-- user:“笔记重视阅读/同步编辑/创造性与灵感/方便整理”+(实时预览复用同一份草稿，切换预览时保留编辑光标)。 -->
     <div class="doc-editor-panes" :class="{ 'doc-editor-panes--split': livePreview && previewing }">
       <textarea
         v-if="!previewing || livePreview"
@@ -158,7 +158,7 @@ const ACTIONS: ToolAction[] = [
   { id: 'code', get title() { return t("行内代码") }, icon: Code, prefix: '`', suffix: '`', needsSelection: true },
   { id: 'link', get title() { return t("链接") }, icon: Link, prefix: '[', suffix: '](https://)', needsSelection: true },
 ]
-// (笔记用 Markdown 标题分区，正文内保留高亮和可解析的笔记引用)。
+// user:“标注/分区/引用”+(笔记用 Markdown 标题分区，正文内保留高亮和可解析的笔记引用)。
 const toolbarActions = computed(() => props.noteTools ? [
   { ...ACTIONS[0], title: t('分区标题'), line: true },
   { id: 'highlight', title: t('高亮标注'), icon: Highlighter, prefix: '<mark>', suffix: '</mark>', needsSelection: true },

@@ -113,6 +113,7 @@ function commandLabel(command: CoreCommandCatalogItem): string {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-composer-background);
   color: var(--text);
   box-shadow: var(--shadow-md);
@@ -149,6 +150,7 @@ function commandLabel(command: CoreCommandCatalogItem): string {
   min-height: 40px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: var(--space-2);
   background: transparent;
   color: var(--text);
@@ -182,6 +184,7 @@ function commandLabel(command: CoreCommandCatalogItem): string {
   height: var(--space-6);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 72%, transparent);
 }
@@ -244,6 +247,7 @@ function commandLabel(command: CoreCommandCatalogItem): string {
   min-width: 20px;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 1px var(--space-1);
   background: color-mix(in srgb, var(--text) 4%, transparent);
   color: color-mix(in srgb, var(--text) 65%, transparent);

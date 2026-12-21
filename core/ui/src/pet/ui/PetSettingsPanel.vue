@@ -400,6 +400,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   display: flex;
   flex-direction: column;
   border-radius: 16px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(19, 22, 28, 0.95);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 24px 56px rgba(0, 0, 0, 0.48);
@@ -460,6 +461,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
 .settings__group button {
   padding: 4px 10px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.06);
   color: inherit;
@@ -471,6 +473,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
 .settings__row input[type='number'] {
   padding: 3px 8px;
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.3);
   color: inherit;
@@ -522,6 +525,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   gap: 6px;
   padding: 6px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(255, 255, 255, 0.04);
 }
 
@@ -530,6 +534,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   text-align: center;
   padding: 2px 4px;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.28);
   color: inherit;
@@ -540,6 +545,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   min-width: 90px;
   padding: 2px 6px;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.28);
   color: inherit;
@@ -550,6 +556,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   resize: vertical;
   padding: 5px 7px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(0, 0, 0, 0.28);
   color: inherit;
@@ -566,6 +573,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   align-items: center;
   padding: 3px 10px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.28);
   font-size: 11px;
@@ -581,6 +589,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   max-width: 180px;
   max-height: 120px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.12);
   object-fit: cover;
 }

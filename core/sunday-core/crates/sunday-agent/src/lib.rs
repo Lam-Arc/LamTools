@@ -81,6 +81,10 @@ impl<'a> Env<'a> {
         let _ = store.append_event(&self.workspace, thread, event_id, kind, payload);
     }
 
+    fn emit_required(&self, thread: &str, id: &str, kind: EventKind, payload: serde_json::Value) -> Result<(), CoreError> {
+        self.store.lock().unwrap().append_event(&self.workspace, thread, id, kind, payload).map(|_| ())
+    }
+
     /// Moves pending user instructions from the store into the message list.
     /// The event is written before the row is marked consumed, and the event id
     /// derives from the guidance id, so a crash between the two cannot double
@@ -309,12 +313,12 @@ pub async fn run_turn(
         content: input.prompt,
     });
 
-    env.emit(
+    env.emit_required(
         &input.thread_id,
         &format!("{}:{}:started", input.turn_id, input.thread_id),
         EventKind::RunStarted,
         serde_json::json!({"turn_id": input.turn_id}),
-    );
+    )?;
 
     drive(
         env,
@@ -428,12 +432,12 @@ async fn drive(
 
     for round in 0..budget.max_rounds {
         if env.cancel.is_cancelled() {
-            env.emit(
+            env.emit_required(
                 thread,
                 &format!("{thread}:{turn_id}:{phase}:{round}:cancelled"),
                 EventKind::RunCancelled,
-                serde_json::json!({}),
-            );
+                serde_json::json!({"turn_id": turn_id, "status": "cancelled"}),
+            )?;
             return Ok(RunOutcome::Cancelled);
         }
         if started.elapsed() > budget.wall_clock {
@@ -505,12 +509,12 @@ async fn drive(
                 // A cancel is a normal outcome, not a failure the user should be
                 // shown as an error. The turn stops where it is.
                 if env.cancel.is_cancelled() {
-                    env.emit(
+                    env.emit_required(
                         thread,
                         &format!("{thread}:{turn_id}:{phase}:{round}:cancelled"),
                         EventKind::RunCancelled,
-                        serde_json::json!({"reason": "model call cancelled"}),
-                    );
+                        serde_json::json!({"turn_id": turn_id, "status": "cancelled", "reason": "model call cancelled"}),
+                    )?;
                     return Ok(RunOutcome::Cancelled);
                 }
                 return Err(error);
@@ -533,12 +537,12 @@ async fn drive(
 
         if turn.tool_calls.is_empty() {
             let text = turn.text.unwrap_or(streamed);
-            env.emit(
+            env.emit_required(
                 thread,
                 &format!("{thread}:{turn_id}:{phase}:{round}:completed"),
                 EventKind::RunCompleted,
-                serde_json::json!({"text": text}),
-            );
+                serde_json::json!({"turn_id": turn_id, "text": text, "status": "completed"}),
+            )?;
             let mut store = env.store.lock().unwrap();
             store.clear_continuation(thread)?;
             return Ok(RunOutcome::Completed { text });
@@ -554,12 +558,12 @@ async fn drive(
             // call, not once per round, because the model may return several and
             // the user may press Stop between them.
             if env.cancel.is_cancelled() {
-                env.emit(
+                env.emit_required(
                     thread,
                     &format!("{thread}:{turn_id}:{phase}:{round}:cancelled"),
                     EventKind::RunCancelled,
-                    serde_json::json!({"reason": "cancel before tool dispatch"}),
-                );
+                    serde_json::json!({"turn_id": turn_id, "status": "cancelled", "reason": "cancel before tool dispatch"}),
+                )?;
                 let mut store = env.store.lock().unwrap();
                 store.clear_continuation(thread)?;
                 return Ok(RunOutcome::Cancelled);
@@ -603,12 +607,12 @@ async fn drive(
                     return Ok(RunOutcome::NeedsApproval { approval_id });
                 }
                 Step::MustReconcile { tool_call_id } => {
-                    env.emit(
+                    env.emit_required(
                         thread,
                         &format!("{thread}:{}:unknown", call.id),
                         EventKind::RunWaitingForReconciliation,
-                        serde_json::json!({"tool_call_id": call.id}),
-                    );
+                        serde_json::json!({"turn_id": turn_id, "tool_call_id": call.id}),
+                    )?;
                     let mut store = env.store.lock().unwrap();
                     store.save_continuation(&Continuation {
                         thread_id: thread.to_owned(),

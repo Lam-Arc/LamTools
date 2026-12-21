@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 
 DEFAULT_BUDGET_TOKENS = 400
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？!?；;])\s*")
+_SENTENCE_END_RE = re.compile(r"[。！？!?；;]")
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _PAGE_RE = re.compile(r"^##\s+[Pp]age\s+(\d+)\s*$")
@@ -22,20 +22,30 @@ def estimate_tokens(text: str) -> int:
     return max(1, len(text) // 2)
 
 
-def _split_long_text(text: str, budget: int) -> list[str]:
-    """超预算文本按句子边界贪心切块（不裁词）。"""
-    sentences = [s for s in _SENTENCE_SPLIT_RE.split(text) if s.strip()]
-    parts: list[str] = []
-    buf = ""
-    for sent in sentences:
-        if buf and estimate_tokens(buf + sent) > budget:
-            parts.append(buf.strip())
-            buf = sent
-        else:
-            buf += sent
-    if buf.strip():
-        parts.append(buf.strip())
-    return parts or ([text.strip()] if text.strip() else [])
+def _text_spans(text: str, start: int, end: int, budget: int):
+    """Keep original character positions; hard-cut a sentence with no safe break."""
+    width = max(1, budget) * 2
+    while start < end:
+        stop = min(end, start + width)
+        if stop < end:
+            sentence_break = max(
+                (m.end() for m in _SENTENCE_END_RE.finditer(text, start, stop)),
+                default=start,
+            )
+            if sentence_break > start:
+                stop = sentence_break
+            else:
+                whitespace = max(text.rfind(" ", start, stop), text.rfind("\n", start, stop))
+                if whitespace > start:
+                    stop = whitespace + 1
+        left, right = start, stop
+        while left < right and text[left].isspace():
+            left += 1
+        while right > left and text[right - 1].isspace():
+            right -= 1
+        if right > left:
+            yield left, right
+        start = stop
 
 
 def split_document(
@@ -43,79 +53,48 @@ def split_document(
     *,
     budget: int = DEFAULT_BUDGET_TOKENS,
 ) -> list[dict]:
-    """把 normalized markdown 切成块。
-
-    返回块列表：{page, heading, block_type, context, char_offset, tokens}
-    char_offset 为块首个字符在整文中的偏移（char 维度定位）。
-    """
+    """Split the normalized markdown without changing its original coordinates."""
     blocks: list[dict] = []
-    pending: list[str] = []
-    pending_len = 0
-    heading_chain: list[str] = []
+    heading_chain: list[tuple[int, str]] = []
     page = 1
     offset = 0
+    pending_start: int | None = None
 
-    def flush() -> None:
-        nonlocal pending, pending_len
-        if not pending:
+    def flush(end: int) -> None:
+        nonlocal pending_start
+        if pending_start is None:
             return
-        text = "\n".join(pending).strip()
-        if not text:
-            pending = []
-            pending_len = 0
-            return
-        tokens = estimate_tokens(text)
         heading = " / ".join(title for _level, title in heading_chain)
-        if tokens <= budget:
-            blocks.append(
-                {
-                    "page": page,
-                    "heading": heading,
-                    "block_type": "heading" if text.startswith("#") else "paragraph",
-                    "context": text,
-                    "char_offset": offset,
-                    "tokens": tokens,
-                }
-            )
-        else:
-            for part in _split_long_text(text, budget):
-                blocks.append(
-                    {
-                        "page": page,
-                        "heading": heading,
-                        "block_type": "paragraph",
-                        "context": part,
-                        "char_offset": offset,
-                        "tokens": estimate_tokens(part),
-                    }
-                )
-        pending = []
-        pending_len = 0
+        for start, stop in _text_spans(markdown, pending_start, end, budget):
+            text = markdown[start:stop]
+            blocks.append({
+                "page": page,
+                "heading": heading,
+                "block_type": "heading" if text.startswith("#") else "paragraph",
+                "context": text,
+                "char_offset": start,
+                "char_end_offset": stop,
+                "tokens": estimate_tokens(text),
+            })
+        pending_start = None
 
-    for line in markdown.splitlines():
-        line_len = len(line) + 1  # +换行
+    for line in markdown.splitlines(keepends=True):
         page_m = _PAGE_RE.match(line)
-        if page_m:
-            flush()
-            page = int(page_m.group(1))
-            offset += line_len
-            continue
         head_m = _HEADING_RE.match(line)
-        if head_m:
-            flush()
+        if page_m:
+            flush(offset)
+            page = int(page_m.group(1))
+            heading_chain = []
+        elif head_m:
+            flush(offset)
             level = len(head_m.group(1))
-            title = head_m.group(2).strip()
-            # 标题链：更高级标题重置其下层级
             heading_chain = [h for h in heading_chain if h[0] < level]
-            heading_chain.append((level, title))
-            pending = [line]
-            pending_len = line_len
-            offset += line_len
-            continue
-        pending.append(line)
-        pending_len += line_len
-        if not line.strip():
-            flush()  # 空行 = 段落边界
-        offset += line_len
-    flush()
+            heading_chain.append((level, head_m.group(2).strip()))
+            pending_start = offset
+        elif not line.strip():
+            flush(offset)
+        elif pending_start is None:
+            pending_start = offset
+        offset += len(line)
+    flush(offset)
     return blocks

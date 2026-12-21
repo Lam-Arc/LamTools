@@ -26,7 +26,7 @@ _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 
 class _FileTime(ctypes.Structure):
-    # (Win32 FILETIME 是两个 DWORD，保持后续卷号和文件 ID 的原生偏移)。
+    # user:“检查一遍是否均实现到位，并找出最大的问题修复”+(Win32 FILETIME 是两个 DWORD，保持后续卷号和文件 ID 的原生偏移)。
     _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
 
 
@@ -117,7 +117,7 @@ def normalize_path(path: str | os.PathLike[str]) -> str:
     if not raw:
         raise ValueError("empty path")
     expanded = os.path.expandvars(os.path.expanduser(raw))
-    # (裸盘符、绝对盘符和网络共享根目录使用明确且一致的路径)。
+    # user:“修，如有类似问题都修”+(裸盘符、绝对盘符和网络共享根目录使用明确且一致的路径)。
     if os.name == "nt":
         expanded = _anchor_windows_path(expanded)
     normalized = os.path.normpath(os.path.abspath(expanded))

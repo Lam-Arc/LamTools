@@ -113,3 +113,37 @@ def test_non_boolean_required_is_rejected():
 def test_blank_title_is_rejected():
     with pytest.raises(ValueError):
         normalize_questions({"questions": [{"title": "   "}]})
+
+
+def test_null_required_falls_back_to_the_default():
+    """Strict schemas expose every property, so a model may send JSON null.
+
+    ``null`` means "not supplied", not "false": a question stays required
+    unless the caller explicitly says otherwise.
+    """
+    [question] = normalize_questions({"questions": [{"title": "题目", "required": None}]})
+
+    assert question["required"] is True
+
+
+def test_placeholder_required_word_falls_back_to_the_default():
+    [question] = normalize_questions({"questions": [{"title": "题目", "required": "null"}]})
+
+    assert question["required"] is True
+
+
+def test_quoted_boolean_required_is_accepted():
+    """A model may send the boolean as the JSON-ish strings "true"/"false".
+
+    ``null`` means "not supplied"; a quoted boolean carries an explicit value,
+    so rejecting it only costs a retry. Other strings (e.g. "yes") stay invalid.
+    """
+    [explicit_false] = normalize_questions(
+        {"questions": [{"title": "题目", "required": "false"}]}
+    )
+    [explicit_true] = normalize_questions(
+        {"questions": [{"title": "题目", "required": "true"}]}
+    )
+
+    assert explicit_false["required"] is False
+    assert explicit_true["required"] is True

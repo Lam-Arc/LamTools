@@ -105,7 +105,7 @@ export interface CorePluginModeContext {
   selectedModelId: Ref<string>
   permissionPreset: Ref<string>
   composerText: Ref<string>
-  /** (旧宿主可保留右栏钩子，桌面 Browser 不再打开右侧栏)。 */
+  /** user:“就删掉右侧栏吧”+(旧宿主可保留右栏钩子，桌面 Browser 不再打开右侧栏)。 */
   ensureRightPanelOpen?: () => void
   lastEvent: Ref<CoreAppEvent | null>
   chat: CorePluginChatContext

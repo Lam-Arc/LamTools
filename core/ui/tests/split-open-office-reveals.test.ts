@@ -34,14 +34,27 @@ afterEach(() => {
 })
 
 describe('office files open in the split pane', () => {
-  it('分屏收着的时候打开文档，分屏自动亮出来', () => {
+  it('分屏收着的时候打开文档，自动向右新开分屏并亮出来，主区会话不被顶掉', () => {
     const workspace = makeWorkspace()
     workspace.state.hidden = true
     const tab = openFileInSplit(workspace, 'E:/p/季度报告.docx', { workRoot: 'E:/p' })
     expect(tab, '文档没有拿到标签页').not.toBeNull()
     expect(tab!.kind).toBe('preview')
     expect(workspace.state.hidden).toBe(false)
-    expect(workspace.state.mainTab?.resource).toBe('E:/p/季度报告.docx')
+    // user:“出现分屏是直接把 agent 区给占了”+(没有辅助分屏时要向右新开，而不是落进主区)。
+    expect(paneOf(workspace, tab!.id)).not.toBe('main')
+    expect(workspace.state.mainTab ?? null).toBeNull()
+    expect(paneOf(workspace, 'agent-main')).toBe('main')
+  })
+
+  it('主区里就算有同类标签，也不把文件塞回主区', () => {
+    const workspace = makeWorkspace()
+    workspace.add('preview', 'E:/p/旧文件.pdf', '旧文件.pdf', 'main')
+    workspace.state.activePane = 'main'
+    const tab = openFileInSplit(workspace, 'E:/p/新文件.pdf', { workRoot: 'E:/p' })
+    expect(tab).not.toBeNull()
+    expect(paneOf(workspace, tab!.id)).not.toBe('main')
+    expect(paneOf(workspace, 'agent-main')).toBe('main')
   })
 
   it('已经有分屏时，文档标签落进那块分屏，不顶掉主区', () => {

@@ -93,6 +93,7 @@ async function open(result: ProcessPillResult): Promise<void> {
   padding: 0 10px 0 4px;
   border: 1px solid var(--ms-proc-border-color, var(--line, currentColor));
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(
     in srgb,
     var(--ms-proc-fill-color, var(--theme-main-text, currentColor)) calc(var(--ms-proc-fill-alpha, 0) * 100%),
@@ -125,6 +126,7 @@ async function open(result: ProcessPillResult): Promise<void> {
   height: 16px;
   overflow: hidden;
   border-radius: var(--ms-proc-radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .process-pills__favicon img {

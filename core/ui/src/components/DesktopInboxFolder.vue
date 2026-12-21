@@ -88,14 +88,14 @@ onMounted(() => { void action('get') })
 .inbox__name strong { font-weight: 500; }
 .inbox button {
   display: inline-flex; align-items: center; gap: 5px; padding: 0; min-height: 28px;
-  background: transparent; font: inherit; border: 0; border-radius: 5px; color: inherit;
+  background: transparent; font: inherit; border: 0; border-radius: 5px; corner-shape: var(--sunday-g2-corner, superellipse(2)); color: inherit;
   cursor: pointer; text-align: start;
 }
 .inbox button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .inbox button:disabled { opacity: .55; cursor: default; }
 .inbox button:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
 .inbox .inbox__choose {
-  flex: 0 0 auto; min-height: 34px; padding: 0 13px; border-radius: 999px;
+  flex: 0 0 auto; min-height: 34px; padding: 0 13px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--device-action, color-mix(in srgb, currentColor 7%, transparent));
 }
 .inbox .inbox__choose:hover:enabled { background: color-mix(in srgb, currentColor 12%, transparent); text-decoration: none; }

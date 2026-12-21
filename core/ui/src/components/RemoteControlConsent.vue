@@ -58,10 +58,11 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
   gap: var(--space-3);
   padding: var(--space-3);
   border-radius: var(--radius-md);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--theme-main-text);
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   box-shadow: 0 4px 24px #0005;
 }
-.remote-control-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: #36a56b; }
+.remote-control-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; corner-shape: round; background: #36a56b; }
 </style>

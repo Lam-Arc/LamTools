@@ -1,8 +1,8 @@
-# 插件分屏页面
+# 插件 Browser 标签页
 
 <!-- user:“支持一下”+(插件自绘界面可作为独立分屏页面打开，明确声明和生命周期约定)。 -->
 
-用户可以在插件管理中点击“分屏打开”，或在分屏的“打开内容 → 插件页面”菜单选择页面。页面作为独立标签存在，可以移动到其他分屏，不切换主聊天模式。B 站插件的“B站卡片墙”是可运行示例：`plugins/bili-scroll/ui/wall-page.mjs`。
+桌面端从左上角工作区菜单的「插件页面」打开 Browser 标签，也可把标签拖入分屏。切换标签保留当前页面。EasyNet 是随包 HTML 页面示例，B 站卡片墙是现有模块入口示例。
 
 ## 声明
 
@@ -14,19 +14,31 @@
   "version": "1.0.0",
   "ui": {
     "pages": [
-      { "id": "wall", "title": "卡片墙", "entry": "./ui/wall.mjs", "order": 50 }
+      { "id": "wall", "title": "卡片墙", "entry": "./ui/index.html", "navigation": true, "order": 50 }
     ]
   }
 }
 ```
 
-`id` 在同一插件内唯一；不同插件可使用相同 ID。`order` 为整数，默认 50。入口必须是插件目录内已有的 `.js` 或 `.mjs` 文件，路径以 `./` 开头。Vue、TypeScript 等源码需要先构建成浏览器可执行的 ES 模块；宿主不编译入口源码。
+`id` 在同一插件内唯一。`order` 为整数，默认 50。入口支持插件目录内的 `.html`、`.js` 和 `.mjs`，路径以 `./` 开头。Vue、React、TypeScript 等源码需要在打包前构建。HTML 入口使用相对路径加载随包脚本、样式和媒体资源。
 
-`ui.pages` 用于分屏标签，`ui.modes` 用于主界面模式，`ui.windows` 用于独立桌面窗口，三者分别声明。
+`ui.pages` 用于 Browser 和分屏标签，`ui.modes` 用于主界面模式，`ui.windows` 用于独立桌面窗口。
 
-## 页面入口
+## HTML 文档入口
 
-入口提供命名导出 `mount(root, context)`。可以同步或异步返回清理函数：
+<!-- user:“也方便插件页面的自由开发和使用（浏览器直接渲染）”+(HTML 文档可独立开发，宿主只转发已注册的插件操作)。 -->
+
+只展示内容的页面提供 HTML 即可。需要 Sunday 功能时，从地址片段读取 `sunday` 参数，向父窗口发送 `{ type: 'sunday:connect', challenge }`。校验响应来自 `parent`、类型为 `sunday:connected` 且携带相同的 `challenge`，再使用响应转交的 `event.ports[0]`。
+
+- 用端口发送 `{ type: 'sunday:request', id, method, params }`。宿主按相同 `id` 返回 `result` 或 `error`，并写入当前标签绑定的项目与会话。只开放本插件已注册的操作，操作原有的审批仍生效。
+- `page.open` 接受同插件的页面 ID，`directory.pick` 打开系统目录选择器，`file.open` 在用户确认后按当前项目打开文件。
+- `sunday:state` 附带 `visible`、`language` 和 `theme`。标签隐藏时可暂停刷新。HTML 文档内可按需把主题变量写到根节点。
+
+随包的 [EasyNet 文档](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/index.html) 和 [桥接示例](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/browser.mjs) 可以直接参考。
+
+## 原有模块入口
+
+`.js` 和 `.mjs` 入口继续提供命名导出 `mount(root, context)`。可以同步或异步返回清理函数：
 
 ```js
 export function mount(root, context) {

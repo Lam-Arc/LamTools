@@ -22,6 +22,9 @@
   --orange: #ff9142;
   --purple: #bd8cff;
   --red: #f5555d;
+  /* Keep radii and spacing independent of the shape. Native controls, circles
+     and the display rails use round; visible material surfaces use this curve. */
+  --sunday-g2-corner: superellipse(2);
   --radius-sm: 6px;
   --radius: 12px;
   --radius-lg: 18px;
@@ -150,7 +153,7 @@
      (胶囊外高 = 三键高 + 内边距 + 1px 描边；圆形抽屉键取同一个直径)。 */
   --window-capsule-size: calc(var(--window-control-size) + var(--window-capsule-pad) * 2 + 2px);
   --window-cluster-height: calc(var(--window-capsule-size) + var(--space-1));
-  /* (三键之间两段间隔，不再预留共同底板的描边和内边距。) */
+  /* user:“去掉窗口操作的胶囊吧”+(三键之间两段间隔，不再预留共同底板的描边和内边距。) */
   --window-cluster-width: calc(
     var(--window-capsule-size) + var(--window-control-gap) +
       var(--window-control-size) * 3 + var(--window-control-gap) * 2 + var(--space-2) * 2

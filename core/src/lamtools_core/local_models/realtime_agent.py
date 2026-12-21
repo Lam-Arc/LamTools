@@ -50,6 +50,16 @@ For simple replies, use no more than 30 characters."""
 _SCREEN = {"type":"function", "function":{"name":"realtime_screen",
     "description":"Inspect the current shared screen, pixel dimensions and visible controls.",
     "parameters":{"type":"object", "properties":{}, "additionalProperties":False}}}
+# user:「允许用户主动说‘跳过这段’或‘停止播报’」
+# +(已确认语音由既有语义判断，不匹配关键词；控制播报，不控制 Agent 或麦克风。)
+_SPEECH = {"type": "function", "function": {"name": "realtime_speech",
+    "description": ("Only when the confirmed user explicitly asks to skip the current spoken reply, "
+                    "stop spoken replies, or resume speaking. This controls audio only and is not "
+                    "a request to stop listening, end realtime mode, or cancel the user's task. "
+                    "Execute the one requested operation once; no spoken acknowledgement is necessary."),
+    "parameters": {"type": "object", "properties": {"action": {
+        "type": "string", "enum": ["skip", "stop", "resume"]}},
+        "required": ["action"], "additionalProperties": False}}}
 _STR = {"type":"string"}
 _INT = {"type":"integer"}
 _DESKTOP = {"type":"function", "function":{"name":"realtime_desktop",
@@ -224,7 +234,7 @@ class _RealtimeTools:
         self.release()
 
     def model_tools(self, **options: Any) -> list[dict]:
-        return [_SCREEN, *([_DESKTOP] if self.session.monitor else [])]
+        return [_SCREEN, _SPEECH, *([_DESKTOP] if self.session.monitor else [])]
 
     def tool_specs(self) -> list[ToolSpec]:
         return [ToolSpec(t["name"], t["description"], t["parameters"])
@@ -430,6 +440,12 @@ class _RealtimeTools:
 
         if not self.live():
             return answer("实时会话已结束。", ok=False, reason="realtime_stopped")
+        if call.name == "realtime_speech":
+            args = call.arguments
+            if not isinstance(args, dict) or set(args) != {"action"} or args["action"] not in ("skip", "stop", "resume"):
+                return answer("Invalid speech control.", ok=False)
+            self.service.speech_control(args["action"])
+            return answer("Speech playback updated. Listening and task execution are unchanged.")
         if call.name == "realtime_screen":
             if call.arguments:
                 return answer("看屏幕不接受任何参数。", ok=False, reason="unexpected_screen_parameters")

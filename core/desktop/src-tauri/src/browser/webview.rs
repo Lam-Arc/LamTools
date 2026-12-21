@@ -7,7 +7,7 @@ use crate::browser::session::BrowserProfile;
 #[cfg(not(windows))]
 use crate::browser::tabs::label_for;
 #[cfg(not(windows))]
-use crate::browser::url_policy::allowed_navigation;
+use crate::browser::url_policy::{browser_target, BrowserTarget};
 use crate::browser::BrowserError;
 
 /// user:“网页跑到分屏外面”+(坐标空间约定，写死在 browser 模块：
@@ -63,7 +63,7 @@ pub async fn create(
             .path()
             .app_data_dir()
             .map_err(|error| BrowserError::internal(format!("无法定位应用数据目录：{error}")))?;
-        // (普通网页只用该实例独立的 Browser 目录，不跟主界面共用)。
+        // user:“这个bug也修一下”+(普通网页只用该实例独立的 Browser 目录，不跟主界面共用)。
         let environment = profile.resolve(crate::webview_profile::browser_root(&app_data))?;
         let hwnd_raw = window
             .hwnd()
@@ -110,17 +110,15 @@ fn create_legacy(
     let builder = tauri::WebviewBuilder::new(label, tauri::WebviewUrl::External(url.clone()))
         // user:“网页是不可信输入”+(顶层导航只放 http/https；其余协议在导航前挡掉并给出明确错误码)。
         .on_navigation(move |url| {
-            if allowed_navigation(url) {
-                return true;
-            }
+            let Err(error) = browser_target(url) else { return true };
             // user:“tauri:// / asset:// / file:// 必须被拦截，且失败有明确错误码”+(不能静默白屏)。
             let _ = nav_app.emit_to(
                 "main",
                 super::EVENT_ERROR,
                 super::ErrorPayload {
                     tab: nav_tab.clone(),
-                    code: "blocked_scheme".to_string(),
-                    message: format!("已阻止网页跳转到 {}: 链接", url.scheme()),
+                    code: error.code,
+                    message: error.message,
                     retriable: false,
                     host: Some(url.scheme().to_string()),
                 },
@@ -146,12 +144,17 @@ fn create_legacy(
         })
         // user:“target=_blank 打开的是新标签而不是丢失”+(先拦下再决策：交给前端在同一个分屏开新标签)。
         .on_new_window(move |url, _features| {
+            if matches!(browser_target(&url), Ok(BrowserTarget::Action)) {
+                return tauri::webview::NewWindowResponse::Allow;
+            }
             let payload = super::PendingTabPayload {
                 tab: popup_tab.clone(),
                 url: url.to_string(),
                 opener: Some(popup_tab.clone()),
                 // 用户发起的弹窗才算；页面脚本自动弹的也先拦下来，由前端决定是否打开。
                 user_initiated: false,
+                native_tab: None,
+                profile: None,
             };
             super::emit_pending_tab(&popup_app, payload);
             tauri::webview::NewWindowResponse::Deny

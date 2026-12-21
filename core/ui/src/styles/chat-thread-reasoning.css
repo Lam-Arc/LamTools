@@ -117,6 +117,7 @@
   outline: 2px solid color-mix(in srgb, var(--accent, #79bcff) 72%, transparent);
   outline-offset: 3px;
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .compaction-toggle .process-step-detail {
   min-width: 0;

@@ -48,7 +48,7 @@
                       @update:color-key="selectProjectColor"
                     />
                   </div>
-                  <p v-if="projectActionLoading" class="project-save-status" role="status"><SundayStatus kind="loading">{{ t("正在保存项目更改…") }}</SundayStatus></p>
+                  <p v-if="projectActionLoading" class="project-save-status" role="status">{{ t("正在保存项目更改…") }}</p>
                   <p v-if="project.workRoot" class="hook-meta">{{ t("工作根目录：") }}<code>{{ project.workRoot }}</code></p>
                 </article>
 
@@ -121,7 +121,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 import { settingsThemeVars } from '@/helpers/settingsTheme.ts'
 
@@ -351,6 +350,7 @@ onUnmounted(() => {
   min-height: 36px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -429,6 +429,7 @@ onUnmounted(() => {
   margin-top: 10px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);

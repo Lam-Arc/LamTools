@@ -440,7 +440,7 @@ async def handle_queue_guidance_operation(
             # 引导把排队条目转成两枚追加事件（turn/steered + itemDeleted）并在内存
             # 注册表登记，不读改写共享的持久字段。活跃回合持续追加事件会让客户端修订
             # 号落后，CAS 会把合法的引导打成修订冲突（2026-10-12，同 queue.create）。
-            # (队列转引导也保留已登记 ID，不复制图片。)
+            # user:“比如图片，可以直传”+(队列转引导也保留已登记 ID，不复制图片。)
             try:
                 runtime_items = await _reference_input(db, plan.runtime_input_items, thread_id)
             except ValueError as exc:

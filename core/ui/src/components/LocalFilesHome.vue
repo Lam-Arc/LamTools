@@ -88,7 +88,7 @@ const disks = computed(() => props.drives.map(disk => {
 section { color: var(--theme-main-text, var(--text)); padding: 5px 0 20px; }
 h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 24px; }
 .home-grid { display: grid; gap: 6px 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 226px), 1fr)); margin-top: 7px; }
-.location { display: flex; max-width: 480px; align-items: center; gap: 12px; padding: 11px 13px; border: 0; border-radius: 10px; background: transparent; color: inherit; min-width: 0; text-align: left; }
+.location { display: flex; max-width: 480px; align-items: center; gap: 12px; padding: 11px 13px; border: 0; border-radius: 10px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: inherit; min-width: 0; text-align: left; }
 .disk { background: color-mix(in srgb, currentColor 4%, transparent); }
 .location:hover, .recent-section button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 button:focus-visible { outline: 2px solid var(--accent, #5599ee); outline-offset: -2px; }
@@ -97,18 +97,18 @@ button:focus-visible { outline: 2px solid var(--accent, #5599ee); outline-offset
 .location-name, .location-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .location-name { font-size: 13px; font-weight: 500; line-height: 19px; }
 .location-detail { font-size: 11px; line-height: 17px; opacity: .74; font-variant-numeric: tabular-nums; }
-progress { width: 100%; height: 5px; border: 0; border-radius: 999px; overflow: hidden; appearance: none; background: color-mix(in srgb, currentColor 13%, transparent); color: inherit; }
+progress { width: 100%; height: 5px; border: 0; border-radius: 999px; corner-shape: round; overflow: hidden; appearance: none; background: color-mix(in srgb, currentColor 13%, transparent); color: inherit; }
 progress::-webkit-progress-bar { background: transparent; }
-progress::-webkit-progress-value { background: #5896e9; border-radius: 999px; }
+progress::-webkit-progress-value { background: #5896e9; border-radius: 999px; corner-shape: round; }
 progress.low::-webkit-progress-value { background: #e56556; }
 .folder-symbol { position: relative; display: grid; place-items: center; width: 44px; }
-.folder-badge { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 7px; position: absolute; bottom: 1px; right: -1px; color: #fff; background: #3b84d9; }
+.folder-badge { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); position: absolute; bottom: 1px; right: -1px; color: #fff; background: #3b84d9; }
 .folder-badge svg { width: 14px; height: 14px; stroke-width: 2.3; }
 [data-home-folder="transfer"] .folder-badge { background: #1d9d88; }
 [data-home-folder="project"] .folder-badge { background: #8761ca; }
 .recent-section { padding-bottom: 6px; }
 .recent-title, .clear-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
 .clear-actions, .recent-section button { color: color-mix(in srgb, var(--theme-main-text, var(--text)) 70%, transparent); font-size: 12px; }
-.recent-section button { background: transparent; border: 0; border-radius: 6px; padding: 4px 8px; }
+.recent-section button { background: transparent; border: 0; border-radius: 6px; corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: 4px 8px; }
 .hint { margin: 12px 0; opacity: .62; font-size: 12px; }
 </style>

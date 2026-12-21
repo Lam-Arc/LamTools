@@ -48,7 +48,16 @@ async fn run() -> Result<(), String> {
                 let request: Value = serde_json::from_slice(&line).unwrap_or(json!({}));
                 line.clear();
                 let method = request["method"].as_str().unwrap_or("");
-                let result = controller.call(method, request.get("params").cloned().unwrap_or(json!({}))).await;
+                let params = request.get("params").cloned().unwrap_or(json!({}));
+                let result = match request.get("network").cloned().map(serde_json::from_value).transpose() {
+                    Ok(policy) => {
+                        if let Some(policy) = policy {
+                            controller.auto_policy = policy;
+                        }
+                        controller.call(method, params).await
+                    }
+                    Err(_) => Err("自动线路配置无效".into()),
+                };
                 let mut response = match result { Ok(value) => json!({"id":request["id"],"result":value}), Err(error) => json!({"id":request["id"],"error":error}) };
                 response["routes"]=controller.routes();
                 let mut bytes = serde_json::to_vec(&response).map_err(|e| e.to_string())?; bytes.push(b'\n');

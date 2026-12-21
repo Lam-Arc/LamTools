@@ -146,6 +146,7 @@ function cancel() {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .core-session-title-input {

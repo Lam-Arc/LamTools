@@ -27,7 +27,7 @@ pub fn encode_ticket(addr: &EndpointAddr) -> Result<String> {
 
 /// 任意票据 → 对端地址。
 ///
-/// (扫到的是 `sunday3:` 配对票，它既带地址也带授权；已配对设备
+/// user:“扫码即可完成配对”+(扫到的是 `sunday3:` 配对票，它既带地址也带授权；已配对设备
 /// 重连时手里是 `sunday1:` 地址票。两条路只在这里分叉一次，上层不用关心)。
 pub fn decode_any_ticket(text: &str) -> Result<EndpointAddr> {
     let trimmed = text.trim();

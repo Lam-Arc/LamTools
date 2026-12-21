@@ -189,7 +189,7 @@ const SECTIONS: Array<{ id: SectionId; label: string }> = [
 const section = ref<SectionId>('materials')
 /** 全部项目（id/name）：资料、记忆、方案都用它跨项目展示，项目只是文件位置。 */
 const projects = ref<Array<Pick<CoreProject, 'id' | 'name' | 'workRoot'>>>([])
-// (项目位置来自项目本身，未打开会话时也能进入)。
+// user:“合并吧，左栏可以有一个快捷入口直接导航到项目目录”+(项目位置来自项目本身，未打开会话时也能进入)。
 const projectRoot = computed(() => projects.value.find(project => project.id === props.projectId)?.workRoot || '')
 async function loadProjects(): Promise<void> {
   try {
@@ -217,15 +217,13 @@ function selectSection(next: SectionId, prepare?: () => void): void {
   if (section.value === next) { prepare?.(); return }
   requestNavigation(() => {
     prepare?.()
-    // (从笔记跳转只用一次，稍后手动切回页签时回到磁盘首页)。
-    if (next !== 'local') localFile.value = ''
     if (next === 'files') filesVisited.value = true
     section.value = next
     childHeading.value = null
   })
 }
 
-// (笔记附件在本机文件预览，Markdown 原件能直接进入笔记编辑器)。
+// user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(笔记附件在本机文件预览，Markdown 原件能直接进入笔记编辑器)。
 function openNoteFile(path: string): void {
   selectSection('notes', () => { noteFile.value = path })
 }
@@ -234,7 +232,7 @@ function openLocalFile(path: string): void {
   selectSection('local', () => { localFile.value = path })
 }
 
-// (普通文本沿用工作区编辑器及其保存保护)。
+// user:“文件预览/编辑什么的你一起完善一下”+(普通文本沿用工作区编辑器及其保存保护)。
 function editLocalFile(path: string): void {
   const root = fileLocationKey(projectRoot.value)
   if (root && fileLocationKey(path).startsWith(root.endsWith('/') ? root : root + '/')) {
@@ -303,6 +301,7 @@ defineExpose({ handleBack, requestNavigation, hasUnsavedChanges: () => sectionRe
   gap: 2px;
   padding: 3px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .library-bar .library-nav:only-child { max-width: 100%; }
 .library-nav .library-return {
@@ -312,6 +311,7 @@ defineExpose({ handleBack, requestNavigation, hasUnsavedChanges: () => sectionRe
   height: 34px;
   width: 34px;
   border-radius: 50%;
+  corner-shape: round;
   color: var(--theme-main-text);
   background: transparent;
 }
@@ -327,7 +327,7 @@ defineExpose({ handleBack, requestNavigation, hasUnsavedChanges: () => sectionRe
   scrollbar-width: none;
   gap: 2px;
 }
-.library-nav .library-sections > button { flex: none; height: 34px; white-space: nowrap; border-radius: 999px; }
+.library-nav .library-sections > button { flex: none; height: 34px; white-space: nowrap; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .library-nav button:focus-visible { outline: 1px solid currentColor; outline-offset: -3px; }
 .library-nav .library-compact { display: none; }
 @container library-bar (max-width: 880px) {
@@ -347,6 +347,7 @@ defineExpose({ handleBack, requestNavigation, hasUnsavedChanges: () => sectionRe
     background: var(--theme-main-text);
     border: none;
     border-radius: 999px;
+    corner-shape: var(--sunday-g2-corner, superellipse(2));
     font-size: 12px;
     padding-left: 7px;
   }

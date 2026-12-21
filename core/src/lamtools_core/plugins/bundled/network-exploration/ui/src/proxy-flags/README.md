@@ -1,0 +1,1 @@
+Japan, Singapore, Hong Kong and United States flags from [flag-icons 7.5.0](https://github.com/lipis/flag-icons/tree/v7.5.0/flags/4x3). See the adjacent MIT license. Sourced locally at build time; no runtime flag request. Only shown when the node name identifies that tag; never used as measured egress location.

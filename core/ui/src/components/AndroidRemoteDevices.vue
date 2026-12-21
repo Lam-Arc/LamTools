@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import SundayStatusMark, { type SundayStatusKind } from '@/components/SundayStatusMark.vue'
-import { ArrowLeft, ArrowUpRight, ClipboardPaste, Plus, ScanLine } from 'lucide-vue-next'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ArrowLeft, ChevronRight, CircleAlert, ClipboardPaste, Ellipsis, Laptop, LoaderCircle, QrCode } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { readDevices, remoteStatus, type PairedDevice } from '@/app/remoteSession'
 import { readWallpaperThumbnail } from '@/app/remoteWallpaper'
 import { hasCurrentDesktopLink } from '@/core-app/androidRemoteFlow'
@@ -17,20 +16,36 @@ const emit = defineEmits<{ close: []; enter: [device: PairedDevice]; pair: [acti
 const devices = ref<PairedDevice[]>((props.devicesSource?.list ?? readDevices)())
 const status = ref<Awaited<ReturnType<typeof remoteStatus>>>(null)
 const backButton = ref<HTMLButtonElement>()
-const surface = ref<HTMLElement>()
+const actions = ref<HTMLDetailsElement>()
 let returnFocus: HTMLElement | undefined
 function select(device: PairedDevice, event: Event) {
+  if (actions.value) actions.value.open = false
   ++refreshId; clearWallpaper()
   returnFocus = event.currentTarget as HTMLElement; emit('enter',device)
 }
 function pair(action: 'scan' | 'paste' | undefined, event: Event) {
-  returnFocus = event.currentTarget as HTMLElement
+  returnFocus = actions.value?.open ? actions.value.querySelector('summary') ?? undefined : event.currentTarget as HTMLElement
+  if (actions.value) actions.value.open = false
   emit('pair',action)
+}
+// Dismiss the secondary action without trapping a touch or keyboard user.
+// Outside pointer/focus must keep its intended destination; only Esc restores
+// focus to the summary through closeOrBack below.
+function closeActionsOutside(event: PointerEvent) {
+  if (!props.suspended && actions.value?.open && event.target instanceof Node && !actions.value.contains(event.target)) {
+    actions.value.open = false
+  }
+}
+function closeActionsOnBlur(event: FocusEvent) {
+  if (actions.value?.open && !(event.relatedTarget instanceof Node && actions.value.contains(event.relatedTarget))) {
+    actions.value.open = false
+  }
 }
 function deviceName(device: PairedDevice): string {
   const name = typeof device.name === 'string' ? device.name.trim() : ''
   return name && name !== device.id ? name : '电脑'
 }
+function closeOrBack() { if (actions.value?.open) { actions.value.open = false; actions.value.querySelector('summary')?.focus(); return }; back() }
 let timer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 let refreshId = 0
@@ -67,15 +82,14 @@ const rows = computed(() => {
   if (props.peer && !list.some(device => device.id === props.peer)) list.unshift({ id: props.peer, name: '当前电脑', ticket: '' })
   const current = status.value?.peer
   if (current && hasCurrentDesktopLink(status.value,current)) list.sort((a,b) => Number(b.id === current) - Number(a.id === current))
-  return list.map(device => ({device, feedback: deviceFeedback(device)}))
+  return list
 })
-// (一个设备只展示一个图形；打开时由右侧按钮显示进度)。
-function deviceFeedback(device: PairedDevice): { text: string; kind: SundayStatusKind } {
-  if (props.selecting === device.id) return { text: '正在打开…', kind: 'loading' }
-  if (hasCurrentDesktopLink(status.value, device.id)) return { text: '设备已连接', kind: 'success' }
-  if (status.value?.peer === device.id && status.value.reason === 'device_rejected') return { text: '电脑拒绝了连接', kind: 'error' }
-  if (status.value?.peer === device.id && status.value.view === 'offline') return { text: '上次连接已断开', kind: 'error' }
-  return device.ticket ? { text: '已配对', kind: 'notice' } : { text: '状态未知', kind: 'empty' }
+function state(device: PairedDevice): string {
+  if (props.selecting === device.id) return '正在打开…'
+  if (hasCurrentDesktopLink(status.value,device.id)) return '设备已连接'
+  if (status.value?.peer === device.id && status.value.reason === 'device_rejected') return '电脑拒绝了连接'
+  if (status.value?.peer === device.id && status.value.view === 'offline') return '上次连接已断开'
+  return device.ticket ? '已配对' : '状态未知'
 }
 async function refresh() {
   clearTimeout(timer)
@@ -91,25 +105,19 @@ async function refresh() {
   timer = setTimeout(refresh,2500)
 }
 function back() { emit('close') }
-function onBack(e: Event) { if (!props.suspended) { e.preventDefault(); back() } }
+function onBack(e: Event) { if (!props.suspended) { e.preventDefault(); closeOrBack() } }
 watch(() => props.selecting, () => { void refresh() })
 watch(() => props.suspended, (suspended, wasSuspended) => {
+  if (suspended && actions.value) actions.value.open = false
   void refresh()
-  if (!suspended && wasSuspended) {
-    // AndroidApp switches v-show after this component's own post-flush watcher.
-    // Wait for the parent to reveal the device card before restoring focus.
-    void nextTick(() => {
-      if (disposed || props.suspended) return
-      const target = returnFocus?.isConnected ? returnFocus : backButton.value
-      target?.focus({ preventScroll: true })
-    })
-  }
+  if (!suspended && wasSuspended) (returnFocus?.isConnected ? returnFocus : backButton.value)?.focus({ preventScroll:true })
 }, { flush:'post' })
 onMounted(() => {
-  surface.value?.focus({ preventScroll:true })
+  backButton.value?.focus({ preventScroll:true })
   window.addEventListener('sunday:back', onBack)
   window.addEventListener('sunday:paired-devices-changed',refresh)
   document.addEventListener('visibilitychange',refresh)
+  document.addEventListener('pointerdown',closeActionsOutside)
   void refresh()
 })
 onBeforeUnmount(() => {
@@ -117,238 +125,75 @@ onBeforeUnmount(() => {
   window.removeEventListener('sunday:back',onBack)
   window.removeEventListener('sunday:paired-devices-changed',refresh)
   document.removeEventListener('visibilitychange',refresh)
+  document.removeEventListener('pointerdown',closeActionsOutside)
 })
 </script>
 
 <template>
-  <!-- (设备就是入口；连接线索取自实际链路，省去重复标题和只有一项的菜单)。 -->
-  <section ref="surface" class="rd-hub rd-page" role="dialog" aria-modal="true" tabindex="-1"
-    aria-labelledby="rd-hub-title" @keydown.esc.stop.prevent="back">
-    <header class="rd-rail rd-bar">
-      <button ref="backButton" class="rd-nav-button" type="button" aria-label="返回聊天" @click="back">
-        <ArrowLeft :size="21" aria-hidden="true" />
-      </button>
-      <h2 id="rd-hub-title">远程桌面</h2>
-      <button v-if="rows.length" class="rd-nav-button" type="button" :disabled="!!selecting"
-        aria-label="配对其他电脑" title="配对其他电脑" @click="pair(undefined, $event)">
-        <Plus :size="22" aria-hidden="true" />
-      </button>
-    </header>
-    <main class="rd-scroll">
-      <div class="rd-rail rd-main" :class="{ 'rd-main--empty': !rows.length }">
-        <p v-if="notice" class="rd-notice" role="status"><SundayStatusMark kind="notice" :size="18" />{{ notice }}</p>
-        <div v-if="rows.length" class="rd-list">
-          <button v-for="{ device, feedback } in rows" :key="device.id" class="rd-device" type="button"
-            :class="{ 'is-live': hasCurrentDesktopLink(status, device.id) }"
-            :disabled="!!selecting" :aria-busy="device.id === selecting" @click="select(device, $event)">
-            <span class="rd-figure" aria-hidden="true">
-              <span class="rd-display">
-                <img v-if="picture && picture.peer === device.id" :src="picture.src" alt="" decoding="async" draggable="false" @error="decodeFailed" />
-                <!-- A local illustration, not a live screenshot or a remote fetch. -->
-                <svg v-else viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" fill="none">
-                  <path fill="var(--sky)" d="M0 0h320v180H0z" />
-                  <circle cx="197" cy="83" r="49" fill="var(--sun)" />
-                  <path fill="var(--haze)" d="M0 25h84l18 4H0zm58 14h65l27 3H44zm159 21h103v3H193zM0 104l35-15 27 3 54-20 16 3 32 18 30-6 55-18 13 4 58-8v56H0z" />
-                  <path fill="var(--ridge)" d="M0 81l30-13 22 6 24 15 32 3 41 20 60-12 59-22 21-19 31-10v88H0z" />
-                  <path fill="var(--lake)" d="M0 114h320v66H0z" />
-                  <path fill="var(--sun)" d="M174 116h41l-12 2h-34zm9 7h50l-39 2h-20zm14 8h10l11 2h-30zm-36 7h33l-8 2h-36zm32 6h33l-13 2h-29zm-12 10h14l-4 2h-22z" />
-                  <path fill="var(--land)" d="M0 88l36 8 16 8 24 4 48 14-72 2 47 6H0zm320 12-41 13-11 6-30 7 82 1zm0 36-41 4-49 13-20 12-64 15h174zM0 136l47 7 24 11 43 6 41 20H0z" />
-                  <path stroke="var(--land)" stroke-width="1.7" stroke-linecap="round" d="M76 47q6 0 10 5 2-6 8-7m6-8q4 0 7 3 1-3 5-4m-9 18q4-1 7 3 2-4 6-5" />
-                </svg>
-              </span>
-            </span>
-            <span class="rd-device-text">
-              <strong>{{ deviceName(device) }}</strong>
-              <small>
-                <SundayStatusMark v-if="feedback.kind !== 'loading'" :kind="feedback.kind" :size="15" />
-                {{ feedback.text }}
-              </small>
-            </span>
-            <span class="rd-go">
-              <SundayStatusMark v-if="device.id === selecting" kind="loading" :size="19" />
-              <template v-else>{{ hasCurrentDesktopLink(status, device.id) ? '进入桌面' : '连接' }}<ArrowUpRight :size="17" aria-hidden="true" /></template>
-            </span>
-          </button>
-        </div>
-        <div v-else class="rd-empty">
-          <SundayStatusMark class="rd-empty__mark" kind="empty" :size="62" />
-          <h3>添加一台电脑</h3>
-          <p>扫描电脑上 Sunday 的配对二维码</p>
-          <button class="rd-primary" type="button" @click="pair('scan', $event)">
-            <ScanLine :size="19" aria-hidden="true" />扫码配对
-          </button>
-          <button class="rd-link" type="button" @click="pair('paste', $event)">
-            <ClipboardPaste :size="16" aria-hidden="true" />粘贴配对码
-          </button>
-        </div>
+  <section class="rd-hub rd-page" role="dialog" aria-modal="true" aria-labelledby="rd-hub-title" @keydown.esc.stop.prevent="closeOrBack">
+    <header class="rd-nav"><div class="rd-rail rd-bar">
+      <button ref="backButton" class="rd-back" type="button" aria-label="返回聊天" @click="back"><ArrowLeft :size="22" aria-hidden="true" /></button>
+      <span>远程桌面</span>
+      <details v-if="rows.length" ref="actions" class="rd-more" @focusout="closeActionsOnBlur">
+        <summary aria-label="更多操作"><Ellipsis :size="22" aria-hidden="true" /></summary>
+        <button class="rd-menu-pair" type="button" :disabled="!!selecting" @click="pair(undefined, $event)"><QrCode :size="17" aria-hidden="true" />配对其他电脑</button>
+      </details>
+    </div></header>
+    <main class="rd-scroll"><div class="rd-content rd-rail rd-main">
+      <h2 id="rd-hub-title">远程操作已配对的电脑</h2>
+      <div v-if="rows.length" class="rd-list">
+        <button v-for="device in rows" :key="device.id" class="rd-device" type="button" :disabled="!!selecting" @click="select(device, $event)">
+          <span class="rd-icon" aria-hidden="true">
+            <img v-if="picture && picture.peer === device.id" :src="picture.src" alt="" decoding="async" draggable="false" @error="decodeFailed" />
+            <Laptop v-else :size="26" :stroke-width="1.65" />
+          </span>
+          <span class="rd-device-text"><strong>{{ deviceName(device) }}</strong><small><span class="rd-dot" :class="{'is-live':hasCurrentDesktopLink(status,device.id)}"></span>{{ state(device) }}</small></span>
+          <LoaderCircle v-if="device.id === selecting" :size="20" class="rd-spin" aria-label="正在打开" /><ChevronRight v-else :size="20" aria-hidden="true" />
+        </button>
       </div>
-    </main>
+      <p v-if="notice" class="rd-notice" role="status"><CircleAlert :size="17" aria-hidden="true" />{{ notice }}</p>
+      <template v-if="!rows.length">
+        <p class="rd-lead">扫描电脑「远程桌面」里的二维码。</p>
+        <div class="rd-actions"><button class="rd-primary" type="button" @click="pair('scan', $event)"><QrCode :size="19" aria-hidden="true" />扫码配对</button>
+        <button class="rd-link" type="button" @click="pair('paste', $event)"><ClipboardPaste :size="16" aria-hidden="true" />粘贴配对码</button></div>
+      </template>
+    </div></main>
   </section>
 </template>
 
 <style src="./android-remote-layout.css"></style>
 <style scoped>
-.rd-hub {
-  --paper: var(--theme-main-solid, #fdfbf7);
-  --muted: color-mix(in srgb, var(--rd-fg) 75%, var(--paper));
-  --plate: color-mix(in srgb, var(--rd-fg) 6%, var(--paper));
-  z-index: var(--z-modal, 700);
-  padding-block: var(--mobile-header-offset, var(--native-safe-area-top, env(safe-area-inset-top, 0px)))
-    var(--native-safe-area-bottom, env(safe-area-inset-bottom, 0px));
-  font-family: var(--font-sans, system-ui);
-  outline: none;
+.rd-hub{z-index:var(--z-modal,700);padding-top:var(--mobile-header-offset,env(safe-area-inset-top,0px));padding-bottom:var(--native-safe-area-bottom,env(safe-area-inset-bottom,0px));}
+.rd-more{margin-inline-start:auto;margin-inline-end:-10px;position:relative;}
+.rd-more summary{list-style:none;color:var(--rd-muted);}
+.rd-more summary::-webkit-details-marker{display:none}
+.rd-more[open] summary{background:var(--rd-tint)}
+.rd-menu-pair{position:absolute;inset-inline-end:0;top:calc(100% + 2px);z-index:1;
+  display:flex;align-items:center;gap:8px;min-height:44px;min-width:max-content;padding:0 14px;
+  background:var(--rd-bg);color:var(--rd-fg);border:1px solid var(--rd-line);border-radius:8px;font:inherit;font-size:14px;}
+.rd-list{display:grid;margin-top:16px;border-block:1px solid var(--rd-line);}
+.rd-device{
+  display:grid;grid-template-columns:clamp(80px,13vw,112px) minmax(0,1fr) 20px;align-items:center;gap:16px;
+  text-align:start;background:transparent;border:0;color:inherit;padding:12px 4px 12px 0;min-height:72px;box-sizing:border-box;width:100%;
 }
-.rd-hub button {
-  appearance: none;
-  border: 0;
-  color: inherit;
-  -webkit-tap-highlight-color: transparent;
-}
-.rd-hub button:focus-visible { outline: 2px solid var(--rd-fg); outline-offset: 3px; }
-.rd-hub button:disabled { cursor: default; }
-.rd-rail {
-  box-sizing: border-box;
-  width: min(100%, 960px);
-  margin-inline: auto;
-  padding-inline: max(var(--rd-gutter), env(safe-area-inset-left, 0px)) max(var(--rd-gutter), env(safe-area-inset-right, 0px));
-}
-.rd-bar {
-  flex: none;
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
-  gap: 12px;
-  align-items: center;
-  padding-block: 10px;
-}
-.rd-bar h2 { margin: 0; text-align: center; font-size: 17px; font-weight: 600; line-height: 1.4; }
-.rd-nav-button { background: var(--plate); height: 44px; border-radius: 50%; display: grid; place-items: center; }
-.rd-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.rd-main { padding-block: 14px 32px; }
-@media (min-width: 640px) and (min-height: 540px) {
-  .rd-main { display: grid; min-height: 100%; align-content: safe center; }
-}
-.rd-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  align-items: start;
-}
-.rd-list:has(> :only-child) { grid-template-columns: minmax(0, 448px); justify-content: center; }
-.rd-device {
-  --sky: #ffc3a2;
-  --sun: #fff3c7;
-  --haze: #f39781;
-  --ridge: #9e5874;
-  --lake: #f69072;
-  --land: #3d3058;
-  --mist: #af7967;
-  background: color-mix(in srgb, var(--mist) 10%, var(--paper));
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 18px 12px;
-  text-align: start;
-  padding: 24px 20px 18px;
-  width: 100%;
-  border-radius: 26px;
-}
-.rd-device.is-live {
-  --sky: #9ad6fa;
-  --sun: #fffbe1;
-  --haze: #74b6e8;
-  --ridge: #347dc7;
-  --lake: #64b9e9;
-  --land: #123a71;
-  --mist: #528ecc;
-}
-.rd-figure { grid-column: 1 / -1; display: grid; justify-items: center; padding-top: 6px; }
-.rd-figure::before, .rd-figure::after { content: ""; background: #78808d; }
-.rd-figure::before { width: 12%; height: 12px; grid-row: 2; clip-path: polygon(7% 0, 93% 0, 100% 100%, 0 100%); }
-.rd-figure::after { width: 23%; height: 4px; border-radius: 3px 3px 1px 1px; }
-.rd-display {
-  width: min(71%, 264px);
-  border-radius: 10px;
-  overflow: hidden;
-  box-sizing: border-box;
-  border: 5px solid #242933;
-  outline: 1px solid #697483;
-  background: #242933;
-  aspect-ratio: 16 / 9;
-  grid-row: 1;
-}
-.rd-display :is(img,svg) { display: block; width: 100%; height: 100%; object-fit: cover; }
-.rd-device-text { display: grid; min-width: 0; gap: 4px; }
-.rd-device-text strong { font-size: 18px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
-.rd-device-text small { display: flex; align-items: center; gap: 7px; font-size: 13px; line-height: 1.5; color: var(--muted); }
-/* 13px 标记＋7px 间距。切换到按钮动画时文字原地不动。 */
-.rd-device[aria-busy="true"] small { padding-inline-start: 20px; }
-.rd-go {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding-inline: 16px 13px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--rd-fg) 9%, transparent);
-  font-size: 14px;
-  font-weight: 500;
-}
-.is-live .rd-go { --sunday-state-ink: var(--paper); background: var(--rd-fg); color: var(--paper); }
-.rd-notice {
-  margin: 0 0 16px;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--rd-fg);
-  overflow-wrap: anywhere;
-}
-.rd-notice svg { flex: none; margin-top: 2px; }
-.rd-main--empty { min-height: 100%; display: grid; align-content: safe center; justify-items: center; }
-.rd-empty { width: min(100%, 320px); text-align: center; }
-.rd-empty__mark { display: block; margin: 0 auto 24px; }
-.rd-empty h3 { margin: 0; font-size: 21px; font-weight: 600; }
-.rd-empty p { margin: 8px 0 24px; font-size: 14px; color: var(--muted); }
-.rd-empty button {
-  display: flex;
-  margin-inline: auto;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 999px;
-  padding-inline: 24px;
-  min-height: 48px;
-  font-size: 15px;
-}
-.rd-empty .rd-primary { color: var(--paper); background: var(--rd-fg); width: min(100%, 230px); }
-.rd-empty .rd-link { color: var(--muted); background: transparent; margin-top: 4px; }
-@media (max-width: 639px) {
-  .rd-list { grid-template-columns: minmax(0, 448px); justify-content: center; }
-  .rd-rail { max-width: calc(448px + 2 * var(--rd-gutter)); }
-}
-@media (max-width: 352px) {
-  .rd-device { padding: 16px; gap: 16px 8px; }
-  .rd-device-text strong { font-size: 16px; }
-  .rd-go { padding-inline: 12px 10px; font-size: 13px; }
-}
-@media (max-height: 440px) and (min-width: 480px) {
-  .rd-bar { padding-block: 4px; }
-  .rd-main { padding-block: 6px 16px; }
-  .rd-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .rd-device { padding: 12px; gap: 12px 6px; }
-  .rd-figure { padding: 0; }
-  .rd-display { width: min(68%, 28vh); }
-  .rd-go { padding-inline: 10px; font-size: 13px; }
-  .rd-empty__mark { display: none; }
-}
-@media (hover: hover) {
-  .rd-device:enabled:hover { background: color-mix(in srgb, var(--mist) 16%, var(--paper)); }
-  .rd-nav-button:hover, .rd-link:hover { background: color-mix(in srgb, var(--rd-fg) 10%, var(--paper)); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .rd-device, .rd-nav-button, .rd-empty button { transition: transform .16s ease-out, background-color .16s ease-out; }
-  .rd-hub button:enabled:active { transform: scale(.985); }
-}
+.rd-device+.rd-device{border-top:1px solid var(--rd-line);}
+.rd-device:not(:disabled):active{background:var(--rd-tint)}
+@media(hover:hover){.rd-device:not(:disabled):hover{background:var(--rd-tint)}}
+.rd-device:disabled{cursor:default;}
+.rd-device-text{display:grid;min-width:0;gap:2px;}
+.rd-device-text strong{font-size:17px;line-height:24px;font-weight:620;overflow-wrap:anywhere;
+  display:block;word-break:normal;}
+.rd-device-text small{display:flex;align-items:center;gap:6px;font-size:14px;line-height:21px;color:var(--rd-muted);}
+.rd-dot{flex:none;width:6px;height:6px;border:1.2px solid currentColor;box-sizing:border-box;border-radius:50%}
+.rd-dot.is-live{background:currentColor;}
+.rd-icon{display:grid;place-items:center;overflow:hidden;background:var(--rd-tint);color:var(--rd-muted);border-radius:6px;aspect-ratio:16/9;width:100%;}
+.rd-icon img{display:block;width:100%;height:100%;object-fit:cover;}
+.rd-device>svg{color:var(--rd-muted);}
+.rd-notice{margin:16px 0 0;display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:22px;color:var(--rd-fg);overflow-wrap:anywhere;}
+.rd-notice svg{flex:none;margin-top:2px;}
+.rd-spin{animation:rd-rotate 1.5s linear infinite;}
+@keyframes rd-rotate{to{transform:rotate(360deg)}}
+@media(max-width:560px){.rd-device{grid-template-columns:80px minmax(0,1fr) 18px;gap:12px;}.rd-device-text strong{font-size:16px;}}
+@media(max-width:340px){.rd-device{grid-template-columns:68px minmax(0,1fr) 16px;gap:10px;}}
+@media(prefers-reduced-motion:reduce){.rd-spin{animation:none}}
 </style>

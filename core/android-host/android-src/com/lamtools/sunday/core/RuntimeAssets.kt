@@ -26,43 +26,73 @@ import java.io.File
 object RuntimeAssets {
   private const val BUFFER = 256 * 1024
 
-  /** Runs on a background thread; the caller must not block the main thread on it. */
+  // Published synchronously before Tauri can decide that an older staged manifest is ready.
+  fun prepare(context: Context): String? = try {
+    val raw = context.assets.open("runtime/manifest.json").bufferedReader().use { it.readText() }
+    val dir = File(context.filesDir, "runtime")
+    dir.mkdirs()
+    publishText(File(dir, "runtime-stage-request.json"), raw)
+    raw
+  } catch (error: Exception) {
+    android.util.Log.e("SundayRuntime", "无法读取随包运行时清单：${error.message}")
+    null
+  }
+
+  private var stagedInThisProcess: String? = null
+
+  /** Copies only on a background thread. A verified install can reuse its existing root. */
+  @Synchronized
   @JvmStatic
-  fun ensure(context: Context) {
+  fun ensure(context: Context, packagedText: String) {
     val dir = File(context.filesDir, "runtime")
     val manifest = File(dir, "runtime-manifest.json")
     try {
-      val packagedText = context.assets.open("runtime/manifest.json").bufferedReader().use { it.readText() }
       val packaged = JSONObject(packagedText)
-      val packagedVersion = packaged.optString("runtimeVersion")
-      val installedVersion = if (manifest.isFile && manifest.length() > 0L) {
-        runCatching { JSONObject(manifest.readText()).optString("runtimeVersion") }.getOrDefault("")
-      } else {
-        ""
-      }
-      if (installedVersion == packagedVersion && packagedVersion.isNotEmpty()) return
-
-      dir.mkdirs()
-      val name = packaged.optString("rootfs")
-      if (name.isEmpty()) return
+      val version = packaged.getString("runtimeVersion")
+      val abi = packaged.getString("abi")
+      val digest = packaged.getString("rootfsSha256").trim().lowercase()
+      val name = packaged.getString("rootfs")
+      require(name.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")))
+      require(digest.matches(Regex("[a-f0-9]{64}")))
+      val assetId = "$version:$abi:$digest"
       val archive = File(dir, name)
-      // Overwrite: the archive name does not change between builds, only its contents.
-      val tempArchive = File(dir, "$name.part")
-      copy(context, "runtime/$name", tempArchive)
-      if (!tempArchive.renameTo(archive)) {
-        tempArchive.delete()
-        android.util.Log.e("SundayRuntime", "could not place $name")
-        return
+      val expectedBytes = packaged.optLong("rootfsBytes")
+      val marker = runCatching { JSONObject(File(dir, "installed.json").readText()) }.getOrNull()
+      val installedRoot = marker?.optString("rootfsDir").orEmpty()
+      val installed = marker != null && marker.optInt("format") == 2 &&
+        marker.optString("runtimeVersion") == version && marker.optString("abi") == abi &&
+        marker.optString("sha256") == digest && installedRoot.matches(Regex("rootfs-[A-Za-z0-9_-]+")) &&
+        File(dir, "$installedRoot/opt/sunday/start_core.py").isFile &&
+        File(dir, "$installedRoot/opt/sunday/python/bin/python3.14").isFile &&
+        File(dir, "$installedRoot/opt/sunday/app/src/lamtools_core/__init__.py").isFile &&
+        File(dir, "$installedRoot/opt/sunday/pylib/certifi/cacert.pem").isFile
+      val cachedArchive = stagedInThisProcess == assetId && archive.isFile &&
+        (expectedBytes == 0L || archive.length() == expectedBytes)
+      if (!installed && !cachedArchive) {
+        val temporary = File.createTempFile(".runtime-", ".part", dir)
+        try {
+          copy(context, "runtime/$name", temporary)
+          if (expectedBytes > 0L && temporary.length() != expectedBytes) error("随包运行时长度不符")
+          if (!temporary.renameTo(archive)) error("无法放入随包运行时")
+        } finally {
+          temporary.delete()
+        }
       }
-
-      val tempManifest = File(dir, "runtime-manifest.json.part")
-      tempManifest.writeText(packagedText)
-      if (!tempManifest.renameTo(manifest)) {
-        tempManifest.delete()
-      }
-      android.util.Log.i("SundayRuntime", "runtime staged: $packagedVersion")
-    } catch (error: Throwable) {
+      publishText(manifest, packagedText)
+      stagedInThisProcess = assetId
+      android.util.Log.i("SundayRuntime", "runtime staged: $version")
+    } catch (error: Exception) {
       android.util.Log.e("SundayRuntime", "could not stage the runtime: ${error.message}")
+    }
+  }
+
+  private fun publishText(target: File, text: String) {
+    val temporary = File.createTempFile(".manifest-", ".part", target.parentFile)
+    try {
+      temporary.writeText(text)
+      if (!temporary.renameTo(target)) error("无法发布运行时清单")
+    } finally {
+      temporary.delete()
     }
   }
 

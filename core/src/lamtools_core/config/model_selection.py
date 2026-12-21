@@ -253,7 +253,7 @@ def resolve_scene_model(
     if scene not in SCENES:
         raise ModelResolutionError(f"unknown model scene: {scene}")
     if scene == SCENE_BACKGROUND:
-        #
+        # user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+
         # (优先使用后台选择，兼容旧配置。兜底按当前对话、最近可用的聊天模型排序。)
         candidates = [background_model_preference(), current_chat_model, *scene_recent_models(SCENE_CHAT)]
         usable = _usable_model_ids(work_root=work_root, text_only=True)

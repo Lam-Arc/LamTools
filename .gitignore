@@ -247,3 +247,9 @@ core/p2p-status/target/
 # vue-tsc 为插件 UI 生成的声明文件（构建产物；flow-shims 是手写的，保留）
 core/src/lamtools_core/plugins/bundled/workflow/ui/*.d.ts
 !core/src/lamtools_core/plugins/bundled/workflow/ui/flow-shims.d.ts
+
+# Public desktop provider snapshot only; private data directories remain ignored.
+!core/ui/src/data/
+core/ui/src/data/*
+!core/ui/src/data/provider-directory.ts
+!core/ui/src/data/provider-directory.LICENSE.txt

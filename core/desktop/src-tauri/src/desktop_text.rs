@@ -8,6 +8,23 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, Monitor, WebviewUrl, WebviewWindow};
 const LABEL: &str = "desktop-text-presets";
 
+pub fn hover_space(surface: &WebviewWindow, rect: [f64; 4]) -> Option<bool> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SPACE};
+    if surface.label() != LABEL || !surface.is_visible().ok()? {
+        return None;
+    }
+    let origin = surface.inner_position().ok()?;
+    let scale = surface.scale_factor().ok()?;
+    let (x, y) = crate::pet::platform::cursor_position().ok()?;
+    let x = (f64::from(x) - f64::from(origin.x)) / scale;
+    let y = (f64::from(y) - f64::from(origin.y)) / scale;
+    let [left, top, right, bottom] = rect;
+    // Only sample the current Space level when the cursor is actually over
+    // the line. The high bit is passive: no shortcut, hook or intercepted event.
+    ((left..right).contains(&x) && (top..bottom).contains(&y))
+        .then(|| unsafe { GetAsyncKeyState(i32::from(VK_SPACE)) as u16 & 0x8000 != 0 })
+}
+
 fn monitor_for(app: &AppHandle, target: Option<&serde_json::Value>) -> Option<Monitor> {
     if let Some(target) = target {
         let x = target["x"].as_i64()?;

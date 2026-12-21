@@ -104,20 +104,23 @@ mod win {
     use super::*;
     use std::time::{Duration, Instant};
     use crate::browser::session::ProfileEnvironment;
-    use crate::browser::url_policy::allowed_navigation;
+    use crate::browser::url_policy::{browser_target, parse_target, BrowserTarget, BLANK_PAGE};
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2CompositionController,
         ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2Environment,
         ICoreWebView2Environment10, ICoreWebView2Environment3, ICoreWebView2EnvironmentOptions,
-        ICoreWebView2_4, COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS, COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
+        ICoreWebView2_4, ICoreWebView2Deferral, ICoreWebView2NewWindowRequestedEventArgs,
+        COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS, COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
         COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, COREWEBVIEW2_MOUSE_EVENT_KIND,
         COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
     };
     use webview2_com::{
-        CoreWebView2EnvironmentOptions, CreateCoreWebView2CompositionControllerCompletedHandler,
+        AddScriptToExecuteOnDocumentCreatedCompletedHandler, CoreWebView2EnvironmentOptions,
+        CreateCoreWebView2CompositionControllerCompletedHandler,
         CreateCoreWebView2EnvironmentCompletedHandler, DownloadStartingEventHandler, ExecuteScriptCompletedHandler,
         NavigationCompletedEventHandler, NavigationStartingEventHandler,
         NewWindowRequestedEventHandler, SourceChangedEventHandler, StateChangedEventHandler,
+        WindowCloseRequestedEventHandler,
     };
     use windows::core::{Interface, HSTRING, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{HMODULE, HWND, POINT, RECT};
@@ -529,6 +532,375 @@ mod win {
         HOST.with(|cell| cell.borrow().as_ref().is_some_and(|h| h.tabs.contains_key(tab)))
     }
 
+    struct PopupDeferral(ICoreWebView2Deferral);
+
+    impl Drop for PopupDeferral {
+        fn drop(&mut self) { let _ = unsafe { self.0.Complete() }; }
+    }
+
+    fn popup_error(app: &AppHandle, opener: &str, error: BrowserError) {
+        let _ = app.emit_to("main", crate::browser::EVENT_ERROR, crate::browser::ErrorPayload {
+            tab: opener.to_string(), code: error.code, message: error.message,
+            retriable: error.retriable, host: None,
+        });
+    }
+
+    fn request_popup(app: &AppHandle, opener: &str, env: &ICoreWebView2Environment, args: ICoreWebView2NewWindowRequestedEventArgs) {
+        let _ = unsafe { args.SetHandled(true) };
+        let mut uri = PWSTR::null();
+        if unsafe { args.Uri(&mut uri) }.is_err() { return; }
+        let raw = take_pwstr(uri);
+        let raw = if raw.is_empty() { BLANK_PAGE } else { raw.as_str() };
+        let target = match parse_target(raw) {
+            Ok((url, BrowserTarget::Document)) => url.to_string(),
+            Ok((_, BrowserTarget::Action)) => {
+                // Leave actions with the browser. It owns gesture and OS confirmation semantics.
+                let _ = unsafe { args.SetHandled(false) };
+                return;
+            }
+            Err(error) => { popup_error(app, opener, error); return; }
+        };
+        let Ok(deferral) = (unsafe { args.GetDeferral() }) else {
+            popup_error(app, opener, BrowserError::internal("无法接管网页打开的新标签"));
+            return;
+        };
+        let pending = PopupDeferral(deferral);
+        let mut user_initiated = false.into();
+        let _ = unsafe { args.IsUserInitiated(&mut user_initiated) };
+        let Some(hwnd) = HOST.with(|cell| cell.try_borrow().ok()?.as_ref().map(|h| h.hwnd)) else { return };
+        let (tab, profile) = match crate::browser::with_runtime(|rt| {
+            let profile = rt.tabs.get(opener)?.profile.clone();
+            let tab = rt.tabs.open_with_profile(target.clone(), Some(opener.to_string()), profile.clone())?;
+            Ok((tab, profile))
+        }) {
+            Ok(value) => value,
+            Err(error) => { popup_error(app, opener, error); return; }
+        };
+        let incognito = matches!(profile, crate::browser::session::BrowserProfile::Incognito);
+        let popup_app = app.clone();
+        let source = opener.to_owned();
+        let child = tab.clone();
+        start_controller(app.clone(), hwnd, tab, Bounds::hidden(), incognito, env.clone(), Box::new(move |res| {
+            let accepted = res.and_then(|core| {
+                // A source may have been closed while the controller was being prepared.
+                crate::browser::with_runtime(|rt| rt.tabs.get(&source).map(|_| ()))?;
+                unsafe { args.SetNewWindow(&core) }
+                    .map_err(|e| BrowserError::internal(format!("网页新标签无法接管：{e}")))
+            });
+            if let Err(error) = accepted {
+                let _ = crate::browser::close_browser_tab(&popup_app, &child);
+                popup_error(&popup_app, &source, error);
+                return;
+            }
+            crate::browser::emit_pending_tab(&popup_app, crate::browser::PendingTabPayload {
+                tab: source.clone(), url: target, opener: Some(source),
+                user_initiated: user_initiated.as_bool(), native_tab: Some(child), profile: Some(profile.label()),
+            });
+            drop(pending);
+        }));
+    }
+
+    type TabReady = Box<dyn FnOnce(Result<ICoreWebView2, BrowserError>)>;
+    type PendingReady = std::rc::Rc<RefCell<Option<TabReady>>>;
+
+    fn controller_ready(callback: &PendingReady, result: Result<ICoreWebView2, BrowserError>) {
+        let callback = callback.borrow_mut().take();
+        if let Some(callback) = callback { callback(result); }
+    }
+
+    fn start_controller(
+        app_in: AppHandle, hwnd: HWND, tab_in: String, bounds: Bounds,
+        incognito: bool, env: ICoreWebView2Environment, complete: TabReady,
+    ) {
+        let Ok(env3) = env.cast::<ICoreWebView2Environment3>() else {
+            complete(Err(BrowserError::unsupported("当前 WebView2 运行时不支持 CompositionController")));
+            return;
+        };
+        let ready = std::rc::Rc::new(RefCell::new(Some(complete)));
+        let completion = ready.clone();
+        let popup_env = env.clone();
+        let handler = CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(move |res, comp| {
+            if let Err(error) = res {
+                controller_ready(&completion, Err(BrowserError::internal(format!("创建合成浏览器失败：{error}"))));
+                return Ok(());
+            }
+            let Some(comp) = comp else {
+                controller_ready(&completion, Err(BrowserError::internal("CompositionController 为空")));
+                return Ok(());
+            };
+            let controller: ICoreWebView2Controller = match comp.cast() {
+                Ok(controller) => controller,
+                Err(error) => {
+                    controller_ready(&completion, Err(BrowserError::internal(format!("获取 Controller 失败：{error}"))));
+                    return Ok(());
+                }
+            };
+            if let Ok(controller3) = controller.cast::<ICoreWebView2Controller3>() {
+                let _ = unsafe { controller3.SetBoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS) };
+            }
+            let core = match unsafe { controller.CoreWebView2() } {
+                Ok(core) => core,
+                Err(error) => {
+                    controller_ready(&completion, Err(BrowserError::internal(format!("获取 CoreWebView2 失败：{error}"))));
+                    return Ok(());
+                }
+            };
+
+            // 1) 顶层导航策略
+            let nav_app = app_in.clone();
+            let nav_tab = tab_in.clone();
+            let nav_handler = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut uri = PWSTR::null();
+                if unsafe { args.Uri(&mut uri) }.is_ok() {
+                    let raw = take_pwstr(uri);
+                    if let Ok(parsed) = url::Url::parse(&raw) {
+                        if let Err(error) = browser_target(&parsed) {
+                            let _ = unsafe { args.SetCancel(true) };
+                            let _ = nav_app.emit_to(
+                                "main",
+                                crate::browser::EVENT_ERROR,
+                                crate::browser::ErrorPayload {
+                                    tab: nav_tab.clone(),
+                                    code: error.code,
+                                    message: error.message,
+                                    retriable: false,
+                                    host: Some(parsed.scheme().to_string()),
+                                },
+                            );
+                            return Ok(());
+                        }
+                    }
+                }
+                HOST.with(|cell| {
+                    if let Ok(mut slot) = cell.try_borrow_mut() {
+                        if let Some(entry) = slot.as_mut().and_then(|host| host.tabs.get_mut(&nav_tab)) {
+                            entry.fit_revision = entry.fit_revision.wrapping_add(1);
+                        }
+                    }
+                });
+                let load_tab = nav_tab.clone();
+                if crate::browser::with_runtime(|rt| {
+                    if let Ok(state) = rt.tabs.get_mut(&load_tab) {
+                        state.loading = true;
+                        state.crashed = false;
+                    }
+                    Ok(())
+                })
+                .is_ok()
+                {
+                    crate::browser::emit_state(&nav_app, &nav_tab);
+                }
+                Ok(())
+            }));
+            let mut tok = 0i64;
+            let _ = unsafe { core.add_NavigationStarting(&nav_handler, &mut tok) };
+
+            // 2) 加载完成 & URL 变更
+            let done_app = app_in.clone();
+            let done_tab = tab_in.clone();
+            let done_handler = NavigationCompletedEventHandler::create(Box::new(move |sender, _| {
+                let current = sender
+                    .and_then(|s| {
+                        let mut uri = PWSTR::null();
+                        unsafe { s.Source(&mut uri) }.ok().map(|()| take_pwstr(uri))
+                    })
+                    .unwrap_or_default();
+                if crate::browser::with_runtime(|rt| {
+                    if let Ok(state) = rt.tabs.get_mut(&done_tab) {
+                        state.loading = false;
+                        if !current.is_empty() {
+                            state.url = current.clone();
+                        }
+                        state.crashed = false;
+                    }
+                    Ok(())
+                })
+                .is_ok()
+                {
+                    crate::browser::emit_state(&done_app, &done_tab);
+                }
+                request_viewport_fit(&done_app, &done_tab);
+                Ok(())
+            }));
+            let _ = unsafe { core.add_NavigationCompleted(&done_handler, &mut tok) };
+
+            let src_app = app_in.clone();
+            let src_tab = tab_in.clone();
+            let src_handler = SourceChangedEventHandler::create(Box::new(move |sender, _| {
+                let current = sender
+                    .and_then(|s| {
+                        let mut uri = PWSTR::null();
+                        unsafe { s.Source(&mut uri) }.ok().map(|()| take_pwstr(uri))
+                    })
+                    .unwrap_or_default();
+                if !current.is_empty()
+                    && crate::browser::with_runtime(|rt| {
+                        if let Ok(state) = rt.tabs.get_mut(&src_tab) {
+                            state.url = current.clone();
+                        }
+                        Ok(())
+                    })
+                    .is_ok()
+                {
+                    crate::browser::emit_state(&src_app, &src_tab);
+                }
+                Ok(())
+            }));
+            let _ = unsafe { core.add_SourceChanged(&src_handler, &mut tok) };
+
+            // Attach a genuine WebView2 popup: its opener keeps the browser-provided WindowProxy.
+            let pop_app = app_in.clone();
+            let pop_tab = tab_in.clone();
+            let pop_env = popup_env.clone();
+            let pop_handler = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    request_popup(&pop_app, &pop_tab, &pop_env, args);
+                }
+                Ok(())
+            }));
+            let _ = unsafe { core.add_NewWindowRequested(&pop_handler, &mut tok) };
+            let close_app = app_in.clone();
+            let close_tab = tab_in.clone();
+            let close_handler = WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                let _ = crate::browser::close_browser_tab(&close_app, &close_tab);
+                Ok(())
+            }));
+            let _ = unsafe { core.add_WindowCloseRequested(&close_handler, &mut tok) };
+
+            // 4) 下载接管
+            if let Ok(core4) = core.cast::<ICoreWebView2_4>() {
+                let dl_app = app_in.clone();
+                let dl_tab = tab_in.clone();
+                let dl_handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let Some(dir) = crate::browser::download_dir(&dl_app) else {
+                        let _ = unsafe { args.SetCancel(true) };
+                        return Ok(());
+                    };
+                    let Ok(op) = (unsafe { args.DownloadOperation() }) else { return Ok(()) };
+                    let mut uri_ptr = PWSTR::null();
+                    let dl_url = if unsafe { op.Uri(&mut uri_ptr) }.is_ok() {
+                        take_pwstr(uri_ptr)
+                    } else {
+                        String::new()
+                    };
+                    let suggested = crate::browser::download::suggested_filename(&dl_url);
+                    let target = crate::browser::download::download_target(&dir, &suggested, |p| p.exists());
+                    let _ = unsafe { args.SetResultFilePath(&HSTRING::from(target.to_string_lossy().as_ref())) };
+                    let _ = unsafe { args.SetHandled(true) };
+                    let now = crate::browser::security::iso_from_unix(
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|e| e.as_secs())
+                            .unwrap_or(0),
+                    );
+                    crate::browser::record_download_started(&dl_app, &dl_tab, &dl_url, &target, &now);
+                    let fin_app = dl_app.clone();
+                    let fin_tab = dl_tab.clone();
+                    let fin_url = dl_url.clone();
+                    let fin_target = target.clone();
+                    let state_handler = StateChangedEventHandler::create(Box::new(move |sender, _| {
+                        let Some(op) = sender else { return Ok(()) };
+                        let mut st = webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_DOWNLOAD_STATE::default();
+                        if unsafe { op.State(&mut st) }.is_ok() {
+                            if st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
+                                crate::browser::record_download_finished(&fin_app, &fin_tab, &fin_url, Some(&fin_target), true);
+                            } else if st == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+                                crate::browser::record_download_finished(&fin_app, &fin_tab, &fin_url, Some(&fin_target), false);
+                            }
+                        }
+                        Ok(())
+                    }));
+                    let mut dt = 0i64;
+                    let _ = unsafe { op.add_StateChanged(&state_handler, &mut dt) };
+                    Ok(())
+                }));
+                let _ = unsafe { core4.add_DownloadStarting(&dl_handler, &mut tok) };
+            }
+
+            crate::browser::platform_win::attach_core(&app_in, &tab_in, &core, Some(&controller));
+            if let Err(err) = crate::browser::platform_win::attach_bridge_core(&app_in, &tab_in, &core) {
+                let _ = app_in.emit_to(
+                    "main",
+                    crate::browser::EVENT_ERROR,
+                    crate::browser::ErrorPayload {
+                        tab: tab_in.clone(),
+                        code: err.code,
+                        message: err.message,
+                        retriable: false,
+                        host: None,
+                    },
+                );
+            }
+
+            // 6) 创建视觉节点并加入 DirectComposition 树
+            let bind_res = HOST.with(|cell| {
+                let mut borrow = cell.borrow_mut();
+                let host = borrow.as_mut().ok_or_else(|| BrowserError::internal("合成宿主未初始化"))?;
+                unsafe {
+                    let visual = host
+                        .dcomp
+                        .CreateVisual()
+                        .map_err(|e| BrowserError::internal(format!("创建网页视觉节点失败：{e}")))?;
+                    comp.SetRootVisualTarget(&visual)
+                        .map_err(|e| BrowserError::internal(format!("绑定网页视觉节点失败：{e}")))?;
+                    add_visual_at_bottom(&host.root_visual, &visual)
+                        .map_err(|e| BrowserError::internal(format!("挂载网页视觉节点失败：{e}")))?;
+                    let mut tab_entry = ComposedTab {
+                        controller: controller.clone(),
+                        comp,
+                        core: core.clone(),
+                        visual,
+                        bounds,
+                        bounds_applied: false,
+                        stack_index: 0,
+                        is_float: false,
+                        preferred_zoom: 1.0,
+                        fit_revision: 0,
+                        fit_due: None,
+                    };
+                    apply_bounds(host, &mut tab_entry, bounds);
+                    host.tabs.insert(tab_in.clone(), tab_entry);
+                    Ok::<_, BrowserError>(())
+                }
+            });
+            if let Err(error) = bind_res {
+                let _ = unsafe { controller.Close() };
+                controller_ready(&completion, Err(error));
+                return Ok(());
+            }
+            // No Navigate or DOM access before SetNewWindow for a popup. Install the document bridge first.
+            let bridge_core = core.clone();
+            let bridge_ready = completion.clone();
+            let bridge = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |result, _| {
+                let result = result.map(|()| bridge_core.clone())
+                    .map_err(|error| BrowserError::internal(format!("安装网页桥失败：{error}")));
+                controller_ready(&bridge_ready, result);
+                Ok(())
+            }));
+            if let Err(error) = unsafe {
+                core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(crate::browser::bridge::BRIDGE_SCRIPT), &bridge)
+            } {
+                controller_ready(&completion, Err(BrowserError::internal(format!("安装网页桥失败：{error}"))));
+            }
+            Ok(())
+        }));
+        let result = if incognito {
+            // The popup must have the exact same profile as the opener, not a normal fallback.
+            env.cast::<ICoreWebView2Environment10>().and_then(|env10| unsafe {
+                let options = env10.CreateCoreWebView2ControllerOptions()?;
+                options.SetIsInPrivateModeEnabled(true)?;
+                env10.CreateCoreWebView2CompositionControllerWithOptions(hwnd, &options, &handler)
+            })
+        } else {
+            unsafe { env3.CreateCoreWebView2CompositionController(hwnd, &handler) }
+        };
+        if let Err(error) = result {
+            controller_ready(&ready, Err(BrowserError::internal(format!("创建合成浏览器失败：{error}"))));
+        }
+    }
+
     pub async fn create_tab(
         app: &AppHandle,
         hwnd_raw: isize,
@@ -541,325 +913,30 @@ mod win {
         let app_clone = app.clone();
         let tab_id = tab.to_string();
         let url_str = url.to_string();
-
         app.run_on_main_thread(move || {
             let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
-            if let Err(e) = ensure_host(hwnd) {
-                let _ = tx.send(Err(e));
-                return;
-            }
-            let already = has_tab(&tab_id);
-            if already {
+            if let Err(error) = ensure_host(hwnd) { let _ = tx.send(Err(error)); return; }
+            if has_tab(&tab_id) {
                 let _ = tx.send(Err(BrowserError::new("tab_exists", "这个浏览器标签已经打开", false)));
                 return;
             }
-            let mut tx_opt = Some(tx);
-            with_env(env_profile.data_directory, move |env_res| {
-                let env = match env_res {
-                    Ok(e) => e,
-                    Err(err) => {
-                        if let Some(tx) = tx_opt.take() {
-                            let _ = tx.send(Err(err));
-                        }
-                        return;
-                    }
-                };
-                let Ok(env3) = env.cast::<ICoreWebView2Environment3>() else {
-                    if let Some(tx) = tx_opt.take() {
-                        let _ = tx.send(Err(BrowserError::unsupported("当前 WebView2 运行时不支持 CompositionController")));
-                    }
-                    return;
-                };
-                let app_in = app_clone.clone();
-                let tab_in = tab_id.clone();
-                let url_in = url_str.clone();
-                let comp_handler = CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(
-                    move |res, comp| {
-                        let Some(tx) = tx_opt.take() else { return Ok(()) };
-                        if let Err(e) = res {
-                            let _ = tx.send(Err(BrowserError::internal(format!("创建合成浏览器失败：{e}"))));
-                            return Ok(());
-                        }
-                        let Some(comp) = comp else {
-                            let _ = tx.send(Err(BrowserError::internal("CompositionController 为空")));
-                            return Ok(());
-                        };
-                        let controller: ICoreWebView2Controller = match comp.cast() {
-                            Ok(c) => c,
-                            Err(e) => {
-                                let _ = tx.send(Err(BrowserError::internal(format!("获取 Controller 失败：{e}"))));
-                                return Ok(());
-                            }
-                        };
-                        // user:“传递容器尺寸”+(前端已经把 CSS 坐标换成物理像素，内置网页直接按物理像素接收)。
-                        if let Ok(controller3) = controller.cast::<ICoreWebView2Controller3>() {
-                            let _ = unsafe { controller3.SetBoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS) };
-                        }
-                        let core = match unsafe { controller.CoreWebView2() } {
-                            Ok(c) => c,
-                            Err(e) => {
-                                let _ = tx.send(Err(BrowserError::internal(format!("获取 CoreWebView2 失败：{e}"))));
-                                return Ok(());
-                            }
-                        };
-
-                        // 1) 顶层导航策略
-                        let nav_app = app_in.clone();
-                        let nav_tab = tab_in.clone();
-                        let nav_handler = NavigationStartingEventHandler::create(Box::new(move |_, args| {
-                            let Some(args) = args else { return Ok(()) };
-                            let mut uri = PWSTR::null();
-                            if unsafe { args.Uri(&mut uri) }.is_ok() {
-                                let raw = take_pwstr(uri);
-                                if let Ok(parsed) = url::Url::parse(&raw) {
-                                    if !allowed_navigation(&parsed) {
-                                        let _ = unsafe { args.SetCancel(true) };
-                                        let _ = nav_app.emit_to(
-                                            "main",
-                                            crate::browser::EVENT_ERROR,
-                                            crate::browser::ErrorPayload {
-                                                tab: nav_tab.clone(),
-                                                code: "blocked_scheme".to_string(),
-                                                message: format!("已阻止网页跳转到 {}: 链接", parsed.scheme()),
-                                                retriable: false,
-                                                host: Some(parsed.scheme().to_string()),
-                                            },
-                                        );
-                                        return Ok(());
-                                    }
-                                }
-                            }
-                            HOST.with(|cell| {
-                                if let Ok(mut slot) = cell.try_borrow_mut() {
-                                    if let Some(entry) = slot.as_mut().and_then(|host| host.tabs.get_mut(&nav_tab)) {
-                                        entry.fit_revision = entry.fit_revision.wrapping_add(1);
-                                    }
-                                }
-                            });
-                            let load_tab = nav_tab.clone();
-                            if crate::browser::with_runtime(|rt| {
-                                if let Ok(state) = rt.tabs.get_mut(&load_tab) {
-                                    state.loading = true;
-                                    state.crashed = false;
-                                }
-                                Ok(())
-                            })
-                            .is_ok()
-                            {
-                                crate::browser::emit_state(&nav_app, &nav_tab);
-                            }
-                            Ok(())
-                        }));
-                        let mut tok = 0i64;
-                        let _ = unsafe { core.add_NavigationStarting(&nav_handler, &mut tok) };
-
-                        // 2) 加载完成 & URL 变更
-                        let done_app = app_in.clone();
-                        let done_tab = tab_in.clone();
-                        let done_handler = NavigationCompletedEventHandler::create(Box::new(move |sender, _| {
-                            let current = sender
-                                .and_then(|s| {
-                                    let mut uri = PWSTR::null();
-                                    unsafe { s.Source(&mut uri) }.ok().map(|()| take_pwstr(uri))
-                                })
-                                .unwrap_or_default();
-                            if crate::browser::with_runtime(|rt| {
-                                if let Ok(state) = rt.tabs.get_mut(&done_tab) {
-                                    state.loading = false;
-                                    if !current.is_empty() {
-                                        state.url = current.clone();
-                                    }
-                                    state.crashed = false;
-                                }
-                                Ok(())
-                            })
-                            .is_ok()
-                            {
-                                crate::browser::emit_state(&done_app, &done_tab);
-                            }
-                            request_viewport_fit(&done_app, &done_tab);
-                            Ok(())
-                        }));
-                        let _ = unsafe { core.add_NavigationCompleted(&done_handler, &mut tok) };
-
-                        let src_app = app_in.clone();
-                        let src_tab = tab_in.clone();
-                        let src_handler = SourceChangedEventHandler::create(Box::new(move |sender, _| {
-                            let current = sender
-                                .and_then(|s| {
-                                    let mut uri = PWSTR::null();
-                                    unsafe { s.Source(&mut uri) }.ok().map(|()| take_pwstr(uri))
-                                })
-                                .unwrap_or_default();
-                            if !current.is_empty()
-                                && crate::browser::with_runtime(|rt| {
-                                    if let Ok(state) = rt.tabs.get_mut(&src_tab) {
-                                        state.url = current.clone();
-                                    }
-                                    Ok(())
-                                })
-                                .is_ok()
-                            {
-                                crate::browser::emit_state(&src_app, &src_tab);
-                            }
-                            Ok(())
-                        }));
-                        let _ = unsafe { core.add_SourceChanged(&src_handler, &mut tok) };
-
-                        // 3) target=_blank 弹窗拦截
-                        let pop_app = app_in.clone();
-                        let pop_tab = tab_in.clone();
-                        let pop_handler = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
-                            let Some(args) = args else { return Ok(()) };
-                            let mut uri = PWSTR::null();
-                            if unsafe { args.Uri(&mut uri) }.is_ok() {
-                                let url = take_pwstr(uri);
-                                let _ = unsafe { args.SetHandled(true) };
-                                crate::browser::emit_pending_tab(
-                                    &pop_app,
-                                    crate::browser::PendingTabPayload {
-                                        tab: pop_tab.clone(),
-                                        url,
-                                        opener: Some(pop_tab.clone()),
-                                        user_initiated: false,
-                                    },
-                                );
-                            }
-                            Ok(())
-                        }));
-                        let _ = unsafe { core.add_NewWindowRequested(&pop_handler, &mut tok) };
-
-                        // 4) 下载接管
-                        if let Ok(core4) = core.cast::<ICoreWebView2_4>() {
-                            let dl_app = app_in.clone();
-                            let dl_tab = tab_in.clone();
-                            let dl_handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
-                                let Some(args) = args else { return Ok(()) };
-                                let Some(dir) = crate::browser::download_dir(&dl_app) else {
-                                    let _ = unsafe { args.SetCancel(true) };
-                                    return Ok(());
-                                };
-                                let Ok(op) = (unsafe { args.DownloadOperation() }) else { return Ok(()) };
-                                let mut uri_ptr = PWSTR::null();
-                                let dl_url = if unsafe { op.Uri(&mut uri_ptr) }.is_ok() {
-                                    take_pwstr(uri_ptr)
-                                } else {
-                                    String::new()
-                                };
-                                let suggested = crate::browser::download::suggested_filename(&dl_url);
-                                let target = crate::browser::download::download_target(&dir, &suggested, |p| p.exists());
-                                let _ = unsafe { args.SetResultFilePath(&HSTRING::from(target.to_string_lossy().as_ref())) };
-                                let _ = unsafe { args.SetHandled(true) };
-                                let now = crate::browser::security::iso_from_unix(
-                                    std::time::SystemTime::now()
-                                        .duration_since(std::time::UNIX_EPOCH)
-                                        .map(|e| e.as_secs())
-                                        .unwrap_or(0),
-                                );
-                                crate::browser::record_download_started(&dl_app, &dl_tab, &dl_url, &target, &now);
-                                let fin_app = dl_app.clone();
-                                let fin_tab = dl_tab.clone();
-                                let fin_url = dl_url.clone();
-                                let fin_target = target.clone();
-                                let state_handler = StateChangedEventHandler::create(Box::new(move |sender, _| {
-                                    let Some(op) = sender else { return Ok(()) };
-                                    let mut st = webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_DOWNLOAD_STATE::default();
-                                    if unsafe { op.State(&mut st) }.is_ok() {
-                                        if st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
-                                            crate::browser::record_download_finished(&fin_app, &fin_tab, &fin_url, Some(&fin_target), true);
-                                        } else if st == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
-                                            crate::browser::record_download_finished(&fin_app, &fin_tab, &fin_url, Some(&fin_target), false);
-                                        }
-                                    }
-                                    Ok(())
-                                }));
-                                let mut dt = 0i64;
-                                let _ = unsafe { op.add_StateChanged(&state_handler, &mut dt) };
-                                Ok(())
-                            }));
-                            let _ = unsafe { core4.add_DownloadStarting(&dl_handler, &mut tok) };
-                        }
-
-                        // 5) 注入桥脚本 + 挂载 platform_win 能力与 WebMessage
-                        let _ = unsafe {
-                            core.AddScriptToExecuteOnDocumentCreated(
-                                &HSTRING::from(crate::browser::bridge::BRIDGE_SCRIPT),
-                                None,
-                            )
-                        };
-                        crate::browser::platform_win::attach_core(&app_in, &tab_in, &core, Some(&controller));
-                        if let Err(err) = crate::browser::platform_win::attach_bridge_core(&app_in, &tab_in, &core) {
-                            let _ = app_in.emit_to(
-                                "main",
-                                crate::browser::EVENT_ERROR,
-                                crate::browser::ErrorPayload {
-                                    tab: tab_in.clone(),
-                                    code: err.code,
-                                    message: err.message,
-                                    retriable: false,
-                                    host: None,
-                                },
-                            );
-                        }
-
-                        // 6) 创建视觉节点并加入 DirectComposition 树
-                        let bind_res = HOST.with(|cell| {
-                            let mut borrow = cell.borrow_mut();
-                            let host = borrow.as_mut().ok_or_else(|| BrowserError::internal("合成宿主未初始化"))?;
-                            unsafe {
-                                let visual = host
-                                    .dcomp
-                                    .CreateVisual()
-                                    .map_err(|e| BrowserError::internal(format!("创建网页视觉节点失败：{e}")))?;
-                                comp.SetRootVisualTarget(&visual)
-                                    .map_err(|e| BrowserError::internal(format!("绑定网页视觉节点失败：{e}")))?;
-                                add_visual_at_bottom(&host.root_visual, &visual)
-                                    .map_err(|e| BrowserError::internal(format!("挂载网页视觉节点失败：{e}")))?;
-                                let mut tab_entry = ComposedTab {
-                                    controller: controller.clone(),
-                                    comp,
-                                    core: core.clone(),
-                                    visual,
-                                    bounds,
-                                    bounds_applied: false,
-                                    stack_index: 0,
-                                    is_float: false,
-                                    preferred_zoom: 1.0,
-                                    fit_revision: 0,
-                                    fit_due: None,
-                                };
-                                apply_bounds(host, &mut tab_entry, bounds);
-                                let _ = core.Navigate(&HSTRING::from(url_in.as_str()));
-                                host.tabs.insert(tab_in.clone(), tab_entry);
-                                Ok::<_, BrowserError>(())
-                            }
+            let incognito = env_profile.incognito;
+            with_env(env_profile.data_directory, move |res| match res {
+                Ok(env) => {
+                    let close_app = app_clone.clone();
+                    let close_id = tab_id.clone();
+                    start_controller(app_clone, hwnd, tab_id, bounds, incognito, env, Box::new(move |res| {
+                        let result = res.and_then(|core| unsafe {
+                            core.Navigate(&HSTRING::from(url_str.as_str()))
+                                .map_err(|error| BrowserError::internal(format!("打开网页失败：{error}")))
                         });
-                        let _ = tx.send(bind_res);
-                        Ok(())
-                    },
-                ));
-
-                if env_profile.incognito {
-                    if let Ok(env10) = env.cast::<ICoreWebView2Environment10>() {
-                        if let Ok(opts) = unsafe { env10.CreateCoreWebView2ControllerOptions() } {
-                            let _ = unsafe { opts.SetIsInPrivateModeEnabled(true) };
-                            let _ = unsafe {
-                                env10.CreateCoreWebView2CompositionControllerWithOptions(
-                                    hwnd,
-                                    &opts,
-                                    &comp_handler,
-                                )
-                            };
-                            return;
-                        }
-                    }
+                        if result.is_err() { let _ = close_tab(&close_app, &close_id); }
+                        if tx.send(result).is_err() { let _ = close_tab(&close_app, &close_id); }
+                    }));
                 }
-                let _ = unsafe {
-                    env3.CreateCoreWebView2CompositionController(hwnd, &comp_handler)
-                };
+                Err(error) => { let _ = tx.send(Err(error)); }
             });
-        })
-        .map_err(|e| BrowserError::internal(format!("投递主线程创建失败：{e}")))?;
+        }).map_err(|e| BrowserError::internal(format!("投递主线程创建失败：{e}")))?;
 
         tauri::async_runtime::spawn_blocking(move || {
             rx.recv_timeout(std::time::Duration::from_secs(15))
@@ -1084,6 +1161,20 @@ mod win {
         let url_s = url.to_string();
         with_core_async(app, tab, move |core, _| {
             let _ = unsafe { core.Navigate(&HSTRING::from(url_s.as_str())) };
+        })
+    }
+
+    pub fn navigate_action(app: &AppHandle, tab: &str, url: &str) -> Result<(), BrowserError> {
+        let (app_handle, tab_id, target) = (app.clone(), tab.to_owned(), url.to_owned());
+        with_core_async(app, tab, move |core, _| {
+            if unsafe { core.Navigate(&HSTRING::from(target.as_str())) }.is_err() {
+                let error = if target.starts_with("javascript:") {
+                    crate::browser::url_policy::protocol_error("当前浏览器不支持从地址栏执行这个网页脚本")
+                } else {
+                    crate::browser::url_policy::protocol_error("当前浏览器无法将此链接交给系统处理")
+                };
+                popup_error(&app_handle, &tab_id, error);
+            }
         })
     }
 

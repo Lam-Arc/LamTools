@@ -96,7 +96,8 @@
                 "doc_id": { "type": "string" },
                 "page": { "type": "integer" },
                 "message_id": { "type": "string" },
-                "text": { "type": "string", "description": "引用的原文精确片段" }
+                "text": { "type": "string", "description": "引用的原文精确片段" },
+                "evidence_id": { "type": "string", "description": "从本轮检索命中得到的证据编号（推荐）" }
               }
             }
           }

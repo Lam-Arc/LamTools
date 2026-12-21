@@ -328,7 +328,7 @@ class CoreProjectStore:
 
     def restore_fallback_workspace(self, work_root: Path | str) -> None:
         """Restore the app-owned workspace at its registered path."""
-        # (使用兜底项目时补建目录，按登记路径识别，保留项目和会话记录。)
+        # user:“最好修复一下这个 bug”+(使用兜底项目时补建目录，按登记路径识别，保留项目和会话记录。)
         fallback = self._fallback_workspace
         if fallback is not None and Path(work_root) == fallback and not fallback.is_dir():
             fallback.mkdir(parents=True, exist_ok=True)

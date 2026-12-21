@@ -462,3 +462,36 @@ async def test_plugin_redelivery_does_not_turn_original_message_into_guidance(tm
             await live
         context.host.runtime_task_registry.clear()
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_resumed_start_failure_closes_own_attempt_for_memory(tmp_path):
+    from lamtools_core.mem.dreaming import _committed_delta
+
+    engine, ctx = await _context(tmp_path)
+    async def initial(db):
+        await ctx.persistence.append_batch(db, app_events=[
+            AppEventInput(thread_id="s", turn_id="t", item_id="question", method="item/started",
+                          payload={"type": "userMessage", "content": "not memory", "status": "completed"}),
+            AppEventInput(thread_id="s", turn_id="t", method="turn/started",
+                          payload={"status": "running", "resumed": True, "run_id": "retry-uuid"}),
+        ])
+    async def later(db):
+        await ctx.persistence.append_batch(db, app_events=[
+            AppEventInput(thread_id="s", turn_id="next", item_id="next-user", method="item/started",
+                          payload={"type": "userMessage", "content": "durable", "status": "completed"}),
+        ], run_item_events=[
+            RunItemEvent(kind="status", thread_id="s", turn_id="next", run_id="next-run", status="completed",
+                         item_id="next:terminal", payload={"type": "turn", "status": "completed", "message": "final"}),
+        ])
+    try:
+        await ctx.persistence.write(initial)
+        end, _ = await _fail_runtime_start(context=ctx, thread_id="s", turn_id="t",
+                                           run_id="retry-uuid", message="setup failed")
+        assert end.payload["run_id"] == "retry-uuid" and end.payload["status"] == "failed"
+        await ctx.persistence.write(later)
+        turns, cursor = await _committed_delta(ctx, "s", 0)
+        assert [(t["prompt"], t["response"]) for t in turns] == [("durable", "final")]
+        assert cursor == turns[0]["seq"]
+    finally:
+        await engine.dispose()

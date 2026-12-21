@@ -23,3 +23,4 @@ def test_host_file_transfer_resolves_local_file_without_project(tmp_path, monkey
     for path in ("outside-project.bin", r"C:outside-project.bin", str(tmp_path / ".." / outside.name)):
         assert client.post(endpoint, json={"scope": "host", "path": path}, headers=headers).status_code in (404, 422)
     assert client.post(endpoint, json={"scope": "host", "path": str(tmp_path)}, headers=headers).status_code == 404
+

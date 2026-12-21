@@ -78,7 +78,7 @@ export function createListeningMotion(host: HTMLElement, divider: HTMLElement) {
         host.style.removeProperty('--listening-gap')
         host.style.removeProperty('--listening-clover')
       }
-      return
+      return ''
     }
     if (session !== data.session) {
       session = data.session
@@ -136,5 +136,6 @@ export function createListeningMotion(host: HTMLElement, divider: HTMLElement) {
       const pulse = .18+.82*Math.max(0,Math.cos(2*Math.PI*((tail-.44)/.51+[0,1/3,2/3][i])))**2
       faces[i].style.opacity = String(reduced ? 1 : mix(pulse,1,completion))
     }
+    return data.realtime === true && foldWords < 1 ? data.text : ''
   }
 }

@@ -1417,15 +1417,10 @@ async def workflow_queue_clear(
     **_: Any,
 ) -> OperationResult:
     payload = request.payload
-    # ``confirm`` is intentionally mandatory even though the default only
-    # removes terminal history.  ``all`` additionally removes queued items.
-    confirm = bool(payload.get("confirm", False))
-    all_items = bool(
-        payload.get(
-            "all",
-            payload.get("all_items", payload.get("allItems", payload.get("clear_all", False))),
-        )
-    )
+    confirm = payload.get("confirm", False)
+    all_items = payload.get("all", payload.get("all_items", payload.get("allItems", payload.get("clear_all", False))))
+    if confirm is not True or type(all_items) is not bool:
+        return _error(request, "confirm must be true and all must be a boolean; active tasks are never removed")
     try:
         removed = await _queue(context).clear(
             confirm=confirm,
@@ -1436,7 +1431,10 @@ async def workflow_queue_clear(
         )
     except (RuntimeError, TypeError, ValueError) as exc:
         return _error(request, exc)
-    return OperationResult(name=request.name, payload={"cleared": removed, "count": removed, "all": all_items})
+    return OperationResult(
+        name=request.name,
+        payload={"cleared": removed, "count": removed, "all": all_items, "active_preserved": True},
+    )
 
 
 async def workflow_queue_cancel(

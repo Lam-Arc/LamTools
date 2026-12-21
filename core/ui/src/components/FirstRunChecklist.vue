@@ -195,6 +195,7 @@ defineExpose({ total: FIRST_RUN_TOTAL })
   padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text, #fbf7f0) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-composer-soft-background, rgba(255, 255, 255, .045));
   color: var(--theme-composer-text, #fbf7f0);
   animation: first-run-in .22s ease-out;
@@ -215,6 +216,7 @@ defineExpose({ total: FIRST_RUN_TOTAL })
   height: 20px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, currentColor 10%, transparent);
   font-size: 11px;
   font-weight: 700;
@@ -272,6 +274,7 @@ defineExpose({ total: FIRST_RUN_TOTAL })
   height: 13px;
   border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
   border-radius: 50%;
+  corner-shape: round;
   color: transparent;
 }
 
@@ -301,6 +304,7 @@ defineExpose({ total: FIRST_RUN_TOTAL })
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-solid, #fbf7f0);
   color: var(--theme-control-text, #2e3138);
   font: inherit;
@@ -326,6 +330,7 @@ defineExpose({ total: FIRST_RUN_TOTAL })
   height: 20px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, currentColor 38%, transparent);
   cursor: pointer;
@@ -354,6 +359,7 @@ defineExpose({ total: FIRST_RUN_TOTAL })
   padding: 2px 8px;
   border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, currentColor 70%, transparent);
   font: inherit;

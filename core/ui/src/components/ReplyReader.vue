@@ -1,11 +1,14 @@
 <!-- user:“做流式 TTS”+(可以从进行中的助手答复开始听，后续正文不断接上；完成后仍可重读整条答复)。 -->
 <template>
-  <button v-if="supported && !preview && !live" type="button" class="assistant-action" data-voice-workshop aria-label="训练音色" title="训练音色" @click="openWorkshop"><AudioLines :size="15" aria-hidden="true" /></button>
-  <button v-if="supported && !state" type="button" class="assistant-action"
-    data-reader-play :title="t('朗读回复')" :aria-label="t('朗读回复')" @click="open">
-    <Volume2 :size="15" :stroke-width="1.8" aria-hidden="true" />
+  <!-- user:“朗读键放在下方的复制旁边就行”“朗读点击后变成停止，随时可结束”+(同一个按钮在调用前就换成停止，不移动焦点；资源下载另有所有者)。 -->
+  <button v-if="supported && !preview" type="button" class="assistant-action reply-reader-trigger"
+    :class="{ 'reply-reader-trigger--stop': pending }"
+    :data-reader-play="!pending ? '' : undefined" :data-reader-close="pending ? '' : undefined"
+    :title="triggerLabel" :aria-label="triggerLabel" @click="toggle" @keydown.esc.stop.prevent="close">
+    <Square v-if="pending" :size="12" fill="currentColor" aria-hidden="true" />
+    <Volume2 v-else :size="15" :stroke-width="1.8" aria-hidden="true" />
   </button>
-  <div v-else-if="state" class="reader" data-reader-open :data-mode="state.mode"
+  <div v-if="state" class="reader" data-reader-open :data-mode="state.mode"
     role="group" :aria-label="t('朗读回复')" @keydown.esc.stop="close">
     <template v-if="state.mode === 'ask'">
       <select v-if="state.studio || state.trained.length" v-model="state.prefs.voice" data-reader-pack :aria-label="t('朗读音色')" @change="player?.change()">
@@ -32,6 +35,7 @@
     </template>
     <span v-else-if="state.mode === 'checking'" role="status">{{ t('检查语音包') }}</span>
     <template v-else>
+      <span v-if="state.mode === 'playing'" class="reader-current" role="status">{{ t('正在朗读') }}</span>
       <button type="button" class="reader-icon reader-toggle" data-reader-pause
         :disabled="state.mode === 'loading' || state.mode === 'waiting'" @click="player?.pause()"
         :aria-label="action" :title="action">
@@ -71,51 +75,38 @@
         </select>
       </div>
     </template>
-    <button type="button" class="reader-icon reader-close" data-reader-close @click="close"
-      :aria-label="stopLabel" :title="stopLabel">
-      <X :size="15" aria-hidden="true" />
-    </button>
   </div>
-  <Teleport to="body">
-    <VoiceWorkshop v-if="workshop" :previewing="previewing" :preview-error="previewing && state?.mode === 'error' ? issue : ''" @close="closeWorkshop" @applied="useWorkshopVoice" @preview="previewVoice" @stop-preview="close" />
-  </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, shallowRef, watch, ref } from 'vue'
-import { AudioLines, Download, LoaderCircle, Pause, Play, SkipBack, SkipForward, Volume2, X } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
+import { Download, LoaderCircle, Pause, Play, SkipBack, SkipForward, Square, Volume2 } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
-import { hasSplitNative } from '@/split/native'
+import { canReadReplyLocally } from '@/speech/replyAvailability'
+import { formatSpeechDownloadBytes } from '@/speech/formatSpeechDownloadBytes'
 import { ReplyPlayback, isTrainedReadingVoice, isWorkshopVoice, preferences, rates, styles, trainedVoices, voices, type TrainedVoiceId } from '@/speech/replyPlayback'
 
-import VoiceWorkshop from './VoiceWorkshop.vue'
 
 const props = defineProps<{ text: string; live?: boolean; interrupted?: boolean; preview?: boolean }>()
-const supported = hasSplitNative() && typeof AudioContext !== 'undefined'
-  && (!navigator.platform || navigator.platform === 'Win32') && !/Android/i.test(navigator.userAgent)
-const workshop = ref(false)
-const previewing = ref(false)
+const supported = canReadReplyLocally()
 const player = shallowRef<ReplyPlayback>()
 const example = props.preview ? {
   mode: 'paused' as const, index: 1, total: 5, prefs: preferences(), issue: '', progress: 0, bytes: 0, studio: true, trained: [] as TrainedVoiceId[], streaming: false,
 } : undefined
 const state = computed(() => player.value?.state ?? example)
-const size = computed(() => {
-  const bytes = state.value?.bytes || 0
-  return bytes > 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : Math.ceil(bytes / 1e6) + ' MB'
-})
+const pending = computed(() => Boolean(player.value && state.value?.mode !== 'error'))
+const triggerLabel = computed(() => pending.value ? t('停止朗读') : t('朗读回复'))
+const size = computed(() => formatSpeechDownloadBytes(state.value?.bytes || 0))
 const action = computed(() => state.value?.mode === 'loading' ? t('正在合成语音')
   : state.value?.mode === 'waiting' ? t('等待下一句')
   : state.value?.mode === 'paused' ? t('继续朗读') : t('暂停朗读'))
-const stopLabel = computed(() => ['download', 'verify', 'extract'].includes(state.value?.mode || '') ? t('取消下载')
-  : ['checking', 'ask', 'error'].includes(state.value?.mode || '') ? t('关闭') : t('停止朗读'))
 const issue = computed(() => {
   switch (state.value?.issue) {
     case 'voice_retired': return t('此前选用的轻量音色已下线，请选择高保真音色。')
     case 'unsupported': return t('此版本暂不支持本机朗读')
     case 'empty': return t('这条回复没有可朗读的正文')
     case 'long': return t('回复过长，暂时无法朗读')
-    case 'memory': return t('显存不足，请释放显存或改用轻量音色')
+    case 'memory': return t('显存不足，请释放显存后重试')
     case 'network': return t('语音包下载中断，请检查网络')
     case 'space': return t('语音包安装空间不足')
     case 'integrity': return t('语音包校验失败，请重新下载')
@@ -124,29 +115,13 @@ const issue = computed(() => {
   }
 })
 function open() {
-  const next = new ReplyPlayback(() => { player.value = undefined; previewing.value = false })
+  const next = new ReplyPlayback(() => { player.value = undefined })
   player.value = next
   void next.open(props.text, props.live)
 }
-function previewVoice(id: string) {
-  if (!isWorkshopVoice(id)) return
-  const next = new ReplyPlayback(() => { player.value = undefined; previewing.value = false })
-  player.value = next
-  previewing.value = true
-  next.state.prefs.voice = id
-  void next.open('你好，很高兴见到你。今天有什么想聊的吗？')
-}
-function openWorkshop() {
-  close()
-  workshop.value = true
-}
-function closeWorkshop() {
-  if (previewing.value) close()
-  workshop.value = false
-}
-function useWorkshopVoice(id: string) {
-  closeWorkshop()
-  if (isWorkshopVoice(id)) open()
+function toggle() {
+  if (pending.value) close()
+  else open()
 }
 function close() { player.value?.close() }
 watch(() => [props.text, props.live, props.interrupted] as const, ([text, live, interrupted], [before]) => {
@@ -157,6 +132,10 @@ onBeforeUnmount(close)
 </script>
 
 <style scoped>
+.reply-reader-trigger { flex: none; color: color-mix(in srgb, var(--theme-main-text, currentColor) 74%, transparent); }
+.reply-reader-trigger--stop { color: var(--theme-main-text, currentColor); background: color-mix(in srgb, currentColor 10%, transparent); }
+.reply-reader-trigger--stop svg { width: 11px; height: 11px; }
+.reader-current { padding-inline: 3px; white-space: nowrap; }
 .reader {
   --ink: var(--theme-main-text, #34363b);
   --line: color-mix(in srgb, var(--ink) 14%, transparent);
@@ -170,6 +149,7 @@ onBeforeUnmount(close)
   max-width: 100%;
   padding: 3px 5px;
   border-radius: 9px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--ink) 5%, transparent);
   color: var(--ink);
   font: inherit;
@@ -186,6 +166,7 @@ onBeforeUnmount(close)
   justify-content: center;
   border: none;
   border-radius: 5px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   padding: 0 4px;
@@ -202,7 +183,6 @@ onBeforeUnmount(close)
 .reader :is(button, select):hover:not(:disabled) { background-color: var(--line); }
 .reader :is(button, select):focus-visible { outline: 2px solid var(--blue, #448cdc); outline-offset: 1px; }
 .reader progress { width: 68px; height: 4px; accent-color: currentColor; }
-.reader-close { margin-inline-start: auto; opacity: .78; }
 @media (prefers-reduced-motion: no-preference) {
   .reader-spinner { animation: reader-turn 1s linear infinite; }
   @keyframes reader-turn { to { transform: rotate(1turn); } }

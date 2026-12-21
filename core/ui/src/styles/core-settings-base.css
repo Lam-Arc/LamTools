@@ -26,6 +26,7 @@
   padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -75,6 +76,7 @@
   padding: 3px 8px;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, #fff) 18%, transparent);
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, #fff) 6%, transparent);
   font-size: 12px;
   font-family: var(--font-mono);
@@ -115,6 +117,7 @@
   min-width: 0;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, #fff) 6%, transparent);
 }
 
@@ -177,6 +180,7 @@
   min-height: 36px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -188,6 +192,7 @@
   min-height: 36px;
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--settings-main-text, #fff)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-control-solid, #343331) 70%, transparent);
   color: var(--settings-control-text, var(--settings-main-text, #fff));
 }
@@ -196,6 +201,7 @@
   min-height: 28px;
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--settings-main-text, #fff)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-control-solid, #343331) 70%, transparent);
   color: var(--settings-control-text, var(--settings-main-text, #fff));
   font-size: 13px;
@@ -233,6 +239,7 @@
   justify-content: space-between;
   cursor: pointer;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 8px 10px;
   margin: -4px -10px;
   transition: background 0.12s ease;
@@ -266,6 +273,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
+  corner-shape: round;
   border: 2px solid color-mix(in srgb, var(--theme-main-text) 45%, transparent);
   background: transparent;
   padding: 0;
@@ -280,6 +288,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
 }
 
@@ -335,6 +344,7 @@
   margin-left: 6px;
   padding: 1px 6px;
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 11px;
   font-weight: 600;
   background: color-mix(in srgb, var(--settings-main-text, #fff) 10%, transparent);
@@ -355,6 +365,7 @@
   margin-top: 10px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -431,7 +442,7 @@
 .studio-entry-copy p { margin: 4px 0 0; color: var(--muted); font-size: var(--type-sm, 12px); line-height: 1.5; }
 /* user:“编辑布局是实验性功能”+(入口与通用设置使用同一种“实验性”标记样式) */
 .studio-entry-title { display: flex; align-items: center; gap: var(--space-2); }
-.studio-entry-badge { flex: 0 0 auto; padding: 1px var(--space-2); border-radius: 999px; background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) var(--alpha-hover), transparent); color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 65%, transparent); font-size: 10px; line-height: 1.6; }
+.studio-entry-badge { flex: 0 0 auto; padding: 1px var(--space-2); border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) var(--alpha-hover), transparent); color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 65%, transparent); font-size: 10px; line-height: 1.6; }
 
 /* user:“重新设计模型与供应商界面”+(设置页铺满整版界面，目录才能像工作台一样占住窗口。) */
 .settings-root {

@@ -5,40 +5,11 @@ from ctypes import wintypes as win
 from functools import lru_cache
 import io
 import os
-import stat
 from pathlib import Path
 
 
-ICON_EXTENSIONS = frozenset({".exe", ".dll", ".cpl", ".scr", ".ico", ".lnk", ".url", ".pyd", ".ocx", ".icl", ".cur"})
+ICON_EXTENSIONS = frozenset({".exe", ".dll", ".cpl", ".scr", ".ico", ".lnk", ".url"})
 ICON_SIZE = 48
-
-
-LOCAL_DRIVES = frozenset({"fixed", "removable", "ram"})
-
-
-def drive_type(path: str) -> str:
-    if os.name != "nt":
-        return "fixed"
-    root = Path(path).anchor
-    if len(root) != 3 or root[1:] != ":\\" or not root[0].isascii() or not root[0].isalpha():
-        return "unknown"
-    kind = ctypes.windll.kernel32.GetDriveTypeW(root)
-    return {2: "removable", 3: "fixed", 4: "network", 5: "optical", 6: "ram"}.get(kind, "unknown")
-
-
-# (只从本地常规文件读取图标资源，跳过网络映射和重解析点)。
-def local_icon_source(path: str) -> bool:
-    target = Path(path)
-    if not target.is_absolute() or drive_type(path) not in LOCAL_DRIVES or ".." in target.parts or ":" in path[2:]:
-        return False
-    try:
-        for part in (*reversed(target.parents), target):
-            info = part.lstat()
-            if getattr(info, "st_file_attributes", 0) & 0x400 or stat.S_ISLNK(info.st_mode):
-                return False
-        return stat.S_ISREG(info.st_mode)
-    except (OSError, ValueError):
-        return False
 
 
 class ShellFileInfo(ctypes.Structure):
@@ -147,10 +118,10 @@ def _draw_icon(user, gdi, icon: int) -> bytes:
         gdi.DeleteDC(dc)
 
 
-# (只读取文件的 Windows 图标资源，不启动文件)。
+# user:“如果那个文件有自己的图标，就直接用它自己的图标，比如说这个 MAA.EXE”+(只读取文件的 Windows 图标资源，不启动文件)。
 def read_native_icon(path: str) -> bytes:
     suffix = Path(path).suffix.lower()
-    if os.name != "nt" or suffix not in ICON_EXTENSIONS or not local_icon_source(path):
+    if os.name != "nt" or suffix not in ICON_EXTENSIONS:
         return b""
     shell, user, gdi, com = _windows_libraries()
     icon = _extract_icon(shell, user, com, path, suffix)

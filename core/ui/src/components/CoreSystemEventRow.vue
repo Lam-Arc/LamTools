@@ -70,6 +70,7 @@ const pillAria = computed(() => (pillOpen.value ? t("收起子代理明细") : t
   padding: var(--space-1) var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 4%, transparent);
   color: color-mix(in srgb, var(--text) 68%, transparent);
   font-size: 12px;
@@ -98,6 +99,7 @@ const pillAria = computed(() => (pillOpen.value ? t("收起子代理明细") : t
   min-height: 26px;
   padding: 0 var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   white-space: nowrap;
   overflow: hidden;
   cursor: pointer;
@@ -143,6 +145,7 @@ const pillAria = computed(() => (pillOpen.value ? t("收起子代理明细") : t
 .core-system-event--open {
   align-items: flex-start;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: var(--space-1) var(--space-2);
   white-space: normal;
   overflow: visible;

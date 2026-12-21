@@ -4,12 +4,26 @@ import ComposerBar from '@/components/ComposerBar.vue'
 import ComposerDictation from '@/components/ComposerDictation.vue'
 import InlineFileComposer from '@/components/InlineFileComposer.vue'
 import AttachmentSourceMenu from '@/components/AttachmentSourceMenu.vue'
+import CoreExecutionControls from '@/components/CoreExecutionControls.vue'
+import CoreQueuedInputTray from '@/components/CoreQueuedInputTray.vue'
+import type { CorePermissionPreset, CoreThinkingModeOption } from '@/composer/execution.ts'
+import type { CoreGoal } from '@/durable/types.ts'
 
 // user:“交互测试”+(输入、引用和发送只作用于本地示例，不连接会话或文件)。
 const panel = ref<HTMLElement | null>(null)
+const liveDictation = ref('')
+const dictating = ref(false)
 const draft = ref(''), sent = ref(''), opened = ref(''), attachmentRequested = ref(false)
+// user:“与上方的栏风格不成套”+(展厅并排展示实际相接的任务栏和输入栏，取消只改变示例)。
+const goal = ref<CoreGoal | null>({
+  id: 'example-goal', thread_id: 'example-thread', objective: '整理项目资料并列出下一步',
+  status: 'active', created_at: '', updated_at: '',
+})
+const permission = ref<CorePermissionPreset>('full_access'), thinking = ref('max'), model = ref('example-model')
+const models = [{ value: 'example-model', label: 'DeepSeek V4.1 Flash' }]
+const thinkingModes: CoreThinkingModeOption[] = [{ value: 'high', label: '高' }, { value: 'max', label: '极高' }]
 const suggestions = [{ name: '笔记.md', path: 'C:/示例/笔记.md', description: '本地示例文件' }, { name: '背景', path: '示例上下文', description: '本地示例上下文', context: true }]
-function submit() { if (!draft.value.trim()) return; sent.value = draft.value; draft.value = '' }
+function submit() { if (dictating.value || !draft.value.trim()) return; sent.value = draft.value; draft.value = '' }
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) { event.preventDefault(); submit() }
 }
@@ -26,10 +40,12 @@ function onCompactKeydown(event: KeyboardEvent) {
   <div class="composer-example" @contextmenu.capture.prevent.stop>
     <ComposerBar v-model="draft" variant="embedded" @submit="submit">
       <template #status><div ref="panel" /></template>
-      <template #tools><ComposerDictation preview :panel="panel" @commit="draft += $event" /></template>
+      <template #before-action><ComposerDictation preview :panel="panel" @active="dictating = $event" @live-transcript="liveDictation = $event" @commit="draft += $event" /></template>
+      <template #queue-panel><CoreQueuedInputTray :goal="goal" :items="[]" @cancel-goal="goal = null" /></template>
       <!-- user:“这个组内的 UI 设计与风格”+(展示生产输入框的附件入口，点击只记本地操作)。 -->
       <template #attach-button><AttachmentSourceMenu @select="attachmentRequested = true" /></template>
-      <template #textarea><InlineFileComposer v-model="draft" :suggestions="suggestions" placeholder="输入示例，输入 @ 引用文件" @keydown="onKeydown" @preview-file="opened = $event" /></template>
+      <template #textarea><InlineFileComposer v-model="draft" :suggestions="suggestions" :dictation-preview="liveDictation" placeholder="输入示例，输入 @ 引用文件" @keydown="onKeydown" @preview-file="opened = $event" /></template>
+      <template #tools><CoreExecutionControls v-model="model" v-model:thinking-mode="thinking" v-model:permission-preset="permission" :model-options="models" :thinking-mode-options="thinkingModes" hide-mode /></template>
     </ComposerBar>
     <span v-if="sent" data-gallery-composer-sent>本地发送：{{ sent }}</span>
     <span v-if="opened">本地预览：{{ opened }}</span>
@@ -45,7 +61,7 @@ function onCompactKeydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.composer-example { width: 100%; min-width: 0; }
+.composer-example { width: 100%; min-width: 0; max-width: 620px; }
 .composer-example--compact { margin-top: 12px; }
 .composer-example__note { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
 /* 产品里的胶囊挂在浮动输入栏的固定锚点上；展厅只借外形，所以把它放回文档流里展示。 */

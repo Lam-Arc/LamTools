@@ -2,15 +2,22 @@
 import { watch } from 'vue'
 import { REALTIME_VOICE_ACTIVITY } from './realtimeVoiceDuck'
 import { desktopSubtitlesSpeak, SUBTITLE_VOICE_PREFERENCE } from './subtitleVoicePreference'
-import { ReplyPlayback, replyPlaybackEvents, setLinkedReplyListening, unlinkedReplyPlaybackActive, type ReplyPlaybackEnd } from './replyPlayback'
+import { ReplyPlayback, replyPlaybackEvents, setLinkedReplyListening, unlinkedReplyPlaybackActive,
+  type RealtimeAudioProgress, type RealtimeVoiceReply, type ReplyPlaybackEnd } from './replyPlayback'
 import { STT_PRESENTATION_EVENT, type STTPresentationDetail as DictationFrame } from '@/composer/dictationPresentation'
 
 type Caption = { playbackId: string; text: string }
-type Result = { accepted?: boolean; playbackId?: string | null; caption?: Caption | null }
+type RealtimeFeed = { generation: number; stopped: boolean; items: RealtimeVoiceReply[] }
+type Result = { accepted?: boolean; playbackId?: string | null; caption?: Caption | null; realtime?: RealtimeFeed }
+type RealtimePlayer = { update(items: RealtimeVoiceReply[]): void; close(): void; duck(value: boolean): void }
+type RealtimeSlot = { generation: number; player?: RealtimePlayer;
+  receipts: RealtimeAudioProgress[]; flushing: boolean; lastCue?: string }
 type Post = (action: 'subtitle-listening' | 'subtitle-playback' | 'subtitle-voice', body: object) => Promise<Result>
 type Voice = {
   paused(id: string, listening: boolean): boolean
   open(caption: Caption, paused: boolean, ducked?: boolean): { close: () => void; duck?: (value: boolean) => void }
+  ordered?(items: RealtimeVoiceReply[], progress: (event: RealtimeAudioProgress) => void,
+    ducked: boolean, lost: () => void): RealtimePlayer | undefined
   readonly events: EventTarget
 }
 type Listen = {
@@ -24,6 +31,8 @@ type Listen = {
   realtime: boolean
   sending?: Promise<void>
   started: Promise<void>
+  terminal: Promise<void>
+  settleTerminal: () => void
   watchdog?: ReturnType<typeof setTimeout>
 }
 
@@ -33,12 +42,15 @@ const playable = /^[A-Za-z0-9_-]{1,96}$/
 export function connectDesktopSubtitles({ eventTarget, post, voice, client, enabled: initial }: {
   eventTarget: EventTarget; post: Post; voice: Voice; client: string; enabled: boolean
 }) {
-  let active: Listen | undefined, retiring: Listen | undefined
+  let active: Listen | undefined, retiring: Listen | undefined, closing: Listen | undefined
   let current: { id: string; close: () => void; duck?: (value: boolean) => void } | undefined
+  let ordered: RealtimeSlot | undefined
+  let retryAudioAt = 0
   let realtimeSpeaking = false
   const onRealtimeActivity = (event: Event) => {
     realtimeSpeaking = (event as CustomEvent<boolean>).detail === true
     current?.duck?.(realtimeSpeaking)
+    ordered?.player?.duck(realtimeSpeaking)
   }
   let disposed = false, enabled = initial, epoch = 0
   let seen: string | undefined
@@ -59,6 +71,59 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
     }
   }
 
+  function closeOrdered() {
+    const slot = ordered
+    ordered = undefined
+    slot?.player?.close()
+  }
+
+  async function flushAudioProgress(slot: RealtimeSlot) {
+    if (slot.flushing) return
+    slot.flushing = true
+    try {
+      while (ordered === slot && slot.receipts.length) {
+        const progress = slot.receipts[0]
+        const result = await trySend(post('subtitle-playback', { client,
+          generation: slot.generation, ...progress }))
+        if (typeof result.accepted !== 'boolean') return // Retry on the next normal lease poll.
+        slot.receipts.shift()
+      }
+    } finally {
+      slot.flushing = false
+    }
+  }
+
+  function feedRealtime(state: RealtimeFeed) {
+    if (ordered && (ordered.generation !== state.generation || state.stopped || !state.items.length)) {
+      closeOrdered()
+      retryAudioAt = 0
+    }
+    if (state.stopped || !state.items.length) return
+    if (ordered) {
+      ordered.player?.update(state.items)
+      void flushAudioProgress(ordered)
+      return
+    }
+    if (!voice.ordered || Date.now() < retryAudioAt) return
+    if (current) closeCurrent()
+    const slot: RealtimeSlot = { generation: state.generation, receipts: [], flushing: false }
+    ordered = slot
+    const lost = () => {
+      if (ordered !== slot) return
+      closeOrdered()
+      retryAudioAt = Date.now() + 2000
+      if (slot.lastCue) void trySend(post('subtitle-playback', { action: 'detached', client,
+        generation: slot.generation, playbackId: slot.lastCue, at: Date.now() }))
+    }
+    slot.player = voice.ordered(state.items, progress => {
+      if (ordered !== slot) return
+      if (progress.action === 'cue') slot.lastCue = progress.playbackId
+      slot.receipts.push(progress)
+      void flushAudioProgress(slot)
+    }, realtimeSpeaking, lost)
+    if (!slot.player) lost()
+  }
+
   function drain(row: Listen): void {
     if (row.sending || !row.accepted) return
     const next = row.submissions.shift() ?? (row.endSent ? undefined : row.end ?? row.latest)
@@ -67,6 +132,7 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
     if (next.kind === 'end') row.endSent = true
     row.sending = trySend(post('subtitle-listening', next)).then(() => {
       row.sending = undefined
+      if (next.kind === 'end') row.settleTerminal()
       drain(row)
     })
   }
@@ -75,10 +141,12 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
     if (row.end) return
     row.end = data
     clearTimeout(row.watchdog)
-    if (row.playbackId) voice.paused(row.playbackId, false)
+    if (!row.realtime && row.playbackId) voice.paused(row.playbackId, false)
     if (active === row) active = undefined
     if (row.realtime && data.reason === 'completed') retiring = row
-    drain(row)
+    closing = row
+    if (row.accepted) drain(row)
+    else void row.started.then(() => { if (!row.accepted) row.settleTerminal() })
   }
 
   function armWatchdog(row: Listen) {
@@ -95,16 +163,35 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
       if (active?.session === frame.session) return
       if (active) finish(active, { kind: 'end', session: active.session, reason: 'cancelled', text: '' })
       retiring = undefined
-      const row = { session: frame.session, accepted: false, realtime: frame.source === 'realtime', submissions: [] } as Listen
+      const previous = closing
+      let resolveTerminal!: () => void
+      const terminal = new Promise<void>(resolve => { resolveTerminal = resolve })
+      const row: Listen = {
+        session: frame.session, accepted: false, realtime: frame.source === 'realtime', submissions: [],
+        terminal, started: Promise.resolve(),
+        settleTerminal: () => {
+          resolveTerminal()
+          if (closing === row) closing = undefined
+        },
+      }
       active = row
       armWatchdog(row)
-      row.started = trySend(post('subtitle-listening', { kind: 'start', session: row.session,
-        ...(frame.source === 'realtime' ? { source: 'realtime' } : {}) })).then(result => {
+      const start = () => trySend(post('subtitle-listening', { kind: 'start', session: row.session,
+        ...(row.realtime ? { source: 'realtime' } : {}) }))
+      row.started = (async () => {
+        let result = await start()
+        // The previous mic's pending visual frame can keep its end queued.
+        // Keep the fast path, then retry once if Core refused while that end
+        // was still pending. Do not re-open an already finished mic session.
+        if (result.accepted === false && previous) {
+          await previous.terminal
+          if (active === row && !row.end) result = await start()
+        }
         row.accepted = result.accepted === true
         row.playbackId = typeof result.playbackId === 'string' && playable.test(result.playbackId) ? result.playbackId : null
         if (active === row && !row.realtime && !row.end && row.accepted && row.playbackId) voice.paused(row.playbackId, true)
         drain(row)
-      })
+      })()
     } else if (frame.kind === 'submit') {
       const row = active?.session === frame.session ? active : retiring?.session === frame.session ? retiring : undefined
       if (!row?.realtime) return
@@ -139,6 +226,7 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
     if (polling === reading) polling = undefined
     const caption = result.caption
     if (!enabled || disposed || version !== epoch) return
+    if (result.realtime) feedRealtime(result.realtime)
     if (caption && typeof caption.text === 'string' && playable.test(caption.playbackId)
         && seen !== caption.playbackId) {
       if (active && !active.realtime) await active.started
@@ -171,6 +259,7 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
     if (value) void poll(epoch)
     else {
       closeCurrent()
+      closeOrdered()
       const turn = epoch
       void (polling ?? Promise.resolve({})).then(() => {
         if (!enabled && epoch === turn) return trySend(post('subtitle-voice', { client, enabled: false }))
@@ -214,6 +303,19 @@ export function installDesktopSubtitleLink(base: string): () => void {
   const voice: Voice = {
     paused: setLinkedReplyListening,
     events: replyPlaybackEvents,
+    ordered(items, progress, ducked, lost) {
+      if (unlinkedReplyPlaybackActive()) return
+      let unwatch: (() => void) | undefined
+      const player = new ReplyPlayback(() => { unwatch?.(); lost() })
+      player.setRealtimeCaptionDuck(ducked)
+      unwatch = watch(() => player.state.mode, value => {
+        if (value === 'ask' || value === 'error') player.close()
+      })
+      void player.openRealtime(items, progress).catch(() => player.close())
+      return { update: rows => player.updateRealtime(rows),
+        close: () => { unwatch?.(); player.close() },
+        duck: value => player.setRealtimeCaptionDuck(value) }
+    },
     open(caption, listening, ducked = false) {
       if (unlinkedReplyPlaybackActive()) throw new Error('The manually opened player keeps priority')
       let cancelled = false

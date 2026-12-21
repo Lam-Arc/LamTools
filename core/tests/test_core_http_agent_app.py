@@ -166,6 +166,57 @@ def test_core_agent_http_app_keeps_myproject_in_configured_project_roots(
     ]
 
 
+# user:“最好修复一下这个 bug”+(运行中缺少兜底目录，文件列表和新建会话都能原地恢复。)
+def test_missing_fallback_folder_recovers_without_restarting_or_recreating_project(
+    tmp_path: Path,
+    isolated_config_root: Path,
+) -> None:
+    _write_jsonc_config(isolated_config_root)
+    fallback = (tmp_path / "MyProject").resolve()
+    app = create_core_agent_http_app(
+        model_id="model-record",
+        core_db=tmp_path / "core.db",
+        data_dir=tmp_path / "core-data",
+        work_root=fallback,
+    )
+
+    with TestClient(app) as client:
+        projects_url = "/api/core/projects"
+        [project] = client.get(projects_url).json()["projects"]
+        project_url = f"{projects_url}/{project['id']}"
+        assert client.patch(project_url, json={"name": "我的工作区"}).status_code == 200
+        original = client.post(f"{project_url}/sessions", json={"title": "Existing"}).json()
+
+        fallback.rmdir()
+        listing = client.get(f"{project_url}/files")
+        assert listing.status_code == 200, listing.text
+        assert listing.json()["entries"] == []
+        assert fallback.is_dir()
+
+        fallback.rmdir()
+        created = client.post(f"{project_url}/sessions", json={"title": "Recovered"})
+        assert created.status_code == 201, created.text
+        assert fallback.is_dir()
+        assert created.json()["metadata"]["work_root"] == str(fallback)
+        [current] = client.get(projects_url).json()["projects"]
+        assert (current["id"], current["name"]) == (project["id"], "我的工作区")
+        sessions = client.get(f"{project_url}/sessions").json()["sessions"]
+        assert {session["id"] for session in sessions} == {original["id"], created.json()["id"]}
+
+        other_root = tmp_path / "other" / "MyProject"
+        other = client.post(projects_url, json={"work_root": str(other_root), "name": "Other"}).json()
+        other_root.rmdir()
+        other_files = client.get(f"{projects_url}/{other['project']['id']}/files")
+        assert other_files.status_code == 404
+        assert not other_root.exists()
+
+        fallback.rmdir()
+        fallback.write_text("keep this file", encoding="utf-8")
+        unavailable = client.get(f"{project_url}/files")
+        assert unavailable.status_code == 422
+        assert fallback.read_text(encoding="utf-8") == "keep this file"
+
+
 def test_core_agent_http_app_uses_member_identity_and_manifest(tmp_path: Path, isolated_config_root: Path) -> None:
     _write_jsonc_config(isolated_config_root)
     manifest = MemberManifest(
@@ -1065,6 +1116,110 @@ def test_core_http_websocket_active_turn_steer_and_second_start_matrix(tmp_path:
         registry.clear()
 
 
+def test_work_display_follows_actual_turn_and_settings_rpc(tmp_path: Path, monkeypatch, isolated_config_root: Path) -> None:
+    import os
+    import subprocess
+
+    from lamtools_core.runtime import power
+
+    _write_jsonc_config(isolated_config_root)
+    native = os.environ.get("SUNDAY_TEST_NATIVE_POWER") == "1"
+    native_acquire = power._request_work_display
+    native_reasons = tuple("Sunday 工作中".encode(encoding) for encoding in ("mbcs", "utf-8", "utf-16-le")) if native else ()
+    requests: list[bool] = []
+
+    def acquire():
+        release = native_acquire() if native else None
+        assert not native or release is not None
+        requests.append(True)
+
+        def finish():
+            if release is not None:
+                release()
+            requests.append(False)
+
+        return finish
+
+    def assert_display(active: bool):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            seen = bool(requests and requests[-1])
+            if seen == active:
+                break
+            time.sleep(.03)
+        assert seen == active
+        if native:
+            current = subprocess.check_output(["powercfg.exe", "/requests"], timeout=5)
+            # powercfg follows the active Windows console code page.
+            assert any(reason in current for reason in native_reasons) == active
+
+    monkeypatch.setattr(power, "_request_work_display", acquire)
+    release_model, model_started = threading.Event(), threading.Event()
+
+    async def stream(self, request):
+        model_started.set()
+        while not release_model.is_set():
+            await asyncio.sleep(.01)
+        yield LLMStreamEvent(kind="content_delta", content="done")
+        yield LLMStreamEvent(kind="done")
+
+    monkeypatch.setattr(CoreHttpLLMClient, "stream", stream)
+    app = create_core_agent_http_app(
+        model_id="model-record",
+        core_db=tmp_path / "core.db",
+        data_dir=tmp_path / "core-data",
+        work_root=tmp_path / "workspace",
+    )
+    try:
+        with TestClient(app) as client, client.websocket_connect("/api/core/app-server") as ws:
+            _initialize_websocket(ws)
+            assert_display(False)
+
+            def rpc(method, params):
+                rpc.serial += 1
+                ws.send_json({"id": rpc.serial, "method": method, "params": params})
+                reply = _receive_rpc_response(ws, rpc.serial)
+                assert "error" not in reply, reply
+                return reply["result"]
+
+            rpc.serial = 10
+
+            def turn(thread):
+                return rpc("turn/start", {
+                    "thread_id": thread, "client_message_id": thread,
+                    "input": [{"type": "text", "text": "wait for test verifier"}],
+                })["runtime_start"]["turn_id"]
+
+            def setting(enabled):
+                return rpc("settings.update", {
+                    "namespace": power.KEEP_AWAKE_NAMESPACE,
+                    "value": {power.DISPLAY_WHILE_WORKING: enabled},
+                })
+
+            first = turn("power-first")
+            assert first and model_started.wait(timeout=5)
+            assert_display(True)
+
+            setting(False)
+            assert_display(False)
+            setting(True)
+            assert_display(True)
+            release_model.set()
+            assert_display(False)
+
+            release_model.clear()
+            model_started.clear()
+            second = turn("power-second")
+            assert model_started.wait(timeout=5)
+            assert_display(True)
+            rpc("turn/interrupt", {"thread_id": "power-second", "turn_id": second})
+            assert_display(False)
+
+        assert requests == [True, False, True, False, True, False]
+    finally:
+        release_model.set()
+
+
 def test_core_http_websocket_rejects_steer_after_kernel_seal_before_task_done(tmp_path: Path, monkeypatch, isolated_config_root: Path) -> None:
     _write_jsonc_config(isolated_config_root)
     sealed_window = threading.Event()
@@ -1259,8 +1414,14 @@ def test_core_agent_http_app_exposes_config_catalog_over_live_operations(tmp_pat
                 "params": {"model_id": "model-record"},
             })
             resolved = websocket.receive_json()
+            websocket.send_json({"id": 6, "method": "config.models.background", "params": {"model_id": ""}})
+            followed = websocket.receive_json()
+            websocket.send_json({"id": 7, "method": "config.models.background", "params": {}})
+            background = websocket.receive_json()
 
     assert models["id"] == 3
+    assert followed["result"]["model_id"] == ""
+    assert background["result"]["model_id"] == ""
     assert models["result"]["models"][0]["id"] == "model-record"
     # There is no global default model any more: the per-scene map is what the
     # UI reads, and ``default_model_id`` is kept only as an empty compat key.
@@ -1538,3 +1699,57 @@ def test_health_reports_absent_global_default_model_honestly(
     messages = [record.getMessage() for record in caplog.records]
     assert any("No global default model is configured" in m for m in messages)
     assert not any("is not usable" in m for m in messages)
+
+
+def test_artifact_list_pages_stay_below_transport_limit(tmp_path, isolated_config_root):
+    import sqlite3
+
+    _write_jsonc_config(isolated_config_root)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    database = tmp_path / "core.db"
+    app = create_core_agent_http_app(
+        model_id="model-record", core_db=database, data_dir=tmp_path / "core-data", work_root=workspace,
+    )
+    with TestClient(app) as client, client.websocket_connect("/api/core/app-server") as websocket:
+        _initialize_websocket(websocket)
+        websocket.send_json({"id": 10, "method": "project.create", "params": {
+            "name": "Docs", "work_root": str(workspace),
+        }})
+        project_id = _receive_rpc_response(websocket, 10)["result"]["project"]["id"]
+        expected = set()
+        for index in range(5):
+            response = client.post(
+                f"/api/core/projects/{project_id}/artifacts",
+                files={"file": (f"doc-{index}.txt", b"document", "text/plain")},
+            )
+            assert response.status_code == 200
+            expected.add(response.json()["artifact_id"])
+        with sqlite3.connect(database) as connection:
+            connection.execute(
+                "UPDATE core_artifacts SET prompt = ?, created_at = '2026-11-26 12:00:00.000000'",
+                ("x" * 1_200_000,),
+            )
+            connection.execute(
+                "UPDATE core_artifacts SET prompt = ?, tags_json = ? WHERE name = 'doc-4.txt'",
+                ("y" * (5 * 1024 * 1024), json.dumps(["tagged"])),
+            )
+        for scope in ({"all_projects": True}, {"project_id": project_id}):
+            cursor = None
+            received = []
+            for page in range(4):
+                params = dict(scope, cursor=cursor) if cursor else scope
+                websocket.send_json({"id": 20, "method": "artifact.list", "params": params})
+                response = _receive_rpc_response(websocket, 20)
+                assert len(json.dumps(response, ensure_ascii=False, separators=(",", ":")).encode()) < 4 * 1024 * 1024
+                result = response["result"]
+                received.extend(item["artifact_id"] for item in result["artifacts"])
+                for item in result["artifacts"]:
+                    if item["name"] == "doc-4.txt":
+                        assert item["tags"] == ["tagged"]
+                        assert not item.get("prompt")
+                cursor = result.get("next_cursor")
+                if not cursor:
+                    break
+            assert page > 0
+            assert received == sorted(expected)

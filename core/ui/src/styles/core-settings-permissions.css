@@ -137,7 +137,7 @@
   max-width: 620px;
 }
 
-/* (未选项跟随主页面，选中项才使用反色，悬停时仍能阅读)。 */
+/* user:“桌面端的通用 UI 也公式化过一遍”+(未选项跟随主页面，选中项才使用反色，悬停时仍能阅读)。 */
 .permission-choice {
   position: relative;
   min-width: 0;
@@ -149,6 +149,7 @@
   padding: var(--space-3);
   border: 1px solid color-mix(in srgb, var(--permission-main-text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--permission-main-text) 4%, transparent);
   color: var(--permission-main-text);
   text-align: left;
@@ -176,6 +177,7 @@
   place-items: center;
   border: 1px solid color-mix(in srgb, currentColor 36%, transparent);
   border-radius: 999px;
+  corner-shape: round;
   font-size: 12px;
   font-weight: 760;
   line-height: 1;
@@ -225,6 +227,7 @@
   min-height: 36px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--permission-main-text) 68%, transparent);
   font-size: 11px;
   transition: color var(--dur-fast) var(--ease-out);
@@ -261,6 +264,7 @@
   height: 6px;
   margin-top: 5px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--green);
 }
 
@@ -271,6 +275,7 @@
   margin: 0 var(--space-6) var(--space-5);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--permission-main-text) 5%, transparent);
 }
 
@@ -282,6 +287,7 @@
   place-items: center;
   border: 1px solid color-mix(in srgb, var(--permission-main-text) 22%, transparent);
   border-radius: 999px;
+  corner-shape: round;
   color: color-mix(in srgb, var(--permission-main-text) 64%, transparent);
   font-size: 11px;
   font-weight: 700;

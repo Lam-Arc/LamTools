@@ -1,27 +1,19 @@
-"""Outbound network routing for model, MCP and command-tool traffic.
+"""Sunday's outbound policy (Settings → General is the explicit override).
 
-Settings live in ``settings.jsonc`` under ``core.network``::
-
-    {"core": {"network": {"proxy": "http://127.0.0.1:7890",
-                          "no_proxy": "localhost,127.0.0.1,.corp.com",
-                          "ca_cert": ""}}}
-
-Contract (设置 → 通用):
-
-* A configured ``proxy`` carries model/provider, MCP and command-tool egress.
-* The ambient process environment is never consulted for those egresses: an
-  empty ``proxy`` means a direct connection, so a shell-level ``HTTP_PROXY``
-  cannot silently reroute them.  The renderer (WebView2) follows the operating
-  system proxy and is unaffected by this setting.
-* ``ca_cert`` names a PEM bundle used as the trust root by model clients and
-  injected into spawned tools.
+Loopback and General bypass rules are always direct. The explicit General
+proxy wins; otherwise use the running Easy Net subscription, then the enabled
+static Windows proxy, finally direct. DoH acceleration is only for anonymous
+distribution reads when none of these proxies was selected. Never inherit
+ambient proxy environment variables or change OS proxy settings.
 """
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
 import ipaddress
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlsplit
@@ -52,6 +44,59 @@ _TOKEN_RE = re.compile(r"^[A-Za-z0-9._*:\[\]-]+$")
 _EMPTY_CONFIG: dict[str, str] = {"proxy": "", "no_proxy": "", "ca_cert": ""}
 
 
+# Only Easy Net's owned controller can register application-local endpoints.
+# Swap both together so an Agent request cannot see a stale subscription port.
+_route_lock = threading.Lock()
+_local_routes: tuple[object, str, str] | None = None
+
+
+def register_easynet_routes(owner: object, *, proxy: str = "", accelerator: str = "") -> None:
+    for endpoint in (proxy, accelerator):
+        if endpoint:
+            parsed = urlsplit(endpoint)
+            if (parsed.scheme != "http" or parsed.hostname != "127.0.0.1"
+                    or not parsed.port or parsed.username or parsed.password
+                    or parsed.path or parsed.query or parsed.fragment):
+                raise ValueError("Easy Net route must be a loopback HTTP endpoint")
+    global _local_routes
+    with _route_lock:
+        if proxy or accelerator:
+            _local_routes = (owner, proxy, accelerator)
+        elif _local_routes and _local_routes[0] is owner:
+            _local_routes = None
+
+
+def clear_local_route(owner: object) -> None:
+    global _local_routes
+    with _route_lock:
+        if _local_routes and _local_routes[0] is owner:
+            _local_routes = None
+
+
+def easynet_routes() -> tuple[str, str]:
+    with _route_lock:
+        return _local_routes[1:] if _local_routes else ("", "")
+
+
+def register_local_route(owner: object, proxy: str, *, kind: str = "accelerator") -> None:
+    """Compatibility for callers registering one known local endpoint."""
+    if kind == "accelerator":
+        register_easynet_routes(owner, accelerator=proxy)
+    elif kind == "proxy":
+        register_easynet_routes(owner, proxy=proxy)
+    else:
+        raise ValueError("Unknown Easy Net route kind")
+
+
+def local_route():
+    """Compatibility view of the currently preferred Easy Net endpoint."""
+    with _route_lock:
+        if not _local_routes:
+            return None
+        owner, proxy, accelerator = _local_routes
+        return (owner, "proxy", proxy) if proxy else (owner, "accelerator", accelerator)
+
+
 def _text(value: Any) -> str:
     return str(value or "").strip()
 
@@ -62,6 +107,7 @@ def normalize_proxy(value: Any) -> str:
     if not raw:
         return ""
     parsed = urlsplit(raw)
+    _ = parsed.port  # validation also rejects nonnumeric/out-of-range ports
     if parsed.scheme.lower() not in PROXY_SCHEMES or not parsed.netloc:
         raise ValueError("代理地址必须是形如 http://127.0.0.1:7890 的完整地址")
     if parsed.query or parsed.fragment or parsed.path not in {"", "/"}:
@@ -130,7 +176,7 @@ def merge_network(current: Any, incoming: dict[str, Any]) -> dict[str, Any]:
 
 
 def network_config() -> dict[str, str]:
-    """Return the stored routing settings, defaulted to a direct connection."""
+    """Return the stored settings (not a copy of OS or Easy Net settings)."""
     stored = get_setting(NETWORK_NAMESPACE)
     values = dict(stored) if isinstance(stored, dict) else {}
     return {key: _text(values.get(key)) for key in _EMPTY_CONFIG}
@@ -165,7 +211,7 @@ def _is_loopback_host(host: str) -> bool:
     URLs, a local image API, and a locally hosted model gateway (e.g. a
     record/replay proxy) all live on 127.0.0.1.
     """
-    candidate = _split_host_port(host).strip("[]")
+    candidate = _split_host_port(host).strip("[]").rstrip(".")
     if not candidate:
         return False
     if candidate == "localhost" or candidate.endswith(".localhost"):
@@ -183,7 +229,7 @@ def host_bypasses_proxy(host: str, bypass: str | None = None) -> bool:
     rules = no_proxy() if bypass is None else bypass
     if not rules:
         return False
-    target = _split_host_port(host)
+    target = _split_host_port(host).strip("[]").rstrip(".")
     if not target:
         return False
     for raw_rule in str(rules).split(","):
@@ -196,7 +242,7 @@ def host_bypasses_proxy(host: str, bypass: str | None = None) -> bool:
             rule = rule[1:]
         elif rule.startswith("*"):
             rule = rule[1:]
-        candidate = _split_host_port(rule)
+        candidate = _split_host_port(rule).strip("[]").rstrip(".")
         if not candidate:
             continue
         if candidate.startswith("."):
@@ -213,21 +259,120 @@ def url_bypasses_proxy(url: str) -> bool:
     return host_bypasses_proxy(urlsplit(str(url)).hostname or "")
 
 
-def httpx_client_kwargs(target_url: str = "") -> dict[str, Any]:
-    """Extra :class:`httpx.AsyncClient` keyword arguments for an egress URL.
+def _windows_static_proxy() -> tuple[str, str]:
+    """Read just WinINet's enabled static server/bypass, not PAC or WinHTTP."""
+    if os.name != "nt":
+        return "", ""
+    import winreg
 
-    ``trust_env=False`` is unconditional: the process environment must never
-    decide the route for these calls (see module docstring).
-    """
-    config = network_config()
-    kwargs: dict[str, Any] = {"trust_env": False}
-    proxy = config["proxy"]
-    if proxy and not (target_url and url_bypasses_proxy(target_url)):
-        kwargs["proxy"] = proxy
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as key:
+            if winreg.QueryValueEx(key, "ProxyEnable")[0] != 1:
+                return "", ""
+            server = winreg.QueryValueEx(key, "ProxyServer")[0]
+            try:
+                bypass = winreg.QueryValueEx(key, "ProxyOverride")[0]
+            except OSError:
+                bypass = ""
+    except OSError:
+        return "", ""
+    return (server if isinstance(server, str) else "", bypass if isinstance(bypass, str) else "")
+
+
+def _windows_proxy_servers(server: str) -> dict[str, str]:
+    """Parse either host:port or WinINet's http=...;https=... scheme map."""
+    endpoints = {}
+    for entry in server.split(";"):
+        entry = entry.strip()
+        if not entry:
+            continue
+        scheme, marker, endpoint = entry.partition("=")
+        scheme = scheme.strip().lower()
+        if marker and scheme in {"ftp", "socks"}:
+            continue
+        if marker and scheme not in {"http", "https"}:
+            marker = ""
+        mappings = (scheme,) if marker else ("http", "https")
+        endpoint = (endpoint if marker else entry).strip()
+        if "://" not in endpoint:
+            endpoint = "http://" + endpoint  # HTTPS destination can use an HTTP CONNECT proxy.
+        try:
+            proxy = normalize_proxy(endpoint)
+        except ValueError:
+            continue
+        for protocol in mappings:
+            if protocol in {"http", "https"} and proxy:
+                endpoints[protocol] = proxy
+    return endpoints
+
+
+def system_proxy() -> tuple[dict[str, str], str]:
+    server, bypass = _windows_static_proxy()
+    return _windows_proxy_servers(server), bypass
+
+
+def windows_host_bypasses_proxy(host: str, bypass: str) -> bool:
+    target = _split_host_port(host).strip("[]").rstrip(".")
+    for item in re.split(r"[;,]", bypass):
+        rule = item.strip().lower().rstrip(".")
+        if not rule:
+            continue
+        if rule == "<local>":
+            if "." not in target and ":" not in target:
+                return True
+            continue
+        if rule.startswith("."):
+            if target == rule[1:] or target.endswith(rule):
+                return True
+        elif fnmatchcase(target, _split_host_port(rule).strip("[]").replace("[", "[[]")):
+            return True
+    return False
+
+
+def _httpx_base(config: dict[str, str]) -> dict[str, Any]:
     cert = ca_cert_path(config["ca_cert"])
-    if cert:
-        kwargs["verify"] = cert
-    return kwargs
+    return {"trust_env": False, **({"verify": cert} if cert else {})}
+
+
+def httpx_route_candidates(target_url: str = "", *, accelerate: bool = False) -> list[dict[str, Any]]:
+    """Connect to the one selected proxy. Only the optional DoH route may fall back."""
+    config = network_config()
+    direct = _httpx_base(config)
+    target = urlsplit(str(target_url))
+    host = target.hostname or ""
+    if host_bypasses_proxy(host, config["no_proxy"]):
+        return [direct]
+
+    configured = config["proxy"]
+    easy_proxy, accelerator = easynet_routes()
+    if configured or easy_proxy:
+        return [{**direct, "proxy": configured or easy_proxy}]
+
+    proxies, bypass = system_proxy()
+    system = proxies.get(target.scheme or "https")
+    if system:
+        if windows_host_bypasses_proxy(host, bypass):
+            return [direct]
+        return [{**direct, "proxy": system}]
+
+    if accelerate and accelerator and host and target.scheme in {"http", "https"}:
+        return [{**direct, "proxy": accelerator}, direct]
+    return [direct]
+
+
+def httpx_client_kwargs(target_url: str = "") -> dict[str, Any]:
+    """Apply the current route (not environment variables) to an HTTP client."""
+    return httpx_route_candidates(target_url)[0]
+
+
+def transfer_policy_snapshot() -> dict:
+    """For the owned controller's stdin only; never expose or persist this snapshot."""
+    config = network_config()
+    proxies, bypass = system_proxy() if not config["proxy"] else ({}, "")
+    return {"proxy": config["proxy"], "no_proxy": config["no_proxy"],
+            "system_http": proxies.get("http", ""), "system_https": proxies.get("https", ""),
+            "system_bypass": bypass}
 
 
 def to_wsl_path(value: str) -> str:
@@ -251,7 +396,7 @@ def subprocess_env(base: Mapping[str, str] | None = None, *, wsl: bool = False) 
     """Environment for a spawned tool (MCP server, hook, observer, shell).
 
     Inherited proxy variables are always cleared first, so the effective route
-    is exactly what 设置 → 通用 shows.  ``wsl=True`` translates the CA bundle
+    comes from Sunday’s configured outbound policy.  ``wsl=True`` translates the CA bundle
     path for the Linux side.
     """
     env = dict(os.environ if base is None else base)
@@ -259,7 +404,7 @@ def subprocess_env(base: Mapping[str, str] | None = None, *, wsl: bool = False) 
         env.pop(name, None)
 
     config = network_config()
-    proxy = config["proxy"]
+    proxy = config["proxy"] or easynet_routes()[0]
     if proxy:
         env["HTTP_PROXY"] = proxy
         env["HTTPS_PROXY"] = proxy
@@ -267,7 +412,17 @@ def subprocess_env(base: Mapping[str, str] | None = None, *, wsl: bool = False) 
         env["http_proxy"] = proxy
         env["https_proxy"] = proxy
         env["all_proxy"] = proxy
+    proxies, windows_bypass = system_proxy() if not proxy else ({}, "")
+    for scheme, endpoint in proxies.items():
+        env[f"{scheme.upper()}_PROXY"] = env[f"{scheme}_proxy"] = endpoint
     bypass = config["no_proxy"]
+    if proxy or proxies:
+        # Supported broadly by subprocess libraries even though their richer
+        # NO_PROXY grammars vary. Ignore WinINet's special <local> token here.
+        windows_rules = (rule.strip() for rule in re.split(r"[;,]", windows_bypass))
+        rules = [*bypass.split(","), "localhost", "127.0.0.1", "::1",
+                 *(item for item in windows_rules if item and item != "<local>")]
+        bypass = ",".join(dict.fromkeys(item for item in rules if item))
     if bypass:
         env["NO_PROXY"] = bypass
         env["no_proxy"] = bypass
@@ -282,7 +437,7 @@ def subprocess_env(base: Mapping[str, str] | None = None, *, wsl: bool = False) 
 def has_routing() -> bool:
     """True when the settings differ from a plain direct connection."""
     config = network_config()
-    return bool(config["proxy"] or config["ca_cert"])
+    return bool(config["proxy"] or config["ca_cert"] or easynet_routes()[0] or system_proxy()[0])
 
 
 def wsl_forward_names(env: Mapping[str, str]) -> list[str]:

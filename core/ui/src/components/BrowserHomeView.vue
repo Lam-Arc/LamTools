@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, ref } from 'vue'
 import { ArrowRight, BookOpen, ChevronDown, Globe, SlidersHorizontal } from 'lucide-vue-next'
 import { t } from '@/i18n'
@@ -43,7 +42,7 @@ const localShortcuts = computed<BrowserHomeShortcut[]>(() => homeQuickActionIds(
   icon: id === 'web' ? Globe : BookOpen,
   action: () => runAction(id),
 })))
-// (主标签展示 Browser 应用和已注册的插件页，辅助窗保留本地入口)。
+// user:“新标签页这里下方加上那几个浏览器项”+(主标签展示 Browser 应用和已注册的插件页，辅助窗保留本地入口)。
 const shortcutGroups = computed(() => {
   if (!actionsOn.value) return []
   if (!props.shortcuts) return [{ id: 'apps', label: t('快捷入口'), entries: localShortcuts.value }]
@@ -72,7 +71,7 @@ function runAction(id: BrowserHomeActionId) {
   if (id === 'web') { focus(); return }
   const controller = props.controller, pane = props.pane
   if (!controller || !pane) return
-  // (浏览器首页与竖栏复用同一个资料库标签)。
+  // user:“库 全部都变成browser统一为browser的标签页”+(浏览器首页与竖栏复用同一个资料库标签)。
   if (pane === 'main') { controller.openBrowserTab('page', 'library', t('资料库')); return }
   controller.add('page', 'library', t('资料库'), pane)
 }
@@ -88,7 +87,7 @@ defineExpose({ focus })
         </header>
         <!-- 中央输入栏是这张首页唯一的视觉重点：大号、圆角、宽度随 pane 收窄。 -->
         <form class="browser-home-search sunday-action-group" role="search" @submit.prevent="submit">
-          <!-- (点击左侧图标打开引擎切换菜单并持久化选择) -->
+          <!-- user:“左侧的那个图标可以切换引擎，bing，谷歌，百度”+(点击左侧图标打开引擎切换菜单并持久化选择) -->
           <div class="browser-home-engine-wrap">
             <button
               class="browser-home-engine-btn"
@@ -129,7 +128,7 @@ defineExpose({ focus })
           />
           <button class="browser-home-open" type="submit" :disabled="!query.trim() || busy" :title="t('打开')" :aria-label="t('打开')"><ArrowRight :size="15" /></button>
         </form>
-        <p v-if="busy" class="browser-home-status" role="status"><SundayStatus kind="loading">{{ t('正在打开…') }}</SundayStatus></p>
+        <p v-if="busy" class="browser-home-status" role="status">{{ t('正在打开…') }}</p>
       </div>
       <section v-for="group in shortcutGroups" :key="group.id" class="browser-home-section" :aria-label="group.label">
         <h3>{{ group.label }}</h3>
@@ -140,7 +139,7 @@ defineExpose({ focus })
           </button>
         </div>
       </section>
-      <!-- (一个常驻的小设置入口：两块的开关都在这里，关了能打开回来)。 -->
+      <!-- user:“可选组件…可关闭并记住偏好”+(一个常驻的小设置入口：两块的开关都在这里，关了能打开回来)。 -->
       <div class="browser-home-customize">
         <div v-if="customizeOpen" class="browser-home-customize-panel" role="group" :aria-label="t('首页设置')" @keydown.esc.stop.prevent="customizeOpen = false">
           <button class="browser-home-customize-row" type="button" role="switch" :aria-checked="greetingOn" data-browser-home-toggle="greeting" @click="toggleOptional('greeting')">
@@ -158,7 +157,7 @@ defineExpose({ focus })
   </div>
 </template>
 <style scoped>
-/* (问候和搜索集中在带主题纹理的主区，下方入口沿同一网格排列)。 */
+/* user:“新标签页现在太寡淡了”+(问候和搜索集中在带主题纹理的主区，下方入口沿同一网格排列)。 */
 .browser-home {
   box-sizing: border-box;
   container: browser-home / inline-size;
@@ -182,6 +181,7 @@ defineExpose({ focus })
   padding: var(--space-3);
   border: 1px solid color-mix(in srgb, var(--theme-main-border) 72%, transparent);
   border-radius: var(--radius-xl);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: linear-gradient(120deg, var(--theme-main-soft-background), var(--theme-main-subtle-background));
 }
 .browser-home-main.has-greeting { padding: clamp(var(--space-3), 4cqi, var(--space-6)); }
@@ -191,6 +191,7 @@ defineExpose({ focus })
   z-index: -1;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: repeating-radial-gradient(circle at 91% 120%, transparent 0 26px, color-mix(in srgb, currentColor 13%, transparent) 27px 28px);
   mask-image: linear-gradient(115deg, transparent 42%, #000);
   pointer-events: none;
@@ -199,18 +200,18 @@ defineExpose({ focus })
 .browser-home-title { margin: 0; font-size: clamp(24px, 6cqi, 48px); font-weight: 650; line-height: 1.15; }
 .browser-home-subtitle { margin: var(--space-2) 0 0; font-size: 13px; color: color-mix(in srgb, currentColor 70%, transparent); }
 /* user:“居中、大号、圆角（参考图比例，宽约 520–640px，随 pane 收窄自适应）”+ */
-.browser-home-search { display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; min-height: 54px; padding: 0 var(--space-2) 0 var(--space-3); border: 1px solid color-mix(in srgb, var(--theme-composer-text) 20%, transparent); border-radius: 999px; background: var(--theme-composer-background); color: var(--theme-composer-text); box-shadow: var(--shadow-sm); }
+.browser-home-search { display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; min-height: 54px; padding: 0 var(--space-2) 0 var(--space-3); border: 1px solid color-mix(in srgb, var(--theme-composer-text) 20%, transparent); border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-composer-background); color: var(--theme-composer-text); box-shadow: var(--shadow-sm); }
 .browser-home-search:focus-within { border-color: color-mix(in srgb, var(--theme-main-text) 40%, transparent); }
 .browser-home-engine-wrap { position: relative; flex: 0 0 auto; }
-.browser-home-engine-btn { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--theme-composer-text) 8%, transparent); color: color-mix(in srgb, var(--theme-composer-text) 82%, transparent); font: inherit; font-size: 12px; cursor: pointer; }
+.browser-home-engine-btn { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; border: 0; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-composer-text) 8%, transparent); color: color-mix(in srgb, var(--theme-composer-text) 82%, transparent); font: inherit; font-size: 12px; cursor: pointer; }
 .browser-home-engine-btn:hover { background: color-mix(in srgb, var(--theme-composer-text) 14%, transparent); color: var(--theme-composer-text); }
 .browser-home-engine-name { font-weight: 500; }
-.browser-home-engine-menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 10; display: flex; flex-direction: column; min-width: 112px; padding: 4px; border: 1px solid color-mix(in srgb, var(--theme-main-text) 16%, transparent); border-radius: var(--radius-sm); background: var(--theme-main-background, var(--theme-composer-background)); box-shadow: 0 10px 26px color-mix(in srgb, #000 22%, transparent); }
-.browser-home-engine-item { padding: 6px 10px; border: 0; border-radius: calc(var(--radius-sm) - 2px); background: transparent; color: var(--theme-main-text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.browser-home-engine-menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 10; display: flex; flex-direction: column; min-width: 112px; padding: 4px; border: 1px solid color-mix(in srgb, var(--theme-main-text) 16%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-background, var(--theme-composer-background)); box-shadow: 0 10px 26px color-mix(in srgb, #000 22%, transparent); }
+.browser-home-engine-item { padding: 6px 10px; border: 0; border-radius: calc(var(--radius-sm) - 2px); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: var(--theme-main-text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .browser-home-engine-item:hover, .browser-home-engine-item.is-active { background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent); }
 .browser-home-search input { flex: 1; min-width: 0; border: 0; outline: none !important; background: transparent; color: inherit; font: inherit; font-size: 15px; }
 .browser-home-search input::placeholder { color: color-mix(in srgb, currentColor 60%, transparent); }
-.browser-home-open { display: grid; flex: 0 0 auto; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--theme-composer-text) 10%, transparent); color: inherit; cursor: pointer; }
+.browser-home-open { display: grid; flex: 0 0 auto; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; corner-shape: round; background: color-mix(in srgb, var(--theme-composer-text) 10%, transparent); color: inherit; cursor: pointer; }
 .browser-home-open:hover:not(:disabled) { background: color-mix(in srgb, var(--theme-composer-text) 18%, transparent); }
 .browser-home-open:disabled { opacity: .4; cursor: default; }
 .browser-home-status { margin: 0; font-size: 11px; color: color-mix(in srgb, var(--theme-main-text) 60%, transparent); }
@@ -226,6 +227,7 @@ defineExpose({ focus })
   padding: var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-main-border) 56%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-subtle-background);
   color: var(--theme-main-text);
   font: inherit;
@@ -243,6 +245,7 @@ defineExpose({ focus })
   width: var(--interaction-height);
   height: var(--interaction-height);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 .browser-home-action-label { overflow-wrap: anywhere; }
@@ -255,14 +258,14 @@ defineExpose({ focus })
 }
 /* 首页设置：常驻的小入口 + 一个只含两个开关的轻面板（不做弹窗、不遮页面）。 */
 .browser-home-customize { position: relative; justify-self: end; }
-.browser-home-customize-toggle { display: grid; place-items: center; width: var(--interaction-height-sm); height: var(--interaction-height-sm); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--theme-main-text) 70%, transparent); cursor: pointer; }
+.browser-home-customize-toggle { display: grid; place-items: center; width: var(--interaction-height-sm); height: var(--interaction-height-sm); padding: 0; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--theme-main-text) 70%, transparent); cursor: pointer; }
 .browser-home-customize-toggle:hover { background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent); color: var(--theme-main-text); }
-.browser-home-customize-panel { position: absolute; bottom: 30px; right: 0; z-index: 1; display: flex; flex-direction: column; min-width: 132px; padding: 4px; border: 1px solid color-mix(in srgb, var(--theme-main-text) 14%, transparent); border-radius: var(--radius-sm); background: var(--theme-main-background, var(--theme-composer-background)); box-shadow: 0 8px 24px color-mix(in srgb, #000 16%, transparent); }
-.browser-home-customize-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 4px 6px; border: 0; border-radius: calc(var(--radius-sm) - 2px); background: transparent; color: var(--theme-main-text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.browser-home-customize-panel { position: absolute; bottom: 30px; right: 0; z-index: 1; display: flex; flex-direction: column; min-width: 132px; padding: 4px; border: 1px solid color-mix(in srgb, var(--theme-main-text) 14%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-background, var(--theme-composer-background)); box-shadow: 0 8px 24px color-mix(in srgb, #000 16%, transparent); }
+.browser-home-customize-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 4px 6px; border: 0; border-radius: calc(var(--radius-sm) - 2px); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: var(--theme-main-text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .browser-home-customize-row:hover { background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent); }
 /* 开关只有开/关两种画法，颜色全部来自主文字色。 */
-.browser-home-switch { position: relative; flex: 0 0 auto; width: 22px; height: 12px; border-radius: 999px; background: color-mix(in srgb, var(--theme-main-text) 22%, transparent); }
-.browser-home-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--theme-main-background, #fff); transition: transform .12s ease; }
+.browser-home-switch { position: relative; flex: 0 0 auto; width: 22px; height: 12px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text) 22%, transparent); }
+.browser-home-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: var(--theme-main-background, #fff); transition: transform .12s ease; }
 .browser-home-customize-row[aria-checked="true"] .browser-home-switch { background: color-mix(in srgb, var(--theme-main-text) 62%, transparent); }
 .browser-home-customize-row[aria-checked="true"] .browser-home-switch::after { transform: translateX(10px); }
 @media (prefers-reduced-motion: reduce) {

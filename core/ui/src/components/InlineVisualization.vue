@@ -65,9 +65,9 @@ onBeforeUnmount(() => { clearTimeout(deadline); themeObserver?.disconnect(); win
 
 <style scoped>
 .inline-visualization { --text: var(--theme-main-text); color: var(--text); }
-iframe { width: 100%; display: block; max-height: 60vh; border: 0; background: var(--theme-main-soft-background); border-radius: var(--radius); }
+iframe { width: 100%; display: block; max-height: 60vh; border: 0; background: var(--theme-main-soft-background); border-radius: var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 summary { padding: var(--space-2) 0; color: color-mix(in srgb, var(--text) 65%, transparent); }
 .inline-visualization-error { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); }
-button { background: var(--theme-control-background); color: var(--theme-control-text); border: 0; border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); }
+button { background: var(--theme-control-background); color: var(--theme-control-text); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: var(--space-1) var(--space-2); }
 button:hover { filter: brightness(.94); }
 </style>

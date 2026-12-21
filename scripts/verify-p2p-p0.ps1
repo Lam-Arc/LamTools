@@ -5,7 +5,7 @@
 #
 # 跑的是真实的两个进程（服务端 + 独立的客户端身份），不 mock 传输层。
 # 断言项：
-#   1) 扫一次码完成配对（sunday2: 票据），有效期 <= 5 分钟
+#   1) 扫一次码完成配对（sunday3: 紧凑票据，手机扫得动），有效期 <= 5 分钟
 #   2) 同一张码被第二台设备重放 -> 被拒绝
 #   3) 没有票据的陌生设备 -> 被拒绝，且不进可信名单
 #   4) 已配对设备用 RESUME 地址票重连 -> 不需要重新扫码
@@ -94,7 +94,9 @@ try {
     Check 'serving process starts and prints READY' ($server.HasExited -eq $false -and $ticket -ne '') "exited=$($server.HasExited) ticket=$ticket"
     if (-not $ticket) { throw "no ticket; server log:`n$(Get-Content -LiteralPath $serverLog -Raw)" }
 
-    Check 'ticket is the signed pairing form (sunday2:)' ($ticket.StartsWith('sunday2:')) $ticket.Substring(0, [Math]::Min(24, $ticket.Length))
+    # user:“配对二维码信息量过大，相机不好用容易扫不上”+(整张票必须是紧凑格式且短：
+    # 一百二十个字符以内，二维码才落在手机镜头扫得动的密度上)。
+    Check 'ticket is the compact pairing form (sunday3:) and stays short' ($ticket.StartsWith('sunday3:') -and $ticket.Length -le 120) "len=$($ticket.Length) head=$($ticket.Substring(0, [Math]::Min(24, $ticket.Length)))"
     $now = [int64][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     Check 'ticket expires within 5 minutes' (($expires - $now) -le 300 -and ($expires - $now) -gt 0) "expires_in=$($expires - $now)s"
 

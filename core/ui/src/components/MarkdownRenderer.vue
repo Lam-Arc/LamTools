@@ -583,7 +583,7 @@ function copyButtonHtml(source: string): string {
 // svg stay plain code blocks, formulas stay plain formulas). Those appear once,
 // in the authoritative end-of-stream render.
 function renderWikiLinkNodes(root: HTMLElement): void {
-  // (在可读正文中链接到笔记或附件，代码和示例保留原样)。
+  // user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(在可读正文中链接到笔记或附件，代码和示例保留原样)。
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const textNodes: Text[] = []
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -1605,7 +1605,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   /* user:“消息区的内容渲染要更加紧凑，比如md的自动渲染，不要刻意留白或换行”+
      (正文行高收到 1.45；块与块之间只留最小的呼吸位，不再用大段 margin 撑开)。 */
   line-height: 1.45;
-  /* (不把生成的 HTML 标签间换行显示成空行；显式换行和代码块仍由各自标签处理)。 */
+  /* user:“感觉markdown间距过大，不方便我阅读了”+(不把生成的 HTML 标签间换行显示成空行；显式换行和代码块仍由各自标签处理)。 */
   white-space: normal;
   color: var(--theme-main-text, #eee);
   word-break: break-word;
@@ -1706,6 +1706,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 7%, transparent);
   padding: 2px 6px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 0.9em;
   font-family: var(--font-mono);
 }
@@ -1715,6 +1716,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   margin: 4px 0;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 4%, transparent);
   overflow-x: auto;
 }
@@ -1758,6 +1760,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
 .markdown-body :deep(p.image-mosaic img) {
   max-width: none;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid var(--theme-main-border);
 }
 
@@ -1795,6 +1798,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 46%, transparent);
   cursor: pointer;
@@ -1877,6 +1881,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   margin: var(--space-2) 0 var(--space-1);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   object-fit: contain;
   background: var(--theme-main-soft-background);
 }
@@ -1889,6 +1894,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
   background: var(--theme-main-soft-background);
 }
@@ -1905,6 +1911,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   padding: var(--space-2);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
 }
 .markdown-body :deep(.code-copy:active) {
@@ -2016,6 +2023,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   overflow: hidden;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 
@@ -2034,6 +2042,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #f2efeb) 10%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 2%, transparent);
 }
 .markdown-body :deep(.math-auto-plot-grid) {

@@ -20,6 +20,8 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -65,8 +67,6 @@ def _output(**overrides) -> str:
 
 
 def _turns(count: int = 2, *, text: str = None):
-    # A pass needs DREAM_MIN_NEW_CHARS of new text; the default slice is a
-    # realistic substantive conversation, not small talk.
     prompt = text or (
         "我们决定以后所有方案先写进方案目录再实现，并且在动手前先写验收测试；"
         "项目的后端是 Python 与 Rust 混合、前端是 Vue 与 TypeScript、桌面用 Tauri；"
@@ -96,27 +96,10 @@ def _run(work: Path, llm, turns=None, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-def test_only_turns_after_the_cursor_are_selected():
-    outline = [
-        {"seq": 1, "prompt": "早期问题", "response_excerpt": "早期回答"},
-        {"seq": 2, "prompt": "新的决策", "response_excerpt": "新的回答"},
-        {"seq": 5, "prompt": "更晚的决策", "response_excerpt": ""},
-    ]
-    turns, cursor = dreaming.select_undreamt_turns(outline, last_seq=1)
-    assert [turn["seq"] for turn in turns] == [2, 5]
-    assert cursor == 5
-
-
-def test_cursor_never_moves_backwards():
-    _, cursor = dreaming.select_undreamt_turns([{"seq": 3, "prompt": "x", "response_excerpt": "y"}], last_seq=9)
-    assert cursor == 9
-
-
 @pytest.mark.asyncio
 async def test_a_short_turn_waits_but_is_never_dropped(project_work, monkeypatch):
-    # Length only decides WHEN the turn-end trigger fires; the sweep digests the
-    # short turn later instead of losing it.
-    monkeypatch.setattr(dreaming, "_background_model_id", lambda: "test/model")
+    # No per-turn calls. Even a short committed turn reaches the next batch.
+    monkeypatch.setattr(dreaming, "_background_model_id", lambda _current_model: "test/model")
     llm = StubLLM(_output(project={"core": "- 用户在改用 Rust\n", "memories": []}))
     context = _FakeContext(_outline_snapshot("决定改用 Rust 重写。"), llm)
 
@@ -124,7 +107,7 @@ async def test_a_short_turn_waits_but_is_never_dropped(project_work, monkeypatch
         context=context, thread_id="s1", work_root=str(project_work)
     )
     assert deferred["status"] == "skipped"
-    assert deferred["reason"] == "waiting_for_more"
+    assert deferred["reason"] == "waiting_for_sweep"
     assert llm.requests == []
 
     swept = await dreaming.maybe_dream_after_turn(
@@ -429,8 +412,14 @@ class _FakePersistence:
     def __init__(self, snapshot):
         self.snapshot = snapshot
 
-    async def load_items_by_kind(self, db, thread_id, *, text_marker):
+    async def load_metadata(self, db, thread_id):
         return self.snapshot
+
+    async def find_turn_event(self, db, *, thread_id, turn_id, terminal_only=False, run_id=None, method=None):
+        if method == "turn/started":
+            return next(iter(self.snapshot.get("starts", [])), None)
+        assert terminal_only
+        return self.snapshot.get("terminals", {}).get(turn_id)
 
 
 class _FakeHost:
@@ -452,23 +441,28 @@ def _outline_snapshot(prompt: str, response: str = "了解。") -> dict:
     return {
         "thread_id": "s1",
         "items": {
-            "u1": {"type": "userMessage", "content": prompt, "seq": 1, "status": "completed"},
-            "a1": {"type": "agentMessage", "content": response, "seq": 2, "status": "completed"},
+            "u1": {"type": "userMessage", "turn_id": "t1", "content": prompt, "seq": 1, "status": "completed"},
+            "a1": {"type": "agentMessage", "turn_id": "t1", "content": "intermediate", "seq": 2},
         },
         "item_order": ["u1", "a1"],
+        "terminals": {"t1": _terminal("t1", 3, "completed", response)},
     }
+
+
+def _terminal(turn_id, seq, status, answer):
+    return SimpleNamespace(turn_id=turn_id, seq=seq, thread_id="s1", parent_item_id=None,
+                           payload={"kind": "status", "status": status,
+                                    "payload": {"type": "turn", "status": status, "message": answer}})
 
 
 @pytest.mark.asyncio
 async def test_turn_end_pass_dreams_only_the_new_turns(project_work, monkeypatch):
-    monkeypatch.setattr(dreaming, "_background_model_id", lambda: "test/model")
+    monkeypatch.setattr(dreaming, "_background_model_id", lambda _current_model: "test/model")
     llm = StubLLM(_output(project={"core_auto": "- 用户偏好方案先行", "memories": []}))
     prompt = (
         "我们约定：以后先写方案再实现，方案放进方案目录；改代码前先写验收测试，"
         "只跑本次新增的相关测试；界面改动优先复用已有控件。" * 5
     )
-    # 必须够得上整理门槛，否则这条用例证明的是「闲聊不记忆」而不是触发链路。
-    assert len(prompt) >= dreaming.DREAM_MIN_NEW_CHARS
 
     context = _FakeContext(_outline_snapshot(prompt), llm)
 
@@ -500,6 +494,38 @@ async def test_turn_end_pass_skips_without_a_model(project_work):
     )
     assert result["status"] == "skipped"
     assert result["reason"] == "no_model"
+
+
+@pytest.mark.asyncio
+async def test_memory_dream_uses_current_chat_model_before_other_recent_chat_models(
+    project_work, isolated_config_root,
+):
+    from lamtools_core.config.model_selection import SCENE_CHAT, remember_scene_model
+
+    providers = isolated_config_root / "providers"
+    providers.mkdir(parents=True, exist_ok=True)
+    (providers / "p.jsonc").write_text(
+        json.dumps({"id": "p", "name": "Provider", "base_url": "https://example.test/v1"}),
+        encoding="utf-8",
+    )
+    models = isolated_config_root / "models"
+    models.mkdir(exist_ok=True)
+    for model_id in ("current", "latest"):
+        (models / f"{model_id}.jsonc").write_text(
+            json.dumps({"id": model_id, "model_id": model_id, "provider_id": "p"}),
+            encoding="utf-8",
+        )
+    remember_scene_model(SCENE_CHAT, "latest")
+    llm = StubLLM(_output())
+    store = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(metadata={"model_id": "current"})))
+    context = _FakeContext(_outline_snapshot("需要整理的内容"), llm, session_store=store)
+
+    result = await dreaming.maybe_dream_after_turn(
+        context=context, thread_id="s1", work_root=str(project_work), force=True,
+    )
+
+    assert result["status"] == "applied"
+    assert [request.model for request in llm.requests] == ["current"]
 
 
 @pytest.mark.asyncio
@@ -587,3 +613,231 @@ def test_a_corrupt_state_file_falls_back_to_defaults(project_work):
     assert state["version"] == 1
     assert state["sessions"] == {}
     assert state["last_error"] == ""
+
+
+@pytest.mark.asyncio
+async def test_sqlite_approval_gap_until_true_terminal_then_batch_once(project_work, monkeypatch):
+    """Real event store + user projection. An accepted input and a finished tool are not a finished turn."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from lamtools_core.app.core_db import CoreAppEvent
+    from lamtools_core.app.event_store import AppEventInput, SqlAlchemyAppEventStore
+    from lamtools_core.app.snapshot_store import CoreAppSnapshotProjector
+    from lamtools_core.event import RunItemEvent
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{project_work / 'synthetic.db'}")
+    sf = async_sessionmaker(engine, expire_on_commit=False)
+    store = SqlAlchemyAppEventStore(CoreAppEvent, protocol_version="test.v1")
+    projector = CoreAppSnapshotProjector()
+    snapshot = projector.empty("s1")
+    llm = StubLLM(_output())
+    monkeypatch.setattr(dreaming, "_background_model_id", lambda _: "test/model")
+    ctx = SimpleNamespace(persistence=SimpleNamespace(
+        load_metadata=AsyncMock(return_value=snapshot), find_turn_event=store.find_turn_event,
+    ), session_factory=sf, host=_FakeHost(llm))
+
+    def run(**kwargs):
+        return dreaming.maybe_dream_after_turn(context=ctx, thread_id="s1", work_root=str(project_work), **kwargs)
+
+    async def user(turn_id, prompt, **payload):
+        async with sf.begin() as db:
+            ev = await store.append(db, AppEventInput(
+                thread_id="s1", turn_id=turn_id, item_id=f"{turn_id}-user", method="item/started",
+                payload={"type": "userMessage", "status": "completed", "content": prompt, **payload},
+            ))
+        projector.apply_in_place(snapshot, ev)
+        return ev.seq
+
+    async def frame(turn_id, kind, item, status, body, run_id=""):
+        async with sf.begin() as db:
+            event = RunItemEvent(kind=kind, thread_id="s1", turn_id=turn_id, run_id=run_id,
+                                 item_id=item, status=status, payload=body)
+            ev = await store.append_run_item_event(db, event)
+        projector.apply_in_place(snapshot, ev)
+
+    async def terminal(turn_id, status, answer):
+        await frame(turn_id, "status", turn_id + ":terminal", status,
+                    {"type": "turn", "status": status, "message": answer})
+
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(CoreAppEvent.__table__.create)
+        for i, status in enumerate(("completed", "failed", "cancelled", "skipped", "error", "interrupted",
+                                    "waiting", "running", "paused", "stopping", "queued")):
+            async with sf.begin() as db:
+                for attempt, kind, typ in (("new", "status", "turn"), ("old", "status", "turn"), ("new", "tool_result", "dynamicToolCall")):
+                    ev = RunItemEvent(kind=kind, thread_id="matrix", turn_id=status, run_id=attempt,
+                                      status=status, payload={"type": typ, "status": status})
+                    await store.append_run_item_event(db, ev)
+                found = await store.find_turn_event(db, thread_id="matrix", turn_id=status, terminal_only=True, run_id="new")
+                if i < 6:
+                    assert found.payload["run_id"] == "new" and found.payload["kind"] == "status"
+                else:
+                    assert found is None
+        await user("A", "real first question")
+        await frame("A", "message", "a-middle", "completed", {"type": "agentMessage", "content": "LIVE-DRAFT"})
+        await frame("A", "tool_result", "a-tool", "completed", {"type": "dynamicToolCall"})
+        await frame("A", "approval_request", "a-approval", "waiting", {"type": "serverRequest"})
+        # Deliberately more misleading than the incident: even the outer turn
+        # and session report completion while there is no terminal commit.
+        snapshot["turns"]["A"]["status"] = snapshot["status"] = "completed"
+        await user("B", "real second question")
+        await terminal("B", "completed", "B-FINAL")
+        await user("C", "FAILED-SECRET")
+        await terminal("C", "failed", "C-FAILURE")
+        await user("D", "CANCELLED-SECRET")
+        await terminal("D", "cancelled", "D-CANCELLED")
+        end = await user("SKIP", "SKIPPED-SECRET")
+        await terminal("SKIP", "skipped", "SKIPPED-SECRET")
+        # Last accepted prompt is still running, despite the completed tool item.
+        await user("E", "RUNNING-SECRET")
+        await frame("E", "message", "e-middle", "completed", {"type": "agentMessage", "content": "E-DRAFT"})
+        for flags in [{}, {"force": True}, {"ignore_size_gate": True}]:
+            assert (await run(**flags))["status"] == "skipped"
+        assert not llm.requests
+        assert not dreaming.load_state("project", project_work)["sessions"]
+        await frame("A", "approval_response", "a-approval", "completed", {"type": "serverRequest"})
+        assert (await run(force=True))["status"] == "skipped"
+        await terminal("A", "completed", "A-FINAL")
+        assert (await run(ignore_size_gate=True))["turns"] == 2
+        assert dreaming.load_state("project", project_work)["sessions"]["s1"]["last_seq"] == end
+        sent = llm.requests[0].messages[-1].content
+        assert sent.index("real first question") < sent.index("A-FINAL") < sent.index("real second question") < sent.index("B-FINAL")
+        assert all(word not in sent for word in ["DRAFT", "FAILED-SECRET", "CANCELLED-SECRET", "SKIPPED-SECRET", "RUNNING-SECRET"])
+        assert (await run(force=True))["status"] == "skipped"
+        assert len(llm.requests) == 1
+        await terminal("E", "completed", "E-FINAL")
+        assert (await run(ignore_size_gate=True))["reason"] == "cooldown"
+        assert (await run(force=True))["turns"] == 1
+        assert "E-FINAL" in llm.requests[1].messages[-1].content
+        assert "A-FINAL" not in llm.requests[1].messages[-1].content
+        await user("F", "resume with a new execution")
+        await frame("F", "status", "F:paused", "paused", {"type": "turn", "status": "paused"}, "retired")
+        async with sf.begin() as db:
+            resume = await store.append(db, AppEventInput(thread_id="s1", turn_id="F", method="turn/started",
+                 payload={"status": "running", "resumed": True, "run_id": "fresh"}))
+            steering = await store.append(db, AppEventInput(thread_id="s1", turn_id="F", method="turn/steered",
+                payload={"type": "turn", "input": [{"type": "text", "text": "resume guidance"}], "guidance_id": "g"}))
+        projector.apply_in_place(snapshot, resume)
+        projector.apply_in_place(snapshot, steering)
+        assert snapshot["turns"]["F"]["seq"] > resume.seq  # steering updates the projection, not the accepted execution
+        async def finish_attempt(attempt, answer):
+            await frame("F", "status", "F:terminal", "completed",
+                        {"type": "turn", "status": "completed", "message": answer}, attempt)
+        await finish_attempt("retired", "STALE")
+        assert (await run(force=True))["reason"] == "no_new_turns"
+        await finish_attempt("fresh", "CURRENT-FINAL")
+        # The late stale frame is now the last terminal under the logical ID,
+        # and overwrote the projected run id. The durable Resume still owns it.
+        await finish_attempt("retired", "LATER-STALE")
+        assert (await run(force=True))["turns"] == 1
+        assert "CURRENT-FINAL" in llm.requests[-1].messages[-1].content
+        assert "STALE" not in llm.requests[-1].messages[-1].content
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_terminal_failures_advance_without_a_model_attempt(project_work, monkeypatch):
+    ctx = _FakeContext(_outline_snapshot("failed private input"), StubLLM(_output()))
+    ctx.persistence.snapshot["terminals"]["t1"] = _terminal("t1", 3, "cancelled", "private")
+    monkeypatch.setattr(dreaming, "_background_model_id", lambda _: pytest.fail("no model needed"))
+    for _ in range(2):
+        result = await dreaming.maybe_dream_after_turn(context=ctx, thread_id="s1", work_root=str(project_work), force=True)
+        assert result["reason"] == "no_new_turns"
+    state = dreaming.load_state("project", project_work)
+    assert state["sessions"]["s1"]["last_seq"] == 1 and not state["last_dream_at"]
+    assert not ctx.host.llm_client.requests
+
+
+@pytest.mark.asyncio
+async def test_stale_trigger_cannot_redigest_or_overrun_truncation(project_work, monkeypatch):
+    llm = StubLLM(_output())
+    monkeypatch.setattr(dreaming, "DREAM_MAX_TURNS", 1)
+    pending = _turns(2)
+    assert (await _run(project_work, llm, pending, examined_through=5))["turns"] == 1
+    assert dreaming.load_state("project", project_work)["sessions"]["s1"]["last_seq"] == 1
+    assert (await _run(project_work, llm, pending, examined_through=5))["turns"] == 1
+    assert (await _run(project_work, llm, pending, examined_through=5))["reason"] == "no_new_turns"
+    assert len(llm.requests) == 2
+    assert "[turn seq 1]" not in llm.requests[1].messages[-1].content
+    assert dreaming.load_state("project", project_work)["sessions"]["s1"]["last_seq"] == 5
+
+
+@pytest.mark.asyncio
+async def test_sweep_budget_fairness_and_manual_scope(monkeypatch):
+    assert dreaming.DREAM_SWEEP_SECONDS == 30 * 60
+    sessions = [SimpleNamespace(id=str(i), metadata={"work_root": "old" if i == 11 else "recent"},
+                                updated_at=f"{20-i:02}") for i in range(12)]
+    ctx = SimpleNamespace(host=SimpleNamespace(session_store=SimpleNamespace(list=AsyncMock(return_value=sessions))))
+    supervisor = dreaming.DreamSupervisor(context=ctx)
+    checked = []
+    async def fake(**kwargs):
+        ident = kwargs["thread_id"]
+        checked.append((ident, kwargs["force"]))
+        return {"model_attempted": ident in {"9", "10", "11"}, "status": "failed"}
+    monkeypatch.setattr(dreaming, "maybe_dream_after_turn", fake)
+    await supervisor._sweep()
+    assert checked == [(str(i), False) for i in range(10)]
+    await supervisor._sweep()
+    assert checked[-1] == ("10", False)
+    await supervisor._sweep(force=True, wanted="old")
+    assert checked[-1] == ("11", True)
+
+
+def test_background_prefix_is_shared_and_only_turn_suffix_varies(project_work):
+    one = dreaming.build_dream_messages(work_root=project_work, session_id="session-A", turns=_turns(1, text="FIRST"))
+    two = dreaming.build_dream_messages(work_root=project_work, session_id="session-B", turns=_turns(1, text="SECOND"))
+    assert one[0].content.encode() == two[0].content.encode()
+    delim = "## New conversation turns to digest"
+    assert one[1].content.split(delim)[0].encode() == two[1].content.split(delim)[0].encode()
+    assert "FIRST" not in two[1].content and "SECOND" not in one[1].content
+
+
+@pytest.mark.asyncio
+async def test_resumed_turn_rejects_earlier_attempt_terminal(project_work, monkeypatch):
+    llm = StubLLM(_output())
+    snap = _outline_snapshot("original question", "OLD-ANSWER")
+    snap["turns"] = {"t1": {"turn_id": "t1", "status": "running", "seq": 12, "resumed": True}}
+    snap["starts"] = [SimpleNamespace(seq=12, method="turn/started", turn_id="t1",
+                                      payload={"resumed": True, "run_id": "new"})]
+    ctx = _FakeContext(snap, llm)
+    monkeypatch.setattr(dreaming, "_background_model_id", lambda _: "test/model")
+    async def run():
+        return await dreaming.maybe_dream_after_turn(context=ctx, thread_id="s1", work_root=str(project_work), force=True)
+    assert (await run())["reason"] == "no_new_turns"
+    assert not llm.requests
+    stale = snap["terminals"]["t1"]
+    stale.seq = 14  # a late write from the retired attempt
+    stale.payload["run_id"] = "old"
+    assert (await run())["reason"] == "no_new_turns"
+    snap["terminals"]["t1"] = _terminal("t1", 15, "completed", "NEW-FINAL")
+    snap["terminals"]["t1"].payload["run_id"] = "new"
+    assert (await run())["turns"] == 1
+    assert "NEW-FINAL" in llm.requests[0].messages[-1].content
+    assert "OLD-ANSWER" not in llm.requests[0].messages[-1].content
+
+
+@pytest.mark.asyncio
+async def test_sweep_and_manual_overlap_make_one_request(project_work, monkeypatch):
+    import asyncio
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    class WaitingModel(StubLLM):
+        async def complete(self, req):
+            entered.set()
+            await release.wait()
+            return await super().complete(req)
+    model = WaitingModel(_output())
+    ctx = _FakeContext(_outline_snapshot("one question"), model)
+    async def run(**flags):
+        return await dreaming.maybe_dream_after_turn(context=ctx, thread_id="s1", work_root=str(project_work), **flags)
+    monkeypatch.setattr(dreaming, "_background_model_id", lambda _: "test/model")
+    scheduled = asyncio.create_task(run(ignore_size_gate=True))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        assert (await run(force=True))["reason"] == "busy"
+    finally:
+        release.set()
+        await scheduled
+    assert (await run(force=True))["reason"] == "no_new_turns"
+    assert len(model.requests) == 1

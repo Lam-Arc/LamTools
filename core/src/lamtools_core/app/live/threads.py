@@ -105,7 +105,7 @@ async def handle_thread_resume_operation(
     include_snapshot = params.get("include_snapshot") is not False
     full_journal = params.get("full_journal") is True
     page_limit = max(1, min(_int_param(params.get("limit"), default=500), 500))
-    #
+    # user:“手机端进度到 3 了，中间没有收到 4，电脑更新 5，这时候需要把 45 都传过来”+
     # (远程补漏只读事件日志，按连续序号和字节分页；不为了读取游标加载整份会话。)
     if not include_snapshot and "replay_page_bytes" in params:
         byte_budget = max(64 * 1024, min(_int_param(params["replay_page_bytes"], default=256 * 1024), 256 * 1024))

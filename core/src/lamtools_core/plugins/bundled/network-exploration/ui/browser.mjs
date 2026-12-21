@@ -1,6 +1,6 @@
-import { mount, setLanguage } from './page.mjs?plugin-version=0.3.1'
+import { mount, setLanguage } from './page.mjs?plugin-version=0.3.2'
 
-// (独立文档保留原有 EasyNet 页面及受控的操作、主题和显隐状态)。
+// user:“浏览器直接渲染”+(独立文档保留原有 EasyNet 页面及受控的操作、主题和显隐状态)。
 const root = document.querySelector('#app')
 const layoutStyle = document.querySelector('link[rel="stylesheet"]')
 const challenge = new URLSearchParams(location.hash.slice(1)).get('sunday')
@@ -93,7 +93,7 @@ function connect(event) {
   }
 }
 window.addEventListener('message', connect)
-// (设备连接入口和浏览器出口状态跨文档交给原有宿主逻辑)。
+// user:“包括内置的easy net插件页面”+(设备连接入口和浏览器出口状态跨文档交给原有宿主逻辑)。
 window.addEventListener('sunday:open-app-page', event => {
   if (event.detail?.view === 'account') void rpc('easynet.ui.openDevices').catch(console.error)
 }, { signal: lifecycle.signal })

@@ -3390,6 +3390,7 @@ onBeforeUnmount(() => {
   gap: var(--space-2, 8px);
   padding: var(--space-3, 12px);
   border-radius: var(--radius-lg, 18px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-main-text, #f2efeb);
   pointer-events: auto;
   visibility: visible;
@@ -3453,6 +3454,7 @@ onBeforeUnmount(() => {
   gap: 2px;
   padding: 2px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 8%, transparent);
 }
 .studio-view-tab {
@@ -3460,6 +3462,7 @@ onBeforeUnmount(() => {
   padding: 0 8px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--muted, #a7a29b);
   font-size: var(--type-2xs, 10px);
@@ -3475,6 +3478,7 @@ onBeforeUnmount(() => {
   padding: 2px 4px;
   border: 0;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--muted, #a7a29b);
   font-size: var(--type-2xs, 10px);
@@ -3498,6 +3502,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--muted, #a7a29b);
   font-size: 10px;
@@ -3523,6 +3528,7 @@ onBeforeUnmount(() => {
   padding: 0 4px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   font-size: var(--type-2xs, 10px);
@@ -3536,6 +3542,7 @@ onBeforeUnmount(() => {
   height: 24px;
   border: 0;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -3547,6 +3554,7 @@ onBeforeUnmount(() => {
   padding: 0 8px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   font-size: var(--type-sm, 12px);
@@ -3559,6 +3567,7 @@ onBeforeUnmount(() => {
   padding: 6px 8px;
   border: 0;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   text-align: left;
@@ -3577,6 +3586,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--muted, #a7a29b);
   font-size: 10px;
@@ -3590,6 +3600,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--muted, #a7a29b);
   font-size: 10px;
 }
@@ -3604,6 +3615,7 @@ onBeforeUnmount(() => {
   position: fixed;
   border: 2px solid var(--blue, #79bcff);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   box-shadow: 0 0 0 9999px color-mix(in srgb, var(--bg, #111) 28%, transparent);
   opacity: 0;
   transition: opacity var(--dur-fast, 120ms) var(--ease-out, ease);
@@ -3619,6 +3631,7 @@ onBeforeUnmount(() => {
   transform: translateX(-50%);
   padding: 2px 8px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background, #1b1d22);
   color: var(--theme-main-text, #f2efeb);
   font-size: var(--type-2xs, 10px);
@@ -3634,6 +3647,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 6px 8px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-main-text, #f2efeb);
   pointer-events: auto;
 }
@@ -3661,12 +3675,14 @@ onBeforeUnmount(() => {
   position: fixed;
   border: 1px dashed var(--blue, #79bcff);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   pointer-events: none;
 }
 .studio-parent-box {
   position: fixed;
   border: 2px solid var(--green, #32d17d);
   border-radius: var(--radius, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   opacity: 0.75;
   pointer-events: none;
 }
@@ -3687,12 +3703,14 @@ onBeforeUnmount(() => {
   position: fixed;
   border: 2px solid var(--purple, #bd8cff);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   pointer-events: none;
 }
 .studio-template-sibling {
   position: fixed;
   border: 1px dashed var(--purple, #bd8cff);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   opacity: 0.7;
   pointer-events: none;
 }
@@ -3705,6 +3723,7 @@ onBeforeUnmount(() => {
   padding: 0 8px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #f2efeb) 22%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background, #1b1d22) 88%, transparent);
   color: var(--theme-main-text, #f2efeb);
   font-size: var(--type-2xs, 10px);
@@ -3717,6 +3736,7 @@ onBeforeUnmount(() => {
   padding: 0 4px;
   border: 0;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font-size: inherit;
@@ -3735,6 +3755,7 @@ onBeforeUnmount(() => {
   height: 8px;
   border: 1px solid var(--blue, #79bcff);
   border-radius: 2px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background, #1b1d22);
   pointer-events: auto;
 }
@@ -3789,6 +3810,7 @@ onBeforeUnmount(() => {
   max-width: 100%;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #f2efeb) 22%, transparent);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background-color: color-mix(in srgb, var(--theme-main-text, #f2efeb) 6%, transparent);
   overflow: hidden;
   cursor: grab;
@@ -3813,6 +3835,7 @@ onBeforeUnmount(() => {
   margin: 0 0 -2px;
   padding: 3px 12px 4px;
   border-radius: 10px 10px 0 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border-bottom: 0;
   color: var(--muted, #a7a29b);
   font-size: var(--type-2xs, 10px);
@@ -3830,13 +3853,14 @@ onBeforeUnmount(() => {
 }
 .studio-field--row { flex-direction: row; align-items: center; justify-content: space-between; }
 /* user:“使用统一的组件与样式体系”+(编辑器里的输入框同样走输入区令牌，不自成一套) */
-.studio-field input[type='color'] { height: 28px; padding: 0; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent); border-radius: var(--radius-sm, 6px); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); }
-.studio-field input[type='number'] { height: 28px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent); border-radius: var(--radius-sm, 6px); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); caret-color: var(--theme-composer-text); }
+.studio-field input[type='color'] { height: 28px; padding: 0; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent); border-radius: var(--radius-sm, 6px); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); }
+.studio-field input[type='number'] { height: 28px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent); border-radius: var(--radius-sm, 6px); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); caret-color: var(--theme-composer-text); }
 .studio-secondary {
   margin-top: var(--space-2, 8px);
   min-height: 30px;
   border: 1px solid var(--line, #3b3a38);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -3860,6 +3884,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 6px 10px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-main-text, #f2efeb);
   pointer-events: auto;
 }
@@ -3873,6 +3898,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -3956,6 +3982,7 @@ onBeforeUnmount(() => {
   padding: 0 10px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font-size: var(--type-sm, 12px);
@@ -3972,6 +3999,7 @@ onBeforeUnmount(() => {
   position: fixed;
   border: 1px solid var(--blue, #79bcff);
   border-radius: 2px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--blue, #79bcff) 12%, transparent);
   pointer-events: none;
 }
@@ -3993,6 +4021,7 @@ onBeforeUnmount(() => {
 .studio-gap-hit {
   position: fixed;
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: ns-resize;
   pointer-events: auto;
 }
@@ -4016,6 +4045,7 @@ onBeforeUnmount(() => {
   overflow: auto;
   padding: var(--space-3, 12px);
   border-radius: var(--radius-lg, 18px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-main-text, #f2efeb);
   pointer-events: auto;
 }

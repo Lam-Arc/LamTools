@@ -85,6 +85,7 @@ export type RustTurnProgress =
 export interface EmbeddedProjectFile {
   path: string
   content: string
+  revision: string
 }
 
 export interface EmbeddedProjectFileEntry {
@@ -682,8 +683,9 @@ export async function writeEmbeddedProjectFile(
   projectId: string,
   path: string,
   content: string,
+  expectedRevision?: string,
 ): Promise<EmbeddedProjectFile> {
-  return await invoke<EmbeddedProjectFile>('project_file_write', { projectId, path, content })
+  return await invoke<EmbeddedProjectFile>('project_file_write', { projectId, path, content, expectedRevision })
 }
 
 export async function deleteEmbeddedProjectFile(

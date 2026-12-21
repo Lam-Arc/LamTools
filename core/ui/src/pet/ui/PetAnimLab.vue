@@ -364,6 +364,7 @@ onBeforeUnmount(() => {
 .animlab button {
   border: 1px solid #c8d0d9;
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 3px 8px;
   background: #ffffff;
   color: #24303c;

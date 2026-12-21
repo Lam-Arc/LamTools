@@ -166,4 +166,3 @@ async def test_overlapping_reading_buttons_do_not_start_two_jobs(tmp_path, monke
         if service._job:
             await asyncio.wait_for(service._job, timeout=1)
         await service.close()
-

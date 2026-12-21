@@ -24,6 +24,8 @@ import ProjectVisualIcon from '@/components/ProjectVisualIcon.vue'
 import ProjectVisualPicker from '@/components/ProjectVisualPicker.vue'
 import CoreProjectPicker from '@/components/CoreProjectPicker.vue'
 import CoreProjectCreate from '@/components/CoreProjectCreate.vue'
+import RemoteDesktopView from '@/components/RemoteDesktopView.vue'
+import remoteDesktopSource from '@/components/RemoteDesktopView.vue?raw'
 import CoreUpdateCard from '@/components/CoreUpdateCard.vue'
 import type { CoreUpdateCardState } from '@/components/CoreUpdateCard.vue'
 import type { LamToolsTransport } from '@/transport/index.ts'
@@ -149,7 +151,6 @@ const SplitFilePreview = defineAsyncComponent(() => import('./SplitFilePreview.v
 // user:“直接渲染项目真实组件”+(预览灯箱只展示本地示例)。
 const LightboxPreview = defineAsyncComponent(() => import('./LightboxPreview.vue'))
 // user:“直接渲染项目真实组件”+(新手清单展示可调的本地进度)。
-const FirstRunPreview = defineAsyncComponent(() => import('./FirstRunPreview.vue'))
 // user:“直接渲染项目真实组件”+(网络首页只使用本地模拟状态)。
 const NetworkHomePreview = defineAsyncComponent(() => import('./NetworkHomePreview.vue'))
 // user:“直接渲染项目真实组件”+(下载页面以内存任务预览)。
@@ -179,6 +180,7 @@ const TransferPreview = defineAsyncComponent(() => import('./TransferPreview.vue
 const AccountPreview = defineAsyncComponent(() => import('./AccountPreview.vue'))
 const SplitBrowserPreview = defineAsyncComponent(() => import('./SplitBrowserPreview.vue'))
 const LibraryHomeView = defineAsyncComponent(() => import('@/components/LibraryHomeView.vue'))
+const LibraryNotesView = defineAsyncComponent(() => import('@/components/LibraryNotesView.vue'))
 const CoreSplitFileTree = defineAsyncComponent(() => import('@/components/CoreSplitFileTree.vue'))
 const ComposerPreview = defineAsyncComponent(() => import('./ComposerPreview.vue'))
 const QueuedInputPreview = defineAsyncComponent(() => import('./QueuedInputPreview.vue'))
@@ -186,6 +188,7 @@ const ExecutionControlsPreview = defineAsyncComponent(() => import('./ExecutionC
 const MemoryView = defineAsyncComponent(() => import('@/components/MemoryView.vue'))
 const PlanLibraryView = defineAsyncComponent(() => import('@/components/PlanLibraryView.vue'))
 import { createLibraryPreviewData } from './libraryPreviewData'
+import { createOfficePreviewSample } from './officePreviewSample'
 import { createMaterialsPreviewData } from './materialsPreviewData'
 import { ContextMenuHost, openContextMenu } from '@/components/context-menu/index.ts'
 const CoreProjectSettings = defineAsyncComponent(() => import('@/components/CoreProjectSettings.vue'))
@@ -208,7 +211,11 @@ const CoreLoadToolsEditor = defineAsyncComponent(() => import('@/components/Core
 const CorePluginSystemEditor = defineAsyncComponent(() => import('@/components/CorePluginSystemEditor.vue'))
 const RightSidebarProcesses = defineAsyncComponent(() => import('@/components/RightSidebarProcesses.vue'))
 const CoreArrangeManager = defineAsyncComponent(() => import('@/components/CoreArrangeManager.vue'))
+const CoreStartPage = defineAsyncComponent(() => import('@/components/CoreStartPage.vue'))
+const MobileShellPreview = defineAsyncComponent(() => import('./MobileShellPreview.vue'))
 const entries = [
+  { name: 'CoreStartPage', category: '组合', group: '项目与工作区', description: '无项目与已有项目时的桌面起始页', source: '', loadSource: () => import('@/components/CoreStartPage.vue?raw') },
+  { name: 'MobileShell', category: '组合', group: '聊天与输入', description: 'Sunday M 会话首页、环境选择、快捷菜单和底栏', alsoPreviews: ['core/ui/src/components/MobileBottomNav.vue', 'core/ui/src/components/MobileChatList.vue', 'core/ui/src/components/MobileContextPicker.vue', 'core/ui/src/components/MobileTopBar.vue'], source: '', sourcePath: 'src/design-system/MobileShellPreview.vue', loadSource: () => import('./MobileShellPreview.vue?raw') },
   // user:“直接渲染项目真实组件”+(资料库使用隔离文件示例)。
   { name: 'MaterialsView', category: '组合', group: '文件与资料', description: '资料浏览与标签补全；操作均模拟在本地', source: '', loadSource: () => Promise.all([import('@/components/MaterialsView.vue?raw'), import('@/styles/library-styles.css?raw'), import('./materialsPreviewData.ts?raw')]).then(([view, style, data]) => ({ default: `${view.default}\n\n/* src/styles/library-styles.css */\n${style.default}\n\n/* src/design-system/materialsPreviewData.ts */\n${data.default}` })) },
   { name: 'MemoryView', category: '组合', group: '文件与资料', description: '记忆浏览与编辑；仅修改本地示例', source: '', loadSource: () => Promise.all([import('@/components/MemoryView.vue?raw'), import('./libraryPreviewData.ts?raw')]).then(([view, data]) => ({ default: `${view.default}\n\n/* src/design-system/libraryPreviewData.ts */\n${data.default}` })) },
@@ -243,12 +250,12 @@ const entries = [
   { name: 'WorkflowControlBar', category: '组合', group: '工作流与任务', description: '工作流运行、保存与冲突操作；仅本地模拟', source: workflowControlsSource, sourcePath: '../src/lamtools_core/plugins/bundled/workflow/ui/WorkflowControlBar.vue' },
   { name: 'WorkflowCanvas', category: '组合', group: '工作流与任务', description: '真实工作流画布；节点、布局和复制仅作用于本地示例', source: workflowCanvasSource, sourcePath: '../src/lamtools_core/plugins/bundled/workflow/ui/WorkflowCanvas.vue' },
   { name: 'WindowControls', category: '按钮', description: '桌面右上角的最小化、最大化和关闭；展厅只预览外观', source: '', sourcePath: 'src/components/TitleBar.vue', loadSource: () => import('@/components/TitleBar.vue?raw') },
-  { name: 'CoreWorkspace', category: '组合', group: '项目与工作区', description: 'Agent 与 Browser 布局切换、分屏关闭保护和标签溢出；仅使用本地示例', alsoPreviews: ['core/ui/src/components/WorkspaceShell.vue', 'core/ui/src/components/CoreWorkspaceContentHost.vue', 'core/ui/src/components/CoreSplitTextEditor.vue', 'core/ui/src/components/CoreWorkspaceTabDrawer.vue', 'core/ui/src/components/CoreWorkspaceTabs.vue'], source: '', loadSource: () => Promise.all([import('@/components/CoreWorkspace.vue?raw'), import('@/components/CoreWorkspaceContentHost.vue?raw'), import('@/components/CoreSplitTextEditor.vue?raw'), import('@/components/CoreWorkspaceTabDrawer.vue?raw'), import('@/components/CoreWorkspaceTabs.vue?raw'), import('@/workspace/composition.ts?raw'), import('@/styles/split-workspace.css?raw'), import('./SplitWorkspacePreview.vue?raw')]).then(([view, host, editor, drawer, tabs, composition, styles, preview]) => ({ default: [view.default, host.default, editor.default, drawer.default, tabs.default, composition.default, styles.default, preview.default].join('\n\n') })) },
+  { name: 'CoreWorkspace', category: '组合', group: '项目与工作区', description: 'Agent 与 Browser 布局切换、网页与应用标签混排、分屏关闭保护和标签溢出；仅使用本地示例', alsoPreviews: ['core/ui/src/components/WorkspaceShell.vue', 'core/ui/src/components/CoreWorkspaceContentHost.vue', 'core/ui/src/components/CoreSplitTextEditor.vue', 'core/ui/src/components/CoreWorkspaceTabDrawer.vue', 'core/ui/src/components/CoreWorkspaceTabs.vue'], source: '', loadSource: () => Promise.all([import('@/components/CoreWorkspace.vue?raw'), import('@/components/CoreWorkspaceContentHost.vue?raw'), import('@/components/CoreSplitTextEditor.vue?raw'), import('@/components/CoreWorkspaceTabDrawer.vue?raw'), import('@/components/CoreWorkspaceTabs.vue?raw'), import('@/workspace/composition.ts?raw'), import('@/styles/split-workspace.css?raw'), import('./SplitWorkspacePreview.vue?raw')]).then(([view, host, editor, drawer, tabs, composition, styles, preview]) => ({ default: [view.default, host.default, editor.default, drawer.default, tabs.default, composition.default, styles.default, preview.default].join('\n\n') })) },
   { name: 'CoreSplitPreview', category: '组合', group: '文件与资料', description: '分屏文件预览、失败和重试；仅使用本地示例', source: '', loadSource: () => Promise.all([import('@/components/CoreSplitPreview.vue?raw'), import('./SplitFilePreview.vue?raw')]).then(([view, preview]) => ({ default: `${view.default}\n\n/* src/design-system/SplitFilePreview.vue */\n${preview.default}` })) },
   { name: 'PreviewLightbox', category: '组合', group: '文件与资料', description: '灯箱和预览表面；图片可缩放拖动标注，只显示本地示例内容', source: '', sourcePath: 'src/preview/PreviewLightbox.vue', alsoPreviews: ['core/ui/src/preview/PreviewSurface.vue', 'core/ui/src/preview/PreviewImageViewer.vue', 'core/ui/src/annotation/AnnotationToolbar.vue'], loadSource: () => Promise.all([import('@/preview/PreviewLightbox.vue?raw'), import('@/preview/PreviewSurface.vue?raw'), import('@/preview/PreviewImageViewer.vue?raw'), import('@/annotation/AnnotationToolbar.vue?raw')]).then(([lightbox, surface, viewer, toolbar]) => ({ default: `${lightbox.default}\n\n/* src/preview/PreviewSurface.vue */\n${surface.default}\n\n/* src/preview/PreviewImageViewer.vue */\n${viewer.default}\n\n/* src/annotation/AnnotationToolbar.vue */\n${toolbar.default}` })) },
-  { name: 'FirstRunChecklist', category: '组合', group: '项目与工作区', description: '首次使用清单及各阶段；进度只保存在展厅', source: '', loadSource: () => import('@/components/FirstRunChecklist.vue?raw') },
   { name: 'CoreSplitBrowser', category: '组合', group: '项目与工作区', description: '分屏浏览器地址、导航和错误；不打开真实网页', source: '', loadSource: () => Promise.all([import('@/components/CoreSplitBrowser.vue?raw'), import('./SplitBrowserPreview.vue?raw')]).then(([view, preview]) => ({ default: `${view.default}\n\n/* src/design-system/SplitBrowserPreview.vue */\n${preview.default}` })) },
-  { name: 'LibraryHomeView', category: '组合', group: '文件与资料', description: '统一资料库，包含项目文件、资料、记忆、方案和 Wiki；仅使用本地示例', source: '', loadSource: () => import('@/components/LibraryHomeView.vue?raw') },
+  { name: 'LibraryHomeView', category: '组合', group: '文件与资料', description: '浏览本机与项目文件，查看结果的类型筛选、专属文件图标和文档预览', source: '', loadSource: () => import('@/components/LibraryHomeView.vue?raw') },
+  { name: 'LibraryNotesView', category: '组合', group: '文件与资料', description: '与 Wiki 共用版式，左侧按文件夹分组，打开目录时正文为右栏让位', source: '', loadSource: () => import('@/components/LibraryNotesView.vue?raw') },
   { name: 'CoreSplitFileTree', category: '组合', group: '文件与资料', description: '分屏文件树及键盘导航；仅使用本地目录', source: '', loadSource: () => import('@/components/CoreSplitFileTree.vue?raw') },
   { name: 'InlineFileComposer', category: '组合', group: '聊天与输入', description: '输入区文本、文件与上下文补全；发送仅记录本地示例', alsoPreviews: ['core/ui/src/components/ComposerBar.vue', 'core/ui/src/components/CommandPalette.vue'], source: '', loadSource: () => Promise.all([import('@/components/InlineFileComposer.vue?raw'), import('@/components/ComposerBar.vue?raw'), import('@/components/CommandPalette.vue?raw'), import('./ComposerPreview.vue?raw')]).then(([input, bar, palette, preview]) => ({ default: `${input.default}\n\n/* src/components/ComposerBar.vue */\n${bar.default}\n\n/* src/components/CommandPalette.vue */\n${palette.default}\n\n/* src/design-system/ComposerPreview.vue */\n${preview.default}` })) },
   { name: 'CoreQueuedInputTray', category: '组合', group: '聊天与输入', description: '待发送队列的编辑、排序与引导；只操作本地示例', source: '', loadSource: () => Promise.all([import('@/components/CoreQueuedInputTray.vue?raw'), import('./QueuedInputPreview.vue?raw')]).then(([tray, preview]) => ({ default: `${tray.default}\n\n/* src/design-system/QueuedInputPreview.vue */\n${preview.default}` })) },
@@ -295,6 +302,8 @@ const entries = [
   { name: 'CoreUpdateCard', category: '反馈', description: '更新弹窗及下载、安装和失败状态；仅本地模拟', source: `${updateCardSource}\n\n/* src/composables/trapDialogTab.ts */\n${dialogFocusSource}` },
   // user:“直接渲染项目真实组件”+(项目创建和目录选择只使用本地示例，不写入项目或调用系统选择器)。
   { name: 'CoreProjectCreate', category: '组合', group: '项目与工作区', description: '项目创建弹窗，使用本地示例目录与结果', source: `${coreProjectCreateSource}\n\n/* src/composables/trapDialogTab.ts */\n${dialogFocusSource}\n\n/* src/composables/useOutsidePointerDismiss.ts */\n${outsidePointerSource}` },
+  // user:“希望sunday能够实现远程控制的功能”+(展厅预览真实布局，用示例回调代替 Windows 操作)。
+  { name: 'RemoteDesktopView', category: '组合', group: '项目与工作区', description: '本机亮码被连接，其他设备打开文件、远程桌面或管理菜单', source: remoteDesktopSource },
   // user:“直接渲染项目真实组件”+(项目选择弹窗只处理本地示例项目)。
   { name: 'CoreProjectPicker', category: '组合', group: '项目与工作区', description: '项目选择弹窗，使用本地示例项目', source: `${coreProjectPickerSource}\n\n/* src/composables/trapDialogTab.ts */\n${dialogFocusSource}\n\n/* src/composables/useOutsidePointerDismiss.ts */\n${outsidePointerSource}` },
   // user:“直接渲染项目真实组件”+(项目图标与颜色选择器仅调整本地示例)。
@@ -367,7 +376,7 @@ const entries = [
   { name: 'ProcessKvPill', category: '展示', description: 'API 与状态查询的键值胶囊：折叠 +N、成功/失败/进行中徽章与耗时', source: processKvPillSource, sourcePath: 'src/components/process/ProcessKvPill.vue' },
   // user:“提高前端一致性与开发效率”+(大型源码按需载入并缓存，避免打开整个展厅时先加载)。
   { name: 'DesktopLocalModels', category: '组合', group: '设置与外观', description: '本地模型：通过 DesktopLocalHub 核对 Hugging Face 版本、筛选本机方案并一键部署。可切换 Qwen4、GGUF 和本机服务；预览不联网、不读取设备信息或启动引擎。', source: '', loadSource: () => import('@/components/DesktopLocalModels.vue?raw') },
-  { name: 'CoreModelCatalog', category: '组合', group: '设置与外观', description: '模型目录、筛选与详情；示例数据仅在本地', source: '', loadSource: () => import('@/components/CoreModelCatalog.vue?raw') },
+  { name: 'CoreModelCatalog', category: '组合', group: '设置与外观', description: '本地示例：精选模型、搜索添加、目录筛选与后台选择', source: '', loadSource: () => import('@/components/CoreModelCatalog.vue?raw') },
 ]
 // user:“建立统一的 Design Tokens”+(展示四个主题区域，便于核对桌宠和其他页面的输入区配色)。
 const colorTokens = ['--theme-backdrop-background', '--theme-backdrop-text', '--theme-main-background', '--theme-main-text', '--theme-composer-background', '--theme-composer-text', '--theme-control-background', '--theme-control-solid', '--theme-control-text', '--green', '--blue', '--orange', '--red', '--purple']
@@ -403,9 +412,14 @@ const galleryQueueSelected = ref<WorkflowQueueItem | null>(null)
 function resetGalleryQueue() { galleryQueue.value = [sampleQueueItem('示例运行', 'running')]; galleryHistory.value = [sampleQueueItem('示例历史', 'completed')]; galleryQueueSelected.value = null }
 function clearGalleryQueue(all: boolean) { galleryHistory.value = []; if (all) galleryQueue.value = []; galleryQueueSelected.value = null }
 // user:“变体对比及交互测试”+(固定示例仅用于消息展示，不读取或修改真实会话)。
+// user:“感觉markdown间距过大，不方便我阅读了”+(在消息正文示例展示标题、段落和松散列表的间距)。
+const galleryMarkdownAnswer = [
+  '示例回答：任务已经整理完成。', '', '### 附件预览清单', '', '打开相应附件查看内容。', '',
+  '- PNG 图片', '', '- PDF 文档', '', '- Excel 表格',
+].join('\n')
 const galleryMessages: CoreMessage[] = [
   { id: 'gallery-user', role: 'user', content: '示例问题：\n' + Array(9).fill('请说明这个任务的进展。').join('\n'), timestamp: '' },
-  { id: 'gallery-assistant', role: 'assistant', content: '示例回答：任务已经整理完成。', timestamp: '', parts: [{ id: 'gallery-answer', partType: 'model_text', status: 'completed', label: '正文', content: '示例回答：任务已经整理完成。' }] },
+  { id: 'gallery-assistant', role: 'assistant', content: galleryMarkdownAnswer, timestamp: '', parts: [{ id: 'gallery-answer', partType: 'model_text', status: 'completed', label: '正文', content: galleryMarkdownAnswer }] },
   { id: 'gallery-question', role: 'assistant', content: '', timestamp: '', parts: [{ id: 'gallery-question-part', partType: 'questionGroup', status: 'pending', content: '', metadata: { question_group_id: 'sample', questions: [{ id: 'sample-question', title: '是否继续？', type: 'single', required: true, options: [{ label: '继续', description: '' }, { label: '稍后', description: '' }] }] } }] },
 ]
 const galleryMessageLive = ref(false)
@@ -415,6 +429,9 @@ const galleryProcessMessage = computed<CoreMessage>(() => ({
   id: 'gallery-process', role: 'assistant', content: '示例处理结果', timestamp: '', metadata: { live: galleryMessageLive.value },
   parts: [
     { id: 'gallery-tool', partType: 'tool_call', status: galleryMessageLive.value ? 'running' : 'completed', content: '', label: '读取示例', toolName: 'read_file', toolArgs: { path: 'example.txt' }, toolResult: '示例内容' },
+    // user:“字和行没对应上”+(用目标和命令示例展示两类工具行及其尾部状态)。
+    { id: 'gallery-goal', partType: 'tool_call', status: 'completed', content: '', toolName: 'manage_goal', toolArgs: { action: 'create' }, toolResult: '目标已创建' },
+    { id: 'gallery-command', partType: 'tool_call', status: 'completed', content: '', toolName: 'run_command', toolArgs: { command: 'echo example' }, toolResult: 'example' },
     { id: 'gallery-process-answer', partType: 'model_text', status: galleryMessageLive.value ? 'running' : 'completed', content: '示例处理结果', label: '正文' },
   ],
 }))
@@ -478,7 +495,39 @@ const galleryNetworkHistory = [{ download: 1024, upload: 512 }, { download: 4096
 // user:“交互测试”+(资料列表和标签仅存于内存，禁止真实文件操作)。
 const galleryMaterialTags = ref('')
 // user:“交互测试”+(记忆与方案的修改仅作用于本地示例)。
-const { memoryRpc: sampleMemoryRpc, client: galleryLibraryClient } = createLibraryPreviewData()
+const galleryOffice = new URLSearchParams(globalThis.location?.search).has('officePreview') ? createOfficePreviewSample() : undefined
+const { memoryRpc: sampleMemoryRpc, localFilesRpc: sampleLocalFilesRpc, notesRpc: sampleNotesRpc, client: galleryLibraryClient } = createLibraryPreviewData({
+  bundledSearch: new URLSearchParams(globalThis.location?.search).get('bundledSearch') === '1',
+  officeSample: galleryOffice,
+  nativeIconSample: new URLSearchParams(globalThis.location?.search).get('nativeIconPreview') === '1',
+})
+const galleryNoteHandoff = ref('')
+const galleryLibraryHomeClient = {
+  ...galleryLibraryClient,
+  // user:“明显歪的很”+(展厅用多项目验证记忆位置与方案列表的共同对齐边线)。
+  list: async () => [
+    { id: 'sample', name: '示例项目', workRoot: 'C:\\示例' },
+    { id: 'research', name: '调研记录', workRoot: 'C:\\调研记录' },
+    { id: 'workshop', name: '设计工作台', workRoot: 'C:\\设计工作台' },
+    { id: 'archive', name: '发布归档', workRoot: 'C:\\发布归档' },
+  ],
+} as typeof galleryLibraryClient
+async function galleryLibraryRpc(method: string, params?: Record<string, unknown>) {
+  // user:“检查一遍是否均实现到位，并找出最大的问题修复”+(资料库展厅的本机文件使用离线资产样例)。
+  // user:“笔记的UI应该与wiki几乎保持一致”+(用同一篇示例对照两个实际阅读界面)。
+  if (method === 'library.wiki.list') return {
+    articles: [{ slug: 'README', title: '调研摘记' }, { slug: 'articles/project', title: '项目记录' }],
+    navigation: { index: 'README', groups: [{ id: 'sample', title: '项目/调研', articles: ['articles/project'] }] },
+  }
+  if (method === 'library.wiki.read') {
+    const path = params?.slug === 'README' ? '项目/调研/调研摘记.md' : '项目记录.md'
+    return sampleNotesRpc('libraryfs.notes.read', { path })
+  }
+  if (method.startsWith('libraryfs.notes.')) return sampleNotesRpc(method, params)
+  if (method.startsWith('libraryfs.')) return sampleLocalFilesRpc(method, params)
+  if (method.startsWith('artifact.')) return sampleMaterialsRpc(method, params)
+  return sampleMemoryRpc(method, params)
+}
 const galleryMaterialRating = ref<number | null>(null)
 const galleryMaterialCopied = ref('')
 const { rpc: sampleMaterialsRpc, upload: uploadSampleMaterial } = createMaterialsPreviewData(item => { galleryMaterialTags.value = item.tags.join(', '); galleryMaterialRating.value = item.rating })
@@ -587,6 +636,7 @@ const projectPickerOpen = ref(false)
 const projectPickerResult = ref('')
 const sampleProjects = [{ id: 'sample-project', name: '示例项目', workRoot: 'E:/example', iconKey: 'folder' as const, colorKey: 'gray' as const }]
 const projectCreateOpen = ref(false)
+const startPageHasProject = ref(false)
 const projectCreateResult = ref('')
 const sampleDirectoryTransport = { request: async () => ({ status: 200, headers: {}, body: new TextEncoder().encode('{"entries":[]}') }) } as unknown as LamToolsTransport
 const updatePreviewOpen = ref(false)
@@ -629,10 +679,16 @@ const catalogRequested = ref(false)
 const catalogView = ref<'provider' | 'group'>('provider')
 const showSampleModels = ref(true)
 const showSampleProviders = ref(true)
-const sampleProviders = [{ id: 'example-provider', name: '示例供应商', api_type: 'openai', base_url: 'https://example.invalid', has_api_key: false }]
+const sampleProviders = [{ id: 'example-provider', name: '示例供应商', api_type: 'openai', base_url: 'https://example.invalid', has_api_key: false, extra: { model_directory_id: 'openrouter' } }]
 const sampleModels = [{ id: 'example-model', provider_id: 'example-provider', model_id: 'example', display_name: '示例模型' }]
 // user:“直接渲染项目真实组件……交互测试”+(目录使用纯本地示例数据，图表可交互且不会请求真实服务)
-async function sampleCatalogRpc(method: string): Promise<Record<string, unknown>> {
+// user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+(展厅可试用后台模型选择。)
+const sampleBackgroundModel = ref('')
+async function sampleCatalogRpc(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (method === 'config.models.background') {
+    if (typeof params?.model_id === 'string') sampleBackgroundModel.value = params.model_id
+    return { model_id: sampleBackgroundModel.value }
+  }
   if (method === 'config.models.usage') {
     return { range: '7d', days: 1, totals: { calls: 1, input_tokens: 60, output_tokens: 40, cached_tokens: 0, tokens: 100, cost: 0, unpriced_tokens: 100, currency: 'USD' }, by_model: [], by_provider: [], daily: [{ date: '2026-01-01', calls: 1, input_tokens: 60, output_tokens: 40, cached_tokens: 0, tokens: 100 }], series: {}, tracking_since: '', since: '' }
   }
@@ -834,7 +890,7 @@ function sourcePath(item: (typeof entries)[number]): string {
 }
 // user:“源码定位”+(组合预览列出每个真实组件的路径，不把子组件指向主组件)。
 function sourcePaths(item: (typeof entries)[number]): string[] {
-  return [...new Set([sourcePath(item), ...('alsoPreviews' in item ? item.alsoPreviews : [])])]
+  return [...new Set([sourcePath(item), ...(item.alsoPreviews ?? [])])]
 }
 async function copySource(path: string): Promise<void> {
   try { await copyText(path); copiedSource.value = path; copySourceError.value = '' }
@@ -865,7 +921,7 @@ const visible = computed(() => {
     if (category.value !== '全部' && item.category !== category.value && !matchesMotion) return false
     const group = 'group' in item ? item.group : ''
     if (category.value === '组合' && compositeGroup.value !== '全部用途' && group !== compositeGroup.value) return false
-    const relatedPaths = 'alsoPreviews' in item ? item.alsoPreviews.join(' ') : ''
+    const relatedPaths = item.alsoPreviews?.join(' ') ?? ''
     return `${item.name} ${item.category} ${group} ${item.description} ${sourcePath(item)} ${relatedPaths}`.toLowerCase().includes(needle)
   })
   if (category.value === '动效') {
@@ -955,7 +1011,11 @@ onBeforeUnmount(() => {
         <SplitWorkspacePreview v-else-if="item.name === 'CoreWorkspace'" />
         <SplitFilePreview v-else-if="item.name === 'CoreSplitPreview'" />
         <LightboxPreview v-else-if="item.name === 'PreviewLightbox'" />
-        <FirstRunPreview v-else-if="item.name === 'FirstRunChecklist'" />
+        <template v-else-if="item.name === 'CoreStartPage'">
+          <label><input v-model="startPageHasProject" type="checkbox" class="sunday-checkbox" />已有项目</label>
+          <div style="width: 100%; height: 360px"><CoreStartPage :has-project="startPageHasProject" /></div>
+        </template>
+        <MobileShellPreview v-else-if="item.name === 'MobileShell'" />
         <NetworkHomePreview v-else-if="item.name === 'NetworkHome'" />
         <NetworkHomePreview v-else-if="item.name === 'NetworkDashboard'" view="dashboard" />
         <NetworkTransferPreview v-else-if="item.name === 'NetworkTransfer'" />
@@ -977,11 +1037,20 @@ onBeforeUnmount(() => {
         <TransferPreview v-else-if="item.name === 'SendToDeviceMenu'" mode="menu" />
         <AccountPreview v-else-if="item.name === 'AccountShell'" :theme="theme === 'light' ? SUNDAY_LIGHT_THEME : SUNDAY_DARK_THEME" />
         <SplitBrowserPreview v-else-if="item.name === 'CoreSplitBrowser'" />
+        <template v-else-if="item.name === 'LibraryNotesView'">
+          <div class="library-surface loadtools-preview" style="min-height: 440px; display: flex">
+            <LibraryNotesView :request-rpc="sampleNotesRpc" initial-root="C:/示例笔记" note-agent-available
+              @note-agent="galleryNoteHandoff = $event.title + ($event.action === 'ask' ? ' · 询问' : ' · 编辑')" />
+          </div>
+          <span v-if="galleryNoteHandoff" data-gallery-note-handoff>{{ galleryNoteHandoff }}</span>
+        </template>
         <template v-else-if="item.name === 'LibraryHomeView'">
           <div class="loadtools-preview core-app-page core-app-page--auxiliary" style="width: min(100%, 360px); height: 460px">
-            <LibraryHomeView :client="galleryLibraryClient" project-id="sample" work-root="示例项目" platform="desktop" :request-rpc="(method, params) => method.startsWith('artifact.') ? sampleMaterialsRpc(method, params) : sampleMemoryRpc(method, params)" :list-files="galleryTreeList" :open-project-file="path => { galleryTreeOpened = path }" />
+            <LibraryHomeView :client="galleryLibraryHomeClient" project-id="sample" work-root="C:\示例" platform="desktop" :request-rpc="galleryLibraryRpc" :open-project-file="path => { galleryTreeOpened = path }" :transport="galleryOffice?.transport"
+              :on-note-agent="note => { galleryNoteHandoff = note.title + (note.action === 'ask' ? ' · 询问' : ' · 编辑') }" />
           </div>
           <span v-if="galleryTreeOpened">本地打开：{{ galleryTreeOpened }}</span>
+          <span v-if="galleryNoteHandoff" data-gallery-note-handoff>{{ galleryNoteHandoff }}</span>
         </template>
         <template v-else-if="item.name === 'CoreSplitFileTree'"><label><input v-model="galleryTreeFailure" type="checkbox" class="sunday-checkbox" />模拟目录读取失败</label><div class="loadtools-preview" style="width: 100%; height: 360px"><CoreSplitFileTree root="示例项目" :list-files="galleryTreeList" @open="galleryTreeOpened = $event.replace(/^示例项目\//, '')" /></div><span v-if="galleryTreeOpened">本地打开：{{ galleryTreeOpened }}</span></template>
         <ComposerPreview v-else-if="item.name === 'InlineFileComposer'" />
@@ -1182,8 +1251,11 @@ onBeforeUnmount(() => {
         </template>
         <template v-else-if="item.name === 'CoreProjectCreate'">
           <button class="btn btn--secondary" type="button" data-project-create-preview-open @click="projectCreateOpen = true">创建示例项目</button>
-          <CoreProjectCreate v-if="projectCreateOpen" :transport="sampleDirectoryTransport" :use-native-picker="false" @cancel="projectCreateOpen = false" @submit="projectCreateResult = JSON.stringify($event); projectCreateOpen = false" />
+          <CoreProjectCreate v-if="projectCreateOpen" compact :transport="sampleDirectoryTransport" :use-native-picker="false" @cancel="projectCreateOpen = false" @submit="projectCreateResult = JSON.stringify($event); projectCreateOpen = false" />
           <span v-if="projectCreateResult" data-project-create-preview-result>本地示例：{{ projectCreateResult }}</span>
+        </template>
+        <template v-else-if="item.name === 'RemoteDesktopView'">
+          <RemoteDesktopView :paired-devices="() => []" />
         </template>
         <template v-else-if="item.name === 'CoreProjectPicker'">
           <button class="btn btn--secondary" type="button" data-project-picker-preview-open @click="projectPickerOpen = true">选择示例项目</button>
@@ -1337,6 +1409,7 @@ onBeforeUnmount(() => {
           <div class="filter-control">菜单方向 <UiSelect :model-value="selectDirection" :options="directions" data-gallery-direction aria-label="菜单方向" :menu-min-width="120" @update:model-value="selectDirection = $event === 'up' ? 'up' : 'down'" /></div>
           <label>菜单宽度 <input v-model.number="selectWidth" type="number" min="80" aria-label="菜单宽度" /></label>
           <label><input v-model="disableOption" class="sunday-checkbox" type="checkbox" aria-label="禁用第二项" />禁用第二项</label>
+          <UiSelect v-model="selectValue" :options="selectOptions" directory search-placeholder="搜索选项" aria-label="可搜索目录" />
           <UiSelect v-model="selectValue" data-select-preview aria-label="示例选项" :options="selectOptions" :direction="selectDirection" :menu-width="safeSelectWidth" :disabled="disabled" />
         </template>
         <template v-else-if="item.name === 'ProjectVisualIcon'">
@@ -1401,7 +1474,8 @@ input:not([type=checkbox]), select { padding: var(--space-2); border-radius: var
 .filter-control :deep(.ui-select) { width: 110px; }
 input[type=number] { width: 80px; }
 .specimen { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); padding: var(--space-4); margin-bottom: var(--space-3); border: 1px solid var(--theme-main-border); border-radius: var(--radius); background: var(--theme-main-soft-background); }
-.specimen--wide .preview { grid-column: 1 / -1; min-width: 0; }
+.specimen--wide .preview,
+.specimen .preview:has(.composer-example) { grid-column: 1 / -1; min-width: 0; }
 .specimen--wide .mc { width: 100%; }
 /* user:“确保视觉、功能和交互不退化”+(展厅使用与设置页一致的卡片主题变量)。 */
 .pet-settings-preview { width: 100%; --text: var(--theme-main-text); }

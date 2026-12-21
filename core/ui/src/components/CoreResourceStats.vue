@@ -90,12 +90,11 @@
         <div v-if="cacheTrend.some(point => point.rate < 0)" class="core-resource-cache-note">{{ t("灰线：未上报缓存") }}</div>
       </template>
     </template>
-    <div v-else class="core-resource-empty"><SundayStatus kind="empty">{{ t("暂无资源统计。") }}</SundayStatus></div>
+    <div v-else class="core-resource-empty">{{ t("暂无资源统计。") }}</div>
   </section>
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 import { assistantSegmentTurnId } from '@/appServer/selectors.ts'
 import { reportMissingContext } from '@/runtime/resourceDiagnostics.ts'
@@ -125,10 +124,10 @@ const props = withDefaults(defineProps<{
 })
 
 const summary = computed(() => buildCoreResourceSummary(props.messages, props.contextWindow))
-//
+// user:“不应该有任何理由出现暂无上下文，以后遇到这个记得在日志内报错”+
 // (没有上下文占用时卡片只能显示“暂无上下文”；把回合、模型和已有指标键写进
 //  前端日志，免得界面看着正常、原因却查不出来。同一份消息只报一次。)
-// (已有助理回复却完全没有用量也要报错；空会话和等待占位不产生故障日志)。
+// user:“检修”+(已有助理回复却完全没有用量也要报错；空会话和等待占位不产生故障日志)。
 const latestAssistant = computed(() => {
   for (let index = props.messages.length - 1; index >= 0; index--) {
     const message = props.messages[index]

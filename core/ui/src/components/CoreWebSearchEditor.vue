@@ -5,7 +5,7 @@
       <p>{{ t("管理 web_search 工具使用的搜索引擎内核与网络代理，保存到 websearch 插件配置后即时生效。") }}</p>
     </header>
 
-    <p v-if="error" class="hook-error"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+    <p v-if="error" class="hook-error">{{ error }}</p>
 
     <!-- 概览：当前默认内核 -->
     <article class="setting-card agent-toggle">
@@ -76,7 +76,7 @@
         <span class="hook-meta">{{ t("留空时直连；填写后使用 http://127.0.0.1:端口。") }}</span>
       </label>
 
-      <p v-if="saved" class="hook-meta" role="status"><SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
+      <p v-if="saved" class="hook-meta" role="status"><Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
     </article>
 
     <!-- 原始 JSONC 编辑器 -->
@@ -100,7 +100,7 @@
         placeholder="{ &quot;provider&quot;: &quot;ddg&quot;, &quot;proxy_port&quot;: 7890 }"
       />
       <p class="hook-meta" :class="{ 'hook-config-error': configError }">
-        <SundayStatusMark v-if="configSaved" kind="success" :size="15" />
+        <Check v-if="configSaved" :size="12" :stroke-width="2.2" aria-hidden="true" />
         {{ configMessage || t("支持注释（JSONC），保存后即时生效。") }}
       </p>
     </article>
@@ -122,11 +122,10 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { onMounted, reactive, ref } from 'vue'
+import { Check } from 'lucide-vue-next'
 import UiSelect from '@/components/UiSelect.vue'
 
 const props = defineProps<{
@@ -308,6 +307,7 @@ onMounted(fetchConfig)
   margin: 0;
   padding: 9px 12px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--red) 22%, transparent);
   background: color-mix(in srgb, var(--red) 10%, transparent);
   color: color-mix(in srgb, var(--red) 64%, var(--settings-main-text, #fff));
@@ -340,6 +340,7 @@ onMounted(fetchConfig)
 .kernel-badge {
   padding: 4px 10px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
   font-weight: 600;
   color: var(--green);
@@ -362,6 +363,7 @@ onMounted(fetchConfig)
   width: 100%;
   padding: 7px 10px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
@@ -373,6 +375,7 @@ onMounted(fetchConfig)
   width: 100%;
   min-height: 34px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--settings-main-text, #fff)) 12%, transparent);
   background: color-mix(in srgb, var(--settings-control-solid, #343331) 70%, transparent);
   color: var(--settings-control-text, var(--settings-main-text, #fff));
@@ -394,6 +397,7 @@ onMounted(fetchConfig)
   min-height: 140px;
   padding: 10px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
@@ -408,6 +412,7 @@ onMounted(fetchConfig)
   margin: 6px 0;
   padding: 9px 12px;
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, #fff) 6%, transparent);
   font-family: var(--mono, ui-monospace, 'Cascadia Code', Consolas, monospace);
   font-size: 12px;

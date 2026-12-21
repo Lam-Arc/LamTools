@@ -5,7 +5,7 @@ use lamtools_runtime::{
     mcp::{load_server_configs, CompositeToolRuntime, McpLoadReport, McpServerConfig, McpToolRuntime},
     project_tools::ProjectFileTools,
     provider::{HttpModelBackend, ProviderConfig, RetryPolicy},
-    skills::{CombinedSkillTools, SkillTools},
+    skills::{skill_description, CombinedSkillTools, SkillTools},
     study::{
         immutable_raw_id, NoteWriter, StudyScope, StudySearchMessage, StudySearchSession,
         StudyStore, StudyTools,
@@ -932,26 +932,23 @@ fn sunday_open_external_url(
 }
 
 struct SqliteSubAgentStore {
-    path: PathBuf,
+    connection: std::sync::Mutex<Connection>,
 }
 
 impl SqliteSubAgentStore {
     fn new(path: PathBuf) -> Result<Self, String> {
-        let store = Self { path };
-        let connection = store.open()?;
-        Self::ensure_schema(&connection)?;
-        Ok(store)
-    }
-
-    fn open(&self) -> Result<Connection, String> {
-        if let Some(parent) = self.path.parent() {
+        if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
-        let connection = Connection::open(&self.path).map_err(|error| error.to_string())?;
-        connection
-            .busy_timeout(std::time::Duration::from_secs(5))
+        let connection = Connection::open(path).map_err(|error| error.to_string())?;
+        connection.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|error| error.to_string())?;
-        Ok(connection)
+        Self::ensure_schema(&connection)?;
+        Ok(Self { connection: std::sync::Mutex::new(connection) })
+    }
+
+    fn connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
+        self.connection.lock().map_err(|_| "sub-agent storage is unavailable".into())
     }
 
     fn ensure_schema(connection: &Connection) -> Result<(), String> {
@@ -999,8 +996,7 @@ impl SubAgentStore for SqliteSubAgentStore {
     }
 
     fn load(&self, parent_thread_id: &str, name: &str) -> Result<Option<SubAgentRecord>, String> {
-        let connection = self.open()?;
-        Self::ensure_schema(&connection)?;
+        let connection = self.connection()?;
         let raw = connection
             .query_row(
                 "SELECT record_json FROM sub_agent_records
@@ -1015,8 +1011,7 @@ impl SubAgentStore for SqliteSubAgentStore {
     }
 
     fn save(&self, record: &SubAgentRecord) -> Result<(), String> {
-        let connection = self.open()?;
-        Self::ensure_schema(&connection)?;
+        let connection = self.connection()?;
         let record_json = serde_json::to_string(record).map_err(|error| error.to_string())?;
         connection
             .execute(
@@ -1037,10 +1032,9 @@ impl SubAgentStore for SqliteSubAgentStore {
     }
 
     fn list(&self, parent_thread_id: &str) -> Result<Vec<SubAgentRecord>, String> {
-        let connection = self.open()?;
-        Self::ensure_schema(&connection)?;
+        let connection = self.connection()?;
         let mut statement = connection
-            .prepare(
+            .prepare_cached(
                 "SELECT record_json FROM sub_agent_records
                  WHERE parent_thread_id = ?1 ORDER BY updated_at DESC, name ASC",
             )
@@ -1057,8 +1051,7 @@ impl SubAgentStore for SqliteSubAgentStore {
     }
 
     fn insert_mail(&self, mail: &SubAgentMail) -> Result<bool, String> {
-        let connection = self.open()?;
-        Self::ensure_schema(&connection)?;
+        let connection = self.connection()?;
         connection
             .execute(
                 "INSERT OR IGNORE INTO sub_agent_mail(
@@ -1085,8 +1078,7 @@ impl SubAgentStore for SqliteSubAgentStore {
         name: Option<&str>,
         direction: &str,
     ) -> Result<Vec<SubAgentMail>, String> {
-        let connection = self.open()?;
-        Self::ensure_schema(&connection)?;
+        let connection = self.connection()?;
         let sql = if name.is_some() {
             "SELECT id, parent_thread_id, name, direction, body, message_key, created_at, delivered_at
              FROM sub_agent_mail
@@ -1130,8 +1122,7 @@ impl SubAgentStore for SqliteSubAgentStore {
         if ids.is_empty() {
             return Ok(());
         }
-        let mut connection = self.open()?;
-        Self::ensure_schema(&connection)?;
+        let mut connection = self.connection()?;
         let transaction = connection
             .transaction()
             .map_err(|error| error.to_string())?;
@@ -1811,16 +1802,12 @@ async fn sunday_agent_turn_inner(
     if payload.study_tools {
         shared_tools.push(Arc::new(StudyTools::new(native_study_store(&app)?)));
     }
-    let child_tools: Arc<dyn ToolRuntime> =
-        Arc::new(CompositeToolRuntime::new(&capabilities, shared_tools.clone()));
-    let models = with_active_model(
-        payload.models,
-        &payload.model_record_id,
-        payload.provider.clone(),
-    );
-    agent_state
-        .sub_agents
-        .configure_parent(
+    let mut tool_runtimes = shared_tools;
+    if payload.sub_agent_enabled {
+        let child_tools: Arc<dyn ToolRuntime> =
+            Arc::new(CompositeToolRuntime::new(&capabilities, tool_runtimes.clone()));
+        let models = with_active_model(payload.models, &payload.model_record_id, payload.provider.clone());
+        agent_state.sub_agents.configure_parent(
             &parent_thread_id,
             SubAgentParentConfig {
                 models,
@@ -1831,14 +1818,9 @@ async fn sunday_agent_turn_inner(
                 hook_context: hook_context.clone(),
                 hooks: Some(hook_engine.clone()),
             },
-        )
-        .await?;
-    emit_agent_stage(&app, &trace_turn_id, "native_subagents_ready");
-    let mut tool_runtimes = shared_tools;
-    if payload.sub_agent_enabled {
-        tool_runtimes.push(Arc::new(
-            agent_state.sub_agents.tools(parent_thread_id.clone()),
-        ));
+        ).await?;
+        emit_agent_stage(&app, &trace_turn_id, "native_subagents_ready");
+        tool_runtimes.push(Arc::new(agent_state.sub_agents.tools(parent_thread_id.clone())));
     }
     let tools = CompositeToolRuntime::new(&capabilities, tool_runtimes);
     let progress_app = app.clone();
@@ -2103,16 +2085,12 @@ async fn sunday_agent_resume_inner(
     if payload.study_tools {
         shared_tools.push(Arc::new(StudyTools::new(native_study_store(&app)?)));
     }
-    let child_tools: Arc<dyn ToolRuntime> =
-        Arc::new(CompositeToolRuntime::new(&capabilities, shared_tools.clone()));
-    let models = with_active_model(
-        payload.models,
-        &payload.continuation.model_record_id,
-        payload.provider.clone(),
-    );
-    agent_state
-        .sub_agents
-        .configure_parent(
+    let mut tool_runtimes = shared_tools;
+    if payload.sub_agent_enabled {
+        let child_tools: Arc<dyn ToolRuntime> =
+            Arc::new(CompositeToolRuntime::new(&capabilities, tool_runtimes.clone()));
+        let models = with_active_model(payload.models, &payload.continuation.model_record_id, payload.provider.clone());
+        agent_state.sub_agents.configure_parent(
             &parent_thread_id,
             SubAgentParentConfig {
                 models,
@@ -2123,14 +2101,9 @@ async fn sunday_agent_resume_inner(
                 hook_context: payload.continuation.hook_context.clone(),
                 hooks: Some(hook_engine.clone()),
             },
-        )
-        .await?;
-    emit_agent_stage(&app, &trace_turn_id, "native_subagents_ready");
-    let mut tool_runtimes = shared_tools;
-    if payload.sub_agent_enabled {
-        tool_runtimes.push(Arc::new(
-            agent_state.sub_agents.tools(parent_thread_id.clone()),
-        ));
+        ).await?;
+        emit_agent_stage(&app, &trace_turn_id, "native_subagents_ready");
+        tool_runtimes.push(Arc::new(agent_state.sub_agents.tools(parent_thread_id.clone())));
     }
     let tools = CompositeToolRuntime::new(&capabilities, tool_runtimes);
     let progress_app = app.clone();
@@ -2345,8 +2318,13 @@ fn workflow_project_scope(data_dir: &std::path::Path, project_id: &str) -> Resul
     Ok(data_dir.join("projects").join(safe_project_id(project_id)?))
 }
 
+fn workflow_run_slots() -> &'static tokio::sync::Semaphore {
+    static SLOTS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SLOTS.get_or_init(|| tokio::sync::Semaphore::new(4))
+}
+
 #[tauri::command]
-fn sunday_workflow_rpc(
+async fn sunday_workflow_rpc(
     app: tauri::AppHandle,
     payload: MobileWorkflowRpcPayload,
 ) -> Result<Value, String> {
@@ -2360,13 +2338,33 @@ fn sunday_workflow_rpc(
         .map(|id| workflow_project_scope(&data_dir, id))
         .transpose()?;
     let store = WorkflowStore::new(data_dir.join(".lam"));
-    workflow_ops::dispatch(
-        &store,
-        &payload.method,
-        &payload.params,
-        project_scope.as_deref(),
-    )
-    .map_err(|error| error.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        if payload.method == "workflow.queue.enqueue" {
+            let (receipt, launch) = workflow_ops::prepare_enqueue(
+                &store, &payload.params, project_scope.as_deref(),
+            ).map_err(|error| error.to_string())?;
+            if let Some(launch) = launch {
+                // A Tauri handler must not hold up queue status or cancellation
+                // while the built-in runner walks the graph.
+                let _background = tauri::async_runtime::spawn(async move {
+                    let Ok(_permit) = workflow_run_slots().acquire().await else { return; };
+                    let finished = tauri::async_runtime::spawn_blocking(move || {
+                        workflow_ops::execute_enqueue(&store, launch, project_scope.as_deref())
+                    }).await;
+                    match finished {
+                        Ok(Ok(_)) => {}
+                        Ok(Err(error)) => eprintln!("[workflow] queue attempt could not settle: {error}"),
+                        Err(error) => eprintln!("[workflow] queue worker stopped: {error}"),
+                    }
+                });
+            }
+            return Ok(receipt);
+        }
+        workflow_ops::dispatch(&store, &payload.method, &payload.params, project_scope.as_deref())
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Study failures cross the boundary as a JSON payload so the shared UI keeps
@@ -2954,6 +2952,7 @@ fn invalid_mcp_entries(value: &Value) -> usize {
 struct NativeProjectFile {
     path: String,
     content: String,
+    revision: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -3064,6 +3063,13 @@ async fn project_directory_browse(
     })
 }
 
+static PROJECT_TEXT_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn project_text_revision(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("sha256:{:x}", Sha256::digest(bytes))
+}
+
 #[tauri::command]
 async fn project_file_read(
     app: tauri::AppHandle,
@@ -3072,8 +3078,12 @@ async fn project_file_read(
 ) -> Result<Option<NativeProjectFile>, String> {
     let root = native_project_root(&app, &project_id)?;
     let resolved = safe_project_relative_path(&root, &path, false)?;
-    match tokio::fs::read_to_string(resolved).await {
-        Ok(content) => Ok(Some(NativeProjectFile { path, content })),
+    match tokio::fs::read(resolved).await {
+        Ok(bytes) => {
+            let revision = project_text_revision(&bytes);
+            let content = String::from_utf8(bytes).map_err(|_| "File is not valid UTF-8 text")?;
+            Ok(Some(NativeProjectFile { path, content, revision }))
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
     }
@@ -3085,18 +3095,37 @@ async fn project_file_write(
     project_id: String,
     path: String,
     content: String,
+    expected_revision: Option<String>,
 ) -> Result<NativeProjectFile, String> {
     let root = native_project_root(&app, &project_id)?;
-    let resolved = safe_project_relative_path(&root, &path, false)?;
-    if let Some(parent) = resolved.parent() {
-        tokio_create_dir_all(parent).await?;
-    }
-    let written = content.clone();
-    tokio::task::spawn_blocking(move || write_file_atomic(&resolved, written.as_bytes()))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-    Ok(NativeProjectFile { path, content })
+    let path_in_write = path.clone();
+    let payload = content.as_bytes().to_vec();
+    let revision = project_text_revision(&payload);
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let _guard = PROJECT_TEXT_WRITES.lock().map_err(|_| "Project file lock unavailable")?;
+        let resolved = safe_project_relative_path(&root, &path_in_write, false)?;
+        let previous = match std::fs::read(&resolved) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.to_string()),
+        };
+        if let Some(expected) = expected_revision.as_deref() {
+            let actual = previous.as_deref().map(project_text_revision).unwrap_or_default();
+            if actual != expected {
+                return Err("revision conflict: 文件已被修改，草稿未覆盖保存".into());
+            }
+        }
+        if previous.as_deref() == Some(payload.as_slice()) {
+            return Ok(());
+        }
+        if let Some(parent) = resolved.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        write_file_atomic(&resolved, &payload).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    Ok(NativeProjectFile { path, content, revision })
 }
 
 /// Delete one project file. The caller scopes it further (the plan-library
@@ -3109,14 +3138,17 @@ async fn project_file_delete(
     path: String,
 ) -> Result<(), String> {
     let root = native_project_root(&app, &project_id)?;
-    let resolved = safe_project_relative_path(&root, &path, false)?;
-    match tokio::fs::remove_file(resolved).await {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Err(format!("文件不存在: {path}"))
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let _guard = PROJECT_TEXT_WRITES.lock().map_err(|_| "Project file lock unavailable")?;
+        let resolved = safe_project_relative_path(&root, &path, false)?;
+        match std::fs::remove_file(resolved) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Err(format!("文件不存在: {path}"))
+            }
+            Err(error) => Err(error.to_string()),
         }
-        Err(error) => Err(error.to_string()),
-    }
+    }).await.map_err(|error| error.to_string())?
 }
 
 /// Create one directory inside the project tree (parents included).
@@ -3584,13 +3616,32 @@ fn safe_skill_name(name: &str) -> Result<String, String> {
     if name.is_empty() {
         return Err("标题（name）是必填的".into());
     }
-    if !name
-        .chars()
-        .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-'))
-    {
-        return Err("技能名只允许字母/数字/._-（将作为目录名）".into());
+    if !lamtools_runtime::skills::valid_skill_name(name) {
+        return Err("技能名只允许字母、数字和 ._-，不能以点开头或结尾".into());
     }
     Ok(name.to_owned())
+}
+
+async fn canonical_skill_directory(path: &Path) -> Result<PathBuf, String> {
+    let entry = tokio::fs::symlink_metadata(path).await.map_err(|error| error.to_string())?;
+    if !entry.file_type().is_dir() || entry.file_type().is_symlink() {
+        return Err("技能位置不是受管理的目录".into());
+    }
+    tokio::fs::canonicalize(path).await.map_err(|error| error.to_string())
+}
+
+async fn managed_skill_path(root: &Path, name: &str) -> Result<(PathBuf, PathBuf), String> {
+    let root = canonical_skill_directory(root).await?;
+    let skill = canonical_skill_directory(&root.join(name)).await?;
+    if skill.parent() != Some(root.as_path()) || skill.file_name() != Some(std::ffi::OsStr::new(name)) {
+        return Err("技能不在应用管理的目录".into());
+    }
+    let manifest = skill.join("SKILL.md");
+    let manifest_info = tokio::fs::symlink_metadata(&manifest).await.map_err(|error| error.to_string())?;
+    if !manifest_info.file_type().is_file() || manifest_info.file_type().is_symlink() {
+        return Err("技能没有可识别的 SKILL.md".into());
+    }
+    Ok((skill, manifest))
 }
 
 #[derive(Debug, Serialize)]
@@ -3614,6 +3665,7 @@ async fn list_user_skills(root: &std::path::Path) -> Result<Vec<NativeUserSkill>
     if !root.is_dir() {
         return Ok(Vec::new());
     }
+    let root = canonical_skill_directory(root).await?;
     let mut skills = Vec::new();
     let mut directories = tokio::fs::read_dir(&root)
         .await
@@ -3623,31 +3675,24 @@ async fn list_user_skills(root: &std::path::Path) -> Result<Vec<NativeUserSkill>
         .await
         .map_err(|error| error.to_string())?
     {
-        let skill_file = entry.path().join("SKILL.md");
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !lamtools_runtime::skills::valid_skill_name(&name) {
+            continue;
+        }
+        let Ok((_directory, skill_file)) = managed_skill_path(&root, &name).await else {
+            continue;
+        };
         let Ok(body) = tokio::fs::read_to_string(&skill_file).await else {
             continue;
         };
         skills.push(NativeUserSkill {
-            name: entry.file_name().to_string_lossy().into_owned(),
+            name,
             description: skill_description(&body),
             location: skill_file.display().to_string(),
         });
     }
     skills.sort_by(|left, right| left.name.cmp(&right.name));
     Ok(skills)
-}
-
-/// The frontmatter `description:` value, matching the runtime's parser.
-fn skill_description(body: &str) -> String {
-    body.lines()
-        .skip(1)
-        .take_while(|line| *line != "---")
-        .find_map(|line| {
-            line.strip_prefix("description:")
-                .map(|value| value.trim().trim_matches(['\'', '"']).to_owned())
-        })
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "Specialized capability.".into())
 }
 
 #[tauri::command]
@@ -3675,12 +3720,16 @@ async fn create_user_skill(
     if content.is_empty() {
         return Err("内容（content）是必填的".into());
     }
-    let skill_dir = root.join(&name);
     tokio_create_dir_all(root).await?;
-    if skill_dir.exists() {
-        return Err(format!("技能 '{name}' 已存在（{}）", skill_dir.display()));
-    }
-    tokio_create_dir_all(&skill_dir).await?;
+    let root = canonical_skill_directory(root).await?;
+    let skill_dir = root.join(&name);
+    tokio::fs::create_dir(&skill_dir).await.map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("技能 '{name}' 已存在")
+        } else {
+            error.to_string()
+        }
+    })?;
     // Same document shape the desktop writes, so a skill copied between hosts
     // keeps its name and description.
     let body = format!("---\nname: {name}\ndescription: {description}\n---\n\n{content}\n");
@@ -3704,18 +3753,23 @@ async fn sunday_skill_delete(app: tauri::AppHandle, name: String) -> Result<Valu
 
 async fn delete_user_skill(root: &std::path::Path, name: &str) -> Result<Value, String> {
     let name = safe_skill_name(name)?;
-    let skill_dir = root.join(&name);
-    // Only the app-private skill root is deletable: bundled and plugin skills
-    // live inside the binary and must not be reported as removable.
-    if !skill_dir.is_dir() {
-        return Err(format!("技能 '{name}' 不存在或不可删除"));
+    let root = canonical_skill_directory(root).await?;
+    let (skill_dir, manifest) = managed_skill_path(&root, &name).await?;
+    // Move just this registered skill out of discovery. Keep its contents for recovery.
+    let trash = root.join(".trash");
+    tokio_create_dir_all(&trash).await?;
+    let trash = canonical_skill_directory(&trash).await?;
+    if trash.parent() != Some(root.as_path()) || trash.file_name() != Some(std::ffi::OsStr::new(".trash")) {
+        return Err("技能回收目录异常，未移动技能".into());
     }
-    tokio::fs::remove_dir_all(&skill_dir)
+    let moved_to = trash.join(format!("{name}-{}", uuid::Uuid::new_v4()));
+    tokio::fs::rename(&skill_dir, moved_to)
         .await
-        .map_err(|error| format!("删除失败: {error}"))?;
+        .map_err(|error| format!("移入回收目录失败: {error}"))?;
     Ok(serde_json::json!({
         "name": name,
-        "location": skill_dir.join("SKILL.md").display().to_string(),
+        "location": manifest.display().to_string(),
+        "recoverable": true,
         "deleted": true,
     }))
 }

@@ -857,7 +857,7 @@ def _background_model_id(current_chat_model: str = "") -> str:
         resolve_scene_model,
     )
 
-    #
+    # user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+
     # (兜底也失败才提醒，同一次连续不可用只提示一次。)
     global _MISSING_MODEL_NOTIFIED
     try:

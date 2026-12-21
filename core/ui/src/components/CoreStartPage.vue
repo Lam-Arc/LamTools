@@ -6,7 +6,7 @@
     data-core-start-page
   >
     <div class="core-start-page-content">
-      <!-- (入口用目录图标和真正可操作的按钮说明下一步)。 -->
+      <!-- user:“桌面端的通用 UI 也公式化过一遍”+(入口用目录图标和真正可操作的按钮说明下一步)。 -->
       <span class="core-start-page-icon"><FolderOpen :size="28" :stroke-width="1.65" aria-hidden="true" /></span>
       <h1>{{ hasProject ? t("从一个新会话开始") : t("先选一个工作目录") }}</h1>
       <p class="core-start-page-description">
@@ -130,6 +130,7 @@ function formatOpenedAt(value: string): string {
   margin-bottom: var(--space-4);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 
@@ -164,6 +165,7 @@ function formatOpenedAt(value: string): string {
   min-height: 38px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   font: inherit;
   font-size: 13px;

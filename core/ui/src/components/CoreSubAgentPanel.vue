@@ -13,10 +13,10 @@
         class="core-sub-agent-panel__notice is-error"
         role="alert"
       >
-        <SundayStatus kind="error">{{ errorText }}</SundayStatus>
+        <span>{{ errorText }}</span>
         <button type="button" @click="$emit('retry')">{{ t("重试") }}</button>
       </div>
-      <p v-else-if="loading && runs.length === 0" class="core-sub-agent-panel__notice" role="status"><SundayStatus kind="loading">{{ t("正在读取 Sub Agent 记录...") }}</SundayStatus></p>
+      <p v-else-if="loading && runs.length === 0" class="core-sub-agent-panel__notice" role="status">{{ t("正在读取 Sub Agent 记录...") }}</p>
 
       <TransitionGroup name="sub-agent-list" tag="div" class="core-sub-agent-panel__runs">
         <div
@@ -56,7 +56,14 @@
               >
                 <span class="core-sub-agent-panel__dot" :class="'is-' + run.status" aria-hidden="true">
                   <Transition name="sub-agent-status-icon" mode="out-in">
-                    <SundayStatusMark :key="run.status" :kind="taskStatusKind(run.status)" :size="16" />
+                    <span v-if="run.status === 'running'" :key="run.status" class="core-sub-agent-panel__spinner" />
+                    <span v-else-if="run.status === 'error'" :key="run.status" class="core-sub-agent-panel__marker">!</span>
+                    <span v-else-if="run.status === 'pending'" :key="run.status" class="core-sub-agent-panel__marker">…</span>
+                    <span v-else-if="run.status === 'paused'" :key="run.status" class="core-sub-agent-panel__marker">Ⅱ</span>
+                    <span v-else-if="run.status === 'interrupted'" :key="run.status" class="core-sub-agent-panel__marker">↯</span>
+                    <span v-else-if="run.status === 'closed'" :key="run.status" class="core-sub-agent-panel__marker">×</span>
+                    <span v-else-if="run.status === 'idle'" :key="run.status" class="core-sub-agent-panel__marker">·</span>
+                    <span v-else :key="run.status" class="core-sub-agent-panel__marker">✓</span>
                   </Transition>
                 </span>
                 <!-- 名字是这一行的主标签：右栏很窄，之前名字前面是委派类型、后面是模型与
@@ -119,7 +126,7 @@
         <span>{{ expanded ? t("收起") : t("查看其余 ") + overflowCount + t(" 个") }}</span>
       </button>
 
-      <p v-if="runs.length === 0 && !loading && !errorText" class="core-sub-agent-panel__empty"><SundayStatus kind="empty">{{ emptyText }}</SundayStatus></p>
+      <p v-if="runs.length === 0 && !loading && !errorText" class="core-sub-agent-panel__empty">{{ emptyText }}</p>
     </div>
 
     <Teleport to="body">
@@ -140,8 +147,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
-import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
@@ -394,8 +399,8 @@ onBeforeUnmount(() => {
   gap: .35rem;
   margin: var(--space-1) 0 0;
   padding: 0 .5rem;
-  color: color-mix(in srgb, var(--text) 70%, transparent);
-  font-size: .6875rem;
+  color: color-mix(in srgb, var(--text) 45%, transparent);
+  font-size: .625rem;
   font-weight: 620;
   letter-spacing: .04em;
   line-height: 1.4;
@@ -434,6 +439,7 @@ onBeforeUnmount(() => {
   min-height: 2rem;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
   color: inherit;
   padding: 0 .625rem;
@@ -468,6 +474,7 @@ onBeforeUnmount(() => {
     transform var(--dur-fast) var(--ease-out);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 
@@ -488,6 +495,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 48%, transparent);
   cursor: pointer;
@@ -533,15 +541,58 @@ onBeforeUnmount(() => {
 
 .core-sub-agent-panel__dot {
   grid-area: dot;
+  width: 1rem;
+  height: 1rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  --sunday-state-ink: var(--theme-backdrop-text);
-  color: var(--theme-backdrop-text);
-  transition: transform var(--dur-fast) var(--ease-out);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+  font-size: .625rem;
+  line-height: 1;
+  transition:
+    background var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
-.core-sub-agent-panel__row:hover .core-sub-agent-panel__dot { transform: scale(1.06); }
-.core-sub-agent-panel__dot:is(.is-error, .is-failed) { color: var(--red); }
+
+.core-sub-agent-panel__row:hover .core-sub-agent-panel__dot {
+  transform: scale(1.06);
+}
+
+.core-sub-agent-panel__dot.is-running {
+  background: color-mix(in srgb, var(--green) 70%, var(--theme-backdrop-background));
+}
+
+.core-sub-agent-panel__dot.is-pending {
+  background: color-mix(in srgb, var(--orange) 70%, var(--theme-backdrop-background));
+}
+
+.core-sub-agent-panel__dot.is-error {
+  background: color-mix(in srgb, var(--red) 70%, var(--theme-backdrop-background));
+}
+
+.core-sub-agent-panel__dot.is-failed {
+  background: color-mix(in srgb, var(--red) 70%, var(--theme-backdrop-background));
+}
+
+.core-sub-agent-panel__dot.is-paused {
+  background: color-mix(in srgb, var(--orange) 64%, var(--theme-backdrop-background));
+}
+
+.core-sub-agent-panel__dot.is-interrupted,
+.core-sub-agent-panel__dot.is-closed {
+  background: color-mix(in srgb, var(--text) 28%, transparent);
+}
+
+.core-sub-agent-panel__marker { color: var(--theme-backdrop-text); font-weight: 750; }
+.core-sub-agent-panel__spinner {
+  width: .625rem;
+  height: .625rem;
+  border: 1px solid color-mix(in srgb, var(--theme-backdrop-text) 36%, transparent);
+  border-top-color: var(--theme-backdrop-text);
+  border-radius: 50%;
+  animation: core-sub-agent-spin calc(var(--dur-theme) * 1.5) linear infinite;
+}
 
 .core-sub-agent-panel__type,
 .core-sub-agent-panel__model,
@@ -572,25 +623,34 @@ onBeforeUnmount(() => {
   align-items: baseline;
   flex-wrap: wrap;
   gap: .35rem;
-  color: color-mix(in srgb, var(--text) 70%, transparent);
-  font-size: .6875rem;
+  color: color-mix(in srgb, var(--text) 45%, transparent);
+  font-size: .625rem;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
 }
 
 .core-sub-agent-panel__status {
-  color: color-mix(in srgb, var(--text) 82%, transparent);
+  color: color-mix(in srgb, var(--text) 65%, transparent);
   font-family: var(--font-sans);
   font-size: .6875rem;
   line-height: 1.3;
   white-space: nowrap;
 }
 
-/* (运行与暂停由图形和原文区分，失败仍保留提示色)。 */
+/* 状态不只靠颜色区分（点/旋转/文字都在），这里只是把"还在动"和"出错"挑出来，
+   其余状态保持同一层灰，让列表安静。 */
+.core-sub-agent-panel__status[data-status="running"] {
+  color: color-mix(in srgb, var(--green) 78%, var(--theme-backdrop-text));
+}
+
+.core-sub-agent-panel__status[data-status="pending"] {
+  color: color-mix(in srgb, var(--orange) 76%, var(--theme-backdrop-text));
+}
+
 .core-sub-agent-panel__status[data-status="error"],
 .core-sub-agent-panel__status[data-status="failed"] {
-  color: color-mix(in srgb, var(--red) 52%, var(--theme-backdrop-text));
+  color: color-mix(in srgb, var(--red) 78%, var(--theme-backdrop-text));
 }
 
 .core-sub-agent-panel__reasoning {
@@ -656,6 +716,7 @@ onBeforeUnmount(() => {
   text-align: left;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 
@@ -715,6 +776,9 @@ onBeforeUnmount(() => {
   transform: translateY(-4px);
 }
 
+@keyframes core-sub-agent-spin {
+  to { transform: rotate(360deg); }
+}
 
 .core-sub-agent-tooltip {
   position: fixed;
@@ -723,6 +787,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--sub-agent-tooltip-text) 13%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--sub-agent-tooltip-bg);
   color: var(--sub-agent-tooltip-text);
   box-shadow: var(--shadow-sm);
@@ -776,6 +841,7 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .core-sub-agent-panel__spinner { animation: none; }
   .core-sub-agent-panel__row,
   .core-sub-agent-panel__dot,
   .core-sub-agent-panel__delete,

@@ -9,6 +9,8 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
+      // user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(移动构建必须打包共享组件及其样式)。
+      '@': resolve(uiRoot, 'src'),
       vue: resolve(uiRoot, 'node_modules/vue'),
       'lucide-vue-next': resolve(uiRoot, 'node_modules/lucide-vue-next'),
       '@vue-flow/core': resolve(uiRoot, 'node_modules/@vue-flow/core'),

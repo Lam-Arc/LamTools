@@ -259,12 +259,12 @@ onMounted(() => {
 .right-sidebar-web-search-row .ui-select { min-width: 0; flex: 1 1 auto; }
 .right-sidebar-web-search-row :deep(.ui-select-trigger) { min-height: 30px; color: var(--theme-control-text); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); }
 .right-sidebar-web-search-health { min-height: 30px; color: color-mix(in srgb, var(--theme-backdrop-text) 72%, transparent); font-size: 12px; }
-.right-sidebar-web-search-health-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: color-mix(in srgb, var(--theme-backdrop-text) 42%, transparent); }
+.right-sidebar-web-search-health-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; corner-shape: round; background: color-mix(in srgb, var(--theme-backdrop-text) 42%, transparent); }
 .right-sidebar-web-search-health[data-state="connected"] .right-sidebar-web-search-health-dot { background: var(--green); }
 .right-sidebar-web-search-health[data-state="error"] .right-sidebar-web-search-health-dot { background: var(--red); }
 .right-sidebar-web-search-health[data-state="unavailable"] .right-sidebar-web-search-health-dot { background: var(--orange); }
 .right-sidebar-web-search-latency { margin-left: auto; color: color-mix(in srgb, var(--theme-backdrop-text) 48%, transparent); font-family: var(--font-mono); font-size: 11px; }
-.right-sidebar-web-search-action { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 30px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--theme-control-text) 14%, transparent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); font-size: 11px; }
+.right-sidebar-web-search-action { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 30px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--theme-control-text) 14%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); font-size: 11px; }
 .right-sidebar-web-search-action:hover { background: color-mix(in srgb, var(--theme-control-text) var(--alpha-hover), var(--theme-control-background)); }
 .right-sidebar-web-search-action:active { background: color-mix(in srgb, var(--theme-control-text) var(--alpha-active), var(--theme-control-background)); }
 .right-sidebar-web-search-action:disabled { opacity: .45; cursor: default; }

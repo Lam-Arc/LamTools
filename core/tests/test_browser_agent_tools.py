@@ -314,3 +314,89 @@ def test_every_command_the_agent_code_calls_is_in_the_bridge_whitelist():
     missing = sorted(called - allowed)
     assert not missing, f"这些命令 Python 会发，但桥白名单没放行：{missing}"
 
+
+
+def test_placeholder_intent_is_ignored_instead_of_rejected():
+    """``intent: "null"`` is a model placeholder, not an unknown risk level.
+
+    Strict schemas mark every property, so an optional intent arrives as the
+    literal word "null" when the model means "none"; rejecting it aborted an
+    ordinary click.
+    """
+    seen: dict = {}
+
+    def respond(request: dict) -> None:
+        seen.update(request["args"]["instruction"])
+        browser_agent.submit_result(
+            {"id": request["id"], "ok": True, "payload": {"tab": "t1", "op": "click"}}
+        )
+
+    outcome = _run_with_host(_call(action="click", tab="t1", ref="e1", intent="null"), respond)
+
+    assert "error" not in outcome, outcome.get("error")
+    assert "intent" not in seen
+
+
+def test_placeholder_wait_state_falls_back_to_present():
+    seen: dict = {}
+
+    def respond(request: dict) -> None:
+        seen.update(request["args"])
+        browser_agent.submit_result(
+            {"id": request["id"], "ok": True, "payload": {"tab": "t1"}}
+        )
+
+    outcome = _run_with_host(_call(action="waitFor", tab="t1", state="null"), respond)
+
+    assert "error" not in outcome, outcome.get("error")
+    assert seen["state"] == "present"
+
+
+def test_non_string_intent_is_rejected_instead_of_silently_dropped():
+    """A wrong-typed risk declaration must not become "no declaration".
+
+    ``intent`` gates payment/delete/publish/auth.  Treating an invalid type as
+    "absent" would let such an action through without the host's risk approval;
+    only JSON null and placeholder words may mean "not supplied".
+    """
+    with pytest.raises(browser_agent.BrowserChannelError) as bad:
+        browser_tools._instruction({"ref": "e1", "intent": 1}, "click", approved=False)
+
+    assert bad.value.code == "unsupported"
+    assert "高风险" in bad.value.message
+
+
+def test_non_string_wait_state_is_rejected_before_dispatch(monkeypatch):
+    """A numeric/object state must not silently become "present"."""
+    def fail_if_dispatched(*_args, **_kwargs):
+        raise AssertionError("an invalid wait state must be rejected before dispatch")
+
+    monkeypatch.setattr(browser_tools.browser_agent, "call", fail_if_dispatched)
+
+    with pytest.raises(browser_agent.BrowserChannelError) as bad:
+        browser_tools.handle(_call(action="waitFor", tab="t1", state=1))
+
+    assert bad.value.code == "unsupported"
+    assert "state" in bad.value.message
+
+
+def test_placeholder_enum_options_fall_back_to_their_defaults(monkeypatch):
+    """The remaining enum options must treat "null" as "not supplied" too."""
+    seen: dict = {}
+
+    def fake_call(command: str, args: dict, timeout=None):
+        seen[command] = args
+        if command == "browser_open":
+            return {"tab": "t1"}
+        return {}
+
+    monkeypatch.setattr(browser_tools.browser_agent, "call", fake_call)
+
+    browser_tools.handle(_call(action="open", url="https://example.com", profile="null"))
+    browser_tools.handle(_call(action="control", tab="t1", controlAction="null"))
+    browser_tools.handle(_call(action="snapshot", tab="t1", mode="null", scope="null"))
+
+    assert seen["browser_open"]["profile"] == "normal"
+    assert seen["browser_control"]["action"] == "status"
+    assert seen["browser_snapshot"]["mode"] == "interactive"
+    assert seen["browser_snapshot"]["scope"] == "viewport"

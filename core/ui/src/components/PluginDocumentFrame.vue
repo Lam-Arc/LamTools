@@ -40,7 +40,7 @@ function syncState() {
   if (lastState !== serialized) { lastState = serialized; port.postMessage(state) }
 }
 
-// (侧栏的 EasyNet 快捷动作继续打开对应子页)。
+// user:“包括内置的easy net插件页面”+(侧栏的 EasyNet 快捷动作继续打开对应子页)。
 function syncEasyNetNavigation() {
   if (!props.visible || !port || props.page.plugin !== 'easynet' || props.page.id !== 'network') return
   try {
@@ -86,7 +86,7 @@ async function handleRequest(event: MessageEvent) {
   }
 }
 
-// (当前文档拿独立的消息端口，移动后重载时释放旧会话并重新连接)。
+// user:“浏览器直接渲染”+(当前文档拿独立的消息端口，移动后重载时释放旧会话并重新连接)。
 function connect(event: MessageEvent) {
   if (!frame.value?.contentWindow || event.source !== frame.value.contentWindow || event.origin !== 'null'
     || event.data?.type !== 'sunday:connect' || event.data?.challenge !== challenge) return

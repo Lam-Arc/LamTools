@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
+import { Goal } from 'lucide-vue-next'
 import type { CoreGoal } from '@/durable/types.ts'
 
 defineProps<{ goal: CoreGoal }>()
@@ -10,7 +10,7 @@ defineEmits<{ cancel: [goal: CoreGoal] }>()
 
 <template>
   <div class="core-goal-strip" :data-status="goal.status" role="status">
-    <span aria-hidden="true"><SundayStatusMark :kind="goal.status === 'blocked' ? 'paused' : 'loading'" :size="15" /></span>
+    <span aria-hidden="true"><Goal :size="13" :stroke-width="1.8" /></span>
     <span class="core-goal-objective">{{ goal.objective }}</span>
     <span class="core-goal-status">{{ goal.status === 'blocked' ? t("已暂停") : t("进行中") }}</span>
     <button type="button" @click="$emit('cancel', goal)">{{ t("取消") }}</button>
@@ -65,6 +65,7 @@ button {
   padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent);
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-composer-text) 65%, transparent);
   font-size: 11px;

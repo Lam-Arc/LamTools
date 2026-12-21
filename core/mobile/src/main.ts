@@ -44,13 +44,10 @@ function renderStartupError(error: unknown): void {
   title.textContent = 'Sunday 启动失败'
   const detail = document.createElement('pre')
   detail.style.cssText = 'max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;color:#ffb4ab'
-  detail.textContent = error instanceof Error ? (error.stack || error.message) : String(error)
+  detail.textContent = error instanceof Error ? error.message : String(error)
   surface.append(title, detail)
   root.replaceChildren(surface)
 }
-
-window.addEventListener('error', (event) => renderStartupError(event.error || event.message))
-window.addEventListener('unhandledrejection', (event) => renderStartupError(event.reason))
 
 void import('./App.vue')
   .then(({ default: App }) => {

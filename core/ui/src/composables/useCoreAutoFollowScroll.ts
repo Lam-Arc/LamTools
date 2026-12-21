@@ -197,7 +197,7 @@ export function useCoreAutoFollowScroll(
       lastScrollHeight = el?.scrollHeight ?? 0
       lastViewportHeight = el?.clientHeight ?? 0
       if (programmatic) programmatic = false
-      // (视口变高时，重新对齐底部可能向上移动；实际滚离对齐点仍然退出跟随)。
+      // user:“哨兵是否永远高于小栏不会被小栏遮挡？”+(视口变高时，重新对齐底部可能向上移动；实际滚离对齐点仍然退出跟随)。
       if (movedUp && !contentShrank && !viewportChanged && !landedAtSentinel) {
         autoFollow.value = false
         atBottom.value = false
@@ -334,7 +334,7 @@ export function useCoreAutoFollowScroll(
         threshold: [0, CORE_SCROLL_SENTINEL_VISIBLE_RATIO],
       })
       sentinelObserver.observe(target as Element)
-      // (小栏展开或折叠改变视口时，只把原先跟随到底的视图重新贴到底部)。
+      // user:“哨兵是否永远高于小栏不会被小栏遮挡？”+(小栏展开或折叠改变视口时，只把原先跟随到底的视图重新贴到底部)。
       if (typeof ResizeObserver !== 'undefined') {
         viewportObserver = new ResizeObserver(() => {
           if (generation === observerGeneration && autoFollow.value) void scrollToBottom()

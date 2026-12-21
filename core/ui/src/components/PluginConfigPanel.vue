@@ -353,6 +353,7 @@ onMounted(async () => {
   margin: 0;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 11.5px;
   line-height: 1.5;
 }
@@ -382,6 +383,7 @@ onMounted(async () => {
   width: 6px;
   height: 6px;
   border-radius: 999px;
+  corner-shape: round;
   background: currentColor;
   animation: config-loading-pulse 1.3s var(--ease-out) infinite;
 }
@@ -428,6 +430,7 @@ onMounted(async () => {
   padding: 0 var(--space-2);
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--text)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--text)) 3.5%, transparent);
   color: var(--settings-main-text, var(--text));
   font: inherit;

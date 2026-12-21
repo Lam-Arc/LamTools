@@ -290,6 +290,13 @@ def create_core_router(
             # toggle/startup, and tells the native overlay which screen to use.
             monitor = dict(zip(("x", "y", "width", "height"), session.monitor)) if session.monitor else None
             result["realtime_sharing"] = {"monitor": monitor}
+            if getattr(session, "subtitle_divider_ready", False):
+                from lamtools_core.config.realtime_preferences import realtime_subtitle_backdrop
+
+                result["realtime_sharing"].update(
+                    subtitle_divider=True, subtitle_session=session.id,
+                    subtitle_backdrop=realtime_subtitle_backdrop(),
+                )
         return result
 
     # user:“TTS x Interact 对于字幕，TTS，TTS 完成后，字幕再关闭 time=max（音频，长度补偿时间）”
@@ -310,6 +317,14 @@ def create_core_router(
             if payload.get("action") == "ended" and payload.keys() == {"action", "playbackId", "reason", "at"}:
                 return {"accepted": TEXT_PRESETS.subtitle_playback_ended(
                     payload["playbackId"], payload["reason"], payload["at"]
+                )}
+            action = payload.get("action")
+            required = {"action", "client", "generation", "playbackId", "at"}
+            if (action in ("cue", "completed", "detached") and
+                    payload.keys() == (required | {"text"} if action == "cue" else required)):
+                return {"accepted": TEXT_PRESETS.realtime_playback_event(
+                    payload["client"], payload["generation"], payload["playbackId"],
+                    action, payload["at"], text=payload.get("text"),
                 )}
             raise ValueError("无法识别字幕播放事件。")
         except ValueError as exc:
@@ -364,7 +379,16 @@ def create_core_router(
                                 or active.error or not active.telemetry.get("firstFrameReceivedAt")):
             return {"accepted": False}
         try:
-            return {"accepted": TEXT_PRESETS.realtime_intro(kind, payload["session"], payload.get("locale"))}
+            accepted = TEXT_PRESETS.realtime_intro(kind, payload["session"], payload.get("locale"))
+            # user:“让中间那个线常显可以吗？”+(就绪后分隔线跟随当前实时会话，
+            # 不跟着开场超时、听写或播报队列走。原有开场和音频不变。)
+            if active is not None and active.id == payload["session"]:
+                if kind == "ready" and accepted:
+                    active.subtitle_divider_ready = True
+                elif kind == "cancel":
+                    accepted = accepted or getattr(active, "subtitle_divider_ready", False)
+                    active.subtitle_divider_ready = False
+            return {"accepted": accepted}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -867,7 +891,7 @@ def create_core_router(
 
     @router.delete("/projects/{project_id}", status_code=204)
     async def delete_project(project_id: str, expected_revision: int | None = None) -> Response:
-        # pass the same revision to the existing store transaction.
+        # user:“审查这些工作树，合并进主线” + pass the same revision to the existing store transaction.
         if expected_revision is not None and expected_revision < 1:
             raise HTTPException(status_code=422, detail="Invalid project revision")
         try:
@@ -940,7 +964,7 @@ def create_core_router(
             target.relative_to(root)
         except ValueError:
             raise HTTPException(status_code=403, detail="Path escapes project root")
-        # (打开兜底项目文件列表时即恢复根目录。)
+        # user:“最好修复一下这个 bug”+(打开兜底项目文件列表时即恢复根目录。)
         try:
             store.restore_fallback_workspace(root)
         except OSError as exc:
@@ -1264,7 +1288,7 @@ def create_core_router(
             return _browse_root()
         from ..library.identity import normalize_path
 
-        # (目录选择器里输入的盘符也应定位实际磁盘根目录)。
+        # user:“修，如有类似问题都修”+(目录选择器里输入的盘符也应定位实际磁盘根目录)。
         try:
             target = Path(await asyncio.to_thread(normalize_path, path))
         except ValueError as exc:

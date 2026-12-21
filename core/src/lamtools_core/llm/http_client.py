@@ -48,7 +48,7 @@ _logger = logging.getLogger(__name__)
 _OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go/v1"
 
 
-# (协议与鉴权分离，Vertex 与 Azure 可显式选择凭据头。)
+# user:“让Astra ultra去做模型协议适配，覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(协议与鉴权分离，Vertex 与 Azure 可显式选择凭据头。)
 def provider_auth_scheme(protocol: str, declared_auth: object = "") -> str:
     auth = str(declared_auth or protocol).strip().lower()
     if auth in {"bearer", "authorization"}:
@@ -668,23 +668,17 @@ class CoreHttpLLMClient:
             return build_profiled_gemini_request(request, self.adapter_profile, **kwargs)
         if protocol in {"openai-responses", "responses"}:
             return build_profiled_responses_request(request, self.adapter_profile, **kwargs)
-        # (仅 Go Flash 的 Chat 路线把工具附图移至回执组后，避免工具文本化时丢图。)
-        return build_profiled_openai_request(
-            request, self.adapter_profile, tool_images_as_user=self._uses_go_flash_chat(request.model), **kwargs,
-        )
-
-    def _uses_go_flash_chat(self, model: str) -> bool:
-        return (
-            self.config.base_url.rstrip("/") == _OPENCODE_GO_BASE_URL
-            and self._protocol() == "openai-chat-completions"
-            and model.strip().casefold() == "deepseek-v4.1-flash"
-        )
+        return build_profiled_openai_request(request, self.adapter_profile, **kwargs)
 
     async def _assemble_for_wire(self, request: LLMRequest, *, stream: bool) -> dict[str, Any]:
-        # (仅在 Go Flash 的发送副本处理历史图片，不改会话、地址或其他模型。)
+        # user:“然后在主线继续开发”+(仅在 Go Flash 的发送副本处理历史图片，不改会话、地址或其他模型。)
         assembled = self._assemble_request(request, stream=stream)
         payload = assembled["payload"]
-        if self._uses_go_flash_chat(str(payload.get("model", ""))):
+        if (
+            self.config.base_url.rstrip("/") == _OPENCODE_GO_BASE_URL
+            and self._protocol() == "openai-chat-completions"
+            and str(payload.get("model", "")).strip().casefold() == "deepseek-v4.1-flash"
+        ):
             messages = payload.get("messages")
             if isinstance(messages, list) and any(
                 isinstance(item, dict) and isinstance(item.get("content"), list)
@@ -765,7 +759,7 @@ class CoreHttpLLMClient:
         except Exception:  # noqa: BLE001 — progress notification is best effort
             _logger.warning("model request-sent hook failed", exc_info=True)
 
-    # (使用已解析的模型协议选择 OpenCode 推理路径与鉴权。)
+    # user:“包括 opencode go 和 zen”+(使用已解析的模型协议选择 OpenCode 推理路径与鉴权。)
     def _uses_opencode_inference_api(self) -> bool:
         return self.config.base_url.rstrip("/") in {
             "https://opencode.ai/inference/v1",

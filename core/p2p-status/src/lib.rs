@@ -14,8 +14,6 @@
 //!
 //! 这一层不碰网络、不碰进程：它只是把「一行」这件事定死，两端各引一份同一实现。
 
-pub mod inbox;
-
 use serde::{Deserialize, Serialize};
 
 /// 状态行的版本前缀。
@@ -25,10 +23,10 @@ use serde::{Deserialize, Serialize};
 /// 旧字段用。
 pub const PREFIX: &str = "SUNDAY-P2P/1 ";
 
-// (桌面宿主与传输进程共用远桌授权目录名)。
+// user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(桌面宿主与传输进程共用远桌授权目录名)。
 pub const DESKTOP_GRANTS_DIR: &str = "desktop-grants";
 
-// (宿主生成的短时邀请只用于授权一次桌面连接)。
+// user:“最好是点一下自动连，这些还是太麻烦了”+(宿主生成的短时邀请只用于授权一次桌面连接)。
 pub const DESKTOP_INVITES_DIR: &str = "desktop-invites";
 pub const DESKTOP_INVITE_LENGTH: usize = 32;
 
@@ -135,7 +133,7 @@ pub enum StatusEvent {
     },
     /// Core 这一层的事实（宿主用它决定是否降级，不用自己去猜）。
     Core { state: String },
-    // (用现有状态通道返回桌面客户端启动结果)。
+    // user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(用现有状态通道返回桌面客户端启动结果)。
     DesktopOpened { request: u64, error: Option<String> },
 }
 

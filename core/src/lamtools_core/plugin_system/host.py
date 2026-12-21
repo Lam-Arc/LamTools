@@ -22,7 +22,7 @@ from .paths import bundled_plugins_dir
 from .state import PluginStateStore
 
 
-# (只有 Sunday 随包的 EasyNet 能注册该身份)。
+# user:“同时将easy net从插件变成正式功能”+(只有 Sunday 随包的 EasyNet 能注册该身份)。
 EASYNET_ID = "easynet"
 
 

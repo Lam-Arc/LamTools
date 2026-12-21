@@ -1633,6 +1633,7 @@ onBeforeUnmount(() => {
   border: 1px solid transparent;
   border-bottom: 0;
   border-radius: var(--radius) var(--radius) 0 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-main-text);
   padding: 0 var(--space-2);
@@ -1651,7 +1652,7 @@ onBeforeUnmount(() => {
 .wf-workflow-tab:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .wf-workflow-tab-title { overflow: hidden; text-overflow: ellipsis; }
 .wf-workflow-tab-dirty { display: grid; place-items: center; color: var(--orange); }
-.wf-workflow-tab-close { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-sm); color: color-mix(in srgb, var(--theme-main-text) 55%, transparent); }
+.wf-workflow-tab-close { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); color: color-mix(in srgb, var(--theme-main-text) 55%, transparent); }
 .wf-workflow-tab-close:hover, .wf-workflow-tab-close:focus-visible { background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent); color: var(--theme-main-text); outline: 0; }
 
 .wf-create-backdrop {
@@ -1669,6 +1670,7 @@ onBeforeUnmount(() => {
   padding: var(--space-3);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   box-shadow: var(--shadow-md);
   display: grid;
@@ -1684,6 +1686,7 @@ onBeforeUnmount(() => {
   min-height: 32px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -1693,7 +1696,7 @@ onBeforeUnmount(() => {
 }
 .wf-create-error { margin: 0; font-size: 11px; color: var(--red); }
 .wf-create-actions { display: flex; justify-content: flex-end; gap: var(--space-1); }
-.wf-create-actions button { min-height: 28px; padding-inline: var(--space-2); border-radius: var(--radius-sm); border: 0; font-size: 12px; cursor: pointer; }
+.wf-create-actions button { min-height: 28px; padding-inline: var(--space-2); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); border: 0; font-size: 12px; cursor: pointer; }
 .wf-create-actions .text-btn { background: transparent; color: color-mix(in srgb, var(--theme-control-text) 65%, transparent); }
 .wf-create-actions .primary-btn { background: var(--theme-control-background); color: var(--theme-control-text); font-weight: 600; }
 .wf-create-actions .primary-btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -1739,6 +1742,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--theme-main-border);
   border-bottom: 0;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--theme-main-text);
   box-shadow: var(--shadow-sm);
@@ -1788,6 +1792,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 58%, transparent);
 }

@@ -5,10 +5,10 @@
   <div class="preview-pdf" data-preview-pdf>
     <div class="preview-pdf__stage">
       <div v-if="!ready && !failure" class="preview-pdf__status" role="status">
-        <SundayStatus kind="loading">正在载入 PDF…</SundayStatus>
+        <span class="preview-pdf__spinner" aria-hidden="true" />
+        <span>正在载入 PDF…</span>
       </div>
       <p v-if="failure" class="preview-pdf__error" role="alert">
-        <SundayStatusMark kind="error" :size="36" />
         <span>{{ failure }}</span>
         <button type="button" @click="reload">重试</button>
       </p>
@@ -29,8 +29,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 /**
  * 灯箱里的 PDF 查看器。
  *
@@ -167,7 +165,7 @@ async function load(): Promise<void> {
     const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
     if (run !== generation) return
     pdfjs.GlobalWorkerOptions.workerSrc = worker.default
-    // (用按范围传输读取大 PDF，翻页只取需要的字节)。
+    // user:“完善文件预览功能”+(用按范围传输读取大 PDF，翻页只取需要的字节)。
     const input = loadRange ? (() => {
       if (props.byteLength <= 0) throw new Error('PDF 文件为空')
       const controller = new AbortController()
@@ -307,6 +305,7 @@ defineExpose({ reload })
 .preview-pdf__canvas {
   display: block;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #fff;
   box-shadow: var(--shadow-sm);
 }
@@ -321,6 +320,19 @@ defineExpose({ reload })
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 12px;
   pointer-events: none;
+}
+
+.preview-pdf__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
+  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
+  border-radius: 50%;
+  animation: preview-pdf-spin 900ms linear infinite;
+}
+
+@keyframes preview-pdf-spin {
+  to { transform: rotate(360deg); }
 }
 
 .preview-pdf__error {
@@ -342,6 +354,7 @@ defineExpose({ reload })
   height: 26px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -360,6 +373,7 @@ defineExpose({ reload })
   padding: 4px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 92%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(1.1);
   backdrop-filter: blur(14px) saturate(1.1);
@@ -374,6 +388,7 @@ defineExpose({ reload })
   padding: 0 var(--space-2);
   border: 0;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
   font: inherit;
@@ -408,4 +423,7 @@ defineExpose({ reload })
   background: color-mix(in srgb, var(--theme-main-text) 16%, transparent);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .preview-pdf__spinner { animation-duration: 0ms; }
+}
 </style>

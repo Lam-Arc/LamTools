@@ -345,6 +345,7 @@ pub enum EventKind {
     GuidanceReceived,
     RunCancelled,
     RunCompleted,
+    RunFailed,
     RunWaitingForReconciliation,
     /// The message list was summarised to stay inside the budget.
     ContextCompacted,
@@ -369,6 +370,7 @@ impl EventKind {
             Self::GuidanceReceived => "guidance_received",
             Self::RunCancelled => "run_cancelled",
             Self::RunCompleted => "run_completed",
+            Self::RunFailed => "run_failed",
             Self::RunWaitingForReconciliation => "run_waiting_for_reconciliation",
             Self::ContextCompacted => "context_compacted",
         }
@@ -391,6 +393,7 @@ impl EventKind {
             "guidance_received" => Self::GuidanceReceived,
             "run_cancelled" => Self::RunCancelled,
             "run_completed" => Self::RunCompleted,
+            "run_failed" => Self::RunFailed,
             "run_waiting_for_reconciliation" => Self::RunWaitingForReconciliation,
             "context_compacted" => Self::ContextCompacted,
             _ => return None,
@@ -468,7 +471,9 @@ pub enum CommandStatus {
     Rejected,
     Accepted,
     Running,
+    AwaitingApproval,
     Completed,
+    Cancelled,
     Failed,
     OutcomeUnknown,
 }
@@ -479,7 +484,9 @@ impl CommandStatus {
             Self::Rejected => "rejected",
             Self::Accepted => "accepted",
             Self::Running => "running",
+            Self::AwaitingApproval => "awaiting_approval",
             Self::Completed => "completed",
+            Self::Cancelled => "cancelled",
             Self::Failed => "failed",
             Self::OutcomeUnknown => "outcome_unknown",
         }
@@ -489,7 +496,9 @@ impl CommandStatus {
             "rejected" => Self::Rejected,
             "accepted" => Self::Accepted,
             "running" => Self::Running,
+            "awaiting_approval" => Self::AwaitingApproval,
             "completed" => Self::Completed,
+            "cancelled" => Self::Cancelled,
             "failed" => Self::Failed,
             "outcome_unknown" => Self::OutcomeUnknown,
             _ => return None,

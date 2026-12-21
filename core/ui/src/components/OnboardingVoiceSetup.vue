@@ -251,9 +251,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .voice-setup { display:grid; gap:12px; }
-.voice-module,.voice-sample { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:start; gap:14px; padding:16px; border:1px solid var(--theme-main-border); border-radius:var(--radius); }
+.voice-module,.voice-sample { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:start; gap:14px; padding:16px; border:1px solid var(--theme-main-border); border-radius:var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .voice-sample { border-style:dashed; }
-.voice-module-icon { display:grid; place-items:center; width:38px; height:38px; border-radius:var(--radius-sm); background:color-mix(in srgb,currentColor 8%,transparent); }
+.voice-module-icon { display:grid; place-items:center; width:38px; height:38px; border-radius:var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background:color-mix(in srgb,currentColor 8%,transparent); }
 .voice-module-main { display:grid; gap:4px; }
 .voice-module-main h3,.voice-module-main p,.voice-note { margin:0; }
 .voice-module-main h3 { font-size:15px; font-weight:650; }
@@ -272,11 +272,11 @@ onBeforeUnmount(() => {
 .voice-download__label > span { grid-area:1 / 1; }
 .voice-download__track {
   position:absolute; inset-inline:10px; inset-block-end:3px;
-  height:2px; overflow:hidden; border-radius:1px; pointer-events:none;
+  height:2px; overflow:hidden; border-radius:1px; corner-shape: round; pointer-events:none;
   background:color-mix(in srgb,currentColor 18%,transparent);
 }
 .voice-download__fill,.voice-download__sweep {
-  display:block; height:100%; border-radius:inherit;
+  display:block; height:100%; border-radius:inherit; corner-shape: inherit;
   background:currentColor;
 }
 .voice-download__fill {

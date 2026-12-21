@@ -132,6 +132,7 @@ class _SubtitlePage:
     reading: float
     playback_id: str | None
     utterance_id: str | None = None
+    realtime: bool = False
 
     @property
     def duration(self) -> float:
@@ -200,6 +201,12 @@ class DesktopText:
         self._settled_listens: OrderedDict[str, None] = OrderedDict()
         self._voice_client: str | None = None
         self._voice_renewed = 0.0
+        self._realtime_voice_enabled = False
+        self._realtime_voice_used = False
+        self._realtime_voice_stopped = False
+        self._realtime_voice_generation = 0
+        self._realtime_replies: deque[tuple[str, str]] = deque()
+        self._realtime_cue: tuple[str, str, float] | None = None
         self._danmaku: dict | None = None
         self._canvas: dict | None = None
         self._projection: ViewProjection | None = None
@@ -233,15 +240,91 @@ class DesktopText:
         return self._enqueue_subtitle(_clean(text, MAX_TEXT), playback_id, bounded=True)
 
     def enqueue_realtime_reply(self, text: str) -> dict:
-        # These are completed replies, not ad-hoc overlay requests. Let the
-        # existing subtitle/voice consumer drain them in order without making a
-        # busy renderer reject the conversation or discard a reply.
+        # user:「不截断、不丢弃、不导致实时模式退出」
+        # +(完整回复立即进入同一个播报顺序；无实际播报时不启动计字字幕。)
         cleaned = _plain_text(text)
         if not cleaned:
             return {"pages": 0, "queued": False}
-        return self._enqueue_subtitle(cleaned, None, bounded=False)
+        with self._lock:
+            if not self._realtime_voice_enabled:
+                return self._enqueue_subtitle(cleaned, None, bounded=False, realtime=True)
+            self._realtime_voice_used = True
+            queued = bool(self._realtime_replies)
+            self._realtime_replies.append(("realtime-" + uuid.uuid4().hex, cleaned))
+            return {"pages": 0, "queued": queued}
 
-    def _enqueue_subtitle(self, cleaned: str, playback_id: str | None, *, bounded: bool) -> dict:
+    def realtime_voice_stopped(self) -> bool:
+        with self._lock:
+            return self._realtime_voice_stopped
+
+    def control_realtime_voice(self, action: str) -> bool:
+        if action not in ("skip", "stop", "resume"):
+            raise ValueError("Unknown realtime speech control")
+        with self._lock:
+            if action == "resume" and not self._realtime_voice_stopped:
+                return False
+            if action == "skip":
+                if not self._realtime_voice_enabled or self._realtime_voice_stopped or not self._realtime_replies:
+                    return self._skip_realtime_text_page()
+                self._realtime_replies.popleft()
+            else:
+                self._realtime_voice_stopped = action == "stop"
+            self._reset_realtime_voice()
+            return True
+
+    def _skip_realtime_text_page(self) -> bool:
+        now = time.time()
+        self._prune_subtitles(now)
+        if (not self._subtitle_pages or self._subtitle_start > now
+                or not self._subtitle_pages[0].realtime):
+            return False
+        self._subtitle_pages.popleft()
+        self._subtitle_start = now
+        return True
+
+    def _reset_realtime_voice(self) -> None:
+        self._realtime_voice_generation += 1
+        self._realtime_cue = None
+
+    def realtime_playback_event(self, client: str, generation: int, playback_id: str,
+                                action: str, at_ms: int, *, text: str | None = None) -> bool:
+        _validate_playback_id(client)
+        _validate_playback_id(playback_id)
+        if (type(generation) is not int or generation < 0 or type(at_ms) is not int or at_ms < 0
+                or action not in ("cue", "completed", "detached") or (action == "cue") != isinstance(text, str)):
+            raise ValueError("Invalid realtime speech event")
+        with self._lock:
+            now = time.time()
+            self._prune_subtitles(now)
+            if (client != self._voice_client or generation != self._realtime_voice_generation
+                    or self._realtime_voice_stopped or not self._realtime_replies
+                    or playback_id != self._realtime_replies[0][0]):
+                return False
+            at = min(now, at_ms / 1000)
+            if action == "detached":
+                # An interrupted player is not an audible completion. Clear
+                # its overlay and fence late receipts, preserving all replies.
+                self._reset_realtime_voice()
+            elif action == "completed":
+                self._realtime_replies.popleft()
+                self._realtime_cue = None
+                if os.environ.get("SUNDAY_REALTIME_TELEMETRY") == "1":
+                    _logger.info("subtitle.playback_ended reason=completed source=ordered_realtime")
+            elif self._realtime_cue is None or at >= self._realtime_cue[2]:
+                self._realtime_cue = (playback_id, text, at)
+            return True
+
+    def _realtime_voice_window(self) -> dict:
+        # Two entries are a look-ahead window, never an acceptance limit.
+        entries = () if self._realtime_voice_stopped else islice(self._realtime_replies, 2)
+        return {
+            "generation": self._realtime_voice_generation,
+            "stopped": self._realtime_voice_stopped,
+            "items": [{"playbackId": id_, "text": text} for id_, text in entries],
+        }
+
+    def _enqueue_subtitle(self, cleaned: str, playback_id: str | None, *,
+                          bounded: bool, realtime: bool = False) -> dict:
         parts = subtitle_pages(cleaned)
         if bounded and len(parts) > 14:
             raise ValueError("字幕分页太多，请缩短文字或减少换行。")
@@ -250,7 +333,7 @@ class DesktopText:
         with self._lock:
             now = time.time()
             self._prune_subtitles(now)
-            voice_client = self._voice_client if playback_id is None else None
+            voice_client = self._voice_client if playback_id is None and not realtime else None
             if voice_client:
                 playback_id = "caption-" + uuid.uuid4().hex
             text_digest = sha256(cleaned.encode("utf-8")).digest() if playback_id is not None else b""
@@ -267,7 +350,8 @@ class DesktopText:
                 entrance = index == 0
                 typing = (SUBTITLE_ENTER_SECONDS if entrance else 0) + len(part) / SUBTITLE_GLYPHS_PER_SEC
                 pages.append(_SubtitlePage(part, entrance, max(.24, typing), subtitle_read_seconds(part),
-                                           playback_id if index == len(parts) - 1 else None, playback_id))
+                                           playback_id if index == len(parts) - 1 else None, playback_id,
+                                           realtime=realtime))
             queued = bool(self._subtitle_pages)
             subtitle_now = self._listening.started_at if self._listening and not self._listening.realtime else now
             if bounded:
@@ -321,12 +405,18 @@ class DesktopText:
             self._prune_subtitles(now)
             if not enabled:
                 if self._voice_client == client:
+                    self._realtime_voice_enabled = False
                     self._release_voice_client(now)
                 return {"caption": None}
             if self._voice_client not in (None, client):
                 return {"caption": None}
             self._voice_client = client
+            self._realtime_voice_enabled = True
             self._voice_renewed = now
+            if self._realtime_voice_used or self._realtime_voice_stopped:
+                ordered = self._realtime_voice_window()
+                if ordered["items"] or ordered["stopped"] or not self._subtitle_pages:
+                    return {"caption": None, "realtime": ordered}
             if not self._subtitle_pages or now < self._subtitle_start:
                 return {"caption": None}
             playback_id = self._subtitle_pages[0].utterance_id
@@ -342,6 +432,7 @@ class DesktopText:
         if client is None:
             return
         self._voice_client = None
+        self._reset_realtime_voice()
         for playback in self._playbacks.values():
             if playback.voice_client == client and playback.ended_at is None:
                 playback.ended_at = max(at, playback.bound_at)
@@ -498,6 +589,15 @@ class DesktopText:
             page = self._subtitle_page(self._subtitle_pages[0], start, listening.started_at)
             return {"id": self._subtitle_id, "pages": [page], "expires_at": max(now + 1, page["ends_at"]),
                     "listening": listening.snapshot(now)}
+        cue = self._realtime_cue
+        if cue is not None:
+            playback_id, text, at = cue
+            return {"id": playback_id, "pages": [{
+                        "text": text, "starts_at": at, "full_at": at,
+                        "fade_at": now + 1, "ends_at": now + 1, "entrance": False,
+                        "awaiting_playback": True,
+                    }], "expires_at": now + 1,
+                    **({"listening": listening.snapshot(now)} if listening else {})}
         rows = []
         # Keep the renderer looking only as far ahead as its existing window;
         # later replies stay queued and become visible as pages are consumed.

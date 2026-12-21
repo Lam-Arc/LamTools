@@ -31,6 +31,7 @@
   min-width: 0;
   border: 1px solid color-mix(in srgb, currentColor var(--alpha-active), transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-card-background, var(--theme-main-soft-background));
 }
 
@@ -55,6 +56,7 @@
   margin: 0;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-subtle-background);
   color: color-mix(in srgb, var(--theme-main-text) 78%, transparent);
   font-size: 13px;
@@ -90,6 +92,7 @@
   padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 72%, transparent);
   font: inherit;

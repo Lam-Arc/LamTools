@@ -139,7 +139,7 @@ def test_invalid_proxy_urls_are_rejected(value: str) -> None:
         normalize_proxy(value)
 
 
-def test_empty_proxy_means_direct() -> None:
+def test_empty_proxy_selects_automatic_routing() -> None:
     assert normalize_proxy("") == ""
     assert normalize_proxy("   ") == ""
 
@@ -182,45 +182,6 @@ def test_web_fetch_picks_the_session_matching_the_route(
     assert web_tools._http_session("https://example.com/page") is proxied
     assert web_tools._http_session("http://127.0.0.1:8000/page") is direct
     assert web_tools._http_session("https://internal.test/x") is direct
-
-
-def test_update_check_and_download_follow_the_routing_settings(
-    isolated_config_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import httpx
-
-    import lamtools_core.update.checker as checker
-    import lamtools_core.update.installer as installer
-
-    set_setting(NETWORK_NAMESPACE, {"proxy": "http://127.0.0.1:7890"})
-    captured: dict[str, dict] = {}
-
-    class _FakeClient:
-        def __init__(self, **kwargs):
-            captured["client"] = kwargs
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-        def get(self, url):
-            return httpx.Response(200, json={"version": "0.0.1"}, request=httpx.Request("GET", url))
-
-    monkeypatch.setattr(httpx, "Client", _FakeClient)
-    checker._http_get_json("https://dl.example.com/desktop-update.json")
-    assert captured["client"]["proxy"] == "http://127.0.0.1:7890"
-    assert captured["client"]["trust_env"] is False
-
-    def _fake_stream(method, url, **kwargs):
-        captured["stream"] = {"url": url, **kwargs}
-        raise RuntimeError("stop here — the request arguments are what matters")
-
-    monkeypatch.setattr(httpx, "stream", _fake_stream)
-    with pytest.raises(RuntimeError):
-        installer.download_update("https://dl.example.com/Sunday.exe", "0" * 64)
-    assert captured["stream"]["proxy"] == "http://127.0.0.1:7890"
 
 
 def test_duckduckgo_engine_proxy_port_wins_over_the_global_setting(

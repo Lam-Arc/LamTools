@@ -109,6 +109,7 @@ function isCurrent(sessionId: string): boolean {
   flex-direction: column;
   padding: var(--space-4) var(--space-4) var(--space-3);
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid var(--theme-main-border);
   background: var(--theme-main-background);
   background-image: var(--theme-main-image, none);
@@ -150,6 +151,7 @@ function isCurrent(sessionId: string): boolean {
   place-items: center;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 14px;
@@ -212,6 +214,7 @@ function isCurrent(sessionId: string): boolean {
   padding: 7px 8px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 80%, transparent);
   text-align: left;
@@ -235,6 +238,7 @@ function isCurrent(sessionId: string): boolean {
   width: 5px;
   height: 5px;
   border-radius: 50%;
+  corner-shape: round;
   background: currentColor;
   opacity: 0.35;
 }
@@ -276,6 +280,7 @@ function isCurrent(sessionId: string): boolean {
   padding: 9px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 5%, transparent);
   color: var(--theme-main-text);
   text-align: left;
@@ -303,6 +308,7 @@ function isCurrent(sessionId: string): boolean {
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--green, #6fcf97) 16%, transparent);
   color: color-mix(in srgb, var(--green, #6fcf97) 88%, white);
   font-size: 10px;

@@ -19,10 +19,10 @@
         @error="onError"
       />
       <div v-if="!ready && !failure" class="preview-media__status" role="status">
-        <SundayStatus kind="loading">正在载入视频…</SundayStatus>
+        <span class="preview-media__spinner" aria-hidden="true" />
+        <span>正在载入视频…</span>
       </div>
       <p v-if="failure" class="preview-media__error" role="alert">
-        <SundayStatusMark kind="error" :size="20" />
         <span>{{ failure }}</span>
         <button type="button" @click="reload">重试</button>
       </p>
@@ -44,7 +44,6 @@
           @error="onError"
         />
         <p v-if="failure" class="preview-media__error" role="alert">
-          <SundayStatusMark kind="error" :size="20" />
           <span>{{ failure }}</span>
           <button type="button" @click="reload">重试</button>
         </p>
@@ -54,8 +53,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 /**
  * 灯箱里的音视频播放器（原生 `<video>` / `<audio>`）。
  *
@@ -66,7 +63,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 const props = withDefaults(defineProps<{
   src: string
-  // (Library 播放器允许通过原生 Range 请求从本机后台播放)。
+  // user:“有些无法正常预览”+(Library 播放器允许通过原生 Range 请求从本机后台播放)。
   crossOrigin?: 'anonymous'
   mime: string
   title?: string
@@ -161,6 +158,7 @@ defineExpose({ reload })
   max-width: 100%;
   max-height: 100%;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #000;
 }
 
@@ -177,6 +175,7 @@ defineExpose({ reload })
   padding: var(--space-5) var(--space-4);
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 10%, transparent);
   border-radius: var(--radius-md);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 4%, transparent);
 }
 
@@ -205,6 +204,19 @@ defineExpose({ reload })
   pointer-events: none;
 }
 
+.preview-media__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
+  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
+  border-radius: 50%;
+  animation: preview-media-spin 900ms linear infinite;
+}
+
+@keyframes preview-media-spin {
+  to { transform: rotate(360deg); }
+}
+
 .preview-media__error {
   position: absolute;
   left: 50%;
@@ -216,6 +228,7 @@ defineExpose({ reload })
   margin: 0;
   padding: var(--space-2) var(--space-3);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 92%, transparent);
   color: color-mix(in srgb, var(--theme-main-text) 82%, transparent);
   font-size: 12px;
@@ -228,6 +241,7 @@ defineExpose({ reload })
   height: 24px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-2);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -236,4 +250,7 @@ defineExpose({ reload })
   cursor: pointer;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .preview-media__spinner { animation-duration: 0ms; }
+}
 </style>

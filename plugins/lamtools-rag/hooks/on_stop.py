@@ -18,7 +18,8 @@ from pathlib import Path
 # 显式把插件根加入 sys.path 才能 import rag_engine 包。
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from rag_engine.session_indexer import index_session  # noqa: E402
+from rag_engine.session_indexer import index_session
+from rag_engine.runtime_options import load_runtime
 
 logging.basicConfig(level=logging.WARNING)
 
@@ -35,15 +36,18 @@ def main() -> int:
         return 0
     thread_id = str(data.get("session_id") or "").strip()
     work_root = str(data.get("project_root") or data.get("cwd") or "").strip()
-    if not thread_id or not work_root:
+    metadata = data.get("metadata")
+    if (not thread_id or not work_root or not data.get("run_id") or not isinstance(metadata, dict)
+            or metadata.get("decision") != "done" or metadata.get("error")):
         return 0
-    metadata = data.get("metadata") or {}
-    session_title = str(metadata.get("session_title") or "") if isinstance(metadata, dict) else ""
-    index_session(
-        thread_id=thread_id,
-        work_root=work_root,
-        session_title=session_title,
-    )
+    try:
+        runtime = load_runtime(work_root)
+        index_session(
+            thread_id=thread_id, work_root=work_root, runtime=runtime,
+            completed_run_id=str(data["run_id"]),
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        logging.getLogger(__name__).warning("[rag:session] Stop hook skipped: %s", type(exc).__name__)
     return 0
 
 

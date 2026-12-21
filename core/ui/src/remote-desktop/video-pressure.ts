@@ -11,7 +11,7 @@ const DRAW_BUDGET_MS = 18
 const DRAW_RECENT_MS = 1200
 const BITRATES = [1, 2, 4, 8, 12, 16].map(mbps => mbps * 1_000_000)
 
-// (只在收帧或解码持续排队时降低宿主负荷)。
+// user:“做，做完再电脑上模拟”+(只在收帧或解码持续排队时降低宿主负荷)。
 export class VideoPressureMonitor {
   private arrivalBase = Infinity
   private decodeBase = Infinity

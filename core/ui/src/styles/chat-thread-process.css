@@ -92,6 +92,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 55%, transparent);
   cursor: pointer;
@@ -168,7 +169,7 @@
 
 /* Thinking/tool titles share one compact recipe. Reasoning keeps its sampled
    semantic tail; tool titles stay as stable action-and-target labels. */
-/* (普通工具和命令共用这一行的列定义，独立挂载时也对齐图标、文字、状态和箭头)。 */
+/* user:“字和行没对应上”+(普通工具和命令共用这一行的列定义，独立挂载时也对齐图标、文字、状态和箭头)。 */
 .tool-card-header.process-card-header,
 .thread .process-card-header {
   display: grid;
@@ -184,6 +185,7 @@
   overflow: hidden;
   position: relative;
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   transition: color var(--dur-base) var(--ease-out);
 }
 /* user:“折叠态补「展开指示箭头」：在标题文字之后加一个箭头，随展开状态旋转 90°”+
@@ -210,6 +212,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: transparent;
   pointer-events: none;
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), transparent 100%);
@@ -421,6 +424,7 @@
 .sub-line-delivery-meta span {
   padding: 2px 6px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, #fff) 5%, transparent);
 }
 
@@ -576,6 +580,7 @@
   height: 14px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #fff) 28%, transparent);
   border-radius: 3px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: inline-grid;
   place-items: center;
   color: var(--green);

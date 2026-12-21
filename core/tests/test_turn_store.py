@@ -132,7 +132,7 @@ async def test_job_enqueue_is_idempotent_and_claimable(tmp_path):
         claimed = await store.claim_next_job("thread")
         assert claimed is not None and claimed["status"] == "running"
         assert await store.claim_next_job("thread") is None
-        assert await store.finish_job(claimed["job_id"], status="completed")
+        assert await store.finish_job(claimed["job_id"], status="completed", attempt=claimed["attempts"])
     finally:
         await db.close()
 
@@ -311,9 +311,11 @@ async def test_job_claim_is_single_owner_and_reclaims_expired_leases(tmp_path):
         reclaimed = await store.claim_job(job["job_id"], lease_ms=1_000)
         assert reclaimed is not None and reclaimed["attempts"] == 2
 
-        assert await store.requeue_running_jobs() == 1
-        requeued = await store.get_job(job["job_id"])
-        assert requeued is not None and requeued["status"] == "pending"
+        assert not await store.finish_job(job["job_id"], status="completed", attempt=claimed["attempts"])
+        startup_jobs = await store.list_unfinished_jobs()
+        assert startup_jobs[0]["job_id"] == job["job_id"]
+        assert startup_jobs[0]["status"] == "running"
+        assert await store.finish_job(job["job_id"], status="completed", attempt=reclaimed["attempts"])
     finally:
         await db.close()
 

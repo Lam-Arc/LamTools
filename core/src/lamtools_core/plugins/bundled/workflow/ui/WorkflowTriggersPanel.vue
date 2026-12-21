@@ -516,6 +516,7 @@ async function deactivateTrigger(): Promise<void> {
   min-height: 28px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
   font-size: 10px;
 }
@@ -523,17 +524,17 @@ async function deactivateTrigger(): Promise<void> {
 .wf-trigger-panel .small-btn.quiet, .wf-trigger-panel .text-btn { background: transparent; color: color-mix(in srgb, var(--trigger-text) 68%, transparent); }
 .wf-trigger-panel .small-btn:hover:not(:disabled), .wf-trigger-panel .text-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--trigger-text) var(--alpha-hover), transparent); color: var(--trigger-text); }
 /* user:“通过参数、变体和组合保留必要差异”+(触发器面板保留原有 28px 紧凑操作密度)。 */
-.wf-trigger-panel .wf-trigger-primary { min-height: 28px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); font-size: 10px; font-weight: 650; }
+.wf-trigger-panel .wf-trigger-primary { min-height: 28px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 10px; font-weight: 650; }
 .wf-trigger-panel .text-btn.danger { color: var(--red); }
 .wf-trigger-panel .text-btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--red) var(--alpha-hover), transparent); }
 .wf-trigger-panel button:disabled { cursor: default; opacity: .45; }
 .wf-trigger-panel button:focus-visible { outline: 2px solid color-mix(in srgb, var(--blue) 75%, transparent); outline-offset: 1px; }
 .wf-trigger-list, .wf-activation-list { display: grid; gap: var(--space-1); max-height: 156px; margin: 0; padding: 0; overflow: auto; list-style: none; }
-.wf-trigger-row { min-width: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--trigger-text) 4%, transparent); }
+.wf-trigger-row { min-width: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--trigger-text) 4%, transparent); }
 .wf-trigger-row.selected { background: color-mix(in srgb, var(--blue) 14%, transparent); }
-.wf-trigger-row-main { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; min-height: 36px; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--trigger-text); text-align: left; cursor: pointer; }
+.wf-trigger-row-main { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; min-height: 36px; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: var(--trigger-text); text-align: left; cursor: pointer; }
 .wf-trigger-row-main:hover { background: color-mix(in srgb, var(--trigger-text) var(--alpha-hover), transparent); }
-.wf-trigger-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--trigger-text) 36%, transparent); }
+.wf-trigger-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: color-mix(in srgb, var(--trigger-text) 36%, transparent); }
 .wf-trigger-dot.enabled { background: var(--orange); }
 .wf-trigger-dot.active { background: var(--green); }
 .wf-trigger-row-copy { display: grid; min-width: 0; gap: 1px; }
@@ -553,8 +554,8 @@ async function deactivateTrigger(): Promise<void> {
 .wf-trigger-fields label, .wf-trigger-inputs { display: grid; min-width: 0; gap: var(--space-1); }
 .wf-trigger-fields label > span, .wf-trigger-inputs > span { color: color-mix(in srgb, var(--trigger-text) 62%, transparent); font-size: 10px; }
 .wf-trigger-field-wide { grid-column: 1 / -1; }
-.wf-trigger-panel input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='hidden']):not([type='button']):not([type='submit']):not([type='reset']):not([type='image']) { width: 100%; min-width: 0; box-sizing: border-box; min-height: 30px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); caret-color: var(--theme-composer-text); padding: 0 var(--space-2); font: inherit; font-size: 11px; outline: 0; }
-.wf-trigger-panel :deep(.ui-select-trigger) { width: 100%; min-width: 0; box-sizing: border-box; min-height: 30px; border: 1px solid color-mix(in srgb, var(--theme-control-text) 12%, transparent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); padding: 0 var(--space-2); font: inherit; font-size: 11px; outline: 0; }
+.wf-trigger-panel input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='hidden']):not([type='button']):not([type='submit']):not([type='reset']):not([type='image']) { width: 100%; min-width: 0; box-sizing: border-box; min-height: 30px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); caret-color: var(--theme-composer-text); padding: 0 var(--space-2); font: inherit; font-size: 11px; outline: 0; }
+.wf-trigger-panel :deep(.ui-select-trigger) { width: 100%; min-width: 0; box-sizing: border-box; min-height: 30px; border: 1px solid color-mix(in srgb, var(--theme-control-text) 12%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); padding: 0 var(--space-2); font: inherit; font-size: 11px; outline: 0; }
 .wf-trigger-panel :deep(.ui-select-trigger) { padding-right: var(--space-3); }
 .wf-trigger-panel input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='hidden']):not([type='button']):not([type='submit']):not([type='reset']):not([type='image']):focus { outline: none; }
 /* user:“确保视觉、功能和交互不退化”+(下拉没有文本光标，键盘操作时保留可见焦点)。 */
@@ -567,7 +568,7 @@ async function deactivateTrigger(): Promise<void> {
 .wf-trigger-message { margin: 0; color: var(--green); font-size: 10px; }
 .wf-activation-section { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid color-mix(in srgb, var(--trigger-text) 10%, transparent); }
 .wf-activation-count { min-width: 18px; color: var(--blue) !important; text-align: right; }
-.wf-activation-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--trigger-text) 4%, transparent); }
+.wf-activation-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--trigger-text) 4%, transparent); }
 .wf-activation-copy { display: grid; min-width: 0; gap: 1px; }
 .wf-activation-copy strong { font-size: 10px; }
 .wf-activation-copy strong.status-scheduled, .wf-activation-copy strong.status-waiting, .wf-activation-copy strong.status-paused { color: var(--orange); }

@@ -60,11 +60,10 @@ def build_library_service(
     session_factory: Any,
     write_coordinator: SQLiteWriteCoordinator | None = None,
     data_dir: str | None = None,
-    work_root: str | None = None,
 ) -> LibraryFileService:
     store = FileAssetStore(session_factory, write_coordinator)
     provider = EverythingProvider(data_dir=data_dir)
-    return LibraryFileService(store, provider, work_root=work_root)
+    return LibraryFileService(store, provider)
 
 
 def register_library_operations(
@@ -112,7 +111,7 @@ def register_library_operations(
 
     register("libraryfs.status", lambda payload: service.status(refresh=bool(payload.get("refresh"))))
     register("libraryfs.start_engine", lambda payload: service.start_engine())
-    # (笔记与本机文件共用 Library 的实时调用入口)。
+    # user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(笔记与本机文件共用 Library 的实时调用入口)。
     register("libraryfs.notes.list", lambda payload: asyncio.to_thread(
         service.notes.list_notes, str(payload.get("root") or ""), str(payload.get("query") or ""),
     ))
@@ -127,8 +126,7 @@ def register_library_operations(
         str(payload.get("path") or ""), str(payload.get("method") or "content"),
     ))
     register("libraryfs.setup", lambda payload: service.install_engine())
-    # (只有桌面首页请求容量，原来的设备传输接口不带这些附加信息)。
-    register("libraryfs.roots", lambda payload: service.roots(include_home=payload.get("include_home") is True))
+    register("libraryfs.roots", lambda payload: service.roots())
     register("libraryfs.search", lambda payload: service.search(payload))
     register("libraryfs.search.cancel", lambda payload: service.cancel_search(payload.get("search_id")))
     register("libraryfs.browse", lambda payload: service.browse(

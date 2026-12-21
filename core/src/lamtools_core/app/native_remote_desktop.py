@@ -335,7 +335,7 @@ class Click(BaseModel):
     y: float = Field(ge=0, le=1)
 
 
-# (仅接收有界的性能数字与固定原因)。
+# user:“测试版你加一个远程同步日志功能，断连或结束时向电脑更新日志”+(仅接收有界的性能数字与固定原因)。
 class ViewerDiagnostics(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -344,7 +344,7 @@ class ViewerDiagnostics(BaseModel):
     trace: ViewerTrace | None = None
 
 
-# (只接受已授权会话内的有限阶段和耗时)。
+# user:“全部检修，同时丰富日益记录”+(只接受已授权会话内的有限阶段和耗时)。
 class CrossDeskStartupEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -417,7 +417,7 @@ def _command(command: RemoteCommand, at: tuple[int, int] | None):
     from lamtools_core.computer_use import win32
 
     _interactive_desktop()
-    # (触控板移动指针不点击，且与点击共用会话和交互桌面校验)。
+    # user:“把屏幕触控改一下”+(触控板移动指针不点击，且与点击共用会话和交互桌面校验)。
     if command.op == "move" and at is not None:
         win32.move_mouse(*at)
     elif command.op == "mouse" and at is not None:
@@ -432,7 +432,7 @@ def _command(command: RemoteCommand, at: tuple[int, int] | None):
         win32.press_keys(["win", "tab" if command.op == "windows" else "d"])
 
 
-# (复用已配对的传输身份，直接开始桌面会话)。
+# user:“不需要信任机制，配上了随时连”+(复用已配对的传输身份，直接开始桌面会话)。
 def create_router(local_secret: str, *, supported=lambda: sys.platform == "win32",
                   capture=_capture, click=_click, command=_command, monitors=_monitors, now=time.monotonic,
                   video_host: NativeMediaHost | None = None,
@@ -1079,7 +1079,7 @@ def create_router(local_secret: str, *, supported=lambda: sys.platform == "win32
             return {"state": "ended"}
 
     if video_host is not None:
-        # 设计说明：(The existing control grant owns
+        # user:「完全参照 crossdesk 完全复刻」(The existing control grant owns
         # the same single lease; a native SDK reservation must not launch WMF.)
         # These routes are private broker adapters, never generic paired RPC.
         def selected_video(session: Session) -> DisplaySelection:
@@ -1652,13 +1652,13 @@ def create_router(local_secret: str, *, supported=lambda: sys.platform == "win32
                     write_viewer_diagnostics(session.diagnostics_id, action.diagnostics)
                     session.last_diagnostics = moment
                 return {"ok": True}
-            # (只在已验证的会话中记录控制端报告的设备类别)。
+            # user:“加一个手机符号或者一个电脑符号”+(只在已验证的会话中记录控制端报告的设备类别)。
             if isinstance(action, RemoteCommand) and action.op == "control-source":
                 if action.deviceType is None:
                     raise HTTPException(422, "未指定控制端类型")
                 session.device_type = action.deviceType
                 return {"ok": True}
-            # (系统动作和结束锁屏只接受当前会话的请求)。
+            # user:“把缺失的功能都去补齐”+(系统动作和结束锁屏只接受当前会话的请求)。
             if isinstance(action, RemoteCommand) and action.op in ("system-action", "lock-on-exit", "session-audio"):
                 verify_interactive_desktop(session)
                 if action.op == "system-action":

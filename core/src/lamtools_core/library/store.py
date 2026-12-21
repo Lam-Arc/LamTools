@@ -74,7 +74,7 @@ def asset_to_dict(row: CoreFileAsset) -> dict[str, Any]:
 def asset_matches_identity(row: CoreFileAsset, identity: FileIdentity) -> bool:
     if row.identity_key == identity.identity_key and not identity.weak:
         return True
-    # (旧版错位的文件 ID 和弱身份只在原路径与指纹都吻合时认领)。
+    # user:“检查一遍是否均实现到位，并找出最大的问题修复”+(旧版错位的文件 ID 和弱身份只在原路径与指纹都吻合时认领)。
     return (
         row.identity_key in {identity.identity_key, identity.legacy_windows_key}
         and row.path_key == identity.path_key

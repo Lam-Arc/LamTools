@@ -6,11 +6,6 @@ import { OriginalRateRequests } from '../../../ui/src/remote-desktop/original-ra
 import { listen } from '@tauri-apps/api/event'
 
 type Invoke = typeof import('@tauri-apps/api/core').invoke
-// (区分 Android 专用画面接口与通用播放器，校验两条路径的调用参数)。
-interface AndroidMediaPort extends NativeMediaPort {
-  surface(link: MediaHandle & { backend?: string }, element: Element, signal: AbortSignal,
-    submitted: (width: number, height: number) => void, nativeInputReady?: (generation: string) => void): Promise<void>
-}
 
 function live(signal: AbortSignal) {
   if (signal.aborted) throw new DOMException('Video attempt ended', 'AbortError')
@@ -18,7 +13,7 @@ function live(signal: AbortSignal) {
 
 /** The existing Android workbench peer is mandatory; a copied pairing code
  * cannot be passed to this adapter as a separate entry route. */
-export function androidNativeMediaPort(peer: string, invoke: Invoke): AndroidMediaPort {
+export function androidNativeMediaPort(peer: string, invoke: Invoke): NativeMediaPort & { crossDesk?: CrossDeskNativePort } {
   return {
     ...(import.meta.env.VITE_SUNDAY_REMOTE_BACKEND === 'crossdesk-original'
       ? { crossDesk: crossDeskNativePort(peer, invoke) } : {}),
@@ -185,8 +180,6 @@ function crossDeskNativePort(peer: string, invoke: Invoke): CrossDeskNativePort 
       let terminal = false
       let terminalState: Extract<CrossDeskNativeState, { kind: 'ended' | 'original-ending' | 'original-ended' | 'transport-ended' }> | undefined
       let latestFrame: CrossDeskNativeState | undefined
-      // (原生弹框可能先于页面订阅，保留本次连接的最新阶段)。
-      let passwordStage: CrossDeskNativeState | undefined
       let latestInput: CrossDeskNativeState | undefined
       let latestRate: Extract<CrossDeskNativeState, { kind: 'original-rate' }> | undefined
       const rateRequests = new OriginalRateRequests(() => publish({ handle, kind: 'original-rate', rate: 0 }))
@@ -203,13 +196,6 @@ function crossDeskNativePort(peer: string, invoke: Invoke): CrossDeskNativePort 
               terminalState?.kind === 'original-ending')))) return
         let state: CrossDeskNativeState
         switch (wire.kind) {
-          case 'password-prompt':
-          case 'password-submitted':
-          case 'password-rejected':
-          case 'password-cancelled':
-            if (latestFrame || scope.managedRegistrationVersion !== 1) return
-            state = passwordStage = { kind: wire.kind }
-            break
           case 'connecting':
             // Do not replay a previous frame/input grant when a pending open
             // has already moved to a new connection state.
@@ -218,7 +204,6 @@ function crossDeskNativePort(peer: string, invoke: Invoke): CrossDeskNativePort 
             state = { kind: 'connecting' }
             break
           case 'frame-submitted':
-            passwordStage = undefined
             if (!Number.isSafeInteger(wire.width) || !Number.isSafeInteger(wire.height)
               || wire.width < 1 || wire.height < 1 || wire.width > 16384 || wire.height > 16384) return
             state = latestFrame = { kind: 'frame-submitted', width: wire.width, height: wire.height }
@@ -304,15 +289,6 @@ function crossDeskNativePort(peer: string, invoke: Invoke): CrossDeskNativePort 
       const bindViewport = async (rect: CrossDeskViewport) => {
         live(signal)
         if (terminal) throw new Error('Native remote view ended')
-        // (可视区按整数 CSS 像素上报时，只收回边缘的取整误差，真正裁切仍交由原生端拒绝)。
-        const { clip } = rect
-        if (clip && clip.width > 0 && clip.height > 0) {
-          const edges = [clip.left - rect.left, clip.top - rect.top,
-            rect.left + rect.width - (clip.left + clip.width),
-            rect.top + rect.height - (clip.top + clip.height)]
-          // (小数边缘对齐不丢失用户主动缩放的范围)。
-          if (edges.every(delta => delta >= -1e-9 && delta < 1)) rect = { ...rect, ...clip, clip }
-        }
         return invoke<boolean>('p2p_crossdesk_viewport', { handle, rect })
       }
       const viewport = async (rect: CrossDeskViewport) => { await bindViewport(rect) }
@@ -330,22 +306,12 @@ function crossDeskNativePort(peer: string, invoke: Invoke): CrossDeskNativePort 
         if (Number.isSafeInteger(opened.linkEpoch) && Number(opened.linkEpoch) > 0) linkEpoch = opened.linkEpoch
         live(signal)
         for (const event of early.splice(0)) publish(event)
-        // (握手完成后再测画面位置，短暂布局变化由后续测量补齐)。
+        // user:“全部检修，同时丰富日益记录”+(握手完成后再测画面位置，短暂布局变化由后续测量补齐)。
         phase = 'viewport'
         const initial = measureViewport()
-        // (等待画面绑定时密码框可能已关闭，优先保留本次取消或拒绝的原因)。
-        const passwordEnded = () => passwordStage?.kind === 'password-cancelled' || passwordStage?.kind === 'password-rejected'
-        if (!passwordEnded()) {
-          let bound = false
-          try {
-            if (initial) bound = await bindViewport(initial)
-          } catch (error) {
-            if (!passwordEnded()) throw error
-          }
-          if (!bound && !passwordEnded()) diagnose?.('viewport-deferred')
-        }
+        if (!initial || !await bindViewport(initial)) diagnose?.('viewport-deferred')
         live(signal)
-        if (terminal && !passwordEnded()) throw new Error('Native remote view ended')
+        if (terminal) throw new Error('Native remote view ended')
         return {
           linkEpoch,
           async transportState() {
@@ -364,17 +330,12 @@ function crossDeskNativePort(peer: string, invoke: Invoke): CrossDeskNativePort 
           },
           viewport,
           subscribe(listener) {
-            if (passwordStage?.kind === 'password-cancelled' || passwordStage?.kind === 'password-rejected') {
-              listener(passwordStage)
-              return () => {}
-            }
             if (terminal) {
               listener(terminalState ?? { kind: 'ended' })
               return () => {}
             }
             subscribers.add(listener)
             listener({ kind: 'connecting' })
-            if (passwordStage) listener(passwordStage)
             if (latestFrame) listener(latestFrame)
             if (latestInput) listener(latestInput)
             if (latestRate) listener(latestRate)
@@ -383,15 +344,6 @@ function crossDeskNativePort(peer: string, invoke: Invoke): CrossDeskNativePort 
           async setOriginalRate(fps) {
             if (signal.aborted || terminal || !latestFrame || latestInput?.kind !== 'ready-for-native-input' || !latestRate?.rate) return false
             return rateRequests.set(fps, ticket => invoke<boolean>('p2p_crossdesk_command', { handle, op: 'frame-rate', data: { fps, ticket } }))
-          },
-          // (剪贴板不走旧版远控点击接口，必须在当前画面允许输入时调用)。
-          haptic() {
-            if (!signal.aborted && !terminal && latestFrame && latestInput?.kind === 'ready-for-native-input')
-              void invoke('p2p_crossdesk_command',{handle,op:'haptic',data:{}}).catch(()=>{})
-          },
-          async clipboard(text) {
-            if (signal.aborted || terminal || !latestFrame || latestInput?.kind !== 'ready-for-native-input') throw new Error('Control unavailable')
-            return invoke<{text?:string|null;ok?:boolean}>('p2p_crossdesk_clipboard',{handle,text:text ?? null})
           },
           async command(input) {
             if (signal.aborted || terminal || !latestFrame || latestInput?.kind !== 'ready-for-native-input') return false

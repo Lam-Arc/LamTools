@@ -330,6 +330,7 @@ watch(
   gap: var(--space-1);
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 26px 0 5px;
   background: color-mix(in srgb, var(--theme-composer-soft-background) 82%, transparent);
   color: var(--text);
@@ -376,6 +377,7 @@ watch(
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0;
   background: color-mix(in srgb, var(--theme-composer-soft-background) 80%, transparent);
   color: var(--text);
@@ -428,6 +430,7 @@ watch(
   height: 20px;
   place-items: center;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, #000 48%, transparent);
   color: #fff;
 }
@@ -471,6 +474,7 @@ watch(
   position: absolute;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: color-mix(in srgb, var(--text) 62%, transparent);
 }
@@ -500,6 +504,7 @@ watch(
   height: 22px;
   padding: 0 8px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 10px;
   font-weight: 700;
   transform: translateY(-50%);

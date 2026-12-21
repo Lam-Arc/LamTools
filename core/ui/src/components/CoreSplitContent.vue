@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { computed, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { SplitKeyboardScopeKey } from '@/split/keyboardScope'
 import CoreAppPage from './CoreAppPage.vue'
@@ -105,7 +103,7 @@ function openPluginPage(target: { plugin: string; id: string }) {
 }
 </script>
 <template>
-  <!-- (原会话工具作为有标题、可切换的标准标签)。 -->
+  <!-- user:“右侧栏上方所有项均收进broswer”+(原会话工具作为有标题、可切换的标准标签)。 -->
   <main v-if="toolId" class="browser-tool-page" :data-browser-tool="toolId">
     <div class="browser-tool-page__content">
       <h1 v-if="!tool?.hasOwnHeading">{{ tool?.title || tab.title }}</h1>
@@ -126,17 +124,17 @@ function openPluginPage(target: { plugin: string; id: string }) {
   <CoreSplitFileTree v-else-if="tab.kind === 'files'" :root="tab.resource || root" :transport="transport" @open="openFile" />
   <template v-else-if="tab.kind === 'plugin'">
     <CoreSplitPluginPage v-if="pluginRpc" :tab="tab" :work-root="root" :visible="visible" :request-rpc="pluginRpc" @open-page="openPluginPage" @open-file="openFile" />
-    <div v-else class="split-empty"><SundayStatus kind="loading" stacked>正在连接插件页面…</SundayStatus></div>
+    <div v-else class="split-empty">{{ '正在连接插件页面…' }}</div>
   </template>
   <template v-else-if="tab.kind === 'agent'">
     <!-- user:“来自其他聊天 · Agent · 提问与审批请回到来源聊天处理。这种东西不要出现了 该关就关，切回去再显示”+(不再显示跨会话提示，仅在当前会话子代理就绪时渲染) -->
-    <p v-if="agentError && !currentAgent" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ agentError }} <button class="split-text-button" @click="refreshAgent">重试</button></p>
+    <p v-if="agentError && !currentAgent" class="split-content-error" role="alert">{{ agentError }} <button class="split-text-button" @click="refreshAgent">重试</button></p>
     <CoreSubAgentView v-if="run && currentAgent" :run="run" :transport="transport" :durable-record="durableRecords[run.name.toLowerCase()]" :member-wait-known="memberWaitKnown" :running-member-names="runningMemberNames" :main-running="mainRunning" :member-statuses="memberStatuses" :member-status-records="memberStatusRecords" :decisions-disabled="false" :load-runs="subAgentRuns" @decision-select="emit('decision-select', $event)" @open-sub-agent="ref => emit('open-sub-agent', { ref, pane: props.pane })" />
   </template>
 </template>
 
 <style scoped>
-/* (右侧卡片改用可滚动的标签内容区，保留现有控件样式)。 */
+/* user:“右侧栏上方所有项均收进broswer”+(右侧卡片改用可滚动的标签内容区，保留现有控件样式)。 */
 .browser-tool-page { height: 100%; min-height: 0; overflow: auto; color: var(--theme-main-text); }
 .browser-tool-page__content {
   width: min(100%, var(--content-width, 780px));

@@ -21,11 +21,11 @@ def protected(tmp_path):
     (root / 'ops.py').write_text("async def change(request):\n    return {'executed': request.payload}\n")
     host = PluginHost(roots=[root.parent], state_path=tmp_path / 'state.json')
     gate = ApprovalGate(work_root=tmp_path, tool_permissions={'consent-demo.change': 'ask_user'})
-    remember_context('consent-demo', PluginContext(work_root=tmp_path, permission_service=gate))
+    remember_context('consent-demo', PluginContext(work_root=tmp_path, permission_service=gate), host=host)
     catalog = OperationCatalog()
     register_plugin_system_operations(catalog, host)
     yield catalog, host, gate
-    forget_context('consent-demo')
+    forget_context('consent-demo', host=host)
 
 
 async def test_direct_call_cannot_forge_consent(protected):
@@ -74,8 +74,8 @@ async def test_hard_block_survives_manual_approval(protected):
 
 
 async def test_missing_permission_service_fails_closed(protected):
-    catalog, _, _ = protected
-    forget_context('consent-demo')
+    catalog, host, _ = protected
+    forget_context('consent-demo', host=host)
     result = await catalog.execute('consent-demo.change', {})
     assert result.status == 'blocked'
 

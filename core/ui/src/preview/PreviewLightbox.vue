@@ -596,6 +596,7 @@ onBeforeUnmount(() => {
   height: min(88vh, 100%);
   overflow: hidden;
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   box-shadow: var(--shadow-lg);
   color: var(--theme-main-text);
@@ -626,6 +627,7 @@ onBeforeUnmount(() => {
 .preview-lightbox__kind {
   flex: 0 0 auto;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 2px var(--space-2);
   background: color-mix(in srgb, var(--theme-main-text) 8%, transparent);
   color: color-mix(in srgb, var(--theme-main-text) 66%, transparent);
@@ -652,6 +654,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 14%, transparent);
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--theme-main-background) 86%, transparent);
   color: color-mix(in srgb, var(--theme-main-text) 78%, transparent);
   font-size: 20px;
@@ -685,6 +688,7 @@ onBeforeUnmount(() => {
   height: 28px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -716,6 +720,7 @@ onBeforeUnmount(() => {
   height: 28px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 70%, transparent);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);

@@ -14,7 +14,7 @@
         <!-- user:“库本身的全局与项目划分也仅是一个文件划分”+(库默认看全部项目；项目只是筛选与归属，
              不要求先选中项目才能看库)。 -->
         <!-- user:“全修，但是不要过度工程化”+(单项目也用现有筛选器进入该项目的归档文件夹)。 -->
-        <!-- (项目筛选使用应用内菜单)。 -->
+        <!-- user:“下拉菜单不要用原生的”+(项目筛选使用应用内菜单)。 -->
         <UiSelect
           v-if="projectOptions.length"
           v-model="projectFilter"
@@ -45,7 +45,7 @@
     </p>
 
     <!-- 打开失败这类动作错误：就近提示，不顶掉整面墙。 -->
-    <p v-if="actionError" class="full-area-note full-area-note--error" role="alert" data-materials-action-error><SundayStatusMark kind="error" :size="18" />
+    <p v-if="actionError" class="full-area-note full-area-note--error" role="alert" data-materials-action-error>
       {{ actionError }}<button class="library-link" type="button" @click="actionError = ''">{{ t("知道了") }}</button>
     </p>
 
@@ -114,8 +114,8 @@
     </nav>
 
     <p v-if="!projectId && !projectOptions.length" class="full-area-note">{{ t("还没有项目 — 先建一个项目，资料库会把文件归到它下面。") }}</p>
-    <p v-else-if="loading && !items.length" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在读取资料库…") }}</p>
-    <p v-else-if="error" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" />
+    <p v-else-if="loading && !items.length" class="full-area-note" role="status">{{ t("正在读取资料库…") }}</p>
+    <p v-else-if="error" class="full-area-note full-area-note--error" role="alert">
       {{ error }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button>
     </p>
 
@@ -143,7 +143,7 @@
       <!-- user:“去找四个库中用户体验最差的点，处理掉”+(筛选没命中时说清楚是“没有匹配”，
            并给一键清除；不再把“没匹配”冒充成“库是空的”，也不再因为存在文件夹而留白)。 -->
       <div v-else-if="!visible.length && hasFilter" class="full-area-empty" data-materials-no-results>
-        <SundayStatusMark class="full-area-empty-icon" kind="empty" />
+        <span class="full-area-empty-icon" aria-hidden="true"><SearchX :size="18" :stroke-width="1.8" /></span>
         <h2 class="full-area-empty-title">{{ t("没有匹配的文件") }}</h2>
         <p class="full-area-empty-hint">{{ t("换个关键词，或清除筛选条件。") }}</p>
         <button class="library-button" type="button" data-materials-clear-filters @click="clearFilters">{{ t("清除筛选") }}</button>
@@ -151,7 +151,7 @@
 
       <!-- 空态：只有这一层既没有直属文件、也没有子层时才算空 -->
       <div v-else-if="!visible.length && !childFolders.length" class="full-area-empty" data-materials-empty>
-        <SundayStatusMark class="full-area-empty-icon" kind="empty" />
+        <span class="full-area-empty-icon" aria-hidden="true"><Folder :size="18" :stroke-width="1.8" /></span>
         <h2 class="full-area-empty-title">{{ emptyTitle }}</h2>
         <p class="full-area-empty-hint">{{ t("上传文件，或让助手把要留存的产出归入资料库。") }}</p>
         <button class="library-button library-button--primary" type="button" data-materials-empty-upload :disabled="!uploadFiles || uploading" @click="uploadHere">{{ t("上传文件") }}</button>
@@ -336,7 +336,7 @@
       </div>
     </template>
 
-    <!-- (用户能从条目查看实际用法和记录的使用位置)。 -->
+    <!-- user:“那你就去完成”+(用户能从条目查看实际用法和记录的使用位置)。 -->
     <Teleport to="body">
       <div v-if="usageItem" class="compare-dimmer" @click.self="closeUsage" @keydown.esc.stop.prevent="closeUsage">
         <section class="compare-panel" role="dialog" aria-modal="true" :aria-label="usageItem.name" data-material-usage-details>
@@ -436,7 +436,7 @@
       />
     </div>
 
-    <p v-if="sendNotice" class="full-area-note" role="status" data-materials-send-notice><SundayStatusMark kind="notice" :size="18" />
+    <p v-if="sendNotice" class="full-area-note" role="status" data-materials-send-notice>
       {{ sendNotice }}<button class="library-link" type="button" @click="sendNotice = ''">{{ t("知道了") }}</button>
     </p>
   </section>
@@ -444,7 +444,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 import LibraryViewToggle from '@/components/LibraryViewToggle.vue'
 import UiSelect from '@/components/UiSelect.vue'
@@ -468,6 +467,7 @@ import {
   MoreHorizontal,
   Play,
   Plus,
+  SearchX,
   Star,
 } from 'lucide-vue-next'
 import type { ProjectArtifact } from '@/types.ts'
@@ -669,7 +669,7 @@ let thumbObserver: IntersectionObserver | null = null
 const observedCards = new Set<HTMLElement>()
 // 请求结束才归还额度，切换项目只让旧结果失效，不是假装请求已取消。
 let activePreviews = 0
-// (分屏用 v-show
+// user:“当库这种资源消耗极大的页面分屏哪怕处于隐藏状态，也在不停的消耗资源”+(分屏用 v-show
 // 保活，隐藏的库页仍会跟着成果信号重载；这里用它自己的根节点是否在视口里判断真实可见性)。
 const paneVisible = ref(true)
 let rootObserver: IntersectionObserver | null = null
@@ -697,7 +697,7 @@ async function loadThumb(item: ProjectArtifact, revision: number): Promise<void>
   }
 }
 
-// (卡片滚进视野才取封面：以前一打开资料库就把整库
+// user:“把这个做成按需加载”+(卡片滚进视野才取封面：以前一打开资料库就把整库
 // 261 份媒体全部拉一遍，现在只取用户真正看到的那几屏)。
 function takeNextPreview(root: HTMLElement): PreviewJob | undefined {
   // 明确点开的对比先取；普通卡片只取仍可见、仍在墙上的。
@@ -831,7 +831,7 @@ function coverLabel(item: ProjectArtifact): string {
 }
 
 onMounted(() => {
-  // (根节点离开视口或整块 display:none 时
+  // user:“哪怕处于隐藏状态，也在不停的消耗资源”+(根节点离开视口或整块 display:none 时
   // 暂停取数与封面队列，重新出现时补一次)。
   if (typeof IntersectionObserver !== 'undefined' && rootEl.value) {
     rootObserver = new IntersectionObserver((entries) => {
@@ -899,7 +899,7 @@ watch(() => props.projects, () => {
 let reloadTimer: ReturnType<typeof setTimeout> | null = null
 watch(() => props.artifactSignal, (signal) => {
   if (!isArtifactSignal(signal)) return
-  // (每写一份成果就重建整面墙，会把正在流式输出的
+  // user:“桌面端出字卡卡的”+(每写一份成果就重建整面墙，会把正在流式输出的
   // 回复挤在后面；信号合并到静默 400ms 之后再取一次)。
   if (reloadTimer) clearTimeout(reloadTimer)
   reloadTimer = setTimeout(() => {
@@ -959,7 +959,7 @@ function workRootOf(item: ProjectArtifact): string {
 }
 
 /** 有没有正在生效的筛选（关键词 / 标签 / 非「全部」页签）——空态据此区分“没匹配”与“库是空的”。 */
-// (评分是筛选门槛，可与标签、搜索合用，不改变排序)。
+// user:“支持分组分类打 tag 评分重命名，筛选排序搜索”+(评分是筛选门槛，可与标签、搜索合用，不改变排序)。
 const filteringCards = computed(() => Boolean(query.value.trim()) || Boolean(activeTag.value) || minRating.value !== '0')
 const hasFilter = computed(() => filteringCards.value
   || (projectOptions.value.length > 0 && Boolean(projectFilter.value))
@@ -1001,7 +1001,7 @@ const visible = computed(() => {
   }
   return [...list].sort((left, right) => {
     if (sort.value === 'name') return left.name.localeCompare(right.name)
-    // (人和 Agent 都能按星级挑素材，同分看最近使用)。
+    // user:“那你就去完成”+(人和 Agent 都能按星级挑素材，同分看最近使用)。
     if (sort.value === 'rating') {
       const rating = (right.rating ?? 0) - (left.rating ?? 0)
       if (rating) return rating
@@ -1013,7 +1013,7 @@ const visible = computed(() => {
 })
 
 const statsLine = computed(() => {
-  // (手机取不到存储统计时仍显示实际文件数量)。
+  // user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(手机取不到存储统计时仍显示实际文件数量)。
   const count = stats.value?.count ?? items.value.length
   const label = stats.value
     ? t("{0} 个文件 · {1}", { 0: count, 1: formatBytes(stats.value.bytes) })
@@ -1073,7 +1073,7 @@ function isCssPreview(item: ProjectArtifact): boolean {
   return item.mime_type === 'text/css' || fileExtension(item.path || item.name).toLowerCase() === 'css'
 }
 
-// (渲染只读缓存，进入视野或主动打开对比才读原文件)。
+// user:“收集的前端样式渲染出来展示”+(渲染只读缓存，进入视野或主动打开对比才读原文件)。
 function htmlPreviewFor(item: ProjectArtifact): string {
   return htmlPreviews.value[item.artifact_id] ?? ''
 }
@@ -1098,7 +1098,7 @@ async function loadCssPreview(item: ProjectArtifact, revision: number): Promise<
     const result = await props.requestRpc('artifact.text', { artifact_id: item.artifact_id })
     const text = String(result.text ?? '')
     if (!text || revision !== thumbRevision) return
-    // (有用法示例的 CSS 直接用原文件渲染，进入视野才获取)。
+    // user:“以易用和美观为第一性，同时保障性能”+(有用法示例的 CSS 直接用原文件渲染，进入视野才获取)。
     const example = item.usage?.example?.trim()
     if (example?.startsWith('<')) {
       const theme = window.getComputedStyle(rootEl.value || document.documentElement)
@@ -1226,7 +1226,7 @@ const splitWorkspace = useOptionalWorkspace()
  * (资料库点击先按类型进分屏，分屏用不了才交给系统默认应用)。
  */
 async function openDefault(item: ProjectArtifact): Promise<void> {
-  // (整版资料库点开文件要先收起自己、
+  // user:“点产物，出现分屏是直接把 agent 区给占了”+(整版资料库点开文件要先收起自己、
   // 再让分屏出现在右边；这段收口只有宿主知道，所以优先走宿主给的回调)。
   if (props.openProjectFile) {
     const actual = await resolveActualPath(item)

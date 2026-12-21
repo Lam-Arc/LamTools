@@ -28,7 +28,7 @@ class ConnectionEntry(BaseModel):
     @field_validator("at", mode="before")
     @classmethod
     def native_timestamp(cls, value: object) -> object:
-        # (原生客户端提交毫秒时间戳，电脑以原有 UTC 格式落盘)。
+        # user:“同步”+(原生客户端提交毫秒时间戳，电脑以原有 UTC 格式落盘)。
         if type(value) is int and 0 <= value < 253402300799000:
             return datetime.fromtimestamp(value / 1000, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         return value
@@ -66,7 +66,7 @@ def create_mobile_diagnostics_router(data_dir: Path) -> APIRouter:
             cursor = entries[-1]["id"]
             history = (stored["entries"] + entries)[-MAX_ENTRIES_PER_STREAM:]
             root.mkdir(parents=True, exist_ok=True)
-            # (确认前原子保存，重连重发时按序号去重)。
+            # user:“让连接上自动在电脑端更新手机端日志，能做到吗？方便排查”+(确认前原子保存，重连重发时按序号去重)。
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as pending:
                 temporary = Path(pending.name)
                 try:

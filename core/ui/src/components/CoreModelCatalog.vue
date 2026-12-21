@@ -2,7 +2,7 @@
   <div
     ref="catalogEl"
     class="mc"
-    :class="{ 'mc--local': localOpen, 'mc--inspector': inspectorOpen && !creatingProvider, 'mc--overlay': overlayInspector, 'mc--narrow': narrowCatalog }"
+    :class="{ 'mc--local': localOpen, 'mc--inspector': inspectorOpen && !centeredCreation, 'mc--overlay': overlayInspector, 'mc--narrow': narrowCatalog }"
     data-model-catalog
   >
     <!-- (保留目录的搜索、视图和滚动状态，管理本机模型不另开应用。) -->
@@ -58,7 +58,7 @@
         </button>
       </div>
 
-      <!--
+      <!-- user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+
            (在模型与供应商页直接选择后台模型，并说明聊天模型兜底。) -->
       <div v-if="rpc" class="mc-background">
         <div class="mc-background-control">
@@ -202,7 +202,7 @@
     </section>
 
     <div v-if="noticeText" class="mc-notice" role="status">
-      <span><SundayStatus kind="notice">{{ noticeText }}</SundayStatus></span>
+      <span>{{ noticeText }}</span>
       <button class="mc-icon mc-icon--xs" type="button" @click="noticeText = ''"><X :size="12" aria-hidden="true" /></button>
     </div>
 
@@ -210,7 +210,7 @@
     <div ref="wallEl" class="mc-wall" :inert="draft ? true : undefined">
       <template v-if="providers.length">
         <section
-          v-for="shelf in shelves"
+          v-for="shelf in displayShelves"
           :key="shelf.id"
           class="mc-shelf"
           :data-shelf="shelf.kind"
@@ -308,50 +308,69 @@
           <div v-if="shelf.models.length" class="mc-tiles">
             <!-- user:“停用和启用在卡片上搞个开关”+(开关放在卡片右上角，独立于卡片按钮，
                  点开关只切启停，不会顺带打开右侧检查器。) -->
-            <div
-              v-for="model in shelf.models"
-              :key="model.id"
-              class="mc-tile-wrap"
-              :data-model-tile="model.id"
-            >
-              <button
-                class="mc-tile"
-                :class="{ 'is-selected': selection?.kind === 'model' && selection.id === model.id, 'is-off': model.enabled === false }"
-                type="button"
-                :data-model-card="model.id"
-                @click="openModel(model)"
+            <template v-for="(model, index) in shelf.models" :key="model.id">
+              <div v-if="!query && index === shelf.firstDisabledIndex" class="mc-disabled-details">
+                <button
+                  class="mc-disabled-details__toggle"
+                  type="button"
+                  :aria-expanded="expandedShelfDetails.has(shelf.id)"
+                  data-disabled-model-details
+                  @click="toggleDisabledDetails(shelf.id)"
+                >
+                  <span>{{ t('未启用模型（{0}）', { 0: shelf.models.length - index }) }}</span>
+                  <span class="mc-disabled-details__action">
+                    {{ expandedShelfDetails.has(shelf.id) ? t('收起') : t('展开') }}
+                    <ChevronDown :size="13" :stroke-width="1.9" aria-hidden="true" />
+                  </span>
+                </button>
+              </div>
+              <div
+                v-if="model.enabled !== false || query || expandedShelfDetails.has(shelf.id)"
+                class="mc-tile-wrap"
+                :class="{ 'is-compact': model.enabled === false }"
+                :data-model-tile="model.id"
               >
-                <span class="mc-tile-top">
-                  <span v-if="model.is_default" class="mc-fallback-dot" :title="t('兜底模型：没有任何会话偏好时使用')" />
-                  <span class="mc-tile-name">{{ modelName(model) }}</span>
-                </span>
-                <span class="mc-tile-id">{{ catalogView === 'group' ? `${providerName(model.provider_id)} · ${model.model_id || model.id}` : (model.model_id || model.id) }}</span>
-                <span class="mc-tile-foot">
-                  <span class="mc-caps" :title="capabilityTitle(model)" aria-hidden="true">
-                    <span class="mc-cap-glyph">文</span>
-                    <span v-if="isVision(model)" class="mc-cap-glyph">视</span>
-                    <!-- user:“实现...”+(输出类型要在模型列表里看得见，不然只有点进编辑才知道。) -->
-                    <span v-if="outputTypeOf(model) !== 'text'" class="mc-cap-glyph">{{ outputGlyph(model) }}</span>
-                    <span v-if="model.thinking_supported" class="mc-cap-glyph">推</span>
+                <button
+                  class="mc-tile"
+                  :class="{ 'is-selected': selection?.kind === 'model' && selection.id === model.id, 'is-off': model.enabled === false }"
+                  type="button"
+                  :data-model-card="model.id"
+                  @click="openModel(model)"
+                >
+                  <span class="mc-tile-top">
+                    <span v-if="model.is_default" class="mc-fallback-dot" :title="t('兜底模型：没有任何会话偏好时使用')" />
+                    <span class="mc-tile-name" :title="modelName(model)">{{ modelName(model) }}</span>
                   </span>
-                  <svg v-if="usageOfModel(model.id).tokens" class="mc-tile-spark" viewBox="0 0 44 14" preserveAspectRatio="none" aria-hidden="true">
-                    <path :d="sparkPath(model.id)" />
-                  </svg>
-                  <span class="mc-tile-usage">
-                    <b v-if="usageOfModel(model.id).tokens">{{ formatTokens(usageOfModel(model.id).tokens) }}</b>
-                    <i v-if="usageOfModel(model.id).cost !== null">{{ formatCost(usageOfModel(model.id).cost) }}</i>
-                  </span>
-                </span>
-              </button>
-              <SundaySwitch
-                class="mc-tile-switch"
-                :model-value="model.enabled !== false"
-                :label="model.enabled === false ? t('启用这个模型') : t('停用这个模型')"
-                size="sm"
-                :data-model-tile-toggle="model.id"
-                @update:model-value="(value: boolean) => toggleModelEnabled(model, value)"
-              />
-            </div>
+                  <template v-if="model.enabled !== false">
+                    <span class="mc-tile-id">{{ catalogView === 'group' ? `${providerName(model.provider_id)} · ${model.model_id || model.id}` : (model.model_id || model.id) }}</span>
+                    <span class="mc-tile-foot">
+                      <span class="mc-caps" :title="capabilityTitle(model)" aria-hidden="true">
+                        <span class="mc-cap-glyph">文</span>
+                        <span v-if="isVision(model)" class="mc-cap-glyph">视</span>
+                        <!-- user:“实现...”+(输出类型要在模型列表里看得见，不然只有点进编辑才知道。) -->
+                        <span v-if="outputTypeOf(model) !== 'text'" class="mc-cap-glyph">{{ outputGlyph(model) }}</span>
+                        <span v-if="model.thinking_supported" class="mc-cap-glyph">推</span>
+                      </span>
+                      <svg v-if="usageOfModel(model.id).tokens" class="mc-tile-spark" viewBox="0 0 44 14" preserveAspectRatio="none" aria-hidden="true">
+                        <path :d="sparkPath(model.id)" />
+                      </svg>
+                      <span class="mc-tile-usage">
+                        <b v-if="usageOfModel(model.id).tokens">{{ formatTokens(usageOfModel(model.id).tokens) }}</b>
+                        <i v-if="usageOfModel(model.id).cost !== null">{{ formatCost(usageOfModel(model.id).cost) }}</i>
+                      </span>
+                    </span>
+                  </template>
+                </button>
+                <SundaySwitch
+                  class="mc-tile-switch"
+                  :model-value="model.enabled !== false"
+                  :label="model.enabled === false ? t('启用这个模型') : t('停用这个模型')"
+                  size="sm"
+                  :data-model-tile-toggle="model.id"
+                  @update:model-value="(value: boolean) => toggleShelfModel(model, value)"
+                />
+              </div>
+            </template>
             <button
               v-if="shelf.provider && mayAddModel(shelf.provider) && shelf.models.length < 4"
               class="mc-tile mc-tile--slot"
@@ -431,7 +450,7 @@
     <div
       v-if="draft"
       class="mc-draft-catcher editor-overlay"
-      :class="{ 'mc-draft-catcher--provider-create': creatingProvider }"
+      :class="{ 'mc-draft-catcher--clear': centeredCreation }"
       aria-hidden="true"
       @pointerdown="requestDraftDismiss"
     />
@@ -441,8 +460,8 @@
       v-if="inspectorOpen"
       ref="inspectorEl"
       class="mc-inspector"
-      :class="{ 'mc-inspector--provider-create': creatingProvider, 'mc-inspector--directory': creatingProvider && wideDirectory }"
-      :style="overlayInspector && !creatingProvider ? overlayInspectorStyle : undefined"
+      :class="{ 'mc-inspector--centered-create': centeredCreation, 'mc-inspector--provider-create': creatingProvider, 'mc-inspector--directory': creatingProvider && wideDirectory }"
+      :style="overlayInspector && !centeredCreation ? overlayInspectorStyle : undefined"
       :aria-label="draft ? undefined : t('详情')"
       :role="draft ? 'dialog' : undefined"
       :aria-modal="draft ? true : undefined"
@@ -590,7 +609,7 @@
             <span>{{ t('显示名称') }}</span>
             <input v-model.trim="draft.displayName" data-model-display-name :placeholder="t('留空时使用模型 ID')" />
           </label>
-          <!-- (其余可检索、手选添加，仍可直接手输 ID。) -->
+          <!-- user:“优选一些模型启用，其他默认不启用”+(其余可检索、手选添加，仍可直接手输 ID。) -->
           <div v-if="availableDirectoryModels.length" class="mc-field">
             <span>{{ t('选择模型') }}</span>
             <UiSelect
@@ -921,6 +940,7 @@ import { gsap } from 'gsap'
 import {
   ArrowUpRight,
   Brain,
+  ChevronDown,
   Cpu,
   Eye,
   EyeOff,
@@ -1096,11 +1116,13 @@ const groupFilter = ref('all')
 const capabilityFilter = ref('all')
 const statusFilter = ref('all')
 const sortMode = ref<ModelSort>('usage')
+const expandedShelfDetails = reactive(new Set<string>())
 const hoverBar = ref(-1)
 
 const selection = ref<Selection | null>(null)
 const draft = ref<Draft | null>(null)
 const creatingProvider = computed(() => draft.value?.kind === 'provider' && draft.value.mode === 'create')
+const centeredCreation = computed(() => creatingProvider.value || (draft.value?.kind === 'model' && draft.value.mode === 'create'))
 const draftError = ref('')
 const saving = ref(false)
 const showKey = ref(false)
@@ -1123,15 +1145,14 @@ const overlayInspectorStyle = computed(() => {
     // user:“把这个卡片给我放到中间，你看现在下面确认键是点不着的”+(贴底会让卡片下缘钻到
     // 底部导航后面，保存键点不到；窄屏改成正中间的一张卡，上下都留出空档，内部可滚动)。
     return {
-      top: '50%',
-      right: 'auto',
-      bottom: 'auto',
-      left: '50%',
+      inset: '0',
+      margin: 'auto',
+      height: 'max-content',
       width: 'calc(100vw - 24px)',
       maxWidth: '560px',
       maxHeight: 'calc(100dvh - 150px)',
-      transform: 'translate(-50%, -50%)',
       borderRadius: '16px',
+      cornerShape: 'var(--sunday-g2-corner, superellipse(2))',
       paddingBottom: 'var(--space-4)',
     }
   }
@@ -1329,6 +1350,8 @@ const shelves = computed<ShelfModel[]>(() => {
     return statusFilter.value === 'ready' ? ready : !ready
   }
   const sortModels = (models: CoreSettingsModel[]) => [...models].sort((a, b) => {
+    const enabledFirst = Number(a.enabled === false) - Number(b.enabled === false)
+    if (enabledFirst !== 0) return enabledFirst
     if (sortMode.value === 'name') return modelName(a).localeCompare(modelName(b))
     if (sortMode.value === 'usage') {
       const delta = usageOfModel(b.id).tokens - usageOfModel(a.id).tokens
@@ -1389,6 +1412,17 @@ const shelves = computed<ShelfModel[]>(() => {
     }))
     .filter(shelf => shelf.models.length > 0 || (!query.value && activeFilterCount.value === 0))
 })
+
+const displayShelves = computed(() => shelves.value.map(shelf => ({
+  ...shelf,
+  firstDisabledIndex: shelf.models.findIndex(model => model.enabled === false),
+})))
+
+function toggleDisabledDetails(shelfId: string): void {
+  if (expandedShelfDetails.has(shelfId)) expandedShelfDetails.delete(shelfId)
+  else expandedShelfDetails.add(shelfId)
+}
+
 
 const usageBars = computed(() => {
   const days = usage.value?.daily || []
@@ -1905,6 +1939,19 @@ function openModelCreate(providerId: string): void {
   })
 }
 
+/** Composer shortcut and directory buttons share the same editor and draft guard. */
+function requestModelCreate(preferredId?: string): void {
+  const candidates = props.providers.filter(mayAddModel)
+  const preferred = candidates.find(item => item.id === preferredId)
+  if (preferred) return openModelCreate(preferred.id)
+  const remote = candidates.filter(item => !item.extra?.local_runtime)
+  if (remote.length) return openModelCreate(!preferredId && remote.length === 1 ? remote[0].id : '')
+  if (candidates.length) return openLocal(candidates.length === 1 ? candidates[0] : undefined)
+  openProviderCreate()
+}
+
+defineExpose({ requestModelCreate })
+
 const modelDirectory = computed(() => {
   const current = draft.value
   if (current?.kind !== 'model' || current.mode !== 'create') return
@@ -1922,7 +1969,7 @@ function knownDraftModel(current: ModelDraft) {
   return inferKnownModel(current.modelId, provider?.base_url, modelDirectory.value)
 }
 
-// (新建时按模型 ID 预填，保留手动修改的字段。)
+// user:“最好别看命名，去看 iD”+(新建时按模型 ID 预填，保留手动修改的字段。)
 watch(() => draft.value?.kind === 'model' ? [draft.value.modelId, draft.value.providerId] : undefined, () => {
   const current = draft.value
   if (current?.kind !== 'model' || current.mode !== 'create') return
@@ -1984,7 +2031,7 @@ function applyPreset(presetId: string): void {
   draft.value.presetId = presetId
   draft.value.presetModelId = ''
   const preset = PROVIDER_PRESETS.find(item => item.id === presetId)
-  // (切换连接时不沿用另一家的地址、适配或密钥)。
+  // user:“让Astra ultra去做模型协议适配，覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(切换连接时不沿用另一家的地址、适配或密钥)。
   draft.value.name = preset?.name || ''
   draft.value.apiType = preset?.apiType || 'openai'
   draft.value.baseUrl = preset?.baseUrl || ''
@@ -2064,7 +2111,7 @@ async function saveProviderDraft(current: Extract<Draft, { kind: 'provider' }>):
     draftError.value = t('适配参数必须是 JSON 对象')
     return false
   }
-  // (更新是部分合并；切换协议时需显式覆盖原配置。)
+  // user:“同时因数量激增，UI同步重做”+(更新是部分合并；切换协议时需显式覆盖原配置。)
   const previous = current.mode === 'update' && props.providers.find(provider => provider.id === current.id)
   if (previous && (previous.base_url !== current.baseUrl.trim() || (previous.api_type || 'openai') !== current.apiType)) {
     delete extra.model_directory_id
@@ -2238,6 +2285,17 @@ function modelUpdatePayload(model: CoreSettingsModel, enabled: boolean): CoreSet
     ...(pricing ? { pricing } : {}),
   }
 }
+
+async function toggleShelfModel(model: CoreSettingsModel, enabled: boolean): Promise<void> {
+  const active = !enabled ? document.activeElement : null
+  const shelf = active instanceof Element && active.closest('[data-model-tile-toggle]')?.getAttribute('data-model-tile-toggle') === model.id
+    ? active.closest('.mc-shelf') : null
+  await toggleModelEnabled(model, enabled)
+  if (shelf && !active?.isConnected && document.activeElement === document.body) {
+    shelf.querySelector<HTMLButtonElement>('[data-disabled-model-details]')?.focus({ preventScroll: true })
+  }
+}
+
 
 async function toggleModelEnabled(model: CoreSettingsModel, enabled: boolean): Promise<void> {
   if (model.enabled === enabled) return

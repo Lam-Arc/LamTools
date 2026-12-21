@@ -1,16 +1,11 @@
-"""Cache stability of the memory injection.
+"""Cache stability at automatic-memory turn boundaries.
 
-PRD 4.2 asks that injected cognition stays stable so prompt caches are not
-invalidated.  This suite proves that at the request boundary, not by reasoning:
-
-* the leading system prompt is byte-identical before and after a memory change;
-* the change appears once, as a tail notice, and only once;
-* the next turn keeps the same frozen prefix (the epoch rides the snapshot);
-* a re-seed (what compaction does) is the only point where the prefix changes;
-* nothing in the injected text is volatile, so an unchanged library renders
-  identically on every load;
-* Dreaming writing the same content again is a no-op, so it cannot cause churn;
-* turning the switch off is reported as a deletion at the tail, not a rewrite.
+- In a live turn (including compaction), background writes affect neither the
+  leading prompt nor a tail notice.
+- A new turn sees the current memory. Unchanged memory preserves the same
+  leading prefix; actual changed content is included only once.
+- Disabling automatically injected memory removes the prefix content, and the
+  store and manual memory functions remain intact.
 """
 
 from __future__ import annotations
@@ -67,8 +62,10 @@ def _kit(monkeypatch, work_root: Path) -> CoreBaseAgentKit:
     return kit
 
 
-def _state(work_root: Path, *, epoch: dict | None = None, session: str = "s1") -> RuntimeState:
-    metadata = {"work_root": str(work_root)}
+def _state(
+    work_root: Path, *, epoch: dict | None = None, session: str = "s1", turn_id: str = "turn-1",
+) -> RuntimeState:
+    metadata = {"work_root": str(work_root), "turn_id": turn_id}
     if epoch is not None:
         metadata[MOVABLE_CONTEXT_METADATA_KEY] = epoch
     return RuntimeState(session_id=session, metadata=metadata)
@@ -86,7 +83,7 @@ def project_work(tmp_path: Path) -> Path:
 
 
 @pytest.mark.asyncio
-async def test_memory_change_never_rewrites_the_frozen_prefix(monkeypatch, project_work):
+async def test_live_memory_change_never_rewrites_or_appends_to_the_frozen_prompt(monkeypatch, project_work):
     memory.write_core_document(
         memory.SCOPE_PROJECT, project_work, "# 项目认知\n用户偏好方案先行。\n"
     )
@@ -98,7 +95,7 @@ async def test_memory_change_never_rewrites_the_frozen_prefix(monkeypatch, proje
     assert "用户偏好方案先行。" in prefix
     assert _notices(first) == []
 
-    # The user (or the memory tool) edits the document mid-epoch.
+    # The backing memory document changes after this turn already started.
     memory.write_core_document(
         memory.SCOPE_PROJECT,
         project_work,
@@ -106,18 +103,13 @@ async def test_memory_change_never_rewrites_the_frozen_prefix(monkeypatch, proje
     )
     second = await kit.build_model_request(state, PromptContext(session_id="s1"))
 
-    # The cached prefix must be byte-identical; only the tail changes.
     assert str(second.messages[0].content) == prefix
-    assert "新增的长期约束" not in str(second.messages[0].content)
-
-    notices = _notices(second)
-    assert len(notices) == 1
-    assert second.messages[-1] is notices[0], "the notice must be the request tail"
-    assert "新增的长期约束" in str(notices[0].content)
+    assert all("新增的长期约束" not in str(message.content) for message in second.messages)
+    assert _notices(second) == []
 
 
 @pytest.mark.asyncio
-async def test_a_change_is_announced_exactly_once(monkeypatch, project_work):
+async def test_next_turn_includes_current_memory_once_without_a_tail_notice(monkeypatch, project_work):
     memory.write_core_document(memory.SCOPE_PROJECT, project_work, "# 认知\n第一版。\n")
     kit = _kit(monkeypatch, project_work)
     state = _state(project_work)
@@ -125,16 +117,20 @@ async def test_a_change_is_announced_exactly_once(monkeypatch, project_work):
 
     memory.write_core_document(memory.SCOPE_PROJECT, project_work, "# 认知\n第二版。\n")
     second = await kit.build_model_request(state, PromptContext(session_id="s1"))
-    assert len(_notices(second)) == 1
+    assert _notices(second) == []
+    assert "第二版。" not in str(second.messages[0].content)
 
-    # Nothing changed since: the next request must not repeat the notice.
+    state.metadata["turn_id"] = "turn-2"
     third = await kit.build_model_request(state, PromptContext(session_id="s1"))
     assert _notices(third) == []
-    assert str(third.messages[0].content) == str(second.messages[0].content)
+    assert str(third.messages[0].content).count("第二版。") == 1
+    state.metadata["turn_id"] = "turn-3"
+    fourth = await kit.build_model_request(state, PromptContext(session_id="s1"))
+    assert str(fourth.messages[0].content) == str(third.messages[0].content)
 
 
 @pytest.mark.asyncio
-async def test_next_turn_keeps_the_same_frozen_prefix(monkeypatch, project_work):
+async def test_new_turn_restored_from_previous_epoch_uses_current_memory(monkeypatch, project_work):
     memory.write_core_document(memory.SCOPE_PROJECT, project_work, "# 认知\n原始内容。\n")
     kit = _kit(monkeypatch, project_work)
     first_turn = _state(project_work)
@@ -146,16 +142,16 @@ async def test_next_turn_keeps_the_same_frozen_prefix(monkeypatch, project_work)
     memory.write_core_document(
         memory.SCOPE_PROJECT, project_work, "# 认知\n原始内容。\n下一轮才加上的内容。\n"
     )
-    second_turn = _state(project_work, epoch=epoch)
+    second_turn = _state(project_work, epoch=epoch, turn_id="turn-2")
     next_request = await kit.build_model_request(second_turn, PromptContext(session_id="s1"))
 
-    assert str(next_request.messages[0].content) == prefix
-    assert "下一轮才加上的内容" not in str(next_request.messages[0].content)
-    assert "下一轮才加上的内容" in str(_notices(next_request)[0].content)
+    assert str(next_request.messages[0].content) != prefix
+    assert "下一轮才加上的内容" in str(next_request.messages[0].content)
+    assert _notices(next_request) == []
 
 
 @pytest.mark.asyncio
-async def test_compaction_reseed_is_the_only_prefix_change(monkeypatch, project_work):
+async def test_compaction_in_the_current_turn_does_not_read_new_memory(monkeypatch, project_work):
     memory.write_core_document(memory.SCOPE_PROJECT, project_work, "# 认知\n旧内容。\n")
     kit = _kit(monkeypatch, project_work)
     state = _state(project_work)
@@ -163,15 +159,15 @@ async def test_compaction_reseed_is_the_only_prefix_change(monkeypatch, project_
     old_prefix = str(request.messages[0].content)
 
     memory.write_core_document(
-        memory.SCOPE_PROJECT, project_work, "# 认知\n旧内容。\n压缩后应出现的内容。\n"
+        memory.SCOPE_PROJECT, project_work, "# 认知\n旧内容。\n下一轮才应出现的内容。\n"
     )
-    # What a successful compaction does: re-seed from the latest blocks.
+    # Compaction may re-seed other blocks, but retains this turn’s memory.
     kit.rebuild_movable_system_context(state)
     reseeded = await kit.build_model_request(state, PromptContext(session_id="s1"))
 
     new_prefix = str(reseeded.messages[0].content)
-    assert new_prefix != old_prefix
-    assert "压缩后应出现的内容" in new_prefix
+    assert new_prefix == old_prefix
+    assert "下一轮才应出现的内容" not in new_prefix
     assert _notices(reseeded) == [], "a fresh epoch has no diffs to report"
 
 
@@ -243,6 +239,7 @@ async def test_switch_off_rebuilds_the_prefix_so_it_takes_effect(monkeypatch, pr
         assert _notices(disabled) == [], "a rebuild is the update; no tail diff is needed"
 
         memory_settings.set_memory_enabled(True)
+        state.metadata["turn_id"] = "turn-2"
         reopened = await kit.build_model_request(state, PromptContext(session_id="s1"))
         assert "不应再注入。" in str(reopened.messages[0].content)
     finally:

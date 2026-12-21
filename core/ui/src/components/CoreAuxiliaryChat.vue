@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowDown, ArrowUpRight, ChevronDown, MessageCircle, Quote, RotateCw } from 'lucide-vue-next'
 import ChatThread from './ChatThread.vue'
@@ -83,14 +81,14 @@ onMounted(() => { if (props.visible && keyboardActive()) input.value?.focus({ pr
       </div>
       <button class="split-text-button" type="button" @click="jumpSource">回到原文</button>
     </details>
-    <p v-if="connecting" class="split-content-notice" role="status"><SundayStatus kind="loading">正在恢复对话…</SundayStatus></p>
-    <p v-if="error" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ error }} <button v-if="tab.resource && !connecting" class="split-icon-button" aria-label="重新连接辅助对话" type="button" @click="restore"><RotateCw :size="13" /></button></p>
+    <p v-if="connecting" class="split-content-notice" role="status">正在恢复对话…</p>
+    <p v-if="error" class="split-content-error" role="alert">{{ error }} <button v-if="tab.resource && !connecting" class="split-icon-button" aria-label="重新连接辅助对话" type="button" @click="restore"><RotateCw :size="13" /></button></p>
     <div class="auxiliary-scroll-area">
     <div ref="scroller" class="auxiliary-transcript" @scroll.passive="scrollState">
       <button v-if="runtime?.hasMoreHistory.value" type="button" class="split-text-button" @click="runtime.loadMoreHistory">查看更早消息</button>
       <ChatThread v-if="runtime && messages.length" :messages="messages" :transport="environment.transport" :work-root="tab.root" :project-id="tab.projectId" :process-expanded-ids="runtime.processExpandedIds.value" :active-turn-id="runtime.activeTurnId.value" :turn-active="running" :turn-status="runtime.turnState.value" :sub-agent-rows-inert="true" @toggle-process="runtime.toggleProcess" @decision-select="decision" />
       <div v-else-if="!connecting" class="auxiliary-empty"><MessageCircle :size="24" :stroke-width="1.3" /><span>{{ tab.sessionId ? '围绕主聊天，继续讨论' : '在这里，展开另一个想法' }}</span><small>{{ anchor ? '选文作为附加信息，结合聊天上下文回答' : '可阅读上下文与项目内容，主聊天可以继续' }}</small></div>
-      <p v-if="sending || running" class="split-content-notice" role="status"><SundayStatus kind="loading">{{ sending ? '正在发送…' : '正在回答…' }}</SundayStatus></p>
+      <p v-if="sending || running" class="split-content-notice" role="status">{{ sending ? '正在发送…' : '正在回答…' }}</p>
     </div>
     <button v-if="!atBottom" class="auxiliary-latest split-text-button" type="button" @click="bottom"><ArrowDown :size="12" /> 回到最新</button>
     </div>

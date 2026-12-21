@@ -64,45 +64,6 @@ function mountView(rows: unknown[], extra: Record<string, unknown> = {}) {
 const names = (wrapper: ReturnType<typeof mount>) =>
   wrapper.findAll('[data-material]').map(node => node.attributes('data-material'))
 
-/**
- * jsdom 里没有解码器也没有画布：换一个能按剧本发事件的 <video> 与一张假 canvas，
- * 让"取首帧"这条路在测试里能真的走完。
- */
-function stubMedia() {
-  const listeners: Record<string, Array<() => void>> = {}
-  const video = {
-    duration: 12,
-    videoWidth: 1280,
-    videoHeight: 720,
-    currentTime: 0,
-    muted: false,
-    playsInline: false,
-    preload: '',
-    src: '',
-    created: false,
-    addEventListener: (type: string, handler: () => void) => { (listeners[type] ||= []).push(handler) },
-    removeAttribute: () => undefined,
-    load: () => undefined,
-    fire: (type: string) => { for (const handler of listeners[type] || []) handler() },
-  }
-  const canvas = {
-    width: 0,
-    height: 0,
-    getContext: () => ({ drawImage: () => undefined }),
-    toDataURL: () => 'data:image/jpeg;base64,frame',
-  }
-  const original = document.createElement.bind(document)
-  const spy = vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
-    if (tag === 'video') {
-      video.created = true
-      return video as unknown as HTMLElement
-    }
-    if (tag === 'canvas') return canvas as unknown as HTMLElement
-    return original(tag)
-  })
-  return { video, restore: () => spy.mockRestore() }
-}
-
 describe('MaterialsView', () => {
   it('shows the usage line, every pill tab and the cards', async () => {
     const { wrapper } = mountView([
@@ -357,40 +318,34 @@ describe('MaterialsView', () => {
     wrapper.unmount()
   })
 
-  it('paints a video with its first frame and marks it as playable', async () => {
-    const media = stubMedia()
+  it('requests the server video thumbnail rather than decoding an entire video, and releases it on unmount', async () => {
     const originalCreate = URL.createObjectURL
     const originalRevoke = URL.revokeObjectURL
-    const revokeObjectURL = vi.fn()
-    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:clip') })
-    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL })
-    const videoTransport = {
-      request: vi.fn(async () => ({
-        status: 200, headers: { 'content-type': 'video/mp4' }, body: new Uint8Array([1, 2, 3]),
-      })),
-    } as unknown as LamToolsTransport
-
+    const create = vi.fn(() => 'blob:video-thumbnail')
+    const revoke = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: create })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revoke })
+    const request = vi.fn(async () => ({
+      status: 200, headers: { 'content-type': 'image/jpeg' }, body: new Uint8Array([1, 2, 3]),
+    }))
     const { wrapper } = mountView(
       [artifact({ artifact_id: 'v1', name: '片头.mp4', kind: 'video', mime_type: 'video/mp4' })],
-      { transport: videoTransport },
+      { transport: { request } as unknown as LamToolsTransport },
     )
     try {
-      await vi.waitFor(() => expect(media.video.created).toBe(true))
-      media.video.fire('loadeddata')
-      media.video.fire('seeked')
       await vi.waitFor(() => expect(wrapper.find('.material-thumb img').exists()).toBe(true))
-
-      expect(wrapper.get('.material-thumb img').attributes('src')).toBe('data:image/jpeg;base64,frame')
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(request).toHaveBeenCalledWith(expect.objectContaining({ method: 'GET', path: expect.stringContaining('thumb=1') }))
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/jpeg' }))
+      expect(wrapper.get('.material-thumb img').attributes('src')).toBe('blob:video-thumbnail')
       expect(wrapper.find('.material-thumb-play').exists()).toBe(true)
       expect(wrapper.find('.material-cover-icon').exists()).toBe(false)
-      // 视频字节只借来解一帧，解完立刻放掉，不留着一整段视频的内存。
-      expect(revokeObjectURL).toHaveBeenCalledWith('blob:clip')
     } finally {
-      media.restore()
+      wrapper.unmount()
       Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreate })
       Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevoke })
-      wrapper.unmount()
     }
+    expect(revoke).toHaveBeenCalledWith('blob:video-thumbnail')
   })
 
   it('explains an empty library and offers the upload', async () => {

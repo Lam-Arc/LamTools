@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { computed, defineAsyncComponent, ref, type Component } from 'vue'
+import { BookOpen } from 'lucide-vue-next'
 import CoreConfirmDialog from './CoreConfirmDialog.vue'
 import { usePageDraftNavigation } from '@/composables/usePageDraftNavigation'
 import '@/styles/app-page.css'
@@ -15,7 +15,7 @@ const pages: Record<string, Component> = {
   plugins: defineAsyncComponent(() => import('./PluginsShell.vue')),
   account: defineAsyncComponent(() => import('./AccountShell.vue')),
   project: defineAsyncComponent(() => import('./CoreProjectSettings.vue')),
-  // (与其他桌面应用共用 Browser 标签)。
+  // user:“希望sunday能够实现远程控制的功能”+(与其他桌面应用共用 Browser 标签)。
   'remote-desktop': defineAsyncComponent(() => import('./RemoteDesktopView.vue')),
 }
 const props = defineProps<{ page: string; bindings: Record<string, Record<string, any>>; auxiliary?: boolean; browserTab?: boolean }>()
@@ -32,7 +32,7 @@ const bindings = computed(() => {
   if (!props.auxiliary) return binding
   delete binding.ref
   delete binding.onHeading
-  // (主工作区的设置与插件标签继承搜索等入口指定的分区)。
+  // user:“全部都变成browser统一为browser的标签页”+(主工作区的设置与插件标签继承搜索等入口指定的分区)。
   if (!props.browserTab) {
     delete binding.onSectionChange
     delete binding.activeSection
@@ -48,7 +48,7 @@ defineExpose({ requestNavigation, handleBack: () => instance.value?.handleBack?.
   <!-- user:“专门对小屏或者说分屏状态做一下适配”+(主区与辅助屏共用局部宽度容器，内部页面独立适配)。 -->
   <div class="core-app-page" data-ui-id="page.root" :class="{ 'core-app-page--auxiliary': auxiliary }">
     <component :is="pages[page as keyof typeof pages]" v-if="pages[page as keyof typeof pages]" ref="instance" v-bind="bindings" />
-    <div v-else class="split-empty"><SundayStatusMark kind="notice" :size="40" /><span>这个界面暂时无法在分屏中打开</span></div>
+    <div v-else class="split-empty"><BookOpen :size="24" :stroke-width="1.3" /><span>这个界面暂时无法在分屏中打开</span></div>
     <CoreConfirmDialog :open="Boolean(pending)" title="保存修改？" :error="error" :loading="saving" confirm-label="保存并关闭" discard-label="不保存并关闭" @confirm="save" @discard="discard" @cancel="cancel" />
   </div>
 </template>

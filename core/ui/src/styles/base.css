@@ -5,7 +5,7 @@
 * { box-sizing: border-box; }
 *::-webkit-scrollbar { width: 8px; height: 8px; }
 *::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--theme-main-text, #fff) 18%, transparent); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--theme-main-text, #fff) 18%, transparent); border-radius: 999px; corner-shape: round; border: 2px solid transparent; background-clip: content-box; }
 *::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--theme-main-text, #fff) 34%, transparent); }
 
 /* Cross-fade the complete document when theme CSS variables change so the
@@ -63,6 +63,7 @@ button { border: 0; cursor: pointer; background: transparent; }
 ) {
   border: 1px solid color-mix(in srgb, var(--theme-composer-text, var(--text)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background, var(--panel-2)) 70%, transparent);
   color: var(--theme-composer-text, var(--text));
   caret-color: var(--theme-composer-text, var(--text));
@@ -72,6 +73,7 @@ button { border: 0; cursor: pointer; background: transparent; }
 select {
   border: 1px solid color-mix(in srgb, var(--theme-control-text, var(--text)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-control-background, var(--panel-2)) 70%, transparent);
   color: var(--theme-control-text, var(--text));
   padding: var(--space-2);

@@ -19,7 +19,6 @@ export interface ReceiptInput {
   size: number
   relative?: string
   staging_key?: string
-  desktop_key?: string
 }
 export interface LibraryReceipt {
   artifact_id: string

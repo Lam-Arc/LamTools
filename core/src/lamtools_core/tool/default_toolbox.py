@@ -1650,7 +1650,7 @@ class CoreToolbox:
             # 只读搜索与资产编辑不触碰磁盘文件：按 1 级登记，否则未知工具会
             # 落到 3 级并每次弹审批（文件写操作不在这个工具里）。
             self._native_operation_levels[LIBRARY_FILES_TOOL_NAME] = 1
-            self._native_operation_levels[LIBRARY_MOVE_TOOL_NAME] = 2  # (沿用已审批的文件变更档位)
+            self._native_operation_levels[LIBRARY_MOVE_TOOL_NAME] = 2  # user:“那你就去完成”+(沿用已审批的文件变更档位)
             self._native_operation_levels[LIBRARY_NOTE_SAVE_TOOL_NAME] = 2
         for spec in durable_specs:
             self.tool_permissions[spec.name] = spec.permission  # type: ignore[assignment]

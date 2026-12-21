@@ -127,7 +127,7 @@ class RuntimeTurnInput:
     settings_source: Callable[[int], tuple[int, dict[str, Any]] | None] | None = field(
         default=None, repr=False, compare=False
     )
-    # (仅在当前运行收到引导时解析；发布事件和持久存储不放像素。)
+    # user:“比如图片，可以直传”+(仅在当前运行收到引导时解析；发布事件和持久存储不放像素。)
     guidance_attachments: Callable[[str, list[str]], Awaitable[list[dict[str, Any]] | None]] | None = field(
         default=None, repr=False, compare=False
     )
@@ -358,8 +358,14 @@ class _RuntimeTaskEntry:
 class RuntimeTaskRegistry:
     """Track active tasks and stage/offer guidance until checkpoint acknowledgement."""
 
-    def __init__(self, *, background_process_registry: BackgroundProcessRegistry | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        background_process_registry: BackgroundProcessRegistry | None = None,
+        track_work: Callable[[asyncio.Task[Any]], None] | None = None,
+    ) -> None:
         self._entries: dict[str, _RuntimeTaskEntry] = {}
+        self._track_work = track_work
         # user:“修 问题严重的话 就重新设计”+(执行代次保留到任务退出之后，迟到的控制收尾不能作用于新执行)。
         self._control_generations: dict[str, int] = {}
         self._cancel_events: dict[str, asyncio.Event] = {}
@@ -500,6 +506,8 @@ class RuntimeTaskRegistry:
             entry.turn_id = turn_id
         if entry.task is not None and entry.task is not task and not entry.task.done():
             return False
+        if entry.task is not task and self._track_work is not None:
+            self._track_work(task)
         entry.task = task
 
         def _cleanup(done_task: asyncio.Task[Any]) -> None:

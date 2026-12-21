@@ -4,26 +4,34 @@ import { expect, it, vi } from 'vitest'
 import LibraryHomeView from '@/components/LibraryHomeView.vue'
 import { homeQuickActionIds } from '@/split/browserHome'
 
-it('opens project files and materials from the same library while retaining file navigation', async () => {
+it('opens the current project from the local file sidebar without relying on an active session', async () => {
   const openProjectFile = vi.fn()
-  const listFiles = vi.fn(async (_root: string, folder: string) => folder === 'E:/sample'
-    ? [{ name: 'notes', path: 'E:/sample/notes', directory: true }]
-    : [{ name: 'readme.md', path: 'E:/sample/notes/readme.md', directory: false }])
+  const projectRoot = 'E:/Sample'
+  const file = { path: 'e:\\sample\\notes\\readme.txt', name: 'readme.txt', size: 12 }
+  const requestRpc = vi.fn(async (method: string) => {
+    if (method === 'libraryfs.roots') return { roots: [{ path: 'e:\\sample\\', name: '已有位置', kind: 'place' }] }
+    if (method === 'libraryfs.browse') return { path: 'e:\\sample', entries: [file] }
+    if (method === 'libraryfs.preview') return { ...file, text: 'Sample', text_editable: true }
+    return {}
+  })
   const wrapper = mount(LibraryHomeView, {
-    props: { client: {} as never, projectId: 'sample', workRoot: 'E:/sample', platform: 'desktop', requestRpc: async () => ({}), listFiles, openProjectFile },
+    props: { client: { list: async () => [{ id: 'sample', name: '示例项目', workRoot: projectRoot }] } as never, projectId: 'sample', platform: 'desktop', requestRpc, openProjectFile },
     global: { stubs: { MaterialsView: true } },
   })
   try {
     expect(wrapper.find('[data-library-materials]').exists()).toBe(true)
-    await wrapper.get('[data-library-section="files"]').trigger('click')
+    expect(wrapper.find('[data-library-section="files"]').exists()).toBe(false)
+    await wrapper.get('[data-library-section="local"]').trigger('click')
     await flushPromises()
-    await wrapper.get('[role="treeitem"]').trigger('click')
+    expect(wrapper.findAll('.lf-rail-item').some(item => item.text() === '已有位置')).toBe(false)
+    await wrapper.get(`[title="${projectRoot}"]`).trigger('click')
     await flushPromises()
-    await wrapper.get('[data-library-section="materials"]').trigger('click')
-    await wrapper.get('[data-library-section="files"]').trigger('click')
-    await wrapper.findAll('[role="treeitem"]')[1].trigger('click')
-    expect(openProjectFile).toHaveBeenCalledWith('E:/sample/notes/readme.md', { workRoot: 'E:/sample', projectId: 'sample' })
-    expect(listFiles).toHaveBeenCalledTimes(2)
+    expect(requestRpc).toHaveBeenCalledWith('libraryfs.browse', expect.objectContaining({ path: projectRoot }))
+    expect(wrapper.get(`[title="${projectRoot}"]`).attributes('aria-current')).toBe('location')
+    await wrapper.get('[data-path]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[aria-label="编辑文件"]').trigger('click')
+    expect(openProjectFile).toHaveBeenCalledWith(file.path, { workRoot: projectRoot, projectId: 'sample' })
   } finally { wrapper.unmount() }
 })
 

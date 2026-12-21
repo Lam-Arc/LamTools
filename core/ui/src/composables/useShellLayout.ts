@@ -49,7 +49,7 @@ export interface ShellLayoutOptions {
 export function useShellLayout(options: ShellLayoutOptions) {
   const mobilePlatform = options.platform === 'mobile'
   // --- state ---
-  // (窄桌面使用独立的临时开合；宽窗的手动选择仍保留)。
+  // user:“窄屏的时候UI异常，左侧栏应收起”+(窄桌面使用独立的临时开合；宽窗的手动选择仍保留)。
   const dockedLeftOpen = ref(true)
   const overlayLeftOpen = ref(false)
   const rightOpen = ref(false)
@@ -66,12 +66,12 @@ export function useShellLayout(options: ShellLayoutOptions) {
   const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
   const desktopLeftOverlay = computed(() => !mobilePlatform && Boolean(options.compactChrome)
     && viewportWidth.value > 0 && viewportWidth.value <= COMPACT_DESKTOP_WIDTH)
-  // (桌面小窗跟右上远程入口使用同一断点；不影响手机和中等宽度临时侧栏。)
+  // user:“窄屏下也不显示分屏”+(桌面小窗跟右上远程入口使用同一断点；不影响手机和中等宽度临时侧栏。)
   const desktopSingleColumn = computed(() => desktopLeftOverlay.value && viewportWidth.value <= 640)
   const leftOpen = computed({
     get: () => desktopLeftOverlay.value ? overlayLeftOpen.value : dockedLeftOpen.value,
     set: (open: boolean) => {
-      // 设计说明：+(页面暂时隐藏侧栏时，不改写桌面侧栏开合状态)。
+      // user:「窄屏状态下的侧栏」+(页面暂时隐藏侧栏时，不改写桌面侧栏开合状态)。
       if (!mobilePlatform && sidebarCollapsed.value) return
       if (desktopLeftOverlay.value) overlayLeftOpen.value = open
       else dockedLeftOpen.value = open

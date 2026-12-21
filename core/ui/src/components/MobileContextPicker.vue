@@ -21,7 +21,7 @@
 
       <!-- user:“项目不应该和环境放在一个选项内”+(这张面板只说“在哪台设备上跑”；
            项目是会话列表里可折叠的父级，不再和这里混在一起)。 -->
-      <!-- (当前设备是状态行，只有连接行可以点击)。 -->
+      <!-- user:“不需要的入口该删就删，M 的 UI 你全权负责做主”+(当前设备是状态行，只有连接行可以点击)。 -->
       <div class="mobile-context__row is-active" aria-current="true" data-mobile-context-env>
         <MonitorSmartphone :size="18" :stroke-width="1.8" aria-hidden="true" />
         <span class="mobile-context__row-body">
@@ -90,7 +90,7 @@ const emit = defineEmits<{
 }
 
 .mobile-context__sheet {
-  /* (横屏底部面板按内容限宽，背景仍挡住整屏)。 */
+  /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(横屏底部面板按内容限宽，背景仍挡住整屏)。 */
   box-sizing: border-box;
   inline-size: min(100%, 560px);
   margin-inline: auto;

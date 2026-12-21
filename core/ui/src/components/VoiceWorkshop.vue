@@ -364,7 +364,7 @@ onMounted(() => {
 onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
 </script>
 <style scoped>
-.workshop { position:fixed; inset:0; margin:auto; box-sizing:border-box; inline-size:min(960px,calc(100vw - 48px)); max-block-size:calc(100dvh - 48px); overflow:hidden; padding:0; border-radius:var(--radius-lg); background:var(--theme-main-solid,Canvas); color:var(--theme-main-text,CanvasText); border:1px solid color-mix(in srgb,var(--theme-main-text) 16%,transparent); font-family:var(--font-sans); font-size:var(--type-base); line-height:1.5 }
+.workshop { position:fixed; inset:0; margin:auto; box-sizing:border-box; inline-size:min(960px,calc(100vw - 48px)); max-block-size:calc(100dvh - 48px); overflow:hidden; padding:0; border-radius:var(--radius-lg); corner-shape: var(--sunday-g2-corner, superellipse(2)); background:var(--theme-main-solid,Canvas); color:var(--theme-main-text,CanvasText); border:1px solid color-mix(in srgb,var(--theme-main-text) 16%,transparent); font-family:var(--font-sans); font-size:var(--type-base); line-height:1.5 }
 .workshop[open] { display:flex; flex-direction:column }
 .workshop::backdrop { background:color-mix(in srgb,var(--theme-backdrop-text) 32%,transparent) }
 h2,h3,p { margin:0 }
@@ -373,24 +373,24 @@ h3 { font-size:var(--type-base); font-weight:600 }
 .workshop-header { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:26px 30px; border-bottom:1px solid color-mix(in srgb,currentColor 10%,transparent); flex:none }
 .workshop-title { display:flex; align-items:center; gap:15px }
 .workshop-title p { margin-top:3px; font-size:var(--type-md); color:color-mix(in srgb,currentColor 68%,transparent) }
-.workshop-mark { display:grid; place-items:center; inline-size:46px; block-size:46px; border:1px solid color-mix(in srgb,currentColor 22%,transparent); border-radius:50%; flex:none }
+.workshop-mark { display:grid; place-items:center; inline-size:46px; block-size:46px; border:1px solid color-mix(in srgb,currentColor 22%,transparent); border-radius:50%; corner-shape: round; flex:none }
 .close-button { inline-size:34px; block-size:34px; padding:0 }
 .workshop-layout { display:grid; grid-template-columns:minmax(0,1fr) 280px; min-block-size:0; overflow:hidden }
 .training-pane { min-inline-size:0; min-block-size:0; display:flex; flex-direction:column }
 .workshop-body { padding:24px 30px 20px; min-block-size:0; overflow:auto; overscroll-behavior:contain }
 .workflow { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-bottom:24px; font-size:var(--type-sm); color:color-mix(in srgb,currentColor 62%,transparent) }
 .workflow > span { display:flex; align-items:center; gap:7px; white-space:nowrap }
-.workflow b { display:grid; place-items:center; font-size:var(--type-xs); font-weight:500; inline-size:20px; block-size:20px; border:1px solid color-mix(in srgb,var(--theme-main-text) 20%,transparent); border-radius:50% }
+.workflow b { display:grid; place-items:center; font-size:var(--type-xs); font-weight:500; inline-size:20px; block-size:20px; border:1px solid color-mix(in srgb,var(--theme-main-text) 20%,transparent); border-radius:50%; corner-shape: round; }
 .workflow .current { color:var(--theme-main-text) }
 .workflow .current b { color:var(--theme-control-text); background:var(--theme-control-solid); border-color:transparent }
 .name-field { display:grid; gap:9px; margin-bottom:22px }
 .name-field > span { display:flex; justify-content:space-between; font-size:var(--type-md); font-weight:600 }
 .name-field small { font-size:var(--type-sm); font-weight:400; color:color-mix(in srgb,var(--theme-main-text) 60%,transparent) }
-input,textarea { box-sizing:border-box; inline-size:100%; padding:10px 12px; border:1px solid color-mix(in srgb,var(--theme-main-text) 12%,transparent); border-radius:var(--radius-sm); background:color-mix(in srgb,var(--theme-main-text) 4%,transparent); color:inherit; font:inherit; outline:none }
+input,textarea { box-sizing:border-box; inline-size:100%; padding:10px 12px; border:1px solid color-mix(in srgb,var(--theme-main-text) 12%,transparent); border-radius:var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background:color-mix(in srgb,var(--theme-main-text) 4%,transparent); color:inherit; font:inherit; outline:none }
 input::placeholder,textarea::placeholder { color:color-mix(in srgb,var(--theme-main-text) 60%,transparent) }
 input:focus,textarea:focus { outline:none }
 textarea { resize:vertical; min-block-size:66px; line-height:1.6 }
-.import-empty { display:flex; flex-direction:column; align-items:center; padding:25px 18px 24px; border:1px dashed color-mix(in srgb,currentColor 23%,transparent); border-radius:var(--radius); text-align:center }
+.import-empty { display:flex; flex-direction:column; align-items:center; padding:25px 18px 24px; border:1px dashed color-mix(in srgb,currentColor 23%,transparent); border-radius:var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); text-align:center }
 .import-symbol { display:grid; place-items:center; inline-size:50px; block-size:50px; margin-bottom:14px; color:color-mix(in srgb,currentColor 84%,transparent) }
 .import-empty h3 { font-size:var(--type-lg); font-weight:600 }
 .import-empty p { font-size:var(--type-md); color:color-mix(in srgb,currentColor 72%,transparent); margin-top:7px }
@@ -428,7 +428,7 @@ textarea { resize:vertical; min-block-size:66px; line-height:1.6 }
 .library-empty { display:flex; flex-direction:column; align-items:center; text-align:center; gap:14px; padding:36px 0; color:color-mix(in srgb,currentColor 62%,transparent); font-size:var(--type-md) }
 .saved-voices { display:grid; gap:20px }
 .saved-voice { display:grid; grid-template-columns:38px minmax(0,1fr); gap:10px; align-items:center; padding-bottom:20px; border-bottom:1px solid color-mix(in srgb,currentColor 10%,transparent) }
-.saved-symbol { display:grid; place-items:center; inline-size:36px; block-size:36px; border-radius:50%; background:color-mix(in srgb,currentColor 6%,transparent) }
+.saved-symbol { display:grid; place-items:center; inline-size:36px; block-size:36px; border-radius:50%; corner-shape: round; background:color-mix(in srgb,currentColor 6%,transparent) }
 .saved-info { min-inline-size:0 }.saved-info strong { display:block; font-size:var(--type-md); font-weight:600; overflow-wrap:anywhere }.saved-info small { display:block; margin-top:2px; font-size:var(--type-sm); color:color-mix(in srgb,currentColor 62%,transparent) }
 .saved-actions { display:flex; gap:5px; flex-wrap:wrap; grid-column:1/-1; margin-top:3px }
 .import-lora { align-self:flex-start }

@@ -1,7 +1,7 @@
 import type { ProviderPreset } from '@/data/provider-presets.ts'
 import { t } from '@/i18n/index.ts'
 
-// (桌面配置可声明实际协议；租户占位符不能提交给服务商)。
+// user:“让Astra ultra去做模型协议适配，覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(桌面配置可声明实际协议；租户占位符不能提交给服务商)。
 export const PROVIDER_API_TYPES = [
   { value: 'openai', label: 'OpenAI compatible' },
   { value: 'responses', label: 'OpenAI Responses' },
@@ -32,11 +32,11 @@ export function manualProfileDefaults(apiType: string, baseUrl: string) {
   }
 }
 
-// (两处设置共享目录；找模型不必事先知道它在哪一家。)
+// user:“同时因数量激增，UI同步重做”+(两处设置共享目录；找模型不必事先知道它在哪一家。)
 function modelIds(preset: ProviderPreset) {
   if (preset.deploymentRequired) return []
   if (preset.directory && preset.modelCatalogIds) return preset.modelCatalogIds
-  // (允许搜索手选，不等于自动启用。)
+  // user:“优选一些模型启用，其他默认不启用”+(允许搜索手选，不等于自动启用。)
   return preset.models.map(m => m.modelId)
 }
 
@@ -72,7 +72,7 @@ export function providerModelOptions(preset?: ProviderPreset | null) {
   return Array.from(new Set([...starters, ...ids]), id => ({ value: id, label: id }))
 }
 
-// (仅要求有租户参数的服务显示对应字段。)
+// user:“同时因数量激增，UI同步重做”+(仅要求有租户参数的服务显示对应字段。)
 export function tenantLabel(preset: ProviderPreset) {
   return preset.tenantField === 'sap-resource-group' ? 'AI-Resource-Group' : 'Project ID'
 }

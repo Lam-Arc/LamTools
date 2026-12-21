@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // user:“最优秀本地轻量语音识别功能”+(桌面输入栏按需启用本地听写，实时预览，确认只写入草稿)。
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { AudioLines, Check, Download, LoaderCircle, Mic, Square, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { AudioLines, Check, Download, LoaderCircle, Mic, X } from 'lucide-vue-next'
 import { capturePcm, type PcmCapture } from '@/composer/dictationAudio'
 import { splitNative } from '@/split/native'
 import { speechLabel as s } from '@/composer/dictationSettingsLabels'
@@ -31,12 +31,11 @@ interface Run {
   presentation: DictationPresentation; presentationPrefix: string
 }
 const props = defineProps<{ session?: string | null; panel?: HTMLElement | null; preview?: boolean }>()
-const emit = defineEmits<{ commit: [text: string]; active: [active: boolean]; speechEvent: [event: SpeechEvent] }>()
+const emit = defineEmits<{ commit: [text: string]; active: [active: boolean]; speechEvent: [event: SpeechEvent]; 'live-transcript': [text: string] }>()
 const micButton = ref<HTMLButtonElement>()
 const phase = ref<Phase>('idle')
 const status = ref<Status>()
 const issue = ref('')
-const starting = ref(false)
 const draft = ref('')
 const textBox = ref<HTMLElement>()
 // user:“一长段真实音频，看拆出几条消息”+(完成的说话轮次可逐条查看；没有默认把麦克风转录发进聊天)。
@@ -47,7 +46,14 @@ const levels = ref([0, 0, 0, 0, 0, 0, 0, 0, 0])
 const seconds = ref(0)
 const active = computed(() => ['permission', 'listening', 'finishing'].includes(phase.value))
 const elapsed = computed(() => [Math.floor(seconds.value / 60), seconds.value % 60].map(n => String(n).padStart(2, '0')).join(':'))
-const label = computed(() => phase.value === 'listening' ? t('完成听写') : t('语音输入'))
+const panelId = useId()
+const isBusy = computed(() => phase.value === 'permission' || phase.value === 'checking' || phase.value === 'finishing')
+const panelVisible = computed(() => ['packs', 'installing', 'error'].includes(phase.value) || (active.value && turnsActive.value))
+const ordinaryPreview = computed(() => active.value && !turnsActive.value ? draft.value : '')
+watch(ordinaryPreview, text => emit('live-transcript', text), { flush: 'sync' })
+const label = computed(() => phase.value === 'listening' ? t('完成听写')
+  : phase.value === 'finishing' ? t('正在整理文字')
+  : phase.value === 'permission' ? t('正在连接麦克风') : t('语音输入'))
 let run: Run | undefined
 let revision = 0
 let poll = 0
@@ -85,7 +91,6 @@ function release() {
     void command({ kind: 'abort', id: current.id }).catch(() => {})
   }
   draft.value = ''
-  starting.value = false
   turnsActive.value = false
   completedTurns.value = []
   waitingToSpeak.value = false
@@ -150,6 +155,7 @@ function updateFrame(r: Run, pcm: Int16Array, rate: number) {
 }
 async function listen(turns = false) {
   if (props.preview) {
+    emit('active', true)
     phase.value = 'listening'
     draft.value = t('请帮我整理今天的会议记录。')
     levels.value = [0.1, 0.35, 0.8, 0.6, 0.32, 0.75, 0.8, 0.4, 0.2]
@@ -172,11 +178,9 @@ async function listen(turns = false) {
     if (run !== r) return
     const reply = await command({ kind: 'begin', pack: DICTATION_MODULE, id: r.id, ...(r.turns ? { turns: true } : {}) })
     if (run !== r) return
-    starting.value = false
     if (reply.issue) fail(reply.issue)
   }).catch(() => { if (run === r) fail('engine') })
   run = r
-  starting.value = true
   emit('active', true)
   phase.value = 'permission'
   try {
@@ -255,6 +259,7 @@ function chooseTurns() {
 }
 function toggle() {
   if (phase.value === 'listening') void finish()
+  else if (isBusy.value) return
   else if (phase.value !== 'idle') close()
   else if (props.preview) void listen()
   else void check('listen')
@@ -310,34 +315,54 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <button ref="micButton" type="button" class="speech-mic" data-dictation-mic :class="{ live: active }"
-    :aria-label="label" :aria-pressed="active" :aria-expanded="phase !== 'idle'"
-    :title="phase === 'idle' ? t('语音输入 · 右键管理语音包') : label"
-    @click="toggle" @contextmenu.prevent.stop="openPacks">
-    <LoaderCircle v-if="phase === 'checking' || phase === 'finishing'" class="spin" :size="17" aria-hidden="true"/>
-    <Square v-else-if="phase === 'listening'" fill="currentColor" :size="12" aria-hidden="true"/>
-    <Mic v-else :size="18" :stroke-width="1.85" aria-hidden="true"/>
-  </button>
-  <Teleport v-if="phase !== 'idle' && phase !== 'checking'" :to="panel || 'body'" :disabled="!panel">
-    <section class="speech-strip" :class="{ live: active }" data-dictation-panel :aria-label="t('本地听写')">
+  <div class="speech-tools">
+    <button
+      ref="micButton"
+      type="button"
+      class="speech-mic"
+      data-dictation-mic
+      :data-dictation-done="phase === 'listening' ? '' : undefined"
+      :class="{ live: active }"
+      :aria-label="label"
+      :aria-pressed="active"
+      :aria-expanded="panelVisible"
+      :aria-controls="panelVisible ? panelId : undefined"
+      :aria-disabled="isBusy || undefined"
+      :title="phase === 'idle' ? t('语音输入 · 右键管理语音包') : label"
+      @click="toggle"
+      @contextmenu.prevent.stop="openPacks"
+    >
+      <template v-if="phase === 'listening'">
+        <span class="speech-wave" aria-hidden="true">
+          <i v-for="(v, i) in levels.slice(-5)" :key="i" :style="{ transform: 'scaleY(' + (0.22 + v * 0.78) + ')' }" />
+        </span>
+        <span class="speech-time" aria-hidden="true">{{ elapsed }}</span>
+        <Check :size="13" :stroke-width="2.1" aria-hidden="true" />
+      </template>
+      <LoaderCircle v-else-if="isBusy" class="spin" :size="16" aria-hidden="true" />
+      <Mic v-else :size="18" :stroke-width="1.85" aria-hidden="true" />
+    </button>
+    <button v-if="active" type="button" class="speech-cancel" data-dictation-cancel
+      :aria-label="t('取消听写')" :title="t('取消听写')" @click="close">
+      <X :size="14" :stroke-width="1.8" aria-hidden="true" />
+    </button>
+    <span v-if="active && !turnsActive" class="speech-status" role="status">
+      {{ phase === 'listening' ? t('正在听写') : label }}
+    </span>
+  </div>
+  <Teleport v-if="panelVisible" :to="panel || 'body'" :disabled="!panel">
+    <section :id="panelId" class="speech-strip" data-dictation-panel :aria-label="t('本地听写')">
       <div class="speech-head">
-        <div v-if="phase === 'listening'" class="wave" aria-hidden="true">
-          <i v-for="(v, i) in levels" :key="i" :style="{ height: (3 + v * 16) + 'px' }" />
-        </div>
-        <AudioLines v-else :size="18" :stroke-width="1.8" aria-hidden="true"/>
+        <AudioLines :size="17" :stroke-width="1.8" aria-hidden="true" />
         <strong role="status">{{ phase === 'permission' ? t('正在连接麦克风') : phase === 'listening'
           ? turnsActive ? t(waitingToSpeak && !draft ? '等待下一句' : '正在听你说') : t('正在听写') :
             phase === 'finishing' ? t('正在整理文字') : phase === 'installing' ? (status?.phase === 'extract' ? t('正在解包') : status?.phase === 'verify' ? t('正在校验语音包') : t('正在下载语音包')) : t('本地听写') }}</strong>
-        <span v-if="phase === 'listening'" class="elapsed">{{ elapsed }}</span>
         <span v-if="phase === 'installing' && status?.progress && !['verify','extract'].includes(status?.phase || '')" class="elapsed">{{ status.progress }}%</span>
         <div class="speech-actions">
-          <button v-if="phase === 'listening'" class="confirm" type="button" data-dictation-done @click="finish">
-            <Check :size="15" aria-hidden="true" /> {{ t('完成') }}
-          </button>
           <button v-if="phase === 'installing'" type="button" @click="check('cancel')">{{ t('取消下载') }}</button>
           <button v-if="phase === 'error' && issue !== 'unsupported' && !completedTurns.length" type="button"
             @click="['network','space','disk','integrity'].includes(issue) ? openPacks() : check('listen')">{{ t('重试') }}</button>
-          <button class="close" type="button" :aria-label="active ? t('取消听写') : t('关闭')" :title="active ? t('取消听写') : t('关闭')" @click="close">
+          <button v-if="!active" class="close" type="button" :aria-label="t('关闭')" :title="t('关闭')" @click="close">
             <X :size="16" aria-hidden="true" />
           </button>
         </div>
@@ -380,10 +405,6 @@ onBeforeUnmount(() => {
         <p v-if="draft" class="turns-preview">{{ draft }}</p>
         <p v-else class="hint">{{ t('说完停一下，即可开始下一句。点完成会写入草稿。') }}</p>
       </div>
-      <p v-else-if="active" ref="textBox" class="transcript" :class="{ hint: !draft }">
-        {{ draft || (starting && phase === 'listening' ? t('正在加载语音包，可以直接说话。')
-            : t('说完点完成，文字会放进输入框，不会自动发送。')) }}
-      </p>
     </section>
   </Teleport>
 </template>
@@ -405,13 +426,14 @@ onBeforeUnmount(() => {
 .turns-transcript li::marker { color: var(--speech-muted); font-variant-numeric: tabular-nums; }
 .turns-transcript p { margin: 3px 0 0; }
 .turns-preview { color: var(--speech-muted); }
-.speech-mic, .speech-strip button {
+.speech-mic, .speech-cancel, .speech-strip button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   border: none;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;
@@ -425,15 +447,44 @@ onBeforeUnmount(() => {
   padding: 0;
   color: color-mix(in srgb, var(--theme-composer-text) 72%, transparent);
 }
-.speech-mic:hover, .speech-strip button:hover {
+.speech-mic:hover, .speech-cancel:hover, .speech-strip button:hover {
   color: var(--theme-composer-text);
   background: var(--theme-composer-soft-background);
 }
-.speech-mic.live, .speech-strip .confirm {
+.speech-strip .confirm {
   color: var(--theme-composer-background);
   background: var(--theme-composer-text);
 }
-.speech-mic:focus-visible, .speech-strip button:focus-visible { outline: 2px solid var(--theme-composer-text); outline-offset: 1px; }
+.speech-tools { position: relative; display: inline-flex; align-items: center; flex: none; gap: 1px; }
+.speech-mic.live {
+  width: auto;
+  min-width: 32px;
+  padding-inline: 7px;
+  gap: 5px;
+  border-radius: var(--radius-pill, 999px); corner-shape: var(--sunday-g2-corner, superellipse(2));
+  color: var(--theme-composer-text);
+  background: color-mix(in srgb, var(--red) 9%, transparent);
+}
+.speech-mic.live:not([aria-disabled='true']):hover { background: color-mix(in srgb, var(--red) 16%, transparent); }
+.speech-mic[aria-disabled='true'] { cursor: default; }
+.speech-wave { display: inline-flex; flex: none; align-items: center; gap: 2px; height: 14px; }
+.speech-wave i {
+  width: 2px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--red);
+  opacity: .84;
+  transition: transform 140ms ease-out;
+}
+.speech-time { font-size: 11px; font-variant-numeric: tabular-nums; }
+.speech-cancel {
+  width: 26px;
+  height: 32px;
+  padding: 0;
+  color: color-mix(in srgb, var(--theme-composer-text) 72%, transparent);
+}
+.speech-status { position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.speech-mic:focus-visible, .speech-cancel:focus-visible, .speech-strip button:focus-visible { outline: 2px solid var(--theme-composer-text); outline-offset: 1px; }
 .speech-strip {
   --speech-muted: color-mix(in srgb, var(--theme-composer-text) 72%, transparent);
   --speech-edge: color-mix(in srgb, var(--theme-composer-text) 14%, transparent);
@@ -451,13 +502,11 @@ onBeforeUnmount(() => {
 }
 .speech-strip button { padding: 5px 10px; }
 .speech-strip .close { width: 28px; height: 28px; padding: 0; color: var(--speech-muted); }
-.speech-head, .speech-actions, .packs .action, .wave { display: flex; align-items: center; gap: 8px; }
-.speech-head > svg, .speech-actions, .wave { flex: none; }
+.speech-head, .speech-actions, .packs .action { display: flex; align-items: center; gap: 8px; }
+.speech-head > svg, .speech-actions { flex: none; }
 .speech-head strong { font-size: 14px; font-weight: 600; }
 .speech-head .speech-actions { margin-right: -6px; }
 .speech-actions { margin-inline-start: auto; gap: 4px; }
-.wave { gap: 2px; height: 20px; }
-.wave i { width: 2px; border-radius: 2px; background: currentColor; transition: height 150ms ease; }
 .elapsed { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--speech-muted); }
 .speech-strip p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .speech-strip .transcript { max-height: min(20vh, 6.6em); overflow-y: auto; line-height: 1.65; font-size: 15px; }
@@ -470,6 +519,7 @@ onBeforeUnmount(() => {
   padding: 11px 12px;
   border: 1px solid var(--speech-edge);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .packs small { display: block; margin-top: 2px; }
 .packs .action { flex: none; gap: 5px; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -480,6 +530,7 @@ onBeforeUnmount(() => {
   height: 4px;
   border: none;
   border-radius: 4px;
+  corner-shape: round;
   margin: 12px 0 8px;
   overflow: hidden;
 }
@@ -494,11 +545,10 @@ onBeforeUnmount(() => {
 }
 @container (max-width: 310px) {
   .speech-head { flex-wrap: wrap; gap: 4px; }
-  .speech-head .wave { display: none; }
   .speech-head .confirm { padding: 4px 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .speech-strip, .spin { animation: none; }
-  .wave i, .speech-strip progress::-webkit-progress-value { transition: none; }
+  .speech-wave i, .speech-strip progress::-webkit-progress-value { transition: none; }
 }
 </style>

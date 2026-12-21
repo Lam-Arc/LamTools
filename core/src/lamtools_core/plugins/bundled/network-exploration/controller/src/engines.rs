@@ -1095,7 +1095,6 @@ impl Controller {
             .as_array()
             .cloned()
             .unwrap_or_default();
-        let (_, proxy_url) = crate::routes::route(&json!({}), port, false)?;
         for task in tasks {
             if !matches!(
                 task["status"].as_str(),
@@ -1103,11 +1102,15 @@ impl Controller {
             ) {
                 continue;
             }
-            if self.saved.downloads.iter().any(|row| {
+            if let Some(row) = self.saved.downloads.iter().find(|row| {
                 row["gid"] == task["gid"]
                     && row["route"] == "auto"
                     && !crate::routes::loopback(row["host"].as_str().unwrap_or(""))
             }) {
+                let (_, proxy_url) = self.download_route(
+                    &json!({"route":"auto"}), row["host"].as_str().unwrap_or(""),
+                    row["scheme"].as_str().unwrap_or("https"), port,
+                )?;
                 self.engines
                     .aria_rpc(
                         "changeOption",
@@ -1120,16 +1123,11 @@ impl Controller {
     }
     pub async fn add_download(&mut self, p: Value) -> Reply {
         let p = crate::transfer::normalize(p)?;
-        let (route, mut proxy_url) = crate::routes::route(
-            &p,
-            (self.accelerator.port > 0).then_some(self.accelerator.port),
-            self.engines.proxy.is_some(),
-        )?;
         let url = p["url"].as_str().ok_or("缺少下载地址")?;
         let parsed = http_url(url)?;
-        if route == "auto" && crate::routes::loopback(parsed.host_str().unwrap_or("")) {
-            proxy_url.clear();
-        }
+        let (route, proxy_url) = self.download_route(
+            &p, parsed.host_str().unwrap_or(""), parsed.scheme(), Some(self.accelerator.port),
+        )?;
         let name = p["filename"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -1246,7 +1244,6 @@ impl Controller {
         if !hash.is_empty() {
             options["checksum"] = json!(format!("sha-256={hash}"));
         }
-        options["all-proxy"] = json!(proxy_url);
         // user:“接管时把 Cookie 和 User-Agent 传给 aria2”+(请求头只进加密请求记录，不回传、不写日志)。
         let header_lines = crate::transfer::header_lines(&p["headers"]);
         if !header_lines.is_empty() {
@@ -1254,7 +1251,8 @@ impl Controller {
         }
         let source = p["source"].as_str().unwrap_or("page");
         let cipher = protect(&json!({"url":url,"options":options}).to_string()).await?;
-        let record = json!({"gid":gid.clone(),"filename":name,"directory":dir.clone(),"host":parsed.host_str(),"route":route,"source":source,"sha256":hash,"protected_request":cipher,"status":"waiting","created":chrono::Utc::now().to_rfc3339()});
+        options["all-proxy"] = json!(proxy_url);
+        let record = json!({"gid":gid.clone(),"filename":name,"directory":dir.clone(),"host":parsed.host_str(),"scheme":parsed.scheme(),"route":route,"source":source,"sha256":hash,"protected_request":cipher,"status":"waiting","created":chrono::Utc::now().to_rfc3339()});
         // user:“修”+(先确认内核可用，再记录任务。明确拒绝时释放文件名，回执不明时保留任务供恢复)。
         self.apply_download_settings();
         self.engines.start_aria().await?;
@@ -1322,17 +1320,16 @@ impl Controller {
             let mut options = request["options"].clone();
             // user:“修”+(重启后根据当前服务重新选择线路，不复用已经失效的随机端口)。
             let mode = crate::routes::legacy(&row, &options)?;
-            if row.get("route").is_none() {
+            if row.get("route").is_none() || row.get("scheme").is_none() {
+                let parsed = http_url(request["url"].as_str().ok_or("下载记录缺少地址")?)?;
                 if let Some(record) = self.saved.downloads.iter_mut().find(|x| x["gid"] == gid) {
                     record["route"] = json!(mode);
+                    record["scheme"] = json!(parsed.scheme());
                 }
                 self.persist()?;
             }
-            // Paused records never reuse a previous controller's port. Resume validates availability.
-            let auto_port = (!crate::routes::loopback(row["host"].as_str().unwrap_or("")))
-                .then_some(self.accelerator.port);
-            let (_, proxy_url) = crate::routes::route(&json!({"route":mode}), auto_port, true)?;
-            options["all-proxy"] = json!(proxy_url);
+            // Recovered tasks are paused. Resume resolves the current route before any request.
+            options["all-proxy"] = json!("");
             options["pause"] = json!("true");
             self.engines
                 .aria_rpc("addUri", vec![json!([request["url"]]), options])
@@ -1425,11 +1422,9 @@ impl Controller {
                     .get("route")
                     .map(|mode| json!({"route":mode}))
                     .ok_or("请先恢复旧任务的线路")?;
-                let (_, proxy_url) = crate::routes::route(
-                    &routing,
-                    (!crate::routes::loopback(row["host"].as_str().unwrap_or("")))
-                        .then_some(self.accelerator.port),
-                    self.engines.proxy.is_some(),
+                let (_, proxy_url) = self.download_route(
+                    &routing, row["host"].as_str().unwrap_or(""),
+                    row["scheme"].as_str().unwrap_or("https"), Some(self.accelerator.port),
                 )?;
                 self.engines
                     .aria_rpc(

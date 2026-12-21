@@ -1,127 +1,38 @@
-"""The run mode is decided by the session's first message and never changes after.
-
-user:“新建会话之后，在聊天区内选择，输入框上方是一个三选一的胶囊，发送第一条消息时，
-定下该会话模式”“新建会话时选择好，就不可变动了”
-+(模式只写一次：第一条消息把胶囊选的值写进会话，缺省 work；之后每条消息都用会话里
-存的那个模式，客户端再带别的值也不生效；旧名字 consider/execute 归一成 chat/work。)
-"""
-from __future__ import annotations
-
-import pytest
-
-from lamtools_core.app.live.turn_options import _fix_session_active_mode
+"""The accepted turn, not inspection or a rejected send, fixes the session mode."""
+from lamtools_core.app.live.turn_options import _select_turn_active_mode
 
 
-class _SessionStore:
-    def __init__(self, metadata: dict | None = None, *, fail: bool = False) -> None:
-        self.metadata = dict(metadata or {})
-        self.patches: list[dict] = []
-        self.fail = fail
-
-    async def get(self, _session_id: str):
-        raise AssertionError("the mode fix must not re-read the session")
-
-    async def patch(self, _session_id: str, *, metadata=None, **_kwargs):
-        if self.fail:
-            raise RuntimeError("database is busy")
-        self.patches.append(dict(metadata or {}))
-        self.metadata = dict(metadata or {})
-        return None
-
-
-class _Host:
-    def __init__(self, store: _SessionStore | None) -> None:
-        self.session_store = store
-
-
-class _Context:
-    def __init__(self, store: _SessionStore | None) -> None:
-        self.host = _Host(store)
-
-
-@pytest.mark.asyncio
-async def test_first_message_writes_the_mode_chosen_in_the_capsule():
-    store = _SessionStore()
-    params, chosen = await _fix_session_active_mode(
-        context=_Context(store),
-        thread_id="thread-mode",
-        params={"active_mode": "auto"},
-        session_metadata={},
+def select(mode=None, *, accepted=None, metadata=None):
+    return _select_turn_active_mode(
+        params={} if mode is None else {"active_mode": mode},
+        session_metadata=metadata or {},
+        accepted_mode=accepted,
     )
 
-    assert chosen == "auto"
-    assert params["active_mode"] == "auto"
-    assert store.metadata["composer_state"]["active_mode"] == "auto"
+
+def test_preparing_an_unsent_mode_has_no_effect_on_the_next_attempt():
+    params, chosen = select("auto")
+    assert (params["active_mode"], chosen) == ("auto", "auto")
+    params, chosen = select("chat")
+    assert (params["active_mode"], chosen) == ("chat", "chat")
 
 
-@pytest.mark.asyncio
-async def test_first_message_defaults_to_work_when_the_client_sends_no_mode():
-    store = _SessionStore()
-    params, chosen = await _fix_session_active_mode(
-        context=_Context(store),
-        thread_id="thread-mode",
-        params={},
-        session_metadata={},
-    )
+def test_fallback_for_a_new_session_is_work():
+    params, chosen = select()
+    assert (params["active_mode"], chosen) == ("work", "work")
 
-    assert chosen == "work"
+
+def test_first_accepted_mode_wins_over_subsequent_composer_choices():
+    params, chosen = select("auto", accepted="chat")
+    assert (params["active_mode"], chosen) == ("chat", "chat")
+
+
+def test_legacy_modes_used_by_accepted_turns_still_read_correctly():
+    assert select("auto", accepted="consider")[1] == "chat"
+    assert select("auto", accepted="execute")[1] == "work"
+
+
+def test_auxiliary_sessions_keep_server_side_constraints():
+    params, chosen = select("work", metadata={"ui_surface": "auxiliary"})
     assert params["active_mode"] == "work"
-    assert store.metadata["composer_state"]["active_mode"] == "work"
-
-
-@pytest.mark.asyncio
-async def test_a_session_that_already_chose_a_mode_ignores_the_request():
-    store = _SessionStore({"composer_state": {"active_mode": "chat"}})
-    params, chosen = await _fix_session_active_mode(
-        context=_Context(store),
-        thread_id="thread-mode",
-        params={"active_mode": "auto"},
-        session_metadata={"composer_state": {"active_mode": "chat"}},
-    )
-
-    assert chosen == "chat"
-    assert params["active_mode"] == "chat"
-    assert store.patches == []
-
-
-@pytest.mark.asyncio
-async def test_legacy_mode_names_are_normalized_when_the_mode_is_written():
-    store = _SessionStore()
-    _params, chosen = await _fix_session_active_mode(
-        context=_Context(store),
-        thread_id="thread-mode",
-        params={"active_mode": "consider"},
-        session_metadata={},
-    )
-
-    assert chosen == "chat"
-    assert store.metadata["composer_state"]["active_mode"] == "chat"
-
-
-@pytest.mark.asyncio
-async def test_auxiliary_sessions_keep_the_server_side_mode():
-    store = _SessionStore()
-    params, chosen = await _fix_session_active_mode(
-        context=_Context(store),
-        thread_id="thread-aux",
-        params={"active_mode": "work"},
-        session_metadata={"ui_surface": "auxiliary"},
-    )
-
     assert chosen is None
-    assert params["active_mode"] == "work"
-    assert store.patches == []
-
-
-@pytest.mark.asyncio
-async def test_a_failed_write_does_not_block_the_message():
-    store = _SessionStore(fail=True)
-    params, chosen = await _fix_session_active_mode(
-        context=_Context(store),
-        thread_id="thread-mode",
-        params={"active_mode": "work"},
-        session_metadata={},
-    )
-
-    assert chosen == "work"
-    assert params["active_mode"] == "work"

@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
-// (刷新按钮使用旋转动效，运行状态由立方标记呈现)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(调用台加载和运行状态复用共享旋转动效)。
 import '@/styles/sunday-spinner.css'
 /**
  * DirectCallView — 调用台。
@@ -14,10 +13,12 @@ import '@/styles/sunday-spinner.css'
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  AlertCircle,
   ArrowDownToLine,
   Copy,
   Download,
   History,
+  Loader2,
   Play,
   RefreshCw,
   RotateCw,
@@ -507,7 +508,7 @@ async function removeCall(call: DirectCall, event: Event): Promise<void> {
   removingCalls.add(call.id)
   const context = contextGeneration
   let suspendedPoll: number | undefined
-  // (只暂停正在删除的记录；已有查询的回包或 404 不能让记录复活。)
+  // user:“确保视觉、功能和交互不退化”+(只暂停正在删除的记录；已有查询的回包或 404 不能让记录复活。)
   if (activeCall.value?.id === call.id && running.value) {
     stopPolling()
     suspendedPoll = pollGeneration
@@ -618,8 +619,8 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
       </button>
     </header>
 
-    <p v-if="error || historyError" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ error || historyError }}</p>
-    <p v-else-if="notice" class="sunday-page-status"><SundayStatusMark kind="notice" :size="18" />{{ notice }}</p>
+    <p v-if="error || historyError" class="sunday-page-status sunday-page-status--error" role="alert"><AlertCircle :size="14" />{{ error || historyError }}</p>
+    <p v-else-if="notice" class="sunday-page-status">{{ notice }}</p>
 
     <div v-if="!models.length && !loading" class="dc-empty">
       <p>{{ t('还没有可用模型') }}</p>
@@ -754,7 +755,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
               <span>{{ activeCall.provider_name }} · {{ outputLabel(activeCall.output_type) }}</span>
             </div>
             <span class="dc-status" :data-status="activeCall.status">
-              <SundayStatusMark :kind="!activeCall.finished ? 'loading' : taskStatusKind(activeCall.status)" :size="15" />
+              <Loader2 v-if="!activeCall.finished" :size="13" class="dc-spin sunday-spin" />
               {{ statusLabel(activeCall.status) }}
             </span>
           </header>
@@ -842,7 +843,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
         >
           <button type="button" class="dc-history-item" :class="{ 'is-active': activeCall?.id === call.id }" :data-direct-history="call.id" @click="loadCall(call)">
             <span class="dc-history-name">{{ call.display_name }}</span>
-            <span class="dc-history-meta"><SundayStatusMark :kind="taskStatusKind(call.status)" :size="14" />{{ statusLabel(call.status) }} · {{ call.created_at.replace('T', ' ') }}</span>
+            <span class="dc-history-meta">{{ statusLabel(call.status) }} · {{ call.created_at.replace('T', ' ') }}</span>
           </button>
           <button class="dc-history-remove" type="button" :title="t('删除记录')" :aria-label="t('删除记录 {0}', { 0: call.display_name })" @click="removeCall(call, $event)">
             <Trash2 :size="12" />
@@ -890,6 +891,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   width: 30px;
   height: 30px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-background);
   color: var(--theme-control-text);
   flex: 0 0 auto;
@@ -906,6 +908,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   gap: 4px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
   cursor: pointer;
@@ -940,6 +943,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: var(--space-6) var(--space-3);
   border: 1px dashed var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   text-align: center;
 }
 
@@ -987,6 +991,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: 6px 8px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   text-align: left;
@@ -1031,6 +1036,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: 5px 7px;
   border: 1px dashed var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 11px;
@@ -1070,6 +1076,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-composer-background);
   color: var(--theme-composer-text);
   font: inherit;
@@ -1167,6 +1174,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 9%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 
@@ -1215,6 +1223,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   width: 100%;
   max-width: 520px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid var(--theme-main-border);
 }
 
@@ -1237,6 +1246,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   width: 26px;
   height: 26px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 78%, transparent);
   color: var(--theme-main-text) !important;
   opacity: 0;
@@ -1296,6 +1306,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
 .dc-history-filters button {
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 52%, transparent);
   font-size: 10.5px;
@@ -1330,6 +1341,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: 6px 8px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   text-align: left;
@@ -1365,6 +1377,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   background: transparent;
   cursor: pointer;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   opacity: 0;
   color: color-mix(in srgb, var(--theme-main-text) 55%, transparent);
 }
@@ -1384,6 +1397,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: 5px 7px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 58%, transparent);
   font-size: 11px;

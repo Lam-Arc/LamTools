@@ -4,6 +4,7 @@ export { setUiLanguage as setLanguage } from "../../../../../../../ui/src/i18n/i
 import NetworkApp from "./NetworkApp.vue";
 import QuickPanel from "./QuickPanel.vue";
 import styles from "./style.css?inline";
+import proxyStyles from "./proxy-workspace.css?inline";
 // user:“重新设计”+(控制台排版单独一份，避免和历史样式互相覆盖)。
 import redesign from "./redesign.css?inline";
 import downloads from "../../../../../../../ui/src/styles/download-workbench.css?inline";
@@ -16,12 +17,12 @@ import switchStyles from "../../../../../../../ui/src/styles/sunday-switch.css?i
 import selectStyles from "../../../../../../../ui/src/styles/ui-select.css?inline";
 function ensureStyles(root, context) {
   // user:“它自己的样式好像全部都丢了”+(样式归挂载文档与实例所有，继承宿主 CSP nonce)。
-  if (context.addStyle) return context.addStyle(`${buttonStyles}\n${styles}\n${switchStyles}\n${selectStyles}\n${controls}\n${downloads}`);
+  if (context.addStyle) return context.addStyle(`${buttonStyles}\n${styles}\n${switchStyles}\n${selectStyles}\n${proxyStyles}\n${controls}\n${downloads}`);
   const document = root.ownerDocument;
   const styleElement = document.createElement("style");
   styleElement.nonce = document.querySelector("style[nonce]")?.nonce || "";
   styleElement.dataset.networkPluginStyle = "true";
-  styleElement.textContent = `${buttonStyles}\n${styles}\n${switchStyles}\n${selectStyles}\n${controls}\n${downloads}`;
+  styleElement.textContent = `${buttonStyles}\n${styles}\n${switchStyles}\n${selectStyles}\n${proxyStyles}\n${controls}\n${downloads}`;
   document.head.append(styleElement);
   return () => styleElement.remove();
 }

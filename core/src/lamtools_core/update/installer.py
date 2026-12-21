@@ -43,7 +43,7 @@ MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
 MAX_DECLARED_ARTIFACT_BYTES = 768 * 1024 * 1024
 CHUNK_BYTES = 1 << 20
 #: Generous overall budget: a slow but healthy download must not be aborted.
-# (30 秒无网络响应就尝试备用路径，持续传输的大文件可以下载更久。)
+# user:“用户说无法自动更新”+(30 秒无网络响应就尝试备用路径，持续传输的大文件可以下载更久。)
 DOWNLOAD_IDLE_TIMEOUT_SECONDS = 30.0
 
 #: How the in-app install runs the installer: no questions (progress still shows),
@@ -465,7 +465,7 @@ def _launch_installer(candidate: Path) -> subprocess.Popen:
     # A report from an earlier attempt would be read as this attempt's verdict.
     failure_path.unlink(missing_ok=True)
     arguments = installer_arguments(log_path, failure_path)
-    # (实测 Windows 拒绝脱离作业时，os.startfile 启动的安装器会随应用退出；只有拿到进程并验证后才交接。)
+    # user:“不确定，这里你检修了吗？”+(实测 Windows 拒绝脱离作业时，os.startfile 启动的安装器会随应用退出；只有拿到进程并验证后才交接。)
     flags = INSTALLER_SPAWN_FLAGS
     if _process_is_in_a_job(os.getpid()) is False:
         flags &= ~CREATE_BREAKAWAY_FROM_JOB

@@ -122,3 +122,70 @@ def test_realtime_opt_in_reports_only_first_terminal_reason(clock, caplog, monke
     assert [line for line in caplog.messages if "subtitle.playback_ended" in line] == [
         f"subtitle.playback_ended reason={reason} elapsed_ms=1000"
     ]
+
+def test_realtime_shortcut_preserves_ordinary_subtitles_and_turns_the_visible_text_page(clock):
+    from lamtools_core.local_models.binding import LiveEndpoint
+    from lamtools_core.local_models.realtime import Conversation, Realtime, create_realtime_router
+
+    store = text_presets.DesktopText()
+    service = Realtime(None, speech_control=store.control_realtime_voice,
+                       speech_stopped=store.realtime_voice_stopped)
+    endpoint = LiveEndpoint("fixture", "local", "http://127.0.0.1:19017/v1", "fixture", "", lambda: True)
+    service.session = Conversation("a" * 32, endpoint)
+    app = FastAPI()
+    app.include_router(create_realtime_router(service), prefix="/api/core")
+    driver = TestClient(app, client=("127.0.0.1", 60001), headers={"Origin": "http://tauri.localhost"})
+
+    def skip(id_="a" * 32):
+        return driver.post("/api/core/realtime", json={"id": id_, "action": "speech", "command": "skip"})
+
+    store.subtitle("普通会话的字幕。")
+    store.enqueue_realtime_reply("实时第一页。\n实时第二页。")
+    clock[0] = pages(store)[0]["starts_at"] + .3
+    assert skip().status_code == 200
+    assert pages(store)[0]["text"] == "普通会话的字幕。"
+    clock[0] = pages(store)[0]["ends_at"] + .3
+    assert pages(store)[0]["text"] == "实时第一页。"
+    assert skip("b" * 32).status_code == 409
+    assert pages(store)[0]["text"] == "实时第一页。"
+    assert skip().status_code == 200
+    assert pages(store)[0]["text"] == "实时第二页。"
+    assert pages(store)[0]["starts_at"] == pytest.approx(clock[0])
+    assert skip().status_code == 200
+    assert store.snapshot()["subtitle"] is None
+    assert skip().status_code == 200
+    assert service.session is not None
+
+
+def test_realtime_shortcut_uses_the_existing_ordered_voice_queue(clock):
+    store = text_presets.DesktopText()
+    client = "reader"
+    store.subtitle_voice(client, True)
+    store.enqueue_realtime_reply("第一段正在朗读。")
+    store.enqueue_realtime_reply("下一段继续朗读。")
+    before = store.subtitle_voice(client, True)["realtime"]
+    first, second = before["items"]
+    assert store.realtime_playback_event(client, before["generation"], first["playbackId"], "cue",
+                                        round(clock[0] * 1000), text=first["text"])
+    assert store.control_realtime_voice("skip") is True
+    after = store.subtitle_voice(client, True)["realtime"]
+    assert after["generation"] > before["generation"]
+    assert after["items"] == [second]
+    assert not store.realtime_playback_event(client, before["generation"], first["playbackId"], "completed",
+                                             round(clock[0] * 1000))
+    assert store.control_realtime_voice("skip") is True
+    assert store.subtitle_voice(client, True)["realtime"]["items"] == []
+    assert not store.control_realtime_voice("skip")
+
+def test_turning_tts_off_advances_text_without_discarding_buffered_audio(clock):
+    store = text_presets.DesktopText()
+    client = "reader"
+    store.subtitle_voice(client, True)
+    store.enqueue_realtime_reply("待播报的一段。")
+    cached = store.subtitle_voice(client, True)["realtime"]["items"]
+    store.subtitle_voice(client, False)
+    store.enqueue_realtime_reply("无声第一页。\n无声第二页。")
+    clock[0] = pages(store)[0]["starts_at"] + .2
+    assert store.control_realtime_voice("skip")
+    assert pages(store)[0]["text"] == "无声第二页。"
+    assert store.subtitle_voice(client, True)["realtime"]["items"] == cached

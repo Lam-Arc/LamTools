@@ -93,11 +93,6 @@ def build_manifest(args: argparse.Namespace, installer: Path | None = None) -> d
     notes = args.notes
     if args.notes_file:
         notes = Path(args.notes_file).read_text(encoding="utf-8").strip()
-    elif not notes:
-        # Resolve notes by installer version so a newer build cannot reuse old notes.
-        version_notes = DESKTOP / "release-notes" / f"{version}.md"
-        if version_notes.is_file():
-            notes = version_notes.read_text(encoding="utf-8").strip()
     manifest = {
         "version": version,
         "download_url": f"{base}/{installer.name}",

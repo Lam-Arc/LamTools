@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, MoreHorizontal, PictureInPicture2, Plus, RotateCw, Search, Square, X, ZoomIn, ZoomOut } from 'lucide-vue-next'
-import { browserNative, forgetBrowserTab, hasSplitNative, subscribeBrowserEvents, webviewBoundsArgs, type BrowserNativeEvent } from '@/split/native'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, Globe, MoreHorizontal, PictureInPicture2, Plus, RotateCw, Search, Square, X, ZoomIn, ZoomOut } from 'lucide-vue-next'
+import { bindBrowserTab, browserNative, forgetBrowserTab, hasSplitNative, splitNative, splitTabForNative, subscribeBrowserEvents, webviewBoundsArgs, type BrowserNativeEvent } from '@/split/native'
 import { hostBlockedByOverlay, obscuresHostNode } from '@/split/browserOverlay'
 import { browserVisible, layoutPhaseOfController, serializeBounds, type BrowserLayoutPhase } from '@/split/browserVisibility'
 // user:“落点矩形必须满足不变量：完全落在所属 pane 的内容区内（不含标签栏、不含页眉、不与标题栏相交）”+
@@ -12,7 +10,7 @@ import { browserVisible, layoutPhaseOfController, serializeBounds, type BrowserL
 //  这里不是“再减一点”，而是把不变量当成取值的定义：与 pane 内容区求交，交集为空就退化为不可见)。
 import { clampToHost, createLogThrottle, createRectDiagnostics, fitRectToContent, rectOverflow, type SplitRect } from '@/split/browserLayout'
 import { WORKSPACE_AREA_RECT, WORKSPACE_COMPOSED_RECT } from './workspaceInjection'
-import { addressText, BrowserAddressError, getStoredSearchEngine, resolveAddress } from '@/split/browserAddress'
+import { addressText, BLANK_PAGE, BrowserAddressError, getStoredSearchEngine, resolveAddress } from '@/split/browserAddress'
 // user:“地址栏下方出现 [object Object] 文本”+(原生失败对象只经过 errorText 变成一句话，
 //  组件里任何地方都不许再写 String(错误)：那正是 [object Object] 的来源)。
 import { errorCode, errorText } from '@/split/browserErrorText'
@@ -60,7 +58,7 @@ const services: SplitBrowserServices = props.services ?? {
 // user:“浏览器地址栏里显示出 [object Object]”+(地址栏只收字符串：标签上万一带着对象/数字，
 // 输入框回落成空字符串，绝不把 String(对象) 的结果贴到地址栏里；标题同理)。
 const address = ref(addressText(props.tab.resource)), host = ref<HTMLElement | null>(null), error = ref(''), retriable = ref(false)
-// (播放器全屏沿用当前网页，只切换宿主矩形与输入坐标)。
+// user:“而且无法进入全屏，不知道为什么？点一下就跳转然后刷新”+(播放器全屏沿用当前网页，只切换宿主矩形与输入坐标)。
 const fullscreenBrowser = ref<string | null>(null)
 const playerFullscreen = computed(() => fullscreenBrowser.value === props.tab.id)
 // user:“我怎么把页面交给agent？有UI吗？”+(用户动过这个网页后它归人：页眉显示「交回给 Agent」，
@@ -92,7 +90,10 @@ const errorLabel = computed(() => error.value ? errorText(error.value) : '')
 // user:“页面打不开时给一句能照着做的下一步”+(交给 EasyNet 做分层检查，结论回填到错误条下面，不在这里重写诊断)。
 const networkHint = ref(''), checkingNetwork = ref(false)
 function browserNetworkHost(): string {
-  try { return new URL(addressText(props.tab.resource)).hostname } catch { return '' }
+  try {
+    const url = new URL(address.value)
+    return ['http:', 'https:'].includes(url.protocol) ? url.hostname : ''
+  } catch { return '' }
 }
 function checkBrowserNetwork(): void {
   const target = browserNetworkHost()
@@ -266,6 +267,7 @@ function easyNetOpen(task: EasyNetTask) {
   window.dispatchEvent(new CustomEvent('sunday:easynet-download-open', { detail: { gid: task.gid, path } }))
 }
 function openEasyNetDownloads() {
+  // user:“同时将easy net从插件变成正式功能”+(下载详情进入正式网络应用)。
   window.dispatchEvent(new CustomEvent('sunday:open-plugin-page', { detail: { plugin: 'easynet', id: 'transfer' } }))
 }
 onMounted(() => window.addEventListener('sunday:easynet-download-progress', onEasyNetProgress))
@@ -608,7 +610,7 @@ function applyEvent(payload: BrowserNativeEvent) {
   // user:“地址栏下方出现 [object Object] 文本”+(事件里的 message 也可能被塞成对象：
   //  入口处就折成一句话，界面永远拿不到对象)。
   if (payload.error) { if (recoverLostNativeTab(payload.error)) return; error.value = errorText(payload.error); retriable.value = payload.error.retriable === true; certificateHost.value = payload.error.code === 'certificate_error' ? addressText(payload.error.host) : ''; return }
-  if (payload.openTab) { openPendingTab(payload.openTab.url); return }
+  if (payload.openTab) { openPendingTab(payload.openTab); return }
   // user:“Ctrl+F 在网页聚焦时也能唤起查找”+(Rust 拦下快捷键后用 action:"open" 通知这里打开查找条)。
   if (payload.find) { findMatches.value = payload.find.matches; findIndex.value = payload.find.index; if (payload.find.action === 'open') void openFind(); return }
   if (payload.permission) {
@@ -650,40 +652,59 @@ function applyEvent(payload: BrowserNativeEvent) {
     ...(payload.zoom !== undefined ? { zoom: normalizeZoom(payload.zoom) } : {}),
   })
 }
-// user:“target=_blank 打开的是新标签而不是丢失”+(Rust 拦下弹窗，前端在同一个分屏里开一个新标签)。
-function openPendingTab(url: string) {
-  if (!props.controller || !props.pane) return
-  props.controller.add('browser', url, hostname(url), props.pane)
+// 上游已打开真实 popup 时只收养，不重放 URL（会丢掉原窗口和 opener）。
+function openPendingTab({ url, nativeTab, profile }: NonNullable<BrowserNativeEvent['openTab']>) {
+  if (nativeTab && splitTabForNative(nativeTab)) return
+  const tab = props.pane && props.controller?.add('browser', url, hostname(url), props.pane)
+  if (!nativeTab) return
+  if (!tab) { void splitNative('browser_close', { tab: nativeTab }).catch(() => {}); return }
+  if (profile) tab.profile = profile
+  bindBrowserTab(tab.id, nativeTab)
 }
 async function navigate() {
   // user:“输入地址之后回车无反应”+(被上一次还没回来的创建挡住时，至少说一句原因：
   //  静默 return 正是“回车没反应”的来源之一)。
   if (creating) { notice.value = t('上一个网页还在打开，稍等一下再试'); return }
-  let target = ''
+  let result: ReturnType<typeof resolveAddress>
   try {
-    target = resolveAddress(address.value, getStoredSearchEngine()).url
+    result = resolveAddress(address.value, getStoredSearchEngine())
   } catch (e) {
     error.value = e instanceof BrowserAddressError ? e.message : '请输入网址或搜索内容'
     retriable.value = false
     return
   }
+  const target = result.url
   try {
-    error.value = ''; retriable.value = false; loading.value = true
-    // user:“手动键入要能写回标签”+(地址栏是这条标签唯一的输入口：解析成功后立刻把地址写回
-    //  props.tab.resource，并且退出「正在输入」状态；即使原生网页创建失败，用户输入的地址也不会丢)。
-    editingAddress.value = false; address.value = target; updateTab({ resource: target })
+    error.value = ''; retriable.value = false
     if (!services.available()) throw Error('内置浏览器需要在桌面应用中使用；也可以在默认浏览器中打开')
-    // user:“确保视觉、功能和交互不退化”+(等事件监听就绪后再创建网页，关闭期间不再创建)。
     creating = true
     await listenerReady
     if (disposed) return
     if (eventListenerFailed) throw Error('浏览器事件监听不可用，请关闭后重新打开分屏')
+    if (result.kind === 'protocol') {
+      const kind = await services.call(props.tab.id, 'address-kind', { url: target })
+      if (disposed) return
+      if (kind === 'action') {
+        if (!created.value) {
+          await services.call(props.tab.id, 'create', { ...options(), url: BLANK_PAGE, profile: currentProfile.value })
+          if (disposed) { await closeOnce(); return }
+          created.value = true
+          void queueSync()
+        }
+        editingAddress.value = false
+        address.value = addressText(props.tab.resource) || BLANK_PAGE
+        await services.call(props.tab.id, 'address-action', { url: target })
+        return
+      }
+    }
+    loading.value = true
+    editingAddress.value = false; address.value = target; updateTab({ resource: target })
     const before = eventRevision
     // 记下这一次是不是“刚建出来”：缩放只在网页新生的那一次补发，普通导航不该每次多打一发 IPC。
     const firstLoad = !created.value
     // user:“输入地址之后回车无反应”+(原生命令可能迟迟不回：给一个明确期限，
     //  到点就把可读原因写在地址栏下方，而不是让界面一直停在“正在打开”)。
-    await Promise.race([
+    const opened = await Promise.race([
       services.call(props.tab.id, firstLoad ? 'create' : 'navigate', { ...options(), url: target, profile: currentProfile.value }),
       new Promise((_, reject) => setTimeout(() => reject(Error(t('打开网页超时（15 秒没有回应）'))), CREATE_DEADLINE_MS)),
     ])
@@ -692,7 +713,11 @@ async function navigate() {
     // user:“失败回到首页并提示原因”+(网页真的建起来了，上一次的失败标记就该收掉，否则切回来还会闪一张首页)。
     homeFailed.value = false
     // user:“确保视觉、功能和交互不退化”+(原生浏览器先报告重定向时，不用旧请求地址覆盖它)。
-    if (eventRevision === before) { address.value = target; updateTab({ resource: target, title: hostname(target) }) }
+    if (eventRevision === before) {
+      const nativeState = firstLoad && opened && typeof opened === 'object' ? opened as Partial<BrowserNativeEvent> : null
+      if (typeof nativeState?.url === 'string') applyEvent({ ...nativeState, id: props.tab.id })
+      else { address.value = target; updateTab({ resource: target, title: hostname(target) }) }
+    }
     // user:“页面缩放…与 pane 比例分开记忆”+(记住的缩放要在网页重建后重新下发一次：
     //  新建的原生网页从 100% 起步，不补这一步，重启后工具栏读数与实际页面就对不上，等于没记住)。
     const storedZoom = normalizeZoom(props.tab.zoom ?? 1)
@@ -732,8 +757,18 @@ async function action(action: string) { try { await services.call(props.tab.id, 
 async function stop() { try { await services.call(props.tab.id, 'stop'); loading.value = false } catch (e) { if (!recoverLostNativeTab(e)) error.value = errorText(e) } }
 // user:“审查分屏代码，并优化”+(地址不合法时留在原地提示，而不是在点击处理里抛出无人接收的异常)。
 async function openExternal() {
-  try { if (address.value.trim()) await services.openExternal(resolveAddress(address.value, getStoredSearchEngine()).url) }
-  catch (e) { error.value = errorText(e) }
+  try {
+    if (!address.value.trim()) return
+    const result = resolveAddress(address.value, getStoredSearchEngine())
+    if (result.url.startsWith(BLANK_PAGE)) return
+    if (result.kind === 'protocol') {
+      const kind = await services.call(props.tab.id, 'address-kind', { url: result.url })
+      if (kind === 'action') await navigate()
+      else error.value = t('请在内置浏览器地址栏打开此链接')
+      return
+    }
+    await services.openExternal(result.url)
+  } catch (e) { error.value = errorText(e) }
 }
 // user:“能开多个标签”+(新标签由前端布局模型创建；空地址的标签不预建原生 webview)。
 function newTab() { newTabWithProfile('normal') }
@@ -1123,14 +1158,14 @@ function onHostWheel(event: WheelEvent) {
       <button class="split-text-button" type="button" @click="decidePermission('allow', 'site')">该站点始终允许</button>
       <button class="split-text-button" type="button" @click="decidePermission('deny', 'once')">拒绝</button>
     </div>
-    <p v-if="noticeLabel" class="split-browser-notice" role="status"><SundayStatus kind="notice">{{ noticeLabel }}</SundayStatus></p>
+    <p v-if="noticeLabel" class="split-browser-notice" role="status">{{ noticeLabel }}</p>
     <div v-if="downloadsOpen" class="split-browser-downloads" role="region" aria-label="下载列表">
-      <p v-if="!downloads.length && !easyNetTasks.length" class="split-browser-downloads-empty"><SundayStatus kind="empty">还没有下载</SundayStatus></p>
+      <p v-if="!downloads.length && !easyNetTasks.length" class="split-browser-downloads-empty">还没有下载</p>
       <!-- user:“下载进度不镜像本身就是反直觉且不原生，改掉”+(接管的任务和原生下载一样有进度与操作)。 -->
       <div v-for="task in easyNetTasks" :key="task.gid" class="split-browser-download-net">
         <div class="split-browser-download-row">
           <span class="split-browser-download-name" :title="task.filename">{{ task.filename }}</span>
-          <span class="split-browser-download-state"><SundayStatusMark :kind="taskStatusKind(task.status)" :size="14" /> {{ easyNetLabel(task.status) }}<template v-if="task.status === 'active' && task.speed"> · {{ easyNetSpeed(task.speed) }}</template></span>
+          <span class="split-browser-download-state">{{ easyNetLabel(task.status) }}<template v-if="task.status === 'active' && task.speed"> · {{ easyNetSpeed(task.speed) }}</template></span>
           <span class="split-browser-download-percent">{{ easyNetPercent(task) }}%</span>
         </div>
         <div class="split-browser-download-track" role="progressbar" :aria-valuenow="easyNetPercent(task)" aria-valuemin="0" aria-valuemax="100" :aria-label="task.filename"><span :style="{ width: `${easyNetPercent(task)}%` }" /></div>
@@ -1158,9 +1193,9 @@ function onHostWheel(event: WheelEvent) {
       <button class="split-icon-button" type="button" title="下一个" aria-label="下一个" @click="findStep('next')"><ChevronDown :size="14" /></button>
       <button class="split-icon-button" type="button" title="关闭查找" aria-label="关闭查找" @click="closeFind"><X :size="12" /></button>
     </div>
-    <p v-if="errorLabel" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ errorLabel }}<button v-if="retriable" class="split-text-button" type="button" @click="navigate">重试</button><button v-if="certificateHost" class="split-text-button" type="button" @click="continueCertificate">继续访问（不推荐）</button><button class="split-text-button" type="button" :disabled="checkingNetwork" @click="checkBrowserNetwork">{{ checkingNetwork ? '检查中…' : '检查网络' }}</button></p>
+    <p v-if="errorLabel" class="split-content-error" role="alert">{{ errorLabel }}<button v-if="retriable" class="split-text-button" type="button" @click="navigate">重试</button><button v-if="certificateHost" class="split-text-button" type="button" @click="continueCertificate">继续访问（不推荐）</button><button v-if="browserNetworkHost()" class="split-text-button" type="button" :disabled="checkingNetwork" @click="checkBrowserNetwork">{{ checkingNetwork ? '检查中…' : '检查网络' }}</button></p>
     <!-- user:“网络正常，但目标网站无响应”+(结论只显示 EasyNet 测到的结果与建议，不在这里编)。 -->
-    <p v-if="networkHint" class="split-browser-notice" role="status"><SundayStatus kind="notice">{{ networkHint }}</SundayStatus></p>
+    <p v-if="networkHint" class="split-browser-notice" role="status">{{ networkHint }}</p>
     <!-- user:“当浏览器标签没有地址时，在 pane 内渲染一张首页而不是空白”+
          (首页显示期间这个标签**没有**原生 webview：要么还没创建，要么上次建失败退回来了，
           所以这里画的 DOM 一定不会被原生网页盖住；进站后首页自己消失，网页照旧由 Rust 建出来)。 -->
@@ -1188,7 +1223,7 @@ function onHostWheel(event: WheelEvent) {
         <!-- 自定义组件扩展位：卡片类组件（参考图里的 Explore / 天气 / 便签）由外层挂进来，首页自己不做假卡片。 -->
         <template #cards><slot name="home-cards" /></template>
       </BrowserHomeView>
-      <div v-else-if="!created" class="split-empty"><SundayStatusMark kind="empty" :size="40" /><span>在这里打开网页，继续手边的工作</span></div>
+      <div v-else-if="!created" class="split-empty"><Globe :size="26" :stroke-width="1.2" /><span>在这里打开网页，继续手边的工作</span></div>
       <slot v-if="playerFullscreen" name="fullscreen-preview" />
     </div>
     </Teleport>
@@ -1208,6 +1243,7 @@ function onHostWheel(event: WheelEvent) {
   padding: var(--split-surface-inset);
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 18%, transparent);
   border-radius: var(--radius-lg, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   box-shadow: 0 18px 48px color-mix(in srgb, #000 30%, transparent);
   overflow: hidden;
@@ -1224,11 +1260,11 @@ function onHostWheel(event: WheelEvent) {
 .split-browser-yield-title, .split-browser-yield small { position: relative; z-index: 1; }
 .split-browser-yield-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--theme-main-text) 78%, transparent); font-size: 13px; }
 .split-browser-yield small { font-size: 11px; opacity: .72; }
-.split-browser--float .split-browser-host { border-radius: calc(var(--radius-lg, 12px) - var(--split-surface-inset)); }
+.split-browser--float .split-browser-host { border-radius: calc(var(--radius-lg, 12px) - var(--split-surface-inset)); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 /* user:“可拖动”+(整条把手就是拖拽面；它排在网页上方，所以不会被原生网页盖住而拖不动)。 */
-.split-browser-float-bar { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-1); box-sizing: border-box; height: 26px; margin-bottom: var(--split-surface-inset); padding: 0 var(--space-1) 0 0; border-radius: calc(var(--radius-lg, 12px) - var(--split-surface-inset)); background: color-mix(in srgb, var(--theme-main-text) 8%, transparent); cursor: grab; touch-action: none; }
+.split-browser-float-bar { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-1); box-sizing: border-box; height: 26px; margin-bottom: var(--split-surface-inset); padding: 0 var(--space-1) 0 0; border-radius: calc(var(--radius-lg, 12px) - var(--split-surface-inset)); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text) 8%, transparent); cursor: grab; touch-action: none; }
 .split-browser-float-bar:active { cursor: grabbing; }
-.split-browser-float-grip { flex: 0 0 auto; width: 3px; height: 12px; margin-left: var(--space-2); border-radius: 2px; background: color-mix(in srgb, var(--theme-main-text) 30%, transparent); }
+.split-browser-float-grip { flex: 0 0 auto; width: 3px; height: 12px; margin-left: var(--space-2); border-radius: 2px; corner-shape: round; background: color-mix(in srgb, var(--theme-main-text) 30%, transparent); }
 .split-browser-float-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: color-mix(in srgb, var(--theme-main-text) 72%, transparent); }
 /* 跟手之后不再需要“松手放下”的占位层：网页跟着矩形走，拖动中看到的就是最终位置。 */
 /* 缩放角排在内边距里（网页之外），所以原生网页盖不住它。 */
@@ -1236,7 +1272,7 @@ function onHostWheel(event: WheelEvent) {
 .split-browser-resize::after { content: ''; position: absolute; right: 2px; bottom: 2px; width: 4px; height: 4px; border-right: 1px solid color-mix(in srgb, var(--theme-main-text) 45%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--theme-main-text) 45%, transparent); }
 /* user:“按参考图核对布局：地址栏输入框圆角、右侧保留现有图标、间距对齐参考图”+
    (只改浏览器这条地址栏的形状：顶部工具条本身的高度与图标顺序不动，别的工具栏输入框也不受影响)。 */
-.split-browser .split-content-toolbar input[type="text"] { border-radius: 999px; padding-inline: var(--space-3); }
+.split-browser .split-content-toolbar input[type="text"] { border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); padding-inline: var(--space-3); }
 /* 交回给 Agent：只在归人时出现；地址栏仍是弹性宽度，这个按钮不抢地址栏的最小可读宽度。 */
 .split-browser-handback { flex: 0 0 auto; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 /* user:“窄窗口：优先保「地址栏 + 更多」，返回/前进/刷新在极窄时可折进更多（给个阈值，用容器宽度算）”+
@@ -1252,30 +1288,30 @@ function onHostWheel(event: WheelEvent) {
 /* user:“在浏览器状态下页眉的更多点后卡片会被遮挡，依旧是层级问题”+
    (.split-browser-header 启用 container-type 会创建独立层叠上下文，必须提高其 z-index 压在 .split-browser-host 和占位层之上) */
 .split-browser-header { position: relative; z-index: 10; }
-.split-browser-more-list { z-index: var(--z-popover, 600); width: min(300px, calc(100vw - var(--space-5))); max-height: min(60vh, 420px); overflow-y: auto; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius); box-shadow: var(--shadow-md); }
+.split-browser-more-list { z-index: var(--z-popover, 600); width: min(300px, calc(100vw - var(--space-5))); max-height: min(60vh, 420px); overflow-y: auto; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); box-shadow: var(--shadow-md); }
 .split-browser-more-section { display: flex; flex-direction: column; gap: 3px; }
 .split-browser-more-section + .split-browser-more-section { border-top: 1px solid color-mix(in srgb, var(--theme-composer-text) 8%, transparent); padding-top: var(--space-1); }
 .split-browser-more-group { margin: 0 var(--space-1) 2px; color: color-mix(in srgb, var(--theme-composer-text) 55%, transparent); font-size: 10px; font-weight: 600; letter-spacing: .02em; }
-.split-browser-more-stepper { display: grid; grid-template-columns: 36px 1fr 36px; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-composer-text) var(--alpha-hover, 8%), transparent); }
-.split-browser-more-step { height: 24px; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.split-browser-more-stepper { display: grid; grid-template-columns: 36px 1fr 36px; gap: 2px; padding: 2px; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-composer-text) var(--alpha-hover, 8%), transparent); }
+.split-browser-more-step { height: 24px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .split-browser-more-step--value { font-variant-numeric: tabular-nums; font-weight: 500; }
 .split-browser-more-step:hover:not(:disabled) { background: color-mix(in srgb, var(--theme-composer-text) var(--alpha-active, 12%), transparent); }
 .split-browser-more-step:disabled { opacity: .45; cursor: default; }
 .split-browser-more-pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
-.split-browser-more-pill { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 26px; padding: 2px var(--space-1); border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-composer-text) var(--alpha-hover, 8%), transparent); color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
+.split-browser-more-pill { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 26px; padding: 2px var(--space-1); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-composer-text) var(--alpha-hover, 8%), transparent); color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
 .split-browser-more-pill:hover:not(:disabled) { background: color-mix(in srgb, var(--theme-composer-text) var(--alpha-active, 12%), transparent); }
 .split-browser-more-pill.is-current { background: color-mix(in srgb, var(--theme-composer-text) var(--alpha-active, 12%), transparent); font-weight: 600; }
 .split-browser-more-pill:disabled:not(.is-current) { opacity: .45; cursor: default; }
 .split-browser-more-pill small { font-size: 9px; opacity: .65; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .split-browser-menu-item--row { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.split-browser-menu-current { margin-left: var(--space-1); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-composer-text) 12%, transparent); padding: 0 4px; font-style: normal; font-size: 9px; }
+.split-browser-menu-current { margin-left: var(--space-1); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-composer-text) 12%, transparent); padding: 0 4px; font-style: normal; font-size: 9px; }
 @container browser-header (max-width: 300px) {
   .split-browser-header [data-browser-slot="back"],
   .split-browser-header [data-browser-slot="forward"],
   .split-browser-header [data-browser-slot="reload"] { display: none; }
 }
 /* user:“独立页面缩放…与 pane 比例分开记忆”+(读数是个可点的按钮：点一下回 100%，比“再按两次减号”清楚)。 */
-.split-browser-zoom { flex: 0 0 auto; min-width: 40px; height: 24px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--theme-main-text) 62%, transparent); font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.split-browser-zoom { flex: 0 0 auto; min-width: 40px; height: 24px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--theme-main-text) 62%, transparent); font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .split-browser-zoom:hover:not(:disabled) { background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent); color: var(--theme-main-text); }
 .split-browser-zoom:disabled { opacity: .45; cursor: default; }
 /* user:“下载列表沿用工具栏材质”+(三态只用文字，不加进度条：我们并不做字节进度)。 */
@@ -1287,16 +1323,16 @@ function onHostWheel(event: WheelEvent) {
 /* user:“下载进度不镜像本身就是反直觉且不原生，改掉”+(进度条沿用工具栏材质，只在接管任务出现)。 */
 .split-browser-download-net { display: flex; flex-direction: column; gap: 3px; padding: 3px 0; }
 .split-browser-download-percent { flex: 0 0 auto; font-size: 11px; opacity: .62; font-variant-numeric: tabular-nums; }
-.split-browser-download-track { height: 3px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--theme-main-text) 12%, transparent); }
-.split-browser-download-track > span { display: block; height: 100%; border-radius: inherit; background: var(--green, #8ae6bf); transition: width .2s ease; }
+.split-browser-download-track { height: 3px; border-radius: 999px; corner-shape: round; overflow: hidden; background: color-mix(in srgb, var(--theme-main-text) 12%, transparent); }
+.split-browser-download-track > span { display: block; height: 100%; border-radius: inherit; corner-shape: inherit; background: var(--green, #8ae6bf); transition: width .2s ease; }
 .split-browser-download-actions { display: flex; align-items: center; gap: var(--space-2); }
 .split-browser-download-bytes { flex: 1; min-width: 0; font-size: 11px; opacity: .55; font-variant-numeric: tabular-nums; }
 .split-browser-download-error { margin: 0; font-size: 11px; color: var(--red, #ef9c9f); opacity: .85; }
 /* user:“会话形态与站点操作要看得见”+(角标、下拉与权限条沿用现有工具栏材质与间距，不引入新颜色)。 */
-.split-browser-badge { flex: 0 0 auto; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-main-text) 12%, transparent); color: var(--theme-main-text); padding: 0 var(--space-1); font-size: 10px; line-height: 16px; opacity: .8; }
+.split-browser-badge { flex: 0 0 auto; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text) 12%, transparent); color: var(--theme-main-text); padding: 0 var(--space-1); font-size: 10px; line-height: 16px; opacity: .8; }
 .split-browser-menu { position: relative; flex: 0 0 auto; }
-.split-browser-menu-list { position: absolute; top: 100%; right: 0; z-index: 30; display: flex; flex-direction: column; min-width: 190px; gap: 2px; padding: var(--space-1); border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent); border-radius: var(--radius-sm); background: var(--theme-composer-background); color: var(--theme-composer-text); box-shadow: 0 8px 24px color-mix(in srgb, #000 24%, transparent); }
-.split-browser-menu-item { display: flex; flex-direction: column; gap: 1px; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; padding: var(--space-1) var(--space-2); text-align: left; font: inherit; font-size: 12px; cursor: pointer; }
+.split-browser-menu-list { position: absolute; top: 100%; right: 0; z-index: 30; display: flex; flex-direction: column; min-width: 190px; gap: 2px; padding: var(--space-1); border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-composer-background); color: var(--theme-composer-text); box-shadow: 0 8px 24px color-mix(in srgb, #000 24%, transparent); }
+.split-browser-menu-item { display: flex; flex-direction: column; gap: 1px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: inherit; padding: var(--space-1) var(--space-2); text-align: left; font: inherit; font-size: 12px; cursor: pointer; }
 .split-browser-menu-item:hover:not(:disabled) { background: color-mix(in srgb, var(--theme-main-text) 10%, transparent); }
 .split-browser-menu-item:disabled { opacity: .45; cursor: default; }
 .split-browser-menu-item small { font-size: 10px; opacity: .6; }
@@ -1305,6 +1341,6 @@ function onHostWheel(event: WheelEvent) {
 .split-browser-notice { margin: 0; padding: var(--space-1) var(--space-2); font-size: 11px; opacity: .7; }
 /* user:“界面与 Sunday 现有设计语言一致”+(查找条沿用工具栏的材质与间距，不引入新颜色)。 */
 .split-browser-find { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-bottom: 1px solid color-mix(in srgb, var(--theme-main-text) 8%, transparent); }
-.split-browser-find input { flex: 1; min-width: 0; border: 0; border-radius: var(--radius-sm); outline: none; background: var(--theme-composer-background); color: var(--theme-composer-text); padding: var(--space-1) var(--space-2); font: inherit; font-size: 12px; }
+.split-browser-find input { flex: 1; min-width: 0; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); outline: none; background: var(--theme-composer-background); color: var(--theme-composer-text); padding: var(--space-1) var(--space-2); font: inherit; font-size: 12px; }
 .split-browser-find-count { flex: 0 0 auto; min-width: 44px; text-align: right; font-size: 11px; opacity: .6; }
 </style>

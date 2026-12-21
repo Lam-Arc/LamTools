@@ -277,7 +277,7 @@ async def test_two_tickets_get_isolated_worktrees(tmp_path: Path) -> None:
     )
     assert finished.status == "completed"
     ticket = await service.get_ticket(finished.ticket_id)
-    assert ticket is not None and ticket.stage == "review"
+    assert ticket is not None and ticket.stage == "open"  # A low-level record does not own the ticket.
 
 
 @pytest.mark.asyncio

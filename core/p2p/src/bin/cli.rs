@@ -44,8 +44,6 @@ async fn main() -> Result<()> {
         Some("confirm") => confirm(args.collect()),
         Some("reject") => reject(args.collect()),
         Some("revoke") => revoke(args.collect()),
-        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-        Some("grant-remote-control") => grant_remote_control(args.collect()),
         Some("revoke-remote-control") => revoke_remote_control(args.collect()),
         Some("grant-clipboard") => change_remote_clipboard(args.collect(), true),
         Some("revoke-clipboard") => change_remote_clipboard(args.collect(), false),
@@ -269,51 +267,6 @@ type OwnerDetached = Box<dyn FnOnce() + Send>;
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum LocalPasswordAction { Read, Open, View }
 type LocalPasswordSetup = Box<dyn Fn(u64, LocalPasswordAction) + Send>;
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum LocalCardVerb { Show, Refresh, Hide }
-impl LocalCardVerb {
-    fn as_str(self) -> &'static str {
-        match self { Self::Show => "show", Self::Refresh => "refresh", Self::Hide => "hide" }
-    }
-}
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct LocalCardRequest {
-    is_editor: bool, roundtrip: u64, verb: LocalCardVerb, reveal: u64, owner_hwnd: u64,
-    left: i32, top: i32, width: i32, height: i32,
-}
-fn parse_local_password_card(line: &str) -> Option<LocalCardRequest> { parse_local_password_plane(line,false) }
-fn parse_local_password_plane(line: &str,is_editor:bool) -> Option<LocalCardRequest> {
-    if line.len() > 160 || !line.is_ascii() { return None; }
-    let mut s = line.split(' ');
-    fn decimal<T: std::str::FromStr>(v: &str) -> Option<T> {
-        if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) { return None; }
-        v.parse().ok()
-    }
-    let roundtrip = decimal::<u64>(s.next()?)?;
-    let verb=match (is_editor,s.next()?) {
-        (false,"show")|(true,"edit")=>LocalCardVerb::Show,
-        (_,"refresh")=>LocalCardVerb::Refresh,
-        (false,"hide")|(true,"cancel")=>LocalCardVerb::Hide,
-        _=>return None,
-    };
-    let reveal = decimal::<u64>(s.next()?)?;
-    let owner_hwnd = decimal::<u64>(s.next()?)?;
-    let left = decimal::<i32>(s.next()?)?;
-    let top = decimal::<i32>(s.next()?)?;
-    let width = decimal::<i32>(s.next()?)?;
-    let height = decimal::<i32>(s.next()?)?;
-    if s.next().is_some() || roundtrip == 0 || reveal == 0 { return None; }
-    match verb {
-        LocalCardVerb::Hide if owner_hwnd == 0 && left==0 && top==0 && width==0 && height==0 => {}
-        LocalCardVerb::Show | LocalCardVerb::Refresh
-            if owner_hwnd != 0 && left <= 4096 && top <= 4096 &&
-                (if is_editor {(244..=640).contains(&width) && (144..=340).contains(&height)}
-            else {(96..=560).contains(&width) && (24..=96).contains(&height)}) => {}
-        _ => return None,
-    }
-    Some(LocalCardRequest { is_editor, roundtrip,verb,reveal,owner_hwnd,left,top,width,height})
-}
-type LocalPasswordCardAction = Box<dyn Fn(LocalCardRequest) + Send>;
 type LocalWallpaperRead = Box<dyn Fn(u64) + Send>;
 
 fn read_desktop_commands(
@@ -325,7 +278,6 @@ fn read_desktop_commands(
     owner_detached: Option<OwnerDetached>,
     local_password_setup: Option<LocalPasswordSetup>,
     local_wallpaper_read: Option<LocalWallpaperRead>,
-    local_password_card: Option<LocalPasswordCardAction>,
 ) {
     for line in input.lines().map_while(Result::ok) {
         if line == "renew-ticket" || line == "rotate-consumed-ticket" {
@@ -354,16 +306,6 @@ fn read_desktop_commands(
                     }
                 }
             }
-        } else if let Some(fields) = line.strip_prefix("crossdesk-local-password-card-v1 ") {
-            if let Some(parsed) = parse_local_password_card(fields) {
-                if let Some(callback) = &local_password_card { callback(parsed); }
-                else { println!("CROSSDESK-PASSWORD-CARD-V1 {} unsupported",parsed.roundtrip); }
-            }
-        } else if let Some(fields) = line.strip_prefix("crossdesk-local-password-editor-v1 ") {
-            if let Some(parsed) = parse_local_password_plane(fields, true) {
-                if let Some(callback) = &local_password_card { callback(parsed); }
-                else { println!("CROSSDESK-PASSWORD-EDITOR-V1 {} unsupported",parsed.roundtrip); }
-            }
         } else if let Some(id) = line.strip_prefix("desktop-local-wallpaper-v1 ") {
             if let (Some(callback), Ok(request)) = (&local_wallpaper_read, id.parse::<u64>()) {
                 if request != 0 { callback(request); }
@@ -384,7 +326,7 @@ fn read_desktop_commands(
 fn only_renew_commands_request_a_new_pairing_code() {
     // user:“三项全做”+(桌面的重新生成请求进入运行中的传输进程，其他输入不触发换码)。
     let (send, mut receive) = tokio::sync::mpsc::channel(2);
-    read_desktop_commands(&b"other\r\nrenew-ticket\r\nrotate-consumed-ticket\r\n"[..], send, None, |_, _, _| {}, None, None, None, None, None);
+    read_desktop_commands(&b"other\r\nrenew-ticket\r\nrotate-consumed-ticket\r\n"[..], send, None, |_, _, _| {}, None, None, None, None);
     assert_eq!(receive.try_recv(), Ok(true));
     assert_eq!(receive.try_recv(), Ok(false));
     assert_eq!(
@@ -406,7 +348,6 @@ fn remote_repair_desktop_cancel_command_preserves_the_transfer_id() {
         None,
         None,
         None,
-        None,
     );
     assert_eq!(requests.try_recv().unwrap(), "original-id");
     assert!(requests.try_recv().is_err());
@@ -423,36 +364,9 @@ fn ordinary_file_command_keeps_the_phone_identity_and_selected_source() {
     };
     let encoded = serde_json::to_string(&choice).unwrap();
     let line = format!("ordinary-file-to-phone {encoded}\n");
-    read_desktop_commands(line.as_bytes(), renew, None, |_,_,_| {}, Some(send), None, None, None, None);
+    read_desktop_commands(line.as_bytes(), renew, None, |_,_,_| {}, Some(send), None, None, None);
     assert_eq!(files.try_recv().unwrap(), choice);
     assert!(files.try_recv().is_err());
-}
-
-#[test]
-fn local_password_card_pipe_is_geometry_only_and_fails_closed() {
-    let show=parse_local_password_card("1 show 2 3 24 25 180 36").unwrap();
-    assert_eq!(show.verb.as_str(),"show");
-    assert_eq!((show.roundtrip,show.reveal,show.owner_hwnd),(1,2,3));
-    assert!(parse_local_password_card("2 hide 2 0 0 0 0 0").is_some());
-    for bad in ["1 show 2 3 24 25 180 36 extra","1 show 2 3 -1 25 180 36",
-        "1 show 2 3 24 25 5000 36","0 show 2 3 24 25 180 36","1 hide 2 3 0 0 0 0",
-        "1 refresh 2 3 24 25 180 6","1 password 2 0 0 0 0 0","+1 show 2 3 24 25 180 36"] {
-        assert!(parse_local_password_card(bad).is_none());
-    }
-}
-
-#[test]
-fn local_password_editor_uses_its_own_geometry_and_no_text() {
-    let a=parse_local_password_plane("2 edit 7 4 3 4 244 144",true).unwrap();
-    assert!(a.is_editor);
-    assert_eq!(a.reveal,7);
-    assert!(parse_local_password_plane("3 cancel 7 0 0 0 0 0",true).is_some());
-    assert!(parse_local_password_plane("4 refresh 7 4 3 4 640 340",true).is_some());
-    for bad in ["1 show 7 4 3 4 260 160","2 edit 7 4 3 4 243 144","3 edit 7 4 3 4 244 143",
-                "1 edit 7 4 3 4 640 341","3 cancel 7 4 0 0 0 0","2 edit 7 4 3 4 244 144 extra"] {
-        assert!(parse_local_password_plane(bad,true).is_none());
-    }
-    assert!(parse_local_password_card("2 edit 7 4 3 4 244 144").is_none());
 }
 
 mod ordinary_file_to_phone;
@@ -478,7 +392,7 @@ async fn serve(args: Vec<String>) -> Result<()> {
         let native = sunday_p2p::crossdesk_windows::CrossDeskWindowsHost::start_in_deployment(
             &profile, &host, port, deployment)?;
         flags.original_owner = Some(crossdesk_owner::WindowsBroker::start(native, flags.core_port, &flags.core_token,
-            std::env::var("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN").context("Missing local bridge")?, tunnel, deployment, flags.dir.clone())?);
+            std::env::var("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN").context("Missing local bridge")?, tunnel, deployment)?);
     }
     let identity = Identity::load_or_create(&flags.dir)?;
     #[cfg(windows)]
@@ -518,12 +432,6 @@ async fn serve(args: Vec<String>) -> Result<()> {
         let ticket = grants.current_invitation(&addr, pair::now(), false)?;
         (Arc::new(Mutex::new(trust)), Arc::new(Mutex::new(grants)), ticket)
     };
-    // This marker belongs only to a successfully started original owner.
-    // No capability is inferred from installed files or legacy environment toggles.
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    if flags.original_owner.is_some() {
-        println!("CROSSDESK-LOCAL-GRANT-V1");
-    }
     println!("NAME {}", flags.name);
     println!("ID {}", endpoint.id());
     println!("TICKET {}", ticket.text);
@@ -592,13 +500,8 @@ async fn serve(args: Vec<String>) -> Result<()> {
         };
         #[cfg(not(windows))]
         let local_wallpaper_read: Option<LocalWallpaperRead> = None;
-        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-        let local_password_card: Option<LocalPasswordCardAction> = flags.original_owner.clone().map(|owner|
-            Box::new(move |action| owner.reply_to_local_password_card(action)) as LocalPasswordCardAction);
-        #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
-        let local_password_card: Option<LocalPasswordCardAction> = None;
         std::thread::spawn(move || read_desktop_commands(std::io::stdin().lock(), renew,
-            Some(cancel), desktop, Some(phone_files_pipe), owner_detached, local_password_setup, local_wallpaper_read, local_password_card));
+            Some(cancel), desktop, Some(phone_files_pipe), owner_detached, local_password_setup, local_wallpaper_read));
         tokio::spawn(async move {
             while let Some(replace) = renew_requests.recv().await {
                 let result = {
@@ -671,7 +574,7 @@ async fn serve(args: Vec<String>) -> Result<()> {
         #[cfg(windows)]
         let native_media_admissions = Arc::clone(&native_media_admissions);
         tokio::spawn(async move {
-            // (远桌连接复用 Sunday M 的监听、中继和设备密钥)。
+            // user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(远桌连接复用 Sunday M 的监听、中继和设备密钥)。
             let handshake = async {
                 let connection = incoming.await.context("handshake failed")?;
                 #[cfg(windows)]
@@ -1069,7 +972,7 @@ async fn forward_core_event(
     method: &str,
     params: serde_json::Value,
 ) -> Result<()> {
-    // (远端的大快照通知降为补漏信号，不与正常消息争抢写入)。
+    // user:“来新消息增量投递”+(远端的大快照通知降为补漏信号，不与正常消息争抢写入)。
     let (method, params) = if method == "thread/snapshot" && serde_json::to_vec(&params)?.len() > 512 * 1024 {
         ("thread/gap", serde_json::json!({
             "thread_id": params["thread_id"], "through_seq": params["snapshot_seq"], "reason": "large_snapshot",
@@ -1112,7 +1015,7 @@ async fn serve_peer(
     invite_grants: Arc<Mutex<PairingGrants>>,
 ) {
     let invite_issuer = _owned_endpoint.id().to_string();
-    // (状态日志逐条连接关联，包括同一设备重连时尚未收尾的连接)。
+    // user:“查修”+(状态日志逐条连接关联，包括同一设备重连时尚未收尾的连接)。
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_LINK: AtomicU64 = AtomicU64::new(1);
     let link_id = (u64::from(std::process::id()) << 32) + NEXT_LINK.fetch_add(1, Ordering::Relaxed);
@@ -1161,7 +1064,7 @@ async fn serve_peer(
         });
     }
     if !link.trusted {
-        // (电脑仍需确认；
+        // user:“电脑也打个新包然后完成验收，我看看操作流程和UI方不方便”+(电脑仍需确认；
         // 正常结束本次握手，避免客户端丢失待确认或拒绝的提示，不继续提供任何远程方法)。
         println!("PEER-REJECTED {}", link.peer);
         diary(&flags.dir, &format!("PEER-REJECTED {}", link.peer));
@@ -1275,16 +1178,13 @@ async fn serve_peer(
                 );
             }
         });
-    let receiver = sunday_p2p::transfer::Receiver::for_peer(
+    let receiver = Arc::new(sunday_p2p::transfer::Receiver::for_peer(
         receive_root,
         trusted_peer,
         sink,
         receive_transfers,
         peer.clone(),
-    );
-    let receiver = Arc::new(receiver.with_desktop_inbox(flags.dir.clone()));
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    let end_original_owner = original_owner.clone();
+    ));
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     let recovery_scope = original_owner.as_ref().filter(|_| trusted_peer).map(|owner| {
         owner.control_relay_owner(session_peer.clone(), link_id)
@@ -1385,7 +1285,7 @@ async fn serve_peer(
                     }
                     // 介绍完成的确认通知：Core 那边早就不需要了。
                     "initialized" => Ok(serde_json::json!({})),
-                    // (走已配对的原生隧道保存脱敏诊断)。
+                    // user:“同步，顺便把这里优化一下，你看看需不需要，按需分页传”+(走已配对的原生隧道保存脱敏诊断)。
                     "diagnostics/mobile-connection" => {
                         if !trusted_peer || core_port == 0 {
                             bail!("手机诊断日志接收不可用");
@@ -1537,8 +1437,6 @@ async fn serve_peer(
     };
     #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
     let result = link.serve(handler).await;
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    if let Some(owner)=end_original_owner { owner.link_ended(&peer,link_id); }
     *closed.lock().await = true;
     match result {
         Ok(()) => {
@@ -1563,7 +1461,7 @@ async fn serve_peer(
 }
 
 fn limit_remote_history(method: &str, params: &mut serde_json::Value) -> bool {
-    // (直连和中继统一用小历史页，旧手机也受保护)。
+    // user:“按需分页传，绝对不能一加载会话就一次性传一个 g”+(直连和中继统一用小历史页，旧手机也受保护)。
     if matches!(method, "thread/read" | "thread.read" | "thread/resume" | "thread.resume"
         | "thread/history" | "thread.history" | "thread/pageAround" | "thread.pageAround") {
         if let Some(values) = params.as_object_mut() {
@@ -1632,119 +1530,9 @@ fn decide_pairing(args: Vec<String>, accepted: bool) -> Result<()> {
         accepted, accepted && flags.allow_remote_control, pair::now())?.is_none() {
         bail!("这条配对申请已失效，请刷新设备列表");
     }
-    #[cfg(all(target_os="windows",target_arch="x86_64"))]
-    if !accepted {
-        crossdesk_owner::wait_for_withdrawal(&flags.dir,flags.id.trim())?;
-    }
     println!("{}", if accepted { "CONFIRMED" } else { "REJECTED" });
     Ok(())
 }
-
-// Only the CLI sidecar has a local mutation entry; no network RPC calls this.
-#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-fn grant_remote_control(args: Vec<String>) -> Result<()> {
-    let [dir_flag, dir, id_flag, id, version] = args.as_slice() else {
-        bail!("Expected an explicit local device and receipt version");
-    };
-    anyhow::ensure!(dir_flag == "--dir" && id_flag == "--id" && version == "--receipt-v2"
-        && std::path::Path::new(dir).is_absolute(), "Invalid local grant request");
-    anyhow::ensure!(std::env::var("SUNDAY_REMOTE_BACKEND").as_deref() == Ok("crossdesk-original"),
-        "CrossDesk original host is required");
-    crossdesk_owner::project_endpoint()?;
-    persist_existing_control_grant(std::path::Path::new(dir), id)?;
-    println!("REMOTE CONTROL GRANTED {id}");
-    Ok(())
-}
-
-#[cfg(any(test, all(target_os = "windows", target_arch = "x86_64")))]
-fn persist_existing_control_grant(dir: &std::path::Path, id: &str) -> Result<()> {
-    anyhow::ensure!(id.len() == 64 && id.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)),
-        "Invalid device id");
-    let _state = pair::state_lock(dir)?;
-    let mut store = TrustStore::load(dir)?;
-    PairingGrants::load(dir)?.finish_decisions(&mut store)?;
-    anyhow::ensure!(store.devices.iter().filter(|d| d.id == id).count() == 1 && !store.is_revoked(id),
-        "Device is no longer uniquely paired");
-    if !store.allows_remote_control(id) {
-        anyhow::ensure!(store.set_remote_control(id, true), "Device is no longer paired");
-        store.save()?;
-    }
-    // No receipt for a failed or unobserved commit. Hold the canonical
-    // pairing lock through verification so revocation remains ordered.
-    anyhow::ensure!(TrustStore::load(dir)?.allows_remote_control(id), "Remote control grant did not persist");
-    Ok(())
-}
-
-#[cfg(test)]
-mod existing_device_grant_tests {
-    use super::*;
-    struct Isolated(std::path::PathBuf);
-    impl Isolated {
-        fn create(label: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("sunday-local-grant-{label}-{}-{}",
-                std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-            std::fs::create_dir(&root).unwrap();
-            Self(root)
-        }
-    }
-    impl Drop for Isolated {
-        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
-    }
-
-    #[test]
-    fn exact_pair_only_persists_without_expanding_other_capabilities() {
-        let tmp = Isolated::create("scope");
-        let (id, other) = ("a".repeat(64), "b".repeat(64));
-        let mut store = TrustStore::load(&tmp.0).unwrap();
-        store.trust(&id, "controller");
-        store.trust(&other, "other");
-        store.set_pairing_invite_share(&other, true);
-        store.save().unwrap();
-        for _ in 0..2 { persist_existing_control_grant(&tmp.0, &id).unwrap(); }
-        let store = TrustStore::load(&tmp.0).unwrap();
-        assert_eq!(store.devices.len(), 2);
-        assert!(store.allows_remote_control(&id));
-        assert!(!store.allows_remote_clipboard(&id) && !store.allows_pairing_invite_share(&id));
-        assert!(!store.allows_remote_control(&other) && store.allows_pairing_invite_share(&other));
-        revoke_remote_control(vec!["--dir".into(), tmp.0.to_str().unwrap().into(), "--id".into(), id.clone(), "--receipt-v2".into()]).unwrap();
-        let after = TrustStore::load(&tmp.0).unwrap();
-        assert!(after.is_trusted(&id) && !after.allows_remote_control(&id));
-    }
-
-    #[test]
-    fn rejects_unknown_revoked_duplicate_and_noncanonical_ids() {
-        let tmp = Isolated::create("negative");
-        let id = "c".repeat(64);
-        let mut store = TrustStore::load(&tmp.0).unwrap();
-        store.trust(&id, "one");
-        store.save().unwrap();
-        for invalid in [id.to_uppercase(), format!(" {id}"), "d".repeat(64), String::new()] {
-            assert!(persist_existing_control_grant(&tmp.0, &invalid).is_err());
-        }
-        let row = store.devices[0].clone();
-        store.devices.push(row.clone());
-        store.save().unwrap();
-        assert!(persist_existing_control_grant(&tmp.0, &id).is_err());
-        store.revoke(&id);
-        store.devices = vec![row];
-        store.save().unwrap();
-        assert!(persist_existing_control_grant(&tmp.0, &id).is_err());
-        assert!(!TrustStore::load(&tmp.0).unwrap().allows_remote_control(&id));
-    }
-
-    #[test]
-    fn failed_atomic_save_never_confirms_or_mutates_original() {
-        let tmp = Isolated::create("write");
-        let id = "a".repeat(64);
-        let mut store = TrustStore::load(&tmp.0).unwrap();
-        store.trust(&id, "one");
-        store.save().unwrap();
-        std::fs::create_dir(tmp.0.join("p2p-trust.tmp")).unwrap();
-        assert!(persist_existing_control_grant(&tmp.0, &id).is_err());
-        assert!(!TrustStore::load(&tmp.0).unwrap().allows_remote_control(&id));
-    }
-}
-
 
 fn revoke_remote_control(args: Vec<String>) -> Result<()> {
     let flags = parse(args)?;
@@ -1758,8 +1546,6 @@ fn revoke_remote_control(args: Vec<String>) -> Result<()> {
         store.set_remote_control(id, false);
         store.save()?;
     }
-    #[cfg(all(target_os="windows",target_arch="x86_64"))]
-    crossdesk_owner::wait_for_withdrawal(&flags.dir,id)?;
     println!("REMOTE CONTROL REVOKED");
     Ok(())
 }
@@ -1822,8 +1608,6 @@ fn revoke(args: Vec<String>) -> Result<()> {
     let was_revoked = store.is_revoked(id);
     let changed = store.revoke(id);
     store.save()?;
-    #[cfg(all(target_os="windows",target_arch="x86_64"))]
-    crossdesk_owner::wait_for_withdrawal(&flags.dir,id)?;
     println!("REVOKED {} {}", id, if changed { "yes" } else { "no" });
     println!("REMOVED {}", if removed { "yes" } else { "no" });
     println!("KNOWN {}", if removed || was_revoked { "yes" } else { "no" });

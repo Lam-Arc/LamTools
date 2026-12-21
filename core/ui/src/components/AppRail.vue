@@ -1,5 +1,5 @@
 <template>
-  <!-- (只有更新和设备时，复用窗口工具区的胶囊与按钮)。 -->
+  <!-- user:“别单独占据一列空间了吧”+(只有更新和设备时，复用窗口工具区的胶囊与按钮)。 -->
   <nav :class="utilitiesOnly ? 'window-control-capsule window-utility-controls' : 'app-rail'"
     :data-app-rail="utilitiesOnly ? undefined : ''" :data-titlebar-utilities="utilitiesOnly ? '' : undefined"
     :data-ui-id="utilitiesOnly ? 'shell.window-utilities' : 'shell.app-rail'" :aria-label="t(utilitiesOnly ? '更新与设备' : '主导航')">
@@ -130,7 +130,7 @@ import { BookOne, Receive } from '@icon-park/vue-next'
 export type AppRailView = 'chat' | 'arrange' | 'library' | 'plugins' | 'settings' | 'account'
 
 const props = defineProps<{
-  /** (窗口工具组仅显示更新和设备)。 */
+  /** user:“别单独占据一列空间了吧”+(窗口工具组仅显示更新和设备)。 */
   utilitiesOnly?: boolean
   /** 当前所处的整界面分区；'chat' 表示在聊天界面。 */
   active?: AppRailView

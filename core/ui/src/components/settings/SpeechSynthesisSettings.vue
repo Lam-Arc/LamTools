@@ -181,9 +181,9 @@ p,small,.voice-readiness,.preview-copy,.local-label { color:color-mix(in srgb,va
 .synthesis-heading { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-bottom:20px }
 .synthesis-heading p { margin-top:5px; font-size:var(--type-md) }
 .local-label { display:flex; align-items:center; gap:6px; font-size:var(--type-sm); white-space:nowrap }
-.reading-panel { border:1px solid color-mix(in srgb,currentColor 12%,transparent); border-radius:var(--radius); background:color-mix(in srgb,var(--settings-main-text,var(--theme-main-text)) 2%,transparent); overflow:visible }
+.reading-panel { border:1px solid color-mix(in srgb,currentColor 12%,transparent); border-radius:var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); background:color-mix(in srgb,var(--settings-main-text,var(--theme-main-text)) 2%,transparent); overflow:visible }
 .voice-selection { display:flex; align-items:center; gap:18px; padding:24px }
-.voice-symbol { display:grid; place-items:center; inline-size:56px; block-size:56px; flex:none; border-radius:50%; background:color-mix(in srgb,currentColor 7%,transparent) }
+.voice-symbol { display:grid; place-items:center; inline-size:56px; block-size:56px; flex:none; border-radius:50%; corner-shape: round; background:color-mix(in srgb,currentColor 7%,transparent) }
 .voice-field { display:grid; gap:6px; min-inline-size:200px; flex:1 }
 .voice-field label { font-size:var(--type-sm); color:color-mix(in srgb,currentColor 70%,transparent) }
 .voice-field :deep(.ui-select) { width:100% }
@@ -196,10 +196,10 @@ p,small,.voice-readiness,.preview-copy,.local-label { color:color-mix(in srgb,va
 .preview-copy svg { flex:none }
 .subtitle-row { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:24px 2px }
 .subtitle-row p { margin-top:4px; font-size:var(--type-md) }
-.workshop-entry { display:flex; align-items:center; gap:16px; inline-size:100%; padding:21px 22px; border:1px solid color-mix(in srgb,currentColor 12%,transparent); border-radius:var(--radius); background:transparent; text-align:start; font:inherit; color:inherit; cursor:pointer; transition:background-color .18s ease-out }
+.workshop-entry { display:flex; align-items:center; gap:16px; inline-size:100%; padding:21px 22px; border:1px solid color-mix(in srgb,currentColor 12%,transparent); border-radius:var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); background:transparent; text-align:start; font:inherit; color:inherit; cursor:pointer; transition:background-color .18s ease-out }
 .workshop-entry:hover { background:color-mix(in srgb,currentColor var(--alpha-hover),transparent) }
 .workshop-entry:active { background:color-mix(in srgb,currentColor var(--alpha-active),transparent) }
-.workshop-entry-icon { display:grid; place-items:center; inline-size:40px; block-size:40px; flex:none; border:1px solid color-mix(in srgb,currentColor 16%,transparent); border-radius:50% }
+.workshop-entry-icon { display:grid; place-items:center; inline-size:40px; block-size:40px; flex:none; border:1px solid color-mix(in srgb,currentColor 16%,transparent); border-radius:50%; corner-shape: round; }
 .workshop-entry-copy { flex:1; min-inline-size:0 }
 .workshop-entry-copy strong { display:block; font-size:var(--type-base); font-weight:600 }
 .workshop-entry-copy small { display:block; font-size:var(--type-md); margin-top:3px }

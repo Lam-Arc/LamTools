@@ -26,6 +26,21 @@ const ARTIFACT = {
 afterEach(() => { invokeMock.mockReset(); vi.unstubAllGlobals() })
 
 describe('standalone artifacts', () => {
+  // user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(工作区打开时能直接看全部项目的资料)。
+  it('lists artifacts for the workspace’s all-projects view', async () => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} })
+    const second = { ...ARTIFACT, project_id: 'p2', artifact_id: 'artifact-2' }
+    invokeMock.mockImplementation(async (_command, args) => ({
+      artifacts: args.projectId === 'p1' ? [ARTIFACT] : [second],
+    }))
+    const listProjects = async () => [{ id: 'p1' }, { id: 'p2' }]
+
+    expect(await artifactRpc('artifact.list', { all_projects: true }, listProjects))
+      .toEqual({ artifacts: [ARTIFACT, second] })
+    expect(await artifactRpc('artifact.list', { all_projects: true }, async () => []))
+      .toEqual({ artifacts: [] })
+  })
+
   it('answers the panel RPCs with the desktop payload shapes', async () => {
     vi.stubGlobal('window', { __TAURI_INTERNALS__: {} })
     invokeMock.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {

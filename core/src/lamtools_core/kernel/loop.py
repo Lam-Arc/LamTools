@@ -3185,7 +3185,7 @@ class CoreLoopKernel:
                 content = str(item).strip()
                 metadata = {}
             if content:
-                # (消费时再取原图，勿把大块编码写回队列或事件。)
+                # user:“比如图片，可以直传”+(消费时再取原图，勿把大块编码写回队列或事件。)
                 ids = metadata.get("attachment_ids")
                 if ids and turn_input.guidance_attachments and not metadata.get("user_content"):
                     parts = await turn_input.guidance_attachments(content, ids)
@@ -4136,7 +4136,7 @@ class CoreLoopKernel:
             return None
         cwd = str(turn_input.metadata.get("cwd") or "")
         project_root = str(turn_input.metadata.get("work_root") or turn_input.metadata.get("project_root") or "")
-        # (文字钩子只接收文字；补充上下文不能把图片块变成字符串。)
+        # user:“比如图片，可以直传”+(文字钩子只接收文字；补充上下文不能把图片块变成字符串。)
         prompt_text = user_content if isinstance(user_content, str) else "\n".join(
             str(part.get("text") or "") for part in user_content
             if isinstance(part, dict) and part.get("type") in {"text", "input_text"}

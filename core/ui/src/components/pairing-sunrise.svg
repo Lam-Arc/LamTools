@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 414 275">
- <!-- (电脑屏幕内的上下字片分向移动)。 -->
- <!-- (手机与电脑共用同一组切分节拍，互换两个词；减少动效时停在 SUNDAY / LINK)。 -->
+ <!-- user:“电脑屏幕上的东西改成 SUNDAY、LINK 文字切分变化的动画”+(电脑屏幕内的上下字片分向移动)。 -->
+ <!-- user:“手机屏幕也要换”+(手机与电脑共用同一组切分节拍，互换两个词；减少动效时停在 SUNDAY / LINK)。 -->
  <style>
   @media (prefers-reduced-motion: no-preference) {
    .top-slice { animation:slide-left 6s cubic-bezier(.72,0,.26,1) infinite; }

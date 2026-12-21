@@ -128,6 +128,7 @@ const maskStyle = computed<Record<string, string>>(() => {
   max-width: 520px;
   padding: 10px 12px;
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(16, 18, 23, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.12);
   font-family: ui-monospace, monospace;

@@ -414,7 +414,7 @@ def create_core_agent_operations(
     catalog.command_skill_state_store_factory = lambda: command_skill_state_store
 
     def attachment_resolver(session_id: str, capability: str):
-        # (普通、恢复和运行中追加都按实际会话与模型解析。)
+        # user:“比如图片，可以直传”+(普通、恢复和运行中追加都按实际会话与模型解析。)
         from lamtools_core.attachment.service import build_attachment_user_content
         return partial(build_attachment_user_content, session_id=session_id,
                        attachment_service=attachment_service, capability=capability)
@@ -678,7 +678,7 @@ def create_core_agent_operations(
             paths, request, thread_id=thread_id,
             session_store=session_store, runtime_state_store=runtime_state_store,
         )
-        # (从已经打开的会话发消息时，也在运行前补建兜底目录。)
+        # user:“最好修复一下这个 bug”+(从已经打开的会话发消息时，也在运行前补建兜底目录。)
         if restore_fallback_workspace is not None:
             try:
                 restore_fallback_workspace(runtime_work_root)
@@ -2153,7 +2153,7 @@ def create_core_agent_operations(
                             "approval": {"approved": True, "auto_approved": True},
                         },
                     )
-                    # (方案开工审批恢复时，以当前认领的运行状态绑定目标)。
+                    # user:“生成历史所有PRD的实现并给出优化spec或PRD，并执行”+(方案开工审批恢复时，以当前认领的运行状态绑定目标)。
                     stamp_tool_runtime_identity(lifecycle.state, call)
                     if decision.trust:
                         toolbox.approval_gate.trust_operation(tool_name, tool_args)

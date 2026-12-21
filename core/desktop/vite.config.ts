@@ -7,7 +7,7 @@ import { relative, resolve, sep } from 'path'
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const UI_SRC = resolve(__dirname, '../ui/src')
 
-// (开发环境使用可编辑的 Wiki 副本，重复启动保留试改内容)。
+// user:“像DEV内内置一个笔记啊……直接把wiki搬进去做个测试”+(开发环境使用可编辑的 Wiki 副本，重复启动保留试改内容)。
 function devWikiNotes(): Plugin {
   return {
     name: 'lamtools-dev-wiki-notes',
@@ -48,7 +48,7 @@ function lamtoolsImportMap(): Plugin {
     // on the startup splash.
     // user:“a3 无法使用，界面卡住了，查一查”+(打包页必须自带基础映射)
     generateBundle: { order: 'post', handler(_options, bundle) {
-      type Chunk = { type: string; fileName: string; code?: string; facadeModuleId?: string | null }
+      type Chunk = { type: string; fileName: string; code?: string; facadeModuleId?: string | null; imports?: string[]; dynamicImports?: string[] }
       const chunks = Object.values(bundle) as Chunk[]
 
       const keyOf = new Map<string, string>()
@@ -93,7 +93,25 @@ function lamtoolsImportMap(): Plugin {
       for (const asset of Object.values(bundle)) {
         if (asset.type !== 'asset' || typeof asset.source !== 'string') continue
         if (!asset.fileName.endsWith('.html')) continue
-        const injected = injectBaseImportMap(asset.source, imports)
+        // The tray has no plugin replacement surface. Ship only its reachable
+        // module map rather than parsing the entire workbench on first open.
+        const map = asset.fileName === 'tray.html' ? (() => {
+          const byPath = new Map(chunks.filter(chunk => chunk.type === 'chunk').map(chunk => [chunk.fileName, chunk]))
+          const reachable = new Set<string>()
+          function visit(path: string): void {
+            if (reachable.has(path)) return
+            reachable.add(path)
+            const chunk = byPath.get(path)
+            for (const next of [...(chunk?.imports ?? []), ...(chunk?.dynamicImports ?? [])]) visit(next)
+          }
+          const html = asset.source as string
+          for (const match of html.matchAll(/<script[^>]+src="(?:\.\/|\/)?([^"]+)"/g)) visit(match[1]!)
+          return Object.fromEntries([...reachable].flatMap(path => {
+            const key = keyOf.get(path)
+            return key ? [[key, imports[key]!]] : []
+          }))
+        })() : imports
+        const injected = injectBaseImportMap(asset.source, map)
         if (injected === asset.source) continue
         asset.source = injected
         pages += 1
@@ -175,7 +193,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    // (Vite 只监视网页源码；Rust 产物留给 Cargo，避免 Windows dev 被大量文件监听拖住)。
+    // user:“待会启动dev给我看”+(Vite 只监视网页源码；Rust 产物留给 Cargo，避免 Windows dev 被大量文件监听拖住)。
     watch: {
       ignored: (path) => /(?:^|[\\/])(?:target|src-tauri[\\/]gen)(?:[\\/]|$)/i.test(path),
     },

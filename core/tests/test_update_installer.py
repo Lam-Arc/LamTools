@@ -620,3 +620,92 @@ def test_expired_update_offer_does_not_start_or_fetch_new_manifest(monkeypatch):
     monkeypatch.setattr(operations, "start_download", unexpected)
     result = asyncio.run(catalog.execute("update.download", {"offer_id": offer.payload["offer_id"]}))
     assert result.payload == {"ok": False, "reason": "offer_expired"}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows is the platform with a single installer step")
+def test_windows_install_retries_reuse_the_confirmed_setup_until_it_exits(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    setup = tmp_path / "setup.exe"
+    setup.write_bytes(BODY)
+    installer._set_progress(state="verified", path=str(setup), sha256=DIGEST)
+    launches = []
+    def launch(*args, **kwargs):
+        process = FakeSetup()
+        launches.append(process)
+        return process
+
+    monkeypatch.setattr(installer.subprocess, "Popen", launch)
+    monkeypatch.setattr(installer, "_process_is_in_a_job", lambda _: False)
+    assert run_installer(str(setup))["quit"] is True
+    # The shell is still open after a failed quit; parallel retries must not
+    # launch a second setup or clobber the original launch record.
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        assert all(x["quit"] for x in workers.map(run_installer, [str(setup), str(setup)]))
+    assert len(launches) == 1
+
+    other = tmp_path / "next.exe"
+    other.write_bytes(BODY)
+    installer._set_progress(state="verified", path=str(other), sha256=DIGEST)
+    with pytest.raises(UpdateInstallError, match="另一个更新安装程序正在运行"):
+        run_installer(str(other))
+    assert len(launches) == 1
+    launches[0]._exit_code = 1
+    assert run_installer(str(other))["quit"] is True
+    assert len(launches) == 2
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows is the platform with a single installer step")
+@pytest.mark.parametrize("membership", [True, None])
+def test_unconfirmed_setup_keeps_sunday_running(
+    artifact_server: str, monkeypatch: pytest.MonkeyPatch, membership: bool | None,
+) -> None:
+    # user:“不确定，这里你检修了吗？”+(没有确认安装器能独立运行时，安装请求不得让 Sunday 退出。)
+    from lamtools_core.update import operations
+
+    # Exercise the stable user flow; prerelease policy is covered separately.
+    monkeypatch.setattr(operations, "is_prerelease_build", lambda: False)
+
+    _verified_download(artifact_server)
+    fake = FakeSetup()
+    launched: list[str] = []
+    monkeypatch.setattr(installer.subprocess, "Popen", lambda *a, **k: fake)
+    monkeypatch.setattr(installer, "_process_is_in_a_job", lambda pid: membership)
+    monkeypatch.setattr(installer.os, "startfile", lambda path, *a, **k: launched.append(path), raising=False)
+
+    result = asyncio.run(operations.build_update_operation_catalog().execute("update.install", {}))
+    assert result.payload["ok"] is False
+    assert result.payload.get("quit") is not True
+    assert "安装程序" in result.payload["error"]
+    assert fake.terminated
+    assert not launched
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows is the platform with a single installer step")
+@pytest.mark.parametrize("host_in_job", [False, True])
+def test_install_handoff_uses_only_a_confirmed_process(
+    artifact_server: str, monkeypatch: pytest.MonkeyPatch, host_in_job: bool,
+) -> None:
+    from lamtools_core.update import operations
+
+    # Exercise the stable user flow; prerelease policy is covered separately.
+    monkeypatch.setattr(operations, "is_prerelease_build", lambda: False)
+
+    result = _verified_download(artifact_server)
+    flags: list[int] = []
+
+    def start(argv, *, creationflags, **kwargs):
+        assert argv[0] == result["path"]
+        flags.append(creationflags)
+        if creationflags & installer.CREATE_BREAKAWAY_FROM_JOB:
+            raise PermissionError(13, "permission denied")
+        return FakeSetup()
+
+    monkeypatch.setattr(installer, "_process_is_in_a_job", lambda pid: host_in_job and pid == installer.os.getpid())
+    monkeypatch.setattr(installer.subprocess, "Popen", start)
+    outcome = asyncio.run(operations.build_update_operation_catalog().execute("update.install", {})).payload
+
+    assert len(flags) == 1
+    assert bool(flags[0] & installer.CREATE_BREAKAWAY_FROM_JOB) is host_in_job
+    assert outcome["ok"] is (not host_in_job)
+    assert bool(outcome.get("quit")) is (not host_in_job)

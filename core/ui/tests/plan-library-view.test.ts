@@ -183,10 +183,10 @@ describe('PlanLibraryView', () => {
 
     const remove = wrapper.get('[data-library-delete]')
     await remove.trigger('click')
-    expect(remove.attributes('data-library-delete')).toBe('confirm')
+    expect(wrapper.find('[data-library-confirm-delete]').exists()).toBe(true)
     expect(client.deletePlanLibraryFile).not.toHaveBeenCalled()
 
-    await remove.trigger('click')
+    await wrapper.get('[data-library-confirm-delete]').trigger('click')
     await settled()
     expect(client.deletePlanLibraryFile).toHaveBeenCalledWith('proj-1', '方案/导出显示进度.md')
     expect(client.listPlanLibrary).toHaveBeenCalledTimes(2)

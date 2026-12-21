@@ -795,6 +795,7 @@ onBeforeUnmount(() => {
   transform: translateX(-50%);
   padding: 7px 14px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(8, 10, 14, 0.72);
   color: rgba(238, 243, 251, 0.9);
   font-size: 12px;
@@ -813,6 +814,7 @@ onBeforeUnmount(() => {
   padding: 10px 12px 12px;
   border: 1px solid rgba(238, 243, 251, 0.16);
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(20, 23, 28, 0.95);
   -webkit-backdrop-filter: blur(16px) saturate(1.15);
   backdrop-filter: blur(16px) saturate(1.15);
@@ -850,6 +852,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px;
   border: 1px solid rgba(238, 243, 251, 0.14);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(8, 10, 14, 0.72);
   color: #eef3fb;
   font: inherit;
@@ -900,6 +903,7 @@ onBeforeUnmount(() => {
   padding: 5px 12px;
   border: 1px solid rgba(238, 243, 251, 0.16);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: #eef3fb;
   font: inherit;
@@ -932,6 +936,7 @@ onBeforeUnmount(() => {
   padding: 6px 9px;
   border: 1px solid rgba(126, 180, 255, 0.6);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(8, 10, 14, 0.9);
   color: #eef3fb;
   font: inherit;
@@ -962,6 +967,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(238, 243, 251, 0.14);
   border-bottom: 0;
   border-radius: 16px 16px 0 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(20, 23, 28, 0.92);
   -webkit-backdrop-filter: blur(16px) saturate(1.15);
   backdrop-filter: blur(16px) saturate(1.15);
@@ -977,6 +983,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: rgba(238, 243, 251, 0.62);
   cursor: pointer;
@@ -1015,6 +1022,7 @@ onBeforeUnmount(() => {
   padding: 6px 6px 6px 16px;
   border: 1px solid rgba(238, 243, 251, 0.14);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(20, 23, 28, 0.96);
   -webkit-backdrop-filter: blur(16px) saturate(1.15);
   backdrop-filter: blur(16px) saturate(1.15);
@@ -1047,6 +1055,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: rgba(238, 243, 251, 0.9);
   color: #14171c;
   cursor: pointer;
@@ -1065,6 +1074,7 @@ onBeforeUnmount(() => {
   max-width: min(560px, 80vw);
   padding: 8px 14px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(80, 16, 22, 0.9);
   color: #ffd7d7;
   font-size: 12px;

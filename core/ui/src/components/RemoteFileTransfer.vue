@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { ArrowLeft, ChevronRight, Download, Folder, Upload } from 'lucide-vue-next'
 import { onMounted, ref } from 'vue'
 import SundaySegmented from './SundaySegmented.vue'
@@ -59,7 +58,7 @@ async function download(entry: RemoteLibraryEntry) {
 </script>
 
 <template>
-  <!-- (保留远控会话，单独全屏浏览与选择文件)。 -->
+  <!-- user:“文件传输：全屏页面（和libary合作）：发送文件/下载文件”+(保留远控会话，单独全屏浏览与选择文件)。 -->
   <section class="remote-files" role="dialog" aria-modal="true" aria-label="文件传输" @keydown.esc.stop.prevent="emit('close')" @keydown.tab="trapDialogTab">
     <header class="remote-files__header">
       <button ref="backButton" type="button" class="btn btn--ghost" :aria-label="closeLabel || '返回远控'" @click="emit('close')"><ArrowLeft :size="20" aria-hidden="true" /></button>
@@ -67,7 +66,7 @@ async function download(entry: RemoteLibraryEntry) {
     </header>
     <div class="remote-files__body">
       <SundaySegmented v-if="!sendOnly" :model-value="mode" :options="modes" label="传输方向" @update:model-value="selectMode" />
-      <p v-if="error" class="remote-files__error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+      <p v-if="error" class="remote-files__error" role="alert">{{ error }}</p>
       <div v-if="mode === 'send'" class="remote-files__send">
         <button type="button" class="btn btn--primary" aria-label="选择本机文件" :disabled="sending" @click="send">
           <Upload :size="17" aria-hidden="true" />{{ sending ? '正在发送…' : '选择本机文件' }}
@@ -80,7 +79,7 @@ async function download(entry: RemoteLibraryEntry) {
           <button v-if="error && !listing" type="button" class="btn btn--ghost" @click="list(directory?.path ?? '')">刷新</button>
         </div>
         <p v-if="directory?.path" class="remote-files__path">{{ directory.path }}</p>
-        <p v-if="listing" role="status"><SundayStatus kind="loading">正在读取文件…</SundayStatus></p>
+        <p v-if="listing" role="status">正在读取文件…</p>
         <ul v-else-if="directory?.entries.length" class="remote-files__list">
           <li v-for="entry in directory.entries" :key="entry.path">
             <button v-if="entry.folder" type="button" @click="list(entry.path)">
@@ -91,7 +90,7 @@ async function download(entry: RemoteLibraryEntry) {
             </button>
           </li>
         </ul>
-        <p v-else-if="directory && !error"><SundayStatus kind="empty">此处没有文件。</SundayStatus></p>
+        <p v-else-if="directory && !error">此处没有文件。</p>
       </section>
     </div>
   </section>
@@ -108,7 +107,7 @@ async function download(entry: RemoteLibraryEntry) {
 .remote-files__location { display: flex; align-items: center; gap: var(--space-2, 8px); margin-top: var(--space-4, 16px); }
 .remote-files__location h3 { flex: 1; margin: 0; font-size: 15px; }
 .remote-files__path { overflow-wrap: anywhere; font-size: 12px; color: color-mix(in srgb, currentColor 65%, transparent); }
-.remote-files__list { list-style: none; margin: var(--space-3, 12px) 0; padding: 0; border: 1px solid var(--theme-main-border, #394250); border-radius: var(--radius, 12px); overflow: hidden; }
+.remote-files__list { list-style: none; margin: var(--space-3, 12px) 0; padding: 0; border: 1px solid var(--theme-main-border, #394250); border-radius: var(--radius, 12px); corner-shape: var(--sunday-g2-corner, superellipse(2)); overflow: hidden; }
 .remote-files__list li + li { border-top: 1px solid var(--theme-main-border, #394250); }
 .remote-files__list button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: var(--space-3, 12px); padding: var(--space-2, 8px) var(--space-3, 12px); border: 0; background: transparent; color: inherit; text-align: start; }
 .remote-files__list button:hover { background: color-mix(in srgb, currentColor var(--alpha-hover, 8%), transparent); }

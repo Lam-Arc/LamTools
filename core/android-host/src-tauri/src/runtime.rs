@@ -18,11 +18,11 @@
 //!    its database migrations finish; greeting the HTTP surface is the only honest
 //!    signal that a turn can be started.
 
-use std::io::Read;
+use std::io::{Read, Seek, Write};
+use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -43,6 +43,8 @@ pub fn data_dir(app: &AppHandle) -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
+// All in-process install workers share the existing publication fence.
+static INSTALL_LOCK: Mutex<()> = Mutex::new(());
 static FILES_DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// Called from Kotlin with `context.filesDir.absolutePath`.
@@ -98,6 +100,13 @@ pub fn native_lib_dir(app: &AppHandle) -> PathBuf {
         .unwrap_or_else(|_| data_dir(app).join("lib"))
 }
 
+// MiniRTC must use only the native library root registered by MainActivity
+// from the package manager, not the general runtime/test fallbacks.
+#[cfg(all(target_os = "android", target_arch = "aarch64"))]
+pub(crate) fn packaged_native_lib_dir() -> Option<&'static std::path::Path> {
+    NATIVE_LIB_DIR.get().map(|dir| std::path::Path::new(dir.as_str()))
+}
+
 static NATIVE_LIB_DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// Called from Kotlin: the only place that knows `applicationInfo.nativeLibraryDir`.
@@ -150,26 +159,40 @@ pub fn path_of(app: &AppHandle) -> PathBuf {
     data_dir(app).join("runtime")
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallMarker {
+    runtime_version: String,
+    #[serde(default)]
+    format: u32,
+    #[serde(default)]
+    sha256: String,
+    #[serde(default)]
+    abi: String,
+    #[serde(default)]
+    rootfs_dir: String,
+}
+
+fn read_install_marker(app: &AppHandle) -> Option<InstallMarker> {
+    let raw = std::fs::read(marker_path(app)).ok()?;
+    serde_json::from_slice(&raw).ok()
+}
+
 fn rootfs_dir(app: &AppHandle) -> PathBuf {
-    // Versioned on purpose. A single `rootfs` directory has to be deleted before it can
-    // be rewritten, and a guest that is still shutting down holds files inside it, so the
-    // delete fails halfway and the install stalls on directories it cannot remove. A new
-    // directory per runtime version makes an upgrade additive: write beside the old one,
-    // then clean up what is no longer referenced.
-    match installed_manifest(app) {
-        Some(manifest) => path_of(app).join(format!("rootfs-{}", sanitise(&manifest.runtime_version))),
-        None => path_of(app).join("rootfs"),
+    let Some(marker) = read_install_marker(app) else {
+        return path_of(app).join("rootfs");
+    };
+    if marker.format == 2 && is_local_name(&marker.rootfs_dir) && marker.rootfs_dir.starts_with("rootfs-") {
+        path_of(app).join(marker.rootfs_dir)
+    } else {
+        path_of(app).join(format!("rootfs-{}", sanitise(&marker.runtime_version)))
     }
 }
 
-fn installed_manifest(app: &AppHandle) -> Option<Manifest> {
-    let marker = std::fs::read_to_string(marker_path(app)).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&marker).ok()?;
-    let version = value.get("runtimeVersion")?.as_str()?.to_owned();
-    let text = std::fs::read_to_string(path_of(app).join("runtime-manifest.json")).ok()?;
-    let mut manifest: Manifest = serde_json::from_str(&text).ok()?;
-    manifest.runtime_version = version;
-    Some(manifest)
+fn is_local_name(value: &str) -> bool {
+    !value.starts_with('.')
+        && !value.is_empty()
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
 fn sanitise(value: &str) -> String {
@@ -183,19 +206,8 @@ fn marker_path(app: &AppHandle) -> PathBuf {
     path_of(app).join("installed.json")
 }
 
-#[derive(Debug, Clone, serde::Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct InstallState {
-    pub installed: bool,
-    pub runtime_version: String,
-    pub abi: String,
-    pub message: String,
-}
-
 fn installed_version(app: &AppHandle) -> Option<String> {
-    let text = std::fs::read_to_string(marker_path(app)).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    value.get("runtimeVersion")?.as_str().map(str::to_owned)
+    read_install_marker(app).map(|marker| marker.runtime_version)
 }
 
 /// How far along one cold start is, as the boot layer shows it.
@@ -303,183 +315,148 @@ fn megabytes(bytes: u64) -> String {
 /// Unpacking dominates cold start (a few hundred megabytes), so it happens in this
 /// blocking command and the UI shows its installing state. Nothing else may read the
 /// rootfs while this runs, which is why it takes the same lock the starter does.
-pub fn install(app: &AppHandle) -> Result<InstallState, String> {
-    // The archive lives in the APK's assets, which Rust cannot read as a file. Kotlin
-    // stages it into filesDir/runtime and writes the manifest last; that manifest is the
-    // only dependable "the bytes are here" signal, so this waits for it rather than
-    // guessing at a delay.
-    // user:“原生窗口底色先挡住白闪，随后 HTML 启动层接管”+(解压之前的那段等待也要有
-    // 阶段文字，否则启动层会停在「准备运行时」不动)。
-    emit_progress(app, "staging", 0, 0, "正在取回随包运行时…");
-    wait_for_stage(app)?;
-    let manifest = read_manifest(app)?;
-    let _guard = INSTALL_LOCK.lock().expect("install lock");
-
-    if installed_version(app).as_deref() == Some(manifest.runtime_version.as_str())
-        && rootfs_dir(app).join("opt/sunday/start_core.py").exists()
-    {
-        // Nothing to unpack: say so, so the boot layer moves on instead of sitting on
-        // the staging line for a wait that is not happening.
-        emit_progress(app, "unpacking", 1, 1, "运行时已解压，直接启动");
-        return Ok(InstallState {
-            installed: true,
-            runtime_version: manifest.runtime_version,
-            abi: manifest.abi,
-            message: "already installed".into(),
-        });
-    }
-
-    let archive = path_of(app).join(&manifest.rootfs);
-    let file = std::fs::File::open(&archive)
-        .map_err(|error| format!("cannot read the packaged runtime {}: {error}", archive.display()))?;
-    let archived = file
-        .metadata()
-        .map_err(|error| format!("cannot stat {}: {error}", archive.display()))?
-        .len();
-    if manifest.rootfs_bytes > 0 && archived != manifest.rootfs_bytes {
-        return Err(format!(
-            "packaged runtime is {archived} bytes, manifest says {}",
-            manifest.rootfs_bytes
-        ));
-    }
-
-    println!("[sunday] unpacking runtime from {}", archive.display());
-    // Earlier builds kept user data inside the rootfs, so replacing the runtime
-    // would delete the database and the model config. Move it out once, before the
-    // tree is cleared; the layout is now filesDir/runtime/userdata bound over
-    // /root/.sunday.
-    let userdata = path_of(app).join("userdata");
-    let previous_rootfs = rootfs_dir(app);
-    let legacy = previous_rootfs.join("root/.sunday");
-    if legacy.exists() && !userdata.exists() {
-        if let Err(error) = copy_tree(&legacy, &userdata) {
-            println!("[sunday] could not carry user data forward: {error}");
-        } else {
-            println!("[sunday] carried user data out of the runtime tree");
-        }
-    }
-
-    // user:“修”+(先迁移旧版数据库，再更新安装记录或清理旧镜像)。
-    crate::runtime_database::migrate_legacy_database(
-        &previous_rootfs.join("opt/sunday/data"),
-        &userdata.join("data"),
-    )
-    .map_err(|error| format!("cannot migrate the existing session database: {error}"))?;
-
-    let rootfs = path_of(app).join(format!("rootfs-{}", sanitise(&manifest.runtime_version)));
-    if rootfs.exists() {
-        std::fs::remove_dir_all(&rootfs)
-            .map_err(|error| format!("cannot clear the previous runtime: {error}"))?;
-    }
-    std::fs::create_dir_all(&rootfs).map_err(|error| format!("cannot create the runtime dir: {error}"))?;
-
-    // Streamed, not read into memory: the archive is ~200 MB and the extraction writes
-    // ~600 MB, so holding the compressed bytes as well is how an Android process gets
-    // killed halfway through an install that looked fine on a desktop.
-    let decoder = flate2::read::GzDecoder::new(std::io::BufReader::new(file));
-    let mut tar = tar::Archive::new(decoder);
-    tar.set_preserve_permissions(true);
-    tar.set_preserve_mtime(true);
-    // Android refuses to change ownership as a normal app, and a `chown` failure inside
-    // `tar` aborts the unpack halfway. Ownership is irrelevant here: everything is
-    // already owned by this app's uid.
-    tar.set_unpack_xattrs(false);
-    // Unpacked entry by entry on purpose. A single file that Android refuses (an odd
-    // permission bit, a name the filesystem dislikes) used to abort the whole install and
-    // leave a half-written tree behind; the runtime does not need that file, and a
-    // reported count is more honest than a failed install nobody can act on.
-    let mut skipped = 0usize;
-    let mut entries = tar
-        .entries()
-        .map_err(|error| format!("cannot read the runtime archive: {error}"))?;
-    // user:“解压有真实进度：用已解压字节 / 总解压字节”+(分母来自构建时写进 manifest 的
-    // entry 尺寸之和；旧 manifest 没有这个字段时 total 为 0，启动层退化成不确定进度)。
-    let mut ticker = UnpackTicker::new(app, manifest.rootfs_unpacked_bytes);
-    ticker.flush(true);
-    while let Some(next) = entries.next() {
-        let mut entry = match next {
-            Ok(entry) => entry,
-            Err(error) => {
-                skipped += 1;
-                eprintln!("[sunday] archive entry unreadable: {error}");
-                continue;
-            }
-        };
-        // The announced size is what the entry writes, and it is counted even when the
-        // write fails: the bar measures work attempted, and a skipped file is not work
-        // the user will see finished later.
-        let announced = entry.header().size().unwrap_or(0);
-        if let Err(error) = entry.unpack_in(&rootfs) {
-            skipped += 1;
-            if skipped <= 5 {
-                eprintln!("[sunday] skipped {}: {error}", entry.path().map(|p| p.display().to_string()).unwrap_or_default());
-            }
-        }
-        ticker.note(announced);
-    }
-    // The last event may have been throttled away; one final event makes the boot layer's
-    // bar reach 100% before it moves on to the start phase.
-    ticker.flush(true);
-    if skipped > 0 {
-        println!("[sunday] unpacked the runtime with {skipped} skipped entries");
-    }
-
-    if !rootfs.join("opt/sunday/start_core.py").exists() {
-        return Err("the runtime unpacked without its start script".into());
-    }
-
-    let marker = serde_json::json!({
-        "runtimeVersion": manifest.runtime_version,
-        "abi": manifest.abi,
-        "sha256": manifest.rootfs_sha256,
-    });
-    std::fs::write(marker_path(app), serde_json::to_vec_pretty(&marker).unwrap())
-        .map_err(|error| format!("cannot record the install: {error}"))?;
-    // The archive has done its job. Keeping it would cost the user another 200 MB for a
-    // file that is never read again unless the runtime version changes.
-    let _ = std::fs::remove_file(&archive);
-    // Old images are only deleted once the new one works; a failed delete is not an error,
-    // it just means the next launch will try again.
-    if let Ok(entries) = std::fs::read_dir(path_of(app)) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let is_other_rootfs = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .map(|name| name.starts_with("rootfs") && path != rootfs)
-                .unwrap_or(false);
-            if is_other_rootfs {
-                let _ = std::fs::remove_dir_all(&path);
-            }
-        }
-    }
-
-    Ok(InstallState {
-        installed: true,
-        runtime_version: manifest.runtime_version,
-        abi: manifest.abi,
-        message: "installed".into(),
-    })
-}
-
-/// Copies a directory tree, creating parents. Used once, to move user data out of a
-/// runtime image that is about to be replaced.
-fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else if kind.is_file() {
-            std::fs::copy(entry.path(), &target)?;
+fn verify_runtime_tree(rootfs: &std::path::Path) -> Result<(), String> {
+    for name in [
+        "opt/sunday/start_core.py",
+        "opt/sunday/python/bin/python3.14",
+        "opt/sunday/app/src/lamtools_core/__init__.py",
+        "opt/sunday/pylib/certifi/cacert.pem",
+    ] {
+        if !rootfs.join(name).is_file() {
+            return Err(format!("运行时缺少必要文件：{name}"));
         }
     }
     Ok(())
 }
 
-static INSTALL_LOCK: Mutex<()> = Mutex::new(());
+fn verify_archive(file: &mut std::fs::File, manifest: &Manifest) -> Result<(), String> {
+    let expected = manifest.rootfs_sha256.trim().to_ascii_lowercase();
+    if expected.len() != 64 || !expected.bytes().all(|value| value.is_ascii_hexdigit()) {
+        return Err("随包运行时缺少有效摘要".into());
+    }
+    let archived = file.metadata().map_err(|error| error.to_string())?.len();
+    if manifest.rootfs_bytes > 0 && archived != manifest.rootfs_bytes {
+        return Err(format!("随包运行时大小不符：{archived} 字节，应为 {}", manifest.rootfs_bytes));
+    }
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0u8; 256 * 1024];
+    loop {
+        let count = file.read(&mut buffer).map_err(|error| error.to_string())?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&buffer[..count]);
+    }
+    if format!("{:x}", digest.finalize()) != expected {
+        return Err("随包运行时校验失败，已保留旧运行时".into());
+    }
+    file.rewind().map_err(|error| error.to_string())
+}
+
+fn write_install_marker(app: &AppHandle, marker: &serde_json::Value) -> Result<(), String> {
+    let temporary = path_of(app).join(format!(".installed-{}.tmp", &random_token()?[..12]));
+    let result = (|| -> Result<(), String> {
+        let bytes = serde_json::to_vec_pretty(marker).map_err(|error| error.to_string())?;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)
+            .map_err(|error| error.to_string())?;
+        file.write_all(&bytes).map_err(|error| error.to_string())?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        drop(file);
+        std::fs::rename(&temporary, marker_path(app)).map_err(|error| error.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    } else if let Ok(directory) = std::fs::File::open(path_of(app)) {
+        let _ = directory.sync_all();
+    }
+    result
+}
+
+fn install(app: &AppHandle, still_current: impl Fn() -> bool) -> Result<(Manifest, PathBuf), String> {
+    emit_progress(app, "staging", 0, 0, "正在取回随包运行时…");
+    let mut manifest = wait_for_stage(app, &still_current)?;
+    manifest.rootfs_sha256 = manifest.rootfs_sha256.trim().to_ascii_lowercase();
+    let _guard = INSTALL_LOCK.lock().expect("install lock");
+    let previous_rootfs = rootfs_dir(app);
+    if read_install_marker(app).is_some_and(|marker| {
+        marker.format == 2 && is_local_name(&marker.rootfs_dir) && marker.rootfs_dir.starts_with("rootfs-")
+            && marker.runtime_version == manifest.runtime_version
+            && marker.abi == manifest.abi && marker.sha256 == manifest.rootfs_sha256
+    }) && verify_runtime_tree(&previous_rootfs).is_ok()
+    {
+        emit_progress(app, "unpacking", 1, 1, "运行时已校验，直接启动");
+        return Ok((manifest, previous_rootfs));
+    }
+
+    if !is_local_name(&manifest.rootfs) {
+        return Err("随包运行时文件名无效".into());
+    }
+    let archive = path_of(app).join(&manifest.rootfs);
+    let mut file = std::fs::File::open(&archive)
+        .map_err(|error| format!("无法读取随包运行时 {}：{error}", archive.display()))?;
+    verify_archive(&mut file, &manifest)?;
+    if !still_current() {
+        return Err("核心启动已取消".into());
+    }
+    let nonce = random_token()?;
+    let root_name = format!(
+        "rootfs-{}-{}-{}", sanitise(&manifest.runtime_version),
+        &manifest.rootfs_sha256[..12], &nonce[..12],
+    );
+    let rootfs = path_of(app).join(&root_name);
+    std::fs::create_dir(&rootfs).map_err(|error| format!("无法创建运行时的独立暂存目录：{error}"))?;
+    let result = (|| -> Result<(), String> {
+        let decoder = flate2::read::GzDecoder::new(std::io::BufReader::new(file));
+        let mut tar = tar::Archive::new(decoder);
+        tar.set_preserve_permissions(true);
+        tar.set_preserve_mtime(true);
+        tar.set_unpack_xattrs(false);
+        let entries = tar.entries().map_err(|error| format!("运行时文件列表无法读取：{error}"))?;
+        let mut ticker = UnpackTicker::new(app, manifest.rootfs_unpacked_bytes);
+        ticker.flush(true);
+        for next in entries {
+            if !still_current() {
+                return Err("核心启动已取消".into());
+            }
+            let mut entry = next.map_err(|error| format!("运行时文件读取失败：{error}"))?;
+            let announced = entry.header().size().map_err(|error| error.to_string())?;
+            if !entry.unpack_in(&rootfs).map_err(|error| format!("运行时解压失败：{error}"))? {
+                return Err("运行时包含无法放入暂存目录的条目".into());
+            }
+            ticker.note(announced);
+        }
+        verify_runtime_tree(&rootfs)?;
+        ticker.flush(true);
+        if !still_current() {
+            return Err("核心启动已取消".into());
+        }
+
+        let userdata = path_of(app).join("userdata");
+        crate::runtime_userdata::migrate_legacy_userdata(&previous_rootfs.join("root/.sunday"), &userdata)
+            .map_err(|error| format!("无法迁移 Android 用户数据，已保留旧运行时：{error}"))?;
+        crate::runtime_database::migrate_legacy_database(&previous_rootfs.join("opt/sunday/data"), &userdata.join("data"))
+            .map_err(|error| format!("无法迁移会话数据库，已保留旧运行时：{error}"))?;
+        if !still_current() {
+            return Err("核心启动已取消".into());
+        }
+        let marker = serde_json::json!({
+            "format": 2,
+            "runtimeVersion": manifest.runtime_version,
+            "abi": manifest.abi,
+            "sha256": manifest.rootfs_sha256,
+            "rootfsDir": root_name,
+            "previousRootfsDir": previous_rootfs.file_name().and_then(|value| value.to_str()),
+        });
+        write_install_marker(app, &marker)
+    })();
+    if let Err(error) = result {
+        // This call exclusively created rootfs; never alter the previous image or user data.
+        let _ = std::fs::remove_dir_all(&rootfs);
+        return Err(error);
+    }
+    // Keep the archive and previous root for repair if a validated image does not start.
+    Ok((manifest, rootfs))
+}
 
 /// Blocks until the packaged archive has been copied out of assets.
 ///
@@ -487,16 +464,37 @@ static INSTALL_LOCK: Mutex<()> = Mutex::new(());
 /// this returns immediately. The upper bound is generous because extraction on a slow
 /// device is the difference between "slow" and "broken", and a false failure would send
 /// the user to a retry loop that cannot succeed any faster.
-fn wait_for_stage(app: &AppHandle) -> Result<(), String> {
-    let manifest = path_of(app).join("runtime-manifest.json");
+fn requested_runtime_manifest(app: &AppHandle) -> Option<Manifest> {
+    let bytes = std::fs::read(path_of(app).join("runtime-stage-request.json")).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn wait_for_stage(app: &AppHandle, still_current: impl Fn() -> bool) -> Result<Manifest, String> {
+    let base = path_of(app);
+    let requested = requested_runtime_manifest(app);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
     while std::time::Instant::now() < deadline {
-        if manifest.exists() {
-            return Ok(());
+        if !still_current() {
+            return Err("核心启动已取消".into());
+        }
+        if let Ok(manifest) = read_manifest(app) {
+            let matches = requested.as_ref().is_none_or(|expected| {
+                manifest.runtime_version == expected.runtime_version && manifest.abi == expected.abi
+                    && manifest.rootfs_sha256 == expected.rootfs_sha256
+            });
+            let has_archive = is_local_name(&manifest.rootfs) && base.join(&manifest.rootfs).is_file();
+            let installed = read_install_marker(app).is_some_and(|marker| {
+                marker.format == 2 && marker.sha256 == manifest.rootfs_sha256
+                    && marker.runtime_version == manifest.runtime_version && marker.abi == manifest.abi
+                    && verify_runtime_tree(&rootfs_dir(app)).is_ok()
+            });
+            if matches && (has_archive || installed) {
+                return Ok(manifest);
+            }
         }
         std::thread::sleep(std::time::Duration::from_millis(300));
     }
-    Err("the packaged runtime was not staged within 300s".to_owned())
+    Err("等待随包运行时超时，请重新打开应用".into())
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -508,6 +506,10 @@ pub struct RuntimeStatus {
     pub runtime_version: String,
     pub core_version: String,
     pub python_version: String,
+    pub generation: u64,
+    pub staged_runtime_version: String,
+    pub staged_core_version: String,
+    pub expected_core_version: String,
     pub detail: String,
 }
 
@@ -519,118 +521,178 @@ pub struct RuntimeStatus {
 pub struct Runtime {
     app: AppHandle,
     inner: Mutex<Inner>,
+    startup: Mutex<()>,
+}
+
+#[derive(Clone)]
+pub struct GuestTarget {
+    pub port: u16,
+    pub token: String,
+    generation: u64,
 }
 
 struct Inner {
     child: Option<std::process::Child>,
     port: u16,
     token: String,
-    running: Arc<AtomicBool>,
-    /// The runtime image the running guest was started from.
+    generation: u64,
+    starting: bool,
+    ready: bool,
+    failure: String,
     version: String,
+    core_version: String,
+    python_version: String,
+    image_digest: String,
+}
+
+impl Inner {
+    fn stop(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.port = 0;
+        self.token.clear();
+        self.version.clear();
+        self.core_version.clear();
+        self.python_version.clear();
+        self.image_digest.clear();
+        self.starting = false;
+        self.ready = false;
+        self.failure.clear();
+        if let Some(mut child) = self.child.take() {
+            // The guest launcher supplies --kill-on-exit.
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    fn target(&self) -> GuestTarget {
+        GuestTarget {
+            port: self.port,
+            token: self.token.clone(),
+            generation: self.generation,
+        }
+    }
 }
 
 impl Runtime {
     pub fn new(app: AppHandle) -> Self {
         Self {
             app,
+            startup: Mutex::new(()),
             inner: Mutex::new(Inner {
                 child: None,
                 port: 0,
                 token: String::new(),
-                running: Arc::new(AtomicBool::new(false)),
+                generation: 0,
+                starting: false,
+                ready: false,
+                failure: String::new(),
                 version: String::new(),
+                core_version: String::new(),
+                python_version: String::new(),
+                image_digest: String::new(),
             }),
         }
     }
 
-    /// The bearer token the guest was started with. Only this process holds it.
-    pub fn token(&self) -> String {
-        self.inner.lock().expect("runtime lock").token.clone()
-    }
-
-    pub fn port(&self) -> u16 {
-        self.inner.lock().expect("runtime lock").port
+    pub fn with_ready_target<T>(&self, target: &GuestTarget, action: impl FnOnce() -> T) -> Result<T, String> {
+        let mut inner = self.inner.lock().expect("runtime lock");
+        let alive = inner.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)));
+        if !alive || inner.generation != target.generation || !inner.ready || inner.port != target.port {
+            return Err("核心连接已切换，请重试".to_owned());
+        }
+        Ok(action())
     }
 
     pub fn status(&self) -> RuntimeStatus {
-        let inner = self.inner.lock().expect("runtime lock");
-        let manifest = read_manifest(&self.app).ok();
-        let phase = if inner.child.is_some() && inner.port != 0 {
-            if inner.running.load(Ordering::SeqCst) {
-                "ready"
-            } else {
-                "starting"
-            }
+        // The APK's expected payload, file staging, and the live child are
+        // not the same version during an update. Never label the child with
+        // a newly copied manifest.
+        let staged = read_manifest(&self.app).ok();
+        let expected = requested_runtime_manifest(&self.app);
+        let mut inner = self.inner.lock().expect("runtime lock");
+        let alive = inner.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)));
+        let phase = if alive && inner.ready {
+            "ready"
+        } else if inner.starting {
+            "starting"
+        } else if !inner.failure.is_empty() || inner.ready {
+            "failed"
         } else {
             "stopped"
         };
         RuntimeStatus {
             phase: phase.to_owned(),
-            port: inner.port,
-            runtime_version: manifest.as_ref().map(|m| m.runtime_version.clone()).unwrap_or_default(),
-            core_version: manifest.as_ref().map(|m| m.core_version.clone()).unwrap_or_default(),
-            python_version: manifest.as_ref().map(|m| m.python_version.clone()).unwrap_or_default(),
-            detail: String::new(),
+            port: if alive { inner.port } else { 0 },
+            runtime_version: if alive { inner.version.clone() } else { String::new() },
+            core_version: if alive { inner.core_version.clone() } else { String::new() },
+            python_version: if alive { inner.python_version.clone() } else { String::new() },
+            generation: inner.generation,
+            staged_runtime_version: staged.as_ref().map(|item| item.runtime_version.clone()).unwrap_or_default(),
+            staged_core_version: staged.map(|item| item.core_version).unwrap_or_default(),
+            expected_core_version: expected.map(|item| item.core_version).unwrap_or_default(),
+            detail: if !alive && inner.ready && inner.failure.is_empty() {
+                "核心已退出".into()
+            } else {
+                inner.failure.clone()
+            },
         }
     }
 
-    /// Starts the guest and blocks until the core answers, or the deadline passes.
-    ///
-    /// Returns the port. The wait is a real request loop: `start_core.py` exits with a
-    /// traceback when an import fails, so a silent guest is detected by the child
-    /// exiting, not only by the deadline.
-    pub fn ensure_started(&self) -> Result<u16, String> {
-        // user:“失败路径保留：core_start 抛错时启动层显示错误与「重试」按钮”+(所以失败
-        // 也是一条进度事件：界面不必等到 invoke 的返回值才知道该显示错误)。
-        match self.start_guest() {
-            Ok(port) => Ok(port),
-            Err(error) => {
+    /// All callers join the same startup/readiness sequence and obtain one
+    /// immutable port, token and generation. A stop fences even an install in flight.
+    pub fn ensure_started(&self) -> Result<GuestTarget, String> {
+        let (observed_generation, observed_starting) = {
+            let inner = self.inner.lock().expect("runtime lock");
+            (inner.generation, inner.starting)
+        };
+        let _single = self.startup.lock().expect("runtime startup lock");
+        let requested = requested_runtime_manifest(&self.app).or_else(|| read_manifest(&self.app).ok());
+        let generation = {
+            let mut inner = self.inner.lock().expect("runtime lock");
+            let alive = inner.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)));
+            let same_image = requested.as_ref().is_none_or(|expected| {
+                inner.version == expected.runtime_version
+                    && inner.image_digest == expected.rootfs_sha256.trim().to_ascii_lowercase()
+            });
+            if alive && inner.ready && same_image {
+                return Ok(inner.target());
+            }
+            if !inner.failure.is_empty() && (observed_starting || inner.generation != observed_generation) {
+                return Err(inner.failure.clone());
+            }
+            if observed_starting && inner.generation != observed_generation && inner.child.is_none() {
+                return Err("核心启动已取消".to_owned());
+            }
+            inner.stop();
+            inner.starting = true;
+            inner.generation
+        };
+        let result = self.start_guest(generation);
+        if let Err(error) = &result {
+            let mut inner = self.inner.lock().expect("runtime lock");
+            if inner.generation == generation {
+                inner.stop();
+                inner.failure = error.clone();
                 emit_progress(&self.app, "failed", 0, 0, error.clone());
-                Err(error)
             }
         }
+        result
     }
 
-    /// The body of [`Runtime::ensure_started`], wrapped so that every early return has
-    /// exactly one place to report a failure to the boot layer.
-    fn start_guest(&self) -> Result<u16, String> {
-        // user:“Android 宿主只承担进程存活、启动和必要的连接恢复”+(所以这里先尝试连接
-        // 已经在跑的那个 guest：重载界面、重建 Activity 都不能杀掉用户正在看的回合)。
-        // A restart is only correct when the staged image changed underneath the guest.
-        let installed = read_manifest(&self.app)
-            .map(|manifest| manifest.runtime_version)
-            .unwrap_or_default();
+    fn start_guest(&self, generation: u64) -> Result<GuestTarget, String> {
+        let (manifest, rootfs) = install(&self.app, || {
+            self.inner.lock().expect("runtime lock").generation == generation
+        })?;
         {
             let inner = self.inner.lock().expect("runtime lock");
-            if inner.child.is_some() && inner.port != 0 {
-                if installed.is_empty() || inner.version == installed {
-                    let port = inner.port;
-                    // Already running: the boot layer only has to wait for its own
-                    // first paint, so report the phase it is actually in.
-                    drop(inner);
-                    emit_progress(&self.app, "waiting", 0, 0, "核心已在运行，正在连接…");
-                    return Ok(port);
-                }
-                println!(
-                    "[sunday] runtime image changed {} -> {installed}, restarting the guest",
-                    inner.version
-                );
+            if inner.generation != generation {
+                return Err("核心启动已取消".to_owned());
             }
+            emit_progress(&self.app, "starting", 0, 0, "正在启动 Linux 运行时…");
         }
-        // A guest from the previous image still holds files inside the old rootfs.
-        self.stop();
-
-        let state = install(&self.app)?;
-        if !state.installed {
-            return Err(state.message);
-        }
-        emit_progress(&self.app, "starting", 0, 0, "正在启动 Linux 运行时…");
-        let manifest = read_manifest(&self.app)?;
         let port = pick_port()?;
-        let token = random_token();
+        let token = random_token()?;
         let native = native_lib_dir(&self.app);
-        let rootfs = rootfs_dir(&self.app);
         let tmp = self.app.path().app_cache_dir().unwrap_or_else(|_| data_dir(&self.app)).join("proot-tmp");
         std::fs::create_dir_all(&tmp).map_err(|error| format!("cannot create {}: {error}", tmp.display()))?;
         // proot writes its fake-hardlink records here; a stale directory from a killed
@@ -724,104 +786,77 @@ impl Runtime {
 
         {
             let mut inner = self.inner.lock().expect("runtime lock");
+            if inner.generation != generation {
+                let mut child = child;
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("核心启动已取消".to_owned());
+            }
             inner.child = Some(child);
             inner.port = port;
             inner.token = token.clone();
-            inner.running.store(false, Ordering::SeqCst);
             inner.version = manifest.runtime_version.clone();
+            inner.core_version = manifest.core_version.clone();
+            inner.python_version = manifest.python_version.clone();
+            inner.image_digest = manifest.rootfs_sha256.clone();
+            emit_progress(&self.app, "waiting", 0, 0, "等待核心应答…");
         }
-
-        let running = {
-            let inner = self.inner.lock().expect("runtime lock");
-            Arc::clone(&inner.running)
-        };
-        let app = self.app.clone();
-        // user:“启动核心 → 正在加载界面”+(proot 起来了但 Python 还在 import，这一段也要有
-        // 文字；否则启动层会停在「启动核心」不动，看起来和卡死一样)。
-        emit_progress(&app, "waiting", 0, 0, "等待核心应答…");
-        std::thread::spawn(move || {
-            let ready = wait_ready(&app, port, &token);
-            running.store(ready, Ordering::SeqCst);
-            if ready {
-                emit_progress(&app, "ready", 1, 1, "核心已就绪");
-            } else {
-                let tail = read_log_tail(&app, 1);
-                emit_progress(&app, "failed", 0, 0, format!("核心未就绪 {tail}"));
-            }
-            let payload = serde_json::json!({ "ready": ready, "port": port });
-            app.emit("runtime-status", payload).ok();
-        });
-
-        Ok(port)
+        self.await_readiness(generation, port, &token)
     }
 
-    /// Blocks until the guest answers an authenticated request.
-    ///
-    /// `ensure_started` returns as soon as proot is spawned, which is what the UI's
-    /// boot screen wants but not what its first request needs: the guest spends
-    /// seconds importing Python before uvicorn binds the port, so a request issued
-    /// immediately after start fails with a connection error. Waiting here makes the
-    /// start command mean what its name says.
-    pub fn wait_ready(&self, timeout: std::time::Duration) -> Result<(), String> {
-        let (port, token) = {
-            let inner = self.inner.lock().expect("runtime lock");
-            (inner.port, inner.token.clone())
-        };
-        if port == 0 {
-            return Err("the guest was not started".to_owned());
-        }
+    fn await_readiness(&self, generation: u64, port: u16, token: &str) -> Result<GuestTarget, String> {
         let client = blocking_client();
-        let deadline = std::time::Instant::now() + timeout;
         let started = std::time::Instant::now();
-        let mut last_report = std::time::Instant::now();
-        // user:“启动核心 → 正在加载界面”+(等待期间每 3 秒报一次已等待的秒数：截图能证明
-        // 这段时间里界面在动，而不是一片静止)。
-        emit_progress(&self.app, "waiting", 0, 0, "等待核心应答…");
-        let mut last = String::new();
+        let mut last_report = started;
+        let mut last_error = String::new();
+        let deadline = started + std::time::Duration::from_secs(180);
         while std::time::Instant::now() < deadline {
-            match client
-                .get(format!("http://127.0.0.1:{port}/api/core/projects"))
-                .bearer_auth(&token)
-                .timeout(std::time::Duration::from_secs(4))
+            {
+                let mut inner = self.inner.lock().expect("runtime lock");
+                if inner.generation != generation {
+                    return Err("核心启动已取消".to_owned());
+                }
+                let alive = inner.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)));
+                if !alive {
+                    return Err(format!("核心已退出 {}", read_log_tail(&self.app, 1)));
+                }
+                if last_report.elapsed() >= std::time::Duration::from_secs(3) {
+                    last_report = std::time::Instant::now();
+                    emit_progress(&self.app, "waiting", 0, 0, format!("等待核心应答… 已等待 {}s", started.elapsed().as_secs()));
+                }
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match client.get(format!("http://127.0.0.1:{port}/api/core/projects"))
+                .bearer_auth(token)
+                .timeout(remaining.min(std::time::Duration::from_secs(4)))
                 .send()
             {
                 Ok(response) if response.status().is_success() => {
-                    if let Ok(mut inner) = self.inner.lock() {
-                        inner.running.store(true, Ordering::SeqCst);
+                    let mut inner = self.inner.lock().expect("runtime lock");
+                    if inner.generation != generation {
+                        return Err("核心启动已取消".to_owned());
                     }
+                    inner.ready = true;
+                    inner.starting = false;
                     emit_progress(&self.app, "ready", 1, 1, "核心已就绪");
-                    return Ok(());
+                    let _ = self.app.emit("runtime-status", serde_json::json!({ "ready": true, "port": port }));
+                    return Ok(inner.target());
                 }
-                Ok(response) => last = format!("core answered {}", response.status()),
-                Err(error) => last = error.to_string(),
-            }
-            if last_report.elapsed() >= std::time::Duration::from_secs(3) {
-                last_report = std::time::Instant::now();
-                emit_progress(
-                    &self.app,
-                    "waiting",
-                    0,
-                    0,
-                    format!("等待核心应答… 已等待 {}s", started.elapsed().as_secs()),
-                );
+                Ok(response) => last_error = format!("core answered {}", response.status()),
+                Err(error) => last_error = error.to_string(),
             }
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
-        Err(format!("the core did not become ready: {last}"))
+        Err(format!("核心未就绪：{last_error}"))
     }
 
-    pub fn stop(&self) {
+    pub fn stop(&self, clear_link: impl FnOnce()) {
         let mut inner = self.inner.lock().expect("runtime lock");
-        if let Some(mut child) = inner.child.take() {
-            // `--kill-on-exit` in the launch template turns this into "the whole guest
-            // goes away", which is what a stop button is expected to do.
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        inner.port = 0;
-        inner.token.clear();
-        inner.version.clear();
-        inner.running.store(false, Ordering::SeqCst);
+        inner.stop();
+        clear_link();
     }
 }
 
@@ -839,45 +874,12 @@ fn pick_port() -> Result<u16, String> {
     Ok(port)
 }
 
-fn random_token() -> String {
-    // 32 random bytes as hex: the core requires at least 32 printable ASCII characters.
+fn random_token() -> Result<String, String> {
+    let mut random = std::fs::File::open("/dev/urandom")
+        .map_err(|error| format!("系统随机源不可用：{error}"))?;
     let mut bytes = [0u8; 32];
-    if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
-        if file.read_exact(&mut bytes).is_ok() {
-            return bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-        }
-    }
-    // A deterministic fallback would be a constant secret; refuse to invent one.
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_nanos())
-        .unwrap_or(0);
-    format!("{nanos:032x}{nanos:032x}")
-}
-
-/// Polls the core until it answers an authenticated request, or the child dies.
-fn wait_ready(app: &AppHandle, port: u16, token: &str) -> bool {
-    let client = blocking_client();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-    let mut last_error = String::new();
-    while std::time::Instant::now() < deadline {
-        match client
-            .get(format!("http://127.0.0.1:{port}/api/core/projects"))
-            .bearer_auth(token)
-            .timeout(std::time::Duration::from_secs(5))
-            .send()
-        {
-            Ok(response) if response.status().is_success() => return true,
-            Ok(response) => last_error = format!("core answered {}", response.status()),
-            Err(error) => last_error = error.to_string(),
-        }
-        std::thread::sleep(std::time::Duration::from_millis(400));
-    }
-    let log_tail = read_log_tail(app, 20);
-    if !log_tail.is_empty() {
-        eprintln!("core did not become ready ({last_error}). guest log tail:\n{log_tail}");
-    }
-    false
+    random.read_exact(&mut bytes).map_err(|error| format!("系统随机源不可用：{error}"))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 pub fn read_log_tail(app: &AppHandle, lines: usize) -> String {

@@ -326,7 +326,7 @@ export function createCoreAppServerRuntimeController<
     isCurrent: () => boolean,
     switchOptions: CoreAppServerThreadSwitchOptions,
   ): void {
-    // (首屏已从本地或持久记录显示时，只附接实时订阅和增量)。
+    // user:“按需分页传”+(首屏已从本地或持久记录显示时，只附接实时订阅和增量)。
     if (isCurrent() && options.recoverSequenceGaps?.() && runtime.state?.thread_id === threadId) {
       scheduleGapResync({ thread_id: threadId, reason: 'attach' })
       return
@@ -401,7 +401,7 @@ export function createCoreAppServerRuntimeController<
     })()
   }
 
-  //
+  // user:“手机端进度到 3 了，中间没有收到 4，电脑更新 5，这时候需要把 45 都传过来”+
   // (每页从上次完成的位置补起；日志已过期或单条过大时才用有界快照恢复。)
   async function replayRemoteEvents(client: Client, threadId: string, isCurrent: () => boolean, repair: { through: number; snapshotRequired: boolean }) {
     let cursor = lastSeenSeq()
@@ -461,7 +461,7 @@ export function createCoreAppServerRuntimeController<
       } else {
         if (options.recoverSequenceGaps?.() && runtime.state?.thread_id === threadId) {
           if (!isCurrent()) return
-          // (旧会话仍在时重连只补增量，保留屏幕上的内容)。
+          // user:“以及手机如果退到后台了再回来理论正不正常？”+(旧会话仍在时重连只补增量，保留屏幕上的内容)。
           scheduleGapResync({ thread_id: threadId, reason: 'reconnect' } as CoreThreadGapNotification)
           runtime.reconnectAttempt = 0
           runtime.lastError = ''
@@ -586,7 +586,7 @@ export function createCoreAppServerRuntimeController<
       adoptResolvedRequestStates(current, incoming)
       return
     }
-    // (提交后接收会话快照时，复用内容未变的历史条目及其渲染数据。)
+    // user:“提交询问后会令消息流重复渲染已有消息”+(提交后接收会话快照时，复用内容未变的历史条目及其渲染数据。)
     const reconciled = current ? reuseSnapshotData(current, incoming) : incoming
     if (!sessionStateStore.applySnapshot(reconciled)) return
     for (const id of [
@@ -620,7 +620,7 @@ export function createCoreAppServerRuntimeController<
   ): boolean {
     const current = runtime.state
     if (!current || current.thread_id !== event.thread_id) return false
-    // (实时包不能把位点越过缺失事件)。
+    // user:“手机端进度到 3 了，中间没有收到 4，电脑更新 5，这时候需要把 45 都传过来”+(实时包不能把位点越过缺失事件)。
     const seq = Number(event.seq || 0)
     if (!options.allowSequenceRegression && recoverRemoteGap(seq, event.thread_id)) return false
     if (!sessionStateStore.get(event.thread_id)) sessionStateStore.applySnapshot(current)
@@ -746,7 +746,7 @@ export function createCoreAppServerRuntimeController<
         }
         return
       }
-      // (先应用已收到的输出与引导，再推进队列或回合的事件序号)。
+      // user:“手机端不显示引导消息，同时可能排队消息也不会显示”+(先应用已收到的输出与引导，再推进队列或回合的事件序号)。
       flushPendingEvents()
       applyRuntimeEvent(event)
     }
@@ -1408,7 +1408,7 @@ function isSubAgentChildItem(item: CoreRuntimeItem): boolean {
 }
 
 /**
- * (暂停把没写完的回答整段丢掉——内核停下时不落半截
+ * user:“暂停再回复会导致消息重复显示”+(暂停把没写完的回答整段丢掉——内核停下时不落半截
  * 答案，继续时向模型重新要这一步。只有瞬时直播帧（服务端不分配 seq、也不会回放）会把那
  * 半截正文留在客户端；继续后新回答又从头流一遍，两段拼在同一段回复里，同一段话就显示
  * 了两遍。这里把“还没被任何持久事件锚定”的条目认成直播条目，暂停/继续时撤掉；只要真实
@@ -1616,7 +1616,7 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
       if (closedItems) items = closedItems
     }
     if (turnId && status === 'paused') {
-      // (暂停后这半截回答在新执行里会重新生成：
+      // user:“暂停再回复会导致消息重复显示”+(暂停后这半截回答在新执行里会重新生成：
       // 只撤掉直播条目，已提交的工具/正文原样保留。)
       const liveIds = liveItemIdsOfTurn(currentCore, turnId)
       if (liveIds.size > 0) {
@@ -1719,7 +1719,7 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
   // anchor": keep the item's existing seq, or leave it unset (sorts last
   // within the turn) until a real completion event lands.
   const realSeq = typeof event.seq === 'number' && event.seq > 0 ? event.seq : undefined
-  // (已落库的最终正文可能先于排队的流式片段到达，迟到片段不能再次追加。)
+  // user:“提交询问后会令消息流重复渲染已有消息”+(已落库的最终正文可能先于排队的流式片段到达，迟到片段不能再次追加。)
   if (realSeq === undefined && delta !== undefined && existing.seq && isTerminalItemStatus(existing.status)) {
     return snapshot
   }
@@ -1761,7 +1761,7 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
   } else if (content !== undefined) {
     item.content = content
   }
-  // (瞬时直播帧没有持久 seq：它产生的条目服务端不可
+  // user:“暂停再回复会导致消息重复显示”+(瞬时直播帧没有持久 seq：它产生的条目服务端不可
   // 回放，暂停/继续时要能识别并撤掉；真实事件（有 seq）落库后清掉这个标记。)
   if (realSeq === undefined) item.transient = true
   else delete item.transient
@@ -2002,7 +2002,7 @@ export function mergeCoreHistorySnapshot<T extends CoreAppSnapshot>(current: T, 
  * items and turns are the union of the current state and the page.
  */
 export function mergeCoreNewestSnapshot<T extends CoreAppSnapshot>(current: T, page: T): T {
-  // (最新一页更新同一张提问卡，并复用未改变的历史数据。)
+  // user:“提交询问后会令消息流重复渲染已有消息”+(最新一页更新同一张提问卡，并复用未改变的历史数据。)
   const newest = reuseSnapshotData(current, page)
   const merged = mergeCoreHistorySnapshot(newest, current)
   return {
@@ -2087,7 +2087,7 @@ function applyAppEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): CoreAppS
           } },
         }
       : snapshot.core
-    // (继续会重跑被打断的那一步：即使暂停事件丢了，
+    // user:“暂停再回复会导致消息重复显示”+(继续会重跑被打断的那一步：即使暂停事件丢了，
     // 也要把上一个执行留下的半截直播正文撤掉，并且不能误伤这次执行已经流出的帧。)
     if (core && event.method === 'turn/started' && payload.resumed === true) {
       core = withoutLiveItems(core, liveItemIdsOfTurn(core, turnId, String(payload.run_id || '')))

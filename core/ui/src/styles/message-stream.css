@@ -84,6 +84,7 @@
   inset: 0;
   z-index: 1;
   border-radius: inherit;
+  corner-shape: inherit;
   /* 胶囊 / 卡片用 2px；边框模式的元素请自行覆盖成 --ms-proc-border-width-bordered。 */
   padding: var(--ms-proc-border-width, 2px);
   background-image: linear-gradient(
@@ -142,13 +143,13 @@
 .thread .markdown-renderer > .markdown-renderer__content > ul,
 .thread .markdown-renderer > .markdown-renderer__content > ol,
 .thread .markdown-renderer > .markdown-renderer__content > blockquote {
-  /* (用一侧的段距分隔正文块，标题下方保留标题本身的短间距)。 */
+  /* user:“感觉markdown间距过大，不方便我阅读了”+(用一侧的段距分隔正文块，标题下方保留标题本身的短间距)。 */
   margin-block: 0 var(--ms-body-para-gap, 8px);
 }
 .thread .markdown-renderer > .markdown-renderer__content > :is(p, ul, ol, blockquote):last-child {
   margin-block-end: 0;
 }
-/* (流式分段产生相邻的同类列表时，列表项之间不叠加正文段距)。 */
+/* user:“感觉markdown间距过大，不方便我阅读了”+(流式分段产生相邻的同类列表时，列表项之间不叠加正文段距)。 */
 .thread .markdown-renderer--streaming > .markdown-renderer__content > :is(ul:has(+ ul), ol:has(+ ol)) {
   margin-block-end: 0;
 }
@@ -157,11 +158,13 @@
 :root[data-ms-body-container="bordered"] .thread .markdown-renderer > .markdown-renderer__content {
   border: var(--ms-proc-border-width-bordered, 1px) var(--ms-proc-border-style, solid) var(--ms-proc-border-color);
   border-radius: var(--ms-proc-radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 10px 12px;
 }
 :root[data-ms-body-container="card"] .thread .markdown-renderer > .markdown-renderer__content {
   border: 2px solid var(--ms-proc-border-color);
   border-radius: var(--ms-proc-radius-lg, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background-color: color-mix(in srgb, var(--ms-proc-fill-color) var(--ms-proc-fill-alpha, 40%), transparent);
   background-image: var(--ms-proc-fill-gradient, none);
   backdrop-filter: var(--ms-proc-blur, none);
@@ -179,6 +182,7 @@
 :root[data-ms-proc-title-container="bordered"] .thread .process-card-header {
   border: var(--ms-proc-border-width-bordered, 1px) var(--ms-proc-border-style, solid) var(--ms-proc-border-color);
   border-radius: var(--ms-proc-radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding-inline: 8px;
 }
 /* user:“胶囊仅限单行过程行标题使用；边框粗细强制锁定为 2px”+(标题行本来就是单行，
@@ -186,6 +190,7 @@
 :root[data-ms-proc-title-container="pill"] .thread .process-card-header {
   border: 2px solid var(--ms-proc-border-color);
   border-radius: 9999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding-inline: 10px;
 }
 
@@ -198,12 +203,14 @@
 :root[data-ms-proc-body-container="bordered"] .thread .tool-card-body {
   border: var(--ms-proc-border-width-bordered, 1px) var(--ms-proc-border-style, solid) var(--ms-proc-border-color);
   border-radius: var(--ms-proc-radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding-inline: 8px;
 }
 :root[data-ms-proc-body-container="card"] .thread .reasoning-body,
 :root[data-ms-proc-body-container="card"] .thread .tool-card-body {
   border: 2px solid var(--ms-proc-border-color);
   border-radius: var(--ms-proc-radius-lg, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background-color: color-mix(in srgb, var(--ms-proc-fill-color) var(--ms-proc-fill-alpha, 40%), transparent);
   background-image: var(--ms-proc-fill-gradient, none);
   backdrop-filter: var(--ms-proc-blur, none);
@@ -245,6 +252,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   padding: 1px;
   background: linear-gradient(110deg, transparent 25%, var(--ms-proc-shimmer-color) 50%, transparent 75%);
   background-size: 260% 100%;

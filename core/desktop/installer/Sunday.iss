@@ -192,8 +192,8 @@ Source: "{#LibreOfficeNotice}"; DestDir: "{app}"; Flags: ignoreversion
 #endif
 
 [Icons]
-Name: "{group}\Sunday"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; IconIndex: 0; WorkingDir: "{app}"
-Name: "{autodesktop}\Sunday"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; IconIndex: 0; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Sunday"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
+Name: "{autodesktop}\Sunday"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebView2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "正在安装 Microsoft Edge WebView2 Runtime..."; Flags: runhidden waituntilterminated; Check: NeedsWebView2
@@ -234,7 +234,7 @@ var
   ReleaseBlockedPermission: Integer;
   ReleaseAttributeFixed: Integer;
 
-// (已有 LibreOffice 时复用，缺少时安装包提供可选离线安装)。
+// user:“你自行处理，易用/美观/简洁”+(已有 LibreOffice 时复用，缺少时安装包提供可选离线安装)。
 #ifdef LibreOfficeMsi
 function NeedsLibreOffice(): Boolean;
 begin

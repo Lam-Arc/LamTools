@@ -12,6 +12,7 @@
   color: var(--theme-main-text);
   background: transparent;
   border-radius: var(--workspace-panel-radius-inner, var(--radius));
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow: hidden;
   outline: none;
   pointer-events: none;
@@ -122,11 +123,11 @@ body:has(.workspace-shell--browser-live),
   padding-left: var(--ws2-bento-root-width, 112px);
 }
 
-/* (标签从左上工具区实际边缘开始，更新图标显隐时同步收放)。 */
+/* user:“图里还有一个问题就是没有填充满”+(标签从左上工具区实际边缘开始，更新图标显隐时同步收放)。 */
 .workspace-shell.workspace-shell--no-app-rail .core-root-bento-anchor {
   left: var(--space-3);
 }
-/* (页脚与收起入口沿用相同的图标热区)。 */
+/* user:“这个键挪到这个位置，同时，更新提示也在这个位置”+(页脚与收起入口沿用相同的图标热区)。 */
 .workspace-shell--no-app-rail :is(.drawer-footer, .core-root-bento-anchor) .window-utility-controls {
   gap: var(--space-1);
   padding: 0;
@@ -206,6 +207,7 @@ body:has(.workspace-shell--browser-live),
   margin-block: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
   font-weight: 500;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
@@ -232,6 +234,7 @@ body:has(.workspace-shell--browser-live),
   height: calc(100% - var(--space-1));
   margin: 0;
   border-radius: var(--radius) var(--radius) 0 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .ws2-tabs--icons .ws2-tab {
   flex: 0 0 var(--ws2-icon-tab-width);
@@ -293,6 +296,7 @@ body:has(.workspace-shell--browser-live),
   height: 24px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 14px;
@@ -315,6 +319,7 @@ body:has(.workspace-shell--browser-live),
   padding: 0 var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 11px;
@@ -349,6 +354,7 @@ body:has(.workspace-shell--browser-live),
   border: 0;
   padding: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -368,6 +374,7 @@ body:has(.workspace-shell--browser-live),
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font-size: 12px;
@@ -386,6 +393,7 @@ body:has(.workspace-shell--browser-live),
   height: 100%;
   opacity: 1;
   border-radius: inherit;
+  corner-shape: inherit;
 }
 .ws2-tabs--icons .ws2-tab__close:focus-visible { outline-offset: -2px; }
 
@@ -421,6 +429,7 @@ body:has(.workspace-shell--browser-live),
   flex-direction: column;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   box-shadow: none;
   overflow: hidden;
@@ -461,6 +470,7 @@ body:has(.workspace-shell--browser-live),
   padding: 0 var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
   font-size: 11px;
@@ -498,6 +508,7 @@ body:has(.workspace-shell--browser-live),
   pointer-events: none;
   border: 1px dashed color-mix(in srgb, var(--theme-main-text) 45%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 6%, transparent);
 }
 

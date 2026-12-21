@@ -22,7 +22,7 @@
 }
 .models-view-switch--desktop :deep(.sunday-segmented),
 .models-view-switch--desktop :deep(.sunday-segmented__indicator),
-.models-view-switch--desktop :deep(.sunday-segmented__item) { border-radius: 24px; }
+.models-view-switch--desktop :deep(.sunday-segmented__item) { border-radius: 24px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .models-view-switch--desktop :deep(.sunday-segmented__item) { font-weight: 450; }
 @media (max-width: 560px) {
   .models-view-switch--desktop { padding: 0; }
@@ -63,6 +63,7 @@
   min-height: 42px;
   padding: var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -108,6 +109,7 @@
 .models-empty-state .btn--secondary {
   min-height: 36px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-4);
   font-weight: 650;
 }
@@ -212,6 +214,7 @@
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 13%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 2%, transparent);
 }
 
@@ -231,6 +234,7 @@
   place-items: center;
   flex: 0 0 auto;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 10%, transparent);
   color: var(--settings-main-text, var(--theme-main-text, #fff));
   font-size: 15px;
@@ -280,6 +284,7 @@
   height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 42%, transparent);
 }
 
@@ -307,6 +312,7 @@
   margin-top: 0;
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 8%, transparent);
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 72%, transparent);
   font-size: 11px;
@@ -397,6 +403,7 @@
   padding: 2px var(--space-2);
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--theme-control-text, #fff)) 24%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--settings-control-text, var(--theme-control-text, #fff)) 74%, transparent);
   font-size: 10px;
@@ -432,6 +439,7 @@
   margin-left: 0;
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 9%, transparent);
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 62%, transparent);
   font-size: 10px;
@@ -499,6 +507,7 @@
   gap: var(--space-4);
   border: 1px dashed color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 20%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 3%, transparent);
 }
 
@@ -510,6 +519,7 @@
   flex: 0 0 auto;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 16%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 64%, transparent);
   font-size: 24px;
   font-weight: 350;

@@ -99,3 +99,46 @@ async def test_stop_rejects_late_appends_and_suppresses_an_inflight_packet(tmp_p
     finally:
         release.set()
         await reader.close()
+
+@pytest.mark.asyncio
+async def test_tagged_native_stream_marks_actual_pcm_clauses_and_preserves_all_replies(tmp_path, monkeypatch):
+    reader = Reader(tmp_path)
+    monkeypatch.setattr(studio_assets, "ready", lambda *args, **kwargs: True)
+    provided = []
+    first_chunk = True
+
+    def synth(_session, clause):
+        nonlocal first_chunk
+        provided.append(clause.text)
+        if first_chunk:
+            first_chunk = False
+            return b"\\x01\\x00", False
+        return b"\\x02\\x00", True
+
+    monkeypatch.setattr(reader.studio, "render", synth)
+    try:
+        await reader.action(request("stream_start", voice="star", style="auto", rate=1))
+        first = "realtime-" + "a" * 32
+        second = "realtime-" + "b" * 32
+        await reader.action(request("stream_append", seq=0, text="First sound", playbackId=first, replyEnded=True))
+        await reader.action(request("stream_append", seq=1, text="Next sound", playbackId=second, replyEnded=True))
+        one = await reader.action(request("next", seq=0))
+        two = await reader.action(request("next", seq=1))
+        three = await reader.action(request("next", seq=2))
+        assert provided == ["First sound", "First sound", "Next sound"]
+        assert one["speechCue"] == {"playbackId":first, "clause":0, "text":"First sound", "replyEnded":False}
+        assert two["speechCue"] == {**one["speechCue"], "replyEnded":True}
+        assert three["speechCue"] == {"playbackId":second, "clause":1, "text":"Next sound", "replyEnded":True}
+        assert all(row["pcm"] and not row["finished"] for row in [one,two,three])
+
+        # Keep the same synthesizer/session across more than the old input
+        # budget, retiring only clauses already handed to the audio device.
+        for n in range(2, 2010):
+            row = await reader.action(request("stream_append", seq=n, text="Another whole sound",
+                                              playbackId=second, replyEnded=True))
+            assert row["total"] == n + 1
+            pcm = await reader.action(request("next", seq=n + 1))
+            assert pcm["speechCue"]["clause"] == n
+        assert len(reader.session.clauses) == 1
+    finally:
+        await reader.close()

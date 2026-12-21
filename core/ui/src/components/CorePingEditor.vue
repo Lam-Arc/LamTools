@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(Ping 设置复用共享复选框并保持原有即时操作与保存时机)。
 /**
  * 主界面「Ping」设置页 / 工作台。
@@ -540,7 +539,7 @@ onBeforeUnmount(() => {
             <span class="ping-menu__label">{{ node.sector.label }}</span>
             <span v-if="node.children.length" class="ping-menu__count">{{ node.children.length }}</span>
           </button>
-          <div v-if="!nodes.length" class="ping-menu__empty"><SundayStatus kind="empty">还没有 Ping 项，先添加一个。</SundayStatus></div>
+          <div v-if="!nodes.length" class="ping-menu__empty">还没有 Ping 项，先添加一个。</div>
           <p class="ping-menu__hint">拖动排序；按住 Ctrl 拖到某行可成为它的子项（最多三级）。</p>
         </div>
         <div class="ping-menu__tools">
@@ -770,6 +769,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--danger, #c0392b) 40%, transparent);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--danger, #c0392b);
   font-size: 12px;
 }
@@ -786,6 +786,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--panel, var(--surface, transparent));
 }
 .ping-menu { display: flex; flex-direction: column; }
@@ -813,6 +814,7 @@ onBeforeUnmount(() => {
   padding: 5px 8px;
   border: 1px solid transparent;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -843,6 +845,7 @@ onBeforeUnmount(() => {
   padding: 3px 7px;
   border: 1px solid transparent;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--danger, #c0392b);
   font: inherit;
@@ -895,6 +898,7 @@ onBeforeUnmount(() => {
   padding: 7px 9px;
   border: 1px dashed var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
@@ -925,6 +929,7 @@ onBeforeUnmount(() => {
   padding: 4px 7px;
   border: 1px solid var(--border);
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;

@@ -1,6 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { h, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CalendarClock, LibraryBig, Plug, Settings } from 'lucide-vue-next'
 import CoreSplitBrowser from '../src/components/CoreSplitBrowser.vue'
 import type { BrowserNativeEvent } from '../src/split/native'
 import type { WorkspaceController } from '../src/workspace/context'
@@ -181,6 +182,35 @@ describe('中央输入栏', () => {
 })
 
 describe('可选组件', () => {
+  // user:“新标签页这里下方加上那几个浏览器项”+(搜索框下方显示同一批应用与插件入口，点击执行宿主动作)。
+  it('shows assigned Browser shortcuts below search and runs the shared actions', async () => {
+    const apps = [
+      { id: 'arrange', label: '定时任务', icon: CalendarClock, action: vi.fn() },
+      { id: 'settings', label: '设置', icon: Settings, action: vi.fn() },
+      { id: 'plugins', label: '插件', icon: Plug, action: vi.fn() },
+      { id: 'library', label: '库', icon: LibraryBig, action: vi.fn() },
+    ]
+    const plugins = [{ id: 'easynet:network', label: 'EasyNet', icon: Plug, action: vi.fn() }]
+    const { wrapper } = mountBrowser(browserTab(), { props: { pane: 'main', homeShortcuts: { apps, plugins } } })
+    try {
+      await flushPromises()
+      const entries = wrapper.findAll('[data-browser-home-action]')
+      expect(entries.map(node => node.attributes('data-browser-home-action')))
+        .toEqual(['arrange', 'settings', 'plugins', 'library', 'easynet:network'])
+      const search = wrapper.get('[data-browser-home] form').element
+      for (const [index, entry] of entries.entries()) {
+        expect(search.compareDocumentPosition(entry.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        await entry.trigger('click')
+        expect([...apps, ...plugins][index].action).toHaveBeenCalledOnce()
+      }
+      await wrapper.get('[aria-label="首页设置"]').trigger('click')
+      await wrapper.get('[data-browser-home-toggle="actions"]').trigger('click')
+      expect(wrapper.findAll('[data-browser-home-action]')).toHaveLength(0)
+      await wrapper.get('[data-browser-home-toggle="actions"]').trigger('click')
+      expect(wrapper.findAll('[data-browser-home-action]')).toHaveLength(5)
+    } finally { wrapper.unmount() }
+  })
+
   it('问候语按时段切换，关掉之后不再出现', async () => {
     expect(greetingSlot(5)).toBe('morning')
     expect(greetingSlot(11)).toBe('morning')

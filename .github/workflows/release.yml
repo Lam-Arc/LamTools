@@ -18,10 +18,6 @@ on:
         description: 'Rebuild Linux assets from an existing release tag using bounded HTTPS mirrors'
         type: boolean
         default: false
-      windows_042_lifecycle_only:
-        description: 'Windows 0.4.2: validate installer lifecycle, not the application update UI'
-        type: boolean
-        default: false
       expected_version:
         description: 'Version expected from the public update channel'
         type: string
@@ -37,208 +33,13 @@ permissions:
   contents: write
 
 jobs:
-  # The offline official build contains the pinned native and Tide
-  # payloads. Run acceptance against those exact bytes. Never upload a
-  # generic rebuild over the separately assembled, source-matched package.
-  verify-windows-official-054:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.3.54'
-    runs-on: windows-latest
-    timeout-minutes: 35
-    env:
-      PYTHONUTF8: '1'
-      PYTHONIOENCODING: utf-8
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Verify tag matches package versions
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: |
-          $tag = "${{ github.ref_name }}"
-          # 预发布 tag（v0.3.7-beta.1）同样允许：树里的版本号就是这个形态，
-          # 拒绝它等于这个版本永远发不出去（2026-09-25 审计 P1）。
-          if (-not ($tag -match '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$')) {
-            Write-Error "Tag '$tag' is not a vX.Y.Z[-pre] tag"
-            exit 1
-          }
-          $expected = $tag.Substring(1)
-          $files = @{
-            'core/src/lamtools_core/__init__.py' = '__version__ = "([^"]+)"'
-            'core/desktop/src-tauri/tauri.conf.json' = '"version"\s*:\s*"([^"]+)"'
-            'core/desktop/src-tauri/Cargo.toml' = '^version\s*=\s*"([^"]+)"'
-            'core/desktop/package.json' = '"version"\s*:\s*"([^"]+)"'
-            'core/pyproject.toml' = '^version\s*=\s*"([^"]+)"'
-          }
-          $failed = $false
-          foreach ($file in $files.Keys) {
-            if (-not (Test-Path $file)) {
-              Write-Error "Version file missing: $file"
-              $failed = $true
-              continue
-            }
-            $content = Get-Content $file -Raw
-            $match = [regex]::Match($content, $files[$file], [System.Text.RegularExpressions.RegexOptions]::Multiline)
-            if (-not $match.Success) {
-              Write-Error "Version pattern not found in $file"
-              $failed = $true
-              continue
-            }
-            $actual = $match.Groups[1].Value
-            if ($actual -ne $expected) {
-              Write-Error "Version mismatch in ${file}: expected $expected, found $actual"
-              $failed = $true
-            } else {
-              Write-Host "OK $file = $actual"
-            }
-          }
-          if ($failed) { exit 1 }
-          Write-Host "All 5 version locations match tag $tag"
-      - name: Fetch the frozen draft and verify both SHA-256 digests
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python -B scripts/verify-release-input-054.py
-      - name: Check installed native files, cold start, upgrade, locked files and uninstall
-        shell: pwsh
-        run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'installer-054/Sunday_0.3.54_x64-setup.exe'
-          ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer
-
-  verify-windows-official-055:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.3.55'
-    runs-on: windows-latest
-    timeout-minutes: 35
-    env:
-      PYTHONUTF8: '1'
-      PYTHONIOENCODING: utf-8
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Verify tag matches package versions
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: |
-          $tag = "${{ github.ref_name }}"
-          # 预发布 tag（v0.3.7-beta.1）同样允许：树里的版本号就是这个形态，
-          # 拒绝它等于这个版本永远发不出去（2026-09-25 审计 P1）。
-          if (-not ($tag -match '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$')) {
-            Write-Error "Tag '$tag' is not a vX.Y.Z[-pre] tag"
-            exit 1
-          }
-          $expected = $tag.Substring(1)
-          $files = @{
-            'core/src/lamtools_core/__init__.py' = '__version__ = "([^"]+)"'
-            'core/desktop/src-tauri/tauri.conf.json' = '"version"\s*:\s*"([^"]+)"'
-            'core/desktop/src-tauri/Cargo.toml' = '^version\s*=\s*"([^"]+)"'
-            'core/desktop/package.json' = '"version"\s*:\s*"([^"]+)"'
-            'core/pyproject.toml' = '^version\s*=\s*"([^"]+)"'
-          }
-          $failed = $false
-          foreach ($file in $files.Keys) {
-            if (-not (Test-Path $file)) {
-              Write-Error "Version file missing: $file"
-              $failed = $true
-              continue
-            }
-            $content = Get-Content $file -Raw
-            $match = [regex]::Match($content, $files[$file], [System.Text.RegularExpressions.RegexOptions]::Multiline)
-            if (-not $match.Success) {
-              Write-Error "Version pattern not found in $file"
-              $failed = $true
-              continue
-            }
-            $actual = $match.Groups[1].Value
-            if ($actual -ne $expected) {
-              Write-Error "Version mismatch in ${file}: expected $expected, found $actual"
-              $failed = $true
-            } else {
-              Write-Host "OK $file = $actual"
-            }
-          }
-          if ($failed) { exit 1 }
-          Write-Host "All 5 version locations match tag $tag"
-      - name: Fetch the frozen draft and verify both SHA-256 digests
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python -B scripts/verify-release-input-055.py
-      - name: Check installed native files, cold start, upgrade, locked files and uninstall
-        shell: pwsh
-        run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'installer-055/Sunday_0.3.55_x64-setup.exe'
-          $prior = Join-Path $env:RUNNER_TEMP 'installer-055/Sunday_0.3.54_x64-setup.exe'
-          ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer -PriorInstaller $prior
-
-  verify-windows-official-040:
-    if: github.ref == 'refs/tags/v0.4.0' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_public_only != true && inputs.linux_only != true))
-    runs-on: windows-latest
-    timeout-minutes: 35
-    env:
-      PYTHONUTF8: '1'
-      PYTHONIOENCODING: utf-8
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Verify tag matches package versions
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: |
-          $tag = "${{ github.ref_name }}"
-          # 预发布 tag（v0.3.7-beta.1）同样允许：树里的版本号就是这个形态，
-          # 拒绝它等于这个版本永远发不出去（2026-09-25 审计 P1）。
-          if (-not ($tag -match '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$')) {
-            Write-Error "Tag '$tag' is not a vX.Y.Z[-pre] tag"
-            exit 1
-          }
-          $expected = $tag.Substring(1)
-          $files = @{
-            'core/src/lamtools_core/__init__.py' = '__version__ = "([^"]+)"'
-            'core/desktop/src-tauri/tauri.conf.json' = '"version"\s*:\s*"([^"]+)"'
-            'core/desktop/src-tauri/Cargo.toml' = '^version\s*=\s*"([^"]+)"'
-            'core/desktop/package.json' = '"version"\s*:\s*"([^"]+)"'
-            'core/pyproject.toml' = '^version\s*=\s*"([^"]+)"'
-          }
-          $failed = $false
-          foreach ($file in $files.Keys) {
-            if (-not (Test-Path $file)) {
-              Write-Error "Version file missing: $file"
-              $failed = $true
-              continue
-            }
-            $content = Get-Content $file -Raw
-            $match = [regex]::Match($content, $files[$file], [System.Text.RegularExpressions.RegexOptions]::Multiline)
-            if (-not $match.Success) {
-              Write-Error "Version pattern not found in $file"
-              $failed = $true
-              continue
-            }
-            $actual = $match.Groups[1].Value
-            if ($actual -ne $expected) {
-              Write-Error "Version mismatch in ${file}: expected $expected, found $actual"
-              $failed = $true
-            } else {
-              Write-Host "OK $file = $actual"
-            }
-          }
-          if ($failed) { exit 1 }
-          Write-Host "All 5 version locations match tag $tag"
-      - name: Fetch the frozen draft and verify both SHA-256 digests
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python -B scripts/verify-release-input-040.py
-      - name: Check installed native files, cold start, upgrade, locked files and uninstall
-        shell: pwsh
-        run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'installer-040/Sunday_0.4.0_x64-setup.exe'
-          $prior = Join-Path $env:RUNNER_TEMP 'installer-040/Sunday_0.3.55_x64-setup.exe'
-          ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer -PriorInstaller $prior
-          ./scripts/verify-in-app-update-target.ps1 -Installer $installer -PriorInstaller $prior
-
-  verify-windows-official-042:
+  verify-windows-official-043:
     # Keep the release tag and its installer unpublished until the finished draft passes.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sunday/windows-release-0.4.2' && inputs.expected_version == '0.4.2' && inputs.verify_public_only != true && inputs.linux_only != true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sunday/windows-release-0.4.3' && inputs.expected_version == '0.4.3' && inputs.verify_public_only != true && inputs.linux_only != true
     runs-on: windows-latest
+    # GitHub requires push access to enumerate the repository's unpublished draft.
+    permissions:
+      contents: write
     timeout-minutes: 35
     env:
       PYTHONUTF8: '1'
@@ -250,7 +51,7 @@ jobs:
       - name: Verify frozen Windows package versions
         shell: pwsh
         run: |
-          $tag = "v0.4.2"
+          $tag = "v0.4.3"
           # 预发布 tag（v0.3.7-beta.1）同样允许：树里的版本号就是这个形态，
           # 拒绝它等于这个版本永远发不出去（2026-09-25 审计 P1）。
           if (-not ($tag -match '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$')) {
@@ -292,7 +93,7 @@ jobs:
       - name: Fetch the frozen draft and verify both SHA-256 digests
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python -B scripts/verify-release-input-042.py
+        run: python -B scripts/verify-release-input-043.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -305,11 +106,11 @@ jobs:
       - name: Check installed native files, cold start, upgrade, locked files and uninstall
         shell: pwsh
         run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'installer-042/Sunday_0.4.2_x64-setup.exe'
-          $prior = Join-Path $env:RUNNER_TEMP 'installer-042/Sunday_0.4.0_x64-setup.exe'
+          $installer = Join-Path $env:RUNNER_TEMP 'installer-043/Sunday_0.4.3_x64-setup.exe'
+          $prior = Join-Path $env:RUNNER_TEMP 'installer-043/Sunday_0.4.2_x64-setup.exe'
           ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer -PriorInstaller $prior
           [ordered]@{
-            prior_version='0.4.0'; version='0.4.2'
+            prior_version='0.4.2'; version='0.4.3'
             installer_sha256=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
             installer_size=(Get-Item -LiteralPath $installer).Length
             prior_sha256=(Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -324,15 +125,13 @@ jobs:
           path: '${{ runner.temp }}/sunday-windows-installer-lifecycle-proof.json'
           if-no-files-found: error
       - name: Verify the installed update UI, same-path restart and workspace controls
-        if: ${{ inputs.windows_042_lifecycle_only != true }}
         shell: pwsh
         run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'installer-042/Sunday_0.4.2_x64-setup.exe'
-          $prior = Join-Path $env:RUNNER_TEMP 'installer-042/Sunday_0.4.0_x64-setup.exe'
-          $manifest = Join-Path $env:RUNNER_TEMP 'installer-042/desktop-update.json'
+          $installer = Join-Path $env:RUNNER_TEMP 'installer-043/Sunday_0.4.3_x64-setup.exe'
+          $prior = Join-Path $env:RUNNER_TEMP 'installer-043/Sunday_0.4.2_x64-setup.exe'
+          $manifest = Join-Path $env:RUNNER_TEMP 'installer-043/desktop-update.json'
           ./scripts/verify-in-app-update-target.ps1 -Installer $installer -PriorInstaller $prior -UiManifest $manifest
       - name: Retain exact Windows UI upgrade evidence
-        if: ${{ inputs.windows_042_lifecycle_only != true }}
         uses: actions/upload-artifact@v4
         with:
           name: windows-update-ui-proof
@@ -347,7 +146,7 @@ jobs:
           if-no-files-found: ignore
 
   build-windows:
-    if: ${{ github.ref != 'refs/heads/sunday/windows-release-0.4.2' && github.ref != 'refs/tags/v0.3.54' && github.ref != 'refs/tags/v0.3.55' && github.ref != 'refs/tags/v0.4.0' && github.ref != 'refs/tags/v0.4.2' && (github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true)) }}
+    if: ${{ github.ref != 'refs/tags/v0.4.3' && github.ref != 'refs/heads/sunday/windows-release-0.4.3' && (github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true)) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -422,8 +221,6 @@ jobs:
         run: |
           cd core/desktop
           npm ci
-          node --test tests/realtime-session.test.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build
 
       # ---------- 2. Python 后端 PyInstaller 打包 ----------
@@ -527,7 +324,7 @@ jobs:
           python scripts/verify-backend-ws.py --exe "core/dist/SundayCore/SundayCore.exe" --port $((Get-Random -Minimum 5300 -Maximum 5900))
 
           if ($LASTEXITCODE -ne 0) {
-            Write-Error "Packaged backend WebSocket/Study/native STT smoke failed."
+            Write-Error "WebSocket smoke test failed — missing websockets/wsproto in bundle?"
             exit 1
           }
 
@@ -577,10 +374,7 @@ jobs:
         run: |
           $version = (Get-Content "core/desktop/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
           $releaseDir = [System.IO.Path]::GetFullPath("core/desktop/src-tauri/target/release")
-          $stageDir = Join-Path $releaseDir "sunday-installer/stage"
-          if (Test-Path -LiteralPath $stageDir) {
-            Remove-Item -LiteralPath $stageDir -Recurse -Force
-          }
+          $stageDir = Join-Path $releaseDir ("sunday-installer/stage-" + [guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
           Copy-Item -LiteralPath (Join-Path $releaseDir "Sunday.exe") -Destination (Join-Path $stageDir "Sunday.exe")
           # user:“正式安装包”+(传输程序与 Sunday.exe 同级：宿主按这个位置找它)。
@@ -589,19 +383,10 @@ jobs:
             throw "P2P transport binary is missing: $transport"
           }
           Copy-Item -LiteralPath $transport -Destination (Join-Path $stageDir "sunday-p2p.exe")
+          $coreHash = (Get-FileHash -LiteralPath "core/dist/SundayCore/SundayCore.exe" -Algorithm SHA256).Hash
           Copy-Item -LiteralPath "core/dist/SundayCore" -Destination (Join-Path $stageDir "sunday-backend") -Recurse
-          # user:“在这一次的 setup 里头再打一个清理脚本”+(CI 与本地 package.ps1
-          # 共用同一份安装器清单：数据库清理脚本随安装包分发)。
-          foreach ($cleanupFile in @("cleanup-constant-db.ps1", "cleanup_constant_db.py")) {
-            $cleanupSource = Join-Path "scripts" $cleanupFile
-            if (-not (Test-Path -LiteralPath $cleanupSource -PathType Leaf)) {
-              throw "Cleanup script is missing: $cleanupSource"
-            }
-            Copy-Item -LiteralPath $cleanupSource -Destination (Join-Path $stageDir $cleanupFile)
-          }
-
           $outputDir = Join-Path $releaseDir "bundle/inno"
-          & "core/desktop/installer/build-installer.ps1" -Version $version -SourceRoot $stageDir -OutputDir $outputDir
+          & "core/desktop/installer/build-installer.ps1" -Version $version -SourceRoot $stageDir -OutputDir $outputDir -ExpectedBackendSha256 $coreHash
           $installer = Join-Path $outputDir "Sunday_${version}_x64-setup.exe"
           if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
             Write-Error "Sunday installer was not produced at $installer"

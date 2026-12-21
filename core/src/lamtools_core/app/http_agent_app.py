@@ -379,9 +379,10 @@ def create_core_agent_http_app(
     # Apply the stored power preference here, on the event-loop thread: the
     # ES_CONTINUOUS request is tied to the calling thread, and this is the one
     # that lives as long as the backend does.
-    from lamtools_core.runtime.power import apply_keep_awake
+    from lamtools_core.runtime.power import WorkDisplay, apply_keep_awake
 
     apply_keep_awake()
+    work_display = WorkDisplay()
     resolved_boot_model = ""
     try:
         configured_ref = configured_model_ref()
@@ -529,8 +530,9 @@ def create_core_agent_http_app(
     operations = OperationCatalog()
     app_state: dict[str, Any] = {}
     live_hub = CoreAppEventHub()
-    runtime_task_registry = RuntimeTaskRegistry()
+    runtime_task_registry = RuntimeTaskRegistry(track_work=work_display.track_task)
     if realtime is not None:
+        realtime.hold_display = work_display.hold
         from lamtools_core.local_models.realtime_agent import RealtimeMainAgent
         from lamtools_core.config.realtime_preferences import realtime_constraints
 
@@ -750,8 +752,6 @@ def create_core_agent_http_app(
             session_factory=core_db_handle.session_factory,
             write_coordinator=core_db_handle.persistence.write_coordinator,
             data_dir=str(resolved_data_dir),
-            # (用启动时解析的实际默认目录，不用当前会话或猜测的 MyProject)。
-            work_root=str(resolved_work_root),
         )
         register_library_operations(agent_operations, service=library_service)
         app_state["library_file_service"] = library_service
@@ -766,7 +766,10 @@ def create_core_agent_http_app(
             work_root=resolved_work_root,
             routing_client=llm_client,
         )
-        _register_missing_operations(agent_operations, build_config_operation_catalog(work_root=resolved_work_root, data_dir=resolved_data_dir))
+        _register_missing_operations(agent_operations, build_config_operation_catalog(
+            work_root=resolved_work_root, data_dir=resolved_data_dir,
+            set_work_display=work_display.set_enabled,
+        ))
         _register_missing_operations(agent_operations, build_update_operation_catalog())
 
         # user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
@@ -1288,6 +1291,7 @@ def create_core_agent_http_app(
         )
 
     async def shutdown_core_agent() -> None:
+        work_display.close()
         if realtime is not None:
             await realtime.close()
         if local_models is not None:
@@ -1476,12 +1480,12 @@ def create_core_agent_http_app(
         ), prefix="/api/core",
     )
 
-    # (沿现有 Core 请求通道接收，日志保存在电脑本地)。
+    # user:“让连接上自动在电脑端更新手机端日志，能做到吗？方便排查”+(沿现有 Core 请求通道接收，日志保存在电脑本地)。
     from .mobile_connection_diagnostics import create_mobile_diagnostics_router
 
     app.include_router(create_mobile_diagnostics_router(resolved_data_dir), prefix="/api/core")
 
-    # (正式 Core 启动时注册原生媒体路由，复用已验证 QA 开关)。
+    # user:“把你审查出的问题给处理掉”+(正式 Core 启动时注册原生媒体路由，复用已验证 QA 开关)。
     if crossdesk_pairing is not None or os.environ.get("SUNDAY_ENABLE_NATIVE_MEDIA_CANDIDATE") == "1":
         from .native_media_windows import configured_host
         from .native_remote_desktop import create_router as create_native_remote_desktop_router
@@ -1678,7 +1682,7 @@ def create_core_agent_http_app(
             media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream",
             filename=target.name,
             content_disposition_type="inline",
-            # (桌面预览可核对 PDF 分段返回的实际范围)。
+            # user:“完善文件预览功能”+(桌面预览可核对 PDF 分段返回的实际范围)。
             headers={"Access-Control-Expose-Headers": "Content-Range, ETag"},
         )
 
@@ -1889,7 +1893,7 @@ def create_core_agent_http_app(
         if target is None:
             raise HTTPException(status_code=404, detail="Artifact file missing")
         if thumb:
-            # (整面墙只该取几十 KB 的封面：解码与缩放留在服务端，
+            # user:“桌面端出字卡卡的”+(整面墙只该取几十 KB 的封面：解码与缩放留在服务端，
             # 机械盘上的原视频不再整份跨进程搬运)。
             rendered = await build_thumbnail(target, mime_type=record.mime_type or "")
             if rendered is None:
@@ -2559,7 +2563,7 @@ def _register_core_config_operations(
         for scene in SCENES:
             recent = scene_recent_models(scene)
             scene_models[scene] = recent[0] if recent else ""
-        # (目录 API 返回当前后台偏好。)
+        # user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+(目录 API 返回当前后台偏好。)
         scene_models[SCENE_BACKGROUND] = background_model_preference()
         # ``default_model_id`` is kept as an (always empty) compatibility key:
         # a global default no longer exists, so the UI must not read it.
@@ -3243,7 +3247,7 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
 
     relations_vault = MarkdownVault()
 
-    # (在当前记忆范围复用笔记的双链解析，索引不改变原文)。
+    # user:“记忆重视联结/易读摘要”+(在当前记忆范围复用笔记的双链解析，索引不改变原文)。
     def _connections(scope: str, root: str | None, path: str) -> dict[str, Any]:
         if not path.lower().endswith((".md", ".markdown")):
             return {}

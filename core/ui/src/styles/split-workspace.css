@@ -21,29 +21,29 @@
 .split-pane-bar { --text: var(--theme-main-text); height: var(--split-tabbar-height, 36px); display: flex; align-items: center; padding-inline: 22px var(--space-2); gap: var(--space-1); box-shadow: 0 1px color-mix(in srgb, var(--text) var(--alpha-hover), transparent); }
 .split-pane-bar.is-active { box-shadow: 0 1px color-mix(in srgb, var(--text) var(--alpha-active), transparent); }
 .split-pane-tabs { position: relative; display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; align-self: stretch; gap: var(--space-1); }
-.split-pane-tab { --text: var(--theme-main-text); display: flex; align-items: center; min-width: 76px; max-width: 220px; margin-block: var(--space-1); border-radius: var(--radius-sm); position: relative; color: color-mix(in srgb, var(--text) 65%, transparent); }
+.split-pane-tab { --text: var(--theme-main-text); display: flex; align-items: center; min-width: 76px; max-width: 220px; margin-block: var(--space-1); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); position: relative; color: color-mix(in srgb, var(--text) 65%, transparent); }
 .split-pane-tab.is-selected { background: color-mix(in srgb, var(--text) var(--alpha-active), transparent); color: var(--text); }
 .split-pane-tab > [role=tab] { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex: 1; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); font: inherit; font-size: 12px; font-weight: 500; color: inherit; border: 0; background: transparent; cursor: pointer; white-space: nowrap; }
 .split-pane-tab > [role=tab] > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
 .split-pane-tab svg { flex-shrink: 0; opacity: .65; }
 /* user:“favicon 进标签栏”+(与其它标签图标同为 13px；无图标时用首字母占位)。 */
-.split-tab-favicon { flex: 0 0 auto; width: 13px; height: 13px; border-radius: 3px; object-fit: contain; }
+.split-tab-favicon { flex: 0 0 auto; width: 13px; height: 13px; border-radius: 3px; corner-shape: var(--sunday-g2-corner, superellipse(2)); object-fit: contain; }
 .split-tab-favicon--letter { display: inline-flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 600; text-transform: uppercase; background: color-mix(in srgb, var(--theme-main-text) 14%, transparent); color: inherit; }
 .split-pane-tab.is-selected svg { opacity: 1; }
-.split-icon-button, .split-tab-close { --text: var(--theme-main-text); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--text) 65%, transparent); cursor: pointer; }
+.split-icon-button, .split-tab-close { --text: var(--theme-main-text); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--text) 65%, transparent); cursor: pointer; }
 .split-pane-close { color: color-mix(in srgb, var(--text) 45%, transparent); }
 .split-icon-button:hover, .split-tab-close:hover, .split-text-button:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); }
 .split-icon-button:active, .split-text-button:active { background: color-mix(in srgb, var(--text) var(--alpha-active), transparent); }
 .split-tab-close { width: 18px; height: 18px; margin-right: var(--space-1); color: color-mix(in srgb, var(--text) 65%, transparent); opacity: 0; visibility: hidden; }
 .split-pane-tab.is-selected .split-tab-close { opacity: .7; visibility: visible; transition-delay: 0s; }
 .split-pane-tab:is(:hover,:focus-within) .split-tab-close { opacity: 1; visibility: visible; transition-delay: 0s; }
-.split-unsaved { width: 4px; height: 4px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.split-unsaved { width: 4px; height: 4px; border-radius: 50%; corner-shape: round; background: currentColor; flex-shrink: 0; }
 .split-empty-label { display: flex; align-items: center; padding-inline: var(--space-2); font-size: 12px; color: color-mix(in srgb, var(--text) 65%, transparent); }
 .split-empty { height: calc(100% - var(--split-tabbar-height, 36px)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); font-size: 13px; color: color-mix(in srgb, var(--text) 65%, transparent); }
 .split-empty small { font-size: 11px; }
-.split-text-button { --text: var(--theme-control-text); font: inherit; font-size: 12px; border: 0; border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); color: var(--text); background: var(--theme-control-soft-background); cursor: pointer; }
+.split-text-button { --text: var(--theme-control-text); font: inherit; font-size: 12px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: var(--space-1) var(--space-2); color: var(--text); background: var(--theme-control-soft-background); cursor: pointer; }
 .split-divider { position: absolute; pointer-events: auto; outline: none; z-index: var(--z-stage); background: transparent; }
-.split-divider::before { content: ''; position: absolute; background: transparent; border-radius: var(--radius-sm); pointer-events: none; }
+.split-divider::before { content: ''; position: absolute; background: transparent; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); pointer-events: none; }
 .split-divider--columns { cursor: col-resize; }
 .split-divider--columns::before { left: 50%; top: calc(-1 * var(--divider-extend-top, 0px)); bottom: calc(-1 * var(--divider-extend-bottom, 0px)); width: 1px; transform: translateX(-50%); }
 .split-divider--rows { cursor: row-resize; }
@@ -53,7 +53,7 @@
 .split-is-resizing .split-tab-content { pointer-events: none; }
 .split-main-drop { position: absolute; pointer-events: auto; }
 .split-split-preview { position: absolute; inset: 0; z-index: var(--z-composer); pointer-events: none; }
-.split-split-preview-area { box-sizing: border-box; position: absolute; border: 1px solid color-mix(in srgb, var(--text) 26%, transparent); background: color-mix(in srgb, var(--text) 7%, transparent); border-radius: var(--radius-sm); pointer-events: none; }
+.split-split-preview-area { box-sizing: border-box; position: absolute; border: 1px solid color-mix(in srgb, var(--text) 26%, transparent); background: color-mix(in srgb, var(--text) 7%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); pointer-events: none; }
 .split-split-preview-line { position: absolute; background: color-mix(in srgb, var(--text) 38%, transparent); pointer-events: none; }
 .split-split-preview--merge .split-split-preview-area { border-color: color-mix(in srgb, var(--text) 35%, transparent); background: color-mix(in srgb, var(--text) 10%, transparent); }
 .split-split-preview--join .split-split-preview-area { border-color: color-mix(in srgb, var(--text) 45%, transparent); background: color-mix(in srgb, var(--text) 13%, transparent); }
@@ -67,11 +67,11 @@
    容器整体不吃指针，只有两个按钮可点；底色/文字全部用语义色变量，深浅主题自动跟随)。 */
 /* user:“折叠态只保留一个持久入口：提示条降级为一次性提示”+
    (提示条里只剩一句话，所以按钮的位置与内边距一并撤掉；容器仍然不吃指针)。 */
-.split-fold-notice { position: absolute; top: var(--space-2); left: 50%; transform: translateX(-50%); z-index: var(--z-composer); box-sizing: border-box; display: flex; align-items: center; max-width: min(92%, 460px); padding: var(--space-1) var(--space-3); border-radius: 999px; background: var(--theme-control-soft-background); color: var(--theme-main-text); font-size: 12px; box-shadow: 0 6px 18px color-mix(in srgb, var(--theme-main-text) 12%, transparent); pointer-events: none; }
+.split-fold-notice { position: absolute; top: var(--space-2); left: 50%; transform: translateX(-50%); z-index: var(--z-composer); box-sizing: border-box; display: flex; align-items: center; max-width: min(92%, 460px); padding: var(--space-1) var(--space-3); border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-control-soft-background); color: var(--theme-main-text); font-size: 12px; box-shadow: 0 6px 18px color-mix(in srgb, var(--theme-main-text) 12%, transparent); pointer-events: none; }
 .split-fold-notice > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--theme-main-text) 72%, transparent); }
 /* user:“折叠时应能从按钮看出「分屏存在但被折叠」”+(数字还在，但角标改成描边空心：数量证明分屏存在，空心说明它没被画出来)。 */
 .split-entry.is-folded .split-entry__badge { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-main-text) 45%, transparent); }
-.split-entry__badge { position: absolute; top: -4px; right: -5px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 14px; height: 14px; padding: 0 4px; border-radius: 999px; background: color-mix(in srgb, var(--theme-main-text) 16%, transparent); color: var(--theme-main-text); font: inherit; font-size: 9px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.split-entry__badge { position: absolute; top: -4px; right: -5px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 14px; height: 14px; padding: 0 4px; border-radius: 999px; corner-shape: round; background: color-mix(in srgb, var(--theme-main-text) 16%, transparent); color: var(--theme-main-text); font: inherit; font-size: 9px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
 .split-tab-content > .full-area-view, .split-tab-content > .full-area-column { width: 100%; height: 100%; margin: 0; padding: var(--space-3); box-sizing: border-box; }
 .split-tab-content .full-area-wide { margin: 0; }
 /* user:“依旧不可见，你来完成新布局系统的开发工作”+(主区支持自由让位内边距，当非 Agent 内容为主区时隐藏底层 Agent 会话层) */
@@ -124,7 +124,7 @@
 .split-icon-button:disabled { opacity: .45; cursor: default; }
 .split-editor, .split-browser, .split-file-tree { height: 100%; min-height: 0; display: flex; flex-direction: column; --text: var(--theme-main-text); color: var(--text); }
 .split-content-toolbar { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-1); min-height: 36px; padding: var(--space-1) var(--space-2); border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent); }
-.split-content-toolbar input { --text: var(--theme-composer-text); flex: 1; min-width: 0; border: 0; border-radius: var(--radius-sm); outline: none !important; background: var(--theme-composer-background); color: var(--text); padding: var(--space-1) var(--space-2); font: inherit; font-size: 12px; }
+.split-content-toolbar input { --text: var(--theme-composer-text); flex: 1; min-width: 0; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); outline: none !important; background: var(--theme-composer-background); color: var(--text); padding: var(--space-1) var(--space-2); font: inherit; font-size: 12px; }
 .split-content-toolbar input::placeholder { color: color-mix(in srgb, var(--text) 65%, transparent); }
 .split-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; font-size: 12px; color: color-mix(in srgb, var(--text) 65%, transparent); }
 .split-content-error, .split-content-notice { margin: 0; padding: var(--space-2) var(--space-3); font-size: 12px; overflow-wrap: anywhere; flex: 0 0 auto; }
@@ -148,7 +148,7 @@
    (检索条就是文件树的一部分：输入框、模式切换、清除，用现有按钮与输入样式，不新增令牌。) */
 .split-file-search { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent); }
 .split-file-search > svg { flex-shrink: 0; color: color-mix(in srgb, var(--text) 65%, transparent); }
-.split-file-search input { --text: var(--theme-composer-text); flex: 1; min-width: 0; border: 0; border-radius: var(--radius-sm); outline: none !important; background: var(--theme-composer-background); color: var(--text); padding: var(--space-1) var(--space-2); font: inherit; font-size: 12px; }
+.split-file-search input { --text: var(--theme-composer-text); flex: 1; min-width: 0; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); outline: none !important; background: var(--theme-composer-background); color: var(--text); padding: var(--space-1) var(--space-2); font: inherit; font-size: 12px; }
 .split-file-search input::placeholder { color: color-mix(in srgb, var(--text) 65%, transparent); }
 .split-file-search .split-text-button { flex-shrink: 0; white-space: nowrap; }
 .split-file-search .split-text-button[aria-pressed="true"] { background: var(--theme-control-background); color: var(--theme-control-text); }
@@ -165,10 +165,10 @@
 @media (prefers-reduced-motion: reduce) { .split-browser-loading { animation: none; } }
 
 /* One shared contour keeps internal intersections quiet, including four-screen layouts. */
-.split-workspace--open { overflow: hidden; border-radius: var(--workspace-panel-radius-inner) var(--workspace-panel-radius-outer) var(--workspace-panel-radius-outer) var(--workspace-panel-radius-inner); }
-.split-workspace--open::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--theme-main-border); border-radius: inherit; pointer-events: none; z-index: var(--z-stage); }
+.split-workspace--open { overflow: hidden; border-radius: var(--workspace-panel-radius-inner) var(--workspace-panel-radius-outer) var(--workspace-panel-radius-outer) var(--workspace-panel-radius-inner); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.split-workspace--open::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--theme-main-border); border-radius: inherit; corner-shape: inherit; pointer-events: none; z-index: var(--z-stage); }
 .split-workspace--open .split-pane-frame, .split-workspace--open .split-tab-content { border-radius: 0; }
-.workspace-shell--split .workspace-main { border: 0; box-shadow: none; border-radius: var(--split-primary-radius); }
+.workspace-shell--split .workspace-main { border: 0; box-shadow: none; border-radius: var(--split-primary-radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 /* user:“存在分屏时将窗口变为小窗口，输入框会被向左挤走”+
    (窄窗媒体查询改 left/right/width 而不改 transform，分屏规则改 transform 而不改 left，
     两边各生效一半就会把卡片平移出主面板；这里把盒子的四项一起声明，谁也不能只生效一半。) */
@@ -212,7 +212,7 @@
 .split-empty { padding-inline: var(--space-3); box-sizing: border-box; text-align: center; }
 .split-divider { touch-action: none; }
 .split-divider::before { transition: background var(--dur-fast) var(--ease-out); }
-.split-divider::after { content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 45%, transparent); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); pointer-events: none; }
+.split-divider::after { content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--text) 45%, transparent); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); pointer-events: none; }
 .split-divider--columns::after { width: 2px; height: var(--space-6); }
 .split-divider--rows::after { height: 2px; width: var(--space-6); }
 .split-divider:is(:hover,:focus-visible,.is-resizing)::after { opacity: 1; }
@@ -227,16 +227,16 @@
 .split-preview-stage { flex: 1 1 auto; min-height: 0; display: flex; }
 .split-preview-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .split-preview-outline { flex: 0 0 auto; width: 168px; min-height: 0; overflow: auto; padding: var(--space-2) var(--space-1); border-right: 1px solid color-mix(in srgb, var(--text) 8%, transparent); background: var(--theme-main-background); }
-.split-preview-outline-item { display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--text) 78%, transparent); font: inherit; font-size: 12px; line-height: 1.4; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.split-preview-outline-item { display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--text) 78%, transparent); font: inherit; font-size: 12px; line-height: 1.4; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .split-preview-outline-item:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
 .split-preview-find { flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent); background: var(--theme-main-background); }
-.split-preview-find input { flex: 1 1 auto; min-width: 0; padding: 3px var(--space-2); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: var(--radius-sm); background: var(--theme-composer-background); color: var(--text); font: inherit; font-size: 12px; outline: none; }
+.split-preview-find input { flex: 1 1 auto; min-width: 0; padding: 3px var(--space-2); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-composer-background); color: var(--text); font: inherit; font-size: 12px; outline: none; }
 .split-preview-find input:focus-visible { border-color: color-mix(in srgb, var(--accent, #4f8cff) 60%, transparent); }
 .split-preview-find-count { flex: 0 0 auto; font-size: 11px; color: color-mix(in srgb, var(--text) 65%, transparent); }
-mark.split-find-hit { background: color-mix(in srgb, var(--accent, #4f8cff) 26%, transparent); color: inherit; border-radius: 2px; }
+mark.split-find-hit { background: color-mix(in srgb, var(--accent, #4f8cff) 26%, transparent); color: inherit; border-radius: 2px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 mark.split-find-hit.is-active { background: color-mix(in srgb, var(--accent, #4f8cff) 55%, transparent); }
 .split-preview-send { position: absolute; top: 40px; right: var(--space-2); z-index: var(--z-popover); width: min(340px, calc(100% - var(--space-4))); }
-.split-preview-quote { position: absolute; z-index: var(--z-popover); display: inline-flex; align-items: center; gap: 6px; padding: 5px var(--space-2); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: var(--radius-sm); background: var(--theme-main-background); color: var(--text); font: inherit; font-size: 12px; box-shadow: var(--shadow-md); cursor: pointer; }
+.split-preview-quote { position: absolute; z-index: var(--z-popover); display: inline-flex; align-items: center; gap: 6px; padding: 5px var(--space-2); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-background); color: var(--text); font: inherit; font-size: 12px; box-shadow: var(--shadow-md); cursor: pointer; }
 .split-preview-quote:hover { border-color: color-mix(in srgb, var(--accent, #4f8cff) 55%, transparent); }
 .split-preview-kind { flex: 0 0 auto; padding: 0 var(--space-1); font-size: 11px; color: color-mix(in srgb, var(--text) 65%, transparent); }
 .split-preview-zoom { min-width: 40px; font-size: 11px; text-align: center; color: color-mix(in srgb, var(--text) 65%, transparent); }
@@ -245,8 +245,8 @@ mark.split-find-hit.is-active { background: color-mix(in srgb, var(--accent, #4f
 /* 图片交给共用查看器后要占满整块预览区（网格居中会把它的高度压成 0）。 */
 .split-preview-body--image { display: flex; align-items: stretch; justify-content: stretch; padding: 0; }
 .split-preview-body--image > .preview-image { flex: 1 1 auto; width: 100%; min-height: 0; }
-.split-preview-body--media img { display: block; max-width: none; height: auto; margin: 0 auto; border-radius: var(--radius-sm); }
-.split-preview-body--media video { display: block; max-width: 100%; max-height: 100%; border-radius: var(--radius-sm); }
+.split-preview-body--media img { display: block; max-width: none; height: auto; margin: 0 auto; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.split-preview-body--media video { display: block; max-width: 100%; max-height: 100%; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .split-preview-body--audio { align-items: center; }
 .split-preview-body--audio audio { width: min(560px, 100%); }
 .split-preview-body--document { padding: var(--space-3); }
@@ -263,10 +263,10 @@ mark.split-find-hit.is-active { background: color-mix(in srgb, var(--accent, #4f
 .split-preview-body--text { padding: 0; }
 .split-preview-text { min-height: 100%; margin: 0; padding: var(--space-4) var(--space-5); color: var(--text); font-family: var(--font-mono); font-size: 12.5px; line-height: 1.65; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
 .split-preview-pager { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin-bottom: var(--space-2); font-size: 12px; color: color-mix(in srgb, var(--text) 65%, transparent); }
-.split-preview-canvas { display: block; margin: 0 auto; border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); }
+.split-preview-canvas { display: block; margin: 0 auto; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); box-shadow: var(--shadow-sm); }
 /* user:“这要求每个客户端都要有LibreOffice吗？”+(演示文稿版式由前端自己画：纸张按幻灯片比例，
    形状用百分比定位，字号用容器宽度单位，面板一变宽就整页等比缩放，不依赖本机装了什么)。 */
-.pptx-slide { position: relative; width: 100%; max-width: 1100px; margin: 0 auto var(--space-4); overflow: hidden; border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); container-type: inline-size; color: #111111; }
+.pptx-slide { position: relative; width: 100%; max-width: 1100px; margin: 0 auto var(--space-4); overflow: hidden; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); box-shadow: var(--shadow-sm); container-type: inline-size; color: #111111; }
 .pptx-slide-number { position: absolute; right: 6px; bottom: 4px; font-size: 10px; color: color-mix(in srgb, currentColor 40%, transparent); pointer-events: none; }
 .pptx-shape { position: absolute; box-sizing: border-box; overflow: hidden; transform-origin: center center; }
 .pptx-image { display: block; width: 100%; height: 100%; object-fit: fill; }
@@ -283,10 +283,10 @@ mark.split-find-hit.is-active { background: color-mix(in srgb, var(--accent, #4f
 .split-preview-docx .docx-wrapper > section.docx,
 .split-preview-docx .split-docx-page-wrapper > section.split-docx-page { margin: 0 auto var(--space-3); box-shadow: var(--shadow-sm); }
 .split-preview-sheet-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); }
-.split-preview-sheet-tabs button { padding: 4px var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--text) 65%, transparent); font: inherit; font-size: 12.5px; cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.split-preview-sheet-tabs button { padding: 4px var(--space-3); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--text) 65%, transparent); font: inherit; font-size: 12.5px; cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .split-preview-sheet-tabs button:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
 .split-preview-sheet-tabs button.active { background: color-mix(in srgb, var(--text) var(--alpha-active), transparent); color: var(--text); font-weight: 600; }
-.split-preview-sheet { overflow: auto; background: var(--theme-main-background); border-radius: var(--radius-sm); }
+.split-preview-sheet { overflow: auto; background: var(--theme-main-background); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .split-preview-sheet table { border-collapse: collapse; font-size: 12px; color: var(--text); }
 .split-preview-sheet td, .split-preview-sheet th { border: 1px solid color-mix(in srgb, var(--text) 12%, transparent); padding: 2px var(--space-1); white-space: pre-wrap; vertical-align: top; }
 .split-preview-sheet thead td, .split-preview-sheet thead th { background: var(--theme-main-soft-background); font-weight: 650; }
@@ -324,22 +324,22 @@ mark.split-find-hit.is-active { background: color-mix(in srgb, var(--accent, #4f
 .split-divider.is-locked { cursor: not-allowed; }
 .split-divider.is-locked::before { background: color-mix(in srgb, var(--text) 16%, transparent); }
 /* user:“拖动百分比 chip”+(气泡跟着分隔条走，只是一个读数，不吃指针)。 */
-.split-resize-chip { position: absolute; z-index: var(--z-composer); transform: translate(-50%, -50%); padding: 2px var(--space-2); border-radius: 999px; background: var(--theme-control-soft-background); color: var(--theme-main-text); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 4px 12px color-mix(in srgb, var(--theme-main-text) 14%, transparent); }
+.split-resize-chip { position: absolute; z-index: var(--z-composer); transform: translate(-50%, -50%); padding: 2px var(--space-2); border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-control-soft-background); color: var(--theme-main-text); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 4px 12px color-mix(in srgb, var(--theme-main-text) 14%, transparent); }
 
 /* user:“放不下时辅助屏收成主区边缘 32px 折叠条（图标+标题+数量），主区占满其余”+
    (折叠条的宽度由组件用 --split-fold-strip-width 传进来，样式不再写死第二份 32px)。 */
-.split-fold-strip { position: absolute; z-index: var(--z-stage); box-sizing: border-box; width: var(--split-fold-strip-width, 32px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding-block: var(--space-2); border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-main-text) 8%, transparent); color: var(--theme-main-text); cursor: pointer; pointer-events: auto; transition: background var(--dur-fast) var(--ease-out); }
+.split-fold-strip { position: absolute; z-index: var(--z-stage); box-sizing: border-box; width: var(--split-fold-strip-width, 32px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding-block: var(--space-2); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text) 8%, transparent); color: var(--theme-main-text); cursor: pointer; pointer-events: auto; transition: background var(--dur-fast) var(--ease-out); }
 .split-fold-strip:hover, .split-fold-strip:focus-visible { background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent); outline: none; }
 .split-fold-strip__icon { display: inline-flex; color: color-mix(in srgb, var(--theme-main-text) 70%, transparent); }
 .split-fold-strip__label { writing-mode: vertical-rl; font-size: 11px; color: color-mix(in srgb, var(--theme-main-text) 70%, transparent); }
 .split-fold-strip__count { font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* user:“仍放不下给实数字据 + 两个按钮（紧凑 642 / 关闭最小屏）”+(面板贴着折叠条出现，只说数字和出路)。 */
-.split-fold-panel { position: absolute; z-index: var(--z-composer); top: var(--space-3); right: var(--space-3); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); width: min(240px, 80%); padding: var(--space-3); border-radius: var(--radius-md, var(--radius-sm)); background: var(--theme-control-soft-background); color: var(--theme-main-text); box-shadow: 0 8px 24px color-mix(in srgb, var(--theme-main-text) 16%, transparent); }
+.split-fold-panel { position: absolute; z-index: var(--z-composer); top: var(--space-3); right: var(--space-3); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); width: min(240px, 80%); padding: var(--space-3); border-radius: var(--radius-md, var(--radius-sm)); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-control-soft-background); color: var(--theme-main-text); box-shadow: 0 8px 24px color-mix(in srgb, var(--theme-main-text) 16%, transparent); }
 .split-fold-panel p { margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--theme-main-text) 78%, transparent); }
 .split-fold-panel button { text-align: center; }
 
 /* user:“聚焦时其它屏隐藏、顶部常驻提示”+(聚焦是一个明确的状态，必须常驻一个可见出口)。 */
-.split-focus-hint { position: absolute; z-index: var(--z-composer); top: var(--space-2); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-2); max-width: min(92%, 420px); padding: var(--space-1) var(--space-2); border-radius: 999px; background: var(--theme-control-soft-background); color: color-mix(in srgb, var(--theme-main-text) 78%, transparent); font-size: 12px; pointer-events: none; }
+.split-focus-hint { position: absolute; z-index: var(--z-composer); top: var(--space-2); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-2); max-width: min(92%, 420px); padding: var(--space-1) var(--space-2); border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-control-soft-background); color: color-mix(in srgb, var(--theme-main-text) 78%, transparent); font-size: 12px; pointer-events: none; }
 .split-focus-hint > button { pointer-events: auto; }
 
 /* user:“拖拽期间命中判定由覆盖工作区的 overlay 计算（不依赖原生 webview 可见性）”+
@@ -348,7 +348,7 @@ mark.split-find-hit.is-active { background: color-mix(in srgb, var(--accent, #4f
 .split-is-dragging, .split-is-dragging * { user-select: none !important; }
 .split-pane-tab.is-dragging { opacity: .4; }
 /* user:“标签 pointer 排序（2px 插入竖线）”+(竖线就是“松手后会插在这里”，位置由 insertIndex 决定)。 */
-.split-tab-insert, .split-pane-tab.is-insert-before::before { content: ''; position: absolute; top: var(--space-1); bottom: var(--space-1); left: -1px; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--theme-main-text) 55%, transparent); pointer-events: none; }
+.split-tab-insert, .split-pane-tab.is-insert-before::before { content: ''; position: absolute; top: var(--space-1); bottom: var(--space-1); left: -1px; width: 2px; border-radius: 1px; corner-shape: round; background: color-mix(in srgb, var(--theme-main-text) 55%, transparent); pointer-events: none; }
 .split-tab-insert--end { position: relative; top: auto; bottom: auto; align-self: stretch; margin-block: var(--space-1); }
 /* user:“溢出滚动 + 两侧 16px mask”+(渐隐只在还能滚的方向出现；滚到头就消失，不显示滚动条)。 */
 .split-pane-tabs.has-overflow-left { mask-image: linear-gradient(to right, transparent 0, black 16px); }
@@ -360,7 +360,7 @@ mark.split-find-hit.is-active { background: color-mix(in srgb, var(--accent, #4f
 .split-empty strong { font-size: 13px; font-weight: 600; color: color-mix(in srgb, var(--text) 80%, transparent); }
 .split-empty small { font-size: 11px; }
 .split-empty__recent { display: flex; flex-direction: column; gap: 2px; margin: var(--space-1) 0 0; padding: 0; list-style: none; width: min(100%, 260px); }
-.split-empty__recent button { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.split-empty__recent button { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .split-empty__recent button:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); }
 /* user:“空屏：主按钮「打开内容」+ 次按钮「辅助对话」”+(并排两个动作，次按钮只留文字色，不与主按钮抢视线)。 */
 .split-empty__actions { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
@@ -374,12 +374,12 @@ mark.split-find-hit.is-active { background: color-mix(in srgb, var(--accent, #4f
 /* user:“主工作区始终存在，是视觉中心；Agent / Browser 可成为主内容；左上角「Agent ▾」可作为切换入口”+
    (主槽位画在主区矩形上，必须是不透明的：它盖住下面的聊天，但聊天仍挂载着——切回 Agent 不重启)。
    圆角跟随主区那一角，主区默认占满。 */
-.split-main-slot { position: absolute; z-index: var(--z-main-surface); display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; border-radius: var(--radius-lg, 12px); background: var(--theme-main-background, var(--theme-backdrop-solid, var(--theme-control-background))); color: var(--theme-main-text); pointer-events: auto; }
+.split-main-slot { position: absolute; z-index: var(--z-main-surface); display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; border-radius: var(--radius-lg, 12px); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-background, var(--theme-backdrop-solid, var(--theme-control-background))); color: var(--theme-main-text); pointer-events: auto; }
 .split-main-slot-bar { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-2); box-sizing: border-box; height: var(--split-tabbar-height, 36px); padding-inline: var(--space-2); border-bottom: 1px solid var(--theme-main-border); }
 /* 根入口搬到 components/CoreContentRoot.vue（样式在 styles/content-root.css）：名称随主内容变化、
    菜单分成「内容类型 / 打开方式」，这里不再留一份私有实现。 */
 .split-main-slot-title { min-width: 0; overflow: hidden; color: color-mix(in srgb, var(--theme-main-text) 62%, transparent); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .split-main-slot-content { position: relative; flex: 1 1 auto; min-height: 0; }
 /* user:“固定前必须预览”+(确认条只占自己一块，不铺遮罩；Esc 与“取消”同义)。 */
-.split-pin-bar { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); z-index: var(--z-composer); display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: 999px; background: var(--theme-control-soft-background); color: var(--theme-main-text); font-size: 12px; box-shadow: 0 8px 24px color-mix(in srgb, var(--theme-main-text) 16%, transparent); }
+.split-pin-bar { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); z-index: var(--z-composer); display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-control-soft-background); color: var(--theme-main-text); font-size: 12px; box-shadow: 0 8px 24px color-mix(in srgb, var(--theme-main-text) 16%, transparent); }
 .split-pin-bar__cancel { background: transparent; }

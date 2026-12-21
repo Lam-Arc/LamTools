@@ -103,7 +103,7 @@ async def _get_models(client: httpx.AsyncClient, url: str, headers: dict[str, st
     return response
 
 
-# (连通性检查使用与推理相同的认证，已知无兼容模型列表时不发误导请求。)
+# user:“让Astra ultra去做模型协议适配，覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(连通性检查使用与推理相同的认证，已知无兼容模型列表时不发误导请求。)
 def _probe_route(provider: Any, base_url: str, api_key: str) -> tuple[str | None, dict[str, str]]:
     from lamtools_core.llm.http_client import provider_auth_headers, provider_auth_scheme
 
@@ -192,7 +192,7 @@ async def probe_provider(provider: Any) -> dict[str, Any]:
     if models_url is None:
         return record("no_model_list", "此接口不支持列表探测，请手动填写模型 ID；尚未验证连接", reason="unsupported_list")
 
-    # (首启检查走与聊天共享的代理、免代理及证书设置。)
+    # user:“这个bug一起修”+(首启检查走与聊天共享的代理、免代理及证书设置。)
     try:
         async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
             async with httpx.AsyncClient(

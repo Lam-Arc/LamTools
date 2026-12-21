@@ -1,65 +1,39 @@
-import { baseName, fileExtension, NATIVE_MIME } from '@/preview/route'
+/*! @license Microsoft Fluent UI System Icons via Iconify
+MIT License
 
-// (颜色之外，以不同轮廓和符号区分类型；未识别的后缀显示问号页)。
-// Artwork lives on a 32-unit grid. The shared paper has a clear 18×15 field below the dog-ear.
-const sheet = (color: string, d: string, extensions = '') => ({ color, d, extensions })
-export const fileArt = {
-  drive: sheet('#96a7bc', 'M7 21H16'),
-  optical: sheet('#96a7bc', 'M22 9L26 5M18 13L14 17'),
-  folder: sheet('#f7ba47', 'M3 10h26v5H3z'),
-  application: sheet('#4387ec', 'M3 11H29M7 7H7.2M11 7H11.2M12 16L9 19L12 22M20 16L23 19L20 22M17 15L15 23', 'exe com scr app appimage'),
-  library: sheet('#7589b5', 'M16 11L23 15V23L16 27L9 23V15ZM9 15L16 19L23 15M16 19V27', 'dll pyd ocx sys cpl lib dylib so a o class wasm vxd ko'),
-  package: sheet('#bb784e', 'M8 15L16 11L24 15V23L16 27L8 23ZM8 15L16 19L24 15M16 19V27M12 13L20 17V20', 'msi msix msp apk apks aab ipa appx appxbundle msixbundle deb rpm pkg cab nupkg whl jar vsix crx xpi'),
-  disc: sheet('#617d94', 'M23 19A7 7 0 1 0 9 19A7 7 0 1 0 23 19ZM18 19A2 2 0 1 0 14 19A2 2 0 1 0 18 19M19 16L20 15M13 22L12 23', 'iso img dmg cue vhd vhdx vmdk qcow qcow2 vdi toast nrg'),
-  shortcut: sheet('#248fbc', 'M9 25C9 18 12 16 18 16V12L24 18L18 24V20C13 20 11 21 9 25Z', 'lnk url webloc desktop alias'),
-  pdf: sheet('#e44942', 'M10 25C7 23 20 20 22 21C26 24 19 24 16 17C13 9 19 10 16 18C14 23 11 27 10 25Z', 'pdf pdfa xps oxps ofd'),
-  document: sheet('#377ce1', 'M9 13H17M9 17H23M9 21H23M9 25H18', 'doc docx docm dot dotx wps wpt odt ott rtf pages hwp'),
-  spreadsheet: sheet('#189765', 'M9 13H23V25H9ZM9 17H23M9 21H23M14 17V25', 'xls xlsx xlsm xlsb xlt xltx ods ots et numbers dif'),
-  table: sheet('#219984', 'M9 13H12M17 13H23M9 18H12M17 18H23M9 23H12M17 23H23', 'csv tsv parquet feather jsonl ndjson'),
-  presentation: sheet('#df6436', 'M8 13H24M9 13V22H23V13M16 22V26M12 26H20M12 19L15 16L18 19L20 17', 'ppt pptx pptm pot potx pps ppsx odp dps keynote'),
-  ebook: sheet('#b77736', 'M16 15Q13 12 8 13V24Q13 23 16 26Q19 23 24 24V13Q19 12 16 15V25', 'epub mobi azw azw3 kfx djvu fb2 chm cbz cbr'),
-  archive: sheet('#9863ce', 'M14 10H16M16 13H18M14 16H16M16 19H18M14 21H18L19 26H13Z', 'zip rar 7z tar gz gzip bz bz2 lz lz4 xz zst tgz tbz tbz2 txz lzma z arj ace sit sitx cpio br z01 001'),
-  text: sheet('#6f91ae', 'M11 13H21M16 13V22M13 22H19M9 26H23', 'txt text log nfo out readme info rst tex org adoc diff patch lrc'),
-  markdown: sheet('#436a91', 'M8 24V14L12 20L16 14V24M22 14V24M19 21L22 24L25 21', 'md markdown mdx mdown mkd rmd'),
-  image: sheet('#219ebb', 'M8 25L14 17L18 22L21 19L25 25ZM22 14A1.5 1.5 0 1 0 19 14A1.5 1.5 0 1 0 22 14', 'jpg jpeg jpe jfif png gif webp avif heic heif bmp tif tiff jp2 apng jxl tga dds exr hdr dng raw arw nef cr2 cr3 rw2 orf raf'),
-  icon: sheet('#8b67d2', 'M16 11L18 16L24 17L20 21L21 26L16 23L11 26L12 21L8 17L14 16Z', 'ico icl cur ani icns'),
-  vector: sheet('#dc7644', 'M16 12L23 20L19 25H13L9 20L16 12V18M16 19H16.1M13 26H19', 'svg svgz ai eps cdr emf wmf afdesign'),
-  design: sheet('#4964bd', 'M8 16L16 12L24 16L16 20ZM8 20L16 24L24 20M11 25L16 27L21 25', 'psd psb xcf kra sketch fig xd afphoto indd idml clip procreate'),
-  video: sheet('#8d5ace', 'M9 12H23V26H9ZM9 16H12M9 22H12M20 16H23M20 22H23M15 17L18 19L15 21Z', 'mp4 mkv mov webm avi mpg mpeg wmv flv f4v 3gp 3g2 m4v m2ts vob ogv rmvb rm asf mxf'),
-  audio: sheet('#dc538a', 'M14 23V14L23 12V21M14 17L23 15M14 23C14 20 8 21 8 24C8 27 14 26 14 23ZM23 21C23 18 17 19 17 22C17 25 23 24 23 21Z', 'wav mp3 m4a aac flac ogg oga opus ape wma aiff aif alac dts ac3 amr weba caf au mka mid midi mod'),
-  playlist: sheet('#ca5683', 'M9 13H22M9 17H17M9 21H14M18 20L24 23L18 26Z', 'm3u m3u8 pls wpl asx'),
-  subtitle: sheet('#6c6fbd', 'M8 13H24V23H15L11 26V23H8ZM11 17H16M19 17H21M11 20H13M16 20H21', 'srt ass ssa vtt sub idx smi sbv sup'),
-  model: sheet('#cb6b3f', 'M9 16L16 12L23 16L16 20ZM9 16V23L16 27L23 23V16M16 20V27M16 12V16', 'blend blend1 obj fbx gltf glb 3ds stl 3mf ply c4d ztl skp dae max abc usd usda usdc usdz'),
-  cad: sheet('#258999', 'M16 12L9 25H23ZM16 18V25M11 21H21', 'dwg dxf step stp igs iges fcstd sldprt sldasm kicad_pcb kicad_sch pcb sch gbr gerber'),
-  font: sheet('#82649e', 'M8 25L14 12L20 25M11 21H17M19 16H24M21.5 16V21', 'ttf ttc otf otc woff woff2 eot fon bdf pfb'),
-  code: sheet('#198fa0', 'M13 15L8 19L13 23M19 15L24 19L19 23M17 12L15 26', 'c cpp cxx cc h hpp hxx m mm swift cs go rs java kt kts scala groovy lua php rb r pl vue svelte dart vb asm fs fsx clj ex exs pas sol gradle ipynb'),
-  javascript: sheet('#bd8714', 'M14 13V22C14 26 8 26 8 22M23 15C21 11 16 14 18 17C19 19 24 19 23 23C22 26 17 25 17 23', 'js cjs mjs jsx'),
-  typescript: sheet('#317ac2', 'M8 14H15M11.5 14V25M23 15C21 11 16 14 18 17C19 19 24 19 23 23C22 26 17 25 17 23', 'ts tsx cts mts'),
-  python: sheet('#3574a1', 'M9 21V17H17M13 17V13H20V20H12V25H20V20H23V17M16 14H16.1M17 23H17.1', 'py pyw pyc pyo pyi pyx'),
-  json: sheet('#a77a30', 'M13 12C9 12 14 19 8 19C14 19 9 26 13 26M19 12C23 12 18 19 24 19C18 19 23 26 19 26M16 17H16.1M16 22H16.1', 'json jsonc json5 geojson webmanifest'),
-  web: sheet('#3377cc', 'M23 19A7 7 0 1 0 9 19A7 7 0 1 0 23 19M9 19H23M16 12Q10 19 16 26Q22 19 16 12', 'html htm xhtml xml xsl xslt css less sass scss styl asp aspx jsp'),
-  terminal: sheet('#536585', 'M9 14L15 19L9 24M17 24H23', 'ps1 psd1 psm1 cmd bat sh zsh fish bash vbs vbe ahk reg command'),
-  settings: sheet('#6f8095', 'M9 14H23M9 19H23M9 24H23M13 12V16M19 17V21M15 22V26', 'ini conf config cfg toml yaml yml env properties editorconfig lock gitignore gitattributes npmrc rc plist inf manifest'),
-  database: sheet('#397baf', 'M9 15C9 11 23 11 23 15C23 19 9 19 9 15V23C9 27 23 27 23 23V15M9 19C9 23 23 23 23 19', 'db db3 sql sqlite sqlite3 mdb accdb dbf duckdb bak mdf rdb'),
-  binary: sheet('#657290', 'M10 13H13V18H10ZM18 14L20 13V18M11 22L13 21V26M18 21H21V26H18Z', 'bin dat pak data safetensors gguf onnx pt pth npy npz h5'),
-  key: sheet('#ac7d31', 'M17 17A4 4 0 1 0 12 20L18 26L22 22L19 19L17 21L15 19Z', 'pem key crt cer pfx p12 p7b p7s pub der asc gpg sig jks'),
-  envelope: sheet('#247fb2', 'M8 14H24V25H8ZM8 14L16 20L24 14', 'eml msg emlx pst mbox oft'),
-  calendar: sheet('#c25161', 'M9 14H23V26H9ZM9 18H23M13 12V16M19 12V16M13 22H14M18 22H19', 'ics ical vcal'),
-  unknown: sheet('#7e8b9d', 'M12 16C12 11 20 11 20 16C20 19 16 18 16 21M16 25H16.1'),
-}
-export type FileIcon = keyof typeof fileArt
-const types = new Map<string, FileIcon>()
-for (const name of Object.keys(fileArt) as FileIcon[]) {
-  for (const ext of fileArt[name].extensions.split(' ')) if (ext) types.set(ext, name)
-}
+Copyright (c) 2020 Microsoft Corporation
 
-export function fileIcon(path: string, kind = '', directory = false): FileIcon {
-  if (kind === 'drive' || kind === 'optical') return kind
-  if (directory || kind === 'folder') return 'folder'
-  const ext = fileExtension(path) || baseName(path).toLowerCase().replace(/^\./, '')
-  if ((ext === 'ts' || ext === 'mts') && kind === 'video') return 'video'
-  const exact = types.get(ext)
-  if (exact) return exact
-  const family = kind && kind !== 'other' ? kind : NATIVE_MIME[ext]?.split('/')[0]
-  return family && Object.prototype.hasOwnProperty.call(fileArt, family) ? family as FileIcon : 'unknown'
-}
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+// user:“就用这个吧”+(复用对照图里的 24 px Filled 原始路径，只携带所需图标)。
+export const fluentFileIconPaths = {
+  application: 'M6.25 3A3.25 3.25 0 0 0 3 6.25v11.5A3.25 3.25 0 0 0 6.25 21h11.5A3.25 3.25 0 0 0 21 17.75V6.25A3.25 3.25 0 0 0 17.75 3zM4.5 8h15v9.75a1.75 1.75 0 0 1-1.75 1.75H6.25a1.75 1.75 0 0 1-1.75-1.75zM6 10.35c0-.47.38-.85.85-.85h3.3c.47 0 .85.38.85.85v6.8c0 .47-.38.85-.85.85h-3.3a.85.85 0 0 1-.85-.85zm1.5.65v5.5h2V11zm5.25-1.5h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5M12 13.25a.75.75 0 0 1 .75-.75h3.5a.75.75 0 0 1 0 1.5h-3.5a.75.75 0 0 1-.75-.75',
+  library: 'M3 16.35a1 1 0 0 1 1-1h.5a2.25 2.25 0 0 0 2.25-2.25V13a2.25 2.25 0 0 0-2.25-2.25H4a1 1 0 0 1-1-1v-2.5A3.25 3.25 0 0 1 6.25 4H8.5a.75.75 0 1 1 0 1.5H6.25A1.75 1.75 0 0 0 4.5 7.25v2A3.75 3.75 0 0 1 8.25 13v.1a3.75 3.75 0 0 1-3.75 3.75v1.9c0 .966.783 1.75 1.75 1.75h8.5a1.75 1.75 0 0 0 1.75-1.75V15h-.25A4.25 4.25 0 0 1 12 10.75v-3c0-.966.784-1.75 1.75-1.75h.75V4A.75.75 0 0 1 16 4v2h2V4a.75.75 0 0 1 1.5 0v2h.75c.966 0 1.75.784 1.75 1.75v3a4.25 4.25 0 0 1-4 4.242v3.758A3.25 3.25 0 0 1 14.75 22h-8.5A3.25 3.25 0 0 1 3 18.75z',
+  pdf: 'M3.75 15a2.5 2.5 0 0 1 0 5H2.5v1.25a.75.75 0 0 1-1.5 0v-5.5a.75.75 0 0 1 .75-.75zM2.5 18.5h1.25a1 1 0 1 0 0-2H2.5zM9.25 15A2.75 2.75 0 0 1 12 17.75v1.5A2.75 2.75 0 0 1 9.25 22h-1.5a.75.75 0 0 1-.75-.75v-5.5a.75.75 0 0 1 .75-.75zm-.75 5.5h.75c.69 0 1.25-.56 1.25-1.25v-1.5c0-.69-.56-1.25-1.25-1.25H8.5zm8.25-5.5a.75.75 0 0 1 0 1.5H14.5V18h1.75a.75.75 0 0 1 0 1.5H14.5v1.75a.75.75 0 0 1-1.5 0v-5.5a.75.75 0 0 1 .75-.75zM12 8a2 2 0 0 0 2 2h6v10a2 2 0 0 1-2 2h-2.67a1.74 1.74 0 0 0 .17-.75v-.75h.75a1.75 1.75 0 0 0 1.102-3.11A1.748 1.748 0 0 0 16.75 14h-3a1.75 1.75 0 0 0-1.684 1.275A3.74 3.74 0 0 0 9.25 14h-1.5c-.69 0-1.287.401-1.571.982A3.5 3.5 0 0 0 4 14.01V4a2 2 0 0 1 2-2h6zm7.5.5H14a.5.5 0 0 1-.5-.5V2.5z',
+  document: 'M12 2v6a2 2 0 0 0 2 2h6v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm1.5.5V8a.5.5 0 0 0 .5.5h5.5z',
+  spreadsheet: 'M8.5 13.25a.25.25 0 0 1 .25-.25H10v1.5H8.5zm0 2.75H10v1.5H8.75a.25.25 0 0 1-.25-.25zm7 1.25V16h-4v1.5h3.75a.25.25 0 0 0 .25-.25m-4-4.25v1.5h4v-1.25a.25.25 0 0 0-.25-.25zm.5-5V2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10h-6a2 2 0 0 1-2-2m-3.25 3.5h6.5c.966 0 1.75.784 1.75 1.75v4A1.75 1.75 0 0 1 15.25 19h-6.5A1.75 1.75 0 0 1 7 17.25v-4c0-.966.784-1.75 1.75-1.75M13.5 8V2.5l6 6H14a.5.5 0 0 1-.5-.5',
+  archive: 'M17.5 22.5a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1-.5-.5V18a1.5 1.5 0 0 1 3 0zm1.25-17A3.25 3.25 0 0 1 22 8.75v9a3.25 3.25 0 0 1-3 3.24V18a3 3 0 0 0-3-3v-1h-2.25a.75.75 0 0 0 0 1.5h.593A3 3 0 0 0 13 18v3H5.25A3.25 3.25 0 0 1 2 17.75V9.5h6.129a2.25 2.25 0 0 0 1.59-.66l3.342-3.34zM16 14h2.25a.75.75 0 0 0 0-1.5H16zm-2.25-3a.75.75 0 0 0 0 1.5H16V11zM16 11h2.25a.75.75 0 0 0 0-1.5H16zm-2.25-3a.75.75 0 0 0 0 1.5H16V8zM8.129 3a2.25 2.25 0 0 1 1.59.66l1.531 1.53l-2.59 2.59a.75.75 0 0 1-.531.22H2V6.25A3.25 3.25 0 0 1 5.25 3z',
+  markdown: 'M6.25 3A3.25 3.25 0 0 0 3 6.25v11.5A3.25 3.25 0 0 0 6.25 21h11.5A3.25 3.25 0 0 0 21 17.75V6.25A3.25 3.25 0 0 0 17.75 3zm4.28 6.28L7.81 12l2.72 2.72a.75.75 0 1 1-1.06 1.06l-3.25-3.25a.75.75 0 0 1 0-1.06l3.25-3.25a.75.75 0 1 1 1.06 1.06m4-1.06l3.25 3.25a.75.75 0 0 1 0 1.06l-3.25 3.25a.75.75 0 1 1-1.06-1.06L16.19 12l-2.72-2.72a.75.75 0 0 1 1.06-1.06',
+  image: 'm11.558 13.647l-.083.07l-6.928 6.802A3.24 3.24 0 0 0 6.25 21h11.5c.625 0 1.208-.176 1.703-.481l-6.928-6.801l-.093-.078a.75.75 0 0 0-.874.007M21 6.25A3.25 3.25 0 0 0 17.75 3H6.25A3.25 3.25 0 0 0 3 6.25v11.5c0 .627.178 1.213.485 1.71l6.939-6.812l.135-.123a2.25 2.25 0 0 1 2.889.006l.128.117l6.939 6.811A3.24 3.24 0 0 0 21 17.75zm-5.75 4.5a2 2 0 1 1 0-4a2 2 0 0 1 0 4',
+  folder: 'M2 8V6.25A3.25 3.25 0 0 1 5.25 3h2.879a2.25 2.25 0 0 1 1.59.659l1.531 1.53L8.659 7.78a.75.75 0 0 1-.53.22zm0 1.5v8.25A3.25 3.25 0 0 0 5.25 21h13.5A3.25 3.25 0 0 0 22 17.75v-9a3.25 3.25 0 0 0-3.25-3.25h-5.69L9.72 8.841a2.25 2.25 0 0 1-1.591.659z',
+  drive: 'M7.44 4a2.25 2.25 0 0 0-2.025 1.27L2.73 10.821c.465-.206.98-.321 1.521-.321h15.5a3.7 3.7 0 0 1 1.52.321L18.586 5.27A2.25 2.25 0 0 0 16.559 4zm12.31 8A2.25 2.25 0 0 1 22 14.25v2.5A2.25 2.25 0 0 1 19.75 19H4.25A2.25 2.25 0 0 1 2 16.75v-2.5A2.25 2.25 0 0 1 4.25 12zm-1.25 4.5a1 1 0 1 0 0-2a1 1 0 0 0 0 2',
+  video: 'M2 8.25A3.25 3.25 0 0 1 5.25 5h6.5A3.25 3.25 0 0 1 15 8.25v7.5A3.25 3.25 0 0 1 11.75 19h-6.5A3.25 3.25 0 0 1 2 15.75zm17.257 9.438L16 15.44V8.562l3.257-2.249c1.161-.802 2.745.03 2.745 1.44v8.495c0 1.41-1.584 2.242-2.745 1.44',
+  audio: 'M20 2.75a.75.75 0 0 0-.965-.718l-10 3a.75.75 0 0 0-.535.718v9.877a3.5 3.5 0 1 0 1.496 2.702L10 18.25v-7.942l8.5-2.55v5.87a3.5 3.5 0 1 0 1.496 2.702l.004-.08z',
+  presentation: 'M2 6.75A2.75 2.75 0 0 1 4.75 4h14.5A2.75 2.75 0 0 1 22 6.75v10.5A2.75 2.75 0 0 1 19.25 20H4.75A2.75 2.75 0 0 1 2 17.25zM6.75 8a.75.75 0 0 0 0 1.5h4.5a.75.75 0 0 0 0-1.5zm0 3a.75.75 0 0 0 0 1.5h8.5a.75.75 0 0 0 0-1.5zM6 14.75c0 .414.336.75.75.75h6.5a.75.75 0 0 0 0-1.5h-6.5a.75.75 0 0 0-.75.75',
+} as const

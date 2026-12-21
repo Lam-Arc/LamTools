@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .db import connect, encode_vector, l2_normalize
 from .embedder import Embedder
+from .session_indexer import PUBLIC_FORMAT
 
 _logger = logging.getLogger(__name__)
 
@@ -29,6 +30,8 @@ def search(
     role: str | None = None,
     embedder: Embedder | None = None,
     stats: dict | None = None,
+    filters: dict | None = None,
+    owner_stamp: str = "",
 ) -> list[dict]:
     """混合检索。返回命中列表（含 snippet），按 RRF 分数降序。
 
@@ -36,13 +39,17 @@ def search(
     评测用，让"vec 腿是否真参与"可见（防静默降级污染指标）。
     """
     top = max(1, min(int(top), _MAX_TOP))
+    query = query.strip()[:512]
+    if not query or not Path(db_path).is_file() or (source == "session_history" and not owner_stamp):
+        return []
+    where, params = _conditions(source, role, filters or {}, owner_stamp)
     embedder = embedder or Embedder(source="none")
-    conn = connect(db_path)
+    query_vectors = embedder.embed([query])
+    conn = connect(db_path, initialize=False)
     try:
-        fts_hits = _fts(conn, query, source=source, top=top * 3, role=role)
-        vec_hits: list[dict] = []
-        if embedder.available():
-            vec_hits = _vec(conn, query, source=source, top=top * 3, role=role, embedder=embedder)
+        conn.execute("BEGIN")  # FTS ranks, vec ranks and projection read the same revision.
+        fts_hits = _fts(conn, query, where=where, params=params, top=top * 3)
+        vec_hits = _vec(conn, query_vectors[0], where=where, params=params, top=top * 3) if query_vectors else []
     finally:
         conn.close()
     if isinstance(stats, dict):
@@ -62,6 +69,10 @@ _FTS_STOP = frozenset(
     "的是多少什么怎么哪些哪家哪个要吗了在去及与和为之其对向谁几如何"
     "多久几年何时哪里双方发生要求约定规定请问一下有"
 )
+
+
+def _fts_phrase(value: str) -> str:
+    return '"' + value.replace('"', '""') + '"'
 
 
 def _fts_query(query: str) -> str:
@@ -88,9 +99,7 @@ def _fts_query(query: str) -> str:
             parts.append(buf)
     seen: set[str] = set()
     uniq = [p for p in parts if not (p in seen or seen.add(p))]
-    if not uniq:
-        return f'"{query}"'  # 全被停用词吃掉：回退整句（大概率 miss，诚实返回）
-    return " OR ".join(f'"{p}"' for p in uniq)
+    return " OR ".join(_fts_phrase(p) for p in (uniq[:32] or [query]))
 
 
 def _fts_expanded_query(query: str) -> str:
@@ -99,95 +108,67 @@ def _fts_expanded_query(query: str) -> str:
     跨停用词拼接出的超长短语在文档中往往不连续（如"提前解除劳务合同"），
     子窗口（"提前解除"/"劳务合同"/"不合格"）才是可匹配单元。
     """
-    base = _fts_query(query)
-    m = re.findall(r'"([^"]+)"', base)
-    expanded: list[str] = []
-    for p in m:
-        expanded.append(p)
-        if len(p) > 4:
-            for w in (3, 4, 5, 6):
-                for i in range(0, len(p) - w + 1):
-                    expanded.append(p[i : i + w])
-    dedup = sorted(set(expanded), key=len, reverse=True)
-    return " OR ".join(f'"{p}"' for p in dedup)
+    terms = _WORD_RE.findall(query)
+    expanded: dict[str, None] = {}
+    for width in (6, 5, 4, 3):
+        for term in terms:
+            for offset in range(max(0, len(term) - width + 1)):
+                expanded[term[offset:offset + width]] = None
+                if len(expanded) >= 64:
+                    return " OR ".join(_fts_phrase(part) for part in expanded)
+    return " OR ".join(_fts_phrase(part) for part in expanded)
 
 
-def _fts(conn, query: str, *, source: str, top: int, role: str | None) -> list[dict]:
-    # 两阶段：基础短语 OR → 无命中时窗口展开重试（降噪与召回兼得）
-    fts_query = _fts_query(query)
-    rows = _run_fts(conn, fts_query, source=source, top=top, role=role)
-    if not rows:
-        expanded = _fts_expanded_query(query)
-        if expanded != fts_query:
-            rows = _run_fts(conn, expanded, source=source, top=top, role=role)
-    hits: list[dict] = []
-    for row in rows:
-        hit = _load_hit(conn, row["chunk_id"], score=-float(row["score"]))
-        if hit:
-            hits.append(hit)
-    return hits
-
-
-def _run_fts(conn, fts_query: str, *, source: str, top: int, role: str | None) -> list:
-    sql = (
-        "SELECT chunk_id, bm25(chunks_fts) AS score FROM chunks_fts "
-        "WHERE chunks_fts MATCH ? AND source = ?"
-    )
-    args: list = [fts_query, source]
+def _conditions(source: str, role: str | None, filters: dict, owner_stamp: str) -> tuple[str, list]:
+    conditions = ["c.source = ?"]
+    params: list = [source]
+    if source == "session_history":
+        conditions.extend(["d.document_format = ?", "d.sha256 LIKE ?"])
+        params.extend([PUBLIC_FORMAT, owner_stamp + ":%"])
+        if filters.get("session_id"):
+            conditions.append("d.path = ?")
+            params.append(filters["session_id"])
+        if filters.get("time_range"):
+            conditions.append("c.ts BETWEEN ? AND ?")
+            params.extend(filters["time_range"])
+    if source == "workspace_doc":
+        conditions.append("c.doc_id LIKE 'workspace:%'")
+        if filters.get("page"):
+            conditions.append("c.page = ?")
+            params.append(filters["page"])
+        if filters.get("document_format"):
+            conditions.append("d.document_format = ?")
+            params.append(filters["document_format"])
     if role:
-        sql += " AND role = ?"
-        args.append(role)
-    sql += " ORDER BY score LIMIT ?"
-    args.append(top)
-    return conn.execute(sql, args).fetchall()
+        conditions.append("c.role = ?")
+        params.append(role)
+    return " AND ".join(conditions), params
 
 
-def _vec(
-    conn, query: str, *, source: str, top: int, role: str | None, embedder: Embedder
-) -> list[dict]:
-    embs = embedder.embed([query])
-    if not embs:
-        return []
-    qvec = encode_vector(l2_normalize(embs[0]))
+def _fts(conn, query: str, *, where: str, params: list, top: int) -> list[dict]:
     sql = (
-        "SELECT v.chunk_id, v.distance FROM chunks_vec v "
-        "JOIN chunks c ON c.chunk_id = v.chunk_id "
-        "WHERE v.embedding MATCH ? AND k = ? AND c.source = ?"
+        "SELECT c.*, d.version AS doc_version, d.path AS path, d.title AS title, "
+        "d.sha256 AS owner, d.document_format AS document_format, "
+        "bm25(chunks_fts) AS rank FROM chunks_fts JOIN chunks c ON c.chunk_id=chunks_fts.chunk_id "
+        "JOIN documents d ON c.doc_id=d.doc_id WHERE chunks_fts MATCH ? AND " + where +
+        " ORDER BY rank, c.chunk_id LIMIT ?"
     )
-    args: list = [qvec, top, source]
-    if role:
-        sql += " AND c.role = ?"
-        args.append(role)
-    hits: list[dict] = []
-    for row in conn.execute(sql, args).fetchall():
-        hit = _load_hit(conn, row["chunk_id"], score=-float(row["distance"]))
-        if hit:
-            hits.append(hit)
-    return hits
+    rows = conn.execute(sql, [_fts_query(query), *params, top]).fetchall()
+    if not rows and (expanded := _fts_expanded_query(query)):
+        rows = conn.execute(sql, [expanded, *params, top]).fetchall()
+    return [{**dict(row), "score": -float(row["rank"])} for row in rows]
 
 
-def _load_hit(conn, chunk_id: int, *, score: float) -> dict | None:
-    row = conn.execute(
-        "SELECT chunk_id, doc_id, source, page, heading, context, role, turn_index, "
-        "message_id, ts, tokens FROM chunks WHERE chunk_id=?",
-        (chunk_id,),
-    ).fetchone()
-    if row is None:
-        return None
-    return {
-        "chunk_id": row["chunk_id"],
-        "doc_id": row["doc_id"],
-        "source": row["source"],
-        "page": row["page"],
-        "heading": row["heading"],
-        "context": row["context"],
-        "role": row["role"],
-        "turn_index": row["turn_index"],
-        "message_id": row["message_id"],
-        "ts": row["ts"],
-        "tokens": row["tokens"],
-        "score": score,
-    }
+def _vec(conn, vector: list[float], *, where: str, params: list, top: int) -> list[dict]:
+    sql = (
+        "SELECT c.*, d.version AS doc_version, d.path AS path, d.title AS title, "
+        "d.sha256 AS owner, d.document_format AS document_format, v.distance "
+        "FROM chunks_vec v JOIN chunks c ON c.chunk_id=v.chunk_id "
+        "JOIN documents d ON c.doc_id=d.doc_id "
+        "WHERE v.embedding MATCH ? AND k = ? AND " + where + " ORDER BY v.distance"
+    )
+    rows = conn.execute(sql, [encode_vector(l2_normalize(vector)), top, *params]).fetchall()
+    return [{**dict(row), "score": -float(row["distance"])} for row in rows]
 
 
 def _rrf(lists_: list[list[dict]], top: int) -> list[dict]:

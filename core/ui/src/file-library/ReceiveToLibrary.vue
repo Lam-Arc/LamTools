@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { ref } from 'vue'
 import { fileLibraryClient, type FileHostInvoke, type FileProject, type ReceiptInput } from './client'
 
@@ -34,7 +33,7 @@ async function choose(): Promise<void> {
 async function submit(): Promise<void> {
   const target = projects.value.find(project => project.id === projectId.value)
   if (!target || submitting.value) return
-  const { id, peer, name, size } = props.receipt
+  const { id, peer, name, size, desktopPath } = props.receipt
   submitting.value = true
   error.value = ''
   outcome.value = ''
@@ -45,10 +44,9 @@ async function submit(): Promise<void> {
       if (!receipt || receipt.receipt_id !== id || receipt.from_peer !== peer || receipt.size !== size || !receipt.staging_key)
         throw new Error('未收到与这条收件相符的手机回执')
     } else {
-      // (不能从路径末尾猜日期，自选文件夹的入库依据是本机收件记录)。
-      const source = await props.invoke('p2p_inbox_receipt', { id, expectedPeer: peer }) as Pick<ReceiptInput, 'relative' | 'desktop_key'>
-      if (!source || !!source.relative === !!source.desktop_key) throw new Error('未收到与这条收件相符的电脑回执')
-      receipt = { receipt_id: id, from_peer: peer, name, size, relative: source.relative, desktop_key: source.desktop_key }
+      const parts = (desktopPath || '').split(/[\\/]/).filter(Boolean)
+      if (parts.length < 2) throw new Error('这条收件没有本机位置')
+      receipt = { receipt_id: id, from_peer: peer, name, size, relative: parts.slice(-2).join('/') }
     }
     const saved = await fileLibraryClient(props.invoke, props.host).importReceived(target.id, receipt)
     outcome.value = saved.state === 'removed'
@@ -82,8 +80,8 @@ async function submit(): Promise<void> {
         {{ submitting ? '正在入库…' : '确认入库' }}
       </button>
     </form>
-    <p v-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
-    <p v-else-if="outcome" role="status"><SundayStatus kind="notice">{{ outcome }}</SundayStatus></p>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-else-if="outcome" role="status">{{ outcome }}</p>
   </div>
 </template>
 

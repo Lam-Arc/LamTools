@@ -436,6 +436,7 @@ function apply() {
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-lg, 18px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid var(--theme-main-border);
   background: var(--theme-main-background);
   color: var(--theme-main-text);
@@ -473,6 +474,7 @@ function apply() {
   padding: 6px 8px;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-subtle-background);
   color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
   font: 11px var(--font-mono, monospace);
@@ -484,6 +486,7 @@ function apply() {
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
   padding: 6px 8px;
@@ -510,27 +513,29 @@ function apply() {
   background: var(--theme-main-subtle-background);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: inherit;
   padding: 0 16px 0 6px;
   font-size: 11px;
 }
-.port-value { flex: 1 1 auto; min-width: 0; background: var(--theme-main-subtle-background); border: 1px solid var(--theme-main-border); border-radius: var(--radius-sm, 6px); color: inherit; padding: 4px 6px; font-size: 11px; }
+.port-value { flex: 1 1 auto; min-width: 0; background: var(--theme-main-subtle-background); border: 1px solid var(--theme-main-border); border-radius: var(--radius-sm, 6px); corner-shape: var(--sunday-g2-corner, superellipse(2)); color: inherit; padding: 4px 6px; font-size: 11px; }
 .port-del {
   flex: 0 0 auto; border: none; background: transparent;
   color: var(--red, #f5555d); cursor: pointer; font-size: 13px; padding: 2px 4px;
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .port-del:hover { background: var(--theme-main-soft-background); }
 .port-add {
   align-self: flex-start; border: 1px dashed var(--theme-main-border);
   background: transparent; color: var(--theme-main-text); opacity: 0.6;
-  font-size: 11px; padding: 3px 8px; border-radius: var(--radius-sm); cursor: pointer;
+  font-size: 11px; padding: 3px 8px; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); cursor: pointer;
 }
 .port-add:hover { opacity: 1; }
 
 .branch-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.branch-field { flex: 1 1 80px; min-width: 0; background: var(--theme-main-subtle-background); border: 1px solid var(--theme-main-border); border-radius: var(--radius-sm, 6px); color: inherit; padding: 4px 6px; font-size: 11px; }
-.branch-value { flex: 1 1 60px; min-width: 0; background: var(--theme-main-subtle-background); border: 1px solid var(--theme-main-border); border-radius: var(--radius-sm, 6px); color: inherit; padding: 4px 6px; font-size: 11px; }
+.branch-field { flex: 1 1 80px; min-width: 0; background: var(--theme-main-subtle-background); border: 1px solid var(--theme-main-border); border-radius: var(--radius-sm, 6px); corner-shape: var(--sunday-g2-corner, superellipse(2)); color: inherit; padding: 4px 6px; font-size: 11px; }
+.branch-value { flex: 1 1 60px; min-width: 0; background: var(--theme-main-subtle-background); border: 1px solid var(--theme-main-border); border-radius: var(--radius-sm, 6px); corner-shape: var(--sunday-g2-corner, superellipse(2)); color: inherit; padding: 4px 6px; font-size: 11px; }
 
 .wf-tool-checklist {
   max-height: 168px;
@@ -540,6 +545,7 @@ function apply() {
   gap: 1px;
   padding: 3px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-subtle-background);
 }
 .wf-tool-check {
@@ -548,6 +554,7 @@ function apply() {
   gap: 7px;
   padding: 4px 7px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
   cursor: pointer;
   line-height: 1.3;

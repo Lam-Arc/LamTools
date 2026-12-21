@@ -68,15 +68,15 @@
     </div>
 
     <p class="artifact-panel-hint">{{ t("仅展示用户、中间产物与产物三类。移除只改变成果库状态，不删除文件。") }}</p>
-    <p v-if="error" class="artifact-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+    <p v-if="error" class="artifact-error" role="alert">{{ error }}</p>
 
     <div v-if="loading" class="artifact-state" data-state="loading" role="status" aria-live="polite">
-      <SundayStatusMark kind="loading" :size="18" />
+      <LoaderCircle class="artifact-state-spinner sunday-spin" :size="15" :stroke-width="1.8" aria-hidden="true" />
       <span>{{ t("正在加载成果库…") }}</span>
     </div>
-    <div v-else-if="!projectId" class="artifact-state" data-state="empty"><SundayStatus kind="empty">{{ t("选择项目后查看成果库。") }}</SundayStatus></div>
+    <div v-else-if="!projectId" class="artifact-state" data-state="empty">{{ t("选择项目后查看成果库。") }}</div>
     <div v-else-if="!visibleArtifacts.length" class="artifact-state" data-state="empty">
-      <SundayStatus kind="empty">{{ showRemoved ? t("暂无已移除的成果。") : t("暂无符合筛选条件的成果。") }}</SundayStatus>
+      {{ showRemoved ? t("暂无已移除的成果。") : t("暂无符合筛选条件的成果。") }}
     </div>
 
     <ul v-else class="artifact-list" :aria-label="t('成果列表')">
@@ -193,9 +193,9 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { fetchArtifactRows } from '@/artifacts/model.ts'
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(成果加载复用共享旋转反馈)。
+import '@/styles/sunday-spinner.css'
 import { useReferenceActions } from '@/helpers/referenceActions'
 
 import { t } from '@/i18n/index.ts'
@@ -205,6 +205,7 @@ import {
   Copy,
   ExternalLink,
   Info,
+  LoaderCircle,
   RefreshCw,
   RotateCcw,
   Trash2,
@@ -534,7 +535,7 @@ watch(() => props.projectId, () => {
 let reloadTimer: ReturnType<typeof setTimeout> | null = null
 watch(() => props.artifactSignal, signal => {
   if (!isArtifactSignal(signal)) return
-  // (逐条成果刷新会把面板反复重建，挤占流式回复；
+  // user:“桌面端出字卡卡的”+(逐条成果刷新会把面板反复重建，挤占流式回复；
   // 信号合并到静默 400ms 之后再取一次)。
   if (reloadTimer) clearTimeout(reloadTimer)
   reloadTimer = setTimeout(() => {
@@ -559,37 +560,38 @@ onUnmounted(() => {
 /* user:“合并去重”+(按钮几何交给 .btn 基件，这里只声明成果面板自己的取色) */
 .artifact-panel .btn--ghost { min-height: 28px; padding: 0 var(--space-1); font-size: 11px; color: color-mix(in srgb, var(--text) 64%, transparent); }
 .artifact-panel .btn--danger { color: color-mix(in srgb, var(--red) 80%, var(--text) 20%); }
-.artifact-search-row { display: flex; align-items: center; gap: var(--space-1); min-height: 32px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); padding: 0 var(--space-2); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: color-mix(in srgb, var(--theme-composer-text) 52%, transparent); }
+.artifact-search-row { display: flex; align-items: center; gap: var(--space-1); min-height: 32px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: 0 var(--space-2); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: color-mix(in srgb, var(--theme-composer-text) 52%, transparent); }
 .artifact-search-row :deep(.artifact-search) { min-width: 0; flex: 1 1 auto; border: 0; outline: 0; background: transparent; color: var(--theme-composer-text); caret-color: var(--theme-composer-text); font: inherit; font-size: 11px; }
 .artifact-search-row :deep(.artifact-search::placeholder) { color: color-mix(in srgb, var(--theme-composer-text) 45%, transparent); }
-.artifact-search-clear { border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font-size: 15px; line-height: 1; }
+.artifact-search-clear { border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: inherit; font-size: 15px; line-height: 1; }
 .artifact-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); padding: var(--space-2) 0 var(--space-1); }
 .artifact-filters :deep(.ui-select-trigger) { min-height: 28px; padding-inline: var(--space-1); font-size: 10px; }
-.artifact-removed-toggle { grid-column: 1 / -1; justify-self: start; min-height: 26px; border: 0; border-radius: var(--radius-sm); padding: 0 var(--space-1); background: transparent; color: color-mix(in srgb, var(--text) 55%, transparent); font-size: 10px; }
+.artifact-removed-toggle { grid-column: 1 / -1; justify-self: start; min-height: 26px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: 0 var(--space-1); background: transparent; color: color-mix(in srgb, var(--text) 55%, transparent); font-size: 10px; }
 .artifact-removed-toggle:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
 .artifact-removed-toggle.active { color: var(--orange); }
 .artifact-panel-hint { margin: 0 0 var(--space-2); color: color-mix(in srgb, var(--text) 46%, transparent); font-size: 10px; line-height: 1.45; }
-.artifact-error { margin: 0 0 var(--space-2); padding: var(--space-1) var(--space-2); color: color-mix(in srgb, var(--red) 50%, var(--text)); font-size: 12px; }
-.artifact-state { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 88px; padding: var(--space-3); color: color-mix(in srgb, var(--text) 76%, transparent); font-size: 12px; line-height: 1.5; text-align: center; }
+.artifact-error { margin: 0 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--red) 22%, transparent); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); background: color-mix(in srgb, var(--red) 10%, var(--theme-backdrop-background)); color: color-mix(in srgb, var(--red) 80%, var(--text) 20%); font-size: 11px; }
+.artifact-state { display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 88px; padding: var(--space-3); color: color-mix(in srgb, var(--text) 52%, transparent); font-size: 11px; line-height: 1.5; text-align: center; }
+.artifact-state-spinner { color: var(--blue); }
 .artifact-list { display: grid; gap: var(--space-1); min-height: 0; max-height: 42vh; overflow: auto; margin: 0; padding: 0; list-style: none; }
-.artifact-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); min-width: 0; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: var(--radius-sm); padding: var(--space-1); background: var(--theme-backdrop-background); }
+.artifact-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); min-width: 0; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: var(--space-1); background: var(--theme-backdrop-background); }
 .artifact-item:hover { border-color: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); background: color-mix(in srgb, var(--text) var(--alpha-hover), var(--theme-backdrop-background)); }
 .artifact-item--selected { border-color: color-mix(in srgb, var(--text) 28%, transparent); background: color-mix(in srgb, var(--text) var(--alpha-active), var(--theme-backdrop-background)); }
 .artifact-item--deleted { opacity: .68; }
 .artifact-item--missing .artifact-name { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--red) 70%, transparent); }
-.artifact-item-main { display: flex; align-items: center; gap: var(--space-2); min-width: 0; border: 0; border-radius: var(--radius-sm); padding: var(--space-1); background: transparent; color: inherit; text-align: left; }
+.artifact-item-main { display: flex; align-items: center; gap: var(--space-2); min-width: 0; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: var(--space-1); background: transparent; color: inherit; text-align: left; }
 .artifact-item-main:focus-visible, .artifact-icon-button:focus-visible, .artifact-open-button:focus-visible { outline: 2px solid color-mix(in srgb, var(--blue) 75%, transparent); outline-offset: 1px; }
 .artifact-kind { display: inline-flex; flex: 0 0 auto; color: color-mix(in srgb, var(--text) 66%, transparent); }
 .artifact-item-copy { display: grid; min-width: 0; gap: 2px; }
 .artifact-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; }
 .artifact-item-meta { min-width: 0; overflow: hidden; color: color-mix(in srgb, var(--text) 48%, transparent); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.artifact-status { flex: 0 0 auto; border-radius: 999px; padding: 1px var(--space-1); color: color-mix(in srgb, var(--text) 58%, transparent); font-size: 9px; }
+.artifact-status { flex: 0 0 auto; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: 1px var(--space-1); color: color-mix(in srgb, var(--text) 58%, transparent); font-size: 9px; }
 .artifact-status[data-status="running"] { color: var(--orange); }
 .artifact-status[data-status="failed"], .artifact-status[data-status="missing"] { color: var(--red); }
 .artifact-status[data-status="completed"] { color: var(--green); }
 .artifact-status[data-status="deleted"] { color: color-mix(in srgb, var(--red) 68%, var(--text) 32%); }
 .artifact-item-actions { display: inline-flex; align-items: center; gap: 2px; }
-.artifact-icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; min-height: 26px; border: 0; border-radius: var(--radius-sm); padding: 0; background: transparent; color: color-mix(in srgb, var(--text) 52%, transparent); }
+.artifact-icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; min-height: 26px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: 0; background: transparent; color: color-mix(in srgb, var(--text) 52%, transparent); }
 .artifact-icon-button:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
 .artifact-icon-button:active { background: color-mix(in srgb, var(--text) var(--alpha-active), transparent); }
 .artifact-icon-button--danger:hover { color: var(--red); }
@@ -602,7 +604,7 @@ onUnmounted(() => {
 .artifact-detail-head > div { display: grid; min-width: 0; gap: 2px; }
 .artifact-detail-head strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-detail-head span { color: color-mix(in srgb, var(--text) 48%, transparent); font-size: 10px; }
-.artifact-open-button { display: inline-flex; align-items: center; gap: var(--space-1); flex: 0 0 auto; min-height: 28px; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: var(--radius-sm); padding: 0 var(--space-2); background: transparent; color: color-mix(in srgb, var(--text) 72%, transparent); font-size: 10px; }
+.artifact-open-button { display: inline-flex; align-items: center; gap: var(--space-1); flex: 0 0 auto; min-height: 28px; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: 0 var(--space-2); background: transparent; color: color-mix(in srgb, var(--text) 72%, transparent); font-size: 10px; }
 .artifact-open-button:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
 .artifact-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px var(--space-2); margin: var(--space-2) 0 0; color: color-mix(in srgb, var(--text) 68%, transparent); font-size: 10px; }
 .artifact-meta dt { color: color-mix(in srgb, var(--text) 45%, transparent); }

@@ -16,11 +16,11 @@ const tabIcons = {
   files: Folder,
   editor: Pencil,
   preview: Image,
-  // (插件页签与插件入口复用同一个 SVG)。
+  // user:“现在的插件图标太丑了，你自绘一个吧”+(插件页签与插件入口复用同一个 SVG)。
   plugin: PluginIcon,
   conversation: MessageCircle,
 }
-// (内置页在只显示图标时依然能从标签形状识别)。
+// user:“做全，然后都做完之后公式化审一遍UI”+(内置页在只显示图标时依然能从标签形状识别)。
 const appTabIcons: Record<string, Component> = { arrange: CalendarClock, settings: Settings, plugins: PluginIcon, library: BookOpen, 'remote-desktop': Monitor }
 
 const props = defineProps<{
@@ -148,7 +148,7 @@ watch(tabIds, async (ids) => {
 
 function favicon(tab: SplitTab) { return tab.kind === 'browser' ? browserTabIcon(tab.id) : undefined }
 function tabIcon(tab: SplitTab) {
-  // (旧标签也使用 EasyNet 自己的应用图标)。
+  // user:“同时将easy net从插件变成正式功能”+(旧标签也使用 EasyNet 自己的应用图标)。
   const networkIcon = easyNetPageIcon(tab)
   if (networkIcon) return networkIcon
   if (tab.kind === 'page' && tab.resource.startsWith('tool:')) return workspaceToolIcon(tab.resource.slice(5))

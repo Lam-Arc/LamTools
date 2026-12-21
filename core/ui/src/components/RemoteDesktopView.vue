@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { ArrowRight, ChevronDown, Monitor } from 'lucide-vue-next'
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { readDevices, type PairedDevice } from '@/app/remoteSession'
@@ -119,7 +118,7 @@ onBeforeUnmount(() => {
         v-else-if="!nativeSession" platform="desktop" hide-title desktop-bento
         :open-device-connection="openDeviceConnection" :open-device-desktop="connectPairedDevice"
       />
-      <p v-if="launchError && !nativeSession && !preparing" role="alert"><SundayStatus kind="error">{{ launchError }}</SundayStatus></p>
+      <p v-if="launchError && !nativeSession && !preparing" role="alert">{{ launchError }}</p>
       <details v-if="nativeSession" class="remote-desktop__other">
         <summary><Monitor :size="17" aria-hidden="true" /><span>{{ t('从本机控制其他电脑') }}</span><ChevronDown :size="15" aria-hidden="true" /></summary>
         <div class="remote-desktop__list">
@@ -134,7 +133,7 @@ onBeforeUnmount(() => {
               </button>
             </li>
           </ul>
-          <p v-else class="remote-desktop__empty"><SundayStatus kind="empty">没有已保存的电脑</SundayStatus></p>
+          <p v-else class="remote-desktop__empty">没有已保存的电脑</p>
         </div>
       </details>
       <div v-if="nativeSession" class="remote-desktop__workspace remote-desktop__workspace--session">
@@ -153,7 +152,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* (沿用主区文字和通用按钮，两个操作按使用顺序排列)。 */
+/* user:“不要搞得太复杂，先做的能用”+(沿用主区文字和通用按钮，两个操作按使用顺序排列)。 */
 .remote-desktop {
   --text: var(--theme-main-text);
   container: remote-desktop / inline-size;
@@ -165,7 +164,7 @@ onBeforeUnmount(() => {
 }
 .remote-desktop__content { width: min(100%, 880px); margin-inline: auto; box-sizing: border-box; padding: clamp(16px, 3.5cqi, 32px) clamp(16px, 4cqi, 32px) var(--space-6); }
 .remote-desktop__content.is-viewing { width: 100%; padding: 0; height: 100%; display: flex; flex-direction: column; }
-.remote-desktop__prepare { flex: 1 1 0; min-block-size: 0; display: grid; grid-template-columns: min(100%, 312px); place-content: safe center; justify-items: center; padding: 16px; overflow: auto; }
+.remote-desktop__prepare { flex: 1 1 0; min-block-size: 0; display: grid; grid-template-columns: min(100%, 248px); place-content: safe center; justify-items: center; padding: 16px; overflow: auto; }
 .remote-desktop__other { border-block-start: 1px solid var(--theme-main-border); margin-block-start: 16px; }
 .remote-desktop__other summary { display: flex; align-items: center; gap: 9px; min-height: 46px; cursor: pointer; font-size: 13px; font-weight: 600; }
 .remote-desktop__other summary::-webkit-details-marker { display: none; }
@@ -192,6 +191,7 @@ onBeforeUnmount(() => {
   min-height: var(--interaction-height);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: var(--space-1) var(--space-2);
   background: transparent;
   color: var(--text);

@@ -2,7 +2,7 @@
   <div class="chat-thread" data-ui-id="chat.thread">
     <div v-if="messages.length === 0 && showEmptyState" class="sidebar-empty">
       <slot name="empty">
-        <span><SundayStatus kind="empty">{{ t("暂无消息，发送一个任务。") }}</SundayStatus></span>
+        <span>{{ t("暂无消息，发送一个任务。") }}</span>
       </slot>
     </div>
 
@@ -10,12 +10,13 @@
       v-for="msg in messages"
       :key="msg.id"
       :data-message-id="msg.id"
-      v-memo="[msg, assistantLabelForMessage(msg), processExpandedIds.has(msg.id), messageActions, messageTurnActive(msg), messageTurnStatus(msg), messageActiveTurnId(msg), lockedMessageIds.has(msg.id), autoPlotMath, decisionsDisabled, readEditBasis]"
+      v-memo="[msg, assistantLabelForMessage(msg), processExpandedIds.has(msg.id), messageActions, voiceScope, messageTurnActive(msg), messageTurnStatus(msg), messageActiveTurnId(msg), lockedMessageIds.has(msg.id), autoPlotMath, decisionsDisabled, readEditBasis]"
       :motion-enter="!initialMessageIds.has(msg.id)"
       :msg="msg"
         :assistant-label="assistantLabelForMessage(msg)"
         :process-expanded-ids="processExpandedIds"
         :message-actions="messageActions"
+        :voice-scope="voiceScope"
         :transport="transport"
       :project-id="projectId"
       :work-root="workRoot"
@@ -56,7 +57,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import type { CoreMessage, CoreMessageEditBasis, CoreMessageEditRequest } from '@/types.ts'
@@ -89,6 +89,7 @@ const props = withDefaults(
     processExpandedIds?: Set<string>
     /** Show hover actions (copy / fork / roll back) under assistant replies */
     messageActions?: boolean
+    voiceScope?: string
     /** Connection-neutral backend used for artifact bytes. */
     transport: LamToolsTransport
     /** Project id whose work_root contains the image artifact paths */

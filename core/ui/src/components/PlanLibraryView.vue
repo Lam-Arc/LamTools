@@ -6,7 +6,7 @@
     :style="{ '--library-zoom': String(zoom) }"
     @wheel="onZoomWheel"
   >
-    <!-- (项目、列表、阅读和编辑各自显示当前步骤需要的操作)。 -->
+    <!-- user:“遵从美观易用的第一性，重做”+(项目、列表、阅读和编辑各自显示当前步骤需要的操作)。 -->
     <header :class="{ 'library-workspace-header': platform !== 'mobile' }">
       <div class="library-mobile-head">
         <button v-if="!atProjectLevel || platform === 'mobile'" class="library-back" type="button" :aria-label="t('返回')" :title="t('返回')" @click="onBackClick">
@@ -141,7 +141,7 @@
           <button class="library-button" type="button" @click="metaEditing = false">{{ t("取消") }}</button>
           <button class="library-button library-button--primary" type="button" :disabled="metaSaving" data-plan-meta-save @click="saveMeta">{{ metaSaving ? t("保存中…") : t("保存信息") }}</button>
         </div>
-        <p v-if="metaError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ metaError }}</p>
+        <p v-if="metaError" class="full-area-note full-area-note--error" role="alert">{{ metaError }}</p>
       </div>
 
       <!-- Agent 动作：都是给方案带上文的一次会话任务，不另建执行系统。 -->
@@ -155,11 +155,11 @@
         </div>
       </details>
 
-      <p v-if="contentLoading" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在打开…") }}</p>
-      <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ contentError }}</p>
+      <p v-if="contentLoading" class="full-area-note" role="status">{{ t("正在打开…") }}</p>
+      <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert">{{ contentError }}</p>
       <div v-else class="plan-reading-layout">
         <article ref="readerDocEl" class="library-document">
-          <!-- (正文进度取自实际的 Markdown 任务清单)。 -->
+          <!-- user:“方案重视秩序性/状态/可视化进度”+(正文进度取自实际的 Markdown 任务清单)。 -->
           <div v-if="checklist.total" class="plan-checklist">
             <div class="plan-checklist-label"><strong>{{ t('清单进度') }}</strong><span>{{ checklist.done }} / {{ checklist.total }}</span></div>
             <progress :aria-label="t('方案清单进度')" :max="checklist.total" :value="checklist.done" />
@@ -194,14 +194,14 @@
           <span class="library-editor-path">{{ selected.path }}</span>
         </p>
       </header>
-      <p v-if="editorLoading" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在打开…") }}</p>
+      <p v-if="editorLoading" class="full-area-note" role="status">{{ t("正在打开…") }}</p>
       <template v-else>
         <DocumentEditor ref="editorInput" id-prefix="library-editor" :title="displayTitle(selected)" v-model="draft">
           <template #preview="{ content }">
             <MarkdownRenderer :content="content" />
           </template>
         </DocumentEditor>
-        <p v-if="saveError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ saveError }}</p>
+        <p v-if="saveError" class="full-area-note full-area-note--error" role="alert">{{ saveError }}</p>
       </template>
     </section>
 
@@ -247,7 +247,7 @@
         >{{ tab.label }}</button>
       </div>
 
-      <!-- (阶段分布和筛选共用一组控件，切换阶段时保留分布参照)。 -->
+      <!-- user:“方案重视秩序性/状态/可视化进度”+(阶段分布和筛选共用一组控件，切换阶段时保留分布参照)。 -->
       <section v-if="activeProjectId && !folderTabActive && (phaseOverview.total || implFilter)" class="plan-overview"
         :aria-label="t('实施进度')" data-plan-overview-progress>
         <h3>{{ t('实施进度') }}</h3>
@@ -264,8 +264,8 @@
         </div>
       </section>
 
-      <p v-if="loading && !entries.length && !folders.length" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在读取资料库…") }}</p>
-      <p v-else-if="error" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" />
+      <p v-if="loading && !entries.length && !folders.length" class="full-area-note" role="status">{{ t("正在读取资料库…") }}</p>
+      <p v-else-if="error" class="full-area-note full-area-note--error" role="alert">
         {{ error }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button>
       </p>
 
@@ -296,13 +296,13 @@
 
         <!-- ── 空态 ── -->
         <div v-if="folderTabActive && childFolders.length === 0 && !searching" class="full-area-empty" data-folders-empty>
-          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
+          <span class="full-area-empty-icon" aria-hidden="true"><Folder :size="18" :stroke-width="1.8" /></span>
           <h2 class="full-area-empty-title">{{ openFolder ? t("这里还没有子文件夹") : t("创建你的第一个文件夹") }}</h2>
           <p class="full-area-empty-hint">{{ t("创建文件夹，整理资料库中的方案。") }}</p>
           <button class="library-button library-button--primary" type="button" data-folders-create @click="openDialog('create-folder')">{{ t("创建文件夹") }}</button>
         </div>
         <div v-else-if="!openFolder && entries.length === 0" class="full-area-empty" data-library-empty>
-          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
+          <span class="full-area-empty-icon" aria-hidden="true"><BookOpen :size="18" :stroke-width="1.8" /></span>
           <h2 class="full-area-empty-title">{{ t("还没有方案") }}</h2>
           <p class="full-area-empty-hint">{{ t("在聊天里说出你的想法，助手会一边问一边把方案写进「") }}{{ dirName }}{{ t("」文件夹；写好后就出现在这里。 方案是一篇普通的 Markdown 文档，你也可以直接新建一篇来写。") }}</p>
           <button class="library-button library-button--primary" type="button" data-library-empty-create @click="openDialog('create-plan')">{{ t("新建方案") }}</button>
@@ -310,7 +310,7 @@
         <!-- user:“去找四个库中用户体验最差的点，处理掉”+(先分“真没有方案”，再分“没匹配”：
              搜索没命中时给一键清除，不再说库是空的、也不再留白)。 -->
         <div v-else-if="searching && !listEntries.length" class="full-area-empty" data-library-no-results>
-          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
+          <span class="full-area-empty-icon" aria-hidden="true"><SearchX :size="18" :stroke-width="1.8" /></span>
           <h2 class="full-area-empty-title">{{ t("没有匹配的文件") }}</h2>
           <p class="full-area-empty-hint">{{ t("换个关键词，或清除筛选条件。") }}</p>
           <button class="library-button" type="button" data-library-clear-filters @click="clearFilters">{{ t("清除筛选") }}</button>
@@ -415,7 +415,6 @@
 </template>
 
 <script setup lang="tsx">
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
 const splitKeyboardActive = useSplitKeyboardScope()
 import { t } from '@/i18n/index.ts'
@@ -439,11 +438,13 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowLeft,
   ChevronRight,
+  BookOpen,
   FileText,
   Folder,
   MoreHorizontal,
   Plus,
   RefreshCw,
+  SearchX,
   Star,
   Trash2,
   Upload,
@@ -932,7 +933,7 @@ const sortMode = ref<'updated' | 'name' | 'type'>('updated')
 
 const topicOptions = computed(() =>
   [...new Set(entries.value.map(entry => entry.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh')))
-// (方案表单与筛选复用 UiSelect，菜单沿用现有类型和状态)。
+// user:“下拉菜单不要用原生的”+(方案表单与筛选复用 UiSelect，菜单沿用现有类型和状态)。
 const planTypeOptions = computed(() => PLAN_TYPE_OPTIONS.map(item => ({ value: item.code, label: item.label })))
 const topicMenuOptions = computed(() => [
   { value: '', label: t('全部专题') },
@@ -1525,6 +1526,7 @@ onUnmounted(() => {
   padding: var(--space-3);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 .plan-overview h3 { margin: 0; font-size: var(--font-size-sm, .875rem); }
@@ -1532,8 +1534,8 @@ onUnmounted(() => {
 .plan-phase { display: flex; justify-content: flex-start; gap: var(--space-2); }
 .plan-phase strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .plan-phase[aria-pressed='true'] { box-shadow: inset 0 0 0 var(--library-selection-width) var(--library-selection-edge); background: var(--library-selection-fill); }
-.plan-phase-swatch { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.plan-phase-track { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 99px; }
+.plan-phase-swatch { width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: currentColor; }
+.plan-phase-track { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 99px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .plan-phase-track > span { flex-basis: 0; background: currentColor; }
 .plan-overview :is([data-plan-phase='none'] .plan-phase-swatch, [data-impl-tone='none']) { opacity: .24; }
 .plan-overview :is([data-plan-phase='doing'] .plan-phase-swatch, [data-impl-tone='doing']) { opacity: .48; }

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { useCoreToast, type CoreToast } from '@/composables/useCoreToast.ts'
@@ -28,7 +27,6 @@ function activate(toast: CoreToast): void {
         :role="toast.kind === 'error' ? 'alert' : 'status'"
         aria-atomic="true"
       >
-        <SundayStatusMark :kind="toast.kind" :size="21" />
         <button
           v-if="toast.action"
           type="button"

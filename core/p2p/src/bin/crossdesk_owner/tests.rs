@@ -37,8 +37,6 @@ struct TestHost {
     refuse: AtomicBool,
     proof: AtomicBool,
     one_proof_only: AtomicBool,
-    syntax_upper: AtomicBool,
-    official_alias: AtomicBool,
     proof_reads: AtomicU64,
     rows: Mutex<Pairs>,
 }
@@ -48,7 +46,7 @@ impl Native for TestHost {
         ensure!(generation > 0, "unsigned guest");
         Ok(HostId {
             generation,
-            alias: if self.official_alias.load(Ordering::SeqCst) { "123456789" } else { "fixture-host" }.into(),
+            alias: "fixture-host".into(),
             login_key: key('d'),
         })
     }
@@ -65,9 +63,6 @@ impl Native for TestHost {
         self.proof.load(Ordering::SeqCst) && self.current().as_ref().ok() == Some(host)
             && !(self.one_proof_only.load(Ordering::SeqCst) && consumed != 0)
             && wire == "C-12345678" && native_key == key('b')
-    }
-    fn password_input_upper_ascii(&self, host:&HostId) -> bool {
-        self.syntax_upper.load(Ordering::SeqCst) && self.current().as_ref().ok()==Some(host)
     }
 
 }
@@ -88,8 +83,10 @@ impl Bridge for TestCore {
         self.ops.lock().unwrap().push(r);
         match r {
             Route::Host => {
-                assert!(body==json!({"hostAlias":"fixture-host","hostLoginPublicKey":key('d')}) ||
-                        body==json!({"hostAlias":"123456789","hostLoginPublicKey":key('d')}));
+                assert_eq!(
+                    body,
+                    json!({"hostAlias":"fixture-host","hostLoginPublicKey":key('d')})
+                );
                 Ok(json!({"accepted":true}))
             }
             Route::Enroll => {
@@ -133,16 +130,6 @@ impl Bridge for TestCore {
                 assert_eq!(body, json!({}));
                 Ok(json!({"intentHandle":"e".repeat(32)}))
             }
-            Route::Clipboard => {
-                assert!(body.get("generation").is_some());
-                Ok(if body.get("text").is_some() { json!({"ok":true}) } else { json!({"text":"验证"}) })
-            }
-            Route::ManagedTarget => {
-                assert_eq!(body,json!({}));
-                if self.extra.load(Ordering::SeqCst) { anyhow::bail!("revoked synthetic grant"); }
-                Ok(json!({"realm":OFFICIAL_SIGNAL_HOST,"port":OFFICIAL_SIGNAL_PORT,"transmissionId":"123456789"}))
-            }
-            Route::ManagedBind | Route::ManagedPolicy => anyhow::bail!("not a fixture Core path"),
             Route::Join => {
                 assert_eq!(body, json!({"intentHandle":"e".repeat(32)}));
                 Ok(json!({"accepted":true}))
@@ -488,72 +475,4 @@ async fn relay_recovery_never_extends_a_watchdog_or_cleared_scope() {
     assert!(x.current_control_recovery_scope(&peer,17).is_none());
     x.close();
     assert!(x.current_control_recovery_scope(&peer,17).is_none());
-}
-
-#[tokio::test]
-async fn password_policy_requires_prior_target_same_link_and_single_use() {
-    let x=subject();
-    x.native.official_alias.store(true,Ordering::SeqCst);
-    x.native.syntax_upper.store(true,Ordering::SeqCst);
-    let peer=key('a');
-    let v=json!({"sessionId":LEASE});
-    let cfg=SignalDeployment::OfficialApproved;
-    let read="crossdesk/managed-password-policy";
-    let take="crossdesk/managed-target";
-    assert!(x.rpc_with_deployment(true,Some(7),&peer,read,&v,cfg).await.is_err());
-    let old=x.rpc_with_deployment(true,Some(7),&peer,take,&v,cfg).await.unwrap();
-    assert_eq!(old,json!({"realm":OFFICIAL_SIGNAL_HOST,"port":OFFICIAL_SIGNAL_PORT,"transmissionId":"123456789"}));
-    assert!(x.rpc_with_deployment(true,Some(8),&peer,read,&v,cfg).await.is_err());
-    assert!(x.rpc_with_deployment(false,Some(7),&peer,read,&v,cfg).await.is_err());
-    let other=json!({"sessionId":"BBBBBBBBBBBBBBBBBBBBBB"});
-    assert!(x.rpc_with_deployment(true,Some(7),&peer,read,&other,cfg).await.is_err());
-    let r=x.rpc_with_deployment(true,Some(7),&peer,read,&v,cfg).await.unwrap();
-    assert_eq!(r,json!({"transmissionId":"123456789","passwordInputPolicy":"ascii-upper-6-v1"}));
-    assert!(x.rpc_with_deployment(true,Some(7),&peer,read,&v,cfg).await.is_err());
-}
-#[tokio::test]
-async fn password_policy_revoked_legacy_or_native_rotation_cannot_claim_uppercase() {
-    let x=subject();
-    x.native.official_alias.store(true,Ordering::SeqCst);
-    let v=json!({"sessionId":LEASE});
-    let peer=key('a');
-    let cfg=SignalDeployment::OfficialApproved;
-    let take="crossdesk/managed-target";
-    let read="crossdesk/managed-password-policy";
-    x.rpc_with_deployment(true,Some(7),&peer,take,&v,cfg).await.unwrap();
-    assert!(x.rpc_with_deployment(true,Some(7),&peer,read,&v,cfg).await.is_err());
-    x.native.syntax_upper.store(true,Ordering::SeqCst);
-    x.rpc_with_deployment(true,Some(7),&peer,take,&v,cfg).await.unwrap();
-    x.native.generation.fetch_add(1,Ordering::SeqCst);
-    assert!(x.rpc_with_deployment(true,Some(7),&peer,read,&v,cfg).await.is_err());
-    x.rpc_with_deployment(true,Some(7),&peer,take,&v,cfg).await.unwrap();
-    x.core.extra.store(true,Ordering::SeqCst);
-    assert!(x.rpc_with_deployment(true,Some(7),&peer,read,&v,cfg).await.is_err());
-    x.core.extra.store(false,Ordering::SeqCst);
-    assert!(x.rpc_with_deployment(true,Some(7),&peer,read,&v,cfg).await.is_err());
-}
-
-// (剪贴板必须是当前会话的小段纯文本，不能携带自定义授权)。
-#[test]
-fn crossdesk_clipboard_contract() {
-    let method="crossdesk/clipboard";
-    for value in [json!({"sessionId":LEASE}),json!({"sessionId":LEASE,"text":"复制"})] {
-        assert!(decode(method,&value).is_ok());
-    }
-    for value in [json!({"sessionId":LEASE,"text":""}),json!({"sessionId":LEASE,"text":"a".repeat(1537)}),
-        json!({"sessionId":LEASE,"generation":key('a')}),json!({"sessionId":LEASE,"text":42})] {
-        assert!(decode(method,&value).is_err());
-    }
-}
-
-#[tokio::test]
-async fn crossdesk_clipboard_contract_requires_native_admission() {
-    let x=subject();
-    let params=json!({"sessionId":LEASE});
-    assert!(bind(&x).await.is_ok());
-    assert!(x.rpc(true,&key('a'),"crossdesk/clipboard",&params).await.is_err());
-    assert!(!x.core.ops.lock().unwrap().contains(&Route::Clipboard));
-    x.native.proof.store(true,Ordering::SeqCst);
-    assert_eq!(x.rpc(true,&key('a'),"crossdesk/clipboard",&params).await.unwrap(),json!({"text":"验证"}));
-    assert_eq!(x.rpc(true,&key('a'),"crossdesk/clipboard",&json!({"sessionId":LEASE,"text":"发送"})).await.unwrap(),json!({"ok":true}));
 }

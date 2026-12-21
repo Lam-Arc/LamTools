@@ -59,7 +59,7 @@ export function createPreviewTransport(options: PreviewTransportOptions = {}): P
   }
 }
 
-// (分段读取 PDF，并核对后台返回的文件大小与范围)。
+// user:“完善文件预览功能”+(分段读取 PDF，并核对后台返回的文件大小与范围)。
 export type PreviewRangeReader = (begin: number, end: number, signal: AbortSignal) => Promise<Uint8Array>
 
 // One reader per PDF viewer load. Even equally sized revisions must not share PDF.js page bytes.

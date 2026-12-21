@@ -3,6 +3,9 @@ import { listen } from '@tauri-apps/api/event'
 import './desktop-text.css'
 import { createListeningMotion, type SubtitleListening } from './subtitle-listening-motion'
 import { paintRealtimeEntrance, type RealtimeEntranceState } from './realtime-entrance-motion'
+import { createHoverSpace } from './subtitle-hover-space'
+import { createRealtimeSubtitleBackdrop } from './subtitle-backdrop'
+import { createRealtimeSubtitleWidth } from './subtitle-width'
 
 interface Timed { text: string; starts_at: number; ends_at: number }
 interface SubtitlePage extends Timed { full_at: number; fade_at: number; entrance: boolean; awaiting_playback?: boolean }
@@ -16,15 +19,18 @@ interface Projection {
   left: number; top: number; width: number; height: number; image_width: number; image_height: number
 }
 interface State {
-  realtime_sharing?: object
+  realtime_sharing?: { subtitle_divider?: boolean; subtitle_session?: string; subtitle_backdrop?: boolean }
   realtime_intro?: RealtimeEntranceState
   subtitle: { pages: SubtitlePage[]; listening?: SubtitleListening } | null
   canvas: { id: string; shapes: Shape[]; expires_at: number; projection?: Projection } | null
   danmaku: { items: (Timed & { lane: number })[] } | null
 }
 const subtitle = document.querySelector<HTMLElement>('#subtitle')!
-const shareBadge = document.querySelector<HTMLElement>('#realtime-share-badge')!
-const paintListening = createListeningMotion(subtitle, document.querySelector<HTMLElement>('#subtitle-divider')!)
+const divider = document.querySelector<HTMLElement>('#subtitle-divider')!
+const paintListening = createListeningMotion(subtitle, divider)
+const setBackdropActive = createRealtimeSubtitleBackdrop(subtitle, divider)
+const sizeRealtimeDivider = createRealtimeSubtitleWidth(subtitle)
+let watchSubtitleSpace: ReturnType<typeof createHoverSpace> | undefined
 const paintEntrance = paintRealtimeEntrance(document.querySelector<HTMLElement>('#realtime-intro')!)
 const words = document.querySelector<HTMLElement>('#subtitle-text')!
 const sea = document.querySelector<HTMLElement>('#danmaku')!
@@ -127,8 +133,14 @@ function render(): void {
   const captionNow = listening && !listening.realtime ? listening.frozen_at : now
   const page = state.subtitle?.pages.find(p => captionNow >= p.starts_at && (p.awaiting_playback || captionNow < p.ends_at))
   const entering = paintEntrance(state.realtime_intro, now, reduced.matches, Boolean(page || listening))
-  subtitle.hidden = entering || (!page && !listening)
-  paintListening(listening, now, reduced.matches)
+  // user:“只要有中间那个横线 就代表现在是实时模式”+(删除左上共享标签；原生层仍按原共享、开场和字幕状态显示。)
+  const persistentDivider = state.realtime_sharing?.subtitle_divider === true
+  divider.toggleAttribute('data-realtime', persistentDivider)
+  subtitle.hidden = entering || (!page && !listening && !persistentDivider)
+  setBackdropActive(!entering && persistentDivider && state.realtime_sharing?.subtitle_backdrop === true)
+  watchSubtitleSpace?.(!entering && persistentDivider ? state.realtime_sharing?.subtitle_session : undefined)
+  const spoken = paintListening(listening, now, reduced.matches)
+  sizeRealtimeDivider(!entering && persistentDivider, page?.text ?? '', spoken, reduced.matches)
   if (!page) {
     if (words.textContent) words.textContent = ''
     words.style.opacity = ''
@@ -141,15 +153,18 @@ function render(): void {
     const age = captionNow - page.starts_at
     const entrance = page.entrance && !reduced.matches
     const ease = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3
-    const rise = entrance ? ease(age / .29) : 1
-    const lines = entrance ? ease((age - .19) / .33) : 1
+    const animateDivider = entrance && !persistentDivider
+    const rise = animateDivider ? ease(age / .29) : 1
+    const lines = animateDivider ? ease((age - .19) / .33) : 1
     subtitle.style.setProperty('--rise-offset', String((1 - rise) * 14) + 'px')
     subtitle.style.setProperty('--clover-opacity', String(rise))
     subtitle.style.setProperty('--line-expand', String(lines))
     const fadeOpacity = page.awaiting_playback || captionNow < page.fade_at ? 1 : (page.ends_at - captionNow) / (page.ends_at - page.fade_at)
     const captionOpacity = String(reduced.matches ? 1 : Math.min(age / .24, fadeOpacity, 1))
-    subtitle.style.opacity = listening ? '1' : captionOpacity
-    words.style.opacity = listening ? captionOpacity : ''
+    // Keep the existing text fade without fading the realtime divider with it.
+    const keepDivider = Boolean(listening) || persistentDivider
+    subtitle.style.opacity = keepDivider ? '1' : captionOpacity
+    words.style.opacity = keepDivider ? captionOpacity : ''
     const count = reduced.matches || captionNow >= page.full_at ? pageGlyphs.length
       : Math.min(pageGlyphs.length - 1, Math.ceil(Math.max(0, age - (entrance ? .52 : 0)) * 35))
     const text = pageGlyphs.slice(0, count).join('')
@@ -189,17 +204,25 @@ async function initialize(): Promise<void> {
   if (base.protocol !== 'http:' || base.hostname !== '127.0.0.1') return
   void listen<string>('desktop-presets://dismiss-canvas', ({ payload }) => { dismissed = payload }).catch(() => undefined)
   const url = new URL('/api/core/overlay/presets', base)
+  const realtime = new URL('/api/core/realtime', base)
+  watchSubtitleSpace = createHoverSpace(() => {
+    const box = divider.getBoundingClientRect()
+    return invoke<boolean | null>('desktop_text_space_sample', {
+      rect: [box.left, box.top - 3, box.right, box.bottom + 3],
+    })
+  }, id => fetch(realtime, {method: 'POST', cache: 'no-store',
+    headers: {'content-type': 'application/json'}, signal: AbortSignal.timeout(650), redirect: 'error',
+    body: JSON.stringify({id, action: 'speech', command: 'skip'}),
+  }))
   layerEndpoint = new URL('/api/core/overlay/presets/layer/', base)
   async function poll(): Promise<void> {
     try {
       const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(650) })
       if (!response.ok) throw new Error('Desktop text state unavailable')
       state = await response.json() as State
-      shareBadge.hidden = !state.realtime_sharing
       updateDrawing(Date.now() / 1000) // No frame clock or animation-end event required for a receipt.
     } catch {
       state = { subtitle: null, danmaku: null, canvas: null }
-      shareBadge.hidden = true
     }
     setTimeout(() => void poll(), 230)
   }

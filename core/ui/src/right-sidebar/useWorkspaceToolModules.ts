@@ -40,7 +40,7 @@ export interface WorkspaceToolModule {
   hasOwnHeading?: boolean
 }
 
-// (标签接手原组件和运行数据，也收录插件的区域入口)。
+// user:“右侧栏上方所有项均收进broswer后就删掉右侧栏吧”+(标签接手原组件和运行数据，也收录插件的区域入口)。
 export function useWorkspaceToolModules(
   context: MaybeRefOrGetter<WorkspaceToolContext>,
   actions: { openSubAgent: (run: CoreSubAgentRun) => void; deleteSubAgent: (run: CoreSubAgentRun) => void },

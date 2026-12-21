@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { ArrowLeft, ChevronRight, Eye, Expand, FileUp, Gamepad2, Gauge, Globe2, Keyboard, LockKeyhole, Maximize, Mic, Monitor, Mouse, Power, RotateCw, SlidersHorizontal, Unplug, X } from 'lucide-vue-next'
 import { computed, nextTick, ref } from 'vue'
 import CoreConfirmDialog from './CoreConfirmDialog.vue'
@@ -22,8 +21,6 @@ const showMouse = defineModel<boolean>('showMouse', { required: true })
 const smartMouse = defineModel<boolean>('smartMouse', { required: true })
 const hideToolbar = defineModel<boolean>('hideToolbar', { default: false })
 const showStats = defineModel<boolean>('showStats', { required: true })
-// (仅在电脑支持可确认的帧率控制时提供自适应选项)。
-const adaptive = defineModel<boolean>('adaptive', { default: true })
 const full = defineModel<boolean>('full', { required: true })
 const pace = defineModel<number>('pace', { required: true })
 const clipboardDraft = defineModel<string>('clipboardDraft', { default: '' })
@@ -128,48 +125,48 @@ function submitSystemAction() {
 </script>
 
 <template>
-  <!-- (底部工具栏与分级面板，能力与实测数据按当前连接显示)。 -->
+  <!-- user:“这一批是远控中的 UI 和功能，要对齐（除了魔兽世界那个）”+(底部工具栏与分级面板，能力与实测数据按当前连接显示)。 -->
   <button class="remote-sheet-scrim" :class="{ 'remote-sheet-scrim--docked': dockSide }" type="button" aria-label="收起面板" @click="panel = ''" />
   <CoreMessageSurface class="remote-sheet remote-message-glass" role="region" :aria-label="titles[panel]"
     :class="{ 'remote-sheet--native-display': nativeMedia && panel === 'display', 'remote-sheet--operation': panel === 'operation', 'remote-sheet--safety': panel === 'safety', 'remote-sheet--compact': panel === 'peripherals' || peripheralDetail || panel === 'more' || panel === 'system', 'remote-sheet--docked': dockSide, 'remote-sheet--dock-left': dockSide === 'left', 'remote-sheet--dock-right': dockSide === 'right' }">
     <header class="remote-sheet__head">
-      <!-- (首层只留关闭与退出，进入子页才显示上一级)。 -->
-      <button v-if="panel !== 'operation'" type="button" aria-label="返回上一级" @click="back"><ArrowLeft :size="19" aria-hidden="true" /></button>
+      <button type="button" aria-label="返回上一级" @click="back"><ArrowLeft :size="19" aria-hidden="true" /></button>
       <h3>{{ titles[panel] }}</h3>
-      <!-- (用断开连接图标保留退出入口及无障碍名称) -->
+      <!-- user:“退出把字去掉，变成一个纯图标”+(用断开连接图标保留退出入口及无障碍名称) -->
       <button v-if="panel === 'operation'" class="remote-operation-stop" type="button" aria-label="退出远控" title="退出远控" @click="emit('close')">
         <Unplug :size="19" aria-hidden="true" />
       </button>
       <button type="button" aria-label="收起面板" @click="panel = ''"><X :size="20" aria-hidden="true" /></button>
     </header>
     <div ref="scroller" class="remote-sheet__body">
-      <p v-if="feedback" class="remote-sheet__error" role="alert"><SundayStatus kind="error">{{ feedback }}</SundayStatus></p>
+      <p v-if="feedback" class="remote-sheet__error" role="alert">{{ feedback }}</p>
       <template v-if="panel === 'operation'">
         <div class="remote-operation-input">
           <h4>输入方式</h4>
-          <!-- (只显示两种输入方式，用短句明确定位与点按的区别)。 -->
+          <!-- user:“输入方式分为屏幕触控和鼠标指针模式”+(只显示两种输入方式，用短句明确定位与点按的区别)。 -->
           <div class="remote-segment" aria-label="输入方式">
             <button type="button" :aria-pressed="!enhanced || pointerMode === 'trackpad'" :disabled="viewOnly" @click="pointerMode = 'trackpad'; panel = ''">屏幕触控</button>
             <button type="button" :aria-pressed="enhanced && pointerMode === 'pointer'" :disabled="!enhanced || viewOnly" @click="pointerMode = 'pointer'; panel = ''">鼠标指针模式</button>
           </div>
           <p class="remote-note">{{ enhanced ? (pointerMode === 'trackpad' ? '滑动移动指针，轻点左击。' : '点画面定位，用左右键点击。') : '此电脑版本仅支持点哪里就点击哪里。' }}</p>
-          <SundaySwitch v-if="pointerMode === 'trackpad'" v-model="showMouse" class="remote-show-mouse"
-            label="显示鼠标按键" :disabled="!enhanced || viewOnly">显示鼠标按键</SundaySwitch>
+          <div v-if="pointerMode === 'trackpad'" class="remote-settings">
+            <label class="remote-row"><span>显示鼠标按键</span><input v-model="showMouse" type="checkbox" :disabled="!enhanced || viewOnly"></label>
+          </div>
         </div>
         <div class="remote-settings remote-operation-pages">
-          <button v-for="item in groups" :key="item.page" class="remote-row" type="button" @click="navigate(item.page)"><component :is="item.icon" :size="17" aria-hidden="true" /><span>{{ titles[item.page] }}</span><ChevronRight :size="16" aria-hidden="true" /></button>
+          <button v-for="item in groups" :key="item.page" class="remote-row" type="button" @click="navigate(item.page)"><component :is="item.icon" :size="17" aria-hidden="true" /><span>{{ titles[item.page] }}</span><b aria-hidden="true">›</b></button>
         </div>
         <div class="remote-operation-shortcuts">
           <button type="button" :aria-pressed="viewOnly" @click="viewOnly = !viewOnly"><Eye :size="17" aria-hidden="true" />仅观看</button>
           <button type="button" :aria-pressed="full" @click="full = !full; panel = ''"><Expand :size="17" aria-hidden="true" />全屏窗口</button>
-          <button type="button" :aria-pressed="zoomed" data-remote-desktop-zoom @click="emit('zoom')"><Maximize :size="17" aria-hidden="true" />{{ zoomed ? '适应屏幕' : '放大画面' }}</button>
+          <button type="button" :aria-pressed="zoomed" data-remote-desktop-zoom :disabled="originalNative" @click="emit('zoom')"><Maximize :size="17" aria-hidden="true" />{{ zoomed ? '适应屏幕' : '放大画面' }}</button>
         </div>
       </template>
       <template v-else-if="panel === 'display'">
-        <!-- (显示页只保留三个设置，画质档和手动码率共用一个选择器)。 -->
+        <!-- user:“显示内实际应该：帧率/码率（画质）/显示器，就没了”+(显示页只保留三个设置，画质档和手动码率共用一个选择器)。 -->
         <div class="remote-settings remote-display-settings">
           <div class="remote-row"><span>帧率</span>
-            <!-- (帧率沿用 Sunday 分段控件，仅选中档位有填色) -->
+            <!-- user:“帧率选择现在很怪，改一下”+(帧率沿用 Sunday 分段控件，仅选中档位有填色) -->
             <fieldset v-if="frameRateOptions.length" class="remote-frame-rates" :disabled="nativeMedia && (!enhanced || displayBusy)">
               <SundaySegmented class="remote-rounded-segment" label="目标帧率"
                 :options="frameRateOptions" :model-value="frameRateValue" @update:model-value="changeFrameRate" />
@@ -177,11 +174,7 @@ function submitSystemAction() {
             <small v-else-if="originalNative">电脑未提供可确认的帧率设置</small>
             <small v-else>正在读取…</small>
           </div>
-          <div v-if="originalNative && frameRateOptions.length" class="remote-row">
-            <span>弱网自动调节帧率</span>
-            <SundaySwitch v-model="adaptive" label="弱网自动调节帧率" :disabled="displayBusy" />
-          </div>
-          <label v-if="!originalNative" class="remote-row"><span>码率（画质）</span>
+          <label class="remote-row"><span>码率（画质）</span>
             <select aria-label="码率（画质）" :value="originalNative ? '' : qualityValue" :disabled="originalNative || !enhanced || displayBusy" @change="changeQuality">
               <option v-if="originalNative" value="">本次不可调整</option>
               <option v-for="item in qualityPresets" :key="item.id" :value="item.id">
@@ -194,7 +187,7 @@ function submitSystemAction() {
               </optgroup>
             </select>
           </label>
-          <label v-if="!originalNative" class="remote-row"><span>显示器</span>
+          <label class="remote-row"><span>显示器</span>
             <select aria-label="显示器" :value="originalNative ? 'unknown' : (monitor ?? '')" :disabled="originalNative || displayBusy || !displays.length" @change="emit('display', ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value), preset)">
               <option v-if="originalNative" value="unknown">未确认显示器</option>
               <option value="">主屏幕</option>
@@ -204,7 +197,7 @@ function submitSystemAction() {
         </div>
       </template>
       <template v-else-if="panel === 'peripherals'">
-        <!-- (三个设备入口和一个麦克风开关)。 -->
+        <!-- user:“·鼠标/·键盘/·手柄（进入显示已连接外设），鼠标可设置传递灵敏度 麦克风”+(三个设备入口和一个麦克风开关)。 -->
         <div class="remote-settings remote-peripheral-links">
           <button v-for="item in peripheralLinks" :key="item.page" class="remote-row" type="button" @click="navigate(item.page)">
             <component :is="item.icon" :size="17" aria-hidden="true" /><span>{{ titles[item.page] }}</span><ChevronRight :size="16" aria-hidden="true" />
@@ -223,7 +216,7 @@ function submitSystemAction() {
         </div>
       </template>
       <template v-else-if="panel === 'safety'">
-        <!-- (安全页呈现完整设置和依赖状态，选择由当前远控界面保存)。 -->
+        <!-- user:“UI就完整按照成品标准做”+(安全页呈现完整设置和依赖状态，选择由当前远控界面保存)。 -->
         <div class="remote-settings remote-safety-settings">
           <div class="remote-row"><span>自动解锁被控端</span>
             <SundaySwitch label="自动解锁被控端" :model-value="safety.autoUnlock" @update:model-value="setSafety('autoUnlock', $event)" />
@@ -242,10 +235,9 @@ function submitSystemAction() {
             <SundaySegmented class="remote-rounded-segment" label="防窥模式" :options="privacyOptions" :model-value="safety.privacy"
               @update:model-value="setSafety('privacy', $event)" />
           </div>
-          <div v-if="!originalNative || clipboardOffered" class="remote-row"><span>同步剪贴板</span>
-            <SundaySwitch label="同步剪贴板" :disabled="originalNative && !clipboardReady" :model-value="safety.syncClipboard" @update:model-value="setSafety('syncClipboard', $event)" />
+          <div class="remote-row"><span>同步剪贴板</span>
+            <SundaySwitch label="同步剪贴板" :model-value="safety.syncClipboard" @update:model-value="setSafety('syncClipboard', $event)" />
           </div>
-          <p v-else class="remote-note">电脑端尚未提供剪贴板同步，可在本机键盘中粘贴文字。</p>
         </div>
         <section v-if="clipboardOffered" class="remote-safety-clipboard" aria-label="远控剪贴板">
           <div v-if="clipboardReady" class="remote-segment">
@@ -257,18 +249,18 @@ function submitSystemAction() {
             <textarea v-model="clipboardDraft" maxlength="1536" aria-label="粘贴要发送的文字" />
             <button type="submit" :disabled="clipboardBusy || !clipboardDraft">发送这段文字</button>
           </form>
-          <p v-if="clipboardHint" class="remote-note" role="status"><SundayStatus kind="notice">{{ clipboardHint }}</SundayStatus></p>
+          <p v-if="clipboardHint" class="remote-note" role="status">{{ clipboardHint }}</p>
         </section>
       </template>
       <template v-else-if="panel === 'more'">
-        <!-- (更多仅保留两个入口)。 -->
+        <!-- user:“·网络状态（详情和是否常驻显示网络状态在里面）/·文件传输”+(更多仅保留两个入口)。 -->
         <div class="remote-settings">
           <button class="remote-row" type="button" @click="navigate('network')"><Globe2 :size="17" aria-hidden="true" /><span>网络状态</span><ChevronRight :size="16" aria-hidden="true" /></button>
           <button class="remote-row" type="button" @click="emit('files')"><FileUp :size="17" aria-hidden="true" /><span>文件传输</span><ChevronRight :size="16" aria-hidden="true" /></button>
         </div>
       </template>
       <template v-else-if="panel === 'system'">
-        <!-- (系统操作各自确认，文件传输保留独立入口)。 -->
+        <!-- user:“系统快捷操作：关机/重启/锁屏”+(系统操作各自确认，文件传输保留独立入口)。 -->
         <div class="remote-settings">
           <button v-for="action in systemActions" :key="action.id" class="remote-row" type="button" :disabled="hostActionsDisabled" @click="confirmSystemAction = action">
             <component :is="action.icon" :size="17" aria-hidden="true" /><span>{{ action.label }}</span><ChevronRight :size="16" aria-hidden="true" />
@@ -280,7 +272,7 @@ function submitSystemAction() {
           <div class="remote-row">
             <RemoteNetworkStats :fps="nativeMedia ? nativeStats?.fps : stats.fps"
               :latency-ms="nativeMedia ? videoRoundTrip : stats.ms" :mbps="nativeMedia ? nativeStats?.videoMbps : stats.kbps / 1000"
-              :latency-label="originalNative ? '连接往返延迟' : nativeMedia ? undefined : '整帧请求耗时'" />
+              :latency-label="nativeMedia ? undefined : '整帧请求耗时'" />
           </div>
           <div class="remote-row"><span>常驻显示网络状态</span><SundaySwitch v-model="showStats" label="常驻显示网络状态" /></div>
         </div>
@@ -292,7 +284,7 @@ function submitSystemAction() {
         </div>
       </template>
       <template v-else>
-        <div class="remote-settings"><p class="remote-guide">屏幕触控：单指滑动移动指针，轻点在指针处左击。<br>双指上下滑动滚动，双指轻点右击。<br><template v-if="originalNative">长按后松手右击，长按后滑动并松手完成拖拽。<br>双指分开放大，合拢缩小，放大后双指平移。<br></template><br>鼠标指针模式：点画面放置指针，再按左键或右键；放大后仍可拖动画面。<br>仅观看：保留画面，不发送鼠标和键盘输入。</p></div>
+        <div class="remote-settings"><p class="remote-guide">屏幕触控：单指滑动移动指针，轻点在指针处左击。<br>双指上下滑动滚动，双指轻点右击。<br>鼠标指针模式：点画面放置指针，再按左键或右键；放大后仍可拖动画面。<br>仅观看：保留画面，不发送鼠标和键盘输入。</p></div>
       </template>
     </div>
   </CoreMessageSurface>
@@ -303,30 +295,27 @@ function submitSystemAction() {
 </template>
 
 <style scoped>
-/* (操作卡内的分组、切换项与按钮采用统一的大圆角) */
+/* user:“中间的控件也要同步大圆角”+(操作卡内的分组、切换项与按钮采用统一的大圆角) */
 .remote-sheet {
-  --remote-control-radius: 18px;
-  --remote-segment-item-radius: 999px;
-  --settings-main-text: var(--viewer-text);
-  --settings-control-solid: var(--remote-selected);
-  --settings-control-text: var(--remote-selected-ink);
-  color-scheme: dark;
+  --remote-control-radius: var(--radius-lg, 18px);
+  --remote-segment-item-radius: calc(var(--remote-control-radius) - var(--space-1, 4px));
 }
 .remote-sheet-scrim { position:absolute; inset:0 0 calc(var(--native-safe-area-bottom,0px) + 68px); z-index:2; border:0; background:#0002; }
 .remote-sheet.message-surface { position:absolute; z-index:3; inset:auto max(8px, env(safe-area-inset-right, 0px)) calc(var(--native-safe-area-bottom,0px) + 68px) max(8px, env(safe-area-inset-left, 0px)); display:flex; flex-direction:column; max-height:min(53%,460px); }
 .remote-sheet :deep(.message-surface__body) { display: flex; flex-direction: column; min-height: 0; max-height: inherit; overflow: hidden; }
-.remote-sheet__head { flex:none; display:grid; grid-template-columns:44px 1fr 44px; align-items:center; padding:4px 8px; border-bottom:1px solid var(--remote-hairline); }
-.remote-sheet__head h3 { margin:0; text-align:center; font-size:16px; font-weight:600; }
+.remote-sheet__head { flex:none; display:grid; grid-template-columns:44px 1fr 44px; align-items:center; padding:2px 10px; border-bottom:1px solid #394250; }
+.remote-sheet__head h3 { margin:0; text-align:center; font-size:15px; font-weight:650; }
 .remote-sheet button { color:inherit; font-family:inherit; cursor:pointer; }
 .remote-sheet button:focus-visible, .remote-sheet input:focus-visible, .remote-sheet select:focus-visible { outline:2px solid #a3c5ff; outline-offset:-2px; }
 .remote-sheet button:disabled { opacity:.45; cursor:default; }
-/* (用跟随按钮圆角的按压反馈替代系统蓝色触摸底色) */
+/* user:“如是高亮，请作为大圆角”+(用跟随按钮圆角的按压反馈替代系统蓝色触摸底色) */
 .remote-sheet__head button {
   min-height: 44px;
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--remote-control-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   -webkit-tap-highlight-color: transparent;
 }
@@ -334,64 +323,23 @@ function submitSystemAction() {
   background: color-mix(in srgb, currentColor var(--alpha-active, 12%), transparent);
 }
 .remote-sheet__head button:focus-visible { outline-color: currentColor; }
-.remote-sheet__body { overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; padding:14px max(14px,env(safe-area-inset-right)) 18px max(14px,env(safe-area-inset-left)); }
+.remote-sheet__body { overflow:auto; overscroll-behavior:contain; padding:14px max(14px,env(safe-area-inset-right)) 18px max(14px,env(safe-area-inset-left)); }
 .remote-sheet__body > * { max-width:820px; margin-inline:auto; }
 .remote-sheet h4 { margin:12px auto 6px; font-size:12px; color:#b8c3d5; font-weight:500; }
-.remote-segment {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--remote-control-rest);
-  border-radius: 999px;
-}
-.remote-segment button {
-  flex: 1;
-  min-height: 44px;
-  min-width: 0;
-  padding: 4px 2px;
-  border: 0;
-  background: transparent;
-  border-radius: var(--remote-segment-item-radius);
-  font-size: 13px;
-  font-weight: 500;
-}
-.remote-sheet button[aria-pressed=true] { color: var(--remote-selected-ink); background: var(--remote-selected); }
-.remote-settings {
-  border-radius: var(--remote-control-radius);
-  overflow: hidden;
-  margin-block: 0;
-  background: color-mix(in srgb, currentColor 6%, transparent);
-}
-.remote-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 46px;
-  text-align: start;
-  padding: 6px 14px;
-  border: 0;
-  background: transparent;
-  font-size: 14px;
-  box-sizing: border-box;
-}
-.remote-row + .remote-row { border-top: 1px solid color-mix(in srgb, currentColor 9%, transparent); }
-.remote-row > span { flex: 1; min-width: 0; }
-.remote-row small { color: #c1ccdf; font-size: 12px; text-align: end; }
-.remote-row > svg:first-child { color: var(--remote-selected); }
-.remote-row > svg:last-child { color: var(--viewer-muted); }
-.remote-row .remote-network-stats { flex-wrap: wrap; justify-content: space-between; }
-.remote-row .sunday-switch { min-height: 44px; }
-.remote-row:enabled:active, .remote-operation-shortcuts button:enabled:active { background: var(--remote-control-down); }
-@media (hover: hover) {
-  .remote-row:enabled:hover, .remote-operation-shortcuts button:not([aria-pressed=true]):hover { background: var(--remote-control-rest); }
-}
-.remote-row > input[type=checkbox] { appearance:none; display:grid; align-items:center; width:38px; height:23px; flex:none; margin:0; padding:2px; border:1px solid #73819a; border-radius:999px; background:#343e50; cursor:pointer; }
-.remote-row > input[type=checkbox]::before { content:''; width:15px; height:15px; border-radius:50%; background:#e9f1ff; }
-.remote-row > input[type=checkbox]:checked { background:#2e589b; border-color:#799de2; justify-items:end; }
-.remote-row > input[type=checkbox]:disabled { opacity:.45; cursor:default; }
-.remote-row select, .remote-row button { min-height:38px; border-radius:var(--remote-control-radius); border:0; background:var(--remote-control-rest); color:inherit; padding:4px 8px; }
+.remote-segment { display:flex; padding:3px; background:#111722; border:1px solid #414d61; border-radius:var(--remote-control-radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.remote-segment button { flex:1; min-height:40px; padding:4px 7px; border:0; background:transparent; border-radius:var(--remote-segment-item-radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size:13px; }
+.remote-sheet button[aria-pressed=true] { color:white; background:#2e589b; }
+.remote-settings { border:1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius:var(--remote-control-radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); overflow:hidden; margin-block:10px 0; background:color-mix(in srgb, currentColor 5%, transparent); }
+.remote-row { display:flex; align-items:center; justify-content:space-between; gap:9px; width:100%; min-height:45px; text-align:left; padding:7px 12px; border:0; background:transparent; font-size:13px; }
+.remote-row + .remote-row { border-top:1px solid #465264; }
+.remote-row > span { flex:1; min-width:0; }
+.remote-row small { color:#c1ccdf; font-size:11px; text-align:right; }
+.remote-row b { color:#b3c3de; font-size:16px; }
+.remote-row input[type=checkbox] { appearance:none; display:grid; align-items:center; width:38px; height:23px; flex:none; margin:0; padding:2px; border:1px solid #73819a; border-radius:999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background:#343e50; cursor:pointer; }
+.remote-row input[type=checkbox]::before { content:''; width:15px; height:15px; border-radius:50%; corner-shape: round; background:#e9f1ff; }
+.remote-row input[type=checkbox]:checked { background:#2e589b; border-color:#799de2; justify-items:end; }
+.remote-row input[type=checkbox]:disabled { opacity:.45; cursor:default; }
+.remote-row select, .remote-row button { min-height:38px; border-radius:var(--remote-control-radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); border:1px solid #52627a; background:#222c3c; color:#f3f6fc; padding:4px 8px; }
 .remote-note,.remote-guide,.remote-sheet__error { margin-block:8px; color:#c1ccdf; line-height:1.55; font-size:12px; }
 .remote-guide { padding:8px 12px; }
 .remote-sheet__error { color:#ffc5c5; }
@@ -399,44 +347,38 @@ function submitSystemAction() {
 /* The same stop action stays above the scrolling body. Input and page
    links have priority; uncommon window and view controls stay in the sheet. */
 .remote-sheet--operation { width: min(100%, 720px); margin-inline: auto; max-height: min(65%, 430px); }
-.remote-sheet--operation .remote-sheet__head { grid-template-columns: minmax(0,1fr) 44px 44px; }
-.remote-sheet--operation .remote-sheet__head h3 { text-align: start; padding-inline-start: 12px; }
-.remote-sheet__head .remote-operation-stop { color: #ffb9b6; }
-.remote-sheet__head .remote-operation-stop:hover { background: rgb(255 163 146 / .12); }
+.remote-sheet--operation .remote-sheet__head { grid-template-columns: 44px minmax(0,1fr) 44px 44px; }
+.remote-sheet--operation .remote-sheet__head h3 { text-align: start; padding-inline: 4px; }
+.remote-sheet__head .remote-operation-stop { color: #ffd0d0; }
+.remote-sheet__head .remote-operation-stop:hover { background: #312830; }
 .remote-sheet--operation .remote-sheet__body {
   display: grid;
   grid-auto-rows: max-content;
   align-content: start;
-  gap: 12px;
-  padding-block: 12px;
+  gap: 10px;
+  padding-block: 9px 10px;
 }
 .remote-sheet--operation .remote-sheet__body > * { margin: 0; min-width: 0; }
-.remote-operation-input h4 { margin: 0 8px 8px; color: var(--viewer-muted); font-size: 12px; line-height: 1.4; font-weight: 500; }
-.remote-operation-input .remote-note { margin: 7px 8px 0; }
-.remote-operation-input .remote-show-mouse {
-  display: flex;
-  flex-direction: row-reverse;
-  justify-content: space-between;
-  align-items: center;
-  min-height: 44px;
-  margin: 4px 8px -7px;
-  font-size: 14px;
-}
-.remote-operation-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.remote-operation-input h4 { margin: 0 0 6px; color: #e5ebf5; font-size: 13px; line-height: 1.25; font-weight: 600; }
+.remote-operation-input .remote-note { margin-block: 6px 0; }
+.remote-operation-input .remote-segment button { min-height: 44px; }
+.remote-operation-input .remote-settings { margin-top: 8px; }
+.remote-operation-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .remote-operation-shortcuts button {
   display: inline-flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 58px;
-  padding: 5px 2px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--remote-control-rest);
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid #465264;
+  border-radius: var(--remote-control-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: transparent;
+  color: #c1ccdf;
   font-size: 12px;
-  line-height: 1.3;
 }
+.remote-operation-shortcuts button:not([aria-pressed=true]):hover { background: #2a303b; }
 @media (min-width: 640px) {
   .remote-sheet--operation .remote-sheet__body { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .remote-sheet--operation .remote-sheet__error, .remote-operation-shortcuts { grid-column: 1 / -1; }
@@ -457,12 +399,13 @@ function submitSystemAction() {
 .remote-safety-settings { margin-block: 0; }
 .remote-safety-settings .remote-safety-restore { padding-inline-start: calc(var(--space-4, 16px) + var(--space-3, 12px)); }
 .remote-safety-settings .remote-safety-restore:has(input:disabled) > span { opacity: .68; }
-.remote-sheet :deep(.sunday-switch__track) { border-radius: calc(var(--sunday-h) / 2); }
-.remote-sheet :deep(.sunday-switch__thumb) { border-radius: 50%; }
+.remote-sheet :deep(.sunday-switch__track) { border-radius: calc(var(--sunday-h) / 2); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.remote-sheet :deep(.sunday-switch__thumb) { border-radius: 50%; corner-shape: round; }
 .remote-safety-settings .sunday-segmented { width: min(68%, 220px); }
-.remote-sheet .remote-rounded-segment { border-radius: var(--remote-segment-item-radius); }
+.remote-sheet .remote-rounded-segment { border-radius: var(--remote-control-radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .remote-rounded-segment :deep(:is(.sunday-segmented__indicator, .sunday-segmented__item)) {
   border-radius: var(--remote-segment-item-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .remote-rounded-segment :deep(.sunday-segmented__item) {
   flex: 1;
@@ -475,7 +418,7 @@ function submitSystemAction() {
 .remote-peripheral-devices { list-style: none; padding: 0; }
 .remote-peripheral-sensitivity { padding: var(--space-3, 12px); }
 .remote-safety-clipboard { margin-block-start: var(--space-3, 12px); }
-/* (卡片紧贴工具胶囊并向画面内侧展开)。 */
+/* user:“点击操作后再在右/左侧 显示卡片承载操作UI”+(卡片紧贴工具胶囊并向画面内侧展开)。 */
 .remote-sheet-scrim--docked { inset: 0; background: transparent; }
 .remote-sheet.message-surface.remote-sheet--docked {
   --dock-card-inset: calc(max(var(--remote-dock-inset, 12px), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + var(--remote-dock-width, 64px) + var(--space-2, 8px));
@@ -488,13 +431,6 @@ function submitSystemAction() {
 .remote-sheet.message-surface.remote-sheet--dock-left { left: var(--dock-card-inset); }
 .remote-sheet.message-surface.remote-sheet--dock-right { right: var(--dock-card-inset); }
 .remote-sheet--docked.remote-sheet--operation .remote-sheet__body { grid-template-columns: minmax(0, 1fr); }
-.remote-sheet--docked .remote-sheet__body { padding: 12px; }
-@media (max-width: 352px) {
-  .remote-sheet--docked .remote-sheet__body { padding-inline: 8px; }
-  .remote-sheet--docked .remote-row { padding-inline: 10px; gap: 6px; }
-  .remote-segment button { font-size: 12px; }
-  .remote-safety-settings .remote-row:has(.sunday-segmented) { flex-wrap: wrap; }
-  .remote-safety-settings .sunday-segmented { width: 100%; }
-}
+.remote-sheet--docked .remote-sheet__body { padding-inline: var(--space-3, 12px); }
 @media (prefers-reduced-motion:no-preference) { button { transition:background-color .15s ease-out; } }
 </style>

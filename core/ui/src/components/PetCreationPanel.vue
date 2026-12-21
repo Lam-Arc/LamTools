@@ -353,6 +353,7 @@ onBeforeUnmount(() => {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--panel, var(--surface, transparent));
 }
 .pet-create__head {
@@ -384,6 +385,7 @@ onBeforeUnmount(() => {
   padding: 14px;
   border: 1px dashed var(--border);
   border-radius: 9px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--muted);
   font-size: 12px;
   text-align: center;
@@ -409,6 +411,7 @@ onBeforeUnmount(() => {
   object-fit: contain;
   border: 1px solid var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
 }
 .pet-create__thumb figcaption {
@@ -431,6 +434,7 @@ onBeforeUnmount(() => {
   padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
 }
@@ -449,6 +453,7 @@ onBeforeUnmount(() => {
   object-fit: contain;
   border: 1px solid var(--border);
   border-radius: 9px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
 }
 .pet-create__preview span { color: var(--muted); font-size: 10px; }
@@ -456,6 +461,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
 }
 .pet-create__plan-head {

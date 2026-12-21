@@ -155,7 +155,7 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
 
     async def list_plugins(request: OperationRequest) -> OperationResult:
         del request
-        # (只在插件管理中列出可管理的插件)。
+        # user:“同时将easy net从插件变成正式功能”+(只在插件管理中列出可管理的插件)。
         plugins = [plugin for plugin in host.discover() if plugin.name != EASYNET_ID]
         assembly = assemble_capabilities(plugins)
         return OperationResult(
@@ -205,7 +205,7 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
         manifests = host.runtime_manifests()
         assembly = assemble_ui(manifests)
         roots = {manifest.name: manifest.root for manifest in manifests}
-        # (HTML 页面只能通过宿主调用本插件已登记的操作)。
+        # user:“浏览器直接渲染”+(HTML 页面只能通过宿主调用本插件已登记的操作)。
         page_operations: dict[str, list[str]] = {}
         if any(page.entry.suffix.lower() == ".html" for page in assembly.pages):
             for name in catalog.registered():

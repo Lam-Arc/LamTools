@@ -114,7 +114,7 @@ export function normalizeArtifact(value: unknown): ProjectArtifact | null {
   }
 }
 
-// (资料库和成果面板取齐所有页，切换项目时停止继续读旧项目)。
+// user:“检修”+(资料库和成果面板取齐所有页，切换项目时停止继续读旧项目)。
 export async function fetchArtifactRows(
   requestRpc: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>,
   scope: Record<string, unknown>,
@@ -242,7 +242,7 @@ export function artifactHttpPath(
   if (artifact.artifact_id) {
     const query = new URLSearchParams()
     if (reference) query.set('path', reference)
-    // (卡片墙只要一枚封面：让服务端压好再回，
+    // user:“桌面端出字卡卡的”+(卡片墙只要一枚封面：让服务端压好再回，
     // 原图/原视频不再整份搬进渲染进程)。
     if (options.thumb) query.set('thumb', '1')
     const suffix = query.toString() ? `?${query.toString()}` : ''

@@ -4,6 +4,7 @@ from __future__ import annotations
 # user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
+import json
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
@@ -13,7 +14,7 @@ from .durable import NodeExecutionPolicy, WorkflowRunEvent, attempt_identity
 from .executors import WorkflowExecutorError, normalize_node_execution_result
 from .models import WorkflowNode, WorkflowNodeState, public_workflow_value
 from .persistence import WorkflowPersistenceError
-from .runner_context import WorkflowExecutionContext
+from .runner_context import WorkflowExecutionContext, WorkflowExpressionError, WorkflowValidationError
 
 
 async def _execute_with_retries(
@@ -82,9 +83,9 @@ async def _execute_with_retries(
     last_exc: Exception | None = None
     resuming_attempt = bool(state.attempt_id and state.idempotency_key and state.error == "interrupted")
     first_number = max(1, state.attempts if resuming_attempt else state.attempts + 1)
-    # A persisted in-flight attempt is always allowed to finish once with
-    # the same idempotency key, even when its configured retry budget is 0.
-    final_number = max(first_number, policy.max_attempts)
+    final_number = policy.max_attempts
+    if first_number > final_number:
+        raise WorkflowExecutorError("workflow node retry budget is exhausted")
     for number in range(first_number, final_number + 1):
         if resuming_attempt and number == first_number:
             attempt_id, idempotency_key = state.attempt_id, state.idempotency_key
@@ -309,6 +310,15 @@ async def _execute_with_retries(
             )
             if cache_enabled:
                 await runner.cache_store.set(cache_key, outputs)
+            receipt = {"number": number, "idempotency_key": idempotency_key}
+            safe_receipt = public_workflow_value(outputs)
+            try:
+                if safe_receipt == outputs and len(
+                    json.dumps(safe_receipt, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                ) <= 65536:
+                    receipt["outputs"] = safe_receipt
+            except (TypeError, ValueError, OverflowError):
+                pass
             await runner._append_durable_event(
                 WorkflowRunEvent(
                     event_id=f"{attempt_id}:completed",
@@ -316,7 +326,7 @@ async def _execute_with_retries(
                     kind="attempt.completed",
                     node_id=node.id,
                     attempt_id=attempt_id,
-                    payload={"number": number, "idempotency_key": idempotency_key},
+                    payload=receipt,
                 )
             )
             attempt_record["status"] = "completed"
@@ -361,8 +371,10 @@ async def _execute_with_retries(
                     },
                 )
             )
+            if isinstance(exc, (PermissionError, LookupError, WorkflowExpressionError, WorkflowValidationError, TypeError, ValueError)):
+                break
             if number < final_number:
-                await asyncio.sleep(policy.delay_after(number - first_number))
+                await asyncio.sleep(policy.delay_after(number - 1))
     raise last_exc if last_exc is not None else RuntimeError("node execution failed")
 
 

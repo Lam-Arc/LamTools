@@ -92,6 +92,7 @@
   padding: var(--space-2) var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--settings-main-text, var(--theme-main-text, #fff));
   text-align: left;
@@ -113,6 +114,7 @@
   display: grid;
   place-items: center;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 9%, transparent);
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 78%, transparent);
   font-size: 12px;
@@ -162,6 +164,7 @@
   height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 38%, transparent);
 }
 
@@ -194,6 +197,7 @@
   gap: var(--space-1);
   border: 1px dashed color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 20%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 72%, transparent);
   font-size: 12px;
   font-weight: 650;
@@ -316,6 +320,7 @@
   min-height: 36px;
   flex: 0 0 auto;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding-inline: var(--space-4);
   font-weight: 650;
 }
@@ -336,6 +341,7 @@
    provider/model columns grow with their content and the page scrolls. */
 :deep(.settings-main--models) {
   border-radius: var(--radius) var(--radius) 0 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 :deep(.settings-main--models .settings-content) {
@@ -438,6 +444,7 @@
   width: min(1180px, calc(100vw - (var(--space-6) * 2)));
   height: calc(100dvh - var(--titlebar-offset, 36px) - (var(--space-6) + var(--space-4)));
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 /* 内容自适应高度：面板不随视口撑满，超出部分交给设置页滚动。
@@ -513,6 +520,7 @@
   padding: var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--settings-main-text, var(--theme-main-text, #fff));
   text-align: left;
@@ -537,6 +545,7 @@
   width: 28px;
   height: 28px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 8%, transparent);
 }
 
@@ -571,6 +580,7 @@
   margin-top: 0;
   border: 1px dashed color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 24%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 72%, transparent);
 }
@@ -674,6 +684,7 @@
 .model-section-head .btn--secondary {
   min-height: 38px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding-inline: var(--space-4);
 }
 
@@ -731,6 +742,7 @@
   min-height: 24px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 8%, transparent);
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 66%, transparent);
   font-size: 11px;
@@ -989,6 +1001,7 @@
   z-index: -1;
   pointer-events: none;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) var(--alpha-hover), transparent);
   -webkit-mask-image:
     linear-gradient(to right, rgb(0 0 0 / 20%), #000 var(--row-fade), #000 calc(100% - var(--row-fade)), rgb(0 0 0 / 20%)),

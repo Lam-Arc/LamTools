@@ -52,9 +52,9 @@ describe('split file preview routing', () => {
 
   it('opens through the same entry as text: previews reuse a preview pane, text reuses an editor pane', () => {
     const add = vi.fn((...args: unknown[]) => args)
-    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => null, add }
+    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add }
     openFileInSplit(controller, 'E:/p/photo.png', { workRoot: 'E:/p' })
-    expect(add).toHaveBeenLastCalledWith('preview', 'E:/p/photo.png', 'photo.png', undefined, undefined, 'E:/p', undefined)
+    expect(add).toHaveBeenLastCalledWith('preview', 'E:/p/photo.png', 'photo.png', 'right', undefined, 'E:/p', undefined)
     controller.tabs.value = [{ pane: 'right', tab: { id: 'p', kind: 'preview', title: '', resource: '' } }]
     openFileInSplit(controller, 'E:/p/b.pdf', { workRoot: 'E:/p' })
     expect(add).toHaveBeenLastCalledWith('preview', 'E:/p/b.pdf', 'b.pdf', 'right', undefined, 'E:/p', undefined)
@@ -66,7 +66,7 @@ describe('split file preview routing', () => {
   it('stops taking over preview files when the experimental switch is off', () => {
     const preference = useSplitPreviewPreference()
     const add = vi.fn((...args: unknown[]) => args)
-    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => null, add }
+    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add }
     preference.setEnabled(false)
     expect(openFileInSplit(controller, 'E:/p/photo.png', { workRoot: 'E:/p' })).toBeNull()
     expect(openFileInSplit(controller, 'E:/p/main.rs', { workRoot: 'E:/p' })).not.toBeNull()
@@ -124,12 +124,12 @@ describe('split file preview routing', () => {
         transport: { request } as never,
         workRoot: 'E:/p',
       },
-      global: { provide: { [WorkspaceKey as unknown as string]: { tabs: { value: [] }, state: { activePane: 'main' }, split: () => null, add } } },
+      global: { provide: { [WorkspaceKey as unknown as string]: { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add } } },
     })
     await flushPromises()
     await wrapper.get('button.reference-item').trigger('click')
     await flushPromises()
-    expect(add).toHaveBeenCalledWith('preview', 'E:/p/README.md', 'README.md', undefined, undefined, 'E:/p', undefined)
+    expect(add).toHaveBeenCalledWith('preview', 'E:/p/README.md', 'README.md', 'right', undefined, 'E:/p', undefined)
     expect(document.querySelector('.reference-preview')).toBeNull()
     wrapper.unmount()
   })
@@ -146,14 +146,14 @@ describe('split file preview routing', () => {
       global: {
         provide: {
           'lamtools-reference-transport': { request },
-          [WorkspaceKey as unknown as string]: { tabs: { value: [] }, state: { activePane: 'main' }, split: () => null, add },
+          [WorkspaceKey as unknown as string]: { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add },
         },
       },
     })
     await flushPromises()
     await wrapper.get('.user-file-reference').trigger('click')
     await flushPromises()
-    expect(add).toHaveBeenCalledWith('preview', 'E:/p/photo.png', 'photo.png', undefined, undefined, '', undefined)
+    expect(add).toHaveBeenCalledWith('preview', 'E:/p/photo.png', 'photo.png', 'right', undefined, '', undefined)
     expect(request.mock.calls.some(([input]) => input.path === '/files/open-reference')).toBe(false)
     wrapper.unmount()
   })
@@ -162,11 +162,11 @@ describe('split file preview routing', () => {
     // user:“把附件预览给做好”+(受管附件副本在项目目录外，编辑器会因权限拒绝；
     // 这类文本改为只读预览，项目内文本仍进编辑器)。
     const add = vi.fn((...args: unknown[]) => args)
-    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => null, add }
+    const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add }
     openFileInSplit(controller, 'E:/project/notes.txt', { workRoot: 'E:/project' })
-    expect(add).toHaveBeenLastCalledWith('editor', 'E:/project/notes.txt', 'notes.txt', undefined, undefined, 'E:/project', undefined)
+    expect(add).toHaveBeenLastCalledWith('editor', 'E:/project/notes.txt', 'notes.txt', 'right', undefined, 'E:/project', undefined)
     openFileInSplit(controller, 'E:/managed/attachments/notes.txt', { workRoot: 'E:/project' })
-    expect(add).toHaveBeenLastCalledWith('preview', 'E:/managed/attachments/notes.txt', 'notes.txt', undefined, undefined, 'E:/project', undefined)
+    expect(add).toHaveBeenLastCalledWith('preview', 'E:/managed/attachments/notes.txt', 'notes.txt', 'right', undefined, 'E:/project', undefined)
   })
 
   it('renders an outside-root text attachment as a read-only text preview', async () => {

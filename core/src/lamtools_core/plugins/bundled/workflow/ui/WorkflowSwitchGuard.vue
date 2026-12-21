@@ -37,7 +37,7 @@ onBeforeUnmount(() => { if (props.open && previousFocus?.isConnected) previousFo
 </script>
 <style scoped>
 .wf-switch-guard { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; background: color-mix(in srgb, var(--theme-main-background) 66%, transparent); backdrop-filter: blur(2px); }
-.wf-switch-guard-card { width: 360px; max-width: calc(100vw - 32px); padding: var(--space-4); border: 1px solid var(--theme-main-border); border-radius: var(--radius-md, 12px); background: var(--theme-main-background); color: var(--theme-main-text); box-shadow: var(--shadow-lg, var(--shadow-md)); }
+.wf-switch-guard-card { width: 360px; max-width: calc(100vw - 32px); padding: var(--space-4); border: 1px solid var(--theme-main-border); border-radius: var(--radius-md, 12px); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-background); color: var(--theme-main-text); box-shadow: var(--shadow-lg, var(--shadow-md)); }
 .wf-switch-guard-card h2 { margin: 0 0 var(--space-2); font-size: 14px; }
 .wf-switch-guard-card p { margin: 0; color: color-mix(in srgb, var(--theme-main-text) 68%, transparent); font-size: 12px; }
 .wf-switch-guard-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }

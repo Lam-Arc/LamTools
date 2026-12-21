@@ -125,12 +125,14 @@
   height: 4px;
   background: color-mix(in srgb, var(--theme-main-text) 8%, transparent);
   border-radius: 2px;
+  corner-shape: round;
 }
 .model-retry-bar__segment {
   flex: 0 0 2px;
   height: 100%;
   background: transparent;
   border-radius: 0.5px;
+  corner-shape: round;
   transition: background-color 0.2s ease;
 }
 .model-retry-bar__segment--filled {
@@ -203,6 +205,7 @@
   position: relative;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #fff) 10%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-sunken-background, rgba(0, 0, 0, 0.32));
 }
 .process-detail-panel--error {
@@ -227,6 +230,7 @@
   min-height: 20px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #fff) 12%, transparent);
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, #fff) 6%, transparent);
   color: color-mix(in srgb, var(--theme-main-text, #fff) 70%, transparent);
   font-size: 11px;

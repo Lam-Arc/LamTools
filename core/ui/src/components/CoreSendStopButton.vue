@@ -419,6 +419,7 @@ onUnmounted(() => {
   transform: translateY(-50%);
   padding: 2px var(--space-2, 8px);
   border-radius: var(--radius-pill, 999px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-text) 8%, transparent);
   color: color-mix(in srgb, var(--theme-composer-text) 72%, transparent);
   font-size: var(--text-xs, 11px);
@@ -432,6 +433,7 @@ onUnmounted(() => {
   position: absolute;
   inset: -3px;
   border-radius: 50%;
+  corner-shape: round;
   background: conic-gradient(
     color-mix(in srgb, var(--theme-composer-text) 62%, transparent) var(--hold-progress, 0deg),
     transparent var(--hold-progress, 0deg)
@@ -459,6 +461,7 @@ onUnmounted(() => {
   padding: 0;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   display: grid;
   place-items: center;
   flex: 0 0 22.4px;
@@ -499,6 +502,7 @@ onUnmounted(() => {
   width: 14.4px;
   height: 4px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--theme-composer-background);
   opacity: var(--trail-opacity);
   filter: blur(3px);
@@ -515,6 +519,7 @@ onUnmounted(() => {
 .core-send-stop-button--stop {
   background: var(--theme-composer-text);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .core-send-stop-button--stop:hover:not(:disabled),
@@ -526,6 +531,7 @@ onUnmounted(() => {
   width: 8.8px;
   height: 8.8px;
   border-radius: var(--space-1);
+  corner-shape: round;
   clip-path: inset(0 round var(--space-1));
 }
 

@@ -183,9 +183,9 @@ class WorkflowQueueItem:
         } if isinstance(raw_states, Mapping) else {}
         raw_result = value.get("result")
         result = WorkflowRunResult.from_dict(raw_result) if isinstance(raw_result, Mapping) else None
-        raw_status = str(value.get("status") or "queued")
-        if raw_status not in {"queued", "running", "completed", "failed", "cancelled", "paused"}:
-            raw_status = "queued"
+        raw_status = value.get("status")
+        if not isinstance(raw_status, str) or raw_status not in {"queued", "running", "completed", "failed", "cancelled", "paused"}:
+            raise ValueError("unsupported workflow queue status; original queue kept intact")
         raw_max_steps = value.get("max_steps", value.get("maxSteps"))
         try:
             max_steps = int(raw_max_steps) if raw_max_steps not in (None, "") else None
@@ -250,22 +250,22 @@ class WorkflowQueueStore:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(raw, (Mapping, list)):
                 raise ValueError("queue store must be an object or legacy array")
+            raw_version = raw.get("version", 0) if isinstance(raw, Mapping) else 0
+            if type(raw_version) is not int or not 0 <= raw_version <= QUEUE_STORE_VERSION:
+                raise ValueError("unsupported workflow queue version; original queue kept intact")
             values = raw.get("items", raw) if isinstance(raw, Mapping) else []
             if isinstance(raw, list):
                 values = raw
             if not isinstance(values, list) or any(not isinstance(value, Mapping) for value in values):
                 raise ValueError("queue store must contain an items array of objects")
-            loaded = {
-                item.queue_id: item
-                for value in values
-                for item in [WorkflowQueueItem.from_dict(value)]
-            }
+            loaded = {}
+            for value in values:
+                queue_id = str(value.get("queue_id") or value.get("id") or "")
+                if not queue_id or queue_id in loaded:
+                    raise ValueError("workflow queue has missing or duplicate identity")
+                loaded[queue_id] = WorkflowQueueItem.from_dict(value)
             self._items = loaded
             # Old records remain usable if an optional migration rewrite fails.
-            try:
-                raw_version = int(raw.get("version", 0) or 0) if isinstance(raw, Mapping) else 0
-            except (TypeError, ValueError):
-                raw_version = 0
             if (
                 raw_version < QUEUE_STORE_VERSION
                 or any("priority" not in value for value in values)
@@ -310,6 +310,25 @@ class WorkflowQueueStore:
             await finish_commit(self._commit(candidate, "save queue"))
         return item
 
+    async def save_if(
+        self, item: WorkflowQueueItem, *, statuses: frozenset[str],
+        expected_epoch: int | None = None,
+    ) -> bool:
+        """A queue transition cannot change or recreate a superseded attempt."""
+        async with self._lock:
+            self._load_sync()
+            current = self._items.get(item.queue_id)
+            epoch = _as_nonnegative_int(item.metadata.get("execution_epoch")) if expected_epoch is None else expected_epoch
+            if (
+                current is None or current.run_id != item.run_id or current.status not in statuses
+                or _as_nonnegative_int(current.metadata.get("execution_epoch")) != epoch
+            ):
+                return False
+            candidate = dict(self._items)
+            candidate[item.queue_id] = WorkflowQueueItem.from_dict(item.to_storage_dict())
+            await finish_commit(self._commit(candidate, "transition workflow queue"))
+            return True
+
     async def _commit(self, candidate: dict[str, WorkflowQueueItem], operation: str) -> None:
         previous = self._items
         self._items = candidate
@@ -333,7 +352,8 @@ class WorkflowQueueStore:
     async def delete(self, queue_id: str) -> bool:
         async with self._lock:
             self._load_sync()
-            if str(queue_id or "") not in self._items:
+            current = self._items.get(str(queue_id or ""))
+            if current is None or current.status not in TERMINAL_STATUSES:
                 return False
             candidate = dict(self._items)
             del candidate[str(queue_id)]
@@ -341,11 +361,14 @@ class WorkflowQueueStore:
             return True
 
     async def clear(self, *, predicate: Callable[[WorkflowQueueItem], bool], confirm: bool = False) -> int:
-        if not confirm:
+        if confirm is not True:
             raise ValueError("clearing workflow queue/history requires confirm=True")
         async with self._lock:
             self._load_sync()
-            removed = [key for key, item in self._items.items() if predicate(item)]
+            removed = [
+                key for key, item in self._items.items()
+                if item.status in TERMINAL_STATUSES and predicate(item)
+            ]
             if removed:
                 candidate = {key: item for key, item in self._items.items() if key not in removed}
                 await finish_commit(self._commit(candidate, "clear queue"))
@@ -391,6 +414,7 @@ class WorkflowRunQueue:
         # Retain post-execution updates for write-only retry. Never rerun a
         # finished executor just because its queue/history commit failed.
         self._pending_updates: dict[str, WorkflowQueueItem] = {}
+        self._pending_statuses: dict[str, frozenset[str]] = {}
         self._persistence_failures: dict[str, tuple[WorkflowQueueItem, WorkflowPersistenceError]] = {}
         self._cancel_requested: set[str] = set()
         self._lifecycle_lock = asyncio.Lock()
@@ -413,6 +437,7 @@ class WorkflowRunQueue:
         # supply the last completed value table on the next attempt.
         items = await self.store.values()
         for item in items:
+            previous_status = item.status
             item_changed = False
             if item.status == "running":
                 item.status = "queued"
@@ -425,7 +450,7 @@ class WorkflowRunQueue:
                 item.updated_at = _utcnow()
                 item_changed = True
             if item_changed:
-                await self.store.save(item)
+                await self.store.save_if(item, statuses=frozenset({previous_status}))
         self._started = True
         self._stopping = False
         self._stop_requested.clear()
@@ -598,7 +623,9 @@ class WorkflowRunQueue:
         limit: int | None = None,
         include_active: bool = False,
     ) -> list[WorkflowQueueItem]:
-        values = await self.list(
+        if not include_active and status is None:
+            status = TERMINAL_STATUSES | {"paused"}
+        return await self.list(
             status=status,
             work_root=work_root,
             workflow_id=workflow_id,
@@ -606,9 +633,6 @@ class WorkflowRunQueue:
             include_history=True,
             limit=limit,
         )
-        if not include_active and status is None:
-            values = [item for item in values if item.status in TERMINAL_STATUSES or item.status == "paused"]
-        return values
 
     async def get(self, queue_id: str = "", *, run_id: str = "") -> WorkflowQueueItem | None:
         if queue_id:
@@ -622,51 +646,47 @@ class WorkflowRunQueue:
         return None
 
     async def cancel(self, queue_id: str = "", *, run_id: str = "") -> WorkflowQueueItem | None:
-        target = await self.get(queue_id, run_id=run_id)
-        if target is not None and target.queue_id in self._persistence_failures:
-            raise self._persistence_failures[target.queue_id][1]
-        item = await self.get(queue_id, run_id=run_id)
-        if item is None:
-            return None
-        if item.status == "queued":
-            item.status = "cancelled"
-            item.error = "cancelled"
-            item.finished_at = _utcnow()
-            item.updated_at = item.finished_at
-            item.result = WorkflowRunResult(status="cancelled", error="cancelled", run_id=item.run_id)
-            await self.store.save(item)
+        cancelled = False
+        task = None
+        notify_runner = False
+        async with self._lock:
+            item = await self.get(queue_id, run_id=run_id)
+            if item is None or (run_id and item.run_id != run_id) or (queue_id and item.queue_id != queue_id):
+                return None
+            if item.queue_id in self._persistence_failures:
+                raise self._persistence_failures[item.queue_id][1]
+            if item.status == "queued":
+                item.status = "cancelled"
+                item.error = "cancelled"
+                item.finished_at = _utcnow()
+                item.updated_at = item.finished_at
+                item.result = WorkflowRunResult(status="cancelled", error="cancelled", run_id=item.run_id)
+                cancelled = await self.store.save_if(item, statuses=frozenset({"queued"}))
+            elif item.status == "running":
+                task = self._active_tasks.get(item.queue_id)
+                if task is not None and not task.done():
+                    self._cancel_requested.add(item.queue_id)
+                    task.cancel()
+                else:
+                    notify_runner = True
+
+        if cancelled:
             await self._emit_status(item, "cancelled")
             self._resolve_waiters(item)
             return item
-        if item.status == "running":
-            task = self._active_tasks.get(item.queue_id)
-            if task is not None and not task.done():
-                self._cancel_requested.add(item.queue_id)
-                task.cancel()
-                outcomes = await asyncio.gather(task, return_exceptions=True)
-                self._cancel_requested.discard(item.queue_id)
-                if outcomes and isinstance(outcomes[0], WorkflowPersistenceError):
-                    raise outcomes[0]
-            else:
-                registry = getattr(self.runner, "runtime_task_registry", None)
-                cancel = getattr(registry, "cancel", None)
-                if callable(cancel):
-                    cancel(item.thread_id, run_id=item.run_id, force=True)
-                # A stale running record may outlive its process task. Mark it
-                # terminal once the host cancellation request was accepted so
-                # history never leaves an unbounded "running" ghost.
-                current = await self.get(item.queue_id, run_id=item.run_id)
-                if current is not None and current.status == "running":
-                    current.status = "cancelled"
-                    current.error = "cancelled"
-                    current.finished_at = _utcnow()
-                    current.updated_at = current.finished_at
-                    current.result = WorkflowRunResult(status="cancelled", error="cancelled", run_id=current.run_id)
-                    await self.store.save(current)
-                    await self._emit_status(current, "cancelled")
-                    self._resolve_waiters(current)
-            return await self.get(item.queue_id, run_id=item.run_id) or item
-        return item
+        if task is not None and task is not asyncio.current_task():
+            outcomes = await asyncio.gather(task, return_exceptions=True)
+            if outcomes and isinstance(outcomes[0], WorkflowPersistenceError):
+                raise outcomes[0]
+        elif notify_runner:
+            registry = getattr(self.runner, "runtime_task_registry", None)
+            request_cancel = getattr(registry, "cancel", None)
+            if callable(request_cancel):
+                request_cancel(item.thread_id, run_id=item.run_id, force=True)
+            # A signal is not confirmation that a potentially absent runner
+            # has stopped. Only its owned terminal result may close this row.
+        return await self.get(item.queue_id, run_id=item.run_id)
+
 
     async def clear(
         self,
@@ -677,16 +697,14 @@ class WorkflowRunQueue:
         workflow_id: str = "",
         workflow_name: str = "",
     ) -> int:
-        if not confirm:
-            raise ValueError("clearing workflow queue/history requires confirm=True")
-        if all_items and not confirm:
-            raise ValueError("clearing all workflow queue/history requires confirm=True")
+        if confirm is not True or type(all_items) is not bool:
+            raise ValueError("clearing workflow queue/history requires a boolean confirm=True")
         root = str(Path(work_root).expanduser().resolve()) if work_root else ""
         await self._flush_pending_updates()
         removed = await self.store.clear(
             confirm=True,
             predicate=lambda item: (
-                (all_items or item.status in TERMINAL_STATUSES)
+                item.status in TERMINAL_STATUSES
                 and (not root or _same_root(item.work_root, root))
                 and (not workflow_id or item.workflow_id == workflow_id)
                 and (not workflow_name or item.workflow_name == workflow_name)
@@ -729,7 +747,7 @@ class WorkflowRunQueue:
     async def update_from_result(self, run_id: str, result: WorkflowRunResult) -> WorkflowQueueItem | None:
         """Synchronize a paused queue record after an out-of-band signal."""
         item = await self.get(run_id=run_id)
-        if item is None:
+        if item is None or item.status != "paused" or (result.run_id and result.run_id != item.run_id):
             return None
         item.result = result
         item.status = result.status  # type: ignore[assignment]
@@ -738,7 +756,8 @@ class WorkflowRunQueue:
         item.prior_values = dict(result.values)
         item.prior_node_states = dict(result.node_states)
         item.finished_at = None if result.status == "paused" else _utcnow()
-        await self._save_execution_update(item)
+        if not await self._save_execution_update(item, from_paused=True):
+            return await self.get(item.queue_id, run_id=run_id)
         await self._emit_status(item, result.status, result=result)
         self._resolve_waiters(item)
         return item
@@ -774,30 +793,25 @@ class WorkflowRunQueue:
                 await asyncio.sleep(1.0)
             finally:
                 self._active_tasks.pop(item.queue_id, None)
+                self._cancel_requested.discard(item.queue_id)
 
     async def _execute_item(self, item: WorkflowQueueItem) -> None:
         current = await self.store.get(item.queue_id)
         if current is None or current.status != "queued":
             return
         item = current
+        previous_epoch = _as_nonnegative_int(item.metadata.get("execution_epoch"))
+        item.metadata = {**item.metadata, "execution_epoch": previous_epoch + 1}
         item.status = "running"
         item.started_at = item.started_at or _utcnow()
         item.updated_at = _utcnow()
-        if not await self._save_execution_update(item, retry=False):
-            return
-        await self._emit_status(item, "running")
-        if self.manager is None or self.runner is None:
-            item.status = "failed"
-            item.error = "workflow queue runner is not configured"
-            item.finished_at = _utcnow()
-            item.updated_at = item.finished_at
-            item.result = WorkflowRunResult(status="failed", error=item.error, run_id=item.run_id)
-            await self._save_execution_update(item)
-            await self._emit_status(item, "failed")
-            self._resolve_waiters(item)
-            return
         execution_started = False
         try:
+            if not await self._save_execution_update(item, retry=False, expected_epoch=previous_epoch):
+                return
+            await self._emit_status(item, "running")
+            if self.manager is None or self.runner is None:
+                raise RuntimeError("workflow queue runner is not configured")
             definition = _definition_from_pin(item.workflow_definition)
             if definition is None:
                 definition = await _maybe_await(self.manager.get(item.workflow_name, work_root=item.work_root or None))
@@ -822,7 +836,8 @@ class WorkflowRunQueue:
                 item.workflow_revision = max(0, int(definition.revision))
                 item.workflow_definition = _pinned_definition(definition)
                 item.updated_at = _utcnow()
-                await self.store.save(item)
+                if not await self.store.save_if(item, statuses=frozenset({"running"})):
+                    return
             context_event_metadata = {
                 "permission_policy_required": True,
                 **{
@@ -880,7 +895,8 @@ class WorkflowRunQueue:
                 item.finished_at = None
             else:
                 item.finished_at = item.finished_at or _utcnow()
-            await self._save_execution_update(item)
+            if not await self._save_execution_update(item):
+                return
             await self._emit_status(item, result.status)
             await self._emit_status(item, "progress", result=result)
             self._resolve_waiters(item)
@@ -899,7 +915,8 @@ class WorkflowRunQueue:
             item.finished_at = _utcnow()
             item.updated_at = item.finished_at
             item.result = WorkflowRunResult(status="cancelled", error="cancelled", run_id=item.run_id)
-            await self._save_execution_update(item)
+            if not await self._save_execution_update(item):
+                return
             await self._emit_status(item, "cancelled")
             self._resolve_waiters(item)
         except WorkflowPersistenceError as exc:
@@ -921,13 +938,20 @@ class WorkflowRunQueue:
             item.finished_at = _utcnow()
             item.updated_at = item.finished_at
             item.result = WorkflowRunResult(status="failed", error=item.error, run_id=item.run_id)
-            await self._save_execution_update(item)
+            if not await self._save_execution_update(item):
+                return
             await self._emit_status(item, "failed")
             self._resolve_waiters(item)
 
     async def _mark_interrupted(self, item: WorkflowQueueItem) -> WorkflowQueueItem:
         """Persist a paused queue record while preserving runner progress."""
-        current = await self.store.get(item.queue_id) or item
+        current = await self.store.get(item.queue_id)
+        if (
+            current is None or current.run_id != item.run_id or current.status != "running"
+            or _as_nonnegative_int(current.metadata.get("execution_epoch"))
+            != _as_nonnegative_int(item.metadata.get("execution_epoch"))
+        ):
+            return current or item
         result = WorkflowRunResult.from_dict(item.result.to_dict()) if item.result is not None else None
         interrupt = getattr(self.runner, "interrupt", None)
         if callable(interrupt):
@@ -982,7 +1006,8 @@ class WorkflowRunQueue:
         current.result = result
         current.prior_values = dict(result.values)
         current.prior_node_states = dict(result.node_states)
-        await self._save_execution_update(current)
+        if not await self._save_execution_update(current):
+            return await self.store.get(current.queue_id) or item
         await self._emit_status(current, "paused")
         self._resolve_waiters(current)
         return current
@@ -1012,31 +1037,39 @@ class WorkflowRunQueue:
             committed = await self.store.get(item.queue_id)
             await self._emit_status(self._public_item(committed or item), "failed")
 
-    async def _save_execution_update(self, item: WorkflowQueueItem, *, retry: bool = True) -> bool:
+    async def _save_execution_update(
+        self, item: WorkflowQueueItem, *, retry: bool = True,
+        expected_epoch: int | None = None, from_paused: bool = False,
+    ) -> bool:
         async with self._lock:
-            if not retry:
-                current = await self.store.get(item.queue_id)
-                if current is None or current.status != "queued":
-                    return False
+            statuses = frozenset({"paused" if from_paused else "running"} if retry else {"queued"})
             if retry:
                 self._pending_updates[item.queue_id] = WorkflowQueueItem.from_dict(item.to_storage_dict())
+                self._pending_statuses[item.queue_id] = statuses
             try:
-                await self.store.save(item)
+                written = await self.store.save_if(item, statuses=statuses, expected_epoch=expected_epoch)
             except WorkflowPersistenceError as exc:
                 await self._record_persistence_failure(item, exc)
                 raise
             self._persistence_failures.pop(item.queue_id, None)
             self._pending_updates.pop(item.queue_id, None)
-            return True
+            self._pending_statuses.pop(item.queue_id, None)
+            return written
 
     async def _flush_pending_updates(self) -> None:
+        settled = []
         async with self._lock:
             for queue_id, item in list(self._pending_updates.items()):
-                await self.store.save(item)
+                statuses = self._pending_statuses.get(queue_id, frozenset({"running"}))
+                written = await self.store.save_if(item, statuses=statuses)
                 self._pending_updates.pop(queue_id, None)
+                self._pending_statuses.pop(queue_id, None)
                 self._persistence_failures.pop(queue_id, None)
-                await self._emit_status(item, item.status, result=item.result)
-                self._resolve_waiters(item)
+                if written:
+                    settled.append(item)
+        for item in settled:
+            await self._emit_status(item, item.status, result=item.result)
+            self._resolve_waiters(item)
 
     async def _emit_status(self, item: WorkflowQueueItem, status: str, *, result: WorkflowRunResult | None = None) -> None:
         if self.emit is None:

@@ -42,7 +42,7 @@ function harness({autoFrame = false} = {}) {
     if(args.request.kind==='feed') {
       microphones.push(args.request)
       return {text:'A😀B tail',speaking:true,short_pause:marker,
-        speech_events:[{seq:0,turn:0,kind:'stt_commit',text:'A😀B'}],aligned_breaks:[{turn:0,audio_ms:640,offset:3}]}
+        speech_events:[{seq:0,turn:0,kind:'stt_commit',text:'A😀B'}],native_breaks:[{turn:0,audio_ms:640,offset:3}]}
     }
     return {ready:['mixed'],turns_ready:true}
   })
@@ -178,4 +178,69 @@ it('sends a stop for a native start acknowledgement arriving after exit',async()
   await vi.waitFor(()=>expect(f.bodies.filter(row=>row.action==='stop')).toHaveLength(2))
   expect(mock.mic).not.toHaveBeenCalled()
   expect(f.route.getState().phase).toBe('idle')
+})
+
+it('starts exactly one checked recognition request while the native screen is still starting', async()=>{
+  const f=harness({autoFrame:true})
+  let screenReady!: (row:object)=>void
+  f.startResponse(()=>new Promise(resolve=>{screenReady=resolve}))
+  const starting=f.route.start(selected)
+  try {
+    await vi.waitFor(()=>expect(mock.native.mock.calls.filter(([command])=>command==='native_dictation')).toEqual([
+      ['native_dictation',{request:{kind:'begin',id:expect.stringMatching(/^[0-9a-f]{32}$/),pack:'mixed',turns:true,boundarySource:'stt_native_punctuation'}}],
+    ]))
+    expect(mock.mic).not.toHaveBeenCalled()
+  }finally{
+    screenReady({ok:true,state:'active',firstFrameReceivedAt:1000})
+    await starting
+    await f.route.stop()
+  }
+})
+
+it('sends the late recognition session back to idle when stopped during startup',async()=>{
+  const f=harness({autoFrame:true})
+  const base=mock.native.getMockImplementation()!
+  let acknowledge!: (row:object)=>void
+  mock.native.mockImplementation((command,args)=>command==='native_dictation'&&args.request.kind==='begin'
+    ? new Promise(resolve=>{acknowledge=resolve}) : base(command,args))
+  const opening=f.route.start(selected)
+  await vi.waitFor(()=>expect(acknowledge).toBeTypeOf('function'))
+  await f.route.stop()
+  acknowledge({boundarySource:'stt_native_punctuation'})
+  await opening
+  expect(mock.mic).not.toHaveBeenCalled()
+  const native=mock.native.mock.calls.filter(([command])=>command==='native_dictation')
+  const begin=native.find(([,a])=>a.request.kind==='begin')?.[1].request
+  const cancelled=native.filter(([,a])=>a.request.kind==='abort').map(([,a])=>a.request.id)
+  expect(cancelled).toContain(begin?.id)
+  expect(f.route.getState().phase).toBe('idle')
+})
+
+it('retires a cancelled cold stream before starting recognition for the next run',async()=>{
+  const f=harness({autoFrame:true})
+  const base=mock.native.getMockImplementation()!
+  let cold!: (row:object)=>void
+  let begins=0
+  mock.native.mockImplementation((command,args)=>{
+    if(command==='native_dictation'&&args.request.kind==='begin'&&++begins===1)
+      return new Promise(resolve=>{cold=resolve})
+    return base(command,args)
+  })
+  const abandoned=f.route.start(selected)
+  await vi.waitFor(()=>expect(cold).toBeTypeOf('function'))
+  await f.route.stop()
+  const resumed=f.route.start(selected)
+  try{
+    await Promise.resolve()
+    expect(begins).toBe(1)
+    cold({boundarySource:'stt_native_punctuation'})
+    await abandoned
+    await resumed
+    const requests=mock.native.mock.calls.filter(([command])=>command==='native_dictation').map(([,a])=>a.request)
+    const [old,abort,current]=requests
+    expect(requests.map(r=>r.kind)).toEqual(['begin','abort','begin'])
+    expect(abort.id).toBe(old.id)
+    expect(current.id).not.toBe(old.id)
+    expect(mock.mic).toHaveBeenCalledOnce()
+  }finally{await f.route.stop()}
 })

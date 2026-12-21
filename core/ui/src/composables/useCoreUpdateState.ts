@@ -400,7 +400,7 @@ export function useCoreUpdateState(requestRpc: CoreUpdateRequestRpc) {
       // so the host performs a real exit. If there is no quit bridge (browser)
       // or the exit fails, the app is still here: keep the step retryable
       // instead of showing an install that is waiting for nothing.
-      // (安装需要退出程序，退出失败时给出原因并保留已校验安装包。)
+      // user:“用户说无法自动更新”+(安装需要退出程序，退出失败时给出原因并保留已校验安装包。)
       if (payload.quit === true && !(await quitApp())) {
         throw new Error(t('无法退出 Sunday。请完全退出应用，让安装程序继续。'))
       }

@@ -9,7 +9,7 @@ import { isUsable } from '@/app/remoteReconnect.ts'
 import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
 import AndroidApp from './AndroidApp.vue'
 import { desktopWorkbenchOwnership } from './androidRemoteFlow.ts'
-import '@/styles/platform/android-frame.css'
+import '@/styles/android-frame.css'
 
 /**
  * Android entry point.

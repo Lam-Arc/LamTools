@@ -264,7 +264,7 @@ def test_only_cold_start_uses_longer_deadline(tmp_path):
 
     voice = Dictation(tmp_path)
     waits = []
-    voice.loaded = ('mixed', False)
+    voice.loaded = ('mixed', False, False)
     voice.process = SimpleNamespace(is_alive=lambda: True)
     voice.pipe = SimpleNamespace(send_bytes=lambda _: None, poll=lambda t: not waits.append(t),
                                  recv_bytes=lambda _: b'+')

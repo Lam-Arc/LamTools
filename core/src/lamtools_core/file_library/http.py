@@ -40,14 +40,14 @@ _RESERVED = {"CON", "PRN", "AUX", "NUL", *("COM" + str(n) for n in range(10)), *
 
 
 class ReceiveImport(BaseModel):
-    # Legacy date directory, desktop host receipt or mobile stage. Never a caller-supplied absolute path.
+    # A desktop receipt has a dated in-box location. Android passes a native
+    # staging key, never the phone's cache path and never a Windows path.
     receipt_id: str = Field(min_length=1, max_length=128)
     from_peer: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=300)
     size: int = Field(ge=0, le=_MAX_BYTES)
     relative: str | None = Field(default=None, max_length=380)
     staging_key: str | None = Field(default=None, min_length=64, max_length=64)
-    desktop_key: str | None = Field(default=None, min_length=64, max_length=64)
 
 
 class ImportConflict(ValueError):
@@ -81,10 +81,8 @@ def _within(root: Path, *parts: str, make_dirs: bool = False) -> Path:
 def _receipt_identity(item: ReceiveImport) -> dict[str, Any]:
     if not _TOKEN.fullmatch(item.receipt_id) or not _TOKEN.fullmatch(item.from_peer):
         raise ValueError("传输回执无效")
-    if sum(map(bool, (item.relative, item.staging_key, item.desktop_key))) != 1:
+    if bool(item.relative) == bool(item.staging_key):
         raise ValueError("回执必须来自一个明确的本机接收目录")
-    if item.desktop_key and not _STAGE_KEY.fullmatch(item.desktop_key):
-        raise ValueError("电脑收件回执无效")
     if item.staging_key and (
         not _STAGE_KEY.fullmatch(item.staging_key)
         or item.staging_key != hashlib.sha256(f"{item.from_peer}:{item.receipt_id}".encode()).hexdigest()
@@ -101,14 +99,11 @@ def _receipt_identity(item: ReceiveImport) -> dict[str, Any]:
         name = "_" + name
     return {
         "peer": item.from_peer, "id": item.receipt_id, "original_name": item.name,
-        "name": name, "size": item.size, "source_ref": item.relative or item.staging_key or item.desktop_key,
+        "name": name, "size": item.size, "source_ref": item.relative or item.staging_key,
     }
 
 
 def _source(data_dir: Path, item: ReceiveImport) -> Path:
-    if item.desktop_key:
-        from .desktop_inbox import desktop_source
-        return desktop_source(item)
     if item.relative:
         home = os.environ.get("LAMTOOLS_HOME")
         received_root = _within(Path(home) if home else data_dir, "received")

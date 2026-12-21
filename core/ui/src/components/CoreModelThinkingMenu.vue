@@ -136,7 +136,16 @@
               </section>
             </div>
 
-            <div v-if="displayedModelOptions.length === 0" class="core-model-thinking-menu__empty"><SundayStatus :kind="modelLoading ? 'loading' : 'empty'">{{ modelLoading ? t("正在加载模型…") : t("暂无可用模型") }}</SundayStatus></div>
+            <div v-if="allowModelCreate || displayedModelOptions.length === 0" class="core-model-thinking-menu__model-footer">
+              <div v-if="displayedModelOptions.length === 0" class="core-model-thinking-menu__empty">
+                <SundayStatus :kind="modelLoading ? 'loading' : 'empty'">{{ modelLoading ? t("正在加载模型…") : t("暂无可用模型") }}</SundayStatus>
+              </div>
+              <button v-if="allowModelCreate" class="core-model-thinking-menu__add-model" type="button"
+                data-model-thinking-add-model @click="addModel">
+                <Plus :size="14" :stroke-width="1.9" aria-hidden="true" />
+                <span>{{ t('新增模型') }}</span>
+              </button>
+            </div>
           </section>
 
           <aside v-if="!modelOnly" class="core-model-thinking-menu__thinking-column" :aria-label="t('思考强度')">
@@ -157,7 +166,7 @@
                 @update:model-value="selectThinking"
               />
             </div>
-            <p v-else class="core-model-thinking-menu__empty-thinking"><SundayStatus kind="notice">{{ t("当前模型没有可调的思考等级") }}</SundayStatus></p>
+            <p v-else class="core-model-thinking-menu__empty-thinking">{{ t("当前模型没有可调的思考等级") }}</p>
           </aside>
         </div>
       </section>
@@ -173,7 +182,7 @@ import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { gsap } from 'gsap'
-import { Brain, Check, ChevronDown } from 'lucide-vue-next'
+import { Brain, Check, ChevronDown, Plus } from 'lucide-vue-next'
 import { normalizeCoreThinkingMode, type CoreModelCatalogView, type CoreSelectOption, type CoreThinkingMode, type CoreThinkingModeOption } from '@/composer/execution.ts'
 import { thinkingLevelColor } from '@/composer/thinkingPalette.ts'
 import CoreModelCatalogViewToggle from '@/components/CoreModelCatalogViewToggle.vue'
@@ -195,6 +204,7 @@ const props = withDefaults(defineProps<{
   shallowLabel?: string
   disabled?: boolean
   modelOnly?: boolean
+  allowModelCreate?: boolean
 }>(), {
   modelValue: '',
   modelOptions: () => [],
@@ -209,6 +219,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  'add-model': [providerId?: string]
   'update:modelValue': [value: string]
   'update:catalogView': [value: CoreModelCatalogView]
   'update:thinkingMode': [value: string]
@@ -574,6 +585,14 @@ watch(() => props.disabled, value => {
   panel.value?.hidePopover?.(); open.value = false; closing = false; groupMenuOpen.value = false
 }, { flush: 'sync' })
 
+function addModel(): void {
+  if (props.disabled || !props.allowModelCreate) return
+  const key = activeGroupKey.value
+  const providerId = props.catalogView === 'provider' && key.startsWith('provider:') ? key.slice('provider:'.length) : undefined
+  close()
+  emit('add-model', providerId)
+}
+
 function selectModel(option: CoreSelectOption): void {
   if (props.disabled || option.disabled) return
   emit('update:modelValue', option.value)
@@ -676,6 +695,7 @@ onUnmounted(() => {
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -729,6 +749,7 @@ onUnmounted(() => {
   width: 5px;
   height: 5px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--thinking-color);
   box-shadow: 0 0 7px color-mix(in srgb, var(--thinking-color) 55%, transparent);
   transition:
@@ -790,6 +811,7 @@ onUnmounted(() => {
   inset: 0;
   --optical-glass-surface: var(--theme-composer-solid, var(--theme-main-solid));
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   opacity: var(--thinking-card-reveal, 1);
   transform: scaleX(calc(0.9 + 0.1 * var(--thinking-card-reveal, 1)));
   transform-origin: left center;
@@ -844,6 +866,7 @@ onUnmounted(() => {
   inset: calc(-1 * var(--space-2));
   --optical-glass-surface: var(--theme-composer-solid, var(--theme-main-solid));
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   pointer-events: none;
 }
 
@@ -875,6 +898,7 @@ onUnmounted(() => {
   padding: 0 var(--space-2);
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -927,6 +951,7 @@ onUnmounted(() => {
   padding: var(--space-1);
   --optical-glass-surface: var(--theme-composer-solid, var(--theme-main-solid));
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .core-model-thinking-menu__group-option {
@@ -934,6 +959,7 @@ onUnmounted(() => {
   padding: 2px var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1031,6 +1057,7 @@ onUnmounted(() => {
   inset: 0;
   z-index: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   opacity: 0;
   pointer-events: none;
   background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
@@ -1079,6 +1106,42 @@ onUnmounted(() => {
   font-size: 11px;
 }
 
+.core-model-thinking-menu__model-footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px var(--space-1);
+  min-width: 0;
+}
+.core-model-thinking-menu__add-model {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 30px;
+  margin-inline-start: auto;
+  padding: 0 var(--space-2);
+  color: var(--text);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border: 0;
+  border-radius: var(--radius-pill, 999px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.core-model-thinking-menu__add-model:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.core-model-thinking-menu__add-model:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .core-model-thinking-menu__add-model { min-height: 44px; }
+}
+
 /* user:“条紧邻模型的滚动条那里”+(思考列只剩轨道和节点，紧贴模型列表右缘)。 */
 .core-model-thinking-menu__thinking-column {
   grid-area: thinking;
@@ -1095,6 +1158,7 @@ onUnmounted(() => {
   min-width: 0;
   padding: 3px var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: color-mix(in srgb, var(--text) 82%, transparent);
   font-size: 11px;

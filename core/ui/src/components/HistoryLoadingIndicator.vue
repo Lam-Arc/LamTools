@@ -194,6 +194,7 @@ onBeforeUnmount(() => {
   padding: var(--space-3) var(--space-4);
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 10%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 4%, transparent);
 }
 
@@ -227,6 +228,7 @@ onBeforeUnmount(() => {
   display: block;
   height: var(--space-2);
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--theme-main-text) 13%, transparent);
 }
 

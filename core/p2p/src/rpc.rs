@@ -72,7 +72,7 @@ impl CoreRpc {
                     .map_err(|_| anyhow::anyhow!("invalid bearer token"))?,
             );
         }
-        // (Windows 套接字缓冲区暂时耗尽时，有限退避后再连本机 Core)。
+        // user:“查修”+(Windows 套接字缓冲区暂时耗尽时，有限退避后再连本机 Core)。
         let mut retries = [Duration::from_millis(250), Duration::from_secs(1)].into_iter();
         let mut socket = loop {
             match tokio_tungstenite::connect_async(request.clone()).await {
@@ -232,7 +232,7 @@ impl CoreRpc {
             // `is_dead()` 还是 false，上层就不会重建，之后每条 RPC 都报「RPC 通道已关闭」，
             // 一直错到重新配对为止。
             writer_dead.store(true, Ordering::SeqCst);
-            // (关闭桥时释放 WebSocket 的读写两半，避免重连和回放累积旧套接字)。
+            // user:“查修”+(关闭桥时释放 WebSocket 的读写两半，避免重连和回放累积旧套接字)。
             let _ = tokio::time::timeout(Duration::from_millis(250), sink.close()).await;
             reader.abort();
             for (_, sender) in writer_pending.lock().await.drain() {
@@ -292,7 +292,7 @@ fn resume_request(thread: &str, last_seen_seq: u64) -> Value {
         "params": {
             "thread_id": thread,
             "last_seen_seq": last_seen_seq,
-            // (桥启动只恢复订阅，后台事件泵负责分页补传)。
+            // user:“按需分页传”+(桥启动只恢复订阅，后台事件泵负责分页补传)。
             "include_snapshot": false,
             "limit": 1,
             "replay_page_bytes": 64 * 1024,

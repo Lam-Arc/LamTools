@@ -280,6 +280,7 @@ function progressLabel(block: PluginBlock): string {
 .plugin-region-card {
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 10px 12px;
   display: grid;
   gap: 8px;

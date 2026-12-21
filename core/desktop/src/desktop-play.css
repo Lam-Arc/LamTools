@@ -1,10 +1,10 @@
 :root{color-scheme:dark;background:transparent;font:13px system-ui,sans-serif;color:#ebf3ff}
 *{box-sizing:border-box}
 body{margin:0}
-main{height:100vh;padding:14px;border:1px solid #354459;border-radius:16px;display:flex;flex-direction:column;background:#141a26f5;gap:6px}
+main{height:100vh;padding:14px;border:1px solid #354459;border-radius:16px; corner-shape: var(--sunday-g2-corner, superellipse(2));display:flex;flex-direction:column;background:#141a26f5;gap:6px}
 header{display:flex;align-items:center;justify-content:space-between;gap:8px}
 h1{font-size:16px;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-button{flex:none;border:1px solid #384a5f;border-radius:8px;background:#202b3b;color:inherit;font:20px system-ui;padding:0 9px}
+button{flex:none;border:1px solid #384a5f;border-radius:8px; corner-shape: var(--sunday-g2-corner, superellipse(2));background:#202b3b;color:inherit;font:20px system-ui;padding:0 9px}
 p{margin:0;color:#aabdd5}
 canvas{align-self:center;flex:1;min-height:0;object-fit:contain;max-width:100%;cursor:pointer}
 canvas:focus-visible,button:focus-visible{outline:2px solid #76cffb;outline-offset:2px}

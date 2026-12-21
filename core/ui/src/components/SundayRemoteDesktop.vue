@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import RemoteConnectionProgress from './RemoteConnectionProgress.vue'
-import CoreConfirmDialog from './CoreConfirmDialog.vue'
-import { keyboardOverlap, LinkQuality, loadViewerPreferences, predictPointer, saveViewerPreferences, type FrameRate } from '@/remote-desktop/viewer-comfort'
-import { ArrowLeft, ChevronDown, Keyboard, Monitor, MousePointer2, PlugZap, Settings2 } from 'lucide-vue-next'
+import { ArrowLeft, Keyboard, Monitor, MousePointer2, PlugZap, Settings2, X } from 'lucide-vue-next'
 import CoreMessageSurface from './CoreMessageSurface.vue'
 import RemoteSessionControls from './RemoteSessionControls.vue'
 import RemoteFileTransfer from './RemoteFileTransfer.vue'
@@ -45,10 +43,10 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const status = ref<'idle' | 'requesting' | 'pending' | 'active' | 'error'>('idle')
 const message = ref('')
-type OpenFailure = 'permission' | 'busy' | 'unavailable' | 'viewer' | 'password'
+type OpenFailure = 'permission' | 'busy' | 'unavailable' | 'viewer' | 'reauthorize'
 const openFailure = ref<OpenFailure>()
 const openFailures = {
-  password: { title: '连接密码未通过验证', hint: '请核对电脑端 Sunday 显示的密码，注意区分大小写。', retry: true },
+  reauthorize: { title: '需要重新授权远控', hint: '请在电脑的「设备连接」中重新允许这台设备远控，再连接。', retry: false },
   permission: { title: '无法确认远控权限', hint: '请在电脑上确认此设备获准远控。返回不会取消配对。', retry: false },
   busy: { title: '电脑正在被控制', hint: '等另一台设备退出远控后再试。', retry: true },
   unavailable: { title: '电脑端远控不可用', hint: '请确认电脑运行支持原生远控的 Sunday。', retry: false },
@@ -59,6 +57,12 @@ const canvas = ref<HTMLCanvasElement>()
 const mediaDrawn = ref(false)
 const mediaRecovery = ref<'repair' | 'reconnect' | null>(null)
 const mediaRecovering = computed(() => mediaRecovery.value !== null)
+// A frozen canvas is not a recovered picture. Only a new paint sets this
+// marker; the current attempt's control proof still owns permission.
+const recoveryFramePainted = ref(false)
+const pictureRestoredOnly = computed(() => props.nativeMedia && hasPicture.value &&
+  recoveryFramePainted.value && !mediaGeneration.value && !viewOnly.value && status.value === 'active')
+const pictureRestoredNotice = '画面已恢复，正在恢复操作'
 const mediaRecoveryLabel = computed(() => mediaRecovery.value === 'repair'
   ? '正在恢复画面，暂不能操作' : '正在重连，暂不能操作')
 const clipboardOffered = ref(false)
@@ -91,27 +95,20 @@ const videoRoundTrip = ref<number>()
 const hasPicture = computed(() => props.nativeMedia ? mediaDrawn.value : Boolean(frameUrl.value))
 const startupEpoch = ref(0)
 const hasOpenedPicture = ref(false)
-// (阅读说明和输密码不占用首帧等待时间)。
-const waitingForPassword = ref(false)
 const startupStage = computed(() => {
   if (!props.paired || hasPicture.value || status.value === 'error' || status.value === 'idle') return null
-  if (waitingForPassword.value) return 'password'
+  if (status.value === 'pending') return 'waiting'
   if (mediaRecovering.value) return 'reconnecting'
   if (status.value === 'requesting') return 'requesting'
-  if (status.value === 'pending') return 'waiting'
   if (hasOpenedPicture.value && displayStatus.value) return null
   return 'receiving'
 })
-// (用实际的连接阶段更新提示，保留同一个取消入口)。
-const recoveryDetail = ref('')
 const startupTitle = computed(() => startupStage.value === 'reconnecting' ? '正在重连'
-  : startupStage.value === 'password' ? '请输入连接密码'
   : startupStage.value === 'waiting' ? '等待电脑确认' : '正在连接电脑')
 const startupDetail = computed(() => displayStatus.value || (
-  startupStage.value === 'password' ? '请在本机输入连接密码。'
-    : startupStage.value === 'waiting' ? '请在被控电脑上确认这次连接。'
+  startupStage.value === 'waiting' ? '请在被控电脑上确认这次连接。'
     : startupStage.value === 'receiving' ? '正在接收桌面画面。'
-      : startupStage.value === 'reconnecting' ? recoveryDetail.value || '正在恢复桌面画面，暂不能操作。' : '正在打开桌面。'
+      : startupStage.value === 'reconnecting' ? '正在恢复桌面画面，暂不能操作。' : '正在打开桌面。'
 ))
 
 let mediaRun: AbortController | undefined
@@ -119,10 +116,7 @@ let terminalMedia: { owner: AbortController; pending: Promise<void> } | undefine
 let sessionTransport: typeof props.send | undefined
 let sessionMedia: typeof props.nativeMedia
 const originalNativeSelected = ref(false)
-// (仅在原会话恢复期间透出原生端的临时画面，取消、失败和切换设备立即遮住)。
-const frozen = computed(() => hasOpenedPicture.value && mediaRecovering.value && !hasPicture.value &&
-  Boolean(props.nativeMedia?.port.crossDesk) && !waitingForPassword.value && status.value !== 'error')
-watch(() => (originalNativeSelected.value && mediaDrawn.value) || frozen.value, visible => {
+watch(() => originalNativeSelected.value && mediaDrawn.value, visible => {
   // The Surface is behind the existing Android WebView. Do not let the
   // previous workbench paint its opaque root into the video region.
   document.documentElement.classList.toggle('sunday-original-native-compositing', visible)
@@ -148,6 +142,7 @@ function retireMedia(keepPicture = false) {
   clearKeyboardGeneration()
   if (!keepPicture) mediaDrawn.value = false
   mediaRecovery.value = null
+  recoveryFramePainted.value = false
   resetFrameInput()
 }
 const viewportScale = ref(1)
@@ -175,9 +170,8 @@ const safetySettings = ref(initialRemoteSafetySettings())
 const hostActionBusy = ref(false)
 const hostActionsDisabled = computed(() => !enhanced.value || status.value !== 'active' || viewOnly.value
   || Boolean(props.nativeMedia && !mediaGeneration.value))
-// (缩放本次会话的相对指针移动，画面上的绝对定位保持准确)。
-const prefs = loadViewerPreferences(props.nativeMedia?.peer)
-const mouseSensitivity = ref(prefs.sensitivity)
+// user:“鼠标可设置传递灵敏度”+(缩放本次会话的相对指针移动，画面上的绝对定位保持准确)。
+const mouseSensitivity = ref(100)
 const microphone = ref(false)
 const peripheralDevices = ref<Record<PeripheralPage, string[]>>({ mouse: [], 'peripheral-keyboard': [], gamepad: [] })
 
@@ -205,37 +199,14 @@ function refreshGamepads() {
   }
 }
 watch(viewOnly, enabled => { if (enabled) clearClipboardAction() }, { flush: 'sync' })
-const pointerMode = ref(prefs.mode)
-const showMouse = ref(prefs.mouse)
-const smartMouse = ref(prefs.smart)
-const showStats = ref(prefs.stats)
-// (全屏动作通过侧边胶囊进入，无需唤出上下栏)。
-const full = ref(prefs.full)
-const confirmExit = ref(false)
-function haptic() {
-  if (document.hidden) return
-  if (originalNative?.haptic) return originalNative.haptic()
-  try { navigator.vibrate?.(12) } catch { /* optional device feedback */ }
-}
-let viewerActivity: (() => void) | undefined
-watch(pointerMode, haptic)
+const pointerMode = ref<'trackpad' | 'pointer'>('trackpad')
+const showMouse = ref(false)
+const smartMouse = ref(true)
+const showStats = ref(false)
+// user:“悬浮圆钮点击或纵向拉长为竖胶囊”+(全屏动作通过侧边胶囊进入，无需唤出上下栏)。
+const full = ref(true)
 const dockOpen = ref(false)
-const dockSide = ref(prefs.side)
-const adaptive = ref(prefs.adaptive)
-const preferredRate = ref(prefs.rate)
-const weakLink = ref(false)
-const visualInset = ref(0)
-function measureKeyboard() {
-  const vv = window.visualViewport
-  visualInset.value = vv && panel.value === 'keyboard' ? keyboardOverlap(window.innerHeight, vv.height, vv.offsetTop, vv.scale) : 0
-  void nextTick(updatePointer)
-}
-watch(panel, measureKeyboard)
-// (按设备记住操作与显示设置，不保存本次控制权限或任何输入内容)。
-watch([dockSide, pointerMode, mouseSensitivity, showStats, showMouse, smartMouse, full, adaptive, preferredRate], () => {
-  saveViewerPreferences(props.nativeMedia?.peer, { side:dockSide.value, mode:pointerMode.value, sensitivity:mouseSensitivity.value,
-    stats:showStats.value, mouse:showMouse.value, smart:smartMouse.value, full:full.value, adaptive:adaptive.value, rate:preferredRate.value })
-})
+const dockSide = ref<'left' | 'right'>('right')
 watch(full, () => { dockOpen.value = false })
 
 function setDockOpen(open: boolean) {
@@ -245,29 +216,16 @@ function setDockOpen(open: boolean) {
 const enhanced = ref(false)
 const keyboardEntry = ref<HTMLInputElement>()
 const keyboardDraft = ref('')
-// (区分从未发出的草稿和结果未知的文字，只显示数量，避免泄露输入内容)。
-const deliveryUncertain = ref(false)
-const draftLength = computed(() => Array.from(keyboardDraft.value).length)
-watch(keyboardDraft, text => { if (!text) deliveryUncertain.value = false }, { flush: 'sync' })
 const keyboardBusy = ref(false)
 const composing = ref(false)
 const keyboardMode = ref<'ime' | 'shortcuts' | 'computer'>('ime')
 const keyboardTabs = [['ime', '本机键盘'], ['shortcuts', '快捷键'], ['computer', '电脑按键']] as const
-// (退格按完整字符删除，组合表情与变音符号不拆开)。
-const segments = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, {granularity:'grapheme'}) : undefined
-function removeLast(text: string) {
-  const last = segments?.segment(text).containing(text.length - 1)
-  return last ? text.slice(0, last.index) : Array.from(text).slice(0,-1).join('')
-}
 const sentinel = '\u200b'
-let inputQueue = Promise.resolve()
+let keyboardQueue = Promise.resolve()
 let imeRevision = 0
 const commonKeys = [['Backspace', 'backspace'], ['Enter', 'enter']] as const
 const extraKeys = [['Esc', ['esc']], ['Tab', ['tab']], ['↑', ['up']], ['↓', ['down']], ['←', ['left']], ['→', ['right']], ['Ctrl+A', ['ctrl','a']], ['Ctrl+C', ['ctrl','c']], ['Ctrl+V', ['ctrl','v']], ['Alt+Tab', ['alt','tab']]] as const
 const keyboardAllowed = computed(() => enhanced.value && !viewOnly.value && status.value === 'active' && (!props.nativeMedia || Boolean(mediaGeneration.value)))
-// (同一画面短暂失去控制权时保留本地输入法，发送仍须当前授权)。
-const keepLocalIme = computed(() => originalNativeSelected.value && mediaDrawn.value && !mediaRecovering.value
-  && !viewOnly.value && status.value === 'active' && panel.value === 'keyboard' && keyboardMode.value === 'ime')
 const liveHover = ref(false)
 const trackpadMode = computed(() => enhanced.value && pointerMode.value === 'trackpad')
 const explicitPointer = computed(() => enhanced.value && pointerMode.value === 'pointer')
@@ -290,20 +248,6 @@ const displayUnconfirmed = '未能确认显示设置是否已应用。'
 const displayStatus = computed(() => displayChange.value
   ? displayChange.value.unconfirmed ? '设置未确认，正在恢复画面' : '正在应用显示设置'
   : '')
-// (仅延迟显示控制暂停提示，实际输入权限仍立即生效)。
-const controlNotice = ref('')
-let hadControl = false
-watch([hasPicture, mediaGeneration, originalNativeSelected, viewOnly, mediaRecovering, displayStatus, status],
-  ([picture, generation, original, watching, recovering, display, state], _, cleanup) => {
-    controlNotice.value = ''
-    if (!picture || !original || state !== 'active') { hadControl = false; return }
-    if (generation) { hadControl = true; return }
-    if (watching || recovering || display) return
-    const delay = setTimeout(() => {
-      controlNotice.value = hadControl ? '正在恢复控制' : '正在启用控制'
-    }, 500)
-    cleanup(() => clearTimeout(delay))
-  }, { flush: 'sync' })
 const videoBitrateOverride = ref<number | null>()
 const videoBitrateTarget = ref<number>()
 
@@ -329,36 +273,13 @@ const displays = ref<{ id: number; width: number; height: number; primary: boole
 const cursor = ref({ x: .5, y: .5 })
 type Point = { x: number; y: number }
 const cursorPos = ref<Point>()
-// (最多提前显示约六毫秒，鼠标命令始终使用真实位置，停手即归位)。
-let lastPointer: { x:number; y:number; time:number } | undefined
-let settlePointer: ReturnType<typeof setTimeout> | undefined
-function settlePrediction() {
-  clearTimeout(settlePointer)
-  if (lastPointer) updatePointer()
-  lastPointer = undefined
-}
-function previewMovement(time: number) {
-  const actual = cursorPos.value
-  const bounds = surface()?.getBoundingClientRect()
-  if (!actual || !bounds || !originalNativeSelected.value || zoomed.value) return
-  const previous = lastPointer
-  lastPointer = { ...actual, time }
-  if (!previous) return
-  const dt = time - previous.time
-  cursorPos.value = {
-    x: Math.max(bounds.left, Math.min(bounds.right, predictPointer(actual.x, actual.x - previous.x, dt))),
-    y: Math.max(bounds.top, Math.min(bounds.bottom, predictPointer(actual.y, actual.y - previous.y, dt))),
-  }
-  clearTimeout(settlePointer)
-  settlePointer = setTimeout(settlePrediction, 30)
-}
 const dimensions = ref('')
 const frameAspect = ref(16 / 9)
 const stats = ref({ fps: 0, kbps: 0, ms: 0, seconds: 0, hostCaptureMs: null as number | null, hostEncodeMs: null as number | null })
 const nativeStats = ref<{ fps: number; videoMbps: number }>()
 let nativeCounts: { frames: number; bytes: number } | undefined
 const NATIVE_WINDOW_MS = 3000
-watch(() => props.nativeMedia && !originalNativeSelected.value && (showStats.value || panel.value === 'network') ? mediaGeneration.value : '',
+watch(() => props.nativeMedia && (showStats.value || panel.value === 'network') ? mediaGeneration.value : '',
   (generation, _previous, onCleanup) => {
     nativeStats.value = undefined
     if (!generation) return
@@ -409,32 +330,7 @@ const TAP_TIME = 350
 const SCROLL_NOTCH = 34
 const MOTION_INTERVAL = 50
 const touches = new Map<number, { start: Point; last: Point }>()
-let gesture: { pointerType: string; startTime: number; fingers: number; moved: boolean; scroll: number } | undefined
-// (长按松手为右键，拖动松手一次提交完整手势，断线不遗留按下状态)。
-const dragStart = ref<Point>()
-let holdTimer: ReturnType<typeof setTimeout> | undefined
-function cancelHold() {
-  clearTimeout(holdTimer)
-  dragStart.value = undefined
-}
-let wheelRemainder = 0
-let lastWheel = -Infinity
-function wheel(event: WheelEvent) {
-  if (!canInput() || event.ctrlKey || !event.deltaY || dragStart.value) return
-  event.preventDefault()
-  viewerActivity?.()
-  const now = performance.now()
-  if (now - lastWheel > 220 || Math.sign(wheelRemainder) === Math.sign(event.deltaY)) wheelRemainder = 0
-  lastWheel = now
-  wheelRemainder -= event.deltaY * (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? 360 : 1)
-  const steps = Math.trunc(wheelRemainder / 60)
-  if (!steps) return
-  wheelRemainder -= steps * 60
-  const queued = pendingMotion?.op === 'scroll' ? pendingMotion.delta : 0
-  const delta = Math.max(-12, Math.min(12, queued + steps))
-  pendingMotion = delta ? { op:'scroll', point:{...cursor.value}, delta } : undefined
-  scheduleMotion()
-}
+let gesture: { startTime: number; fingers: number; moved: boolean; scroll: number } | undefined
 type Motion = { op: 'move'; point: Point } | { op: 'scroll'; point: Point; delta: number }
 let pendingMotion: Motion | undefined
 let motionTimer: ReturnType<typeof setTimeout> | undefined
@@ -447,9 +343,6 @@ function clearPendingMotion() {
   pendingMotion = undefined
 }
 function resetFrameInput() {
-  cancelHold()
-  wheelRemainder = 0
-  settlePrediction()
   ++inputEpoch
   positioningBy = undefined
   clearTimeout(pairTimer)
@@ -461,7 +354,7 @@ function resetFrameInput() {
   clearPendingMotion()
 }
 function canNavigateFrame() {
-  return !disposed && !confirmExit.value && status.value === 'active' && hasPicture.value && !mediaRecovering.value
+  return !disposed && status.value === 'active' && hasPicture.value && !mediaRecovering.value
     && (!panel.value || panel.value === 'keyboard')
 }
 function canInput() {
@@ -480,25 +373,15 @@ function scheduleMotion() {
       motionInFlight = undefined
       scheduleMotion()
     })
-  // (原生移动每帧合并至最新坐标，保留单个在途请求，避免排队追赶)。
-  }, originalNativeSelected.value ? 16 : MOTION_INTERVAL)
+  }, MOTION_INTERVAL)
 }
 async function clickAtCursor(button: 'left' | 'right') {
-  settlePrediction()
   if (!canInput()) return
-  if (button === 'right') haptic()
   const epoch = inputEpoch
   const point = { ...cursor.value }
   if (pendingMotion?.op === 'move') clearPendingMotion()
-  // (点击可能改变电脑的输入目标，与文字和按键同序，悬停不阻塞打字)。
-  const motion = motionInFlight
-  const click = async () => {
-    if (motion) await motion
-    if (epoch === inputEpoch && canInput()) await command('mouse', { point, button })
-  }
-  if (!originalNativeSelected.value) return click()
-  inputQueue = inputQueue.then(click)
-  return inputQueue
+  if (motionInFlight) await motionInFlight
+  if (epoch === inputEpoch && canInput()) await command('mouse', { point, button })
 }
 function photoPoint(clientX: number, clientY: number) {
   const rect = surface()?.getBoundingClientRect()
@@ -530,8 +413,7 @@ function onImageLoad() {
   updatePointer()
 }
 function queueHover() {
-  if (dragStart.value) return
-  if (!liveHover.value || !canInput()) return
+  if (!liveHover.value) return
   pendingMotion = { op: 'move', point: { ...cursor.value } }
   scheduleMotion()
 }
@@ -543,9 +425,6 @@ function placePointer(clientX: number, clientY: number) {
   queueHover()
 }
 function onPointerStart(event: PointerEvent) {
-  viewerActivity?.()
-  settlePrediction()
-  if (keepLocalIme.value) event.preventDefault()
   const nativeTouch = Boolean(props.nativeMedia) && event.pointerType === 'touch'
   if (event.button || !(nativeTouch ? canNavigateFrame() : canInput())
       || (event.target instanceof Element && event.target.closest('button'))) return
@@ -553,21 +432,9 @@ function onPointerStart(event: PointerEvent) {
   if (panel.value === 'keyboard' && props.nativeMedia) event.preventDefault()
   if (trackpadMode.value || nativeTouch) {
     const start = { x: event.clientX, y: event.clientY }
-    // (鼠标和手指不是两根手指，避免误发右键或滚动)。
-    if (gesture && gesture.pointerType !== event.pointerType) return
-    if (!gesture) gesture = { pointerType: event.pointerType, startTime: performance.now(), fingers: 1, moved: false, scroll: 0 }
+    if (!gesture) gesture = { startTime: performance.now(), fingers: 1, moved: false, scroll: 0 }
     touches.set(event.pointerId, { start, last: start })
     gesture.fingers = Math.max(gesture.fingers, touches.size)
-    if (gesture.fingers > 1) cancelHold()
-    else if (originalNativeSelected.value && nativeTouch && canInput() && (!zoomed.value || trackpadMode.value)) {
-      const owner = gesture
-      holdTimer = setTimeout(() => {
-        if (gesture !== owner || owner.moved || owner.fingers !== 1 || !canInput()) return
-        if (explicitPointer.value) placePointer(start.x, start.y)
-        dragStart.value = {...cursor.value}
-        haptic()
-      }, 450)
-    }
     if (gesture.fingers > 1 && pendingMotion?.op === 'move') clearPendingMotion()
     if (nativeTouch && touches.size === 2 && gesture.fingers === 2) {
       const [a,b] = [...touches.values()].map(contact => contact.last)
@@ -578,7 +445,7 @@ function onPointerStart(event: PointerEvent) {
     ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
     return
   }
-  // (指针模式只定位，点击由单独按键触发)。
+  // user:“输入方式分为屏幕触控和鼠标指针模式”+(指针模式只定位，点击由单独按键触发)。
   if (explicitPointer.value && event.target === surface() && positioningBy === undefined) {
     placePointer(event.clientX, event.clientY)
     if (!zoomed.value) {
@@ -589,10 +456,7 @@ function onPointerStart(event: PointerEvent) {
 }
 function onPointerMove(event: PointerEvent) {
   if (explicitPointer.value && !touches.has(event.pointerId)) {
-    if (positioningBy === event.pointerId && !zoomed.value && canInput()) {
-      placePointer(event.clientX, event.clientY)
-      previewMovement(event.timeStamp)
-    }
+    if (positioningBy === event.pointerId && !zoomed.value && canInput()) placePointer(event.clientX, event.clientY)
     return
   }
   const touch = touches.get(event.pointerId)
@@ -604,7 +468,7 @@ function onPointerMove(event: PointerEvent) {
   if (Math.hypot(x - touch.start.x, y - touch.start.y) > TAP_DISTANCE) gesture.moved = true
   const previous = touch.last
   touch.last = { x, y }
-  // (单指相对移动，双指滚动和右击，与鼠标指针的定位区分)。
+  // user:“把屏幕触控改一下”+(单指相对移动，双指滚动和右击，与鼠标指针的定位区分)。
   if (gesture.fingers === 2) {
     if (touches.size !== 2) return
     if (touchPair) { updateTouchPair(); return }
@@ -626,14 +490,11 @@ function onPointerMove(event: PointerEvent) {
       screen.value.scrollLeft -= x - previous.x
       screen.value.scrollTop -= y - previous.y
       updatePointer()
-    } else if (canInput() || keepLocalIme.value) {
-      placePointer(x, y)
-      previewMovement(event.timeStamp)
-    }
+    } else if (canInput()) placePointer(x, y)
     return
   }
   const rect = surface()?.getBoundingClientRect()
-  if ((!canInput() && !keepLocalIme.value) || !gesture.moved || !rect?.width || !rect.height) return
+  if (!canInput() || !gesture.moved || !rect?.width || !rect.height) return
   const origin = wasMoved ? previous : touch.start
   const gain = mouseSensitivity.value / 100
   cursor.value = {
@@ -648,7 +509,6 @@ function onPointerMove(event: PointerEvent) {
     screen.value.scrollTop += cursorY - Math.max(area.top, Math.min(area.bottom - 1, cursorY))
   }
   updatePointer()
-  previewMovement(event.timeStamp)
   queueHover()
 }
 function updateTouchPair(settled = false) {
@@ -679,6 +539,8 @@ function updateTouchPair(settled = false) {
   }
   gesture.moved = true
   if (pair.mode === 'pinch') {
+    // An unimplemented native crop must not zoom the DOM, move the remote cursor or become a scroll.
+    if (originalNativeSelected.value) return
     const revision = ++zoomRevision
     viewportScale.value = Math.max(1, Math.min(4, pair.scale * distance/pair.distance))
     void nextTick(() => {
@@ -688,12 +550,6 @@ function updateTouchPair(settled = false) {
       area.scrollTop += rect.top + pair.anchor.y*rect.height - center.y
       updatePointer()
     })
-    return
-  }
-  if (zoomed.value && screen.value) {
-    screen.value.scrollLeft -= center.x - pair.center.x
-    screen.value.scrollTop -= center.y - pair.center.y
-    pair.center = center
     return
   }
   const movedY = center.y - pair.scrollY
@@ -711,29 +567,14 @@ function updateTouchPair(settled = false) {
 }
 
 function onPointerEnd(event: PointerEvent) {
-  settlePrediction()
   if (positioningBy === event.pointerId) positioningBy = undefined
   if (!gesture || !touches.delete(event.pointerId) || touches.size) return
   const finished = gesture
-  const from = dragStart.value
-  cancelHold()
   gesture = undefined
   clearTimeout(pairTimer)
   pairTimer = undefined
   touchPair = undefined
-  if (from && canInput()) {
-    if (!finished.moved) return void clickAtCursor('right')
-    const point = {...cursor.value}, epoch = inputEpoch, previous = motionInFlight
-    clearPendingMotion()
-    inputQueue = inputQueue.then(async () => {
-      await previous
-      if (epoch === inputEpoch && canInput() && !await command('drag',{from,point})) feedback.value = '拖动未完成，请重试。'
-    })
-    return
-  }
   if (finished.moved || performance.now() - finished.startTime > TAP_TIME) return
-  // (暂停期间的点击可能表示换输入位置，不把原文自动送到别处)。
-  if (!canInput() && keepLocalIme.value) holdForReview()
   if (props.nativeMedia && explicitPointer.value && event.pointerType === 'touch') {
     if (finished.fingers === 1 && canInput()) placePointer(event.clientX, event.clientY)
     return
@@ -784,7 +625,7 @@ async function command(op: string, data?: Record<string, unknown>, quiet = false
     if (isCurrent() && !quiet) feedback.value = '操作未发送，请检查连接后重试'
   }
 }
-// (结束锁屏以被控端确认过的会话设置为准)。
+// user:“把缺失的功能都去补齐”+(结束锁屏以被控端确认过的会话设置为准)。
 async function updateSafety(next: RemoteSafetySettings) {
   const previous = safetySettings.value
   const lockChanged = next.lockOnExit !== previous.lockOnExit
@@ -843,16 +684,6 @@ async function refreshClipboardFlag() {
   } catch { /* status only; no clipboard access is attempted */ }
 }
 
-// (仅在已授权的同一查看器内同步剪贴板，旧电脑未提供能力时不读取本机内容)。
-async function clipboardRequest(text?: string): Promise<TransportHttpResponse> {
-  if (!originalNativeSelected.value) return call('/click','POST',text === undefined
-    ? {op:'clipboard-read'} : {op:'clipboard-write',clipboardText:text})
-  const viewer = originalNative
-  if (!viewer?.clipboard || !clipboardAllowed.value || !mediaGeneration.value || viewOnly.value) throw new Error('Clipboard unavailable')
-  const result = await viewer.clipboard(text)
-  if (viewer !== originalNative || !mediaGeneration.value || !clipboardAllowed.value || viewOnly.value) throw new Error('Clipboard unavailable')
-  return {status:200,headers:{},body:new TextEncoder().encode(JSON.stringify(result))}
-}
 async function useClipboard(direction: 'send' | 'read' | 'manual') {
   if (!sessionMedia || !clipboardAllowed.value || !mediaGeneration.value || clipboardBusy.value
       || viewOnly.value || status.value !== 'active' || panel.value !== 'safety') return
@@ -882,7 +713,8 @@ async function useClipboard(direction: 'send' | 'read' | 'manual') {
       clipboardHint.value = '仅支持不超过 1.5 KiB 的非空纯文本。'
       return
     }
-    const response = await clipboardRequest(text)
+    const response = await call('/click', 'POST', direction === 'read'
+      ? { op:'clipboard-read' } : { op:'clipboard-write', clipboardText:text })
     if (!current()) return
     const reply = json(response)
     if (response.status !== 200) {
@@ -931,7 +763,7 @@ watch(
       try {
         const local = await navigator.clipboard.readText()
         if (!foreground() || clipboardBusy.value) return
-        const response = await clipboardRequest()
+        const response = await call('/click', 'POST', { op: 'clipboard-read' })
         if (!foreground() || clipboardBusy.value) return
         if (response.status === 403) {
           clearClipboardGeneration()
@@ -947,7 +779,7 @@ watch(
           return
         }
         if (change.target === 'remote') {
-          const written = await clipboardRequest(change.text)
+          const written = await call('/click', 'POST', { op: 'clipboard-write', clipboardText: change.text })
           if (written.status !== 200 || !current()) return
         } else {
           if (await navigator.clipboard.readText() !== local || !foreground() || clipboardBusy.value) return
@@ -975,8 +807,7 @@ async function openPanel(next: typeof panel.value) {
   panel.value = panel.value === next ? '' : next
   if (leaveKeyboard) { keyboardEntry.value?.blur(); keyboardMode.value = 'ime'; composing.value = false; imeRevision++ }
   if (panel.value === 'keyboard') focusKeyboard()
-  // 原生页仅显示独立的帧率设置。请求不可用的显示器列表会把错误带到键盘。
-  if (panel.value === 'display' && !originalNativeSelected.value) await command('displays')
+  if (panel.value === 'display') await command('displays')
   if (panel.value === 'gamepad') refreshGamepads()
   if (panel.value === 'safety' && sessionMedia) await refreshClipboardFlag()
 }
@@ -1000,95 +831,27 @@ function setKeyboardMode(mode: typeof keyboardMode.value) {
   if (mode === 'ime') focusKeyboard()
   else { keyboardEntry.value?.blur(); composing.value = false }
 }
-let keyboardEpoch = 0
-// (只在同一输入框短暂等待授权时合并尚未发出的文字，不重试送达状态不明的请求)。
-let pendingText = ''
-type ResumeTarget = { deadline: number; focus: number }
-let focusRevision = 0
-const unsentText = new Set<{ text: string; target?: ResumeTarget }>()
-let pendingDeadline = 0
-let pendingTimer: ReturnType<typeof setTimeout> | undefined
-function takePendingText() {
-  clearTimeout(pendingTimer)
-  pendingTimer = undefined
-  const text = pendingText
-  pendingText = ''
-  return text
-}
-function holdForReview() {
-  focusRevision++
-  if (pendingText) keyboardDraft.value += takePendingText()
-}
-function canResumeTyping(target: ResumeTarget) {
-  return target.focus === focusRevision && keepLocalIme.value && document.activeElement === keyboardEntry.value &&
-    !document.hidden && performance.now() < target.deadline && !keyboardDraft.value
-}
-function bufferText(text: string, target?: ResumeTarget) {
-  if (keyboardDraft.value) { keyboardDraft.value += text; return }
-  if (target && !canResumeTyping(target)) {
-    holdForReview()
-    keyboardDraft.value += text
-    return
-  }
-  if (!pendingText || (target && target.deadline < pendingDeadline)) {
-    clearTimeout(pendingTimer)
-    pendingDeadline = target?.deadline ?? performance.now() + 2000
-    pendingTimer = setTimeout(holdForReview, pendingDeadline - performance.now())
-  }
-  pendingText += text
-}
-function resumeTyping() {
-  if (!pendingText) return
-  const target = { focus: focusRevision, deadline: pendingDeadline }
-  if (!canResumeTyping(target)) return holdForReview()
-  queueKeyboard('text', { text: takePendingText() }, target)
-}
-watch(keepLocalIme, keep => { if (!keep) holdForReview() }, { flush: 'sync' })
-function clearKeyboardGeneration(keepIme = false, sameFrame = false) {
-  keyboardEpoch++
+function clearKeyboardGeneration() {
+  keyboardQueue = Promise.resolve()
   keyboardBusy.value = false
-  // (先接回排队中尚未调用原生接口的文字，再接收中断期间的新字)。
-  if (sameFrame) for (const item of unsentText) bufferText(item.text, item.target)
-  unsentText.clear()
-  if (keepIme) return
-  if (sameFrame) holdForReview()
-  else {
-    inputQueue = Promise.resolve()
-    takePendingText()
-    keyboardDraft.value = ''
-  }
   composing.value = false
   imeRevision++
   if (keyboardEntry.value) keyboardEntry.value.value = sentinel
 }
 function keyboardScope() {
-  const scope = task, generation = mediaGeneration.value, native = Boolean(props.nativeMedia), epoch = keyboardEpoch
-  return () => scope === task && !disposed && epoch === keyboardEpoch && (!native || generation === mediaGeneration.value)
+  const scope = task, generation = mediaGeneration.value, native = Boolean(props.nativeMedia)
+  return () => scope === task && !disposed && (!native || generation === mediaGeneration.value)
 }
-function queueKeyboard(op: 'text' | 'keys', data: Record<string, unknown>, target?: ResumeTarget) {
-  viewerActivity?.()
+function queueKeyboard(op: 'text' | 'keys', data: Record<string, unknown>) {
   const current = keyboardScope()
-  const owner = originalNative
-  const item = op === 'text' && owner ? { text: String(data.text ?? ''), target } : undefined
-  if (item) unsentText.add(item)
-  inputQueue = inputQueue.then(async () => {
-    if (item && !unsentText.delete(item)) return
-    // (排队也计入两秒，真正发送前复核焦点和期限)。
-    if (item?.target && !canResumeTyping(item.target)) {
-      keyboardDraft.value += item.text
-      return
-    }
+  keyboardQueue = keyboardQueue.then(async () => {
     if (!current() || !keyboardAllowed.value) return
-    // (本机有待确认文字时，退格只修改本机草稿，回车不能越过它提交)。
-    if (keyboardDraft.value) {
-      if (op === 'text') keyboardDraft.value += String(data.text ?? '')
-      else if (Array.isArray(data.keys) && data.keys.length === 1 && data.keys[0] === 'backspace' && !keyboardBusy.value)
-        keyboardDraft.value = removeLast(keyboardDraft.value)
+    if (op === 'text' && keyboardDraft.value) {
+      keyboardDraft.value += String(data.text ?? '')
       return
     }
-    if (!(await command(op, data)) && op === 'text' && (current() || (owner && owner === originalNative && keepLocalIme.value))) {
-      deliveryUncertain.value = true
-      keyboardDraft.value = String(data.text ?? '') + keyboardDraft.value + takePendingText()
+    if (!(await command(op, data)) && op === 'text' && current()) {
+      keyboardDraft.value += String(data.text ?? '')
     }
   })
 }
@@ -1100,42 +863,23 @@ function consumeIme(event?: InputEvent) {
   if (!text && !deletion) return
   entry.value = sentinel
   entry.setSelectionRange(1, 1)
-  if (!keyboardAllowed.value) {
-    if (keepLocalIme.value && text) bufferText(text)
-    else if (deletion && pendingText) pendingText = removeLast(pendingText)
-    else if (deletion && keyboardDraft.value && !keyboardBusy.value) keyboardDraft.value = removeLast(keyboardDraft.value)
-    return
-  }
   if (text) queueKeyboard('text', { text })
   else queueKeyboard('keys', { keys: ['backspace'] })
 }
-function finishComposition(event: CompositionEvent) {
+function finishComposition() {
   composing.value = false
   const revision = imeRevision
-  const entry = keyboardEntry.value
-  const before = entry?.value
   // Some WebViews dispatch the final input after compositionend; consume once, whichever lands first.
-  // (部分输入法先给出候选字，输入框还留着拼音，最终 input 已消费时不重复提交)。
-  setTimeout(() => {
-    if (revision !== imeRevision || composing.value || !entry || keyboardEntry.value !== entry || entry.value !== before) return
-    if (event.data && entry.value !== sentinel) entry.value = event.data
-    consumeIme()
-  }, 0)
+  setTimeout(() => { if (revision === imeRevision) consumeIme() }, 0)
 }
-function sendKeyboardDraft() {
+async function sendKeyboardDraft() {
   if (!keyboardAllowed.value || keyboardBusy.value || composing.value || !keyboardDraft.value) return
-  const draft = Array.from(keyboardDraft.value).slice(0, 1024).join('')
+  const draft = keyboardDraft.value
   const current = keyboardScope()
   keyboardBusy.value = true
-  // (手动发送排在定位点击之后，等待时失去控制就留在本地)。
-  inputQueue = inputQueue.then(async () => {
-    try {
-      if (!current() || !keyboardAllowed.value || !keyboardDraft.value.startsWith(draft)) return
-      deliveryUncertain.value = true
-      const sent = await command('text', { text: draft })
-      if (sent && current() && keyboardDraft.value.startsWith(draft)) keyboardDraft.value = keyboardDraft.value.slice(draft.length)
-    } finally { if (current()) keyboardBusy.value = false }
-  })
+  try {
+    if (await command('text', { text: draft }) && current() && keyboardDraft.value === draft) keyboardDraft.value = ''
+  } finally { if (current()) keyboardBusy.value = false }
 }
 function pressRemoteKey(keys: readonly string[]) {
   if (keyboardAllowed.value && !composing.value && !keyboardBusy.value) queueKeyboard('keys', { keys })
@@ -1159,7 +903,6 @@ async function applyDisplay(newMonitor: number | null, newPreset: string, fps?: 
     try {
       const accepted = await viewer.setOriginalRate(fps)
       if (viewer !== originalNative || task !== currentTask || disposed) return
-      if (accepted) { preferredRate.value = fps; adaptive.value = false }
       feedback.value = accepted ? '电脑已确认目标帧率：' + fps + ' FPS。' : '电脑未确认更改，未显示为已应用。'
     } catch {
       if (viewer === originalNative && task === currentTask && !disposed) feedback.value = '电脑未确认更改。'
@@ -1207,7 +950,6 @@ async function applyDisplay(newMonitor: number | null, newPreset: string, fps?: 
   }
 }
 function screenKey(event: KeyboardEvent) {
-  viewerActivity?.()
   if (!enhanced.value || viewOnly.value || panel.value || status.value !== 'active' || (props.nativeMedia && !mediaGeneration.value)) return
   if (event.target instanceof HTMLButtonElement) return
   const key = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', ' ': 'space' } as Record<string,string>)[event.key] ?? event.key.toLowerCase()
@@ -1215,12 +957,11 @@ function screenKey(event: KeyboardEvent) {
   if (key === 'tab' && !event.altKey && !event.ctrlKey) return
   event.preventDefault()
   const keys = [...(event.ctrlKey ? ['ctrl'] : []), ...(event.altKey ? ['alt'] : []), ...(event.shiftKey ? ['shift'] : []), key]
-  // (外接键盘与触屏点击按相同顺序发送，回车不能抢在定位之前)。
-  if (originalNativeSelected.value) queueKeyboard('keys', { keys })
-  else void command('keys', { keys })
+  void command('keys', { keys })
 }
 
 async function toggleZoom() {
+  if (originalNativeSelected.value) { feedback.value = '此版本尚不支持原生画面缩放。'; return }
   if (props.nativeMedia) {
     ++zoomRevision
     viewportScale.value = zoomed.value ? 1 : 2
@@ -1413,7 +1154,7 @@ let ownedOriginalSamples = 0
 let originalTraceStart = 0
 let originalTrace: { stage: OwnedOriginalStage; ms: number }[] = []
 function ownedOriginalStamp(stage: OwnedOriginalStage, replacement = false, target=originalField, started?:number) {
-  // (记录启动阶段和耗时，随现有结束请求交给电脑)。
+  // user:“全部检修，同时丰富日益记录”+(记录启动阶段和耗时，随现有结束请求交给电脑)。
   if (stage === 'request-start') {
     if (!replacement || !originalTrace.length) {
       originalTraceStart = performance.now()
@@ -1459,7 +1200,6 @@ function json(response: TransportHttpResponse) {
 // Overall stage deadlines remain independent of native/transport ACKs. A previously
 // opened and still displayed session has no startup timer, even on a static desktop.
 const stageLimit = {
-  password: [120_000, '输入密码超时，请重新连接。'],
   requesting: [20_000, '电脑连接超时，请重试。'],
   waiting: [125_000, '电脑未在规定时间内确认，请重试。'],
   receiving: [50_000, '未收到远控画面，请重试。'],
@@ -1478,7 +1218,6 @@ watch([startupStage, startupEpoch], ([stage], _, onCleanup) => {
 })
 function disconnect(reason = '', failure?: OpenFailure, diagnosticReason: ViewerDiagnosticReason = reason ? 'failed' : 'closed',
   ownedRecoveryStop?: Promise<TransportHttpResponse | undefined>) {
-  confirmExit.value = false
   ++task
   clearTimeout(timer)
   clearInterval(diagnosticsTimer)
@@ -1514,8 +1253,6 @@ function disconnect(reason = '', failure?: OpenFailure, diagnosticReason: Viewer
   sessionId = ''
   if (originalNativeSelected.value) document.documentElement.classList.remove('sunday-original-native-compositing')
   originalNativeSelected.value = false
-  waitingForPassword.value = false
-  recoveryDetail.value = ''
   originalPort = undefined
   originalRecoveryStopV1 = false
   if (field?.leaseTag && previous) {
@@ -1568,8 +1305,6 @@ function disconnect(reason = '', failure?: OpenFailure, diagnosticReason: Viewer
   displayChange.value = undefined
   videoRate.value = undefined
   videoRates.value = []
-  weakLink.value = false
-  nativeStats.value = undefined
   videoBitrateOverride.value = undefined
   videoBitrateTarget.value = undefined
   if (frameUrl.value) URL.revokeObjectURL(frameUrl.value)
@@ -1592,19 +1327,13 @@ function close() {
   disconnect()
   emit('close')
 }
-function requestExit() {
-  if (!hasPicture.value) return close()
-  resetFrameInput()
-  confirmExit.value = true
-}
 function onBack(event: Event) {
   event.preventDefault()
-  if (confirmExit.value) confirmExit.value = false
-  else if (filesOpen.value) closeFiles()
+  if (filesOpen.value) closeFiles()
   else if (isPeripheralPage(panel.value)) void openPanel('peripherals')
   else if (panel.value) void openPanel(panel.value)
   else if (dockOpen.value) setDockOpen(false)
-  else requestExit()
+  else close()
 }
 function later(current: number, ms: number) {
   if (current === task && !disposed) timer = setTimeout(() => void poll(current), ms)
@@ -1622,10 +1351,7 @@ async function start(replace?: OriginalReplacement) {
   status.value = 'requesting'
   message.value = ''
   openFailure.value = undefined
-  if (replace) {
-    mediaRecovery.value = 'reconnect'
-    recoveryDetail.value = '正在结束上一次连接。'
-  }
+  if (replace) mediaRecovery.value = 'reconnect'
   const originalCandidate = Boolean(replace || props.requireOriginal || props.nativeMedia?.port.crossDesk)
   if (originalCandidate && !props.nativeMedia?.port.crossDesk) {
     return disconnect(openFailures.viewer.hint, 'viewer')
@@ -1647,7 +1373,10 @@ async function start(replace?: OriginalReplacement) {
           ? 'replacement-rejected-receipt' : undefined
       if (rejected) {
         ownedOriginalStamp(rejected, true)
-        return disconnect('\u8fdc\u63a7\u672a\u80fd\u6062\u590d\uff0c\u8bf7\u91cd\u8bd5\u3002')
+        const reason = rejected === 'replacement-rejected-context' ? '设备或连接已切换，请重新打开远控。'
+          : rejected === 'replacement-rejected-native-close' ? '上一次远控未关闭，请稍后重新连接。'
+            : '未能确认上一次远控已结束，请稍后重新连接。'
+        return disconnect(reason)
       }
     }
     sessionTransport = props.send
@@ -1655,7 +1384,6 @@ async function start(replace?: OriginalReplacement) {
     sessionMedia = selected
     if (originalCandidate && selected) beginOriginalField(selected.peer,sessionTransport)
     const requested = performance.now()
-    if (replace) recoveryDetail.value = '正在重新连接电脑。'
     requestUnresolved = true
     if (originalCandidate) ownedOriginalStamp('request-start', Boolean(replace))
     const response = await call('/request', 'POST')
@@ -1665,7 +1393,7 @@ async function start(replace?: OriginalReplacement) {
     // A late response to an abandoned start must not terminate the user's
     // current connection. The server expires unattended sessions itself.
     if (current !== task || disposed) return
-    // (只接收已有 P2P 能直接建立的会话，不回退到第二套凭据或应用)。
+    // user:“用户不应该感觉自己在两个应用来回切换”+(只接收已有 P2P 能直接建立的会话，不回退到第二套凭据或应用)。
     if (reply.engine !== undefined && reply.engine !== 'sunday-native' && reply.engine !== 'crossdesk') {
       return disconnect('电脑返回了当前 Sunday 未启用的远控引擎。')
     }
@@ -1673,6 +1401,10 @@ async function start(replace?: OriginalReplacement) {
       // Only the initial request on the pinned native route has these meanings.
       // Its 403 may reject bridge identity or the device grant; don't guess which.
       if (selected && typeof reply.detail === 'string') {
+        // The pinned host's explicit rejection is not a generic bridge 403.
+        if (replace && response.status === 403 && reply.detail === '这台已配对设备未获远控权限') {
+          return disconnect(openFailures.reauthorize.hint, 'reauthorize', 'remote_ended')
+        }
         const failure = response.status === 403 ? 'permission'
           : response.status === 409 ? 'busy' : response.status === 503 ? 'unavailable' : undefined
         if (failure) return disconnect(openFailures[failure].hint, failure)
@@ -1702,10 +1434,8 @@ async function start(replace?: OriginalReplacement) {
       }
       grantOriginalField(reply.crossDeskDiagnosticsVersion,reply.crossDeskDiagnosticLeaseTag,sessionId,selected.peer,sessionTransport)
       originalPort = availablePort
-      readClipboardFlag(reply)
       originalRecoveryStopV1 = reply.crossDeskRecoveryStopVersion === 1
       originalNativeSelected.value = true
-      if (replace) recoveryDetail.value = '正在接收桌面画面。'
       enhanced.value = true
       liveHover.value = true
       connectedAt = performance.now()
@@ -1743,85 +1473,6 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
   managedRegistrationVersion?: 1) {
   const session = sessionId
   const strictStop = originalRecoveryStopV1
-  // (持续波动时只切换电脑明确支持的帧率，稳定后回到先前档位，手动设置优先)。
-  let quality = new LinkQuality()
-  let nativeClockOffset: number | undefined
-  let restoreRate: FrameRate | undefined
-  let preferenceChecked = false
-  let lastChange = -Infinity
-  let lastSample = -Infinity
-  let statsExpiry: ReturnType<typeof setTimeout> | undefined
-  const tune = async (rate: FrameRate) => {
-    const owner = viewer
-    if (!owner?.setOriginalRate || !stillCurrent() || !mediaGeneration.value || displayBusy.value || viewOnly.value ||
-        !videoRates.value.includes(rate) || !frame || !input || document.hidden || mediaRecovering.value) return false
-    displayBusy.value = true
-    try {
-      return await owner.setOriginalRate(rate) && stillCurrent() && owner === viewer && frame && input
-    } catch { return false }
-    finally { if (stillCurrent() && owner === viewer) displayBusy.value = false }
-  }
-  function applyPreference() {
-    if (preferenceChecked || !frame || !input || !videoRates.value.length || viewOnly.value || !viewer?.setOriginalRate) return
-    preferenceChecked = true
-    const rate = preferredRate.value
-    if (rate && rate !== videoRate.value) void tune(rate)
-  }
-  // (只对持续静止且没有操作的桌面节电，网络正常时在输入或画面活动恢复后提档)。
-  let idleSince: number | undefined
-  let lastMediaMs = -Infinity
-  let idleReduced = false
-  let loweringIdle = false
-  let activityVersion = 0
-  const wakeViewer = () => {
-    activityVersion++
-    idleSince = undefined
-    if (!idleReduced || !adaptive.value || displayBusy.value || !stillCurrent()) return
-    idleReduced = false
-    if (quality.weak) { restoreRate = 60; return }
-    if (videoRate.value === 30) void tune(60)
-  }
-  viewerActivity = wakeViewer
-  function observeActivity(ms:number, fps:number|null, bps:number|null) {
-    if (ms <= lastMediaMs) return
-    if (ms - lastMediaMs > 4500) idleSince = undefined
-    lastMediaMs = ms
-    if (fps == null || bps == null) return
-    if (fps > 3 || bps > 120000 || touches.size || composing.value) return wakeViewer()
-    if (!adaptive.value || !input || viewOnly.value || quality.weak || document.hidden) {
-      idleSince = undefined
-      return
-    }
-    idleSince ??= ms
-    if (ms - idleSince < 30000 || loweringIdle || displayBusy.value || videoRate.value !== 60) return
-    idleSince = ms
-    const version = activityVersion
-    loweringIdle = true
-    void tune(30).then(ok => {
-      loweringIdle = false
-      if (!ok) return
-      idleReduced = true
-      if (version !== activityVersion) wakeViewer()
-    })
-  }
-  function networkSample(ms: number, rtt: number | null, loss: number | null) {
-    if (!stillCurrent() || !frame || !input || document.hidden || !quality.sample(ms,rtt,loss)) return
-    weakLink.value = quality.weak
-    clearTimeout(statsExpiry)
-    statsExpiry = setTimeout(() => {
-      weakLink.value = false
-      videoRoundTrip.value = undefined
-      nativeStats.value = undefined
-    }, 12000)
-    if (!adaptive.value || displayBusy.value || viewOnly.value || ms - lastChange < 10000) return
-    if (quality.weak && videoRate.value === 60) {
-      lastChange = ms
-      void tune(30).then(ok => { if (ok) restoreRate = 60 })
-    } else if (quality.stable && restoreRate && videoRate.value === 30) {
-      lastChange = ms
-      void tune(restoreRate).then(ok => { if (ok) restoreRate = undefined })
-    }
-  }
   const abort = new AbortController()
   mediaRun = abort
   const stillCurrent = () => current === task && session === sessionId && mediaRun === abort && !abort.signal.aborted && !disposed
@@ -1834,10 +1485,6 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
     const width = Math.min(area.right, rect.right, window.innerWidth) - left
     const height = Math.min(area.bottom, rect.bottom, window.innerHeight) - top
     if (width <= 0 || height <= 0) return undefined
-    if (zoomed.value) {
-      return {left,top,width,height,crop:{left:(left-rect.left)/rect.width,top:(top-rect.top)/rect.height,
-        width:width/rect.width,height:height/rect.height}}
-    }
     return { left: rect.left, top: rect.top, width: rect.width, height: rect.height,
       clip: { left, top, width, height } }
   }
@@ -1862,53 +1509,23 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
   let input = false
   let closed = false
   const scopeToken = 'native:' + (++originalViewerGeneration)
-  // (同一查看器恢复画面和控制后，才接回中断前正在使用的输入框)。
-  let restoreEditor = false
   const updateInput = () => {
     // UI accessibility/gesture gate only. The native owner makes the actual
     // statement that this same paired generation grants control.
     const next = frame && input ? scopeToken : ''
+    if (next) recoveryFramePainted.value = false
     if (next !== mediaGeneration.value) {
-      // (保留单指在本地的连续移动，取消未送达的点击、滚动和悬停)。
-      cancelHold()
-      if (frame && keepLocalIme.value && gesture?.fingers === 1 && touches.size === 1) {
-        ++inputEpoch
-        gesture.moved = true
-        clearPendingMotion()
-      } else resetFrameInput()
-      clearKeyboardGeneration(frame && keepLocalIme.value, frame)
+      resetFrameInput()
+      clearKeyboardGeneration()
       mediaGeneration.value = next
-      if (next) resumeTyping()
-      if (next) applyPreference()
-      if (next && restoreEditor) {
-        restoreEditor = false
-        void nextTick(() => {
-          if (stillCurrent() && keepLocalIme.value && keyboardAllowed.value && !document.hidden &&
-              document.activeElement === document.body) focusKeyboard()
-        })
-      }
     }
   }
   const updateViewport = () => {
     if (frameReq || !viewer || !stillCurrent()) return
     frameReq = window.requestAnimationFrame(() => {
       frameReq = 0
-      updatePointer()
       const target = bounds()
       if (target && viewer && stillCurrent()) void viewer.viewport(target).catch(() => {})
-    })
-  }
-  // (横竖屏切换时取消未结束的手势，用原来的归一化指针位置定位放大区域)。
-  const orient = () => {
-    resetFrameInput()
-    void nextTick(() => {
-      if (!stillCurrent()) return
-      const area = screen.value
-      if (area && zoomed.value) {
-        area.scrollLeft = area.scrollWidth * cursor.value.x - area.clientWidth / 2
-        area.scrollTop = area.scrollHeight * cursor.value.y - area.clientHeight / 2
-      }
-      updateViewport()
     })
   }
   const cleanup = () => {
@@ -1917,9 +1534,6 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
     settleOriginalClose?.(false)
     unsubscribe?.()
     observer?.disconnect()
-    clearTimeout(statsExpiry)
-    if (viewerActivity === wakeViewer) viewerActivity = undefined
-    window.removeEventListener('orientationchange', orient)
     clearTimeout(leaseTimer)
     clearTimeout(firstFrameTimer)
     clearInterval(firstViewportRetry)
@@ -1936,22 +1550,10 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
   }
   function pauseOriginalInput() {
     frame = input = false
+    recoveryFramePainted.value = false
     mediaDrawn.value = false
     mediaRecovery.value = 'reconnect'
-    recoveryDetail.value = '正在检查电脑连接。'
     updateInput()
-  }
-  // (仅复查临时失败的只读请求，取消或更换设备后不能继续恢复)。
-  function waitForRecheck() {
-    return new Promise<void>(resolve => {
-      const finish = () => {
-        clearTimeout(delay)
-        abort.signal.removeEventListener('abort', finish)
-        resolve()
-      }
-      const delay = setTimeout(finish, 400)
-      abort.signal.addEventListener('abort', finish, { once: true })
-    })
   }
   function exactOldNativeClosed() {
     nativeCloseObserved = true
@@ -1976,7 +1578,7 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
     const transport = sessionTransport
     const basis = viewer
     const resumeNativeDesktop = props.resumeNativeDesktop
-    if (hardLinkEpoch !== undefined && ((!strictStop && managedRegistrationVersion !== 1) || !basis || basis.linkEpoch !== hardLinkEpoch ||
+    if (hardLinkEpoch !== undefined && (!strictStop || !basis || basis.linkEpoch !== hardLinkEpoch ||
         !Number.isSafeInteger(hardLinkEpoch) || hardLinkEpoch <= 0 || !resumeNativeDesktop)) {
       return disconnect('\u8fdc\u63a7\u672a\u80fd\u6062\u590d\uff0c\u8bf7\u91cd\u8bd5\u3002', undefined, 'remote_ended')
     }
@@ -1993,45 +1595,12 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
     pauseOriginalInput()
     const currentViewer = viewer
     try {
-      // (换网后先恢复绑定到同一台电脑的通道，再检查旧会话。离线时等待系统恢复网络)。
-      if (hardLinkEpoch !== undefined) {
-        if (navigator.onLine === false) {
-          recoveryDetail.value = '网络已断开，正在等待网络恢复。'
-          await new Promise<void>(resolve => {
-            const finish = () => {
-              clearTimeout(timeout)
-              window.removeEventListener('online',finish)
-              abort.signal.removeEventListener('abort',finish)
-              resolve()
-            }
-            const timeout = setTimeout(finish, 6000)
-            abort.signal.addEventListener('abort',finish,{once:true})
-            window.addEventListener('online',finish,{once:true})
-          })
-        }
-        if (!stillCurrent()) return
-        recoveryDetail.value = '正在通过当前网络重新连接电脑。'
-        if (!await redialOnce(hardLinkEpoch)) {
-          if (stillCurrent()) disconnect('远控未能恢复，请重试。', undefined, 'remote_ended')
-          return
-        }
-      }
       // An SDK terminal callback is not permission. A current Core can check
       // and stop the exact old grant in the same request; old Core still needs
       // the active lease check before its legacy stop.
       if (!strictStop) {
-        const readLease = () => call('/state', 'GET', undefined, session, '', transport, 2500).catch(() => undefined)
-        let state = await readLease()
+        const state = await call('/state', 'GET', undefined, session, '', transport, 2500)
         if (!stillCurrent()) return
-        if (!state || state.status >= 500) {
-          await waitForRecheck()
-          if (!stillCurrent()) return
-          if (document.hidden || !props.paired || props.nativeMedia?.peer !== peer || props.send !== transport)
-            return disconnect('远控连接已中断。')
-          state = await readLease()
-          if (!stillCurrent()) return
-          if (!state || state.status >= 500) return disconnect('电脑暂时没有响应，请检查网络后重试。')
-        }
         if (!isActiveLease(state)) {
           return disconnect('\u8fdc\u63a7\u6743\u9650\u5df2\u7ed3\u675f\u3002', undefined, 'remote_ended')
         }
@@ -2053,6 +1622,7 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
       const recoveryFailure = () => {
         if (stillCurrent()) disconnect('\u8fdc\u63a7\u672a\u80fd\u6062\u590d\uff0c\u8bf7\u91cd\u8bd5\u3002', undefined, 'remote_ended')
       }
+      if (hardLinkEpoch !== undefined && !await redialOnce(hardLinkEpoch)) return recoveryFailure()
       // This write also has to cross a freshly recovered control connection.
       // Use the normal stop RPC budget, not the legacy read-only state budget.
       // Neither the old input grant nor a missing or stale proof authorizes start.
@@ -2111,24 +1681,12 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
   }
   async function maintainLease() {
     if (!stillCurrent() || recoveringOriginal) return
-    const sent = performance.now()
     try {
       const response = await call('/state')
       if (!stillCurrent() || recoveringOriginal) return
       if (!isActiveLease(response)) {
         if (response.status >= 500) throw new Error('Remote state unavailable')
         return disconnect('\u8fdc\u63a7\u6743\u9650\u5df2\u7ed3\u675f\u3002', undefined, 'remote_ended')
-      }
-      readClipboardFlag(json(response))
-      // (没有视频统计时复用现有状态请求估算响应时间，不额外轮询)。
-      const now = performance.now()
-      if (now - lastSample > 6000) {
-        if (nativeClockOffset !== undefined) {
-          nativeClockOffset = undefined
-          quality = new LinkQuality()
-        }
-        videoRoundTrip.value = Math.round(now - sent)
-        networkSample(now, videoRoundTrip.value, null)
       }
       if (leaseReadFailed) {
         leaseReadFailed = false
@@ -2157,7 +1715,7 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
           return
         }
       }
-      // (一次状态读取失败时等待下一次结果或明确的断开事件)。
+      // user:“可以卡，但是连接没断就不能断连”+(一次状态读取失败时等待下一次结果或明确的断开事件)。
     }
     if (stillCurrent() && !recoveringOriginal) leaseTimer = setTimeout(() => void maintainLease(), 3500)
   }
@@ -2165,34 +1723,18 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
     // Keep the same existing Core session alive while the original WSS and
     // native SDL/Surface handshake is in progress.
     leaseTimer = setTimeout(() => void maintainLease(), 3500)
-    const armFirstFrame = () => setTimeout(() => {
+    firstFrameTimer = setTimeout(() => {
       if (!stillCurrent() || everSubmitted) return
       ownedOriginalStamp('first-frame-timeout', replacement)
       disconnect('未收到远控画面，请重试。')
     }, 45_000)
-    firstFrameTimer = armFirstFrame()
     ownedOriginalStamp('native-open-start', replacement)
     const capturedField=originalField
     const diagnose=(stage:CrossDeskOpenDiagnostic)=>{ if(stillCurrent()) ownedOriginalStamp(stage,replacement) }
     const originalScope = {peer,session,managedRegistrationVersion}
-    viewer = await port.open(originalScope,bounds,abort.signal,diagnose,row => {
-      if (capturedField?.leaseTag) noteOriginalField(capturedField,row)
-      if (row.kind !== 'media' || !stillCurrent() || !frame || recoveringOriginal) return
-      const rtt = row.rttMs ?? row.reportRttMs
-      if (rtt != null) videoRoundTrip.value = Math.round(rtt)
-      if (row.fps != null && row.videoBps != null) nativeStats.value = { fps:row.fps, videoMbps:row.videoBps / 1e6 }
-      const loss = row.lossPpm ?? row.totalLossPpm
-      if (rtt != null || loss != null) {
-        lastSample = performance.now()
-        // (原生计时从连接开始，状态请求使用页面时钟，切换来源时对齐时间)。
-        if (nativeClockOffset === undefined) {
-          nativeClockOffset = lastSample - row.ms
-          quality = new LinkQuality()
-        }
-        networkSample(row.ms + nativeClockOffset, rtt, loss)
-      }
-      observeActivity(row.ms,row.fps,row.videoBps)
-    })
+    viewer = capturedField?.leaseTag
+      ? await port.open(originalScope,bounds,abort.signal,diagnose,row=>noteOriginalField(capturedField,row))
+      : await port.open(originalScope,bounds,abort.signal,diagnose)
     if (!stillCurrent()) {
       void viewer.close().catch(() => {})
       return cleanup()
@@ -2219,33 +1761,19 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
         return
       }
       if (resolvingOriginalLink && event.kind !== 'original-ending' && event.kind !== 'original-ended' && event.kind !== 'transport-ended') return
-      if (event.kind === 'password-prompt' && !everSubmitted) {
-        clearTimeout(firstFrameTimer)
-        waitingForPassword.value = true
-      } else if (event.kind === 'password-submitted' && waitingForPassword.value) {
-        waitingForPassword.value = false
-        firstFrameTimer = armFirstFrame()
-      } else if (event.kind === 'password-cancelled' && !everSubmitted) {
-        close()
-      } else if (event.kind === 'password-rejected' && !everSubmitted) {
-        disconnect(openFailures.password.hint, 'password')
-      } else if (event.kind === 'connecting') {
-        if (frame) restoreEditor = keepLocalIme.value && document.activeElement === keyboardEntry.value
+      if (event.kind === 'connecting') {
         videoRate.value = undefined; videoRates.value = []; displayBusy.value = false
         input = false
         frame = false
+        recoveryFramePainted.value = false
         mediaDrawn.value = false
         originalStableSince = 0
-        if (everSubmitted) {
-          mediaRecovery.value = 'reconnect'
-          recoveryDetail.value = '正在等待电脑恢复画面。'
-        }
+        if (everSubmitted) mediaRecovery.value = 'reconnect'
         updateInput()
       } else if (event.kind === 'original-rate') {
         if (event.rate === 0) { videoRate.value = undefined; videoRates.value = [] }
         else if (event.rate === 30 || event.rate === 60 || event.rate === 120 || event.rate === 144) {
           videoRate.value = event.rate; videoRates.value = [30, 60]
-          applyPreference()
         }
       } else if (event.kind === 'frame-submitted') {
         if (!Number.isSafeInteger(event.width) || event.width < 1 || event.width > 16384 ||
@@ -2254,15 +1782,14 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
         dimensions.value = event.width + ' \u00d7 ' + event.height
         if (!frame) originalStableSince = performance.now()
         if (!everSubmitted) {
-          waitingForPassword.value = false
           clearTimeout(firstFrameTimer)
           clearInterval(firstViewportRetry)
           ownedOriginalStamp('native-first-submit', replacement)
         }
+        if (mediaRecovering.value) recoveryFramePainted.value = true
         frame = everSubmitted = true
         mediaDrawn.value = true
         mediaRecovery.value = null
-        recoveryDetail.value = ''
         updateInput()
         void nextTick(updateViewport)
       } else if (event.kind === 'ready-for-native-input') {
@@ -2289,7 +1816,6 @@ async function startOriginalCrossDesk(current: number, peer: string, port: Cross
     if (screen.value) observer.observe(screen.value)
     if (canvas.value) observer.observe(canvas.value)
     window.addEventListener('resize', updateViewport)
-    window.addEventListener('orientationchange', orient)
     window.visualViewport?.addEventListener('resize', updateViewport)
     screen.value?.addEventListener('scroll', updateViewport, { passive: true })
     updateViewport()
@@ -2403,7 +1929,7 @@ async function startMedia(current: number, media: NonNullable<typeof props.nativ
       if (!skipNextRetryPause) await pause(delays[retry - 1])
       skipNextRetryPause = false
       if (!stillCurrent()) return
-      // (只凭主机明确返回的会话结束状态离开)。
+      // user:“可以卡，但是连接没断就不能断连”+(只凭主机明确返回的会话结束状态离开)。
       const stateStarted = performance.now()
       try {
         const response = await call('/state')
@@ -2524,6 +2050,7 @@ async function startMedia(current: number, media: NonNullable<typeof props.nativ
         }
         if (nativeCounts) nativeCounts.frames++
         if (!mediaDrawn.value) void nextTick(updatePointer)
+        if (mediaRecovering.value) recoveryFramePainted.value = true
         mediaDrawn.value = true
         return true
       }, (controlProof, proofPtsUs) => {
@@ -2533,6 +2060,7 @@ async function startMedia(current: number, media: NonNullable<typeof props.nativ
           const firstReady = !onceReady
           onceReady = true
           mediaGeneration.value = controlProof
+          if (controlProof) recoveryFramePainted.value = false
           if (firstReady) {
             const deviceType = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'phone' : 'computer'
             void call('/click', 'POST', { op: 'control-source', deviceType }).catch(() => {})
@@ -2625,6 +2153,7 @@ async function startMedia(current: number, media: NonNullable<typeof props.nativ
     if (!onceReady && !ownsDisplayChange()) mediaDrawn.value = false
     // Keep the existing canvas while the same grant reconnects. No input may
     // target that frozen picture; availability follows the new paint receipt.
+    recoveryFramePainted.value = false
     mediaRecovery.value = 'reconnect'
     traceInput(false, freshnessInterrupted ? videoTraceCode.stale : videoTraceCode.reconnect)
     traceNotice(videoTraceCode.reconnect)
@@ -2691,16 +2220,6 @@ async function point(event: MouseEvent) {
 }
 watch(() => props.nativeMedia?.peer, (next, previous) => {
   if (next !== previous && (sessionId || sessionTransport)) disconnect('设备已切换，请重新连接。')
-  const settings = loadViewerPreferences(next)
-  pointerMode.value = settings.mode
-  mouseSensitivity.value = settings.sensitivity
-  dockSide.value = settings.side
-  smartMouse.value = settings.smart
-  showMouse.value = settings.mouse
-  showStats.value = settings.stats
-  full.value = settings.full
-  preferredRate.value = settings.rate
-  adaptive.value = settings.adaptive
 }, { flush: 'sync' })
 
 function persistTraceOnPageHide(event: PageTransitionEvent) {
@@ -2723,8 +2242,6 @@ function persistTraceOnPageHide(event: PageTransitionEvent) {
 }
 
 onMounted(() => {
-  window.visualViewport?.addEventListener('resize', measureKeyboard)
-  window.visualViewport?.addEventListener('scroll', measureKeyboard)
   window.addEventListener('pagehide', persistTraceOnPageHide)
   window.addEventListener('sunday:back', onBack)
   window.addEventListener('gamepadconnected', refreshGamepads)
@@ -2733,10 +2250,6 @@ onMounted(() => {
   void start()
 })
 onBeforeUnmount(() => {
-  cancelHold()
-  settlePrediction()
-  window.visualViewport?.removeEventListener('resize', measureKeyboard)
-  window.visualViewport?.removeEventListener('scroll', measureKeyboard)
   disposed = true
   disconnect()
   window.removeEventListener('pagehide', persistTraceOnPageHide)
@@ -2748,38 +2261,37 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body" :disabled="!originalNativeSelected">
-  <!-- (画面优先，控制固定在安全区内，缩放和平移不遮盖桌面)。 -->
-  <section class="sunday-remote-desktop" :style="{ '--viewer-visual-inset': visualInset + 'px' }" :class="{ 'remote-with-keyboard': panel === 'keyboard', 'remote-bars-visible': toolbarVisible, 'remote-immersive': full, 'remote-original-native': originalNativeSelected, 'remote-original-frame': originalNativeSelected && hasPicture, 'remote-frozen': frozen }" role="dialog" aria-modal="true" aria-label="远程桌面" :inert="filesOpen || confirmExit || undefined"
+  <!-- user:“现在做UI，可用/易用/美观”+(画面优先，控制固定在安全区内，缩放和平移不遮盖桌面)。 -->
+  <section class="sunday-remote-desktop" :class="{ 'remote-with-keyboard': panel === 'keyboard', 'remote-bars-visible': toolbarVisible, 'remote-immersive': full, 'remote-original-native': originalNativeSelected, 'remote-original-frame': originalNativeSelected && hasPicture }" role="dialog" aria-modal="true" aria-label="远程桌面" :inert="filesOpen"
     @pointerdown.capture="detectMouse" @keydown.capture="detectKeyboard" @keydown.esc="onBack" @keydown="screenKey">
     <header v-if="toolbarVisible || !hasPicture" class="remote-toolbar">
-      <button ref="backButton" class="remote-action remote-back" type="button" aria-label="退出远程桌面" @click="requestExit">
+      <button ref="backButton" class="remote-action remote-back" type="button" aria-label="退出远程桌面" @click="close">
         <ArrowLeft :size="20" aria-hidden="true" />
       </button>
       <h2>远程桌面</h2>
       <span v-if="hasPicture && displayStatus" class="remote-enabling" role="status">{{ displayStatus }}</span>
+      <span v-else-if="pictureRestoredOnly" class="remote-enabling" role="status">{{ pictureRestoredNotice }}</span>
       <span v-else-if="hasPicture && (!nativeMedia || mediaGeneration) && !mediaRecovering" class="remote-live"><i aria-hidden="true" />已连接</span>
-      <span v-else-if="nativeMedia && hasPicture && !mediaRecovering && (!originalNativeSelected || controlNotice)" class="remote-enabling" role="status">{{ controlNotice || '正在启用控制' }}</span>
+      <span v-else-if="nativeMedia && hasPicture && !mediaRecovering" class="remote-enabling" role="status">正在启用控制</span>
       <span v-else-if="hasPicture && mediaRecovering" class="remote-toolbar__recovery remote-video-recovering" role="status">{{ mediaRecoveryLabel }}</span>
     </header>
-    <div v-if="hasPicture || (nativeMedia && status === 'active')" v-show="hasPicture || originalNativeSelected" ref="screen" class="remote-screen" :inert="frozen || undefined" :aria-busy="mediaRecovering || Boolean(displayStatus)" :style="{ '--frame-aspect': frameAspect, '--frame-zoom': viewportScale }"
+    <div v-if="hasPicture || (nativeMedia && status === 'active')" v-show="hasPicture || originalNativeSelected" ref="screen" class="remote-screen" :aria-busy="mediaRecovering || Boolean(displayStatus)" :style="{ '--frame-aspect': frameAspect, '--frame-zoom': viewportScale }"
       :class="{ 'remote-screen--zoomed': zoomed, 'remote-screen--native': nativeMedia, 'remote-screen--positioning': nativeMedia || ((trackpadMode || (explicitPointer && !zoomed)) && !viewOnly) }"
-      @wheel="wheel" @scroll.passive="updatePointer" @pointerdown="onPointerStart" @pointermove="onPointerMove"
+      @scroll.passive="updatePointer" @pointerdown="onPointerStart" @pointermove="onPointerMove"
       @pointerup="onPointerEnd" @pointercancel="onPointerCancel" @lostpointercapture="onPointerCancel">
       <canvas v-if="nativeMedia" ref="canvas" aria-label="电脑桌面画面" data-remote-desktop-video tabindex="0" @contextmenu.prevent="rightClick" />
       <img v-else ref="picture" :src="frameUrl" alt="电脑桌面画面" data-remote-desktop-frame :draggable="false" tabindex="0" @load="onImageLoad" @click="point" @contextmenu.prevent="rightClick">
-      <MousePointer2 v-if="enhanced && !viewOnly && cursorPos" class="remote-pointer" :class="{ 'remote-dragging': dragStart }" :size="20" aria-hidden="true" :style="{ left: cursorPos.x + 'px', top: cursorPos.y + 'px' }" />
+      <MousePointer2 v-if="enhanced && !viewOnly && cursorPos" class="remote-pointer" :size="20" aria-hidden="true" :style="{ left: cursorPos.x + 'px', top: cursorPos.y + 'px' }" />
       <CoreMessageSurface v-if="showStats" shape="capsule" class="remote-stats-shell remote-message-glass">
         <output class="remote-stats" :class="{ 'remote-stats--native': nativeMedia }" aria-label="连接性能" :aria-live="nativeMedia ? 'off' : undefined">
           <RemoteNetworkStats :fps="nativeMedia ? nativeStats?.fps : stats.fps"
             :latency-ms="nativeMedia ? videoRoundTrip : stats.ms" :mbps="nativeMedia ? nativeStats?.videoMbps : stats.kbps / 1000"
-            :latency-label="originalNativeSelected ? '连接往返延迟' : nativeMedia ? undefined : '整帧请求耗时'" />
+            :latency-label="nativeMedia ? undefined : '整帧请求耗时'" />
         </output>
       </CoreMessageSurface>
     </div>
-    <p v-if="!toolbarVisible && hasPicture && (displayStatus || mediaRecovering || controlNotice)" role="status" class="remote-recovery-badge"
-      :class="{ 'remote-video-recovering': !displayStatus }">{{ displayStatus || (mediaRecovering ? mediaRecoveryLabel : controlNotice) }}</p>
-    <p v-if="hasPicture && weakLink && !controlNotice && !displayStatus && !mediaRecovering && !panel"
-      class="remote-recovery-badge remote-weak-link" role="status">网络波动</p>
+    <p v-if="!toolbarVisible && hasPicture && (displayStatus || pictureRestoredOnly || mediaRecovering)" role="status" class="remote-recovery-badge"
+      :class="{ 'remote-video-recovering': !displayStatus }">{{ displayStatus || (pictureRestoredOnly ? pictureRestoredNotice : mediaRecoveryLabel) }}</p>
     <div v-if="!hasPicture" class="remote-info">
       <template v-if="!paired">
         <div class="remote-info__icon"><PlugZap :size="27" :stroke-width="1.6" aria-hidden="true" /></div>
@@ -2787,19 +2299,17 @@ onBeforeUnmount(() => {
         <button class="remote-action remote-retry" type="button" @click="close">返回聊天</button>
       </template>
       <RemoteConnectionProgress v-else
-        :title="status === 'error' ? (openFailure ? openFailures[openFailure].title : hasOpenedPicture ? '未能恢复连接' : '未能连接电脑') : startupTitle"
-        :cancel-label="startupStage === 'reconnecting' ? '取消重连' : undefined"
-        :class="{ 'remote-resuming': startupStage === 'reconnecting' }"
+        :title="status === 'error' ? (openFailure ? openFailures[openFailure].title : '未能连接电脑') : startupTitle"
         :detail="status === 'error' ? message : startupDetail"
         :failed="status === 'error'" :retry="!openFailure || openFailures[openFailure].retry"
         @cancel="close" @retry="retry"
       />
     </div>
-    <RemoteSessionControls v-if="(hasPicture || (nativeMedia && status === 'active' && !mediaRecovering)) && panel && panel !== 'keyboard'"
+    <RemoteSessionControls v-if="(hasPicture || (nativeMedia && status === 'active')) && panel && panel !== 'keyboard'"
       v-model:panel="panel" v-model:view-only="viewOnly" v-model:pointer-mode="pointerMode" :safety="safetySettings" @update:safety="updateSafety"
       :host-actions-disabled="hostActionsDisabled || hostActionBusy" @system-action="runSystemAction"
       v-model:show-mouse="showMouse" v-model:smart-mouse="smartMouse" v-model:show-stats="showStats"
-      v-model:full="full" v-model:pace="pace" v-model:adaptive="adaptive"
+      v-model:full="full" v-model:pace="pace"
       :dock-side="full ? dockSide : undefined"
       v-model:mouse-sensitivity="mouseSensitivity" v-model:microphone="microphone" :peripheral-devices="peripheralDevices"
       :enhanced="enhanced" :zoomed="zoomed" :feedback="feedback" :preset="preset" :monitor="monitor" :displays="displays"
@@ -2810,28 +2320,23 @@ onBeforeUnmount(() => {
       :clipboard-busy="clipboardBusy" :clipboard-manual="clipboardManual" :clipboard-hint="clipboardHint"
       :dimensions="displayChange?.previousDimensions ?? dimensions" :stats="stats"
       :native-stats="nativeStats" :video-round-trip="videoRoundTrip" @clipboard="useClipboard"
-      @zoom="toggleZoom" @close="requestExit" @display="applyDisplay" @command="command" @navigate="openPanel" @files="openFiles" />
+      @zoom="toggleZoom" @close="close" @display="applyDisplay" @command="command" @navigate="openPanel" @files="openFiles" />
     <p v-if="hasPicture && feedback && !panel" class="remote-feedback" role="alert">{{ feedback }}</p>
     <div v-if="hasPicture" class="remote-input-chrome" :class="{ 'remote-input-chrome--keyboard': mouseWithKeyboard }">
-      <input ref="keyboardEntry" id="remote-keyboard-text" class="remote-keyboard__ime" tabindex="-1" :aria-hidden="panel !== 'keyboard' || keyboardMode !== 'ime' ? 'true' : undefined" aria-label="输入到电脑" enterkeyhint="enter" maxlength="1024" :disabled="!keyboardAllowed && !keepLocalIme"
-        @compositionstart="composing = true" @compositionend="finishComposition" @blur="composing = false; holdForReview()" @input="consumeIme($event as InputEvent)" @keydown.stop="keyboardKeydown">
-      <!-- (同一外壳、选中态和触控尺度。输入节点不随面板或鼠标显隐重建)。 -->
-      <CoreMessageSurface :hidden="panel !== 'keyboard'" shape="capsule" class="remote-keyboard remote-message-glass remote-control-rail" role="region" aria-label="远程键盘">
+      <input ref="keyboardEntry" id="remote-keyboard-text" class="remote-keyboard__ime" tabindex="-1" :aria-hidden="panel !== 'keyboard' || keyboardMode !== 'ime' ? 'true' : undefined" aria-label="输入到电脑" enterkeyhint="enter" maxlength="1024" :disabled="!keyboardAllowed"
+        @compositionstart="composing = true" @compositionend="finishComposition" @blur="composing = false" @input="consumeIme($event as InputEvent)" @keydown.stop="keyboardKeydown">
+      <CoreMessageSurface :hidden="panel !== 'keyboard'" class="remote-keyboard remote-message-glass" role="region" aria-label="远程键盘">
         <div class="remote-keyboard__tabs" aria-label="键盘类型">
           <button v-for="[mode, label] in keyboardTabs" :key="mode" type="button" :aria-pressed="keyboardMode === mode"
-            :aria-label="mode === 'ime' ? '打开本机键盘，输入到电脑' : label"
+            :aria-label="mode === 'ime' ? '打开本机键盘，输入到电脑' : undefined"
             :aria-controls="mode === 'ime' ? 'remote-keyboard-text' : undefined"
-            @pointerdown.prevent @click="setKeyboardMode(mode)">
-            <span v-if="mode === 'shortcuts'">{{ label }}</span>
-            <span v-else>{{ label.slice(0, 2) }}<span class="remote-keyboard__suffix">{{ label.slice(2) }}</span></span>
-          </button>
-          <button type="button" aria-label="收起键盘" @click="openPanel('keyboard')"><ChevronDown :size="17" aria-hidden="true" /></button>
+            @pointerdown.prevent @click="setKeyboardMode(mode)">{{ label }}</button>
+          <button type="button" aria-label="收起键盘" @click="openPanel('keyboard')"><X :size="18" aria-hidden="true" /></button>
         </div>
         <p v-if="feedback" role="alert">{{ feedback }}</p>
         <form v-if="keyboardDraft" class="remote-keyboard__form" @submit.prevent="sendKeyboardDraft">
-          <span role="status">{{ keyboardBusy ? '正在发送' : deliveryUncertain ? '送达待确认' : '文字未送达' }} · {{ draftLength }} 字</span>
-          <button type="submit" :disabled="!keyboardAllowed || keyboardBusy || composing" @pointerdown.prevent>{{ keyboardBusy ? '发送中' : draftLength > 1024 ? '发送前 1024 字' : deliveryUncertain ? '重发' : '发送' }}</button>
-          <button type="button" :disabled="keyboardBusy" @pointerdown.prevent @click="keyboardDraft = ''">丢弃</button>
+          <span>文字未送达</span><button type="submit" :disabled="!keyboardAllowed || keyboardBusy" @pointerdown.prevent>重发</button>
+          <button type="button" @pointerdown.prevent @click="keyboardDraft = ''">丢弃</button>
         </form>
         <div v-if="keyboardMode === 'shortcuts'" class="remote-keyboard__extras" aria-label="组合键">
           <button v-for="[label, keys] in extraKeys.filter(([, keys]) => keys.length > 1)" :key="label" type="button" :disabled="!keyboardAllowed" @click="pressRemoteKey(keys)">{{ label }}</button>
@@ -2841,11 +2346,11 @@ onBeforeUnmount(() => {
           <button v-for="[label, keys] in extraKeys.filter(([, keys]) => keys.length === 1)" :key="label" type="button" :disabled="!keyboardAllowed" @click="pressRemoteKey(keys)">{{ label }}</button>
         </div>
       </CoreMessageSurface>
-      <CoreMessageSurface v-if="mouseWithKeyboard || (enhanced && !viewOnly && (showMouse || explicitPointer) && (toolbarVisible || dockOpen) && !panel)"
-        shape="capsule" class="remote-mouse remote-message-glass remote-control-rail" role="group" aria-label="鼠标按键">
+      <div v-if="mouseWithKeyboard || (enhanced && !viewOnly && (showMouse || explicitPointer) && (toolbarVisible || dockOpen) && !panel)"
+        class="remote-mouse" role="group" aria-label="鼠标按键">
         <button class="remote-action" type="button" :disabled="!canInput()" @pointerdown="preserveImeFocus" @click="clickAtCursor('left')">左键</button>
         <button class="remote-action" type="button" :disabled="!canInput()" @pointerdown="preserveImeFocus" @click="clickAtCursor('right')">右键</button>
-      </CoreMessageSurface>
+      </div>
       <footer v-if="toolbarVisible && panel !== 'keyboard'" class="remote-controls">
         <button type="button" :disabled="!keyboardAllowed" @pointerdown.prevent @click="openPanel('keyboard')"><Keyboard :size="20" aria-hidden="true" />键盘</button>
         <button type="button" :aria-pressed="Boolean(panel)" @click="openPanel(panel ? '' : 'operation')"><Settings2 :size="19" aria-hidden="true" />操作</button>
@@ -2858,8 +2363,6 @@ onBeforeUnmount(() => {
   </section>
   </Teleport>
   <Teleport to="body">
-    <!-- (退出确认沿用组件的取消按钮，不添加重复的第三项)。 -->
-    <CoreConfirmDialog :open="confirmExit" title="结束远控？" confirm-label="结束远控" @confirm="close" @cancel="confirmExit = false" />
     <RemoteFileTransfer v-if="filesOpen" :service="fileTransferService" @close="closeFiles" />
   </Teleport>
 </template>
@@ -2875,6 +2378,7 @@ onBeforeUnmount(() => {
   max-width: calc(100% - 24px);
   padding: 6px 11px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: #fff;
   background: #101217dd;
   font-size: .8rem;
@@ -2889,6 +2393,7 @@ onBeforeUnmount(() => {
   border: .13em solid currentColor;
   border-inline-end-color: transparent;
   border-radius: 50%;
+  corner-shape: round;
   vertical-align: -.04em;
   animation: sunday-video-recovery-spin .85s linear infinite;
 }
@@ -2904,9 +2409,7 @@ onBeforeUnmount(() => {
   --viewer-muted: #adb6c6;
   --viewer-line: #343d4b;
   --remote-dock-inset: var(--space-3, 12px);
-  --remote-dock-width: 60px;
-  --remote-key-height: 48px;
-  --remote-safe-side: max(8px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --remote-dock-width: 64px;
   --remote-dock-center: calc((100% + var(--mobile-header-offset, env(safe-area-inset-top, 0px)) - var(--native-safe-area-bottom, env(safe-area-inset-bottom, 0px))) / 2);
   position: fixed;
   inset: 0;
@@ -2915,7 +2418,6 @@ onBeforeUnmount(() => {
   flex-direction: column;
   padding-top: var(--mobile-header-offset, env(safe-area-inset-top, 0px));
   padding-bottom: var(--native-safe-area-bottom, env(safe-area-inset-bottom, 0px));
-  font-family: var(--font-sans, system-ui);
   color: var(--viewer-text);
   background: var(--theme-main-background, var(--viewer-bg));
 }
@@ -2926,155 +2428,46 @@ onBeforeUnmount(() => {
 .remote-original-native .remote-screen canvas { background: transparent; opacity: 0; aspect-ratio: var(--frame-aspect); }
 .sunday-remote-desktop.remote-original-frame, .remote-original-frame .remote-screen { background: transparent; }
 .remote-original-native .remote-info { position: absolute; inset: max(64px, var(--mobile-header-offset, 0px)) 0 0; z-index: 1; }
-/* (只用遮挡较大的键盘测量值，避免重复留白。重连时原画面只作背景)。 */
-.remote-with-keyboard {
-  --viewer-ime: max(var(--viewer-visual-inset, 0px), var(--native-keyboard-inset, 0px));
-  --remote-dock-center: calc((100% - var(--viewer-ime) - var(--remote-key-height) + var(--mobile-header-offset, 0px)) / 2);
-  padding-bottom: max(var(--viewer-ime), var(--native-safe-area-bottom, 0px));
-  container: remote-input / size;
-}
-.sunday-remote-desktop.remote-frozen, .remote-frozen .remote-screen { background: transparent; }
-.remote-frozen .remote-info { background: rgb(10 15 24 / 56%); }
-.remote-frozen .remote-pointer, .remote-frozen .remote-stats-shell { visibility: hidden; }
-.remote-weak-link { color: #ffdfa5; }
-.remote-bars-visible .remote-weak-link { top: calc(var(--mobile-header-offset, 0px) + 68px); }
-@media (prefers-reduced-motion: no-preference) {
-  .remote-info > .remote-connection-progress, .remote-recovery-badge { animation: remote-notice-in .16s ease-out; }
-  .remote-original-frame::after { content:''; position:absolute; inset:0; background:#101217; pointer-events:none; animation:remote-reveal .18s ease-out forwards; }
-  @keyframes remote-notice-in { from { opacity: .4; transform: translateY(3px); } }
-  @keyframes remote-reveal { from { opacity: .38; } to { opacity: 0; } }
-}
-/* (并排时以两组的整体居中，不挤压触控区，不留键盘空隙)。 */
+.remote-with-keyboard { --remote-dock-center: max(80px, calc((100% - var(--native-keyboard-inset, 0px)) / 2)); padding-bottom: max(var(--native-keyboard-inset, 0px), var(--native-safe-area-bottom, 0px)); }
+.remote-keyboard { position:relative; z-index:3; min-height:0; flex:none; margin-inline:var(--space-2, 8px); }
+.remote-keyboard :deep(.message-surface__body) { display:grid; gap:4px; padding:5px 8px; }
+.remote-keyboard__form, .remote-keyboard__tabs, .remote-keyboard__extras { display:flex; gap:4px; width:min(100%, 760px); margin-inline:auto; }
+.remote-keyboard[hidden] { display:none; }
+.remote-keyboard__tabs > :not(:last-child), .remote-keyboard__extras > * { flex:1; }
 .remote-input-chrome { display: contents; }
-.remote-keyboard {
-  z-index: 3;
-  min-height: 0;
-  flex: none;
-  align-self: center;
-  width: min(296px, calc(100% - 2 * var(--remote-safe-side)));
-  margin-bottom: 4px;
-}
-.remote-keyboard[hidden] { display: none; }
-.remote-keyboard :deep(.message-surface__body) { display: grid; gap: 4px; padding-inline: 4px; }
-.remote-keyboard:has(.remote-keyboard__extras, .remote-keyboard__form, p) {
-  --message-surface-radius: 24px;
-  width: min(520px, calc(100% - 2 * var(--remote-safe-side)));
-}
-.remote-keyboard:has(.remote-keyboard__extras, .remote-keyboard__form, p) :deep(.message-surface__body) { padding-bottom: 8px; }
-.remote-keyboard__tabs {
-  display: grid;
-  grid-template-columns: minmax(44px, 1fr) minmax(44px, .82fr) minmax(44px, 1fr) 44px;
-  gap: 2px;
-  align-items: center;
-  min-width: 0;
-  container-type: inline-size;
-  height: var(--remote-key-height);
-}
-.remote-keyboard__form, .remote-keyboard__extras {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
-  margin-inline: 4px;
-  min-width: 0;
-}
-.remote-keyboard__form { align-items: center; font-size: 12px; font-variant-numeric: tabular-nums; }
-.remote-keyboard__form > span { color: #ffe1a6; padding-inline: 4px; }
-.remote-keyboard .remote-keyboard__form button[type=submit] { background: var(--remote-selected); color: var(--remote-selected-ink); }
-.remote-mouse.message-surface {
-  position: absolute;
-  z-index: 1;
-  right: max(14px, var(--remote-safe-side));
-  bottom: calc(var(--native-safe-area-bottom, 0px) + 78px);
-  width: 112px;
-}
-.remote-mouse :deep(.message-surface__body) {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(44px, 1fr));
-  height: var(--remote-key-height);
-  align-items: center;
-  padding-inline: 4px;
-}
-.remote-mouse .remote-action {
-  position: relative;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: inherit;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-}
-.remote-mouse .remote-action + .remote-action::after {
-  content: "";
-  position: absolute;
-  inset-inline-start: 0;
-  top: calc(50% - 7px);
-  width: 1px;
-  height: 14px;
-  background: var(--remote-hairline);
-}
+/* The existing buttons join the IME's first row; they never resize the
+   remote surface or float over the keyboard. Native safe inset stays on the viewer. */
 .remote-input-chrome--keyboard {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(96px, 26vw, 112px);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: 8px;
+  column-gap: 4px;
   flex: none;
-  align-self: center;
-  width: min(416px, calc(100% - 2 * var(--remote-safe-side)));
+  padding-block: 5px;
+  padding-inline: max(8px, env(safe-area-inset-left), calc((100% - 760px) / 2))
+    max(8px, env(safe-area-inset-right), calc((100% - 760px) / 2));
 }
-.remote-input-chrome--keyboard .remote-keyboard { min-width: 0; width: 100%; align-self: start; }
-.remote-input-chrome--keyboard .remote-mouse { position: static; width: 100%; z-index: 3; }
-/* (键盘高度上报前就让焦点处于可见区，防止 WebView 为露出底部光标再上移一遍)。 */
-.remote-keyboard__ime {
-  position:absolute; left:50%; top:calc(var(--mobile-header-offset, env(safe-area-inset-top, 0px)) + 16px);
-  opacity:0; width:1px; height:1px; min-height:0!important; padding:0!important; margin:0; pointer-events:none;
+.remote-input-chrome--keyboard .remote-keyboard { min-width: 0; padding: 0; border: 0; }
+.remote-input-chrome--keyboard .remote-keyboard__tabs > button {
+  min-width: 0; padding-inline: 3px; white-space: nowrap;
 }
-.remote-keyboard__extras {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(44px,1fr));
-  max-height: 92px;
-  margin-inline: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  container-type: inline-size;
+.remote-input-chrome--keyboard .remote-mouse { position: static; gap: 4px; z-index: 3; }
+.remote-input-chrome--keyboard .remote-mouse > button { min-width: 44px; padding-inline: 6px; }
+.remote-input-chrome--keyboard .remote-keyboard__tabs > button:last-child { min-width: 44px; }
+@media (max-width: 345px) {
+  .remote-input-chrome--keyboard .remote-keyboard__tabs > button:not(:last-child) { padding-inline: 1px; }
 }
-.remote-keyboard .remote-keyboard__extras > button { white-space: nowrap; padding-inline: 1px; }
-@container (max-width: 224px) {
-  .remote-keyboard .remote-keyboard__extras > button { font-size: 11px; }
-}
-.remote-keyboard button {
-  border: 0;
-  border-radius: 14px;
-  background: var(--remote-control-rest);
-  color: inherit;
-  min-height: 44px;
-  min-width: 44px;
-  font: inherit;
-  font-size: 13px;
-  padding-inline: 8px;
-  cursor: pointer;
-}
-.remote-keyboard .remote-keyboard__tabs > button {
-  display: grid;
-  place-items: center;
-  white-space: nowrap;
-  min-width: 0;
-  padding: 0;
-  font-weight: 500;
-}
-.remote-keyboard button:disabled { opacity: .48; }
-.remote-keyboard p { margin: 0; padding-inline: 10px; color: #ffc5c5; font-size: 12px; }
-@container (max-width: 249px) {
-  .remote-keyboard__suffix { display: none; }
-  .remote-keyboard .remote-keyboard__tabs > button { font-size: 12px; }
-}
-@media (max-width: 319px) {
-  .remote-input-chrome--keyboard { grid-template-columns: 1fr; justify-items: center; gap: 0; }
-  .remote-input-chrome--keyboard .remote-mouse { width: 104px; grid-row: 1; margin-bottom: 4px; }
-}
+.remote-keyboard__tabs > :last-child { display:grid; place-items:center; min-width:44px; }
+.remote-keyboard__tabs button[aria-pressed=true] { background:#355480; }
+.remote-keyboard__form { align-items:center; justify-content:center; }
+.remote-keyboard__ime { position:absolute; left:50%; bottom:4px; opacity:0; width:1px; height:1px; min-height:0!important; padding:0!important; margin:0; pointer-events:none; }
+.remote-keyboard__extras { flex-wrap:wrap; max-height:88px; overflow:auto; }
+.remote-keyboard__extras > * { min-width:46px; }
+.remote-keyboard input, .remote-keyboard button { border:1px solid #52627a; border-radius:6px; background:#222c3c; color:#f3f6fc; min-height:44px; font:inherit; }
+.remote-keyboard input { flex:1; min-width:0; padding:0 10px; font-size:16px; }
+.remote-keyboard button { font-size:12px; padding:0 9px; }
+.remote-keyboard button:disabled { opacity:.48; }
+.remote-keyboard p { margin:0; padding-inline:8px; color:#ffc5c5; font-size:12px; }
 .remote-toolbar, .remote-controls {
   display: flex;
   flex: none;
@@ -3085,23 +2478,23 @@ onBeforeUnmount(() => {
 }
 .remote-toolbar { border-bottom: 1px solid var(--viewer-line); }
 .remote-controls { z-index: 3; min-height: 55px; justify-content: center; padding: 5px max(8px, env(safe-area-inset-right)) 5px max(8px, env(safe-area-inset-left)); border-top: 1px solid var(--viewer-line); gap: 5px; }
-.remote-controls button { flex: 0 1 180px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 44px; border: 0; border-radius: 8px; color: var(--viewer-text); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+.remote-controls button { flex: 0 1 180px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 44px; border: 0; border-radius: 8px; corner-shape: var(--sunday-g2-corner, superellipse(2)); color: var(--viewer-text); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
 .remote-controls button:hover, .remote-controls button[aria-pressed=true] { color: #b6d0fb; background: #263248; }
 .remote-controls button:disabled { opacity: .45; cursor: default; }
 .remote-screen--positioning, .remote-screen--positioning img, .remote-screen--positioning canvas { touch-action: none; }
-.remote-pointer.remote-dragging { fill: #3781ec; filter: drop-shadow(0 0 5px #7acbff); }
 .remote-pointer { position: fixed; z-index: 1; user-select: none; pointer-events: none; color: #fff; fill: #202a3a; filter: drop-shadow(0 1px 2px #000a); transform: translate(-3px, -3px); }
 .remote-stats-shell.message-surface { position: absolute; top: calc(var(--mobile-header-offset, env(safe-area-inset-top, 0px)) + 10px); inset-inline-start: max(10px, env(safe-area-inset-left)); pointer-events: none; z-index: 1; }
 .remote-bars-visible .remote-stats-shell { top: calc(var(--mobile-header-offset, env(safe-area-inset-top, 0px)) + 67px); }
 .remote-stats { display: flex; padding: 5px 9px; line-height: 1.4; }
 .remote-stats--native { max-width: calc(100% - 20px); }
-.remote-feedback { position: absolute; bottom: calc(var(--native-safe-area-bottom, 0px) + 75px); left: 12px; margin: 0; z-index: 1; color: #ffc5c5; background: #1a212d; padding: 8px; border-radius: 6px; }
+.remote-mouse { display: flex; gap: 7px; z-index: 1; position: absolute; right: 14px; bottom: calc(var(--native-safe-area-bottom, 0px) + 78px); }
+.remote-feedback { position: absolute; bottom: calc(var(--native-safe-area-bottom, 0px) + 75px); left: 12px; margin: 0; z-index: 1; color: #ffc5c5; background: #1a212d; padding: 8px; border-radius: 6px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 
 .remote-toolbar h2 { margin: 0; flex: 1; min-width: 0; font-size: 16px; font-weight: 650; }
-.remote-live { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; color: #9fe3c2; padding: 5px 9px; border-radius: 999px; background: #234036; }
+.remote-live { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; color: #9fe3c2; padding: 5px 9px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: #234036; }
 .remote-enabling, .remote-toolbar__recovery { font-size: 12px; color: var(--viewer-muted); }
 .remote-toolbar__recovery { text-align: end; }
-.remote-live i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.remote-live i { width: 6px; height: 6px; border-radius: 50%; corner-shape: round; background: currentColor; }
 .remote-action {
   flex: none;
   display: inline-flex;
@@ -3113,6 +2506,7 @@ onBeforeUnmount(() => {
   padding: 0 11px;
   border: 1px solid var(--viewer-line);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--viewer-text);
   background: #252b35;
   font-family: inherit;
@@ -3122,10 +2516,8 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   cursor: pointer;
 }
-@media (hover: hover) {
-  :is(.remote-back, .remote-retry):hover { background: #303947; }
-}
-:is(.remote-back, .remote-retry):active { background: #394555; }
+.remote-action:hover { background: #303947; }
+.remote-action:active { background: #394555; }
 .remote-action:disabled { opacity: .45; cursor: default; }
 .remote-controls button:focus-visible, .remote-keyboard button:focus-visible {
   outline: 2px solid #93b8f8; outline-offset: -3px;
@@ -3153,26 +2545,10 @@ onBeforeUnmount(() => {
 .remote-info {
   --connection-surface: var(--viewer-panel);
   --connection-ink: var(--viewer-text);
+  --connection-line: var(--viewer-line);
+  --connection-alert: #ff9ca6;
   background: var(--viewer-bg); flex: 1; min-height: 0; overflow: auto; display: grid; justify-items: center; align-content: safe center; gap: 10px; padding: 24px 18px; text-align: center; }
-/* (重连阶段保持按钮位置稳定，横屏空间不足时改为紧凑排列)。 */
-.remote-info .remote-resuming {
-  inline-size: min(100%, 304px);
-  background: var(--viewer-panel);
-  gap: 16px;
-}
-.remote-resuming :deep(.remote-connection-progress__message p) { min-block-size: 1.55em; }
-.remote-resuming :deep(.remote-connection-progress__actions button) { min-inline-size: 112px; }
-@media (max-height: 340px) and (min-width: 460px) {
-  .remote-info:has(.remote-resuming) { padding-block: 8px; }
-  .remote-info .remote-resuming {
-    inline-size: min(100%, 480px);
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    padding: 14px;
-    text-align: start;
-  }
-}
-.remote-info__icon { display: grid; place-items: center; width: 54px; height: 54px; border: 1px solid var(--viewer-line); border-radius: 12px; color: #a9c6fa; background: #222a38; }
+.remote-info__icon { display: grid; place-items: center; width: 54px; height: 54px; border: 1px solid var(--viewer-line); border-radius: 12px; corner-shape: var(--sunday-g2-corner, superellipse(2)); color: #a9c6fa; background: #222a38; }
 .remote-info h3 { margin: 4px 0 0; font-size: 17px; color: var(--viewer-text); }
 .remote-info p { margin: 0; color: var(--viewer-muted); line-height: 1.55; font-size: 14px; max-width: 26em; text-wrap: pretty; }
 .remote-retry { margin-top: 6px; }

@@ -39,6 +39,19 @@ use tauri::{
 };
 
 mod computer_use_overlay;
+
+#[tauri::command]
+fn desktop_text_space_sample(window: WebviewWindow, rect: [f64; 4]) -> Option<bool> {
+    #[cfg(windows)]
+    {
+        desktop_text::hover_space(&window, rect)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, rect);
+        None
+    }
+}
 mod backend_startup;
 // user:“一个新模块，不要两套浏览器”+(浏览器宿主全部收在 browser/，split_pane 只留文件能力)。
 mod browser;
@@ -50,6 +63,7 @@ mod realtime_screen;
 mod desktop_text;
 #[cfg(windows)]
 mod desktop_play;
+mod tray_layout;
 mod tray_panel;
 // user:“优先用 Windows 内置 OCR（Windows.Media.Ocr）”+(截图取字单独一个模块，只做
 // 「图片字节 → 文字 + 逐行位置」；截图与裁剪仍归 computer_use/capture 与 Ping 界面)。
@@ -657,7 +671,7 @@ fn handle_tray_click(app: &tauri::AppHandle, position: tauri::PhysicalPosition<f
 
 fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("Sunday")
+        .tooltip(app.config().product_name.as_deref().unwrap_or("Sunday"))
         // 不再挂原生菜单：点图标弹自绘面板，菜单和面板不同时存在。
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -670,6 +684,8 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 // Windows 会同时派发按下和抬起，只认抬起，避免一次点击开两次面板。
                 if button_state == MouseButtonState::Up {
                     handle_tray_click(tray.app_handle(), position);
+                } else {
+                    tray_panel::press(tray.app_handle());
                 }
             }
         });
@@ -842,7 +858,7 @@ fn install_main_window_hooks(app: &tauri::App) {
 // App entry point
 // ---------------------------------------------------------------------------
 
-// (运行时创建的托盘、桌宠、标注等界面仍跟主窗口共用目录和参数)。
+// user:“这个bug也修一下”+(运行时创建的托盘、桌宠、标注等界面仍跟主窗口共用目录和参数)。
 fn shell_window(
     app: &tauri::AppHandle,
     label: impl Into<String>,
@@ -993,7 +1009,7 @@ fn exit_code_label(status: &std::process::ExitStatus) -> String {
     }
 }
 
-// (识别 Windows 的终止状态，保存进程身份和原始状态码，避免把它误报为 Python 崩溃)。
+// user:“检修”+(识别 Windows 的终止状态，保存进程身份和原始状态码，避免把它误报为 Python 崩溃)。
 fn backend_exit_diagnosis(pid: u32, status: &std::process::ExitStatus) -> String {
     if cfg!(target_os = "windows") && status.code() == Some(0x4001_0004) {
         return format!(
@@ -1091,7 +1107,8 @@ fn main() {
         .manage(pet::PetState::default())
         // user:“P2P 作为独立、可复用的传输组件”+(桌面只托管那个进程与它的票据)。
         .manage(p2p_host::P2pHostState::default())
-        // (远控会话状态归实际桌面宿主托管)。
+        // user:“把你审查出的问题给处理掉”+(远控会话状态归实际桌面宿主托管)。
+        .manage(tray_panel::TrayPanelState::default())
         .manage(p2p_host::windows_native_media::WindowsMedia::default())
         .setup(|app| {
             #[cfg(windows)]
@@ -1169,6 +1186,7 @@ fn main() {
                         }
                         // user:“每个 GUI 能力都要有对应的 CLI 能力”+(托盘点击没法脚本化，
                         // 面板也要能带 --tray-panel 或环境变量直接弹出来做验证)。
+                        tray_panel::prewarm(&app);
                         if tray_panel::open_requested() {
                             let handle = app.clone();
                             std::thread::Builder::new()
@@ -1234,6 +1252,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_api_base,
+            desktop_text_space_sample,
             split_pane::split_file_read,
             split_pane::split_file_write,
             split_pane::split_file_list,
@@ -1245,6 +1264,8 @@ fn main() {
             browser::browser_bounds,
             browser::browser_input,
             browser::browser_nav,
+            browser::browser_address_kind,
+            browser::browser_address_action,
             browser::browser_state,
             browser::browser_find,
             browser::browser_zoom,
@@ -1327,11 +1348,6 @@ fn main() {
             p2p_host::p2p_retry_transfer,
             p2p_host::p2p_cancel_transfer,
             p2p_host::p2p_reveal_path,
-            p2p_host::inbox_cmd::p2p_inbox_get,
-            p2p_host::inbox_cmd::p2p_inbox_choose,
-            p2p_host::inbox_cmd::p2p_inbox_reset,
-            p2p_host::inbox_cmd::p2p_inbox_open,
-            p2p_host::inbox_cmd::p2p_inbox_receipt,
             // user:“记住用户是否开启远程访问（持久化）”+(设备页的开关读写它；不新增窗口，
             // 只加两个命令)。
             p2p_host::p2p_config_get,
@@ -1351,12 +1367,13 @@ fn main() {
             desktop_overlay::desktop_overlay_take_capture,
             desktop_overlay::desktop_overlay_settings,
             desktop_overlay::desktop_overlay_settings_changed,
-            tray_panel::tray_panel_state,
             tray_panel::tray_panel_open,
-            tray_panel::tray_panel_material,
-            tray_panel::tray_panel_fit,
+            tray_panel::tray_panel_layout,
+            tray_panel::tray_panel_ready,
+            tray_panel::tray_panel_request,
+            tray_panel::tray_panel_reply,
+            tray_panel::tray_panel_theme,
             tray_panel::tray_panel_close,
-            tray_panel::tray_panel_toggle,
             tray_panel::tray_panel_reveal_main,
             tray_panel::tray_panel_quit,
             desktop_overlay::desktop_overlay_bounds,
@@ -1568,7 +1585,7 @@ fn backend_stderr_stdio(home: &Path) -> Stdio {
     match OpenOptions::new().create(true).append(true).open(&path) {
         Ok(mut file) => {
             use std::io::Write;
-            // (成功打开的同一份日志区分每次启动，别把旧堆栈归到本次退出)。
+            // user:“检修”+(成功打开的同一份日志区分每次启动，别把旧堆栈归到本次退出)。
             let _ = writeln!(file, "\n{BACKEND_STDERR_LAUNCH_MARKER}");
             Stdio::from(file)
         },
@@ -1640,7 +1657,7 @@ fn dev_backend_command(port: u16) -> Result<Command, Box<dyn std::error::Error>>
     // tracked child. Tracking py.exe leaks its spawned python.exe whenever a
     // dev rebuild terminates the shell before normal shutdown runs.
     let mut cmd = Command::new(dev_python_executable()?);
-    // (开发后端默认开放远控诊断，可显式关闭)。
+    // user:“测试版你加一个远程同步日志功能”+(开发后端默认开放远控诊断，可显式关闭)。
     if std::env::var_os("SUNDAY_REMOTE_MEDIA_DIAGNOSTICS").is_none() {
         cmd.env("SUNDAY_REMOTE_MEDIA_DIAGNOSTICS", "1");
     }
@@ -1822,19 +1839,29 @@ fn find_backend_exe(app: &tauri::AppHandle) -> Result<PathBuf, Box<dyn std::erro
         .parent()
         .ok_or("cannot locate app directory")?
         .join("LamCore");
-    let directories = vec![resource, adjacent, legacy_adjacent];
-    // A packaged app must never fall back to the builder's private checkout.
-    #[cfg(debug_assertions)]
-    let directories = {
-        let mut dev_dirs = directories;
-        if let Some(root) = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3) {
-            dev_dirs.push(root.join("dist").join("SundayCore"));
-            dev_dirs.push(root.join("dist").join("LamCore"));
-        }
-        dev_dirs
-    };
+    // 4) Project dist directory (dev convenience)
+    let project_dist = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent() // src-tauri/ -> desktop/
+        .and_then(|p| p.parent()) // desktop/ -> core/
+        .and_then(|p| p.parent()) // core/ -> repo root
+        .ok_or("cannot locate project root")?
+        .join("dist")
+        .join("SundayCore");
+    let legacy_project_dist = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .and_then(|p| p.parent())
+        .ok_or("cannot locate project root")?
+        .join("dist")
+        .join("LamCore");
 
-    for directory in &directories {
+    for directory in [
+        &resource,
+        &adjacent,
+        &legacy_adjacent,
+        &project_dist,
+        &legacy_project_dist,
+    ] {
         for executable_name in executable_names {
             let candidate = directory.join(executable_name);
             if candidate.exists() {
@@ -1844,9 +1871,13 @@ fn find_backend_exe(app: &tauri::AppHandle) -> Result<PathBuf, Box<dyn std::erro
     }
 
     Err(format!(
-        "Sunday backend executable ({}) not found at any of:\n  {}",
+        "Sunday backend executable ({}) not found at any of:\n  {}\n  {}\n  {}\n  {}\n  {}",
         executable_names.join(" or "),
-        directories.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>().join("\n  "),
+        resource.display(),
+        adjacent.display(),
+        legacy_adjacent.display(),
+        project_dist.display(),
+        legacy_project_dist.display(),
     )
     .into())
 }
@@ -2052,7 +2083,7 @@ fn spawn_backend_watcher(app_handle: tauri::AppHandle) {
             if state.quitting.load(Ordering::SeqCst) {
                 return;
             }
-            // (Core 崩溃后有限恢复，优先重用原来的本机地址)。
+            // user:“全部处理并继续寻找”+(Core 崩溃后有限恢复，优先重用原来的本机地址)。
             if last_recovery.is_some_and(|started| started.elapsed() < Duration::from_secs(60)) {
                 let _ = app_handle.emit("backend-crashed", ());
                 return;

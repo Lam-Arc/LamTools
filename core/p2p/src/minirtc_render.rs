@@ -1,6 +1,6 @@
 //! Latest decoded-picture handoff for the pinned MiniRTC viewer adapter.
 //!
-//! 设计说明：
+//! user:「完全参照 crossdesk 完全复刻到 sunday 内实现远程桌面功能」
 //! (Bound only decoded output here. Do not discard compressed interframes or
 //! use display-queue pressure to recreate the media connection.)
 

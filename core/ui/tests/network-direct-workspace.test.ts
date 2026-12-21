@@ -60,7 +60,7 @@ describe('standalone EasyNet workspace pages', () => {
       const dispose = mount(host, { pageId: id, rpc, visible: true, signal: controller.signal })
       windows.push(dispose)
       await flushPromises()
-      const body = host.querySelector('.nx2-body')!
+      const body = host.querySelector(id === 'proxy' ? '.px-main' : '.nx2-body')!
       expect(body.textContent!.length).toBeGreaterThan(10)
       expect(host.querySelector('[data-easynet-page]')!.getAttribute('data-easynet-page')).toBe(id)
       expect(host.querySelector('.nx2-rail, .nx2-settings-tabs')).toBeNull()
@@ -79,7 +79,7 @@ describe('standalone EasyNet workspace pages', () => {
       expect(host.querySelector('h1')?.textContent).toBe(label)
       if (id === 'proxy') {
         expect(host.textContent).toContain('Existing subscription')
-        expect(host.querySelector<HTMLInputElement>('[data-proxy-switch] [role=switch]')?.checked).toBe(false)
+        expect(host.querySelector('[data-proxy-switch]')?.getAttribute('aria-checked')).toBe('false')
       }
       if (id === 'transfer') await assertHistory(host)
       if (id === 'network-dns') expect(host.querySelector('[data-easynet-section]')?.getAttribute('data-easynet-section')).toBe('network')

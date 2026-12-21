@@ -111,15 +111,8 @@ def _pdf_record(tmp_path: Path, att_id: str = "pdf-1") -> AttachmentRecord:
     )
 
 
-def test_attachment_input_is_pointer_only(tmp_path):
-    """Every model receives absolute paths, never file content or media blocks.
-
-    controller.py records the decision: attachments are no longer uploaded into
-    the request, the user message carries an absolute path instead, and reading
-    the image or parsing the document happens through read_file on demand.  The
-    model capability therefore no longer changes the payload at all, which is
-    why the former four capability-split tests are one test now.
-    """
+def test_invalid_png_document_and_video_are_pointer_only(tmp_path):
+    """An incomplete PNG header is not a decodable image, even for a vision model."""
     img = _image_record(tmp_path, "img-1")
     txt = _text_record(tmp_path, "txt-1")
     vid = _video_record("vid-1")

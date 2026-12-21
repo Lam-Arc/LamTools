@@ -91,7 +91,7 @@ impl Identity {
         self.endpoint_with_protocols(vec![ALPN.to_vec()]).await
     }
 
-    // (桌面端在现有端点上增加远程桌面协议)。
+    // user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(桌面端在现有端点上增加远程桌面协议)。
     pub async fn endpoint_with_protocols(&self, protocols: Vec<Vec<u8>>) -> Result<Endpoint> {
         let relays = configured_relays(&extra_relays())?;
         // An explicitly local relay profile must not publish or resolve service

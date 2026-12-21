@@ -194,7 +194,7 @@ def compile_query(spec: SearchSpec) -> str:
     normalized = spec.normalized()
     tokens: list[str] = []
     query = normalized.query
-    # (正则只作用于查询词，大小和扩展名仍作为独立条件)。
+    # user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(正则只作用于查询词，大小和扩展名仍作为独立条件)。
     if query and normalized.regex and not query.lower().startswith("regex:"):
         query = f'regex:"{query}"' if any(character.isspace() for character in query) else f"regex:{query}"
     if query:
@@ -438,9 +438,9 @@ class EverythingProvider:
             yield Path(found)
 
     def resolve_es_path(self) -> str | None:
-        # (搜索与计数并发时共用一次探测，任一请求都不会误报查询工具缺失)。
+        # user:“同时保障性能”+(搜索与计数并发时共用一次探测，任一请求都不会误报查询工具缺失)。
         with self._discovery_lock:
-            # (不永久缓存缺失或已被移动的工具。)
+            # user:“让它更稳定一些”+(不永久缓存缺失或已被移动的工具。)
             if self._es_path and os.path.isfile(self._es_path):
                 return self._es_path
             self._es_path = None
@@ -517,7 +517,7 @@ class EverythingProvider:
             raise EverythingError("install_failed", "Everything 安装未完成，请确认 Windows 管理员授权后重试")
 
     def start_engine(self) -> None:
-        # (优先连接已有进程，只有缺少引擎时才从离线安装包启用)。
+        # user:“随包分发”+(优先连接已有进程，只有缺少引擎时才从离线安装包启用)。
         with self._startup_lock:
             if self.resolve_es_path():
                 probe = self._run(["-get-everything-version"], timeout=4.0)
@@ -540,7 +540,7 @@ class EverythingProvider:
     # -- process -------------------------------------------------------
     @staticmethod
     def _search_command(executable: str, args: list[str]) -> str:
-        # (ES 把整个带空格的参数当成字面短语，按其原生命令行语法传递组合查询)。
+        # user:“吃掉……everything……的能力”+(ES 把整个带空格的参数当成字面短语，按其原生命令行语法传递组合查询)。
         query = args[-1]
         words = re.findall(r'(?:[^\s"]+|"[^"]*")+', query)
         if "".join(words).count('"') != query.count('"'):
@@ -681,7 +681,7 @@ class EverythingProvider:
         args: list[str] = []
         normalized = spec.normalized()
         if normalized.scope:
-            # (搜索范围和目录浏览使用相同的 Windows 根路径规则)。
+            # user:“修，如有类似问题都修”+(搜索范围和目录浏览使用相同的 Windows 根路径规则)。
             args.extend(["-path", normalize_path(normalized.scope)])
         if normalized.folders_only:
             args.append("/ad")
@@ -797,7 +797,7 @@ class EverythingProvider:
                 attributes=attributes,
                 is_dir="D" in attributes.upper(),
             ))
-        # (并发计数可能早于文件入索引，不能把可见结果报成零条。)
+        # user:“让它更稳定一些”+(并发计数可能早于文件入索引，不能把可见结果报成零条。)
         loaded = normalized.offset + len(items)
         if total is not None and total < loaded and items:
             total = loaded if len(items) < normalized.limit else None

@@ -105,7 +105,7 @@ const activeSection = ref(
     ? props.initialSection
     : (props.sections[0]?.id || ''),
 )
-// (内置或宿主导航已显示分区名时，正文以业务内容起笔)。
+// user:“类似此处就重复显示了‘模型’，其余项同理”+(内置或宿主导航已显示分区名时，正文以业务内容起笔)。
 const hasSectionNav = computed(() => !props.hideNav || props.externalSectionNav)
 const settingsPageEl = ref<HTMLElement | null>(null)
 const settingsNavEl = ref<HTMLElement | null>(null)

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * user:“agent 界面下分屏键替换后标签抽屉 / 无需搜索，标签页抽屉需要你自行设计实现 / 替换掉右上角的分屏键”+
  * (替换右上角原分屏键为统一工作区标签页抽屉：汇总分屏区标签、浮层与已收起窗口，支持一键切换、浮起/固定/恢复/关闭与新建网页)。
@@ -283,7 +282,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-else class="ws2-tab-drawer__empty">
-        <span><SundayStatus kind="empty">{{ t('暂无已打开的标签页') }}</SundayStatus></span>
+        <span>{{ t('暂无已打开的标签页') }}</span>
       </div>
 
       <div v-if="splitPaneCount > 0" class="ws2-tab-drawer__foot">
@@ -318,6 +317,7 @@ onBeforeUnmount(() => {
   padding: var(--space-2);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   /* user:“层级应为红>绿>黄”+(抽屉表面盖住其下的活网页，文字与操作保持清晰)。 */
   background: var(--theme-main-solid, var(--theme-main-background));
   color: var(--theme-main-text);
@@ -357,6 +357,7 @@ onBeforeUnmount(() => {
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover, 8%), transparent);
   color: var(--theme-main-text);
   font: inherit;
@@ -381,6 +382,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: var(--space-1);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 2px var(--space-1);
 }
 
@@ -426,6 +428,7 @@ onBeforeUnmount(() => {
   font-size: 10px;
   padding: 0 5px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover, 8%), transparent);
   color: color-mix(in srgb, var(--theme-main-text) 70%, transparent);
 }
@@ -446,6 +449,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
   cursor: pointer;
@@ -477,6 +481,7 @@ onBeforeUnmount(() => {
   height: 26px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 78%, transparent);
   font: inherit;

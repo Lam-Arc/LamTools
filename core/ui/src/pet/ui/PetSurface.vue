@@ -179,6 +179,7 @@ function openSettings(): void {
   transform: translate(-50%, -50%);
   padding: 18px 22px;
   border-radius: 16px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(24, 27, 33, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
@@ -205,6 +206,7 @@ function openSettings(): void {
   margin-top: 4px;
   padding: 5px 12px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.2);
   background: rgba(255, 255, 255, 0.08);
   color: inherit;

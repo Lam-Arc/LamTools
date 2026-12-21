@@ -168,7 +168,7 @@ async def test_web_fetch_reports_oversized_response(monkeypatch):
     async with httpx.AsyncClient(transport=httpx.MockTransport(
         lambda request: httpx.Response(200, stream=stream)
     )) as client:
-        monkeypatch.setattr(web_tools, "_http_session", lambda *args: client)
+        monkeypatch.setattr(web_tools, "_HTTP_CLIENT", client)
         monkeypatch.setattr(web_tools, "_FETCH_MAX_RESPONSE_BYTES", 8)
         result = await web_tools.make_web_fetch_handler("")(
             ToolCall("fetch", "web_fetch", {"url": "https://source.test"})
@@ -186,7 +186,7 @@ async def test_web_fetch_total_budget_covers_entire_redirect_chain(monkeypatch):
         return httpx.Response(302, headers={"location": "/another"})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-        monkeypatch.setattr(web_tools, "_http_session", lambda *args: client)
+        monkeypatch.setattr(web_tools, "_HTTP_CLIENT", client)
         monkeypatch.setattr(web_tools, "_FETCH_TOTAL_TIMEOUT", 0.06)
         result = await web_tools.make_web_fetch_handler("")(
             ToolCall("fetch", "web_fetch", {"url": "https://source.test"})

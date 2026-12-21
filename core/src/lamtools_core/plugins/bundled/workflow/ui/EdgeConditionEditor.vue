@@ -102,6 +102,7 @@ onUnmounted(() => {
   overflow: hidden;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--theme-main-text);
   box-shadow: var(--shadow-md);

@@ -139,9 +139,13 @@ There are two transmission levels. Both are semantic modifiers of the primitive;
 
 The primitive provides a uniform 2px solid neutral-gray physical edge: light gray in light mode and dark gray in dark mode. Do not add mirror, transparency, or gradients to the edge itself. Do not add inset outlines anywhere inside the glass. This includes 1px side transition lines and top highlight lines; they form a visibly doubled border at rounded corners beside the 2px physical edge. Keep only the diffused gray-green refraction along the lower edge (a gradient, not an outline) and the short, layered shadow. Consumers control geometry, `--text` area mapping, and semantic modifier only. Interactive glass may brighten slightly on hover and scale to 0.97–0.98 on active. The primitive must provide `-webkit-backdrop-filter`, a translucent fallback when backdrop filtering is unsupported, and no continuous motion under `prefers-reduced-motion: reduce`.
 
-True glass surfaces: right rail; context-menu root and submenus; Study selection card; Workflow catalog popover/runtime dock; back-to-latest button; mobile top-bar buttons/sync status; goal area. Do not use this primitive for modal dimmers, opaque panels, the left drawer, or Workflow node cards.
+True glass surfaces: right rail; context-menu root and submenus; Study selection card; Workflow catalog popover/runtime dock; back-to-latest button; mobile top-bar buttons/sync status. Do not use this primitive for modal dimmers, opaque panels, the left drawer, or Workflow node cards.
+
+The composer and its attached goal/queue tray share the subdued `composer-surface` highlight and an even 1.75px outline on the masked `message-surface-edge` layer. The tray uses a translucent composer tint with a blur filter. At the join, the composer's top edge also serves as the tray's lower edge. Multi-row trays use a centered 24×16px chevron capsule with a 32×24px hit area to collapse to one row.
 
 ### Hover and selected states
+
+user:“UI 设计的时候先全部使用黑白灰，这样后续上色也方便”+(先用灰阶验证层级和交互，按语义集中管理颜色，方便后续上色。Library 当前选中项使用 1.5px 灰色内描边和灰阶高亮)。
 
 Use the shared rules and `--alpha-*` tokens; active alpha must be exactly 4 percentage points above hover. Some components (such as settings navigation) currently merge hover and active into the same value; separate them to match this rule.
 

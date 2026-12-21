@@ -20,7 +20,7 @@ const metrics = computed(() => [
 </script>
 
 <template>
-  <!-- (浮层和详情共用三项数值)。 -->
+  <!-- user:“网络状态简化显示，小字FPS/延迟/网速，均直接显示数值加单位”+(浮层和详情共用三项数值)。 -->
   <span class="remote-network-stats" aria-label="网络状态">
     <span v-for="metric in metrics" :key="metric.label" :aria-label="metric.label + ' ' + metric.value" :title="metric.label">{{ metric.value }}</span>
   </span>

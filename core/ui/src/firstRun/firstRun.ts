@@ -13,7 +13,7 @@ export const FIRST_RUN_STORAGE_KEY = 'lamtools.core.first-run.v1'
 
 export type FirstRunStage = 'provider' | 'workspace' | 'message' | 'done'
 
-// (项目和当前会话须来自同一个工作目录。)
+// user:“该修就修”+(项目和当前会话须来自同一个工作目录。)
 export function hasFirstRunProjectSession(projects: ReadonlyArray<{ workRoot: string }>, sessionRoot: unknown): boolean {
   return typeof sessionRoot === 'string' && projects.some(project => project.workRoot === sessionRoot)
 }
@@ -129,7 +129,7 @@ export function shouldStartFirstRun(hasExistingSessions: boolean, memory = readF
   return (!hasExistingSessions || memory.started === true) && !isFirstRunClosed(memory)
 }
 
-// (等启动数据读完再判断；继续上次未完成的引导，已有会话的老用户直接进入工作台。)
+// user:“开局的引导体验极差且有bug”+(等启动数据读完再判断；继续上次未完成的引导，已有会话的老用户直接进入工作台。)
 export function firstRunVisibleAfterStartup(
   startup: { projects: boolean; sessions: boolean; models: boolean },
   hasExistingSessions: boolean,

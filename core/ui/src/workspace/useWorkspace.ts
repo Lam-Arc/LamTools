@@ -243,7 +243,7 @@ export function useWorkspace(
   // ---------------------------------------------------------------------------
   const limits = options.limits
 
-  // (仅投影主区，不改持久化分屏树、标签和比例；拉宽原样恢复。)
+  // user:“窄屏下也不显示分屏”+(仅投影主区，不改持久化分屏树、标签和比例；拉宽原样恢复。)
   const visibleLayout = computed<WorkspaceModel>(() => {
     const current = model.value
     if (!options.singleColumn?.() || current.tree.kind === 'leaf') return current
@@ -484,7 +484,7 @@ export function useWorkspace(
       const next = pane === 'float' || pane === 'parked' ? cloneModel(model.value) : closeTabIn(model.value, pane, tab.id)
       forgetSurface(next, tab.id)
       commit(next)
-      // (任何关闭入口都让最后一个 Browser 标签回到首页)。
+      // user:“全部都变成browser统一为browser的标签页”+(任何关闭入口都让最后一个 Browser 标签回到首页)。
       if (state.layout === 'browser' && pane === mainAreaId() && !panesView.value[pane]?.tabs.some(item => item.kind !== 'agent')) {
         openBrowserTab('browser', '', '新标签')
       }
@@ -663,7 +663,7 @@ export function useWorkspace(
     else add('browser', '', '新标签', pane)
   }
 
-  // (系统页面、插件和网页共用 Browser 主区与实例生命周期)。
+  // user:“我想要将定时任务/设置/插件/插件页面/库 全部都变成browser统一为browser的标签页”+(系统页面、插件和网页共用 Browser 主区与实例生命周期)。
   function openBrowserTab(
     kind: 'page' | 'plugin' | 'browser',
     resource: string,
@@ -681,7 +681,7 @@ export function useWorkspace(
       && (kind === 'browser' || (tab.root === scope.root && tab.projectId === scope.projectId && tab.sessionId === scope.sessionId))
     const existing = reuse ? tabs.find(matches) ?? tabsView.value.find(entry => matches(entry.tab))?.tab : undefined
     if (existing) {
-      // (标签拖去分屏或浮起后，从普通入口仍找回原来的实例)。
+      // user:“做全”+(标签拖去分屏或浮起后，从普通入口仍找回原来的实例)。
       const place = placeOf(model.value, existing.id)
       if (place?.kind === 'float') setMain(existing.id)
       else if (place?.kind === 'area' && place.areaId !== pane) {
@@ -694,7 +694,7 @@ export function useWorkspace(
     return addWithMetadata(kind, resource, title, pane, { root: scope.root, projectId: scope.projectId, sessionId: scope.sessionId })
   }
 
-  // (在现有工作区打开或恢复工具分屏)。
+  // user:“会话工具正常用分屏打开，不需要直接切到broswermode”+(在现有工作区打开或恢复工具分屏)。
   function openToolSplit(toolId: string, title: string): SplitTab | null {
     const resource = `tool:${toolId}`
     if (options.singleColumn?.()) return openBrowserTab('page', resource, title)

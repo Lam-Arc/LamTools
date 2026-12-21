@@ -20,12 +20,22 @@ export async function listStandaloneArtifacts(
 export async function artifactRpc(
   method: string,
   params: Record<string, unknown>,
+  listProjects?: () => Promise<readonly { id: string }[]>,
 ): Promise<Record<string, unknown> | null> {
   const projectId = String(params.project_id || params.projectId || '')
   const artifactId = String(params.artifact_id || params.artifactId || '')
   if (method === 'artifact.list') {
+    const includeDeleted = Boolean(params.include_deleted)
+    // user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(工作区默认的全部项目筛选可直接读取)。
+    if (!projectId && params.all_projects === true && listProjects) {
+      const artifacts: EmbeddedArtifact[] = []
+      for (const project of await listProjects()) {
+        artifacts.push(...await listStandaloneArtifacts(project.id, includeDeleted))
+      }
+      return { artifacts }
+    }
     if (!projectId) throw new Error('project_id is required')
-    return { artifacts: await listStandaloneArtifacts(projectId, Boolean(params.include_deleted)) }
+    return { artifacts: await listStandaloneArtifacts(projectId, includeDeleted) }
   }
   if (method === 'artifact.read' || method === 'artifact.show') {
     if (!artifactId) throw new Error('artifact_id is required')

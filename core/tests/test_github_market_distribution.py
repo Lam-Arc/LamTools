@@ -108,3 +108,69 @@ def test_update_api_asset_keeps_installer_name_and_checksum(tmp_path, monkeypatc
     assert result["name"] == "Sunday_0.3.23_x64-setup.exe"
     assert result["bytes"] == len(payload)
     assert not list(tmp_path.glob("*.part"))
+
+
+@pytest.mark.parametrize("valid_fallback", [True, False])
+def test_update_retries_browser_url_when_github_asset_api_returns_metadata(tmp_path, monkeypatch, valid_fallback):
+    # user:“用户说无法自动更新”+(GitHub 返回资产介绍而非安装包时，转备用地址；只接受校验通过的内容。)
+    from contextlib import contextmanager
+    from lamtools_core import distribution as dist
+    from lamtools_core.update import installer
+
+    api = "https://api.github.com/repos/Lam-Arc/LamTools/releases/assets/123"
+    browser = "https://github.com/Lam-Arc/LamTools/releases/download/v1/Sunday_1.0.0_x64-setup.exe"
+    payload = b"verified installer"
+    attempts = []
+
+    @contextmanager
+    def stream(url, **kwargs):
+        attempts.append(url)
+        assert kwargs["timeout"] <= 30, "an unresponsive route must release the download worker"
+        content = payload if url == browser and valid_fallback else b'{"name":"installer"}'
+
+        class Response:
+            headers = {"content-length": str(len(content))}
+
+            def iter_bytes(self, *args):
+                yield content
+
+        yield Response()
+
+    monkeypatch.setattr(dist, "route_candidates", lambda url: [{}])
+    monkeypatch.setattr(dist, "stream_get", stream)
+    monkeypatch.setenv("LAMTOOLS_UPDATE_DIR", str(tmp_path))
+    monkeypatch.setattr(installer, "DEFAULT_CONNECTIONS", 1)
+    monkeypatch.setattr(installer, "_VERIFIED", {})
+    filename = "Sunday_1.0.0_x64-setup.exe"
+    args = (api, hashlib.sha256(payload).hexdigest(), filename, browser)
+    if valid_fallback:
+        installer.download_update(*args)
+        assert (tmp_path / filename).read_bytes() == payload
+    else:
+        with pytest.raises(installer.UpdateInstallError, match="摘要不一致"):
+            installer.download_update(*args)
+        assert not (tmp_path / filename).exists()
+    assert attempts == [api, browser]
+    assert not list(tmp_path.glob("*.part"))
+
+
+@pytest.mark.asyncio
+async def test_update_download_prefers_the_public_binary_url(monkeypatch):
+    # user:“用户说无法自动更新”+(匿名下载先直达公开安装包，API 下载地址仍可回退。)
+    from unittest.mock import Mock
+    from lamtools_core.update import operations
+
+    browser = "https://github.com/Lam-Arc/LamTools/releases/download/v1/Sunday_1.0.0_x64-setup.exe"
+    api = "https://api.github.com/repos/Lam-Arc/LamTools/releases/assets/123"
+    checksum = "a" * 64
+    monkeypatch.setattr(operations, "check_update", lambda: {
+        "status": "update_available", "sha256": checksum,
+        "download_url": browser, "api_download_url": api, "file_name": "Sunday_1.0.0_x64-setup.exe",
+    })
+    monkeypatch.setattr(operations, "progress_snapshot", lambda: {"state": "idle"})
+    start = Mock(return_value={"state": "downloading"})
+    monkeypatch.setattr(operations, "start_download", start)
+
+    result = await operations.build_update_operation_catalog().execute("update.download", {})
+    assert result.payload["ok"]
+    start.assert_called_once_with(browser, checksum, "Sunday_1.0.0_x64-setup.exe", api)

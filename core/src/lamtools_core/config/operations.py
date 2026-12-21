@@ -12,6 +12,8 @@ working unchanged:
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -53,6 +55,7 @@ def build_config_operation_catalog(
     *,
     work_root: str | Path | None = None,
     data_dir: str | Path | None = None,
+    set_work_display: Callable[[bool], None] | None = None,
 ) -> OperationCatalog:
     """Build an OperationCatalog of jsonc-backed config RPCs.
 
@@ -305,7 +308,7 @@ def build_config_operation_catalog(
         except ApiKeyValidationError as exc:
             return _error(request, str(exc))
         provider_id = str(params.get("id") or params.get("preset_id") or "").strip() or slugify(name)
-        # (首屏保存先检查连接，同一次请求重试复用已写入的供应商和模型。)
+        # user:“该修就修”+(首屏保存先检查连接，同一次请求重试复用已写入的供应商和模型。)
         onboarding_id = params.get("onboarding_request_id")
         base_url = str(params.get("base_url") or "").strip()
         if onboarding_id is not None:
@@ -404,7 +407,7 @@ def build_config_operation_catalog(
                 model = _model_config_from_payload(raw, fallback_provider=provider)
                 saved_model = onboarding_models.get(model.model_id)
                 model.id = saved_model.id if saved_model else _unique_model_record_id(model, model_store, root)
-                # (只给空场景播种，重试时以用户已保存的启停为准。)
+                # user:“优选一些模型启用，其他默认不启用”+(只给空场景播种，重试时以用户已保存的启停为准。)
                 if model.is_default and (saved_model or model).enabled and not seed_candidate:
                     seed_candidate = model.id
                 model.is_default = False  # never a global default anymore
@@ -508,7 +511,7 @@ def build_config_operation_catalog(
         return OperationResult(name=request.name, payload={"models": models})
 
     async def background_model(request: OperationRequest) -> OperationResult:
-        #
+        # user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+
         # (设置页可保存后台模型，也可清空选择以始终跟随聊天模型。)
         from .model_selection import (
             ModelResolutionError,
@@ -816,11 +819,14 @@ def build_config_operation_catalog(
                 return _error(request, "invalid core.contextCompaction value")
             set_setting(namespace, merged)
         elif namespace == REALTIME_NAMESPACE:
-            rules = validated_constraints(value.get("constraints")) if value.keys() == {"constraints"} else None
-            if rules is None:
+            if not value or value.keys() - {"constraints", "subtitle_backdrop"}:
+                return _error(request, "无法识别的实时模式设置")
+            if "constraints" in value and validated_constraints(value["constraints"]) is None:
                 return _error(request, "实时模式全局约束必须是不超过 2000 字的纯文本。")
+            if "subtitle_backdrop" in value and not isinstance(value["subtitle_backdrop"], bool):
+                return _error(request, "字幕暗底设置必须是布尔值")
             current = get_setting(namespace)
-            merged = {**(current if isinstance(current, dict) else {}), "constraints": rules}
+            merged = {**(current if isinstance(current, dict) else {}), **value}
             set_setting(namespace, merged)
         elif namespace == NETWORK_NAMESPACE:
             # Routing settings decide where model / MCP / command egress goes,
@@ -840,14 +846,18 @@ def build_config_operation_catalog(
                 return _error(request, str(exc))
             set_setting(namespace, merged)
         elif namespace == KEEP_AWAKE_NAMESPACE:
-            from lamtools_core.runtime.power import apply_keep_awake, merge_keep_awake
+            from lamtools_core.runtime.power import DISPLAY_WHILE_WORKING, apply_keep_awake, merge_keep_awake
 
             merged = merge_keep_awake(get_setting(namespace), dict(value))
             if merged is None:
-                return _error(request, "core.keepAwake.enabled 必须是布尔值")
+                return _error(request, "防熄屏和保持电脑运行选项必须是布尔值")
             set_setting(namespace, merged)
-            # Take effect immediately; the next app start re-applies it.
-            apply_keep_awake(bool(merged["enabled"]))
+            # These requests are independent: changing the display preference
+            # cannot change the previous system-sleep setting.
+            if "enabled" in value:
+                apply_keep_awake(bool(merged["enabled"]))
+            if set_work_display is not None and DISPLAY_WHILE_WORKING in value:
+                set_work_display(merged[DISPLAY_WHILE_WORKING])
         elif namespace == ASK_AUTO_CONTINUE_NAMESPACE:
             merged = merge_ask_auto_continue(get_setting(namespace), dict(value))
             if merged is None:

@@ -42,6 +42,7 @@
   width: 6px;
   height: 6px;
   border-radius: 999px;
+  corner-shape: round;
   background: currentColor;
 }
 
@@ -77,6 +78,7 @@
   gap: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--red) 10%, transparent);
   color: color-mix(in srgb, var(--red) 72%, var(--plugin-text));
   font-size: 11px;
@@ -99,6 +101,7 @@
   padding: 6px 8px;
   border: 1px solid color-mix(in srgb, var(--red) 20%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--red) 7%, transparent);
   color: color-mix(in srgb, var(--red) 70%, var(--plugin-text));
   font-size: 11px;
@@ -120,6 +123,7 @@
   padding: 3px var(--space-2);
   border: 1px solid color-mix(in srgb, var(--plugin-accent) 20%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--plugin-accent) 9%, transparent);
   color: color-mix(in srgb, var(--plugin-accent) 52%, var(--plugin-text));
   font-size: 10.5px;
@@ -156,6 +160,7 @@
   padding: 0 var(--space-2);
   border: 1px solid var(--plugin-border);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--plugin-muted);
   font-size: 11px;
@@ -196,6 +201,7 @@
   gap: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--plugin-muted);
   font-size: 11.5px;
@@ -236,6 +242,7 @@
   display: grid;
   place-items: center;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--plugin-faint);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);

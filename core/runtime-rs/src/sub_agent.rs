@@ -103,6 +103,7 @@ pub struct SubAgentParentConfig {
 pub struct SubAgentHub {
     store: Arc<dyn SubAgentStore>,
     configs: RwLock<BTreeMap<String, SubAgentParentConfig>>,
+    configure_gate: Mutex<()>,
     tasks: Mutex<BTreeMap<(String, String), JoinHandle<()>>>,
 }
 
@@ -111,6 +112,7 @@ impl SubAgentHub {
         Arc::new(Self {
             store,
             configs: RwLock::new(BTreeMap::new()),
+            configure_gate: Mutex::new(()),
             tasks: Mutex::new(BTreeMap::new()),
         })
     }
@@ -120,12 +122,21 @@ impl SubAgentHub {
         parent_thread_id: &str,
         config: SubAgentParentConfig,
     ) -> Result<(), String> {
-        let mut configs = self.configs.write().await;
-        if !configs.contains_key(parent_thread_id) {
-            self.store.recover_running(parent_thread_id)?;
-        }
-        configs.insert(parent_thread_id.to_owned(), config);
-        Ok(())
+        let hub = self.clone();
+        let parent = parent_thread_id.to_owned();
+        // If the caller is cancelled during SQLite recovery, the admission
+        // lock still belongs to this operation until recovery actually ends.
+        tokio::spawn(async move {
+            let _configure = hub.configure_gate.lock().await;
+            if !hub.configs.read().await.contains_key(&parent) {
+                let key = parent.clone();
+                let store = hub.store.clone();
+                tokio::task::spawn_blocking(move || store.recover_running(&key))
+                    .await.map_err(|error| error.to_string())??;
+            }
+            hub.configs.write().await.insert(parent, config);
+            Ok(())
+        }).await.map_err(|error| error.to_string())?
     }
 
     pub fn tools(self: &Arc<Self>, parent_thread_id: impl Into<String>) -> SubAgentTools {
@@ -187,55 +198,30 @@ impl SubAgentHub {
 
     async fn create(&self, parent_thread_id: &str, call: &ToolCall) -> Result<Value, RuntimeError> {
         let arguments = object_arguments(call)?;
-        require_exact_keys(
-            arguments,
-            &["action", "type", "name", "model", "reasoning_level"],
-            "sub_agent requires exactly action,type,name,model,reasoning_level",
-        )?;
         let action = string_argument(arguments, "action")?;
-        let agent_type = validate_type(string_argument(arguments, "type")?)?;
         let name = validate_name(string_argument(arguments, "name")?)?;
-        let model = string_argument(arguments, "model")?;
-        let reasoning_level = validate_reasoning(string_argument(arguments, "reasoning_level")?)?;
-        let config = self
-            .configs
-            .read()
-            .await
-            .get(parent_thread_id)
-            .cloned()
-            .ok_or_else(|| RuntimeError::Tool("sub-agent runtime is not configured".into()))?;
-        let model_id = resolve_model(&config.models, model)?.id.clone();
-        let existing = self
-            .store
-            .load(parent_thread_id, name)
-            .map_err(RuntimeError::Tool)?;
         if action == "close" {
-            let mut record = existing
-                .ok_or_else(|| RuntimeError::Tool(format!("sub-agent not found: {name}")))?;
-            if (
-                record.agent_type.as_str(),
-                record.model_id.as_str(),
-                record.reasoning_level.as_str(),
-            ) != (agent_type, model_id.as_str(), reasoning_level)
-            {
-                return Err(RuntimeError::Tool(
-                    "close configuration does not match the durable sub-agent record".into(),
-                ));
+            // Existing callers may still send the three creation fields.
+            // Their values are not prerequisites for closing a durable agent.
+            if arguments.keys().any(|key| {
+                !["action", "name", "type", "model", "reasoning_level"].contains(&key.as_str())
+            }) {
+                return Err(RuntimeError::Tool("unknown sub_agent close argument".into()));
             }
-            record.status = "closed".into();
-            record.completed_at = Some(now_ms());
-            record.elapsed_ms = record
-                .started_at
-                .map(|started| now_ms().saturating_sub(started));
-            record.continuation = None;
-            record.approval_request = None;
-            self.store.save(&record).map_err(RuntimeError::Tool)?;
-            if let Some(task) = self
-                .tasks
-                .lock()
-                .await
-                .remove(&(parent_thread_id.to_owned(), name.to_owned()))
-            {
+            let mut tasks = self.tasks.lock().await;
+            let mut record = self.store.load(parent_thread_id, name)
+                .map_err(RuntimeError::Tool)?
+                .ok_or_else(|| RuntimeError::Tool(format!("sub-agent not found: {name}")))?;
+            if record.status != "closed" {
+                let finished = now_ms();
+                record.status = "closed".into();
+                record.completed_at = Some(finished);
+                record.elapsed_ms = record.started_at.map(|start| finished.saturating_sub(start));
+                record.continuation = None;
+                record.approval_request = None;
+                self.store.save(&record).map_err(RuntimeError::Tool)?;
+            }
+            if let Some(task) = tasks.remove(&(parent_thread_id.to_owned(), name.to_owned())) {
                 task.abort();
             }
             return Ok(operation_payload(&record, "closed"));
@@ -245,6 +231,19 @@ impl SubAgentHub {
                 "action must be exactly 'create' or 'close'".into(),
             ));
         }
+        require_exact_keys(
+            arguments,
+            &["action", "type", "name", "model", "reasoning_level"],
+            "sub_agent create requires exactly action,type,name,model,reasoning_level",
+        )?;
+        let agent_type = validate_type(string_argument(arguments, "type")?)?;
+        let model = string_argument(arguments, "model")?;
+        let reasoning_level = validate_reasoning(string_argument(arguments, "reasoning_level")?)?;
+        let config = self.configs.read().await.get(parent_thread_id).cloned()
+            .ok_or_else(|| RuntimeError::Tool("sub-agent runtime is not configured".into()))?;
+        let model_id = resolve_model(&config.models, model)?.id.clone();
+        let _tasks = self.tasks.lock().await;
+        let existing = self.store.load(parent_thread_id, name).map_err(RuntimeError::Tool)?;
         let lifecycle_action = if let Some(mut record) = existing {
             if record.status != "closed"
                 && record.status != "interrupted"
@@ -275,6 +274,7 @@ impl SubAgentHub {
                 ));
             }
             record.status = "idle".into();
+            record.started_at = None;
             record.completed_at = None;
             record.elapsed_ms = None;
             record.source_call_id = call.id.clone();
@@ -323,6 +323,7 @@ impl SubAgentHub {
         if prompt.is_empty() {
             return Err(RuntimeError::Tool("prompt is required".into()));
         }
+        let tasks = self.tasks.lock().await;
         let mut record = self
             .store
             .load(parent_thread_id, name)
@@ -352,8 +353,10 @@ impl SubAgentHub {
             });
             record.source_call_id = call.id.clone();
             self.store.save(&record).map_err(RuntimeError::Tool)?;
-            self.start_if_idle(parent_thread_id.to_owned(), name.to_owned())
-                .await?;
+        }
+        drop(tasks);
+        if inserted {
+            self.start_if_idle(parent_thread_id.to_owned(), name.to_owned()).await?;
         }
         Ok(serde_json::json!({
             "accepted": true,
@@ -374,11 +377,15 @@ impl SubAgentHub {
         if tasks.get(&key).is_some_and(|task| !task.is_finished()) {
             return Ok(());
         }
+        if !self.store.load(&parent_thread_id, &name).map_err(RuntimeError::Tool)?
+            .is_some_and(|record| record.status == "idle") {
+            return Ok(());
+        }
         let hub = self.clone();
         let cleanup_key = key.clone();
         let task = tokio::spawn(async move {
             hub.drive(parent_thread_id, name).await;
-            hub.tasks.lock().await.remove(&cleanup_key);
+            hub.remove_own_task(cleanup_key).await;
         });
         tasks.insert(key, task);
         Ok(())
@@ -396,21 +403,47 @@ impl SubAgentHub {
         if tasks.get(&key).is_some_and(|task| !task.is_finished()) {
             return Err("sub-agent is already running".into());
         }
+        if !self.store.load(&parent_thread_id, &name)?.is_some_and(|record| {
+            record.status == "paused" && record.approval_request.as_ref()
+                .is_some_and(|request| request.request_id == response.request_id)
+        }) {
+            return Err("sub-agent is no longer waiting for this approval".into());
+        }
         let hub = self.clone();
         let cleanup_key = key.clone();
         let task = tokio::spawn(async move {
-            hub.resume_child(parent_thread_id, name, continuation, response)
-                .await;
-            hub.tasks.lock().await.remove(&cleanup_key);
+            hub.resume_child(parent_thread_id, name, continuation, response).await;
+            hub.remove_own_task(cleanup_key).await;
         });
         tasks.insert(key, task);
         Ok(())
     }
 
+    fn current_task_owns(
+        tasks: &BTreeMap<(String, String), JoinHandle<()>>,
+        key: &(String, String),
+    ) -> bool {
+        tasks.get(key).is_some_and(|task| Some(task.id()) == tokio::task::try_id())
+    }
+
+    async fn remove_own_task(&self, key: (String, String)) {
+        let mut tasks = self.tasks.lock().await;
+        if Self::current_task_owns(&tasks, &key) {
+            tasks.remove(&key);
+        }
+    }
+
+    async fn fail_own_record(&self, parent_thread_id: &str, name: &str, error: &str) {
+        let tasks = self.tasks.lock().await;
+        if Self::current_task_owns(&tasks, &(parent_thread_id.to_owned(), name.to_owned())) {
+            let _ = self.fail_record(parent_thread_id, name, error);
+        }
+    }
+
     async fn drive(self: &Arc<Self>, parent_thread_id: String, name: String) {
         let result = self.run_child(&parent_thread_id, &name, None).await;
         if let Err(error) = result {
-            let _ = self.fail_record(&parent_thread_id, &name, &error);
+            self.fail_own_record(&parent_thread_id, &name, &error).await;
         }
     }
 
@@ -425,7 +458,7 @@ impl SubAgentHub {
             .run_child(&parent_thread_id, &name, Some((continuation, response)))
             .await;
         if let Err(error) = result {
-            let _ = self.fail_record(&parent_thread_id, &name, &error);
+            self.fail_own_record(&parent_thread_id, &name, &error).await;
         }
     }
 
@@ -442,6 +475,11 @@ impl SubAgentHub {
             .get(parent_thread_id)
             .cloned()
             .ok_or_else(|| "sub-agent runtime is not configured".to_owned())?;
+        let key = (parent_thread_id.to_owned(), name.to_owned());
+        let tasks = self.tasks.lock().await;
+        if !Self::current_task_owns(&tasks, &key) {
+            return Ok(());
+        }
         let mut record = self
             .store
             .load(parent_thread_id, name)?
@@ -476,7 +514,11 @@ impl SubAgentHub {
         if let Some(hooks) = config.hooks {
             runtime = runtime.with_hook_executor(hooks);
         }
-        let started = record.started_at.unwrap_or_else(now_ms);
+        let started = if resume.is_some() {
+            record.started_at.unwrap_or_else(now_ms)
+        } else {
+            now_ms()
+        };
         record.status = "running".into();
         record.started_at = Some(started);
         record.completed_at = None;
@@ -484,6 +526,7 @@ impl SubAgentHub {
         record.continuation = None;
         record.approval_request = None;
         self.store.save(&record)?;
+        drop(tasks);
 
         let progress = if let Some((continuation, response)) = resume {
             runtime
@@ -519,6 +562,10 @@ impl SubAgentHub {
                 .await
                 .map_err(|error| error.to_string())?
         };
+        let tasks = self.tasks.lock().await;
+        if !Self::current_task_owns(&tasks, &key) {
+            return Ok(());
+        }
         self.finish_progress(record, progress)
     }
 
@@ -605,7 +652,7 @@ impl ToolRuntime for SubAgentTools {
         vec![
             ToolDefinition {
                 name: SUB_AGENT_TOOL.into(),
-                description: "Create or close one reusable, non-blocking sub-agent.".into(),
+                description: "Create or close a reusable sub-agent. Use action and name to close; creation also requires type, model, and reasoning_level.".into(),
                 input_schema: serde_json::json!({
                     "type":"object","additionalProperties":false,
                     "properties":{
@@ -615,7 +662,7 @@ impl ToolRuntime for SubAgentTools {
                         "model":{"type":"string"},
                         "reasoning_level":{"type":"string","enum":["off","light","medium","Medium","high","xhigh","xh","max"]}
                     },
-                    "required":["action","type","name","model","reasoning_level"]
+                    "required":["action","name"]
                 }),
             },
             ToolDefinition {

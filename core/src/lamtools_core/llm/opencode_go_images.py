@@ -3,7 +3,7 @@
 Work on wire-bound copies only. Never resolve a path or fetch a remote URL.
 """
 
-# (只兼容请求内图片，不读取本地路径，不下载链接，不覆盖原图。)
+# user:“然后在主线继续开发”+(只兼容请求内图片，不读取本地路径，不下载链接，不覆盖原图。)
 from __future__ import annotations
 
 import base64

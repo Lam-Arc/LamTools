@@ -78,7 +78,7 @@ async def test_subscribe_reports_replay_gap_when_last_event_id_trimmed():
 @pytest.mark.asyncio
 async def test_stale_queues_are_swept_on_publish():
     hub = RuntimeEventHub()
-    queue_id, _queue, _gap = await hub.subscribe(session_id="s4")
+    queue_id, _queue, _gap = await hub.subscribe(session_id="s4", heartbeat=True)
     assert hub.queue_count == 1
 
     # Force the subscription to look stale, then publish — the sweep must

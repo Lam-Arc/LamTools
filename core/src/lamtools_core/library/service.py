@@ -24,7 +24,6 @@ import mimetypes
 import os
 from pathlib import Path
 import secrets
-import shutil
 import threading
 import tarfile
 import time
@@ -45,7 +44,7 @@ from .everything import (
 from .file_ops import operate as operate_files
 from .file_ops import open_with_system, reveal_in_explorer
 from .identity import identity_for, normalize_path, path_key
-from .native_icons import ICON_EXTENSIONS, LOCAL_DRIVES, drive_type, local_icon_source, read_native_icon
+from .native_icons import ICON_EXTENSIONS, read_native_icon
 from .notes import MarkdownVault
 from .office import OfficePreview, open_office_editor
 from .store import FileAssetStore, asset_matches_identity, asset_to_dict, read_identities
@@ -167,8 +166,7 @@ def _fallback_hit(path: str) -> dict[str, Any]:
 class LibraryFileService:
     """Everything + 文件系统 + 资产账本的组合服务（本机全局）。"""
 
-    def __init__(self, store: FileAssetStore, provider: EverythingProvider, *, work_root: str | None = None) -> None:
-        self._work_root = work_root
+    def __init__(self, store: FileAssetStore, provider: EverythingProvider) -> None:
         self.store = store
         self.provider = provider
         self._search_cursor_key = secrets.token_bytes(32)
@@ -292,7 +290,7 @@ class LibraryFileService:
                 "error": exc.to_dict(),
             }
 
-    # (可选索引故障不阻断本机检索。)
+    # user:“这个everything依赖，你重做一下，让它更稳定一些”+(可选索引故障不阻断本机检索。)
     async def cancel_search(self, search_id: object) -> dict[str, bool]:
         event = self._active_searches.get(str(search_id or ""))
         if event:
@@ -443,7 +441,7 @@ class LibraryFileService:
                 "query": compile_query(spec), "source": "everything", "total_exact": True,
                 "count_error": None,
             }
-        # (先在完整的搜索顺序上筛选资产，再按匹配结果分页)。
+        # user:“那你就去完成”+(先在完整的搜索顺序上筛选资产，再按匹配结果分页)。
         source_spec = replace(spec, offset=raw_offset, limit=_SEARCH_BATCH_SIZE) if filtered else spec
         items: list[dict[str, Any]] = []
         batches = 0
@@ -597,31 +595,8 @@ class LibraryFileService:
             item["asset"] = _asset_summary(assets.get(item["path"]))
         return {"items": rows, "groups": len(groups), "total_groups": total_groups}
 
-    async def roots(self, *, include_home: bool = False) -> dict[str, Any]:
-        if not include_home:
-            return {"roots": await asyncio.to_thread(self._list_roots)}
-        return await asyncio.to_thread(self._desktop_home)
-
-    # (只读磁盘容量，不枚举文件也不启动索引)。
-    def _desktop_home(self) -> dict[str, Any]:
-        roots: list[dict[str, Any]] = [dict(item) for item in self._list_roots()]
-        for root in roots:
-            if root["kind"] != "drive":
-                continue
-            root["drive_type"] = drive_type(root["path"])
-            if root["drive_type"] not in LOCAL_DRIVES:
-                continue
-            try:
-                usage = shutil.disk_usage(root["path"])
-                if usage.total > 0:
-                    root.update(total_bytes=usage.total, free_bytes=usage.free)
-            except OSError:
-                continue  # 光驱 / 可移除磁盘可能刚刚离线，保留其它盘。
-        result: dict[str, Any] = {"roots": roots}
-        if (self._work_root and os.path.isabs(self._work_root)
-                and drive_type(self._work_root) in LOCAL_DRIVES and os.path.isdir(self._work_root)):
-            result["default_project"] = self._work_root
-        return result
+    async def roots(self) -> dict[str, Any]:
+        return {"roots": await asyncio.to_thread(self._list_roots)}
 
     def _list_roots(self) -> list[dict[str, str]]:
         entries: list[dict[str, str]] = []
@@ -652,7 +627,7 @@ class LibraryFileService:
             return {"path": "", "entries": [], "roots": self._list_roots(), "parent": ""}
         if not os.path.isdir(target):
             return {"path": target, "entries": [], "parent": str(Path(target).parent), "error": "目录不存在"}
-        # (大目录分页浏览，排序覆盖完整目录)。
+        # user:“吃掉……文件资源管理器它们的能力”+(大目录分页浏览，排序覆盖完整目录)。
         rows = await asyncio.to_thread(self._scan_dir, target, sort, show_hidden)
         offset = max(0, offset)
         limit = max(1, min(3000, limit))
@@ -760,7 +735,7 @@ class LibraryFileService:
             return payload
         if extension == "pdf" or view == "metadata":
             return payload
-        # (原文仍可读写，CSV 和压缩包分别给出结构化的快速预览)。
+        # user:“各类文件均能易用且美观的预览或编辑了吗”+(原文仍可读写，CSV 和压缩包分别给出结构化的快速预览)。
         if view == "archive" and extension in {"zip", "jar", "cbz", "tar"}:
             try:
                 entries, truncated = await asyncio.to_thread(self._archive_preview, target)
@@ -817,7 +792,7 @@ class LibraryFileService:
         return self._read_text_sample(path, max_chars)[0]
 
     def _read_text_sample(self, path: str, max_chars: int) -> tuple[str | None, str]:
-        # (大日志只读预览需要的前缀)。
+        # user:“预览/编辑什么的你一起完善一下……保障性能”+(大日志只读预览需要的前缀)。
         with Path(path).open("rb") as handle:
             raw = handle.read(_MAX_TEXT_BYTES)
         if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -909,38 +884,31 @@ class LibraryFileService:
 
     async def thumbs(self, paths: Iterable[str], *, size: int = 320) -> dict[str, Any]:
         size = max(64, min(512, int(size)))
-        wanted = [str(path) for path in list(paths)[:_MAX_THUMBS] if str(path).strip()]
+        wanted = [normalize_path(path) for path in list(paths)[:_MAX_THUMBS] if str(path).strip()]
         return await asyncio.to_thread(self._build_thumbs, wanted, size)
 
     def _build_thumbs(self, paths: list[str], size: int) -> dict[str, Any]:
         from PIL import Image, ImageOps
 
         results: list[dict[str, Any]] = []
-        for original in paths:
-            # (归一化前排除网络位置，图标提取不解析远端路径)。
-            native_icon = os.name == "nt" and Path(original).suffix.lower() in ICON_EXTENSIONS
-            if native_icon and not local_icon_source(original):
-                results.append({"path": original, "mime": "", "data": ""})
-                continue
-            path = os.path.normpath(original) if native_icon else normalize_path(original)
+        for path in paths:
             try:
                 stamp = os.stat(path).st_mtime_ns
             except OSError:
                 stamp = 0
-            # Keep literal Windows resource paths literal, including a '%' in a name.
-            key = os.path.normcase(path) if native_icon else path_key(path)
-            cache_key = f"{key}\x00{size}\x00{stamp}"
+            cache_key = f"{path_key(path)}\x00{size}\x00{stamp}"
             with self._thumb_lock:
                 cached = self._thumb_cache.get(cache_key)
                 if cached is not None:
                     self._thumb_cache.move_to_end(cache_key)
                     results.append({"path": path, "mime": cached[1], "data": base64.b64encode(cached[2]).decode("ascii")})
                     continue
+            native_icon = os.name == "nt" and Path(path).suffix.lower() in ICON_EXTENSIONS
             if (not native_icon and kind_of(path) != "image") or not os.path.isfile(path):
                 results.append({"path": path, "mime": "", "data": ""})
                 continue
             try:
-                # (同一批缩略图请求可读取 Windows 文件的专属图标)。
+                # user:“如果那个文件有自己的图标，就直接用它自己的图标”+(同一批缩略图请求可读取 Windows 文件的专属图标)。
                 if native_icon:
                     payload = read_native_icon(path)
                     mime = "image/png"
@@ -1132,7 +1100,7 @@ class LibraryFileService:
         return await self.store.asset_id_for_path(path)
 
     async def read_note(self, directory: str, path: str) -> dict[str, Any]:
-        # (笔记里的本机资产链接随 Library 中的移动和改名走)。
+        # user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(笔记里的本机资产链接随 Library 中的移动和改名走)。
         note = await asyncio.to_thread(self.notes.read, directory, path)
         links = [
             (link, link["target"].removeprefix("asset:"))
@@ -1151,7 +1119,7 @@ class LibraryFileService:
         return note
 
     async def save_note(self, directory: str, path: str, content: str, revision: str) -> dict[str, Any]:
-        # (编辑原件后保留它已有的资产信息)。
+        # user:“文件预览/编辑什么的你一起完善一下”+(编辑原件后保留它已有的资产信息)。
         async with self._note_write_lock:
             target = str(await asyncio.to_thread(self.notes.absolute_note, directory, path))
             asset = await self.store.touch_path(target, create=False) if revision else None
@@ -1165,7 +1133,7 @@ class LibraryFileService:
         paths = [normalize_path(str(item)) for item in (payload.get("paths") or []) if str(item).strip()]
         assets = {}
         if action in {"move", "rename", "trash", "delete"}:
-            # (操作前核对源文件，避免把旧路径上的资产转给无关文件)。
+            # user:“检查一遍是否均实现到位，并找出最大的问题修复”+(操作前核对源文件，避免把旧路径上的资产转给无关文件)。
             assets = await self.store.assets_for_paths(paths)
         result = await asyncio.to_thread(
             operate_files,

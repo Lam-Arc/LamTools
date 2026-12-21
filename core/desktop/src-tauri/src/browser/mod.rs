@@ -244,6 +244,9 @@ pub struct PendingTabPayload {
     pub url: String,
     pub opener: Option<String>,
     pub user_initiated: bool,
+    /// Windows has already attached the actual popup WebView; adopt it instead of navigating again.
+    pub native_tab: Option<String>,
+    pub profile: Option<String>,
 }
 
 // user:“这是工具返回值和实际状态不同步”+(点击期间把原生新窗口请求交给该次操作，普通弹窗仍交给分屏)。
@@ -509,8 +512,31 @@ pub async fn browser_open(
     url_policy::require_main(&webview)?;
     let engine = SearchEngine::default_engine();
     let target = url_policy::navigation_target(&url, &engine)?;
+    if url_policy::browser_target(&target)? != url_policy::BrowserTarget::Document {
+        return Err(url_policy::protocol_error("这个地址应当从已打开的浏览器标签使用"));
+    }
     let profile = BrowserProfile::parse(profile.as_deref().unwrap_or(""))?;
     open_browser_tab(&app, &webview, target, opener_tab, profile).await
+}
+
+#[tauri::command]
+pub fn browser_address_kind(webview: tauri::Webview, url: String) -> Result<url_policy::BrowserTarget, BrowserError> {
+    url_policy::require_main(&webview)?;
+    url_policy::parse_target(&url).map(|(_, target)| target)
+}
+
+#[tauri::command]
+pub fn browser_address_action(app: AppHandle, webview: tauri::Webview, tab: String, url: String) -> Result<(), BrowserError> {
+    url_policy::require_main(&webview)?;
+    let (target, class) = url_policy::parse_target(&url)?;
+    if class != url_policy::BrowserTarget::Action {
+        return Err(url_policy::protocol_error("这个地址不是浏览器或系统的链接操作"));
+    }
+    with_runtime(|rt| rt.tabs.get(&tab).map(|_| ()))?;
+    #[cfg(windows)]
+    { compositor::navigate_action(&app, &tab, target.as_str()) }
+    #[cfg(not(windows))]
+    { webview::navigate(&view_for(&app, &tab)?, &target) }
 }
 
 async fn open_browser_tab(
@@ -555,20 +581,24 @@ fn temporary_session_unavailable() -> BrowserError {
 #[tauri::command]
 pub fn browser_close(app: AppHandle, webview: tauri::Webview, tab: String) -> Result<(), BrowserError> {
     url_policy::require_main(&webview)?;
+    close_browser_tab(&app, &tab)
+}
+
+fn close_browser_tab(app: &AppHandle, tab: &str) -> Result<(), BrowserError> {
     #[cfg(windows)]
     {
-        let _ = apply_fullscreen(&app, &tab, false);
-        let _ = compositor::close_tab(&app, &tab);
+        let _ = apply_fullscreen(app, tab, false);
+        let _ = compositor::close_tab(app, tab);
     }
     #[cfg(not(windows))]
-    if let Ok(view) = view_for(&app, &tab) {
+    if let Ok(view) = view_for(app, tab) {
         // 关闭即释放：不等 GC，直接把子 webview 拆掉。
         let _ = view.close();
     }
     with_runtime(|rt| {
-        rt.bounds.remove(&tab);
-        rt.groups.remove(&tab);
-        if rt.fullscreen.as_deref() == Some(tab.as_str()) {
+        rt.bounds.remove(tab);
+        rt.groups.remove(tab);
+        if rt.fullscreen.as_deref() == Some(tab) {
             rt.fullscreen = None;
         }
         // 等确认的授权请求随标签一起作废：deferral 丢掉即按已写的拒绝生效。
@@ -581,11 +611,11 @@ pub fn browser_close(app: AppHandle, webview: tauri::Webview, tab: String) -> Re
         for id in stale {
             rt.pending_permissions.remove(&id);
         }
-        rt.favicons.forget(&tab);
+        rt.favicons.forget(tab);
         // user:“关闭即释放”+(桥的等待项、ref 台账、频率计数随标签一起清掉，避免旧编号在重开标签上复活)。
-        rt.refs.remove(&tab);
-        bridge::forget_tab(&tab);
-        rt.tabs.close(&tab).map(|_| ())
+        rt.refs.remove(tab);
+        bridge::forget_tab(tab);
+        rt.tabs.close(tab).map(|_| ())
     })?;
     // user:“未进入实际网页，而是处于新标签页”+(原生标签没了、界面那块分屏还留着，
     // 就只剩一张「新标签页」；关标签必须广播，界面据此把分屏标签一起收掉)。
@@ -904,6 +934,9 @@ pub fn browser_nav(
                     (None, Some(url)) => url_policy::navigation_target(&url, &engine)?,
                     (None, None) => return Err(BrowserError::new("invalid_url", "请输入网址或搜索内容", false)),
                 };
+                if url_policy::browser_target(&target)? != url_policy::BrowserTarget::Document {
+                    return Err(url_policy::protocol_error("请从浏览器地址栏使用这个链接"));
+                }
                 compositor::navigate(&app, &tab, target.as_str())?;
                 with_runtime(|rt| {
                     let state = rt.tabs.get_mut(&tab)?;
@@ -937,6 +970,9 @@ pub fn browser_nav(
                     (None, Some(url)) => url_policy::navigation_target(&url, &engine)?,
                     (None, None) => return Err(BrowserError::new("invalid_url", "请输入网址或搜索内容", false)),
                 };
+                if url_policy::browser_target(&target)? != url_policy::BrowserTarget::Document {
+                    return Err(url_policy::protocol_error("请从浏览器地址栏使用这个链接"));
+                }
                 webview::navigate(&view, &target)?;
                 with_runtime(|rt| {
                     let state = rt.tabs.get_mut(&tab)?;
@@ -1084,7 +1120,7 @@ fn exit_player_fullscreen(app: &AppHandle, tab: &str) -> Result<(), BrowserError
     Ok(())
 }
 
-//
+// user:“而且无法进入全屏，不知道为什么？点一下就跳转然后刷新”+
 // (Windows 网页由合成层承载。窗口切换全屏，原标签继续使用同一个网页和输入宿主)。
 #[cfg(windows)]
 pub fn apply_fullscreen(app: &AppHandle, tab: &str, on: bool) -> Result<(), BrowserError> {
@@ -2339,7 +2375,7 @@ pub async fn browser_act(
         .await
         .map_err(|error| BrowserError::internal(format!("读取新标签请求失败：{error}")))?;
         for popup in popups {
-            match open_act_popup(&app, &webview, &tab, &popup.url).await {
+            match open_act_popup(&app, &webview, &tab, popup).await {
                 Ok(opened) => opened_tabs.push(opened),
                 Err(error) => popup_errors.push(error),
             }
@@ -2353,13 +2389,21 @@ async fn open_act_popup(
     app: &AppHandle,
     webview: &tauri::Webview,
     source: &str,
-    url: &str,
+    popup: PendingTabPayload,
 ) -> Result<OpenedActTab, BrowserError> {
-    let target = url_policy::parse_web(url)?;
-    let profile = with_runtime(|rt| Ok(rt.tabs.get(source)?.profile.clone()))?;
-    let opened = open_browser_tab(app, webview, target, Some(source.to_string()), profile).await?;
-    let url = with_runtime(|rt| Ok(rt.tabs.get(&opened.tab)?.url.clone()))?;
-    Ok(OpenedActTab { owner: current_owner(&opened.tab), tab: opened.tab, url })
+    let tab = match popup.native_tab {
+        Some(tab) => tab,
+        None => {
+            let (target, class) = url_policy::parse_target(&popup.url)?;
+            if class != url_policy::BrowserTarget::Document {
+                return Err(url_policy::protocol_error("这个地址不是可打开的新网页"));
+            }
+            let profile = with_runtime(|rt| Ok(rt.tabs.get(source)?.profile.clone()))?;
+            open_browser_tab(app, webview, target, Some(source.to_string()), profile).await?.tab
+        }
+    };
+    let url = with_runtime(|rt| Ok(rt.tabs.get(&tab)?.url.clone()))?;
+    Ok(OpenedActTab { owner: current_owner(&tab), tab, url })
 }
 
 fn build_act_payload(
@@ -2592,6 +2636,8 @@ mod click_popup_tests {
             url: url.to_string(),
             opener: Some(tab.to_string()),
             user_initiated: false,
+            native_tab: None,
+            profile: None,
         }
     }
 

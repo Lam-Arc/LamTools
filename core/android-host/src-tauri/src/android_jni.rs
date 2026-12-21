@@ -19,6 +19,24 @@ use jni::objects::{JClass, JString};
 use jni::JNIEnv;
 
 #[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_lamtools_sunday_core_MainActivity_nativeSetTraceBuild(
+    mut env: JNIEnv,
+    _activity: jni::objects::JObject,
+    name: JString,
+    code: jni::sys::jlong,
+) {
+    let name = if name.is_null() {
+        None
+    } else {
+        env.get_string(&name)
+            .ok()
+            .map(|value| value.into())
+    };
+    crate::remote_trace_build::record(name, code);
+}
+
+#[cfg(target_os = "android")]
 fn read(env: &mut JNIEnv, value: &JString) -> String {
     env.get_string(value)
         .map(|text| text.into())
@@ -47,7 +65,48 @@ pub extern "system" fn Java_com_lamtools_sunday_core_FilePickerBridge_nativeDeli
 ) {
     let id = read(&mut env, &request_id);
     let body = read(&mut env, &payload);
-    crate::picker::deliver(&id, &body);
+    let _ = crate::picker::deliver(&id, &body);
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_lamtools_sunday_core_FilePickerBridge_nativeAttachmentDeliver(
+    mut env: JNIEnv, _class: JClass, request_id: JString, payload: JString,
+) -> jni::sys::jboolean {
+    let id = read(&mut env, &request_id);
+    let body = read(&mut env, &payload);
+    if crate::picker::deliver(&id, &body) { jni::sys::JNI_TRUE } else { jni::sys::JNI_FALSE }
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_lamtools_sunday_core_FilePickerBridge_nativeAttachmentPending(
+    mut env: JNIEnv, _class: JClass, request_id: JString,
+) -> jni::sys::jboolean {
+    let id = read(&mut env, &request_id);
+    if crate::picker::is_pending(&id) { jni::sys::JNI_TRUE } else { jni::sys::JNI_FALSE }
+}
+
+
+/// A late callback must report whether Rust still owns the reservation; Kotlin
+/// disposes of a staged item that nobody accepted, rather than retaining files.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_lamtools_sunday_core_FilePickerBridge_nativeStageDeliver(
+    mut env: JNIEnv, _class: JClass, request_id: JString, payload: JString,
+) -> jni::sys::jboolean {
+    let id = read(&mut env, &request_id);
+    let body = read(&mut env, &payload);
+    if crate::picker::deliver(&id, &body) { jni::sys::JNI_TRUE } else { jni::sys::JNI_FALSE }
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_lamtools_sunday_core_FilePickerBridge_nativeStageIsPending(
+    mut env: JNIEnv, _class: JClass, request_id: JString,
+) -> jni::sys::jboolean {
+    let id = read(&mut env, &request_id);
+    if crate::picker::is_pending(&id) { jni::sys::JNI_TRUE } else { jni::sys::JNI_FALSE }
 }
 
 /// 实时扫码的桥：注册类加载器，并解一帧相机亮度面。

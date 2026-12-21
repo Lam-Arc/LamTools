@@ -77,7 +77,7 @@ class GpuCandidate:
         self.retired = True
 
 def candidate(path: Path) -> GpuCandidate | None:
-    # (Windows 默认尝试 D3D11，保留显式关闭以便性能对照)。
+    # user:“默认改为GPU”+(Windows 默认尝试 D3D11，保留显式关闭以便性能对照)。
     if os.environ.get(GPU_PREPROCESS_FLAG, "1") != "1" or os.name != "nt":
         return None
     if not path.is_absolute() or path.name != GPU_PREPROCESS_ENGINE:

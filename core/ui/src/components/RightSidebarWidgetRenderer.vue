@@ -1,8 +1,8 @@
 <template>
   <div class="right-sidebar-widget-renderer">
-    <div v-if="loading" class="right-sidebar-widget-state" role="status" aria-live="polite"><SundayStatus kind="loading">{{ t("正在加载…") }}</SundayStatus></div>
+    <div v-if="loading" class="right-sidebar-widget-state" role="status" aria-live="polite">{{ t("正在加载…") }}</div>
     <div v-else-if="error" class="right-sidebar-widget-state right-sidebar-widget-state--error" role="alert">
-      <SundayStatus kind="error">{{ error }}</SundayStatus>
+      {{ error }}
     </div>
     <component
       :is="component"
@@ -60,7 +60,7 @@
           <span>{{ 'text' in block && block.text ? block.text : formatValue('value' in block ? block.value : '') }}</span>
         </template>
       </div>
-      <div v-if="!loading && !error && !snapshot?.blocks?.length && !snapshot?.message" class="right-sidebar-widget-empty"><SundayStatus kind="empty">{{ t("暂无可用数据") }}</SundayStatus></div>
+      <div v-if="!loading && !error && !snapshot?.blocks?.length && !snapshot?.message" class="right-sidebar-widget-empty">{{ t("暂无可用数据") }}</div>
       <div v-if="actions.length" class="right-sidebar-widget-actions">
         <button
           v-for="action in actions"
@@ -85,7 +85,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, ref, watch } from 'vue'
@@ -351,7 +350,7 @@ watch(() => props.snapshot, (value) => {
 .right-sidebar-widget-block li small { grid-column: 1 / -1; margin-top: calc(-1 * var(--space-1)); }
 .right-sidebar-widget-progress-track { height: 4px; margin-top: var(--space-1); border-radius: 0; background: color-mix(in srgb, var(--theme-backdrop-text) 10%, transparent); }
 .right-sidebar-widget-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.right-sidebar-widget-action { min-height: 30px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--theme-control-text) 16%, transparent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); font-size: 12px; }
+.right-sidebar-widget-action { min-height: 30px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--theme-control-text) 16%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); font-size: 12px; }
 .right-sidebar-widget-action:hover { background: color-mix(in srgb, var(--theme-control-text) var(--alpha-hover), var(--theme-control-background)); }
 .right-sidebar-widget-action:active { background: color-mix(in srgb, var(--theme-control-text) var(--alpha-active), var(--theme-control-background)); }
 .right-sidebar-widget-action:disabled { opacity: .45; cursor: default; }

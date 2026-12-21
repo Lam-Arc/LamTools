@@ -761,7 +761,7 @@ class KernelSubAgentRunner:
         """Use the parent session's records but the delegated model's own modality."""
         if not attachment_ids:
             return task
-        # (子代理复用同一路由，不复制文件或另设上传接口。)
+        # user:“比如图片，可以直传”+(子代理复用同一路由，不复制文件或另设上传接口。)
         from lamtools_core.config.model_store import resolve_model_capability
 
         capability = resolve_model_capability(model_id or self.model_id, work_root=str(self.work_root))

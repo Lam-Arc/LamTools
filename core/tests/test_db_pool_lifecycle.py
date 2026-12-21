@@ -328,3 +328,45 @@ async def test_telemetry_counts_checkout_queue_wait() -> None:
 
     await telemetry.stop()
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_checkout_listener_records_the_checkout_site(tmp_path: Path, monkeypatch) -> None:
+    """The pool listener must actually store the site it captures.
+
+    The checkout itself can run in the driver's worker thread, where the async
+    caller stack is not available; this test pins the wiring (listener calls the
+    capturer and stores its result), not a caller string that may legitimately
+    be empty there.
+    """
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'site.db'}")
+    telemetry = attach_pool_telemetry(engine)
+    monkeypatch.setattr(telemetry, "_checkout_site", lambda: "sentinel.py:1 in caller")
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("select 1"))
+            sites = [site for _, site in telemetry._held.values()]
+            assert "sentinel.py:1 in caller" in sites
+    finally:
+        await engine.dispose()
+
+
+def test_checkout_site_names_the_caller_not_the_pool_listener(tmp_path: Path) -> None:
+    """When the caller stack is reachable, the site names it, not the listener.
+
+    The previous capture kept only ``lamtools_core`` frames, so the innermost
+    one was the pool's own ``_on_checkout`` listener and every long-hold line
+    read ``via db_pool.py:240 in _on_checkout`` — useless for finding the
+    holder.
+    """
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'site.db'}")
+    telemetry = attach_pool_telemetry(engine)
+
+    def open_a_connection_here() -> str:
+        return telemetry._checkout_site()
+
+    site = open_a_connection_here()
+
+    assert "test_db_pool_lifecycle.py" in site
+    assert "_on_checkout" not in site
+    engine.sync_engine.dispose()

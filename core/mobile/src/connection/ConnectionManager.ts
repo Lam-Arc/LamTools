@@ -1,7 +1,7 @@
 import { ref, type Ref } from 'vue'
 import { Network, type NetworkPlugin } from '@capacitor/network'
 import type { PluginListenerHandle } from '@capacitor/core'
-import type { LamToolsTransport, TransportConnectionState } from '@lamtools/ui/transport'
+import type { LamToolsTransport, TransportConnectionState, TransportHttpResponse } from '@lamtools/ui/transport'
 import { createLanDiscovery, type LanDiscovery } from './LanDiscovery'
 import type { TunnelWire } from './TunnelTransport'
 import type { TrustedDevice } from '../pairing/TrustedDevices'
@@ -12,7 +12,8 @@ import {
   createRemoteTransport,
   type RemoteTransport,
 } from './RemoteTransport'
-import type { RemoteDiagnosticSink } from './TunnelTransport'
+import { defaultRemoteDiagnosticSink, type RemoteDiagnosticEvent, type RemoteDiagnosticSink } from './TunnelTransport'
+import type { MobileDiagnosticsSync } from '../diagnostics/MobileDiagnosticsSync'
 import {
   CONNECTION_LABELS,
   type ConnectionPath,
@@ -29,6 +30,7 @@ export interface ConnectionManagerOptions {
   workspaceId?: string
   networkMonitor?: NetworkPlugin
   diagnosticSink?: RemoteDiagnosticSink
+  diagnosticsSync?: Pick<MobileDiagnosticsSync, 'record' | 'sync'>
   /** Host-independent wire construction hook used by native adapters/tests. */
   wireFactory?: (context: ConnectionWireContext) => TunnelWire | Promise<TunnelWire>
 }
@@ -77,7 +79,7 @@ export class ConnectionManager {
     this.account = options.account || null
     this.workspaceId = options.workspaceId || ''
     this.networkMonitor = options.networkMonitor || Network
-    this.transport = createRemoteTransport(() => this.createWire(), options.diagnosticSink)
+    this.transport = createRemoteTransport(() => this.createWire(), (event) => this.reportDiagnostic(event))
     this.removeTransportState = this.transport.onState((state) => this.handleTransportState(state))
   }
 
@@ -160,6 +162,7 @@ export class ConnectionManager {
     const listener = await this.networkMonitor.addListener('networkStatusChange', ({ connected }) => {
       if (generation !== this.networkMonitorGeneration) return
       if (!connected) {
+        this.recordConnectionDiagnostic({ component: 'mobile', event: 'state', state: 'disconnected', error: 'network offline' })
         this.state.value = 'offline'
         this.message.value = CONNECTION_LABELS.offline
         void this.transport.close()
@@ -206,6 +209,9 @@ export class ConnectionManager {
       throw new Error('请先配对一台 LamTools 电脑')
     }
     const canUseDirectTrust = Boolean(trusted.accessToken)
+    const wireDiagnostics: RemoteDiagnosticSink = (event) => {
+      if (generation === this.contextGeneration) this.reportDiagnostic(event)
+    }
 
     const identity = this.account?.getDeviceIdentity && this.workspaceId
       ? await this.account.getDeviceIdentity()
@@ -232,7 +238,7 @@ export class ConnectionManager {
       try {
         return await this.buildWire(
           { path: 'lan', identity, trustedDevice: trusted, lanDevice: lan },
-          () => createTrustedSecureWire(`ws://${lan.host}:${lan.port}/_lamtools/tunnel`, trusted, identity),
+          () => createTrustedSecureWire(`ws://${lan.host}:${lan.port}/_lamtools/tunnel`, trusted, identity, wireDiagnostics),
           generation,
         )
       } catch (error) {
@@ -247,7 +253,7 @@ export class ConnectionManager {
       try {
         return await this.buildWire(
           { path: 'lan', identity, trustedDevice: trusted },
-          () => createTrustedSecureWire(trusted.gatewayUrl!, trusted, identity, this.options.diagnosticSink),
+          () => createTrustedSecureWire(trusted.gatewayUrl!, trusted, identity, wireDiagnostics),
           generation,
         )
       } catch (error) {
@@ -271,7 +277,7 @@ export class ConnectionManager {
     this.setRouteState(generation, 'relay', 'connecting_remote')
     return await this.buildWire(
       { path: 'relay', identity, trustedDevice: trusted },
-      () => createRelaySecureWire(relayEndpoint, ticket.ticket, trusted, identity, this.options.diagnosticSink),
+      () => createRelaySecureWire(relayEndpoint, ticket.ticket, trusted, identity, wireDiagnostics),
       generation,
     )
   }
@@ -298,6 +304,9 @@ export class ConnectionManager {
       }
       return wire
     } catch (error) {
+      if (generation === this.contextGeneration) {
+        this.recordConnectionDiagnostic({ component: 'mobile', event: 'state', state: 'failed', error: String(error) })
+      }
       wire.close()
       throw error
     }
@@ -314,6 +323,7 @@ export class ConnectionManager {
   ): void {
     this.assertCurrent(generation)
     this.path.value = path
+    this.recordConnectionDiagnostic({ component: 'mobile', event: 'state', state: 'connecting' })
     if (this.state.value === 'offline') return
     this.state.value = state
     this.message.value = CONNECTION_LABELS[state]
@@ -325,6 +335,12 @@ export class ConnectionManager {
       this.state.value = this.path.value === 'relay' ? 'connected_remote' : 'connected_lan'
       this.message.value = CONNECTION_LABELS[this.state.value]
       this.lastError.value = ''
+      // user:“让连接上自动在电脑端更新手机端日志，能做到吗？方便排查”+(认证完成即后台补传，失败时继续正常使用连接)。
+      const target = this.trustedDevice?.deviceId
+      const send = this.transport.connectedRequester()
+      if (target && send) {
+        void this.options.diagnosticsSync?.sync(target, request => send<TransportHttpResponse>(request))
+      }
       return
     }
     if (state === 'connecting' || state === 'reconnecting') {
@@ -342,6 +358,22 @@ export class ConnectionManager {
     if (state === 'disconnected' && this.state.value !== 'idle') {
       this.state.value = 'offline'
       this.message.value = CONNECTION_LABELS.offline
+    }
+  }
+
+  private reportDiagnostic(event: RemoteDiagnosticEvent): void {
+    this.recordConnectionDiagnostic(event)
+    const sink = this.options.diagnosticSink || defaultRemoteDiagnosticSink
+    sink(event)
+  }
+
+  private recordConnectionDiagnostic(event: RemoteDiagnosticEvent): void {
+    const target = this.trustedDevice?.deviceId
+    if (!target) return
+    try {
+      this.options.diagnosticsSync?.record(target, this.path.value, event)
+    } catch {
+      // Diagnostics should never interfere with connection handling.
     }
   }
 }

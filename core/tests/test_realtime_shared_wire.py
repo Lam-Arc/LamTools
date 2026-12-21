@@ -259,6 +259,7 @@ async def test_valid_browser_jpeg_observes_only_and_bad_combined_frame_still_ack
     await send("frame", seq=1, frame=base64.b64encode(b.getvalue()).decode(), capturedAt=int(time.time()*1000))
     frame = await toolbox.automatic_shared_message([])
     assert "frame_id" not in str(frame.content[0]) and "false" in str(frame.content[0])
-    assert {t["function"]["name"] for t in toolbox.model_tools()} == {"realtime_screen"}
+    # This input has no desktop coordinate authority. Speech controls remain independent.
+    assert {t["function"]["name"] for t in toolbox.model_tools()} == {"realtime_screen", "realtime_speech"}
     assert (await toolbox._execute(ToolCall("unbound","realtime_desktop",dict(action="key",keys=["left"])))).status=="failed"
     await service.close()

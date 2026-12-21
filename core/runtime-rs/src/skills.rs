@@ -214,7 +214,7 @@ impl SkillTools {
                 Entry {
                     record: SkillRecord {
                         name: (*name).into(),
-                        description: description(body),
+                        description: skill_description(body),
                         location: format!("bundled://core/{name}/SKILL.md"),
                     },
                     source: Source::Embedded(body),
@@ -235,7 +235,7 @@ impl SkillTools {
                 };
                 for item in dirs.flatten() {
                     let name = item.file_name().to_string_lossy().into_owned();
-                    if !valid_name(&name) {
+                    if !valid_skill_name(&name) {
                         continue;
                     }
                     let skill_dir = item.path();
@@ -255,7 +255,7 @@ impl SkillTools {
                     entries.entry(name.clone()).or_insert_with(|| Entry {
                         record: SkillRecord {
                             name: name.clone(),
-                            description: description(&body),
+                            description: skill_description(&body),
                             location: file.display().to_string(),
                         },
                         source: Source::Filesystem {
@@ -391,11 +391,12 @@ impl SkillTools {
     }
 }
 
-fn valid_name(name: &str) -> bool {
+/// Name policy shared with user-facing skill management. Dots inside ordinary names are portable.
+pub fn valid_skill_name(name: &str) -> bool {
     !name.is_empty()
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
 }
 
 fn invalid_reference() -> RuntimeError {
@@ -424,7 +425,7 @@ fn safe_reference_parts(path: &str) -> Result<Vec<&str>, RuntimeError> {
     Ok(parts)
 }
 
-fn description(body: &str) -> String {
+pub fn skill_description(body: &str) -> String {
     body.lines()
         .skip(1)
         .take_while(|line| *line != "---")

@@ -33,16 +33,20 @@
             <slot name="attach-button" />
             <slot name="tools" />
           </div>
-          <slot name="action">
-            <CoreSendStopButton
-              :action-mode="actionMode"
-              :disabled="actionMode === 'send' && (disabled || !(modelValue || '').trim())"
-              :send-label="sendLabel"
-              :stop-label="stopLabel"
-              :send-title="defaultUiText(sendTitle, '发送')"
-              :stop-title="defaultUiText(stopTitle, '停止运行')"
-            />
-          </slot>
+          <!-- user:“发送旁边加一个麦克风键”+(动作同组：麦克风不会挤进左侧模型工具栏，也不会成为提交按钮)。 -->
+          <div class="composer-action-cluster" :data-composer-action-cluster="$slots['before-action'] ? '' : undefined">
+            <slot name="before-action" />
+            <slot name="action">
+              <CoreSendStopButton
+                :action-mode="actionMode"
+                :disabled="actionMode === 'send' && (disabled || !(modelValue || '').trim())"
+                :send-label="sendLabel"
+                :stop-label="stopLabel"
+                :send-title="defaultUiText(sendTitle, '发送')"
+                :stop-title="defaultUiText(stopTitle, '停止运行')"
+              />
+            </slot>
+          </div>
         </div>
       </div>
       <div class="drop-hint">{{ t("拖拽到这里上传") }}</div>
@@ -122,6 +126,14 @@ function onFormKeydown(event: KeyboardEvent) {
 </script>
 
 <style scoped>
+.composer-action-cluster:not([data-composer-action-cluster]) { display: contents; }
+.composer-action-cluster {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1, 4px);
+}
+
 /* user:“修复输入框缩窄时 @ 标签溢出的问题”+(卡片宽度只跟容器走：窄窗口或分屏里自身不设下限，内容不许把它顶宽)。 */
 .composer-root {
   min-width: 0;

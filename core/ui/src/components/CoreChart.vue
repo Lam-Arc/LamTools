@@ -351,6 +351,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px 6px;
   border: 1px solid var(--theme-main-border, rgba(127, 127, 127, 0.16));
   border-radius: var(--radius, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background, rgba(127, 127, 127, 0.05));
 }
 

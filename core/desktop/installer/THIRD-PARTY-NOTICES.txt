@@ -1,6 +1,6 @@
-Sunday for Windows 0.3.54 — notices for bundled data and network components
+﻿Sunday for Windows 0.4.3 — notices for bundled data and network components
 The repository license is GNU GPL v3; individual components retain their own terms. This notice covers the changed inputs below. It supplements the individual notices supplied with the other components.
-Matching source and build inputs: https://github.com/Lam-Arc/LamTools/tree/v0.3.54
+Matching source and build inputs: https://github.com/Lam-Arc/LamTools/tree/v0.4.3
 The licenses of independent packages remain with their respective authors.
 
 ----------------------------------------------------------------------------

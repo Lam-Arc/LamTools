@@ -57,10 +57,10 @@
         </header>
 
         <main class="search-body full-area-column">
-          <p v-if="actionError" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ actionError }}</p>
-          <p v-if="searching" class="search-status" role="status"><SundayStatus kind="loading">{{ t("搜索中…") }}</SundayStatus></p>
-          <p v-else-if="error" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ error }}</p>
-          <p v-else-if="!visibleRows.length" class="search-status search-hint"><SundayStatus kind="empty">{{ hintText }}</SundayStatus></p>
+          <p v-if="actionError" class="sunday-page-status sunday-page-status--error" role="alert">{{ actionError }}</p>
+          <p v-if="searching" class="search-status">{{ t("搜索中…") }}</p>
+          <p v-else-if="error" class="sunday-page-status sunday-page-status--error" role="alert">{{ error }}</p>
+          <p v-else-if="!visibleRows.length" class="search-status search-hint">{{ hintText }}</p>
 
           <ul v-else :id="searchListId" class="search-results" role="listbox" :aria-label="t('搜索结果')">
             <template v-for="group in visibleGroups" :key="group.label">
@@ -101,8 +101,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 /**
@@ -772,6 +770,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   padding: 0 var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: color-mix(in srgb, var(--theme-composer-text) 55%, transparent);
 }
@@ -799,6 +798,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   flex: 0 0 auto;
   border: none;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 2px;
   background: none;
   color: inherit;
@@ -855,6 +855,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   min-height: 44px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 /* 行式高亮：无圆角遮罩，hover/active 只作用于背景层并左右渐隐。 */
@@ -888,6 +889,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   height: var(--space-6);
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 4%, transparent);
   color: color-mix(in srgb, var(--text) 72%, transparent);
 }
@@ -920,6 +922,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
 
 .search-row-copy mark {
   border-radius: 2px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 1px;
   background: color-mix(in srgb, var(--settings-control-background, #ffd166) 55%, transparent);
   color: inherit;
@@ -939,6 +942,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   position: relative;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 1px var(--space-1);
   background: color-mix(in srgb, var(--text) 4%, transparent);
   color: color-mix(in srgb, var(--text) 65%, transparent);
@@ -971,6 +975,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   min-width: 20px;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, #fff) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 1px var(--space-1);
   background: color-mix(in srgb, var(--settings-main-text, #fff) 4%, transparent);
   color: color-mix(in srgb, var(--settings-main-text, #fff) 65%, transparent);

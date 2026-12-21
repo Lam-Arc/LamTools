@@ -13,15 +13,17 @@
       <button type="button" class="wf-canvas-tool" :class="{ active: gridEnabled }" data-workflow-action="toggle-grid" :aria-pressed="gridEnabled ? 'true' : 'false'" :aria-label="gridEnabled ? t('关闭网格吸附') : t('开启网格吸附')" :title="gridEnabled ? t('关闭网格吸附') : t('开启网格吸附')" @click="toggleGrid">
         <Grid2x2 :size="15" :stroke-width="1.8" aria-hidden="true" />
       </button>
-      <button type="button" class="wf-canvas-tool" data-workflow-action="align-left" :disabled="layoutSelectionCount < 2 || locked" :aria-label="t('左对齐')" :title="t('左对齐')" @click="alignSelection('left')">
-        <AlignHorizontalJustifyStart :size="15" :stroke-width="1.8" aria-hidden="true" />
-      </button>
-      <button type="button" class="wf-canvas-tool" data-workflow-action="align-top" :disabled="layoutSelectionCount < 2 || locked" :aria-label="t('顶对齐')" :title="t('顶对齐')" @click="alignSelection('top')">
-        <AlignVerticalJustifyStart :size="15" :stroke-width="1.8" aria-hidden="true" />
-      </button>
-      <button type="button" class="wf-canvas-tool" data-workflow-action="distribute-horizontal" :disabled="layoutSelectionCount < 3 || locked" :aria-label="t('横向分布')" :title="t('横向分布')" @click="distributeSelection('horizontal')">
-        <AlignHorizontalSpaceBetween :size="15" :stroke-width="1.8" aria-hidden="true" />
-      </button>
+      <template v-if="layoutSelectionCount >= 2 && !locked">
+        <button type="button" class="wf-canvas-tool" data-workflow-action="align-left" :aria-label="t('左对齐')" :title="t('左对齐')" @click="alignSelection('left')">
+          <AlignHorizontalJustifyStart :size="15" :stroke-width="1.8" aria-hidden="true" />
+        </button>
+        <button type="button" class="wf-canvas-tool" data-workflow-action="align-top" :aria-label="t('顶对齐')" :title="t('顶对齐')" @click="alignSelection('top')">
+          <AlignVerticalJustifyStart :size="15" :stroke-width="1.8" aria-hidden="true" />
+        </button>
+        <button type="button" class="wf-canvas-tool" data-workflow-action="distribute-horizontal" v-if="layoutSelectionCount >= 3" :aria-label="t('横向分布')" :title="t('横向分布')" @click="distributeSelection('horizontal')">
+          <AlignHorizontalSpaceBetween :size="15" :stroke-width="1.8" aria-hidden="true" />
+        </button>
+      </template>
       <button type="button" class="wf-canvas-tool" data-workflow-action="focus-selected" :disabled="!selectedNodeIds.size && !selectedCanvasElementIds.size" :aria-label="t('聚焦选中')" :title="t('聚焦选中')" @click="focusSelected">
         <Focus :size="15" :stroke-width="1.8" aria-hidden="true" />
       </button>
@@ -1390,6 +1392,7 @@ onMounted(() => {
   padding: var(--space-1);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 92%, transparent);
   box-shadow: var(--shadow-sm);
   transform: none;
@@ -1407,6 +1410,7 @@ onMounted(() => {
   height: 28px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-main-text);
   padding: 0;
@@ -1437,6 +1441,7 @@ onMounted(() => {
 .wf-canvas :deep(.vue-flow__minimap) {
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 92%, transparent);
   box-shadow: var(--shadow-sm);
 }
@@ -1450,6 +1455,7 @@ onMounted(() => {
   padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--red) 45%, var(--theme-main-border));
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--red);
   box-shadow: var(--shadow-md);

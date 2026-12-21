@@ -90,7 +90,7 @@ def library_tool_spec() -> ToolSpec:
 
 
 def library_move_tool_spec() -> ToolSpec:
-    # (Agent 移动沿用本机文件操作和已有审批，同名默认保留两份)。
+    # user:“那你就去完成”+(Agent 移动沿用本机文件操作和已有审批，同名默认保留两份)。
     return ToolSpec(
         name=LIBRARY_MOVE_TOOL_NAME,
         description="移动选中的本机文件至一个已有或新建的绝对目录。同名文件自动改名，不覆盖。须经用户批准。",
@@ -108,7 +108,7 @@ def library_move_tool_spec() -> ToolSpec:
 
 
 def library_note_save_tool_spec() -> ToolSpec:
-    # (现有笔记经库保存，复用版本检查和原有写入权限档位)。
+    # user:“AI辅助询问/编辑”+(现有笔记经库保存，复用版本检查和原有写入权限档位)。
     return ToolSpec(
         name=LIBRARY_NOTE_SAVE_TOOL_NAME,
         description="保存已经读取过的 Markdown 笔记。提供笔记库 root、相对 path、read_note 返回的 revision 和完整新正文。冲突时重读，保留未要求修改的段落。",

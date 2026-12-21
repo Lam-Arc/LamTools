@@ -58,12 +58,12 @@ function mountHome() {
 }
 
 describe('LibraryHomeView', () => {
-  it('opens on 资料 and offers every library section', async () => {
+  it('opens on 项目资料 within the Files category', async () => {
     const { wrapper } = mountHome()
     await settle()
 
     expect(wrapper.findAll('[data-library-section]').map(node => node.attributes('data-library-section')))
-      .toEqual(['materials', 'local', 'memory', 'plans', 'wiki'])
+      .toEqual(['plans', 'local', 'materials'])
     expect(wrapper.get('[data-library-section="materials"]').attributes('aria-selected')).toBe('true')
 
     // 资料 = 资料库版式的资料区（成果数据同一份，版式按资料库来）。
@@ -76,6 +76,7 @@ describe('LibraryHomeView', () => {
     const { wrapper, client } = mountHome()
     await settle()
 
+    await wrapper.get('[data-library-category="knowledge"]').trigger('click')
     await wrapper.get('[data-library-section="memory"]').trigger('click')
     await settle()
     expect(wrapper.find('.memory-view').exists()).toBe(true)
@@ -106,7 +107,7 @@ describe('LibraryHomeView', () => {
     await settled(); await settled()
     expect(wrapper.find('[data-library-editor-input]').exists()).toBe(true)
 
-    await wrapper.get('[data-library-section="memory"]').trigger('click')
+    await wrapper.get('[data-library-category="knowledge"]').trigger('click')
     await settled()
     expect(wrapper.find('[data-library-editor-input]').exists()).toBe(true)
     expect(wrapper.find('.memory-view').exists()).toBe(false)
@@ -116,6 +117,7 @@ describe('LibraryHomeView', () => {
     await settled()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await settled()
+    await wrapper.get('[data-library-category="knowledge"]').trigger('click')
     await wrapper.get('[data-library-section="memory"]').trigger('click')
     await settled()
     expect(wrapper.find('.memory-view').exists()).toBe(true)

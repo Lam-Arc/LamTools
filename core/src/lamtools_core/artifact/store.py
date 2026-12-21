@@ -455,7 +455,7 @@ class ArtifactStore:
     async def list_page(
         self, project_id: str | None, *, include_deleted: bool = False, cursor: str = "",
     ) -> dict[str, Any]:
-        # (资料库按稳定位置续读，同时限制每条响应的 UTF-8 字节数)。
+        # user:“检修”+(资料库按稳定位置续读，同时限制每条响应的 UTF-8 字节数)。
         query = select(CoreArtifact)
         if project_id is not None:
             query = query.where(CoreArtifact.project_id == project_id)
@@ -672,7 +672,7 @@ class ArtifactStore:
         return await self._stats_for(await self.list_all())
 
     async def _stats_for(self, records: list[ArtifactRecord]) -> dict[str, int]:
-        # (逐条 stat 4.7k 份资料要 4 秒多，原来跑在事件循环里，
+        # user:“桌面端出字卡卡的”+(逐条 stat 4.7k 份资料要 4 秒多，原来跑在事件循环里，
         # 整条流式通道跟着停摆；读盘尺寸交给线程，循环继续送帧)。
         paths: list[Path] = []
         for record in records:

@@ -35,7 +35,7 @@ export function openAgentNotePreview(workspace: WorkspaceController, note: NoteA
     workspace.show()
     return true
   }
-  // (优先复用右侧分屏，必要时在会话右侧新增)。
+  // user:“将此笔记在右侧作为分屏”+(优先复用右侧分屏，必要时在会话右侧新增)。
   const pane = rightPanes[0] || workspace.split('main', 'right')
   if (!pane) return false
   const tab = workspace.add('preview', path, note.title, pane, undefined, note.root)

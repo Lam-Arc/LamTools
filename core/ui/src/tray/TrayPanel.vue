@@ -1,277 +1,261 @@
-<template>
-  <div ref="cardRef" class="tray-panel" :data-material="material" role="menu" aria-label="Sunday 托盘面板">
-    <template v-for="row in rows" :key="row.id">
-      <!-- user:“确保视觉、功能和交互不退化”+(托盘整行支持键盘操作，内层开关仍使用自身键盘行为)。 -->
-      <!-- 开关行：整行可点，控件仍然是主界面那套 SundaySwitch，不另做一个。 -->
-      <div
-        v-if="row.kind === 'toggle'"
-        class="tray-row tray-row--toggle"
-        role="menuitemcheckbox"
-        tabindex="0"
-        @keydown.enter.self.prevent="onToggleRow(row)"
-        @keydown.space.self.prevent="onToggleRow(row)"
-        :aria-checked="row.value ? 'true' : 'false'"
-        :class="{ 'is-busy': pending === row.id }"
-        @click="onToggleRow(row)"
-      >
-        <component :is="iconOf(row.id)" class="tray-row__icon" :size="14" aria-hidden="true" />
-        <span class="tray-row__title">{{ row.title }}</span>
-        <span class="tray-row__control" @click.stop>
-          <SundaySwitch
-            size="sm"
-            :label="row.title"
-            :model-value="Boolean(row.value)"
-            :disabled="pending === row.id"
-            @update:model-value="onToggleRow(row)"
-          />
-        </span>
-      </div>
-
-      <button
-        v-else
-        type="button"
-        class="tray-row tray-row--button"
-        :class="{ 'tray-row--danger': row.kind === 'danger' }"
-        role="menuitem"
-        @click="onActionRow(row)"
-      >
-        <component :is="iconOf(row.id)" class="tray-row__icon" :size="14" aria-hidden="true" />
-        <span class="tray-row__title">{{ row.title }}</span>
-      </button>
-    </template>
-  </div>
-</template>
-
 <script setup lang="ts">
-/**
- * 自绘托盘面板。
- *
- * user:“托盘样式重做”“只做自绘面板”
- * “上面不需要标题和状态，多此一举了”“这个东西不需要小字，看着很多余”
- * “还有你的字号，还有图标，什么都太大了”“也不用刻意去做圆角”
- * “你撑死搞个云母”+
- * (只有四行可点项：图标加标签，开关用主界面同一套 SundaySwitch；
- *  不做标题栏、不做说明小字、不做自定义圆角，材质交给系统云母。)
- */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { AppWindow, Bot, LogOut, PenTool } from 'lucide-vue-next'
-import SundaySwitch from '@/components/SundaySwitch.vue'
-import { useOverlayTheme } from '@/pet/ui/overlayTheme.ts'
-import * as bridge from './bridge.ts'
-import { trayRows, type TrayRow } from './model.ts'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { Activity, ChevronLeft, ChevronRight, Check, Download, ExternalLink, MessageSquareMore, Network, Pause, Play, Power, Settings } from 'lucide-vue-next'
+import { services, type TrayServices } from './bridge'
+import { traySections, type TrayAction, type TrayData, type TrayLayout, type TraySection, type TrayTheme } from './model'
 
-// user:“直接渲染项目真实组件”+(展厅注入本地操作，独立窗口继续使用真实宿主)。
-const props = defineProps<{ services?: typeof bridge }>()
-const services = props.services ?? bridge
-if (!props.services) useOverlayTheme()
-
-const POLL_MS = 800
-/** 开覆盖层要建窗，等它出现的最长时间。 */
-const TOGGLE_TIMEOUT_MS = 8000
-/** 面板的设计宽度（CSS 像素）；高度按实际排版算。 */
-const PANEL_WIDTH = 176
-
-const petOpen = ref(false)
-const overlayOpen = ref(false)
-const pending = ref<'' | 'pet' | 'overlay'>('')
-const cardRef = ref<HTMLElement | null>(null)
-/** mica：系统云母铺底；solid：系统没有云母，页面自己画不透明底。 */
-const material = ref<'mica' | 'solid'>('solid')
-
-const rows = computed(() => trayRows({ petOpen: petOpen.value, overlayOpen: overlayOpen.value }))
-
-let timer: ReturnType<typeof setInterval> | null = null
-let disposed = false
-
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-
-function iconOf(id: TrayRow['id']) {
-  switch (id) {
-    case 'main':
-      return AppWindow
-    case 'pet':
-      return Bot
-    case 'overlay':
-      return PenTool
-    default:
-      return LogOut
-  }
-}
-
-async function refresh(): Promise<void> {
-  if (disposed) return
-  try {
-    const snapshot = await services.panelState()
-    petOpen.value = snapshot.pet_open
-    overlayOpen.value = snapshot.overlay_open
-  } catch {
-    // 后端/宿主暂时不应答时保持上一次状态，不把开关乱翻。
-  }
-}
-
-async function waitFor(target: 'pet' | 'overlay', want: boolean): Promise<void> {
-  const deadline = Date.now() + TOGGLE_TIMEOUT_MS
-  while (Date.now() < deadline && !disposed) {
-    await sleep(300)
-    await refresh()
-    if ((target === 'pet' ? petOpen.value : overlayOpen.value) === want) return
-  }
-}
-
-async function onToggleRow(row: TrayRow): Promise<void> {
-  if (row.id !== 'pet' && row.id !== 'overlay') return
-  if (pending.value) return
-  const target = row.id
-  const want = !(target === 'pet' ? petOpen.value : overlayOpen.value)
-  pending.value = target
-  try {
-    // 宿主在后台线程建窗，这里立刻返回，随后轮询到真实状态。
-    await services.toggleTarget(target)
-    await waitFor(target, want)
-  } catch {
-    await refresh()
-  } finally {
-    pending.value = ''
-  }
-}
-
-async function onActionRow(row: TrayRow): Promise<void> {
-  if (row.id === 'main') {
-    await services.revealMain().catch(() => undefined)
-    return
-  }
-  if (row.id === 'quit') await services.quitApp().catch(() => undefined)
-}
-
-/** 把窗口调到刚好装下内容，避免缩放不同把最后一行裁掉。 */
-async function fitPanel(): Promise<void> {
-  await nextTick()
-  const card = cardRef.value
-  if (!card) return
-  const height = Math.ceil(card.scrollHeight + 2)
-  if (Math.abs(window.innerHeight - height) <= 1) return
-  await services.fitPanel(PANEL_WIDTH, height, window.devicePixelRatio).catch(() => undefined)
-}
-
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape') return
-  event.preventDefault()
-  void services.closePanel().catch(() => undefined)
-}
-
-const onWindowFocus = (): void => {
-  void refresh()
-}
-
-onMounted(() => {
-  void services.panelMaterial().then(value => (material.value = value)).catch(() => undefined)
-  window.addEventListener('keydown', onKeydown)
-  window.addEventListener('focus', onWindowFocus)
-  void refresh().then(() => fitPanel())
-  timer = setInterval(() => void refresh(), POLL_MS)
+const props = defineProps<{ services?: TrayServices }>()
+const host = props.services ?? services
+const data = shallowRef<TrayData | null>(null)
+const theme = ref<TrayTheme>()
+const section = ref<TraySection | null>(null)
+const geometry = shallowRef<TrayLayout>()
+const error = ref('')
+const busy = ref('')
+const primary = ref<HTMLElement>()
+const secondary = ref<HTMLElement>()
+const root = ref<HTMLElement>()
+const focused = ref(false)
+const icons = { sessions: MessageSquareMore, proxy: Network, downloads: Download }
+const realtime = computed(() => busy.value === 'realtime' ? (data.value?.realtime === 'active' ? '关闭中' : '开启中') : ({ idle: '未开启', active: '已开启', starting: '开启中', stopping: '关闭中', unavailable: '—', error: '未开启' }[data.value?.realtime ?? 'unavailable']))
+const values = computed(() => ({
+  sessions: data.value ? String(data.value.sessions.length) : '—',
+  proxy: data.value?.proxy ? (data.value.proxy.running ? data.value.proxy.node || '已连接' : '未连接') : '—',
+  downloads: data.value?.downloads ? String(data.value.downloads.length) : '—',
+}))
+const submenuStyle = computed(() => {
+  const g = geometry.value
+  return g ? { left: g.secondaryX + 'px', top: g.secondaryY + 'px', width: g.secondaryWidth + 'px', maxHeight: Math.min(g.maxHeight, 310) + 'px' } : undefined
 })
+const mainStyle = computed(() => {
+  const g = geometry.value
+  return g ? { left: g.primaryX + 'px', top: g.primaryY + 'px', width: g.primaryWidth + 'px' } : undefined
+})
+const back = computed(() => Boolean(section.value && geometry.value?.side === 'inside'))
+let stop: (() => void) | undefined
+let lastDpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1
+function onResize() {
+  if (window.devicePixelRatio === lastDpr) return
+  lastDpr = window.devicePixelRatio
+  if (visible) void relayout().catch(() => undefined)
+}
+let mounted = true, visible = false, requestInFlight = false
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+let hoverTimer: ReturnType<typeof setTimeout> | undefined
+let generation = 0, layoutRevision = 0, dataRevision = 0
 
+function focusRows(panel: HTMLElement | undefined): HTMLElement[] {
+  return [...(panel?.querySelectorAll<HTMLElement>('button:not([disabled])') || [])]
+}
+async function relayout() {
+  const revision = ++layoutRevision
+  await nextTick()
+  const row = section.value && primary.value?.querySelector<HTMLElement>('[data-section="' + section.value + '"]')
+  const height = section.value && secondary.value ? Math.min(secondary.value.scrollHeight, 310) : 0
+  const plan = await host.layout(row ? row.offsetTop : null, height || 0)
+  if (revision === layoutRevision && mounted) geometry.value = plan
+}
+
+async function refresh() {
+  if (!visible || busy.value || requestInFlight) return
+  requestInFlight = true
+  const version = generation
+  const revision = dataRevision
+  const current = section.value
+  try {
+    const result = await host.request(current)
+    if (mounted && version === generation && revision === dataRevision && visible && current === section.value) {
+      data.value = result.data
+      theme.value = result.data.theme
+      error.value = ''
+      if (current) void relayout().catch(() => undefined)
+    }
+  } catch {
+    if (version === generation && visible && !data.value) error.value = '内容暂未就绪'
+  } finally {
+    requestInFlight = false
+    if (visible && mounted && (current !== section.value || version !== generation)) void refresh()
+  }
+}
+
+async function submenu(target: TraySection | null, keyboard = false) {
+  if (hoverTimer) clearTimeout(hoverTimer)
+  const previous = section.value
+  section.value = target
+  if (!target) geometry.value = undefined
+  if (target !== previous) {
+    await relayout().catch(() => undefined)
+    if (!visible || target !== section.value) return
+    void refresh()
+  }
+  if (!keyboard) return
+  await nextTick()
+  if (target) focusRows(secondary.value)[0]?.focus()
+  else if (previous) primary.value?.querySelector<HTMLElement>('[data-section="' + previous + '"]')?.focus()
+}
+
+function hover(target: TraySection | null) {
+  if (hoverTimer) clearTimeout(hoverTimer)
+  if (focused.value || target === section.value) return
+  hoverTimer = setTimeout(() => void submenu(target), target ? 125 : 140)
+}
+function cancelHover() { if (hoverTimer) clearTimeout(hoverTimer) }
+function onKey(event: KeyboardEvent) {
+  focused.value = true
+  cancelHover()
+  const target = event.target as HTMLElement
+  const inside = Boolean(secondary.value?.contains(target))
+  const toMenu = geometry.value?.side === 'left' ? 'ArrowLeft' : 'ArrowRight'
+  const toRoot = toMenu === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft'
+  const selected = target.dataset?.section as TraySection | undefined
+  if (event.key === 'Escape' || (inside && event.key === toRoot)) {
+    event.preventDefault()
+    if (section.value) void submenu(null, true)
+    else void host.close()
+  } else if (!inside && selected && (event.key === toMenu || event.key === 'Enter' || event.key === ' ')) {
+    event.preventDefault(); void submenu(selected, true)
+  } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+    event.preventDefault()
+    const items = focusRows(inside ? secondary.value : primary.value)
+    const i = items.indexOf(target)
+    const j = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+      : i < 0 ? (event.key === 'ArrowDown' ? 0 : items.length - 1)
+      : (i + items.length + (event.key === 'ArrowDown' ? 1 : -1)) % items.length
+    items[j]?.focus()
+  }
+}
+async function act(action: TrayAction) {
+  if (busy.value) return
+  ++dataRevision
+  busy.value = action.type
+  error.value = ''
+  const version = generation
+  try {
+    const result = await host.request(section.value, action)
+    if (version !== generation || !visible) return
+    if (result.reveal) await host.reveal()
+    else {
+      data.value = { ...result.data,
+        proxy: action.type === 'realtime' ? data.value?.proxy || null : result.data.proxy,
+        downloads: action.type === 'realtime' ? data.value?.downloads || null : result.data.downloads,
+      }
+      theme.value = result.data.theme
+    }
+  } catch {
+    if (version === generation) error.value = '操作未完成，请重试'
+  } finally { busy.value = '' }
+}
+function open() { void host.reveal() }
+function quit() { void host.quit() }
+function visibility(want: boolean) {
+  ++generation
+  visible = want
+  if (refreshTimer) clearInterval(refreshTimer)
+  cancelHover()
+  section.value = null
+  geometry.value = undefined
+  focused.value = false
+  if (want) {
+    error.value = ''
+    void nextTick(() => {
+      root.value?.focus({ preventScroll: true })
+      void relayout().catch(() => undefined)
+    })
+    void refresh()
+    refreshTimer = setInterval(refresh, 1200)
+  }
+}
+onMounted(async () => {
+  const unlisten = await host.onVisibility(visibility, value => { theme.value = value })
+  if (!mounted) { unlisten(); return }
+  stop = unlisten
+  window.addEventListener('resize', onResize)
+  const initial = await host.painted()
+  if (initial) theme.value = initial
+  if (props.services) visibility(true)
+})
 onBeforeUnmount(() => {
-  disposed = true
-  window.removeEventListener('keydown', onKeydown)
-  window.removeEventListener('focus', onWindowFocus)
-  if (timer) clearInterval(timer)
+  mounted = false
+  stop?.()
+  window.removeEventListener('resize', onResize)
+  ++generation
+  if (refreshTimer) clearInterval(refreshTimer)
+  cancelHover()
 })
 </script>
 
-<style scoped>
-/* user:“也不用刻意去做圆角”“你撑死搞个云母”+(方角、系统材质，页面只画文字和开关)。 */
-.tray-panel {
-  --text: var(--theme-main-text);
+<template>
+  <div ref="root" class="tray-root" :class="{ 'tray-preview': props.services }" :data-theme="theme" tabindex="-1"
+    @keydown="onKey" @pointermove="focused = false" @contextmenu.prevent>
+    <section ref="primary" class="tray-surface tray-main" :style="mainStyle" :class="{ 'tray-offstage': back }" aria-label="托盘菜单">
+      <button type="button" class="tray-row" @pointerenter="hover(null)" @click="open">
+        <ExternalLink class="tray-icon" aria-hidden="true" /><span>打开</span><ChevronRight class="tray-tail-icon" aria-hidden="true" />
+      </button>
+      <button type="button" class="tray-row" :aria-pressed="data?.realtime === 'active'" :aria-busy="busy === 'realtime'" @pointerenter="hover(null)" @click="act({ type: 'realtime' })">
+        <Activity class="tray-icon" aria-hidden="true" /><span>实时模式</span><span class="tray-value">{{ realtime }}</span>
+      </button>
+      <template v-for="item in traySections" :key="item.id">
+        <div v-if="item.id === 'proxy'" class="tray-rule" aria-hidden="true"></div>
+        <button type="button" class="tray-row" :data-section="item.id" :aria-expanded="section === item.id" :aria-controls="section === item.id ? 'tray-submenu' : undefined"
+          @pointerenter="hover(item.id)" @click="submenu(item.id, true)">
+          <component :is="icons[item.id]" class="tray-icon" aria-hidden="true" /><span>{{ item.title }}</span><span class="tray-value">{{ values[item.id] }}</span>
+        </button>
+      </template>
+      <div class="tray-rule" aria-hidden="true"></div>
+      <div class="tray-footer">
+        <button type="button" class="tray-row" @pointerenter="hover(null)" @click="act({ type: 'settings' })"><Settings class="tray-icon" aria-hidden="true" /><span>设置</span></button>
+        <button type="button" class="tray-row" @pointerenter="hover(null)" @click="quit"><Power class="tray-icon" aria-hidden="true" /><span>退出</span></button>
+      </div>
+    </section>
+    <section v-if="section" id="tray-submenu" ref="secondary" class="tray-surface tray-sub"
+      :class="{ 'tray-awaiting-layout': !geometry }" :style="submenuStyle" :aria-label="traySections.find(item => item.id === section)?.title" @pointerenter="cancelHover">
+      <button v-if="back" type="button" class="tray-secondary-row" @click="submenu(null, true)"><ChevronLeft class="tray-tail-icon" aria-hidden="true" />返回</button>
+      <template v-if="section === 'sessions'">
+        <div v-if="!data?.sessions.length" class="tray-empty">{{ data ? '暂无正在运行的会话' : '正在读取会话…' }}</div>
+        <div v-else class="tray-sub-scroll">
+          <button v-for="session in data.sessions" :key="session.id" type="button" class="tray-secondary-row" :title="session.title" @click="act({ type: 'session', id: session.id })">
+            <span class="tray-live-dot" aria-label="运行中"></span><span class="tray-ellipsis">{{ session.title }}</span><ChevronRight class="tray-tail-icon" aria-hidden="true" />
+          </button>
+        </div>
+        <div class="tray-rule" aria-hidden="true"></div>
+        <button type="button" class="tray-secondary-row tray-manage" @click="act({ type: 'all-sessions' })">查看全部<ChevronRight class="tray-tail-icon" aria-hidden="true" /></button>
+      </template>
+      <template v-else-if="section === 'proxy'">
+        <button type="button" class="tray-secondary-row tray-proxy-toggle" role="switch" :aria-checked="data?.proxy?.running ?? false" :aria-disabled="!data?.proxy || !!busy"
+          @click="data?.proxy && act({ type: 'proxy', enabled: !data.proxy.running })">
+          <span>代理</span><span class="tray-switch" :data-on="data?.proxy?.running" aria-hidden="true"></span>
+        </button>
+        <div class="tray-rule" aria-hidden="true"></div>
+        <div v-if="!data?.proxy?.nodes.length" class="tray-empty">{{ data?.proxy ? (data.proxy.running ? '暂无可切换的节点' : '代理未连接') : data ? '暂时无法读取代理' : '正在读取代理…' }}</div>
+        <div v-else class="tray-sub-scroll">
+          <button v-for="node in data.proxy.nodes" :key="node.name" type="button" class="tray-secondary-row tray-node" :aria-pressed="node.selected" :title="node.name" @click="act({ type: 'node', group: data!.proxy!.group, name: node.name })">
+            <Check v-if="node.selected" class="tray-tail-icon" aria-hidden="true" /><span v-else aria-hidden="true"></span>
+            <span class="tray-ellipsis">{{ node.name }}</span><span class="tray-value">{{ node.delay === null ? '—' : node.delay + ' ms' }}</span>
+          </button>
+        </div>
+        <div class="tray-rule" aria-hidden="true"></div>
+        <button type="button" class="tray-secondary-row tray-manage" @click="act({ type: 'manage-proxy' })">代理管理<ChevronRight class="tray-tail-icon" aria-hidden="true" /></button>
+      </template>
+      <template v-else>
+        <div v-if="!data?.downloads?.length" class="tray-empty">{{ data?.downloads ? '暂无进行中的下载' : data ? '暂时无法读取下载' : '正在读取下载…' }}</div>
+        <div v-else class="tray-sub-scroll">
+          <div v-for="job in data.downloads" :key="job.gid" class="tray-download">
+            <div class="tray-download-copy">
+              <div><span class="tray-ellipsis" :title="job.name">{{ job.name }}</span><span class="tray-value">{{ job.percent === null ? '—' : job.percent + '%' }}</span></div>
+              <progress :aria-label="job.name" max="100" :value="job.percent ?? undefined"></progress>
+            </div>
+            <button type="button" class="tray-mini" :aria-label="(job.status === 'paused' ? '继续 ' : '暂停 ') + job.name"
+              @click="act({ type: 'download', gid: job.gid, action: job.status === 'paused' ? 'resume' : 'pause' })">
+              <Play v-if="job.status === 'paused'" class="tray-tail-icon" aria-hidden="true" /><Pause v-else class="tray-tail-icon" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <div class="tray-rule" aria-hidden="true"></div>
+        <button type="button" class="tray-secondary-row tray-manage" @click="act({ type: 'manage-downloads' })">管理下载<ChevronRight class="tray-tail-icon" aria-hidden="true" /></button>
+      </template>
+    </section>
+    <p v-if="error" class="tray-error" role="status" :style="{ left: (geometry?.primaryX ?? 10) + 8 + 'px', top: (geometry?.primaryY ?? 10) + 167 + 'px' }">{{ error }}</p>
+  </div>
+</template>
 
-  display: flex;
-  flex-direction: column;
-  /* 高度由内容决定：页面量出来再让宿主把窗口收成刚好这么大。 */
-  width: 100%;
-  padding: 4px;
-  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
-  background: transparent;
-  color: var(--text);
-  font-family: var(--font-sans);
-  overflow: hidden;
-}
-
-/* 云母已经铺好底，只压一层很薄的同色蒙版保证文字对比度。 */
-.tray-panel[data-material='mica'] {
-  background: color-mix(in srgb, var(--theme-main-background) 34%, transparent);
-}
-
-/* 没有云母的系统：一张不透明面板。 */
-.tray-panel[data-material='solid'] {
-  background: var(--theme-main-background);
-}
-
-.tray-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 30px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-/* 行高亮是行本身的处理：不用圆角块，两侧按 --row-fade 渐隐。 */
-.tray-row::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
-  opacity: 0;
-  transition: opacity 120ms ease-out;
-  mask: linear-gradient(
-    to right,
-    transparent 0,
-    #000 var(--row-fade),
-    #000 calc(100% - var(--row-fade)),
-    transparent 100%
-  );
-  pointer-events: none;
-}
-
-.tray-row:hover::before,
-.tray-row:focus-visible::before {
-  opacity: 1;
-}
-
-.tray-row:active::before {
-  background: color-mix(in srgb, var(--text) var(--alpha-active), transparent);
-  opacity: 1;
-}
-
-.tray-row:focus-visible {
-  outline: none;
-}
-
-.tray-row__icon {
-  color: color-mix(in srgb, var(--text) 70%, transparent);
-}
-
-.tray-row__title {
-  font-size: 12px;
-  line-height: 1.2;
-  font-weight: 500;
-}
-
-.tray-row--danger .tray-row__title,
-.tray-row--danger .tray-row__icon {
-  color: var(--red);
-}
-
-.tray-row.is-busy {
-  opacity: 0.55;
-}
-</style>
+<style src="./tray-menu.css" scoped></style>

@@ -129,13 +129,14 @@ describe('SessionSidebar sections', () => {
     }
   })
 
-  it('renders the 最近 section as a flat cross-project list', () => {
+  it('renders the 最近 section without project subtitles and keeps project grouping', () => {
     const wrapper = mount(SessionSidebar, { props: { projectGroups: groups } })
     const recent = wrapper.get('[data-sidebar-section="recent"]')
     expect(recent.text()).toContain('最近')
     expect(recent.findAll('[data-sidebar-recent-row]').length).toBeGreaterThan(0)
-    // 平铺行里带项目名做来源提示。
-    expect(recent.get('[data-sidebar-recent-row]').text()).toContain(groups[0].name)
+    // user:“这里不再显示项目”+(最近项只保留标题，项目分组仍显示项目名)。
+    expect(recent.get('[data-sidebar-recent-row]').text()).not.toContain(groups[0].name)
+    expect(wrapper.get('[data-sidebar-section="default"]').text()).toContain(groups[0].name)
   })
 
   it('folds a section fully and expands it fully from the section-head icon', async () => {

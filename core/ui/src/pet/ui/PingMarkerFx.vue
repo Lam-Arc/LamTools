@@ -90,6 +90,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   width: 54px;
   height: 54px;
   border-radius: 50%;
+  corner-shape: round;
   border: 2px solid;
   display: block;
   transition: opacity 80ms linear;
@@ -104,6 +105,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   width: 30px;
   height: 30px;
   border-radius: 50%;
+  corner-shape: round;
   border: 2px solid;
   background: rgba(14, 17, 22, 0.55);
   font-size: 15px;
@@ -119,6 +121,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   white-space: nowrap;
   padding: 2px 8px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(14, 17, 22, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.16);
   font-size: 11px;

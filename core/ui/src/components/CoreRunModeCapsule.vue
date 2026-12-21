@@ -221,6 +221,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   gap: 2px;
   padding: var(--space-1);
   border-radius: var(--radius-pill, 999px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
@@ -240,6 +241,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   overflow: hidden;
   border: 0;
   border-radius: var(--radius-pill, 999px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 58%, transparent);
   font: inherit;
@@ -315,6 +317,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-pill, 999px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 12%, transparent);
   color: color-mix(in srgb, var(--text) 92%, transparent);
   font: inherit;
@@ -349,6 +352,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   list-style: none;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-composer-background);
   color: var(--theme-composer-text);
   box-shadow: var(--shadow-sm);
@@ -362,6 +366,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;

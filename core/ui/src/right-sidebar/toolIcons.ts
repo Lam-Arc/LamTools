@@ -9,7 +9,7 @@ const icons = {
   rag: BookOpen,
 }
 
-// (Browser 工具菜单和标签沿用同一个图形，隐藏文字时仍能区分)。
+// user:“公式化审一遍UI”+(Browser 工具菜单和标签沿用同一个图形，隐藏文字时仍能区分)。
 export function workspaceToolIcon(id: string) {
   return Object.hasOwn(icons, id) ? icons[id as keyof typeof icons] : Puzzle
 }

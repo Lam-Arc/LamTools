@@ -46,7 +46,7 @@
     </div>
 
     <template v-if="!collapsed">
-      <p v-if="questions.length === 0" class="question-group__empty"><SundayStatus kind="empty">{{ t('没有收到问题数据') }}</SundayStatus></p>
+      <p v-if="questions.length === 0" class="question-group__empty">{{ t('没有收到问题数据') }}</p>
 
       <div v-for="section in sections" :key="section.key" class="question-group__section">
         <div class="question-group__ghead">
@@ -136,7 +136,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Check, Copy } from 'lucide-vue-next'
 // user:“询问卡右上角加一个复制图标按钮”+(复制正文整段拍成文本，走统一的剪贴板通道)。
@@ -542,6 +541,7 @@ nextTick(growAll)
   padding: 10px 12px 8px;
   border: 2px solid color-mix(in srgb, var(--text) 26%, transparent);
   border-radius: var(--radius, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background, transparent);
   color: var(--text);
   font-size: 13px;
@@ -570,6 +570,7 @@ nextTick(growAll)
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   padding: 2px;
   background: conic-gradient(
     from var(--qg-angle),
@@ -613,6 +614,7 @@ nextTick(growAll)
   padding: 0 14px;
   border: 1px solid color-mix(in srgb, var(--text) 26%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 65%, transparent);
   font: inherit;
@@ -632,6 +634,7 @@ nextTick(growAll)
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--green);
 }
 
@@ -687,6 +690,7 @@ nextTick(growAll)
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 45%, transparent);
   cursor: pointer;
@@ -747,6 +751,7 @@ nextTick(growAll)
 .question-group__tag {
   padding: 0 5px;
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: color-mix(in srgb, var(--text) 45%, transparent);
   font-size: 10px;
@@ -776,6 +781,7 @@ nextTick(growAll)
   padding: 3px 11px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 65%, transparent);
   font: inherit;
@@ -816,6 +822,7 @@ nextTick(growAll)
   inset: 0;
   z-index: -1;
   border-radius: inherit;
+  corner-shape: inherit;
   background: color-mix(in srgb, var(--text) 16%, transparent);
   opacity: 0;
   pointer-events: none;
@@ -829,6 +836,7 @@ nextTick(growAll)
   height: 15px;
   border: 1.5px solid var(--hairline);
   border-radius: 50%;
+  corner-shape: round;
   transition: border-color 140ms ease-out, background-color 140ms ease-out, transform 90ms ease-out;
 }
 
@@ -836,6 +844,7 @@ nextTick(growAll)
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--theme-control-text, var(--text));
   transform: scale(0.2);
   opacity: 0;
@@ -897,6 +906,7 @@ nextTick(growAll)
   box-sizing: border-box;
   border: 1px solid var(--hairline);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-sunken-background, rgba(0, 0, 0, 0.18));
   color: inherit;
   font: inherit;
@@ -910,6 +920,7 @@ nextTick(growAll)
 
 .question-group__entry.is-multiline {
   border-radius: 14px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow-y: auto;
 }
 
@@ -944,6 +955,7 @@ nextTick(growAll)
   padding: 0 14px;
   border: 1px solid transparent;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-solid, var(--control, rgba(127, 127, 127, 0.24)));
   color: var(--theme-control-text, inherit);
   font: inherit;

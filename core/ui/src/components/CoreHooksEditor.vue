@@ -208,7 +208,7 @@
           </div>
         </article>
       </div>
-      <p v-else class="muted hook-filter-empty"><SundayStatus kind="empty">{{ t("这个事件下没有 Hook。切回「全部」看看其他事件。") }}</SundayStatus></p>
+      <p v-else class="muted hook-filter-empty">{{ t("这个事件下没有 Hook。切回「全部」看看其他事件。") }}</p>
     </template>
 
     <CoreConfirmDialog
@@ -222,7 +222,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, ref } from 'vue'
@@ -550,6 +549,7 @@ onMounted(fetchHooks)
   margin: 0;
   padding: 9px 12px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--red) 22%, transparent);
   background: color-mix(in srgb, var(--red) 10%, transparent);
   color: color-mix(in srgb, var(--red) 64%, var(--settings-main-text, #fff));
@@ -572,6 +572,7 @@ onMounted(fetchHooks)
   align-items: center;
   padding: 0 var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid transparent;
   background: transparent;
   color: color-mix(in srgb, var(--settings-main-text, #fff) 64%, transparent);
@@ -620,6 +621,7 @@ onMounted(fetchHooks)
   padding: var(--space-3);
   border: 1px solid color-mix(in srgb, var(--settings-main-text, #fff) 10%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-card-background, color-mix(in srgb, var(--settings-main-text, #fff) 4%, transparent));
   transition:
     border-color var(--dur-fast) var(--ease-out),
@@ -655,6 +657,7 @@ onMounted(fetchHooks)
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--settings-main-text, #fff) 45%, transparent);
 }
 
@@ -670,6 +673,7 @@ onMounted(fetchHooks)
   flex: 0 0 auto;
   padding: 1px 8px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 10.5px;
 }
 
@@ -701,6 +705,7 @@ onMounted(fetchHooks)
   flex: 0 0 auto;
   padding: 1px 7px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: .04em;
@@ -752,6 +757,7 @@ onMounted(fetchHooks)
   resize: vertical;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -774,6 +780,7 @@ onMounted(fetchHooks)
   min-height: 34px;
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--theme-control-text)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-control-solid, var(--theme-control-background)) 70%, transparent);
   color: var(--settings-control-text, var(--theme-control-text));
 }

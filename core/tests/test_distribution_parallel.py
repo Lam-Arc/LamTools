@@ -162,8 +162,7 @@ def test_range_segments_cover_the_file_exactly():
     assert dist._segments(3, 8) == [(0, 0), (1, 1), (2, 2)]
 
 
-def test_route_kind_names_the_easynet_hop(monkeypatch):
-    monkeypatch.setattr(dist, "httpx_client_kwargs", lambda url: {"trust_env": False})
+def test_route_kind_names_the_easynet_hop():
     owner = object()
     dist.register_local_route(owner, "http://127.0.0.1:49152", kind="accelerator")
     try:

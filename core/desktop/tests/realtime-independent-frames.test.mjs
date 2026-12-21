@@ -11,7 +11,7 @@ const source = readFileSync(new URL('../src/realtimeSession.ts', import.meta.url
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
 const runtime = js.replace(/^import .*;\r?\n/gm, '')
 const code = `export function make(stubs) {
-  const { window, navigator, document, fetch, splitNative, capturePcm, preferredInstalledDictationPack,
+  const { window, navigator, document, fetch, splitNative, capturePcm, DICTATION_MODULE,
     DictationPresentation, screenThumbnail, nextScreenSample, visibleUnsentSpeech, t, uiLanguage, REALTIME_VOICE_ACTIVITY } = stubs;
   ${runtime.replace('export function desktopRealtimeController', 'function desktopRealtimeController')}
   return desktopRealtimeController('http://127.0.0.1:27001');
@@ -38,7 +38,7 @@ test('pending video upload does not hold committed voice or share its native pun
     ImageData: class {},
     screenThumbnail:()=>new Uint8Array([1]), nextScreenSample:()=>true,
     capturePcm: async cb => { pcm=cb; return {stop:async()=>{}} },
-    preferredInstalledDictationPack: pack=>pack[0],
+    DICTATION_MODULE:'mixed',
     visibleUnsentSpeech:()=>'', DictationPresentation: class {start(){} audio(){} transcript(){} submitted(){} end(){}},
     async fetch(_url, options) {
       const row=JSON.parse(options.body)

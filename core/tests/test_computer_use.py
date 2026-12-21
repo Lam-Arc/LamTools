@@ -390,7 +390,7 @@ class TestStatusEndpoint:
         assert payload["session"]["state"] == "running"
 
     def test_control_pause_resume_stop(self, client):
-        active = session.start("测试控制")
+        task = session.start("测试控制")
         paused = client.post("/api/core/computer-use/control", json={"action": "pause"})
         assert paused.status_code == 200
         assert paused.json()["session"]["state"] == "paused"
@@ -399,15 +399,15 @@ class TestStatusEndpoint:
         assert resumed.status_code == 200
         assert resumed.json()["session"]["state"] == "running"
 
-        stopped = client.post("/api/core/computer-use/control", json={"action": "stop", "task_id": active.task_id})
+        stopped = client.post("/api/core/computer-use/control", json={"action": "stop", "task_id": task.task_id})
         assert stopped.status_code == 200
         assert stopped.json()["session"]["state"] == "stopped"
 
     def test_stopped_task_is_no_longer_active(self, client):
         # user:“结束并非结束回合，而是返回一个用户结束了你的computer use”+
         # (结束之后覆盖层要能自己收掉，所以状态端点不再把结束的任务当 active。)
-        active = session.start("测试控制")
-        client.post("/api/core/computer-use/control", json={"action": "stop", "task_id": active.task_id})
+        task = session.start("测试控制")
+        client.post("/api/core/computer-use/control", json={"action": "stop", "task_id": task.task_id})
         payload = client.get("/api/core/computer-use/status").json()
         assert payload["active"] is False
         assert payload["session"]["state"] == "stopped"
@@ -459,6 +459,90 @@ class TestUserStopsFromUi:
         assert result.status == "blocked"
         assert "用户结束了" not in result.content
 
+
+def test_old_stop_does_not_stop_next_session():
+    fastapi = pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from lamtools_core.http.routes import create_core_router
+
+    app = fastapi.FastAPI()
+    app.include_router(create_core_router(), prefix="/api/core")
+    client = TestClient(app)
+    first = session.start("first synthetic task")
+    first.stop("first finished")
+    second = session.start("second synthetic task")
+    endpoint = "/api/core/computer-use/control"
+    rejected = client.post(endpoint, json={"action": "stop", "task_id": first.task_id})
+    assert rejected.status_code == 409
+    assert second.state == "running"
+    assert client.post(endpoint, json={"action": "stop"}).status_code == 400
+
+    accepted = client.post(endpoint, json={"action": "stop", "task_id": second.task_id, "reason": "first click"})
+    assert accepted.json()["active"] is False
+    assert accepted.json()["session"]["state"] == "stopped"
+    repeat = client.post(endpoint, json={"action": "stop", "task_id": second.task_id, "reason": "repeat"})
+    assert repeat.json() == accepted.json()
+    assert second.stop_reason == "first click"
+
+
+@pytest.mark.asyncio
+async def test_stop_ack_waits_for_input_to_drain(monkeypatch, tmp_path):
+    import asyncio
+    import threading
+    fastapi = pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from lamtools_core.http.routes import create_core_router
+
+    app = fastapi.FastAPI()
+    app.include_router(create_core_router(), prefix="/api/core")
+    client = TestClient(app)
+    running = session.start("stop while neutral input is in flight")
+    entered = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def neutral_input(_args, _active):
+        calls.append("input")
+        entered.set()
+        assert release.wait(3)
+        return "done"
+
+    monkeypatch.setattr(tools, "_click", neutral_input)
+    worker = asyncio.create_task(tools.handle(_call("click", x=1, y=1), work_root=tmp_path))
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        accepted = client.post("/api/core/computer-use/control", json={"action": "stop", "task_id": running.task_id})
+        assert accepted.json()["active"] is True
+        assert accepted.json()["session"]["state"] == "stopping"
+        assert client.get("/api/core/computer-use/status").json()["session"]["state"] == "stopping"
+        rejected = await tools.handle(_call("click", x=2, y=2), work_root=tmp_path)
+        assert rejected.content == "用户结束了这次电脑操作"
+        assert calls == ["input"]
+        with pytest.raises(session.GuardError):
+            session.start("do not start while first input is draining")
+    finally:
+        release.set()
+        result = await asyncio.wait_for(worker, 3)
+    assert result.status == "ok"
+    payload = client.get("/api/core/computer-use/status").json()
+    assert payload["active"] is False
+    assert payload["session"]["task_id"] == running.task_id
+    assert payload["session"]["state"] == "stopped"
+
+
+@pytest.mark.asyncio
+async def test_worker_rechecks_stop_after_dispatch_before_any_input(monkeypatch, tmp_path):
+    active = session.start("neutral dispatch delay")
+
+    async def dispatch_after_stop(function, *args, **kwargs):
+        active.stop("user stop wins while the action was queued")
+        return function(*args, **kwargs)
+
+    monkeypatch.setattr(tools.asyncio, "to_thread", dispatch_after_stop)
+    monkeypatch.setattr(tools, "_click", lambda *_: pytest.fail("stopped task reached the synthetic input executor"))
+    result = await tools.handle(_call("click", x=1, y=1), work_root=tmp_path)
+    assert result.content == "用户结束了这次电脑操作"
+    assert active.state == "stopped"
 
 
 def test_computer_use_model_schema_describes_observation_and_coordinate_boundaries(monkeypatch):

@@ -3,45 +3,33 @@
     class="mobile-host"
     :class="{ 'mobile-host--left-drawer-open': leftDrawerOpen }"
   >
-    <LamToolsApp
-      ref="lamToolsAppRef"
-      :runtime="runtime"
-      :account-context="accountContext"
-      :mobile-command-dock-available="mobileCommandDockAvailable"
-      @left-drawer-change="leftDrawerOpen = $event"
-      @mobile-mode-state="mobileModeState = $event"
-      @sync-request="openSyncPanel()"
-      @account-submit="authenticateCoreAccount"
-      @account-logout="logoutAccount"
-      @open-account="accessPanelOpen = true"
-    />
-    <MobileTopBar
-      :available="mobileCommandDockAvailable"
-      :hidden="topBarHidden"
-      :syncing="isSyncing"
-      :mode-options="mobileModeState.options"
-      :active-mode-id="mobileModeState.activeId"
-      :account-label="mobileAccountLabel"
-      @open-sidebar="openLeftSidebar"
-      @open-account="accessPanelOpen = true"
-      @open-search="lamToolsAppRef?.openSearch()"
-      @open-settings="lamToolsAppRef?.openSettings()"
-      @open-plugins="lamToolsAppRef?.openPlugins()"
-      @open-library="lamToolsAppRef?.openLibrary()"
-      @open-arrange="lamToolsAppRef?.openArrange()"
-      @select-mode="lamToolsAppRef?.selectAppModeByKey($event)"
-    />
-    <button
-      v-if="!topBarHidden"
-      class="mobile-diagnostics-trigger"
-      :class="{ 'mobile-diagnostics-trigger--with-dock': mobileCommandDockAvailable }"
-      type="button"
-      aria-label="打开诊断日志"
-      title="诊断日志"
-      @click="diagnosticsOpen = true"
-    >
-      <FileDown :size="18" :stroke-width="1.8" aria-hidden="true" />
-    </button>
+    <div class="mobile-host__content" :inert="dialogOpen">
+      <LamToolsApp
+        ref="lamToolsAppRef"
+        :runtime="runtime"
+        :mobile-dialog-open="dialogOpen"
+        @left-drawer-change="leftDrawerOpen = $event"
+        @mobile-mode-state="mobileModeState = $event"
+        @sync-request="openSyncPanel()"
+      >
+        <!-- user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(快捷操作与聊天标题共用一行布局，诊断移入菜单)。 -->
+        <template #mobile-chat-tools>
+          <MobileTopBar
+            embedded
+            :hidden="topBarHidden"
+            :syncing="isSyncing"
+            :mode-options="mobileModeState.options"
+            :active-mode-id="mobileModeState.activeId"
+            :account-label="mobileAccountLabel"
+            @open-account="accessPanelOpen = true"
+            @open-search="lamToolsAppRef?.openSearch()"
+            @open-diagnostics="diagnosticsOpen = true"
+            @select-mode="lamToolsAppRef?.selectAppModeByKey($event)"
+          />
+        </template>
+      </LamToolsApp>
+    </div>
+    <!-- user:“先在sunday M内接入，然后再把电脑端连接在sunday窗口内做好”+(远控和返回都留在 Sunday M，系统返回键也能关闭远控页)。 -->
     <MobileDiagnosticsPanel
       v-if="diagnosticsOpen"
       :entry-count="diagnosticEntries.length"
@@ -51,7 +39,7 @@
       @clear="clearDiagnostics"
       @export="exportDiagnostics"
     />
-    <div v-if="accessPanelOpen" class="mobile-access-overlay">
+    <div v-if="accessPanelOpen" class="mobile-access-overlay" @click.self="closeAccessPanel">
       <PairingScreen
         :closable="true"
         :current-device="activeRuntimeMode === 'remote' ? activeTrustedDevice : null"
@@ -93,8 +81,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { getVersion } from '@tauri-apps/api/app'
-import { FileDown } from 'lucide-vue-next'
-import { createCoreProjectClient, createLamToolsRuntime, MobileTopBar, type CoreAppSnapshot, type CoreProject, type MobileControlAccountContext, type MobileControlAccountDevice, type MobileControlAccountPayload } from '@lamtools/ui'
+import { createCoreProjectClient, createLamToolsRuntime, MobileTopBar, type CoreAppSnapshot, type CoreProject } from '@lamtools/ui'
 import { CoreAppServerClient } from '@lamtools/ui/appServer'
 import { mergeCoreHistorySnapshot } from '@lamtools/ui/appServer/store'
 import LamToolsApp from '@lamtools/ui/app/LamToolsApp.vue'
@@ -121,9 +108,9 @@ import { loadLegacyMobileState } from './native/rustAgent'
 import { createStandaloneProjectClient } from './standalone/StandaloneProjectClient'
 import { SyncEngine } from './sync'
 import MobileSyncPanel, { type MobileSyncDevice } from './sync/MobileSyncPanel.vue'
-import { useMobileCommandDockAvailability } from './useMobileCommandDockAvailability'
 import MobileDiagnosticsPanel from './diagnostics/MobileDiagnosticsPanel.vue'
 import { MobileDiagnostics } from './diagnostics/MobileDiagnostics'
+import { MobileDiagnosticsSync } from './diagnostics/MobileDiagnosticsSync'
 import { exportMobileDiagnostics } from './diagnostics/exportDiagnostics'
 import { listenForNativeAgentStages } from './diagnostics/nativeStages'
 
@@ -150,7 +137,6 @@ const syncOfflineDeviceIds = ref<Set<string>>(readSyncOfflineDeviceIds())
 const syncProjectTargets = new Map<string, { projectId: string; workspaceId: string }>()
 const accessPanelOpen = ref(false)
 const leftDrawerOpen = ref(false)
-const mobileCommandDockAvailable = useMobileCommandDockAvailability()
 const topBarHidden = computed(() => leftDrawerOpen.value || accessPanelOpen.value)
 const activeTrustedDevice = ref<TrustedDevice | null>(null)
 const trustedDevices = ref<TrustedDevice[]>([])
@@ -163,9 +149,12 @@ const mobileAccountLabel = computed(() => accountClient.value?.session?.username
 const manualGatewayUrl = ref(readManualGatewayUrl())
 const activeWorkspaceId = ref('')
 const diagnosticsOpen = ref(false)
+const dialogOpen = computed(() => accessPanelOpen.value || diagnosticsOpen.value || syncPanelOpen.value)
 const diagnosticsExporting = ref(false)
 const diagnosticsMessage = ref('')
 const mobileDiagnostics = new MobileDiagnostics()
+// user:“让连接上自动在电脑端更新手机端日志，能做到吗？方便排查”+(远控与项目同步都补传到当前连接的电脑)。
+const mobileDiagnosticsSync = new MobileDiagnosticsSync()
 const diagnosticEntries = shallowRef(mobileDiagnostics.snapshot())
 const removeDiagnosticObserver = mobileDiagnostics.subscribe((entries) => {
   diagnosticEntries.value = [...entries]
@@ -175,49 +164,15 @@ let workspaceSelectionGeneration = 0
 let appDisposed = false
 let accountOperationQueue: Promise<void> = Promise.resolve()
 let workspaceSelectionQueue: Promise<void> = Promise.resolve()
-const accountDevices = computed<MobileControlAccountDevice[]>(() => accountNodes.value
-  .filter((node) => !node.revokedAtMs)
-  .map((node) => {
-    const workspace = accountWorkspaces.value.find((item) => item.hostNodeId === node.nodeId)
-    const currentMobile = node.nodeId === accountClient.value?.session?.nodeId
-    const active = node.nodeId === activeTrustedDevice.value?.deviceId
-    return {
-      nodeId: node.nodeId,
-      label: workspace?.displayName || node.displayName,
-      detail: active
-        ? '当前控制的工作环境'
-        : currentMobile
-          ? '当前移动设备'
-          : (workspace ? '桌面端工作环境' : '移动设备'),
-      platform: node.platform,
-      online: currentMobile || active || workspace?.online === true,
-      current: currentMobile || active,
-    }
-  })
-  .sort((left, right) => Number(right.current) - Number(left.current) || Number(right.online) - Number(left.online)))
-const accountContext = computed<MobileControlAccountContext>(() => {
-  const session = accountClient.value?.session
-  return {
-    status: session ? {
-      baseUrl: session.baseUrl,
-      serverId: session.serverId,
-      username: session.username,
-      nodeId: session.nodeId,
-      accessExpiresAtMs: session.accessExpiresAtMs,
-      refreshExpiresAtMs: session.refreshExpiresAtMs,
-    } : null,
-    devices: accountDevices.value,
-    loading: accountLoading.value,
-    error: accountError.value,
-  }
-})
 const connectionManager = new ConnectionManager({
   relayEndpoint: import.meta.env.VITE_LAMTOOLS_RELAY_URL,
   diagnosticSink: (event) => mobileDiagnostics.recordTransport(event),
+  diagnosticsSync: mobileDiagnosticsSync,
 })
 const syncConnectionManager = new ConnectionManager({
   relayEndpoint: import.meta.env.VITE_LAMTOOLS_RELAY_URL,
   diagnosticSink: (event) => mobileDiagnostics.recordTransport(event),
+  diagnosticsSync: mobileDiagnosticsSync,
 })
 const syncRemoteProjectClient = createCoreProjectClient(syncConnectionManager.getTransport())
 const localRepository = createLocalRepository(createLocalDatabase('lamtools-mobile-local'))
@@ -313,7 +268,8 @@ function isAppAlive(): boolean {
 
 function clearDiagnostics(): void {
   mobileDiagnostics.clear()
-  diagnosticsMessage.value = '已清除本次应用运行期间收集的诊断记录。'
+  mobileDiagnosticsSync.clear()
+  diagnosticsMessage.value = '已清除手机本地的诊断记录。'
 }
 
 async function exportDiagnostics(): Promise<void> {
@@ -356,16 +312,18 @@ function enqueueAccountOperation(task: () => Promise<void>): Promise<void> {
   return next
 }
 
-function openLeftSidebar(): void {
-  // Closing the software keyboard before opening the fixed drawer prevents
-  // Android's transient visual viewport from clipping the sidebar.
-  const active = document.activeElement
-  if (active instanceof HTMLElement) active.blur()
-  window.requestAnimationFrame(() => lamToolsAppRef.value?.openLeftSidebar())
-}
-
 function closeAccessPanel(): void {
   accessPanelOpen.value = false
+}
+
+// user:“Sunday M 和 Sunday 进行配对之后。自动就连上了”+(通过当前配对连接直接建立桌面会话)。
+function handleDialogBack(event: Event): void {
+  if (accessPanelOpen.value) closeAccessPanel()
+  else if (diagnosticsOpen.value) diagnosticsOpen.value = false
+  else if (syncPanelOpen.value) closeSyncPanel()
+  else return
+  event.preventDefault()
+  event.stopImmediatePropagation()
 }
 
 function openSyncPanel(deviceId = ''): void {
@@ -825,15 +783,6 @@ async function authenticateAccount(request: AccountAuthRequest): Promise<void> {
   })
 }
 
-function authenticateCoreAccount(payload: MobileControlAccountPayload): void {
-  void authenticateAccount({
-    mode: payload.mode,
-    serverUrl: payload.baseUrl,
-    username: payload.username,
-    password: payload.password,
-  })
-}
-
 async function loadWorkspaces(client: AccountClient, operationGeneration?: number): Promise<void> {
   const [workspaces, nodes] = await Promise.all([
     client.listWorkspaces(),
@@ -1065,10 +1014,13 @@ function syncNativeWindowInsets(insets: NativeWindowInsets): void {
   const imeBottom = Number.isFinite(insets.imeBottom) ? Math.max(0, insets.imeBottom) : 0
   const root = document.documentElement.style
   root.setProperty('--native-safe-area-top', `${top}px`)
+  // user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(底栏和弹窗让开 Android 系统手势区)。
+  root.setProperty('--native-safe-area-bottom', `${insets.bottom}px`)
   root.setProperty('--native-keyboard-inset', `${imeBottom}px`)
 }
 
 onMounted(async () => {
+  window.addEventListener('sunday:back', handleDialogBack, true)
   window.addEventListener('lamtools:secure-storage-recovered', onSecureStorageRecovered)
   removeWindowInsetsListener = observeNativeWindowInsets(syncNativeWindowInsets)
   // 版本桥先于共享 UI 需要的任何展示落位（关于与更新读它）。
@@ -1091,6 +1043,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('sunday:back', handleDialogBack, true)
   window.removeEventListener('lamtools:secure-storage-recovered', onSecureStorageRecovered)
   appDisposed = true
   accountOperationGeneration += 1
@@ -1102,6 +1055,7 @@ onUnmounted(() => {
   removePauseListener?.()
   removeWindowInsetsListener?.()
   document.documentElement.style.removeProperty('--native-safe-area-top')
+  document.documentElement.style.removeProperty('--native-safe-area-bottom')
   document.documentElement.style.removeProperty('--native-keyboard-inset')
   runtime.close()
   removeLocalRepositoryListener()
@@ -1139,48 +1093,15 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
+.mobile-host__content { display: contents; }
+
 .mobile-host--left-drawer-open::before {
   background: var(--theme-backdrop-background);
 }
 
-.mobile-diagnostics-trigger {
-  position: fixed;
-  top: max(var(--space-2), var(--mobile-header-offset, env(safe-area-inset-top, 0px)));
-  right: var(--space-3);
-  z-index: var(--z-popover);
-  display: grid;
-  width: 40px;
-  height: 44px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--theme-main-text);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.mobile-diagnostics-trigger--with-dock {
-  right: calc(var(--space-3) + 44px + var(--space-1));
-}
-
-.mobile-diagnostics-trigger:hover {
-  background: color-mix(in srgb, var(--theme-main-text) 7%, transparent);
-}
-
-.mobile-diagnostics-trigger:active {
-  transform: scale(.98);
-}
-
-.mobile-diagnostics-trigger:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--theme-main-text) 72%, transparent);
-  outline-offset: 2px;
-}
-
 @media (max-width: 640px) {
   .mobile-host .workspace-main {
-    padding-top: calc(var(--space-6) + var(--space-1));
+    padding-top: 0;
     border: 0;
     border-radius: 0;
     box-shadow: none;
@@ -1215,11 +1136,12 @@ onUnmounted(() => {
   inset: 0;
   z-index: var(--z-modal);
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   box-sizing: border-box;
-  padding: max(var(--space-4), var(--mobile-header-offset, env(safe-area-inset-top, 0px))) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom, 0px));
+  padding: max(var(--space-4), var(--mobile-header-offset, env(safe-area-inset-top, 0px))) var(--space-4) max(var(--space-4), var(--safe-area-bottom, 0px), var(--native-keyboard-inset, 0px));
   overflow: auto;
-  background: color-mix(in srgb, var(--theme-backdrop-text) 8%, transparent);
+  background: rgb(0 0 0 / 32%);
   backdrop-filter: blur(4px);
 }
 
@@ -1227,4 +1149,5 @@ onUnmounted(() => {
   .mobile-access-overlay { backdrop-filter: none; }
 }
 @media (max-width: 640px) { .mobile-host { padding: 0; } }
+
 </style>

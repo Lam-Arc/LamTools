@@ -1,9 +1,9 @@
 <template>
   <div class="library-local-files" data-ui-id="library.local-files" @keydown.esc="onEscape">
-    <!-- (用选中页签标明位置，内容区直接呈现搜索工具和必要状态)。 -->
-    <!-- (只有实际断线需要重试；搜索范围直接跟着结果走。) -->
-    <div v-if="!atHome && status?.state === 'connection_failed'" class="lf-banner" role="status">
-      <SundayStatusMark kind="error" :size="18" />
+    <!-- user:“既然上方选了本机文件，为什么下面还要有一个大标题呢？”+(用选中页签标明位置，内容区直接呈现搜索工具和必要状态)。 -->
+    <!-- user:“避免让用户觉得不稳定”+(只有实际断线需要重试；搜索范围直接跟着结果走。) -->
+    <div v-if="status?.state === 'connection_failed'" class="lf-banner" role="status">
+      <span class="lf-banner-dot" aria-hidden="true" />
       <div class="lf-banner-copy"><strong>{{ status.message }}</strong></div>
       <button type="button" class="lf-btn lf-btn-quiet" @click="loadStatus(true)">重试</button>
     </div>
@@ -93,7 +93,7 @@
               <option value="size">大小</option>
             </select>
           </div>
-    <!-- (一次查询同时按路径和资产属性收窄范围)。 -->
+    <!-- user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(一次查询同时按路径和资产属性收窄范围)。 -->
     <form class="lf-advanced" data-library-apply-filters @submit.prevent="applyFilters(); closePanel()">
       <label v-if="!allAssetsView" class="lf-field"><span>{{ t('目录或磁盘') }}</span><input v-model="filters.scope" data-library-filter-scope type="text" placeholder="E:\\" /></label>
       <label class="lf-field"><span>{{ t('标签') }}</span><input v-model="filters.tags" data-library-filter-tags type="text" :placeholder="t('逗号分隔')" /></label>
@@ -128,7 +128,7 @@
             :title="root.path"
             @click="openLocation(root.path)"
           >
-            <FluentFileIcon class="lf-rail-icon" :path="root.path" :kind="root.drive_type === 'optical' ? 'optical' : root.kind" :directory="true" :size="17" />
+            <span class="lf-rail-icon" aria-hidden="true">{{ root.kind === 'drive' ? '▣' : '▸' }}</span>
             <span class="lf-rail-label">{{ root.name }}</span>
           </button>
         </section>
@@ -177,7 +177,7 @@
       </aside>
 
       <section class="lf-main">
-        <!-- (全部磁盘只从地址栏进入，当前路径可就地编辑)。 -->
+        <!-- user:“入口去重、小零碎文字或控件图标化”+(全部磁盘只从地址栏进入，当前路径可就地编辑)。 -->
         <div class="lf-browse-bar">
           <button type="button" class="lf-icon-btn lf-rail-toggle" :title="t('位置、资产与集合')" :aria-label="t('位置')" :aria-expanded="railOpen" @click="railOpen = !railOpen"><PanelLeft aria-hidden="true" /></button>
           <div class="lf-nav">
@@ -191,7 +191,7 @@
               <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m5 12.5 5-5.5 5 5.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
             </button>
           </div>
-          <button type="button" class="lf-icon-btn lf-disk-root" :title="t('全部磁盘')" :aria-label="t('全部磁盘')" :aria-current="atHome ? 'location' : undefined" @click="openLocation('')"><Monitor aria-hidden="true" /></button>
+          <button type="button" class="lf-icon-btn lf-disk-root" :title="t('全部磁盘')" :aria-label="t('全部磁盘')" :aria-current="mode === 'browse' && !browsePath ? 'location' : undefined" @click="openLocation('')"><Monitor aria-hidden="true" /></button>
           <input
             v-if="pathEditing"
             ref="pathField"
@@ -203,23 +203,21 @@
             @keydown.enter="submitPath"
             @keydown.esc.stop="closePathEditor"
           >
-          <nav v-else-if="crumbs.length" ref="crumbsEl" class="lf-crumbs" :aria-label="t('路径')">
+          <nav v-else-if="crumbs.length" class="lf-crumbs" :aria-label="t('路径')">
             <template v-for="(crumb, index) in crumbs" :key="crumb.path">
               <span v-if="index" class="lf-crumb-sep" aria-hidden="true">›</span>
               <span v-if="index === crumbs.length - 1" class="lf-crumb current" aria-current="location" :title="crumb.path">{{ crumb.label }}</span>
               <button v-else type="button" class="lf-crumb" :title="crumb.path" @click="openLocation(crumb.path)">{{ crumb.label }}</button>
             </template>
           </nav>
-          <span v-else-if="atHome" class="lf-home-crumb">{{ t('此电脑') }}</span>
           <button v-if="!pathEditing" ref="pathTrigger" type="button" class="lf-icon-btn" :title="t('直接输入路径')" :aria-label="t('直接输入路径')" @click="openPathEditor"><MapPin aria-hidden="true" /></button>
-          <button v-if="atHome" type="button" class="lf-icon-btn" :title="t('刷新')" :aria-label="t('刷新')" :disabled="loadingDrives" @click="refreshCurrent"><RefreshCw aria-hidden="true" /></button>
         </div>
 
-        <div v-if="!atHome" class="lf-toolbar">
+        <div class="lf-toolbar">
           <span class="lf-result-summary">
             <template v-if="mode === 'browse'">{{ items.length }} 个项目</template>
             <template v-else-if="total !== null">{{ total.toLocaleString() }} 个结果</template>
-            <!-- (结果旁显示生效的文件类型，并可直接切回全部类型)。 -->
+            <!-- user:“为什么不一样？”+(结果旁显示生效的文件类型，并可直接切回全部类型)。 -->
             <button v-if="mode === 'search' && kindFiltered" type="button" class="lf-chip"
               :title="t('显示全部类型')" :aria-label="t('显示全部类型')" @click="setKind('all')">
               {{ activeKindLabel }} <X :size="12" aria-hidden="true" />
@@ -249,24 +247,19 @@
         <div v-if="searchNotice && !error && status?.state !== 'connection_failed'" role="status"
           class="lf-search-notice" :title="indexReason">{{ searchNotice }}</div>
         <div v-if="error && status?.state !== 'connection_failed'" class="lf-error" role="alert">
-          <SundayStatusMark kind="error" :size="18" />
           <span>{{ error }}</span>
           <button type="button" class="lf-btn lf-btn-quiet" @click="refreshCurrent">重试</button>
         </div>
 
-        <div v-if="!atHome && view === 'details' && items.length" class="lf-details-header" aria-hidden="true">
+        <div v-if="view === 'details' && items.length" class="lf-details-header" aria-hidden="true">
           <span>{{ t('名称和路径') }}</span><span>{{ t('大小') }}</span><span>{{ t('修改时间') }}</span><span>{{ t('资产') }}</span>
         </div>
-        <div ref="resultsEl" class="lf-results" :class="[atHome ? 'lf-results-list lf-home' : `lf-results-${view}`, { 'lf-results-virtual': virtualRows }]"
+        <div ref="resultsEl" class="lf-results" :class="[`lf-results-${view}`, { 'lf-results-virtual': virtualRows }]"
           :style="{ '--lf-row-height': listRowHeight + 'px' }" @scroll="onResultsScroll">
-          <LocalFilesHome v-if="atHome" :drives="drives" :shortcuts="shortcuts" :busy="loadingDrives"
-            :failed="drivesError" :has-recent="!!items.length" :format-size="formatSize"
-            @navigate="openLocation" @clear="clearActivity" />
-          <div v-if="!atHome && loading && !items.length" class="lf-loading" role="status">
-            <SundayStatusMark kind="loading" :size="18" />正在搜索…
+          <div v-if="loading && !items.length" class="lf-loading" role="status">
+            <span class="lf-spinner" aria-hidden="true" />正在搜索…
           </div>
-          <div v-else-if="!atHome && !items.length && !error && !searchStopped && status?.state !== 'connection_failed'" class="lf-empty">
-            <SundayStatusMark kind="empty" />
+          <div v-else-if="!items.length && !error && !searchStopped && status?.state !== 'connection_failed'" class="lf-empty">
             <p v-if="mode === 'duplicates'">{{ t('没有找到符合条件的重复文件') }}</p>
             <p v-else-if="mode === 'browse'">这个文件夹是空的。</p>
             <p v-else-if="searchNotice && total === null && query">已查位置中没有匹配项。</p>
@@ -298,30 +291,25 @@
               @keydown.space.prevent="toggleSelect(item)"
             >
               <span v-if="!item.missing && (multi || selected.includes(item.path))" class="lf-check" aria-hidden="true" />
-              <div v-observe-icon="item" class="lf-thumb" :data-kind="item.kind">
+              <div class="lf-thumb" :data-kind="item.kind">
                 <img
                   v-if="!item.missing && thumbs.get(item.path)"
                   :src="thumbs.get(item.path)"
                   :class="{ 'lf-native-icon': hasNativeFileIcon(item.path) }"
-                  alt=""
+                  :alt="item.name"
                   loading="lazy"
-                  @error="thumbs.delete(item.path)"
                 >
-                <FluentFileIcon v-else :path="item.path" :kind="item.kind" :directory="item.is_dir" :size="28" />
+                <FluentFileIcon v-else :path="item.path" :kind="item.kind" :directory="item.is_dir" />
               </div>
               <div class="lf-item-main">
                 <span class="lf-item-name" :title="item.name">{{ item.asset?.display_name || item.name }}</span>
-                <span class="lf-item-dir" :title="item.directory">{{ compactLocation(item.directory) }}</span>
+                <span class="lf-item-dir" :title="item.directory">{{ item.directory }}</span>
               </div>
-              <div v-if="atHome && item.visited" class="lf-item-meta lf-activity">
-                <span>{{ t(item.activity || '') }}</span>
-                <time class="lf-date" :datetime="item.visited" :title="new Date(item.visited).toLocaleString()">{{ formatActivityTime(item.visited) }}</time>
-              </div>
-              <div v-else class="lf-item-meta">
+              <div class="lf-item-meta">
                 <span class="lf-size">{{ item.is_dir ? '—' : formatSize(item.size) }}</span>
                 <span class="lf-date">{{ formatDate(item.modified_at) }}</span>
               </div>
-              <div v-if="!atHome" class="lf-item-marks">
+              <div class="lf-item-marks">
                 <span v-if="item.asset?.favorite" class="lf-mark favorite" title="已收藏">★</span>
                 <span v-if="item.asset?.rating" class="lf-mark rating">{{ item.asset.rating }}</span>
                 <span v-for="tag in (item.asset?.tags || []).slice(0, 2)" :key="tag" class="lf-mark tag">{{ tag }}</span>
@@ -333,7 +321,7 @@
           </template>
 
           <div v-if="loading && items.length" class="lf-loading lf-loading-inline" role="status">
-            <SundayStatusMark kind="loading" :size="18" />加载更多…
+            <span class="lf-spinner" aria-hidden="true" />加载更多…
           </div>
         </div>
       </section>
@@ -341,8 +329,8 @@
       <aside v-if="previewOpen" class="lf-preview" aria-label="文件预览">
         <header class="lf-preview-head">
           <img v-if="!preview?.missing && hasNativeFileIcon(activePath) && thumbs.has(activePath)" class="lf-preview-icon lf-native-icon"
-            :src="thumbs.get(activePath)" alt="" width="26" height="26" @error="thumbs.delete(activePath)">
-          <FluentFileIcon v-else class="lf-preview-icon" :path="activePath" :kind="preview?.kind" :directory="preview?.is_dir" :size="26" />
+            :src="thumbs.get(activePath)" alt="" width="20" height="20">
+          <ScanEye v-else class="lf-preview-icon" :size="20" aria-hidden="true" />
           <div class="lf-preview-title" :title="preview?.path || activePath">
             <h3>{{ preview?.name || baseName(activePath) }}</h3>
             <span>{{ preview ? `${formatSize(preview.size)} · ${formatDate(preview.modified_at)}` : '' }}</span>
@@ -362,13 +350,13 @@
         </header>
 
         <div class="lf-preview-body">
-          <div v-if="previewLoading" class="lf-loading" role="status"><SundayStatusMark kind="loading" :size="18" />读取中…</div>
-          <div v-else-if="preview?.error" class="lf-empty"><SundayStatus kind="error" stacked>{{ preview.error }}</SundayStatus></div>
+          <div v-if="previewLoading" class="lf-loading"><span class="lf-spinner" aria-hidden="true" />读取中…</div>
+          <div v-else-if="preview?.error" class="lf-empty">{{ preview.error }}</div>
           <template v-else-if="preview">
-            <!-- (原图通过桌面允许的跨源请求加载，失败时尝试已支持的缩略图转换)。 -->
-            <div v-if="imageFallback === 'recovering'" class="lf-loading" role="status"><SundayStatusMark kind="loading" :size="18" />{{ t('正在读取图片') }}</div>
+            <!-- user:“有些无法正常预览”+(原图通过桌面允许的跨源请求加载，失败时尝试已支持的缩略图转换)。 -->
+            <div v-if="imageFallback === 'recovering'" class="lf-loading" role="status">{{ t('正在读取图片') }}</div>
             <div v-else-if="imageFallback === 'failed'" class="lf-format-card" role="alert">
-              <SundayStatusMark kind="error" :size="36" />
+              <FileQuestion :size="30" aria-hidden="true" />
               <p>{{ t('无法预览这张图片，请用默认应用打开。') }}</p>
             </div>
             <div v-else-if="previewImage" class="lf-image-stage">
@@ -377,7 +365,7 @@
                 <button type="button" class="lf-icon-btn" :title="t('缩小')" :aria-label="t('缩小')" @click="zoom = Math.max(0.25, zoom - 0.25)"><Minus aria-hidden="true" /></button>
                 <span>{{ Math.round(zoom * 100) }}%</span>
                 <button type="button" class="lf-icon-btn" :title="t('放大')" :aria-label="t('放大')" @click="zoom = Math.min(4, zoom + 0.25)"><Plus aria-hidden="true" /></button>
-                <!-- (图片图标恢复适屏，向外箭头进入全屏)。 -->
+                <!-- user:“下方适应屏幕和全屏图标一样了”+(图片图标恢复适屏，向外箭头进入全屏)。 -->
                 <button type="button" class="lf-icon-btn" :title="t('适应屏幕')" :aria-label="t('适屏')" @click="zoom = 1"><Image aria-hidden="true" /></button>
                 <button type="button" class="lf-icon-btn" :title="t('全屏')" :aria-label="t('全屏')" @click="fullscreen = true"><Expand aria-hidden="true" /></button>
               </div>
@@ -388,8 +376,8 @@
             </div>
             <PreviewPdfViewer v-else-if="previewRoute?.kind === 'native' && previewRoute.family === 'pdf'"
               :key="preview.path" class="lf-pdf-viewer" :title="preview.name" :byte-length="preview.size" :open-ranges="openPdfRanges" />
-            <!-- (Office 点开直接预览，编辑原件从预览标题旁进入)。 -->
-            <div v-else-if="officeLoading" class="lf-loading" role="status"><SundayStatusMark kind="loading" :size="18" />{{ t('正在生成预览…') }}</div>
+            <!-- user:“易用/美观/简洁”+(Office 点开直接预览，编辑原件从预览标题旁进入)。 -->
+            <div v-else-if="officeLoading" class="lf-loading" role="status">{{ t('正在生成预览…') }}</div>
             <PreviewPdfViewer v-else-if="officePdf" :key="officePdf.id" class="lf-pdf-viewer" data-library-office-pdf
               :title="preview.name" :byte-length="officePdf.size" :open-ranges="openOfficeRanges" />
             <div v-else-if="previewRoute?.kind === 'local'" class="lf-format-card">
@@ -437,15 +425,13 @@
               <button type="button" class="lf-btn" @click="openLocation(preview.path)">进入文件夹</button>
             </div>
             <div v-else class="lf-format-card">
-              <img v-if="hasNativeFileIcon(activePath) && thumbs.has(activePath)" class="lf-native-icon"
-                :src="thumbs.get(activePath)" alt="" width="48" height="48" @error="thumbs.delete(activePath)">
-              <FluentFileIcon v-else :path="preview.path" :kind="preview.kind" :size="48" />
-              <small>{{ hasNativeFileIcon(activePath) ? t('此类型仅显示文件信息') : previewRoute?.kind === 'unsupported' ? previewRoute.reason : t('无法生成预览') }}</small>
+              <FileQuestion :size="30" aria-hidden="true" />
+              <p>{{ previewRoute?.kind === 'unsupported' ? previewRoute.reason : t('无法生成预览') }}</p>
             </div>
           </template>
         </div>
 
-        <footer v-if="preview && ((!preview.is_dir && !preview.missing) || preview.asset?.missing)" class="lf-asset">
+        <footer v-if="preview && (!preview.is_dir || preview.asset?.missing)" class="lf-asset">
           <details :key="preview.path" :open="Boolean(preview.missing)">
           <summary><Tag :size="14" aria-hidden="true" /> {{ t('资产信息') }}</summary>
           <div class="lf-asset-fields">
@@ -525,19 +511,19 @@
       </aside>
     </div>
 
-    <footer v-if="(!atHome && status) || message || clipboard.paths.length" class="lf-statusbar">
-      <span v-if="!atHome && !searchNotice && !error && status?.state !== 'connection_failed'" class="lf-engine"
+    <footer class="lf-statusbar">
+      <span v-if="!searchNotice && !error && status?.state !== 'connection_failed'" class="lf-engine"
         :data-state="searchSource === 'everything' ? 'ready' : 'local'" :title="indexReason">
         <span class="lf-engine-dot" aria-hidden="true" />
         {{ engineLabel }}
       </span>
-      <template v-if="!atHome && status?.state === 'not_running' && status.can_start && searchSource !== 'everything'">
+      <template v-if="status?.state === 'not_running' && status.can_start && searchSource !== 'everything'">
         <span v-if="status.bundled_setup">全盘搜索尚未启用</span>
         <button type="button" class="lf-btn lf-btn-quiet" :disabled="engineBusy" @click="startEngine">
           {{ status.bundled_setup ? t('启用全盘搜索') : t('启动 Everything') }}
         </button>
       </template>
-      <span v-if="!atHome && status?.indexed_items && searchSource !== 'local' && !error" class="lf-engine-detail">
+      <span v-if="status?.indexed_items && searchSource !== 'local' && !error" class="lf-engine-detail">
         · 索引 {{ Number(status.indexed_items).toLocaleString() }} 项
       </span>
       <span class="lf-status-spacer" />
@@ -566,7 +552,7 @@
           class="lf-popover-item"
           @click="addSelectionToCollection(collection.collection_id)"
         >{{ collection.name }} <span>{{ collection.count }}</span></button>
-        <p v-if="!collections.length" class="lf-rail-empty"><SundayStatus kind="empty">还没有集合，先新建一个。</SundayStatus></p>
+        <p v-if="!collections.length" class="lf-rail-empty">还没有集合，先新建一个。</p>
         <button type="button" class="lf-btn lf-btn-quiet" @click="openDialog('newCollectionForSelection')">新建集合并加入</button>
         <button type="button" class="lf-btn lf-btn-quiet" @click="collectionPickerOpen = false">取消</button>
       </div>
@@ -612,8 +598,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 /**
  * 本机文件：全盘搜索 + 目录浏览 + 预览 + 资产编辑。
  *
@@ -623,15 +607,12 @@ import SundayStatusMark from '@/components/SundayStatusMark.vue'
  */
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import UiSelect from '@/components/UiSelect.vue'
-import LocalFilesHome from '@/components/LocalFilesHome.vue'
-import { useLocalFileHome } from '@/composables/useLocalFileHome'
-import { compactLocation, isDesktopPath } from '@/helpers/localFileActivity'
 import FluentFileIcon from '@/icons/FluentFileIcon.vue'
 import {
   ArrowRight, ChevronDown, ListChecks, PencilLine, Search, BookmarkPlus, ClipboardPaste, Columns3, Copy, Expand, ExternalLink, FilePenLine,
-  FilePlus2, FolderInput, FolderOpen, FolderPlus,
+  FilePlus2, FileQuestion, FolderInput, FolderOpen, FolderPlus,
   Image, LayoutGrid, List, MapPin, Maximize2, Minus, Monitor, NotebookPen,
-  PanelLeft, Pencil, Plus, RefreshCw, Scissors, SlidersHorizontal, Star, Table2, Tag,
+  PanelLeft, Pencil, Plus, RefreshCw, ScanEye, Scissors, SlidersHorizontal, Star, Table2, Tag,
   Trash2, X,
 } from 'lucide-vue-next'
 import type { LamToolsTransport } from '@/transport/index.ts'
@@ -653,7 +634,7 @@ const PreviewPdfViewer = defineAsyncComponent(() => import('@/preview/PreviewPdf
 const CoreSplitPreview = defineAsyncComponent(() => import('@/components/CoreSplitPreview.vue'))
 
 type ViewMode = 'list' | 'details' | 'grid' | 'waterfall'
-type Mode = 'home' | 'search' | 'browse' | 'assets' | 'collection' | 'duplicates'
+type Mode = 'search' | 'browse' | 'assets' | 'collection' | 'duplicates'
 type AssetFilter = 'all' | 'favorite' | 'five'
 type DialogKind = 'rename' | 'mkdir' | 'newFile' | 'newCollection' | 'newCollectionForSelection' | 'tagBatch' | 'trash' | 'delete'
 
@@ -681,8 +662,6 @@ interface FileItem {
   missing?: boolean
   asset?: AssetSummary | null
   duplicate_group?: string
-  activity?: string
-  visited?: string
 }
 
 interface PreviewAsset {
@@ -720,6 +699,7 @@ interface PreviewPayload {
   siblings?: Array<{ path: string; name: string }>
 }
 
+interface RootEntry { path: string; name: string; kind: string }
 interface CollectionEntry {
   collection_id: string
   name: string
@@ -755,7 +735,7 @@ const searchSource = ref('')
 const searchIndexError = ref('')
 const pendingSearchId = ref('')
 const searchStopped = ref(false)
-const { drives, roots, activity, shortcuts, loadingDrives, drivesError, loadRoots } = useLocalFileHome(rpc)
+const roots = ref<RootEntry[]>([])
 const collections = ref<CollectionEntry[]>([])
 const items = ref<FileItem[]>([])
 const total = ref<number | null>(null)
@@ -788,8 +768,7 @@ const duplicateOptions = computed(() => [
   { value: 'size', label: t('大小相同') },
 ])
 const view = ref<ViewMode>('list')
-const mode = ref<Mode>('home')
-const atHome = computed(() => mode.value === 'home')
+const mode = ref<Mode>('search')
 const assetFilter = ref<AssetFilter>('all')
 const allAssetsView = computed(() => mode.value === 'assets' && assetFilter.value === 'all')
 const browsePath = ref('')
@@ -835,7 +814,7 @@ const zoom = ref(1)
 const fullscreen = ref(false)
 const fullImage = ref('')
 const imageFallback = ref<'none' | 'recovering' | 'ready' | 'failed'>('none')
-// (让播放器直接以 Range 读取原件，拖动进度无需先装入整个文件)。
+// user:“文件预览/编辑什么的你一起完善一下……保障性能”+(让播放器直接以 Range 读取原件，拖动进度无需先装入整个文件)。
 const mediaUrl = computed(() => preview.value
   ? createPreviewTransport({ origin: backendOriginUrl() }).url(`/library/raw?path=${encodeURIComponent(preview.value.path)}`)
   : '')
@@ -905,12 +884,7 @@ const indexReason = computed(() => {
 })
 
 const crumbs = computed(() => fileLocationCrumbs(browsePath.value))
-const crumbsEl = ref<HTMLElement | null>(null)
-watch([browsePath, previewOpen, pathEditing], () => {
-  const el = crumbsEl.value
-  if (el) el.scrollLeft = el.scrollWidth
-}, { flush: 'post' })
-// (项目根目录与普通位置共用浏览及历史功能)。
+// user:“左栏可以有一个快捷入口直接导航到项目目录”+(项目根目录与普通位置共用浏览及历史功能)。
 const projectKey = computed(() => fileLocationKey(props.projectRoot || ''))
 const atProjectRoot = computed(() => mode.value === 'browse' && !!projectKey.value && fileLocationKey(browsePath.value) === projectKey.value)
 const locationRoots = computed(() => projectKey.value
@@ -954,14 +928,6 @@ function formatSize(size: number): string {
   return index === 0 ? `${value} B` : `${value.toFixed(1)} ${units[index]}`
 }
 
-function formatActivityTime(value: string): string {
-  const date = new Date(value)
-  if (date.toDateString() === new Date().toDateString()) {
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-  }
-  return date.toLocaleDateString()
-}
-
 function formatDate(value: string): string {
   if (!value) return ''
   const date = new Date(value)
@@ -985,7 +951,7 @@ async function loadStatus(refresh = false): Promise<void> {
       void runSearch(true)
     }
   } catch {
-    // (断线时提供一个重试入口，并避免把断线表示为零结果)。
+    // user:“LamTools direct transport connection failed”+(断线时提供一个重试入口，并避免把断线表示为零结果)。
     status.value = { state: 'connection_failed', message: t('暂时无法连接 Sunday 本机服务') }
     total.value = null
   }
@@ -1005,6 +971,15 @@ async function startEngine(): Promise<void> {
   }
 }
 
+async function loadRoots(): Promise<void> {
+  try {
+    const data = await rpc('libraryfs.roots')
+    roots.value = (data.roots || []) as RootEntry[]
+  } catch {
+    roots.value = []
+  }
+}
+
 async function loadCollections(): Promise<void> {
   try {
     const data = await rpc('libraryfs.collection.list')
@@ -1014,7 +989,7 @@ async function loadCollections(): Promise<void> {
   }
 }
 
-// (编辑查询、离开页面、停止搜索都要中断旧扫描，不让旧结果抢回页面。)
+// user:“让它更稳定一些”+(编辑查询、离开页面、停止搜索都要中断旧扫描，不让旧结果抢回页面。)
 function beginNavigation(): number {
   if (searchTimer) window.clearTimeout(searchTimer)
   const id = pendingSearchId.value
@@ -1038,11 +1013,6 @@ function stopSearch(): void {
 }
 
 function onQueryInput(): void {
-  if (!query.value.trim() && !allAssetsView.value) {
-    clearQuery()
-    return
-  }
-  if (atHome.value) items.value = []
   const token = beginNavigation()
   pageHasMore.value = false
   loading.value = true
@@ -1063,7 +1033,7 @@ function clearQuery(): void {
     void runSearch(true)
     return
   }
-  mode.value = browsePath.value && !advancedFiltered.value && !kindFiltered.value ? 'browse' : 'search'
+  mode.value = browsePath.value && !advancedFiltered.value ? 'browse' : 'search'
   activeCollection.value = null
   assetFilter.value = 'all'
   if (mode.value === 'browse') void loadBrowse(browsePath.value, false)
@@ -1104,31 +1074,7 @@ function setView(next: ViewMode): void {
   if (mode.value === 'browse' && browsePath.value) directoryViews.set(browsePath.value, next)
 }
 
-// In grids, a screenful can start well past the first thumbnail batch. Observe actual visibility,
-// not just the first 144 items in the folder, and never resolve a whole archive of icons up front.
-const observedIcons = new WeakMap<Element, FileItem>()
-const iconObserver = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(entries => {
-  const visible: FileItem[] = []
-  for (const { isIntersecting, target } of entries) {
-    const item = observedIcons.get(target)
-    if (isIntersecting && item) visible.push(item)
-  }
-  scheduleThumbs(visible)
-}, { rootMargin: '160px' }) : null
-function observeIcon(el: HTMLElement, { value }: { value: FileItem }) {
-  if (!iconObserver || observedIcons.get(el) === value) return
-  iconObserver.unobserve(el)
-  observedIcons.set(el, value)
-  if (!value.is_dir && !value.missing && (value.kind === 'image' || hasNativeFileIcon(value.path))) {
-    iconObserver.observe(el)
-  }
-}
-const vObserveIcon = {
-  mounted: observeIcon,
-  updated: observeIcon,
-  unmounted(el: HTMLElement) { iconObserver?.unobserve(el) },
-}
-if (!iconObserver) watch(visibleItems, next => scheduleThumbs(next))
+watch(visibleItems, next => scheduleThumbs(next))
 
 function resetResultsScroll(): void {
   scrollPosition.value = 0
@@ -1217,13 +1163,10 @@ async function collectResultWindow(
 }
 
 async function runSearch(reset = true, append = false, allowCursorRestart = true): Promise<void> {
-  // An explicit type or advanced filter is a search even without text. A blank box alone never is.
-  if (!query.value.trim() && mode.value !== 'assets' && !kindFiltered.value && !advancedFiltered.value) {
-    if (!append) await loadBrowse(browsePath.value, false)
+  if (mode.value === 'browse' && !query.value.trim() && !append) {
+    await loadBrowse(browsePath.value, false)
     return
   }
-  if (mode.value !== 'assets' && mode.value !== 'search') mode.value = 'search'
-  if (!status.value) void loadStatus()
   const token = beginNavigation()
   loading.value = true
   error.value = ''
@@ -1276,54 +1219,8 @@ async function runSearch(reset = true, append = false, allowCursorRestart = true
   }
 }
 
-function recordLocation(path: string): void {
-  const trimmed = history.value.slice(0, historyIndex.value + 1)
-  if (trimmed.at(-1) !== path) trimmed.push(path)
-  history.value = trimmed
-  historyIndex.value = trimmed.length - 1
-}
-
-function clearActivity(): void {
-  activity.clear()
-  items.value = []
-  exitSelection()
-}
-
-function showHome(pushHistory: boolean): number {
-  const token = beginNavigation()
-  if (previewOpen.value || selected.value.length || multi.value) exitSelection()
-  mode.value = 'home'
-  browsePath.value = browseParent.value = pathInput.value = query.value = ''
-  activeCollection.value = null
-  assetFilter.value = 'all'
-  scopeCurrent.value = false
-  kind.value = 'all'
-  Object.assign(filters, { scope: '', tags: '', rating: 0, favorite: false })
-  error.value = ''
-  loading.value = false
-  pageHasMore.value = false
-  total.value = null
-  nextSearchCursor = null
-  items.value = activity.list()
-  resetResultsScroll()
-  if (pushHistory) recordLocation('')
-  void loadRoots()
-  return token
-}
-
 async function loadBrowse(path: string, pushHistory = true, append = false): Promise<number> {
-  if (!path) return showHome(pushHistory)
   const token = beginNavigation()
-  if (!append) {
-    query.value = ''
-    scopeCurrent.value = false
-    kind.value = 'all'
-    Object.assign(filters, { scope: '', tags: '', rating: 0, favorite: false })
-    if (previewOpen.value || selected.value.length || multi.value) exitSelection()
-    items.value = []
-    pageHasMore.value = false
-    total.value = null
-  }
   loading.value = true
   error.value = ''
   mode.value = 'browse'
@@ -1341,15 +1238,23 @@ async function loadBrowse(path: string, pushHistory = true, append = false): Pro
     if (!append) view.value = directoryViews.get(browsePath.value) ?? view.value
     browseParent.value = String(data.parent || '')
     pathInput.value = browsePath.value
-    // (返回「本机」时显示真实的磁盘入口，前进和后退保留同一条目录历史)。
-    const entries: FileItem[] = data.entries || []
+    // user:“修，如有类似问题都修”+(返回「本机」时显示真实的磁盘入口，前进和后退保留同一条目录历史)。
+    const entries: FileItem[] = path ? data.entries || [] : ((data.roots || roots.value) as RootEntry[])
+      .filter(entry => entry.kind === 'drive')
+      .map(entry => ({ path: entry.path, name: entry.name, directory: '', extension: '', size: 0,
+        modified_at: '', is_dir: true, kind: 'drive' }))
     items.value = append ? [...items.value, ...entries] : entries
     updatePageInfo({ total: data.total ?? items.value.length, has_more: data.truncated }, entries.length)
     if (!append) {
       selected.value = []
       resetResultsScroll()
     }
-    if (pushHistory) recordLocation(browsePath.value)
+    if (pushHistory) {
+      const trimmed = history.value.slice(0, historyIndex.value + 1)
+      if (trimmed[trimmed.length - 1] !== browsePath.value) trimmed.push(browsePath.value)
+      history.value = trimmed
+      historyIndex.value = trimmed.length - 1
+    }
   } catch (err) {
     if (token === searchToken) error.value = `无法打开文件夹：${String(err)}`
   } finally {
@@ -1404,17 +1309,14 @@ function goUp(): void {
 }
 
 function refreshCurrent(): void {
-  missingNativeIcons.clear()
-  thumbs.clear()
-  if (atHome.value) showHome(false)
-  else if (mode.value === 'browse') void loadBrowse(browsePath.value, false)
+  if (mode.value === 'browse') void loadBrowse(browsePath.value, false)
   else if (mode.value === 'duplicates') void selectDuplicates(duplicateMethod.value)
   else if (mode.value === 'collection' && activeCollection.value) void openCollection(activeCollection.value)
   else if (mode.value === 'assets') void loadAssetFilter(assetFilter.value)
   else void runSearch(true)
 }
 
-// (重复文件检查接入同一结果区，支持预览和按组批量选择)。
+// user:“那你就去完成”+(重复文件检查接入同一结果区，支持预览和按组批量选择)。
 async function selectDuplicates(method: string): Promise<void> {
   if (!method) { await loadBrowse(browsePath.value, false); return }
   const token = beginNavigation()
@@ -1560,7 +1462,7 @@ function updatePageInfo(data: Record<string, any>, loaded: number): void {
 }
 
 async function onItemClick(item: FileItem, event: MouseEvent): Promise<void> {
-  // (离线记录只供查看和重新关联，不能把旧路径当成原文件操作)。
+  // user:“检查一遍是否均实现到位，并找出最大的问题修复”+(离线记录只供查看和重新关联，不能把旧路径当成原文件操作)。
   if (item.missing) {
     selected.value = []
     await openPreview(item)
@@ -1607,7 +1509,7 @@ async function activateItem(item: FileItem): Promise<void> {
     return
   }
   await openPreview(item)
-  if (activePath.value === item.path && !preview.value?.error) await openActive()
+  if (activePath.value === item.path) await openActive()
 }
 
 function showMissingAsset(item: FileItem): void {
@@ -1618,17 +1520,6 @@ function showMissingAsset(item: FileItem): void {
     mime: '', size: item.size, modified_at: item.modified_at, is_dir: item.is_dir,
     missing: true, error: '资产对应的文件暂不可用。',
     asset: item.asset ? { ...item.asset, missing: true } : null,
-  }
-}
-
-// (历史中的原件可能已被移动；宿主只回错误时也保留文件名并停用失效操作)。
-function showUnavailablePreview(item: FileItem, reason: string): void {
-  selected.value = selected.value.filter(path => path !== item.path)
-  siblings.value = []
-  preview.value = {
-    path: item.path, name: item.name, kind: item.kind, extension: item.extension,
-    mime: '', size: item.size, modified_at: item.modified_at, is_dir: item.is_dir,
-    missing: true, error: reason || t('文件暂不可用'),
   }
 }
 
@@ -1652,7 +1543,7 @@ async function openPreview(item: FileItem): Promise<void> {
       showMissingAsset(item)
       return
     }
-    // (同一张格式表决定打开方式，复杂文件只由选中的查看器读取)。
+    // user:“完善文件预览功能”+(同一张格式表决定打开方式，复杂文件只由选中的查看器读取)。
     const route = resolvePreviewRoute(item.path)
     const ext = fileExtension(item.path)
     const view = item.is_dir ? 'metadata'
@@ -1662,19 +1553,11 @@ async function openPreview(item: FileItem): Promise<void> {
       : 'metadata'
     const data = await rpc<PreviewPayload>('libraryfs.preview', { path: item.path, view })
     if (disposed || request !== previewRequest || activePath.value !== item.path) return
-    if (item.asset?.asset_id && data?.asset?.asset_id !== item.asset.asset_id) {
+    if (item.asset?.asset_id && data.asset?.asset_id !== item.asset.asset_id) {
       showMissingAsset(item)
       return
     }
-    if (!data?.path || data.kind === 'missing') {
-      showUnavailablePreview(item, String(data?.error || ''))
-      return
-    }
     preview.value = data
-    if (!data.error && !data.missing && !item.is_dir && data.path && fileLocationKey(data.path) === fileLocationKey(item.path)) {
-      activity.add(data, 'preview')
-      if (hasNativeFileIcon(item.path)) scheduleThumbs([item])
-    }
     siblings.value = data.siblings || []
     if (props.transport && !data.error && !data.is_dir && isOfficePath(item.path)) {
       officeLoading.value = true
@@ -1684,7 +1567,7 @@ async function openPreview(item: FileItem): Promise<void> {
       await loadFullImage(item.path, request)
     }
   } catch (err) {
-    if (request === previewRequest && !disposed) showUnavailablePreview(item, String(err))
+    if (request === previewRequest) preview.value = { path: item.path, name: item.name, kind: 'other', extension: '', mime: '', size: 0, modified_at: '', is_dir: false, error: String(err) }
   } finally {
     if (request === previewRequest) previewLoading.value = false
   }
@@ -1737,56 +1620,52 @@ function stepSibling(direction: number): void {
   fullscreen.value = true
 }
 
-const nativeIconExtensions = new Set(['exe', 'dll', 'pyd', 'ocx', 'cpl', 'scr', 'ico', 'icl', 'cur', 'lnk', 'url'])
+const nativeIconExtensions = new Set(['exe', 'dll', 'cpl', 'scr', 'ico', 'lnk', 'url'])
 const missingNativeIcons = new Set<string>()
 
 function hasNativeFileIcon(path: string): boolean {
   return nativeIconExtensions.has(fileExtension(path))
 }
 
-// (仅请求本机文件的图标，近期记录不自动读取图片内容或解析快捷方式)。
+// user:“如果那个文件有自己的图标，就直接用它自己的图标，比如说这个 MAA.EXE”+(可见结果按需加载透明图标，缺失时保留原图标)。
 function scheduleThumbs(list: FileItem[]): void {
   for (const item of list) {
-    const native = hasNativeFileIcon(item.path)
-    if (!isDesktopPath(item.path) || item.missing || item.is_dir
-      || (atHome.value ? !native || /\.(lnk|url)$/i.test(item.path) : item.kind !== 'image' && !native)
+    if (!item.path || item.missing || item.is_dir || (item.kind !== 'image' && !hasNativeFileIcon(item.path))
       || thumbs.has(item.path) || thumbPending.has(item.path) || missingNativeIcons.has(item.path)) continue
     if (thumbPending.size >= 144) break
     thumbPending.add(item.path)
     thumbQueue.push(item.path)
   }
-  if (thumbQueue.length && !thumbTimer) thumbTimer = window.setTimeout(() => void flushThumbs(), 60)
+  if (thumbTimer) window.clearTimeout(thumbTimer)
+  thumbTimer = window.setTimeout(() => void flushThumbs(), 60)
 }
 
 async function flushThumbs(): Promise<void> {
   const batch = thumbQueue.splice(0, 36)
-  const requested = new Map(batch.map(path => [fileLocationKey(path), path]))
+  if (!batch.length) return
   try {
-    if (!batch.length || disposed) return
     const data = await rpc('libraryfs.thumbs', { paths: batch, size: 320 })
-    if (disposed) return
     for (const entry of (data.items || []) as Array<Record<string, any>>) {
-      const path = requested.get(fileLocationKey(String(entry.path)))
-      if (!path) continue
-      if (entry.data && (!hasNativeFileIcon(path) || entry.mime === 'image/png')) {
+      thumbPending.delete(String(entry.path))
+      if (entry.data) {
         if (thumbs.size >= 240) {
           const oldest = thumbs.keys().next().value
           if (oldest) thumbs.delete(oldest)
         }
-        thumbs.set(path, `data:${entry.mime || 'image/jpeg'};base64,${entry.data}`)
-      } else if (hasNativeFileIcon(path)) {
+        thumbs.set(String(entry.path), `data:${entry.mime || 'image/jpeg'};base64,${entry.data}`)
+      } else if (hasNativeFileIcon(String(entry.path))) {
         if (missingNativeIcons.size >= 240) {
           const oldest = missingNativeIcons.values().next().value
           if (oldest) missingNativeIcons.delete(oldest)
         }
-        missingNativeIcons.add(path)
+        missingNativeIcons.add(String(entry.path))
       }
     }
   } catch {
     // A missing thumbnail keeps its existing file-type cover.
   } finally {
     for (const path of batch) thumbPending.delete(path)
-    thumbTimer = !disposed && thumbQueue.length ? window.setTimeout(() => void flushThumbs(), 40) : undefined
+    if (thumbQueue.length) thumbTimer = window.setTimeout(() => void flushThumbs(), 40)
   }
 }
 
@@ -1797,7 +1676,7 @@ function onResultsScroll(): void {
   viewportHeight.value = element.clientHeight || 600
   if (loading.value || !hasMore.value) return
   if (element.scrollTop + element.clientHeight >= element.scrollHeight - 240) {
-    // (各视图续读当前查询，集合和资产不会跳回全盘搜索)。
+    // user:“那你就去完成”+(各视图续读当前查询，集合和资产不会跳回全盘搜索)。
     if (mode.value === 'browse') void loadBrowse(browsePath.value, false, true)
     else if (mode.value === 'collection' && activeCollection.value) void openCollection(activeCollection.value, true)
     else if (mode.value === 'assets') void loadAssetFilter(assetFilter.value, true)
@@ -1858,7 +1737,6 @@ function handleBack(): boolean {
   else if (mode.value === 'assets' || mode.value === 'collection') openLocation('')
   else if (query.value) clearQuery()
   else if (kindFiltered.value) { kind.value = 'all'; clearQuery() }
-  else if (advancedFiltered.value) clearFilters()
   else if (browsePath.value && canBack.value) goBack()
   else if (browsePath.value) goUp()
   else return false
@@ -1883,10 +1761,7 @@ async function updateAssetOnItem(path: string, patch: Record<string, unknown>): 
     identity_kind: String(asset.identity_kind || ''),
   }
   const item = items.value.find(entry => entry.path === path)
-  if (item) {
-    item.asset = summary
-    if (!summary.missing && !data.error) activity.add(item, 'asset')
-  }
+  if (item) item.asset = summary
   if (preview.value && preview.value.path === path) {
     preview.value.asset = { ...(preview.value.asset || {}), ...summary }
   }
@@ -1992,20 +1867,16 @@ async function batchTag(): Promise<void> {
   closeDialog()
 }
 
-const clipboardItems = new Map<string, FileItem>()
 function copySelection(op: 'copy' | 'cut'): void {
   if (pasteProgress.value) return
   clipboard.op = op
   clipboard.paths = [...selected.value]
-  const chosen = new Set(clipboard.paths)
-  clipboardItems.clear()
-  for (const item of items.value) if (chosen.has(item.path)) clipboardItems.set(item.path, item)
   message.value = `${op === 'cut' ? '剪切' : '复制'}了 ${clipboard.paths.length} 项，进入目标文件夹后粘贴`
 }
 
 async function pasteIntoBrowse(): Promise<void> {
   if (!clipboard.paths.length || !browsePath.value || pasteProgress.value) return
-  // (进入目标目录后仍能粘贴，按项报告进度并只重试未完成项)。
+  // user:“吃掉……文件资源管理器它们的能力”+(进入目标目录后仍能粘贴，按项报告进度并只重试未完成项)。
   const target = browsePath.value
   const paths = [...clipboard.paths]
   const op = clipboard.op === 'cut' ? 'move' : 'copy'
@@ -2019,8 +1890,6 @@ async function pasteIntoBrowse(): Promise<void> {
       try {
         const data = await rpc('libraryfs.file.operate', { op, paths: [path], target_dir: target, conflict: 'rename' })
         const item = data.items?.[0] ?? { status: 'failed', message: String(data.error || '未返回操作结果') }
-        const source = clipboardItems.get(path)
-        if (item.status === 'ok') activity.apply(op, [item], source ? [source] : [])
         results.push(item)
         if (item.status === 'failed') retry.push(path)
       } catch (err) {
@@ -2135,9 +2004,7 @@ async function deleteSelected(permanent: boolean): Promise<void> {
 
 async function operate(payload: Record<string, unknown>): Promise<void> {
   try {
-    const sources = items.value
     const data = await rpc('libraryfs.file.operate', payload)
-    activity.apply(String(payload.op), data.items || [], sources)
     message.value = operationMessage(data)
     selected.value = []
     if (String(payload.op || '') !== 'copy' && previewOpen.value) closePreview()
@@ -2155,15 +2022,10 @@ function openCollectionPicker(): void {
 
 async function addSelectionToCollection(collectionId: string): Promise<void> {
   try {
-    const chosen = new Set(selected.value)
-    const files = items.value.filter(item => chosen.has(item.path))
     const data = await rpc('libraryfs.collection.add', {
       collection_id: collectionId,
-      paths: [...chosen],
+      paths: selected.value,
     })
-    if (!data.error && data.added === chosen.size) {
-      for (const file of files) activity.add(file, 'collect')
-    }
     message.value = `已加入集合：${Number(data.added || 0)} 项`
     collectionPickerOpen.value = false
     await loadCollections()
@@ -2181,10 +2043,8 @@ async function saveSmartCollection(): Promise<void> {
 async function openActive(): Promise<void> {
   if (!activePath.value || previewLoading.value || preview.value?.missing) return
   try {
-    const source = preview.value
     const result = await rpc('libraryfs.open', { path: activePath.value, ...(officeFile.value ? { editor: 'office' } : {}) })
     if (result.error) throw new Error(String(result.error))
-    activity.add(source, 'open')
   } catch (err) {
     message.value = `打开失败：${String(err)}`
   }
@@ -2235,7 +2095,6 @@ function openOfficeRanges(): PreviewRangeReader {
 }
 
 function refreshOfficeOnFocus(): void {
-  if (atHome.value) void loadRoots()
   if (previewOpen.value && officePdf.value && !officeLoading.value && preview.value) {
     void loadOfficePreview(preview.value.path, previewRequest)
   }
@@ -2244,10 +2103,7 @@ function refreshOfficeOnFocus(): void {
 async function revealActive(): Promise<void> {
   if (!activePath.value || previewLoading.value || preview.value?.missing) return
   try {
-    const source = preview.value
-    const result = await rpc('libraryfs.reveal', { path: activePath.value })
-    if (result.error) throw new Error(String(result.error))
-    activity.add(source, 'reveal')
+    await rpc('libraryfs.reveal', { path: activePath.value })
   } catch (err) {
     message.value = `定位失败：${String(err)}`
   }
@@ -2277,16 +2133,17 @@ async function openRequestedFile(path: string): Promise<void> {
 onMounted(() => {
   document.addEventListener('pointerdown', dismissOutside)
   window.addEventListener('focus', refreshOfficeOnFocus)
+  void loadStatus()
+  void loadRoots()
   void loadCollections()
-  showHome(false)
   if (props.requestedFile) void openRequestedFile(props.requestedFile)
+  else void runSearch(true)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', dismissOutside)
   window.removeEventListener('focus', refreshOfficeOnFocus)
   disposed = true
-  iconObserver?.disconnect()
   beginNavigation()
   clearTimeout(officeTimer)
   if (searchTimer) window.clearTimeout(searchTimer)
@@ -2318,9 +2175,11 @@ onBeforeUnmount(() => {
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius, 10px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, var(--text)) 5%, transparent);
   font-size: 12px;
 }
+.lf-banner-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--orange, #d99a2b); flex: 0 0 auto; }
 .lf-banner-copy { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; min-width: 0; }
 .lf-banner-copy strong { font-weight: 600; }
 .lf-banner-copy span { color: color-mix(in srgb, var(--theme-main-text, var(--text)) 60%, transparent); }
@@ -2334,6 +2193,7 @@ onBeforeUnmount(() => {
   min-width: 220px;
   padding: 0 var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
   border: 1px solid var(--theme-main-border);
 }
@@ -2350,10 +2210,10 @@ onBeforeUnmount(() => {
 }
 .lf-search input:focus { outline: none; }
 .lf-search input::placeholder { color: color-mix(in srgb, var(--theme-main-text) 65%, transparent); }
-.lf-clear { width: 22px; height: 22px; border-radius: 50%; font-size: 15px; line-height: 1; opacity: .6; }
+.lf-clear { width: 22px; height: 22px; border-radius: 50%; corner-shape: round; font-size: 15px; line-height: 1; opacity: .6; }
 .lf-clear:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 8%, transparent); opacity: 1; }
 
-.lf-scope, .lf-view-switch { display: inline-flex; padding: 2px; gap: 2px; border-radius: 999px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 5%, transparent); }
+.lf-scope, .lf-view-switch { display: inline-flex; padding: 2px; gap: 2px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 5%, transparent); }
 .lf-scope-btn, .lf-view-switch button {
   padding: 4px 10px;
   border: 0;
@@ -2363,13 +2223,15 @@ onBeforeUnmount(() => {
   color: color-mix(in srgb, var(--theme-main-text, var(--text)) 70%, transparent);
   white-space: nowrap;
 }
+.lf-scope-btn { corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.lf-view-switch button { corner-shape: round; }
 .lf-view-switch button { display: grid; place-items: center; min-width: var(--interaction-height-sm); min-height: var(--interaction-height-sm); padding: 0; }
 .lf-scope-btn:disabled { opacity: .4; cursor: default; }
 
 .lf-filter-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.lf-advanced { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2); background: var(--theme-main-soft-background); border-radius: var(--radius-sm); }
+.lf-advanced { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2); background: var(--theme-main-soft-background); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-chips { display: flex; gap: 4px; flex-wrap: wrap; }
-.lf-chip { padding: 3px 9px; border: 0; border-radius: 999px; font-size: 12px; line-height: 1.5; white-space: nowrap; background: transparent; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 66%, transparent); }
+.lf-chip { padding: 3px 9px; border: 0; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 12px; line-height: 1.5; white-space: nowrap; background: transparent; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 66%, transparent); }
 .lf-chip:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 6%, transparent); }
 .lf-filter-spacer { flex: 1 1 auto; }
 .lf-sort { width: 106px; }
@@ -2388,6 +2250,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 5px 7px;
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 0;
   background: transparent;
   font-size: 12px;
@@ -2401,27 +2264,20 @@ onBeforeUnmount(() => {
 .lf-rail-count { font-size: 10px; opacity: .5; font-variant-numeric: tabular-nums; }
 .lf-rail-empty { margin: 2px 7px; font-size: 11px; line-height: 1.5; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 45%, transparent); }
 
-.lf-rail-icon[data-file-icon] { width: 17px; height: 17px; opacity: 1; }
-.lf-home-crumb { flex: 1 1 auto; font-size: 12px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 74%, transparent); }
-.lf-home { padding: 5px 6px 10px; }
-.lf-home .lf-item { padding: 7px 10px; gap: 11px; }
-.lf-home .lf-item-name { font-size: 13px; }
-.lf-home .lf-item-dir { font-size: 11px; opacity: .64; color: inherit; }
-.lf-home .lf-activity { color: color-mix(in srgb, var(--theme-main-text, var(--text)) 65%, transparent); gap: 6px; }
 .lf-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: var(--space-2); }
 .lf-browse-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .lf-nav { display: flex; gap: 2px; flex: 0 0 auto; }
-.lf-icon-btn { min-width: 26px; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; font-size: 14px; line-height: 1; color: inherit; opacity: .7; background: transparent; }
+.lf-icon-btn { min-width: 26px; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 14px; line-height: 1; color: inherit; opacity: .7; background: transparent; }
 .lf-icon-btn svg { width: 14px; height: 14px; display: block; }
 .lf-icon-btn:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 8%, transparent); opacity: 1; }
 .lf-icon-btn:disabled { opacity: .25; cursor: default; }
 .lf-disk-root[aria-current='location'] { opacity: 1; }
 .lf-crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: auto hidden; flex: 1 1 auto; }
-.lf-crumb { font-size: 12px; padding: 2px 4px; border: 0; border-radius: 5px; background: transparent; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 58%, transparent); white-space: nowrap; }
+.lf-crumb { font-size: 12px; padding: 2px 4px; border: 0; border-radius: 5px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 58%, transparent); white-space: nowrap; }
 button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) var(--alpha-hover), transparent); }
 .lf-crumb.current { color: var(--theme-main-text, var(--text)); }
 .lf-crumb-sep { font-size: 11px; opacity: .3; }
-.lf-path-input { flex: 1 1 0; min-width: 0; font-size: 12px; padding: 4px 7px; border-radius: var(--radius-sm); }
+.lf-path-input { flex: 1 1 0; min-width: 0; font-size: 12px; padding: 4px 7px; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 
 .lf-toolbar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-height: 24px; }
 .lf-rail-toggle { display: none; }
@@ -2436,15 +2292,16 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   flex-wrap: wrap;
   padding: 3px 6px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--library-neutral-ink) var(--alpha-hover), transparent);
 }
-.lf-btn { padding: 4px 9px; border: 0; border-radius: 7px; font-size: 12px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 8%, transparent); }
+.lf-btn { padding: 4px 9px; border: 0; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 12px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 8%, transparent); }
 .lf-btn:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 13%, transparent); }
 .lf-btn:disabled { opacity: .35; cursor: default; }
 .lf-btn-quiet { background: transparent; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 68%, transparent); }
 .lf-btn-danger { background: color-mix(in srgb, var(--red, #d9534f) 16%, transparent); color: var(--red, #d9534f); }
 
-.lf-error { display: flex; align-items: center; gap: var(--space-2); padding: 6px 8px; border-radius: 7px; font-size: 12px; background: color-mix(in srgb, var(--red, #d9534f) 9%, transparent); color: var(--red, #d9534f); }
+.lf-error { display: flex; align-items: center; gap: var(--space-2); padding: 6px 8px; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 12px; background: color-mix(in srgb, var(--red, #d9534f) 9%, transparent); color: var(--red, #d9534f); }
 
 .lf-results { flex: 1 1 auto; overflow: auto; min-height: 0; padding-right: 2px; }
 .lf-results-virtual .lf-item { box-sizing: border-box; height: var(--lf-row-height); padding-block: 4px; }
@@ -2452,15 +2309,17 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-results-details .lf-item-meta { display: grid; grid-template-columns: 6rem 6rem; gap: var(--space-2); }
 .lf-results-details :is(.lf-size, .lf-date) { text-align: left; }
 .lf-results-details .lf-item-marks { width: 8rem; overflow: hidden; }
-.lf-loading, .lf-empty { padding: var(--space-4); text-align: center; font-size: 12px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 72%, transparent); }
+.lf-loading, .lf-empty { padding: var(--space-4); text-align: center; font-size: 12px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 48%, transparent); }
 .lf-loading { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .lf-loading-inline { padding: var(--space-3); }
+.lf-spinner { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 22%, transparent); border-top-color: var(--theme-main-text, var(--text)); animation: lf-spin .7s linear infinite; }
+@keyframes lf-spin { to { transform: rotate(360deg); } }
 
-.lf-item { display: flex; align-items: center; gap: var(--space-2); padding: 5px 7px; border-radius: 7px; cursor: default; min-width: 0; }
+.lf-item { display: flex; align-items: center; gap: var(--space-2); padding: 5px 7px; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); cursor: default; min-width: 0; }
 .lf-item:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 5%, transparent); }
 .lf-item.missing { opacity: .55; }
 
-/* (列表内的连续选中行共用外框，分组标题与未选行隔开外框)。 */
+/* user:“选中项相连时，边也连起来，中间换成细分割线0.5px”+(列表内的连续选中行共用外框，分组标题与未选行隔开外框)。 */
 .lf-results:is(.lf-results-list, .lf-results-details) > :is(.lf-item.selected + .lf-item.selected, .lf-item.selected:has(+ .lf-item.selected)) {
   position: relative;
   overflow: clip;
@@ -2483,6 +2342,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   inset-inline: 0;
   inset-block: var(--lf-frame-start, 0px) var(--lf-frame-end, 0px);
   border-radius: inherit;
+  corner-shape: inherit;
   box-shadow: inset 0 0 0 var(--library-selection-width) var(--library-selection-edge);
 }
 .lf-results:is(.lf-results-list, .lf-results-details) > .lf-item.selected + .lf-item.selected::after {
@@ -2495,7 +2355,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   background: var(--library-selection-edge);
 }
 
-.lf-thumb { width: 34px; height: 34px; flex: 0 0 auto; border-radius: 6px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.lf-thumb { width: 34px; height: 34px; flex: 0 0 auto; border-radius: 6px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 7%, transparent); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .lf-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .lf-thumb svg { color: color-mix(in srgb, var(--theme-main-text) 72%, transparent); }
 .lf-item-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
@@ -2505,30 +2365,28 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-size { min-width: 52px; text-align: right; }
 .lf-date { min-width: 70px; text-align: right; }
 .lf-item-marks { display: flex; gap: 3px; align-items: center; flex: 0 0 auto; }
-.lf-mark { font-size: 10px; padding: 1px 5px; border-radius: 999px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 7%, transparent); color: color-mix(in srgb, var(--theme-main-text, var(--text)) 62%, transparent); }
+.lf-mark { font-size: 10px; padding: 1px 5px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 7%, transparent); color: color-mix(in srgb, var(--theme-main-text, var(--text)) 62%, transparent); }
 .lf-mark.favorite { color: var(--orange, #d99a2b); background: color-mix(in srgb, var(--orange, #d99a2b) 12%, transparent); }
 .lf-mark.rating { color: var(--orange, #d99a2b); }
 .lf-mark.offline { color: var(--red, #d9534f); }
 
 .lf-results-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--space-2); align-content: start; }
 .lf-results-grid .lf-item { flex-direction: column; align-items: stretch; padding: 6px; gap: 4px; }
-.lf-results-grid .lf-thumb { width: 100%; height: 82px; }
+.lf-results-grid .lf-thumb { width: 100%; height: 96px; }
 .lf-results-grid .lf-item-dir, .lf-results-grid .lf-item-meta { display: none; }
-.lf-results-grid .lf-item-name { font-size: 12px; text-align: center; }
-.lf-results-grid .lf-item-marks { justify-content: center; }
-.lf-results-grid .lf-item-marks:empty { display: none; }
+.lf-results-grid .lf-item-name { font-size: 11.5px; }
+.lf-results-grid .lf-item-marks { min-height: 16px; }
 
 .lf-results-waterfall { columns: 4 180px; column-gap: var(--space-2); }
 .lf-results-waterfall .lf-item { break-inside: avoid; flex-direction: column; align-items: stretch; padding: 4px; margin-bottom: var(--space-2); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 4%, transparent); }
 .lf-results-waterfall .lf-thumb { width: 100%; height: auto; min-height: 90px; max-height: 320px; }
 .lf-results-waterfall .lf-thumb img { height: auto; max-height: 320px; object-fit: cover; }
-.lf-thumb img.lf-native-icon { width: 28px; height: 28px; object-fit: contain; }
-:is(.lf-results-grid, .lf-results-waterfall) .lf-thumb :is(svg[data-file-icon], img.lf-native-icon) { width: 58px; height: 58px; object-fit: contain; }
-.lf-results-waterfall .lf-thumb:has(svg[data-file-icon]) { min-height: 108px; }
+.lf-thumb img.lf-native-icon { width: 70%; height: 70%; max-width: 48px; max-height: 48px; object-fit: contain; }
+.lf-results-waterfall .lf-thumb-ext { min-height: 108px; }
 .lf-results-waterfall .lf-item-dir, .lf-results-waterfall .lf-item-meta { display: none; }
-.lf-results-waterfall .lf-item-name { font-size: 12px; padding: 2px 2px 0; text-align: center; }
+.lf-results-waterfall .lf-item-name { font-size: 11px; padding: 2px 2px 0; }
 
-.lf-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--space-3); border: 1px solid var(--theme-main-border); border-radius: var(--radius); background: var(--theme-main-soft-background); }
+.lf-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--space-3); border: 1px solid var(--theme-main-border); border-radius: var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-soft-background); }
 .lf-preview-head { display: flex; align-items: flex-start; gap: var(--space-2); padding-bottom: var(--space-2); }
 .lf-preview-title { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .lf-preview-title h3 { margin: 0; font-size: 1.0625rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2544,7 +2402,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-format-card { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-5); text-align: center; }
 .lf-format-card p { margin: 0; }
 .lf-format-card :is(svg, small) { color: color-mix(in srgb, var(--theme-main-text) 65%, transparent); }
-.lf-structured-preview { overflow: auto; border: 1px solid var(--theme-main-border); border-radius: var(--radius-sm); }
+.lf-structured-preview { overflow: auto; border: 1px solid var(--theme-main-border); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-structured-preview table { border-collapse: collapse; font-size: .82rem; }
 .lf-structured-preview :is(th, td) { padding: var(--space-2); max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--theme-main-border); text-align: left; }
 .lf-structured-preview th { position: sticky; left: 0; color: color-mix(in srgb, var(--theme-main-text) 62%, transparent); background: var(--theme-main-solid); font-variant-numeric: tabular-nums; }
@@ -2555,17 +2413,17 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-structured-preview li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
 .lf-structured-preview li :is(svg, small) { flex: 0 0 auto; color: color-mix(in srgb, var(--theme-main-text) 65%, transparent); }
 .lf-office-overlay { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; background: color-mix(in srgb, var(--theme-backdrop-text) 20%, transparent); }
-.lf-office-dialog { width: min(92vw, 76rem); height: min(90vh, 60rem); min-height: 0; display: flex; flex-direction: column; padding: var(--space-2); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); border: 1px solid var(--theme-main-border); background: var(--theme-main-background); color: var(--theme-main-text); }
+.lf-office-dialog { width: min(92vw, 76rem); height: min(90vh, 60rem); min-height: 0; display: flex; flex-direction: column; padding: var(--space-2); border-radius: var(--radius-lg); corner-shape: var(--sunday-g2-corner, superellipse(2)); box-shadow: var(--shadow-lg); border: 1px solid var(--theme-main-border); background: var(--theme-main-background); color: var(--theme-main-text); }
 .lf-office-close { align-self: flex-end; margin-bottom: var(--space-1); }
 .lf-office-dialog :deep(.split-preview) { flex: 1 1 0; min-height: 0; }
 .lf-office-pdf { flex: 1 1 0; min-height: 0; }
 .lf-image-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 160px; overflow: hidden; }
 .lf-image-stage img { max-width: 100%; max-height: 100%; transition: transform var(--dur-fast, .18s) var(--ease-out, ease-out); transform-origin: center; }
-.lf-image-tools { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; padding: 3px 6px; border-radius: 999px; background: color-mix(in srgb, var(--theme-main-background, var(--bg)) 80%, transparent); font-size: 10px; backdrop-filter: blur(8px); }
+.lf-image-tools { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; padding: 3px 6px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-background, var(--bg)) 80%, transparent); font-size: 10px; backdrop-filter: blur(8px); }
 .lf-media video, .lf-media audio { width: 100%; max-height: 320px; }
 .lf-media.lf-audio { padding: var(--space-3) 0; }
-.lf-pdf { width: 100%; height: 360px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 4%, transparent); }
-.lf-text { margin: 0; padding: var(--space-2); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; border-radius: 8px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 4%, transparent); font-family: var(--font-mono, ui-monospace, monospace); }
+.lf-pdf { width: 100%; height: 360px; border: 0; border-radius: 8px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 4%, transparent); }
+.lf-text { margin: 0; padding: var(--space-2); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; border-radius: 8px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 4%, transparent); font-family: var(--font-mono, ui-monospace, monospace); }
 .lf-folder-info { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); font-size: 12px; }
 
 .lf-asset { display: flex; flex-direction: column; gap: 6px; padding-top: var(--space-2); border-top: 1px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 8%, transparent); }
@@ -2576,11 +2434,11 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-star:first-child { font-size: 17px; margin-right: 4px; }
 .lf-asset-hint { font-size: 10.5px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 45%, transparent); margin-left: auto; }
 .lf-field { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 50%, transparent); }
-.lf-field input, .lf-field textarea { font-size: 11.5px; padding: 4px 6px; border-radius: 6px; }
+.lf-field input, .lf-field textarea { font-size: 11.5px; padding: 4px 6px; border-radius: 6px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.lf-tag { display: inline-flex; align-items: center; gap: 2px; font-size: 10.5px; padding: 2px 6px; border-radius: 999px; background: var(--library-selection-fill); }
+.lf-tag { display: inline-flex; align-items: center; gap: 2px; font-size: 10.5px; padding: 2px 6px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--library-selection-fill); }
 .lf-tag button { font-size: 12px; line-height: 1; opacity: .6; }
-.lf-tag-input { flex: 1 1 100px; min-width: 90px; font-size: 11px; padding: 3px 6px; border-radius: 999px; }
+.lf-tag-input { flex: 1 1 100px; min-width: 90px; font-size: 11px; padding: 3px 6px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-relink { display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--orange, #d99a2b); }
 .lf-relink-row { display: flex; gap: 4px; }
 .lf-relink-row input { flex: 1 1 auto; font-size: 11px; padding: 3px 6px; }
@@ -2591,13 +2449,13 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 
 .lf-statusbar { display: flex; align-items: center; gap: var(--space-2); padding-top: 2px; font-size: 10.5px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 45%, transparent); min-height: 18px; }
 .lf-engine { display: inline-flex; align-items: center; gap: 4px; }
-.lf-engine-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green, #4caf50); }
+.lf-engine-dot { width: 6px; height: 6px; border-radius: 50%; corner-shape: round; background: var(--green, #4caf50); }
 .lf-engine[data-state='not_running'] .lf-engine-dot, .lf-engine[data-state='missing_cli'] .lf-engine-dot, .lf-engine[data-state='not_installed'] .lf-engine-dot, .lf-engine[data-state='incompatible'] .lf-engine-dot, .lf-engine[data-state='error'] .lf-engine-dot { background: var(--orange, #d99a2b); }
 .lf-status-spacer { flex: 1 1 auto; }
 .lf-message { color: color-mix(in srgb, var(--theme-main-text, var(--text)) 62%, transparent); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lf-clipboard { font-variant-numeric: tabular-nums; }
 
-/* (全屏预览按窗口顶栏的实际高度让位，关闭按钮留在预览内)。 */
+/* user:“x不可见”+(全屏预览按窗口顶栏的实际高度让位，关闭按钮留在预览内)。 */
 .lf-fullscreen {
   position: fixed;
   inset: max(var(--titlebar-offset, 0px), var(--window-corner-height, 0px)) 0 var(--shell-bottom-inset, 0px);
@@ -2619,6 +2477,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   padding: 0;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-solid);
   color: var(--theme-main-text);
 }
@@ -2631,17 +2490,17 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-fullscreen-nav.next { right: 12px; }
 
 .lf-popover, .lf-dialog-backdrop { position: fixed; inset: 0; z-index: 55; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / 28%); }
-.lf-popover-card, .lf-dialog { width: min(360px, 88vw); max-height: 70vh; overflow: auto; padding: var(--space-3); border-radius: 12px; background: var(--theme-main-background, var(--bg)); border: 1px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 12%, transparent); box-shadow: 0 18px 50px rgb(0 0 0 / 22%); display: flex; flex-direction: column; gap: 4px; }
+.lf-popover-card, .lf-dialog { width: min(360px, 88vw); max-height: 70vh; overflow: auto; padding: var(--space-3); border-radius: 12px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-background, var(--bg)); border: 1px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 12%, transparent); box-shadow: 0 18px 50px rgb(0 0 0 / 22%); display: flex; flex-direction: column; gap: 4px; }
 .lf-popover-card h3, .lf-dialog h3 { margin: 0 0 var(--space-2); font-size: 13px; }
-.lf-popover-item { display: flex; justify-content: space-between; gap: var(--space-2); padding: 6px 8px; border-radius: 7px; font-size: 12px; text-align: left; }
+.lf-popover-item { display: flex; justify-content: space-between; gap: var(--space-2); padding: 6px 8px; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 12px; text-align: left; }
 .lf-popover-item:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 7%, transparent); }
 .lf-popover-item span { opacity: .45; font-size: 10px; }
 .lf-dialog-copy { margin: 0 0 var(--space-2); font-size: 12px; line-height: 1.5; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 64%, transparent); }
 .lf-dialog-copy.lf-danger { color: var(--red, #d9534f); }
-.lf-dialog-input { font-size: 12px; padding: 6px 8px; border-radius: 7px; }
+.lf-dialog-input { font-size: 12px; padding: 6px 8px; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 
-/* (按实际面板宽度组织导航、结果和预览，窄分屏里不叠成上下两块)。 */
+/* user:“把整个界面模糊化，去看观感”+(按实际面板宽度组织导航、结果和预览，窄分屏里不叠成上下两块)。 */
 @container (max-width: 1050px) {
   .lf-item-meta { display: none; }
 }
@@ -2655,7 +2514,8 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   .lf-rail {
     display: none; position: absolute; inset: var(--interaction-height) auto 0 0;
     width: min(220px, 100%); z-index: 3; padding: var(--space-3); box-sizing: border-box;
-    border-radius: var(--radius); background: var(--theme-main-solid);
+    border-radius: var(--radius);
+    corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-solid);
     border: 1px solid var(--theme-main-border); box-shadow: var(--shadow-lg);
   }
   .lf-rail.open { display: flex; }
@@ -2677,6 +2537,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   align-items: center;
   gap: 2px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 3px;
 }
 .lf-capsule > button, .lf-batchbar > button, .lf-path > button, .lf-clear {
@@ -2693,6 +2554,8 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   color: inherit;
   white-space: nowrap;
 }
+.lf-capsule > button, .lf-batchbar > button, .lf-path > button { corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.lf-clear { corner-shape: round; }
 .lf-tools button:disabled { opacity: .4; cursor: default; }
 .lf-capsule > button:enabled:not(.active):hover, .lf-dock button:hover, .lf-more button:enabled:hover {
   background: color-mix(in srgb, currentColor 7%, transparent);
@@ -2712,14 +2575,15 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   overflow: auto;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 18%, transparent);
   border-radius: 18px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-solid);
 }
 .lf-panel h3 { margin: 0; font-size: 12px; font-weight: 500; }
 .lf-panel-line, .lf-path { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .lf-reset { background: transparent; color: inherit; font-size: 12px; }
 .lf-more { width: min(238px, 100vw - 36px); gap: 2px; padding: 10px; }
-.lf-more > button { text-align: left; border-radius: 7px; padding: 8px; font-size: 13px; color: inherit; background: transparent; }
-.lf-path { border-radius: 999px; padding-inline-start: 12px; margin-bottom: 5px; }
+.lf-more > button { text-align: left; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: 8px; font-size: 13px; color: inherit; background: transparent; }
+.lf-path { border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); padding-inline-start: 12px; margin-bottom: 5px; }
 .lf-path-input { min-width: 0; width: 100%; color: inherit; font-size: 12px; border: 0; background: transparent; }
 
 .lf-batchbar > .lf-trash { color: var(--red); }
@@ -2728,7 +2592,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-search input:focus { outline: none; }
 .lf-search input::-webkit-search-cancel-button { display: none; }
 .lf-clear { width: 32px; padding: 0; }
-.lf-panel .lf-chips { gap: 2px; padding: 2px; border-radius: 14px; }
+.lf-panel .lf-chips { gap: 2px; padding: 2px; border-radius: 14px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-panel .lf-chip { padding: 4px 8px; }
 .lf-panel .lf-sort { color: var(--theme-main-text); background: var(--theme-main-solid); }
 .lf-panel .lf-sort option { color: var(--theme-main-text); background: var(--theme-main-solid); }
@@ -2788,7 +2652,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-tools .lf-advanced { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .lf-tools .lf-advanced .lf-field { min-width: 0; }
 .lf-tools .lf-advanced input[type="text"] { width: 100%; min-width: 0; }
-.lf-item > .lf-check { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
+.lf-item > .lf-check { width: 16px; height: 16px; flex: none; border-radius: 50%; corner-shape: round; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
 .lf-item.selected > .lf-check { background: var(--theme-main-text); border-color: transparent; display: grid; place-items: center; }
-.lf-item.selected > .lf-check::after { content: ''; width: 5px; height: 5px; background: var(--theme-main-solid); border-radius: 50%; }
+.lf-item.selected > .lf-check::after { content: ''; width: 5px; height: 5px; background: var(--theme-main-solid); border-radius: 50%; corner-shape: round; }
 </style>

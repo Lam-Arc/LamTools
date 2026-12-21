@@ -6,9 +6,11 @@ import re
 from typing import Awaitable, Callable
 from urllib.parse import urljoin, urlsplit
 
+from contextlib import asynccontextmanager
+
 import httpx
 
-from lamtools_core.config.network import httpx_client_kwargs, proxy_url, url_bypasses_proxy
+from lamtools_core.config.network import httpx_client_kwargs
 from lamtools_core.tool import ToolArtifact, ToolCall, ToolResult, ToolResultStatus
 from lamtools_core.tool.document_normalize import DocumentNormalizationError, normalize_pdf_bytes
 from lamtools_core.tool.search.image_candidates import extract_image_candidates
@@ -37,31 +39,28 @@ class BlockedTargetError(Exception):
 
 
 def _http_session(target_url: str = "") -> httpx.AsyncClient:
-    """Return the fetch session for ``target_url``.
+    kwargs = httpx_client_kwargs(target_url)
+    override = _HTTP_PROXY_CLIENT if kwargs.get("proxy") else _HTTP_CLIENT
+    if override is not None:
+        return override
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(_DEFAULT_FETCH_TIMEOUT),
+        follow_redirects=False,
+        headers={"User-Agent": _FETCH_USER_AGENT},
+        **kwargs,
+    )
 
-    Which of the two sessions is used — proxied or direct — comes from
-    设置 → 通用, so model-facing tools never inherit the shell that launched
-    the app.
-    """
-    global _HTTP_CLIENT, _HTTP_PROXY_CLIENT
-    use_proxy = bool(proxy_url()) and not (target_url and url_bypasses_proxy(target_url))
-    if use_proxy:
-        if _HTTP_PROXY_CLIENT is None:
-            _HTTP_PROXY_CLIENT = httpx.AsyncClient(
-                timeout=httpx.Timeout(_DEFAULT_FETCH_TIMEOUT),
-                follow_redirects=False,
-                headers={"User-Agent": _FETCH_USER_AGENT},
-                **httpx_client_kwargs(target_url),
-            )
-        return _HTTP_PROXY_CLIENT
-    if _HTTP_CLIENT is None:
-        _HTTP_CLIENT = httpx.AsyncClient(
-            timeout=httpx.Timeout(_DEFAULT_FETCH_TIMEOUT),
-            follow_redirects=False,
-            headers={"User-Agent": _FETCH_USER_AGENT},
-            **httpx_client_kwargs(target_url),
-        )
-    return _HTTP_CLIENT
+
+@asynccontextmanager
+async def _fetch_client(url: str):
+    # Resolve per redirect as well as per tool call; settings never pin a
+    # process-global direct/proxied singleton to a previous endpoint.
+    client = _http_session(url)
+    try:
+        yield client
+    finally:
+        if client is not _HTTP_CLIENT and client is not _HTTP_PROXY_CLIENT and hasattr(client, "aclose"):
+            await client.aclose()
 
 
 def _is_loopback_url(url: str) -> bool:
@@ -127,7 +126,6 @@ def _is_local_target(url: str) -> bool:
 
 
 async def _get_following_safe_redirects(
-    client: httpx.AsyncClient,
     url: str,
     *,
     allow_local_hops: bool,
@@ -140,13 +138,14 @@ async def _get_following_safe_redirects(
             reason = _unsafe_redirect_reason(current)
             if reason:
                 raise BlockedTargetError(f"refusing {current}: {reason}")
-        response = await bounded_request(
-            client, "GET", current,
-            total_timeout=_FETCH_TOTAL_TIMEOUT,
-            max_response_bytes=_FETCH_MAX_RESPONSE_BYTES,
-            follow_redirects=False,
-            timeout=_DEFAULT_FETCH_TIMEOUT,
-        )
+        async with _fetch_client(current) as client:
+            response = await bounded_request(
+                client, "GET", current,
+                total_timeout=_FETCH_TOTAL_TIMEOUT,
+                max_response_bytes=_FETCH_MAX_RESPONSE_BYTES,
+                follow_redirects=False,
+                timeout=_DEFAULT_FETCH_TIMEOUT,
+            )
         location = None
         if response.status_code in _REDIRECT_STATUSES:
             location = (response.headers.get("location") or "").strip()
@@ -159,17 +158,9 @@ async def _get_following_safe_redirects(
 
 
 async def _fetch_with_loopback_bypass(url: str) -> httpx.Response:
-    if not _is_loopback_url(url):
-        return await _get_following_safe_redirects(
-            _http_session(url), url, allow_local_hops=_is_local_target(url)
-        )
-    async with httpx.AsyncClient(
-        timeout=httpx.Timeout(_DEFAULT_FETCH_TIMEOUT),
-        follow_redirects=False,
-        headers={"User-Agent": _FETCH_USER_AGENT},
-        **httpx_client_kwargs(url),
-    ) as client:
-        return await _get_following_safe_redirects(client, url, allow_local_hops=True)
+    return await _get_following_safe_redirects(
+        url, allow_local_hops=_is_loopback_url(url) or _is_local_target(url),
+    )
 
 
 def make_web_search_handler(work_root: str) -> Callable[[ToolCall], Awaitable[ToolResult]]:

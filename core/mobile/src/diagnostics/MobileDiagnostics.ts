@@ -190,7 +190,7 @@ function assignSafeNumber<K extends 'status' | 'bytes' | 'sequence' | 'connectio
   entry[key] = value
 }
 
-function classifyError(value: unknown): MobileDiagnosticEntry['error_kind'] | undefined {
+export function classifyError(value: unknown): MobileDiagnosticEntry['error_kind'] | undefined {
   if (typeof value !== 'string' || !value) return undefined
   const text = value.slice(0, 512).toLowerCase()
   if (text.includes('abort') || text.includes('cancel')) return 'aborted'

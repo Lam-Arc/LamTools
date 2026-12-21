@@ -112,7 +112,7 @@
       >
         <component :is="props.platform === 'desktop' ? Menu : PanelLeft" :size="16" :stroke-width="1.8" aria-hidden="true" />
       </button>
-      <!-- (优先放左下角，侧栏不可见时才回到可触及的入口)。 -->
+      <!-- user:“这个键挪到这个位置，同时，更新提示也在这个位置”+(优先放左下角，侧栏不可见时才回到可触及的入口)。 -->
       <slot v-if="!leftDrawerShown && !desktopSingleColumn" name="root-utilities" />
       <slot v-if="!desktopSingleColumn || props.titlebarLeftSidebar" name="root-entry" />
     </div>
@@ -154,7 +154,7 @@
         <slot name="sidebar-header-action" />
       </template>
       <template v-if="$slots.primary" #primary>
-        <!-- (复用模式切换菜单，设备入口沿用抽屉页脚。) -->
+        <!-- user:“远程和‘agent’收进左侧栏”+(复用模式切换菜单，设备入口沿用抽屉页脚。) -->
         <div v-if="desktopSingleColumn && !props.titlebarLeftSidebar && $slots['root-entry']" class="drawer-mode">
           <slot name="root-entry" />
         </div>
@@ -305,6 +305,9 @@
       </template>
       <template #tools>
         <slot name="composer-tools" />
+      </template>
+      <template v-if="$slots['composer-before-action']" #before-action>
+        <slot name="composer-before-action" />
       </template>
       <template #action>
         <slot name="composer-action">
@@ -458,7 +461,7 @@ const props = withDefaults(
      * 先离开抽屉本体，此时不能按“离开竖栏”收起它。
      */
     rightPanelHold?: boolean
-    /** (撤掉应用窄列，项目抽屉继续独立显示)。 */
+    /** user:“别单独占据一列空间了吧”+(撤掉应用窄列，项目抽屉继续独立显示)。 */
     hideAppRail?: boolean
   }>(),
   {
@@ -573,7 +576,7 @@ function setProjectSidebarToggle(element: unknown): void {
   projectSidebarToggle.value = element instanceof HTMLButtonElement ? element : null
 }
 const desktopLeftDrawerOverlayShown = computed(() => desktopLeftOverlay.value && leftDrawerShown.value)
-// (网页原生窗口不能盖住抽屉，关闭或离开窄屏立即释放。)
+// user:“左侧栏本身也变成全屏，半透”+(网页原生窗口不能盖住抽屉，关闭或离开窄屏立即释放。)
 const glassGuard = useOverlayGuard()
 watch(() => desktopSingleColumn.value && desktopLeftDrawerOverlayShown.value, shown => {
   if (shown) glassGuard.open('narrow-sidebar')
@@ -670,7 +673,7 @@ async function switchWorkspaceLayout(from: WorkspaceLayout, to: WorkspaceLayout,
   }
   play('.workspace-main', () => `0 ${preset.mainTravel}px`)
   play('.floating-composer', () => `0 ${preset.mainTravel}px`)
-  // (侧栏由 .open 的真实切换驱动，不在布局动画结束时闪回)。
+  // user:“动画应该为收起左侧栏动画，也仅在左侧栏收起时播放”+(侧栏由 .open 的真实切换驱动，不在布局动画结束时闪回)。
   await Promise.allSettled(layoutAnimations.map(animation => animation.finished))
   if (id !== layoutMotionId) return
   if (leaving) { apply(); await nextTick() }

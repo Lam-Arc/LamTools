@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Windows Sunday installer lifecycle acceptance.
 .DESCRIPTION
@@ -23,7 +23,7 @@
 .PARAMETER Installer
   Path to Sunday_<version>_x64-setup.exe.
 .PARAMETER WorkRoot
-  Directory for the installation under test. Defaults to a fresh temp directory.
+  Optional existing parent for a new acceptance run. It is never removed.
   Run it on a machine that does not already have another Sunday instance
   running: the installed application would exit on its single-instance guard and
   the health checks would fail.
@@ -50,10 +50,10 @@ if ($PriorInstaller) {
     $priorVersion = Get-SetupVersion $PriorInstaller
     $updateVersion = Get-SetupVersion $script:installer
 }
-if (-not $WorkRoot) {
-    $WorkRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("sunday-lifecycle-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
-}
-$script:workRoot = $WorkRoot
+. (Join-Path $PSScriptRoot 'verify-run-root.ps1')
+$acceptance = New-SundayVerificationRun $WorkRoot 'sunday-lifecycle'
+$workRoot = $acceptance.Path
+$script:workRoot = $acceptance.Path
 $script:installDir = Join-Path $workRoot 'installed'
 $script:setupLogDir = Join-Path $workRoot 'logs'
 
@@ -229,6 +229,9 @@ try {
         'refs/tags/v0.3.54' = 'desktop-payload-054.json'
         'refs/tags/v0.3.55' = 'desktop-payload-055.json'
         'refs/tags/v0.4.0' = 'desktop-payload-040.json'
+        'refs/tags/v0.4.2' = 'desktop-payload-042.json'
+        'refs/tags/v0.4.3' = 'desktop-payload-043.json'
+        'refs/heads/sunday/windows-release-0.4.3' = 'desktop-payload-043.json'
     }
     if ($env:GITHUB_REF -and $officialPayloads.ContainsKey($env:GITHUB_REF)) {
         $expected = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $officialPayloads[$env:GITHUB_REF]) | ConvertFrom-Json
@@ -376,7 +379,5 @@ try {
     Write-Host "Installer lifecycle acceptance passed"
 } finally {
     Stop-InstallProcesses
-    if (Test-Path -LiteralPath $script:workRoot) {
-        Remove-Item -LiteralPath $script:workRoot -Recurse -Force -ErrorAction SilentlyContinue
-    }
+    Remove-SundayVerificationRun $acceptance
 }

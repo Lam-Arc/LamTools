@@ -233,6 +233,7 @@ onBeforeUnmount(() => {
 .stt-hero, .stt-section {
   border: 1px solid var(--stt-line);
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 15px 16px;
 }
 .stt-hero, .stt-line {
@@ -261,6 +262,7 @@ onBeforeUnmount(() => {
   height: 32px;
   border: 1px solid var(--stt-line);
   border-radius: 9px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--stt-background);
 }
 .hero-icon { width: 38px; height: 38px }
@@ -287,6 +289,7 @@ onBeforeUnmount(() => {
   align-items: center;
   border: 1px solid var(--stt-line);
   border-radius: 5px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   min-height: 23px;
   padding: 2px 6px;
   background: var(--stt-background);
@@ -304,6 +307,7 @@ onBeforeUnmount(() => {
   background: var(--stt-background);
   border: 1px solid var(--stt-line);
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -338,7 +342,7 @@ onBeforeUnmount(() => {
 .stt-issue { margin-top: 10px }
 .stt-issue span { flex: 1 }
 .stt-loading { margin: 12px 0 0; display: grid; gap: 8px; color: var(--stt-muted); font-size: 12px }
-.stt-loading span { height: 14px; border-radius: 4px; background: var(--stt-background); max-width: 260px }
+.stt-loading span { height: 14px; border-radius: 4px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--stt-background); max-width: 260px }
 .stt-loading span:nth-child(2) { max-width: 170px }
 .stt-loading p { margin: 0 }
 @media (max-width: 580px) {

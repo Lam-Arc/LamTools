@@ -83,6 +83,7 @@ type Reply = {
   total?: number; sampleRate?: number; pcm?: string; continues?: boolean; waiting?: boolean; finished?: boolean
   studio?: { available: boolean; ready: boolean; bytes: number }; pack?: string
   trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog
+  speechCue?: SpeechCue
 }
 function call(kind: string, fields: Record<string, unknown> = {}) {
   return splitNative<Reply>('native_read_aloud', { request: { kind, ...fields } })
@@ -103,6 +104,16 @@ function decode(context: AudioContext, data: Reply) {
 export type ReplyPlaybackStart = { playbackId: string; at: number }
 export type ReplyPlaybackEnd = ReplyPlaybackStart & { reason: 'completed' | 'cancelled' }
 
+export type RealtimeVoiceReply = { playbackId: string; text: string }
+type SpeechCue = RealtimeVoiceReply & { clause: number; replyEnded: boolean }
+export type RealtimeAudioProgress = { playbackId: string; at: number } &
+  ({ action: 'cue'; text: string } | { action: 'completed' })
+type RealtimeSpeechInput = {
+  items: readonly RealtimeVoiceReply[]
+  sent: Set<string>
+  progress(event: RealtimeAudioProgress): void
+}
+
 export const replyPlaybackEvents = new EventTarget()
 
 let current: ReplyPlayback | undefined
@@ -118,8 +129,8 @@ export function unlinkedReplyPlaybackActive(): boolean {
 
 const LISTEN_FADE_MS = 500
 const RETURN_FADE_SECONDS = .12
-type Packet = Pick<SpeechSpan, 'buffer' | 'offset' | 'sentence'> & { continues: boolean }
-type ScheduledSpeech = SpeechSpan & Pick<Packet, 'continues'>
+type Packet = Pick<SpeechSpan, 'buffer' | 'offset' | 'sentence'> & { continues: boolean; cue?: SpeechCue }
+type ScheduledSpeech = SpeechSpan & Pick<Packet, 'continues' | 'cue'>
 type ListeningHold = {
   replay?: Packet[]
   timer?: ReturnType<typeof setTimeout>
@@ -132,6 +143,8 @@ interface Run {
   startReported?: boolean
   firstStartTimer?: ReturnType<typeof setTimeout>
   lastNaturalEndAt?: number
+  lastCaptionClause?: number
+  captionTimers: Map<AudioBufferSourceNode, ReturnType<typeof setTimeout>>
   context: AudioContext
   gain: GainNode
   queue: Set<AudioBufferSourceNode>
@@ -161,6 +174,7 @@ export class ReplyPlayback {
   private timer?: ReturnType<typeof setTimeout>
   private text = ''
   private stream?: Input
+  private realtime?: RealtimeSpeechInput
   private correlationId?: string
   private listening = false
   private captionDuck = false
@@ -190,6 +204,56 @@ export class ReplyPlayback {
     } catch (e) { this.fail(e) }
   }
 
+  // user:「后续回复提前合成」+(把相邻回复送进同一个原生 Reader 和 AudioContext。)
+  async openRealtime(items: readonly RealtimeVoiceReply[], progress: RealtimeSpeechInput['progress']) {
+    if (!items.length) return
+    this.correlationId = items[0].playbackId
+    this.realtime = { items, sent: new Set(), progress }
+    this.state.streaming = true
+    await this.check()
+  }
+
+  updateRealtime(items: readonly RealtimeVoiceReply[]) {
+    const source = this.realtime
+    if (!source) return
+    source.items = items
+    for (const id of source.sent) {
+      if (!items.some(item => item.playbackId === id)) source.sent.delete(id)
+    }
+    if (this.run?.opened) void this.syncInput(this.run)
+  }
+
+  private async syncRealtimeInput(run: Run, source: RealtimeSpeechInput) {
+    const input = run.input
+    if (this.run !== run || !run.opened || !input || input.syncing) return
+    input.syncing = true
+    try {
+      for (let row = source.items.find(item => !source.sent.has(item.playbackId)); row;
+           row = source.items.find(item => !source.sent.has(item.playbackId))) {
+        // This is a transport chunk size, not a reply or queue length limit.
+        const words = Array.from(spokenAnswer(row.text) || row.text)
+        for (let start = 0; start < words.length; start += 4096) {
+          const text = words.slice(start, start + 4096).join('')
+          const result = await call('stream_append', { id: run.id, seq: input.seq++, text,
+            playbackId: row.playbackId, replyEnded: start + 4096 >= words.length })
+          if (this.run !== run) return
+          if (result.issue || typeof result.total !== 'number') throw new Error(result.issue || 'engine')
+          this.state.total = result.total
+          void this.pump(run)
+        }
+        source.sent.add(row.playbackId)
+      }
+    } catch (error) {
+      if (this.run === run) this.fail(error)
+    } finally {
+      input.syncing = false
+      if (this.run === run) {
+        this.waiting(run)
+        void this.pump(run)
+      }
+    }
+  }
+
   update(markdown: string, active: boolean, interrupted = false) {
     const stream = this.stream
     if (!stream) return
@@ -203,6 +267,7 @@ export class ReplyPlayback {
 
   // user:“做流式 TTS”+(已经点了朗读时，正文和音频分别推进；等待输入时不重复请求合成)。
   private async syncInput(run: Run) {
+    if (this.realtime) return await this.syncRealtimeInput(run, this.realtime)
     const input = run.input
     const stream = this.stream
     if (this.run !== run || !run.opened || !input || !stream || input.syncing || input.finalized) return
@@ -335,6 +400,7 @@ export class ReplyPlayback {
     const outcome = this.release(reason)
     this.text = ''
     this.stream = undefined
+    this.realtime = undefined
     this.dismiss()
     this.publishEnd(outcome)
   }
@@ -381,8 +447,8 @@ export class ReplyPlayback {
       gain.connect(context.destination)
       run = { id, playbackId: this.correlationId ?? id, context, gain, queue: new Set(), recent: [], backlog: [],
         next: offset, packet: offset, cursor: 0, outstanding: false,
-        voice: this.state.prefs.voice, opened: false, ended: false,
-        input: this.stream ? { parser: new StreamingReplyText(), seq: 0, revision: -1, syncing: false, finalized: false }
+        voice: this.state.prefs.voice, opened: false, ended: false, captionTimers: new Map(),
+        input: (this.stream || this.realtime) ? { parser: new StreamingReplyText(), seq: 0, revision: -1, syncing: false, finalized: false }
           : undefined }
       this.run = run
       if (this.correlationId) this.ducker = createCaptionDucker(gain.gain, context, this.captionDuck)
@@ -452,6 +518,8 @@ export class ReplyPlayback {
   private stopNodes(run: Run) {
     clearTimeout(run.firstStartTimer)
     run.firstStartTimer = undefined
+    for (const timer of run.captionTimers.values()) clearTimeout(timer)
+    run.captionTimers.clear()
     for (const source of run.queue) {
       source.onended = null
       try { source.stop() } catch { /* source was never started */ }
@@ -467,8 +535,8 @@ export class ReplyPlayback {
     // Snapshot the interruption point immediately. Audio continuing to fade
     // for the next 500 ms must not move that point forward.
     const mark = !manuallyPaused && previousSpeechPause(run.recent, at)
-    const replay = mark ? run.recent.slice(mark.index).map(({ buffer, offset, sentence, continues }, i) => ({
-      buffer, offset: i === 0 ? mark.offset : offset, sentence, continues,
+    const replay = mark ? run.recent.slice(mark.index).map(({ buffer, offset, sentence, continues, cue }, i) => ({
+      buffer, offset: i === 0 ? mark.offset : offset, sentence, continues, cue,
     })).filter(p => p.offset < p.buffer.duration - .001) : undefined
     const audible = !manuallyPaused && run.context.state === 'running' && run.recent.some(p =>
       p.when <= at && p.when + p.buffer.duration - p.offset > at)
@@ -546,6 +614,26 @@ export class ReplyPlayback {
     return run.queue.size < 3 && (run.queue.size < 2 || run.cursor - run.context.currentTime <= 8)
   }
 
+  private watchCaption(run: Run, source: AudioBufferSourceNode, cue: SpeechCue,
+                       when: number, ends: number) {
+    const check = () => {
+      run.captionTimers.delete(source)
+      if (this.run !== run || !run.queue.has(source) ||
+          (run.lastCaptionClause ?? -1) >= cue.clause) return
+      const now = run.context.currentTime
+      if (run.context.state === 'running' && when <= now && now < ends) {
+        run.lastCaptionClause = cue.clause
+        this.realtime?.progress({ action: 'cue', playbackId: cue.playbackId,
+          text: cue.text, at: Date.now() - Math.round((now - when) * 1000) })
+      }
+      if (now < when) {
+        const delay = Math.max(16, Math.ceil((when - now) * 1000))
+        run.captionTimers.set(source, setTimeout(check, delay))
+      }
+    }
+    check()
+  }
+
   private schedule(run: Run, packet: Packet) {
     const context = run.context
     const source = context.createBufferSource()
@@ -564,8 +652,14 @@ export class ReplyPlayback {
       this.reportStart(run, when)
       if (this.run !== run) return
       source.disconnect()
+      const progressTimer = run.captionTimers.get(source)
+      clearTimeout(progressTimer)
+      run.captionTimers.delete(source)
       run.queue.delete(source)
       run.lastNaturalEndAt = Date.now()
+      if (packet.cue?.replyEnded) {
+        this.realtime?.progress({ action: 'completed', playbackId: packet.cue.playbackId, at: run.lastNaturalEndAt })
+      }
       this.state.index = packet.sentence + (packet.continues ? 0 : 1)
       this.finish(run)
       this.waiting(run)
@@ -573,6 +667,7 @@ export class ReplyPlayback {
     }
     if (packet.offset) source.start(when, packet.offset)
     else source.start(when)
+    if (packet.cue) this.watchCaption(run, source, packet.cue, when, run.cursor)
     if (!run.startReported && !run.firstStartTimer) this.watchFirstStart(run, when)
     if (this.state.mode === 'loading' || this.state.mode === 'waiting') this.state.mode = 'playing'
   }
@@ -616,7 +711,8 @@ export class ReplyPlayback {
         run.next++
         if (!run.input && run.next === this.state.total) run.ended = true
       }
-      run.backlog.push({ buffer: decode(run.context, data), offset: 0, sentence, continues: !!data.continues })
+      run.backlog.push({ buffer: decode(run.context, data), offset: 0, sentence,
+        continues: !!data.continues, cue: this.realtime ? data.speechCue : undefined })
       void this.pump(run)
     } catch (e) {
       if (this.run !== run) return

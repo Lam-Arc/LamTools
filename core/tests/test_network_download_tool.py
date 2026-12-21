@@ -180,3 +180,39 @@ def test_unified_download_active_aria_accepts_route_updates(tmp_path):
         process.wait(timeout=5)
         server.shutdown()
         server.server_close()
+
+
+async def test_null_options_are_not_forwarded_to_the_downloader(tmp_path):
+    """A JSON null means "not supplied", not a value for the controller.
+
+    Strict tool schemas advertise every property, so a model that has nothing
+    to say about the rate limit sends ``bytes_per_second: null``.  Forwarding
+    that null produced ``限速应为非负整数`` instead of starting the download.
+    """
+    _, runtime, _ = _runtime(tmp_path)
+    calls = []
+
+    async def fake_call(method, params):
+        calls.append((method, params))
+        return {'gid': 'g-null', 'filename': 'x.bin', 'directory': str(tmp_path), 'status': 'waiting'}
+
+    runtime.call = fake_call
+    result = await runtime.network_download(ToolCall(
+        id='null-options', name='network_download',
+        arguments={
+            'url': 'https://example.com/x.bin',
+            'filename': None,
+            'directory': None,
+            'connections': None,
+            'bytes_per_second': None,
+            'proxy': None,
+            'route': None,
+            'sha256': None,
+        },
+    ))
+
+    assert result.status == 'ok'
+    payload = calls[0][1]
+    for key in ('filename', 'directory', 'connections', 'bytes_per_second', 'proxy', 'route', 'sha256'):
+        assert key not in payload
+    assert payload['url'] == 'https://example.com/x.bin'

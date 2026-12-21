@@ -387,6 +387,7 @@ watch(
   outline: 2px solid var(--blue);
   outline-offset: 3px;
   border-radius: 999px;
+  corner-shape: round;
 }
 
 /* user:“思考强度上下搞成圆形的”+(轨道上下端收成完整半圆，不再是 2px 小圆角)。 */
@@ -398,6 +399,7 @@ watch(
   width: 26px;
   overflow: hidden;
   border-radius: 999px;
+  corner-shape: round;
   touch-action: none;
   background: color-mix(in srgb, var(--theme-composer-text) 7%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-composer-text) 5%, transparent);
@@ -411,6 +413,7 @@ watch(
   right: 0;
   bottom: 0;
   border-radius: 999px;
+  corner-shape: round;
   transition: background-color var(--dur-base) var(--ease-out);
 }
 
@@ -428,6 +431,7 @@ watch(
   width: 2px;
   height: 2px;
   border-radius: 50%;
+  corner-shape: round;
   background: #fff;
   opacity: 0.68;
   animation: max-dot-fall 3s linear infinite;
@@ -529,6 +533,7 @@ watch(
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: #fbf7f0;
   box-shadow: 0 0 0 1px color-mix(in srgb, #000 16%, transparent);
   opacity: 0.82;
@@ -554,6 +559,7 @@ watch(
   margin-left: -16px;
   border: 3px solid #9aa0a8;
   border-radius: 50%;
+  corner-shape: round;
   background: #fbf7f0;
   box-shadow: 0 1px 4px color-mix(in srgb, #000 26%, transparent);
   pointer-events: none;

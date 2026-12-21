@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, onBeforeUnmount, reactive, shallowRef, onMounted } from 'vue'
 import { ArrowLeft, ArrowDownToLine, ChevronRight, FileText, Folder, FolderKanban, FolderOpen, HardDrive, Monitor, Smartphone, Star } from 'lucide-vue-next'
 import { ensureRemote, readDevices } from '@/app/remoteSession'
 import TransferPanel from '@/components/TransferPanel.vue'
 import ProjectFiles from './ProjectFiles.vue'
-import DownloadList from './DownloadList.vue'
 import { isLocalPickedPath, localPickedFile } from './android-picker'
 import { remoteFileTransferService, type RemoteLibraryEntry } from '@/remote-desktop/file-transfer'
 import type { FileHostInvoke, FileOwner, FileProject, ProjectRename, TransferFileRef, ProjectFileEntry, fileLibraryClient } from './client'
@@ -39,7 +37,9 @@ const cards = [
   { key: 'projects', label: '项目', icon: FolderKanban },
   { key: 'downloads', label: '下载', icon: ArrowDownToLine },
 ] as const
-const downloadView = shallowRef<InstanceType<typeof DownloadList>>()
+const hostSelection = reactive(new Map<string, Row>())
+const selectingHost = computed(() => props.transfer?.direction === 'download'
+  && ['local', 'directory'].includes(frame.value.kind))
 const pathPageSize = 240
 const favoritePageSize = 100
 const stack = reactive<Frame[]>([{ kind: 'devices', title: '文件', rows: [], busy: false, error: '' }])
@@ -71,7 +71,6 @@ function push(value: Pick<Frame, 'kind' | 'title'> & Partial<Frame>) {
   return page
 }
 function goBack(): boolean {
-  if (downloadView.value?.handleBack()) return true
   if (frame.value.kind === 'project' && projectView.value?.handleBack()) return true
   if (props.transferBusy) return true
   if (stack.length <= 1) return false
@@ -233,14 +232,7 @@ async function refresh(page = frame.value, more = false) {
   await withPage(page, async signal => {
     await ownerReady(device, signal)
     if (signal.aborted) return
-    if (page.kind === 'project' && page.project && props.transfer?.direction === 'download') {
-      const path = page.path ?? ''
-      const entries = await props.client.list({ owner: device.owner, projectId: page.project.id, path })
-      if (!signal.aborted) page.rows = entries.map(entry => ({
-        path: path ? path + '/' + entry.name : entry.name, name: entry.name,
-        size: entry.size, folder: entry.type === 'directory',
-      }))
-    } else if (page.kind === 'projects') {
+    if (page.kind === 'projects') {
       const rows = await projectRows(device)
       if (!signal.aborted) page.rows = rows
     } else if (page.kind === 'local') {
@@ -304,6 +296,11 @@ async function chooseSystem(source: 'file' | 'downloads') {
   })
 }
 async function openVisibleRow(row: Row) {
+  if (selectingHost.value && !row.folder && !row.project) {
+    if (hostSelection.has(row.path)) hostSelection.delete(row.path)
+    else if (hostSelection.size < 100) hostSelection.set(row.path, row)
+    return
+  }
   const device = frame.value.device
   if (!device || device.owner.kind !== 'local' || !isLocalPickedPath(row.path)) return openRow(row)
   const page = push({ kind: 'file', title: row.name, file: row, device, visitOnOpen: filesystemTarget(row) })
@@ -318,13 +315,15 @@ async function openVisibleRow(row: Row) {
     }
   })
 }
-function openDownloadFolder(row: Row) {
-  const { device, project: current } = frame.value
-  if (!device || !row.folder || props.transferBusy) return
-  const project = row.project ?? current
-  if (!project) { openRow(row); return }
-  const page = push({ kind: 'project', project, device, title: row.name, path: row.project ? '' : row.path })
-  void refresh(page)
+async function downloadHostSelection() {
+  const owner = frame.value.device?.owner
+  if (!selectingHost.value || owner?.kind !== 'paired' || !hostSelection.size || props.transferBusy) return
+  const rows = [...hostSelection.values()]
+  const completed = await props.transferSelection?.(rows.map(row => ({
+    file: { owner, source: 'host', path: row.path },
+    entry: { name: row.name, type: 'file', size: row.size },
+  })))
+  for (const path of completed ?? []) hostSelection.delete(path)
 }
 async function downloadFromComputer(page: Frame) {
   const device = page.device
@@ -341,13 +340,7 @@ async function downloadFromComputer(page: Frame) {
 </script>
 
 <template>
-  <DownloadList v-if="transfer?.direction === 'download' && frame.device?.owner.kind === 'paired'"
-    ref="downloadView" :key="transfer.peer" :owner="frame.device.owner" :invoke="invoke" :connect="transfer.connect"
-    :title="frame.title" :rows="frame.rows" :screen="frame.kind" :depth="stack.length" :project-id="frame.project?.id"
-    :busy="frame.busy" :error="frame.error" :has-more="frame.hasMore" :transfer-busy="transferBusy"
-    :transfer-selection="transferSelection" @open="openDownloadFolder" @refresh="refresh(frame, $event)"
-    @projects="openCard('projects', transfer.name + ' · 项目')" @back="goBack() || emit('back')" />
-  <ProjectFiles v-else-if="frame.kind === 'project' && frame.project && frame.device" ref="projectView"
+  <ProjectFiles v-if="frame.kind === 'project' && frame.project && frame.device" ref="projectView"
     :key="frame.project.id" :client="client" :peer="peerForTransfer" :fixed-project="frame.project"
     :fixed-owner="frame.device.owner" :initial-visit="frame.initialVisit"
     :pick-mode="transfer?.direction" :external-busy="transferBusy" :transfer-selection="transferSelection"
@@ -361,6 +354,10 @@ async function downloadFromComputer(page: Frame) {
     </header>
 
     <main class="device-files__body">
+      <button v-if="transfer?.direction === 'download' && frame.kind === 'local'" class="device-files__extra sunday-action"
+        type="button" :disabled="frame.busy || transferBusy" @click="openCard('projects', frame.device?.name + ' · 项目')">
+        <FolderKanban :size="23" aria-hidden="true" /><span>项目</span>
+      </button>
       <button v-if="transfer?.direction === 'send' && frame.kind === 'projects'" class="device-files__extra sunday-action"
         type="button" :disabled="transferBusy" @click="emit('pickSystem')">
         <FolderOpen :size="23" aria-hidden="true" /><span>从本机选择文件</span>
@@ -383,7 +380,7 @@ async function downloadFromComputer(page: Frame) {
         </div>
         <section class="device-files__recent" aria-label="最近浏览">
           <h2>最近浏览</h2>
-          <p v-if="frame.error" class="device-files__status" role="alert"><SundayStatus kind="error">{{ frame.error }}</SundayStatus></p>
+          <p v-if="frame.error" class="device-files__status" role="alert">{{ frame.error }}</p>
           <ul v-if="recent.length" class="device-files__list">
             <li v-for="item in recent" :key="recentTargetKey(item)">
               <button class="device-files__row" type="button" :disabled="frame.busy" @click="reopenRecent(item)">
@@ -394,15 +391,17 @@ async function downloadFromComputer(page: Frame) {
               </button>
             </li>
           </ul>
-          <p v-else-if="!frame.error" class="device-files__status"><SundayStatus kind="empty">还没有浏览记录。</SundayStatus></p>
+          <p v-else-if="!frame.error" class="device-files__status">还没有浏览记录。</p>
         </section>
       </template>
       <template v-else>
-        <p v-if="frame.error" class="device-files__status" role="alert"><SundayStatus kind="error">{{ frame.error }}</SundayStatus></p>
-        <p v-if="frame.busy" class="device-files__status" role="status"><SundayStatus kind="loading">正在读取…</SundayStatus></p>
+        <p v-if="frame.error" class="device-files__status" role="alert">{{ frame.error }}</p>
+        <p v-if="frame.busy" class="device-files__status" role="status">正在读取…</p>
         <ul v-if="frame.rows.length" class="device-files__list" aria-label="文件列表">
           <li v-for="entry in frame.rows" :key="(entry.project ? 'project:' : 'file:') + entry.path">
             <button class="device-files__row" type="button"
+              :class="{ 'device-files__row--selected': selectingHost && hostSelection.has(entry.path) }"
+              :aria-pressed="selectingHost && !entry.folder ? hostSelection.has(entry.path) : undefined"
               :disabled="frame.busy || transferBusy" @click="openVisibleRow(entry)">
               <Folder v-if="entry.folder" :size="24" aria-hidden="true" />
               <FileText v-else :size="24" aria-hidden="true" />
@@ -420,20 +419,26 @@ async function downloadFromComputer(page: Frame) {
         <TransferPanel v-if="isLocalAndroid && frame.kind === 'downloads'" :invoke="invoke" mobile incoming-only />
         <template v-else-if="frame.kind === 'file'">
           <pre v-if="frame.text !== undefined" class="device-files__text">{{ frame.text }}</pre>
-          <p v-if="frame.note" class="device-files__status"><SundayStatus kind="notice">{{ frame.note }}</SundayStatus></p>
+          <p v-if="frame.note" class="device-files__status">{{ frame.note }}</p>
           <button v-if="frame.device?.owner.kind === 'paired' && frame.file && frame.file.size <= 8 * 1024 ** 2" class="device-files__extra sunday-action"
             type="button" :disabled="frame.busy || transferBusy" @click="downloadFromComputer(frame)">
             <ArrowDownToLine :size="23" aria-hidden="true" /><span>下载到此设备</span>
           </button>
         </template>
         <p v-else-if="!frame.rows.length && !frame.busy && !frame.error && !(isLocalAndroid && frame.kind === 'local')"
-          class="device-files__status"><SundayStatus kind="empty">{{ frame.kind === 'favorites' ? '这台设备还没有收藏。' : '这里还没有文件。' }}</SundayStatus></p>
+          class="device-files__status">{{ frame.kind === 'favorites' ? '这台设备还没有收藏。' : '这里还没有文件。' }}</p>
         <button v-if="!frame.busy && (frame.hasMore || frame.error && frame.device)"
           class="device-files__extra sunday-action" type="button" @click="refresh(frame, Boolean(frame.hasMore))">
           {{ frame.hasMore ? '加载更多' : '重试' }}
         </button>
       </template>
     </main>
+    <footer v-if="selectingHost && hostSelection.size" class="device-files__transfer-actions">
+      <button class="device-files__extra sunday-action" type="button" :disabled="transferBusy"
+        data-host-download @click="downloadHostSelection">
+        <ArrowDownToLine :size="23" aria-hidden="true" /><span>下载 {{ hostSelection.size }} 项</span>
+      </button>
+    </footer>
   </section>
 </template>
 
@@ -442,6 +447,15 @@ async function downloadFromComputer(page: Frame) {
   --file-device-border: color-mix(in srgb, var(--theme-main-text, currentColor) 14%, transparent);
   flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column;
   gap: var(--space-3, 12px); padding: var(--space-2, 8px) clamp(14px, 3.6vw, 26px) 0;
+}
+.device-files__row--selected {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 999px;
+}
+.device-files__transfer-actions {
+  display: flex;
+  justify-content: center;
+  flex: 0 0 auto;
 }
 .device-files__bar {
   display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; align-items: center;
@@ -452,7 +466,7 @@ async function downloadFromComputer(page: Frame) {
   font-size: 18px; font-weight: 600; line-height: 1.3;
 }
 .device-files__back {
-  display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%;
+  display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; corner-shape: round;
   color: inherit; background: var(--theme-main-background); border: 1px solid var(--file-device-border);
 }
 .device-files__body { min-height: 0; overflow-y: auto; flex: 1 1 auto; padding-bottom: var(--space-4, 16px); }
@@ -463,7 +477,7 @@ async function downloadFromComputer(page: Frame) {
 .device-files__card {
   display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between;
   min-height: clamp(118px, 31vw, 170px); padding: clamp(16px, 4.5vw, 28px);
-  gap: 18px; color: inherit; border: 1px solid var(--file-device-border); border-radius: 24px; background:
+  gap: 18px; color: inherit; border: 1px solid var(--file-device-border); border-radius: 24px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background:
     color-mix(in srgb, var(--theme-main-text, currentColor) var(--alpha-subtle, 5%), transparent);
   font: inherit; font-size: 19px; font-weight: 600; text-align: start;
 }
@@ -487,7 +501,7 @@ async function downloadFromComputer(page: Frame) {
 .device-files__row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .device-files__extra {
   display: inline-flex; align-items: center; gap: 10px; min-height: 48px;
-  padding: 8px 14px; margin: var(--space-2, 8px) 0; border-radius: 18px;
+  padding: 8px 14px; margin: var(--space-2, 8px) 0; border-radius: 18px; corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent; border: 1px solid var(--file-device-border); color: inherit; font: inherit;
 }
 .device-files__status { margin: var(--space-3, 12px) 0; color: color-mix(in srgb, currentColor 75%, transparent); }

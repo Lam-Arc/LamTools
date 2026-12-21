@@ -5,6 +5,7 @@ import {
   applyCoreAppEvent,
   createCoreAppServerRuntimeController,
   createCoreAppServerRuntimeState,
+  createCoreWorkbenchProjectionCache,
   hydrateSnapshot,
   selectChatMessages,
   selectCoreWorkbenchMessages,
@@ -17,6 +18,170 @@ import { TransportRpcError } from '../src/transport'
 import { pendingKey, pendingWritesFor, rememberPendingWrite, settlePendingWrite } from '../src/appServer/pendingWrites'
 
 describe('core appServer runtime store', () => {
+  it.each([false, true])('updates the submitted question without rebuilding existing messages (paged: %s)', async (paged) => {
+    const runtime = createCoreAppServerRuntimeState()
+    let pushSnapshot!: (value: CoreAppSnapshot) => void
+    const initial = versionedSnapshot(8, 'running', 8)
+    const core = initial.core!
+    core.items = {
+      'old-answer': { item_id: 'old-answer', turn_id: 'old-turn', seq: 2, status: 'completed', payload: { type: 'agentMessage', content: 'Existing answer' } },
+      question: { item_id: 'question', turn_id: 'turn-1', seq: 8, status: 'waiting', payload: { type: 'questionGroup', question_group_id: 'group-1', questions: [{ id: 'choice', title: 'Continue?' }] } },
+    }
+    core.item_order = ['old-answer', 'question']
+    core.turns = {
+      'old-turn': { turn_id: 'old-turn', status: 'completed', items: ['old-answer'], context_metrics: { total_tokens: 20 } },
+      'turn-1': { turn_id: 'turn-1', status: 'waiting', items: ['question'] },
+    }
+    const updated = structuredClone(initial)
+    updated.snapshot_seq = 10
+    updated.seen_event_ids = ['answer-accepted']
+    if (paged) updated.history_page = {
+      char_limit: 4000, character_count: 120, item_count: 2, total_items: 2, has_more: false,
+    }
+    updated.core!.items!.question.status = 'completed'
+    updated.core!.items!.question.payload!.closed_reason = 'user_message'
+    updated.core!.turns!['turn-1'].status = 'running'
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        pushSnapshot = callbacks.onSnapshot
+        return fakeClient(async (method) => {
+          if (method === 'thread/resume') return { snapshot: initial }
+          if (method === 'turn/steer') pushSnapshot(updated)
+          return { applied: true }
+        })
+      },
+    })
+    await controller.connect('thread-1')
+    const cache = createCoreWorkbenchProjectionCache()
+    const before = selectCoreWorkbenchMessages(runtime.state!, { active: true }, cache)
+
+    await controller.steerTurn('thread-1', 'turn-1', 'Continue', 'question-answer')
+
+    const after = selectCoreWorkbenchMessages(runtime.state!, { active: true }, cache)
+    expect(after.map(message => message.id)).toEqual(before.map(message => message.id))
+    expect(after[0]).toBe(before[0])
+    expect(after[1]?.parts).toContainEqual(expect.objectContaining({
+      id: 'question', status: 'completed', metadata: expect.objectContaining({ closed_reason: 'user_message' }),
+    }))
+  })
+
+  it('keeps finalized text from a pushed snapshot when a queued stream fragment arrives', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let receive!: (event: CoreAppEvent) => void
+    let pushSnapshot!: (value: CoreAppSnapshot) => void
+    const initial = versionedSnapshot(8, 'running', 8)
+    const updated = versionedSnapshot(10, 'running', 10)
+    updated.core!.turns = { 'turn-1': { turn_id: 'turn-1', status: 'running', items: ['response-1'] } }
+    updated.core!.items = {
+      'response-1': { item_id: 'response-1', turn_id: 'turn-1', seq: 9, status: 'completed', content: 'Existing answer', payload: { type: 'agentMessage', content: 'Existing answer' } },
+    }
+    updated.core!.item_order = ['response-1']
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        receive = callbacks.onEvent
+        pushSnapshot = callbacks.onSnapshot
+        return fakeClient(async method => method === 'thread/resume' ? { snapshot: initial } : {})
+      },
+      scheduleFrame: callback => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+    receive(runItemDelta('queued-stream', 'Existing answer'))
+    pushSnapshot(updated)
+    frames.shift()?.()
+
+    expect(runtime.state?.core?.items?.['response-1']).toMatchObject({ content: 'Existing answer', status: 'completed' })
+
+    const next = runItemDelta('next-stream', 'Next answer')
+    receive({ ...next, item_id: 'response-2', payload: { ...next.payload, item_id: 'response-2' } })
+    frames.shift()?.()
+    expect(runtime.state?.core?.items?.['response-2']?.content).toBe('Next answer')
+  })
+
+  it('backfills missing event 4 before applying event 5 and drains all replay pages', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    let receive!: (event: CoreAppEvent) => void
+    const frames: Array<() => void> = []
+    const four = { ...runItemEvent('event-4', 4, 4, 'four'), transient: false }
+    const five = { ...runItemEvent('event-5', 5, 5, 'five'), transient: false }
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method !== 'thread/resume') return {}
+      if (params.include_snapshot !== false) return { snapshot: versionedSnapshot(3, 'running', 3) }
+      if (params.last_seen_seq === 3) return { events: [four], has_more: true, next_after_seq: 4 }
+      return { events: [five], has_more: false, next_after_seq: 5 }
+    })
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        receive = callbacks.onEvent
+        return fakeClient(request)
+      },
+      scheduleFrame: callback => frames.push(callback),
+      recoverSequenceGaps: () => true,
+    })
+    await controller.connect('thread-1')
+    receive(five)
+    frames.shift()?.()
+    expect(runtime.state?.snapshot_seq).toBe(3)
+    await vi.waitFor(() => expect(runtime.state?.snapshot_seq).toBe(5))
+    expect(runtime.state?.core?.items?.['response-1']?.content).toBe('fourfive')
+    expect(request.mock.calls.filter(([, params]) => params.include_snapshot === false).map(([, params]) => params.last_seen_seq)).toEqual([3, 4])
+  })
+
+  it('shows remote streaming, guidance, queue and completion in order without a snapshot', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    let onSyncChange: ((change: CoreSyncChangeNotification) => void) | undefined
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        onEvent = callbacks.onEvent
+        onSyncChange = callbacks.onSyncChange
+        return fakeClient(async method => method === 'thread/resume'
+          ? { snapshot: versionedSnapshot(1, 'running', 1) }
+          : {})
+      },
+      scheduleFrame: callback => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+
+    onEvent?.(runItemDelta('stream-a', 'First '))
+    onEvent?.(runItemDelta('stream-b', 'chunk'))
+    frames.shift()?.()
+    expect(runtime.state?.core?.items?.['response-1']?.content).toBe('First chunk')
+
+    const guideId = 'turn-1:user:guide:fixture'
+    const guide = runItemEvent('guidance', 2, 2, '')
+    onSyncChange?.({ thread_id: 'thread-1', revision: 2 })
+    onEvent?.({
+      ...guide,
+      item_id: guideId,
+      payload: {
+        ...guide.payload,
+        item_id: guideId,
+        status: 'completed',
+        payload: { type: 'userMessage', status: 'completed', content: [{ type: 'text', text: 'Guide' }] },
+      },
+    })
+    onSyncChange?.({ thread_id: 'thread-1', revision: 3 })
+    onEvent?.({
+      ...queueEvent('queue/itemAccepted', 'q1', { input: [{ type: 'text', text: 'Next' }] }, 3),
+      revision: 3,
+    })
+    frames.shift()?.()
+
+    expect(selectChatMessages(runtime.state!).flatMap(message => message.parts))
+      .toContainEqual(expect.objectContaining({ item_id: guideId, type: 'guidance', content: 'Guide' }))
+    expect(runtime.state?.queue?.map(item => item.queue_item_id)).toEqual(['q1'])
+    expect(runtime.state?.snapshot_seq).toBe(3)
+
+    onSyncChange?.({ thread_id: 'thread-1', revision: 4 })
+    onEvent?.({ ...runStatusEvent('completed', 'completed'), seq: 4, revision: 4 })
+    frames.shift()?.()
+    expect(runtime.state?.status).toBe('completed')
+    expect(runtime.state?.core?.turns?.['turn-1']?.status).toBe('completed')
+    expect(runtime.state?.snapshot_seq).toBe(4)
+  })
+
   it('checks saved writes on reopen without resending them', async () => {
     const threadId = 'thread-1'
     const now = Date.now()

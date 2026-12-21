@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed } from 'vue'
-import { GitBranch } from 'lucide-vue-next'
+import { GitBranch, LoaderCircle } from 'lucide-vue-next'
 import type { StudyNoteGraph } from '@/study/types.ts'
 
 const props = withDefaults(defineProps<{
@@ -37,10 +35,10 @@ function activate(id: string): void { void props.onOpenNote?.(id) }
   <section class="study-note-relation-graph" :aria-label="t('笔记总体关系图')">
     <header class="study-note-relation-graph-head">
       <span><GitBranch :size="14" aria-hidden="true" />{{ t("关系图") }}</span>
-      <span v-if="loading" role="status" :aria-label="t('关系图加载中')"><SundayStatusMark kind="loading" :size="16" /></span>
+      <LoaderCircle v-if="loading" class="study-note-graph-loading" :size="13" :aria-label="t('关系图加载中')" />
     </header>
-    <p v-if="error" class="study-note-graph-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
-    <p v-else-if="!noteNodes.length && !loading" class="study-note-graph-empty"><SundayStatus kind="empty">{{ t("暂无笔记关系。") }}</SundayStatus></p>
+    <p v-if="error" class="study-note-graph-error" role="alert">{{ error }}</p>
+    <p v-else-if="!noteNodes.length && !loading" class="study-note-graph-empty">{{ t("暂无笔记关系。") }}</p>
     <div v-else class="study-note-graph-body">
       <svg v-if="positionedNodes.length" class="study-note-graph-svg" data-note-graph-svg :viewBox="`0 0 280 ${graphHeight}`" role="img" :aria-label="t('笔记总体关系图')">
         <g v-for="edge in noteEdges" :key="`svg-${edge.id}`" class="study-note-graph-svg-edge" :data-edge-type="edge.type">

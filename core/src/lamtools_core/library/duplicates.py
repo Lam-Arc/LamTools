@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def find_duplicate_groups(directory: str, method: str) -> list[tuple[str, list[str]]]:
-    # (给定范围内先按轻量属性找候选，只有完整校验才标为内容相同)。
+    # user:“那你就去完成”+(给定范围内先按轻量属性找候选，只有完整校验才标为内容相同)。
     root = Path(directory)
     if not root.is_absolute() or not root.is_dir():
         raise ValueError("请先打开要检查的文件夹")

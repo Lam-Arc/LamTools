@@ -38,6 +38,7 @@ def _service(repo: Path, data_dir: Path) -> SuperagentService:
     return SuperagentService(
         store=InMemorySuperagentStore(),
         policy=PolicyGate(PolicyConfig(version="policy.test")),
+        job_canceller=lambda _job_id: True,
         worktree_manager=WorktreeManager(data_dir / "wt", allowed_repo_roots=(str(repo),)),
     )
 
@@ -56,6 +57,7 @@ async def test_user_goal_runs_in_isolated_worktree_and_returns_to_review(
         seen["work_root"] = plan.work_root
         seen["branch"] = plan.branch
         seen["prompt"] = plan.prompt
+        await service.bind_scheduled_job(ticket.ticket_id, assignment_id=plan.assignment_id, job_id="arrange_job_1")
         return "arrange_job_1"
 
     service.scheduler = scheduler
@@ -83,6 +85,7 @@ async def test_user_goal_runs_in_isolated_worktree_and_returns_to_review(
     # 执行完成后结果要回到工单。
     updated = await service.record_execution_result(
         result.ticket_id,
+        assignment_id=ticket.assignment_id, job_id=ticket.job_id, occurrence_id="occ_1",
         status="completed",
         summary="加了 hello 函数并通过测试",
         report={"files": ["app.py", "test_app.py"]},
@@ -104,15 +107,19 @@ async def test_failed_execution_blocks_the_ticket_with_a_reason(tmp_path: Path) 
     service = _service(repo, tmp_path / "data")
 
     async def scheduler(ticket):
-        await service.begin_execution(ticket.ticket_id)
+        plan = await service.begin_execution(ticket.ticket_id)
+        await service.bind_scheduled_job(ticket.ticket_id, assignment_id=plan.assignment_id, job_id="arrange_job_2")
         return "arrange_job_2"
 
     service.scheduler = scheduler
     result = await service.submit_goal("做一件会失败的事", repo_root=str(repo))
     assert result.status == "accepted"
 
+    ticket = await service.get_ticket(result.ticket_id)
+    assert ticket is not None
     updated = await service.record_execution_result(
         result.ticket_id,
+        assignment_id=ticket.assignment_id, job_id=ticket.job_id, occurrence_id="occ_2",
         status="failed",
         error="模型流中断",
         report={"attempts": 1},
@@ -162,19 +169,32 @@ async def test_retry_requeues_a_blocked_ticket(tmp_path: Path) -> None:
     jobs: list[str] = []
 
     async def scheduler(ticket):
-        await service.begin_execution(ticket.ticket_id)
+        plan = await service.begin_execution(ticket.ticket_id)
         jobs.append(ticket.ticket_id)
-        return f"job-{len(jobs)}"
+        job_id = f"job-{len(jobs)}"
+        await service.bind_scheduled_job(ticket.ticket_id, assignment_id=plan.assignment_id, job_id=job_id)
+        return job_id
 
     service.scheduler = scheduler
     result = await service.submit_goal("需要重试的目标", repo_root=str(repo))
-    await service.record_execution_result(result.ticket_id, status="failed", error="临时故障")
+    first_attempt = await service.get_ticket(result.ticket_id)
+    assert first_attempt is not None
+    await service.record_execution_result(
+        result.ticket_id, assignment_id=first_attempt.assignment_id, job_id=first_attempt.job_id,
+        occurrence_id="occ_1", status="failed", error="临时故障",
+    )
     blocked = await service.get_ticket(result.ticket_id)
     assert blocked is not None and blocked.stage == "blocked"
 
     retried = await service.retry_ticket(result.ticket_id)
     assert retried.stage == "running"
     assert retried.job_id == "job-2"
+    await service.record_execution_result(
+        result.ticket_id, assignment_id=first_attempt.assignment_id, job_id=first_attempt.job_id,
+        occurrence_id="occ_1", status="completed", summary="迟到的旧执行",
+    )
+    current = await service.get_ticket(result.ticket_id)
+    assert current is not None and current.assignment_id == retried.assignment_id and current.stage == "running"
     assert len(jobs) == 2
 
 
@@ -184,12 +204,18 @@ async def test_close_marks_the_ticket_delivered(tmp_path: Path) -> None:
     service = _service(repo, tmp_path / "data")
 
     async def scheduler(ticket):
-        await service.begin_execution(ticket.ticket_id)
+        plan = await service.begin_execution(ticket.ticket_id)
+        await service.bind_scheduled_job(ticket.ticket_id, assignment_id=plan.assignment_id, job_id="job")
         return "job"
 
     service.scheduler = scheduler
     result = await service.submit_goal("做完等验收", repo_root=str(repo))
-    await service.record_execution_result(result.ticket_id, status="completed", summary="好了")
+    ticket = await service.get_ticket(result.ticket_id)
+    assert ticket is not None
+    await service.record_execution_result(
+        result.ticket_id, assignment_id=ticket.assignment_id, job_id=ticket.job_id,
+        occurrence_id="occ_1", status="completed", summary="好了",
+    )
 
     closed = await service.close_ticket(result.ticket_id, accepted=True, note="验收通过")
     assert closed.stage == "closed"

@@ -9,7 +9,7 @@
           <input ref="inputEl" v-bind="inputAttrs" type="text" :value="modelValue" :placeholder="placeholder" @input="$emit('update:modelValue', ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="submit" />
         </label>
         <slot name="extra" />
-        <!-- (命名错误用图标和文本共同标识)。 -->
+        <!-- user:“选中、禁用、错误等状态是否仍能辨认”+(命名错误用图标和文本共同标识)。 -->
         <p v-if="error" class="dialog-error" role="alert"><CircleAlert :size="15" aria-hidden="true" /><span>{{ error }}</span></p>
       </div>
       <div class="dialog-actions">

@@ -61,47 +61,8 @@ type Replace = unsafe extern "C" fn(*mut c_void, *const Pair, usize) -> i32;
 type Run = unsafe extern "C" fn(*mut c_void) -> i32;
 type ReadIdentity = unsafe extern "C" fn(*mut c_void, *mut Identity) -> i32;
 type InputGranted = unsafe extern "C" fn(*mut c_void, u64, *const u8, usize, *const u8, usize) -> i32;
-// (可信扫码身份免重复手输，不放开主机、跨链路或原生输入校验)。
-type SealPairedJoin = unsafe extern "C" fn(*mut c_void, u64, *const Pair, *const u8, usize, *const u8, usize, *mut u8, usize) -> i32;
 type PasswordSetupRequest = unsafe extern "C" fn(*mut c_void) -> i32;
 type PasswordSetupState = unsafe extern "C" fn(*mut c_void) -> i32;
-// Optional ABI 57-60: no member is or can return a password.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PasswordCardAnchor {
-    pub size: u32,
-    pub reserved: u32,
-    pub owner_hwnd: u64,
-    pub request_id: u64,
-    pub left: i32,
-    pub top: i32,
-    pub width: i32,
-    pub height: i32,
-}
-const _: () = assert!(size_of::<PasswordCardAnchor>() == 40);
-type CardGeometryCall = unsafe extern "C" fn(*mut c_void, *const PasswordCardAnchor) -> i32;
-type CardIdCall = unsafe extern "C" fn(*mut c_void, u64) -> i32;
-type PasswordPresenceCall = unsafe extern "C" fn(*mut c_void) -> i32;
-struct LocalPasswordEditor {
-    open: CardGeometryCall,
-    refresh: CardGeometryCall,
-    cancel: CardIdCall,
-}
-fn editor_status(result: i32) -> &'static str {
-    match result {
-        1 => "pending", 2 => "visible", 3 => "saving", 4 => "saved",
-        5 => "cancelled", 6 => "not-visible", 7 => "busy", 8 => "rejected",
-        9 => "unknown", 10 => "unsupported", _ => "unavailable",
-    }
-}
-struct LocalPasswordCard {
-    show: CardGeometryCall,
-    refresh: CardGeometryCall,
-    hide: CardIdCall,
-}
-fn card_status(result: i32) -> &'static str {
-    match result { 0 => "queued", -1 => "invalid", -2 => "busy", _ => "unavailable" }
-}
 type RequestStop = unsafe extern "C" fn(*mut c_void);
 type Destroy = unsafe extern "C" fn(*mut c_void) -> i32;
 
@@ -153,37 +114,14 @@ pub struct VerifiedHost {
     pub native_trust_public_key: String,
 }
 
-#[repr(C)]
-struct LocalCardPortV1 {
-    size: u32,
-    reserved: u32,
-    endpoint: u64,
-    owner_hwnd: u64,
-    owner_pid: u32,
-    broker_pid: u32,
-}
-const _: () = assert!(size_of::<LocalCardPortV1>() == 32);
-type BindLocalCardPort = unsafe extern "C" fn(*mut c_void, *const LocalCardPortV1) -> i32;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum PasswordCardLaunch { NotRequested, Unavailable, Ready }
-
 struct HostInner {
     _module: Arc<ExactModule>,
     host: NonZeroUsize,
     replace: Replace,
     read: ReadIdentity,
     input_granted: Option<InputGranted>,
-    paired_join: Option<SealPairedJoin>,
     local_password_setup: Option<LocalPasswordSetup>,
     local_password_view: Option<LocalPasswordView>,
-    local_password_card: Option<LocalPasswordCard>,
-    local_password_editor: Option<LocalPasswordEditor>,
-    password_presentation: Option<CardIdCall>,
-    password_presence: Option<PasswordPresenceCall>,
-    password_input_policy: Option<CardIdCall>,
-    bind_local_card_port: Option<BindLocalCardPort>,
-    card_port_attempted: std::sync::atomic::AtomicBool,
     stop: RequestStop,
     destroy: Destroy,
 }
@@ -284,11 +222,6 @@ impl CrossDeskWindowsHost {
         // Older qualified dev closures have no input proof. They may
         // still authenticate/signaling, but never assert input allowed.
         let input_granted = unsafe { module.symbol(c"sunday_crossdesk_host_v1_input_granted") };
-        let paired_join = if deployment == SignalDeployment::OfficialApproved && !local_setup {
-            unsafe { module.symbol(c"sunday_crossdesk_host_v1_seal_paired_join") }
-        } else {
-            None
-        };
         // The normal official host alone can accept an interactive setup request.
         // Both exports are required; older builds still run their normal host.
         let local_password_setup = if deployment == SignalDeployment::OfficialApproved
@@ -309,27 +242,6 @@ impl CrossDeskWindowsHost {
             let request = unsafe { module.symbol(c"sunday_crossdesk_host_v1_request_local_password_view") };
             let available = unsafe { module.symbol(c"sunday_crossdesk_host_v1_local_password_view_available") };
             request.zip(available).map(|(request, available)| LocalPasswordView { request, available })
-        } else { None };
-        let (local_password_card, password_input_policy) =
-            if deployment == SignalDeployment::OfficialApproved && !local_setup {
-                let show = unsafe { module.symbol(c"sunday_crossdesk_host_v1_show_local_password_card") };
-                let refresh = unsafe { module.symbol(c"sunday_crossdesk_host_v1_refresh_local_password_card") };
-                let hide = unsafe { module.symbol(c"sunday_crossdesk_host_v1_hide_local_password_card") };
-                let card = show.zip(refresh).zip(hide)
-                    .map(|((show,refresh),hide)| LocalPasswordCard { show,refresh,hide });
-                (card, unsafe { module.symbol(c"sunday_crossdesk_host_v1_local_password_input_policy") })
-            } else { (None,None) };
-        let (local_password_editor, password_presentation, password_presence) =
-            if deployment == SignalDeployment::OfficialApproved && !local_setup {
-                let open = unsafe { module.symbol(c"sunday_crossdesk_host_v1_open_local_password_editor") };
-                let refresh = unsafe { module.symbol(c"sunday_crossdesk_host_v1_refresh_local_password_editor") };
-                let cancel = unsafe { module.symbol(c"sunday_crossdesk_host_v1_cancel_local_password_editor") };
-                (open.zip(refresh).zip(cancel).map(|((open,refresh),cancel)| LocalPasswordEditor{open,refresh,cancel}),
-                 unsafe {module.symbol(c"sunday_crossdesk_host_v1_local_password_card_presentation")},
-                 unsafe {module.symbol(c"sunday_crossdesk_host_v1_local_password_presence")})
-            } else { (None,None,None) };
-        let bind_local_card_port = if deployment == SignalDeployment::OfficialApproved && !local_setup {
-            unsafe { module.symbol(c"sunday_crossdesk_host_v1_bind_local_password_card_port") }
         } else { None };
         load!(stop, c"sunday_crossdesk_host_v1_request_stop");
         load!(destroy, c"sunday_crossdesk_host_v1_destroy");
@@ -354,16 +266,8 @@ impl CrossDeskWindowsHost {
             replace,
             read,
             input_granted,
-            paired_join,
             local_password_setup,
             local_password_view,
-            local_password_card,
-            local_password_editor,
-            password_presentation,
-            password_presence,
-            password_input_policy,
-            bind_local_card_port,
-            card_port_attempted: std::sync::atomic::AtomicBool::new(false),
             stop,
             destroy,
         });
@@ -375,37 +279,6 @@ impl CrossDeskWindowsHost {
             inner,
             worker: Some(worker),
         })
-    }
-
-    /// Only legal equivalent of registering this process's confined local native card in
-    /// its existing Tauri parent. Does not read a password or start media.
-    pub fn bind_private_card_from_launch(&self) -> PasswordCardLaunch {
-        use crate::local_port_win::{Process,owner_connect_to_parent,parent_pid,pid};
-        use std::os::windows::io::AsRawHandle;
-        use std::sync::atomic::Ordering;
-        let name=std::env::var_os("SUNDAY_CARD_PORT_NAME");
-        let hwnd=std::env::var_os("SUNDAY_CARD_OWNER_HWND");
-        if name.is_none() && hwnd.is_none(){return PasswordCardLaunch::NotRequested;}
-        if self.inner.card_port_attempted.swap(true,Ordering::AcqRel){return PasswordCardLaunch::Unavailable;}
-        let bound=(||{
-            let name=name?.into_string().ok()?;
-            let h=hwnd?.into_string().ok()?;
-            if h.is_empty() || h.len()>20 || !h.bytes().all(|b|b.is_ascii_digit()){return None;}
-            let owner_hwnd=h.parse::<u64>().ok().filter(|x|*x!=0)?;
-            let bind=self.inner.bind_local_card_port?;
-            let owner=Process::open(parent_pid().ok()?).ok()?;
-            let endpoint=owner_connect_to_parent(&name,&owner).ok()?;
-            let packet=LocalCardPortV1 {
-                size:size_of::<LocalCardPortV1>() as u32,reserved:0,
-                endpoint:endpoint.as_raw_handle() as usize as u64,
-                owner_hwnd, owner_pid:owner.id(), broker_pid:pid(),
-            };
-            // This function owns only the endpoint argument during the call.
-            // Native repeats peer checks and copies its confined handle before
-            // reporting 0. Rust closes the short broker-side argument normally.
-            (unsafe {bind(self.inner.raw(),&packet)} == 0).then_some(())
-        })();
-        if bound.is_some(){PasswordCardLaunch::Ready}else{PasswordCardLaunch::Unavailable}
     }
 
     /// Only from the trusted active pairing owner. Native admissions and
@@ -426,28 +299,6 @@ impl CrossDeskWindowsHost {
             "native pairing update denied"
         );
         Ok(())
-    }
-
-    pub fn supports_paired_join(&self) -> bool {
-        self.inner.paired_join.is_some()
-    }
-
-    /// Only the authenticated native pairing broker after the two-party commit.
-    /// The ABI has no plaintext output, configuration path or WebView command.
-    pub fn seal_paired_join(&self, generation: u64, wire: &str, native_key: &str, session: &str,
-                            modulus: &[u8; 256]) -> Result<[u8; 256]> {
-        let seal = self.inner.paired_join.context("Native paired admission unavailable")?;
-        let pair = Pair {
-            wire: wire.as_ptr(), wire_len: wire.len(),
-            native_trust_key: native_key.as_ptr(), native_trust_key_len: native_key.len(),
-        };
-        let mut out = [0u8; 256];
-        let status = unsafe {
-            seal(self.inner.raw(), generation, &pair, session.as_ptr(), session.len(),
-                 modulus.as_ptr(), modulus.len(), out.as_mut_ptr(), out.len())
-        };
-        ensure!(status == 0 && out.iter().any(|b| *b != 0), "Native paired admission denied");
-        Ok(out)
     }
 
     pub fn current_input_granted(&self, generation: u64, wire: &str, key: &str) -> bool {
@@ -491,50 +342,6 @@ impl CrossDeskWindowsHost {
             -2 => LocalPasswordViewRequest::Busy,
             _ => LocalPasswordViewRequest::Unavailable,
         }
-    }
-
-    /// Local broker parent-pipe commands only; the DLL rechecks instant native
-    /// owner HWND and geometry, foreground, login, and remote interaction gates.
-    pub fn supports_local_password_card(&self) -> bool {
-        self.inner.local_password_card.is_some() && self.inner.password_presentation.is_some()
-    }
-    pub fn supports_local_password_editor(&self) -> bool { self.inner.local_password_editor.is_some() }
-
-    /// Legacy unknown (None) or a newer native passive presence fact.
-    pub fn local_password_presence(&self) -> Option<Option<bool>> {
-        let get = self.inner.password_presence?;
-        Some(match unsafe {get(self.inner.raw())} { 1 => Some(false), 2 => Some(true), _ => None })
-    }
-    pub fn local_password_card_presentation(&self, id:u64) -> Option<&'static str> {
-        let check=self.inner.password_presentation?;
-        Some(match unsafe {check(self.inner.raw(), id)} { 1=>"pending", 2=>"visible", _=>"not-visible" })
-    }
-    pub fn local_password_editor_command(&self, verb:&str, a:&PasswordCardAnchor) -> &'static str {
-        let Some(editor)=self.inner.local_password_editor.as_ref() else {return "unsupported";};
-        let host=self.inner.raw();
-        editor_status(match verb {
-            "edit" => unsafe {(editor.open)(host,a)},
-            "refresh" => unsafe {(editor.refresh)(host,a)},
-            "cancel" => unsafe {(editor.cancel)(host,a.request_id)},
-            _ => return "unavailable",
-        })
-    }
-
-    pub fn local_password_card_command(&self, verb: &str, a: &PasswordCardAnchor) -> &'static str {
-        let Some(card) = self.inner.local_password_card.as_ref() else { return "unsupported"; };
-        let host = self.inner.raw();
-        match verb {
-            "show" => card_status(unsafe { (card.show)(host, a) }),
-            "refresh" => card_status(unsafe { (card.refresh)(host, a) }),
-            "hide" => card_status(unsafe { (card.hide)(host, a.request_id) }),
-            _ => "invalid",
-        }
-    }
-    /// Only confirmed, still-current non-secret uppercase mode can be used.
-    pub fn uppercase_password_input_confirmed(&self, generation: u64) -> bool {
-        generation != 0 && self.inner.password_input_policy.is_some_and(|read| unsafe {
-            read(self.inner.raw(),generation) == 1
-        })
     }
 
     /// Read the original outcome from the same live host, without touching credentials.

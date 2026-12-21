@@ -57,7 +57,7 @@ fn hydrate_usage_in_place_conn(
     let Some(core) = state.get_mut("core").and_then(|c| c.as_object_mut()) else {
         return Ok(false);
     };
-    // (版本 2 才回填 context_metrics；
+    // user:“不应该有任何理由出现暂无上下文”+(版本 2 才回填 context_metrics；
     // 版本 1 的旧会话要再走一遍，才能把漏掉的上下文占用补回来。)
     if core
         .get("resource_usage_version")
@@ -160,7 +160,7 @@ fn hydrate_usage_in_place_conn(
                         .map(|a| !a.is_empty())
                         .unwrap_or(false);
                 if !has_context && has_usage {
-                    // (stderr 进 backend.log。)
+                    // user:“以后遇到这个记得在日志内报错”+(stderr 进 backend.log。)
                     eprintln!(
                         "context metrics missing after resource usage hydration: thread={} turn={}",
                         thread_id, tid

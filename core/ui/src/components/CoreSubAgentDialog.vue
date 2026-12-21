@@ -19,7 +19,6 @@
               role="status"
               aria-live="polite"
             >
-              <SundayStatusMark :size="16" :kind="taskStatusKind(run.status)" />
               {{ statusLabel(run.status) }}
             </span>
           </Transition>
@@ -89,7 +88,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
@@ -299,6 +297,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #f2efeb) 14%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background, #111);
   color: var(--theme-main-text, #f2efeb);
   padding: 0;
@@ -345,9 +344,6 @@ onBeforeUnmount(() => {
 }
 
 .core-sub-agent-dialog__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   color: color-mix(in srgb, var(--theme-main-text, currentColor) 58%, transparent);
   font-size: .75rem;
   font-weight: 650;
@@ -369,7 +365,7 @@ onBeforeUnmount(() => {
   transform: translateY(2px);
 }
 
-.core-sub-agent-dialog__status.is-running { color: var(--theme-main-text); }
+.core-sub-agent-dialog__status.is-running { color: var(--green, #32d17d); }
 .core-sub-agent-dialog__status.is-pending { color: var(--orange, #ff9142); }
 .core-sub-agent-dialog__status.is-error { color: var(--red, #f5555d); }
 

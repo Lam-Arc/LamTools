@@ -5,7 +5,7 @@
       <p>{{ t("启用后 generate_image 工具才会上传工具集；未启用时调用会被拦截。") }}</p>
     </header>
 
-    <p v-if="error" class="skill-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+    <p v-if="error" class="skill-error" role="alert">{{ error }}</p>
 
     <article class="setting-card agent-toggle">
       <div class="agent-toggle-row">
@@ -70,18 +70,16 @@
         />
       </label>
 
-      <p v-if="saved" class="hook-meta" role="status"><SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
+      <p v-if="saved" class="hook-meta" role="status"><Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
     </article>
   </section>
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { onMounted, reactive, ref } from 'vue'
-import { ToggleLeft, ToggleRight } from 'lucide-vue-next'
+import { Check, ToggleLeft, ToggleRight } from 'lucide-vue-next'
 
 const props = defineProps<{
   requestRpc: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
@@ -199,6 +197,7 @@ onMounted(fetchConfig)
   margin: 0;
   padding: 9px 12px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--red) 22%, transparent);
   background: color-mix(in srgb, var(--red) 10%, transparent);
   color: color-mix(in srgb, var(--red) 64%, var(--settings-main-text, #fff));
@@ -226,6 +225,7 @@ onMounted(fetchConfig)
   width: 100%;
   padding: 7px 10px;
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);

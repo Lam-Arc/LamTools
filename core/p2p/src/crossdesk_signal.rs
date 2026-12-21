@@ -79,7 +79,7 @@ pub(crate) fn serve(
     permitted: Arc<dyn Fn(&str) -> bool + Send + Sync>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
-        // (沿用现有 Iroh 连接，只把原版信令转交本机 CrossDesk 服务)。
+        // user:“其余依旧使用 sunday 本身”+(沿用现有 Iroh 连接，只把原版信令转交本机 CrossDesk 服务)。
         while let Ok((send, mut recv)) = link.accept_bi().await {
             let hello = time::timeout(OPEN_TIMEOUT, read_session(&mut recv)).await;
             let Ok(Ok(session)) = hello else { continue };

@@ -72,7 +72,7 @@ CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     "libraryfs.file.operate",
     "libraryfs.open",
     "libraryfs.reveal",
-    # (原目录笔记通过同一实时入口访问)。
+    # user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(原目录笔记通过同一实时入口访问)。
     "libraryfs.notes.list",
     "libraryfs.notes.read",
     "libraryfs.notes.save",
@@ -104,7 +104,7 @@ CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     "config.provider.update",
     "config.provider.delete",
     "config.models.list",
-    # (设置页可通过桌面实时连接保存后台模型。)
+    # user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+(设置页可通过桌面实时连接保存后台模型。)
     "config.models.background",
     "config.models.usage",
     "config.model.create",

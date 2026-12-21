@@ -17,7 +17,6 @@ folder, and starting it does not rewrite it.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -139,13 +138,10 @@ class _PlanStartLLM:
         self.completions: list[LLMRequest] = []
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
-        """The bound-goal completion check asks the model whether the goal is met."""
+        """A non-stream fallback is not expected on this scripted startup path."""
 
         self.completions.append(request)
-        return LLMResponse(
-            content=json.dumps({"status": "complete", "summary": "清单已装好"}),
-            finish_reason="stop",
-        )
+        raise AssertionError("the plan-start contract must complete over its scripted stream")
 
     async def stream(self, request: LLMRequest):
         self.requests.append(request)
@@ -275,6 +271,26 @@ class _Harness:
         assert result.status == "ok", result.payload
         return dict(result.payload)
 
+    async def answer_goal_approval(self, waiting: dict[str, Any], action: str) -> dict[str, Any]:
+        """Respond to the specific pending call, just like the session approval UI."""
+        assert waiting["decision"] == "wait"
+        requests = [
+            e["payload"] for e in waiting["events"] if e["name"] == "runtime.approval_request"
+        ]
+        assert len(requests) == 1 and requests[0]["tool_name"] == "goal"
+        request_id = requests[0]["request_id"]
+        assert request_id
+        assert not await self.goal_manager.list(thread_id=THREAD_ID)
+        response = await self.catalog.execute(
+            "approval.respond",
+            {"thread_id": THREAD_ID, "request_id": request_id, "decision": action},
+        )
+        assert response.status == "ok", response.payload
+        assert response.payload["run_id"] == waiting["run_id"]
+        assert response.payload["turn_id"] == waiting["turn_id"]
+        assert response.payload["decision"] == "done", response.payload
+        return response.payload
+
     async def checklist(self) -> dict[str, Any]:
         state = await self.state_store.get(THREAD_ID)
         assert state is not None, "the turn left no runtime state"
@@ -298,7 +314,8 @@ async def test_starting_a_ready_plan_installs_its_goal_and_steps_and_leaves_it_a
     llm = _PlanStartLLM(plan_relative=PLAN_RELATIVE)
     harness = _Harness(tmp_path, llm)
     plan_path = harness.write_ready_plan()
-    document_before = plan_path.read_text(encoding="utf-8")
+    original_bytes = plan_path.read_bytes()
+    document_before = original_bytes.decode("utf-8")
 
     prompt = _ui_plan_start_prompt({"title": "导出显示进度", "path": PLAN_RELATIVE})
     payload = await harness.run_start_turn(prompt)
@@ -327,10 +344,32 @@ async def test_starting_a_ready_plan_installs_its_goal_and_steps_and_leaves_it_a
     assert [step["status"] for step in installed[1:]] == ["pending", "pending"]
 
     # 4. The goal's completion criteria were installed too, as the run's goal.
+    # Default Ask mode deliberately pauses goal.create (level 2) after
+    # write_checklist (level 1); the first turn.start response is not terminal.
+    resumed = await harness.answer_goal_approval(payload, "approve_once")
+    displayed = await harness.catalog.execute("goal.list", {"thread_id": THREAD_ID})
+    assert displayed.status == "ok" and len(displayed.payload["goals"]) == 1
+    goal_receipts = [
+        e["payload"] for e in resumed["events"]
+        if e["name"] == "runtime.tool.finished" and e["payload"].get("tool_name") == "goal"
+    ]
+    assert len(goal_receipts) == 1 and goal_receipts[0]["status"] == "ok"
     goals = await harness.goal_manager.list(thread_id=THREAD_ID)
-    assert len(goals) == 1
+    assert len(goals) == 1 and goals[0].id == displayed.payload["goals"][0]["id"]
+    state = await harness.state_store.get(THREAD_ID)
+    assert state is not None and state.metadata.get("goal_id") == goals[0].id
+    assert goals[0].thread_id == THREAD_ID
     assert goals[0].objective == "导出过程对用户可见"
     assert list(goals[0].completion_criteria) == ["导出时能看到百分比", "进度到 100% 后文件完整"]
+
+    request_id = next(
+        e["payload"]["request_id"] for e in payload["events"] if e["name"] == "runtime.approval_request"
+    )
+    replay = await harness.catalog.execute(
+        "approval.respond", {"thread_id": THREAD_ID, "request_id": request_id, "decision": "approve_once"}
+    )
+    assert replay.status == "error"
+    assert len(await harness.goal_manager.list(thread_id=THREAD_ID)) == 1
 
     # 5. What the run renders as the plan part is the same checklist.
     snapshots = [
@@ -340,18 +379,35 @@ async def test_starting_a_ready_plan_installs_its_goal_and_steps_and_leaves_it_a
         and isinstance(event["payload"].get("metadata"), dict)
         and event["payload"]["metadata"].get("checklist_snapshot") is True
     ]
-    assert snapshots, "the checklist was never projected for the UI"
+    assert len(snapshots) == 1, "the UI should receive one authoritative checklist while approval is pending"
     projected = snapshots[-1]["payload"]["metadata"]["task_plan"]
     assert projected["goal"] == checklist["goal"]
-    assert [step["id"] for step in projected["steps"]] == [step["id"] for step in installed]
+    assert projected["steps"] == installed
 
     # 6. Starting is not editing: the plan file keeps its bytes.
-    assert plan_path.read_text(encoding="utf-8") == document_before, "starting the plan rewrote the plan document"
+    assert plan_path.read_bytes() == original_bytes, "starting the plan rewrote the plan document"
 
     # 7. No file change was required to get here — only reads and run state.
-    tool_results = [item for item in payload["run_items"] if item["kind"] == "tool_result"]
-    assert {item["payload"].get("tool_name") for item in tool_results} <= {
+    tool_results = [
+        item for part in (payload, resumed) for item in part["run_items"] if item["kind"] == "tool_result"
+    ]
+    assert {item["payload"].get("tool_name") for item in tool_results} == {
         "read_file",
         "write_checklist",
         "goal",
     }
+
+
+async def test_declining_plan_goal_keeps_checklist_but_does_not_create_goal(tmp_path):
+    llm = _PlanStartLLM(plan_relative=PLAN_RELATIVE)
+    harness = _Harness(tmp_path, llm)
+    plan_path = harness.write_ready_plan()
+    original_bytes = plan_path.read_bytes()
+    prompt = _ui_plan_start_prompt({"title": plan_path.stem, "path": PLAN_RELATIVE})
+    waiting = await harness.run_start_turn(prompt)
+    before = await harness.checklist()
+    await harness.answer_goal_approval(waiting, "deny")
+    displayed = await harness.catalog.execute("goal.list", {"thread_id": THREAD_ID})
+    assert displayed.status == "ok" and displayed.payload["goals"] == []
+    assert (await harness.checklist())["steps"] == before["steps"]
+    assert plan_path.read_bytes() == original_bytes

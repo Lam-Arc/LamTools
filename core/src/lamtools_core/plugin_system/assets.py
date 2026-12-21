@@ -52,7 +52,7 @@ def media_type_for(path: Path) -> str:
     return MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
 
 
-# (HTML 可以加载同插件的资源，系统操作经宿主转发)。
+# user:“插件页面的自由开发和使用（浏览器直接渲染）”+(HTML 可以加载同插件的资源，系统操作经宿主转发)。
 def plugin_document_security_headers(origin: str, plugin_name: str) -> dict[str, str]:
     assets = f"{origin}/api/core/plugin-system/{quote(plugin_name, safe='')}/assets/"
     policy = (

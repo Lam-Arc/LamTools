@@ -13,6 +13,7 @@
     "jsx": "preserve",
     "baseUrl": ".",
     "paths": {
+      "@/*": ["../ui/src/*"],
       "@lamtools/ui": ["../ui/src/index.ts"],
       "@lamtools/ui/*": ["../ui/src/*"],
       "@lamtools/bundled-workflow-ui": ["../src/lamtools_core/plugins/bundled/workflow/ui/index.ts"],

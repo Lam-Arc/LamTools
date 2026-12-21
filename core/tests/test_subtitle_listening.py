@@ -299,3 +299,79 @@ def test_ordinary_dictation_ignores_submission_event(clock):
     assert event(store, "start", "ordinary")["accepted"]
     assert not event(store, "submit", "ordinary", submitted="Ignore", text="")["accepted"]
     assert "submitted" not in state(store)["listening"]
+
+def test_realtime_divider_ends_with_its_session_not_with_the_intro(clock, monkeypatch):
+    from types import SimpleNamespace
+
+    from lamtools_core.local_models.realtime import Conversation
+
+    monkeypatch.setattr(presets, "TEXT_PRESETS", presets.DesktopText())
+    app = FastAPI()
+    app.include_router(create_core_router(), prefix="/api/core")
+    realtime = SimpleNamespace(session=None)
+    app.state.local_realtime = realtime
+    client = TestClient(app, client=("127.0.0.1", 60001))
+    base = "/api/core/overlay/presets"
+
+    def intro(kind, session):
+        payload = {"kind": kind, "session": session}
+        if kind != "cancel":
+            payload["locale"] = "zh-CN"
+        return client.post(base + "/realtime-intro", json=payload).json()["accepted"]
+
+    def divider():
+        return bool(client.get(base).json().get("realtime_sharing", {}).get("subtitle_divider"))
+
+    def startup(session):
+        assert intro("start", session.id)
+        assert not divider()
+        assert not intro("ready", session.id)
+        session.telemetry["firstFrameReceivedAt"] = 1
+        assert not divider()  # A grabbed screen is not a ready microphone.
+        assert intro("ready", session.id)
+        assert divider()
+
+    first = realtime.session = Conversation("e" * 32, None)
+    startup(first)
+    clock[0] += 4
+    result = client.get(base).json()
+    assert "realtime_intro" not in result
+    assert result["subtitle"] is None  # Don't put a visual spacer in the subtitle/TTS queue.
+    assert divider()
+    assert intro("cancel", first.id)   # Normal exit, long after the intro expired.
+    assert not divider()
+
+    next_run = realtime.session = Conversation("d" * 32, None)
+    startup(next_run)
+    assert not intro("cancel", first.id)
+    assert divider()                   # A delayed old exit cannot remove a fresh indicator.
+    next_run.error = "capture ended"
+    assert not divider()
+    realtime.session = None            # Backend close/hard loss, without a UI cancellation.
+    assert not divider()
+
+
+def test_realtime_subtitle_backdrop_follows_saved_preference_only_when_ready(clock, monkeypatch, isolated_config_root):
+    from types import SimpleNamespace
+
+    from lamtools_core.config.realtime_preferences import REALTIME_NAMESPACE
+    from lamtools_core.config.settings_store import set_setting
+
+    monkeypatch.setattr(presets, "TEXT_PRESETS", presets.DesktopText())
+    app = FastAPI()
+    app.include_router(create_core_router(), prefix="/api/core")
+    client = TestClient(app, client=("127.0.0.1", 60001))
+    url = "/api/core/overlay/presets"
+    active = SimpleNamespace(
+        id="fixture", error=None, telemetry={"firstFrameReceivedAt": 1000},
+        monitor=None, subtitle_divider_ready=False,
+    )
+    app.state.local_realtime = SimpleNamespace(session=active)
+    set_setting(REALTIME_NAMESPACE, {"subtitle_backdrop": True})
+    assert "subtitle_backdrop" not in client.get(url).json()["realtime_sharing"]
+    active.subtitle_divider_ready = True
+    assert client.get(url).json()["realtime_sharing"]["subtitle_backdrop"] is True
+    set_setting(REALTIME_NAMESPACE, {"subtitle_backdrop": False})
+    assert client.get(url).json()["realtime_sharing"]["subtitle_backdrop"] is False
+    app.state.local_realtime.session = None
+    assert "realtime_sharing" not in client.get(url).json()

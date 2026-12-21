@@ -186,6 +186,7 @@ onBeforeUnmount(() => {
   padding: 20px 24px;
   border: 1px solid rgba(238, 243, 251, 0.14);
   border-radius: 14px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(20, 23, 28, 0.94);
   text-align: center;
 }
@@ -207,6 +208,7 @@ onBeforeUnmount(() => {
   padding: 7px 18px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(238, 243, 251, 0.9);
   color: #14171c;
   font: inherit;

@@ -137,3 +137,28 @@ async def test_realtime_settings_rpc_round_trip_and_validation(isolated_config_r
     assert realtime_constraints() == content
     assert (await catalog.execute("settings.update", {"namespace": REALTIME_NAMESPACE, "value": {"constraints": ""}})).status == "ok"
     assert realtime_constraints() == ""
+
+
+@pytest.mark.asyncio
+async def test_realtime_subtitle_backdrop_persists_and_does_not_replace_rules(isolated_config_root: Path) -> None:
+    from lamtools_core.config.operations import build_config_operation_catalog
+    from lamtools_core.config.realtime_preferences import REALTIME_NAMESPACE, realtime_subtitle_backdrop
+
+    def payload(value: dict) -> dict:
+        return {"namespace": REALTIME_NAMESPACE, "value": value}
+
+    assert realtime_subtitle_backdrop() is False
+    catalog = build_config_operation_catalog()
+    assert (await catalog.execute("settings.update", payload({"constraints": "Keep this"}))).status == "ok"
+    assert (await catalog.execute("settings.update", payload({"subtitle_backdrop": True}))).status == "ok"
+    assert realtime_subtitle_backdrop() is True
+    reopened = build_config_operation_catalog()
+    value = (await reopened.execute("settings.get", {"namespace": REALTIME_NAMESPACE})).payload["value"]
+    assert value == {"constraints": "Keep this", "subtitle_backdrop": True}
+    for invalid in ("true", 1, None):
+        assert (await reopened.execute("settings.update", payload({"subtitle_backdrop": invalid}))).status == "error"
+    assert (await reopened.execute("settings.update", payload({"constraints": "Still here"}))).status == "ok"
+    assert realtime_subtitle_backdrop() is True
+    assert (await reopened.execute("settings.update", payload({"subtitle_backdrop": False}))).status == "ok"
+    assert realtime_subtitle_backdrop() is False
+    assert get_setting(REALTIME_NAMESPACE) == {"constraints": "Still here", "subtitle_backdrop": False}

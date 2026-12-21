@@ -92,6 +92,7 @@ const durationLabel = computed(() => formatDuration(props.durationMs))
   padding: 0 8px;
   border: 1px solid var(--ms-proc-border-color, var(--line, currentColor));
   border-radius: var(--ms-proc-radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(
     in srgb,
     var(--ms-proc-fill-color, var(--theme-main-text, currentColor)) calc(var(--ms-proc-fill-alpha, 0) * 100%),
@@ -122,6 +123,7 @@ const durationLabel = computed(() => formatDuration(props.durationMs))
   padding: 0 8px;
   border: 1px dashed var(--ms-proc-border-color, var(--line, currentColor));
   border-radius: var(--ms-proc-radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, currentColor) 62%, transparent);
   font: inherit;
@@ -147,6 +149,7 @@ const durationLabel = computed(() => formatDuration(props.durationMs))
   height: 22px;
   padding: 0 8px;
   border-radius: var(--ms-proc-radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--kv-tone, currentColor) 34%, transparent);
   background: color-mix(in srgb, var(--kv-tone, currentColor) 12%, transparent);
   color: color-mix(in srgb, var(--kv-tone, currentColor) 82%, var(--theme-main-text, currentColor));
@@ -171,6 +174,7 @@ const durationLabel = computed(() => formatDuration(props.durationMs))
   width: 5px;
   height: 5px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--kv-tone, currentColor);
 }
 

@@ -58,6 +58,38 @@ async def test_project_root_resolution_supports_synchronous_cli_session_store(tm
     assert root == (tmp_path / "project").resolve()
 
 
+# user:“最好修复一下这个 bug”+(已打开的兜底会话发消息时也恢复缺失工作目录。)
+@pytest.mark.asyncio
+async def test_existing_fallback_session_recovers_folder_before_turn(tmp_path):
+    fallback = tmp_path / "MyProject"
+    db = await open_core_app_db(tmp_path / "core.db")
+    try:
+        project, _ = await db.project_store.ensure_fallback_project(fallback)
+        session = await db.project_store.create_session(project.id)
+        fallback.rmdir()
+
+        class Model:
+            async def complete(self, request):
+                raise AssertionError("use the scripted stream")
+
+            async def stream(self, request):
+                assert fallback.is_dir()
+                yield LLMStreamEvent(kind="content_delta", content="Ready")
+                yield LLMStreamEvent(kind="done")
+
+        catalog = create_core_agent_operations(
+            paths=CoreAgentPaths(data_dir=tmp_path / "agent-data", work_root=fallback),
+            model_provider=Model(),
+            session_store=CoreDbSessionStore(lambda: db),
+            restore_fallback_workspace=db.project_store.restore_fallback_workspace,
+        )
+        result = await catalog.execute("turn.start", {"thread_id": session.id, "message": "Ready?"})
+        assert result.status == "ok", result.payload
+        assert fallback.is_dir()
+    finally:
+        await db.close()
+
+
 @pytest.mark.asyncio
 async def test_bound_project_repairs_wrong_runtime_root_and_registers_without_moving_file(tmp_path):
     default_root = tmp_path / "MyProject"

@@ -861,7 +861,6 @@ export interface ThemeCSSVars {
   '--theme-backdrop-window': string
   '--theme-main-background': string
   '--theme-main-text': string
-  '--theme-state-ink': string
   '--theme-raised-face': string
   '--theme-sidebar-raised-face': string
   '--theme-main-solid': string
@@ -949,8 +948,6 @@ export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
     '--theme-backdrop-window': themeBackdropWindow(theme),
     '--theme-main-background': themeAreaBackground(theme, 'main'),
     '--theme-main-text': theme.mainText,
-    // (三态图形使用中性墨色；与按钮和强调色解耦)。
-    '--theme-state-ink': lightMain ? '#0a0a0a' : '#f5f5f5',
     '--theme-raised-face': raisedFace(theme.mainStops[0]?.color || '#111111', theme.mainText),
     '--theme-sidebar-raised-face': raisedFace(theme.backdropStops[0]?.color || '#202020', theme.backdropText),
     '--theme-main-solid': theme.mainStops[0]?.color || '#111111',

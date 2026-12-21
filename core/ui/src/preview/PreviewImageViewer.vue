@@ -36,10 +36,10 @@
       <canvas ref="marksEl" class="preview-image__marks" aria-hidden="true" />
 
       <div v-if="!ready && !failure" class="preview-image__status" role="status">
-        <SundayStatus kind="loading">正在载入图片…</SundayStatus>
+        <span class="preview-image__spinner" aria-hidden="true" />
+        <span>正在载入图片…</span>
       </div>
       <p v-if="failure" class="preview-image__error" role="alert">
-        <SundayStatusMark kind="error" :size="36" />
         <span>{{ failure }}</span>
         <button type="button" @click="reload">重试</button>
       </p>
@@ -101,8 +101,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 /**
  * 灯箱里的图片查看器（原生 `<img>`，不再交给浏览器自带的图片文档）。
  *
@@ -136,7 +134,7 @@ import {
 
 const props = withDefaults(defineProps<{
   src: string
-  // (Library 全屏沿用侧栏原图的跨源请求方式)。
+  // user:“有些无法正常预览”+(Library 全屏沿用侧栏原图的跨源请求方式)。
   crossOrigin?: 'anonymous'
   /** 文件名：alt 文本与提示都用它。 */
   name?: string
@@ -642,6 +640,19 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   pointer-events: none;
 }
 
+.preview-image__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
+  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
+  border-radius: 50%;
+  animation: preview-image-spin 900ms linear infinite;
+}
+
+@keyframes preview-image-spin {
+  to { transform: rotate(360deg); }
+}
+
 .preview-image__error {
   position: absolute;
   inset: 0;
@@ -661,6 +672,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   height: 26px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -679,6 +691,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   padding: 4px 8px;
   border: 1px solid rgba(238, 243, 251, 0.28);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(8, 10, 14, 0.85);
   color: #f4f7ff;
   font: inherit;
@@ -713,6 +726,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   padding: 4px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 92%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(1.1);
   backdrop-filter: blur(14px) saturate(1.1);
@@ -738,6 +752,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   padding: 0;
   border: 0;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 66%, transparent);
   cursor: pointer;
@@ -779,6 +794,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   padding: 0 var(--space-2);
   border: 0;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 66%, transparent);
   font: inherit;
@@ -798,6 +814,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .preview-image__spinner { animation-duration: 0ms; }
   .preview-image__tool,
   .preview-image__text { transition-duration: 0ms; }
 }

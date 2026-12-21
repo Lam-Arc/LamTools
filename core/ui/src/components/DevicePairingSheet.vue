@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-// (两端共用已确认的日出稿。这里只收集完整邀请；签发、扫码、批准和复制由各端原服务负责)。
+// user:“这个设计稿可以，做吧”+(两端共用已确认的日出稿。这里只收集完整邀请；签发、扫码、批准和复制由各端原服务负责)。
 import { computed, ref, useId, watch } from 'vue'
 import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, Monitor, QrCode, ScanLine, ShieldCheck } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
@@ -90,7 +89,7 @@ defineExpose({
         <p>{{ t('在对方电脑上打开「我的配对码」') }}</p>
       </div>
       <article v-else class="pass" :class="{ zoom }" :data-add-local="connecting ? '' : undefined">
-        <!-- (只显示父级核过设备归属的静态缩略图，切换时替换整张图，解码失败保留同高空白底)。 -->
+        <!-- user:“这个用对应设备桌面壁纸”+(只显示父级核过设备归属的静态缩略图，切换时替换整张图，解码失败保留同高空白底)。 -->
         <div v-if="!connecting && !zoom" class="landscape" data-pair-banner aria-hidden="true">
           <img v-if="wallpaper && !brokenWallpaper" :key="wallpaper" :src="wallpaper" alt=""
             decoding="async" draggable="false" @error="brokenWallpaper = true" />
@@ -133,9 +132,9 @@ defineExpose({
           </div>
         </form>
         <div class="feedback" aria-live="polite">
-          <p v-if="incomplete" role="alert"><SundayStatus kind="error">{{ t('请输入电脑上显示的完整配对码。') }}</SundayStatus></p>
-          <p v-else-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
-          <p v-else-if="status" role="status"><SundayStatus :kind="busy ? 'loading' : 'notice'">{{ status }}</SundayStatus></p>
+          <p v-if="incomplete" role="alert">{{ t('请输入电脑上显示的完整配对码。') }}</p>
+          <p v-else-if="error" role="alert">{{ error }}</p>
+          <p v-else-if="status" role="status">{{ status }}</p>
           <slot />
         </div>
         <button v-if="mobile" type="button" class="local" :disabled="busy"
@@ -147,8 +146,8 @@ defineExpose({
         <p v-else class="security"><ShieldCheck :size="16" aria-hidden="true" />{{ t('只与可信设备配对') }}</p>
       </div>
       <template v-else>
-        <p v-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
-        <p v-if="status && !copied" role="status"><SundayStatus :kind="busy ? 'loading' : 'notice'">{{ status }}</SundayStatus></p>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <p v-if="status && !copied" role="status">{{ status }}</p>
         <p v-if="ticket" class="security"><ShieldCheck :size="16" aria-hidden="true" />{{ t('仅向可信设备出示，配对后此码失效') }}</p>
         <slot />
       </template>
@@ -160,7 +159,7 @@ defineExpose({
 /* Native dialogs keep focus, Escape and the settings theme; no second overlay stack. */
 dialog.sunrise-host {
   box-sizing:border-box; margin:auto; width:min(930px, calc(100% - 52px)); max-width:none; max-height:calc(100dvh - 48px);
-  padding:0; border:0; border-radius:26px; background:var(--settings-main-solid,var(--theme-main-solid,#fff));
+  padding:0; border:0; border-radius:26px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background:var(--settings-main-solid,var(--theme-main-solid,#fff));
   color:var(--settings-main-text,var(--theme-main-text,#132643)); overflow:auto; overscroll-behavior:contain;
   box-shadow:0 20px 68px #081b3833;
 }
@@ -197,10 +196,10 @@ dialog.sunrise-host::backdrop { background:#09182961; backdrop-filter:blur(5px);
 .sunrise picture { display:contents; }
 .sunrise svg { flex-shrink:0; }
 .sunrise header { display:grid; grid-template-columns:44px 1fr 44px; align-items:center; padding:10px clamp(11px,4vw,23px); }
-.sunrise .round { width:44px; height:44px; border-radius:50%; }
+.sunrise .round { width:44px; height:44px; border-radius:50%; corner-shape: round; }
 .sunrise h2 { font-size:17px; font-weight:600; line-height:1.45; text-align:center; outline:none; }
 .sunrise p { color:var(--muted); text-align:center; font-size:14px; line-height:1.65; text-wrap:pretty; }
-.sunrise .help { padding:15px 20px 4px; margin:0 auto; width:min(90%,620px); border-radius:16px; background:var(--soft); text-align:center; }
+.sunrise .help { padding:15px 20px 4px; margin:0 auto; width:min(90%,620px); border-radius:16px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background:var(--soft); text-align:center; }
 .sunrise .help p + p { margin-top:5px; }
 .sunrise .link { font-size:14px; color:var(--accent-ink); }
 .sunrise .connect-layout { flex:1; display:flex; flex-direction:column; align-items:center; margin-inline:auto; width:min(100%,496px); padding:0 var(--pad) clamp(22px,5vh,46px); }
@@ -209,12 +208,12 @@ dialog.sunrise-host::backdrop { background:#09182961; backdrop-filter:blur(5px);
 .sunrise .hero h3 { font-size:clamp(23px,6.7vw,28px); font-weight:700; line-height:1.38; margin-top:clamp(12px,3.4vh,37px); }
 .sunrise .hero p { margin-top:8px; font-size:clamp(13px,3.4vw,14px); }
 .sunrise .actions { flex:.3 0 auto; display:flex; flex-direction:column; justify-content:center; width:100%; }
-.sunrise :is(.action,.go) { background:var(--accent); color:white; border-radius:100px; font-size:16px; font-weight:600; }
+.sunrise :is(.action,.go) { background:var(--accent); color:white; border-radius:100px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size:16px; font-weight:600; }
 .sunrise .action { min-height:54px; padding:9px 15px; width:100%; }
 .sunrise .divider { display:flex; align-items:center; gap:14px; margin:clamp(20px,3.6vh,33px) 0 16px; color:var(--muted); font-size:13px; }
 .sunrise .divider::before,.sunrise .divider::after { content:''; flex:1; background:var(--line); height:1px; }
 .sunrise .entry { display:grid; grid-template-columns:minmax(0,1fr) 52px; gap:12px; align-items:center; }
-.sunrise textarea { width:100%; height:64px; resize:none; padding:11px 14px; border-radius:16px; font-size:14px; line-height:21px; background:var(--soft); overflow-wrap:anywhere; word-break:break-all; }
+.sunrise textarea { width:100%; height:64px; resize:none; padding:11px 14px; border-radius:16px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size:14px; line-height:21px; background:var(--soft); overflow-wrap:anywhere; word-break:break-all; }
 .sunrise textarea::placeholder { color:var(--muted); line-height:40px; opacity:1; }
 .sunrise .go { width:52px; height:52px; }
 .sunrise .go:disabled { opacity:1; background:color-mix(in srgb,var(--paper) 86%,#578eea); color:var(--muted); }
@@ -225,8 +224,8 @@ dialog.sunrise-host::backdrop { background:#09182961; backdrop-filter:blur(5px);
 .sunrise .manual .go { width:100%; min-height:48px; }
 .sunrise .feedback { min-height:36px; padding-top:8px; text-align:center; }
 .sunrise [role=alert] { color:color-mix(in srgb,#f04b44 68%,var(--ink)); }
-.sunrise .local { margin-top:clamp(14px,4vh,42px); padding:16px; width:100%; border-radius:21px; gap:13px; text-align:left; background:var(--soft); }
-.sunrise .badge { display:grid; place-content:center; width:45px; height:45px; flex-shrink:0; border-radius:13px; background:var(--paper); color:var(--accent-ink); }
+.sunrise .local { margin-top:clamp(14px,4vh,42px); padding:16px; width:100%; border-radius:21px; corner-shape: var(--sunday-g2-corner, superellipse(2)); gap:13px; text-align:left; background:var(--soft); }
+.sunrise .badge { display:grid; place-content:center; width:45px; height:45px; flex-shrink:0; border-radius:13px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background:var(--paper); color:var(--accent-ink); }
 .sunrise .local strong,.sunrise .local small { display:block; }
 .sunrise .local strong { font-size:16px; font-weight:600; }
 .sunrise .local small { color:var(--muted); font-size:13px; margin-top:3px; }
@@ -234,21 +233,21 @@ dialog.sunrise-host::backdrop { background:#09182961; backdrop-filter:blur(5px);
 .sunrise .security { display:flex; align-items:center; justify-content:center; gap:6px; color:var(--muted); font-size:13px; }
 .sunrise.is-pass { background:linear-gradient(150deg,var(--paper),var(--soft) 56%,var(--paper)); }
 .sunrise .pass-layout { flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:14px; width:min(100%,452px); margin-inline:auto; padding:10px var(--pad) 24px; }
-.sunrise .pass { border-radius:24px; background:var(--paper); overflow:hidden; width:100%; text-align:center; box-shadow:0 12px 36px #1639631a; }
+.sunrise .pass { border-radius:24px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background:var(--paper); overflow:hidden; width:100%; text-align:center; box-shadow:0 12px 36px #1639631a; }
 .sunrise .landscape { width:100%; height:clamp(75px,12dvh,120px); background:linear-gradient(120deg,var(--soft),color-mix(in srgb,var(--paper) 84%,#6b91cd)); }
 .sunrise .landscape img { display:block; width:100%; height:100%; object-fit:cover; }
 .sunrise .pass h3 { display:flex; align-items:center; justify-content:center; gap:8px; padding:18px 15px 10px; font-size:16px; line-height:1.45; font-weight:600; }
-.sunrise .pass .qr { display:block; cursor:zoom-in; width:min(84%,clamp(205px,32.5dvh,292px)); margin:4px auto; aspect-ratio:1; background:white; padding:8px; border-radius:15px; }
+.sunrise .pass .qr { display:block; cursor:zoom-in; width:min(84%,clamp(205px,32.5dvh,292px)); margin:4px auto; aspect-ratio:1; background:white; padding:8px; border-radius:15px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .sunrise .pass.zoom .qr { width:94%; cursor:zoom-out; }
 .sunrise .qr img { display:block; width:100%; height:100%; object-fit:contain; }
 .sunrise .pass .instruction { padding:9px 12px 17px; font-size:13px; }
 .sunrise .copyrow { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; padding:17px 18px; border-top:1.5px dashed var(--line); position:relative; }
-.sunrise .copyrow::before,.sunrise .copyrow::after { content:''; position:absolute; top:-10px; width:20px; height:20px; border-radius:50%; background:var(--soft); }
+.sunrise .copyrow::before,.sunrise .copyrow::after { content:''; position:absolute; top:-10px; width:20px; height:20px; border-radius:50%; corner-shape: round; background:var(--soft); }
 .sunrise .copyrow::before{left:-10px}.sunrise .copyrow::after{right:-10px}
 .sunrise .copyrow input { width:100%; appearance:none; font:500 15px/1.5 var(--font-mono,monospace); text-overflow:ellipsis; overflow:hidden; padding-inline:3px; }
 .sunrise .copyrow input:focus { text-overflow:clip; }
-.sunrise .copy { background:var(--soft); color:var(--accent-ink); border-radius:50px; padding:0 14px; font-size:14px; }
-.sunrise :slotted(button) { min-height:42px; border:0; border-radius:30px; padding:6px 15px; color:var(--accent-ink); background:transparent; font:inherit; cursor:pointer; }
+.sunrise .copy { background:var(--soft); color:var(--accent-ink); border-radius:50px; corner-shape: var(--sunday-g2-corner, superellipse(2)); padding:0 14px; font-size:14px; }
+.sunrise :slotted(button) { min-height:42px; border:0; border-radius:30px; corner-shape: var(--sunday-g2-corner, superellipse(2)); padding:6px 15px; color:var(--accent-ink); background:transparent; font:inherit; cursor:pointer; }
 .sunrise :slotted(p) { margin:4px 14px 18px; color:var(--muted); font-size:14px; line-height:1.6; }
 /* The QR has its own still surface. Only the illustration on the entry side animates. */
 .sunrise .connect-layout.duplex {

@@ -54,6 +54,24 @@ class MainActivity : TauriActivity() {
   /** Hands `filesDir` over: the host keeps its runtime and its database there. */
   private external fun nativeSetFilesDir(path: String)
 
+  private external fun nativeSetTraceBuild(name: String?, code: Long)
+
+  /** Read the installed APK version once. This does not touch the trace or open any UI. */
+  @Suppress("DEPRECATION")
+  private fun registerTraceBuild() {
+    try {
+      val installed = packageManager.getPackageInfo(packageName, 0)
+      val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        installed.longVersionCode
+      } else {
+        installed.versionCode.toLong()
+      }
+      nativeSetTraceBuild(installed.versionName, code)
+    } catch (_: PackageManager.NameNotFoundException) {
+      // Build metadata is optional; don't substitute a source version or delay launch.
+    }
+  }
+
   /**
    * Offers the back press to the interface.
    *
@@ -89,6 +107,8 @@ class MainActivity : TauriActivity() {
     )
     nativeSetLibraryDir(applicationInfo.nativeLibraryDir)
     nativeSetFilesDir(filesDir.absolutePath)
+    registerTraceBuild()
+    RemoteVideoSurfaceBridge.register()
     // Touch the keystore bridge before Tauri starts. Its initialiser is what hands the
     // JavaVM to Rust, and Kotlin only initialises an object when something refers to
     // it: Rust runs its setup inside `super.onCreate`, earlier than any callback.
@@ -101,7 +121,9 @@ class MainActivity : TauriActivity() {
     // Staging the packaged runtime takes seconds the first time and does no work after
     // that; it must not delay the first frame, and the host waits for its marker before
     // it tries to install.
-    Thread({ RuntimeAssets.ensure(applicationContext) }, "sunday-runtime-assets").start()
+    RuntimeAssets.prepare(applicationContext)?.let { manifest ->
+      Thread({ RuntimeAssets.ensure(applicationContext, manifest) }, "sunday-runtime-assets").start()
+    }
     super.onCreate(savedInstanceState)
     // user:“首屏启动的画面”+(WebView 在页面画出来之前会先铺一层白底，实测冷启动第 2 秒
     // 整屏纯白；窗口背景和 WebView 自身的底色都压成同一个近黑色，这一帧就不存在了)。
@@ -169,6 +191,8 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onPause() {
+    AndroidIrohNetworkHint.stop(this)
+    RemoteVideoSurfaceBridge.onActivityPaused(this)
     super.onPause()
     LifecycleBridge.signal("pause")
     // user:“PIP 时 Activity 是 paused，wry 会 webView.onPause()，必须在回调里手动
@@ -282,11 +306,17 @@ class MainActivity : TauriActivity() {
     } catch (error: Throwable) {
       Log.w("SundayBoot", "cannot paint the window background", error)
     }
-    val paint = Runnable { webView()?.setBackgroundColor(surface) }
+    val paint = Runnable {
+      webView()?.setBackgroundColor(if (RemoteVideoSurfaceBridge.hasOutput(this)) Color.TRANSPARENT else surface)
+    }
     paint.run()
     // wry attaches the webview during its own onCreate pass; the posted call catches it.
     window?.decorView?.post(paint)
   }
+
+  internal fun remoteVideoWebView(): WebView? = webView()
+
+  internal fun restoreRemoteVideoBacking() = paintBootSurface()
 
   /** The only WebView in this window is the interface; wry puts it in the content view. */
   private fun webView(): WebView? = findViewById<View>(android.R.id.content)?.let { findWebView(it) }
@@ -308,6 +338,8 @@ class MainActivity : TauriActivity() {
    * restarted app can report what was interrupted.
    */
   override fun onStop() {
+    AndroidIrohNetworkHint.stop(this)
+    RemoteVideoSurfaceBridge.onActivityStopped(this)
     super.onStop()
     LifecycleBridge.signal("stop")
   }
@@ -315,6 +347,8 @@ class MainActivity : TauriActivity() {
   /** Visible again, in this process or in a new one. */
   override fun onResume() {
     super.onResume()
+    RemoteVideoSurfaceBridge.onActivityResumed(this)
+    AndroidIrohNetworkHint.start(this)
     LifecycleBridge.signal("resume")
     // user:“回到应用在 onResume 重查并 emit overlay-permission，界面据此刷新状态”+
     // (权限是在系统设置里改的，只有回到前台才知道结果；服务死没死也一起报)。

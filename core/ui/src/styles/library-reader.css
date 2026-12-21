@@ -1,4 +1,4 @@
-/* (两种文档共用阅读布局、排版和导航样式)。 */
+/* user:“笔记的UI应该与wiki几乎保持一致”+(两种文档共用阅读布局、排版和导航样式)。 */
 /* 三栏：窄左栏 / 正文 / 悬浮目录。整页高度交给内部各自滚动。
    没有小节的文章不占右侧空栏，正文自然铺满。 */
 .wiki-view {
@@ -32,6 +32,7 @@
   padding: 6px var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -58,6 +59,7 @@
   padding: 6px var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 72%, transparent);
   font: inherit;
@@ -78,6 +80,7 @@
   padding: 5px var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 55%, transparent);
   font: inherit;
@@ -108,6 +111,7 @@
   padding: 5px 5px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 68%, transparent);
   font: inherit;
@@ -146,6 +150,7 @@
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 72%, transparent);
   cursor: pointer;
@@ -210,6 +215,7 @@
   margin: var(--space-2) var(--space-2) var(--space-2) 0;
   padding: var(--space-2);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--text);
   --optical-glass-surface: var(--theme-main-solid);
 }
@@ -230,6 +236,7 @@
   height: 2px;
   margin: 0 2px var(--space-2);
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--text) 12%, transparent);
   overflow: hidden;
 }
@@ -238,6 +245,7 @@
   width: 100%;
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: color-mix(in srgb, var(--text) 62%, transparent);
   transform-origin: left center;
   transition: transform var(--dur-fast) linear;
@@ -257,6 +265,7 @@
   padding: 4px 6px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 55%, transparent);
   font: inherit;

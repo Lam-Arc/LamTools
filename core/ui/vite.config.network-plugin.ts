@@ -14,6 +14,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      "@": resolve(__dirname, "src"),
       vue: resolve(__dirname, "node_modules/vue"),
       "lucide-vue-next": resolve(__dirname, "node_modules/lucide-vue-next"),
     },

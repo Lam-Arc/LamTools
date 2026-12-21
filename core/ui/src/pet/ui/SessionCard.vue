@@ -438,6 +438,7 @@ function endDrag(): void {
   width: 380px;
   max-height: 460px;
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid var(--theme-main-border);
   background: var(--theme-main-background);
   background-image: var(--theme-main-image, none);
@@ -499,6 +500,7 @@ function endDrag(): void {
   max-width: min(72%, 240px);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) var(--alpha-active), transparent);
   color: var(--text);
 }
@@ -508,6 +510,7 @@ function endDrag(): void {
   height: 7px;
   flex: 0 0 auto;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--text) 35%, transparent);
 }
 
@@ -541,6 +544,7 @@ function endDrag(): void {
   cursor: pointer;
   padding: var(--space-1);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .pet-card__action:hover {
@@ -580,6 +584,7 @@ function endDrag(): void {
   gap: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
   font-size: var(--type-xs);
 }

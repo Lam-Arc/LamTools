@@ -45,7 +45,7 @@ function openMenu(event: MouseEvent) {
     ariaLabel: props.browserEntries?.length ? t('Browser 与工作区菜单') : t('切换工作区布局'),
     items: [...layouts.map(id => ({
       label: WORKSPACE_LAYOUTS[id],
-      // (Agent 沿用工作区标签的机器人图标，与 Browser 图标同列)。
+      // user:“agent无图标，修一下”+(Agent 沿用工作区标签的机器人图标，与 Browser 图标同列)。
       icon: id === 'browser' ? Globe : Bot,
       checked: layout.value === id,
       action: () => props.selectLayout ? props.selectLayout(id) : controller.setLayout(id),

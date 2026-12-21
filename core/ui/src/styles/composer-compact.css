@@ -11,6 +11,7 @@
 
 .composer-root--compact .floating-composer {
   border-radius: 9999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .composer-root--compact .composer-main-card {

@@ -20,5 +20,6 @@ function guide(item: CoreQueuedInputTrayItem) { result.value = item.text; items.
 </template>
 
 <style scoped>
-.queue-example { width: 100%; min-width: 0; }
+/* user:“上边线的中间应有一个向下的V形”+(预览为跨在上边线的按钮留出点击空间)。 */
+.queue-example { display: grid; gap: var(--space-4); width: 100%; min-width: 0; }
 </style>

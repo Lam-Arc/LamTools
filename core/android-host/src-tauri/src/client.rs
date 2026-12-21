@@ -33,12 +33,22 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Mutex as AsyncMutex, Notify};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 
+const OUTBOUND_LIMIT: usize = 64;
+
+struct Outbound {
+    id: String,
+    text: String,
+}
+
 struct Session {
-    outbound: mpsc::UnboundedSender<String>,
+    outbound: mpsc::Sender<Outbound>,
+    stopped: Notify,
+    initializing: AsyncMutex<()>,
+    handshake: Mutex<Option<Value>>,
     pending: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     /// Streams run items in the order the core produced them.
     ordered: Mutex<()>,
@@ -51,11 +61,14 @@ struct Session {
 }
 
 impl Session {
-    fn new() -> (Arc<Self>, mpsc::UnboundedReceiver<String>) {
-        let (outbound, inbound) = mpsc::unbounded_channel();
+    fn new() -> (Arc<Self>, mpsc::Receiver<Outbound>) {
+        let (outbound, inbound) = mpsc::channel(OUTBOUND_LIMIT);
         (
             Arc::new(Self {
                 outbound,
+                stopped: Notify::new(),
+                initializing: AsyncMutex::new(()),
+                handshake: Mutex::new(None),
                 pending: Mutex::new(HashMap::new()),
                 ordered: Mutex::new(()),
                 alive: AtomicBool::new(true),
@@ -73,13 +86,29 @@ impl Session {
     }
 }
 
+struct Pending<'a> {
+    session: &'a Session,
+    id: String,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut pending) = self.session.pending.lock() {
+            pending.remove(&self.id);
+        }
+    }
+}
+
+struct LinkState {
+    endpoint: (String, String),
+    target_generation: u64,
+    session: Option<Arc<Session>>,
+}
+
 pub struct CoreLink {
     app: AppHandle,
-    endpoint: Mutex<(String, String)>,
-    session: Mutex<Option<Arc<Session>>>,
-    /// The first successful `initialize` reply. Later clients get it back rather than a
-    /// second handshake, which the core would refuse on the same socket.
-    handshake: Mutex<Option<Value>>,
+    state: Mutex<LinkState>,
+    connector: AsyncMutex<()>,
     next_id: AtomicU64,
 }
 
@@ -87,51 +116,59 @@ impl CoreLink {
     pub fn new(app: AppHandle) -> Arc<Self> {
         Arc::new(Self {
             app,
-            endpoint: Mutex::new((String::new(), String::new())),
-            session: Mutex::new(None),
-            handshake: Mutex::new(None),
+            state: Mutex::new(LinkState {
+                endpoint: (String::new(), String::new()),
+                target_generation: 0,
+                session: None,
+            }),
+            connector: AsyncMutex::new(()),
             next_id: AtomicU64::new(1),
         })
     }
 
-    /// Points the link at a freshly started guest and drops the socket to the old one.
+    /// Retarget as one state transition. In-flight old connectors cannot
+    /// publish their socket or cached handshake over the restarted guest.
     pub fn retarget(&self, port: u16, token: &str) {
-        *self.endpoint.lock().expect("endpoint lock") =
-            (format!("ws://127.0.0.1:{port}/api/core/app-server"), token.to_owned());
-        self.close_session();
-    }
-
-    fn close_session(&self) {
-        if let Some(previous) = self.session.lock().expect("session lock").take() {
+        let mut state = self.state.lock().expect("link state lock");
+        state.endpoint = (format!("ws://127.0.0.1:{port}/api/core/app-server"), token.to_owned());
+        state.target_generation = state.target_generation.wrapping_add(1);
+        if let Some(previous) = state.session.take() {
+            previous.alive.store(false, Ordering::SeqCst);
+            previous.stopped.notify_one();
             previous.fail_pending();
         }
-        *self.handshake.lock().expect("handshake lock") = None;
     }
 
-    fn endpoint(&self) -> (String, String) {
-        self.endpoint.lock().expect("endpoint lock").clone()
+    fn live_session(&self) -> Option<Arc<Session>> {
+        self.state.lock().expect("link state lock").session.as_ref()
+            .filter(|session| session.is_alive()).cloned()
     }
 
-    /// Returns the live session, connecting on first use.
+    /// Only one connector per bridge; serializes simultaneous IPC first calls.
     async fn ensure_session(&self) -> Result<Arc<Session>, String> {
-        // Take the clone in its own statement: holding the guard across `close_session`
-        // would re-lock the same mutex and deadlock.
-        let existing = self.session.lock().expect("session lock").clone();
-        if let Some(session) = existing {
-            if session.is_alive() {
-                return Ok(session);
-            }
-            // The socket died under us: drop it and its cached handshake, then reconnect.
-            // The UI re-initializes on its own, so a fresh socket is enough here.
-            self.close_session();
+        if let Some(session) = self.live_session() {
+            return Ok(session);
         }
-        let (url, token) = self.endpoint();
+        let _connecting = self.connector.lock().await;
+        if let Some(session) = self.live_session() {
+            return Ok(session);
+        }
+        let ((url, token), generation) = {
+            let state = self.state.lock().expect("link state lock");
+            (state.endpoint.clone(), state.target_generation)
+        };
         if url.is_empty() {
             return Err("the core is not running yet".to_owned());
         }
         let stream = connect(&url, &token).await?;
         let (session, inbound) = Session::new();
-        *self.session.lock().expect("session lock") = Some(Arc::clone(&session));
+        {
+            let mut state = self.state.lock().expect("link state lock");
+            if state.target_generation != generation {
+                return Err("the core target changed; request not sent".to_owned());
+            }
+            state.session = Some(Arc::clone(&session));
+        }
         let app = self.app.clone();
         let driving = Arc::clone(&session);
         tauri::async_runtime::spawn(async move {
@@ -151,12 +188,16 @@ impl CoreLink {
     /// Handshake for a client, reusing the socket and moving its subscription.
     async fn initialize(&self, params: Value, timeout: Duration) -> Result<Value, String> {
         let session = self.ensure_session().await?;
-        let cached = self.handshake.lock().expect("handshake lock").clone();
+        let _initializing = session.initializing.lock().await;
+        let cached = session.handshake.lock().expect("handshake lock").clone();
         let reply = match cached {
             Some(reply) => reply,
             None => {
                 let reply = self.call_on(&session, "initialize", params.clone(), timeout).await?;
-                *self.handshake.lock().expect("handshake lock") = Some(reply.clone());
+                if !session.is_alive() {
+                    return Err("the core target changed during initialization".to_owned());
+                }
+                *session.handshake.lock().expect("handshake lock") = Some(reply.clone());
                 reply
             }
         };
@@ -190,17 +231,24 @@ impl CoreLink {
             .lock()
             .expect("pending lock")
             .insert(id.clone(), sender);
-        let frame = json!({ "id": id, "method": method, "params": params });
-        if session.outbound.send(frame.to_string()).is_err() {
-            return Err("the core connection is closed".to_owned());
+        let _pending = Pending { session, id: id.clone() };
+        let text = json!({ "id": id, "method": method, "params": params }).to_string();
+        if !session.is_alive() {
+            return Err("the core connection is closed; request not sent".to_owned());
+        }
+        match session.outbound.try_send(Outbound { id, text }) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                return Err("the core request queue is full; request not sent".to_owned());
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                return Err("the core connection is closed; request not sent".to_owned());
+            }
         }
         match tokio::time::timeout(timeout, receiver).await {
             Ok(Ok(value)) => Ok(value),
-            Ok(Err(_)) => Err("the core connection dropped this request".to_owned()),
-            Err(_) => {
-                session.pending.lock().expect("pending lock").remove(&id);
-                Err(format!("the core did not answer {method} in time"))
-            }
+            Ok(Err(_)) => Err("the core connection dropped this request; result unknown".to_owned()),
+            Err(_) => Err(format!("the core did not answer {method} in time; result unknown")),
         }
     }
 }
@@ -212,18 +260,26 @@ async fn pump(
     stream: tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
-    mut inbound: mpsc::UnboundedReceiver<String>,
+    mut inbound: mpsc::Receiver<Outbound>,
 ) {
+    if !session.is_alive() { return; }
     println!("[sunday] core socket open");
     app.emit("core-event", json!({ "method": "core/connected", "payload": {} }))
         .ok();
     let (mut sink, mut source) = stream.split();
     loop {
         tokio::select! {
+            _ = session.stopped.notified() => break,
             outgoing = inbound.recv() => {
                 match outgoing {
-                    Some(text) => {
-                        if sink.send(Message::Text(text)).await.is_err() {
+                    Some(frame) => {
+                        if !session.is_alive() { break; }
+                        // The caller may have cancelled or timed out while queued.
+                        if !session.pending.lock().expect("pending lock").contains_key(&frame.id) {
+                            continue;
+                        }
+                        if !tokio::time::timeout(Duration::from_secs(10), sink.send(Message::Text(frame.text)))
+                            .await.is_ok_and(|result| result.is_ok()) {
                             break;
                         }
                     }
@@ -232,7 +288,8 @@ async fn pump(
             }
             incoming = source.next() => {
                 match incoming {
-                    Some(Ok(Message::Text(text))) => dispatch(&app, &session, &text),
+                    Some(Ok(Message::Text(text))) if session.is_alive() => dispatch(&app, &session, &text),
+                    Some(Ok(Message::Text(_))) => break,
                     Some(Ok(Message::Binary(_))) => {}
                     // An unanswered ping is a closed socket on the core side.
                     Some(Ok(Message::Ping(payload))) => {
@@ -247,11 +304,12 @@ async fn pump(
             }
         }
     }
-    session.alive.store(false, Ordering::SeqCst);
+    let was_current = session.alive.swap(false, Ordering::SeqCst);
     session.fail_pending();
     println!("[sunday] core socket closed");
-    app.emit("core-event", json!({ "method": "core/disconnected", "payload": {} }))
-        .ok();
+    if was_current {
+        app.emit("core-event", json!({ "method": "core/disconnected", "payload": {} })).ok();
+    }
 }
 
 fn dispatch(app: &AppHandle, session: &Arc<Session>, text: &str) {

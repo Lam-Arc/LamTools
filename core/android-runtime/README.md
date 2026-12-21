@@ -25,6 +25,12 @@ out/<abi>/jniLibs/<abi>/libproot.so           proot and the libraries it needs
 
 `SUNDAY_RT_CACHE` overrides the download cache (`~/.cache/sunday-rt`),
 `SUNDAY_RT_OUT` the output directory.
+`SUNDAY_RUNTIME_CORE_SRC` optionally selects an **absolute** `core/src` candidate
+snapshot for the guest. It defaults to this checkout’s `core/src`; configure it
+when the target Android build uses a separate source snapshot. `core/config`,
+`core/skills`, `pyproject.toml` and the wheel requirements stay with the checked-out
+builder. The existing manifest source hash is computed from the staged files,
+including the selected Python snapshot, never from the override path name.
 
 ## What is inside, and why
 

@@ -1500,7 +1500,7 @@ class SqlAlchemyThreadSnapshotStore:
     async def _hydrate_resource_usage(self, db: AsyncSession, state: dict[str, Any], thread_id: str) -> None:
         """Recover per-call usage from the journal for pre-history snapshots only."""
         core = state.get("core")
-        # (版本 2 才回填 context_metrics；
+        # user:“不应该有任何理由出现暂无上下文”+(版本 2 才回填 context_metrics；
         # 版本 1 的旧会话要再走一遍，才能把漏掉的上下文占用补回来。)
         if not isinstance(core, dict) or self.event_model is None:
             return
@@ -2027,7 +2027,7 @@ def _merge_resource_usage_turns(
 ) -> None:
     """Copy the journal-derived usage facts onto the stored turns.
 
-    (上下文占用与 usage 同出一份
+    user:“不应该有任何理由出现暂无上下文”+(上下文占用与 usage 同出一份
     runtime.metrics；回填时漏掉 context_metrics，资源卡就会退化成“暂无上下文”)。
     """
     turns = core.get("turns")
@@ -2049,7 +2049,7 @@ def _merge_resource_usage_turns(
 def _report_missing_context_metrics(thread_id: str, turn_id: str, turn: Any) -> None:
     """A turn with usage but no context pressure is a defect, never an empty state.
 
-    设计说明：
+    user:“不应该有任何理由出现暂无上下文，以后遇到这个记得在日志内报错”
     +(资源卡只读 turn.context_metrics；缺失时界面只能显示“暂无上下文”，
     没有任何可追的证据。把会话、回合、模型和已有的 usage 键写进错误日志)。
     """

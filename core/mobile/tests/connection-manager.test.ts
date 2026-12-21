@@ -1,23 +1,29 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { PluginListenerHandle } from '@capacitor/core'
 import type { ConnectionStatus } from '@capacitor/network'
 import type { TransportConnectionState } from '@lamtools/ui/transport'
 import { ConnectionManager } from '../src/connection/ConnectionManager'
 import type { TunnelWire } from '../src/connection/TunnelTransport'
+import { decodeTunnelFrames, encodeTunnelFrame } from '../src/connection/TunnelProtocol'
+import { MobileDiagnosticsSync } from '../src/diagnostics/MobileDiagnosticsSync'
 
 class FakeWire implements TunnelWire {
   private readonly dataListeners = new Set<(data: Uint8Array) => void>()
   private readonly stateListeners = new Set<(state: TransportConnectionState) => void>()
   private state: TransportConnectionState = 'disconnected'
 
-  constructor(private readonly failure?: Error) {}
+  constructor(private readonly failure?: Error, private readonly onSend?: (data: Uint8Array, wire: FakeWire) => void) {}
 
   async connect(): Promise<void> {
     if (this.failure) throw this.failure
     this.emitState('connected')
   }
 
-  send(_data: Uint8Array): void {}
+  send(data: Uint8Array): void { this.onSend?.(data, this) }
+
+  receive(data: Uint8Array): void {
+    for (const listener of this.dataListeners) listener(data)
+  }
 
   onData(listener: (data: Uint8Array) => void): () => void {
     this.dataListeners.add(listener)
@@ -85,6 +91,54 @@ class FakeNetworkMonitor {
 }
 
 describe('ConnectionManager route selection', () => {
+  it.each(['lan', 'relay'] as const)('automatically syncs diagnostics over a connected %s tunnel', async (path) => {
+    let sequence = 0
+    const batches: Array<{ entries: Array<{ id: number; event: string; route: string; state?: string }> }> = []
+    const diagnosticsSync = new MobileDiagnosticsSync()
+    const manager = new ConnectionManager({
+      trustedDevice,
+      account: fakeAccount(),
+      workspaceId: 'workspace-1',
+      diagnosticSink: () => {},
+      diagnosticsSync,
+      lanDiscovery: {
+        async discover() {
+          return path === 'lan' ? [{ deviceId: 'desktop-1', host: '192.168.1.21', port: 4001 }] : []
+        },
+      },
+      wireFactory: (context) => {
+        expect(context.path).toBe(path)
+        return new FakeWire(undefined, (data, wire) => {
+          const { frames: [frame] } = decodeTunnelFrames(data)
+          expect(frame.type).toBe('http.request')
+          const http = JSON.parse(frame.payload || '{}')
+          expect(http.path).toBe('/diagnostics/mobile-connection')
+          const batch = JSON.parse(atob(http.body))
+          batches.push(batch)
+          const cursor = batch.entries.at(-1)?.id ?? 0
+          queueMicrotask(() => wire.receive(encodeTunnelFrame({
+            version: 1, type: 'http.response', stream_id: frame.stream_id, request_id: frame.request_id,
+            sequence: ++sequence,
+            payload: JSON.stringify({ status: 200, body: btoa(JSON.stringify({ cursor })) }),
+          })))
+        })
+      },
+    })
+
+    try {
+      await manager.transport.connect()
+      await vi.waitFor(() => expect(batches[1].entries).toContainEqual(
+        expect.objectContaining({ event: 'state', route: path, state: 'connected' }),
+      ))
+      const send = manager.transport.connectedRequester()!
+      manager.setTrustedDevice({ ...trustedDevice, deviceId: 'other-desktop' })
+      await expect(send({ kind: 'http', method: 'POST', path: '/diagnostics/mobile-connection' })).rejects.toThrow('尚未连接')
+      expect(batches).toHaveLength(2)
+    } finally {
+      manager.close()
+    }
+  })
+
   it('only selects a LAN advertisement belonging to the paired desktop', async () => {
     const paths: string[] = []
     const manager = new ConnectionManager({

@@ -489,6 +489,7 @@ onBeforeUnmount(() => {
 .pet-settings-sector-prompt {
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -512,6 +513,7 @@ onBeforeUnmount(() => {
   padding: 8px;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .pet-settings-sector input[type='text'],
 .pet-settings-sector input:not([type]) {

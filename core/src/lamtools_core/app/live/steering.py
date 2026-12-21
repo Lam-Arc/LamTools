@@ -16,7 +16,7 @@ from .context import CoreLiveContext, CoreLiveOperationOutcome
 
 
 async def _reference_input(db: Any, items: list[dict[str, Any]], thread_id: str) -> list[dict[str, Any]]:
-    # (先核对当前会话，事件保留可持久化地址，交给模型时按 ID 取图。)
+    # user:“比如图片，可以直传”+(先核对当前会话，事件保留可持久化地址，交给模型时按 ID 取图。)
     from ..core_db import CoreAttachment
     result = [dict(item) for item in items]
     text = input_items_text(items)

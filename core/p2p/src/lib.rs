@@ -71,11 +71,3 @@ pub use watch::{PendingSend, ReliableSend, WatchOptions};
 
 #[cfg(any(windows, target_os = "android"))]
 pub mod restore_wake;
-
-// Explicitly local Windows protected-card carrier. This is not a public app API.
-#[cfg(target_os = "windows")]
-#[allow(dead_code)]
-mod local_port_win;
-#[cfg(target_os = "windows")]
-#[allow(dead_code)]
-mod typed_port;

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import uuid
@@ -61,40 +62,54 @@ class NodeExecutionPolicy:
         retry = execution.get("retry")
         retry = retry if isinstance(retry, Mapping) else {}
         raw_retries = retry.get("retries", execution.get("retries", config.get("retries", 0)))
-        try:
-            retries = max(0, int(raw_retries or 0))
-        except (TypeError, ValueError):
-            retries = 0
+        if raw_retries is None or raw_retries == "":
+            raw_retries = 0
+        if type(raw_retries) is int:
+            retries = raw_retries
+        elif isinstance(raw_retries, str) and raw_retries.isdecimal() and len(raw_retries) <= 2:
+            retries = int(raw_retries)
+        else:
+            raise ValueError("workflow retry count must be an integer from 0 to 8")
+        if not 0 <= retries <= 8:
+            raise ValueError("workflow retry count must be an integer from 0 to 8")
 
         raw_timeout = execution.get(
             "timeout_seconds",
             execution.get("timeout", config.get("timeout")),
         )
+        if isinstance(raw_timeout, bool):
+            raise ValueError("workflow timeout must be a number")
         try:
             timeout = float(raw_timeout) if raw_timeout not in (None, "") else None
-        except (TypeError, ValueError):
-            timeout = None
-        if timeout is not None and timeout <= 0:
-            timeout = None
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("workflow timeout must be a valid positive number") from None
+        if timeout == 0:
+            timeout = None  # legacy explicit 'unlimited' setting
+        if timeout is not None and (not math.isfinite(timeout) or not 0 < timeout <= 3600):
+            raise ValueError("workflow timeout must be positive and at most one hour")
 
         raw_delays = retry.get(
             "delays_seconds",
             execution.get("retry_delays_seconds", config.get("retry_delays_seconds")),
         )
         delays: list[float] = []
-        if isinstance(raw_delays, (list, tuple)):
-            for value in raw_delays:
-                try:
-                    delays.append(max(0.0, float(value)))
-                except (TypeError, ValueError):
-                    continue
-        if not delays:
-            raw_backoff = retry.get("backoff_seconds", execution.get("retry_backoff_seconds"))
-            try:
-                base = max(0.0, float(raw_backoff)) if raw_backoff is not None else 0.1
-            except (TypeError, ValueError):
-                base = 0.1
-            delays = [base * (index + 1) for index in range(retries)]
+        if raw_delays is not None and not isinstance(raw_delays, (list, tuple)):
+            raise ValueError("workflow retry_delays_seconds must be an array")
+        if raw_delays and len(raw_delays) > 8:
+            raise ValueError("at most eight workflow retry delays may be declared")
+        try:
+            if raw_delays:
+                if any(isinstance(value, bool) for value in raw_delays):
+                    raise ValueError("workflow retry delays must be numbers")
+                delays = [float(value) for value in raw_delays]
+            elif retries:
+                raw_backoff = retry.get("backoff_seconds", execution.get("retry_backoff_seconds"))
+                base = float(raw_backoff) if raw_backoff is not None else 0.1
+                delays = [base * (index + 1) for index in range(retries)]
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("workflow retry delays must be valid numbers") from None
+        if any(not math.isfinite(delay) or not 0 <= delay <= 60 for delay in delays):
+            raise ValueError("workflow retry delays must be between 0 and 60 seconds")
         return cls(max_attempts=retries + 1, timeout_seconds=timeout, retry_delays_seconds=tuple(delays))
 
     def delay_after(self, failed_attempt_index: int) -> float:

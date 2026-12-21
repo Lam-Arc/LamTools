@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { BookOpen, ChartNoAxesCombined, ChevronDown, ChevronRight, FileText, GitBranch, Pin, PinOff, Search } from 'lucide-vue-next'
@@ -179,12 +178,12 @@ function visibleChildren(course: Course): Array<{ node: KnowledgeItem; depth: nu
                   <span>{{ entry.node.name }}</span>
                 </button>
               </div>
-              <span v-if="loading.has(keyFor({ id: entry.node.id, kind: 'module' }))" class="study-tree-loading" role="status"><SundayStatusMark kind="loading" :size="16" /> {{ t("加载中…") }}</span>
-              <span v-if="failed.has(keyFor({ id: entry.node.id, kind: 'module' }))" class="study-tree-loading" role="alert"><SundayStatusMark kind="error" :size="16" /> {{ t("加载失败") }} <button class="btn btn--ghost btn--sm" type="button" @click="load({ id: entry.node.id, kind: 'module', courseId: entry.node.course_id })">{{ t("重试") }}</button></span>
+              <span v-if="loading.has(keyFor({ id: entry.node.id, kind: 'module' }))" class="study-tree-loading" role="status">{{ t("加载中…") }}</span>
+              <span v-if="failed.has(keyFor({ id: entry.node.id, kind: 'module' }))" class="study-tree-loading" role="alert">{{ t("加载失败") }} <button class="btn btn--ghost btn--sm" type="button" @click="load({ id: entry.node.id, kind: 'module', courseId: entry.node.course_id })">{{ t("重试") }}</button></span>
             </div>
           </template>
-          <span v-if="loading.has(keyFor({ id: course.id, kind: 'course' }))" class="study-tree-loading" role="status"><SundayStatusMark kind="loading" :size="16" /> {{ t("加载中…") }}</span>
-          <span v-if="failed.has(keyFor({ id: course.id, kind: 'course' }))" class="study-tree-loading" role="alert"><SundayStatusMark kind="error" :size="16" /> {{ t("加载失败") }} <button class="btn btn--ghost btn--sm" type="button" @click="load({ id: course.id, kind: 'course' })">{{ t("重试") }}</button></span>
+          <span v-if="loading.has(keyFor({ id: course.id, kind: 'course' }))" class="study-tree-loading" role="status">{{ t("加载中…") }}</span>
+          <span v-if="failed.has(keyFor({ id: course.id, kind: 'course' }))" class="study-tree-loading" role="alert">{{ t("加载失败") }} <button class="btn btn--ghost btn--sm" type="button" @click="load({ id: course.id, kind: 'course' })">{{ t("重试") }}</button></span>
         </div>
       </div>
     </section>
@@ -198,7 +197,7 @@ function visibleChildren(course: Course): Array<{ node: KnowledgeItem; depth: nu
 .study-sidebar-divider { height: 1px; margin: var(--space-2) var(--space-1); background: color-mix(in srgb, var(--theme-backdrop-text) 12%, transparent); }
 .study-pinned { display: flex; flex-direction: column; gap: var(--space-1); }
 .study-pinned-label { padding: 0 var(--space-2); color: color-mix(in srgb, var(--theme-backdrop-text) 55%, transparent); font-size: 11px; }
-.study-pinned-item { display: flex; gap: var(--space-2); align-items: flex-start; width: 100%; padding: 5px var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 78%, transparent); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.study-pinned-item { display: flex; gap: var(--space-2); align-items: flex-start; width: 100%; padding: 5px var(--space-2); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 78%, transparent); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .study-pinned-item:hover { background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); color: var(--theme-backdrop-text); }
 .study-subject-tree { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .study-tree-group, .study-tree-children { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
@@ -206,13 +205,13 @@ function visibleChildren(course: Course): Array<{ node: KnowledgeItem; depth: nu
 .study-tree-item { padding-left: calc((var(--study-tree-depth) - 1) * var(--space-3)); }
 .study-tree-row { display: flex; align-items: flex-start; gap: var(--space-1); min-width: 0; min-height: 30px; padding: 2px 0; }
 .study-tree-row--child { padding-left: var(--space-2); }
-.study-tree-arrow { display: inline-flex; flex: 0 0 24px; align-items: center; justify-content: center; min-height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 68%, transparent); cursor: pointer; }
+.study-tree-arrow { display: inline-flex; flex: 0 0 24px; align-items: center; justify-content: center; min-height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 68%, transparent); cursor: pointer; }
 .study-tree-arrow:hover { background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); color: var(--theme-backdrop-text); }
 .study-tree-arrow--placeholder { cursor: default; }
-.study-tree-label { display: inline-flex; flex: 1 1 auto; align-items: flex-start; gap: var(--space-2); min-width: 0; padding: 5px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 78%, transparent); cursor: pointer; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.study-tree-label { display: inline-flex; flex: 1 1 auto; align-items: flex-start; gap: var(--space-2); min-width: 0; padding: 5px 6px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 78%, transparent); cursor: pointer; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .study-tree-label:hover { background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); color: var(--theme-backdrop-text); }
 .study-tree-row--course .study-tree-label { color: var(--theme-backdrop-text); font-weight: 650; }
-.study-tree-status { flex: 0 0 8px; width: 8px; height: 8px; margin-top: 5px; border: 1px solid currentColor; border-radius: 50%; color: color-mix(in srgb, var(--theme-backdrop-text) 45%, transparent); }
+.study-tree-status { flex: 0 0 8px; width: 8px; height: 8px; margin-top: 5px; border: 1px solid currentColor; border-radius: 50%; corner-shape: round; color: color-mix(in srgb, var(--theme-backdrop-text) 45%, transparent); }
 .study-tree-status--pass { color: var(--green); }
 .study-tree-status--fail { color: color-mix(in srgb, var(--theme-backdrop-text) 45%, transparent); border-style: dashed; }
 .study-tree-loading { padding: var(--space-1) var(--space-4); color: color-mix(in srgb, var(--theme-backdrop-text) 60%, transparent); font-size: 12px; }

@@ -100,6 +100,7 @@ function toggleDebug(key: 'terrain' | 'colliders' | 'path' | 'velocity'): void {
   min-width: 240px;
   padding: 6px;
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(18, 20, 25, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.42);
@@ -123,6 +124,7 @@ function toggleDebug(key: 'terrain' | 'colliders' | 'path' | 'velocity'): void {
   padding: 6px 8px;
   border: none;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   text-align: left;

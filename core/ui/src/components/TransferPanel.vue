@@ -15,7 +15,7 @@
       </button>
     </header>
 
-    <p v-if="book.error.value" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ book.error.value }}</p>
+    <p v-if="book.error.value" class="sunday-page-status sunday-page-status--error" role="alert">{{ book.error.value }}</p>
 
     <!-- 传输面板：方向、文件名、进度、状态，可取消、可重试、可定位。 -->
     <ul v-if="visibleTransfers.length" class="transfer-list" data-transfer-list>
@@ -88,7 +88,7 @@
         </div>
       </li>
     </ul>
-    <p v-else-if="!book.loading.value" class="transfer-panel__empty"><SundayStatus kind="empty">{{ incomingOnly ? t('还没有收到文件。') : t('还没有传输记录。在文件上点「发送到设备」就能开始。') }}</SundayStatus></p>
+    <p v-else-if="!book.loading.value" class="transfer-panel__empty">{{ incomingOnly ? t('还没有收到文件。') : t('还没有传输记录。在文件上点「发送到设备」就能开始。') }}</p>
 
     <!-- 接收列表：预览走统一链路，定位走系统文件夹。 -->
     <div v-if="!mobile" class="transfer-received" data-transfer-received>
@@ -131,14 +131,12 @@
           </div>
         </li>
       </ul>
-      <p v-else class="transfer-panel__empty"><SundayStatus kind="empty">{{ t('还没收到过文件。对端发过来的文件会出现在这里。') }}</SundayStatus></p>
+      <p v-else class="transfer-panel__empty">{{ t('还没收到过文件。对端发过来的文件会出现在这里。') }}</p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 import { computed, ref } from 'vue'
 import SundayProgress from '@/components/SundayProgress.vue'
@@ -264,6 +262,7 @@ function preview(row: ReceivedRow): void {
   padding: 4px 10px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;
@@ -282,7 +281,7 @@ function preview(row: ReceivedRow): void {
   margin: 0;
   font-size: 12px;
   line-height: 1.6;
-  color: color-mix(in srgb, currentColor 76%, transparent);
+  opacity: 0.55;
 }
 
 .transfer-list,
@@ -299,6 +298,7 @@ function preview(row: ReceivedRow): void {
   gap: 6px;
   padding: 10px;
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 4%, transparent);
 }
 
@@ -314,6 +314,7 @@ function preview(row: ReceivedRow): void {
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 11px;
   background: color-mix(in srgb, var(--theme-main-text) 10%, transparent);
 }
@@ -339,6 +340,7 @@ function preview(row: ReceivedRow): void {
 .transfer-row__bar {
   height: 5px;
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--theme-main-text) 12%, transparent);
 }
 
@@ -424,6 +426,7 @@ function preview(row: ReceivedRow): void {
   padding: 3px 10px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 14%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;
@@ -458,6 +461,7 @@ function preview(row: ReceivedRow): void {
   gap: 10px;
   padding: 8px 10px;
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 4%, transparent);
 }
 
@@ -481,6 +485,7 @@ function preview(row: ReceivedRow): void {
   flex: none;
   padding: 0 5px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 10px;
   background: color-mix(in srgb, var(--green, #3ecf8e) 26%, transparent);
 }

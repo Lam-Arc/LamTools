@@ -293,7 +293,7 @@ def operate(
             if not source.exists():
                 results.append({"path": str(source), "status": "failed", "message": "文件不存在"})
                 continue
-            # (移回原位应跳过，把文件夹复制到自己里面应当说明原因)。
+            # user:“吃掉……文件资源管理器它们的能力”+(移回原位应跳过，把文件夹复制到自己里面应当说明原因)。
             resolved_source = source.resolve()
             if action == "move" and resolved_source.parent == resolved_destination:
                 results.append({"path": str(source), "status": "skipped", "message": "已在目标目录"})

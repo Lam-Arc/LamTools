@@ -173,7 +173,7 @@ const EVENT_BUFFER: usize = 256;
 
 /// 客户端多久发一次心跳。
 const PING_EVERY: Duration = Duration::from_secs(5);
-// (收到任何有效帧都表明对端仍在响应；只有已发出的探测才开始计时)。
+// user:“查修”+(收到任何有效帧都表明对端仍在响应；只有已发出的探测才开始计时)。
 const PING_RESPONSE_TIMEOUT: Duration = Duration::from_secs(25);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -1040,7 +1040,7 @@ impl ServerLink {
         Self::handshake_connection(endpoint, conn, trust, grants, name).await
     }
 
-    // (桌面端先分流协议，再进入原有设备握手)。
+    // user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(桌面端先分流协议，再进入原有设备握手)。
     pub async fn handshake_connection(
         endpoint: &Endpoint,
         conn: iroh::endpoint::Connection,
@@ -1354,7 +1354,7 @@ impl ServerLink {
                 }
                 incoming_frame = incoming.recv(), if inflight.len() < MAX_INFLIGHT_REPLIES => {
                     match incoming_frame {
-                        // (区分对端主动退出与传输错误，保留导致关闭的原因)。
+                        // user:“查修”+(区分对端主动退出与传输错误，保留导致关闭的原因)。
                         None => break Err(anyhow::anyhow!("传输读取任务提前结束")),
                         Some(Err(error)) => {
                             if self.conn.close_reason().as_ref().is_some_and(is_orderly_peer_close) {
@@ -1549,7 +1549,7 @@ where
 mod tests {
     use super::*;
 
-    // (尚未确认时，
+    // user:“电脑也打个新包然后完成验收，我看看操作流程和UI方不方便”+(尚未确认时，
     // 读取稍晚的客户端也要收到真正的等待/拒绝理由，且不能获得会话权限)。
     #[tokio::test]
     async fn desktop_pairing_admission_survives_a_delayed_client_read_without_granting_trust() -> Result<()> {

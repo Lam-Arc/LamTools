@@ -165,7 +165,7 @@ class DxgiCapture:
 
 
 def candidate(path):
-    # (本机显式开启 DXGI，方便同环境切回 GDI 对照)。
+    # user:“先在电脑上测，把这个延迟给压下去”+(本机显式开启 DXGI，方便同环境切回 GDI 对照)。
     if os.name != "nt" or os.environ.get(FLAG) != "1" or not path.is_absolute() or path.name != ENGINE:
         return None
     try:

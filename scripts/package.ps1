@@ -3,7 +3,7 @@
   Build the Sunday standalone desktop application and Windows setup.
 .DESCRIPTION
   Usage:
-    .\scripts\package.ps1 [-SkipTauri] [-TidePayloadDir <folder>]
+    .\scripts\package.ps1 [-SkipTauri] [-IncludeLibreOffice]
 
   Steps:
     1. Build the Core Desktop UI frontend (Vite SPA)
@@ -11,7 +11,7 @@
     3. Build the Tauri application executable without a Tauri bundle
     4. Stage the application/backend and compile the repository-owned Inno installer
 #>
-param([switch]$SkipTauri, [string]$TidePayloadDir)
+param([switch]$SkipTauri, [switch]$IncludeLibreOffice)
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -28,8 +28,6 @@ Write-Host "=== Step 1/4: Build Sunday Desktop UI frontend ===" -ForegroundColor
 
 Push-Location "$Root\core\desktop"
 try {
-    & node --test tests/realtime-session.test.mjs
-    if ($LASTEXITCODE -ne 0) { throw "Realtime STT submission contract failed." }
     & npm.cmd run build
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[FAIL] Frontend build failed." -ForegroundColor Red
@@ -80,7 +78,7 @@ try {
         --exe "$Root\core\dist\SundayCore\SundayCore.exe" `
         --port (Get-Random -Minimum 5901 -Maximum 65000)
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[FAIL] Packaged backend WebSocket/Study/native STT RPC smoke failed." -ForegroundColor Red
+        Write-Host "[FAIL] Packaged backend WebSocket/Study RPC smoke failed." -ForegroundColor Red
         exit 1
     }
     Write-Host "  Packaged backend Study RPC verified." -ForegroundColor Green
@@ -122,9 +120,12 @@ if (-not $SkipTauri) {
 
     Write-Host "`n=== Step 4/4: Sunday Inno Setup installer ===" -ForegroundColor Cyan
     $ReleaseDir = [System.IO.Path]::GetFullPath("$Root\core\desktop\src-tauri\target\release")
-    $StageDir = [System.IO.Path]::GetFullPath((Join-Path $ReleaseDir "sunday-installer\stage"))
-    $ReleasePrefix = $ReleaseDir.TrimEnd('\') + '\'
-    if (-not $StageDir.StartsWith($ReleasePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    # user:“可不可以随包分发libreOffice提供Office类能力？”+(离线版独立暂存，并为嵌套资源保留足够的 Windows 路径长度)。
+    $StageRoot = if ($IncludeLibreOffice) { Join-Path $Root '.lam\office-build' } else { Join-Path $ReleaseDir 'sunday-installer' }
+    $StageRoot = [System.IO.Path]::GetFullPath($StageRoot)
+    $StageDir = [System.IO.Path]::GetFullPath((Join-Path $StageRoot 'stage'))
+    $StagePrefix = $StageRoot.TrimEnd('\') + '\'
+    if (-not $StageDir.StartsWith($StagePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "Refusing unsafe installer stage path: $StageDir"
     }
     if (Test-Path -LiteralPath $StageDir) {
@@ -148,25 +149,14 @@ if (-not $SkipTauri) {
     }
     Copy-Item -LiteralPath $TransportBinary -Destination (Join-Path $StageDir "sunday-p2p.exe")
     Copy-Item -LiteralPath $BackendBundle -Destination (Join-Path $StageDir "sunday-backend") -Recurse
-    if ($TidePayloadDir) {
-        & "$Root\core\desktop\installer\stage-tide-compact.ps1" -PayloadDir $TidePayloadDir -BackendDir (Join-Path $StageDir "sunday-backend")
-    }
 
-    # user:“在这一次的 setup 里头再打一个清理脚本”+(安装包带上 Constant 数据库
-    # 清理入口：停进程、剥历史内联图片、裁掉过期同步日志、VACUUM)。
-    foreach ($CleanupFile in @("cleanup-constant-db.ps1", "cleanup_constant_db.py")) {
-        $CleanupSource = Join-Path "$Root\scripts" $CleanupFile
-        if (-not (Test-Path -LiteralPath $CleanupSource -PathType Leaf)) {
-            throw "Cleanup script is missing: $CleanupSource"
-        }
-        Copy-Item -LiteralPath $CleanupSource -Destination (Join-Path $StageDir $CleanupFile)
-    }
-
-    $InstallerOutput = Join-Path $ReleaseDir "bundle\inno"
+    $BundleDirectory = if ($IncludeLibreOffice) { 'inno-office' } else { 'inno' }
+    $InstallerOutput = Join-Path $ReleaseDir "bundle\$BundleDirectory"
     $InstallerBuildArgs = @{
         Version = $Version
         SourceRoot = $StageDir
         OutputDir = $InstallerOutput
+        IncludeLibreOffice = $IncludeLibreOffice
     }
     & "$Root\core\desktop\installer\build-installer.ps1" @InstallerBuildArgs
     if ($LASTEXITCODE -ne 0) {
@@ -184,7 +174,9 @@ Write-Host ""
 Write-Host "Artifacts:"
 Write-Host "  Backend:      $Root\core\dist\SundayCore\SundayCore.exe"
 Write-Host "  Tauri binary: $Root\core\desktop\src-tauri\target\release\Sunday.exe"
-Write-Host "  Installer:    $Root\core\desktop\src-tauri\target\release\bundle\inno\Sunday_${Version}_x64-setup.exe"
+if (-not $SkipTauri) {
+    Write-Host "  Installer:    $InstallerOutput\Sunday_${Version}_x64-setup.exe"
+}
 Write-Host ""
 Write-Host "Dev mode (skip PyInstaller, uses source Python):" -ForegroundColor Yellow
 Write-Host "  cd core\desktop && npx tauri dev"

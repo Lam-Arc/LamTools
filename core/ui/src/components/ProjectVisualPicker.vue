@@ -140,6 +140,7 @@ const colorTabKey = computed(() => colorOptions.some(option => option.key === pr
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   /* user:“确保视觉、功能和交互不退化”+(透明选项位于主界面，选中及悬停色跟随主界面文字，深浅主题均可辨认)。 */
   color: var(--settings-main-text, var(--theme-main-text));

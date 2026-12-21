@@ -22,12 +22,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use sunday_agent::{Approver, Env, TurnInput};
 use sunday_protocol::{
-    CancelToken, EventKind, HostKind, Model, Permission, RunBudget, RunOutcome, SideEffect, Tool,
+    CancelToken, CommandReceipt, CommandStatus, EventKind, HostKind, Model, Permission, RunBudget, RunOutcome, SideEffect, Tool,
 };
-use sunday_store::Store;
+use sunday_store::{CommandAcceptance, Store};
 
 use crate::app_server::{
-    BridgeEvent, EventBuffer, EventSink, HistoryPage, QueueView, SteerOutcome, StopMode, TurnRunner,
+    AdmittedTurn, BridgeEvent, EventSink, HistoryPage, PreparedTurn, QueueView, SteerOutcome, StopMode, TurnRunner,
 };
 use crate::policy::GrantPolicy;
 
@@ -70,7 +70,7 @@ pub fn translate(kind: &EventKind, payload: &serde_json::Value) -> (String, serd
         EventKind::ToolReplayed => "item/replayed",
         EventKind::GuidanceReceived => "item/guidance",
         EventKind::RunCancelled => "turn/cancelled",
-        EventKind::RunCompleted => "turn/completed",
+        EventKind::RunCompleted | EventKind::RunFailed => "turn/completed",
         EventKind::RunWaitingForReconciliation => "turn/waiting_for_reconciliation",
         EventKind::ContextCompacted => "turn/context_compacted",
     };
@@ -114,6 +114,39 @@ pub struct CoreOptions {
     pub system: Option<String>,
 }
 
+#[derive(Clone)]
+struct ActiveTurn {
+    turn_id: String,
+    cancel: CancelToken,
+}
+type LiveTurns = Arc<Mutex<HashMap<String, ActiveTurn>>>;
+
+struct ActiveTurnGuard {
+    map: LiveTurns,
+    thread: String,
+    entry: ActiveTurn,
+}
+impl Drop for ActiveTurnGuard {
+    fn drop(&mut self) {
+        let mut map = self.map.lock().unwrap();
+        if map.get(&self.thread).is_some_and(|current| current.cancel == self.entry.cancel) {
+            map.remove(&self.thread);
+        }
+    }
+}
+struct PreparedHostTurn {
+    runner: Arc<CoreRunner>,
+    input: TurnInput,
+    receipt: CommandReceipt,
+    slot: ActiveTurnGuard,
+}
+impl PreparedTurn for PreparedHostTurn {
+    fn run(self: Box<Self>, sink: EventSink<'_>) -> Result<(), String> {
+        let Self { runner, input, receipt, slot } = *self;
+        runner.run_admitted(input, receipt, slot, sink)
+    }
+}
+
 /// The shared runner. One instance per core process.
 pub struct CoreRunner {
     store: Mutex<Store>,
@@ -124,20 +157,9 @@ pub struct CoreRunner {
     /// Shared so the host can change grants while a turn is running.
     policy: std::sync::Arc<crate::policy::LivePolicy>,
     system: Option<String>,
-    /// Ordering for events this runner synthesises (stop acknowledgements). All
-    /// journal-backed events use the journal's own seq.
-    seq: AtomicU64,
-    /// Names each turn once. Using `seq` for this made every turn `turn-0`,
-    /// because that counter is advanced elsewhere and the id was read, not
-    /// claimed — so a second turn inherited the finished one's identity and its
-    /// approval card arrived already looking closed.
+    /// Only legacy submissions without a caller ID need a locally generated ID.
     turn_seq: AtomicU64,
-    buffer: EventBuffer,
-    /// One token per thread, so stopping one conversation cannot stop another.
-    cancel: Mutex<HashMap<String, CancelToken>>,
-    /// Threads with a turn currently running. Used to answer `turn/steer`
-    /// honestly: guidance only applies to a live turn.
-    live: Mutex<HashMap<String, bool>>,
+    live: LiveTurns,
 }
 
 impl CoreRunner {
@@ -150,57 +172,138 @@ impl CoreRunner {
             host_kind: options.host_kind,
             policy: std::sync::Arc::new(crate::policy::LivePolicy::new(options.policy)),
             system: options.system,
-            seq: AtomicU64::new(0),
             turn_seq: AtomicU64::new(0),
-            buffer: EventBuffer::default(),
-            cancel: Mutex::new(HashMap::new()),
-            live: Mutex::new(HashMap::new()),
+            live: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
-    fn cancel_token(&self, thread: &str) -> CancelToken {
-        let mut map = self.cancel.lock().unwrap();
-        map.entry(thread.to_owned()).or_default().clone()
+    fn mark_cancel(&self, thread: &str) -> bool {
+        let map = self.live.lock().unwrap();
+        if let Some(active) = map.get(thread) {
+            active.cancel.cancel();
+            return true;
+        }
+        false
     }
 
-    fn mark_cancel(&self, thread: &str) {
-        let mut map = self.cancel.lock().unwrap();
-        map.entry(thread.to_owned()).or_default().cancel();
+    fn attach_active(&self, map: &mut HashMap<String, ActiveTurn>, thread: &str, turn_id: String) -> ActiveTurnGuard {
+        let entry = ActiveTurn { turn_id, cancel: CancelToken::new() };
+        map.insert(thread.to_owned(), entry.clone());
+        ActiveTurnGuard { map: Arc::clone(&self.live), thread: thread.to_owned(), entry }
     }
 
-    fn set_live(&self, thread: &str, live: bool) {
-        self.live.lock().unwrap().insert(thread.to_owned(), live);
+    fn admit(
+        &self, thread: &str, prompt: &str, client: &str,
+    ) -> Result<(CommandReceipt, BridgeEvent, Option<(TurnInput, ActiveTurnGuard)>), String> {
+        if thread.is_empty() || prompt.is_empty() || client.len() > 256 || client.chars().any(char::is_control) {
+            return Err("invalid turn submission".into());
+        }
+        let mut live = self.live.lock().unwrap();
+        let mut store = self.store.lock().unwrap();
+        let request_id = if client.is_empty() {
+            format!("local:{}:{}:{}", std::process::id(), now_ms(), self.turn_seq.fetch_add(1, Ordering::SeqCst))
+        } else { client.to_owned() };
+        let turn_id = format!("turn-command:{request_id}");
+        let envelope = sunday_protocol::CommandEnvelope {
+            protocol_version: sunday_protocol::PROTOCOL_VERSION.to_string(),
+            request_id,
+            thread_id: thread.to_owned(),
+            expected_revision: None,
+            payload: sunday_protocol::Command::TurnStart { text: prompt.to_owned() },
+        };
+        store.expire_stale_approvals(now_epoch()).map_err(|error| error.to_string())?;
+        let allow_new = !live.contains_key(thread) && !store.has_pending_approval(thread).map_err(|error| error.to_string())?;
+        let (receipt, replay) = match store.admit_command("local", &envelope, allow_new, Some(&turn_id))
+            .map_err(|error| error.to_string())? {
+            CommandAcceptance::New(receipt) => (receipt, false),
+            CommandAcceptance::Replay(receipt) => (receipt, true),
+        };
+        let seq = receipt.seq.ok_or("accepted command has no journal position")?;
+        let event = store.events_through(thread, seq.saturating_sub(1), seq).map_err(|error| error.to_string())?
+            .into_iter().find(|event| event.seq == seq
+                && event.kind == EventKind::CommandAccepted
+                && event.event_id == format!("{}:accepted", receipt.request_id))
+            .ok_or("accepted command has no matching journal event")?;
+        let (method, payload) = translate(&event.kind, &event.payload);
+        let accepted = BridgeEvent {
+            method, seq, payload, created_at_ms: Some(event.created_at),
+            client_message_id: (!client.is_empty()).then(|| client.to_owned()),
+        };
+        if replay { return Ok((receipt, accepted, None)); }
+        let input = TurnInput {
+            thread_id: thread.to_owned(), turn_id: turn_id.clone(), prompt: prompt.to_owned(),
+            model_id: self.model_id.clone(), system: self.system.clone(),
+        };
+        let slot = self.attach_active(&mut live, thread, turn_id);
+        Ok((receipt, accepted, Some((input, slot))))
     }
 
-    fn is_live(&self, thread: &str) -> bool {
-        self.live
-            .lock()
-            .unwrap()
-            .get(thread)
-            .copied()
-            .unwrap_or(false)
+    fn run_admitted(&self, input: TurnInput, receipt: CommandReceipt, slot: ActiveTurnGuard, sink: EventSink<'_>) -> Result<(), String> {
+        let thread = input.thread_id.clone();
+        let request = receipt.request_id;
+        self.store.lock().unwrap().transition_turn_receipt(&thread, &request, CommandStatus::Accepted, CommandStatus::Running)
+            .map_err(|error| error.to_string())?;
+        let run = (|| -> Result<RunOutcome, sunday_protocol::CoreError> {
+            let owned = self.build_tools().map_err(sunday_protocol::CoreError::invalid)?;
+            let tools: Vec<&dyn Tool> = owned.iter().map(|tool| tool.as_ref()).collect();
+            let env = Env {
+                store: &self.store, model: self.model.as_ref(), tools: &tools,
+                approver: self.policy.as_ref() as &dyn Approver, cancel: &slot.entry.cancel,
+                workspace: "local".into(), host: self.host_kind, context: None,
+            };
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
+                .map_err(sunday_protocol::CoreError::storage)?;
+            runtime.block_on(sunday_agent::run_turn(&env, input, RunBudget::default()))
+        })();
+        self.finalize_turn(&thread, &request, &run)?;
+        self.emit_journal(&thread, sink, receipt.seq.unwrap_or(0))?;
+        Self::run_result(run)
+    }
+
+    fn finalize_turn(
+        &self, thread: &str, request: &str,
+        run: &Result<RunOutcome, sunday_protocol::CoreError>,
+    ) -> Result<(), String> {
+        let status = match run {
+            Ok(RunOutcome::Completed { .. }) => CommandStatus::Completed,
+            Ok(RunOutcome::Cancelled) => CommandStatus::Cancelled,
+            Ok(RunOutcome::NeedsApproval { .. }) => CommandStatus::AwaitingApproval,
+            Ok(RunOutcome::WaitingForReconciliation { .. })
+                | Err(sunday_protocol::CoreError::Storage { .. } | sunday_protocol::CoreError::OutcomeUnknown { .. }) => CommandStatus::OutcomeUnknown,
+            _ => CommandStatus::Failed,
+        };
+        let mut store = self.store.lock().unwrap();
+        let turn_id = format!("turn-command:{request}");
+        let terminal = match status {
+            CommandStatus::Failed => Some((EventKind::RunFailed, "failed")),
+            CommandStatus::OutcomeUnknown if !matches!(run, Ok(RunOutcome::WaitingForReconciliation { .. })) =>
+                Some((EventKind::RunWaitingForReconciliation, "outcome_unknown")),
+            _ => None,
+        };
+        if let Some((kind, state)) = terminal {
+            store.append_event("local", thread, &format!("{thread}:{turn_id}:{state}"), kind,
+                serde_json::json!({"turn_id": turn_id, "status": state}))
+                .map_err(|error| error.to_string())?;
+        }
+        store.transition_turn_receipt(thread, request, CommandStatus::Running, status)
+            .map_err(|error| error.to_string())
+    }
+
+    fn run_result(run: Result<RunOutcome, sunday_protocol::CoreError>) -> Result<(), String> {
+        match run {
+            Ok(RunOutcome::Completed { .. } | RunOutcome::Cancelled | RunOutcome::NeedsApproval { .. }) => Ok(()),
+            Ok(RunOutcome::WaitingForReconciliation { tool_call_id, hint }) => Err(format!("outcome unknown for {tool_call_id}: {hint}")),
+            Ok(RunOutcome::BudgetExhausted { reason }) => Err(format!("budget exhausted: {reason:?}")),
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     /// Replays the journal from `from_seq` to the sink.
-    fn emit_journal(&self, thread: &str, sink: EventSink<'_>, from_seq: u64) {
-        let events = {
-            let store = self.store.lock().unwrap();
-            store.events(thread, from_seq).unwrap_or_default()
-        };
-        for event in events {
-            let (method, payload) = translate(&event.kind, &event.payload);
-            let bridge = BridgeEvent {
-                method,
-                seq: event.seq,
-                payload,
-                client_message_id: None,
-                // Read from the journal row, so a replay reports when the fact happened
-                // rather than when it was replayed.
-                created_at_ms: Some(event.created_at),
-            };
-            self.buffer.push(thread, bridge.clone());
-            sink(bridge);
+    fn emit_journal(&self, thread: &str, sink: EventSink<'_>, from_seq: u64) -> Result<(), String> {
+        for event in self.events(thread, from_seq)? {
+            sink(event);
         }
+        Ok(())
     }
 }
 
@@ -276,110 +379,21 @@ impl CoreRunner {
 }
 
 impl TurnRunner for CoreRunner {
-    fn start_turn(
-        &self,
-        thread_id: &str,
-        prompt: &str,
-        client_message_id: &str,
-        sink: EventSink<'_>,
-    ) -> Result<(), String> {
-        // Acceptance must be a real journal event with a real seq: the client
-        // treats it as authoritative and orders everything after it.
-        let accept_seq = {
-            let mut store = self.store.lock().unwrap();
-            let request_id = if client_message_id.is_empty() {
-                format!("{thread_id}:{}", now_ms())
-            } else {
-                client_message_id.to_owned()
-            };
-            let envelope = sunday_protocol::CommandEnvelope {
-                protocol_version: sunday_protocol::PROTOCOL_VERSION.to_string(),
-                request_id,
-                thread_id: thread_id.to_owned(),
-                expected_revision: None,
-                payload: sunday_protocol::Command::TurnStart {
-                    text: prompt.to_owned(),
-                },
-            };
-            store
-                .accept_command("local", &envelope)
-                .map_err(|e| e.to_string())?
-                .seq
-                .ok_or_else(|| "the store accepted without returning a seq".to_owned())?
-        };
-        {
-            let store = self.store.lock().unwrap();
-            if let Some(event) = store
-                .events(thread_id, accept_seq.saturating_sub(1))
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|event| event.seq == accept_seq)
-            {
-                let (method, payload) = translate(&event.kind, &event.payload);
-                sink(BridgeEvent {
-                    method,
-                    seq: accept_seq,
-                    payload,
-                    client_message_id: Some(client_message_id.to_owned()),
-                    created_at_ms: Some(event.created_at),
-                });
-            }
+    fn admit_turn(self: Arc<Self>, thread: &str, prompt: &str, message: &str) -> Result<Option<AdmittedTurn>, String> {
+        let (receipt, accepted, pending) = self.admit(thread, prompt, message)?;
+        let worker = pending.map(|(input, slot)| Box::new(PreparedHostTurn {
+            runner: Arc::clone(&self), input, slot, receipt: receipt.clone(),
+        }) as Box<dyn PreparedTurn>);
+        Ok(Some(AdmittedTurn { receipt, accepted, worker }))
+    }
+
+    fn start_turn(&self, thread: &str, prompt: &str, message: &str, sink: EventSink<'_>) -> Result<(), String> {
+        let (receipt, accepted, pending) = self.admit(thread, prompt, message)?;
+        sink(accepted);
+        if let Some((input, slot)) = pending {
+            self.run_admitted(input, receipt, slot, sink)?;
         }
-
-        let cancel = self.cancel_token(thread_id);
-        cancel.reset();
-        self.set_live(thread_id, true);
-
-        let owned = self.build_tools()?;
-        let tools: Vec<&dyn Tool> = owned.iter().map(|tool| tool.as_ref()).collect();
-
-        let env = Env {
-            store: &self.store,
-            model: self.model.as_ref(),
-            tools: &tools,
-            approver: self.policy.as_ref() as &dyn Approver,
-            cancel: &cancel,
-            workspace: "local".into(),
-            host: self.host_kind,
-            context: None,
-        };
-        let input = TurnInput {
-            thread_id: thread_id.to_owned(),
-            // Unique across restarts, not just within this process. A counter that
-            // resets to zero hands the first turn after a relaunch the same name as a
-            // finished turn from the previous run; the client then treats the new
-            // turn's items as belonging to the closed one and drops their cards.
-            turn_id: format!(
-                "turn-{}-{}",
-                now_ms(),
-                self.turn_seq.fetch_add(1, Ordering::SeqCst) + 1
-            ),
-            model_id: self.model_id.clone(),
-            system: self.system.clone(),
-            prompt: prompt.to_owned(),
-        };
-
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| format!("runtime: {e}"))?;
-        let run = runtime.block_on(sunday_agent::run_turn(&env, input, RunBudget::default()));
-
-        self.set_live(thread_id, false);
-        self.emit_journal(thread_id, sink, accept_seq);
-
-        match run {
-            Ok(RunOutcome::Completed { .. })
-            | Ok(RunOutcome::NeedsApproval { .. })
-            | Ok(RunOutcome::Cancelled) => Ok(()),
-            Ok(RunOutcome::WaitingForReconciliation { tool_call_id, hint }) => {
-                Err(format!("outcome unknown for {tool_call_id}: {hint}"))
-            }
-            Ok(RunOutcome::BudgetExhausted { reason }) => {
-                Err(format!("budget exhausted: {reason:?}"))
-            }
-            Err(error) => Err(error.to_string()),
-        }
+        Ok(())
     }
 
     fn check_approval(&self, request_id: &str) -> Result<(), String> {
@@ -424,135 +438,91 @@ impl TurnRunner for CoreRunner {
     }
 
     fn respond(
-        &self,
-        thread_id: &str,
-        request_id: &str,
-        decision: &str,
-        guidance: &str,
-        sink: EventSink<'_>,
+        &self, thread_id: &str, request_id: &str, decision: &str, guidance: &str, sink: EventSink<'_>,
     ) -> Result<(), String> {
+        let (slot, from, turn, call, digest) = {
+            let mut live = self.live.lock().unwrap();
+            if live.contains_key(thread_id) { return Err("conversation already has an active turn".into()); }
+            let store = self.store.lock().unwrap();
+            if store.approval_owner(request_id).map_err(|error| error.to_string())?.as_deref() != Some(thread_id)
+                || store.approval_gate(request_id, now_epoch()).map_err(|error| error.to_string())? != Some(sunday_store::ApprovalStatus::Pending) {
+                return Err("approval is no longer pending in this conversation".into());
+            }
+            let (call, digest) = store.pending_call(request_id).map_err(|error| error.to_string())?
+                .ok_or("approval has no pending call")?;
+            let continuation = store.load_continuation(thread_id).map_err(|error| error.to_string())?;
+            let turn = continuation.filter(|row| row.pending_call_id.as_deref() == Some(call.id.as_str()))
+                .map(|row| row.turn_id).ok_or("approval no longer matches the saved turn")?;
+            let from = store.projection(thread_id).map_err(|error| error.to_string())?.last_seq;
+            (self.attach_active(&mut live, thread_id, turn.clone()), from, turn, call, digest)
+        };
+        let receipt = turn.strip_prefix("turn-command:");
         match decision {
-            "approve" | "trust" => {}
             "deny" | "skip" => {
                 let mut store = self.store.lock().unwrap();
-                // The digest is what binds the decision to the arguments the user was
-                // shown. Sending an empty one made every denial fail as "arguments
-                // changed", so the row stayed pending and the card could not close.
-                let (call, digest) = match store.pending_call(request_id) {
-                    Ok(Some(found)) => found,
-                    Ok(None) => return Err("that approval has no pending call".into()),
-                    Err(error) => return Err(error.to_string()),
-                };
-                store
-                    // `respond_approval` compares against `expires_at`, which is in
-                    // seconds. Passing milliseconds made every denial instantly
-                    // "expired": the timestamp was a thousand times past the deadline,
-                    // so a user who pressed Deny was told the request had aged out.
-                    .respond_approval(request_id, &digest, now_epoch(), false)
-                    .map_err(|e| e.to_string())?;
-                // The journal is what a resumed screen replays. A decision recorded
-                // only in the approvals table vanished on restart: the transcript
-                // brought the card back as if nobody had answered it, and the turn
-                // stayed open forever.
-                store
-                    .append_event(
-                        "local",
-                        thread_id,
-                        &format!("{thread_id}:{request_id}:resolved"),
-                        sunday_protocol::EventKind::ApprovalResolved,
-                        serde_json::json!({
-                            "approval_id": request_id,
-                            "tool_call_id": call.id,
-                            "decision": "deny",
-                        }),
-                    )
-                    .map_err(|e| e.to_string())?;
-                // A denial ends the turn. Without this the thread kept its last status
-                // at "running", so after a restart the composer still offered Stop on
-                // a conversation with nothing left to do.
-                store
-                    .append_event(
-                        "local",
-                        thread_id,
-                        &format!("{thread_id}:{request_id}:closed"),
-                        sunday_protocol::EventKind::RunCompleted,
-                        serde_json::json!({"text": "", "denied": true}),
-                    )
-                    .map_err(|e| e.to_string())?;
+                store.respond_approval(request_id, &digest, now_epoch(), false).map_err(|e| e.to_string())?;
+                store.append_event(
+                    "local", thread_id, &format!("{thread_id}:{request_id}:resolved"), EventKind::ApprovalResolved,
+                    serde_json::json!({"approval_id": request_id, "turn_id": turn, "tool_call_id": call.id, "decision": "deny"}),
+                ).map_err(|e| e.to_string())?;
+                store.append_event(
+                    "local", thread_id, &format!("{thread_id}:{request_id}:closed"), EventKind::RunCompleted,
+                    serde_json::json!({"turn_id": turn, "text": "", "denied": true}),
+                ).map_err(|e| e.to_string())?;
+                store.clear_continuation(thread_id).map_err(|error| error.to_string())?;
+                if let Some(request) = receipt {
+                    store.transition_turn_receipt(thread_id, request, CommandStatus::AwaitingApproval, CommandStatus::Completed)
+                        .map_err(|e| e.to_string())?;
+                }
                 drop(store);
-                self.emit_journal(thread_id, sink, 0);
-                return Ok(());
+                return self.emit_journal(thread_id, sink, from);
             }
             "guide" => {
-                let mut store = self.store.lock().unwrap();
                 let guidance_id = format!("{thread_id}:guide:{}", now_ms());
-                store
-                    .append_guidance(thread_id, &guidance_id, guidance)
+                self.store.lock().unwrap().append_guidance(thread_id, &guidance_id, guidance)
                     .map_err(|e| e.to_string())?;
-                drop(store);
-                self.emit_journal(thread_id, sink, 0);
-                return Ok(());
+                return self.emit_journal(thread_id, sink, from);
             }
+            "approve" | "trust" => {}
             other => return Err(format!("unsupported decision {other}")),
         }
 
-        // The digest binds this decision to the exact arguments the user saw, so
-        // approving one call cannot silently authorise another.
-        let digest = {
-            let store = self.store.lock().unwrap();
-            match store.pending_call(request_id) {
-                Ok(Some((_, digest))) => digest,
-                Ok(None) => return Err("that approval has no pending call".into()),
-                Err(e) => return Err(e.to_string()),
-            }
-        };
-        let cancel = self.cancel_token(thread_id);
-
+        // Preparation failures must not consume the approval or change its durable state.
         let owned = self.build_tools()?;
         let tools: Vec<&dyn Tool> = owned.iter().map(|tool| tool.as_ref()).collect();
         let env = Env {
-            store: &self.store,
-            model: self.model.as_ref(),
-            tools: &tools,
-            approver: self.policy.as_ref() as &dyn Approver,
-            cancel: &cancel,
-            workspace: "local".into(),
-            host: self.host_kind,
-            context: None,
+            store: &self.store, model: self.model.as_ref(), tools: &tools,
+            approver: self.policy.as_ref() as &dyn Approver, cancel: &slot.entry.cancel,
+            workspace: "local".into(), host: self.host_kind, context: None,
         };
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| format!("runtime: {e}"))?;
-        let run = runtime.block_on(sunday_agent::resume_turn(
-            &env,
-            thread_id,
-            request_id,
-            &digest,
-            RunBudget::default(),
-        ));
-        // Record the approval itself, not only its consequences: a resumed screen
-        // needs to know the card was answered even if the tool produced nothing.
-        if run.is_ok() {
-            let mut store = self.store.lock().unwrap();
-            store
-                .append_event(
-                    "local",
-                    thread_id,
-                    &format!("{thread_id}:{request_id}:resolved"),
-                    sunday_protocol::EventKind::ApprovalResolved,
-                    serde_json::json!({
-                        "approval_id": request_id,
-                        "decision": "approve",
-                    }),
-                )
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
+            .map_err(|error| format!("runtime: {error}"))?;
+        if slot.entry.cancel.is_cancelled() { return Err("approval was stopped before dispatch".into()); }
+        if let Some(request) = receipt {
+            self.store.lock().unwrap().transition_turn_receipt(thread_id, request, CommandStatus::AwaitingApproval, CommandStatus::Running)
                 .map_err(|error| error.to_string())?;
         }
-        self.emit_journal(thread_id, sink, 0);
-        match run {
-            Ok(_) => Ok(()),
-            Err(error) => Err(error.to_string()),
+        let run = runtime.block_on(sunday_agent::resume_turn(&env, thread_id, request_id, &digest, RunBudget::default()));
+        let consumed = {
+            let mut store = self.store.lock().unwrap();
+            let consumed = store.approval_status(request_id).map_err(|error| error.to_string())?.as_deref() == Some("allowed");
+            if consumed {
+                store.append_event("local", thread_id, &format!("{thread_id}:{request_id}:resolved"), EventKind::ApprovalResolved,
+                    serde_json::json!({"approval_id": request_id, "turn_id": turn, "decision": "approve"}),
+                ).map_err(|error| error.to_string())?;
+            }
+            consumed
+        };
+        if let Some(request) = receipt {
+            if consumed {
+                self.finalize_turn(thread_id, request, &run)?;
+            } else {
+                self.store.lock().unwrap().transition_turn_receipt(thread_id, request, CommandStatus::Running, CommandStatus::AwaitingApproval)
+                    .map_err(|error| error.to_string())?;
+            }
         }
+        self.emit_journal(thread_id, sink, from)?;
+        Self::run_result(run)
     }
 
     fn cancel(&self, thread_id: &str) -> Result<Vec<BridgeEvent>, String> {
@@ -561,51 +531,18 @@ impl TurnRunner for CoreRunner {
     }
 
     fn events(&self, thread_id: &str, after: u64) -> Result<Vec<BridgeEvent>, String> {
-        let stored = {
-            let store = self.store.lock().unwrap();
-            store.events(thread_id, after).unwrap_or_default()
-        };
-        let mut out: Vec<BridgeEvent> = stored
-            .into_iter()
-            .map(|event| {
-                let (method, payload) = translate(&event.kind, &event.payload);
-                BridgeEvent {
-                    method,
-                    seq: event.seq,
-                    payload,
-                    client_message_id: None,
-                    created_at_ms: Some(event.created_at),
-                }
-            })
-            .collect();
-        if out.is_empty() {
-            out = self.buffer.after(thread_id, after);
-        }
-        out.sort_by_key(|event| event.seq);
-        Ok(out)
+        let stored = self.store.lock().unwrap().events(thread_id, after).map_err(|error| error.to_string())?;
+        Ok(stored.into_iter().map(|event| {
+            let (method, payload) = translate(&event.kind, &event.payload);
+            let client_message_id = if event.kind == EventKind::CommandAccepted {
+                event.event_id.strip_suffix(":accepted").and_then(|id| (!id.starts_with("local:")).then(|| id.to_owned()))
+            } else { None };
+            BridgeEvent { method, seq: event.seq, payload, client_message_id, created_at_ms: Some(event.created_at) }
+        }).collect())
     }
 
     fn open_thread(&self, thread_id: &str) -> Result<Vec<BridgeEvent>, String> {
-        // Opening is reading. A thread exists once its journal has events, which
-        // the first accepted command creates. Nothing is written here, so a
-        // retried press cannot fork a thread or bump a revision.
-        let events = {
-            let store = self.store.lock().unwrap();
-            store.events(thread_id, 0).unwrap_or_default()
-        };
-        Ok(events
-            .into_iter()
-            .map(|event| {
-                let (method, payload) = translate(&event.kind, &event.payload);
-                BridgeEvent {
-                    method,
-                    seq: event.seq,
-                    payload,
-                    client_message_id: None,
-                    created_at_ms: Some(event.created_at),
-                }
-            })
-            .collect())
+        self.events(thread_id, 0)
     }
 
     fn history(
@@ -716,7 +653,9 @@ impl TurnRunner for CoreRunner {
     }
 
     fn steer(&self, thread_id: &str, turn_id: &str, text: &str) -> Result<SteerOutcome, String> {
-        if !self.is_live(thread_id) {
+        let active = self.live.lock().unwrap();
+        if !active.get(thread_id).is_some_and(|entry| !entry.cancel.is_cancelled()
+            && (turn_id.is_empty() || turn_id == entry.turn_id)) {
             // Answering "applied" with nothing running would make the UI show the
             // text as delivered while the user never sees it again.
             return Ok(SteerOutcome {
@@ -745,29 +684,18 @@ impl TurnRunner for CoreRunner {
         &self,
         thread_id: &str,
         mode: StopMode,
-        sink: EventSink<'_>,
+        _sink: EventSink<'_>,
     ) -> Result<(), String> {
-        // Every mode stops the loop. What differs is how much state is cleared.
-        self.mark_cancel(thread_id);
+        // The worker, not an optimistic transport acknowledgement, owns the terminal journal event.
+        if self.mark_cancel(thread_id) { return Ok(()); }
         if matches!(mode, StopMode::Terminate | StopMode::ForceReset) {
-            // A terminated turn must not be resumable, so drop the continuation
-            // that would otherwise continue it on the next press.
-            let mut store = self.store.lock().unwrap();
-            store
-                .clear_continuation(thread_id)
-                .map_err(|e| e.to_string())?;
+            let active = self.live.lock().unwrap();
+            if let Some(entry) = active.get(thread_id) {
+                entry.cancel.cancel();
+            } else {
+                self.store.lock().unwrap().clear_continuation(thread_id).map_err(|error| error.to_string())?;
+            }
         }
-        sink(BridgeEvent {
-            method: "turn/completed".into(),
-            seq: self.seq.fetch_add(1, Ordering::SeqCst) + 1,
-            payload: serde_json::json!({
-                "status": "cancelled",
-                "mode": format!("{mode:?}"),
-            }),
-            client_message_id: None,
-            // A stop acknowledgement is this runner speaking, not a journal row.
-            created_at_ms: None,
-        });
         Ok(())
     }
 
@@ -841,11 +769,7 @@ impl TurnRunner for CoreRunner {
     }
 
     fn running_threads(&self) -> Vec<String> {
-        let map = self.live.lock().unwrap();
-        map.iter()
-            .filter(|(_, live)| **live)
-            .map(|(thread, _)| thread.clone())
-            .collect()
+        self.live.lock().unwrap().keys().cloned().collect()
     }
 }
 

@@ -251,12 +251,12 @@ describe('MemoryView', () => {
     await settled()
     await wrapper.get('[data-memory-entry]').trigger('click')
     await settled()
-    // 两段式确认：第一击蓄势，第二击才真的删。
+    // 阅读页和列表统一使用同一个删除确认。
     const removeButton = wrapper.findAll('.full-area-actions button').find(button => button.text().includes('删除'))!
     await removeButton.trigger('click')
     await settled()
     expect(calls.some(call => call.method === 'memory.delete')).toBe(false)
-    await removeButton.trigger('click')
+    await wrapper.get('[data-memory-confirm-delete]').trigger('click')
     await settled()
     expect(calls.filter(call => call.method === 'memory.delete')[0].params).toMatchObject({ path: '项目/部署.md' })
     wrapper.unmount()

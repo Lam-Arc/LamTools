@@ -1,7 +1,7 @@
 import { speechLabel as speechSettingLabel } from '@/composer/dictationSettingsLabels'
 
 import { capturePcm, type PcmCapture } from '@/composer/dictationAudio'
-import { preferredInstalledDictationPack, type DictationPack } from '@/composer/dictationPreferences'
+import { DICTATION_MODULE } from '@/composer/dictationPreferences'
 import { DictationPresentation } from '@/composer/dictationPresentation'
 import { t, uiLanguage } from '@/i18n'
 import { splitNative } from '@/split/native'
@@ -19,7 +19,7 @@ type SpeechNode = { turn: number; reason: 'native_punctuation' | 'turn_end'; off
 type GatedTurn = { stable: string; sent: number }
 type PcmChunk = { samples: Int16Array; rate: number }
 type DictationReply = {
-  ready?: DictationPack[]; turns_ready?: boolean; busy?: boolean; issue?: string
+  issue?: string
   replies?: DictationReply[]; transcript_issue?: string
   speaking?: boolean; text?: string; turn_done?: string; speech_events?: SpeechEvent[]
   display_breaks?: number[]; native_breaks?: NativeBoundary[]
@@ -27,13 +27,13 @@ type DictationReply = {
 type LiveReply = {
   ok?: boolean; state?: string; reply?: string; replySeq?: number
   firstFrameReceivedAt?: number; firstReplyAt?: number; lastReplyAt?: number; error?: string; detail?: string
-  supportsIndependentFrames?: boolean; speechReceipt?: SpeechOffset
+  supportsIndependentFrames?: boolean; speechReceipt?: SpeechOffset; speechStopped?: boolean
   source?: 'local' | 'opencode-go'; modelLabel?: string
 }
 type Frame = { frame: string; capturedAt: number }
 type Run = {
   id: string; micId: string; abort: AbortController; requestedCore: boolean; core: boolean
-  microphone?: PcmCapture; display?: MediaStream; video?: HTMLVideoElement
+  requestedSpeech?: boolean; microphone?: PcmCapture; display?: MediaStream; video?: HTMLVideoElement
   screenTimer?: number; statusTimer?: number; watchdog?: number; firstScreenTimer?: number; lastAudio: number
   audioQueue: PcmChunk[]; audioSending: boolean; audioSeconds: number; audioSeq: number; lastSpeech: number
   micClosing: boolean; micFinished: boolean; micFailed: boolean; transcriptWarning: boolean
@@ -75,10 +75,6 @@ function encodeSamples(samples: Int16Array) {
   return btoa(chars)
 }
 
-function selectedPack(ready: DictationPack[]) {
-  return preferredInstalledDictationPack(ready)
-}
-
 export function desktopRealtimeController(apiBase: string): RealtimeModeController {
   const base = new URL(apiBase)
   if (base.protocol !== 'http:' || base.hostname !== '127.0.0.1') throw new Error('实时模式仅可使用 Sunday 本机服务')
@@ -92,9 +88,16 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
   let view: RealtimeModeState = { phase: 'idle', enabled,
     disabledReason: enabled ? undefined : '当前系统不提供屏幕共享和本机麦克风。' }
   let active: Run | undefined, nextId = 0
-  let visualEntrance = Promise.resolve()
+  let visualEntrance = Promise.resolve(), speechLifecycle = Promise.resolve()
   const listeners = new Set<(state: RealtimeModeState) => void>()
   const dictation = (request: object) => splitNative<DictationReply>('native_dictation', { request })
+  // The worker owns a single stream. Keep startup and retirement ordered across UI runs,
+  // without blocking screen capture or the user-facing stop while cold startup is pending.
+  function speechOperation(action: () => Promise<void>) {
+    const job = speechLifecycle.then(action)
+    speechLifecycle = job.catch(() => {})
+    return job
+  }
   function update(patch: Partial<RealtimeModeState>) {
     view = { ...view, ...patch }
     for (const fn of listeners) fn(view)
@@ -103,7 +106,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     const event: RealtimeModeEvent = { id: String(++nextId), kind, label, at }
     update({ timeline: [...(view.timeline ?? []).slice(-14), event] })
   }
-  async function local(action: 'start' | 'input' | 'status' | 'stop' | 'frame', r: Run, payload: object = {}) {
+  async function local(action: 'start' | 'input' | 'status' | 'stop' | 'frame' | 'speech', r: Run, payload: object = {}) {
     const signals = [AbortSignal.timeout(timeout)]
     if (action !== 'stop') signals.push(r.abort.signal)
     const resp = await fetch(endpoint, {
@@ -145,7 +148,9 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     void r.microphone?.stop().catch(() => {})
     r.reference = undefined; r.frame = undefined; r.presentationText = ''; r.lastTranscript = ''
     r.audioQueue = []; r.speechQueue = []; r.turnSpeech.clear(); r.preview = undefined
-    void dictation({ kind: 'abort', id: r.micId }).then(reply => observeTranscript(r, reply)).catch(() => {})
+    void speechOperation(async () => {
+      if (r.requestedSpeech) observeTranscript(r, await dictation({ kind: 'abort', id: r.micId }))
+    }).catch(() => {})
   }
   async function stop(reason?: string) {
     const r = active
@@ -197,6 +202,8 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       if (active !== r) return
     }
     if (view.phase !== 'active') return
+    if (typeof d.speechStopped === 'boolean' && d.speechStopped !== view.speechStopped)
+      update({ speechStopped: d.speechStopped })
     if (d.reply && r.replySeq !== d.replySeq) {
       r.replySeq = d.replySeq
       if (!r.micClosing && !r.transcriptWarning) update({ status: '已在桌面回应，仍可继续说话' })
@@ -534,33 +541,41 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
         if (active !== r) void local('stop', r).catch(() => {})
         return result
       })
-      const [asr, initial] = await Promise.all([dictation({ kind: 'status' }), opened])
-      if (active === r) update({ source: initial.source, modelLabel: initial.modelLabel || selection.label })
+      // Mixed is the same module chosen by regular settings. BEGIN checks the
+      // prerequisites and the child verifies the pinned assets before loading;
+      // a separate status request would hash the same large files again.
+      const speech = speechOperation(async () => {
+        if (active !== r) return
+        r.requestedSpeech = true
+        const d = await dictation({ kind: 'begin', id: r.micId, pack: DICTATION_MODULE, turns: true, boundarySource: realtimeBoundarySource })
+        if (active !== r) return
+        if (d.issue === 'missing') throw Error(speechSettingLabel('installInSettings'))
+        if (d.issue === 'turns_missing') throw Error(speechSettingLabel('continuousUnavailable'))
+        if (d.issue) throw Error('无法启动本机听写：' + d.issue)
+      })
+      const screen = opened.then(initial => {
+        if (active !== r) return
+        update({ source: initial.source, modelLabel: initial.modelLabel || selection.label })
+        r.core = true
+        r.supportsIndependentFrames = initial.supportsIndependentFrames === true
+        let statusPending = false, statusMisses = 0
+        r.statusTimer = window.setInterval(async () => {
+          if (active !== r || statusPending) return
+          statusPending = true
+          try { observeStatus(r, await local('status', r)); statusMisses = 0 }
+          catch (e) { if (++statusMisses >= 3) fail(r, e) }
+          finally { statusPending = false }
+        }, 340)
+        confirmReadiness(r)
+        r.firstScreenTimer = window.setTimeout(() => {
+          if (!r.screenAccepted) fail(r, Error(t('未收到共享屏幕的第一帧，实时模式已停止。')))
+        }, firstScreenTimeout)
+        if (stream) attachScreen(r, stream)
+        observeStatus(r, initial)
+      })
+      // Don't create the microphone producer while the backend cannot drain it.
+      await Promise.all([speech, screen])
       if (active !== r) return
-      r.core = true
-      r.supportsIndependentFrames = initial.supportsIndependentFrames === true
-      let statusPending = false, statusMisses = 0
-      r.statusTimer = window.setInterval(async () => {
-        if (active !== r || statusPending) return
-        statusPending = true
-        try { observeStatus(r, await local('status', r)); statusMisses = 0 }
-        catch (e) { if (++statusMisses >= 3) fail(r, e) }
-        finally { statusPending = false }
-      }, 340)
-      const pack = selectedPack(asr.ready ?? [])
-      if (!pack) throw Error(speechSettingLabel('installInSettings'))
-      if (!asr.turns_ready) throw Error(speechSettingLabel('continuousUnavailable'))
-      confirmReadiness(r)
-      r.firstScreenTimer = window.setTimeout(() => {
-        if (!r.screenAccepted) fail(r, Error(t('未收到共享屏幕的第一帧，实时模式已停止。')))
-      }, firstScreenTimeout)
-      if (stream) attachScreen(r, stream)
-      observeStatus(r, initial)
-      // BEGIN can spend up to 30 s loading and validating cold offline assets.
-      // Do not start the microphone's 160 ms producer while that queue cannot drain.
-      const d = await dictation({ kind: 'begin', id: r.micId, pack, turns: true, boundarySource: realtimeBoundarySource })
-      if (active !== r) return
-      if (d.issue) throw Error('无法启动本机听写：' + d.issue)
       r.microphone = await capturePcm((pcm, rate) => onPcm(r, pcm, rate),
         () => fail(r, Error('麦克风已中断，已经退出实时模式。')), r.abort.signal, { echoCancellation: false })
       if (active !== r) { await r.microphone?.stop(); return }
@@ -592,6 +607,11 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
   return { getState: () => view, modelOptions,
     subscribe: fn => { listeners.add(fn); return () => { listeners.delete(fn) } },
     start, stop: () => stop(),
+    async controlSpeech(command) {
+      const run = active
+      if (!run?.core || view.phase !== 'active') return
+      observeStatus(run, await local('speech', run, { command }))
+    },
     setMicMuted(muted) {
       if (!active?.microphone || active.micClosing || view.phase !== 'active' || view.micMuted === muted) return
       active.microphone.setMuted(muted)

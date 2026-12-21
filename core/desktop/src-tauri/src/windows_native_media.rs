@@ -414,7 +414,7 @@ pub(crate) async fn windows_native_media_control(
     match operation.as_str() {
         "/request" if session.is_empty() && generation.is_empty() && body.is_empty() => {}
         "/state" if valid_id(&session) && generation.is_empty() && body.is_empty() => {}
-        // (测试会话可在停止请求中附带一份小型报告)。
+        // user:“断连或结束时向电脑更新日志”+(测试会话可在停止请求中附带一份小型报告)。
         "/stop" if valid_id(&session) && generation.is_empty() && body.len() <= 4096 => {}
         "/click"
             if valid_id(&session)

@@ -95,11 +95,11 @@
         :aria-hidden="collapsed || undefined"
       >
         <div class="right-sidebar-module-body-content">
-          <div v-if="module.status === 'loading'" class="right-sidebar-module-state" role="status" aria-live="polite"><SundayStatus kind="loading">{{ t("正在加载…") }}</SundayStatus></div>
+          <div v-if="module.status === 'loading'" class="right-sidebar-module-state" role="status" aria-live="polite">{{ t("正在加载…") }}</div>
           <div v-else-if="module.status === 'error'" class="right-sidebar-module-state right-sidebar-module-state--error" role="alert">
-            <SundayStatus kind="error">{{ module.error || t("此模块暂不可用") }}</SundayStatus>
+            {{ module.error || t("此模块暂不可用") }}
           </div>
-          <div v-else-if="isDisabled" class="right-sidebar-module-state"><SundayStatus kind="notice">{{ module.disabledReason || t("此模块未启用") }}</SundayStatus></div>
+          <div v-else-if="isDisabled" class="right-sidebar-module-state">{{ module.disabledReason || t("此模块未启用") }}</div>
           <slot v-else />
         </div>
       </div>
@@ -108,7 +108,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { gsap } from 'gsap'
@@ -277,7 +276,6 @@ onUnmounted(() => {
 <style scoped>
 .right-sidebar-module {
   --module-text: var(--theme-backdrop-text);
-  --sunday-state-ink: var(--module-text);
   min-width: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--module-text) 10%, transparent);
   color: var(--module-text);
@@ -315,6 +313,7 @@ onUnmounted(() => {
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--module-text) 50%, transparent);
   cursor: pointer;

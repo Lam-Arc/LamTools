@@ -90,6 +90,49 @@ async def _session_store_with_model(thread_id: str, model_id: str) -> InMemoryRu
 
 # ── 条 9: non-ASCII api key ────────────────────────────────────────────────
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("base", "profile", "expected", "auth_header"), [
+    ("https://opencode.ai/inference/go/v1", "deepseek-chat", "/inference/go/openai/v1/chat/completions", "Authorization"),
+    ("https://opencode.ai/inference/go/v1", "openai-responses", "/inference/go/openai/v1/responses", "Authorization"),
+    ("https://opencode.ai/inference/v1", "anthropic-adaptive", "/inference/anthropic/v1/messages", "Authorization"),
+    ("https://opencode.ai/inference/v1", "anthropic-messages", "/inference/anthropic/v1/messages", "Authorization"),
+    ("https://opencode.ai/inference/v1", "gemini", "/inference/google/v1beta/models/preferred:generateContent", "Authorization"),
+    ("https://api.anthropic.com/v1", "anthropic-adaptive", "/v1/messages", "x-api-key"),
+    ("https://generativelanguage.googleapis.com", "gemini", "/v1beta/models/preferred:generateContent", "x-goog-api-key"),
+])
+async def test_model_presets_use_opencode_published_routes_and_keep_disabled_models(
+    isolated_config_root: Path, base: str, profile: str, expected: str, auth_header: str,
+) -> None:
+    from urllib.parse import urlsplit
+
+    from lamtools_core.cli_commands.config import _resolve_adapter_profile, load_llm_config
+    from lamtools_core.config.model_store import ModelStore
+    from lamtools_core.llm.http_client import CoreHttpLLMClient, LLMRequest
+
+    extra = {"adapter_profile_id": profile}
+    if base == "https://api.anthropic.com/v1":
+        extra["adapter_profile_override"] = {"auth": "x-api-key", "endpoint": "/messages"}
+    result = await build_config_operation_catalog().execute("config.provider.create", {
+        "name": "Example", "base_url": base, "api_key": "test",
+        "models": [
+            {"model_id": "preferred", "is_default": True, "max_output_tokens": 192_000, "extra": extra},
+            {"model_id": "optional", "enabled": False, "max_output_tokens": 16_384},
+        ],
+    })
+    assert result.status == "ok", result.payload
+    preferred, optional = result.payload["models"]
+    assert ModelStore().get_sync(optional["id"]).enabled is False
+    config = load_llm_config(model_ref=preferred["id"])
+    assert config.max_output_tokens == 192_000
+    client = CoreHttpLLMClient(
+        config=config, adapter_profile=_resolve_adapter_profile(config, ()),
+        thinking_enabled=False, thinking_budget=0, max_tokens=config.max_output_tokens, temperature=0.7,
+    )
+    request = LLMRequest(model=config.model_id, messages=[], metadata={"session_id": "test-session"})
+    assembled = client._assemble_request(client._request_with_defaults(request), stream=False)
+    assert urlsplit(client._request_url(assembled["endpoint"])).path == expected
+    assert client._headers(request)[auth_header] == ("Bearer test" if auth_header == "Authorization" else "test")
+
 
 class TestApiKeyValidation:
     def test_validate_rejects_non_ascii_and_keeps_existing_semantics(self):
@@ -485,6 +528,50 @@ class TestNoGlobalDefaultModel:
         assert recent[0] == "m5"
         assert len(recent) == ms.MAX_SCENE_RECENT
         assert recent.count("m5") == 1
+
+    @pytest.mark.asyncio
+    async def test_background_model_setting_and_chat_fallback(self, isolated_config_root: Path):
+        from lamtools_core.mem.dreaming import _background_model_id
+
+        _write_provider(isolated_config_root, "p-a", name="Provider A")
+        _write_provider(isolated_config_root, "p-b", name="Broken", base_url="http://[")
+        _write_model(isolated_config_root, "broken", provider_id="p-b", provider_name="Broken")
+        for model_id in ("legacy", "selected", "current", "latest"):
+            _write_model(isolated_config_root, model_id, provider_id="p-a", provider_name="Provider A")
+        ms.remember_scene_model(ms.SCENE_BACKGROUND, "legacy")
+        ms.remember_scene_model(ms.SCENE_CHAT, "latest")
+        catalog = build_config_operation_catalog()
+
+        initial = await catalog.execute("config.models.background", {})
+        assert initial.payload["model_id"] == "legacy"
+        saved = await catalog.execute("config.models.background", {"model_id": "selected"})
+        assert saved.payload["model_id"] == "selected"
+        assert ms.resolve_scene_model(ms.SCENE_BACKGROUND, current_chat_model="current").model_id == "selected"
+
+        invalid = await catalog.execute("config.models.background", {"model_id": "missing"})
+        assert invalid.status == "error"
+        assert ms.resolve_scene_model(ms.SCENE_BACKGROUND).model_id == "selected"
+        (isolated_config_root / "models" / "selected.jsonc").unlink()
+        assert ms.resolve_scene_model(ms.SCENE_BACKGROUND, current_chat_model="current").model_id == "current"
+        assert ms.resolve_scene_model(ms.SCENE_BACKGROUND, current_chat_model="broken").model_id == "latest"
+        assert (await catalog.execute("config.models.background", {})).payload["model_id"] == "selected"
+        assert ms.scene_recent_models(ms.SCENE_CHAT) == ["latest"]
+
+        cleared = await catalog.execute("config.models.background", {"model_id": ""})
+        assert cleared.payload["model_id"] == ""
+        ms.seed_scenes_with_model("legacy")
+        assert _background_model_id() == "latest"
+        (isolated_config_root / "models" / "latest.jsonc").unlink()
+        with pytest.raises(ms.ModelResolutionError):
+            ms.resolve_scene_model(ms.SCENE_BACKGROUND)
+        assert _background_model_id() == ""
+        assert len(ms.drain_model_notices()) == 1
+        assert _background_model_id() == ""
+        assert ms.drain_model_notices() == []
+        assert _background_model_id("current") == "current"
+        assert _background_model_id() == ""
+        assert len(ms.drain_model_notices()) == 1
+        assert _background_model_id("current") == "current"
 
     def test_deleted_inherited_model_falls_back_within_scene_and_notifies(self, isolated_config_root: Path):
         _write_provider(isolated_config_root, "p-a", name="Provider A")

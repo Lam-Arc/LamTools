@@ -94,6 +94,7 @@ onUnmounted(() => {
   height: 32px;
   padding: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--theme-composer-text) 72%, transparent);
   transition: background var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out);
   -webkit-tap-highlight-color: transparent;
@@ -120,6 +121,7 @@ onUnmounted(() => {
   width: min(236px, calc(100vw - var(--space-6)));
   padding: var(--space-1);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   box-shadow: var(--shadow-md);
   color: var(--text);
 }
@@ -132,6 +134,7 @@ onUnmounted(() => {
   min-height: 50px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   text-align: left;
   -webkit-tap-highlight-color: transparent;
 }

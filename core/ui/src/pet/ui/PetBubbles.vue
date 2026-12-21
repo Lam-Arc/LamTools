@@ -261,6 +261,7 @@ const position = computed(() => {
   box-sizing: border-box;
   padding: 6px 8px 8px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(0, 0, 0, 0.14);
   background: #f6f1e7;
   color: #111;
@@ -302,6 +303,7 @@ const position = computed(() => {
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: rgba(0, 0, 0, 0.68);
   font-size: 13px;
@@ -385,6 +387,7 @@ const position = computed(() => {
   padding: 2px 6px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: #111;
   font: inherit;
@@ -418,6 +421,7 @@ const position = computed(() => {
   padding: 5px 8px;
   border: 1px solid rgba(0, 0, 0, 0.18);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: #111;
   font: inherit;
@@ -434,6 +438,7 @@ const position = computed(() => {
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #111;
   color: #f6f1e7;
   font: inherit;
@@ -466,6 +471,7 @@ const position = computed(() => {
   padding: 0;
   border: 1px solid rgba(0, 0, 0, 0.16);
   border-radius: 50%;
+  corner-shape: round;
   background: #f6f1e7;
   color: #000;
   font: inherit;

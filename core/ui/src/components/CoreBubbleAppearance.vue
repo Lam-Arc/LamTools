@@ -201,6 +201,7 @@ onMounted(async () => {
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 18%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   cursor: pointer;
 }

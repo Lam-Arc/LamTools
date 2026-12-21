@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BrowserAddressError, DEFAULT_SEARCH_ENGINE, addressText, isBlockedScheme, resolveAddress, searchUrl } from '../src/split/browserAddress'
+import { BrowserAddressError, DEFAULT_SEARCH_ENGINE, addressText, resolveAddress, searchUrl } from '../src/split/browserAddress'
 
 // user:“地址栏输入「天气」能搜到结果”“要像浏览器”+(输入分类是纯函数：20 个样例覆盖网址、localhost、域名、搜索词与危险协议)。
 describe('browser address resolution', () => {
@@ -46,17 +46,21 @@ describe('browser address resolution', () => {
     expect(resolveAddress('好用的 网站').url).toContain(encodeURIComponent('好用的 网站'))
   })
 
-  it('rejects dangerous schemes instead of searching them', () => {
-    for (const raw of [
-      'file:///C:/Windows', 'javascript:alert(1)', 'data:text/html,x', 'tauri://localhost',
-      'asset://localhost/x.png', 'about:blank', 'blob:https://example.com/uuid',
-      'mailto:someone@example.com', 'ipc://localhost/x', 'ws://example.com/socket',
+  it('opens the native blank page with its optional fragment and query', () => {
+    expect(resolveAddress('about:blank')).toEqual({ kind: 'url', url: 'about:blank' })
+    expect(resolveAddress('ABOUT:BLANK?route=1#test').url).toBe('about:blank?route=1#test')
+  })
+
+  it('keeps explicit protocols intact until the native browser classifies them', () => {
+    for (const url of [
+      'file:///C:/example.html', 'javascript:void(0)', 'data:text/html,x', 'tauri://localhost',
+      'asset://localhost/x.png', 'about:srcdoc', 'blob:https://example.com/uuid',
+      'mailto:someone@example.com', 'tel:123', 'ipc://localhost/x', 'ws://example.com/socket',
     ]) {
-      let error: unknown
-      try { resolveAddress(raw) } catch (cause) { error = cause }
-      expect(error, raw).toBeInstanceOf(BrowserAddressError)
-      expect((error as BrowserAddressError).code, raw).toBe('blocked_scheme')
+      expect(resolveAddress(url), url).toEqual({ kind: 'protocol', url })
     }
+    expect(resolveAddress('example.com:8080').url).toBe('https://example.com:8080/')
+    expect(resolveAddress('example.com:8080/a?q=1').url).toBe('https://example.com:8080/a?q=1')
   })
 
   it('reports malformed web addresses', () => {
@@ -71,12 +75,6 @@ describe('browser address resolution', () => {
     expect(() => resolveAddress('   ')).toThrow(BrowserAddressError)
   })
 
-  it('flags blocked schemes for the interface without throwing', () => {
-    expect(isBlockedScheme('javascript:alert(1)')).toBe(true)
-    expect(isBlockedScheme('file:///C:/')).toBe(true)
-    expect(isBlockedScheme('https://example.com')).toBe(false)
-    expect(isBlockedScheme('example.com')).toBe(false)
-  })
 })
 
 // user:“浏览器地址栏里显示出 [object Object] 文本（不是输入的网址）”+

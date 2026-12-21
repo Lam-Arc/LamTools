@@ -102,7 +102,7 @@ watch(
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   align-items: stretch;
-  /* (四项入口在宽屏仍为可达的一组，底色和分隔线满幅)。 */
+  /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(四项入口在宽屏仍为可达的一组，底色和分隔线满幅)。 */
   --nav-inset: max(0px, calc((100% - 640px) / 2));
   padding-inline: var(--nav-inset);
   height: var(--mobile-bottom-nav-height, 56px);

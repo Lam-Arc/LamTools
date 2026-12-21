@@ -10,16 +10,54 @@ import os
 from pathlib import Path
 import re
 import struct
+import sys
 
 from . import dictation_files as assets
 from .conversation_speech import ConversationSpeech
 
 
 IDLE_SECONDS = 30
+CONSTRAINED_WARM_SECONDS = 5
+_GIB = 1 << 30
 MAX_FRAME = 65_536
 BEGIN = b"B"
 END = b"E"
 AUDIO = b"A"
+
+
+def _physical_memory() -> tuple[int, int] | None:
+    """Windows' physical capacity and currently available RAM, in bytes."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    class MemoryStatus(ctypes.Structure):
+        # MEMORYSTATUSEX: two DWORDs followed by seven DWORDLONGs.
+        _fields_ = [
+            ("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
+            ("total", ctypes.c_uint64), ("available", ctypes.c_uint64),
+            ("total_page_file", ctypes.c_uint64), ("available_page_file", ctypes.c_uint64),
+            ("total_virtual", ctypes.c_uint64), ("available_virtual", ctypes.c_uint64),
+            ("extended_virtual", ctypes.c_uint64),
+        ]
+
+    try:
+        read = ctypes.WinDLL("kernel32", use_last_error=True).GlobalMemoryStatusEx
+        read.argtypes = [ctypes.POINTER(MemoryStatus)]
+        read.restype = ctypes.c_int
+        status = MemoryStatus(length=ctypes.sizeof(MemoryStatus))
+        if read(ctypes.byref(status)) and status.total > 0:
+            return status.total, status.available
+    except (AttributeError, OSError):
+        pass
+    return None
+
+
+def finished_idle_seconds() -> int:
+    memory = _physical_memory()
+    if memory is not None and (memory[0] <= 8 * _GIB or memory[1] < _GIB):
+        return CONSTRAINED_WARM_SECONDS
+    return IDLE_SECONDS
 
 
 def clean(text: str) -> str:
@@ -87,17 +125,20 @@ def recognizer(root: Path, pack: str, *, turns: bool = False):
     return engine, api.VadModel.create(acoustic)
 
 
-def run(pipe: Connection, root: Path, pack: str, turns: bool = False, native_boundaries: bool = False):
+def run(pipe: Connection, root: Path, pack: str, turns: bool = False, native_boundaries: bool = False,
+        *, warm_idle_seconds: int = IDLE_SECONDS):
     """A single active stream. The IPC protocol is raw bytes, not unpickled audio."""
     try:
         native = recognizer(root, pack, turns=turns)
         if turns:
-            _run_turns(pipe, native, native_boundaries=native_boundaries)
+            _run_turns(pipe, native, native_boundaries=native_boundaries, warm_idle_seconds=warm_idle_seconds)
             return
         engine = native
-        while pipe.poll(IDLE_SECONDS):
+        timeout = IDLE_SECONDS
+        while pipe.poll(timeout):
             packet = pipe.recv_bytes(MAX_FRAME + 5)
             if packet == BEGIN:
+                timeout = IDLE_SECONDS
                 stream = engine.create_stream()
                 committed = ""
                 rate = 16000
@@ -120,6 +161,7 @@ def run(pipe: Connection, root: Path, pack: str, turns: bool = False, native_bou
             if packet == END:
                 stream = None
                 committed = ""
+                timeout = warm_idle_seconds
             elif engine.is_endpoint(stream):
                 committed = preview
                 engine.reset(stream)
@@ -136,18 +178,22 @@ def run(pipe: Connection, root: Path, pack: str, turns: bool = False, native_bou
         pipe.close()
 
 
-def _run_turns(pipe: Connection, native, *, native_boundaries: bool = False):
+def _run_turns(pipe: Connection, native, *, native_boundaries: bool = False,
+               warm_idle_seconds: int = IDLE_SECONDS):
     engine, vad = native
     session = None
-    while pipe.poll(IDLE_SECONDS):
+    timeout = IDLE_SECONDS
+    while pipe.poll(timeout):
         packet = pipe.recv_bytes(MAX_FRAME + 5)
         if packet == BEGIN:
+            timeout = IDLE_SECONDS
             vad.reset()
             session = ConversationSpeech(engine, vad, clean, native_boundaries=native_boundaries)
             result = {"text": "", "turn_done": "", "speaking": False, "speech_events": []}
         elif session is not None and packet == END:
             result = session.finish_session()
             session = None
+            timeout = warm_idle_seconds
         elif session is not None and packet.startswith(AUDIO):
             rate = struct.unpack_from("<I", packet, 1)[0]
             samples = array.array("h", packet[5:])

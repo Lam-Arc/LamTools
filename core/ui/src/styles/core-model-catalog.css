@@ -68,6 +68,7 @@
   gap: var(--space-2);
   padding: 0 var(--space-2) 0 10px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background, #171717) 70%, transparent);
   color: var(--theme-composer-text, var(--mc-text));
 }
@@ -117,7 +118,7 @@
   margin-right: var(--space-1);
 }
 
-/*
+/* user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+
    (后台选择占独立一行，窄窗口中说明可换行。) */
 .mc-background,
 .mc-background-control {
@@ -145,6 +146,7 @@
   place-items: center;
   border: 1px solid var(--mc-line);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--mc-text) 68%, transparent);
   font: inherit;
@@ -185,6 +187,7 @@
   display: grid;
   place-items: center;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--mc-signal);
   color: var(--mc-signal-text);
   font-family: var(--font-mono);
@@ -213,6 +216,7 @@
   padding: var(--space-3);
   border: 1px solid var(--mc-line);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--mc-cell);
   box-shadow: var(--shadow-md);
 }
@@ -271,6 +275,7 @@
   padding: 0 9px;
   border: 1px solid transparent;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--mc-text) 4%, transparent);
   color: color-mix(in srgb, var(--mc-text) 62%, transparent);
   font: inherit;
@@ -317,6 +322,7 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--mc-text) 32%, transparent);
   cursor: pointer;
 }
@@ -398,6 +404,7 @@
   padding: 2px 6px;
   border: 1px solid var(--mc-line-soft);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--mc-faint);
   font-size: 9px;
   white-space: nowrap;
@@ -426,6 +433,7 @@
   height: var(--bar, 2%);
   min-height: 2px;
   border-radius: 1px 1px 0 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--mc-signal) 46%, transparent);
   transform-origin: bottom;
   animation: mc-bar-rise .46s var(--ease-out, ease) both;
@@ -461,6 +469,7 @@
   border: 1px solid var(--mc-line);
   /* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(按实际控件或卡片语义复用圆角刻度) */
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--mc-cell);
   box-shadow: var(--shadow-sm);
   white-space: nowrap;
@@ -538,6 +547,7 @@
   place-items: center;
   flex: 0 0 auto;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--mc-text) 7%, transparent);
   color: color-mix(in srgb, var(--mc-text) 78%, transparent);
   font-size: 10.5px;
@@ -703,6 +713,7 @@
   flex: 0 0 86px;
   height: 2px;
   border-radius: 1px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--mc-text) 9%, transparent);
   overflow: hidden;
 }
@@ -715,6 +726,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: color-mix(in srgb, var(--mc-text) 52%, transparent);
 }
 
@@ -772,6 +784,7 @@
   border: 1px solid var(--mc-line-soft);
   /* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(按卡片和控件各自语义使用共享圆角) */
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--mc-cell);
   color: var(--mc-text);
   font: inherit;
@@ -813,6 +826,84 @@
   opacity: .4;
 }
 
+/* Keep disabled models visible without taking up full cards by default. */
+.mc-disabled-details {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+
+.mc-disabled-details__toggle {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  padding: 0 3px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: transparent;
+  color: var(--mc-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  text-align: start;
+}
+
+.mc-disabled-details__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 500;
+}
+
+.mc-disabled-details__toggle:hover .mc-disabled-details__action {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mc-disabled-details__toggle:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.mc-disabled-details__toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.mc-tile-wrap.is-compact .mc-tile {
+  min-height: 36px;
+  align-content: center;
+  padding-block: 0;
+  border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
+
+.mc-tile-wrap.is-compact .mc-tile-name {
+  opacity: 1;
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.mc-tile-wrap.is-compact .mc-fallback-dot { display: none; }
+
+.mc-tile-wrap.is-compact .mc-tile-top {
+  padding-inline-end: 34px;
+}
+
+.mc-tile-wrap.is-compact .mc-tile-switch {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+@media (pointer: coarse) {
+  .mc-tile-wrap.is-compact .mc-tile,
+  .mc-disabled-details__toggle {
+    min-height: 44px;
+  }
+}
+
+
 .mc-insp-switch {
   display: flex;
   align-items: center;
@@ -846,6 +937,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--mc-signal) 62%, transparent);
 }
 
@@ -1000,10 +1092,10 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 0 12px;
-  /* (淡底衬托提示，不模拟可拖入区域)。 */
-  background: color-mix(in srgb, currentColor 4%, transparent);
+  border: 1px dashed var(--mc-line);
   /* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(按实际控件或卡片语义复用圆角刻度) */
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--mc-faint);
   font-size: 10.5px;
 }
@@ -1018,6 +1110,7 @@
   border: 1px dashed var(--mc-line);
   /* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(按实际控件或卡片语义复用圆角刻度) */
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--mc-muted);
   font: inherit;
@@ -1051,6 +1144,7 @@
   padding: var(--space-5);
   border: 1px solid var(--mc-line-soft);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background:
     radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--mc-text) 6%, transparent), transparent 60%),
     transparent;
@@ -1087,6 +1181,7 @@
   border: 1px solid var(--mc-line-soft);
   /* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(按实际控件或卡片语义复用圆角刻度) */
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--mc-text) 2.5%, transparent);
   color: var(--mc-text);
   font: inherit;
@@ -1130,6 +1225,7 @@
   padding: var(--space-4);
   border: 1px solid var(--mc-line);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--mc-cell);
   box-shadow: var(--shadow-md);
   overflow-y: auto;
@@ -1188,6 +1284,7 @@
   border: 1px solid var(--mc-line-soft);
   /* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(按卡片和控件各自语义使用共享圆角) */
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--mc-text) 76%, transparent);
   font: inherit;
@@ -1256,6 +1353,7 @@
   gap: 3px;
   border: 1px solid var(--mc-line-soft);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--mc-text) 30%, transparent);
 }
 
@@ -1365,6 +1463,7 @@
   padding: 8px 9px;
   border: 1px solid var(--mc-line-soft);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .mc-conn > div {
@@ -1444,6 +1543,7 @@
   padding: 0 9px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text, var(--mc-text)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   outline: 0;
   background: color-mix(in srgb, var(--theme-composer-background, #171717) 70%, transparent);
   color: var(--theme-composer-text, var(--mc-text));
@@ -1576,6 +1676,7 @@
   overflow-y: auto;
   border: 1px solid var(--mc-line-soft);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .mc-member {
@@ -1692,13 +1793,13 @@
   cursor: default;
 }
 
-/* Provider creation is centered over the viewport without dimming the catalog. */
-.mc-draft-catcher.editor-overlay.mc-draft-catcher--provider-create {
+/* Center creation forms without dimming the catalog; transparent outside clicks still dismiss the draft. */
+.mc-draft-catcher.editor-overlay.mc-draft-catcher--clear {
   position: fixed;
   z-index: calc(var(--z-modal, 700) - 1);
   background: transparent;
 }
-.mc .mc-inspector.mc-inspector--provider-create {
+.mc .mc-inspector.mc-inspector--centered-create {
   position: fixed;
   z-index: var(--z-modal, 700);
   top: 50%;
@@ -1708,6 +1809,7 @@
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   box-sizing: border-box;
+  box-shadow: var(--shadow-md);
   transform: translate(-50%, -50%);
 }
 
@@ -1720,7 +1822,7 @@
   gap: var(--space-3);
 }
 
-/* (宽窗并排查找与配置，窄窗收为同一目录的下拉。) */
+/* user:“同时因数量激增，UI同步重做”+(宽窗并排查找与配置，窄窗收为同一目录的下拉。) */
 .mc-chips--search > :deep(.ui-select) { width: min(100%, 300px); }
 .mc-provider-details { min-width: 0; display: grid; align-content: start; gap: 12px; }
 .mc-inspector { --ui-select-layer: calc(var(--z-modal, 700) + 1); }

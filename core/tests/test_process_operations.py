@@ -111,7 +111,7 @@ def test_process_kill_terminates_owned_process_and_publishes(
     terminated: list[int] = []
     monkeypatch.setattr(
         process_module, "terminate_process_tree",
-        lambda process: terminated.append(process.pid),
+        lambda process, **_limits: terminated.append(process.pid) is None,
     )
     registry.register(
         _FakeProcess(7004),  # type: ignore[arg-type]

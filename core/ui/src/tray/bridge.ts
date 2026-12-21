@@ -1,61 +1,55 @@
-/**
- * 托盘面板与宿主的桥接。
- *
- * user:“托盘样式重做”“只做自绘面板”+(面板只调用宿主命令拿状态、切开关、
- * 回主界面和退出；图片、文件、进程都不在页面里碰。)
- */
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import type { TrayAction, TrayLayout, TrayReply, TraySection } from './model'
 
-async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  const module = await import('@tauri-apps/api/core')
-  return await module.invoke<T>(command, args)
+export interface TrayRequest { id: number; section: TraySection | null; action?: TrayAction }
+export type TrayResponse = { id: number; result?: TrayReply; failed?: true }
+export const TRAY_REQUEST = 'sunday:tray-request'
+export const TRAY_REPLY = 'sunday:tray-reply'
+export const TRAY_VISIBLE = 'sunday:tray-visible'
+
+export interface TrayServices {
+  request(section: TraySection | null, action?: TrayAction): Promise<TrayReply>
+  layout(row: number | null, height: number): Promise<TrayLayout>
+  onVisibility(callback: (visible: boolean) => void, theme: (value: "light" | "dark") => void): Promise<() => void>
+  painted(): Promise<"light" | "dark" | null>
+  close(): Promise<void>
+  reveal(): Promise<void>
+  quit(): Promise<void>
 }
-
-export interface TrayPanelSnapshot {
-  pet_open: boolean
-  overlay_open: boolean
-  panel_open: boolean
+let nextId = 0
+const pending = new Map<number, { resolve: (value: TrayReply) => void; reject: (reason: Error) => void }>()
+let replies: Promise<() => void> | undefined
+function ensureReplies() {
+  return replies ??= listen<TrayResponse>(TRAY_REPLY, ({ payload }) => {
+    const job = pending.get(payload.id)
+    if (payload.result) job?.resolve(payload.result)
+    else job?.reject(new Error('托盘操作未完成'))
+  }).catch(error => { replies = undefined; throw error })
 }
-
-export type TrayTarget = 'pet' | 'overlay'
-
-export async function panelState(): Promise<TrayPanelSnapshot> {
-  return await invoke<TrayPanelSnapshot>('tray_panel_state')
-}
-
-/**
- * 切桌宠或标注层。
- *
- * 宿主在后台线程建窗，命令立刻返回；开关状态由页面轮询到真实值。
- */
-export async function toggleTarget(target: TrayTarget): Promise<void> {
-  await invoke('tray_panel_toggle', { target })
-}
-
-/**
- * 窗口材质：mica 表示系统云母已经生效，页面保持透明；
- * solid 表示系统没有云母，页面自己画不透明底色。
- */
-export async function panelMaterial(): Promise<'mica' | 'solid'> {
-  const value = await invoke<string>('tray_panel_material')
-  return value === 'mica' ? 'mica' : 'solid'
-}
-
-/**
- * 让宿主把窗口调到刚好装下内容。
- * CSS 尺寸和 dpr 一起报，宿主换算成物理像素，避免缩放不同导致内容被裁。
- */
-export async function fitPanel(width: number, height: number, dpr: number): Promise<void> {
-  await invoke('tray_panel_fit', { width, height, dpr })
-}
-
-export async function closePanel(): Promise<void> {
-  await invoke('tray_panel_close')
-}
-
-export async function revealMain(): Promise<void> {
-  await invoke('tray_panel_reveal_main')
-}
-
-export async function quitApp(): Promise<void> {
-  await invoke('tray_panel_quit')
+export const services: TrayServices = {
+  async request(section, action) {
+    await ensureReplies()
+    const id = ++nextId
+    return new Promise<TrayReply>((resolve, reject) => {
+      const finish = () => { clearTimeout(timeout); pending.delete(id) }
+      const timeout = setTimeout(() => { finish(); reject(new Error('主窗口还没响应')) }, action ? 30000 : 3000)
+      pending.set(id, { resolve: value => { finish(); resolve(value) }, reject: reason => { finish(); reject(reason) } })
+      void invoke('tray_panel_request', { payload: { id, section, action } }).catch(() => {
+        pending.get(id)?.reject(new Error('主窗口还没就绪'))
+      })
+    })
+  },
+  layout: (row, height) => invoke('tray_panel_layout', { row, height, dpr: window.devicePixelRatio }),
+  async onVisibility(callback, theme) {
+    const unlistenTheme = await listen<"light" | "dark">('sunday:tray-theme', ({ payload }) => theme(payload))
+    try {
+      const unlisten = await listen<boolean>(TRAY_VISIBLE, ({ payload }) => callback(payload))
+      return () => { unlisten(); unlistenTheme() }
+    } catch (error) { unlistenTheme(); throw error }
+  },
+  painted: () => invoke('tray_panel_ready', { dpr: window.devicePixelRatio }),
+  close: () => invoke('tray_panel_close'),
+  reveal: () => invoke('tray_panel_reveal_main'),
+  quit: () => invoke('tray_panel_quit'),
 }

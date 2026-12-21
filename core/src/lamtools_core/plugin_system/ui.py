@@ -384,7 +384,7 @@ def read_ui(manifest: PluginManifest) -> PluginUISpec:
         order = item.get("order", 50)
         if isinstance(order, bool) or not isinstance(order, int):
             raise CapabilityError(manifest.name, "ui page order must be an integer")
-        # (插件可提供文档入口，已有模块入口继续有效)。
+        # user:“浏览器直接渲染”+(插件可提供文档入口，已有模块入口继续有效)。
         entry = _asset(manifest, item.get("entry"), key=f"ui page '{page_id}' entry", suffixes=(".js", ".mjs", ".html"))
         # user:“该修就修，不用停下”+(插件声明可打开的文件后缀；只接受后缀，不能包含路径)。
         extensions = item.get("fileExtensions", [])

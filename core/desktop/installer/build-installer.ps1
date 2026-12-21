@@ -121,7 +121,7 @@ function Get-VerifiedVoidtoolsFile {
 
 function Add-EverythingPayload {
     param([string]$CacheDirectory, [string]$BackendDirectory)
-    # (本地和 CI 都随 Windows 安装器附上已验证的官方离线安装程序、ES 和许可证)。
+    # user:“随包分发”+(本地和 CI 都随 Windows 安装器附上已验证的官方离线安装程序、ES 和许可证)。
     $setup = Get-VerifiedVoidtoolsFile $CacheDirectory 'Everything-1.4.1.1032.x64-Setup.exe' 'C42EFAD041D4C0BB4D4AC97AE7CBE89F153EC1FE078772392E749C7F5D5282D3'
     $esZip = Get-VerifiedVoidtoolsFile $CacheDirectory 'ES-1.1.0.26.zip' '978BB07DD5EA1868C716EE17B2F36BD4CBB1E2A4C2E1C439163558506492D873'
     $license = Get-VerifiedVoidtoolsFile $CacheDirectory 'License.txt' 'C13D19ADCBFD5D07E9512DE9DF99956A3423399ED1FADC5FD33186697AD8DF2F'
@@ -337,7 +337,7 @@ $arguments = @(
 )
 
 if ($IncludeLibreOffice) {
-    # (离线安装包附原版 MSI，普通包保持原体积)。
+    # user:“可不可以随包分发libreOffice提供Office类能力？”+(离线安装包附原版 MSI，普通包保持原体积)。
     $officeName = 'LibreOffice_26.8.0.3_Win_x86-64.msi'
     $officeMsi = Join-Path $cacheDir $officeName
     $officeHash = '4AA6C6E1895F4055104EFFCB556BD3362D20C6AD707C149543304F395EF9DB95'

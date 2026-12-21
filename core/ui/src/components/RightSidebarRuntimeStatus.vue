@@ -1,6 +1,12 @@
 <template>
   <div class="right-sidebar-runtime-status" :data-state="normalizedState" role="status" aria-live="polite">
-    <SundayStatusMark class="right-sidebar-runtime-status-icon" :kind="taskStatusKind(normalizedState)" :size="18" />
+    <span class="right-sidebar-runtime-status-icon" aria-hidden="true">
+      <LoaderCircle v-if="normalizedState === 'running'" :size="14" :stroke-width="1.8" class="spinning sunday-spin" />
+      <Clock3 v-else-if="normalizedState === 'waiting'" :size="14" :stroke-width="1.8" />
+      <TriangleAlert v-else-if="normalizedState === 'error'" :size="14" :stroke-width="1.8" />
+      <CircleCheck v-else-if="normalizedState === 'completed'" :size="14" :stroke-width="1.8" />
+      <Circle v-else :size="12" :stroke-width="1.8" />
+    </span>
     <span class="right-sidebar-runtime-status-label">{{ stateLabel }}</span>
     <span v-if="modeLabel" class="right-sidebar-runtime-status-mode">{{ modeLabel }}</span>
     <span v-if="detail" class="right-sidebar-runtime-status-detail">{{ detail }}</span>
@@ -8,11 +14,12 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
-// (只映射视觉，原始运行状态和文字不变)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(运行状态复用共享旋转反馈)。
+import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
 
 import { computed } from 'vue'
+import { Circle, CircleCheck, Clock3, LoaderCircle, TriangleAlert } from 'lucide-vue-next'
 
 const props = withDefaults(defineProps<{
   status?: string | null
@@ -24,11 +31,10 @@ const props = withDefaults(defineProps<{
   detail: '',
 })
 
-type RuntimeState = 'idle' | 'running' | 'waiting' | 'paused' | 'completed' | 'error'
+type RuntimeState = 'idle' | 'running' | 'waiting' | 'completed' | 'error'
 const normalizedState = computed<RuntimeState>(() => {
   const value = String(props.status || '').toLowerCase()
   if (value === 'running' || value === 'active' || value === 'streaming') return 'running'
-  if (value === 'paused') return 'paused'
   if (value === 'waiting' || value === 'queued' || value === 'pending') return 'waiting'
   if (value === 'error' || value === 'failed' || value === 'failure') return 'error'
   if (value === 'completed' || value === 'complete' || value === 'done' || value === 'success') return 'completed'
@@ -37,7 +43,6 @@ const normalizedState = computed<RuntimeState>(() => {
 const stateLabel = computed(() => {
   switch (normalizedState.value) {
     case 'running': return t("运行中")
-    case 'paused': return t("已暂停")
     case 'waiting': return t("等待中")
     case 'completed': return t("已完成")
     case 'error': return t("运行失败")
@@ -48,8 +53,12 @@ const stateLabel = computed(() => {
 
 <style scoped>
 .right-sidebar-runtime-status { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 24px; color: color-mix(in srgb, var(--theme-backdrop-text) 72%, transparent); font-size: 12px; }
-.right-sidebar-runtime-status-icon { display: inline-flex; flex: 0 0 auto; --sunday-state-ink: var(--theme-backdrop-text); color: var(--theme-backdrop-text); }
+.right-sidebar-runtime-status-icon { display: inline-flex; flex: 0 0 auto; color: color-mix(in srgb, var(--theme-backdrop-text) 64%, transparent); }
 .right-sidebar-runtime-status-label { flex: 0 0 auto; font-weight: 650; }
 .right-sidebar-runtime-status-mode { min-width: 0; overflow: hidden; color: color-mix(in srgb, var(--theme-backdrop-text) 52%, transparent); text-overflow: ellipsis; white-space: nowrap; }
 .right-sidebar-runtime-status-detail { min-width: 0; margin-left: auto; overflow: hidden; color: color-mix(in srgb, var(--theme-backdrop-text) 48%, transparent); text-overflow: ellipsis; white-space: nowrap; }
+.right-sidebar-runtime-status[data-state="running"] .right-sidebar-runtime-status-icon { color: var(--blue); }
+.right-sidebar-runtime-status[data-state="waiting"] .right-sidebar-runtime-status-icon { color: var(--orange); }
+.right-sidebar-runtime-status[data-state="error"] .right-sidebar-runtime-status-icon { color: var(--red); }
+.right-sidebar-runtime-status[data-state="completed"] .right-sidebar-runtime-status-icon { color: var(--theme-backdrop-text); }
 </style>

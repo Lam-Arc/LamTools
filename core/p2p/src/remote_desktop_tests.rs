@@ -2,7 +2,7 @@ use super::*;
 use iroh::{endpoint::presets, RelayMode};
 use tokio::io::AsyncReadExt;
 
-// (邀请只绑定第一台设备，此后它可以直接重连)。
+// user:“最好是点一下自动连，这些还是太麻烦了”+(邀请只绑定第一台设备，此后它可以直接重连)。
 #[tokio::test]
 async fn desktop_invite_grants_one_device_and_allows_reconnect() -> Result<()> {
     let build = || {
@@ -54,7 +54,7 @@ async fn desktop_invite_grants_one_device_and_allows_reconnect() -> Result<()> {
     Ok(())
 }
 
-// (用真实 Iroh 连接验证设备隔离、双向传输及撤销)。
+// user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(用真实 Iroh 连接验证设备隔离、双向传输及撤销)。
 #[tokio::test]
 async fn desktop_tunnel_requires_grant_and_closes_on_revoke() -> Result<()> {
     let server = Endpoint::builder(presets::Minimal)
@@ -125,7 +125,7 @@ async fn desktop_tunnel_requires_grant_and_closes_on_revoke() -> Result<()> {
     Ok(())
 }
 
-// (关掉直连，只用公开设备地址和同一套中继完成传输)。
+// user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(关掉直连，只用公开设备地址和同一套中继完成传输)。
 #[tokio::test]
 #[ignore = "requires a reachable Iroh public relay"]
 async fn desktop_invite_works_across_public_relay() -> Result<()> {
@@ -179,7 +179,7 @@ async fn desktop_invite_works_across_public_relay() -> Result<()> {
     .await?
 }
 
-// (验证授权后连到的是 Windows 远程桌面服务)。
+// user:“不要搞得太复杂，先做的能用”+(验证授权后连到的是 Windows 远程桌面服务)。
 #[cfg(windows)]
 #[tokio::test]
 #[ignore = "requires Windows Remote Desktop listening on localhost"]

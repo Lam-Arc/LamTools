@@ -17,59 +17,41 @@ def _norm(text: str) -> str:
 def check_citations(
     answer: str, citations: list[dict], hits: list[dict]
 ) -> list[dict]:
-    """逐条校验，返回 [{ok, reason}]。hits = 本次（或最近）检索命中集。"""
-    hit_docs: dict[str, set] = {}
-    hit_msgs: dict[str, str] = {}
-    for h in hits or []:
-        if h.get("doc_id"):
-            hit_docs.setdefault(h["doc_id"], set()).add(h.get("page"))
-        if h.get("message_id"):
-            hit_msgs[h["message_id"]] = h.get("context", "")
-
+    """Validate reference identity and quotation, not the truth of the answer."""
+    del answer
     results: list[dict] = []
-    for c in citations or []:
-        text = _norm(c.get("text", ""))
-        if c.get("doc_id"):
-            pages = hit_docs.get(c["doc_id"])
-            ok_page = pages is not None and (not c.get("page") or c.get("page") in pages)
-            ok_text = True
-            if text:
-                ctxs = [
-                    _norm(h.get("context", ""))
-                    for h in hits
-                    if h.get("doc_id") == c["doc_id"]
-                ]
-                ok_text = any(text in ctx for ctx in ctxs)
-            ok = bool(ok_page and ok_text)
-            results.append(
-                {
-                    "ok": ok,
-                    "reason": (
-                        ""
-                        if ok
-                        else f"文档引用校验失败: doc_id={c['doc_id']} page={c.get('page')}"
-                        "（引用目标不在命中集，或原文片段与索引文本不一致）"
-                    ),
-                }
-            )
-        elif c.get("message_id"):
-            ctx = hit_msgs.get(c["message_id"])
-            ok = ctx is not None and (
-                not text or _norm(ctx).find(text) >= 0
-            )
-            results.append(
-                {
-                    "ok": ok,
-                    "reason": (
-                        ""
-                        if ok
-                        else f"会话引用校验失败: message_id={c['message_id']}"
-                        "（不在命中集，或原文片段不一致）"
-                    ),
-                }
-            )
+    for citation in citations or []:
+        if not isinstance(citation, dict):
+            results.append({"ok": False, "reason": "引用字段无效"})
+            continue
+        doc_id = citation.get("doc_id")
+        page = citation.get("page")
+        message_id = citation.get("message_id")
+        raw = citation.get("text")
+        evidence_id = citation.get("evidence_id")
+        quote = _norm(raw) if isinstance(raw, str) and len(raw) <= 12000 else ""
+        if not quote or bool(doc_id) == bool(message_id):
+            results.append({"ok": False, "reason": "需指定唯一引用目标和非空原文片段"})
+            continue
+        candidates = [
+            hit for hit in hits if not evidence_id or evidence_id == hit.get("evidence_id")
+        ]
+        if doc_id:
+            candidates = [
+                hit for hit in candidates
+                if hit.get("source") in ("workspace_doc", "artifact")
+                and hit.get("doc_id") == doc_id
+                and type(page) is int and hit.get("page") == page
+            ]
         else:
-            results.append(
-                {"ok": False, "reason": "引用缺少 doc_id/page 或 message_id"}
-            )
+            candidates = [
+                hit for hit in candidates
+                if hit.get("source") == "session_history"
+                and hit.get("message_id") == message_id
+            ]
+        ok = any(quote in _norm(hit.get("context", "")) for hit in candidates)
+        results.append({
+            "ok": ok,
+            "reason": "" if ok else "本轮命中没有该引用目标及该位置上的精确原文",
+        })
     return results

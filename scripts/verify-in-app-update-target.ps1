@@ -1,4 +1,4 @@
-# In-app update launched by a portable copy must not upgrade a different,
+﻿# In-app update launched by a portable copy must not upgrade a different,
 # registered Sunday. Run only on the clean Windows release runner.
 # user:做 1-8，最优秀的标准，最高质量，全力以赴+(Windows 正式包必须通过真实应用内更新与同路径重开验收)
 [CmdletBinding()]
@@ -159,7 +159,7 @@ try {
         Assert-WebViewFixtureOwner $nativeOldPid $debugPort
         New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null
         & node (Join-Path $PSScriptRoot 'windows-update-ui-driver.mjs') $debugPort update $oldVersion $nextVersion $fixtureId | Tee-Object -FilePath $uiTrace | Out-Host
-        Assert ($LASTEXITCODE -eq 0) 'real 0.4.0 update card confirmed the pinned version without a visible error'
+        Assert ($LASTEXITCODE -eq 0) "real $oldVersion update card confirmed the pinned version without a visible error"
         Assert ($nativeOld.WaitForExit(45000)) 'the old application quits itself after hand-off'
         $received=Join-Path (Join-Path $env:LAMTOOLS_UPDATE_DIR $verifiedInstallerHash.ToLowerInvariant()) ([IO.Path]::GetFileName($next))
         Assert ((Test-Path -LiteralPath $received) -and (Get-FileHash -LiteralPath $received -Algorithm SHA256).Hash -eq $verifiedInstallerHash) 'the application downloaded the exact staged installer to an initially empty verified cache'

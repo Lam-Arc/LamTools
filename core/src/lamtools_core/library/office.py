@@ -32,7 +32,7 @@ def open_office_editor(source: Path) -> bool:
     if source.suffix.lower() not in OFFICE_SUFFIXES or not (engine := _find_office()):
         return False
     app = engine.with_suffix(".exe") if engine.suffix.lower() == ".com" else engine
-    # (关闭 Sunday 后保留正在编辑的 Office 窗口)。
+    # user:“你自行处理，易用/美观/简洁”+(关闭 Sunday 后保留正在编辑的 Office 窗口)。
     flags = subprocess.CREATE_BREAKAWAY_FROM_JOB if os.name == "nt" else 0
     subprocess.Popen(
         [str(app), str(source)],
@@ -43,7 +43,7 @@ def open_office_editor(source: Path) -> bool:
 
 
 class OfficePreview:
-    # (预览在后台转换，文件没改时复用 PDF，原件一直可编辑)。
+    # user:“你自行处理，易用/美观/简洁”+(预览在后台转换，文件没改时复用 PDF，原件一直可编辑)。
     def __init__(self) -> None:
         self._directory: tempfile.TemporaryDirectory | None = None
         self._lock = Lock()

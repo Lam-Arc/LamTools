@@ -102,17 +102,17 @@ describe('方案体系界面', () => {
     expect(wrapper.get('[data-plan-type="SPEC"]').text()).toContain('技术规范')
     expect(wrapper.text()).toContain('Sunday Memory')
 
-    await wrapper.get('[data-plan-filter-type]').setValue('EXP')
+    await wrapper.getComponent('[data-plan-filter-type]').vm.$emit('update:modelValue', 'EXP')
     await settled()
     expect(wrapper.findAll('[data-library-entry]').map(el => el.attributes('data-library-entry'))).toEqual(['记忆实验.md'])
 
-    await wrapper.get('[data-plan-filter-type]').setValue('')
-    await wrapper.get('[data-plan-filter-topic]').setValue('Sunday Memory')
+    await wrapper.getComponent('[data-plan-filter-type]').vm.$emit('update:modelValue', '')
+    await wrapper.getComponent('[data-plan-filter-topic]').vm.$emit('update:modelValue', 'Sunday Memory')
     await settled()
     expect(wrapper.findAll('[data-library-entry]')).toHaveLength(2)
 
-    await wrapper.get('[data-plan-filter-topic]').setValue('')
-    await wrapper.get('[data-plan-filter-impl]').setValue('doing')
+    await wrapper.getComponent('[data-plan-filter-topic]').vm.$emit('update:modelValue', '')
+    await wrapper.get('[data-plan-phase="doing"]').trigger('click')
     await settled()
     expect(wrapper.findAll('[data-library-entry]').map(el => el.attributes('data-library-entry'))).toEqual(['记忆实验.md'])
 
@@ -174,9 +174,9 @@ describe('方案体系界面', () => {
 
     await wrapper.get('[data-plan-meta-toggle]').trigger('click')
     expect(wrapper.find('[data-plan-meta-panel]').exists()).toBe(true)
-    await wrapper.get('[data-plan-meta-type]').setValue('PRD')
-    await wrapper.get('[data-plan-meta-design]').setValue('archived')
-    await wrapper.get('[data-plan-meta-impl]').setValue('review')
+    await wrapper.getComponent('[data-plan-meta-type]').vm.$emit('update:modelValue', 'PRD')
+    await wrapper.getComponent('[data-plan-meta-design]').vm.$emit('update:modelValue', 'archived')
+    await wrapper.getComponent('[data-plan-meta-impl]').vm.$emit('update:modelValue', 'review')
     await wrapper.get('[data-plan-meta-topic]').setValue('计费')
     await wrapper.get('[data-plan-meta-save]').trigger('click')
     await settled(); await settled()
@@ -217,7 +217,7 @@ describe('方案体系界面', () => {
     await wrapper.get('[data-library-create]').trigger('click')
     expect(wrapper.find('[data-library-dialog-type]').exists()).toBe(true)
     await wrapper.get('[data-library-dialog-input="create-plan"]').setValue('计费重构')
-    await wrapper.get('[data-library-dialog-type]').setValue('PRD')
+    await wrapper.getComponent('[data-library-dialog-type]').vm.$emit('update:modelValue', 'PRD')
     await wrapper.get('[data-library-dialog-submit]').trigger('click')
     await settled(); await settled()
 
@@ -252,12 +252,12 @@ describe('方案体系界面', () => {
     expect(wrapper.findAll('[data-library-entry]').map(el => el.attributes('data-library-entry')))
       .toEqual(['A方案.md', 'B方案.md'])
 
-    await wrapper.get('[data-plan-sort]').setValue('name')
+    await wrapper.getComponent('[data-plan-sort]').vm.$emit('update:modelValue', 'name')
     await settled()
     expect(wrapper.findAll('[data-library-entry]').map(el => el.attributes('data-library-entry')))
       .toEqual(['A方案.md', 'B方案.md'])
 
-    await wrapper.get('[data-plan-sort]').setValue('type')
+    await wrapper.getComponent('[data-plan-sort]').vm.$emit('update:modelValue', 'type')
     await settled()
     // 同为 SPEC 时按修改时间新到旧。
     expect(wrapper.findAll('[data-library-entry]')).toHaveLength(2)

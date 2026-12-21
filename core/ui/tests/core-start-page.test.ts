@@ -4,16 +4,16 @@ import { describe, expect, it } from 'vitest'
 import CoreStartPage from '../src/components/CoreStartPage.vue'
 
 describe('CoreStartPage', () => {
-  it('guides a workspace without projects to create one and disables registered-project selection', async () => {
+  it('guides a workspace without projects to create one', async () => {
     const wrapper = mount(CoreStartPage)
 
     expect(wrapper.attributes('data-state')).toBe('no-project')
-    expect(wrapper.text()).toContain('准备开干！')
+    expect(wrapper.get('h1').text()).toBe('先选一个工作目录')
     expect(wrapper.find('[data-start-new-session]').exists()).toBe(false)
     expect(wrapper.find('.core-start-page-recent').exists()).toBe(false)
 
     await wrapper.get('[data-start-new-project]').trigger('click')
-    expect(wrapper.get('[data-start-select-project]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-start-select-project]').exists()).toBe(false)
 
     expect(wrapper.emitted('new-project')).toEqual([[]])
     expect(wrapper.emitted('select-project')).toBeUndefined()

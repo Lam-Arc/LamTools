@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, X } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { MAX_TRANSFER_BYTES } from '@/transfer/send'
@@ -222,9 +221,9 @@ async function transferMany(items: Selection[]): Promise<string[]> {
       </div>
 
       <div v-else class="device-file-sheet__body">
-        <div v-if="active" class="device-file-sheet__info" role="status"><SundayStatus kind="loading">{{ active }}</SundayStatus></div>
-        <div v-if="error" class="device-file-sheet__error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></div>
-        <div v-if="notice" class="device-file-sheet__info" role="status"><SundayStatus kind="notice">{{ notice }}</SundayStatus></div>
+        <div v-if="active" class="device-file-sheet__info" role="status">{{ active }}</div>
+        <div v-if="error" class="device-file-sheet__error" role="alert">{{ error }}</div>
+        <div v-if="notice" class="device-file-sheet__info" role="status">{{ notice }}</div>
         <DeviceFiles ref="libraryView" :key="mode" :client="library" :invoke="invoke"
           :transfer="{ direction: mode, peer, name, connect }" :transfer-busy="Boolean(active)" :transfer-selection="transferMany"
           @pick-system="sendPicked" @back="back" />
@@ -239,7 +238,8 @@ async function transferMany(items: Selection[]): Promise<string[]> {
   margin: auto; width: min(calc(100% - 24px), 440px);
   max-width: none; max-height: calc(100% - max(24px, env(safe-area-inset-top)) - max(24px, env(safe-area-inset-bottom)));
   padding: 0; border: 1px solid var(--theme-main-border, #3c4352);
-  border-radius: 24px; background: var(--theme-surface, var(--theme-main-background, #20242c));
+  border-radius: 24px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-surface, var(--theme-main-background, #20242c));
   color: var(--theme-main-text, #eff2f6); box-shadow: 0 18px 70px #0005;
   overflow: auto;
 }
@@ -253,12 +253,12 @@ async function transferMany(items: Selection[]): Promise<string[]> {
 .device-file-sheet__title p, .device-file-sheet small, .device-file-sheet__hint { color: color-mix(in srgb, currentColor 72%, transparent); }
 .device-file-sheet__icon-control {
   box-sizing: border-box; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; flex-shrink: 0;
-  border: 1px solid var(--theme-main-border, #3c4352); border-radius: 50%; background: transparent; color: inherit;
+  border: 1px solid var(--theme-main-border, #3c4352); border-radius: 50%; corner-shape: round; background: transparent; color: inherit;
 }
 .device-file-sheet__directions, .device-file-sheet__local, .device-file-sheet__body { display: grid; gap: 8px; }
 .device-file-sheet__option {
   box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px;
-  width: 100%; min-height: 76px; padding: 11px; text-align: left; border-radius: 16px;
+  width: 100%; min-height: 76px; padding: 11px; text-align: left; border-radius: 16px; corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: inherit; background: color-mix(in srgb, currentColor 5%, transparent);
   border: 1px solid var(--theme-main-border, #3c4352);
 }
@@ -266,7 +266,7 @@ async function transferMany(items: Selection[]): Promise<string[]> {
 .device-file-sheet__option strong { font-size: 15px; font-weight: 640; }
 .device-file-sheet__option small { margin-top: 4px; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .device-file-sheet__tile {
-  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px;
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-ui-accent, var(--theme-accent, currentColor));
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
@@ -284,7 +284,7 @@ async function transferMany(items: Selection[]): Promise<string[]> {
 .device-file-sheet__list li + li { border-top: 1px solid var(--theme-main-border, #3c4352); }
 .device-file-sheet__row {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; text-align: start; padding: 8px;
-  border: 0; border-radius: 10px; background: transparent; color: inherit;
+  border: 0; border-radius: 10px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: inherit;
 }
 .device-file-sheet__row span { flex: 1; overflow-wrap: anywhere; }
 .device-file-sheet__row svg, .device-file-sheet__row small { flex-shrink: 0; }

@@ -160,6 +160,32 @@ describe('CoreSettings', () => {
     expect(wrapper.emitted('delete-model')).toEqual([['model-1']])
   })
 
+  // user:“最好别看命名，去看 iD”+(显示名称不会触发识别，保留手动参数和实际模型 ID。)
+  it('fills known model limits from the ID and keeps explicitly edited fields', async () => {
+    const wrapper = mountSettings()
+    await wrapper.get('[data-shelf-add-model="provider-1"]').trigger('click')
+    await wrapper.get('[data-model-display-name]').setValue('DeepSeek V4.1 Flash')
+    expect((wrapper.get('[data-model-context]').element as HTMLInputElement).value).toBe('128000')
+    await wrapper.get('[data-model-id]').setValue('DeepSeek4.1flash')
+    expect((wrapper.get('[data-model-context]').element as HTMLInputElement).value).toBe('1000000')
+    expect((wrapper.get('[data-model-max-output]').element as HTMLInputElement).value).toBe('192000')
+    await wrapper.get('[data-model-max-output]').setValue('4096')
+    await wrapper.get('[data-model-id]').setValue('custom-model')
+    expect((wrapper.get('[data-model-context]').element as HTMLInputElement).value).toBe('128000')
+    await wrapper.get('[data-model-id]').setValue('gateway/DeepSeek-V4.1 flash:free')
+    await wrapper.get('[data-model-form]').trigger('submit')
+
+    expect(wrapper.emitted('create-model')?.[0]?.[0]).toMatchObject({
+      model_id: 'gateway/DeepSeek-V4.1 flash:free',
+      display_name: 'DeepSeek V4.1 Flash',
+      context_window: 1_000_000,
+      max_output_tokens: 4_096,
+      capability: 'multimodal',
+      thinking_supported: true,
+    })
+    wrapper.unmount()
+  })
+
   it('opens ThemeEditor and emits appearance settings changes', async () => {
     const wrapper = mountSettings()
 
@@ -229,9 +255,9 @@ describe('CoreSettings', () => {
     window.__LAMTOOLS_OPEN_URL__ = openUrl
     const wrapper = mountSettings()
     await wrapper.get('[data-provider-create]').trigger('click')
-    await selectUiOption(wrapper, '[data-provider-preset]', 'OpenCode Free')
+    await selectUiOption(wrapper, '[data-provider-preset]', 'Groq Free')
     await wrapper.get('[data-provider-api-key-link]').trigger('click')
-    expect(openUrl).toHaveBeenCalledWith('https://opencode.ai/auth')
+    expect(openUrl).toHaveBeenCalledWith('https://console.groq.com/keys')
     await wrapper.get('[data-provider-api-key]').setValue('test-key')
     await wrapper.get('[data-provider-form]').trigger('submit')
     expect(wrapper.emitted('create-provider')?.[0]?.[0]).toMatchObject({ model_group_name: 'Free' })

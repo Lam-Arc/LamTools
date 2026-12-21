@@ -8,44 +8,26 @@ const shellSource = readFileSync(resolve(import.meta.dirname, '../../ui/src/app/
 const topBarSource = readFileSync(resolve(import.meta.dirname, '../../ui/src/components/MobileTopBar.vue'), 'utf8')
 
 describe('mobile command dock host contract', () => {
-  it('routes mode selection and shared app surfaces through the floating dock', () => {
+  it('routes mode selection and utility actions through the embedded menu', () => {
     expect(appSource).toContain(':mode-options="mobileModeState.options"')
     expect(appSource).toContain(':active-mode-id="mobileModeState.activeId"')
     expect(appSource).toContain('@select-mode="lamToolsAppRef?.selectAppModeByKey($event)"')
     expect(appSource).toContain('@open-search="lamToolsAppRef?.openSearch()"')
-    expect(appSource).toContain('@open-settings="lamToolsAppRef?.openSettings()"')
-    expect(appSource).toContain(':mobile-command-dock-available="mobileCommandDockAvailable"')
-    expect(appSource).toContain(':available="mobileCommandDockAvailable"')
-    expect(appSource).not.toContain(':mobile-top-bar-hidden=')
     expect(appSource).toContain('@open-account="accessPanelOpen = true"')
-    expect(appSource).toContain('@open-plugins="lamToolsAppRef?.openPlugins()"')
-    expect(appSource).toContain('@open-arrange="lamToolsAppRef?.openArrange()"')
+    expect(appSource).toContain('@open-diagnostics="diagnosticsOpen = true"')
+    expect(appSource).not.toContain('@open-settings=')
+    expect(appSource).not.toContain('@open-plugins=')
+    expect(appSource).not.toContain('@open-arrange=')
   })
 
-  it('keeps narrow drawers simplified while restoring all wide Pad actions', () => {
-    expect(shellSource).toContain("const showMobileFooterFallback = computed(() => appRuntime.platform === 'mobile' && props.mobileCommandDockAvailable !== true)")
-    // 桌面这些入口都在最左竖栏里，页脚整体只服务于手机降级形态。
-    expect(shellSource).toContain(':show-sidebar-search-action="showMobileFooterFallback"')
-    expect(shellSource).toContain(':show-sidebar-plugins-action="showMobileFooterFallback"')
-    expect(shellSource).toContain(':show-sidebar-settings-action="showMobileFooterFallback"')
-    expect(shellSource).toContain('v-if="showSidebarFooter" #sidebar-footer')
-    // 手机降级页脚仍是带文字的竖排行；桌面账号在竖栏底部。
-    expect(shellSource).toContain('class="drawer-footer-stack"')
-    expect(shellSource).toContain('data-mobile-footer-library @click="openLibrary"')
-    expect(shellSource).toContain('data-mobile-footer-arrange @click="openArrange"')
-    expect(shellSource).toContain('data-mobile-footer-account @click="emit(\'open-account\')"')
-    expect(shellSource).toMatch(/#app-rail[\s\S]*?<AppRail :active="railActiveView" @open="onRailOpen" \/>/)
-    expect(shellSource).toContain('@click="selectAppModeByKey(option.id)"')
-    expect(shellSource).toContain('openPlugins,')
-    expect(shellSource).toContain('openArrange,')
+  it('inserts mobile utilities in the chat header and keeps desktop utilities on desktop', () => {
+    expect(shellSource).toContain('<slot name="mobile-chat-tools" />')
+    expect(shellSource).toMatch(/v-if="appRuntime.platform !== 'mobile'" #root-utilities>[\s\S]*?<AppRail\b[^>]*utilities-only/)
   })
 
-  it('tracks the narrow dock breakpoint and removes its listener on unmount', () => {
-    const availability = readFileSync(resolve(import.meta.dirname, '../src/useMobileCommandDockAvailability.ts'), 'utf8')
-    expect(availability).toContain("'(max-width: 640px)'")
-    expect(availability).toContain("addEventListener('change', update)")
-    expect(availability).toContain("removeEventListener('change', update)")
-    expect(topBarSource).toContain('v-show="available && !hidden"')
+  it('keeps the embedded trigger in its header layout at any width', () => {
+    expect(appSource).not.toContain('useMobileCommandDockAvailability')
+    expect(topBarSource).toMatch(/\.mobile-top-bar\.is-embedded \{\s*position: relative;/)
   })
 
   it('shows the active account identity without making login mandatory', () => {
@@ -57,9 +39,10 @@ describe('mobile command dock host contract', () => {
     expect(appSource).toContain('await lamToolsAppRef.value?.refreshPluginModes()')
   })
 
-  it('uses a device-transfer icon for project synchronization', () => {
-    expect(shellSource).toContain('<MonitorSmartphone :size="17"')
-    expect(shellSource).not.toMatch(/data-sidebar-sync-project[\s\S]{0,200}<RefreshCw/)
+  it('opens project synchronization from the selected device, without duplicating it in the shared rail', () => {
+    expect(appSource).toMatch(/<PairingScreen\b[^>]*@select-device="openDeviceSync"/)
+    expect(appSource).toMatch(/<MobileSyncPanel\b[^>]*v-if="syncPanelOpen"[^>]*@confirm="confirmProjectSync"/)
+    expect(shellSource).not.toContain('data-sidebar-sync-project')
   })
 
   it('removes the desktop main-card frame on the mobile viewport', () => {
@@ -67,8 +50,7 @@ describe('mobile command dock host contract', () => {
   })
 
   it('disables the desktop right rail and preserves the full-height left drawer', () => {
-    expect(shellSource).toContain(':show-right-panel="appRuntime.platform !== \'mobile\'"')
-    expect(appSource).toContain('active.blur()')
+    expect(shellSource).toMatch(/<WorkspaceShell[\s\S]*?:show-right-panel="false"/)
     expect(appSource).toMatch(/\.mobile-host \.drawer-left \{[\s\S]*?height: 100dvh;/)
   })
 })

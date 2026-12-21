@@ -190,7 +190,7 @@
               v-if="isLiveMessage(msg) && !isInitialWaitingMessage(msg) && isCompactionOnlyMessage(msg)"
               class="assistant-live-state"
             >
-              <SundayStatusMark kind="loading" :size="15" />
+              <span class="stream-spinner" />
               {{ liveStatusText(msg) }}
             </span>
             <!-- user:“确保视觉、功能和交互不退化”+(过程摘要同步暴露实际展开状态)。 -->
@@ -201,11 +201,12 @@
               :aria-expanded="isProcessExpanded(msg)"
               @click="emit('toggle-process', msg.id)"
             >
-              <SundayStatusMark class="process-summary-icon" :kind="processBarStatus(msg)" :size="15" />
               <span v-if="isLiveMessage(msg) && !isInitialWaitingMessage(msg)" class="process-summary-state">
+                <span class="stream-spinner" />
                 <span>{{ liveStatusText(msg) }}</span>
               </span>
               <span v-if="isLiveMessage(msg) && liveDetailText(msg)" class="process-summary-detail">{{ liveDetailText(msg) }}</span>
+              <span class="process-summary-icon" :class="processBarStatus(msg)" />
               <span v-if="!isLiveMessage(msg)" class="process-summary-text">{{ processSummary(msg).text }}</span>
             </button>
           </div>
@@ -225,12 +226,12 @@
           </div>
 
           <div v-if="mobileRuntimeWarnings.length" class="mobile-runtime-warning" role="status">
-            <span class="mobile-runtime-warning__label"><SundayStatusMark kind="notice" :size="16" /> {{ t("扩展提示") }}</span>
+            <span class="mobile-runtime-warning__label">{{ t("扩展提示") }}</span>
             <span v-for="warning in mobileRuntimeWarnings" :key="warning">{{ warning }}</span>
           </div>
 
           <div v-if="terminalErrorText(msg)" class="assistant-terminal-error" role="alert">
-            <span class="assistant-terminal-error__label"><SundayStatusMark kind="error" :size="16" /> {{ t("运行失败") }}</span>
+            <span class="assistant-terminal-error__label">{{ t("运行失败") }}</span>
             <span>{{ terminalErrorText(msg) }}</span>
           </div>
 
@@ -1013,10 +1014,9 @@
           <!-- Message footer slot (for global stats line etc.) -->
           <slot name="message-footer" :message="msg" />
 
-          <!-- Hover actions: copy / fork / roll back at this turn boundary.
-               Turns before the last context compaction are excluded. -->
+          <!-- user:“朗读键放在下方的复制旁边就行”+(可见历史回复保留复制和朗读；被压缩的回合仍不允许分叉或修改历史)。 -->
           <div
-            v-if="messageActions && assistantActionable(msg) && !isActionLocked(msg)"
+            v-if="messageActions && answerContent(msg) && (canReadReplyLocally() || (assistantActionable(msg) && !isActionLocked(msg)))"
             class="assistant-actions"
             data-assistant-actions
           >
@@ -1033,11 +1033,12 @@
               <Check v-else :size="15" :stroke-width="1.8" aria-hidden="true" />
             </button>
             <!-- user:“做流式 TTS”+(从正在显示的答复正文开始，同时不接触思考或工具正文)。 -->
-            <ReplyReader :key="msg.id" :text="answerContent(msg)" :live="isActiveTurnMessage(msg)"
+            <ReplyReader :key="voiceScope ?? msg.id" :text="answerContent(msg)" :live="isActiveTurnMessage(msg)"
               :interrupted="readerInterrupted(msg)" />
             <button
+              v-if="assistantActionable(msg) && !isActionLocked(msg)"
               type="button"
-              class="assistant-action"
+              class="assistant-action assistant-action--secondary"
               :title="t('从此处另开会话')"
               :aria-label="t('从此处另开会话')"
               data-message-fork
@@ -1046,8 +1047,9 @@
               <GitFork :size="15" :stroke-width="1.8" aria-hidden="true" />
             </button>
             <button
+              v-if="assistantActionable(msg) && !isActionLocked(msg)"
               type="button"
-              class="assistant-action"
+              class="assistant-action assistant-action--secondary"
               :title="t('删除此轮及之后内容')"
               :aria-label="t('删除此轮及之后内容')"
               data-message-rollback
@@ -1071,9 +1073,9 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { referenceSpans } from '@/composer/fileReferences'
 import ReplyReader from './ReplyReader.vue'
+import { canReadReplyLocally } from '@/speech/replyAvailability'
 import { inferredKind } from '@/artifacts/model'
 
 import { t, uiLanguage } from '@/i18n/index.ts'
@@ -1164,6 +1166,7 @@ const props = withDefaults(
     processExpandedIds?: Set<string>
     /** Show hover actions (copy / fork / roll back) under assistant replies */
     messageActions?: boolean
+    voiceScope?: string
     /** Connection-neutral backend used to load artifact bytes. */
     transport: LamToolsTransport
     /** Project id whose work_root contains the image artifact paths */
@@ -4681,15 +4684,15 @@ function formatSeconds(ms: number): string {
   return String(Math.max(1, Math.round(ms / 1000)))
 }
 
-function processBarStatus(msg: CoreMessage): 'loading' | 'success' | 'error' {
-  if (isLiveMessage(msg)) return 'loading'
+function processBarStatus(msg: CoreMessage): string {
+  if (isLiveMessage(msg)) return 'part-dot--running'
   const parts = processParts(msg)
   const hasError = parts.some(p => p.status === 'error')
-  if (hasError) return 'error'
-  if (answerContent(msg)) return 'success'
+  if (hasError) return 'part-dot--error'
+  if (answerContent(msg)) return 'part-dot--completed'
   const allDone = parts.every(p => p.status === 'completed' || p.status === 'error' || p.partType === 'text')
-  if (allDone) return 'success'
-  return 'loading'
+  if (allDone) return 'part-dot--completed'
+  return 'part-dot--running'
 }
 
 // ── Context tools ──
@@ -4730,6 +4733,7 @@ function formatContextSummary(c: ContextCounts): string {
   padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--orange) 35%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-main-text);
   background: color-mix(in srgb, var(--orange) 9%, transparent);
   font-size: 12px;
@@ -4753,6 +4757,7 @@ function formatContextSummary(c: ContextCounts): string {
   height: 4px;
   overflow: hidden;
   border-radius: var(--radius-sm);
+  corner-shape: round;
   background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
@@ -4761,6 +4766,7 @@ function formatContextSummary(c: ContextCounts): string {
   inset: 0 auto 0 0;
   width: 36%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--theme-control-background);
   animation: mobile-turn-progress-sweep 1.4s ease-out infinite alternate;
 }
@@ -4876,6 +4882,7 @@ function formatContextSummary(c: ContextCounts): string {
   margin: 4px 0 0;
   padding: 8px 10px;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-sunken-background, transparent) 88%, transparent);
   color: color-mix(in srgb, var(--theme-main-text, #fff) 78%, transparent);
   font-family: var(--font-mono);
@@ -4899,6 +4906,7 @@ function formatContextSummary(c: ContextCounts): string {
   border: 1px solid color-mix(in srgb, var(--green) 36%, transparent);
   border-top-color: var(--green);
   border-radius: 50%;
+  corner-shape: round;
   animation: checklist-box-spin 1.2s linear infinite;
 }
 @keyframes checklist-box-spin { to { transform: rotate(360deg); } }
@@ -4917,6 +4925,7 @@ function formatContextSummary(c: ContextCounts): string {
 .tool-image-card {
   margin: 0;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #f2efeb) 18%, transparent);
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 6%, transparent);
@@ -4970,6 +4979,7 @@ function formatContextSummary(c: ContextCounts): string {
   margin-top: 2px;
   border: 0;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) var(--alpha-hover), transparent);
   color: inherit;
   padding: 3px 8px;
@@ -4996,6 +5006,7 @@ function formatContextSummary(c: ContextCounts): string {
   max-width: 92vw;
   max-height: 92vh;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   box-shadow: 0 18px 60px rgba(0, 0, 0, .55);
   user-select: none;
 }
@@ -5009,6 +5020,7 @@ function formatContextSummary(c: ContextCounts): string {
   width: 36px;
   height: 36px;
   border-radius: 50%;
+  corner-shape: round;
   border: 1px solid rgba(255, 255, 255, .25);
   background: rgba(255, 255, 255, .12);
   color: #fff;

@@ -1,4 +1,4 @@
-/* (可见导航已经说明所在分区时，只隐藏重复名称)。 */
+/* user:“类似此处就重复显示了‘模型’，其余项同理”+(可见导航已经说明所在分区时，只隐藏重复名称)。 */
 [data-section-nav] [data-section-heading] {
   /* Match the behavior of a hidden element even when a component defines its own display. */
   display: none !important;

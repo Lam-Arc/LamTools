@@ -26,7 +26,7 @@ class Repository:
 
 # user:“先给我方案再动”+(先验证文件引用、去重及排队编辑的验收行为)。
 @pytest.mark.asyncio
-async def test_existing_file_is_referenced_and_inline_bytes_are_never_sent(tmp_path):
+async def test_invalid_png_is_referenced_and_inline_bytes_are_never_sent(tmp_path):
     source = tmp_path / '原文件 with spaces.png'
     source.write_bytes(b'original bytes')
     service = AttachmentService(Repository(tmp_path / 'artifact'))
@@ -94,6 +94,28 @@ async def test_preview_distinguishes_missing_from_invalid_image(tmp_path):
     assert (await service.preview(result['id']))['error_code'] == 'file_missing'
 
 
+@pytest.mark.asyncio
+async def test_png_checksum_error_uses_the_attachment_preview_error_code(tmp_path):
+    from io import BytesIO
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.new("RGB", (1, 1), (34, 102, 153)).save(buffer, format="PNG")
+    valid = buffer.getvalue()
+    corrupted = bytearray(valid)
+    tag = corrupted.index(b"IDAT")
+    data_length = int.from_bytes(corrupted[tag - 4:tag], "big")
+    corrupted[tag + 4 + data_length] ^= 1  # Leave the PNG data intact; corrupt only the checksum.
+    path = tmp_path / "corrupted.png"
+    path.write_bytes(corrupted)
+    service = AttachmentService(Repository(tmp_path / "artifact"))
+    result = await service.reference("s", str(path))
+
+    metadata = await service.preview(result["id"])
+    assert metadata["error_code"] == "image_decode_failed"
+    assert path.read_bytes() == corrupted
+
+
 def test_queue_edit_and_guide_preserve_attachment_references():
     items = [{'type': 'text', 'text': 'before'}, {'type': 'attachment', 'attachment_id': 'a', 'path': 'C:/test/a.png'}]
     snapshot = {'core': {'status': 'running'}, 'turns': {'t': {'status': 'running'}}, 'queue': [{'queue_item_id': 'q', 'status': 'queued', 'input': items, 'runtime_input': items}]}
@@ -146,6 +168,16 @@ async def test_live_queue_dispatch_and_both_guidance_routes_receive_paths(tmp_pa
         assert len(offers) == 2
         assert all(Path(attachment['path']).as_posix() in offer['content'] for offer in offers)
         assert all('base64' not in offer['content'] for offer in offers)
+        assert all(offer['metadata']['attachment_ids'] == [attachment['id']] for offer in offers)
+        foreign = await store.create('other', 'private.png', b'foreign', 'image/png')
+        queue = await handle_queue_create_operation(request_id=5, params={
+            'thread_id': 's', 'input': [{'type': 'attachment', 'attachment_id': foreign['id']}],
+        }, context=context)
+        denied = await handle_queue_guidance_operation(request_id=6, params={
+            'thread_id': 's', 'turn_id': turn_id, 'client_message_id': 'foreign',
+            'queue_item_id': queue.response['result']['queue_item']['queue_item_id'],
+        }, context=context)
+        assert 'error' in denied.response and 'private.png' not in str(denied.response)
     finally:
         release.set()
         if task:

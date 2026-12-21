@@ -143,7 +143,7 @@ export interface LocalRepository {
   deleteLocalProject(projectId: string): Promise<void>
   listProjectFiles(projectId: string, path?: string): Promise<LocalProjectFile[]>
   readProjectFile(projectId: string, path: string): Promise<LocalProjectFile | null>
-  writeProjectFile(projectId: string, path: string, content: string): Promise<LocalProjectFile>
+  writeProjectFile(projectId: string, path: string, content: string, expectedRevision?: string): Promise<LocalProjectFile>
   deleteProjectFile(projectId: string, path: string): Promise<void>
   /** Directories directly inside `path` (plus explicitly created empty ones). */
   listProjectDirectories(projectId: string, path?: string): Promise<LocalProjectDirectory[]>
@@ -359,15 +359,32 @@ export function createLocalRepository(
     return clone(state.value.files[fileKey(projectId, path)] || null)
   }
 
-  async function writeProjectFile(projectId: string, path: string, content: string): Promise<LocalProjectFile> {
+  async function writeProjectFile(projectId: string, path: string, content: string, expectedRevision?: string): Promise<LocalProjectFile> {
     await init()
-    const project = state.value.projects[projectId]
-    if (!project || project.deleted) throw new Error('项目不存在')
+    const scope = activeScope
     const normalizedPath = normalizeProjectPath(path)
     if (!normalizedPath) throw new Error('文件路径不能为空')
-    const file: LocalProjectFile = { projectId, path: normalizedPath, content, updatedAt: new Date().toISOString() }
-    await update(next => { next.files[fileKey(projectId, normalizedPath)] = file })
-    return clone(file)
+    const key = fileKey(projectId, normalizedPath)
+    let written: LocalProjectFile | null = null
+    await update(next => {
+      if (scope !== activeScope || !next.projects[projectId] || next.projects[projectId].deleted) {
+        throw new Error('项目不存在或已切换')
+      }
+      const previous = next.files[key]
+      const revision = previous ? "local:" + previous.updatedAt : ''
+      if (expectedRevision !== undefined && expectedRevision !== revision) {
+        throw new Error('revision conflict: 文件已被修改，草稿未覆盖保存')
+      }
+      if (previous?.content === content) {
+        written = previous
+        return
+      }
+      const previousStamp = previous ? (Date.parse(previous.updatedAt) || 0) : 0
+      written = { projectId, path: normalizedPath, content, updatedAt: new Date(Math.max(Date.now(), previousStamp + 1)).toISOString() }
+      next.files[key] = written
+    })
+    if (!written) throw new Error('文件未保存')
+    return clone(written)
   }
 
   async function deleteProjectFile(projectId: string, path: string): Promise<void> {

@@ -59,6 +59,10 @@ pub enum ReadingRequest {
         id: String,
         seq: u32,
         text: String,
+        #[serde(default, rename = "playbackId", skip_serializing_if = "Option::is_none")]
+        playback_id: Option<String>,
+        #[serde(default, rename = "replyEnded", skip_serializing_if = "Option::is_none")]
+        reply_ended: Option<bool>,
     },
     StreamFinish {
         id: String,
@@ -219,6 +223,18 @@ pub async fn native_read_aloud(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_append_keeps_realtime_speech_metadata_within_existing_native_route() {
+        let plain = json!({"kind":"stream_append","id":"session","seq":0,"text":"First reply"});
+        let mut tagged = plain.clone();
+        tagged["playbackId"] = json!("realtime-00000000000000000000000000000000");
+        tagged["replyEnded"] = json!(true);
+        for payload in [plain, tagged] {
+            let request: ReadingRequest = serde_json::from_value(payload.clone()).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), payload);
+        }
+    }
 
     #[test]
     fn workshop_import_voice_serializes_as_a_native_reading_request() {

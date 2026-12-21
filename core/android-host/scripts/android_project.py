@@ -36,13 +36,18 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
+import re
 import os
 import shutil
 import subprocess
 import sys
 import time
+import uuid
 import zipfile
+from contextlib import contextmanager
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 EXIT_OK = 0
@@ -281,7 +286,7 @@ BOOT_DRAWABLE_XML = """<?xml version="1.0" encoding="utf-8"?>
     <item>
         <bitmap
             android:gravity="center"
-            android:src="@mipmap/ic_launcher" />
+            android:src="@drawable/sunday_boot_mark" />
     </item>
 </layer-list>
 """
@@ -298,7 +303,7 @@ def sync_android_theme() -> int:
 
     `sync` only copies `*.kt`, and `gen/` is not tracked, so a regenerate or a fresh
     checkout would silently bring back the white first frame. Everything here is
-    idempotent: the marker is the "already injected" signal, and the two resource files
+    idempotent: the marker is the "already injected" signal, and the resource files
     are rewritten only when their content differs.
     """
     written = 0
@@ -306,6 +311,17 @@ def sync_android_theme() -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists() or path.read_text(encoding="utf-8") != content:
             path.write_text(content, encoding="utf-8", newline="\n")
+            written += 1
+
+    # user:“闪退”+(启动位图使用 Sunday 自己的 PNG，避免库的自适应图标占用相同资源名)。
+    resources = BOOT_DRAWABLE.parent.parent
+    for icon in sorted(resources.glob("mipmap-*/ic_launcher.png")):
+        density = icon.parent.name.removeprefix("mipmap-")
+        target = resources / f"drawable-{density}" / "sunday_boot_mark.png"
+        pixels = icon.read_bytes()
+        if not target.is_file() or target.read_bytes() != pixels:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(pixels)
             written += 1
 
     for path in BOOT_THEMES:
@@ -535,6 +551,19 @@ def sync_runtime_gradle() -> int:
     if stale in build_text:
         build_text = build_text.replace(stale, "").rstrip() + "\n"
 
+    # user:“审查这些工作树，合并进主线” + regenerate the Kotlin source selection
+    # and JNI shrinker contract, never the QA application ID, signing or device state.
+    fragment = (APP_DIR / "remote-src/remote.gradle.kts.in").read_text(encoding="utf-8").strip()
+    start, end = "// >>> Sunday remote source sets", "// <<< Sunday remote source sets"
+    if start in build_text:
+        prefix, _, remaining = build_text.partition(start)
+        _, closing, suffix = remaining.partition(end)
+        if not closing:
+            return fail(EXIT_PROJECT, "incomplete Sunday remote Gradle fragment")
+        build_text = prefix + fragment + suffix
+    else:
+        build_text = build_text.rstrip() + nl + nl + fragment + nl
+
     if RUNTIME_MARKER in build_text:
         build_gradle.write_text(build_text, encoding="utf-8")
         return EXIT_OK
@@ -679,41 +708,143 @@ def run(command: list[str], cwd: Path, env: dict[str, str], timeout: int) -> int
     return EXIT_OK if completed.returncode == 0 else EXIT_BUILD
 
 
-def apk_candidates(debug: bool) -> list[Path]:
-    """Where Gradle puts the artefact, in the order it may appear.
+APK_BUILD_ASSET = "assets/sunday-build-attestation.json"
 
-    A release build is unsigned and named `-unsigned`; a debug build is signed with
-    the debug key by Gradle and carries no suffix. Both are named here so a caller
-    never has to know which variant it asked for.
-    """
+
+def apk_candidates(debug: bool) -> list[Path]:
     variant = "debug" if debug else "release"
     base = PROJECT / f"app/build/outputs/apk/universal/{variant}"
-    return [
-        base / f"app-universal-{variant}-unsigned.apk",
-        base / f"app-universal-{variant}.apk",
+    return [base / f"app-universal-{variant}.apk", base / f"app-universal-{variant}-unsigned.apk"]
+
+
+def read_apk_attestation(apk: Path) -> dict[str, str] | None:
+    try:
+        with zipfile.ZipFile(apk) as archive:
+            if archive.namelist().count(APK_BUILD_ASSET) != 1 or archive.getinfo(APK_BUILD_ASSET).file_size > 16 * 1024:
+                return None
+            identity = json.loads(archive.read(APK_BUILD_ASSET))
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        return None
+    if not isinstance(identity, dict) or not all(isinstance(value, str) for value in identity.values()):
+        return None
+    if not re.fullmatch(r"[0-9a-f]{32}", identity.get("buildId", "")):
+        return None
+    if not re.fullmatch(r"[0-9a-f]{64}", identity.get("inputSha256", "")):
+        return None
+    if identity.get("variant") not in {"debug", "release"}:
+        return None
+    return identity
+
+
+def android_input_sha256() -> str:
+    core = APP_DIR.parent
+    native = APP_DIR / "src-tauri"
+    front = core / "ui/dist-android-app"
+    if not (front / "index.html").is_file():
+        raise ValueError("Android frontend dist is not staged")
+    gradle = PROJECT / "app"
+    roots = [
+        SRC_ROOT, APP_DIR / "remote-src", JAVA_ROOT, gradle / "src/main/res", MANIFEST, gradle / "build.gradle.kts",
+        native / "src", native / "Cargo.toml", native / "Cargo.lock", native / "tauri.conf.json",
+        core / "p2p/src", core / "p2p/Cargo.toml",
+        core / "p2p-status/src", core / "p2p-status/Cargo.toml", front,
     ]
+    digest = hashlib.sha256()
+    for root in roots:
+        if not root.exists():
+            continue
+        files = sorted(root.rglob("*")) if root.is_dir() else [root]
+        for path in files:
+            if not path.is_file():
+                continue
+            if path.is_symlink():
+                raise ValueError(f"unattested Android build input is a symlink: {path}")
+            with path.open("rb") as source:
+                file_hash = hashlib.file_digest(source, "sha256").digest()
+            digest.update(path.relative_to(core).as_posix().encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(file_hash)
+    return digest.hexdigest()
 
 
-def find_apk(debug: bool) -> Path | None:
-    for candidate in apk_candidates(debug):
-        if candidate.exists():
-            return candidate
-    return None
+@contextmanager
+def android_assembly_lock():
+    # Survives normal exits and kernel cleanup on process death; a stale path
+    # is not a stale ownership claim. Protect init, Gradle outputs and signing.
+    lock_path = PROJECT.parent / ".sunday-android-assemble.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as handle:
+        if not handle.tell():
+            handle.write(b"\0")
+            handle.flush()
+        handle.seek(0)
+        if os.name == "nt":
+            import msvcrt
 
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
 
-def apk_path(debug: bool) -> Path:
-    found = find_apk(debug)
-    if found is not None:
-        return found
-    return apk_candidates(debug)[0]
-
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
 
 RUNTIME_OUT = APP_DIR.parent / "android-runtime/tools/out"
 
 
+ABI_ALIASES = {"aarch64": "aarch64", "arm64-v8a": "aarch64", "x86_64": "x86_64"}
+ABI_DIR = {"aarch64": "arm64-v8a", "x86_64": "x86_64"}
+ELF_MACHINE = {"aarch64": 183, "x86_64": 62}
+RUNTIME_JNI = ("libproot.so", "libproot-loader.so", "libtalloc.so", "libandroid-shmem.so")
+
+
 def runtime_abi(target: str, env: dict[str, str]) -> str:
-    abi = env.get("SUNDAY_RT_ABI") or target
-    return "aarch64" if abi in {"aarch64", "arm64-v8a"} else "x86_64"
+    abi = ABI_ALIASES.get(target)
+    if abi is None:
+        raise ValueError(f"unsupported Android runtime target: {target}")
+    override = env.get("SUNDAY_RT_ABI")
+    if override and ABI_ALIASES.get(override) != abi:
+        raise ValueError(f"Android host target {target} cannot use runtime ABI {override}")
+    return abi
+
+
+def checkout_core_identity() -> str:
+    core = APP_DIR.parent
+    path = core / "android-runtime/tools/runtime_identity.py"
+    spec = spec_from_file_location("android_runtime_identity", path)
+    assert spec is not None and spec.loader is not None
+    identity = module_from_spec(spec)
+    spec.loader.exec_module(identity)
+    return identity.core_source_identity(core)
+
+
+def read_elf_abi(stream, abi: str, filename: str) -> None:
+    header = stream.read(20)
+    if (len(header) != 20 or header[:7] != b"\x7fELF\x02\x01\x01"
+            or int.from_bytes(header[18:20], "little") != ELF_MACHINE[abi]):
+        raise ValueError(f"{filename} is not an ELF library for {abi}")
+
+
+def validate_runtime_manifest(manifest, abi: str, core_version: str, core_identity: str):
+    if not isinstance(manifest, dict):
+        raise ValueError("runtime manifest must be a JSON object")
+    if manifest.get("abi") != abi:
+        raise ValueError(f"runtime contains ABI {manifest.get('abi')} but the Android host ABI is {abi}")
+    if not core_version or manifest.get("coreVersion") != core_version:
+        raise ValueError(f"runtime Core version does not match this checkout ({core_version})")
+    if manifest.get("coreSourceSha256") != core_identity:
+        raise ValueError("runtime Core source differs from this checkout (or has no source fingerprint)")
+    name = f"rootfs-{abi}.targz"
+    if manifest.get("rootfs") != name:
+        raise ValueError(f"runtime manifest does not identify {name}")
+    size = manifest.get("rootfsBytes")
+    if type(size) is not int or size <= 0:
+        raise ValueError("runtime manifest has no valid rootfs size")
+    digest = manifest.get("rootfsSha256")
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("runtime manifest has no valid rootfs SHA-256")
+    if manifest.get("runtimeVersion") != f"2-{core_version}-{abi}-{digest[:24]}":
+        raise ValueError("runtime version is not bound to its rootfs")
+    return name, size, digest
 
 
 def runtime_assets_dir(target: str, env: dict[str, str]) -> Path:
@@ -739,36 +870,36 @@ def check_runtime_matches_core(env: dict[str, str], target: str) -> int:
     运行时带着旧核心、界面却按新协议发参数，用户看到的是“完全访问还是被要求审批”
     这种莫名其妙的报错。所以构建时直接比对，不一致就停，并给出重建命令)。
     """
-    abi = runtime_abi(target, env)
-    assets = runtime_assets_dir(target, env)
-    manifest = assets / "runtime/manifest.json"
-    if not manifest.exists():
-        return fail(
-            EXIT_ENV,
-            f"no Linux runtime for {abi} at {assets}\n"
-            f"  build it first: core/android-runtime/tools/build-runtime.sh {abi}",
-        )
-    shipped = str(json.loads(manifest.read_text(encoding="utf-8")).get("coreVersion") or "")
-    current = checkout_core_version()
-    if not current:
-        return fail(EXIT_ENV, "cannot read the core version from core/pyproject.toml")
-    if shipped != current:
-        return fail(
-            EXIT_ENV,
-            f"the packaged runtime carries core {shipped or '<unknown>'} but this checkout is {current}\n"
-            "  the phone would run an older backend than its own interface\n"
-            f"  rebuild it: core/android-runtime/tools/build-runtime.sh {abi}",
-        )
+    try:
+        abi = runtime_abi(target, env)
+        assets = runtime_assets_dir(target, env)
+        manifest = json.loads((assets / "runtime/manifest.json").read_text(encoding="utf-8"))
+        name, size, _ = validate_runtime_manifest(manifest, abi, checkout_core_version(), checkout_core_identity())
+        if (assets / "runtime" / name).stat().st_size != size:
+            raise ValueError(f"{name} length does not match its manifest")
+        for library in RUNTIME_JNI:
+            with (assets.parent / "jniLibs" / ABI_DIR[abi] / library).open("rb") as stream:
+                read_elf_abi(stream, abi, library)
+    except (OSError, ValueError) as error:
+        abi = ABI_ALIASES.get(target, target)
+        return fail(EXIT_ENV, f"cannot use Android runtime: {error}\n"
+                    f"  rebuild it: core/android-runtime/tools/build-runtime.sh {abi}")
     return EXIT_OK
 
 
-def build(env: dict[str, str], debug: bool, target: str, timeout: int) -> int:
+def build(env: dict[str, str], debug: bool, target: str, timeout: int, *, artifact: list[Path] | None = None) -> int:
     fix_generated_node_path()
     # user:“桌面端如果更新，手机端应该能够做到无需独立维护自动同步升级”+(先比对
     # 运行时里的核心版本，把“界面新、后端旧”挡在打包之前)。
     guarded = check_runtime_matches_core(env, target)
     if guarded != EXIT_OK:
         return guarded
+    # user:“还有手机版”+(Gradle 必须使用刚通过版本校验的运行时目录和架构)。
+    env = {
+        **env,
+        "SUNDAY_RT_ABI": runtime_abi(target, env),
+        "SUNDAY_RT_ASSETS": str(runtime_assets_dir(target, env).resolve()),
+    }
     cli = tauri_cli()
     assert cli is not None
     command = cli + ["android", "build", "--apk", "--target", target]
@@ -781,14 +912,45 @@ def build(env: dict[str, str], debug: bool, target: str, timeout: int) -> int:
     # silently would hide a real mismatch.
     if env.get("ANDROID_IGNORE_TAURI_VERSION_MISMATCH") == "1":
         command.append("--ignore-version-mismatches")
+    stamp = PROJECT / "app/src/main" / APK_BUILD_ASSET
+    supplied = {
+        "buildId": uuid.uuid4().hex,
+        "variant": "debug" if debug else "release",
+        "abi": env["SUNDAY_RT_ABI"],
+    }
+    try:
+        supplied["inputSha256"] = android_input_sha256()
+        from tempfile import NamedTemporaryFile
+
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile("w", encoding="utf-8", dir=stamp.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(supplied, stream, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.replace(temporary, stamp)
+        finally:
+            temporary.unlink(missing_ok=True)
+    except (OSError, ValueError) as error:
+        return fail(EXIT_BUILD, f"cannot stage Android build identity: {error}")
     code = run(command, APP_DIR, env, timeout)
     if code != EXIT_OK:
         return code
-    produced = apk_path(debug)
-    if not produced.exists():
-        return fail(EXIT_BUILD, f"the build reported success but {produced} is missing")
+    try:
+        if android_input_sha256() != supplied["inputSha256"]:
+            return fail(EXIT_BUILD, "Android inputs changed while Gradle was building; output was not accepted")
+    except (OSError, ValueError) as error:
+        return fail(EXIT_BUILD, f"cannot recheck Android build inputs: {error}")
+    outputs = [candidate for candidate in apk_candidates(debug) if read_apk_attestation(candidate) == supplied]
+    if len(outputs) != 1:
+        return fail(EXIT_BUILD, "Gradle did not publish exactly one APK for this build identity")
+    produced = outputs[0]
     say(f"apk: {produced} ({produced.stat().st_size // 1024} KB)")
-    return EXIT_OK
+    code = verify(produced, target=target, expected=supplied)
+    if code == EXIT_OK and artifact is not None:
+        artifact.append(produced)
+    return code
 
 
 def build_tools(android_home: Path) -> Path | None:
@@ -808,8 +970,27 @@ def sign(apk: Path, env: dict[str, str], timeout: int) -> int:
         return fail(EXIT_ENV, f"no debug keystore at {keystore}")
 
     apksigner = tools / ("apksigner.bat" if os.name == "nt" else "apksigner")
-    signed = apk.with_name(apk.name.replace("-unsigned", "-signed"))
-    shutil.copyfile(apk, signed)
+    signed = apk.with_name(apk.stem.removesuffix("-unsigned") + "-signed.apk")
+    expected = read_apk_attestation(apk)
+    if expected is None:
+        return fail(EXIT_BUILD, "the signing input has no build identity")
+    staging = signed.with_name(f".{signed.stem}-{uuid.uuid4().hex}.apk")
+    try:
+        shutil.copyfile(apk, staging)
+        code = _sign_copy(staging, apksigner, keystore, env, timeout)
+        if code != EXIT_OK:
+            return code
+        code = verify(staging, expected=expected)
+        if code != EXIT_OK:
+            return code
+        os.replace(staging, signed)
+        say(f"signed: {signed}")
+        return EXIT_OK
+    finally:
+        staging.unlink(missing_ok=True)
+
+
+def _sign_copy(apk: Path, apksigner: Path, keystore: Path, env: dict[str, str], timeout: int) -> int:
     code = run(
         [
             str(apksigner),
@@ -822,7 +1003,7 @@ def sign(apk: Path, env: dict[str, str], timeout: int) -> int:
             "pass:android",
             "--ks-key-alias",
             "androiddebugkey",
-            str(signed),
+            str(apk),
         ],
         APP_DIR,
         env,
@@ -830,40 +1011,67 @@ def sign(apk: Path, env: dict[str, str], timeout: int) -> int:
     )
     if code != EXIT_OK:
         return code
-    say(f"signed: {signed}")
-    return EXIT_OK
+    return run([str(apksigner), "verify", str(apk)], APP_DIR, env, timeout)
 
 
 # --------------------------------------------------------------------- verify
 
 
-def verify(apk: Path) -> int:
-    """Assert the APK carries both halves of the bridge.
+def verify(apk: Path, *, target: str | None = None, expected: dict[str, str] | None = None) -> int:
+    """Assert the APK carries the bridge and the embedded Core runtime.
 
     A build that compiles is not evidence that our Kotlin was injected: the project
     would happily build Tauri's own template without our Activity overrides. Checking
     the packaged artefact is the only cheap way to know.
     """
-    if not apk.exists():
+    if not apk.is_file():
         return fail(EXIT_PROJECT, f"{apk} is missing")
+    attestation = read_apk_attestation(apk)
+    if attestation is None or (expected is not None and attestation != expected):
+        return fail(EXIT_BUILD, "the APK has no matching Android build identity")
+    try:
+        if attestation["inputSha256"] != android_input_sha256():
+            return fail(EXIT_BUILD, "the APK Android inputs do not match this checkout")
+    except (OSError, ValueError) as error:
+        return fail(EXIT_BUILD, f"cannot verify Android build inputs: {error}")
 
-    with zipfile.ZipFile(apk) as archive:
-        names = archive.namelist()
-        native = [name for name in names if name.endswith("libsunday_android_host_lib.so")]
-        if not native:
-            return fail(EXIT_BUILD, "the APK has no libsunday_android_host_lib.so")
-        dex = [name for name in names if name.endswith(".dex")]
-        if not dex:
-            return fail(EXIT_BUILD, "the APK has no dex")
-        blob = b"".join(archive.read(name) for name in dex)
-        wanted = {
-            "native library": True,
-            "class LifecycleBridge (dex)": b"LifecycleBridge" in blob,
-            "class MainActivity (dex)": b"MainActivity" in blob,
-            # user:"verify() 里加断言：dex 里必须出现 SundayOverlayService"+(否则构建
-            # 通过但改动没进包，装上手机只会看到「没有悬浮环」)。
-            "class SundayOverlayService (dex)": b"SundayOverlayService" in blob,
-        }
+    try:
+        with zipfile.ZipFile(apk) as archive:
+            names = archive.namelist()
+            manifest_path = "assets/runtime/manifest.json"
+            manifest = json.loads(archive.read(manifest_path))
+            abi = (runtime_abi(target, {}) if target is not None
+                   else manifest.get("abi") if isinstance(manifest, dict) else None)
+            if abi not in ABI_DIR or attestation.get("abi") != abi:
+                raise ValueError("the APK runtime ABI does not match its build identity and target")
+            name, size, digest = validate_runtime_manifest(
+                manifest, abi, checkout_core_version(), checkout_core_identity()
+            )
+            rootfs = f"assets/runtime/{name}"
+            if sorted(item for item in names if item.startswith("assets/runtime/rootfs-")) != [rootfs]:
+                raise ValueError("the APK must carry exactly one matching rootfs archive")
+            if archive.getinfo(rootfs).file_size != size:
+                raise ValueError("the APK rootfs length does not match its manifest")
+            prefix = f"lib/{ABI_DIR[abi]}"
+            host = "libsunday_android_host_lib.so"
+            if [item for item in names if item.endswith(f"/{host}")] != [f"{prefix}/{host}"]:
+                raise ValueError("the Android host library and embedded Core runtime use different ABIs")
+            for name in (host, *RUNTIME_JNI):
+                with archive.open(f"{prefix}/{name}") as stream:
+                    read_elf_abi(stream, abi, name)
+            with archive.open(rootfs) as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                    raise ValueError("the APK rootfs SHA-256 does not match its manifest")
+            dex = [name for name in names if name.endswith(".dex")]
+            blob = b"".join(archive.read(name) for name in dex)
+            wanted = {
+                "class LifecycleBridge (dex)": b"LifecycleBridge" in blob,
+                "class MainActivity (dex)": b"MainActivity" in blob,
+                # Keep verifying the injected overlay survives project regeneration.
+                "class SundayOverlayService (dex)": b"SundayOverlayService" in blob,
+            }
+    except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile) as error:
+        return fail(EXIT_BUILD, f"the APK runtime and host are not valid: {error}")
 
     for what, found in wanted.items():
         say(f"verify: {what}: {'yes' if found else 'MISSING'}")
@@ -873,7 +1081,7 @@ def verify(apk: Path) -> int:
             EXIT_BUILD,
             "the APK is missing " + ", ".join(missing) + ": the Kotlin injection did not land",
         )
-    say("verify: the APK carries the bridge and the Rust library")
+    say(f"verify: {attestation['buildId']} carries the bridge and embedded runtime")
     return EXIT_OK
 
 
@@ -883,53 +1091,54 @@ def verify(apk: Path) -> int:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["sync", "ensure", "build", "verify", "all"])
-    parser.add_argument("--debug", action="store_true", help="build the debug variant")
-    parser.add_argument("--release", action="store_true", help="build the release variant")
-    parser.add_argument("--target", default="x86_64", help="android target ABI")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--debug", action="store_true", help="select the debug variant")
+    variant.add_argument("--release", action="store_true", help="select the release variant")
+    parser.add_argument("--target", help="Android target ABI (build default: x86_64)")
+    parser.add_argument("--apk", type=Path, help="verify this specific APK instead of a generated output")
     parser.add_argument("--sign", action="store_true", help="sign with the debug keystore")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
     args = parser.parse_args(argv)
 
     if args.command == "sync":
         return sync_sources()
+    if args.apk is not None and args.command != "verify":
+        parser.error("--apk may only be used with verify")
+    if args.command == "verify":
+        if args.apk is not None:
+            if args.debug or args.release:
+                identity = read_apk_attestation(args.apk)
+                chosen_variant = "debug" if args.debug else "release"
+                if not identity or identity.get("variant") != chosen_variant:
+                    return fail(EXIT_BUILD, "the selected APK is not the requested build variant")
+            return verify(args.apk, target=args.target)
+        candidates = apk_candidates(not args.release) if args.debug or args.release else apk_candidates(True) + apk_candidates(False)
+        selected = [path for path in candidates if read_apk_attestation(path) is not None]
+        if len(selected) != 1:
+            return fail(EXIT_PROJECT, "select a single verified APK with --apk or choose --debug/--release")
+        return verify(selected[0], target=args.target)
 
     env, problems = environment()
     if env is None:
         return fail(EXIT_ENV, f"environment incomplete: {len(problems or [])} problem(s)")
 
-    if args.command == "ensure":
-        return ensure_project(env, args.timeout)
-
-    if args.command == "verify":
-        # Verify the most recent artefact, whichever variant it is.
-        for debug in (True, False):
-            found = find_apk(debug)
-            if found is not None:
-                return verify(found)
-        return fail(EXIT_PROJECT, "no APK to verify: run `build` first")
-
-    debug = args.debug or not args.release
-
-    code = ensure_project(env, args.timeout)
-    if code != EXIT_OK:
-        return code
-
-    code = build(env, debug, args.target, args.timeout)
-    if code != EXIT_OK:
-        return code
-
-    apk = apk_path(debug)
-    code = verify(apk)
-    if code != EXIT_OK:
-        return code
-
-    if args.sign:
-        code = sign(apk, env, args.timeout)
-        if code != EXIT_OK:
-            return code
-
-    say("done")
-    return EXIT_OK
+    try:
+        with android_assembly_lock():
+            code = ensure_project(env, args.timeout)
+            if code != EXIT_OK or args.command == "ensure":
+                return code
+            built: list[Path] = []
+            code = build(env, not args.release, args.target or "x86_64", args.timeout, artifact=built)
+            if code != EXIT_OK:
+                return code
+            if args.sign:
+                code = sign(built[0], env, args.timeout)
+                if code != EXIT_OK:
+                    return code
+            say("done")
+            return EXIT_OK
+    except OSError as error:
+        return fail(EXIT_PROJECT, f"Android build workspace could not be claimed: {error}")
 
 
 if __name__ == "__main__":

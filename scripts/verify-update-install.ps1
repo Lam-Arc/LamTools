@@ -22,8 +22,8 @@
   The official site (default: the channel this project publishes to).
 
 .PARAMETER InstallDir
-  Where the update installs. Defaults to a scratch directory under TEMP; the
-  directory is removed unless -KeepInstall is given.
+  Optional existing parent for a unique new acceptance run, never cleaned itself.
+  The new run is removed unless -KeepInstall is given.
 
 .PARAMETER KeepInstall
   Keep the installed directory (and leave the application stopped).
@@ -55,7 +55,7 @@ function Assert-True {
 }
 
 function Get-InstallProcesses {
-    $prefix = [System.IO.Path]::GetFullPath($InstallDir)
+    $prefix = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\') + '\'
     Get-CimInstance Win32_Process |
         Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) }
 }
@@ -102,17 +102,13 @@ function Wait-BackendHealth {
     return $null
 }
 
-if (-not $InstallDir) {
-    $InstallDir = Join-Path ([System.IO.Path]::GetTempPath()) 'sunday-update-verify'
-}
-$InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
-$workRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'sunday-update-verify-work'
-New-Item -ItemType Directory -Path $workRoot -Force | Out-Null
+. (Join-Path $PSScriptRoot 'verify-run-root.ps1')
+$acceptance = New-SundayVerificationRun $InstallDir 'sunday-update-verify'
+$workRoot = $acceptance.Path
+$InstallDir = Join-Path $workRoot 'installed'
 
 Write-Host "Update-channel acceptance against $BaseUrl"
 Write-Host "Scratch install: $InstallDir"
-Stop-InstallProcesses
-if (Test-Path -LiteralPath $InstallDir) { Remove-Item -LiteralPath $InstallDir -Recurse -Force }
 
 try {
     # ---------------------------------------------------------- 1. the manifest
@@ -182,10 +178,9 @@ try {
     Write-Host "Update-channel acceptance passed for $version" -ForegroundColor Green
 } finally {
     Stop-InstallProcesses
-    if (-not $KeepInstall -and (Test-Path -LiteralPath $InstallDir)) {
-        Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if (Test-Path -LiteralPath $workRoot) {
-        Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
+    if ($KeepInstall) {
+        Write-Host "Verification directory kept: $workRoot"
+    } else {
+        Remove-SundayVerificationRun $acceptance
     }
 }

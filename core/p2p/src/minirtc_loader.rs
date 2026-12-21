@@ -1,6 +1,6 @@
 //! Exact, packaged MiniRTC module for the single remote desktop backend.
 //!
-//! (只接受已核验的同一 MiniRTC 构建，不从 PATH、
+//! user:“先全部复刻对齐，不要再靠猜了”+(只接受已核验的同一 MiniRTC 构建，不从 PATH、
 //! 环境变量、网页或对端信令查找 SDK)。库就绪不代表媒体授权或画面已显示。
 
 use crate::minirtc_session::{DirectError, ManagedSymbols, SessionApi, SessionSymbols};
@@ -214,7 +214,7 @@ impl ExactModule {
         Ok(Arc::new(module))
     }
 
-    // (对齐 Android 宿主编译使用的 Surface ABI，保留原版 APK 后端选择)
+    // user:“做，把新包交付给我”+(对齐 Android 宿主编译使用的 Surface ABI，保留原版 APK 后端选择)
     #[cfg(target_os = "android")]
     pub fn bind_session(self: &Arc<Self>) -> Result<Arc<SessionApi>, LoadError> {
         self.bind_session_impl(false)

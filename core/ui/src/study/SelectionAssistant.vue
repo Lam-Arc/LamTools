@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
@@ -344,7 +343,7 @@ onBeforeUnmount(() => {
         </template>
         <MarkdownRenderer v-else-if="content" class="selection-assistant-markdown" :content="content" :mermaid="false" />
         <button v-else-if="!busy" class="btn btn--ghost" @click="invoke">{{ titles[action] }}</button>
-        <p v-if="busy" role="status"><SundayStatus kind="loading">{{ t("正在回答…") }}</SundayStatus></p><p v-if="error" class="study-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+        <p v-if="busy" role="status">{{ t("正在回答…") }}</p><p v-if="error" class="study-error" role="alert">{{ error }}</p>
       </div>
       <form v-if="action === 'ask'" @submit.prevent="invoke">
         <textarea v-model="question" :aria-label="t('问题')" :placeholder="t('继续问…')" rows="2" maxlength="4000" :disabled="busy" @keydown.ctrl.enter.prevent="invoke" />
@@ -377,7 +376,7 @@ onBeforeUnmount(() => {
 .study-mark-icon--light { --study-mark-color: var(--study-mark-light); }
 .study-mark-icon--dark { --study-mark-color: var(--study-mark-dark); }
 .study-mark-icon { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-inline-end: 3px; vertical-align: -.16em; color: var(--study-mark-color); pointer-events: none; }
-.selection-card { --text: var(--theme-main-text); position: fixed; z-index: var(--z-popover); width: min(360px, calc(100vw - 24px)); max-height: min(60dvh, 440px); display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius); color: var(--text); padding: var(--space-3); font-size: 13px; line-height: 1.35; }
+.selection-card { --text: var(--theme-main-text); position: fixed; z-index: var(--z-popover); width: min(360px, calc(100vw - 24px)); max-height: min(60dvh, 440px); display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); color: var(--text); padding: var(--space-3); font-size: 13px; line-height: 1.35; }
 .selection-card header, .selection-card form { display: flex; gap: var(--space-1); align-items: center; }
 .selection-card .selection-close { margin-left: auto; }
 .selection-card button[aria-pressed=true] { background: color-mix(in srgb, var(--theme-main-text) var(--alpha-active), transparent); color: var(--theme-main-text); }
@@ -400,6 +399,6 @@ onBeforeUnmount(() => {
 .selection-answer .markdown-body :is(ul, ol) { padding-left: var(--space-4); }
 .selection-answer .markdown-body li { margin: 0; }
 .selection-card form { margin-top: var(--space-2); }
-.selection-card textarea { flex: 1; width: 100%; min-width: 0; resize: none; max-height: 7.25em; overflow: auto; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); padding: var(--space-2); background: var(--theme-composer-soft-background); color: var(--theme-composer-text); font: inherit; line-height: 1.45; outline: none; }
+.selection-card textarea { flex: 1; width: 100%; min-width: 0; resize: none; max-height: 7.25em; overflow: auto; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: var(--space-2); background: var(--theme-composer-soft-background); color: var(--theme-composer-text); font: inherit; line-height: 1.45; outline: none; }
 .selection-card button:disabled { opacity: .45; }
 </style>

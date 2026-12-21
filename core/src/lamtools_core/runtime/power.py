@@ -14,6 +14,8 @@ unsupported instead of pretending it took effect.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 import logging
 import sys
 from typing import Any
@@ -23,6 +25,7 @@ from lamtools_core.config.settings_store import get_setting
 logger = logging.getLogger(__name__)
 
 KEEP_AWAKE_NAMESPACE = "core.keepAwake"
+DISPLAY_WHILE_WORKING = "display_while_working"
 
 _ES_CONTINUOUS = 0x80000000
 _ES_SYSTEM_REQUIRED = 0x00000001
@@ -48,6 +51,108 @@ def _set_execution_state(flags: int) -> int | None:
         return 0
 
 
+def _request_work_display() -> Callable[[], None] | None:
+    """A process-owned Windows display request, separate from the manual system-sleep setting."""
+    if not platform_supported():
+        return None
+
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class DetailedReason(c.Structure):
+        _fields_ = (("Module", w.HMODULE), ("ReasonId", w.ULONG), ("StringCount", w.ULONG),
+                    ("ReasonStrings", c.POINTER(w.LPWSTR)))
+
+    class Reason(c.Union):
+        _fields_ = (("Detailed", DetailedReason), ("SimpleReasonString", w.LPWSTR))
+
+    class ReasonContext(c.Structure):
+        _fields_ = (("Version", w.ULONG), ("Flags", w.DWORD), ("Reason", Reason))
+
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    create = kernel.PowerCreateRequest
+    create.argtypes, create.restype = (c.POINTER(ReasonContext),), w.HANDLE
+    acquire = kernel.PowerSetRequest
+    acquire.argtypes, acquire.restype = (w.HANDLE, c.c_int), w.BOOL
+    clear = kernel.PowerClearRequest
+    clear.argtypes, clear.restype = acquire.argtypes, w.BOOL
+    close = kernel.CloseHandle
+    close.argtypes, close.restype = (w.HANDLE,), w.BOOL
+
+    # POWER_REQUEST_CONTEXT_VERSION / POWER_REQUEST_CONTEXT_SIMPLE_STRING.
+    context = ReasonContext(0, 1, Reason(SimpleReasonString="Sunday 工作中，保持显示器开启"))
+    handle = create(c.byref(context))
+    if handle in (None, c.c_void_p(-1).value):
+        raise c.WinError(c.get_last_error())
+    # PowerRequestDisplayRequired only: preserve the separate system-sleep policy.
+    display_required = 0
+    if not acquire(handle, display_required):
+        error = c.WinError(c.get_last_error())
+        close(handle)
+        raise error
+
+    def release() -> None:
+        try:
+            clear(handle, display_required)
+        finally:
+            if not close(handle):
+                raise c.WinError(c.get_last_error())
+
+    return release
+
+
+class WorkDisplay:
+    """Combine live tasks and realtime sessions into one optional display request."""
+
+    def __init__(self) -> None:
+        setting = get_setting(KEEP_AWAKE_NAMESPACE)
+        self._enabled = not isinstance(setting, dict) or setting.get(DISPLAY_WHILE_WORKING) is not False
+        self._work: set[object] = set()
+        self._release: Callable[[], None] | None = None
+        self._closed = False
+
+    def hold(self) -> Callable[[], None]:
+        token = object()
+        if not self._closed:
+            self._work.add(token)
+            self._refresh()
+
+        def release() -> None:
+            if token in self._work:
+                self._work.remove(token)
+                self._refresh()
+
+        return release
+
+    def track_task(self, task: asyncio.Task[Any]) -> None:
+        if not task.done():
+            release = self.hold()
+            task.add_done_callback(lambda _: release())
+
+    def set_enabled(self, enabled: bool) -> None:
+        self._enabled = enabled
+        self._refresh()
+
+    def close(self) -> None:
+        self._closed = True
+        self._work.clear()
+        self._refresh()
+
+    def _refresh(self) -> None:
+        if self._enabled and self._work and not self._closed:
+            if self._release is None:
+                try:
+                    self._release = _request_work_display()
+                except OSError:
+                    logger.warning("[power] Windows display request failed", exc_info=True)
+        elif self._release is not None:
+            release, self._release = self._release, None
+            try:
+                release()
+            except OSError:
+                logger.warning("[power] Windows display request could not be closed", exc_info=True)
+
+
 def keep_awake_enabled() -> bool:
     stored = get_setting(KEEP_AWAKE_NAMESPACE)
     return bool(isinstance(stored, dict) and stored.get("enabled"))
@@ -57,7 +162,7 @@ def merge_keep_awake(current: Any, incoming: dict[str, Any]) -> dict[str, Any] |
     """Merge a ``core.keepAwake`` update; ``None`` rejects an invalid value."""
     merged = {**(current if isinstance(current, dict) else {})}
     for key, raw in incoming.items():
-        if key != "enabled":
+        if key not in ("enabled", DISPLAY_WHILE_WORKING):
             # Unknown keys are dropped rather than persisted.
             continue
         if not isinstance(raw, bool):

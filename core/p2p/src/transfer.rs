@@ -421,13 +421,12 @@ struct Inner {
 #[derive(Clone, Default)]
 pub struct ReceiveTransfers(Arc<Mutex<Inner>>);
 
-/// 接收端：默认为日期目录；启用桌面接收偏好时，新件直接写入用户选择的文件夹。
+/// 接收端：把 `file/*` 方法落到 `<root>/<日期>/` 下的一个真实文件。
 ///
 /// `trusted` 来自握手结论，并在每次调用前复核（`gate::authorize`）。握手通过但随后被撤权
 /// 的设备，会在这里拿到 `file_untrusted`，而不是把文件写进用户目录。
 pub struct Receiver {
     root: PathBuf,
-    desktop_inbox: Option<PathBuf>,
     trusted: bool,
     sink: ProgressSink,
     transfers: ReceiveTransfers,
@@ -449,7 +448,6 @@ impl Receiver {
     ) -> Self {
         Self {
             root: root.into(),
-            desktop_inbox: None,
             trusted,
             sink,
             transfers,
@@ -457,30 +455,7 @@ impl Receiver {
         }
     }
 
-    // (只对桌面自己的接收根启用；独立 CLI 不改行为)。
-    pub fn with_desktop_inbox(mut self, state: PathBuf) -> Self {
-        if self.root == sunday_p2p_status::inbox::default_dir(&state) {
-            self.desktop_inbox = Some(state);
-        }
-        self
-    }
-
-    fn new_destination(&self) -> Result<PathBuf, TransferError> {
-        if let Some(state) = &self.desktop_inbox {
-            if let Some(dir) = sunday_p2p_status::inbox::destination(state)
-                .map_err(|message| TransferError::new(CODE_DISK, message))?
-            {
-                return Ok(dir);
-            }
-        }
-        let day = day_dir_for(&self.root, now_secs());
-        fs::create_dir_all(&day).map_err(|error| {
-            TransferError::new(CODE_DISK, format!("无法创建接收目录 {}：{error}", day.display()))
-        })?;
-        Ok(day)
-    }
-
-    /// 原始接收根；完成事件内的路径始终以实际落盘位置为准。
+    /// 接收目录（宿主展示「传到哪」、UI 给「所在文件夹」入口都用它）。
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -520,6 +495,10 @@ impl Receiver {
                 format!("文件超过上限 {} 字节", MAX_FILE_BYTES),
             ));
         }
+        let day = day_dir_for(&self.root, now_secs());
+        fs::create_dir_all(&day).map_err(|error| {
+            TransferError::new(CODE_DISK, format!("无法创建接收目录 {}：{error}", day.display()))
+        })?;
         let mut inner = self.transfers.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         check_cancelled(&inner, &key)?;
         if let Some((original_name, version, receipt, _)) = inner.completed.get(&key) {
@@ -547,8 +526,6 @@ impl Receiver {
                 format!("同时进行的传输太多了（上限 {MAX_ACTIVE}），请稍后再试"),
             ));
         }
-        // 已完成的回执和在途续传使用最初的路径，只有全新的传输才读取新设置。
-        let day = self.new_destination()?;
         let (placeholder, target) = reserve_name(&day, &name)?;
         drop(placeholder);
         // user:“重名不覆盖”+(撞上已有文件时落盘名是 `a (2).txt`：把这个真实名字回去，

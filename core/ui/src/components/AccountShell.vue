@@ -17,7 +17,7 @@ import { settingsThemeVars } from '@/helpers/settingsTheme.ts'
 import type { RemoteConnectionServices } from '@/components/remoteConnectionServices.ts'
 
 const props = defineProps<{
-  /** (整版标题由桌面页头提供，独立预览仍显示标题)。 */
+  /** user:“桌面端的通用 UI 也公式化过一遍”+(整版标题由桌面页头提供，独立预览仍显示标题)。 */
   bandActions?: boolean
   pairOnOpen?: boolean
   theme?: ThemeData | null

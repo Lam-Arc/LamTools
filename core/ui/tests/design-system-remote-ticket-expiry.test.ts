@@ -14,8 +14,9 @@ it('refreshes ticket expiry while ticket creation is still busy', async () => {
   })
   ;(window as any).__TAURI_INTERNALS__ = { invoke }
   const wrapper = mount(RemoteConnectionPanel, { props: { platform: 'desktop' } }); await flushPromises()
+  const readsBeforeGenerate = invoke.mock.calls.filter(([command]) => command === 'p2p_status').length
   await wrapper.findAll('button').find(button => button.text() === '生成配对二维码')!.trigger('click'); await flushPromises()
-  expect(invoke.mock.calls.filter(([command]) => command === 'p2p_status')).toHaveLength(2)
+  expect(invoke.mock.calls.filter(([command]) => command === 'p2p_status')).toHaveLength(readsBeforeGenerate + 1)
   expect(wrapper.text()).toContain('秒后失效')
   wrapper.unmount(); delete (window as any).__TAURI_INTERNALS__
 })

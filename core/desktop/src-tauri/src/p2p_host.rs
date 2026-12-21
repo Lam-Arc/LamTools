@@ -1,11 +1,11 @@
 //! The PC end of the phone connection.
 //!
-//!
+//! user:“实现 Windows Sunday 与 Android Sunday M 之间的安全远程连接，优先采用 P2P”+
 //! (桌面只做两件事：出票据给手机扫，把手机发来的 Core 调用转给本机 Core)。
 //!
 //! 传输跑在独立的 `sunday-p2p` 进程里，而不是链进桌面应用。原因是依赖：iroh 的
 //! `netwatch` 在 Windows 上拉 `wmi`，与桌面端已有的 windows crate 版本冲突，硬合并会
-//! 让桌面构建坏掉。(它本来就是这个定位：
+//! 让桌面构建坏掉。user:“P2P 作为独立、可复用的传输组件”+(它本来就是这个定位：
 //! 一个独立进程，桌面与手机用同一份实现，宿主只负责起停与转述)。等 iroh 的依赖对齐后
 //! 再考虑回到进程内。
 //!
@@ -21,9 +21,6 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::Emitter;
-
-#[path = "desktop_inbox.rs"]
-pub(crate) mod inbox_cmd;
 
 #[path = "windows_native_media.rs"]
 pub(crate) mod windows_native_media;
@@ -85,7 +82,7 @@ impl DeviceBook {
         self.connect_link(id, 0, name, path, now);
     }
 
-    // (一台设备的多条连接分别记账，单条关闭不能把整台设备标成离线)。
+    // user:“查修”+(一台设备的多条连接分别记账，单条关闭不能把整台设备标成离线)。
     fn connect_link(&mut self, id: &str, link: u64, name: &str, path: &str, now: u64) {
         let links = self.peers.entry(id.to_owned()).or_default();
         let old = if link == 0 { links.remove(&0) } else { links.remove(&0).or_else(|| links.remove(&link)) };
@@ -200,7 +197,7 @@ impl DeviceBook {
 
 /// Core 探测的短 TTL 缓存。
 ///
-///
+/// user:“p2p_status 每次全量探测 Core（阻塞上限 ~2 秒）→ 加短 TTL 缓存（例如 1–2 秒）”+
 /// (缓存只挡高频重复问：换了端口、或者超过 TTL 就重新真探一次，绝不把旧的「就绪」当成
 /// 现在的实话)。
 #[derive(Debug)]
@@ -271,7 +268,7 @@ pub struct TransferInfo {
     pub path: String,
     /// 本机源文件的绝对路径（只有本端发起的传输才有）。
     ///
-    /// (传输进程只说「发到对方哪里」，不重复说「从本机哪个文件来」；
+    /// user:“失败可重试”+(传输进程只说「发到对方哪里」，不重复说「从本机哪个文件来」；
     /// 源路径只有发起方知道，宿主在起发送进程时记下来，界面重试时才不用再让用户选一次文件)。
     pub source: String,
 }
@@ -290,7 +287,7 @@ pub struct ReceivedFile {
 
 /// 互传名册：最近那些传输的进度 + 已经收到的文件。
 ///
-/// “收到文件后落盘、登记为 artifact 条目，并给出
+/// user:“发送与接收都要有可观察进度”“收到文件后落盘、登记为 artifact 条目，并给出
 /// 「打开预览/所在文件夹」的入口”+(界面要看到「正在传/传失败了/传完了在哪」；宿主只做
 /// 记录与转述，不去猜传输层在干什么——进度是传输进程说的事实)。
 #[derive(Debug, Default)]
@@ -334,7 +331,7 @@ impl TransferBook {
 
     /// 用户取消了一条传输：本地这一行当场落到「已取消」，不必等传输进程的超时。
     ///
-    /// (取消是正常结局，不是失败：码用 `file_cancelled`，界面据此标成
+    /// user:“支持取消”+(取消是正常结局，不是失败：码用 `file_cancelled`，界面据此标成
     /// 中性色；真正的停机由调用方负责终止发送进程，这里只记事实)。
     pub fn cancel(&mut self, id: &str) -> bool {
         let Some(slot) = self.transfers.iter_mut().find(|item| item.id == id) else {
@@ -364,7 +361,7 @@ impl TransferBook {
     }
 }
 
-// (配对码和失效时间作为一份状态同时写入和读取)。
+// user:“三项全做”+(配对码和失效时间作为一份状态同时写入和读取)。
 #[derive(Clone, Default)]
 struct PairingCode {
     ticket: String,
@@ -412,7 +409,7 @@ impl TransportProcess {
     fn spawn(command: &mut Command) -> std::io::Result<Self> {
         #[cfg(windows)]
         {
-            // (宿主被强制退出时，Windows 也会结束它的传输进程；
+            // user:“peer0这个报错，检修”+(宿主被强制退出时，Windows 也会结束它的传输进程；
             // 隔离安装和 constant 因此不会各自用同一设备身份继续监听)。
             let mut child = command.spawn()?;
             match super::create_process_job(child.id(), false) {
@@ -443,13 +440,13 @@ pub struct P2pHostState {
     port: Arc<Mutex<u16>>,
     /// 连上来的设备名册：谁在线、当前用哪一台、各自走直连还是中继。
     ///
-    /// “设备切换：多设备时切换当前连接，状态随之更新”+
+    /// user:“我根本不知道卡在哪里了”“设备切换：多设备时切换当前连接，状态随之更新”+
     /// (以前只有一个「当前手机」的 `Option<String>`：第二台连上来界面还是显示第一台，
     /// 切换之后会话与路径也还挂在旧设备上。名册把「谁在线」与「现在用哪台」分开记)。
     devices: Arc<Mutex<DeviceBook>>,
     /// 互传名册：进度与已收到的文件（界面靠它显示「传到哪了」「文件在哪」）。
     ///
-    /// “收到文件后给出打开预览/所在文件夹的入口”+
+    /// user:“发送与接收都要有可观察进度”“收到文件后给出打开预览/所在文件夹的入口”+
     /// (传输进程只在状态通道上说事实，宿主把它收进名册给界面用，不在界面自己算)。
     transfers: Arc<Mutex<TransferBook>>,
     /// 最近一次启动传输进程用的后端地址：进程死掉之后照它重启。
@@ -463,7 +460,7 @@ pub struct P2pHostState {
     qr_cache: Arc<Mutex<(String, String)>>,
     /// 最近一次启动失败的原因。
     ///
-    /// ”+
+    /// user:“缺失或启动失败时给明确错误（用户可读），不得表现为「远程连接默默不可用」”+
     /// (以前失败只写进日志，界面上就是一张空白页；现在把原因留在状态里，设备页直接显示)。
     error: Arc<Mutex<Option<String>>>,
     /// 状态通道解析失败的原因：坏了就明说，不静默退回旧状态。
@@ -480,13 +477,13 @@ pub struct P2pHostState {
     probe: Arc<Mutex<ProbeCache>>,
     /// 上一次广播过的阶段：只在真的变了才发，避免每 3 秒刷一条噪声。
     ///
-    /// “扫码后立刻有反馈”+(以前界面在监听
+    /// user:“配对/连接/恢复会话分阶段可见”“扫码后立刻有反馈”+(以前界面在监听
     /// `p2p-progress`，但宿主从来没发过；扫码之后只能等 3 秒轮询，看不出卡在配对
     /// 还是连 Core)。
     last_phase: Arc<Mutex<String>>,
     /// 本端正在跑的「发送」子进程（同一时刻只允许一个：传输是顺序的）。
     ///
-    /// (取消在本端就是让发送进程停下来；发送进程是宿主起的，
+    /// user:“支持取消”+(取消在本端就是让发送进程停下来；发送进程是宿主起的，
     /// 只有宿主手里有它的句柄，所以句柄必须留在状态里，不能扔在命令的栈上)。
     send_child: Arc<Mutex<Option<(String, TransportProcess)>>>,
     send_requests: Arc<Mutex<std::collections::VecDeque<OutgoingTransfer>>>,
@@ -532,7 +529,7 @@ pub(crate) fn data_dir() -> PathBuf {
 
 /// 用户是否开着「远程访问」。
 ///
-/// (开关不能只活在这个进程的
+/// user:“记住用户是否开启远程访问（持久化，不依赖临时状态）”+(开关不能只活在这个进程的
 /// 内存里：重启 Sunday 之后，用户上次开着就该继续开着，上次关掉就不该偷偷起来)。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Prefs {
@@ -569,7 +566,7 @@ fn write_prefs(prefs: &Prefs) -> Result<(), String> {
 
 /// Core 这一层的状态。
 ///
-/// (桌面自己不链 `sunday-p2p` crate，
+/// user:“面对『对方 Core 没响应』时必须降级显示”+(桌面自己不链 `sunday-p2p` crate，
 /// 因为 iroh 的 wmi 依赖与桌面冲突，所以这里只留最小的等价状态)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreState {
@@ -635,7 +632,7 @@ pub fn probe_core(port: u16) -> CoreState {
 /// Packaged builds get it next to the app executable; a dev checkout runs it from
 /// `core/p2p/target/debug`. `SUNDAY_P2P_BIN` wins over both so a support session can point
 /// it anywhere without rebuilding.
-// (复用已配对的地址票向对端 Core 取远控连接信息)。
+// user:“其他 Sunday 和 Sunday 进行配对之后，也自动就连上了”+(复用已配对的地址票向对端 Core 取远控连接信息)。
 #[tauri::command]
 pub async fn p2p_remote_desktop_connection(ticket: String) -> Result<serde_json::Value, String> {
     use base64::Engine as _;
@@ -656,7 +653,7 @@ pub async fn p2p_remote_desktop_connection(ticket: String) -> Result<serde_json:
     }).await.map_err(|_| "配对电脑连接请求失败".to_owned())?
 }
 
-// (桌面拨号也使用原有二维码长码与确认流程)。
+// user:“其他 Sunday 和 Sunday 进行配对之后，也自动就连上了”+(桌面拨号也使用原有二维码长码与确认流程)。
 #[tauri::command]
 pub async fn p2p_pair_desktop(ticket: String) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -747,7 +744,8 @@ fn binary() -> Result<PathBuf, String> {
 ///
 /// 结果同时记进状态：成功清掉旧错误，失败留一条用户能读的原因。
 ///
-/// /// +(调用方只要能读到状态就行，不必各自再记一遍)。
+/// user:“发布版本启动后 P2P 服务能真的起来：给出启动状况的可见状态（运行/未运行/失败原因）”
+/// +(调用方只要能读到状态就行，不必各自再记一遍)。
 pub(crate) fn ensure_child(api_base: &str, state: &P2pHostState, manual: bool) -> Result<(String, u16), String> {
     let _startup = state
         .startup
@@ -767,7 +765,7 @@ pub(crate) fn ensure_child(api_base: &str, state: &P2pHostState, manual: bool) -
     result
 }
 
-// (使用已运行的传输端点发起远桌，避免两个进程争用同一身份)。
+// user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(使用已运行的传输端点发起远桌，避免两个进程争用同一身份)。
 pub(crate) fn connect_remote_desktop(api_base: &str, host: &P2pHostState, peer: &str, invite: Option<&str>) -> Result<(), String> {
     use std::io::Write;
     static NEXT_REQUEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -797,7 +795,7 @@ pub(crate) fn connect_remote_desktop(api_base: &str, host: &P2pHostState, peer: 
     }.to_owned())?
 }
 
-// (显示同一个设备地址，首次生成与启动传输顺序执行)。
+// user:“跨网p2p吧？跟sundayM同一路径，也方便维护”+(显示同一个设备地址，首次生成与启动传输顺序执行)。
 pub(crate) fn remote_desktop_device_address(host: &P2pHostState) -> Result<String, String> {
     let _startup = host.startup.lock().map_err(|_| "传输进程状态不可用")?;
     let mut command = Command::new(binary()?);
@@ -846,8 +844,13 @@ fn ensure_child_once(api_base: &str, state: &P2pHostState) -> Result<(String, u1
     let dir = data_dir();
     std::fs::create_dir_all(&dir).ok();
     let name = local_device_name();
-    // (只传默认根，独立进程每次接收新文件才读取当前设置)。
-    let received_root = sunday_p2p_status::inbox::default_dir(&dir);
+    // user:“桌面端收到文件后落盘到约定目录（例如 <lam_home>/received/<日期>/）”+(传输进程
+    // 的数据目录是 `<lam_home>/p2p`，接收目录固定放在 `<lam_home>/received`：用户在同一个
+    // 位置就能找到别人发来的文件，不必去猜进程把东西放哪了)。
+    let received_root = dir
+        .parent()
+        .map(|base| base.join("received"))
+        .unwrap_or_else(|| dir.join("received"));
 
     let mut command = Command::new(binary()?);
     crate::packaged_crossdesk::configure_child(&mut command);
@@ -920,7 +923,7 @@ fn ensure_child_once(api_base: &str, state: &P2pHostState) -> Result<(String, u1
     }
 
     // 继续读传输进程的输出：网络变化会打一行新的 TICKET，配对失败时会有 PEER 和错误。
-    // (排障需要证据；之前 READY 之后就不再读管道，
+    // user:“连不上……一点反应都没有”+(排障需要证据；之前 READY 之后就不再读管道，
     // 对端是否连到、中继是否可用全都丢了)。
     let ticket_slot = Arc::clone(&state.pairing_code);
     let devices_slot = Arc::clone(&state.devices);
@@ -950,7 +953,7 @@ fn ensure_child_once(api_base: &str, state: &P2pHostState) -> Result<(String, u1
     Ok((ticket, port))
 }
 
-//
+// user:“修完之后，去找远程连接/跨网通信/跨设备使用中最不稳定/问题最大的地方 修掉，并列出候选”+
 // (等待就绪与读取子进程输出分开，静默或只输出半行都不能卡住桌面)。
 fn wait_for_transport_startup<T>(
     receive: mpsc::Receiver<Result<T, String>>,
@@ -1003,7 +1006,7 @@ fn read_transport_startup_observed(reader: &mut impl BufRead) -> Result<(Pairing
                 code.ticket = ticket;
                 code.expires_at = expires_at;
             }
-            // (把中继配置错误送回桌面，方便直接修正)。
+            // user:“p2p 与 relay 的稳定性核查，并按需优化”+(把中继配置错误送回桌面，方便直接修正)。
             Some(Ok(sunday_p2p_status::StatusEvent::StartupFailed { message })) => return Err(message),
             _ => {
                 if let Some(ticket) = line.strip_prefix("TICKET ") {
@@ -1019,7 +1022,7 @@ fn read_transport_startup_observed(reader: &mut impl BufRead) -> Result<(Pairing
 
 /// 一条常驻线程盯着传输进程。
 ///
-/// (以前只有打开设备页才会检查子进程，
+/// user:“传输进程死了只能手动重新生成二维码”+(以前只有打开设备页才会检查子进程，
 /// 手机那边于是长时间连不上任何东西，界面上也看不出原因)。
 fn supervise(state: &P2pHostState) {
     if state.supervisord.swap(true, Ordering::SeqCst) {
@@ -1154,7 +1157,7 @@ fn spawn_log_reader(
                             }
                             apply_status_event(event, ticket.as_ref(), devices.as_ref(), transfers.as_ref(), source.as_deref());
                         }
-                        // (这一行看起来是状态行却坏了：
+                        // user:“解析失败即明确报错，不要静默”+(这一行看起来是状态行却坏了：
                         // 记一条用户能读的错误，并把原始行留给日志)。
                         Some(Err(error)) => {
                             let message = format!("状态通道解析失败：{error}");
@@ -1268,7 +1271,7 @@ fn apply_status_event(
                 }
             }
         }
-        // (传输进程说的进度原样收进名册；界面不再
+        // user:“发送与接收都要有可观察进度”+(传输进程说的进度原样收进名册；界面不再
         // 自己按字节数算百分比，也不会出现「界面说传完了、传输进程还在写」)。
         StatusEvent::Transfer {
             transfer_id,
@@ -1378,7 +1381,7 @@ fn apply_legacy_line(
                 }
             }
         }
-        // ”+(真的收到 initialize 才算会话恢复；
+        // user:“只有业务真正可用才显示「已连接电脑」”+(真的收到 initialize 才算会话恢复；
         // 老进程也打这一行，所以老进程下这条判定同样成立)。
         "SESSION" => {
             if let Some(book) = devices {
@@ -1412,7 +1415,7 @@ fn audit_record(event: &str, fields: Value, at: u64) -> Value {
     json!({ "at": at, "event": event, "fields": fields })
 }
 
-/// (追加写 `p2p-audit.jsonl`；票据只记过期时间，
+/// user:“审计远程访问、授权和拒绝操作”+(追加写 `p2p-audit.jsonl`；票据只记过期时间，
 /// 不把可用的配对票写进日志)。
 fn audit(event: &str, fields: Value) {
     let record = audit_record(event, fields, now_secs());
@@ -1435,7 +1438,7 @@ pub async fn p2p_ticket(
     let host = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (_, port) = ensure_child(&api_base, &host, true)?;
-        // (本次启动和换码不修改开机选项，只有显式设置才写入偏好)。
+        // user:“三项全做”+(本次启动和换码不修改开机选项，只有显式设置才写入偏好)。
         let code = if renew == Some(true) {
             renew_pairing_code(&host)?
         } else {
@@ -1690,7 +1693,7 @@ pub async fn p2p_serve_start(
 
 /// Stops the transport process and forgets its ticket.
 ///
-/// (传输进程是独立子进程，宿主退出时必须显式收掉：
+/// user:“把这台电脑上的桌面端跑起来”+(传输进程是独立子进程，宿主退出时必须显式收掉：
 /// 进程句柄被丢弃不会终止子进程，实测窗口关掉后 sunday-p2p 仍在监听旧票据，
 /// 下一次启动又拉起第二个，旧的那个永远指着已经死掉的 Core 端口。)
 pub fn stop(state: &P2pHostState) {
@@ -1731,7 +1734,7 @@ fn retire_serve_state(state: &P2pHostState) -> u64 {
         }
     }
     publish_pairing_code(&state.pairing_code, String::new(), 0);
-    // (停止之后名册必须清空：留着上一批设备，
+    // user:“设备切换：多设备时切换当前连接”+(停止之后名册必须清空：留着上一批设备，
     // 下次启动第一眼就显示成「有设备在线」)。
     if let Ok(mut book) = state.devices.lock() {
         *book = DeviceBook::default();
@@ -1742,7 +1745,7 @@ fn retire_serve_state(state: &P2pHostState) -> u64 {
     if let Ok(mut probe) = state.probe.lock() {
         probe.invalidate();
     }
-    // ”+(停止之后不能留着上一台的
+    // user:“只有业务真正可用才显示「已连接电脑」”+(停止之后不能留着上一台的
     // 「会话已恢复」；名册整体清空已经包含这一条)。
 
     if let Ok(mut phase) = state.last_phase.lock() {
@@ -1771,7 +1774,7 @@ fn transport_status(state: &P2pHostState) -> (u64, bool, PairingCode, u16, Optio
     (*epoch, true, code, port, book.current().cloned(), book.list())
 }
 
-// (由本机 Core 发布新地址驱动恢复，设备页无需在线或轮询)。
+// user:“全部处理并继续寻找”+(由本机 Core 发布新地址驱动恢复，设备页无需在线或轮询)。
 pub fn core_ready(state: &P2pHostState, api_base: &str) {
     *state.core_address.lock().unwrap_or_else(|error| error.into_inner()) = api_base.to_owned();
     let _startup = state.startup.lock().unwrap_or_else(|error| error.into_inner());
@@ -1803,13 +1806,13 @@ fn a_new_core_port_rebinds_only_an_enabled_service() {
 #[tauri::command]
 pub fn p2p_serve_stop(state: tauri::State<'_, P2pHostState>) -> Result<Value, String> {
     stop(state.inner());
-    // (停止本次访问，不覆盖用户单独保存的开机选项)。
+    // user:“三项全做”+(停止本次访问，不覆盖用户单独保存的开机选项)。
     Ok(json!({ "serving": false, "autoConnect": read_prefs().auto_connect }))
 }
 
 /// 状态查询：顺带把 Core 探一次，必要时把传输进程挪到新端口。
 ///
-/// ；Core 无响应时必须降级显示”+(所以这里
+/// user:“只有业务真正可用才显示「已连接电脑」；Core 无响应时必须降级显示”+(所以这里
 /// 返回的不是一个 `connected` 布尔，而是四层事实与一句原因：传输进程在不在、有没有设备
 /// 认证过、Core 通不通、会话有没有真的恢复)。
 #[tauri::command]
@@ -1825,9 +1828,9 @@ pub async fn p2p_status(
         .and_then(|value| url::Url::parse(value.trim()).ok())
         .and_then(|parsed| parsed.port());
 
-    // (1.5 秒内
+    // user:“p2p_status 每次全量探测 Core（阻塞上限 ~2 秒）→ 加短 TTL 缓存”+(1.5 秒内
     // 复用上一次结论；换端口或超时就重新真探——旧结论只能是「刚看过」，不能变成常驻)。
-    // (状态更新为了取新配对码时，用正在服务的 Core 判定已有连接)。
+    // user:“三项全做”+(状态更新为了取新配对码时，用正在服务的 Core 判定已有连接)。
     let probe_port = (was_running && !earlier_peers.is_empty() && started_port != 0)
         .then_some(started_port)
         .or(wanted);
@@ -1841,12 +1844,12 @@ pub async fn p2p_status(
     let error = state.error.lock().ok().and_then(|slot| slot.clone());
     let protocol_error = state.protocol_error.lock().ok().and_then(|slot| slot.clone());
     let peer_connected = !peers.is_empty();
-    // ”+(会话恢复只看当前那台：切换之后
+    // user:“只有业务真正可用才显示「已连接电脑」”+(会话恢复只看当前那台：切换之后
     // 判定跟着换，不会出现「切换了但状态还显示旧设备」)。
     let current_session = current.as_ref().map(|peer| peer.session).unwrap_or(false);
     let session_resumed = peer_connected && core.can_serve_session() && current_session;
     let (view, reason) = derive_view(running, peer_connected, core, session_resumed, error.is_some());
-    // “扫码后立刻有反馈”+(阶段变化马上推给界面，
+    // user:“配对/连接/恢复会话分阶段可见”“扫码后立刻有反馈”+(阶段变化马上推给界面，
     // 不用等下一轮轮询；只在真的变了才发，避免刷屏)。
     let changed = match state.last_phase.lock() {
         Ok(mut last) => {
@@ -1899,15 +1902,15 @@ pub async fn p2p_status(
         // peer 是「当前那台」；多设备时用它，不再含糊地表示「有设备」。
         "peer": current_id,
         "deviceName": current.as_ref().map(|peer| peer.name.clone()).unwrap_or_default(),
-        // (当前那台此刻走的路)。
+        // user:“真实路径显示：区分直连/中继，默认放在连接详情里”+(当前那台此刻走的路)。
         "path": current.as_ref().map(|peer| peer.path.clone()).unwrap_or_else(|| "unknown".to_owned()),
         "rttMs": current.as_ref().map(|peer| peer.rtt_ms).unwrap_or(0),
         "auditLog": data_dir().join("p2p-audit.jsonl").to_string_lossy(),
         "devices": device_list,
-        // (扫码只登记申请；这里给界面
+        // user:“电脑显示待确认设备，用户确认配对”+(扫码只登记申请；这里给界面
         // 一份待确认名册，确认后才写可信名单)。
         "pending": pending_devices(),
-        // (view 是唯一权威：connected/degraded/connecting/
+        // user:“只有业务真正可用才显示已连接”+(view 是唯一权威：connected/degraded/connecting/
         // waiting/offline；reason 是一句原因的稳定标识)。
         "view": view,
         "reason": reason,
@@ -1918,9 +1921,9 @@ pub async fn p2p_status(
             "session": if session_resumed { "resumed" } else { "not_resumed" },
         },
         "autoConnect": read_prefs().auto_connect,
-        // (null 表示没问题)。
+        // user:“缺失或启动失败时给明确错误（用户可读）”+(null 表示没问题)。
         "error": error,
-        // (状态通道坏了就显示原因，别装作一切正常)。
+        // user:“解析失败即明确报错，不要静默”+(状态通道坏了就显示原因，别装作一切正常)。
         "protocolError": protocol_error,
         "binary": binary_path,
         "binaryError": binary_error,
@@ -2037,7 +2040,7 @@ pub fn p2p_resume_state(state: tauri::State<'_, P2pHostState>) -> Result<Value, 
             "path": peer.path,
             "session": peer.session,
         })).collect::<Vec<Value>>(),
-        // (手机侧恢复时必须先按幂等键查一遍
+        // user:“不确定送达时先查询状态，不盲目重发”+(手机侧恢复时必须先按幂等键查一遍
         // 悬着的写，再决定重发；这条契约写进文档，也在这里给出它需要的会话上下文)。
         "reconcile": {
             "requires": "thread/resume",
@@ -2048,7 +2051,7 @@ pub fn p2p_resume_state(state: tauri::State<'_, P2pHostState>) -> Result<Value, 
 
 /// 状态变化推给界面：界面不再自己定时轮询。
 ///
-///
+/// user:“清理无效轮询与监听：把托盘/状态面板里的定时轮询收敛到事件驱动，避免常驻空转”+
 /// (这里是宿主内部一个 2 秒节拍：快照没变就什么都不发，没人连的时候也不去探 Core；
 /// 界面那边因此一个定时器都不用，页面关掉就没有任何唤醒)。
 pub fn start_emitter(app: tauri::AppHandle, state: P2pHostState) {
@@ -2085,7 +2088,7 @@ fn snapshot_now(state: &P2pHostState) -> Value {
     let (view, reason) = derive_view(running, !peers.is_empty(), core, session_resumed, error.is_some());
     let now = now_secs();
     let current_id = current.as_ref().map(|peer| peer.id.clone());
-    // “收到文件后给出打开预览/所在文件夹的入口”+
+    // user:“发送与接收都要有可观察进度”“收到文件后给出打开预览/所在文件夹的入口”+
     // (界面直接读这两份名册：transfers 是「正在传/刚传完/为什么失败」，received 是
     // 「文件落在哪个路径」；宿主不替传输层猜，只转述它说过的事实)。
     let (transfers, received) = {
@@ -2137,7 +2140,7 @@ fn snapshot_now(state: &P2pHostState) -> Value {
         "deviceName": current.as_ref().map(|peer| peer.name.clone()).unwrap_or_default(),
         "path": current.as_ref().map(|peer| peer.path.clone()).unwrap_or_else(|| "unknown".to_owned()),
         "rttMs": current.as_ref().map(|peer| peer.rtt_ms).unwrap_or(0),
-        // (通过状态通知页面换码，具体配对码和有效期一次读取)。
+        // user:“三项全做”+(通过状态通知页面换码，具体配对码和有效期一次读取)。
         "pairingCodeRevision": revision,
         "expiresIn": expires_at.saturating_sub(now),
         "view": view,
@@ -2161,7 +2164,7 @@ fn snapshot_now(state: &P2pHostState) -> Value {
 
 /// 把四层事实折成给界面看的结论与一句原因。
 ///
-/// ；Core 无响应时必须降级显示”+(判定只有
+/// user:“只有业务真正可用才显示「已连接电脑」；Core 无响应时必须降级显示”+(判定只有
 /// 一份、且是纯函数：隧道在、设备在、Core 死掉时必须是 degraded 而不是 connected)。
 fn derive_view(
     running: bool,
@@ -2189,7 +2192,7 @@ fn derive_view(
 
 /// 起一次「发送到设备」。
 ///
-/// (桌面宿主不链 `sunday-p2p` crate（iroh 的 windows
+/// user:“发送入口：…选中后开始传输”+(桌面宿主不链 `sunday-p2p` crate（iroh 的 windows
 /// 依赖与桌面冲突），所以发送是让宿主起一个 `sunday-p2p send` 进程：进度走同一套结构化
 /// 状态通道，直接进 `p2p_status.transfers[]`，界面不需要第二条通道)。
 #[tauri::command]
@@ -2218,7 +2221,7 @@ fn outgoing_transfer_id() -> Result<String, String> {
     Ok(nonce.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-// (重试沿用原传输编号与原接收设备，当前选择的设备不参与重试)。
+// user:“全部处理并继续寻找”+(重试沿用原传输编号与原接收设备，当前选择的设备不参与重试)。
 #[tauri::command]
 pub fn p2p_retry_transfer(state: tauri::State<'_, P2pHostState>, id: String) -> Result<Value, String> {
     let mut transfer = state.send_requests.lock().map_err(|_| "发送记录不可用".to_owned())?
@@ -2372,7 +2375,7 @@ fn start_file_on_active_phone(
 
 /// 取消一条传输。
 ///
-/// (本端不想再传了：停掉发送进程，并把名册里这一行落到「已取消」，
+/// user:“支持取消”+(本端不想再传了：停掉发送进程，并把名册里这一行落到「已取消」，
 /// 不必等传输层 180 秒的空闲超时；取消是正常结局，码用 `file_cancelled`)。
 #[tauri::command]
 pub fn p2p_cancel_transfer(
@@ -2388,7 +2391,7 @@ pub fn p2p_cancel_transfer(
         send_phone_file_command(state.inner(), &sunday_p2p_status::PhoneFileCommand::Cancel { id: id.clone(), peer })?;
         return Ok(json!({ "requested": true, "id": id }));
     }
-    // (接收方取消交给持有部分文件的进程处理，等它推送取消结果)。
+    // user:“全修”+(接收方取消交给持有部分文件的进程处理，等它推送取消结果)。
     if state.transfers.lock().is_ok_and(|book| {
         book.transfers.iter().any(|row| row.id == id && row.direction == "receive")
             && book.is_active(&id)
@@ -2419,7 +2422,7 @@ pub fn p2p_cancel_transfer(
 
 /// 在系统文件管理器里定位一个文件。
 ///
-/// ”+(路径可能是接收目录里的文件，也可能是本机源文件；
+/// user:“完成后可「打开所在文件夹」”+(路径可能是接收目录里的文件，也可能是本机源文件；
 /// 只认存在的绝对路径，免得打开一个空目录还装作成功)。
 #[tauri::command]
 pub fn p2p_reveal_path(path: String) -> Result<Value, String> {
@@ -2436,7 +2439,7 @@ pub fn p2p_reveal_path(path: String) -> Result<Value, String> {
     }
     #[cfg(target_os = "windows")]
     {
-        // (定位文件用的 explorer 同样是
+        // user:“启动后台任务时会弹命令行窗，能不能隐藏掉？”+(定位文件用的 explorer 同样是
         // 子进程，不许闪黑窗；这里只改窗口显示，参数与失败判定都不动)。
         let mut command = Command::new("explorer");
         command.arg("/select,").arg(&target);
@@ -2492,7 +2495,7 @@ mod tests {
 
     /// 取消要把名册里那一行落到「已取消」，并且保留源文件（界面据此才敢给「重试」）。
     ///
-    /// (取消是正常结局不是失败：码是 `file_cancelled`；
+    /// user:“支持取消；失败可重试”+(取消是正常结局不是失败：码是 `file_cancelled`；
     /// 但重试需要源路径，所以取消不能把这一行删掉)。
     #[test]
     fn cancelling_marks_the_row_and_keeps_the_source() {
@@ -2514,7 +2517,7 @@ mod tests {
         assert!(!book.cancel("missing"));
     }
 
-    /// (同一条传输的新进度要覆盖旧的，不能越堆越长：
+    /// user:“发送与接收都要有可观察进度”+(同一条传输的新进度要覆盖旧的，不能越堆越长：
     /// 界面只该看到「现在到哪了」，而不是十条历史百分比)。
     #[test]
     fn transfer_progress_updates_in_place() {
@@ -2527,7 +2530,7 @@ mod tests {
         assert_eq!(book.transfers().len(), 2);
     }
 
-    /// (落盘事实按路径去重、新的在前：
+    /// user:“收到文件后落盘、给出打开预览/所在文件夹的入口”+(落盘事实按路径去重、新的在前：
     /// 同一条状态行重放不会在列表里出现两个同样的文件)。
     #[test]
     fn a_received_file_is_listed_once_and_newest_first() {
@@ -2595,7 +2598,7 @@ mod tests {
         assert_eq!(current.path, "relay");
     }
 
-    ///
+    /// user:“SESSION 依赖解析子进程 stdout 文本（弱契约）→ 改为结构化状态通道”+
     /// (结构化行落进名册：字段从 JSON 里来，不靠切空格)。
     #[test]
     fn a_structured_peer_and_session_line_reaches_the_device_book() {
@@ -2688,7 +2691,7 @@ mod tests {
         assert!(book.lock().unwrap().is_empty());
     }
 
-    ///
+    /// user:“p2p_status 每次全量探测 Core（阻塞上限 ~2 秒）→ 加短 TTL 缓存”+
     /// (1.5 秒内复用；超时、换端口都要重新真探，旧结论不能变成常驻)。
     #[test]
     fn the_core_probe_is_cached_only_for_a_moment() {
@@ -2714,7 +2717,7 @@ mod tests {
         assert_eq!(cache.get(8080, start + std::time::Duration::from_millis(1)), None);
     }
 
-    /// ”+(四层齐了才是 connected)。
+    /// user:“只有业务真正可用才显示「已连接电脑」”+(四层齐了才是 connected)。
     #[test]
     fn only_a_fully_working_stack_is_connected() {
         assert_eq!(
@@ -2723,7 +2726,7 @@ mod tests {
         );
     }
 
-    /// (隧道和手机都还在也不行)。
+    /// user:“Core 无响应时必须降级显示，不能继续显示正常”+(隧道和手机都还在也不行)。
     #[test]
     fn a_dead_core_degrades_instead_of_claiming_connected() {
         assert_eq!(
@@ -2766,7 +2769,7 @@ mod tests {
 
 /// 应用启动后自动拉起传输进程（正式版才做）。
 ///
-/// (以前只有打开
+/// user:“发布版本启动后 P2P 服务能真的起来：给出启动状况的可见状态”+(以前只有打开
 /// 「设备连接」页才会起进程，没打开过就等于远程功能不存在。正式版启动即尝试，失败原因
 /// 进状态，设备页直接显示)。
 ///
@@ -2960,7 +2963,7 @@ fn decide_pairing(action: &str, receipt: &str, id: &str, request_id: &str, remot
     Ok(json!({ "ok": true, "pending": pending_devices() }))
 }
 
-/// (传输进程把名单放在自己的目录里，这里改同一份文件)。
+/// user:“允许撤销授权”+(传输进程把名单放在自己的目录里，这里改同一份文件)。
 ///
 /// 传输进程每次握手前都会重读这份名单，所以撤销立即生效，不需要重启进程。
 #[tauri::command]
@@ -3122,7 +3125,7 @@ mod transport_startup_tests {
         assert_eq!(read_transport_startup(&mut stdout).err().as_deref(), Some("自定义中继地址无效"));
     }
 
-    //
+    // user:“修完之后，去找远程连接/跨网通信/跨设备使用中最不稳定/问题最大的地方 修掉，并列出候选”+
     // (传输进程不输出时，桌面仍在规定时间内报告失败)。
     #[test]
     fn transport_startup_times_out_even_with_an_open_pipe() {
@@ -3163,7 +3166,7 @@ mod transport_startup_tests {
 mod pending_tests {
     use super::*;
 
-    /// (宿主读传输进程写的同一份文件)。
+    /// user:“电脑显示待确认设备，用户确认配对”+(宿主读传输进程写的同一份文件)。
     #[test]
     fn reads_pending_pairings_from_the_transport_file() {
         let text = r#"{"used":{},"pending":{"abc":{"id":"phone-1","name":"Phone","requested_at":10,"expires_at":300}}}"#;
@@ -3203,7 +3206,7 @@ fn peer0_host_job_closes_transport_without_explicit_shutdown() {
     let mut command = Command::new("powershell.exe");
     command.args(["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 60"])
         .creation_flags(0x0800_0000);
-    let TransportProcess { process: mut child, _job: job, .. } = TransportProcess::spawn(&mut command).unwrap();
+    let TransportProcess { process: mut child, _job: job } = TransportProcess::spawn(&mut command).unwrap();
     assert!(child.try_wait().unwrap().is_none());
 
     // Windows closes the host's job handle even on a forced exit, without running Rust cleanup.

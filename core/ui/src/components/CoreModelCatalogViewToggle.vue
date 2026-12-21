@@ -44,6 +44,7 @@ const options: Array<{ value: CoreModelCatalogView; label: string }> = [
   padding: var(--space-1);
   border: 1px solid color-mix(in srgb, var(--text) var(--alpha-active), transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-solid);
   color: var(--text);
 }
@@ -53,6 +54,7 @@ const options: Array<{ value: CoreModelCatalogView; label: string }> = [
   padding: 0 var(--space-2);
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 68%, transparent);
   font: inherit;

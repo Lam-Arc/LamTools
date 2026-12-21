@@ -1,8 +1,8 @@
 <template>
-  <section class="pairing-screen" aria-labelledby="pairing-title">
+  <section class="pairing-screen" role="dialog" aria-modal="true" aria-labelledby="pairing-title" @keydown.tab="trapDialogTab" @keydown.esc.stop.prevent="closable && emit('close')">
     <header class="pairing-screen__header">
-      <h1 id="pairing-title">{{ authMode === 'login' ? '登录 LamTools' : '注册 LamTools' }}</h1>
-      <button v-if="closable" class="pairing-screen__close" type="button" aria-label="关闭" @click="$emit('close')">×</button>
+      <h1 id="pairing-title">{{ accountSession ? 'LamTools 账号' : authMode === 'login' ? '登录 LamTools' : '注册 LamTools' }}</h1>
+      <button v-if="closable" ref="closeButton" class="pairing-screen__close" type="button" aria-label="关闭" @click="$emit('close')"><X :size="20" aria-hidden="true" /></button>
     </header>
 
     <section class="pairing-screen__account-card">
@@ -45,22 +45,24 @@
       </template>
 
       <form v-else class="pairing-screen__account-form" @submit.prevent="submitAccount">
+        <label class="pairing-screen__input-label" for="pairing-username">用户名</label>
         <input
+          id="pairing-username"
           v-model="username"
           type="text"
           required
           minlength="3"
           maxlength="32"
           autocomplete="username"
-          placeholder="用户名"
         />
+        <label class="pairing-screen__input-label" for="pairing-password">密码</label>
         <input
+          id="pairing-password"
           v-model="password"
           type="password"
           required
           minlength="8"
           :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'"
-          placeholder="密码"
         />
         <p v-if="accountError" class="pairing-screen__error" role="alert">{{ accountError }}</p>
         <button class="pairing-screen__submit" type="submit" :disabled="accountLoading || !accountReady">
@@ -72,19 +74,18 @@
       </form>
     </section>
 
-    <button class="pairing-screen__more-toggle" type="button" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">
-      <span>更多</span><span aria-hidden="true">{{ moreOpen ? '−' : '+' }}</span>
-    </button>
-
-    <section v-if="moreOpen" class="pairing-screen__more">
-      <label class="pairing-screen__input-label" for="server-url">服务器地址（高级覆盖）</label>
+    <!-- user:“连接电脑用的不是二维码或长码吗”+(六位码只保留在账号的旧版连接设置)。 -->
+    <details class="pairing-screen__advanced">
+      <summary tabindex="0">高级连接设置</summary>
+      <label class="pairing-screen__input-label" for="server-url">服务器地址</label>
       <input id="server-url" v-model="serverUrl" class="pairing-screen__text-input" type="url" autocomplete="url" placeholder="已使用内置服务器，可留空" />
+      <label class="pairing-screen__input-label" for="gateway-url">手动网关（可选）</label>
+      <input id="gateway-url" v-model="gatewayUrlValue" class="pairing-screen__text-input" type="text" inputmode="url" autocomplete="url" placeholder="http://电脑IP:端口" @change="emitGatewayUrl" />
 
       <form class="pairing-screen__form" @submit.prevent="submitPairing">
-        <div class="pairing-screen__section-title"><strong>数字配对</strong><small>六位数字码</small></div>
-        <label class="pairing-screen__input-label" for="gateway-url">手动网关（可选）</label>
-        <input id="gateway-url" v-model="gatewayUrlValue" class="pairing-screen__text-input" type="text" inputmode="url" autocomplete="url" placeholder="http://电脑IP:端口" @change="emitGatewayUrl" />
-        <input id="pairing-code" ref="codeInput" v-model="pairingCode" class="pairing-screen__input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" aria-label="六位配对码" @input="normalizeInput" />
+        <label class="pairing-screen__input-label" for="pairing-code">旧版六位配对码</label>
+        <p id="pairing-code-hint" class="pairing-screen__input-hint">仅适用于能生成六位数字码的旧版电脑端。</p>
+        <input id="pairing-code" ref="codeInput" v-model="pairingCode" class="pairing-screen__input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" aria-describedby="pairing-code-hint" @input="normalizeInput" />
         <p v-if="pairingError" class="pairing-screen__error" role="alert">{{ pairingError }}</p>
         <button class="pairing-screen__submit" type="submit" :disabled="loading || !isReady">{{ pairingLoading ? '正在配对…' : '完成配对' }}</button>
       </form>
@@ -96,13 +97,14 @@
           <span aria-hidden="true">›</span>
         </button>
       </div>
-    </section>
+    </details>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { Monitor, Smartphone } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { Monitor, Smartphone, X } from 'lucide-vue-next'
+import { trapDialogTab } from '@lamtools/ui/composables/trapDialogTab'
 import { PairingClient, normalizePairingCode } from './PairingClient'
 import type { AccountConnectionProvider, AccountNode, AccountSession, AccountWorkspace } from '../account'
 import type { TrustedDevice } from './TrustedDevices'
@@ -150,6 +152,8 @@ const emit = defineEmits<{
 }>()
 
 const pairingCode = ref('')
+const closeButton = ref<HTMLButtonElement | null>(null)
+onMounted(() => closeButton.value?.focus({ preventScroll: true }))
 const pairingLoading = ref(false)
 const pairingError = ref('')
 const codeInput = ref<HTMLInputElement | null>(null)
@@ -160,7 +164,6 @@ const serverUrl = ref(configuredServerUrl)
 const username = ref('')
 const password = ref('')
 const authMode = ref<'login' | 'register'>('login')
-const moreOpen = ref(false)
 
 const loading = computed(() => pairingLoading.value || props.accountLoading)
 const isReady = computed(() => /^\d{6}$/.test(pairingCode.value))
@@ -250,7 +253,7 @@ function toggleAuthMode(): void {
   display: grid;
   gap: var(--space-3);
   width: min(100%, 420px);
-  max-height: min(100dvh, 900px);
+  max-height: 100%;
   box-sizing: border-box;
   overflow: auto;
   padding: var(--space-5);
@@ -260,27 +263,28 @@ function toggleAuthMode(): void {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
 }
-.pairing-screen__header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
-.pairing-screen h1 { margin: 0; font-size: 20px; }
+.pairing-screen__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.pairing-screen h1 { margin: 0; font-size: 25px; letter-spacing: -.025em; }
 .pairing-screen__current { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid color-mix(in srgb, var(--text) 12%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--text) 12%, transparent); }
 .pairing-screen__current > div, .pairing-screen__account-user > span, .pairing-screen__device > span:first-child, .pairing-screen__workspace > span:first-child { display: grid; gap: var(--space-1); min-width: 0; }
 .pairing-screen__current small, .pairing-screen__input-hint, .pairing-screen__section-title small, .pairing-screen__device small, .pairing-screen__workspace small, .pairing-screen__account-user small { color: color-mix(in srgb, var(--text) 55%, transparent); }
 .pairing-screen__current strong, .pairing-screen__device strong, .pairing-screen__workspace strong, .pairing-screen__account-user strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .pairing-screen__current button, .pairing-screen__account-user button { min-height: 34px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--red) 30%, transparent); border-radius: var(--radius-sm); background: transparent; color: var(--red); font: inherit; cursor: pointer; }
 .pairing-screen__current button:disabled, .pairing-screen__account-user button:disabled { opacity: .45; cursor: not-allowed; }
-.pairing-screen__close { width: 32px; height: 32px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+.pairing-screen__close { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--radius); background: var(--theme-main-soft-background); color: var(--text); cursor: pointer; }
 .pairing-screen__close:hover { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); }
 .pairing-screen__form, .pairing-screen__account-form { display: grid; gap: var(--space-2); }
 .pairing-screen__section-title { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
 .pairing-screen__section-title strong { font-size: 14px; }
 .pairing-screen__section-title small { font-size: 11px; }
 .pairing-screen__input-label { color: color-mix(in srgb, var(--text) 72%, transparent); font-size: 12px; font-weight: 650; }
-.pairing-screen__text-input, .pairing-screen__account-form input { width: 100%; min-height: 42px; box-sizing: border-box; padding: 0 var(--space-3); border: 1px solid color-mix(in srgb, var(--theme-control-text) 14%, transparent); border-radius: var(--radius-sm); outline: 0; background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); font: inherit; font-size: 13px; }
-.pairing-screen__text-input:focus, .pairing-screen__input:focus, .pairing-screen__account-form input:focus { outline: 0; }
-.pairing-screen__input { width: 100%; box-sizing: border-box; min-height: 58px; padding: 0 var(--space-3); border: 1px solid color-mix(in srgb, var(--theme-control-text) 12%, transparent); border-radius: var(--radius); outline: 0; background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); font-family: var(--font-mono); font-size: 30px; font-weight: 700; letter-spacing: .22em; text-align: center; text-indent: .22em; }
-.pairing-screen__input-hint { font-size: 11px; line-height: 1.5; }
+.pairing-screen :is(input, button, summary):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.pairing-screen :is(.pairing-screen__text-input, .pairing-screen__input, .pairing-screen__account-form input) { width: 100%; min-height: 46px; box-sizing: border-box; padding: 0 var(--space-3); border: 1px solid var(--theme-main-border); border-radius: var(--radius); background: var(--theme-main-soft-background); color: var(--text); font: inherit; font-size: 16px; }
+.pairing-screen input::placeholder { color: color-mix(in srgb, var(--text) 62%, transparent); }
+.pairing-screen .pairing-screen__input { min-height: 60px; font-family: var(--font-mono); font-size: 28px; font-weight: 650; letter-spacing: .22em; text-align: center; text-indent: .22em; }
+.pairing-screen__input-hint { margin: 0; font-size: 13px; line-height: 1.5; }
 .pairing-screen__error { margin: 0; color: var(--red); font-size: 12px; line-height: 1.5; }
-.pairing-screen__submit { min-height: 44px; margin-top: var(--space-2); border: 0; border-radius: var(--radius-sm); background: var(--theme-control-background); color: var(--theme-control-text); font: inherit; font-weight: 650; cursor: pointer; }
+.pairing-screen__submit { min-height: 46px; margin-top: var(--space-2); border: 0; border-radius: var(--radius); background: var(--theme-control-solid, var(--theme-control-background)); color: var(--theme-control-text); font: inherit; font-weight: 650; cursor: pointer; }
 .pairing-screen__submit--secondary { margin-top: var(--space-1); }
 .pairing-screen__submit:hover { filter: brightness(.94); }
 .pairing-screen__submit:disabled { opacity: .45; cursor: not-allowed; }
@@ -301,16 +305,18 @@ function toggleAuthMode(): void {
 .pairing-screen__online-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 14%, transparent); }
 .pairing-screen__online-dot.offline { background: color-mix(in srgb, var(--text) 38%, transparent); box-shadow: none; }
 .pairing-screen__empty, .pairing-screen__password-note { margin: 0; color: color-mix(in srgb, var(--text) 58%, transparent); font-size: 11px; line-height: 1.5; }
-.pairing-screen__mode-toggle { min-height: 32px; border: 0; background: transparent; color: color-mix(in srgb, var(--blue) 78%, var(--text)); font: inherit; font-size: 12px; cursor: pointer; }
+.pairing-screen__mode-toggle { min-height: 44px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .pairing-screen__mode-toggle:disabled { opacity: .45; cursor: wait; }
-.pairing-screen__account-card { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--theme-control-background) 26%, var(--theme-main-background)); box-shadow: var(--shadow-sm); }
-.pairing-screen__account-form { gap: var(--space-3); }
-.pairing-screen__more-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 38px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--text) 64%, transparent); font: inherit; font-size: 12px; cursor: pointer; }
-.pairing-screen__more-toggle:hover, .pairing-screen__more-toggle[aria-expanded="true"] { background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: var(--text); }
-.pairing-screen__more { display: grid; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
+.pairing-screen__account-card { display: grid; gap: var(--space-3); padding-top: var(--space-2); }
+.pairing-screen__account-form { row-gap: var(--space-2); }
+.pairing-screen__account-form label:not(:first-child) { margin-top: var(--space-1); }
+.pairing-screen__advanced { border-top: 1px solid var(--theme-main-border); font-size: 13px; }
+.pairing-screen__advanced summary { padding-block: var(--space-3); cursor: pointer; }
+.pairing-screen__advanced > label { display: block; margin-block: var(--space-2); }
+.pairing-screen__advanced > :is(form, .pairing-screen__list-block) { margin-top: var(--space-4); }
 
 @media (max-width: 640px) {
-  .pairing-screen { width: min(100%, 420px); max-height: calc(100dvh - var(--space-6)); padding: var(--space-4); }
+  .pairing-screen { padding: var(--space-4); }
   .pairing-screen__section-title { align-items: flex-start; flex-direction: column; gap: var(--space-1); }
 }
 </style>

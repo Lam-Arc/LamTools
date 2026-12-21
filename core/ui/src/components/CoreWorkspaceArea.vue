@@ -137,7 +137,7 @@ const isAgentMain = computed(() => {
   const active = props.tabs.find(tab => tab.id === props.activeId)
   return !active || active.kind === 'agent'
 })
-// (Browser 只有应用页时也能直接新建网页标签)。
+// user:“全部都变成browser统一为browser的标签页”+(Browser 只有应用页时也能直接新建网页标签)。
 const allowAdd = computed(() => props.axis === 'horizontal' && (props.browserWorkspace || visibleTabs.value.some(tab => tab.kind === 'browser')))
 </script>
 

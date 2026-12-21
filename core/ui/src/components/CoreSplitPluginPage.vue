@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 // user:“支持一下”+(标签只保存页面身份；从当前启用目录挂载，每个实例独立清理)。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SplitTab } from '@/workspace/types'
@@ -37,7 +37,7 @@ function start(force = false) {
   const current = ++generation
   dispose(); lastSignature = signature.value; error.value = ''; loading.value = false
   const entry = page.value
-  // (恢复的旧标签使用内置服务自己的错误提示)。
+  // user:“同时将easy net从插件变成正式功能”+(恢复的旧标签使用内置服务自己的错误提示)。
   if (!entry) {
     error.value = t(isEasyNetPage(props.tab) ? 'EasyNet 暂不可用，请检查 Sunday 的网络服务' : '插件页面暂不可用：可能已禁用、移除或连接尚未就绪')
     return
@@ -63,7 +63,7 @@ onBeforeUnmount(() => { alive = false; generation++; dispose() })
 </script>
 <template>
   <div class="split-plugin-page" :class="{ 'download-workbench': downloadPage }">
-    <!-- (HTML 文档铺满标签内容，页名由统一标签栏承担) -->
+    <!-- user:“全部都变成browser统一为browser的标签页”+(HTML 文档铺满标签内容，页名由统一标签栏承担) -->
     <div v-if="!documentPage && !downloadPage" class="split-content-toolbar"><span>{{ page?.title || tab.title }}</span><button class="split-text-button" type="button" :disabled="loading" @click="refresh()">{{ t('刷新') }}</button></div>
     <p v-if="loading" class="split-content-notice"><SundayStatus kind="loading">{{ t('正在打开插件页面…') }}</SundayStatus></p>
     <p v-if="error" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ error }}</p>

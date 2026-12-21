@@ -378,6 +378,7 @@ function removeHitbox(index: number): void {
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
 }
 .pet-action-panel__head {
@@ -396,6 +397,7 @@ function removeHitbox(index: number): void {
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;
@@ -414,6 +416,7 @@ function removeHitbox(index: number): void {
   gap: 8px;
   padding: 3px 5px;
   border-radius: 5px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 4%, transparent);
 }
 .pet-action-panel__playback {
@@ -431,6 +434,7 @@ function removeHitbox(index: number): void {
   padding: 2px 5px;
   border: 1px solid var(--border);
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;
@@ -447,6 +451,7 @@ function removeHitbox(index: number): void {
   padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: 5px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -468,6 +473,7 @@ function removeHitbox(index: number): void {
   padding: 3px 6px;
   border: 1px solid var(--border);
   border-radius: 5px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;
@@ -494,6 +500,7 @@ function removeHitbox(index: number): void {
   padding: 2px 4px;
   border: 1px solid var(--border);
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;
@@ -509,6 +516,7 @@ function removeHitbox(index: number): void {
   padding: 3px 5px;
   border: 1px solid var(--border);
   border-radius: 5px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;

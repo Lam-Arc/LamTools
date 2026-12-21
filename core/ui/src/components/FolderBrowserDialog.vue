@@ -233,7 +233,7 @@ function onNavigate(path: string) {
 }
 
 function goUp() {
-  // (向上导航保留磁盘和共享根目录的分隔符)。
+  // user:“修，如有类似问题都修”+(向上导航保留磁盘和共享根目录的分隔符)。
   treePath.value = parentFileLocation(treePath.value)
   selectedPath.value = ''
   loadEntries()
@@ -290,6 +290,7 @@ function confirm() {
   flex-direction: column;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--text);
   box-shadow: var(--shadow-md);
@@ -322,6 +323,7 @@ function confirm() {
   place-items: center;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 
@@ -355,6 +357,7 @@ function confirm() {
   flex-direction: column;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow: hidden;
 }
 
@@ -384,6 +387,7 @@ function confirm() {
   height: 24px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 60%, transparent);
   font-size: 14px;
@@ -433,6 +437,7 @@ function confirm() {
   min-width: 80px;
   height: 36px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 16px;
   font: inherit;
   font-size: 13px;
@@ -452,7 +457,7 @@ function confirm() {
 }
 
 .fb-btn-select {
-  /* (文件夹选择器确认按钮使用中性控制配色)。 */
+  /* user:“暂不使用蓝色”+(文件夹选择器确认按钮使用中性控制配色)。 */
   border: 1px solid var(--library-selection-edge);
   background: var(--library-selection-fill);
   color: var(--theme-main-text);

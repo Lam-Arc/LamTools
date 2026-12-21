@@ -87,7 +87,7 @@ export function homeQuickActionIds(input: { hasController: boolean; hasPane: boo
   if (input.hasController && input.hasPane) ids.push('media')
   return ids
 }
-// (首页与工作区菜单使用同一个入口定义)。
+// user:“新标签页这里下方加上那几个浏览器项”+(首页与工作区菜单使用同一个入口定义)。
 export interface BrowserHomeShortcut {
   id: string
   label: string

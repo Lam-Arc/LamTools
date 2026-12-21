@@ -310,25 +310,25 @@ onMounted(() => {
 .wf-catalog-head-actions { display: flex; align-items: center; gap: var(--space-1); }
 .wf-catalog-head h3 { margin: 0; font-size: 12px; font-weight: 700; }
 .wf-catalog-count { display: block; margin-top: var(--space-1); color: color-mix(in srgb, var(--theme-backdrop-text) 48%, transparent); font-size: 10px; }
-.wf-icon-btn { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 62%, transparent); cursor: pointer; }
+.wf-icon-btn { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 62%, transparent); cursor: pointer; }
 .wf-icon-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); color: var(--theme-backdrop-text); }
 .wf-icon-btn:disabled { opacity: .35; cursor: default; }
-.wf-catalog-search input { width: 100%; box-sizing: border-box; min-height: 32px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); caret-color: var(--theme-composer-text); padding: 0 var(--space-2); outline: 0; font: inherit; font-size: 11px; }
+.wf-catalog-search input { width: 100%; box-sizing: border-box; min-height: 32px; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent); color: var(--theme-composer-text); caret-color: var(--theme-composer-text); padding: 0 var(--space-2); outline: 0; font: inherit; font-size: 11px; }
 .wf-catalog-filters, .wf-catalog-categories { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.wf-filter-btn, .wf-category-btn { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 26px; border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 60%, transparent); padding: 0 var(--space-2); cursor: pointer; font-size: 10px; }
+.wf-filter-btn, .wf-category-btn { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 26px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 60%, transparent); padding: 0 var(--space-2); cursor: pointer; font-size: 10px; }
 .wf-filter-btn:hover, .wf-category-btn:hover { background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); color: var(--theme-backdrop-text); }
 .wf-filter-btn.active, .wf-category-btn.active { background: color-mix(in srgb, var(--blue) 20%, transparent); color: var(--theme-backdrop-text); }
 .wf-catalog-categories { max-height: calc(var(--space-6) * 2); overflow: auto; }
 .wf-catalog-list { flex: 1 1 auto; min-height: 0; display: grid; gap: var(--space-1); margin: 0; overflow: auto; overscroll-behavior: contain; padding: 0; list-style: none; }
 .wf-catalog-item { display: flex; min-width: 0; align-items: stretch; }
-.wf-catalog-add { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-2); border: 0; border-radius: var(--radius-sm) 0 0 var(--radius-sm); background: transparent; color: var(--theme-backdrop-text); padding: var(--space-1) var(--space-2); text-align: left; cursor: pointer; }
+.wf-catalog-add { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-2); border: 0; border-radius: var(--radius-sm) 0 0 var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: var(--theme-backdrop-text); padding: var(--space-1) var(--space-2); text-align: left; cursor: pointer; }
 .wf-catalog-add:hover, .wf-catalog-add:focus-visible { background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); outline: 0; }
 .wf-catalog-glyph { display: grid; flex: 0 0 auto; width: 20px; place-items: center; color: var(--blue); }
 .wf-catalog-copy { min-width: 0; display: grid; gap: 2px; }
 .wf-catalog-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; }
 .wf-catalog-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--theme-backdrop-text) 45%, transparent); font-size: 9px; }
 .wf-catalog-plus { display: grid; margin-left: auto; place-items: center; color: color-mix(in srgb, var(--theme-backdrop-text) 48%, transparent); }
-.wf-catalog-favorite { display: grid; flex: 0 0 32px; place-items: center; border: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 48%, transparent); cursor: pointer; }
+.wf-catalog-favorite { display: grid; flex: 0 0 32px; place-items: center; border: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--theme-backdrop-text) 48%, transparent); cursor: pointer; }
 .wf-catalog-favorite:hover, .wf-catalog-favorite:focus-visible { background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); outline: 0; }
 .wf-catalog-favorite.active { color: var(--orange); }
 .wf-catalog-empty { margin: 0; color: color-mix(in srgb, var(--theme-backdrop-text) 44%, transparent); font-size: 11px; }
@@ -341,6 +341,7 @@ onMounted(() => {
   max-width: min(380px, calc(100vw - var(--space-4)));
   max-height: min(620px, calc(100dvh - var(--titlebar-offset, 0px) - var(--composer-height, 120px) - var(--composer-bottom-offset, 0px) - var(--composer-rest-bottom, var(--space-2)) - var(--space-4)));
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-main-text);
 }
 .wf-catalog-popover .wf-catalog-count,

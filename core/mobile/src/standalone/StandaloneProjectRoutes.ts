@@ -153,7 +153,7 @@ export function createStandaloneProjectRoutes(
       if (request.method === 'GET') {
         try {
           const file = await client.readFile(projectId, path)
-          return jsonResponse({ content: file.content, path: file.path })
+          return jsonResponse(file)
         } catch (error) {
           return projectErrorResponse(error, '文件不存在')
         }
@@ -161,14 +161,19 @@ export function createStandaloneProjectRoutes(
       if (request.method === 'PUT') {
         const body = decodeJson(request.body)
         if (typeof body.content !== 'string') return jsonResponse({ error: 'content 不能为空' }, 400)
-        // Desktop refuses to write a path that does not already exist; probing
-        // here keeps a typo from creating a file on mobile that the desktop
-        // would have rejected.
-        const exists = await pathExists(client, projectId, path)
-        if (!exists) return jsonResponse({ error: '文件不存在' }, 404)
+        const expected = body.expected_revision
+        if (expected !== undefined && (typeof expected !== 'string' || !expected)) {
+          return jsonResponse({ error: 'expected_revision 无效' }, 400)
+        }
         try {
-          const written = await client.writeFile(projectId, path, body.content)
-          return jsonResponse({ content: written.content, path: written.path })
+          let revision = expected
+          if (revision === undefined) {
+            // Legacy clients may still request an update, but this route has
+            // never supported creating a missing path.
+            revision = (await client.readFile(projectId, path)).revision
+            if (!revision) return jsonResponse({ error: '无法确认当前文件版本' }, 409)
+          }
+          return jsonResponse(await client.writeFile(projectId, path, body.content, revision))
         } catch (error) {
           return projectErrorResponse(error, '文件写入失败')
         }
@@ -203,7 +208,8 @@ function isProjectFileEntry(entry: { name: string; type: string }): boolean {
 
 function projectErrorResponse(error: unknown, fallback: string): TransportHttpResponse {
   const message = error instanceof Error ? error.message : String(error)
-  const status = isMissingPathError(error) ? 404
+  const status = /revision conflict/i.test(message) ? 409
+    : isMissingPathError(error) ? 404
     : /must stay inside the current project|symbolic link|path escapes|permission denied|拒绝访问/i.test(message) ? 403
     : /is not a file|is not a directory|not a directory|缺少 path|不能为空/i.test(message) ? 400
     : /valid utf-8|utf-8/i.test(message) ? 422

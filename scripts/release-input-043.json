@@ -1,0 +1,26 @@
+{
+  "Sunday_0.4.3_x64-setup.exe": {
+    "size": 204197906,
+    "sha256": "5efc2a33cb445a37e0a71a433afff1be1ff6e6a98f2df61fffaec15f754eb609"
+  },
+  "desktop-update.json": {
+    "size": 1461,
+    "sha256": "3f7b613147a68c0e5a10c8eef4c6a77082c9605f3446c5bf646de53913b89c2e"
+  },
+  "Sunday-TTS-Shared-CUDA-12.8-v1-windows-x64.zip": {
+    "size": 698497205,
+    "sha256": "118068eec857f705e9ed18212b5cfa1483783e1c51262e8ec6f91980771a3acd"
+  },
+  "Sunday-0.3.54-CrossDesk-dependencies.zip": {
+    "size": 284613644,
+    "sha256": "0e4337baf15fa693f9d80ab4e125e0597b2d6e00c6ebfcdaaa4735104c2b122d"
+  },
+  "Sunday-0.3.54-CrossDesk-source.zip": {
+    "size": 18937251,
+    "sha256": "fc5594b4fe539c9bc42f93d7b567f4d0c48c8fb957c61037dd1c2daa28ee8a92"
+  },
+  "Sunday-0.3.54-Slint-crates.zip": {
+    "size": 254780396,
+    "sha256": "8ba99e9487193480a543d914ae2f6cb1d013321b009c60c3437687ead8699a40"
+  }
+}

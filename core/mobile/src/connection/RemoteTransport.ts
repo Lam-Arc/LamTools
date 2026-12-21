@@ -98,6 +98,18 @@ export class RemoteTransport implements LamToolsTransport {
     return this.state
   }
 
+  // user:“让连接上自动在电脑端更新手机端日志，能做到吗？方便排查”+(后台请求只使用刚连上的隧道，失效时不切到下一台电脑)。
+  connectedRequester(): LamToolsTransport['request'] | undefined {
+    const inner = this.inner
+    if (!inner || inner.getState() !== 'connected') return undefined
+    return <TResponse>(request: TransportRequest) => {
+      if (this.inner !== inner || inner.getState() !== 'connected') {
+        return Promise.reject(new Error('远程传输尚未连接'))
+      }
+      return inner.request<TResponse>(request)
+    }
+  }
+
   private async ensureInner(): Promise<MultiplexedTunnelTransport> {
     const current = this.inner
     if (current && !['disconnected', 'failed'].includes(current.getState())) return current
@@ -111,10 +123,12 @@ export class RemoteTransport implements LamToolsTransport {
       const diagnosticSink = this.options.diagnosticSink || defaultRemoteDiagnosticSink
       const inner = new MultiplexedTunnelTransport(
         wire,
-        (event) => diagnosticSink({
-          ...event,
-          connection_generation: event.connection_generation ?? generation,
-        }),
+        (event) => {
+          if (generation === this.connectionGeneration) diagnosticSink({
+            ...event,
+            connection_generation: event.connection_generation ?? generation,
+          })
+        },
       )
       if (generation !== this.connectionGeneration) {
         await inner.close()

@@ -51,7 +51,7 @@ const connecting = shallowRef<{ device?: PairedDevice; initialAction?: 'scan' | 
 const desktopButton = ref<HTMLButtonElement>()
 let deviceTrigger: HTMLElement | undefined
 
-// (在现有 Sunday 环境开启会话，锁定设备和传输，不用第二个 ID 或密码)。
+// user:“用户不应该感觉自己在两个应用来回切换”+(在现有 Sunday 环境开启会话，锁定设备和传输，不用第二个 ID 或密码)。
 function openDesktop() {
   if (desktopSession.value || openingDesktop || connecting.value || devicesOpen.value) return
   const peer = props.runtime.capabilities.remote?.peer
@@ -102,7 +102,7 @@ async function enterPinned(peer: string): Promise<EnterResult> {
       owner.controller.signal.throwIfAborted()
       if (!current()) return
       if (!hasCurrentDesktopLink(status, peer)) return { linked: false as const }
-      // (原版播放器只查询自己的能力，旧播放器在原版构建里必定关闭)。
+      // user:“先通了再说”+(原版播放器只查询自己的能力，旧播放器在原版构建里必定关闭)。
       const capability = requireOriginalDesktop ? 'p2p_crossdesk_enabled' : 'p2p_video_candidate_enabled'
       const nativeEnabled = await api?.invoke<boolean>(capability).catch(() => false)
       return { linked: true as const, port: nativeEnabled === true && api ? androidNativeMediaPort(peer, api.invoke) : undefined }

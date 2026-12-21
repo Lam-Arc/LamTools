@@ -165,8 +165,6 @@ fn derive_filename(url: &reqwest::Url) -> String {
         name
     }
 }
-#[cfg(test)]
-use crate::routes::route;
 // user:“修”+(三个下载入口共用后台参数处理和线路决策)。
 #[cfg(test)]
 mod tests {
@@ -210,30 +208,6 @@ mod tests {
         assert!(normalize(json!({"url":"https://example.com/a.zip","source":"elsewhere"})).is_err());
         let lines = header_lines(&json!({"Cookie":"session=ok"}));
         assert_eq!(lines, vec!["Cookie: session=ok".to_string()]);
-    }
-    #[test]
-    fn unified_download_route_obeys_explicit_choices_and_follows_acceleration() {
-        assert_eq!(
-            route(&json!({}), Some(49152), false).unwrap(),
-            ("auto", "http://127.0.0.1:49152".to_string())
-        );
-        assert_eq!(route(&json!({}), None, true).unwrap().1, "");
-        assert_eq!(
-            route(&json!({"route":"direct"}), Some(49152), true)
-                .unwrap()
-                .1,
-            ""
-        );
-        assert_eq!(
-            route(&json!({"proxy":false}), Some(49152), true).unwrap().1,
-            ""
-        );
-        assert_eq!(
-            route(&json!({"proxy":true}), Some(49152), true).unwrap().1,
-            "http://127.0.0.1:17890"
-        );
-        assert!(route(&json!({"route":"proxy"}), Some(49152), false).is_err());
-        assert!(route(&json!({"route":"invalid"}), None, false).is_err());
     }
     #[tokio::test]
     async fn unified_download_status_and_list_share_metadata_and_recovery_state() {

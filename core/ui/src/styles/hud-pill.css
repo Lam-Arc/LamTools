@@ -30,6 +30,7 @@
   height: 30px;
   padding: 0 6px 0 10px;
   border-radius: 0 0 12px 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #08080a;
   color: #ffffff;
   font-size: 12px;
@@ -48,6 +49,7 @@
   border: 2px solid transparent;
   border-top: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: conic-gradient(
       from var(--hud-pill-angle),
       #7b62c9,
@@ -78,6 +80,7 @@
   inset: 0;
   padding: 2px;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: conic-gradient(
     from var(--hud-pill-angle),
     #7b62c9,
@@ -104,6 +107,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: conic-gradient(
     from var(--hud-pill-angle),
     #7b62c9,
@@ -141,6 +145,7 @@
   padding: 0;
   border: 0;
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: rgba(255, 255, 255, 0.82);
   cursor: pointer;

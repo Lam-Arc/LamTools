@@ -25,7 +25,7 @@ export function createCoreProjectWorkspaceActions(options: CoreProjectWorkspaceO
 
   return {
     busyProjectIds,
-    // (需要单独恢复打开会话时，宿主可以只提交项目。)
+    // user:“该修就修”+(需要单独恢复打开会话时，宿主可以只提交项目。)
     createProject: async (payload: CoreProjectCreatePayload, { openSession = true } = {}): Promise<CoreProjectCreateResult> => {
       const created = await options.client.create(payload)
       options.projects.value = upsertById(options.projects.value, created.project)

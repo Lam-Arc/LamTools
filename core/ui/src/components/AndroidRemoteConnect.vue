@@ -241,7 +241,7 @@ onBeforeUnmount(() => {
       @cancel="dismiss" @retry="connectPaired"
     />
   </section>
-  <!-- (未配对快捷页复用配对界面；已配对重连和原生扫码、进度、批准、取消保持原链路)。 -->
+  <!-- user:“这个设计稿可以，做吧”+(未配对快捷页复用配对界面；已配对重连和原生扫码、进度、批准、取消保持原链路)。 -->
   <section v-else class="rd-connect rd-page rd-sunrise" role="dialog" aria-modal="true" :aria-label="t('设备配对')" @keydown.esc.stop.prevent="dismiss">
     <DevicePairingSheet ref="pairingSheet" v-model="code" mobile screen="connect"
       :busy="phase !== 'ready' && phase !== 'error'" :error="phase === 'error' ? detail : ''"
@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
 <style src="./android-remote-layout.css"></style>
 <style scoped>
 .rd-connect{z-index:760;padding-top:var(--mobile-header-offset, var(--native-safe-area-top,env(safe-area-inset-top,0px)));padding-bottom:max(var(--native-keyboard-inset,0px),var(--native-safe-area-bottom,env(safe-area-inset-bottom,0px)));}
-.rd-connect--paired { display: grid; grid-template-columns: min(100%, 312px); place-content: safe center; justify-items: center; padding-inline: 16px; overflow: auto; }
+.rd-connect--paired { display: grid; grid-template-columns: min(100%, 248px); place-content: safe center; justify-items: center; padding-inline: 16px; overflow: auto; }
 .rd-sunrise { overflow: auto; box-sizing: border-box; }
 .rd-sunrise > * { flex-shrink: 0; }
 </style>

@@ -95,7 +95,7 @@ def validate_conflicts(host, incoming):
 
 
 async def set_enabled(host, name, enabled):
-    # (插件开关不得排空或停止内置网络服务)。
+    # user:“同时将easy net从插件变成正式功能”+(插件开关不得排空或停止内置网络服务)。
     host.assert_plugin_managed(name)
     manager = supervisor(host)
     async with manager.mutation(name):

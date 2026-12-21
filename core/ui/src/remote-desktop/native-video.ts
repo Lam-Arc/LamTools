@@ -231,7 +231,7 @@ export async function playNativeVideo(
     } finally { frame.close() }
   }
 
-  // (等屏幕刷新时只留一张已解码画面，及时释放被替换的帧)。
+  // user:“手机始终优先画最新帧”+(等屏幕刷新时只留一张已解码画面，及时释放被替换的帧)。
   function present(frame: VideoFrame) {
     if (!ack && first?.timestamp === frame.timestamp) {
       render(frame) // The first proof must correspond to a real draw.
@@ -403,7 +403,7 @@ export async function playNativeVideo(
       }
       if (!current() || failure || terminalHold?.() || epoch !== proofEpoch) return
       if (trace && initial) note('draw-ack', { code: codes.ok, ms: performance.now() - started, aux: repair ? 2 : 1 })
-      // (复用现有画面确认计时，不增加探测请求)。
+      // user:“网络状态简化显示，小字FPS/延迟/网速”+(复用现有画面确认计时，不增加探测请求)。
       if (current() && !failure) {
         const elapsed = performance.now() - started
         repairBudget.samplePaintRoundTrip(elapsed)

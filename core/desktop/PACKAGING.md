@@ -58,6 +58,10 @@ scripts/package.ps1 会从 PATH、INNO_SETUP_ISCC、机器级或当前用户的�
 Inno Setup 6 安装目录中查找编译器。也可直接向
 core/desktop/installer/build-installer.ps1 传入 -IsccPath。
 
+Windows 安装包在 `sunday-backend/everything/` 中附带 Everything 1.4.1.1032 的官方离线安装程序、ES 1.1.0.26 和两份许可。共用的打包脚本负责下载并校验 SHA-256。资料库优先连接现有索引，缺少时可点「启用全盘搜索」并授权 Windows 安装。官方安装器将 Everything 服务安装到标准位置，更新和卸载由 Windows 已安装应用管理。
+
+`scripts/package.ps1 -IncludeLibreOffice` 生成带 Office 离线组件的 Windows 安装包。安装器提供可选项并复用现有 LibreOffice。构建时校验官方 MSI，随包保留许可与对应源代码地址。普通安装包沿用已有本机 LibreOffice 或内置格式预览。
+
 ## 唯一支持的打包流程
 
     .\scripts\package.ps1
@@ -200,11 +204,10 @@ CI 固定使用 Inno Setup 6.6.1，避免编译器版本漂移导致产物或
   的组合才不弹窗，靠非零退出码、失败报告与 `Refusing to install:` 日志行留痕。
   脚本弹窗要用 `SuppressibleMsgBox`，普通 `MsgBox` 不认
   `/SUPPRESSMSGBOXES`，会把无人值守安装挂在那里。
-- 应用侧对应的是「启动之后确认它真的活着」：安装程序以脱离后端作业对象的方式启动
-  后，`update/installer.py` 会问一句 `IsProcessInJob`——如果它还在某个作业对象里
-  （脱离只对最内层作业生效），就换成 shell 交接重新启动；启动后立刻退出（退出码非
-  零）也会被判为失败，应用不退出、报错保留。启动参数、PID、日志与失败报告路径都会
-  写进更新目录的 `install-launch.json`，供不可复现的机器排查。
+- Windows 端收到安装请求后，`update/installer.py` 会确认安装程序仍在运行且已经脱离
+  作业对象，再让应用退出。Windows 拒绝脱离、无法确认状态或安装程序提前退出时，应用保持
+  运行并显示错误。交接成功时，启动参数、PID、日志与失败报告路径写入更新目录的
+  `install-launch.json`。
 - 验收：`scripts/verify-desktop-lifecycle.ps1` 覆盖安装、系统关闭请求、运行中升级、
   拒绝升级不损坏、卸载保留数据；release.yml 的安装冒烟步骤调用它，也可本地对任意
   安装包运行（机器上不要另有一个 Sunday 实例在跑）。
@@ -288,4 +291,3 @@ Sunday_*_x64-setup.exe；应用内更新检查也只选择这一命名。
 清单也可以先不传：检查器现在两源都问、取版本较高者，落后的清单只会让下载
 地址回退到 GitHub，不会再屏蔽新版本（2026-09-25 审计 P1）。反向的坑也要
 记住：清单一旦落后且不再更新，用户侧的「来源」标签会一直显示 GitHub。
-

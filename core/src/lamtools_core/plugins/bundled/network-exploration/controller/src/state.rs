@@ -45,6 +45,7 @@ pub struct Controller {
     pub last_total: (u64, u64),
     pub last_automation: Instant,
     pub proxy_expected: bool,
+    pub auto_policy: crate::routes::AutoPolicy,
 }
 impl Controller {
     pub fn new(data: PathBuf) -> Result<Self, String> {
@@ -82,6 +83,7 @@ impl Controller {
             last_total: total,
             last_automation: Instant::now(),
             proxy_expected: false,
+            auto_policy: Default::default(),
         })
     }
     pub fn persist(&self) -> Result<(), String> {

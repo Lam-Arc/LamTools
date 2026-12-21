@@ -82,7 +82,7 @@ def test_study_protocol_indices_still_point_at_existing_rules() -> None:
     assert _STUDY_TOOL_PROTOCOL[2] == _COMMON_TOOL_PROTOCOL[6]
     assert _STUDY_TOOL_PROTOCOL[3] == _COMMON_TOOL_PROTOCOL[7]
     assert _STUDY_TOOL_PROTOCOL[4] == _COMMON_TOOL_PROTOCOL[8]
-    assert "Immediately after receiving a user message" in _COMMON_TOOL_PROTOCOL[8]
+    assert "Run routine tool calls and retries without commentary" in _COMMON_TOOL_PROTOCOL[8]
 
 
 @pytest.mark.parametrize("study_mode", [False, True])

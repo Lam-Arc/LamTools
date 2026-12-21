@@ -16,7 +16,7 @@
     <div class="cu-bar-slot">
       <div ref="barEl" class="cu-bar" role="status">
         <span class="cu-bar-ring" aria-hidden="true" />
-        <!-- (外部设备在左，Sunday 机器人紧随其后)。 -->
+        <!-- user:“左边加一个手机符号或者一个电脑符号”+(外部设备在左，Sunday 机器人紧随其后)。 -->
         <span v-if="sources.length" class="cu-bar-sources">
           <template v-for="source in sources" :key="source">
             <button
@@ -211,6 +211,7 @@ defineExpose({ barEl })
   height: 30px;
   padding: 0 6px 0 12px;
   border-radius: 0 0 12px 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #08080a;
   color: #ffffff;
   font-size: 12px;
@@ -230,6 +231,7 @@ defineExpose({ barEl })
   border: 2px solid transparent;
   border-top: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: conic-gradient(
       from var(--cu-angle),
       #7b62c9,
@@ -283,6 +285,7 @@ defineExpose({ barEl })
   padding: 0;
   border: 0;
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: rgba(255, 255, 255, 0.82);
   cursor: pointer;

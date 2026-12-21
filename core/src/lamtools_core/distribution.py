@@ -3,10 +3,9 @@
 Two things make a 90 MB installer fast on a slow link, and both live here:
 
 * **The local EasyNet route.**  When the bundled network plugin runs, it hands
-  this module a loopback HTTP proxy (the DoH accelerator, or the subscription
-  proxy behind it).  Every HTTPS distribution request prefers that route and
-  keeps a direct attempt as the fallback, so an update never depends on the
-  plugin being healthy.
+  the shared network policy the subscription and accelerator endpoints.
+  Explicit proxy choices never retry directly. Optional DoH acceleration can
+  fall back to direct when no proxy was selected.
 * **Several connections per file.**  Range-capable servers are fetched with
   ``connections`` parallel ranges; a server that ignores ranges simply falls
   back to one stream.  The digest is still computed over the assembled file, so
@@ -15,7 +14,6 @@ Two things make a 90 MB installer fast on a slow link, and both live here:
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import json
 import re
 import threading
@@ -24,37 +22,17 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .config.network import host_bypasses_proxy, httpx_client_kwargs
+from .config.network import (
+    clear_local_route, easynet_routes, httpx_route_candidates, local_route, register_local_route,
+)
 
 #: Below this the extra round trips cost more than they save.
 PARALLEL_MIN_BYTES = 4 * 1024 * 1024
 #: Enough to saturate a link without opening a wall of tunnels.
 DEFAULT_CONNECTIONS = 4
 
-_lock = threading.Lock()
-#: (owner, kind, proxy) — ``kind`` is ``accelerator`` or ``proxy``.
-_local_route: tuple[object, str, str] | None = None
-
-
 class RangeUnsupported(Exception):
     """The server ignored a range request; the caller must stream sequentially."""
-
-
-def register_local_route(owner, proxy: str, *, kind: str = "accelerator") -> None:
-    # user:“sunday更新 可以优先 easy net 吗？这样更新的速度会快一些”+(本机加速与订阅代理都注册成宿主分发路由，只提供本机端口，不改系统代理、不替换下载地址和 TLS 身份)。
-    parsed = urlsplit(proxy)
-    if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or not parsed.port:
-        raise ValueError("distribution route must be a loopback HTTP proxy")
-    global _local_route
-    with _lock:
-        _local_route = (owner, kind, proxy)
-
-
-def clear_local_route(owner) -> None:
-    global _local_route
-    with _lock:
-        if _local_route and _local_route[0] is owner:
-            _local_route = None
 
 
 def register_accelerator(owner, proxy: str) -> None:
@@ -65,35 +43,8 @@ def clear_accelerator(owner) -> None:
     clear_local_route(owner)
 
 
-def local_route():
-    """The registered ``(owner, kind, proxy)`` route, or ``None``."""
-    with _lock:
-        return _local_route
-
-
-def _is_loopback(host: str) -> bool:
-    if not host:
-        return False
-    if host == "localhost" or host.endswith(".localhost"):
-        return True
-    try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
-    except ValueError:
-        return False
-
-
 def route_candidates(url: str) -> list[dict]:
-    """httpx kwargs to try in order: the local route first, then the plain route.
-
-    A configured proxy in 设置 → 通用 stays authoritative — the user said where
-    their traffic goes.  Loopback targets never take a detour through it.
-    """
-    configured = httpx_client_kwargs(url)
-    host = (urlsplit(url).hostname or "").lower().rstrip(".")
-    route = local_route()
-    if route and not configured.get("proxy") and host and not _is_loopback(host) and not host_bypasses_proxy(host):
-        return [{**configured, "proxy": route[2]}, configured]
-    return [configured]
+    return httpx_route_candidates(url, accelerate=True)
 
 
 # user:“尤其是代理、加速和下载的关系”+(匿名资源每次请求重新检查线路，显式配置或例外规则绝不尝试其他出口)
@@ -135,34 +86,51 @@ def route_kind(route: dict) -> str:
     proxy = route.get("proxy")
     if not proxy:
         return "direct"
-    local = local_route()
-    if local and proxy == local[2]:
-        return local[1]
+    easy_proxy, accelerator = easynet_routes()
+    if proxy == easy_proxy:
+        return "proxy"
+    if proxy == accelerator:
+        return "accelerator"
     return "configured"
+
+
+def _distribution_url(url: str) -> None:
+    target = urlsplit(url)
+    if target.scheme != "https" and target.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("distribution requires HTTPS")
 
 
 @contextmanager
 def stream_get(url: str, *, timeout=30.0, headers=None, route=None):
-    # user:“从 GitHub 等平台下载并安装…摆脱对官网的依赖”+(共享加速与直连回退；下游仍对原始地址的内容执行摘要校验)。
-    if urlsplit(url).scheme != "https" and urlsplit(url).hostname not in {"localhost", "127.0.0.1", "::1"}:
-        raise ValueError("distribution requires HTTPS")
-    routes = [route] if route is not None else route_candidates(url)
-    for index, route in enumerate(routes):
-        stack = ExitStack()
-        try:
-            client = stack.enter_context(httpx.Client(timeout=timeout, follow_redirects=True, **route))
-            response = stack.enter_context(client.stream("GET", url, headers=headers or {}))
-            response.raise_for_status()
-        except (httpx.TransportError, httpx.HTTPStatusError):
-            stack.close()
-            if index + 1 == len(routes):
-                raise
-            continue
-        try:
-            yield response
-        finally:
-            stack.close()
-        return
+    # Select the initial attempt explicitly when a caller is tracking progress.
+    # Redirects get their own policy: an origin's route must not leak to a CDN
+    # host or swallow a target the user marked direct.
+    current_headers = headers
+    for hop in range(21):
+        _distribution_url(url)
+        routes = [route] if hop == 0 and route is not None else route_candidates(url)
+        with ExitStack() as stack:
+            for index, options in enumerate(routes):
+                try:
+                    with ExitStack() as attempt:
+                        client = attempt.enter_context(httpx.Client(
+                            timeout=timeout, follow_redirects=False, **options,
+                        ))
+                        response = attempt.enter_context(client.stream("GET", url, headers=current_headers))
+                        next_request = response.next_request if response.is_redirect else None
+                        if next_request is None:
+                            response.raise_for_status()
+                        stack.enter_context(attempt.pop_all())
+                        break
+                except (httpx.TransportError, httpx.HTTPStatusError):
+                    if index + 1 == len(routes):
+                        raise
+            if next_request is None:
+                yield response
+                return
+            url = str(next_request.url)
+            current_headers = next_request.headers
+    raise httpx.TooManyRedirects("too many distribution redirects")
 
 
 def get_json(url: str, *, timeout=10.0, headers=None):
@@ -222,7 +190,7 @@ def download_file(
                 continue
             if cancel:
                 cancel()
-            # (代理或 GitHub API 可能成功返回错误内容：丢弃后试下一条路径，所有路径都必须通过原校验值。)
+            # user:“用户说无法自动更新”+(代理或 GitHub API 可能成功返回错误内容：丢弃后试下一条路径，所有路径都必须通过原校验值。)
             if expected_sha256 and digest.lower() != expected_sha256.lower():
                 target.unlink(missing_ok=True)
                 if index + 1 < len(attempts):

@@ -71,7 +71,7 @@ export interface BrowserNativeEvent {
   /** 这个标签现在归谁：`agent` / `human`（用户动过就归人，写操作会被拒）。 */
   owner?: 'agent' | 'human'
   /** 网页申请新窗口（`target=_blank`）：要在同一个分屏里开新标签。 */
-  openTab?: { url: string; opener?: string }
+  openTab?: { url: string; opener?: string; nativeTab?: string; profile?: string }
   find?: { matches: number; index: number; action?: string }
   fullscreen?: boolean
   error?: { code: string; message: string; retriable: boolean; host?: string }
@@ -192,7 +192,7 @@ async function dispatchBrowserNative(id: string, action: string, options: Record
       // 所以先问一次状态，确实还活着才走“只同步矩形”，否则丢掉映射重新创建)。
       if (browserTabs.has(id)) {
         const alive = await splitNative<Record<string, unknown>>('browser_state', { tab: browserTab(id) })
-          .then(state => !(state && state.missing))
+          .then(state => state?.missing ? null : state)
           .catch(() => false)
         // 复用时不在这里补矩形：这一次的 options 是创建参数，没有坐标系，
         // 下发出去只会把网页缩成 1×1；矩形由调用方（或组件自己的 sync）随后给。
@@ -226,6 +226,10 @@ async function dispatchBrowserNative(id: string, action: string, options: Record
       })
     case 'activate':
       return splitNative<void>('browser_activate', { tab: browserTab(id) })
+    case 'address-kind':
+      return splitNative<'document' | 'action'>('browser_address_kind', { url: String(options.url ?? '') })
+    case 'address-action':
+      return splitNative<void>('browser_address_action', { tab: browserTab(id), url: String(options.url ?? '') })
     case 'navigate':
       return splitNative<void>('browser_nav', {
         tab: browserTab(id),
@@ -331,12 +335,12 @@ export async function subscribeBrowserEvents(callback: (event: BrowserNativeEven
       if (id) callback({ id, url: payload.url, title: payload.title, loading: payload.loading, canGoBack: payload.canGoBack, canGoForward: payload.canGoForward, zoom: payload.zoom, crashed: payload.crashed, owner: payload.owner === 'human' ? 'human' : 'agent' })
     },
   ))
-  off.push(await listen<{ tab: string; url: string; opener?: string; userInitiated: boolean }>(
+  off.push(await listen<{ tab: string; url: string; opener?: string; userInitiated: boolean; nativeTab?: string; profile?: string }>(
     'lamtools://browser-pending-tab',
     ({ payload }) => {
       // 新标签还没被前端认识；先把请求挂到 opener 所在的分屏标签上。
       const id = reverseTab(payload.opener ?? '') ?? reverseTab(payload.tab)
-      if (id) callback({ id, openTab: { url: payload.url, opener: payload.opener } })
+      if (id) callback({ id, openTab: { url: payload.url, opener: payload.opener, nativeTab: payload.nativeTab, profile: payload.profile } })
     },
   ))
   off.push(await listen<{ tab: string; matches: number; index: number; action?: string | null }>(
@@ -350,7 +354,7 @@ export async function subscribeBrowserEvents(callback: (event: BrowserNativeEven
     'lamtools://browser-fullscreen',
     ({ payload }) => {
       const id = reverseTab(payload.tab)
-      // (关闭全屏页时映射已移除，其它网页仍要收到退出通知)。
+      // user:“而且无法进入全屏，不知道为什么？点一下就跳转然后刷新”+(关闭全屏页时映射已移除，其它网页仍要收到退出通知)。
       if (id || !payload.fullscreen) callback({ id: id ?? '', fullscreen: payload.fullscreen })
     },
   ))

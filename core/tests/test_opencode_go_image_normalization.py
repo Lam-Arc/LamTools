@@ -1,5 +1,5 @@
 """Offline OpenCode Go image regressions at the actual desktop HTTP boundary."""
-# (用合成图片验证历史兼容，沿用主线的请求地址和会话路由。)
+# user:“然后在主线继续开发”+(用合成图片验证历史兼容，沿用主线的请求地址和会话路由。)
 from __future__ import annotations
 
 import base64

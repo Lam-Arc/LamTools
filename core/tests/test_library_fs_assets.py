@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from lamtools_core.app.core_db import CoreDbBase
+from lamtools_core.app.core_db import CoreDbBase, CoreFileAsset
 from lamtools_core.app.sqlite_write import SQLiteWriteCoordinator
 from lamtools_core.library import file_ops
 from lamtools_core.library.everything import FileHit, SearchPage
@@ -159,6 +159,90 @@ async def test_service_search_merges_asset_and_smart_collection(store, tmp_path)
     items = await service.collection_items(collection["collection_id"])
     assert items["total"] == 1
     assert items["items"][0]["path"] == str(target)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows 文件身份")
+def test_windows_file_identity_matches_filesystem(tmp_path):
+    from lamtools_core.library.identity import identity_for
+
+    path = Path(_write(tmp_path / "identity.txt"))
+    identity = identity_for(path)
+    assert identity.identity_kind == "fileid"
+    assert int(identity.file_id, 16) == path.stat().st_ino
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows 文件身份")
+@pytest.mark.asyncio
+async def test_library_asset_identity_survives_external_move_and_path_reuse(store, tmp_path):
+    # user:“检查一遍是否均实现到位，并找出最大的问题修复”+(搜、浏览、集合都按实际文件核对资产)。
+    original = Path(_write(tmp_path / "poster.png", b"original"))
+    saved = await store.update_path(str(original), favorite=True, rating=5, tags=["poster"])
+    moved = original.rename(tmp_path / "poster-moved.png")
+    # Check file actions too: moving an unrelated replacement must not relink the original.
+    _write(original, b"replacement")
+    service = LibraryFileService(store, FakeProvider([
+        FileHit(str(path), path.name, str(path.parent), 1, "", "", "png", "A", False)
+        for path in (original, moved)
+    ]))
+    collection = await store.create_collection("Saved")
+    await store.add_to_collection(collection["collection_id"], [saved["asset_id"]])
+    offline = await service.collection_items(collection["collection_id"])
+    assert offline["items"][0]["missing"] is True
+    assert (await service.operate({
+        "op": "rename", "paths": [str(original)], "new_name": "replacement.png",
+    }))["ok"] == 1
+    _write(original, b"another replacement")
+
+    result = await service.search({"query": "poster"})
+    assert result["items"][0]["asset"] is None
+    assert result["items"][1]["asset"]["asset_id"] == saved["asset_id"]
+    assert result["items"][1]["asset"]["rating"] == 5
+    assert result["items"][1]["asset"]["favorite"]
+    assert result["items"][1]["asset"]["tags"] == ["poster"]
+    assert (await service.collection_items(collection["collection_id"]))["items"][0]["missing"] is False
+
+    browsed = await service.browse(str(tmp_path))
+    by_name = {item["name"]: item["asset"] for item in browsed["entries"]}
+    assert by_name[original.name] is None
+    assert by_name[moved.name]["asset_id"] == saved["asset_id"]
+    assert by_name["replacement.png"] is None
+
+    smart = await store.create_collection(
+        "Poster", kind="smart", query={"query": "poster", "rating_min": 5, "favorite_only": True},
+    )
+    result = await service.collection_items(smart["collection_id"])
+    assert [item["path"] for item in result["items"]] == [str(moved)]
+    assert (await store.get(saved["asset_id"])).path == str(moved)
+    assert await store.count() == 1
+    result = await service.operate({"op": "rename", "paths": [str(moved)], "new_name": "poster-final.png"})
+    assert result["ok"] == 1
+    assert (await store.get(saved["asset_id"])).path == str(tmp_path / "poster-final.png")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="旧版 Windows 文件身份")
+@pytest.mark.asyncio
+async def test_search_upgrades_legacy_windows_identity_without_losing_asset(store, tmp_path):
+    path = Path(_write(tmp_path / "poster.png"))
+    saved = await store.update_path(str(path), rating=5, tags=["legacy"])
+    stat = path.stat()
+    legacy_volume = f"{stat.st_size >> 32:08x}"
+    legacy_index = f"{stat.st_ino & 0xffffffff:08x}00000000"
+    async with store.session_factory() as db:
+        row = await db.get(CoreFileAsset, saved["asset_id"])
+        row.identity_key = f"{legacy_volume}:{legacy_index}"
+        row.volume_serial = legacy_volume
+        row.file_id = legacy_index
+        await db.commit()
+
+    service = LibraryFileService(store, FakeProvider([
+        FileHit(str(path), path.name, str(path.parent), 1, "", "", "png", "A", False)
+    ]))
+    result = await service.search({"query": "poster"})
+    assert result["items"][0]["asset"]["asset_id"] == saved["asset_id"]
+    assert result["items"][0]["asset"]["tags"] == ["legacy"]
+    row = await store.get(saved["asset_id"])
+    assert int(row.file_id, 16) == stat.st_ino
+    assert await store.count() == 1
 
 
 def test_rename_conflict_does_not_overwrite(tmp_path):

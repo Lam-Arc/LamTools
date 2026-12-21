@@ -61,8 +61,8 @@
             </li>
           </ul>
         </section>
-        <!-- (失败和重试集中在正文区，左栏只说明筛选结果)。 -->
-        <p v-if="!visibleGroups.length && listLoaded && !navError" class="wiki-rail-empty"><SundayStatus kind="empty">{{ railEmptyText }}</SundayStatus></p>
+        <!-- user:“桌面端的通用 UI 也公式化过一遍”+(失败和重试集中在正文区，左栏只说明筛选结果)。 -->
+        <p v-if="!visibleGroups.length && listLoaded && !navError" class="wiki-rail-empty">{{ railEmptyText }}</p>
       </nav>
     </aside>
 
@@ -112,19 +112,19 @@
           <!-- user:“去找四个库中用户体验最差的点，处理掉”+(读取失败与“没有文档”分开说：
                失败给重试，空文档说明它随安装包分发，不再是一句没有出口的提示)。 -->
           <div v-else-if="navError" class="wiki-recover" data-wiki-error>
-            <p class="wiki-error"><SundayStatus kind="error">{{ navError }}</SundayStatus></p>
+            <p class="wiki-error">{{ navError }}</p>
             <button class="library-button" type="button" data-wiki-retry @click="reload">{{ t('重试') }}</button>
           </div>
           <div v-else-if="errorText" class="wiki-recover" data-wiki-error>
-            <p class="wiki-error"><SundayStatus kind="error">{{ errorText }}</SundayStatus></p>
+            <p class="wiki-error">{{ errorText }}</p>
             <button class="library-button" type="button" data-wiki-retry @click="retryArticle">{{ t('重试') }}</button>
           </div>
           <div v-else-if="listLoaded && !articles.length" class="wiki-recover" data-wiki-empty>
-            <p class="wiki-loading"><SundayStatus kind="empty">{{ t('这个版本没有随包文档。') }}</SundayStatus></p>
+            <p class="wiki-loading">{{ t('这个版本没有随包文档。') }}</p>
             <p class="wiki-loading">{{ t('Wiki 是随安装包分发的只读文档；重装或更新后再看。') }}</p>
             <button class="library-button" type="button" data-wiki-retry @click="reload">{{ t('重试') }}</button>
           </div>
-          <p v-else class="wiki-loading"><SundayStatus kind="loading">{{ t('读取中…') }}</SundayStatus></p>
+          <p v-else class="wiki-loading">{{ t('读取中…') }}</p>
         </article>
       </div>
     </section>
@@ -160,7 +160,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, BookOpen, ChevronRight, PanelLeft } from 'lucide-vue-next'
 

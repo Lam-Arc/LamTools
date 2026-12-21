@@ -6,7 +6,7 @@
     </header>
     <p class="send-menu__file" :title="props.path">{{ displayName }}</p>
 
-    <p v-if="error" class="send-menu__error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+    <p v-if="error" class="send-menu__error" role="alert">{{ error }}</p>
     <p v-else-if="loading" class="send-menu__note">{{ t('正在读取设备…') }}</p>
 
     <ul v-else-if="rows.length" class="send-menu__list">
@@ -33,7 +33,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, ref } from 'vue'
@@ -178,6 +177,7 @@ defineExpose({ reload: load })
   padding: 10px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: var(--radius-md, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-surface, Canvas);
   color: inherit;
   box-shadow: 0 10px 28px color-mix(in srgb, #000 22%, transparent);
@@ -243,6 +243,7 @@ defineExpose({ reload: load })
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 10%, transparent);
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;

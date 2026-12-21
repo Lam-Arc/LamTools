@@ -27,7 +27,7 @@
 .PARAMETER NewInstaller
   The release under test (for example Sunday_0.3.39_x64-setup.exe).
 .PARAMETER WorkRoot
-  Where the installation and the logs go. Defaults to a fresh temp directory.
+  Optional existing parent for a new acceptance run. It is never removed.
 .PARAMETER Keep
   Keep the work root even when the run succeeds.
 #>
@@ -44,10 +44,10 @@ Set-StrictMode -Version Latest
 
 $script:oldInstaller = (Resolve-Path -LiteralPath $OldInstaller).Path
 $script:newInstaller = (Resolve-Path -LiteralPath $NewInstaller).Path
-if (-not $WorkRoot) {
-    $WorkRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("sunday-file-release-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
-}
-$script:workRoot = $WorkRoot
+. (Join-Path $PSScriptRoot 'verify-run-root.ps1')
+$acceptance = New-SundayVerificationRun $WorkRoot 'sunday-file-release'
+$workRoot = $acceptance.Path
+$script:workRoot = $acceptance.Path
 # A non-default location on purpose: the reported machine used P:\AI\LamCore and
 # path assumptions are exactly what breaks upgrades there.
 $script:installDir = Join-Path $workRoot 'installed'
@@ -255,32 +255,40 @@ try {
     # /SILENT without /SUPPRESSMSGBOXES: exactly what the in-app update uses.
     $dialogSetup = Start-Process -FilePath $script:newInstaller -PassThru -ArgumentList @(
         '/SILENT', '/NORESTART', '/AUTORESTART=1', "/DIR=$script:installDir", "/LOG=$log")
-    # The executable that shows the message box is the extracted setup
-    # (is-*.tmp\Sunday_<version>_x64-setup.tmp), not the stub that was started,
-    # so the window is looked for across every setup process.
-    $shown = $false
-    for ($attempt = 0; $attempt -lt 60; $attempt++) {
-        Start-Sleep -Seconds 1
-        if ($dialogSetup.HasExited) { break }
-        foreach ($candidate in @(Get-Process -ErrorAction SilentlyContinue |
-                Where-Object { $_.ProcessName -like 'Sunday_*setup*' -or $_.Id -eq $dialogSetup.Id })) {
-            $candidate.Refresh()
-            if ($candidate.MainWindowHandle -ne 0 -and $candidate.MainWindowTitle) {
-                Write-Host "  message window: $($candidate.MainWindowTitle)"
-                $shown = $true
-                break
+    # The refusal window lives in this setup's extracted child. Never look
+    # at or close another installer by name.
+    try {
+        $shown = $false
+        for ($attempt = 0; $attempt -lt 60; $attempt++) {
+            Start-Sleep -Seconds 1
+            if ($dialogSetup.HasExited) { break }
+            foreach ($candidate in @(Get-SundayVerificationProcessTree $dialogSetup)) {
+                try {
+                    $candidate.Refresh()
+                    if ($candidate.MainWindowHandle -ne 0 -and $candidate.MainWindowTitle) {
+                        Write-Host "  message window: $($candidate.MainWindowTitle)"
+                        $shown = $true
+                        break
+                    }
+                } catch { }
             }
+            if ($shown) { break }
         }
-        if ($shown) { break }
+        Assert-True (-not $dialogSetup.HasExited) 'the refused update waits with a message instead of exiting silently'
+        Assert-True $shown 'the message is a real window the user can read'
+    } finally {
+        $owned = @(Get-SundayVerificationProcessTree $dialogSetup)
+        for ($i = $owned.Count - 1; $i -ge 0; $i--) {
+            try {
+                if (-not $owned[$i].HasExited) {
+                    Stop-Process -InputObject $owned[$i] -Force -ErrorAction SilentlyContinue
+                }
+            } catch { }
+        }
+        Stop-Process -InputObject $dialogHolder -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        Remove-Item -LiteralPath $blockerFile -Force -ErrorAction SilentlyContinue
     }
-    Assert-True (-not $dialogSetup.HasExited) 'the refused update waits with a message instead of exiting silently'
-    Assert-True $shown 'the message is a real window the user can read'
-    Stop-Process -Id $dialogSetup.Id -Force -ErrorAction SilentlyContinue
-    Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*setup*' } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Stop-Process -Id $dialogHolder.Id -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
-    Remove-Item -LiteralPath $blockerFile -Force -ErrorAction SilentlyContinue
 
     # ------------------------------------------- 4. read-only payload file
     Write-Host '4. a read-only payload file is repaired, not refused'
@@ -341,7 +349,7 @@ try {
         Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
     }
     if ($failures.Count -eq 0 -and -not $Keep) {
-        Remove-Item -LiteralPath $script:workRoot -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-SundayVerificationRun $acceptance
     } else {
         Write-Host "Work root kept for inspection: $script:workRoot"
     }

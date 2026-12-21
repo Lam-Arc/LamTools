@@ -5,7 +5,7 @@
     :class="{ 'settings-surface--narrow': narrowSurface }"
     :style="settingsThemeStyle"
   >
-    <!-- (手机先展示完整分类，再打开具体设置)。 -->
+    <!-- user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(手机先展示完整分类，再打开具体设置)。 -->
     <section v-if="mobileSettingsOverview" class="mobile-settings-overview">
       <h1>{{ t('设置') }}</h1>
       <nav class="mobile-settings-overview__sections" :aria-label="t('设置')">
@@ -30,7 +30,7 @@
       </button>
       <h1>{{ sections.find(section => section.id === resolvedSection)?.label }}</h1>
     </header>
-    <!-- (首次进入设置时保留实际选中的分区，不要总是回到模型目录。) -->
+    <!-- user:“同时因数量激增，UI同步重做”+(首次进入设置时保留实际选中的分区，不要总是回到模型目录。) -->
     <SettingsShell
           v-if="!mobileSettingsOverview"
           :sections="sections"
@@ -109,7 +109,7 @@
       </section>
 
       <section v-if="activeSection === 'models'" class="settings-panel models-panel">
-        <!-- (有分区导航时直接显示目录与调用台切换)。 -->
+        <!-- user:“类似此处就重复显示了“模型”，其余项同理”+(有分区导航时直接显示目录与调用台切换)。 -->
         <header v-if="!isMobileSettings" class="settings-title" data-section-heading>
           <h1>{{ t("模型与供应商") }}</h1>
         </header>
@@ -121,6 +121,7 @@
         </div>
         <div v-show="modelsView !== 'direct'" class="models-view-body">
         <CoreModelCatalog
+          ref="modelCatalogRef"
           :local-entry="showLocalTab ? 'tab' : 'hidden'"
           :local-visible="modelsView === 'local'"
           @update:local-visible="(visible) => switchModels(visible ? 'local' : 'catalog')"
@@ -250,7 +251,7 @@
               :disabled="commandShellLoading || commandShellSaving"
               @update:model-value="updateCommandShellPreference"
             />
-            <span v-if="commandShellSaving" class="muted" role="status"><SundayStatus kind="loading">{{ t("正在保存…") }}</SundayStatus></span>
+            <span v-if="commandShellSaving" class="muted" role="status">{{ t("正在保存…") }}</span>
           </div>
           <p v-if="commandShellPlatform === 'windows'" class="hook-meta">{{ t("自动模式按 WSL → Git Bash → PowerShell 的顺序选择可用 shell；手动选择的 shell 不可用时也会按此顺序回退。") }}</p>
           <p v-else class="hook-meta">{{ t("Linux 直接运行本机命令，不提供 Windows shell 选择。") }}</p>
@@ -542,11 +543,11 @@
               {{ updateStatus === 'checking' ? t("正在检查…") : t("检查更新") }}
             </button>
           </div>
-          <p v-if="updateStatus === 'up_to_date' && updateInternalBuild" class="about-status" data-update-internal><SundayStatusMark kind="notice" :size="16" /> {{ t("此内测版由开发者更新。") }}</p>
-          <p v-else-if="updateStatus === 'up_to_date' && updateNoInstallerForPlatform" class="about-status" data-update-no-installer><SundayStatusMark kind="notice" :size="16" /> {{ t("已发布 v") }}{{ updateLatestVersion }}{{ t("，但没有适用于本平台的安装包（可到发布页查看）") }}</p>
-          <p v-else-if="updateStatus === 'up_to_date'" class="about-status" data-update-up-to-date><SundayStatusMark kind="success" :size="16" /> {{ t("已是最新版本（v") }}{{ updateLatestVersion }}<template v-if="updateSourceLabel">{{ t("· 来源：") }}{{ updateSourceLabel }}</template>）
+          <p v-if="updateStatus === 'up_to_date' && updateInternalBuild" class="about-status" data-update-internal>{{ t("此内测版由开发者更新。") }}</p>
+          <p v-else-if="updateStatus === 'up_to_date' && updateNoInstallerForPlatform" class="about-status" data-update-no-installer>{{ t("已发布 v") }}{{ updateLatestVersion }}{{ t("，但没有适用于本平台的安装包（可到发布页查看）") }}</p>
+          <p v-else-if="updateStatus === 'up_to_date'" class="about-status" data-update-up-to-date>{{ t("已是最新版本（v") }}{{ updateLatestVersion }}<template v-if="updateSourceLabel">{{ t("· 来源：") }}{{ updateSourceLabel }}</template>）
           </p>
-          <p v-else-if="updateStatus === 'check_failed'" class="about-status error" data-update-error><SundayStatusMark kind="error" :size="16" /> {{ t("检查失败：") }}{{ updateError }}{{ t("（检查网络后重试）") }}</p>
+          <p v-else-if="updateStatus === 'check_failed'" class="about-status error" data-update-error>{{ t("检查失败：") }}{{ updateError }}{{ t("（检查网络后重试）") }}</p>
         </article>
         <article v-if="updateStatus === 'update_available'" class="setting-card" data-update-available>
           <h3>{{ t("发现新版本 v") }}{{ updateLatestVersion }}<span v-if="updateSourceLabel" class="muted">{{ t("· 来源：") }}{{ updateSourceLabel }}</span></h3>
@@ -577,8 +578,8 @@
             >{{ t("下载安装包") }}</button>
             <button class="btn btn--quiet" type="button" data-open-release-page @click="openUpdateReleasePage">{{ t("查看发布说明") }}</button>
           </div>
-          <p v-if="updateInstallError" class="about-status error" data-install-error><SundayStatusMark kind="error" :size="16" /> {{ updateInstallError }}</p>
-          <p v-else-if="updateInstallMessage" class="about-status" data-install-status><SundayStatusMark kind="notice" :size="16" /> {{ updateInstallMessage }}</p>
+          <p v-if="updateInstallError" class="about-status error" data-install-error>{{ updateInstallError }}</p>
+          <p v-else-if="updateInstallMessage" class="about-status" data-install-status>{{ updateInstallMessage }}</p>
           <p v-if="updateInstallState === 'downloading'" class="about-status" data-install-progress>
             {{ updateInstallProgressLabel || t("正在下载…") }}
           </p>
@@ -608,8 +609,6 @@
   </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import OperationTrustSettings from './OperationTrustSettings.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
@@ -721,6 +720,7 @@ const props = withDefaults(defineProps<{
   /** Controlled section from the host's drawer nav. */
   activeSection?: string
   pairOnOpen?: boolean
+  modelCreateRequest?: { providerId?: string } | null
   density: CoreSettingsDensity
   theme: ThemeData
   contentWidth?: number
@@ -753,6 +753,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   close: []
   'section-change': [id: string]
+  'model-create-request-handled': []
   'update:density': [density: CoreSettingsDensity]
   'update:content-width': [width: number]
   'update:theme-mode': [mode: ThemeMode]
@@ -802,6 +803,13 @@ const sections = computed<SettingsSection[]>(() => (
 // user:“去把模型调用台从左竖栏 apprail 中移除，放进设置-模型与供应商里面作为一个子功能，自行设计”+
 // (默认仍是供应商与模型；调用台作为同区第二个子视图，名字沿用原来的「调用台」)。
 const modelsView = ref('catalog')
+const modelCatalogRef = ref<InstanceType<typeof CoreModelCatalog> | null>(null)
+watch([() => props.modelCreateRequest, modelCatalogRef], ([request, catalog]) => {
+  if (!request || !catalog) return
+  modelsView.value = 'catalog'
+  catalog.requestModelCreate(request.providerId)
+  emit('model-create-request-handled')
+}, { flush: 'post' })
 // (桌面端以独立页呈现部署与本机资源，既有调用台和模型编辑草稿留在原位。)
 const showLocalTab = computed(() =>
   props.commandShellPlatform !== 'mobile' && props.commandShellPlatform !== 'web' && !!props.persistCatalog && hasSplitNative())
@@ -1351,6 +1359,7 @@ onUnmounted(() => {
   overflow: hidden;
   border: 1px solid var(--settings-main-border, var(--theme-main-border));
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-main-soft-background, var(--theme-main-soft-background));
 }
 
@@ -1392,6 +1401,7 @@ onUnmounted(() => {
   aspect-ratio: 1;
   place-items: center;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, currentColor var(--alpha-hover), transparent);
 }
 
@@ -1423,6 +1433,7 @@ onUnmounted(() => {
   padding: 14px 16px;
   border: 1px solid rgba(148, 163, 184, 0.22);
   border-radius: 14px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(148, 163, 184, 0.06);
 }
 .mobile-overlay-head {
@@ -1446,6 +1457,7 @@ onUnmounted(() => {
   min-width: 72px;
   padding: 7px 14px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(148, 163, 184, 0.35);
   background: transparent;
   color: inherit;
@@ -1463,6 +1475,7 @@ onUnmounted(() => {
 .mobile-overlay-action {
   padding: 7px 12px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(148, 163, 184, 0.3);
   background: transparent;
   color: inherit;

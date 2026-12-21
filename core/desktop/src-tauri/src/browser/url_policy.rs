@@ -6,12 +6,7 @@ use serde::Serialize;
 pub const DEFAULT_SEARCH_NAME: &str = "Bing";
 pub const DEFAULT_SEARCH_TEMPLATE: &str = "https://www.bing.com/search?q={query}";
 
-/// 顶层导航明确拒绝的协议。`blob:` 只允许页面内部使用，不允许成为顶层文档。
-pub const BLOCKED_SCHEMES: &[&str] = &[
-    "javascript", "data", "file", "tauri", "asset", "ipc", "about", "blob", "chrome", "edge",
-    "view-source", "vbscript", "mailto", "tel", "ftp", "ws", "wss",
-];
-
+/// 除空白页外，顶层导航明确拒绝的协议。`blob:` 只允许页面内部使用，不允许成为顶层文档。
 // user:“地址栏里输入「天气」能搜到结果”+(搜索词走搜索引擎模板，不能被当成域名)。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SearchEngine {
@@ -49,22 +44,68 @@ pub enum AddressInput {
     Search(String),
 }
 
-/// 顶层导航白名单：只有带主机的 http/https 可以成为文档。
+/// 普通网页和浏览器的精确空白页。其它 about: 页面仍不是网页地址。
+pub const BLANK_PAGE: &str = "about:blank";
+
+/// The browser decides page security/origin policy. These classes only describe
+/// whether a URL is a document, an action, or not an embedded-browser feature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserTarget { Document, Action }
+
 pub fn allowed_navigation(url: &url::Url) -> bool {
-    matches!(url.scheme(), "http" | "https") && url.host_str().map(|host| !host.is_empty()).unwrap_or(false)
+    browser_target(url).is_ok()
 }
 
-pub fn parse_web(raw: &str) -> Result<url::Url, BrowserError> {
-    let parsed = url::Url::parse(raw.trim())
-        .map_err(|_| BrowserError::new("invalid_url", "请输入完整的网页地址", false))?;
-    if !allowed_navigation(&parsed) {
-        return Err(blocked_scheme(parsed.scheme()));
+pub fn browser_target(url: &url::Url) -> Result<BrowserTarget, BrowserError> {
+    use BrowserTarget::{Action, Document};
+    match url.scheme() {
+        "http" | "https" if url.host_str().is_some_and(|host| !host.is_empty()) => Ok(Document),
+        "http" | "https" => Err(BrowserError::new("invalid_url", "请输入完整的网页地址", false)),
+        "about" if url.path().eq_ignore_ascii_case("blank") => Ok(Document),
+        "blob" | "data" | "file" => Ok(Document),
+        "view-source" if url::Url::parse(url.path()).is_ok_and(|inner|
+            inner.scheme() != "view-source" && matches!(browser_target(&inner), Ok(Document))) => Ok(Document),
+        "view-source" => Err(protocol_error("查看源代码需要一个可在内置浏览器打开的文档地址")),
+        "about" if url.path().eq_ignore_ascii_case("srcdoc") => Err(protocol_error("about:srcdoc 是嵌入网页的框架内容，不是独立网页")),
+        "about" | "chrome" | "edge" | "chrome-untrusted" | "chrome-error" | "devtools" => {
+            Err(protocol_error("这是浏览器的内部页面，请在对应的独立浏览器中打开"))
+        }
+        "tauri" | "asset" | "ipc" => Err(protocol_error("这是 Sunday 的应用内部地址，请从对应功能入口打开")),
+        "ws" | "wss" => Err(protocol_error("这是 WebSocket 连接地址，请在网页或 WebSocket 客户端中使用")),
+        "ftp" => Err(protocol_error("内置浏览器不能浏览 FTP，请使用 FTP 客户端")),
+        "vbscript" => Err(protocol_error("当前浏览器引擎不执行 VBScript")),
+        // JavaScript stays a browser action and is never evaluated by the host.
+        // Other schemes are passed to the engine's OS protocol-launch flow.
+        _ => Ok(Action),
     }
-    Ok(parsed)
 }
 
-pub fn blocked_scheme(scheme: &str) -> BrowserError {
-    BrowserError::new("blocked_scheme", format!("不支持在浏览器里打开 {scheme}: 链接"), false)
+pub fn parse_target(raw: &str) -> Result<(url::Url, BrowserTarget), BrowserError> {
+    let text = raw.trim();
+    let parsed = if text.get(..BLANK_PAGE.len()).is_some_and(|part| part.eq_ignore_ascii_case(BLANK_PAGE))
+        && matches!(text.as_bytes().get(BLANK_PAGE.len()), None | Some(b'#' | b'?'))
+    {
+        url::Url::parse(&format!("{BLANK_PAGE}{}", &text[BLANK_PAGE.len()..]))
+    } else {
+        url::Url::parse(text)
+    }.map_err(|_| BrowserError::new("invalid_url", "请输入完整的网页地址", false))?;
+    let target = browser_target(&parsed)?;
+    Ok((parsed, target))
+}
+
+/// The search template remains a web URL, never a protocol action or a data page.
+pub fn parse_web(raw: &str) -> Result<url::Url, BrowserError> {
+    let (url, target) = parse_target(raw)?;
+    if target == BrowserTarget::Document && matches!(url.scheme(), "http" | "https") {
+        Ok(url)
+    } else {
+        Err(protocol_error("搜索服务需要 HTTP 或 HTTPS 地址"))
+    }
+}
+
+pub fn protocol_error(message: &str) -> BrowserError {
+    BrowserError::new("blocked_scheme", message, false)
 }
 
 /// 取显式写出的协议名。`localhost:3000` 这种 host:port 也会被这里切出一段，由调用方按端口判定。
@@ -136,16 +177,12 @@ pub fn resolve_address(raw: &str, engine: &SearchEngine) -> Result<AddressInput,
         return Err(BrowserError::new("invalid_url", "请输入网址或搜索内容", false));
     }
     if let Some((scheme, rest)) = explicit_scheme(text) {
-        let lower = scheme.to_ascii_lowercase();
-        // `localhost:3000`、`example.com:8080` 里冒号后面是端口，不是协议。
-        let port_like = !rest.starts_with("//")
-            && !rest.is_empty()
-            && rest.chars().all(|c| c.is_ascii_digit());
+        let port = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let port_like = (scheme.eq_ignore_ascii_case("localhost") || looks_like_domain(scheme))
+            && !port.is_empty()
+            && port.chars().all(|c| c.is_ascii_digit());
         if !port_like {
-            if lower == "http" || lower == "https" {
-                return Ok(AddressInput::Url(parse_web(text)?.to_string()));
-            }
-            return Err(blocked_scheme(&lower));
+            return Ok(AddressInput::Url(parse_target(text)?.0.to_string()));
         }
     }
     if is_local_host(text) || looks_like_domain(text) {
@@ -156,10 +193,10 @@ pub fn resolve_address(raw: &str, engine: &SearchEngine) -> Result<AddressInput,
     Ok(AddressInput::Search(engine.url_for(text)?))
 }
 
-/// 导航目标：显式地址优先，其次搜索。返回的一定是可以交给 webview 的 http/https 地址。
+/// 导航目标：显式地址优先，其次搜索。只有普通网页和空白页能交给 WebView。
 pub fn navigation_target(raw: &str, engine: &SearchEngine) -> Result<url::Url, BrowserError> {
     match resolve_address(raw, engine)? {
-        AddressInput::Url(url) | AddressInput::Search(url) => parse_web(&url),
+        AddressInput::Url(url) | AddressInput::Search(url) => parse_target(&url).map(|(url, _)| url),
     }
 }
 
@@ -234,22 +271,33 @@ mod tests {
     }
 
     #[test]
-    fn rejects_dangerous_schemes() {
-        for raw in [
-            "file:///C:/Windows",
-            "javascript:alert(1)",
-            "data:text/html,x",
-            "tauri://localhost",
-            "asset://localhost/x.png",
-            "about:blank",
-            "blob:https://example.com/uuid",
-            "mailto:someone@example.com",
-            "ipc://localhost/x",
-            "ws://example.com/socket",
+    fn browser_protocols_follow_their_native_roles() {
+        use BrowserTarget::{Action, Document};
+        for (raw, expected) in [
+            ("file:///C:/example.html", Document),
+            ("data:text/html,hello", Document),
+            ("blob:https://example.com/id", Document),
+            ("about:blank?other=1#section", Document),
+            ("view-source:https://example.com/", Document),
+            ("mailto:someone@example.com", Action),
+            ("tel:123", Action),
+            ("custom-protocol:resource", Action),
+            ("javascript:void(0)", Action),
         ] {
+            assert_eq!(parse_target(raw).unwrap().1, expected, "{raw}");
+            assert!(matches!(kind(raw).unwrap(), AddressInput::Url(_)), "{raw}");
+        }
+        for raw in ["tauri://localhost", "asset://localhost/x.png", "ipc://localhost/x", "view-source:ipc://localhost/x", "about:srcdoc", "about:config", "chrome://settings", "edge://settings", "ws://example.com/socket", "wss://example.com/socket", "ftp://example.com/", "vbscript:1"] {
             let error = kind(raw).expect_err(raw);
             assert_eq!(error.code, "blocked_scheme", "{raw} -> {error:?}");
         }
+    }
+
+    #[test]
+    fn normalizes_the_blank_page_name_without_losing_fragments() {
+        assert_eq!(kind("about:blank").unwrap(), AddressInput::Url(BLANK_PAGE.into()));
+        assert_eq!(kind("ABOUT:BLANK").unwrap(), AddressInput::Url(BLANK_PAGE.into()));
+        assert_eq!(kind("ABOUT:BLANK#test").unwrap(), AddressInput::Url("about:blank#test".into()));
     }
 
     #[test]

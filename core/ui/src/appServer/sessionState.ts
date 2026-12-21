@@ -194,7 +194,7 @@ export class CoreSessionStateStore {
     // persistence raced; dropping it would leave the UI stuck in retry/running
     // forever even though the durable snapshot is completed.
     const terminalEvent = eventKind === 'status' && isTerminalStatus(eventStatus)
-    // (同步通知可先更新写入版本，会话内容仍按会话序号接收)。
+    // user:“手机端不显示引导消息，同时可能排队消息也不会显示”+(同步通知可先更新写入版本，会话内容仍按会话序号接收)。
     if (!terminalEvent && eventRevision > 0 && eventRevision < current.revision && eventSeq <= current.snapshotSeq) {
       return { applied: false, state: current }
     }

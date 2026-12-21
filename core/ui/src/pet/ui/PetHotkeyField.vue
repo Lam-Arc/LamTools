@@ -140,6 +140,7 @@ onBeforeUnmount(() => {
   min-width: 92px;
   padding: 3px 8px;
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.3);
   font-size: 11px;
@@ -159,6 +160,7 @@ onBeforeUnmount(() => {
 .hotkey button {
   padding: 4px 10px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.06);
   color: inherit;

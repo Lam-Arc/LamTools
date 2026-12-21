@@ -20,10 +20,10 @@
       </div>
     </header>
 
-    <p v-if="error" class="skill-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+    <p v-if="error" class="skill-error" role="alert">{{ error }}</p>
 
     <div v-if="loading && !modes.length" class="settings-surface loadtools-loading" role="status">
-      <SundayStatusMark kind="loading" :size="18" />{{ t("正在加载工具模式…") }}</div>
+      <span class="loadtools-loading-dot" aria-hidden="true" />{{ t("正在加载工具模式…") }}</div>
 
     <div v-else class="settings-surface loadtools-workspace">
       <div class="loadtools-workspace-body">
@@ -60,7 +60,7 @@
             </button>
 
             <div v-if="!filteredModes.length" class="mode-rail-empty">
-              <strong><SundayStatus kind="empty">{{ t("没有匹配的模式") }}</SundayStatus></strong>
+              <strong>{{ t("没有匹配的模式") }}</strong>
               <small>{{ t("换个关键词试试") }}</small>
             </div>
           </div>
@@ -147,7 +147,7 @@
             </div>
 
             <div v-else-if="!filteredCatalogGroups.length" class="tool-empty">
-              <SundayStatusMark kind="empty" :size="18" />
+              <Search :size="17" :stroke-width="1.8" aria-hidden="true" />
               <span>{{ t("没有找到匹配的工具") }}</span>
             </div>
 
@@ -181,7 +181,7 @@
         </section>
 
         <section v-else class="mode-empty" aria-live="polite">
-          <SundayStatusMark kind="empty" :size="40" />
+          <SlidersHorizontal :size="22" :stroke-width="1.7" aria-hidden="true" />
           <strong>{{ t("还没有工作模式") }}</strong>
           <span>{{ t("新增一个模式后，就可以设置它能使用的工具。") }}</span>
           <button class="btn btn--primary" type="button" :disabled="loading || saving" @click="addMode">
@@ -195,8 +195,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
 import { t } from '@/i18n/index.ts'
 
@@ -214,6 +212,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
   Server,
   ShieldCheck,
   SlidersHorizontal,
@@ -573,6 +572,7 @@ onMounted(fetchModes)
   height: 7px;
   flex: 0 0 auto;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 32%, transparent);
 }
 
@@ -596,6 +596,7 @@ onMounted(fetchModes)
   gap: var(--space-1);
   min-height: 36px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 /* user:“合并冗余实现”+(保存按钮的配色直接采用共享主按钮配方) */
@@ -610,6 +611,19 @@ onMounted(fetchModes)
   font-size: 13px;
 }
 
+.loadtools-loading-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  animation: loadtools-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes loadtools-pulse {
+  0%, 100% { opacity: .36; }
+  50% { opacity: 1; }
+}
+
 .loadtools-workspace {
   flex: 0 0 auto;
   /* 内容再少也保持一个完整工作面；左栏因此不会被压到需要内部滚动。 */
@@ -620,6 +634,7 @@ onMounted(fetchModes)
   overflow: visible;
   border-color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-card-background, var(--settings-main-background, var(--theme-main-background, #111111)));
 }
 
@@ -672,6 +687,7 @@ onMounted(fetchModes)
   padding: 0 var(--space-3);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: color-mix(in srgb, var(--theme-composer-text) 48%, transparent);
 }
@@ -721,6 +737,7 @@ onMounted(fetchModes)
   padding: var(--space-3);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--settings-card-text, var(--settings-main-text, var(--theme-main-text, #fff)));
   text-align: left;
@@ -806,6 +823,7 @@ onMounted(fetchModes)
   gap: var(--space-1);
   border: 1px dashed color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 18%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 62%, transparent);
   font-size: 13px;
   font-weight: 650;
@@ -1004,6 +1022,7 @@ onMounted(fetchModes)
   padding: var(--space-4);
   border: 1px solid color-mix(in srgb, var(--orange) 22%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--orange) 7%, transparent);
   color: var(--orange);
 }
@@ -1029,6 +1048,7 @@ onMounted(fetchModes)
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 10%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .tool-group + .tool-group {
@@ -1238,6 +1258,7 @@ onMounted(fetchModes)
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .loadtools-loading-dot,
   .mode-picker-item {
     animation: none;
     transition: none;

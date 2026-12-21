@@ -26,7 +26,7 @@ _MAX_TRUST_BYTES = 1024 * 1024
 
 
 def _dev_pair_stamp() -> str:
-    # (开发启动器可为这次联调明确指定一个配对；打包版、其他后端和普通启动不适用)。
+    # user:“先通了再说”+(开发启动器可为这次联调明确指定一个配对；打包版、其他后端和普通启动不适用)。
     stamp = os.environ.pop("SUNDAY_DEV_REMOTE_PAIR_STAMP", "")
     if (getattr(sys, "frozen", False) or not os.environ.get("LAMTOOLS_DEV_BACKEND_PORT")
             or os.environ.get("SUNDAY_REMOTE_BACKEND") != "crossdesk-original"):
@@ -97,7 +97,7 @@ def _prepare_nv12(image, width, height):
 
     if image.size != (width, height):
         image = image.resize((width, height), Image.Resampling.BILINEAR)
-    # (尺寸已匹配，跳过整帧裁剪复制，保留 NV12 转换)。
+    # user:“如果不需要，省去以优化性能”+(尺寸已匹配，跳过整帧裁剪复制，保留 NV12 转换)。
     y, u, v = image.convert("YCbCr").split()
     u = u.resize((width // 2, height // 2), Image.Resampling.BOX).tobytes()
     v = v.resize((width // 2, height // 2), Image.Resampling.BOX).tobytes()
@@ -514,7 +514,7 @@ def configured_host(*, minirtc: bool = False) -> NativeMediaHost | None:
     if not fps_options:
         return None
     from .native_remote_desktop import _interactive_desktop, _open_bgra_capture
-    # (原生远控入口使用 D3D11 加载器的默认策略，失败时沿用 CPU)。
+    # user:“默认改为GPU”+(原生远控入口使用 D3D11 加载器的默认策略，失败时沿用 CPU)。
     try:
         from .native_media_d3d11 import GPU_PREPROCESS_ENGINE, RawBgra, candidate
         accelerator = candidate(codec.with_name(GPU_PREPROCESS_ENGINE))
@@ -531,7 +531,7 @@ def configured_host(*, minirtc: bool = False) -> NativeMediaHost | None:
                            and getattr(factory, "surface_encoder", None))
     surface_retired_monitors = set()
 
-    # (原生视频生成器持有自己的抓屏缓冲，关闭流即回收)。
+    # user:“想办法优化，可以参考crossdesk的设计方式”+(原生视频生成器持有自己的抓屏缓冲，关闭流即回收)。
     def captured_frames(selection, stop, live, stage, try_surface):
         with _open_bgra_capture(reuse=reuse_bitmap, dxgi=dxgi, prefer_surface=try_surface,
                                 trace_path=stage.capture_path if stage is not None else None) as grab:

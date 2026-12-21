@@ -71,7 +71,7 @@ impl ThreadCursors {
     }
 }
 
-// (工作区同步序号不参与会话事件的去重和补发)。
+// user:“手机端不显示引导消息，同时可能排队消息也不会显示”+(工作区同步序号不参与会话事件的去重和补发)。
 fn notification_position<'a>(method: &str, params: &'a serde_json::Value) -> Option<(&'a str, u64)> {
     if method == "sync/change" {
         return None;
@@ -112,7 +112,7 @@ where
             "replay_page_bytes": 256 * 1024,
         }))
         .await?;
-        //
+        // user:“手机端进度到 3 了，中间没有收到 4，电脑更新 5，这时候需要把 45 都传过来”+
         // (历史已过期或有超大单条时交由客户端取有界快照，事件泵继续转发实时消息)。
         if page["snapshot_required"] == true {
             forward(serde_json::json!({ "method": "thread/gap", "thread_id": thread, "reason": "replay_snapshot_required", "snapshot_required": true })).await?;

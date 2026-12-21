@@ -5,12 +5,12 @@
 //! 「节点 id + 地址」的另一种写法：谁看到这张码，谁就能在任何时候连进来，用完也不作废。
 //! 现在票据里带过期时间与一次性随机数，服务端把随机数记成已用，同一张码不能再用第二次)。
 //!
-//! (新票靠「这台电脑确实
+//! user:“票据不可伪造（绑定节点身份/公钥）、不可重放到其它设备”+(新票靠「这台电脑确实
 //! 签发过这个随机数」算数：签发时记进本机的已签发名单，名单里没有的一律当伪造处理；
 //! 随机数只能用一次，所以第二台设备拿同一张码来连会被拒绝)。
 //!
-//! 设计说明：
-//! (旧票把整段 JSON 套两层 base64 再带一个 64 字节
+//! user:“这远程连接的配对二维码信息量是不是过大了？简化一下，现在二维码和配对链太复杂、
+//! 太长，相机不太好用的话，容易扫不上”+(旧票把整段 JSON 套两层 base64 再带一个 64 字节
 //! 签名：一台普通电脑上就是 1163 个字符，二维码密到 137×137 个格子，手机镜头对不上焦。
 //! 现在只写手机真正用得上的字段，编码是紧凑二进制，整张票通常不到一百个字符)。
 //!
@@ -47,7 +47,7 @@ const LEGACY_PREFIX: &str = "sunday2:";
 
 /// 一张配对票最多活多久。
 ///
-/// (再长就等于把「长期通行证」换个说法；出票方传入的
+/// user:“有效期明确（建议 ≤5 分钟）”+(再长就等于把「长期通行证」换个说法；出票方传入的
 /// 有效期也会被夹到这个上限)。
 pub const MAX_TTL_SECS: u64 = 300;
 /// Sentinel for an invitation whose lifetime ends by use or explicit replacement.
@@ -154,7 +154,7 @@ fn new_nonce_bytes() -> [u8; NONCE_BYTES] {
 
 /// 出一张新票。
 ///
-/// (不再自带签名：签发的动作本身就是授权依据，校验
+/// user:“二维码信息量过大”“配对链太长”+(不再自带签名：签发的动作本身就是授权依据，校验
 /// 时只认「这台电脑发过这个随机数」。省下的 64 个字节正好是二维码密度的一多半)。
 pub fn issue(addr: &EndpointAddr, ttl: Duration, now: u64) -> Result<PairingTicket> {
     let ttl = ttl.as_secs().clamp(1, MAX_TTL_SECS);
@@ -243,7 +243,7 @@ pub fn decode_legacy(text: &str) -> Result<PairingTicket> {
 
 /// 任意版本的配对票 → 解析结果 + 有效期检查。
 ///
-/// (所有失败路径都给中文原因，界面和 CLI 直接显示，
+/// user:“重复使用要被拒绝并给出可读原因”+(所有失败路径都给中文原因，界面和 CLI 直接显示，
 /// 用户看到的是「二维码用过了」而不是一句 closed by peer)。
 pub fn decode_any(text: &str, now: u64) -> Result<PairingTicket> {
     let trimmed = text.trim();
@@ -262,7 +262,7 @@ pub fn decode_any(text: &str, now: u64) -> Result<PairingTicket> {
 ///
 /// 一次等待电脑确认的配对申请。
 ///
-/// (扫码只算提出申请；确认之前不能写进
+/// user:“电脑显示待确认设备，用户确认配对”+(扫码只算提出申请；确认之前不能写进
 /// 可信名单，也不能让任何远程调用通过)。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingDevice {
@@ -319,7 +319,7 @@ fn relay_stability_address_rotation_keeps_only_an_existing_pairing_request_alive
     assert_eq!(grants.request("older", "other", "Other", 300, 4), PairingRequest::TicketUsed);
 }
 
-/// (只放在内存里的话，传输进程重启一次，同一张码又能用；所以和可信
+/// user:“用过即失效”+(只放在内存里的话，传输进程重启一次，同一张码又能用；所以和可信
 /// 名单一样写文件，进程重启后仍然记得哪些随机数已经用过)。
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct PairingGrants {
@@ -335,7 +335,7 @@ pub struct PairingGrants {
     current_invite: Option<String>,
     /// 本进程签发过的票：nonce → 过期时间。
     ///
-    /// (新票不再自带签名，它凭什么算数就是「这台电脑确实发过这个随机数」。
+    /// user:“配对链太长”+(新票不再自带签名，它凭什么算数就是「这台电脑确实发过这个随机数」。
     /// 这份名单只放在出票进程的内存里：签发和校验在同一个进程，写盘反而会被宿主写待确认
     /// 名单时的重读覆盖，也躲不过「进程重启等于换了一张码」这个已经存在的事实)。
     #[serde(skip)]
@@ -699,7 +699,7 @@ impl PairingGrants {
         self.used.insert(nonce.to_owned(), expires_at);
     }
 
-    // (自动换路时保留已经绑定到申请设备的配对码)。
+    // user:“p2p 与 relay 的稳定性核查，并按需优化”+(自动换路时保留已经绑定到申请设备的配对码)。
     pub fn retire_after_address_change(&mut self, nonce: &str, expires_at: u64) {
         if !self.pending.contains_key(nonce) {
             self.retire(nonce, expires_at);
@@ -784,7 +784,7 @@ mod tests {
     }
 
 
-    /// (扫码只登记申请，确认前票不作废)。
+    /// user:“电脑显示待确认设备，用户确认配对”+(扫码只登记申请，确认前票不作废)。
     #[test]
     fn a_ticket_waits_for_confirmation_before_it_is_consumed() {
         let mut grants = PairingGrants::default();
@@ -857,7 +857,7 @@ mod tests {
         )
     }
 
-    /// (一张正常票据应当能解出地址，并且带着还没用过的随机数)。
+    /// user:“扫码即可完成配对”+(一张正常票据应当能解出地址，并且带着还没用过的随机数)。
     #[test]
     fn a_fresh_ticket_decodes_and_carries_its_address() {
         let secret = SecretKey::generate();
@@ -871,7 +871,7 @@ mod tests {
         assert_eq!(parsed.origin, Origin::Issued);
     }
 
-    /// (过了有效期就是不能用，且原因要说人话)。
+    /// user:“过期后必须重新生成”+(过了有效期就是不能用，且原因要说人话)。
     #[test]
     fn an_expired_ticket_is_refused_with_a_readable_reason() {
         let secret = SecretKey::generate();
@@ -890,7 +890,7 @@ mod tests {
         assert_eq!(ticket.expires_at, 1_000 + MAX_TTL_SECS);
     }
 
-    /// (
+    /// user:“这远程连接的配对二维码信息量是不是过大了”“相机不太好用，容易扫不上”+(
     /// 同一台真实电脑（公共中继 + 六个网卡地址）出票必须短到手机上能扫；旧格式是 1163 个字符)。
     #[test]
     fn a_real_ticket_is_short_enough_to_scan() {
@@ -919,7 +919,7 @@ mod tests {
         assert_eq!(parsed.nonce, ticket.nonce);
     }
 
-    /// (改一位就解不出原来那个随机数；名单里没有它，握手会被拒)。
+    /// user:“票据不可伪造”+(改一位就解不出原来那个随机数；名单里没有它，握手会被拒)。
     #[test]
     fn a_tampered_ticket_no_longer_matches_the_issued_nonce() {
         let secret = SecretKey::generate();
@@ -957,7 +957,7 @@ mod tests {
         assert!(decode_any(&tampered, 1_100).is_err());
     }
 
-    /// “重复使用要被拒绝”+(第二次消费同一个随机数必须失败，而且落盘后仍然失败)。
+    /// user:“用过即失效”“重复使用要被拒绝”+(第二次消费同一个随机数必须失败，而且落盘后仍然失败)。
     #[test]
     fn a_nonce_can_only_be_consumed_once_even_after_a_restart() {
         let dir = std::env::temp_dir().join(format!("sunday-pair-{}", std::process::id()));

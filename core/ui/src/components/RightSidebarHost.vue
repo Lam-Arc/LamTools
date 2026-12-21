@@ -219,6 +219,7 @@ const activeModule = computed<WorkspaceToolModule | null>(() => (
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   border: 0;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 .right-sidebar-rail-btn:hover { background: color-mix(in srgb, var(--host-text) var(--alpha-hover), transparent); color: var(--host-text); }
@@ -244,6 +245,7 @@ const activeModule = computed<WorkspaceToolModule | null>(() => (
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   --text: var(--theme-backdrop-text);
   color: var(--text);
   --optical-glass-surface: var(--theme-backdrop-solid);

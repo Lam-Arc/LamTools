@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import json
 import math
 import multiprocessing
@@ -48,6 +48,13 @@ class _Session:
     append_seq: int = 0
     input_size: int = 0
     voice_config: dict | None = None
+    clause_base: int = 0
+    speech_cues: dict[int, tuple[str, bool]] = field(default_factory=dict)
+    realtime_queue: bool = False
+
+    @property
+    def total(self):
+        return self.clause_base + len(self.clauses)
 
     @property
     def use_studio(self):
@@ -155,7 +162,7 @@ class Reader:
                 session.pending.cancel()
             if session.preparation:
                 session.preparation.cancel()
-            if session.use_private_s2 or (session.use_studio and session.line < len(session.clauses)):
+            if session.use_private_s2 or (session.use_studio and session.line < session.total):
                 asyncio.get_running_loop().run_in_executor(None, self.studio.cancel, session)
         self.session = None
         if self._expire is not None:
@@ -324,12 +331,19 @@ class Reader:
                 return _error("invalid")
             stream.source_open = False
         else:
-            if (set(req) != {"kind", "id", "seq", "text"} or type(req["seq"]) is not int
-                    or not self._valid_text(req["text"])):
+            plain_keys = {"kind", "id", "seq", "text"}
+            cue, final = req.get("playbackId"), req.get("replyEnded")
+            tagged = set(req) == plain_keys | {"playbackId", "replyEnded"}
+            if ((set(req) != plain_keys and not tagged) or type(req["seq"]) is not int
+                    or not self._valid_text(req["text"])
+                    or (tagged and (not isinstance(cue, str) or not cue.startswith("realtime-")
+                                    or len(cue) != 41 or type(final) is not bool))):
+                return _error("invalid")
+            if stream.append_seq and tagged != stream.realtime_queue:
                 return _error("invalid")
             if stream.append_seq != req["seq"]:
                 return _error("stale")
-            if stream.input_size + len(req["text"]) > 32768:
+            if not tagged and stream.input_size + len(req["text"]) > 32768:
                 return _error("long")
             try:
                 clauses = (passages if stream.use_studio else plan)(req["text"], stream.style)
@@ -337,7 +351,23 @@ class Reader:
                 if str(exc) != "empty":
                     return _error(str(exc))
                 clauses = []
-            if len(stream.clauses) + len(clauses) > 2048:
+            if tagged:
+                stream.realtime_queue = True
+                # Keep the same native pull and absolute indices while
+                # retiring clauses that have already been rendered.
+                rendered = stream.line - stream.clause_base
+                if rendered:
+                    del stream.clauses[:rendered]
+                    stream.clause_base = stream.line
+                for i in range(len(clauses)):
+                    stream.speech_cues[stream.total + i] = (cue, final and i == len(clauses) - 1)
+                if not clauses and final:
+                    last = stream.speech_cues.get(stream.total - 1)
+                    if last and last[0] == cue:
+                        stream.speech_cues[stream.total - 1] = (cue, True)
+                    else:
+                        return _error("empty")
+            elif stream.total + len(clauses) > 2048:
                 return _error("long")
             if clauses:
                 # Preserve a natural gap at confirmed boundaries even though
@@ -347,17 +377,18 @@ class Reader:
                 pause = 230 if punctuation in ".。！？!?" else 145 if punctuation in "；;" else 65
                 clauses[-1] = replace(last, pause_ms=max(last.pause_ms, pause))
                 stream.clauses.extend(clauses)
-            stream.input_size += len(req["text"])
+            if not tagged:
+                stream.input_size += len(req["text"])
             stream.append_seq += 1
         self._touch(stream)
-        return {"busy": False, "total": len(stream.clauses)}
+        return {"busy": False, "total": stream.total}
 
     async def _next(self, req: dict):
         session = self.session
         if (session is None or session.key != req["id"] or session.cursor != req["seq"]
                 or session.expires < time.monotonic()):
             return _error("stale")
-        if session.line == len(session.clauses):
+        if session.line == session.total:
             if session.source_open:
                 return {"busy": False, "waiting": True}
             if session.use_private_s2:
@@ -378,7 +409,7 @@ class Reader:
                 session.cursor = seq
                 self._touch(session)
                 return {"busy": True}
-            clause = session.clauses[session.line]
+            clause = session.clauses[session.line - session.clause_base]
             # A cold verification on a slow drive can outlive the private
             # desktop HTTP timeout. Poll the SAME job, never resubmit it.
             if session.pending is None:
@@ -408,9 +439,12 @@ class Reader:
         if self.session is not session:
             return _error("stale")
         session.cursor = seq + 1
+        ordinal = session.line
+        cue = session.speech_cues.get(ordinal)
         if done:
             session.line += 1
-        finished = session.line == len(session.clauses) and not session.source_open
+            session.speech_cues.pop(ordinal, None)
+        finished = session.line == session.total and not session.source_open
         if finished:
             if session.use_private_s2:
                 await asyncio.to_thread(self.studio.release_finished_private, session)
@@ -423,6 +457,9 @@ class Reader:
                   "pcm": base64.b64encode(pcm).decode("ascii")}
         if session.streaming:
             result["finished"] = finished
+        if cue:
+            result["speechCue"] = {"playbackId": cue[0], "clause": ordinal,
+                                   "text": clause.text, "replyEnded": cue[1] and done}
         return result
 
     async def action(self, req):

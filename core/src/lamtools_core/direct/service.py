@@ -39,7 +39,7 @@ class _LiveCall:
 
 
 def _cancelled_record(record: DirectCallRecord) -> DirectCallRecord:
-    # (已出结果保留；只有落盘成功才终止余项，文件占用时还能重试。)
+    # user:“该做的你都做一下 把它给打磨成熟”+(已出结果保留；只有落盘成功才终止余项，文件占用时还能重试。)
     return replace(
         record,
         status="cancelled",

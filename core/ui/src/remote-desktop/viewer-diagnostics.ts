@@ -38,7 +38,7 @@ function p95(samples: number[]) {
   return samples[Math.ceil(samples.length * .95) - 1]
 }
 
-// (按窗口统计收帧、解码和绘制，仅同步最近的汇总)。
+// user:“断连或结束时向电脑更新日志”+(按窗口统计收帧、解码和绘制，仅同步最近的汇总)。
 export class RemoteVideoDiagnostics {
   private generation = ''
   private frames = new Map<number, Frame>()

@@ -6,17 +6,27 @@ import sqlite3
 from pathlib import Path
 
 
-def connect(db_path: Path) -> sqlite3.Connection:
-    """打开 rag.db（自动建表 + 加载 vec0 扩展）。"""
+def connect(db_path: Path, *, initialize: bool = True) -> sqlite3.Connection:
+    """Writers initialize the derived schema; readers do not create or modify an index."""
     db_path = Path(db_path)
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path))
+    if initialize:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(db_path))
+    else:
+        conn = sqlite3.connect(db_path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
-    _load_vec(conn)
-    from .schema import init_db
+    try:
+        _load_vec(conn)
+        if initialize:
+            from .schema import init_db
 
-    init_db(conn)
-    return conn
+            init_db(conn)
+        else:
+            conn.execute("PRAGMA query_only = ON")
+        return conn
+    except BaseException:
+        conn.close()
+        raise
 
 
 def _load_vec(conn: sqlite3.Connection) -> None:
@@ -30,8 +40,10 @@ def _load_vec(conn: sqlite3.Connection) -> None:
             "(pip install 'sqlite-vec>=0.1.9')"
         ) from exc
     conn.enable_load_extension(True)
-    sqlite_vec.load(conn)
-    conn.enable_load_extension(False)
+    try:
+        sqlite_vec.load(conn)
+    finally:
+        conn.enable_load_extension(False)
 
 
 def encode_vector(vec: list[float]) -> bytes:

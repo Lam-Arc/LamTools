@@ -49,6 +49,7 @@
   overflow: hidden;
   border: 1px solid var(--ms-proc-border-color, var(--line, currentColor));
   border-radius: var(--ms-proc-radius-lg, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(
     in srgb,
     var(--ms-proc-fill-color, var(--theme-main-text, currentColor)) calc(var(--ms-proc-fill-alpha, 0) * 100%),
@@ -88,6 +89,7 @@
   max-width: calc(100% - 8px);
   padding: 1px 5px;
   border-radius: var(--ms-proc-radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, black 62%, transparent);
   color: var(--text, currentColor);
   font-size: calc(var(--ms-proc-body-font-size, 12px) - 2px);
@@ -150,6 +152,7 @@
   top: 4px;
   padding: 1px 4px;
   border-radius: var(--ms-proc-radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, black 58%, transparent);
   color: var(--text, currentColor);
   font-size: calc(var(--ms-proc-body-font-size, 12px) - 3px);
@@ -175,6 +178,7 @@
   min-height: 2px;
   max-width: 3px;
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--theme-main-text, currentColor) 58%, transparent);
 }
 

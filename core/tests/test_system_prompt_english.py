@@ -77,17 +77,25 @@ def _assert_no_han(text: str) -> None:
     assert match is None, f"unexpected Han character {match.group(0)!r} in system prompt"
 
 
-# user:“收到用户消息之后第一时间先回复，再继续工具调用，同时 每过一段时间再说句话”+(普通和学习模式都要先回复，工作期间自然沟通，不规定固定间隔)。
+# user:“现在每步它都会说话，太频繁了，我希望交流更加高效”+(测试实际发送给模型的规则，而不隐藏工具记录或拦截模型输出)。
 @pytest.mark.parametrize("active_mode", [None, "study:study"])
-def test_system_prompt_requires_initial_reply_and_natural_progress(tmp_path, active_mode):
+def test_system_prompt_batches_routine_work_but_allows_actionable_updates(tmp_path, active_mode):
     prompt = _prompt_text(tmp_path, active_mode=active_mode)
 
-    assert "Immediately after receiving a user message, send a brief user-facing reply before making any tool call." in prompt
-    assert "Keep the user informed naturally during ongoing work" in prompt
-    assert "meaningful progress, encounter a problem, or the work is taking a while" in prompt
-    assert "Do not follow a fixed time interval or tool-call count" in prompt
-    assert "every 30 seconds" not in prompt
-    assert "After 12 consecutive tool-only rounds" not in prompt
+    assert prompt.count("Run routine tool calls and retries without commentary") == 1
+    assert "Answer simple requests directly" in prompt
+    assert "briefly show what you understood" in prompt and "what you will do first" in prompt
+    assert "requested updates" in prompt and "real milestone shows the work is on track" in prompt
+    assert "the plan materially changes" in prompt and "decision or approval" in prompt
+    assert "Honor requests for quiet" in prompt and "do not use a fixed cadence" in prompt
+    assert "lead with the verified result" in prompt and "what was not verified or is blocked" in prompt
+    assert "only if the user needs to act" in prompt
+    assert prompt.index("briefly show what you understood") < prompt.index("real milestone") < prompt.index("lead with the verified result")
+    for conflicting_instruction in (
+        "before making any tool call", "the work is taking a while",
+        "Do not work silently for a long stretch", "state what fact is missing",
+    ):
+        assert conflicting_instruction not in prompt
 
 
 def test_normal_system_prompt_and_real_bundled_skill_descriptions_are_english(tmp_path):

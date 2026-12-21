@@ -432,6 +432,7 @@ defineExpose({
   overflow: hidden;
   padding: 0;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--text);
   pointer-events: auto;
 }

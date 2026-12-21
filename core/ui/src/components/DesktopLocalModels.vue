@@ -536,7 +536,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
 }
 .lm-bar, .lm-between { justify-content: space-between; }
 .lm-bar { color: var(--lm-sub); }
-.lm .btn { gap: 6px; font-size: 13px; border-radius: 100px; min-height: 34px; padding-inline: 14px; }
+.lm .btn { gap: 6px; font-size: 13px; border-radius: 100px; corner-shape: var(--sunday-g2-corner, superellipse(2)); min-height: 34px; padding-inline: 14px; }
 .lm button:focus-visible, .lm input:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .lm-layout {
   display: grid;
@@ -552,8 +552,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
 }
 .lm-work { gap: 22px; }
 .lm-work > .sunday-segmented { justify-self: start; }
-.lm :deep(.sunday-segmented) { border-radius: 22px; }
-.lm :deep(.sunday-segmented__indicator), .lm :deep(.sunday-segmented__item) { border-radius: 20px; }
+.lm :deep(.sunday-segmented) { border-radius: 22px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.lm :deep(.sunday-segmented__indicator), .lm :deep(.sunday-segmented__item) { border-radius: 20px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lm :deep(.sunday-segmented__item) { font-weight: 450; }
 .lm-between p { flex: 1 1 172px; }
 .lm-between :deep(.ui-select) { width: min(100%, 180px); }
@@ -567,6 +567,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
   padding: clamp(16px, 3.2cqi, 34px);
   overflow: hidden;
   border-radius: 22px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: linear-gradient(115deg, color-mix(in srgb, var(--lm-a) 15%, transparent),
     color-mix(in srgb, var(--lm-b) 11%, transparent) 62%, color-mix(in srgb, var(--lm-c) 17%, transparent));
 }
@@ -576,7 +577,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
 .lm-heading h2 { font-size: clamp(32px, 5.4cqi, 58px); font-weight: 600; line-height: 1.12; letter-spacing: -.045em; margin: 10px 0 11px; }
 .lm-heading h2.lm-long { font-size: clamp(17px, 2.6cqi, 26px); letter-spacing: -.015em; line-height: 1.25; }
 .lm-kicker { color: var(--lm-sub); letter-spacing: .015em; }
-.lm-dot, .lm-meta > span { width: 7px; height: 7px; border-radius: 50%; background: var(--green, #459869); }
+.lm-dot, .lm-meta > span { width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: var(--green, #459869); }
 .lm-meta { gap: 4px 9px; font-size: 13px; }
 .lm-meta > span { width: 3px; height: 3px; background: var(--lm-sub); }
 .lm-weave { position: absolute; width: 56%; height: auto; right: -3%; top: 50%; transform: translateY(-50%) rotate(-18deg); }
@@ -599,7 +600,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
 .lm-tools [data-local-check=passed] svg { color: var(--green, #459869); }
 .lm-ports [aria-pressed=true] { background: color-mix(in srgb, var(--lm-ink) 12%, transparent); }
 .lm-address { flex-wrap: nowrap; }
-.lm input { background: transparent; color: inherit; font: inherit; border: 1px solid var(--lm-edge); border-radius: 10px; width: 74px; height: 33px; padding: 0 8px; }
+.lm input { background: transparent; color: inherit; font: inherit; border: 1px solid var(--lm-edge); border-radius: 10px; corner-shape: var(--sunday-g2-corner, superellipse(2)); width: 74px; height: 33px; padding: 0 8px; }
 .lm [role=alert] { color: var(--red, #ba4234); }
 .lm-saved .lm-line { gap: 14px; }
 .lm-copy { flex: 1 1 120px; min-width: 0; }
@@ -617,7 +618,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
 @container (max-width: 405px) {
   .lm-work > .sunday-segmented { justify-self: stretch; width: 100%; }
   .lm-work > .sunday-segmented :deep(.sunday-segmented__item) { flex: 1 1 auto; padding-inline: 6px; font-size: 11px; }
-  .lm-hero { min-height: 132px; border-radius: 17px; }
+  .lm-hero { min-height: 132px; border-radius: 17px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
   .lm-heading { width: 73%; }
   .lm-weave { width: 52%; right: -13%; }
   .lm-meta { font-size: 11px; gap: 3px 5px; }

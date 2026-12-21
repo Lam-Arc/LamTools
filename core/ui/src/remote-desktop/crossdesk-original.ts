@@ -2,11 +2,8 @@ import type { OriginalDiagnosticRow } from './crossdesk-diagnostics'
 
 /** A viewport for the existing Sunday UI, not a second video encoder/transport. */
 type ViewportRect = Readonly<{ left: number; top: number; width: number; height: number }>
-// (可见窗口与原图归一化裁切分开，原有边界检查不变)。
-export type CrossDeskViewport = ViewportRect & Readonly<{ clip?: ViewportRect; crop?: ViewportRect }>
+export type CrossDeskViewport = ViewportRect & Readonly<{ clip?: ViewportRect }>
 export type CrossDeskNativeState =
-  // (输入密码与接收首帧分开计时)。
-  | { kind: 'password-prompt' | 'password-submitted' | 'password-rejected' | 'password-cancelled' }
   | { kind: 'connecting' }
   | { kind: 'frame-submitted'; width: number; height: number }
   | { kind: 'ready-for-native-input' }
@@ -18,7 +15,6 @@ export type CrossDeskNativeState =
   | { kind: 'transport-ended'; cause: 'transport_timed_out'; linkEpoch: number }
   | { kind: 'ended' }
 export type CrossDeskInput =
-  | { op: 'drag'; from: { x: number; y: number }; point: { x: number; y: number } }
   | { op: 'move'; point: { x: number; y: number } }
   | { op: 'scroll'; point: { x: number; y: number }; delta: number }
   | { op: 'mouse'; point: { x: number; y: number }; button: 'left' | 'right' }
@@ -32,8 +28,6 @@ export interface CrossDeskNativeViewer {
   viewport(rect: CrossDeskViewport): Promise<void>
   subscribe(listener: (state: CrossDeskNativeState) => void): () => void
   command(input: CrossDeskInput): Promise<boolean>
-  clipboard?(text?:string):Promise<{text?:string|null;ok?:boolean}>
-  haptic?():void
   setOriginalRate?(fps: 30 | 60): Promise<boolean>
   close(): Promise<void>
 }
@@ -56,10 +50,6 @@ export function crossDeskInput(op: string, data?: Record<string, unknown>): Cros
   const validPoint = typeof x === 'number' && typeof y === 'number' && x >= 0 && x <= 1 && y >= 0 && y <= 1
     ? { x, y } : undefined
   if (op === 'move' && validPoint) return { op, point: validPoint }
-  if (op === 'drag' && validPoint) {
-    const start = crossDeskInput('move', {point:data?.from})
-    if (start?.op === 'move') return {op, from:start.point, point:validPoint}
-  }
   if (op === 'mouse' && validPoint && (data?.button === 'left' || data?.button === 'right')) {
     return { op, point: validPoint, button: data.button }
   }

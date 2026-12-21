@@ -3,6 +3,7 @@ import { t } from '@/i18n'
 import { parsePluginPageKey } from '@/plugins/pages'
 import type { SplitTab } from '@/workspace/types'
 
+// user:“同时将easy net从插件变成正式功能”+(保留已打开的标签身份，正式入口、旧快捷入口和下载详情共用)。
 export const EASYNET_PAGE = { plugin: 'easynet', id: 'network', title: 'EasyNet' } as const
 // The old overview contains shortcuts to these functions; it is not a second new entry.
 export const EASYNET_DIRECT_PAGES = [

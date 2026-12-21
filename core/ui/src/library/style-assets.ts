@@ -67,7 +67,7 @@ const STYLE_MODULES = import.meta.glob('../styles/*.css', {
 }) as Record<string, string>
 
 /** 资料库收的是项目里所有手写样式，桌宠与学习模式的样式表不在 styles/ 下。 */
-const EXTRA_MODULES = import.meta.glob(['../pet/ui/*.css', '../study/*.css', '../styles/platform/*.css'], {
+const EXTRA_MODULES = import.meta.glob(['../pet/ui/*.css', '../study/*.css'], {
   query: '?raw',
   import: 'default',
   eager: true,

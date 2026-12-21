@@ -5,7 +5,7 @@
       <p>{{ t("设置界面语言、网络连接与运行偏好。") }}</p>
     </header>
 
-    <p v-if="error" class="general-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+    <p v-if="error" class="general-error" role="alert">{{ error }}</p>
 
     <article class="setting-card">
       <div class="subhead"><span class="muted subhead-title">{{ t("界面语言") }}</span></div>
@@ -27,7 +27,7 @@
           <button class="btn btn--ghost" type="button" :disabled="loading || busy" @click="saveField('proxy')">{{ t("保存") }}</button>
         </div>
       </div>
-      <p class="general-hint">{{ t("模型、MCP、命令工具、网页抓取与搜索、插件安装、软件更新下载的出口流量都将经此代理； 应用界面内的网页（渲染层）跟随系统代理设置。留空时这些流量直连，不读取系统环境变量。 本机地址（localhost、127.0.0.1、::1）始终直连。") }}</p>
+      <p class="general-hint">{{ t("填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。") }}</p>
       <label class="field">
         <input
           v-model="form.proxy"
@@ -41,7 +41,7 @@
         />
       </label>
       <p v-if="savedField === 'proxy'" class="general-saved" role="status">
-        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
+        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -65,7 +65,7 @@
         />
       </label>
       <p v-if="savedField === 'no_proxy'" class="general-saved" role="status">
-        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
+        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -89,7 +89,7 @@
         />
       </label>
       <p v-if="savedField === 'ca_cert'" class="general-saved" role="status">
-        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
+        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -121,9 +121,21 @@
         <p class="general-hint general-hint--inline">{{ t("打开后阻止系统进入空闲休眠（手动睡眠、合盖休眠不受影响），长任务不会被中断。") }}</p>
         <SundaySwitch
           :model-value="keepAwake"
-          :disabled="loading || busy"
+          :disabled="loading || busy || keepAwakeLoading"
           :label="t('保持电脑运行')"
-          @update:model-value="toggleKeepAwake"
+          @update:model-value="setKeepAwake('enabled', $event)"
+        />
+      </div>
+      <div class="general-toggle-row">
+        <p class="general-hint general-hint--inline">
+          <strong>{{ t("工作时防止自动熄屏") }}</strong><br />
+          {{ t("任务执行或实时会话期间保持屏幕开启。工作结束后恢复系统设置，手动锁屏和熄屏不受影响。") }}
+        </p>
+        <SundaySwitch
+          :model-value="displayWhileWorking"
+          :disabled="loading || busy || keepAwakeLoading"
+          :label="t('工作时防止自动熄屏')"
+          @update:model-value="setKeepAwake('display_while_working', $event)"
         />
       </div>
     </article>
@@ -160,7 +172,7 @@
         />
       </label>
       <p v-if="memoryResumeSaved" class="general-saved" role="status">
-        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
+        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
     </article>
 
     <!-- user:“设置中新增：主动记忆（Memory）…默认状态：开启”+(一个开关同时控制
@@ -181,7 +193,7 @@
       </div>
       <p class="general-hint">{{ t("在「记忆」里可以查看与编辑两档的核心认知（memory.md），并查看上次自动整理时间。") }}</p>
       <p v-if="memoryActiveSaved" class="general-saved" role="status">
-        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
+        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
     </article>
 
     <!-- user:“直接enter是引导还是排队的切换在设置通用页面中加上”+
@@ -201,7 +213,7 @@
       />
       <p class="general-hint" data-send-behavior-summary>{{ t("Ctrl+Enter 使用另一种方式。空闲时，两种按法都会开始新一轮。") }}</p>
       <p v-if="sendBehaviorSaved" class="general-saved" role="status">
-        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
+        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -260,7 +272,7 @@
         />
       </div>
       <p v-if="assistantDisplaySaved" class="general-saved" role="status">
-        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
+        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card" data-experimental-preview>
@@ -284,11 +296,10 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { Check } from 'lucide-vue-next'
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import SundaySegmented from '@/components/SundaySegmented.vue'
@@ -443,6 +454,8 @@ const busyKeys = ref<FieldKey[]>([])
 const savedField = ref<FieldKey | ''>('')
 const error = ref('')
 const keepAwake = ref(false)
+const displayWhileWorking = ref(true)
+const keepAwakeLoading = ref(false)
 const keepAwakeSaving = ref(false)
 const askAutoContinue = ref(false)
 const askAutoContinueSaving = ref(false)
@@ -653,30 +666,34 @@ async function saveField(key: FieldKey) {
 onMounted(fetchConfig)
 
 async function fetchKeepAwake() {
-  if (!keepAwakeSupported.value) return
+  if (!keepAwakeSupported.value || keepAwakeLoading.value || keepAwakeSaving.value) return
+  keepAwakeLoading.value = true
   error.value = ''
   try {
     const value = readValue(await props.requestRpc('settings.get', { namespace: KEEP_AWAKE_NAMESPACE }))
     keepAwake.value = !!value.enabled
+    displayWhileWorking.value = value.display_while_working !== false
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    keepAwakeLoading.value = false
   }
 }
 
-async function toggleKeepAwake() {
-  if (!keepAwakeSupported.value || keepAwakeSaving.value) return
-  const next = !keepAwake.value
-  const previous = keepAwake.value
-  keepAwake.value = next
+async function setKeepAwake(key: 'enabled' | 'display_while_working', next: boolean) {
+  if (!keepAwakeSupported.value || keepAwakeLoading.value || keepAwakeSaving.value) return
+  const setting = key === 'enabled' ? keepAwake : displayWhileWorking
+  const previous = setting.value
+  setting.value = next
   keepAwakeSaving.value = true
   error.value = ''
   try {
     await props.requestRpc('settings.update', {
       namespace: KEEP_AWAKE_NAMESPACE,
-      value: { enabled: next },
+      value: { [key]: next },
     })
   } catch (e) {
-    keepAwake.value = previous
+    setting.value = previous
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     keepAwakeSaving.value = false
@@ -888,6 +905,7 @@ onMounted(fetchSendBehavior)
   flex: 0 0 auto;
   padding: 1px var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) var(--alpha-hover), transparent);
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 65%, transparent);
   font-size: 10px;
@@ -899,6 +917,7 @@ onMounted(fetchSendBehavior)
   padding: 9px 12px;
   border: 1px solid color-mix(in srgb, var(--red) 22%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--red) 10%, transparent);
   color: color-mix(in srgb, var(--red) 64%, var(--settings-main-text, #fff));
   font-size: 13px;

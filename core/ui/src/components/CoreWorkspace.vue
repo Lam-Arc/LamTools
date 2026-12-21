@@ -286,7 +286,7 @@ const liveComposedFloatHoles = computed(() => workspaceFloatCutouts(controller.f
  */
 function onCloseTab(entry: (typeof areas.value)[number], surfaceId: string) {
   const tab = entry.tabs.find(item => item.id === surfaceId)
-  // (标签条与其他关闭入口共用工作区的首页回退)。
+  // user:“全部都变成browser统一为browser的标签页”+(标签条与其他关闭入口共用工作区的首页回退)。
   if (tab) controller.closeTab(entry.area.id, tab)
 }
 
@@ -760,6 +760,7 @@ watch(
         border: '2px dashed color-mix(in srgb, var(--blue, #3b82f6) 88%, transparent)',
         boxSizing: 'border-box',
         borderRadius: 'var(--radius)',
+        cornerShape: 'var(--sunday-g2-corner, superellipse(2))',
         pointerEvents: 'none',
         zIndex: 'calc(var(--z-composer, 40) + 2)',
       }"
@@ -781,6 +782,7 @@ watch(
         border: '2px dashed color-mix(in srgb, var(--theme-main-text) 55%, transparent)',
         boxSizing: 'border-box',
         borderRadius: 'var(--radius)',
+        cornerShape: 'var(--sunday-g2-corner, superellipse(2))',
         pointerEvents: 'none',
         zIndex: 50,
       }"

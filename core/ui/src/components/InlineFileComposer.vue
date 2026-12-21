@@ -8,7 +8,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { EditorState, Compartment, Prec } from '@codemirror/state'
+import { EditorState, Compartment, Prec, StateEffect, StateField } from '@codemirror/state'
 import { EditorView, Decoration, WidgetType, ViewPlugin, keymap, placeholder as editorPlaceholder, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { activeCompletion, referenceSpans } from '@/composer/fileReferences'
@@ -25,7 +25,7 @@ export interface ComposerEditorHandle {
   select(): void; resize(): void; hasFocus(): boolean
 }
 const props = withDefaults(defineProps<{
-  modelValue: string; placeholder?: string; disabled?: boolean; attachments?: CoreAttachment[]
+  modelValue: string; placeholder?: string; dictationPreview?: string; disabled?: boolean; attachments?: CoreAttachment[]
   suggestions?: { name: string; path: string; description?: string; context?: boolean }[]
 }>(), { attachments: () => [], suggestions: () => [] })
 const emit = defineEmits<{
@@ -55,6 +55,39 @@ function focusEmptyEditor(event: PointerEvent) {
 let consumedEnter = false
 const disabledConfig = new Compartment()
 const placeholderConfig = new Compartment()
+const setDictationText = StateEffect.define<string>()
+const dictationText = StateField.define<string>({
+  create: () => props.dictationPreview || '',
+  update(text, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setDictationText)) text = effect.value
+    }
+    return text
+  },
+})
+
+// Preview is an editor decoration, not draft content: cancellation leaves the document and undo history untouched.
+class DictationWidget extends WidgetType {
+  constructor(readonly text: string) { super() }
+  eq(other: DictationWidget) { return this.text === other.text }
+  get lineBreaks() { return this.text.split('\n').length - 1 }
+  toDOM() {
+    const span = document.createElement('span')
+    span.className = 'composer-dictation-preview'
+    span.textContent = this.text
+    return span
+  }
+}
+
+const dictationDecoration = EditorView.decorations.compute([dictationText, 'selection'], state => {
+  const text = state.field(dictationText)
+  return text ? Decoration.set([Decoration.widget({ widget: new DictationWidget(text), side: 1 })
+    .range(state.selection.main.from)]) : Decoration.none
+})
+
+function placeholderExtension() {
+  return props.dictationPreview ? [] : editorPlaceholder(props.placeholder || '输入内容，/ 命令 · @ 文件 · # 上下文')
+}
 
 // user:“输入框内自动渲染成这样”+(完整路径留在编辑文档中，原子装饰只显示图标和文件名)。
 class FileWidget extends WidgetType {
@@ -123,7 +156,12 @@ watch(() => props.modelValue, text => {
   view.dispatch({ changes: { from, to: previous.length - suffix, insert: text.slice(from, text.length - suffix) } })
 })
 watch(() => props.disabled, value => view?.dispatch({ effects: disabledConfig.reconfigure([EditorView.editable.of(!value), EditorState.readOnly.of(Boolean(value))]) }))
-watch(() => props.placeholder, value => view?.dispatch({ effects: placeholderConfig.reconfigure(editorPlaceholder(value || '输入内容，/ 命令 · @ 文件 · # 上下文')) }))
+watch([() => props.placeholder, () => props.dictationPreview], ([, text]) => {
+  view?.dispatch({ effects: [
+    setDictationText.of(text || ''),
+    placeholderConfig.reconfigure(placeholderExtension()),
+  ] })
+})
 watch(() => props.attachments, () => view?.dispatch({}), { deep: true })
 onMounted(() => {
   const files = ViewPlugin.fromClass(class {
@@ -132,8 +170,8 @@ onMounted(() => {
     update(update: { view: EditorView }) { this.decorations = decorations(update.view) }
   }, { decorations: value => value.decorations, provide: plugin => EditorView.atomicRanges.of(editor => editor.plugin(plugin)?.decorations || Decoration.none) })
   view = new EditorView({ parent: editorHost.value, state: EditorState.create({ doc: props.modelValue, extensions: [
-    history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping, files,
-    disabledConfig.of([EditorView.editable.of(!props.disabled), EditorState.readOnly.of(Boolean(props.disabled))]), placeholderConfig.of(editorPlaceholder(props.placeholder || '输入内容，/ 命令 · @ 文件 · # 上下文')),
+    history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping, files, dictationText, dictationDecoration,
+    disabledConfig.of([EditorView.editable.of(!props.disabled), EditorState.readOnly.of(Boolean(props.disabled))]), placeholderConfig.of(placeholderExtension()),
     EditorView.contentAttributes.of({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': '消息输入框' }),
     EditorView.updateListener.of(update => {
       caret.value = update.state.selection.main.head
@@ -184,10 +222,11 @@ defineExpose({
 /* user:“范围不对，光标出格了”+(共享编辑器本身提供输入留白，让提示、选区和光标在主区与分屏中都避开卡片圆角)。 */
 .inline-file-composer { position: relative; box-sizing: border-box; width: 100%; min-width: 0; padding: var(--space-1) var(--space-4) 0; --text: var(--theme-composer-text); }
 :deep(.cm-placeholder) { pointer-events: none; user-select: none; }
+:deep(.composer-dictation-preview) { color: color-mix(in srgb, var(--text) 72%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
 /* user:“我怀疑点击附件或者@link 后会出现样式错位的 bug”+(token 之前是 inline-block 加内边距，
    插进编辑器后行盒高度跟着变，正文与光标一起跳；固定高度与行高，超长名省略)。 */
-:deep(.composer-file-token) { display: inline-flex; align-items: center; justify-content: center; height: 18px; line-height: 18px; border-radius: var(--radius-sm); padding: 0 2px; background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: color-mix(in srgb, var(--text) 85%, transparent); font: inherit; vertical-align: -2px; cursor: pointer; }
-:deep(.composer-file-badge) { display: inline-grid; flex: 0 0 auto; place-items: center; width: 14px; height: 14px; border-radius: 30%; overflow: hidden; font-family: var(--font-sans); font-size: 6.5px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+:deep(.composer-file-token) { display: inline-flex; align-items: center; justify-content: center; height: 18px; line-height: 18px; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: 0 2px; background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent); color: color-mix(in srgb, var(--text) 85%, transparent); font: inherit; vertical-align: -2px; cursor: pointer; }
+:deep(.composer-file-badge) { display: inline-grid; flex: 0 0 auto; place-items: center; width: 14px; height: 14px; border-radius: 30%; corner-shape: round; overflow: hidden; font-family: var(--font-sans); font-size: 6.5px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
 :deep(.composer-file-badge svg) { display: block; }
 :deep(.composer-file-token:hover) { background: color-mix(in srgb, var(--text) var(--alpha-active), transparent); }
 :deep(.composer-file-token[data-status=failed]) { color: var(--red); }

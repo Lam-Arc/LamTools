@@ -1,6 +1,8 @@
 """Sunday's local realtime media endpoint; all requests use the standard agent."""
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import asyncio
 import base64
 import io
@@ -81,18 +83,30 @@ class Conversation:
     monitor: screen.Bounds | None = None
     screen: screen.NativeScreen | None = None
     main_agent: Any = None
+    subtitle_divider_ready: bool = False
+    release_display: Callable[[], None] | None = None
+
+    def stop_holding_display(self) -> None:
+        if self.release_display is not None:
+            release, self.release_display = self.release_display, None
+            release()
 
 
 class Realtime:
     def __init__(self, models: Any, *, subtitle=TEXT_PRESETS.enqueue_realtime_reply, desktop_factory=desktop.NativeDesktop,
-                 main_agent_factory=None, selected_model_factory=None) -> None:
+                 main_agent_factory=None, selected_model_factory=None,
+                 speech_control=TEXT_PRESETS.control_realtime_voice,
+                 speech_stopped=TEXT_PRESETS.realtime_voice_stopped) -> None:
         self.models = models
         self.desktop_factory = desktop_factory
         self.main_agent_factory = main_agent_factory
         self.selected_model_factory = selected_model_factory
         self.subtitle = subtitle
+        self.speech_control = speech_control
+        self.speech_stopped = speech_stopped
         self.session: Conversation | None = None
         self.stopping = False
+        self.hold_display: Callable[[], Callable[[], None]] | None = None
 
     def endpoint(self) -> LiveEndpoint:
         endpoint, status = self.models.endpoint, self.models.active or {}
@@ -134,12 +148,14 @@ class Realtime:
                 return
             if not session.error and session.screen is not None and session.screen.disconnected:
                 session.error = "原共享显示器已变化或断开，请重新进入实时模式。"
+                session.stop_holding_display()
 
     async def close(self, expected: Conversation | None = None) -> None:
         session = self.session
         if session is None or (expected is not None and session is not expected):
             return
         self.session = None
+        session.stop_holding_display()
         self.stopping = True
         _trace("stop")
         session.frame = None
@@ -161,6 +177,7 @@ class Realtime:
                 **({"modelRecord": selected.record_id, "modelLabel": selected.label} if selected else {}),
                 "reply": session.reply, "replySeq": session.reply_seq, "error": session.error,
                 "supportsShortPauses": True, "supportsIndependentFrames": True,
+                "speechStopped": self.speech_stopped(),
                 **{k: v for k, v in session.telemetry.items() if not k.startswith("_")}}
 
     @staticmethod
@@ -228,6 +245,10 @@ class Realtime:
             session.capture_task = asyncio.create_task(session.screen.pump())
         session.task = asyncio.create_task(session.main_agent.run())
         session.guard = asyncio.create_task(self.watchdog(session))
+        if self.hold_display is not None:
+            session.release_display = self.hold_display()
+            session.task.add_done_callback(lambda _: session.stop_holding_display())
+            session.guard.add_done_callback(lambda _: session.stop_holding_display())
         return session
 
     async def _upload(self, session: Conversation, seq: int, jpeg: object, captured_at: object) -> None:
@@ -259,6 +280,8 @@ class Realtime:
             fields |= {"source", "monitor", "modelRecord", "nativeDisplay"}
         elif action == "model_options":
             fields.add("modelRecords")
+        elif action == "speech":
+            fields.add("command")
         elif action not in ("stop", "status"):
             raise HTTPException(400, "实时模式请求无效。")
         if set(body) - fields:
@@ -289,6 +312,11 @@ class Realtime:
             await self.close(session)
             return {"ok": True, "state": "stopped"}
         session.acknowledged = time.monotonic()
+        if action == "speech" and not session.error:
+            command = body.get("command")
+            if command not in ("skip", "stop", "resume"):
+                raise HTTPException(400, "Invalid realtime speech command")
+            self.speech_control(command)
         if session.error or action not in ("frame", "input"):
             return self.snapshot(session)
         seq = body.get("seq")

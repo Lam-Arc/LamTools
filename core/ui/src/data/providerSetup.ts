@@ -8,7 +8,7 @@ export function withProviderPresetModels(
   defaultModelId = preset.defaultModelId,
   tenantValue = '',
 ): CoreSettingsProviderPayload {
-  // (Azure 只提交用户真实部署名称，不批量创建不可访问的模型。)
+  // user:“做模型协议适配”+(Azure 只提交用户真实部署名称，不批量创建不可访问的模型。)
   if (preset.deploymentRequired) {
     const deployment = defaultModelId.trim()
     if (!deployment) throw new Error('Deployment name is required')
@@ -22,8 +22,8 @@ export function withProviderPresetModels(
       }, deployment)],
     }
   }
-  // (作用域随供应商保存，不能混入 API key、模型名或 URL。)
-  // (按选择取快照，预设 ID 仅用于该连接后续的本地目录检索。)
+  // user:“做模型协议适配”+(作用域随供应商保存，不能混入 API key、模型名或 URL。)
+  // user:“优选一些模型启用，其他默认不启用”+(按选择取快照，预设 ID 仅用于该连接后续的本地目录检索。)
   preset = presetWithDefaultModel(preset, defaultModelId)
   if (defaultModelId && preset.defaultModelId !== defaultModelId) throw new Error('Unknown preset model')
   if (preset.directory) payload = { ...payload, extra: { ...payload.extra, model_directory_id: preset.id } }

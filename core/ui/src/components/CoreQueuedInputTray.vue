@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { computed, ref, useId, watch } from 'vue'
 
 import { t } from '@/i18n/index.ts'
 
-import { ChevronDown } from 'lucide-vue-next'
+import { ChevronDown, Goal } from 'lucide-vue-next'
 import type { CoreGoal } from '@/durable/types.ts'
 
 export interface CoreQueuedInputTrayItem {
@@ -34,7 +33,7 @@ const emit = defineEmits<{
   reorder: [items: CoreQueuedInputTrayItem[]]
 }>()
 
-// (按实际行数显示按钮，收起时保留目标或首条排队消息)。
+// user:“点击后将小栏折叠到一行高，变成倒V”+(按实际行数显示按钮，收起时保留目标或首条排队消息)。
 const folded = ref(false)
 const rowsId = useId()
 const hasMultipleRows = computed(() => props.items.length + Number(Boolean(props.goal)) > 1)
@@ -130,7 +129,7 @@ function onDragEnd(): void {
     </button>
     <div :id="rowsId" class="core-queued-input-rows">
       <div v-if="goal" class="core-queued-goal-row" :data-status="goal.status" role="status">
-        <span class="core-queued-goal-icon" aria-hidden="true"><SundayStatusMark :kind="goal.status === 'blocked' ? 'paused' : 'loading'" :size="15" /></span>
+        <span class="core-queued-goal-icon" aria-hidden="true"><Goal :size="13" :stroke-width="1.8" /></span>
         <span class="core-queued-goal-objective">{{ goal.objective }}</span>
         <span class="core-queued-goal-status">{{ goal.status === 'blocked' ? t("已暂停") : t("进行中") }}</span>
         <button type="button" class="core-queued-goal-cancel" @click="emit('cancel-goal', goal)">{{ t("取消") }}</button>
@@ -170,7 +169,7 @@ function onDragEnd(): void {
         </div>
         <div class="core-queued-input-actions">
           <!-- 折叠态：省略号指示器 -->
-          <!-- (省略号只是装饰，不应成为可点击或提交表单的控件)。 -->
+          <!-- user:“确保视觉、功能和交互不退化”+(省略号只是装饰，不应成为可点击或提交表单的控件)。 -->
           <span class="core-queued-input-ellipsis" aria-hidden="true">
             <svg viewBox="0 0 16 4" aria-hidden="true" class="ellipsis-icon">
               <circle cx="2" cy="2" r="1.5" fill="currentColor" />
@@ -227,7 +226,7 @@ function onDragEnd(): void {
 /* ===== Goal and queued input panel, attached to the composer ===== */
 
 .core-queued-input-tray {
-  /* (用输入区同色的半透明底板和背景模糊，让前景文字保持清晰)。 */
+  /* user:“上面的小栏 磨砂玻璃化”+(用输入区同色的半透明底板和背景模糊，让前景文字保持清晰)。 */
   --composer-surface-fill: color-mix(in srgb, var(--theme-composer-solid, var(--theme-composer-background)) 68%, transparent);
   --composer-surface-image: none;
   --composer-surface-filter: blur(var(--space-3));
@@ -236,6 +235,7 @@ function onDragEnd(): void {
   /* user:“只在上面拼接一个下方不是圆角的矩形，上边是圆角”+(托盘只开上圆角，
      下方直角贴在输入栏上沿；宽度由输入栏上方的共享挂载点收窄)。 */
   border-radius: var(--composer-radius, var(--radius-lg)) var(--composer-radius, var(--radius-lg)) 0 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -248,6 +248,7 @@ function onDragEnd(): void {
   max-height: min(30dvh, 192px);
   overflow: auto;
   border-radius: inherit;
+  corner-shape: inherit;
 }
 
 .core-queued-input-fold {
@@ -263,12 +264,13 @@ function onDragEnd(): void {
   padding: 0;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 70%, transparent);
   cursor: pointer;
 }
 
-/* (胶囊缩到 24×16px，外层仍有 32×24px 点击范围)。 */
+/* user:“缩小‘v’的胶囊大小”+(胶囊缩到 24×16px，外层仍有 32×24px 点击范围)。 */
 .core-queued-input-fold::before {
   content: '';
   position: absolute;
@@ -276,13 +278,14 @@ function onDragEnd(): void {
   inset: var(--space-1);
   border: 1px solid color-mix(in srgb, var(--text) var(--alpha-active), transparent);
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--theme-composer-solid, var(--theme-composer-background));
 }
 
 .core-queued-input-fold:hover { color: var(--text); }
 .core-queued-input-fold[aria-expanded='false'] svg { transform: rotate(180deg); }
 
-/* (小栏侧边直接接到输入栏上沿，底边由输入栏统一描绘)。 */
+/* user:“圆角处很奇怪 修一下”+(小栏侧边直接接到输入栏上沿，底边由输入栏统一描绘)。 */
 .core-queued-input-tray.message-surface-edge::before {
   padding-bottom: 0;
 }
@@ -328,6 +331,7 @@ function onDragEnd(): void {
   padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 65%, transparent);
   font-size: 11px;
@@ -409,6 +413,7 @@ function onDragEnd(): void {
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   outline: none;
   padding: 2px var(--space-1);
   box-sizing: border-box;
@@ -426,6 +431,7 @@ function onDragEnd(): void {
   width: 28px;
   overflow: hidden;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   transition: width 250ms cubic-bezier(0.4, 0, 0.2, 1),
               border-radius 200ms ease 50ms;
 }
@@ -435,6 +441,7 @@ function onDragEnd(): void {
 .core-queued-input-actions:focus-within {
   width: 92px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   transition: width 250ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -451,6 +458,7 @@ function onDragEnd(): void {
   justify-content: center;
   border: none;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--theme-composer-text) 4%, transparent);
   color: color-mix(in srgb, var(--theme-composer-text) 45%, transparent);
   cursor: pointer;
@@ -502,6 +510,7 @@ function onDragEnd(): void {
   padding: 0;
   border: none;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--theme-composer-text) 4%, transparent);
   color: color-mix(in srgb, var(--theme-composer-text) 60%, transparent);
   cursor: pointer;

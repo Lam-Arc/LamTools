@@ -1,6 +1,6 @@
 """Bounded, metadata-only search when the optional Windows index is unavailable.
 
-(没有索引时，优先查常用位置，
+user:“这个everything依赖，你重做一下，让它更稳定一些”+(没有索引时，优先查常用位置，
 明确标注未查完的范围。不开文件，不跟随链接、不下载工具、不另建全盘索引。)
 """
 from __future__ import annotations

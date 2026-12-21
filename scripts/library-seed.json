@@ -23,9 +23,9 @@
       "tags": ["control", "button", "switch", "slider", "rounded"],
       "rating": 4,
       "usage": {
-        "entry": ".btn--primary",
-        "requires": "先有 .btn 基类；尺寸与焦点环来自 --interaction-height、--focus-ring-color",
-        "example": "<button class=\"btn btn--primary\" type=\"button\">确定</button>"
+        "entry": ".btn-primary",
+        "requires": "按钮外观由 layout.css 提供，按压反馈由 sunday-controls.css 提供",
+        "example": "<button class=\"btn-primary\" type=\"button\">确定</button>"
       }
     },
     {

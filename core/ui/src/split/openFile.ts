@@ -66,7 +66,7 @@ export function openFileInSplit(controller: OpenFileController, path: string, sc
   let kind = splitContentFor(path)
   if (kind === 'editor' && isOutsideWorkRoot(path, scope.workRoot)) kind = 'preview'
   if (!scope.force && kind === 'preview' && !splitPreviewEnabled()) return null
-  // (主区是会话本体：同类标签只在辅助分屏里复用，
+  // user:“点产物出现分屏是直接把 agent 区给占了”+(主区是会话本体：同类标签只在辅助分屏里复用，
   // 任何文件标签都不该落进主区把它顶掉)。
   const entries = (controller.tabs?.value || []) as Array<{ tab: SplitTab; pane: string }>
   const auxiliary = entries.filter(entry => entry.pane !== 'main' && entry.pane !== 'float' && entry.pane !== 'parked')
@@ -98,7 +98,7 @@ export function openFileInSplit(controller: OpenFileController, path: string, sc
   const open = splitPaneIds(controller)
   const active = controller.state?.activePane
   const preferred = active && active !== 'main' && open.includes(active) ? active : open[0]
-  // (没有辅助分屏时，从当前屏向右新开一块再接标签；
+  // user:“再调查一下什么情况自动右侧分屏”+(没有辅助分屏时，从当前屏向右新开一块再接标签；
   // 开不出分屏（窗口太小）就交回调用方，宁可用默认应用也不顶掉正在聊的会话)。
   const from = scope.fromPane || (active && (active === 'main' || open.includes(active)) ? active : 'main')
   const pane = sameKind || preferred || controller.split(from, 'right')

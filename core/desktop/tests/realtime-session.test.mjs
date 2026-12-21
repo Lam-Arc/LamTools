@@ -11,7 +11,7 @@ const source = readFileSync(new URL('../src/realtimeSession.ts', import.meta.url
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
 const runtime = js.replace(/^import .*;\r?\n/gm, '')
 const code = 'export function make(stubs) {\n' +
-  'const { window, navigator, document, fetch, splitNative, capturePcm, preferredInstalledDictationPack, DictationPresentation, screenThumbnail, nextScreenSample, visibleUnsentSpeech, t, uiLanguage, REALTIME_VOICE_ACTIVITY }=stubs;\n' +
+  'const { window, navigator, document, fetch, splitNative, capturePcm, DICTATION_MODULE, DictationPresentation, screenThumbnail, nextScreenSample, visibleUnsentSpeech, t, uiLanguage, REALTIME_VOICE_ACTIVITY }=stubs;\n' +
   runtime.replace('export function desktopRealtimeController','function desktopRealtimeController') +
   '\nreturn desktopRealtimeController("http://127.0.0.1:27001");\n}'
 const {make} = await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))
@@ -20,9 +20,10 @@ const selection = {id:'tide-record',label:'Tide',external:false}
 
 function fallback(surface = 'monitor', onAudio = () => ({})) {
   const trace=[], requests=[]
-  let timer, feed, endCold
+  let timer, feed, endCold, onSharingEnded
   const cold = new Promise(resolve=>{endCold=resolve})
-  const track = {readyState:'live',getSettings:()=>({displaySurface:surface}),addEventListener(){},stop(){trace.push('display-stop')}}
+  const track = {readyState:'live',getSettings:()=>({displaySurface:surface}),
+    addEventListener(name, handler) { if(name==='ended')onSharingEnded=handler },stop(){trace.push('display-stop')}}
   const app = make({ REALTIME_VOICE_ACTIVITY,
     window:{AudioContext:class{},AudioWorkletNode:class{},addEventListener(){},dispatchEvent(event){assert.equal(event.type,REALTIME_VOICE_ACTIVITY);return true},setTimeout(){return 0},
       setInterval(fn,delay){if(delay===260)timer=fn;return 0}},
@@ -56,12 +57,13 @@ function fallback(surface = 'monitor', onAudio = () => ({})) {
     capturePcm:async cb=>{feed=cb;trace.push('microphone-open');return {stop:async()=>trace.push('microphone-stop')}},
     t:x=>x,uiLanguage:{value:'zh'},
     DictationPresentation:class{start(){}audio(){}transcript(){}end(){}submitted(){}},
-    preferredInstalledDictationPack:ready=>ready[0],
+    DICTATION_MODULE:'mixed',
     screenThumbnail:()=>new Uint8Array([1]),
     nextScreenSample:previous=>previous===undefined,
     visibleUnsentSpeech:()=> '',
   })
-  return {app,trace,requests,endCold,sample:()=>timer(),pcm:(samples=new Int16Array(4))=>feed(samples,16000)}
+  return {app,trace,requests,endCold,sample:()=>timer(),revokeSharing:()=>onSharingEnded(),
+    pcm:(samples=new Int16Array(4))=>feed(samples,16000)}
 }
 
 test('full-display browser fallback uploads one observation even while the recognizer is cold',async()=>{
@@ -113,6 +115,25 @@ async function readyWithMic(f) {
   f.endCold({})
   await opening
 }
+
+test('revoking native screen sharing still ends the same realtime session and stops sending frames',async()=>{
+  const f=fallback()
+  assert.deepEqual(f.trace, [], 'do not start capture just by opening the app')
+  await readyWithMic(f)
+  f.pcm()
+  await turn()
+  assert.equal(f.app.getState().phase,'active')
+  const frameCount=f.requests.filter(r=>r.action==='frame').length
+  f.revokeSharing()
+  await turn()
+  assert.equal(f.app.getState().phase,'error')
+  assert.match(f.app.getState().error,/屏幕共享已停止/)
+  assert.ok(f.trace.includes('microphone-stop'))
+  assert.equal(f.requests.filter(r=>r.action==='stop').length,1)
+  f.sample()
+  await turn()
+  assert.equal(f.requests.filter(r=>r.action==='frame').length,frameCount)
+})
 
 test('PCM arriving during a feed is sent together, byte-for-byte and in the original order',async()=>{
   let release

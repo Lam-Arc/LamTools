@@ -1,6 +1,6 @@
 <template>
   <section class="mobile-chat-list" data-mobile-chat-list aria-label="聊天">
-    <!-- (从运行环境、主操作到项目列表依次展开)。 -->
+    <!-- user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(从运行环境、主操作到项目列表依次展开)。 -->
     <header class="mobile-chat-list__head">
       <h1 class="mobile-chat-list__title">{{ t('聊天') }}</h1>
       <slot name="tools" />
@@ -166,12 +166,10 @@
               <span class="mobile-chat-card__avatar" aria-hidden="true">{{ entry.initial }}</span>
               <span class="mobile-chat-card__body">
                 <span class="mobile-chat-card__title">{{ entry.title }}</span>
-                <span class="mobile-chat-card__sub" :data-status="entry.status || undefined">
-                  <SundayStatusMark v-if="entry.hasStatus" :kind="taskStatusKind(entry.status?.toLowerCase() || '')" :size="15" />
-                  <span>{{ entry.subtitle }}</span>
-                </span>
+                <span class="mobile-chat-card__sub" :data-status="entry.status || undefined">{{ entry.subtitle }}</span>
               </span>
               <span class="mobile-chat-card__time">{{ entry.time }}</span>
+              <span v-if="entry.running" class="mobile-chat-card__dot" aria-hidden="true"></span>
             </button>
             <button
               type="button"
@@ -184,12 +182,12 @@
               <MoreHorizontal :size="16" :stroke-width="2" aria-hidden="true" />
             </button>
           </div>
-          <p v-if="!groupSessions(group).length" class="mobile-chat-group__empty"><SundayStatusMark kind="empty" :size="15" /> {{ t('还没有会话') }}</p>
+          <p v-if="!groupSessions(group).length" class="mobile-chat-group__empty">{{ t('还没有会话') }}</p>
         </template>
       </section>
 
       <p v-if="query && !visibleGroups.length" class="mobile-chat-list__empty" role="status">
-        <SundayStatusMark kind="empty" :size="18"/> {{ t('没有匹配的会话') }}
+        {{ t('没有匹配的会话') }}
       </p>
 
       <button
@@ -207,7 +205,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ChevronDown, ChevronRight, FolderPlus, MonitorSmartphone, MoreHorizontal, Plus, Search } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
@@ -308,7 +305,7 @@ interface Entry {
   initial: string
   time: string
   status?: string
-  hasStatus: boolean
+  running: boolean
 }
 
 function relativeTime(value?: string): string {
@@ -330,7 +327,6 @@ function statusText(status?: string): string {
   if (value === 'waiting' || value === 'pending') return t('等待你确认')
   if (value === 'sub_agents') return t('子代理执行中')
   if (value === 'paused') return t('已暂停')
-  if (value === 'completed' || value === 'done') return t('已完成')
   if (value === 'failed' || value === 'error') return t('执行失败')
   return ''
 }
@@ -351,7 +347,7 @@ const allEntries = computed<Entry[]>(() => {
         initial: (title || group.name || '?').slice(0, 1).toUpperCase(),
         time: relativeTime(session.updatedAt),
         status: session.status,
-        hasStatus: statusText(session.status) !== '',
+        running: statusText(session.status) !== '',
       })
     }
   }
@@ -430,7 +426,7 @@ onBeforeUnmount(cancelGroupPress)
 <style scoped>
 .mobile-chat-list {
   --mobile-ink: var(--theme-main-text);
-  /* (标题、搜索、项目沿同一阅读栏排列；手机保持满幅)。 */
+  /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(标题、搜索、项目沿同一阅读栏排列；手机保持满幅)。 */
   --mobile-gutter: max(clamp(16px, 5%, 32px), calc((100% - 880px) / 2));
   position: fixed;
   inset: var(--mobile-header-offset, var(--native-safe-area-top, 0px)) 0 calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px) 0;
@@ -678,24 +674,27 @@ onBeforeUnmount(cancelGroupPress)
   font-weight: 600;
 }
 
-/* (标记与状态共用基线；不在时间和更多按钮旁再浮一颗状态点)。 */
 .mobile-chat-card__sub {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 18px;
-  color: color-mix(in srgb, var(--theme-main-text) 76%, transparent);
-}
-.mobile-chat-card__sub > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--theme-main-text) 58%, transparent);
 }
+
+.mobile-chat-card__sub[data-status='running'],
+.mobile-chat-card__sub[data-status='sub_agents'] {
+  color: var(--green);
+}
+
+.mobile-chat-card__sub[data-status='waiting'],
+.mobile-chat-card__sub[data-status='pending'] {
+  color: var(--orange);
+}
+
 .mobile-chat-card__sub[data-status='failed'],
 .mobile-chat-card__sub[data-status='error'] {
-  color: color-mix(in srgb, var(--red) 54%, var(--theme-main-text));
+  color: var(--red);
 }
 
 .mobile-chat-card__time {
@@ -706,6 +705,15 @@ onBeforeUnmount(cancelGroupPress)
   font-variant-numeric: tabular-nums;
 }
 
+.mobile-chat-card__dot {
+  position: absolute;
+  right: 10px;
+  bottom: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
 
 /* 每行 = 会话卡片 + 右侧 ⋯；⋯ 常显，长按只是快捷方式。 */
 .mobile-chat-row {

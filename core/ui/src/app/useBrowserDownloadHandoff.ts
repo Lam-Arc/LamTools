@@ -83,7 +83,7 @@ export function useBrowserDownloadHandoff(options: { requestRpc: RequestRpc; toa
     if (!hasSplitNative()) return false
     let ready = false
     try {
-      // (下载接管直接检查内置服务，不依赖插件列表)。
+      // user:“同时将easy net从插件变成正式功能”+(下载接管直接检查内置服务，不依赖插件列表)。
       const status = (await options.requestRpc('easynet.status', {})) as { downloads?: unknown } | undefined
       ready = Array.isArray(status?.downloads)
     } catch {

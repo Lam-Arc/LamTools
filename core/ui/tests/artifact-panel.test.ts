@@ -122,11 +122,15 @@ describe('ArtifactPanel', () => {
     expect(requestRpc.mock.calls.map(([method]) => method)).not.toContain('artifact.revisions')
     expect(requestRpc.mock.calls.map(([method]) => method)).not.toContain('artifact.revision.restore')
 
-    const beforeRefresh = requestRpc.mock.calls.filter(([method]) => method === 'artifact.list').length
-    await wrapper.setProps({ artifactSignal: { method: 'core/runItem', payload: { artifacts: [{ artifact_id: 'a1' }] } } })
+    const listCalls = () => requestRpc.mock.calls.filter(([method]) => method === 'artifact.list').length
+    const beforeRefresh = listCalls()
+    // user:“桌面端出字卡卡的”+(连续产出成果只合并成一次刷新，不再逐条重建面板)。
+    for (const artifactId of ['a1', 'a2', 'a3']) {
+      await wrapper.setProps({ artifactSignal: { method: 'core/runItem', payload: { artifacts: [{ artifact_id: artifactId }] } } })
+    }
+    await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
-    const afterRefresh = requestRpc.mock.calls.filter(([method]) => method === 'artifact.list').length
-    expect(afterRefresh).toBeGreaterThan(beforeRefresh)
+    expect(listCalls() - beforeRefresh).toBe(1)
     wrapper.unmount()
   })
 

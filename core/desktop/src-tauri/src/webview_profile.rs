@@ -1,4 +1,4 @@
-// (开发版指定的 WebView2 目录只供界面使用，网页继续独立保存会话)。
+// user:“这个bug也修一下”+(开发版指定的 WebView2 目录只供界面使用，网页继续独立保存会话)。
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 

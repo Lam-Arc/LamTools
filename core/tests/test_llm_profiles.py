@@ -814,6 +814,47 @@ def test_a_model_declaration_replaces_the_profile_ladder():
     assert declared_reasoning_levels(profiles["glm"]) != [{"value": "light", "label": "低"}]
 
 
+@pytest.mark.parametrize("capability", ["multimodal", "text"])
+def test_deepseek_chat_sends_tool_results_as_strings(capability):
+    profiles = _builtin_profiles()
+    model = "deepseek-v4.1-flash"
+    profile = resolve_adapter_profile_from_profiles(
+        profiles,
+        api_type="openai",
+        base_url="https://opencode.ai/inference/go/v1",
+        model_id=model,
+    )
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}
+    text = [{"type": "text", "text": "first"}, {"type": "text", "text": "second"}]
+    request = LLMRequest(
+        model=model,
+        messages=[
+            ChatMessage(role="user", content=[text[0], image]),
+            ChatMessage(role="tool", tool_call_id="live", content=[*text, image]),
+            ChatMessage(role="tool", tool_call_id="replayed", content=text),
+            ChatMessage(role="tool", tool_call_id="plain", content="unchanged"),
+            ChatMessage(role="tool", tool_call_id="image-only", content=[image]),
+        ],
+    )
+
+    messages = build_profiled_openai_request(
+        request, profile, stream=True, capability=capability
+    )["payload"]["messages"]
+
+    assert messages[0]["content"] == ([text[0], image] if capability == "multimodal" else [text[0]])
+    assert messages[1:] == [
+        {"role": "tool", "tool_call_id": "live", "content": "first\nsecond"},
+        {"role": "tool", "tool_call_id": "replayed", "content": "first\nsecond"},
+        {"role": "tool", "tool_call_id": "plain", "content": "unchanged"},
+        {"role": "tool", "tool_call_id": "image-only", "content": ""},
+    ]
+    assert request.messages[1].content == [*text, image]
+    generic_messages = build_profiled_openai_request(
+        request, profiles["openai-chat"], capability="multimodal"
+    )["payload"]["messages"]
+    assert generic_messages[1]["content"] == [*text, image]
+
+
 def test_deepseek_reasoning_mapping_is_off_low_high_high_max():
     profile = _builtin_profiles()["deepseek-chat"]
     expected = {

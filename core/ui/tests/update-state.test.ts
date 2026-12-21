@@ -259,6 +259,7 @@ describe('install hand-off and app exit', () => {
     expect(quit).not.toHaveBeenCalled()
   })
 
+  // user:“用户说无法自动更新”+(安装程序需要退出时，退出失败必须明确显示并允许重试。)
   it('keeps the verified package retryable when the host needs to quit but has no quit bridge', async () => {
     const state = readyState({ ok: true, quit: true, message: '已启动安装程序' })
 
@@ -269,6 +270,8 @@ describe('install hand-off and app exit', () => {
     // Nothing quit, so the state stays retryable instead of claiming an install
     // that is still waiting for this process to end.
     expect(state.installState.value).toBe('downloaded')
+    expect(state.installError.value).toContain('无法退出 Sunday')
+    expect(state.installMessage.value).toBe('')
   })
 
   it('cancels a running download and treats it as a normal ending', async () => {

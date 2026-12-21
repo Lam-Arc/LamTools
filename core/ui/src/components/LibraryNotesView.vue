@@ -1,14 +1,14 @@
 <template>
   <section ref="surface" class="library-notes" :class="{ 'library-notes--focus': focusMode }"
     :popover="focusMode ? 'manual' : undefined" data-ui-id="library.notes" :aria-label="t('笔记')" @keydown.esc="leaveFocus">
-    <p v-if="error" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ error }}</p>
-    <p v-else-if="externallyChanged" class="full-area-note" role="status"><SundayStatusMark kind="notice" :size="18" /> {{ t('原笔记已更新，当前草稿仍保留。') }}</p>
-    <!-- (与 Wiki 共用左侧文档层级、页眉、正文和悬浮目录的布局)。 -->
+    <p v-if="error" class="full-area-note full-area-note--error" role="alert">{{ error }}</p>
+    <p v-else-if="externallyChanged" class="full-area-note" role="status">{{ t('原笔记已更新，当前草稿仍保留。') }}</p>
+    <!-- user:“笔记的UI应该与wiki几乎保持一致”+(与 Wiki 共用左侧文档层级、页眉、正文和悬浮目录的布局)。 -->
     <div ref="workspace" class="wiki-view notes-workspace"
       :class="{ 'wiki-view--with-toc': inspectorVisible, 'notes-workspace--list-hidden': !listVisible }">
       <div v-if="compact && listVisible" class="wiki-scrim notes-scrim" @click="listDrawerOpen = false" />
       <aside v-show="listVisible" class="wiki-rail notes-list" :aria-label="t('笔记列表')" :aria-busy="listing || adding">
-        <!-- (第一行只放搜索和系统文件夹选择入口)。 -->
+        <!-- user:“首行：搜索框与选择文件夹（右侧小按钮）”+(第一行只放搜索和系统文件夹选择入口)。 -->
         <div class="wiki-rail-head notes-rail-head">
           <input v-model="query" type="search" class="wiki-filter" :placeholder="t('筛选文档')" :aria-label="t('搜索笔记')">
           <button class="wiki-head-btn" type="button" :title="t('添加笔记文件夹')" :aria-label="t('添加笔记文件夹')"
@@ -45,16 +45,16 @@
               <p v-if="!group.sections.length" class="wiki-rail-empty">{{ t(group.unavailable ? '无法读取这个目录' : '这个目录还没有笔记') }}</p>
             </div>
           </section>
-          <p v-if="listing && !noteGroups.length" class="wiki-rail-empty" role="status"><SundayStatus kind="loading">{{ t('正在打开…') }}</SundayStatus></p>
-          <p v-else-if="query.trim() && !noteGroups.length" class="wiki-rail-empty"><SundayStatus kind="empty">{{ t('没有匹配的笔记') }}</SundayStatus></p>
+          <p v-if="listing && !noteGroups.length" class="wiki-rail-empty" role="status">{{ t('正在打开…') }}</p>
+          <p v-else-if="query.trim() && !noteGroups.length" class="wiki-rail-empty">{{ t('没有匹配的笔记') }}</p>
         </nav>
       </aside>
       <section class="wiki-main" :aria-busy="reading">
         <header class="wiki-main-head notes-document-head">
-          <!-- (返回上篇并恢复阅读位置)。 -->
+          <!-- user:“检查反链能否正常跳转/返回”+(返回上篇并恢复阅读位置)。 -->
           <button v-if="history.length" data-note-back class="wiki-head-btn" type="button"
             :title="t('返回上篇笔记')" :aria-label="t('返回上篇笔记')" :disabled="dirty || saving" @click="goBack"><ArrowLeft :size="15" aria-hidden="true" /></button>
-          <!-- (切换布局时保留选中的笔记与草稿)。 -->
+          <!-- user:“笔记内右侧目录和左侧目录记得可收起奥，内容可全屏化”+(切换布局时保留选中的笔记与草稿)。 -->
           <button v-if="!focusMode" class="wiki-head-btn" type="button" :title="t('笔记列表')" :aria-label="t('笔记列表')"
             :aria-expanded="listVisible" @click="toggleList"><PanelLeft :size="15" aria-hidden="true" /></button>
           <nav class="wiki-crumb" :aria-label="t('笔记路径')">
@@ -94,7 +94,7 @@
           </div>
         </header>
         <div ref="scroller" class="wiki-scroll notes-document" @scroll.passive="updateReadingProgress">
-          <p v-if="reading" class="wiki-loading" role="status"><SundayStatus kind="loading">{{ t('正在打开…') }}</SundayStatus></p>
+          <p v-if="reading" class="wiki-loading" role="status">{{ t('正在打开…') }}</p>
           <template v-else-if="active">
             <DocumentEditor v-if="editing" ref="editor" v-model="draft" :key="active.path" id-prefix="library-note" :title="title" :inert="saving" live-preview note-tools @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save">
               <template #preview="{ content }">
@@ -107,7 +107,7 @@
             </article>
           </template>
           <div v-else class="full-area-empty notes-reader-empty">
-            <SundayStatusMark class="full-area-empty-icon" kind="empty" />
+            <span class="full-area-empty-icon" aria-hidden="true"><NotebookPen :size="22" /></span>
             <h2 class="full-area-empty-title">{{ t(groups.length ? '从列表打开一篇笔记' : '添加文件夹，开始整理笔记') }}</h2>
           </div>
         </div>
@@ -167,10 +167,8 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, ChevronRight, CornerUpRight, Expand, FilePlus2, Folder, FolderPlus, Link2, ListTree, MessageSquare, PanelLeft, Pencil, Shrink, Sparkles, X } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight, CornerUpRight, Expand, FilePlus2, Folder, FolderPlus, Link2, ListTree, MessageSquare, NotebookPen, PanelLeft, Pencil, Shrink, Sparkles, X } from 'lucide-vue-next'
 import DocumentEditor from '@/components/DocumentEditor.vue'
 import LibraryNameDialog from '@/components/LibraryNameDialog.vue'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
@@ -304,7 +302,7 @@ function leaveFocus(event: KeyboardEvent): void {
   focusMode.value = false
 }
 
-// (全屏跨过桌面分屏的裁切边界，正文和编辑器保留原实例)。
+// user:“内容可全屏化”+(全屏跨过桌面分屏的裁切边界，正文和编辑器保留原实例)。
 watch(focusMode, enabled => {
   if (enabled) surface.value?.showPopover()
 }, { flush: 'post' })
@@ -521,7 +519,7 @@ function discard(): void {
   if (externallyChanged.value && active.value) void openNote(active.value.path, { back: true })
 }
 
-// (Agent 保存后读回原件，已有手写草稿继续保留)。
+// user:“AI辅助询问/编辑”+(Agent 保存后读回原件，已有手写草稿继续保留)。
 watch(() => props.refreshSignal, async (signal, previous) => {
   const note = active.value
   if (signal === undefined || previous === undefined || !note || reading.value || saving.value) return
@@ -569,7 +567,7 @@ function openInlineLink(event: MouseEvent): void {
   const href = (event.target as Element)?.closest('a')?.getAttribute('href') || ''
   const prefix = '#library-note='
   if (!href.startsWith(prefix)) {
-    // (保留普通 Markdown 引用，跳转仍留在笔记库)。
+    // user:“直接把wiki搬进去做个测试”+(保留普通 Markdown 引用，跳转仍留在笔记库)。
     if (!active.value) return
     const extension = href.match(/\.(md|markdown)(?=[?#]|$)/i)?.[0]
     const link = resolveWikiHref(href.replace(/\.markdown(?=[?#]|$)/i, '.md'), active.value.path.replace(/\.(md|markdown)$/i, ''))
@@ -587,7 +585,7 @@ function openInlineLink(event: MouseEvent): void {
   if (link) openLink(link)
 }
 
-// (调用 Windows 原生选择文件夹，确认后加入组列表，不改动当前笔记)。
+// user:“我说的是选文件路径经常用的那个浏览”+(调用 Windows 原生选择文件夹，确认后加入组列表，不改动当前笔记)。
 async function chooseRoot(): Promise<void> {
   if (adding.value) return
   adding.value = true
@@ -655,7 +653,7 @@ watch(query, () => {
   else timer = setTimeout(() => { void searchGroups() }, 200)
 })
 
-// (从本机文件直接进入同一编辑器，目录内使用相对路径)。
+// user:“文件预览/编辑什么的你一起完善一下”+(从本机文件直接进入同一编辑器，目录内使用相对路径)。
 onMounted(async () => {
   let saved: string[] = []
   try {
@@ -692,7 +690,7 @@ onMounted(async () => {
       } catch (err) { error.value = String(err) }
     }
   } else if (demoRoot && !saved.length) {
-    // (首次进入开发版笔记直接打开真实 Wiki 的可编辑副本)。
+    // user:“像DEV内内置一个笔记啊”+(首次进入开发版笔记直接打开真实 Wiki 的可编辑副本)。
     try {
       const group = await loadGroup(demoRoot)
       updateGroup(group)
@@ -751,6 +749,7 @@ defineExpose({ handleBack, isEditing: () => dirty.value, hasUnsavedChanges: () =
   padding-inline: 2px;
   border-bottom: 2px solid var(--library-selection-edge);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--library-selection-fill);
   color: inherit;
 }
@@ -761,7 +760,7 @@ defineExpose({ handleBack, isEditing: () => dirty.value, hasUnsavedChanges: () =
 .notes-relations summary { cursor: pointer; }
 
 @container notes-workspace (max-width: 1100px) {
-  /* (显示文档目录时沿用 Wiki 的独立右栏，分屏时缩窄右栏)。 */
+  /* user:“开了右侧目录后为什么没有像wiki一样让位？”+(显示文档目录时沿用 Wiki 的独立右栏，分屏时缩窄右栏)。 */
   .notes-workspace { --library-reader-rail: 200px; --library-reader-toc: min(196px, 38%); }
   .notes-workspace.wiki-view--with-toc:has(> .notes-relations) { grid-template-columns: var(--library-reader-rail) minmax(0, 1fr); }
   .notes-workspace--list-hidden.wiki-view--with-toc:has(> .notes-relations) { grid-template-columns: minmax(0, 1fr); }

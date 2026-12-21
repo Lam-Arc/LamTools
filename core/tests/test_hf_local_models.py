@@ -29,8 +29,11 @@ def small_model():
 
 
 def fake_client(monkeypatch, handler):
-    monkeypatch.setattr(hf_download, "_client", lambda url: httpx.AsyncClient(
-        transport=httpx.MockTransport(handler), trust_env=False, follow_redirects=False))
+    def client(*_args, **_kwargs):
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler), trust_env=False, follow_redirects=False)
+
+    monkeypatch.setattr(hf_download, "_client", client)
+    monkeypatch.setattr(hf_download, "asset_client", client)
 
 
 def test_curated_pins_not_arbitrary_repos_or_commands():
