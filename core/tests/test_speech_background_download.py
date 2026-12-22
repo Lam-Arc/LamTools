@@ -141,7 +141,7 @@ async def test_overlapping_reading_buttons_do_not_start_two_jobs(tmp_path, monke
     requests = []
 
     monkeypatch.setattr(service.workshop, "trained_status", lambda _: {"available": True})
-    monkeypatch.setattr(service.workshop, "trained_catalog", lambda: {trained.VOICE_ID: {"ready": False}})
+    monkeypatch.setattr(service.workshop, "trained_catalog", lambda **_: {trained.VOICE_ID: {"ready": False}})
     monkeypatch.setattr(service.studio, "status", lambda: {"ready": False, "bytes": len(DATA)})
 
     async def install(progress, voice_id, *, transfer):

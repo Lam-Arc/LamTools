@@ -40,6 +40,7 @@ interface DirectModel {
   display_name: string
   provider_id: string
   provider_name: string
+  catalog_provider_id?: string
   output_type: OutputType
   capability: string
   context_window: number
@@ -644,7 +645,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
           >
             <span class="dc-model-name">{{ model.display_name }}</span>
             <span class="dc-model-meta">
-              {{ model.provider_name || model.provider_id }}
+              {{ model.catalog_provider_id ? t('本地部署') : model.provider_name || model.provider_id }}
               <i v-if="!credentialsConfigured(model)" class="dc-warn">{{ t('缺密钥') }}</i>
             </span>
           </button>

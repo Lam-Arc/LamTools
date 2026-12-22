@@ -120,10 +120,10 @@
     </header>
 
     <!-- ── 供应商筛选轨 ───────────────────────────────────────────── -->
-    <nav v-if="providers.length > 8" class="mc-chips mc-chips--search" :aria-label="t('按供应商筛选')">
+    <nav v-if="catalogProviders.length > 8" class="mc-chips mc-chips--search" :aria-label="t('按供应商筛选')">
       <UiSelect
         v-model="providerFilter"
-        :options="[{ value: 'all', label: t('全部') }, ...providerOptions]"
+        :options="[{ value: 'all', label: t('全部') }, ...catalogProviderOptions]"
         :search-placeholder="t('搜索供应商')"
         :aria-label="t('按供应商筛选')"
         directory
@@ -137,10 +137,10 @@
         data-provider-filter="all"
         @click="providerFilter = 'all'"
       >
-        {{ t('全部') }}<i>{{ models.length }}</i>
+        {{ t('全部') }}<i>{{ catalogModels.length }}</i>
       </button>
       <button
-        v-for="provider in providers"
+        v-for="provider in catalogProviders"
         :key="provider.id"
         class="mc-chip mc-chip--provider"
         :class="{ 'is-on': providerFilter === provider.id }"
@@ -208,7 +208,7 @@
 
     <!-- ── 模型墙 ─────────────────────────────────────────────────── -->
     <div ref="wallEl" class="mc-wall" :inert="draft ? true : undefined">
-      <template v-if="providers.length">
+      <template v-if="catalogProviders.length">
         <section
           v-for="shelf in displayShelves"
           :key="shelf.id"
@@ -238,7 +238,7 @@
                 <b>{{ shelf.title }}</b>
               </span>
               <span class="mc-shelf-sub">
-                <em v-if="shelf.provider">{{ hostOf(shelf.provider.base_url) }}</em>
+                <em v-if="shelf.provider && shelf.provider.id !== MANAGED_LOCAL_PROVIDER_ID">{{ hostOf(shelf.provider.base_url) }}</em>
                 <em v-else>{{ shelf.models.length }} {{ t('个模型') }}</em>
                 <span v-if="shelf.provider" class="mc-shelf-state" :data-state="statusOf(shelf.provider.id).state" :title="statusDetail(shelf.provider.id) || statusLabel(shelf.provider.id)">
                   {{ statusLabel(shelf.provider.id) }}
@@ -736,15 +736,15 @@
             <input v-model.trim="draft.name" data-model-group-name required maxlength="80" />
           </label>
           <div class="mc-member-list">
-            <label v-for="model in models" :key="model.id" class="mc-member">
+            <label v-for="model in catalogModels" :key="model.id" class="mc-member">
               <!-- user:“存量迁移：将现有页面逐步接入统一组件库”+(模型分组保留数组多选和草稿保护) -->
-              <input v-model="draft.modelIds" class="sunday-checkbox" type="checkbox" :value="model.id" />
+              <input class="sunday-checkbox" type="checkbox" :checked="groupHasModel(draft.modelIds, model.id)" @change="setGroupMember(model.id, ($event.target as HTMLInputElement).checked)" />
               <span>
                 <b>{{ modelName(model) }}</b>
-                <small>{{ providerName(model.provider_id) }}</small>
+                <small>{{ providerName(catalogProviderId(model)) }}</small>
               </span>
             </label>
-            <span v-if="!models.length" class="mc-muted">{{ t('暂无可添加的模型') }}</span>
+            <span v-if="!catalogModels.length" class="mc-muted">{{ t('暂无可添加的模型') }}</span>
           </div>
           <footer class="mc-form-actions">
             <button class="btn btn--primary" type="button" data-model-group-members-save :disabled="saving" @click="saveGroupMembers">
@@ -780,9 +780,9 @@
         </header>
 
         <div class="mc-insp-provider">
-          <button class="mc-insp-provider-btn" type="button" @click="openProvider(selectedModel.provider_id)">
+          <button class="mc-insp-provider-btn" type="button" @click="openProvider(catalogProviderId(selectedModel))">
             <span class="mc-led" :data-state="statusOf(selectedModel.provider_id).state" aria-hidden="true" />
-            {{ providerName(selectedModel.provider_id) }}
+            {{ providerName(catalogProviderId(selectedModel)) }}
             <span class="mc-insp-provider-state">{{ statusLabel(selectedModel.provider_id) }}</span>
           </button>
         </div>
@@ -855,7 +855,7 @@
           >
             {{ t('设为兜底') }}
           </button>
-          <button class="mc-icon mc-icon--xs mc-danger" type="button" :aria-label="t('删除模型')" data-model-delete="1" @click="requestDeleteModel(selectedModel)">
+          <button v-if="!selectedModel.catalog_provider_id" class="mc-icon mc-icon--xs mc-danger" type="button" :aria-label="t('删除模型')" data-model-delete="1" @click="requestDeleteModel(selectedModel)">
             <Trash2 :size="14" aria-hidden="true" />
           </button>
         </footer>
@@ -970,7 +970,7 @@ import {
   credentialLabel, explicitManualProfile, manualProfileDefaults, hasProviderUrlPlaceholder, initialTenant,
   providerBrowseOptions, providerModelOptions, PROVIDER_API_TYPES, tenantLabel, validTenant,
 } from '@/helpers/providerTemplateEntry'
-import type { CoreModelCatalogView } from '@/composer/execution.ts'
+import { catalogModelAliases, catalogProviderId, MANAGED_LOCAL_PROVIDER_ID, type CoreModelCatalogView } from '@/composer/execution.ts'
 import type {
   CoreModelPricing,
   CoreSettingsModel,
@@ -1099,6 +1099,9 @@ const localOpen = computed({
     if (props.localEntry === 'tab') emit('update:localVisible', value)
     else localStandalone.value = value
   },
+})
+watch(localOpen, (open, wasOpen) => {
+  if (wasOpen && !open) void loadStatus()
 })
 watch(() => props.localVisible, visible => {
   if (!visible) localProvider.value = undefined
@@ -1257,7 +1260,36 @@ const groupFilterOptions = computed(() => [
   ...props.modelGroups.map(group => ({ value: group.id, label: group.name })),
 ])
 
-const providerOptions = computed(() => props.providers.map(provider => ({
+const catalogModels = computed(() => props.models.filter(model => !model.catalog_alias_of))
+const modelAliases = computed(() => catalogModelAliases(props.models))
+const canonicalModelId = (id: string) => modelAliases.value.get(id) || id
+const groupHasModel = (members: string[], id: string) => members.some(member => canonicalModelId(member) === id)
+function setGroupMember(id: string, checked: boolean) {
+  const current = draft.value
+  if (current?.kind !== 'group-members') return
+  if (checked) {
+    if (!groupHasModel(current.modelIds, id)) current.modelIds = [...current.modelIds, id]
+  } else {
+    current.modelIds = current.modelIds.filter(member => canonicalModelId(member) !== id)
+  }
+}
+
+const managedProviderIds = computed(() => new Set([
+  ...props.providers.filter(provider => provider.catalog_provider_id === MANAGED_LOCAL_PROVIDER_ID).map(provider => provider.id),
+  ...props.models.filter(model => model.catalog_provider_id === MANAGED_LOCAL_PROVIDER_ID && model.provider_id)
+    .map(model => model.provider_id!),
+]))
+const catalogProviders = computed<CoreSettingsProvider[]>(() => {
+  const providers = props.providers.filter(provider => !managedProviderIds.value.has(provider.id))
+  if (managedProviderIds.value.size) providers.push({
+    id: MANAGED_LOCAL_PROVIDER_ID, name: t('本地部署'), extra: { local_runtime: 'managed-group' },
+  })
+  return providers
+})
+const catalogProviderOptions = computed(() => catalogProviders.value.map(provider => ({
+  value: provider.id, label: provider.name || provider.id,
+})))
+const providerOptions = computed(() => props.providers.filter(mayAddModel).map(provider => ({
   value: provider.id,
   label: provider.name || provider.id,
 })))
@@ -1337,7 +1369,7 @@ const shelves = computed<ShelfModel[]>(() => {
   const normalizedQuery = query.value.toLocaleLowerCase()
   const matches = (model: CoreSettingsModel) => {
     if (!normalizedQuery) return true
-    return [model.display_name, model.model_id, model.id, model.provider_name, model.notes]
+    return [model.display_name, model.model_id, model.id, model.provider_name, providerName(catalogProviderId(model)), model.notes]
       .some(value => String(value || '').toLocaleLowerCase().includes(normalizedQuery))
   }
   const capabilityOk = (model: CoreSettingsModel) => capabilityFilter.value === 'all'
@@ -1359,18 +1391,18 @@ const shelves = computed<ShelfModel[]>(() => {
     if (a.is_default !== b.is_default) return a.is_default ? 1 : -1
     return modelName(a).localeCompare(modelName(b))
   })
-  const groupedIds = new Set(props.modelGroups.flatMap(group => group.model_ids))
+  const groupedIds = new Set(props.modelGroups.flatMap(group => group.model_ids.map(canonicalModelId)))
   const selectedGroup = props.modelGroups.find(group => group.id === groupFilter.value)
   const groupOk = (model: CoreSettingsModel) => {
     if (groupFilter.value === 'all') return true
     if (groupFilter.value === 'none') return !groupedIds.has(model.id)
-    return Boolean(selectedGroup?.model_ids.includes(model.id))
+    return Boolean(selectedGroup && groupHasModel(selectedGroup.model_ids, model.id))
   }
   const accepted = (model: CoreSettingsModel) =>
     matches(model) && capabilityOk(model) && statusOk(model.provider_id) && groupOk(model)
 
   if (props.catalogView === 'group') {
-    const providerOk = (model: CoreSettingsModel) => providerFilter.value === 'all' || model.provider_id === providerFilter.value
+    const providerOk = (model: CoreSettingsModel) => providerFilter.value === 'all' || catalogProviderId(model) === providerFilter.value
     const groupShelves: ShelfModel[] = props.modelGroups
       .filter(group => groupFilter.value === 'all' || groupFilter.value === group.id || groupFilter.value === 'none')
       .map(group => ({
@@ -1380,12 +1412,12 @@ const shelves = computed<ShelfModel[]>(() => {
         group,
         provider: null,
         title: group.name,
-        models: sortModels(props.models.filter(model =>
-          group.model_ids.includes(model.id) && providerOk(model) && accepted(model))),
+        models: sortModels(catalogModels.value.filter(model =>
+          groupHasModel(group.model_ids, model.id) && providerOk(model) && accepted(model))),
       }))
       .filter(shelf => shelf.models.length > 0 || (!query.value && activeFilterCount.value === 0))
-    const grouped = new Set(props.modelGroups.flatMap(group => group.model_ids))
-    const ungrouped = props.models.filter(model => !grouped.has(model.id) && providerOk(model) && accepted(model))
+    const grouped = new Set(props.modelGroups.flatMap(group => group.model_ids.map(canonicalModelId)))
+    const ungrouped = catalogModels.value.filter(model => !grouped.has(model.id) && providerOk(model) && accepted(model))
     if (groupFilter.value === 'all' || groupFilter.value === 'none') {
       if (ungrouped.length || !query.value) {
         groupShelves.push({
@@ -1400,14 +1432,14 @@ const shelves = computed<ShelfModel[]>(() => {
     return groupShelves
   }
 
-  const providers = props.providers.filter(provider => providerFilter.value === 'all' || provider.id === providerFilter.value)
+  const providers = catalogProviders.value.filter(provider => providerFilter.value === 'all' || provider.id === providerFilter.value)
   return providers
     .map(provider => ({
       kind: 'provider' as const,
       id: `provider:${provider.id}`,
       provider,
       title: provider.name || provider.id,
-      models: sortModels(props.models.filter(model => model.provider_id === provider.id && accepted(model))),
+      models: sortModels(catalogModels.value.filter(model => catalogProviderId(model) === provider.id && accepted(model))),
     }))
     .filter(shelf => shelf.models.length > 0 || (!query.value && activeFilterCount.value === 0))
 })
@@ -1450,12 +1482,14 @@ function usageOfProvider(id: string | undefined): { tokens: number; cost: number
 }
 
 function shelfUsage(shelf: ShelfModel): { tokens: number; cost: number | null } {
-  if (shelf.provider) return usageOfProvider(shelf.provider.id)
+  if (shelf.provider && shelf.provider.id !== MANAGED_LOCAL_PROVIDER_ID) return usageOfProvider(shelf.provider.id)
   let tokens = 0
   let cost = 0
   let priced = false
-  for (const model of shelf.models) {
-    const entry = usageOfModel(model.id)
+  const entries = shelf.provider
+    ? [...managedProviderIds.value].map(usageOfProvider)
+    : shelf.models.map(model => usageOfModel(model.id))
+  for (const entry of entries) {
     tokens += entry.tokens
     if (entry.cost !== null) {
       priced = true
@@ -1498,6 +1532,13 @@ function budgetPercent(id: string): string {
 }
 
 function statusOf(providerId: string | undefined): ProviderConnectionStatus {
+  if (providerId === MANAGED_LOCAL_PROVIDER_ID) {
+    const states = [...managedProviderIds.value].map(id => statusOf(id))
+    const online = states.find(record => record.state === 'ok')
+    if (online) return online
+    if (states.length && states.every(record => record.state === 'unreachable')) return states[0]
+    providerId = undefined
+  }
   return statuses.value[providerId || ''] || {
     state: 'unknown', detail: '', latency_ms: 0, http_status: 0, model_count: 0, checked_at: '',
   }
@@ -1518,6 +1559,8 @@ const STATUS_LABELS: Record<ProviderConnectionState, string> = {
 function statusLabel(providerId: string | undefined): string {
   const record = statusOf(providerId)
   const label = t(STATUS_LABELS[record.state])
+  if (providerId && (providerId === MANAGED_LOCAL_PROVIDER_ID || managedProviderIds.value.has(providerId))
+      && record.state === 'unreachable' && record.detail.startsWith('本地模型未启动')) return t('未启动')
   if (record.state === 'ok' && record.latency_ms) return `${label} ${record.latency_ms}ms`
   return label
 }
@@ -1540,12 +1583,13 @@ function modelName(model: CoreSettingsModel): string {
 }
 
 function providerName(id: string | undefined): string {
+  if (id === MANAGED_LOCAL_PROVIDER_ID) return t('本地部署')
   const provider = props.providers.find(item => item.id === id)
   return provider?.name || provider?.id || '—'
 }
 
 function modelsOfProvider(id: string): CoreSettingsModel[] {
-  return props.models.filter(model => model.provider_id === id)
+  return catalogModels.value.filter(model => catalogProviderId(model) === id)
 }
 
 function isVision(model: CoreSettingsModel): boolean {
@@ -1638,11 +1682,15 @@ const backgroundModelId = ref<string | null>(null)
 const backgroundModelBusy = ref(false)
 const backgroundModelError = ref('')
 const backgroundModelOptions = computed(() => {
-  const options = props.models
+  const saved = backgroundModelId.value
+  const options = catalogModels.value
     .filter((model) => model.enabled !== false && outputTypeOf(model) === 'text' &&
       props.providers.some((provider) => provider.id === model.provider_id))
-    .map((model) => ({ value: model.id, label: `${modelName(model)} · ${providerName(model.provider_id)}`, disabled: false }))
-  const saved = backgroundModelId.value
+    .map((model) => ({
+      value: saved && canonicalModelId(saved) === model.id ? saved : model.id,
+      label: modelName(model) + ' · ' + providerName(catalogProviderId(model)),
+      disabled: false,
+    }))
   if (saved && !options.some((option) => option.value === saved)) {
     options.unshift({ value: saved, label: `${saved} · ${t('不可用')}`, disabled: true })
   }
@@ -1711,7 +1759,8 @@ async function probeProvider(providerId: string): Promise<void> {
   if (!rpc.value || probingIds.has(providerId)) return
   probingIds.add(providerId)
   try {
-    const result = await rpc.value('config.providers.probe', { provider_ids: [providerId], force: true })
+    const provider_ids = providerId === MANAGED_LOCAL_PROVIDER_ID ? [...managedProviderIds.value] : [providerId]
+    const result = await rpc.value('config.providers.probe', { provider_ids, force: true })
     statuses.value = { ...statuses.value, ...((result.providers as Record<string, ProviderConnectionStatus>) || {}) }
   } catch {
     // Keep the previous state.
@@ -1746,6 +1795,7 @@ function openModel(model: CoreSettingsModel): void {
 
 function openProvider(providerId: string | undefined): void {
   if (!providerId) return
+  if (providerId === MANAGED_LOCAL_PROVIDER_ID) return openLocal()
   select({ kind: 'provider', id: providerId })
 }
 
@@ -1854,7 +1904,7 @@ function openProviderCreate(presetId?: string): void {
 // (本地模型复用目录的异步保存与错误处理，不改变已有云服务。)
 function mayAddModel(provider: CoreSettingsProvider) {
   const runtime = provider.extra?.local_runtime
-  return !runtime || (runtime === 'external' && canManageLocal.value)
+  return !runtime || ((runtime === 'external' || runtime === 'managed-group') && canManageLocal.value)
 }
 
 function openLocal(provider?: CoreSettingsProvider): void {
@@ -1868,12 +1918,7 @@ function openLocal(provider?: CoreSettingsProvider): void {
 function closeLocal(saved = false): void {
   localOpen.value = false
   if (saved) noticeText.value = t('已添加本地模型')
-  void nextTick(() => {
-    localButton.value?.focus()
-    for (const provider of props.providers) {
-      if (provider.extra?.local_runtime && provider.extra.local_runtime !== 'external') void probeProvider(provider.id)
-    }
-  })
+  void nextTick(() => localButton.value?.focus())
 }
 
 async function saveLocal(payload: CoreSettingsProviderPayload, existingId?: string) {
@@ -1884,6 +1929,7 @@ async function saveLocal(payload: CoreSettingsProviderPayload, existingId?: stri
 }
 
 function openProviderEdit(provider: CoreSettingsProvider): void {
+  if (provider.id === MANAGED_LOCAL_PROVIDER_ID) return openLocal()
   if (provider.extra?.local_runtime) return openLocal(provider)
   const extra = { ...(provider.extra || {}) }
   const budget = extra.monthly_budget_usd
@@ -1917,6 +1963,7 @@ const defaultModelFields: SuggestedModelFields = {
 const suggestedFieldsByDraft = new WeakMap<ModelDraft, SuggestedModelFields>()
 
 function openModelCreate(providerId: string): void {
+  if (providerId === MANAGED_LOCAL_PROVIDER_ID) return openLocal()
   const provider = props.providers.find(item => item.id === providerId)
   if (provider?.extra?.local_runtime) return openLocal(provider)
   openDraft({
@@ -1940,6 +1987,7 @@ function openModelCreate(providerId: string): void {
 
 /** Composer shortcut and directory buttons share the same editor and draft guard. */
 function requestModelCreate(preferredId?: string): void {
+  if (preferredId === MANAGED_LOCAL_PROVIDER_ID) return openLocal()
   const candidates = props.providers.filter(mayAddModel)
   const preferred = candidates.find(item => item.id === preferredId)
   if (preferred) return openModelCreate(preferred.id)

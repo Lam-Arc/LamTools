@@ -11,14 +11,15 @@
   <div v-if="state" class="reader" data-reader-open :data-mode="state.mode"
     role="group" :aria-label="t('朗读回复')" @keydown.esc.stop="close">
     <template v-if="state.mode === 'ask'">
-      <select v-if="state.studio || state.trained.length" v-model="state.prefs.voice" data-reader-pack :aria-label="t('朗读音色')" @change="player?.change()">
+      <select v-if="state.studio || state.trained.length || isWorkshopVoice(state.prefs.voice)" v-model="state.prefs.voice" data-reader-pack :aria-label="t('朗读音色')" @change="player?.change()">
+        <option v-if="isWorkshopVoice(state.prefs.voice)" :value="state.prefs.voice">我的音色</option>
         <option v-for="id in state.trained" :key="id" :value="id">{{ trainedVoices[id].label }}</option>
         <option v-if="state.studio" value="star">{{ state.trained.length ? t('旧版高保真') : voices.star }}</option>
       </select>
-      <span class="reader-note" role="status">{{ state.issue ? issue : t('本机合成，正文不上传') }}</span>
+      <span class="reader-note" role="status">{{ state.issue ? issue : missingLabel || t('本机合成，正文不上传') }}</span>
       <button type="button" class="reader-link" data-reader-install @click="player?.check(true)">
         <Download :size="13" aria-hidden="true" />
-        {{ isTrainedReadingVoice(state.prefs.voice) && !state.bytes ? t('安装并朗读') : t('下载并朗读') }}<template v-if="state.bytes"> · {{ size }}</template>
+        {{ (isTrainedReadingVoice(state.prefs.voice) || isWorkshopVoice(state.prefs.voice)) && !state.bytes ? t('安装并朗读') : t('下载并朗读') }}<template v-if="state.bytes"> · {{ size }}</template>
       </button>
     </template>
     <template v-else-if="state.mode === 'download' || state.mode === 'verify' || state.mode === 'extract'">
@@ -84,19 +85,23 @@ import { Download, LoaderCircle, Pause, Play, SkipBack, SkipForward, Square, Vol
 import { t } from '@/i18n/index.ts'
 import { canReadReplyLocally } from '@/speech/replyAvailability'
 import { formatSpeechDownloadBytes } from '@/speech/formatSpeechDownloadBytes'
-import { ReplyPlayback, isTrainedReadingVoice, isWorkshopVoice, preferences, rates, styles, trainedVoices, voices, type TrainedVoiceId } from '@/speech/replyPlayback'
+import { ReplyPlayback, isTrainedReadingVoice, isWorkshopVoice, preferences, rates, styles, trainedVoices, voices, sharedPlaybackMissing, type SharedPlaybackAsset, type TrainedVoiceId } from '@/speech/replyPlayback'
 
 
 const props = defineProps<{ text: string; live?: boolean; interrupted?: boolean; preview?: boolean }>()
 const supported = canReadReplyLocally()
 const player = shallowRef<ReplyPlayback>()
 const example = props.preview ? {
-  mode: 'paused' as const, index: 1, total: 5, prefs: preferences(), issue: '', progress: 0, bytes: 0, studio: true, trained: [] as TrainedVoiceId[], streaming: false,
+  mode: 'paused' as const, index: 1, total: 5, prefs: preferences(), issue: '', progress: 0, bytes: 0, missingAssets: [] as SharedPlaybackAsset[], studio: true, trained: [] as TrainedVoiceId[], streaming: false,
 } : undefined
 const state = computed(() => player.value?.state ?? example)
 const pending = computed(() => Boolean(player.value && state.value?.mode !== 'error'))
 const triggerLabel = computed(() => pending.value ? t('停止朗读') : t('朗读回复'))
 const size = computed(() => formatSpeechDownloadBytes(state.value?.bytes || 0))
+const missingLabel = computed(() => {
+  const missing = sharedPlaybackMissing(state.value?.missingAssets ?? [])
+  return missing ? '缺少' + missing : ''
+})
 const action = computed(() => state.value?.mode === 'loading' ? t('正在合成语音')
   : state.value?.mode === 'waiting' ? t('等待下一句')
   : state.value?.mode === 'paused' ? t('继续朗读') : t('暂停朗读'))
@@ -109,8 +114,13 @@ const issue = computed(() => {
     case 'memory': return t('显存不足，请释放显存后重试')
     case 'network': return t('语音包下载中断，请检查网络')
     case 'space': return t('语音包安装空间不足')
-    case 'integrity': return t('语音包校验失败，请重新下载')
+    case 'integrity': return isWorkshopVoice(state.value?.prefs.voice) ? t('音色或播报组件校验失败，请重新导入或准备。') : t('语音包校验失败，请重新下载')
     case 'install': return t('未能安装语音包')
+    case 'missing': return t('本机未找到此音色。')
+    case 'playback_setup_required': return t('本地播报资源未就绪，请在语音设置中准备后重试。')
+    case 'denied': case 'permission': return t('无法访问播报资源，请检查权限后重试。')
+    case 'cancelled': return t('准备已取消，可重新准备。')
+    case 'timeout': return t('准备播报超时，请重试。')
     default: return t('朗读中断，请重试')
   }
 })

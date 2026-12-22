@@ -28,11 +28,13 @@ from lamtools_core.context_compaction_budget import (
 )
 
 from lamtools_core.mem.settings import MEMORY_NAMESPACE, update_memory_settings
-from lamtools_core.local_models.binding import is_local, local_key
+from lamtools_core.local_models.binding import (
+    MANAGED_PROVIDER_ID, is_local, local_key, managed_endpoint, managed_identity, managed_provider_order,
+)
 
 from .automation import ASK_AUTO_CONTINUE_NAMESPACE, merge_ask_auto_continue
 from .imagegen_store import IMAGEGEN_NAMESPACE, load_imagegen_config, save_imagegen_config
-from .model_store import ModelConfig, ModelStore, make_model_record_id, normalize_pricing
+from .model_store import ModelConfig, ModelStore, make_model_record_id, normalize_pricing, retain_managed_catalog_preference
 from .model_group_store import ModelGroupRevisionConflict, ModelGroupStore
 from .network import NETWORK_NAMESPACE, merge_network
 from .provider_store import (
@@ -86,6 +88,7 @@ def build_config_operation_catalog(
             "has_api_key": bool(provider.api_key),
             # (让首次引导能区分本机免填和普通供应商缺密钥。)
             **({"key_optional": True} if is_local(provider.base_url, provider.extra) else {}),
+            **({"catalog_provider_id": MANAGED_PROVIDER_ID} if managed_identity(provider.base_url, provider.extra) else {}),
             "is_default": provider.is_default,
             "extra": provider.to_extra(),
         }
@@ -134,12 +137,13 @@ def build_config_operation_catalog(
             if not isinstance(record, dict):
                 record = {}
             state = str(record.get("state") or "unknown")
-            if is_local(provider.base_url, provider.extra):
+            if managed_identity(provider.base_url, provider.extra):
                 try:
-                    local_key(provider.base_url, provider.extra)
+                    managed_endpoint(provider.base_url, provider.extra)
+                    state, record = "ok", {"detail": "本地模型已启动", "model_count": 1}
                 except ValueError as exc:
                     state, record = "unreachable", {"detail": str(exc)}
-            elif not provider.api_key:
+            elif not is_local(provider.base_url, provider.extra) and not provider.api_key:
                 # A cached "ok" from before the key was removed is not a fact
                 # about the provider any more.
                 state = "missing_key"
@@ -323,9 +327,20 @@ def build_config_operation_catalog(
         # Ensure a unique provider id when the slug/preset id is already taken.
         store = _providers()
         existing = store.list_sync(work_root=root)
+        identity = managed_identity(base_url, local)
+        managed_providers = sorted(
+            (p for p in existing if identity is not None
+             and managed_identity(p.base_url, p.extra) == identity),
+            key=lambda p: managed_provider_order(p.id),
+        )
+        managed_saved = next(
+            (p for p in managed_providers if not _is_project_source(p.source_path, root)), None,
+        )
+        if identity and managed_saved is None:
+            provider_id = slugify(f"sunday-local-{identity[0]}-{identity[1]}")
         taken = {p.id for p in existing}
         candidate, suffix = provider_id, 2
-        while onboarding_id is None and candidate in taken:
+        while (identity is not None or onboarding_id is None) and candidate in taken:
             candidate = f"{provider_id}-{suffix}"
             suffix += 1
         provider_extra = params.get("extra") if isinstance(params.get("extra"), dict) else {}
@@ -364,7 +379,7 @@ def build_config_operation_catalog(
             ),
             extra=dict(provider_extra),
         )
-        if onboarding_id is not None:
+        if onboarding_id is not None and identity is None:
             from .provider_probe import probe_provider
 
             saved_provider = store.get_sync(provider.id, work_root=root)
@@ -382,6 +397,10 @@ def build_config_operation_catalog(
                 provider = saved_provider
             else:
                 store.write(provider, scope="global", work_root=root)
+        elif managed_saved is not None:
+            provider = replace(managed_saved, base_url=base_url)
+            if managed_saved.base_url != base_url:
+                store.write(provider, scope="global", work_root=root)
         else:
             store.write(provider, scope="global", work_root=root)
         # Nested models[] (UI preset creations) become per-model jsonc files.
@@ -397,15 +416,27 @@ def build_config_operation_catalog(
         seed_candidate = ""
         if isinstance(models_raw, list):
             model_store = _models()
-            onboarding_models = {
-                model.model_id: model for model in model_store.list_sync(work_root=root)
-                if model.provider_id == provider.id
-            } if onboarding_id is not None else {}
+            reusable = {}
+            if identity is not None or onboarding_id is not None:
+                matching_ids = {p.id for p in managed_providers} | {provider.id}
+                for saved in sorted(model_store.list_sync(work_root=root), key=lambda m: (
+                    managed_provider_order(m.provider_id), managed_provider_order(m.id),
+                )):
+                    if saved.provider_id in matching_ids:
+                        reusable.setdefault(saved.model_id, saved)
             for raw in models_raw:
                 if not isinstance(raw, dict) or not str(raw.get("model_id") or ""):
                     continue
+                if identity is not None:
+                    raw = {**raw, "provider_id": provider.id, "provider_name": provider.name}
                 model = _model_config_from_payload(raw, fallback_provider=provider)
-                saved_model = onboarding_models.get(model.model_id)
+                saved_model = reusable.get(model.model_id)
+                if (identity is not None and saved_model and model.resolved_capability == "multimodal"
+                        and saved_model.resolved_capability != "multimodal"):
+                    original = saved_model
+                    scope = "project" if _is_project_source(original.source_path, root) else "global"
+                    saved_model = replace(original, capability="multimodal")
+                    model_store.write(saved_model, scope=scope, work_root=root, original=original)
                 model.id = saved_model.id if saved_model else _unique_model_record_id(model, model_store, root)
                 # user:“优选一些模型启用，其他默认不启用”+(只给空场景播种，重试时以用户已保存的启停为准。)
                 if model.is_default and (saved_model or model).enabled and not seed_candidate:
@@ -413,8 +444,8 @@ def build_config_operation_catalog(
                 model.is_default = False  # never a global default anymore
                 if saved_model is None:
                     model_store.write(model, scope="global", work_root=root)
-                    if onboarding_id is not None:
-                        onboarding_models[model.model_id] = model
+                    if identity is not None or onboarding_id is not None:
+                        reusable[model.model_id] = model
                 created_models.append(saved_model or model)
         if seed_candidate:
             # First-run seed for scenes that have nothing remembered yet (the
@@ -564,6 +595,7 @@ def build_config_operation_catalog(
             payload.setdefault("provider_id", model.provider_id)
             updated = _model_config_from_payload(payload, fallback_provider=_fallback_provider(model))
             updated.id = model.id
+            retain_managed_catalog_preference(updated, model, params.get("enabled"), root)
             selected = params.get("is_default")
             model_store.write_managed(
                 updated, scope=scope, work_root=root, original=model,

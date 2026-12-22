@@ -362,11 +362,13 @@ class Realtime:
                     session.aligned_seen.add(marker_ms)
                 elif reason == "turn_end":
                     session.aligned_ended = True
+                whole_turn = reason == "turn_end" and session.aligned_offset == 0
                 session.aligned_offset = offset
                 # STT only publishes speech. The standard agent consumes it on
                 # its own schedule; no video decode is on this path.
                 session.main_agent.accept(f"speech:{turn}:{reason}:{marker_ms}:{offset}", text,
-                                          turn=turn, reason=reason, offset=offset, audio_ms=marker_ms)
+                                          whole_turn=whole_turn, turn=turn, reason=reason,
+                                          offset=offset, audio_ms=marker_ms)
                 speech_receipt = {"turn": turn, "offset": offset}
                 session.telemetry.setdefault("firstStableAt", _ms())
                 _trace("aligned_speech_accepted", turn=turn, reason=reason, boundary_audio_ms=marker_ms, offset=offset,

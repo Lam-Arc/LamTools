@@ -21,7 +21,7 @@
         </div>
         <div class="preview-row">
           <div class="preview-copy"><Headphones :size="16" aria-hidden="true" /><span role="status">{{ playbackStatus || backgroundDownloadStatus || '听听这个声音，再决定。' }}</span></div>
-          <button v-if="player?.state.mode === 'ask'" class="btn btn--primary" type="button" @click="player.check(true)">{{ isTrainedReadingVoice(prefs.voice) && !player.state.bytes ? '安装并试听' : '下载并试听' }}</button>
+          <button v-if="player?.state.mode === 'ask'" class="btn btn--primary" type="button" @click="player.check(true)">{{ previewPrepareLabel }}</button>
           <button v-else-if="player && player.state.mode !== 'error'" class="btn btn--secondary" type="button" @click="stop"><Square :size="14" aria-hidden="true" />停止试听</button>
           <button v-else data-voice-preview class="btn btn--primary" type="button" :disabled="missingVoice || unsupportedStudio || isRetiredReadingVoice(prefs.voice)" @click="preview()"><Play :size="14" aria-hidden="true" />试听</button>
         </div>
@@ -36,13 +36,16 @@
         <span class="workshop-entry-action">打开工坊 <ArrowUpRight :size="16" aria-hidden="true" /></span>
       </button>
       <Teleport to="body">
-        <VoiceWorkshop v-if="workshop" :previewing="!!player && player.state.mode !== 'error'" :preview-error="player?.state.mode === 'error' ? playbackStatus : ''" @close="closeWorkshop" @applied="applyVoice" @preview="previewCustom" @stop-preview="stop" />
+        <VoiceWorkshop v-if="workshop" :playback="status?.sharedPlayback"
+          :previewing="!!player && player.state.mode !== 'error'" :preview-error="player?.state.mode === 'error' ? playbackStatus : ''"
+          :preview-status="playbackStatus" :preview-needs-preparation="player?.state.mode === 'ask'" :preview-prepare-label="previewPrepareLabel"
+          @close="closeWorkshop" @applied="applyVoice" @preview="previewCustom" @stop-preview="stop" @prepare-preview="player?.check(true)" />
       </Teleport>
     </template>
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { AudioLines, ArrowUpRight, Headphones, Play, Square, Volume2 } from 'lucide-vue-next'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import UiSelect from '@/components/UiSelect.vue'
@@ -50,10 +53,10 @@ import '@/styles/sunday-controls.css'
 import VoiceWorkshop from '@/components/VoiceWorkshop.vue'
 import { t } from '@/i18n/index.ts'
 import { hasSplitNative, splitNative } from '@/split/native'
-import { availableTrainedVoices, isRetiredReadingVoice, isTrainedReadingVoice, isWorkshopVoice, preferences, rates, recommendPrimaryReadingVoice, ReplyPlayback, saveReadingPreferences, styles, trainedVoiceId, trainedVoices, trainedVoiceStatus, voices, type TrainedVoiceCatalog, type TrainedVoiceStatus } from '@/speech/replyPlayback'
+import { availableTrainedVoices, isRetiredReadingVoice, isTrainedReadingVoice, isWorkshopVoice, preferences, rates, recommendPrimaryReadingVoice, ReplyPlayback, saveReadingPreferences, styles, trainedVoiceId, trainedVoices, trainedVoiceStatus, voices, sharedPlaybackMissing, type SharedPlaybackStatus, type TrainedVoiceCatalog, type TrainedVoiceStatus } from '@/speech/replyPlayback'
 
-type Voice = { id: ReturnType<typeof preferences>['voice']; label: string }
-type Status = { busy?: boolean; checking?: boolean; phase?: string; progress?: number; pack?: string; issue?: string; ready?: boolean; studio?: { ready?: boolean; available?: boolean }; trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog }
+type Voice = { id: ReturnType<typeof preferences>['voice']; label: string; sharedPlayback?: boolean }
+type Status = { busy?: boolean; checking?: boolean; phase?: string; progress?: number; pack?: string; issue?: string; ready?: boolean; studio?: { ready?: boolean; available?: boolean }; trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog; sharedPlayback?: SharedPlaybackStatus }
 import { desktopSubtitlesSpeak, setDesktopSubtitlesSpeak } from '@/speech/subtitleVoicePreference'
 
 const subtitleSpeech = ref(desktopSubtitlesSpeak())
@@ -61,6 +64,7 @@ const prefs = reactive(preferences())
 const player = shallowRef<ReplyPlayback>()
 const status = ref<Status>()
 const custom = ref<Voice[]>([])
+const catalogLoaded = ref(false)
 const workshop = ref(false)
 const available = hasSplitNative() && typeof AudioContext !== 'undefined' && (!navigator.platform || navigator.platform === 'Win32') && !/Android/i.test(navigator.userAgent)
 let disposed = false
@@ -81,7 +85,8 @@ function chooseVoice(value: string) { prefs.voice = value as typeof prefs.voice;
 function chooseStyle(value: string) { prefs.style = value as typeof prefs.style; save() }
 function chooseRate(value: string) { prefs.rate = Number(value); save() }
 const speedOptions = computed(() => (prefs.voice === 'star' || isTrainedReadingVoice(prefs.voice)) ? [.9, 1, 1.1] : rates)
-const missingVoice = computed(() => isWorkshopVoice(prefs.voice) && !custom.value.some(voice => voice.id === prefs.voice))
+const selectedCustom = computed(() => custom.value.find(voice => voice.id === prefs.voice))
+const missingVoice = computed(() => catalogLoaded.value && isWorkshopVoice(prefs.voice) && !selectedCustom.value)
 const unsupportedStudio = computed(() => (prefs.voice === 'star' && status.value?.studio?.available === false)
   || (isTrainedReadingVoice(prefs.voice) && !!status.value && !trainedVoiceStatus(status.value, prefs.voice)?.available))
 function assetSize(bytes: number) {
@@ -89,7 +94,18 @@ function assetSize(bytes: number) {
 }
 const packStatus = computed(() => {
   if (isRetiredReadingVoice(prefs.voice)) return '此前选用的轻量音色已下线，请选择高保真音色。'
-  if (isWorkshopVoice(prefs.voice)) return missingVoice.value ? '本机未找到此音色。' : '已训练，可在本机朗读。'
+  if (isWorkshopVoice(prefs.voice)) {
+    if (missingVoice.value) return '本机未找到此音色。'
+    if (!catalogLoaded.value) return '正在检查本地音色。'
+    if (!selectedCustom.value?.sharedPlayback) return '本地音色，试听时检查播报资源。'
+    const shared = status.value?.sharedPlayback
+    if (!shared) return '正在检查本地播报组件。'
+    if (shared.issue) return errors[shared.issue] ?? '无法检查本地播报资源。'
+    if (!shared.available) return '此设备不支持本地播报。'
+    if (shared.ready) return '本地播报组件已就绪。'
+    const details = sharedPlaybackMissing(shared.missing ?? [])
+    return (details ? '缺少' + details : '本地播报资源未就绪') + (shared.bytes ? ' · 约 ' + assetSize(shared.bytes) : '')
+  }
   if (unsupportedStudio.value) return '此设备不支持高保真音色，请选轻量音色。'
   if (!status.value) return '可试听或准备语音包。'
   const trained = isTrainedReadingVoice(prefs.voice) ? trainedVoiceStatus(status.value, prefs.voice) : undefined
@@ -103,7 +119,15 @@ const packStatus = computed(() => {
   }
   return (isTrainedReadingVoice(prefs.voice) ? trained?.ready : prefs.voice === 'star' ? status.value.studio?.ready : status.value.ready) ? '语音包已就绪。' : '首次试听前需要下载语音包。'
 })
-const errors: Record<string, string> = { memory: '显存不足，请释放显存或改用轻量音色。', network: '下载中断，请检查网络后重试。', space: '语音包安装空间不足。', integrity: '语音包校验失败，请重新下载。', missing: '本机未找到此音色。' }
+const errors: Record<string, string> = {
+  memory: '显存不足，请释放显存后重试。', network: '下载中断，请检查网络或 Sunday 代理设置后重试。',
+  space: '语音包安装空间不足。', integrity: '文件校验失败，请重新导入或下载缺失组件。',
+  missing: '本机未找到此音色。', unsupported: '此设备不支持本地播报。',
+  playback_setup_required: '本地播报资源未就绪，请准备后重试。', cancelled: '准备已取消，可重新准备。',
+  denied: '下载被拒绝，请检查权限后重试。', permission: '无法访问本地文件，请检查权限后重试。',
+  install: '未能安装播报组件，请重试。', busy: '正在准备播报资源，请稍后重试。',
+  timeout: '准备播报超时，请重试。',
+}
 const backgroundDownloadStatus = computed(() => {
   const pack = status.value
   if (!pack?.busy) {
@@ -120,11 +144,20 @@ const playbackStatus = computed(() => {
   const state = player.value?.state
   if (!state) return ''
   if (state.mode === 'error') return errors[state.issue] ?? '试听未完成，请重试。'
-  if (state.mode === 'ask') return state.bytes ? '需要下载约 ' + Math.round(state.bytes / 1e6) + ' MB' : '此音色需要下载。'
+  if (state.mode === 'ask') {
+    const missing = isWorkshopVoice(state.prefs.voice) ? sharedPlaybackMissing(state.missingAssets) : ''
+    const size = state.bytes ? '需要下载约 ' + assetSize(state.bytes) : '需要准备本地播报资源。'
+    return [state.issue ? errors[state.issue] : '', missing ? '缺少' + missing : '', size].filter(Boolean).join(' · ')
+  }
   if (state.mode === 'extract') return t('正在解包')
   if (state.mode === 'verify') return t('正在校验语音包')
   if (state.mode === 'download') return t('正在下载语音包') + (state.progress > 0 ? ' · ' + Math.round(state.progress) + '%' : '')
   return state.mode === 'playing' ? '正在试听' : '正在准备试听'
+})
+const previewPrepareLabel = computed(() => {
+  const state = player.value?.state
+  return state && (isTrainedReadingVoice(state.prefs.voice) || isWorkshopVoice(state.prefs.voice)) && !state.bytes
+    ? '安装并试听' : '下载并试听'
 })
 async function refreshDownloadStatus() {
   if (disposed || statusPending) return
@@ -142,7 +175,10 @@ async function refresh() {
   await Promise.allSettled([
     refreshDownloadStatus(),
     splitNative<{voices?: Voice[]}>('native_read_aloud', { request: { kind: 'workshop_voices' } }).then(catalog => {
-      if (!disposed) custom.value = (catalog.voices ?? []).filter(v => isWorkshopVoice(v.id))
+      if (!disposed && Array.isArray(catalog.voices)) {
+        custom.value = catalog.voices.filter(v => isWorkshopVoice(v.id))
+        catalogLoaded.value = true
+      }
     }),
   ])
 }
@@ -152,16 +188,17 @@ function save(voice = false) {
   if ((prefs.voice === 'star' || isTrainedReadingVoice(prefs.voice)) && !speedOptions.value.includes(prefs.rate)) prefs.rate = 1
   saveReadingPreferences(prefs, voice)
 }
-function preview(voice = prefs.voice) {
+function preview(voice = prefs.voice, prepare = false) {
   stop()
   const next = new ReplyPlayback(() => {
     if (player.value === next) { player.value = undefined; void refresh() }
   })
   player.value = next
   Object.assign(next.state.prefs, prefs, { voice }, isWorkshopVoice(voice) ? { style: 'auto', rate: 1 } : {})
-  void next.open('你好，这是一段朗读试听。你可以选择喜欢的声音，也可以调整朗读速度。')
+  void next.open('你好，这是一段朗读试听。你可以选择自己喜欢的声音。', false, undefined, prepare)
 }
-function previewCustom(voice: string) { if (isWorkshopVoice(voice)) preview(voice) }
+function previewCustom(voice: string, prepare = false) { if (isWorkshopVoice(voice)) preview(voice, prepare) }
+watch(() => player.value?.state.mode, mode => { if (mode === 'playing' || mode === 'error' || mode === 'ask') void refreshDownloadStatus() })
 function openWorkshop() { stop(); workshop.value = true }
 function closeWorkshop() { stop(); workshop.value = false; void refresh() }
 function applyVoice() { Object.assign(prefs, preferences()); closeWorkshop() }

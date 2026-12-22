@@ -175,10 +175,15 @@ async def probe_provider(provider: Any) -> dict[str, Any]:
 
     # (本地实际探测只对当前托管进程出示临时密钥，外部本机服务不发送虚构密钥。)
     local = getattr(provider, "extra", {}) or {}
+    endpoint = None
     if local.get("local_runtime"):
-        from lamtools_core.local_models.binding import local_key
+        from lamtools_core.local_models.binding import is_published, local_key, managed_endpoint, managed_identity
         try:
-            api_key = local_key(base_url, local)
+            endpoint = managed_endpoint(base_url, local) if managed_identity(base_url, local) else None
+            if endpoint is not None:
+                base_url, api_key = endpoint.base_url, endpoint.key
+            else:
+                api_key = local_key(base_url, local)
         except ValueError as exc:
             return record("unreachable", str(exc))
     try:
@@ -200,9 +205,9 @@ async def probe_provider(provider: Any) -> dict[str, Any]:
                 follow_redirects=False,
                 **httpx_client_kwargs(models_url),
             ) as client:
-                response = await _get_models(
-                    client, models_url, headers,
-                )
+                if endpoint is not None and (not is_published(endpoint) or not endpoint.owned()):
+                    return record("unreachable", "本地部署已停止或切换，请重试。")
+                response = await _get_models(client, models_url, headers)
     except (TimeoutError, httpx.TimeoutException):
         return record("unreachable", "连接超时", reason="timeout")
     except httpx.ProxyError:

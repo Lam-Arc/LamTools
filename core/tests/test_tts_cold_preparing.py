@@ -127,7 +127,7 @@ async def test_default_reading_status_distinguishes_verification_from_a_missing_
         return {"ready": True, "available": True, "bytes": 0}
 
     monkeypatch.setattr(core.reader.studio, "status", cold_status)
-    monkeypatch.setattr(core.reader.workshop, "trained_catalog", lambda: {"sunday-trained-v1": {}})
+    monkeypatch.setattr(core.reader.workshop, "trained_catalog", lambda **_: {"sunday-trained-v1": {}})
     app = FastAPI()
     app.include_router(create_router(core, "local"))
     transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 8111))

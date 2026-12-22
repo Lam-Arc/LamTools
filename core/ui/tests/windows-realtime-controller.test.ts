@@ -41,8 +41,11 @@ function harness({autoFrame = false} = {}) {
     if(command!=='native_dictation') throw Error('Unexpected native capture IPC: '+command)
     if(args.request.kind==='feed') {
       microphones.push(args.request)
-      return {text:'A😀B tail',speaking:true,short_pause:marker,
+      if (microphones.length === 1) return {text:'A😀B tail',speaking:true,short_pause:marker,
         speech_events:[{seq:0,turn:0,kind:'stt_commit',text:'A😀B'}],native_breaks:[{turn:0,audio_ms:640,offset:3}]}
+      return {turn_done:'A😀B tail',speaking:false,
+        speech_events:[{seq:1,turn:0,kind:'stt_commit',text:' tail'},
+          {seq:2,turn:0,kind:'stt_turn_end',reason:'pause'}]}
     }
     return {ready:['mixed'],turns_ready:true}
   })
@@ -96,7 +99,7 @@ it('starts exactly the native monitor service; never uploads pixels from Windows
   expect(f.stopped).toHaveBeenCalledOnce()
 })
 
-it('does not hide speech before Core acknowledges its exact aligned offset',async()=>{
+it('preserves the live draft until Core acknowledges the complete turn by its Unicode offset',async()=>{
   const f=harness({autoFrame:true})
   const samples: STTPresentationDetail[]=[]
   const receive = (event:Event)=>samples.push((event as CustomEvent<STTPresentationDetail>).detail)
@@ -104,12 +107,15 @@ it('does not hide speech before Core acknowledges its exact aligned offset',asyn
   try {
     await f.route.start(selected)
     f.pcm(new Int16Array([9000,8000,7000,6500]))
-    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
-    expect(f.speechReceipts[0].offset).toBe(3)
     await vi.waitFor(()=>expect(samples.some(x=>x.kind==='frame'&&x.text==='A😀B tail')).toBe(true))
+    expect(f.speechReceipts).toHaveLength(0)
+    f.pcm()
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    expect(f.speechReceipts[0].offset).toBe(8)
+    expect(samples.some(x=>x.kind==='end'&&x.text==='A😀B tail')).toBe(true)
     expect(samples.some(x=>x.kind==='submit')).toBe(false)
     f.speechReceipts.shift()?.reply()
-    await vi.waitFor(()=>expect(samples.find(x=>x.kind==='submit')).toMatchObject({submitted:'A😀B',text:'tail'}))
+    await vi.waitFor(()=>expect(samples.find(x=>x.kind==='submit')).toMatchObject({submitted:'A😀B tail',text:''}))
     expect(f.bodies.every(row=>!('frame' in row))).toBe(true)
   }finally{await f.route.stop();window.removeEventListener(STT_PRESENTATION_EVENT,receive)}
 })

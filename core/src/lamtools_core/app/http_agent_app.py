@@ -36,7 +36,7 @@ from lamtools_core.llm.helpers import folded_tool_call_repair_enabled
 from lamtools_core.llm.profiles import declared_reasoning_levels, reasoning_off_supported
 from lamtools_core.config import build_config_operation_catalog
 from lamtools_core.config.provider_store import ProviderConfig, ProviderStore, mask_api_key
-from lamtools_core.local_models.binding import is_local
+from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID, is_local, managed_identity
 from lamtools_core.config.root import fallback_project_root
 from lamtools_core.update.operations import build_update_operation_catalog
 from lamtools_core.attachment import CoreAttachmentStore
@@ -2754,7 +2754,7 @@ def _register_model_operations(
     work_root: Path | str | None = None,
 ) -> None:
     from lamtools_core.config.model_group_store import ModelGroupStore
-    from lamtools_core.config.model_store import ModelConfig, ModelStore, normalize_pricing, make_model_record_id
+    from lamtools_core.config.model_store import ModelConfig, ModelStore, normalize_pricing, make_model_record_id, retain_managed_catalog_preference
     from lamtools_core.config.provider_store import ProviderStore
 
     def _store() -> ModelStore:
@@ -2857,6 +2857,7 @@ def _register_model_operations(
                     record_id = f"{base_id[:124]}-{suffix}"
                     suffix += 1
             model = _payload_model_config(record_id, payload)
+            retain_managed_catalog_preference(model, original, payload.get("enabled"), root)
             selected = payload.get("is_default")
             path = store.write_managed(
                 model, scope=scope, work_root=root, original=original,
@@ -3687,6 +3688,7 @@ def _list_llm_provider_configs() -> list[dict[str, Any]]:
             "has_api_key": bool(provider.api_key),
             # (启动与刷新返回同一免填标记，防止首次引导反复弹出。)
             **({"key_optional": True} if is_local(provider.base_url, provider.extra) else {}),
+            **({"catalog_provider_id": MANAGED_PROVIDER_ID} if managed_identity(provider.base_url, provider.extra) else {}),
             "is_default": provider.is_default,
             "extra": dict(provider.extra),
         }

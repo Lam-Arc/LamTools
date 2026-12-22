@@ -460,12 +460,13 @@ class CoreHttpLLMClient:
         extensions = await prepare_current(assembled["payload"], prepared.metadata)
         if extensions is not None:
             assembled["payload"].update(extensions.fields_for_wire())
-        endpoint = self._request_url(assembled["endpoint"])
+        route = self._managed_route(prepared)
+        endpoint = self._request_url(assembled["endpoint"], base_url=route.base_url if route else None)
         qa_headers, qa_extra = _qa.transport_fields(prepared, bool(self.config.provider_extra.get("local_runtime")))
         async with self._http_client(endpoint) as client:
             async with recorded_request(
                 client, "POST", endpoint, stream=True, context=self._forensic_context(prepared),
-                json=assembled["payload"], headers={**self._headers(prepared), **qa_headers}, **qa_extra,
+                json=assembled["payload"], headers={**self._wire_headers(prepared, route), **qa_headers}, **qa_extra,
             ) as response:
                 if qa_extra:
                     _qa.stamp("core", "response_headers", wire=prepared.metadata["_qa_realtime_wire"],
@@ -498,13 +499,14 @@ class CoreHttpLLMClient:
             assembled["payload"].update(extensions.fields_for_wire())
         provider_state: Any = None
         protocol = self._protocol()
-        endpoint = self._request_url(assembled["endpoint"])
+        route = self._managed_route(prepared)
+        endpoint = self._request_url(assembled["endpoint"], base_url=route.base_url if route else None)
         qa_headers, qa_extra = _qa.transport_fields(prepared, bool(self.config.provider_extra.get("local_runtime")))
         async with self._http_client(endpoint) as client:
             async with recorded_request(
                 client, "POST", endpoint, stream=True, context=self._forensic_context(prepared),
                 json=assembled["payload"],
-                headers={**self._headers(prepared), **qa_headers}, **qa_extra,
+                headers={**self._wire_headers(prepared, route), **qa_headers}, **qa_extra,
             ) as response:
                 if qa_extra:
                     _qa.stamp("core", "response_headers", wire=prepared.metadata["_qa_realtime_wire"],
@@ -766,8 +768,8 @@ class CoreHttpLLMClient:
             _OPENCODE_GO_BASE_URL,
         }
 
-    def _request_url(self, path: str) -> str:
-        base_url = self.config.base_url.rstrip("/")
+    def _request_url(self, path: str, *, base_url: str | None = None) -> str:
+        base_url = (base_url or self.config.base_url).rstrip("/")
         if self._uses_opencode_inference_api():
             service = {
                 "anthropic-messages": "/anthropic/v1",
@@ -811,13 +813,31 @@ class CoreHttpLLMClient:
             and (path.startswith("/inference/") or path.startswith("/zen/"))
         )
 
+    def _managed_route(self, request: LLMRequest | None):
+        from lamtools_core.local_models.binding import managed_endpoint, managed_identity
+        url, extra = self.config.base_url, self.config.provider_extra
+        if managed_identity(url, extra):
+            return managed_endpoint(url, extra, (request.model if request else "") or self.config.model_id)
+        return None
+
+    def _wire_headers(self, request: LLMRequest, route) -> dict[str, str]:
+        if route is not None:
+            from lamtools_core.local_models.binding import LocalModelUnavailableError, is_published
+            if not is_published(route):
+                raise LocalModelUnavailableError("本地部署在请求发出前已切换，请重试。")
+        # Keep subclasses' additional ownership checks (e.g. realtime) on the wire path.
+        return self._headers(request)
+
     def _headers(self, request: LLMRequest | None = None) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
         # (每次发送重验模型和进程归属；停机后绝不复用旧端口或回退到云端。)
         if self.config.provider_extra.get("local_runtime"):
             from lamtools_core.local_models.binding import local_key
-            key = local_key(self.config.base_url, self.config.provider_extra,
-                            (request.model if request else "") or self.config.model_id)
+            route = self._managed_route(request)
+            key = route.key if route is not None else local_key(
+                self.config.base_url, self.config.provider_extra,
+                (request.model if request else "") or self.config.model_id,
+            )
             if key:
                 headers["Authorization"] = f"Bearer {key}"
             return headers

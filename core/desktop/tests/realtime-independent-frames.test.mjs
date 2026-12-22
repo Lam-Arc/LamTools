@@ -19,9 +19,9 @@ const code = `export function make(stubs) {
 const { make } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
-test('pending video upload does not hold committed voice or share its native punctuation marker', async () => {
+test('pending video upload does not hold an STT-completed voice turn or share its media payload', async () => {
   const requests = [], timers = [], voiceActivity = []
-  let pcm, closeFrame
+  let pcm, closeFrame, audioReplies = 0
   const pendingFrame = new Promise(resolve => { closeFrame = resolve })
   const app = make({ REALTIME_VOICE_ACTIVITY, t: text=>text, uiLanguage: { value: "zh-CN" },
     window: { AudioContext: class {}, AudioWorkletNode: class {}, addEventListener() {}, dispatchEvent(event) {
@@ -49,9 +49,13 @@ test('pending video upload does not hold committed voice or share its native pun
         ...(row.speechNode ? { speechReceipt: {turn:row.speechNode.turn,offset:row.speechNode.offset} } : {})})}
     },
     async splitNative(_command,{request}) {
-      if(request.kind==='feed') return {speaking:true, text:'请继续。',
-        speech_events:[{kind:'stt_commit',seq:1,text:'请继续。',turn:0}],
-        native_breaks:[{turn:0,audio_ms:800,offset:4}]}
+      if(request.kind==='feed') {
+        if (++audioReplies === 1) return {speaking:true, text:'请继续。',
+          speech_events:[{kind:'stt_commit',seq:1,text:'请继续。',turn:0}],
+          native_breaks:[{turn:0,audio_ms:800,offset:4}]}
+        return {speaking:false, turn_done:'请继续。',
+          speech_events:[{kind:'stt_turn_end',seq:2,turn:0,reason:'pause'}]}
+      }
       return {ready:['mixed'],turns_ready:true}
     },
   })
@@ -66,11 +70,13 @@ test('pending video upload does not hold committed voice or share its native pun
     pcm(new Int16Array([4096]),16000)
     await tick()
     assert.deepEqual(voiceActivity, [true])
+    assert.ok(!requests.some(x=>x.speechNode),'punctuation must not reach Core before a completed turn')
+    pcm(new Int16Array([0]),16000)
+    await tick()
     const spoken=requests.find(x=>x.speechNode)
     assert.ok(spoken,'voice must reach its endpoint while video is still held')
     assert.equal(spoken.text,'请继续。')
-    assert.equal(spoken.speechNode.reason,'native_punctuation')
-    assert.equal(spoken.speechNode.audio_ms,800)
+    assert.deepEqual(spoken.speechNode,{turn:0,offset:4,reason:'turn_end'})
     assert.ok(!('frame' in spoken) && !('shortPauses' in spoken))
   } finally {
     closeFrame()

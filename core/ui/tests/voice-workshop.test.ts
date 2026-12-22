@@ -225,3 +225,74 @@ it('leaves saved voices intact after an incompatible Base or a cancelled picker'
     expect(w.get('.saved-voice').text()).toContain('Existing')
   } finally { w.unmount() }
 })
+
+
+it.each([
+  { title: 'ZIP', selector: '[data-workshop-import-lora]', command: 'pick_files',
+    selection: ['E:\\fixture\\Synthetic voice.ZIP'], paths: ['E:\\fixture\\Synthetic voice.ZIP'] },
+  { title: 'directory', selector: '[data-workshop-import-lora-folder]', command: 'pick_directory',
+    selection: 'E:\\fixture\\Synthetic voice folder', paths: ['E:\\fixture\\Synthetic voice folder'] },
+])('imports a native $title through the existing picker and the single Core import endpoint', async ({ selector, command, selection, paths }) => {
+  native.mockClear()
+  const id = 'user_' + 'c'.repeat(32)
+  const voices = [{ id, label: 'Synthetic native adapter', sharedPlayback: true }]
+  native.mockImplementation(async (actual, args) => {
+    if (actual === command) return selection
+    if (actual !== 'native_read_aloud') throw new Error('Wrong native picker: ' + actual)
+    if (args.request.kind === 'workshop_import_voice') return { importedVoice: id, voices }
+    return { ...readyWorkshop, voices: [] }
+  })
+  const w = mount(VoiceWorkshop)
+  try {
+    await flushPromises()
+    await w.get(selector).trigger('click')
+    await flushPromises()
+    expect(native).toHaveBeenCalledWith(command, {})
+    expect(native).toHaveBeenCalledWith('native_read_aloud', { request: { kind: 'workshop_import_voice', paths } })
+    expect(native.mock.calls.filter(([, args]) => args?.request?.kind === 'workshop_import_voice')).toHaveLength(1)
+    expect(w.get('.saved-voice').text()).toContain('Synthetic native adapter')
+    expect(w.emitted('applied')).toBeUndefined()
+    expect(w.emitted('preview')).toBeUndefined()
+  } finally { w.unmount() }
+})
+
+it('cancels the folder picker without submitting an import or removing existing voices', async () => {
+  native.mockClear()
+  const voices = [{ id: 'user_' + 'd'.repeat(32), label: 'Existing adapter' }]
+  native.mockImplementation(async (command, args) => {
+    if (command === 'pick_directory') return null
+    if (args.request.kind === 'workshop_import_voice') throw new Error('Must not import after cancel')
+    return { ...readyWorkshop, voices }
+  })
+  const w = mount(VoiceWorkshop)
+  try {
+    await flushPromises()
+    await w.get('[data-workshop-import-lora-folder]').trigger('click')
+    await flushPromises()
+    expect(w.get('.saved-voice').text()).toContain('Existing adapter')
+    expect(w.find('.workshop-result [role="alert"]').exists()).toBe(false)
+    expect(native.mock.calls.some(([, args]) => args?.request?.kind === 'workshop_import_voice')).toBe(false)
+  } finally { w.unmount() }
+})
+
+it.each([
+  ['import_archive', 'ZIP 结构不正确'],
+  ['import_size', '超过大小限制'],
+])('shows the exact archive error %s without applying or hiding existing voices', async (issue, message) => {
+  native.mockClear()
+  const voices = [{ id: 'user_' + 'e'.repeat(32), label: 'Existing adapter' }]
+  native.mockImplementation(async (command, args) => {
+    if (command === 'pick_files') return ['E:\\fixture\\Synthetic voice.zip']
+    if (args.request.kind === 'workshop_import_voice') return { issue }
+    return { ...readyWorkshop, voices }
+  })
+  const w = mount(VoiceWorkshop)
+  try {
+    await flushPromises()
+    await w.get('[data-workshop-import-lora]').trigger('click')
+    await flushPromises()
+    expect(w.get('.workshop-result [role="alert"]').text()).toContain(message)
+    expect(w.get('.saved-voice').text()).toContain('Existing adapter')
+    expect(w.emitted('applied')).toBeUndefined()
+  } finally { w.unmount() }
+})

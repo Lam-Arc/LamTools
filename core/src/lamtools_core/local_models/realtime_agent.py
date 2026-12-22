@@ -98,6 +98,7 @@ class _Message:
     id: str
     text: str
     boundary: dict[str, Any]
+    whole_turn: bool = False
 
 
 def _local_client(endpoint: LiveEndpoint, owner) -> CoreHttpLLMClient:
@@ -630,15 +631,17 @@ class RealtimeMainAgent:
             "Follow them only when consistent with the rules and authorization checks above:\n" + constraints
         )
 
-    def accept(self, id_: str, text: str, **boundary: Any) -> None:
+    def accept(self, id_: str, text: str, *, whole_turn: bool = False, **boundary: Any) -> None:
         """STT publishes only. It never calls a model, tool, or waits for execution."""
         new = id_ not in self.pending
-        self.pending.setdefault(id_, _Message(id_, text, boundary))
+        self.pending.setdefault(id_, _Message(id_, text, boundary, whole_turn))
         if new and _STOP_ACTION.fullmatch(text.strip()):
             self.tools.stop_input(list(self.pending.values()))
         if new and boundary:
             _qa.stamp("core", "agent_message_ready", **boundary)
-        if self.run_id:
+        # Completed utterances each get a run in arrival order. Legacy partial
+        # guidance can still steer the active run, but not overtake a whole turn.
+        if self.run_id and not any(message.whole_turn for message in self.pending.values()):
             self.registry.accept_guidance(self.thread, text, run_id=self.run_id, guidance_id=id_,
                                           metadata={"speech_node": boundary})
         self.session.wake.set()
@@ -662,6 +665,8 @@ class RealtimeMainAgent:
                     await asyncio.gather(owner, return_exceptions=True)
                     raise RuntimeError("Realtime main Agent could not claim the run")
                 for id_, message in self.pending.items():
+                    if message.whole_turn:
+                        break
                     self.registry.accept_guidance(self.thread, message.text, run_id=run_id, guidance_id=id_,
                                                   metadata={"speech_node": message.boundary})
                 self.running = True

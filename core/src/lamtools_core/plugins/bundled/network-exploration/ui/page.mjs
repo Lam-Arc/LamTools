@@ -18132,7 +18132,7 @@ var Xc = {
 	let n = e.__vccOpts || e;
 	for (let [e, r] of t) n[e] = r;
 	return n;
-}, $c = /*#__PURE__*/ Qc(Zc, [["__scopeId", "data-v-57e53b77"]]), el = { class: "sunday-status__text" }, tl = /*#__PURE__*/ Qc(/* @__PURE__ */ _r({
+}, $c = /*#__PURE__*/ Qc(Zc, [["__scopeId", "data-v-3d518b61"]]), el = { class: "sunday-status__text" }, tl = /*#__PURE__*/ Qc(/* @__PURE__ */ _r({
 	__name: "SundayStatus",
 	props: {
 		kind: {},
@@ -18144,7 +18144,7 @@ var Xc = {
 			size: e.stacked ? 40 : 18
 		}, null, 8, ["kind", "size"]), G("span", el, [qr(t.$slots, "default", {}, void 0, !0)])], 2));
 	}
-}), [["__scopeId", "data-v-e6552fb3"]]), nl = [
+}), [["__scopeId", "data-v-954c48c5"]]), nl = [
 	"disabled",
 	"aria-label",
 	"title",
@@ -18487,7 +18487,7 @@ var Xc = {
 			_: 1
 		})], 8, ["disabled"]))], 2));
 	}
-}), [["__scopeId", "data-v-daa6e54e"]]), gl = [
+}), [["__scopeId", "data-v-94699ccb"]]), gl = [
 	"checked",
 	"disabled",
 	"aria-label"

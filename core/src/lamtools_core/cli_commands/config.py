@@ -170,8 +170,15 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
     for provider in providers:
         provider_map[provider.id] = provider
         provider_map[provider.name] = provider
+    from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID
+    from lamtools_core.local_models.catalog import managed_catalog_index
+
+    # Preserve old record IDs used by turns, scene preferences and model groups.
+    managed = managed_catalog_index(models, provider_map)
+
     resolved: list[dict[str, Any]] = []
     for m in models:
+        entry = managed.get(m.id)
         provider = provider_map.get(m.provider_id) or provider_map.get(m.provider) or None
         adapter_profile = _resolve_adapter_profile(
             LLMConfig(
@@ -202,6 +209,8 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
                 "provider_id": m.provider_id or (provider.id if provider is not None else ""),
                 "provider_name": provider.name if provider is not None else m.provider,
                 "provider_api_type": provider.api_type if provider is not None else "openai",
+                **({"catalog_provider_id": MANAGED_PROVIDER_ID} if entry else {}),
+                **({"catalog_alias_of": entry.canonical_id} if entry and entry.canonical_id != m.id else {}),
                 "model_id": m.model_id,
                 "display_name": m.display_name,
                 "context_window": m.context_window,
@@ -214,7 +223,7 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
                 "reasoning_levels": declared_reasoning_levels(adapter_profile),
                 "notes": m.notes,
                 "is_default": m.is_default,
-                "enabled": m.enabled,
+                "enabled": entry.enabled if entry else m.enabled,
                 "pricing": dict(m.pricing),
                 "adapter_profile_id": m.adapter_profile_id,
                 "extra": m.to_extra(),

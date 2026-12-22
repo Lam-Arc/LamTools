@@ -86,6 +86,43 @@ async def test_next_main_agent_request_takes_all_guidance_without_interrupting_c
 
 
 @pytest.mark.asyncio
+async def test_completed_speech_turns_wait_in_order_without_merging_while_the_model_is_busy(make):
+    calls, captions = [], []
+    busy, release = asyncio.Event(), asyncio.Event()
+
+    class Caller:
+        async def stream(self, request):
+            # Full model input, not just a receipt from the transport.
+            calls.append([msg.content for msg in request.messages
+                          if msg.role == "user" and isinstance(msg.content, str)])
+            if len(calls) == 1:
+                busy.set()
+                await release.wait()
+            yield LLMStreamEvent(kind="content_delta", content="test reply")
+            yield LLMStreamEvent(kind="done", finish_reason="stop")
+
+    registry = RuntimeTaskRegistry()
+    service = Realtime(make, subtitle=captions.append, main_agent_factory=lambda service, session:
+                       RealtimeMainAgent(service, session, registry, client=Caller()))
+    phrases = ("你好，能听见吗？", "请打开 the browser。", "然后检查网络。")
+    try:
+        await service.dispatch(dict(action="start", id=ID))
+        for i, text in enumerate(phrases):
+            boundary = dict(turn=i, offset=len(text), reason="turn_end")
+            result = await service.dispatch(dict(action="input", id=ID, seq=i, text=text,
+                                                 speaking=False, speechNode=boundary))
+            assert result["speechReceipt"] == dict(turn=i, offset=len(text))
+            if i == 0:
+                await asyncio.wait_for(busy.wait(), 1)
+        assert calls == [[phrases[0]]]
+        release.set()
+        await until(lambda: len(captions) >= 3)
+        assert calls == [list(phrases[:i+1]) for i in range(3)]
+    finally:
+        await service.close()
+
+
+@pytest.mark.asyncio
 async def test_saved_realtime_constraints_run_with_new_history_for_each_session_without_warming(make, isolated_config_root):
     from lamtools_core.config.realtime_preferences import REALTIME_NAMESPACE, realtime_constraints, validated_constraints
     from lamtools_core.config.settings_store import set_setting

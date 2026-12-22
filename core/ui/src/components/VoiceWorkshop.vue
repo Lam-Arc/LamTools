@@ -55,19 +55,27 @@
       </form>
       <aside class="workshop-result" aria-label="我的音色">
         <div class="library-heading"><h3>我的音色</h3><span>{{ saved.length }}</span></div>
-        <p class="library-description">训练或导入的音色，随时可以使用。</p>
-        <button data-workshop-import-lora class="btn btn--secondary import-lora" type="button" :disabled="pending" aria-describedby="workshop-import-lora-hint" @click="importVoice"><FolderOpen :size="15" aria-hidden="true" />导入 LoRA</button>
-        <small id="workshop-import-lora-hint" class="import-lora-hint">选择 adapter.lora 和 speaker.spk，或选择 manifest.json。</small>
+        <p class="library-description">训练或导入的音色，共用本地播报资源。</p>
+        <div class="import-lora-actions" role="group" aria-label="导入 LoRA">
+          <button data-workshop-import-lora class="btn btn--secondary import-lora" type="button" :disabled="pending"
+                  aria-label="从文件或 ZIP 导入 LoRA" aria-describedby="workshop-import-lora-hint" @click="importVoice('files')">文件 / ZIP</button>
+          <button data-workshop-import-lora-folder class="btn btn--secondary import-lora" type="button" :disabled="pending"
+                  aria-label="从文件夹导入 LoRA" aria-describedby="workshop-import-lora-hint" @click="importVoice('folder')"><FolderOpen :size="15" aria-hidden="true" />文件夹</button>
+        </div>
+        <small id="workshop-import-lora-hint" class="import-lora-hint">导入 LoRA：选择音色文件夹、ZIP，或 adapter.lora 和 speaker.spk（也可选择 manifest.json）。</small>
         <p v-if="voiceImportIssue" class="issue" role="alert">{{ voiceImportIssue }}</p>
         <p v-if="voiceImportNote" data-lora-note class="completion-note" role="status">{{ voiceImportNote }}</p>
+        <p v-if="previewError" class="issue" role="alert">{{ previewError }}</p>
+        <p v-else-if="previewStatus" class="preview-status" role="status">{{ previewStatus }}</p>
+        <button v-if="previewNeedsPreparation" data-workshop-prepare-preview class="btn btn--primary stop-preview" type="button" @click="emit('prepare-preview')">{{ previewPrepareLabel || '准备并试听' }}</button>
         <button v-if="previewing" class="btn btn--secondary stop-preview" type="button" @click="emit('stop-preview')"><Square :size="13" aria-hidden="true" />停止试听</button>
         <p v-if="newVoice && !busy" class="completion-note" role="status"><Check :size="15" aria-hidden="true" />训练完成，可以试听新音色。</p>
         <div v-if="!saved.length" class="library-empty"><AudioLines :size="22" :stroke-width="1.4" aria-hidden="true" /><p>第一个声音<br />从左侧的录音开始。</p></div>
         <div v-else class="saved-voices">
           <div v-for="voice in saved" :key="voice.id" class="saved-voice">
             <span class="saved-symbol" aria-hidden="true"><AudioLines :size="22" :stroke-width="1.5" /></span>
-            <div class="saved-info"><strong>{{ voice.label }}</strong><small>本地音色</small></div>
-            <div class="saved-actions"><button class="btn btn--secondary" type="button" :disabled="(busy && !preparingSetup) || pending" @click="emit('preview', voice.id)"><Play :size="13" aria-hidden="true" />试听</button><button class="btn btn--ghost use-voice" type="button" :disabled="(busy && !preparingSetup) || pending" @click="apply(voice.id)">用这个音色朗读<ArrowRight :size="13" aria-hidden="true" /></button></div>
+            <div class="saved-info"><strong>{{ voice.label }}</strong><small>{{ playbackDetail(voice) }}</small></div>
+            <div class="saved-actions"><button class="btn btn--secondary" type="button" :disabled="(busy && !preparingSetup) || pending" @click="previewVoice(voice)"><Play :size="13" aria-hidden="true" />{{ needsPlayback(voice) ? (playback?.bytes ? '下载并试听' : '准备并试听') : '试听' }}</button><button class="btn btn--ghost use-voice" type="button" :disabled="(busy && !preparingSetup) || pending" @click="apply(voice.id)">用这个音色朗读<ArrowRight :size="13" aria-hidden="true" /></button></div>
           </div>
         </div>
         <p class="local-note"><AudioLines :size="13" aria-hidden="true" /> 训练与合成均在本机完成</p>
@@ -80,16 +88,37 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowRight, AudioLines, Check, FileAudio, FolderOpen, Plus, Play, Square, X } from 'lucide-vue-next'
 import '@/styles/sunday-controls.css'
 import { splitNative } from '@/split/native'
-import { isWorkshopVoice, saveWorkshopVoice } from '@/speech/replyPlayback'
+import { isWorkshopVoice, saveWorkshopVoice, sharedPlaybackMissing, type SharedPlaybackStatus } from '@/speech/replyPlayback'
 import { speechLabel } from '@/composer/dictationSettingsLabels'
 import { formatSpeechDownloadBytes } from '@/speech/formatSpeechDownloadBytes'
 
 interface Sample { path: string; name: string; text: string; note?: string }
-interface Voice { id: string; label: string }
+interface Voice { id: string; label: string; sharedPlayback?: boolean }
 interface Setup { state: 'ready' | 'missing' | 'unknown' | 'preparing' | 'failed'; knownBytes: number; additional: boolean; issue?: string; phase?: string; currentBytes?: number; currentTotal?: number; playbackReady?: boolean; playbackBytes?: number }
 interface Reply { setup?: Setup; checking?: boolean; busy?: boolean; phase?: string; progress?: number; issue?: string; voices?: Voice[]; transcript?: string; transcriptJob?: string; previewVoice?: string; importedVoice?: string; importedLabel?: string; existing?: boolean }
-const emit = defineEmits<{ close: []; applied: [voice: string]; preview: [voice: string]; 'stop-preview': [] }>()
-defineProps<{ previewing?: boolean; previewError?: string }>()
+const emit = defineEmits<{ close: []; applied: [voice: string]; preview: [voice: string, prepare?: boolean]; 'stop-preview': []; 'prepare-preview': [] }>()
+const props = defineProps<{
+  previewing?: boolean; previewError?: string; previewStatus?: string
+  previewNeedsPreparation?: boolean; previewPrepareLabel?: string; playback?: SharedPlaybackStatus
+}>()
+function needsPlayback(voice: Voice) {
+  return Boolean(voice.sharedPlayback && props.playback?.available && !props.playback.ready)
+}
+function playbackDetail(voice: Voice) {
+  if (!voice.sharedPlayback) return '本地音色'
+  const info = props.playback
+  if (!info) return '本地音色 · 正在检查播报资源'
+  if (info.issue === 'integrity') return '未能校验本地播报组件'
+  if (!info.available) return '此设备不支持本地播报'
+  if (info.ready) return '本地音色 · 播报组件已就绪'
+  const missing = sharedPlaybackMissing(info.missing ?? [])
+  return (missing ? '缺少' + missing : '本地播报资源未就绪') +
+    (info.bytes ? ' · 约 ' + formatSpeechDownloadBytes(info.bytes) : '')
+}
+function previewVoice(voice: Voice) {
+  if (needsPlayback(voice)) emit('preview', voice.id, true)
+  else emit('preview', voice.id)
+}
 const dialog = ref<HTMLDialogElement>()
 const name = ref('')
 const rows = ref<Sample[]>([])
@@ -201,19 +230,23 @@ const setupDetail = computed(() => {
   return estimate || '点击后检查并下载缺失组件。'
 })
 const voiceImportErrors: Record<string, string> = {
-  import_files: '请选择 adapter.lora 和 speaker.spk，或选择与它们同目录的 manifest.json。',
+  import_files: '请选择音色文件夹、一个 ZIP，或 adapter.lora 和 speaker.spk（也可选择 manifest.json）。',
+  import_archive: 'ZIP 结构不正确，请选择包含完整音色文件的原生 LoRA 压缩包。',
+  import_size: '音色文件或压缩包超过大小限制，请选择原生 LoRA 音色。',
   import_format: '这不是 Sunday 原生 LoRA，或模型参数不兼容。不支持整模和第三方 LoRA。',
   import_base: '这个 LoRA 使用的底模不同，需要 Sunday 的共享 Qwen Base。',
   import_speaker: '声纹文件不正确，请选用同一音色的 speaker.spk。',
   import_integrity: '文件与清单不一致，请选用同一份音色里的文件。',
   import_storage: '无法写入本机音色目录，请检查存储空间后重试。',
 }
-function importVoice() {
+function importVoice(source: 'files' | 'folder') {
   return act(async () => {
     voiceImportNote.value = ''
     voiceImportIssue.value = ''
     try {
-      const paths = await splitNative<string[] | null>('pick_files', {})
+      const folder = source === 'folder' ? await splitNative<string | null>('pick_directory', {}) : null
+      const paths = source === 'folder' ? (typeof folder === 'string' && folder.trim() ? [folder] : null)
+        : await splitNative<string[] | null>('pick_files', {})
       if (disposed || !paths?.length) return
       if (paths.length > 3) { voiceImportIssue.value = voiceImportErrors.import_files; return }
       const result = await call('workshop_import_voice', { paths })
@@ -223,7 +256,7 @@ function importVoice() {
         return
       }
       if (Array.isArray(result.voices)) saved.value = result.voices.filter(v => isWorkshopVoice(v?.id) && typeof v.label === 'string')
-      voiceImportNote.value = result.existing ? '此音色已在列表中。' : '已导入，可以先试听。'
+      voiceImportNote.value = result.existing ? '此音色已在列表中。' : '已导入。'
     } catch {
       if (!disposed) voiceImportIssue.value = '暂时无法导入音色，请重试。'
     }
@@ -431,11 +464,13 @@ textarea { resize:vertical; min-block-size:66px; line-height:1.6 }
 .saved-symbol { display:grid; place-items:center; inline-size:36px; block-size:36px; border-radius:50%; corner-shape: round; background:color-mix(in srgb,currentColor 6%,transparent) }
 .saved-info { min-inline-size:0 }.saved-info strong { display:block; font-size:var(--type-md); font-weight:600; overflow-wrap:anywhere }.saved-info small { display:block; margin-top:2px; font-size:var(--type-sm); color:color-mix(in srgb,currentColor 62%,transparent) }
 .saved-actions { display:flex; gap:5px; flex-wrap:wrap; grid-column:1/-1; margin-top:3px }
+.import-lora-actions { display:flex; flex-wrap:wrap; gap:6px }
 .import-lora { align-self:flex-start }
 .import-lora-hint { display:block; margin-block:6px 12px; font-size:var(--type-sm); overflow-wrap:anywhere; opacity:.75 }
 .saved-actions .btn { font-size:var(--type-sm) }.saved-actions .use-voice { padding-inline:5px }
 .local-note { display:flex; gap:6px; align-items:center; margin-top:auto; padding-top:28px; font-size:var(--type-xs); color:color-mix(in srgb,currentColor 60%,transparent) }
 .stop-preview { align-self:flex-start; margin-bottom:15px }
+.preview-status { font-size:var(--type-sm); margin-bottom:8px; overflow-wrap:anywhere }
 .completion-note { display:flex; gap:6px; font-size:var(--type-sm); margin-bottom:16px }
 .issue { padding:12px 0 0; font-size:var(--type-md); color:var(--red) }
 @media(max-width:800px) { .workshop { inline-size:calc(100vw - 24px); max-block-size:calc(100dvh - 24px) }.workshop-layout { grid-template-columns:minmax(0,1fr) 224px }.workshop-header { padding:20px }.workshop-body { padding:20px }.training-footer { padding:16px 20px }.workshop-result { padding:22px 16px }.workflow { gap:6px }.workflow > span { gap:4px } }

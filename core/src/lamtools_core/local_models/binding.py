@@ -39,11 +39,41 @@ def revoke(endpoint: LiveEndpoint | None) -> None:
         _live = None
 
 
+def is_published(endpoint: LiveEndpoint) -> bool:
+    return _live is endpoint
+
+
 def is_local(url: str, extra: Any) -> bool:
     if not isinstance(extra, dict) or extra.get("local_runtime") not in ("external", "llama", "strata"):
         return False
     match = re.fullmatch(r"http://127[.]0[.]0[.]1:([1-9][0-9]{3,4})/v1", url)
     return bool(match and 1024 <= int(match[1]) <= 65535)
+
+
+MANAGED_PROVIDER_ID = "sunday:managed-local"
+
+
+def managed_identity(url: str, extra: Any) -> tuple[str, str] | None:
+    """Stable identity of a deployment registered by the built-in manager."""
+    if not is_local(url, extra) or extra["local_runtime"] == "external":
+        return None
+    ref = extra.get("local_ref")
+    return (extra["local_runtime"], ref) if isinstance(ref, str) and ref.strip() else None
+
+
+def managed_endpoint(url: str, extra: Any, model: str = "") -> LiveEndpoint:
+    """Resolve by deployment, never by the port saved by an earlier process."""
+    identity = managed_identity(url, extra)
+    endpoint = _live
+    if (identity is None or endpoint is None or identity != (endpoint.engine, endpoint.ref)
+            or (model and endpoint.model != model) or not endpoint.owned()):
+        raise LocalModelUnavailableError("本地模型未启动或已切换，请到「模型与供应商 → 本地部署」启动对应模型。")
+    return endpoint
+
+
+def managed_provider_order(provider_id: str) -> tuple[int, str, str]:
+    # Keep original short IDs ahead of the legacy -2/-3 forks created on port changes.
+    return (len(provider_id), provider_id.casefold(), provider_id)
 
 
 def has_first_reply_budget() -> bool:
@@ -52,13 +82,12 @@ def has_first_reply_budget() -> bool:
 
 
 def first_reply_seconds(url: str, extra: Any, model: str) -> int | None:
-    endpoint = _live
-    if (not endpoint or not endpoint.first_reply_seconds or not endpoint.ref
-            or not is_local(url, extra) or endpoint.engine != extra["local_runtime"]
-            or endpoint.ref != extra.get("local_ref") or endpoint.base_url != url
-            or not model or endpoint.model != model or not endpoint.owned()):
+    if not model:
         return None
-    return endpoint.first_reply_seconds
+    try:
+        return managed_endpoint(url, extra, model).first_reply_seconds
+    except LocalModelUnavailableError:
+        return None
 
 
 def local_key(url: str, extra: dict, model: str = "") -> str:

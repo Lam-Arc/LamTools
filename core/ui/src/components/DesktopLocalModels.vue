@@ -81,12 +81,18 @@ const endpoint = computed<Live | null>(() => {
   return { model: selected.value, name: selected.value, port: Number(port.value), context: 0, engine: 'external' as const, ref: '' }
 })
 const baseUrl = computed(() => endpoint.value ? 'http://127.0.0.1:' + endpoint.value.port + '/v1' : '')
-const boundProvider = computed(() => props.providers.find(p => p.base_url === baseUrl.value
-  && p.extra?.local_runtime === endpoint.value?.engine
-  && (endpoint.value?.engine === 'external' || p.extra?.local_ref === endpoint.value?.ref)))
-const registered = computed(() => boundProvider.value && props.models.find(m =>
-  m.provider_id === boundProvider.value?.id && m.model_id === endpoint.value?.model))
-const duplicate = computed(() => !!registered.value && (registered.value.capability || "text") === (endpoint.value?.capability || "text"))
+const boundProviders = computed(() => props.providers.filter(p => endpoint.value
+  && p.extra?.local_runtime === endpoint.value.engine
+  && (endpoint.value.engine === 'external' ? p.base_url === baseUrl.value
+    : p.extra?.local_ref === endpoint.value.ref && p.base_url?.startsWith('http://127.0.0.1:'))))
+const registered = computed(() => {
+  const ids = new Set(boundProviders.value.map(p => p.id))
+  return props.models.find(m => !m.catalog_alias_of && ids.has(m.provider_id || '') && m.model_id === endpoint.value?.model)
+})
+const duplicate = computed(() => !!registered.value && (
+  endpoint.value?.capability !== 'multimodal' || registered.value.capability === 'multimodal'
+))
+const externalProviderId = computed(() => endpoint.value?.engine === 'external' ? boundProviders.value[0]?.id : undefined)
 const plan = computed(() => state.value.plan)
 // (状态来自当前实例，不用固定机器参数模拟可用空间。)
 const current = computed(() => state.value.active || state.value.loading || plan.value)
@@ -230,12 +236,12 @@ async function add() {
         : (item.engine === 'strata' ? 'Strata' : 'llama.cpp') + ' · ' + item.name,
       api_type: 'openai-compatible', base_url: baseUrl.value,
       extra: { adapter_profile_id: 'openai-compatible', local_runtime: item.engine, local_ref: item.ref },
-      models: [{ provider_id: boundProvider.value?.id || '', model_id: item.model, display_name: item.name,
+      models: [{ provider_id: externalProviderId.value || '', model_id: item.model, display_name: item.name,
         context_window: item.context, max_output_tokens: item.hf ? Math.min(2048, item.context / 4) : item.engine === 'llama' ? 2048 : 4096,
         temperature: item.temperature ?? 0.2, thinking_supported: item.tide === true, thinking_budget: 0, enabled: true,
         capability: item.capability === 'multimodal' ? 'multimodal' : 'text', is_default: !!props.firstRun, ...(item.tide ? { extra: { adapter_profile_id: 'qwen' } } : {}) }],
       ...(props.firstRun ? { onboarding_request_id: requestId ||= crypto.randomUUID() } : {}),
-    }, boundProvider.value?.id)
+    }, externalProviderId.value)
     if (!disposed) emit('saved')
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)

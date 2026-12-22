@@ -20,7 +20,8 @@ from typing import Any
 from lamtools_core.config.model_store import OUTPUT_TYPES, ModelConfig, ModelStore, normalize_output_type
 from lamtools_core.config.provider_store import ProviderConfig, ProviderStore
 
-from lamtools_core.local_models.binding import is_local
+from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID, is_local, managed_identity
+from lamtools_core.local_models.catalog import managed_catalog_index
 
 from .executor import DirectExecutor, DirectModelTarget
 from .store import DirectCallRecord, DirectCallResult, DirectCallStore
@@ -81,8 +82,10 @@ class DirectCallService:
             provider_map[provider.id] = provider
             provider_map[provider.name] = provider
         items: list[dict[str, Any]] = []
+        managed = managed_catalog_index(models, provider_map)
         for model in models:
-            if not model.enabled:
+            entry = managed.get(model.id)
+            if not (entry.enabled and entry.canonical_id == model.id if entry else model.enabled):
                 continue
             provider = provider_map.get(model.provider_id) or provider_map.get(model.provider)
             items.append({
@@ -91,6 +94,7 @@ class DirectCallService:
                 "display_name": model.display_name or model.model_id,
                 "provider_id": model.provider_id or (provider.id if provider is not None else ""),
                 "provider_name": provider.name if provider is not None else model.provider,
+                **({"catalog_provider_id": MANAGED_PROVIDER_ID} if entry else {}),
                 "output_type": normalize_output_type(model.output_type),
                 "capability": model.resolved_capability,
                 "context_window": model.context_window,
@@ -117,7 +121,15 @@ class DirectCallService:
         model = ModelStore().get_sync(model_ref, work_root=root)
         if model is None:
             raise ValueError(f"模型不存在：{model_ref}")
-        if not model.enabled:
+        provider = ProviderStore().get_sync(model.provider_id or model.provider, work_root=root)
+        enabled = model.enabled
+        if provider and managed_identity(provider.base_url, provider.extra):
+            providers = ProviderStore().list_sync(work_root=root)
+            provider_map = {key: item for item in providers for key in (item.id, item.name)}
+            entry = managed_catalog_index(ModelStore().list_sync(work_root=root), provider_map).get(model.id)
+            if entry:
+                enabled = entry.enabled
+        if not enabled:
             raise ValueError(f"模型已停用：{model.display_name or model.model_id}")
 
         prompts = _prompts(payload.get("prompts"))

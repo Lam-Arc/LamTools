@@ -215,9 +215,9 @@ test('a transcript write warning still allows live speech to reach Core',async()
 })
 
 
-test('normal realtime sends only stable model punctuation boundaries and the final STT tail',async()=>{
+test('continuous realtime speech sends once at STT turn end, not at a comma or a draft pause',async()=>{
   const speech = '去图书馆，'
-  const suffix = '借一本书'
+  const suffix = '借一本书。'
   const offset = Array.from(speech).length
   const full = speech+suffix
   const f=fallback('monitor',request=>{
@@ -238,7 +238,7 @@ test('normal realtime sends only stable model punctuation boundaries and the fin
     if(request.seq===2)return {
       text:full, speaking:true,
       speech_events:[{seq:2,turn:0,kind:'stt_commit',text:suffix}],
-      native_breaks:[{turn:0,offset,audio_ms:940}],
+      native_breaks:[{turn:0,offset,audio_ms:940},{turn:0,offset:full.length,audio_ms:1220}],
       short_pause:{turn:0,audio_ms:1500,quiet_ms:320},
       aligned_breaks:[{turn:0,offset:full.length,audio_ms:1500}],
     }
@@ -249,15 +249,12 @@ test('normal realtime sends only stable model punctuation boundaries and the fin
   f.pcm(new Int16Array([1,0])); await turn()
   assert.deepEqual(sent(),[])
   f.pcm(new Int16Array([2,0])); await turn()
-  assert.deepEqual(sent().map(x=>[x.text,x.speechNode,x.shortPauses]),[
-    [speech,{turn:0,reason:'native_punctuation',offset,audio_ms:900},undefined],
-  ])
+  assert.deepEqual(sent(),[])
   f.pcm(new Int16Array([3,0])); await turn()
-  assert.equal(sent().length,1)
+  assert.deepEqual(sent(),[])
   f.pcm(new Int16Array([4,0])); await turn()
   assert.deepEqual(sent().map(x=>[x.text,x.speechNode,x.shortPauses]),[
-    [speech,{turn:0,reason:'native_punctuation',offset,audio_ms:900},undefined],
-    [suffix,{turn:0,reason:'turn_end',offset:full.length},undefined],
+    [full,{turn:0,reason:'turn_end',offset:Array.from(full).length},undefined],
   ])
   await f.app.stop()
 })

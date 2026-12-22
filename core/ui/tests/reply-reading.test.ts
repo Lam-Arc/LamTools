@@ -633,3 +633,66 @@ it('uses the desktop entry for audio-clock captions and rotates the existing pla
     setDesktopSubtitlesSpeak(false)
   }
 })
+
+
+it('keeps the selected imported voice in the ordinary reader and installs only shared playback on approval', async () => {
+  const id = 'user_' + 'e'.repeat(32)
+  localStorage.setItem('sunday.reply-reader.v1', JSON.stringify({ voice: id }))
+  let installed = false
+  const shared = () => ({ available: true, ready: installed, bytes: installed ? 0 : 2_300_000_000,
+    runtimeReady: installed, baseReady: installed, codecReady: installed,
+    missing: installed ? [] : ['runtime', 'base', 'codec'], voiceIds: [id] })
+  send.mockImplementation(async (_name, { request }) => {
+    if (request.kind === 'install') {
+      expect(request.pack).toBe('shared-base')
+      installed = true
+    }
+    if (request.kind === 'start') { expect(request.voice).toBe(id); return { busy: false, total: 1 } }
+    if (request.kind === 'next') return frame
+    return { ...ready, sharedPlayback: shared() }
+  })
+  const w = render()
+  await w.get('[data-reader-play]').trigger('click')
+  await flushPromises()
+  expect((w.get('[data-reader-pack]').element as HTMLSelectElement).value).toBe(id)
+  expect(w.text()).toContain('共享底模')
+  expect(installed).toBe(false)
+  expect(send.mock.calls.some(([, args]) => args.request.kind === 'start')).toBe(false)
+  await w.get('[data-reader-install]').trigger('click')
+  await flushPromises()
+  expect(installed).toBe(true)
+  expect(audible).toHaveLength(1)
+  expect(JSON.parse(localStorage.getItem('sunday.reply-reader.v1')!).voice).toBe(id)
+  await w.get('[data-reader-close]').trigger('click')
+  await w.get('[data-reader-play]').trigger('click')
+  await flushPromises()
+  expect(send.mock.calls.filter(([, args]) => args.request.kind === 'install')).toHaveLength(1)
+})
+
+it('reports an absent imported voice through Core without asking to download shared resources', async () => {
+  const id = 'user_' + 'a'.repeat(32)
+  localStorage.setItem('sunday.reply-reader.v1', JSON.stringify({ voice: id }))
+  send.mockImplementation(async (_name, { request }) => request.kind === 'start'
+    ? { busy: false, issue: 'missing' }
+    : { ...ready, sharedPlayback: { available: true, ready: false, bytes: 2_300_000_000, missing: ['base'], voiceIds: [] } })
+  const w = render()
+  await w.get('[data-reader-play]').trigger('click')
+  await flushPromises()
+  expect(w.text()).toContain('本机未找到此音色')
+  expect(w.find('[data-reader-install]').exists()).toBe(false)
+  expect(send.mock.calls.some(([, args]) => args.request.kind === 'install')).toBe(false)
+})
+
+it('checks the same shared resources for realtime playback without downloading without approval', async () => {
+  const id = 'user_' + 'f'.repeat(32)
+  localStorage.setItem('sunday.reply-reader.v1', JSON.stringify({ voice: id }))
+  send.mockResolvedValue({ ...ready, sharedPlayback: { available: true, ready: false, bytes: 2_300_000_000,
+    missing: ['base'], voiceIds: [id] } })
+  const player = new ReplyPlayback(() => {})
+  try {
+    await player.openRealtime([{ playbackId: 'fixture', text: 'Synthetic test phrase.' }], () => {})
+    expect(player.state.mode).toBe('ask')
+    expect(player.state.prefs.voice).toBe(id)
+    expect(send.mock.calls.some(([, args]) => ['install', 'stream_start'].includes(args.request.kind))).toBe(false)
+  } finally { player.close() }
+})

@@ -29,14 +29,25 @@ export type TrainedVoiceStatus = {
   runtimeBytes: number; modelBytes: number; runtimeReady: boolean
 }
 export type TrainedVoiceCatalog = Partial<Record<TrainedVoiceId, TrainedVoiceStatus>>
+export type SharedPlaybackAsset = 'runtime' | 'base' | 'codec'
+export type SharedPlaybackStatus = {
+  available: boolean; ready: boolean; bytes: number; runtimeReady: boolean; baseReady: boolean; codecReady: boolean
+  missing: SharedPlaybackAsset[]; issue?: string; voiceIds: string[]; runtimeBytes?: number; modelBytes?: number
+}
+export function sharedPlaybackMissing(assets: SharedPlaybackAsset[]) {
+  const labels: Record<SharedPlaybackAsset, string> = {
+    runtime: '本地播放组件', base: '共享底模', codec: '音频编码模型',
+  }
+  return assets.map(asset => labels[asset]).filter(Boolean).join('、')
+}
 export function isTrainedReadingVoice(voice: unknown): voice is TrainedVoiceId {
   return typeof voice === 'string' && Object.hasOwn(trainedVoices, voice)
 }
 export function trainedVoiceStatus(status: { trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog } | undefined, voice: TrainedVoiceId) {
   return status?.trainedVoices?.[voice] ?? (voice === trainedVoiceId ? status?.trained : undefined)
 }
-export function recommendPrimaryReadingVoice(status: Pick<Reply, 'studio' | 'trained' | 'trainedVoices'>, saved = storedReadingVoice()) {
-  if (saved) return false
+export function recommendPrimaryReadingVoice(status: Pick<Reply, 'studio' | 'trained' | 'trainedVoices' | 'pack'>, saved = storedReadingVoice()) {
+  if (saved || status.pack === 'shared-base') return false
   const primary = trainedVoiceStatus(status, trainedVoiceId)
   return Boolean(primary?.available && (
     primary.ready ? primary.default : !status.studio?.ready
@@ -79,10 +90,11 @@ export function saveWorkshopVoice(voice: string) {
 }
 
 type Reply = {
-  busy: boolean; checking?: boolean; issue?: string; progress?: number; phase?: string; ready?: boolean; bytes?: number
+  busy: boolean; checking?: boolean; waitingForWorkshop?: boolean; issue?: string; progress?: number; phase?: string; ready?: boolean; bytes?: number
   total?: number; sampleRate?: number; pcm?: string; continues?: boolean; waiting?: boolean; finished?: boolean
   studio?: { available: boolean; ready: boolean; bytes: number }; pack?: string
   trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog
+  sharedPlayback?: SharedPlaybackStatus
   speechCue?: SpeechCue
 }
 function call(kind: string, fields: Record<string, unknown> = {}) {
@@ -168,6 +180,7 @@ export class ReplyPlayback {
   readonly state = reactive({
     mode: 'checking' as 'checking' | 'ask' | 'download' | 'verify' | 'extract' | 'loading' | 'waiting' | 'playing' | 'paused' | 'error',
     issue: '', prefs: preferences(), bytes: 0, runtimeBytes: 0, modelBytes: 0, progress: 0, index: 0, total: 0,
+    missingAssets: [] as SharedPlaybackAsset[],
     studio: false, trained: [] as TrainedVoiceId[], rich: false, streaming: false,
   })
   private run?: Run
@@ -178,6 +191,7 @@ export class ReplyPlayback {
   private correlationId?: string
   private listening = false
   private captionDuck = false
+  private prepareOnAsk = false
   private ducker?: ReturnType<typeof createCaptionDucker>
 
   get isLinkedToSubtitle() { return Boolean(this.correlationId) }
@@ -187,8 +201,9 @@ export class ReplyPlayback {
     current = this
   }
 
-  async open(markdown: string, live = false, correlationId?: string) {
+  async open(markdown: string, live = false, correlationId?: string, prepare = false) {
     this.correlationId = correlationId
+    this.prepareOnAsk = prepare
     try {
       if (markdown.length > 256 * 1024) throw new Error('long')
       if (live) {
@@ -305,6 +320,7 @@ export class ReplyPlayback {
   async check(install = false) {
     if (current !== this) return
     if (install) {
+      this.prepareOnAsk = false
       this.state.mode = 'download'
     }
     try {
@@ -312,29 +328,49 @@ export class ReplyPlayback {
         this.fail(new Error('voice_retired'))
         return
       }
-      if (isWorkshopVoice(this.state.prefs.voice)) {
-        this.state.studio = true
-        this.state.rich = true
-        await this.start()
-        return
-      }
       const choice = this.state.prefs.voice
-      const pack = isTrainedReadingVoice(choice) ? choice : 'star'
+      const pack = isWorkshopVoice(choice) ? 'shared-base' : isTrainedReadingVoice(choice) ? choice : 'star'
       const data = install ? await call('install', { pack }) : await call('status')
-      if (current !== this) return
+      if (current !== this || this.state.prefs.voice !== choice) return
       if (data.busy) {
         this.state.mode = data.phase === 'extract' || data.phase === 'verify' ? data.phase : 'download'
         this.state.progress = data.progress ?? 0
         this.timer = setTimeout(() => this.check(), 450)
         return
       }
-      if (data.checking) {
+      if (data.checking || data.waitingForWorkshop) {
         this.state.mode = 'checking'
         this.timer = setTimeout(() => this.check(), 450)
         return
       }
       this.state.studio = data.studio?.available === true
       this.state.trained = availableTrainedVoices(data)
+      this.state.missingAssets = []
+      if (isWorkshopVoice(choice)) {
+        const info = data.sharedPlayback
+        // The Core catalog contains only validated shared LoRA voices. For a
+        // legacy/removed/damaged voice let the normal start report its real result.
+        if (!info?.voiceIds?.includes(choice)) {
+          this.prepareOnAsk = false
+          this.state.rich = true
+          await this.start()
+          return
+        }
+        this.state.rich = info.ready === true
+        if (!info.available) { this.prepareOnAsk = false; this.fail(new Error(info.issue || 'unsupported')); return }
+        if (this.state.rich) { this.prepareOnAsk = false; await this.start(); return }
+        this.state.bytes = info.bytes ?? 0
+        this.state.runtimeBytes = info.runtimeBytes ?? 0
+        this.state.modelBytes = info.modelBytes ?? 0
+        this.state.missingAssets = info.missing ?? []
+        this.state.issue = (data.pack === pack ? data.issue : '') || info.issue || ''
+        this.state.mode = 'ask'
+        if (this.prepareOnAsk) {
+          this.prepareOnAsk = false
+          await this.check(true)
+        }
+        return
+      }
       // A fresh install can recommend the supported pack in the explicit download
       // prompt. Only a ready, approved pack can switch directly to playback.
       if (!install && choice === 'star' && recommendPrimaryReadingVoice(data)) {
@@ -419,6 +455,7 @@ export class ReplyPlayback {
   }
 
   change() {
+    this.prepareOnAsk = false
     const prefs = this.state.prefs
     if (prefs.voice === 'star' || isTrainedReadingVoice(prefs.voice) || isWorkshopVoice(prefs.voice)) prefs.rate = Math.max(.9, Math.min(1.1, prefs.rate))
     try { localStorage.setItem(key, JSON.stringify(this.state.prefs)) } catch { /* session only */ }

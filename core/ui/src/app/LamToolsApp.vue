@@ -1088,6 +1088,8 @@ type SessionExportExtension = 'md' | 'txt' | 'jsonl' | 'json' | 'zip'
 
 type RawModel = {
   id: string
+  catalog_provider_id?: string
+  catalog_alias_of?: string
   provider_id?: string
   model_id?: string
   display_name?: string
@@ -1107,6 +1109,7 @@ type RawModel = {
 
 type RawProvider = {
   id: string
+  catalog_provider_id?: string
   name: string
   api_type?: string
   base_url?: string
@@ -2260,7 +2263,7 @@ const defaultModelId = ref('')
 // user:“开局的引导体验极差且有bug”+(完成配置这一步需要一个可选的聊天模型和它所属服务的密钥。)
 // An already configured desktop-local model does not require a cloud key.
 const configuredChatModels = computed(() => availableModels.value.filter(model =>
-  model.enabled !== false && (!model.capability || model.capability === 'text' || model.capability === 'multimodal')
+  !model.catalog_alias_of && model.enabled !== false && (!model.capability || model.capability === 'text' || model.capability === 'multimodal')
   && availableProviders.value.some(provider => provider.id === model.provider_id && credentialsConfigured(provider)),
 ))
 const hasConfiguredProvider = computed(() => configuredChatModels.value.length > 0)

@@ -13,16 +13,14 @@ import { REALTIME_VOICE_ACTIVITY } from '@/speech/realtimeVoiceDuck'
 type SpeechEvent = { seq: number; turn: number } &
   ({ kind: 'stt_commit'; text: string } | { kind: 'stt_turn_end'; reason: 'pause' | 'stop' })
 const realtimeBoundarySource = 'stt_native_punctuation'
-type NativeBoundary = { turn: number; audio_ms: number; offset: number }
-type SpeechNode = { turn: number; reason: 'native_punctuation' | 'turn_end'; offset: number;
-  text: string; speaking: boolean; boundary?: NativeBoundary; presentation?: DictationPresentation }
-type GatedTurn = { stable: string; sent: number }
+type SpeechNode = { turn: number; offset: number; text: string; presentation?: DictationPresentation }
+type GatedTurn = { stable: string }
 type PcmChunk = { samples: Int16Array; rate: number }
 type DictationReply = {
   issue?: string
   replies?: DictationReply[]; transcript_issue?: string
   speaking?: boolean; text?: string; turn_done?: string; speech_events?: SpeechEvent[]
-  display_breaks?: number[]; native_breaks?: NativeBoundary[]
+  display_breaks?: number[]
 }
 type LiveReply = {
   ok?: boolean; state?: string; reply?: string; replySeq?: number
@@ -237,7 +235,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     if (active !== r || !r.core || r.sending ||
         !(r.speechQueue.length || frame || r.speaking !== r.lastSpeaking)) return
     const node = r.speechQueue.shift()
-    const speaking = node?.speaking ?? r.speaking
+    const speaking = !node && r.speaking
     const previousSpeaking = r.lastSpeaking
     if (!r.supportsIndependentFrames) r.frame = undefined
     r.lastSpeaking = speaking
@@ -246,8 +244,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     // A strict sequence plus at most one input in flight disambiguates retries.
     const speech = node ? {
       text: node.text,
-      speechNode: { turn: node.turn, reason: node.reason, offset: node.offset,
-        ...(node.boundary ? { audio_ms: node.boundary.audio_ms } : {}) },
+      speechNode: { turn: node.turn, reason: 'turn_end', offset: node.offset },
     } : {}
     void local('input', r, { seq: ++r.seq, ...speech, ...frame, speaking })
       .then(data => {
@@ -303,23 +300,17 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
   function turnFor(r: Run, id: number) {
     let turn = r.turnSpeech.get(id)
     if (!turn) {
-      turn = { stable: '', sent: 0 }
+      turn = { stable: '' }
       r.turnSpeech.set(id, turn)
     }
     if (r.turnSpeech.size > 8) throw Error('Unsealed speech turn queue is full')
     return turn
   }
   const contents = /[\p{L}\p{N}]/u
-  function enqueueSpeech(r: Run, id: number, turn: GatedTurn, offset: number, boundary?: NativeBoundary) {
-    const chars = Array.from(turn.stable)
-    if (!Number.isSafeInteger(offset) || offset <= turn.sent || offset > chars.length) return false
-    const text = chars.slice(turn.sent, offset).join('')
-    if (!contents.test(text)) return false
+  function enqueueSpeech(r: Run, turn: number, text: string) {
+    if (!contents.test(text)) return
     if (text.length > 1400 || r.speechQueue.length >= 32) throw Error('Stable speech queue is full')
-    turn.sent = offset
-    r.speechQueue.push({ turn: id, reason: boundary ? 'native_punctuation' : 'turn_end', offset,
-      text, speaking: !!boundary, presentation: r.presentation, boundary })
-    return true
+    r.speechQueue.push({ turn, offset: Array.from(text).length, text, presentation: r.presentation })
   }
   function onPcm(r: Run, samples: Int16Array, rate: number) {
     if (active !== r || r.abort.signal.aborted || r.micFailed || !samples.length || !Number.isFinite(rate) || rate <= 0) return
@@ -431,14 +422,10 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       if (draft) r.preview = { turn: previewTurn, raw: draft.startsWith(stable) ? draft : stable,
         breaks: reply.display_breaks ?? [] }
       r.presentation?.transcript(visibleUnsentSpeech(r.preview, r.accepted))
-      for (const boundary of [...(reply.native_breaks ?? [])].sort((a,b) =>
-        a.turn - b.turn || a.offset - b.offset)) {
-        const turn = r.turnSpeech.get(boundary.turn)
-        if (turn) enqueueSpeech(r, boundary.turn, turn, boundary.offset, boundary)
-      }
+      // Stable text and punctuation may update the preview. Only an STT endpoint commits a model input.
       for (const end of endings) {
         const turn = r.turnSpeech.get(end.turn)
-        if (turn) enqueueSpeech(r, end.turn, turn, Array.from(turn.stable).length)
+        if (turn) enqueueSpeech(r, end.turn, turn.stable)
         r.turnSpeech.delete(end.turn)
         setSpeaking(r, false, reply.turn_done)
         r.previewTurn = Math.max(r.previewTurn, end.turn + 1)

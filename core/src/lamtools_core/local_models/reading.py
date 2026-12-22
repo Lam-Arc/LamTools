@@ -27,6 +27,7 @@ from .voice_workshop import VoiceWorkshop
 # attached to the ordinary audio pull; the desktop IPC itself has a 15 s bound.
 _PREPARE_ACK_SECONDS = .12
 _PREPARE_PULL_SECONDS = 4
+_SHARED_PLAYBACK_PACK = "shared-base"
 
 
 @dataclass(slots=True)
@@ -85,7 +86,8 @@ class Reader:
         self._phase, self._progress = "", 0
         self._download_received = self._download_total = 0
         self._asset_probe: asyncio.Task | None = None
-        self._asset_catalog = {"studio": {"ready": False, "bytes": 0}, "trained": {}, "trainedVoices": {}}
+        self._asset_catalog = {"studio": {"ready": False, "bytes": 0}, "trained": {}, "trainedVoices": {},
+                               "sharedPlayback": {"available": False, "ready": False, "voiceIds": []}}
         self._child = self._pipe = None
         self._serial = threading.Lock()
         self._closed = False
@@ -104,8 +106,10 @@ class Reader:
         studio = await asyncio.to_thread(self.studio.status)
         if self._issue == "integrity" and self._install_voice == "star":
             studio["ready"] = False
-        trained_catalog = await asyncio.to_thread(self.workshop.trained_catalog)
-        return {"studio": studio, "trained": trained_catalog[trained.VOICE_ID], "trainedVoices": trained_catalog}
+        playback = await asyncio.to_thread(self.workshop.shared_playback_status)
+        trained_catalog = await asyncio.to_thread(self.workshop.trained_catalog, playback=playback)
+        return {"studio": studio, "trained": trained_catalog[trained.VOICE_ID],
+                "trainedVoices": trained_catalog, "sharedPlayback": playback}
 
     async def _status(self):
         busy = self._busy()
@@ -119,8 +123,8 @@ class Reader:
             if done:
                 if self._asset_probe is probe:
                     self._asset_probe = None
-                if not probe.cancelled():
-                    self._asset_catalog = probe.result()
+                    if not probe.cancelled():
+                        self._asset_catalog = probe.result()
             else:
                 checking = True
         studio = self._asset_catalog["studio"]
@@ -133,6 +137,8 @@ class Reader:
         try:
             if self._install_voice == "star":
                 await studio_assets.install(self.studio.pack, self._progress_report)
+            elif self._install_voice == _SHARED_PLAYBACK_PACK:
+                await self.workshop.install_shared_playback(self._progress_report, transfer=self._transfer_report)
             elif self._install_voice in trained.VOICE_IDS:
                 await self.workshop.install_trained(self._progress_report, self._install_voice,
                                                     transfer=self._transfer_report)
@@ -145,6 +151,10 @@ class Reader:
         finally:
             self._failed_phase = self._phase if self._issue else ""
             self._progress_report("", 0)
+            # An earlier inventory cannot publish stale readiness after an install.
+            probe, self._asset_probe = self._asset_probe, None
+            if probe is not None and not probe.done():
+                probe.cancel()
 
     async def _cancel(self):
         if self._busy():
@@ -240,12 +250,14 @@ class Reader:
                 config = None
             if self._closed or self.session is not session:
                 return None, "stale"
-            if custom and config is None:
-                return None, "missing"
-            if self._workshop_starting or self.workshop.training_busy():
+            if self._workshop_starting or self.workshop.training_busy() or self._busy():
                 return None, "busy"
-            if self._busy() or (not custom and not await asyncio.to_thread(
-                    studio_assets.ready, self.studio.pack, quick=True)):
+            if custom and config is None:
+                if voice not in trained.VOICE_IDS:
+                    issue = await asyncio.to_thread(self.workshop.voice_playback_issue, voice)
+                    return None, issue if self.session is session else "stale"
+                return None, "missing"
+            if not custom and not await asyncio.to_thread(studio_assets.ready, self.studio.pack, quick=True):
                 return None, "missing"
             # The private S2 path and a managed, resident Tide use the same GPU.
             # Keep its original lossless handoff ahead of any audio render.
@@ -293,7 +305,7 @@ class Reader:
         if self._workshop_starting or self.workshop.training_busy():
             return _error("busy")
         if self._busy():
-            return _error("missing")
+            return _error("busy")
         clauses: list[Clause] = []
         if not streaming:
             try:
@@ -490,7 +502,8 @@ class Reader:
         if kind == "install" and req.get("pack") == "light":
             return _error("voice_retired")
         if (kind in ("status", "cancel_install") and len(req) == 1
-                or kind == "install" and set(req) <= {"kind", "pack"} and req.get("pack", "star") in ("star", *trained.VOICE_IDS)):
+                or kind == "install" and set(req) <= {"kind", "pack"}
+                 and req.get("pack", "star") in ("star", _SHARED_PLAYBACK_PACK, *trained.VOICE_IDS)):
             if kind != "status":
                 # Popup and Settings can request the same resources together.
                 # Hold the admission lock across slow hardware/status checks.
@@ -499,10 +512,14 @@ class Reader:
                         await self._cancel()
                     elif not self._busy():
                         pack = req.get("pack", "star")
-                        if pack in trained.VOICE_IDS and self.workshop.preparing():
+                        if pack != "star" and self.workshop.preparing():
                             return _error("busy")
                         if pack == "star" and not self.studio.available:
                             return _error("unsupported")
+                        if pack == _SHARED_PLAYBACK_PACK:
+                            playback = await asyncio.to_thread(self.workshop.shared_playback_status)
+                            if not playback["available"]:
+                                return _error(playback.get("issue", "unsupported"))
                         if pack in trained.VOICE_IDS and not (await asyncio.to_thread(self.workshop.trained_status, pack))["available"]:
                             return _error("unsupported")
                         if self._closed:

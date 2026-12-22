@@ -117,16 +117,16 @@
                   v-for="option in displayedModelOptions"
                   :key="option.value"
                   class="core-model-thinking-menu__option"
-                  :class="{ 'is-selected': option.value === modelValue, disabled: option.disabled }"
+                  :class="{ 'is-selected': coreModelOptionMatches(option, modelValue), disabled: option.disabled }"
                   type="button"
-                  :aria-pressed="option.value === modelValue ? 'true' : 'false'"
+                  :aria-pressed="coreModelOptionMatches(option, modelValue) ? 'true' : 'false'"
                   :disabled="option.disabled"
                   :data-model-thinking-model-option="option.value"
                   @click="selectModel(option)"
                 >
                   <span class="core-model-thinking-menu__option-label">{{ option.label }}</span>
                   <Check
-                    v-if="option.value === modelValue"
+                    v-if="coreModelOptionMatches(option, modelValue)"
                     class="core-model-thinking-menu__check"
                     :size="14"
                     :stroke-width="2.4"
@@ -183,7 +183,8 @@ import { t } from '@/i18n/index.ts'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { gsap } from 'gsap'
 import { Brain, Check, ChevronDown, Plus  } from 'lucide-vue-next'
-import { normalizeCoreThinkingMode, type CoreModelCatalogView, type CoreSelectOption, type CoreThinkingMode, type CoreThinkingModeOption } from '@/composer/execution.ts'
+import { normalizeCoreThinkingMode, type CoreModelCatalogView, type CoreSelectOption,
+  coreModelOptionMatches, type CoreThinkingMode, type CoreThinkingModeOption } from '@/composer/execution.ts'
 import { thinkingLevelColor } from '@/composer/thinkingPalette.ts'
 import CoreModelCatalogViewToggle from '@/components/CoreModelCatalogViewToggle.vue'
 import ThinkingIntensitySlider from '@/components/ThinkingIntensitySlider.vue'
@@ -257,7 +258,7 @@ const HOVER_HIDE_DELAY = 140
 const particlesOn = ref(true)
 
 const modelLabel = computed(() => {
-  const option = props.modelOptions.find((item) => item.value === props.modelValue)
+  const option = props.modelOptions.find((item) => coreModelOptionMatches(item, props.modelValue))
   return option?.selectedLabel || option?.label || defaultUiText(props.modelAriaLabel, "模型")
 })
 
@@ -319,7 +320,7 @@ const activeGroupLabel = computed(() => (
 ))
 
 function groupKeyForModel(value: string): string {
-  const group = modelOptionGroups.value.find((item) => item.options.some((option) => option.value === value))
+  const group = modelOptionGroups.value.find((item) => item.options.some((option) => coreModelOptionMatches(option, value)))
   if (!group) return ''
   if (props.catalogView === 'group' && (group.key === DEFAULT_GROUP_KEY || group.key === UNGROUPED_GROUP_KEY)) {
     return OTHER_GROUP_KEY
@@ -595,7 +596,7 @@ function addModel(): void {
 
 function selectModel(option: CoreSelectOption): void {
   if (props.disabled || option.disabled) return
-  emit('update:modelValue', option.value)
+  if (!coreModelOptionMatches(option, props.modelValue)) emit('update:modelValue', option.value)
   if (props.modelOnly) { close(true); return }
   void nextTick(scrollSelectedModel)
 }

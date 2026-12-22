@@ -18,7 +18,9 @@ import threading
 import time
 import unicodedata
 from uuid import uuid4
+from stat import S_ISREG, S_IFMT
 import wave
+from zipfile import ZipFile
 
 import httpx
 
@@ -32,6 +34,10 @@ from lamtools_voice.training_transcript import transcribe_audio
 _ID = re.compile(r"user_[0-9a-f]{32}\Z")
 _EXTENSIONS = {".wav", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".webm"}
 _MAX_SAMPLE = 120_000_000
+_VOICE_PART_LIMITS = {"manifest.json": 2048, shared.ADAPTER: shared.MAX_BYTES, shared.SPEAKER: 8192}
+# Allow ordinary ZIP metadata and ancillary documents without accepting an
+# arbitrarily large container for a three-file adapter.
+_MAX_VOICE_ARCHIVE = sum(_VOICE_PART_LIMITS.values()) + 4 * 1024**2
 _STT_ERRORS = {"missing", "integrity", "format", "too_long", "no_speech", "invalid", "unsupported", "engine", "timeout"}
 _JOB_ERRORS = {"unsupported", "memory", "space", "runtime", "network", "integrity", "cancelled",
                "few_samples", "gpu", "audio", "codec", "base", "train", "speaker", "quality", "timeout", "format",
@@ -140,26 +146,35 @@ def _result(model_dir, label, *, compact=False):
     (model_dir / "manifest.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf8")
 
 
-def _manifest(directory):
+def _manifest(directory, *, strict=False):
     try:
         raw = directory / "manifest.json"
         if raw.is_symlink() or raw.stat().st_size > 2048 or directory.is_symlink() or directory.is_junction():
-            return None
+            raise ValueError("integrity")
         data = json.loads(raw.read_bytes())
         version = data.get("version")
         if type(version) is not int or version not in (1, 2) or _valid_name(data["label"]) != data["label"]:
-            return None
+            raise ValueError("integrity")
         if version == 2 and data.get("base_sha256") != shared.BASE_SHA256:
-            return None
+            raise ValueError("integrity")
         file = shared.ADAPTER if version == 2 else "talker.gguf"
         if set(data["sha256"]) != {file, shared.SPEAKER} or any(
             not isinstance(v, str) or not re.fullmatch("[0-9a-f]{64}", v) for v in data["sha256"].values()
         ):
-            return None
-        if any(not (directory / k).is_file() or (directory / k).is_symlink() for k in data["sha256"]):
-            return None
+            raise ValueError("integrity")
+        for name in data["sha256"]:
+            asset = directory / name
+            if asset.is_symlink():
+                raise ValueError("integrity")
+            asset.stat()  # Missing files have a different remedy from corrupt metadata.
+            if not asset.is_file():
+                raise ValueError("integrity")
         return data
+    except FileNotFoundError:
+        return None
     except (KeyError, AttributeError, TypeError, ValueError, OSError):
+        if strict:
+            raise ValueError("integrity") from None
         return None
 
 
@@ -179,16 +194,106 @@ def _read_external(path, limit, issue):
     return data
 
 
-def _external_voice_files(selected):
+def _selected_voice_paths(selected):
     if not isinstance(selected, list) or not 1 <= len(selected) <= 3:
         raise ValueError("import_files")
-    paths = {}
+    result = []
     for value in selected:
         if not isinstance(value, str) or not 0 < len(value) <= 4096 or "\0" in value:
             raise ValueError("import_files")
         path = Path(value)
         if not path.is_absolute() or path.drive.startswith("\\\\") or ":" in str(path)[len(path.drive):]:
             raise ValueError("import_files")
+        try:
+            result.append(_safe_dir(path))
+        except ValueError:
+            raise ValueError("import_files") from None
+    return result
+
+
+def _external_voice_manifest(raw):
+    try:
+        document = json.loads(raw)
+        if not isinstance(document, dict) or type(document.get("version")) is not int or document["version"] != 2:
+            raise ValueError("import_format")
+        if document.get("base_sha256") != shared.BASE_SHA256:
+            raise ValueError("import_base")
+        digests = document.get("sha256")
+        if (not isinstance(digests, dict) or set(digests) != {shared.ADAPTER, shared.SPEAKER}
+                or any(not isinstance(v, str) or len(v) != 64
+                       or any(c not in "0123456789abcdef" for c in v) for v in digests.values())):
+            raise ValueError("import_format")
+        return document, _valid_name(document.get("label"))
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError(str(exc) if str(exc) == "import_base" else "import_format") from None
+
+
+def _zip_voice_parts(path):
+    if not path.is_file():
+        raise ValueError("import_files")
+    try:
+        with path.open("rb") as source:
+            if os.fstat(source.fileno()).st_size > _MAX_VOICE_ARCHIVE:
+                raise ValueError("import_size")
+            with ZipFile(source) as archive:
+                groups = {}
+                for entry in archive.infolist():
+                    if entry.is_dir():
+                        continue
+                    parts = entry.filename.split("/")
+                    name = parts[-1].casefold()
+                    if name not in _VOICE_PART_LIMITS:
+                        continue
+                    if (len(parts) > 2 or any(part in ("", ".", "..") or "\\" in part or ":" in part
+                                              for part in parts)):
+                        raise ValueError("import_archive")
+                    group = groups.setdefault(tuple(parts[:-1]), {})
+                    if name in group:
+                        raise ValueError("import_archive")
+                    group[name] = entry
+                matches = [group for group in groups.values() if _VOICE_PART_LIMITS.keys() <= group.keys()]
+                if len(matches) != 1:
+                    raise ValueError("import_archive")
+                result = {}
+                # ZIP paths are never used as filesystem destinations. Read
+                # only the expected files and bound decompression of each.
+                for name, entry in matches[0].items():
+                    limit = _VOICE_PART_LIMITS[name]
+                    if entry.file_size > limit:
+                        raise ValueError("import_size")
+                    mode = entry.external_attr >> 16
+                    if (not entry.file_size or entry.flag_bits & 1
+                            or (S_IFMT(mode) and not S_ISREG(mode))):
+                        raise ValueError("import_archive")
+                    with archive.open(entry) as member:
+                        raw = member.read(limit + 1)
+                    if len(raw) != entry.file_size:
+                        raise ValueError("import_archive")
+                    result[name] = raw
+                return result
+    except ValueError as exc:
+        if str(exc) in {"import_size", "import_archive"}:
+            raise
+        raise ValueError("import_archive") from None
+    except Exception:
+        # The ZIP decoder may reject corrupt members with a format-specific
+        # exception (CRC, decompressor, unsupported compression, or I/O).
+        raise ValueError("import_archive") from None
+
+
+def _external_voice_files(selected):
+    selected = _selected_voice_paths(selected)
+    if len(selected) == 1:
+        origin, = selected
+        if origin.is_dir():
+            selected = [origin / "manifest.json"]
+        elif origin.suffix.casefold() == ".zip":
+            data = _zip_voice_parts(origin)
+            document, label = _external_voice_manifest(data.pop("manifest.json"))
+            return data, document, label
+
+    paths = {}
+    for path in selected:
         suffix = path.suffix.lower()
         name = ("manifest.json" if path.name.lower() == "manifest.json" else
                 shared.ADAPTER if suffix == ".lora" else shared.SPEAKER if suffix == ".spk" else "")
@@ -201,20 +306,7 @@ def _external_voice_files(selected):
     required = {shared.ADAPTER, shared.SPEAKER}
     document = None
     if manifest is not None:
-        try:
-            document = json.loads(_read_external(manifest, 2048, "import_format"))
-            if not isinstance(document, dict) or type(document.get("version")) is not int or document["version"] != 2:
-                raise ValueError("import_format")
-            if document.get("base_sha256") != shared.BASE_SHA256:
-                raise ValueError("import_base")
-            digests = document.get("sha256")
-            if (not isinstance(digests, dict) or set(digests) != required
-                    or any(not isinstance(v, str) or len(v) != 64 or
-                           any(c not in "0123456789abcdef" for c in v) for v in digests.values())):
-                raise ValueError("import_format")
-            label = _valid_name(document.get("label"))
-        except (UnicodeError, ValueError) as exc:
-            raise ValueError(str(exc) if str(exc) in {"import_files", "import_base"} else "import_format") from None
+        document, label = _external_voice_manifest(_read_external(manifest, _VOICE_PART_LIMITS["manifest.json"], "import_format"))
         if not paths:
             paths = {name: manifest.parent / name for name in required}
     else:
@@ -227,7 +319,10 @@ def _external_voice_files(selected):
             label = "导入音色"
     if set(paths) != required:
         raise ValueError("import_files")
-    return paths, document, label
+    files = {name: _read_external(path, _VOICE_PART_LIMITS[name],
+                                  "import_speaker" if name == shared.SPEAKER else "import_format")
+             for name, path in paths.items()}
+    return files, document, label
 
 
 def _subprocess_env(*, cuda=False):
@@ -294,7 +389,8 @@ class VoiceWorkshop:
             for item in self.voices.iterdir():
                 if not _ID.fullmatch(item.name) or not (row := _manifest(item)):
                     continue
-                rows[item.name] = {"id": item.name, "label": row["label"]}
+                rows[item.name] = {"id": item.name, "label": row["label"],
+                                   **({"sharedPlayback": True} if row["version"] == 2 else {})}
         if private := self._private_s2.entry():
             rows[private["id"]] = private
         return sorted(rows.values(), key=lambda x: (x["label"].casefold(), x["id"]))
@@ -524,43 +620,61 @@ class VoiceWorkshop:
     def trained_status(self, voice_id=trained.VOICE_ID):
         return self.trained_catalog((voice_id,))[voice_id]
 
-    def trained_catalog(self, voice_ids=trained.VOICE_IDS):
-        unavailable = {"available": False, "ready": False, "default": False, "bytes": 0,
-                       "runtimeBytes": 0, "modelBytes": 0, "runtimeReady": False}
-        catalog = {voice_id: dict(unavailable) for voice_id in voice_ids}
+    def shared_playback_status(self):
+        """The shared runtime/weights are independent of any preset or training kit."""
+        status = {"available": False, "ready": False, "defaultEligible": False, "bytes": 0,
+                  "runtimeBytes": 0, "modelBytes": 0, "runtimeReady": False, "baseReady": False,
+                  "codecReady": False, "missing": []}
+        try:
+            status["voiceIds"] = [row["id"] for row in self._catalog() if row.get("sharedPlayback")]
+        except (OSError, ValueError):
+            status["voiceIds"] = []
         try:
             spec, info = trained_assets.compatible_release()
             if spec is None:
-                return catalog
+                return {**status, "issue": "unsupported"}
             native_ready, runtime_bytes = trained_assets.runtime_status(self._trained_store, spec)
             base, codec = self._trained_models()
+            model_bytes = sum(assets.pinned_remaining(self.assets, item.digest, item.size)
+                              for item, cached in ((assets.BASE, base), (studio_assets.CODEC, codec))
+                              if cached is None)
+            runtime_bytes = trained_assets.runtime_remaining(self._trained_store, spec, runtime_bytes)
         except (OSError, ValueError):
+            return {**status, "issue": "integrity"}
+        missing = [key for key, ready in (("runtime", native_ready), ("base", base), ("codec", codec)) if not ready]
+        ready = not missing
+        default_eligible = ready and info.get("vramFreeMiB", 0) >= trained.MIN_FREE_GPU_MIB
+        return {**status, "available": True, "ready": ready, "defaultEligible": default_eligible,
+                "bytes": runtime_bytes + model_bytes, "runtimeBytes": runtime_bytes, "modelBytes": model_bytes,
+                "runtimeReady": native_ready, "baseReady": base is not None, "codecReady": codec is not None,
+                "missing": missing}
+
+    def trained_catalog(self, voice_ids=trained.VOICE_IDS, *, playback=None):
+        unavailable = {"available": False, "ready": False, "default": False, "bytes": 0,
+                       "runtimeBytes": 0, "modelBytes": 0, "runtimeReady": False}
+        catalog = {voice_id: dict(unavailable) for voice_id in voice_ids}
+        playback = self.shared_playback_status() if playback is None else playback
+        if not playback["available"]:
             return catalog
-        model_bytes = sum(assets.pinned_remaining(self.assets, item.digest, item.size)
-                          for item, cached in ((assets.BASE, base), (studio_assets.CODEC, codec))
-                          if cached is None)
-        models_ready = base is not None and codec is not None
-        runtime_bytes = trained_assets.runtime_remaining(self._trained_store, spec, runtime_bytes)
         for voice_id in voice_ids:
             try:
                 trained.artifacts(voice_id)
             except (OSError, ValueError):
                 continue
-            catalog[voice_id] = {
-                "available": True, "ready": native_ready and models_ready,
-                "default": voice_id == trained.VOICE_ID and trained.DEFAULT_APPROVED and native_ready
-                and info.get("vramFreeMiB", 0) >= trained.MIN_FREE_GPU_MIB,
-                "bytes": runtime_bytes + model_bytes,
-                "runtimeBytes": runtime_bytes, "modelBytes": model_bytes, "runtimeReady": native_ready,
-            }
+            catalog[voice_id] = {**{key: playback[key] for key in unavailable if key != "default"},
+                                 "default": voice_id == trained.VOICE_ID and trained.DEFAULT_APPROVED
+                                 and playback["defaultEligible"]}
         return catalog
 
     async def install_trained(self, progress, voice_id=trained.VOICE_ID, *, transfer=None):
-        # Explicit reading-pack setup only. No Workshop/Python/Torch preparation.
+        await asyncio.to_thread(trained.artifacts, voice_id)
+        await self.install_shared_playback(progress, transfer=transfer)
+
+    async def install_shared_playback(self, progress, *, transfer=None):
+        # The same playback-only installer serves presets and imported adapters.
         spec, _ = await asyncio.to_thread(trained_assets.compatible_release)
         if spec is None:
             raise ValueError("unsupported")
-        await asyncio.to_thread(trained.artifacts, voice_id)
         target = _safe_dir(self.assets)
         target.mkdir(parents=True, exist_ok=True)
         _, runtime_bytes = await asyncio.to_thread(trained_assets.runtime_status, self._trained_store, spec)
@@ -650,6 +764,38 @@ class VoiceWorkshop:
                     pass
                 await proc.wait()
 
+    def _shared_voice_files(self, folder, record):
+        adapter, speaker = folder / shared.ADAPTER, folder / shared.SPEAKER
+        key = tuple(record["sha256"][p.name] for p in (adapter, speaker))
+        for path, digest in zip((adapter, speaker), key):
+            file, stat = shared._metadata(path)
+            shared.verified(file, digest, stat.st_size)
+        shared.read(adapter)
+        shared.validate_speaker(speaker)
+        return adapter, speaker, key
+
+    def voice_playback_issue(self, voice):
+        """Explain a failed custom-voice resolution without fetching any assets."""
+        if not isinstance(voice, str) or not _ID.fullmatch(voice):
+            return "missing"
+        if (private := self._private_s2.entry()) and private["id"] == voice:
+            return "runtime"
+        try:
+            folder = _safe_dir(self.voices / voice)
+            record = _manifest(folder, strict=True)
+            if record is None:
+                return "missing"
+            if record["version"] != 2:
+                return "runtime"
+            self._shared_voice_files(folder, record)
+            if trained_assets.compatible_release()[0] is None:
+                return "unsupported"
+            return "playback_setup_required"
+        except FileNotFoundError:
+            return "missing"
+        except (OSError, ValueError):
+            return "integrity"
+
     def voice_config(self, voice):
         """Only a local registry can bind a web-facing ID to native assets."""
         if not isinstance(voice, str) or not _ID.fullmatch(voice):
@@ -666,16 +812,12 @@ class VoiceWorkshop:
         if record["version"] == 2:
             try:
                 folder = _safe_dir(folder)
-                adapter, speaker = folder / shared.ADAPTER, folder / shared.SPEAKER
-                key = tuple(record["sha256"][p.name] for p in (adapter, speaker))
-                for path, digest in zip((adapter, speaker), key):
-                    file, stat = shared._metadata(path)
-                    shared.verified(file, digest, stat.st_size)
-                shared.read(adapter)
-                shared.validate_speaker(speaker)
+                adapter, speaker, key = self._shared_voice_files(folder, record)
                 resolved = self._shared_playback()
                 if resolved is None:
                     return None
+                # Only the native talker can tell whether a cold GPU worker is
+                # needed. A warm shared worker already owns its allocation.
                 resolved.pop("free_mib")
                 return {**resolved, "backend": "shared-base-v1", "adapter": adapter,
                         "speaker": speaker, "config_key": key}
@@ -785,8 +927,7 @@ class VoiceWorkshop:
                 with tempfile.TemporaryDirectory(prefix=".import-voice-", dir=self.voices) as temp:
                     staged = Path(temp) / "voice"
                     staged.mkdir()
-                    for name, limit in ((shared.ADAPTER, shared.MAX_BYTES), (shared.SPEAKER, 8192)):
-                        raw = _read_external(sources[name], limit, "import_speaker" if name == shared.SPEAKER else "import_format")
+                    for name, raw in sources.items():
                         (staged / name).write_bytes(raw)
                     with (staged / shared.ADAPTER).open("rb") as handle:
                         header = handle.read(shared.HEADER.size)

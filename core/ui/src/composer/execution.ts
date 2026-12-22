@@ -36,6 +36,8 @@ export type CoreReasoningLevelDeclaration =
 export interface CoreExecutionModelSource {
   id?: string
   provider_id?: string
+  catalog_provider_id?: string
+  catalog_alias_of?: string
   model_id?: string
   display_name?: string
   enabled?: boolean
@@ -66,6 +68,7 @@ export interface CoreSelectOption {
   value: string
   label: string
   selectedLabel?: string
+  aliasValues?: string[]
   group?: string
   groupKey?: string
   disabled?: boolean
@@ -140,6 +143,22 @@ export function coreModelDisplayLabel(model: CoreExecutionModelSource | null | u
   return String(model.display_name || model.model_id || model.id || '')
 }
 
+export const MANAGED_LOCAL_PROVIDER_ID = 'sunday:managed-local'
+
+export function catalogProviderId(model: CoreExecutionModelSource): string {
+  return model.catalog_provider_id || model.provider_id || ''
+}
+
+export function catalogModelAliases(models: CoreExecutionModelSource[]): Map<string, string> {
+  return new Map(models.flatMap(model =>
+    model.id && model.catalog_alias_of ? [[model.id, model.catalog_alias_of] as const] : [],
+  ))
+}
+
+export function coreModelOptionMatches(option: CoreSelectOption, value: string): boolean {
+  return option.value === value || option.aliasValues?.includes(value) === true
+}
+
 export function coreModelSelectOptions<TModel extends CoreExecutionModelSource, TProvider extends CoreExecutionProviderSource>(
   params: {
     models: TModel[]
@@ -152,10 +171,17 @@ export function coreModelSelectOptions<TModel extends CoreExecutionModelSource, 
   },
 ): CoreSelectOption[] {
   // user:“能不能启停模型？”+(停用的模型只从可选列表下线，仍保留在目录里可再启用。)
-  const usableModels = params.models.filter(model => (model as { enabled?: boolean }).enabled !== false)
+  const aliases = catalogModelAliases(params.models)
+  const aliasesById = new Map<string, string[]>()
+  for (const [alias, id] of aliases) {
+    const values = aliasesById.get(id) || []
+    values.push(alias)
+    aliasesById.set(id, values)
+  }
+  const usableModels = params.models.filter(model => !model.catalog_alias_of && model.enabled !== false)
   const modelsByProvider = new Map<string, TModel[]>()
   for (const model of usableModels) {
-    const providerId = String(model.provider_id || '')
+    const providerId = catalogProviderId(model)
     const list = modelsByProvider.get(providerId) || []
     list.push(model)
     modelsByProvider.set(providerId, list)
@@ -181,8 +207,9 @@ export function coreModelSelectOptions<TModel extends CoreExecutionModelSource, 
     }
     const groupedIds = new Set<string>()
     for (const group of params.groups ?? []) {
-      for (const modelId of group.model_ids ?? []) {
-        const model = modelById.get(String(modelId))
+      const members = new Set((group.model_ids ?? []).map(id => aliases.get(id) || id))
+      for (const modelId of members) {
+        const model = modelById.get(modelId)
         if (!model) continue
         groupedIds.add(String(model.id || model.model_id || ''))
         const label = coreModelDisplayLabel(model)
@@ -191,6 +218,7 @@ export function coreModelSelectOptions<TModel extends CoreExecutionModelSource, 
           value: String(model.id || model.model_id || label),
           label,
           selectedLabel: label,
+          ...(aliasesById.has(modelId) ? { aliasValues: aliasesById.get(modelId) } : {}),
           group: group.name || group.id,
           groupKey: `group:${group.id}`,
         })
@@ -205,6 +233,7 @@ export function coreModelSelectOptions<TModel extends CoreExecutionModelSource, 
         value: recordId,
         label,
         selectedLabel: label,
+        ...(aliasesById.has(recordId) ? { aliasValues: aliasesById.get(recordId) } : {}),
         get group() { return t("未分组") },
         groupKey: 'group:__ungrouped__',
       })
@@ -220,8 +249,10 @@ export function coreModelSelectOptions<TModel extends CoreExecutionModelSource, 
         value: String(model.id || model.model_id || label),
         label,
         selectedLabel: label,
-        group: provider?.name || model.provider_id || params.fallbackProviderLabel || 'Provider',
-        groupKey: `provider:${provider?.id || model.provider_id || '__unknown__'}`,
+        ...(model.id && aliasesById.has(model.id) ? { aliasValues: aliasesById.get(model.id) } : {}),
+        get group() { return catalogProviderId(model) === MANAGED_LOCAL_PROVIDER_ID
+          ? t('本地部署') : provider?.name || model.provider_id || params.fallbackProviderLabel || 'Provider' },
+        groupKey: 'provider:' + (catalogProviderId(model) || '__unknown__'),
       })
     }
   }

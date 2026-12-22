@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   coreDeclaredThinkingLadder,
   coreModelSelectOptions,
+  coreModelOptionMatches,
+  MANAGED_LOCAL_PROVIDER_ID,
   coreThinkingModeOptions,
   coreThinkingPayload,
   normalizeCoreThinkingMode,
@@ -13,6 +15,26 @@ import {
 } from '../src/composer/execution'
 
 describe('core composer execution helpers', () => {
+  it('lists managed local models once without rewriting an existing selection or group', () => {
+    const deployment = { catalog_provider_id: MANAGED_LOCAL_PROVIDER_ID }
+    const models = [
+      { id: 'original', provider_id: 'a', model_id: 'demo', ...deployment },
+      { id: 'legacy', provider_id: 'a-2', model_id: 'demo', catalog_alias_of: 'original', ...deployment },
+      { id: 'another', provider_id: 'b', model_id: 'demo', ...deployment },
+      { id: 'manual', provider_id: 'user-localhost', model_id: 'demo' },
+    ]
+    const providers = models.map(model => ({ id: model.provider_id, name: model.provider_id }))
+    const options = coreModelSelectOptions({ models, providers })
+    expect(options.filter(option => option.groupKey === 'provider:' + MANAGED_LOCAL_PROVIDER_ID)
+      .map(option => option.value)).toEqual(['original', 'another'])
+    expect(options.find(option => option.value === 'manual')?.groupKey).toBe('provider:user-localhost')
+    expect(coreModelOptionMatches(options.find(option => option.value === 'original')!, 'legacy')).toBe(true)
+    expect(selectCoreExecutionModel(models, 'legacy', null)?.id).toBe('legacy')
+    const grouped = coreModelSelectOptions({
+      models, providers, view: 'group', groups: [{ id: 'one', model_ids: ['legacy', 'original'] }],
+    })
+    expect(grouped.filter(option => option.groupKey === 'group:one').map(option => option.value)).toEqual(['original'])
+  })
   // user:“停用的在前端输入框里选择的时候就不显示了”+(停用模型不进选择器，两种视图都一样。)
   it('drops disabled models from the selectable options', () => {
     const models = [

@@ -84,6 +84,9 @@ class ModelConfig:
     is_default: bool = False
     # user:“能不能启停模型？”+(停用只从可选列表里下线，不删除配置；已有会话仍可继续跑。)
     enabled: bool = True
+    # Explicit preference for a managed model shown once even if old records
+    # differ. None lets pre-migration records retain any previous enabled state.
+    managed_catalog_enabled: bool | None = None
     # user:“展示模型能力、连接状态、调用用量、Token 消耗、费用与额度”+(价格随模型定义保存，
     # 用量聚合时按它折算费用；未配置价格就只报 token，不编造金额。)
     pricing: dict[str, Any] = field(default_factory=dict)
@@ -293,6 +296,7 @@ class ModelStore:
             notes=str(data.get("notes") or "").strip(),
             is_default=bool(data.get("is_default") or False),
             enabled=bool(data.get("enabled", True)),
+            managed_catalog_enabled=data.get("managed_catalog_enabled") if isinstance(data.get("managed_catalog_enabled"), bool) else None,
             pricing=pricing,
             source_path=str(path),
         )
@@ -471,6 +475,8 @@ class ModelStore:
             "is_default": model.is_default,
             "enabled": model.enabled,
         }
+        if model.managed_catalog_enabled is not None:
+            data["managed_catalog_enabled"] = model.managed_catalog_enabled
         if model.provider_id:
             data["provider_id"] = model.provider_id
         if model.reasoning_effort:
@@ -484,6 +490,19 @@ class ModelStore:
         if model.pricing:
             data["pricing"] = copy.deepcopy(model.pricing)
         return json.dumps(data, ensure_ascii=False, indent=2)
+
+
+def retain_managed_catalog_preference(
+    model: ModelConfig, original: ModelConfig | None, enabled: object, work_root: str | Path | None,
+) -> None:
+    if original is None:
+        return
+    from lamtools_core.local_models.binding import managed_identity
+    from .provider_store import ProviderStore
+
+    provider = ProviderStore().get_sync(original.provider_id or original.provider, work_root=work_root)
+    if provider and managed_identity(provider.base_url, provider.extra):
+        model.managed_catalog_enabled = enabled if isinstance(enabled, bool) else original.managed_catalog_enabled
 
 
 PRICING_KEYS = ("input_per_1m", "output_per_1m", "cache_read_per_1m", "cache_write_per_1m")
