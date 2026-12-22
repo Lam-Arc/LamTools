@@ -103,15 +103,18 @@ def fixture_main(port):
         except (OSError,ValueError):return None
     return wait_for(probe,"genuine packaged main WebView",85)
 
-def workshop(page):
-    skip=page.locator("[data-onboarding-direct],[data-onboarding-quick-start],[data-onboarding-skip]").filter(visible=True).first
-    gear=page.locator('button[aria-label="设置"],button[aria-label="Settings"],button[data-nav="settings"]').filter(visible=True).first
-    wait_for(lambda:skip.is_visible() or gear.is_visible(),"ordinary Settings entry",70)
-    if skip.is_visible():skip.click()
-    gear.click(timeout=25000)
-    menu=page.locator('[data-nav-section="speech"],[data-settings-section="speech"]').filter(visible=True).first
+def workshop(page, initial=False):
+    overlay=page.locator(".onboarding-overlay")
+    skip=overlay.locator("[data-onboarding-direct],[data-onboarding-quick-start],[data-onboarding-skip]").filter(visible=True).first
+    if initial:
+        skip.wait_for(timeout=25000)
+    if skip.is_visible():
+        skip.click(timeout=15000)
+        overlay.wait_for(state="detached",timeout=25000)
+    gear=page.locator('button[aria-label="设置"]:not([inert] *),button[aria-label="Settings"]:not([inert] *),button[data-nav="settings"]:not([inert] *)').filter(visible=True).first
+    menu=page.locator('[data-nav-section="speech"]:not([inert] *),[data-settings-section="speech"]:not([inert] *)').filter(visible=True).first
     if not menu.is_visible():
-        menu=page.get_by_role("button",name=re.compile(r"^(语音|Voice|Speech)$",re.I)).filter(visible=True).first
+        gear.click(timeout=25000)
     menu.click(timeout=15000)
     page.locator("[data-voice-workshop-open]").click(timeout=15000)
     page.locator("[data-workshop-import-lora]").filter(visible=True).first.wait_for(timeout=15000)
@@ -133,7 +136,7 @@ def main():
         page=next(p for p in pages if p.context.new_cdp_session(p).send("Target.getTargetInfo")["targetInfo"]["targetId"]==main_id)
         page.set_default_timeout(15000)
         try:
-            workshop(page)
+            workshop(page, initial=True)
             default=page.evaluate("localStorage.getItem('sunday.reply-reader.v1')")
             cases=[("folder",folder,folder_parts,"Native Folder QA","[data-workshop-import-lora-folder]"),("zip",zip_path,zip_parts,"Native ZIP QA","[data-workshop-import-lora]")]
             for k,path,parts,label,selector in cases:
