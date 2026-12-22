@@ -66,7 +66,7 @@ def main():
     check(
         os.environ.get("GITHUB_REPOSITORY") == REPO
         and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-        and os.environ.get("GITHUB_REF") == f"refs/heads/sunday/windows-release-{VERSION}"
+        and os.environ.get("GITHUB_REF") == "refs/heads/sunday/windows-release-0.4.4-explorer-qa"
         and re.fullmatch(r"[a-f0-9]{40}", os.environ.get("GITHUB_SHA", "")),
         "Repository, event, staging branch or revision mismatch",
     )
@@ -88,13 +88,15 @@ def main():
     releases = api(BASE + "?per_page=50")
     matching = [row for row in releases if row["tag_name"] == f"v{VERSION}"]
     check(len(matching) == 1 and matching[0]["draft"] and not matching[0]["prerelease"]
-          and matching[0]["target_commitish"] == os.environ["GITHUB_SHA"],
-          "Exactly one approved stable draft must target the checked-out source")
+          and matching[0]["id"] == 492540960
+          and matching[0]["target_commitish"] == "b500e0f8784e20f36c7a3a70d029321f3d1ceaa4",
+          "The approved existing stable draft must still target the exact frozen product")
     rows = {row["name"]: row for row in matching[0]["assets"]}
     check(set(rows) == set(expected), "Draft asset set differs from approved pins")
     for name, pin in expected.items():
         checked(rows[name], name, pin)
-    for name in (INSTALLER, MANIFEST, CUDA_RUNTIME):
+    # All six draft entries are pinned above. This already-verified repeat gates only Windows native upgrade.
+    for name in (INSTALLER, MANIFEST):
         download(rows[name], output / name, expected[name])
 
     manifest = json.loads((output / MANIFEST).read_bytes())

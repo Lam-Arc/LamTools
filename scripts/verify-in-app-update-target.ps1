@@ -5,7 +5,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Installer,
     [Parameter(Mandatory = $true)][string]$PriorInstaller,
-    [string]$UiManifest
+    [string]$UiManifest,
+    [switch]$ExistingExplorer
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -75,6 +76,11 @@ if ($UiManifest) {
     Assert ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') 'UI gate requires a disposable GitHub-hosted Windows release runner'
     Assert (!(Test-Path -LiteralPath $offendingReg)) 'no pre-existing Sunday registration on the release runner'
     Assert (!@(Get-Process Sunday -ErrorAction SilentlyContinue).Count) 'no unrelated running Sunday'
+}
+if ($ExistingExplorer) {
+    Assert ([bool]$UiManifest) 'Explorer mode requires the complete normal UI fixture'
+    . (Join-Path $PSScriptRoot 'probe-update-explorer-044.ps1')
+    $explorerEvidence=Join-Path $env:RUNNER_TEMP 'sunday-explorer-job-evidence.json'
 }
 try {
     Assert ((Invoke-Setup $old ($base+@('/DIR="'+$decoy+'"')) 'register-decoy') -eq 0) 'previous stable installer registered a different directory'
@@ -154,9 +160,15 @@ try {
             $debugPort=([Net.IPEndPoint]$listener.LocalEndpoint).Port
         } finally { $listener.Stop() }
         $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$debugPort --remote-debugging-address=127.0.0.1"
-        $nativeOld=Start-Process -FilePath (Join-Path $portable 'Sunday.exe') -WorkingDirectory $portable -PassThru
+        $oldExe=Join-Path $portable 'Sunday.exe'
+        if ($ExistingExplorer) {
+            $nativeOld=Start-SundayFromExistingExplorer $oldExe $portable $root $explorerEvidence
+        } else {
+            $nativeOld=Start-Process -FilePath $oldExe -WorkingDirectory $portable -PassThru
+        }
         $nativeOldPid=$nativeOld.Id
         Assert-WebViewFixtureOwner $nativeOldPid $debugPort
+        if ($ExistingExplorer) { Write-SundayExplorerCoreEvidence $explorerEvidence $nativeOldPid (Join-Path $portable 'sunday-backend\SundayCore.exe') }
         New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null
         & node (Join-Path $PSScriptRoot 'windows-update-ui-driver.mjs') $debugPort update $oldVersion $nextVersion $fixtureId | Tee-Object -FilePath $uiTrace | Out-Host
         Assert ($LASTEXITCODE -eq 0) "real $oldVersion update card confirmed the pinned version without a visible error"
