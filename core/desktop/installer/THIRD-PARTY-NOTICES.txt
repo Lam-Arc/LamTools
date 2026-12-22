@@ -2461,3 +2461,10 @@ whether future versions of the GNU Lesser General Public License shall
 apply, that proxy's public statement of acceptance of any version is
 permanent authorization for you to choose that version for the
 Library.
+
+
+MetaCubeX GEO bootstrap data (unmodified upstream GPL-3.0 assets)
+
+Source and workflow: https://github.com/MetaCubeX/meta-rules-dat
+Pinned upstream release: https://api.github.com/repos/MetaCubeX/meta-rules-dat/releases/492203737
+License, data-source notices and exact asset IDs: sunday-backend/_internal/resources/plugins/bundled/network-exploration/resources/geo/{LICENSE,NOTICE}.txt

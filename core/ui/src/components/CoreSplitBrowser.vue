@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, Globe, MoreHorizontal, PictureInPicture2, Plus, RotateCw, Search, Square, X, ZoomIn, ZoomOut } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, MoreHorizontal, PictureInPicture2, RotateCw, Square, X } from 'lucide-vue-next'
 import { bindBrowserTab, browserNative, forgetBrowserTab, hasSplitNative, splitNative, splitTabForNative, subscribeBrowserEvents, webviewBoundsArgs, type BrowserNativeEvent } from '@/split/native'
 import { hostBlockedByOverlay, obscuresHostNode } from '@/split/browserOverlay'
 import { browserVisible, layoutPhaseOfController, serializeBounds, type BrowserLayoutPhase } from '@/split/browserVisibility'
@@ -1158,14 +1160,14 @@ function onHostWheel(event: WheelEvent) {
       <button class="split-text-button" type="button" @click="decidePermission('allow', 'site')">该站点始终允许</button>
       <button class="split-text-button" type="button" @click="decidePermission('deny', 'once')">拒绝</button>
     </div>
-    <p v-if="noticeLabel" class="split-browser-notice" role="status">{{ noticeLabel }}</p>
+    <p v-if="noticeLabel" class="split-browser-notice" role="status"><SundayStatus kind="notice">{{ noticeLabel }}</SundayStatus></p>
     <div v-if="downloadsOpen" class="split-browser-downloads" role="region" aria-label="下载列表">
-      <p v-if="!downloads.length && !easyNetTasks.length" class="split-browser-downloads-empty">还没有下载</p>
+      <p v-if="!downloads.length && !easyNetTasks.length" class="split-browser-downloads-empty"><SundayStatus kind="empty">还没有下载</SundayStatus></p>
       <!-- user:“下载进度不镜像本身就是反直觉且不原生，改掉”+(接管的任务和原生下载一样有进度与操作)。 -->
       <div v-for="task in easyNetTasks" :key="task.gid" class="split-browser-download-net">
         <div class="split-browser-download-row">
           <span class="split-browser-download-name" :title="task.filename">{{ task.filename }}</span>
-          <span class="split-browser-download-state">{{ easyNetLabel(task.status) }}<template v-if="task.status === 'active' && task.speed"> · {{ easyNetSpeed(task.speed) }}</template></span>
+          <span class="split-browser-download-state"><SundayStatusMark :kind="taskStatusKind(task.status)" :size="14" /> {{ easyNetLabel(task.status) }}<template v-if="task.status === 'active' && task.speed"> · {{ easyNetSpeed(task.speed) }}</template></span>
           <span class="split-browser-download-percent">{{ easyNetPercent(task) }}%</span>
         </div>
         <div class="split-browser-download-track" role="progressbar" :aria-valuenow="easyNetPercent(task)" aria-valuemin="0" aria-valuemax="100" :aria-label="task.filename"><span :style="{ width: `${easyNetPercent(task)}%` }" /></div>
@@ -1193,9 +1195,9 @@ function onHostWheel(event: WheelEvent) {
       <button class="split-icon-button" type="button" title="下一个" aria-label="下一个" @click="findStep('next')"><ChevronDown :size="14" /></button>
       <button class="split-icon-button" type="button" title="关闭查找" aria-label="关闭查找" @click="closeFind"><X :size="12" /></button>
     </div>
-    <p v-if="errorLabel" class="split-content-error" role="alert">{{ errorLabel }}<button v-if="retriable" class="split-text-button" type="button" @click="navigate">重试</button><button v-if="certificateHost" class="split-text-button" type="button" @click="continueCertificate">继续访问（不推荐）</button><button v-if="browserNetworkHost()" class="split-text-button" type="button" :disabled="checkingNetwork" @click="checkBrowserNetwork">{{ checkingNetwork ? '检查中…' : '检查网络' }}</button></p>
+    <p v-if="errorLabel" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ errorLabel }}<button v-if="retriable" class="split-text-button" type="button" @click="navigate">重试</button><button v-if="certificateHost" class="split-text-button" type="button" @click="continueCertificate">继续访问（不推荐）</button><button v-if="browserNetworkHost()" class="split-text-button" type="button" :disabled="checkingNetwork" @click="checkBrowserNetwork">{{ checkingNetwork ? '检查中…' : '检查网络' }}</button></p>
     <!-- user:“网络正常，但目标网站无响应”+(结论只显示 EasyNet 测到的结果与建议，不在这里编)。 -->
-    <p v-if="networkHint" class="split-browser-notice" role="status">{{ networkHint }}</p>
+    <p v-if="networkHint" class="split-browser-notice" role="status"><SundayStatus kind="notice">{{ networkHint }}</SundayStatus></p>
     <!-- user:“当浏览器标签没有地址时，在 pane 内渲染一张首页而不是空白”+
          (首页显示期间这个标签**没有**原生 webview：要么还没创建，要么上次建失败退回来了，
           所以这里画的 DOM 一定不会被原生网页盖住；进站后首页自己消失，网页照旧由 Rust 建出来)。 -->
@@ -1223,7 +1225,7 @@ function onHostWheel(event: WheelEvent) {
         <!-- 自定义组件扩展位：卡片类组件（参考图里的 Explore / 天气 / 便签）由外层挂进来，首页自己不做假卡片。 -->
         <template #cards><slot name="home-cards" /></template>
       </BrowserHomeView>
-      <div v-else-if="!created" class="split-empty"><Globe :size="26" :stroke-width="1.2" /><span>在这里打开网页，继续手边的工作</span></div>
+      <div v-else-if="!created" class="split-empty"><SundayStatusMark kind="empty" :size="40" /><span>在这里打开网页，继续手边的工作</span></div>
       <slot v-if="playerFullscreen" name="fullscreen-preview" />
     </div>
     </Teleport>

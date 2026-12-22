@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronRight, CircleAlert, ClipboardPaste, Ellipsis, Laptop, LoaderCircle, QrCode } from 'lucide-vue-next'
+import SundayStatusMark, { type SundayStatusKind } from '@/components/SundayStatusMark.vue'
+import { ArrowLeft, ChevronRight, ClipboardPaste, Ellipsis, Laptop, QrCode  } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { readDevices, remoteStatus, type PairedDevice } from '@/app/remoteSession'
 import { readWallpaperThumbnail } from '@/app/remoteWallpaper'
@@ -84,12 +85,12 @@ const rows = computed(() => {
   if (current && hasCurrentDesktopLink(status.value,current)) list.sort((a,b) => Number(b.id === current) - Number(a.id === current))
   return list
 })
-function state(device: PairedDevice): string {
-  if (props.selecting === device.id) return '正在打开…'
-  if (hasCurrentDesktopLink(status.value,device.id)) return '设备已连接'
-  if (status.value?.peer === device.id && status.value.reason === 'device_rejected') return '电脑拒绝了连接'
-  if (status.value?.peer === device.id && status.value.view === 'offline') return '上次连接已断开'
-  return device.ticket ? '已配对' : '状态未知'
+function deviceFeedback(device: PairedDevice): { text: string; kind: SundayStatusKind } {
+  if (props.selecting === device.id) return { text: '正在打开…', kind: 'loading' }
+  if (hasCurrentDesktopLink(status.value, device.id)) return { text: '设备已连接', kind: 'success' }
+  if (status.value?.peer === device.id && status.value.reason === 'device_rejected') return { text: '电脑拒绝了连接', kind: 'error' }
+  if (status.value?.peer === device.id && status.value.view === 'offline') return { text: '上次连接已断开', kind: 'error' }
+  return device.ticket ? { text: '已配对', kind: 'notice' } : { text: '状态未知', kind: 'empty' }
 }
 async function refresh() {
   clearTimeout(timer)
@@ -147,13 +148,13 @@ onBeforeUnmount(() => {
             <img v-if="picture && picture.peer === device.id" :src="picture.src" alt="" decoding="async" draggable="false" @error="decodeFailed" />
             <Laptop v-else :size="26" :stroke-width="1.65" />
           </span>
-          <span class="rd-device-text"><strong>{{ deviceName(device) }}</strong><small><span class="rd-dot" :class="{'is-live':hasCurrentDesktopLink(status,device.id)}"></span>{{ state(device) }}</small></span>
-          <LoaderCircle v-if="device.id === selecting" :size="20" class="rd-spin" aria-label="正在打开" /><ChevronRight v-else :size="20" aria-hidden="true" />
+          <span class="rd-device-text"><strong>{{ deviceName(device) }}</strong><small><SundayStatusMark v-if="deviceFeedback(device).kind !== 'loading'" :kind="deviceFeedback(device).kind" :size="15" />{{ deviceFeedback(device).text }}</small></span>
+          <span v-if="device.id === selecting" role="status" aria-label="正在打开"><SundayStatusMark kind="loading" :size="19" /></span><ChevronRight v-else :size="20" aria-hidden="true" />
         </button>
       </div>
-      <p v-if="notice" class="rd-notice" role="status"><CircleAlert :size="17" aria-hidden="true" />{{ notice }}</p>
+      <p v-if="notice" class="rd-notice" role="status"><SundayStatusMark kind="notice" :size="18" />{{ notice }}</p>
       <template v-if="!rows.length">
-        <p class="rd-lead">扫描电脑「远程桌面」里的二维码。</p>
+        <p class="rd-lead"><SundayStatusMark kind="empty" :size="20" /> 扫描电脑「远程桌面」里的二维码。</p>
         <div class="rd-actions"><button class="rd-primary" type="button" @click="pair('scan', $event)"><QrCode :size="19" aria-hidden="true" />扫码配对</button>
         <button class="rd-link" type="button" @click="pair('paste', $event)"><ClipboardPaste :size="16" aria-hidden="true" />粘贴配对码</button></div>
       </template>
@@ -184,16 +185,11 @@ onBeforeUnmount(() => {
 .rd-device-text strong{font-size:17px;line-height:24px;font-weight:620;overflow-wrap:anywhere;
   display:block;word-break:normal;}
 .rd-device-text small{display:flex;align-items:center;gap:6px;font-size:14px;line-height:21px;color:var(--rd-muted);}
-.rd-dot{flex:none;width:6px;height:6px;border:1.2px solid currentColor;box-sizing:border-box;border-radius:50%}
-.rd-dot.is-live{background:currentColor;}
 .rd-icon{display:grid;place-items:center;overflow:hidden;background:var(--rd-tint);color:var(--rd-muted);border-radius:6px;aspect-ratio:16/9;width:100%;}
 .rd-icon img{display:block;width:100%;height:100%;object-fit:cover;}
 .rd-device>svg{color:var(--rd-muted);}
 .rd-notice{margin:16px 0 0;display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:22px;color:var(--rd-fg);overflow-wrap:anywhere;}
 .rd-notice svg{flex:none;margin-top:2px;}
-.rd-spin{animation:rd-rotate 1.5s linear infinite;}
-@keyframes rd-rotate{to{transform:rotate(360deg)}}
 @media(max-width:560px){.rd-device{grid-template-columns:80px minmax(0,1fr) 18px;gap:12px;}.rd-device-text strong{font-size:16px;}}
 @media(max-width:340px){.rd-device{grid-template-columns:68px minmax(0,1fr) 16px;gap:10px;}}
-@media(prefers-reduced-motion:reduce){.rd-spin{animation:none}}
 </style>

@@ -24,6 +24,10 @@
   #error RestartManagerDll must be supplied by build-installer.ps1
 #endif
 
+#ifndef InkWizardDll
+  #error InkWizardDll must be supplied by build-installer.ps1
+#endif
+
 ; Windows file versioning has no pre-release field, so the numeric-only form is
 ; supplied separately from the display version.
 #ifndef VersionInfoVersion
@@ -65,8 +69,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
-WizardStyle=modern
-WizardSizePercent=110
+#include "SundayWizardAppearance.iss"
 DisableWelcomePage=no
 ; Sunday keeps running in the tray after its window is closed, so the update
 ; path has to close it. "force" also handles an app that ignores the shutdown
@@ -84,51 +87,78 @@ SetupLogging=yes
 Name: "chinesesimp"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-chinesesimp.SetupAppTitle=安装
+chinesesimp.SetupAppTitle=Sunday
 chinesesimp.SetupWindowTitle=安装 - %1
 chinesesimp.UninstallAppTitle=卸载
 chinesesimp.UninstallAppFullTitle=%1 卸载
 chinesesimp.InformationTitle=提示
 chinesesimp.ConfirmTitle=确认
 chinesesimp.ErrorTitle=错误
-chinesesimp.ButtonBack=< 上一步(&B)
-chinesesimp.ButtonNext=下一步(&N) >
+chinesesimp.ButtonBack=上一步(&B)
+chinesesimp.ButtonNext=下一步(&N)
 chinesesimp.ButtonInstall=安装(&I)
 chinesesimp.ButtonOK=确定
 chinesesimp.ButtonCancel=取消
 chinesesimp.ButtonYes=是(&Y)
 chinesesimp.ButtonNo=否(&N)
 chinesesimp.ButtonFinish=完成(&F)
-chinesesimp.ButtonBrowse=浏览(&B)...
+chinesesimp.ButtonBrowse=浏览(&B)…
+chinesesimp.ButtonWizardBrowse=浏览(&B)…
+chinesesimp.BrowseDialogTitle=选择安装位置
+chinesesimp.BrowseDialogLabel=选择要安装 Sunday 的文件夹。
+chinesesimp.InvalidDirName=这个文件夹名称无效。
+chinesesimp.DirExistsTitle=文件夹已存在
+chinesesimp.DirExists=以下文件夹已存在：%n%n%1%n%n仍然要安装到这里吗？
+chinesesimp.DirDoesntExistTitle=创建安装文件夹
+chinesesimp.DirDoesntExist=以下文件夹还不存在：%n%n%1%n%n要创建它吗？
+chinesesimp.DiskSpaceGBLabel=需要至少 [gb] GB 可用空间。
+chinesesimp.DiskSpaceMBLabel=需要至少 [mb] MB 可用空间。
+chinesesimp.ExitSetupTitle=退出安装程序
+chinesesimp.ExitSetupMessage=安装尚未完成。确定要退出吗？
 chinesesimp.ButtonNewFolder=新建文件夹(&M)
-chinesesimp.ClickNext=点击“下一步”继续，或点击“取消”退出安装程序。
-chinesesimp.WelcomeLabel1=欢迎使用 Sunday
-chinesesimp.WelcomeLabel2=Sunday 将安装到你的电脑。%n%n安装程序默认仅为当前用户安装，并会保留已有的本地配置与项目。
+chinesesimp.ClickNext=
+chinesesimp.WelcomeLabel1=安装 Sunday
+chinesesimp.WelcomeLabel2=选择安装位置和可选项。%n%n覆盖安装时，会保留原有会话、项目和设置。
 chinesesimp.WizardSelectDir=选择安装位置
-chinesesimp.SelectDirDesc=选择 Sunday 的安装位置
-chinesesimp.SelectDirLabel3=安装程序将把 Sunday 安装到下列文件夹。
-chinesesimp.SelectDirBrowseLabel=点击“下一步”继续；若要选择其他文件夹，请点击“浏览”。
-chinesesimp.WizardSelectTasks=选择附加任务
-chinesesimp.SelectTasksDesc=选择安装 Sunday 时要执行的附加任务。
-chinesesimp.SelectTasksLabel2=选择所需任务，然后点击“下一步”。
-chinesesimp.WizardReady=准备安装
-chinesesimp.ReadyLabel1=Sunday 已准备好安装。
-chinesesimp.ReadyLabel2a=点击“安装”继续；若要检查或修改设置，请点击“上一步”。
-chinesesimp.ReadyLabel2b=点击“安装”继续。
+chinesesimp.SelectDirDesc=把 Sunday 安装到你选的文件夹。
+chinesesimp.SelectDirLabel3=安装位置
+chinesesimp.SelectDirBrowseLabel=你可以沿用默认位置，也可以浏览其他文件夹。
+chinesesimp.WizardSelectTasks=可选项
+chinesesimp.SelectTasksDesc=只添加你需要的功能。
+chinesesimp.SelectTasksLabel2=勾选要随本次安装执行的操作。
+chinesesimp.WizardReady=确认安装
+chinesesimp.ReadyLabel1=检查安装位置和所选项目。
+chinesesimp.ReadyLabel2a=确认后点击“安装”。
+chinesesimp.ReadyLabel2b=确认后点击“安装”。
 chinesesimp.ReadyMemoDir=安装位置：
 chinesesimp.ReadyMemoGroup=开始菜单文件夹：
 chinesesimp.ReadyMemoTasks=附加任务：
-chinesesimp.WizardPreparing=正在准备安装
-chinesesimp.PreparingDesc=安装程序正在准备将 Sunday 安装到你的电脑。
+chinesesimp.WizardPreparing=正在准备
+chinesesimp.PreparingDesc=正在为安装 Sunday 做准备。
 chinesesimp.CannotContinue=安装程序无法继续，请点击“取消”退出。
 chinesesimp.ApplicationsFound=以下应用正在使用即将更新的文件。建议允许安装程序自动关闭这些应用。
 chinesesimp.CloseApplications=自动关闭应用(&A)
 chinesesimp.DontCloseApplications=不关闭应用(&D)
-chinesesimp.WizardInstalling=正在安装
-chinesesimp.InstallingLabel=正在安装 Sunday，请稍候。
-chinesesimp.FinishedHeadingLabel=Sunday 已准备好了
-chinesesimp.FinishedLabel=Sunday 已成功安装。你的本地配置与项目会继续保留。
-chinesesimp.ClickFinish=点击“完成”退出安装程序。
+chinesesimp.WizardInstalling=正在安装 Sunday
+chinesesimp.InstallingLabel=正在复制安装文件，请稍候。
+chinesesimp.StatusClosingApplications=正在关闭占用安装文件的应用…
+chinesesimp.StatusCreateDirs=正在创建安装文件夹…
+chinesesimp.StatusExtractFiles=正在写入安装文件…
+chinesesimp.StatusDownloadFiles=正在下载所需文件…
+chinesesimp.StatusCreateIcons=正在创建快捷方式…
+chinesesimp.StatusCreateIniEntries=正在写入程序配置…
+chinesesimp.StatusCreateRegistryEntries=正在登记安装信息…
+chinesesimp.StatusRegisterFiles=正在注册组件…
+chinesesimp.StatusSavingUninstall=正在保存卸载信息…
+chinesesimp.StatusRunProgram=正在完成最后的安装步骤…
+chinesesimp.StatusRestartingApplications=正在重新打开应用…
+chinesesimp.StatusRollback=正在撤销尚未完成的更改…
+chinesesimp.FinishedHeadingLabel=Sunday 已安装
+chinesesimp.FinishedLabel=可以启动 Sunday，继续之前的工作。
+chinesesimp.FinishedLabelNoIcons=可以启动 Sunday，继续之前的工作。
+chinesesimp.FinishedRestartLabel=需要重新启动 Windows 才能完成安装。现在重新启动吗？
+chinesesimp.FinishedRestartMessage=需要重新启动 Windows 才能完成安装。%n%n现在重新启动吗？
+chinesesimp.ClickFinish=
 chinesesimp.ConfirmUninstall=确定要卸载 %1 吗？
 chinesesimp.UninstallStatusLabel=正在从你的电脑中移除 %1，请稍候。
 chinesesimp.UninstalledAll=%1 已成功卸载。
@@ -162,6 +192,7 @@ Type: files; Name: "{commondesktop}\LamTools Core.lnk"
 Type: files; Name: "{commondesktop}\LamCore.lnk"
 
 [Files]
+Source: "{#InkWizardDll}"; DestName: "SundayInkUi.dll"; Flags: dontcopy
 ; 放行脚本：安装前把「谁占用了安装目录的文件」交给 Restart Manager 回答，
 ; 只结束属于 Sunday 的进程（可执行文件在该目录内，或加载了该目录内的模块）。
 ; dontcopy：它只在临时目录里被执行，不进入安装结果。
@@ -233,6 +264,8 @@ var
   ReleaseBlockedSharing: Integer;
   ReleaseBlockedPermission: Integer;
   ReleaseAttributeFixed: Integer;
+
+#include "SundayWizardUi.iss"
 
 // user:“你自行处理，易用/美观/简洁”+(已有 LibreOffice 时复用，缺少时安装包提供可选离线安装)。
 #ifdef LibreOfficeMsi
@@ -921,10 +954,25 @@ begin
   // This runs after Inno has considered the registered previous install.
   if InAppUpdateTarget <> '' then
     WizardForm.DirEdit.Text := InAppUpdateTarget;
-  WizardForm.Caption := 'Sunday 安装程序';
-  WizardForm.BeveledLabel.Caption := 'AI software';
-  WizardForm.WelcomeLabel1.Font.Color := $00356AF2;
-  WizardForm.WelcomeLabel2.Font.Color := $0023272D;
-  WizardForm.PageNameLabel.Font.Color := $00356AF2;
-  WizardForm.PageDescriptionLabel.Font.Color := $00655E57;
+  SundayApplyInstallAppearance('{#AppVersion}');
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  SundayShowInstallPage(CurPageID);
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+begin
+  SundayUpdateProgress(CurProgress, MaxProgress);
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := SundayShouldSkipPage(PageID);
+end;
+
+procedure DeinitializeSetup;
+begin
+  SundayFinishSurface();
 end;

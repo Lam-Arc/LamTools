@@ -17,6 +17,100 @@ ENGINES = {
 }
 
 
+# Official MetaCubeX release ID 492203737; API-published sizes/SHA256 checked
+# 2026-12-22. The upstream rolling tag is never trusted without these hashes.
+GEO_ASSETS = {
+    "Country.mmdb": ("country.mmdb", 919306441, 7651972, "5f1f154a7e42033876932006ecec6439569d021de000c7e00a6d32a7b7514cd9"),
+    "geoip.dat": ("geoip.dat", 919306511, 16694876, "ccffaf79d3d76e0474ebdf5c9abc33cd6912f68a22898abddf32c8c063f0eeef"),
+    "GeoSite.dat": ("geosite.dat", 919306652, 4378050, "6734dce0c57972222548ed53ecb2b7bbec0d65041a55ac57e743afe8798031a0"),
+    "geoip.metadb": ("geoip.metadb", 919306557, 8537284, "ad4dfb7dea31c94bb637721f43cf0e9adba27cb6ea0910327d16d53d228ce7eb"),
+}
+GEO_ORIGIN = "https://github.com/MetaCubeX/meta-rules-dat"
+GEO_API = "https://api.github.com/repos/MetaCubeX/meta-rules-dat"
+
+def _geo_valid(path, spec):
+    return path.is_file() and path.stat().st_size == spec[2] and hashlib.sha256(path.read_bytes()).hexdigest() == spec[3]
+
+def _ensure_runtime_geo(root, data_dir, preserve_existing=False):
+    """Never contact the network on cold runtime bootstrap."""
+    import shutil
+    source = root / 'resources' / 'geo'
+    if not (source / 'LICENSE.txt').is_file() or not (source / 'NOTICE.txt').is_file():
+        raise ValueError('Mihomo GEO 数据许可和来源缺失，请重新构建应用')
+    for name, spec in GEO_ASSETS.items():
+        if not _geo_valid(source / name, spec):
+            raise ValueError('随包 GEO 数据缺失或校验失败，请重新构建应用: ' + name)
+    destination = data_dir / 'runtime'
+    destination.mkdir(parents=True, exist_ok=True)
+    for name, spec in GEO_ASSETS.items():
+        target = destination / name
+        if preserve_existing and target.is_file() and target.stat().st_size > 0:
+            continue  # a running old engine may own an older dataset
+        if _geo_valid(target, spec):
+            continue
+        temp = destination / (name + '.sunday-next')
+        try:
+            shutil.copyfile(source / name, temp)
+            if not _geo_valid(temp, spec):
+                raise ValueError('GEO 数据写入校验失败: ' + name)
+            os.replace(temp, target)
+        finally:
+            temp.unlink(missing_ok=True)
+
+async def prepare_geo_bundle(source):
+    source.mkdir(parents=True, exist_ok=True)
+    async def fetch(client, name, spec):
+        destination = source / name
+        if _geo_valid(destination, spec):
+            return
+        urls = [
+            f"{GEO_API}/releases/assets/{spec[1]}",
+            f"{GEO_ORIGIN}/releases/download/latest/{spec[0]}",
+        ]
+        for url in urls:
+            temp = source / (name + '.next')
+            try:
+                async with client.stream('GET', url, headers={'Accept': 'application/octet-stream'}) as reply:
+                    reply.raise_for_status()
+                    count = 0
+                    with temp.open('wb') as out:
+                        async for chunk in reply.aiter_bytes():
+                            count += len(chunk)
+                            if count > spec[2]:
+                                raise ValueError('GEO 数据超过锁定大小')
+                            out.write(chunk)
+                if _geo_valid(temp, spec):
+                    os.replace(temp, destination)
+                    return
+            except (httpx.HTTPError, ValueError):
+                continue
+            finally:
+                temp.unlink(missing_ok=True)
+        raise ValueError('官方 GEO 数据下载或固定 SHA 校验失败: ' + name)
+    async with httpx.AsyncClient(follow_redirects=True, timeout=60, trust_env=True,
+                                 headers={'User-Agent': 'Sunday-Network-Release'}) as client:
+        await asyncio.gather(*(fetch(client, n, x) for n, x in GEO_ASSETS.items()))
+        if not (source / 'LICENSE.txt').is_file():
+            response = await client.get(f"{GEO_API}/license")
+            response.raise_for_status()
+            import base64
+            doc = response.json()
+            if doc.get('license', {}).get('spdx_id') != 'GPL-3.0':
+                raise ValueError('GEO 上游许可不匹配')
+            (source / 'LICENSE.txt').write_bytes(base64.b64decode(doc['content']))
+    notice = [
+        'Mihomo GEO bootstrap data; distributed under upstream GPL-3.0.',
+        'Official source, build scripts and attribution: ' + GEO_ORIGIN,
+        'Official release ID 492203737: ' + GEO_ORIGIN + '/releases/tag/latest',
+        'Sources used by upstream: https://github.com/Loyalsoldier/geoip',
+        'https://github.com/Loyalsoldier/v2ray-rules-dat',
+        'https://github.com/v2fly/domain-list-community',
+        'https://github.com/blackmatrix7/ios_rule_script',
+        'Each vendored file is pinned to the following release asset ID and SHA256:',
+    ] + [f'{name} asset={spec[1]} bytes={spec[2]} sha256={spec[3]}' for name, spec in GEO_ASSETS.items()]
+    (source / 'NOTICE.txt').write_text('\n'.join(notice)+'\n', encoding='utf-8')
+
+
 async def install_engine(data_dir: Path, params: dict):
     key = params.get('engine')
     if key not in ENGINES:
@@ -60,7 +154,7 @@ async def install_engine(data_dir: Path, params: dict):
     return {'installed': key, 'version': spec['version'], 'license': spec['license']}
 
 
-async def ensure_bundled_engine(root: Path, data_dir: Path, key: str):
+async def ensure_bundled_engine(root: Path, data_dir: Path, key: str, *, preserve_existing_geo: bool = False):
     # user:“建议还是集成一下吧，尽量不把这些安装操作留给用户”+(从随插件提供的已验证文件自动准备运行副本)。
     import shutil
     spec = ENGINES[key]
@@ -71,6 +165,8 @@ async def ensure_bundled_engine(root: Path, data_dir: Path, key: str):
     if receipt.get('sha256') != spec['sha256'] or receipt.get('version') != spec['version']:
         raise ValueError('随插件提供的内核版本不匹配，请重新构建插件')
     expected = receipt['binary_sha256']
+    if key == 'mihomo':
+        await asyncio.to_thread(_ensure_runtime_geo, root, data_dir, preserve_existing_geo)
     destination = data_dir / 'engines'
     destination.mkdir(parents=True, exist_ok=True)
     target = destination / f'{binary}.exe'
@@ -106,6 +202,8 @@ async def prepare_bundle():
             license_text = base64.b64decode(response.json()['content'])
         (data_dir / 'engines' / f'{key}.LICENSE.txt').write_bytes(license_text)
         print(f"Prepared {key} {spec['version']} ({spec['license']})")
+
+    await prepare_geo_bundle(data_dir / 'geo')
 
 
 if __name__ == '__main__':

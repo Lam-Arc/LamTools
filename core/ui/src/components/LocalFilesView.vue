@@ -3,7 +3,7 @@
     <!-- user:“既然上方选了本机文件，为什么下面还要有一个大标题呢？”+(用选中页签标明位置，内容区直接呈现搜索工具和必要状态)。 -->
     <!-- user:“避免让用户觉得不稳定”+(只有实际断线需要重试；搜索范围直接跟着结果走。) -->
     <div v-if="status?.state === 'connection_failed'" class="lf-banner" role="status">
-      <span class="lf-banner-dot" aria-hidden="true" />
+      <SundayStatusMark kind="error" :size="18" />
       <div class="lf-banner-copy"><strong>{{ status.message }}</strong></div>
       <button type="button" class="lf-btn lf-btn-quiet" @click="loadStatus(true)">重试</button>
     </div>
@@ -247,6 +247,7 @@
         <div v-if="searchNotice && !error && status?.state !== 'connection_failed'" role="status"
           class="lf-search-notice" :title="indexReason">{{ searchNotice }}</div>
         <div v-if="error && status?.state !== 'connection_failed'" class="lf-error" role="alert">
+          <SundayStatusMark kind="error" :size="18" />
           <span>{{ error }}</span>
           <button type="button" class="lf-btn lf-btn-quiet" @click="refreshCurrent">重试</button>
         </div>
@@ -257,9 +258,10 @@
         <div ref="resultsEl" class="lf-results" :class="[`lf-results-${view}`, { 'lf-results-virtual': virtualRows }]"
           :style="{ '--lf-row-height': listRowHeight + 'px' }" @scroll="onResultsScroll">
           <div v-if="loading && !items.length" class="lf-loading" role="status">
-            <span class="lf-spinner" aria-hidden="true" />正在搜索…
+            <SundayStatusMark kind="loading" :size="18" />正在搜索…
           </div>
           <div v-else-if="!items.length && !error && !searchStopped && status?.state !== 'connection_failed'" class="lf-empty">
+            <SundayStatusMark kind="empty" />
             <p v-if="mode === 'duplicates'">{{ t('没有找到符合条件的重复文件') }}</p>
             <p v-else-if="mode === 'browse'">这个文件夹是空的。</p>
             <p v-else-if="searchNotice && total === null && query">已查位置中没有匹配项。</p>
@@ -321,7 +323,7 @@
           </template>
 
           <div v-if="loading && items.length" class="lf-loading lf-loading-inline" role="status">
-            <span class="lf-spinner" aria-hidden="true" />加载更多…
+            <SundayStatusMark kind="loading" :size="18" />加载更多…
           </div>
         </div>
       </section>
@@ -350,13 +352,13 @@
         </header>
 
         <div class="lf-preview-body">
-          <div v-if="previewLoading" class="lf-loading"><span class="lf-spinner" aria-hidden="true" />读取中…</div>
-          <div v-else-if="preview?.error" class="lf-empty">{{ preview.error }}</div>
+          <div v-if="previewLoading" class="lf-loading"><SundayStatusMark kind="loading" :size="18" />读取中…</div>
+          <div v-else-if="preview?.error" class="lf-empty"><SundayStatus kind="error" stacked>{{ preview.error }}</SundayStatus></div>
           <template v-else-if="preview">
             <!-- user:“有些无法正常预览”+(原图通过桌面允许的跨源请求加载，失败时尝试已支持的缩略图转换)。 -->
-            <div v-if="imageFallback === 'recovering'" class="lf-loading" role="status">{{ t('正在读取图片') }}</div>
+            <div v-if="imageFallback === 'recovering'" class="lf-loading" role="status"><SundayStatusMark kind="loading" :size="18" />{{ t('正在读取图片') }}</div>
             <div v-else-if="imageFallback === 'failed'" class="lf-format-card" role="alert">
-              <FileQuestion :size="30" aria-hidden="true" />
+              <SundayStatusMark kind="error" :size="36" />
               <p>{{ t('无法预览这张图片，请用默认应用打开。') }}</p>
             </div>
             <div v-else-if="previewImage" class="lf-image-stage">
@@ -377,7 +379,7 @@
             <PreviewPdfViewer v-else-if="previewRoute?.kind === 'native' && previewRoute.family === 'pdf'"
               :key="preview.path" class="lf-pdf-viewer" :title="preview.name" :byte-length="preview.size" :open-ranges="openPdfRanges" />
             <!-- user:“易用/美观/简洁”+(Office 点开直接预览，编辑原件从预览标题旁进入)。 -->
-            <div v-else-if="officeLoading" class="lf-loading" role="status">{{ t('正在生成预览…') }}</div>
+            <div v-else-if="officeLoading" class="lf-loading" role="status"><SundayStatusMark kind="loading" :size="18" />{{ t('正在生成预览…') }}</div>
             <PreviewPdfViewer v-else-if="officePdf" :key="officePdf.id" class="lf-pdf-viewer" data-library-office-pdf
               :title="preview.name" :byte-length="officePdf.size" :open-ranges="openOfficeRanges" />
             <div v-else-if="previewRoute?.kind === 'local'" class="lf-format-card">
@@ -552,7 +554,7 @@
           class="lf-popover-item"
           @click="addSelectionToCollection(collection.collection_id)"
         >{{ collection.name }} <span>{{ collection.count }}</span></button>
-        <p v-if="!collections.length" class="lf-rail-empty">还没有集合，先新建一个。</p>
+        <p v-if="!collections.length" class="lf-rail-empty"><SundayStatus kind="empty">还没有集合，先新建一个。</SundayStatus></p>
         <button type="button" class="lf-btn lf-btn-quiet" @click="openDialog('newCollectionForSelection')">新建集合并加入</button>
         <button type="button" class="lf-btn lf-btn-quiet" @click="collectionPickerOpen = false">取消</button>
       </div>
@@ -598,6 +600,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * 本机文件：全盘搜索 + 目录浏览 + 预览 + 资产编辑。
  *
@@ -608,12 +612,11 @@
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import UiSelect from '@/components/UiSelect.vue'
 import FluentFileIcon from '@/icons/FluentFileIcon.vue'
-import {
-  ArrowRight, ChevronDown, ListChecks, PencilLine, Search, BookmarkPlus, ClipboardPaste, Columns3, Copy, Expand, ExternalLink, FilePenLine,
-  FilePlus2, FileQuestion, FolderInput, FolderOpen, FolderPlus,
-  Image, LayoutGrid, List, MapPin, Maximize2, Minus, Monitor, NotebookPen,
-  PanelLeft, Pencil, Plus, RefreshCw, ScanEye, Scissors, SlidersHorizontal, Star, Table2, Tag,
-  Trash2, X,
+import { ListChecks, PencilLine, Search, BookmarkPlus, ClipboardPaste, Copy, Expand, ExternalLink, FilePenLine,
+  FilePlus2, FileQuestion, FolderOpen, FolderPlus,
+  Image, MapPin, Maximize2, Minus, Monitor, NotebookPen,
+  PanelLeft, Plus, RefreshCw, ScanEye, Scissors, SlidersHorizontal, Star, Tag,
+  Trash2, X
 } from 'lucide-vue-next'
 import type { LamToolsTransport } from '@/transport/index.ts'
 import { t } from '@/i18n'

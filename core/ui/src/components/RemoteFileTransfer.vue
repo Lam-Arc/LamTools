@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronRight, Download, Folder, Upload } from 'lucide-vue-next'
+import SundayStatus from '@/components/SundayStatus.vue'
+import { ArrowLeft, ChevronRight, Download, Folder, Upload  } from 'lucide-vue-next'
 import { onMounted, ref } from 'vue'
 import SundaySegmented from './SundaySegmented.vue'
 import { trapDialogTab } from '@/composables/trapDialogTab'
@@ -66,7 +67,7 @@ async function download(entry: RemoteLibraryEntry) {
     </header>
     <div class="remote-files__body">
       <SundaySegmented v-if="!sendOnly" :model-value="mode" :options="modes" label="传输方向" @update:model-value="selectMode" />
-      <p v-if="error" class="remote-files__error" role="alert">{{ error }}</p>
+      <p v-if="error" class="remote-files__error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
       <div v-if="mode === 'send'" class="remote-files__send">
         <button type="button" class="btn btn--primary" aria-label="选择本机文件" :disabled="sending" @click="send">
           <Upload :size="17" aria-hidden="true" />{{ sending ? '正在发送…' : '选择本机文件' }}
@@ -79,7 +80,7 @@ async function download(entry: RemoteLibraryEntry) {
           <button v-if="error && !listing" type="button" class="btn btn--ghost" @click="list(directory?.path ?? '')">刷新</button>
         </div>
         <p v-if="directory?.path" class="remote-files__path">{{ directory.path }}</p>
-        <p v-if="listing" role="status">正在读取文件…</p>
+        <p v-if="listing" role="status"><SundayStatus kind="loading">正在读取文件…</SundayStatus></p>
         <ul v-else-if="directory?.entries.length" class="remote-files__list">
           <li v-for="entry in directory.entries" :key="entry.path">
             <button v-if="entry.folder" type="button" @click="list(entry.path)">
@@ -90,7 +91,7 @@ async function download(entry: RemoteLibraryEntry) {
             </button>
           </li>
         </ul>
-        <p v-else-if="directory && !error">此处没有文件。</p>
+        <p v-else-if="directory && !error"><SundayStatus kind="empty">此处没有文件。</SundayStatus></p>
       </section>
     </div>
   </section>

@@ -251,7 +251,7 @@
               :disabled="commandShellLoading || commandShellSaving"
               @update:model-value="updateCommandShellPreference"
             />
-            <span v-if="commandShellSaving" class="muted" role="status">{{ t("正在保存…") }}</span>
+            <span v-if="commandShellSaving" class="muted" role="status"><SundayStatus kind="loading">{{ t("正在保存…") }}</SundayStatus></span>
           </div>
           <p v-if="commandShellPlatform === 'windows'" class="hook-meta">{{ t("自动模式按 WSL → Git Bash → PowerShell 的顺序选择可用 shell；手动选择的 shell 不可用时也会按此顺序回退。") }}</p>
           <p v-else class="hook-meta">{{ t("Linux 直接运行本机命令，不提供 Windows shell 选择。") }}</p>
@@ -543,11 +543,11 @@
               {{ updateStatus === 'checking' ? t("正在检查…") : t("检查更新") }}
             </button>
           </div>
-          <p v-if="updateStatus === 'up_to_date' && updateInternalBuild" class="about-status" data-update-internal>{{ t("此内测版由开发者更新。") }}</p>
-          <p v-else-if="updateStatus === 'up_to_date' && updateNoInstallerForPlatform" class="about-status" data-update-no-installer>{{ t("已发布 v") }}{{ updateLatestVersion }}{{ t("，但没有适用于本平台的安装包（可到发布页查看）") }}</p>
-          <p v-else-if="updateStatus === 'up_to_date'" class="about-status" data-update-up-to-date>{{ t("已是最新版本（v") }}{{ updateLatestVersion }}<template v-if="updateSourceLabel">{{ t("· 来源：") }}{{ updateSourceLabel }}</template>）
+          <p v-if="updateStatus === 'up_to_date' && updateInternalBuild" class="about-status" data-update-internal><SundayStatusMark kind="notice" :size="16" /> {{ t("此内测版由开发者更新。") }}</p>
+          <p v-else-if="updateStatus === 'up_to_date' && updateNoInstallerForPlatform" class="about-status" data-update-no-installer><SundayStatusMark kind="notice" :size="16" /> {{ t("已发布 v") }}{{ updateLatestVersion }}{{ t("，但没有适用于本平台的安装包（可到发布页查看）") }}</p>
+          <p v-else-if="updateStatus === 'up_to_date'" class="about-status" data-update-up-to-date><SundayStatusMark kind="success" :size="16" /> {{ t("已是最新版本（v") }}{{ updateLatestVersion }}<template v-if="updateSourceLabel">{{ t("· 来源：") }}{{ updateSourceLabel }}</template>）
           </p>
-          <p v-else-if="updateStatus === 'check_failed'" class="about-status error" data-update-error>{{ t("检查失败：") }}{{ updateError }}{{ t("（检查网络后重试）") }}</p>
+          <p v-else-if="updateStatus === 'check_failed'" class="about-status error" data-update-error><SundayStatusMark kind="error" :size="16" /> {{ t("检查失败：") }}{{ updateError }}{{ t("（检查网络后重试）") }}</p>
         </article>
         <article v-if="updateStatus === 'update_available'" class="setting-card" data-update-available>
           <h3>{{ t("发现新版本 v") }}{{ updateLatestVersion }}<span v-if="updateSourceLabel" class="muted">{{ t("· 来源：") }}{{ updateSourceLabel }}</span></h3>
@@ -578,8 +578,8 @@
             >{{ t("下载安装包") }}</button>
             <button class="btn btn--quiet" type="button" data-open-release-page @click="openUpdateReleasePage">{{ t("查看发布说明") }}</button>
           </div>
-          <p v-if="updateInstallError" class="about-status error" data-install-error>{{ updateInstallError }}</p>
-          <p v-else-if="updateInstallMessage" class="about-status" data-install-status>{{ updateInstallMessage }}</p>
+          <p v-if="updateInstallError" class="about-status error" data-install-error><SundayStatusMark kind="error" :size="16" /> {{ updateInstallError }}</p>
+          <p v-else-if="updateInstallMessage" class="about-status" data-install-status><SundayStatusMark kind="notice" :size="16" /> {{ updateInstallMessage }}</p>
           <p v-if="updateInstallState === 'downloading'" class="about-status" data-install-progress>
             {{ updateInstallProgressLabel || t("正在下载…") }}
           </p>
@@ -609,6 +609,8 @@
   </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import OperationTrustSettings from './OperationTrustSettings.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
@@ -620,7 +622,7 @@ import { settingsThemeVars } from '@/helpers/settingsTheme.ts'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useThemeStudio } from '@/composables/useThemeStudio.ts'
 import { createSettingsDraftGuard, useSettingsDraft } from '@/composables/useSettingsDraftGuard.ts'
-import { ChevronLeft, ChevronRight, Circle, X } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Circle, X  } from 'lucide-vue-next'
 import { THEME_PRESETS } from '@/data/theme-presets.ts'
 import {
   CORE_PERMISSION_PRESET_DESCRIPTIONS,

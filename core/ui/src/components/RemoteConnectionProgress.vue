@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { nextTick, ref, watch } from 'vue'
-import { CircleAlert } from 'lucide-vue-next'
+
 
 const props = defineProps<{
   title: string
@@ -28,8 +29,8 @@ watch(() => Boolean(props.failed && props.retry), retryVisible => {
 
 <template>
   <div class="remote-connection-progress" :class="{ 'is-failed': failed }" data-remote-connection-progress>
-    <span v-if="!failed" class="remote-connection-progress__spinner" aria-hidden="true" data-remote-spinner></span>
-    <CircleAlert v-else :size="26" class="remote-connection-progress__error" aria-hidden="true" />
+    <SundayStatusMark class="remote-connection-progress__mark" :kind="failed ? 'error' : 'loading'"
+      :size="26" :data-remote-spinner="failed ? undefined : ''" />
     <div class="remote-connection-progress__message" :role="failed ? 'alert' : 'status'" aria-atomic="true">
       <h3>{{ title }}</h3>
       <p v-if="detail">{{ detail }}</p>
@@ -59,16 +60,7 @@ watch(() => Boolean(props.failed && props.retry), retryVisible => {
   color: var(--progress-ink);
   text-align: center;
 }
-.remote-connection-progress__spinner {
-  box-sizing: border-box;
-  inline-size: 25px;
-  block-size: 25px;
-  border: 2px solid color-mix(in srgb, currentColor 20%, transparent);
-  border-block-start-color: currentColor;
-  border-radius: 50%;
-  animation: sunday-connecting-spin 900ms linear infinite;
-}
-.remote-connection-progress__error { color: var(--connection-alert, var(--red, #ad3142)); }
+.is-failed .remote-connection-progress__mark { color: var(--connection-alert, var(--red, #ad3142)); }
 .remote-connection-progress__message { display: grid; gap: 5px; min-inline-size: 0; }
 .remote-connection-progress__message h3 { margin: 0; font-family: inherit; font-size: 1rem; font-weight: 630; line-height: 1.4; overflow-wrap: anywhere; color: inherit; }
 .remote-connection-progress__message p { margin: 0; color: inherit; font-size: .8125rem; line-height: 1.55; text-wrap: pretty; overflow-wrap: anywhere; }
@@ -94,6 +86,4 @@ watch(() => Boolean(props.failed && props.retry), retryVisible => {
 .remote-connection-progress__actions button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .remote-connection-progress__actions .remote-connection-progress__retry { background: var(--progress-ink); color: var(--progress-surface); border-color: var(--progress-ink); }
 .remote-connection-progress__actions .remote-connection-progress__retry:hover { opacity: .88; }
-@keyframes sunday-connecting-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .remote-connection-progress__spinner { animation: none; } }
 </style>

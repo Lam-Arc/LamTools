@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, ref, watch } from 'vue'
 import { VueFlow, Handle, Position, MarkerType, type Node, type ViewportTransform, type VueFlowStore } from '@vue-flow/core'
 import '@vue-flow/core/dist/style.css'
-import { Check, Circle, Folder, Minus, Plus, Maximize2 } from 'lucide-vue-next'
+import { Check, Circle, Folder, Minus, Plus, Maximize2  } from 'lucide-vue-next'
 import type { KnowledgeItem, Net, Relation } from '@/study/types.ts'
 
 type StudyGraphNode = Node<KnowledgeItem>
@@ -111,7 +112,7 @@ watch(() => props.viewport, viewport => {
       <button class="btn btn--ghost" :title="t('复位')" :aria-label="t('复位')" @click="setGraphViewport({ x: 24, y: 24, zoom: 1 })"><Maximize2 :size="15" /></button>
     </div>
     <aside v-if="relationLegend.length" class="study-graph-legend" :aria-label="t('关系图例')"><strong>{{ t("关系") }}</strong><span v-for="relation in relationLegend" :key="relation.type" class="study-graph-legend-item"><i :class="['study-edge-swatch', `study-edge-swatch--${relation.type}`]" aria-hidden="true"></i>{{ relation.label }}</span></aside>
-    <p v-if="!nodes.length && !loading" class="study-empty">{{ t("这里还没有可显示的知识点；先在学习会话中让 AI 建立知识网。") }}</p>
+    <p v-if="!nodes.length && !loading" class="study-empty"><SundayStatus kind="empty">{{ t("这里还没有可显示的知识点；先在学习会话中让 AI 建立知识网。") }}</SundayStatus></p>
     <VueFlow v-model:nodes="graphNodes" :edges="edges" data-study-layout="layered" :aria-label="t('知识图谱')" :min-zoom=".25" :max-zoom="2" :nodes-connectable="false" @init="bindGraphViewport" @node-click="openGraphNode($event.node.data)" @node-drag-stop="emit('save-layout')" @move-end="syncGraphViewport($event)">
       <template #node-knowledge="{ data, selected: nodeSelected }">
         <Handle type="target" :position="Position.Left" />

@@ -33,9 +33,9 @@ permissions:
   contents: write
 
 jobs:
-  verify-windows-official-043:
+  verify-windows-official-044:
     # Keep the release tag and its installer unpublished until the finished draft passes.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sunday/windows-release-0.4.3' && inputs.expected_version == '0.4.3' && inputs.verify_public_only != true && inputs.linux_only != true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sunday/windows-release-0.4.4' && inputs.expected_version == '0.4.4' && inputs.verify_public_only != true && inputs.linux_only != true
     runs-on: windows-latest
     # GitHub requires push access to enumerate the repository's unpublished draft.
     permissions:
@@ -51,7 +51,7 @@ jobs:
       - name: Verify frozen Windows package versions
         shell: pwsh
         run: |
-          $tag = "v0.4.3"
+          $tag = "v0.4.4"
           # 预发布 tag（v0.3.7-beta.1）同样允许：树里的版本号就是这个形态，
           # 拒绝它等于这个版本永远发不出去（2026-09-25 审计 P1）。
           if (-not ($tag -match '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$')) {
@@ -93,7 +93,7 @@ jobs:
       - name: Fetch the frozen draft and verify both SHA-256 digests
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python -B scripts/verify-release-input-043.py
+        run: python -B scripts/verify-release-input-044.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -106,11 +106,11 @@ jobs:
       - name: Check installed native files, cold start, upgrade, locked files and uninstall
         shell: pwsh
         run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'installer-043/Sunday_0.4.3_x64-setup.exe'
-          $prior = Join-Path $env:RUNNER_TEMP 'installer-043/Sunday_0.4.2_x64-setup.exe'
+          $installer = Join-Path $env:RUNNER_TEMP 'installer-044/Sunday_0.4.4_x64-setup.exe'
+          $prior = Join-Path $env:RUNNER_TEMP 'installer-044/Sunday_0.4.3_x64-setup.exe'
           ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer -PriorInstaller $prior -WorkRoot $env:RUNNER_TEMP
           [ordered]@{
-            prior_version='0.4.2'; version='0.4.3'
+            prior_version='0.4.3'; version='0.4.4'
             installer_sha256=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
             installer_size=(Get-Item -LiteralPath $installer).Length
             prior_sha256=(Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -127,9 +127,9 @@ jobs:
       - name: Verify the installed update UI, same-path restart and workspace controls
         shell: pwsh
         run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'installer-043/Sunday_0.4.3_x64-setup.exe'
-          $prior = Join-Path $env:RUNNER_TEMP 'installer-043/Sunday_0.4.2_x64-setup.exe'
-          $manifest = Join-Path $env:RUNNER_TEMP 'installer-043/desktop-update.json'
+          $installer = Join-Path $env:RUNNER_TEMP 'installer-044/Sunday_0.4.4_x64-setup.exe'
+          $prior = Join-Path $env:RUNNER_TEMP 'installer-044/Sunday_0.4.3_x64-setup.exe'
+          $manifest = Join-Path $env:RUNNER_TEMP 'installer-044/desktop-update.json'
           ./scripts/verify-in-app-update-target.ps1 -Installer $installer -PriorInstaller $prior -UiManifest $manifest
       - name: Retain exact Windows UI upgrade evidence
         uses: actions/upload-artifact@v4
@@ -146,7 +146,7 @@ jobs:
           if-no-files-found: ignore
 
   build-windows:
-    if: ${{ github.ref != 'refs/tags/v0.4.3' && github.ref != 'refs/heads/sunday/windows-release-0.4.3' && (github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true)) }}
+    if: ${{ github.ref != 'refs/tags/v0.4.3' && github.ref != 'refs/heads/sunday/windows-release-0.4.3' && github.ref != 'refs/tags/v0.4.4' && github.ref != 'refs/heads/sunday/windows-release-0.4.4' && (github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true)) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

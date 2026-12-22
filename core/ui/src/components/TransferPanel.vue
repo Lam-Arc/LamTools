@@ -15,7 +15,7 @@
       </button>
     </header>
 
-    <p v-if="book.error.value" class="sunday-page-status sunday-page-status--error" role="alert">{{ book.error.value }}</p>
+    <p v-if="book.error.value" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ book.error.value }}</p>
 
     <!-- 传输面板：方向、文件名、进度、状态，可取消、可重试、可定位。 -->
     <ul v-if="visibleTransfers.length" class="transfer-list" data-transfer-list>
@@ -88,7 +88,7 @@
         </div>
       </li>
     </ul>
-    <p v-else-if="!book.loading.value" class="transfer-panel__empty">{{ incomingOnly ? t('还没有收到文件。') : t('还没有传输记录。在文件上点「发送到设备」就能开始。') }}</p>
+    <p v-else-if="!book.loading.value" class="transfer-panel__empty"><SundayStatus kind="empty">{{ incomingOnly ? t('还没有收到文件。') : t('还没有传输记录。在文件上点「发送到设备」就能开始。') }}</SundayStatus></p>
 
     <!-- 接收列表：预览走统一链路，定位走系统文件夹。 -->
     <div v-if="!mobile" class="transfer-received" data-transfer-received>
@@ -131,12 +131,14 @@
           </div>
         </li>
       </ul>
-      <p v-else class="transfer-panel__empty">{{ t('还没收到过文件。对端发过来的文件会出现在这里。') }}</p>
+      <p v-else class="transfer-panel__empty"><SundayStatus kind="empty">{{ t('还没收到过文件。对端发过来的文件会出现在这里。') }}</SundayStatus></p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 import { computed, ref } from 'vue'
 import SundayProgress from '@/components/SundayProgress.vue'

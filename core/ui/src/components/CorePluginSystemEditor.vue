@@ -61,7 +61,7 @@
               <p>{{ t("本地目录、压缩包或链接，三种来源共用一条流程。") }}</p>
             </div>
             <span v-if="installBusy" class="install-busy" role="status">
-              <LoaderCircle :size="13" class="spin sunday-spin sunday-spin--slow" aria-hidden="true" />
+              <SundayStatusMark kind="loading" :size="18" />
               {{ t("处理中…") }}
             </span>
           </div>
@@ -126,22 +126,21 @@
 
     <div v-if="error || notice || restartRequired" class="plugin-feedback-stack" aria-live="polite">
       <p v-if="error" class="plugin-feedback is-error" role="alert">
-        <CircleAlert :size="14" :stroke-width="1.9" aria-hidden="true" />
+        <SundayStatusMark kind="error" :size="18" />
         <span>{{ error }}</span>
         <button class="feedback-dismiss" type="button" :aria-label="t('关闭')" @click="error = ''">
           <X :size="13" aria-hidden="true" />
         </button>
       </p>
       <p v-if="notice" class="plugin-feedback" :class="noticeTone === 'warning' ? 'is-warning' : 'is-success'" role="status">
-        <Info v-if="noticeTone === 'warning'" :size="14" :stroke-width="1.9" aria-hidden="true" />
-        <CircleCheck v-else :size="14" :stroke-width="1.9" aria-hidden="true" />
+        <SundayStatusMark :kind="noticeTone === 'warning' ? 'notice' : 'success'" :size="18" />
         <span>{{ notice }}</span>
         <button class="feedback-dismiss" type="button" :aria-label="t('关闭')" @click="notice = ''">
           <X :size="13" aria-hidden="true" />
         </button>
       </p>
       <p v-if="restartRequired" class="plugin-feedback is-warning" role="status">
-        <Info :size="14" :stroke-width="1.9" aria-hidden="true" />
+        <SundayStatusMark kind="notice" :size="18" />
         <span>{{ t('插件代码已更新，重启应用后模块覆盖和全局脚本将生效。') }}</span>
         <button class="feedback-dismiss" type="button" :aria-label="t('关闭')" @click="restartRequired = false">
           <X :size="13" aria-hidden="true" />
@@ -194,7 +193,7 @@
     </div>
 
     <div v-else-if="!plugins.length && error" class="plugin-empty">
-      <span class="plugin-empty-mark is-error" aria-hidden="true"><CircleAlert :size="20" :stroke-width="1.6" /></span>
+      <SundayStatusMark kind="error" />
       <h2>{{ t("无法加载插件") }}</h2>
       <p>{{ t("检查后台连接后再试一次。") }}</p>
       <button class="btn btn--primary" type="button" data-retry-load @click="fetchPlugins()">
@@ -204,7 +203,7 @@
     </div>
 
     <div v-else-if="!plugins.length" class="plugin-empty">
-      <span class="plugin-empty-mark" aria-hidden="true"><Puzzle :size="20" :stroke-width="1.6" /></span>
+      <SundayStatusMark kind="empty" />
       <h2>{{ t("还没有插件") }}</h2>
       <p>{{ t("在插件根目录放一个只有 name 和 version 的 plugin.json 就会出现。") }}</p>
       <button class="btn btn--primary" type="button" @click="toggleInstall">
@@ -214,7 +213,7 @@
     </div>
 
     <div v-else-if="!filteredPlugins.length" class="plugin-empty">
-      <span class="plugin-empty-mark" aria-hidden="true"><SearchX :size="20" :stroke-width="1.6" /></span>
+      <SundayStatusMark kind="empty" />
       <h2>{{ t("没有匹配的插件") }}</h2>
       <p>{{ t("换个关键词，或清除筛选条件。") }}</p>
       <button class="btn btn--secondary" type="button" data-clear-filters @click="clearFilters">
@@ -516,6 +515,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(插件管理加载反馈使用共享旋转动效)。
 import '@/styles/sunday-spinner.css'
@@ -524,24 +524,19 @@ import {
   AppWindow,
   Check,
   ChevronDown,
-  CircleAlert,
-  CircleCheck,
   Copy,
   FileArchive,
   FileCode2,
   FolderOpen,
-  Info,
   LayoutPanelLeft,
   Link2,
   LoaderCircle,
   PackageCheck,
   Plug,
   Plus,
-  Puzzle,
   RefreshCw,
   RotateCw,
   Search,
-  SearchX,
   Server,
   ShieldAlert,
   ShieldCheck,
@@ -550,7 +545,7 @@ import {
   Terminal,
   Trash2,
   Wrench,
-  X,
+  X
 } from 'lucide-vue-next'
 
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'

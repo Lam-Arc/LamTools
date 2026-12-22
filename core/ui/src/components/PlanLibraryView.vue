@@ -141,7 +141,7 @@
           <button class="library-button" type="button" @click="metaEditing = false">{{ t("取消") }}</button>
           <button class="library-button library-button--primary" type="button" :disabled="metaSaving" data-plan-meta-save @click="saveMeta">{{ metaSaving ? t("保存中…") : t("保存信息") }}</button>
         </div>
-        <p v-if="metaError" class="full-area-note full-area-note--error" role="alert">{{ metaError }}</p>
+        <p v-if="metaError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ metaError }}</p>
       </div>
 
       <!-- Agent 动作：都是给方案带上文的一次会话任务，不另建执行系统。 -->
@@ -155,8 +155,8 @@
         </div>
       </details>
 
-      <p v-if="contentLoading" class="full-area-note" role="status">{{ t("正在打开…") }}</p>
-      <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert">{{ contentError }}</p>
+      <p v-if="contentLoading" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在打开…") }}</p>
+      <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ contentError }}</p>
       <div v-else class="plan-reading-layout">
         <article ref="readerDocEl" class="library-document">
           <!-- user:“方案重视秩序性/状态/可视化进度”+(正文进度取自实际的 Markdown 任务清单)。 -->
@@ -194,14 +194,14 @@
           <span class="library-editor-path">{{ selected.path }}</span>
         </p>
       </header>
-      <p v-if="editorLoading" class="full-area-note" role="status">{{ t("正在打开…") }}</p>
+      <p v-if="editorLoading" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在打开…") }}</p>
       <template v-else>
         <DocumentEditor ref="editorInput" id-prefix="library-editor" :title="displayTitle(selected)" v-model="draft">
           <template #preview="{ content }">
             <MarkdownRenderer :content="content" />
           </template>
         </DocumentEditor>
-        <p v-if="saveError" class="full-area-note full-area-note--error" role="alert">{{ saveError }}</p>
+        <p v-if="saveError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ saveError }}</p>
       </template>
     </section>
 
@@ -264,8 +264,8 @@
         </div>
       </section>
 
-      <p v-if="loading && !entries.length && !folders.length" class="full-area-note" role="status">{{ t("正在读取资料库…") }}</p>
-      <p v-else-if="error" class="full-area-note full-area-note--error" role="alert">
+      <p v-if="loading && !entries.length && !folders.length" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在读取资料库…") }}</p>
+      <p v-else-if="error" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" />
         {{ error }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button>
       </p>
 
@@ -296,13 +296,13 @@
 
         <!-- ── 空态 ── -->
         <div v-if="folderTabActive && childFolders.length === 0 && !searching" class="full-area-empty" data-folders-empty>
-          <span class="full-area-empty-icon" aria-hidden="true"><Folder :size="18" :stroke-width="1.8" /></span>
+          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
           <h2 class="full-area-empty-title">{{ openFolder ? t("这里还没有子文件夹") : t("创建你的第一个文件夹") }}</h2>
           <p class="full-area-empty-hint">{{ t("创建文件夹，整理资料库中的方案。") }}</p>
           <button class="library-button library-button--primary" type="button" data-folders-create @click="openDialog('create-folder')">{{ t("创建文件夹") }}</button>
         </div>
         <div v-else-if="!openFolder && entries.length === 0" class="full-area-empty" data-library-empty>
-          <span class="full-area-empty-icon" aria-hidden="true"><BookOpen :size="18" :stroke-width="1.8" /></span>
+          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
           <h2 class="full-area-empty-title">{{ t("还没有方案") }}</h2>
           <p class="full-area-empty-hint">{{ t("在聊天里说出你的想法，助手会一边问一边把方案写进「") }}{{ dirName }}{{ t("」文件夹；写好后就出现在这里。 方案是一篇普通的 Markdown 文档，你也可以直接新建一篇来写。") }}</p>
           <button class="library-button library-button--primary" type="button" data-library-empty-create @click="openDialog('create-plan')">{{ t("新建方案") }}</button>
@@ -310,7 +310,7 @@
         <!-- user:“去找四个库中用户体验最差的点，处理掉”+(先分“真没有方案”，再分“没匹配”：
              搜索没命中时给一键清除，不再说库是空的、也不再留白)。 -->
         <div v-else-if="searching && !listEntries.length" class="full-area-empty" data-library-no-results>
-          <span class="full-area-empty-icon" aria-hidden="true"><SearchX :size="18" :stroke-width="1.8" /></span>
+          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
           <h2 class="full-area-empty-title">{{ t("没有匹配的文件") }}</h2>
           <p class="full-area-empty-hint">{{ t("换个关键词，或清除筛选条件。") }}</p>
           <button class="library-button" type="button" data-library-clear-filters @click="clearFilters">{{ t("清除筛选") }}</button>
@@ -415,6 +415,7 @@
 </template>
 
 <script setup lang="tsx">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
 const splitKeyboardActive = useSplitKeyboardScope()
 import { t } from '@/i18n/index.ts'
@@ -438,16 +439,13 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowLeft,
   ChevronRight,
-  BookOpen,
   FileText,
   Folder,
   MoreHorizontal,
   Plus,
   RefreshCw,
-  SearchX,
   Star,
-  Trash2,
-  Upload,
+  Upload
 } from 'lucide-vue-next'
 import type { CorePlanLibraryEntry, CorePlanLibraryFolder, CorePlanMetaPatch, CorePlanType, CoreProjectClient } from '@/projects/client.ts'
 import FullAreaActions from '@/components/FullAreaActions.vue'

@@ -166,10 +166,12 @@
               <span class="mobile-chat-card__avatar" aria-hidden="true">{{ entry.initial }}</span>
               <span class="mobile-chat-card__body">
                 <span class="mobile-chat-card__title">{{ entry.title }}</span>
-                <span class="mobile-chat-card__sub" :data-status="entry.status || undefined">{{ entry.subtitle }}</span>
+                <span class="mobile-chat-card__sub mobile-chat-card__sub--status" :data-status="entry.status || undefined">
+                    <SundayStatusMark v-if="entry.running" :kind="taskStatusKind(entry.status?.toLowerCase() || '')" :size="15" />
+                    <span>{{ entry.subtitle }}</span>
+                  </span>
               </span>
               <span class="mobile-chat-card__time">{{ entry.time }}</span>
-              <span v-if="entry.running" class="mobile-chat-card__dot" aria-hidden="true"></span>
             </button>
             <button
               type="button"
@@ -182,12 +184,12 @@
               <MoreHorizontal :size="16" :stroke-width="2" aria-hidden="true" />
             </button>
           </div>
-          <p v-if="!groupSessions(group).length" class="mobile-chat-group__empty">{{ t('还没有会话') }}</p>
+          <p v-if="!groupSessions(group).length" class="mobile-chat-group__empty"><SundayStatusMark kind="empty" :size="15" /> {{ t('还没有会话') }}</p>
         </template>
       </section>
 
       <p v-if="query && !visibleGroups.length" class="mobile-chat-list__empty" role="status">
-        {{ t('没有匹配的会话') }}
+        <SundayStatusMark kind="empty" :size="18"/> {{ t('没有匹配的会话') }}
       </p>
 
       <button
@@ -205,8 +207,9 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ChevronDown, ChevronRight, FolderPlus, MonitorSmartphone, MoreHorizontal, Plus, Search } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, FolderPlus, MonitorSmartphone, MoreHorizontal, Plus, Search  } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
 import ProjectVisualIcon from '@/components/ProjectVisualIcon.vue'
 
@@ -705,15 +708,8 @@ onBeforeUnmount(cancelGroupPress)
   font-variant-numeric: tabular-nums;
 }
 
-.mobile-chat-card__dot {
-  position: absolute;
-  right: 10px;
-  bottom: 12px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--green);
-}
+.mobile-chat-card__sub--status { display: flex; align-items: center; gap: 5px; }
+.mobile-chat-card__sub--status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 每行 = 会话卡片 + 右侧 ⋯；⋯ 常显，长按只是快捷方式。 */
 .mobile-chat-row {

@@ -62,12 +62,12 @@ export function localAddress(interfaces) {
   const address = r => (r.ipv4 || []).find(usable) || (r.ipv6 || []).find(usable)
   return address(rows.find(r => address(r) && r.gateway?.length) || {}) || address(rows.find(address) || {}) || null
 }
-export function routeView({ running, mode, proxies, selectedGroup }) {
+export function routeView({ running, mode, proxies }) {
   if (!running) return { type: 'offline', name: null }
   if (mode === 'direct') return { type: 'direct', name: 'DIRECT' }
-  if (mode !== 'global' && mode !== 'rule') return { type: 'pending', name: null }
-  const group = mode === 'global' ? 'GLOBAL' : selectedGroup
-  const name = traceNode(proxies, proxies?.[group]?.now)
+  if (mode === 'rule') return { type: 'rule', name: null }
+  if (mode !== 'global') return { type: 'pending', name: null }
+  const name = traceNode(proxies, proxies?.GLOBAL?.now)
   if (name === 'DIRECT') return { type: 'direct', name }
   if (name === 'REJECT' || name === 'REJECT-DROP') return { type: 'blocked', name }
   return name ? { type: 'node', name } : { type: 'pending', name: null }

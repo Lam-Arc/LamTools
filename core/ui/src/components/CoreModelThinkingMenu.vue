@@ -166,7 +166,7 @@
                 @update:model-value="selectThinking"
               />
             </div>
-            <p v-else class="core-model-thinking-menu__empty-thinking">{{ t("当前模型没有可调的思考等级") }}</p>
+            <p v-else class="core-model-thinking-menu__empty-thinking"><SundayStatus kind="notice">{{ t("当前模型没有可调的思考等级") }}</SundayStatus></p>
           </aside>
         </div>
       </section>
@@ -182,7 +182,7 @@ import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { gsap } from 'gsap'
-import { Brain, Check, ChevronDown, Plus } from 'lucide-vue-next'
+import { Brain, Check, ChevronDown, Plus  } from 'lucide-vue-next'
 import { normalizeCoreThinkingMode, type CoreModelCatalogView, type CoreSelectOption, type CoreThinkingMode, type CoreThinkingModeOption } from '@/composer/execution.ts'
 import { thinkingLevelColor } from '@/composer/thinkingPalette.ts'
 import CoreModelCatalogViewToggle from '@/components/CoreModelCatalogViewToggle.vue'

@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { ChevronDown, ChevronRight, File, Folder, FolderOpen, RefreshCw, Search, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, File, Folder, FolderOpen, RefreshCw, Search, X  } from 'lucide-vue-next'
 import { openContextMenu, type ContextMenuEntry } from '@/components/context-menu/index.ts'
 import SendToDeviceMenu from '@/components/SendToDeviceMenu.vue'
 import { t } from '@/i18n/index.ts'
@@ -235,8 +237,8 @@ onBeforeUnmount(() => { generation++ })
       >{{ mode === 'content' ? '内容' : '文件名' }}</button>
       <button v-if="searchActive" class="split-icon-button" type="button" aria-label="清除检索" title="清除检索" data-split-file-search-clear @click="resetSearch"><X :size="13" /></button>
     </div>
-    <p v-if="searchError" class="split-content-error" role="alert">{{ searchError }}</p>
-    <p v-else-if="searching" class="split-content-notice" role="status">正在检索…</p>
+    <p v-if="searchError" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ searchError }}</p>
+    <p v-else-if="searching" class="split-content-notice" role="status"><SundayStatus kind="loading">正在检索…</SundayStatus></p>
     <!-- 结果区：命中数、扫了多少、有没有扫完，都明说。 -->
     <template v-else-if="searchActive">
       <p class="split-content-notice" data-split-file-search-summary>{{ searchSummary }}</p>
@@ -254,17 +256,17 @@ onBeforeUnmount(() => { generation++ })
           <span>{{ hit.path }}<template v-if="hit.line">:{{ hit.line }}</template></span>
           <small v-if="hit.text" class="split-file-hit-text">{{ hit.text }}</small>
         </button>
-        <p v-if="report && !report.matches.length" class="split-content-notice">没有找到匹配的文件</p>
+        <p v-if="report && !report.matches.length" class="split-content-notice"><SundayStatus kind="empty">没有找到匹配的文件</SundayStatus></p>
       </div>
     </template>
     <template v-else>
-      <p v-if="error" class="split-content-error" role="alert">{{ error }} <button v-if="failedPath" type="button" class="split-text-button" @click="load(failedPath)">重试</button></p>
+      <p v-if="error" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ error }} <button v-if="failedPath" type="button" class="split-text-button" @click="load(failedPath)">重试</button></p>
       <div ref="tree" class="split-file-rows" role="tree" aria-label="项目文件">
         <button v-for="({entry, depth}, index) in rows" :key="entry.path" type="button" role="treeitem" :tabindex="activePath === entry.path ? 0 : -1" :aria-level="depth + 1" :aria-expanded="entry.directory ? expanded.has(entry.path) : undefined" :style="{ paddingLeft: `${12 + depth * 16}px` }" :title="entry.path" @focus="focusedPath = entry.path" @keydown="onTreeKeydown($event, index)" @contextmenu.prevent="openRowMenu($event, entry)" @click="toggle(entry)">
           <component :is="entry.directory ? expanded.has(entry.path) ? ChevronDown : ChevronRight : File" :size="13" aria-hidden="true" />
           <component v-if="entry.directory" :is="expanded.has(entry.path) ? FolderOpen : Folder" :size="14" aria-hidden="true" /><span>{{ entry.name }}</span>
         </button>
-        <p v-if="!rows.length && !error" class="split-content-notice">{{ loading.size ? '正在读取目录…' : '文件夹为空' }}</p>
+        <p v-if="!rows.length && !error" class="split-content-notice"><SundayStatus :kind="loading.size ? 'loading' : 'empty'">{{ loading.size ? '正在读取目录…' : '文件夹为空' }}</SundayStatus></p>
       </div>
     </template>
     <!-- user:“发送到设备”+(清单贴在右键处；选中即开始传输，点空白收起)。 -->

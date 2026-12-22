@@ -1,7 +1,7 @@
 <template>
   <div class="right-sidebar-rag">
     <div class="right-sidebar-rag-status" :data-state="indexState">
-      <span class="right-sidebar-rag-dot" aria-hidden="true"></span>
+      <SundayStatusMark :size="16" :kind="indexState === 'available' ? 'success' : indexState === 'error' ? 'error' : 'notice'" />
       <span>{{ indexLabel }}</span>
       <span v-if="countsLabel" class="right-sidebar-rag-counts">{{ countsLabel }}</span>
     </div>
@@ -29,12 +29,13 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(搜索加载复用共享旋转反馈并保留速度)。
 import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, ref } from 'vue'
-import { LoaderCircle, Search } from 'lucide-vue-next'
+import { LoaderCircle, Search  } from 'lucide-vue-next'
 import { getPluginWidget } from '@/plugins/api.ts'
 import type { PluginWidgetEntry, RightSidebarRpc, RightSidebarWidgetSnapshot } from '@/right-sidebar/types.ts'
 

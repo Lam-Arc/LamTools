@@ -1,8 +1,8 @@
 <template>
   <section ref="surface" class="library-notes" :class="{ 'library-notes--focus': focusMode }"
     :popover="focusMode ? 'manual' : undefined" data-ui-id="library.notes" :aria-label="t('笔记')" @keydown.esc="leaveFocus">
-    <p v-if="error" class="full-area-note full-area-note--error" role="alert">{{ error }}</p>
-    <p v-else-if="externallyChanged" class="full-area-note" role="status">{{ t('原笔记已更新，当前草稿仍保留。') }}</p>
+    <p v-if="error" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ error }}</p>
+    <p v-else-if="externallyChanged" class="full-area-note" role="status"><SundayStatusMark kind="notice" :size="18" /> {{ t('原笔记已更新，当前草稿仍保留。') }}</p>
     <!-- user:“笔记的UI应该与wiki几乎保持一致”+(与 Wiki 共用左侧文档层级、页眉、正文和悬浮目录的布局)。 -->
     <div ref="workspace" class="wiki-view notes-workspace"
       :class="{ 'wiki-view--with-toc': inspectorVisible, 'notes-workspace--list-hidden': !listVisible }">
@@ -45,8 +45,8 @@
               <p v-if="!group.sections.length" class="wiki-rail-empty">{{ t(group.unavailable ? '无法读取这个目录' : '这个目录还没有笔记') }}</p>
             </div>
           </section>
-          <p v-if="listing && !noteGroups.length" class="wiki-rail-empty" role="status">{{ t('正在打开…') }}</p>
-          <p v-else-if="query.trim() && !noteGroups.length" class="wiki-rail-empty">{{ t('没有匹配的笔记') }}</p>
+          <p v-if="listing && !noteGroups.length" class="wiki-rail-empty" role="status"><SundayStatus kind="loading">{{ t('正在打开…') }}</SundayStatus></p>
+          <p v-else-if="query.trim() && !noteGroups.length" class="wiki-rail-empty"><SundayStatus kind="empty">{{ t('没有匹配的笔记') }}</SundayStatus></p>
         </nav>
       </aside>
       <section class="wiki-main" :aria-busy="reading">
@@ -94,7 +94,7 @@
           </div>
         </header>
         <div ref="scroller" class="wiki-scroll notes-document" @scroll.passive="updateReadingProgress">
-          <p v-if="reading" class="wiki-loading" role="status">{{ t('正在打开…') }}</p>
+          <p v-if="reading" class="wiki-loading" role="status"><SundayStatus kind="loading">{{ t('正在打开…') }}</SundayStatus></p>
           <template v-else-if="active">
             <DocumentEditor v-if="editing" ref="editor" v-model="draft" :key="active.path" id-prefix="library-note" :title="title" :inert="saving" live-preview note-tools @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save">
               <template #preview="{ content }">
@@ -107,7 +107,7 @@
             </article>
           </template>
           <div v-else class="full-area-empty notes-reader-empty">
-            <span class="full-area-empty-icon" aria-hidden="true"><NotebookPen :size="22" /></span>
+            <SundayStatusMark class="full-area-empty-icon" kind="empty" />
             <h2 class="full-area-empty-title">{{ t(groups.length ? '从列表打开一篇笔记' : '添加文件夹，开始整理笔记') }}</h2>
           </div>
         </div>
@@ -167,8 +167,10 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, ChevronRight, CornerUpRight, Expand, FilePlus2, Folder, FolderPlus, Link2, ListTree, MessageSquare, NotebookPen, PanelLeft, Pencil, Shrink, Sparkles, X } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight, CornerUpRight, Expand, FilePlus2, Folder, FolderPlus, Link2, ListTree, MessageSquare, PanelLeft, Pencil, Shrink, Sparkles, X  } from 'lucide-vue-next'
 import DocumentEditor from '@/components/DocumentEditor.vue'
 import LibraryNameDialog from '@/components/LibraryNameDialog.vue'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'

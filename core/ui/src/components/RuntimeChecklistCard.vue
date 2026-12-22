@@ -39,18 +39,14 @@
 
     <template v-if="expanded">
       <div v-if="previousCompletedStep" class="runtime-checklist-card__previous" data-status="completed">
-        <span class="runtime-checklist-card__indicator sunday-task-indicator" aria-hidden="true">✓</span>
+        <SundayStatusMark class="runtime-checklist-card__indicator sunday-task-indicator" kind="success" :size="16" />
         <span class="runtime-checklist-card__previous-title">{{ t("第") }}{{ stepNumber(previousCompletedStep) }}{{ t("步：") }}{{ previousCompletedStep.title }}</span>
         <span class="runtime-checklist-card__previous-status">{{ t("已完成") }}</span>
       </div>
     </template>
 
     <div v-if="expanded" class="runtime-checklist-card__current" :class="`is-${currentStep.status}`" :data-status="currentStep.status">
-      <span
-        class="runtime-checklist-card__indicator sunday-task-indicator"
-        :class="{ 'runtime-checklist-card__indicator--running sunday-task-indicator--running sunday-spin sunday-spin--task': currentStep.status === 'running' }"
-        aria-hidden="true"
-      >{{ currentStep.status === 'completed' ? '✓' : currentStep.status === 'failed' ? '!' : '' }}</span>
+      <SundayStatusMark class="runtime-checklist-card__indicator sunday-task-indicator" :kind="taskStatusKind(currentStep.status)" :size="16" />
       <div class="runtime-checklist-card__current-body">
         <strong class="runtime-checklist-card__current-title">{{ t("第") }}{{ stepNumber(currentStep) }}{{ t("步：") }}{{ currentStep.title }}</strong>
         <ul v-if="currentStep.deliverables?.length" class="runtime-checklist-card__deliverables">
@@ -82,9 +78,7 @@
           :class="`is-${step.status}`"
           :data-status="step.status"
         >
-          <span class="runtime-checklist-card__indicator sunday-task-indicator" :class="{ 'runtime-checklist-card__indicator--running sunday-task-indicator--running sunday-spin sunday-spin--task': step.status === 'running' }" aria-hidden="true">
-            {{ step.status === 'completed' ? '✓' : '' }}
-          </span>
+          <SundayStatusMark class="runtime-checklist-card__indicator sunday-task-indicator" :kind="taskStatusKind(step.status)" :size="16" />
           <div class="runtime-checklist-card__step-body">
             <span class="runtime-checklist-card__step-title">{{ t("第") }}{{ stepNumber(step) }}{{ t("步：") }}{{ step.title }}</span>
             <ul v-if="step.deliverables?.length" class="runtime-checklist-card__deliverables">
@@ -100,6 +94,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(计划卡与侧栏共享步骤状态样式)。
 import '@/styles/sunday-task-indicator.css'
 import { runtimeStepStatusLabel as statusLabel } from '@/helpers/runtimeStepStatus.ts'

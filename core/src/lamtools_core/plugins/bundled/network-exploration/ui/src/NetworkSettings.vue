@@ -64,7 +64,7 @@ async function saveRules() {
   await props.session.run(
     "rules.save",
     { revision: props.session.state.revision, rules: rules.value },
-    "规则已保存",
+    "测试规则已保存",
   );
 }
 async function testRules() {
@@ -124,9 +124,10 @@ async function testRules() {
 
     <section class="nx2-group">
       <header class="nx2-group-head">
-        <h2>域名规则</h2>
+        <h2>域名规则测试</h2>
         <button class="btn en-action btn--ghost" data-rules-edit :aria-expanded="ruleEditor" @click="editRules">{{ ruleEditor ? "收起" : "编辑规则" }}</button>
       </header>
+      <p class="nx2-row-hint">仅用于下方匹配测试，不改变实际代理规则。</p>
       <div v-if="ruleEditor" class="nx2-rows">
         <div v-for="(rule, index) in rules" :key="index" class="nx2-row nx2-row--cols">
           <input v-model="rule.domain" class="nx2-input" placeholder="例如 github.com" aria-label="规则域名" />

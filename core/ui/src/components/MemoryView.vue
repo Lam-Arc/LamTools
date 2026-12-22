@@ -110,8 +110,8 @@
           <span v-else>{{ t("还没有自动整理记录") }}</span>
           <span v-if="coreDream?.enabled === false">· {{ t("主动记忆已关闭") }}</span>
         </p>
-        <p v-if="coreDream?.last_error" class="full-area-note full-area-note--error" role="alert">{{ coreDream.last_error }}</p>
-        <p v-if="coreNotice" class="full-area-note" role="status" data-memory-core-notice>{{ coreNotice }}</p>
+        <p v-if="coreDream?.last_error" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ coreDream.last_error }}</p>
+        <p v-if="coreNotice" class="full-area-note" role="status" data-memory-core-notice><SundayStatusMark kind="notice" :size="18" /> {{ coreNotice }}</p>
         <details v-if="coreVersions.length" class="memory-core-history" data-memory-core-versions>
           <summary>{{ t("历史版本") }} · {{ coreVersions.length }}</summary>
           <div class="memory-core-versions">
@@ -126,8 +126,8 @@
           </div>
         </details>
       </div>
-      <p v-if="contentLoading" class="full-area-note" role="status">{{ t("正在打开…") }}</p>
-      <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert">{{ contentError }}</p>
+      <p v-if="contentLoading" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在打开…") }}</p>
+      <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ contentError }}</p>
       <template v-else>
         <!-- user:“记忆重视联结/易读摘要”+(长记忆先给摘要，关联只导向当前记忆库内的条目)。 -->
         <div v-if="readingSummary" class="memory-reading-summary" data-memory-reading-summary>
@@ -166,7 +166,7 @@
           <span class="library-editor-path">{{ selected.path }}</span>
         </p>
       </header>
-      <p v-if="editorLoading" class="full-area-note" role="status">{{ t("正在打开…") }}</p>
+      <p v-if="editorLoading" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在打开…") }}</p>
       <template v-else>
         <DocumentEditor ref="editorInput" id-prefix="memory-editor" :title="selectedName" v-model="draft">
           <template #preview="{ content }">
@@ -174,7 +174,7 @@
             <pre v-else class="memory-plain">{{ content }}</pre>
           </template>
         </DocumentEditor>
-        <p v-if="saveError" class="full-area-note full-area-note--error" role="alert">{{ saveError }}</p>
+        <p v-if="saveError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ saveError }}</p>
       </template>
     </section>
 
@@ -224,8 +224,8 @@
             </button>
           </template>
         </div>
-        <p v-if="projectsLoading && !projects.length" class="full-area-note" role="status">{{ t("正在读取项目…") }}</p>
-        <p v-else-if="projectsError" class="full-area-note full-area-note--error" role="alert" data-memory-project-error>
+        <p v-if="projectsLoading && !projects.length" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在读取项目…") }}</p>
+        <p v-else-if="projectsError" class="full-area-note full-area-note--error" role="alert" data-memory-project-error><SundayStatusMark kind="error" :size="18" />
           {{ projectsError }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button>
         </p>
         <p v-else-if="!filteredProjects.length" class="full-area-note tab-empty" data-memory-no-projects>
@@ -234,8 +234,8 @@
       </template>
 
       <template v-else>
-        <p v-if="loading && !entries.length" class="full-area-note" role="status">{{ t("正在读取记忆…") }}</p>
-        <p v-else-if="error" class="full-area-note full-area-note--error" role="alert">
+        <p v-if="loading && !entries.length" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在读取记忆…") }}</p>
+        <p v-else-if="error" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" />
           {{ error }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button>
         </p>
         <template v-else>
@@ -253,7 +253,7 @@
             <span v-else>{{ t("还没有自动整理记录") }}</span>
             <span v-if="coreVersions.length">· {{ t("{0} 个历史版本", { 0: coreVersions.length }) }}</span>
           </p>
-          <p v-if="coreNotice" class="full-area-note" role="status">{{ coreNotice }}</p>
+          <p v-if="coreNotice" class="full-area-note" role="status"><SundayStatusMark kind="notice" :size="18" /> {{ coreNotice }}</p>
           <div class="memory-core-actions">
             <button class="library-button library-button--primary" type="button" data-memory-core-open @click="openCore">{{ t("查看") }}</button>
             <button class="library-button" type="button" data-memory-core-edit @click="openEditor(coreItem)">{{ t("编辑") }}</button>
@@ -294,7 +294,7 @@
         <!-- user:“去找四个库中用户体验最差的点，处理掉”+(搜索没命中时说“没有匹配”并给一键清除，
              不再把“没匹配”说成“这片记忆还是空的”；搜索时文件夹让位给文件结果)。 -->
         <div v-if="searching && !listFiles.length" class="full-area-empty" data-memory-no-results>
-          <span class="full-area-empty-icon" aria-hidden="true"><SearchX :size="18" :stroke-width="1.8" /></span>
+          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
           <h2 class="full-area-empty-title">{{ t("没有匹配的文件") }}</h2>
           <p class="full-area-empty-hint">{{ t("换个关键词，或清除筛选条件。") }}</p>
           <button class="library-button" type="button" data-memory-clear-filters @click="clearFilters">{{ t("清除筛选") }}</button>
@@ -302,7 +302,7 @@
 
         <!-- ── 空态 ── -->
         <div v-else-if="!childFolders.length && !listFiles.length" class="full-area-empty" data-memory-empty>
-          <span class="full-area-empty-icon" aria-hidden="true"><BookOpen :size="18" :stroke-width="1.8" /></span>
+          <SundayStatusMark class="full-area-empty-icon" kind="empty" />
           <h2 class="full-area-empty-title">{{ emptyTitle }}</h2>
           <p class="full-area-empty-hint">{{ emptyHint }}</p>
           <button class="library-button library-button--primary" type="button" data-memory-empty-create @click="openDialog('create-file')">{{ t("新建记忆") }}</button>
@@ -394,6 +394,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
 const splitKeyboardActive = useSplitKeyboardScope()
 
@@ -429,8 +430,7 @@ import {
   Link2,
   MoreHorizontal,
   Plus,
-  RefreshCw,
-  SearchX,
+  RefreshCw
 } from 'lucide-vue-next'
 import { marked, type Tokens } from 'marked'
 import type { CoreDurableRequest } from '@/durable/api.ts'

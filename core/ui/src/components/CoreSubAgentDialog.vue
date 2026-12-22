@@ -19,6 +19,7 @@
               role="status"
               aria-live="polite"
             >
+              <SundayStatusMark :size="16" :kind="taskStatusKind(run.status)" />
               {{ statusLabel(run.status) }}
             </span>
           </Transition>
@@ -88,10 +89,11 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { X } from 'lucide-vue-next'
+import { X  } from 'lucide-vue-next'
 import type { CoreSubAgentRun, CoreSubAgentStatus } from '@/types.ts'
 import { subAgentStatusLabel } from '@/agents/subAgentDisplay.ts'
 import type { LamToolsTransport } from '@/transport/index.ts'

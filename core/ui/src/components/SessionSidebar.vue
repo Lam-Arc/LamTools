@@ -37,14 +37,14 @@
       <slot name="toolbar-actions" />
     </div>
     <div v-if="!hasProjectData" class="sidebar-empty">
-      <slot name="empty">{{ t("暂无内容，创建一个开始。") }}</slot>
+      <slot name="empty"><SundayStatusMark kind="empty" :size="16" /> {{ t("暂无内容，创建一个开始。") }}</slot>
     </div>
     <div
       v-else-if="normalizedQuery && filteredGroups.length === 0"
       class="sidebar-empty sidebar-search-empty"
       data-sidebar-search-empty
     >
-      <p>{{ t("未找到匹配的项目或会话") }}</p>
+      <p><SundayStatusMark kind="empty" :size="16" /> {{ t("未找到匹配的项目或会话") }}</p>
       <button
         type="button"
         class="sidebar-search-clear"
@@ -220,7 +220,7 @@
               :aria-label="t('状态：{0}', { 0: statusLabel(s.status || '') })"
               role="img"
             >
-              <Pause v-if="statusClass(s.status || '') === 'paused'" :size="11" :stroke-width="2.4" aria-hidden="true" />
+              <SundayStatusMark :kind="taskStatusKind(statusClass(s.status || ''))" :size="16" />
             </span>
             <button
               v-if="showSessionActions && editingSessionId !== s.id"
@@ -336,6 +336,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { defaultUiText } from '@/i18n/index.ts'
 
 import { t } from '@/i18n/index.ts'
@@ -347,13 +348,12 @@ import {
   MessageCirclePlus,
   MessageSquarePlus,
   MoreHorizontal,
-  Pause,
   Pencil,
   Pin,
   PinOff,
   Search,
   Settings,
-  Trash2,
+  Trash2
 } from 'lucide-vue-next'
 import { motionEnterDirective } from '@/directives/motionEnter.ts'
 import { reorderMotionDirective as vReorderMotion } from '@/directives/reorderMotion.ts'

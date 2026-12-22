@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
 const splitKeyboardActive = useSplitKeyboardScope()
 
@@ -9,15 +11,13 @@ import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowLeft,
-  CalendarClock,
-  CircleAlert,
   Clock3,
   Plus,
   Radar,
   RotateCw,
   Sunrise,
   Trash2,
-  type LucideIcon,
+  type LucideIcon
 } from 'lucide-vue-next'
 import type { CoreArrangeJob } from '@/durable/types.ts'
 import { createDurableApi, type CoreDurableRequest } from '@/durable/api.ts'
@@ -547,13 +547,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
       <template v-if="view === 'list'">
         <!-- user:“这个组内的 UI 设计与风格”+(定时任务的模板、任务卡与提示使用共享页面样式)。 -->
         <p v-if="schedulerNotice" class="arrange-notice sunday-page-status" role="status">
-          <CircleAlert :size="14" :stroke-width="1.8" aria-hidden="true" />
+          <SundayStatusMark kind="notice" :size="18" />
           <span>{{ schedulerNotice }}</span>
         </p>
 
-        <p v-if="loading" class="arrange-loading" role="status">{{ t("正在读取定时任务…") }}</p>
+        <p v-if="loading" class="arrange-loading" role="status"><SundayStatus kind="loading">{{ t("正在读取定时任务…") }}</SundayStatus></p>
 
         <div v-else-if="error" class="arrange-error sunday-page-status sunday-page-status--error" role="alert">
+          <SundayStatusMark kind="error" :size="18" />
           <span>{{ error }}</span>
           <button class="btn btn--secondary btn--sm" type="button" @click="loadJobs">{{ t("重试") }}</button>
         </div>
@@ -573,11 +574,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <section class="arrange-section">
             <h3 v-if="jobs.length || !mobile" class="section-label">{{ t("已创建任务") }}</h3>
             <div v-if="jobs.length === 0" class="full-area-empty" data-arrange-empty>
-              <span class="full-area-empty-icon" aria-hidden="true"><CalendarClock :size="18" :stroke-width="1.8" /></span>
+              <SundayStatusMark class="full-area-empty-icon" kind="empty" />
               <h2 class="full-area-empty-title">{{ t("还没有定时任务") }}</h2>
               <p v-if="!mobile" class="full-area-empty-hint">{{ t("定时任务是一句交给 Agent 的长期指令：到点它会自己开工，跑完把结果留在会话里。 点右上角「创建定时任务」，或直接在聊天里说「每天九点把 XX 做一遍」。") }}</p>
             </div>
-            <p v-else-if="filteredJobs.length === 0" class="tab-empty">{{ t("这个状态下暂无任务。") }}</p>
+            <p v-else-if="filteredJobs.length === 0" class="tab-empty"><SundayStatus kind="empty">{{ t("这个状态下暂无任务。") }}</SundayStatus></p>
             <div v-else class="card-list" role="list">
               <article
                 v-for="job in filteredJobs"
@@ -593,7 +594,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 <p class="card-desc">{{ instruction(job) }}</p>
                 <footer class="card-foot">
                   <span class="status-chip" :style="{ color: statusColor(job.status) }">
-                    <span class="status-dot" :style="{ background: statusColor(job.status) }" aria-hidden="true" />
+                    <SundayStatusMark :kind="taskStatusKind(job.status)" :size="15" />
                     {{ statusLabel(job.status) }}
                   </span>
                   <span class="schedule-chip">
@@ -638,7 +639,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <div v-if="view === 'edit' && editingJob" class="form-field">
             <span class="field-label">{{ t("状态") }}</span>
             <span class="status-chip" :style="{ color: statusColor(editingJob.status) }">
-              <span class="status-dot" :style="{ background: statusColor(editingJob.status) }" aria-hidden="true" />
+              <SundayStatusMark :kind="taskStatusKind(editingJob.status)" :size="15" />
               {{ statusLabel(editingJob.status) }}
             </span>
             <p v-if="editingJob.last_error" class="form-error">{{ editingJob.last_error }}</p>
@@ -761,12 +762,12 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
         <div v-else class="history-panel">
           <p v-if="view === 'create'" class="tab-empty">{{ t("任务创建后，这里会显示每次运行的时间与结果。") }}</p>
-          <p v-else-if="historyLoading" class="tab-empty" role="status">{{ t("读取运行记录…") }}</p>
-          <p v-else-if="!currentOccurrences || currentOccurrences.length === 0" class="tab-empty">{{ t("还没有运行记录。") }}</p>
+          <p v-else-if="historyLoading" class="tab-empty" role="status"><SundayStatus kind="loading">{{ t("读取运行记录…") }}</SundayStatus></p>
+          <p v-else-if="!currentOccurrences || currentOccurrences.length === 0" class="tab-empty"><SundayStatus kind="empty">{{ t("还没有运行记录。") }}</SundayStatus></p>
           <template v-else>
             <div v-for="occ in currentOccurrences" :key="occ.id" class="history-item">
               <span class="history-time">{{ formatTime(occ.scheduled_at) }}</span>
-              <span class="history-status" :class="occ.status">{{ occ.status === 'completed' ? t("完成") : occ.status === 'failed' ? t("失败") : occ.status }}</span>
+              <span class="history-status" :class="occ.status"><SundayStatusMark :kind="taskStatusKind(occ.status)" :size="14" /> {{ occ.status === 'completed' ? t("完成") : occ.status === 'failed' ? t("失败") : occ.status }}</span>
               <span v-if="occ.attempt_count > 1" class="history-attempts">×{{ occ.attempt_count }}</span>
               <span v-if="occ.last_error" class="history-error">{{ occ.last_error }}</span>
             </div>

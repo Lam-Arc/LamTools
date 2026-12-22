@@ -12,8 +12,8 @@ impl Controller {
     }
 
     pub async fn stop_subscription(&mut self) -> Reply {
-        self.rollback_endpoint(MIXED).await?;
         self.pause_proxy_downloads().await?;
+        self.rollback_endpoint(MIXED).await?;
         self.proxy_expected = false;
         self.accelerator.set_fallback(None);
         self.engines.stop_proxy().await

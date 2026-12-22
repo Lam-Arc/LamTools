@@ -10,7 +10,7 @@ import {
   Power,
   ArrowDownToLine,
 } from "lucide-vue-next";
-import { useNetwork } from "./session.mjs";
+import { useNetwork, proxyIsHealthy } from "./session.mjs";
 const props = defineProps({ context: Object });
 const context = Object.create(props.context);
 context.compact = true;
@@ -18,6 +18,7 @@ const s = useNetwork(context);
 const url = ref("");
 const saved = computed(() => Boolean(s.state?.proxy?.config_saved));
 const proxyRunning = computed(() => Boolean(s.state?.proxy?.running));
+const proxyHealthy = computed(() => !s.connectionError && proxyIsHealthy(s.state?.proxy));
 const groups = computed(() =>
   Object.entries(s.proxy?.proxies || {}).filter(
     ([name, node]) =>
@@ -52,7 +53,7 @@ async function chooseNode(name) {
 async function startDownload() {
   const link = url.value.trim();
   // user:“修”+(快捷入口只提交链接，文件名、默认参数与线路由后台决定)。
-  const result = await s.run("transfer.add", { url: link }, "已开始下载");
+  const result = await s.run("transfer.add", { url: link }, "已添加下载任务");
   if (!result || result.cancelled) return;
   url.value = "";
   await s.loadTasks();
@@ -86,16 +87,16 @@ async function startDownload() {
 
       <div
         class="nx-quick-pill"
-        :class="{ 'is-on': proxyRunning }"
+        :class="{ 'is-on': proxyHealthy }"
         data-quick="proxy"
       >
         <span class="nx-pill-icon" title="代理"><Globe :size="16" /></span>
         <div class="nx-node-wrap">
-          <UiSelect :model-value="currentNode" :options="nodeOptions" :disabled="Boolean(s.busy) || !nodes.length" placeholder="无可用节点" aria-label="更换节点" data-network-quick-node :menu-min-width="160" @update:model-value="chooseNode" />
+          <UiSelect :model-value="currentNode" :options="nodeOptions" :disabled="Boolean(s.busy) || !proxyHealthy || !nodes.length" :placeholder="proxyRunning && !proxyHealthy ? '代理未就绪' : '无可用节点'" aria-label="更换节点" data-network-quick-node :menu-min-width="160" @update:model-value="chooseNode" />
         </div>
         <button
           class="nx-mini-action"
-          :class="{ 'is-on': proxyRunning }"
+          :class="{ 'is-on': proxyHealthy }"
           :aria-pressed="proxyRunning"
           :aria-label="proxyRunning ? '关闭代理' : '开启代理'"
           :title="proxyRunning ? '关闭代理' : '开启代理'"

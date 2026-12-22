@@ -1,7 +1,7 @@
 <template>
   <RemoteControlConsent v-if="appRuntime.platform === 'desktop' && appRuntime.capabilities.desktopWindow" />
   <div v-if="backendCrashed" class="core-status-banner" role="alert" data-backend-crashed-banner>
-    <span class="core-status-banner-text">{{ t("后端进程已停止响应（可能已崩溃）。请重启应用以恢复。") }}</span>
+    <span class="core-status-banner-text"><SundayStatusMark kind="error" :size="18" /> {{ t("后端进程已停止响应（可能已崩溃）。请重启应用以恢复。") }}</span>
   </div>
 
 
@@ -413,7 +413,7 @@
               role="status"
               aria-live="polite"
             >
-              <LoaderCircle class="thread-history-cap-icon" :size="14" :stroke-width="1.8" aria-hidden="true" />
+              <SundayStatusMark kind="loading" :size="16" />
               <span>{{ t("正在加载更早消息") }}</span>
             </div>
           </Transition>
@@ -880,12 +880,8 @@ import {
 import { gsap } from 'gsap'
 import {
   ArrowDown,
-  Bot,
   ArrowLeft,
-  Check,
   CalendarClock,
-  ChevronDown,
-  ChevronUp,
   ClipboardPaste,
   Copy,
   FolderOpen,
@@ -893,7 +889,6 @@ import {
   LoaderCircle,
   LibraryBig,
   Monitor,
-  MonitorPlay,
   MonitorSmartphone,
   PanelLeft,
   Plus,
@@ -901,8 +896,7 @@ import {
   Search,
   Settings,
   TextSelect,
-  Upload,
-  UserRound,
+  Upload
 } from 'lucide-vue-next'
 import type {
   CoreAttachment,
@@ -1044,7 +1038,7 @@ import { bindBrowserTab, browserNative, forgetBrowserTab, splitTabForNative } fr
 import { listen } from '@tauri-apps/api/event'
 import { createAuxiliaryWorkspace, AuxiliaryWorkspaceKey } from '@/auxiliary/workspace'
 import { createSplitDocuments } from '@/split/documents'
-import { Columns2, PictureInPicture2 } from 'lucide-vue-next'
+import { Columns2, PictureInPicture2  } from 'lucide-vue-next'
 import CoreSubAgentActivityIndicator from '@/components/CoreSubAgentActivityIndicator.vue'
 import { selectCoreSubAgentRun, type CoreSubAgentRef } from '@/agents/subAgentProjection.ts'
 import { pickSubAgentPane, subAgentTabMatches } from '@/agents/subAgentTabs'

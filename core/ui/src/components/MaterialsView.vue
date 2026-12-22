@@ -45,7 +45,7 @@
     </p>
 
     <!-- 打开失败这类动作错误：就近提示，不顶掉整面墙。 -->
-    <p v-if="actionError" class="full-area-note full-area-note--error" role="alert" data-materials-action-error>
+    <p v-if="actionError" class="full-area-note full-area-note--error" role="alert" data-materials-action-error><SundayStatusMark kind="error" :size="18" />
       {{ actionError }}<button class="library-link" type="button" @click="actionError = ''">{{ t("知道了") }}</button>
     </p>
 
@@ -114,8 +114,8 @@
     </nav>
 
     <p v-if="!projectId && !projectOptions.length" class="full-area-note">{{ t("还没有项目 — 先建一个项目，资料库会把文件归到它下面。") }}</p>
-    <p v-else-if="loading && !items.length" class="full-area-note" role="status">{{ t("正在读取资料库…") }}</p>
-    <p v-else-if="error" class="full-area-note full-area-note--error" role="alert">
+    <p v-else-if="loading && !items.length" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在读取资料库…") }}</p>
+    <p v-else-if="error" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" />
       {{ error }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button>
     </p>
 
@@ -143,7 +143,7 @@
       <!-- user:“去找四个库中用户体验最差的点，处理掉”+(筛选没命中时说清楚是“没有匹配”，
            并给一键清除；不再把“没匹配”冒充成“库是空的”，也不再因为存在文件夹而留白)。 -->
       <div v-else-if="!visible.length && hasFilter" class="full-area-empty" data-materials-no-results>
-        <span class="full-area-empty-icon" aria-hidden="true"><SearchX :size="18" :stroke-width="1.8" /></span>
+        <SundayStatusMark class="full-area-empty-icon" kind="empty" />
         <h2 class="full-area-empty-title">{{ t("没有匹配的文件") }}</h2>
         <p class="full-area-empty-hint">{{ t("换个关键词，或清除筛选条件。") }}</p>
         <button class="library-button" type="button" data-materials-clear-filters @click="clearFilters">{{ t("清除筛选") }}</button>
@@ -151,7 +151,7 @@
 
       <!-- 空态：只有这一层既没有直属文件、也没有子层时才算空 -->
       <div v-else-if="!visible.length && !childFolders.length" class="full-area-empty" data-materials-empty>
-        <span class="full-area-empty-icon" aria-hidden="true"><Folder :size="18" :stroke-width="1.8" /></span>
+        <SundayStatusMark class="full-area-empty-icon" kind="empty" />
         <h2 class="full-area-empty-title">{{ emptyTitle }}</h2>
         <p class="full-area-empty-hint">{{ t("上传文件，或让助手把要留存的产出归入资料库。") }}</p>
         <button class="library-button library-button--primary" type="button" data-materials-empty-upload :disabled="!uploadFiles || uploading" @click="uploadHere">{{ t("上传文件") }}</button>
@@ -436,7 +436,7 @@
       />
     </div>
 
-    <p v-if="sendNotice" class="full-area-note" role="status" data-materials-send-notice>
+    <p v-if="sendNotice" class="full-area-note" role="status" data-materials-send-notice><SundayStatusMark kind="notice" :size="18" />
       {{ sendNotice }}<button class="library-link" type="button" @click="sendNotice = ''">{{ t("知道了") }}</button>
     </p>
   </section>
@@ -444,6 +444,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 import LibraryViewToggle from '@/components/LibraryViewToggle.vue'
 import UiSelect from '@/components/UiSelect.vue'
@@ -467,8 +468,7 @@ import {
   MoreHorizontal,
   Play,
   Plus,
-  SearchX,
-  Star,
+  Star
 } from 'lucide-vue-next'
 import type { ProjectArtifact } from '@/types.ts'
 import { buildSpecimens, collectRules } from '@/library/style-assets.ts'

@@ -2931,3 +2931,25 @@
   .nx2 .nx2-top .nx2-top-live { width:100%; margin:0; }
   .nx2 .nx2-top .nx2-top-live button { margin-inline-start:auto; }
 }
+
+/* Subscription task is one inline receipt; its state survives closing this pane. */
+.nx-sub-job {
+  margin-block: 12px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--nx-line);
+  border-radius: 12px; corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: var(--theme-main-subtle-background, var(--nx-surface));
+  color: var(--nx-text);
+  font-size: 14px;
+}
+.nx-sub-job__head,.nx-sub-job__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.nx-sub-job__head { justify-content: space-between; }
+.nx-sub-job__head strong { min-inline-size: 0; }
+.nx-sub-job__bytes { display: grid; gap: 3px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.nx-sub-progress { display: block; inline-size: 100%; block-size: 6px; accent-color: var(--theme-control-solid); }
+.nx-sub-job__detail { margin: 0; overflow-wrap: anywhere; font-size: 12px; color: var(--nx-muted); }
+.nx-sub-job__detail[role="alert"] { color: var(--theme-main-danger, var(--nx-text)); }
+.px-subscriptions .nx-inline-form { flex-wrap: wrap; }
+.px-subscriptions .nx-input-with-action { min-inline-size: min(100%, 160px); }

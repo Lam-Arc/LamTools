@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { ref } from 'vue'
 import { fileLibraryClient, type FileHostInvoke, type FileProject, type ReceiptInput } from './client'
 
@@ -80,8 +81,8 @@ async function submit(): Promise<void> {
         {{ submitting ? '正在入库…' : '确认入库' }}
       </button>
     </form>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="outcome" role="status">{{ outcome }}</p>
+    <p v-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+    <p v-else-if="outcome" role="status"><SundayStatus kind="notice">{{ outcome }}</SundayStatus></p>
   </div>
 </template>
 

@@ -6,6 +6,7 @@
 - Python 3.14（与 PyInstaller 兼容）
 - Rust stable toolchain
 - Inno Setup 6.6.1（命令行编译器 ISCC.exe）
+- Visual Studio C++ x86/x64 工具集和 Windows SDK（仅打包机需要）。安装器进程是 Win32，面向用户的 Sunday 仍为 x64。
 
 Linux 原生构建使用 Ubuntu 22.04（含 WSL2）以及 WebKitGTK 4.1。依赖可用
 以下命令安装；apt 缓存和 WSL 发行版应放在非 C 盘：

@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 // user:“这个设计稿可以，做吧”+(两端共用已确认的日出稿。这里只收集完整邀请；签发、扫码、批准和复制由各端原服务负责)。
 import { computed, ref, useId, watch } from 'vue'
-import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, Monitor, QrCode, ScanLine, ShieldCheck } from 'lucide-vue-next'
+import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, Monitor, QrCode, ScanLine, ShieldCheck  } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
 import devices from './pairing-sunrise.svg?raw'
 
@@ -132,9 +133,9 @@ defineExpose({
           </div>
         </form>
         <div class="feedback" aria-live="polite">
-          <p v-if="incomplete" role="alert">{{ t('请输入电脑上显示的完整配对码。') }}</p>
-          <p v-else-if="error" role="alert">{{ error }}</p>
-          <p v-else-if="status" role="status">{{ status }}</p>
+          <p v-if="incomplete" role="alert"><SundayStatus kind="error">{{ t('请输入电脑上显示的完整配对码。') }}</SundayStatus></p>
+          <p v-else-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+          <p v-else-if="status" role="status"><SundayStatus :kind="busy ? 'loading' : 'notice'">{{ status }}</SundayStatus></p>
           <slot />
         </div>
         <button v-if="mobile" type="button" class="local" :disabled="busy"
@@ -146,8 +147,8 @@ defineExpose({
         <p v-else class="security"><ShieldCheck :size="16" aria-hidden="true" />{{ t('只与可信设备配对') }}</p>
       </div>
       <template v-else>
-        <p v-if="error" role="alert">{{ error }}</p>
-        <p v-if="status && !copied" role="status">{{ status }}</p>
+        <p v-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+        <p v-if="status && !copied" role="status"><SundayStatus :kind="busy ? 'loading' : 'notice'">{{ status }}</SundayStatus></p>
         <p v-if="ticket" class="security"><ShieldCheck :size="16" aria-hidden="true" />{{ t('仅向可信设备出示，配对后此码失效') }}</p>
         <slot />
       </template>

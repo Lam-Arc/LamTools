@@ -79,7 +79,7 @@
           <span>{{ option.label }}</span>
           <span v-if="option.value === activeMode" class="core-runtime-menu__check" aria-hidden="true">✓</span>
         </button>
-        <div v-if="modeOptions.length === 0" class="core-runtime-menu__empty">{{ t("当前模式由插件提供") }}</div>
+        <div v-if="modeOptions.length === 0" class="core-runtime-menu__empty"><SundayStatus kind="empty">{{ t("当前模式由插件提供") }}</SundayStatus></div>
       </section>
 
       <section
@@ -116,11 +116,12 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { focusMenuItems } from '@/composables/focusMenuItems'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, ShieldCheck  } from 'lucide-vue-next'
 import {
   CORE_PERMISSION_PRESET_DESCRIPTIONS,
   CORE_PERMISSION_PRESET_LABELS,

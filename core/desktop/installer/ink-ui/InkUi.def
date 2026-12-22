@@ -1,0 +1,6 @@
+LIBRARY SundayInkUi
+EXPORTS
+ InkAttach=_InkAttach@8
+ InkShow=_InkShow@32
+ InkHide=_InkHide@0
+ InkDetach=_InkDetach@0

@@ -117,7 +117,7 @@ const descriptions = {
   acceleration: "管理应用内线路和 Windows 代理。",
   devices: "查看局域网设备和可用服务。",
   diagnose: "逐步检查域名解析、连接和网站响应。",
-  network: "管理网络、DNS 和分流规则。",
+  network: "查看网络信息和 DNS，测试域名匹配。",
   connections: "查看应用正在使用的连接。",
   security: "管理应用的联网权限与限速。",
   advanced: "管理定时检查，查看操作记录。",
@@ -142,7 +142,7 @@ onMounted(() => window.addEventListener("sunday:network-plugin-page", quickPage)
 onBeforeUnmount(() => window.removeEventListener("sunday:network-plugin-page", quickPage));
 </script>
 <template>
-  <ProxyWorkspaceView v-if="directPageId === 'proxy'" :session="s" @navigate="show" />
+  <ProxyWorkspaceView v-if="directPageId === 'proxy'" :session="s" />
   <div v-else class="nx-app nx2" :class="{ 'nx2--direct': directPageId, 'nx2--downloads': directPageId === 'transfer' }" :data-easynet-page="directPageId || 'network'" :aria-busy="Boolean(s.busy)">
     <aside v-if="!directPageId" class="nx2-rail">
       <div class="nx2-brand" title="EasyNet"><Gauge :size="19" :stroke-width="1.8" /><span>EasyNet</span></div>

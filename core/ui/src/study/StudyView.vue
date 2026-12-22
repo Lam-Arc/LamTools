@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, defineAsyncComponent, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { Node, ViewportTransform } from '@vue-flow/core'
-import { ArrowLeft, ChevronRight } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight  } from 'lucide-vue-next'
 import { useCorePluginModeContext, usePluginModeRuntime } from '@/plugins/context.ts'
 import HistoryLoadingIndicator from '@/components/HistoryLoadingIndicator.vue'
 import StudySidebarHost from '@/study/StudySidebarHost.vue'
@@ -724,7 +725,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="study-view" aria-label="Study">
-    <p v-if="error" class="study-error" role="alert">{{ error }} <button class="btn btn--ghost" :disabled="initializing" @click="ready ? (inGraph ? loadGraph() : initialize()) : initialize()">{{ t("重试") }}</button></p>
+    <p v-if="error" class="study-error" role="alert"><SundayStatusMark kind="error" :size="16" /> {{ error }} <button class="btn btn--ghost" :disabled="initializing" @click="ready ? (inGraph ? loadGraph() : initialize()) : initialize()">{{ t("重试") }}</button></p>
     <HistoryLoadingIndicator v-if="page === 'chat'" :active="preSessionLoading" />
     <div v-if="page === 'chat'" data-study-core-thread-host aria-hidden="true"></div>
     <NotesManager
@@ -779,7 +780,7 @@ onBeforeUnmount(() => {
       <button v-if="page === 'notes'" class="btn btn--ghost study-note-header-chat" type="button" @click="openNotesChat">{{ t("对话") }}</button>
       <span v-if="page === 'notes' && selectedNote" class="study-note-header-path">{{ selectedNote.path }}</span>
       <nav v-if="inGraph" class="study-breadcrumbs" :aria-label="t('知识层级')"><button class="btn btn--ghost" @click="collapse(0)">{{ net.course?.name || t("图谱") }}</button><template v-for="(item, index) in path" :key="item.id"><ChevronRight :size="12" /><button class="btn btn--ghost" @click="collapse(index + 1)">{{ item.name }}</button></template></nav>
-      <span v-if="loading" class="study-header-loading" role="status">{{ t("加载中…") }}</span>
+      <span v-if="loading" class="study-header-loading" role="status"><SundayStatusMark kind="loading" :size="16" /> {{ t("加载中…") }}</span>
     </header>
   </Teleport>
 </template>

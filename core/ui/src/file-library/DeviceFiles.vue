@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, onBeforeUnmount, reactive, shallowRef, onMounted } from 'vue'
-import { ArrowLeft, ArrowDownToLine, ChevronRight, FileText, Folder, FolderKanban, FolderOpen, HardDrive, Monitor, Smartphone, Star } from 'lucide-vue-next'
+import { ArrowLeft, ArrowDownToLine, ChevronRight, FileText, Folder, FolderKanban, FolderOpen, HardDrive, Monitor, Smartphone, Star  } from 'lucide-vue-next'
 import { ensureRemote, readDevices } from '@/app/remoteSession'
 import TransferPanel from '@/components/TransferPanel.vue'
 import ProjectFiles from './ProjectFiles.vue'
@@ -380,7 +381,7 @@ async function downloadFromComputer(page: Frame) {
         </div>
         <section class="device-files__recent" aria-label="最近浏览">
           <h2>最近浏览</h2>
-          <p v-if="frame.error" class="device-files__status" role="alert">{{ frame.error }}</p>
+          <p v-if="frame.error" class="device-files__status" role="alert"><SundayStatus kind="error">{{ frame.error }}</SundayStatus></p>
           <ul v-if="recent.length" class="device-files__list">
             <li v-for="item in recent" :key="recentTargetKey(item)">
               <button class="device-files__row" type="button" :disabled="frame.busy" @click="reopenRecent(item)">
@@ -391,12 +392,12 @@ async function downloadFromComputer(page: Frame) {
               </button>
             </li>
           </ul>
-          <p v-else-if="!frame.error" class="device-files__status">还没有浏览记录。</p>
+          <p v-else-if="!frame.error" class="device-files__status"><SundayStatus kind="empty">还没有浏览记录。</SundayStatus></p>
         </section>
       </template>
       <template v-else>
-        <p v-if="frame.error" class="device-files__status" role="alert">{{ frame.error }}</p>
-        <p v-if="frame.busy" class="device-files__status" role="status">正在读取…</p>
+        <p v-if="frame.error" class="device-files__status" role="alert"><SundayStatus kind="error">{{ frame.error }}</SundayStatus></p>
+        <p v-if="frame.busy" class="device-files__status" role="status"><SundayStatus kind="loading">正在读取…</SundayStatus></p>
         <ul v-if="frame.rows.length" class="device-files__list" aria-label="文件列表">
           <li v-for="entry in frame.rows" :key="(entry.project ? 'project:' : 'file:') + entry.path">
             <button class="device-files__row" type="button"
@@ -419,14 +420,14 @@ async function downloadFromComputer(page: Frame) {
         <TransferPanel v-if="isLocalAndroid && frame.kind === 'downloads'" :invoke="invoke" mobile incoming-only />
         <template v-else-if="frame.kind === 'file'">
           <pre v-if="frame.text !== undefined" class="device-files__text">{{ frame.text }}</pre>
-          <p v-if="frame.note" class="device-files__status">{{ frame.note }}</p>
+          <p v-if="frame.note" class="device-files__status"><SundayStatus kind="notice">{{ frame.note }}</SundayStatus></p>
           <button v-if="frame.device?.owner.kind === 'paired' && frame.file && frame.file.size <= 8 * 1024 ** 2" class="device-files__extra sunday-action"
             type="button" :disabled="frame.busy || transferBusy" @click="downloadFromComputer(frame)">
             <ArrowDownToLine :size="23" aria-hidden="true" /><span>下载到此设备</span>
           </button>
         </template>
         <p v-else-if="!frame.rows.length && !frame.busy && !frame.error && !(isLocalAndroid && frame.kind === 'local')"
-          class="device-files__status">{{ frame.kind === 'favorites' ? '这台设备还没有收藏。' : '这里还没有文件。' }}</p>
+          class="device-files__status"><SundayStatus kind="empty">{{ frame.kind === 'favorites' ? '这台设备还没有收藏。' : '这里还没有文件。' }}</SundayStatus></p>
         <button v-if="!frame.busy && (frame.hasMore || frame.error && frame.device)"
           class="device-files__extra sunday-action" type="button" @click="refresh(frame, Boolean(frame.hasMore))">
           {{ frame.hasMore ? '加载更多' : '重试' }}

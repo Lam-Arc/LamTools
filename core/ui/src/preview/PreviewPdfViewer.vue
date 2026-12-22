@@ -5,10 +5,10 @@
   <div class="preview-pdf" data-preview-pdf>
     <div class="preview-pdf__stage">
       <div v-if="!ready && !failure" class="preview-pdf__status" role="status">
-        <span class="preview-pdf__spinner" aria-hidden="true" />
-        <span>正在载入 PDF…</span>
+        <SundayStatus kind="loading">正在载入 PDF…</SundayStatus>
       </div>
       <p v-if="failure" class="preview-pdf__error" role="alert">
+        <SundayStatusMark kind="error" :size="36" />
         <span>{{ failure }}</span>
         <button type="button" @click="reload">重试</button>
       </p>
@@ -29,6 +29,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * 灯箱里的 PDF 查看器。
  *

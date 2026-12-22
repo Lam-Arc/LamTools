@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(发送状态使用共享旋转反馈)。
 import '@/styles/sunday-spinner.css'
 import { computed } from 'vue'
-import { CircleAlert, CircleHelp, LoaderCircle } from 'lucide-vue-next'
+
 import { t } from '@/i18n/index.ts'
 import type { CoreComposerSubmission } from '@/composables/useCoreLiveComposerController.ts'
 
@@ -49,11 +50,8 @@ function filesLabel(count: number): string {
       role="status"
       aria-live="polite"
     >
-      <span class="submission-status__icon" :class="{ 'is-spinning': isActive(submission.state) }" aria-hidden="true">
-        <LoaderCircle v-if="isActive(submission.state)" class="sunday-spin" :size="14" :stroke-width="1.8" />
-        <CircleAlert v-else-if="submission.state === 'failed'" :size="14" :stroke-width="1.9" />
-        <CircleHelp v-else :size="14" :stroke-width="1.9" />
-      </span>
+      <SundayStatusMark class="submission-status__icon" :size="18"
+        :kind="isActive(submission.state) ? 'loading' : submission.state === 'failed' ? 'error' : 'notice'" />
       <span class="submission-status__label">{{ t(labels[submission.state] || '') }}</span>
       <span v-if="submission.error" class="submission-status__error" :title="submission.error">{{ submission.error }}</span>
       <span v-else-if="oneLine(submission.text)" class="submission-status__preview" :title="oneLine(submission.text)">{{ oneLine(submission.text) }}</span>

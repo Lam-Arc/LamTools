@@ -6,10 +6,10 @@
       <div><h2 class="sunday-page-title">{{ t('从 GitHub 安装插件') }}</h2><p>{{ t('独立发布，按需安装。网络拓展可用时自动优化下载，安装前校验文件。') }}</p></div>
       <button class="btn btn--secondary" type="button" :disabled="loading || Boolean(busy)" @click="load"><RefreshCw :size="14" :class="{ 'sunday-spin sunday-spin--slow': loading }" />{{ t('检查更新') }}</button>
     </div>
-    <p v-if="error" class="sunday-page-status sunday-page-status--error" role="alert"><CircleAlert :size="15" />{{ error }}</p>
-    <p v-if="cached" class="sunday-page-status" role="status">{{ t('当前显示缓存目录；安装时会重新核对 GitHub 最新发布。') }}</p>
-    <p v-if="notice" class="sunday-page-status" role="status">{{ notice }}</p>
-    <div v-if="loading && !plugins.length" class="market-loading" role="status"><LoaderCircle class="sunday-spin sunday-spin--slow" :size="18" />{{ t('正在连接插件市场…') }}</div>
+    <p v-if="error" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ error }}</p>
+    <p v-if="cached" class="sunday-page-status" role="status"><SundayStatusMark kind="notice" :size="18" />{{ t('当前显示缓存目录；安装时会重新核对 GitHub 最新发布。') }}</p>
+    <p v-if="notice" class="sunday-page-status" role="status"><SundayStatusMark kind="notice" :size="18" />{{ notice }}</p>
+    <div v-if="loading && !plugins.length" class="market-loading" role="status"><SundayStatusMark kind="loading" :size="18" />{{ t('正在连接插件市场…') }}</div>
     <ul v-else class="market-list">
       <li v-for="plugin in plugins" :key="plugin.id" class="market-row sunday-page-panel" :data-market-plugin="plugin.id">
         <div class="market-mark" aria-hidden="true"><component :is="plugin.id === 'qq-bot' ? MessagesSquare : Clapperboard" :size="26" :stroke-width="1.5" /></div>
@@ -29,15 +29,16 @@
         </div>
       </li>
     </ul>
-    <div v-if="!loading && !plugins.length" class="market-loading"><p>{{ t('暂时无法获取市场目录，请检查网络后重试。') }}</p><button class="btn btn--secondary" type="button" @click="load">{{ t('重新连接') }}</button></div>
+    <div v-if="!loading && !plugins.length" class="market-loading"><SundayStatusMark kind="error" :size="18" /><p>{{ t('暂时无法获取市场目录，请检查网络后重试。') }}</p><button class="btn btn--secondary" type="button" @click="load">{{ t('重新连接') }}</button></div>
   </section>
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(市场加载与安装复用共享旋转反馈并保留速度)。
 import '@/styles/sunday-spinner.css'
 import { onMounted, ref } from 'vue'
-import { ArrowUpRight, Check, CircleAlert, Clapperboard, Download, Github, LoaderCircle, MessagesSquare, RefreshCw } from 'lucide-vue-next'
+import { ArrowUpRight, Check, Clapperboard, Download, Github, LoaderCircle, MessagesSquare, RefreshCw  } from 'lucide-vue-next'
 import { t } from '@/i18n/index'
 import { openExternalUrl } from '@/helpers/openUrl'
 

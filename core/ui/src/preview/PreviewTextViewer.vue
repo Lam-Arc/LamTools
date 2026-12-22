@@ -4,10 +4,10 @@
         改成读字节自己解码，等宽正文 + 明确的失败原因)。 -->
   <div class="preview-text" data-preview-text>
     <div v-if="!ready && !failure" class="preview-text__status" role="status">
-      <span class="preview-text__spinner" aria-hidden="true" />
-      <span>正在载入文本…</span>
+      <SundayStatus kind="loading">正在载入文本…</SundayStatus>
     </div>
     <p v-if="failure" class="preview-text__error" role="alert">
+      <SundayStatusMark kind="error" :size="36" />
       <span>{{ failure }}</span>
       <button type="button" @click="reload">重试</button>
     </p>
@@ -16,6 +16,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * 灯箱里的只读文本查看器（txt / json / csv / 日志…）。
  *

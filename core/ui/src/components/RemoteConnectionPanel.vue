@@ -14,7 +14,7 @@
       </button>
     </header>
 
-    <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert">{{ isDesktop && !desktopMore ? t("操作未完成，可重试或在「更多」查看详情。") : error }}</p>
+    <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert"><SundayStatus kind="error">{{ isDesktop && !desktopMore ? t("操作未完成，可重试或在「更多」查看详情。") : error }}</SundayStatus></p>
 
     <!-- 手机：设备清单。切换就发生在这里，输入框上方不再有第二个入口。 -->
     <template v-if="!isDesktop">
@@ -72,6 +72,7 @@
         </li>
 
         <li v-if="paired.length === 0" class="device-list__empty">
+          <SundayStatusMark kind="empty" :size="18" />
           {{ t("还没有配对的电脑。在电脑上打开「远程连接」生成二维码，然后下方扫码。") }}
         </li>
       </ul>
@@ -99,7 +100,7 @@
         </button>
       </div>
 
-      <p v-if="busy && progressText" class="device-page__progress" role="status">
+      <p v-if="busy && progressText" class="device-page__progress" role="status"><SundayStatusMark kind="loading" :size="18" />
         {{ progressText }}（{{ t("已等待 {0} 秒", { 0: elapsed }) }}）
       </p>
 
@@ -253,7 +254,7 @@
               </template>
             </DeviceConnectionCard>
           </div>
-          <p v-else-if="devicesKnown" class="device-cards__empty">{{ t('还没有其他已配对设备') }}</p>
+          <p v-else-if="devicesKnown" class="device-cards__empty"><SundayStatus kind="empty">{{ t('还没有其他已配对设备') }}</SundayStatus></p>
         </section>
         <!-- user:“这里为什么不显示本机的码？”+(添加设备复用本机通行证；单独亮码仍无主动输入或代连)。 -->
         <dialog ref="pairingDialog" class="sunrise-host" :aria-label="showExtraPairing ? t('我的配对码') : t('添加设备')"
@@ -382,10 +383,12 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { FolderUp, Monitor, MonitorPlay, Plus, QrCode, RefreshCw, Smartphone } from 'lucide-vue-next'
+import { FolderUp, Monitor, MonitorPlay, Plus, QrCode, RefreshCw, Smartphone  } from 'lucide-vue-next'
 import type { RemoteConnectionServices } from '@/components/remoteConnectionServices.ts'
 import TransferPanel from '@/components/TransferPanel.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'

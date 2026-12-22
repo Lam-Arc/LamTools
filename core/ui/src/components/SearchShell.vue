@@ -57,10 +57,10 @@
         </header>
 
         <main class="search-body full-area-column">
-          <p v-if="actionError" class="sunday-page-status sunday-page-status--error" role="alert">{{ actionError }}</p>
-          <p v-if="searching" class="search-status">{{ t("搜索中…") }}</p>
-          <p v-else-if="error" class="sunday-page-status sunday-page-status--error" role="alert">{{ error }}</p>
-          <p v-else-if="!visibleRows.length" class="search-status search-hint">{{ hintText }}</p>
+          <p v-if="actionError" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ actionError }}</p>
+          <p v-if="searching" class="search-status" role="status"><SundayStatus kind="loading">{{ t("搜索中…") }}</SundayStatus></p>
+          <p v-else-if="error" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ error }}</p>
+          <p v-else-if="!visibleRows.length" class="search-status search-hint"><SundayStatus kind="empty">{{ hintText }}</SundayStatus></p>
 
           <ul v-else :id="searchListId" class="search-results" role="listbox" :aria-label="t('搜索结果')">
             <template v-for="group in visibleGroups" :key="group.label">
@@ -101,6 +101,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 /**
@@ -129,7 +131,7 @@ import {
   Search,
   Sparkles,
   Webhook,
-  X,
+  X
 } from 'lucide-vue-next'
 import type { CoreSessionListItem } from '@/types.ts'
 import { type ThemeData } from '@/helpers/theme.ts'

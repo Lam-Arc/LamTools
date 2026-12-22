@@ -23,7 +23,9 @@ function render(overrides = {}) {
     interfaces: [{ ipv4: ['127.0.0.1'] }, { ipv4: ['192.0.2.10'], gateway: ['192.0.2.1'] }],
     interfacesReady: true, proxy: { mode: 'rule', proxies }, busy: '', error: '', notice: '', connectionError: '',
     toggleProxy: vi.fn(), setMode: vi.fn(), selectNode: vi.fn(), optimizeNode: vi.fn(async () => ({ candidates: [] })),
-    refresh: vi.fn(), run: vi.fn(async () => ({})), loadProxy: vi.fn(), ...overrides,
+    refresh: vi.fn(), subscriptionJobReady: true, subscriptionJob: null, subscriptionJobRunning: false,
+    activateSubscription: vi.fn(async () => ({ state: 'running' })), cancelSubscriptionJob: vi.fn(), retrySubscriptionJob: vi.fn(),
+    submitSubscription: vi.fn(async () => ({ state: 'running' })), run: vi.fn(async () => ({})), loadProxy: vi.fn(), ...overrides,
   })
   const view = mount(ProxyWorkspace, { props: { session } })
   mounted.push(view)
@@ -36,7 +38,7 @@ describe('Easy Net reference proxy workspace', () => {
     expect(view.get('[data-proxy-down]').text()).toBe('0 B/s')
     expect(view.get('[data-proxy-up]').text()).toBe('32.0 KB/s')
     expect(view.find('[data-proxy-wave]').exists()).toBe(false)
-    expect(view.get('[data-proxy-route-sub]').text()).toBe('出口 IP 未检测')
+    expect(view.get('[data-proxy-route-sub]').text()).toBe('连接按目标地址选择线路')
     expect(view.text()).not.toContain('999')
     expect(session.run).not.toHaveBeenCalled()
     expect(session.toggleProxy).not.toHaveBeenCalled()
@@ -49,7 +51,7 @@ describe('Easy Net reference proxy workspace', () => {
     expect(view.find('[data-proxy-wave]').exists()).toBe(false)
     expect(view.get('[data-route-kind]').attributes('data-route-kind')).toBe('offline')
   })
-  it('retains application-only control, actual groups and settings/download links', async () => {
+  it('retains application-only control, actual groups and removes duplicate navigation', async () => {
     const {view,session}=render()
     await view.get('[data-proxy-switch]').trigger('click')
     expect(session.toggleProxy).toHaveBeenCalledTimes(1)
@@ -63,8 +65,9 @@ describe('Easy Net reference proxy workspace', () => {
     expect(session.optimizeNode).toHaveBeenCalledWith('Group')
     await view.get('button[aria-label="测试 美国 · 洛杉矶 01 的延迟"]').trigger('click')
     expect(session.run).toHaveBeenCalledWith('proxy.delay',{name:'美国 · 洛杉矶 01'})
-    for (const id of ['transfer','network-dns']) await view.get('[data-proxy-go="'+id+'"]').trigger('click')
-    expect(view.emitted('navigate')).toEqual([['transfer'],['network-dns']])
+    expect(view.find('.px-rail').exists()).toBe(false)
+    expect(view.find('[data-proxy-go]').exists()).toBe(false)
+    expect(view.get('[data-route-kind]').attributes('data-route-kind')).toBe('rule')
     const modeArea=view.get('[data-proxy-mode]')
     session.state={...session.state, proxy:{running:false,config_saved:true}}
     await flushPromises()
@@ -78,10 +81,37 @@ describe('Easy Net reference proxy workspace', () => {
     await switcher.trigger('click')
     const old=sub.findAll('li').find(x=>x.text().includes('older.invalid'))
     await old.findAll('button').find(b=>b.text()==='切换').trigger('click')
-    expect(session.run).toHaveBeenCalledWith('proxy.subscriptions',{action:'activate',id:'B'})
+    expect(session.activateSubscription).toHaveBeenCalledWith('B')
     await view.get('[data-proxy-import]').trigger('click')
     expect(view.find('[data-profile-import]').exists()).toBe(true)
-    expect(session.run.mock.calls.map(([method]) => method)).toEqual(['proxy.subscriptions'])
+    expect(session.run).not.toHaveBeenCalled()
+  })
+  it('renders genuine count, cancellation and retry without faking a total or completion', async () => {
+    const {view,session}=render({
+      subscriptionJob: { id: 'job', state: 'running', stage: 'receiving', received_bytes: 4096, total_bytes: null, can_cancel: true },
+      subscriptionJobRunning: true,
+    })
+    expect(view.get('[data-subscription-bytes]').text()).toBe('已接收 4.0 KB，总量未知')
+    expect(view.get('progress').attributes('value')).toBeUndefined()
+    await view.findAll('button').find(b=>b.text()==='取消任务').trigger('click')
+    expect(session.cancelSubscriptionJob).toHaveBeenCalledWith('job')
+    session.subscriptionJob = { ...session.subscriptionJob, total_bytes: 8192 }
+    await flushPromises()
+    expect(view.get('progress').attributes('value')).toBe('4096')
+    expect(view.get('[data-subscription-bytes]').text()).toBe('4.0 KB / 8.0 KB · 50%')
+    session.subscriptionJob = { id:'job', state:'failed', stage:'starting', saved: true, error: {message:'代理未启动'}, can_retry: true }
+    session.subscriptionJobRunning = false
+    await flushPromises()
+    expect(view.get('[data-subscription-job]').text()).toContain('订阅已保存，代理启动失败')
+    expect(view.get('[data-subscription-job] [role="alert"]').text()).toBe('代理未启动')
+    await view.findAll('button').find(b=>b.text()==='重试').trigger('click')
+    expect(session.retrySubscriptionJob).toHaveBeenCalledWith('job')
+    expect(session.run).not.toHaveBeenCalled()
+  })
+  it('reports unhealthy proxy and does not claim a connected outlet', () => {
+    const {view}=render({state:{proxy:{running:true, healthy:false, config_saved:true}}})
+    expect(view.get('[data-proxy-switch]').text()).toBe('代理未就绪')
+    expect(view.get('[data-route-kind]').attributes('data-route-kind')).toBe('offline')
   })
   it('does not auto-start on an empty profile and does not invent route mode', async () => {
     const {view,session}=render({state:{proxy:{running:false,config_saved:false}},proxy:null,interfaces:[]})
@@ -96,6 +126,7 @@ describe('Easy Net reference proxy workspace', () => {
     expect(selectorGroups(proxies,'global').map(([key])=>key)).toEqual(['GLOBAL','Group'])
     expect(routeView({running:true,mode:'direct',proxies,selectedGroup:'Group'})).toEqual({type:'direct',name:'DIRECT'})
     expect(routeView({running:true,mode:'global',proxies,selectedGroup:'other'}).name).toBe('日本 · 东京 01')
+    expect(routeView({running:true,mode:'rule',proxies,selectedGroup:'Group'})).toEqual({type:'rule',name:null})
     expect(nodeDelay(proxies,'GLOBAL')).toBe(32)
     expect(nodeDelay({foo:{now:'foo'}},'foo')).toBeNull()
     expect(namedRegion('private line')).toEqual({flag:null,region:null})

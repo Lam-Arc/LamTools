@@ -5,7 +5,7 @@
       <p>{{ t("设置界面语言、网络连接与运行偏好。") }}</p>
     </header>
 
-    <p v-if="error" class="general-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="general-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
 
     <article class="setting-card">
       <div class="subhead"><span class="muted subhead-title">{{ t("界面语言") }}</span></div>
@@ -41,7 +41,7 @@
         />
       </label>
       <p v-if="savedField === 'proxy'" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -65,7 +65,7 @@
         />
       </label>
       <p v-if="savedField === 'no_proxy'" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -89,7 +89,7 @@
         />
       </label>
       <p v-if="savedField === 'ca_cert'" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -172,7 +172,7 @@
         />
       </label>
       <p v-if="memoryResumeSaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <!-- user:“设置中新增：主动记忆（Memory）…默认状态：开启”+(一个开关同时控制
@@ -193,7 +193,7 @@
       </div>
       <p class="general-hint">{{ t("在「记忆」里可以查看与编辑两档的核心认知（memory.md），并查看上次自动整理时间。") }}</p>
       <p v-if="memoryActiveSaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <!-- user:“直接enter是引导还是排队的切换在设置通用页面中加上”+
@@ -213,7 +213,7 @@
       />
       <p class="general-hint" data-send-behavior-summary>{{ t("Ctrl+Enter 使用另一种方式。空闲时，两种按法都会开始新一轮。") }}</p>
       <p v-if="sendBehaviorSaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card">
@@ -272,7 +272,7 @@
         />
       </div>
       <p v-if="assistantDisplaySaved" class="general-saved" role="status">
-        <Check :size="12" :stroke-width="2.2" aria-hidden="true" />{{ t("已保存") }}</p>
+        <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
     <article class="setting-card" data-experimental-preview>
@@ -296,10 +296,12 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { Check } from 'lucide-vue-next'
+
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import SundaySegmented from '@/components/SundaySegmented.vue'

@@ -30,7 +30,7 @@
             <span class="core-project-picker-path">{{ project.workRoot }}</span>
           </button>
         </div>
-        <p v-else class="core-project-picker-empty">{{ t("暂无已登记项目。") }}</p>
+        <p v-else class="core-project-picker-empty"><SundayStatus kind="empty">{{ t("暂无已登记项目。") }}</SundayStatus></p>
 
         <footer class="core-project-picker-actions">
           <button type="button" class="core-project-picker-cancel" data-project-picker-cancel @click="emit('cancel')">{{ t("取消") }}</button>
@@ -41,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'

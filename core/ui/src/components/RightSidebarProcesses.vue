@@ -17,9 +17,9 @@
     </div>
 
     <div class="core-process-panel__list">
-      <p v-if="errorText" class="core-process-panel__notice is-error" role="alert">{{ errorText }}</p>
-      <p v-else-if="actionError" class="core-process-panel__notice is-error" role="alert">{{ actionError }}</p>
-      <p v-else-if="loading && processes.length === 0" class="core-process-panel__notice" role="status">{{ t("正在读取后台进程…") }}</p>
+      <p v-if="errorText" class="core-process-panel__notice is-error" role="alert"><SundayStatus kind="error">{{ errorText }}</SundayStatus></p>
+      <p v-else-if="actionError" class="core-process-panel__notice is-error" role="alert"><SundayStatus kind="error">{{ actionError }}</SundayStatus></p>
+      <p v-else-if="loading && processes.length === 0" class="core-process-panel__notice" role="status"><SundayStatus kind="loading">{{ t("正在读取后台进程…") }}</SundayStatus></p>
 
       <div v-for="process in processes" :key="process.pid" class="core-process-panel__item" :data-process-pid="process.pid">
         <div class="core-process-panel__row">
@@ -89,12 +89,13 @@
         </Transition>
       </div>
 
-      <p v-if="processes.length === 0 && !loading && !errorText" class="core-process-panel__empty">{{ t("没有正在登记的后台进程") }}</p>
+      <p v-if="processes.length === 0 && !loading && !errorText" class="core-process-panel__empty"><SundayStatus kind="empty">{{ t("没有正在登记的后台进程") }}</SundayStatus></p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(进程刷新使用共享旋转反馈)。
 import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
@@ -102,7 +103,7 @@ import { t } from '@/i18n/index.ts'
 import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { RotateCw, Square, X } from 'lucide-vue-next'
+import { RotateCw, Square, X  } from 'lucide-vue-next'
 import type { RightSidebarRpc } from '@/right-sidebar/types.ts'
 
 interface BackgroundProcessItem {

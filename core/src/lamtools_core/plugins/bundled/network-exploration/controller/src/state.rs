@@ -170,47 +170,6 @@ impl Controller {
     async fn subscription_action(&mut self, p: Value) -> Reply {
         match p["action"].as_str() {
             Some("list") => Ok(json!({"subscriptions":self.subscription_list()})),
-            Some("activate") => {
-                let id = p["id"].as_str().ok_or("缺少订阅 ID")?.to_string();
-                let row = self
-                    .saved
-                    .subscriptions
-                    .iter()
-                    .find(|row| row["id"].as_str() == Some(id.as_str()))
-                    .cloned()
-                    .ok_or("这条订阅已经不在列表里")?;
-                let url =
-                    crate::engines::unprotect(row["protected_url"].as_str().ok_or("订阅记录损坏")?)
-                        .await?;
-                let was_running = self.engines.proxy.is_some();
-                if was_running {
-                    // 切换前先把系统代理还原，避免把系统指向一个即将停掉的端口。
-                    self.stop_subscription().await?;
-                }
-                let result = self.engines.proxy_config(json!({"subscription":url})).await;
-                match result {
-                    Ok(value) => {
-                        self.saved.active_subscription = id;
-                        self.persist()?;
-                        if was_running {
-                            self.start_subscription(json!({}))
-                                .await
-                                .map_err(|err| format!("订阅已切换，重新连接失败：{err}"))?;
-                        }
-                        Ok(
-                            json!({"active":self.subscription_list(),"restarted":was_running,"result":value}),
-                        )
-                    }
-                    Err(error) => {
-                        if was_running {
-                            self.start_subscription(json!({}))
-                                .await
-                                .map_err(|err| format!("切换失败且旧代理未能恢复：{err}"))?;
-                        }
-                        Err(error)
-                    }
-                }
-            }
             Some("remove") => {
                 let id = p["id"].as_str().ok_or("缺少订阅 ID")?.to_string();
                 self.saved
@@ -222,9 +181,95 @@ impl Controller {
                 self.persist()?;
                 Ok(json!({"subscriptions":self.subscription_list()}))
             }
-            _ => Err("订阅操作只能是 list、activate 或 remove".into()),
+            _ => Err("订阅操作只能是 list 或 remove".into()),
         }
     }
+    async fn subscription_source(&self, p: Value) -> Reply {
+        let id = p["id"].as_str().ok_or("缺少订阅 ID")?;
+        let saved = self.saved.subscriptions.iter()
+            .find(|row| row["id"].as_str() == Some(id))
+            .ok_or("这条订阅已经不在列表里")?;
+        let source = crate::engines::unprotect(
+            saved["protected_url"].as_str().ok_or("订阅记录损坏")?,
+        ).await?;
+        // This method is private to the Core ↔ controller pipe, not an operation.
+        Ok(json!({"source":source}))
+    }
+
+    async fn commit_proxy_profile(&mut self, p: Value) -> Reply {
+        let source = p["subscription"].as_str().unwrap_or("");
+        if !source.is_empty() && crate::observe::http_url(source)?.scheme() != "https" {
+            return Err("订阅必须使用 HTTPS".into());
+        }
+        let active = self.engines.proxy.is_some();
+        let applied = self.data.join("proxy.config.secure");
+        let candidate = self.data.join("proxy.config.prepared");
+        let previous = match tokio::fs::read_to_string(&applied).await {
+            Ok(snapshot) => Some(snapshot),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !active => None,
+            Err(_) => return Err("当前代理配置无法安全备份".into()),
+        };
+
+        // Nothing touches the old process while fetching, parsing, copying
+        // bundled assets or encrypting the candidate. Preserve Windows
+        // ownership and existing aria2 tasks during this private engine switch.
+        tokio::fs::rename(candidate, &applied).await.map_err(|_| "无法应用代理配置")?;
+        if active {
+            self.engines.stop_proxy().await?;
+        }
+        let started = self.start_subscription(json!({})).await;
+        if started.is_err() && active {
+            let restored = if let Some(previous) = previous {
+                match self.engines.write_profile("proxy.config.secure", &previous).await {
+                    Ok(()) => self.start_subscription(json!({})).await.is_ok(),
+                    Err(_) => false,
+                }
+            } else { false };
+            if !restored {
+                self.proxy_expected = false;
+                self.accelerator.set_fallback(None);
+                let _ = self.pause_proxy_downloads().await;
+                let _ = self.rollback_endpoint(crate::routes::MIXED).await;
+            }
+            let notice = if restored {
+                "新线路启动失败，原代理已恢复。"
+            } else {
+                "新线路启动失败，原代理未能恢复，请在代理页重试。"
+            };
+            return Ok(json!({"saved":false,"running":restored,"error":notice}));
+        }
+        let old_subscriptions = self.saved.subscriptions.clone();
+        let old_active = self.saved.active_subscription.clone();
+        if self.remember_subscription(&p).await.is_err() {
+            self.saved.subscriptions = old_subscriptions;
+            self.saved.active_subscription = old_active;
+            let _ = self.engines.stop_proxy().await;
+            self.proxy_expected = false;
+            self.accelerator.set_fallback(None);
+            let rolled_back = match previous {
+                Some(previous) => self.engines.write_profile("proxy.config.secure", &previous).await.is_ok(),
+                None => tokio::fs::remove_file(&applied).await.is_ok(),
+            };
+            let restored = active && rolled_back && self.start_subscription(json!({})).await.is_ok();
+            if active && !restored {
+                let _ = self.pause_proxy_downloads().await;
+                let _ = self.rollback_endpoint(crate::routes::MIXED).await;
+            }
+            return Ok(json!({"saved":false,"running":restored,"error":"无法保存订阅记录，已撤销本次更改。"}));
+        }
+        if let Err(error) = started {
+            self.proxy_expected = false;
+            self.accelerator.set_fallback(None);
+            let notice = if error.contains("端口 17890 已被占用") {
+                "订阅已保存，但代理端口被占用。关闭占用程序后可重试启动。"
+            } else {
+                "订阅已保存，但代理内核未就绪。可以重试启动，无需重新下载。"
+            };
+            return Ok(json!({"saved":true,"running":false,"error":notice}));
+        }
+        Ok(json!({"saved":true,"running":true}))
+    }
+
     pub fn apply_download_settings(&mut self) {
         let download = &self.saved.settings["download"];
         self.engines.download = (
@@ -260,13 +305,16 @@ impl Controller {
             "proxy.delay" => self.engines.proxy_delay(p).await,
             "proxy.optimize" => self.engines.proxy_optimize(p).await,
             "proxy.mode" => self.engines.proxy_mode(p).await,
-            "proxy.config" => {
-                let result = self.engines.proxy_config(p.clone()).await;
-                if result.is_ok() {
-                    self.remember_subscription(&p).await?;
-                }
-                result
+            "proxy.subscription_source" => self.subscription_source(p).await,
+            "proxy.validate_profile" => {
+                self.engines.validate_profile(p["content"].as_str().ok_or("缺少配置内容")?)?;
+                Ok(json!({"valid":true}))
             }
+            "proxy.prepare_profile" => {
+                self.engines.prepare_profile(p["content"].as_str().ok_or("缺少配置内容")?).await?;
+                Ok(json!({"prepared":true}))
+            }
+            "proxy.commit_profile" => self.commit_proxy_profile(p).await,
             "proxy.subscriptions" => self.subscription_action(p).await,
             // user:“本机加速层 你学习一下呗…它该抄就抄”+(本地 CONNECT 加速，代理内核只作为非命中域名的兜底)。
             "routes.current" => Ok(self.routes()),

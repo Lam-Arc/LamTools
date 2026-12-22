@@ -90,11 +90,12 @@
         <div v-if="cacheTrend.some(point => point.rate < 0)" class="core-resource-cache-note">{{ t("灰线：未上报缓存") }}</div>
       </template>
     </template>
-    <div v-else class="core-resource-empty">{{ t("暂无资源统计。") }}</div>
+    <div v-else class="core-resource-empty"><SundayStatus kind="empty">{{ t("暂无资源统计。") }}</SundayStatus></div>
   </section>
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 import { assistantSegmentTurnId } from '@/appServer/selectors.ts'
 import { reportMissingContext } from '@/runtime/resourceDiagnostics.ts'

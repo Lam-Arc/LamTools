@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { computed, ref, useId, watch } from 'vue'
 
 import { t } from '@/i18n/index.ts'
 
-import { ChevronDown, Goal } from 'lucide-vue-next'
+import { ChevronDown, Goal  } from 'lucide-vue-next'
 import type { CoreGoal } from '@/durable/types.ts'
 
 export interface CoreQueuedInputTrayItem {
@@ -129,7 +130,7 @@ function onDragEnd(): void {
     </button>
     <div :id="rowsId" class="core-queued-input-rows">
       <div v-if="goal" class="core-queued-goal-row" :data-status="goal.status" role="status">
-        <span class="core-queued-goal-icon" aria-hidden="true"><Goal :size="13" :stroke-width="1.8" /></span>
+        <span class="core-queued-goal-icon" aria-hidden="true"><SundayStatusMark :kind="goal.status === 'blocked' ? 'paused' : 'loading'" :size="15" /></span>
         <span class="core-queued-goal-objective">{{ goal.objective }}</span>
         <span class="core-queued-goal-status">{{ goal.status === 'blocked' ? t("已暂停") : t("进行中") }}</span>
         <button type="button" class="core-queued-goal-cancel" @click="emit('cancel-goal', goal)">{{ t("取消") }}</button>

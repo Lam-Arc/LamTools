@@ -92,6 +92,36 @@ function Resolve-CscPath {
     throw 'The .NET Framework C# compiler (csc.exe) was not found. Install .NET Framework 4 or pass a machine that has it.'
 }
 
+function Build-InkWizard {
+    param([Parameter(Mandatory = $true)][string]$Destination)
+    # Inno 6's engine loads x86 helper DLLs even when installing the x64 product.
+    # vcvars32 is a build dependency only. /MT avoids an end-user VC redistributable.
+    $roots = @()
+    $pf86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    if ($pf86) {
+        $vswhere = Join-Path $pf86 'Microsoft Visual Studio\Installer\vswhere.exe'
+        if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+            $roots += @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
+        }
+    }
+    if ($env:VSINSTALLDIR) { $roots += $env:VSINSTALLDIR }
+    $vcvars = $null
+    foreach ($vs in $roots) {
+        if ($vs) {
+            $candidate = Join-Path $vs 'VC\Auxiliary\Build\vcvars32.bat'
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $vcvars = $candidate; break }
+        }
+    }
+    if (-not $vcvars) { throw 'Building the Sunday setup UI needs the Visual Studio C++ x86/x64 build tools and Windows SDK on the packaging machine.' }
+    $compile = Join-Path $PSScriptRoot 'ink-ui\build.cmd'
+    # Emit compiler messages as console diagnostics, not as the return value.
+    & $compile $vcvars $Destination | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Compiling the native setup UI failed with exit code $LASTEXITCODE." }
+    $binary = Join-Path $Destination 'SundayInkUi.dll'
+    if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'The native setup UI build did not produce SundayInkUi.dll.' }
+    return $binary
+}
+
 function Test-PeFile {
     param([Parameter(Mandatory = $true)][string]$Path)
 
@@ -305,6 +335,7 @@ Copy-Item -LiteralPath $chosenBackend.Path -Destination $verifiedBackend
 if ((Get-FileHash -LiteralPath $verifiedBackend -Algorithm SHA256).Hash -ne $chosenBackend.SHA256) {
     throw 'The backend changed while staging the installer.'
 }
+$inkWizardDll = Build-InkWizard -Destination $supportDir
 $restartManagerSource = Join-Path $PSScriptRoot 'SundayRestartManager.cs'
 $restartManagerDll = Join-Path $supportDir 'SundayRestartManager.dll'
 $csc = Resolve-CscPath
@@ -333,6 +364,7 @@ $arguments = @(
     "/DAppIcon=$icon",
     "/DWebView2Bootstrapper=$webView2",
     "/DRestartManagerDll=$restartManagerDll",
+    "/DInkWizardDll=$inkWizardDll",
     $scriptPath
 )
 
@@ -391,5 +423,7 @@ if ([IO.File]::Exists($installerPath)) {
     output_path = $installerPath
     output_sha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
     restart_manager_dll = $restartManagerDll
+    ink_wizard_dll = $inkWizardDll
+    ink_wizard_sha256 = (Get-FileHash -LiteralPath $inkWizardDll -Algorithm SHA256).Hash
     size_bytes = (Get-Item -LiteralPath $installerPath).Length
 } | ConvertTo-Json -Depth 2

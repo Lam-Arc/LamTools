@@ -46,7 +46,7 @@
     </div>
 
     <template v-if="!collapsed">
-      <p v-if="questions.length === 0" class="question-group__empty">{{ t('没有收到问题数据') }}</p>
+      <p v-if="questions.length === 0" class="question-group__empty"><SundayStatus kind="empty">{{ t('没有收到问题数据') }}</SundayStatus></p>
 
       <div v-for="section in sections" :key="section.key" class="question-group__section">
         <div class="question-group__ghead">
@@ -136,8 +136,9 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { Check, Copy } from 'lucide-vue-next'
+import { Check, Copy  } from 'lucide-vue-next'
 // user:“询问卡右上角加一个复制图标按钮”+(复制正文整段拍成文本，走统一的剪贴板通道)。
 import { copyText } from '@/helpers/clipboard.ts'
 import { questionGroupCopyText } from '@/helpers/questionGroupCopy.ts'

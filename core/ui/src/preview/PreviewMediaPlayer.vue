@@ -19,10 +19,10 @@
         @error="onError"
       />
       <div v-if="!ready && !failure" class="preview-media__status" role="status">
-        <span class="preview-media__spinner" aria-hidden="true" />
-        <span>正在载入视频…</span>
+        <SundayStatus kind="loading">正在载入视频…</SundayStatus>
       </div>
       <p v-if="failure" class="preview-media__error" role="alert">
+        <SundayStatusMark kind="error" :size="20" />
         <span>{{ failure }}</span>
         <button type="button" @click="reload">重试</button>
       </p>
@@ -44,6 +44,7 @@
           @error="onError"
         />
         <p v-if="failure" class="preview-media__error" role="alert">
+          <SundayStatusMark kind="error" :size="20" />
           <span>{{ failure }}</span>
           <button type="button" @click="reload">重试</button>
         </p>
@@ -53,6 +54,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * 灯箱里的音视频播放器（原生 `<video>` / `<audio>`）。
  *

@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(工作表切换复用标签键盘导航)。
 import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
-import { Copy, ExternalLink, FileQuestion, Highlighter, Maximize2, Minus, MonitorSmartphone, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Quote, RefreshCw, RotateCcw, Search, X } from 'lucide-vue-next'
+import { Copy, ExternalLink, Highlighter, Maximize2, Minus, MonitorSmartphone, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Quote, RefreshCw, RotateCcw, Search, X  } from 'lucide-vue-next'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import { baseName, isTextPath, previewKindFor } from '@/split/preview'
 import type { SplitTab } from '@/workspace/types'
@@ -748,12 +750,12 @@ onBeforeUnmount(() => { generation++; docxResizeObserver?.disconnect(); docxResi
         <button v-for="(item, index) in outline" :key="item.key" type="button" class="split-preview-outline-item" :style="{ paddingLeft: `${8 + (item.level - 1) * 10}px` }" @click="jumpToOutline(index)">{{ item.label }}</button>
       </aside>
       <div ref="mainEl" class="split-preview-main" @mouseup="onSelectionEnd">
-    <p v-if="error" class="split-content-error" role="alert">{{ error }}<button v-if="!loading" class="split-text-button" @click="open">重试</button></p>
-    <p v-else-if="notice" class="split-content-notice">{{ notice }}</p>
-    <p v-if="loading" class="split-content-notice" role="status">正在打开文件…</p>
-    <div v-else-if="!tab.resource" class="split-empty"><FileQuestion :size="22" /><span>从文件树选择文件后在这里预览</span></div>
+    <p v-if="error" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ error }}<button v-if="!loading" class="split-text-button" @click="open">重试</button></p>
+    <p v-else-if="notice" class="split-content-notice"><SundayStatus kind="notice">{{ notice }}</SundayStatus></p>
+    <p v-if="loading" class="split-content-notice" role="status"><SundayStatus kind="loading">正在打开文件…</SundayStatus></p>
+    <div v-else-if="!tab.resource" class="split-empty"><SundayStatusMark kind="empty" :size="40" /><span>从文件树选择文件后在这里预览</span></div>
     <div v-else-if="blockReason" class="split-empty">
-      <FileQuestion :size="22" />
+      <SundayStatusMark kind="error" :size="40" />
       <span>{{ blockReason }}</span>
       <button class="split-text-button" type="button" @click="openWithDefaultApp">使用默认应用打开</button>
     </div>
@@ -802,7 +804,7 @@ onBeforeUnmount(() => { generation++; docxResizeObserver?.disconnect(); docxResi
           </tbody>
         </table>
       </div>
-      <p v-if="!sheets.length" class="split-content-notice">这个表格没有可显示的工作表</p>
+      <p v-if="!sheets.length" class="split-content-notice"><SundayStatus kind="empty">这个表格没有可显示的工作表</SundayStatus></p>
     </div>
     <div v-else-if="kind === 'pptx'" ref="slidesHost" class="split-preview-body split-preview-body--document" data-split-slides>
       <article
@@ -848,10 +850,10 @@ onBeforeUnmount(() => { generation++; docxResizeObserver?.disconnect(); docxResi
           </div>
         </div>
       </article>
-      <p v-if="!slides.length" class="split-content-notice">这份演示文稿没有可显示的幻灯片</p>
+      <p v-if="!slides.length" class="split-content-notice"><SundayStatus kind="empty">这份演示文稿没有可显示的幻灯片</SundayStatus></p>
     </div>
     <div v-else-if="!error && !loading" class="split-empty">
-      <FileQuestion :size="22" />
+      <SundayStatusMark kind="error" :size="40" />
       <span>这个文件暂时无法预览</span>
       <button class="split-text-button" type="button" @click="openWithDefaultApp">使用默认应用打开</button>
     </div>

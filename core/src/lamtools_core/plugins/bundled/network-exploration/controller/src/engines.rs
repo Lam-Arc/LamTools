@@ -379,7 +379,7 @@ impl Engines {
             .unwrap_or_default();
         match self.proxy_request("GET", "/traffic", None).await {
             Ok(traffic) => {
-                json!({"running":true,"traffic":traffic,"traffic_source":"mihomo_only","controller":"127.0.0.1","mode":"managed","started_at":started,"config_saved":config_saved})
+                json!({"running":true,"healthy":true,"traffic":traffic,"traffic_source":"mihomo_only","controller":"127.0.0.1","mode":"managed","started_at":started,"config_saved":config_saved})
             }
             Err(_) => {
                 json!({"running":true,"healthy":false,"traffic_source":"mihomo_only","started_at":started,"config_saved":config_saved})
@@ -419,66 +419,24 @@ impl Engines {
         }
         serde_json::from_slice(&bytes).map_err(|_| "Mihomo 返回无效数据".into())
     }
-    pub async fn proxy_config(&mut self, p: Value) -> Reply {
-        if self.proxy.is_some() {
-            return Err("请先停止代理再导入配置".into());
-        }
-        let mut content = p["content"].as_str().unwrap_or("").to_string();
-        if let Some(source) = p["subscription"].as_str() {
-            let url = http_url(source)?;
-            if url.scheme() != "https" {
-                return Err("订阅必须使用 HTTPS".into());
-            }
-            // user:“https://sub.serverpulse.me/clash.yaml一直正在处理，始终没有添加”+(订阅主机直连很慢，优先借系统现有代理下载，并给足超时)。
-            let (client, used_proxy) = subscription_client().await;
-            let response = match client.get(url.clone()).send().await {
-                Ok(response) => response,
-                Err(_error) if used_proxy => {
-                    let direct = reqwest::Client::builder()
-                        .no_proxy()
-                        .timeout(Duration::from_secs(25))
-                        .build()
-                        .map_err(|_| "订阅客户端初始化失败")?;
-                    direct
-                        .get(url)
-                        .send()
-                        .await
-                        .map_err(|error| subscription_error(&error))?
-                }
-                Err(error) => return Err(subscription_error(&error)),
-            };
-            let response = response
-                .error_for_status()
-                .map_err(|_| "订阅服务返回错误")?;
-            if response.content_length().unwrap_or(0) > 2 * 1024 * 1024 {
-                return Err("订阅过大".into());
-            }
-            let mut response = response;
-            let mut bytes = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|error| subscription_error(&error))?
-            {
-                if bytes.len() + chunk.len() > 2 * 1024 * 1024 {
-                    return Err("订阅过大".into());
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-            content = String::from_utf8(bytes).map_err(|_| "订阅不是 UTF-8 YAML")?;
-        }
-        sanitize_config(&content, 12345, &self.secret)?;
-        let cipher = protect(&content).await?;
+    pub fn validate_profile(&self, content: &str) -> Result<(), String> {
+        sanitize_config(content, 12345, &self.secret)?;
+        Ok(())
+    }
+    pub async fn prepare_profile(&self, content: &str) -> Result<(), String> {
+        self.validate_profile(content)?;
+        let cipher = protect(content).await?;
+        self.write_profile("proxy.config.prepared", &cipher).await
+    }
+    pub async fn write_profile(&self, name: &str, cipher: &str) -> Result<(), String> {
         let temporary = self.data.join("proxy.config.next");
         tokio::fs::write(&temporary, cipher)
             .await
-            .map_err(|e| e.to_string())?;
-        tokio::fs::rename(temporary, self.data.join("proxy.config.secure"))
+            .map_err(|_| "无法写入代理配置")?;
+        tokio::fs::rename(temporary, self.data.join(name))
             .await
-            .map_err(|e| e.to_string())?;
-        Ok(
-            json!({"saved":true,"credentials":"Windows DPAPI 当前用户加密","tun":false,"system_proxy":false}),
-        )
+            .map_err(|_| "无法保存代理配置")?;
+        Ok(())
     }
     pub async fn start_proxy(&mut self, _p: Value) -> Reply {
         if let Some(process) = self.proxy.as_mut() {
@@ -937,69 +895,6 @@ pub fn is_common_acceleration_host(host: &str) -> bool {
                     && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
         })
 }
-fn subscription_proxy(server: &str) -> Option<String> {
-    let parts: Vec<&str> = server
-        .split(';')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .collect();
-    let candidate = parts
-        .iter()
-        .find_map(|part| part.strip_prefix("https="))
-        .or_else(|| parts.iter().find_map(|part| part.strip_prefix("http=")))
-        .or_else(|| {
-            if parts.len() == 1 && !parts[0].contains('=') {
-                Some(parts[0])
-            } else {
-                None
-            }
-        })?
-        .trim();
-    if candidate.is_empty() || candidate == "127.0.0.1:17890" || candidate == "localhost:17890" {
-        return None;
-    }
-    Some(candidate.to_string())
-}
-async fn subscription_client() -> (reqwest::Client, bool) {
-    let proxied = match crate::system::inspect(json!({"kind":"proxy"})).await {
-        Ok(value) if value["enabled"].as_i64() == Some(1) => {
-            value["server"].as_str().and_then(subscription_proxy)
-        }
-        _ => None,
-    };
-    if let Some(candidate) = proxied {
-        let url = if candidate.contains("://") {
-            candidate
-        } else {
-            format!("http://{candidate}")
-        };
-        if let Ok(proxy) = reqwest::Proxy::all(&url) {
-            if let Ok(client) = reqwest::Client::builder()
-                .proxy(proxy)
-                .timeout(Duration::from_secs(55))
-                .build()
-            {
-                return (client, true);
-            }
-        }
-    }
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(75))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new());
-    (client, false)
-}
-fn subscription_error(error: &reqwest::Error) -> String {
-    if error.is_timeout() {
-        "订阅下载超时。可先在系统代理里连接一个可用节点，再回来重试".into()
-    } else if error.is_connect() {
-        "订阅连接失败，请检查地址或网络".into()
-    } else {
-        "订阅下载失败".into()
-    }
-}
-
 fn sanitize_config(raw: &str, port: u16, secret: &str) -> Result<String, String> {
     if raw.len() > 2 * 1024 * 1024 {
         return Err("配置文件超过 2 MB".into());
@@ -1066,24 +961,33 @@ fn sanitize_config(raw: &str, port: u16, secret: &str) -> Result<String, String>
 impl Controller {
     // user:“尤其是代理、加速和下载的关系”+(关闭显式代理前按原 GID 暂停，不允许静默转成直连)
     pub async fn pause_proxy_downloads(&mut self) -> Result<(), String> {
-        if !self.saved.downloads.iter().any(|row| {
-            row["route"] == "proxy"
-                && !matches!(row["status"].as_str(), Some("complete" | "removed"))
-        }) {
-            return Ok(());
-        }
         let snapshot = self.engines.downloads().await?;
+        let owned = format!("http://127.0.0.1:{}", crate::routes::MIXED);
         for task in snapshot["tasks"].as_array().into_iter().flatten() {
-            if matches!(task["status"].as_str(), Some("active" | "waiting"))
-                && self
-                    .saved
-                    .downloads
-                    .iter()
-                    .any(|row| row["gid"] == task["gid"] && row["route"] == "proxy")
-            {
-                self.engines
-                    .aria_rpc("forcePause", vec![task["gid"].clone()])
-                    .await?;
+            if !matches!(task["status"].as_str(), Some("active" | "waiting")) {
+                continue;
+            }
+            let gid = &task["gid"];
+            let Some(row) = self.saved.downloads.iter().find(|row| row["gid"] == *gid) else {
+                continue;
+            };
+            let needs_pause = if row["route"] == "proxy" {
+                true
+            } else if row["route"] == "auto" {
+                // Use aria2's applied route, not today's settings or an old row.
+                // Never persist this response: it can contain proxy credentials.
+                let options = match self.engines.aria_rpc_outcome("getOption", vec![gid.clone()]).await {
+                    Ok(options) => options,
+                    // The download can finish after the snapshot.
+                    Err(AriaRpcError::Rejected) => continue,
+                    Err(error) => return Err(error.message().into()),
+                };
+                options["all-proxy"].as_str().is_some_and(|proxy| proxy.trim_end_matches('/') == owned)
+            } else {
+                false
+            };
+            if needs_pause {
+                self.engines.aria_rpc("forcePause", vec![gid.clone()]).await?;
             }
         }
         Ok(())
@@ -1252,7 +1156,7 @@ impl Controller {
         let source = p["source"].as_str().unwrap_or("page");
         let cipher = protect(&json!({"url":url,"options":options}).to_string()).await?;
         options["all-proxy"] = json!(proxy_url);
-        let record = json!({"gid":gid.clone(),"filename":name,"directory":dir.clone(),"host":parsed.host_str(),"scheme":parsed.scheme(),"route":route,"source":source,"sha256":hash,"protected_request":cipher,"status":"waiting","created":chrono::Utc::now().to_rfc3339()});
+        let record = json!({"gid":gid.clone(),"filename":name,"directory":dir.clone(),"host":parsed.host_str(),"scheme":parsed.scheme(),"route":route,"source":source,"sha256":hash,"protected_request":cipher,"bytes_per_second":p["bytes_per_second"].as_u64().unwrap_or(0),"status":"waiting","created":chrono::Utc::now().to_rfc3339()});
         // user:“修”+(先确认内核可用，再记录任务。明确拒绝时释放文件名，回执不明时保留任务供恢复)。
         self.apply_download_settings();
         self.engines.start_aria().await?;
@@ -1318,6 +1222,9 @@ impl Controller {
             .await?;
             let request: Value = serde_json::from_str(&raw).map_err(|_| "下载记录损坏")?;
             let mut options = request["options"].clone();
+            if let Some(limit) = row["bytes_per_second"].as_u64() {
+                options["max-download-limit"] = json!(limit.to_string());
+            }
             // user:“修”+(重启后根据当前服务重新选择线路，不复用已经失效的随机端口)。
             let mode = crate::routes::legacy(&row, &options)?;
             if row.get("route").is_none() || row.get("scheme").is_none() {
@@ -1435,6 +1342,12 @@ impl Controller {
             }
         }
         let result = self.engines.download_action(p.clone()).await?;
+        if p["action"] == "limit" {
+            if let Some(row) = self.saved.downloads.iter_mut().find(|r| r["gid"] == p["gid"]) {
+                row["bytes_per_second"] = p["bytes_per_second"].clone();
+                self.persist()?;
+            }
+        }
         if p["action"] == "cancel" {
             if let Some(row) = self
                 .saved
@@ -1570,20 +1483,6 @@ mod tests {
             .push("US-CF-BOOT")
             .push("delay");
         assert_eq!(url.path(), "/proxies/US-CF-BOOT/delay");
-    }
-    #[test]
-    fn subscription_proxy_prefers_https_and_skips_the_plugin_port() {
-        // user:“https://sub.serverpulse.me/clash.yaml一直正在处理，始终没有添加”+(订阅下载优先走系统代理，避开插件自己的端口)。
-        assert_eq!(
-            subscription_proxy("http=127.0.0.1:7890;https=127.0.0.1:7891"),
-            Some("127.0.0.1:7891".to_string())
-        );
-        assert_eq!(
-            subscription_proxy("127.0.0.1:7890"),
-            Some("127.0.0.1:7890".to_string())
-        );
-        assert_eq!(subscription_proxy("127.0.0.1:17890"), None);
-        assert_eq!(subscription_proxy(""), None);
     }
     #[test]
     fn imported_config_cannot_enable_tun_or_remote_api() {

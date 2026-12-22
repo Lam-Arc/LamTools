@@ -581,66 +581,18 @@
   transition: opacity .12s ease;
 }
 
-/* Session status indicators — 点色以 backdrop area 文字为底，靠动画/混合区分状态 */
+/* (图标共用原位置，悬停菜单和读屏状态仍由会话行管理)。 */
 .conversation .status {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-backdrop-text) 54%, transparent);
-  box-shadow: none;
-  justify-self: end;
-}
-/* 运行中：spinner 转圈——复用发送后等待回复的绿色圆环（stream-spinner）配方 */
-.conversation .status.running {
-  width: 9px; height: 9px;
-  border: 2px solid color-mix(in srgb, var(--theme-backdrop-text) 14%, transparent);
-  border-top-color: var(--green);
-  background: transparent;
-  border-radius: 50%;
-  box-shadow: none;
-}
-.conversation .status.completed {
-  background: var(--theme-backdrop-text);
-  box-shadow: none;
-}
-.conversation .status.failed {
-  background: color-mix(in srgb, var(--theme-backdrop-text) 30%, var(--red) 70%);
-  box-shadow: none;
-}
-.conversation .status.waiting,
-.conversation .status.sub_agents {
-  background: color-mix(in srgb, var(--theme-backdrop-text) 30%, var(--orange) 70%);
-  box-shadow: none;
-  /* 等待 = 呼吸（区别于 running 的转圈）。sub_agents（主代理已结束、子代理仍在
-     运行）共用等待配方：它比运行中安静，且必须读作"主代理停了"。 */
-  animation: status-breathe 1.6s ease-in-out infinite;
-}
-/* 已暂停：暂停图标。不再是色点——它是"停在这里等你"的图形语言，与
-   运行的转圈、等待的呼吸都不重复。 */
-.conversation .status.paused {
-  width: 13px;
-  height: 13px;
-  background: transparent;
-  color: color-mix(in srgb, var(--theme-backdrop-text) 78%, transparent);
+  width: 16px;
+  height: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  animation: none;
+  justify-self: end;
+  color: var(--theme-backdrop-text);
+  --sunday-state-ink: var(--theme-backdrop-text);
 }
-.conversation .status.idle {
-  background: color-mix(in srgb, var(--theme-backdrop-text) 54%, transparent);
-}
-@keyframes status-breathe {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: .62;
-    transform: scale(.86);
-  }
-}
-
+.conversation .status.failed { color: var(--red); }
 
 /* Sidebar empty state */
 .sidebar-empty {

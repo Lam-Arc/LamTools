@@ -52,10 +52,10 @@
 
     <template v-else-if="document && document.mode !== 'unsupported'">
       <div v-if="!ready && !failure" class="preview-surface__status" role="status">
-        <span class="preview-surface__spinner" aria-hidden="true" />
-        <span>{{ loadingLabel }}</span>
+        <SundayStatus kind="loading">{{ loadingLabel }}</SundayStatus>
       </div>
       <p v-if="failure" class="preview-surface__error" role="alert">
+        <SundayStatusMark kind="error" :size="20" />
         <span class="preview-surface__error-text">{{ failure }}</span>
         <button type="button" class="preview-surface__action" @click="reload">重试</button>
       </p>
@@ -72,7 +72,7 @@
     </template>
 
     <div v-else-if="document" class="preview-surface__unsupported">
-      <p class="preview-surface__reason" role="alert">{{ document.reason }}</p>
+      <p class="preview-surface__reason" role="alert"><SundayStatus kind="error">{{ document.reason }}</SundayStatus></p>
       <span class="preview-surface__actions">
         <button
           v-if="canOpenWithDefaultApp"
@@ -90,15 +90,16 @@
     </div>
 
     <div v-else-if="busy" class="preview-surface__status" role="status">
-      <span class="preview-surface__spinner" aria-hidden="true" />
-      <span>{{ loadingLabel }}</span>
+      <SundayStatus kind="loading">{{ loadingLabel }}</SundayStatus>
     </div>
 
-    <div v-else class="preview-surface__empty" role="status">选择一个文件后在这里查看</div>
+    <div v-else class="preview-surface__empty" role="status"><SundayStatus kind="empty" stacked>选择一个文件后在这里查看</SundayStatus></div>
   </div>
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * user:“浏览器表面组件：native → iframe :src，rendered → iframe :srcdoc”+
  * (音视频、PDF、纯文本与转换出来的 HTML 都交给浏览器自己显示，不再为每种类型各写一套查看器；

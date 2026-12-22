@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, ref } from 'vue'
-import { ArrowRight, BookOpen, ChevronDown, Globe, SlidersHorizontal } from 'lucide-vue-next'
+import { ArrowRight, BookOpen, ChevronDown, Globe, SlidersHorizontal  } from 'lucide-vue-next'
 import { t } from '@/i18n'
 // user:“browser 首页 UI参考，核心仅为中间的输入栏，上方的网址栏和标签页，其余均为可选自定义组件或不实现”+
 // (首页只做三件：可关闭的问候语、中间那个大号输入栏、可选快捷入口。参考图里的 Explore / Quick actions /
@@ -128,7 +129,7 @@ defineExpose({ focus })
           />
           <button class="browser-home-open" type="submit" :disabled="!query.trim() || busy" :title="t('打开')" :aria-label="t('打开')"><ArrowRight :size="15" /></button>
         </form>
-        <p v-if="busy" class="browser-home-status" role="status">{{ t('正在打开…') }}</p>
+        <p v-if="busy" class="browser-home-status" role="status"><SundayStatus kind="loading">{{ t('正在打开…') }}</SundayStatus></p>
       </div>
       <section v-for="group in shortcutGroups" :key="group.id" class="browser-home-section" :aria-label="group.label">
         <h3>{{ group.label }}</h3>

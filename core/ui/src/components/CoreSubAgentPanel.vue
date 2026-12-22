@@ -13,10 +13,10 @@
         class="core-sub-agent-panel__notice is-error"
         role="alert"
       >
-        <span>{{ errorText }}</span>
+        <SundayStatus kind="error">{{ errorText }}</SundayStatus>
         <button type="button" @click="$emit('retry')">{{ t("重试") }}</button>
       </div>
-      <p v-else-if="loading && runs.length === 0" class="core-sub-agent-panel__notice" role="status">{{ t("正在读取 Sub Agent 记录...") }}</p>
+      <p v-else-if="loading && runs.length === 0" class="core-sub-agent-panel__notice" role="status"><SundayStatus kind="loading">{{ t("正在读取 Sub Agent 记录...") }}</SundayStatus></p>
 
       <TransitionGroup name="sub-agent-list" tag="div" class="core-sub-agent-panel__runs">
         <div
@@ -56,14 +56,7 @@
               >
                 <span class="core-sub-agent-panel__dot" :class="'is-' + run.status" aria-hidden="true">
                   <Transition name="sub-agent-status-icon" mode="out-in">
-                    <span v-if="run.status === 'running'" :key="run.status" class="core-sub-agent-panel__spinner" />
-                    <span v-else-if="run.status === 'error'" :key="run.status" class="core-sub-agent-panel__marker">!</span>
-                    <span v-else-if="run.status === 'pending'" :key="run.status" class="core-sub-agent-panel__marker">…</span>
-                    <span v-else-if="run.status === 'paused'" :key="run.status" class="core-sub-agent-panel__marker">Ⅱ</span>
-                    <span v-else-if="run.status === 'interrupted'" :key="run.status" class="core-sub-agent-panel__marker">↯</span>
-                    <span v-else-if="run.status === 'closed'" :key="run.status" class="core-sub-agent-panel__marker">×</span>
-                    <span v-else-if="run.status === 'idle'" :key="run.status" class="core-sub-agent-panel__marker">·</span>
-                    <span v-else :key="run.status" class="core-sub-agent-panel__marker">✓</span>
+                    <SundayStatusMark :key="run.status" :kind="taskStatusKind(run.status)" :size="16" />
                   </Transition>
                 </span>
                 <!-- 名字是这一行的主标签：右栏很窄，之前名字前面是委派类型、后面是模型与
@@ -126,7 +119,7 @@
         <span>{{ expanded ? t("收起") : t("查看其余 ") + overflowCount + t(" 个") }}</span>
       </button>
 
-      <p v-if="runs.length === 0 && !loading && !errorText" class="core-sub-agent-panel__empty">{{ emptyText }}</p>
+      <p v-if="runs.length === 0 && !loading && !errorText" class="core-sub-agent-panel__empty"><SundayStatus kind="empty">{{ emptyText }}</SundayStatus></p>
     </div>
 
     <Teleport to="body">
@@ -147,10 +140,12 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { Trash2 } from 'lucide-vue-next'
+import { Trash2  } from 'lucide-vue-next'
 import type { CoreSubAgentRun } from '@/types.ts'
 import { normalizeSubAgentType, subAgentStatusLabel as statusLabel } from '@/agents/subAgentDisplay.ts'
 

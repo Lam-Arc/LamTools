@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { Power, ChevronRight } from "lucide-vue-next";
 import SundaySwitch from "../../../../../../../ui/src/components/SundaySwitch.vue";
 import SpeedChart from "./SpeedChart.vue";
-import { dateLabel } from "./session.mjs";
+import { dateLabel, proxyIsHealthy } from "./session.mjs";
 const props = defineProps({ session: Object });
 const emit = defineEmits(["navigate", "diagnostic"]);
 const active = computed(() => Boolean(props.session.accelerated));
@@ -13,12 +13,15 @@ const canRestore = computed(() => props.session.systemAccelerated &&
   props.session.ownedProxy?.request?.server === props.session.systemProxy?.server);
 const systemActionReady = computed(() => active.value && props.session.systemProxyReady &&
   (canRestore.value || (!props.session.systemProxy?.enabled && !props.session.ownedProxy)));
-const proxyRunning = computed(() => Boolean(props.session.state?.proxy?.running));
+const proxyHealthy = computed(() => !props.session.connectionError && proxyIsHealthy(props.session.state?.proxy));
+const automaticRoute = computed(() => ({
+  accelerator: "本机加速", proxy: "订阅代理", system: "系统代理", general: "通用代理", direct: "直接连接",
+})[props.session.state?.routes?.automatic] || "由系统选择");
 const resources = computed(() => {
   const kind = props.session.state?.routes?.distribution?.kind;
   if (kind === "accelerator") return "本机加速";
   if (kind === "proxy") return "订阅代理";
-  return "直接连接";
+  return ({ direct: "直接连接", system: "系统代理", general: "通用代理" })[kind] || "按通用设置自动选择";
 });
 const events = computed(() => [...(props.session.state?.events || [])].reverse().slice(0, 4));
 async function oneClick() {
@@ -43,8 +46,8 @@ async function oneClick() {
       <p class="nx2-station-state">自动下载和支持的资源会优先使用本机加速。指定直连或代理的任务保持原选择。</p>
     </section>
     <section class="en-path" aria-label="加速线路">
-      <div><span>自动下载</span><strong>{{ active ? "本机加速" : "直接连接" }}</strong></div>
-      <div><span>加速连接失败时</span><strong>{{ active && proxyRunning ? "可回退到代理" : "无备用线路" }}</strong></div>
+      <div><span>自动下载</span><strong>{{ automaticRoute }}</strong></div>
+      <div><span>加速连接失败时</span><strong>{{ active && proxyHealthy ? "代理已就绪，按任务回退" : "订阅代理未作为备用" }}</strong></div>
       <button class="en-link" @click="emit('navigate', 'proxy')">管理代理<ChevronRight :size="15" /></button>
     </section>
     <section class="nx2-group">

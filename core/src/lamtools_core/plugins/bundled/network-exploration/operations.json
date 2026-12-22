@@ -86,6 +86,11 @@
       "description": "已保存的订阅：列出、切换、删除"
     },
     {
+      "name": "easynet.proxy.subscription_job",
+      "handler": "ops:dispatch",
+      "description": "订阅导入的真实阶段、已收字节、取消或重试"
+    },
+    {
       "name": "easynet.accelerator.start",
       "handler": "ops:dispatch",
       "description": "Network Exploration: accelerator.start"

@@ -1,9 +1,9 @@
 <template>
   <section v-if="loading" class="plugin-mode-host plugin-mode-host--loading" aria-live="polite">
-    <HistoryLoadingIndicator :active="loading" />
+    <SundayStatus kind="loading" stacked>{{ t('正在打开插件页面…') }}</SundayStatus>
   </section>
   <section v-else-if="error" class="plugin-mode-host plugin-mode-host--error" role="alert">
-    {{ error }}
+    <SundayStatus kind="error" stacked>{{ error }}</SundayStatus>
   </section>
   <ModeContent
     :component="component"
@@ -11,10 +11,11 @@
     v-else-if="component"
     :mode-props="modeProps"
   />
-  <section v-else class="plugin-mode-host plugin-mode-host--empty">{{ t("插件功能不可用") }}</section>
+  <section v-else class="plugin-mode-host plugin-mode-host--empty"><SundayStatus kind="empty" stacked>{{ t("插件功能不可用") }}</SundayStatus></section>
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { defineComponent, h, onBeforeUnmount, provide, ref, shallowRef, watch, type PropType } from 'vue'

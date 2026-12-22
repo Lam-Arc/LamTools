@@ -36,10 +36,10 @@
       <canvas ref="marksEl" class="preview-image__marks" aria-hidden="true" />
 
       <div v-if="!ready && !failure" class="preview-image__status" role="status">
-        <span class="preview-image__spinner" aria-hidden="true" />
-        <span>正在载入图片…</span>
+        <SundayStatus kind="loading">正在载入图片…</SundayStatus>
       </div>
       <p v-if="failure" class="preview-image__error" role="alert">
+        <SundayStatusMark kind="error" :size="36" />
         <span>{{ failure }}</span>
         <button type="button" @click="reload">重试</button>
       </p>
@@ -101,6 +101,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * 灯箱里的图片查看器（原生 `<img>`，不再交给浏览器自带的图片文档）。
  *
@@ -113,7 +115,7 @@
  * (工具条与绘制来自 `@/annotation/*`，与 Ping 截图编辑器同一份实现、同一套颜色与比例)。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
-import { Minus, Plus, X } from 'lucide-vue-next'
+import { Minus, Plus, X  } from 'lucide-vue-next'
 import AnnotationToolbar from '@/annotation/AnnotationToolbar.vue'
 import { drawAnnotation, drawAnnotations } from '@/annotation/draw'
 import { renderAnnotatedPng } from '@/annotation/export'

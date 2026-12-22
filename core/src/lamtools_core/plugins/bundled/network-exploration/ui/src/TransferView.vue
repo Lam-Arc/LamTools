@@ -3,7 +3,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import UiSelect from "../../../../../../../ui/src/components/UiSelect.vue";
 import { Download, ArrowDownToLine, File, Pause, Play, X, ChevronDown, ChevronUp, FolderOpen, ShieldCheck, ArrowUp, Settings2, Link, Check, LoaderCircle } from "lucide-vue-next";
-import { bytes, rate, taskLabel } from "./session.mjs";
+import { bytes, rate, taskLabel, proxyIsHealthy } from "./session.mjs";
 import SundaySegmented from "../../../../../../../ui/src/components/SundaySegmented.vue";
 import { t } from "../../../../../../../ui/src/i18n/index.ts";
 // user:“重做这个界面 UI，完全重做”+(文件任务沿用既有 EasyNet 操作，只统一信息层级、控件与组件下载的视觉配方)。
@@ -31,9 +31,8 @@ const speedOptions = computed(() => [
 const routeOptions = computed(() => [
   { value: "auto", label: t("自动（跟随加速）") },
   { value: "direct", label: t("直接连接") },
-  { value: "proxy", label: t("当前代理"), disabled: !props.session.state?.proxy?.running },
+  { value: "proxy", label: t("当前代理"), disabled: !proxyIsHealthy(props.session.state?.proxy) },
 ]);
-const taskLimits = reactive({});
 const pendingLimits = reactive({});
 const globalConcurrency = ref("3"),
   globalRetries = ref("5"),
@@ -45,16 +44,14 @@ const retryOptions = computed(() => [1, 3, 5, 10, 20].map((value) => ({ value: S
 const defaultDir = computed(() => props.session.state?.download_default || t("读取中"));
 const customDir = computed(() => String(props.session.state?.settings?.download?.directory || ""));
 const filterOptions = computed(() => [
-  { value: 'active', label: t('进行中 {count}', { count: activeCount.value }) },
+  { value: 'active', label: t('待处理 {count}', { count: activeCount.value }) },
   { value: 'complete', label: t('已完成 {count}', { count: completeCount.value }) },
   { value: 'all', label: t('全部') },
 ]);
 const totalSpeed = computed(() => props.session.tasks.reduce((sum, task) => sum + (Number(task.downloadSpeed) || 0), 0));
-const rows = computed(() =>
-  props.session.tasks
-    .map((task) => ({ ...props.session.state?.downloads?.find((row) => row.gid === task.gid), ...task }))
-    .filter((task) => tab.value === "all" || (tab.value === "complete" ? task.status === "complete" : !["complete", "removed"].includes(task.status))),
-);
+const rows = computed(() => props.session.tasks.filter((task) =>
+  tab.value === "all" || (tab.value === "complete" ? task.status === "complete" : !["complete", "removed"].includes(task.status)),
+));
 const activeCount = computed(() => props.session.tasks.filter((task) => !["complete", "removed"].includes(task.status)).length);
 const completeCount = computed(() => props.session.tasks.filter((task) => task.status === "complete").length);
 watch(
@@ -67,12 +64,22 @@ watch(
   },
   { immediate: true, deep: true },
 );
+function knownTotal(task) {
+  return Number(task.totalLength) > 0;
+}
 function progress(task) {
-  return Math.min(100, (Number(task.completedLength || 0) / Math.max(1, Number(task.totalLength || 0))) * 100);
+  return knownTotal(task) ? Math.min(100, Math.floor(100 * Number(task.completedLength || 0) / Number(task.totalLength))) : null;
 }
 function remaining(task) {
-  const seconds = (Number(task.totalLength || 0) - Number(task.completedLength || 0)) / Math.max(0, Number(task.downloadSpeed || 0));
-  return Number.isFinite(seconds) && seconds > 0 ? (seconds < 60 ? t("约 {count} 秒", { count: Math.ceil(seconds) }) : t("约 {count} 分钟", { count: Math.ceil(seconds / 60) })) : t("等待传输");
+  if (!knownTotal(task) || Number(task.downloadSpeed) <= 0) return "";
+  const seconds = (Number(task.totalLength) - Number(task.completedLength || 0)) / Number(task.downloadSpeed);
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  return seconds < 60 ? t("约 {count} 秒", { count: Math.ceil(seconds) }) : t("约 {count} 分钟", { count: Math.ceil(seconds / 60) });
+}
+function limitOptions(task) {
+  const current = task.bytes_per_second;
+  if (current == null || speedOptions.value.some(({ value }) => value === String(current))) return speedOptions.value;
+  return [...speedOptions.value, { value: String(current), label: rate(current) }];
 }
 // user:“重做这个界面 UI，完全重做”+(沙箱禁用原生form导航；用户点击/Enter显式走原有RPC，不扩大allow-forms权限)。
 async function add() {
@@ -87,7 +94,7 @@ async function add() {
     ...(Number(speed.value) > 0 ? { bytes_per_second: Number(speed.value) } : {}),
     ...(customDir.value ? { directory: defaultDir.value } : {}),
   };
-  const result = await props.session.run("transfer.add", payload, "已开始下载");
+  const result = await props.session.run("transfer.add", payload, "已添加下载任务");
   if (result && !result.cancelled) {
     url.value = "";
     filename.value = "";
@@ -109,17 +116,16 @@ function dropped(event) {
 async function action(task, action) {
   if (task.status === "recoverable" && action === "resume") {
     const recovered = await props.session.run("transfer.recover", {});
-    if (!recovered) return;
+    if (!recovered || recovered.cancelled) return;
   }
   await props.session.run("transfer.action", { gid: task.gid, action });
   await props.session.loadTasks();
 }
 async function limit(task, value) {
-  if (pendingLimits[task.gid] || value === (taskLimits[task.gid] || "0")) return;
+  if (pendingLimits[task.gid] || value === String(task.bytes_per_second)) return;
   pendingLimits[task.gid] = true;
   try {
-    const result = await props.session.run("transfer.action", { gid: task.gid, action: "limit", bytes_per_second: Number(value) }, "下载限速已更新");
-    if (result && !result.cancelled) taskLimits[task.gid] = value;
+    await props.session.run("transfer.action", { gid: task.gid, action: "limit", bytes_per_second: Number(value) }, "下载限速已更新");
   } finally {
     delete pendingLimits[task.gid];
   }
@@ -155,8 +161,10 @@ async function saveDir(value) {
       revision: props.session.state?.revision,
       settings: { download: { directory: value } },
     }, value ? "保存位置已更新" : "已恢复默认保存位置");
-    if (result) await props.session.refresh();
-    editingDir.value = false;
+    if (result && !result.cancelled) {
+      await props.session.refresh();
+      editingDir.value = false;
+    }
   } finally {
     savingDir.value = false;
   }
@@ -232,24 +240,30 @@ async function saveSettings() {
           <div class="download-row__title"><strong :title="task.filename">{{ task.filename || t('未命名下载') }}</strong><span v-if="task.source === 'browser'" class="download-row__version">{{ t('浏览器') }}</span></div>
           <div class="download-row__meta">
             <span class="download-state" :class="{ 'is-error': task.status === 'error' }"><Check v-if="task.status === 'complete'" :size="12" aria-hidden="true" /><Pause v-else-if="task.status === 'paused'" :size="12" aria-hidden="true" /><LoaderCircle v-else-if="task.status === 'active'" :size="12" class="download-spin" aria-hidden="true" />{{ t(taskLabel(task.status)) }}</span>
-            <span>{{ bytes(task.completedLength) }}<template v-if="Number(task.totalLength) > 0"> / {{ bytes(task.totalLength) }}</template><template v-else> · {{ t('总量待确认') }}</template></span>
-            <span v-if="task.status === 'active'">{{ rate(task.downloadSpeed) }} · {{ remaining(task) }}</span>
+            <span>{{ bytes(task.completedLength) }}<template v-if="knownTotal(task)"> / {{ bytes(task.totalLength) }}</template><template v-else-if="!['complete','removed'].includes(task.status)"> · {{ t('总量未知') }}</template></span>
+            <span v-if="task.status === 'active' && Number(task.downloadSpeed) > 0">{{ rate(task.downloadSpeed) }}<template v-if="remaining(task)"> · {{ remaining(task) }}</template></span>
+            <span v-else-if="task.status === 'active' && !Number(task.completedLength)">{{ t('尚未收到数据') }}</span>
           </div>
-          <div v-if="Number(task.totalLength) > 0 && !['complete', 'removed'].includes(task.status)" class="download-row__progress"><progress class="download-progress" :value="Number(task.completedLength)" :max="Number(task.totalLength)" :aria-label="task.filename || t('文件下载')" /><span>{{ Math.round(progress(task)) }}%</span></div>
+          <div v-if="!['complete', 'removed', 'error'].includes(task.status) && (knownTotal(task) || task.status === 'active')" class="download-row__progress">
+            <progress class="download-progress" :value="knownTotal(task) ? Math.min(Number(task.completedLength || 0), Number(task.totalLength)) : undefined" :max="knownTotal(task) ? Number(task.totalLength) : 1" :aria-label="task.filename || t('文件下载')" />
+            <span v-if="progress(task) !== null">{{ progress(task) }}%</span>
+          </div>
           <p v-if="task.status === 'error'" data-task-error class="download-error" role="alert">{{ task.errorText || t('下载失败，请检查链接或稍后重试') }}</p>
           <p v-if="task.status === 'complete'" class="download-row__path" :title="task.directory">{{ task.directory || defaultDir }}</p>
         </div>
         <div class="download-row__actions">
           <button v-if="task.status === 'active' || task.status === 'waiting'" class="btn btn--secondary download-icon-button" :aria-label="t('暂停下载')" :title="t('暂停下载')" data-task-action="pause" :disabled="Boolean(session.busy)" @click="action(task, 'pause')"><Pause :size="15" /></button>
           <button v-else-if="['paused', 'recoverable'].includes(task.status)" class="btn btn--secondary download-icon-button" :aria-label="t('继续下载')" :title="t('继续下载')" data-task-action="resume" :disabled="Boolean(session.busy)" @click="action(task, 'resume')"><Play :size="15" /></button>
+          <button v-if="task.status === 'error' && task.canRetry === true" type="button" class="btn btn--secondary download-action" data-task-action="retry" :disabled="Boolean(session.busy)" @click="action(task, 'retry')"><Play :size="14" />{{ t('重试') }}</button>
           <button v-if="task.status === 'complete'" class="btn btn--secondary download-action" data-task-open @click="openFile(task)"><FolderOpen :size="14" />{{ t('打开') }}</button>
-          <button v-if="!['complete', 'removed'].includes(task.status)" class="btn btn--ghost download-icon-button" :aria-label="t('取消下载')" :title="t('取消下载')" :disabled="Boolean(session.busy)" data-task-action="cancel" @click="action(task, 'cancel')"><X :size="15" /></button>
+          <button v-if="['active', 'waiting', 'paused', 'recoverable'].includes(task.status)" class="btn btn--ghost download-icon-button" :aria-label="t('取消下载')" :title="t('取消下载')" :disabled="Boolean(session.busy)" data-task-action="cancel" @click="action(task, 'cancel')"><X :size="15" /></button>
           <button class="btn btn--ghost download-icon-button" data-task-toggle :aria-label="expanded === task.gid ? t('收起下载详情') : t('展开下载详情')" :title="t('下载详情')" :aria-expanded="expanded === task.gid" @click="expanded = expanded === task.gid ? '' : task.gid"><component :is="expanded === task.gid ? ChevronUp : ChevronDown" :size="14" /></button>
         </div>
         <div v-if="expanded === task.gid" class="download-row__expanded">
           <div class="download-detail-path"><span>{{ t('保存到') }}</span><b>{{ task.directory || defaultDir }}</b></div>
-          <div class="download-detail-controls"><span>{{ t('单任务限速') }}</span><UiSelect :model-value="taskLimits[task.gid] || '0'" :options="speedOptions" :disabled="Boolean(session.busy) || Boolean(pendingLimits[task.gid])" :aria-label="t('下载速度限制')" data-transfer-task-limit :menu-min-width="120" @update:model-value="limit(task, $event)" />
-            <button v-if="!['complete', 'removed'].includes(task.status)" class="btn btn--ghost" :disabled="Boolean(session.busy)" @click="action(task, 'first')"><ArrowUp :size="13" />{{ t('优先下载') }}</button>
+          <div class="download-detail-controls">
+            <span v-if="['active','waiting','paused'].includes(task.status)">{{ t('单任务限速') }}</span><UiSelect v-if="['active','waiting','paused'].includes(task.status)" :model-value="task.bytes_per_second == null ? '' : String(task.bytes_per_second)" :placeholder="t('未读取')" :options="limitOptions(task)" :disabled="Boolean(session.busy) || Boolean(pendingLimits[task.gid])" :aria-label="t('下载速度限制')" data-transfer-task-limit :menu-min-width="120" @update:model-value="limit(task, $event)" />
+            <button v-if="task.status === 'waiting'" class="btn btn--ghost" :disabled="Boolean(session.busy)" @click="action(task, 'first')"><ArrowUp :size="13" />{{ t('优先下载') }}</button>
             <button v-if="task.status === 'complete'" class="btn btn--ghost" @click="verify(task)"><ShieldCheck :size="13" />{{ t('校验文件') }}</button>
           </div>
         </div>

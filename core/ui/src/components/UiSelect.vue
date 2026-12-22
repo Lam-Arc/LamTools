@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import '@/styles/sunday-motion.css'
 import { t } from '@/i18n/index.ts'
 
-import { Search } from 'lucide-vue-next'
+import { Search  } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 defineOptions({ name: 'UiSelect' })
@@ -436,7 +437,7 @@ onUnmounted(() => {
             />
             <span v-if="directory && resultCount" role="status">{{ resultCount }}</span>
           </div>
-          <div v-if="searchPlaceholder && !visibleOptions.length" class="ui-select-group-label" role="status">{{ t('无匹配结果') }}</div>
+          <div v-if="searchPlaceholder && !visibleOptions.length" class="ui-select-group-label" role="status"><SundayStatus kind="empty">{{ t('无匹配结果') }}</SundayStatus></div>
           <div v-for="group in groupedOptions" :key="group.group || 'default'" class="ui-select-group">
             <div v-if="group.group" class="ui-select-group-label">{{ group.group }}</div>
             <button

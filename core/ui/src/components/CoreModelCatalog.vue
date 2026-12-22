@@ -202,7 +202,7 @@
     </section>
 
     <div v-if="noticeText" class="mc-notice" role="status">
-      <span>{{ noticeText }}</span>
+      <span><SundayStatus kind="notice">{{ noticeText }}</SundayStatus></span>
       <button class="mc-icon mc-icon--xs" type="button" @click="noticeText = ''"><X :size="12" aria-hidden="true" /></button>
     </div>
 
@@ -946,13 +946,12 @@ import {
   EyeOff,
   MessageCircle,
   Layers,
-  MessageSquare,
   Pencil,
   Plus,
   RefreshCw,
   SlidersHorizontal,
   Trash2,
-  X,
+  X
 } from 'lucide-vue-next'
 import DesktopLocalModels from '@/components/DesktopLocalModels.vue'
 import { hasSplitNative } from '@/split/native'

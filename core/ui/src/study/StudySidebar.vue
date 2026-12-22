@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
-import { BookOpen, ChartNoAxesCombined, ChevronDown, ChevronRight, FileText, GitBranch, Pin, PinOff, Search } from 'lucide-vue-next'
+import { BookOpen, ChartNoAxesCombined, ChevronDown, ChevronRight, FileText, GitBranch, Pin, PinOff, Search  } from 'lucide-vue-next'
 import { ref } from 'vue'
 import { openContextMenu } from '@/components/context-menu/index.ts'
 import type { Course, KnowledgeItem, StudyPin } from '@/study/types.ts'
@@ -178,12 +179,12 @@ function visibleChildren(course: Course): Array<{ node: KnowledgeItem; depth: nu
                   <span>{{ entry.node.name }}</span>
                 </button>
               </div>
-              <span v-if="loading.has(keyFor({ id: entry.node.id, kind: 'module' }))" class="study-tree-loading" role="status">{{ t("加载中…") }}</span>
-              <span v-if="failed.has(keyFor({ id: entry.node.id, kind: 'module' }))" class="study-tree-loading" role="alert">{{ t("加载失败") }} <button class="btn btn--ghost btn--sm" type="button" @click="load({ id: entry.node.id, kind: 'module', courseId: entry.node.course_id })">{{ t("重试") }}</button></span>
+              <span v-if="loading.has(keyFor({ id: entry.node.id, kind: 'module' }))" class="study-tree-loading" role="status"><SundayStatusMark kind="loading" :size="16" /> {{ t("加载中…") }}</span>
+              <span v-if="failed.has(keyFor({ id: entry.node.id, kind: 'module' }))" class="study-tree-loading" role="alert"><SundayStatusMark kind="error" :size="16" /> {{ t("加载失败") }} <button class="btn btn--ghost btn--sm" type="button" @click="load({ id: entry.node.id, kind: 'module', courseId: entry.node.course_id })">{{ t("重试") }}</button></span>
             </div>
           </template>
-          <span v-if="loading.has(keyFor({ id: course.id, kind: 'course' }))" class="study-tree-loading" role="status">{{ t("加载中…") }}</span>
-          <span v-if="failed.has(keyFor({ id: course.id, kind: 'course' }))" class="study-tree-loading" role="alert">{{ t("加载失败") }} <button class="btn btn--ghost btn--sm" type="button" @click="load({ id: course.id, kind: 'course' })">{{ t("重试") }}</button></span>
+          <span v-if="loading.has(keyFor({ id: course.id, kind: 'course' }))" class="study-tree-loading" role="status"><SundayStatusMark kind="loading" :size="16" /> {{ t("加载中…") }}</span>
+          <span v-if="failed.has(keyFor({ id: course.id, kind: 'course' }))" class="study-tree-loading" role="alert"><SundayStatusMark kind="error" :size="16" /> {{ t("加载失败") }} <button class="btn btn--ghost btn--sm" type="button" @click="load({ id: course.id, kind: 'course' })">{{ t("重试") }}</button></span>
         </div>
       </div>
     </section>

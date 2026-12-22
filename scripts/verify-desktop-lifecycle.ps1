@@ -242,6 +242,8 @@ try {
         'refs/tags/v0.4.2' = 'desktop-payload-042.json'
         'refs/tags/v0.4.3' = 'desktop-payload-043.json'
         'refs/heads/sunday/windows-release-0.4.3' = 'desktop-payload-043.json'
+        'refs/tags/v0.4.4' = 'desktop-payload-044.json'
+        'refs/heads/sunday/windows-release-0.4.4' = 'desktop-payload-044.json'
     }
     if ($env:GITHUB_REF -and $officialPayloads.ContainsKey($env:GITHUB_REF)) {
         $expected = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $officialPayloads[$env:GITHUB_REF]) | ConvertFrom-Json

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { ArrowDownToLine, ArrowUpFromLine, ArrowLeft, ClipboardPaste, Copy, Ellipsis, FileText, Folder, FolderOpen, ListChecks, PencilLine, RotateCcw, RotateCw, Save, Search, Share2, SlidersHorizontal, Star, Tag, Trash2, X } from 'lucide-vue-next'
+import { ArrowDownToLine, ArrowUpFromLine, ArrowLeft, ClipboardPaste, Copy, Ellipsis, FileText, Folder, FolderOpen, ListChecks, PencilLine, RotateCcw, RotateCw, Save, Search, Share2, SlidersHorizontal, Star, Tag, Trash2, X  } from 'lucide-vue-next'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import DocumentEditor from '@/components/DocumentEditor.vue'
 import type { FileOwner, FileProject, ProjectFileEntry, ProjectFileRef, ProjectRename, ProjectText, fileLibraryClient } from './client'
@@ -438,9 +439,9 @@ defineExpose({ hasUnsavedChanges: () => dirty.value, isBusy: () => busy.value &&
       </button>
     </div>
     <main class="file-library-project__list">
-      <p v-if="error" role="alert">{{ error }}</p>
-      <p v-else-if="message" role="status">{{ message }}</p>
-      <p v-if="busy" role="status">正在处理…</p>
+      <p v-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+      <p v-else-if="message" role="status"><SundayStatus kind="notice">{{ message }}</SundayStatus></p>
+      <p v-if="busy" role="status"><SundayStatus kind="loading">正在处理…</SundayStatus></p>
       <div v-if="current" class="file-library-project__editor">
         <DocumentEditor id-prefix="file-library-editor" :title="current.ref.path" v-model="draft" />
         <div class="file-library-project__editor-actions">
@@ -477,7 +478,7 @@ defineExpose({ hasUnsavedChanges: () => dirty.value, isBusy: () => busy.value &&
           </button>
         </li>
       </ul>
-      <p v-else-if="projectId && !busy && !error">没有符合条件的文件。</p>
+      <p v-else-if="projectId && !busy && !error"><SundayStatus kind="empty">没有符合条件的文件。</SundayStatus></p>
       <button v-else-if="!current && !busy && !moreOpen" class="file-library-project__choose btn btn--ghost file-library-project__control sunday-action"
         type="button" @click="moreOpen = true; filtersOpen = false">
         <FolderOpen :size="22" aria-hidden="true" />

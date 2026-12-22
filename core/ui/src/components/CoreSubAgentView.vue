@@ -105,7 +105,7 @@
             </span>
             <span class="sub-agent-pane-switch-item-meta">{{ runMetaLabel(item) }}</span>
           </button>
-          <p v-if="!switchRuns.length" class="sub-agent-pane-switch-empty">{{ t('还没有其他子代理') }}</p>
+          <p v-if="!switchRuns.length" class="sub-agent-pane-switch-empty"><SundayStatus kind="empty">{{ t('还没有其他子代理') }}</SundayStatus></p>
         </div>
       </div>
       <span
@@ -114,14 +114,7 @@
         role="status"
         aria-live="polite"
       >
-        <LoaderCircle
-          v-if="effectiveStatus === 'running'"
-          class="sub-agent-pane-status-icon"
-          :size="12"
-          :stroke-width="2"
-          aria-hidden="true"
-        />
-        <span v-else class="sub-agent-pane-status-dot" aria-hidden="true" />
+        <SundayStatusMark :kind="taskStatusKind(effectiveStatus)" :size="15" />
         {{ statusLabel }}
       </span>
     </header>
@@ -180,11 +173,13 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { reconcileCoreSubAgentRun, type CoreSubAgentRef } from '@/agents/subAgentProjection.ts'
-import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle } from 'lucide-vue-next'
+import { ArrowDown, ArrowLeft, ChevronDown } from 'lucide-vue-next'
 import type { CoreSubAgentDurableRecord, CoreSubAgentRun } from '@/types.ts'
 import type { LamToolsTransport } from '@/transport/index.ts'
 import type { CoreDecisionOption } from '@/appServer/pendingDecisions.ts'

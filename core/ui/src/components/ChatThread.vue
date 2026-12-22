@@ -2,7 +2,7 @@
   <div class="chat-thread" data-ui-id="chat.thread">
     <div v-if="messages.length === 0 && showEmptyState" class="sidebar-empty">
       <slot name="empty">
-        <span>{{ t("暂无消息，发送一个任务。") }}</span>
+        <span><SundayStatus kind="empty">{{ t("暂无消息，发送一个任务。") }}</SundayStatus></span>
       </slot>
     </div>
 
@@ -57,6 +57,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import type { CoreMessage, CoreMessageEditBasis, CoreMessageEditRequest } from '@/types.ts'

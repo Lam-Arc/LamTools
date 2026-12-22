@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ArrowRight, ChevronDown, Monitor } from 'lucide-vue-next'
+import SundayStatus from '@/components/SundayStatus.vue'
+import { ArrowRight, ChevronDown, Monitor  } from 'lucide-vue-next'
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { readDevices, type PairedDevice } from '@/app/remoteSession'
 import { t } from '@/i18n'
@@ -118,7 +119,7 @@ onBeforeUnmount(() => {
         v-else-if="!nativeSession" platform="desktop" hide-title desktop-bento
         :open-device-connection="openDeviceConnection" :open-device-desktop="connectPairedDevice"
       />
-      <p v-if="launchError && !nativeSession && !preparing" role="alert">{{ launchError }}</p>
+      <p v-if="launchError && !nativeSession && !preparing" role="alert"><SundayStatus kind="error">{{ launchError }}</SundayStatus></p>
       <details v-if="nativeSession" class="remote-desktop__other">
         <summary><Monitor :size="17" aria-hidden="true" /><span>{{ t('从本机控制其他电脑') }}</span><ChevronDown :size="15" aria-hidden="true" /></summary>
         <div class="remote-desktop__list">
@@ -133,7 +134,7 @@ onBeforeUnmount(() => {
               </button>
             </li>
           </ul>
-          <p v-else class="remote-desktop__empty">没有已保存的电脑</p>
+          <p v-else class="remote-desktop__empty"><SundayStatus kind="empty">没有已保存的电脑</SundayStatus></p>
         </div>
       </details>
       <div v-if="nativeSession" class="remote-desktop__workspace remote-desktop__workspace--session">

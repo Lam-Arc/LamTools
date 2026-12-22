@@ -190,7 +190,7 @@
               v-if="isLiveMessage(msg) && !isInitialWaitingMessage(msg) && isCompactionOnlyMessage(msg)"
               class="assistant-live-state"
             >
-              <span class="stream-spinner" />
+              <SundayStatusMark kind="loading" :size="15" />
               {{ liveStatusText(msg) }}
             </span>
             <!-- user:“确保视觉、功能和交互不退化”+(过程摘要同步暴露实际展开状态)。 -->
@@ -201,6 +201,7 @@
               :aria-expanded="isProcessExpanded(msg)"
               @click="emit('toggle-process', msg.id)"
             >
+              <SundayStatusMark class="process-summary-icon" :kind="processBarStatus(msg)" :size="15" />
               <span v-if="isLiveMessage(msg) && !isInitialWaitingMessage(msg)" class="process-summary-state">
                 <span class="stream-spinner" />
                 <span>{{ liveStatusText(msg) }}</span>
@@ -226,12 +227,12 @@
           </div>
 
           <div v-if="mobileRuntimeWarnings.length" class="mobile-runtime-warning" role="status">
-            <span class="mobile-runtime-warning__label">{{ t("扩展提示") }}</span>
+            <span class="mobile-runtime-warning__label"><SundayStatusMark kind="notice" :size="16" /> {{ t("扩展提示") }}</span>
             <span v-for="warning in mobileRuntimeWarnings" :key="warning">{{ warning }}</span>
           </div>
 
           <div v-if="terminalErrorText(msg)" class="assistant-terminal-error" role="alert">
-            <span class="assistant-terminal-error__label">{{ t("运行失败") }}</span>
+            <span class="assistant-terminal-error__label"><SundayStatusMark kind="error" :size="16" /> {{ t("运行失败") }}</span>
             <span>{{ terminalErrorText(msg) }}</span>
           </div>
 
@@ -1073,6 +1074,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { referenceSpans } from '@/composer/fileReferences'
 import ReplyReader from './ReplyReader.vue'
 import { canReadReplyLocally } from '@/speech/replyAvailability'
@@ -1094,7 +1096,7 @@ import {
   Pencil,
   Undo2,
   X,
-  type LucideIcon,
+  type LucideIcon
 } from 'lucide-vue-next'
 import CoreQuestionGroup from '@/components/CoreQuestionGroup.vue'
 import {

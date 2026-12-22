@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronRight, Eye, Expand, FileUp, Gamepad2, Gauge, Globe2, Keyboard, LockKeyhole, Maximize, Mic, Monitor, Mouse, Power, RotateCw, SlidersHorizontal, Unplug, X } from 'lucide-vue-next'
+import SundayStatus from '@/components/SundayStatus.vue'
+import { ArrowLeft, ChevronRight, Eye, Expand, FileUp, Gamepad2, Gauge, Globe2, Keyboard, LockKeyhole, Maximize, Mic, Monitor, Mouse, Power, RotateCw, SlidersHorizontal, Unplug, X  } from 'lucide-vue-next'
 import { computed, nextTick, ref } from 'vue'
 import CoreConfirmDialog from './CoreConfirmDialog.vue'
 import CoreMessageSurface from './CoreMessageSurface.vue'
@@ -139,7 +140,7 @@ function submitSystemAction() {
       <button type="button" aria-label="收起面板" @click="panel = ''"><X :size="20" aria-hidden="true" /></button>
     </header>
     <div ref="scroller" class="remote-sheet__body">
-      <p v-if="feedback" class="remote-sheet__error" role="alert">{{ feedback }}</p>
+      <p v-if="feedback" class="remote-sheet__error" role="alert"><SundayStatus kind="error">{{ feedback }}</SundayStatus></p>
       <template v-if="panel === 'operation'">
         <div class="remote-operation-input">
           <h4>输入方式</h4>
@@ -249,7 +250,7 @@ function submitSystemAction() {
             <textarea v-model="clipboardDraft" maxlength="1536" aria-label="粘贴要发送的文字" />
             <button type="submit" :disabled="clipboardBusy || !clipboardDraft">发送这段文字</button>
           </form>
-          <p v-if="clipboardHint" class="remote-note" role="status">{{ clipboardHint }}</p>
+          <p v-if="clipboardHint" class="remote-note" role="status"><SundayStatus kind="notice">{{ clipboardHint }}</SundayStatus></p>
         </section>
       </template>
       <template v-else-if="panel === 'more'">

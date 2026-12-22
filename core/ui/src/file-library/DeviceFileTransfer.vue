@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, X } from 'lucide-vue-next'
+import SundayStatus from '@/components/SundayStatus.vue'
+import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, X  } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { MAX_TRANSFER_BYTES } from '@/transfer/send'
 import { fileLibraryClient, type FileHostInvoke, type TransferFileRef, type ProjectFileEntry } from './client'
@@ -221,9 +222,9 @@ async function transferMany(items: Selection[]): Promise<string[]> {
       </div>
 
       <div v-else class="device-file-sheet__body">
-        <div v-if="active" class="device-file-sheet__info" role="status">{{ active }}</div>
-        <div v-if="error" class="device-file-sheet__error" role="alert">{{ error }}</div>
-        <div v-if="notice" class="device-file-sheet__info" role="status">{{ notice }}</div>
+        <div v-if="active" class="device-file-sheet__info" role="status"><SundayStatus kind="loading">{{ active }}</SundayStatus></div>
+        <div v-if="error" class="device-file-sheet__error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></div>
+        <div v-if="notice" class="device-file-sheet__info" role="status"><SundayStatus kind="notice">{{ notice }}</SundayStatus></div>
         <DeviceFiles ref="libraryView" :key="mode" :client="library" :invoke="invoke"
           :transfer="{ direction: mode, peer, name, connect }" :transfer-busy="Boolean(active)" :transfer-selection="transferMany"
           @pick-system="sendPicked" @back="back" />

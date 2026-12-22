@@ -335,8 +335,10 @@ def _httpx_base(config: dict[str, str]) -> dict[str, Any]:
     return {"trust_env": False, **({"verify": cert} if cert else {})}
 
 
-def httpx_route_candidates(target_url: str = "", *, accelerate: bool = False) -> list[dict[str, Any]]:
-    """Connect to the one selected proxy. Only the optional DoH route may fall back."""
+def httpx_route_candidates(
+    target_url: str = "", *, accelerate: bool = False, system_alternative: bool = False,
+) -> list[dict[str, Any]]:
+    """Select an egress and any caller-authorized, configuration-preserving retries."""
     config = network_config()
     direct = _httpx_base(config)
     target = urlsplit(str(target_url))
@@ -346,11 +348,21 @@ def httpx_route_candidates(target_url: str = "", *, accelerate: bool = False) ->
 
     configured = config["proxy"]
     easy_proxy, accelerator = easynet_routes()
-    if configured or easy_proxy:
-        return [{**direct, "proxy": configured or easy_proxy}]
+    if configured:
+        return [{**direct, "proxy": configured}]
+    if easy_proxy and not system_alternative:
+        return [{**direct, "proxy": easy_proxy}]
 
     proxies, bypass = system_proxy()
     system = proxies.get(target.scheme or "https")
+    if easy_proxy:
+        routes = [{**direct, "proxy": easy_proxy}]
+        # For an explicit caller choosing retry routes, Auto may use an
+        # independently configured Windows proxy. Never replace a manual
+        # override or fall back to an unproxied connection here.
+        if system and system != easy_proxy and not windows_host_bypasses_proxy(host, bypass):
+            routes.append({**direct, "proxy": system})
+        return routes
     if system:
         if windows_host_bypasses_proxy(host, bypass):
             return [direct]

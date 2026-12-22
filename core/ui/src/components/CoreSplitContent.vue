@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { SplitKeyboardScopeKey } from '@/split/keyboardScope'
 import CoreAppPage from './CoreAppPage.vue'
@@ -124,11 +126,11 @@ function openPluginPage(target: { plugin: string; id: string }) {
   <CoreSplitFileTree v-else-if="tab.kind === 'files'" :root="tab.resource || root" :transport="transport" @open="openFile" />
   <template v-else-if="tab.kind === 'plugin'">
     <CoreSplitPluginPage v-if="pluginRpc" :tab="tab" :work-root="root" :visible="visible" :request-rpc="pluginRpc" @open-page="openPluginPage" @open-file="openFile" />
-    <div v-else class="split-empty">{{ '正在连接插件页面…' }}</div>
+    <div v-else class="split-empty"><SundayStatus kind="loading" stacked>正在连接插件页面…</SundayStatus></div>
   </template>
   <template v-else-if="tab.kind === 'agent'">
     <!-- user:“来自其他聊天 · Agent · 提问与审批请回到来源聊天处理。这种东西不要出现了 该关就关，切回去再显示”+(不再显示跨会话提示，仅在当前会话子代理就绪时渲染) -->
-    <p v-if="agentError && !currentAgent" class="split-content-error" role="alert">{{ agentError }} <button class="split-text-button" @click="refreshAgent">重试</button></p>
+    <p v-if="agentError && !currentAgent" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ agentError }} <button class="split-text-button" @click="refreshAgent">重试</button></p>
     <CoreSubAgentView v-if="run && currentAgent" :run="run" :transport="transport" :durable-record="durableRecords[run.name.toLowerCase()]" :member-wait-known="memberWaitKnown" :running-member-names="runningMemberNames" :main-running="mainRunning" :member-statuses="memberStatuses" :member-status-records="memberStatusRecords" :decisions-disabled="false" :load-runs="subAgentRuns" @decision-select="emit('decision-select', $event)" @open-sub-agent="ref => emit('open-sub-agent', { ref, pane: props.pane })" />
   </template>
 </template>

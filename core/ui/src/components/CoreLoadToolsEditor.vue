@@ -20,10 +20,10 @@
       </div>
     </header>
 
-    <p v-if="error" class="skill-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="skill-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
 
     <div v-if="loading && !modes.length" class="settings-surface loadtools-loading" role="status">
-      <span class="loadtools-loading-dot" aria-hidden="true" />{{ t("正在加载工具模式…") }}</div>
+      <SundayStatusMark kind="loading" :size="18" />{{ t("正在加载工具模式…") }}</div>
 
     <div v-else class="settings-surface loadtools-workspace">
       <div class="loadtools-workspace-body">
@@ -60,7 +60,7 @@
             </button>
 
             <div v-if="!filteredModes.length" class="mode-rail-empty">
-              <strong>{{ t("没有匹配的模式") }}</strong>
+              <strong><SundayStatus kind="empty">{{ t("没有匹配的模式") }}</SundayStatus></strong>
               <small>{{ t("换个关键词试试") }}</small>
             </div>
           </div>
@@ -147,7 +147,7 @@
             </div>
 
             <div v-else-if="!filteredCatalogGroups.length" class="tool-empty">
-              <Search :size="17" :stroke-width="1.8" aria-hidden="true" />
+              <SundayStatusMark kind="empty" :size="18" />
               <span>{{ t("没有找到匹配的工具") }}</span>
             </div>
 
@@ -181,7 +181,7 @@
         </section>
 
         <section v-else class="mode-empty" aria-live="polite">
-          <SlidersHorizontal :size="22" :stroke-width="1.7" aria-hidden="true" />
+          <SundayStatusMark kind="empty" :size="40" />
           <strong>{{ t("还没有工作模式") }}</strong>
           <span>{{ t("新增一个模式后，就可以设置它能使用的工具。") }}</span>
           <button class="btn btn--primary" type="button" :disabled="loading || saving" @click="addMode">
@@ -195,6 +195,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
 import { t } from '@/i18n/index.ts'
 
@@ -212,14 +214,13 @@ import {
   Plus,
   RefreshCw,
   Save,
-  Search,
   Server,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   SquareTerminal,
   Trash2,
-  Wrench,
+  Wrench
 } from 'lucide-vue-next'
 
 interface CatalogTool {

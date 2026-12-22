@@ -1,12 +1,6 @@
 <template>
   <div class="right-sidebar-runtime-status" :data-state="normalizedState" role="status" aria-live="polite">
-    <span class="right-sidebar-runtime-status-icon" aria-hidden="true">
-      <LoaderCircle v-if="normalizedState === 'running'" :size="14" :stroke-width="1.8" class="spinning sunday-spin" />
-      <Clock3 v-else-if="normalizedState === 'waiting'" :size="14" :stroke-width="1.8" />
-      <TriangleAlert v-else-if="normalizedState === 'error'" :size="14" :stroke-width="1.8" />
-      <CircleCheck v-else-if="normalizedState === 'completed'" :size="14" :stroke-width="1.8" />
-      <Circle v-else :size="12" :stroke-width="1.8" />
-    </span>
+    <SundayStatusMark class="right-sidebar-runtime-status-icon" :kind="taskStatusKind(normalizedState)" :size="18" />
     <span class="right-sidebar-runtime-status-label">{{ stateLabel }}</span>
     <span v-if="modeLabel" class="right-sidebar-runtime-status-mode">{{ modeLabel }}</span>
     <span v-if="detail" class="right-sidebar-runtime-status-detail">{{ detail }}</span>
@@ -14,12 +8,13 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(运行状态复用共享旋转反馈)。
 import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
 
 import { computed } from 'vue'
-import { Circle, CircleCheck, Clock3, LoaderCircle, TriangleAlert } from 'lucide-vue-next'
+
 
 const props = withDefaults(defineProps<{
   status?: string | null

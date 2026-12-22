@@ -1,15 +1,16 @@
 <script setup>
-import { computed, ref, useId, watch } from 'vue'
-import { Activity, ArrowDown, ArrowLeftRight, ArrowUp, ChevronRight, Component, Download, Globe, Laptop, Layers, MapPin, Network, Power, RefreshCw, Rss, Settings, Wifi, Zap, Check, X } from 'lucide-vue-next'
+import { computed, nextTick, ref, useId, watch } from 'vue'
+import { Activity, ArrowDown, ArrowLeftRight, ArrowUp, ChevronRight, Globe, Laptop, Layers, Network, Power, RefreshCw, Rss, Zap, Check, X } from 'lucide-vue-next'
 import { t, uiLanguage } from '../../../../../../../ui/src/i18n/index.ts'
 import UiSelect from '../../../../../../../ui/src/components/UiSelect.vue'
 import ImportProfile from './ImportProfile.vue'
-import { bytes, nodeLabel } from './session.mjs'
+import SubscriptionJobStatus from './SubscriptionJobStatus.vue'
+import { bytes, nodeLabel, proxyIsHealthy } from './session.mjs'
 import { buildWave, latencyStrength, localAddress, namedRegion, nodeDelay, readProxyTraffic, routeView, selectorGroups, traceNode } from './proxyPresentation.mjs'
 import { jp, sg, hk, us } from './proxy-flags/flags.mjs'
 
 const props = defineProps({ session: { type: Object, required: true } })
-const emit = defineEmits(['navigate'])
+const importer = ref(null)
 const modes = [
   { id: 'rule', label: '规则', icon: Layers, description: '按规则分流访问流量（推荐）' },
   { id: 'global', label: '全局', icon: Globe, description: '送入 Easy Net 的连接统一使用全局线路。' },
@@ -27,7 +28,9 @@ const status = computed(() => props.session.state?.proxy)
 const saved = computed(() => !!status.value?.config_saved)
 const running = computed(() => !!status.value?.running)
 const connecting = computed(() => ['proxy.start', 'proxy.stop'].includes(props.session.busy))
-const healthy = computed(() => running.value && status.value?.healthy !== false)
+const healthy = computed(() => !props.session.connectionError && proxyIsHealthy(status.value))
+const subscriptionBusy = computed(() => props.session.subscriptionJobRunning || Boolean(props.session.subscriptionRequest))
+const proxyBusy = computed(() => Boolean(props.session.busy) || subscriptionBusy.value)
 const table = computed(() => props.session.proxy?.proxies || {})
 const mode = computed(() => props.session.proxy?.mode || null)
 const groups = computed(() => selectorGroups(table.value, mode.value))
@@ -42,16 +45,16 @@ const subscriptions = computed(() => props.session.state?.subscriptions || [])
 const activeSubscription = computed(() => subscriptions.value.find(row => row.active) || null)
 const showSmallSearch = computed(() => !!query.value || (selectedGroup.value?.all?.length || 0) > 8)
 const local = computed(() => localAddress(props.session.interfaces))
-const route = computed(() => routeView({ running: healthy.value, mode: mode.value, proxies: table.value, selectedGroup: groupName.value }))
+const route = computed(() => routeView({ running: healthy.value, mode: mode.value, proxies: table.value }))
 const flagFor = name => icons[namedRegion(name).flag] || null
 const routeFlag = computed(() => route.value.type === 'node' ? flagFor(route.value.name) : null)
 function displayNode(name) { return name === 'DIRECT' || name === 'REJECT' ? t(nodeLabel(name)) : name }
 const routeName = computed(() => {
   if (route.value.name) return displayNode(route.value.name)
-  return t(route.value.type === 'pending' ? '正在读取节点…' : '未连接')
+  return t(({ pending: '正在读取线路…', rule: '按规则分流' })[route.value.type] || '未连接')
 })
 const routeSub = computed(() => route.value.type === 'node' ? t('出口 IP 未检测') :
-  t(({ direct: '不经过订阅节点', blocked: '此选中线路会阻止连接', pending: '等待代理返回线路信息' })[route.value.type] || '开启代理后加载线路'))
+  t(({ rule: '连接按目标地址选择线路', direct: '不经过订阅节点', blocked: '此选中线路会阻止连接', pending: '等待代理返回线路信息' })[route.value.type] || '开启代理后加载线路'))
 const delay = computed(() => route.value.type === 'node' ? nodeDelay(table.value, route.value.name, checkedDelays.value) : null)
 const traffic = computed(() => healthy.value ? readProxyTraffic(status.value) : null)
 const wave = computed(() => buildWave(samples.value))
@@ -86,43 +89,36 @@ async function optimize() {
   const measured = Object.fromEntries((result.candidates || []).filter(row => Number(row.delay) > 0).map(row => [row.name, row.delay]))
   checkedDelays.value = { ...checkedDelays.value, ...measured }
 }
+async function openImport() {
+  opening.value = true
+  await nextTick()
+  importer.value?.focus()
+}
 async function setSubscription(row) {
-  const result = await props.session.run('proxy.subscriptions', { action: 'activate', id: row.id })
-  if (result && !result.cancelled) {
-    subscriptionsOpen.value = false
+  const job = await props.session.activateSubscription(row.id)
+  if (job && job.state !== 'failed') subscriptionsOpen.value = false
+}
+watch(() => props.session.subscriptionJob, (job, old) => {
+  if (job?.state === 'succeeded' && (job.id !== old?.id || old?.state === 'running')) {
     checkedDelays.value = Object.create(null)
     samples.value = []
-    await props.session.loadProxy()
   }
-}
+})
 async function removeSubscription(row) {
   await props.session.run('proxy.subscriptions', { action: 'remove', id: row.id })
 }
 </script>
 
 <template>
-  <div class="nx-app proxy-workspace" data-easynet-page="proxy" data-easynet-section="proxy" :aria-busy="Boolean(session.busy)">
-    <aside class="px-rail">
-      <div class="px-brand"><Component :size="32" :stroke-width="1.8" fill="currentColor" aria-hidden="true" /><b>Sunday</b></div>
-      <div class="px-app-mark">
-        <span class="px-app-icon"><Wifi :size="31" :stroke-width="2.25" aria-hidden="true" /></span>
-        <div><b>Easy Net</b><small>{{ t('网络代理管理') }}</small></div>
-      </div>
-      <nav class="px-nav" :aria-label="t('Easy Net 导航')">
-        <button type="button" aria-current="page"><Network :size="25" aria-hidden="true" /><span>{{ t('代理') }}</span></button>
-        <button type="button" data-proxy-go="transfer" @click="emit('navigate', 'transfer')"><Download :size="25" aria-hidden="true" /><span>{{ t('下载') }}</span></button>
-        <button type="button" data-proxy-go="network-dns" :title="t('网络与 DNS')" @click="emit('navigate', 'network-dns')"><Settings :size="26" aria-hidden="true" /><span>{{ t('设置') }}</span></button>
-      </nav>
-    </aside>
-
+  <div class="nx-app proxy-workspace" data-easynet-page="proxy" data-easynet-section="proxy" >
     <main class="px-main">
       <header class="px-header">
         <div><h1>{{ t('代理') }}</h1><p>{{ t('连接由你掌控') }}</p></div>
         <button class="px-power" type="button" data-proxy-switch role="switch" :aria-checked="running" :aria-label="t('代理连接')"
-          :class="{ 'is-connected': healthy }" :disabled="!saved || Boolean(session.busy) || Boolean(session.connectionError)"
+          :class="{ 'is-connected': healthy }" :disabled="!saved || proxyBusy || Boolean(session.connectionError)"
           :title="t('仅控制 Easy Net 本地代理，不会自动修改 Windows 系统代理。')" @click="session.toggleProxy()">
           <Power :size="34" :stroke-width="2.2" aria-hidden="true" />
-          <b>{{ t(connecting ? '切换中…' : healthy ? '已连接' : running ? '代理未就绪' : '未连接') }}</b>
+          <b>{{ t(session.connectionError ? '状态未知' : connecting ? '切换中…' : healthy ? '已连接' : running ? '代理未就绪' : '未连接') }}</b>
         </button>
       </header>
       <p v-if="session.connectionError || session.error || session.notice" class="px-message" :role="session.connectionError || session.error ? 'alert' : 'status'">
@@ -131,7 +127,7 @@ async function removeSubscription(row) {
         <button v-else type="button" class="px-icon-action" :aria-label="t('关闭提示')" @click="(session.error = ''), (session.notice = '')"><X :size="17" /></button>
       </p>
 
-      <section class="px-card px-path" :aria-label="t('代理连接路径')">
+      <section class="px-card px-path" :aria-label="t('代理模式与实时流量')">
         <div class="px-flow" :data-route-kind="route.type">
           <div class="px-node px-node--client">
             <Laptop :size="43" :stroke-width="1.55" aria-hidden="true" />
@@ -161,18 +157,13 @@ async function removeSubscription(row) {
             <span v-else class="px-wave-empty"><Activity :size="17" aria-hidden="true" />{{ t(healthy ? '正在收集代理流量…' : '代理未连接，未采样') }}</span>
           </div>
           <div class="px-rates" :aria-label="t('实时代理流量')">
+            <span v-if="delay != null" :title="t('已测速节点的延迟')"><Zap :size="18" aria-hidden="true" /><b data-proxy-current-delay>{{ delay }} ms</b></span>
             <span><ArrowDown :size="22" aria-hidden="true" /><b data-proxy-down>{{ speed(traffic?.down) }}</b></span>
             <span><ArrowUp :size="22" aria-hidden="true" /><b data-proxy-up>{{ speed(traffic?.up) }}</b></span>
           </div>
         </div>
       </section>
 
-      <dl class="px-card px-metrics">
-        <div><MapPin :size="27" aria-hidden="true" /><div><dt>{{ t('公网出口位置') }}</dt><dd :title="t('节点名称不是公网出口位置')">{{ t('未检测') }}</dd></div></div>
-        <div><Zap :size="26" aria-hidden="true" /><div><dt>{{ t('延迟') }}</dt><dd data-proxy-current-delay :class="{ 'px-green': delay && delay <= 90 }">{{ delay == null ? '—' : delay + ' ms' }}</dd></div></div>
-        <div><ArrowDown :size="26" aria-hidden="true" /><div><dt>{{ t('下载（实时）') }}</dt><dd>{{ speed(traffic?.down) }}</dd></div></div>
-        <div><ArrowUp :size="26" aria-hidden="true" /><div><dt>{{ t('上传（实时）') }}</dt><dd>{{ speed(traffic?.up) }}</dd></div></div>
-      </dl>
 
       <div class="px-lower">
         <section class="px-card px-node-list">
@@ -190,13 +181,13 @@ async function removeSubscription(row) {
               <UiSelect v-if="groups.length > 1" class="px-group-inline" :model-value="groupName" :options="groupOptions" data-proxy-group :aria-label="t('线路分组')" :menu-min-width="135" @update:model-value="groupName = $event" />
             </div>
             <span>{{ t('延迟') }}</span><span>{{ t('信号') }}</span>
-            <button v-if="selectedGroup?.all?.length" type="button" class="px-icon-action" data-optimize :title="t(session.busy === 'proxy.optimize' ? '测速中…' : '选择最快')" :aria-label="t('选择最快')" :disabled="Boolean(session.busy)" @click="optimize"><Zap :size="18" /></button>
+            <button v-if="selectedGroup?.all?.length" type="button" class="px-icon-action" data-optimize :title="t(session.busy === 'proxy.optimize' ? '测速中…' : '选择最快')" :aria-label="t('选择最快')" :disabled="!healthy || proxyBusy" @click="optimize"><Zap :size="18" /></button>
           </div>
 
           <div class="px-node-rows">
             <div v-for="row in rows" :key="row.name" class="px-choice-row" :class="{ 'is-selected': selectedGroup?.now === row.name }">
               <button class="px-choice" type="button" :data-node="row.name" :aria-pressed="selectedGroup?.now === row.name"
-                :disabled="!healthy || Boolean(session.busy)" @click="session.selectNode(groupName, row.name)">
+                :disabled="!healthy || proxyBusy" @click="session.selectNode(groupName, row.name)">
                 <span class="px-choice-label">
                   <span class="px-radio"></span>
                   <img v-if="row.icon" class="px-flag" :src="row.icon" alt="" />
@@ -210,10 +201,13 @@ async function removeSubscription(row) {
                 <span class="px-check"><Check v-if="selectedGroup?.now === row.name" :size="25" :stroke-width="2.1" aria-hidden="true" /></span>
               </button>
               <button type="button" class="px-icon-action px-test-delay" :class="{ 'px-test-delay--selected': selectedGroup?.now === row.name }" :aria-label="t('测试 {node} 的延迟', {node:row.name})"
-                :title="t('测速')" :disabled="Boolean(session.busy)" @click="testNode(row.name)"><RefreshCw :size="16" /></button>
+                :title="t('测速')" :disabled="!healthy || proxyBusy" @click="testNode(row.name)"><RefreshCw :size="16" /></button>
             </div>
             <p v-if="!rows.length" class="px-empty" role="status">{{ t(!session.state ? '正在读取网络状态…' :
-                !running ? '开启代理后加载线路' : !healthy ? '代理未就绪' : region !== 'all' || query ? '没有匹配的线路' : '当前分组没有可选线路') }}</p>
+                !running ? '开启代理后加载线路' : !healthy ? '代理未就绪' : session.proxyReadError ? session.proxyReadError :
+                session.proxyLoading || !session.proxy ? '正在读取节点…' : region !== 'all' || query ? '没有匹配的线路' : '当前分组没有可选线路') }}
+              <button v-if="healthy && session.proxyReadError" type="button" class="px-text" @click="session.loadProxy()">{{ t('重新读取') }}</button>
+            </p>
           </div>
         </section>
 
@@ -222,7 +216,7 @@ async function removeSubscription(row) {
             <h2>{{ t('路由模式') }}</h2>
             <div class="px-modes" data-proxy-mode role="group" :aria-label="t('代理模式')">
               <button v-for="item in modes" :key="item.id" type="button" :data-proxy-route-mode="item.id"
-                :disabled="!healthy || Boolean(session.busy)" :aria-pressed="mode === item.id" @click="session.setMode(item.id)">
+                :disabled="!healthy || proxyBusy" :aria-pressed="mode === item.id" @click="session.setMode(item.id)">
                 <component :is="item.icon" :size="27" :stroke-width="1.75" aria-hidden="true" />{{ t(item.label) }}
               </button>
             </div>
@@ -241,19 +235,20 @@ async function removeSubscription(row) {
               </div>
               <div class="px-sub-actions">
                 <button v-if="subscriptions.length" class="px-text" type="button" :aria-expanded="subscriptionsOpen" @click="subscriptionsOpen = !subscriptionsOpen">{{ t('切换') }}</button>
-                <button type="button" class="px-outline" data-proxy-import :aria-expanded="opening" :disabled="Boolean(session.busy)" @click="opening = !opening">
-                  <RefreshCw :size="24" :stroke-width="1.8" aria-hidden="true" />{{ t(saved ? '更新' : '添加订阅') }}
+                <button type="button" class="px-outline" data-proxy-import :aria-expanded="opening" :disabled="subscriptionBusy" @click="opening ? opening = false : openImport()">
+                  {{ t('添加订阅') }}
                 </button>
               </div>
             </div>
+            <SubscriptionJobStatus :session="session" @edit="openImport" />
             <ul v-if="subscriptionsOpen" class="px-sub-list">
               <li v-for="row in subscriptions" :key="row.id">
                 <b>{{ row.host }}</b><small v-if="row.saved_at">{{ localTime(row.saved_at) }}</small><span v-if="row.active">{{ t('当前') }}</span>
-                <button v-else class="px-text" type="button" :disabled="Boolean(session.busy)" @click="setSubscription(row)">{{ t('切换') }}</button>
-                <button class="px-text" type="button" :disabled="Boolean(session.busy)" @click="removeSubscription(row)">{{ t('删除') }}</button>
+                <button class="px-text" type="button" :disabled="proxyBusy" @click="setSubscription(row)">{{ t(row.active ? '更新' : '切换') }}</button>
+                <button class="px-text" type="button" :disabled="proxyBusy" @click="removeSubscription(row)">{{ t('移除记录') }}</button>
               </li>
             </ul>
-            <ImportProfile v-if="opening" :session="session" @close="opening = false; checkedDelays = Object.create(null)" />
+            <ImportProfile ref="importer" v-show="opening" :session="session" @close="opening = false" />
           </section>
         </div>
       </div>

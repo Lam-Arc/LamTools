@@ -68,15 +68,15 @@
     </div>
 
     <p class="artifact-panel-hint">{{ t("仅展示用户、中间产物与产物三类。移除只改变成果库状态，不删除文件。") }}</p>
-    <p v-if="error" class="artifact-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="artifact-error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
 
     <div v-if="loading" class="artifact-state" data-state="loading" role="status" aria-live="polite">
-      <LoaderCircle class="artifact-state-spinner sunday-spin" :size="15" :stroke-width="1.8" aria-hidden="true" />
+      <SundayStatusMark kind="loading" :size="18" />
       <span>{{ t("正在加载成果库…") }}</span>
     </div>
-    <div v-else-if="!projectId" class="artifact-state" data-state="empty">{{ t("选择项目后查看成果库。") }}</div>
+    <div v-else-if="!projectId" class="artifact-state" data-state="empty"><SundayStatus kind="empty">{{ t("选择项目后查看成果库。") }}</SundayStatus></div>
     <div v-else-if="!visibleArtifacts.length" class="artifact-state" data-state="empty">
-      {{ showRemoved ? t("暂无已移除的成果。") : t("暂无符合筛选条件的成果。") }}
+      <SundayStatus kind="empty">{{ showRemoved ? t("暂无已移除的成果。") : t("暂无符合筛选条件的成果。") }}</SundayStatus>
     </div>
 
     <ul v-else class="artifact-list" :aria-label="t('成果列表')">
@@ -193,6 +193,8 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { fetchArtifactRows } from '@/artifacts/model.ts'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(成果加载复用共享旋转反馈)。
 import '@/styles/sunday-spinner.css'
@@ -202,13 +204,11 @@ import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  Copy,
   ExternalLink,
   Info,
-  LoaderCircle,
   RefreshCw,
   RotateCcw,
-  Trash2,
+  Trash2
 } from 'lucide-vue-next'
 import type { ArtifactRole, ProjectArtifact } from '@/types.ts'
 import type { LamToolsTransport } from '@/transport/index.ts'

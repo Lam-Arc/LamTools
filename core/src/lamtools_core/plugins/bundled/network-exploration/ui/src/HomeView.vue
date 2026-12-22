@@ -5,14 +5,18 @@ import { computed, ref } from "vue";
 import { Download, Zap, Globe, ChevronRight, Plus, Wifi, Router } from "lucide-vue-next";
 import UiSelect from "../../../../../../../ui/src/components/UiSelect.vue";
 import SundaySwitch from "../../../../../../../ui/src/components/SundaySwitch.vue";
-import { rate, nodeLabel } from "./session.mjs";
+import { rate, nodeLabel, proxyIsHealthy } from "./session.mjs";
 const props = defineProps({ session: Object });
 const emit = defineEmits(["navigate"]);
 const draft = ref("");
 
 const active = computed(() => Boolean(props.session.accelerated));
 const proxyRunning = computed(() => Boolean(props.session.state?.proxy?.running));
+const proxyHealthy = computed(() => !props.session.connectionError && proxyIsHealthy(props.session.state?.proxy));
 const saved = computed(() => Boolean(props.session.state?.proxy?.config_saved));
+const automaticRoute = computed(() => ({
+  accelerator: "本机加速", proxy: "订阅代理", system: "系统代理", general: "通用代理", direct: "直接连接",
+})[props.session.state?.routes?.automatic] || "由系统选择");
 const defaultDir = computed(() => props.session.state?.download_default || "读取中");
 
 // 代理：和快捷面板一致，取第一个可选的 Selector 分组。
@@ -60,7 +64,7 @@ function progress(task) {
 }
 async function startDownload() {
   const url = draft.value.trim();
-  const result = await props.session.run("transfer.add", { url }, "已开始下载");
+  const result = await props.session.run("transfer.add", { url }, "已添加下载任务");
   if (!result || result.cancelled) return;
   draft.value = "";
   await props.session.loadTasks();
@@ -80,8 +84,8 @@ function toggleProxy() {
   <div class="nx2-page nx2-home">
     <!-- user:“UI 也一起重做”+(先展示各出口的适用范围，再提供单一队列入口) -->
     <section class="en-path" aria-label="当前线路">
-      <div><span>自动下载</span><strong>{{ active ? "本机加速" : "直接连接" }}</strong></div>
-      <div><span>指定代理</span><strong>{{ proxyRunning ? "可用" : "等待开启" }}</strong></div>
+      <div><span>自动下载</span><strong>{{ automaticRoute }}</strong></div>
+      <div><span>指定代理</span><strong>{{ session.connectionError ? "状态未知" : proxyHealthy ? "可用" : proxyRunning ? "代理未就绪" : "等待开启" }}</strong></div>
       <div><span>Windows 代理</span><strong>{{ !session.systemProxyReady ? "未知" : session.systemAccelerated ? "使用加速" : session.systemProxy?.enabled ? "其他代理" : "未开启" }}</strong></div>
     </section>
     <div class="nx2-stations">
@@ -98,7 +102,7 @@ function toggleProxy() {
             @update:model-value="toggleAcceleration"
           />
         </div>
-        <p class="nx2-station-state">{{ active ? "已开启" : "未开启" }}<template v-if="proxyRunning"> · 代理可用</template></p>
+        <p class="nx2-station-state">{{ active ? "已开启" : "未开启" }}<template v-if="proxyHealthy"> · 代理可用</template></p>
       </section>
 
       <!-- 代理：地球 + 线路名 + 下拉箭头 + 开关。 -->
@@ -123,7 +127,7 @@ function toggleProxy() {
           <UiSelect
             :model-value="currentNode"
             :options="nodeOptions"
-            :disabled="Boolean(session.busy) || !proxyRunning"
+            :disabled="Boolean(session.busy) || !proxyHealthy"
             aria-label="选择线路"
             data-home-node
             :menu-min-width="200"
@@ -131,7 +135,7 @@ function toggleProxy() {
           />
         </div>
         <p v-else-if="saved" class="nx2-station-state">开启后加载线路</p>
-        <p v-if="proxyRunning && delay" class="nx2-station-state">当前线路 {{ delay }} ms</p>
+        <p v-if="proxyHealthy && delay" class="nx2-station-state">所选节点 {{ delay }} ms</p>
       </section>
     </div>
     <!-- 下载：输入框 + 箭头按钮，去掉文字也知道「在这里放链接然后下载」。 -->
@@ -167,7 +171,7 @@ function toggleProxy() {
           <span class="nx2-row-value nx2-ellipsis" :title="task.filename">{{ task.filename }}</span>
           <span v-if="task.status === 'active'" class="nx2-row-hint">{{ rate(task.downloadSpeed) }}</span>
           <span v-else class="nx2-tag" :class="{ 'is-bad': task.status === 'error' }">{{ taskState(task.status) }}</span>
-          <span class="nx2-mini-track"><span :style="{ width: `${progress(task)}%` }" /></span>
+          <span v-if="Number(task.totalLength) > 0" class="nx2-mini-track"><span :style="{ width: `${progress(task)}%` }" /></span>
         </div>
       </div>
     </section>

@@ -12,6 +12,11 @@ from lamtools_core.tool import ToolResult
 ROOT = Path(__file__).resolve().parent
 
 
+def _consume_transaction(task):
+    if not task.cancelled():
+        task.exception()
+
+
 class NetworkRuntime:
     def __init__(self, context):
         self.context = context
@@ -29,6 +34,8 @@ class NetworkRuntime:
         self._watchdog = None
         self._shutting_down = False
         self._proxy_desired = False
+        from .subscription_jobs import SubscriptionJobs
+        self._subscriptions = SubscriptionJobs(self._call_once, self._prepare_subscription_engine)
 
     @property
     def lifecycle_processes(self):
@@ -97,7 +104,7 @@ class NetworkRuntime:
         result.update({'status': status or 'unknown', 'still_running': status in {'active', 'waiting'}, 'timed_out': True, 'waited_seconds': wait_seconds})
         return ToolResult(call_id=call.id, name=call.name, status='ok', content=json.dumps(result, ensure_ascii=False))
 
-    async def start(self, context):
+    async def start(self, context, *, preserve_subscriptions=False):
         self._context = context
         if self.process is not None and self.process.returncode is None:
             return
@@ -133,7 +140,7 @@ class NetworkRuntime:
             if any(row.get('status') not in {'complete', 'removed'} for row in state.get('downloads', [])):
                 await self.call('transfer.recover', {})
         except BaseException:
-            await self.stop()
+            await self.stop(preserve_subscriptions=preserve_subscriptions)
             raise
 
     @staticmethod
@@ -150,10 +157,10 @@ class NetworkRuntime:
             raise RuntimeError('网络控制器未运行，且缺少重启所需的上下文')
         desired = self._proxy_desired
         try:
-            await self.stop(context)
+            await self.stop(context, preserve_subscriptions=True)
         except RuntimeError:
             pass
-        await self.start(context)
+        await self.start(context, preserve_subscriptions=True)
         if desired:
             try:
                 await self._call_once('proxy.start', {})
@@ -175,7 +182,23 @@ class NetworkRuntime:
             except Exception:  # noqa: BLE001 - 看门狗不能把插件带崩
                 continue
 
+    async def _prepare_subscription_engine(self):
+        from .engine_install import ensure_bundled_engine
+        async with self._engine_lock:
+            await ensure_bundled_engine(
+                ROOT, self.data_dir, 'mihomo', preserve_existing_geo=self._proxy_desired,
+            )
+
     async def call(self, method, params):
+        if method == 'proxy.config':
+            return self._subscriptions.start(params)
+        if method == 'proxy.subscriptions' and params.get('action') == 'activate':
+            choice = params.get('id')
+            if not isinstance(choice, str) or not choice:
+                raise ValueError('缺少订阅 ID')
+            return self._subscriptions.start({}, choice=choice)
+        if method == 'proxy.subscription_job':
+            return await self._subscriptions.control(params)
         try:
             return await self._call_once(method, params)
         except RuntimeError as exc:
@@ -190,6 +213,21 @@ class NetworkRuntime:
             from .engine_install import ensure_bundled_engine
             async with self._engine_lock:
                 await ensure_bundled_engine(ROOT, self.data_dir, 'mihomo' if method == 'proxy.start' else 'aria2')
+        sent = asyncio.Event()
+        transaction = asyncio.create_task(self._pipe_rpc(method, params, sent))
+        try:
+            return await asyncio.shield(transaction)
+        except asyncio.CancelledError:
+            if not sent.is_set():
+                # A disconnected caller's still-queued request must not execute.
+                transaction.cancel()
+            # Once written, the controller owes this request exactly one
+            # response. The transaction owns the lock and drains that response
+            # without the lifetime of a page, WebSocket, or caller.
+            transaction.add_done_callback(_consume_transaction)
+            raise
+
+    async def _pipe_rpc(self, method, params, sent):
         async with self._lock:
             process = self.process
             if process is None or process.returncode is not None or self._protocol_failed:
@@ -204,6 +242,7 @@ class NetworkRuntime:
                 raise ValueError('请求超过 2 MB')
             try:
                 async with asyncio.timeout(90):
+                    sent.set()
                     process.stdin.write(request)
                     await process.stdin.drain()
                     # user:“调查并检修 constant 内 sunday 出现过的所有报错，整理并给出方案，然后修复，不要出错”+(EOF 是进程退出，非 JSON；异常帧会破坏请求对应关系，必须废弃这条流)。
@@ -256,7 +295,9 @@ class NetworkRuntime:
                 accelerator=url(port) if kind == 'accelerator' else "",
             )
 
-    async def stop(self, context=None):
+    async def stop(self, context=None, *, preserve_subscriptions=False):
+        if not preserve_subscriptions:
+            await self._subscriptions.stop()
         from lamtools_core.distribution import clear_local_route
         clear_local_route(self)
         self._shutting_down = True

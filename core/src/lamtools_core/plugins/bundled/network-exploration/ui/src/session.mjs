@@ -9,7 +9,10 @@ import {
   watch,
 } from "vue";
 import { networkStore, bytes } from "../store.mjs";
+import { useSubscriptionJobs } from "./subscriptionJobs.mjs";
 export { bytes };
+export const proxyIsHealthy = (status) => status?.running === true &&
+  (status.healthy === true || (status.healthy == null && status.traffic != null));
 export const rate = (value) => (value == null ? "—" : `${bytes(value)}/s`);
 export const taskLabel = (state) =>
   ({
@@ -20,7 +23,7 @@ export const taskLabel = (state) =>
     removed: "已取消",
     error: "下载失败",
     recoverable: "待恢复",
-  })[state] || "等待中";
+  })[state] || "状态未知";
 export const dateLabel = (value) =>
   value
     ? new Date(value).toLocaleString("zh-CN", {
@@ -75,7 +78,9 @@ export function useNetwork(context) {
     interfaces = ref([]),
     interfacesReady = ref(false),
     tasks = computed(() => state.value?.downloads || []),
-    systemProxy = ref(null);
+    systemProxy = ref(null),
+    proxyLoading = ref(false),
+    proxyReadError = ref("");
   const busy = ref(""),
     error = ref(""),
     notice = ref(""),
@@ -101,18 +106,25 @@ export function useNetwork(context) {
   async function loadProxy() {
     if (!state.value?.proxy?.running) {
       proxy.value = null;
+      proxyLoading.value = false;
+      proxyReadError.value = "";
       return;
     }
     if (proxyRequest) return proxyRequest;
+    proxyLoading.value = true;
     proxyRequest = rpc("proxy.inspect")
       .then((result) => {
-        if (state.value?.proxy?.running) proxy.value = result;
+        if (state.value?.proxy?.running) {
+          proxy.value = result;
+          proxyReadError.value = "";
+        }
       })
       .catch((cause) => {
-        if (!disposed) error.value = String(cause);
+        if (!disposed && state.value?.proxy?.running) proxyReadError.value = "无法读取代理节点";
       })
       .finally(() => {
         proxyRequest = undefined;
+        proxyLoading.value = false;
       });
     return proxyRequest;
   }
@@ -168,13 +180,19 @@ export function useNetwork(context) {
       if (!disposed) busy.value = "";
     }
   }
+  const subscriptionView = !context.compact && (!context.pageId || ["proxy", "network"].includes(context.pageId));
+  const subscription = useSubscriptionJobs(context, rpc, async () => {
+    await networkStore.refresh();
+    await Promise.all([loadProxy(), loadSystemProxy()]);
+  }, subscriptionView);
   async function toggleProxy() {
+    if (subscription.subscriptionJobRunning.value) return;
 
     const running = state.value?.proxy?.running;
     const result = await run(
       running ? "proxy.stop" : "proxy.start",
       {},
-      running ? "已关闭代理，指定代理的下载已暂停" : "代理已开启",
+      running ? "已关闭代理，指定代理的下载已暂停" : "",
     );
     if (result) {
       await loadProxy();
@@ -223,11 +241,12 @@ export function useNetwork(context) {
     await loadSystemProxy();
   }
   async function setMode(mode) {
-    if (!state.value?.proxy?.running) return;
+    if (!proxyIsHealthy(state.value?.proxy) || subscription.subscriptionJobRunning.value) return;
     const result = await run("proxy.mode", { mode }, "连接模式已更新");
     if (result) await loadProxy();
   }
   async function selectNode(group, name) {
+    if (!proxyIsHealthy(state.value?.proxy) || subscription.subscriptionJobRunning.value) return;
     const result = await run(
       "proxy.select",
       { group, name },
@@ -237,6 +256,7 @@ export function useNetwork(context) {
   }
   // user:“继续进行网络工具插件的开发”+(自动选择只使用真实测速结果；全部失败时保留当前线路)。
   async function optimizeNode(group) {
+    if (!proxyIsHealthy(state.value?.proxy) || subscription.subscriptionJobRunning.value) return null;
     const result = await run("proxy.optimize", { group });
     if (!result) return null;
     if (result.selected) {
@@ -274,8 +294,9 @@ export function useNetwork(context) {
     context.onVisibilityChange?.(() => networkStore.visibilityChanged()) ||
     (() => {});
   watch(
-    () => state.value?.proxy?.running,
-    () => {
+    () => [state.value?.proxy?.running, state.value?.proxy?.started_at, state.value?.proxy?.healthy],
+    (current, previous) => {
+      if (previous && current.every((value, i) => value === previous[i])) return;
       void loadProxy();
     },
     { immediate: true },
@@ -292,11 +313,14 @@ export function useNetwork(context) {
     stopVisibility();
   });
   async function refresh() {
-    await Promise.all([networkStore.refresh(), loadSystemProxy(), loadProxy(), loadInterfaces()]);
+    await Promise.all([networkStore.refresh(), loadSystemProxy(), loadProxy(), loadInterfaces(), subscription.refreshSubscriptionJob()]);
   }
   return reactive({
+    ...subscription,
     state,
     proxy,
+    proxyLoading,
+    proxyReadError,
     interfaces,
     interfacesReady,
     tasks,

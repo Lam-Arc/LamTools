@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Braces, Code2, Eye, FilePlus2, GitBranch, ListTree, LockKeyhole, MessageSquare, Pencil, Quote, Save, Table2, UnlockKeyhole } from 'lucide-vue-next'
+import { Braces, Code2, Eye, GitBranch, LockKeyhole, MessageSquare, Pencil, Quote, Save, Table2, UnlockKeyhole  } from 'lucide-vue-next'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import { openContextMenu, registerTextSelectionMenuContributor } from '@/components/context-menu/index.ts'
@@ -387,7 +389,7 @@ defineExpose({ requestNavigation, isDirty: dirty })
 <template>
   <section class="study-notes-manager" :aria-label="t('Markdown 笔记工作区')">
     <!-- user:“这个组内的 UI 设计与风格”+(笔记页与其他页面共用标题和错误反馈样式)。 -->
-    <div v-if="error" class="sunday-page-status sunday-page-status--error" role="alert">{{ error }}</div>
+    <div v-if="error" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ error }}</div>
     <header class="study-note-workspace-toolbar">
       <div class="study-note-workspace-actions">
         <button class="btn btn--ghost" type="button" :aria-pressed="editMode" @click="toggleEdit"><Pencil v-if="!editMode" :size="14" /><Eye v-else :size="14" />{{ editMode ? t("预览") : t("编辑") }}</button>
@@ -408,15 +410,15 @@ defineExpose({ requestNavigation, isDirty: dirty })
         <button v-if="dirty" class="btn btn--ghost" type="button" :disabled="isSaving" @click="discardChanges">{{ t("放弃") }}</button>
       </div>
     </header>
-    <div v-if="detailLoading" class="study-note-detail-state" role="status">{{ t("正在加载笔记…") }}</div>
-    <div v-else-if="detailError && !selected" class="study-note-detail-state" role="alert"><p>{{ detailError }}</p><button v-if="onRetryDetail" class="btn btn--ghost" type="button" @click="onRetryDetail">{{ t("重试") }}</button></div>
+    <div v-if="detailLoading" class="study-note-detail-state" role="status"><SundayStatusMark kind="loading" :size="18" />{{ t("正在加载笔记…") }}</div>
+    <div v-else-if="detailError && !selected" class="study-note-detail-state" role="alert"><p><SundayStatus kind="error">{{ detailError }}</SundayStatus></p><button v-if="onRetryDetail" class="btn btn--ghost" type="button" @click="onRetryDetail">{{ t("重试") }}</button></div>
     <div v-else-if="!selected" class="study-note-empty-state">
-      <FilePlus2 :size="18" aria-hidden="true" /><p>{{ hasRemoteNotes ? t("从左侧文件树打开一篇笔记。") : t("还没有 Markdown 笔记。") }}</p><button v-if="onCreate" class="btn btn--ghost" type="button" @click="onCreate">{{ t("通过对话创建笔记") }}</button>
+      <SundayStatusMark kind="empty" :size="40" /><p>{{ hasRemoteNotes ? t("从左侧文件树打开一篇笔记。") : t("还没有 Markdown 笔记。") }}</p><button v-if="onCreate" class="btn btn--ghost" type="button" @click="onCreate">{{ t("通过对话创建笔记") }}</button>
     </div>
     <article v-else class="study-note-detail" :data-note-id="selected.id">
       <header class="study-note-detail-head sunday-page-heading"><div><h2 class="sunday-page-title">{{ selected.title }}</h2><p class="study-note-path">{{ selected.path || `${selected.title}.md` }}</p></div><button v-if="onOpenChat" class="btn btn--ghost" type="button" @click="onOpenChat"><MessageSquare :size="14" />{{ t("对话") }}</button></header>
-      <div v-if="detailError" class="study-note-detail-error sunday-page-status sunday-page-status--error" role="alert">{{ detailError }} <button v-if="onRetryDetail" class="btn btn--ghost" type="button" @click="onRetryDetail">{{ t("重试") }}</button></div>
-      <div v-if="saveError || lockError" class="study-note-detail-error sunday-page-status sunday-page-status--error" role="alert">{{ saveError || lockError }}<span v-if="lockOverlap">{{ t("重合区域：") }}{{ lockOverlap }}</span></div>
+      <div v-if="detailError" class="study-note-detail-error sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ detailError }} <button v-if="onRetryDetail" class="btn btn--ghost" type="button" @click="onRetryDetail">{{ t("重试") }}</button></div>
+      <div v-if="saveError || lockError" class="study-note-detail-error sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ saveError || lockError }}<span v-if="lockOverlap">{{ t("重合区域：") }}{{ lockOverlap }}</span></div>
       <div class="study-note-document-layout">
         <aside v-if="outline.length" class="study-note-outline" :aria-label="t('文档大纲')"><h3>{{ t("大纲") }}</h3><button v-for="heading in outline" :key="heading.id" class="study-note-outline-link" type="button" :style="{ paddingLeft: `calc(var(--space-2) + (var(--space-2) * ${heading.level - 1}))` }" @click="scrollHeading(heading)">{{ heading.text }}</button></aside>
         <main class="study-note-main">

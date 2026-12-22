@@ -208,7 +208,7 @@
           </div>
         </article>
       </div>
-      <p v-else class="muted hook-filter-empty">{{ t("这个事件下没有 Hook。切回「全部」看看其他事件。") }}</p>
+      <p v-else class="muted hook-filter-empty"><SundayStatus kind="empty">{{ t("这个事件下没有 Hook。切回「全部」看看其他事件。") }}</SundayStatus></p>
     </template>
 
     <CoreConfirmDialog
@@ -222,10 +222,11 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, ref } from 'vue'
-import { ChevronLeft } from 'lucide-vue-next'
+import { ChevronLeft  } from 'lucide-vue-next'
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
