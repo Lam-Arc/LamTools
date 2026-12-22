@@ -14,8 +14,16 @@ New-Item -ItemType Directory -Path $proof,$private -Force | Out-Null
 . (Join-Path $PSScriptRoot 'probe-update-explorer-045.ps1')
 $explorerProof=Join-Path $proof 'explorer-proof.json'
 $null=Resolve-SundayExistingExplorer $explorerProof
-$install=Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS','/DIR="'+$destination+'"','/LOG="'+(Join-Path $proof 'installer.log')+'"') -WindowStyle Hidden -PassThru
-if (!$install.WaitForExit(150000) -or $install.ExitCode -ne 0) { throw 'Frozen installer does not complete on disposable launcher' }
+$log=Join-Path $proof 'installer.log'
+$setupArgs=@('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
+$setupArgs+=@('/DIR="'+$destination+'"')
+$setupArgs+=@('/LOG="'+$log+'"')
+$install=Start-Process -FilePath $installer -ArgumentList $setupArgs -WindowStyle Hidden -PassThru
+if (!$install.WaitForExit(200000)) {throw 'Installer timed out'}
+if ($install.ExitCode -ne 0) {
+    Get-Content -LiteralPath $log -Tail 18 -ErrorAction SilentlyContinue | Out-Host
+    throw "Frozen installer exit $($install.ExitCode)"
+}
 $exe=Join-Path $destination 'Sunday.exe'
 $backendCandidates=@('SundayCore.exe','sunday-core.exe') | ForEach-Object { Join-Path $destination ('sunday-backend\'+$_) } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
 if ($backendCandidates.Count -ne 1 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Expected installed Host/Core missing or ambiguous' }
@@ -47,6 +55,11 @@ try {
         }
         if(!$owned){throw 'Debugger is not from the exact installed test Host'}
     }
+    $coreDeadline=(Get-Date).AddSeconds(25)
+    do {
+        $coreChild=Get-CimInstance Win32_Process -Filter "ParentProcessId=$($native.Id)" | Where-Object ExecutablePath -IEQ $core
+        if(!$coreChild){Start-Sleep -Milliseconds 300}
+    } while (!$coreChild -and (Get-Date) -lt $coreDeadline)
     Write-SundayExplorerCoreEvidence $explorerProof $native.Id $core
     python (Join-Path $PSScriptRoot 'native-picker.py') --port $port --host $native.Id --root $root --data $private --out $handback
     if ($LASTEXITCODE -ne 0) { throw 'Actual native picker gate failed' }
