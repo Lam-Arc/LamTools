@@ -58,12 +58,14 @@ def choose(page,selector,host,selected,kind):
     print("Native dialog",kind,caption,hex(w.handle),flush=True)
     controls=w.descendants(control_type="Edit")
     edits=[e for e in controls if e.element_info.automation_id in ("1148","FileNameControlHost","FileNameTextBox")]
-    button=w.child_window(auto_id="1",control_type="Button")
-    if not button.exists(timeout=2):
-        pat="(?i)^(select folder|选择文件夹|选择目录|确定|open|打开)(?:\\s.*)?$"
-        choices=[b for b in w.descendants(control_type="Button") if re.search(pat,b.window_text())]
-        if len(choices)!=1:raise RuntimeError("Could not identify dialog confirmation")
-        button=choices[0]
+    buttons=w.descendants(control_type="Button")
+    choices=[button for button in buttons if button.element_info.automation_id=="1"]
+    if len(choices)!=1:
+        pat=r"(?i)^(select folder|选择文件夹|选择目录|确定|open|打开)(?:\s.*)?$"
+        choices=[button for button in buttons if re.search(pat,button.window_text())]
+    if len(choices)!=1:
+        raise RuntimeError("Could not identify confirmation: "+repr([(b.element_info.automation_id,b.window_text()) for b in buttons]))
+    button=choices[0]
     if edits and kind=="zip":
         edits[0].set_edit_text(str(selected))
     else:
