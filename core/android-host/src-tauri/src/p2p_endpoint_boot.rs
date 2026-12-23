@@ -1,6 +1,23 @@
 //! One process-owned preparation for the Android Iroh endpoint.
-use std::sync::Mutex;
-use tokio::sync::watch;
+use std::{sync::Mutex, time::Duration};
+use tokio::{sync::watch, time::Instant};
+
+pub(crate) const STATE_WAIT_LIMIT: Duration = Duration::from_secs(5);
+
+/// State contention and endpoint readiness have different owners. Only
+/// the shared async endpoint uses the caller's remaining dial budget.
+pub(crate) struct PreparationDeadline(Instant);
+
+impl PreparationDeadline {
+    pub(crate) fn new(deadline: Instant) -> Self { Self(deadline) }
+
+    pub(crate) fn state_wait(&self) -> Instant {
+        self.0.min(Instant::now() + STATE_WAIT_LIMIT)
+    }
+
+    pub(crate) fn endpoint_wait(&self) -> Instant { self.0 }
+}
+
 
 type Outcome<T> = Option<Result<T, String>>;
 
@@ -59,6 +76,17 @@ mod tests {
         sync::{atomic::{AtomicUsize, Ordering}, Arc, Barrier},
         time::Duration,
     };
+
+    #[tokio::test]
+    async fn quick_start_keeps_its_budget_but_manual_endpoint_is_not_capped_by_mutex_budget() {
+        let short = Instant::now() + Duration::from_millis(100);
+        let manual = Instant::now() + Duration::from_secs(45);
+        assert_eq!(PreparationDeadline::new(short).state_wait(), short);
+        assert_eq!(PreparationDeadline::new(short).endpoint_wait(), short);
+        let plan = PreparationDeadline::new(manual);
+        assert!(plan.state_wait() < manual);
+        assert_eq!(plan.endpoint_wait(), manual);
+    }
 
     #[tokio::test]
     async fn concurrent_callers_reuse_one_prepared_value() {
