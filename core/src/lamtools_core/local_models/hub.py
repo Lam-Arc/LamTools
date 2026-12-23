@@ -10,6 +10,7 @@ import tempfile
 from typing import Callable
 
 from .assets import ARCHIVES
+from .gguf_context import AGENT_MIN, Context
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,10 @@ class Model:
     revision: str
     size: int
     digest: str
+
+    @property
+    def capability(self) -> Context:
+        return _CONTEXT[self.repo]
 
 
 # Each revision and LFS OID is pinned; no remote code, tokenizer scripts or moving "main".
@@ -72,6 +77,17 @@ MODELS = {
                       "bcc3af2849ad6095af57e9b5cd43775256efdc66e306acb529172f92d0c04b03"),
 }
 
+# Official GGUF model cards/configs, keyed by the same repository as the
+# pinned model artifact. No name/family inference on user-imported weights.
+_CONTEXT = {
+    **{f"Qwen/Qwen3-{size}-GGUF": Context(32768, 131072, yarn=True)
+       for size in ("4B", "8B", "32B")},
+    **{f"Qwen/{name}-GGUF": Context(32768, 32768)
+       for name in ("Qwen3-0.6B", "Qwen3-1.7B", "Qwen2.5-Coder-7B-Instruct")},
+    "HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF": Context(8192, 8192),
+    "bartowski/SmolLM2-135M-Instruct-GGUF": Context(8192, 8192),
+}
+
 _MIB = 1024 * 1024
 
 
@@ -98,45 +114,40 @@ def _runtime_mib(model: Model, context: int) -> int:
     return (model.size + _MIB - 1) // _MIB + (context * model.kv_kib // 1024) + 640
 
 
-def _memory_issue(device: dict, runtime: int) -> str:
+def memory_issue(device: dict, runtime: int) -> str:
     ram, commit = device.get("ramFreeMiB"), device.get("commitFreeMiB")
     if not isinstance(ram, int) or not isinstance(commit, int):
         return "unknown"
     return "memory" if runtime + 2048 > ram or runtime + 3072 > commit else ""
 
 
-def can_start(device: dict, model: Model, backend: str, context: int) -> bool:
-    """Recheck the exact selected plan after any slow network or disk operations."""
-    if context not in (2048, 4096, 8192) or (context > 4096 and model.name.startswith("SmolLM2")):
-        return False
-    runtime = _runtime_mib(model, context)
-    return not _memory_issue(device, runtime) and (
-        backend == "cpu" or (backend == "vulkan" and runtime + 1024 <= _gpu_free(device, model)))
-
-
-def _fit(device: dict, model: Model, cpu_only: bool) -> dict:
+def _fit(device: dict, model: Model, cpu_only: bool, requested: int = 0) -> dict:
     vram = 0 if cpu_only else _gpu_free(device, model)
-    # Reserve OS and driver headroom separately from the estimate shown in the UI.
-    # Prefer full GPU offload with a shorter context over slow partial offload.
-    for gpu in ([True, False] if vram else [False]):
-        for context in (8192, 4096, 2048):
-            if context > 4096 and model.name.startswith("SmolLM2"):
-                continue
-            runtime = _runtime_mib(model, context)
-            if gpu and runtime + 1024 > vram:
-                continue
-            reason = _memory_issue(device, runtime)
-            if not reason or (not gpu and context == 2048):
-                return {"backend": "vulkan" if gpu else "cpu", "context": context,
-                        "threads": max(1, min(6, (device.get("threads") or 4) // 2)),
-                        "gpuLayers": "auto" if gpu else "0", "ramNeedMiB": runtime,
-                        "vramNeedMiB": runtime if gpu else 0, "reason": reason,
-                        "temperature": .7 if model.name.startswith("Qwen3") else .2}
-    raise AssertionError("Missing CPU estimate")
+    cap = model.capability
+    options = [requested] if requested else cap.options()
+    choice = None
+    # Increase context before favoring a backend. Do not trade a comfortable
+    # Agent window for a fast but short GPU allocation.
+    for context in options:
+        runtime = _runtime_mib(model, context)
+        reason = memory_issue(device, runtime)
+        if not reason:
+            choice = (context, runtime, "vulkan" if runtime + 1024 <= vram else "cpu", "")
+            break
+    if choice is None:
+        context = options[-1] if not requested else requested
+        runtime = _runtime_mib(model, context)
+        choice = (context, runtime, "vulkan" if runtime + 1024 <= vram else "cpu", memory_issue(device, runtime))
+    context, runtime, backend, warning = choice
+    return {"backend": backend, "context": context, **cap.public(), "memoryWarning": warning,
+            "threads": max(1, min(6, (device.get("threads") or 4) // 2)),
+            "gpuLayers": "auto" if backend == "vulkan" else "0", "ramNeedMiB": runtime,
+            "vramNeedMiB": runtime if backend == "vulkan" else 0, "reason": "",
+            "temperature": .7 if model.name.startswith("Qwen3") else .2}
 
 
 def catalog(device: dict, weights: Path, packages: Path, space: Callable[[Path], int], *,
-            cpu_only: bool = False, media: str = "unknown") -> list[dict]:
+            cpu_only: bool = False, media: str = "unknown", selection: tuple[str, int] | None = None) -> list[dict]:
     temp = Path(tempfile.gettempdir())
     free, cache_free, temp_free = space(weights), space(packages), space(temp)
     same_cache = packages.anchor.lower() == weights.anchor.lower()
@@ -152,7 +163,9 @@ def catalog(device: dict, weights: Path, packages: Path, space: Callable[[Path],
         engine_space[backend] = 0 if present else size
     options = []
     for key, model in MODELS.items():
-        item = _fit(device, model, cpu_only)
+        # Keep the resource/ticket validation on the actual selected backend.
+        requested = model.capability.selected(selection[1]) if selection and selection[0] == key else 0
+        item = _fit(device, model, cpu_only, requested)
         reason, cached = item["reason"], False
         try:
             file = destination(weights, model)
@@ -181,11 +194,12 @@ def catalog(device: dict, weights: Path, packages: Path, space: Callable[[Path],
                     diskNeedBytes=required, reason=reason, available=not reason,
                     ticket=hashlib.sha256(repr(sig).encode()).hexdigest()[:32])
         # CPU-bound desktops prioritize smaller working sets. Avoid expensive cold loads on HDD.
-        score = model.rank + (5 if cached else 0) - (2 if item["context"] < 8192 else 0)
+        score = model.rank + (5 if cached else 0)
         if item["backend"] == "cpu":
             score -= 20 + min(52, 5 * (model.size / 1e9))
         if media == "hdd" and not cached:
             score -= min(12, model.size / 1e9)
-        options.append((not reason, score, item))
-    options.sort(key=lambda row: (row[0], row[1]), reverse=True)
-    return [row[2] for row in options]
+        agent_context = item["context"] if item["context"] >= AGENT_MIN and not item["memoryWarning"] else 0
+        options.append((not reason, agent_context, score, item))
+    options.sort(key=lambda row: row[:3], reverse=True)
+    return [row[3] for row in options]

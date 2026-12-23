@@ -155,7 +155,7 @@ describe('CoreArrangeManager standard list', () => {
 
     await wrapper.findAll('[role="tab"]').find(tab => tab.text() === '历史')!.trigger('click')
     await flushPromises()
-    expect(requestRpc).toHaveBeenCalledWith('arrange.occurrence.list', { job_id: 'job-1' })
+    expect(requestRpc).toHaveBeenCalledWith('arrange.occurrence.list', { job_id: 'job-1', include_result: false })
     expect(wrapper.text()).toContain('完成')
   })
 

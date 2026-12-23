@@ -45,6 +45,7 @@ from lamtools_core.prompt.movable import (
     MOVABLE_CONTEXT_NOTICE_KEY,
     MovableBlock,
     format_movable_context_notice,
+    block_digest,
     new_movable_epoch,
     plan_movable_context,
 )
@@ -129,6 +130,17 @@ _MODEL_SECRET_PATTERNS = (
 
 
 DEFAULT_CORE_INSTRUCTIONS = "You are Sunday Agent."
+_CUSTOM_SYSTEM_PROMPT_BLOCK = "custom_system_prompt"
+_DEFAULT_COMMUNICATION_RULE = (
+    "Answer simple requests directly. For substantial work, briefly show what you understood "
+    "and what you will do first, then proceed. "
+    "Run routine tool calls and retries without commentary. Honor requests for quiet. "
+    "During work, give requested updates or a short update when a real milestone shows the work is on track, "
+    "the plan materially changes, a meaningful wait needs explaining, or you need the user's decision or approval. "
+    "Say what changed and what is next; do not use a fixed cadence or repeat unchanged status. "
+    "At the end, lead with the verified result; distinguish what was not verified or is blocked, "
+    "and state the next action only if the user needs to act."
+)
 
 # user:“Sunday也可以实现吗？去实现”+(告诉模型如何生成可交互回复，并明确运行边界)。
 INLINE_VISUALIZATION_PROTOCOL = """\
@@ -183,14 +195,7 @@ _COMMON_TOOL_PROTOCOL = (
     "After receiving a tool result, continue to the next step or give the final response.",
     "Reuse successful tool results; query the same resource again only for missing or changed facts.",
     # user:“现在每步它都会说话，太频繁了，我希望交流更加高效”+(常规操作不播报，只在用户需要知道或参与时打断)。
-    "Answer simple requests directly. For substantial work, briefly show what you understood "
-    "and what you will do first, then proceed. "
-    "Run routine tool calls and retries without commentary. Honor requests for quiet. "
-    "During work, give requested updates or a short update when a real milestone shows the work is on track, "
-    "the plan materially changes, a meaningful wait needs explaining, or you need the user's decision or approval. "
-    "Say what changed and what is next; do not use a fixed cadence or repeat unchanged status. "
-    "At the end, lead with the verified result; distinguish what was not verified or is blocked, "
-    "and state the next action only if the user needs to act.",
+    _DEFAULT_COMMUNICATION_RULE,
     # Recall rule for long-term memory, parallel to the load_skill line above:
     # the index alone is passive, and a memory whose title states when it
     # applies is only useful if the model checks it before acting. Appended
@@ -563,6 +568,8 @@ class CoreBaseAgentConfig:
     # Kept separate from request_local_late_context so a preset behaves like
     # the upstream DSH preset mount (a system prompt section, not a tail note).
     agent_preset_prompt: str = ""
+    # Explicit turn instructions have priority over the global user preference.
+    use_custom_system_prompt: bool = True
 
 
 
@@ -597,6 +604,8 @@ class CoreBaseAgentKit:
         self.work_root = Path(work_root).resolve()
         self.config = config or CoreBaseAgentConfig()
         self.plugin_agents = list(plugin_agents or [])
+        self._custom_prompt_turn: tuple[str, str] | None = None
+        self._turn_custom_prompt: str | None = None
         self.plugin_context_files = list(plugin_context_files or [])
         # user:“system-prompt waterfall（系统提示词流水线）都是宿主缺失，去补”
         # +(宿主提供插件可注册的提示词流水线；这里保存注册表引用)。
@@ -795,6 +804,18 @@ class CoreBaseAgentKit:
         if gate is not None and hasattr(gate, "plugin_approval"):
             gate.plugin_approval = approval
 
+    def _custom_prompt_for_turn(self, state: RuntimeState) -> str | None:
+        # A save applies to the next turn, not a tool continuation of the
+        # current one. Normal user/config/permission changes keep their own
+        # existing boundaries.
+        turn = (state.session_id, str((state.metadata or {}).get("turn_id") or state.run_id or ""))
+        if self._custom_prompt_turn != turn:
+            from lamtools_core.config.custom_system_prompt import active_custom_system_prompt
+
+            self._turn_custom_prompt = active_custom_system_prompt()
+            self._custom_prompt_turn = turn
+        return self._turn_custom_prompt
+
     def _compose_system_prompt(
         self,
         state: RuntimeState,
@@ -818,8 +839,15 @@ class CoreBaseAgentKit:
             blocks.append(MovableBlock(key=key, label=label, content=content))
 
         # user:“做成真正的“主聊天助手””+(保留助手角色与只读能力，不被项目插件的执行型 Agent 提示词覆盖)。
-        snapshot = state.metadata.get("runtime_snapshot") if isinstance(state.metadata, dict) else None
+        metadata = state.metadata or {}
+        snapshot = metadata.get("runtime_snapshot")
         auxiliary = isinstance(snapshot, dict) and snapshot.get("auxiliary_read_only") is True
+        use_custom = (
+            self.config.use_custom_system_prompt
+            and effective_instructions == DEFAULT_CORE_INSTRUCTIONS
+            and not (study_mode or auxiliary or metadata.get("actor_kind") == "sub_agent"
+                     or metadata.get("delegated_session"))
+        )
         if self.plugin_agents and not auxiliary:
             from lamtools_core.plugin_system.agent import resolve_agent_plan
 
@@ -832,6 +860,7 @@ class CoreBaseAgentKit:
             )
             if plan is not None and plan.agent.prompt_text:
                 effective_instructions = plan.agent.prompt_text
+                use_custom = False
             if hasattr(self.toolbox, "agent_tool_whitelist"):
                 self.toolbox.agent_tool_whitelist = (
                     set(plan.agent.tools)
@@ -846,8 +875,14 @@ class CoreBaseAgentKit:
             self._apply_plugin_agent_approval(
                 plan.agent.approval if plan is not None else None
             )
-        push(effective_instructions)
-        record("instructions", "instructions", effective_instructions)
+        custom = self._custom_prompt_for_turn(state) if use_custom else None
+        if custom is None:
+            push(effective_instructions)
+            record("instructions", "instructions", effective_instructions)
+        else:
+            if custom:
+                push(custom)
+            record(_CUSTOM_SYSTEM_PROMPT_BLOCK, "custom system prompt", custom)
 
         preset_prompt = str(self.config.agent_preset_prompt or "").strip()
         if preset_prompt:
@@ -892,16 +927,22 @@ class CoreBaseAgentKit:
             shell = command_shell_prompt()
             push(shell)
             record("shell", "command shell", shell)
+            tool_rules = (
+                _COMMON_TOOL_PROTOCOL if custom is None else
+                tuple(rule for rule in _COMMON_TOOL_PROTOCOL if rule != _DEFAULT_COMMUNICATION_RULE)
+            )
             protocol = "\n".join([
                 "Do not damage the structure or tidiness of the project directory while working.",
-                *_COMMON_TOOL_PROTOCOL,
+                *tool_rules,
             ])
-            # user:“让模型写完整路径”+(交付清单里的路径也必须带全目录，否则完成的文件在界面上打不开)。
-            completion = COMPLETION_RULE
+            # The file-reference and rendering contracts are kept below even
+            # when the user, not Sunday, chooses how to phrase the reply.
+            completion = COMPLETION_RULE if custom is None else ""
         push(protocol)
         record("tool_protocol", "tool protocol", protocol)
-        push(completion)
-        record("completion_rule", "completion rule", completion)
+        if completion:
+            push(completion)
+            record("completion_rule", "completion rule", completion)
         push(INLINE_VISUALIZATION_PROTOCOL)
         record("inline_visualization", "inline visualization", INLINE_VISUALIZATION_PROTOCOL)
         push(FILE_REFERENCE_PROTOCOL)
@@ -1004,6 +1045,13 @@ class CoreBaseAgentKit:
             return assembly.text, blocks
         return "\n".join(parts), blocks
 
+    @staticmethod
+    def _custom_prompt_digest(blocks: list[MovableBlock]) -> str | None:
+        return next(
+            (block_digest(block.content) for block in blocks if block.key == _CUSTOM_SYSTEM_PROMPT_BLOCK),
+            None,
+        )
+
     def rebuild_movable_system_context(self, state: RuntimeState) -> None:
         """Re-seed the frozen epoch from the latest block contents.
 
@@ -1021,6 +1069,9 @@ class CoreBaseAgentKit:
             system_prompt, blocks, turn_id=str(state.metadata.get("turn_id") or "").strip(),
         )
         epoch["automatic_memory_digest"] = state.metadata[AUTOMATIC_MEMORY_VIEW_KEY]["digest"]
+        custom_digest = self._custom_prompt_digest(blocks)
+        if custom_digest is not None:
+            epoch["custom_system_prompt_digest"] = custom_digest
         state.metadata[MOVABLE_CONTEXT_METADATA_KEY] = epoch
 
     def apply_runtime_settings(self, state: RuntimeState, patch: object) -> set[str]:
@@ -1250,6 +1301,7 @@ class CoreBaseAgentKit:
         # user:“只整理真正结束的轮次”+(活跃轮次视图不跟着背景写入变；新轮仅在记忆实际
         # 改变时重建，显式关闭或删除必须直接从头部移除，不能发一条尾注盖过去)。
         digest = state.metadata[AUTOMATIC_MEMORY_VIEW_KEY]["digest"]
+        custom_digest = self._custom_prompt_digest(system_blocks)
         if isinstance(previous_epoch, dict):
             previous_digest = previous_epoch.get("automatic_memory_digest")
             legacy_automatic_keys = {"global_memory_core", "project_memory_core", "project_global_memory", "project_memory"}
@@ -1257,7 +1309,12 @@ class CoreBaseAgentKit:
             has_legacy_memory = previous_digest is None and isinstance(reported, Mapping) and any(
                 key in reported for key in legacy_automatic_keys
             )
-            if (previous_digest or "") != digest or has_legacy_memory:
+            if (
+                (previous_digest or "") != digest or has_legacy_memory
+                or previous_epoch.get("custom_system_prompt_digest") != custom_digest
+            ):
+                # An explicit mode/text change replaces the old head rather
+                # than appending conflicting instructions to its history.
                 previous_epoch = None
         movable_plan = plan_movable_context(
             previous_epoch,
@@ -1268,6 +1325,8 @@ class CoreBaseAgentKit:
         if movable_plan.changed:
             epoch = dict(movable_plan.epoch)
             epoch["automatic_memory_digest"] = digest
+            if custom_digest is not None:
+                epoch["custom_system_prompt_digest"] = custom_digest
             state.metadata[MOVABLE_CONTEXT_METADATA_KEY] = epoch
         # user:“严格延续”+新纪元必须在第一次请求前就落库，不能等模型回答后才保存。
         movable_seeded = movable_plan.seeded

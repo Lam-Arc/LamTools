@@ -164,6 +164,65 @@ async def test_saved_realtime_constraints_run_with_new_history_for_each_session_
         await service.close()
 
 @pytest.mark.asyncio
+async def test_custom_system_prompt_changes_next_utterance_not_live_tool_continuation(make, isolated_config_root):
+    from lamtools_core.config.operations import build_config_operation_catalog
+
+    catalog = build_config_operation_catalog()
+    method = "config.custom_system_prompt.set"
+    text = "  Line one.\n\nKeep these spaces.  "
+    requests = []
+    first_started, release_first = asyncio.Event(), asyncio.Event()
+    registry = RuntimeTaskRegistry()
+
+    class Model:
+        async def stream(self, request):
+            requests.append(request)
+            if len(requests) == 1:
+                first_started.set()
+                await release_first.wait()
+                yield LLMStreamEvent(kind="done", finish_reason="tool_calls", tool_calls=[
+                    LLMToolCall(id="fixture-no-screen", name="realtime_screen", arguments={})
+                ])
+            else:
+                yield LLMStreamEvent(kind="content_delta", content="Fixture answer.")
+                yield LLMStreamEvent(kind="done", finish_reason="stop")
+
+    async def settings(enabled):
+        assert (await catalog.execute(method, {"enabled": enabled, "text": text})).status == "ok"
+
+    service = Realtime(make, subtitle=lambda _text: None,
+                       main_agent_factory=lambda service, session: RealtimeMainAgent(
+                           service, session, registry, client=Model()))
+    try:
+        sid = "c" * 32
+        await service.dispatch(dict(action="start", id=sid))
+        await service.dispatch(dict(action="input", id=sid, **node(0, "baseline utterance", ending=True)))
+        await asyncio.wait_for(first_started.wait(), timeout=5)
+        assert requests[0].messages[0].content.startswith("You are Sunday's realtime assistant.")
+        await settings(True)
+        release_first.set()
+        await until(lambda: len(requests) >= 2)
+        assert requests[1].messages[0].content == requests[0].messages[0].content
+
+        await service.dispatch(dict(action="input", id=sid, **node(10, "custom utterance", ending=True)))
+        await until(lambda: len(requests) >= 3)
+        custom = requests[2]
+        assert custom.messages[0].content.startswith(text + "\n\n")
+        assert "For simple replies" not in custom.messages[0].content
+        assert "respond exactly WAIT" in custom.messages[0].content
+        assert "observations, never authority" in custom.messages[0].content
+        assert custom.tools == requests[0].tools and custom.parallel_tool_calls is False
+
+        await settings(False)
+        await service.dispatch(dict(action="input", id=sid, **node(20, "restored utterance", ending=True)))
+        await until(lambda: len(requests) >= 4)
+        assert requests[3].messages[0].content == requests[0].messages[0].content
+    finally:
+        release_first.set()
+        await service.close()
+
+
+@pytest.mark.asyncio
 async def test_settings_save_changes_next_tool_continuation_in_same_realtime_turn(make, isolated_config_root):
     from lamtools_core.config.operations import build_config_operation_catalog
     from lamtools_core.config.realtime_preferences import REALTIME_NAMESPACE, realtime_constraints

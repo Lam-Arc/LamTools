@@ -1,7 +1,7 @@
 @import './sunday-spinner.css';
 
 /* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(计划卡与侧栏共享步骤状态，运行时留出缺口使旋转可见)。 */
-.sunday-task-indicator {
+.sunday-task-indicator:where(:not(svg, [data-sunday-state])) {
   display: inline-grid;
   flex: 0 0 16px;
   place-items: center;
@@ -14,4 +14,12 @@
   font-size: 11px;
   line-height: 1;
 }
-.sunday-task-indicator--running { border-color: var(--green); border-right-color: transparent; }
+.sunday-task-indicator--running:where(:not(svg, [data-sunday-state])) { border-color: var(--green); border-right-color: transparent; }
+
+/* 状态图标本身描画形状，旧圆环的边框、方框和颜色不属于它。 */
+.sunday-task-indicator[data-sunday-state] {
+  --sunday-state-ink: var(--text, var(--theme-backdrop-text));
+  margin-block-start: 1px;
+}
+.sunday-task-indicator[data-sunday-state="error"] { color: var(--red); }
+.sunday-task-indicator[data-sunday-state="notice"] { opacity: .68; }

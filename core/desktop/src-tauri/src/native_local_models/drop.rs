@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Windo
 
 const LABEL: &str = "tide-model-drop";
 const EVENT: &str = "sunday-tide-model";
-const BAD_FILE: &str = "请拖入一个 Compact v3 主文件（.strata），不要拖文件夹。";
+const BAD_FILE: &str = "请拖入一个 Tide 兼容的 .strata 模型文件，不要拖文件夹。";
 
 fn single_strata(paths: &[PathBuf]) -> Option<&Path> {
     match paths {

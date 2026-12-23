@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,20 +17,20 @@ from .device import memory_snapshot
 from lamtools_core.config.root import atomic_write_text
 
 
-def reports_vision(item) -> bool:
-    if not isinstance(item,dict) or item.get("id")!=t.MODEL_ID:return False
+def reports_vision(item, model_id: str = t.MODEL_ID) -> bool:
+    if not isinstance(item,dict) or item.get("id")!=model_id:return False
     arch=item.get("architecture")
     modes=arch.get("input_modalities") if isinstance(arch,dict) else None
     return isinstance(modes,list) and "image" in modes
 
 
-async def require_live_vision(port: int, key: str) -> None:
+async def require_live_vision(port: int, key: str, model_id: str = t.MODEL_ID) -> None:
     # Check the authenticated, already-owned runtime; a text-only launch must never be advertised as visual.
     async with httpx.AsyncClient(trust_env=False,follow_redirects=False,timeout=3) as client:
-        reply=await client.get(f"http://127.0.0.1:{port}/v1/models/{t.MODEL_ID}",
+        reply=await client.get(f"http://127.0.0.1:{port}/v1/models/{model_id}",
                                headers={"Authorization":f"Bearer {key}"})
         reply.raise_for_status()
-        if not reports_vision(reply.json()):
+        if not reports_vision(reply.json(), model_id):
             raise ValueError("Tide 已启动，但没有可用的 Qwen4 视觉组件。")
 
 
@@ -42,14 +41,15 @@ class TideDeployment:
         async with self.lock:
             endpoint, job, active = self.endpoint, self.job, self.active or {}
             port = active.get("port")
+            model = active.get("model")
             if (endpoint is None or endpoint is not expected_endpoint or job is None
                     or active.get("tide") is not True or endpoint.engine != "strata"
-                    or endpoint.model != t.MODEL_ID or active.get("model") != t.MODEL_ID
+                    or not t.tide_model_id(model) or endpoint.model != model
                     or endpoint.ref != active.get("ref") or type(port) is not int or not 1024 <= port <= 65535
                     or endpoint.base_url != f"http://127.0.0.1:{port}/v1" or not job.owns(port)):
                 return False
             try:
-                key = local_key(endpoint.base_url, {"local_runtime":"strata","local_ref":endpoint.ref}, t.MODEL_ID)
+                key = local_key(endpoint.base_url, {"local_runtime":"strata","local_ref":endpoint.ref}, model)
             except LocalModelUnavailableError:
                 return False
             try:
@@ -57,7 +57,7 @@ class TideDeployment:
                 async with asyncio.timeout(12), httpx.AsyncClient(
                         trust_env=False,follow_redirects=False,timeout=10) as client:
                     reply = await client.post(f"{endpoint.base_url}/unload?wait=0",
-                        json={"model":t.MODEL_ID},headers={"Authorization":f"Bearer {key}"})
+                        json={"model":model},headers={"Authorization":f"Bearer {key}"})
                     if reply.status_code == 409:
                         return False
                     reply.raise_for_status()
@@ -68,35 +68,77 @@ class TideDeployment:
                 return False
             activity = info.get("activity")
             return (info.get("status") in ("unloaded","not loaded") and info.get("service") == "strata"
-                    and info.get("model") == t.MODEL_ID and info.get("loaded") is False
+                    and info.get("model") == model and info.get("loaded") is False
                     and info.get("auto_load") is True and isinstance(activity,dict)
                     and activity.get("in_flight") == 0 and job.owns(port))
 
-    async def _queue_tide(self, picked=None):
+    async def _plan_tide_import(self, picked: Path) -> None:
+        from .runtime import _space
+        self._check_storage()
+        await self._refresh_device(force=True)
+        if not t.bundle_exe().is_file():
+            raise ValueError("此安装包不包含 Tide，请更新 Sunday。")
+        roots = (self.root / "models",)
+        locations = await asyncio.to_thread(t.candidates, self.weights, picked, roots)
+        missing = await asyncio.to_thread(t.missing_bytes, locations)
+        stamp = t._stamp(picked.stat())
+        gpu = self.tide_gpu
+        launch_issue = ("当前选了仅 CPU。请切回自动以尝试启动 Tide。" if self.cpu_only else
+                        t.reason(gpu, imported=True))
+        estimated = t.reason(gpu)
+        warnings = ["已识别 .strata 文件。完整兼容性在准备时由引擎确认。"]
+        if estimated and not launch_issue:
+            warnings.append("低于官方一键配置的显存估算（12 GB 级显卡、8.4 GiB 可用）。"
+                            "手选可用更小的预填充与显存驻留尝试启动；不保证运行。")
+        if gpu is not None:
+            warnings.append(f"当前可用显存 {gpu.free / 1024:.1f} GiB / {gpu.total / 1024:.1f} GiB。")
+        # The existing one-use deployment ticket binds this selection; the
+        # full content hash and conversion run only after the user starts.
+        self._plan({"engine":"strata","tideImport":True,"name":picked.stem,"context":0,
+                    "bytes":stamp[2],"gb":missing / 1e9,"launchIssue":launch_issue,
+                    "warnings":warnings},
+                   {"engine":"strata","tideImport":True,"ref":"tide-import-plan",
+                    "path":str(picked),"stamp":stamp})
+
+    async def _queue_tide(self, picked=None, *, previous_ref=None, previous_digest=None):
         # (选择一次后验真、找齐资产并托管。)
         from .runtime import _space
         self._check_storage()
         if self.cpu_only:raise ValueError("当前选了仅 CPU。Tide 初版需要 NVIDIA 显卡，请先关闭仅 CPU。")
         await self._refresh_device(force=True)
-        if error:=t.reason(self.tide_gpu):raise ValueError(error)
+        if error:=t.reason(self.tide_gpu, imported=picked is not None):raise ValueError(error)
         if not t.bundle_exe().is_file():
             raise ValueError("此安装包不包含 Tide，请使用 Strata 预置或更新 Sunday。")
         capacity=memory_snapshot()
-        if capacity.get("ramFreeMiB",0)<t.MIN_RAM or capacity.get("commitFreeMiB",0)<t.MIN_COMMIT:
+        if picked is None and (capacity.get("ramFreeMiB",0)<t.MIN_RAM or capacity.get("commitFreeMiB",0)<t.MIN_COMMIT):
             raise ValueError("当前内存余量不足，请关闭其他大型程序。建议使用 32 GB 内存的电脑。")
-        locations=await asyncio.to_thread(t.candidates,self.weights,picked)
+        roots = (self.root / "models",)
+        locations=await asyncio.to_thread(t.candidates,self.weights,picked,roots)
         missing=await asyncio.to_thread(t.missing_bytes,locations)
         if _space(self.weights)<missing+t.PREPARE_BYTES:
             raise ValueError("模型盘空间不足。请选择空间更充足的本机模型目录。")
         self.plan,self.spec,self.error=None,{},""
-        self.loading={"engine":"strata","name":t.NAME,"context":t.CTX,"tide":True}
-        self._schedule(lambda:self._tide_deploy(picked),"verify")
+        self.loading={"engine":"strata","name":picked.stem if picked is not None else t.NAME,
+                      "context":t.CTX,"tide":True,"custom":picked is not None}
+        self._schedule(lambda:self._tide_deploy(picked, previous_ref=previous_ref,
+                                               previous_digest=previous_digest, companion_roots=roots),"verify")
 
-    async def _tide_deploy(self, picked):
+    async def _tide_deploy(self, picked, *, previous_ref=None, previous_digest=None, companion_roots=()):
         from .runtime import child_env,_free_port,check_port,low_memory,MEMORY_NOTICE,discover
         vision=t.configured_vision(self.root,os.environ)
         exe,worker=await asyncio.gather(asyncio.to_thread(t.bundle_check),asyncio.to_thread(t.worker_script))
-        ref=t.REF if picked is None else t.REF+"-"+hashlib.sha256(os.path.normcase(str(picked)).encode()).hexdigest()[:16]
+        def progress(phase,pct):
+            self.phase,self.progress=phase,pct
+
+        imported = await t.identify_import(picked, progress) if picked is not None else None
+        # Old path-based records could only have been created with the official
+        # weights. A silently replaced file must not take over an existing model.
+        if previous_ref is not None and imported is not None:
+            if imported.digest != (previous_digest or t.MODEL.digest):
+                raise ValueError("本机模型文件内容已改变。请重新选择它作为新模型导入。")
+        ref = previous_ref or (imported.ref if imported else t.REF)
+        model_id = imported.model_id if imported else t.MODEL_ID
+        name = imported.name if imported else t.NAME
         port=self._registry().get(ref,{}).get("port",0)
         if port:check_port(port)
         port=_free_port(port)
@@ -107,15 +149,15 @@ class TideDeployment:
         env.update(STRATA_API_KEY=key,HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1",
                    CUDA_DEVICE_ORDER="PCI_BUS_ID",CUDA_VISIBLE_DEVICES="0")
 
-        def progress(phase,pct):
-            self.phase,self.progress=phase,pct
-
         control=await self._engine("strata")
-        main,ple,tokenizer=await t.acquire_models(self.weights,picked,progress)
+        main,ple,tokenizer=await t.acquire_models(self.weights,picked,progress,companion_roots=companion_roots)
+        if imported is not None:
+            imported.check_unchanged()
         dlls,self.tide_cuda=await t.get_cuda(self.root,self.cache,progress)
         req,out=home/"prepare.json",home/"prepared.json"
         req.write_text(json.dumps(dict(main=str(main),ple=str(ple),tokenizers=list(map(str,tokenizer)),
-                                       target=str(t.prepared_folder(self.weights,main))),ensure_ascii=False),encoding="utf-8")
+                                       target=str(t.prepared_folder(self.weights,main,imported)),
+                                       reuse_upstream=imported is None or imported.is_official),ensure_ascii=False),encoding="utf-8")
         entry=[str(control/"python"/"python.exe"),"-I","-B","-X","utf8","-u",str(worker)]
         self.phase="load"
         self.job=ModelJob([*entry,"prepare",str(control),str(req),str(out)],control,env)
@@ -126,15 +168,23 @@ class TideDeployment:
                 if low_memory(memory_snapshot()):raise ValueError(MEMORY_NOTICE)
                 await asyncio.sleep(.35)
         if self.job.process.poll()!=0 or not out.is_file():
+            if imported is not None and not imported.is_official:
+                raise ValueError("无法为所选 .strata 生成 Tide 部署文件。请检查模型是否兼容 Qwen4-35B-A3B，以及模型盘空间。")
             raise ValueError("Compact 准备失败。请检查模型文件和模型盘空间后重试。")
         self.job.close();self.job=None
+        if imported is not None:
+            imported.check_unchanged()
         files={k:Path(v).resolve(strict=True) for k,v in json.loads(out.read_text(encoding="utf-8")).items()}
         if set(files)!={"gguf","pack","profile"} or any(not path.is_relative_to(self.weights.resolve()) for path in files.values()):
             raise ValueError("模型准备结果不一致，未启动。")
-        if error:=t.reason(await asyncio.to_thread(t.gpu_snapshot)):raise ValueError(error)
+        gpu = await asyncio.to_thread(t.gpu_snapshot)
+        if error:=t.reason(gpu, imported=picked is not None):raise ValueError(error)
+        # The pinned engine already uses mmap experts and growing INT8 KV.
+        # Scale transient prefill and resident KV, not reported model limits.
+        small_gpu = bool(picked is not None and t.reason(gpu))
         cfg=home/"launch.json"
         cfg.write_text(json.dumps(t.launch_profile(exe,dlls,files["gguf"],files["pack"],files["profile"],
-                                                   ple,home,port,vision=vision),ensure_ascii=False),encoding="utf-8")
+                                                   ple,home,port,vision=vision,model_id=model_id,small_gpu=small_gpu),ensure_ascii=False),encoding="utf-8")
         self.job=job=ModelJob([*entry,"serve",str(control),str(cfg),str(exe),str(port)],control,env)
         # The previously tested HDD exhausted 180 seconds before opening its
         # port. Preserve the faster SSD limit and keep cancel/memory checks.
@@ -142,25 +192,38 @@ class TideDeployment:
         async with asyncio.timeout(startup_seconds):
             while True:
                 if low_memory(memory_snapshot()):raise ValueError(MEMORY_NOTICE)
-                if job.process.poll() is not None:raise ValueError("Tide 未能启动。请检查显卡、显存和模型盘。")
+                if (code := job.process.poll()) is not None:
+                    # Only the owned worker's recent diagnostic; not its
+                    # environment, input config, or generated local API key.
+                    readers = getattr(job, "readers", ())
+                    if len(readers) > 1:
+                        await asyncio.to_thread(readers[1].join, 0.5)
+                    captured = getattr(job, "stderr", b"") or getattr(job, "stdout", b"")
+                    raw = bytes(captured[-1800:]).decode("utf-8", "replace").strip()
+                    detail = raw.replace(key, "[已隐藏本机密钥]")
+                    raise ValueError(f"Tide 未能启动（退出码 {code}）。" + ("\n" + detail if detail else ""))
                 if job.owns(port):
                     try:
                         ids=await discover(port,key)
                     except (httpx.HTTPError,TimeoutError,ValueError):
                         ids=[]
-                    if t.MODEL_ID in ids:break
+                    if model_id in ids:break
                 await asyncio.sleep(.35)
-        public=dict(engine="strata",ref=ref,model=t.MODEL_ID,name=t.NAME,context=t.CTX,port=port,tide=True)
+        if imported is not None:
+            imported.check_unchanged()
+        public=dict(engine="strata",ref=ref,model=model_id,name=name,context=t.CTX,port=port,tide=True,
+                    custom=bool(imported and not imported.is_official))
         if vision is not None:
-            await require_live_vision(port,key)
+            await require_live_vision(port,key,model_id)
             public["capability"]="multimodal"
         registered=self._registry()
-        registered[ref]={**public,"storage":str(self.weights),**({"path":str(picked)} if picked is not None else {})}
+        selected_source = {"path":str(imported.path),"strata_digest":imported.digest} if imported is not None else {}
+        registered[ref]={**public,"storage":str(self.weights),**selected_source}
         atomic_write_text(self.file,json.dumps(registered,ensure_ascii=False))
         self.active=public
         # First full Agent prefill is also disk-bound. Keep the normal idle
         # policy for SSD, remote providers and all already-started generations.
-        self.endpoint=LiveEndpoint("strata",ref,f"http://127.0.0.1:{port}/v1",t.MODEL_ID,key,lambda:job.owns(port),
+        self.endpoint=LiveEndpoint("strata",ref,f"http://127.0.0.1:{port}/v1",model_id,key,lambda:job.owns(port),
                                    first_reply_seconds=720 if self.media == "hdd" else None)
         publish(self.endpoint)
         self.memory_watch=asyncio.create_task(self._watch_memory(job))

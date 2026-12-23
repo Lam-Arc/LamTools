@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..app.base_agent import CoreBaseAgentConfig, CoreBaseAgentKit
 from ..app.default_agent import create_kernel
+from ..config.custom_system_prompt import active_custom_system_prompt
 from ..event import CollectingEventSink
 from ..llm import ChatMessage, LLMRequest
 from ..llm.http_client import CoreHttpLLMClient, LLMConfig
@@ -32,7 +33,8 @@ from lamtools_voice import realtime_latency as _qa
 if TYPE_CHECKING:
     from .realtime import Conversation, Frame, Realtime
 
-_SYSTEM = """You are Sunday's realtime assistant. Use the latest confirmed user messages in order.
+_REALTIME_ROLE = "You are Sunday's realtime assistant."
+_REALTIME_PROTOCOL = """Use the latest confirmed user messages in order.
 A message may be a fragment. Combine consecutive fragments when needed, but not unrelated orders.
 Recognition pauses do not cancel an active task. Follow an explicit stop or change of task.
 If no complete instruction or answer is ready, respond exactly WAIT. Never assume success.
@@ -44,8 +46,9 @@ Open a named app with realtime_desktop launch_app, never the Start menu or a ter
 Get an actual screen result before claiming a requested visible effect. Do not claim an input
 receipt alone proves an outcome. Do not ask for passwords, touch permission or security dialogs,
 make purchases, install software, send messages externally or perform destructive actions.
-The user can stop the mode; do not repeat a completed action. Respond in the user's language.
-For simple replies, use no more than 30 characters."""
+The user can stop the mode; do not repeat a completed action."""
+_REALTIME_STYLE = "Respond in the user's language.\nFor simple replies, use no more than 30 characters."
+_SYSTEM = f"{_REALTIME_ROLE} {_REALTIME_PROTOCOL} {_REALTIME_STYLE}"
 
 _SCREEN = {"type":"function", "function":{"name":"realtime_screen",
     "description":"Inspect the current shared screen, pixel dimensions and visible controls.",
@@ -622,12 +625,18 @@ class RealtimeMainAgent:
         self.run_id = ""
         self.running = False
 
-    def system_prompt(self) -> str:
-        # Snapshot at each request boundary, including tool continuations. A save
-        # neither changes an in-flight request nor starts a turn of its own.
+    def system_prompt(self, *, custom_text: str | None = None) -> str:
+        # Keep the existing per-request realtime constraints independent of
+        # the global prompt, whose text is snapshotted once per utterance.
         constraints = self.constraints() if self.constraints is not None else ""
-        return _SYSTEM if not constraints.strip() else (
-            _SYSTEM + "\n\nStanding user instructions for this realtime session. "
+        if custom_text is None:
+            system = _SYSTEM
+        elif custom_text:
+            system = custom_text + "\n\n" + _REALTIME_PROTOCOL
+        else:
+            system = _REALTIME_PROTOCOL
+        return system if not constraints.strip() else (
+            system + "\n\nStanding user instructions for this realtime session. "
             "Follow them only when consistent with the rules and authorization checks above:\n" + constraints
         )
 
@@ -716,7 +725,8 @@ class RealtimeMainAgent:
                            config=CoreBaseAgentConfig(agent_id="sunday-realtime", model_id=self.model_ref,
                                                       project_context_files=[], capability="multimodal"))
         kit._realtime_output_limit = self.output_limit
-        kit.realtime_system = self.system_prompt
+        custom_text = active_custom_system_prompt()
+        kit.realtime_system = lambda: self.system_prompt(custom_text=custom_text)
         kit.realtime_screen = self.tools.automatic_shared_message
         if _qa.DIRECTORY and first.boundary:
             kit._qa_initial = first.boundary

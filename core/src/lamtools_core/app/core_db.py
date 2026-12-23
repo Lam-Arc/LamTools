@@ -16,10 +16,10 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 import uuid
 
-from sqlalchemy import Boolean, DateTime, Float, Index, Integer, JSON, String, UniqueConstraint, delete, event, func, select, text, update
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, LargeBinary, String, UniqueConstraint, delete, event, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, defer, mapped_column
 
 
 from lamtools_core.event import RunItemEvent
@@ -32,6 +32,9 @@ from lamtools_core.runtime.arrange import (
     ArrangeStore,
     SignalEmission,
     next_arrange_run,
+)
+from lamtools_core.runtime.arrange_history import (
+    ARRANGE_ARCHIVE_DELETE_TRIGGER, LegacyArrangeResult, unpack_legacy_result,
 )
 from lamtools_core.runtime.goal import Goal, GoalStatus, GoalStore
 
@@ -667,6 +670,18 @@ class CoreArrangeOccurrence(CoreDbBase):
     result_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CoreArrangeResultArchive(CoreDbBase):
+    """Lossless legacy result, created only by explicit offline maintenance."""
+
+    __tablename__ = "core_arrange_result_archive"
+    occurrence_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("core_arrange_occurrences.id", ondelete="CASCADE"), primary_key=True
+    )
+    compressed: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    original_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256_hex: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class CoreCheckpoint(CoreDbBase):
@@ -2821,19 +2836,39 @@ class SqlAlchemyArrangeStore:
 
         return await self.write_coordinator.run(write)
 
-    async def get_occurrence(self, occurrence_id: str) -> ArrangeOccurrence | None:
-        async with self.session_factory() as db:
-            row = await db.get(CoreArrangeOccurrence, occurrence_id)
-        return _occurrence_from_row(row) if row is not None else None
+    @staticmethod
+    def _occurrences_with_archive():
+        return select(CoreArrangeOccurrence, CoreArrangeResultArchive).outerjoin(
+            CoreArrangeResultArchive, CoreArrangeResultArchive.occurrence_id == CoreArrangeOccurrence.id,
+        )
 
-    async def list_occurrences(self, *, job_id: str | None = None) -> list[ArrangeOccurrence]:
-        statement = select(CoreArrangeOccurrence)
+    async def get_occurrence(self, occurrence_id: str) -> ArrangeOccurrence | None:
+        statement = self._occurrences_with_archive().where(CoreArrangeOccurrence.id == occurrence_id)
+        async with self.session_factory() as db:
+            matched = (await db.execute(statement)).one_or_none()
+        if matched is None:
+            return None
+        row, archive = matched
+        if archive is None:
+            return _occurrence_from_row(row)
+        return await asyncio.to_thread(_occurrence_from_row, row, archive=archive)
+
+    async def list_occurrences(self, *, job_id: str | None = None, include_result: bool = True) -> list[ArrangeOccurrence]:
+        statement = self._occurrences_with_archive() if include_result else select(
+            CoreArrangeOccurrence
+        ).options(defer(CoreArrangeOccurrence.result_json, raiseload=True))
         if job_id is not None:
             statement = statement.where(CoreArrangeOccurrence.job_id == job_id)
         statement = statement.order_by(CoreArrangeOccurrence.created_at, CoreArrangeOccurrence.id)
         async with self.session_factory() as db:
-            rows = (await db.execute(statement)).scalars().all()
-        return [_occurrence_from_row(row) for row in rows]
+            rows = (await db.execute(statement)).all()
+        if not include_result:
+            return [_occurrence_from_row(row[0], include_result=False) for row in rows]
+        if any(archive is not None for _, archive in rows):
+            return await asyncio.to_thread(
+                lambda: [_occurrence_from_row(row, archive=archive) for row, archive in rows]
+            )
+        return [_occurrence_from_row(row) for row, _ in rows]
 
     @staticmethod
     async def _has_pending_occurrence(db: Any, job_id: str) -> bool:
@@ -3057,6 +3092,7 @@ async def open_core_app_db(
             async with connection.begin():
                 async with _database_startup_phase("table creation"):
                     await connection.run_sync(CoreDbBase.metadata.create_all)
+                    await connection.execute(text(ARRANGE_ARCHIVE_DELETE_TRIGGER))
                 async with _database_startup_phase("workspace identity check"):
                     resolved_workspace_id = await _ensure_workspace_identity(
                         connection,
@@ -4102,7 +4138,16 @@ def _occurrence_row(item: ArrangeOccurrence) -> CoreArrangeOccurrence:
     return CoreArrangeOccurrence(id=item.id, **_occurrence_values(item))
 
 
-def _occurrence_from_row(row: CoreArrangeOccurrence) -> ArrangeOccurrence:
+def _occurrence_from_row(
+    row: CoreArrangeOccurrence, *, archive: CoreArrangeResultArchive | None = None,
+    include_result: bool = True,
+) -> ArrangeOccurrence:
+    if archive is not None:
+        result = json.loads(unpack_legacy_result(LegacyArrangeResult(
+            archive.compressed, archive.original_size, archive.sha256_hex,
+        )))
+    else:
+        result = _json_safe(row.result_json or {}) if include_result else {}
     return ArrangeOccurrence(
         id=row.id,
         job_id=row.job_id,
@@ -4114,7 +4159,7 @@ def _occurrence_from_row(row: CoreArrangeOccurrence) -> ArrangeOccurrence:
         completed_at=_utc_datetime(row.completed_at) if row.completed_at else None,
         attempt_count=int(row.attempt_count or 0),
         last_error=row.last_error or "",
-        result=_json_safe(row.result_json or {}),
+        result=result,
         created_at=_utc_datetime(row.created_at),
         updated_at=_utc_datetime(row.updated_at),
     )

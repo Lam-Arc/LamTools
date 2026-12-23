@@ -116,6 +116,50 @@ async def test_unchanged_blocks_keep_the_leading_prompt_byte_identical(monkeypat
 
 
 @pytest.mark.asyncio
+async def test_explicit_custom_prompt_reseeds_only_at_a_new_turn_without_replacing_tools(
+    monkeypatch, tmp_path, isolated_config_root,
+):
+    from lamtools_core.config.operations import build_config_operation_catalog
+
+    catalog = build_config_operation_catalog()
+    kit = _make_kit(monkeypatch, tmp_path, parts=[_agents_part("PROJECT REMAINS")],
+                    config=CoreBaseAgentConfig())
+    state = _state(tmp_path)
+    context = PromptContext(session_id="session-1", history=[
+        ChatMessage(role="user", content="one prior user message"),
+    ])
+    first = await kit.build_model_request(state, context)
+    assert first.messages[0].content.startswith("You are Sunday Agent.")
+    text = "  Custom\n\nPrompt  "
+    save = await catalog.execute("config.custom_system_prompt.set", {"enabled": True, "text": text})
+    assert save.status == "ok"
+    same_turn = await kit.build_model_request(state, context)
+    assert same_turn.messages[0].content == first.messages[0].content
+    assert same_turn.metadata.get("_movable_context_seeded") is None
+
+    state.metadata["turn_id"] = "turn-2"
+    custom = await kit.build_model_request(state, context)
+    assert custom.messages[0].content.startswith(text + "\n")
+    assert "PROJECT REMAINS" in custom.messages[0].content
+    assert not any("You are Sunday Agent." in str(message.content) for message in custom.messages)
+    assert custom.tools == first.tools
+    assert custom.messages[1].content == context.history[0].content
+    assert custom.metadata.get("_movable_context_seeded") is True
+    assert not custom.metadata.get("_movable_context_notices")
+    kit.rebuild_movable_system_context(state)
+    after_compaction = await kit.build_model_request(state, context)
+    assert after_compaction.messages[0].content == custom.messages[0].content
+    assert not after_compaction.metadata.get("_movable_context_seeded")
+
+    explicit = _make_kit(monkeypatch, tmp_path, parts=[],
+                         config=CoreBaseAgentConfig(instructions="EXPLICIT PROJECT ROLE"))
+    assert (await explicit.build_model_request(_state(tmp_path), context)).messages[0].content.startswith("EXPLICIT PROJECT ROLE")
+    subagent = _state(tmp_path)
+    subagent.metadata["actor_kind"] = "sub_agent"
+    assert (await kit.build_model_request(subagent, context)).messages[0].content.startswith("You are Sunday Agent.")
+
+
+@pytest.mark.asyncio
 async def test_changed_block_appends_new_content_once_without_touching_the_front(
     monkeypatch, tmp_path
 ):

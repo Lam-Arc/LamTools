@@ -35,6 +35,7 @@ const REPLAY_SAFE_METHODS = new Set([
   'attachment/open',
   'config.agents_md.get',
   'config.load_context.get',
+  'config.custom_system_prompt.get',
   'config.loadtools.get',
   'config.models.list',
   'config.models.usage',

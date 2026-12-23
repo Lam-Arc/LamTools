@@ -1753,3 +1753,145 @@ def test_artifact_list_pages_stay_below_transport_limit(tmp_path, isolated_confi
                     break
             assert page > 0
             assert received == sorted(expected)
+
+
+def test_settings_and_existing_chat_on_real_local_http_model_wire(tmp_path, isolated_config_root, monkeypatch):
+    """Normal settings and turn RPCs, persisted Core+SQLite, and real outbound HTTP/SSE."""
+    import queue
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    GET = "config.custom_system_prompt.get"
+    SET = "config.custom_system_prompt.set"
+    CUSTOM = "  \u4f60\u662f\u6d4b\u8bd5\u52a9\u624b\uff0c\u4e2d\u82f1\u6df7\u5408\u3002\u2728\n\nKeep these spaces.  \n"
+
+    # The network helper registers asynchronously; restart replays its readiness.
+    # Keep optional plugins identical in both app lifetimes so this compares
+    # the agent's actual tool contract, not optional helper startup timing.
+    from lamtools_core.app import http_agent_app
+    from lamtools_core import plugin_system
+    from lamtools_core.plugin_system import paths as plugin_paths
+    plugin_root = tmp_path / "fixture-bundled-plugins"
+    plugin_root.mkdir()
+    monkeypatch.setattr(http_agent_app, "bundled_plugins_dir", lambda: plugin_root)
+    monkeypatch.setattr(plugin_paths, "bundled_plugins_dir", lambda: plugin_root)
+    monkeypatch.setattr(plugin_system, "bundled_plugins_dir", lambda: plugin_root)
+
+    # This endpoint is a deterministic loopback fixture, not a commercial model.
+    recorded = queue.Queue()
+
+    class Model(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path != "/v1/chat/completions":
+                self.send_error(404)
+                return
+            if not body.get("stream"):
+                response = json.dumps(
+                    {"id": "fixture", "choices": [{"message": {"role": "assistant", "content": "Fixture answer."}, "finish_reason": "stop"}]}
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+                return
+            recorded.put(body)
+            frames = [
+                {"id": "fixture", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Fixture answer."}, "finish_reason": None}]},
+                {"id": "fixture", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+            ]
+            response = "".join("data: " + json.dumps(frame) + "\n\n" for frame in frames).encode() + b"data: [DONE]\n\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+    def request(ws, serial, method, params=None):
+        ws.send_json({"id": serial, "method": method, "params": params or {}})
+        result = _receive_rpc_response(ws, serial)
+        assert "error" not in result, result
+        return result["result"]
+
+    def turn(ws, serial, name):
+        request(ws, serial, "turn/start", {
+            "thread_id": "fixture-chat", "client_message_id": name,
+            "input": [{"type": "text", "text": name}],
+        })
+        # Waiting for the actual task to finish is necessary before the next
+        # send, regardless of when the provider sees its request.
+        end = time.monotonic() + 12
+        while time.monotonic() < end:
+            snap = request(ws, serial+100, "thread.read", {"thread_id": "fixture-chat"})
+            snapshot = snap.get("snapshot") or {}
+            if snapshot.get("core", {}).get("status") in {"completed", "failed", "cancelled"}:
+                assert snapshot["core"]["status"] == "completed"
+                return recorded.get(timeout=4)
+            time.sleep(0.02)
+        pytest.fail("The fixture turn did not reach a terminal state")
+
+    def app():
+        return create_core_agent_http_app(
+            model_id="model-record", core_db=tmp_path/"core.db",
+            data_dir=tmp_path/"data", work_root=tmp_path/"workspace",
+        )
+
+    monkeypatch.setenv("LAMTOOLS_MEMORY_DREAMING", "0")
+    model = ThreadingHTTPServer(("127.0.0.1", 0), Model)
+    with model:
+        thread = threading.Thread(target=model.serve_forever, daemon=True)
+        thread.start()
+        try:
+            _write_jsonc_config(isolated_config_root)
+            path = isolated_config_root/"providers"/"provider-1.jsonc"
+            provider = json.loads(path.read_text(encoding="utf-8"))
+            provider.update(base_url=f"http://127.0.0.1:{model.server_port}/v1", api_key="qa-synthetic-only",
+                            adapter_profile_id="openai-chat")
+            path.write_text(json.dumps(provider), encoding="utf-8")
+            workspace = tmp_path/"workspace"
+            workspace.mkdir()
+            (workspace/"AGENTS.md").write_text("Project fixture instructions marker.", encoding="utf-8")
+            with TestClient(app()) as client, client.websocket_connect("/api/core/app-server") as ws:
+                _initialize_websocket(ws)
+                assert request(ws, 3, GET) == {"enabled": False, "text": ""}
+                default = turn(ws, 4, "the baseline message")
+                assert default["messages"][0]["content"].startswith("You are Sunday Agent.")
+                setup = {"enabled": True, "text": CUSTOM}
+                assert request(ws, 5, SET, setup) == setup
+
+            # A new production Core instance using the same isolated storage.
+            with TestClient(app()) as client, client.websocket_connect("/api/core/app-server") as ws:
+                _initialize_websocket(ws)
+                assert request(ws, 6, GET) == setup
+                custom = turn(ws, 7, "the custom message")
+                assert custom["messages"][0]["content"].startswith(CUSTOM + "\n")
+                assert not any("You are Sunday Agent." in str(m.get("content")) for m in custom["messages"])
+                assert "Answer simple requests directly." not in custom["messages"][0]["content"]
+                assert "Project fixture instructions marker." in custom["messages"][0]["content"]
+                assert any("the baseline message" in str(m.get("content")) for m in custom["messages"])
+                # A new host's Arrange description includes the current
+                # time. Compare the actual schema and strict flag, not time.
+                def contract(tools):
+                    return {tool["function"]["name"]: (
+                        tool["function"]["parameters"], tool["function"].get("strict")
+                    ) for tool in tools}
+
+                assert contract(custom["tools"]) == contract(default["tools"]) and default["tools"]
+
+                assert request(ws, 8, SET, {"enabled": True, "text": ""}) == {"enabled": True, "text": ""}
+                blank = turn(ws, 9, "the blank-mode message")
+                assert "You are Sunday Agent." not in blank["messages"][0]["content"]
+                assert "Tools: use available tools" in blank["messages"][0]["content"]
+
+                disabled = {"enabled": False, "text": CUSTOM}
+                assert request(ws, 10, SET, disabled) == disabled
+                restored = turn(ws, 11, "the restored message")
+                assert "You are Sunday Agent." in restored["messages"][0]["content"]
+                assert not any(CUSTOM in str(m.get("content")) for m in restored["messages"])
+                assert request(ws, 12, GET) == disabled
+        finally:
+            model.shutdown()
+            thread.join(timeout=5)

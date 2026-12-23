@@ -309,7 +309,8 @@ def register_durable_operations(
 
     async def arrange_occurrence_list(request: OperationRequest) -> OperationResult:
         occurrences = await arrange_manager.list_occurrences(
-            job_id=_optional_text(request.payload, "job_id", "jobId")
+            job_id=_optional_text(request.payload, "job_id", "jobId"),
+            include_result=request.payload.get("include_result") is not False,
         )
         return OperationResult(
             name=request.name,

@@ -1,7 +1,10 @@
 """Offline first-release checks; never fetch a large model in a synthetic test."""
 # (只允许已知 Compact v3 的本地文件，保留原件，绝不按路径执行程序。)
 from pathlib import Path
+import asyncio
 import dataclasses
+import hashlib
+import struct
 import pytest
 
 from lamtools_core.local_models import tide_compact as tide
@@ -24,33 +27,94 @@ def test_release_pin_and_hardware():
     assert tide.reason(dataclasses.replace(good, free=8300))
 
 
-def test_import_rejects_non_local_and_bad_bytes(tmp_path, monkeypatch):
+def strata_fixture(path: Path, payload: bytes = b"custom weights", *, legacy=False) -> Path:
+    # Small container with the same table layouts accepted by the pinned reader.
+    table = 0x10 if legacy else 0x20
+    image = bytearray(4096)
+    struct.pack_into("<8sIHH", image, 0, b"STRATA\x00\x01", 1, 0, 6)
+    for i in range(6):
+        offset = len(image)
+        data = payload + bytes([i]) if i != 2 else b""
+        image.extend(data)
+        struct.pack_into("<QQ32sIIQ", image, table + 64 * i, offset, len(data), hashlib.sha256(data).digest(), i, 0, 0)
+    path.write_bytes(image)
+    return path
+
+
+def test_import_rejects_non_local_truncated_and_bad_bytes(tmp_path):
     assert tide.MODEL.digest.startswith("8719b8")
-    file = tmp_path / "model renamed.strata"
-    file.write_bytes(b"STRATA\x00\x01"+b"\x00"*238)
-    pin=dataclasses.replace(tide.MODEL,size=file.stat().st_size)
-    monkeypatch.setattr(tide,"MODEL",pin)
-    assert tide.import_path(str(file)) == file
-    # A format header and size are only CANDIDATE checks; the full SHA is checked
-    # before invoking a converter or model runtime.
-    assert not tide.matches(file,pin,read_full=True)
-    assert file.read_bytes().startswith(b"STRATA")
-    for bad in (str(file.with_suffix(".gguf")),str(tmp_path / "../model.strata"),str(file)+":alternate",
-                r"\\fake\share\Compact.strata","", r"\\?\C:\Compact.strata"):
-        with pytest.raises(ValueError):tide.import_path(bad)
-    file.write_bytes(b"GGUF"+b"\0"*242)
-    with pytest.raises(ValueError):tide.import_path(str(file))
+    f = strata_fixture(tmp_path / "model renamed.strata")
+    assert f.stat().st_size != tide.MODEL.size
+    assert tide.import_path(str(f)) == f
+    assert tide.import_path(str(strata_fixture(tmp_path / "legacy.STRATA", legacy=True))).name == "legacy.STRATA"
+    for bad in (str(f.with_suffix(".gguf")), str(tmp_path / "../model.strata"), str(f) + ":alternate",
+                r"\\fake\share\Compact.strata", "", r"\\?\C:\Compact.strata"):
+        with pytest.raises(ValueError):
+            tide.import_path(bad)
+    image = f.read_bytes()
+    f.write_bytes(image[:-1])
+    with pytest.raises(ValueError, match="分区"):
+        tide.import_path(str(f))
+    f.write_bytes(b"GGUF" + b"\0" * 242)
+    with pytest.raises(ValueError):
+        tide.import_path(str(f))
 
 
-def test_cache_plan_does_not_download_pinned_model_for_valid_drop(tmp_path,monkeypatch):
-    original=tmp_path/"dropped.strata";original.write_bytes(b"STRATA\x00\x01"+b"\x00"*250)
-    import hashlib
-    pin=dataclasses.replace(tide.MODEL,size=original.stat().st_size,digest=hashlib.sha256(original.read_bytes()).hexdigest())
-    monkeypatch.setattr(tide,"MODEL",pin)
-    paths=tide.candidates(tmp_path/"weights",original)
-    assert paths[pin.filename][0]==original
-    original.unlink()
-    with pytest.raises(ValueError):tide.candidates(tmp_path/"weights",original)
+def test_custom_identity_changes_with_content_not_name_or_path(tmp_path):
+    a = strata_fixture(tmp_path / "社区模型.strata")
+    b = strata_fixture(tmp_path / "renamed.STRATA")
+    x = asyncio.run(tide.identify_import(a, lambda *_: None))
+    y = asyncio.run(tide.identify_import(b, lambda *_: None))
+    assert not x.is_official
+    assert x.name == "社区模型"
+    assert x.ref == y.ref and x.model_id == y.model_id and tide.tide_model_id(x.model_id)
+    assert x.ref != tide.REF and x.model_id != tide.MODEL_ID
+    assert x.digest == hashlib.sha256(a.read_bytes()).hexdigest()
+    # Source path is embedded in derived GGUF, so relocated files rederive but
+    # retain their registered model/ref and existing conversation bindings.
+    folder = tide.prepared_folder(tmp_path, a, x)
+    assert x.digest in folder.parts and folder != tide.prepared_folder(tmp_path, b, y)
+    strata_fixture(a, b"other custom   ")
+    with pytest.raises(ValueError, match="修改"):
+        x.check_unchanged()
+    z = asyncio.run(tide.identify_import(a, lambda *_: None))
+    assert z.ref != x.ref and z.model_id != x.model_id
+    assert folder != tide.prepared_folder(tmp_path, a, z)
+
+
+def test_local_import_reuses_matching_ple_tokenizer_and_does_not_download_main(tmp_path, monkeypatch):
+    original = strata_fixture(tmp_path / "custom.strata")
+    cache = tmp_path / "known_cache"; target = tmp_path / "weights"
+    selected = []
+    small = []
+    for model in (tide.PLE, *tide.TOKENIZER):
+        content = model.filename.encode()
+        replacement = dataclasses.replace(model, size=len(content), digest=hashlib.sha256(content).hexdigest())
+        small.append(replacement)
+        existing = tide.destination(cache / tide.REF, replacement)
+        existing.parent.mkdir(exist_ok=True, parents=True)
+        existing.write_bytes(content)
+        selected.append(existing)
+    monkeypatch.setattr(tide, "PLE", small[0]); monkeypatch.setattr(tide, "TOKENIZER", tuple(small[1:]))
+    def not_used(*args, **kwargs):
+        raise AssertionError("A local .strata and cached companion files require no download")
+    monkeypatch.setattr(tide.hf_download, "Sources", not_used)
+    monkeypatch.setattr(tide.hf_download, "acquire", not_used)
+    paths = tide.candidates(target, tide.import_path(str(original)), (cache,))
+    assert tide.MODEL.filename not in paths
+    assert tide.missing_bytes(paths) == 0
+    result = asyncio.run(tide.acquire_models(target, original, lambda *_:None, companion_roots=(cache,)))
+    assert result == (original, selected[0], selected[1:])
+
+
+def test_official_automatic_download_does_not_accept_custom_bytes(tmp_path, monkeypatch):
+    target = tmp_path / "weights"
+    pinned = tide.destination(target / tide.REF, tide.MODEL)
+    pinned.parent.mkdir(exist_ok=True, parents=True)
+    strata_fixture(pinned)
+    monkeypatch.setattr(tide, "MODEL", dataclasses.replace(tide.MODEL, size=pinned.stat().st_size))
+    with pytest.raises(ValueError):
+        asyncio.run(tide.acquire_models(target, None, lambda *_:None))
 
 
 def test_config_constrains_engine_assets_and_context(tmp_path):

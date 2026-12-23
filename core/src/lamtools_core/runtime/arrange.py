@@ -304,7 +304,7 @@ class ArrangeStore(Protocol):
         job_id: str | None = None,
     ) -> SignalEmission: ...
     async def get_occurrence(self, occurrence_id: str) -> ArrangeOccurrence | None: ...
-    async def list_occurrences(self, *, job_id: str | None = None) -> list[ArrangeOccurrence]: ...
+    async def list_occurrences(self, *, job_id: str | None = None, include_result: bool = True) -> list[ArrangeOccurrence]: ...
 
 
 class InMemoryArrangeStore:
@@ -731,10 +731,10 @@ class InMemoryArrangeStore:
             item = self._occurrences.get(str(occurrence_id or ""))
             return deepcopy(item) if item is not None else None
 
-    async def list_occurrences(self, *, job_id: str | None = None) -> list[ArrangeOccurrence]:
+    async def list_occurrences(self, *, job_id: str | None = None, include_result: bool = True) -> list[ArrangeOccurrence]:
         async with self._lock:
             items = [
-                deepcopy(item)
+                deepcopy(item if include_result else replace(item, result={}))
                 for item in self._occurrences.values()
                 if job_id is None or item.job_id == job_id
             ]
@@ -942,7 +942,7 @@ class ArrangeManager:
             if paused_from == "waiting":
                 pending = any(
                     item.status == "pending"
-                    for item in await self.store.list_occurrences(job_id=current.id)
+                    for item in await self.store.list_occurrences(job_id=current.id, include_result=False)
                 )
                 next_status = "scheduled" if pending else "waiting"
                 next_run_at = when if pending else None
@@ -1022,8 +1022,10 @@ class ArrangeManager:
     async def get_occurrence(self, occurrence_id: str) -> ArrangeOccurrence | None:
         return await self.store.get_occurrence(str(occurrence_id or "").strip())
 
-    async def list_occurrences(self, *, job_id: str | None = None) -> list[ArrangeOccurrence]:
-        return await self.store.list_occurrences(job_id=str(job_id or "").strip() or None)
+    async def list_occurrences(self, *, job_id: str | None = None, include_result: bool = True) -> list[ArrangeOccurrence]:
+        return await self.store.list_occurrences(
+            job_id=str(job_id or "").strip() or None, include_result=include_result,
+        )
 
     @staticmethod
     def _normalize_trigger(

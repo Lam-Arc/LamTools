@@ -11,7 +11,7 @@ const bridge = vi.mocked(splitNative)
 const top = {
   id: 'q3-8', name: 'Qwen3 8B', repo: 'Qwen/Qwen3-8B-GGUF', quant: 'Q4_K_M', purpose: 'chat',
   ticket: 'pinned', bytes: 5027783488, downloadBytes: 5066793539, engineBytes: 39010051,
-  backend: 'vulkan', context: 8192, threads: 6, temperature: 0.7, gpuLayers: 'auto',
+  backend: 'vulkan', context: 32768, contextNative: 32768, contextMax: 131072, contextOptions: [131072, 65536, 32768], threads: 6, temperature: 0.7, gpuLayers: 'auto',
   vramNeedMiB: 6610, ramNeedMiB: 6610, available: true, cached: false, reason: '',
 }
 const cached = { ...top, id: 'coder7', name: 'Qwen2.5 Coder 7B', purpose: 'code', ticket: 'offline',
@@ -35,7 +35,8 @@ it('connects anonymously without starting a download, then sends only the select
   expect(hub.text()).toContain('Qwen3 8B')
   expect(hub.text()).toContain('Hugging Face')
   expect(hub.text()).toContain('Q4_K_M')
-  expect(hub.text()).toContain('8K')
+  expect(hub.text()).toContain('32K')
+  expect(hub.text()).toContain('128K')
   expect(hub.text()).toContain('Vulkan')
   expect(hub.text()).toContain('5.1 GB')
   expect(app.text()).toContain('HDD')
@@ -44,6 +45,13 @@ it('connects anonymously without starting a download, then sends only the select
   await hub.get('[data-hub-start]').trigger('click')
   await flushPromises()
   expect(bridge.mock.calls.at(-1)?.[1]).toEqual({ action: 'hub_deploy', model: 'q3-8', ticket: 'pinned', mirror: false })
+  await hub.get('[data-hub-context]').setValue('65536')
+  expect(hub.get('.hub-engine').text()).toContain('64K')
+  await hub.get('[data-hub-start]').trigger('click')
+  await flushPromises()
+  expect(bridge.mock.calls.at(-1)?.[1]).toEqual({
+    action: 'hub_deploy', model: 'q3-8', ticket: 'pinned', mirror: false, context: 65536,
+  })
 })
 
 it('filters by purpose and allows verified cached launch even when the network is unavailable', async () => {
@@ -78,14 +86,14 @@ it('never makes network calls for design previews or when resuming another activ
   expect(bridge).not.toHaveBeenCalled()
   const save = vi.fn().mockResolvedValue(null)
   bridge.mockResolvedValue({ ...ready, active: { ...top, engine: 'llama', hf: 'q3-8', ref: 'hf-q3-8', model: 'hf-q3-8',
-    port: 56600, context: 2048 } })
+    port: 56600, context: 2048, maxOutputTokens: 256 } })
   const app = mount(DesktopLocalModels, { props: { save } })
   await flushPromises()
   expect(bridge).toHaveBeenCalledOnce()
   expect(app.text()).toContain('2K')
   await app.get('[data-local-save]').trigger('click')
   await flushPromises()
-  expect(save.mock.calls[0][0].models[0]).toMatchObject({ temperature: .7, context_window: 2048, max_output_tokens: 512, is_default: false })
+  expect(save.mock.calls[0][0].models[0]).toMatchObject({ temperature: .7, context_window: 2048, max_output_tokens: 256, is_default: false })
 })
 
 it('keeps late responses for the previous model from replacing the selected revision', async () => {

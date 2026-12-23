@@ -404,6 +404,7 @@
           <p>{{ t("全局上下文。注入顺序：全局 AGENTS.md（优先级 5）→ 项目 AGENTS.md（10）；load_context 的 addition/except 全局叠加到每个工作区。") }}</p>
         </header>
         <div class="settings-surface settings-surface--stack">
+        <CustomSystemPromptCard :request-rpc="requestRpc" />
         <article class="setting-card">
           <div class="subhead">
             <span class="muted subhead-title">{{ t("全局约束") }}<span v-if="commandShellPlatform === 'mobile'" class="subhead-sub">{{ t("AGENTS.md · 移动端全局规则") }}</span>
@@ -613,6 +614,7 @@ import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import OperationTrustSettings from './OperationTrustSettings.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
+import CustomSystemPromptCard from '@/components/CustomSystemPromptCard.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
 const splitKeyboardActive = useSplitKeyboardScope()
 

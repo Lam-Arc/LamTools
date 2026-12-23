@@ -718,3 +718,48 @@ describe('settings models sub views', () => {
     expect(requestRpc).toHaveBeenCalledWith('direct.catalog', { project_id: '' })
   })
 })
+
+
+it('saves the custom system prompt independently, preserving exact whitespace and disabled text', async () => {
+  let setting = { enabled: false, text: '' }
+  const rpc = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+    if (method === 'config.custom_system_prompt.get') return { ...setting }
+    if (method === 'config.custom_system_prompt.set') { setting = { enabled: params!.enabled as boolean, text: params!.text as string }; return { ...setting } }
+    return {}
+  })
+  const wrapper = mountSettings(rpc)
+  try {
+    await flushPromises()
+    await wrapper.get('[data-settings-section="agents"]').trigger('click')
+    await flushPromises()
+    const card = wrapper.get('[data-custom-system-prompt-card]')
+    expect((card.get('input[role="switch"]').element as HTMLInputElement).checked).toBe(false)
+    const text = '  你是自定义助手。\n\nSecond line  \n'
+    await card.get('[data-custom-system-prompt-text]').setValue(text)
+    await card.get('input[role="switch"]').setValue(true)
+    await card.get('[data-custom-system-prompt-save]').trigger('click')
+    await flushPromises()
+    expect(setting).toEqual({ enabled: true, text })
+    await card.get('input[role="switch"]').setValue(false)
+    await card.get('[data-custom-system-prompt-save]').trigger('click')
+    await flushPromises()
+    expect(setting).toEqual({ enabled: false, text })
+    expect((card.get('[data-custom-system-prompt-text]').element as HTMLTextAreaElement).value).toBe(text)
+    expect(rpc.mock.calls.some(([method]) => method === 'config.agents_md.set' || method === 'config.load_context.set')).toBe(false)
+  } finally { wrapper.unmount() }
+})
+
+it('hides custom prompt only on an older unsupported Core and keeps other context controls', async () => {
+  const rpc = vi.fn(async (method: string) => {
+    if (method === 'config.custom_system_prompt.get') throw new Error('Unsupported method')
+    return {}
+  })
+  const wrapper = mountSettings(rpc, { commandShellPlatform: 'mobile' })
+  try {
+    await flushPromises()
+    await wrapper.get('[data-settings-section="agents"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-custom-system-prompt-card]').exists()).toBe(false)
+    expect(wrapper.find('[data-context-compaction-card]').exists()).toBe(true)
+  } finally { wrapper.unmount() }
+})

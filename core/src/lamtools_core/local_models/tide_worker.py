@@ -47,7 +47,7 @@ def prepare(folder, req, out):
     # source and its receipt still agree. All new writes target our own tree.
     old=qwen4_family.main_paths(main.parent,"Compact")
     mark=old["pack"]/".strata-q4s-pack-fixed"
-    use_old=(main.parent==ple.parent and main.name=="Qwen4-35B-A3B-Compact.strata"
+    use_old=(req.get("reuse_upstream", True) is True and main.parent==ple.parent and main.name=="Qwen4-35B-A3B-Compact.strata"
         and mod.qwen4_main_gguf_current(old["gguf"],main,ple) and mod.qwen4_fresh(mark,old["gguf"],main)
         and (old["pack"]/"native_experts.txt").is_file() and (old["pack"]/"tokenizer"/"vocab.json").is_file()
         and (old["pack"]/"dense.bin").is_file() and old["profile"].is_file())

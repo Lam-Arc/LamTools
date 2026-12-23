@@ -48,6 +48,7 @@ from .provider_store import (
 )
 from .settings_store import get_setting, set_setting
 from .realtime_preferences import REALTIME_NAMESPACE, validated_constraints
+from .custom_system_prompt import CUSTOM_SYSTEM_PROMPT_NAMESPACE, custom_system_prompt_preference
 
 KEEP_AWAKE_NAMESPACE = "core.keepAwake"
 MEMORY_RESUME_NAMESPACE = "core.memoryResume"
@@ -799,6 +800,20 @@ def build_config_operation_catalog(
             "has_api_key": bool(value.get("api_key")),
         }
 
+    async def custom_system_prompt_get(request: OperationRequest) -> OperationResult:
+        return OperationResult(name=request.name, payload=custom_system_prompt_preference())
+
+    async def custom_system_prompt_set(request: OperationRequest) -> OperationResult:
+        enabled, text = request.payload.get("enabled"), request.payload.get("text")
+        if not isinstance(enabled, bool) or not isinstance(text, str):
+            return _error(request, "需要布尔值 enabled 和提示词文本 text")
+        preference = {"enabled": enabled, "text": text}
+        try:
+            set_setting(CUSTOM_SYSTEM_PROMPT_NAMESPACE, preference)
+        except OSError:
+            return _error(request, "无法保存自定义系统提示词，请检查本机设置目录是否可写")
+        return OperationResult(name=request.name, payload=preference)
+
     async def settings_get(request: OperationRequest) -> OperationResult:
         namespace = str(request.payload.get("namespace") or "").strip()
         if not namespace:
@@ -1081,6 +1096,8 @@ def build_config_operation_catalog(
         "config.model_group.members.set": model_group_members_set,
         "config.model_groups.reorder": model_groups_reorder,
         "config.import_env": import_environment_operation,
+        "config.custom_system_prompt.get": custom_system_prompt_get,
+        "config.custom_system_prompt.set": custom_system_prompt_set,
         "settings.get": settings_get,
         "settings.update": settings_update,
     }.items():

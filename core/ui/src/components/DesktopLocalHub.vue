@@ -3,6 +3,7 @@ export interface HubModel {
   id: string; name: string; repo: string; quant: string; purpose: 'chat' | 'code' | 'light'; ticket: string
   bytes: number; downloadBytes: number; engineBytes: number; diskNeedBytes: number
   backend: 'vulkan' | 'cpu'; context: number; threads: number; temperature: number; gpuLayers: string
+  contextNative?: number; contextMax?: number; contextOptions?: number[]; memoryWarning?: string
   vramNeedMiB: number; ramNeedMiB: number; available: boolean; cached: boolean
   reason: '' | 'conflict' | 'memory' | 'unknown' | 'disk' | 'engine_disk'
 }
@@ -25,7 +26,7 @@ const props = defineProps<{
   error?: string
 }>()
 const emit = defineEmits<{
-  deploy: [item: HubModel, mirror: boolean]
+  deploy: [item: HubModel, mirror: boolean, context: number]
   refresh: []
 }>()
 type Purpose = 'fit' | 'all' | HubModel['purpose']
@@ -35,6 +36,9 @@ const initial = props.items.find(x => x.id === props.preferred)
 if (!props.items.some(x => x.available) || (initial && !initial.available)) filter.value = 'all'
 const hero = ref<HTMLElement>()
 const selected = ref(initial?.id || '')
+const context = ref('0')
+const chosenContext = computed(() => Number(context.value) || pick.value?.context || 0)
+const ctx = (n: number) => n % 1024 === 0 ? (n / 1024) + 'K' : n.toLocaleString() + ' token'
 const mirror = ref(!!props.mirrored)
 const expanded = ref(false)
 const allRows = ref(!!initial)
@@ -47,7 +51,9 @@ const filters: Purpose[] = ['fit', 'chat', 'code', 'light', 'all']
 const matches = (item: HubModel, kind: Purpose) => kind === 'all' || (item.available && (kind === 'fit' || item.purpose === kind))
 const items = computed(() => props.items.filter(x => matches(x, filter.value)))
 const pick = computed(() => items.value.find(x => selected.value === x.id) || items.value[0])
-const recommended = computed(() => pick.value?.available && pick.value.id === items.value[0]?.id)
+const recommended = computed(() => pick.value?.available && chosenContext.value >= 32768 &&
+  !pick.value.memoryWarning && !Number(context.value) && pick.value.id === items.value[0]?.id)
+watch(() => pick.value?.id, () => { context.value = '0' })
 const probeText = computed(() => ({
   checking: t('正在连接'), online: t('版本已核对'), offline: t('未连接'),
   limited: t('请求受限'), denied: t('无法访问'), mismatch: t('版本不符'),
@@ -130,9 +136,9 @@ onUnmounted(() => { seq++ })
             {{ recommended ? t('本机推荐') : labels[pick.purpose] }} · {{ pick.quant }}
           </div>
           <h2>{{ pick.name }}</h2>
-          <span class="hub-engine">{{ pick.backend === 'vulkan' ? 'GPU · Vulkan' : 'CPU' }} · {{ pick.context / 1024 }}K {{ t('上下文') }}</span>
+          <span class="hub-engine">{{ !Number(context) ? (pick.backend === 'vulkan' ? 'GPU · Vulkan' : 'CPU') + ' · ' : '' }}{{ ctx(chosenContext) }} {{ t('上下文') }}</span>
           <button type="button" data-hub-start class="btn btn--primary" :disabled="disabled || preview || blocked"
-            @click="emit('deploy', pick, mirror)">
+            @click="emit('deploy', pick, mirror, Number(context))">
             <Download v-if="pick.downloadBytes" :size="15" aria-hidden="true" /><Power v-else :size="15" aria-hidden="true" />
             {{ !pick.available ? t('暂不适合') : pick.downloadBytes ? t('下载并启动') + ' · ' + size(pick.downloadBytes) : t('启动') }}
           </button>
@@ -145,7 +151,21 @@ onUnmounted(() => { seq++ })
       <p v-else-if="!pick.cached && ['offline', 'limited', 'denied', 'mismatch'].includes(connection)" class="hub-note">
         {{ mirror ? t('当前显示本地清单，可切回 Hugging Face 重试。') : t('当前显示本地清单，可切换到 hf-mirror.com 重试。') }}
       </p>
-      <div class="hub-stats" data-hub-estimates>
+      <label v-if="pick.contextOptions?.length" class="hub-context hub-inline">
+        <span>{{ t('分配上下文') }}</span>
+        <select v-model="context" data-hub-context :disabled="disabled">
+          <option value="0">{{ t('自动') }} · {{ ctx(pick.context) }}</option>
+          <option v-for="n in pick.contextOptions" :key="n" :value="String(n)">{{ ctx(n) }}</option>
+        </select>
+      </label>
+      <p v-if="pick.contextNative">
+        {{ t('原生') }} {{ ctx(pick.contextNative) }}
+        <template v-if="pick.contextMax && pick.contextMax > pick.contextNative"> · {{ t('可扩展至') }} {{ ctx(pick.contextMax) }}</template>
+      </p>
+      <p v-if="chosenContext < 32768">{{ t('上下文较短，不推荐用于 Agent；仍可手动使用。') }}</p>
+      <p v-if="Number(context)">{{ t('手选长度将重新估算运行资源；长上下文可能改用 CPU。') }}</p>
+      <p v-else-if="pick.memoryWarning">{{ t('当前可用内存低于预计需要；仍可尝试启动。') }}</p>
+      <div v-if="!Number(context)" class="hub-stats" data-hub-estimates>
         <div>{{ t('模型大小') }}<strong>{{ size(pick.bytes) }}</strong></div>
         <div>{{ t('预计显存') }}<strong>{{ pick.vramNeedMiB ? memory(pick.vramNeedMiB) : t('不使用') }}</strong></div>
         <div>{{ t('预计内存') }}<strong>{{ memory(pick.ramNeedMiB) }}</strong></div>
@@ -197,6 +217,8 @@ onUnmounted(() => { seq++ })
 .hub-row, .hub-inline, .hub-filters, .hub-tune, .hub-retry { display: flex; align-items: center; gap: 7px; }
 .hub-row, .hub-inline, .hub-filters { flex-wrap: wrap; }
 .hub-row { justify-content: space-between; }
+.hub-context { justify-content: space-between; color: var(--lm-ink); font-size: 13px; }
+.hub-context select { font: inherit; color: inherit; background: var(--lm-card, transparent); padding: 5px 8px; border: 1px solid var(--lm-edge); border-radius: 8px; }
 .hub-retry { width: 26px; height: 26px; justify-content: center; border-radius: 50%; corner-shape: round; }
 .hub-hero {
   --hub-a: #9266f6; --hub-b: #4a79ef; --hub-c: #30b9ad;

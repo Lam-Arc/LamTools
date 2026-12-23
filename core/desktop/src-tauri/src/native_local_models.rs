@@ -73,6 +73,7 @@ pub async fn native_local_models(
     mirror: Option<bool>,
     reference: Option<String>,
     port: Option<u16>,
+    context: Option<u32>,
 ) -> Result<Value, String> {
     if webview.label() != "main" {
         return Err("请使用 Sunday 主窗口管理模型。".into());
@@ -90,7 +91,7 @@ pub async fn native_local_models(
         }
         "hub_refresh" => json!({"action": action, "backend": backend}),
         "hub_deploy" => json!({
-            "action": action, "ticket": ticket, "model": model, "mirror": mirror.unwrap_or(false)
+            "action": action, "ticket": ticket, "model": model, "mirror": mirror.unwrap_or(false), "context": context
         }),
         "storage" => {
             let Some(folder) = rfd::AsyncFileDialog::new()
@@ -105,10 +106,16 @@ pub async fn native_local_models(
         "discover" => json!({"action": action, "port": port}),
         "plan" => json!({"action": action, "model": model}),
         "prepare" => json!({"action": action, "ref": reference}),
-        "deploy" => json!({"action": action, "ticket": ticket, "mirror": mirror.unwrap_or(false)}),
+        "deploy" => {
+            let mut payload = json!({"action": action, "ticket": ticket, "mirror": mirror.unwrap_or(false)});
+            if let Some(context) = context {
+                payload["context"] = json!(context);
+            }
+            payload
+        }
         "tide_select" => {
             let Some(file) = rfd::AsyncFileDialog::new()
-                .set_title("选择 Compact v3 主文件")
+                .set_title("选择 Tide 兼容的 .strata 文件")
                 .add_filter("Strata", &["strata"])
                 .pick_file()
                 .await

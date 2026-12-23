@@ -549,11 +549,14 @@ const gallerySettingsSection = ref<'agents' | 'permissions'>('agents')
 const galleryPermissionPreset = ref<CorePermissionPreset>('ask')
 const galleryOutsideWorkdir = ref(false)
 let galleryTrustEntries = [{ key: JSON.stringify(['示例操作']), level: 2 }]
+let galleryCustomSystemPrompt = { enabled: false, text: '' }
 let galleryContext = { addition: [{ name: 'RULES.md', priority: 50, kind: 'system' }], except: ['AGENTS.md'] }
 const galleryContextResult = ref<number | null>(null)
 async function sampleSettingsRpc(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (method === 'permissions.trust.list') return { entries: structuredClone(galleryTrustEntries) }
   if (method === 'permissions.trust.revoke') { galleryTrustEntries = galleryTrustEntries.filter(entry => entry.key !== params?.key); return {} }
+  if (method === 'config.custom_system_prompt.get') return structuredClone(galleryCustomSystemPrompt)
+  if (method === 'config.custom_system_prompt.set') { galleryCustomSystemPrompt = structuredClone(params as typeof galleryCustomSystemPrompt); return structuredClone(galleryCustomSystemPrompt) }
   if (method === 'config.load_context.get') return structuredClone(galleryContext)
   if (method === 'config.load_context.set') { galleryContext = structuredClone(params as typeof galleryContext); galleryContextResult.value = galleryContext.addition[0]?.priority ?? null; return {} }
   if (method === 'config.agents_md.get') return { agents_md: { content: '示例规则' } }

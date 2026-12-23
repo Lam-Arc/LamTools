@@ -26,6 +26,7 @@ from .private_s2 import PRIVATE_S2_MIN_FREE_MIB
 from .agent_check import verify_tools
 from .device import device_snapshot, memory_snapshot, disk_media
 from . import hub, hf_download, tide_compact
+from .gguf_context import INT_MAX, output_budget, read_context
 from .tide_service import TideDeployment
 from .binding import LiveEndpoint, publish, revoke
 from .job import ModelJob
@@ -162,6 +163,26 @@ async def discover(port: int, key: str = "") -> list[str]:
     return result
 
 
+async def llama_context(port: int, key: str) -> int:
+    # API from the pinned b13171 engine. One slot is enforced at launch.
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=3) as client:
+        async with client.stream("GET", f"http://127.0.0.1:{port}/props",
+                                 headers={"Authorization": f"Bearer {key}"}) as reply:
+            reply.raise_for_status()
+            body = bytearray()
+            async for chunk in reply.aiter_bytes(65536):
+                body.extend(chunk)
+                if len(body) > 2_000_000:
+                    raise ValueError("推理引擎返回的上下文信息过大。")
+    doc = json.loads(body)
+    if isinstance(doc, dict) and doc.get("total_slots") == 1:
+        settings = doc.get("default_generation_settings")
+        context = settings.get("n_ctx") if isinstance(settings, dict) else None
+        if type(context) is int and 0 < context <= INT_MAX:
+            return context
+    raise ValueError("无法确认 llama.cpp 实际生效的上下文。")
+
+
 def _read_gguf(path: str) -> Path:
     if not isinstance(path, str) or path.startswith(("\\\\", "//")) or "\0" in path:
         raise ValueError("请选择本机 GGUF 文件。")
@@ -178,6 +199,20 @@ def _read_gguf(path: str) -> Path:
     except OSError as e:
         raise ValueError("找不到或无法读取 GGUF，请重新选择。") from e
     return file
+
+
+def _import_context(cap, size: int, device: dict, backend: str) -> int:
+    if not cap.kv_bytes:
+        # No trustworthy estimate for hybrid or recurrent architectures.
+        return cap.native or cap.maximum
+    vram = device.get("vramFreeMiB") or 0
+    for context in cap.options():
+        runtime = cap.estimate(size, context)
+        if not hub.memory_issue(device, runtime) and (backend == "cpu" or runtime + 1024 <= vram):
+            return context
+    # Suggest the native window if system readings or the selected GPU budget
+    # are insufficient. The user can choose another length or backend.
+    return cap.native or cap.maximum
 
 
 def _free_port(port: int = 0) -> int:
@@ -371,6 +406,7 @@ class DesktopModels(TideDeployment):
         return {"enabled": self.enabled, "busy": busy, "cpuOnly": self.cpu_only,
                 "tideCompact": {"available": bool(self.enabled and not self.cpu_only and tide_compact.bundle_exe().is_file()
                                                   and tide_compact.supported(self.tide_gpu)),
+                                "canImport": bool(self.enabled and tide_compact.bundle_exe().is_file()),
                                 "context": tide_compact.CTX, "minFreeMiB": tide_compact.MIN_FREE,
                                 "message": tide_compact.reason(self.tide_gpu)},
                 "hub": self._hub_catalog() if idle and not unavailable else ([] if idle else None),
@@ -524,16 +560,21 @@ class DesktopModels(TideDeployment):
                      "free": round(_space(self.weights if spec["engine"] == "strata" else self.cache) / 1e9, 1),
                      "folder": str(self.weights) if spec["engine"] == "strata" else str(self.cache)}
 
-    def _import(self, path: str, backend: str):
+    async def _import(self, path: str, backend: str, requested=0):
         if backend not in ("vulkan", "cpu"):
             raise ValueError("请选择 CPU 或 Vulkan。")
         file = _read_gguf(path)
         stamp = file.stat()
+        cap = await asyncio.to_thread(read_context, file)
+        requested = cap.selected(requested)
+        recommended = _import_context(cap, stamp.st_size, self.device, backend)
         ref = "gguf-" + hashlib.sha256(os.path.normcase(str(file)).encode()).hexdigest()[:20]
         size = ARCHIVES[backend][2]
         ready = (self.cache / ARCHIVES[backend][0].split("/")[-1]).is_file()
         self._plan({"engine": "llama", "name": file.stem, "gb": 0 if ready else size / 1e9,
-                    "bytes": stamp.st_size, "context": 8192, "backend": backend, "warnings": []},
+                    "bytes": stamp.st_size, "context": requested or recommended, "backend": backend,
+                     "requestedContext": requested, **cap.public(), "kvBytesPerToken": cap.kv_bytes,
+                     "recommendedContext": recommended, "warnings": []},
                    {"engine": "llama", "path": str(file), "ref": ref, "backend": backend,
                     "size": stamp.st_size, "modified": stamp.st_mtime_ns})
 
@@ -582,25 +623,29 @@ class DesktopModels(TideDeployment):
             await self._stop_job()
 
     # (配置重算与下载分离，点击后再次确认路径、资源和版本。)
-    def _hub_catalog(self) -> list[dict]:
+    def _hub_catalog(self, selection: tuple[str, int] | None = None) -> list[dict]:
         return hub.catalog(self.device, self.weights, self.cache, _space,
-                           cpu_only=self.cpu_only, media=self.media)
+                           cpu_only=self.cpu_only, media=self.media, selection=selection)
 
     async def _hub_start(self, args: dict, *, saved: dict | None = None) -> None:
         self._check_storage()
         key = args.get("model")
         mirror = args.get("mirror", False)
         if (not isinstance(key, str) or key not in hub.MODELS or not isinstance(mirror, bool)
-                or set(args) - {"action", "ticket", "model", "mirror"}):
+                or set(args) - {"action", "ticket", "model", "mirror", "context"}):
             raise ValueError("无效的模型或下载来源。")
         await self._refresh_device(force=True)
-        item = next(row for row in self._hub_catalog() if row["id"] == key)
+        requested = hub.MODELS[key].capability.selected((saved or {}).get("requestedContext") if saved else args.get("context"))
+        items = self._hub_catalog((key, requested)) if requested else self._hub_catalog()
+        item = next(row for row in items if row["id"] == key)
+        item["requestedContext"] = requested
         if not item["available"]:
             raise ValueError("当前资源不足或目录不可用，请刷新后重新选择。")
         if not item["cached"] and self.sources.wait(mirror):
             raise ValueError("下载来源正在限流，请稍后再试或切换来源。")
         if saved is None:
-            if args.get("ticket") != item["ticket"]:
+            original = next(row for row in self._hub_catalog() if row["id"] == key) if requested else item
+            if args.get("ticket") != original["ticket"]:
                 raise ValueError("配置或缓存已变化，请刷新推荐后重试。")
         elif not item["cached"] or item["downloadBytes"] or saved.get("ref") != "hf-" + key:
             raise ValueError("文件或运行组件已变化，请从推荐列表重新选择。")
@@ -637,8 +682,6 @@ class DesktopModels(TideDeployment):
         if spec.get("hf"):
             folder = await self._engine(spec["backend"], cached_only=not plan["engineBytes"])
             await self._refresh_device(force=True)
-            if not hub.can_start(self.device, hub.MODELS[spec["hf"]], spec["backend"], plan["context"]):
-                raise ValueError("模型已保留，但当前运行余量不足。请刷新推荐后再启动。")
         else:
             folder = await self._engine("strata" if is_strata else spec["backend"])
         port = _free_port(spec["port"])
@@ -658,11 +701,15 @@ class DesktopModels(TideDeployment):
             env = child_env(self.root / "llama-home")
             env["LLAMA_API_KEY"] = key
             threads = spec.get("threads") or max(1, min(6, (os.cpu_count() or 4) // 2))
-            options = ["--reasoning", "off"] if spec.get("hf", "").startswith("q3-") else []
+            hf = spec.get("hf")
+            cap = hub.MODELS[hf].capability if hf else await asyncio.to_thread(read_context, file)
+            requested = cap.selected(plan.get("context") if hf else plan.get("requestedContext"))
+            launch_context = requested or (0 if not cap.maximum else plan["context"])
+            options = ["--reasoning", "off"] if hf and hf.startswith("q3-") else []
             self.job = ModelJob([
                 str(folder / "llama-server.exe"), "--host", "127.0.0.1", "--port", str(port),
                 "--model", str(file), "--alias", spec["ref"], "--offline", "--no-webui", "--jinja",
-                "--ctx-size", str(plan["context"]), "--parallel", "1", "--threads", str(threads),
+                *cap.args(launch_context), "--parallel", "1", "--threads", str(threads),
                 "--gpu-layers", "0" if spec["backend"] == "cpu" else "auto", *options,
             ], folder, env)
 
@@ -686,6 +733,14 @@ class DesktopModels(TideDeployment):
                     if items:
                         if not is_strata and spec["ref"] not in items:
                             raise ValueError("引擎没有加载所选模型。")
+                        if is_strata:
+                            actual_context = plan["context"]
+                        else:
+                            try:
+                                actual_context = await llama_context(port, key)
+                            except (httpx.HTTPError, TimeoutError):
+                                await asyncio.sleep(.35)
+                                continue
                         break
                 if code == 0 and is_strata and not job.owns(port):
                     raise ValueError("Strata 未在 Sunday 管理的端口上就绪。")
@@ -693,7 +748,10 @@ class DesktopModels(TideDeployment):
 
         model = items[0] if is_strata else spec["ref"]
         public = {"engine": spec["engine"], "model": model, "port": port, "name": plan["name"],
-                  "ref": spec["ref"], "context": plan["context"]}
+                  "ref": spec["ref"], "context": actual_context}
+        if not is_strata:
+            public.update(**cap.public(), maxOutputTokens=output_budget(actual_context),
+                          requestedContext=plan.get("requestedContext", 0), backend=spec["backend"])
         if spec.get("hf"):
             public.update(hf=spec["hf"], backend=spec["backend"], temperature=plan["temperature"],
                           threads=spec["threads"])
@@ -704,7 +762,9 @@ class DesktopModels(TideDeployment):
         atomic_write_text(self.file, json.dumps(registered, ensure_ascii=False))
         self.active = public
         self.endpoint = LiveEndpoint(spec["engine"], spec["ref"], f"http://127.0.0.1:{port}/v1",
-                                     model, key, lambda: job.owns(port))
+                                     model, key, lambda: job.owns(port),
+                                     context_window=0 if is_strata else actual_context,
+                                     output_budget=public.get("maxOutputTokens", 0))
         publish(self.endpoint)
         if is_strata or spec.get("hf"):
             self.memory_watch = asyncio.create_task(self._watch_memory(job))
@@ -775,7 +835,10 @@ class DesktopModels(TideDeployment):
                 if set(args) - ({"action","path"} if action=="tide_import" else {"action"}) or (action=="tide_import" and not args.get("path")):
                     raise ValueError("请选择支持的本机模型。")
                 picked = await asyncio.to_thread(tide_compact.import_path,args["path"]) if action=="tide_import" else None
-                await self._queue_tide(picked)
+                if picked is None:
+                    await self._queue_tide()
+                else:
+                    await self._plan_tide_import(picked)
                 return self._status()
             if action == "storage":
                 folder = _local_folder(args.get("path"))
@@ -792,8 +855,20 @@ class DesktopModels(TideDeployment):
                 mirror = args.get("mirror", False)
                 if not isinstance(mirror, bool) or (mirror and (spec["engine"] != "strata" or plan["gb"] <= 0)):
                     raise ValueError("不支持该下载来源。")
+                if spec.get("tideImport"):
+                    if mirror:
+                        raise ValueError("此导入计划不使用手选镜像。")
+                    picked = await asyncio.to_thread(tide_compact.import_path, spec["path"])
+                    if tide_compact._stamp(picked.stat()) != spec["stamp"]:
+                        raise ValueError("所选文件已变化，请重新选择。")
+                    await self._queue_tide(picked)
+                    return self._status()
                 if mirror:
                     spec = {**spec, "mirror": True}
+                if spec["engine"] == "llama" and "context" in args:
+                    cap = await asyncio.to_thread(read_context, Path(spec["path"]))
+                    requested = cap.selected(args["context"])
+                    plan = {**plan, "requestedContext": requested, "context": requested or plan["recommendedContext"]}
                 if spec["engine"] == "strata":
                     self._check_storage()
                 if plan["gb"] * 1e9 > _space(self.weights if spec["engine"] == "strata" else self.cache):
@@ -809,7 +884,8 @@ class DesktopModels(TideDeployment):
                         raise ValueError("模型记录不存在。")
                     if saved.get("tide"):
                         picked=await asyncio.to_thread(tide_compact.import_path,saved["path"]) if saved.get("path") else None
-                        await self._queue_tide(picked)
+                        await self._queue_tide(picked, previous_ref=args["ref"],
+                                               previous_digest=saved.get("strata_digest"))
                         return self._status()
                     if saved.get("hf"):
                         await self._hub_start({"model": saved["hf"]}, saved=saved)
@@ -819,7 +895,7 @@ class DesktopModels(TideDeployment):
                     else:
                         action, args = "plan", {"model": saved.get("tier")}
                 if action == "import":
-                    self._import(args.get("path"), args.get("backend"))
+                    await self._import(args.get("path"), args.get("backend"), args.get("requestedContext", 0))
                 elif action == "plan" and args.get("model") in TIERS:
                     self.loading = {"engine": "strata", "name": f"Qwen4-35B-A3B · {args['model']}", "context": 32768}
                     self._schedule(lambda: self._strata_plan(args["model"]), "plan")

@@ -49,19 +49,21 @@ def test_curated_pins_not_arbitrary_repos_or_commands():
 def test_ranking_uses_free_not_total_memory_and_actual_quantization(tmp_path):
     items = catalog(tmp_path)
     top = next(iter(items.values()))
-    assert top["id"] == "q3-8" and top["available"] and top["backend"] == "vulkan"
-    assert top["bytes"] == 5_027_783_488 and top["context"] == 8192
-    assert top["downloadBytes"] == top["bytes"] + ARCHIVES["vulkan"][2]
-    assert top["threads"] == 6 and top["gpuLayers"] == "auto"
-    assert top["vramNeedMiB"] + 1024 <= 9000 and top["ramNeedMiB"] < PC["ramFreeMiB"]
-    assert top["temperature"] == .7 and items["coder7"]["temperature"] == .2
-    assert items["q3-8-hq"]["backend"] == "cpu"
-    assert not items["q3-32"]["available"] and items["q3-32"]["reason"] == "memory"
-    assert catalog(tmp_path, {**PC, "vramFreeMiB": 6800})["q3-8"]["context"] < 8192
+    assert top["context"] >= 32768 and top["available"]
+    standard = items["q3-8"]
+    assert standard["bytes"] == 5_027_783_488 and standard["context"] == 32768
+    assert standard["backend"] == "cpu" and standard["gpuLayers"] == "0"
+    assert standard["downloadBytes"] == standard["bytes"] + ARCHIVES["cpu"][2]
+    assert standard["threads"] == 6 and standard["ramNeedMiB"] < PC["ramFreeMiB"]
+    assert standard["temperature"] == .7 and items["coder7"]["temperature"] == .2
+    assert items["q3-32"]["available"] and items["q3-32"]["memoryWarning"] == "memory"
+    assert catalog(tmp_path, {**PC, "vramFreeMiB": 6800})["q3-8"]["context"] == 32768
     for device in ({**PC, "vramFreeMiB": 1024}, {**PC, "vulkan": False}, {**PC, "gpu": ""}):
         assert all(x["backend"] == "cpu" for x in catalog(tmp_path, device).values())
-    assert not any(item["available"] for item in catalog(tmp_path, {}).values())
-    assert not any(item["available"] for item in catalog(tmp_path, {**PC, "commitFreeMiB": 1200}).values())
+    assert all(item["available"] and item["memoryWarning"] == "unknown"
+               for item in catalog(tmp_path, {}).values())
+    assert all(item["available"] and item["memoryWarning"] == "memory"
+               for item in catalog(tmp_path, {**PC, "commitFreeMiB": 1200}).values())
     assert catalog(tmp_path, {**PC, "vramFreeMiB": 0, "ramFreeMiB": 4200})["smol135"]["available"]
     assert catalog(tmp_path, cpu_only=True)["q3-8"]["backend"] == "cpu"
 
@@ -257,11 +259,12 @@ def test_missing_readings_and_saved_context_are_not_silently_overstated(tmp_path
     unknown = {**PC, "vramFreeMiB": None}
     assert all(item["backend"] == "cpu" for item in catalog(tmp_path, unknown).values())
     device = {**PC, "vramFreeMiB": 6800}
-    assert not hub.can_start(device, hub.MODELS["q3-8"], "vulkan", 8192)
-    assert hub.can_start(device, hub.MODELS["q3-8"], "vulkan", 2048)
-    assert hub.can_start(device, hub.MODELS["q3-8"], "cpu", 8192)
-    assert not hub.can_start(device, hub.MODELS["q3-8"], "cpu", 131072)
-    assert not hub.can_start({}, hub.MODELS["smol135"], "cpu", 4096)
+    selected = catalog(tmp_path, device, selection=("q3-8", 131072))["q3-8"]
+    assert selected["context"] == 131072 and selected["backend"] == "cpu"
+    assert selected["available"] and selected["memoryWarning"] == "memory"
+    assert catalog(tmp_path, device, selection=("q3-8", 2048))["q3-8"]["backend"] == "vulkan"
+    assert catalog(tmp_path, {}, selection=("smol135", 4096))["smol135"]["memoryWarning"] == "unknown"
+
 
 
 @pytest.mark.asyncio

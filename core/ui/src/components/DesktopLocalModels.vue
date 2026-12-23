@@ -13,15 +13,17 @@ import type { CoreSettingsModel, CoreSettingsProvider, CoreSettingsProviderPaylo
 
 type Engine = 'strata' | 'llama' | 'external'
 type Mode = Engine | 'hub'
-type Item = { ref: string; name: string; engine: Engine; hf?: string; tide?: boolean }
-type Live = Item & { model: string; port: number; context: number; temperature?: number; backend?: string; capability?: "multimodal" }
+type Item = { ref: string; name: string; engine: Engine; hf?: string; tide?: boolean; custom?: boolean }
+type Live = Item & { model: string; port: number; context: number; maxOutputTokens?: number; temperature?: number; backend?: string; capability?: "multimodal" }
 type Plan = { name: string; engine: Engine; ticket: string; gb: number; free: number; context: number;
-              engineMissing?: boolean; bundledVision?: boolean; warnings: string[]; backend?: string; folder?: string; bytes?: number }
+              engineMissing?: boolean; bundledVision?: boolean; warnings: string[]; backend?: string; folder?: string; bytes?: number;
+               contextNative?: number | null; contextMax?: number | null; contextOptions?: number[]; requestedContext?: number; recommendedContext?: number;
+               tideImport?: boolean; launchIssue?: string }
 type Device = { gpu?: string; ramMiB?: number; ramFreeMiB?: number; vramMiB?: number; vramFreeMiB?: number }
 type State = { disk?: { path: string; free: number; unavailable?: boolean; media?: string }; device?: Device;
                hub?: HubModel[] | null; cpuOnly?: boolean;
-               tideCompact?: { available: boolean; context: number; minFreeMiB: number; message: string };
-               loading?: { engine: Engine; name: string; context: number; hf?: string; backend?: string; tide?: boolean }
+               tideCompact?: { available: boolean; canImport?: boolean; context: number; minFreeMiB: number; message: string };
+               loading?: { engine: Engine; name: string; context: number; hf?: string; backend?: string; tide?: boolean; custom?: boolean }
                check?: { state: 'running' | 'unsupported' | 'error' | 'passed'; durationMs?: number } | null
                busy: boolean; enabled: boolean; active: Live | null; saved: Item[]; error: string;
                plan: Plan | null; phase?: string; progress?: number; elapsedSeconds?: number; cancelled?: boolean; items?: string[] }
@@ -46,6 +48,8 @@ const backend = ref('vulkan')
 const tier = ref('Compact')
 let unlistenTide: (() => void) | undefined
 const tideCompact = computed(() => tier.value === 'Compact' && state.value.tideCompact?.available === true)
+const canImportTide = computed(() => tier.value === 'Compact' &&
+  (state.value.tideCompact?.canImport === true || tideCompact.value))
 const port = ref(initialEngine === 'external' ? props.initialProvider?.base_url?.match(/:(\d+)\/v1$/)?.[1] || '8080' : '8080')
 const state = ref<State>({ busy: false, enabled: true, active: null, plan: null, saved: [], error: '' })
 const serviceIds = ref<string[]>([])
@@ -94,8 +98,16 @@ const duplicate = computed(() => !!registered.value && (
 ))
 const externalProviderId = computed(() => endpoint.value?.engine === 'external' ? boundProviders.value[0]?.id : undefined)
 const plan = computed(() => state.value.plan)
+const importContext = ref('')
+watch(() => plan.value?.ticket, () => { importContext.value = String(plan.value?.requestedContext || '') })
+const importTokens = computed(() => Number(importContext.value))
+const importContextValid = computed(() => importContext.value === '' ||
+  (Number.isInteger(importTokens.value) && importTokens.value > 0 &&
+    (!plan.value?.contextMax || importTokens.value <= plan.value.contextMax)))
+const ctx = (n: number) => n % 1024 === 0 ? (n / 1024) + 'K' : n.toLocaleString() + ' token'
 // (状态来自当前实例，不用固定机器参数模拟可用空间。)
 const current = computed(() => state.value.active || state.value.loading || plan.value)
+const currentIsCustom = computed(() => state.value.active?.custom ?? state.value.loading?.custom ?? plan.value?.tideImport ?? false)
 const engine = computed(() => current.value?.engine || mode.value)
 const managedFolder = computed(() => engine.value === 'strata' || mode.value === 'hub')
 const browsing = computed(() => mode.value === 'hub' && !current.value && !state.value.busy)
@@ -126,16 +138,17 @@ const toolMessage = computed(() => ({
 const accent = useId()
 const title = computed(() => {
   if (engine.value === 'external') return t('本地服务')
-  if (engine.value === 'strata') return 'Qwen4'
+  if (engine.value === 'strata') return currentIsCustom.value && current.value?.name ? current.value.name : 'Qwen4'
   return current.value?.name || 'GGUF'
 })
 const version = computed(() => current.value?.name.split(' ').at(-1) || tier.value)
-const isTideShown = computed(() => current.value?.tide === true || (!current.value && tideCompact.value))
+const isTideShown = computed(() => state.value.active?.tide === true || state.value.loading?.tide === true || plan.value?.tideImport === true || (!current.value && tideCompact.value))
 const cacheLabel = computed(() => engine.value === 'llama' ? 'llama.cpp' : (isTideShown.value ? 'Tide' : 'Strata'))
 const meters = (mib: number) => (mib / 1024).toFixed(1)
 
 const bytes = (gb: number) => gb >= 1 ? gb.toFixed(1) + ' GB' : Math.ceil(gb * 1000) + ' MB'
-const amount = computed(() => plan.value?.gb ? bytes(plan.value.gb) : t('无需下载模型'))
+const amount = computed(() => plan.value?.gb ? bytes(plan.value.gb) :
+  (plan.value?.tideImport ? t('模型配套已在本机') : t('无需下载模型')))
 const portValid = computed(() => /^[1-9]\d{3,4}$/.test(port.value) && Number(port.value) >= 1024 && Number(port.value) <= 65535)
 let timer: ReturnType<typeof setTimeout>
 let disposed = false
@@ -159,11 +172,11 @@ function changeMode(value: string) {
   revision++
 }
 
-function install(item: HubModel, mirror: boolean) {
+function install(item: HubModel, mirror: boolean, context = 0) {
   if (!item.available || inFlight.value || !browsing.value) return
   hubKey.value = item.id
   hubMirror.value = mirror
-  void send('hub_deploy', { model: item.id, ticket: item.ticket, mirror })
+  void send('hub_deploy', { model: item.id, ticket: item.ticket, mirror, ...(context ? { context } : {}) })
 }
 function refreshHub(cpu = !!state.value.cpuOnly) {
   void send('hub_refresh', { backend: cpu ? 'cpu' : 'auto' })
@@ -197,7 +210,7 @@ async function send(action: string, args: Record<string, unknown> = {}) {
     }
     else if (current.value && action !== 'discover') mode.value = current.value.engine
     else if (sequence === 1 && supportsHub.value && (initialHF || (!props.initialProvider && !result.tideCompact?.available))) mode.value = 'hub'
-    if (result.plan?.engine === 'strata') tier.value = version.value
+    if (result.plan?.engine === 'strata' && !result.plan.tideImport) tier.value = version.value
     if (result.items) {
       state.value.plan = null
       serviceIds.value = result.items
@@ -237,7 +250,7 @@ async function add() {
       api_type: 'openai-compatible', base_url: baseUrl.value,
       extra: { adapter_profile_id: 'openai-compatible', local_runtime: item.engine, local_ref: item.ref },
       models: [{ provider_id: externalProviderId.value || '', model_id: item.model, display_name: item.name,
-        context_window: item.context, max_output_tokens: item.hf ? Math.min(2048, item.context / 4) : item.engine === 'llama' ? 2048 : 4096,
+        context_window: item.context, max_output_tokens: item.engine === 'llama' ? (item.maxOutputTokens ?? Math.min(16384, Math.max(1, Math.floor(item.context / 8)))) : 4096,
         temperature: item.temperature ?? 0.2, thinking_supported: item.tide === true, thinking_budget: 0, enabled: true,
         capability: item.capability === 'multimodal' ? 'multimodal' : 'text', is_default: !!props.firstRun, ...(item.tide ? { extra: { adapter_profile_id: 'qwen' } } : {}) }],
       ...(props.firstRun ? { onboarding_request_id: requestId ||= crypto.randomUUID() } : {}),
@@ -298,9 +311,9 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
               <template v-else><Cpu :size="15" />{{ engine === 'external' ? 'OpenAI compatible' : cacheLabel }}</template>
             </div>
             <h2 :class="{ 'lm-long': title.length > 10 }">{{ title }}</h2>
-            <div v-if="engine === 'strata'" class="lm-meta">35B-A3B<span />{{ isTideShown ? "Compact v3" : version }}<span />{{ (current?.context || (isTideShown ? 262144 : 32768)) / 1024 }}K</div>
+            <div v-if="engine === 'strata'" class="lm-meta">35B-A3B<span />{{ currentIsCustom ? t('本机 .strata') : isTideShown ? "Compact v3" : version }}<template v-if="!currentIsCustom"><span />{{ (current?.context || (isTideShown ? 262144 : 32768)) / 1024 }}K</template></div>
             <div v-else-if="engine === 'llama'" class="lm-meta">
-              {{ (state.active?.backend || state.loading?.backend)?.toUpperCase() || (state.active ? 'llama.cpp' : (plan?.backend || backend).toUpperCase()) }}<span />{{ (current?.context || 8192) / 1024 }}K
+              {{ (state.active?.backend || state.loading?.backend)?.toUpperCase() || (state.active ? 'llama.cpp' : (plan?.backend || backend).toUpperCase()) }}<span />{{ current?.context ? ctx(current.context) : (plan ? t('由模型决定') : t('选择文件后识别上下文')) }}
             </div>
             <div v-else class="lm-meta">127.0.0.1<span />{{ t('此设备') }}</div>
           </div>
@@ -326,6 +339,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
               <Check :size="15" />{{ duplicate ? t('已在模型目录中') : t('添加到模型目录') }}
             </button>
           </div>
+          <p v-if="state.active.engine === 'llama' && state.active.context < 32768">{{ t('上下文较短，不推荐用于 Agent；仍可手动使用。') }}</p>
           <p v-if="registered?.enabled === false">{{ t('此模型已停用。请先在模型目录中启用，再到对话里选择。') }}</p>
           <p v-else-if="duplicate">{{ t('在对话的模型列表中选择此模型即可。') }}</p>
           <p v-else>{{ t('添加后，在对话的模型列表中选择它。不会替换当前模型。') }}</p>
@@ -339,22 +353,40 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
 
         <section v-else-if="plan && mode !== 'external'" class="lm-step">
           <div class="lm-between">
-            <h3>{{ t('预计下载') }}</h3>
+            <h3>{{ plan.tideImport ? t('准备本机 .strata') : t('预计下载') }}</h3>
             <b class="lm-amount">{{ amount }}</b>
           </div>
           <div v-if="plan.bytes" class="lm-between"><span>{{ t('原文件') }}</span>{{ bytes(plan.bytes / 1e9) }}</div>
+          <template v-if="plan.engine === 'llama'">
+            <label class="lm-between">
+              <span>{{ t('分配上下文（token）') }}</span>
+              <input v-model.trim="importContext" type="number" :min="1" :max="plan.contextMax || undefined"
+                :placeholder="plan.recommendedContext ? String(plan.recommendedContext) : t('由模型决定')" :list="plan.contextOptions?.length ? 'ctx-' + accent : undefined" data-local-context :disabled="inFlight" />
+              <datalist v-if="plan.contextOptions?.length" :id="'ctx-' + accent">
+                <option v-for="n in plan.contextOptions" :key="n" :value="n">{{ ctx(n) }}</option>
+              </datalist>
+            </label>
+            <p v-if="plan.contextNative">{{ t('原生') }} {{ ctx(plan.contextNative) }}
+              <template v-if="plan.contextMax && plan.contextMax > plan.contextNative"> · {{ t('可扩展至') }} {{ ctx(plan.contextMax) }}</template>
+            </p>
+            <p v-else>{{ t('此文件未声明上下文；留空由引擎决定，启动后显示实际值。') }}</p>
+            <p v-if="(importTokens || plan.context) > 0 && (importTokens || plan.context) < 32768">{{ t('上下文较短，不推荐用于 Agent；仍可手动使用。') }}</p>
+            <p v-if="!importContextValid" role="alert">{{ t('请输入模型支持的正整数 token 数。') }}</p>
+          </template>
           <p v-if="plan.bundledVision">{{ t('含约 0.9 GB 的视觉配套文件，本次只启用文本。') }}</p>
           <p v-if="plan.engineMissing">{{ t('另需下载显卡引擎，大小未计入上方估算。') }}</p>
-          <div v-if="plan.engine === 'strata' && plan.gb > 0" class="lm-between">
+          <div v-if="plan.engine === 'strata' && !plan.tideImport && plan.gb > 0" class="lm-between">
             <p>{{ t('无法连接 Hugging Face 时，可优先使用 hf-mirror.com 镜像。') }}</p>
             <SundaySwitch v-model="useMirror" data-local-mirror size="sm" :disabled="inFlight" :label="t('优先使用镜像')" />
           </div>
+          <p v-if="plan.tideImport">{{ t('原模型不会重新下载。只在需要时准备运行组件与模型配套。') }}</p>
+          <p v-if="plan.launchIssue" role="alert">{{ plan.launchIssue }}</p>
           <p v-if="plan.gb > plan.free" role="alert">{{ t('可用空间不足') }}</p>
           <p v-for="warning in plan.warnings" :key="warning">{{ warning }}</p>
           <div class="lm-between lm-rule">
             <button type="button" class="btn btn--quiet" :disabled="inFlight" @click="send('stop')">{{ t('重新选择') }}</button>
-            <button type="button" class="btn btn--primary" data-local-deploy :disabled="inFlight || plan.gb > plan.free" @click="send('deploy', { ticket: plan.ticket, ...(useMirror ? { mirror: true } : {}) })">
-              <Download v-if="plan.gb || plan.engineMissing" :size="15" /><Power v-else :size="15" />{{ plan.gb || plan.engineMissing ? t('下载并启动') : t('启动') }}
+            <button type="button" class="btn btn--primary" data-local-deploy :disabled="inFlight || !!plan.launchIssue || plan.gb > plan.free || (plan.engine === 'llama' && !importContextValid)" @click="send('deploy', { ticket: plan.ticket, ...(plan.engine === 'llama' ? { context: importTokens } : {}), ...(useMirror ? { mirror: true } : {}) })">
+              <Download v-if="plan.gb || plan.engineMissing" :size="15" /><Power v-else :size="15" />{{ plan.tideImport ? t('准备并尝试启动') : plan.gb || plan.engineMissing ? t('下载并启动') : t('启动') }}
             </button>
           </div>
         </section>
@@ -375,6 +407,10 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
                 <Download :size="15" />{{ t('下载并部署') }}
               </button>
             </div>
+            <p>{{ t('也可导入 Tide 兼容的 Qwen4-35B-A3B .strata 文件。选中的模型不会覆盖官方版本。') }}</p>
+          </template>
+          <template v-if="canImportTide">
+            <p v-if="!tideCompact">{{ state.tideCompact?.message }}</p>
             <div class="lm-between">
               <button type="button" class="btn btn--secondary" data-local-tide-drop :disabled="inFlight || preview || state.disk?.unavailable" @click="send('tide_drop_zone')">
                 <FileBox :size="15" />{{ t('拖入 .strata 文件') }}
@@ -387,7 +423,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); unlistenTide?.() })
               </button>
             </div>
           </template>
-          <div v-else class="lm-between lm-rule">
+          <div v-if="!canImportTide" class="lm-between lm-rule">
             <p>{{ t('检查不下载模型。缺少 Strata 组件时需下载约 64 MB。') }}</p>
             <button type="button" class="btn btn--primary" data-local-plan :disabled="inFlight || preview || state.disk?.unavailable" @click="send('plan', { model: tier })">
               {{ t('查看部署计划') }}<ArrowRight :size="15" />

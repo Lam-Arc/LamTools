@@ -23,6 +23,8 @@ class LiveEndpoint:
     owned: Callable[[], bool]
     # Only an owned managed backend can advertise a cold prefill allowance.
     first_reply_seconds: int | None = None
+    context_window: int = 0
+    output_budget: int = 0
 
 
 _live: LiveEndpoint | None = None
@@ -69,6 +71,21 @@ def managed_endpoint(url: str, extra: Any, model: str = "") -> LiveEndpoint:
             or (model and endpoint.model != model) or not endpoint.owned()):
         raise LocalModelUnavailableError("本地模型未启动或已切换，请到「模型与供应商 → 本地部署」启动对应模型。")
     return endpoint
+
+
+def has_active_gguf_context() -> bool:
+    return bool(_live is not None and _live.engine == "llama" and _live.context_window)
+
+
+def managed_model_limits(url: str, extra: Any, model: str) -> tuple[int, int] | None:
+    # GGUF only: Strata/Tide and third-party local servers keep their contracts.
+    if not model or _live is None or _live.engine != "llama" or not _live.context_window:
+        return None
+    try:
+        endpoint = managed_endpoint(url, extra, model)
+    except LocalModelUnavailableError:
+        return None
+    return endpoint.context_window, endpoint.output_budget
 
 
 def managed_provider_order(provider_id: str) -> tuple[int, str, str]:

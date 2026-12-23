@@ -16,6 +16,7 @@ from lamtools_core.config.provider_store import ProviderConfig, ProviderStore
 from lamtools_core.config.root import ensure_projects_root
 from lamtools_core.config.settings_store import get_setting
 from lamtools_core.llm.http_client import LLMConfig
+from lamtools_core.local_models.binding import has_active_gguf_context, managed_model_limits
 from lamtools_core.llm.profiles import (
     declared_reasoning_levels,
     load_adapter_profiles_from_dirs,
@@ -82,6 +83,8 @@ def load_llm_config(*, model_ref: str = "", work_root: str | None = None) -> LLM
         raise ValueError(
             f"provider base_url must be an absolute HTTP(S) URL for model: {ref}"
         )
+    window, output = managed_model_limits(base_url, provider.extra, model.model_id) or (
+        model.context_window, model.max_output_tokens)
     return LLMConfig(
         provider_name=provider.name,
         provider_id=provider.id,
@@ -92,8 +95,8 @@ def load_llm_config(*, model_ref: str = "", work_root: str | None = None) -> LLM
         model_id=model.model_id,
         display_name=model.display_name or model.model_id,
         notes=model.notes,
-        context_window=model.context_window,
-        max_output_tokens=model.max_output_tokens,
+        context_window=window,
+        max_output_tokens=output,
         temperature=model.temperature,
         thinking_supported=model.thinking_supported,
         thinking_budget=model.thinking_budget,
@@ -102,6 +105,17 @@ def load_llm_config(*, model_ref: str = "", work_root: str | None = None) -> LLM
         provider_extra=_provider_extra(provider),
         model_extra=model.to_extra(),
     )
+
+
+def active_gguf_context(model_ref: str, *, work_root: str | Path | None = None) -> int | None:
+    if not model_ref or not has_active_gguf_context():
+        return None
+    try:
+        config = load_llm_config(model_ref=model_ref, work_root=str(work_root) if work_root else None)
+    except ValueError:
+        return None  # normal model resolution still reports its own error
+    limits = managed_model_limits(config.base_url, config.provider_extra, config.model_id)
+    return limits[0] if limits else None
 
 
 def _provider_extra(provider: ProviderConfig) -> dict[str, Any]:
@@ -180,6 +194,8 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
     for m in models:
         entry = managed.get(m.id)
         provider = provider_map.get(m.provider_id) or provider_map.get(m.provider) or None
+        limits = provider and managed_model_limits(provider.base_url.rstrip("/"), provider.extra, m.model_id)
+        window, output = limits or (m.context_window, m.max_output_tokens)
         adapter_profile = _resolve_adapter_profile(
             LLMConfig(
                 provider_name=provider.name if provider is not None else m.provider,
@@ -190,8 +206,8 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
                 model_record_id=m.id,
                 model_id=m.model_id,
                 display_name=m.display_name,
-                context_window=m.context_window,
-                max_output_tokens=m.max_output_tokens,
+                context_window=window,
+                max_output_tokens=output,
                 temperature=m.temperature,
                 thinking_supported=m.thinking_supported,
                 thinking_budget=m.thinking_budget,
@@ -213,8 +229,8 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
                 **({"catalog_alias_of": entry.canonical_id} if entry and entry.canonical_id != m.id else {}),
                 "model_id": m.model_id,
                 "display_name": m.display_name,
-                "context_window": m.context_window,
-                "max_output_tokens": m.max_output_tokens,
+                "context_window": window,
+                "max_output_tokens": output,
                 "thinking_supported": m.thinking_supported,
                 "thinking_budget": m.thinking_budget,
                 "temperature": m.temperature,

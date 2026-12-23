@@ -225,3 +225,33 @@ it('counts explicitly keyless local providers as configured for first run but ne
   expect(credentialsConfigured(untrusted)).toBe(false)
   expect(credentialsConfigured(null)).toBe(false)
 })
+
+it('selects a Tide-compatible local .strata through the existing catalog and saves only the actual model name', async () => {
+  const available = {...empty,tideCompact:{available:false,canImport:true,context:262144,minFreeMiB:8600,message:'官方一键配置建议使用 12 GB'}}
+  const selected = {...available,plan:{name:'Distinct Local Pack',engine:'strata',tideImport:true,
+    ticket:'strata-plan',gb:0,free:50,context:0,warnings:['低于官方一键配置的显存估算。']}}
+  const imported = {...available,active:{engine:'strata',port:51670,ref:'tide-compact-v1-sha256-custom',
+    model:'sunday-tide-compact-custom',name:'Distinct Local Pack',context:262144,tide:true,custom:true}}
+  bridge.mockResolvedValueOnce(available).mockResolvedValueOnce(selected).mockResolvedValue(imported)
+  const save = vi.fn().mockResolvedValue(undefined)
+  const root = page(save)
+  await root.get('[data-local-models]').trigger('click')
+  await flushPromises()
+  expect(root.find('[data-local-tide-deploy]').exists()).toBe(false)
+  expect(root.text()).toContain('官方一键配置建议使用 12 GB')
+  expect(root.find('[data-local-tide-drop]').exists()).toBe(true)
+  await root.get('[data-local-tide-select]').trigger('click')
+  await flushPromises()
+  expect(bridge.mock.calls[1]).toEqual(['native_local_models',{action:'tide_select'}])
+  expect(root.text()).toContain('Distinct Local Pack')
+  expect(root.text()).not.toContain('256K')
+  expect(root.find('[data-local-save]').exists()).toBe(false)
+  expect(root.text()).toContain('低于官方一键配置的显存估算')
+  await root.get('[data-local-deploy]').trigger('click')
+  await flushPromises()
+  expect(bridge.mock.calls[2]).toEqual(['native_local_models',{action:'deploy',ticket:'strata-plan'}])
+  expect(save).not.toHaveBeenCalled()
+  await root.get('[data-local-save]').trigger('click')
+  await flushPromises()
+  expect(save.mock.calls[0][1].models).toEqual([expect.objectContaining({model_id:imported.active.model, display_name:imported.active.name})])
+})

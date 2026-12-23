@@ -12,6 +12,7 @@ from pathlib import Path
 from collections.abc import Mapping
 import re
 import shutil
+import struct
 import sys
 import tarfile
 import tempfile
@@ -30,7 +31,7 @@ REV = "7075570aadec5c33168c9295521d032bc2b83c48"
 # Official ModelScope tree with the same six byte-identical pinned payloads.
 MODELSCOPE_REV = "8014efb170c7a986101e11add614d17d8fc28ac2"
 BIN = "tide.exe"
-WORKER_SHA = "47c3dd6eff8eb0e8cc1f0762baa138305f878cb11648185908a37ced9acb1821"
+WORKER_SHA = "f6eec05ea383b5f844e914e88e4828f887c085015b4859f615d3555e2c83610d"
 ENGINE_SHA = "832fe5909c7da3be23bc439d02599d3cf2078050a2ea35cc9d53130b3cea49ec"
 SUPPORT_ARCH = (8, 9)
 MIN_DRIVER = (580, 65)
@@ -98,15 +99,24 @@ def gpu_snapshot() -> Gpu | None:
         return None
 
 
+def engine_supported(gpu: Gpu | None) -> bool:
+    if not gpu or (gpu.major, gpu.minor) != SUPPORT_ARCH:
+        return False
+    driver = re.match(r"^(\d+)\.(\d+)", gpu.driver)
+    return bool(driver and tuple(map(int,driver.groups())) >= MIN_DRIVER)
+
+
 def supported(gpu: Gpu | None) -> bool:
-    if not gpu or (gpu.major,gpu.minor)!=SUPPORT_ARCH or gpu.total<MIN_TOTAL:return False
-    driver=re.match(r"^(\d+)\.(\d+)",gpu.driver)
-    return bool(driver and tuple(map(int,driver.groups()))>=MIN_DRIVER)
+    return bool(engine_supported(gpu) and gpu and gpu.total >= MIN_TOTAL)
 
 
-def reason(gpu: Gpu | None) -> str:
-    if gpu is None or not supported(gpu):
-        return "Tide 初版只在 Windows x64、NVIDIA Ada 显卡（12 GB 级别）开放，需要新版 NVIDIA 驱动。"
+def reason(gpu: Gpu | None, *, imported: bool = False) -> str:
+    if not engine_supported(gpu):
+        return "此 Tide 引擎需要 NVIDIA Ada 显卡和 580.65 或更新的驱动。"
+    if imported:
+        return ""  # Stock VRAM estimates do not determine native compatibility.
+    if not supported(gpu):
+        return "官方一键配置建议使用 12 GB 级 NVIDIA Ada 显卡。仍可选择本机 .strata 文件。"
     if gpu.free<MIN_FREE:return "当前可用显存不足 8.4 GiB。请关闭占用显卡的应用后重试。"
     return ""
 
@@ -137,24 +147,118 @@ def bundle_check() -> Path:
     return f
 
 
-def import_path(value: str) -> Path:
-    if not isinstance(value,str) or value.startswith(("\\\\","//")) or "\0" in value:
-        raise ValueError("请拖入本机的 Compact v3 文件。")
-    f=Path(value)
-    if not f.is_absolute() or ".." in f.parts or f.suffix.lower()!=".strata" or any(":" in p for p in f.parts[1:]):
-        raise ValueError("请选择 Compact v3 的 .strata 主文件。")
+def _local_pack_path(value: str) -> Path:
+    if not isinstance(value, str) or value.startswith(("\\\\", "//")) or "\0" in value:
+        raise ValueError("请输入本机 .strata 文件路径。")
+    f = Path(value)
+    if not f.is_absolute() or ".." in f.parts or f.suffix.lower() != ".strata" or any(":" in p for p in f.parts[1:]):
+        raise ValueError("请选择本机的 .strata 模型文件。")
     try:
-        if f.resolve(strict=True)!=f or not f.is_file() or f.stat().st_size!=MODEL.size:
-            raise ValueError("不是此版本支持的 Compact v3 文件。")
-        if os.name=="nt":
-            drive=ctypes.WinDLL("kernel32").GetDriveTypeW
-            drive.argtypes=[ctypes.c_wchar_p];drive.restype=ctypes.c_uint
-            if drive(f.anchor) not in (2,3):raise ValueError("请使用本机磁盘上的模型文件。")
-        with f.open("rb") as s:
-            if s.read(8)!=b"STRATA\x00\x01":raise ValueError("文件不是有效的 .strata 模型。")
-    except (OSError,RuntimeError) as exc:
-        raise ValueError("无法读取该模型文件。") from exc
+        if f.resolve(strict=True) != f or not f.is_file():
+            raise ValueError("请选择磁盘上的原始 .strata 文件。")
+        if os.name == "nt":
+            drive = ctypes.WinDLL("kernel32").GetDriveTypeW
+            drive.argtypes = [ctypes.c_wchar_p]; drive.restype = ctypes.c_uint
+            if drive(f.anchor) not in (2, 3):
+                raise ValueError("请使用本机磁盘上的模型文件。")
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("无法读取所选模型文件。") from exc
     return f
+
+
+def _strata_header(header: bytes, size: int) -> None:
+    """Cheap compatibility sanity check; the installed converter validates tensors."""
+    if len(header) < 32 or header[:8] != b"STRATA\x00\x01":
+        raise ValueError("所选文件不是 Tide 可识别的 .strata 模型。")
+    nsec = struct.unpack_from("<H", header, 14)[0]
+    # Match the pinned Qwen4 reader: old table starts at 0x10, current at 0x20.
+    table = 0x20 if struct.unpack_from("<Q", header, 0x10)[0] < 4096 else 0x10
+    if nsec < 5 or table + nsec * 64 > len(header):
+        raise ValueError(".strata 分区表不完整，文件可能还没下载完。")
+    for i in range(nsec):
+        entry = table + i * 64
+        offset, length = struct.unpack_from("<QQ", header, entry)
+        sid = struct.unpack_from("<I", header, entry + 48)[0]
+        if (sid != i or offset > size or length > size - offset
+                or (length > 0 and offset < table + nsec * 64)
+                or (i in (0, 1, 3, 4) and not length)):
+            raise ValueError(".strata 分区数据不完整或格式不受支持。")
+
+
+def import_path(value: str) -> Path:
+    f = _local_pack_path(value)
+    try:
+        with f.open("rb") as stream:
+            _strata_header(stream.read(4096), os.fstat(stream.fileno()).st_size)
+    except OSError as exc:
+        raise ValueError("无法读取所选模型文件。") from exc
+    return f
+
+
+def tide_model_id(value: object) -> bool:
+    return isinstance(value, str) and (value == MODEL_ID or
+        re.fullmatch(re.escape(MODEL_ID) + r"-[0-9a-f]{32}", value) is not None)
+
+
+def _stamp(st: os.stat_result) -> tuple[int, int, int, int, int]:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+@dataclass(frozen=True)
+class ImportedPack:
+    path: Path
+    digest: str
+    stamp: tuple[int, int, int, int, int]
+
+    @property
+    def is_official(self) -> bool:
+        return self.digest == MODEL.digest
+
+    @property
+    def name(self) -> str:
+        return NAME if self.is_official else self.path.stem
+
+    @property
+    def ref(self) -> str:
+        return REF if self.is_official else f"{REF}-sha256-{self.digest[:32]}"
+
+    @property
+    def model_id(self) -> str:
+        return MODEL_ID if self.is_official else f"{MODEL_ID}-{self.digest[:32]}"
+
+    def check_unchanged(self) -> None:
+        try:
+            # Compare two handle snapshots. On Windows, directory-entry stat
+            # data can briefly lag an updated file handle.
+            with self.path.open("rb") as stream:
+                if _stamp(os.fstat(stream.fileno())) == self.stamp:
+                    return
+        except OSError:
+            pass
+        raise ValueError("导入期间 .strata 文件被修改、替换或移走，请重新选择。")
+
+
+async def identify_import(path: Path, progress) -> ImportedPack:
+    """Content identity (not publisher trust). Never compare custom packs to the official pin."""
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as stream:
+            stamp = _stamp(os.fstat(stream.fileno()))
+            header = stream.read(4096)
+            _strata_header(header, stamp[2])
+            digest.update(header)
+            progress("hf_check", 0)
+            while chunk := await asyncio.to_thread(stream.read, 4 * 1024 * 1024):
+                digest.update(chunk)
+                progress("hf_check", stream.tell() * 100 // stamp[2])
+            if stream.tell() != stamp[2] or _stamp(os.fstat(stream.fileno())) != stamp:
+                raise ValueError("导入期间 .strata 文件发生变化，请重新选择。")
+            progress("hf_check", 100)
+    except OSError as exc:
+        raise ValueError("无法读取所选模型文件。") from exc
+    result = ImportedPack(path, digest.hexdigest(), stamp)
+    result.check_unchanged()
+    return result
 
 
 def matches(f: Path, m: Model, *, read_full=False) -> bool:
@@ -165,30 +269,56 @@ def matches(f: Path, m: Model, *, read_full=False) -> bool:
         return False
 
 
-def candidates(weights: Path, picked: Path | None = None) -> dict[str,list[Path]]:
-    """Reuse known existing upstream storage before considering any new download."""
-    old=weights / "models" / FAMILY
-    alternate=old / "Qwen4-35B-A3B-Compact.strata"
-    c={m.filename:[old/m.filename,destination(weights/REF,m)] for m in (MODEL,PLE,*TOKENIZER)}
-    if picked is not None:c[MODEL.filename].insert(0,import_path(str(picked)))
-    c[MODEL.filename].insert(1 if picked else 0,alternate)
-    return c
+def candidates(weights: Path, picked: Path | None = None,
+               companion_roots: tuple[Path, ...] = ()) -> dict[str, list[Path]]:
+    """Prefer existing selected/managed storage; only the imported main is unpinned."""
+    old = weights / "models" / FAMILY
+    alternate = old / "Qwen4-35B-A3B-Compact.strata"
+    models = (PLE, *TOKENIZER) if picked is not None else (MODEL, PLE, *TOKENIZER)
+    paths = {m.filename: [old / m.filename, destination(weights / REF, m)] for m in models}
+    if picked is None:
+        paths[MODEL.filename].insert(0, alternate)
+    else:
+        for model in models:
+            paths[model.filename] += [picked.parent / model.filename]
+            for root in companion_roots:
+                if root != weights:
+                    paths[model.filename] += [root / "models" / FAMILY / model.filename,
+                                              destination(root / REF, model)]
+    return paths
 
 
-def missing_bytes(paths: dict[str,list[Path]]) -> int:
-    return sum(m.size for m in (MODEL,PLE,*TOKENIZER) if not any(matches(f,m) for f in paths[m.filename]))
+def missing_bytes(paths: dict[str, list[Path]]) -> int:
+    return sum(m.size for m in (MODEL, PLE, *TOKENIZER)
+               if m.filename in paths and not any(matches(f, m) for f in paths[m.filename]))
 
 
-async def acquire_models(weights: Path, picked: Path | None, progress) -> tuple[Path,Path,list[Path]]:
-    paths=candidates(weights,picked)
-    result=[]
+async def acquire_models(weights: Path, picked: Path | None, progress, *,
+                         companion_roots: tuple[Path, ...] = ()) -> tuple[Path, Path, list[Path]]:
+    paths = candidates(weights, picked, companion_roots)
+    models = (PLE, *TOKENIZER) if picked is not None else (MODEL, PLE, *TOKENIZER)
+    result = [picked] if picked is not None else []
     mirror: bool | None = None
     modelscope_revision: str | None = None
-    for m in (MODEL,PLE,*TOKENIZER):
-        existing=next((f for f in paths[m.filename] if matches(f,m)),None)
-        if existing:
-            await hf_download._check(existing,m,progress)
-            if not matches(existing,m):raise ValueError("模型文件校验后发生变化，请重试。")
+    for m in models:
+        existing = None
+        for file in paths[m.filename]:
+            if not matches(file, m):
+                continue
+            # Keep the official automatic-download verification behavior.
+            # A custom pack can have unrelated companion files alongside it;
+            # prefer a content-verified matching cache rather than the name.
+            try:
+                await hf_download._check(file, m, progress)
+            except (OSError, ValueError):
+                if picked is None:
+                    raise
+                continue
+            if not matches(file, m):
+                raise ValueError("模型文件校验后发生变化，请重试。")
+            existing = file
+            break
+        if existing is not None:
             result.append(existing)
         else:
             if mirror is None:
@@ -270,9 +400,14 @@ async def get_cuda(root: Path, cache: Path, progress):
         raise
 
 
-def prepared_folder(weights: Path, main: Path) -> Path:
-    provider=hashlib.sha256(os.path.normcase(str(main)).encode("utf-8")).hexdigest()[:24]
-    return weights/REF/"prepared"/provider
+def prepared_folder(weights: Path, main: Path, imported: ImportedPack | None = None) -> Path:
+    provider = hashlib.sha256(os.path.normcase(str(main)).encode("utf-8")).hexdigest()[:24]
+    root = weights / REF / "prepared"
+    # GGUF metadata/native pack embed the absolute source file path, not just
+    # content. A move preserves the deployed model ID but prepares a new view.
+    if imported is not None and not imported.is_official:
+        return root / "import" / imported.digest / provider
+    return root / provider
 
 
 # user:你加油，我希望我一觉醒来能在 constant 上用上 tide x Interact x tts x stt+(当前仅为显式指定本机资产的托管视觉接入，不下载或修改其他用户的部署。)
@@ -336,12 +471,13 @@ def configured_vision(root: Path, env: Mapping[str, str]) -> VisionAssets | None
     })
 
 def launch_profile(exe: Path, dlls: Path, trunk: Path, pack: Path, profile: Path, ple: Path, cwd: Path, port: int,
-                   *, vision: VisionAssets | None = None) -> dict:
+                   *, vision: VisionAssets | None = None, model_id: str = MODEL_ID,
+                   small_gpu: bool = False) -> dict:
     # (以留出显存为前提开放上下文上限，KV 分块增长，GPU 驻留窗口单独限制。)
-    result = dict(exe=str(exe),cwd=str(cwd),tokenizer=str(pack/"tokenizer"),model_name=MODEL_ID,port=port,
+    result = dict(exe=str(exe),cwd=str(cwd),tokenizer=str(pack/"tokenizer"),model_name=model_id,port=port,
                 args=["--pack",str(pack),"--native",str(trunk),"--native-dense-gguf",str(trunk),"--ple-gguf",str(ple),
-                      "--expert-profile",str(profile),"--expert-cache","auto","--prefill","1024",
-                      "--max-context",str(CTX),"--kv","int8","--kv-grow","--kv-resident","16384",
+                      "--expert-profile",str(profile),"--expert-cache","auto","--prefill","512" if small_gpu else "1024",
+                      "--max-context",str(CTX),"--kv","int8","--kv-grow","--kv-resident","8192" if small_gpu else "16384",
                       "--vram-reserve-mib","2560","--mmap-experts","--ple-io","direct","--spec","2",
                       "--suffix-draft","0","--lookup-max-t","0"],
                 arch="qwen4exp_q4_lite",lib_dirs=[str(dlls)],drafting="off",effort="off",thinking="off",mtp=False,

@@ -16,6 +16,7 @@ from typing import Any
 
 _logger = logging.getLogger(__name__)
 
+from lamtools_core.runtime.arrange_history import turn_snapshot_fields
 from lamtools_core.event import CollectingEventSink, CoreEvent, EventSink, RunItemEvent
 from lamtools_core.llm import ChatMessage, reasoning_level_from_legacy
 from lamtools_core.config.model_store import resolve_model_capability
@@ -503,9 +504,10 @@ def create_core_agent_operations(
             thread_snapshot_store=thread_snapshot_store,
             **publication,
         )
+        persisted_snapshot = snapshot is not None
         if snapshot is None:
             snapshot = core_events_to_snapshot(events, thread_id=thread_id)
-        return run_items, snapshot
+        return run_items, snapshot, persisted_snapshot
 
     async def turn_start(request: OperationRequest) -> OperationResult:
         thread_id = str(request.payload.get("thread_id") or request.payload.get("session_id") or "").strip()
@@ -857,6 +859,7 @@ def create_core_agent_operations(
                             model_id=runtime_options.model_id,
                             model_display_name=_model_display(runtime_options.model_id),
                             instructions=turn_instructions or spec.instructions,
+                            use_custom_system_prompt=turn_instructions is None,
                             reasoning_level=runtime_options.reasoning_level,
                             thinking_enabled=runtime_options.thinking_enabled,
                             thinking_budget=runtime_options.thinking_budget,
@@ -1048,7 +1051,7 @@ def create_core_agent_operations(
                           kernel_result.error or "",
                           len(kernel_result.steps),
                           _kernel_elapsed)
-            run_items, snapshot = await finish_turn_events(
+            run_items, snapshot, persisted_snapshot = await finish_turn_events(
                 sink.events, thread_id=thread_id, work_root=runtime_work_root,
             )
             # user:“有 goal 生效时，模型主动结束回合和起一个新的回合并追加”
@@ -1077,7 +1080,14 @@ def create_core_agent_operations(
                     "message": kernel_result.message,
                     "decision": kernel_result.decision,
                     "active_goal": active_goal,
-                    "snapshot": snapshot,
+                    **turn_snapshot_fields(
+                        snapshot, persisted=persisted_snapshot,
+                        arranged=(request.metadata.get("source") == "arrange"
+                                  and request.metadata.get("occurrence_id") == kernel_result.run_id
+                                  and bool(request.metadata.get("arrange_job_id"))),
+                        thread_id=kernel_result.session_id, run_id=kernel_result.run_id,
+                        turn_id=effective_turn_id or f"{kernel_result.session_id}:turn:{kernel_result.run_id}",
+                    ),
                     "run_items": [item.to_dict() for item in run_items],
                     "events": [event.to_dict() for event in sink.events],
                     **({"events_persisted_live": True} if app_event_hub is not None else {}),
@@ -1922,6 +1932,7 @@ def create_core_agent_operations(
                                 model_id=runtime_options.model_id,
                                 model_display_name=_model_display(runtime_options.model_id),
                                 instructions=turn_instructions or spec.instructions,
+                                use_custom_system_prompt=turn_instructions is None,
                                 reasoning_level=runtime_options.reasoning_level,
                                 thinking_enabled=runtime_options.thinking_enabled,
                                 thinking_budget=runtime_options.thinking_budget,
@@ -2389,6 +2400,7 @@ def create_core_agent_operations(
                             model_id=runtime_options.model_id,
                             model_display_name=_model_display(runtime_options.model_id),
                             instructions=turn_instructions or spec.instructions,
+                            use_custom_system_prompt=turn_instructions is None,
                             reasoning_level=runtime_options.reasoning_level,
                             thinking_enabled=runtime_options.thinking_enabled,
                             thinking_budget=runtime_options.thinking_budget,
@@ -2509,7 +2521,7 @@ def create_core_agent_operations(
                 return await lifecycle.finalize_failure(exc)
             events = [*approval_events, *sink.events]
             try:
-                run_items, snapshot = await finish_turn_events(
+                run_items, snapshot, _ = await finish_turn_events(
                     events, thread_id=thread_id, work_root=runtime_work_root, publish_resumed=True,
                 )
             except asyncio.CancelledError:
@@ -3397,7 +3409,11 @@ def _runtime_options_from_request(
             spec.metadata.get("shallow_thinking_enabled"),
         )
     )
-    context_window_tokens = _optional_int(
+    from lamtools_core.cli_commands.config import active_gguf_context
+
+    # A previously persisted 8K limit (or an older UI's request) must not
+    # compact a live GGUF turn before its actual engine window fills.
+    context_window_tokens = active_gguf_context(model_id, work_root=work_root) or _optional_int(
         payload.get("context_window_tokens"),
         payload.get("contextWindowTokens"),
         payload.get("context_window"),
@@ -3443,6 +3459,8 @@ def _runtime_options_from_state(spec: CoreAgentSpec, state: Any, work_root: str 
     runtime_snapshot = metadata.get("runtime_snapshot")
     snapshot = runtime_snapshot if isinstance(runtime_snapshot, dict) else {}
     model_id = str(snapshot.get("model_id") or metadata.get("model_id") or spec.default_model or "")
+    from lamtools_core.cli_commands.config import active_gguf_context
+
     temperature = _optional_float(metadata.get("temperature"))
     reasoning_level = str(snapshot.get("reasoning_level") or metadata.get("reasoning_level") or "").strip()
     thinking_enabled = _optional_bool(
@@ -3471,7 +3489,7 @@ def _runtime_options_from_state(spec: CoreAgentSpec, state: Any, work_root: str 
                 spec.metadata.get("shallow_thinking_enabled"),
             )
         ),
-        context_window_tokens=_optional_int(
+        context_window_tokens=active_gguf_context(model_id, work_root=work_root) or _optional_int(
             snapshot.get("context_window_tokens"),
             metadata.get("context_window_tokens"),
             metadata.get("context_window"),

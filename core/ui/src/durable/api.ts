@@ -107,7 +107,7 @@ export function createDurableApi(request: CoreDurableRequest): CoreDurableApi {
         })
     },
     listArrangeOccurrences(jobId) {
-      return operation<{ occurrences?: CoreArrangeOccurrence[] }>('arrange.occurrence.list', { job_id: jobId })
+      return operation<{ occurrences?: CoreArrangeOccurrence[] }>('arrange.occurrence.list', { job_id: jobId, include_result: false })
         .then(result => result.occurrences ?? [])
     },
   }

@@ -36,6 +36,7 @@ class ModelJob:
         self.process = spawn_in_job(cmd, cwd=cwd, env=env, creationflags=CREATE_NO_WINDOW, pipes=True)
         self.process.stdin.close()
         self.stdout = bytearray()
+        self.stderr = bytearray()
         self.readers = [Thread(target=self._read, args=(s, keep), daemon=True)
                         for s, keep in ((self.process.stdout, True), (self.process.stderr, False))]
         for t in self.readers:
@@ -47,6 +48,9 @@ class ModelJob:
                 if keep:
                     self.stdout.extend(chunk)
                     del self.stdout[:-512 * 1024]
+                else:
+                    self.stderr.extend(chunk)
+                    del self.stderr[:-8192]
         except (OSError, ValueError):
             pass
 
