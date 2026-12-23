@@ -2,15 +2,15 @@
   "schema": 1,
   "platform": "android",
   "package_name": "com.lamtools.sunday.core",
-  "version": "0.1.8",
-  "version_code": 1135,
+  "version": "0.1.9",
+  "version_code": 1136,
   "min_sdk": 26,
   "abis": [
     "arm64-v8a"
   ],
-  "size": 236426257,
-  "sha256": "11c52fa726ba700ce3ce091ec99803b3be8257bc6b7fbd3f16ba42fa3e7cb5ed",
-  "download_url": "https://github.com/Lam-Arc/LamTools/releases/download/android-v0.1.8-1135/Sunday-mobile-arm64.apk",
-  "release_notes": "手机更新独立于 Windows；应用内检查、校验和系统安装确认。首次从 1134 手动覆盖安装。",
-  "release_url": "https://github.com/Lam-Arc/LamTools/releases/tag/android-v0.1.8-1135"
+  "size": 236438545,
+  "sha256": "8acfb734de62cd8724329e3aa0509f57757c94102de9b88a6ee81cc99864a532",
+  "download_url": "https://github.com/Lam-Arc/LamTools/releases/download/android-v0.1.9-1136/Sunday-mobile-arm64.apk",
+  "release_notes": "## Sunday M 0.1.9 (1136)\n\n- 统一手机版应用界面的连续圆角。\n- 修复手机添加设备时过早超时的问题，区分手机网络准备、连接和电脑配对确认。\n- 适用于 Android 8.0 及以上、ARM64。已安装 Sunday M 0.1.8 的同签版本可在「设置 → 关于与更新」安装，保留应用数据。\n",
+  "release_url": "https://github.com/Lam-Arc/LamTools/releases/tag/android-v0.1.9-1136"
 }
