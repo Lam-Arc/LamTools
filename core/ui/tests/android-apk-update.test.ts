@@ -11,13 +11,21 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 describe('Sunday M package updates in the existing About & Updates surface', () => {
   it('wires the native mobile adapter for both Workbench modes, not through remote RPC', () => {
     const entry = read('../src/core-app/main-android.ts')
-    const app = read('../src/app/LamToolsApp.vue')
+    // Android Vite loads this complete overlay, not the otherwise-correct
+    // shared app. Asserting only the shared declaration missed three releases.
+    const vite = read('../vite.config.android-app.ts')
+    expect(vite).toContain("const override = resolve(__dirname, 'android', rel)")
+    const app = read('../android/app/LamToolsApp.vue')
     const phone = read('../src/core-app/AndroidApp.vue')
     expect(entry).toContain('localAppUpdate: createAndroidUpdate(invoke)')
     expect(entry).toMatch(/capabilities = peer === null \? localCapabilities : \{\s*\.\.\.localCapabilities/)
     expect(phone).toContain('<LamToolsApp :runtime="runtime"')
-    expect(app).toContain('props.runtime.capabilities.localAppUpdate ?? requestConfigOperation')
-    expect(app).toContain('updateAutoInstall.value = !props.runtime.capabilities.localAppUpdate')
+    const route = app.slice(app.indexOf('const updateState = useCoreUpdateState('), app.indexOf('status: updateStatus,'))
+    expect(route).toContain('const update = props.runtime.capabilities.localAppUpdate')
+    expect(route).toContain('return update(method, params)')
+    expect(route).not.toContain('requestConfigOperation')
+    expect(app).toContain('if (props.runtime.capabilities.localAppUpdate && readUpdateAutoCheck())')
+    expect(app).not.toContain('updateAutoInstall')
   })
 
   it('runs auto/manual check, downloads through native only and waits for Android confirmation', async () => {

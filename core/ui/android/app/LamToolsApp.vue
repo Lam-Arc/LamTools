@@ -5073,7 +5073,13 @@ async function requestConfigOperation(method: string, params: Record<string, unk
 }
 
 // ── 软件更新（设置 → 关于与更新；启动时静默自动检查）──
-const updateState = useCoreUpdateState(requestConfigOperation)
+const updateState = useCoreUpdateState((method, params) => {
+  // This APK always belongs to the phone, even while the Workbench is paired
+  // to a Windows computer. Never ask either Workbench to update the APK.
+  const update = props.runtime.capabilities.localAppUpdate
+  if (!update) return Promise.reject(new Error(t("手机更新服务不可用，请重启 Sunday M 后重试。")))
+  return update(method, params)
+})
 // 解构到 setup 顶层供模板使用（嵌套 ref 在模板中不会自动解包）
 const {
   status: updateStatus,
@@ -5122,14 +5128,11 @@ function installUpdateNow() {
 }
 
 // ── 更新卡片 ──
-// 窗口工具区的更新按钮只负责开门：真正的动作（下载 → 自动安装 → 自动重启）
-// 在卡片里走完。卡片从这里长出来，所以宿主把它按住的按钮元素交给它。
+// 卡片与「关于与更新」共用一次下载。Android 仅在用户点击安装后交给系统确认。
 const appRailRef = ref<{ updateButton?: HTMLElement | null } | null>(null)
 const updateCardOpen = ref(false)
 const showUpdateShortcut = computed(() => updateStatus.value === 'update_available' || updateCardOpen.value
   || ['downloading', 'downloaded', 'installing'].includes(updateInstallState.value))
-/** 本轮的下载是否来自卡片：只有它才在下载完成后自动安装。 */
-const updateAutoInstall = ref(false)
 const updateRailOrigin = computed(() => appRailRef.value?.updateButton ?? null)
 const updateCardState = computed<'idle' | 'downloading' | 'downloaded' | 'installing' | 'failed'>(() => {
   if (updateInstallState.value === 'downloading') return 'downloading'
@@ -5157,34 +5160,18 @@ function onUpdateConfirm(): void {
     return
   }
   if (updateInstallState.value === 'downloading' || updateInstallState.value === 'installing') return
-  updateAutoInstall.value = true
   startUpdateDownload()
 }
 
 /** 卡片上的「取消下载」：真的停掉传输；取消完卡片自己收回竖栏。 */
 function onUpdateCardCancel(): void {
-  updateAutoInstall.value = false
   void updateState.cancelDownload()
 }
 
-/** 卡片收起来了：传输继续跑，但不再自动安装（免得在用户干别的事时把应用退掉）。 */
+/** 按正常流程继续下载；安装仍由用户决定。 */
 function onUpdateCardClosed(): void {
   updateCardOpen.value = false
-  updateAutoInstall.value = false
 }
-
-// 下载并校验完成：卡片还开着才自动安装——用户点过一次「更新」，不该再点第二次。
-// 说明：(卡片已经关掉时，下载在后台完成就停在「已下载」，由用户挑
-// 时机点「立即安装」；不能在他正干活时把应用退掉。)
-watch(updateInstallState, (state) => {
-  if (state !== 'downloaded') return
-  if (updateAutoInstall.value && updateCardOpen.value) {
-    updateAutoInstall.value = false
-    installUpdateNow()
-    return
-  }
-  updateAutoInstall.value = false
-})
 
 function currentWorkRoot(): string {
   const session = sessions.value.find((item) => item.id === activeSessionId.value)
@@ -5832,8 +5819,8 @@ onMounted(() => {
   // when no settings surface is open.
   startConfigNoticePolling()
   void drainConfigNotices()
-  // 启动时静默检查更新（仅 Tauri 桌面环境，且用户未关闭「启动时自动检查更新」）
-  if ((window as any).__TAURI_INTERNALS__ && readUpdateAutoCheck()) {
+  // 启动时仅由手机自己的 APK 更新服务检查，遵循既有用户开关。
+  if (props.runtime.capabilities.localAppUpdate && readUpdateAutoCheck()) {
     void updateState.check()
   }
   // 说明：(进度属于主机、不属于某一张卡片：界面刚起来
