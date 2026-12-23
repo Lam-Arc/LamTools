@@ -1022,6 +1022,7 @@ const overlayInspectorStyle = computed(() => {
       maxHeight: 'calc(100dvh - 150px)',
       transform: 'translate(-50%, -50%)',
       borderRadius: '16px',
+      cornerShape: 'var(--sunday-g2-corner, round)',
       paddingBottom: 'var(--space-4)',
     }
   }

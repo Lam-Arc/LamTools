@@ -175,6 +175,7 @@
   height: var(--assistant-avatar-size, 28px);
   overflow: hidden;
   border-radius: var(--assistant-avatar-radius, 50%);
+  corner-shape: var(--assistant-avatar-corner, round);
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 12%, transparent);
   color: color-mix(in srgb, var(--theme-main-text, #f2efeb) 72%, transparent);
   font-size: calc(var(--assistant-avatar-size, 28px) * .42);

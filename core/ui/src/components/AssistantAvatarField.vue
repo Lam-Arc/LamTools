@@ -146,17 +146,20 @@ const cropDisplay = computed(() => (
 
 // 说明：
 // (设置里的预览与裁切圈都按同一份尺寸/圆角率画，所见即消息区所得)
+const avatarCorner = computed(() => props.roundness >= 100 ? 'round' : 'var(--sunday-g2-corner, round)')
 const previewStyle = computed<Record<string, string>>(() => {
   const size = Math.min(72, Math.max(16, props.size))
   return {
     width: `${size}px`,
     height: `${size}px`,
     borderRadius: `${props.roundness / 2}%`,
+    cornerShape: avatarCorner.value,
     fontSize: `${Math.max(10, Math.round(size * 0.42))}px`,
   }
 })
 const cropRingStyle = computed<Record<string, string>>(() => ({
   borderRadius: `${props.roundness / 2}%`,
+  cornerShape: avatarCorner.value,
 }))
 
 const cropImageStyle = computed<Record<string, string>>(() => {

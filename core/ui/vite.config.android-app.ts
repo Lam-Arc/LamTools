@@ -1,7 +1,11 @@
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { resolve, relative, isAbsolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
+import { androidContinuousCorners } from './scripts/android-continuous-corners.mjs';
+
+const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
 // 说明： Keep Android deltas on the existing Android
 // build entry. Resolve their imports against the shared UI tree, not a second copy.
@@ -25,6 +29,7 @@ function androidSources() {
 const remoteBackend = process.env.SUNDAY_REMOTE_BACKEND ?? '';
 
 export default defineConfig({
+  css: { postcss: { plugins: [androidContinuousCorners()] } },
   plugins: [androidSources(), vue(), {
     name: 'sunday-android-remote-backend-identity',
     apply: 'build',

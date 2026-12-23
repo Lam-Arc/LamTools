@@ -758,6 +758,7 @@ watch(
         border: '2px dashed color-mix(in srgb, var(--blue, #3b82f6) 88%, transparent)',
         boxSizing: 'border-box',
         borderRadius: 'var(--radius)',
+        cornerShape: 'var(--sunday-g2-corner, round)',
         pointerEvents: 'none',
         zIndex: 'calc(var(--z-composer, 40) + 2)',
       }"
@@ -779,6 +780,7 @@ watch(
         border: '2px dashed color-mix(in srgb, var(--theme-main-text) 55%, transparent)',
         boxSizing: 'border-box',
         borderRadius: 'var(--radius)',
+        cornerShape: 'var(--sunday-g2-corner, round)',
         pointerEvents: 'none',
         zIndex: 50,
       }"

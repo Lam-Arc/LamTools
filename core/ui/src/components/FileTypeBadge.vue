@@ -33,6 +33,7 @@ const badgeStyle = computed(() => ({
   width: `${props.size}px`,
   height: `${props.size}px`,
   borderRadius: '30%',
+  cornerShape: 'var(--sunday-g2-corner, round)',
   background: badge.value.background,
   color: badge.value.color,
 }))

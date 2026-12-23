@@ -1308,6 +1308,7 @@ const assistantAvatarVisible = computed(() => assistantAvatarSrc.value !== '' ||
 // 说明：
 // (尺寸直接以 px 生效；圆角率 100 对应 50% 半径＝圆形，0 为方形)
 const assistantAvatarStyle = computed<Record<string, string>>(() => ({
+  '--assistant-avatar-corner': assistantDisplayPreferences.avatarRoundness >= 100 ? 'round' : 'var(--sunday-g2-corner, round)',
   '--assistant-avatar-size': `${assistantDisplayPreferences.avatarSize}px`,
   '--assistant-avatar-radius': `${assistantDisplayPreferences.avatarRoundness / 2}%`,
 }))

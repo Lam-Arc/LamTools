@@ -48,3 +48,9 @@
     var(--native-keyboard-inset, 0px)
   );
 }
+
+/* Vue Flow's default nodes can be shown by the workflow editor. Its circular
+   connection handles retain the vendor's intended shape. */
+.vue-flow__node-default, .vue-flow__node-input, .vue-flow__node-output {
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
