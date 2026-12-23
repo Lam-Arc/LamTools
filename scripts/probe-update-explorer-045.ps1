@@ -136,11 +136,24 @@ Move-Item -LiteralPath $receiptTemp -Destination $f.receipt
     return $native
 }
 function Write-SundayExplorerCoreEvidence([string]$EvidencePath,[int]$HostId,[string]$CorePath) {
-    $core=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$HostId" -ErrorAction Stop |
-        Where-Object ExecutablePath -IEQ $CorePath)
-    if ($core.Count -ne 1) { throw 'Could not identify the previous packaged Core started by the Explorer-launched host' }
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        if (!(Get-Process -Id $HostId -ErrorAction SilentlyContinue)) {
+            throw 'Previous packaged Host exited before it started its own Core.'
+        }
+        $children=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$HostId" -ErrorAction Stop)
+        $core=@($children | Where-Object ExecutablePath -IEQ $CorePath)
+        if ($core.Count -gt 1) { throw 'Previous packaged Host started more than one matching Core.' }
+        if ($core.Count -eq 1) { break }
+        Start-Sleep -Milliseconds 350
+    } while ($watch.Elapsed.TotalSeconds -lt 90)
+    if ($core.Count -ne 1) {
+        $names=($children | ForEach-Object {$_.Name}) -join ', '
+        throw "Previous packaged Host did not start its exact Core within 90 seconds. Direct children: $names"
+    }
     $proof=Get-Content -LiteralPath $EvidencePath -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
     $proof.initial_core_pid=$core[0].ProcessId
+    $proof.initial_core_probe_elapsed_ms=[int]$watch.Elapsed.TotalMilliseconds
     $proof.initial_core_job=[SundayQaExplorerProcess]::Job($core[0].ProcessId)
     $proof | ConvertTo-Json | Set-Content -LiteralPath $EvidencePath -Encoding utf8NoBOM
 }

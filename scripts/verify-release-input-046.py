@@ -63,10 +63,19 @@ def download(row, output, expected):
 
 
 def main():
+    qa_branch = "refs/heads/sunday/windows-release-0.4.6-explorer-ready-proof"
+    approved_original = "af72a73422b2b3b23be2a29ecdf299adbd6c3eda"
+    observed = os.environ.get("GITHUB_SHA", "")
+    check(re.fullmatch(r"[a-f0-9]{40}", observed), "Invalid workflow checkout")
+    own_head = subprocess.check_output(["git","rev-parse","HEAD"], text=True, timeout=15).strip()
+    parent = subprocess.check_output(["git","rev-parse","HEAD^"], text=True, timeout=15).strip()
+    change = set(subprocess.check_output(["git","diff","--name-only","--no-renames",parent,own_head], text=True, timeout=15).splitlines())
+    check(own_head == observed and parent == approved_original and change == set(['.github/workflows/release.yml', 'scripts/probe-update-explorer-045.ps1', 'scripts/verify-release-input-046.py']),
+          "Supplement may modify only the exact Explorer QA, not runtime source")
     check(
         os.environ.get("GITHUB_REPOSITORY") == REPO
         and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-        and os.environ.get("GITHUB_REF") == "refs/heads/sunday/windows-release-0.4.6"
+        and os.environ.get("GITHUB_REF") == qa_branch
         and re.fullmatch(r"[a-f0-9]{40}", os.environ.get("GITHUB_SHA", "")),
         "Repository, event, staging branch or revision mismatch",
     )
@@ -88,7 +97,7 @@ def main():
     releases = api(BASE + "?per_page=50")
     matching = [row for row in releases if row["tag_name"] == f"v{VERSION}"]
     check(len(matching) == 1 and matching[0]["draft"] and not matching[0]["prerelease"]
-          and matching[0]["target_commitish"] == os.environ["GITHUB_SHA"],
+          and matching[0]["target_commitish"] == approved_original,
           "The approved existing stable draft must still target the exact frozen product")
     rows = {row["name"]: row for row in matching[0]["assets"]}
     check(set(rows) == set(expected), "Draft asset set differs from approved pins")
