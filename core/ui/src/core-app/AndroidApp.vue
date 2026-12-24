@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Monitor } from 'lucide-vue-next'
 import { nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import LamToolsApp from '@/app/LamToolsApp.vue'
 import { readDevices, remoteStatus, reserveDesktopRemote, saveConnectedDevice, type DesktopLinkReservation, type PairedDevice } from '@/app/remoteSession'
@@ -50,7 +49,6 @@ let openingDesktop: { controller: AbortController } | undefined
 let desktopEntry = 0
 const devicesOpen = ref(false)
 const connecting = shallowRef<{ device?: PairedDevice; initialAction?: 'scan' | 'paste' }>()
-const desktopButton = ref<HTMLButtonElement>()
 let deviceTrigger: HTMLElement | undefined
 type PendingDiagnostic = { peer: string; handle: RemoteAttempt }
 let pendingDiagnostic: PendingDiagnostic | undefined
@@ -147,12 +145,6 @@ function desktopAttemptDiagnostics(peer: string) {
 }
 
 // 说明：(在现有 Sunday 环境开启会话，锁定设备和传输，不用第二个 ID 或密码)。
-function openDesktop() {
-  if (desktopSession.value || openingDesktop || connecting.value || devicesOpen.value) return
-  const peer = props.runtime.capabilities.remote?.peer
-  if (!peer) desktopWorkbenchOwnership.begin()
-  devicesOpen.value = true
-}
 
 provide(pairedDeviceDesktopAction, (device) => {
   if (desktopSession.value || openingDesktop || connecting.value) return
@@ -327,7 +319,7 @@ async function restoreDeviceFocus() {
   await nextTick()
   if (desktopSession.value || connecting.value || devicesOpen.value) return
   if (trigger?.isConnected) trigger.focus()
-  else desktopButton.value?.focus()
+  else document.querySelector<HTMLElement>('[data-mobile-nav="settings"]')?.focus()
 }
 function closeConnect() {
   finishPendingAttempt('device-link-aborted')
@@ -384,21 +376,13 @@ async function closeDevices() {
   retireDesktopLink()
   devicesOpen.value = false
   await nextTick()
-  desktopButton.value?.focus()
+  document.querySelector<HTMLElement>('[data-mobile-nav="settings"]')?.focus()
 }
 </script>
 
 <template>
   <div :inert="!!desktopSession || !!connecting || devicesOpen" style="display: contents">
-    <LamToolsApp :runtime="runtime" :mobile-dialog-open="!!desktopSession || !!connecting || devicesOpen">
-      <template #mobile-chat-tools>
-        <div class="android-remote-actions">
-          <button ref="desktopButton" class="quiet-button android-remote-desktop-entry" type="button" data-mobile-remote-desktop @click="openDesktop">
-            <Monitor :size="16" aria-hidden="true" />{{ t('远程桌面') }}
-          </button>
-        </div>
-      </template>
-    </LamToolsApp>
+    <LamToolsApp :runtime="runtime" :mobile-dialog-open="!!desktopSession || !!connecting || devicesOpen" />
   </div>
   <AndroidRemoteDevices
     v-if="devicesOpen" v-show="!desktopSession && !connecting" :suspended="!!desktopSession || !!connecting"
@@ -425,7 +409,4 @@ async function closeDevices() {
   />
 </template>
 
-<style scoped>
-.android-remote-actions { display: inline-flex; align-items: stretch; }
-.android-remote-desktop-entry { display: inline-flex; align-items: center; gap: var(--space-2, 6px); min-height: 44px; white-space: nowrap; }
-</style>
+

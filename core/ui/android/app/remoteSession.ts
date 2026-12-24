@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { isUsable, explainStatus } from '@/app/remoteReconnect.ts'
 import { remoteAttemptId } from '@/core-app/androidRemoteFlow'
 
 /**
@@ -100,6 +101,7 @@ type DialFlight = {
   owner?: DesktopDialOwner
   previous?: number
   issued: boolean
+  attemptId?: string
   promise: Promise<DialProof | null>
 }
 type DesktopDialOwner = {
@@ -115,6 +117,8 @@ export interface DesktopLinkReservation {
 
 let inflightDial: DialFlight | undefined
 let desktopDialOwner: DesktopDialOwner | undefined
+let manualDeviceMutation = false
+export function isRuntimeDeviceChanging(): boolean { return manualDeviceMutation }
 
 function visible(): boolean {
   return typeof document === 'undefined' || !document.hidden
@@ -157,7 +161,7 @@ function singleDial(run: (flight: DialFlight) => Promise<DialProof | null>, owne
  * before mounting or waiting for IPC; an already-issued ambient native dial cannot
  * be renamed after the fact or competed with. No native call occurs here. */
 export function reserveDesktopRemote(peer: string): DesktopLinkReservation | undefined {
-  if (!peer || !visible() || desktopDialOwner || inflightDial?.issued) return undefined
+  if (!peer || !visible() || manualDeviceMutation || desktopDialOwner || inflightDial?.issued) return undefined
   const owner: DesktopDialOwner = { peer, resumeTicket: readResumeTicket(), controller: new AbortController() }
   desktopDialOwner = owner
   return {
@@ -229,6 +233,7 @@ export function reserveDesktopRemote(peer: string): DesktopLinkReservation | und
 }
 
 export function ensureRemote(budgetMs = 5000, pinnedPeer?: string, signal?: AbortSignal): Promise<string | null> {
+  if (manualDeviceMutation) return Promise.resolve(null)
   const reserved = desktopDialOwner
   const flight = inflightDial
   if (reserved) {
@@ -244,30 +249,33 @@ export function ensureRemote(budgetMs = 5000, pinnedPeer?: string, signal?: Abor
   }
   if (flight?.owner) return Promise.resolve(null)
   const ordinary = flight ?? singleDial(f => dialRemote(f, budgetMs, pinnedPeer, signal))
-  return ordinary.promise.then(result => !desktopDialOwner && !signal?.aborted &&
+  return ordinary.promise.then(result => !manualDeviceMutation && !desktopDialOwner && !signal?.aborted &&
     (!pinnedPeer || result?.peer === pinnedPeer) ? result?.peer ?? null : null)
 }
 
 async function dialRemote(flight: DialFlight, budgetMs: number, pinnedPeer?: string, signal?: AbortSignal): Promise<DialProof | null> {
-  const allowed = () => inflightDial === flight && !desktopDialOwner && !signal?.aborted
+  const allowed = () => inflightDial === flight && !manualDeviceMutation && !desktopDialOwner && !signal?.aborted
   if (!allowed()) return null
   const status = await remoteStatus()
   if (!allowed() || (pinnedPeer && (status?.reason === 'device_rejected' ||
       (status?.peer && status.peer !== pinnedPeer) || !visible()))) return null
-  if (status?.connected && !status.connecting) return { peer: status.peer ?? '' }
+  const selected = ticketDeviceId(readResumeTicket() || readTicket())
+  if (status?.connected && !status.connecting) return status.peer && status.peer === (pinnedPeer || selected) ? { peer: status.peer } : null
   if (status?.connecting) {
-    const peer = await waitForTunnel(budgetMs, pinnedPeer, signal, allowed)
+    const peer = await waitForTunnel(budgetMs, pinnedPeer || selected || undefined, signal, allowed)
     return allowed() && peer !== null ? { peer } : null
   }
   const resume = readResumeTicket()
   const ticket = pinnedPeer ? (resume.startsWith('sunday1:') ? resume : '') : (resume || readTicket())
   if (!ticket || !allowed()) return null
   try {
-    const args: Record<string, unknown> = { ticket, name: 'Phone', timeoutMs: budgetMs, ...(pinnedPeer ? { expectedPeer: pinnedPeer } : {}) }
+    const expectedPeer = pinnedPeer || (ticket.startsWith('sunday1:') ? ticketDeviceId(ticket) : '')
+    flight.attemptId = remoteAttemptId()
+    const args: Record<string, unknown> = { ticket, name: 'Phone', timeoutMs: budgetMs, connectAttempt: flight.attemptId, ...(expectedPeer ? { expectedPeer } : {}) }
     flight.issued = true
     const result = await invoke<{ peer?: string; resume?: string }>('p2p_connect', args)
     if (!allowed() || (pinnedPeer && (result?.peer !== pinnedPeer || !visible() || readResumeTicket() !== ticket))) return null
-    if (typeof result?.resume === 'string' && result.resume) saveResumeTicket(result.resume)
+    if (typeof result?.resume === 'string' && result.resume && (!expectedPeer || ticketDeviceId(result.resume) === expectedPeer)) saveResumeTicket(result.resume)
     return { peer: result?.peer ?? '' }
   } catch {
     return null
@@ -347,8 +355,9 @@ function writeDevices(devices: PairedDevice[]): void {
 export function rememberDevice(ticket: string, name: string): void {
   const id = ticketDeviceId(ticket)
   if (!id) return
+  const previous = readDevices().find(device => device.id === id)
   const rest = readDevices().filter((device) => device.id !== id)
-  writeDevices([{ id, name: name || '电脑', ticket }, ...rest].slice(0, 8))
+  writeDevices([{ id, name: name || previous?.name || '电脑', ticket }, ...rest])
 }
 
 export function forgetDevice(id: string): void {
@@ -412,4 +421,124 @@ export function saveKeepAlivePref(value: boolean): void {
   } catch {
     // 存储不可用只影响下一次启动的默认值，这一次仍然生效。
   }
+}
+
+
+const ALIASES_KEY = 'sunday.p2p.aliases'
+export type DeviceName = { id: string; name: string }
+export type RuntimeDevice = DeviceName & { hostname: string; alias?: string; saved?: PairedDevice; trusted?: boolean; identity?: string }
+
+export function readDeviceAliases(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(ALIASES_KEY) || '{}') || {} } catch { return {} }
+}
+export function renameDeviceAlias(id: string, alias: string): void {
+  const aliases = readDeviceAliases()
+  if (alias.trim()) aliases[id] = alias.trim()
+  else delete aliases[id]
+  localStorage.setItem(ALIASES_KEY, JSON.stringify(aliases))
+  window.dispatchEvent(new Event('sunday:paired-devices-changed'))
+}
+export function shortDeviceId(id: string): string {
+  return id.length > 12 ? id.slice(0, 6) + '…' + id.slice(-4) : id
+}
+export function mergeRuntimeDevices(trusted: DeviceName[], revoked: DeviceName[], saved: PairedDevice[], aliases: Record<string, string>): RuntimeDevice[] {
+  const denied = new Set(revoked.map(item => item.id))
+  const known = new Map<string, RuntimeDevice>()
+  for (const item of trusted) if (item.id && !denied.has(item.id)) {
+    const hostname = item.name || shortDeviceId(item.id)
+    known.set(item.id, { id: item.id, name: aliases[item.id] || hostname, hostname, alias: aliases[item.id], trusted: true })
+  }
+  for (const item of saved) if (item.id && !denied.has(item.id)) {
+    const previous = known.get(item.id)
+    const hostname = item.name || previous?.hostname || shortDeviceId(item.id)
+    known.set(item.id, { ...previous, id: item.id, name: aliases[item.id] || hostname, hostname, alias: aliases[item.id], saved: item })
+  }
+  const rows = [...known.values()]
+  return rows.map(row => ({ ...row, identity: rows.some(item => item.id !== row.id && item.name === row.name) ? shortDeviceId(row.id) : undefined }))
+}
+export async function listRuntimeDevices(): Promise<RuntimeDevice[]> {
+  const result = await invoke<{ devices?: DeviceName[]; revoked?: DeviceName[] }>('p2p_devices')
+  return mergeRuntimeDevices(result.devices || [], result.revoked || [], readDevices(), readDeviceAliases())
+}
+export function runtimeDeviceName(id: string): string {
+  return readDeviceAliases()[id] || readDevices().find(item => item.id === id)?.name || shortDeviceId(id)
+}
+function beginDeviceMutation(): void {
+  if (manualDeviceMutation || desktopDialOwner) throw new Error('设备正在切换或使用远程桌面，请结束当前操作后重试。')
+  manualDeviceMutation = true
+}
+async function stopAmbientDial(): Promise<void> {
+  const flight = inflightDial
+  if (!flight) return
+  if (!flight.issued) { inflightDial = undefined; return }
+  if (flight.attemptId) await invoke('p2p_cancel_connect_attempt', { connectAttempt: flight.attemptId })
+  await flight.promise
+}
+async function dialDevice(device: PairedDevice): Promise<void> {
+  const result = await invoke<{ peer?: string; resume?: string; name?: string }>('p2p_connect', {
+    ticket: device.ticket, name: 'Phone', expectedPeer: device.id, timeoutMs: 45_000, connectAttempt: remoteAttemptId(),
+  })
+  if (result.peer !== device.id) throw new Error('连接身份与所选设备不一致。')
+  const status = await remoteStatus()
+  if (status?.peer !== device.id || !isUsable(status)) throw new Error(explainStatus(status) || '电脑上的 Sunday 尚未准备好。')
+  const resume = result.resume?.startsWith('sunday1:') && ticketDeviceId(result.resume) === device.id ? result.resume : device.ticket
+  saveConnectedDevice(device.ticket, resume, result.name || device.name)
+}
+function durableDevice(id: string): PairedDevice | undefined {
+  return readDevices().find(item => item.id === id && item.ticket.startsWith('sunday1:') && ticketDeviceId(item.ticket) === id)
+}
+async function syncDeviceService(): Promise<void> {
+  try { await invoke('connection_service_set', { enabled: Boolean(readTicket()) && readKeepAlivePref() }) } catch { /* optional service */ }
+}
+function clearAutomaticSwitch(): void {
+  try { sessionStorage.removeItem('sunday.p2p.switched') } catch { /* optional */ }
+}
+export async function switchRuntimeDevice(id: string): Promise<void> {
+  beginDeviceMutation()
+  const oldTicket = readTicket(), oldResume = readResumeTicket()
+  const oldId = ticketDeviceId(oldResume || oldTicket)
+  const device = id === 'local' ? undefined : durableDevice(id)
+  let disconnected = false
+  try {
+    if (id !== 'local' && !device) throw new Error('这台设备没有可用的连接记录，请重新配对。')
+    await stopAmbientDial()
+    await invoke('p2p_disconnect')
+    disconnected = true
+    if (device) await dialDevice(device)
+    else activateDevice(null)
+    clearAutomaticSwitch()
+    await syncDeviceService()
+  } catch (cause) {
+    if (disconnected) {
+      saveTicket(oldTicket); saveResumeTicket(oldResume)
+      try {
+        await invoke('p2p_disconnect')
+        const old = durableDevice(oldId)
+        if (old) await dialDevice(old)
+        saveTicket(oldTicket); saveResumeTicket(oldResume)
+      } catch (restore) {
+        throw new Error('切换失败：' + String(cause) + '；原设备暂未恢复：' + String(restore))
+      }
+    }
+    throw new Error('切换失败：' + String(cause))
+  } finally { manualDeviceMutation = false }
+}
+/** Returns true when the workbench must reload locally; removing another ID leaves it alone. */
+export async function removeRuntimeDevice(id: string, activeId: string): Promise<boolean> {
+  beginDeviceMutation()
+  try {
+    const selected = ticketDeviceId(readResumeTicket() || readTicket())
+    const affectsSelection = id === activeId || id === selected
+    if (affectsSelection) await stopAmbientDial()
+    await invoke('p2p_revoke', { id })
+    if (affectsSelection) await invoke('p2p_disconnect')
+    forgetDevice(id)
+    renameDeviceAlias(id, '')
+    if (affectsSelection) {
+      activateDevice(null)
+      clearAutomaticSwitch()
+      await syncDeviceService()
+    }
+    return id === activeId
+  } finally { manualDeviceMutation = false }
 }

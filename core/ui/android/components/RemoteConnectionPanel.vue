@@ -37,7 +37,7 @@
           </div>
           <div v-if="mobileCards.length" class="device-cards__peers">
             <DeviceConnectionCard v-for="card in mobileCards" :key="card.id"
-              :more-label="(card.trusted || (card.saved && activeId !== card.id)) ? (card.identity ? card.name + ' · ' + card.identity : card.name) + ' · ' + t('更多操作') : undefined"
+              :more-label="(card.trusted || card.saved) ? (card.identity ? card.name + ' · ' + card.identity : card.name) + ' · ' + t('更多操作') : undefined"
               :expanded="expandedPeer === card.id" @toggle-more="expandedPeer = expandedPeer === card.id ? '' : card.id" :kind="card.saved ? 'computer' : 'unknown'"
               :name="card.name" :identity="card.identity" :status="deviceCardStatus(card.id)" :available="peer === card.id && usable" :current="activeId === card.id"
               :wallpaper="cardWallpaper?.peer === card.id ? cardWallpaper.src : undefined">
@@ -47,13 +47,19 @@
                 <button v-if="card.saved?.ticket && activateRemoteDesktop" class="device-pill" type="button" :disabled="busy"
                   :data-device-desktop="card.id" @click="openPairedDesktop(card.id)"><MonitorPlay :size="16" aria-hidden="true" />{{ t('远程桌面') }}</button>
               </template>
-              <template v-if="card.trusted || (card.saved && activeId !== card.id)" #more>
+              <template v-if="card.trusted || card.saved" #more>
                   <div class="device-cards__extra">
                     <button v-if="card.saved && activeId !== card.id" type="button" class="device-pill" :disabled="busy"
                       :data-device-switch="card.id" @click="switchTo(card.id)">{{ t('切换工作设备') }}</button>
-                    <button v-if="card.trusted" class="device-pill device-pill--danger" type="button" :disabled="busy" data-device-revoke
+                    <button class="device-pill" type="button" :disabled="busy" @click="beginRename(card.id, card.alias || '')">{{ t('设置别名') }}</button>
+                    <button class="device-pill device-pill--danger" type="button" :disabled="busy" data-device-revoke
                       @click="confirmRevoke(card.id, card.name)">{{ t('撤销配对') }}</button>
                   </div>
+                  <form v-if="renameTarget === card.id" class="device-alias-form" @submit.prevent="saveAlias">
+                    <label>{{ t('设备别名') }}<input v-model="renameValue" :placeholder="card.hostname" maxlength="80" data-device-alias-input /></label>
+                    <button type="button" class="device-pill" @click="renameTarget = ''">{{ t('取消') }}</button>
+                    <button type="submit" class="device-pill" data-device-alias-save>{{ t('保存') }}</button>
+                  </form>
               </template>
             </DeviceConnectionCard>
           </div>
@@ -314,6 +320,7 @@ import { pairedDeviceDesktopAction } from '@/core-app/deviceDesktopAction'
 
 import {
   activateDevice,
+  mergeRuntimeDevices, readDeviceAliases, renameDeviceAlias, switchRuntimeDevice, removeRuntimeDevice,
   ensureRemote,
   readDevices,
   readKeepAlivePref,
@@ -425,25 +432,21 @@ function onPairingBack(event: Event) {
   event.stopImmediatePropagation()
   top.close()
 }
-const mobileCards = computed(() => {
-  const known = new Map<string, { id: string; name: string; saved?: PairedDevice; trusted?: boolean }>()
-  const revokedIds = new Set(revoked.value.map(item => item.id))
-  for (const entry of devices.value) if (entry.id && !revokedIds.has(entry.id)) {
-    known.set(entry.id, { id: entry.id, name: entry.name || shortId(entry.id), trusted: true })
-  }
-  for (const entry of paired.value) if (entry.id && !revokedIds.has(entry.id)) {
-    const prior = known.get(entry.id)
-    known.set(entry.id, { ...prior, id: entry.id, name: entry.name || prior?.name || shortId(entry.id), saved: entry })
-  }
-  const cards = [...known.values()]
-  return cards.map(card => ({
-    ...card,
-    identity: cards.some(item => item.id !== card.id && item.name === card.name) ? shortId(card.id) : undefined,
-  }))
-})
+const aliases = ref(readDeviceAliases())
+const mobileCards = computed(() => mergeRuntimeDevices(devices.value, revoked.value, paired.value, aliases.value))
+const renameTarget = ref('')
+const renameValue = ref('')
+function beginRename(id: string, current: string) { renameTarget.value = id; renameValue.value = current }
+function saveAlias() {
+  try {
+    renameDeviceAlias(renameTarget.value, renameValue.value)
+    aliases.value = readDeviceAliases()
+    renameTarget.value = ''
+  } catch (cause) { error.value = String(cause) }
+}
 function deviceCardStatus(id: string) {
   if (peer.value === id && usable.value) return t(activeId.value === id ? '已配对 · 当前使用' : '已配对 · 已连接')
-  return t('已配对')
+  return activeId.value === id ? t('当前使用 · 离线') : t('已配对')
 }
 function openPairedDesktop(id: string) {
   const device = mobileCards.value.find(card => card.id === id)?.saved
@@ -451,7 +454,7 @@ function openPairedDesktop(id: string) {
   else error.value = t('这台设备没有可用的远程桌面连接记录。')
 }
 function confirmRevoke(id: string, name: string) {
-  if (busy.value || !devices.value.some(device => device.id === id)) return
+  if (busy.value || !(isDesktop.value ? devices.value : mobileCards.value).some(device => device.id === id)) return
   if (window.confirm(t('撤销与 {0} 的配对？', { 0: name }))) void revoke(id)
 }
 const busy = ref(false)
@@ -595,6 +598,7 @@ async function onTransferRetry(payload: { id: string }): Promise<void> {
 
 function loadPaired(): void {
   paired.value = props.services ? [] : readDevices()
+  aliases.value = readDeviceAliases()
 }
 
 interface HostStatus {
@@ -797,32 +801,8 @@ async function switchTo(id: string): Promise<void> {
   busy.value = true
   error.value = ''
   try {
-    // 说明：“要把后台退出
-    // 再重进才行”+(启动阶段那次自动切换会留一个去重标记防止重载打转，可它在
-    // sessionStorage 里，重载并不清；用户第二次亲手点，就被自己上一次的记录挡住了。
-    // 既然是人主动选的，就把标记清掉，让这一次自动切换重新生效)。
-    try {
-      sessionStorage.removeItem('sunday.p2p.switched')
-    } catch {
-      // 存储不可用只是少了这层去重，不影响切换本身。
-    }
-    if (id === 'local') {
-      activateDevice(null)
-      // 说明：(只清票据不够：宿主里的隧道还连着，重开之后
-      // 又会按「已连接」走回电脑。切换必须先断掉现有隧道)。
-      await call('p2p_disconnect').catch(() => undefined)
-      void syncConnectionService()
-      window.location.reload()
-      return
-    }
-    const device = readDevices().find((item) => item.id === id)
-    if (!device) throw new Error(t('这台电脑不在配对列表里了'))
-    // 说明：(以前只存票据就重载，重载时通道还没通，界面
-    // 只能先落回本机，再赌后台拨号；拨号慢一点就一直停在本机。这里先连上再重载)。
-    const name = isDesktop.value ? 'PC' : 'Phone'
-    const result = await call<{ resume?: string; name?: string }>('p2p_connect', { ticket: device.ticket, name, timeoutMs: 45_000 })
-    activateDevice(id)
-    if (result?.resume) saveConnectedDevice(device.ticket, result.resume, result.name || device.name)
+    if (props.services) return
+    await switchRuntimeDevice(id)
     window.location.reload()
   } catch (cause) {
     error.value = String(cause)
@@ -1104,7 +1084,9 @@ async function allow(id: string): Promise<void> {
 async function revoke(id: string): Promise<void> {
   busy.value = true
   try {
-    await call('p2p_revoke', { id })
+    if (!isDesktop.value && !props.services) {
+      if (await removeRuntimeDevice(id, activeId.value)) { window.location.reload(); return }
+    } else await call('p2p_revoke', { id })
     await refresh()
   } catch (cause) {
     error.value = String(cause)
@@ -1386,6 +1368,10 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.device-alias-form { display:flex; gap:8px; align-items:end; flex-wrap:wrap; padding:8px 0; }
+.device-alias-form label { display:flex; flex:1 1 150px; flex-direction:column; gap:4px; font-size:12px; }
+.device-alias-form input { font:inherit; color:inherit; background:transparent; border:1px solid var(--theme-border, #8885); border-radius:var(--radius); padding:10px; min-width:0; }
+
 .device-page__details {
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 10%, transparent);
   border-radius: 10px;

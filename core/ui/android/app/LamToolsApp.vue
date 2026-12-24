@@ -278,18 +278,6 @@
     </template>
 
     <template #main-content>
-      <!-- 说明：(连着电脑时钉一个标记，
-           免得用户以为这些操作跑在手机上)。 -->
-      <div
-        v-if="appRuntime.capabilities.remote"
-        class="core-remote-badge"
-        :class="{ 'is-lost': remoteLinkDown }"
-        data-remote-badge
-        :title="remoteLinkDown ? t('和电脑的连接断开了，正在自动重连') : t('这一步在电脑上执行')"
-      >
-        <MonitorSmartphone :size="13" :stroke-width="1.9" aria-hidden="true" />
-        <span>{{ remoteLinkDown ? remoteLinkText : t("在电脑上运行") }}</span>
-      </div>
       <!-- 手机没有顶部条：整版界面的返回键浮动在左上角，内容由 --full-area-head-inset 让位。 -->
       <button
         v-if="appRuntime.platform === 'mobile' && fullAreaView && !['arrange', 'library', 'settings'].includes(fullAreaView)"
@@ -319,7 +307,6 @@
         @session-menu="openMobileSessionMenu"
         @project-menu="openMobileProjectMenu"
       >
-        <template #tools><slot name="mobile-chat-tools" /></template>
       </MobileChatList>
       <!-- 整版界面：搜索 / 资料库 / 定时任务 互斥地占住聊天区域，返回或 Esc 退出。 -->
       <CoreSplitPluginPage v-if="fullAreaView === 'plugin' && mainPluginTab" :tab="mainPluginTab" :visible="true"
@@ -714,6 +701,7 @@
     :open="mobileContextOpen"
     :environment-name="mobileDeviceLabel"
     :remote-connected="mobileDeviceState === 'remote'"
+    :active-id="appRuntime.capabilities.remote?.peer || 'local'"
     @close="mobileContextOpen = false"
     @connect="openMobileConnect"
   />
@@ -845,7 +833,6 @@ import {
   LibraryBig,
   Monitor,
   MonitorPlay,
-  MonitorSmartphone,
   PanelLeft,
   Plus,
   Scissors,
@@ -918,6 +905,7 @@ import { applyStoredPublishedTheme } from '@/themeStudio/bootstrap.ts'
 import ChatOutlineNavigator from '@/components/ChatOutlineNavigator.vue'
 import MobileBottomNav, { type MobileNavKey } from '@/components/MobileBottomNav.vue'
 import MobileChatList from '@/components/MobileChatList.vue'
+import { runtimeDeviceName } from '@/app/remoteSession.ts'
 import MobileContextPicker from '@/components/MobileContextPicker.vue'
 import MobileChatHeader from '@/components/MobileChatHeader.vue'
 import MobileTabsDrawer from '@/components/MobileTabsDrawer.vue'
@@ -2621,9 +2609,14 @@ function toggleMobileSessionPin(sessionId: string): void {
 const mobileSessionRecord = computed(() => sessions.value.find((session) => session.id === activeSessionId.value) || null)
 const mobileSessionPinned = computed(() => Boolean(activeSessionId.value && pinnedSessionIds.value.includes(activeSessionId.value)))
 // 说明：(本机就是本机；接着电脑时显示“电脑”和真实连接状态)。
+const pairedDeviceRevision = ref(0)
+const onPairedDeviceChange = () => { pairedDeviceRevision.value++ }
+onMounted(() => window.addEventListener('sunday:paired-devices-changed', onPairedDeviceChange))
+onBeforeUnmount(() => window.removeEventListener('sunday:paired-devices-changed', onPairedDeviceChange))
 const mobileDeviceLabel = computed(() => {
+  void pairedDeviceRevision.value
   if (!appRuntime.capabilities.remote) return t('本机 Android')
-  return remoteLinkDown.value ? t('电脑离线') : t('电脑 · 已连接')
+  return runtimeDeviceName(appRuntime.capabilities.remote.peer) + (remoteLinkDown.value ? ' · ' + t('离线') : '')
 })
 const mobileDeviceState = computed<'local' | 'remote' | 'offline'>(() => {
   if (!appRuntime.capabilities.remote) return 'local'

@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { createLamToolsRuntime } from '@/index.ts'
 import { createIpcTransport } from '@/transport/ipcTransport.ts'
 import { createRemoteTransport } from '@/transport/remoteTransport.ts'
-import { ensureRemote, readKeepAlivePref, readTicket, remoteStatus } from '@/app/remoteSession.ts'
+import { ensureRemote, readKeepAlivePref, readTicket, readResumeTicket, remoteStatus, ticketDeviceId, isRuntimeDeviceChanging } from '@/app/remoteSession.ts'
 import { isUsable } from '@/app/remoteReconnect.ts'
 import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
 import LamToolsApp from '@/app/LamToolsApp.vue'
@@ -151,9 +151,9 @@ function startCoreOnce(attempts = 3): Promise<unknown> {
  *  事件——只要有配对的票据、还没切过、用户也没主动选本机，就连上即切)。
  */
 function switchToRemote(peer: string, alreadyRemote: () => boolean): void {
-  if (!peer || desktopWorkbenchOwnership.blocksAutomaticSwitch()) return
+  if (!peer || isRuntimeDeviceChanging() || desktopWorkbenchOwnership.blocksAutomaticSwitch()) return
   if (alreadyRemote()) return
-  if (!readTicket()) return
+  if (!readTicket() || ticketDeviceId(readResumeTicket() || readTicket()) !== peer) return
   try {
     if (sessionStorage.getItem('sunday.p2p.switched') === peer) return
     sessionStorage.setItem('sunday.p2p.switched', peer)
@@ -271,7 +271,7 @@ async function boot(): Promise<void> {
     }
     // 说明：(宿主给的四层结论是唯一依据；隧道在、
     // Core 没起来或会话没恢复，都先用本机，不能拿着一半的连接去读数据)。
-    const peer = isUsable(knownRemote) && knownRemote?.peer ? knownRemote.peer : null
+    const peer = isUsable(knownRemote) && knownRemote?.peer && ticketDeviceId(readResumeTicket() || readTicket()) === knownRemote.peer ? knownRemote.peer : null
     usingRemote = peer !== null
     // 说明：(设备页以前拿隧道状态猜界面用的是哪一端：
     //  隧道连着就显示「当前：电脑」，可界面可能是启动时选的本机，两个说法互相矛盾。
