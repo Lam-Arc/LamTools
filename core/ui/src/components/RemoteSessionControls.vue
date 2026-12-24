@@ -202,11 +202,11 @@ function submitSystemAction() {
           </div>
           <label v-if="!originalNative" class="remote-row"><span>码率（画质）</span>
             <UiSelect aria-label="码率（画质）" class="remote-select" :model-value="originalNative ? '' : qualityValue"
-              :options="qualityOptions" :disabled="originalNative || !enhanced || displayBusy" :menu-min-width="180" @update:model-value="changeQuality" />
+              :options="qualityOptions" :disabled="originalNative || !enhanced || displayBusy" :menu-min-width="248" @update:model-value="changeQuality" />
           </label>
           <label v-if="!originalNative" class="remote-row"><span>显示器</span>
             <UiSelect aria-label="显示器" class="remote-select" :model-value="originalNative ? 'unknown' : String(monitor ?? '')"
-              :options="monitorOptions" :disabled="originalNative || displayBusy || !displays.length" :menu-min-width="180"
+              :options="monitorOptions" :disabled="originalNative || displayBusy || !displays.length" :menu-min-width="248"
               @update:model-value="emit('display', $event === '' ? null : Number($event), preset)" />
           </label>
         </div>
