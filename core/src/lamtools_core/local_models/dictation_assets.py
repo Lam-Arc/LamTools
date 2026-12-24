@@ -14,7 +14,7 @@ import zipfile
 import httpx
 
 from lamtools_core.config.network import httpx_client_kwargs
-from .speech_download import fetch_pinned, partial_file, partial_size
+from .speech_download import fetch_pinned, partial_file, partial_size, transfer_speech_asset
 from .download_budget import pinned_installed, pinned_remaining
 from lamtools_voice.dictation_files import Archive, Member, PACKS, _matches, components, ready, turn_components, turn_ready, valid
 
@@ -73,9 +73,15 @@ def _safe_url(url: httpx.URL) -> bool:
 
 
 async def _fetch(archive: Archive, path: Path, report: Callable[[int], None]):
-    async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=12), headers={"Accept-Encoding": "identity"},
-                                 **httpx_client_kwargs(archive.url)) as client:
-        await fetch_pinned(client, archive.url, path, archive.size, archive.digest, _safe_url, report)
+    async def run(count):
+        async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=12), headers={"Accept-Encoding": "identity"},
+                                     **httpx_client_kwargs(archive.url)) as client:
+            await fetch_pinned(client, archive.url, path, archive.size, archive.digest, _safe_url, count)
+        return path
+
+    await transfer_speech_asset(kind="dictation-pack", title=Path(httpx.URL(archive.url).path).name,
+                                path=path, digest=archive.digest, size=archive.size,
+                                max_bytes=archive.size, run=run, report=report)
 
 
 def verified_installed(folder: Path, spec: Archive) -> bool:

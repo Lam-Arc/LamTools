@@ -15,7 +15,7 @@ it('starts through an explicit control and Enter without native form submission'
     await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(run).toHaveBeenCalledTimes(1)
-    expect(run).toHaveBeenLastCalledWith('transfer.add', expect.objectContaining({ url: 'https://example.test/file.zip' }), '已开始下载')
+    expect(run).toHaveBeenLastCalledWith('transfer.add', expect.objectContaining({ url: 'https://example.test/file.zip' }))
     await input.setValue('https://example.test/next.zip')
     const button = wrapper.get('.download-composer__line button')
     expect(button.attributes('type')).toBe('button')

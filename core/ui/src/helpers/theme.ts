@@ -861,6 +861,10 @@ export interface ThemeCSSVars {
   '--theme-backdrop-window': string
   '--theme-main-background': string
   '--theme-main-text': string
+  '--theme-model-ink-base': string
+  '--theme-model-ink-fill': string
+  '--theme-model-ink-text': string
+  '--theme-model-ink-accent': string
   '--theme-raised-face': string
   '--theme-sidebar-raised-face': string
   '--theme-main-solid': string
@@ -927,6 +931,14 @@ function raisedFace(surface: string, text: string): string {
   return (Math.max(luma, ink) + 0.05) / (Math.min(luma, ink) + 0.05) >= 4.5 ? face : surface
 }
 
+export function modelInkThemeVars(light: boolean) {
+  return {
+    '--theme-model-ink-base': light ? '#F9F6F0' : '#242229',
+    '--theme-model-ink-fill': light ? '#E8BCCC' : '#593546',
+    '--theme-model-ink-text': light ? '#30242B' : '#F8EAF0',
+    '--theme-model-ink-accent': light ? '#74415C' : '#F4C4D8',
+  }
+}
 export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
   const lightMain = relativeLuminance(theme.mainText) < 0.45
   const lightComposer = relativeLuminance(theme.composerText) < 0.45
@@ -948,6 +960,7 @@ export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
     '--theme-backdrop-window': themeBackdropWindow(theme),
     '--theme-main-background': themeAreaBackground(theme, 'main'),
     '--theme-main-text': theme.mainText,
+    ...modelInkThemeVars(lightMain),
     '--theme-raised-face': raisedFace(theme.mainStops[0]?.color || '#111111', theme.mainText),
     '--theme-sidebar-raised-face': raisedFace(theme.backdropStops[0]?.color || '#202020', theme.backdropText),
     '--theme-main-solid': theme.mainStops[0]?.color || '#111111',

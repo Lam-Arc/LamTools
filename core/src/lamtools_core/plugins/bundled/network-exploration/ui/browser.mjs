@@ -30,6 +30,7 @@ function receive({ data }) {
   if (data.type === 'sunday:state') {
     for (const [key, value] of Object.entries(data.theme)) document.documentElement.style.setProperty(key, value)
     setLanguage(data.language)
+    if ('downloadFocus' in data) window.dispatchEvent(new CustomEvent('sunday:download-focus', { detail: data.downloadFocus }))
     if (visible !== data.visible) {
       visible = data.visible
       for (const listener of subscribers) listener(visible)

@@ -1076,6 +1076,13 @@ impl Controller {
                     .is_some_and(|d| same_target(d, &dir))
         }) {
             // user:“尤其是代理、加速和下载的关系”+(浏览器重复移交只返回已有任务，不把凭据或地址回传给页面)
+            if p["source"] == "model" && existing["source"] == "model"
+                && !p["sha256"].as_str().unwrap_or("").is_empty()
+                && p["sha256"] == existing["sha256"]
+            {
+                return Ok(json!({"gid":existing["gid"],"filename":existing["filename"],
+                    "directory":existing["directory"],"route":route,"status":existing["status"],"reused":true}));
+            }
             if p["source"] == "browser"
                 && existing["source"] == "browser"
                 && existing["route"] == route
@@ -1199,6 +1206,7 @@ impl Controller {
         let saved = self.saved.downloads.clone();
         let mut recovered = 0;
         for row in saved {
+            if row["backend"] == "pinned_http" { continue; }
             if matches!(row["status"].as_str(), Some("complete" | "removed")) {
                 continue;
             }
@@ -1294,7 +1302,13 @@ impl Controller {
         for row in &self.saved.downloads {
             if !tasks.iter().any(|t| t["gid"] == row["gid"]) {
                 let mut visible = row.clone();
-                visible.as_object_mut().unwrap().remove("protected_request");
+                let fields = visible.as_object_mut().unwrap();
+                fields.remove("protected_request");
+                fields.remove("recipe");
+                if row["backend"] == "pinned_http" {
+                    tasks.push(visible);
+                    continue;
+                }
                 if !matches!(
                     visible["status"].as_str(),
                     Some("complete" | "removed" | "error")
@@ -1306,9 +1320,11 @@ impl Controller {
         }
         // user:“失败任务显示具体原因及恢复操作”+(错误码翻成人话，并标出这个来源能不能续传)。
         for task in tasks.iter_mut() {
+            if task["backend"] == "pinned_http" { continue; }
             let code = task["errorCode"].as_str().unwrap_or("").to_string();
             if task["status"] == "error" {
                 task["errorText"] = json!(aria_error_text(&code));
+                task["canRetry"] = json!(code != "8" && task["source"].is_string());
             }
             if code == "8" {
                 task["canResume"] = json!(false);
@@ -1316,7 +1332,57 @@ impl Controller {
         }
         Ok(json!({"tasks":tasks,"running":result["running"]}))
     }
+    async fn retry_download(&mut self, gid: &str) -> Reply {
+        let row = self.saved.downloads.iter().find(|row| row["gid"] == gid).cloned()
+            .ok_or("任务不存在")?;
+        if row["status"] != "error" && !(row["source"] == "model" && row["status"] == "removed") {
+            return Err("只有失败的下载可以重试".into());
+        }
+        if row["errorCode"] == "8" {
+            return Err("此来源不支持断点续传，原有数据未清除".into());
+        }
+        self.apply_download_settings();
+        self.engines.start_aria().await?;
+        match self.engines.aria_rpc_outcome("tellStatus", vec![json!(gid), json!(["status"])]).await {
+            Ok(result) if matches!(result["status"].as_str(), Some("error" | "removed")) => {
+                self.engines.aria_rpc("removeDownloadResult", vec![json!(gid)]).await?;
+            }
+            Ok(_) => return Err("此任务已恢复或仍在运行".into()),
+            Err(AriaRpcError::Rejected) => {}
+            Err(error) => return Err(error.message().into()),
+        }
+        let raw = unprotect(row["protected_request"].as_str().ok_or("下载记录缺少凭据")?).await?;
+        let request: Value = serde_json::from_str(&raw).map_err(|_| "下载记录损坏")?;
+        let mut options = request["options"].clone();
+        if let Some(limit) = row["bytes_per_second"].as_u64() {
+            options["max-download-limit"] = json!(limit.to_string());
+        }
+        let routing = row.get("route").map(|mode| json!({"route":mode})).ok_or("请先恢复旧任务的线路")?;
+        let (_, proxy_url) = self.download_route(&routing, row["host"].as_str().unwrap_or(""),
+            row["scheme"].as_str().unwrap_or("https"), Some(self.accelerator.port))?;
+        options["all-proxy"] = json!(proxy_url);
+        // Keep both the stable GID and aria2's .aria2 piece map.
+        let result = self.engines.aria_rpc("addUri", vec![json!([request["url"]]), options]).await?;
+        if let Some(saved) = self.saved.downloads.iter_mut().find(|record| record["gid"] == gid) {
+            saved["status"] = json!("waiting");
+            saved.as_object_mut().unwrap().remove("errorCode");
+        }
+        self.persist()?;
+        let _ = self.download_snapshot().await;
+        Ok(json!({"result":result}))
+    }
     pub async fn transfer_action(&mut self, p: Value) -> Reply {
+        if let Some(row) = self.saved.downloads.iter_mut().find(|row| {
+            row["gid"] == p["gid"] && row["backend"] == "pinned_http"
+        }) {
+            let action = p["action"].as_str().ok_or("缺少下载操作")?;
+            let task = crate::pinned_tasks::act(row,action)?;
+            self.persist()?;
+            return Ok(json!({"result":task}));
+        }
+        if p["action"] == "retry" {
+            return self.retry_download(p["gid"].as_str().ok_or("缺少任务 ID")?).await;
+        }
         if p["action"] == "resume" {
             // user:“修”+(继续任务时重新选择当前端口；明确选代理但代理未启动时给出一致错误)。
             if let Some(row) = self

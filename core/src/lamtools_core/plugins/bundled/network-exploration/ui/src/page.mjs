@@ -8,6 +8,7 @@ import proxyStyles from "./proxy-workspace.css?inline";
 // user:“重新设计”+(控制台排版单独一份，避免和历史样式互相覆盖)。
 import redesign from "./redesign.css?inline";
 import downloads from "../../../../../../../ui/src/styles/download-workbench.css?inline";
+import joins from "../../../../../../../ui/src/styles/download-join.css?inline";
 import controls from "../../../../../../../ui/src/styles/sunday-controls.css?inline";
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(独立插件注入共享按钮配方)。
 import buttonStyles from "../../../../../../../ui/src/styles/sunday-button.css?inline";
@@ -17,12 +18,12 @@ import switchStyles from "../../../../../../../ui/src/styles/sunday-switch.css?i
 import selectStyles from "../../../../../../../ui/src/styles/ui-select.css?inline";
 function ensureStyles(root, context) {
   // user:“它自己的样式好像全部都丢了”+(样式归挂载文档与实例所有，继承宿主 CSP nonce)。
-  if (context.addStyle) return context.addStyle(`${buttonStyles}\n${styles}\n${switchStyles}\n${selectStyles}\n${proxyStyles}\n${controls}\n${downloads}`);
+  if (context.addStyle) return context.addStyle(`${buttonStyles}\n${styles}\n${switchStyles}\n${selectStyles}\n${proxyStyles}\n${controls}\n${downloads}\n${joins}`);
   const document = root.ownerDocument;
   const styleElement = document.createElement("style");
   styleElement.nonce = document.querySelector("style[nonce]")?.nonce || "";
   styleElement.dataset.networkPluginStyle = "true";
-  styleElement.textContent = `${buttonStyles}\n${styles}\n${switchStyles}\n${selectStyles}\n${proxyStyles}\n${controls}\n${downloads}`;
+  styleElement.textContent = `${buttonStyles}\n${styles}\n${switchStyles}\n${selectStyles}\n${proxyStyles}\n${controls}\n${downloads}\n${joins}`;
   document.head.append(styleElement);
   return () => styleElement.remove();
 }

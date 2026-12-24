@@ -2,26 +2,28 @@
 
 由 `node scripts/ui-inventory.mjs` 从源码生成。范围包括 Sunday 桌面入口、界面及随附插件界面；不扫描移动端、官网、独立插件和归档。文件存在或匹配某种写法不等于该界面一定可达、组件可复用或存在缺陷。需要结合调用关系、实际状态和主题逐项核对。
 
-共 827 个文件。标记是粗略线索，不是问题数量：
+共 836 个文件。标记是粗略线索，不是问题数量：
 
-- button: 238
-- checkbox: 41
-- switch: 26
+- button: 243
+- checkbox: 42
+- switch: 27
 - range: 14
-- select: 48
+- select: 50
 - dialog: 39
-- event: 320
-- grid: 210
-- flex: 223
+- event: 325
+- grid: 213
+- flex: 227
 - animation: 115
-- reduced-motion: 147
-- theme: 226
-- tokens: 228
+- reduced-motion: 148
+- theme: 231
+- tokens: 230
 
 ## 原生控件候选
 
 仅按源码标记估算，可能包含实验页、专用控件或动态属性；不是缺陷清单。
 
+- [core/ui/src/components/DesktopLocalAcquisition.vue](../core/ui/src/components/DesktopLocalAcquisition.vue)：select: 2、checkbox: 3
+- [core/ui/src/components/DesktopLocalHub.vue](../core/ui/src/components/DesktopLocalHub.vue)：select: 1
 - [core/ui/src/components/LocalFilesView.vue](../core/ui/src/components/LocalFilesView.vue)：select: 1
 - [core/ui/src/components/PetActionPanel.vue](../core/ui/src/components/PetActionPanel.vue)：select: 2
 - [core/ui/src/components/RemoteConnectionPanel.vue](../core/ui/src/components/RemoteConnectionPanel.vue)：checkbox: 2
@@ -106,6 +108,8 @@
 | [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SettingsView.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SettingsView.vue) | button、event |
 | [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SpeedChart.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SpeedChart.vue) | — |
 | [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/style.css](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/style.css) | event、grid、flex、animation、reduced-motion、theme、tokens |
+| [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/subscriptionJobs.mjs](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/subscriptionJobs.mjs) | — |
+| [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SubscriptionJobStatus.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SubscriptionJobStatus.vue) | button、event |
 | [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TrafficDonut.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TrafficDonut.vue) | — |
 | [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue) | button、select、event |
 | [core/src/lamtools_core/plugins/bundled/network-exploration/ui/store.mjs](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/store.mjs) | event |
@@ -186,7 +190,7 @@
 | [core/ui/src/components/AccountShell.vue](../core/ui/src/components/AccountShell.vue) | tokens |
 | [core/ui/src/components/android-remote-layout.css](../core/ui/src/components/android-remote-layout.css) | grid、flex、theme |
 | [core/ui/src/components/AndroidRemoteConnect.vue](../core/ui/src/components/AndroidRemoteConnect.vue) | button、dialog、event、grid |
-| [core/ui/src/components/AndroidRemoteDevices.vue](../core/ui/src/components/AndroidRemoteDevices.vue) | button、dialog、event、grid、flex、animation、reduced-motion、tokens |
+| [core/ui/src/components/AndroidRemoteDevices.vue](../core/ui/src/components/AndroidRemoteDevices.vue) | button、dialog、event、grid、flex、tokens |
 | [core/ui/src/components/AppRail.vue](../core/ui/src/components/AppRail.vue) | button、event |
 | [core/ui/src/components/ArtifactPanel.vue](../core/ui/src/components/ArtifactPanel.vue) | button、checkbox、select、event、grid、flex、theme、tokens |
 | [core/ui/src/components/AssistantAvatarField.vue](../core/ui/src/components/AssistantAvatarField.vue) | button、range、event、grid、flex、theme、tokens |
@@ -268,13 +272,17 @@
 | [core/ui/src/components/CoreWorkspaceMenu.vue](../core/ui/src/components/CoreWorkspaceMenu.vue) | button、event、grid、flex、reduced-motion、theme、tokens |
 | [core/ui/src/components/CoreWorkspaceTabDrawer.vue](../core/ui/src/components/CoreWorkspaceTabDrawer.vue) | button、dialog、event、flex、theme、tokens |
 | [core/ui/src/components/CoreWorkspaceTabs.vue](../core/ui/src/components/CoreWorkspaceTabs.vue) | button、event |
+| [core/ui/src/components/CustomSystemPromptCard.vue](../core/ui/src/components/CustomSystemPromptCard.vue) | button、switch、event、flex、theme、tokens |
 | [core/ui/src/components/DesktopInboxFolder.vue](../core/ui/src/components/DesktopInboxFolder.vue) | button、event、grid、flex、theme |
-| [core/ui/src/components/DesktopLocalHub.vue](../core/ui/src/components/DesktopLocalHub.vue) | button、switch、event、grid、flex |
-| [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue) | button、switch、select、event、grid、flex、theme |
+| [core/ui/src/components/DesktopLocalAcquisition.vue](../core/ui/src/components/DesktopLocalAcquisition.vue) | button、checkbox、select、event、grid、flex、animation、reduced-motion、theme |
+| [core/ui/src/components/DesktopLocalHub.vue](../core/ui/src/components/DesktopLocalHub.vue) | button、switch、select、event、grid、flex |
+| [core/ui/src/components/DesktopLocalLibrary.vue](../core/ui/src/components/DesktopLocalLibrary.vue) | button、event、grid、flex、theme |
+| [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue) | button、switch、select、event、grid、flex、animation、reduced-motion、theme |
 | [core/ui/src/components/DeviceConnectionCard.vue](../core/ui/src/components/DeviceConnectionCard.vue) | button、event、grid、flex、theme |
 | [core/ui/src/components/DevicePairingSheet.vue](../core/ui/src/components/DevicePairingSheet.vue) | button、event、grid、flex、reduced-motion、theme |
 | [core/ui/src/components/DirectCallView.vue](../core/ui/src/components/DirectCallView.vue) | button、select、event、grid、flex、theme、tokens |
 | [core/ui/src/components/DocumentEditor.vue](../core/ui/src/components/DocumentEditor.vue) | button、event |
+| [core/ui/src/components/DownloadJoinReceipt.vue](../core/ui/src/components/DownloadJoinReceipt.vue) | button、event |
 | [core/ui/src/components/FbTreeItem.vue](../core/ui/src/components/FbTreeItem.vue) | button、event、flex、tokens |
 | [core/ui/src/components/FileTypeBadge.vue](../core/ui/src/components/FileTypeBadge.vue) | grid |
 | [core/ui/src/components/FirstRunChecklist.vue](../core/ui/src/components/FirstRunChecklist.vue) | button、event、grid、flex、animation、reduced-motion、theme、tokens |
@@ -309,6 +317,7 @@
 | [core/ui/src/components/MobileSessionSettings.vue](../core/ui/src/components/MobileSessionSettings.vue) | button、switch、dialog、event、grid、flex、theme、tokens |
 | [core/ui/src/components/MobileTabsDrawer.vue](../core/ui/src/components/MobileTabsDrawer.vue) | button、dialog、event、flex、theme |
 | [core/ui/src/components/model-catalog/access.ts](../core/ui/src/components/model-catalog/access.ts) | — |
+| [core/ui/src/components/model-catalog/localModelArtwork.ts](../core/ui/src/components/model-catalog/localModelArtwork.ts) | — |
 | [core/ui/src/components/model-catalog/types.ts](../core/ui/src/components/model-catalog/types.ts) | — |
 | [core/ui/src/components/OnboardingVoiceSetup.vue](../core/ui/src/components/OnboardingVoiceSetup.vue) | button、event、grid、animation、reduced-motion、theme、tokens |
 | [core/ui/src/components/OnboardingWizard.vue](../core/ui/src/components/OnboardingWizard.vue) | button、switch、select、dialog、event、grid、flex、theme、tokens |
@@ -336,7 +345,7 @@
 | [core/ui/src/components/RealtimeModeEntry.vue](../core/ui/src/components/RealtimeModeEntry.vue) | button、switch、dialog、event、grid、flex、animation、reduced-motion、theme、tokens |
 | [core/ui/src/components/ReferenceItems.vue](../core/ui/src/components/ReferenceItems.vue) | button、event、grid、flex、theme、tokens |
 | [core/ui/src/components/RemoteConnectionPanel.vue](../core/ui/src/components/RemoteConnectionPanel.vue) | button、checkbox、switch、dialog、event、grid、flex、theme、tokens |
-| [core/ui/src/components/RemoteConnectionProgress.vue](../core/ui/src/components/RemoteConnectionProgress.vue) | button、event、grid、flex、animation、reduced-motion、theme |
+| [core/ui/src/components/RemoteConnectionProgress.vue](../core/ui/src/components/RemoteConnectionProgress.vue) | button、event、grid、flex、theme |
 | [core/ui/src/components/remoteConnectionServices.ts](../core/ui/src/components/remoteConnectionServices.ts) | — |
 | [core/ui/src/components/RemoteControlConsent.vue](../core/ui/src/components/RemoteControlConsent.vue) | button、event、flex、theme、tokens |
 | [core/ui/src/components/RemoteDesktopView.vue](../core/ui/src/components/RemoteDesktopView.vue) | button、dialog、event、grid、flex、theme、tokens |
@@ -772,6 +781,7 @@
 | [core/ui/src/styles/core-settings-permissions.css](../core/ui/src/styles/core-settings-permissions.css) | grid、flex、reduced-motion、theme、tokens |
 | [core/ui/src/styles/core-settings-surface.css](../core/ui/src/styles/core-settings-surface.css) | grid、flex、theme、tokens |
 | [core/ui/src/styles/core-settings-workspace.css](../core/ui/src/styles/core-settings-workspace.css) | grid、flex、reduced-motion、theme、tokens |
+| [core/ui/src/styles/download-join.css](../core/ui/src/styles/download-join.css) | event、grid、flex、animation、reduced-motion、theme、tokens |
 | [core/ui/src/styles/download-workbench.css](../core/ui/src/styles/download-workbench.css) | event、grid、flex、animation、reduced-motion、theme、tokens |
 | [core/ui/src/styles/full-area-buttons.css](../core/ui/src/styles/full-area-buttons.css) | flex、reduced-motion、theme、tokens |
 | [core/ui/src/styles/hud-pill.css](../core/ui/src/styles/hud-pill.css) | event、flex、animation、reduced-motion |
@@ -793,7 +803,7 @@
 | [core/ui/src/styles/raised-actions.css](../core/ui/src/styles/raised-actions.css) | grid、theme、tokens |
 | [core/ui/src/styles/remote-message-surface.css](../core/ui/src/styles/remote-message-surface.css) | theme、tokens |
 | [core/ui/src/styles/section-heading.css](../core/ui/src/styles/section-heading.css) | — |
-| [core/ui/src/styles/session-sidebar.css](../core/ui/src/styles/session-sidebar.css) | event、grid、flex、animation、reduced-motion、theme、tokens |
+| [core/ui/src/styles/session-sidebar.css](../core/ui/src/styles/session-sidebar.css) | grid、flex、reduced-motion、theme、tokens |
 | [core/ui/src/styles/split-workspace.css](../core/ui/src/styles/split-workspace.css) | event、grid、flex、animation、reduced-motion、theme、tokens |
 | [core/ui/src/styles/stream-fade.css](../core/ui/src/styles/stream-fade.css) | event、animation、reduced-motion、tokens |
 | [core/ui/src/styles/sunday-button.css](../core/ui/src/styles/sunday-button.css) | flex、reduced-motion、theme、tokens |
@@ -801,7 +811,7 @@
 | [core/ui/src/styles/sunday-motion.css](../core/ui/src/styles/sunday-motion.css) | event、animation、reduced-motion、tokens |
 | [core/ui/src/styles/sunday-spinner.css](../core/ui/src/styles/sunday-spinner.css) | event、animation、reduced-motion |
 | [core/ui/src/styles/sunday-switch.css](../core/ui/src/styles/sunday-switch.css) | flex、reduced-motion、theme、tokens |
-| [core/ui/src/styles/sunday-task-indicator.css](../core/ui/src/styles/sunday-task-indicator.css) | grid |
+| [core/ui/src/styles/sunday-task-indicator.css](../core/ui/src/styles/sunday-task-indicator.css) | grid、theme |
 | [core/ui/src/styles/theme-editor.css](../core/ui/src/styles/theme-editor.css) | range、grid、flex、reduced-motion、theme、tokens |
 | [core/ui/src/styles/ui-select.css](../core/ui/src/styles/ui-select.css) | grid、flex、reduced-motion、theme、tokens |
 | [core/ui/src/styles/variables.css](../core/ui/src/styles/variables.css) | theme、tokens |
@@ -824,6 +834,7 @@
 | [core/ui/src/themeStudio/validate.ts](../core/ui/src/themeStudio/validate.ts) | — |
 | [core/ui/src/transfer/codes.ts](../core/ui/src/transfer/codes.ts) | — |
 | [core/ui/src/transfer/dispatch.ts](../core/ui/src/transfer/dispatch.ts) | — |
+| [core/ui/src/transfer/downloadHandoff.ts](../core/ui/src/transfer/downloadHandoff.ts) | — |
 | [core/ui/src/transfer/received.ts](../core/ui/src/transfer/received.ts) | — |
 | [core/ui/src/transfer/send.ts](../core/ui/src/transfer/send.ts) | — |
 | [core/ui/src/transfer/shape.ts](../core/ui/src/transfer/shape.ts) | — |

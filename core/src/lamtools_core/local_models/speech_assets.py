@@ -14,7 +14,7 @@ import zipfile
 import httpx
 
 from lamtools_core.distribution import asset_client
-from .speech_download import fetch_pinned, partial_file, partial_size
+from .speech_download import fetch_pinned, partial_file, partial_size, transfer_speech_asset
 from lamtools_voice import reading_engine
 from lamtools_voice.reading_files import (
     Archive, Member, KOKORO, INSTALLED, _matches, components, ready, valid,
@@ -82,8 +82,14 @@ def _safe_url(url: httpx.URL) -> bool:
 
 
 async def _fetch(archive: Archive, path: Path, report: Callable[[int], None]):
-    async with asset_client(timeout=httpx.Timeout(45, connect=12)) as client:
-        await fetch_pinned(client, archive.url, path, archive.size, archive.digest, _safe_url, report)
+    async def run(count):
+        async with asset_client(timeout=httpx.Timeout(45, connect=12)) as client:
+            await fetch_pinned(client, archive.url, path, archive.size, archive.digest, _safe_url, count)
+        return path
+
+    await transfer_speech_asset(kind="voice-pack", title=Path(httpx.URL(archive.url).path).name,
+                                path=path, digest=archive.digest, size=archive.size,
+                                max_bytes=archive.size, run=run, report=report)
 
 
 def needed_bytes(root: Path):

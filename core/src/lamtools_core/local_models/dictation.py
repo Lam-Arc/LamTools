@@ -20,6 +20,7 @@ from lamtools_voice.conversation_speech import NATIVE_PUNCTUATION_SOURCE, valid_
 from lamtools_voice.dictation_journal import BackgroundTranscript
 
 from . import dictation_assets as assets
+from .speech_download import USER_CANCEL_SPEECH_DOWNLOAD
 
 
 def supported():
@@ -185,9 +186,9 @@ class Dictation:
             raise ValueError("integrity" if result == b"!integrity" else "engine")
         return result[1:].decode("utf-8")
 
-    async def _cancel_download(self):
+    async def _cancel_download(self, *, requested=False):
         if self.installing and not self.installing.done():
-            self.installing.cancel()
+            self.installing.cancel(USER_CANCEL_SPEECH_DOWNLOAD if requested else None)
             await asyncio.gather(self.installing, return_exceptions=True)
         self.phase = self.issue = self.failed_phase = ""
 
@@ -226,7 +227,7 @@ class Dictation:
         async with self.lock:
             batch: list[bytes] | None = None
             if kind == "cancel_install":
-                await self._cancel_download()
+                await self._cancel_download(requested=True)
                 return await asyncio.to_thread(self._status)
             if kind in ("install", "install_turns"):
                 if self.session and self.process and not self.process.is_alive():

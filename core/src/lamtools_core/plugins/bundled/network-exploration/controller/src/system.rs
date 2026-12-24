@@ -410,6 +410,7 @@ impl Controller {
         }
     }
     pub async fn recover(&mut self) -> Result<(), String> {
+        if crate::pinned_tasks::recover(&mut self.saved.downloads) { self.persist()?; }
         let _ = self.engines.stop_proxy().await;
         if let Err(error) = self.restore_all().await {
             self.event("recovery", &error);

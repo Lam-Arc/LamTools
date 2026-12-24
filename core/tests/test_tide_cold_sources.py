@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from lamtools_core.local_models import assets, hf_download, tide_compact as tide
+from lamtools_core.local_models import hf_download, tide_compact as tide
 
 
 def test_tide_cold_download_uses_reachable_existing_mirror_at_same_pins(tmp_path, monkeypatch):
@@ -58,25 +58,6 @@ def test_tide_existing_pins_do_not_use_network(tmp_path, monkeypatch):
     assert len(asyncio.run(tide.acquire_models(tmp_path, None, lambda *_: None))) == 3
 
 
-def test_official_component_transient_error_retries_without_partial_archive(tmp_path, monkeypatch):
-    data = b"verified synthetic runtime bytes"
-    url = "https://github.com/example/download/control.zip"
-    monkeypatch.setitem(assets.ARCHIVES, "strata", (url, hashlib.sha256(data).hexdigest(), len(data)))
-    attempts = []
-
-    def response(req):
-        attempts.append(req.url)
-        if len(attempts) == 1:
-            raise httpx.ReadTimeout("transient upstream failure", request=req)
-        return httpx.Response(200, content=data, request=req)
-
-    client = httpx.AsyncClient
-    monkeypatch.setattr(assets.httpx, "AsyncClient", lambda **_: client(transport=httpx.MockTransport(response)))
-    p = asyncio.run(assets.get_archive(tmp_path, "strata", lambda _: None))
-    assert attempts == [httpx.URL(url), httpx.URL(url)]
-    assert p.read_bytes() == data
-    assert sorted(x.name for x in tmp_path.iterdir()) == ["control.zip"]
-
 def test_tide_prefers_the_official_source_when_online(tmp_path, monkeypatch):
     probed = []
 
@@ -92,24 +73,6 @@ def test_tide_prefers_the_official_source_when_online(tmp_path, monkeypatch):
     monkeypatch.setattr(hf_download, "acquire", acquire)
     asyncio.run(tide.acquire_models(tmp_path, None, lambda *_: None))
     assert probed == [False]
-
-
-def test_official_component_integrity_failure_does_not_retry(tmp_path, monkeypatch):
-    data = b"expected-archive"
-    url = "https://github.com/example/download/control.zip"
-    monkeypatch.setitem(assets.ARCHIVES, "strata", (url, hashlib.sha256(data).hexdigest(), len(data)))
-    called = []
-
-    def response(req):
-        called.append(req.url)
-        return httpx.Response(200, content=b"?" * len(data), request=req)
-
-    client = httpx.AsyncClient
-    monkeypatch.setattr(assets.httpx, "AsyncClient", lambda **_: client(transport=httpx.MockTransport(response)))
-    with pytest.raises(ValueError, match="组件校验"):
-        asyncio.run(assets.get_archive(tmp_path, "strata", lambda _: None))
-    assert called == [httpx.URL(url)]
-    assert not list(tmp_path.iterdir())
 
 
 def test_model_resume_keeps_valid_prefix_across_transient_gateway_error(tmp_path, monkeypatch):
@@ -135,7 +98,7 @@ def test_model_resume_keeps_valid_prefix_across_transient_gateway_error(tmp_path
             "Content-Range": f"bytes {len(prefix)}-{len(data) - 1}/{len(data)}"
         })
 
-    monkeypatch.setattr(hf_download, "_client", lambda _: httpx.AsyncClient(transport=httpx.MockTransport(response)))
+    monkeypatch.setattr(hf_download, "asset_client", lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(response)))
     asyncio.run(hf_download._download(part, pin, True, lambda *_: None, wait_on_limit=True))
     assert attempts == [None, f"bytes={len(prefix)}-", f"bytes={len(prefix)}-"]
     assert part.read_bytes() == data
@@ -158,7 +121,7 @@ def test_model_uses_server_retry_after_before_contacting_the_source_again(tmp_pa
         return httpx.Response(200, content=data, request=req)
 
     monkeypatch.setattr(hf_download.asyncio, "sleep", wait)
-    monkeypatch.setattr(hf_download, "_client", lambda _: httpx.AsyncClient(transport=httpx.MockTransport(response)))
+    monkeypatch.setattr(hf_download, "asset_client", lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(response)))
     part = tmp_path / "fresh-model.part"
     asyncio.run(hf_download._download(part, model, True, lambda *_: None, wait_on_limit=True))
     assert calls == ["hf-mirror.com", "hf-mirror.com"]
@@ -198,7 +161,7 @@ def test_modelscope_download_uses_the_same_integrity_pin_and_rejects_foreign_red
             return httpx.Response(302, headers={"Location": target}, request=req)
         return httpx.Response(200, content=data, request=req)
 
-    monkeypatch.setattr(hf_download, "_client", lambda _: httpx.AsyncClient(transport=httpx.MockTransport(response)))
+    monkeypatch.setattr(hf_download, "asset_client", lambda **_: httpx.AsyncClient(transport=httpx.MockTransport(response)))
     p = asyncio.run(hf_download.acquire(tmp_path, model, False, lambda *_: None, modelscope_revision=tide.MODELSCOPE_REV))
     assert p.read_bytes() == data
     assert [u.host for u in requests] == ["www.modelscope.cn", "cdn-lfs-cn-1.modelscope.cn"]

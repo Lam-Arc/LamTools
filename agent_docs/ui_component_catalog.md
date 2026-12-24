@@ -254,3 +254,11 @@ SundaySegmented、项目图标及颜色、主题外观、填充和玻璃材质�
 - `TransferView` 复用 `SundaySegmented`、`UiSelect`、`.btn`。主行放暂停/继续、取消或打开，优先与校验在可键盘展开的详情里；保存位置常显，低频设置折叠。
 - 视觉配方：`core/ui/src/styles/download-workbench.css`。原生与 sandbox 通过相同主题/字号/间距变量使用，不另设色板。深浅色、减少动态效果、高对比都适配。
 - 展厅 `NetworkTransfer` 继续挂真实 `TransferView`，仅操作内存示例任务；显式导入共享下载样式。原生四类任务及真实 sandbox 入口验收见 [下载 UI 合同与验收](download-workbench.md)。
+
+### 本地模型工作区（固定硬件推荐、在线目录与统一模型库）
+
+| 组件 | 职责 | 源码 |
+|---|---|---|
+| DesktopLocalAcquisition | 三张动态点阵推荐卡、在线模型目录、固定版本文件选择、链接、导入、发现、连接、统一下载进度 | `core/ui/src/components/DesktopLocalAcquisition.vue` |
+| DesktopLocalLibrary | 同一模型记录的运行、配置、文件管理与下载状态；仅移除记录和删除文件区分 | `core/ui/src/components/DesktopLocalLibrary.vue` |
+| DesktopLocalModels | 独立工作区切换、原生状态、实际启动和供应商注册；旧后端及首次配置兼容 | `core/ui/src/components/DesktopLocalModels.vue` |

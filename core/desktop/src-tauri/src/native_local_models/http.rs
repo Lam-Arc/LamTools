@@ -41,6 +41,34 @@ pub(crate) fn realtime_start(base: &str, payload: Value) -> Result<Value, String
     request_owned(base, "/api/core/realtime", payload, Duration::from_secs(10))
 }
 
+// Status reads are observational; a transport failure says nothing about the model process.
+fn status_transport_error(error: &ureq::Error, timeout: Duration) -> String {
+    use std::io::ErrorKind;
+    let kind = match error {
+        ureq::Error::Timeout(_) => "读取超时",
+        ureq::Error::Io(error) => match error.kind() {
+            ErrorKind::TimedOut => "读取超时",
+            ErrorKind::ConnectionRefused => "连接被拒绝",
+            ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::BrokenPipe
+            | ErrorKind::UnexpectedEof => "连接中断",
+            _ => "本机通信失败",
+        },
+        ureq::Error::ConnectionFailed => "连接失败",
+        ureq::Error::Protocol(_) => "响应协议错误",
+        _ => "请求失败",
+    };
+    eprintln!("[sunday] local-models status: {kind}; timeout={timeout:?}; error={error}");
+    if matches!(error, ureq::Error::Timeout(_))
+        || matches!(error, ureq::Error::Io(e) if e.kind() == ErrorKind::TimedOut)
+    {
+        format!("本机模型状态{kind}（{:.1} s）", timeout.as_secs_f64())
+    } else {
+        format!("本机模型状态{kind}（{error}）")
+    }
+}
+
 fn request_owned(
     base: &str,
     endpoint: &str,
@@ -66,16 +94,27 @@ fn request_owned(
         .timeout_global(Some(timeout))
         .build()
         .new_agent();
+    let status_read = endpoint == "/api/core/local-models"
+        && payload.get("action").and_then(Value::as_str) == Some("status");
     let mut reply = agent
         .post(format!("{}{endpoint}", base.trim_end_matches('/')))
         .header("X-Sunday-Models", token()?)
         .send_json(payload)
-        .map_err(|_| "本机模型服务不可用，请确认已更新并重启桌面端。".to_owned())?;
+        .map_err(|error| {
+            if status_read {
+                status_transport_error(&error, timeout)
+            } else {
+                "本机模型服务不可用，请确认已更新并重启桌面端。".to_owned()
+            }
+        })?;
     let ok = reply.status().is_success();
-    let result: Value = reply
-        .body_mut()
-        .read_json()
-        .map_err(|_| "本机服务返回无效结果。".to_owned())?;
+    let result: Value = reply.body_mut().read_json().map_err(|error| {
+        if status_read {
+            status_transport_error(&error, timeout)
+        } else {
+            "本机服务返回无效结果。".to_owned()
+        }
+    })?;
     if !ok {
         return Err(result["detail"]
             .as_str()
@@ -83,4 +122,18 @@ fn request_owned(
             .to_owned());
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod status_error_tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn reports_connection_refusal_and_interruption_separately() {
+        let refused = ureq::Error::Io(Error::from(ErrorKind::ConnectionRefused));
+        let reset = ureq::Error::Io(Error::from(ErrorKind::ConnectionReset));
+        assert!(status_transport_error(&refused, Duration::from_secs(15)).contains("连接被拒绝"));
+        assert!(status_transport_error(&reset, Duration::from_secs(15)).contains("连接中断"));
+    }
 }

@@ -6,13 +6,14 @@ import asyncio
 import hashlib
 from pathlib import Path, PureWindowsPath
 import shutil
-import tempfile
 from typing import Callable
 import zipfile
-
 import httpx
 
-from lamtools_core.config.network import httpx_client_kwargs
+from lamtools_core.distribution import asset_client
+from .managed_assets import TransferCall
+from .speech_download import partial_file
+from .pinned_queue_worker import PinnedBody, publish_pinned_body
 
 _LLAMA = "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-win-"
 ARCHIVES = {
@@ -26,6 +27,15 @@ ARCHIVES = {
     "cpu": (_LLAMA + "cpu-x64.zip", "5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef", 25_741_203),
     "vulkan": (_LLAMA + "vulkan-x64.zip", "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd", 39_010_051),
 }
+
+
+def archive_present(path: Path, size: int) -> bool:
+    # aria2 may preallocate the final file to its full size while still downloading.
+    try:
+        return (path.is_file() and not path.is_symlink() and path.stat().st_size == size
+                and not path.with_name(path.name + ".aria2").exists())
+    except OSError:
+        return False
 
 
 def _valid(path: Path, checksum: str) -> bool:
@@ -47,58 +57,59 @@ def unpack(archive: Path, destination: Path, checksum: str) -> None:
             package.extractall(destination)
 
 
-async def get_archive(cache: Path, backend: str, progress: Callable[[int], None], *, cached_only: bool = False) -> Path:
+async def get_archive(cache: Path, backend: str, progress: Callable[[int], None], *,
+                      cached_only: bool = False, transfer: TransferCall | None = None,
+                      manager=None, on_task=None) -> Path:
     url, digest, total = ARCHIVES[backend]
     cache.mkdir(parents=True, exist_ok=True)
     archive = cache / url.rsplit("/", 1)[1]
-    if await asyncio.to_thread(_valid, archive, digest):
+    if archive_present(archive, total) and await asyncio.to_thread(_valid, archive, digest):
         return archive
-    # (若显示无需下载，发现缓存损坏也不能擅自联网替换。)
     if cached_only:
-        raise ValueError("本机运行组件校验未通过，请检查组件缓存。")
+        raise ValueError("运行组件缺失或校验未通过，请重新检查计划。")
     if shutil.disk_usage(cache).free < total * 5:
-        raise ValueError("安装组件的磁盘空间不足。")
-    with tempfile.NamedTemporaryFile(dir=cache, suffix=".part", delete=False) as f:
-        part = Path(f.name)
+        raise ValueError("安装运行组件的磁盘空间不足。")
+    if manager is None:
+        raise ValueError("统一下载服务未就绪。")
+    spec = {"source":"model","kind":"component","title":archive.name,"key":backend,
+            "destination":str(archive.absolute()),"storage":str(cache.absolute()),"sha256":digest,
+            "expected_bytes":total,"max_bytes":total}
+    await manager.transfer(spec, component_body(cache,backend), on_progress=lambda n: progress(min(99,n*100//total)),
+                           on_task=on_task)
+    if not archive_present(archive, total) or not await asyncio.to_thread(_valid, archive, digest):
+        raise ValueError("运行组件校验未通过，请在「下载」重新检查。")
+    progress(100)
+    return archive
+
+
+def component_body(cache: Path, backend: str):
+    url, digest, total = ARCHIVES[backend]
+    def allowed(target):
+        return (target.scheme == "https" and target.port in (None,443) and not target.userinfo
+                and target.host in ("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"))
+
+    async def run(report):
+        archive = cache / url.rsplit("/",1)[1]
+        part = partial_file(cache,digest,total)
+        result,_ = await publish_pinned_body(
+            PinnedBody(url,part,archive,total,digest), lambda: asset_client(timeout=httpx.Timeout(45,connect=12)), allowed, report,
+            replace_managed=True)
+        return result
+    return run
+
+
+def resolve_component_task(row):
+    recipe = row.get("recipe") or {}
+    key = recipe.get("key")
+    if key not in ARCHIVES:
+        return None
+    url,digest,size = ARCHIVES[key]
     try:
-        for attempt in range(3):
-            attempt_url = url
-            try:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(35, connect=12),
-                                             **httpx_client_kwargs(url)) as client:
-                    for _ in range(5):
-                        async with client.stream("GET", attempt_url) as reply:
-                            if reply.is_redirect and reply.next_request:
-                                next_url = reply.next_request.url
-                                if (next_url.scheme != "https" or next_url.host not in (
-                                        "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
-                                        or next_url.username or next_url.password):
-                                    raise ValueError("组件下载地址不受信任。")
-                                attempt_url = str(next_url)
-                                continue
-                            reply.raise_for_status()
-                            hasher = hashlib.sha256()
-                            received = 0
-                            with part.open("wb") as output:
-                                async for chunk in reply.aiter_bytes(256 * 1024):
-                                    received += len(chunk)
-                                    if received > total:
-                                        raise ValueError("组件包大小不正确。")
-                                    output.write(chunk)
-                                    hasher.update(chunk)
-                                    progress(min(100, received * 100 // total))
-                            if received != total or hasher.hexdigest() != digest:
-                                raise ValueError("组件校验未通过，请重试。")
-                            part.replace(archive)
-                            return archive
-                raise ValueError("组件下载重定向过多。")
-            except httpx.TransportError:
-                if attempt == 2:
-                    raise
-            except httpx.HTTPStatusError as exc:
-                code = exc.response.status_code
-                if attempt == 2 or (code != 408 and not 500 <= code < 600):
-                    raise
-            await asyncio.sleep(1 + attempt)
-    finally:
-        part.unlink(missing_ok=True)
+        storage = Path(recipe["storage"])
+        expected = storage / url.rsplit("/",1)[1]
+        if (storage.is_absolute() and expected == Path(row["directory"])/row["filename"]
+                and row.get("sha256")==digest and row.get("expected_bytes")==size):
+            return component_body(storage,key)
+    except (KeyError,TypeError,ValueError):
+        pass
+    return None

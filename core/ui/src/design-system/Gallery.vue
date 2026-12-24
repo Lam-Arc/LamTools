@@ -375,7 +375,7 @@ const entries = [
   // user:“超过 N 个键值折叠成「+N」（展开可看全部）”+(键值胶囊的折叠与三种状态徽章在展厅可切换)。
   { name: 'ProcessKvPill', category: '展示', description: 'API 与状态查询的键值胶囊：折叠 +N、成功/失败/进行中徽章与耗时', source: processKvPillSource, sourcePath: 'src/components/process/ProcessKvPill.vue' },
   // user:“提高前端一致性与开发效率”+(大型源码按需载入并缓存，避免打开整个展厅时先加载)。
-  { name: 'DesktopLocalModels', category: '组合', group: '设置与外观', description: '本地模型：通过 DesktopLocalHub 核对 Hugging Face 版本、筛选本机方案并一键部署。可切换 Qwen4、GGUF 和本机服务；预览不联网、不读取设备信息或启动引擎。', source: '', loadSource: () => import('@/components/DesktopLocalModels.vue?raw') },
+  { name: 'DesktopLocalModels', category: '组合', group: '设置与外观', description: '本地模型：固定硬件推荐三张 G2 点阵卡，获取模型与已有模型库分工，统一下载后部署。预览只使用演示记录，不联网、不扫描、不启动引擎。', source: '', loadSource: () => import('@/components/DesktopLocalModels.vue?raw') },
   { name: 'CoreModelCatalog', category: '组合', group: '设置与外观', description: '本地示例：精选模型、搜索添加、目录筛选与后台选择', source: '', loadSource: () => import('@/components/CoreModelCatalog.vue?raw') },
 ]
 // user:“建立统一的 Design Tokens”+(展示四个主题区域，便于核对桌宠和其他页面的输入区配色)。

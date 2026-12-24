@@ -9,7 +9,7 @@ from pathlib import Path
 import tempfile
 from typing import Callable
 
-from .assets import ARCHIVES
+from .assets import ARCHIVES, archive_present
 from .gguf_context import AGENT_MIN, Context
 
 
@@ -77,9 +77,23 @@ MODELS = {
                       "bcc3af2849ad6095af57e9b5cd43775256efdc66e306acb529172f92d0c04b03"),
 }
 
+# Additional roles for the independent acquisition recommendations. Exact public
+# files and their current immutable revisions were checked via HF metadata.
+RECOMMENDATION_MODELS = {
+    "llama31-8": Model("Llama 3.1 8B Instruct", "chat", "Q4_K_M", 128, 86,
+        "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF", "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+        "bf5b95e96dac0462e2a09145ec66cae9a3f12067", 4_920_739_232,
+        "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c"),
+    "deepseek-r1-7": Model("DeepSeek R1 Distill 7B", "reasoning", "Q4_K_M", 56, 90,
+        "bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF", "DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf",
+        "361004151d4f4f6b446dc5e6d46fbf4422a80d5f", 4_683_073_504,
+        "731ece8d06dc7eda6f6572997feb9ee1258db0784827e642909d9b565641937b"),
+}
+
 # Official GGUF model cards/configs, keyed by the same repository as the
 # pinned model artifact. No name/family inference on user-imported weights.
 _CONTEXT = {
+    **{m.repo: Context(131072, 131072) for m in RECOMMENDATION_MODELS.values()},
     **{f"Qwen/Qwen3-{size}-GGUF": Context(32768, 131072, yarn=True)
        for size in ("4B", "8B", "32B")},
     **{f"Qwen/{name}-GGUF": Context(32768, 32768)
@@ -146,6 +160,73 @@ def _fit(device: dict, model: Model, cpu_only: bool, requested: int = 0) -> dict
             "temperature": .7 if model.name.startswith("Qwen3") else .2}
 
 
+def hardware_fit(device: dict, model: Model, cpu_only: bool = False) -> dict:
+    """Estimate a stable recommendation from physical capacity, not current occupancy."""
+    ram = device.get("ramMiB")
+    vram = device.get("vramMiB") if device.get("vulkan") and device.get("gpu") and not cpu_only else 0
+    cap = model.capability
+    fits = [(context,_runtime_mib(model,context)) for context in cap.options()
+            if isinstance(ram,int) and context>=AGENT_MIN and _runtime_mib(model,context)+2048<=ram]
+    # Favor accelerated Agent-sized contexts, never trade an adequate window
+    # for an 8K recommendation just to use the GPU.
+    # The default workbench can have a large fixed prefix. Prefer at least
+    # 64K where this hardware supports it; 32K remains a lightweight option.
+    fuller = [(context,runtime) for context,runtime in fits if context>=65536]
+    options=fuller or fits
+    gpu_fit=next(((context,runtime) for context,runtime in options
+                  if isinstance(vram,int) and runtime+1024<=vram),None)
+    chosen=gpu_fit or (options[0] if options else None)
+    if chosen:
+        context,runtime=chosen
+        backend="vulkan" if gpu_fit else "cpu"
+        return {"context":context,"backend":backend,"ramNeedMiB":runtime,
+                "vramNeedMiB":runtime if gpu_fit else 0,"fit":"estimated"}
+    return {"context": None, "backend": None, "ramNeedMiB": None, "vramNeedMiB": None,
+            "fit": "unknown" if not isinstance(ram, int) else "limited"}
+
+
+def hardware_recommendations(device: dict, *, cpu_only: bool = False, tide_available: bool = False) -> list[dict]:
+    """Rank distinct, supported deployable models for Agent use; never rank on live free memory/disk."""
+    candidates = []
+    for key, model in {**MODELS, **RECOMMENDATION_MODELS}.items():
+        fit = hardware_fit(device, model, cpu_only)
+        if fit["fit"] != "estimated" or fit["context"] < AGENT_MIN:
+            continue
+        # Prefer long context, then GPU and model quality. Distinct quantizations
+        # of one repository should not occupy multiple recommendation cards.
+        rank = (fit["context"], fit["backend"] == "vulkan", model.rank)
+        candidates.append((rank, dict(id=key, name=model.name, repo=model.repo, quant=model.quant,
+                                     purpose=model.purpose, bytes=model.size, filename=model.filename, revision=model.revision, **model.capability.public(), **fit)))
+    candidates.sort(key=lambda row: row[0], reverse=True)
+    result, seen = [], set()
+    def family(repo):
+        lower=repo.lower()
+        if "deepseek" in lower: return "deepseek"
+        if "llama" in lower: return "llama"
+        if "qwen" in lower or "strata" in lower: return "qwen"
+        return lower.split("/")[0]
+    families=set()
+    if tide_available and not cpu_only:
+        from . import tide_compact as tide
+        result.append(dict(id="tide-compact", name=tide.NAME, repo=tide.REPO, quant="Compact-v3",
+                           purpose="chat", bytes=tide.MODEL.size, filename=tide.MODEL.filename, revision=tide.REV, context=tide.CTX,
+                           contextNative=1048576, contextMax=tide.CTX, backend="tide", fit="estimated"))
+        seen.add(tide.REPO)
+        families.add(family(tide.REPO))
+    # Prefer distinct families rather than several near-identical variants.
+    diverse = []
+    for _, row in candidates:
+        if family(row["repo"]) not in families and row["repo"] not in seen and len(result) < 3:
+            result.append(row); seen.add(row["repo"]); families.add(family(row["repo"]))
+        else:
+            diverse.append(row)
+    for row in diverse:
+        if row["repo"] not in seen and len(result) < 3:
+            result.append(row)
+            seen.add(row["repo"])
+    return result
+
+
 def catalog(device: dict, weights: Path, packages: Path, space: Callable[[Path], int], *,
             cpu_only: bool = False, media: str = "unknown", selection: tuple[str, int] | None = None) -> list[dict]:
     temp = Path(tempfile.gettempdir())
@@ -156,11 +237,7 @@ def catalog(device: dict, weights: Path, packages: Path, space: Callable[[Path],
     for backend in ("vulkan", "cpu"):
         url, _, size = ARCHIVES[backend]
         archive = packages / url.split("/")[-1]
-        try:
-            present = archive.is_file() and not archive.is_symlink() and archive.stat().st_size == size
-        except OSError:
-            present = False
-        engine_space[backend] = 0 if present else size
+        engine_space[backend] = 0 if archive_present(archive, size) else size
     options = []
     for key, model in MODELS.items():
         # Keep the resource/ticket validation on the actual selected backend.

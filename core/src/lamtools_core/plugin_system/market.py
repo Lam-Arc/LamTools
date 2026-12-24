@@ -97,7 +97,31 @@ async def list_market(host):
     return {"plugins": items, "source": source, "error": error}
 
 
-async def install_market_plugin(host, name):
+async def _market_archive(host, row, transfers):
+    from lamtools_core.distribution_tasks import fetch_distribution_asset, verified_asset
+
+    digest, size = row["sha256"], row["size"]
+    target = Path(host.state.path).parent.resolve() / "plugin-market-downloads" / digest / "package.zip"
+
+    async def download(report):
+        return await fetch_distribution_asset(
+            row.get("api_url") or row["url"], target, digest, size, report,
+            headers={"Accept": "application/octet-stream"},
+            fallback_urls=(row["url"],) if row.get("api_url") else (),
+        )
+
+    path = await transfers.transfer({
+        "source": "plugin", "kind": "market-package", "key": f"{row['id']}:{row['version']}",
+        "title": f"{DESCRIPTIONS[row['id']]['title']} {row['version']}",
+        "destination": str(target), "sha256": digest, "expected_bytes": size, "max_bytes": size,
+    }, download)
+    # A persisted "complete" row does not authorize unpacking a replaced file.
+    if Path(path) != target or not await asyncio.to_thread(verified_asset, target, digest, size):
+        raise ValueError("插件安装包校验失败，请重试下载。")
+    return target
+
+
+async def install_market_plugin(host, name, *, transfers=None):
     from .management import install_or_update
     if name not in DESCRIPTIONS:
         raise ValueError("市场未收录此插件")
@@ -111,17 +135,24 @@ async def install_market_plugin(host, name):
     installed = host.get(name)
     if installed and compare_versions(row["version"], installed.version) < 0:
         raise ValueError("已安装的插件版本更新，无需降级；请刷新市场目录")
-    return await install_or_update(host, {"source": "url", "url": row.get("api_url") or row["url"], "fallback_url": row["url"] if row.get("api_url") else "", "sha256": row["sha256"],
-                                         "expected_name": name, "expected_version": row["version"], "no_downgrade": True}, update=installed is not None)
+    if transfers is None:
+        source = {"source": "url", "url": row.get("api_url") or row["url"],
+                  "fallback_url": row["url"] if row.get("api_url") else "", "sha256": row["sha256"]}
+    else:
+        source = {"source": "zip", "path": str(await _market_archive(host, row, transfers))}
+    return await install_or_update(host, {**source, "expected_name": name,
+                                         "expected_version": row["version"], "no_downgrade": True},
+                                   update=installed is not None)
 
 
-def register_market_operations(catalog, host):
+def register_market_operations(catalog, host, *, transfers=None):
     from lamtools_core.app import OperationResult
     async def listing(request):
         return OperationResult(name=request.name, payload=await list_market(host))
     async def install(request):
         try:
-            result = await install_market_plugin(host, str(request.payload.get("name") or ""))
+            manager = transfers() if transfers else None
+            result = await install_market_plugin(host, str(request.payload.get("name") or ""), transfers=manager)
             return OperationResult(name=request.name, payload=result)
         except Exception as exc:
             return OperationResult(name=request.name, status="error", payload={"error": str(exc)})

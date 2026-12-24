@@ -20,8 +20,9 @@ import httpx
 from lamtools_core.config.network import httpx_client_kwargs
 from lamtools_core.distribution import asset_client
 
+from .file_verification import Verification, stamp_path, verify_file
 from .hub import Model, destination
-from .speech_download import fetch_pinned, partial_file
+from .speech_download import fetch_pinned, partial_file, partial_size
 
 
 _HOST = "huggingface.co"
@@ -176,7 +177,8 @@ def _validate(reply: httpx.Response, total: int, start: int) -> None:
 
 
 async def _download(part: Path, model: Model, mirror: bool, progress: Progress, *,
-                    wait_on_limit: bool = False, modelscope_revision: str | None = None) -> None:
+                    wait_on_limit: bool = False, modelscope_revision: str | None = None,
+                    resume: bool = False, on_bytes=None) -> None:
     use_modelscope = modelscope_revision is not None
     if use_modelscope and mirror:
         raise ValueError("一次下载只能选择一个来源。")
@@ -184,9 +186,31 @@ async def _download(part: Path, model: Model, mirror: bool, progress: Progress, 
               else f"{_base(mirror)}/{model.repo}/resolve/{model.revision}/{model.filename}")
     digest = hashlib.sha256()
     received = 0
-    progress("hf_download", 0)
+    if resume and partial_size(part, model.size):
+        def seed():
+            count = 0
+            with part.open("rb") as existing:
+                while chunk := existing.read(_CHUNK):
+                    count += len(chunk)
+                    if count > model.size:
+                        raise ValueError(_INVALID)
+                    digest.update(chunk)
+            return count
+        received = await asyncio.to_thread(seed)
+        if received == model.size:
+            if digest.hexdigest() == model.digest:
+                progress("hf_download", 100)
+                return
+            # A completed but invalid private partial was never published.
+            # This explicit retry can start clean under the same queue GID.
+            received = 0
+            digest = hashlib.sha256()
+    progress("hf_download", received * 100 // model.size)
+    if on_bytes is not None:
+        on_bytes(received)
     delays = _BACKOFF if wait_on_limit else (1, 2)
-    with part.open("wb") as output:
+    with part.open("r+b" if received else "wb") as output:
+        output.seek(received)
         for attempt in range(len(delays) + 1):
             exhausted = attempt == len(delays)
             url = origin
@@ -205,6 +229,14 @@ async def _download(part: Path, model: Model, mirror: bool, progress: Progress, 
                                     raise ValueError("模型下载地址不受信任，已停止。")
                                 url = str(target)
                                 continue
+                            if resume and received and reply.status_code == 200 and "content-range" not in reply.headers:
+                                # Preserve the previous payload until a full valid
+                                # response has actually been accepted by the same policy.
+                                _validate(reply, model.size, 0)
+                                output.seek(0)
+                                output.truncate(0)
+                                received = 0
+                                digest = hashlib.sha256()
                             _validate(reply, model.size, received)
                             async for chunk in reply.aiter_bytes(_CHUNK):
                                 if received + len(chunk) > model.size:
@@ -213,6 +245,8 @@ async def _download(part: Path, model: Model, mirror: bool, progress: Progress, 
                                 digest.update(chunk)
                                 received += len(chunk)
                                 progress("hf_download", received * 100 // model.size)
+                                if on_bytes is not None:
+                                    on_bytes(received)
                             if received != model.size or digest.hexdigest() != model.digest:
                                 raise ValueError(_INVALID)
                             return
@@ -253,11 +287,38 @@ async def _check(file: Path, model: Model, progress: Progress) -> None:
 
 
 async def acquire(weights: Path, model: Model, mirror: bool, progress: Progress, *,
-                  wait_on_limit: bool = False, modelscope_revision: str | None = None) -> Path:
+                  wait_on_limit: bool = False, modelscope_revision: str | None = None,
+                  verification: Verification | None = None, manager=None, on_progress=None, on_task=None) -> Path:
     file = destination(weights, model)
     if file.exists():
-        await _check(file, model, progress)
+        if verification is None:
+            await _check(file, model, progress)
+        else:
+            await verify_file(file, progress, verification=verification, pin=model)
         return file
+    if manager is not None:
+        root = weights
+        def restore_progress(bytes_done: int):
+            progress("hf_download", min(99, bytes_done * 100 // model.size))
+            if on_progress is not None:
+                on_progress(bytes_done)
+
+        run = model_body(root, model, mirror, modelscope_revision, wait_on_limit)
+
+        identity = ("modelscope:" + modelscope_revision if modelscope_revision else
+                    ("hf-mirror:" if mirror else "hf:") + model.revision)
+        # Key identifies the immutable official repository asset. The source
+        # route is supplied by the caller's existing registered resolver.
+        spec = {"source":"model","kind":"hf-model","key":f"{model.repo}/{model.filename}:{model.digest}",
+                "title":model.name,"destination":str(file.absolute()),"sha256":model.digest,
+                "expected_bytes":model.size,"max_bytes":model.size,"origin_route":identity,"storage":str(root.absolute())}
+        result = await manager.transfer(spec, run, on_progress=restore_progress, on_task=on_task)
+        if verification is not None:
+            current = stamp_path(result)
+            if current.size == model.size:
+                verification.remember(result, current, model.digest)
+        progress("hf_download", 100)
+        return result
     file.parent.mkdir(parents=True, exist_ok=True)
     if file != destination(weights, model):
         raise ValueError(_INVALID)
@@ -273,10 +334,16 @@ async def acquire(weights: Path, model: Model, mirror: bool, progress: Progress,
             await _download(part, model, mirror, progress)
         if file != destination(weights, model) or file.exists():
             raise ValueError(_INVALID)
+        before = stamp_path(part) if verification is not None else None
         if os.name == "nt":
             part.rename(file)  # Windows rename refuses to overwrite an existing destination.
         else:
             os.link(part, file)
+        if verification is not None:
+            if before is not None and before.size == model.size:
+                verification.receipt_after_rename(file, before, model.digest)
+            if file not in verification.checked:
+                await verify_file(file, progress, verification=verification, pin=model)
         return file
     finally:
         part.unlink(missing_ok=True)
@@ -316,3 +383,22 @@ async def acquire_speech(weights: Path, model: Model, mirror: bool, progress: Pr
             raise ValueError(_INVALID)
         part.replace(file)
         return file
+
+
+def model_body(root: Path, model: Model, mirror: bool, modelscope_revision: str | None,
+               wait_on_limit: bool = True):
+    async def run(report):
+        file = destination(root, model)
+        part = partial_file(root, model.digest, model.size)
+        await _download(part, model, mirror, lambda *_: None, wait_on_limit=wait_on_limit,
+                        modelscope_revision=modelscope_revision, resume=True, on_bytes=report)
+        if file != destination(root, model):
+            raise ValueError(_INVALID)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            part.rename(file)
+        else:
+            os.link(part, file)
+            part.unlink()
+        return file
+    return run

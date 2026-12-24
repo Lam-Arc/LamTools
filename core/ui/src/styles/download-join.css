@@ -1,0 +1,20 @@
+.download-join {
+  display: flex; align-items: center; gap: .625rem; flex-wrap: wrap;
+  padding: .625rem .75rem; color: var(--theme-main-text);
+  border: 1px solid var(--theme-main-border, currentColor);
+  background: var(--theme-main-soft-background, transparent);
+  border-radius: var(--radius, 12px); corner-shape: superellipse(2);
+  animation: download-join-in 180ms cubic-bezier(.2, .7, .2, 1) both;
+}
+.download-join__icon {
+  display: grid; place-items: center; flex: none; width: 1.7rem; height: 1.7rem;
+  background: color-mix(in srgb, currentColor 8%, transparent); color: inherit;
+  border-radius: .52rem; corner-shape: superellipse(2);
+}
+.download-join[data-state=error] .download-join__icon { color: var(--red, inherit); }
+.download-join__copy { display: flex; flex-flow: column; flex: 1 1 7rem; min-width: 0; gap: .16rem; }
+.download-join__copy strong { font-size: var(--type-sm, 13px); }
+.download-join__name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--type-xs, 12px); }
+.download-join__action { flex: none; }
+@keyframes download-join-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .download-join { animation: none; } }

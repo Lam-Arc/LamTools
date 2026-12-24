@@ -8,7 +8,7 @@ import '@/styles/download-workbench.css'
 import { DICTATION_MODULE } from '@/composer/dictationPreferences'
 import { trainedVoiceId } from '@/speech/replyPlayback'
 import { formatSpeechDownloadBytes as bytes } from '@/speech/formatSpeechDownloadBytes'
-import { downloadIds, projectManagedDownload, type DownloadAction, type DownloadId, type DownloadPayload, type DownloadStage, type ManagedDownloadRow } from '@/downloads/managedDownloads'
+import { downloadIds, projectManagedDownload, updateIsInSharedTransferList, type DownloadAction, type DownloadId, type DownloadPayload, type DownloadStage, type ManagedDownloadRow } from '@/downloads/managedDownloads'
 
 const props = defineProps<{ visible: boolean; requestRpc: (method: string, args?: DownloadPayload) => Promise<unknown> }>()
 // user:“重做这个界面 UI，完全重做”+(任务阶段、容量与操作共享下载页的行式布局，不改原生任务身份)。
@@ -35,7 +35,9 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let discarded = false
 let generation = 0
 const ids = hasSplitNative() ? downloadIds : ['update'] as const
-const rows = computed(() => ids.map(id => projectManagedDownload(id, id === 'update' ? update.hostProgress.value ?? {} : payloads.value[id], id === 'update' ? { ...update.checkedOffer.value } : undefined)))
+const rows = computed(() => ids
+  .filter(id => id !== 'update' || !updateIsInSharedTransferList(update.hostProgress.value ?? undefined))
+  .map(id => projectManagedDownload(id, id === 'update' ? update.hostProgress.value ?? {} : payloads.value[id], id === 'update' ? { ...update.checkedOffer.value } : undefined)))
 
 const runningCount = computed(() => rows.value.filter(row => active.has(row.stage)).length)
 function percentage(row: ManagedDownloadRow) {

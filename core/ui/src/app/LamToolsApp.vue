@@ -1008,6 +1008,7 @@ import { EASYNET_DIRECT_PAGES, EASYNET_PAGE, isEasyNetPage, legacyEasyNetTarget 
 import PluginIcon from '@/icons/PluginIcon.vue'
 import OnboardingWizard from '@/components/OnboardingWizard.vue'
 import FullAreaSidebarNav from '@/components/FullAreaSidebarNav.vue'
+import { pointToLocalModelDownload, localModelDownloadFocus } from '@/transfer/downloadHandoff'
 import { coreSettingsSectionsForPlatform, PLUGIN_SHELL_SECTIONS, PROJECT_SETTINGS_SECTIONS } from '@/components/settingsSections.ts'
 import { installOverlayAction } from '@/core-app/overlayAction.ts'
 import SearchShell, { type SearchCommand, type StudySearchHit } from '@/components/SearchShell.vue'
@@ -1349,6 +1350,7 @@ const settingsStorageKey = 'lamtools.core.ui'
 /** Section the settings surface opens on; the rail's account entry targets it. */
 const settingsSection = ref<string | undefined>(undefined)
 const settingsPairOnOpen = ref(false)
+const requestedLocalModelView = ref(false)
 const composerModelCreate = ref<{ providerId?: string } | null>(null)
 const requestedDeviceDesktop = ref('')
 const settingsRef = ref<{ requestNavigation: (proceed: () => void) => void; requestSection: (id: string) => void; handleMobileBack: () => boolean } | null>(null)
@@ -1359,7 +1361,10 @@ type FullAreaViewId = 'library' | 'direct' | 'search' | 'arrange' | 'settings' |
 const fullAreaView = ref<FullAreaViewId | null>(null)
 watch([fullAreaView, settingsSection], ([view, section]) => {
   if (view !== 'settings' || section !== 'account') settingsPairOnOpen.value = false
-  if (view !== 'settings' || section !== 'models') composerModelCreate.value = null
+  if (view !== 'settings' || section !== 'models') {
+    composerModelCreate.value = null
+    requestedLocalModelView.value = false
+  }
   if (view !== 'remote-desktop') requestedDeviceDesktop.value = ''
 })
 // user:“返回不可用，我被困在设置页面了”+(系统返回先关整版界面，界面没得关才交给后台)。
@@ -1421,13 +1426,14 @@ const mainPluginTab = computed<SplitTab | null>(() => mainPluginPage.value ? {
   id: 'main-plugin-page', kind: 'plugin', title: mainPluginPage.value.title,
   resource: pluginPageKey(mainPluginPage.value.plugin, mainPluginPage.value.id), root: currentWorkRoot(),
 } : null)
-function openMainPluginPage(page: PluginPageEntry) {
+function openMainPluginPage(page: PluginPageEntry, onOpen?: (tabId: string) => void) {
   requestSettingsNavigation(() => {
     if (appRuntime.platform !== 'mobile') {
       // user:“全部都变成browser统一为browser的标签页”+(插件导航复用主区标签，切走时保留页面和项目绑定)。
       changeDesktopWorkspace('browser', () => {
         fullAreaView.value = null
-        workspace.openPluginPage(page, undefined, { browser: true })
+        const tab = workspace.openPluginPage(page, undefined, { browser: true })
+        if (tab) onOpen?.(tab.id)
       })
       return
     }
@@ -1441,7 +1447,7 @@ function openRelatedPluginPage(target: { plugin: string; id: string }) {
   const page = contributionState().pages.find(page => page.plugin === target.plugin && page.id === target.id)
   if (page) openMainPluginPage(page)
 }
-async function openEasyNet(id: string = EASYNET_PAGE.id) {
+async function openEasyNet(id: string = EASYNET_PAGE.id, modelDownloadGid?: string) {
   if (appRuntime.platform === 'mobile') return
   if (!contributionState().loaded) await ensureContributions(requestConfigOperation)
   let requested = ''
@@ -1455,7 +1461,7 @@ async function openEasyNet(id: string = EASYNET_PAGE.id) {
     if (requested) {
       try { sessionStorage.removeItem('easynet:page') } catch { /* The route has already been chosen. */ }
     }
-    openMainPluginPage(entry)
+    openMainPluginPage(entry, modelDownloadGid ? tabId => pointToLocalModelDownload(modelDownloadGid, tabId) : undefined)
     return
   }
   const legacy = pages.find(page => page.id === EASYNET_PAGE.id)
@@ -1499,6 +1505,60 @@ function onPluginPageRequest(event: Event) {
 }
 onMounted(() => window.addEventListener('sunday:open-plugin-page', onPluginPageRequest))
 onBeforeUnmount(() => window.removeEventListener('sunday:open-plugin-page', onPluginPageRequest))
+function onLocalModelDownload(event: Event) {
+  const gid = (event as CustomEvent<{ gid?: string }>).detail?.gid
+  if (appRuntime.platform === 'desktop' && typeof gid === 'string' && gid) void openEasyNet('transfer', gid)
+}
+let localChatOpening = false
+async function openLocalModelChat(event: Event) {
+  const detail = (event as CustomEvent<{
+    item: { engine: string; model: string; ref: string; port: number };
+    resolve: () => void; reject: (error: Error) => void
+  }>).detail
+  if (appRuntime.platform !== 'desktop' || !detail?.item) return
+  event.preventDefault()
+  if (localChatOpening) { detail.reject(new Error(t('正在创建对话'))); return }
+  localChatOpening = true
+  try {
+    const item = detail.item
+    await loadModelOptions()
+    const providers = new Set(availableProviders.value.filter(provider =>
+      provider.extra?.local_runtime === item.engine &&
+      (item.engine === 'external' ? provider.base_url === 'http://127.0.0.1:' + item.port + '/v1'
+        : provider.extra?.local_ref === item.ref)).map(provider => provider.id))
+    const model = availableModels.value.find(model => !model.catalog_alias_of && model.enabled !== false &&
+      providers.has(model.provider_id || '') && model.model_id === item.model)
+    if (!model) throw new Error(t('未找到已启用的本地模型，请刷新目录后重试。'))
+    const project = projects.value.find(p => p.id === selectedProjectId.value) || projects.value[0]
+    if (!project) throw new Error(t('请先创建一个项目，再开始对话。'))
+    const session = await projectWorkspace.createProjectSession(project.id, { openSession: false })
+    if (!session) throw new Error(t('未能创建新会话，请重试。'))
+    showAgentForSession()
+    await selectSession(session.id)
+    executionControls.selectModel(model.id)
+    fullAreaView.value = null
+    detail.resolve()
+  } catch (cause) {
+    detail.reject(cause instanceof Error ? cause : new Error(messageFromError(cause)))
+  } finally { localChatOpening = false }
+}
+function onReturnToLocalModel() {
+  if (!localModelDownloadFocus.value) return
+  localModelDownloadFocus.value = null
+  requestedLocalModelView.value = true
+  openSettings('models')
+}
+onMounted(() => {
+  window.addEventListener('sunday:local-model-download', onLocalModelDownload)
+  window.addEventListener('sunday:local-model-chat', openLocalModelChat)
+  window.addEventListener('sunday:local-model-download-back', onReturnToLocalModel)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('sunday:local-model-download', onLocalModelDownload)
+  window.removeEventListener('sunday:local-model-chat', openLocalModelChat)
+  window.removeEventListener('sunday:local-model-download-back', onReturnToLocalModel)
+  localModelDownloadFocus.value = null
+})
 
 // user:“「我的设备」只放跳转链接到现有设备连接页”+(插件用同一个窗口事件请求整版页面，宿主只接受白名单，避免插件随手切走界面)。
 const OPEN_APP_PAGE_ALLOWED: FullAreaViewId[] = ['account', 'library', 'settings', 'direct', 'arrange', 'search', 'plugins', 'project']
@@ -3332,6 +3392,8 @@ watch(mobilePageTabs, (list) => {
  */
 let knownMobileTabIds = new Set(workspace.tabs.value.map((entry) => entry.tab.id))
 watch(workspace.tabs, (list) => {
+  const target = localModelDownloadFocus.value
+  if (target && !list.some(({ tab }) => tab.id === target.tabId)) localModelDownloadFocus.value = null
   const fresh = list.filter((entry) => !knownMobileTabIds.has(entry.tab.id))
   knownMobileTabIds = new Set(list.map((entry) => entry.tab.id))
   if (!fresh.length) return
@@ -5975,10 +6037,13 @@ const pageBindings = useCorePageBindings({
 const primaryPageBindings = computed(() => {
   const request = composerModelCreate.value
   const bindings = pageBindings.value
-  if (!request) return bindings
+  const reopenLocalModel = requestedLocalModelView.value
+  if (!request && !reopenLocalModel) return bindings
   return { ...bindings, settings: {
     ...bindings.settings,
     modelCreateRequest: request,
+    reopenLocalModel,
+    onLocalModelViewHandled: () => { requestedLocalModelView.value = false },
     onModelCreateRequestHandled: () => {
       if (composerModelCreate.value === request) composerModelCreate.value = null
     },

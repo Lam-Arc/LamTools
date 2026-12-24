@@ -111,3 +111,5 @@ html.download-document, .download-document body, .download-document #app, .downl
   .download-row__icon { border: 1px solid CanvasText; }
   .download-section .btn { border: 1px solid ButtonText; }
 }
+
+.download-row--focused { outline: 1px solid color-mix(in srgb, currentColor 50%, transparent); outline-offset: -2px; }

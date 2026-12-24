@@ -24,7 +24,7 @@ from lamtools_voice.studio_files import CUDA
 from . import hf_download, speech_assets, studio_assets
 from .hub import Model
 from .download_budget import pinned_remaining, retained_bytes
-from .speech_download import partial_file, partial_size
+from .speech_download import partial_file, partial_size, speech_transfer_enabled, transfer_speech_asset
 
 
 BASE = Model("Qwen3-TTS 1.7B Base", "speech", "Q8_0", 0, 0, studio_assets.TALKER.repo,
@@ -68,6 +68,39 @@ async def _download(url, digest, upper, target, progress, cancel, *, size=None, 
         verify()
     if await asyncio.to_thread(_verified, target, digest, size):
         return target
+    if not speech_transfer_enabled():
+        return await _download_http(url, digest, upper, target, progress, cancel, size=size, verify=verify)
+
+    verified_here = False
+
+    async def run(report):
+        # The Download Center owns cancellation of the shared byte pump.
+        nonlocal verified_here
+        result = await _download_http(url, digest, upper, target, lambda n, _: report(n),
+                                      lambda: False, size=size)
+        verified_here = True
+        return result
+
+    def report(received):
+        # Preserve the workshop phase budget. Only the queue contract has a
+        # byte total, which stays unknown when a pin has a maximum only.
+        progress(received, size or upper)
+
+    result = await transfer_speech_asset(kind="workshop-dependency", title=Path(httpx.URL(url).path).name,
+                                         path=target, digest=digest, size=size, max_bytes=upper,
+                                         run=run, report=report, cancelled=cancel)
+    if cancel():
+        raise InterruptedError
+    if verify:
+        verify()
+    if Path(result).absolute() != target.absolute() or (
+        not verified_here and not await asyncio.to_thread(_verified, target, digest, size)
+    ):
+        raise ValueError("integrity")
+    return target
+
+
+async def _download_http(url, digest, upper, target, progress, cancel, *, size=None, verify=None):
     pending = target.with_suffix(target.suffix + ".part")
     if pending.is_symlink():
         raise ValueError("integrity")

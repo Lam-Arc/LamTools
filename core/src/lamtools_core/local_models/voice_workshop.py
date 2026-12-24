@@ -26,6 +26,7 @@ import httpx
 
 from . import studio_assets, voice_training_assets as assets
 from . import trained_voice_assets as trained_assets
+from .speech_download import USER_CANCEL_SPEECH_DOWNLOAD
 from .private_s2 import Registry as PrivateS2Registry
 from lamtools_voice import dictation_files, shared_base_adapter as shared, sunday_trained_voice as trained
 from lamtools_voice.training_transcript import transcribe_audio
@@ -1037,7 +1038,9 @@ class VoiceWorkshop:
             if kind in {"workshop_cancel", "workshop_cancel_prepare"} and fields == {"kind"}:
                 if self.busy() and (kind == "workshop_cancel" or self.preparing()):
                     self._cancel = True
-                    if self._phase == "preview" or (self._setup_task and self._setup_phase == "runtime"):
+                    if self._setup_task and self._setup_phase == "runtime":
+                        self._job.cancel(USER_CANCEL_SPEECH_DOWNLOAD)
+                    elif self._phase == "preview":
                         self._job.cancel()
                     elif self._job_dir is not None:
                         (self._job_dir / "cancel").touch()

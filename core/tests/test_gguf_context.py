@@ -79,6 +79,10 @@ class _Job:
     def owns(self, port):
         return port == self.owned_port
 
+    def owner_status(self, port):
+        from lamtools_core.local_models.job import OwnerStatus
+        return OwnerStatus("owned", "job_member") if self.owns(port) else OwnerStatus("not_listening", "tcp_listener_absent")
+
     def close(self):
         pass
 

@@ -79,6 +79,11 @@
 - [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/DashboardView.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/DashboardView.vue)
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
 
+## core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SubscriptionJobStatus.vue
+
+- [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue)
+- [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyWorkspaceView.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyWorkspaceView.vue)
+
 ## core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue
 
 - [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue)
@@ -609,7 +614,21 @@
 
 - [core/ui/src/components/CoreWorkspaceArea.vue](../core/ui/src/components/CoreWorkspaceArea.vue)
 
+## core/ui/src/components/CustomSystemPromptCard.vue
+
+- [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
+
+## core/ui/src/components/DesktopLocalAcquisition.vue
+
+- [core/ui/src/components/CoreModelCatalog.vue](../core/ui/src/components/CoreModelCatalog.vue)
+- [core/ui/src/components/DesktopLocalLibrary.vue](../core/ui/src/components/DesktopLocalLibrary.vue)
+- [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
+
 ## core/ui/src/components/DesktopLocalHub.vue
+
+- [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
+
+## core/ui/src/components/DesktopLocalLibrary.vue
 
 - [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
 
@@ -640,6 +659,11 @@
 - [core/ui/src/components/MemoryView.vue](../core/ui/src/components/MemoryView.vue)
 - [core/ui/src/components/PlanLibraryView.vue](../core/ui/src/components/PlanLibraryView.vue)
 - [core/ui/src/file-library/ProjectFiles.vue](../core/ui/src/file-library/ProjectFiles.vue)
+
+## core/ui/src/components/DownloadJoinReceipt.vue
+
+- [core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue](../core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue)
+- [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
 
 ## core/ui/src/components/FbTreeItem.vue
 
@@ -1122,15 +1146,122 @@
 
 ## core/ui/src/components/SundayStatus.vue
 
+- [core/ui/src/components/ArtifactPanel.vue](../core/ui/src/components/ArtifactPanel.vue)
+- [core/ui/src/components/BrowserHomeView.vue](../core/ui/src/components/BrowserHomeView.vue)
+- [core/ui/src/components/ChatOutlineNavigator.vue](../core/ui/src/components/ChatOutlineNavigator.vue)
+- [core/ui/src/components/ChatThread.vue](../core/ui/src/components/ChatThread.vue)
+- [core/ui/src/components/CoreArrangeManager.vue](../core/ui/src/components/CoreArrangeManager.vue)
+- [core/ui/src/components/CoreAuxiliaryChat.vue](../core/ui/src/components/CoreAuxiliaryChat.vue)
+- [core/ui/src/components/CoreGeneralEditor.vue](../core/ui/src/components/CoreGeneralEditor.vue)
+- [core/ui/src/components/CoreHooksEditor.vue](../core/ui/src/components/CoreHooksEditor.vue)
+- [core/ui/src/components/CoreImageGenEditor.vue](../core/ui/src/components/CoreImageGenEditor.vue)
+- [core/ui/src/components/CoreLoadToolsEditor.vue](../core/ui/src/components/CoreLoadToolsEditor.vue)
 - [core/ui/src/components/CoreModelCatalog.vue](../core/ui/src/components/CoreModelCatalog.vue)
 - [core/ui/src/components/CoreModelThinkingMenu.vue](../core/ui/src/components/CoreModelThinkingMenu.vue)
+- [core/ui/src/components/CorePingEditor.vue](../core/ui/src/components/CorePingEditor.vue)
+- [core/ui/src/components/CoreProjectPicker.vue](../core/ui/src/components/CoreProjectPicker.vue)
+- [core/ui/src/components/CoreProjectSettings.vue](../core/ui/src/components/CoreProjectSettings.vue)
+- [core/ui/src/components/CoreQuestionGroup.vue](../core/ui/src/components/CoreQuestionGroup.vue)
+- [core/ui/src/components/CoreResourceStats.vue](../core/ui/src/components/CoreResourceStats.vue)
+- [core/ui/src/components/CoreRuntimeMenu.vue](../core/ui/src/components/CoreRuntimeMenu.vue)
+- [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
+- [core/ui/src/components/CoreSplitBrowser.vue](../core/ui/src/components/CoreSplitBrowser.vue)
+- [core/ui/src/components/CoreSplitContent.vue](../core/ui/src/components/CoreSplitContent.vue)
+- [core/ui/src/components/CoreSplitFileTree.vue](../core/ui/src/components/CoreSplitFileTree.vue)
 - [core/ui/src/components/CoreSplitPluginPage.vue](../core/ui/src/components/CoreSplitPluginPage.vue)
+- [core/ui/src/components/CoreSplitPreview.vue](../core/ui/src/components/CoreSplitPreview.vue)
+- [core/ui/src/components/CoreSplitTextEditor.vue](../core/ui/src/components/CoreSplitTextEditor.vue)
+- [core/ui/src/components/CoreSubAgentPanel.vue](../core/ui/src/components/CoreSubAgentPanel.vue)
+- [core/ui/src/components/CoreSubAgentView.vue](../core/ui/src/components/CoreSubAgentView.vue)
+- [core/ui/src/components/CoreWebSearchEditor.vue](../core/ui/src/components/CoreWebSearchEditor.vue)
+- [core/ui/src/components/CoreWorkspaceTabDrawer.vue](../core/ui/src/components/CoreWorkspaceTabDrawer.vue)
+- [core/ui/src/components/DevicePairingSheet.vue](../core/ui/src/components/DevicePairingSheet.vue)
+- [core/ui/src/components/LibraryNotesView.vue](../core/ui/src/components/LibraryNotesView.vue)
+- [core/ui/src/components/LocalFilesView.vue](../core/ui/src/components/LocalFilesView.vue)
+- [core/ui/src/components/PluginModeHost.vue](../core/ui/src/components/PluginModeHost.vue)
+- [core/ui/src/components/RemoteConnectionPanel.vue](../core/ui/src/components/RemoteConnectionPanel.vue)
+- [core/ui/src/components/RemoteDesktopView.vue](../core/ui/src/components/RemoteDesktopView.vue)
+- [core/ui/src/components/RemoteFileTransfer.vue](../core/ui/src/components/RemoteFileTransfer.vue)
+- [core/ui/src/components/RemoteSessionControls.vue](../core/ui/src/components/RemoteSessionControls.vue)
+- [core/ui/src/components/RightSidebarChecklist.vue](../core/ui/src/components/RightSidebarChecklist.vue)
+- [core/ui/src/components/RightSidebarModule.vue](../core/ui/src/components/RightSidebarModule.vue)
+- [core/ui/src/components/RightSidebarProcesses.vue](../core/ui/src/components/RightSidebarProcesses.vue)
+- [core/ui/src/components/RightSidebarWidgetRenderer.vue](../core/ui/src/components/RightSidebarWidgetRenderer.vue)
+- [core/ui/src/components/SearchShell.vue](../core/ui/src/components/SearchShell.vue)
+- [core/ui/src/components/SendToDeviceMenu.vue](../core/ui/src/components/SendToDeviceMenu.vue)
+- [core/ui/src/components/TransferPanel.vue](../core/ui/src/components/TransferPanel.vue)
+- [core/ui/src/components/UiSelect.vue](../core/ui/src/components/UiSelect.vue)
+- [core/ui/src/components/WikiView.vue](../core/ui/src/components/WikiView.vue)
+- [core/ui/src/file-library/DeviceFileTransfer.vue](../core/ui/src/file-library/DeviceFileTransfer.vue)
+- [core/ui/src/file-library/DeviceFiles.vue](../core/ui/src/file-library/DeviceFiles.vue)
+- [core/ui/src/file-library/ProjectFiles.vue](../core/ui/src/file-library/ProjectFiles.vue)
+- [core/ui/src/file-library/ReceiveToLibrary.vue](../core/ui/src/file-library/ReceiveToLibrary.vue)
+- [core/ui/src/preview/PreviewImageViewer.vue](../core/ui/src/preview/PreviewImageViewer.vue)
+- [core/ui/src/preview/PreviewMediaPlayer.vue](../core/ui/src/preview/PreviewMediaPlayer.vue)
+- [core/ui/src/preview/PreviewPdfViewer.vue](../core/ui/src/preview/PreviewPdfViewer.vue)
+- [core/ui/src/preview/PreviewSurface.vue](../core/ui/src/preview/PreviewSurface.vue)
+- [core/ui/src/preview/PreviewTextViewer.vue](../core/ui/src/preview/PreviewTextViewer.vue)
+- [core/ui/src/study/NotesManager.vue](../core/ui/src/study/NotesManager.vue)
+- [core/ui/src/study/SelectionAssistant.vue](../core/ui/src/study/SelectionAssistant.vue)
+- [core/ui/src/study/StudyGraph.vue](../core/ui/src/study/StudyGraph.vue)
+- [core/ui/src/study/StudyNoteRelationGraph.vue](../core/ui/src/study/StudyNoteRelationGraph.vue)
+- [core/ui/src/study/StudyNoteTree.vue](../core/ui/src/study/StudyNoteTree.vue)
 
 ## core/ui/src/components/SundayStatusMark.vue
 
 - [core/ui/src/app/LamToolsApp.vue](../core/ui/src/app/LamToolsApp.vue)
+- [core/ui/src/components/AndroidRemoteDevices.vue](../core/ui/src/components/AndroidRemoteDevices.vue)
+- [core/ui/src/components/ArtifactPanel.vue](../core/ui/src/components/ArtifactPanel.vue)
+- [core/ui/src/components/CoreAppPage.vue](../core/ui/src/components/CoreAppPage.vue)
+- [core/ui/src/components/CoreArrangeManager.vue](../core/ui/src/components/CoreArrangeManager.vue)
+- [core/ui/src/components/CoreAuxiliaryChat.vue](../core/ui/src/components/CoreAuxiliaryChat.vue)
+- [core/ui/src/components/CoreGeneralEditor.vue](../core/ui/src/components/CoreGeneralEditor.vue)
+- [core/ui/src/components/CoreGoalStrip.vue](../core/ui/src/components/CoreGoalStrip.vue)
+- [core/ui/src/components/CoreImageGenEditor.vue](../core/ui/src/components/CoreImageGenEditor.vue)
+- [core/ui/src/components/CoreLoadToolsEditor.vue](../core/ui/src/components/CoreLoadToolsEditor.vue)
+- [core/ui/src/components/CorePluginSystemEditor.vue](../core/ui/src/components/CorePluginSystemEditor.vue)
+- [core/ui/src/components/CoreQueuedInputTray.vue](../core/ui/src/components/CoreQueuedInputTray.vue)
+- [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
+- [core/ui/src/components/CoreSplitBrowser.vue](../core/ui/src/components/CoreSplitBrowser.vue)
+- [core/ui/src/components/CoreSplitContent.vue](../core/ui/src/components/CoreSplitContent.vue)
+- [core/ui/src/components/CoreSplitFileTree.vue](../core/ui/src/components/CoreSplitFileTree.vue)
 - [core/ui/src/components/CoreSplitPluginPage.vue](../core/ui/src/components/CoreSplitPluginPage.vue)
+- [core/ui/src/components/CoreSplitPreview.vue](../core/ui/src/components/CoreSplitPreview.vue)
+- [core/ui/src/components/CoreSplitTextEditor.vue](../core/ui/src/components/CoreSplitTextEditor.vue)
+- [core/ui/src/components/CoreSubAgentDialog.vue](../core/ui/src/components/CoreSubAgentDialog.vue)
+- [core/ui/src/components/CoreSubAgentPanel.vue](../core/ui/src/components/CoreSubAgentPanel.vue)
+- [core/ui/src/components/CoreSubAgentView.vue](../core/ui/src/components/CoreSubAgentView.vue)
+- [core/ui/src/components/CoreSubmissionStatus.vue](../core/ui/src/components/CoreSubmissionStatus.vue)
+- [core/ui/src/components/CoreToastHost.vue](../core/ui/src/components/CoreToastHost.vue)
+- [core/ui/src/components/CoreWebSearchEditor.vue](../core/ui/src/components/CoreWebSearchEditor.vue)
+- [core/ui/src/components/DirectCallView.vue](../core/ui/src/components/DirectCallView.vue)
+- [core/ui/src/components/LibraryNotesView.vue](../core/ui/src/components/LibraryNotesView.vue)
+- [core/ui/src/components/LocalFilesView.vue](../core/ui/src/components/LocalFilesView.vue)
+- [core/ui/src/components/MaterialsView.vue](../core/ui/src/components/MaterialsView.vue)
+- [core/ui/src/components/MemoryView.vue](../core/ui/src/components/MemoryView.vue)
+- [core/ui/src/components/MessageView.vue](../core/ui/src/components/MessageView.vue)
+- [core/ui/src/components/MobileChatList.vue](../core/ui/src/components/MobileChatList.vue)
+- [core/ui/src/components/PlanLibraryView.vue](../core/ui/src/components/PlanLibraryView.vue)
+- [core/ui/src/components/PluginMarket.vue](../core/ui/src/components/PluginMarket.vue)
+- [core/ui/src/components/RemoteConnectionPanel.vue](../core/ui/src/components/RemoteConnectionPanel.vue)
+- [core/ui/src/components/RemoteConnectionProgress.vue](../core/ui/src/components/RemoteConnectionProgress.vue)
+- [core/ui/src/components/RightSidebarChecklist.vue](../core/ui/src/components/RightSidebarChecklist.vue)
+- [core/ui/src/components/RightSidebarRag.vue](../core/ui/src/components/RightSidebarRag.vue)
+- [core/ui/src/components/RightSidebarRuntimeStatus.vue](../core/ui/src/components/RightSidebarRuntimeStatus.vue)
+- [core/ui/src/components/RuntimeChecklistCard.vue](../core/ui/src/components/RuntimeChecklistCard.vue)
+- [core/ui/src/components/SearchShell.vue](../core/ui/src/components/SearchShell.vue)
+- [core/ui/src/components/SessionSidebar.vue](../core/ui/src/components/SessionSidebar.vue)
 - [core/ui/src/components/SundayStatus.vue](../core/ui/src/components/SundayStatus.vue)
+- [core/ui/src/components/TransferPanel.vue](../core/ui/src/components/TransferPanel.vue)
+- [core/ui/src/preview/PreviewImageViewer.vue](../core/ui/src/preview/PreviewImageViewer.vue)
+- [core/ui/src/preview/PreviewMediaPlayer.vue](../core/ui/src/preview/PreviewMediaPlayer.vue)
+- [core/ui/src/preview/PreviewPdfViewer.vue](../core/ui/src/preview/PreviewPdfViewer.vue)
+- [core/ui/src/preview/PreviewSurface.vue](../core/ui/src/preview/PreviewSurface.vue)
+- [core/ui/src/preview/PreviewTextViewer.vue](../core/ui/src/preview/PreviewTextViewer.vue)
+- [core/ui/src/study/NotesManager.vue](../core/ui/src/study/NotesManager.vue)
+- [core/ui/src/study/StudyNoteRelationGraph.vue](../core/ui/src/study/StudyNoteRelationGraph.vue)
+- [core/ui/src/study/StudySidebar.vue](../core/ui/src/study/StudySidebar.vue)
+- [core/ui/src/study/StudyView.vue](../core/ui/src/study/StudyView.vue)
 
 ## core/ui/src/components/SundaySwitch.vue
 
@@ -1145,6 +1276,7 @@
 - [core/ui/src/components/CorePluginSystemEditor.vue](../core/ui/src/components/CorePluginSystemEditor.vue)
 - [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
 - [core/ui/src/components/CoreSkillsEditor.vue](../core/ui/src/components/CoreSkillsEditor.vue)
+- [core/ui/src/components/CustomSystemPromptCard.vue](../core/ui/src/components/CustomSystemPromptCard.vue)
 - [core/ui/src/components/DesktopLocalHub.vue](../core/ui/src/components/DesktopLocalHub.vue)
 - [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
 - [core/ui/src/components/OnboardingWizard.vue](../core/ui/src/components/OnboardingWizard.vue)

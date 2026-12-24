@@ -27,8 +27,9 @@ fn single_strata(paths: &[PathBuf]) -> Option<&Path> {
     }
 }
 
-pub(super) async fn open(app: AppHandle, base: String) -> Result<serde_json::Value, String> {
-    if let Some(current) = app.get_webview_window(LABEL) {
+pub(super) async fn open(app: AppHandle, base: String, library: bool) -> Result<serde_json::Value, String> {
+    let label = if library { "library-model-drop" } else { LABEL };
+    if let Some(current) = app.get_webview_window(label) {
         let _ = current.set_focus();
         return Ok(json!({"cancelled": true}));
     }
@@ -36,7 +37,7 @@ pub(super) async fn open(app: AppHandle, base: String) -> Result<serde_json::Val
         .get_webview_window("main")
         .ok_or("请使用 Sunday 主窗口管理模型。")?;
     let drop_window =
-        WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("tide-model-drop.html".into()))
+        WebviewWindowBuilder::new(&app, label, WebviewUrl::App("tide-model-drop.html".into()))
             .title("Sunday · 拖入本机模型")
             .inner_size(480.0, 258.0)
             .resizable(false)
@@ -54,7 +55,15 @@ pub(super) async fn open(app: AppHandle, base: String) -> Result<serde_json::Val
         let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event else {
             return;
         };
-        let Some(path) = single_strata(paths).and_then(|p| p.to_str()) else {
+        let arg = if library {
+            if paths.is_empty() || paths.iter().any(|p| !p.is_absolute()) {
+                let _ = w.eval("document.getElementById('detail').textContent='请选择模型文件或文件夹。'");
+                return;
+            }
+            json!({"action":"library_import","paths":paths})
+        } else if let Some(path) = single_strata(paths).and_then(|p| p.to_str()) {
+            json!({"action":"tide_import","path":path})
+        } else {
             let msg = serde_json::to_string(BAD_FILE).expect("static message");
             let _ = w.eval(format!(
                 "document.getElementById('detail').textContent={msg}"
@@ -65,7 +74,7 @@ pub(super) async fn open(app: AppHandle, base: String) -> Result<serde_json::Val
             return;
         }
         let _ = w.eval("document.getElementById('detail').textContent='正在检查本机文件…'");
-        let arg = json!({"action":"tide_import","path":path});
+
         let base = base.clone();
         let app = app.clone();
         let target = w.clone();
@@ -74,14 +83,15 @@ pub(super) async fn open(app: AppHandle, base: String) -> Result<serde_json::Val
             let result =
                 tauri::async_runtime::spawn_blocking(move || super::request(&base, arg)).await;
             match result {
-                Ok(Ok(_)) => {
-                    let _ = app.emit_to("main", EVENT, ());
+                Ok(Ok(value)) if !library || value["imported"].as_array().is_some_and(|rows| !rows.is_empty()) => {
+                    let _ = app.emit_to("main", if library { "sunday-model-library" } else { EVENT }, ());
                     let _ = target.close();
                 }
                 other => {
                     busy.store(false, Ordering::Release);
                     let detail = match other {
                         Ok(Err(e)) => e,
+                        Ok(Ok(value)) => value["errors"].to_string(),
                         _ => "模型文件未导入，请重试。".into(),
                     };
                     if let Ok(msg) = serde_json::to_string(&detail) {
@@ -94,6 +104,9 @@ pub(super) async fn open(app: AppHandle, base: String) -> Result<serde_json::Val
         });
     });
     drop_window.show().map_err(|_| "无法显示模型导入窗口。")?;
+    if library {
+        let _ = drop_window.eval("document.querySelector('h1').textContent='拖入模型文件或文件夹';document.getElementById('detail').textContent='GGUF / Strata / Safetensors / ONNX';document.querySelector('p:last-child').textContent='保留原文件，不自动启动模型。'");
+    }
     let _ = drop_window.set_focus();
     Ok(json!({"cancelled": true}))
 }

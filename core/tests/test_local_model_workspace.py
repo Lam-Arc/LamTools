@@ -208,7 +208,10 @@ async def test_loading_reopens_on_the_selected_gguf_without_exposing_the_file(tm
     await state.action({"action": "deploy", "ticket": plan["ticket"]})
     await asyncio.wait_for(started.wait(), 1)
     status = state._status()
-    assert status["loading"] == {"engine": "llama", "name": "demo", "context": 8192}
+    loading=status["loading"]
+    assert loading["engine"]=="llama" and loading["name"]=="demo"
+    assert loading["context"]==0  # no declared GGUF context: never fabricate 8K
+    assert loading["ref"].startswith("gguf-")
     assert "my-private-project" not in json.dumps(status)
     assert state.started_at > 0
     state.started_at = runtime.time.monotonic() - 81

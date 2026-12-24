@@ -724,6 +724,7 @@ const props = withDefaults(defineProps<{
   /** Controlled section from the host's drawer nav. */
   activeSection?: string
   pairOnOpen?: boolean
+  reopenLocalModel?: boolean
   modelCreateRequest?: { providerId?: string } | null
   density: CoreSettingsDensity
   theme: ThemeData
@@ -757,6 +758,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   close: []
   'section-change': [id: string]
+  'local-model-view-handled': []
   'model-create-request-handled': []
   'update:density': [density: CoreSettingsDensity]
   'update:content-width': [width: number]
@@ -823,6 +825,15 @@ function switchModels(view: string) {
   } else modelsView.value = view
 }
 watch(showLocalTab, (visible) => { if (!visible && modelsView.value === 'local') modelsView.value = 'catalog' })
+function restoreLocalModelView() {
+  if (!props.reopenLocalModel || !showLocalTab.value) return
+  draftGuard.requestNavigation(() => {
+    modelsView.value = 'local'
+    emit('local-model-view-handled')
+  }, { section: 'models' })
+}
+onMounted(restoreLocalModelView)
+watch([() => props.reopenLocalModel, showLocalTab], restoreLocalModelView, { flush: 'post' })
 const modelsViewOptions = computed(() => [
   { value: 'catalog', label: t('供应商与模型') },
   ...(showLocalTab.value ? [{ value: 'local', label: t('本地模型') }] : []),

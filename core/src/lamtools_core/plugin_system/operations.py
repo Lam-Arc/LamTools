@@ -151,7 +151,9 @@ def register_plugin_system_operations(catalog: OperationCatalog, host: PluginHos
     """Register the preview surface used by the plugin page."""
     # user:“插件页再加上插件市场的界面”+(市场和已安装插件共用宿主操作目录)。
     from .market import register_market_operations
-    register_market_operations(catalog, host)
+    register_market_operations(
+        catalog, host, transfers=lambda: getattr(host, "_pinned_transfer_manager", None),
+    )
 
     async def list_plugins(request: OperationRequest) -> OperationResult:
         del request

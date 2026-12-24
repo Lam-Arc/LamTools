@@ -31,7 +31,7 @@ from lamtools_core.update.installer import (
 )
 
 
-def build_update_operation_catalog() -> OperationCatalog:
+def build_update_operation_catalog(*, transfers=None) -> OperationCatalog:
     """Build an OperationCatalog exposing ``update.check/download/install``.
 
     ``update.check`` mirrors :func:`lamtools_core.update.checker.check_update`:
@@ -40,7 +40,10 @@ def build_update_operation_catalog() -> OperationCatalog:
     The status/install operations keep the existing verified-artifact contract.
     """
 
+    from lamtools_core.update.managed_download import ManagedUpdate
+
     catalog = OperationCatalog()
+    managed = ManagedUpdate(transfers) if transfers is not None else None
     offers: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
     offer_lifetime = 15 * 60
 
@@ -71,7 +74,12 @@ def build_update_operation_catalog() -> OperationCatalog:
         # user:“更新时可以后台下载。再次点更新键后的卡片继承进度”+(已经有一条下载在跑：
         # 直接把它的进度交回去，不再重新读一遍清单——那一步要走网络，慢的时候会把“继承
         # 进度”变成一次新的等待，清单暂时取不到时还会把正在跑的下载报成失败。)
-        running = await asyncio.to_thread(progress_snapshot)
+        try:
+            running = await managed.status() if managed else None
+        except (ValueError, RuntimeError, OSError, TimeoutError):
+            return OperationResult(name="update.download", payload={"ok": False, "error": "暂时无法读取下载任务，请稍后重试。"})
+        if running is None:
+            running = await asyncio.to_thread(progress_snapshot)
         if running.get("state") == "downloading":
             return OperationResult(
                 name="update.download",
@@ -97,11 +105,13 @@ def build_update_operation_catalog() -> OperationCatalog:
         if version and options:
             options["target_version"] = version
         try:
-            snapshot = await asyncio.to_thread(
-                start_download, download_url or api_url, digest,
-                str(checked.get("file_name") or ""), api_url if download_url else "", **options,
-            )
-        except UpdateInstallError as exc:
+            snapshot = await managed.begin(checked) if managed else None
+            if snapshot is None:
+                snapshot = await asyncio.to_thread(
+                    start_download, download_url or api_url, digest,
+                    str(checked.get("file_name") or ""), api_url if download_url else "", **options,
+                )
+        except (UpdateInstallError, ValueError) as exc:
             return OperationResult(name="update.download", payload={"ok": False, "error": str(exc)})
         return OperationResult(
             name="update.download",
@@ -115,7 +125,12 @@ def build_update_operation_catalog() -> OperationCatalog:
 
     async def update_status(request: OperationRequest) -> OperationResult:
         del request
-        snapshot = progress_snapshot()
+        try:
+            snapshot = await managed.status() if managed else None
+        except (ValueError, RuntimeError, OSError, TimeoutError):
+            return OperationResult(name="update.status", payload={"ok": False, "error": "暂时无法读取下载任务，请稍后重试。"})
+        if snapshot is None:
+            snapshot = progress_snapshot()
         return OperationResult(
             name="update.status",
             payload={"ok": True, **snapshot, "message": _download_message(snapshot)},
@@ -125,7 +140,12 @@ def build_update_operation_catalog() -> OperationCatalog:
         # Cancelling is a normal end to a download, not an error: the card asks,
         # the worker stops between chunks, and the state becomes 'cancelled'.
         del request
-        snapshot = await asyncio.to_thread(cancel_download)
+        try:
+            snapshot = await managed.cancel() if managed else None
+        except (ValueError, RuntimeError, OSError, TimeoutError):
+            return OperationResult(name="update.cancel", payload={"ok": False, "error": "暂时无法取消下载，请稍后重试。"})
+        if snapshot is None:
+            snapshot = await asyncio.to_thread(cancel_download)
         return OperationResult(
             name="update.cancel",
             payload={"ok": True, **snapshot, "message": _download_message(snapshot)},
@@ -170,6 +190,8 @@ def _download_message(snapshot: dict[str, Any]) -> str:
     total = int(snapshot.get("total") or 0)
     megabytes = received / (1024 * 1024)
     if state == "downloading":
+        if (snapshot.get("transfer") or {}).get("status") == "waiting":
+            return "已加入下载队列"
         if snapshot.get("phase") == "verify":
             return f"正在校验安装包{suffix}"
         if total > 0:
@@ -179,6 +201,8 @@ def _download_message(snapshot: dict[str, Any]) -> str:
     if state == "verified":
         return f"已下载并校验 {snapshot.get('name') or '安装包'}"
     if state == "cancelled":
+        if (snapshot.get("transfer") or {}).get("status") in ("paused", "recoverable"):
+            return "已暂停下载，可在下载中心继续"
         return "已取消下载"
     if state == "failed":
         return ""

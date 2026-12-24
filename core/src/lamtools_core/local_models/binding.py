@@ -8,9 +8,11 @@ from dataclasses import dataclass
 import re
 from typing import Any, Callable
 
+from .job import OwnerStatus
+
 
 class LocalModelUnavailableError(ValueError):
-    """A missing or unowned managed endpoint requires an explicit restart."""
+    """A missing or unverified managed endpoint cannot receive model requests."""
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,12 @@ class LiveEndpoint:
     first_reply_seconds: int | None = None
     context_window: int = 0
     output_budget: int = 0
+    owner_status: Callable[[], OwnerStatus] | None = None
+
+    def observe_owner(self) -> OwnerStatus:
+        if self.owner_status is not None:
+            return self.owner_status()
+        return OwnerStatus("owned", "job_member") if self.owned() else OwnerStatus("unknown", "owner_unverified")
 
 
 _live: LiveEndpoint | None = None
@@ -63,13 +71,27 @@ def managed_identity(url: str, extra: Any) -> tuple[str, str] | None:
     return (extra["local_runtime"], ref) if isinstance(ref, str) and ref.strip() else None
 
 
+OWNER_MESSAGES = {
+    "not_listening": "本地模型进程仍在管理中，服务端口暂未监听。请稍后重试，或到「本地部署」停止并重启。",
+    "unknown": "暂时无法确认本地模型服务状态。为避免发到其他程序，本次未连接；请稍后重试。",
+    "foreign": "本地模型端口已由其他程序占用，本次未连接。请到「本地部署」停止后重新启动。",
+}
+
+
+def _require_owned(endpoint: LiveEndpoint) -> None:
+    state = endpoint.observe_owner().state
+    if state != "owned":
+        raise LocalModelUnavailableError(OWNER_MESSAGES[state])
+
+
 def managed_endpoint(url: str, extra: Any, model: str = "") -> LiveEndpoint:
     """Resolve by deployment, never by the port saved by an earlier process."""
     identity = managed_identity(url, extra)
     endpoint = _live
     if (identity is None or endpoint is None or identity != (endpoint.engine, endpoint.ref)
-            or (model and endpoint.model != model) or not endpoint.owned()):
+            or (model and endpoint.model != model)):
         raise LocalModelUnavailableError("本地模型未启动或已切换，请到「模型与供应商 → 本地部署」启动对应模型。")
+    _require_owned(endpoint)
     return endpoint
 
 
@@ -115,6 +137,7 @@ def local_key(url: str, extra: dict, model: str = "") -> str:
     endpoint = _live
     if (not endpoint or not endpoint.ref or endpoint.ref != extra.get("local_ref")
             or endpoint.engine != extra["local_runtime"] or endpoint.base_url != url
-            or (model and endpoint.model != model) or not endpoint.owned()):
+            or (model and endpoint.model != model)):
         raise LocalModelUnavailableError("本地模型未启动或已切换，请到「模型与供应商 → 本地模型」启动对应模型。")
+    _require_owned(endpoint)
     return endpoint.key

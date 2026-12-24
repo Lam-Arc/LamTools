@@ -46,8 +46,8 @@ pub fn normalize(mut p: Value) -> Result<Value, String> {
         Some(Value::String(value)) => value.trim().to_lowercase(),
         _ => return Err("来源必须是字符串".into()),
     };
-    if !matches!(source.as_str(), "page" | "tool" | "browser") {
-        return Err("来源只能是 page、tool 或 browser".into());
+    if !matches!(source.as_str(), "page" | "tool" | "browser" | "model") {
+        return Err("下载任务来源无效".into());
     }
     p["source"] = json!(source);
     Ok(p)

@@ -738,6 +738,35 @@ def create_core_agent_http_app(
         from lamtools_core.plugin_system import await_plugin_backends
 
         app_state["plugin_runtimes"] = getattr(agent_operations, "plugin_runtimes", [])
+        def owned_download_runtime():
+            from lamtools_core.plugin_system.paths import bundled_plugins_dir
+
+            owned = (bundled_plugins_dir() / "network-exploration").resolve()
+            return next((handle for handle in app_state.get("plugin_runtimes", ())
+                         if handle.plugin.name == "easynet" and handle.started
+                         and handle.plugin.root.resolve() == owned), None)
+
+        if local_models is not None:
+            async def model_download(method: str, payload: dict):
+                handle = owned_download_runtime()
+                if handle is not None:
+                    return await handle.call(method, payload)
+                raise ValueError("统一下载服务未就绪。请确认 Easy Net 已启用后重试；不需要开启代理。")
+
+            from lamtools_core.local_models.pinned_transfers import PinnedTransfers
+
+            local_models.download_call = model_download
+            from lamtools_core.update.managed_download import resolve_persisted_update
+
+            def resolve_pinned_task(row):
+                return resolve_persisted_update(row) or local_models.resolve_pinned_task(row)
+
+            local_models.pinned_transfer_manager = PinnedTransfers(model_download, resolve=resolve_pinned_task)
+            app_state["pinned_transfer_manager"] = local_models.pinned_transfer_manager
+            market_host = getattr(agent_operations, "plugin_system_host", None)
+            if market_host is not None:
+                market_host._pinned_transfer_manager = local_models.pinned_transfer_manager
+            local_models.pinned_transfer_manager.start()
         _register_core_project_operations(agent_operations, project_store=core_db_handle.project_store)
         _register_core_artifact_operations(
             agent_operations,
@@ -770,7 +799,9 @@ def create_core_agent_http_app(
             work_root=resolved_work_root, data_dir=resolved_data_dir,
             set_work_display=work_display.set_enabled,
         ))
-        _register_missing_operations(agent_operations, build_update_operation_catalog())
+        _register_missing_operations(agent_operations, build_update_operation_catalog(
+            transfers=lambda: app_state.get("pinned_transfer_manager") if owned_download_runtime() else None,
+        ))
 
         # user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
         # +(直调台复用模型/供应商配置与资料库，只新增 direct.* 这组 RPC，不另造配置体系。)
@@ -1297,6 +1328,9 @@ def create_core_agent_http_app(
         if local_models is not None:
             try:
                 await local_models.close()
+                pinned_transfers = app_state.get("pinned_transfer_manager")
+                if pinned_transfers is not None:
+                    await pinned_transfers.close()
             except OSError:
                 _logger.warning("Local model cleanup could not remove temporary files")
         from lamtools_core.sub_agent_supervisor import (
@@ -1471,7 +1505,9 @@ def create_core_agent_http_app(
     app.state.local_realtime = realtime
     app.include_router(create_core_live_router(live_context), prefix="/api/core")
     if local_models is not None:
-        app.include_router(local_models_router(local_models, local_models_token), prefix="/api/core")
+        app.include_router(local_models_router(
+            local_models, local_models_token, speech_transfers=lambda: app_state.get("pinned_transfer_manager"),
+        ), prefix="/api/core")
         app.include_router(create_realtime_router(realtime, native_token=local_models_token), prefix="/api/core")
     from ..file_library.http import create_file_library_router
     app.include_router(

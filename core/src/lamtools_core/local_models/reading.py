@@ -21,6 +21,7 @@ from lamtools_voice import reading_engine as engine, sunday_trained_voice as tra
 from .reading_text import Clause, STYLES, passages, plan
 from . import studio_assets
 from .studio_speech import Studio
+from .speech_download import USER_CANCEL_SPEECH_DOWNLOAD
 from .voice_workshop import VoiceWorkshop
 
 # Warm starts return their result immediately. A cold verify instead stays
@@ -156,9 +157,9 @@ class Reader:
             if probe is not None and not probe.done():
                 probe.cancel()
 
-    async def _cancel(self):
+    async def _cancel(self, *, requested=False):
         if self._busy():
-            self._job.cancel()
+            self._job.cancel(USER_CANCEL_SPEECH_DOWNLOAD if requested else None)
             await asyncio.gather(self._job, return_exceptions=True)
             self._failed_phase = ""
             self._issue = "cancelled"
@@ -509,7 +510,7 @@ class Reader:
                 # Hold the admission lock across slow hardware/status checks.
                 async with self._install_gate:
                     if kind == "cancel_install":
-                        await self._cancel()
+                        await self._cancel(requested=True)
                     elif not self._busy():
                         pack = req.get("pack", "star")
                         if pack != "star" and self.workshop.preparing():

@@ -2,11 +2,79 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 from pathlib import Path
 import re
+from typing import Protocol
 
 import httpx
+
+
+USER_CANCEL_SPEECH_DOWNLOAD = "sunday-explicit-download-cancel"
+
+_AssetSpec = dict[str, str | int | None]
+_Report = Callable[[int], None]
+_Transfer = Callable[[_Report], Awaitable[Path]]
+
+
+class SpeechTransferManager(Protocol):
+    async def transfer(self, spec: _AssetSpec, run: _Transfer, on_progress: _Report | None = None) -> Path: ...
+    async def cancel(self, spec: _AssetSpec) -> None: ...
+
+
+_speech_transfer: ContextVar[SpeechTransferManager | None] = ContextVar("speech_transfer", default=None)
+
+
+@contextmanager
+def managed_speech_scope(manager: SpeechTransferManager | None):
+    """Scope one trusted desktop's adapter; detached install tasks inherit it."""
+    token = _speech_transfer.set(manager)
+    try:
+        yield
+    finally:
+        _speech_transfer.reset(token)
+
+
+def speech_transfer_enabled() -> bool:
+    return _speech_transfer.get() is not None
+
+
+async def transfer_speech_asset(
+    *, kind: str, title: str, path: Path, digest: str, size: int | None, max_bytes: int,
+    run: _Transfer, report: _Report, cancelled: Callable[[], bool] | None = None,
+) -> Path:
+    """Let the existing download center own the same verified transport, when present."""
+    manager = _speech_transfer.get()
+    if manager is None:  # Source QA and apps without the bundled Download Center.
+        return await run(report)
+    spec: _AssetSpec = {
+        "source": "speech", "kind": kind, "key": f"{path.name}:{digest}", "title": title,
+        "destination": str(path.absolute()), "sha256": digest, "expected_bytes": size,
+        "max_bytes": max_bytes,
+    }
+    # Keep the manager's in-flight reserve alive long enough to fence an
+    # explicit stop; simply detaching a waiter must not cancel the row.
+    waiter = asyncio.create_task(manager.transfer(spec, run, on_progress=report))
+    try:
+        if cancelled is not None:
+            while not waiter.done():
+                await asyncio.wait({waiter}, timeout=.15)
+                if not waiter.done() and cancelled():
+                    await manager.cancel(spec)
+                    raise InterruptedError
+        return await asyncio.shield(waiter)
+    except asyncio.CancelledError as exc:
+        if exc.args == (USER_CANCEL_SPEECH_DOWNLOAD,):
+            await manager.cancel(spec)
+        raise
+    finally:
+        if not waiter.done():
+            waiter.cancel()
+            await asyncio.gather(waiter, return_exceptions=True)
+
 
 
 def partial_file(root: Path, digest: str, size: int) -> Path:

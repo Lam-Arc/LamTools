@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from lamtools_core.local_models import runtime, tide_compact as tide, tide_service
+from lamtools_core.local_models.job import OwnerStatus
 from test_tide_compact_release import strata_fixture
 
 
@@ -41,7 +42,7 @@ def test_real_local_model_actions_keep_imports_separate_and_preserve_old_records
     async def engine(self, name):
         assert name == "strata"
         return control
-    async def cuda(*args):
+    async def cuda(*args, **kwargs):
         return control, None
     async def discover(port, key):
         return [calls[-1]["model_name"]]
@@ -71,6 +72,8 @@ def test_real_local_model_actions_keep_imports_separate_and_preserve_old_records
                 self.process = SimpleNamespace(poll=lambda:27 if failure else None)
         def owns(self, port):
             return port == 31877
+        def owner_status(self, port):
+            return OwnerStatus("owned", "job_member") if self.owns(port) else OwnerStatus("unknown", "owner_unverified")
         def close(self):
             pass
     monkeypatch.setattr(tide_service, "ModelJob", ProcessFixture)
@@ -133,7 +136,7 @@ def test_real_local_model_actions_keep_imports_separate_and_preserve_old_records
         await import_and_start(same)
         await d.worker
         assert d.active["ref"] == active["ref"] and d.active["model"] == active["model"]
-        assert d.active["name"] == same.stem and len(d._registry()) == 1
+        assert d.active["name"] == same.stem and len([k for k in d._registry() if k != tide_service.TIDE_VERIFICATION_REF]) == 1
         assert calls[0]["target"] != calls[2]["target"]
         await d.action({"action":"stop"})
         strata_fixture(same,b"replacement bytes")
@@ -145,7 +148,7 @@ def test_real_local_model_actions_keep_imports_separate_and_preserve_old_records
         await import_and_start(same)
         await d.worker
         assert d.active["ref"] != active["ref"] and d.active["model"] != active["model"]
-        assert len(d._registry()) == 2
+        assert len([k for k in d._registry() if k != tide_service.TIDE_VERIFICATION_REF]) == 2
         await d.action({"action":"stop"})
         failure.append(True)
         await import_and_start(same)

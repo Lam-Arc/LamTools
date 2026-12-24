@@ -21,15 +21,16 @@ import time
 import httpx
 
 from lamtools_core.config.root import atomic_write_text
-from .assets import ARCHIVES, get_archive, unpack
+from .assets import ARCHIVES, archive_present, get_archive, unpack
 from .private_s2 import PRIVATE_S2_MIN_FREE_MIB
 from .agent_check import verify_tools
 from .device import device_snapshot, memory_snapshot, disk_media
 from . import hub, hf_download, tide_compact
+from .pinned_transfers import TransferRemoved
 from .gguf_context import INT_MAX, output_budget, read_context
-from .tide_service import TideDeployment
-from .binding import LiveEndpoint, publish, revoke
-from .job import ModelJob
+from .tide_service import TideDeployment, TIDE_VERIFICATION_REF
+from .binding import LiveEndpoint, OWNER_MESSAGES, publish, revoke
+from .job import ModelJob, lifecycle
 
 TIERS = ("Compact", "Balanced")
 FAMILY = "qwen4-35b-a3b"
@@ -205,10 +206,11 @@ def _import_context(cap, size: int, device: dict, backend: str) -> int:
     if not cap.kv_bytes:
         # No trustworthy estimate for hybrid or recurrent architectures.
         return cap.native or cap.maximum
-    vram = device.get("vramFreeMiB") or 0
+    vram = device.get("vramMiB") or 0
+    ram = device.get("ramMiB")
     for context in cap.options():
         runtime = cap.estimate(size, context)
-        if not hub.memory_issue(device, runtime) and (backend == "cpu" or runtime + 1024 <= vram):
+        if isinstance(ram, int) and runtime + 2048 <= ram and (backend == "cpu" or runtime + 1024 <= vram):
             return context
     # Suggest the native window if system readings or the selected GPU budget
     # are insufficient. The user can choose another length or backend.
@@ -224,12 +226,41 @@ def _free_port(port: int = 0) -> int:
         return s.getsockname()[1]
 
 
+def managed_port(preferred: int = 0) -> int:
+    # A managed deployment is identified by its stable ref, not a saved port.
+    # An occupied old port is never contacted; bind a new loopback port instead.
+    try:
+        return _free_port(preferred)
+    except ValueError:
+        if not preferred:raise
+        return _free_port()
+
+
 # (WDDM 还要给显存分配预留系统提交额度。)
 MEMORY_NOTICE = "系统可用内存不足，已停止本地模型。请先关闭不用的应用，再重新启动模型。"
 
 
+MIN_COMMIT_MIB, MIN_RAM_MIB = 2560, 1280
+
+
 def low_memory(device: dict) -> bool:
-    return device.get("commitFreeMiB", 2560) < 2560 or device.get("ramFreeMiB", 1280) < 1280
+    return device.get("commitFreeMiB", MIN_COMMIT_MIB) < MIN_COMMIT_MIB or device.get("ramFreeMiB", MIN_RAM_MIB) < MIN_RAM_MIB
+
+
+def _memory_fields(device: dict) -> dict:
+    return dict(ram_free_mib=device.get("ramFreeMiB"), commit_free_mib=device.get("commitFreeMiB"),
+                min_ram_mib=MIN_RAM_MIB, min_commit_mib=MIN_COMMIT_MIB)
+
+
+class StartupMemoryPressure(ValueError):
+    def __init__(self, sample: dict):
+        super().__init__(MEMORY_NOTICE)
+        self.sample = sample
+
+
+def _check_startup_memory(device: dict) -> None:
+    if low_memory(device):
+        raise StartupMemoryPressure(device)
 
 
 def _strata_headroom(device: dict) -> list[str]:
@@ -312,6 +343,9 @@ class DesktopModels(TideDeployment):
         # user:“本地轻量语音识别功能”+(独立于聊天模型，听写不占用本地大模型管理锁)。
         self.dictation = None
         self.cache = root / "packages"
+        self.download_call = None
+        self.pinned_transfer_manager = None
+        self.transfer = None
         self.storage = root / "storage.json"
         self.weights = root / "models"
         self.storage_error = False
@@ -331,6 +365,7 @@ class DesktopModels(TideDeployment):
         self.check: dict | None = None
         self.checker: asyncio.Task | None = None
         self.memory_watch: asyncio.Task | None = None
+        self._stop_intent: str | None = None
         self.file = root / "registered.json"
         self.plan: dict | None = None
         self.spec: dict = {}
@@ -341,6 +376,7 @@ class DesktopModels(TideDeployment):
         self.progress = 0
         self.job: ModelJob | None = None
         self.worker: asyncio.Task | None = None
+        self.retry_work = None
         self.started_at = 0.0
         self.container: tempfile.TemporaryDirectory | None = None
         self.profile: tempfile.TemporaryDirectory | None = None
@@ -349,6 +385,8 @@ class DesktopModels(TideDeployment):
         self.tide_gpu = None
         self.tide_cuda = None
         self.lock = asyncio.Lock()
+        self.library_lock = asyncio.Lock()
+        self.library_moves: dict[str, dict] = {}
         self.enabled = sys.platform == "win32" and platform.machine().lower() in ("amd64", "x86_64")
 
     async def _prepare_private_voice(self) -> bool:
@@ -391,10 +429,60 @@ class DesktopModels(TideDeployment):
         raise ValueError("无法读取本地模型记录，未覆盖已有配置。")
 
     def _available(self, item: dict) -> bool:
+        if item.get("path") and item.get("acquisition") in ("ready", "imported"):
+            return Path(item["path"]).is_file()
         if item.get("engine") != "strata" and not item.get("hf"):
             return True
         location = item.get("storage", str(self.root / "models"))
         return isinstance(location, str) and Path(location) == self.weights and not self.storage_error
+
+    def _record_transfer(self, row) -> None:
+        self.transfer = ({"gid": row["gid"], "filename": row.get("filename"), "status": row.get("status"),
+                           "completedBytes": int(row.get("completedLength") or 0),
+                           "totalBytes": int(row.get("totalLength") or row.get("expected_bytes") or 0),
+                           "bytesPerSecond": int(row.get("downloadSpeed") or 0)}
+                         if row and isinstance(row.get("gid"), str) else None)
+
+    def resolve_pinned_task(self, row):
+        recipe = row.get("recipe") or {}
+        if recipe.get("kind") == "component":
+            from .assets import resolve_component_task
+            return resolve_component_task(row)
+        if recipe.get("kind") != "hf-model":
+            return None
+        try:
+            storage = Path(recipe["storage"])
+            if not storage.is_absolute():
+                return None
+            for model in (*hub.MODELS.values(), tide_compact.MODEL, tide_compact.PLE, *tide_compact.TOKENIZER):
+                if (recipe.get("key") != f"{model.repo}/{model.filename}:{model.digest}"
+                        or row.get("sha256") != model.digest or row.get("expected_bytes") != model.size
+                        or hub.destination(storage, model) != Path(row["directory"]) / row["filename"]):
+                    continue
+                route = recipe.get("origin_route")
+                if route in (f"hf:{model.revision}", f"hf-mirror:{model.revision}"):
+                    return hf_download.model_body(storage, model, route.startswith("hf-mirror:"), None)
+                if route == f"modelscope:{tide_compact.MODELSCOPE_REV}":
+                    hf_download._modelscope_origin(model, tide_compact.MODELSCOPE_REV)
+                    return hf_download.model_body(storage, model, False, tide_compact.MODELSCOPE_REV)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return None
+
+    def _model_asset_progress(self):
+        # Only model files, not runtime component archives. The active row
+        # contains actual transferred bytes, including a resumed prefix.
+        transfer = self.transfer
+        if not transfer or self.phase != "hf_download":
+            return None
+        files = (self.loading or {}).get("dependencies", ())
+        active = next((row for row in files if row["name"] == transfer.get("filename") and row["state"] == "missing"), None)
+        if active is None or transfer.get("totalBytes") != active["bytes"]:
+            return None
+        total = sum(row["bytes"] for row in files if row["state"] in ("missing", "downloaded"))
+        completed = sum(row["bytes"] for row in files if row["state"] == "downloaded")
+        completed += min(active["bytes"], transfer.get("completedBytes", 0))
+        return {"completedBytes": completed, "totalBytes": total} if total else None
 
     def _status(self):
         registered = self._registry()
@@ -403,33 +491,57 @@ class DesktopModels(TideDeployment):
                 "unavailable": unavailable, "media": self.media}
         busy = self.worker is not None and not self.worker.done()
         idle = self.enabled and not busy and not self.active
+        owner = self.endpoint.observe_owner().state if self.endpoint is not None else None
         return {"enabled": self.enabled, "busy": busy, "cpuOnly": self.cpu_only,
                 "tideCompact": {"available": bool(self.enabled and not self.cpu_only and tide_compact.bundle_exe().is_file()
                                                   and tide_compact.supported(self.tide_gpu)),
                                 "canImport": bool(self.enabled and tide_compact.bundle_exe().is_file()),
                                 "context": tide_compact.CTX, "minFreeMiB": tide_compact.MIN_FREE,
                                 "message": tide_compact.reason(self.tide_gpu)},
+                "recommendations": hub.hardware_recommendations(self.device, cpu_only=self.cpu_only,
+                    tide_available=bool(self.enabled and tide_compact.bundle_exe().is_file()
+                        and tide_compact.supported(self.tide_gpu)
+                        and (self.device.get("ramMiB") or 0) >= tide_compact.MIN_RAM)),
                 "hub": self._hub_catalog() if idle and not unavailable else ([] if idle else None),
                 "elapsedSeconds": int(time.monotonic() - self.started_at) if busy else 0,
                 "device": self.device, "disk": disk, "check": self.check,
                 "error": self.error, "progress": self.progress, "phase": self.phase,
-                "active": self.active, "plan": self.plan, "loading": self.loading,
+                "retryable": self.retry_work is not None and bool(self.error) and not busy and not self.active,
+                "failedModel": self.retry_work[2] if self.retry_work is not None and self.error and not busy else None,
+                "active": self.active, "plan": self.plan, "loading": self.loading, "transfer": self.transfer,
+                "assetProgress": self._model_asset_progress(),
+                "connectionStatus": owner, "connectionIssue": OWNER_MESSAGES.get(owner, ""),
                 "saved": [{"ref": k, "name": v.get("name"), "engine": v.get("engine"),
-                           **({"hf": v["hf"]} if v.get("hf") else {})}
-                          for k, v in registered.items() if self._available(v)]}
+                           **({"hf": v["hf"]} if v.get("hf") else {}),
+                           **{key: v[key] for key in ("context", "tide", "custom") if key in v}}
+                          for k, v in reversed(list(registered.items())) if k != TIDE_VERIFICATION_REF and self._available(v)
+                          and v.get("configured", True) and v.get("engine") != "external"]}
 
     def _schedule(self, work, phase):
+        self._record_transfer(None)
         self.started_at = time.monotonic()
         self.phase, self.error, self.progress = phase, "", 0
+        self.retry_work = (work, phase, self.loading)
 
         async def run():
             try:
                 await work()
+                self.retry_work = None
             except asyncio.CancelledError:
-                await self._stop_job()
+                self.retry_work = None
+                await self._stop_job(self._stop_intent or "startup_cancelled")
                 raise
+            except TransferRemoved:
+                self.retry_work = None
+                self._record_transfer(None)
+                await self._stop_job("user_stop")
             except Exception as e:
-                await self._stop_job()
+                process = self.job.process if self.job else None
+                code = process.poll() if process else None
+                if isinstance(e, StartupMemoryPressure):
+                    await self._stop_job("startup_low_memory", **_memory_fields(e.sample))
+                else:
+                    await self._stop_job("startup_worker_exit" if code is not None else "startup_failed", exit_code=code)
                 if isinstance(e, ValueError) and not isinstance(e, json.JSONDecodeError):
                     self.error = str(e)
                 elif isinstance(e, httpx.HTTPError):
@@ -465,19 +577,33 @@ class DesktopModels(TideDeployment):
 
         self.checker = asyncio.create_task(run())
 
-    async def _watch_memory(self, job: ModelJob):
-        # This must still run with Settings closed. Do not touch a replacement
-        # service or connect to a stale port if the user stopped the old model.
+    async def _watch_memory(self, job: ModelJob, *, check_memory: bool = True, launcher_exited: bool = False):
+        # A runtime's lifetime comes from the owned job, not the socket table.
+        # Old Strata launchers hand off to a child before exiting with code 0.
         while self.job is job and self.active:
             await asyncio.sleep(.5)
-            if low_memory(memory_snapshot()):
-                async with self.lock:
-                    if self.job is job and self.active:
-                        await self._stop_job()
+            async with self.lock:
+                if self.job is not job or not self.active:
+                    return
+                process = getattr(job, "process", None)
+                code = process.poll() if process is not None else None
+                exited = job.active_processes() == 0 if launcher_exited else code is not None
+                if exited:
+                    await self._stop_job("job_empty" if launcher_exited else "worker_exit",
+                                         **({} if launcher_exited else {"exit_code": code}))
+                    self.error = ("本地推理进程已退出，请重新启动。" if launcher_exited else
+                                  f"本地推理进程已退出（退出码 {code}）。请重新启动。")
+                    return
+                if check_memory:
+                    sample = memory_snapshot()
+                    if low_memory(sample):
+                        await self._stop_job("low_memory", **_memory_fields(sample))
                         self.error = MEMORY_NOTICE
-                return
+                        return
 
-    async def _stop_job(self):
+    async def _stop_job(self, reason: str, **facts):
+        if self.job or self.active or self.profile or (self.loading and reason in ("startup_low_memory", "startup_failed", "user_stop", "core_shutdown")):
+            lifecycle("stop", self.job, reason=reason, phase=self.phase or "service", **facts)
         if self.memory_watch and self.memory_watch is not asyncio.current_task():
             self.memory_watch.cancel()
         self.memory_watch = None
@@ -496,15 +622,23 @@ class DesktopModels(TideDeployment):
             cuda, self.tide_cuda = self.tide_cuda, None
             await asyncio.to_thread(_dispose_profile, cuda)
 
-    async def _stop(self):
-        if self.worker and not self.worker.done():
-            self.worker.cancel()
-            await asyncio.gather(self.worker, return_exceptions=True)
-        await self._stop_job()
+    async def _stop(self, reason: str = "user_stop"):
+        self._stop_intent = reason
+        try:
+            if self.worker and not self.worker.done():
+                if reason == "user_stop" and self.pinned_transfer_manager is not None:
+                    await self.pinned_transfer_manager.cancel_waiter(self.worker)
+                self.worker.cancel()
+                await asyncio.gather(self.worker, return_exceptions=True)
+            self._record_transfer(None)
+            await self._stop_job(reason)
+        finally:
+            self._stop_intent = None
         if self.checker:
             await asyncio.gather(self.checker, return_exceptions=True)
             self.checker = None
         self.phase = self.error = ""
+        self.retry_work = None
         self.progress = 0
         self.plan = self.loading = None
         self.spec = {}
@@ -514,7 +648,7 @@ class DesktopModels(TideDeployment):
         if self.dictation is not None:
             await self.dictation.close()
         async with self.lock:
-            await self._stop()
+            await self._stop("core_shutdown")
             await self._clear_engine()
 
     async def _clear_engine(self):
@@ -532,7 +666,9 @@ class DesktopModels(TideDeployment):
         def downloading(value: int) -> None:
             self.phase, self.progress = "component", value
 
-        archive = await get_archive(self.cache, backend, downloading, cached_only=cached_only)
+        archive = await get_archive(self.cache, backend, downloading, cached_only=cached_only,
+                                    transfer=self.download_call, manager=self.pinned_transfer_manager,
+                                    on_task=self._record_transfer)
         self.phase, self.progress = "verify", 0
         await self._clear_engine()
         # The portable control has many small files. Keep ephemeral extraction in
@@ -555,28 +691,33 @@ class DesktopModels(TideDeployment):
         port = self._registry().get(spec["ref"], {}).get("port", 0)
         if port:
             check_port(port)
-        self.spec = {**spec, "port": _free_port(port), "expires": time.monotonic() + 600}
+        self.spec = {**spec, "port": managed_port(port), "expires": time.monotonic() + 600}
         self.plan = {**public, "ticket": secrets.token_hex(16),
                      "free": round(_space(self.weights if spec["engine"] == "strata" else self.cache) / 1e9, 1),
                      "folder": str(self.weights) if spec["engine"] == "strata" else str(self.cache)}
 
-    async def _import(self, path: str, backend: str, requested=0):
+    async def _import(self, path: str, backend: str, requested=0, *, reference=None):
         if backend not in ("vulkan", "cpu"):
             raise ValueError("请选择 CPU 或 Vulkan。")
         file = _read_gguf(path)
         stamp = file.stat()
         cap = await asyncio.to_thread(read_context, file)
+        saved = self._registry().get(reference, {}) if reference else {}
+        hf = saved.get("hf")
+        if saved.get("relocated") and hf in hub.MODELS:
+            cap=hub.MODELS[hf].capability
         requested = cap.selected(requested)
         recommended = _import_context(cap, stamp.st_size, self.device, backend)
-        ref = "gguf-" + hashlib.sha256(os.path.normcase(str(file)).encode()).hexdigest()[:20]
+        ref = reference or "gguf-" + hashlib.sha256(os.path.normcase(str(file)).encode()).hexdigest()[:20]
         size = ARCHIVES[backend][2]
-        ready = (self.cache / ARCHIVES[backend][0].split("/")[-1]).is_file()
+        ready = archive_present(self.cache / ARCHIVES[backend][0].split("/")[-1], size)
         self._plan({"engine": "llama", "name": file.stem, "gb": 0 if ready else size / 1e9,
                     "bytes": stamp.st_size, "context": requested or recommended, "backend": backend,
                      "requestedContext": requested, **cap.public(), "kvBytesPerToken": cap.kv_bytes,
                      "recommendedContext": recommended, "warnings": []},
                    {"engine": "llama", "path": str(file), "ref": ref, "backend": backend,
-                    "size": stamp.st_size, "modified": stamp.st_mtime_ns})
+                    "size": stamp.st_size, "modified": stamp.st_mtime_ns,
+                    **({"relocated_hf":hf} if saved.get("relocated") and hf in hub.MODELS else {})})
 
     def _strata_job(self, folder: Path, spec: dict, key: str, *, plan: bool) -> ModelJob:
         # Control writes a per-launch API key to LOCALAPPDATA. Give it a fresh
@@ -599,7 +740,7 @@ class DesktopModels(TideDeployment):
         if self.storage.exists() and _local_folder(str(self.weights)) != self.weights:
             raise ValueError("目录已改变，请重新选择。")
 
-    async def _strata_plan(self, tier):
+    async def _strata_plan(self, tier, *, start=False):
         self._check_storage()
         folder = await self._engine("strata")
         self.phase = "plan"
@@ -607,6 +748,7 @@ class DesktopModels(TideDeployment):
         self._plan({}, {"engine": "strata", "tier": tier, "ref": "strata-" + tier.lower()})
         provisional, self.plan = self.plan, None
         self.job = self._strata_job(folder, self.spec, secrets.token_urlsafe(32), plan=True)
+        stop_reason = "plan_failed"
         try:
             async with asyncio.timeout(60):
                 while self.job.process.poll() is None:
@@ -619,8 +761,14 @@ class DesktopModels(TideDeployment):
             self.plan = {**provisional, **read_plan(doc, tier, self.spec["port"], self.weights)}
             if _strata_headroom(self.device):
                 self.plan["warnings"].insert(0, "当前内存余量有限，部分权重将从磁盘读取。建议使用固态硬盘。")
+            stop_reason = "plan_complete"
         finally:
-            await self._stop_job()
+            code = self.job.process.poll() if self.job else None
+            await self._stop_job(self._stop_intent or stop_reason, exit_code=code)
+        if start and self.plan and not self.plan.get("gb") and not self.plan.get("engineMissing"):
+            plan, spec = self.plan, self.spec
+            self.plan, self.spec = None, {}
+            await self._deploy(spec, plan)
 
     # (配置重算与下载分离，点击后再次确认路径、资源和版本。)
     def _hub_catalog(self, selection: tuple[str, int] | None = None) -> list[dict]:
@@ -653,7 +801,7 @@ class DesktopModels(TideDeployment):
         port = self._registry().get(ref, {}).get("port", 0)
         if port:
             check_port(port)
-            _free_port(port)
+            port=managed_port(port)
         self.plan, self.spec = None, {}
         self.loading = {"engine": "llama", "hf": key, "name": item["name"] + " · " + item["quant"],
                         "context": item["context"], "backend": item["backend"]}
@@ -666,7 +814,12 @@ class DesktopModels(TideDeployment):
             self.phase, self.progress = phase, percent
 
         try:
-            file = await hf_download.acquire(self.weights, hub.MODELS[key], mirror, report)
+            verification = tide_compact.Verification(self._registry().get(TIDE_VERIFICATION_REF, {}).get("files"))
+            file = await hf_download.acquire(self.weights, hub.MODELS[key], mirror, report,
+                                             verification=verification, manager=self.pinned_transfer_manager,
+                                             on_task=self._record_transfer)
+            verification.confirm_paths()
+            self._save_tide_verification(verification)
         except hf_download.Limited as exc:
             self.sources.pause(mirror, exc.delay)
             raise
@@ -690,8 +843,7 @@ class DesktopModels(TideDeployment):
         if is_strata:
             self.phase = "strata"
             await self._refresh_device()
-            if low_memory(memory_snapshot()):
-                raise ValueError(MEMORY_NOTICE)
+            _check_startup_memory(memory_snapshot())
             self.job = self._strata_job(folder, spec, key, plan=False)
         else:
             self.phase = "load"
@@ -702,10 +854,10 @@ class DesktopModels(TideDeployment):
             env["LLAMA_API_KEY"] = key
             threads = spec.get("threads") or max(1, min(6, (os.cpu_count() or 4) // 2))
             hf = spec.get("hf")
-            cap = hub.MODELS[hf].capability if hf else await asyncio.to_thread(read_context, file)
+            cap = hub.MODELS[hf or spec["relocated_hf"]].capability if hf or spec.get("relocated_hf") else await asyncio.to_thread(read_context, file)
             requested = cap.selected(plan.get("context") if hf else plan.get("requestedContext"))
             launch_context = requested or (0 if not cap.maximum else plan["context"])
-            options = ["--reasoning", "off"] if hf and hf.startswith("q3-") else []
+            options = ["--reasoning", "off"] if (hf or spec.get("relocated_hf", "")).startswith("q3-") else []
             self.job = ModelJob([
                 str(folder / "llama-server.exe"), "--host", "127.0.0.1", "--port", str(port),
                 "--model", str(file), "--alias", spec["ref"], "--offline", "--no-webui", "--jinja",
@@ -719,8 +871,8 @@ class DesktopModels(TideDeployment):
         async with asyncio.timeout(24 * 3600 if is_strata else 180):
             while True:
                 code = job.process.poll()
-                if (is_strata or spec.get("hf")) and low_memory(memory_snapshot()):
-                    raise ValueError(MEMORY_NOTICE)
+                if is_strata or spec.get("hf"):
+                    _check_startup_memory(memory_snapshot())
                 if is_strata:
                     self.phase, self.progress = strata_progress(bytes(job.stdout[-2048:]), cached=plan.get("weightGB", plan["gb"]) == 0)
                 if code is not None and (not is_strata or code != 0):
@@ -756,7 +908,9 @@ class DesktopModels(TideDeployment):
             public.update(hf=spec["hf"], backend=spec["backend"], temperature=plan["temperature"],
                           threads=spec["threads"])
         registered = self._registry()
-        registered[spec["ref"]] = {**{k: v for k, v in spec.items() if k not in ("expires", "modified", "size", "mirror")}, **public}
+        previous = registered.pop(spec["ref"], {})
+        registered[spec["ref"]] = {**previous, **{k: v for k, v in spec.items() if k not in ("expires", "modified", "size", "mirror")},
+                                   **public, "configured": True, "acquisition": "ready"}
         if is_strata:
             registered[spec["ref"]]["storage"] = str(self.weights)
         atomic_write_text(self.file, json.dumps(registered, ensure_ascii=False))
@@ -764,10 +918,12 @@ class DesktopModels(TideDeployment):
         self.endpoint = LiveEndpoint(spec["engine"], spec["ref"], f"http://127.0.0.1:{port}/v1",
                                      model, key, lambda: job.owns(port),
                                      context_window=0 if is_strata else actual_context,
-                                     output_budget=public.get("maxOutputTokens", 0))
+                                     output_budget=public.get("maxOutputTokens", 0),
+                                     owner_status=lambda: job.owner_status(port))
         publish(self.endpoint)
-        if is_strata or spec.get("hf"):
-            self.memory_watch = asyncio.create_task(self._watch_memory(job))
+        lifecycle("ready", job, port=port, engine=spec["engine"])
+        self.memory_watch = asyncio.create_task(self._watch_memory(
+            job, check_memory=bool(is_strata or spec.get("hf")), launcher_exited=is_strata))
 
     async def _refresh_device(self, *, force: bool = False):
         active = self.active is not None
@@ -781,6 +937,49 @@ class DesktopModels(TideDeployment):
 
     async def action(self, args: dict) -> dict:
         action = args.get("action")
+        if action in ("library_status", "library_import", "library_discover", "library_download", "library_transfer", "library_remove", "library_move", "library_connect"):
+            from . import library
+            if action == "library_status":
+                rows=await library.snapshot(self)
+                return {"busy":bool(self.worker and not self.worker.done()),"library":rows,
+                        "activeRef":self.active.get("ref") if self.active else None,
+                        "loadingRef":self.loading.get("ref") if self.loading else None}
+            if action == "library_discover":
+                home = Path.home()
+                roots = [self.weights, self.root / "models", home / ".cache" / "huggingface" / "hub", home / ".lmstudio" / "models"]
+                if args.get("path"):
+                    roots = [Path(args["path"])]
+                files = await asyncio.to_thread(library.scan, roots)
+                return {"busy": False, "files": [str(path) for path in files]}
+            if action == "library_import":
+                # Files/folders are acquired without starting an engine.
+                async with self.library_lock:
+                    result = await library.import_files(self, args["paths"])
+                return {"busy": False, **result}
+            async with self.library_lock:
+                if action == "library_transfer":
+                    return await library.transfer(self,args["ref"],args["gid"],args["operation"])
+                if action == "library_remove":
+                    async with self.lock:
+                        return library.remove(self,args["ref"],args.get("deleteFiles",False))
+                if action == "library_move":
+                    return library.begin_move(self,args["ref"],args["directory"])
+                if action == "library_connect":
+                    return await library.connect(self,args["port"],args["models"])
+                return {"busy": False, "download": await library.enqueue(self, args["source"], args["files"], args["primary"])}
+        if action in ("catalog_search", "catalog_detail", "catalog_link", "catalog_revisions"):
+            from . import online_catalog
+            if action == "catalog_search":
+                return {"busy": False, "catalog": await online_catalog.search(
+                    args["provider"], args.get("query", ""), args.get("cursor"))}
+            if action == "catalog_revisions":
+                return {"busy":False,"revisions":await online_catalog.revisions(args["provider"],args["repo"])}
+            if action == "catalog_detail":
+                return {"busy": False, "catalog": await online_catalog.detail(
+                    args["provider"], args["repo"], args.get("revision"))}
+            link = online_catalog.resolve_link(args["link"])
+            return {"busy": False, "catalog": await online_catalog.detail(
+                link["provider"], link["repo"], link.get("revision")), "selectedFile": link.get("file")}
         if action == "dictation":
             if not self.enabled:
                 return {"busy": False, "issue": "unsupported"}
@@ -805,10 +1004,19 @@ class DesktopModels(TideDeployment):
             return {**self._status(), "items": items}
         async with self.lock:
             if action == "status":
-                if self.endpoint and not self.endpoint.owned():
-                    await self._stop_job()
-                    self.error = "本地服务已停止，请重新启动。"
                 await self._refresh_device()
+                return self._status()
+            if action in ("pause_transfer", "resume_transfer"):
+                gid = args.get("ref")
+                if not self.transfer or self.transfer["gid"] != gid or self.download_call is None:
+                    raise ValueError("此下载任务已结束或不可用，请刷新。")
+                await self.download_call("transfer.action", {"gid": gid,
+                    "action": "pause" if action == "pause_transfer" else "resume"})
+                # Use the real queue's resulting state, not an optimistic toggle.
+                if self.pinned_transfer_manager is not None:
+                    row = await self.pinned_transfer_manager.status(gid)
+                    if self.transfer and self.transfer["gid"] == gid and row is not None:
+                        self._record_transfer(row if row.get("status") != "complete" else None)
                 return self._status()
             if action == "stop":
                 await self._stop()
@@ -819,8 +1027,61 @@ class DesktopModels(TideDeployment):
             if action == "verify":
                 self._verify()
                 return self._status()
+            if action == "switch_saved":
+                # This button explicitly switches the single managed engine.
+                saved = self._registry().get(args.get("ref", ""))
+                if not saved or not self._available(saved):
+                    raise ValueError("模型记录不存在。")
+                if self.library_moves.get(args.get("ref"),{}).get("state")=="moving":
+                    raise ValueError("模型文件正在移动，请等待完成。")
+                if self.worker and not self.worker.done():
+                    raise ValueError("当前模型仍在准备，请先完成或取消任务。")
+                if self.active:
+                    await self._stop()
+                action = "start_saved"
             if self.active or (self.worker and not self.worker.done()):
                 raise ValueError("请先停止当前本地任务。")
+            if action == "library_configure":
+                ref = args["ref"]
+                if self.library_moves.get(ref,{}).get("state")=="moving":
+                    raise ValueError("模型文件正在移动，请等待完成。")
+                saved = self._registry().get(ref)
+                if not saved or saved.get("acquisition") == "downloading" or not saved.get("path"):
+                    raise ValueError("请选择已获取且实际存在的模型文件。")
+                if saved["engine"] == "llama":
+                    await self._refresh_device()
+                    await self._import(saved["path"], args.get("backend") or saved.get("backend") or saved.get("recommendedBackend") or ("vulkan" if self.device.get("vulkan") else "cpu"),
+                                       args.get("context", saved.get("requestedContext", saved.get("recommendedContext") or 0)), reference=ref)
+                elif saved["engine"] == "strata":
+                    picked = await asyncio.to_thread(tide_compact.import_path, saved["path"])
+                    await self._plan_tide_import(picked)
+                    self.spec["libraryRef"] = ref
+                else:
+                    raise ValueError("尚无支持此文件格式的本机运行引擎。")
+                return self._status()
+            if action == "library_save_configuration":
+                if not self.plan or args.get("ticket") != self.plan["ticket"]:
+                    raise ValueError("请先选择模型部署配置。")
+                ref = self.spec.get("libraryRef", self.spec.get("ref"))
+                records = self._registry()
+                saved = records[ref]
+                if self.spec["engine"] == "llama":
+                    cap = hub.MODELS[saved["hf"]].capability if saved.get("relocated") and saved.get("hf") in hub.MODELS else await asyncio.to_thread(read_context, Path(saved["path"]))
+                    requested = cap.selected(args.get("context", self.plan.get("requestedContext", 0)))
+                    saved.update(backend=self.spec["backend"], requestedContext=requested,
+                                 context=requested or self.plan.get("recommendedContext"))
+                else:
+                    saved.update(tide=True, context=tide_compact.CTX, storage=str(self.weights))
+                saved["configured"] = True
+                atomic_write_text(self.file, json.dumps(records, ensure_ascii=False))
+                self.plan, self.spec = None, {}
+                return self._status()
+            if action == "retry":
+                if self.retry_work is None or not self.error:
+                    raise ValueError("没有可重试的本地任务。")
+                work, phase, self.loading = self.retry_work
+                self._schedule(work, phase)
+                return self._status()
             if action == "hub_refresh":
                 if args.get("backend") not in ("auto", "cpu"):
                     raise ValueError("请重新选择运行方式。")
@@ -859,14 +1120,14 @@ class DesktopModels(TideDeployment):
                     if mirror:
                         raise ValueError("此导入计划不使用手选镜像。")
                     picked = await asyncio.to_thread(tide_compact.import_path, spec["path"])
-                    if tide_compact._stamp(picked.stat()) != spec["stamp"]:
+                    if await asyncio.to_thread(tide_compact.stamp_path, picked) != spec["stamp"]:
                         raise ValueError("所选文件已变化，请重新选择。")
-                    await self._queue_tide(picked)
+                    await self._queue_tide(picked, library_ref=spec.get("libraryRef"))
                     return self._status()
                 if mirror:
                     spec = {**spec, "mirror": True}
                 if spec["engine"] == "llama" and "context" in args:
-                    cap = await asyncio.to_thread(read_context, Path(spec["path"]))
+                    cap = hub.MODELS[spec["relocated_hf"]].capability if spec.get("relocated_hf") else await asyncio.to_thread(read_context, Path(spec["path"]))
                     requested = cap.selected(args["context"])
                     plan = {**plan, "requestedContext": requested, "context": requested or plan["recommendedContext"]}
                 if spec["engine"] == "strata":
@@ -874,31 +1135,39 @@ class DesktopModels(TideDeployment):
                 if plan["gb"] * 1e9 > _space(self.weights if spec["engine"] == "strata" else self.cache):
                     raise ValueError("磁盘空间不足，未开始下载。")
                 self.plan, self.spec = None, {}
-                self.loading = {field: plan[field] for field in ("name", "engine", "context")}
+                self.loading = {**{field: plan[field] for field in ("name", "engine", "context")}, "ref": spec.get("ref")}
                 self._schedule(lambda: self._deploy(spec, plan), "load")
             else:
                 self.plan, self.spec, self.error = None, {}, ""
-                if action == "prepare":
+                start_saved = action == "start_saved"
+                if action in ("prepare", "start_saved"):
                     saved = self._registry().get(args.get("ref", ""))
                     if not saved or not self._available(saved):
                         raise ValueError("模型记录不存在。")
+                    if self.library_moves.get(args.get("ref"),{}).get("state")=="moving":
+                        raise ValueError("模型文件正在移动，请等待完成。")
                     if saved.get("tide"):
                         picked=await asyncio.to_thread(tide_compact.import_path,saved["path"]) if saved.get("path") else None
-                        await self._queue_tide(picked, previous_ref=args["ref"],
-                                               previous_digest=saved.get("strata_digest"))
+                        await self._queue_tide(picked, previous_ref=args["ref"] if saved.get("model") else None,
+                                               previous_digest=saved.get("strata_digest"), library_ref=args["ref"] if not saved.get("model") else None)
                         return self._status()
-                    if saved.get("hf"):
+                    if saved.get("hf") and not saved.get("relocated"):
                         await self._hub_start({"model": saved["hf"]}, saved=saved)
                         return self._status()
                     if saved.get("engine") == "llama":
-                        action, args = "import", saved
+                        action, args = "import", {**saved, "ref": args["ref"]}
                     else:
                         action, args = "plan", {"model": saved.get("tier")}
                 if action == "import":
-                    await self._import(args.get("path"), args.get("backend"), args.get("requestedContext", 0))
+                    await self._import(args.get("path"), args.get("backend"), args.get("requestedContext", 0), reference=args.get("ref"))
+                    if start_saved and self.plan and (not self.plan["gb"] or args.get("configured")) :
+                        plan, spec = self.plan, self.spec
+                        self.plan, self.spec = None, {}
+                        self.loading = {**{field: plan[field] for field in ("name", "engine", "context")}, "ref": spec.get("ref")}
+                        self._schedule(lambda: self._deploy(spec, plan), "load")
                 elif action == "plan" and args.get("model") in TIERS:
                     self.loading = {"engine": "strata", "name": f"Qwen4-35B-A3B · {args['model']}", "context": 32768}
-                    self._schedule(lambda: self._strata_plan(args["model"]), "plan")
+                    self._schedule((lambda: self._strata_plan(args["model"], start=True)) if start_saved else (lambda: self._strata_plan(args["model"])), "plan")
                 else:
                     raise ValueError("未知的本地模型操作。")
             return self._status()

@@ -817,6 +817,7 @@
 
         <dl class="mc-spec">
           <div><dt>{{ t('上下文') }}</dt><dd>{{ formatTokens(selectedModel.context_window) }}</dd></div>
+          <div v-if="selectedRunning&&selectedRuntime?.context"><dt>{{t('运行上下文')}}</dt><dd>{{formatTokens(selectedRuntime.context)}}</dd></div>
           <div><dt>{{ t('最大输出') }}</dt><dd>{{ formatTokens(selectedModel.max_output_tokens) }}</dd></div>
           <div><dt>{{ t('温度') }}</dt><dd>{{ selectedModel.temperature ?? '—' }}</dd></div>
           <div><dt>{{ t('价格') }} /1M</dt><dd>{{ priceText(selectedModel) }}</dd></div>
@@ -842,6 +843,10 @@
           </div>
         </div>
 
+        <div v-if="managesSelection && managedState" class="mc-insp-switch" data-managed-runtime>
+          <span class="mc-insp-label">{{t('运行状态')}} · {{managedStatusError?t('状态待刷新'):selectedRunning?t('运行中'):managedState.loadingRef===managedRef(selectedModel)?t('正在加载'):selectedRuntime?.configured?t('已停止'):t('未配置')}}</span>
+          <button type="button" class="btn btn--ghost" :disabled="managedPending||!!managedState.busy||!!managedStatusError" @click="toggleLocalRuntime(selectedModel)">{{selectedRunning?t('停止'):selectedRuntime?.configured?(managedState.activeRef?t('切换'):t('启动')):t('配置')}}</button>
+        </div>
         <footer class="mc-insp-actions">
           <button class="btn btn--primary" type="button" data-model-edit="1" @click="openModelEdit(selectedModel)">
             {{ t('编辑') }}
@@ -954,7 +959,8 @@ import {
   X
 } from 'lucide-vue-next'
 import DesktopLocalModels from '@/components/DesktopLocalModels.vue'
-import { hasSplitNative } from '@/split/native'
+import { hasSplitNative, splitNative } from '@/split/native'
+import type { LibraryRecord } from '@/components/DesktopLocalAcquisition.vue'
 import CoreModelCatalogViewToggle from '@/components/CoreModelCatalogViewToggle.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
 import UiSelect from '@/components/UiSelect.vue'
@@ -1274,6 +1280,43 @@ function setGroupMember(id: string, checked: boolean) {
   }
 }
 
+// user:“模型与供应商那里不需要设计，原版就行”+(不改卡片或启用开关，只在原检查器的操作区显示同一实例的启停。)
+const managedState=ref<{library:LibraryRecord[];busy:boolean;activeRef?:string|null;loadingRef?:string|null}>()
+const managedStatusError=ref('')
+const managedPending=ref(false)
+let managedTimer:ReturnType<typeof setTimeout>|undefined
+let managedDisposed=false
+const managedRef=(model:CoreSettingsModel)=>String(props.providers.find(p=>p.id===model.provider_id&&['llama','strata'].includes(String(p.extra?.local_runtime)))?.extra?.local_ref||'')
+const managesSelection=computed(()=>!!selectedModel.value&&!!managedRef(selectedModel.value)&&canManageLocal.value)
+const selectedRuntime=computed(()=>selectedModel.value?managedState.value?.library.find(x=>x.ref===managedRef(selectedModel.value!)):undefined)
+const selectedRunning=computed(()=>!!selectedModel.value&&managedState.value?.activeRef===managedRef(selectedModel.value))
+async function refreshManaged(){
+  clearTimeout(managedTimer)
+  if(managedDisposed||!managesSelection.value)return
+  try{
+    const result=await splitNative<{library:LibraryRecord[];busy:boolean;activeRef:string|null;loadingRef:string|null}>('native_local_models',{action:'library_status'})
+    if(!Array.isArray(result.library))return
+    managedState.value=result;managedStatusError.value=''
+  }catch(e){managedStatusError.value=e instanceof Error?e.message:String(e)}
+  finally{if(!managedDisposed&&managesSelection.value)managedTimer=setTimeout(()=>void refreshManaged(),managedState.value?.busy?900:4000)}
+}
+async function toggleLocalRuntime(model:CoreSettingsModel){
+  const ref=managedRef(model)
+  if(!ref||managedPending.value||managedStatusError.value)return
+  const runtime=managedState.value?.library.find(x=>x.ref===ref)
+  if(!runtime||!runtime.configured){
+    const provider=props.providers.find(p=>p.id===model.provider_id)
+    if(provider)openLocal(provider)
+    return
+  }
+  managedPending.value=true
+  try{
+    const running=managedState.value?.activeRef===ref
+    await splitNative('native_local_models',{action:running?'stop':managedState.value?.activeRef?'switch_saved':'start_saved',reference:ref})
+    await refreshManaged()
+  }catch(e){managedStatusError.value=e instanceof Error?e.message:String(e)}
+  finally{managedPending.value=false}
+}
 const managedProviderIds = computed(() => new Set([
   ...props.providers.filter(provider => provider.catalog_provider_id === MANAGED_LOCAL_PROVIDER_ID).map(provider => provider.id),
   ...props.models.filter(model => model.catalog_provider_id === MANAGED_LOCAL_PROVIDER_ID && model.provider_id)
@@ -1348,6 +1391,7 @@ const selectedModel = computed(() => selection.value?.kind === 'model'
 const selectedProvider = computed(() => selection.value?.kind === 'provider'
   ? props.providers.find(provider => provider.id === selection.value!.id) || null
   : null)
+watch(managesSelection,yes=>{if(yes)void refreshManaged();else clearTimeout(managedTimer)})
 const selectedModelEnabled = computed({
   get: () => selectedModel.value?.enabled !== false,
   set: (value: boolean) => {
@@ -2443,6 +2487,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  managedDisposed=true;clearTimeout(managedTimer)
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   wallObserver?.disconnect()
   wallObserver = null

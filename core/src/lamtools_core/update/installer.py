@@ -134,7 +134,7 @@ def _artifact_budget(expected_size: int) -> int:
 
 def start_download(
     url: str, sha256: str, file_name: str = "", fallback_url: str = "", *,
-    expected_size: int = 0, target_version: str = "",
+    expected_size: int = 0, target_version: str = "", keep_partial_on_cancel: bool = False,
 ) -> dict[str, Any]:
     """Begin a download in a worker thread and return at once.
 
@@ -162,6 +162,8 @@ def start_download(
         options = {"expected_size": expected_size} if expected_size else {}
         if target_version:
             options["target_version"] = target_version
+        if keep_partial_on_cancel:
+            options["keep_partial_on_cancel"] = True
         worker = threading.Thread(
             target=_download_worker, args=(url, expected, file_name, fallback_url),
             kwargs=options,
@@ -175,7 +177,7 @@ def start_download(
         return progress_snapshot()
 
 
-def cancel_download() -> dict[str, Any]:
+def cancel_download(*, identity: tuple[str, str, str] | None = None) -> dict[str, Any]:
     """Ask the running download to stop and report the state right away.
 
     The worker checks the flag between chunks, so the transfer stops within one
@@ -184,19 +186,22 @@ def cancel_download() -> dict[str, Any]:
     nothing runs is a no-op rather than an error — the card can be clicked twice.
     """
     with _DOWNLOAD_GATE:
-        if progress_snapshot()["state"] == "downloading":
+        current = progress_snapshot()
+        if current["state"] == "downloading" and (identity is None or download_identity(current) == identity):
             _CANCEL.set()
-        return progress_snapshot()
+        return current
 
 
 def _download_worker(
     url: str, sha256: str, file_name: str, fallback_url: str = "", *,
-    expected_size: int = 0, target_version: str = "",
+    expected_size: int = 0, target_version: str = "", keep_partial_on_cancel: bool = False,
 ) -> None:
     try:
         options = {"expected_size": expected_size} if expected_size else {}
         if target_version:
             options["target_version"] = target_version
+        if keep_partial_on_cancel:
+            options["keep_partial_on_cancel"] = True
         result = download_update(url, sha256, file_name, fallback_url, **options)
     except UpdateCancelled:
         _set_progress(state="cancelled", error="")
@@ -244,6 +249,33 @@ def _allow_resume(name, version, size):
             and name == f"Sunday_{version}_x64-setup.exe")
 
 
+def download_identity(state: dict[str, Any]) -> tuple[str, str, str]:
+    return state.get("sha256", ""), state.get("version", ""), state.get("name", "")
+
+
+def managed_update_path(name: str, version: str, size: int, digest: str) -> Path | None:
+    if not _allow_resume(name, version, size) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        return None
+    _artifact_budget(size)
+    return download_dir().absolute() / digest / name
+
+
+def restore_verified_download(target: Path, version: str, size: int, expected: str) -> dict[str, Any]:
+    """Rebuild the ordinary installer receipt from the pinned local file, never fetch or install."""
+    with _DOWNLOAD_GATE:
+        current = progress_snapshot()
+        if current["state"] == "downloading":
+            raise UpdateInstallError("另一个版本正在下载，请等它结束或先取消")
+        if current["state"] == "verified" and download_identity(current) == (expected, version, target.name):
+            return current
+        _verify_current_download(target, expected)
+        if target.stat().st_size != size:
+            raise UpdateInstallError("安装包大小与发布清单不一致")
+        _set_progress(state="verified", name=target.name, received=size, total=size, sha256=expected,
+                      version=version, path=str(target), phase="", error="", route="")
+        return progress_snapshot()
+
+
 def missing_update_bytes(name: str, version: str, size: int, digest: str) -> int:
     """Only the manifest-bound Windows cache is eligible for reuse here."""
     if not _allow_resume(name, version, size) or not re.fullmatch(r"[a-f0-9]{64}", digest):
@@ -261,7 +293,7 @@ def _track_bytes(count, total):
     _set_progress(received=count, total=total, phase="verify" if total and count == total else "download")
 
 
-def _download_resumable_update(url, target, expected, size, fallback_url):
+def _download_resumable_update(url, target, expected, size, fallback_url, *, keep_partial_on_cancel=False):
     import httpx
     from lamtools_core.distribution import download_file
 
@@ -302,7 +334,8 @@ def _download_resumable_update(url, target, expected, size, fallback_url):
             partial.unlink(missing_ok=True)
             raise UpdateInstallError("下载连接中断，请重试。") from exc
         except UpdateCancelled:
-            partial.unlink(missing_ok=True)
+            if not keep_partial_on_cancel:
+                partial.unlink(missing_ok=True)
             raise
         except Exception as exc:
             partial.unlink(missing_ok=True)
@@ -316,7 +349,7 @@ def _download_resumable_update(url, target, expected, size, fallback_url):
 
 def download_update(
     url: str, sha256: str, file_name: str = "", fallback_url: str = "", *,
-    expected_size: int = 0, target_version: str = "",
+    expected_size: int = 0, target_version: str = "", keep_partial_on_cancel: bool = False,
 ) -> dict[str, Any]:
     """Stream ``url`` into the update directory, verifying ``sha256``.
 
@@ -339,7 +372,8 @@ def download_update(
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / name
     if _allow_resume(name, target_version, expected_size):
-        return _download_resumable_update(url, target, expected, expected_size, fallback_url)
+        return _download_resumable_update(url, target, expected, expected_size, fallback_url,
+                                          keep_partial_on_cancel=keep_partial_on_cancel)
     handle, partial_name = tempfile.mkstemp(prefix=target.name + ".", suffix=".part", dir=target.parent)
     os.close(handle)
     partial = Path(partial_name)

@@ -328,6 +328,25 @@ impl Controller {
             }
             "accelerator.start" => self.switch_local(true).await,
             "accelerator.stop" => self.switch_local(false).await,
+            // Native host operations, deliberately not registered as plugin page operations.
+            "asset.reserve" => {
+                let gid = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
+                let result = crate::pinned_tasks::reserve(&mut self.saved.downloads, &p, gid)?;
+                self.persist()?;
+                Ok(result)
+            }
+            "asset.claim" => {
+                let _ = self.download_snapshot().await;
+                let capacity = self.saved.settings["download"]["concurrency"].as_u64().unwrap_or(3) as usize;
+                let task = crate::pinned_tasks::claim(&mut self.saved.downloads, capacity);
+                if task.is_some() { self.persist()?; }
+                Ok(json!({"task":task}))
+            }
+            "asset.report" => {
+                let result = crate::pinned_tasks::report(&mut self.saved.downloads, &p)?;
+                if result["accepted"] == true { self.persist()?; }
+                Ok(result)
+            }
             "transfer.add" => self.add_download(p).await,
             "transfer.list" => self.download_snapshot().await,
             "transfer.action" => self.transfer_action(p).await,

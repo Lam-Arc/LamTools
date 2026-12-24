@@ -19,6 +19,7 @@ import tempfile
 
 from . import hf_download
 from .assets import get_archive
+from .file_verification import FileStamp, Verification, stamp_path, unchanged, verify_file
 from .hub import Model, destination
 
 FAMILY = "qwen4-35b-a3b"
@@ -200,15 +201,11 @@ def tide_model_id(value: object) -> bool:
         re.fullmatch(re.escape(MODEL_ID) + r"-[0-9a-f]{32}", value) is not None)
 
 
-def _stamp(st: os.stat_result) -> tuple[int, int, int, int, int]:
-    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-
-
 @dataclass(frozen=True)
 class ImportedPack:
     path: Path
     digest: str
-    stamp: tuple[int, int, int, int, int]
+    stamp: FileStamp
 
     @property
     def is_official(self) -> bool:
@@ -227,38 +224,18 @@ class ImportedPack:
         return MODEL_ID if self.is_official else f"{MODEL_ID}-{self.digest[:32]}"
 
     def check_unchanged(self) -> None:
-        try:
-            # Compare two handle snapshots. On Windows, directory-entry stat
-            # data can briefly lag an updated file handle.
-            with self.path.open("rb") as stream:
-                if _stamp(os.fstat(stream.fileno())) == self.stamp:
-                    return
-        except OSError:
-            pass
-        raise ValueError("导入期间 .strata 文件被修改、替换或移走，请重新选择。")
+        unchanged(self.path, self.stamp)
 
 
-async def identify_import(path: Path, progress) -> ImportedPack:
+async def identify_import(path: Path, progress, *, verification: Verification | None = None) -> ImportedPack:
     """Content identity (not publisher trust). Never compare custom packs to the official pin."""
-    digest = hashlib.sha256()
+    if verification is None:
+        verification = Verification()
     try:
-        with path.open("rb") as stream:
-            stamp = _stamp(os.fstat(stream.fileno()))
-            header = stream.read(4096)
-            _strata_header(header, stamp[2])
-            digest.update(header)
-            progress("hf_check", 0)
-            while chunk := await asyncio.to_thread(stream.read, 4 * 1024 * 1024):
-                digest.update(chunk)
-                progress("hf_check", stream.tell() * 100 // stamp[2])
-            if stream.tell() != stamp[2] or _stamp(os.fstat(stream.fileno())) != stamp:
-                raise ValueError("导入期间 .strata 文件发生变化，请重新选择。")
-            progress("hf_check", 100)
+        digest, stamp = await verify_file(path, progress, verification=verification, header=_strata_header)
     except OSError as exc:
         raise ValueError("无法读取所选模型文件。") from exc
-    result = ImportedPack(path, digest.hexdigest(), stamp)
-    result.check_unchanged()
-    return result
+    return ImportedPack(path, digest, stamp)
 
 
 def matches(f: Path, m: Model, *, read_full=False) -> bool:
@@ -293,8 +270,23 @@ def missing_bytes(paths: dict[str, list[Path]]) -> int:
                if m.filename in paths and not any(matches(f, m) for f in paths[m.filename]))
 
 
+def dependency_plan(paths: dict[str, list[Path]], picked: Path | None = None) -> list[dict]:
+    models = (PLE, *TOKENIZER) if picked is not None else (MODEL, PLE, *TOKENIZER)
+    rows = [{"name": m.filename, "bytes": m.size,
+             "state": "present" if any(matches(f, m) for f in paths[m.filename]) else "missing"}
+            for m in models]
+    if picked is not None:
+        rows.insert(0, {"name": picked.name, "bytes": picked.stat().st_size, "state": "imported"})
+    return rows
+
+
 async def acquire_models(weights: Path, picked: Path | None, progress, *,
-                         companion_roots: tuple[Path, ...] = ()) -> tuple[Path, Path, list[Path]]:
+                         companion_roots: tuple[Path, ...] = (),
+                         verification: Verification | None = None, manager=None,
+                         on_task=None, on_asset=None) -> tuple[Path, Path, list[Path]]:
+    persistent = verification is not None
+    if verification is None:
+        verification = Verification()
     paths = candidates(weights, picked, companion_roots)
     models = (PLE, *TOKENIZER) if picked is not None else (MODEL, PLE, *TOKENIZER)
     result = [picked] if picked is not None else []
@@ -302,30 +294,36 @@ async def acquire_models(weights: Path, picked: Path | None, progress, *,
     modelscope_revision: str | None = None
     for m in models:
         existing = None
-        for file in paths[m.filename]:
+        for file in dict.fromkeys(paths[m.filename]):
             if not matches(file, m):
                 continue
             # Keep the official automatic-download verification behavior.
             # A custom pack can have unrelated companion files alongside it;
             # prefer a content-verified matching cache rather than the name.
             try:
-                await hf_download._check(file, m, progress)
+                await verify_file(file, progress, verification=verification, pin=m)
             except (OSError, ValueError):
                 if picked is None:
                     raise
                 continue
-            if not matches(file, m):
-                raise ValueError("模型文件校验后发生变化，请重试。")
             existing = file
             break
         if existing is not None:
             result.append(existing)
+            if on_asset is not None:
+                on_asset(m.filename, "verified")
         else:
+            if on_asset is not None:
+                on_asset(m.filename, "missing")
+            # Do not fetch or hash an already rejected managed destination a
+            # second time; the existing downloader intentionally does not overwrite it.
+            if destination(weights / REF, m).exists():
+                raise ValueError("模型校验失败。请检查文件或更换模型目录，未覆盖已有文件。")
             if mirror is None:
                 # Cold deployment uses the same digest-aware source probe as the
                 # HF catalogue. Do not route through a mirror when the official
                 # pinned asset is reachable, or adopt an unverified mirror.
-                progress("hf_check", 0)
+                progress("source_probe", 0)
                 sources = hf_download.Sources()
                 official = await sources.status(False, m)
                 if official != "offline":
@@ -343,11 +341,16 @@ async def acquire_models(weights: Path, picked: Path | None, progress, *,
                 delay = sources.wait(mirror)
                 if delay:
                     await asyncio.sleep(delay)
+            options = {"wait_on_limit": True}
             if modelscope_revision is not None:
-                result.append(await hf_download.acquire(weights/REF, m, False, progress, wait_on_limit=True,
-                                                         modelscope_revision=modelscope_revision))
-            else:
-                result.append(await hf_download.acquire(weights/REF, m, mirror, progress, wait_on_limit=True))
+                options["modelscope_revision"] = modelscope_revision
+            if persistent:
+                options["verification"] = verification
+            if manager is not None:
+                options.update(manager=manager,on_task=on_task)
+            result.append(await hf_download.acquire(weights / REF, m, mirror, progress, **options))
+            if on_asset is not None:
+                on_asset(m.filename, "downloaded")
     return result[0],result[1],result[2:]
 
 
@@ -383,11 +386,12 @@ def _take_dlls(archive: Path, folder: Path) -> None:
         if used!=DLLS.keys():raise ValueError("CUDA 组件缺少必要文件。")
 
 
-async def get_cuda(root: Path, cache: Path, progress):
+async def get_cuda(root: Path, cache: Path, progress, *, transfer=None, manager=None, on_task=None):
     source=old_cuda(root)
     if await asyncio.to_thread(pinned_cuda_folder,source,full=True):
         return source,None
-    archive=await get_archive(cache,"tide_cuda",lambda pct:progress("engine",pct))
+    archive=await get_archive(cache,"tide_cuda",lambda pct:progress("engine",pct), transfer=transfer,
+                              manager=manager, on_task=on_task)
     temp=tempfile.TemporaryDirectory(dir=cache,prefix="tide-cuda-",ignore_cleanup_errors=True)
     folder=Path(temp.name).resolve()
     task=asyncio.create_task(asyncio.to_thread(_take_dlls,archive,folder))

@@ -74,3 +74,40 @@ fn roundtrip_uses_the_correct_route_and_stops_on_redirect() {
         }
     }
 }
+
+#[test]
+fn status_transport_failure_is_reported_without_claiming_the_model_stopped() {
+    use std::time::Duration;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (_stream, _) = listener.accept().unwrap();
+        thread::sleep(Duration::from_millis(180));
+    });
+    let message = bridge::request_with_timeout(
+        &format!("http://{address}"),
+        json!({"action":"status"}),
+        Duration::from_millis(40),
+    )
+    .unwrap_err();
+    server.join().unwrap();
+    assert!(message.contains("超时"), "{message}");
+    assert!(!message.contains("重启"));
+    assert!(!message.contains("已停止"));
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+    let message = bridge::request_with_timeout(
+        &format!("http://{address}"),
+        json!({"action":"status"}),
+        Duration::from_secs(1),
+    )
+    .unwrap_err();
+    // Windows may report a closed loopback port as a deadline instead of an immediate refusal.
+    assert!(
+        message.contains("连接") || message.contains("超时"),
+        "{message}"
+    );
+    assert!(!message.contains("重启"));
+}

@@ -38,6 +38,13 @@ function transferStage(phase: unknown, received: unknown, total: unknown): Downl
   return 'download'
 }
 
+// A real queue row owns transfer controls. Keep the install/verification handoff
+// and every legacy download visible here when there is no shared transfer row.
+export function updateIsInSharedTransferList(input?: DownloadPayload): boolean {
+  const row = payload(input?.transfer)
+  return Boolean(str(row.gid).trim()) && ['waiting', 'active', 'paused', 'recoverable', 'error'].includes(str(row.status))
+}
+
 export function projectManagedDownload(id: DownloadId, input?: DownloadPayload, rawCheck?: DownloadPayload): ManagedDownloadRow {
   const row: ManagedDownloadRow = { id, stage: 'checking', issue: '' }
   if (!input || input.checking === true) return row

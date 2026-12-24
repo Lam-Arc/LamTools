@@ -1,13 +1,17 @@
 <script setup>
 // user:“目录这种属于是必要信息吧 为什么要藏起来”+(保存位置永远写在新建下载下面，点一次就能改，不再有「留空以保持默认」)。
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
+import DownloadJoinReceipt from "../../../../../../../ui/src/components/DownloadJoinReceipt.vue";
+import { downloadReceipt } from "../../../../../../../ui/src/transfer/downloadHandoff";
 import UiSelect from "../../../../../../../ui/src/components/UiSelect.vue";
 import { Download, ArrowDownToLine, File, Pause, Play, X, ChevronDown, ChevronUp, FolderOpen, ShieldCheck, ArrowUp, Settings2, Link, Check, LoaderCircle } from "lucide-vue-next";
 import { bytes, rate, taskLabel, proxyIsHealthy } from "./session.mjs";
 import SundaySegmented from "../../../../../../../ui/src/components/SundaySegmented.vue";
 import { t } from "../../../../../../../ui/src/i18n/index.ts";
 // user:“重做这个界面 UI，完全重做”+(文件任务沿用既有 EasyNet 操作，只统一信息层级、控件与组件下载的视觉配方)。
-const props = defineProps({ session: Object });
+const props = defineProps({ session: Object, focus: Object });
+const adding = ref(false), accepted = ref(null), taskList = ref(null);
+const focusedTask = computed(() => props.session.tasks.find(task => task.gid === props.focus?.gid));
 const tab = ref("active"),
   url = ref(""),
   filename = ref(""),
@@ -21,6 +25,21 @@ const tab = ref("active"),
   editingDir = ref(false),
   savingDir = ref(false),
   dirDraft = ref("");
+watch([() => props.focus, () => focusedTask.value?.gid], async ([focus, gid]) => {
+  if (!focus || !gid) return;
+  // The same download row and actions are reused even if the task is already complete.
+  tab.value = "all";
+  expanded.value = gid;
+  await nextTick();
+  if (props.focus !== focus) return;
+  const row = [...(taskList.value?.querySelectorAll("[data-task]") || [])].find(el => el.dataset.task === gid);
+  row?.scrollIntoView?.({ block: "nearest" });
+}, { immediate: true, flush: "post" });
+const acceptedTask = computed(() => {
+  if (!accepted.value) return null;
+  const current = props.session.tasks.find(task => task.gid === accepted.value.gid);
+  return downloadReceipt(current) || accepted.value;
+});
 const connectionOptions = [1, 2, 4, 8, 16].map((value) => ({ value: String(value), label: String(value) }));
 const speedOptions = computed(() => [
   { value: "0", label: t("不限速") },
@@ -83,7 +102,7 @@ function limitOptions(task) {
 }
 // user:“重做这个界面 UI，完全重做”+(沙箱禁用原生form导航；用户点击/Enter显式走原有RPC，不扩大allow-forms权限)。
 async function add() {
-  if (props.session.busy || !url.value.trim()) return;
+  if (adding.value || props.session.busy || !url.value.trim()) return;
   const name = filename.value.trim();
   const payload = {
     url: url.value.trim(),
@@ -94,12 +113,19 @@ async function add() {
     ...(Number(speed.value) > 0 ? { bytes_per_second: Number(speed.value) } : {}),
     ...(customDir.value ? { directory: defaultDir.value } : {}),
   };
-  const result = await props.session.run("transfer.add", payload, "已添加下载任务");
-  if (result && !result.cancelled) {
+  adding.value = true;
+  accepted.value = null;
+  try {
+    const result = await props.session.run("transfer.add", payload);
+    const task = downloadReceipt(result);
+    if (!task) return;
+    accepted.value = { ...task, filename: task.filename || name || undefined };
     url.value = "";
     filename.value = "";
     hash.value = "";
     await props.session.loadTasks();
+  } finally {
+    adding.value = false;
   }
 }
 function dropped(event) {
@@ -111,7 +137,7 @@ function dropped(event) {
     return;
   }
   url.value = link;
-  props.session.notice = "链接已填入，点「开始下载」";
+  props.session.notice = "链接已填入，点「加入下载」";
 }
 async function action(task, action) {
   if (task.status === "recoverable" && action === "resume") {
@@ -208,7 +234,7 @@ async function saveSettings() {
       <div class="download-composer__line">
         <Link :size="16" aria-hidden="true" />
         <input v-model="url" name="url" required @keydown.enter.prevent="add" :placeholder="t('粘贴下载链接，或拖到这里')" :aria-label="t('下载链接')" />
-        <button type="button" class="btn btn--primary download-action" :disabled="Boolean(session.busy) || !url.trim()" @click="add"><ArrowDownToLine :size="14" />{{ t('开始下载') }}</button>
+        <button type="button" class="btn btn--primary download-action" :disabled="adding || Boolean(session.busy) || !url.trim()" @click="add"><ArrowDownToLine :size="14" />{{ adding ? t('正在提交…') : t('加入下载') }}</button>
       </div>
       <div class="download-composer__footer">
         <div class="download-destination"><FolderOpen :size="13" aria-hidden="true" /><span>{{ t('保存到') }}</span><b data-download-default :title="defaultDir">{{ defaultDir }}</b><button v-if="!editingDir" type="button" class="btn btn--ghost" data-change-directory @click="startEditDir">{{ t('更改') }}</button></div>
@@ -233,8 +259,9 @@ async function saveSettings() {
       <SundaySegmented v-model="tab" :options="filterOptions" :label="t('筛选文件下载')" />
       <span class="download-throughput"><ArrowDownToLine :size="13" aria-hidden="true" />{{ rate(totalSpeed) }}<span>{{ t('总速度') }}</span></span>
     </div>
-    <div class="download-list">
-      <article v-for="task in rows" :key="task.gid" class="download-row" :data-task="task.gid" :data-stage="task.status" :title="task.status === 'complete' ? t('双击打开文件') : ''" @dblclick="task.status === 'complete' && openFile(task)">
+    <DownloadJoinReceipt v-if="acceptedTask" :key="acceptedTask.gid" :task="acceptedTask" />
+    <div ref="taskList" class="download-list">
+      <article v-for="task in rows" :key="task.gid" class="download-row" :data-task="task.gid" :data-stage="task.status" :class="{ 'download-row--focused': focusedTask?.gid === task.gid }" :title="task.status === 'complete' ? t('双击打开文件') : ''" @dblclick="task.status === 'complete' && openFile(task)">
         <span class="download-row__icon"><File :size="19" :stroke-width="1.65" aria-hidden="true" /></span>
         <div class="download-row__body">
           <div class="download-row__title"><strong :title="task.filename">{{ task.filename || t('未命名下载') }}</strong><span v-if="task.source === 'browser'" class="download-row__version">{{ t('浏览器') }}</span></div>

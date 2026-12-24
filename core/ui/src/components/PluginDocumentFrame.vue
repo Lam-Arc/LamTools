@@ -8,8 +8,9 @@ import type { PluginPageEntry, PluginPageScope } from '@/plugins/pages'
 import type { PluginRpc } from '@/plugins/types'
 import { downloadDocumentHeight } from '@/plugins/downloadDocumentLayout'
 import { pickDirectory } from '@/split/native'
+import type { DownloadFocus } from '@/transfer/downloadHandoff'
 
-const props = defineProps<{ page: PluginPageEntry; scope: PluginPageScope; visible: boolean; requestRpc: PluginRpc; contentHeight?: boolean }>()
+const props = defineProps<{ page: PluginPageEntry; scope: PluginPageScope; visible: boolean; requestRpc: PluginRpc; contentHeight?: boolean; downloadFocus?: DownloadFocus | null }>()
 const emit = defineEmits<{ 'open-page': [id: string]; 'open-file': [path: string] }>()
 const frame = ref<HTMLIFrameElement | null>(null)
 const challenge = crypto.randomUUID()
@@ -35,7 +36,8 @@ function syncState() {
   if (!port || !frame.value) return
   const styles = getComputedStyle(frame.value)
   const theme = Object.fromEntries(themeTokens.map(token => [token, styles.getPropertyValue(token).trim()]).filter(([, value]) => value))
-  const state = { type: 'sunday:state', visible: props.visible, theme, language: uiLanguage.value }
+  const state = { type: 'sunday:state', visible: props.visible, theme, language: uiLanguage.value,
+    ...(contentLayout.value ? { downloadFocus: props.downloadFocus || null } : {}) }
   const serialized = JSON.stringify(state)
   if (lastState !== serialized) { lastState = serialized; port.postMessage(state) }
 }
@@ -112,7 +114,7 @@ onMounted(() => {
 })
 window.addEventListener('message', connect)
 window.addEventListener('sunday:network-plugin-page', syncEasyNetNavigation)
-watch([() => props.visible, uiLanguage], () => { syncState(); syncEasyNetNavigation() }, { flush: 'post' })
+watch([() => props.visible, uiLanguage, () => props.downloadFocus], () => { syncState(); syncEasyNetNavigation() }, { flush: 'post' })
 onBeforeUnmount(() => {
   connection?.abort()
   port?.close()

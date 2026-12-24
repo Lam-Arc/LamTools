@@ -23,6 +23,8 @@ import ProxyView from "./ProxyView.vue";
 import ProxyWorkspaceView from "./ProxyWorkspaceView.vue";
 import SettingsView from "./SettingsView.vue";
 const props = defineProps({ context: { type: Object, required: true } });
+const downloadFocus = ref(null);
+function focusDownload(event) { downloadFocus.value = event.detail || null; }
 const s = useNetwork(props.context),
   report = ref(null);
 const items = [
@@ -138,8 +140,14 @@ const liveDelay = computed(() => {
   const node = s.proxy?.proxies?.[s.proxy?.proxies?.Auto?.now] || null;
   return Number(node?.history?.at(-1)?.delay || 0);
 });
-onMounted(() => window.addEventListener("sunday:network-plugin-page", quickPage));
-onBeforeUnmount(() => window.removeEventListener("sunday:network-plugin-page", quickPage));
+onMounted(() => {
+  window.addEventListener("sunday:network-plugin-page", quickPage);
+  if (directPageId === "transfer") window.addEventListener("sunday:download-focus", focusDownload);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("sunday:network-plugin-page", quickPage);
+  window.removeEventListener("sunday:download-focus", focusDownload);
+});
 </script>
 <template>
   <ProxyWorkspaceView v-if="directPageId === 'proxy'" :session="s" />
@@ -214,6 +222,7 @@ onBeforeUnmount(() => window.removeEventListener("sunday:network-plugin-page", q
             :section="directSection || section"
             :sections="SECTIONS"
             :standalone="Boolean(directPageId)"
+            v-bind="directPageId === 'transfer' ? { focus: downloadFocus } : {}"
             @navigate="show"
             @diagnostic="diagnostic"
             @settings="openSettings"

@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { DICTATION_MODULE } from '@/composer/dictationPreferences'
-import { projectManagedDownload } from '@/downloads/managedDownloads'
+import { projectManagedDownload, updateIsInSharedTransferList } from '@/downloads/managedDownloads'
 
 describe('managed downloads', () => {
+  it('leaves active update transfers to the shared real row, but keeps installation here', () => {
+    expect(updateIsInSharedTransferList({ state: 'downloading', transfer: { gid: 'exact-row', status: 'active' } })).toBe(true)
+    expect(updateIsInSharedTransferList({ state: 'cancelled', transfer: { gid: 'exact-row', status: 'paused' } })).toBe(true)
+    expect(updateIsInSharedTransferList({ state: 'downloading', transfer: { gid: ' ', status: 'active' } })).toBe(false)
+    expect(updateIsInSharedTransferList({ state: 'downloading' })).toBe(false)
+    expect(updateIsInSharedTransferList({ state: 'verified', transfer: { gid: 'exact-row', status: 'complete' } })).toBe(false)
+  })
   it('distinguishes exact local missing bytes from an unavailable size', () => {
     expect(projectManagedDownload('recognition', { ready: [], downloads: { [DICTATION_MODULE]: 0 } })).toMatchObject({ missing: 0, action: 'start' })
     expect(projectManagedDownload('recognition', { ready: [] }).missing).toBeUndefined()

@@ -9,7 +9,8 @@ import { contributionState, ensureContributions } from '@/plugins/contributions'
 import { createPluginPageInstance, loadPluginPageModule, parsePluginPageKey } from '@/plugins/pages'
 import PluginDocumentFrame from './PluginDocumentFrame.vue'
 import ManagedDownloads from './ManagedDownloads.vue'
-import { ArrowDownToLine } from 'lucide-vue-next'
+import { ArrowDownToLine, ArrowLeft } from 'lucide-vue-next'
+import { localModelDownloadFocus, requestReturnToLocalModel } from '@/transfer/downloadHandoff'
 import { pickDirectory } from '@/split/native'
 import { easyNetDirectPage, isEasyNetPage } from '@/split/easyNetPage'
 import { t } from '@/i18n'
@@ -25,6 +26,10 @@ const documentPage = computed(() => page.value && /\.html$/i.test(page.value.ent
 const bound = computed(() => ({ instanceId: props.tab.id, workRoot: props.tab.root || props.workRoot,
   projectId: props.tab.projectId, sessionId: props.tab.sessionId, filePath: parsePluginPageKey(props.tab.resource)?.[2] }))
 const downloadPage = computed(() => easyNetDirectPage(props.tab)?.id === 'transfer')
+const downloadFocus = computed(() => {
+  const focus = localModelDownloadFocus.value
+  return downloadPage.value && focus?.tabId === props.tab.id ? { gid: focus.gid, sequence: focus.sequence } : null
+})
 const documentOpened = ref(props.visible)
 watch(() => props.visible, visible => { if (visible) documentOpened.value = true })
 let instance: ReturnType<typeof createPluginPageInstance> | undefined, lastSignature = '', generation = 0, alive = true
@@ -67,15 +72,16 @@ onBeforeUnmount(() => { alive = false; generation++; dispose() })
     <div v-if="!documentPage && !downloadPage" class="split-content-toolbar"><span>{{ page?.title || tab.title }}</span><button class="split-text-button" type="button" :disabled="loading" @click="refresh()">{{ t('刷新') }}</button></div>
     <p v-if="loading" class="split-content-notice"><SundayStatus kind="loading">{{ t('正在打开插件页面…') }}</SundayStatus></p>
     <p v-if="error" class="split-content-error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ error }}</p>
-    <header v-if="downloadPage" class="download-workbench__heading">
+    <header v-if="downloadPage" class="download-workbench__heading download-workbench__handoff">
       <div><span class="download-workbench__eyebrow"><ArrowDownToLine :size="14" aria-hidden="true" /> SUNDAY</span><h1>{{ t('下载') }}</h1><p>{{ t('下载在后台继续，随时回来查看。') }}</p></div>
+      <button v-if="visible && downloadFocus" class="btn btn--secondary" type="button" @click="requestReturnToLocalModel"><ArrowLeft :size="14" aria-hidden="true" />{{ t('返回本地模型') }}</button>
     </header>
     <!-- Official transfers stay in the trusted shell; the EasyNet file queue
          below remains sandboxed and cannot invoke the app installer. -->
     <div v-if="downloadPage" class="split-plugin-page__managed">
       <ManagedDownloads :visible="visible" :request-rpc="requestRpc" />
     </div>
-    <PluginDocumentFrame v-if="documentPage && documentOpened" :key="signature" :page="documentPage" :scope="bound" :visible="visible" :request-rpc="requestRpc" :content-height="downloadPage"
+    <PluginDocumentFrame v-if="documentPage && documentOpened" :key="signature" :page="documentPage" :scope="bound" :visible="visible" :request-rpc="requestRpc" :content-height="downloadPage" :download-focus="downloadFocus"
       @open-page="id => emit('open-page', { plugin: documentPage!.plugin, id })" @open-file="path => emit('open-file', path, bound)" />
     <div v-show="!documentPage" ref="host" class="split-plugin-page__host" />
   </div>
@@ -86,6 +92,7 @@ onBeforeUnmount(() => { alive = false; generation++; dispose() })
 .download-workbench { display: block; overflow: auto; scrollbar-gutter: stable; }
 .split-plugin-page__managed { padding: 0; }
 .download-workbench :deep(.plugin-document-frame) { flex: none; min-block-size: 200px; }
+.download-workbench__handoff { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3, 12px); }
 .download-workbench .split-plugin-page__host { padding: 0; }
 .download-workbench :deep(.nx-mount) { height: auto; min-height: 0; }
 </style>

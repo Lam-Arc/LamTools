@@ -131,6 +131,28 @@ def _messages_with_model_notes(
     return updated
 
 
+def _normalize_managed_llama_system_prefix(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # user:“任何地方都不要出错”+(llama.cpp 按 GGUF 的真实聊天模板渲染，
+    # 许多模板只允许开头有一条 system；只规范发送副本，不修改会话历史、工具结果或云端协议。)
+    systems=[message for message in messages if message.get("role")=="system"]
+    if not systems or len(systems)==1 and messages[0].get("role")=="system":
+        return messages
+    content=[message.get("content") or "" for message in systems]
+    if all(isinstance(block,str) for block in content):
+        merged="\n\n".join(content)
+    else:
+        parts=[]
+        for index,block in enumerate(content):
+            if index:parts.append({"type":"text","text":"\n\n"})
+            if isinstance(block,list):parts.extend(block)
+            else:parts.append({"type":"text","text":str(block)})
+        if all(isinstance(part,dict) and part.get("type") in ("text","input_text","output_text") and isinstance(part.get("text"),str) for part in parts):
+            merged="".join(part["text"] for part in parts)
+        else:
+            merged=parts
+    return [{**systems[0],"content":merged},*(message for message in messages if message.get("role")!="system")]
+
+
 def _parse_retry_after(value: object) -> float | None:
     """Parse a Retry-After header (seconds or HTTP-date) into seconds."""
     if not value:
@@ -670,7 +692,19 @@ class CoreHttpLLMClient:
             return build_profiled_gemini_request(request, self.adapter_profile, **kwargs)
         if protocol in {"openai-responses", "responses"}:
             return build_profiled_responses_request(request, self.adapter_profile, **kwargs)
-        return build_profiled_openai_request(request, self.adapter_profile, **kwargs)
+        assembled=build_profiled_openai_request(request,self.adapter_profile,**kwargs)
+        from lamtools_core.local_models.binding import managed_identity
+        identity=managed_identity(self.config.base_url,self.config.provider_extra)
+        if identity is not None and identity[0]=="llama":
+            payload=assembled["payload"]
+            if isinstance(payload.get("messages"),list):
+                payload["messages"]=_normalize_managed_llama_system_prefix(payload["messages"])
+            # The engine's template receives the existing thinking choice.
+            # Templates without this variable simply ignore it.
+            template_kwargs=payload.setdefault("chat_template_kwargs",{})
+            if isinstance(template_kwargs,dict):
+                template_kwargs.setdefault("enable_thinking",self.thinking_enabled)
+        return assembled
 
     async def _assemble_for_wire(self, request: LLMRequest, *, stream: bool) -> dict[str, Any]:
         # user:“然后在主线继续开发”+(仅在 Go Flash 的发送副本处理历史图片，不改会话、地址或其他模型。)

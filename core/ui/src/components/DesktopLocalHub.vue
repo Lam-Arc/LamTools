@@ -38,6 +38,7 @@ const hero = ref<HTMLElement>()
 const selected = ref(initial?.id || '')
 const context = ref('0')
 const chosenContext = computed(() => Number(context.value) || pick.value?.context || 0)
+const selectedDownloadBytes = computed(() => (pick.value?.downloadBytes || 0) + (pick.value?.engineBytes || 0))
 const ctx = (n: number) => n % 1024 === 0 ? (n / 1024) + 'K' : n.toLocaleString() + ' token'
 const mirror = ref(!!props.mirrored)
 const expanded = ref(false)
@@ -119,18 +120,6 @@ onUnmounted(() => { seq++ })
     </div>
     <template v-if="pick">
       <header ref="hero" class="hub-hero" :class="'hub-hero--' + pick.purpose">
-        <svg class="hub-art" viewBox="0 0 290 210" aria-hidden="true">
-          <defs>
-            <linearGradient :id="ink" x1="0" y1="0" x2="1" y2="1">
-              <stop stop-color="var(--hub-a)" /><stop offset=".53" stop-color="var(--hub-b)" />
-              <stop offset="1" stop-color="var(--hub-c)" />
-            </linearGradient>
-          </defs>
-          <g :stroke="'url(#' + ink + ')'" fill="none" stroke-width="1.25">
-            <path v-for="i in 42" :key="i" d="M 54,108 C 54,39 151,15 191,69 S 214,173 144,166 S 54,151 54,108 Z"
-              :transform="'rotate(' + (i * 4.15 - 56) + ' 142 108) translate(' + i * .45 + ' 0) scale(' + (.71 + i * .008) + ')'"/>
-          </g>
-        </svg>
         <div class="hub-caption">
           <div class="hub-inline hub-kicker"><Sparkles v-if="recommended" :size="14" />
             {{ recommended ? t('本机推荐') : labels[pick.purpose] }} · {{ pick.quant }}
@@ -139,11 +128,12 @@ onUnmounted(() => { seq++ })
           <span class="hub-engine">{{ !Number(context) ? (pick.backend === 'vulkan' ? 'GPU · Vulkan' : 'CPU') + ' · ' : '' }}{{ ctx(chosenContext) }} {{ t('上下文') }}</span>
           <button type="button" data-hub-start class="btn btn--primary" :disabled="disabled || preview || blocked"
             @click="emit('deploy', pick, mirror, Number(context))">
-            <Download v-if="pick.downloadBytes" :size="15" aria-hidden="true" /><Power v-else :size="15" aria-hidden="true" />
-            {{ !pick.available ? t('暂不适合') : pick.downloadBytes ? t('下载并启动') + ' · ' + size(pick.downloadBytes) : t('启动') }}
+            <Download v-if="selectedDownloadBytes" :size="15" aria-hidden="true" /><Power v-else :size="15" aria-hidden="true" />
+            {{ !pick.available ? t('暂不适合') : selectedDownloadBytes ? t('加入下载') + ' · ' + size(selectedDownloadBytes) : t('启动') }}
           </button>
         </div>
       </header>
+      <p v-if="pick.available && selectedDownloadBytes" class="hub-note">{{ t('下载完成后继续启动。') }}</p>
       <p v-if="error" role="alert" class="hub-row">
         {{ error }}<button type="button" class="btn btn--quiet" :disabled="disabled" @click="emit('refresh')">{{ t('刷新') }}</button>
       </p>
@@ -218,19 +208,16 @@ onUnmounted(() => { seq++ })
 .hub-row, .hub-inline, .hub-filters { flex-wrap: wrap; }
 .hub-row { justify-content: space-between; }
 .hub-context { justify-content: space-between; color: var(--lm-ink); font-size: 13px; }
-.hub-context select { font: inherit; color: inherit; background: var(--lm-card, transparent); padding: 5px 8px; border: 1px solid var(--lm-edge); border-radius: 8px; }
+.hub-context select { font: inherit; color: inherit; background: var(--lm-card, transparent); padding: 5px 8px; border: 1px solid var(--lm-edge); border-radius: 16px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .hub-retry { width: 26px; height: 26px; justify-content: center; border-radius: 50%; corner-shape: round; }
 .hub-hero {
-  --hub-a: #9266f6; --hub-b: #4a79ef; --hub-c: #30b9ad;
   position: relative; overflow: clip; display: flex; align-items: center; isolation: isolate;
-  padding: 22px clamp(20px, 5cqi, 32px); min-height: 196px; border-radius: 22px; corner-shape: var(--sunday-g2-corner, superellipse(2));
-  background: linear-gradient(113deg, color-mix(in srgb, var(--hub-a) 14%, transparent),
-    color-mix(in srgb, var(--hub-b) 9%, transparent) 65%, color-mix(in srgb, var(--hub-c) 15%, transparent));
+  padding: clamp(20px, 6cqi, 38px); min-height: 310px; border-radius: 42px; corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: var(--lm-paper); color: var(--lm-paper-text);
 }
-.hub-hero--code { --hub-a: #4782ef; --hub-b: #079383; --hub-c: #77bd76; }
-.hub-hero--light { --hub-a: #c25f94; --hub-b: #e7825d; --hub-c: #edb538; }
-.hub-art { position: absolute; z-index: -1; width: 56%; right: -4%; top: 50%; transform: translateY(-50%); }
-.hub-caption { display: grid; justify-items: start; width: 66%; }
+.hub-caption { display: grid; justify-items: start; width: 100%; }
+.hub-hero .hub-kicker, .hub-hero .hub-engine { color: color-mix(in srgb, var(--lm-paper-text) 76%, transparent); }
+.hub-hero .btn--primary { background: var(--lm-paper-accent); color: var(--lm-paper); border-color: transparent; }
 .hub-kicker, .hub-engine { font-size: 12px; color: var(--lm-sub); }
 .hub h2 { font-size: clamp(22px, 6.4cqi, 39px); font-weight: 560; line-height: 1.2; letter-spacing: -.035em; margin: 5px 0; }
 .hub .btn { font-size: 13px; border-radius: 99px; corner-shape: var(--sunday-g2-corner, superellipse(2)); gap: 7px; padding-inline: 15px; min-height: 34px; }
@@ -246,14 +233,14 @@ onUnmounted(() => { seq++ })
 .hub .hub-filters [aria-pressed=true] { color: var(--lm-ink); background: color-mix(in srgb, var(--lm-ink) 10%, transparent); }
 .hub-list { display: grid; min-width: 0; gap: 2px; }
 .hub-list button { display: grid; grid-template-columns: 18px minmax(0, 1.65fr) minmax(58px, .8fr) auto; align-items: center;
-  text-align: left; gap: 8px; padding: 9px 13px; min-height: 40px; border-radius: 13px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-weight: 400; }
+  text-align: left; gap: 8px; padding: 12px 3px; min-height: 46px; border-top: 1px solid var(--lm-edge); border-radius: 0; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-weight: 400; }
 .hub-pin { display: grid; place-items: center; }
 .hub .hub-list [aria-pressed=true] { background: color-mix(in srgb, var(--lm-b) 10%, transparent); }
 .hub .hub-list .hub-more { display: flex; justify-content: center; font-size: 12px; color: var(--lm-sub); }
 .hub button:not(.btn):not(:disabled):hover { background: color-mix(in srgb, var(--lm-ink) 7%, transparent); }
 @container (max-width: 416px) {
-  .hub-hero { padding: 18px; min-height: 176px; border-radius: 17px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
-  .hub-caption { width: 78%; }
+  .hub-hero { padding: 18px; min-height: 245px; border-radius: 30px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+  .hub-caption { width: 100%; }
   .hub-art { width: 46%; right: -9%; top: 42%; }
   .hub-filters { gap: 1px; }
   .hub-filters button { padding-inline: 7px; }

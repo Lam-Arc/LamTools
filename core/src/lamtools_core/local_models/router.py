@@ -2,6 +2,7 @@
 # (服务控制经独立的桌面临时令牌进行，不对浏览器和配对设备开放。)
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 import secrets
 
@@ -9,9 +10,11 @@ from fastapi import APIRouter, HTTPException, Request
 import httpx
 
 from .runtime import DesktopModels
+from .speech_download import SpeechTransferManager, managed_speech_scope
 
 
-def create_router(models: DesktopModels, token: str) -> APIRouter:
+def create_router(models: DesktopModels, token: str, *,
+                  speech_transfers: Callable[[], SpeechTransferManager | None] | None = None) -> APIRouter:
     router = APIRouter()
 
     @router.post("/local-models")
@@ -23,7 +26,8 @@ def create_router(models: DesktopModels, token: str) -> APIRouter:
             body = await request.json()
             if not isinstance(body, dict):
                 raise TypeError
-            return await models.action(body)
+            with managed_speech_scope(speech_transfers() if speech_transfers else None):
+                return await models.action(body)
         except (TypeError, KeyError, json.JSONDecodeError, UnicodeDecodeError):
             return {"error": "无法读取本地服务的响应。"}
         except (httpx.HTTPError, TimeoutError, OSError):

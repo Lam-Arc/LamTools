@@ -3,6 +3,7 @@ mod accelerator;
 mod credentials;
 mod engines;
 mod observe;
+mod pinned_tasks;
 mod state;
 mod routes;
 mod system;
