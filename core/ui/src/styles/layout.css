@@ -219,6 +219,13 @@
   scrollbar-color: color-mix(in srgb, var(--theme-main-text) 5%, transparent) transparent;
 }
 
+/* Keep the conversation mounted and its scroll geometry intact while the list
+   is active, but never paint its contents through the next screen or safe area. */
+.thread--behind-mobile-list {
+  opacity: 0;
+  visibility: hidden;
+}
+
 .thread::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--theme-main-text) 5%, transparent);
   border: 2px solid transparent;

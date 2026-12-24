@@ -349,7 +349,7 @@
           class="thread"
           :inert="mobileChatListOpen || undefined"
           :data-source-session-id="activeSessionId || undefined"
-          :class="{ 'thread--empty-session': isEmptySession }"
+          :class="{ 'thread--empty-session': isEmptySession, 'thread--behind-mobile-list': mobileChatListOpen }"
           @scroll.passive="handleThreadScroll"
           @wheel="handleThreadWheel"
         >

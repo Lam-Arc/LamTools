@@ -432,7 +432,11 @@ onBeforeUnmount(cancelGroupPress)
   /* 说明：(标题、搜索、项目沿同一阅读栏排列；手机保持满幅)。 */
   --mobile-gutter: max(clamp(16px, 5%, 32px), calc((100% - 880px) / 2));
   position: fixed;
-  inset: var(--mobile-header-offset, var(--native-safe-area-top, 0px)) 0 calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px) 0;
+  /* The page paints behind the system status bar; only content starts below it.
+     Insetting the surface itself would expose the still-mounted conversation. */
+  inset: 0 0 calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px) 0;
+  box-sizing: border-box;
+  padding-top: var(--mobile-header-offset, max(var(--native-safe-area-top, 0px), env(safe-area-inset-top, 0px)));
   z-index: var(--z-main-surface);
   display: flex;
   flex-direction: column;
