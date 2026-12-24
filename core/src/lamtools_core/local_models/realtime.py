@@ -26,7 +26,6 @@ from . import realtime_capture as screen
 from . import realtime_desktop as desktop
 from .binding import LiveEndpoint, LocalModelUnavailableError, local_key
 from .realtime_model import RealtimeSelectedModel
-from .tide_compact import MODEL_ID
 
 _MAX_BODY = 580_000
 _MAX_JPEG = 400_000
@@ -110,14 +109,12 @@ class Realtime:
 
     def endpoint(self) -> LiveEndpoint:
         endpoint, status = self.models.endpoint, self.models.active or {}
-        if (endpoint is None or status.get("tide") is not True
-                or status.get("capability") != "multimodal"
-                or endpoint.engine != "strata" or endpoint.model != MODEL_ID):
-            raise HTTPException(409, "请先启动支持图像的本地 Tide 模型。实时模式不会改用云模型。")
+        if endpoint is None or status.get("capability") != "multimodal" or endpoint.capability == "text":
+            raise HTTPException(409, "请先启动支持图像的本地模型。实时模式不会改用云模型。")
         try:
-            local_key(endpoint.base_url, {"local_runtime": "strata", "local_ref": endpoint.ref}, endpoint.model)
+            local_key(endpoint.base_url, {"local_runtime": endpoint.engine, "local_ref": endpoint.ref}, endpoint.model)
         except LocalModelUnavailableError:
-            raise HTTPException(409, "本地 Tide 已停止。请启动后再进入实时模式。") from None
+            raise HTTPException(409, "本地模型已停止。请启动后再进入实时模式。") from None
         return endpoint
 
     def emit(self, session: Conversation, text: str) -> None:

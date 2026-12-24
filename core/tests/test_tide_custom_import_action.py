@@ -49,6 +49,13 @@ def test_real_local_model_actions_keep_imports_separate_and_preserve_old_records
     monkeypatch.setattr(runtime.DesktopModels, "_refresh_device", refresh)
     monkeypatch.setattr(runtime.DesktopModels, "_engine", engine)
     monkeypatch.setattr(tide, "get_cuda", cuda)
+    async def prepare_vision(*args, **kwargs):
+        return tide.VisionAssets(control / "strata-vision.exe", control / "fixture-vision.gguf")
+    async def live_vision(*args, **kwargs):
+        pass
+    monkeypatch.setattr(tide_service.TideDeployment, "_prepare_tide_vision", prepare_vision)
+    monkeypatch.setattr(tide_service, "require_live_vision", live_vision)
+    monkeypatch.setattr(tide, "vision_dependency_plan", lambda *_: [])
     monkeypatch.setattr(runtime, "discover", discover)
 
     calls = []

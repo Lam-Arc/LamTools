@@ -20,7 +20,7 @@ from typing import Any
 from lamtools_core.config.model_store import OUTPUT_TYPES, ModelConfig, ModelStore, normalize_output_type
 from lamtools_core.config.provider_store import ProviderConfig, ProviderStore
 
-from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID, is_local, managed_identity
+from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID, is_local, managed_identity, managed_model_capability
 from lamtools_core.local_models.catalog import managed_catalog_index
 
 from .executor import DirectExecutor, DirectModelTarget
@@ -96,7 +96,7 @@ class DirectCallService:
                 "provider_name": provider.name if provider is not None else model.provider,
                 **({"catalog_provider_id": MANAGED_PROVIDER_ID} if entry else {}),
                 "output_type": normalize_output_type(model.output_type),
-                "capability": model.resolved_capability,
+                "capability": (managed_model_capability(provider.base_url, provider.extra, model.model_id) if provider else None) or model.resolved_capability,
                 "context_window": model.context_window,
                 "max_output_tokens": model.max_output_tokens,
                 "temperature": model.temperature,

@@ -28,6 +28,8 @@ class LiveEndpoint:
     context_window: int = 0
     output_budget: int = 0
     owner_status: Callable[[], OwnerStatus] | None = None
+    # Capability reported by this verified runtime, not its saved model label.
+    capability: str | None = None
 
     def observe_owner(self) -> OwnerStatus:
         if self.owner_status is not None:
@@ -93,6 +95,16 @@ def managed_endpoint(url: str, extra: Any, model: str = "") -> LiveEndpoint:
         raise LocalModelUnavailableError("本地模型未启动或已切换，请到「模型与供应商 → 本地部署」启动对应模型。")
     _require_owned(endpoint)
     return endpoint
+
+
+def managed_model_capability(url: str, extra: Any, model: str) -> str | None:
+    """Prefer the current owned deployment over stale saved model metadata."""
+    if not model or _live is None or _live.capability not in ("text", "multimodal"):
+        return None
+    try:
+        return managed_endpoint(url, extra, model).capability
+    except LocalModelUnavailableError:
+        return None
 
 
 def has_active_gguf_context() -> bool:

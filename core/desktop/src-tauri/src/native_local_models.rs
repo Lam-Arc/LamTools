@@ -84,7 +84,7 @@ pub async fn native_local_models(
         return drop::open(webview.app_handle().clone(), base, action == "library_drop_zone").await;
     }
     let payload = match action.as_str() {
-        "catalog_search" | "catalog_detail" | "catalog_link" | "catalog_revisions" | "library_download" | "library_import" | "library_configure" | "library_save_configuration" | "library_transfer" | "library_remove" | "library_connect" => {
+        "catalog_search" | "catalog_detail" | "catalog_link" | "catalog_revisions" | "library_download" | "library_import" | "library_configure" | "library_save_configuration" | "tide_vision_config" | "library_transfer" | "library_remove" | "library_connect" => {
             let mut fields = request_data.and_then(|value| value.as_object().cloned())
                 .ok_or_else(|| "missing catalogue request".to_owned())?;
             fields.insert("action".into(), json!(action));
@@ -111,8 +111,9 @@ pub async fn native_local_models(
             else { json!({"action":"library_import","paths":[folder.path()]}) }
         }
         // (目录只接受系统文件夹选择器的返回值，工具自检不接收脚本或任意提示词。)
-        "status" | "stop" | "verify" | "tide_deploy" | "retry" => json!({"action": action}),
+        "status" | "stop" | "verify" | "retry" => json!({"action": action}),
         // (只转发公开条目 ID 和资源计划，不允许自定义链接或命令。)
+        "tide_deploy" => json!({"action":action,"visionEnabled":request_data.as_ref().and_then(|v| v.get("visionEnabled")).and_then(Value::as_bool).unwrap_or(true)}),
         "hub_status" => {
             json!({"action": action, "model": model, "mirror": mirror.unwrap_or(false)})
         }
@@ -151,6 +152,14 @@ pub async fn native_local_models(
             };
             json!({"action": "tide_import", "path": file.path()})
         }
+        "gguf_projector_pick" => {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .set_title("选择匹配的 GGUF 视觉权重（mmproj）")
+                .add_filter("GGUF", &["gguf"]).pick_file().await
+            else { return Ok(json!({"cancelled": true})); };
+            json!({"action":"gguf_projector","ticket":ticket,"path":file.path()})
+        }
+        "gguf_projector_clear" => json!({"action":"gguf_projector","ticket":ticket}),
         "import" => {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("选择本机模型")

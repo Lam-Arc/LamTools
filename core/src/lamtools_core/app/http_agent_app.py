@@ -36,7 +36,7 @@ from lamtools_core.llm.helpers import folded_tool_call_repair_enabled
 from lamtools_core.llm.profiles import declared_reasoning_levels, reasoning_off_supported
 from lamtools_core.config import build_config_operation_catalog
 from lamtools_core.config.provider_store import ProviderConfig, ProviderStore, mask_api_key
-from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID, is_local, managed_identity
+from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID, is_local, managed_identity, managed_endpoint, LocalModelUnavailableError
 from lamtools_core.config.root import fallback_project_root
 from lamtools_core.update.operations import build_update_operation_catalog
 from lamtools_core.attachment import CoreAttachmentStore
@@ -557,25 +557,34 @@ def create_core_agent_http_app(
             model = ModelStore().get_by_id(model_record_id, work_root=resolved_work_root)
             if model is None or not model.enabled or config.model_record_id != model_record_id:
                 raise HTTPException(409, "请选择普通模型列表中已启用、支持图像的模型。")
-            external = config.provider_extra.get("local_runtime") is None
+            local = is_local(config.base_url, config.provider_extra)
+            external = not local
             endpoint = None
             if external:
                 if config.capability != "multimodal":
                     raise HTTPException(409, "所选模型不支持图像。")
                 if (config.provider_id != "opencode-go" or config.provider_api_type != "openai"
                         or config.base_url.rstrip("/") != OPENCODE_GO_URL):
-                    raise HTTPException(409, "当前实时屏幕仅支持已配置的 OpenCode Go 或本地 Tide。")
+                    raise HTTPException(409, "当前实时屏幕支持已配置的 OpenCode Go 或支持图像的本地模型。")
                 try:
                     key = validate_api_key_text(config.api_key)
                 except ApiKeyValidationError:
                     raise HTTPException(409, "请在普通模型设置中检查 OpenCode Go 连接。") from None
                 if not key or key == MASKED_API_KEY:
                     raise HTTPException(409, "请在普通模型设置中配置 OpenCode Go。")
+            elif config.provider_extra.get("local_runtime") == "external":
+                # Explicitly connected loopback services use their normal model
+                # declaration; unlike managed engines there is no owned Job.
+                if config.capability != "multimodal":
+                    raise HTTPException(409, "所选本地服务模型不支持图像。")
             else:
                 endpoint = realtime.endpoint()
-                if (config.provider_extra.get("local_ref") != endpoint.ref
-                        or config.base_url != endpoint.base_url or config.model_id != endpoint.model):
-                    raise HTTPException(409, "请选择当前已启动、支持图像的本地 Tide 记录。")
+                try:
+                    selected = managed_endpoint(config.base_url, config.provider_extra, config.model_id)
+                except LocalModelUnavailableError:
+                    selected = None
+                if selected is not endpoint:
+                    raise HTTPException(409, "请选择当前已启动、支持图像的本地模型记录。")
 
             def check_route(next_config):
                 if next_config != config:
@@ -585,9 +594,9 @@ def create_core_agent_http_app(
                     or next_config.provider_extra.get("local_ref") != endpoint.ref
                     or not endpoint.owned()
                 ):
-                    raise ValueError("The selected Tide instance changed; reopen realtime")
-                # Older stored Tide records may still say text. The exact same
-                # owned instance has independently passed the live vision probe.
+                    raise ValueError("The selected local model instance changed; reopen realtime")
+                # The exact owned instance, not a saved alias or old port,
+                # reports live visual capability.
                 return replace(next_config, capability="multimodal") if endpoint else next_config
 
             return realtime_model.RealtimeSelectedModel(

@@ -110,10 +110,10 @@ def _local_client(endpoint: LiveEndpoint, owner) -> CoreHttpLLMClient:
             # Preserve the realtime mode's original session-ownership check on
             # normal streams and retries, immediately before the wire.
             if not owner():
-                raise LocalModelUnavailableError("The owned local Tide session changed")
+                raise LocalModelUnavailableError("The owned local model session changed")
             return super()._headers(request)
 
-    extra = {"local_runtime":"strata", "local_ref":endpoint.ref}
+    extra = {"local_runtime":endpoint.engine, "local_ref":endpoint.ref}
     return PinnedClient(
         config=LLMConfig(provider_name="Tide", provider_id="sunday-realtime-tide",
                          provider_api_type="openai", base_url=endpoint.base_url,

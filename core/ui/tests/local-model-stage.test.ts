@@ -89,3 +89,25 @@ it('uses aggregate model-file progress without hiding the real current file coun
   expect(app.get('.lm-ink-number').text()).toContain('模型文件总进度')
   expect(app.get('.lm-stage').text()).toContain('当前文件 · 10 MB / 20 MB')
 })
+
+it('applies a GGUF projector using the active deployment ticket and displays the chosen file',async()=>{
+  const plan={engine:'llama',ticket:'vision-pick',name:'GGUF',context:32768,free:80,gb:0,warnings:[],mmproj:''}
+  bridge.mockResolvedValueOnce({...idle,plan}).mockResolvedValueOnce({...idle,plan:{...plan,mmproj:'E:/fixture/mmproj.gguf'}})
+  const app=mount(DesktopLocalModels)
+  await flushPromises()
+  await app.get('[data-local-vision-pick]').trigger('click')
+  await flushPromises()
+  expect(bridge.mock.calls.at(-1)?.[1]).toEqual({action:'gguf_projector_pick',ticket:'vision-pick'})
+  expect(app.text()).toContain('mmproj.gguf')
+  expect(app.get('[data-local-vision-clear]').exists()).toBe(true)
+})
+it('lets a user opt out of Tide visual dependencies from the existing import plan',async()=>{
+  const plan={engine:'strata',ticket:'vision-plan',name:'Compact',context:262144,free:80,gb:.9,warnings:[],tideImport:true,visionEnabled:true}
+  bridge.mockResolvedValueOnce({...idle,plan}).mockResolvedValueOnce({...idle,plan:{...plan,ticket:'text-plan',visionEnabled:false,gb:0}})
+  const app=mount(DesktopLocalModels)
+  await flushPromises()
+  await app.get('[data-local-vision-toggle] [role=switch]').setValue(false)
+  await flushPromises()
+  expect(bridge.mock.calls.at(-1)?.[1]).toEqual({action:'tide_vision_config',requestData:{ticket:'vision-plan',visionEnabled:false}})
+  expect((app.get('[data-local-vision-toggle] [role=switch]').element as HTMLInputElement).checked).toBe(false)
+})

@@ -14,14 +14,14 @@ import UiSelect from '@/components/UiSelect.vue'
 import DesktopLocalAcquisition, { type Recommendation, type LibraryRecord } from '@/components/DesktopLocalAcquisition.vue'
 import DesktopLocalLibrary from '@/components/DesktopLocalLibrary.vue'
 import DesktopLocalHub, { type HubModel } from '@/components/DesktopLocalHub.vue'
-import type { CoreSettingsModel, CoreSettingsProvider, CoreSettingsProviderPayload } from '@/components/model-catalog/types'
+import type { CoreSettingsModel, CoreSettingsModelPayload, CoreSettingsProvider, CoreSettingsProviderPayload } from '@/components/model-catalog/types'
 
 type Engine = 'strata' | 'llama' | 'external'
 type Mode = Engine | 'hub'
 type Item = { ref: string; name: string; engine: Engine; hf?: string; tide?: boolean; custom?: boolean; context?: number }
-type Live = Item & { model: string; port: number; context: number; maxOutputTokens?: number; temperature?: number; backend?: string; capability?: "multimodal" }
+type Live = Item & { model: string; port: number; context: number; maxOutputTokens?: number; temperature?: number; backend?: string; capability?: "text" | "multimodal" }
 type Plan = { name: string; engine: Engine; ticket: string; gb: number; free: number; context: number;
-              engineMissing?: boolean; bundledVision?: boolean; warnings: string[]; backend?: string; folder?: string; bytes?: number;
+              engineMissing?: boolean; bundledVision?: boolean; visionEnabled?: boolean; mmproj?: string; warnings: string[]; backend?: string; folder?: string; bytes?: number;
                contextNative?: number | null; contextMax?: number | null; contextOptions?: number[]; requestedContext?: number; recommendedContext?: number;
                tideImport?: boolean; launchIssue?: string; dependencies?: { name: string; bytes: number; state: 'present' | 'missing' | 'imported' }[]; components?: { name: string; bytes: number; state: 'present' | 'missing' }[] }
 type Device = { gpu?: string; ramMiB?: number; ramFreeMiB?: number; vramMiB?: number; vramFreeMiB?: number }
@@ -34,7 +34,7 @@ type State = { disk?: { path: string; free: number; unavailable?: boolean; media
                transfer?: DownloadReceipt | null;
                assetProgress?: { completedBytes: number; totalBytes: number } | null;
                connectionStatus?: 'owned' | 'foreign' | 'not_listening' | 'unknown' | null; connectionIssue?: string;
-               plan: Plan | null; retryable?: boolean; failedModel?: {name:string;engine:Engine;context:number} | null; phase?: string; progress?: number; elapsedSeconds?: number; cancelled?: boolean; items?: string[] }
+               plan: Plan | null; retryable?: boolean; failedModel?: {name:string;engine:Engine;context:number} | null; phase?: string; progress?: number; elapsedSeconds?: number; cancelled?: boolean; items?: string[]; capabilities?: Record<string,"text"|"multimodal"> }
 const props = withDefaults(defineProps<{
   models?: CoreSettingsModel[]
   providers?: CoreSettingsProvider[]
@@ -116,12 +116,22 @@ function startLibrary(item:LibraryRecord) {
   workspaceView.value='library'; librarySelected.value=item.ref; registrationWanted.value=true; libraryConfiguration.value=false
   startSaved({ref:item.ref,name:item.name,engine:item.engine==='strata'?'strata':'llama',context:item.context})
 }
-async function connectModels(p:number, ids:string[]){
+async function connectModels(p:number, ids:string[], capabilities:Record<string,"text"|"multimodal"> = {}){
   if(!props.save)return
   const base='http://127.0.0.1:'+p+'/v1'
   const existing=props.providers.find(x=>x.extra?.local_runtime==='external'&&x.base_url===base)
   const known=new Set(props.models.filter(x=>x.provider_id===existing?.id).map(x=>x.model_id))
-  const models=ids.filter(id=>!known.has(id)).map(id=>({provider_id:existing?.id||'',model_id:id,display_name:id,context_window:0,max_output_tokens:4096,temperature:.2,thinking_supported:false,thinking_budget:0,enabled:true,capability:'text' as const,is_default:false}))
+  const models=ids.flatMap<CoreSettingsModelPayload>(id=>{
+    const saved=props.models.find(x=>x.provider_id===existing?.id&&x.model_id===id)
+    if(known.has(id)){
+      if(!saved||!capabilities[id]||saved.capability===capabilities[id])return []
+      return [{...saved,model_record_id:saved.id,provider_id:existing!.id,model_id:id,
+        display_name:saved.display_name||id,context_window:saved.context_window??0,max_output_tokens:saved.max_output_tokens??4096,
+        temperature:saved.temperature??.2,thinking_supported:saved.thinking_supported??false,thinking_budget:saved.thinking_budget??0,
+        extra:saved.extra||undefined,capability:capabilities[id]}]
+    }
+    return [{provider_id:existing?.id||'',model_id:id,display_name:id,context_window:0,max_output_tokens:4096,temperature:.2,thinking_supported:false,thinking_budget:0,enabled:true,capability:capabilities[id]||'text',is_default:false}]
+  })
   const payload={name:t('本地服务')+' · '+p,api_type:'openai-compatible',base_url:base,extra:{adapter_profile_id:'openai-compatible',local_runtime:'external'},models}
   try{
     if(existing){for(const model of models)await props.save({...payload,models:[model]},existing.id)}
@@ -135,7 +145,7 @@ async function useExternal(item:LibraryRecord){
   try{
     const result=await splitNative<State>('native_local_models',{action:'discover',port:item.port})
     if(!result.items?.includes(item.model))throw new Error(t('服务的模型列表已改变，请重新检测。'))
-    await connectModels(item.port,[item.model])
+    await connectModels(item.port,[item.model],result.capabilities)
     const selected={engine:'external',model:item.model,ref:'',port:item.port}
     await new Promise<void>((resolve,reject)=>{
       if(window.dispatchEvent(new CustomEvent('sunday:local-model-chat',{detail:{item:selected,resolve,reject},cancelable:true})))reject(new Error(t('当前页面无法打开对话，请在模型目录中选择此模型。')))
@@ -143,6 +153,7 @@ async function useExternal(item:LibraryRecord){
   }catch(e){error.value=e instanceof Error?e.message:String(e)}
 }
 watch(useWorkspace,yes=>{if(yes)void refreshLibrary()})
+const tideVision = ref(true)
 const serviceIds = ref<string[]>([])
 const selected = ref('')
 const error = ref('')
@@ -208,7 +219,7 @@ const registered = computed(() => {
   return props.models.find(m => !m.catalog_alias_of && ids.has(m.provider_id || '') && m.model_id === endpoint.value?.model)
 })
 const duplicate = computed(() => !!registered.value && (
-  endpoint.value?.capability !== 'multimodal' || registered.value.capability === 'multimodal'
+  !endpoint.value?.capability || registered.value.capability === endpoint.value.capability
 ))
 const externalProviderId = computed(() => endpoint.value?.engine === 'external' ? boundProviders.value[0]?.id : undefined)
 const plan = computed(() => state.value.plan)
@@ -384,7 +395,7 @@ async function add(openChat = false) {
       models: [{ provider_id: externalProviderId.value || '', model_id: item.model, display_name: item.name,
         context_window: item.context, max_output_tokens: item.engine === 'llama' ? (item.maxOutputTokens ?? Math.min(16384, Math.max(1, Math.floor(item.context / 8)))) : 4096,
         temperature: item.temperature ?? 0.2, thinking_supported: item.tide === true, thinking_budget: 0, enabled: true,
-        capability: item.capability === 'multimodal' ? 'multimodal' : 'text', is_default: !!props.firstRun, ...(item.tide ? { extra: { adapter_profile_id: 'qwen' } } : {}) }],
+        capability: (item.engine === 'external' ? state.value.capabilities?.[item.model] : item.capability) === 'multimodal' ? 'multimodal' : 'text', is_default: !!props.firstRun, ...(item.tide ? { extra: { adapter_profile_id: 'qwen' } } : {}) }],
       ...(props.firstRun ? { onboarding_request_id: requestId ||= crypto.randomUUID() } : {}),
     }, externalProviderId.value)
     if (disposed) return false
@@ -549,6 +560,9 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(libraryTi
           </div>
           <div v-if="plan.components?.length" class="lm-between" data-local-component-estimate><span>{{ t('预计下载运行组件') }}</span>{{ bytes(componentBytes / 1e9) }}</div>
           <div v-if="plan.bytes" class="lm-between"><span>{{ t('原文件') }}</span>{{ bytes(plan.bytes / 1e9) }}</div>
+          <div v-if="plan.tideImport" class="lm-between"><span>{{t('图像理解')}}</span>
+            <SundaySwitch data-local-vision-toggle :model-value="plan.visionEnabled!==false" :label="t('启用图像理解')" size="sm" :disabled="inFlight" @update:model-value="v=>send('tide_vision_config',{requestData:{ticket:plan?.ticket,visionEnabled:v}})"/>
+          </div>
           <template v-if="plan.dependencies?.length">
             <button type="button" class="btn btn--quiet lm-dependency-toggle" :aria-expanded="showDependencies" @click="showDependencies = !showDependencies">
               {{ t('下载明细') }} · {{ plan.dependencies.length + (plan.components?.length || 0) }} <ChevronDown :size="14" />
@@ -564,6 +578,11 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(libraryTi
             </div>
           </template>
           <template v-if="plan.engine === 'llama'">
+            <div class="lm-between"><span>{{ t('图像理解') }}</span>
+              <button type="button" class="btn btn--quiet" :disabled="inFlight" data-local-vision-pick @click="send('gguf_projector_pick',{ticket:plan.ticket})">{{ plan.mmproj ? t('更换视觉权重') : t('选择视觉权重') }}</button>
+            </div>
+            <div v-if="plan.mmproj" class="lm-between"><span :title="plan.mmproj">{{plan.mmproj.split(/[\\/]/).pop()}}</span><button type="button" class="btn btn--quiet" :disabled="inFlight" data-local-vision-clear @click="send('gguf_projector_clear',{ticket:plan.ticket})">{{t('移除')}}</button></div>
+            <p v-else>{{t('文本模型无需视觉权重；图像模型请选择与主模型匹配的 mmproj GGUF。')}}</p>
             <div v-if="useWorkspace&&libraryConfiguration" class="lm-between"><span>{{t('运行方式')}}</span><UiSelect :model-value="plan.backend||'cpu'" :aria-label="t('运行方式')" :menu-min-width="0" :disabled="inFlight" :options="[{value:'vulkan',label:'GPU · Vulkan'},{value:'cpu',label:'CPU'}]" @update:model-value="v=>send('library_configure',{requestData:{ref:librarySelected,backend:v,context:importContextValid?importTokens:0}})"/></div>
             <label class="lm-between">
               <span>{{ t('分配上下文（token）') }}</span>
@@ -621,7 +640,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(libraryTi
             <p v-if="state.disk?.media === 'hdd'" data-local-tide-storage-note>{{ t('当前模型盘是机械硬盘，Tide 冷启动可能超时。建议先将模型文件夹选在 SSD。') }}</p>
             <div class="lm-between lm-rule">
               <p>{{ t('Tide 初版 · 256K 上限。首次下载约 26.8 GB 权重，已有文件自动复用。下载完成后继续部署。') }}</p>
-              <button type="button" class="btn btn--primary" data-local-tide-deploy :disabled="inFlight || preview || state.disk?.unavailable" @click="send('tide_deploy')">
+              <SundaySwitch v-model="tideVision" :label="t('启用图像理解（约 0.9 GB 配套权重）')" size="sm" :disabled="inFlight" />
+              <button type="button" class="btn btn--primary" data-local-tide-deploy :disabled="inFlight || preview || state.disk?.unavailable" @click="send('tide_deploy',{requestData:{visionEnabled:tideVision}})">
                 <Power :size="15" />{{ t('准备并启动') }}
               </button>
             </div>

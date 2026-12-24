@@ -151,6 +151,13 @@ def desktop(tmp_path, monkeypatch):
     monkeypatch.setattr(tide, "worker_script", lambda: exe)
     monkeypatch.setattr(tide, "gpu_snapshot", lambda: gpu)
     monkeypatch.setattr(tide, "get_cuda", cuda)
+    async def prepare_vision(*args, **kwargs):
+        return tide.VisionAssets(runtime_root / "strata-vision.exe", runtime_root / "fixture-vision.gguf")
+    async def live_vision(*args, **kwargs):
+        pass
+    monkeypatch.setattr(tide_service.TideDeployment, "_prepare_tide_vision", prepare_vision)
+    monkeypatch.setattr(tide_service, "require_live_vision", live_vision)
+    monkeypatch.setattr(tide, "vision_dependency_plan", lambda *_: [])
     monkeypatch.setattr(tide, "configured_vision", lambda *_: None)
     monkeypatch.setattr(tide_service, "ModelJob", job_spawn)
     monkeypatch.setattr(tide_service, "_wait_tide_ready", ready)
@@ -389,3 +396,24 @@ async def test_two_official_starts_keep_pins_and_skip_all_warm_asset_body_reads(
     assert desktop.artifacts[-2]["target"] == desktop.artifacts[-1]["target"]
     print("official cold counted bytes", sum(previous.values()), "warm counted bytes", 0)
     await warm.close()
+
+
+@pytest.mark.asyncio
+async def test_tide_text_only_option_keeps_existing_offline_and_low_memory_path(desktop):
+    first = await desktop.mount()
+    plan = (await invoke(first, "tide_import", path=str(desktop.source)))["plan"]
+    assert plan["visionEnabled"] is True
+    plan = (await invoke(first, "tide_vision_config", ticket=plan["ticket"], visionEnabled=False))["plan"]
+    assert plan["visionEnabled"] is False
+    await invoke(first, "deploy", ticket=plan["ticket"])
+    await first.worker
+    assert first.active["capability"] == "text"
+    ref = first.active["ref"]
+    assert first._registry()[ref]["visionEnabled"] is False
+    await first.close()
+    second = await desktop.mount()
+    await invoke(second, "start_saved", ref=ref)
+    await second.worker
+    assert second.active["capability"] == "text"
+    assert second._registry()[ref]["visionEnabled"] is False
+    await second.close()

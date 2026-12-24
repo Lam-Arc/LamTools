@@ -23,14 +23,25 @@
           <div class="preview-copy"><Headphones :size="16" aria-hidden="true" /><span role="status">{{ playbackStatus || backgroundDownloadStatus || '听听这个声音，再决定。' }}</span></div>
           <button v-if="player?.state.mode === 'ask'" class="btn btn--primary" type="button" @click="player.check(true)">{{ previewPrepareLabel }}</button>
           <button v-else-if="player && player.state.mode !== 'error'" class="btn btn--secondary" type="button" @click="stop"><Square :size="14" aria-hidden="true" />停止试听</button>
-          <button v-else data-voice-preview class="btn btn--primary" type="button" :disabled="missingVoice || unsupportedStudio || isRetiredReadingVoice(prefs.voice)" @click="preview()"><Play :size="14" aria-hidden="true" />试听</button>
+          <button v-else data-voice-preview class="btn btn--primary" type="button" :disabled="exporting || missingVoice || unsupportedStudio || isRetiredReadingVoice(prefs.voice)" @click="preview()"><Play :size="14" aria-hidden="true" />试听</button>
         </div>
       </div>
+      <section class="wav-export" aria-labelledby="wav-export-title">
+        <div class="wav-export-heading"><div><h3 id="wav-export-title">文字转语音</h3><p>使用本机音色，将输入的文字保存为 WAV 音频。</p></div><span class="wav-format"><FileAudio :size="15" aria-hidden="true" /> WAV</span></div>
+        <div class="wav-editor"><div class="wav-voice"><label>导出音色</label><UiSelect :model-value="wavVoice || prefs.voice" :options="voiceOptions" aria-label="导出音色" :disabled="exporting" :menu-min-width="240" @update:model-value="chooseWavVoice" /></div>
+        <textarea v-model="wavText" @input="wavStatus = ''" data-wav-text aria-label="待合成文本" placeholder="输入要合成的文字…" maxlength="32768" rows="4" :disabled="exporting" />
+        <div class="wav-export-actions">
+          <span class="wav-status" role="status" aria-live="polite"><span v-if="exporting" class="wav-pulse" aria-hidden="true"><i/><i/><i/></span>{{ wavStatus || (wavText.length ? wavText.length + ' 字符 · 24 kHz' : '24 kHz · 16-bit · 单声道') }}</span>
+          <button v-if="exporting" data-wav-cancel type="button" class="btn btn--secondary" :disabled="wavCancelling" @click="cancelWav">{{ wavCancelling ? '正在取消' : '取消生成' }}</button>
+          <button v-else data-wav-export type="button" class="btn btn--primary" :disabled="!wavText.trim() || !wavVoiceAvailable" @click="exportWav"><Download :size="15" aria-hidden="true" />生成并保存 WAV</button>
+        </div>
+        </div>
+      </section>
       <div class="subtitle-row" data-ui-id="settings.desktop-subtitles-speak">
         <div><h3>朗读桌面字幕</h3><p>你说话时自动让声，结束后接着读。</p></div>
         <SundaySwitch v-model="subtitleSpeech" label="朗读桌面字幕" @update:model-value="setDesktopSubtitlesSpeak" />
       </div>
-      <button data-voice-workshop-open class="workshop-entry" type="button" @click="openWorkshop">
+      <button data-voice-workshop-open class="workshop-entry" type="button" :disabled="exporting" @click="openWorkshop">
         <span class="workshop-entry-icon" aria-hidden="true"><AudioLines :size="22" :stroke-width="1.5" /></span>
         <span class="workshop-entry-copy"><strong>音色工坊</strong><small>从一组录音开始，训练你的专属音色。</small></span>
         <span class="workshop-entry-action">打开工坊 <ArrowUpRight :size="16" aria-hidden="true" /></span>
@@ -46,7 +57,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { AudioLines, ArrowUpRight, Headphones, Play, Square, Volume2 } from 'lucide-vue-next'
+import { AudioLines, ArrowUpRight, Download, FileAudio, Headphones, Play, Square, Volume2 } from 'lucide-vue-next'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import UiSelect from '@/components/UiSelect.vue'
 import '@/styles/sunday-controls.css'
@@ -66,6 +77,13 @@ const status = ref<Status>()
 const custom = ref<Voice[]>([])
 const catalogLoaded = ref(false)
 const workshop = ref(false)
+const wavText = ref('')
+const wavVoice = ref<typeof prefs.voice | ''>('')
+const wavStatus = ref('')
+const wavRun = ref('')
+const wavCancelling = ref(false)
+const exporting = computed(() => !!wavRun.value)
+const wavVoiceAvailable = computed(() => voiceOptions.value.some(v => v.value === (wavVoice.value || prefs.voice) && !('disabled' in v && v.disabled)))
 const available = hasSplitNative() && typeof AudioContext !== 'undefined' && (!navigator.platform || navigator.platform === 'Win32') && !/Android/i.test(navigator.userAgent)
 let disposed = false
 let statusPending = false
@@ -81,6 +99,7 @@ const voiceOptions = computed(() => [
   ...(missingVoice.value ? [{ value: prefs.voice, label: '未找到的本地音色', disabled: true }] : []),
 ])
 const styleOptions = Object.entries(styles).map(([value, label]) => ({ value, label }))
+function chooseWavVoice(value: string) { wavVoice.value = value as typeof prefs.voice; wavStatus.value = '' }
 function chooseVoice(value: string) { prefs.voice = value as typeof prefs.voice; save(true) }
 function chooseStyle(value: string) { prefs.style = value as typeof prefs.style; save() }
 function chooseRate(value: string) { prefs.rate = Number(value); save() }
@@ -183,12 +202,54 @@ async function refresh() {
   ])
 }
 function stop() { player.value?.close() }
+function stopWavRun(id: string) {
+  return splitNative('native_read_aloud', { request: { kind: 'stop', id } })
+}
+async function cancelWav() {
+  const id = wavRun.value
+  if (!id || wavCancelling.value) return
+  wavCancelling.value = true
+  try { await stopWavRun(id) }
+  catch {
+    if (!disposed && wavRun.value === id) {
+      wavCancelling.value = false
+      wavStatus.value = '无法取消，请重试。'
+    }
+  }
+}
+async function exportWav() {
+  if (exporting.value || !wavText.value.trim() || !wavVoiceAvailable.value) return
+  stop()
+  const id = crypto.randomUUID().replaceAll('-', '')
+  const voice = wavVoice.value || prefs.voice
+  const style = isWorkshopVoice(voice) ? 'auto' : prefs.style
+  const rate = isWorkshopVoice(voice) ? 1 : Math.max(.9, Math.min(1.1, prefs.rate))
+  wavRun.value = id
+  wavCancelling.value = false
+  wavStatus.value = '正在生成语音…'
+  try {
+    const result = await splitNative<{ path?: string; issue?: string; cancelled?: boolean; durationSeconds?: number }>('native_read_aloud', {
+      request: { kind: 'export_wav', id, text: wavText.value, voice, style, rate },
+    })
+    if (disposed || wavRun.value !== id) return
+    if (result.path) wavStatus.value = '已保存：' + result.path
+    else if (result.cancelled || (wavCancelling.value && result.issue === 'stale')) wavStatus.value = '已取消'
+    else if (result.issue === 'busy') wavStatus.value = '语音引擎正在使用，请停止其他朗读后重试。'
+    else if (result.issue === 'missing' || result.issue === 'playback_setup_required') wavStatus.value = '音色资源未就绪，请先准备该音色的试听资源。'
+    else wavStatus.value = errors[result.issue || ''] || '导出未完成，请重试。'
+  } catch (e) {
+    if (!disposed && wavRun.value === id) wavStatus.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    if (wavRun.value === id) { wavRun.value = ''; wavCancelling.value = false }
+  }
+}
 function save(voice = false) {
   stop()
   if ((prefs.voice === 'star' || isTrainedReadingVoice(prefs.voice)) && !speedOptions.value.includes(prefs.rate)) prefs.rate = 1
   saveReadingPreferences(prefs, voice)
 }
 function preview(voice = prefs.voice, prepare = false) {
+  if (exporting.value) return
   stop()
   const next = new ReplyPlayback(() => {
     if (player.value === next) { player.value = undefined; void refresh() }
@@ -207,7 +268,7 @@ onMounted(() => {
   void refresh()
   statusTimer = setInterval(() => void refreshDownloadStatus(), 1500)
 })
-onBeforeUnmount(() => { disposed = true; clearInterval(statusTimer); stop() })
+onBeforeUnmount(() => { disposed = true; clearInterval(statusTimer); stop(); if (wavRun.value) void stopWavRun(wavRun.value).catch(() => {}) })
 </script>
 <style scoped>
 .synthesis { max-inline-size:880px; padding:6px 0 28px; color:var(--settings-main-text,var(--theme-main-text)); font-size:var(--type-base); line-height:1.5 }
@@ -231,6 +292,27 @@ p,small,.voice-readiness,.preview-copy,.local-label { color:color-mix(in srgb,va
 .preview-row { display:flex; align-items:center; justify-content:space-between; gap:16px; min-block-size:68px; padding:16px 24px; border-top:1px solid color-mix(in srgb,currentColor 10%,transparent) }
 .preview-copy { display:flex; align-items:center; gap:9px; font-size:var(--type-md) }
 .preview-copy svg { flex:none }
+.wav-export { padding:24px 2px 20px; display:grid; gap:14px; border-bottom:1px solid color-mix(in srgb,currentColor 9%,transparent) }
+.wav-export-heading,.wav-export-actions { display:flex; align-items:center; justify-content:space-between; gap:16px }
+.wav-format { display:inline-flex; align-items:center; gap:6px; font-size:var(--type-sm); font-weight:600; letter-spacing:.07em; opacity:.72; flex:none }
+.wav-export-heading p { font-size:var(--type-md); margin-top:4px }
+.wav-editor { display:grid; grid-template-rows:auto minmax(128px,auto) auto; border:1px solid color-mix(in srgb,currentColor 15%,transparent); border-radius:var(--radius-lg); corner-shape:var(--sunday-g2-corner,superellipse(2)); background:color-mix(in srgb,currentColor 2%,transparent); transition:border-color .18s ease,background-color .18s ease; overflow:visible }
+.wav-editor:focus-within { border-color:color-mix(in srgb,currentColor 35%,transparent); background:color-mix(in srgb,currentColor 3%,transparent) }
+.wav-voice { display:flex; align-items:center; gap:12px; padding:12px 15px 8px; font-size:var(--type-md) }
+.wav-voice label { opacity:.72 }
+.wav-voice :deep(.ui-select) { min-inline-size:180px }
+.wav-export textarea { display:block; font:inherit; line-height:1.7; resize:vertical; min-block-size:128px; color:inherit; background:transparent; border:0; border-radius:0; padding:12px 16px 16px; box-sizing:border-box; width:100%; outline:none }
+.wav-export textarea::placeholder { color:color-mix(in srgb,currentColor 48%,transparent) }
+.wav-export-actions { padding:12px 15px; border-top:1px solid color-mix(in srgb,currentColor 10%,transparent) }
+.wav-status { display:flex; align-items:center; gap:8px; font-size:var(--type-sm); overflow-wrap:anywhere; color:color-mix(in srgb,currentColor 70%,transparent) }
+.wav-pulse { display:inline-flex; align-items:center; gap:3px; height:18px; flex:none }
+.wav-pulse i { width:3px; height:12px; border-radius:10px; background:currentColor; animation:wav-breathe .9s ease-in-out infinite alternate }
+.wav-pulse i:nth-child(2) { animation-delay:.2s }
+.wav-pulse i:nth-child(3) { animation-delay:.4s }
+@keyframes wav-breathe { from { transform:scaleY(.35); opacity:.45 } to { transform:scaleY(1); opacity:.95 } }
+@media(prefers-reduced-motion:reduce) { .wav-pulse i { animation:none } .wav-editor { transition:none } }
+@media(max-width:620px) { .wav-export-actions { flex-wrap:wrap } .wav-status { min-width:0 } .wav-voice :deep(.ui-select) { min-inline-size:0; flex:1 } }
+.wav-export-actions button { flex-shrink:0 }
 .subtitle-row { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:24px 2px }
 .subtitle-row p { margin-top:4px; font-size:var(--type-md) }
 .workshop-entry { display:flex; align-items:center; gap:16px; inline-size:100%; padding:21px 22px; border:1px solid color-mix(in srgb,currentColor 12%,transparent); border-radius:var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); background:transparent; text-align:start; font:inherit; color:inherit; cursor:pointer; transition:background-color .18s ease-out }

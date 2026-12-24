@@ -1,7 +1,52 @@
 // user:“做流式 TTS”+(已点击朗读的正文可边输出边读，仍只发往主窗口的本机语音服务)。
 use super::http;
+#[path = "wav_export.rs"]
+mod wav_export;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, LazyLock, Mutex,
+};
+use wav_export::export_wav_to;
+
+static WAV_JOBS: LazyLock<Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+struct WavJob {
+    id: String,
+    cancelled: Arc<AtomicBool>,
+}
+impl WavJob {
+    fn begin(id: &str) -> Result<Self, String> {
+        let mut jobs = WAV_JOBS.lock().map_err(|_| "无法启动导出。")?;
+        if jobs.contains_key(id) {
+            return Err("导出已在进行。".into());
+        }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        jobs.insert(id.to_owned(), cancelled.clone());
+        Ok(Self {
+            id: id.to_owned(),
+            cancelled,
+        })
+    }
+    fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+    fn cancel(id: &str) {
+        if let Ok(jobs) = WAV_JOBS.lock() {
+            if let Some(flag) = jobs.get(id) {
+                flag.store(true, Ordering::Release);
+            }
+        }
+    }
+}
+impl Drop for WavJob {
+    fn drop(&mut self) {
+        if let Ok(mut jobs) = WAV_JOBS.lock() {
+            jobs.remove(&self.id);
+        }
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -49,6 +94,13 @@ pub enum ReadingRequest {
         rate: f32,
         offset: u32,
     },
+    ExportWav {
+        id: String,
+        text: String,
+        voice: String,
+        style: String,
+        rate: f32,
+    },
     StreamStart {
         id: String,
         voice: String,
@@ -59,9 +111,17 @@ pub enum ReadingRequest {
         id: String,
         seq: u32,
         text: String,
-        #[serde(default, rename = "playbackId", skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            rename = "playbackId",
+            skip_serializing_if = "Option::is_none"
+        )]
         playback_id: Option<String>,
-        #[serde(default, rename = "replyEnded", skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            rename = "replyEnded",
+            skip_serializing_if = "Option::is_none"
+        )]
         reply_ended: Option<bool>,
     },
     StreamFinish {
@@ -183,7 +243,7 @@ pub async fn native_read_aloud(
     }
     if matches!(
         &request,
-        ReadingRequest::Start { text, .. } | ReadingRequest::StreamAppend { text, .. }
+        ReadingRequest::Start { text, .. } | ReadingRequest::StreamAppend { text, .. } | ReadingRequest::ExportWav { text, .. }
             if text.len() > 131_072
     ) {
         return Err("内容过长，无法朗读。".into());
@@ -213,7 +273,77 @@ pub async fn native_read_aloud(
             return Err("请选择音色清单，或 Adapter 与声纹文件。".into());
         }
     }
+    if let ReadingRequest::Stop { id } = &request {
+        WavJob::cancel(id);
+    }
     let base = crate::get_api_base(state)?;
+    if let ReadingRequest::ExportWav {
+        id,
+        text,
+        voice,
+        style,
+        rate,
+    } = request
+    {
+        if !cfg!(target_os = "windows")
+            || id.len() != 32
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || text.trim().is_empty()
+            || text.chars().count() > 32768
+        {
+            return Err("请输入有效的朗读文本。".into());
+        }
+        let job = WavJob::begin(&id)?;
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .set_title("保存 WAV 语音")
+            .add_filter("WAV 音频", &["wav"])
+            .set_file_name("Sunday-TTS.wav")
+            .save_file()
+            .await
+        else {
+            return Ok(json!({"busy": false, "cancelled": true}));
+        };
+        if job.cancelled() {
+            return Ok(json!({"cancelled":true}));
+        }
+        let mut destination = file.path().to_path_buf();
+        match destination.extension().and_then(|ext| ext.to_str()) {
+            Some(ext) if ext.eq_ignore_ascii_case("wav") => {}
+            None => {
+                destination.set_extension("wav");
+                if destination.exists() {
+                    return Err("目标 WAV 已存在，请重新选择文件名。".into());
+                }
+            }
+            _ => return Err("请选择 .wav 文件名。".into()),
+        }
+        return tauri::async_runtime::spawn_blocking(move || {
+            export_wav_to(
+                &destination,
+                &id,
+                json!({
+                    "kind": "export_start", "id": id, "text": text, "voice": voice,
+                    "style": style, "rate": rate, "offset": 0
+                }),
+                |request| {
+                    let stop = request["kind"] == "stop";
+                    if !stop && job.cancelled() {
+                        return Ok(json!({"issue":"stale"}));
+                    }
+                    let reply =
+                        http::request(&base, json!({"action": "read_aloud", "request": request}));
+                    if !stop && job.cancelled() {
+                        return Ok(json!({"issue":"stale"}));
+                    }
+                    reply
+                },
+            )
+        })
+        .await
+        .map_err(|_| "语音导出任务失败。".to_owned())?;
+    }
     let payload = json!({"action": "read_aloud", "request": request});
     tauri::async_runtime::spawn_blocking(move || http::request(&base, payload))
         .await

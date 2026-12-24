@@ -29,7 +29,7 @@ from lamtools_core.context_compaction_budget import (
 
 from lamtools_core.mem.settings import MEMORY_NAMESPACE, update_memory_settings
 from lamtools_core.local_models.binding import (
-    MANAGED_PROVIDER_ID, is_local, local_key, managed_endpoint, managed_identity, managed_provider_order,
+    MANAGED_PROVIDER_ID, is_local, local_key, managed_endpoint, managed_identity, managed_provider_order, managed_model_capability,
 )
 
 from .automation import ASK_AUTO_CONTINUE_NAMESPACE, merge_ask_auto_continue
@@ -432,11 +432,15 @@ def build_config_operation_catalog(
                     raw = {**raw, "provider_id": provider.id, "provider_name": provider.name}
                 model = _model_config_from_payload(raw, fallback_provider=provider)
                 saved_model = reusable.get(model.model_id)
-                if (identity is not None and saved_model and model.resolved_capability == "multimodal"
-                        and saved_model.resolved_capability != "multimodal"):
+                confirmed = managed_model_capability(base_url, local, model.model_id) if identity is not None else None
+                if confirmed is not None:
+                    model.capability = confirmed
+                if (identity is not None and saved_model and
+                        (confirmed is not None or model.resolved_capability == "multimodal") and
+                        saved_model.resolved_capability != model.resolved_capability):
                     original = saved_model
                     scope = "project" if _is_project_source(original.source_path, root) else "global"
-                    saved_model = replace(original, capability="multimodal")
+                    saved_model = replace(original, capability=model.resolved_capability)
                     model_store.write(saved_model, scope=scope, work_root=root, original=original)
                 model.id = saved_model.id if saved_model else _unique_model_record_id(model, model_store, root)
                 # user:“优选一些模型启用，其他默认不启用”+(只给空场景播种，重试时以用户已保存的启停为准。)

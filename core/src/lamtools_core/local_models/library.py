@@ -56,7 +56,7 @@ def pinned_existing(manager, details, file):
     digest = file.get("sha256")
     if not digest:
         return None
-    m = next((m for m in (tide_compact.MODEL,tide_compact.PLE,*tide_compact.TOKENIZER,*hub.MODELS.values(),*hub.RECOMMENDATION_MODELS.values())
+    m = next((m for m in (tide_compact.MODEL,tide_compact.PLE,tide_compact.VISION_SOURCE,*tide_compact.TOKENIZER,*hub.MODELS.values(),*hub.RECOMMENDATION_MODELS.values())
               if m.digest==digest and m.size==file.get("bytes")),None)
     if not m:
         # Existing acquired online artifacts carry an exact pinned origin and SHA.
@@ -462,6 +462,8 @@ async def move(manager, ref, directory, *, progress=None):
         current["path"]=mapping[normalized(current["path"])]
     if current.get("hf"):
         current["relocated"]=True
+    if current.get("mmproj"):
+        current["mmproj"] = mapping.get(normalized(current["mmproj"]), current["mmproj"])
     for asset in current.get("assetFiles", []):
         asset["path"]=mapping.get(normalized(asset["path"]),asset["path"])
     # Commit only when the new copy is ready; if deleting an old copy fails,
@@ -477,8 +479,8 @@ async def move(manager, ref, directory, *, progress=None):
 
 
 async def connect(manager, port, models):
-    from .runtime import discover
-    live=await discover(port)
+    from .runtime import discover_details
+    live, capabilities=await discover_details(port)
     if not models or any(model not in live for model in models):
         raise ValueError("服务模型列表已变化，请重新检测。")
     records=manager._registry()
@@ -486,7 +488,7 @@ async def connect(manager, port, models):
     for model in dict.fromkeys(models):
         ref="external-"+hashlib.sha256(f"{port}:{model}".encode()).hexdigest()[:20]
         records[ref]={"ref":ref,"name":model,"model":model,"port":port,"engine":"external",
-                      "configured":True,"acquisition":"connected"}
+                      "configured":True,"acquisition":"connected", **({"capability": capabilities[model]} if model in capabilities else {})}
         refs.append(ref)
     persist(manager,records)
-    return {"imported":refs}
+    return {"imported":refs,"capabilities":{model:capabilities[model] for model in models if model in capabilities}}

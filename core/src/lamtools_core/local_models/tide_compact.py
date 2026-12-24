@@ -42,6 +42,10 @@ MIN_RAM = 13600
 MIN_COMMIT = 15600
 PREPARE_BYTES = 7_000_000_000
 VISION_MMPROJ_SIZE = 902_821_984
+VISION_MMPROJ_SHA = "173c8a94123f999b01040b25e2826265407b40fa36f8b8fff67dd7e8926f6400"
+VISION_EXE_SHA = "d268ba43633c6f8c9708e567f55c85fcc70caa32d7424d91bcee701b030be27d"
+VISION_EXE_SIZE = 1_271_808
+VISION_PROJECTOR = "mmproj-Qwen4-35B-A3B-Vision.gguf"
 VISION_TOKENS = 288
 
 def _model(file, size, sha):
@@ -51,6 +55,10 @@ MODEL = _model("Qwen4-35B-A3B-Compact-v3.strata", 15_262_613_504,
                "8719b8a8062958b26345759020c6f72317ef1a1acd83df2387ca032cf226cbf7")
 PLE = _model("Qwen4-35B-A3B-PLE-Q4.gguf", 11_520_226_288,
              "2d98fe1c307fa80497dfc5e10ac47afddee0154a210f420431fe51831cda2c60")
+# Pinned by Strata Control 0.1.79's qwen4_family.py; projector is generated
+# locally via the converter in that same verified archive.
+VISION_SOURCE = _model("Qwen4-35B-A3B-Vision.strata", 893_190_144,
+                       "950cf1924f70cc7022d77a8608e2530441c877c4668095571392ded39f2005b0")
 TOKENIZER = tuple(_model("tokenizer/" + file, size, sha) for file,size,sha in (
     ("tokenizer.json",13_305_274,"acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e"),
     ("tokenizer_config.json",8_645,"316eca8075beddb07a7b31357de252d0a208b9e550d44ec723459e46c8dafda9"),
@@ -367,34 +375,36 @@ def pinned_cuda_folder(folder: Path, *, full=False) -> bool:
         return False
 
 
-def _take_dlls(archive: Path, folder: Path) -> None:
+def _take_dlls(archive: Path, folder: Path, need_vision=False) -> None:
     # Do not extract executable paths or trust a tar member's destination.
     # The seekable gzip reader avoids the stream-mode decoder getting stuck
     # mid-member on the pinned Windows CUDA archive. Read only pinned DLLs.
+    pins = {**DLLS, **({"strata-vision.exe": (VISION_EXE_SIZE, VISION_EXE_SHA)} if need_vision else {})}
     with tarfile.open(archive,"r:gz") as tar:
         used=set()
         for part in tar:
             name=part.name.split("/")[-1]
-            if name not in DLLS:continue
-            size,digest=DLLS[name]
+            if name not in pins:continue
+            size,digest=pins[name]
             if name in used or not part.isfile() or part.size!=size:raise ValueError("CUDA 组件不完整。")
             with tar.extractfile(part) as src, (folder/name).open("xb") as dst:
                 shutil.copyfileobj(src,dst,1024*1024)
             if hash_file(folder/name)!=digest:raise ValueError("CUDA 组件校验未通过。")
             used.add(name)
-            if used==DLLS.keys():break
-        if used!=DLLS.keys():raise ValueError("CUDA 组件缺少必要文件。")
+            if used==pins.keys():break
+        if used!=pins.keys():raise ValueError("CUDA 组件缺少必要文件。")
 
 
-async def get_cuda(root: Path, cache: Path, progress, *, transfer=None, manager=None, on_task=None):
+async def get_cuda(root: Path, cache: Path, progress, *, transfer=None, manager=None, on_task=None, need_vision=False):
     source=old_cuda(root)
-    if await asyncio.to_thread(pinned_cuda_folder,source,full=True):
+    if await asyncio.to_thread(pinned_cuda_folder,source,full=True) and (
+        not need_vision or await asyncio.to_thread(verified_vision_exe, source / "strata-vision.exe")):
         return source,None
     archive=await get_archive(cache,"tide_cuda",lambda pct:progress("engine",pct), transfer=transfer,
                               manager=manager, on_task=on_task)
     temp=tempfile.TemporaryDirectory(dir=cache,prefix="tide-cuda-",ignore_cleanup_errors=True)
     folder=Path(temp.name).resolve()
-    task=asyncio.create_task(asyncio.to_thread(_take_dlls,archive,folder))
+    task=asyncio.create_task(asyncio.to_thread(_take_dlls,archive,folder,*([True] if need_vision else [])))
     try:
         await asyncio.shield(task)
         return folder,temp
@@ -473,6 +483,66 @@ def configured_vision(root: Path, env: Mapping[str, str]) -> VisionAssets | None
         "SUNDAY_TIDE_VISION_EXE": data["exe"],
         "SUNDAY_TIDE_VISION_MMPROJ": data["mmproj"],
     })
+
+def verified_vision_exe(path: Path) -> bool:
+    try:
+        return path.is_file() and not path.is_symlink() and path.stat().st_size == VISION_EXE_SIZE and hash_file(path) == VISION_EXE_SHA
+    except OSError:
+        return False
+
+
+def vision_projector(weights: Path) -> Path:
+    return weights / REF / "vision" / VISION_PROJECTOR
+
+
+def vision_sources(weights: Path, picked: Path | None) -> list[Path]:
+    paths = [weights / "models" / FAMILY / VISION_SOURCE.filename,
+             destination(weights / REF, VISION_SOURCE)]
+    if picked is not None:
+        paths.append(picked.parent / VISION_SOURCE.filename)
+    return paths
+
+
+def vision_dependency_plan(root: Path, weights: Path, picked: Path | None, env: Mapping[str, str]) -> list[dict]:
+    configured = configured_vision(root, env)
+    projector = configured.mmproj if configured else vision_projector(weights)
+    try:
+        ready = projector.is_file() and not projector.is_symlink() and projector.stat().st_size == VISION_MMPROJ_SIZE
+    except OSError:
+        ready = False
+    if ready:
+        return [{"name": VISION_PROJECTOR, "bytes": VISION_MMPROJ_SIZE, "state": "present"}]
+    return [{"name": VISION_SOURCE.filename, "bytes": VISION_SOURCE.size,
+             "state": "present" if any(matches(p,VISION_SOURCE) for p in vision_sources(weights,picked)) else "missing"}]
+
+
+async def acquire_vision_source(weights: Path, picked: Path | None, progress, *, verification: Verification, manager=None, on_task=None) -> Path:
+    m = VISION_SOURCE
+    for path in vision_sources(weights,picked):
+        if not matches(path,m):
+            continue
+        try:
+            await verify_file(path,progress,verification=verification,pin=m)
+            return path
+        except (OSError,ValueError):
+            continue
+    if destination(weights / REF,m).exists():
+        raise ValueError("视觉权重文件校验失败，请重新获取；未覆盖原文件。")
+    sources = hf_download.Sources()
+    progress("source_probe", 0)
+    official = await sources.status(False,m)
+    options = {"wait_on_limit": True, "verification": verification, "manager": manager, "on_task": on_task}
+    mirror = False
+    if official == "offline":
+        if await hf_download.probe_modelscope(m, MODELSCOPE_REV):
+            options["modelscope_revision"] = MODELSCOPE_REV
+        else:
+            await sources.status(True,m)
+            mirror = True
+    if delay := sources.wait(mirror):
+        await asyncio.sleep(delay)
+    return await hf_download.acquire(weights / REF,m,mirror,progress,**options)
+
 
 def launch_profile(exe: Path, dlls: Path, trunk: Path, pack: Path, profile: Path, ple: Path, cwd: Path, port: int,
                    *, vision: VisionAssets | None = None, model_id: str = MODEL_ID,

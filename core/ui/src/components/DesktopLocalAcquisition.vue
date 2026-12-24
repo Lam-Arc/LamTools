@@ -15,7 +15,7 @@ import { splitNative } from '@/split/native'
 import { requestLocalModelDownload } from '@/transfer/downloadHandoff'
 import { modelFamily as family, modelArt as art } from '@/components/model-catalog/localModelArtwork'
 const props=defineProps<{recommendations:Recommendation[]; library:LibraryRecord[]; preview?:boolean; device?:{gpu?:string;ramMiB?:number;vramMiB?:number}}>()
-const emit=defineEmits<{acquired:[string[]]; refresh:[]; connect:[number,string[]]; storage:[]}>()
+const emit=defineEmits<{acquired:[string[]]; refresh:[]; connect:[number,string[],Record<string,"text"|"multimodal">?]; storage:[]}>()
 type Screen='home'|'catalog'|'link'|'import'|'discover'|'connect'|'detail'|'download'
 const screen=ref<Screen>('home'), previous=ref<Screen>('catalog')
 const providers=['huggingface','modelscope']
@@ -178,7 +178,7 @@ async function probeKnown(){
   }finally{busy.value=false}
 }
 async function connect(){busy.value=true;issue.value='';try{
-  await api('library_connect',{port:Number(port.value),models:selected.value});emit('connect',Number(port.value),selected.value);emit('refresh')
+  const connected=await api<{capabilities?:Record<string,'text'|'multimodal'>}>('library_connect',{port:Number(port.value),models:selected.value});emit('connect',Number(port.value),selected.value,connected.capabilities);emit('refresh')
 }catch(e){issue.value=errorText(e)}finally{busy.value=false}}
 async function retryAdmission(){
   const record=runningDownload.value

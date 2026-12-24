@@ -185,3 +185,27 @@ async def test_loading_and_cancel_never_start_audio(tmp_path, monkeypatch):
     assert not (await r.action({"kind": "status"}))["busy"]
     assert r.session is None
     await r.close()
+
+
+@pytest.mark.asyncio
+async def test_wav_export_complete_and_exclusive(tmp_path, monkeypatch):
+    r = Reader(tmp_path)
+    monkeypatch.setattr(studio_assets, "ready", lambda *a, **k: True)
+    monkeypatch.setattr(r.studio, "render", lambda *_: (bytes(3600), True))
+    assert (await r.action(begin(kind="export_start", text="   ")))["issue"] in {"empty", "invalid"}
+    assert (await r.action(begin()))["total"] >= 1
+    assert (await r.action(begin(SECOND, kind="export_start")))["issue"] == "busy"
+    await r.action({"kind":"stop","id":FIRST})
+    start = await r.action(begin(SECOND, kind="export_start"))
+    assert start["total"] >= 1
+    assert (await r.action(begin()))["issue"] == "busy"
+    await r.action({"kind":"stop","id":FIRST})
+    for seq in range(start["total"]):
+        req = {"kind":"next","id":SECOND,"seq":seq}
+        while (reply := await r.action(req)).get("busy"):
+            await asyncio.sleep(.01)
+        assert reply["sampleRate"] == 24000
+        assert base64.b64decode(reply["pcm"]).startswith(bytes(3600))
+        assert reply["finished"] == (seq == start["total"] - 1)
+    assert (await r.action(begin()))["total"] >= 1
+    await r.close()

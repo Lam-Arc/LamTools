@@ -110,7 +110,7 @@ class TideDeployment:
                       result="parked" if info["status"] == "unloaded" else "already_parked")
             return owner_verified
 
-    async def _plan_tide_import(self, picked: Path) -> None:
+    async def _plan_tide_import(self, picked: Path, *, vision_enabled=True) -> None:
         from .runtime import _space
         self._check_storage()
         await self._refresh_device(force=True)
@@ -119,6 +119,8 @@ class TideDeployment:
         roots = (self.root / "models",)
         locations = await asyncio.to_thread(t.candidates, self.weights, picked, roots)
         dependencies = await asyncio.to_thread(t.dependency_plan, locations, picked)
+        if vision_enabled:
+            dependencies += await asyncio.to_thread(t.vision_dependency_plan,self.root,self.weights,picked,os.environ)
         missing = sum(item["bytes"] for item in dependencies if item["state"] == "missing")
         def component_plan():
             rows = []
@@ -126,7 +128,9 @@ class TideDeployment:
                 url, _, size = ARCHIVES[key]
                 present = (
                     self.ready_backend == "strata" and self.directory is not None
-                    if key == "strata" else t.pinned_cuda_folder(t.old_cuda(self.root))
+                    if key == "strata" else (t.pinned_cuda_folder(t.old_cuda(self.root)) and
+                        (not vision_enabled or t.configured_vision(self.root, os.environ) is not None or
+                         t.verified_vision_exe(t.old_cuda(self.root) / "strata-vision.exe")))
                 )
                 rows.append({"name": label, "bytes": size,
                              "state": "present" if present or archive_present(self.cache / url.rsplit("/", 1)[1], size) else "missing"})
@@ -147,12 +151,12 @@ class TideDeployment:
         # full content hash and conversion run only after the user starts.
         self._plan({"engine":"strata","tideImport":True,"name":picked.stem,"context":0,
                     "bytes":stamp.size,"gb":missing / 1e9,"launchIssue":launch_issue,
-                    "dependencies":dependencies, "components":components,
+                    "dependencies":dependencies, "components":components, "visionEnabled":vision_enabled,
                     "warnings":warnings},
                    {"engine":"strata","tideImport":True,"ref":"tide-import-plan",
-                    "path":str(picked),"stamp":stamp})
+                    "path":str(picked),"stamp":stamp,"visionEnabled":vision_enabled})
 
-    async def _queue_tide(self, picked=None, *, previous_ref=None, previous_digest=None, library_ref=None):
+    async def _queue_tide(self, picked=None, *, previous_ref=None, previous_digest=None, library_ref=None, vision_enabled=True):
         # (选择一次后验真、找齐资产并托管。)
         from .runtime import _space
         self._check_storage()
@@ -167,6 +171,8 @@ class TideDeployment:
         roots = (self.root / "models",)
         locations=await asyncio.to_thread(t.candidates,self.weights,picked,roots)
         dependencies=await asyncio.to_thread(t.dependency_plan, locations, picked)
+        if vision_enabled:
+            dependencies += await asyncio.to_thread(t.vision_dependency_plan,self.root,self.weights,picked,os.environ)
         missing=sum(item["bytes"] for item in dependencies if item["state"] == "missing")
         if _space(self.weights)<missing+t.PREPARE_BYTES:
             raise ValueError("模型盘空间不足。请选择空间更充足的本机模型目录。")
@@ -174,7 +180,7 @@ class TideDeployment:
         self.loading={"engine":"strata","name":picked.stem if picked is not None else t.NAME,
                       "context":t.CTX,"tide":True,"custom":picked is not None,"dependencies":dependencies,"ref":previous_ref or library_ref or t.REF}
         self._schedule(lambda:self._tide_deploy(picked, previous_ref=previous_ref,
-                                               previous_digest=previous_digest, companion_roots=roots, library_ref=library_ref),"verify")
+                                               previous_digest=previous_digest, companion_roots=roots, library_ref=library_ref, vision_enabled=vision_enabled),"verify")
 
     def _save_tide_verification(self, verification: Verification) -> None:
         registered = self._registry()
@@ -184,9 +190,49 @@ class TideDeployment:
             registered[TIDE_VERIFICATION_REF] = {"engine": "strata", "storage": "", "files": verification.records}
             atomic_write_text(self.file, json.dumps(registered, ensure_ascii=False))
 
-    async def _tide_deploy(self, picked, *, previous_ref=None, previous_digest=None, companion_roots=(), library_ref=None):
+    async def _prepare_tide_vision(self, control, dlls, picked, progress, verification, env, on_asset):
+        # The official sidecar comes from the same pinned CUDA archive as the
+        # DLLs. Reuse an exact already-converted projector; otherwise convert
+        # the publisher's verified Vision.strata using the pinned Control tool.
+        target=t.vision_projector(self.weights)
+        reader=dlls/"strata-vision.exe"
+        if not await asyncio.to_thread(t.verified_vision_exe,reader):
+            raise ValueError("Tide 视觉组件校验未通过。")
+        if target.exists():
+            if target.stat().st_size!=t.VISION_MMPROJ_SIZE or await asyncio.to_thread(t.hash_file,target)!=t.VISION_MMPROJ_SHA:
+                raise ValueError("Tide 视觉权重校验未通过，请重新获取。")
+        else:
+            source=await t.acquire_vision_source(self.weights,picked,progress,verification=verification,
+                                                manager=self.pinned_transfer_manager,on_task=self._record_transfer)
+            on_asset(t.VISION_SOURCE.filename,"verified")
+            verification.confirm_paths()
+            target.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=target.parent,prefix="vision-prepare-") as temp:
+                output=Path(temp)/target.name
+                self.phase="load"
+                self.job=job=ModelJob([str(control/"python"/"python.exe"),"-I","-B","-X","utf8","-u",
+                                       str(control/"tools"/"qwen4_vision_strata_to_gguf.py"),
+                                       "--strata",str(source),"--out",str(output)],control,env)
+                try:
+                    async with asyncio.timeout(180):
+                        while job.process.poll() is None:
+                            await asyncio.sleep(.35)
+                    if job.process.poll()!=0 or not output.is_file():
+                        raise ValueError("Tide 视觉权重转换失败，请重试。")
+                    if output.stat().st_size!=t.VISION_MMPROJ_SIZE or await asyncio.to_thread(t.hash_file,output)!=t.VISION_MMPROJ_SHA:
+                        raise ValueError("Tide 视觉权重转换结果校验未通过。")
+                    if not target.exists():
+                        output.rename(target)
+                    elif target.stat().st_size!=t.VISION_MMPROJ_SIZE or await asyncio.to_thread(t.hash_file,target)!=t.VISION_MMPROJ_SHA:
+                        raise ValueError("Tide 视觉权重在准备时发生变化。")
+                finally:
+                    job.close()
+                    if self.job is job:self.job=None
+        return t.VisionAssets(reader,target)
+
+    async def _tide_deploy(self, picked, *, previous_ref=None, previous_digest=None, companion_roots=(), library_ref=None, vision_enabled=True):
         from .runtime import child_env, managed_port, check_port, _check_startup_memory
-        vision=t.configured_vision(self.root,os.environ)
+        vision=t.configured_vision(self.root,os.environ) if vision_enabled else None
         exe,worker=await asyncio.gather(asyncio.to_thread(t.bundle_check),asyncio.to_thread(t.worker_script))
         def progress(phase,pct):
             self.phase,self.progress=phase,pct
@@ -234,7 +280,11 @@ class TideDeployment:
         # This does not register/rebind a model or mark any failed read as verified.
         self._save_tide_verification(verification)
         dlls,self.tide_cuda=await t.get_cuda(self.root,self.cache,progress, transfer=self.download_call,
-                                             manager=self.pinned_transfer_manager, on_task=self._record_transfer)
+                                             manager=self.pinned_transfer_manager, on_task=self._record_transfer,
+                                             need_vision=vision_enabled and vision is None)
+        if vision_enabled and vision is None:
+            vision=await self._prepare_tide_vision(control,dlls,picked,progress,verification,env,on_asset)
+            self._save_tide_verification(verification)
         req,out=home/"prepare.json",home/"prepared.json"
         req.write_text(json.dumps(dict(main=str(main),ple=str(ple),tokenizers=list(map(str,tokenizer)),
                                        target=str(t.prepared_folder(self.weights,main,imported)),
@@ -276,7 +326,7 @@ class TideDeployment:
         await _wait_tide_ready(job,port,key,model_id)
         verification.confirm_paths()
         public=dict(engine="strata",ref=ref,model=model_id,name=name,context=t.CTX,port=port,tide=True,
-                    custom=bool(imported and not imported.is_official))
+                    custom=bool(imported and not imported.is_official), capability="text")
         if vision is not None:
             await require_live_vision(port,key,model_id)
             public["capability"]="multimodal"
@@ -285,14 +335,14 @@ class TideDeployment:
         provisional = registered.pop(library_ref, {}) if library_ref and library_ref != ref else {}
         previous = registered.pop(ref, {})
         registered[ref]={**provisional, **previous, **public,"storage":str(self.weights),**selected_source,
-                         "configured":True,"acquisition":"ready"}
+                         "configured":True,"acquisition":"ready","visionEnabled":vision_enabled}
         atomic_write_text(self.file,json.dumps(registered,ensure_ascii=False))
         self.active=public
         # First full Agent prefill is also disk-bound. Keep the normal idle
         # policy for SSD, remote providers and all already-started generations.
         self.endpoint=LiveEndpoint("strata",ref,f"http://127.0.0.1:{port}/v1",model_id,key,lambda:job.owns(port),
                                    first_reply_seconds=720 if self.media == "hdd" else None,
-                                   owner_status=lambda: job.owner_status(port))
+                                   owner_status=lambda: job.owner_status(port), capability=public["capability"])
         publish(self.endpoint)
         lifecycle("ready", job, port=port, engine="strata", tide=True)
         self.memory_watch=asyncio.create_task(self._watch_memory(job))

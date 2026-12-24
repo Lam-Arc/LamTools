@@ -139,3 +139,47 @@ it('does not adopt a preset default as a side effect of preparing an imported vo
   expect(recommendPrimaryReadingVoice({ trained, pack: 'star' })).toBe(true)
   expect(recommendPrimaryReadingVoice({ trained, pack: 'shared-base' })).toBe(false)
 })
+
+it('exports independently selected voice, disables blank text, and scopes cancellation', async () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'platform')
+  Object.defineProperty(navigator, 'platform', { configurable:true, value:'Win32' })
+  vi.stubGlobal('AudioContext', class {})
+  native.mockClear(); localStorage.clear()
+  saveReadingPreferences({ voice:'star', style:'auto', rate:1 })
+  const id = 'user_' + 'e'.repeat(32)
+  let complete: (value: unknown) => void = () => {}
+  native.mockImplementation(async (_cmd, { request }) => {
+    if (request.kind === 'workshop_voices') return { voices:[{id,label:'Local test voice'}] }
+    if (request.kind === 'export_wav') return new Promise(resolve => { complete = resolve })
+    if (request.kind === 'stop') { complete({ issue:'stale' }); return {} }
+    return { busy:false, studio:{available:true,ready:true} }
+  })
+  const w = mount(SpeechSynthesisSettings)
+  try {
+    await flushPromises()
+    expect(w.get('[data-wav-export]').attributes('disabled')).toBeDefined()
+    await w.get('[data-wav-text]').setValue('  ')
+    expect(w.get('[data-wav-export]').attributes('disabled')).toBeDefined()
+    w.get('.wav-voice').getComponent(UiSelect).vm.$emit('update:modelValue',id)
+    await w.get('[data-wav-text]').setValue('A test.')
+    await w.get('[data-wav-export]').trigger('click')
+    await flushPromises()
+    const first = native.mock.calls.find(([, a]) => a.request.kind === 'export_wav')![1].request
+    expect(first).toMatchObject({text:'A test.',voice:id,style:'auto',rate:1})
+    expect(preferences().voice).toBe('star')
+    expect(w.get('[data-wav-text]').attributes('disabled')).toBeDefined()
+    await w.get('[data-wav-cancel]').trigger('click'); await flushPromises()
+    expect(native).toHaveBeenCalledWith('native_read_aloud',{request:{kind:'stop',id:first.id}})
+    expect(w.get('.wav-status').text()).toBe('已取消')
+    await w.get('[data-wav-export]').trigger('click'); await flushPromises()
+    complete({path:'C:/test/output.wav'}); await flushPromises()
+    expect(w.get('.wav-status').text()).toContain('C:/test/output.wav')
+    await w.get('[data-wav-export]').trigger('click'); await flushPromises()
+    complete({cancelled:true}); await flushPromises()
+    expect(w.get('.wav-status').text()).toBe('已取消')
+  } finally {
+    w.unmount(); vi.unstubAllGlobals(); localStorage.clear()
+    if (original) Object.defineProperty(navigator,'platform',original)
+    else Reflect.deleteProperty(navigator,'platform')
+  }
+})

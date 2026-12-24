@@ -16,7 +16,7 @@ from lamtools_core.config.provider_store import ProviderConfig, ProviderStore
 from lamtools_core.config.root import ensure_projects_root
 from lamtools_core.config.settings_store import get_setting
 from lamtools_core.llm.http_client import LLMConfig
-from lamtools_core.local_models.binding import has_active_gguf_context, managed_model_limits
+from lamtools_core.local_models.binding import has_active_gguf_context, managed_model_limits, managed_model_capability
 from lamtools_core.llm.profiles import (
     declared_reasoning_levels,
     load_adapter_profiles_from_dirs,
@@ -101,7 +101,7 @@ def load_llm_config(*, model_ref: str = "", work_root: str | None = None) -> LLM
         thinking_supported=model.thinking_supported,
         thinking_budget=model.thinking_budget,
         reasoning_effort=model.reasoning_effort,
-        capability=model.resolved_capability,
+        capability=managed_model_capability(base_url, provider.extra, model.model_id) or model.resolved_capability,
         provider_extra=_provider_extra(provider),
         model_extra=model.to_extra(),
     )
@@ -196,6 +196,7 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
         provider = provider_map.get(m.provider_id) or provider_map.get(m.provider) or None
         limits = provider and managed_model_limits(provider.base_url.rstrip("/"), provider.extra, m.model_id)
         window, output = limits or (m.context_window, m.max_output_tokens)
+        capability = (provider and managed_model_capability(provider.base_url.rstrip("/"), provider.extra, m.model_id)) or m.resolved_capability
         adapter_profile = _resolve_adapter_profile(
             LLMConfig(
                 provider_name=provider.name if provider is not None else m.provider,
@@ -212,7 +213,7 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
                 thinking_supported=m.thinking_supported,
                 thinking_budget=m.thinking_budget,
                 reasoning_effort=m.reasoning_effort,
-                capability=m.resolved_capability,
+                capability=capability,
                 provider_extra=_provider_extra(provider) if provider is not None else {},
                 model_extra=m.to_extra(),
             ),
@@ -234,7 +235,7 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
                 "thinking_supported": m.thinking_supported,
                 "thinking_budget": m.thinking_budget,
                 "temperature": m.temperature,
-                "capability": m.resolved_capability, "output_type": m.output_type,
+                "capability": capability, "output_type": m.output_type,
                 "reasoning_off_supported": reasoning_off_supported(adapter_profile),
                 "reasoning_levels": declared_reasoning_levels(adapter_profile),
                 "notes": m.notes,

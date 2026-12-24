@@ -570,7 +570,8 @@ def make_model_record_id(provider_id: str, model_id: str) -> str:
 def resolve_model_capability(model_id: str, *, work_root: str | None = None) -> str:
     """Resolve a model's modality by reading its jsonc ``capability``.
 
-    jsonc is the single source of truth, so a bare model_id is *not* enough —
+    Saved capability is the declaration unless an owned local deployment
+    reports its current capability. A bare external model ID is not enough —
     this looks up the model's jsonc definition (project over global over
     built-in) and returns its resolved capability, defaulting to ``"text"``
     when the model has no definition or no declared``capability``.
@@ -579,4 +580,17 @@ def resolve_model_capability(model_id: str, *, work_root: str | None = None) -> 
         model = ModelStore().get_sync(model_id, work_root=work_root)
     except Exception:
         return "text"
-    return model.resolved_capability if model is not None else "text"
+    if model is None:
+        return "text"
+    from .provider_store import ProviderStore
+    from lamtools_core.local_models.binding import managed_model_capability
+    try:
+        providers = ProviderStore()
+        provider = providers.get_sync(model.provider_id, work_root=work_root) if model.provider_id else None
+        if provider:
+            confirmed = managed_model_capability(provider.base_url, provider.extra, model.model_id)
+            if confirmed is not None:
+                return confirmed
+    except (OSError, ValueError):
+        pass
+    return model.resolved_capability

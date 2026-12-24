@@ -53,6 +53,7 @@ class _Session:
     clause_base: int = 0
     speech_cues: dict[int, tuple[str, bool]] = field(default_factory=dict)
     realtime_queue: bool = False
+    exporting: bool = False
 
     @property
     def total(self):
@@ -290,7 +291,7 @@ class Reader:
             session.voice_config = config
         return True, issue
 
-    async def _start(self, req: dict, *, streaming: bool = False):
+    async def _start(self, req: dict, *, streaming: bool = False, exporting: bool = False):
         keys = {"kind", "id", "voice", "style", "rate"}
         if set(req) != (keys if streaming else keys | {"text", "offset"}):
             return _error("invalid")
@@ -315,9 +316,13 @@ class Reader:
                 return _error(str(exc))
             if offset >= len(clauses):
                 return _error("invalid")
+        # Export does not interrupt active playback, and playback does not
+        # discard an in-progress export. Stop remains scoped to its session ID.
+        if self.session is not None and (exporting or self.session.exporting):
+            return _error("busy")
         self._drop()
         session = _Session(req["id"], clauses, voice, rate, offset, 0., offset,
-                           streaming=streaming, source_open=streaming, style=style)
+                           streaming=streaming, source_open=streaming, style=style, exporting=exporting)
         self.session = session
         self._touch(session)
         session.preparation = asyncio.create_task(self._prepare_voice(session, custom))
@@ -468,7 +473,7 @@ class Reader:
             self._touch(session)
         result = {"busy": False, "continues": not done, "sampleRate": engine.RATE,
                   "pcm": base64.b64encode(pcm).decode("ascii")}
-        if session.streaming:
+        if session.streaming or session.exporting:
             result["finished"] = finished
         if cue:
             result["speechCue"] = {"playbackId": cue[0], "clause": ordinal,
@@ -533,8 +538,8 @@ class Reader:
             return await self._status()
         if not isinstance(req.get("id"), str) or not re.fullmatch("[0-9a-f]{32}", req["id"]):
             return _error("invalid")
-        if kind in ("start", "stream_start"):
-            return await self._start(req, streaming=(kind == "stream_start"))
+        if kind in ("start", "stream_start", "export_start"):
+            return await self._start(req, streaming=(kind == "stream_start"), exporting=(kind == "export_start"))
         if kind in ("stream_append", "stream_finish"):
             return self._stream_input(req, finish=(kind == "stream_finish"))
         if kind == "next" and len(req) == 3 and type(req.get("seq")) is int and req["seq"] >= 0:

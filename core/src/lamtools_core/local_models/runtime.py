@@ -145,7 +145,7 @@ def check_port(port: int) -> None:
         raise ValueError("端口应为 1024 至 65535 的整数。")
 
 
-async def discover(port: int, key: str = "") -> list[str]:
+async def discover_details(port: int, key: str = "") -> tuple[list[str], dict[str, str]]:
     check_port(port)
     async with asyncio.timeout(5), httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=3) as client:
         headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -158,13 +158,28 @@ async def discover(port: int, key: str = "") -> list[str]:
                 body.extend(chunk)
                 if len(body) > 2_000_000:
                     raise ValueError("本机服务返回的列表过大。")
-            result = model_ids(json.loads(body))
+            doc = json.loads(body)
+            result = model_ids(doc)
     if not result:
         raise ValueError("没有发现可用的对话模型，请先加载本机模型。")
-    return result
+    capabilities = {}
+    for row in doc["data"]:
+        if not isinstance(row, dict) or row.get("id") not in result:
+            continue
+        arch = row.get("architecture")
+        inputs = arch.get("input_modalities") if isinstance(arch, dict) else None
+        if isinstance(inputs, list):
+            capabilities[row["id"]] = "multimodal" if "image" in inputs else "text"
+        elif isinstance(row.get("capabilities"), list) and "vision" in row["capabilities"]:
+            capabilities[row["id"]] = "multimodal"
+    return result, capabilities
 
 
-async def llama_context(port: int, key: str) -> int:
+async def discover(port: int, key: str = "") -> list[str]:
+    return (await discover_details(port, key))[0]
+
+
+async def llama_context(port: int, key: str, *, require_vision: bool = False) -> int:
     # API from the pinned b13171 engine. One slot is enforced at launch.
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=3) as client:
         async with client.stream("GET", f"http://127.0.0.1:{port}/props",
@@ -176,6 +191,9 @@ async def llama_context(port: int, key: str) -> int:
                 if len(body) > 2_000_000:
                     raise ValueError("推理引擎返回的上下文信息过大。")
     doc = json.loads(body)
+    if require_vision and (not isinstance(doc, dict) or not isinstance(doc.get("modalities"), dict)
+                           or doc["modalities"].get("vision") is not True):
+        raise ValueError("引擎没有启用图像能力，请确认视觉权重与模型匹配。")
     if isinstance(doc, dict) and doc.get("total_slots") == 1:
         settings = doc.get("default_generation_settings")
         context = settings.get("n_ctx") if isinstance(settings, dict) else None
@@ -454,7 +472,7 @@ class DesktopModels(TideDeployment):
             storage = Path(recipe["storage"])
             if not storage.is_absolute():
                 return None
-            for model in (*hub.MODELS.values(), tide_compact.MODEL, tide_compact.PLE, *tide_compact.TOKENIZER):
+            for model in (*hub.MODELS.values(), tide_compact.MODEL, tide_compact.PLE, tide_compact.VISION_SOURCE, *tide_compact.TOKENIZER):
                 if (recipe.get("key") != f"{model.repo}/{model.filename}:{model.digest}"
                         or row.get("sha256") != model.digest or row.get("expected_bytes") != model.size
                         or hub.destination(storage, model) != Path(row["directory"]) / row["filename"]):
@@ -711,6 +729,15 @@ class DesktopModels(TideDeployment):
         ref = reference or "gguf-" + hashlib.sha256(os.path.normcase(str(file)).encode()).hexdigest()[:20]
         size = ARCHIVES[backend][2]
         ready = archive_present(self.cache / ARCHIVES[backend][0].split("/")[-1], size)
+        projector = saved.get("mmproj")
+        # Online acquisition already binds files explicitly chosen together.
+        # Never guess a projector from an unrelated model name or folder.
+        if "mmproj" not in saved and saved.get("source"):
+            companions = [x["path"] for x in saved.get("assetFiles", [])
+                          if "mmproj" in Path(x.get("repositoryPath", "")).name.lower()
+                          and Path(x["path"]).is_file()]
+            if len(companions) == 1:
+                projector = companions[0]
         self._plan({"engine": "llama", "name": file.stem, "gb": 0 if ready else size / 1e9,
                     "bytes": stamp.st_size, "context": requested or recommended, "backend": backend,
                      "requestedContext": requested, **cap.public(), "kvBytesPerToken": cap.kv_bytes,
@@ -718,6 +745,20 @@ class DesktopModels(TideDeployment):
                    {"engine": "llama", "path": str(file), "ref": ref, "backend": backend,
                     "size": stamp.st_size, "modified": stamp.st_mtime_ns,
                     **({"relocated_hf":hf} if saved.get("relocated") and hf in hub.MODELS else {})})
+        self._set_projector(projector, file)
+
+    def _set_projector(self, value, file: Path):
+        if value:
+            projector = _read_gguf(value)
+            if projector == file:
+                raise ValueError("视觉权重不能与主模型是同一个文件。")
+            stat = projector.stat()
+            self.spec.update(mmproj=str(projector), mmprojStamp=(stat.st_size, stat.st_mtime_ns))
+            self.plan["mmproj"] = str(projector)
+        else:
+            self.spec.pop("mmprojStamp", None)
+            self.spec["mmproj"] = ""
+            self.plan["mmproj"] = ""
 
     def _strata_job(self, folder: Path, spec: dict, key: str, *, plan: bool) -> ModelJob:
         # Control writes a per-launch API key to LOCALAPPDATA. Give it a fresh
@@ -858,6 +899,12 @@ class DesktopModels(TideDeployment):
             requested = cap.selected(plan.get("context") if hf else plan.get("requestedContext"))
             launch_context = requested or (0 if not cap.maximum else plan["context"])
             options = ["--reasoning", "off"] if (hf or spec.get("relocated_hf", "")).startswith("q3-") else []
+            if spec.get("mmproj"):
+                projector = _read_gguf(spec["mmproj"])
+                stamp = projector.stat()
+                if (stamp.st_size, stamp.st_mtime_ns) != spec["mmprojStamp"]:
+                    raise ValueError("视觉权重文件已变化，请重新选择。")
+                options += ["--mmproj", str(projector)]
             self.job = ModelJob([
                 str(folder / "llama-server.exe"), "--host", "127.0.0.1", "--port", str(port),
                 "--model", str(file), "--alias", spec["ref"], "--offline", "--no-webui", "--jinja",
@@ -889,7 +936,7 @@ class DesktopModels(TideDeployment):
                             actual_context = plan["context"]
                         else:
                             try:
-                                actual_context = await llama_context(port, key)
+                                actual_context = await llama_context(port, key, require_vision=True) if spec.get("mmproj") else await llama_context(port, key)
                             except (httpx.HTTPError, TimeoutError):
                                 await asyncio.sleep(.35)
                                 continue
@@ -900,7 +947,7 @@ class DesktopModels(TideDeployment):
 
         model = items[0] if is_strata else spec["ref"]
         public = {"engine": spec["engine"], "model": model, "port": port, "name": plan["name"],
-                  "ref": spec["ref"], "context": actual_context}
+                  "ref": spec["ref"], "context": actual_context, "capability": "multimodal" if spec.get("mmproj") else "text"}
         if not is_strata:
             public.update(**cap.public(), maxOutputTokens=output_budget(actual_context),
                           requestedContext=plan.get("requestedContext", 0), backend=spec["backend"])
@@ -909,7 +956,7 @@ class DesktopModels(TideDeployment):
                           threads=spec["threads"])
         registered = self._registry()
         previous = registered.pop(spec["ref"], {})
-        registered[spec["ref"]] = {**previous, **{k: v for k, v in spec.items() if k not in ("expires", "modified", "size", "mirror")},
+        registered[spec["ref"]] = {**previous, **{k: v for k, v in spec.items() if k not in ("expires", "modified", "size", "mirror", "mmprojStamp")},
                                    **public, "configured": True, "acquisition": "ready"}
         if is_strata:
             registered[spec["ref"]]["storage"] = str(self.weights)
@@ -919,7 +966,7 @@ class DesktopModels(TideDeployment):
                                      model, key, lambda: job.owns(port),
                                      context_window=0 if is_strata else actual_context,
                                      output_budget=public.get("maxOutputTokens", 0),
-                                     owner_status=lambda: job.owner_status(port))
+                                     owner_status=lambda: job.owner_status(port), capability=public["capability"])
         publish(self.endpoint)
         lifecycle("ready", job, port=port, engine=spec["engine"])
         self.memory_watch = asyncio.create_task(self._watch_memory(
@@ -1000,8 +1047,8 @@ class DesktopModels(TideDeployment):
                 return {"busy": False, "issue": "unsupported"}
             return await self.reader.action(args.get("request"))
         if action == "discover":
-            items = await discover(args.get("port"))
-            return {**self._status(), "items": items}
+            items, capabilities = await discover_details(args.get("port"))
+            return {**self._status(), "items": items, "capabilities": capabilities}
         async with self.lock:
             if action == "status":
                 await self._refresh_device()
@@ -1054,10 +1101,25 @@ class DesktopModels(TideDeployment):
                                        args.get("context", saved.get("requestedContext", saved.get("recommendedContext") or 0)), reference=ref)
                 elif saved["engine"] == "strata":
                     picked = await asyncio.to_thread(tide_compact.import_path, saved["path"])
-                    await self._plan_tide_import(picked)
+                    await self._plan_tide_import(picked, vision_enabled=saved.get("visionEnabled", True))
                     self.spec["libraryRef"] = ref
                 else:
                     raise ValueError("尚无支持此文件格式的本机运行引擎。")
+                return self._status()
+            if action == "tide_vision_config":
+                if not self.plan or not self.spec.get("tideImport") or args.get("ticket") != self.plan["ticket"] or type(args.get("visionEnabled")) is not bool:
+                    raise ValueError("请先选择 Tide 部署计划。")
+                spec = self.spec
+                picked = await asyncio.to_thread(tide_compact.import_path, spec["path"])
+                if await asyncio.to_thread(tide_compact.stamp_path, picked) != spec["stamp"]:
+                    raise ValueError("所选文件已变化，请重新选择。")
+                await self._plan_tide_import(picked, vision_enabled=args["visionEnabled"])
+                if spec.get("libraryRef"): self.spec["libraryRef"] = spec["libraryRef"]
+                return self._status()
+            if action == "gguf_projector":
+                if not self.plan or self.spec.get("engine") != "llama" or args.get("ticket") != self.plan["ticket"] or self.spec["expires"] < time.monotonic():
+                    raise ValueError("请先选择 GGUF 部署计划。")
+                self._set_projector(args.get("path"), Path(self.spec["path"]))
                 return self._status()
             if action == "library_save_configuration":
                 if not self.plan or args.get("ticket") != self.plan["ticket"]:
@@ -1069,9 +1131,9 @@ class DesktopModels(TideDeployment):
                     cap = hub.MODELS[saved["hf"]].capability if saved.get("relocated") and saved.get("hf") in hub.MODELS else await asyncio.to_thread(read_context, Path(saved["path"]))
                     requested = cap.selected(args.get("context", self.plan.get("requestedContext", 0)))
                     saved.update(backend=self.spec["backend"], requestedContext=requested,
-                                 context=requested or self.plan.get("recommendedContext"))
+                                 context=requested or self.plan.get("recommendedContext"), mmproj=self.spec.get("mmproj", ""))
                 else:
-                    saved.update(tide=True, context=tide_compact.CTX, storage=str(self.weights))
+                    saved.update(tide=True, context=tide_compact.CTX, storage=str(self.weights), visionEnabled=self.spec.get("visionEnabled", True))
                 saved["configured"] = True
                 atomic_write_text(self.file, json.dumps(records, ensure_ascii=False))
                 self.plan, self.spec = None, {}
@@ -1093,11 +1155,12 @@ class DesktopModels(TideDeployment):
                 await self._hub_start(args)
                 return self._status()
             if action in ("tide_deploy", "tide_import"):
-                if set(args) - ({"action","path"} if action=="tide_import" else {"action"}) or (action=="tide_import" and not args.get("path")):
+                if set(args) - ({"action","path"} if action=="tide_import" else {"action","visionEnabled"}) or (action=="tide_import" and not args.get("path")):
                     raise ValueError("请选择支持的本机模型。")
                 picked = await asyncio.to_thread(tide_compact.import_path,args["path"]) if action=="tide_import" else None
                 if picked is None:
-                    await self._queue_tide()
+                    if type(args.get("visionEnabled", True)) is not bool: raise ValueError("视觉选项无效。")
+                    await self._queue_tide(vision_enabled=args.get("visionEnabled", True))
                 else:
                     await self._plan_tide_import(picked)
                 return self._status()
@@ -1122,7 +1185,7 @@ class DesktopModels(TideDeployment):
                     picked = await asyncio.to_thread(tide_compact.import_path, spec["path"])
                     if await asyncio.to_thread(tide_compact.stamp_path, picked) != spec["stamp"]:
                         raise ValueError("所选文件已变化，请重新选择。")
-                    await self._queue_tide(picked, library_ref=spec.get("libraryRef"))
+                    await self._queue_tide(picked, library_ref=spec.get("libraryRef"), vision_enabled=spec.get("visionEnabled", True))
                     return self._status()
                 if mirror:
                     spec = {**spec, "mirror": True}
@@ -1149,7 +1212,7 @@ class DesktopModels(TideDeployment):
                     if saved.get("tide"):
                         picked=await asyncio.to_thread(tide_compact.import_path,saved["path"]) if saved.get("path") else None
                         await self._queue_tide(picked, previous_ref=args["ref"] if saved.get("model") else None,
-                                               previous_digest=saved.get("strata_digest"), library_ref=args["ref"] if not saved.get("model") else None)
+                                               previous_digest=saved.get("strata_digest"), library_ref=args["ref"] if not saved.get("model") else None, vision_enabled=saved.get("visionEnabled", True))
                         return self._status()
                     if saved.get("hf") and not saved.get("relocated"):
                         await self._hub_start({"model": saved["hf"]}, saved=saved)
