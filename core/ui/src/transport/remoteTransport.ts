@@ -62,6 +62,7 @@ export class RemoteTransport implements LamToolsTransport {
   private statusRevision = 0
   private gapRevision = 0
   private hasConnected = false
+  private hasLiveTunnel = false
 
   constructor(private readonly expectedPeer?: string) {}
 
@@ -73,11 +74,15 @@ export class RemoteTransport implements LamToolsTransport {
     const gapRevision = this.gapRevision
     const reachable = await invoke<boolean>('p2p_probe').catch(() => false)
     if (!this.isCurrent(generation)) return
-    if (!reachable) {
+    // A foreground Core ping can time out while its authenticated Iroh
+    // tunnel is still alive. Refresh the selected link before deciding to
+    // redial, and let native Core probing recover degraded business state.
+    const ready = await this.refreshStatus(generation)
+    if (!this.isCurrent(generation)) return
+    if (!reachable && !this.hasLiveTunnel) {
       await this.recover(generation)
       return
     }
-    const ready = await this.refreshStatus(generation)
     if (ready && this.isCurrent(generation) && gapRevision === this.gapRevision) {
       this.emitGap('foreground')
     }
@@ -119,6 +124,7 @@ export class RemoteTransport implements LamToolsTransport {
         const phase = event.payload?.phase
         if (phase === 'lost') {
           this.statusRevision += 1
+          this.hasLiveTunnel = false
           this.setState('disconnected')
           void this.recover(generation)
         } else if (phase === 'connected' || phase === 'degraded' || phase === 'failed' || phase === 'timeout') {
@@ -155,9 +161,12 @@ export class RemoteTransport implements LamToolsTransport {
 
   private applyStatus(status: LayeredStatus): void {
     if ((status.peer || isUsable(status)) && !this.matchesPeer(status.peer)) {
+      this.hasLiveTunnel = false
       this.setState('disconnected')
       return
     }
+    this.hasLiveTunnel = status.connected === true || status.connecting === true ||
+      status.layers?.transport === true || status.view === 'degraded' || status.view === 'connecting' || isUsable(status)
     if (isUsable(status)) {
       const recovered = this.hasConnected && this.state !== 'connected'
       this.hasConnected = true
@@ -167,7 +176,7 @@ export class RemoteTransport implements LamToolsTransport {
     }
     // A live tunnel with a stopped Core is not ready, but redialing that
     // tunnel cannot restart Core. Wait for the native business-layer update.
-    if (status.connected || status.connecting || status.layers?.transport || status.view === 'degraded' || status.view === 'connecting') {
+    if (this.hasLiveTunnel) {
       this.setState(this.hasConnected ? 'reconnecting' : 'connecting')
     } else {
       this.setState(this.hasConnected ? 'disconnected' : 'connecting')
@@ -205,6 +214,7 @@ export class RemoteTransport implements LamToolsTransport {
     this.opening = null
     this.recovery = null
     this.hasConnected = false
+    this.hasLiveTunnel = false
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility)
     for (const unlisten of this.listeners) unlisten()
     this.listeners = []

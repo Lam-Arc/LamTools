@@ -27,6 +27,9 @@ use sunday_p2p::{encode_ticket, Client, Identity, PathKind, TrustStore, View};
 #[path = "strict_stop_hint.rs"]
 mod strict_stop_hint;
 
+#[path = "p2p_link_liveness.rs"]
+mod p2p_link_liveness;
+
 pub struct P2pState {
     dir: PathBuf,
     trust_updates: std::sync::Mutex<()>,
@@ -617,6 +620,32 @@ pub async fn p2p_connect(
     };
     #[cfg(not(target_os = "android"))]
     let _ = generation_on_entry;
+    // A queued AMBIENT resume can observe an old offline snapshot while a
+    // previous call has already published the same authenticated connection.
+    // Do not tear that live link down. Explicit pairing/switch/disconnect and
+    // exact interrupted viewer recovery keep their existing separate paths.
+    if !interactive && expected_previous_link_epoch.is_none() {
+        if let Some(peer) = expected_peer.as_deref() {
+            let inner = wait_for_preparation(&app, wait.as_ref(), "selected_state", preparation.state_wait(),
+                "正在读取当前设备连接，请稍后重试。", async { Ok(state.inner.lock().await) }).await?;
+            if let Some(op) = wait.as_ref() { op.active()?; }
+            if disconnect_serial != state.disconnect_serial.load(Ordering::Acquire) {
+                return Err("已断开本次连接".into());
+            }
+            if let Some(client) = inner.client.as_ref() {
+                let _trust = state.trust_guard();
+                let trusted = state.trust().is_ok_and(|store| store.is_trusted(peer) && !store.is_revoked(peer));
+                if p2p_link_liveness::reusable_ambient_client(client, peer, inner.client_epoch,
+                    state.generation.load(Ordering::Acquire), trusted) {
+                    return Ok(json!({
+                        "peer": peer,
+                        "name": client.peer_name,
+                        "resume": client.resume_ticket().ok(),
+                    }));
+                }
+            }
+        }
+    }
     // Only the actual serialized dial owns the connecting flag. A waiting
     // attempt which times out must not clear the current attempt's flag.
     state.connecting.store(true, Ordering::SeqCst);
@@ -1012,18 +1041,31 @@ fn cancel_connect_attempt(state: &P2pState, attempt: &str) -> Result<(), String>
     Ok(())
 }
 
-/// 说明：(探测失败只关闭被探测的旧连接，触发现有重连)。
+/// Probe Core readiness on the currently selected connection, not Iroh liveness.
 #[tauri::command]
 pub async fn p2p_probe(state: State<'_, Arc<P2pState>>) -> Result<bool, String> {
-    let client = state.inner.lock().await.client.clone();
+    let (client, epoch) = {
+        let inner = state.inner.lock().await;
+        (inner.client.clone(), inner.client_epoch)
+    };
     let Some(client) = client else { return Ok(false) };
-    if client.call_with_timeout("ping", json!({}), Duration::from_secs(5)).await.is_ok() {
+    let ready = p2p_link_liveness::probe_core(&client, p2p_link_liveness::core_probe_budget(client.rtt_ms())).await;
+    {
+        let inner = state.inner.lock().await;
+        if inner.client_epoch != epoch || epoch != Some(state.generation.load(Ordering::Acquire))
+            || !inner.client.as_ref().is_some_and(|selected| Arc::ptr_eq(selected, &client))
+            || !client.is_alive() {
+            // A stale foreground probe cannot mark a replacement or close it.
+            return Ok(false);
+        }
+        state.core_probed.store(true, Ordering::SeqCst);
+        state.core_ready.store(ready, Ordering::SeqCst);
+    }
+    if ready {
         let diagnostics = Arc::clone(&state.diagnostics);
         tauri::async_runtime::spawn(async move { let _ = diagnostics.upload(&client).await; });
-        return Ok(true);
     }
-    client.close();
-    Ok(false)
+    Ok(ready)
 }
 
 fn terminal_cause_code(cause: Option<sunday_p2p::link::ClientTerminalCause>) -> &'static str {
@@ -1586,19 +1628,20 @@ pub fn start_emitter(app: tauri::AppHandle, state: Arc<P2pState>) {
                 let generation = state.generation.load(Ordering::SeqCst);
                 let client = state.inner.lock().await.client.clone();
                 if let Some(client) = client {
+                    let budget = p2p_link_liveness::core_probe_budget(client.rtt_ms());
                     let (ready, resumed) = if state.business.load(Ordering::SeqCst) {
                         // Do not reinitialize a proved session or alter its cursor.
                         let ready = client
                             .call_with_timeout(
                                 "settings.get",
                                 json!({ "namespace": "core.onboarding" }),
-                                Duration::from_secs(5),
+                                budget,
                             )
                             .await
                             .is_ok();
                         (ready, true)
                     } else {
-                        client_workbench_probe(&client, Duration::from_secs(5)).await
+                        client_workbench_probe(&client, budget).await
                     };
                     let inner = state.inner.lock().await;
                     let same_client = inner
