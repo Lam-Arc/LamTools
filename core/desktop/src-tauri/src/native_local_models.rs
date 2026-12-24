@@ -198,3 +198,41 @@ mod dictation_tests {
         assert_eq!(serde_json::to_value(realtime).unwrap(), begin);
     }
 }
+
+#[tauri::command]
+pub async fn native_sunday_api(
+    webview: tauri::Webview,
+    state: tauri::State<'_, crate::BackendState>,
+    action: String,
+) -> Result<Value, String> {
+    if webview.label() != "main" || !matches!(action.as_str(), "status" | "reveal" | "rotate" | "export_skills") {
+        return Err("Invalid Sunday API settings request".into());
+    }
+    let base = crate::get_api_base(state)?;
+    let destination = if action == "export_skills" {
+        let Some(file) = rfd::AsyncFileDialog::new().set_file_name("sunday-api-skills.zip")
+            .add_filter("ZIP", &["zip"]).save_file().await else {
+            return Ok(json!({"cancelled": true}));
+        };
+        Some(file.path().to_owned())
+    } else { None };
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut result = http::request_owned(
+            &base, "/api/core/sunday-api-settings", json!({"action": action}),
+            std::time::Duration::from_secs(15),
+        )?;
+        if let Some(destination) = destination {
+            use base64::Engine as _;
+            use std::io::Write;
+            let raw = result.get("zip_base64").and_then(Value::as_str).ok_or("Invalid skill archive")?;
+            let data = base64::engine::general_purpose::STANDARD.decode(raw).map_err(|e| e.to_string())?;
+            let mut file = std::fs::OpenOptions::new().write(true).create_new(true)
+                .open(&destination).map_err(|e| e.to_string())?;
+            file.write_all(&data).map_err(|e| e.to_string())?;
+            file.sync_all().map_err(|e| e.to_string())?;
+            result = json!({"saved":destination.to_string_lossy()});
+        }
+        result["base_url"] = json!(base);
+        Ok(result)
+    }).await.map_err(|_| "Sunday API unavailable".to_owned())?
+}

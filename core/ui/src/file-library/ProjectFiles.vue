@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiSelect from '@/components/UiSelect.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ArrowDownToLine, ArrowUpFromLine, ArrowLeft, ClipboardPaste, Copy, Ellipsis, FileText, Folder, FolderOpen, ListChecks, PencilLine, RotateCcw, RotateCw, Save, Search, Share2, SlidersHorizontal, Star, Tag, Trash2, X  } from 'lucide-vue-next'
@@ -421,16 +422,15 @@ defineExpose({ hasUnsavedChanges: () => dirty.value, isBusy: () => busy.value &&
     </div>
     <div v-if="moreOpen" class="file-library-project__popup file-library-project__location" role="group" aria-label="文件位置">
       <label v-if="!fixedOwner">原件设备
-        <select v-model="source" :disabled="busy || dirty" @change="leaveSelection">
-          <option value="local">此设备</option>
-          <option v-if="peer" value="paired">已配对的电脑</option>
-        </select>
+        <UiSelect :model-value="source" :options="[{ value: 'local', label: '此设备' }, ...(peer ? [{ value: 'paired', label: '已配对的电脑' }] : [])]"
+          :disabled="busy || dirty" aria-label="原件设备" :menu-min-width="160"
+          @update:model-value="source = $event === 'paired' ? 'paired' : 'local'; leaveSelection()" />
       </label>
       <label v-if="!fixedProject">项目
-        <select data-file-library-project v-model="projectId" :disabled="busy || dirty" @change="leaveSelection(); onProject()">
-          <option value="">请选择项目</option>
-          <option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option>
-        </select>
+        <UiSelect data-file-library-project :model-value="projectId" :disabled="busy || dirty" aria-label="项目"
+          :options="[{ value: '', label: '请选择项目' }, ...projects.map(project => ({ value: project.id, label: project.name }))]"
+          :search-placeholder="projects.length > 8 ? '搜索项目' : undefined" :menu-min-width="160"
+          @update:model-value="projectId = $event; leaveSelection(); onProject()" />
       </label>
       <button class="file-library-project__control" type="button" :disabled="busy || dirty"
         @click="projectId ? list(directory) : loadProjects(); moreOpen = false">
@@ -628,14 +628,10 @@ defineExpose({ hasUnsavedChanges: () => dirty.value, isBusy: () => busy.value &&
   max-width: calc(100% - 24px); border-radius: 14px; padding: 4px;
 }
 .file-library-project__location {
-  display: grid; gap: var(--space-2, 8px); width: min(235px, 70vw); padding: var(--space-3, 12px);
+  display: grid; gap: var(--space-2, 8px); width: min(235px, 70vw); padding: var(--space-3, 12px); --ui-select-layer: var(--z-toast, 800);
 }
 .file-library-project__location label { display: grid; gap: var(--space-1, 4px); min-width: 0; }
-.file-library-project__location select {
-  width: 100%; min-height: 42px; padding: 0 var(--space-2, 8px); font: inherit; color: inherit;
-  background: var(--theme-main-background, var(--panel)); border: 1px solid var(--theme-main-border, var(--line));
-  border-radius: var(--radius-sm, 6px);
-}
+.file-library-project__location :deep(.ui-select-trigger) { width: 100%; min-height: 42px; font: inherit; }
 .file-library-project__location > button { justify-self: end; }
 .file-library-project__list { min-width: 0; min-height: 0; flex: 1 1 auto; overflow: auto; }
 .file-library-project__choose, .file-library-project__editor-actions > button { min-height: 54px; padding-inline: 12px; }

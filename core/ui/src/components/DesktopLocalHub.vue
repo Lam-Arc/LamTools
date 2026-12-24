@@ -10,6 +10,7 @@ export interface HubModel {
 </script>
 
 <script setup lang="ts">
+import UiSelect from '@/components/UiSelect.vue'
 // (只验证所选版本的公开元数据；一键操作严格绑定显示的下载量与配置。)
 import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
 import { Check, ChevronDown, Cloud, CloudOff, Download, LoaderCircle, Power, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
@@ -143,10 +144,9 @@ onUnmounted(() => { seq++ })
       </p>
       <label v-if="pick.contextOptions?.length" class="hub-context hub-inline">
         <span>{{ t('分配上下文') }}</span>
-        <select v-model="context" data-hub-context :disabled="disabled">
-          <option value="0">{{ t('自动') }} · {{ ctx(pick.context) }}</option>
-          <option v-for="n in pick.contextOptions" :key="n" :value="String(n)">{{ ctx(n) }}</option>
-        </select>
+        <UiSelect v-model="context" data-hub-context class="hub-context-select" :disabled="disabled"
+          :options="[{ value: '0', label: t('自动') + ' · ' + ctx(pick.context) }, ...pick.contextOptions.map(n => ({ value: String(n), label: ctx(n) }))]"
+          :aria-label="t('上下文')" :menu-min-width="130" />
       </label>
       <p v-if="pick.contextNative">
         {{ t('原生') }} {{ ctx(pick.contextNative) }}
@@ -208,7 +208,7 @@ onUnmounted(() => { seq++ })
 .hub-row, .hub-inline, .hub-filters { flex-wrap: wrap; }
 .hub-row { justify-content: space-between; }
 .hub-context { justify-content: space-between; color: var(--lm-ink); font-size: 13px; }
-.hub-context select { font: inherit; color: inherit; background: var(--lm-card, transparent); padding: 5px 8px; border: 1px solid var(--lm-edge); border-radius: 16px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.hub-context-select { min-width: min(128px, 100%); max-width: 100%; }
 .hub-retry { width: 26px; height: 26px; justify-content: center; border-radius: 50%; corner-shape: round; }
 .hub-hero {
   position: relative; overflow: clip; display: flex; align-items: center; isolation: isolate;

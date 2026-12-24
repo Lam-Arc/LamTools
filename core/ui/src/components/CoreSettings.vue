@@ -46,6 +46,7 @@
           <template #default="{ activeSection }">
       <section v-if="activeSection === 'general'" class="settings-panel">
         <CoreGeneralEditor :request-rpc="requestRpc || defaultRequestRpc" :platform="commandShellPlatform" />
+        <SundayApiSettings v-if="commandShellPlatform === 'windows' && hasSplitNative()" />
         <!-- user:"加「手机悬浮环」开关与授权入口，必须用 platform === 'mobile' 守卫"+
              (桌面端没有悬浮窗权限这回事，整块只在手机上出现。) -->
         <div
@@ -108,7 +109,7 @@
         <CorePetEditor />
       </section>
 
-      <section v-if="activeSection === 'models'" class="settings-panel models-panel">
+      <section v-if="activeSection === 'models'" class="settings-panel models-panel" :class="{ 'models-panel--catalog': modelsView === 'catalog' }">
         <!-- user:“类似此处就重复显示了“模型”，其余项同理”+(有分区导航时直接显示目录与调用台切换)。 -->
         <header v-if="!isMobileSettings" class="settings-title" data-section-heading>
           <h1>{{ t("模型与供应商") }}</h1>
@@ -671,6 +672,7 @@ import {
 } from '@/helpers/messageStreamStyle.ts'
 import CoreSubAgentEditor from '@/components/CoreSubAgentEditor.vue'
 import CoreGeneralEditor from '@/components/CoreGeneralEditor.vue'
+import SundayApiSettings from '@/components/settings/SundayApiSettings.vue'
 import RemoteConnectionPanel from '@/components/RemoteConnectionPanel.vue'
 import {
   enterSmallWindow,

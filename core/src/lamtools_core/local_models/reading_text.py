@@ -116,7 +116,7 @@ def plan(text: str, style: str = "auto") -> list[Clause]:
     return parts
 
 
-def passages(text: str, style: str = "auto") -> list[Clause]:
+def passages(text: str, style: str = "auto", *, paragraph_pause_ms: int | None = None) -> list[Clause]:
     """Give the expressive model the full conversation beat, not one prompt per comma."""
     if style not in ("auto", *STYLES):
         raise ValueError("invalid")
@@ -130,7 +130,7 @@ def passages(text: str, style: str = "auto") -> list[Clause]:
         # paragraph a breath; compact lists should still sound like a list.
         if segments:
             prev = segments[-1]
-            pause = 440 if blank or len(prev.text) >= 32 else 230
+            pause = (round(paragraph_pause_ms * 1.4) if blank else paragraph_pause_ms) if paragraph_pause_ms is not None else (440 if blank or len(prev.text) >= 32 else 230)
             segments[-1] = Clause(prev.text, prev.style, pause)
         blank = False
         start = 0

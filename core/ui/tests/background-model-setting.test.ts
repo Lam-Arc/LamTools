@@ -24,6 +24,12 @@ test('the model catalog saves a background model and can return to following cha
   })
   await flushPromises()
   const picker = wrapper.findAllComponents(UiSelect).find((select) => select.attributes('data-background-model') !== undefined)!
+  const help = wrapper.get('.mc-background-help').element as HTMLDetailsElement
+  expect(help.open).toBe(false)
+  help.open = true
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  expect(help.open).toBe(false)
+  expect(wrapper.get('.mc-secondary').find('[data-background-model]').exists()).toBe(true)
   expect(picker.props('modelValue')).toBe('missing')
   expect(picker.props('options').map((option) => option.value)).toEqual(['', 'missing', 'text'])
 

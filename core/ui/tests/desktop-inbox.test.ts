@@ -69,7 +69,12 @@ describe('desktop inbox', () => {
       } })
       await card.get('button').trigger('click')
       await flushPromises()
-      await card.get('select').setValue('p1')
+      await card.get('.ui-select-trigger').trigger('click')
+      await flushPromises()
+      const option = [...document.querySelectorAll<HTMLButtonElement>('.ui-select-menu .ui-select-option')].find(node => node.textContent?.trim() === '示例')!
+      expect(option).toBeTruthy()
+      option.click()
+      await flushPromises()
       await card.get('form').trigger('submit')
       await flushPromises()
       expect(invoke).toHaveBeenCalledWith('p2p_inbox_receipt', { id: 'x', expectedPeer: 'phone' })

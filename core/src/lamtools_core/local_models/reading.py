@@ -19,6 +19,7 @@ import httpx
 from lamtools_voice import reading_engine as engine, sunday_trained_voice as trained
 
 from .reading_text import Clause, STYLES, passages, plan
+from ..config.root import atomic_write_text
 from . import studio_assets
 from .studio_speech import Studio
 from .speech_download import USER_CANCEL_SPEECH_DOWNLOAD
@@ -94,6 +95,43 @@ class Reader:
         self._serial = threading.Lock()
         self._closed = False
         self._expire: asyncio.TimerHandle | None = None
+
+    def _preferences(self, req: dict) -> dict:
+        # Canonical user defaults, shared by the API and the real desktop Reader.
+        # A legacy renderer can initialize this once without overwriting an API write.
+        path = self.root / "reading-preferences.json"
+        defaults = {"voice": None, "style": "auto", "rate": 1}
+        try:
+            stored = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            stored = None
+        if stored is not None and not isinstance(stored, dict):
+            raise ValueError("Invalid stored reading preferences")
+        if req.get("kind") == "preferences_get":
+            if set(req) != {"kind"}:
+                raise ValueError("Unexpected reading preference arguments")
+            return {"configured": stored is not None, "preferences": stored or defaults}
+        if set(req) - {"kind", "preferences", "if_empty"} or type(req.get("if_empty", False)) is not bool:
+            raise ValueError("Unexpected reading preference arguments")
+        patch = req.get("preferences")
+        if not isinstance(patch, dict) or not patch or set(patch) - set(defaults):
+            raise ValueError("Reading preferences must contain voice, style or rate")
+        if req.get("if_empty") and stored is not None:
+            return {"configured": True, "preferences": stored}
+        merged = {**defaults, **(stored or {}), **patch}
+        voice, style, rate = merged["voice"], merged["style"], merged["rate"]
+        # Preserve a retired choice during migration, as the existing UI does.
+        if voice is not None and (not isinstance(voice, str) or not (
+            voice == "star" or voice in trained.VOICE_IDS or voice in engine.VOICES
+            or re.fullmatch(r"user_[0-9a-f]{32}", voice)
+        )):
+            raise ValueError("Unknown reading voice")
+        if style not in ("auto", *STYLES) or type(rate) not in (float, int) or rate not in (.75, .9, 1, 1.1, 1.25, 1.5):
+            raise ValueError("Unsupported reading style or rate")
+        if voice is None or voice not in engine.VOICES:
+            merged["rate"] = max(.9, min(1.1, rate))
+        atomic_write_text(path, json.dumps(merged, ensure_ascii=False))
+        return {"configured": True, "preferences": merged}
 
     def _progress_report(self, phase: str, percent: int):
         self._phase, self._progress = phase, percent
@@ -293,7 +331,12 @@ class Reader:
 
     async def _start(self, req: dict, *, streaming: bool = False, exporting: bool = False):
         keys = {"kind", "id", "voice", "style", "rate"}
-        if set(req) != (keys if streaming else keys | {"text", "offset"}):
+        required = keys if streaming else keys | {"text", "offset"}
+        optional = {"paragraph_pause_ms"} if exporting else set()
+        if not required <= set(req) <= required | optional:
+            return _error("invalid")
+        paragraph_pause_ms = req.get("paragraph_pause_ms", 1000) if exporting else None
+        if exporting and (type(paragraph_pause_ms) is not int or not 0 <= paragraph_pause_ms <= 3000):
             return _error("invalid")
         voice, style, rate = req["voice"], req["style"], req["rate"]
         text, offset = req.get("text", ""), req.get("offset", 0)
@@ -311,7 +354,7 @@ class Reader:
         clauses: list[Clause] = []
         if not streaming:
             try:
-                clauses = passages(text, style)
+                clauses = passages(text, style, paragraph_pause_ms=paragraph_pause_ms)
             except ValueError as exc:
                 return _error(str(exc))
             if offset >= len(clauses):
@@ -484,6 +527,8 @@ class Reader:
         if self._closed or not isinstance(req, dict):
             return _error("invalid")
         kind = req.get("kind")
+        if kind in ("preferences_get", "preferences_set"):
+            return self._preferences(req)
         if isinstance(kind, str) and kind.startswith("workshop_"):
             if kind in {"workshop_prepare", "workshop_download_prepare", "workshop_import_assets"}:
                 async with self._install_gate:
@@ -493,7 +538,10 @@ class Reader:
             if kind == "workshop_download_status" and set(req) == {"kind"} and self._busy():
                 return {"setup": {"state": "waiting_for_playback"}, "busy": False}
             if kind != "workshop_start":
-                return await self.workshop.action(req)
+                result = await self.workshop.action(req)
+                if kind == "workshop_apply" and not result.get("issue") and req.get("voice"):
+                    result = {**result, **self._preferences({"kind": "preferences_set", "preferences": {"voice": req["voice"]}})}
+                return result
             if self._workshop_starting or self.workshop.busy() or (self.session and self.session.use_studio):
                 return _error("busy")
             self._workshop_starting = True

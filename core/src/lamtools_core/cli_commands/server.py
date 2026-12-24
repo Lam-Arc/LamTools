@@ -7,6 +7,7 @@ import argparse
 import httpx
 import json
 import logging
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -67,9 +68,12 @@ async def cmd_serve(args: argparse.Namespace) -> int:
         public_host = "127.0.0.1" if bind_host == "0.0.0.0" else "::1" if bind_host == "::" else bind_host
         public_host = f"[{public_host}]" if ":" in public_host else public_host
         app_kwargs["advertised_url"] = f"{'https' if certfile else 'http'}://{public_host}:{args.port}/"
-    app = create_core_agent_http_app(**app_kwargs)
     url_host = f"[{bind_host}]" if ":" in bind_host else bind_host
     url = f"{'https' if certfile else 'http'}://{url_host}:{args.port}"
+    if 0 < args.port <= 65535:
+        local_host = "127.0.0.1" if bind_host == "0.0.0.0" else "[::1]" if bind_host == "::" else url_host
+        os.environ["SUNDAY_CAPABILITY_BASE_URL"] = f"{'https' if certfile else 'http'}://{local_host}:{args.port}"
+    app = create_core_agent_http_app(**app_kwargs)
     _print_live_result(args, {"url": url}, f"serving {url}")
     server_kwargs = {"host": bind_host, "port": args.port, "reload": bool(args.reload), "proxy_headers": False}
     if certfile:

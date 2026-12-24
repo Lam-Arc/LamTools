@@ -190,3 +190,18 @@ async def test_arrange_operation_approves_observer_content_and_reconciles_runtim
     ).hexdigest()
     assert result.payload["job"]["observer_runtime"] == {"status": "running"}
     assert wakes == ["wake"]
+
+@pytest.mark.asyncio
+async def test_arrange_health_routes_to_runner_callback() -> None:
+    state = {"alive": True, "consecutive_failures": 0}
+    catalog = OperationCatalog()
+    register_durable_operations(
+        catalog, goal_manager=GoalManager(InMemoryGoalStore()),
+        arrange_manager=ArrangeManager(InMemoryArrangeStore()),
+        arrange_health=lambda: dict(state),
+    )
+    assert (await catalog.execute("arrange.health")).payload["health"]["status"] == "ready"
+    state["consecutive_failures"] = 2
+    assert (await catalog.execute("arrange.health")).payload["health"]["status"] == "degraded"
+    state["alive"] = False
+    assert (await catalog.execute("arrange.health")).payload["health"]["status"] == "failed"

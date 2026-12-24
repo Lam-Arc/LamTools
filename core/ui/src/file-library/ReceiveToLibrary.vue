@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiSelect from '@/components/UiSelect.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import { ref } from 'vue'
 import { fileLibraryClient, type FileHostInvoke, type FileProject, type ReceiptInput } from './client'
@@ -72,10 +73,9 @@ async function submit(): Promise<void> {
     <form v-if="open" class="received-library__target" @submit.prevent="submit">
       <label>
         目标项目
-        <select v-model="projectId" :disabled="loading || submitting">
-          <option value="">{{ loading ? '正在读取本机项目…' : '请选择' }}</option>
-          <option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option>
-        </select>
+        <UiSelect v-model="projectId" :disabled="loading || submitting" aria-label="目标项目"
+          :options="[{ value: '', label: loading ? '正在读取本机项目…' : '请选择' }, ...projects.map(project => ({ value: project.id, label: project.name }))]"
+          :search-placeholder="projects.length > 8 ? '搜索项目' : undefined" :menu-min-width="160" />
       </label>
       <button type="submit" class="btn btn--primary" :disabled="!projectId || submitting">
         {{ submitting ? '正在入库…' : '确认入库' }}
@@ -89,6 +89,7 @@ async function submit(): Promise<void> {
 <style scoped>
 .received-library { display: grid; gap: var(--space-2, 8px); align-items: start; }
 .received-library__target { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2, 8px); }
-.received-library label { display: grid; gap: var(--space-1, 4px); }
+.received-library label { display: grid; gap: var(--space-1, 4px); min-width: min(160px, 100%); max-width: 100%; --ui-select-layer: calc(var(--z-fullscreen, 900) + 1); }
+.received-library label :deep(.ui-select-trigger) { min-height: 42px; }
 .received-library p { margin: 0; font-size: 0.85em; }
 </style>

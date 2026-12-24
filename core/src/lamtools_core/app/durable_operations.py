@@ -233,7 +233,7 @@ def register_durable_operations(
     async def arrange_cancel(request: OperationRequest) -> OperationResult:
         return await arrange_status(request, "cancelled")
 
-    async def arrange_health(request: OperationRequest) -> OperationResult:
+    async def arrange_health_op(request: OperationRequest) -> OperationResult:
         # user:“后台调度器异常自愈及健康检查”+(必须能读到循环存活、容量、
         # 在跑数、队列深度与最近错误，而不是只看 HTTP 是否返回 200)。
         if arrange_health is None:
@@ -371,7 +371,7 @@ def register_durable_operations(
         "arrange.signal": arrange_signal,
         "arrange.occurrence.get": arrange_occurrence_get,
         "arrange.occurrence.list": arrange_occurrence_list,
-        "arrange.health": arrange_health,
+        "arrange.health": arrange_health_op,
         "observer.status": observer_status_op,
         "observer.rearm": observer_rearm_op,
     }

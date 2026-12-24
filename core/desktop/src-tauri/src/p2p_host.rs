@@ -433,6 +433,9 @@ pub struct P2pHostState {
     child: Arc<Mutex<Option<TransportProcess>>>,
     serve_epoch: Arc<Mutex<u64>>,
     startup: Arc<Mutex<()>>,
+    // Serialize explicit code reads/renewals from either UI or API, so concurrent
+    // renewals cannot both claim the same native revision.
+    pairing_ticket_request: Arc<Mutex<()>>,
     pairing_code: PairingCodeSlot,
     desktop_replies: DesktopReplies,
     local_password_replies: LocalPasswordReplies,
@@ -1436,18 +1439,27 @@ pub async fn p2p_ticket(
     state: tauri::State<'_, P2pHostState>,
 ) -> Result<Value, String> {
     let host = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let (_, port) = ensure_child(&api_base, &host, true)?;
-        // user:“三项全做”+(本次启动和换码不修改开机选项，只有显式设置才写入偏好)。
-        let code = if renew == Some(true) {
-            renew_pairing_code(&host)?
-        } else {
-            host.pairing_code()
-        };
-        Ok(json!({ "ticket": code.ticket,  "expiresAt": code.expires_at, "persistentPairing": code.expires_at == PERSISTENT_INVITE_EXPIRY, "pairingCodeRevision": code.revision, "port": port }))
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || pairing_ticket(&api_base, renew, &host))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Shared blocking entry for the existing desktop IPC and the authenticated
+/// Sunday API. Both get or rotate the real running transport's pairing code.
+pub(crate) fn pairing_ticket(api_base: &str, renew: Option<bool>, host: &P2pHostState) -> Result<Value, String> {
+    let _request = host.pairing_ticket_request.lock().map_err(|_| "Pairing ticket request lock failed")?;
+    let (_, port) = ensure_child(api_base, host, true)?;
+    // user:“三项全做”+(本次启动和换码不修改开机选项，只有显式设置才写入偏好)。
+    let code = if renew == Some(true) {
+        renew_pairing_code(host)?
+    } else {
+        host.pairing_code()
+    };
+    Ok(pairing_ticket_payload(code, port))
+}
+
+fn pairing_ticket_payload(code: PairingCode, port: u16) -> Value {
+    json!({ "ticket": code.ticket, "expiresAt": code.expires_at, "persistentPairing": code.expires_at == PERSISTENT_INVITE_EXPIRY, "pairingCodeRevision": code.revision, "port": port })
 }
 
 fn renew_pairing_code(state: &P2pHostState) -> Result<PairingCode, String> {
@@ -2071,7 +2083,7 @@ pub fn start_emitter(app: tauri::AppHandle, state: P2pHostState) {
 }
 
 /// 现在这一刻给界面看的快照（只在真的变了才被推出去）。
-fn snapshot_now(state: &P2pHostState) -> Value {
+pub(crate) fn snapshot_now(state: &P2pHostState) -> Value {
     let (generation, was_running, _, port, _, old_peers) = transport_status(state);
     // 没人连的时候不探 Core：空转时一次端口连接都不该有。
     let core = if old_peers.is_empty() || !was_running {
@@ -2476,6 +2488,19 @@ pub fn p2p_reveal_path(path: String) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairing_ticket_payload_preserves_native_fields() {
+        let code = PairingCode { ticket: "fixture-only".into(), expires_at: PERSISTENT_INVITE_EXPIRY, revision: 17 };
+        assert_eq!(pairing_ticket_payload(code, 58348), json!({
+            "ticket": "fixture-only", "expiresAt": PERSISTENT_INVITE_EXPIRY,
+            "persistentPairing": true, "pairingCodeRevision": 17, "port": 58348,
+        }));
+        let code = PairingCode { ticket: "fixture-only-next".into(), expires_at: 1800000000, revision: 18 };
+        let next = pairing_ticket_payload(code, 58348);
+        assert_eq!(next["persistentPairing"], false);
+        assert_eq!(next["pairingCodeRevision"], 18);
+    }
 
     fn transfer(id: &str, percent: u8, state: &str) -> TransferInfo {
         TransferInfo {
@@ -3206,7 +3231,7 @@ fn peer0_host_job_closes_transport_without_explicit_shutdown() {
     let mut command = Command::new("powershell.exe");
     command.args(["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 60"])
         .creation_flags(0x0800_0000);
-    let TransportProcess { process: mut child, _job: job } = TransportProcess::spawn(&mut command).unwrap();
+    let TransportProcess { process: mut child, _job: job, .. } = TransportProcess::spawn(&mut command).unwrap();
     assert!(child.try_wait().unwrap().is_none());
 
     // Windows closes the host's job handle even on a forced exit, without running Rust cleanup.

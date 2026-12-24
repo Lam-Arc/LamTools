@@ -1,3 +1,4 @@
+import UiSelect from '@/components/UiSelect.vue'
 // user:“最有情感，最快，性能最好”+(同一时间只有一条答复在响；消息切换、暂停、取消和首次下载都有明确边界)。
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -70,7 +71,7 @@ describe('desktop answer reading', () => {
   it('shows sunday for the unchanged star voice in the reply control', () => {
     const w = mount(ReplyReader, { props: { text: '朗读预览', preview: true } })
     wrappers.push(w)
-    expect(w.get('[data-reader-voice] option[value="star"]').text()).toBe('sunday')
+    expect(w.get('[data-reader-voice] .ui-select-trigger').text()).toBe('sunday')
     expect(send).not.toHaveBeenCalled()
   })
   it('keeps prose, not executable blocks, hidden links or attachment targets', () => {
@@ -654,7 +655,8 @@ it('keeps the selected imported voice in the ordinary reader and installs only s
   const w = render()
   await w.get('[data-reader-play]').trigger('click')
   await flushPromises()
-  expect((w.get('[data-reader-pack]').element as HTMLSelectElement).value).toBe(id)
+  expect(w.get('[data-reader-pack] .ui-select-trigger').text()).toBe('我的音色')
+  expect(w.getComponent<typeof UiSelect>('[data-reader-pack]').props('modelValue')).toBe(id)
   expect(w.text()).toContain('共享底模')
   expect(installed).toBe(false)
   expect(send.mock.calls.some(([, args]) => args.request.kind === 'start')).toBe(false)

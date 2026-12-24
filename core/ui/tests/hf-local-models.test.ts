@@ -1,6 +1,7 @@
 // (能先看适配依据，明确点击才下载，不替用户切默认模型。)
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import UiSelect from "@/components/UiSelect.vue"
 import DesktopLocalModels from '@/components/DesktopLocalModels.vue'
 import { splitNative } from '@/split/native'
 vi.mock('@/split/native', async (original) => ({
@@ -45,7 +46,12 @@ it('connects anonymously without starting a download, then sends only the select
   await hub.get('[data-hub-start]').trigger('click')
   await flushPromises()
   expect(bridge.mock.calls.at(-1)?.[1]).toEqual({ action: 'hub_deploy', model: 'q3-8', ticket: 'pinned', mirror: false })
-  await hub.get('[data-hub-context]').setValue('65536')
+  await app.getComponent<typeof UiSelect>('[data-hub-context]').get('.ui-select-trigger').trigger('click')
+  await flushPromises()
+  const contextOption = [...document.querySelectorAll<HTMLButtonElement>('.ui-select-menu .ui-select-option')].find(item => item.textContent?.trim() === '64K')!
+  expect(contextOption).toBeTruthy()
+  contextOption.click()
+  await flushPromises()
   expect(hub.get('.hub-engine').text()).toContain('64K')
   await hub.get('[data-hub-start]').trigger('click')
   await flushPromises()

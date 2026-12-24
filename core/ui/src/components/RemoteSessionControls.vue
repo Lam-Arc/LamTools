@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiSelect from '@/components/UiSelect.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import { ArrowLeft, ChevronRight, Eye, Expand, FileUp, Gamepad2, Gauge, Globe2, Keyboard, LockKeyhole, Maximize, Mic, Monitor, Mouse, Power, RotateCw, SlidersHorizontal, Unplug, X  } from 'lucide-vue-next'
 import { computed, nextTick, ref } from 'vue'
@@ -98,8 +99,26 @@ const manualRates = [1, 2, 4, 8, 12, 16]
 const qualityValue = computed(() => canSetBitrate.value && props.videoBitrateOverride != null
   ? `bitrate:${props.videoBitrateOverride}` : props.preset)
 
-function changeQuality(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
+const qualityOptions = computed(() => {
+  if (props.originalNative) return [{ value: '', label: '本次不可调整' }]
+  const presets = qualityPresets.value.map(item => ({
+    value: item.id,
+    label: item.text + (canSetBitrate.value ? ' · 自动' : '')
+      + (canSetBitrate.value && props.videoBitrateOverride === null && item.id === props.preset && props.videoBitrateTarget
+        ? ' ' + props.videoBitrateTarget / 1_000_000 + ' Mbps' : ''),
+  }))
+  if (!canSetBitrate.value) return presets
+  const rates = manualRates.map(mbps => ({ value: 'bitrate:' + mbps * 1_000_000, label: mbps + ' Mbps', group: '手动码率' }))
+  if (props.videoBitrateOverride != null && !manualRates.includes(props.videoBitrateOverride / 1_000_000)) {
+    rates.push({ value: 'bitrate:' + props.videoBitrateOverride, label: props.videoBitrateOverride / 1_000_000 + ' Mbps', group: '手动码率' })
+  }
+  return [...presets, ...rates]
+})
+const monitorOptions = computed(() => props.originalNative
+  ? [{ value: 'unknown', label: '未确认显示器' }]
+  : [{ value: '', label: '主屏幕' }, ...props.displays.map((display, i) => ({ value: String(display.id), label: '屏幕 ' + (i + 1) + ' · ' + display.width + '×' + display.height }))])
+
+function changeQuality(value: string) {
   if (qualityPresets.value.some(item => item.id === value)) {
     emit('display', props.monitor, value, undefined, canSetBitrate.value ? null : undefined)
   } else if (canSetBitrate.value && value.startsWith('bitrate:')) {
@@ -176,24 +195,13 @@ function submitSystemAction() {
             <small v-else>正在读取…</small>
           </div>
           <label class="remote-row"><span>码率（画质）</span>
-            <select aria-label="码率（画质）" :value="originalNative ? '' : qualityValue" :disabled="originalNative || !enhanced || displayBusy" @change="changeQuality">
-              <option v-if="originalNative" value="">本次不可调整</option>
-              <option v-for="item in qualityPresets" :key="item.id" :value="item.id">
-                {{ item.text }}{{ canSetBitrate ? ' · 自动' : '' }}{{ canSetBitrate && videoBitrateOverride === null && item.id === preset && videoBitrateTarget ? ' ' + videoBitrateTarget / 1_000_000 + ' Mbps' : '' }}
-              </option>
-              <optgroup v-if="canSetBitrate" label="手动码率">
-                <option v-for="mbps in manualRates" :key="mbps" :value="'bitrate:' + mbps * 1_000_000">{{ mbps }} Mbps</option>
-                <option v-if="videoBitrateOverride != null && !manualRates.includes(videoBitrateOverride / 1_000_000)"
-                  :value="'bitrate:' + videoBitrateOverride">{{ videoBitrateOverride / 1_000_000 }} Mbps</option>
-              </optgroup>
-            </select>
+            <UiSelect aria-label="码率（画质）" class="remote-select" :model-value="originalNative ? '' : qualityValue"
+              :options="qualityOptions" :disabled="originalNative || !enhanced || displayBusy" :menu-min-width="248" @update:model-value="changeQuality" />
           </label>
           <label class="remote-row"><span>显示器</span>
-            <select aria-label="显示器" :value="originalNative ? 'unknown' : (monitor ?? '')" :disabled="originalNative || displayBusy || !displays.length" @change="emit('display', ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value), preset)">
-              <option v-if="originalNative" value="unknown">未确认显示器</option>
-              <option value="">主屏幕</option>
-              <option v-for="(display, i) in displays" :key="display.id" :value="display.id">屏幕 {{ i+1 }} · {{ display.width }}×{{ display.height }}</option>
-            </select>
+            <UiSelect aria-label="显示器" class="remote-select" :model-value="originalNative ? 'unknown' : String(monitor ?? '')"
+              :options="monitorOptions" :disabled="originalNative || displayBusy || !displays.length" :menu-min-width="248"
+              @update:model-value="emit('display', $event === '' ? null : Number($event), preset)" />
           </label>
         </div>
       </template>
@@ -307,7 +315,7 @@ function submitSystemAction() {
 .remote-sheet__head { flex:none; display:grid; grid-template-columns:44px 1fr 44px; align-items:center; padding:2px 10px; border-bottom:1px solid #394250; }
 .remote-sheet__head h3 { margin:0; text-align:center; font-size:15px; font-weight:650; }
 .remote-sheet button { color:inherit; font-family:inherit; cursor:pointer; }
-.remote-sheet button:focus-visible, .remote-sheet input:focus-visible, .remote-sheet select:focus-visible { outline:2px solid #a3c5ff; outline-offset:-2px; }
+.remote-sheet button:focus-visible, .remote-sheet input:focus-visible, .remote-sheet :deep(.ui-select-trigger:focus-visible) { outline:2px solid #a3c5ff; outline-offset:-2px; }
 .remote-sheet button:disabled { opacity:.45; cursor:default; }
 /* user:“如是高亮，请作为大圆角”+(用跟随按钮圆角的按压反馈替代系统蓝色触摸底色) */
 .remote-sheet__head button {
@@ -340,7 +348,7 @@ function submitSystemAction() {
 .remote-row input[type=checkbox]::before { content:''; width:15px; height:15px; border-radius:50%; corner-shape: round; background:#e9f1ff; }
 .remote-row input[type=checkbox]:checked { background:#2e589b; border-color:#799de2; justify-items:end; }
 .remote-row input[type=checkbox]:disabled { opacity:.45; cursor:default; }
-.remote-row select, .remote-row button { min-height:38px; border-radius:var(--remote-control-radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); border:1px solid #52627a; background:#222c3c; color:#f3f6fc; padding:4px 8px; }
+.remote-row button { min-height:38px; border-radius:var(--remote-control-radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); border:1px solid #52627a; background:#222c3c; color:#f3f6fc; padding:4px 8px; }
 .remote-note,.remote-guide,.remote-sheet__error { margin-block:8px; color:#c1ccdf; line-height:1.55; font-size:12px; }
 .remote-guide { padding:8px 12px; }
 .remote-sheet__error { color:#ffc5c5; }
@@ -390,8 +398,17 @@ function submitSystemAction() {
 .remote-sheet--native-display { width: min(100%, 720px); margin-inline: auto; max-height: min(62%, 440px); }
 .remote-display-settings { margin-block: 0; }
 .remote-display-settings .remote-row { padding-block: var(--space-1, 4px); }
-.remote-display-settings .remote-row > :is(select, .remote-frame-rates) { width: min(68%, 220px); }
-.remote-display-settings select { min-height: 44px; }
+.remote-display-settings .remote-row > :is(.remote-select, .remote-frame-rates) { width: min(68%, 220px); }
+/* Remote viewing can itself occupy the modal layer. Its portalled menu must stay above it. */
+.remote-select {
+  --ui-select-layer: calc(var(--z-modal, 700) + 1);
+  --settings-control-solid: #222c3c;
+  --settings-control-text: #f3f6fc;
+}
+.remote-select :deep(.ui-select-trigger) {
+  min-height: 44px; border-radius: var(--remote-control-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
 .remote-frame-rates { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .remote-frame-rates .remote-rounded-segment { width: 100%; }
 .remote-frame-rates:disabled { opacity: .45; }

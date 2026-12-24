@@ -55,3 +55,28 @@ it('resolving a second repository link replaces the previous file selection',asy
  await wrapper.findAll('button').find(x=>x.text().includes('加入下载'))!.trigger('click');await flushPromises()
  expect(api.mock.calls[2][1]).toMatchObject({action:'library_download',requestData:{primary:'fresh.gguf',files:['fresh.gguf']}})
 })
+
+it('selects source and exact repository revision through Sunday menus',async()=>{
+ api.mockReset().mockImplementation(async(_command,args)=>{
+   const data=args.requestData as any
+   if(args.action==='catalog_search') return {catalog:{items:[{...catalog,provider:data.provider}],next:null}}
+   if(args.action==='catalog_detail') return {catalog:{...catalog,provider:data.provider,revision:data.revision || 'pinned'}}
+   if(args.action==='catalog_revisions') return {revisions:[{name:'stable',kind:'branch',revision:'stable-sha'},{name:'release',kind:'tag',revision:'stable-sha'}]}
+   throw new Error(String(args.action))
+ })
+ const wrapper=mount(DesktopLocalAcquisition,{props:{recommendations:[],library:[]},attachTo:document.body})
+ const select=async (label:string,option:string)=>{
+   await wrapper.get('button[aria-label="'+label+'"]').trigger('click')
+   await flushPromises()
+   const row=[...document.querySelectorAll<HTMLButtonElement>('.ui-select-menu:not([inert]) .ui-select-option')].find(n=>n.textContent?.trim()===option)!
+   expect(row).toBeTruthy();row.click();await flushPromises()
+ }
+ await wrapper.findAll('button').find(x=>x.text().includes('全部模型'))!.trigger('click');await flushPromises()
+ expect(wrapper.find('select').exists()).toBe(false)
+ await select('来源','ModelScope')
+ expect(api.mock.calls.at(-1)?.[1]).toMatchObject({action:'catalog_search',requestData:{provider:'modelscope'}})
+ await wrapper.get('.acq-row').trigger('click');await flushPromises()
+ await wrapper.findAll('button').find(x=>x.text()==='查看分支与版本')!.trigger('click');await flushPromises()
+ await select('查看分支与版本','release · tag')
+ expect(api.mock.calls.at(-1)?.[1]).toMatchObject({action:'catalog_detail',requestData:{provider:'modelscope',revision:'stable-sha'}})
+})

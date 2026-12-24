@@ -92,7 +92,7 @@
         <CorePetEditor />
       </section>
 
-      <section v-if="activeSection === 'models'" class="settings-panel models-panel">
+      <section v-if="activeSection === 'models'" class="settings-panel models-panel" :class="{ 'models-panel--catalog': modelsView === 'catalog' }">
         <!-- user:“类似此处就重复显示了“模型”，其余项同理”+(有分区导航时直接显示目录与调用台切换)。 -->
         <header v-if="!isMobileSettings" class="settings-title" data-section-heading>
           <h1>{{ t("模型与供应商") }}</h1>

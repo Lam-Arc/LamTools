@@ -1,6 +1,6 @@
 """LamTools Core SDK - protocols, types, and base interfaces."""
 
-__version__ = "0.4.8"
+__version__ = "0.4.9"
 
 from lamtools_core.llm import (
     ChatMessage,

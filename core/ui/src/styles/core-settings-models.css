@@ -541,3 +541,20 @@
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 56%, transparent);
   font-size: 13px;
 }
+
+
+/* Model catalog: one left and right alignment grid from tabs to cards. */
+.models-panel.models-panel--catalog {
+  --mc-page-inline: 20px;
+  --mc-page-top: 0px;
+  gap: var(--space-3);
+}
+.models-panel--catalog .models-view-switch {
+  width: 100%;
+  margin: 0;
+  padding: 0 var(--mc-page-inline);
+  box-sizing: border-box;
+}
+@media (max-width: 720px) {
+  .models-panel.models-panel--catalog { --mc-page-inline: 0px; }
+}

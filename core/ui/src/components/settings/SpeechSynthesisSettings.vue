@@ -64,7 +64,7 @@ import '@/styles/sunday-controls.css'
 import VoiceWorkshop from '@/components/VoiceWorkshop.vue'
 import { t } from '@/i18n/index.ts'
 import { hasSplitNative, splitNative } from '@/split/native'
-import { availableTrainedVoices, isRetiredReadingVoice, isTrainedReadingVoice, isWorkshopVoice, preferences, rates, recommendPrimaryReadingVoice, ReplyPlayback, saveReadingPreferences, styles, trainedVoiceId, trainedVoices, trainedVoiceStatus, voices, sharedPlaybackMissing, type SharedPlaybackStatus, type TrainedVoiceCatalog, type TrainedVoiceStatus } from '@/speech/replyPlayback'
+import { availableTrainedVoices, isRetiredReadingVoice, isTrainedReadingVoice, isWorkshopVoice, loadReadingPreferences, preferences, rates, recommendPrimaryReadingVoice, ReplyPlayback, saveReadingPreferences, styles, trainedVoiceId, trainedVoices, trainedVoiceStatus, voices, sharedPlaybackMissing, type SharedPlaybackStatus, type TrainedVoiceCatalog, type TrainedVoiceStatus } from '@/speech/replyPlayback'
 
 type Voice = { id: ReturnType<typeof preferences>['voice']; label: string; sharedPlayback?: boolean }
 type Status = { busy?: boolean; checking?: boolean; phase?: string; progress?: number; pack?: string; issue?: string; ready?: boolean; studio?: { ready?: boolean; available?: boolean }; trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog; sharedPlayback?: SharedPlaybackStatus }
@@ -191,6 +191,9 @@ async function refreshDownloadStatus() {
 }
 async function refresh() {
   if (disposed) return
+  const saved = await loadReadingPreferences()
+  if (disposed) return
+  Object.assign(prefs, saved)
   await Promise.allSettled([
     refreshDownloadStatus(),
     splitNative<{voices?: Voice[]}>('native_read_aloud', { request: { kind: 'workshop_voices' } }).then(catalog => {
@@ -256,7 +259,7 @@ function preview(voice = prefs.voice, prepare = false) {
   })
   player.value = next
   Object.assign(next.state.prefs, prefs, { voice }, isWorkshopVoice(voice) ? { style: 'auto', rate: 1 } : {})
-  void next.open('你好，这是一段朗读试听。你可以选择自己喜欢的声音。', false, undefined, prepare)
+  void next.open('你好，这是一段朗读试听。你可以选择自己喜欢的声音。', false, undefined, prepare, false)
 }
 function previewCustom(voice: string, prepare = false) { if (isWorkshopVoice(voice)) preview(voice, prepare) }
 watch(() => player.value?.state.mode, mode => { if (mode === 'playing' || mode === 'error' || mode === 'ask') void refreshDownloadStatus() })
@@ -266,7 +269,10 @@ function applyVoice() { Object.assign(prefs, preferences()); closeWorkshop() }
 onMounted(() => {
   if (!available) return
   void refresh()
-  statusTimer = setInterval(() => void refreshDownloadStatus(), 1500)
+  statusTimer = setInterval(() => {
+    void refreshDownloadStatus()
+    void loadReadingPreferences().then(saved => { if (!disposed) Object.assign(prefs, saved) })
+  }, 1500)
 })
 onBeforeUnmount(() => { disposed = true; clearInterval(statusTimer); stop(); if (wavRun.value) void stopWavRun(wavRun.value).catch(() => {}) })
 </script>

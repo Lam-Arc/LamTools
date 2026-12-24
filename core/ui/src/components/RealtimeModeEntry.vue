@@ -8,7 +8,7 @@ import type { CoreModelCatalogView, CoreSelectOption } from '@/composer/executio
 import { t } from '@/i18n'
 import { DICTATION_MODULE } from '@/composer/dictationPreferences'
 import { hasSplitNative, splitNative } from '@/split/native'
-import { isTrainedReadingVoice, isRetiredReadingVoice, isWorkshopVoice, preferences,
+import { isTrainedReadingVoice, isRetiredReadingVoice, isWorkshopVoice, loadReadingPreferences,
   recommendPrimaryReadingVoice, trainedVoiceId, trainedVoiceStatus, type TrainedVoiceStatus,
   type TrainedVoiceCatalog } from '@/speech/replyPlayback'
 import { desktopSubtitlesSpeak, setDesktopSubtitlesSpeak, SUBTITLE_VOICE_PREFERENCE } from '@/speech/subtitleVoicePreference'
@@ -224,7 +224,8 @@ function closeSettings(focus = true) {
 async function refreshResources(current: number) {
   clearTimeout(resourcePoll)
   if (!voiceStatusVisible.value || !hasSplitNative()) return
-  const savedVoice = preferences().voice
+  const savedVoice = (await loadReadingPreferences()).voice
+  if (current !== settingsRevision) return
   const [recognition, reading, workshop] = await Promise.allSettled([
     splitNative<{ready?: unknown; turns_ready?: boolean; busy?: boolean; issue?: string; pack?: string}>('native_dictation', {request:{kind:'status'}}),
     splitNative<VoiceStatus>('native_read_aloud', {request:{kind:'status'}}),

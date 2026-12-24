@@ -1046,6 +1046,7 @@ import { pickSubAgentPane, subAgentTabMatches } from '@/agents/subAgentTabs'
 import { subAgentRunIdentity } from '@/agents/subAgentDisplay.ts'
 import WindowControls from '@/components/TitleBar.vue'
 import RealtimeModeEntry from '@/components/RealtimeModeEntry.vue'
+import { loadReadingPreferences } from '@/speech/replyPlayback'
 import { useTrayMainSource } from '@/tray/mainSource'
 import PluginModeHost from '@/components/PluginModeHost.vue'
 import PluginSystemContributions from '@/components/PluginSystemContributions.vue'
@@ -6078,6 +6079,7 @@ window.addEventListener('keydown', (event) => {
 
 onMounted(() => {
   void uiPreferences.load()
+  if (appRuntime.platform === 'desktop') void loadReadingPreferences()
   // user:“让 Agent Loop 能直接调用”+(主窗口负责把 Core 排队的浏览器指令翻译成 Tauri 命令)。
   startBrowserAgentBridge()
   // user:“会话里的链接可直接打开内置浏览器”+(宿主在这里注册真正的 opener，卸载时注销)。

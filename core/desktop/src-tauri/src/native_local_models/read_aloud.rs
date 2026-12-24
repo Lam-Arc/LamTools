@@ -81,6 +81,12 @@ pub enum ReadingRequest {
         transcript_job: String,
     },
     Status,
+    PreferencesGet,
+    PreferencesSet {
+        preferences: Value,
+        #[serde(default)]
+        if_empty: bool,
+    },
     Install {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pack: Option<String>,

@@ -69,7 +69,7 @@ fn status_transport_error(error: &ureq::Error, timeout: Duration) -> String {
     }
 }
 
-fn request_owned(
+pub(super) fn request_owned(
     base: &str,
     endpoint: &str,
     payload: Value,

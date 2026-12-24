@@ -79,14 +79,75 @@ export function preferences(): Preferences {
   return data
 }
 
+type ReadingDefaults = { configured: boolean; preferences: { voice: Preferences['voice'] | null; style: Preferences['style']; rate: number } }
+let preferenceWrites: Promise<unknown> = Promise.resolve()
+let preferenceRevision = 0
+let pendingPreferencePatch: Partial<ReadingDefaults['preferences']> | undefined
+const realDesktop = () => typeof window !== 'undefined' && !/Android/i.test(navigator.userAgent) && Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__)
+function rememberReadingDefaults(value: ReadingDefaults) {
+  if (!value?.configured || !value.preferences) return
+  try { localStorage.setItem(key, JSON.stringify(value.preferences)) } catch { /* session only */ }
+}
+async function readReadingDefaults() {
+  return splitNative<ReadingDefaults>('native_read_aloud', { request: { kind: 'preferences_get' } })
+}
+async function writeReadingDefaults(patch: Partial<ReadingDefaults['preferences']>, ifEmpty = false) {
+  return splitNative<ReadingDefaults>('native_read_aloud', { request: { kind: 'preferences_set', preferences: patch, if_empty: ifEmpty } })
+}
+function localDefaults(): ReadingDefaults['preferences'] {
+  return { ...preferences(), voice: storedReadingVoice() ?? null }
+}
+async function migrateReadingDefaults(value: ReadingDefaults) {
+  if (value?.configured === false && localStorage.getItem(key) !== null) {
+    return writeReadingDefaults(localDefaults(), true)
+  }
+  return value
+}
+async function flushReadingDefaults() {
+  const patch = pendingPreferencePatch
+  if (!patch) return
+  const revision = preferenceRevision
+  try {
+    await migrateReadingDefaults(await readReadingDefaults())
+    const result = await writeReadingDefaults(patch)
+    if (!result?.configured) throw Error('Reading preferences were not saved')
+    if (pendingPreferencePatch === patch) pendingPreferencePatch = undefined
+    if (revision === preferenceRevision) rememberReadingDefaults(result)
+  } catch { /* Keep the explicit pending edit and retry when Core returns. */ }
+}
+// The Core is authoritative. Local storage is a compatibility mirror, including
+// legacy profiles with style/rate but no explicit voice and offline windows.
+export async function loadReadingPreferences(): Promise<Preferences> {
+  if (!realDesktop()) return preferences()
+  const revision = preferenceRevision
+  try {
+    await preferenceWrites
+    if (pendingPreferencePatch) {
+      preferenceWrites = preferenceWrites.then(flushReadingDefaults)
+      await preferenceWrites
+      if (pendingPreferencePatch) return preferences()
+    }
+    const result = await migrateReadingDefaults(await readReadingDefaults())
+    if (revision === preferenceRevision && result?.configured && result.preferences) {
+      rememberReadingDefaults(result)
+      return { ...result.preferences, voice: result.preferences.voice ?? 'star' }
+    }
+  } catch { /* Existing local choice remains usable if Core is starting. */ }
+  return preferences()
+}
 export function saveReadingPreferences(prefs: Preferences, saveVoice = true) {
   const { voice, ...rest } = prefs
   try { localStorage.setItem(key, JSON.stringify(saveVoice ? { ...rest, voice } : { ...rest, voice: storedReadingVoice() })) } catch { /* session only */ }
+  if (!realDesktop()) return
+  ++preferenceRevision
+  const patch = saveVoice ? { ...rest, voice } : rest
+  pendingPreferencePatch = { ...pendingPreferencePatch, ...patch }
+  preferenceWrites = preferenceWrites.catch(() => {}).then(flushReadingDefaults)
 }
 
 export function saveWorkshopVoice(voice: string) {
   if (!isWorkshopVoice(voice)) return
-  try { localStorage.setItem(key, JSON.stringify({ ...preferences(), voice })) } catch { /* session only */ }
+  saveReadingPreferences({ ...preferences(), voice })
 }
 
 type Reply = {
@@ -201,10 +262,15 @@ export class ReplyPlayback {
     current = this
   }
 
-  async open(markdown: string, live = false, correlationId?: string, prepare = false) {
+  async open(markdown: string, live = false, correlationId?: string, prepare = false, useSavedPreferences = true) {
     this.correlationId = correlationId
     this.prepareOnAsk = prepare
     try {
+      if (useSavedPreferences && realDesktop()) {
+        const saved = await loadReadingPreferences()
+        if (current !== this) return
+        Object.assign(this.state.prefs, saved)
+      }
       if (markdown.length > 256 * 1024) throw new Error('long')
       if (live) {
         this.stream = { markdown, active: true, revision: 0 }
@@ -225,6 +291,11 @@ export class ReplyPlayback {
     this.correlationId = items[0].playbackId
     this.realtime = { items, sent: new Set(), progress }
     this.state.streaming = true
+    if (realDesktop()) {
+      const saved = await loadReadingPreferences()
+      if (current !== this) return
+      Object.assign(this.state.prefs, saved)
+    }
     await this.check()
   }
 
@@ -458,7 +529,7 @@ export class ReplyPlayback {
     this.prepareOnAsk = false
     const prefs = this.state.prefs
     if (prefs.voice === 'star' || isTrainedReadingVoice(prefs.voice) || isWorkshopVoice(prefs.voice)) prefs.rate = Math.max(.9, Math.min(1.1, prefs.rate))
-    try { localStorage.setItem(key, JSON.stringify(this.state.prefs)) } catch { /* session only */ }
+    saveReadingPreferences(this.state.prefs)
     if (this.run?.voice === prefs.voice && this.state.rich) {
       this.start(this.state.index)
     } else {

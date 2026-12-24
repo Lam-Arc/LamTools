@@ -1470,8 +1470,21 @@ def create_core_agent_http_app(
 
     @asynccontextmanager
     async def lifespan_with_http_pool(application):
+        # Initialize the installation key before a shell client discovers it.
+        # Failure must not prevent the existing desktop UI from starting.
+        try:
+            application.state.sunday_api_key.read()
+            port = os.environ.get("SUNDAY_CORE_PORT") or os.environ.get("LAMCORE_PORT")
+            endpoint = advertised_url or os.environ.get("SUNDAY_CAPABILITY_BASE_URL") or (f"http://127.0.0.1:{port}" if port and port.isdigit() and 0 < int(port) < 65536 else "")
+            application.state.sunday_api_key.publish(endpoint)
+        except (OSError, ValueError):
+            _logger.warning("Sunday capability API key could not be initialized")
         async with http_pool, app_lifespan(application) as state:
-            yield state
+            try:
+                yield state
+            finally:
+                if application.state.sunday_wav_jobs is not None:
+                    await application.state.sunday_wav_jobs.close()
 
     app.router.lifespan_context = lifespan_with_http_pool
     # user:“新增 item 写入端点（推荐）”+(写入复用真实 turn 的路径：runItem 事件
@@ -1513,6 +1526,59 @@ def create_core_agent_http_app(
     )
     app.state.local_realtime = realtime
     app.include_router(create_core_live_router(live_context), prefix="/api/core")
+
+    # The external Shell API calls the same running operation catalog and
+    # desktop service. It does not create a second Core or bypass plugin consent.
+    from .sunday_api import SundayApiKey, create_sunday_router
+    from lamtools_core.config.root import core_config_root as sunday_api_config_root
+    from lamtools_core.local_models.speech_download import managed_speech_scope
+
+    sunday_key = SundayApiKey(sunday_api_config_root() / "sunday-api.key")
+
+    async def sunday_desktop_action(body):
+        with managed_speech_scope(app_state.get("pinned_transfer_manager")):
+            return await local_models.action(body)
+
+    from .sunday_model_gateway import create_model_gateway
+    from .sunday_native_bridge import NativeCapabilityBridge
+    from lamtools_core.local_models.wav_jobs import WavJobs
+
+    desktop_action = sunday_desktop_action if local_models is not None else None
+    app.state.sunday_wav_jobs = WavJobs(desktop_action, history=resolved_data_dir / "sunday-wav-jobs") if desktop_action else None
+    sunday_native_bridge = NativeCapabilityBridge.from_env()
+    app.include_router(create_sunday_router(
+        key=sunday_key, context=live_context, desktop=desktop_action,
+        wav_jobs=app.state.sunday_wav_jobs, native=sunday_native_bridge,
+    ))
+    app.include_router(create_model_gateway(
+        key=sunday_key, service=lambda: app_state.get("direct_call_service"),
+        client=llm_client, project_store=lambda: app_state["core_db"].project_store,
+    ))
+    app.state.sunday_api_key = sunday_key
+
+    if local_models_token:
+        @app.post("/api/core/sunday-api-settings")
+        async def sunday_api_settings(request: Request, body: dict):
+            import hmac
+            supplied = request.headers.get("X-Sunday-Models", "")
+            if not hmac.compare_digest(supplied.encode(), local_models_token.encode()):
+                raise HTTPException(status_code=401, detail="Native desktop authorization required")
+            action = body.get("action")
+            if action == "status":
+                return {"ready": True, "key_file": str(sunday_key.path)}
+            if action == "reveal":
+                return {"api_key": sunday_key.read()}
+            if action == "rotate":
+                return {"api_key": sunday_key.rotate()}
+            if action == "export_skills":
+                import base64
+                from .sunday_api import capability_rows
+                from .sunday_capability_docs import skill_bundle
+                rows = capability_rows(live_context(), desktop_available=desktop_action is not None,
+                                       native_available=sunday_native_bridge is not None)
+                return {"zip_base64": base64.b64encode(skill_bundle(rows)).decode("ascii")}
+            raise HTTPException(status_code=422, detail="Invalid API settings action")
+
     if local_models is not None:
         app.include_router(local_models_router(
             local_models, local_models_token, speech_transfers=lambda: app_state.get("pinned_transfer_manager"),

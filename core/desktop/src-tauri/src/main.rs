@@ -74,6 +74,7 @@ mod native_remote_host;
 mod packaged_crossdesk;
 // (本地模型使用独立的主窗口桥接，不复用配对令牌。)
 mod native_local_models;
+mod native_capability_bridge;
 mod pet;
 mod split_pane;
 #[cfg(windows)]
@@ -1335,6 +1336,7 @@ fn main() {
             native_local_models::read_aloud::native_read_aloud,
             native_local_models::read_aloud::native_pick_voice_samples,
             native_local_models::native_local_models,
+            native_local_models::native_sunday_api,
             native_local_models::native_dictation,
             p2p_host::windows_native_media::windows_native_media_enabled,
             p2p_host::windows_native_media::windows_native_media_control,
@@ -1504,6 +1506,13 @@ fn start_backend_attempt(
         prod_backend_command(app, port)?
     };
     configure_backend_process(&mut cmd)?;
+    match native_capability_bridge::start(app.clone()) {
+        Ok(bridge) => {
+            cmd.env("SUNDAY_NATIVE_CAPABILITY_PORT", bridge.port.to_string())
+               .env("SUNDAY_NATIVE_CAPABILITY_TOKEN", bridge.token);
+        }
+        Err(error) => eprintln!("[sunday] Native capability bridge unavailable: {error}"),
+    }
 
     // Serialize spawn/registration with shutdown so quitting during startup
     // cannot leave a late-spawned backend behind.
