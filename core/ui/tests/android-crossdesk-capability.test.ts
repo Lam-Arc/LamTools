@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import AndroidApp from '@/core-app/AndroidApp.vue'
+import AndroidRemoteConnect from '@/components/AndroidRemoteConnect.vue'
 import { queueRemoteDesktop } from '@/core-app/androidRemoteFlow'
 import type { LamToolsRuntime } from '@/app/runtime'
 import { requestRemoteHttp } from '@/transport/remoteTransport'
@@ -132,6 +133,21 @@ describe('Android paired remote entry', () => {
       await retry.trigger('click')
       await vi.waitFor(()=>expect(fw.mock.calls.filter(([cmd])=>cmd==='p2p_crossdesk_open')).toHaveLength(2))
     } finally { app.unmount(); await flushPromises() }
+  })
+  it('pins an automatic foreground fallback native dial to the same saved peer', async () => {
+    const complete=vi.fn(async()=>true)
+    fw.mockResolvedValue({peer,resume:'sunday1:fixture',name:'Windows'})
+    const panel=mount(AndroidRemoteConnect,{props:{
+      device:{id:peer,name:'Windows',ticket:'sunday1:fixture'},
+      exactResume:true,prepare:async()=> 'not-ready',complete,
+    }})
+    try {
+      await vi.waitFor(()=>expect(fw).toHaveBeenCalledWith('p2p_connect',expect.objectContaining({
+        ticket:'sunday1:fixture',expectedPeer:peer,connectAttempt:expect.any(String),
+      })))
+      await flushPromises()
+      expect(complete).toHaveBeenCalledWith(expect.objectContaining({peer}))
+    } finally {panel.unmount()}
   })
   it('does not select the original capability on a non-original build', async () => {
     vi.stubEnv('VITE_SUNDAY_REMOTE_BACKEND', '')
