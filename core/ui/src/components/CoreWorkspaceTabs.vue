@@ -52,7 +52,8 @@ function acceptRename() {
   const tab = renameTarget.value
   const title = renameValue.value.trim()
   renameTarget.value = null
-  if (tab && title && title !== tab.title && props.tabs.some(item => item.id === tab.id)) emit('rename', tab.id, title)
+  const current = tab && props.tabs.find(item => item.id === tab.id)
+  if (current && title && title !== current.title) emit('rename', current.id, title)
 }
 function onPointerDown(surfaceId: string, event: PointerEvent) {
   // 只在左键上开始拖动；右键留给菜单（菜单由外壳统一登记浮层）。

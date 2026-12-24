@@ -982,7 +982,7 @@ async function createTicket({ foregroundOnly = false, renew = false } = {}): Pro
 // The Windows host stops the whole inbound transport, not a single desktop viewer.
 // This never rewrites the distinct startup preference or the trust list.
 async function setHostAccess(allow: boolean): Promise<void> {
-  if (!mounted || busy.value || savingAutoConnect.value || passwordActionBusy.value
+  if (!mounted || busy.value || savingAutoConnect.value
       || !hostStatusKnown.value || allow === running.value || !isPairingForeground()) return
   if (allow) return enableHost()
   if (appDecision.value) return

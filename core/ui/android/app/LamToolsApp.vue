@@ -1287,6 +1287,22 @@ const fullAreaView = ref<FullAreaViewId | null>(null)
 function handleSystemBack(event: Event): void {
   // 说明：(宿主弹窗先处理返回，底下的页面不跳转)。
   if (event.defaultPrevented || props.mobileDialogOpen) return
+  // This listener may have been registered before a settings child. Handle
+  // app-owned top-layer decisions before navigating the underlying page.
+  const decision = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[data-sunday-app-dialog][open]')).at(-1)
+  if (decision) {
+    event.preventDefault()
+    decision.dispatchEvent(new Event('cancel', { cancelable: true }))
+    return
+  }
+  const backgroundHelp = Array.from(document.querySelectorAll<HTMLButtonElement>('.mc-background-help[aria-expanded="true"]'))
+    .find(button => button.getClientRects().length > 0)
+  if (backgroundHelp) {
+    event.preventDefault()
+    backgroundHelp.click()
+    backgroundHelp.focus()
+    return
+  }
   // L3 会话信息页 / 重命名表单开着：先关它们。
   if (mobileRenameSessionId.value) {
     event.preventDefault()
