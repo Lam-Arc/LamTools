@@ -8,62 +8,67 @@
     <!-- ── 命令条：搜索 / 视图 / 筛选 / 探测 ─────────────────────────── -->
     <header class="mc-bar" :inert="draft ? true : undefined">
       <!-- 说明：(模型搜索复用结构，保留结果数量与原尺寸)。 -->
-      <LibrarySearchField v-model.trim="query" class="mc-search" :label="t('搜索模型或供应商')" :icon-stroke-width="1.9" :input-attrs="{ 'data-model-catalog-search': '' }">
-        <span v-if="query" class="mc-search-total">{{ visibleModelCount }}</span>
-      </LibrarySearchField>
-
-      <div class="mc-bar-tools">
-        <CoreModelCatalogViewToggle
-          :model-value="catalogView"
-          @update:model-value="(value) => emit('update:catalogView', value)"
-        />
-        <button
-          class="mc-icon"
-          :class="{ 'is-on': activeFilterCount > 0 }"
-          type="button"
-          data-model-filter-toggle
-          :aria-label="t('筛选')"
-          :aria-expanded="filtersOpen ? 'true' : 'false'"
-          @click="filtersOpen = !filtersOpen"
-        >
-          <SlidersHorizontal :size="15" :stroke-width="1.9" aria-hidden="true" />
-          <span v-if="activeFilterCount" class="mc-icon-count">{{ activeFilterCount }}</span>
-        </button>
-        <button
-          class="mc-icon"
-          type="button"
-          :disabled="probing"
-          :aria-label="t('检测连接')"
-          :class="{ 'sunday-action': Boolean(rpc) }"
-          data-model-probe
-          @click="probeAll(true)"
-        >
-          <RefreshCw :size="15" :stroke-width="1.9" :class="{ 'mc-spin sunday-spin sunday-spin--slow': probing }" aria-hidden="true" />
-        </button>
-        <button class="btn btn--primary mc-add-provider" type="button" data-provider-create @click="openProviderCreate()">
-          <Plus :size="14" :stroke-width="2.2" aria-hidden="true" />
-          <span>{{ t('供应商') }}</span>
-        </button>
-      </div>
-
-      <!-- 说明：
-           (在模型与供应商页直接选择后台模型，并说明聊天模型兜底。) -->
-      <div v-if="rpc" class="mc-background">
-        <div class="mc-background-control">
-          <span>{{ t('后台模型') }}</span>
-          <UiSelect
-            data-background-model
-            :model-value="backgroundModelId ?? ''"
-            :options="backgroundModelOptions"
-            :directory="backgroundModelOptions.length > 8"
-            :search-placeholder="backgroundModelOptions.length > 8 ? t('搜索模型或供应商') : undefined"
-            :aria-label="t('后台模型')"
-            :disabled="backgroundModelId === null || backgroundModelBusy"
-            @update:model-value="syncBackgroundModel"
-          />
+      <div class="mc-primary">
+        <LibrarySearchField v-model.trim="query" class="mc-search" :label="t('搜索模型或供应商')" :icon-stroke-width="1.9" :input-attrs="{ 'data-model-catalog-search': '' }">
+          <span v-if="query" class="mc-search-total">{{ visibleModelCount }}</span>
+        </LibrarySearchField>
+        <div class="mc-primary-actions">
+          <button class="btn btn--primary mc-add-provider" type="button" data-provider-create @click="openProviderCreate()">
+            <Plus :size="14" :stroke-width="2.2" aria-hidden="true" />
+            <span>{{ t('供应商') }}</span>
+          </button>
         </div>
-        <span v-if="backgroundModelError" class="mc-error" role="alert">{{ backgroundModelError }}</span>
-        <span v-else class="mc-background-hint">{{ t('后台模型不可用时，使用当前或最近的聊天模型。') }}</span>
+      </div>
+      <div class="mc-secondary">
+        <div class="mc-bar-tools">
+          <CoreModelCatalogViewToggle
+            :model-value="catalogView"
+            @update:model-value="(value) => emit('update:catalogView', value)"
+          />
+          <button
+            class="mc-icon"
+            :class="{ 'is-on': activeFilterCount > 0 }"
+            type="button"
+            data-model-filter-toggle
+            :aria-label="t('筛选')"
+            :aria-expanded="filtersOpen ? 'true' : 'false'"
+            @click="filtersOpen = !filtersOpen"
+          >
+            <SlidersHorizontal :size="15" :stroke-width="1.9" aria-hidden="true" />
+            <span v-if="activeFilterCount" class="mc-icon-count">{{ activeFilterCount }}</span>
+          </button>
+          <button
+            class="mc-icon"
+            type="button"
+            :disabled="probing"
+            :aria-label="t('检测连接')"
+            :class="{ 'sunday-action': Boolean(rpc) }"
+            data-model-probe
+            @click="probeAll(true)"
+          >
+            <RefreshCw :size="15" :stroke-width="1.9" :class="{ 'mc-spin sunday-spin sunday-spin--slow': probing }" aria-hidden="true" />
+          </button>
+        </div>
+        <div v-if="rpc" class="mc-background">
+          <div class="mc-background-control">
+            <span>{{ t('后台模型') }}</span>
+            <UiSelect
+              data-background-model
+              :model-value="backgroundModelId ?? ''"
+              :options="backgroundModelOptions"
+              :directory="backgroundModelOptions.length > 8"
+              :search-placeholder="backgroundModelOptions.length > 8 ? t('搜索模型或供应商') : undefined"
+              :aria-label="t('后台模型')"
+              :disabled="backgroundModelId === null || backgroundModelBusy"
+              @update:model-value="syncBackgroundModel"
+            />
+          </div>
+          <span v-if="backgroundModelError" class="mc-error" role="alert">{{ backgroundModelError }}</span>
+          <details v-else class="mc-background-help" @keydown.esc.stop="($event.currentTarget as HTMLDetailsElement).open = false">
+            <summary :aria-label="t('后台模型') + ' · ' + t('说明')">?</summary>
+            <span class="mc-background-hint">{{ t('后台模型不可用时，使用当前或最近的聊天模型。') }}</span>
+          </details>
+        </div>
       </div>
 
       <div v-if="filtersOpen" class="mc-filter-pop" data-model-filter-pop>
@@ -165,7 +170,7 @@
         </div>
       </div>
 
-      <div class="mc-spark" data-model-usage-spark @mouseleave="hoverBar = -1">
+      <div v-if="usageBars.length" class="mc-spark" data-model-usage-spark @mouseleave="hoverBar = -1">
         <div
           v-for="(bar, index) in usageBars"
           :key="bar.date"
@@ -2199,9 +2204,11 @@ function requestDeleteGroup(group: CoreSettingsModelGroup): void {
 let settingsScrollHost: HTMLElement | null = null
 
 function onDocumentPointerDown(event: PointerEvent): void {
-  if (!filtersOpen.value) return
   const target = event.target as Element | null
   if (!target) return
+  const help = catalogEl.value?.querySelector<HTMLDetailsElement>('.mc-background-help[open]')
+  if (help && !help.contains(target)) help.open = false
+  if (!filtersOpen.value) return
   if (target.closest('.mc-filter-pop') || target.closest('[data-model-filter-toggle]') || target.closest('.ui-select-menu')) {
     return
   }

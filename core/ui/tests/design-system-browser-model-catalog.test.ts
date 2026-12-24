@@ -14,6 +14,24 @@ describe('model catalog geometry', () => {
       page.setDefaultNavigationTimeout(60000)
       await page.goto(server.resolvedUrls!.local[0] + 'design-system.html')
       await page.getByLabel('搜索组件').fill('CoreModelCatalog')
+      const primary = page.locator('.mc-primary')
+      const secondary = page.locator('.mc-secondary')
+      expect(await primary.locator('[data-model-catalog-search]').count()).toBe(1)
+      expect(await primary.locator('[data-provider-create]').count()).toBe(1)
+      expect(await secondary.locator('[data-model-filter-toggle]').count()).toBe(1)
+      const rowGeometry = await page.locator('[data-model-catalog]').evaluate(element => {
+        const box = (selector: string) => {
+          const { left, right, top, bottom } = element.querySelector(selector)!.getBoundingClientRect()
+          return { left, right, top, bottom }
+        }
+        return { search: box('.mc-search'), action: box('[data-provider-create]'), secondary: box('.mc-secondary'), chips: box('.mc-chips'), usage: box('.mc-signal') }
+      })
+      expect(Math.abs(rowGeometry.search.top - rowGeometry.action.top)).toBeLessThan(1)
+      expect(rowGeometry.secondary.top).toBeGreaterThan(rowGeometry.search.bottom)
+      expect(rowGeometry.chips.top).toBeGreaterThanOrEqual(rowGeometry.secondary.bottom)
+      expect(rowGeometry.usage.top).toBeGreaterThanOrEqual(rowGeometry.chips.bottom)
+      expect(Math.abs(rowGeometry.search.left - rowGeometry.usage.left)).toBeLessThan(1)
+      expect(Math.abs(rowGeometry.action.right - rowGeometry.usage.right)).toBeLessThan(1)
       const usage = page.locator('.mc-signal')
       const usageGeometry = await usage.evaluate(element => {
         const style = getComputedStyle(element)

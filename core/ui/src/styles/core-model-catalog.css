@@ -17,7 +17,7 @@
   align-content: start;
   min-width: 0;
   min-height: clamp(560px, calc(100dvh - 128px), 980px);
-  padding: 12px 20px 24px;
+  padding: var(--mc-page-top, 12px) var(--mc-page-inline, 20px) 24px;
   color: var(--mc-text);
 }
 
@@ -48,30 +48,56 @@
 .mc-bar {
   position: relative;
   z-index: 5;
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+}
+
+.mc-primary,
+.mc-secondary {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding-bottom: var(--space-2);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.mc-primary {
+  justify-content: space-between;
+}
+
+.mc-primary-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+}
+
+.mc-primary-actions .mc-add-provider {
+  white-space: nowrap;
+}
+
+.mc-secondary {
+  justify-content: space-between;
+  flex-wrap: wrap;
 }
 
 .mc-search {
-  flex: 1 1 260px;
-  max-width: 360px;
-  min-width: 148px;
-  height: 32px;
+  flex: 1 1 240px;
+  max-width: none;
+  min-width: 0;
+  height: 36px;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-2) 0 10px;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--theme-composer-background, #171717) 70%, transparent);
-  color: var(--theme-composer-text, var(--mc-text));
+  background: color-mix(in srgb, var(--mc-text) 5%, transparent);
+  color: var(--mc-text);
 }
 
 .mc-search :deep(svg) {
   flex: 0 0 auto;
-  color: color-mix(in srgb, var(--theme-composer-text, var(--mc-text)) 45%, transparent);
+  color: color-mix(in srgb, var(--mc-text) 58%, transparent);
 }
 
 .mc-search :deep(input) {
@@ -87,51 +113,87 @@
 }
 
 .mc-search :deep(input::placeholder) {
-  color: color-mix(in srgb, var(--theme-composer-text, var(--mc-text)) 42%, transparent);
+  color: color-mix(in srgb, var(--mc-text) 65%, transparent);
 }
 
 .mc-search-total {
   flex: 0 0 auto;
   font-family: var(--font-mono);
   font-size: 9.5px;
-  color: color-mix(in srgb, var(--theme-composer-text, var(--mc-text)) 46%, transparent);
-}
-
-.mc-bar > :deep(.model-catalog-view-toggle) {
-  flex: 0 0 auto;
+  color: color-mix(in srgb, var(--mc-text) 60%, transparent);
 }
 
 .mc-bar-tools {
-  margin-left: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
   gap: var(--space-2);
+  min-width: 0;
 }
 
 .mc-bar-tools > :deep(.model-catalog-view-toggle) {
   margin-right: var(--space-1);
 }
 
-/* 说明：
-   (后台选择占独立一行，窄窗口中说明可换行。) */
-.mc-background,
+.mc-background {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-left: auto;
+}
+
 .mc-background-control {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-}
-
-.mc-background {
-  flex: 1 0 100%;
-  flex-wrap: wrap;
+  color: color-mix(in srgb, var(--mc-text) 76%, transparent);
+  font-size: 11.5px;
 }
 
 .mc-background-control > span { flex: none; }
-.mc-background-control > :deep(.ui-select) { min-width: 0; }
-.mc-background-hint { color: color-mix(in srgb, var(--mc-text) 65%, transparent); }
+.mc-background-control > :deep(.ui-select) { min-width: 0; max-width: min(220px, 100%); }
+.mc-background > .mc-error { flex-basis: 100%; text-align: end; }
+
+.mc-background-help {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.mc-background-help > summary {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  list-style: none;
+  border: 1px solid var(--mc-line);
+  border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  color: var(--mc-muted);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.mc-background-help > summary::-webkit-details-marker { display: none; }
+.mc-background-hint {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  width: min(232px, calc(100vw - 32px));
+  padding: var(--space-3);
+  border: 1px solid var(--mc-line);
+  border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: var(--mc-cell);
+  color: var(--mc-text);
+  line-height: 1.5;
+  font-size: 12px;
+  z-index: var(--z-popover, 600);
+}
 
 .mc-icon {
   position: relative;
@@ -190,8 +252,8 @@
 }
 
 .mc-add-provider {
-  height: 32px;
-  min-height: 32px;
+  height: 36px;
+  min-height: 36px;
   padding: 0 var(--space-3);
   display: inline-flex;
   align-items: center;
@@ -204,7 +266,7 @@
   top: calc(100% + 4px);
   right: 0;
   z-index: var(--z-popover, 600);
-  width: 244px;
+  width: min(244px, 100%);
   display: grid;
   gap: 10px;
   padding: var(--space-3);
@@ -256,7 +318,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-  padding: 2px 0 var(--space-3);
+  padding: 0 0 var(--space-3);
 }
 
 .mc-chip {
@@ -392,6 +454,8 @@
   color: var(--mc-faint);
 }
 
+.mc-signal-note { font-size: 10px; color: var(--mc-muted); }
+
 .mc-signal-flag {
   align-self: center;
   padding: 2px 6px;
@@ -479,6 +543,7 @@
 }
 
 .mc-range-seg {
+  grid-column: 3;
   --interaction-height-sm: 22px;
   --radius-sm: 999px;
   flex: 0 0 auto;
@@ -1648,14 +1713,24 @@
   max-width: none;
 }
 
+.mc--narrow .mc-primary { flex-wrap: wrap; }
 .mc--narrow .mc-search {
-  flex: 1 1 100%;
+  flex: 1 1 120px;
+  max-width: none;
+  height: 40px;
 }
-
+.mc--narrow .mc-primary-actions .mc-add-provider { height: 40px; min-height: 40px; }
+.mc--narrow .mc-secondary { gap: var(--space-2); }
 .mc--narrow .mc-bar-tools {
-  width: 100%;
-  justify-content: flex-end;
+  flex: 1 1 180px;
+  justify-content: flex-start;
 }
+.mc--narrow .mc-bar-tools > :deep(.model-catalog-view-toggle) { margin-right: auto; }
+.mc--narrow .mc-bar-tools .mc-icon { width: 36px; height: 36px; }
+.mc--narrow .mc-background { flex: 1 1 220px; justify-content: space-between; margin-left: 0; }
+.mc--narrow .mc-background-control { flex: 1 1 auto; justify-content: space-between; }
+.mc--narrow .mc-background-control > :deep(.ui-select) { flex: 0 1 auto; max-width: 68%; }
+.mc--narrow .mc-background-help > summary { width: 32px; height: 32px; }
 
 .mc--narrow .mc-signal {
   display: flex;
@@ -1667,6 +1742,8 @@
 .mc--narrow .mc-signal-readout {
   flex: 1 1 auto;
 }
+
+.mc--narrow .mc-range-seg { margin-left: auto; }
 
 .mc--narrow .mc-spark {
   flex: 0 0 100%;
