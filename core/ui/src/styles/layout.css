@@ -2523,7 +2523,9 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
    ========================================================================= */
 .core-toast-host {
   position: fixed;
-  top: calc(var(--titlebar-offset, 0px) + 18px);
+  /* Keep the native status area and the app's 52px navigation row clear. */
+  --toast-top: calc(max(var(--titlebar-offset, 0px), var(--native-safe-area-top, 0px), env(safe-area-inset-top, 0px)) + 60px);
+  top: var(--toast-top);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--z-toast, 90);
@@ -2534,6 +2536,11 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   pointer-events: none; /* the strip itself never blocks clicks beneath */
   width: max-content;
   max-width: min(90vw, 640px);
+  max-height: min(32dvh, 240px, max(0px, calc(100dvh - var(--toast-top) - max(var(--native-keyboard-inset, 0px), var(--native-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px)) - 8px)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: 4px;
 }
 /* 说明：(短反馈同样使用三面标记；保留可点击文本和关闭入口)。 */
 .core-toast {
@@ -2544,16 +2551,45 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   box-sizing: border-box;
   max-width: 100%;
   padding: 6px 6px 6px 16px;
+  flex: 0 0 auto;
   border-radius: 20px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 13px;
   font-weight: 500;
   background: color-mix(in srgb, var(--theme-main-text, #25252b) 7%, var(--theme-main-solid, #fcfbf9));
   color: var(--theme-main-text, #25252b);
   box-shadow: 0 5px 18px rgb(0 0 0 / .13);
 }
+.core-toast > svg { flex: none; }
 .core-toast__text {
   min-width: 0;
   overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.core-toast--with-details .core-toast__text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.4;
+  max-height: 2.8em;
+}
+.core-toast__details {
+  flex: none;
+  min-height: 32px;
+  padding: 0 6px;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.core-toast__details:focus-visible, .core-toast__dismiss:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
 }
 /* 可点击的提示（例如“会话已完成，点此打开”）：文字按钮保持提示原有排版。 */
 .core-toast__action {
@@ -2589,7 +2625,7 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   cursor: pointer;
 }
 @media (pointer: coarse), (any-pointer: coarse), (max-width: 600px) {
-  .core-toast__action { min-height: 44px; }
+  .core-toast__action, .core-toast__details { min-height: 44px; }
   .core-toast { padding-block: 4px; padding-inline-end: 4px; }
   .core-toast__dismiss { width: 44px; height: 44px; }
 }

@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <dialog ref="element" class="sunday-app-dialog"
-      :class="{ 'is-danger': danger }" :aria-labelledby="titleId"
+      :class="{ 'is-danger': danger, 'uses-viewport-insets': respectViewportInsets }" :aria-labelledby="titleId"
       :aria-describedby="detail ? detailId : undefined"
       :role="danger ? 'alertdialog' : 'dialog'" aria-modal="true" :aria-busy="busy"
       data-sunday-app-dialog @cancel.prevent.stop="dismiss" @keydown.esc.prevent.stop="dismiss"
@@ -12,12 +12,14 @@
           <h2 :id="titleId">{{ title }}</h2>
         </div>
         <p v-if="detail" :id="detailId" class="sunday-app-dialog__detail">{{ detail }}</p>
+        <slot name="content" />
         <form v-if="mode === 'prompt'" class="sunday-app-dialog__input-form" @submit.prevent="accept">
           <input ref="inputEl" :value="inputValue" :aria-label="title" :placeholder="inputPlaceholder"
             :disabled="busy" spellcheck="false" @input="emit('update:inputValue', ($event.target as HTMLInputElement).value)" />
         </form>
         <div class="sunday-app-dialog__actions">
           <button v-if="mode !== 'notice'" ref="cancelEl" type="button" :disabled="busy" data-sunday-dialog-cancel @click="dismiss">{{ cancelLabel || t('取消') }}</button>
+          <slot name="actions" />
           <button ref="acceptEl" type="button" class="sunday-app-dialog__accept" :disabled="busy || confirmDisabled"
             data-sunday-dialog-confirm @click="accept">{{ confirmLabel || t('确认') }}</button>
         </div>
@@ -38,6 +40,7 @@ const props = withDefaults(defineProps<{
   title: string
   detail?: string
   danger?: boolean
+  respectViewportInsets?: boolean
   busy?: boolean
   confirmDisabled?: boolean
   confirmLabel?: string
@@ -124,6 +127,12 @@ onBeforeUnmount(() => { ++revision; window.removeEventListener('sunday:back', on
   overflow: auto;
   overscroll-behavior: contain;
 }
+.sunday-app-dialog.uses-viewport-insets {
+  --diagnostic-inset-top: max(12px, var(--native-safe-area-top, 0px), env(safe-area-inset-top, 0px));
+  --diagnostic-inset-bottom: max(12px, var(--native-safe-area-bottom, 0px), var(--native-keyboard-inset, 0px), env(safe-area-inset-bottom, 0px));
+  inset: var(--diagnostic-inset-top) 0 var(--diagnostic-inset-bottom);
+  max-height: min(calc(100dvh - 40px), calc(100dvh - var(--diagnostic-inset-top) - var(--diagnostic-inset-bottom)));
+}
 .sunday-app-dialog::backdrop {
   background: rgba(0,0,0,.38);
 }
@@ -136,12 +145,12 @@ onBeforeUnmount(() => { ++revision; window.removeEventListener('sunday:back', on
 .sunday-app-dialog__input-form { min-width:0; }
 .sunday-app-dialog__input-form input { box-sizing:border-box; width:100%; min-height:46px; padding:10px 12px; border:1px solid color-mix(in srgb,currentColor 16%,transparent); border-radius:12px; corner-shape:var(--sunday-g2-corner,superellipse(2)); color:inherit; background:color-mix(in srgb,currentColor 5%,transparent); font:inherit; font-size:16px; }
 .sunday-app-dialog__actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:6px; }
-.sunday-app-dialog__actions button { flex:1 1 110px; min-width:0; min-height:46px; padding:10px 14px; border:0; border-radius:14px; corner-shape:var(--sunday-g2-corner,superellipse(2)); font:inherit; font-size:14px; font-weight:600; line-height:1.3; color:inherit; background:color-mix(in srgb,currentColor 8%,transparent); cursor:pointer; white-space:normal; overflow-wrap:anywhere; }
+.sunday-app-dialog__actions button, .sunday-app-dialog__actions :slotted(button) { flex:1 1 110px; min-width:0; min-height:46px; padding:10px 14px; border:0; border-radius:14px; corner-shape:var(--sunday-g2-corner,superellipse(2)); font:inherit; font-size:14px; font-weight:600; line-height:1.3; color:inherit; background:color-mix(in srgb,currentColor 8%,transparent); cursor:pointer; white-space:normal; overflow-wrap:anywhere; }
 .sunday-app-dialog__actions .sunday-app-dialog__accept { color:var(--theme-control-text,#fff); background:var(--theme-control-solid,#222); }
 .sunday-app-dialog.is-danger .sunday-app-dialog__accept { color:#fff; background:#b42318; }
-.sunday-app-dialog__actions button:focus-visible, .sunday-app-dialog__input-form input:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
-.sunday-app-dialog__actions button:disabled { opacity:.45; cursor:default; }
-@media (hover:hover) { .sunday-app-dialog__actions button:not(:disabled):hover { filter:brightness(.94); } }
+.sunday-app-dialog__actions button:focus-visible, .sunday-app-dialog__actions :slotted(button:focus-visible), .sunday-app-dialog__input-form input:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.sunday-app-dialog__actions button:disabled, .sunday-app-dialog__actions :slotted(button:disabled) { opacity:.45; cursor:default; }
+@media (hover:hover) { .sunday-app-dialog__actions button:not(:disabled):hover, .sunday-app-dialog__actions :slotted(button:not(:disabled):hover) { filter:brightness(.94); } }
 @keyframes sunday-app-dialog-enter { from { opacity:0; transform:translateY(6px) scale(.985); } }
 @media (prefers-reduced-motion: reduce) { .sunday-app-dialog[open] { animation:none; } }
 </style>

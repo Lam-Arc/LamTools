@@ -1,4 +1,7 @@
 {
+  "诊断详情": "Diagnostic details",
+  "查看诊断详情": "View diagnostic details",
+  "完整诊断信息": "Full diagnostic message",
   "后台模型": "Background model",
   "跟随聊天模型": "Follow chat model",
   "后台模型不可用时，使用当前或最近的聊天模型。": "If the background model is unavailable, use the current or most recent chat model.",

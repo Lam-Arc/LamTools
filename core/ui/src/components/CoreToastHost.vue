@@ -1,10 +1,19 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import CoreDiagnosticDetails from '@/components/CoreDiagnosticDetails.vue'
+import { coreDiagnosticSummary } from '@/helpers/coreDiagnosticSummary.ts'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
 import { useCoreToast, type CoreToast } from '@/composables/useCoreToast.ts'
 
 const { toasts, dismiss } = useCoreToast()
+const detail = ref<string | null>(null)
+function preview(toast: CoreToast) { return coreDiagnosticSummary(toast.text) }
+function hasDetails(toast: CoreToast) { return toast.kind === 'error' || preview(toast) !== toast.text || Array.from(toast.text).length > 32 }
+function openDetails(toast: CoreToast) {
+  detail.value = toast.rawText ?? toast.text
+}
 
 function activate(toast: CoreToast): void {
   try {
@@ -24,7 +33,7 @@ function activate(toast: CoreToast): void {
       <div
         v-for="toast in toasts"
         :key="toast.id"
-        :class="['core-toast', `core-toast--${toast.kind}`]"
+        :class="['core-toast', `core-toast--${toast.kind}`, { 'core-toast--with-details': hasDetails(toast) }]"
         :role="toast.kind === 'error' ? 'alert' : 'status'"
         aria-atomic="true"
       >
@@ -35,12 +44,14 @@ function activate(toast: CoreToast): void {
           class="core-toast__text core-toast__action"
           :title="toast.action.label"
           @click="activate(toast)"
-        >{{ toast.text }}</button>
-        <span v-else class="core-toast__text">{{ toast.text }}</span>
+        >{{ preview(toast) }}</button>
+        <span v-else class="core-toast__text">{{ preview(toast) }}</span>
+        <button v-if="hasDetails(toast)" type="button" class="core-toast__details"
+          :aria-label="t('查看诊断详情')" @click="openDetails(toast)">{{ t('详情') }}</button>
         <button
           type="button"
           class="core-toast__dismiss"
-          :aria-label="t('关闭提示：{0}', { 0: toast.text })"
+          :aria-label="t('关闭提示：{0}', { 0: preview(toast) })"
           @click="dismiss(toast.id)"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -51,4 +62,5 @@ function activate(toast: CoreToast): void {
       </div>
     </TransitionGroup>
   </div>
+  <CoreDiagnosticDetails :text="detail" @close="detail = null" />
 </template>

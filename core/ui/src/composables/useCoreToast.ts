@@ -27,6 +27,7 @@ export interface CoreToast {
   id: number
   kind: CoreToastKind
   text: string
+  rawText?: string
   createdAt: number
   duration: number
   action?: CoreToastAction
@@ -72,7 +73,8 @@ export function showToast(
   duration?: number,
   action?: CoreToastAction,
 ): number {
-  const normalized = String(text ?? '').trim()
+  const rawText = String(text ?? '')
+  const normalized = rawText.trim()
   if (!normalized) return -1
   const now = Date.now()
   const seen = toasts.value.find(
@@ -85,6 +87,7 @@ export function showToast(
     id,
     kind,
     text: normalized,
+    ...(rawText !== normalized ? { rawText } : {}),
     createdAt: now,
     duration: duration ?? DEFAULT_DURATION[kind],
     ...(action ? { action } : {}),
@@ -138,13 +141,13 @@ export function createCoreConnectionErrorToastGate(options: {
       const normalized = String(text ?? '').trim()
       if (!normalized) return -1
       if (!isTransientCoreConnectionError(normalized)) {
-        return emit('error', normalized, duration)
+        return emit('error', text, duration)
       }
       if (options.isConnected()) {
         clearPending()
         return -1
       }
-      pendingText = normalized
+      pendingText = text
       pendingDuration = duration
       if (pendingTimer === null) {
         pendingTimer = setTimeout(() => {
