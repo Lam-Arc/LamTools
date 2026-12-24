@@ -256,7 +256,8 @@ pub(crate) fn disconnect_before(source: &Arc<AtomicU64>, next_epoch: u64) {
 
 #[path = "crossdesk_input_lease.rs"]
 mod input_lease;
-use input_lease::{InputLease, INPUT_POLL, INPUT_TIMEOUT};
+use input_lease::{InputLease, INPUT_POLL, INPUT_TIMEOUT, INPUT_MAX_PENDING, input_poll_delay};
+use futures_util::{stream::FuturesUnordered, StreamExt};
 
 #[path = "crossdesk_link_scope.rs"]
 mod link_scope;
@@ -1207,64 +1208,73 @@ async fn watch_input(
     vm: JavaVM,
     observer: GlobalRef,
 ) {
+    let mut pending = FuturesUnordered::new();
+    let mut ticker = tokio::time::interval(INPUT_POLL);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut next_probe = Instant::now();
+    let mut misses = 0u32;
     loop {
-        let active = ACTIVE.lock().ok().and_then(|slot| {
-            let a = slot.as_ref().filter(|a| {
-                a.handle == handle
-                    && a.epoch == epoch
-                    && a.current()
-                    && a.input.watching()
-                    && Arc::ptr_eq(&a.transport, &transport)
-            })?;
-            Some(a.input_route_ready())
-        });
-        let Some(join_accepted) = active else { break };
-        let sent = Instant::now();
-        // The observer may start before the real WSS Join. Never ask the host
-        // about an unaccepted Join; the only input signal is its true bool.
-        if join_accepted {
-            let grant = transport
-                .call_with_timeout(
-                    "crossdesk/input-state",
-                    serde_json::json!({"sessionId":parent_session}),
-                    INPUT_TIMEOUT,
-                )
-                .await
-                .ok()
-                .and_then(|v| v.get("granted").and_then(|x| x.as_bool()))
-                == Some(true);
-            let applied = ACTIVE.lock().ok().and_then(|mut slot| {
-                let a = slot.as_mut().filter(|a| {
-                    a.handle == handle
-                        && a.epoch == epoch
-                        && a.current()
-                        && a.input.watching()
-                        && a.input_route_ready()
-                        && Arc::ptr_eq(&a.transport, &transport)
-                })?;
-                Some(a.input.apply(sent, Instant::now(), grant))
-            });
-            let Some(change) = applied else { break };
-            // Never hold the Rust session mutex while invoking the Java owner.
-            // It rechecks the same epoch and native lease before accepting true.
-            if let Some(value) = change {
-                if current(handle)
-                    && !update_java_input(&vm, &observer, value && input_scope(handle, Some(epoch)))
-                {
-                    break;
+        let witness = tokio::select! {
+            _ = ticker.tick() => {
+                let now = Instant::now();
+                let active = ACTIVE.lock().ok().and_then(|mut slot| {
+                    let a = slot.as_mut().filter(|a| a.handle == handle && a.epoch == epoch
+                        && a.current() && a.input.watching() && Arc::ptr_eq(&a.transport, &transport))?;
+                    Some((a.input_route_ready(), a.input.expire(now)))
+                });
+                let Some((route_ready, expired)) = active else { break };
+                if route_ready && now >= next_probe && pending.len() < INPUT_MAX_PENDING {
+                    let client = Arc::clone(&transport);
+                    let session = parent_session.clone();
+                    let sent = Instant::now();
+                    next_probe = sent + input_poll_delay(misses);
+                    pending.push(async move {
+                        // A just-enqueued future may not have been polled before
+                        // its owner retired. Never spend a new RPC while draining.
+                        let still_current = ACTIVE.lock().ok().is_some_and(|slot| slot.as_ref().is_some_and(|a|
+                            a.handle == handle && a.epoch == epoch && a.current() && a.input.watching()
+                            && a.input_route_ready() && Arc::ptr_eq(&a.transport, &client)));
+                        if !still_current { return (sent, false); }
+                        let grant = client.call_with_timeout("crossdesk/input-state",
+                            serde_json::json!({"sessionId":session}), INPUT_TIMEOUT).await.ok()
+                            .and_then(|value| value.get("granted").and_then(|x| x.as_bool())) == Some(true);
+                        (sent, grant)
+                    });
                 }
+                expired
+            },
+            Some((sent, grant)) = pending.next(), if !pending.is_empty() => {
+                let now = Instant::now();
+                if grant { misses=0; next_probe=next_probe.min(now + INPUT_POLL); }
+                else {
+                    misses=misses.saturating_add(1);
+                    if misses >= 3 { next_probe=next_probe.max(now + input_poll_delay(misses)); }
+                }
+                let applied = ACTIVE.lock().ok().and_then(|mut slot| {
+                    let a = slot.as_mut().filter(|a| a.handle == handle && a.epoch == epoch
+                        && a.current() && a.input.watching() && a.input_route_ready()
+                        && Arc::ptr_eq(&a.transport, &transport))?;
+                    let change=a.input.apply(sent, now, grant);
+                    // Until the managed JNI observer has actually published its
+                    // first exact witness, re-notify it on a valid fresh grant.
+                    // No witness is inferred from video, elapsed time or SDK state.
+                    Some(change.or_else(|| (grant && a.managed && !a.managed_input_seen && a.input.allows(now)).then_some(true)))
+                });
+                let Some(change) = applied else { break };
+                change
             }
+        };
+        if let Some(value) = witness {
+            if current(handle) && !update_java_input(&vm, &observer, value && input_scope(handle, Some(epoch))) { break; }
         }
-        tokio::time::sleep(INPUT_POLL.saturating_sub(sent.elapsed())).await;
     }
+    // Revoke immediately on loss of the exact owner. Let the handful of
+    // already issued read-only requests finish/expire so Client pending IDs
+    // are retired normally; never apply these results to any owner.
     if let Ok(mut slot) = ACTIVE.lock() {
-        if let Some(a) = slot
-            .as_mut()
-            .filter(|a| a.handle == handle && a.epoch == epoch)
-        {
-            a.input.stop();
-        }
+        if let Some(a) = slot.as_mut().filter(|a| a.handle == handle && a.epoch == epoch) { a.input.stop(); }
     }
+    while pending.next().await.is_some() {}
 }
 
 // 说明：(剪贴板限制在当前原生查看器，往返都检查授权，禁止由网页指定设备和会话)。

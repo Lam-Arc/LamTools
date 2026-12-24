@@ -47,9 +47,10 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const status = ref<'idle' | 'requesting' | 'pending' | 'active' | 'error'>('idle')
 const message = ref('')
-type OpenFailure = 'permission' | 'busy' | 'unavailable' | 'viewer' | 'password'
+type OpenFailure = 'permission' | 'busy' | 'unavailable' | 'viewer' | 'password' | 'control'
 const openFailure = ref<OpenFailure>()
 const openFailures = {
+  control: { title: '控制授权未能确认', hint: '远程画面已连接，但没有及时收到电脑的有效控制授权。请检查网络或 VPN，确认电脑端允许控制后重试。', retry: true },
   // 说明：(已授权的扫码用户不再重复输入口令；首次隐私告知和原生输入校验保留)。
   password: { title: '已配对设备验证失败', hint: '请确认电脑端 Sunday 在线且仍允许远控，然后重试。', retry: true },
   permission: { title: '无法确认远控权限', hint: '请在电脑上确认此设备获准远控。返回不会取消配对。', retry: false },
@@ -305,7 +306,14 @@ watch([hasPicture, mediaGeneration, originalNativeSelected, viewOnly, mediaRecov
     const delay = setTimeout(() => {
       controlNotice.value = hadControl ? '正在恢复控制' : '正在启用控制'
     }, 500)
-    cleanup(() => clearTimeout(delay))
+    // A picture is never a control grant. End the old view after a bounded
+    // wait instead of leaving the input gate and status spinning forever.
+    const controlDeadline = setTimeout(() => {
+      if (!disposed && !document.hidden && hasPicture.value && originalNativeSelected.value &&
+          status.value === 'active' && !mediaGeneration.value && !viewOnly.value &&
+          !mediaRecovering.value && !displayStatus.value) disconnect(openFailures.control.hint, 'control')
+    }, 15_000)
+    cleanup(() => { clearTimeout(delay); clearTimeout(controlDeadline) })
   }, { flush: 'sync' })
 const videoBitrateOverride = ref<number | null>()
 const videoBitrateTarget = ref<number>()

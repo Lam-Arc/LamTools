@@ -324,10 +324,11 @@ internal class CrossDeskManagedOwner private constructor(
           if (granted != permit) {
             sdk?.stockInputProofChanged(permit)
             granted = permit
-            if (permit) {
-              events.nativeInputGranted()
-            } else events.nativeInputRevoked()
+            if (!permit) events.nativeInputRevoked()
           }
+          // Rust may repeat a live first witness until the exact JNI event
+          // has been accepted. A delayed main-thread callback is not proof.
+          if (permit) events.nativeInputGranted()
         } })
       if (!observing) endInputObservation()
     }

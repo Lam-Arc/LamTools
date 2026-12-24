@@ -40,8 +40,26 @@ function retireDesktopLink() {
   activeReservation?.release()
   activeReservation = undefined
 }
+// A native view is retired on Activity pause. Its closures must never be
+// reused after that epoch is released. Resume only the same still-paired
+// device through the ordinary exact-link preparation path on foreground.
+let suspendedDesktop: { peer: string; runtime: LamToolsRuntime; workbenchPeer?: string } | undefined
 const stopHiddenDesktop = () => {
-  if (document.hidden && (openingDesktop || activeReservation)) retireDesktopLink()
+  if (document.hidden) {
+    const peer = desktopSession.value?.peer
+    if (peer) {
+      suspendedDesktop = { peer, runtime: props.runtime, workbenchPeer: props.runtime.capabilities.remote?.peer }
+      retireDesktopLink()
+      desktopSession.value = undefined
+    } else if (openingDesktop || activeReservation) retireDesktopLink()
+    return
+  }
+  const resume = suspendedDesktop
+  suspendedDesktop = undefined
+  if (!resume || desktopSession.value || connecting.value || openingDesktop ||
+      props.runtime !== resume.runtime || props.runtime.capabilities.remote?.peer !== resume.workbenchPeer) return
+  const device = readDevices().find(item => item.id === resume.peer)
+  if (device) enterDevice(device)
 }
 type EnterResult = 'opened' | 'not-ready' | 'dial-in-progress'
 
@@ -322,6 +340,7 @@ async function restoreDeviceFocus() {
   else document.querySelector<HTMLElement>('[data-mobile-nav="settings"]')?.focus()
 }
 function closeConnect() {
+  suspendedDesktop = undefined
   finishPendingAttempt('device-link-aborted')
   desktopWorkbenchOwnership.finish(false)
   retireDesktopLink()
@@ -357,16 +376,22 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   diagnosticPageActive = false
+  suspendedDesktop = undefined
   document.removeEventListener('visibilitychange', stopHiddenDesktop)
   document.removeEventListener('visibilitychange', onAttemptForeground)
   stopAttemptWake?.()
   stopAttemptWake = undefined
   retireDesktopLink()
 })
-watch([() => props.runtime, () => props.runtime.capabilities.remote?.peer], () => retireDesktopLink(), { flush: 'sync' })
+watch([() => props.runtime, () => props.runtime.capabilities.remote?.peer], () => {
+  suspendedDesktop = undefined
+  retireDesktopLink()
+  desktopSession.value = undefined
+}, { flush: 'sync' })
 watch(() => props.runtime.capabilities.remote?.peer, () => { void flushAttemptDiagnostics() })
 
 async function closeDesktop() {
+  suspendedDesktop = undefined
   retireDesktopLink()
   desktopSession.value = undefined
   await restoreDeviceFocus()
