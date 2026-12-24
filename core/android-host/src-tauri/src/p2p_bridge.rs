@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use tauri::{Emitter, State};
 use tokio::sync::Mutex;
 
-use crate::p2p_endpoint_boot::{EndpointBootstrap, PreparationDeadline, STATE_WAIT_LIMIT};
+use crate::p2p_endpoint_boot::{EndpointBootstrap, PreparationDeadline, STATE_WAIT_LIMIT, INTERACTIVE_PREP_LIMIT, INTERACTIVE_GATE_LIMIT, dial_deadline_after_preparation, safe_source_chain, safe_diagnostic_hint};
 use crate::p2p_pair_wait::{PairWait, PairWaitBook, until_pair_cancelled};
 
 use sunday_p2p::state::{CoreLayer, DeviceLayer, Layers, SessionLayer};
@@ -34,6 +34,7 @@ pub struct P2pState {
     pub(crate) network_hint: std::sync::Mutex<crate::android_iroh_network_hint::HintGate>,
     inner: Mutex<Inner>,
     endpoint_boot: EndpointBootstrap<PreparedEndpoint>,
+    endpoint_trace: Arc<std::sync::Mutex<String>>,
     pair_wait: PairWaitBook<Client>,
     /// 最近一次成功连接的对端 id。
     ///
@@ -94,14 +95,18 @@ fn prep_progress(app: &tauri::AppHandle, stage: &'static str, outcome: &'static 
 
 fn report_boot<T>(
     app: &tauri::AppHandle,
+    trace: &std::sync::Mutex<String>,
     stage: &'static str,
     f: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
     let start = std::time::Instant::now();
+    *trace.lock().unwrap_or_else(|e| e.into_inner()) = format!("{stage}:started");
     prep_progress(app, stage, "started", start);
     let result = f();
-    prep_progress(app, stage, if result.is_ok() { "ready" } else { "failed" }, start);
-    result
+    let outcome = if result.is_ok() { "ready" } else { "failed" };
+    *trace.lock().unwrap_or_else(|e| e.into_inner()) = format!("{stage}:{outcome}:{}ms", start.elapsed().as_millis());
+    prep_progress(app, stage, outcome, start);
+    result.map_err(|error| format!("{error} [P2P_DIAG stage={stage}; outcome={outcome}; elapsedMs={}]", start.elapsed().as_millis()))
 }
 
 async fn wait_for_preparation<F, T>(
@@ -128,7 +133,19 @@ where
         Ok(Some(Ok(value))) => ("ready", Ok(value)),
     };
     prep_progress(app, stage, outcome, start);
-    value
+    value.map_err(|error| format!("{error} [P2P_DIAG stage={stage}; outcome={outcome}; elapsedMs={}]", start.elapsed().as_millis()))
+}
+
+fn relay_health(endpoint: &sunday_p2p::iroh::Endpoint) -> String {
+    use sunday_p2p::iroh::Watcher;
+    let status = endpoint.home_relay_status().get();
+    let (mut ready, mut failed, mut waiting) = (0, 0, 0);
+    for relay in status {
+        if relay.is_connected() { ready += 1; }
+        else if relay.last_error().is_some() { failed += 1; }
+        else { waiting += 1; }
+    }
+    format!("relayConnected={ready}; relayError={failed}; relayConnecting={waiting}; localAddresses={}", endpoint.addr().addrs.len())
 }
 
 #[derive(Clone)]
@@ -163,6 +180,7 @@ impl P2pState {
             network_hint: std::sync::Mutex::new(crate::android_iroh_network_hint::HintGate::default()),
             inner: Mutex::new(Inner::default()),
             endpoint_boot: EndpointBootstrap::default(),
+            endpoint_trace: Arc::new(std::sync::Mutex::new("not_started".to_owned())),
             pair_wait: PairWaitBook::default(),
             peer: Mutex::new(None),
             connecting: Arc::new(AtomicBool::new(false)),
@@ -180,18 +198,19 @@ impl P2pState {
     async fn prepare_endpoint(&self, app: &tauri::AppHandle) -> Result<PreparedEndpoint, String> {
         let path = self.dir.clone();
         let app = app.clone();
+        let trace = self.endpoint_trace.clone();
         let runtime = tokio::runtime::Handle::try_current()
             .map_err(|_| "本机连接服务尚未就绪，请重试。".to_owned())?;
         self.endpoint_boot.get(move || {
-            let identity = report_boot(&app, "identity", || {
-                Identity::load_or_create(&path).map_err(|_| "本机连接身份暂时无法读取，请重试。".to_owned())
+            let identity = report_boot(&app, &trace, "identity", || {
+                Identity::load_or_create(&path).map_err(|error| format!("本机连接身份暂时无法读取，请重试。来源：{}", safe_source_chain(&error)))
             })?;
-            let endpoint = report_boot(&app, "bind", || {
+            let endpoint = report_boot(&app, &trace, "bind", || {
                 runtime.block_on(identity.endpoint())
-                    .map_err(|_| "本机网络初始化失败，尚未向电脑发起连接。".to_owned())
+                    .map_err(|error| format!("本机网络初始化失败，尚未向电脑发起连接。来源：{}", safe_source_chain(&error)))
             })?;
-            let ticket = report_boot(&app, "self_ticket", || {
-                encode_ticket(&endpoint.addr()).map_err(|_| "暂时无法准备本机连接地址，请重试。".to_owned())
+            let ticket = report_boot(&app, &trace, "self_ticket", || {
+                encode_ticket(&endpoint.addr()).map_err(|error| format!("暂时无法准备本机连接地址，请重试。来源：{}", safe_source_chain(&error)))
             })?;
             Ok(PreparedEndpoint { endpoint, ticket })
         }).await
@@ -543,10 +562,21 @@ pub async fn p2p_connect(
     let budget = Duration::from_millis(timeout_ms.unwrap_or(45_000).clamp(400, 120_000));
     // 从这里开始到函数结束，对外都算「正在连接」，状态查询据此如实回答。
     let started = tokio::time::Instant::now();
-    let deadline = started + budget;
-    let preparation = PreparationDeadline::new(deadline);
-    let _gate = wait_for_preparation(&app, wait.as_ref(), "dial_gate", preparation.state_wait(),
+    let interactive = pairing_intent == Some(true) || pairing_attempt.is_some();
+    // Prepare before acquiring the serialized dial gate for an explicit first pair.
+    // A background reconnect cannot spend the foreground caller's preparation budget.
+    let manual_endpoint = if interactive {
+        Some(wait_for_preparation(&app, wait.as_ref(), "endpoint_wait", started + INTERACTIVE_PREP_LIMIT,
+            "手机网络初始化超过 60 秒，尚未连接电脑。请检查 VPN 或切换网络后重试。",
+            state.prepare_endpoint(&app)).await.map_err(|error| format!("{error} worker={}",
+                state.endpoint_trace.lock().unwrap_or_else(|e| e.into_inner())))?)
+    } else { None };
+    let gate_deadline = if interactive { tokio::time::Instant::now() + INTERACTIVE_GATE_LIMIT }
+        else { PreparationDeadline::new(started + budget).state_wait() };
+    let _gate = wait_for_preparation(&app, wait.as_ref(), "dial_gate", gate_deadline,
         "另一次设备连接正在进行，请稍后重试。", async { Ok(state.dialing_gate.lock().await) }).await?;
+    let deadline = dial_deadline_after_preparation(started, budget, interactive);
+    let preparation = PreparationDeadline::new(deadline);
     if disconnect_serial != state.disconnect_serial.load(Ordering::Acquire) {
         return Err("已断开这次连接".into());
     }
@@ -592,8 +622,12 @@ pub async fn p2p_connect(
     state.connecting.store(true, Ordering::SeqCst);
     let _dialing = DialingGuard(state.connecting.clone());
 
-    let prepared = wait_for_preparation(&app, wait.as_ref(), "endpoint_wait", preparation.endpoint_wait(),
-        "本机网络初始化未完成，尚未向电脑发起连接。", state.prepare_endpoint(&app)).await?;
+    let prepared = match manual_endpoint {
+        Some(endpoint) => endpoint,
+        None => wait_for_preparation(&app, wait.as_ref(), "endpoint_wait", preparation.endpoint_wait(),
+            "本机网络初始化未完成，尚未向电脑发起连接。", state.prepare_endpoint(&app)).await
+            .map_err(|error| format!("{error} worker={}", state.endpoint_trace.lock().unwrap_or_else(|e| e.into_inner())))?,
+    };
     let (endpoint, generation) = {
         let mut inner = wait_for_preparation(&app, wait.as_ref(), "publish_state", preparation.state_wait(),
             "正在更新设备连接，尚未向电脑发起连接。", async { Ok(state.inner.lock().await) }).await?;
@@ -692,6 +726,7 @@ pub async fn p2p_connect(
     if recovery.as_ref().is_some_and(|claim| !claim.still_owns_attempt(generation)) {
         return Err("The recovery stopped before dialing the device".into());
     }
+    let dial_started = std::time::Instant::now();
     let native_dial_result = until_pair_cancelled(wait.as_ref(),
         tokio::time::timeout_at(deadline, call)).await?;
     if state.generation.load(Ordering::Acquire) != generation {
@@ -706,7 +741,9 @@ pub async fn p2p_connect(
             }
             app.emit("p2p-progress", json!({ "phase": "failed", "target": target }))
                 .ok();
-            return Err(format!("{error:#}"));
+            let chain = safe_source_chain(&error);
+            return Err(format!("{} [P2P_DIAG stage=dial; elapsedMs={}; sourceChain={}; {}]",
+                safe_diagnostic_hint(&chain), dial_started.elapsed().as_millis(), chain, relay_health(&endpoint)));
         }
         Err(_) => {
             if let Some(peer) = &diagnostic_peer {
@@ -714,11 +751,8 @@ pub async fn p2p_connect(
             }
             app.emit("p2p-progress", json!({ "phase": "timeout", "target": target }))
                 .ok();
-            return Err(format!(
-                "连接超时（{} 秒）。请确认电脑上的配对二维码是刚生成的，手机和电脑在同一 Wi-Fi，或电脑能连上中继。目标地址：{}",
-                budget.as_secs().max(1),
-                if target.is_empty() { "未知".to_owned() } else { target }
-            ));
+            return Err(format!("连接超时。请确认电脑上的 Sunday 正在运行，使用新连接码，并检查手机网络/VPN。 [P2P_DIAG stage=dial; elapsedMs={}; budgetMs={}; sourceChain=deadline; {}]",
+                dial_started.elapsed().as_millis(), budget.as_millis(), relay_health(&endpoint)));
         }
     };
     let client = Arc::new(client);

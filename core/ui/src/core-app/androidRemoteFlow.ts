@@ -95,6 +95,8 @@ export async function watchDesktopDial<T>(request: Promise<T>, nativeBudgetMs: n
 export function remoteConnectMessage(error: unknown, source: 'dial' | 'camera' = 'dial'): { wait?: true; text: string } {
   const message = String(error ?? '')
   if (isAwaitingApproval(message)) return { wait: true, text: '在电脑的「远程桌面」里确认这台设备。确认后会自动进入桌面。' }
+  // Keep native privacy-safe diagnostics rather than collapsing the concrete source.
+  if (message.includes('[P2P_DIAG ')) return { text: message }
   if (/拒绝|撤销|撤权|移除授权|pairing_rejected|device_revoked/i.test(message)) {
     return { text: '电脑没有授权这次连接。请在电脑上重新生成配对码，再试一次。' }
   }

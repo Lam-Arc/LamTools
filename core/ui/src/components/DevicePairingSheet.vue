@@ -34,6 +34,19 @@ const help = ref(false)
 const zoom = ref(false)
 const incomplete = ref(false)
 const brokenWallpaper = ref(false)
+const diagnosticCopied = ref(false)
+const diagnosticText = ref<HTMLTextAreaElement>()
+watch(() => props.error, () => { diagnosticCopied.value = false })
+async function copyDiagnostic() {
+  if (!props.error?.includes('[P2P_DIAG ')) return
+  try {
+    await navigator.clipboard.writeText(props.error)
+    diagnosticCopied.value = true
+  } catch {
+    diagnosticText.value?.focus()
+    diagnosticText.value?.select()
+  }
+}
 watch(() => props.wallpaper, () => { brokenWallpaper.value = false })
 const connecting = computed(() => props.screen === 'connect')
 const title = computed(() => connecting.value ? t('添加设备') : t('我的配对码'))
@@ -136,6 +149,11 @@ defineExpose({
           <p v-if="incomplete" role="alert"><SundayStatus kind="error">{{ t('请输入电脑上显示的完整配对码。') }}</SundayStatus></p>
           <p v-else-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
           <p v-else-if="status" role="status"><SundayStatus :kind="busy ? 'loading' : 'notice'">{{ status }}</SundayStatus></p>
+          <details v-if="error?.includes('[P2P_DIAG ')" data-p2p-diagnostic class="diagnostic">
+            <summary>详细连接诊断</summary>
+            <textarea ref="diagnosticText" readonly :value="error" rows="4" aria-label="连接诊断" />
+            <button type="button" class="copy" data-p2p-copy-diagnostic @click="copyDiagnostic">{{ diagnosticCopied ? '已复制' : '复制诊断' }}</button>
+          </details>
           <slot />
         </div>
         <button v-if="mobile" type="button" class="local" :disabled="busy"
@@ -174,6 +192,8 @@ dialog.sunrise-host::backdrop { background:#09182961; backdrop-filter:blur(5px);
 }
 </style>
 <style scoped>
+.diagnostic { width:100%; text-align:left; overflow-wrap:anywhere; font-size:12px; }
+.diagnostic textarea { box-sizing:border-box; width:100%; color:inherit; background:transparent; font:inherit; border:1px solid var(--line); margin:6px 0; }
 .sunrise {
   --paper:var(--settings-main-solid,var(--theme-main-solid,#fff));
   --ink:var(--settings-main-text,var(--theme-main-text,#132643));

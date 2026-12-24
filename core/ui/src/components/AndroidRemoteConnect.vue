@@ -100,7 +100,7 @@ async function dial(ticket: string, attempt: number, polling = false) {
   currentDial = owner
   const start = () => invoke<DialResult>('p2p_connect', {
     ticket, name: androidPairingName(), timeoutMs: budgetMs,
-    ...(waitingForApproval ? { pairingAttempt: owner.id } : { connectAttempt: owner.id }),
+    ...(waitingForApproval ? { pairingAttempt: owner.id, pairingIntent: true } : { connectAttempt: owner.id }),
   })
   let settled = false
   const request = (waitingForApproval ? progressReady.then(() => {
@@ -108,7 +108,7 @@ async function dial(ticket: string, attempt: number, polling = false) {
     return start()
   }) : start()).finally(() => { settled = true })
   try {
-    const result = await watchDesktopDial(request, budgetMs, () => {
+    const result = await watchDesktopDial(request, budgetMs + (waitingForApproval ? 75_000 : 0), () => {
       if (attempt === generation && phase.value === 'connecting') {
         detail.value = '连接比平时慢，仍在等待电脑回应。'
       }

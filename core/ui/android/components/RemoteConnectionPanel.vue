@@ -395,6 +395,7 @@ const pendingApproval = ref(false)
 const keepAlive = ref(true)
 let approvalTimer: number | null = null
 let approvalAttempts = 0
+let activePairAttempt: string | undefined
 const paired = ref<PairedDevice[]>([])
 const activateRemoteDesktop = inject(pairedDeviceDesktopAction, undefined)
 const localName = ref('')
@@ -412,7 +413,10 @@ async function openAddDevice() {
 function closeAddDevice() {
   if (addDialog.value?.open) return
   addDeviceOpen.value = false
-  if (!busy.value && !pendingApproval.value) ticketInput.value = ''
+  cancelActivePairAttempt()
+  stopApprovalWait()
+  pendingApproval.value = false
+  if (!busy.value) ticketInput.value = ''
 }
 function onPairingBack(event: Event) {
   const top = addDialog.value
@@ -982,11 +986,27 @@ async function connect(): Promise<void> {
   }
 }
 
-function requestPairing(ticket: string) {
-  return call<{ peer?: string; name?: string; resume?: string }>(
-    isDesktop.value ? 'p2p_pair_desktop' : 'p2p_connect',
-    isDesktop.value ? { ticket } : { ticket, name: 'Phone' },
-  )
+function cancelActivePairAttempt() {
+  const attempt = activePairAttempt
+  activePairAttempt = undefined
+  if (attempt) void call('p2p_cancel_connect_attempt', { connectAttempt: attempt }).catch(() => {})
+}
+
+async function requestPairing(ticket: string) {
+  if (isDesktop.value) return call<{ peer?: string; name?: string; resume?: string }>('p2p_pair_desktop', { ticket })
+  // Only this visible user-initiated add-device action grants explicit pairing intent.
+  // Native awaits the authenticated Welcome; old hosts may still request retry.
+  const attempt = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+  activePairAttempt = attempt
+  try {
+    const result = await call<{ peer?: string; name?: string; resume?: string }>('p2p_connect', {
+      ticket, name: 'Phone', pairingIntent: true, pairingAttempt: attempt, timeoutMs: 120_000,
+    })
+    if (activePairAttempt !== attempt) throw new Error('已取消设备连接。')
+    return result
+  } finally {
+    if (activePairAttempt === attempt) activePairAttempt = undefined
+  }
 }
 
 function finishDesktopPairing(result: { peer?: string; name?: string; resume?: string }): void {
@@ -1306,13 +1326,20 @@ onMounted(() => {
   if (props.services || !host()) return
   void import('@tauri-apps/api/event').then(async ({ listen }) => {
     try {
-      keepHostListener(await listen<{ phase?: string; reason?: string }>('p2p-progress', (event) => {
+      keepHostListener(await listen<{ stage?: string; outcome?: string; elapsedMs?: number }>('p2p-preparation', event => {
+        if (activePairAttempt && busy.value && event.payload?.stage === 'endpoint_wait' && event.payload?.outcome === 'started') {
+          progressText.value = '正在初始化手机网络（尚未发起电脑连接）…'
+        }
+      }))
+      keepHostListener(await listen<{ phase?: string; reason?: string; pairingAttempt?: string }>('p2p-progress', (event) => {
         const phase = event.payload?.phase
         const why = event.payload?.reason || ''
         // 说明：“配对/连接/恢复会话分阶段可见”+(阶段由宿主推过来，
         // 界面不用等 3 秒轮询：等待对方 / 已配对 / 正在连 / 恢复会话 / 降级各有一句话)。
         if (phase === 'dialing') {
           if (!progressText.value) progressText.value = t('正在连接对方…')
+        } else if (phase === 'pairing_pending' && activePairAttempt && event.payload?.pairingAttempt === activePairAttempt) {
+          progressText.value = '等待电脑确认。请在电脑的设备连接页确认，手机会继续等待。'
         } else if (phase === 'waiting') {
           progressText.value = t('等待手机连接…')
         } else if (phase === 'connecting') {
@@ -1352,6 +1379,7 @@ onUnmounted(() => {
   window.removeEventListener('focus', onFocus)
   window.removeEventListener('blur', hidePairingCode)
   stopClock()
+  cancelActivePairAttempt()
   stopApprovalWait()
   window.clearTimeout(copyTimer)
 })
