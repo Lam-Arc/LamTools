@@ -14,6 +14,19 @@ describe('model catalog geometry', () => {
       page.setDefaultNavigationTimeout(60000)
       await page.goto(server.resolvedUrls!.local[0] + 'design-system.html')
       await page.getByLabel('搜索组件').fill('CoreModelCatalog')
+      const usage = page.locator('.mc-signal')
+      const usageGeometry = await usage.evaluate(element => {
+        const style = getComputedStyle(element)
+        return {
+          radius: style.borderRadius,
+          border: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth],
+          corner: style.getPropertyValue('corner-shape'),
+          supportsG2: CSS.supports('corner-shape', 'superellipse(2)'),
+        }
+      })
+      expect(usageGeometry.radius).toBe('12px')
+      expect(usageGeometry.border).toEqual(['1px', '1px', '1px', '1px'])
+      if (usageGeometry.supportsG2) expect(usageGeometry.corner).toMatch(/^(superellipse\(2\)|squircle)$/)
       const card = page.locator('[data-model-card="example-model"]')
       expect(await card.evaluate(element => getComputedStyle(element).borderRadius)).toBe('12px')
       await page.locator('.mc-spark-slot').first().hover()
