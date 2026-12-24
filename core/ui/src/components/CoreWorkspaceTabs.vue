@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SundayAppDialog from '@/components/SundayAppDialog.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Component } from 'vue'
 import { BookOpen, Bot, CalendarClock, ChevronLeft, ChevronRight, Circle, FileText, Folder, Gauge, Globe, Image, MessageCircle, Monitor, Pencil, Settings, X } from 'lucide-vue-next'
 import { isEasyNetPage } from '@/split/easyNetPage'
@@ -40,12 +41,19 @@ const emit = defineEmits<{
   'tab-pointerdown': [surfaceId: string, event: PointerEvent]
 }>()
 
+const renameTarget = ref<SplitTab | null>(null)
+const renameValue = ref('')
 function onRename(tab: SplitTab) {
-  if (typeof window === 'undefined' || typeof window.prompt !== 'function') return
-  const next = window.prompt('重命名标签', tab.title)
-  if (next && next.trim() && next.trim() !== tab.title) emit('rename', tab.id, next.trim())
+  if (renameTarget.value) return
+  renameValue.value = tab.title
+  renameTarget.value = tab
 }
-
+function acceptRename() {
+  const tab = renameTarget.value
+  const title = renameValue.value.trim()
+  renameTarget.value = null
+  if (tab && title && title !== tab.title && props.tabs.some(item => item.id === tab.id)) emit('rename', tab.id, title)
+}
 function onPointerDown(surfaceId: string, event: PointerEvent) {
   // 只在左键上开始拖动；右键留给菜单（菜单由外壳统一登记浮层）。
   if (event.button !== 0) return
@@ -238,5 +246,8 @@ function tabIcon(tab: SplitTab) {
       title="新建标签"
       @click="emit('add')"
     >+</button>
+    <SundayAppDialog :open="!!renameTarget" mode="prompt" title="重命名标签" confirm-label="保存"
+      :confirm-disabled="!renameValue.trim()" v-model:input-value="renameValue"
+      @cancel="renameTarget = null" @confirm="acceptRename" />
   </div>
 </template>

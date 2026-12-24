@@ -366,10 +366,13 @@
     </TransferPanel>
     </component>
 
+    <SundayAppDialog :open="!!appDecision" danger :title="appDecision?.title || ''" :detail="appDecision?.detail || ''"
+      :confirm-label="appDecision?.label || t('确认')" @cancel="appDecision = null" @confirm="acceptAppDecision" />
   </section>
 </template>
 
 <script setup lang="ts">
+import SundayAppDialog from '@/components/SundayAppDialog.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
@@ -536,9 +539,17 @@ function openPairedFiles(id: string) {
   error.value = ''
   fileTarget.value = id
 }
+const appDecision = ref<{ title:string; detail:string; label:string; action: () => void } | null>(null)
+function acceptAppDecision() {
+  const decision = appDecision.value
+  appDecision.value = null
+  if (!decision || busy.value || !mounted) return
+  decision.action()
+}
 function confirmRevoke(id: string, name: string) {
-  if (busy.value || !devices.value.some(device => device.id === id)) return
-  if (window.confirm(t('撤销与 {0} 的配对？', { 0: name }))) void revoke(id)
+  if (busy.value || appDecision.value || !devices.value.some(device => device.id === id)) return
+  appDecision.value = { title: t('撤销配对'), detail: t('解除与 {0} 的配对后，需要重新配对才能连接。', { 0: name }),
+    label: t('撤销配对'), action: () => { if (devices.value.some(device => device.id === id)) void revoke(id) } }
 }
 const remoteControlCandidate = ref(false)
 const remoteControlRequests = ref(new Set<string>())
@@ -974,7 +985,12 @@ async function setHostAccess(allow: boolean): Promise<void> {
   if (!mounted || busy.value || savingAutoConnect.value || passwordActionBusy.value
       || !hostStatusKnown.value || allow === running.value || !isPairingForeground()) return
   if (allow) return enableHost()
-  if (!window.confirm(t('停止接受连接？已连接本机的设备会断开，正在接收的文件会中断。配对和启动设置不变。'))) return
+  if (appDecision.value) return
+  appDecision.value = { title: t('停止接受连接？'),
+    detail: t('已连接本机的设备会断开，正在接收的文件会中断。配对和启动设置不变。'),
+    label: t('停止接受连接'), action: () => { void stopHostAccess() } }
+}
+async function stopHostAccess(): Promise<void> {
   if (!mounted || !running.value || busy.value) return
   busy.value = true
   error.value = ''
