@@ -1113,9 +1113,6 @@ onUnmounted(() => connectionErrorToastGate.dispose())
 // 断线和正常时一模一样，用户只能靠自己发现消息发不出去)。
 const remoteWasOpen = ref(false)
 const remoteLinkDown = ref(false)
-const remoteLinkText = computed(() => (
-  remoteWasOpen.value ? t('和电脑断开了，正在重连…') : t('正在连接电脑…')
-))
 let remoteLinkTimer: number | null = null
 let remoteLinkDownSince = 0
 watch(workbench.connectionState, (state) => {

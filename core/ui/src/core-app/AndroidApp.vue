@@ -408,5 +408,3 @@ async function closeDevices() {
     @close="closeDesktop"
   />
 </template>
-
-

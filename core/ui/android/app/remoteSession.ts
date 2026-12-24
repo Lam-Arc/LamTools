@@ -461,7 +461,8 @@ export async function listRuntimeDevices(): Promise<RuntimeDevice[]> {
   return mergeRuntimeDevices(result.devices || [], result.revoked || [], readDevices(), readDeviceAliases())
 }
 export function runtimeDeviceName(id: string): string {
-  return readDeviceAliases()[id] || readDevices().find(item => item.id === id)?.name || shortDeviceId(id)
+  const row = mergeRuntimeDevices([], [], readDevices(), readDeviceAliases()).find(item => item.id === id)
+  return row ? row.name + (row.identity ? ' · ' + row.identity : '') : readDeviceAliases()[id] || shortDeviceId(id)
 }
 function beginDeviceMutation(): void {
   if (manualDeviceMutation || desktopDialOwner) throw new Error('设备正在切换或使用远程桌面，请结束当前操作后重试。')
