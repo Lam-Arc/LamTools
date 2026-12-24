@@ -18,6 +18,8 @@
 
     <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
 
+    <p v-if="reallowNotice" class="device-page__foot" role="status">{{ reallowNotice }}</p>
+    <button v-if="pairingRevoked && !addDeviceOpen && !busy" type="button" class="device-page__button" @click="openRevokedDevices">{{ t('查看已撤销的设备') }}</button>
     <template v-if="!isDesktop">
       <div class="device-cards">
         <!-- 说明：(手机无本机出码能力，只保留其真实的切回操作)。 -->
@@ -75,7 +77,9 @@
           :busy="busy || pendingApproval" :error="pendingApproval ? '' : error"
           :status="pendingApproval ? error : busy ? progressText || t('正在打开相机…') : ''"
           @scan="scan" @pair="connect"
-          @back="addDialog?.close()" />
+          @back="addDialog?.close()">
+          <button v-if="pairingRevoked && !busy" type="button" data-open-revoked-devices @click="openRevokedDevices">{{ t('查看已撤销的设备') }}</button>
+        </DevicePairingSheet>
       </dialog>
 
       <!-- 说明：(一个开关，不开就没有通知；
@@ -270,7 +274,7 @@
       </details>
     </template>
 
-    <details v-if="revoked.length || (isDesktop && devices.length)" class="device-page__trusted">
+    <details v-if="revoked.length || (isDesktop && devices.length)" ref="revokedDetails" data-revoked-devices class="device-page__trusted">
       <summary>{{ t(isDesktop ? '已配对设备' : '已撤销的设备') }} <span>{{ isDesktop ? devices.length : revoked.length }}</span></summary>
       <ul v-if="isDesktop">
         <li v-for="device in devices" :key="device.id">
@@ -279,6 +283,7 @@
         </li>
       </ul>
       <!-- 说明：(撤销之后那台设备不该还能连；这里把被撤销的列出来，可以重新允许) -->
+      <p v-if="revoked.length" class="device-page__foot">{{ t('如需再次连接，请对相应设备点击「重新允许」，然后使用新的配对码。重新允许不会自动授予配对权限。') }}</p>
       <ul v-if="revoked.length">
         <li v-for="device in revoked" :key="device.id">
           <span :title="device.id">{{ device.name || shortId(device.id) }} · {{ t("已撤销") }}</span>
@@ -411,6 +416,23 @@ const paired = ref<PairedDevice[]>([])
 const activateRemoteDesktop = inject(pairedDeviceDesktopAction, undefined)
 const localName = ref('')
 const addDeviceOpen = ref(false)
+const revokedDetails = ref<HTMLDetailsElement>()
+const pairingRevoked = computed(() => !isDesktop.value && error.value.includes('这台电脑的配对已撤销'))
+const reallowNotice = ref('')
+async function openRevokedDevices() {
+  if (busy.value) return
+  addDialog.value?.close()
+  ticketInput.value = ''
+  await refresh()
+  await nextTick()
+  if (revokedDetails.value) {
+    revokedDetails.value.open = true
+    revokedDetails.value.scrollIntoView({ block: 'nearest' })
+    revokedDetails.value.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true })
+  } else if (!error.value) {
+    error.value = t('未读取到已撤销的设备，请刷新设备列表后重试。')
+  }
+}
 const addDialog = ref<HTMLDialogElement>()
 const expandedPeer = ref('')
 async function openAddDevice() {
@@ -969,7 +991,7 @@ async function connect(): Promise<void> {
       error.value = t('等待电脑确认：请在电脑的「设备连接」页点「确认」，确认后会自动连上。')
       startApprovalWait(ticketInput.value.trim())
     } else {
-      error.value = message
+      error.value = message.includes('这台电脑的配对已撤销') ? message + '。' + t('请先到已撤销的设备列表，点击相应设备的「重新允许」，再使用新配对码。') : message
     }
   } finally {
     busy.value = false
@@ -1085,6 +1107,7 @@ async function allow(id: string): Promise<void> {
   try {
     await call('p2p_allow', { id })
     await refresh()
+    if (!isDesktop.value && !revoked.value.some(device => device.id === id)) reallowNotice.value = t('已重新允许该设备。请使用新的配对码添加设备。')
   } catch (cause) {
     error.value = String(cause)
   } finally {
