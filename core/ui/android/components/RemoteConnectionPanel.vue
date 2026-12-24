@@ -991,7 +991,8 @@ async function connect(): Promise<void> {
       error.value = t('等待电脑确认：请在电脑的「设备连接」页点「确认」，确认后会自动连上。')
       startApprovalWait(ticketInput.value.trim())
     } else {
-      error.value = message.includes('这台电脑的配对已撤销') ? message + '。' + t('请先到已撤销的设备列表，点击相应设备的「重新允许」，再使用新配对码。') : message
+      const detail = message.replace(/^Error:\s*/, '')
+      error.value = message.includes('这台电脑的配对已撤销') ? detail + (/。$/.test(detail) ? '' : '。') + t('请先到已撤销的设备列表，点击相应设备的「重新允许」，再使用新配对码。') : message
     }
   } finally {
     busy.value = false
