@@ -59,14 +59,14 @@ const stopHiddenDesktop = () => {
   if (!resume || desktopSession.value || connecting.value || openingDesktop ||
       props.runtime !== resume.runtime || props.runtime.capabilities.remote?.peer !== resume.workbenchPeer) return
   const device = readDevices().find(item => item.id === resume.peer)
-  if (device) enterDevice(device)
+  if (device) enterDevice(device, true)
 }
 type EnterResult = 'opened' | 'not-ready' | 'dial-in-progress'
 
 let openingDesktop: { controller: AbortController } | undefined
 let desktopEntry = 0
 const devicesOpen = ref(false)
-const connecting = shallowRef<{ device?: PairedDevice; initialAction?: 'scan' | 'paste' }>()
+const connecting = shallowRef<{ device?: PairedDevice; initialAction?: 'scan' | 'paste'; exactResume?: boolean }>()
 let deviceTrigger: HTMLElement | undefined
 type PendingDiagnostic = { peer: string; handle: RemoteAttempt }
 let pendingDiagnostic: PendingDiagnostic | undefined
@@ -170,11 +170,11 @@ provide(pairedDeviceDesktopAction, (device) => {
   enterDevice(device)
 })
 
-function enterDevice(device: PairedDevice) {
+function enterDevice(device: PairedDevice, exactResume = false) {
   if (openingDesktop || connecting.value || desktopSession.value) return
   if (!props.runtime.capabilities.remote?.peer) desktopWorkbenchOwnership.begin()
   beginAttemptDiagnostic(device.id)
-  connecting.value = { device }
+  connecting.value = { device, exactResume }
 }
 async function preparePaired(peer: string): Promise<EnterResult> {
   // A different pinned workbench still uses the existing checked dial and switch path.
@@ -414,7 +414,7 @@ async function closeDevices() {
     :peer="runtime.capabilities.remote?.peer"
     @close="closeDevices" @enter="enterDevice" @pair="action => connecting = { initialAction: action }"
   />
-  <AndroidRemoteConnect v-if="connecting && !desktopSession" :device="connecting.device" :initial-action="connecting.initialAction"
+  <AndroidRemoteConnect v-if="connecting && !desktopSession" :device="connecting.device" :initial-action="connecting.initialAction" :exact-resume="connecting.exactResume"
     :prepare="preparePaired" :complete="onConnected" @close="closeConnect"
     @attempt-start="beginAttemptDiagnostic" @attempt-failed="finishPendingAttempt" />
   <SundayRemoteDesktop

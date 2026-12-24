@@ -15,6 +15,7 @@ type ConnectedDevice = { peer: string; ticket: string; resume: string; name: str
 const props = defineProps<{
   device?: PairedDevice
   initialAction?: 'scan' | 'paste'
+  exactResume?: boolean
   prepare: (peer: string) => Promise<'opened' | 'not-ready' | 'dial-in-progress'>
   complete: (device: ConnectedDevice) => Promise<boolean>
 }>()
@@ -101,6 +102,10 @@ async function dial(ticket: string, attempt: number, polling = false) {
   const start = () => invoke<DialResult>('p2p_connect', {
     ticket, name: androidPairingName(), timeoutMs: budgetMs,
     ...(waitingForApproval ? { pairingAttempt: owner.id, pairingIntent: true } : { connectAttempt: owner.id }),
+    // An automatic foreground reopen may never displace a different
+    // native peer. The original explicitly selected different-PC flow
+    // retains its ordinary authenticated handoff behavior.
+    ...(props.exactResume && props.device ? { expectedPeer: props.device.id } : {}),
   })
   let settled = false
   const request = (waitingForApproval ? progressReady.then(() => {
