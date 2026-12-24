@@ -300,6 +300,9 @@
       @retry="onTransferRetry"
     />
 
+    <SundayAppDialog :open="!!revokeDecision" danger
+      :title="t('撤销配对')" :detail="revokeDecision ? t('解除与 {0} 的配对后，需要重新配对才能连接。', { 0: revokeDecision.name }) : ''"
+      :confirm-label="t('撤销配对')" @cancel="revokeDecision = null" @confirm="acceptRevoke" />
   </section>
 </template>
 
@@ -314,6 +317,7 @@ import type { RemoteConnectionServices } from '@/components/remoteConnectionServ
 import TransferPanel from '@/components/TransferPanel.vue'
 import DeviceFileTransfer from '@/file-library/DeviceFileTransfer.vue'
 import { readWallpaperThumbnail } from '@/app/remoteWallpaper'
+import SundayAppDialog from '@/components/SundayAppDialog.vue'
 import DevicePairingSheet from '@/components/DevicePairingSheet.vue'
 import DeviceConnectionCard from '@/components/DeviceConnectionCard.vue'
 import { pairedDeviceDesktopAction } from '@/core-app/deviceDesktopAction'
@@ -453,9 +457,16 @@ function openPairedDesktop(id: string) {
   if (device && activateRemoteDesktop) activateRemoteDesktop(device)
   else error.value = t('这台设备没有可用的远程桌面连接记录。')
 }
+const revokeDecision = ref<{ id:string; name:string } | null>(null)
 function confirmRevoke(id: string, name: string) {
-  if (busy.value || !(isDesktop.value ? devices.value : mobileCards.value).some(device => device.id === id)) return
-  if (window.confirm(t('撤销与 {0} 的配对？', { 0: name }))) void revoke(id)
+  if (busy.value || revokeDecision.value || !(isDesktop.value ? devices.value : mobileCards.value).some(device => device.id === id)) return
+  revokeDecision.value = { id, name }
+}
+function acceptRevoke() {
+  const target = revokeDecision.value
+  revokeDecision.value = null
+  if (!target || busy.value || !(isDesktop.value ? devices.value : mobileCards.value).some(device => device.id === target.id)) return
+  void revoke(target.id)
 }
 const busy = ref(false)
 const error = ref('')
