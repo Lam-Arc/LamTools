@@ -80,6 +80,33 @@ describe('Android independent device identities',()=>{
     await switchRuntimeDevice('local')
     expect(readDevices()).toHaveLength(2); expect(readTicket()).toBe(''); expect(current).toBe('')
   })
+  it('cancels an already issued ambient dial before switching and fences its stale result',async()=>{
+    current=''
+    let finish!: (value:unknown)=>void
+    let issued!: ()=>void
+    const began = new Promise<void>(resolve=>{ issued=resolve })
+    const normal = api.getMockImplementation()!
+    api.mockImplementation(async (cmd,args:any)=>{
+      if(cmd==='p2p_connect' && args.expectedPeer===A){
+        calls.push(cmd)
+        return new Promise(resolve=>{finish=resolve;issued()})
+      }
+      if(cmd==='p2p_cancel_connect_attempt'){
+        calls.push(cmd)
+        expect(args.connectAttempt).toBeTruthy()
+        // Simulate a native result which was already published just before cancellation.
+        finish({peer:A,resume:ticket(A),name:'PC'})
+        return {cancelled:true}
+      }
+      return normal(cmd,args)
+    })
+    const old=ensureRemote()
+    await began
+    await switchRuntimeDevice(B)
+    expect(await old).toBeNull()
+    expect(calls).toEqual(['p2p_status','p2p_connect','p2p_cancel_connect_attempt','p2p_disconnect','p2p_connect','p2p_status','connection_service_set'])
+    expect(current).toBe(B);expect(readResumeTicket()).toBe(ticket(B))
+  })
   it('does not disturb a live desktop ownership reservation',async()=>{
     const owner=reserveDesktopRemote(A)
     expect(owner).toBeTruthy()
