@@ -2,7 +2,9 @@
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(发送状态使用共享旋转反馈)。
 import '@/styles/sunday-spinner.css'
-import { computed } from 'vue'
+import CoreDiagnosticDetails from '@/components/CoreDiagnosticDetails.vue'
+import { coreDiagnosticSummary } from '@/helpers/coreDiagnosticSummary.ts'
+import { computed, ref } from 'vue'
 
 import { t } from '@/i18n/index.ts'
 import type { CoreComposerSubmission } from '@/composables/useCoreLiveComposerController.ts'
@@ -12,6 +14,7 @@ import type { CoreComposerSubmission } from '@/composables/useCoreLiveComposerCo
 // user:“你悬浮的胶囊应该在它的上方，它不存在时在输入栏的上方”+(胶囊与目标/排队托盘
 // 共用同一个固定在输入栏上沿的挂载点，本组件只负责胶囊本身的高度)。
 const props = defineProps<{ submissions: CoreComposerSubmission[]; canEdit: boolean; busy?: boolean }>()
+const detail = ref<string | null>(null)
 const emit = defineEmits<{ retry: [id: string]; edit: [id: string]; dismiss: [id: string] }>()
 
 // 只显示仍在进行或需要用户处理的提交：已接收/已排队/引导已接收会由聊天消息
@@ -53,7 +56,11 @@ function filesLabel(count: number): string {
       <SundayStatusMark class="submission-status__icon" :size="18"
         :kind="isActive(submission.state) ? 'loading' : submission.state === 'failed' ? 'error' : 'notice'" />
       <span class="submission-status__label">{{ t(labels[submission.state] || '') }}</span>
-      <span v-if="submission.error" class="submission-status__error" :title="submission.error">{{ submission.error }}</span>
+      <button v-if="submission.error" type="button" class="submission-status__error"
+        :aria-label="t('查看诊断详情')" @click="detail = submission.error">
+        <span class="submission-status__error-preview">{{ coreDiagnosticSummary(submission.error) }}</span>
+        <span class="submission-status__error-details">{{ t('详情') }}</span>
+      </button>
       <span v-else-if="oneLine(submission.text)" class="submission-status__preview" :title="oneLine(submission.text)">{{ oneLine(submission.text) }}</span>
       <span v-if="submission.attachments.length" class="submission-status__meta">{{ filesLabel(submission.attachments.length) }}</span>
       <span v-if="submission.state === 'failed' || submission.state === 'unknown'" class="submission-status__actions">
@@ -79,6 +86,7 @@ function filesLabel(count: number): string {
       </span>
     </div>
   </TransitionGroup>
+  <CoreDiagnosticDetails :text="detail" @close="detail = null" />
 </template>
 
 <style scoped>
@@ -151,12 +159,39 @@ function filesLabel(count: number): string {
 }
 
 .submission-status__error {
-  min-width: 0;
-  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  flex: 1 1 44px;
   overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: color-mix(in srgb, var(--red) 78%, var(--text) 22%);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.submission-status__error-preview {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.submission-status__error-details {
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.submission-status__error:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (pointer: coarse), (any-pointer: coarse), (max-width: 600px) {
+  .submission-status__error { min-height: 44px; }
+  .submission-status { flex-wrap: wrap; }
+  .submission-status__actions { max-width: 100%; flex-wrap: wrap; }
 }
 
 .submission-status__meta {

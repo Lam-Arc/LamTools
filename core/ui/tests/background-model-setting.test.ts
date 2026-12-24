@@ -12,6 +12,7 @@ test('the model catalog saves a background model and can return to following cha
     return { model_id: savedId }
   })
   const wrapper = mount(CoreModelCatalog, {
+    attachTo: document.body,
     props: {
       models: [
         { id: 'text', model_id: 'text', provider_id: 'provider' },
@@ -24,11 +25,21 @@ test('the model catalog saves a background model and can return to following cha
   })
   await flushPromises()
   const picker = wrapper.findAllComponents(UiSelect).find((select) => select.attributes('data-background-model') !== undefined)!
-  const help = wrapper.get('.mc-background-help').element as HTMLDetailsElement
-  expect(help.open).toBe(false)
-  help.open = true
+  const help = wrapper.get('.mc-background-help')
+  const hint = wrapper.get('.mc-background-hint')
+  expect(help.attributes('aria-expanded')).toBe('false')
+  expect(hint.isVisible()).toBe(false)
+  expect(help.attributes('aria-controls')).toBe(hint.attributes('id'))
+  expect(help.element.parentElement?.classList.contains('mc-background-control')).toBe(true)
+  await help.trigger('click')
+  expect(hint.isVisible()).toBe(true)
+  expect(help.attributes('aria-expanded')).toBe('true')
+  await help.trigger('keydown', { key: 'Escape' })
+  expect(hint.isVisible()).toBe(false)
+  await help.trigger('click')
   document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
-  expect(help.open).toBe(false)
+  await wrapper.vm.$nextTick()
+  expect(help.attributes('aria-expanded')).toBe('false')
   expect(wrapper.get('.mc-secondary').find('[data-background-model]').exists()).toBe(true)
   expect(picker.props('modelValue')).toBe('missing')
   expect(picker.props('options').map((option) => option.value)).toEqual(['', 'missing', 'text'])

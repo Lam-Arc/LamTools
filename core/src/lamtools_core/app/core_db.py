@@ -3348,6 +3348,10 @@ _LATE_COLUMNS: dict[str, dict[str, str]] = {
         "workspace_pin_order": "INTEGER",
         "workspace_session_order": "INTEGER",
     },
+    # Snapshot item types were added without bumping schema_version. Older
+    # v3 databases (and Python-only hosts) must be repaired before any ORM read.
+    # Keep legacy rows nullable; the projection/outline code understands them.
+    "core_thread_snapshot_items": {"item_type": "VARCHAR(64)"},
     "core_artifacts": {
         "favorite": "BOOLEAN NOT NULL DEFAULT 0",
         "folder": "VARCHAR(512) NOT NULL DEFAULT ''",
@@ -3396,6 +3400,14 @@ async def _ensure_late_columns(connection: Any) -> None:
                     f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
                 ))
                 added.add(column)
+        if table == "core_thread_snapshot_items":
+            # create_all skips existing tables and their missing indexes. The
+            # Rust hotpath creates the same index; this also repairs a partially
+            # upgraded DB that already has the column but not the index.
+            await connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_core_snapshot_items_thread_type_seq "
+                "ON core_thread_snapshot_items (thread_id, item_type, seq)"
+            ))
         if table == "core_thread_snapshots" and "revision" in added:
             # 刚补的列全是默认 0，而快照 JSON / 事件锚点里可能已经有值。
             # 客户端见过的修订号不能高于服务端，所以补完立刻按手头的最可靠
@@ -3680,18 +3692,6 @@ async def _migrate_core_app_schema(connection: Any, *, workspace_id: str = "") -
     await connection.execute(text(
         "CREATE INDEX IF NOT EXISTS ix_core_thread_snapshots_active_turn_id "
         "ON core_thread_snapshots (active_turn_id)"
-    ))
-    snapshot_item_columns = {
-        row["name"]
-        for row in (await connection.execute(text("PRAGMA table_info(core_thread_snapshot_items)"))).mappings()
-    }
-    if "item_type" not in snapshot_item_columns:
-        await connection.execute(text(
-            "ALTER TABLE core_thread_snapshot_items ADD COLUMN item_type VARCHAR(64)"
-        ))
-    await connection.execute(text(
-        "CREATE INDEX IF NOT EXISTS idx_core_snapshot_items_thread_type_seq "
-        "ON core_thread_snapshot_items (thread_id, item_type, seq)"
     ))
     await connection.execute(text(
         "CREATE INDEX IF NOT EXISTS idx_core_events_thread_item_seq "

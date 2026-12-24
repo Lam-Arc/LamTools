@@ -3371,6 +3371,9 @@ function js(e) {
 	return v(e) ? document.querySelector(e) : e;
 }
 var Ms = {
+	诊断详情: "诊断详情",
+	查看诊断详情: "查看诊断详情",
+	完整诊断信息: "完整诊断信息",
 	"填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。": "填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。",
 	网络代理管理: "网络代理管理",
 	"Easy Net 导航": "Easy Net 导航",
@@ -6966,6 +6969,9 @@ var Ms = {
 	"推荐基于固定硬件配置。实际兼容性以启动结果为准。": "推荐基于固定硬件配置。实际兼容性以启动结果为准。",
 	建议上下文: "建议上下文"
 }, Ns = {
+	诊断详情: "診斷詳情",
+	查看诊断详情: "查看診斷詳情",
+	完整诊断信息: "完整診斷資訊",
 	"填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。": "填寫後優先使用此代理伺服器。留空時自動使用 Easy Net 已連線的代理伺服器，再使用 Windows 手動系統代理伺服器；均未設定時直接連線。略過代理的位址保持直接連線，網頁介面仍遵循系統設定。",
 	网络代理管理: "網路代理管理",
 	"Easy Net 导航": "Easy Net 導覽",
@@ -10595,6 +10601,9 @@ var Ms = {
 	"推荐基于固定硬件配置。实际兼容性以启动结果为准。": "推薦基於固定硬體設定。實際相容性以啟動結果為準。",
 	建议上下文: "建議上下文"
 }, Ps = {
+	诊断详情: "診断の詳細",
+	查看诊断详情: "診断の詳細を表示",
+	完整诊断信息: "診断情報の全文",
 	"填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。": "ここで指定したプロキシが優先されます。空欄の場合、接続中の Easy Net、Windows の手動プロキシ設定の順に使用し、どちらも未設定なら直接接続します。除外アドレスは直接接続し、Web ページはシステム設定に従います。",
 	网络代理管理: "ネットワークプロキシ管理",
 	"Easy Net 导航": "Easy Net ナビゲーション",
@@ -14224,6 +14233,9 @@ var Ms = {
 	"推荐基于固定硬件配置。实际兼容性以启动结果为准。": "推奨はハードウェアの固定仕様に基づきます。実際の互換性は起動時に確認されます。",
 	建议上下文: "推奨コンテキスト"
 }, Fs = {
+	诊断详情: "Diagnostic details",
+	查看诊断详情: "View diagnostic details",
+	完整诊断信息: "Full diagnostic message",
 	"填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。": "This proxy takes priority. Leave it blank to use the connected Easy Net proxy, then the Windows manual system proxy, or connect directly if neither is set. Bypass addresses always connect directly. Web pages follow system settings.",
 	网络代理管理: "Network proxy management",
 	"Easy Net 导航": "Easy Net navigation",

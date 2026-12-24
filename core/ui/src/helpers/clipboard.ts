@@ -1,4 +1,4 @@
-export async function copyText(text: string, stillCurrent = () => true): Promise<void> {
+export async function copyText(text: string, stillCurrent = () => true, fallbackRoot?: HTMLElement): Promise<void> {
   if (!stillCurrent()) throw new Error("复制已取消")
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
@@ -17,7 +17,8 @@ export async function copyText(text: string, stillCurrent = () => true): Promise
   textarea.setAttribute('readonly', '')
   textarea.style.position = 'fixed'
   textarea.style.opacity = '0'
-  document.body.appendChild(textarea)
+  const container = fallbackRoot ?? document.body
+  container.appendChild(textarea)
   let copied = false
   try {
     textarea.select()

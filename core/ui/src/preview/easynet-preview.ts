@@ -1,5 +1,7 @@
 // user:“整个 easynet 与其相关界面，浏览器打开我随时看”+(独立预览页：用真实组件 + 本地示例数据，不连后端)。
-import { createApp, reactive } from 'vue'
+import { createApp, h, reactive, ref } from 'vue'
+import SundayAppDialog from '@/components/SundayAppDialog.vue'
+import '@/styles/variables.css'
 import NetworkApp from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue'
 import pluginCss from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/style.css?inline'
 import redesignCss from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/redesign.css?inline'
@@ -160,13 +162,19 @@ if (new URLSearchParams(location.search).get('notext') === '1') {
   document.head.append(noText)
 }
 
-createApp(NetworkApp, {
-  context: {
-    rpc,
-    visible: true,
-    signal: new AbortController().signal,
-    onVisibilityChange: () => () => {},
-    openFile: (path: string) => window.alert(`用系统程序打开：${path}`),
-    pickDirectory: async () => 'D:\\EasyNetDownloads',
-  },
+const previewNotice = ref('')
+const context = {
+  rpc,
+  visible: true,
+  signal: new AbortController().signal,
+  onVisibilityChange: () => () => {},
+  openFile: (path: string) => { previewNotice.value = path },
+  pickDirectory: async () => 'D:\\EasyNetDownloads',
+}
+createApp({
+  setup: () => () => [
+    h(NetworkApp, { context }),
+    h(SundayAppDialog, { mode: 'notice', open: Boolean(previewNotice.value), title: '用系统程序打开（预览）',
+      detail: previewNotice.value, onConfirm: () => { previewNotice.value = '' }, onCancel: () => { previewNotice.value = '' } }),
+  ],
 }).mount(root)

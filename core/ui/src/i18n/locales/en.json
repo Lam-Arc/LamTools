@@ -1,4 +1,7 @@
 {
+  "诊断详情": "Diagnostic details",
+  "查看诊断详情": "View diagnostic details",
+  "完整诊断信息": "Full diagnostic message",
   "填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。": "This proxy takes priority. Leave it blank to use the connected Easy Net proxy, then the Windows manual system proxy, or connect directly if neither is set. Bypass addresses always connect directly. Web pages follow system settings.",
   "网络代理管理": "Network proxy management",
   "Easy Net 导航": "Easy Net navigation",

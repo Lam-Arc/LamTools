@@ -74,12 +74,13 @@
               :disabled="backgroundModelId === null || backgroundModelBusy"
               @update:model-value="syncBackgroundModel"
             />
+            <button v-if="!backgroundModelError" type="button" class="mc-background-help"
+              :aria-label="t('后台模型') + ' · ' + t('说明')" :aria-expanded="backgroundHelpOpen"
+              :aria-controls="backgroundHelpId" @click="backgroundHelpOpen = !backgroundHelpOpen"
+              @keydown.esc.prevent.stop="backgroundHelpOpen = false">?</button>
           </div>
           <span v-if="backgroundModelError" class="mc-error" role="alert">{{ backgroundModelError }}</span>
-          <details v-else class="mc-background-help" @keydown.esc.stop="($event.currentTarget as HTMLDetailsElement).open = false">
-            <summary :aria-label="t('后台模型') + ' · ' + t('说明')">?</summary>
-            <span class="mc-background-hint">{{ t('后台模型不可用时，使用当前或最近的聊天模型。') }}</span>
-          </details>
+          <p v-show="backgroundHelpOpen && !backgroundModelError" :id="backgroundHelpId" class="mc-background-hint">{{ t('后台模型不可用时，使用当前或最近的聊天模型。') }}</p>
         </div>
       </div>
 
@@ -1730,6 +1731,9 @@ const rpc = computed<Rpc | null>(() => props.requestRpc || null)
 const backgroundModelId = ref<string | null>(null)
 const backgroundModelBusy = ref(false)
 const backgroundModelError = ref('')
+const backgroundHelpOpen = ref(false)
+const backgroundHelpId = 'mc-background-help-' + useId()
+watch(backgroundModelError, error => { if (error) backgroundHelpOpen.value = false })
 const backgroundModelOptions = computed(() => {
   const saved = backgroundModelId.value
   const options = catalogModels.value
@@ -2429,8 +2433,7 @@ let settingsScrollHost: HTMLElement | null = null
 function onDocumentPointerDown(event: PointerEvent): void {
   const target = event.target as Element | null
   if (!target) return
-  const help = catalogEl.value?.querySelector<HTMLDetailsElement>('.mc-background-help[open]')
-  if (help && !help.contains(target)) help.open = false
+  if (backgroundHelpOpen.value && !target.closest('.mc-background-help, .mc-background-hint')) backgroundHelpOpen.value = false
   if (!filtersOpen.value) return
   if (target.closest('.mc-filter-pop') || target.closest('[data-model-filter-toggle]') || target.closest('.ui-select-menu')) {
     return
