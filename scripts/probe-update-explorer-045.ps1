@@ -136,9 +136,18 @@ Move-Item -LiteralPath $receiptTemp -Destination $f.receipt
     return $native
 }
 function Write-SundayExplorerCoreEvidence([string]$EvidencePath,[int]$HostId,[string]$CorePath) {
-    $core=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$HostId" -ErrorAction Stop |
-        Where-Object ExecutablePath -IEQ $CorePath)
-    if ($core.Count -ne 1) { throw 'Could not identify the previous packaged Core started by the Explorer-launched host' }
+    # WebView can bind before the native host finishes spawning the packaged Core.
+    # Wait for the same exact parent/path proof, not just for any backend process.
+    $deadline=[DateTime]::UtcNow.AddSeconds(90)
+    do {
+        $core=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$HostId" -ErrorAction Stop |
+            Where-Object ExecutablePath -IEQ $CorePath)
+        if ($core.Count -eq 1) { break }
+        if ($core.Count -gt 1) { throw 'Multiple previous packaged Core children started by the Explorer-launched host' }
+        if (!(Get-Process -Id $HostId -ErrorAction SilentlyContinue)) { throw 'Explorer-launched Host exited before its packaged Core started' }
+        Start-Sleep -Milliseconds 300
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($core.Count -ne 1) { throw 'Could not identify the previous packaged Core started by the Explorer-launched host within 90 seconds' }
     $proof=Get-Content -LiteralPath $EvidencePath -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
     $proof.initial_core_pid=$core[0].ProcessId
     $proof.initial_core_job=[SundayQaExplorerProcess]::Job($core[0].ProcessId)
