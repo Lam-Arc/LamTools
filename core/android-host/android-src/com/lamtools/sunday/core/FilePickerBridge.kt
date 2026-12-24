@@ -1,5 +1,6 @@
 package com.lamtools.sunday.core
 
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -49,7 +50,7 @@ object FilePickerBridge {
   private data class Request(val id: String, val source: String, var cameraFile: File? = null)
   private sealed class OrdinaryRequest(open val id: String) {
     data class Pick(override val id: String, val directory: File, val maxBytes: Long) : OrdinaryRequest(id)
-    data class Save(override val id: String, val source: File) : OrdinaryRequest(id)
+    data class Save(override val id: String, val source: File, val name: String) : OrdinaryRequest(id)
   }
 
   init {
@@ -140,51 +141,48 @@ object FilePickerBridge {
   @JvmStatic
   fun pickTransfer(requestId: String, directory: String, maxBytes: Long) {
     launchOrdinary(requestId) { activity ->
-      val root = File(activity.cacheDir, "sunday-send").canonicalFile
-      val target = File(directory)
-      require(maxBytes in 1L..(8L * 1024 * 1024 * 1024))
-      require(target.name.matches(Regex("[a-f0-9]{32}")) && target.isDirectory)
-      require(target.absoluteFile == target.canonicalFile && target.parentFile == root)
-      ordinaryPending = OrdinaryRequest.Pick(requestId, target, maxBytes)
-      (ordinaryOpen ?: error("系统文件选择器未注册")).launch(arrayOf("*/*"))
+      val target = OrdinaryFilePaths.send(activity.cacheDir, directory, maxBytes)
+      OrdinaryRequest.Pick(requestId, target, maxBytes)
     }
   }
 
   @JvmStatic
   fun saveOrdinaryFile(requestId: String, source: String, name: String) {
     launchOrdinary(requestId) { activity ->
-      val root = File(activity.cacheDir, "sunday-ordinary-received").canonicalFile
-      val path = File(source)
-      require(path.absoluteFile == path.canonicalFile && path.isFile)
-      require(path.parentFile?.parentFile == root)
-      require(path.parentFile?.name?.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) == true)
-      ordinaryPending = OrdinaryRequest.Save(requestId, path)
-      (ordinarySave ?: error("系统文件保存器未注册")).launch(safeName(name))
+      val path = OrdinaryFilePaths.received(activity.cacheDir, source)
+      OrdinaryRequest.Save(requestId, path, safeName(name))
     }
   }
 
-  private fun launchOrdinary(requestId: String, launch: (MainActivity) -> Unit) {
+  private fun launchOrdinary(requestId: String, prepare: (MainActivity) -> OrdinaryRequest) {
     val activity = host?.get()
     if (activity == null) {
-      fail(requestId, "应用界面还没有准备好")
+      fail(requestId, "应用界面还没准备好 [FILE_HOST]")
       return
     }
     activity.runOnUiThread {
       if (!nativeAttachmentPending(requestId)) return@runOnUiThread
       if (host?.get() !== activity || activity.isFinishing || activity.isDestroyed) {
-        fail(requestId, "应用界面已经关闭")
+        fail(requestId, "应用界面已经关闭 [FILE_HOST]")
         return@runOnUiThread
       }
       if (pending != null || ordinaryPending != null || importing.get()) {
-        fail(requestId, "上一个文件操作尚未结束")
+        fail(requestId, "另一个文件操作尚未结束 [FILE_BUSY]")
         return@runOnUiThread
       }
+      var stage = OrdinaryPickerStage.VALIDATE
       try {
-        launch(activity)
+        val request = prepare(activity)
+        stage = OrdinaryPickerStage.LAUNCH
+        ordinaryPending = request
+        when (request) {
+          is OrdinaryRequest.Pick -> (ordinaryOpen ?: error("picker not registered")).launch(arrayOf("*/*"))
+          is OrdinaryRequest.Save -> (ordinarySave ?: error("picker not registered")).launch(request.name)
+        }
       } catch (error: Exception) {
         if (ordinaryPending?.id == requestId) ordinaryPending = null
-        Log.e(TAG, "cannot launch ordinary file picker: " + error.javaClass.simpleName)
-        fail(requestId, "无法打开系统文件操作")
+        Log.e(TAG, "${stage.code}: ${error.javaClass.simpleName}")
+        fail(requestId, ordinaryPickerError(stage, error, error is ActivityNotFoundException))
       }
     }
   }
@@ -238,8 +236,9 @@ object FilePickerBridge {
     runOrdinary(request, ::discardUnfinished) {
       var committed = false
       try {
-        val bytes = request.source.length()
-        request.source.inputStream().use { input ->
+        val source = OrdinaryFilePaths.received(context.cacheDir, request.source.path)
+        val bytes = source.length()
+        source.inputStream().use { input ->
           (resolver.openOutputStream(uri, "wt") ?: throw IOException("无法打开保存位置")).use { output ->
             if (copyOrdinary(request, input, output, bytes) != bytes) throw IOException("收件内容已变化")
             output.flush()
@@ -266,7 +265,7 @@ object FilePickerBridge {
           operation()
         } catch (error: Exception) {
           Log.e(TAG, "ordinary file copy failed: " + error.javaClass.simpleName)
-          fail(request.id, if (error is Limit) error.message ?: "文件超出大小限制" else "文件复制失败，原件没有变更")
+          fail(request.id, if (error is Limit) error.message ?: "文件超过大小限制" else ordinaryPickerError(OrdinaryPickerStage.COPY, error))
         } finally {
           importing.set(false)
         }
