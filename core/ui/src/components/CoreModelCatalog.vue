@@ -49,7 +49,7 @@
             <RefreshCw :size="15" :stroke-width="1.9" :class="{ 'mc-spin sunday-spin sunday-spin--slow': probing }" aria-hidden="true" />
           </button>
         </div>
-        <div v-if="rpc" class="mc-background">
+        <div v-if="rpc" class="mc-background" @keydown.esc="onBackgroundEscape">
           <div class="mc-background-control">
             <span>{{ t('后台模型') }}</span>
             <UiSelect
@@ -62,12 +62,12 @@
               :disabled="backgroundModelId === null || backgroundModelBusy"
               @update:model-value="syncBackgroundModel"
             />
+            <button v-if="!backgroundModelError" ref="backgroundHelpButton" type="button" class="mc-background-help"
+              :aria-label="t('后台模型') + ' · ' + t('说明')" :aria-expanded="backgroundHelpOpen"
+              :aria-controls="backgroundHelpId" @click="backgroundHelpOpen = !backgroundHelpOpen">?</button>
           </div>
           <span v-if="backgroundModelError" class="mc-error" role="alert">{{ backgroundModelError }}</span>
-          <details v-else class="mc-background-help" @keydown.esc.stop="($event.currentTarget as HTMLDetailsElement).open = false">
-            <summary :aria-label="t('后台模型') + ' · ' + t('说明')">?</summary>
-            <span class="mc-background-hint">{{ t('后台模型不可用时，使用当前或最近的聊天模型。') }}</span>
-          </details>
+          <p v-else-if="backgroundHelpOpen" :id="backgroundHelpId" class="mc-background-hint">{{ t('后台模型不可用时，使用当前或最近的聊天模型。') }}</p>
         </div>
       </div>
 
@@ -1570,6 +1570,28 @@ const rpc = computed<Rpc | null>(() => props.requestRpc || null)
 const backgroundModelId = ref<string | null>(null)
 const backgroundModelBusy = ref(false)
 const backgroundModelError = ref('')
+const backgroundHelpOpen = ref(false)
+const backgroundHelpButton = ref<HTMLButtonElement>()
+const backgroundHelpId = useId()
+function closeBackgroundHelp() {
+  if (!backgroundHelpOpen.value) return
+  backgroundHelpOpen.value = false
+  backgroundHelpButton.value?.focus()
+}
+function onBackgroundEscape(event: KeyboardEvent) {
+  if (!backgroundHelpOpen.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  closeBackgroundHelp()
+}
+watch(backgroundModelError, error => { if (error) backgroundHelpOpen.value = false })
+function onBackgroundBack(event: Event) {
+  if (!backgroundHelpOpen.value || document.querySelector('dialog[open]')) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  closeBackgroundHelp()
+}
+
 const backgroundModelOptions = computed(() => {
   const options = props.models
     .filter((model) => model.enabled !== false && outputTypeOf(model) === 'text' &&
@@ -2206,8 +2228,8 @@ let settingsScrollHost: HTMLElement | null = null
 function onDocumentPointerDown(event: PointerEvent): void {
   const target = event.target as Element | null
   if (!target) return
-  const help = catalogEl.value?.querySelector<HTMLDetailsElement>('.mc-background-help[open]')
-  if (help && !help.contains(target)) help.open = false
+  const help = catalogEl.value?.querySelector('.mc-background')
+  if (backgroundHelpOpen.value && help && !help.contains(target)) backgroundHelpOpen.value = false
   if (!filtersOpen.value) return
   if (target.closest('.mc-filter-pop') || target.closest('[data-model-filter-toggle]') || target.closest('.ui-select-menu')) {
     return
@@ -2244,6 +2266,7 @@ let wallObserver: ResizeObserver | null = null
 
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
+  window.addEventListener('sunday:back', onBackgroundBack, true)
   if (typeof ResizeObserver !== 'undefined') {
     if (catalogEl.value) {
       rootObserver = new ResizeObserver((entries) => {
@@ -2272,6 +2295,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+  window.removeEventListener('sunday:back', onBackgroundBack, true)
   wallObserver?.disconnect()
   wallObserver = null
   rootObserver?.disconnect()
