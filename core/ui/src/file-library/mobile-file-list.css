@@ -74,10 +74,10 @@
   max-width: calc(100% - 24px); border-radius: 14px; padding: 4px;
 }
 .file-library-project__location {
-  display: grid; gap: var(--space-2, 8px); width: min(235px, 70vw); padding: var(--space-3, 12px);
+  display: grid; gap: var(--space-2, 8px); width: min(235px, 70vw); --ui-select-layer: var(--z-toast, 800); padding: var(--space-3, 12px);
 }
 .file-library-project__location label { display: grid; gap: var(--space-1, 4px); min-width: 0; }
-.file-library-project__location select {
+.file-library-project__location :deep(.ui-select-trigger) {
   width: 100%; min-height: 42px; padding: 0 var(--space-2, 8px); font: inherit; color: inherit;
   background: var(--theme-main-background, var(--panel)); border: 1px solid var(--theme-main-border, var(--line));
   border-radius: var(--radius-sm, 6px);

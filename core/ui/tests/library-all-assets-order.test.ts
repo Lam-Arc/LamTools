@@ -40,10 +40,24 @@ function view(withCursor = false) {
   const scroller = wrapper.get('.lf-results').element as HTMLElement
   Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 5000 })
   Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 5000 })
+  async function showFilter() {
+    if (!wrapper.find('.lf-sort').exists()) await wrapper.get('[aria-label="筛选"]').trigger('click')
+  }
   function sortUi() { return wrapper.getComponent<typeof UiSelect>('.lf-sort') }
   async function order(value: string) {
-    sortUi().vm.$emit('update:modelValue', value)
+    await showFilter()
+    const optionLabel = sortUi().props('options').find(option => option.value === value)?.label
+    expect(optionLabel).toBeTruthy()
+    await sortUi().get('.ui-select-trigger').trigger('click')
     await flushPromises()
+    const button = [...document.querySelectorAll<HTMLButtonElement>('.ui-select-menu:not([inert]) .ui-select-option')].find(option => option.textContent?.trim() === optionLabel)
+    expect(button).toBeTruthy()
+    button!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    button!.click()
+    await flushPromises()
+    // Clicking a portalled option must not dismiss the filter panel before it is selected.
+    expect(wrapper.find('.lf-sort').exists()).toBe(true)
+    await wrapper.get('[aria-label="筛选"]').trigger('click')
   }
   async function shelf() {
     await wrapper.findAll('.lf-rail-item').find(button => button.text().includes('全部资产'))!.trigger('click')
@@ -56,7 +70,7 @@ function view(withCursor = false) {
     scroller.dispatchEvent(new Event('scroll'))
     await flushPromises()
   }
-  return { wrapper, callsOn, sortUi, order, shelf, paths, scroll, hold: () => { holdAppend = true }, late: () => finishAppend?.() }
+  return { wrapper, callsOn, sortUi, showFilter, order, shelf, paths, scroll, hold: () => { holdAppend = true }, late: () => finishAppend?.() }
 }
 
 describe('all assets apply one ordering/filter across pages', () => {
@@ -71,6 +85,7 @@ describe('all assets apply one ordering/filter across pages', () => {
       await s.wrapper.get('[data-library-apply-filters]').trigger('submit')
       await flushPromises()
       // Editing the next filter draft is not a new search until it is applied.
+      await s.showFilter()
       await s.wrapper.get('[data-library-filter-tags]').setValue('not yet applied')
       await s.scroll()
 
@@ -94,6 +109,7 @@ describe('all assets apply one ordering/filter across pages', () => {
       await s.order('date_created')
       expect(s.callsOn().at(-1)).toMatchObject({ method: 'libraryfs.search', params: { sort: 'date_created' } })
       await s.shelf()
+      await s.showFilter()
 
       expect(s.sortUi().props('options').map(x => x.value)).not.toContain('date_created')
       expect(s.sortUi().props('modelValue')).toBe('recent')
@@ -101,6 +117,7 @@ describe('all assets apply one ordering/filter across pages', () => {
       await s.wrapper.findAll('.lf-rail-item').find(button => button.text().includes('收藏'))!.trigger('click')
       await flushPromises()
       expect(s.callsOn().at(-1)).toMatchObject({ method: 'libraryfs.asset.list', params: { sort: 'recent', favorite_only: true } })
+      await s.showFilter()
       expect(s.sortUi().props('options').map(x => x.value)).toContain('date_created')
       expect(s.sortUi().props('modelValue')).toBe('date_created')
     } finally { s.wrapper.unmount() }

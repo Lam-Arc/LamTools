@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiSelect from '@/components/UiSelect.vue'
 // 说明：(动作、命中区和行为勾选使用共享控件，保留各自保存行为)。
 /**
  * 单只桌宠的动作与命中区编辑。
@@ -318,16 +319,13 @@ function removeHitbox(index: number): void {
       >
       <label>
         点击
-        <select :value="hitbox.action" @change="updateHitbox(index, { action: ($event.target as HTMLSelectElement).value })">
-          <option v-for="id in actionIds" :key="`click-${id}`" :value="id">{{ id }}</option>
-        </select>
+        <UiSelect :model-value="hitbox.action" :options="actionIds.map(id => ({ value: id, label: id }))"
+          :aria-label="'点击动作 · ' + hitbox.name" :menu-min-width="130" @update:model-value="updateHitbox(index, { action: $event })" />
       </label>
       <label>
         双击
-        <select :value="hitbox.doubleAction || ''" @change="updateHitbox(index, { doubleAction: ($event.target as HTMLSelectElement).value })">
-          <option value="">同点击</option>
-          <option v-for="id in actionIds" :key="`double-${id}`" :value="id">{{ id }}</option>
-        </select>
+        <UiSelect :model-value="hitbox.doubleAction || ''" :options="[{ value: '', label: '同点击' }, ...actionIds.map(id => ({ value: id, label: id }))]"
+          :aria-label="'双击动作 · ' + hitbox.name" :menu-min-width="130" @update:model-value="updateHitbox(index, { doubleAction: $event })" />
       </label>
       <label class="pet-hitbox-row__enabled">
         <input type="checkbox" class="sunday-checkbox" :checked="hitbox.enabled" @change="updateHitbox(index, { enabled: ($event.target as HTMLInputElement).checked })">
@@ -505,13 +503,5 @@ function removeHitbox(index: number): void {
   gap: 6px 14px;
 }
 .pet-behavior-range { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 11px; }
-.pet-hitbox-row select {
-  padding: 3px 5px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--control);
-  color: var(--control-text);
-  font: inherit;
-  font-size: 11px;
-}
+.pet-hitbox-row :deep(.ui-select-trigger) { min-height: 30px; font-size: 11px; }
 </style>

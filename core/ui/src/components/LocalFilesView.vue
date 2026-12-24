@@ -85,13 +85,7 @@
             </div>
           </div>
           <div class="lf-panel-line"><h3>排序</h3>
-            <select :value="sort" class="lf-sort" aria-label="排序" @change="setSort(($event.target as HTMLSelectElement).value)">
-              <option value="relevance">相关度</option>
-              <option value="name">名称</option>
-              <option value="date_modified">修改时间</option>
-              <option value="date_created">创建时间</option>
-              <option value="size">大小</option>
-            </select>
+            <UiSelect :model-value="allAssetsView ? allAssetsSort : sort" :options="sortOptions" class="lf-sort" :aria-label="t('排序')" :menu-min-width="140" @update:model-value="setSort" />
           </div>
     <!-- 说明：(一次查询同时按路径和资产属性收窄范围)。 -->
     <form class="lf-advanced" data-library-apply-filters @submit.prevent="applyFilters(); closePanel()">
@@ -1703,7 +1697,7 @@ function togglePanel(next: Panel): void {
 }
 function dismissOutside(event: Event): void {
   const target = event.target as Element
-  if (target.closest?.('[data-full-area-back]')) return
+  if (target.closest?.('[data-full-area-back], .ui-select-menu')) return
   const owner = tools
   if (panel.value && !owner.value?.contains(target)) closePanel()
   if (railOpen.value && !(event.target as Element)?.closest?.('.lf-rail, .lf-rail-toggle')) railOpen.value = false
@@ -2582,8 +2576,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-clear { width: 32px; padding: 0; }
 .lf-panel .lf-chips { gap: 2px; padding: 2px; border-radius: 14px; }
 .lf-panel .lf-chip { padding: 4px 8px; }
-.lf-panel .lf-sort { color: var(--theme-main-text); background: var(--theme-main-solid); }
-.lf-panel .lf-sort option { color: var(--theme-main-text); background: var(--theme-main-solid); }
+.lf-panel .lf-sort { --settings-control-text: var(--theme-main-text); --settings-control-solid: var(--theme-main-solid); }
 .lf-panel .lf-scope-btn:disabled { opacity: .45; }
 .lf-panel .lf-view-switch, .lf-panel .lf-scope, .lf-panel .lf-chips { flex: none; min-width: 0; }
 /* Header slot #2 never moves or grows when search gives way to actions.
