@@ -54,3 +54,10 @@
 .vue-flow__node-default, .vue-flow__node-input, .vue-flow__node-output {
   corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
+
+/* A remote viewer uses one dark visual surface, independent of the workbench
+   palette. The decoded picture can remain transparent between system bars. */
+.sunday-remote-desktop {
+  --remote-surface-background: var(--viewer-bg);
+  --remote-system-bars-background: var(--viewer-bg);
+}

@@ -2891,7 +2891,7 @@ onBeforeUnmount(() => {
 .remote-recovery-badge {
   position: absolute;
   z-index: 4;
-  top: calc(12px + var(--mobile-header-offset, env(safe-area-inset-top, 0px)));
+  top: calc(12px + var(--remote-safe-top));
   inset-inline: 0;
   margin: 0 auto;
   width: max-content;
@@ -2930,37 +2930,46 @@ onBeforeUnmount(() => {
   --remote-dock-width: 60px;
   --remote-key-height: 48px;
   --remote-safe-side: max(8px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
-  --remote-dock-center: calc((100% + var(--mobile-header-offset, env(safe-area-inset-top, 0px)) - var(--native-safe-area-bottom, env(safe-area-inset-bottom, 0px))) / 2);
+  --remote-safe-top: max(var(--mobile-header-offset, 0px), var(--native-safe-area-top, 0px), env(safe-area-inset-top, 0px));
+  --remote-safe-bottom: max(var(--native-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  /* Paint only system-bar strips when the native picture must show through the WebView. */
+  --remote-video-bar-background: linear-gradient(to bottom,
+    var(--remote-system-bars-background, transparent) 0 var(--remote-safe-top),
+    transparent var(--remote-safe-top) calc(100% - var(--remote-safe-bottom)),
+    var(--remote-system-bars-background, transparent) calc(100% - var(--remote-safe-bottom)) 100%);
+  --remote-dock-center: calc((100% + var(--remote-safe-top) - var(--remote-safe-bottom)) / 2);
   position: fixed;
   inset: 0;
   z-index: var(--z-modal, 700);
   display: flex;
   flex-direction: column;
-  padding-top: var(--mobile-header-offset, env(safe-area-inset-top, 0px));
-  padding-bottom: var(--native-safe-area-bottom, env(safe-area-inset-bottom, 0px));
+  padding-top: var(--remote-safe-top);
+  padding-bottom: var(--remote-safe-bottom);
   font-family: var(--font-sans, system-ui);
   color: var(--viewer-text);
-  background: var(--theme-main-background, var(--viewer-bg));
+  background: var(--remote-surface-background, var(--theme-main-background, var(--viewer-bg)));
 }
 :global(html.sunday-original-native-compositing), :global(html.sunday-original-native-compositing body) {
   background: transparent !important;
 }
 :global(html.sunday-original-native-compositing body > #app) { visibility: hidden; }
 .remote-original-native .remote-screen canvas { background: transparent; opacity: 0; aspect-ratio: var(--frame-aspect); }
-.sunday-remote-desktop.remote-original-frame, .remote-original-frame .remote-screen { background: transparent; }
-.remote-original-native .remote-info { position: absolute; inset: max(64px, var(--mobile-header-offset, 0px)) 0 0; z-index: 1; }
+.sunday-remote-desktop.remote-original-frame { background: var(--remote-video-bar-background); }
+.remote-original-frame .remote-screen { background: transparent; }
+.remote-original-native .remote-info { position: absolute; inset: calc(64px + var(--remote-safe-top)) 0 var(--remote-safe-bottom) 0; z-index: 1; }
 /* 说明：(只用遮挡较大的键盘测量值，避免重复留白。重连时原画面只作背景)。 */
 .remote-with-keyboard {
   --viewer-ime: max(var(--viewer-visual-inset, 0px), var(--native-keyboard-inset, 0px));
-  --remote-dock-center: calc((100% - var(--viewer-ime) - var(--remote-key-height) + var(--mobile-header-offset, 0px)) / 2);
-  padding-bottom: max(var(--viewer-ime), var(--native-safe-area-bottom, 0px));
+  --remote-dock-center: calc((100% - var(--viewer-ime) - var(--remote-key-height) + var(--remote-safe-top)) / 2);
+  padding-bottom: max(var(--viewer-ime), var(--remote-safe-bottom));
   container: remote-input / size;
 }
-.sunday-remote-desktop.remote-frozen, .remote-frozen .remote-screen { background: transparent; }
+.sunday-remote-desktop.remote-frozen { background: var(--remote-video-bar-background); }
+.remote-frozen .remote-screen { background: transparent; }
 .remote-frozen .remote-info { background: rgb(10 15 24 / 56%); }
 .remote-frozen .remote-pointer, .remote-frozen .remote-stats-shell { visibility: hidden; }
 .remote-weak-link { color: #ffdfa5; }
-.remote-bars-visible .remote-weak-link { top: calc(var(--mobile-header-offset, 0px) + 68px); }
+.remote-bars-visible .remote-weak-link { top: calc(var(--remote-safe-top) + 68px); }
 @media (prefers-reduced-motion: no-preference) {
   .remote-info > .remote-connection-progress, .remote-recovery-badge { animation: remote-notice-in .16s ease-out; }
   .remote-original-frame::after { content:''; position:absolute; inset:0; background:#101217; pointer-events:none; animation:remote-reveal .18s ease-out forwards; }
@@ -3008,7 +3017,7 @@ onBeforeUnmount(() => {
   position: absolute;
   z-index: 1;
   right: max(14px, var(--remote-safe-side));
-  bottom: calc(var(--native-safe-area-bottom, 0px) + 78px);
+  bottom: calc(var(--remote-safe-bottom) + 78px);
   width: 112px;
 }
 .remote-mouse :deep(.message-surface__body) {
@@ -3052,7 +3061,7 @@ onBeforeUnmount(() => {
 .remote-input-chrome--keyboard .remote-mouse { position: static; width: 100%; z-index: 3; }
 /* 说明：(键盘高度上报前就让焦点处于可见区，防止 WebView 为露出底部光标再上移一遍)。 */
 .remote-keyboard__ime {
-  position:absolute; left:50%; top:calc(var(--mobile-header-offset, env(safe-area-inset-top, 0px)) + 16px);
+  position:absolute; left:50%; top:calc(var(--remote-safe-top) + 16px);
   opacity:0; width:1px; height:1px; min-height:0!important; padding:0!important; margin:0; pointer-events:none;
 }
 .remote-keyboard__extras {
@@ -3114,11 +3123,11 @@ onBeforeUnmount(() => {
 .remote-screen--positioning, .remote-screen--positioning img, .remote-screen--positioning canvas { touch-action: none; }
 .remote-pointer.remote-dragging { fill: #3781ec; filter: drop-shadow(0 0 5px #7acbff); }
 .remote-pointer { position: fixed; z-index: 1; user-select: none; pointer-events: none; color: #fff; fill: #202a3a; filter: drop-shadow(0 1px 2px #000a); transform: translate(-3px, -3px); }
-.remote-stats-shell.message-surface { position: absolute; top: calc(var(--mobile-header-offset, env(safe-area-inset-top, 0px)) + 10px); inset-inline-start: max(10px, env(safe-area-inset-left)); pointer-events: none; z-index: 1; }
-.remote-bars-visible .remote-stats-shell { top: calc(var(--mobile-header-offset, env(safe-area-inset-top, 0px)) + 67px); }
+.remote-stats-shell.message-surface { position: absolute; top: calc(var(--remote-safe-top) + 10px); inset-inline-start: max(10px, env(safe-area-inset-left)); pointer-events: none; z-index: 1; }
+.remote-bars-visible .remote-stats-shell { top: calc(var(--remote-safe-top) + 67px); }
 .remote-stats { display: flex; padding: 5px 9px; line-height: 1.4; }
 .remote-stats--native { max-width: calc(100% - 20px); }
-.remote-feedback { position: absolute; bottom: calc(var(--native-safe-area-bottom, 0px) + 75px); left: 12px; margin: 0; z-index: 1; color: #ffc5c5; background: #1a212d; padding: 8px; border-radius: 6px; }
+.remote-feedback { position: absolute; bottom: calc(var(--remote-safe-bottom) + 75px); left: 12px; margin: 0; z-index: 1; color: #ffc5c5; background: #1a212d; padding: 8px; border-radius: 6px; }
 
 .remote-toolbar h2 { margin: 0; flex: 1; min-width: 0; font-size: 16px; font-weight: 650; }
 .remote-live { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; color: #9fe3c2; padding: 5px 9px; border-radius: 999px; background: #234036; }

@@ -17,6 +17,7 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
@@ -28,6 +29,24 @@ class MainActivity : TauriActivity() {
 
     /** The activity, for a bridge that needs a context: opening a file, mostly. */
     fun current(): MainActivity? = alive?.get()
+
+    // The renderer tells us which surface currently owns the transparent bars.
+    // Preserve the last requested contrast across a background / foreground cycle.
+    @Volatile private var lightSystemBarSurface = false
+
+    @JvmStatic fun systemBarsOnLightSurface() = setSystemBarSurface(true)
+    @JvmStatic fun systemBarsOnDarkSurface() = setSystemBarSurface(false)
+
+    private fun setSystemBarSurface(light: Boolean) {
+      lightSystemBarSurface = light
+      val activity = current() ?: return
+      activity.runOnUiThread {
+        if (current() === activity && !activity.isFinishing && !activity.isDestroyed) {
+          activity.applySystemBarAppearance()
+        }
+      }
+    }
+
 
     /**
      * Puts the task in the background without touching the process.
@@ -92,6 +111,7 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     alive = java.lang.ref.WeakReference(this)
+    lightSystemBarSurface = false // the first (boot) surface is dark
     // Debug builds only: the DevTools socket is what `scripts/android_cdp.py` attaches to,
     // and it lets a support log show what the interface actually did. A release build must
     // never expose it, so the debuggable flag decides — not a constant someone can forget.
@@ -343,9 +363,23 @@ class MainActivity : TauriActivity() {
     LifecycleBridge.signal("stop")
   }
 
+  /** Change contrast only; keep edge-to-edge status bars and gesture navigation visible. */
+  private fun applySystemBarAppearance() {
+    val bars = WindowCompat.getInsetsController(window, window.decorView)
+    // Android's "light bars" means DARK icons on a light surface.
+    bars.isAppearanceLightStatusBars = lightSystemBarSurface
+    bars.isAppearanceLightNavigationBars = lightSystemBarSurface
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) applySystemBarAppearance()
+  }
+
   /** Visible again, in this process or in a new one. */
   override fun onResume() {
     super.onResume()
+    applySystemBarAppearance()
     RemoteVideoSurfaceBridge.onActivityResumed(this)
     AndroidIrohNetworkHint.start(this)
     LifecycleBridge.signal("resume")

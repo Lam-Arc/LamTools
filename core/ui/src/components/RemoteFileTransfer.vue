@@ -98,7 +98,7 @@ async function download(entry: RemoteLibraryEntry) {
 </template>
 
 <style scoped>
-.remote-files { position: fixed; inset: 0; z-index: var(--z-fullscreen, 900); display: flex; flex-direction: column; overflow: auto; color: var(--theme-main-text, #f3f6fc); background: var(--theme-main-background, #181c23); padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom); }
+.remote-files { position: fixed; inset: 0; z-index: var(--z-fullscreen, 900); display: flex; flex-direction: column; overflow: auto; color: var(--theme-main-text, #f3f6fc); background: var(--theme-main-background, #181c23); padding-block: max(var(--native-safe-area-top, 0px), env(safe-area-inset-top, 0px)) max(var(--native-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px)); }
 .remote-files__header { display: flex; align-items: center; gap: var(--space-2, 8px); padding: var(--space-2, 8px) max(var(--space-4, 16px), env(safe-area-inset-left)); border-bottom: 1px solid var(--theme-main-border, #394250); }
 .remote-files__header h2 { margin: 0; font-size: 18px; }
 .remote-files__body { width: min(100%, 760px); margin-inline: auto; padding: var(--space-4, 16px); }

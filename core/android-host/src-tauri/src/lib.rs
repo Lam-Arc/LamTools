@@ -92,6 +92,23 @@ fn window_insets() -> Value {
     json!({ "keyboard": keyboard, "top": top, "bottom": bottom })
 }
 
+/// Set icon contrast for the surface behind Android's transparent system bars.
+#[tauri::command]
+fn window_system_bars(light_surface: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        picker::call_main(
+            if light_surface { "systemBarsOnLightSurface" } else { "systemBarsOnDarkSurface" },
+            "()V",
+        )
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = light_surface;
+        Ok(())
+    }
+}
+
 /// Sector actions from the floating ring, waiting for the interface to take them.
 ///
 /// A cold start can hand an action over before the webview has a listener, and Tauri's
@@ -704,6 +721,7 @@ pub fn run() {
             overlay_state,
             overlay_take_pending,
             window_insets,
+            window_system_bars,
             pip_enter,
         ])
         .run(tauri::generate_context!())

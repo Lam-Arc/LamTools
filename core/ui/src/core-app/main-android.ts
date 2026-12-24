@@ -11,6 +11,7 @@ import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
 import LamToolsApp from '@/app/LamToolsApp.vue'
 import { desktopWorkbenchOwnership } from './androidRemoteFlow.ts'
 import { createAndroidUpdate } from './androidUpdate.ts'
+import { synchronizeAndroidSystemBars } from './androidSystemBars.ts'
 import '@/styles/android-frame.css'
 
 /**
@@ -365,6 +366,7 @@ ${message}`)
       reportPaintError(error instanceof Error ? error.message : String(error))
     }
     app.mount('#app')
+    synchronizeAndroidSystemBars(lightSurface => invoke('window_system_bars', { lightSurface }))
 
     // 核心要是启动失败，启动层还在就当场说明；已经淡出就在控制台留下原因，
     // 界面上的请求会各自报出自己拿到的那条错误。

@@ -97,7 +97,7 @@ function toggle(event: MouseEvent) {
 /* 说明：(横屏键盘只剩一小截可用高度时，靠原来一侧横排，不缩小触控范围)。 */
 @container remote-input (max-height: 218px) {
   .remote-tool-dock {
-    top: calc(var(--mobile-header-offset, 0px) + 4px);
+    top: calc(var(--remote-safe-top, var(--mobile-header-offset, 0px)) + 4px);
     transform: translateX(var(--remote-dock-drag, 0px));
   }
   .remote-tool-dock--expanded { width: 148px; height: 52px; }
