@@ -256,20 +256,24 @@ it('separates inbound access from the launch preference and asks before stopping
   await flushPromises()
   expect(state.auto).toBe(true)
   expect(called('p2p_serve_stop')).toHaveLength(0)
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-  await access().setValue(false)
-  await flushPromises()
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('文件'))
+  const action = async (confirm: boolean) => {
+    const stopsBefore = called('p2p_serve_stop').length
+    await access().setValue(false)
+    await flushPromises()
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[data-sunday-app-dialog][open]')
+    expect(dialog?.textContent).toContain('文件')
+    expect(called('p2p_serve_stop')).toHaveLength(stopsBefore)
+    dialog?.querySelector<HTMLButtonElement>(confirm ? '[data-sunday-dialog-confirm]' : '[data-sunday-dialog-cancel]')?.click()
+    await flushPromises()
+  }
+  await action(false)
   expect(access().element.checked).toBe(true)
   expect(called('p2p_serve_stop')).toHaveLength(0)
-  confirm.mockReturnValue(true)
   state.stopFails = true
-  await access().setValue(false)
-  await flushPromises()
+  await action(true)
   expect(access().element.checked).toBe(true)
   state.stopFails = false
-  await access().setValue(false)
-  await flushPromises()
+  await action(true)
   expect(access().element.checked).toBe(false)
   expect(pref.element.checked).toBe(true)
   expect(panel.find('[data-open-local-invite]').exists()).toBe(false)
