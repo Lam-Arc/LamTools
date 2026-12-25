@@ -6,8 +6,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $payload = (Resolve-Path -LiteralPath $PayloadDir).ProviderPath
 $backend = (Resolve-Path -LiteralPath $BackendDir).ProviderPath
-$engineHash = '832FE5909C7DA3BE23BC439D02599D3CF2078050A2EA35CC9D53130B3CEA49EC'
-$workerHash = 'F6EEC05EA383B5F844E914E88E4828F887C085015B4859F615D3555E2C83610D'
+$engineHash = '59EBA34D21E428C62334656BDCA3CF65FD3606020BB2656E758B3E3880B753E2'
+$workerHash = 'FBE60489822BDED5DE721A4A6C8DEF3765FB6CA535E72F6DB1FB4CA1EE0762BF'
 $worker = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\src\lamtools_core\local_models\tide_worker.py'))
 $binary = Join-Path $payload 'tide.exe'
 $license = Join-Path $payload 'STRATA-LICENSE.txt'
@@ -16,10 +16,10 @@ foreach ($file in @($binary,$worker,$license,(Join-Path $backend 'SundayCore.exe
   if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid Tide staging input.' }
 }
 if ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -ne $engineHash) {
-  throw 'Tide executable does not match the pinned first release.'
+  throw 'Tide executable does not match the pinned runtime manifest.'
 }
 if ((Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash -ne $workerHash) {
-  throw 'Tide worker does not match the first-release runtime manifest.'
+  throw 'Tide worker does not match the pinned runtime manifest.'
 }
 $notices = @{
   'ggml-LICENSE.txt' = '94F29BBED6A22C35B992C5C6EBF0E7C92F13B836B90F36F461C9CF2F0F1D010D'

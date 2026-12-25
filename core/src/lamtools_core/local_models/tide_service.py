@@ -54,6 +54,8 @@ async def _wait_tide_ready(job: ModelJob, port: int, key: str, model_id: str) ->
                 await asyncio.to_thread(readers[1].join, 0.5)
             captured = getattr(job, "stderr", b"") or getattr(job, "stdout", b"")
             raw = bytes(captured[-1800:]).decode("utf-8", "replace").strip()
+            if "Sunday Tide: CUDA device unavailable" in raw:
+                raw = "Tide 无法初始化 NVIDIA CUDA 显卡。请检查 Windows 图形设置及笔记本智能显卡切换模式，为 tide.exe 选择高性能独立显卡后重启模型。\n" + raw
             detail = raw.replace(key, "[已隐藏本机密钥]")
             raise ValueError(f"Tide 未能启动（退出码 {code}）。" + ("\n" + detail if detail else ""))
         if job.owns(port):

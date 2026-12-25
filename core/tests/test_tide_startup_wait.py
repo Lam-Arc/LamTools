@@ -113,3 +113,15 @@ def test_existing_user_stop_cancels_the_real_startup_wait(monkeypatch):
         await asyncio.wait_for(runtime.DesktopModels._stop(core), 1)
         assert task.cancelled() and stops == [True] and core.phase == "" and detached == [task]
     asyncio.run(scenario())
+
+
+def test_cuda_initialization_failure_has_actionable_message(monkeypatch):
+    safe_memory(monkeypatch)
+    worker = StartupWorker()
+    worker.code = 1
+    worker.stderr = b"Sunday Tide: CUDA device unavailable (no CUDA-capable device)"
+    with pytest.raises(ValueError) as captured:
+        asyncio.run(service._wait_tide_ready(worker, 31877, "local-test", "expected-model"))
+    message = str(captured.value)
+    assert "tide.exe" in message and "CUDA device unavailable" in message
+    assert "Windows" in message and "NVIDIA CUDA" in message

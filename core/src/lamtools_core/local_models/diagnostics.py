@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 _SECRET = re.compile(r'''(?i)(\b[\w-]*(?:api[-_ ]?key|token|password|secret|authorization|ticket)[\w-]*["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)''')
 _PATH = re.compile(r'''(?i)(?:\b[A-Z]:[\\/]|\\\\|/(?:home|Users|tmp|var|mnt)/)[^\r\n"'<>|]*''')
-_ERROR_LINE = re.compile(r"error|fail|exception|fatal|cannot|could not|not found|out of memory|denied|unsupported|invalid|traceback|winerror", re.I)
+_ERROR_LINE = re.compile(r"error|fail|exception|fatal|cannot|could not|not found|out of memory|denied|unsupported|invalid|traceback|winerror|cuda device unavailable", re.I)
 
 def redact_line(message: str, secrets=()) -> str:
     for secret in secrets:
