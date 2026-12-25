@@ -22,6 +22,21 @@ def redact_line(message: str, secrets=()) -> str:
     return re.sub(r"[\x00-\x1f\x7f]", " ", message).strip()[:500]
 
 
+def _application_frames(error):
+    # Source identifiers only: never traceback filenames, source lines, locals,
+    # exception arguments or arbitrary third-party module identifiers.
+    frames = []
+    tb = error.__traceback__
+    while tb is not None:
+        module = tb.tb_frame.f_globals.get("__name__", "")
+        name = tb.tb_frame.f_code.co_name
+        if (re.fullmatch(r"lamtools_core\.local_models(?:\.[a-zA-Z_][a-zA-Z_0-9]*)+", module)
+                and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", name)):
+            frames.append(f"{module.rsplit('.', 1)[-1]}.{name}:{tb.tb_lineno}")
+        tb = tb.tb_next
+    return " > ".join(frames[-6:])
+
+
 def startup_report(*, phase, loading, device, error=None, job=None, exit_code=None, reason=None, facts=None) -> str:
     fields = [f"Time (UTC): {datetime.now(timezone.utc).isoformat()}", f"Stage: {phase or 'unknown'}"]
     if reason:
@@ -47,6 +62,13 @@ def startup_report(*, phase, loading, device, error=None, job=None, exit_code=No
         cause = error.__cause__
         if cause is not None:
             fields.append(f"Cause: {type(cause).__name__}: {redact_line(str(cause), secrets)}")
+        locations = _application_frames(error)
+        if locations:
+            fields.append(f"Operation: {locations}")
+        if cause is not None:
+            locations = _application_frames(cause)
+            if locations:
+                fields.append(f"Cause operation: {locations}")
         for key in ("winerror", "errno"):
             value = getattr(error, key, None) or getattr(cause, key, None)
             if isinstance(value, int):
@@ -73,6 +95,8 @@ def startup_error_message(error: Exception) -> str:
         return f"本地组件启动失败：启动程序或依赖文件缺失（Windows 错误 {code}）。请重试或重新获取组件。"
     if code in (5, 32, 33):
         return f"本地组件启动失败：文件被占用或访问被拒绝（Windows 错误 {code}）。请检查目录权限及系统拦截。"
+    if isinstance(error, PermissionError) and getattr(error, "errno", None) in (errno.EACCES, errno.EPERM):
+        return "本地组件启动失败：文件访问被拒绝或暂时被占用。请检查组件及模型目录权限，关闭占用文件的程序后重试。"
     if code in (193, 216):
         return f"本地组件启动失败：可执行文件格式或系统架构不兼容（Windows 错误 {code}）。"
     if operation:

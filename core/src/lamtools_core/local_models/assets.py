@@ -12,6 +12,7 @@ import httpx
 
 from lamtools_core.distribution import asset_client
 from .managed_assets import TransferCall
+from .file_verification import open_verification_read
 from .speech_download import partial_file
 from .pinned_queue_worker import PinnedBody, publish_pinned_body
 
@@ -41,12 +42,12 @@ def archive_present(path: Path, size: int) -> bool:
 def _valid(path: Path, checksum: str) -> bool:
     if not path.is_file() or path.is_symlink():
         return False
-    with path.open("rb") as f:
+    with open_verification_read(path) as f:
         return hashlib.file_digest(f, "sha256").hexdigest() == checksum
 
 
 def unpack(archive: Path, destination: Path, checksum: str) -> None:
-    with archive.open("rb") as stream:
+    with open_verification_read(archive) as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != checksum:
             raise ValueError("组件校验未通过，请重试。")
         with zipfile.ZipFile(stream) as package:

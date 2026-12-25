@@ -19,7 +19,7 @@ import tempfile
 
 from . import hf_download
 from .assets import get_archive
-from .file_verification import FileStamp, Verification, stamp_path, unchanged, verify_file
+from .file_verification import open_verification_read, FileStamp, Verification, stamp_path, unchanged, verify_file
 from .hub import Model, destination
 
 FAMILY = "qwen4-35b-a3b"
@@ -139,7 +139,7 @@ def bundle_exe() -> Path:
 
 
 def hash_file(path: Path) -> str:
-    with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+    with open_verification_read(path) as f:return hashlib.file_digest(f,"sha256").hexdigest()
 
 
 def worker_script() -> Path:

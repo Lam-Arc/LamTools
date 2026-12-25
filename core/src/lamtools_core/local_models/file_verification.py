@@ -6,6 +6,8 @@ import ctypes
 from ctypes import wintypes
 from functools import lru_cache
 import hashlib
+import errno
+import time
 import os
 from pathlib import Path
 from typing import NamedTuple
@@ -68,8 +70,26 @@ def stamp_stream(stream) -> FileStamp:
                      current.st_mtime_ns, current.st_ctime_ns)
 
 
+def open_verification_read(path: Path):
+    """Retry only opening an immutable input; do not retry hashing or writes.
+
+    Windows CRT open maps sharing violations to EACCES without winerror.
+    A brief scanner/download handle must not abort an otherwise valid deployment.
+    Permanent access denial remains an error; neither permissions nor files change.
+    """
+    for delay in (0.05, 0.10, 0.20, None):
+        try:
+            return path.open("rb")
+        except PermissionError as error:
+            if (os.name != "nt" or delay is None or
+                    (getattr(error, "winerror", None) not in (5, 32, 33)
+                     and error.errno not in (errno.EACCES, errno.EPERM))):
+                raise
+            time.sleep(delay)
+
+
 def stamp_path(path: Path) -> FileStamp:
-    with path.open("rb") as stream:
+    with open_verification_read(path) as stream:
         return stamp_stream(stream)
 
 
@@ -130,7 +150,7 @@ async def verify_file(path: Path, progress, *, verification: Verification,
                       pin=None, header=None) -> tuple[str, FileStamp]:
     """Read once on a miss, hashing bytes from the same object as its stamp."""
     invalid = "模型校验失败。请检查文件或更换模型目录，未覆盖已有文件。"
-    with path.open("rb") as stream:
+    with await asyncio.to_thread(open_verification_read, path) as stream:
         before = stamp_stream(stream)
         if pin is not None and before.size != pin.size:
             raise ValueError(invalid)
