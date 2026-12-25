@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
@@ -555,7 +556,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
         <div v-else-if="error" class="arrange-error sunday-page-status sunday-page-status--error" role="alert">
           <SundayStatusMark kind="error" :size="18" />
-          <span>{{ error }}</span>
+          <span>{{ error }}</span><ErrorFeedback area="Automation" :error="error" />
           <button class="btn btn--secondary btn--sm" type="button" @click="loadJobs">{{ t("重试") }}</button>
         </div>
 

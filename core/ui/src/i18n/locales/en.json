@@ -3044,5 +3044,15 @@
   "{0} 个模型": "{0} models",
   "显示更多": "Show more",
   "搜索模型 ID": "Search model IDs",
-  "以字母或数字开头，可含点、下划线和短横线，最多 128 位": "Start with a letter or number. Dots, underscores and hyphens allowed. Up to 128 characters."
+  "以字母或数字开头，可含点、下划线和短横线，最多 128 位": "Start with a letter or number. Dots, underscores and hyphens allowed. Up to 128 characters.",
+  "反馈": "Feedback",
+  "反馈问题": "Report a problem",
+  "复制并打开反馈页": "Copy and open feedback",
+  "仅复制": "Copy only",
+  "以下是可编辑的报错草稿。GitHub 反馈为公开内容，请检查是否包含隐私信息。不会自动提交。": "This editable draft is for a public GitHub issue. Check it for private information. Nothing is submitted automatically.",
+  "反馈草稿": "Feedback draft",
+  "已复制反馈草稿。": "Feedback draft copied.",
+  "已复制。请在 GitHub 粘贴并提交反馈。": "Copied. Paste and submit your report on GitHub.",
+  "已复制，但未能打开反馈页。请手动打开链接。": "Copied, but the feedback page could not be opened. Open the link manually.",
+  "复制失败，请手动选中草稿复制。": "Copy failed. Select and copy the draft manually."
 }

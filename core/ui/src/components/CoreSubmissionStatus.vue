@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 // 说明：(发送、待确认和失败用同一组反馈标记)。
 import CoreDiagnosticDetails from '@/components/CoreDiagnosticDetails.vue'
@@ -60,6 +61,7 @@ function filesLabel(count: number): string {
         <span class="submission-status__error-details">{{ t('详情') }}</span>
       </button>
       <span v-else-if="oneLine(submission.text)" class="submission-status__preview" :title="oneLine(submission.text)">{{ oneLine(submission.text) }}</span>
+      <ErrorFeedback v-if="submission.error" area="Agent submission" :error="submission.error" />
       <span v-if="submission.attachments.length" class="submission-status__meta">{{ filesLabel(submission.attachments.length) }}</span>
       <span v-if="submission.state === 'failed' || submission.state === 'unknown'" class="submission-status__actions">
         <button

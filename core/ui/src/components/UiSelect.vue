@@ -202,7 +202,13 @@ async function openMenu(): Promise<void> {
   placement.value = resolvePlacement(naturalHeight.value)
   prepared.value = true
   await nextTick()
-  if (open.value) (searchEl.value || enabledOptions()[0])?.focus()
+  if (open.value) {
+    const enabled = enabledOptions()
+    // Opening a populated ordinary picker must not silently move keyboard
+    // selection to a different model or provider.
+    const current = !props.directory ? enabled.find(option => option.classList.contains('active')) : undefined
+    ;(searchEl.value || current || enabled[0])?.focus()
+  }
 }
 
 function closeMenu(): void {
@@ -452,7 +458,7 @@ onUnmounted(() => {
               }"
               type="button"
               :disabled="disabled || option.disabled"
-              :aria-pressed="directory ? option.value === modelValue : undefined"
+              :aria-pressed="directory ? option.value === modelValue : (option.selected ?? option.value === modelValue)"
               :data-option-id="directory ? option.value : undefined"
               :data-secondary="option.secondary"
               :title="directory ? [option.label, option.secondary].filter(Boolean).join(' · ') : undefined"

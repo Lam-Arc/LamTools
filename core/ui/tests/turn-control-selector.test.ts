@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { selectTurnControl } from '../src/appServer/selectors.ts'
+import { selectLatestTurnStatus, selectTurnControl } from '../src/appServer/selectors.ts'
+import { selectLatestActiveTurnId } from '../src/appServer/workbenchProjection.ts'
+import { selectCoreSessionActivity } from '../src/appServer/sessionActivity.ts'
 import { selectPendingInteractionDecisions } from '../src/appServer/pendingDecisions.ts'
 
 function snapshot(partial: Record<string, unknown>) {
@@ -42,6 +44,36 @@ describe('selectTurnControl', () => {
     expect(control.actionMode).toBe('send')
     expect(control.canSend).toBe(true)
     expect(control.canTerminate).toBe(false)
+  })
+
+  it.each(['completed', 'cancelled', 'failed'])('does not keep Stop visible after a newer %s turn when old imported occurrence is still running', (status) => {
+    const state = snapshot({
+      status,
+      turns: {
+        'old-occurrence': { turn_id: 'old-occurrence', status: 'running', last_seq: 18476 },
+        'latest': { turn_id: 'latest', status, last_seq: 18599 },
+      },
+      core: { status, turns: { 'latest': { turn_id: 'latest', status, last_seq: 18599 } }, items: {} },
+    })
+    expect(selectLatestTurnStatus(state)).toBe(status)
+    expect(selectLatestActiveTurnId(state)).toBe('')
+    expect(selectCoreSessionActivity(state).mainRunning).toBe(false)
+    expect(selectTurnControl(state).actionMode).toBe('send')
+  })
+
+  it('still offers Stop for a fresh accepted turn before core status updates', () => {
+    const state = snapshot({
+      status: 'completed',
+      turns: {
+        'old': { turn_id: 'old', status: 'completed', last_seq: 18599 },
+        'latest': { turn_id: 'latest', status: 'running', last_seq: 18600 },
+      },
+      core: { status: 'completed', turns: { 'old': { turn_id: 'old', status: 'completed', last_seq: 18599 } }, items: {} },
+    })
+    expect(selectLatestTurnStatus(state)).toBe('running')
+    expect(selectLatestActiveTurnId(state)).toBe('latest')
+    expect(selectCoreSessionActivity(state).mainRunning).toBe(true)
+    expect(selectTurnControl(state).actionMode).toBe('stop')
   })
 
   it('maps interrupting to a stop affordance', () => {

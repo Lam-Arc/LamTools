@@ -92,6 +92,8 @@
 }
 .assistant-terminal-error {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin: 8px 0 4px;
   padding: 8px 10px;
@@ -101,6 +103,7 @@
   font-size: 12px;
   line-height: 1.5;
 }
+.assistant-terminal-error__detail { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .assistant-terminal-error__label {
   flex: none;
   font-weight: 700;

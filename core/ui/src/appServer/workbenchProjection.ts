@@ -11,7 +11,7 @@ import type {
   CoreAppSnapshot,
   CoreRuntimeItem,
 } from '@/appServer/protocol.ts'
-import { selectChatMessages, selectQueueTray, type CoreAppServerChatMessage } from '@/appServer/selectors.ts'
+import { selectActiveMainTurn, selectChatMessages, selectQueueTray, type CoreAppServerChatMessage } from '@/appServer/selectors.ts'
 
 export interface CoreWorkbenchMessageOptions {
   source?: string
@@ -652,21 +652,7 @@ export function updateCoreSessionListStatus<T extends {
 }
 
 export function selectLatestActiveTurnId(snapshot: CoreAppSnapshot): string {
-  const turns = {
-    ...(snapshot.turns || {}),
-    ...(snapshot.core?.turns || {}),
-  }
-  const active: Array<{ id: string; seq: number }> = []
-  for (const [turnId, turn] of Object.entries(turns)) {
-    const status = String(turn?.status || '')
-    if (!['running', 'waiting', 'interrupting'].includes(status)) continue
-    active.push({
-      id: String(turn.turn_id || turnId),
-      seq: Number(turn.last_seq ?? turn.seq ?? 0),
-    })
-  }
-  active.sort((a, b) => b.seq - a.seq || a.id.localeCompare(b.id))
-  return active[0]?.id || ''
+  return selectActiveMainTurn(snapshot)?.id || ''
 }
 
 function coreQueueItemToQueuedInput(snapshot: CoreAppSnapshot, item: CoreAppQueueItem, index: number): CoreQueuedInput {

@@ -115,6 +115,20 @@
   text-overflow: ellipsis;
   position: relative;
 }
+/* Small ordinary pickers can contain full model/provider identifiers. Keep
+   suffixes distinguishable without changing the compact directory layout. */
+.ui-select-menu:not(.ui-select-menu--directory),
+.ui-select-menu:not(.ui-select-menu--directory) .ui-select-group {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.ui-select-menu:not(.ui-select-menu--directory) .ui-select-option {
+  white-space: normal;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
 .ui-select-option::before {
   content: ""; position: absolute; inset: 0;
   border-radius: 0; background: transparent; pointer-events: none;
@@ -125,7 +139,14 @@
 .ui-select-option:focus-visible::before {
   background: color-mix(in srgb, currentColor var(--alpha-hover), transparent);
 }
-.ui-select-option:focus-visible { outline: none; }
+/* The selected/hover tint is not a keyboard focus indicator. Keep a visible
+   inset ring inside the menu's clipping boundary, without altering mouse hover. */
+.ui-select-option:focus-visible {
+  outline: var(--focus-ring-width, 2px) solid var(--settings-control-text, var(--theme-control-text, var(--focus-ring-color, var(--blue))));
+  outline-offset: calc(-1 * var(--focus-ring-width, 2px));
+  border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
 .ui-select-option.active::before {
   background: color-mix(in srgb, currentColor var(--alpha-active), transparent);
 }

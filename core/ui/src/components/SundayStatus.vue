@@ -23,6 +23,13 @@ defineProps<{ kind: SundayStatusKind; stacked?: boolean }>()
   line-height: 1.55;
   color: inherit;
 }
+/* Optically center the mark on the first line, not the entire paragraph.
+   Keeping the container's center alignment preserves the single-line row. */
+.sunday-status:not(.sunday-status--stacked) > .sunday-status-mark {
+  align-self: flex-start;
+  margin-block-start: max(0px, calc((1.55em - var(--status-size, var(--icon-lg, 18px))) / 2));
+  margin-block-start: max(0px, calc((1lh - var(--status-size, var(--icon-lg, 18px))) / 2));
+}
 .sunday-status__text { min-width: 0; overflow-wrap: anywhere; }
 .sunday-status--stacked {
   display: flex;

@@ -232,6 +232,7 @@
           <div v-if="terminalErrorText(msg)" class="assistant-terminal-error" role="alert">
             <span class="assistant-terminal-error__label"><SundayStatusMark kind="error" :size="16" /> {{ t("运行失败") }}</span>
             <span>{{ terminalErrorText(msg) }}</span>
+            <ErrorFeedback area="Agent" :error="terminalErrorText(msg)" />
           </div>
 
           <!-- 说明：(同一个等待位按阶段换动画：三段小格前移=正在
@@ -1067,6 +1068,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { referenceSpans } from '@/composer/fileReferences'
 import { inferredKind } from '@/artifacts/model'

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 // 说明：(两端共用已确认的日出稿。这里只收集完整邀请；签发、扫码、批准和复制由各端原服务负责)。
 import { computed, ref, useId, watch } from 'vue'
@@ -147,7 +148,7 @@ defineExpose({
         </form>
         <div class="feedback" aria-live="polite">
           <p v-if="incomplete" role="alert"><SundayStatus kind="error">{{ t('请输入电脑上显示的完整配对码。') }}</SundayStatus></p>
-          <p v-else-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+          <p v-else-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus> <ErrorFeedback area="Device pairing" :error="error" /></p>
           <p v-else-if="status" role="status"><SundayStatus :kind="busy ? 'loading' : 'notice'">{{ status }}</SundayStatus></p>
           <details v-if="error?.includes('[P2P_DIAG ')" data-p2p-diagnostic class="diagnostic">
             <summary>详细连接诊断</summary>

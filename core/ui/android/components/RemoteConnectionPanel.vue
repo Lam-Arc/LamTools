@@ -16,7 +16,7 @@
       </button>
     </header>
 
-    <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
+    <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus> <ErrorFeedback v-if="!pendingApproval" area="Device connection" :error="error" /></p>
 
     <p v-if="reallowNotice" class="device-page__foot" role="status">{{ reallowNotice }}</p>
     <button v-if="pairingRevoked && !addDeviceOpen && !busy" type="button" class="device-page__button" @click="openRevokedDevices">{{ t('查看已撤销的设备') }}</button>
@@ -107,7 +107,7 @@
           <h3>{{ pending.length ? t('待确认设备') : desktopDecision?.accepted ? t('配对完成') : t('添加设备') }}</h3>
           <div class="device-page__service" data-p2p-service-status>
             <span v-if="serviceError" class="device-page__service-text" data-p2p-service-error>
-              {{ t("暂时无法生成二维码：{0}", { 0: serviceError }) }}
+              {{ t("暂时无法生成二维码：{0}", { 0: serviceError }) }} <ErrorFeedback area="Device service" :error="serviceError" />
             </span>
             <span v-else-if="desktopLiveCode && !pending.length" class="device-page__expiry">
               {{ persistentPairing ? t("成功配对一次后失效") : t("二维码 {0} 秒后失效", { 0: expiresIn }) }}
@@ -253,7 +253,7 @@
 
       <!-- 说明：(状态通道坏了就摆出来，不让界面继续显示旧状态)。 -->
       <p v-if="protocolError" class="device-page__error" data-p2p-protocol-error>
-        {{ t("状态通道异常：{0}", { 0: protocolError }) }}
+        {{ t("状态通道异常：{0}", { 0: protocolError }) }} <ErrorFeedback area="Device protocol" :error="protocolError" />
       </p>
       <details class="device-page__details desktop-pairing__advanced" :open="pendingApproval || undefined">
         <summary>{{ t("更多连接选项") }}</summary>
@@ -312,6 +312,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'

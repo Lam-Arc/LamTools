@@ -33,6 +33,7 @@
   >
     <!-- Notifications are owned by the shared toast service. -->
     <CoreToastHost />
+    <ErrorFeedbackDialog :report="feedbackDraft" @close="feedbackDraft = null" />
 
     <button
       v-if="desktopLeftDrawerOverlayShown || (isNarrowViewport && ((leftDrawerAvailable && leftOpen) || rightOpen))"
@@ -386,8 +387,14 @@ import type { ThemeData } from '@/composables/useShellLayout.ts'
 import ComposerBar from '@/components/ComposerBar.vue'
 import CoreSendStopButton from '@/components/CoreSendStopButton.vue'
 import CoreToastHost from '@/components/CoreToastHost.vue'
+import ErrorFeedbackDialog from '@/components/ErrorFeedbackDialog.vue'
+import { errorFeedbackKey } from '@/helpers/errorFeedback'
+import { provide as provideErrorFeedback, ref as feedbackRef } from 'vue'
 import LeftSidebarShell from '@/components/LeftSidebarShell.vue'
 import { useComposerColumn } from '@/composables/useComposerColumn'
+
+const feedbackDraft = feedbackRef<string | null>(null)
+provideErrorFeedback(errorFeedbackKey, text => { feedbackDraft.value = text })
 
 const props = withDefaults(
   defineProps<{

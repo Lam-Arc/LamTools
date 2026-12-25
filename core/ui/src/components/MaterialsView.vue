@@ -46,7 +46,7 @@
 
     <!-- 打开失败这类动作错误：就近提示，不顶掉整面墙。 -->
     <p v-if="actionError" class="full-area-note full-area-note--error" role="alert" data-materials-action-error><SundayStatusMark kind="error" :size="18" />
-      {{ actionError }}<button class="library-link" type="button" @click="actionError = ''">{{ t("知道了") }}</button>
+      {{ actionError }}<button class="library-link" type="button" @click="actionError = ''">{{ t("知道了") }}</button><ErrorFeedback area="Library / Action" :error="actionError" />
     </p>
 
     <!-- ── 药丸筛选页签 ── -->
@@ -116,7 +116,7 @@
     <p v-if="!projectId && !projectOptions.length" class="full-area-note">{{ t("还没有项目 — 先建一个项目，资料库会把文件归到它下面。") }}</p>
     <p v-else-if="loading && !items.length" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在读取资料库…") }}</p>
     <p v-else-if="error" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" />
-      {{ error }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button>
+      {{ error }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button><ErrorFeedback area="Library / Load" :error="error" />
     </p>
 
     <template v-else>
@@ -444,6 +444,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 import LibraryViewToggle from '@/components/LibraryViewToggle.vue'
