@@ -243,13 +243,16 @@ class SqlAlchemyAppEventStore:
         thread_id: str,
         after_seq: int = 0,
         limit: int = 500,
+        replay_page_bytes: int | None = None,
     ) -> list[AppEventEnvelope]:
         rust_db = self._can_use_rust(db)
         if rust_db is not None:
-            rows = await rust_db.call(
-                "events_list_after",
-                {"thread_id": thread_id, "after_seq": int(after_seq), "limit": int(limit)},
-            )
+            payload = {"thread_id": thread_id, "after_seq": int(after_seq), "limit": int(limit)}
+            if replay_page_bytes is not None:
+                # Optional advisory bound: older native builds simply ignore it.
+                # Python replay still applies the exact wire-byte/sequence rule.
+                payload["replay_page_bytes"] = int(replay_page_bytes)
+            rows = await rust_db.call("events_list_after", payload)
             return [self._envelope_from_dict(r) for r in rows]
         result = await db.execute(
             select(self.event_model)

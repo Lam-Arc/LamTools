@@ -856,7 +856,7 @@ import ReferenceItems from '@/components/ReferenceItems.vue'
 import AttachmentTray from '@/components/AttachmentTray.vue'
 import InlineFileComposer, { type ComposerEditorHandle } from '@/components/InlineFileComposer.vue'
 import { fileReference, insertReferences, replaceReference, referenceSpans, type ReferenceSelection } from '@/composer/fileReferences'
-import { readComposerDraft, writeComposerDraft, resolveComposerDraftStorage } from '@/composer/drafts'
+import { clearComposerDraft, readComposerDraft, writeComposerDraft, resolveComposerDraftStorage } from '@/composer/drafts'
 
 import { t } from '@/i18n/index.ts'
 // user:“让 Agent Loop 能直接调用”+(浏览器 Agent 通道的宿主侧执行器只在这个窗口里跑，
@@ -2378,7 +2378,25 @@ watch(() => appRuntime.platform === 'desktop' && startupLoad.value.projects && s
 }, { once: true })
 /** 模型还没读到过：菜单该说「正在加载」，而不是断言「暂无」。 */
 const modelsPending = computed(() => !startupLoad.value.models)
-const { pendingAttachments, attachmentInputItems, hasBlockingFailure, addProcessing, addUploaded, markFailed, removeAttachment, clearAttachments, removeSubmittedAttachments, setSession: setAttachmentSession } = usePendingAttachments()
+const { pendingAttachments, attachmentInputItems, hasBlockingFailure, hasAttachment, addProcessing, addUploaded, markFailed, removeAttachment, removeSubmittedAttachments, discardSession: discardAttachmentSession, dispose: disposeAttachmentSessions, setSession: setAttachmentSession } = usePendingAttachments()
+// File bytes and native path handles stay in memory, scoped to their original chat.
+const failedReferenceSources = new Map<string, Map<string, File | { path: string; name: string }>>()
+function rememberFailedReference(sessionId: string, path: string, source: File | { path: string; name: string }) {
+  const sources = failedReferenceSources.get(sessionId) || new Map()
+  sources.set(path, source)
+  failedReferenceSources.set(sessionId, sources)
+}
+function forgetFailedReference(sessionId: string, path: string) {
+  const sources = failedReferenceSources.get(sessionId)
+  sources?.delete(path)
+  if (sources?.size === 0) failedReferenceSources.delete(sessionId)
+}
+function discardComposerAttachments(sessionId: string) {
+  failedReferenceSources.delete(sessionId)
+  discardAttachmentSession(sessionId)
+  clearComposerDraft(resolveComposerDraftStorage(), sessionId)
+}
+onBeforeUnmount(() => { failedReferenceSources.clear(); disposeAttachmentSessions() })
 watch(attachmentInputItems, (items) => {
   workbench.attachments.value = items
 }, { immediate: true })
@@ -2387,13 +2405,16 @@ watch(attachmentInputItems, (items) => {
 watch(pendingAttachments, () => { void nextTick(resizeComposerTextarea) }, { deep: true })
 // user:“输入信息包含待发附件，按会话保存且重启恢复”+(托盘本身在组合式里按会话
 // 落 localStorage；这里只负责把可发送的附件同步给 workbench)。
-watch(workbench.attachments, (items) => {
-  if (items.length === 0 && pendingAttachments.value.length > 0) clearAttachments()
-})
+// The attachment array in the workbench is only the sendable projection.
+// Empty does not mean the tray is empty (uploading/failed files are excluded).
+// Accepted submissions already remove their own confirmed IDs via the callback.
 watch(composerText, text => {
   const paths = new Set(referenceSpans(text).map(s => s.path))
   for (const item of pendingAttachments.value) {
-    if (item.path && !paths.has(item.path.replace(/\\/g, '/'))) removeAttachment(item.id)
+    if (item.path && !paths.has(item.path.replace(/\\/g, '/'))) {
+      if (activeSessionId.value) forgetFailedReference(activeSessionId.value, item.path)
+      removeAttachment(item.id)
+    }
   }
 })
 function handleNativeAttachmentDrop(event: Event) {
@@ -3958,6 +3979,7 @@ async function performDeleteProject(projectId: string, expectedRevision: number)
       showToast('error', t('项目已不在当前列表，没有删除。'))
       return
     }
+    for (const sessionId of deleted.deletedSessionIds) discardComposerAttachments(sessionId)
     if (selectedProjectId.value === projectId) selectedProjectId.value = null
     if (agentsProjectId.value === projectId) { agentsProjectId.value = null; agentsContent.value = '' }
     if (fullAreaView.value === 'project') closeFullArea()
@@ -4163,6 +4185,7 @@ async function performDeleteSession(sessionId: string) {
     liveComposerController.resetForThreadChange()
     activeSessionId.value = null
   }
+  discardComposerAttachments(sessionId)
   await refreshSessions()
   if (deletedActiveSession && coreSessions.value[0]) await selectSession(coreSessions.value[0].id)
 }
@@ -4201,6 +4224,10 @@ async function selectSession(id: string) {
     sessionMetadataReady,
     threadScroll.scrollToBottom(true),
   ])
+  if (activeSessionId.value === id && referenceSpans(composerText.value).some(span =>
+    span.path.startsWith('pending://') && !pendingAttachments.value.some(item => item.path === span.path))) {
+    composerErrorText.value = t('处理失败，可移除后重新添加')
+  }
 }
 
 // ── 全局搜索跳转（SearchShell 会话命中 → 打开会话 + 消息锚点定位）──
@@ -4526,7 +4553,6 @@ async function loadComposerReferenceSuggestions(trigger: string, query: string) 
   } catch { if (generation === referenceSuggestionGeneration) composerReferenceSuggestions.value = [] }
 }
 const composerPreview = ref<InstanceType<typeof ReferenceItems> | null>(null)
-const failedReferenceSources = new Map<string, File | { path: string; name: string }>()
 function previewComposerPath(path: string) { composerPreview.value?.previewPath(path) }
 // user:“还有输入框内，也需要显示”+(输入框上方的附件组件：预览、移除与重试都作用于
 // 同一条待发附件；移除时同步删掉文本里的图标占位)。
@@ -4538,6 +4564,7 @@ function previewComposerAttachment(id: string) {
 function removeComposerAttachment(id: string) {
   const item = pendingAttachments.value.find(entry => entry.id === id)
   if (item?.path) {
+    if (activeSessionId.value) forgetFailedReference(activeSessionId.value, item.path)
     const update = replaceReference(composerText.value, item.path, '')
     if (update.replaced) {
       composerText.value = update.text
@@ -4551,13 +4578,19 @@ function retryComposerAttachment(id: string) {
   if (item?.path) retryComposerReference(item.path)
 }
 function retryComposerReference(path: string) {
-  const source = failedReferenceSources.get(path)
+  const sessionId = activeSessionId.value
+  if (!sessionId) return
+  const source = failedReferenceSources.get(sessionId)?.get(path)
   const span = referenceSpans(composerText.value).find(s => s.path === path)
-  if (!source || !span) return
+  if (!span) return
+  if (!source) {
+    if (path.startsWith('pending://')) composerErrorText.value = t('处理失败，可移除后重新添加')
+    return
+  }
   attachmentSelection = { start: span.from, end: span.to }
   const failed = pendingAttachments.value.find(a => a.path === path)
   if (failed) removeAttachment(failed.id)
-  failedReferenceSources.delete(path)
+  forgetFailedReference(sessionId, path)
   void uploadFiles([source])
 }
 async function registerComposerReference(path: string) {
@@ -4570,12 +4603,14 @@ async function registerComposerReference(path: string) {
     const response = await appRuntime.request({ kind: 'http', method: 'POST', path: `/sessions/${encodeURIComponent(sessionId)}/attachments/reference${query}`, headers: { 'Content-Type': 'application/json' }, body: new TextEncoder().encode(JSON.stringify({ path })) })
     if (response.status < 200 || response.status >= 300) throw new Error('文件引用登记失败')
     const record = JSON.parse(new TextDecoder().decode(response.body)) as CoreAttachment
-    removeAttachment(id)
-    if (activeSessionId.value === sessionId && referenceSpans(composerText.value).some(s => s.path === path)) addUploaded(record)
+    if (!hasAttachment(id, sessionId)) return
+    const draft = activeSessionId.value === sessionId ? composerText.value : readComposerDraft(resolveComposerDraftStorage(), sessionId)
+    removeAttachment(id, sessionId)
+    if (referenceSpans(draft).some(s => s.path === path)) addUploaded(record, sessionId)
   } catch (error) {
-    if (activeSessionId.value === sessionId && pendingAttachments.value.some(a => a.id === id)) {
-      markFailed(id, path.split(/[\\/]/).pop() || path, messageFromError(error))
-      failedReferenceSources.set(path, { path, name: path.split(/[\\/]/).pop() || path })
+    if (hasAttachment(id, sessionId)) {
+      markFailed(id, path.split(/[\\/]/).pop() || path, messageFromError(error), sessionId)
+      rememberFailedReference(sessionId, path, { path, name: path.split(/[\\/]/).pop() || path })
     }
   }
 }
@@ -4618,6 +4653,7 @@ async function uploadFiles(files: FileList | (File | { path: string; name: strin
     return update.replaced
   }
   for (const slot of slots) {
+    if (!hasAttachment(slot.id, sessionId)) continue
     const file = slot.file
     try {
       const projectQuery = !pluginMode && projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''
@@ -4632,14 +4668,15 @@ async function uploadFiles(files: FileList | (File | { path: string; name: strin
       if (response.status < 200 || response.status >= 300) throw new Error(new TextDecoder().decode(response.body) || t("上传失败"))
       const result = JSON.parse(new TextDecoder().decode(response.body)) as CoreAttachment
       if (!result.path) throw new Error('附件未返回绝对路径')
+      if (!hasAttachment(slot.id, sessionId)) continue
       const stillReferenced = replaceSlot(slot.path, result.path)
-      removeAttachment(slot.id)
-      if (stillReferenced && activeSessionId.value === sessionId) addUploaded(result)
+      removeAttachment(slot.id, sessionId)
+      if (stillReferenced) addUploaded(result, sessionId)
     } catch (error) {
-      failedReferenceSources.set(slot.path, file)
-      if (activeSessionId.value === sessionId && pendingAttachments.value.some(a => a.id === slot.id)) {
-        markFailed(slot.id, file.name, messageFromError(error))
-        composerErrorText.value = error instanceof RemoteUploadFileTooLargeError
+      if (hasAttachment(slot.id, sessionId)) {
+        rememberFailedReference(sessionId, slot.path, file)
+        markFailed(slot.id, file.name, messageFromError(error), sessionId)
+        if (activeSessionId.value === sessionId) composerErrorText.value = error instanceof RemoteUploadFileTooLargeError
           ? `${file.name}：${error.message}`
           : t("附件上传失败：{0}", { 0: file.name })
       }

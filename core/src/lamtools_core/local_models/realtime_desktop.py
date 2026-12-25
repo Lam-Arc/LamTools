@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from ..computer_use import installed_apps, session, tools, win32
-from ..computer_use.uia import UiaError, shared_helper
+from ..computer_use.uia import UiaError, shared_helper, window_scope
 from ..tool import ToolCall
 from . import realtime_capture as screen
 
@@ -37,6 +37,7 @@ MAX_REALTIME_KEY_COUNT = 1 + len(_MODIFIER_KEYS)
 MAX_REALTIME_SCROLL_STEPS = 12
 Block = screen.Bounds
 _APP_VISIBLE_DEADLINE = 9.0
+_WEB_QUICK_CONFIRM_SECONDS = 1.25
 _BROWSER_WINDOWS = ("Chrome_WidgetWin_1", "MozillaWindowClass")
 
 
@@ -48,6 +49,8 @@ class WindowChoice:
     title: str
     class_name: str
     minimized: bool = False
+    bounds: Block | None = None
+    app_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,8 @@ class View:
     browser_controls: tuple[BrowserControl, ...] = ()
     browser_snapshot: int = 0
     sample: screen.Sample | None = None
+    uia_version: dict | None = None
+    uia_window_ref: str | None = None
 
 
 class DesktopStopped(RuntimeError):
@@ -209,11 +214,12 @@ def ordinary_address_literal(text: str) -> bool:
     return True
 
 
-def visible_windows(bounds: Block) -> tuple[WindowChoice, ...]:
+def visible_windows(bounds: Block, *, rows: list[win32.WindowInfo] | None = None) -> tuple[WindowChoice, ...]:
     # Do not show off-monitor, elevated or untitled windows. The realtime tool
     # needs only short titles and opaque references, not paths or UI contents.
     try:
-        rows = win32.list_windows()
+        if rows is None:
+            rows = win32.list_windows()
     except win32.Win32Error:
         return ()
     left, top, w, h = bounds
@@ -227,7 +233,8 @@ def visible_windows(bounds: Block) -> tuple[WindowChoice, ...]:
         elif not (left <= info.x+info.width//2 < left+w and top <= info.y+info.height//2 < top+h):
             continue
         found.append(WindowChoice(f"w{len(found)+1}", info.hwnd, info.pid, info.title.strip()[:110],
-                                  info.class_name, info.minimized))
+                                  info.class_name, info.minimized,
+                                  None if info.minimized else (info.x, info.y, info.width, info.height)))
     return tuple(found)
 
 
@@ -235,11 +242,14 @@ def visible_windows(bounds: Block) -> tuple[WindowChoice, ...]:
 # Never log a raw action object, an unknown key, or a value rejected by validation.
 _STEP_FIELDS = {
     "key": ({"keys"},),
+    "key_down": ({"key"},), "key_up": ({"key"},),
+    "mouse_down": ({"button", "x", "y"},), "mouse_up": ({"button"},),
+    "release_all": (set(),),
     "type": ({"text"},),
     "type_and_submit": ({"text"}, {"ref", "text"}),
     "replace_text": ({"x", "y", "text"},),
     "click": ({"ref"}, {"x", "y"}, {"x", "y", "button"}),
-    "scroll": ({"x", "y", "delta"},),
+    "scroll": ({"x", "y", "delta"}, {"x", "y", "delta", "axis"}),
     "drag": ({"from_x", "from_y", "to_x", "to_y"},),
 }
 _STEP_FIELD_NAMES = frozenset({"action"} | set().union(*(s for forms in _STEP_FIELDS.values() for s in forms)))
@@ -329,6 +339,21 @@ def validate_step(data: object, view: View | None, *, allow_submit: bool = False
         if len(primary) != 1:
             return issue("expected_one_primary_key", "keys")
         data["keys"] = [key for key in _MODIFIER_KEYS if key in keys] + primary
+    elif action in {"key_down", "key_up"}:
+        token = data["key"]
+        if not isinstance(token, str):
+            return issue("expected_string", "key")
+        token = _KEY_ALIASES.get(token.strip().lower(), token.strip().lower())
+        if token not in _KEYS:
+            return issue("unsupported_key_token", "key")
+        data["key"] = token
+    elif action in {"mouse_down", "mouse_up"}:
+        if data["button"] not in ("left", "right"):
+            return issue("unsupported_button", "button")
+        if action == "mouse_down" and not valid_points(("x", "y")):
+            return None
+    elif action == "release_all":
+        pass
     elif action in {"type", "type_and_submit", "replace_text"}:
         value = text_value(tools.MAX_TYPED_CHARACTERS)
         if value is None:
@@ -357,6 +382,8 @@ def validate_step(data: object, view: View | None, *, allow_submit: bool = False
         if action == "click" and data.get("button", "left") not in ("left", "right"):
             return issue("unsupported_button", "button")
         if action == "scroll":
+            if data.get("axis", "vertical") not in ("vertical", "horizontal"):
+                return issue("unsupported_axis", "axis")
             if type(data["delta"]) is not int:
                 return issue("expected_integer", "delta")
             if not 1 <= abs(data["delta"]) <= MAX_REALTIME_SCROLL_STEPS:
@@ -427,13 +454,16 @@ class NativeDesktop:
             raise DesktopStopped("电脑操作已停止或被接管。", reason="owner_not_running")
         return active
 
-    def _accessibility(self, info: win32.WindowInfo
+    def _accessibility(self, info: win32.WindowInfo, *, version_out: dict | None = None
                        ) -> tuple[tuple[tuple[str, str], ...], str | None, bool, tuple[BrowserControl, ...], int]:
         # Keep visible UIA names from the foreground window that this sample proved.
         try:
             document_semantics = info.class_name in _BROWSER_WINDOWS
             tree = shared_helper().tree(info.hwnd, max_nodes=1200, timeout=3, browser=document_semantics)
             nodes = tree.get("nodes") or ()
+            if version_out is not None:
+                version_out.update({key: tree.get(key) for key in (
+                    "epoch", "version", "snapshot", "truncated", "event_before", "event_after")})
         except UiaError:
             return (), None, False, (), 0
         left, top, width, height = self.bounds
@@ -487,18 +517,35 @@ class NativeDesktop:
             if not live():
                 raise DesktopStopped("Sharing stopped.")
             info = self._view_info(view)
-            controls, address, document, semantic, snapshot = self._accessibility(info)
+            version = {}
+            owner = self.owner
+            generation = None
+            if owner is not None and owner is session.current() and owner.state == "running":
+                try:
+                    generation = owner.windows.bind(info.hwnd)
+                except ValueError:
+                    pass
+            with window_scope(info.hwnd, generation, owner.windows.resolve if generation else None):
+                controls, address, document, semantic, snapshot = self._accessibility(info, version_out=version)
+            if generation:
+                try:
+                    if owner.windows.resolve(generation) != info.hwnd:
+                        raise ValueError("window replaced")
+                except ValueError as exc:
+                    raise DesktopStopped("Window changed during inspection.", reason="capture_target_changed") from exc
             if not live():
                 raise DesktopStopped("Sharing stopped during inspection.")
             self._view_info(view)
             return replace(view, controls=controls, browser_host=browser_address_host(address),
                            browser_url=address, browser_document=document,
-                           browser_controls=semantic, browser_snapshot=snapshot)
+                           browser_controls=semantic, browser_snapshot=snapshot, uia_version=version,
+                           uia_window_ref=generation)
         return await asyncio.to_thread(inspect)
 
     async def observe(self, live: Any, *, after: float = 0.0) -> View:
-        if not live() or self._require_owner().user_took_over() or self.capture_source is None:
+        if not live() or self.capture_source is None:
             raise DesktopStopped("操作已停止或无法读取共享画面。")
+        self._require_owner()
         sample = await self.capture_source.fresh(after=after)
         view = self.sample_view(sample) if sample else None
         if view is None:
@@ -540,9 +587,9 @@ class NativeDesktop:
     async def activate_public_webpage(self, target: PublicWebTarget, live: Any) -> None:
         if not isinstance(target, PublicWebTarget) or public_web_target(target.url, require_scheme=True) != target:
             raise DesktopStopped("目标不是有效的公开网页。")
-        active = self._require_owner()
-        if not live() or active.user_took_over():
-            raise DesktopStopped("操作已停止或鼠标键盘已被接管。")
+        self._require_owner()
+        if not live():
+            raise DesktopStopped("操作已停止。")
         if not self._display_matches():
             raise DesktopStopped("共享的显示器已经断开。")
         try:
@@ -573,7 +620,10 @@ class NativeDesktop:
         opened_at = time.monotonic()
         last: tuple[int, float, int] | None = None
         try:
-            async with asyncio.timeout(14):
+            # The caller obtains a fresh shared observation after the tool
+            # batch. Do not block that model round on a slow browser paint:
+            # a successful OS dispatch is a pending navigation, not failure.
+            async with asyncio.timeout(_WEB_QUICK_CONFIRM_SECONDS):
                 while live():
                     await asyncio.sleep(.24)
                     try:
@@ -586,7 +636,7 @@ class NativeDesktop:
                         now = time.monotonic()
                         if (last and last[0] == view.hwnd and view.sample is not None
                                 and view.sample.seq != last[2] and now-last[1] >= .23 and view.sample.painted):
-                            if live() and not self._require_owner().user_took_over():
+                            if live():
                                 return "verified", "已在浏览器打开「" + target.host + "」。"
                             break
                         if view.sample is not None and (last is None or last[0] != view.hwnd):
@@ -609,11 +659,10 @@ class NativeDesktop:
         return 0
 
     async def launch_app_verified(self, name: str, live: Any) -> tuple[str, str]:
-        active = self._require_owner()
-        input_before = win32.last_input_tick()
+        self._require_owner()
 
         def allowed() -> bool:
-            return live() and not active.user_took_over() and win32.last_input_tick() == input_before
+            return live()
 
         if not allowed():
             return "cancelled", ""
@@ -622,6 +671,8 @@ class NativeDesktop:
         foreground = win32.foreground_window()
         _has_foreground_on(self.bounds, foreground)
         found = await asyncio.to_thread(installed_apps.resolve, name)
+        _qa.stamp("core", "native_app_resolution", wire=_qa.wire_id.get(),
+                  action_number=_qa.action_id.get(), result=found.status)
         if not allowed():
             return "cancelled", ""
         if found.status == "ambiguous":
@@ -636,11 +687,43 @@ class NativeDesktop:
                 return "verified", "已经打开「" + app.label + "」。"
             return "cancelled", ""
 
+        # A foreground/paint check is not a process-existence check. Match
+        # actual registered app identity across the current desktop before
+        # starting another process, including minimized and covered windows.
+        def find_existing():
+            rows = [row for row in win32.list_windows()
+                    if installed_apps.window_matches(app, row.hwnd, row.pid)]
+            choices = [choice for choice in visible_windows(self.bounds, rows=rows)
+                       if not _requires_separate_input_policy(choice.class_name)]
+            current = win32.foreground_window()
+            # Prefer current foreground, then a visible window in Z order,
+            # finally a minimized window. Never guess by a window title.
+            choices.sort(key=lambda choice: (choice.hwnd != current, choice.minimized))
+            return bool(rows), choices[0] if choices else None
+
+        try:
+            exists, choice = await asyncio.to_thread(find_existing)
+        except (win32.Win32Error, OSError, installed_apps.CatalogUnavailable):
+            return "unverified", "无法确认已有窗口，未重复启动。"
+        if not allowed():
+            return "cancelled", ""
+        if exists:
+            if choice is None:
+                return "unverified", "应用已运行，但窗口不在可操作的共享屏幕上，未重复启动。"
+            receipt = await self.focus_existing(choice, allowed)
+            if not allowed():
+                return "cancelled", ""
+            if receipt and receipt[0] == "verified":
+                return "verified", "已唤出「" + app.label + "」的已有窗口。"
+            if receipt and receipt[0] == "cancelled":
+                return receipt
+            return "pending", "应用已运行，已尝试唤出已有窗口，未确认前台显示。未重复启动。"
+
         def launch_on_same_desktop() -> bool:
             if not allowed() or not self._display_matches():
                 return False
             # Last check in the worker thread next to the OS dispatch.
-            _has_foreground_on(self.bounds, foreground)
+            _has_foreground_on(self.bounds, win32.foreground_window())
             _qa.stamp("core", "native_action_dispatch", wire=_qa.wire_id.get(),
                       action_number=_qa.action_id.get(), action="registered_app_launch")
             installed_apps.launch(app)
@@ -688,11 +771,11 @@ class NativeDesktop:
                          if (window.hwnd, window.pid, window.class_name) == identity
                          and (not require_restored or not window.minimized)), None)
         active = self._require_owner()
-        if not live() or active.user_took_over():
+        if not live():
             return "cancelled", ""
         if not await asyncio.to_thread(current_choice):
             return None
-        if not live() or self._require_owner().user_took_over():
+        if not live() or self._require_owner() is not active:
             return "cancelled", ""
         was_foreground = win32.foreground_window() == choice.hwnd
         if not (was_foreground and await asyncio.to_thread(current_choice, True)):
@@ -700,7 +783,8 @@ class NativeDesktop:
                       action_number=_qa.action_id.get(), action="focus")
             response = await tools.handle(ToolCall("live-focus", "computer_use", {
                 "action":"focus", "window_id":choice.hwnd,
-            }), work_root=".", cancel_before_input=lambda: not live() or not self._display_matches())
+            }), work_root=".", expected_session=active,
+                cancel_before_input=lambda: not live() or not self._display_matches())
             if not live():
                 return "cancelled", ""
             if response.status != "ok":
@@ -718,7 +802,7 @@ class NativeDesktop:
                 except (win32.Win32Error, DesktopStopped):
                     shown = False
                 if shown:
-                    if not live() or self._require_owner().user_took_over():
+                    if not live():
                         return "cancelled", ""
                     prefix = "已经打开「" if was_foreground else "已打开「"
                     return "verified", prefix + restored.title + "」。"
@@ -732,10 +816,17 @@ class NativeDesktop:
 
     def _browser_point(self, view: View, control: BrowserControl, *, search: bool) -> tuple[int, int]:
         try:
-            point = shared_helper().browser_ref_point(
-                view.hwnd, view.browser_snapshot, "e" + control.ref[1:], control.role,
-                control.identity, search=search,
-            )
+            owner = self._require_owner()
+            generation = view.uia_window_ref
+            if generation is None:
+                # A passive or unbound observation cannot lend its old control
+                # refs to a new authorized target. A fresh inspection is needed.
+                raise UiaError("window_generation_required")
+            with window_scope(view.hwnd, generation, owner.windows.resolve if generation else None):
+                point = shared_helper().browser_ref_point(
+                    view.hwnd, view.browser_snapshot, "e" + control.ref[1:], control.role,
+                    control.identity, search=search,
+                )
         except UiaError:
             point = None
         if point is None:
@@ -758,13 +849,18 @@ class NativeDesktop:
             point = self._browser_point(view, control, search=False)
             active.guard("click")
             self._view_info(view)
+            try:
+                if active.windows.resolve(view.uia_window_ref) != view.hwnd:
+                    raise ValueError("window replaced")
+            except ValueError as exc:
+                raise DesktopStopped("The original browser window closed.", reason="browser_ref_stale") from exc
             if (cancelled.is_set() or not live() or self._require_owner() is not active or
-                    win32.last_input_tick() != view.input_tick or active.user_took_over()):
-                raise DesktopStopped("No click sent after input authority changed.", reason="user_took_over")
+                    win32.last_input_tick() != view.input_tick):
+                raise DesktopStopped("Input changed after observation; this click was not sent.", reason="user_took_over")
             win32.mouse_click(*point)
             active.last_action_point = point
             active.mark_injected()
-            return "Clicked the verified browser control; inspect the result."
+            return "Click delivered to the verified browser control."
         _qa.stamp("core", "native_bridge_dispatch", wire=_qa.wire_id.get(),
                   action_number=_qa.action_id.get(), action="browser_ref_click")
         try:
@@ -799,13 +895,20 @@ class NativeDesktop:
                 raise DesktopStopped("The desktop authority changed.", reason="session_changed")
             active.guard(verb)
             self._view_info(view, tick=tick)
-            if win32.last_input_tick() != tick or active.user_took_over():
-                raise DesktopStopped("The user took over; no further input was sent.", reason="user_took_over")
+            if ref is not None:
+                try:
+                    if not view.uia_window_ref or active.windows.resolve(view.uia_window_ref) != view.hwnd:
+                        raise ValueError("window replaced")
+                except ValueError as exc:
+                    raise DesktopStopped("The original browser window closed.", reason="browser_ref_stale") from exc
+            if win32.last_input_tick() != tick:
+                raise DesktopStopped("Input changed during this action; remaining input was not sent.", reason="user_took_over")
 
         def focused(tick: int):
             protect(tick)
             try:
-                field = shared_helper().focused_web_edit(view.hwnd, text, search_only=ref is not None)
+                with window_scope(view.hwnd, view.uia_window_ref, active.windows.resolve if view.uia_window_ref else None):
+                    field = shared_helper().focused_web_edit(view.hwnd, text, search_only=ref is not None)
             except UiaError as exc:
                 raise DesktopStopped("Could not verify the focused edit.", reason="focus_check_unavailable") from exc
             protect(tick)
@@ -865,7 +968,7 @@ class NativeDesktop:
             except win32.Win32Error as exc:
                 raise DesktopStopped("Input may have started; inspect the screen. Do not resend.",
                                      reason="input_delivery_uncertain", layer="native_gate") from exc
-            return "Input and Enter delivered to the same verified focused edit; inspect the result."
+            return "Input and Enter delivered to the same verified focused edit."
 
         _qa.stamp("core", "native_bridge_dispatch", wire=_qa.wire_id.get(),
                   action_number=_qa.action_id.get(), action=verb)
@@ -888,6 +991,9 @@ class NativeDesktop:
         return receipt
 
     async def act(self, view: View | None, args: dict) -> str:
+        window_choice = args.get("_window_choice")
+        if window_choice is not None:
+            return await self._act_background(view, args, window_choice)
         dispatch_live = args.get("_dispatch_live")
         if dispatch_live is not None:
             args = {key: value for key, value in args.items() if key != "_dispatch_live"}
@@ -927,7 +1033,7 @@ class NativeDesktop:
             try:
                 if not self._display_matches():
                     raise DesktopStopped("共享显示器已断开或显示范围改变，未发送输入。", reason="display_unavailable")
-                if step["action"] in {"key", "type"} or step.get("ref"):
+                if step["action"] in {"key", "key_down", "type"} or step.get("ref"):
                     focused_window()
             except DesktopStopped as exc:
                 issue = exc
@@ -936,15 +1042,21 @@ class NativeDesktop:
                 return True
             return False
 
-        async def input_step(step: dict) -> None:
+        async def input_step(step: dict):
             nonlocal issue
             issue = None
             # Realtime acts on the actual foreground; PostMessage to the
             # browser's top-level HWND is not a physical key or pointer event.
             _qa.stamp("core", "native_bridge_dispatch", wire=_qa.wire_id.get(),
                       action_number=_qa.action_id.get(), action=step["action"])
-            call = ToolCall("live-input", "computer_use", {**step, "background":False})
-            result = await tools.handle(call, work_root=".", cancel_before_input=lambda: invalid_at_dispatch(step))
+            scoped = {}
+            if step.get("ref") and view is not None:
+                if not view.uia_window_ref:
+                    raise DesktopStopped("Read the current window before using its controls.", reason="browser_ref_stale")
+                scoped = {"window_ref": view.uia_window_ref, "window_id": view.hwnd}
+            call = ToolCall("live-input", "computer_use", {**step, **scoped, "background":False})
+            result = await tools.handle(call, work_root=".", expected_session=active,
+                                        cancel_before_input=lambda: invalid_at_dispatch(step))
             _qa.stamp("core", "native_bridge_return", wire=_qa.wire_id.get(),
                       action_number=_qa.action_id.get(), action=step["action"], result=result.status)
             if result.metadata.get("stopped_by_user"):
@@ -952,8 +1064,9 @@ class NativeDesktop:
             if result.status != "ok":
                 if issue is not None:
                     raise issue
-                raise DesktopStopped("未核实输入是否送达；先看当前画面再重试。", reason=result.metadata.get("guard_reason") or "native_delivery_failed",
+                raise DesktopStopped(result.error or "未核实输入是否送达；先看当前画面再重试。", reason=result.metadata.get("guard_reason") or "native_delivery_failed",
                                      layer="native_gate")
+            return result
 
         if action == "replace_text":
             # Replace is ordinary input, not a request to prove an edit role.
@@ -962,5 +1075,88 @@ class NativeDesktop:
             await input_step({"action":"key","keys":["ctrl","a"]})
             await input_step({"action":"type","text":args["text"]})
         else:
-            await input_step(args)
-        return str(args["action"]) + " delivered; verify the screen"
+            result = await input_step(args)
+            if action in {"release_all", "key_down", "key_up", "mouse_down", "mouse_up"}:
+                return result.content or str(action) + " delivered successfully"
+        return str(args["action"]) + " delivered successfully"
+
+    async def _act_background(self, view: View | None, args: dict, choice: WindowChoice) -> str:
+        """Explicit window routing within the existing shared monitor. Never activate a window."""
+        if not isinstance(choice, WindowChoice):
+            raise DesktopStopped("Missing selected window.", reason="window_ref_not_current")
+        active = self._require_owner()
+        live = args.get("_dispatch_live")
+        window_live = args.get("_window_live")
+        if not callable(live):
+            raise DesktopStopped("No active realtime input context.", reason="input_scope_ended")
+        step = {k: v for k, v in args.items() if not k.startswith("_")}
+        action = step["action"]
+        if action not in {"click", "type", "key", "scroll", "drag", "key_down", "key_up", "mouse_down", "mouse_up"} or step.get("ref"):
+            raise DesktopStopped("Use an ordinary coordinate or keyboard action for this window.",
+                                 reason="invalid_action_parameters")
+        mapping = view.sample.input_frame() if view and view.sample else screen.input_frame(self.bounds)
+        active.note_frame(mapping)
+        problem: DesktopStopped | None = None
+
+        def cancelled() -> bool:
+            nonlocal problem
+            if not live() or self._require_owner() is not active or (window_live is not None and not window_live()):
+                return True
+            try:
+                if not self._display_matches():
+                    raise DesktopStopped("共享显示器已断开。", reason="display_unavailable")
+                info = win32.window_info(choice.hwnd)
+                if (info.pid != choice.pid or info.class_name != choice.class_name or info.elevated
+                        or info.minimized or _requires_separate_input_policy(info.class_name)):
+                    raise DesktopStopped("目标窗口不再处于本次共享范围。", reason="window_ref_not_current")
+                left, top, width, height = self.bounds
+                if not (left <= info.x + info.width // 2 < left + width and
+                        top <= info.y + info.height // 2 < top + height):
+                    raise DesktopStopped("目标窗口已移出共享屏幕。", reason="window_ref_not_current")
+                # Mouse points refer to the shared screen, not to hidden pixels.
+                points = (("from_x", "from_y"), ("to_x", "to_y")) if action == "drag" else (
+                    (("x", "y"),) if action in {"click", "scroll", "mouse_down"} else ())
+                for a, b in points:
+                    x, y = mapping.to_screen(step[a], step[b])
+                    if not (left <= x < left + width and top <= y < top + height and
+                            info.x <= x < info.x + info.width and info.y <= y < info.y + info.height):
+                        raise DesktopStopped("坐标不在所选窗口及共享屏幕内。", reason="invalid_action_parameters")
+            except DesktopStopped as exc:
+                problem = exc
+                return True
+            except win32.Win32Error as exc:
+                problem = DesktopStopped(str(exc), reason="window_ref_not_current")
+                return True
+            return False
+
+        # Realtime aliases are scoped to the shared-screen projection. The
+        # dispatcher has its own session-local objects and per-window keyboard
+        # target history. Bind the exact already-selected HWND there; never
+        # reinterpret shared-screen pixels as window-local pixels.
+        try:
+            if cancelled():
+                raise problem or DesktopStopped("The selected realtime window changed.")
+            native_ref = await asyncio.to_thread(active.windows.bind, choice.hwnd)
+            active.remember_frame(native_ref, mapping)
+        except (ValueError, RuntimeError, win32.Win32Error) as exc:
+            if isinstance(exc, DesktopStopped):
+                raise
+            raise DesktopStopped(str(exc), reason="window_ref_not_current") from exc
+        step.update(background=True, window_id=choice.hwnd, window_ref=native_ref)
+        _qa.stamp("core", "native_bridge_dispatch", wire=_qa.wire_id.get(),
+                  action_number=_qa.action_id.get(), action=action)
+        result = await tools.handle(ToolCall("live-window-input", "computer_use", step),
+                                    work_root=".", expected_session=active, cancel_before_input=cancelled)
+        _qa.stamp("core", "native_bridge_return", wire=_qa.wire_id.get(),
+                  action_number=_qa.action_id.get(), action=action, result=result.status)
+        if result.metadata.get("stopped_by_user"):
+            raise DesktopStopped("电脑操作已被用户停止。", reason="stopped_by_user", layer="native_gate")
+        if result.status != "ok":
+            if problem is not None:
+                raise problem
+            raise DesktopStopped(result.error or "后台输入未能投递。", reason="native_delivery_failed",
+                                 layer="native_gate")
+        receipt = result.metadata.get("input_receipt") or {}
+        # The ordinary dispatcher may have verified a scroll position or a value.
+        # Do not downgrade an observed control result to mere message delivery.
+        return result.content if receipt.get("delivery") == "verified" else result.content + "（后台投递成功；应用反馈尚未确认）"

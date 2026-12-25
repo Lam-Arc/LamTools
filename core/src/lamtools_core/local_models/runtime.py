@@ -324,6 +324,16 @@ def _local_folder(value: str, *, required: bool = True) -> Path:
     return folder
 
 
+def _disk_capacity(location: Path) -> int | None:
+    try:
+        for parent in (location, *location.parents):
+            if parent.is_dir():
+                return shutil.disk_usage(parent).total
+    except OSError:
+        pass
+    return None
+
+
 def _space(location: Path) -> int:
     try:
         for parent in (location, *location.parents):
@@ -454,6 +464,66 @@ class DesktopModels(TideDeployment):
         location = item.get("storage", str(self.root / "models"))
         return isinstance(location, str) and Path(location) == self.weights and not self.storage_error
 
+    def _saved_target(self, ref: str) -> dict:
+        saved = self._registry().get(ref)
+        if not saved or saved.get("engine") not in ("llama", "strata"):
+            raise ValueError("模型记录不存在或无可用运行时。")
+        if self.library_moves.get(ref, {}).get("state") == "moving":
+            raise ValueError("模型文件正在移动，请等待完成。")
+        if saved.get("acquisition") in ("downloading", "interrupted", "error"):
+            raise ValueError("模型文件尚未完整获取，请先完成或重新获取。")
+        def require_file(value, expected=None):
+            path = Path(value)
+            if not path.is_file():
+                raise ValueError(f"模型文件缺失：{path.name}。")
+            if type(expected) is int and path.stat().st_size != expected:
+                raise ValueError(f"模型文件大小不匹配：{path.name}。")
+        if saved.get("path"):
+            require_file(saved["path"])
+        if saved.get("mmproj"):
+            require_file(saved["mmproj"])
+        for asset in saved.get("assetFiles", []):
+            require_file(asset["path"], asset.get("bytes"))
+        if not self._available(saved):
+            raise ValueError("模型记录存储位置已不可用。")
+        return saved
+
+    async def _preflight_switch(self, saved: dict) -> None:
+        # Validate deterministic target/configuration faults before surrendering
+        # the current engine. Dynamic free RAM/VRAM and model loading are still
+        # checked after releasing it, since the current engine occupies resources.
+        if saved.get("port"):
+            check_port(saved["port"])
+        if saved.get("tide"):
+            self._check_storage()
+            if self.cpu_only:
+                raise ValueError("当前为仅 CPU 模式，请先关闭再启动 Tide。")
+            if not tide_compact.bundle_exe().is_file():
+                raise ValueError("本安装不包含 Tide 运行时。")
+            if saved.get("path"):
+                await asyncio.to_thread(tide_compact.import_path, saved["path"])
+        elif saved.get("hf") and not saved.get("relocated"):
+            self._check_storage()
+            model = hub.MODELS.get(saved["hf"])
+            if model is None or saved.get("ref") != "hf-" + saved["hf"]:
+                raise ValueError("已保存推荐模型配置已变化，请重新选择。")
+            file = hub.destination(self.weights, model)
+            if not file.is_file() or file.stat().st_size != model.size:
+                raise ValueError("已保存推荐模型权重缺失或不完整，请重新获取。")
+            model.capability.selected(saved.get("requestedContext"))
+        elif saved["engine"] == "llama":
+            if saved.get("backend") not in ("cpu", "vulkan"):
+                raise ValueError("请先配置模型的 CPU 或 Vulkan 运行方式。")
+            file = await asyncio.to_thread(_read_gguf, saved.get("path"))
+            cap = hub.MODELS[saved["hf"]].capability if saved.get("relocated") and saved.get("hf") in hub.MODELS else await asyncio.to_thread(read_context, file)
+            cap.selected(saved.get("requestedContext", 0))
+            if saved.get("mmproj") and await asyncio.to_thread(_read_gguf, saved["mmproj"]) == file:
+                raise ValueError("视觉权重不能与主模型为同一文件。")
+        else:
+            if saved.get("tier") not in TIERS:
+                raise ValueError("未知的 Strata 模型配置。")
+            self._check_storage()
+
     def _record_transfer(self, row) -> None:
         self.transfer = ({"gid": row["gid"], "filename": row.get("filename"), "status": row.get("status"),
                            "completedBytes": int(row.get("completedLength") or 0),
@@ -502,6 +572,9 @@ class DesktopModels(TideDeployment):
         completed += min(active["bytes"], transfer.get("completedBytes", 0))
         return {"completedBytes": completed, "totalBytes": total} if total else None
 
+    def _recommendation_device(self):
+        return {**self.device, "storageBytes": _disk_capacity(self.weights)}
+
     def _status(self):
         registered = self._registry()
         unavailable = self.storage_error or (self.storage.exists() and not self.weights.is_dir())
@@ -515,11 +588,9 @@ class DesktopModels(TideDeployment):
                                                   and tide_compact.supported(self.tide_gpu)),
                                 "canImport": bool(self.enabled and tide_compact.bundle_exe().is_file()),
                                 "context": tide_compact.CTX, "minFreeMiB": tide_compact.MIN_FREE,
-                                "message": tide_compact.reason(self.tide_gpu)},
-                "recommendations": hub.hardware_recommendations(self.device, cpu_only=self.cpu_only,
-                    tide_available=bool(self.enabled and tide_compact.bundle_exe().is_file()
-                        and tide_compact.supported(self.tide_gpu)
-                        and (self.device.get("ramMiB") or 0) >= tide_compact.MIN_RAM)),
+                                "message": ("Tide 运行时组件未安装。" if not tide_compact.bundle_exe().is_file()
+                                            else tide_compact.reason(self.tide_gpu))},
+                "recommendations": hub.hardware_recommendations(self._recommendation_device()),
                 "hub": self._hub_catalog() if idle and not unavailable else ([] if idle else None),
                 "elapsedSeconds": int(time.monotonic() - self.started_at) if busy else 0,
                 "device": self.device, "disk": disk, "check": self.check,
@@ -976,8 +1047,7 @@ class DesktopModels(TideDeployment):
         active = self.active is not None
         if self.enabled and (force or self.measured_active != active or time.monotonic() - self.read_at > 30):
             self.device = await asyncio.to_thread(device_snapshot)
-            self.tide_gpu = (await asyncio.to_thread(tide_compact.gpu_snapshot)
-                             if tide_compact.bundle_exe().is_file() else None)
+            self.tide_gpu = await asyncio.to_thread(tide_compact.gpu_snapshot)
             self.media = await asyncio.to_thread(disk_media, self.weights)
             self.read_at = time.monotonic()
             self.measured_active = active
@@ -1076,24 +1146,19 @@ class DesktopModels(TideDeployment):
                 return self._status()
             if action == "switch_saved":
                 # This button explicitly switches the single managed engine.
-                saved = self._registry().get(args.get("ref", ""))
-                if not saved or not self._available(saved):
-                    raise ValueError("模型记录不存在。")
-                if self.library_moves.get(args.get("ref"),{}).get("state")=="moving":
-                    raise ValueError("模型文件正在移动，请等待完成。")
+                saved = self._saved_target(args.get("ref", ""))
                 if self.worker and not self.worker.done():
                     raise ValueError("当前模型仍在准备，请先完成或取消任务。")
                 if self.active:
+                    await self._preflight_switch(saved)
                     await self._stop()
                 action = "start_saved"
             if self.active or (self.worker and not self.worker.done()):
                 raise ValueError("请先停止当前本地任务。")
             if action == "library_configure":
                 ref = args["ref"]
-                if self.library_moves.get(ref,{}).get("state")=="moving":
-                    raise ValueError("模型文件正在移动，请等待完成。")
-                saved = self._registry().get(ref)
-                if not saved or saved.get("acquisition") == "downloading" or not saved.get("path"):
+                saved = self._saved_target(ref)
+                if not saved.get("path"):
                     raise ValueError("请选择已获取且实际存在的模型文件。")
                 if saved["engine"] == "llama":
                     await self._refresh_device()
@@ -1204,11 +1269,7 @@ class DesktopModels(TideDeployment):
                 self.plan, self.spec, self.error = None, {}, ""
                 start_saved = action == "start_saved"
                 if action in ("prepare", "start_saved"):
-                    saved = self._registry().get(args.get("ref", ""))
-                    if not saved or not self._available(saved):
-                        raise ValueError("模型记录不存在。")
-                    if self.library_moves.get(args.get("ref"),{}).get("state")=="moving":
-                        raise ValueError("模型文件正在移动，请等待完成。")
+                    saved = self._saved_target(args.get("ref", ""))
                     if saved.get("tide"):
                         picked=await asyncio.to_thread(tide_compact.import_path,saved["path"]) if saved.get("path") else None
                         await self._queue_tide(picked, previous_ref=args["ref"] if saved.get("model") else None,

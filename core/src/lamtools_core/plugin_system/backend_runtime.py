@@ -54,7 +54,13 @@ class PluginSupervisor:
         if safe_mode() or plugin in self.transitioning or plugin in self.recoveries:
             return False
         manifest = self.host.get(str(plugin))
-        if manifest is None:
+        return manifest is not None and self.is_manifest_enabled(manifest)
+
+    def is_manifest_enabled(self, manifest):
+        # Only the filesystem discovery is reused, not authorization. These
+        # guards and resources are checked against the live supervisor now.
+        plugin = manifest.name
+        if safe_mode() or plugin in self.transitioning or plugin in self.recoveries:
             return False
         try:
             return plugin_backend_available(manifest, self.handles)

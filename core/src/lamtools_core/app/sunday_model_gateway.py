@@ -165,6 +165,7 @@ def create_model_gateway(*, key, service: Callable[[], Any], client, project_sto
         async def events():
             yield chunk({"role": "assistant"})
             finish = None
+            terminal = False
             usage = None
             had_tool_delta = False
             try:
@@ -172,8 +173,13 @@ def create_model_gateway(*, key, service: Callable[[], Any], client, project_sto
                     async for event in stream:
                         if event.usage:
                             usage = event.usage
+                        # A finish reason can be attached to the final content/tool
+                        # delta; a usage-only event or natural EOF is not completion.
                         if event.finish_reason:
                             finish = _finish(event.finish_reason)
+                            terminal = True
+                        if event.kind in {"finish", "done"}:
+                            terminal = True
                         if event.kind == "content_delta" and event.content:
                             yield chunk({"content": event.content})
                         elif event.kind == "thinking_delta" and event.content:
@@ -190,6 +196,12 @@ def create_model_gateway(*, key, service: Callable[[], Any], client, project_sto
                                                         for i, call in enumerate(event.tool_calls)]})
                         elif event.kind == "error":
                             raise RuntimeError("Configured model stream failed")
+                if not terminal:
+                    # Headers and deltas have already been sent. Signal a failed
+                    # stream in-band, without inventing a stop or replaying a call.
+                    yield _sse({"error": {"message": "Configured model stream ended before a completion marker",
+                                          "type": "upstream_error", "code": "stream_incomplete"}})
+                    return
                 yield chunk({}, finish or "stop")
                 if usage and (body.stream_options or {}).get("include_usage"):
                     yield _sse({**common, "object": "chat.completion.chunk",

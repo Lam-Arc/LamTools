@@ -129,14 +129,13 @@ def build_config_operation_catalog(
 
     async def providers_status(request: OperationRequest) -> OperationResult:
         """Return the last known connection state of every provider."""
-        from .provider_probe import load_cached_status
+        from .provider_probe import load_cached_status, matching_status
 
         cached = load_cached_status()
         records: dict[str, Any] = {}
         for provider in _providers().list_sync(work_root=root):
             record = cached["providers"].get(provider.id) if isinstance(cached.get("providers"), dict) else None
-            if not isinstance(record, dict):
-                record = {}
+            record = matching_status(provider, record)
             state = str(record.get("state") or "unknown")
             if managed_identity(provider.base_url, provider.extra):
                 try:
@@ -167,11 +166,15 @@ def build_config_operation_catalog(
 
         raw_ids = request.payload.get("provider_ids")
         wanted = {str(item) for item in raw_ids} if isinstance(raw_ids, list) else None
+        store = _providers()
         providers = [
-            provider for provider in _providers().list_sync(work_root=root)
+            provider for provider in store.list_sync(work_root=root)
             if wanted is None or provider.id in wanted
         ]
-        result = await probe_providers(providers, force=bool(request.payload.get("force")))
+        result = await probe_providers(
+            providers, force=bool(request.payload.get("force")),
+            refresh_providers=lambda: store.list_sync(work_root=root),
+        )
         return OperationResult(name=request.name, payload=result)
 
     async def models_usage(request: OperationRequest) -> OperationResult:

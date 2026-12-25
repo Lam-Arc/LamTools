@@ -13,9 +13,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import math
 import threading
 import os
 import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -23,8 +25,9 @@ from lamtools_core.browser import agent as host_channel
 from lamtools_core.file_library.image_delivery import prepare_image_delivery
 from lamtools_core.tool import ToolArtifact, ToolCall, ToolResult
 
-from . import capture, session, win32
-from .uia import UiaError, shared_helper
+from . import capture, session, win32, input_lifecycle
+from .uia import UiaError, shared_helper, window_scope
+from .snapshots import SnapshotHistory
 
 # 截图落盘目录，相对 work_root。
 _ARTIFACT_DIR = Path(".lam") / "artifacts" / "computer_use"
@@ -85,39 +88,24 @@ def _is_self_window(info: win32.WindowInfo) -> bool:
 
 
 def _ensure_target(hwnd: int, *, require_foreground: bool = False) -> win32.WindowInfo:
-    """只确认窗口还在。不做权限、归属和前台拦截。"""
+    """Report the actual foreground outcome, not just the request."""
     info = win32.window_info(hwnd)
     if require_foreground and win32.foreground_window() != hwnd:
-        win32.activate_window(hwnd)
+        if not win32.activate_window(hwnd):
+            raise win32.Win32Error(f"Windows 未将目标窗口 {hwnd} 切到前台，未向其它窗口发送输入。")
     return info
 
 
-# 实测不接收后台键盘消息的窗口类，命中直接走真实输入。
-# Chromium 和传统 Win32 控件都能后台收键盘，所以这里只列确定不行的 WinUI 系。
 MAX_TYPED_CHARACTERS = 4000
 
-_FOREGROUND_ONLY_KEYS = {
-    "Notepad",                       # Windows 11 记事本，WinUI 3
-    "ApplicationFrameWindow",        # UWP 外壳
-    "WinUIDesktopWin32WindowClass",  # WinUI 3 桌面窗口
-}
 
-# user:“打开浏览器 然后打开 B 站，随便找一个视频 点一下收藏”+
-# (实测 Chromium 网页内容不接收 PostMessage 点击：地址栏能点，网页里的卡片点了没反应，
-#  所以点击对这些窗口直接走真实注入，键盘仍然走后台)。
-_FOREGROUND_ONLY_CLICKS = _FOREGROUND_ONLY_KEYS | {
-    "Chrome_WidgetWin_1",   # Chrome / Edge / Electron 的网页内容
-    "MozillaWindowClass",   # Firefox
-}
-
-
-def _prefer_background(hwnd: int, *, action: str = "key") -> bool:
-    try:
-        info = win32.window_info(hwnd)
-    except win32.Win32Error:
-        return False
-    table = _FOREGROUND_ONLY_CLICKS if action == "click" else _FOREGROUND_ONLY_KEYS
-    return info.class_name not in table
+@dataclass(frozen=True)
+class InputReceipt:
+    route: str       # window_message, accessibility, system_input, foreground
+    delivery: str    # queued, dispatched, verified
+    window_id: int
+    recipient: int
+    detail: str
 
 
 def _active_session(action: str, current: session.Session | None) -> session.Session:
@@ -132,53 +120,109 @@ def _active_session(action: str, current: session.Session | None) -> session.Ses
     return current
 
 
-def _resolve_point(args: dict[str, Any], active: session.Session) -> tuple[int, int]:
-    """把模型给的截图像素坐标换算成物理屏幕坐标。"""
-    frame = active.last_frame
+async def _observe_window(active, args, token):
+    if token or not _int_arg(args, "window_id"):
+        return token, None
+    try:
+        return await asyncio.to_thread(active.windows.bind, _int_arg(args, "window_id")), None
+    except ValueError as exc:
+        # An inaccessible process may still support an existing one-shot capture.
+        return None, str(exc)
+
+
+def _resolve_point(args: dict[str, Any], active: session.Session, *,
+                   fields: tuple[str, str] = ("x", "y"), hwnd: int = 0) -> tuple[int, int]:
+    frame = active.frame_for(args.get("window_ref"))
     if frame is None:
         raise ValueError("还没有截图，坐标无从换算。先调用 action=screenshot。")
-    x = _float_arg(args, "x")
-    y = _float_arg(args, "y")
+    x, y = (_float_arg(args, k) for k in fields)
     if x is None or y is None:
-        raise ValueError("需要同时给 x 和 y，或者改用 ref。")
-    if x < 0 or y < 0 or x > frame.image_width or y > frame.image_height:
-        raise ValueError(
-            f"坐标 {x},{y} 超出截图范围 {frame.image_width}x{frame.image_height}，"
-            "坐标要按截图里的像素给。"
-        )
-    return frame.to_screen(x, y)
+        raise ValueError(f"需要同时给 {fields[0]} 和 {fields[1]}，或者给 ref。")
+    if not (0 <= x < frame.image_width and 0 <= y < frame.image_height):
+        raise ValueError(f"坐标 {x},{y} 超出截图范围 {frame.image_width}x{frame.image_height}。")
+    sx, sy = frame.to_screen(x, y)
+    if frame.window_id:
+        if hwnd and frame.window_id != hwnd:
+            raise ValueError("window_id 与这张窗口截图不一致；请使用目标窗口或屏幕截图的坐标。")
+        # The captured coordinates belong to the window, not its old desktop position.
+        info = win32.window_info(frame.window_id)
+        sx += info.x - frame.origin_x
+        sy += info.y - frame.origin_y
+    return sx, sy
 
 
 def _element_point(node: dict[str, Any]) -> tuple[int, int]:
     bounds = node.get("bounds") or [0, 0, 0, 0]
+    if len(bounds) != 4 or bounds[2] <= 0 or bounds[3] <= 0:
+        raise ValueError("所选控件没有可定位的边界。")
     return int(bounds[0] + bounds[2] / 2), int(bounds[1] + bounds[3] / 2)
 
 
-def _target_hwnd(active: session.Session) -> int:
-    return active.target_window or win32.foreground_window()
+def _window(args: dict, active: session.Session) -> int:
+    return _int_arg(args, "window_id") or active.target_window
 
 
-def _ensure_foreground(active: session.Session) -> None:
-    """尽量把目标窗口拉到前台，失败也不阻断动作。"""
-    target = active.target_window
+def _window_frame(args: dict, active: session.Session) -> bool:
+    frame = active.frame_for(args.get("window_ref"))
+    return bool(frame and frame.window_id)
+
+
+def _background_window(hwnd: int, *, at: tuple[int, int] | None = None) -> int:
+    # Screen-coordinate actions belong to the actual window under that point when
+    # no window was selected. A Window capture, ref or explicit HWND never uses hit-test
+    # on other applications, including while the selected window is covered.
+    target = hwnd or (win32.root_window(win32.window_from_point(*at)) if at else win32.foreground_window())
     if not target:
-        return
-    if win32.foreground_window() == target:
-        return
-    try:
-        win32.activate_window(target)
-    except win32.Win32Error:
-        pass
+        raise win32.Win32Error("没有目标窗口；可以从 snapshot 选一个 window_id。")
+    return target
 
 
-def _ensure_landing_not_self(x: int, y: int) -> None:
-    """user:“无需做安全边界”+(落点不再做归属拦截，保留函数以便未来需要时恢复)。"""
-    return None
+def _system_target(hwnd: int) -> None:
+    if hwnd:
+        _ensure_target(hwnd, require_foreground=True)
 
 
-# ---------------------------------------------------------------------------
-# 截图
-# ---------------------------------------------------------------------------
+def _system_points(hwnd: int, *points: tuple[int, int],
+                   window_local: bool = False) -> tuple[tuple[int, int], ...]:
+    """Send to the named window, not an unrelated always-on-top window or old position."""
+    if not hwnd:
+        return points
+    before = win32.window_info(hwnd) if window_local else None
+    _system_target(hwnd)
+    if before:
+        after = win32.window_info(hwnd)
+        points = tuple((x + after.x - before.x, y + after.y - before.y) for x, y in points)
+    # For drag only the receiving button-down point must belong to the window;
+    # dragging to a destination outside of it is a valid desktop operation.
+    if win32.root_window(win32.window_from_point(*points[0])) != hwnd:
+        raise win32.Win32Error("该位置的系统输入会落入其它窗口，未发送；可使用目标窗口的后台输入。")
+    return points
+
+
+def _keyboard_target(active: session.Session, hwnd: int) -> int:
+    last = active.last_window_click
+    if not last or last[0] != hwnd or not last[1]:
+        return 0
+    # A background click may leave the OS focus on the previous field. Prefer
+    # the clicked child until the application supplies an actual new focus
+    # (e.g. Tab moved to another field); then follow its own keyboard focus.
+    focused = win32.window_keyboard_focus(hwnd)
+    if focused and focused != hwnd and focused != active.focus_before_window_click:
+        active.last_window_click = (hwnd, 0)
+        return focused
+    return last[1]
+
+
+def _queued(hwnd: int, recipient: int, operation: str) -> InputReceipt:
+    return InputReceipt("window_message", "queued", hwnd, recipient,
+                        operation + "：Windows 已投递，不代表应用已经执行；未调用系统键鼠。")
+
+
+def _sent(active: session.Session, hwnd: int, operation: str) -> InputReceipt:
+    active.mark_injected()
+    active.last_window_click = None
+    return InputReceipt("system_input", "dispatched", hwnd, 0,
+                        operation + "：Windows 已接收系统输入，请从目标界面确认效果。")
 
 
 def _grab(args: dict[str, Any], active: session.Session | None = None) -> tuple[capture.Frame, str]:
@@ -237,6 +281,7 @@ def _grab(args: dict[str, Any], active: session.Session | None = None) -> tuple[
         screen_height=height,
         origin_x=x,
         origin_y=y,
+        window_id=hwnd if target == "window" else 0,
     )
     return frame, label
 
@@ -264,6 +309,7 @@ def _frame_result(call: ToolCall, frame: capture.Frame, label: str, work_root: P
         "path": rel,
         "file_hash": image_delivery.file_hash,
         "label": label,
+        **({"window_id": frame.window_id, "capture": "window"} if frame.window_id else {}),
         "image_width": frame.image_width,
         "image_height": frame.image_height,
         "screen_width": frame.screen_width,
@@ -421,7 +467,7 @@ def _format_nodes(nodes: list[dict[str, Any]]) -> str:
         if node.get("focused"):
             flags.append("focused")
         suffix = f" ({','.join(flags)})" if flags else ""
-        name = str(node.get("name") or "").strip()
+        name = "" if node.get("secure") else str(node.get("name") or "").strip()
         label = f' "{name[:70]}"' if name else ""
         lines.append(
             f"{node.get('ref')} {node.get('role')}{label} "
@@ -430,9 +476,13 @@ def _format_nodes(nodes: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def _snapshot(args: dict[str, Any], active: session.Session | None = None) -> tuple[str, dict[str, Any]]:
-    foreground = win32.foreground_window()
-    windows = win32.list_windows(exclude_pids={os.getpid(), os.getppid()})
+def _snapshot(args: dict[str, Any], active: session.Session | None = None,
+              generation: str | None = None) -> tuple[str, dict[str, Any]]:
+    # Observing one previously selected window does not require enumerating or
+    # disclosing the rest of the desktop (including the foreground window).
+    selected_only = bool(args.get("window_ref"))
+    foreground = 0 if selected_only else win32.foreground_window()
+    windows = [] if selected_only else win32.list_windows(exclude_pids={os.getpid(), os.getppid()})
     hwnd = _int_arg(args, "window_id")
     if hwnd is None:
         hwnd = foreground or (windows[0].hwnd if windows else 0)
@@ -440,13 +490,13 @@ def _snapshot(args: dict[str, Any], active: session.Session | None = None) -> tu
         raise ValueError("找不到可用的目标窗口")
 
     info = _ensure_target(hwnd)
-    # 记住这次快照看的是哪个窗口，后面的动作先把它拉回前台再执行。
+    # 后续显式窗口操作沿用这个目标。只有选择系统输入时才请求前台。
     if active is not None:
         active.note_target(hwnd)
     max_nodes = _int_arg(args, "max_nodes", 260) or 260
     include_tree = bool(_arg(args, "include_tree", True))
 
-    parts = [
+    parts = [f"[snapshot] 窗口「{info.title}」({hwnd}) {info.width}x{info.height}"] if selected_only else [
         f"[snapshot] 前台窗口 {foreground}，目标窗口「{info.title}」({hwnd}) "
         f"{info.width}x{info.height}+{info.x}+{info.y}",
         "窗口列表（* 为前台）：",
@@ -459,9 +509,21 @@ def _snapshot(args: dict[str, Any], active: session.Session | None = None) -> tu
         "tree_nodes": 0,
         "tree_truncated": False,
     }
+    if selected_only:
+        meta.pop("foreground", None)
+        meta.pop("window_count", None)
     if include_tree:
         try:
-            tree = shared_helper().tree(hwnd, max_nodes=max_nodes)
+            helper = active.observation_helper(shared_helper) if active is not None else shared_helper()
+            # Preserve the original host binding through observation. Legacy
+            # numerical targets opportunistically acquire the same generation.
+            if active is not None and not generation:
+                try:
+                    generation = active.windows.bind(hwnd)
+                except ValueError:
+                    pass
+            with window_scope(hwnd, generation, active.windows.resolve if active is not None and generation else None):
+                tree = helper.tree(hwnd, max_nodes=max_nodes)
         except UiaError as exc:
             parts.append(
                 f"元素树不可用：{exc}。这个应用可能没有暴露无障碍树，"
@@ -470,12 +532,25 @@ def _snapshot(args: dict[str, Any], active: session.Session | None = None) -> tu
             meta["tree_error"] = str(exc)
         else:
             nodes = tree.get("nodes") or []
-            body = _format_nodes(nodes)
-            if body:
-                parts.append("元素列表（ref 用于 click 的 ref 参数）：")
-                parts.append(body)
-            else:
+            # Model-visible rows, not hidden provider metadata or raw runtime IDs.
+            rows = tuple((str(node.get("ref")), line) for node in nodes
+                         if (line := _format_nodes([node])))
+            history = getattr(active, "_uia_snapshot_history", None)
+            if history is None:
+                history = SnapshotHistory()
+                if active is not None:
+                    active._uia_snapshot_history = history
+            base = _arg(args, "base_snapshot")
+            projection = history.observe(hwnd, tree, max_nodes, rows, base if isinstance(base, str) else None)
+            parts.append("元素列表（ref 用于 click；+ 表示新增或替换行，- 表示删除；order 表示当前顺序）：")
+            parts.append(projection.render())
+            if not rows:
                 parts.append("元素树为空，改用截图坐标操作。")
+            meta.update(snapshot_token=projection.snapshot.token, snapshot_epoch=projection.snapshot.epoch,
+                        snapshot_version=projection.snapshot.version, snapshot_mode=projection.mode,
+                        snapshot_base=projection.base, snapshot_reset_reason=projection.reason,
+                        event_subscribed=bool(tree.get("event_subscribed")),
+                        event_sequence=tree.get("event_after"), uia_elapsed_ms=tree.get("elapsed_ms"))
             if tree.get("truncated"):
                 parts.append(f"元素太多，只返回前 {len(nodes)} 个，可以给 max_nodes 调大或用 window_id 换窗口。")
             meta["tree_nodes"] = len(nodes)
@@ -489,157 +564,261 @@ def _snapshot(args: dict[str, Any], active: session.Session | None = None) -> tu
 # ---------------------------------------------------------------------------
 
 
-def _click(args: dict[str, Any], active: session.Session) -> str:
+def _click(args: dict[str, Any], active: session.Session) -> InputReceipt:
+    hwnd = _window(args, active)
     ref = str(_arg(args, "ref", "")).strip()
-    button = str(_arg(args, "button", "left")).lower()
-    count = _int_arg(args, "count", 1) or 1
     background = bool(_arg(args, "background", True))
-    hwnd = _target_hwnd(active)
-
+    button = str(_arg(args, "button", "left")).lower()
+    count = _int_arg(args, "count", 1)
+    if count not in (1, 2, 3) or button not in ("left", "right", "middle"):
+        raise ValueError("click 需要有效按键及 1–3 次点击。")
     if ref:
+        hwnd = _background_window(hwnd)
         helper = shared_helper()
-        data = helper.invoke(ref)
-        if data.get("invoked"):
-            # 语义点击直接作用于元素，不动鼠标也不抢焦点，已经是最优路径。
-            bounds = data.get("bounds") or [0, 0, 0, 0]
-            active.last_action_point = _element_point(data)
-            active.mark_injected()
-            return f"已对元素 {ref} 执行语义点击，元素区域 {bounds}"
-        x, y = _element_point(data)
+        if background and button == "left" and count == 1:
+            node = helper.invoke(ref, hwnd=hwnd)
+            if node.get("invoked"):
+                active.last_window_click = None
+                return InputReceipt("accessibility", "dispatched", hwnd, 0, "已调用该控件的原生操作。")
+        else:
+            node = helper.element(hwnd, ref)
+        x, y = _element_point(node)
     else:
-        x, y = _resolve_point(args, active)
-
-    if background and hwnd and _prefer_background(hwnd, action="click"):
-        # 点击经常没有视觉反馈，按画面判断必然误判成失败，所以这里直接信任投递结果；
-        # 真的没生效时，模型看截图会发现界面没动，可以传 background=false 重试。
-        win32.background_click(hwnd, x, y, button=button, count=count)
+        x, y = _resolve_point(args, active, hwnd=hwnd)
+    if background:
+        selected_hwnd = hwnd
+        hwnd = _background_window(hwnd, at=(x, y))
+        # A recipient may activate itself on WM_LBUTTONDOWN even though we never
+        # move the pointer or request focus. For a deliberately selected inactive
+        # window, invoke the exact control's primary action when it is exposed.
+        if selected_hwnd and not ref and button == "left" and count == 1 and hwnd != win32.foreground_window():
+            outcome = shared_helper().invoke_at_point(hwnd, x, y)
+            if outcome.get("state") == "invoked":
+                active.last_window_click = None
+                active.last_action_point = (x, y)
+                return InputReceipt("accessibility", "dispatched", hwnd, 0, "已调用该位置控件的原生操作；未移动系统鼠标。")
+            if outcome.get("state") != "unsupported":
+                raise UiaError("未收到控件的明确回执；没有重复点击。")
+        previous_focus = win32.window_keyboard_focus(hwnd)
+        target = win32.background_click(hwnd, x, y, button=button, count=count)
+        active.focus_before_window_click = previous_focus
+        active.last_window_click = (hwnd, target)
         active.last_action_point = (x, y)
-        active.mark_injected()
-        return f"已在 {x},{y} 后台点击 {button}，没有移动你的鼠标"
-
-    _ensure_foreground(active)
+        return _queued(hwnd, target, f"窗口点击 {button} ×{count}（目标应用可能自行切换前台）")
+    ((x, y),) = _system_points(hwnd, (x, y), window_local=bool(ref or _window_frame(args, active)))
     win32.mouse_click(x, y, button=button, count=count)
     active.last_action_point = (x, y)
-    active.mark_injected()
-    return f"已在 {x},{y} 点击 {button}，{count} 次"
+    return _sent(active, hwnd, f"点击 {x},{y}")
 
 
-def _type(args: dict[str, Any], active: session.Session) -> str:
+def _type(args: dict[str, Any], active: session.Session) -> InputReceipt:
     text = str(_arg(args, "text", ""))
-    if not text:
-        raise ValueError("text 不能为空")
-    if len(text) > MAX_TYPED_CHARACTERS:
-        raise ValueError("一次最多输入 4000 字符，长文本请分段")
-    ref = str(_arg(args, "ref", "")).strip()
     mode = str(_arg(args, "mode", "unicode")).lower()
+    ref = str(_arg(args, "ref", "")).strip()
+    if mode not in ("unicode", "paste", "set_value") or (not text and mode != "set_value"):
+        raise ValueError("type 需要有效文本及 unicode / paste / set_value 模式。")
+    if len(text) > MAX_TYPED_CHARACTERS:
+        raise ValueError("一次输入最多 4000 字符，长文本请分段")
     background = bool(_arg(args, "background", True))
-    hwnd = _target_hwnd(active)
-
+    hwnd = _window(args, active)
+    if mode == "set_value":
+        if not ref:
+            raise ValueError("set_value 需要 snapshot 中的控件 ref；它会替换完整字段。")
+        hwnd = _background_window(hwnd)
+        verified = shared_helper().write_value(hwnd, ref, text)
+        return InputReceipt("accessibility", "verified" if verified else "dispatched", hwnd, 0,
+                            "字段已写入且读回一致。" if verified else "已写入字段，未核实读回结果。")
+    if background:
+        if mode == "paste":
+            raise ValueError("粘贴使用系统剪贴板，需要显式 background=false；未执行。")
+        hwnd = _background_window(hwnd or (active.last_window_click or (0, 0))[0])
+        target = _keyboard_target(active, hwnd)
+        if ref:
+            target = int(shared_helper().element(hwnd, ref).get("native_handle") or 0)
+            if not target:
+                raise ValueError("此控件无独立键盘窗口。可用 mode=set_value 替换该字段，或先点击它再输入。")
+        receiver = win32.background_type(hwnd, text, recipient=target, exact=bool(ref))
+        return _queued(hwnd, receiver, f"窗口输入 {len(text)} 个字符")
+    _system_target(hwnd)
     if ref:
-        try:
-            shared_helper().focus(ref)
-        except UiaError:
-            try:
-                data = shared_helper().invoke(ref)
-                x, y = _element_point(data)
-                win32.mouse_click(x, y)
-            except UiaError as exc:
-                raise ValueError(f"无法聚焦元素 {ref}：{exc}") from None
-
-    if background and hwnd and mode != "paste" and _prefer_background(hwnd):
-        # 画面变化判断不可靠：有的应用输入了但界面延迟刷新，有的界面本来就在动。
-        # 直接信任投递结果，模型下一步截图就能看出有没有进去；没进去可以传
-        # background=false 重试，避免一次动作被重复执行两遍。
-        win32.background_type(hwnd, text)
-        active.mark_injected()
-        return f"已后台输入 {len(text)} 个字符，未移动真实鼠标；已投递，不代表应用已响应"
-
-    _ensure_foreground(active)
+        shared_helper().focus(ref, hwnd=hwnd or None)
+        _system_target(hwnd)
     if mode == "paste":
         win32.set_clipboard_text(text)
         win32.press_keys(["ctrl", "v"])
     else:
         win32.type_text(text)
-    active.mark_injected()
-    return f"已输入 {len(text)} 个字符"
+    return _sent(active, hwnd, f"输入 {len(text)} 个字符")
 
 
-def _key(args: dict[str, Any], active: session.Session) -> str:
+def _key(args: dict[str, Any], active: session.Session) -> InputReceipt:
     keys = _arg(args, "keys")
     if isinstance(keys, str):
-        keys = [part for part in keys.replace("+", " ").split() if part]
+        keys = keys.replace("+", " ").split()
     if not isinstance(keys, (list, tuple)) or not keys:
         raise ValueError("keys 需要数组，例如 [\"ctrl\",\"shift\",\"t\"]")
-    background = bool(_arg(args, "background", True))
-    hwnd = _target_hwnd(active)
-    if background and hwnd and _prefer_background(hwnd):
-        pressed = win32.background_press_keys(hwnd, [str(k) for k in keys])
-        active.mark_injected()
-        return f"已后台按键 {'+'.join(pressed)}，未移动真实鼠标；已投递，不代表应用已响应"
-    _ensure_foreground(active)
-    pressed = win32.press_keys([str(k) for k in keys])
-    active.mark_injected()
-    return f"已按键 {'+'.join(pressed)}"
+    keys = [str(k) for k in keys]
+    hwnd = _window(args, active)
+    if bool(_arg(args, "background", True)):
+        hwnd = _background_window(hwnd or (active.last_window_click or (0, 0))[0])
+        target = win32.background_press_keys(hwnd, keys, recipient=_keyboard_target(active, hwnd))
+        return _queued(hwnd, target, "窗口按键 " + "+".join(keys))
+    _system_target(hwnd)
+    win32.press_keys(keys)
+    return _sent(active, hwnd, "按键 " + "+".join(keys))
 
 
-def _scroll(args: dict[str, Any], active: session.Session) -> str:
+def _target_scroll_receipt(hwnd: int, axis: str, delta: int, data: dict[str, Any]) -> InputReceipt:
+    before, after = float(data["before"]), float(data["after"])
+    increment = delta > 0 if axis == "horizontal" else delta < 0
+    moved = after > before if increment else after < before
+    boundary = data.get("boundary") is True
+    evidence = f"{before:g}% → {after:g}%"
+    detail = (f"目标滚动区域已在该方向的边界（{evidence}），未转滚其它区域。" if boundary
+              else f"目标滚动区域 {axis}：{evidence}。" if moved
+              else f"已向指定区域请求滚动，回读 {evidence}，尚未证实移动。")
+    return InputReceipt("accessibility", "verified" if moved or boundary else "dispatched", hwnd, 0, detail)
+
+
+def _scroll(args: dict[str, Any], active: session.Session) -> InputReceipt:
     delta = _int_arg(args, "delta", 0) or 0
-    if delta == 0:
-        raise ValueError("delta 不能为 0，需要带方向的滚动格数")
     axis = str(_arg(args, "axis", "vertical")).lower()
+    if not delta or axis not in ("horizontal", "vertical"):
+        raise ValueError("滚动需要有效 axis 及非零 delta。")
+    hwnd = _window(args, active)
     ref = str(_arg(args, "ref", "")).strip()
-    background = bool(_arg(args, "background", True))
-    hwnd = _target_hwnd(active)
     if ref:
-        data = shared_helper().invoke(ref)
-        x, y = _element_point(data)
+        hwnd = _background_window(hwnd)
+        x, y = _element_point(shared_helper().element(hwnd, ref))
     else:
-        x, y = _resolve_point(args, active)
-    if background and hwnd and _prefer_background(hwnd):
-        win32.background_scroll(hwnd, x, y, delta, axis=axis)
-        active.mark_injected()
-        return f"已在 {x},{y} 后台滚动 {delta} 格，未移动真实鼠标；已投递，不代表应用已响应"
-    _ensure_foreground(active)
+        x, y = _resolve_point(args, active, hwnd=hwnd)
+    if bool(_arg(args, "background", True)):
+        hwnd = _background_window(hwnd, at=(x, y))
+        # Some windows (notably Chromium) route WM_*WHEEL using the top window
+        # at the screen point, even if the message is posted to a different HWND.
+        # Resolve that *routing fact* only; never act on or inspect the covering app.
+        def point_is_covered() -> bool:
+            hit = win32.window_from_point(x, y)
+            return bool(hit and win32.root_window(hit) != win32.root_window(hwnd))
+
+        covered = point_is_covered()
+        if covered or ref:
+            semantic = shared_helper().scroll_target(hwnd, x, y, delta, axis, ref)
+            if semantic.get("state") == "handled":
+                return _target_scroll_receipt(hwnd, axis, delta, semantic)
+            if semantic.get("state") != "unsupported":
+                raise UiaError("滚动回执不明确，未向其它窗口或控件重复投递。")
+            # Providers can take time to become available. Before falling back to a
+            # wheel for an initially exposed ref, recheck where that wheel would route.
+            if not covered:
+                covered = point_is_covered()
+        if covered:
+            native = win32.background_control_scroll(hwnd, x, y, delta, axis=axis)
+            if native is not None:
+                edge = "（已到边界）" if native["at_boundary"] else ""
+                return InputReceipt("window_scrollbar", "verified", hwnd, native["recipient"],
+                                    f"目标滚动条 {axis}：{native['before']} → {native['after']}{edge}。")
+            reason = str(semantic.get("reason") or "")
+            raise ValueError("该位置被另一个窗口覆盖，目标未提供可定向的滚动接口；未把滚轮发向前台。"
+                             + (f"（{reason}）" if reason else ""))
+        target = win32.background_scroll(hwnd, x, y, delta, axis=axis)
+        return _queued(hwnd, target, f"窗口滚动 {axis} {delta}")
+    ((x, y),) = _system_points(hwnd, (x, y), window_local=bool(ref or _window_frame(args, active)))
     win32.mouse_scroll(x, y, delta, axis=axis)
-    active.mark_injected()
-    return f"已在 {x},{y} 滚动 {delta} 格"
+    return _sent(active, hwnd, f"滚动 {axis} {delta}")
 
 
-def _drag(args: dict[str, Any], active: session.Session) -> str:
-    _ensure_foreground(active)
+def _drag(args: dict[str, Any], active: session.Session) -> InputReceipt:
+    hwnd = _window(args, active)
     from_ref = str(_arg(args, "from_ref", "")).strip()
     to_ref = str(_arg(args, "to_ref", "")).strip()
-    if from_ref and to_ref:
+    if from_ref or to_ref:
+        if not (from_ref and to_ref):
+            raise ValueError("需同时提供 from_ref 和 to_ref。")
+        hwnd = _background_window(hwnd)
         helper = shared_helper()
-        start = _element_point(helper.invoke(from_ref))
-        end = _element_point(helper.invoke(to_ref))
+        start = _element_point(helper.element(hwnd, from_ref))
+        end = _element_point(helper.element(hwnd, to_ref))
     else:
-        frame = active.last_frame
-        if frame is None:
-            raise ValueError("拖拽前先截图，坐标要按截图给")
-        fx = _float_arg(args, "from_x")
-        fy = _float_arg(args, "from_y")
-        tx = _float_arg(args, "to_x")
-        ty = _float_arg(args, "to_y")
-        if None in {fx, fy, tx, ty}:
-            raise ValueError("需要 from_x/from_y/to_x/to_y，或者用 from_ref/to_ref")
-        start = frame.to_screen(fx, fy)  # type: ignore[arg-type]
-        end = frame.to_screen(tx, ty)  # type: ignore[arg-type]
-    _ensure_landing_not_self(start[0], start[1])
-    duration = _float_arg(args, "duration", 0.4) or 0.4
-    win32.mouse_drag(start[0], start[1], end[0], end[1], duration=duration)
+        start = _resolve_point(args, active, fields=("from_x", "from_y"), hwnd=hwnd)
+        end = _resolve_point(args, active, fields=("to_x", "to_y"), hwnd=hwnd)
+    duration = _float_arg(args, "duration", .4)
+    if duration is None or not math.isfinite(duration) or duration < 0:
+        raise ValueError("拖动时长须为有限非负数。")
+    if bool(_arg(args, "background", True)):
+        hwnd = _background_window(hwnd, at=start)
+        target = win32.background_drag(hwnd, *start, *end, duration=duration)
+        active.last_action_point = end
+        return _queued(hwnd, target, "窗口拖动")
+    start, end = _system_points(hwnd, start, end, window_local=bool(from_ref or _window_frame(args, active)))
+    win32.mouse_drag(*start, *end, duration=duration)
     active.last_action_point = end
-    active.mark_injected()
-    return f"已从 {start} 拖到 {end}"
+    return _sent(active, hwnd, "拖动")
 
 
-def _focus(args: dict[str, Any], active: session.Session) -> str:
+def _held_action(args: dict[str, Any], active: session.Session) -> InputReceipt:
+    action = str(args["action"]).lower()
+    ledger = active.held_inputs
+    if action == "release_all":
+        result = ledger.release_all()
+        if any(r["delivery"] == "failed" for r in result):
+            raise input_lifecycle.InputLifecycleError("One or more owned inputs could not be released.")
+        return InputReceipt("owned_routes", "dispatched", 0, 0,
+                            f"Released {len(result)} owned input(s); application effect unverified.")
+    background = bool(_arg(args, "background", True))
+    route = "window_message" if background else "system_input"
+    kind = "key" if action.startswith("key_") else "button"
+    name = str(_arg(args, "key" if kind == "key" else "button", "")).strip().lower()
+    valid = win32.VK_NAMES if kind == "key" else win32._SYSTEM_BUTTONS
+    if name not in valid:
+        raise ValueError("A valid key or mouse button is required.")
+    code = valid[name] if kind == "key" else valid[name][0]
+    if action.endswith("_up"):
+        held = ledger.get(route, kind, code)
+        if held is None:
+            raise input_lifecycle.InputLifecycleError("Input is not owned on this route; no up sent.")
+        specified = _int_arg(args, "window_id", 0)
+        if specified and held.window and specified != held.window:
+            raise input_lifecycle.InputLifecycleError("Up target differs from the owned input recipient.")
+        released = ledger.release(route, kind, code)
+        if released.release_delivery == "target_gone":
+            return InputReceipt(route, "target_gone", held.window, held.recipient,
+                                f"{name} ownership retired: original recipient destroyed; no up sent.")
+        return InputReceipt(route, released.release_delivery, held.window, held.recipient,
+                            f"{name} up sent by original route; application effect unverified.")
+    hwnd = _window(args, active)
+    if kind == "key":
+        if background:
+            hwnd = _background_window(hwnd or (active.last_window_click or (0, 0))[0])
+            held = active.input_worker().down(ledger, route=route, kind=kind, name=name, hwnd=hwnd, recipient=_keyboard_target(active, hwnd))
+        else:
+            _system_target(hwnd)
+            held = active.input_worker().down(ledger, route=route, kind=kind, name=name, hwnd=hwnd)
+    else:
+        x, y = _resolve_point(args, active, hwnd=hwnd)
+        if background:
+            hwnd = _background_window(hwnd, at=(x, y))
+            held = active.input_worker().down(ledger, route=route, kind=kind, name=name, hwnd=hwnd, x=x, y=y)
+        else:
+            ((x, y),) = _system_points(hwnd, (x, y), window_local=_window_frame(args, active))
+            held = active.input_worker().down(ledger, route=route, kind=kind, name=name, hwnd=hwnd, x=x, y=y)
+        active.last_action_point = x, y
+    held.window_ref = args.get("window_ref")
+    if not background:
+        active.mark_injected()
+    return InputReceipt(route, "queued" if background else "dispatched", held.window, held.recipient,
+                        f"{name} down sent, owned by this session; application effect unverified.")
+
+
+def _focus(args: dict[str, Any], active: session.Session) -> InputReceipt:
     hwnd = _int_arg(args, "window_id")
-    if hwnd is None:
+    if not hwnd:
         raise ValueError("focus 需要 window_id")
-    info = _ensure_target(hwnd, require_foreground=True)
+    _ensure_target(hwnd, require_foreground=True)
+    active.note_target(hwnd)
+    active.last_window_click = None
     active.mark_injected()
-    return f"已把「{info.title}」切到前台"
+    return InputReceipt("foreground", "verified", hwnd, hwnd, "已确认目标窗口处于前台。")
 
 
 # ---------------------------------------------------------------------------
@@ -650,6 +829,7 @@ def _focus(args: dict[str, Any], active: session.Session) -> str:
 async def handle(
     call: ToolCall, *, work_root: str | Path, presentation: session.ControlPresentation = "capsule",
     cancel_before_input: Callable[[], bool] | None = None,
+    owner_scope: str | None = None, expected_session: session.Session | None = None,
 ) -> ToolResult:
     args = call.arguments if isinstance(call.arguments, dict) else {}
     action = str(args.get("action") or "").strip().lower()
@@ -663,7 +843,68 @@ async def handle(
         )
 
     active = session.current()
+    if ((expected_session is not None and expected_session is not active)
+            or (owner_scope is not None and active is not None and active.owner_scope != owner_scope
+                and (action != "start" or active.state in session.ACTIVE_STATES))):
+        return _result(call, status="blocked", error="当前桌面控制任务不属于此会话，未操作。",
+                       metadata={"guard_reason": "desktop_lease_changed"})
+    program = isinstance(call.metadata, dict) and call.metadata.get("programmatic_call") is True
+    ref = args.get("window_ref")
     try:
+        if program:
+            # Existing one-step tools can start a user-requested desktop task and
+            # select its windows. The data program only consumes those bindings;
+            # no ambient desktop, launcher, foreground or clipboard capability.
+            if not owner_scope or not active or active.owner_scope != owner_scope or (not ref and action != "app_windows"):
+                raise ValueError("程序调用需要此会话正在控制的 window_ref；程序不能自行接管桌面。")
+            if call.metadata.get("program_desktop_task") != active.task_id:
+                raise ValueError("程序原先使用的桌面任务已结束，未转交给其它任务。")
+            if action not in {"app_windows","snapshot","screenshot","ocr","click","type","key","scroll","drag",
+                              "key_down","key_up","mouse_down","mouse_up","release_all"}:
+                raise ValueError("该操作不在已选择窗口的程序接口内。")
+            if _arg(args, "background", True) is not True or args.get("mode") == "paste":
+                raise ValueError("窗口程序接口不是系统键鼠或剪贴板；后台目标未收到新操作。")
+        if action == "app_windows":
+            active = _active_session(action, active)
+            app = args.get("app_ref")
+            if not isinstance(app, str) or not app:
+                raise ValueError("app_windows 需要当前桌面任务返回的 app_ref。")
+            members = await asyncio.to_thread(active.windows.windows_for_app, app)
+            return _result(call, content=json.dumps({"app_ref": app, "windows": members}, ensure_ascii=False),
+                           metadata={"app_ref": app, "windows": list(members)})
+        if ref is not None:
+            if not isinstance(ref, str) or not ref or active is None:
+                raise ValueError("window_ref 需要当前桌面任务返回的窗口引用。")
+            if action in {"key_up", "mouse_up", "release_all"}:
+                # A matching original hold can be retired even after its window
+                # reference died. This is not authority to bind or send to a
+                # replacement window: the endpoint owns the old recipient.
+                originals = []
+                for row in active.held_inputs.snapshot():
+                    item = active.held_inputs.get(row["route"], row["kind"], row["code"])
+                    if item is not None and getattr(item, "window_ref", None) == ref:
+                        if action != "release_all":
+                            kind = "key" if action == "key_up" else "button"
+                            name = str(_arg(args, "key" if kind == "key" else "button", "")).lower()
+                            valid = win32.VK_NAMES if kind == "key" else win32._SYSTEM_BUTTONS
+                            code = valid.get(name)
+                            if kind == "button" and code is not None:
+                                code = code[0]
+                            route = "window_message" if _arg(args, "background", True) else "system_input"
+                            if (item.route, item.kind, item.code) != (route, kind, code):
+                                continue
+                        originals.append(item.window)
+                hwnd = originals[0] if originals else await asyncio.to_thread(active.windows.resolve, ref)
+            else:
+                hwnd = await asyncio.to_thread(active.windows.resolve, ref)
+            old_hwnd = _int_arg(args, "window_id")
+            if old_hwnd is not None and old_hwnd != hwnd:
+                raise ValueError("window_id 与 window_ref 指向不同窗口。")
+            args = dict(args, window_id=hwnd)
+            if action in {"screenshot","ocr"}:
+                if args.get("target") not in (None, "window"):
+                    raise ValueError("指定 window_ref 的观察只能针对该窗口。")
+                args["target"] = "window"
         if action == "start":
             goal = str(args.get("goal") or "").strip()
             if not goal:
@@ -672,7 +913,7 @@ async def handle(
                 goal,
                 max_steps=_int_arg(args, "max_steps", 40) or 40,
                 timeout_seconds=_int_arg(args, "timeout_seconds", 600) or 600,
-                presentation=presentation,
+                presentation=presentation, owner_scope=owner_scope,
             )
             return _result(
                 call,
@@ -684,13 +925,11 @@ async def handle(
             )
 
         if action == "status":
-            active = session.current()
             if active is None:
                 return _result(call, content="[computer_use] 当前没有桌面任务")
             return _result(call, content="[computer_use] " + json.dumps(active.status(), ensure_ascii=False), metadata=active.status())
 
         if action == "stop":
-            active = session.current()
             if active is None:
                 return _result(call, content="[computer_use] 当前没有桌面任务")
             active.stop(str(_arg(args, "reason", "模型结束任务")), by_user=False)
@@ -698,15 +937,23 @@ async def handle(
             label = "正在停止，等待已经开始的输入结束" if snapshot["state"] == "stopping" else "任务已结束"
             return _result(call, content=f"[computer_use] {label}", metadata=snapshot)
 
+        if action == "release_all" and active is not None:
+            # Cleanup is for the current owner even after stop/failure, never for
+            # arbitrary input state. The dispatcher applies its owner check.
+            cleanup = await asyncio.to_thread(active.release_held_inputs)
+            failed = any(r["delivery"] == "failed" for r in cleanup)
+            return _result(call, status="failed" if failed else "ok",
+                           content=f"Released {sum(r['delivery'] in ('queued', 'dispatched') for r in cleanup)} owned input(s); {sum(r['delivery'] == 'target_gone' for r in cleanup)} recipient(s) gone, no up sent.",
+                           error="Some owned inputs could not be released." if failed else "",
+                           metadata={**active.status(), "input_cleanup": cleanup})
+
         if action == "pause":
-            active = session.current()
             if active is None:
                 return _result(call, content="[computer_use] 当前没有桌面任务")
             active.pause(str(_arg(args, "reason", "主动暂停")))
             return _result(call, content="[computer_use] 任务已暂停", metadata=active.status())
 
         if action == "resume":
-            active = session.current()
             if active is None:
                 return _result(call, content="[computer_use] 当前没有桌面任务")
             active.resume()
@@ -714,8 +961,20 @@ async def handle(
 
         if action == "screenshot":
             active = _active_session(action, active)
+            token, bind_error = await _observe_window(active, args, ref) if args.get("target") == "window" else (None, None)
             frame, label = await asyncio.to_thread(_grab, args, active)
-            return await asyncio.to_thread(_frame_result, call, frame, label, root, active=active)
+            if token:
+                # Do not write an image if its original window closed during capture.
+                await asyncio.to_thread(active.windows.resolve, token)
+            result = await asyncio.to_thread(_frame_result, call, frame, label, root, active=active)
+            if token:
+                active.remember_frame(token, frame)
+                app_ref = await asyncio.to_thread(active.windows.app_for, token)
+                result.metadata.update(window_ref=token, app_ref=app_ref)
+                result.content += f"\nwindow_ref={token} app_ref={app_ref}"
+            elif bind_error:
+                result.metadata["window_ref_error"] = bind_error
+            return result
 
         if action == "ocr":
             active = _active_session(action, active)
@@ -723,32 +982,73 @@ async def handle(
             clipped = await asyncio.to_thread(capture.crop_frame, frame, _arg(args, "area"))
             language = str(_arg(args, "language", "") or "").strip()
             payload = await asyncio.to_thread(_run_ocr, clipped, language)
+            if ref:
+                await asyncio.to_thread(active.windows.resolve, ref)
             return await asyncio.to_thread(
                 _ocr_result, call, clipped, label, _arg(args, "area"), payload, root
             )
 
         if action == "snapshot":
             active = _active_session(action, active)
-            content, meta = await asyncio.to_thread(_snapshot, args, active)
+            token, bind_error = await _observe_window(active, args, ref)
+            content, meta = await asyncio.to_thread(_snapshot, args, active, token)
+            if token:
+                await asyncio.to_thread(active.windows.resolve, token)
+                app_ref = await asyncio.to_thread(active.windows.app_for, token)
+                meta.update(window_ref=token, app_ref=app_ref)
+                content += f"\nwindow_ref={token} app_ref={app_ref}"
+            elif bind_error:
+                meta["window_ref_error"] = bind_error
             return _result(call, content=content, metadata=meta)
 
         handlers = {
             "click": _click, "type": _type, "key": _key,
             "scroll": _scroll, "drag": _drag, "focus": _focus,
+            "key_down": _held_action, "key_up": _held_action,
+            "mouse_down": _held_action, "mouse_up": _held_action, "release_all": _held_action,
         }
         handler = handlers.get(action)
         if handler is not None:
             active = _active_session(action, active)
             cancelled = threading.Event()
+            receipt: dict = {}
+            def dispatch() -> str:
+                if ref:
+                    # The input may have queued behind a different action.
+                    if active.windows.resolve(ref) != args["window_id"]:
+                        raise ValueError("原窗口已被替换；未向其他窗口投递。")
+                    active.restore_window_input_target(ref, args["window_id"])
+                hwnd = _window(args, active)
+                generation = ref
+                if hwnd and not generation:
+                    try:
+                        generation = active.windows.bind(hwnd)
+                    except ValueError:
+                        pass
+                try:
+                    with window_scope(hwnd, generation, active.windows.resolve if generation else None):
+                        result = handler(args, active)
+                finally:
+                    if ref:
+                        active.remember_window_input_target(ref)
+                if isinstance(result, InputReceipt):
+                    receipt.update(asdict(result))
+                    # The display follows a successfully routed, window-scoped
+                    # receipt. A screen action may hit a HWND without becoming
+                    # a window-scoped session; never change the routing target.
+                    scoped = bool(_arg(args, "window_id", 0) or active.target_window)
+                    active.present_target(result.window_id if scoped else 0)
+                    return result.detail
+                return str(result)
             try:
                 detail = await asyncio.to_thread(
-                    active.run_input, action, lambda: handler(args, active),
+                    active.run_input, action, dispatch,
                     cancelled=lambda: cancelled.is_set() or (cancel_before_input is not None and cancel_before_input()),
                 )
             except asyncio.CancelledError:
                 cancelled.set()
                 raise
-            return _result(call, content=f"[computer_use] {detail}", metadata=active.status())
+            return _result(call, content=f"[computer_use] {detail}", metadata={**active.status(), "input_receipt": receipt})
 
         return _result(
             call,
@@ -761,6 +1061,8 @@ async def handle(
         # (当成正常结果返回：模型看到这句话就知道是人叫停的，可以接着聊天或问下一步。)
         metadata = active.status() if active is not None else {}
         metadata["stopped_by_user"] = True
+        if program:
+            return _result(call, status="blocked", error="用户结束了这次电脑操作。", metadata=metadata)
         # user:“仅『用户结束了这次电脑操作』即可”+(回给模型的话就这一句，不再附加说明。)
         return _result(call, content="用户结束了这次电脑操作", metadata=metadata)
     except session.GuardError as exc:
@@ -773,10 +1075,10 @@ async def handle(
         if active is not None:
             active.record(action, exc.message, ok=False, error=exc.message)
         return _result(call, status="failed", error=exc.message, metadata={"error_code": exc.code})
-    except (ValueError, win32.Win32Error, UiaError) as exc:
+    except (ValueError, win32.Win32Error, UiaError, input_lifecycle.InputLifecycleError) as exc:
         if active is not None:
             active.record(action, str(exc), ok=False, error=str(exc))
-        return _result(call, status="failed", error=str(exc))
+        return _result(call, status="failed", error=str(exc), metadata=active.status() if active else {})
     except Exception as exc:  # noqa: BLE001 - 工具不能把异常抛给回合
         if active is not None:
             active.record(action, str(exc), ok=False, error=str(exc))
@@ -784,7 +1086,13 @@ async def handle(
 
 
 def make_computer_use_handler(work_root: str | Path):
+    from lamtools_core.plugin_system.tool_extensions import current_session
+    import uuid
+    unbound = "unbound-" + uuid.uuid4().hex
     async def computer_use(call: ToolCall) -> ToolResult:
-        return await handle(call, work_root=work_root)
+        from lamtools_core.plugin_system.persistent_program import current_program_cancelled
+        from lamtools_core.runtime.execution_guard import execution_revoked_reason
+        return await handle(call, work_root=work_root, owner_scope=current_session() or unbound,
+                            cancel_before_input=lambda: bool(execution_revoked_reason()) or current_program_cancelled())
 
     return computer_use

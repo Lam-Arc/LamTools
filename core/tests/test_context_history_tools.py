@@ -231,3 +231,90 @@ async def test_search_does_not_match_its_own_prior_results(tmp_path):
     await store.append_history("a", [{"role": "tool", "name": "search_context", "content": "UTF-8 earlier search preview"}, {"role": "tool", "name": "recall_context", "content": "UTF-8 earlier recalled content"}])
     found = await execute(build_core_toolbox(work_root=tmp_path), store, "search_context", query="UTF-8")
     assert [m["history_seq"] for m in json.loads(found.content)["matches"]] == [1]
+
+
+
+def test_literal_search_spans_match_regex_for_ascii_and_unicode():
+    import re
+    import random
+    from lamtools_core.tool.context_history import _literal_match_span
+
+    # Every pair of ASCII characters, including NUL, controls and DEL.
+    # Compare spans rather than booleans so preview offsets cannot drift.
+    for cp in range(128):
+        query = chr(cp)
+        pattern = re.compile(re.escape(query), re.IGNORECASE)
+        for tp in range(128):
+            text = chr(tp)
+            expected = pattern.search(text)
+            assert _literal_match_span(text, pattern, query.lower()) == (expected.span() if expected else None)
+
+    rng = random.Random(71)
+    for _ in range(500):
+        haystack = "".join(chr(rng.randrange(128)) for _ in range(80))
+        start = rng.randrange(0, 76)
+        query = haystack[start:start + 4].swapcase()
+        pattern = re.compile(re.escape(query), re.IGNORECASE)
+        expected = pattern.search(haystack)
+        assert _literal_match_span(haystack, pattern, query.lower()) == (expected.span() if expected else None)
+
+    for query, text in (
+        ("[x].*", 'before [X].* after [x].*'), ("[x].*", "not a literal match"),
+        ("K", "中文🙂K"), ("K", "ASCII K"), ("I", "İ ı"), ("s", "ſ"),
+        ("你好", "ASCII你好🙂"), ("abc", "🙂abc"), ("x", ""),
+    ):
+        pattern = re.compile(re.escape(query), re.IGNORECASE)
+        ascii_query = query.lower() if query.isascii() else None
+        expected = pattern.search(text)
+        assert _literal_match_span(text, pattern, ascii_query) == (expected.span() if expected else None)
+
+    class CustomText(str):
+        def lower(self):
+            raise AssertionError("Non-native string must use the original regex")
+    assert _literal_match_span(CustomText("AA"), re.compile("a", re.I), "a") == (0, 1)
+
+
+@pytest.mark.asyncio
+async def test_ascii_and_unicode_search_pages_match_regex_and_preserve_original_hash(monkeypatch):
+    import re
+    import lamtools_core.tool.context_history as history
+
+    store = InMemoryRuntimeStateStore()
+    rows = [{"role": "user", "content": "noise"} for _ in range(430)]
+    for index, text in ((0, "x" * 90 + "[X].* first [x].*" + "z" * 200),
+                        (199, "中文字🙂[x].* next"),
+                        (201, "escaped \n [x].* and [X].*"),
+                        (203, "plain K"), (399, "unicode K"),
+                        (400, "I and İ"), (429, "ASCII literal K")):
+        rows[index] = {"role": "tool", "content": text, "metadata": {"turn_id":"fixture"}}
+    rows[202] = {"role":"system", "content":"private [x].*"}
+    rows[204] = {"role":"tool", "name":"search_context", "content":"prior preview [x].*"}
+    await store.append_history("a", rows)
+    before = await store.get_history("a")
+    access = history.HistoryAccess(store, "a", [])
+    actual_match = history._literal_match_span
+    def regex_only(text, pattern, _ascii_query):
+        match = pattern.search(text)
+        return match.span() if match else None
+
+    for query in ("[x].*", "K", "K", "I", "absent .* literal"):
+        cursor = 0
+        while True:
+            args = {"query": query, "limit": 1, "after_seq": cursor}
+            monkeypatch.setattr(history, "_literal_match_span", regex_only)
+            old = await history._search(access, args)
+            monkeypatch.setattr(history, "_literal_match_span", actual_match)
+            new = await history._search(access, args)
+            assert new == old
+            for hit in new["matches"]:
+                recalled = await history._recall(access, {
+                    "start_seq": hit["history_seq"], "expected_hash": hit["message_hash"],
+                })
+                assert recalled["messages"][0]["message_hash"] == hit["message_hash"]
+                assert recalled["messages"][0]["text"] == before[hit["history_seq"] - 1]["content"]
+            next_cursor = new["next_after_seq"]
+            if next_cursor is None:
+                break
+            assert next_cursor > cursor
+            cursor = next_cursor
+    assert await store.get_history("a") == before

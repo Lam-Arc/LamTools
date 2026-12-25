@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import SundayStatus from '@/components/SundayStatus.vue'
 import { ArrowLeft, ChevronRight, Download, Folder, Upload  } from 'lucide-vue-next'
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SundaySegmented from './SundaySegmented.vue'
 import { trapDialogTab } from '@/composables/trapDialogTab'
 import { formatBytes } from '@/transfer/shape'
@@ -16,45 +16,72 @@ const directory = ref<{ entries: RemoteLibraryEntry[]; path: string; parent: str
 const listing = ref(false)
 const sending = ref(false)
 const downloading = ref('')
-const error = ref('')
+const sendError = ref('')
+const downloadError = ref('')
+const browseFailure = ref<{ path: string; message: string }>()
+const error = computed(() => mode.value === 'send' ? sendError.value : (browseFailure.value?.message || downloadError.value))
+let serviceGeneration = 0
 
 onMounted(() => backButton.value?.focus({ preventScroll: true }))
+onBeforeUnmount(() => { serviceGeneration++ })
 
-function showError(cause: unknown) {
-  error.value = cause instanceof Error ? cause.message : String(cause)
+watch(() => props.service, () => {
+  serviceGeneration++
+  directory.value = undefined
+  listing.value = false
+  sending.value = false
+  downloading.value = ''
+  sendError.value = ''
+  downloadError.value = ''
+  browseFailure.value = undefined
+  if (mode.value === 'download') void list('')
+}, { flush: 'sync' })
+
+function messageOf(cause: unknown) {
+  return cause instanceof Error ? cause.message : String(cause)
 }
 
 async function list(path: string) {
   if (listing.value) return
+  const generation = serviceGeneration
   listing.value = true
-  error.value = ''
-  try { directory.value = await props.service.list(path) }
-  catch (cause) { showError(cause) }
-  finally { listing.value = false }
+  browseFailure.value = undefined
+  downloadError.value = ''
+  try {
+    const result = await props.service.list(path)
+    if (generation === serviceGeneration) directory.value = result
+  }
+  catch (cause) {
+    if (generation === serviceGeneration) browseFailure.value = { path, message: messageOf(cause) }
+  }
+  finally { if (generation === serviceGeneration) listing.value = false }
 }
 
 function selectMode(next: string) {
   mode.value = next
-  error.value = ''
-  if (next === 'download' && !directory.value) void list('')
+  if (next === 'download' && !directory.value && !browseFailure.value) void list('')
 }
 
 async function send() {
   if (sending.value) return
+  const generation = serviceGeneration
   sending.value = true
-  error.value = ''
+  sendError.value = ''
   try { await props.service.send() }
-  catch (cause) { showError(cause) }
-  finally { sending.value = false }
+  catch (cause) { if (generation === serviceGeneration) sendError.value = messageOf(cause) }
+  finally { if (generation === serviceGeneration) sending.value = false }
 }
 
 async function download(entry: RemoteLibraryEntry) {
   if (downloading.value) return
+  const generation = serviceGeneration
+  // Selecting a file is a new intent, not another attempt at the failed folder.
+  browseFailure.value = undefined
   downloading.value = entry.path
-  error.value = ''
+  downloadError.value = ''
   try { await props.service.download(entry) }
-  catch (cause) { showError(cause) }
-  finally { downloading.value = '' }
+  catch (cause) { if (generation === serviceGeneration) downloadError.value = messageOf(cause) }
+  finally { if (generation === serviceGeneration) downloading.value = '' }
 }
 </script>
 
@@ -77,7 +104,8 @@ async function download(entry: RemoteLibraryEntry) {
         <div class="remote-files__location">
           <h3>电脑 Library</h3>
           <button v-if="directory?.path" type="button" class="btn btn--ghost" :disabled="listing" @click="list(directory.parent)">上一级</button>
-          <button v-if="error && !listing" type="button" class="btn btn--ghost" @click="list(directory?.path ?? '')">刷新</button>
+          <button v-if="browseFailure && !listing" type="button" class="btn btn--ghost" @click="list(browseFailure.path)">重试</button>
+          <button v-else-if="downloadError && !listing" type="button" class="btn btn--ghost" @click="list(directory?.path ?? '')">刷新</button>
         </div>
         <p v-if="directory?.path" class="remote-files__path">{{ directory.path }}</p>
         <p v-if="listing" role="status"><SundayStatus kind="loading">正在读取文件…</SundayStatus></p>

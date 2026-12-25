@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(发送状态使用共享旋转反馈)。
 import '@/styles/sunday-spinner.css'
@@ -31,7 +32,7 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 function filesLabel(count: number): string {
-  return `${count} 个附件`
+  return count === 1 ? t('1 个附件') : t('{0} 个附件', { 0: count })
 }
 </script>
 
@@ -74,6 +75,7 @@ function filesLabel(count: number): string {
         >
           {{ submission.state === 'unknown' ? t('确认接收结果') : t('重试') }}
         </button>
+        <ErrorFeedback v-if="submission.error" area="Agent / Submission" :error="submission.error" />
         <!-- user:“全做”+(历史替换失败可重试原操作，不能退回普通发送编辑入口)。 -->
         <button
           v-if="submission.state === 'failed' && canEdit && submission.intent !== 'resume' && !submission.replaceTurnId"
@@ -94,6 +96,7 @@ function filesLabel(count: number): string {
    挂在输入栏上沿的共享位置上：有目标/排队托盘时在托盘上方，没有时贴着输入栏。
    一个状态一行，正文只做单行预览，不再复述整条消息。 */
 .submission-status-stack {
+  container: submission-status / inline-size;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -162,13 +165,13 @@ function filesLabel(count: number): string {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 44px;
-  flex: 1 1 44px;
+  min-width: min(100%, 112px);
+  flex: 1 1 112px;
   overflow: hidden;
   padding: 0;
   border: 0;
   background: transparent;
-  color: color-mix(in srgb, var(--red) 78%, var(--text) 22%);
+  color: color-mix(in srgb, var(--red) 35%, var(--text));
   font: inherit;
   cursor: pointer;
   text-align: left;
@@ -186,7 +189,22 @@ function filesLabel(count: number): string {
 }
 .submission-status__error:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: 2px;
+  outline-offset: -2px;
+}
+/* The pane may be narrow even inside a wide desktop viewport. Preserve the
+   diagnostic affordance and recovery actions before squeezing the preview. */
+.submission-status:is([data-state='failed'], [data-state='unknown']) {
+  flex-wrap: wrap;
+  border-radius: var(--radius-lg);
+}
+/* A wide pane keeps the original compact, one-line capsule, including short
+   diagnostics that would otherwise be enlarged by the narrow-pane minimum. */
+@container submission-status (min-width: 500px) {
+  .submission-status:is([data-state='failed'], [data-state='unknown']) {
+    flex-wrap: nowrap;
+    border-radius: 999px;
+  }
+  .submission-status__error { min-width: 44px; flex-basis: 44px; }
 }
 @media (pointer: coarse), (any-pointer: coarse), (max-width: 600px) {
   .submission-status__error { min-height: 44px; }
@@ -196,7 +214,7 @@ function filesLabel(count: number): string {
 
 .submission-status__meta {
   flex: 0 0 auto;
-  color: color-mix(in srgb, var(--text) 45%, transparent);
+  color: color-mix(in srgb, var(--text) 75%, transparent);
   white-space: nowrap;
 }
 
@@ -205,12 +223,14 @@ function filesLabel(count: number): string {
   flex: 0 0 auto;
   align-items: center;
   gap: var(--space-1);
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 .submission-status__action.btn--ghost {
   min-height: 24px;
   padding: 0 var(--space-1);
-  color: color-mix(in srgb, var(--text) 65%, transparent);
+  color: color-mix(in srgb, var(--text) 75%, transparent);
   font-size: 12px;
 }
 

@@ -37,6 +37,8 @@ export interface PingSectorConfig {
 }
 
 export interface PingConfig {
+  enabled: boolean
+  autoPlaceSwitch: boolean
   hotkey: string
   /** 环半径（物理像素）。 */
   radius: number
@@ -51,6 +53,11 @@ export interface PingConfig {
   /** 标记动画时长，2–3 秒区间。 */
   markerMs: number
   target: { projectId: string | null; sessionId: string | null }
+}
+
+/** Effective system binding; changing the saved key never re-enables Ping. */
+export function activePingHotkey(config: PingConfig): string | null {
+  return config.enabled ? config.hotkey || null : null
 }
 
 export interface OverlayDanmakuConfig {
@@ -174,6 +181,8 @@ export function defaultConfig(): PetConfigV1 {
       danmaku: { speed: 1, fontFamily: '', fontSize: 24 },
     },
     ping: {
+      enabled: true,
+      autoPlaceSwitch: true,
       hotkey: 'Ctrl+Alt+Space',
       radius: 132,
       ringWidth: 14,
@@ -222,6 +231,9 @@ export function migrateConfig(raw: unknown): MigrationResult {
     ping: {
       ...base.ping,
       ...(input.ping || {}),
+      // Missing fields in older files preserve the previous live behavior.
+      enabled: input.ping?.enabled !== false,
+      autoPlaceSwitch: input.ping?.autoPlaceSwitch !== false,
       // 提示词模板永远补齐，旧配置里没有的用默认模板。
       sectors: mergeSectors(base.ping.sectors, input.ping?.sectors),
       target: { ...base.ping.target, ...(input.ping?.target || {}) },

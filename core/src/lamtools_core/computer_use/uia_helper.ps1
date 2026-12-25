@@ -73,12 +73,155 @@ public static class SundayUiForeground {
 }
 '@
 
-# ref 到 AutomationElement 的映射，只在最近一次 snapshot 之后有效。
-# 保留对象引用而不是重新遍历查找，点击才能拿到元素当前的真实位置和可用模式。
+# Observe only the selected window. Events carry counters, never values.
+Add-Type -ReferencedAssemblies @($AE.Assembly.Location, [System.Windows.Automation.AutomationProperty].Assembly.Location, [System.Windows.Rect].Assembly.Location) -TypeDefinition @'
+using System;
+using System.Threading;
+using System.Collections.Generic;
+using System.Windows.Automation;
+public sealed class SundayUiWatch : IDisposable {
+    readonly AutomationElement root;
+    readonly StructureChangedEventHandler structure;
+    readonly AutomationPropertyChangedEventHandler property;
+    long sequence;
+    readonly object gate = new object();
+    readonly HashSet<string> removed = new HashSet<string>();
+    bool invalidateAll;
+    volatile bool structureAdded, propertyAdded;
+    readonly ManualResetEvent stopped = new ManualResetEvent(false);
+    public string[] DrainRemoved() {
+        lock (gate) {
+            string[] result;
+            if (invalidateAll) result = new string[] { "*" };
+            else { result = new string[removed.Count]; removed.CopyTo(result); }
+            removed.Clear(); invalidateAll = false;
+            return result;
+        }
+    }
+    void Changed(object sender, StructureChangedEventArgs args) {
+        lock (gate) {
+            if (args.StructureChangeType == StructureChangeType.ChildRemoved) {
+                try {
+                    int[] id = args.GetRuntimeId();
+                    if (id == null || id.Length == 0 || removed.Count >= 1024) invalidateAll = true;
+                    else removed.Add(String.Join(",", id));
+                } catch { invalidateAll = true; }
+            } else if (args.StructureChangeType != StructureChangeType.ChildAdded &&
+                       args.StructureChangeType != StructureChangeType.ChildrenReordered) invalidateAll = true;
+            Interlocked.Increment(ref sequence);
+        }
+    }
+    public bool Complete { get { return structureAdded && propertyAdded; } }
+    public long Sequence { get { return Interlocked.Read(ref sequence); } }
+    public SundayUiWatch(AutomationElement element) {
+        root = element;
+        structure = Changed;
+        property = (sender, args) => Interlocked.Increment(ref sequence);
+        // UIA registration can block independently of enumeration. Never make
+        // a model observation depend on a provider accepting notifications.
+        var thread = new Thread(Run);
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.MTA);
+        thread.Start();
+    }
+    void Run() {
+        try {
+            Automation.AddStructureChangedEventHandler(root, TreeScope.Subtree, structure);
+            structureAdded = true;
+            if (stopped.WaitOne(0)) return;
+            Automation.AddAutomationPropertyChangedEventHandler(root, TreeScope.Subtree, property,
+                AutomationElement.NameProperty, AutomationElement.BoundingRectangleProperty,
+                AutomationElement.IsEnabledProperty, AutomationElement.IsOffscreenProperty,
+                AutomationElement.HasKeyboardFocusProperty, AutomationElement.IsPasswordProperty);
+            propertyAdded = true;
+            stopped.WaitOne();
+        } catch {} finally {
+            if (structureAdded) { try { Automation.RemoveStructureChangedEventHandler(root, structure); } catch {} }
+            if (propertyAdded) { try { Automation.RemoveAutomationPropertyChangedEventHandler(root, property); } catch {} }
+            structureAdded = propertyAdded = false;
+        }
+    }
+    public void Dispose() { stopped.Set(); }
+
+}
+'@
+# Per-window maps, ref namespace randomized across helper restarts.
+$script:windows = @{}
+$script:windowGenerations = @{}
+$script:retiredGenerations = @{}
+$script:generationWindows = @{}
 $script:refs = @{}
 $script:secureRefs = @{}
-$script:secureRefs = @{}
+$script:snapshotHwnd = 0
+$script:nextRef = 0
+$script:refStart = [long]([BitConverter]::ToUInt64([guid]::NewGuid().ToByteArray(),0) % 8000000000000000) + 1000000000000000
+$script:lastScrollQueryHwnd = 0
+$script:lastInvokeQueryHwnd = 0
 $script:snapshotId = 0
+$script:nextSnapshotId = 0
+
+function Runtime-Key($element, [bool]$cached = $false) {
+    if ($cached) {
+        try {
+            $rid = $element.GetCachedPropertyValue($AE::RuntimeIdProperty)
+            if (($rid -is [int[]] -or $rid -is [object[]]) -and $rid.Length -gt 0) { return ($rid -join ',') }
+        } catch {}
+    }
+    try {
+        $rid = $element.GetRuntimeId()
+        if ($null -ne $rid -and $rid.Length -gt 0) { return ($rid -join ',') }
+    } catch {}
+    return ''
+}
+function Window-Key($element) {
+    try {
+        $pidValue = $element.Current.ProcessId
+        $start = [System.Diagnostics.Process]::GetProcessById($pidValue).StartTime.ToUniversalTime().Ticks
+        $runtime = Runtime-Key $element
+        if ($runtime) { return "$pidValue/$start/$runtime" }
+    } catch {}
+    return ''
+}
+function Drop-Window($key) {
+    $state = $script:windows[$key]
+    if ($null -ne $state -and $null -ne $state.watch) { $state.watch.Dispose() }
+    $script:windows.Remove($key)
+}
+function Select-WindowState($hwnd, $el, [string]$generation) {
+    $key = [string]$hwnd
+    $current = [string]$script:windowGenerations[$key]
+    if ($generation -and $script:retiredGenerations.ContainsKey($generation)) { throw "stale_window_generation" }
+    if ($generation -and $script:generationWindows.ContainsKey($generation) -and $script:generationWindows[$generation] -ne $key) {
+        throw "window_generation_mismatch"
+    }
+    if ($generation -ne $current) {
+        # A bare-HWND call cannot replace a host-bound generation. A new host
+        # generation permanently retires the old one, even if UIA's root ID repeats.
+        if (!$generation -and $current) { throw "window_generation_required" }
+        if ($current) { $script:retiredGenerations[$current] = $true }
+        Drop-Window $key
+        $script:windowGenerations[$key] = $generation
+        if ($generation) { $script:generationWindows[$generation] = $key }
+    }
+    $identity = Window-Key $el
+    $state = $script:windows[$key]
+    if ($null -ne $state -and (!$identity -or $state.identity -ne $identity -or $state.generation -ne $generation)) {
+        Drop-Window $key
+        $state = $null
+    }
+    if ($null -eq $state) {
+        if ($script:windows.Count -ge 8) {
+            $old = $script:windows.GetEnumerator() | Sort-Object { $_.Value.used } | Select-Object -First 1
+            Drop-Window $old.Key
+        }
+        $watch = $null
+        try { $watch = New-Object SundayUiWatch($el) } catch {}
+        $state = @{ identity=$identity; generation=$generation; epoch=[guid]::NewGuid().ToString('N'); refs=@{}; secure=@{}; identities=@{};
+                    snapshot=0; used=0; watch=$watch; version=0 }
+        $script:windows[$key] = $state
+    }
+    return $state
+}
 
 function Build-Cache {
     $cache = New-Object System.Windows.Automation.CacheRequest
@@ -88,7 +231,7 @@ function Build-Cache {
         $AE::BoundingRectangleProperty, $AE::IsEnabledProperty,
         $AE::IsOffscreenProperty, $AE::AutomationIdProperty,
         $AE::IsKeyboardFocusableProperty, $AE::IsPasswordProperty,
-        $AE::HasKeyboardFocusProperty
+        $AE::HasKeyboardFocusProperty, $AE::RuntimeIdProperty
     )) { [void]$cache.Add($prop) }
     return $cache
 }
@@ -124,9 +267,129 @@ function Test-PageAncestor($element, [IntPtr]$handle) {
     return $false
 }
 
+function Sync-Removed($state) {
+    if ($null -eq $state.watch) { return }
+    foreach ($removedKey in $state.watch.DrainRemoved()) {
+        if ($removedKey -eq '*') {
+            $state.identities.Clear(); $state.refs.Clear(); $state.secure.Clear(); break
+        }
+        $ref = $state.identities[$removedKey]
+        if ($ref) { $state.refs.Remove($ref); $state.secure.Remove($ref) }
+        $state.identities.Remove($removedKey)
+    }
+}
 function Find-Ref($ref) {
-    if (-not $script:refs.ContainsKey($ref)) { return $null }
-    return $script:refs[$ref]
+    $hwnd = $script:snapshotHwnd
+    if ($null -ne $req.hwnd) { $hwnd = [long]$req.hwnd }
+    $state = $script:windows[[string]$hwnd]
+    if ($null -eq $state -or [string]$req.generation -cne [string]$state.generation) { return $null }
+    Sync-Removed $state
+    if (!$state.refs.ContainsKey($ref)) { return $null }
+    try {
+        $root = $AE::FromHandle([IntPtr]$hwnd)
+        if (!$state.identity -or (Window-Key $root) -ne $state.identity) { return $null }
+        $script:refs = $state.refs
+        $script:secureRefs = $state.secure
+        $script:snapshotHwnd = $hwnd
+        $script:snapshotId = $state.snapshot
+        return $state.refs[$ref]
+    } catch { return $null }
+}
+
+# Resolve scroll ownership exclusively beneath the selected HWND. Global ElementFromPoint
+# would hit a covering application's UI. A ref is stronger than geometric selection.
+function Get-OwnScrollPattern($node, $horizontal) {
+    $pat = $null
+    if (!$node.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$pat)) { return $null }
+    $state = $pat.Current
+    if (($horizontal -and $state.HorizontallyScrollable) -or (!$horizontal -and $state.VerticallyScrollable)) { return $pat }
+    return $null
+}
+function Test-AncestorOrSelf($parent, $child, $root) {
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $node = $child
+    while ($null -ne $node) {
+        if ([System.Windows.Automation.Automation]::Compare($parent, $node)) { return $true }
+        if ([System.Windows.Automation.Automation]::Compare($root, $node)) { break }
+        $node = $walker.GetParent($node)
+    }
+    return $false
+}
+# Resolve a coordinate-based primary click only when the target window exposes
+# one unambiguous InvokePattern control there. Never use global hit testing.
+function Find-OwnInvoke($req, [ref]$empty) {
+    $empty.Value = $false
+    $root = $AE::FromHandle([IntPtr][long]$req.hwnd)
+    if ($null -eq $root) { return $null }
+    $cond = New-Object System.Windows.Automation.PropertyCondition($AE::IsInvokePatternAvailableProperty, $true)
+    $matches = @()
+    foreach ($node in $root.FindAll([System.Windows.Automation.TreeScope]::Subtree, $cond)) {
+        $c = $node.Current
+        $r = $c.BoundingRectangle
+        if ($c.IsOffscreen -or $r.IsEmpty -or !$r.Contains([double]$req.x, [double]$req.y)) { continue }
+        $matches += @{ node=$node; area=$r.Width*$r.Height }
+    }
+    if (!$matches.Count) {
+        $empty.Value = $true
+        return $null
+    }
+    # A deepest match must lie below every other match. Overlapping siblings
+    # cannot be disambiguated from approximate provider bounds alone.
+    foreach ($candidate in @($matches | Sort-Object { $_.area })) {
+        $inner = $true
+        foreach ($other in $matches) {
+            if (![object]::ReferenceEquals($other, $candidate) -and !(Test-AncestorOrSelf $other.node $candidate.node $root)) { $inner=$false; break }
+        }
+        if (!$inner) { continue }
+        $node = $candidate.node
+        if (!(Test-AncestorOrSelf $root $node $root)) { return $null }
+        $c = $node.Current
+        if (!$c.IsEnabled -or $c.IsOffscreen -or !$c.BoundingRectangle.Contains([double]$req.x, [double]$req.y)) { return $null }
+        $pat = $null
+        if ($node.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pat)) { return $pat }
+        return $null
+    }
+    return $null
+}
+function Find-OwnScroll($req, $horizontal) {
+    $root = $AE::FromHandle([IntPtr][long]$req.hwnd)
+    if ($null -eq $root) { return $null }
+    if ($req.ref) {
+        $node = Find-Ref ([string]$req.ref)
+        if ($null -eq $node) { throw "stale_ref" }
+        $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+        while ($null -ne $node) {
+            $pat = Get-OwnScrollPattern $node $horizontal
+            if ($null -ne $pat) { return $pat }
+            if ([System.Windows.Automation.Automation]::Compare($root, $node)) { break }
+            $node = $walker.GetParent($node)
+        }
+        return $null
+    }
+    $cond = New-Object System.Windows.Automation.PropertyCondition($AE::IsScrollPatternAvailableProperty, $true)
+    $all = $root.FindAll([System.Windows.Automation.TreeScope]::Subtree, $cond)
+    $matches = @()
+    foreach ($node in $all) {
+        $r = $node.Current.BoundingRectangle
+        if ($r.IsEmpty -or !$r.Contains([double]$req.x, [double]$req.y)) { continue }
+        $pat = Get-OwnScrollPattern $node $horizontal
+        if ($null -ne $pat) { $matches += @{ node=$node; pattern=$pat; area=$r.Width*$r.Height } }
+    }
+    if (!$matches.Count) { return $null }
+    # Ancestor chains give the actual inner scroll view; unrelated overlapping regions
+    # do not establish a unique target. Explicit refs can select one of those regions.
+    foreach ($candidate in @($matches | Sort-Object { $_.area })) {
+        $inner = $true
+        foreach ($other in $matches) {
+            if (![object]::ReferenceEquals($other, $candidate) -and !(Test-AncestorOrSelf $other.node $candidate.node $root)) { $inner=$false; break }
+        }
+        if ($inner) { return $candidate.pattern }
+    }
+    return $null
+}
+function Get-ScrollPercent($pattern, $horizontal) {
+    if ($horizontal) { return [double]$pattern.Current.HorizontalScrollPercent }
+    return [double]$pattern.Current.VerticalScrollPercent
 }
 
 [Console]::Out.WriteLine('{"ok":true,"data":{"ready":true}}')
@@ -142,6 +405,17 @@ while ($true) {
     try {
         $req = $line | ConvertFrom-Json
         switch ($req.op) {
+            "forget_windows" {
+                foreach ($key in @($script:windows.Keys)) { Drop-Window $key }
+                foreach ($generation in @($script:windowGenerations.Values)) {
+                    if ($generation) { $script:retiredGenerations[$generation] = $true }
+                }
+                $script:windowGenerations.Clear()
+                $script:refs = @{}
+                $script:secureRefs = @{}
+                $script:snapshotHwnd = 0
+                Reply @{ ok = $true; data = @{ forgotten = $true } }
+            }
             "ping" {
                 Reply @{ ok = $true; data = @{ pong = $true; snapshot = $script:snapshotId } }
             }
@@ -305,6 +579,9 @@ while ($true) {
                 if ($null -eq $el) { Reply @{ ok = $false; error = "element_not_found" }; break }
 
                 $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                $state = Select-WindowState ($hwnd.ToInt64()) $el ([string]$req.generation)
+                $eventBefore = if ($null -ne $state.watch) { $state.watch.Sequence } else { 0 }
+                Sync-Removed $state
                 $cache = Build-Cache
                 [void]$cache.Activate()
                 try {
@@ -315,7 +592,11 @@ while ($true) {
 
                 $script:refs = @{}
                 $script:secureRefs = @{}
-                $script:snapshotId = $script:snapshotId + 1
+                $script:snapshotHwnd = $hwnd.ToInt64()
+                $script:nextSnapshotId++
+                $script:snapshotId = $script:nextSnapshotId
+                $pending = New-Object System.Collections.ArrayList
+                $counts = @{}
                 $maxNodes = 400
                 if ($null -ne $req.max_nodes) { $maxNodes = [int]$req.max_nodes }
                 $limit = [Math]::Min($all.Count, $maxNodes)
@@ -335,9 +616,9 @@ while ($true) {
                     if ($null -eq $nm) { $nm = "" }
                     # 密码框要拦住，不让模型往里打字。拆成两步写，避免整行被当成敏感赋值。
                     $secureFlag = $false
-                    if ($c.IsPassword) { $secureFlag = $true }
+                    if ($c.IsPassword) { $secureFlag = $true; $nm = "" }
                     if (-not $interactive -and $nm.Trim() -eq "") { continue }
-                    if ($nodes.Count -ge $limit) { $seen = $all.Count - $i; break }
+                    if ($pending.Count -ge $limit) { $seen = $all.Count - $i; break }
                     $browserIdentity = $null
                     $inspectBrowserRole = ($role -in @("Button", "Hyperlink") -and $browserButtons -lt 32) -or
                         ($role -eq "Edit" -and $browserEdits -lt 8 -and $c.IsKeyboardFocusable -and
@@ -354,12 +635,16 @@ while ($true) {
                         } catch { } # AX support is best-effort; never broaden scope on errors.
                     }
                     if ($nm.Length -gt 120) { $nm = $nm.Substring(0, 120) }
-                    $bounds = Get-NodeRect $n
-                    $ref = "e$i"
-                    $script:refs[$ref] = $n
-                    $script:secureRefs[$ref] = $secureFlag
-                    [void]$nodes.Add([ordered]@{
-                        ref      = $ref
+                    $rect = $c.BoundingRectangle
+                    $bounds = if ([double]::IsInfinity($rect.X) -or [double]::IsNaN($rect.X)) { @(0,0,0,0) }
+                              else { @([int]$rect.X,[int]$rect.Y,[int]$rect.Width,[int]$rect.Height) }
+                    $runtimeKey = Runtime-Key $n $true
+                    if ($runtimeKey) {
+                        if (!$counts.ContainsKey($runtimeKey)) { $counts[$runtimeKey] = 0 }
+                        $counts[$runtimeKey]++
+                    }
+                    $row = [ordered]@{
+                        ref      = ''
                         role     = $role
                         name     = $nm
                         cls      = $c.ClassName
@@ -370,14 +655,44 @@ while ($true) {
                         secure   = $secureFlag
                         bounds   = $bounds
                         browser_identity = $browserIdentity
-                    })
+                    }
+                    [void]$pending.Add(@{ key=$runtimeKey; row=$row; element=$n; secure=$secureFlag })
                 }
+                $nextIdentities = @{}
+                foreach ($item in $pending) {
+                    $k = $item.key
+                    $ref = $null
+                    if ($k -and $counts[$k] -eq 1 -and $state.identities.ContainsKey($k)) {
+                        $ref = $state.identities[$k]
+                    }
+                    if (!$ref) {
+                        $script:nextRef++
+                        $ref = "e$($script:refStart + $script:nextRef)"
+                    }
+                    if ($k -and $counts[$k] -eq 1) { $nextIdentities[$k] = $ref }
+                    $item.row.ref = $ref
+                    $script:refs[$ref] = $item.element
+                    $script:secureRefs[$ref] = $item.secure
+                    [void]$nodes.Add($item.row)
+                }
+                $state.refs = $script:refs
+                $state.secure = $script:secureRefs
+                $state.identities = $nextIdentities
+                $state.snapshot = $script:snapshotId
+                $state.used = $script:snapshotId
+                $state.version++
+                $eventAfter = if ($null -ne $state.watch) { $state.watch.Sequence } else { 0 }
                 $sw.Stop()
                 $truncated = $seen -gt 0
                 Reply @{
                     ok = $true
                     data = @{
                         snapshot = $script:snapshotId
+                        epoch = $state.epoch
+                        version = $state.version
+                        event_before = $eventBefore
+                        event_after = $eventAfter
+                        event_subscribed = ($null -ne $state.watch -and $state.watch.Complete)
                         nodes = $nodes
                         total = $all.Count
                         returned = $nodes.Count
@@ -385,6 +700,95 @@ while ($true) {
                         elapsed_ms = $sw.ElapsedMilliseconds
                     }
                 }
+            }
+            "element" {
+                $n = Find-Ref ([string]$req.ref)
+                if ($null -eq $n) { Reply @{ ok = $false; error = "stale_ref" }; break }
+                Reply @{ ok = $true; data = @{
+                    bounds = (Get-NodeRect $n); native_handle = [long]$n.Current.NativeWindowHandle
+                } }
+            }
+            "invoke_at_point" {
+                # Discovery failures occur before dispatch: the caller may use
+                # its ordinary target-window input route. After Invoke begins,
+                # a provider/transport error is uncertain, not unsupported.
+                try {
+                    $cold = $script:lastInvokeQueryHwnd -ne [long]$req.hwnd -and $script:lastScrollQueryHwnd -ne [long]$req.hwnd
+                    $script:lastInvokeQueryHwnd = [long]$req.hwnd
+                    $empty = $false
+                    $pat = Find-OwnInvoke $req ([ref]$empty)
+                    # As with scroll discovery, a new provider may populate its tree
+                    # asynchronously. Retry only missing matches, never ambiguity
+                    # or a disabled control; invocation has not happened yet.
+                    if ($cold -and $empty) {
+                        foreach ($wait in @(100, 250, 500)) {
+                            [System.Threading.Thread]::Sleep($wait)
+                            $pat = Find-OwnInvoke $req ([ref]$empty)
+                            if (!$empty) { break }
+                        }
+                    }
+                } catch {
+                    Reply @{ ok=$true; data=@{ state="unsupported"; reason=$_.Exception.Message } }; break
+                }
+                if ($null -eq $pat) { Reply @{ ok=$true; data=@{ state="unsupported" } }; break }
+                $pat.Invoke()
+                Reply @{ ok=$true; data=@{ state="invoked" } }
+            }
+            "scroll_target" {
+                $horizontal = [string]$req.axis -eq 'horizontal'
+                try {
+                    $cold = !$req.ref -and $script:lastScrollQueryHwnd -ne [long]$req.hwnd
+                    $script:lastScrollQueryHwnd = [long]$req.hwnd
+                    $pat = Find-OwnScroll $req $horizontal
+                    # Providers can build their accessibility tree asynchronously on the first client request.
+                    # Retry discovery only; a Scroll request is never replayed.
+                    if ($cold -and $null -eq $pat) {
+                        foreach ($wait in @(100, 250, 500)) {
+                            [System.Threading.Thread]::Sleep($wait)
+                            $pat = Find-OwnScroll $req $horizontal
+                            if ($null -ne $pat) { break }
+                        }
+                    }
+                } catch {
+                    if ($req.ref) { throw }
+                    Reply @{ ok=$true; data=@{ state="unsupported"; reason=$_.Exception.Message } }; break
+                }
+                if ($null -eq $pat) { Reply @{ ok=$true; data=@{ state="unsupported" } }; break }
+                $before = Get-ScrollPercent $pat $horizontal
+                $increment = ($horizontal -and $req.delta -gt 0) -or (!$horizontal -and $req.delta -lt 0)
+                $amount = if ($increment) { [System.Windows.Automation.ScrollAmount]::SmallIncrement } else { [System.Windows.Automation.ScrollAmount]::SmallDecrement }
+                $bound = ($increment -and $before -ge 100) -or (!$increment -and $before -eq 0)
+                if (!$bound) {
+                    for ($i=0; $i -lt [Math]::Abs([int]$req.delta); $i++) {
+                        if ($horizontal) { $pat.ScrollHorizontal($amount) } else { $pat.ScrollVertical($amount) }
+                    }
+                }
+                $after = Get-ScrollPercent $pat $horizontal
+                if (!$bound -and $after -eq $before) {
+                    # Some providers update their reported scroll position on the next render.
+                    [System.Threading.Thread]::Sleep(60)
+                    $after = Get-ScrollPercent $pat $horizontal
+                }
+                Reply @{ ok=$true; data=@{ state="handled"; before=$before; after=$after; boundary=$bound } }
+            }
+            "write_value" {
+                $ref = [string]$req.ref
+                $n = Find-Ref $ref
+                if ($null -eq $n) { Reply @{ ok = $false; error = "stale_ref" }; break }
+                $pattern = $null
+                if (-not $n.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,
+                    [ref]$pattern) -or $pattern.Current.IsReadOnly) {
+                    Reply @{ ok = $false; error = "element has no writable ValuePattern" }; break
+                }
+                # Set the selected element only. No SetFocus, clipboard or simulated input.
+                $pattern.SetValue([string]$req.text)
+                # Do not read password values, and never send the value in the receipt.
+                $verified = $false
+                if (-not $script:secureRefs[$ref] -and -not $n.Current.IsPassword) {
+                    try { $verified = [string]::Equals($pattern.Current.Value, [string]$req.text,
+                                                      [System.StringComparison]::Ordinal) } catch { }
+                }
+                Reply @{ ok = $true; data = @{ verified = $verified } }
             }
             "invoke" {
                 $ref = [string]$req.ref
@@ -424,7 +828,7 @@ while ($true) {
                 $n = Find-Ref $ref
                 if ($null -eq $n) { Reply @{ ok = $false; error = "stale_ref" }; break }
                 # 密码框只报存在，不读内容：树里标了 secure 的 ref 一律拒绝取值。
-                if ($script:secureRefs.ContainsKey($ref) -and $script:secureRefs[$ref]) {
+                if (($script:secureRefs.ContainsKey($ref) -and $script:secureRefs[$ref]) -or $n.Current.IsPassword) {
                     Reply @{ ok = $false; error = "secure_element" }
                     break
                 }
@@ -460,3 +864,5 @@ while ($true) {
         Reply @{ ok = $false; error = $_.Exception.Message }
     }
 }
+
+foreach ($key in @($script:windows.Keys)) { Drop-Window $key }

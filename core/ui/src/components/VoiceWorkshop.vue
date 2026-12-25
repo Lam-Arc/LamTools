@@ -30,7 +30,7 @@
           </div>
           <div class="material-guide"><span>素材要求</span><p>10–200 段不重复的录音，每段 0.75–50 秒。<br />每段台词最多 2000 字，保持与录音一致。</p></div>
           <p v-if="transcribing && !rows.length" role="status">正在生成台词稿，可以边等边核对。</p>
-          <p v-if="issue || previewError" class="issue" role="alert">{{ issue || previewError }}</p>
+          <p v-if="issue || previewError" class="issue" role="alert">{{ issue || previewError }} <ErrorFeedback area="Voice workshop" :error="issue || previewError" /></p>
         </div>
         <footer class="training-footer">
           <section v-if="(setup || checkingAssets) && (!busy || preparingSetup)" class="workshop-setup" aria-live="polite">
@@ -63,9 +63,9 @@
                   aria-label="从文件夹导入 LoRA" aria-describedby="workshop-import-lora-hint" @click="importVoice('folder')"><FolderOpen :size="15" aria-hidden="true" />文件夹</button>
         </div>
         <small id="workshop-import-lora-hint" class="import-lora-hint">导入 LoRA：选择音色文件夹、ZIP，或 adapter.lora 和 speaker.spk（也可选择 manifest.json）。</small>
-        <p v-if="voiceImportIssue" class="issue" role="alert">{{ voiceImportIssue }}</p>
+        <p v-if="voiceImportIssue" class="issue" role="alert">{{ voiceImportIssue }} <ErrorFeedback area="Voice workshop / Import" :error="voiceImportIssue" /></p>
         <p v-if="voiceImportNote" data-lora-note class="completion-note" role="status">{{ voiceImportNote }}</p>
-        <p v-if="previewError" class="issue" role="alert">{{ previewError }}</p>
+        <p v-if="previewError" class="issue" role="alert">{{ previewError }} <ErrorFeedback area="Voice workshop / Preview" :error="previewError" /></p>
         <p v-else-if="previewStatus" class="preview-status" role="status">{{ previewStatus }}</p>
         <button v-if="previewNeedsPreparation" data-workshop-prepare-preview class="btn btn--primary stop-preview" type="button" @click="emit('prepare-preview')">{{ previewPrepareLabel || '准备并试听' }}</button>
         <button v-if="previewing" class="btn btn--secondary stop-preview" type="button" @click="emit('stop-preview')"><Square :size="13" aria-hidden="true" />停止试听</button>
@@ -84,6 +84,7 @@
   </dialog>
 </template>
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowRight, AudioLines, Check, FileAudio, FolderOpen, Plus, Play, Square, X } from 'lucide-vue-next'
 import '@/styles/sunday-controls.css'

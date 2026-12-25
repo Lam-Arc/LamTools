@@ -33,6 +33,7 @@
   >
     <!-- Notifications are owned by the shared toast service. -->
     <CoreToastHost />
+    <ErrorFeedbackDialog :report="feedbackDraft" @close="feedbackDraft = null" />
 
     <button
       v-if="desktopLeftDrawerOverlayShown || (isNarrowViewport && ((leftDrawerAvailable && leftOpen) || rightOpen))"
@@ -381,7 +382,7 @@ import { t } from '@/i18n/index.ts'
  * Product provides slots for actual content.
  */
 import { gsap } from 'gsap'
-import { computed, nextTick, onMounted, onUnmounted, ref, toRef, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, toRef, useId, watch } from 'vue'
 import { MOTION, shouldSkipMotion } from '@/motion/presets'
 import type { WorkspaceLayout } from '@/workspace'
 import { Menu, PanelLeft } from 'lucide-vue-next'
@@ -396,9 +397,14 @@ import { useOverlayGuard } from '@/split/browserOverlays'
 import type { ThemeData } from '@/composables/useShellLayout.ts'
 import ComposerBar from '@/components/ComposerBar.vue'
 import CoreSendStopButton from '@/components/CoreSendStopButton.vue'
+import ErrorFeedbackDialog from '@/components/ErrorFeedbackDialog.vue'
+import { errorFeedbackKey } from '@/helpers/errorFeedback'
 import CoreToastHost from '@/components/CoreToastHost.vue'
 import LeftSidebarShell from '@/components/LeftSidebarShell.vue'
 import { useComposerColumn } from '@/composables/useComposerColumn'
+
+const feedbackDraft = ref<string | null>(null)
+provide(errorFeedbackKey, draft => { feedbackDraft.value = draft })
 
 const props = withDefaults(
   defineProps<{

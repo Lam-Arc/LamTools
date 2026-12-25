@@ -110,14 +110,14 @@ class Reader:
         if req.get("kind") == "preferences_get":
             if set(req) != {"kind"}:
                 raise ValueError("Unexpected reading preference arguments")
-            return {"configured": stored is not None, "preferences": stored or defaults}
+            return {"busy": False, "configured": stored is not None, "preferences": stored or defaults}
         if set(req) - {"kind", "preferences", "if_empty"} or type(req.get("if_empty", False)) is not bool:
             raise ValueError("Unexpected reading preference arguments")
         patch = req.get("preferences")
         if not isinstance(patch, dict) or not patch or set(patch) - set(defaults):
             raise ValueError("Reading preferences must contain voice, style or rate")
         if req.get("if_empty") and stored is not None:
-            return {"configured": True, "preferences": stored}
+            return {"busy": False, "configured": True, "preferences": stored}
         merged = {**defaults, **(stored or {}), **patch}
         voice, style, rate = merged["voice"], merged["style"], merged["rate"]
         # Preserve a retired choice during migration, as the existing UI does.
@@ -131,7 +131,7 @@ class Reader:
         if voice is None or voice not in engine.VOICES:
             merged["rate"] = max(.9, min(1.1, rate))
         atomic_write_text(path, json.dumps(merged, ensure_ascii=False))
-        return {"configured": True, "preferences": merged}
+        return {"busy": False, "configured": True, "preferences": merged}
 
     def _progress_report(self, phase: str, percent: int):
         self._phase, self._progress = phase, percent
@@ -540,7 +540,8 @@ class Reader:
             if kind != "workshop_start":
                 result = await self.workshop.action(req)
                 if kind == "workshop_apply" and not result.get("issue") and req.get("voice"):
-                    result = {**result, **self._preferences({"kind": "preferences_set", "preferences": {"voice": req["voice"]}})}
+                    # A preference write does not finish the in-flight workshop job.
+                    result = {**self._preferences({"kind": "preferences_set", "preferences": {"voice": req["voice"]}}), **result}
                 return result
             if self._workshop_starting or self.workshop.busy() or (self.session and self.session.use_studio):
                 return _error("busy")

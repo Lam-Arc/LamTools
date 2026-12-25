@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
@@ -113,6 +114,7 @@ const formEventType = ref('')
 const formMaxRuns = ref<number | undefined>(undefined)
 const formSubmitting = ref(false)
 const formWorkRoot = ref('')
+const originalScheduleDraft = ref('')
 const availableModels = ref<Array<{ id: string; display_name: string }>>([])
 const defaultModelId = ref('')
 const availableSessions = ref<Array<{ id: string; title: string }>>([])
@@ -134,14 +136,31 @@ const scheduleTypeOptions = [
 const modelOptions = computed(() =>
   availableModels.value.map(m => ({ value: m.id, label: m.display_name })),
 )
-const threadOptions = computed(() => [
-  { value: '', get label() { return t("每次新建") } },
-  ...availableSessions.value.map(s => ({ value: s.id, label: s.title || s.id.slice(0, 8) })),
-])
+const threadOptions = computed(() => {
+  const newSession = { value: '', get label() { return t("每次新建") } }
+  const options = availableSessions.value.map(s => ({ value: s.id, label: s.title || s.id.slice(0, 8) }))
+  if (view.value !== 'edit' || !editingJob.value) return [newSession, ...options]
+  // arrange.update changes the strategy, not the stored thread_id/work_root.
+  // The original fixed session can be kept (or restored if it still exists),
+  // and switching to fresh sessions is supported. Other targets are not.
+  const boundId = editingJob.value.thread_id
+  const bound = options.find(option => option.value === boundId)
+  const existing = bound || (editingJob.value.session_strategy === 'fixed' && boundId
+    ? { value: boundId, label: boundId }
+    : undefined)
+  return existing ? [newSession, existing] : [newSession]
+})
+const boundSessionUnconfirmed = computed(() => view.value === 'edit'
+  && editingJob.value?.session_strategy === 'fixed'
+  && !loadingSessions.value
+  && !availableSessions.value.some(session => session.id === editingJob.value?.thread_id))
 const projectOptions = computed(() => {
   const opts = availableProjects.value.map(p => ({ value: p.work_root, label: p.name }))
   if (props.workRoot && !availableProjects.value.some(p => p.work_root === props.workRoot)) {
     opts.unshift({ value: props.workRoot, get label() { return t("当前项目") } })
+  }
+  if (view.value === 'edit' && formWorkRoot.value && !opts.some(option => option.value === formWorkRoot.value)) {
+    opts.unshift({ value: formWorkRoot.value, label: formWorkRoot.value })
   }
   return opts
 })
@@ -172,31 +191,34 @@ async function loadModels() {
   } catch (e) { console.error('loadModels:', e) }
 }
 
+let sessionLoadGeneration = 0
 async function loadSessions(workRoot: string) {
-  if (!workRoot) {
-    availableSessions.value = []
-    return
-  }
-  loadingSessions.value = true
+  const generation = ++sessionLoadGeneration
+  availableSessions.value = []
+  loadingSessions.value = Boolean(workRoot)
+  if (!workRoot) return
   try {
     const result = await props.requestRpc('project.list') as { projects?: Array<{ id: string; work_root: string }> }
     const project = (result.projects || []).find(p => p.work_root === workRoot)
+    if (generation !== sessionLoadGeneration) return
     if (project) {
       const sessions = await props.requestRpc('project.sessions.list', { project_id: project.id }) as { sessions?: Array<{ id: string; title: string }> }
-      availableSessions.value = sessions.sessions || []
-    } else {
-      availableSessions.value = []
+      if (generation === sessionLoadGeneration) availableSessions.value = sessions.sessions || []
     }
   } catch (e) { console.error('loadSessions:', e) }
-  finally { loadingSessions.value = false }
+  finally { if (generation === sessionLoadGeneration) loadingSessions.value = false }
 }
 
-// 项目切换是用户动作：换项目就放弃已选的固定会话并重拉会话列表。
-// 编辑回填不走这里，避免把已恢复的固定会话清掉。
+// Project binding is chosen during creation; it cannot be changed by arrange.update.
 function onProjectChange(value: string) {
+  if (view.value !== 'create') return
   formWorkRoot.value = value
   formSessionKey.value = ''
   loadSessions(value)
+}
+
+function onSessionChange(value: string) {
+  if (threadOptions.value.some(option => option.value === value)) formSessionKey.value = value
 }
 
 /* ---- 列表数据 ---- */
@@ -241,6 +263,7 @@ function openCreateForm(prefill?: { title: string; instruction: string; time: st
   formEverySeconds.value = 3600
   formEventType.value = ''
   formMaxRuns.value = undefined
+  originalScheduleDraft.value = ''
   formWorkRoot.value = props.workRoot || ''
   error.value = ''
   view.value = 'create'
@@ -255,6 +278,13 @@ function applyTemplate(template: ArrangeTemplate) {
 
 function parseTriggerIntoForm(job: CoreArrangeJob) {
   const trigger = job.trigger || {}
+  // Editing another job must never inherit the previous form's time values.
+  formDate.value = ''
+  formTime.value = '09:00'
+  formDay.value = 1
+  formTimezone.value = 'Asia/Shanghai'
+  formEverySeconds.value = 3600
+  formEventType.value = ''
   if (trigger.type === 'calendar') {
     if (trigger.frequency === 'daily') {
       formScheduleType.value = 'daily'
@@ -267,6 +297,22 @@ function parseTriggerIntoForm(job: CoreArrangeJob) {
     formTimezone.value = typeof trigger.timezone === 'string' ? trigger.timezone : 'Asia/Shanghai'
   } else if (trigger.type === 'once') {
     formScheduleType.value = 'once'
+    if (typeof trigger.date === 'string' && typeof trigger.time === 'string' && typeof trigger.timezone === 'string') {
+      // Preserve the original wall-clock intent, including an IANA timezone
+      // and DST adjustments made by the backend, not the viewer's local zone.
+      formDate.value = trigger.date
+      formTime.value = trigger.time.slice(0, 5)
+      formTimezone.value = trigger.timezone
+    } else {
+      // A one-time job created via the API may only have its UTC instant.
+      const timestamp = Date.parse(String(trigger.run_at || trigger.local_at || ''))
+      if (Number.isFinite(timestamp)) {
+        const utc = new Date(timestamp).toISOString()
+        formDate.value = utc.slice(0, 10)
+        formTime.value = utc.slice(11, 16)
+        formTimezone.value = 'UTC'
+      }
+    }
   } else if (trigger.type === 'interval') {
     formScheduleType.value = 'interval'
     formEverySeconds.value = typeof trigger.every_seconds === 'number' ? trigger.every_seconds : 3600
@@ -287,6 +333,7 @@ function openEditForm(job: CoreArrangeJob) {
   // 旧任务可能没绑模型：编辑时带出当前默认模型，保存即写回明确模型。
   formModelId.value = job.model_id || defaultModelId.value
   parseTriggerIntoForm(job)
+  originalScheduleDraft.value = JSON.stringify(buildTrigger())
   hasSchedule.value = true
   formWorkRoot.value = (job.work_root || props.workRoot || '')
   error.value = ''
@@ -371,16 +418,19 @@ async function submitForm() {
       filter.value = 'all'
       goList()
     } else if (editingJob.value) {
-      let updated = await durable.editArrangeJob(editingJob.value.id, {
+      const trigger = buildTrigger()
+      const scheduleDraft = JSON.stringify(trigger)
+      const title = formTitle.value.trim()
+      const updated = await durable.editArrangeJob(editingJob.value.id, {
         instruction: formInstruction.value.trim(),
-        trigger: buildTrigger(),
+        // Even an equivalent rebuilt trigger can reset an interval's next
+        // occurrence or disturb a queued event. Leave untouched schedules alone.
+        ...(scheduleDraft !== originalScheduleDraft.value ? { trigger } : {}),
+        ...(title && title !== (editingJob.value.title || '') ? { title } : {}),
         session_strategy: formSessionKey.value ? 'fixed' : 'new',
         model_id: formModelId.value || undefined,
       })
-      const title = formTitle.value.trim()
-      if (title && title !== (editingJob.value.title || '')) {
-        updated = await durable.renameArrangeJob(editingJob.value.id, title)
-      }
+      originalScheduleDraft.value = scheduleDraft
       editingJob.value = updated
       jobs.value = jobs.value.map(item => item.id === updated.id ? updated : item)
     }
@@ -554,9 +604,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         <p v-if="loading" class="arrange-loading" role="status"><SundayStatus kind="loading">{{ t("正在读取定时任务…") }}</SundayStatus></p>
 
         <div v-else-if="error" class="arrange-error sunday-page-status sunday-page-status--error" role="alert">
-          <SundayStatusMark kind="error" :size="18" />
-          <span>{{ error }}</span>
+          <SundayStatus kind="error">{{ error }}</SundayStatus>
           <button class="btn btn--secondary btn--sm" type="button" @click="loadJobs">{{ t("重试") }}</button>
+          <ErrorFeedback area="Automation" :error="error" />
         </div>
 
         <template v-else>
@@ -719,19 +769,20 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                     class="meta-select"
                     :model-value="formWorkRoot"
                     :options="projectOptions"
+                    :disabled="view === 'edit'"
                     direction="up"
                     :aria-label="t('项目')"
                     @update:model-value="onProjectChange"
                   />
-                  <input v-else v-model="formWorkRoot" class="meta-input" :placeholder="t('项目目录')" :aria-label="t('项目目录')" />
+                  <input v-else v-model="formWorkRoot" :readonly="view === 'edit'" class="meta-input" :placeholder="t('项目目录')" :aria-label="t('项目目录')" />
                   <UiSelect
                     class="meta-select"
                     :model-value="formSessionKey"
                     :options="threadOptions"
                     direction="up"
                     :aria-label="t('会话')"
-                    :disabled="loadingSessions"
-                    @update:model-value="formSessionKey = $event"
+                    :disabled="loadingSessions || (view === 'edit' && threadOptions.length === 1)"
+                    @update:model-value="onSessionChange"
                   />
                 </div>
                 <UiSelect
@@ -746,6 +797,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 />
               </div>
             </div>
+            <p v-if="view === 'edit'" class="binding-note">{{ boundSessionUnconfirmed ? t("原固定会话未确认，可保留绑定或改为每次新建") : t("已创建任务的项目与固定会话不可更换") }}</p>
           </div>
 
           <div v-if="error" class="form-error" role="alert">{{ error }}</div>
@@ -1075,6 +1127,7 @@ button { font: inherit; }
   font-size: 12.5px;
 }
 .meta-input { flex: 1 1 120px; border: 0; background: transparent; font-size: 12.5px; }
+.binding-note { margin: var(--space-1) 0 0; font-size: 12.5px; color: color-mix(in srgb, var(--text) 65%, transparent); }
 
 /* 历史 */
 .history-panel { display: grid; }

@@ -32,7 +32,6 @@
   --font-sans: Inter, "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "Monaspace Neon", "Monaspace Argon", "Cascadia Code", "Cascadia Mono", "Fira Code", "SFMono-Regular", "Noto Sans Mono CJK SC", "Source Han Mono SC", "Sarasa Mono SC", Consolas, ui-monospace, monospace;
   --font: var(--font-sans);
-  --shadow: 0 28px 90px rgba(0,0,0,.46);
 
   /* user:“把功能相近或者实际相似的样式和组件，统一成一套，并且可复用”+(字阶按现有取值收敛成九档，
      不许再写字面量字号；--type-* 前缀避开颜色令牌 --text 与字体族 --font)。 */
@@ -87,10 +86,15 @@
   --safe-area-bottom: max(var(--native-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px));
 
   /* —— 阴影分级（替代各组件 bespoke 阴影；--shadow 旧别名指向 --shadow-lg 向后兼容）—— */
-  --shadow-xs: 0 1px 4px rgba(0,0,0,.06);
-  --shadow-sm: 0 2px 8px rgba(0,0,0,.12);
-  --shadow-md: 0 8px 32px rgba(0,0,0,.28);
-  --shadow-lg: 0 28px 90px rgba(0,0,0,.46);
+  /* Elevation: the near contact shadow is more defined than the far ambient
+     shadow; one downward light direction at every size. Keep low controls
+     quiet and reserve broad diffusion for floating dialogs. Older WebViews
+     retain the neutral two-layer recipe below. */
+  --shadow-xs: 0 2px 5px rgba(0,0,0,.04), 0 1px 2px rgba(0,0,0,.06);
+  --shadow-sm: 0 4px 12px rgba(0,0,0,.07), 0 1px 3px rgba(0,0,0,.09);
+  --shadow-md: 0 10px 28px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.18);
+  --shadow-lg: 0 20px 52px rgba(0,0,0,.19), 0 5px 12px rgba(0,0,0,.21);
+  --shadow: var(--shadow-lg);
 
   /* —— 光学液态玻璃（高透、低磨砂、环境色保留）—— */
   --optical-glass-blur: var(--space-2);
@@ -228,4 +232,16 @@
   --sidebar-inline-padding: var(--sidebar-padding-x);
   --sidebar-item-height: var(--sidebar-row-height);
   --right-panel-width: 320px;
+}
+
+/* The backdrop is a solid theme stop (never a gradient/image). Use a subdued
+   tint so warm/cool themes change shadow hue without making it a colored glow. */
+@supports (color: color-mix(in srgb, black, transparent)) {
+  :root {
+    --shadow-ink: color-mix(in srgb, var(--theme-backdrop-solid, var(--bg)) 30%, black);
+    --shadow-xs: 0 2px 5px color-mix(in srgb, var(--shadow-ink) 4%, transparent), 0 1px 2px color-mix(in srgb, var(--shadow-ink) 6%, transparent);
+    --shadow-sm: 0 4px 12px color-mix(in srgb, var(--shadow-ink) 7%, transparent), 0 1px 3px color-mix(in srgb, var(--shadow-ink) 9%, transparent);
+    --shadow-md: 0 10px 28px color-mix(in srgb, var(--shadow-ink) 14%, transparent), 0 2px 6px color-mix(in srgb, var(--shadow-ink) 18%, transparent);
+    --shadow-lg: 0 20px 52px color-mix(in srgb, var(--shadow-ink) 19%, transparent), 0 5px 12px color-mix(in srgb, var(--shadow-ink) 21%, transparent);
+  }
 }

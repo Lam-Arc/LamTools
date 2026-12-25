@@ -5,7 +5,7 @@
  * 所有默认值都来自 config.ts，改完即时生效并落盘（带版本号）。
  */
 import { computed, ref, type PropType } from 'vue'
-import { DEFAULT_PING_PROMPTS, defaultConfig, type PingSectorConfig } from '../config.ts'
+import { activePingHotkey, DEFAULT_PING_PROMPTS, defaultConfig, type PingSectorConfig } from '../config.ts'
 import type { PetRuntime } from './usePetRuntime.ts'
 import PetHotkeyField from './PetHotkeyField.vue'
 import UiSelect from '@/components/UiSelect.vue'
@@ -119,7 +119,7 @@ async function applyHotkey(value: string): Promise<void> {
   props.runtime.config.ping.hotkey = value
   props.runtime.schedulePingSave()
   const bridge = await import('../bridge.ts')
-  await bridge.setPingHotkey(value).catch(() => {})
+  await bridge.setPingHotkey(activePingHotkey(props.runtime.config.ping)).catch(() => {})
 }
 
 // user:“把它的入口设成跟 ping 一样就行”+(标注层圈选热键和 Ping 同一条通道：

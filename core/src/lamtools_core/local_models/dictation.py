@@ -18,6 +18,7 @@ import httpx
 from lamtools_voice import dictation_worker as worker
 from lamtools_voice.conversation_speech import NATIVE_PUNCTUATION_SOURCE, valid_aligned_breaks, valid_short_pause
 from lamtools_voice.dictation_journal import BackgroundTranscript
+from lamtools_voice.qa_input_capture import InputCapture
 
 from . import dictation_assets as assets
 from .speech_download import USER_CANCEL_SPEECH_DOWNLOAD
@@ -51,6 +52,7 @@ class Dictation:
         self.root = root
         self.transcript_root = transcript_root if transcript_root is not None else root.parent / "speech-transcripts"
         self.journal: BackgroundTranscript | None = None
+        self._qa_input_capture = None
         self._journal_tasks: set[asyncio.Task[str | None]] = set()
         self._retired_journal: tuple[str, asyncio.Task[str | None]] | None = None
         self.lock = asyncio.Lock()
@@ -110,6 +112,9 @@ class Dictation:
             self.phase = ""
 
     def _close_journal(self) -> asyncio.Task[str | None] | None:
+        if self._qa_input_capture is not None:
+            self._qa_input_capture.close()
+            self._qa_input_capture = None
         if self.journal is not None:
             journal, self.journal = self.journal, None
             task = journal.finish()
@@ -275,6 +280,8 @@ class Dictation:
                 self._close_journal()
                 self.session, self.pack, self.seq, self.rate, self.turns = key, pack, 0, 0, turns
                 self.native_boundaries = boundary_source == NATIVE_PUNCTUATION_SOURCE
+                if realtime:
+                    self._qa_input_capture = InputCapture.armed(key)
                 # user:“做好 stt 的实时落盘，与落盘信号”+(只有显式连续语音记稳定文字；不保存音频与草稿。)
                 if turns:
                     self.journal = BackgroundTranscript(self.transcript_root, key)
@@ -311,6 +318,8 @@ class Dictation:
                             position = end
                     else:
                         packet = header + raw
+                    if self._qa_input_capture is not None:
+                        self._qa_input_capture.feed(raw, rate, self.seq, chunks)
                     self.seq += 1
                     self.rate = rate
             else:

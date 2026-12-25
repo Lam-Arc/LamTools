@@ -185,46 +185,73 @@ def hardware_fit(device: dict, model: Model, cpu_only: bool = False) -> dict:
             "fit": "unknown" if not isinstance(ram, int) else "limited"}
 
 
-def hardware_recommendations(device: dict, *, cpu_only: bool = False, tide_available: bool = False) -> list[dict]:
-    """Rank distinct, supported deployable models for Agent use; never rank on live free memory/disk."""
+# Manually checked public model-level AA Progress Index v1 reference values.
+# 2026-12-24. Same index version across all rows; never infer scores from
+# parameter count or transfer an unrelated model's score to a quantized file.
+# Compact is a conversion of Qwen4-35B-A3B, not an independently AA-tested build.
+AA_SOURCE = "https://artificialanalysis.ai/models/open-source/small/"
+AA_PROGRESS_V1 = {
+    "strata-engine/Qwen4-35B-A3B-Strata": (305, "Qwen4 35B A3B (Xhigh)", AA_SOURCE),
+    "Qwen/Qwen3-4B-GGUF": (183, "Qwen3 4B (Reasoning)", "https://artificialanalysis.ai/models/open-source/tiny"),
+    "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF": (133, "Llama 3.1 Instruct 8B", AA_SOURCE),
+}
+RECOMMENDATION_MIN_CONTEXT = 100_000
+_DISK_RESERVE = 1024 * _MIB
+
+
+def hardware_recommendations(device: dict) -> list[dict]:
+    """Eligibility: fixed VRAM/RAM/storage and >=100K deployable context.
+    Rank comparable, manually verified AA base-model scores; never live load,
+    component presence, drivers, arbitrary family diversity or unscored fillers.
+    """
+    from . import tide_compact as tide
+    storage = device.get("storageBytes")
+    ram, vram = device.get("ramMiB"), device.get("vramMiB", 0)
+    if not isinstance(storage, int) or not isinstance(ram, int):
+        return []
+    vram = vram if isinstance(vram, int) else 0
     candidates = []
+    def score_fields(repo):
+        score, aa_model, source = AA_PROGRESS_V1[repo]
+        return dict(aaScore=score, aaIndex="Progress Index v1", aaModel=aa_model, aaSource=source)
+
+    # All three limits are capacity estimates; the independent deployment
+    # checks retain the actual engine/driver and current-resource validation.
+    tide_disk = tide.MODEL.size + tide.PLE.size + tide.VISION_SOURCE.size + sum(m.size for m in tide.TOKENIZER) + tide.PREPARE_BYTES
+    if (vram >= tide.MIN_TOTAL and ram >= tide.MIN_RAM + 2048
+            and storage >= tide_disk + _DISK_RESERVE and tide.CTX >= RECOMMENDATION_MIN_CONTEXT
+            and tide.REPO in AA_PROGRESS_V1):
+        candidates.append((100, dict(id="tide-compact", name=tide.NAME, repo=tide.REPO, quant="Compact-v3",
+                           purpose="chat", bytes=tide.MODEL.size, filename=tide.MODEL.filename, revision=tide.REV,
+                           context=tide.CTX, contextNative=1048576, contextMax=tide.CTX,
+                           backend="tide", fit="estimated", **score_fields(tide.REPO))))
+
     for key, model in {**MODELS, **RECOMMENDATION_MODELS}.items():
-        fit = hardware_fit(device, model, cpu_only)
-        if fit["fit"] != "estimated" or fit["context"] < AGENT_MIN:
+        if model.repo not in AA_PROGRESS_V1 or storage < model.size + _DISK_RESERVE:
             continue
-        # Prefer long context, then GPU and model quality. Distinct quantizations
-        # of one repository should not occupy multiple recommendation cards.
-        rank = (fit["context"], fit["backend"] == "vulkan", model.rank)
-        candidates.append((rank, dict(id=key, name=model.name, repo=model.repo, quant=model.quant,
-                                     purpose=model.purpose, bytes=model.size, filename=model.filename, revision=model.revision, **model.capability.public(), **fit)))
-    candidates.sort(key=lambda row: row[0], reverse=True)
-    result, seen = [], set()
-    def family(repo):
-        lower=repo.lower()
-        if "deepseek" in lower: return "deepseek"
-        if "llama" in lower: return "llama"
-        if "qwen" in lower or "strata" in lower: return "qwen"
-        return lower.split("/")[0]
-    families=set()
-    if tide_available and not cpu_only:
-        from . import tide_compact as tide
-        result.append(dict(id="tide-compact", name=tide.NAME, repo=tide.REPO, quant="Compact-v3",
-                           purpose="chat", bytes=tide.MODEL.size, filename=tide.MODEL.filename, revision=tide.REV, context=tide.CTX,
-                           contextNative=1048576, contextMax=tide.CTX, backend="tide", fit="estimated"))
-        seen.add(tide.REPO)
-        families.add(family(tide.REPO))
-    # Prefer distinct families rather than several near-identical variants.
-    diverse = []
-    for _, row in candidates:
-        if family(row["repo"]) not in families and row["repo"] not in seen and len(result) < 3:
-            result.append(row); seen.add(row["repo"]); families.add(family(row["repo"]))
-        else:
-            diverse.append(row)
-    for row in diverse:
-        if row["repo"] not in seen and len(result) < 3:
-            result.append(row)
-            seen.add(row["repo"])
-    return result
+        # CPU deployments are valid with zero dedicated VRAM. Choose the
+        # largest context that fits RAM, then report the estimated backend.
+        options = [(context, _runtime_mib(model, context)) for context in model.capability.options()
+                   if context >= RECOMMENDATION_MIN_CONTEXT and _runtime_mib(model, context) + 2048 <= ram]
+        if not options:
+            continue
+        context, runtime = max(options)
+        gpu = runtime + 1024 <= vram
+        candidates.append((model.rank, dict(id=key, name=model.name, repo=model.repo, quant=model.quant,
+                            purpose=model.purpose, bytes=model.size, filename=model.filename, revision=model.revision,
+                            **model.capability.public(), context=context, backend="vulkan" if gpu else "cpu",
+                            ramNeedMiB=runtime, vramNeedMiB=runtime if gpu else 0, fit="estimated",
+                            **score_fields(model.repo))))
+    # Select the highest precision variant per original model without
+    # letting variant count or subjective quality scores rank different models.
+    distinct = {}
+    for quant_rank, row in candidates:
+        current = distinct.get(row["repo"])
+        if current is None or (row["context"], quant_rank) > (current[1]["context"], current[0]):
+            distinct[row["repo"]] = (quant_rank, row)
+    rows = [row for _, row in distinct.values()]
+    rows.sort(key=lambda row: (-row["aaScore"], -row["context"], row["repo"]))
+    return rows[:3]
 
 
 def catalog(device: dict, weights: Path, packages: Path, space: Callable[[Path], int], *,

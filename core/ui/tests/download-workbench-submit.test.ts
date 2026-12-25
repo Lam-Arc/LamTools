@@ -31,3 +31,54 @@ it('starts through an explicit control and Enter without native form submission'
     expect(session.loadTasks).toHaveBeenCalledTimes(2)
   } finally { wrapper.unmount() }
 })
+
+// The persisted queue has two owners: aria2 needs to restore its native GID
+// before resuming; pinned HTTP resumes directly through pinned_tasks::act.
+it.each(['recoverable', 'paused'])('continues a %s pinned transfer without recovering unrelated aria2 tasks', async (status) => {
+  const run = vi.fn(async (method: string) => method === 'transfer.recover' ? null : { result: { status: 'waiting' } })
+  const session = { busy: '', state: { proxy: { running: false } }, tasks: [
+    { gid: 'old-pinned', backend: 'pinned_http', filename: 'fixture.gguf', source: 'model', status, completedLength: '30', totalLength: '100' },
+    { gid: 'broken-aria', filename: 'fixture.zip', status: 'recoverable' },
+  ], run, loadTasks: vi.fn() }
+  const w = mount(TransferView, { props: { session } })
+  try {
+    await w.get('[data-task="old-pinned"] [data-task-action="resume"]').trigger('click')
+    await flushPromises()
+    expect(run.mock.calls).toEqual([['transfer.action', { gid: 'old-pinned', action: 'resume' }]])
+    expect(session.loadTasks).toHaveBeenCalledOnce()
+  } finally { w.unmount() }
+})
+
+it.each([true, false])('restores an ordinary aria2 task before resuming, only on successful recovery (%s)', async (recovered) => {
+  const run = vi.fn(async (method: string) => method === 'transfer.recover' ? (recovered ? { recovered: 1, paused: true } : null) : { result: 'aria' })
+  const session = { busy: '', state: { proxy: { running: false } }, tasks: [
+    { gid: 'aria', filename: 'fixture.zip', status: 'recoverable' },
+  ], run, loadTasks: vi.fn() }
+  const w = mount(TransferView, { props: { session } })
+  try {
+    await w.get('[data-task="aria"] [data-task-action="resume"]').trigger('click')
+    await flushPromises()
+    expect(run.mock.calls).toEqual(recovered
+      ? [['transfer.recover', {}], ['transfer.action', { gid: 'aria', action: 'resume' }]]
+      : [['transfer.recover', {}]])
+    expect(session.loadTasks).toHaveBeenCalledTimes(recovered ? 1 : 0)
+  } finally { w.unmount() }
+})
+
+it('retries a failed pinned resume on the same GID without re-adding the transfer', async () => {
+  const run = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ result: { status: 'waiting' } })
+  const session = { busy: '', state: { proxy: { running: false } }, tasks: [
+    { gid: 'pinned', backend: 'pinned_http', filename: 'fixture.bin', status: 'recoverable' },
+  ], run, loadTasks: vi.fn() }
+  const w = mount(TransferView, { props: { session } })
+  try {
+    const resume = w.get('[data-task="pinned"] [data-task-action="resume"]')
+    await resume.trigger('click')
+    await flushPromises()
+    expect(resume.attributes('disabled')).toBeUndefined()
+    await resume.trigger('click')
+    await flushPromises()
+    expect(run.mock.calls).toEqual(Array(2).fill(['transfer.action', { gid: 'pinned', action: 'resume' }]))
+    expect(session.loadTasks).toHaveBeenCalledTimes(2)
+  } finally { w.unmount() }
+})

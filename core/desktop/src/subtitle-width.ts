@@ -1,3 +1,5 @@
+import { captionMarkdown } from '../../ui/src/speech/captionMarkdown'
+
 /** C² width response: the target drives a three-stage low-pass rather than queuing tweens. */
 export class SubtitleWidthMotion {
   private target = 0
@@ -28,7 +30,7 @@ function longestLine(element: HTMLElement): number {
   const content = element.firstChild
   if (!content) return 0
   const range = document.createRange()
-  range.selectNodeContents(content)
+  range.selectNodeContents(element)
   const clip = element.getBoundingClientRect()
   const rows: Array<{ top: number; left: number; right: number }> = []
   for (const rect of range.getClientRects()) {
@@ -57,7 +59,7 @@ export function createRealtimeSubtitleWidth(host: HTMLElement) {
   let observer: ResizeObserver | undefined
   let font = 0, hostWidth = 0, width = 0
   let last = 0, voiceMeasuredAt = -Infinity
-  let savedReply = '', savedVoice = ''
+  let savedReply = '', savedVoice = '', savedMarkdown = false
   let replyWidth = 0, voiceWidth = 0, target = 0
   let wasReduced = false
   const invalidate = () => { layoutDirty = true }
@@ -68,7 +70,7 @@ export function createRealtimeSubtitleWidth(host: HTMLElement) {
     host.style.setProperty('--subtitle-line-width', `${pixels}px`)
   }
 
-  return (active: boolean, reply: string, spoken: string, reduced: boolean): void => {
+  return (active: boolean, reply: string, spoken: string, reduced: boolean, markdown = false): void => {
     if (!active) {
       if (!enabled) return
       enabled = false
@@ -97,7 +99,7 @@ export function createRealtimeSubtitleWidth(host: HTMLElement) {
       window.addEventListener('resize', invalidate)
       document.fonts.addEventListener('loadingdone', invalidate)
     }
-    const readReply = layoutDirty || reply !== savedReply
+    const readReply = layoutDirty || reply !== savedReply || markdown !== savedMarkdown
     // Live speech is often updated token-by-token; keep one latest sample, never a queue.
     const readVoice = layoutDirty || (spoken !== savedVoice && (!spoken || !savedVoice || now - voiceMeasuredAt > 115))
     if (layoutDirty) {
@@ -106,7 +108,9 @@ export function createRealtimeSubtitleWidth(host: HTMLElement) {
     }
     if (readReply) {
       savedReply = reply
-      replyProbe.textContent = reply
+      savedMarkdown = markdown
+      if (markdown) replyProbe.replaceChildren(captionMarkdown(reply))
+      else replyProbe.textContent = reply
       replyWidth = reply ? longestLine(replyProbe) : 0
     }
     if (readVoice) {

@@ -105,24 +105,32 @@ export function selectLatestTurnStatus(state: CoreAppSnapshot): 'idle' | 'runnin
  * `snapshot.core.turns`), which is where a turn's own status lives.
  */
 function latestActiveTurnStatus(state: CoreAppSnapshot): 'running' | 'waiting' | null {
-  const turns = {
-    ...(state.turns || {}),
-    ...(state.core?.turns || {}),
-  }
-  const active: Array<{ status: 'running' | 'waiting'; seq: number; id: string }> = []
-  for (const [turnId, turn] of Object.entries(turns)) {
-    const status = String(turn?.status || '')
-    // `interrupting` is active too; it reports as running (the public status
-    // union has no separate value for it).
-    if (status !== 'running' && status !== 'interrupting' && status !== 'waiting') continue
-    active.push({
-      status: status === 'waiting' ? 'waiting' : 'running',
+  const active = selectActiveMainTurn(state)
+  return active ? (active.status === 'waiting' ? 'waiting' : 'running') : null
+}
+
+type MainTurnState = { id: string; status: string; seq: number }
+
+function orderedMainTurns(state: CoreAppSnapshot): MainTurnState[] {
+  const turns = { ...(state.turns || {}), ...(state.core?.turns || {}) }
+  return Object.entries(turns)
+    .map(([id, turn]) => ({
+      id: String(turn?.turn_id || id),
+      status: String(turn?.status || ''),
       seq: Number(turn?.last_seq ?? turn?.seq ?? 0),
-      id: String(turn?.turn_id || turnId),
-    })
-  }
-  active.sort((a, b) => b.seq - a.seq || a.id.localeCompare(b.id))
-  return active[0]?.status ?? null
+    }))
+    .sort((a, b) => b.seq - a.seq || a.id.localeCompare(b.id))
+}
+
+export function selectActiveMainTurn(state: CoreAppSnapshot, ordered = orderedMainTurns(state)): MainTurnState | undefined {
+  const active = ordered.find(item => ['running', 'waiting', 'interrupting'].includes(item.status))
+  const terminal = ordered.find(item => ['completed', 'failed', 'cancelled'].includes(item.status))
+  // Imported/older history may contain an unfinished occurrence. Only a newer
+  // main turn can own the composer; a later terminal event supersedes that
+  // historical running entry. Keep legacy snapshots lacking sequence data
+  // compatible, and let a newly accepted turn outrank the previous terminal.
+  if (active && terminal && terminal.seq > 0 && terminal.seq > active.seq) return undefined
+  return active
 }
 
 export type CoreTurnActionMode = 'send' | 'stop' | 'resume'
@@ -148,19 +156,8 @@ export interface CoreTurnControl {
  * contract; this selector is the only UI reader of it.
  */
 export function selectTurnControl(state: CoreAppSnapshot): CoreTurnControl {
-  const turns = {
-    ...(state.turns || {}),
-    ...(state.core?.turns || {}),
-  } as Record<string, CoreRuntimeTurn>
-  const ordered = Object.entries(turns)
-    .map(([id, turn]) => ({
-      id: String(turn?.turn_id || id),
-      status: String(turn?.status || ''),
-      seq: Number(turn?.last_seq ?? turn?.seq ?? 0),
-    }))
-    .sort((a, b) => b.seq - a.seq || a.id.localeCompare(b.id))
-
-  const active = ordered.find(item => ['running', 'waiting', 'interrupting'].includes(item.status))
+  const ordered = orderedMainTurns(state)
+  const active = selectActiveMainTurn(state, ordered)
   const paused = ordered.find(item => item.status === 'paused')
   const latest = ordered[0]
   const rawStatus = active

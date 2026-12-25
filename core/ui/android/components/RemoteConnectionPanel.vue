@@ -16,7 +16,7 @@
       </button>
     </header>
 
-    <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert">{{ error }}</p>
+    <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert">{{ error }} <ErrorFeedback v-if="!pendingApproval" area="Device connection" :error="error" /></p>
 
     <template v-if="!isDesktop">
       <div class="device-cards">
@@ -97,7 +97,7 @@
           <h3>{{ pending.length ? t('待确认设备') : desktopDecision?.accepted ? t('配对完成') : t('添加设备') }}</h3>
           <div class="device-page__service" data-p2p-service-status>
             <span v-if="serviceError" class="device-page__service-text" data-p2p-service-error>
-              {{ t("暂时无法生成二维码：{0}", { 0: serviceError }) }}
+              {{ t("暂时无法生成二维码：{0}", { 0: serviceError }) }} <ErrorFeedback area="Device service" :error="serviceError" />
             </span>
             <span v-else-if="desktopLiveCode && !pending.length" class="device-page__expiry">
               {{ persistentPairing ? t("成功配对一次后失效") : t("二维码 {0} 秒后失效", { 0: expiresIn }) }}
@@ -244,7 +244,7 @@
 
       <!-- user:“解析失败即明确报错，不要静默”+(状态通道坏了就摆出来，不让界面继续显示旧状态)。 -->
       <p v-if="protocolError" class="device-page__error" data-p2p-protocol-error>
-        {{ t("状态通道异常：{0}", { 0: protocolError }) }}
+        {{ t("状态通道异常：{0}", { 0: protocolError }) }} <ErrorFeedback area="Device protocol" :error="protocolError" />
       </p>
       <details class="device-page__details desktop-pairing__advanced" :open="pendingApproval || undefined">
         <summary>{{ t("更多连接选项") }}</summary>
@@ -305,6 +305,7 @@ import { t } from '@/i18n/index.ts'
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Copy, FolderUp, MonitorPlay, Plus, QrCode, RefreshCw, Smartphone } from 'lucide-vue-next'
 import type { RemoteConnectionServices } from '@/components/remoteConnectionServices.ts'
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import TransferPanel from '@/components/TransferPanel.vue'
 import DeviceFileTransfer from '@/file-library/DeviceFileTransfer.vue'
 import { readWallpaperThumbnail } from '@/app/remoteWallpaper'

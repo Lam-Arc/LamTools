@@ -212,7 +212,8 @@ class ScriptedRejectedLegacySubAgentLLM:
             return
         tool_messages = [message for message in request.messages if message.role == "tool"]
         assert tool_messages
-        assert "requires exactly" in tool_messages[-1].content.lower()
+        assert "status: failed" in tool_messages[-1].content.lower()
+        assert "action must be one of create, close, delete, list, get" in tool_messages[-1].content.lower()
         yield LLMStreamEvent(kind="content_delta", content="Legacy delegation was rejected.")
         yield LLMStreamEvent(kind="done")
 
@@ -1123,7 +1124,7 @@ async def test_core_agent_instructs_parent_to_delegate_complete_deliverable(tmp_
     assert "## Sub-agent Delegation Guide" in system_prompt
     assert "the prompt must specify at least the scope of work, task goal, and output format" in system_prompt
     assert "## Sub-agent Delegation Strategy" in system_prompt
-    assert "Treat successful tool results as reusable evidence." in system_prompt
+    assert "Reuse successful tool results; query the same resource again only for missing or changed facts." in system_prompt
     assert "confirmed facts, remaining uncertainties, and the next step" in system_prompt
 
 
@@ -1591,3 +1592,200 @@ async def test_core_agent_approval_respond_normalizes_legacy_thread_action_and_r
     assert waiting.payload["decision"] == "wait"
     assert approved.status == "ok"
     assert (work_root / "approved.md").read_text(encoding="utf-8") == "approved content\n"
+
+@pytest.mark.asyncio
+async def test_command_catalog_capability_scan_does_not_block_event_loop(tmp_path, monkeypatch):
+    import asyncio
+    import threading
+    import time
+    from lamtools_core.plugin_system import capabilities
+
+    plugin_root = tmp_path / "plugins"
+    plugin = plugin_root / "catalog-probe"
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.json").write_text(json.dumps({
+        "name": "catalog-probe", "version": "1.0.0",
+        "commands": [{"name": "catalog-probe-command", "effect": {"type": "open"}}],
+    }), encoding="utf-8")
+    catalog = create_core_agent_operations(
+        spec=CoreAgentSpec(), paths=CoreAgentPaths(data_dir=tmp_path / "data", work_root=tmp_path / "work"),
+        model_provider=_fake_model, plugin_roots=[plugin_root],
+    )
+    host = catalog.plugin_system_host
+    loop_thread = threading.get_ident()
+    calls = []
+    fingerprints = []
+    parsing = threading.Event()
+    original_read = capabilities.read_capabilities
+    original_fingerprint = host._fingerprint
+
+    def delayed_read(manifest):
+        if manifest.name == "catalog-probe":
+            calls.append(threading.get_ident() == loop_thread)
+            parsing.set()
+            try:
+                time.sleep(0.18)
+            finally:
+                parsing.clear()
+        return original_read(manifest)
+
+    def delayed_fingerprint():
+        fingerprints.append(threading.get_ident() == loop_thread)
+        time.sleep(0.003)
+        return original_fingerprint()
+
+    monkeypatch.setattr(capabilities, "read_capabilities", delayed_read)
+    monkeypatch.setattr(host, "_fingerprint", delayed_fingerprint)
+
+    async def sample(label):
+        calls.clear()
+        fingerprints.clear()
+        ticks = []
+        during_parse = []
+        async def heartbeat():
+            while True:
+                ticks.append(time.perf_counter())
+                if parsing.is_set():
+                    during_parse.append(ticks[-1])
+                await asyncio.sleep(0.01)
+        task = asyncio.create_task(heartbeat())
+        await asyncio.sleep(0)
+        start = time.perf_counter()
+        try:
+            result = await catalog.execute("command.catalog", {})
+            elapsed = time.perf_counter() - start
+            await asyncio.sleep(0.02)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        gap = max((b-a for a,b in zip(ticks, ticks[1:])), default=elapsed)
+        assert result.status == "ok"
+        assert any(command["name"] == "catalog-probe-command" for command in result.payload["commands"])
+        print(f"{label}: total={elapsed:.3f}s, max_tick_gap={gap:.3f}s, capability_loop_calls={sum(calls)}, capability_worker_calls={len(calls)-sum(calls)}, fingerprints={len(fingerprints)}")
+        assert all(fingerprints), "manifest discovery must stay on the owner loop"
+        return sum(calls), len(during_parse)
+
+    cold = await sample("cold")
+    warm = await sample("warm")
+    assert cold[0] == 2, "active manifest declarations must not be parsed again for hooks"
+    # The cold factory also includes service registration. The warm path's
+    # capability parsing is pure I/O and must never block the event loop.
+    assert warm[0] == 0
+    assert warm[1] > 0, "heartbeat must run during capability parsing"
+
+
+
+def test_plugin_assembly_reloads_hook_declarations_with_each_snapshot(tmp_path):
+    from lamtools_core.app.base_agent import assemble_core_agent_plugins
+
+    root = tmp_path / "plugins"
+    plugin = root / "hook-probe"
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.json").write_text(json.dumps({
+        "name": plugin.name, "version": "1.0.0", "hooks": ["./hooks.json"],
+        "commands": [{"name": "hook-probe-command", "effect": {"type": "open"}}],
+    }), encoding="utf-8")
+
+    def assemble(prompt):
+        (plugin / "hooks.json").write_text(json.dumps({
+            "hooks": {"UserPromptSubmit": [
+                {"matcher": "*", "hooks": [{"type": "prompt", "prompt": prompt}]}
+            ]}
+        }), encoding="utf-8")
+        snapshot = assemble_core_agent_plugins(
+            data_dir=tmp_path / "data", work_root=tmp_path / "work",
+            plugin_roots=[root], plugin_runtimes=[],
+        )
+        hooks = [hook for hook in snapshot["hook_engine"].hooks if hook.plugin_name == plugin.name]
+        assert len(hooks) == 1
+        assert hooks[0].trusted and hooks[0].handler.prompt == prompt
+        assert hooks[0].event == "UserPromptSubmit"
+        assert any(row.name == "hook-probe-command" for row in snapshot["plugin_v2_commands"])
+        return hooks[0]
+
+    first = assemble("first declaration")
+    second = assemble("changed declaration")
+    assert first.handler.prompt == "first declaration"
+    assert second.handler.prompt == "changed declaration"
+
+def test_runtime_manifests_reuses_the_discovered_manifest_snapshot(tmp_path, monkeypatch):
+    plugin_root = tmp_path / "plugins"
+    for index in range(3):
+        plugin = plugin_root / f"catalog-probe-{index}"
+        plugin.mkdir(parents=True)
+        (plugin / "plugin.json").write_text(json.dumps({"name": plugin.name, "version": "1.0.0"}), encoding="utf-8")
+    catalog = create_core_agent_operations(
+        spec=CoreAgentSpec(), paths=CoreAgentPaths(data_dir=tmp_path / "data", work_root=tmp_path / "work"),
+        model_provider=_fake_model, plugin_roots=[plugin_root],
+    )
+    host = catalog.plugin_system_host
+    calls = 0
+    original = host._fingerprint
+    def counted():
+        nonlocal calls
+        calls += 1
+        return original()
+    monkeypatch.setattr(host, "_fingerprint", counted)
+    available = host.runtime_manifests()
+    print(f"runtime manifests snapshot: {len(available)} active, {calls} discovery fingerprints")
+    assert {f"catalog-probe-{index}" for index in range(3)} <= {row.name for row in available}
+    assert calls == 1
+
+    manager = host.backend_manager
+    manager.transitioning.add("catalog-probe-0")
+    manager.recoveries["catalog-probe-1"] = lambda: None
+    assert host.disable("catalog-probe-2")
+    assert not any(row.name.startswith("catalog-probe-") for row in host.runtime_manifests())
+    assert not any(host.available(f"catalog-probe-{i}") for i in range(3))
+    from lamtools_core.plugin_system import safety
+    monkeypatch.setattr(safety, "safe_mode", lambda: True)
+    assert host.runtime_manifests() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["command.catalog", "command.execute"])
+async def test_declarative_command_is_rechecked_when_plugin_is_disabled_during_scan(tmp_path, monkeypatch, method):
+    import asyncio
+    import threading
+    from lamtools_core.plugin_system import capabilities
+
+    plugin_root = tmp_path / "plugins"
+    plugin = plugin_root / "catalog-probe"
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.json").write_text(json.dumps({
+        "name": "catalog-probe", "version": "1.0.0",
+        "commands": [{"name": "catalog-probe-command", "effect": {"type": "open"}}],
+    }), encoding="utf-8")
+    catalog = create_core_agent_operations(
+        spec=CoreAgentSpec(), paths=CoreAgentPaths(data_dir=tmp_path / "data", work_root=tmp_path / "work"),
+        model_provider=_fake_model, plugin_roots=[plugin_root],
+    )
+    warm = await catalog.execute("command.catalog", {})
+    assert any(command["name"] == "catalog-probe-command" for command in warm.payload["commands"])
+
+    entered, release = threading.Event(), threading.Event()
+    read = capabilities.read_capabilities
+    owner = threading.get_ident()
+    def wait_on_worker(manifest):
+        if manifest.name == "catalog-probe" and not entered.is_set() and threading.get_ident() != owner:
+            entered.set()
+            assert release.wait(5), "test did not release the worker"
+        return read(manifest)
+    monkeypatch.setattr(capabilities, "read_capabilities", wait_on_worker)
+    request = {"thread_id": "probe-thread", "command": "catalog-probe-command"} if method.endswith("execute") else {}
+    task = asyncio.create_task(catalog.execute(method, request))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5), "declarative scan did not enter worker"
+        disabled = await catalog.execute("plugin.system.disable", {"name": "catalog-probe"})
+        assert disabled.status == "ok"
+        assert not catalog.plugin_system_host.available("catalog-probe")
+    finally:
+        release.set()
+    result = await task
+    if method.endswith("catalog"):
+        assert result.status == "ok"
+        assert not any(command["name"] == "catalog-probe-command" for command in result.payload["commands"])
+    else:
+        assert result.status == "error"
+        assert "not available" in result.payload["error"]

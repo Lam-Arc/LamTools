@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from lamtools_core.local_models import binding, realtime_capture as screen, realtime_desktop as desktop
-from lamtools_core.local_models.realtime import MODEL_ID, Realtime, create_realtime_router
+from lamtools_core.local_models.realtime import Realtime, create_realtime_router
 from lamtools_core.local_models.realtime_agent import RealtimeMainAgent, _Message, _RealtimeTools
 from lamtools_core.runtime import RuntimeTaskRegistry
 from lamtools_core.tool import ToolCall, ToolResult
@@ -80,7 +80,7 @@ def test_original_audio_messages_keep_the_requested_website_after_stt_turn_rolls
         thread = threading.Thread(target=provider.serve_forever, daemon=True)
         thread.start()
         endpoint = binding.LiveEndpoint("strata", "fixture", f"http://127.0.0.1:{provider.server_port}/v1",
-                                       MODEL_ID, "local-fixture-only", lambda: True)
+                                       "fixture-vision-model", "local-fixture-only", lambda: True)
         monkeypatch.setattr(binding, "_live", endpoint)
         registry = RuntimeTaskRegistry()
         service = Realtime(SimpleNamespace(endpoint=endpoint, active={"tide": True, "capability": "multimodal"}),
@@ -127,6 +127,16 @@ def _tools(*, browser=False):
                             frame=SimpleNamespace(captured_at=round(time.time() * 1000)))
     service = SimpleNamespace(session=owner)
     tools = _RealtimeTools(service, owner)
+    # Synthetic windows in this fixture are not actual Win32 HWNDs. Exercise
+    # the production projection/dispatch with a deterministic identity registry.
+    refs = {"w2": 48}
+    def bind(hwnd):
+        current = next((ref for ref, target in refs.items() if target == hwnd), None)
+        if current is None:
+            current = f"w{len(refs)+10}"
+            refs[current] = hwnd
+        return current
+    tools.window_objects = SimpleNamespace(bind=bind, resolve=refs.__getitem__, close=refs.clear, app_for=lambda _: None)
     calls = []
 
     class NativeBoundary:
@@ -200,6 +210,71 @@ async def test_editor_actions_use_this_rounds_target_and_focus_uses_actual_windo
 
 
 @pytest.mark.asyncio
+async def test_window_ref_selects_explicit_background_while_old_foreground_remains_default(monkeypatch):
+    t, frame, calls = _tools()
+    native = desktop.NativeDesktop(t.session.monitor)
+    t.backend = native
+    t.backend_open = True
+    choice = desktop.WindowChoice("w2", 48, 71, "Notes", "RegularEditor",
+                                  bounds=(240, 100, 500, 300))
+    t.windows = (choice,)
+    _speech(t, "a", "请在后台滚动 Notes")
+    assert t._view_label(t.view)["window_bounds"]["w2"] == [224, 79, 467, 236]
+
+    async def act(view, args):
+        assert args["_dispatch_live"]()
+        calls.append(args)
+        return "dispatched only"
+
+    monkeypatch.setattr(native, "act", act)
+    reply = await t.execute(_action("scroll", window_ref="w2", x=250, y=150, delta=2, axis="horizontal"))
+    assert reply.status == "ok" and "后台输入已成功投递" in reply.content
+    assert calls[0]["_window_choice"] == choice and calls[0]["background"] is True
+
+    # The input invalidated its image, not the selected window. A second
+    # action can use that same stable reference without a screenshot tool.
+    monkeypatch.setattr(desktop, "visible_windows", lambda _: (choice,))
+    assert (await t.execute(_action("type", window_ref="w2", text="next"))).status == "ok"
+    assert calls[1]["_window_choice"] == choice and calls[1]["background"] is True
+
+    frame()
+    reply = await t.execute(_action("click", x=250, y=150))
+    assert reply.status == "ok" and calls[2]["background"] is False
+    assert "_window_choice" not in calls[2]
+
+    frame()
+    assert (await t.execute(_action("type", window_ref="w99", text="hello"))).status == "failed"
+    assert len(calls) == 3
+
+
+@pytest.mark.asyncio
+async def test_selected_window_inspection_keeps_shared_pixels_and_rebinds_current_reference(monkeypatch):
+    t, _, _ = _tools()
+    view = replace(t.view, jpeg="shared-monitor-image")
+    chosen = desktop.WindowChoice("w2", 48, 71, "Notes", "RegularEditor", bounds=(240, 100, 500, 300))
+    t._round_windows = (chosen,)
+    t._round_view = t.view
+    t.view = None
+    current = replace(chosen, id="w3")
+    async def visual():
+        return SimpleNamespace(jpeg=view.jpeg), view
+    async def inspect(observed, live):
+        assert observed is view and live()
+        return observed
+    monkeypatch.setattr(t, "_visual", visual)
+    monkeypatch.setattr(t, "_desktop", lambda: SimpleNamespace(inspect_observation=inspect))
+    monkeypatch.setattr(desktop, "visible_windows", lambda _: (current,))
+    monkeypatch.setattr(desktop.screen, "current_window", lambda _: True)
+    result = await t.execute(ToolCall("read", "realtime_screen", {"window_ref":"w2"}))
+    assert result.status == "ok"
+    assert result.model_image_data_url == "data:image/jpeg;base64,shared-monitor-image"
+    data = json.loads(result.content)
+    assert data["selected_window"] == "w2"
+    assert "covered content is not visible" in data["observation_scope"]
+    assert t._round_windows == (chosen,)
+
+
+@pytest.mark.asyncio
 async def test_visible_search_field_does_not_treat_search_query_as_speech_policy():
     t, _, calls = _tools(browser=True)
     _speech(t, "book", "站内找一本名字叫《不要回车》的书")
@@ -233,8 +308,12 @@ async def test_ordinary_website_action_cannot_use_an_ended_or_user_owned_input_s
         t.backend.owner = SimpleNamespace(state="running", input_in_flight=lambda: False, user_took_over=lambda: True,
                                           stop=lambda _, **__: None)
         t.watch_input_authority([])
-    assert (await t.execute(_action("open_website", host="example.org", evidence="打开例子网站"))).status == "failed"
-    assert not calls
+    result = await t.execute(_action("open_website", host="example.org", evidence="打开例子网站"))
+    if reason == "takeover":
+        assert result.status == "ok" and calls
+        assert "a" in t.confirmed_inputs
+    else:
+        assert result.status == "failed" and not calls
 
 
 @pytest.mark.asyncio
@@ -296,7 +375,7 @@ async def test_native_dispatch_depends_on_actual_target_not_image_age_or_content
                         lambda: SimpleNamespace(note_frame=lambda _: None, note_target=lambda _: None))
     calls = []
 
-    async def native_input(call, *, work_root, cancel_before_input):
+    async def native_input(call, *, work_root, cancel_before_input, expected_session):
         if cancel_before_input():
             return ToolResult(call.id, call.name, "failed", content="target not found")
         calls.append(call.arguments)
@@ -435,7 +514,7 @@ async def test_temporary_capture_gap_does_not_reset_an_active_confirmed_goal(end
     rt.backend.owner = owner
     epoch = rt.input_epoch
     rt.watch_input_authority([])
-    if end == "transient_capture_gap":
+    if end in ("transient_capture_gap", "user_takeover"):
         assert rt.input_epoch == epoch and "spoken" in rt.confirmed_inputs
         rt._invalidate_view()
         assert (await rt.execute(_action("click", frame_id="latest", x=50, y=100))).status == "ok"
@@ -448,3 +527,150 @@ async def test_temporary_capture_gap_does_not_reset_an_active_confirmed_goal(end
         assert not rt.confirmed_inputs and rt.input_epoch > epoch
         assert (await rt.execute(_action("click", frame_id="latest", x=50, y=100))).status == "failed"
         assert not calls
+
+def test_shared_projection_uses_stable_aliases_and_incremental_visible_controls(monkeypatch):
+    t, _, _ = _tools()
+    first = desktop.WindowChoice("w2", 48, 71, "Notes", "RegularEditor")
+    other = desktop.WindowChoice("w1", 51, 72, "Other", "RegularEditor")
+    monkeypatch.setattr(desktop, "visible_windows", lambda _: (first, other))
+    before = t._list_windows()
+    monkeypatch.setattr(desktop, "visible_windows", lambda _: (other, first))
+    after = t._list_windows()
+    assert [(w.hwnd, w.id) for w in before] == [(w.hwnd, w.id) for w in reversed(after)]
+    # Only already-visible projection data is sent, never native UIA identities.
+    items = tuple((f"e{i}", f"Displayed control {i}") for i in range(30))
+    view = replace(t.view, controls=items, uia_version={"epoch":"test","version":1,
+                   "snapshot":1,"truncated":False,"event_before":1,"event_after":1})
+    data = t._view_label(view)
+    t._control_delta(view, data, None)
+    assert data["control_snapshot"]["mode"] == "full"
+    changed = replace(view, controls=items[:-1]+(("e29", "Renamed control"),),
+                      uia_version={**view.uia_version, "version":2,"snapshot":2})
+    next_data = t._view_label(changed)
+    t._control_delta(changed, next_data, data["control_snapshot"]["token"])
+    assert next_data["control_snapshot"]["mode"] == "delta"
+    assert next_data["control_snapshot"]["updated"] == [{"ref":"e29","name":"Renamed control"}]
+    assert "controls" not in next_data and "browser_identity" not in str(next_data)
+    unknown = t._view_label(changed)
+    t._control_delta(changed, unknown, "unknown")
+    assert unknown["control_snapshot"]["mode"] == "full"
+    assert unknown["controls"]["e29"] == "Renamed control"
+
+
+@pytest.mark.parametrize(("action","args"), [
+    ("key_down", {"key":"ctrl"}), ("key_up", {"key":"ctrl"}),
+    ("mouse_down", {"button":"left","x":100,"y":100}), ("mouse_up", {"button":"left"}),
+    ("release_all", {}),
+])
+def test_realtime_held_input_parameters_reach_shared_action_schema(action,args):
+    t, _, _ = _tools()
+    assert desktop.validate_step({"action":action, **args}, t.view) == {
+        "action":action, **args, "background":False}
+
+
+@pytest.mark.asyncio
+async def test_program_stop_invalidates_pending_callbacks_without_clearing_pure_state():
+    t, _, _ = _tools()
+    received = []
+    async def invoke(_state, call):
+        received.append(call.arguments["action"])
+        # The user stops the task after the first callback. The second callback
+        # must never reach the dispatcher even if the program held its name.
+        t.stop_input([])
+        return ToolResult(call.id, call.name, "ok", content="done")
+    t.invoke_program_tool = invoke
+    context = SimpleNamespace(state=object())
+    call = ToolCall("program-stop", "run_code", {
+        "source":"count = 19\n"
+                 "tool('realtime_speech', {'action':'skip'})\n"
+                 "tool('realtime_speech', {'action':'resume'})",
+        "tools":["realtime_speech"],
+    })
+    outcome = await t.execute(call, context)
+    assert outcome.status == "failed"
+    assert received == ["skip"]
+    continued = await t.execute(ToolCall("program-resume", "run_code", {"source":"count + 1"}), context)
+    assert continued.status == "ok"
+    assert json.loads(continued.content)["result"] == 20
+
+
+@pytest.mark.asyncio
+async def test_realtime_program_borrows_only_preselected_window(monkeypatch):
+    t, _, _ = _tools()
+    owner = SimpleNamespace()
+    t.backend.owner = owner
+    monkeypatch.setattr(desktop.session, "current", lambda: owner)
+    t.selected_windows["w2"] = t.windows[0]
+    calls = []
+    async def invoke(_state, call):
+        calls.append(call.arguments)
+        return ToolResult(call.id, call.name, "ok", content="done")
+    t.invoke_program_tool = invoke
+    context = SimpleNamespace(state=object())
+    for args in [
+        {"action":"launch_app","app_name":"Example"},
+        {"action":"key","keys":["f5"]},
+        {"action":"type","window_ref":"w999","text":"not selected"},
+        {"action":"type","window_ref":"w2","text":"selected"},
+    ]:
+        result = await t.execute(ToolCall("code", "run_code", {
+            "source":"tool('realtime_desktop', " + repr(args) + ")",
+            "tools":["realtime_desktop"],
+        }), context)
+        assert result.status == ("ok" if args.get("window_ref") == "w2" else "failed")
+    assert calls == [{"action":"type","window_ref":"w2","text":"selected"}]
+    assert (await t.execute(ToolCall("code", "run_code", {
+        "source":"tool('realtime_desktop', {'action':'open_website','url':'https://example.org'})",
+        "tools":["realtime_desktop"],
+    }), context)).status == "failed"
+
+
+@pytest.mark.asyncio
+async def test_app_windows_returns_only_already_bound_still_shared_members(monkeypatch):
+    t, _, _ = _tools()
+    listed = replace(t.windows[0], app_ref="test-app")
+    outside = replace(listed, id="w9", hwnd=99)
+    t.windows = (listed, outside)
+    unbound = replace(listed, id="new", hwnd=100)
+    monkeypatch.setattr(desktop, "visible_windows", lambda _: (listed, unbound))
+    result = await t.execute(_action("app_windows", app_ref="test-app"))
+    assert result.status == "ok"
+    assert json.loads(result.content) == {"app_ref":"test-app","windows":["w2"]}
+
+
+@pytest.mark.asyncio
+async def test_automatic_observation_waits_after_last_tool_in_desktop_batch(monkeypatch):
+    rt, frame, calls = _tools()
+    captured = []
+    sample = SimpleNamespace(window=None, jpeg="new-image", captured_at=1)
+    class Source:
+        closed = disconnected = False
+        def latest(self, **kwargs):
+            return sample
+        async def fresh(self, *, after=0.0):
+            captured.append((time.monotonic(), after))
+            return sample
+    rt.session.screen = Source()
+    monkeypatch.setattr(desktop.NativeDesktop, "sample_view", lambda s: None)
+    # First conversational observation has no settling delay.
+    assert await rt.automatic_shared_message([])
+    assert captured[0][1] == 0
+    _speech(rt, "a", "type and click")
+    frame()
+    assert (await rt.execute(_action("click", x=50, y=100))).status == "ok"
+    first_deadline = rt._automatic_observation_after
+    frame()
+    assert (await rt.execute(_action("type", text="sample"))).status == "ok"
+    last_deadline = rt._automatic_observation_after
+    assert last_deadline >= first_deadline
+    # Neither tool was stalled by a screenshot of its own.
+    assert len(captured) == 1
+    output = await rt.automatic_shared_message([])
+    assert output and output.content[-1]["image_url"]["url"].endswith("new-image")
+    assert len(captured) == 2
+    assert captured[-1][0] >= captured[-1][1] == last_deadline
+    assert captured[-1][0] >= rt.after_action + .3
+    assert rt._automatic_observation_after == 0
+    # Subsequent replies do not get another 300ms delay.
+    assert await rt.automatic_shared_message([])
+    assert captured[-1][1] == rt.after_action

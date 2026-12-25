@@ -57,15 +57,41 @@ function writeStoredAttachments(sessionId: string, items: CoreAttachment[]): voi
 export function usePendingAttachments() {
   const pendingAttachments = ref<CoreAttachment[]>([]);
   let currentSessionId = '';
+  // The active tray and parked trays are owned here. Only confirmed uploaded
+  // metadata is durable; in-flight/failed entries survive navigation, not restart.
+  const parked = new Map<string, CoreAttachment[]>();
+  let disposed = false;
+
+  function sessionItems(sessionId: string): CoreAttachment[] {
+    return sessionId === currentSessionId ? pendingAttachments.value : parked.get(sessionId) ?? readStoredAttachments(sessionId);
+  }
+
+  function replaceSessionItems(sessionId: string, items: CoreAttachment[]): void {
+    if (disposed) return;
+    if (sessionId === currentSessionId) pendingAttachments.value = items;
+    else if (sessionId) {
+      if (items.length) parked.set(sessionId, items);
+      else parked.delete(sessionId);
+      writeStoredAttachments(sessionId, items);
+    }
+  }
+
+  function hasAttachment(id: string, sessionId = currentSessionId): boolean {
+    return !disposed && sessionItems(sessionId).some(item => item.id === id);
+  }
 
   /** Park the outgoing session's tray and restore the incoming one. */
   function setSession(sessionId: string | null | undefined): void {
     const nextId = String(sessionId || '');
-    if (currentSessionId && currentSessionId !== nextId) {
+    if (nextId === currentSessionId) return;
+    if (currentSessionId) {
+      if (pendingAttachments.value.length) parked.set(currentSessionId, pendingAttachments.value);
+      else parked.delete(currentSessionId);
       writeStoredAttachments(currentSessionId, pendingAttachments.value);
     }
     currentSessionId = nextId;
-    pendingAttachments.value = nextId ? readStoredAttachments(nextId) : [];
+    pendingAttachments.value = nextId ? parked.get(nextId) ?? readStoredAttachments(nextId) : [];
+    parked.delete(nextId);
   }
 
   /** Persist the current tray (the watcher below calls this on every change). */
@@ -97,15 +123,15 @@ export function usePendingAttachments() {
   function addProcessing(id: string, filename: string, path: string) {
     pendingAttachments.value = [...pendingAttachments.value, { id, filename, path, mime_type: 'application/octet-stream', size: 0, preview_type: 'external', status: 'uploading' }]
   }
-  function addUploaded(attachment: CoreAttachment) {
+  function addUploaded(attachment: CoreAttachment, sessionId = currentSessionId) {
     const uploaded: CoreAttachment = { ...attachment, status: 'uploaded' };
-    pendingAttachments.value = [
-      ...pendingAttachments.value.filter(item => item.id !== uploaded.id),
+    replaceSessionItems(sessionId, [
+      ...sessionItems(sessionId).filter(item => item.id !== uploaded.id),
       uploaded,
-    ];
+    ]);
   }
 
-  function markFailed(id: string, filename: string, error: string) {
+  function markFailed(id: string, filename: string, error: string, sessionId = currentSessionId) {
     const failed: CoreAttachment = {
       id,
       filename,
@@ -115,19 +141,36 @@ export function usePendingAttachments() {
       preview_type: 'external',
       status: 'failed',
       error,
-      path: pendingAttachments.value.find(item => item.id === id)?.path,
+      path: sessionItems(sessionId).find(item => item.id === id)?.path,
     };
-    pendingAttachments.value = [
-      ...pendingAttachments.value.filter(item => item.id !== id),
+    replaceSessionItems(sessionId, [
+      ...sessionItems(sessionId).filter(item => item.id !== id),
       failed,
-    ];
+    ]);
   }
 
-  function removeAttachment(id: string) {
-    pendingAttachments.value = pendingAttachments.value.filter(item => item.id !== id);
+  function removeAttachment(id: string, sessionId = currentSessionId) {
+    replaceSessionItems(sessionId, sessionItems(sessionId).filter(item => item.id !== id));
   }
 
   function clearAttachments() {
+    pendingAttachments.value = [];
+  }
+
+  function discardSession(sessionId: string): void {
+    parked.delete(sessionId);
+    if (sessionId === currentSessionId) {
+      pendingAttachments.value = [];
+      currentSessionId = '';
+    }
+    writeStoredAttachments(sessionId, []);
+  }
+
+  function dispose(): void {
+    persistCurrent();
+    disposed = true;
+    parked.clear();
+    currentSessionId = '';
     pendingAttachments.value = [];
   }
 
@@ -135,22 +178,22 @@ export function usePendingAttachments() {
   function removeSubmittedAttachments(sessionId: string, submitted: import('@/types.ts').CoreInputItem[]): void {
     const ids = new Set(submitted.filter(item => item.type === 'attachment').map(item => item.attachment_id))
     if (!ids.size) return
-    if (currentSessionId === sessionId) {
-      pendingAttachments.value = pendingAttachments.value.filter(item => !ids.has(item.id))
-    } else {
-      writeStoredAttachments(sessionId, readStoredAttachments(sessionId).filter(item => !ids.has(item.id)))
-    }
+    if (disposed) writeStoredAttachments(sessionId, readStoredAttachments(sessionId).filter(item => !ids.has(item.id)))
+    else replaceSessionItems(sessionId, sessionItems(sessionId).filter(item => !ids.has(item.id)))
   }
 
   return {
     pendingAttachments,
     hasBlockingFailure,
+    hasAttachment,
     attachmentInputItems,
     addUploaded,
     addProcessing,
     markFailed,
     removeAttachment,
     clearAttachments,
+    discardSession,
+    dispose,
     removeSubmittedAttachments,
     setSession,
     persistCurrent,

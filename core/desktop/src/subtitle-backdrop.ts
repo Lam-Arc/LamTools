@@ -1,3 +1,5 @@
+import { SubtitleWidthMotion } from "./subtitle-width"
+
 /** Two line-integrated G2 shadow fields, rendered as fixed edges and a stretchable center. */
 const steps = 512
 const smooth = (value: number) => {
@@ -52,7 +54,7 @@ function paintStrips(edge: ImageData, middle: ImageData, height: number, top: nu
 }
 
 /** Cache the two edge/center rasters by height and DPI; composite them without fractional seams. */
-export function createRealtimeSubtitleBackdrop(subtitle: HTMLElement, divider: HTMLElement): (active: boolean) => void {
+export function createRealtimeSubtitleBackdrop(subtitle: HTMLElement, divider: HTMLElement): (active: boolean, hasText: boolean, reduced: boolean) => void {
   let canvas: HTMLCanvasElement | undefined
   let edge: HTMLCanvasElement | undefined
   let middle: HTMLCanvasElement | undefined
@@ -60,9 +62,12 @@ export function createRealtimeSubtitleBackdrop(subtitle: HTMLElement, divider: H
   let resolution: MediaQueryList | undefined
   let stripKey = '', outputKey = ''
   let enabled = false
+  const motion = new SubtitleWidthMotion()
+  let last = 0, target = 0, previousSplit = -1, previousShade = -1
+  let visible = false
 
   function paint(): void {
-    if (!enabled || !canvas || !edge || !middle) return
+    if (!enabled || !visible || !canvas || !edge || !middle) return
     const surface = canvas.getBoundingClientRect()
     const anchor = divider.getBoundingClientRect()
     const font = parseFloat(getComputedStyle(subtitle).fontSize)
@@ -120,11 +125,15 @@ export function createRealtimeSubtitleBackdrop(subtitle: HTMLElement, divider: H
     paint()
   }
 
-  return active => {
-    if (active===enabled) return
-    enabled = active
-    subtitle.toggleAttribute('data-subtitle-backdrop',active)
-    if (active) {
+  return (active, hasText, reduced) => {
+    const now = performance.now()
+    if (active && !enabled) {
+      enabled = true
+      subtitle.toggleAttribute('data-subtitle-backdrop', true)
+      motion.reset(0)
+      target = 0
+      last = now
+      previousSplit = previousShade = -1
       canvas = document.createElement('canvas')
       canvas.className = 'subtitle-backdrop'
       canvas.setAttribute('aria-hidden','true')
@@ -139,7 +148,10 @@ export function createRealtimeSubtitleBackdrop(subtitle: HTMLElement, divider: H
       observer.observe(divider)
       window.addEventListener('resize',paint)
       watchResolution()
-    } else {
+    } else if (!active && enabled) {
+      enabled = visible = false
+      subtitle.toggleAttribute('data-subtitle-backdrop', false)
+      for (const key of ['--subtitle-split-offset', '--subtitle-split-opacity', '--subtitle-shade-opacity']) subtitle.style.removeProperty(key)
       stripKey = outputKey = ''
       observer?.disconnect()
       observer = undefined
@@ -149,5 +161,30 @@ export function createRealtimeSubtitleBackdrop(subtitle: HTMLElement, divider: H
       canvas?.remove()
       canvas = edge = middle = undefined
     }
+    if (!enabled) return
+    // Advance the already-moving trajectory, then retarget without resetting
+    // velocity or acceleration. Tokens in the same reply never restart it.
+    let value = motion.advance(Math.max(0, (now-last)/1000))
+    last = now
+    const next = hasText ? 1000 : 0
+    if (target !== next) { target = next; motion.aim(target) }
+    if (reduced) { motion.reset(target); value = target }
+    const progress = value/1000
+    const split = smooth(progress/.62)
+    const shade = smooth((progress-.62)/.38)
+    // The lower line starts exactly on the original divider and moves to its
+    // normal bottom anchor. Shade appears only after the two lines separate.
+    if (split > 0 && split < 1) {
+      const anchor = divider.getBoundingClientRect()
+      const lowerInset = parseFloat(getComputedStyle(subtitle,'::after').bottom)
+      const distance = subtitle.getBoundingClientRect().bottom - lowerInset - 1 - (anchor.top+anchor.height/2)
+      subtitle.style.setProperty('--subtitle-split-offset', `${-(1-split)*Math.max(0,distance)}px`)
+    } else if (split !== previousSplit) subtitle.style.setProperty('--subtitle-split-offset', '0px')
+    if (split !== previousSplit) subtitle.style.setProperty('--subtitle-split-opacity', String(split))
+    if (shade !== previousShade) subtitle.style.setProperty('--subtitle-shade-opacity', String(.9*shade))
+    previousSplit = split
+    previousShade = shade
+    if (!visible && (hasText || progress > 0)) { visible = true; paint() }
+    else if (visible && !hasText && progress === 0) visible = false
   }
 }

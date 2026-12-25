@@ -113,6 +113,7 @@ async def handle_thread_resume_operation(
         async with context.session_factory() as db:
             candidates = await context.persistence.list_after(
                 db, thread_id=thread_id, after_seq=after_seq, limit=page_limit + 1,
+                replay_page_bytes=byte_budget,
             )
         events = []
         used = 0

@@ -6,6 +6,106 @@ import pytest
 from lamtools_core.local_models.realtime_desktop import View
 
 
+@pytest.mark.asyncio
+async def test_explicit_background_window_routes_same_dispatcher_without_foreground_input(monkeypatch):
+    from types import SimpleNamespace
+    from lamtools_core.local_models import realtime_desktop as d
+    from lamtools_core.tool import ToolResult
+
+    box = (-1600, 180, 1600, 900)
+    native = d.NativeDesktop(box)
+    info = d.win32.WindowInfo(45, "Second window", "RegularEditor", 71,
+                              -1300, 350, 700, 500, 0, False, False)
+    choice = d.WindowChoice("w2", 45, 71, info.title, info.class_name)
+    monkeypatch.setattr(d.win32, "window_info", lambda hwnd: info)
+    monkeypatch.setattr(d.win32, "foreground_window",
+                        lambda: pytest.fail("background route queried foreground"))
+    monkeypatch.setattr(native, "_display_matches", lambda: True)
+    owner = SimpleNamespace(note_frame=lambda _: None, windows=SimpleNamespace(bind=lambda _: "native-ref"),
+                            remember_frame=lambda *_: None)
+    monkeypatch.setattr(native, "_require_owner", lambda: owner)
+    calls = []
+
+    async def deliver(call, *, work_root, cancel_before_input, expected_session):
+        assert not cancel_before_input()
+        calls.append(call.arguments)
+        if call.arguments.get("axis") == "horizontal":
+            return ToolResult(call.id, call.name, content="target scrolled 0% to 20%",
+                              metadata={"input_receipt":{"delivery":"verified"}})
+        return ToolResult(call.id, call.name, content="sent")
+
+    monkeypatch.setattr(d.tools, "handle", deliver)
+    # Native-resolution shared image: (450,320) maps to (-1150,500)
+    # inside the selected window on the negative-origin display.
+    assert d.screen.frame_size(*box[2:]) == box[2:]
+    assert d.screen.input_frame(box).to_screen(450, 320) == (-1150, 500)
+    for command in (
+        {"action":"click", "x":450, "y":320},
+        {"action":"type", "text":"你好"},
+        {"action":"key", "keys":["ctrl","a"]},
+        {"action":"scroll", "x":450, "y":320, "delta":-2},
+        {"action":"scroll", "x":450, "y":320, "delta":2, "axis":"horizontal"},
+        {"action":"drag", "from_x":450, "from_y":320, "to_x":570, "to_y":340},
+    ):
+        # NativeDesktop already owns the observed frame mapping; no hidden
+        # window screenshot or UIA query is needed to route the messages.
+        step = d.validate_step(command, None, dimensions=d.screen.frame_size(*box[2:]))
+        assert step is not None
+        result = await native.act(None, {**step, "_window_choice":choice, "_dispatch_live":lambda:True})
+        if command.get("axis") == "horizontal":
+            assert result == "target scrolled 0% to 20%"
+        else:
+            assert "后台投递成功；应用反馈尚未确认" in result
+    assert all(c["background"] is True and c["window_id"] == 45 and c["window_ref"] == "native-ref" for c in calls)
+    assert calls[4]["axis"] == "horizontal"
+
+    # A legacy downscaled coordinate would hit another window; reject it.
+    stale = d.validate_step({"action":"click", "x":250, "y":180}, None,
+                            dimensions=d.screen.frame_size(*box[2:]))
+    assert stale is not None
+    with pytest.raises(d.DesktopStopped, match="坐标不在所选窗口"):
+        await native.act(None, {**stale, "_window_choice":choice, "_dispatch_live":lambda:True})
+    assert len(calls) == 6
+
+
+@pytest.mark.asyncio
+async def test_background_window_uses_existing_scope_and_no_fallback(monkeypatch):
+    from types import SimpleNamespace
+    from lamtools_core.local_models import realtime_desktop as d
+    from lamtools_core.tool import ToolResult
+    box = (0, 0, 800, 450)
+    native = d.NativeDesktop(box)
+    owner = SimpleNamespace(note_frame=lambda _: None, windows=SimpleNamespace(bind=lambda _: "native-ref"),
+                            remember_frame=lambda *_: None)
+    monkeypatch.setattr(native, "_require_owner", lambda: owner)
+    monkeypatch.setattr(native, "_display_matches", lambda: True)
+    info = d.win32.WindowInfo(45, "Second window", "RegularEditor", 71, 200, 100, 300, 200, 0, False, False)
+    choice = d.WindowChoice("w1", 45, 71, info.title, info.class_name)
+    monkeypatch.setattr(d.win32, "window_info", lambda hwnd: info)
+    delivered = []
+
+    async def deliver(call, *, work_root, cancel_before_input, expected_session):
+        if cancel_before_input():
+            return ToolResult(call.id, call.name, "blocked")
+        delivered.append(call.arguments)
+        return ToolResult(call.id, call.name, "failed", error="PostMessage denied")
+
+    monkeypatch.setattr(d.tools, "handle", deliver)
+    command = dict(action="click", x=250, y=200, _window_choice=choice, _dispatch_live=lambda:True)
+    with pytest.raises(d.DesktopStopped, match="PostMessage denied"):
+        await native.act(None, command)
+    assert len(delivered) == 1 and delivered[0]["background"] is True
+    with pytest.raises(d.DesktopStopped, match="坐标不在"):
+        await native.act(None, {**command, "x":100})
+    with pytest.raises(d.DesktopStopped):
+        await native.act(None, {**command, "_dispatch_live":lambda:False})
+    # Same HWND reused by another app is not the selected recipient.
+    info = replace(info, pid=99)
+    with pytest.raises(d.DesktopStopped, match="目标窗口"):
+        await native.act(None, command)
+    assert len(delivered) == 1
+
+
 def test_overlay_keeps_exact_frame_size_and_blends_instead_of_replacing_pixels():
     from PIL import Image
     from lamtools_core.local_models.realtime_capture import coordinate_grid
@@ -119,7 +219,7 @@ async def test_replace_text_uses_native_click_and_key_without_probing_edit_seman
     monkeypatch.setattr(d, "shared_helper", lambda:pytest.fail("ordinary replacement queried accessibility"))
     calls = []
 
-    async def tool(call, *, work_root, cancel_before_input):
+    async def tool(call, *, work_root, cancel_before_input, expected_session):
         assert not cancel_before_input()
         calls.append(call.arguments)
         return SimpleNamespace(status="ok", metadata={})
@@ -133,7 +233,7 @@ async def test_replace_text_uses_native_click_and_key_without_probing_edit_seman
     assert all(c["background"] is False for c in calls)
     assert calls[1]["keys"] == ["ctrl", "a"]
     assert calls[-1]["text"] == "higher mathematics"
-    assert "verify" in result
+    assert result == "replace_text delivered successfully"
 
 @pytest.mark.asyncio
 async def test_a_stopped_session_does_not_send_its_queued_native_click(monkeypatch):
@@ -142,7 +242,7 @@ async def test_a_stopped_session_does_not_send_its_queued_native_click(monkeypat
     native = d.NativeDesktop((0, 0, 800, 450))
     monkeypatch.setattr(native, "_require_owner", lambda:
                         SimpleNamespace(note_frame=lambda _:None, note_target=lambda _:None))
-    async def tool(call, *, work_root, cancel_before_input):
+    async def tool(call, *, work_root, cancel_before_input, expected_session):
         assert cancel_before_input(), "user stopped but the click was still sent"
         return SimpleNamespace(status="failed", metadata={"stopped_by_user":True})
     monkeypatch.setattr(d.tools, "handle", tool)
@@ -160,3 +260,50 @@ def test_structured_action_uses_frame_bounds_and_exact_refs():
     assert validate_step({"action":"click","x":29,"y":20,"button":"right"},view)["button"]=="right"
     assert validate_step({"action":"drag","from_x":20,"from_y":30,"to_x":801,"to_y":30},view) is None
     assert validate_step({"action":"drag","from_x":20,"from_y":30,"to_x":41,"to_y":31},view)["action"]=="drag"
+
+
+@pytest.mark.asyncio
+async def test_realtime_background_windows_keep_distinct_clicked_children(monkeypatch):
+    from types import SimpleNamespace
+    from lamtools_core.local_models import realtime_desktop as d
+    from lamtools_core.computer_use import session as sessions
+
+    monitor = (0, 0, 800, 450)
+    native = d.NativeDesktop(monitor)
+    owner = sessions.Session(task_id="realtime-two-windows", goal="test")
+    references = {"native-a": 41, "native-b": 42}
+    owner.windows = SimpleNamespace(
+        bind=lambda hwnd: next(r for r, w in references.items() if w == hwnd),
+        resolve=references.__getitem__,
+    )
+    owner.present_target = lambda _hwnd: None
+    monkeypatch.setattr(sessions, "_current", owner)
+    native.owner = owner
+    monkeypatch.setattr(native, "_display_matches", lambda: True)
+    one = d.win32.WindowInfo(41, "A", "RegularEditor", 71, 0, 0, 400, 450, 0, False, False)
+    two = d.win32.WindowInfo(42, "B", "RegularEditor", 72, 400, 0, 400, 450, 0, False, False)
+    info = {41:one,42:two}
+    monkeypatch.setattr(d.win32, "window_info", info.__getitem__)
+    monkeypatch.setattr(d.win32, "foreground_window", lambda: 999)
+    monkeypatch.setattr(d.win32, "window_keyboard_focus", lambda hwnd: hwnd)
+    monkeypatch.setattr(d.tools, "shared_helper", lambda: SimpleNamespace(invoke_at_point=lambda *_: {"state":"unsupported"}))
+    clicks, typed = [], []
+    def click(hwnd, x, y, **kwargs):
+        clicks.append((hwnd,x,y))
+        return hwnd*10+1
+    def type_text(hwnd, text, recipient=0, **kwargs):
+        typed.append((hwnd,recipient,text))
+        return recipient
+    monkeypatch.setattr(d.win32, "background_click", click)
+    monkeypatch.setattr(d.win32, "background_type", type_text)
+    first = d.WindowChoice("shared-a", 41, 71, "A", "RegularEditor")
+    second = d.WindowChoice("shared-b", 42, 72, "B", "RegularEditor")
+    for choice, command in [
+        (first, {"action":"click","x":100,"y":100}),
+        (second, {"action":"click","x":500,"y":100}),
+        (first, {"action":"type","text":"A"}),
+        (second, {"action":"type","text":"B"}),
+    ]:
+        await native.act(None, {**command,"_window_choice":choice,"_dispatch_live":lambda:True})
+    assert clicks == [(41,100,100),(42,500,100)]
+    assert typed == [(41,411,"A"),(42,421,"B")]

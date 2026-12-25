@@ -12,6 +12,7 @@ pub mod snapshots;
 pub mod sub_agents;
 pub mod sync_ops;
 pub mod wire_page;
+pub mod usage;
 
 use pool::{DbEngine, DbError};
 use serde_json::{json, Value};
@@ -228,7 +229,18 @@ fn dispatch(engine: &DbEngine, op: &str, req: &Value) -> Result<Value, DbError> 
                 .ok_or_else(|| DbError::Invalid("thread_id required".into()))?;
             let after_seq = req.get("after_seq").and_then(|v| v.as_i64()).unwrap_or(0);
             let limit = req.get("limit").and_then(|v| v.as_i64()).unwrap_or(500);
-            runtime::events_list_after(engine, tid, after_seq, limit)
+            let replay_page_bytes = req
+                .get("replay_page_bytes")
+                .and_then(Value::as_u64)
+                .and_then(|value| usize::try_from(value).ok())
+                .filter(|value| *value > 0);
+            if replay_page_bytes.is_some() {
+                runtime::events_list_after_with_replay_hint(
+                    engine, tid, after_seq, limit, replay_page_bytes,
+                )
+            } else {
+                runtime::events_list_after(engine, tid, after_seq, limit)
+            }
         }
         "events_list_thread" => {
             let tid = req
@@ -420,6 +432,29 @@ pub extern "C" fn sunday_core_db_call(
         ),
     }
 }
+
+// Optional additive ABI, independent of the main database handle.
+#[no_mangle]
+pub extern "C" fn sunday_core_usage_record(req_json: *const u8, req_len: usize,
+                                           out_len: *mut usize) -> *mut u8 {
+    let result = std::panic::catch_unwind(|| {
+        if req_json.is_null() || req_len == 0 { return err_response("invalid", "missing usage row"); }
+        let bytes = unsafe { std::slice::from_raw_parts(req_json, req_len) };
+        #[derive(serde::Deserialize)]
+        struct Request { path: String, row: usage::UsageRow }
+        match serde_json::from_slice::<Request>(bytes) {
+            Ok(req) => match usage::record(&req.path, req.row) {
+                Ok(()) => ok_response(json!({})),
+                Err(e) => err_response("usage", &e),
+            },
+            Err(e) => err_response("json", &e.to_string()),
+        }
+    }).unwrap_or_else(|_| err_response("panic", "usage writer panic"));
+    alloc_out(result, out_len)
+}
+
+#[no_mangle]
+pub extern "C" fn sunday_core_usage_close() { usage::close(); }
 
 #[no_mangle]
 pub extern "C" fn sunday_core_db_free(ptr: *mut u8, len: usize) {

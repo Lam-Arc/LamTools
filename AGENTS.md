@@ -44,3 +44,7 @@ user:“建立组件目录、使用说明与复用规范，让后续开发及 Ag
 1. **引导性**。先隐藏所有文字并保留布局，只看组件、图标和排列，判断能否猜出界面的用途及从哪里开始。再恢复标题和大字，继续隐藏小字，判断第一眼能否看懂这个界面要做什么。
 2. **布局的光学对齐性**。把整个界面模糊化，只看明暗色块、留白和视觉重量。检查视觉重心是否都挤在一处，以及是否有明显的单侧偏重、失衡或分布不均。调整后再看同样的模糊图，确认主区清楚、各区重量分布合理。
 3. **色彩审查**。把同一布局的原图整体转成黑白灰，保留文字、图标和边缘的清晰度。只看明暗关系，检查文字和图标与背景是否容易分辨，主次操作是否有清楚的层级，相邻区域是否糊成一片，选中、禁用、错误等状态是否仍能辨认。调整后用同样的方式复查灰度图。
+
+## Product quality and autonomous engineering
+
+The project-wide standards for autonomous feature QA, incremental Rust performance work, first-principles product decisions, and UI are in [agent_docs/product_quality_standard.md](agent_docs/product_quality_standard.md). Apply them to every feature and bug fix; proactively audit related user journeys and record verified evidence.

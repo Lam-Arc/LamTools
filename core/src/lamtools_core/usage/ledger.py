@@ -17,6 +17,13 @@ import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from lamtools_voice import realtime_latency as _qa
+
+
+def _usage_phase(event: str) -> None:
+    if wire := _qa.wire_id.get():
+        _qa.stamp("core", event, wire=wire)
+
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +70,12 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
     target = path or ledger_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(target), timeout=2.0)
+    _usage_phase("usage_sqlite_connected")
     conn.execute("PRAGMA journal_mode=WAL")
+    _usage_phase("usage_wal_ready")
     conn.execute("PRAGMA busy_timeout=2000")
     conn.executescript(_SCHEMA)
+    _usage_phase("usage_schema_ready")
     return conn
 
 
@@ -107,6 +117,11 @@ def record_model_call(
     )
     try:
         with _WRITE_LOCK:
+            _usage_phase("usage_lock_acquired")
+            from . import native
+            if native.record(ledger_path(), row):
+                _usage_phase("usage_native_committed")
+                return
             conn = _connect()
             try:
                 conn.execute(
@@ -115,9 +130,12 @@ def record_model_call(
                     " calls, usage_available) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     row,
                 )
+                _usage_phase("usage_row_inserted")
                 conn.commit()
+                _usage_phase("usage_commit_done")
             finally:
                 conn.close()
+                _usage_phase("usage_connection_closed")
     except Exception:  # noqa: BLE001 - usage bookkeeping is best-effort
         logger.warning("failed to record model usage for %s", record_id, exc_info=True)
 

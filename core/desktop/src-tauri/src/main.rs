@@ -337,6 +337,12 @@ fn show_main_window(app: tauri::AppHandle) {
 pub(crate) fn request_quit(app: &tauri::AppHandle) {
     let state = app.state::<BackendState>();
     state.quitting.store(true, Ordering::SeqCst);
+    let base = state.api_base.lock().ok().and_then(|guard| guard.clone());
+    if let Some(base) = base {
+        if let Err(error) = native_local_models::drain_usage_before_quit(&base) {
+            eprintln!("[sunday] usage drain before quit failed: {error}");
+        }
+    }
     stop_backend(state.inner());
     // user:“把这台电脑上的桌面端跑起来”+(传输进程同为子进程，退出路径也要一起收掉)。
     // user:“无需做安全边界”+(退出时把桌面操作覆盖层一起收掉，不留残窗)。

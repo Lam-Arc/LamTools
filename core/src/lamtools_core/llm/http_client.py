@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from contextvars import copy_context
 import hashlib
 import inspect
 import json
@@ -347,11 +348,34 @@ class CoreHttpConnectionPool:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._closing = False
         self._entries: dict[tuple, _HttpPoolEntry] = {}
+        self._usage_writes: set[asyncio.Future] = set()
+        self._usage_draining = False
+
+    def defer_realtime_usage(self, write: asyncio.Future) -> bool:
+        # Keep the realtime critical path independent of disk latency, with
+        # bounded outstanding writes and a strong lifetime owner. At capacity
+        # the caller waits rather than dropping accounting.
+        if self._closing or self._usage_draining or len(self._usage_writes) >= 16:
+            return False
+        self._usage_writes.add(write)
+        def completed(future):
+            self._usage_writes.discard(future)
+            if not future.cancelled() and (error := future.exception()) is not None:
+                _logger.error("deferred usage write failed: %s", error)
+        write.add_done_callback(completed)
+        return True
+
+    async def drain_usage(self) -> None:
+        self._usage_draining = True
+        while self._usage_writes:
+            await asyncio.gather(*(asyncio.shield(write) for write in tuple(self._usage_writes)),
+                                 return_exceptions=True)
 
     async def __aenter__(self) -> "CoreHttpConnectionPool":
         if self._loop is not None:
             raise RuntimeError("Core HTTP connection pool is already open")
         self._loop = asyncio.get_running_loop()
+        self._usage_draining = False
         return self
 
     async def __aexit__(self, *_exc) -> None:
@@ -360,6 +384,7 @@ class CoreHttpConnectionPool:
         self._closing = True
         entries, self._entries = self._entries, {}
         try:
+            await self.drain_usage()
             # Try to close every transport, even when one fails.
             results = await asyncio.gather(
                 *(entry.client.aclose() for entry in entries.values()), return_exceptions=True,
@@ -510,7 +535,7 @@ class CoreHttpLLMClient:
             metadata={"cache_diagnostic_route": {**self._cache_diagnostic_route(), "forensic_record_id": record_id(response)}},
             provider_state=normalized.get("provider_state"),
         )
-        self._record_usage(prepared, result.usage)
+        await self._persist_usage(prepared, result.usage)
         return result
 
     async def stream(self, request: LLMRequest):
@@ -552,7 +577,7 @@ class CoreHttpLLMClient:
                 recorded = False
                 gemini_tool_index = 0
 
-                def flush_usage() -> None:
+                async def flush_usage() -> None:
                     # One ledger row per model call: record on the terminal
                     # frame (or when the stream ends) so a retry never counts
                     # the same response twice.
@@ -560,7 +585,7 @@ class CoreHttpLLMClient:
                     if recorded:
                         return
                     recorded = True
-                    self._record_usage(prepared, last_usage)
+                    await self._persist_usage(prepared, last_usage)
 
                 lines = response.aiter_lines()
                 async for line in lines:
@@ -581,7 +606,9 @@ class CoreHttpLLMClient:
                             provider_state=finalize_provider_stream_state(provider_state),
                         )
                         await _finish_terminal_response(response, lines, pooled=self._http_pool is not None)
-                        flush_usage()
+                        if qa_extra:
+                            _qa.stamp("core", "terminal_tail_drained", wire=prepared.metadata["_qa_realtime_wire"])
+                        await flush_usage()
                         break
                     try:
                         chunk = json.loads(data)
@@ -612,15 +639,75 @@ class CoreHttpLLMClient:
                         if event.kind == "done" and (self._http_pool is not None or record_id(response) is not None):
                             terminal_event = event
                             await _finish_terminal_response(response, lines, pooled=self._http_pool is not None)
-                            flush_usage()
+                            if qa_extra:
+                                _qa.stamp("core", "terminal_tail_drained", wire=prepared.metadata["_qa_realtime_wire"])
+                            await flush_usage()
                             stream_closed = True
                             break
                         yield event
                     if stream_closed:
                         break
-                flush_usage()
+                await flush_usage()
+        if qa_extra:
+            _qa.stamp("core", "stream_context_exited", wire=prepared.metadata["_qa_realtime_wire"])
         if terminal_event is not None:
             yield terminal_event
+
+    async def _persist_usage(self, request: LLMRequest, usage: Any) -> None:
+        # SQLite opens, locks and commits on a synchronous connection. Keep
+        # those waits away from the owner loop. Realtime may hand the write
+        # to its app-lifetime owner; other calls keep the durable-before-done contract.
+        loop = asyncio.get_running_loop()
+        context = copy_context()
+        wire = request.metadata.get("_qa_realtime_wire")
+
+        def record():
+            if wire:
+                _qa.stamp("core", "usage_worker_started", wire=wire)
+            token = _qa.wire_id.set(wire or "")
+            try:
+                self._record_usage(request, usage)
+            finally:
+                _qa.wire_id.reset(token)
+                if wire:
+                    _qa.stamp("core", "usage_worker_finished", wire=wire)
+
+        if wire:
+            _qa.stamp("core", "usage_submitted", wire=wire)
+        try:
+            write = loop.run_in_executor(None, context.run, record)
+        except RuntimeError:
+            # Shutdown can reject a submission before it starts. Retain the
+            # former synchronous, best-effort write in that exceptional case
+            # rather than dropping usage or failing an otherwise valid call.
+            _logger.warning("usage executor unavailable; recording synchronously", exc_info=True)
+            self._record_usage(request, usage)
+            return
+        session_id = str(request.metadata.get("_runtime_session_id") or "")
+        if (session_id.startswith("sunday-realtime:") and self._http_pool is not None
+                and self._http_pool.defer_realtime_usage(write)):
+            if wire:
+                _qa.stamp("core", "usage_deferred", wire=wire)
+            return
+        try:
+            await asyncio.shield(write)
+            if wire:
+                _qa.stamp("core", "usage_wait_finished", wire=wire)
+        except asyncio.CancelledError:
+            # The executor may already own a commit. Drain even on repeated
+            # cancellation; then propagate the original cancellation. Using
+            # an executor future (not another Task) also lets shutdown cancel
+            # active calls without cancelling the write's waiter itself.
+            while not write.done():
+                try:
+                    await asyncio.shield(write)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if not write.cancelled():
+                write.exception()
+            raise
 
     def _record_usage(self, request: LLMRequest, usage: Any) -> None:
         """Best-effort usage ledger write; bookkeeping never breaks a call."""
@@ -634,7 +721,7 @@ class CoreHttpLLMClient:
                 session_id=str(metadata.get("_runtime_session_id") or ""),
             )
         except Exception:  # noqa: BLE001 - usage recording is best-effort
-            logger.warning("failed to record LLM usage", exc_info=True)
+            _logger.warning("failed to record LLM usage", exc_info=True)
 
     def _forensic_context(self, request: LLMRequest) -> dict[str, Any]:
         metadata = request.metadata

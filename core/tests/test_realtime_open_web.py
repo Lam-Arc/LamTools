@@ -1,4 +1,5 @@
 import asyncio
+import time
 from types import SimpleNamespace
 
 from lamtools_core.local_models import realtime_desktop as d
@@ -36,3 +37,23 @@ def test_ordinary_public_non_ascii_page_is_verified_against_its_encoded_browser_
     assert target and target.page
     assert target.matches("example.org", "https://example.org/%e8%af%be%e7%a8%8b?id=%e4%ba%8c#%e8%bf%99%e7%ab%a0")
     assert not target.matches("example.org", "https://example.org/%e8%af%be%e7%a8%8b?id=3#%e8%bf%99%e7%ab%a0")
+
+
+def test_slow_browser_returns_pending_without_waiting_fourteen_seconds():
+    desk = d.NativeDesktop((0, 0, 1920, 1080))
+    launches = []
+    observations = []
+    async def open_page(target, live):
+        launches.append(target.host)
+    async def observe(live, **_):
+        observations.append(True)
+        await asyncio.Event().wait()
+    desk.activate_public_webpage = open_page
+    desk.observe = observe
+    start = time.monotonic()
+    status, message = asyncio.run(desk.open_web_verified(d.public_web_target("sample.org"), lambda: True))
+    assert time.monotonic() - start < 2.0
+    assert launches == ["sample.org"]
+    assert observations
+    assert status == "pending"
+    assert message

@@ -3,6 +3,7 @@
   "tiers": {
     "read_only": {
       "access": [
+        "run_code",
         "read_file",
         "list_dir",
         "search_files",
@@ -17,6 +18,7 @@
     },
     "limited_edit": {
       "access": [
+        "run_code",
         "read_file",
         "list_dir",
         "search_files",

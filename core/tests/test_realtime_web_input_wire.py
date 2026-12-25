@@ -18,7 +18,7 @@ from PIL import Image
 
 from lamtools_core.computer_use import session as sessions
 from lamtools_core.local_models import binding, realtime_capture as capture, realtime_desktop as desktop
-from lamtools_core.local_models.realtime import MODEL_ID, Realtime, create_realtime_router
+from lamtools_core.local_models.realtime import Realtime, create_realtime_router
 from lamtools_core.local_models.realtime_agent import RealtimeMainAgent
 from lamtools_core.runtime import RuntimeTaskRegistry
 
@@ -46,7 +46,7 @@ async def test_real_edge_input_through_standard_realtime_path(scene, monkeypatch
     monkeypatch.setattr(capture.win32, "cursor_position", lambda: (0,0))
     # No browser-control ref, searchbox role, or accessibility provider in the
     # standard routes. The verified convenience uses only the mapped focus probe.
-    monkeypatch.setattr(desktop.NativeDesktop, "_accessibility", lambda *_: ((), None, False, (), 0))
+    monkeypatch.setattr(desktop.NativeDesktop, "_accessibility", lambda *_, **kwargs: ((), None, False, (), 0))
 
     width,height = capture.frame_size(bounds[2],bounds[3])
     driver = await async_playwright().start()
@@ -153,7 +153,7 @@ async def test_real_edge_input_through_standard_realtime_path(scene, monkeypatch
             self.end_headers();self.wfile.write(out)
     provider = ThreadingHTTPServer(("127.0.0.1",0),Provider)
     thread=threading.Thread(target=provider.serve_forever,daemon=True);thread.start()
-    endpoint=binding.LiveEndpoint('strata','test',f'http://127.0.0.1:{provider.server_port}/v1',MODEL_ID,'loopback',lambda:True)
+    endpoint=binding.LiveEndpoint('strata','test',f'http://127.0.0.1:{provider.server_port}/v1',"fixture-vision-model",'loopback',lambda:True)
     monkeypatch.setattr(binding,"_live",endpoint)
     registry=RuntimeTaskRegistry()
     service=Realtime(SimpleNamespace(endpoint=endpoint,active={"tide":True,"capability":"multimodal"}),

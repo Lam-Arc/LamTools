@@ -199,6 +199,7 @@ def test_all_model_tool_schemas_are_strict_compatible(tmp_path):
     )
     from lamtools_core.tool import ToolSpec
     from lamtools_core.tool.default_toolbox import (
+        DESKTOP_OVERLAY_TOOL_NAME,
         RETIRED_TOOL_NAMES,
         bundled_core_tool_specs,
         core_model_tools,
@@ -241,8 +242,10 @@ def test_all_model_tool_schemas_are_strict_compatible(tmp_path):
     definitions = core_model_tools(specs)
     # user:“Web search几乎不可用，可以禁用掉了”+(退役工具永远不进模型清单，
     # 数量按过滤后的期望值算，而不是按传进来的 specs 条数算)。
-    expected = [spec for spec in specs if spec.name not in RETIRED_TOOL_NAMES]
-    assert len(definitions) == len(expected)
+    # The overlay is an application-owned operation, not a model tool.
+    excluded = {*RETIRED_TOOL_NAMES, DESKTOP_OVERLAY_TOOL_NAME}
+    expected = [spec.name for spec in specs if spec.name not in excluded]
+    assert [definition["function"]["name"] for definition in definitions] == expected
     for definition in definitions:
         _assert_strict_schema(
             definition["function"]["parameters"],

@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from PIL import Image
 from lamtools_core.computer_use import session as sessions
 from lamtools_core.local_models import binding, realtime_capture as screen, realtime_desktop as desktop
-from lamtools_core.local_models.realtime import MODEL_ID, Realtime, create_realtime_router
+from lamtools_core.local_models.realtime import Realtime, create_realtime_router
 from lamtools_core.local_models.realtime_agent import RealtimeMainAgent
 from lamtools_core.runtime import RuntimeTaskRegistry
 from lamtools_core.tool import ToolCall
@@ -50,7 +50,7 @@ async def test_single_win_capture_rounds_through_real_http_and_input(monkeypatch
     # Keep deterministic request-driven capture for the count. There is a
     # separate pump/snapshot lifetime test. No freshness policy is overridden.
     monkeypatch.setattr(screen, "SAMPLE_INTERVAL", 10.0)
-    monkeypatch.setattr(desktop.NativeDesktop, "_accessibility", lambda *_: ((), None, False, (), 0))
+    monkeypatch.setattr(desktop.NativeDesktop, "_accessibility", lambda *_, **kwargs: ((), None, False, (), 0))
     original_fresh = screen.NativeScreen.fresh
     async def fresh(self, **kwargs):
         called = time.monotonic()
@@ -143,7 +143,7 @@ async def test_single_win_capture_rounds_through_real_http_and_input(monkeypatch
     peer = threading.Thread(target=server.serve_forever, daemon=True)
     peer.start()
     endpoint = binding.LiveEndpoint("strata", "fixture", f"http://127.0.0.1:{server.server_port}/v1",
-                                    MODEL_ID, "fixture-key", lambda: True)
+                                    "fixture-vision-model", "fixture-key", lambda: True)
     monkeypatch.setattr(binding, "_live", endpoint)
     registry = RuntimeTaskRegistry()
     service = Realtime(SimpleNamespace(endpoint=endpoint, active={"tide": True, "capability": "multimodal"}),
@@ -183,6 +183,10 @@ async def test_single_win_capture_rounds_through_real_http_and_input(monkeypatch
             await until(lambda: captions == ["已看到方块变化。"])
             assert [len(wire_images(r)) for r in requests] == [1, 1, 1]
             assert wire_images(requests[0]) == wire_images(requests[1]) != wire_images(requests[2])
+            for request in requests:
+                data = base64.b64decode(wire_images(request)[0].split(",", 1)[1])
+                with Image.open(io.BytesIO(data)) as image:
+                    assert image.size == (960, 640)
             assert requests[0]["messages"][-2]["content"] == command
             print("shots", snapshots, "at", [round(t-opened,3) for t in copies],
                   "wire", [round(t-opened,3) for t in arrival], "fresh",
@@ -198,7 +202,7 @@ async def test_single_win_capture_rounds_through_real_http_and_input(monkeypatch
                 assert freshness[2][4] >= screen.MODEL_SAMPLE_AGE
 
             assert owner_during_model[:2] == [None, None], "read acquired control"
-            assert clicks[-1][:2] == (-553,306)
+            assert clicks[-1][:2] == (-580,284)
             assert game_score == 4
             assert service.session.screen.latest().window.input_tick == 101
             current_tools = service.session.main_agent.tools
@@ -260,6 +264,6 @@ async def test_valid_browser_jpeg_observes_only_and_bad_combined_frame_still_ack
     frame = await toolbox.automatic_shared_message([])
     assert "frame_id" not in str(frame.content[0]) and "false" in str(frame.content[0])
     # This input has no desktop coordinate authority. Speech controls remain independent.
-    assert {t["function"]["name"] for t in toolbox.model_tools()} == {"realtime_screen", "realtime_speech"}
+    assert {t["function"]["name"] for t in toolbox.model_tools()} == {"realtime_screen", "realtime_speech", "run_code"}
     assert (await toolbox._execute(ToolCall("unbound","realtime_desktop",dict(action="key",keys=["left"])))).status=="failed"
     await service.close()

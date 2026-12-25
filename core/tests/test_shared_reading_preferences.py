@@ -47,3 +47,16 @@ async def test_workshop_apply_changes_shared_default_only_for_valid_voice(tmp_pa
     invalid = await reader.action({'kind': 'workshop_apply', 'voice': 'user_' + 'c' * 32})
     assert invalid['issue'] == 'missing'
     assert (await reader.action({'kind': 'preferences_get'}))['preferences']['voice'] == voice
+
+
+@pytest.mark.asyncio
+async def test_shared_preference_responses_satisfy_native_reading_transport(tmp_path):
+    reader = Reader(tmp_path)
+    for request in ({'kind':'preferences_get'},
+                    {'kind':'preferences_set','preferences':{'voice':'star'}},
+                    {'kind':'preferences_set','preferences':{'voice':'star'},'if_empty':True},
+                    {'kind':'preferences_get'}):
+        result = await reader.action(request)
+        # native_local_models/http.rs discards any response without busy.
+        assert result['busy'] is False
+        assert 'preferences' in result

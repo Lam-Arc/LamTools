@@ -6,6 +6,7 @@ import { splitNative } from '@/split/native'
 import { requestLocalModelDownload } from '@/transfer/downloadHandoff'
 import { modelArt } from '@/components/model-catalog/localModelArtwork'
 import type { LibraryRecord, LibraryAsset } from './DesktopLocalAcquisition.vue'
+import { retryAdmissionRequest } from '@/components/model-catalog/localModelAdmission'
 const props=defineProps<{items:LibraryRecord[]; loading:boolean; error:string; activeRef?:string; busy:boolean; managedRefs:string[]; selectedRef?:string}>()
 const emit=defineEmits<{start:[LibraryRecord]; configure:[LibraryRecord]; acquire:[]; refresh:[]; connect:[LibraryRecord]}>()
 const query=ref(''), details=ref(''), pending=ref(false), issue=ref(''), confirm=ref<'remove'|'delete'|null>(null)
@@ -34,6 +35,16 @@ async function act(operation:string, data:Record<string,unknown>={}){
   finally{pending.value=false}
 }
 function transfer(asset:LibraryAsset,operation:string){if(asset.gid)void act('library_transfer',{gid:asset.gid,operation})}
+async function retryAdmission(){
+  const data=retryAdmissionRequest(selected.value)
+  if(!data||pending.value||selected.value?.transferUnknown)return
+  pending.value=true;issue.value=''
+  try{
+    await splitNative('native_local_models',{action:'library_download',requestData:data})
+    emit('refresh')
+  }catch(e){issue.value=e instanceof Error?e.message:String(e)}
+  finally{pending.value=false}
+}
 </script>
 <template>
 <section class="local-library" data-local-library>
@@ -64,7 +75,8 @@ function transfer(asset:LibraryAsset,operation:string){if(asset.gid)void act('li
     </div>
     <template v-if="['downloading','interrupted'].includes(selected.acquisition||'')">
       <h3>{{t('统一下载')}}</h3>
-      <div v-for="asset in selected.files?.length?selected.files:selected.assetFiles" :key="asset.path" class="ll-row ll-asset"><Download :size="18"/><div>{{asset.repositoryPath||asset.path}}<small>{{asset.completedBytes??t('未知')}} / {{asset.totalBytes??asset.bytes??t('未知')}} B · {{assetStatus(asset.status)}}</small></div><div class="ll-actions"><button v-if="asset.gid&&['active','waiting'].includes(asset.status||'')" class="btn btn--quiet" @click="transfer(asset,'pause')">{{t('暂停')}}</button><button v-if="asset.gid&&['paused','recoverable'].includes(asset.status||'')" class="btn btn--quiet" @click="transfer(asset,'resume')">{{t('继续')}}</button><button v-if="asset.gid&&['error','removed'].includes(asset.status||'')" class="btn btn--quiet" @click="transfer(asset,'retry')">{{t('重试')}}</button><button v-if="asset.gid&&['active','waiting','paused','recoverable'].includes(asset.status||'')" class="btn btn--quiet" @click="transfer(asset,'cancel')">{{t('取消')}}</button><button v-if="asset.gid" class="btn btn--quiet" @click="requestLocalModelDownload(asset.gid)">{{t('查看下载')}}</button></div></div>
+      <div v-for="asset in selected.files?.length?selected.files:selected.assetFiles" :key="asset.path" class="ll-row ll-asset"><Download :size="18"/><div>{{asset.repositoryPath||asset.path}}<small>{{asset.completedBytes??t('未知')}} / {{asset.totalBytes??asset.bytes??t('未知')}} B · {{assetStatus(asset.status)}} <span v-if="asset.error"> · {{asset.error}}</span></small></div><div class="ll-actions"><button v-if="asset.gid&&['active','waiting'].includes(asset.status||'')" class="btn btn--quiet" @click="transfer(asset,'pause')">{{t('暂停')}}</button><button v-if="asset.gid&&['paused','recoverable'].includes(asset.status||'')" class="btn btn--quiet" @click="transfer(asset,'resume')">{{t('继续')}}</button><button v-if="asset.gid&&['error','removed'].includes(asset.status||'')" class="btn btn--quiet" @click="transfer(asset,'retry')">{{t('重试')}}</button><button v-if="asset.gid&&['active','waiting','paused','recoverable'].includes(asset.status||'')" class="btn btn--quiet" @click="transfer(asset,'cancel')">{{t('取消')}}</button><button v-if="!asset.gid&&!asset.reused&&asset.status==='error'&&!selected.transferUnknown&&retryAdmissionRequest(selected)" data-local-retry-admission class="btn btn--quiet" :disabled="pending" @click="retryAdmission">{{t('重新加入')}}</button><button v-if="asset.gid" class="btn btn--quiet" @click="requestLocalModelDownload(asset.gid)">{{t('查看下载')}}</button></div></div>
+      <div v-if="selected.acquisition==='interrupted'&&!selected.transferUnknown" class="ll-actions"><button data-local-remove-interrupted class="btn btn--quiet" :disabled="pending||busy||selected.migration?.state==='moving'||selected.runtimeState==='running'||managedRefs.includes(selected.ref)" @click="confirm='remove'">{{t('仅移除记录')}}</button></div>
     </template>
     <template v-else>
       <h3>{{t('模型文件')}}</h3><p v-if="selected.path">{{selected.path}}</p><p v-else>{{t('由运行引擎或外部服务管理')}}</p>
@@ -76,8 +88,8 @@ function transfer(asset:LibraryAsset,operation:string){if(asset.gid)void act('li
         <button v-if="selected.path" class="btn btn--quiet" :disabled="pending||busy||selected.migration?.state==='moving'||selected.runtimeState==='running'||managedRefs.includes(selected.ref)" @click="confirm='delete'"><Trash2 :size="15"/>{{t('删除模型文件')}}</button>
       </div>
       <p v-if="managedRefs.includes(selected.ref)">{{t('此模型已加入供应商，请先从供应商移除后再删除模型记录。')}}</p>
-      <div v-if="confirm" class="ll-confirm" role="alert"><strong>{{confirm==='delete'?t('永久删除此模型的文件？'):t('仅从库中移除这条记录？')}}</strong><p>{{confirm==='delete'?t('共有配套与其他模型的文件将保留。'):t('原始文件不会删除。')}}</p><div class="ll-actions"><button class="btn btn--quiet" @click="confirm=null">{{t('取消')}}</button><button class="btn btn--primary" :disabled="pending" @click="act('library_remove',{deleteFiles:confirm==='delete'})">{{t('确认')}}</button></div></div>
     </template>
+      <div v-if="confirm" class="ll-confirm" role="alert"><strong>{{confirm==='delete'?t('永久删除此模型的文件？'):t('仅从库中移除这条记录？')}}</strong><p>{{confirm==='delete'?t('共有配套与其他模型的文件将保留。'):t('原始文件不会删除。')}}</p><div class="ll-actions"><button class="btn btn--quiet" @click="confirm=null">{{t('取消')}}</button><button class="btn btn--primary" :disabled="pending" @click="act('library_remove',{deleteFiles:confirm==='delete'})">{{t('确认')}}</button></div></div>
     <p v-if="issue" role="alert">{{issue}}</p>
   </section>
 </section>
@@ -85,5 +97,16 @@ function transfer(asset:LibraryAsset,operation:string){if(asset.gid)void act('li
 <style scoped>
 .local-library{display:grid;gap:20px;min-width:0;container-type:inline-size;--ll-edge:color-mix(in srgb,currentColor 15%,transparent);--ll-paper:var(--theme-model-ink-base,#f9f6f0);--ll-text:var(--theme-model-ink-text,#30242b);--ll-accent:var(--theme-model-ink-accent,#74415c)}
 .local-library h1,.local-library h2,.local-library h3,.local-library p{margin:0}.local-library p,.local-library small{opacity:.76;line-height:1.5;overflow-wrap:anywhere}.local-library small{display:block;font-size:12px;margin-top:4px}.ll-original{object-fit:contain}:global([data-ms-theme-mode=dark] .ll-original){filter:invert(1)}.ll-heading,.ll-bar,.ll-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.ll-heading,.ll-bar{justify-content:space-between}.ll-heading>div{display:grid;gap:9px}.ll-heading h1{font-size:clamp(30px,5cqi,54px);letter-spacing:-.045em;font-weight:560;line-height:1.12}.ll-heading>div>p:first-child{font-size:11px;letter-spacing:.14em}.ll-empty,.ll-hero{border-radius:42px;corner-shape:var(--sunday-g2-corner,superellipse(2));background:var(--ll-paper);color:var(--ll-text);padding:clamp(22px,4cqi,42px);display:grid;gap:14px}.ll-empty{justify-items:center;text-align:center}.ll-hero h2{font-size:clamp(28px,4.5cqi,49px);letter-spacing:-.04em;line-height:1.12;overflow-wrap:anywhere}.ll-hero--long h2{font-size:clamp(23px,3.2cqi,37px);text-wrap:balance}.ll-hero .btn--primary,.ll-empty .btn--primary{background:var(--ll-accent);color:var(--ll-paper);border-color:transparent}.ll-hero .btn--quiet{color:inherit}.ll-row{display:grid;grid-template-columns:26px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid var(--ll-edge);min-width:0;overflow-wrap:anywhere}.ll-asset{grid-template-columns:26px minmax(0,1fr) auto}.ll-name strong{font-weight:550}.ll-detail{border-top:1px solid var(--ll-edge);padding-top:18px;display:grid;gap:15px}.ll-confirm{display:grid;gap:10px;border:1px solid var(--ll-edge);border-radius:18px;padding:18px}.ll-bar input{max-width:100%;padding:8px 10px;background:transparent;color:inherit;font:inherit;border:1px solid var(--ll-edge);border-radius:12px;corner-shape:var(--sunday-g2-corner,superellipse(2))}
+/* Local model names and repository filenames are opaque identifiers. Their
+   min-content widths must never enlarge the entire model library. */
+.local-library,.ll-detail { grid-template-columns: minmax(0,1fr); }
+.ll-detail { min-width: 0; }
+.ll-detail > .ll-bar > :is(h2,span) {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ll-detail > .ll-bar > :is(button,small) { flex: none; }
+.ll-detail > .ll-bar > small { white-space: nowrap; }
 @container(max-width:520px){.ll-row{grid-template-columns:26px minmax(0,1fr)}.ll-row>.ll-actions,.ll-row-status{grid-column:2}.ll-row-status{font-size:12px}}
 </style>

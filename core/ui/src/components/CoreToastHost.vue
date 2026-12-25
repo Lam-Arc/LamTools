@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import { ref } from 'vue'
 import CoreDiagnosticDetails from '@/components/CoreDiagnosticDetails.vue'
 import { coreDiagnosticSummary } from '@/helpers/coreDiagnosticSummary.ts'
@@ -48,6 +49,7 @@ function activate(toast: CoreToast): void {
         <span v-else class="core-toast__text">{{ preview(toast) }}</span>
         <button v-if="hasDetails(toast)" type="button" class="core-toast__details"
           :aria-label="t('查看诊断详情')" @click="openDetails(toast)">{{ t('详情') }}</button>
+        <ErrorFeedback v-if="toast.kind === 'error'" area="Application" :error="toast.rawText ?? toast.text" />
         <button
           type="button"
           class="core-toast__dismiss"

@@ -292,6 +292,8 @@ def create_core_agent_operations(
     runtime_state_store = runtime_state_store or InMemoryRuntimeStateStore()
     runtime_task_registry = runtime_task_registry or default_runtime_task_registry()
     session_store = session_store or InMemorySessionStore()
+    from lamtools_core.plugin_system.persistent_program import runtime_for
+    persistent_programs = runtime_for(session_store)
     kit = member_kit or StaticMemberKit(
         id=spec.member_id,
         display_name=spec.name,
@@ -386,26 +388,50 @@ def create_core_agent_operations(
         _skill_registry_cache["registry"] = registry
         return registry
 
-    def command_plugin_manifests() -> list[Any]:
+    def command_plugin_manifest_inputs() -> tuple[list[Any], list[Any], tuple[Any, ...]]:
+        # Inspect live ownership only on the event loop. The returned manifests
+        # are read-only declarations for this request, not a cache across calls.
         host = getattr(plugin_operations, "plugin_system_host", None)
         if host is None:
-            return []
+            return [], [], ()
         from lamtools_core.plugin_system import plugin_backend_available
 
         handles = getattr(plugin_operations, "plugin_runtimes", [])
-        manifests = [
-            plugin
-            for plugin in host.discover()
-            if plugin_backend_available(plugin, handles)
-        ]
-        # user:“五类是斜杠命令”+v2 插件声明的命令和旧插件进同一张命令表，
-        # 沿用 operation 执行通道，不另开一套。
+        legacy = [plugin for plugin in host.discover() if plugin_backend_available(plugin, handles)]
         v2_host = getattr(catalog, "plugin_system_host", None)
-        if v2_host is not None:
-            from lamtools_core.plugin_system.commands import composer_plugin_handles
+        if v2_host is None:
+            return legacy, [], ()
+        manager = getattr(v2_host, "backend_manager", None)
+        generation = tuple(sorted(getattr(manager, "generation", {}).items()))
+        return legacy, v2_host.runtime_manifests(), generation
 
-            manifests.extend(composer_plugin_handles(v2_host))
-        return manifests
+    async def read_composer_commands(work_root: str | Path):
+        from lamtools_core.plugin_system.commands import composer_plugin_handles_from_manifests
+
+        # Keep service registration (on a cold registry) on the owner loop.
+        # Only capability declaration parsing and catalog file reads run on a
+        # worker; live plugin command merging happens after the worker returns.
+        for _ in range(2):
+            registry = command_skill_registry()
+            legacy, v2_manifests, generation = command_plugin_manifest_inputs()
+
+            def build():
+                return build_composer_command_catalog(
+                    core_roots=resolved_command_core_roots,
+                    member_roots=resolved_command_member_roots,
+                    work_root=work_root,
+                    skill_registry=registry,
+                    skill_state_store=command_skill_state_store,
+                    plugin_manifests=[*legacy, *composer_plugin_handles_from_manifests(v2_manifests)],
+                )
+
+            commands = await asyncio.to_thread(build)
+            # A plugin can be disabled, reloaded or replaced while we parse.
+            # Re-check the live snapshot before serving or executing commands;
+            # never dispatch a stale effect-only or operation definition.
+            if command_plugin_manifest_inputs() == (legacy, v2_manifests, generation):
+                return commands
+        raise RuntimeError("Plugin commands changed while reading the catalog; retry")
 
     # The live input hooks and command.catalog must resolve skills from the
     # same roots.  Keep the factory on the operation catalog as a small seam
@@ -853,6 +879,7 @@ def create_core_agent_operations(
             try:
                 kernel = create_kernel(
                     kit=CoreBaseAgentKit(
+                        persistent_programs=persistent_programs,
                         work_root=runtime_work_root,
                         config=CoreBaseAgentConfig(
                             agent_id=spec.id,
@@ -1926,6 +1953,7 @@ def create_core_agent_operations(
                     ))
                     kernel = create_kernel(
                         kit=CoreBaseAgentKit(
+                            persistent_programs=persistent_programs,
                             work_root=runtime_work_root,
                             config=CoreBaseAgentConfig(
                                 agent_id=spec.id,
@@ -2394,6 +2422,7 @@ def create_core_agent_operations(
                 )
                 kernel = create_kernel(
                     kit=CoreBaseAgentKit(
+                        persistent_programs=persistent_programs,
                         work_root=runtime_work_root,
                         config=CoreBaseAgentConfig(
                             agent_id=spec.id,
@@ -2567,15 +2596,10 @@ def create_core_agent_operations(
         # user:“setup/constant 打不开了”+(命令目录要扫技能目录、读插件清单、解析 JSON，
         # 这些同步文件工作不能再跑在事件循环上：一次冷扫描曾阻塞 39.8 秒，
         # 健康检查、会话读取全部跟着排队。放进工作线程，事件循环继续服务)。
-        commands = await asyncio.to_thread(
-            build_composer_command_catalog,
-            core_roots=resolved_command_core_roots,
-            member_roots=resolved_command_member_roots,
-            work_root=work_root,
-            skill_registry=command_skill_registry(),
-            skill_state_store=command_skill_state_store,
-            plugin_manifests=command_plugin_manifests(),
-        )
+        try:
+            commands = await read_composer_commands(work_root)
+        except RuntimeError as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(
             name="command.catalog",
             payload={"commands": [command.to_dict() for command in merge_owned_commands(commands, request.payload)]},
@@ -2597,15 +2621,12 @@ def create_core_agent_operations(
                 payload={"error": "thread_id and command are required"},
             )
         # 同 command_catalog：执行命令也要建目录，同样不能堵事件循环。
-        available_commands = await asyncio.to_thread(
-            build_composer_command_catalog,
-            core_roots=resolved_command_core_roots,
-            member_roots=resolved_command_member_roots,
-            work_root=request.payload.get("work_root") or request.payload.get("workRoot") or paths.work_root,
-            skill_registry=command_skill_registry(),
-            skill_state_store=command_skill_state_store,
-            plugin_manifests=command_plugin_manifests(),
-        )
+        try:
+            available_commands = await read_composer_commands(
+                request.payload.get("work_root") or request.payload.get("workRoot") or paths.work_root
+            )
+        except RuntimeError as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         available = {
             item.name: item
             for item in merge_owned_commands(available_commands, request.payload)

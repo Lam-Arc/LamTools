@@ -18,7 +18,6 @@ from PIL import Image, ImageDraw, ImageFont, ImageStat
 from ..computer_use import capture, win32
 
 Bounds = tuple[int, int, int, int]
-MAX_LONG_SIDE = 896
 SAMPLE_INTERVAL = .26
 # A copy already delivered more recently than this can be reused. The normal
 # ticker updates faster; this short gap also avoids re-capture during HTTP setup.
@@ -122,12 +121,8 @@ def current_window(sample: Sample, *, tick: int | None = None) -> win32.WindowIn
 
 
 def frame_size(width: int, height: int) -> tuple[int, int]:
-    longest = max(width, height)
-    if longest <= MAX_LONG_SIDE:
-        return width, height
-    # Integer rounding matches the former native monitor sampler.
-    return tuple(max(1, (side * MAX_LONG_SIDE + longest // 2) // longest)
-                 for side in (width, height))
+    # Keep physical pixels: model observations and input coordinates share this size.
+    return width, height
 
 
 # user: realtime mode automatically composites the coordinate grid on full-screen frames.

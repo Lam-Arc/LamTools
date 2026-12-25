@@ -95,6 +95,11 @@ function remaining(task) {
   if (!Number.isFinite(seconds) || seconds <= 0) return "";
   return seconds < 60 ? t("约 {count} 秒", { count: Math.ceil(seconds) }) : t("约 {count} 分钟", { count: Math.ceil(seconds / 60) });
 }
+// Per-task speed and queue position are aria2 operations, not pinned HTTP actions.
+// Older aria2 rows may have no explicit backend field.
+function canTuneTask(task) {
+  return task.backend !== "pinned_http" && ["active", "waiting", "paused"].includes(task.status);
+}
 function limitOptions(task) {
   const current = task.bytes_per_second;
   if (current == null || speedOptions.value.some(({ value }) => value === String(current))) return speedOptions.value;
@@ -140,7 +145,9 @@ function dropped(event) {
   props.session.notice = "链接已填入，点「加入下载」";
 }
 async function action(task, action) {
-  if (task.status === "recoverable" && action === "resume") {
+  // Pinned HTTP leases resume by their own stable GID; aria2 recovery restores
+  // native tasks only and must not gate unrelated pinned downloads.
+  if (task.backend !== "pinned_http" && task.status === "recoverable" && action === "resume") {
     const recovered = await props.session.run("transfer.recover", {});
     if (!recovered || recovered.cancelled) return;
   }
@@ -288,9 +295,9 @@ async function saveSettings() {
         </div>
         <div v-if="expanded === task.gid" class="download-row__expanded">
           <div class="download-detail-path"><span>{{ t('保存到') }}</span><b>{{ task.directory || defaultDir }}</b></div>
-          <div class="download-detail-controls">
-            <span v-if="['active','waiting','paused'].includes(task.status)">{{ t('单任务限速') }}</span><UiSelect v-if="['active','waiting','paused'].includes(task.status)" :model-value="task.bytes_per_second == null ? '' : String(task.bytes_per_second)" :placeholder="t('未读取')" :options="limitOptions(task)" :disabled="Boolean(session.busy) || Boolean(pendingLimits[task.gid])" :aria-label="t('下载速度限制')" data-transfer-task-limit :menu-min-width="120" @update:model-value="limit(task, $event)" />
-            <button v-if="task.status === 'waiting'" class="btn btn--ghost" :disabled="Boolean(session.busy)" @click="action(task, 'first')"><ArrowUp :size="13" />{{ t('优先下载') }}</button>
+          <div v-if="canTuneTask(task) || task.status === 'complete'" class="download-detail-controls">
+            <span v-if="canTuneTask(task)">{{ t('单任务限速') }}</span><UiSelect v-if="canTuneTask(task)" :model-value="task.bytes_per_second == null ? '' : String(task.bytes_per_second)" :placeholder="t('未读取')" :options="limitOptions(task)" :disabled="Boolean(session.busy) || Boolean(pendingLimits[task.gid])" :aria-label="t('下载速度限制')" data-transfer-task-limit :menu-min-width="120" @update:model-value="limit(task, $event)" />
+            <button v-if="canTuneTask(task) && task.status === 'waiting'" class="btn btn--ghost" :disabled="Boolean(session.busy)" @click="action(task, 'first')"><ArrowUp :size="13" />{{ t('优先下载') }}</button>
             <button v-if="task.status === 'complete'" class="btn btn--ghost" @click="verify(task)"><ShieldCheck :size="13" />{{ t('校验文件') }}</button>
           </div>
         </div>

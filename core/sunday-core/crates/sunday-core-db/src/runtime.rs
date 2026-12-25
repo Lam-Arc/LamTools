@@ -1032,6 +1032,35 @@ pub fn events_list_after(
     after_seq: i64,
     limit: i64,
 ) -> Result<Value, DbError> {
+    events_list_after_with_replay_hint(engine, thread_id, after_seq, limit, None)
+}
+
+// UTF-8 length of decoded JSON string values is a strict lower bound on
+// their compact JSON representation in Python (escaping may increase it).
+// Ignore keys, punctuation, numbers and other scalars; a non-object payload
+// is not counted because Python's dict conversion can collapse its contents.
+fn string_value_bytes(value: &Value) -> usize {
+    match value {
+        Value::String(s) => s.len(),
+        Value::Array(values) => values
+            .iter()
+            .map(string_value_bytes)
+            .fold(0usize, usize::saturating_add),
+        Value::Object(values) => values
+            .values()
+            .map(string_value_bytes)
+            .fold(0usize, usize::saturating_add),
+        _ => 0,
+    }
+}
+
+pub fn events_list_after_with_replay_hint(
+    engine: &DbEngine,
+    thread_id: &str,
+    after_seq: i64,
+    limit: i64,
+    replay_page_bytes: Option<usize>,
+) -> Result<Value, DbError> {
     engine.read(|conn| {
         let sql = format!(
             "SELECT {EVENT_COLS} FROM core_app_events \
@@ -1040,8 +1069,21 @@ pub fn events_list_after(
         let mut stmt = conn.prepare_cached(&sql)?;
         let mut rows = stmt.query(params![thread_id, after_seq, limit.max(1)])?;
         let mut out = Vec::new();
+        let mut lower_bound = 0usize;
         while let Some(row) = rows.next()? {
-            out.push(event_from_row(row)?);
+            let event = event_from_row(row)?;
+            if replay_page_bytes.is_some() {
+                if let Some(payload) = event.get("payload").filter(|value| value.is_object()) {
+                    lower_bound = lower_bound.saturating_add(string_value_bytes(payload));
+                }
+            }
+            out.push(event);
+            // Keep the crossing row so Python can still make the exact byte,
+            // sequence-gap, has_more and snapshot_required decisions. Never
+            // truncate at equality; the undecorated bound can underestimate.
+            if replay_page_bytes.is_some_and(|budget| lower_bound > budget) {
+                break;
+            }
         }
         Ok(Value::Array(out))
     })

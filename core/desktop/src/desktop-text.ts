@@ -6,9 +6,10 @@ import { paintRealtimeEntrance, type RealtimeEntranceState } from './realtime-en
 import { createHoverSpace } from './subtitle-hover-space'
 import { createRealtimeSubtitleBackdrop } from './subtitle-backdrop'
 import { createRealtimeSubtitleWidth } from './subtitle-width'
+import { captionMarkdown } from '../../ui/src/speech/captionMarkdown'
 
 interface Timed { text: string; starts_at: number; ends_at: number }
-interface SubtitlePage extends Timed { full_at: number; fade_at: number; entrance: boolean; awaiting_playback?: boolean }
+interface SubtitlePage extends Timed { full_at: number; fade_at: number; entrance: boolean; awaiting_playback?: boolean; realtime_latest?: boolean }
 interface Shape {
   tag: string
   attrs: Record<string, string>
@@ -19,7 +20,8 @@ interface Projection {
   left: number; top: number; width: number; height: number; image_width: number; image_height: number
 }
 interface State {
-  realtime_sharing?: { subtitle_divider?: boolean; subtitle_session?: string; subtitle_backdrop?: boolean }
+  realtime_sharing?: { subtitle_divider?: boolean; subtitle_session?: string; subtitle_backdrop?: boolean; tool_busy?: boolean }
+  realtime_caption_revision?: number
   realtime_intro?: RealtimeEntranceState
   subtitle: { pages: SubtitlePage[]; listening?: SubtitleListening } | null
   canvas: { id: string; shapes: Shape[]; expires_at: number; projection?: Projection } | null
@@ -42,10 +44,26 @@ let renderedId = ''
 let layerEndpoint: URL | null = null
 let dismissed = ''
 let state: State = { subtitle: null, danmaku: null, canvas: null }
+let captionRevision = -1
+let pushedCaption: SubtitlePage | null | undefined
+function acceptCaption(revision: number, page: SubtitlePage | null): void {
+  if (!Number.isSafeInteger(revision) || revision < captionRevision) return
+  captionRevision = revision
+  pushedCaption = page
+}
 const nodes = new Map<string, HTMLElement>()
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 let previousPage: Timed | undefined
 let pageGlyphs: string[] = []
+let renderedText = ''
+let renderedMarkdown = false
+function paintWords(text: string, markdown: boolean): void {
+  if (renderedText === text && renderedMarkdown === markdown) return
+  renderedText = text
+  renderedMarkdown = markdown
+  if (markdown) words.replaceChildren(captionMarkdown(text))
+  else words.textContent = text
+}
 
 function drawShape(shape: Shape, parent: SVGElement, depth = 0): void {
   if (depth > 6 || !shape || !tags.has(shape.tag)) return
@@ -131,18 +149,21 @@ function render(): void {
   // user:“TTS 完成后，字幕再关闭 time=max（音频，长度补偿时间）”+(音频尚未结束时即使本机轮询有延迟，也不提前淡出)
   const listening = state.subtitle?.listening
   const captionNow = listening && !listening.realtime ? listening.frozen_at : now
-  const page = state.subtitle?.pages.find(p => captionNow >= p.starts_at && (p.awaiting_playback || captionNow < p.ends_at))
+  const polledPage = state.subtitle?.pages.find(p => captionNow >= p.starts_at && (p.realtime_latest || p.awaiting_playback || captionNow < p.ends_at))
+  const page = pushedCaption === undefined ? polledPage :
+    pushedCaption ?? (polledPage?.realtime_latest ? undefined : polledPage)
   const entering = paintEntrance(state.realtime_intro, now, reduced.matches, Boolean(page || listening))
   // user:“只要有中间那个横线 就代表现在是实时模式”+(删除左上共享标签；原生层仍按原共享、开场和字幕状态显示。)
   const persistentDivider = state.realtime_sharing?.subtitle_divider === true
   divider.toggleAttribute('data-realtime', persistentDivider)
+  divider.toggleAttribute('data-tool-busy', !entering && persistentDivider &&
+    !listening && state.realtime_sharing?.tool_busy === true)
   subtitle.hidden = entering || (!page && !listening && !persistentDivider)
-  setBackdropActive(!entering && persistentDivider && state.realtime_sharing?.subtitle_backdrop === true)
   watchSubtitleSpace?.(!entering && persistentDivider ? state.realtime_sharing?.subtitle_session : undefined)
   const spoken = paintListening(listening, now, reduced.matches)
-  sizeRealtimeDivider(!entering && persistentDivider, page?.text ?? '', spoken, reduced.matches)
+  sizeRealtimeDivider(!entering && persistentDivider, page?.text ?? '', spoken, reduced.matches, page?.realtime_latest === true)
   if (!page) {
-    if (words.textContent) words.textContent = ''
+    paintWords('', false)
     words.style.opacity = ''
     subtitle.style.opacity = '1'
     subtitle.style.setProperty('--rise-offset', '0px')
@@ -160,7 +181,7 @@ function render(): void {
     subtitle.style.setProperty('--clover-opacity', String(rise))
     subtitle.style.setProperty('--line-expand', String(lines))
     const fadeOpacity = page.awaiting_playback || captionNow < page.fade_at ? 1 : (page.ends_at - captionNow) / (page.ends_at - page.fade_at)
-    const captionOpacity = String(reduced.matches ? 1 : Math.min(age / .24, fadeOpacity, 1))
+    const captionOpacity = String(reduced.matches || page.realtime_latest ? 1 : Math.min(age / .24, fadeOpacity, 1))
     // Keep the existing text fade without fading the realtime divider with it.
     const keepDivider = Boolean(listening) || persistentDivider
     subtitle.style.opacity = keepDivider ? '1' : captionOpacity
@@ -168,8 +189,10 @@ function render(): void {
     const count = reduced.matches || captionNow >= page.full_at ? pageGlyphs.length
       : Math.min(pageGlyphs.length - 1, Math.ceil(Math.max(0, age - (entrance ? .52 : 0)) * 35))
     const text = pageGlyphs.slice(0, count).join('')
-    if (words.textContent !== text) words.textContent = text
+    paintWords(text, page.realtime_latest === true)
   }
+  setBackdropActive(!entering && persistentDivider && state.realtime_sharing?.subtitle_backdrop === true,
+    Boolean(words.textContent?.trim() || spoken?.trim()), reduced.matches)
   previousPage = page
   const used = new Set<string>()
   for (const item of state.danmaku?.items.filter(timed) ?? []) {
@@ -204,6 +227,17 @@ async function initialize(): Promise<void> {
   if (base.protocol !== 'http:' || base.hostname !== '127.0.0.1') return
   void listen<string>('desktop-presets://dismiss-canvas', ({ payload }) => { dismissed = payload }).catch(() => undefined)
   const url = new URL('/api/core/overlay/presets', base)
+  // Push the real model's latest accumulated text through an open local SSE
+  // connection. The next animation frame paints it; polling remains a recovery
+  // path for older Cores and all unrelated desktop-overlay state.
+  const captionEvents = new EventSource(new URL('/api/core/overlay/presets/realtime-captions', base))
+  captionEvents.onmessage = ({data}) => {
+    try {
+      const event = JSON.parse(data) as { revision: number; page: SubtitlePage | null }
+      acceptCaption(event.revision, event.page)
+    } catch { /* Keep the last confirmed caption; polling reconciles. */ }
+  }
+  window.addEventListener('pagehide', () => captionEvents.close(), {once:true})
   const realtime = new URL('/api/core/realtime', base)
   watchSubtitleSpace = createHoverSpace(() => {
     const box = divider.getBoundingClientRect()
@@ -219,10 +253,18 @@ async function initialize(): Promise<void> {
     try {
       const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(650) })
       if (!response.ok) throw new Error('Desktop text state unavailable')
-      state = await response.json() as State
+      const next = await response.json() as State
+      if (typeof next.realtime_caption_revision === 'number' && next.realtime_caption_revision > captionRevision) {
+        acceptCaption(next.realtime_caption_revision, next.subtitle?.pages.find(p => p.realtime_latest) ?? null)
+      }
+      state = next
       updateDrawing(Date.now() / 1000) // No frame clock or animation-end event required for a receipt.
     } catch {
-      state = { subtitle: null, danmaku: null, canvas: null }
+      // A failed fetch is not a realtime session exit. Preserve the confirmed
+      // overlay state until a successful response announces its disappearance.
+      if (!state.realtime_sharing?.subtitle_divider && !state.realtime_intro) {
+        state = { subtitle: null, danmaku: null, canvas: null }
+      }
     }
     setTimeout(() => void poll(), 230)
   }

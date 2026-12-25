@@ -5,7 +5,10 @@
         <h2>Sunday API</h2>
         <p>使用一个 API Key 从外部调用 Sunday 的能力和已启用的模型。</p>
       </div>
-      <span class="api-availability"><SundayStatusMark :kind="base ? 'success' : 'notice'" :size="16" />{{ base ? '已就绪' : '等待连接' }}</span>
+      <span class="api-availability" role="status">
+        <SundayStatusMark :kind="base ? 'success' : messageError ? 'error' : 'loading'" :size="16" />
+        {{ base ? t('已就绪') : messageError ? t('连接异常') : t('正在连接') }}
+      </span>
     </header>
     <div v-if="base" class="api-endpoints">
       <label>模型接口 <code>{{ base }}/v1</code></label>
@@ -27,13 +30,17 @@
         <button type="button" :disabled="busy" @click="exportSkills">导出全部 Skills</button>
       </div>
     </div>
-    <p role="status" v-if="message" class="api-message">{{ message }}</p>
+    <p v-if="message" :role="messageError ? 'alert' : 'status'" class="api-message" :class="{ 'api-message--error': messageError }">{{ message }}</p>
+    <div v-if="!base && statusAttempted" class="api-actions">
+      <button type="button" data-api-retry :disabled="busy" @click="refreshStatus">{{ busy ? t('正在连接') : t('重试') }}</button>
+    </div>
   </section>
 </template>
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { splitNative } from '@/split/native'
+import { t } from '@/i18n/index'
 type Result = { base_url?: string; key_file?: string; api_key?: string; saved?: string; cancelled?: boolean }
 const base = ref('')
 const keyFile = ref('')
@@ -41,6 +48,8 @@ const key = ref('')
 const busy = ref(false)
 const rotateArmed = ref(false)
 const message = ref('')
+const messageError = ref(false)
+const statusAttempted = ref(false)
 let alive = true
 async function request(action: 'status' | 'reveal' | 'rotate' | 'export_skills') {
   const result = await splitNative<Result>('native_sunday_api', { action })
@@ -53,9 +62,17 @@ async function run(action: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
   message.value = ''
+  messageError.value = false
   try { await action() }
-  catch (error) { if (alive) message.value = String(error) }
+  catch (error) { if (alive) { message.value = String(error); messageError.value = true } }
   finally { busy.value = false }
+}
+function refreshStatus() {
+  if (busy.value) return
+  void run(async () => {
+    await request('status')
+    if (alive && !base.value) throw Error('Sunday API 地址不可用')
+  }).finally(() => { if (alive) statusAttempted.value = true })
 }
 function showKey() {
   if (key.value) { key.value = ''; return }
@@ -93,7 +110,7 @@ function exportSkills() {
     if (alive && result.saved) message.value = '已导出：' + result.saved
   })
 }
-onMounted(() => void run(async () => { await request('status') }))
+onMounted(refreshStatus)
 onBeforeUnmount(() => { alive = false; key.value = '' })
 </script>
 <style scoped>
@@ -106,4 +123,14 @@ code,input{display:block;box-sizing:border-box;width:100%;font:inherit;font-fami
 .api-actions,.api-rotate{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 button{font:inherit;font-size:13px;color:inherit;border:1px solid var(--border-color,#7774);background:var(--surface-muted,#8881);padding:9px 14px;border-radius:10px;cursor:pointer}
 button:disabled{opacity:.5;cursor:default}.api-rotate{font-size:13px}.api-message{font-size:13px}
+/* Export paths and diagnostic identifiers can be longer than the settings pane. */
+.sunday-api-settings,.api-endpoints,.api-endpoints label { grid-template-columns: minmax(0,1fr); min-width: 0; }
+.sunday-api-settings header > div,code,input { min-width: 0; }
+.sunday-api-settings header > div,.api-message,code { overflow-wrap: break-word; overflow-wrap: anywhere; }
+.api-availability { flex: none; }
+.api-message { white-space: pre-wrap; }
+.api-message--error {
+  opacity: 1;
+  color: color-mix(in srgb,var(--red) 35%,var(--settings-main-text,var(--theme-main-text)));
+}
 </style>

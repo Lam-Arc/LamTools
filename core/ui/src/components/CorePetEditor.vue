@@ -19,7 +19,7 @@ function enqueueEditorWrite<T>(work: () => Promise<T>): Promise<T> {
  *  Ping 面板写的是同一份文件，所有窗口收到 config-changed 后重读。)
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { defaultConfig, DEFAULT_PING_PROMPTS, type PetConfigV1, type PingSectorConfig } from '@/pet/config.ts'
+import { activePingHotkey, defaultConfig, DEFAULT_PING_PROMPTS, type PetConfigV1, type PingSectorConfig } from '@/pet/config.ts'
 import { hasPetConfigAccess, patchPetConfig, readPetConfig, updatePetConfig } from '@/pet/configFile.ts'
 import PetHotkeyField from '@/pet/ui/PetHotkeyField.vue'
 import UiSelect from '@/components/UiSelect.vue'
@@ -195,7 +195,7 @@ function setPingField(key: string, value: unknown): void {
   queuePatch({ ping: { [key]: value } })
   if (key === 'hotkey' && !props.preview) {
     void import('@tauri-apps/api/core')
-      .then(({ invoke }) => invoke('pet_hotkey_set', { accelerator: value }))
+      .then(({ invoke }) => invoke('pet_hotkey_set', { accelerator: activePingHotkey(config.ping) }))
       .catch(() => undefined)
   }
 }

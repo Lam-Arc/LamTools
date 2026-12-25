@@ -562,8 +562,12 @@ class AppPersistenceHost:
         thread_id: str,
         after_seq: int = 0,
         limit: int = 500,
+        replay_page_bytes: int | None = None,
     ) -> list[AppEventEnvelope]:
-        return await self.event_store.list_after(db, thread_id=thread_id, after_seq=after_seq, limit=limit)
+        kwargs = {"replay_page_bytes": replay_page_bytes} if replay_page_bytes is not None else {}
+        return await self.event_store.list_after(
+            db, thread_id=thread_id, after_seq=after_seq, limit=limit, **kwargs,
+        )
 
     async def list_thread(
         self,

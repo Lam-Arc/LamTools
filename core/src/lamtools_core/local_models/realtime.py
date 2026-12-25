@@ -101,6 +101,9 @@ class Realtime:
         self.main_agent_factory = main_agent_factory
         self.selected_model_factory = selected_model_factory
         self.subtitle = subtitle
+        subtitle_owner = getattr(subtitle, "__self__", None)
+        self.clear_subtitle = getattr(subtitle_owner, "clear_realtime_caption", lambda: None)
+        self.preview_subtitle = getattr(subtitle_owner, "preview_realtime_reply", None)
         self.speech_control = speech_control
         self.speech_stopped = speech_stopped
         self.session: Conversation | None = None
@@ -116,6 +119,10 @@ class Realtime:
         except LocalModelUnavailableError:
             raise HTTPException(409, "本地模型已停止。请启动后再进入实时模式。") from None
         return endpoint
+
+    def emit_partial(self, session: Conversation, text: str, part_id: str) -> None:
+        if self.session is session and self.preview_subtitle is not None:
+            self.preview_subtitle(text, part_id=part_id)
 
     def emit(self, session: Conversation, text: str) -> None:
         if self.session is not session:
@@ -152,6 +159,7 @@ class Realtime:
         if session is None or (expected is not None and session is not expected):
             return
         self.session = None
+        self.clear_subtitle()
         session.stop_holding_display()
         self.stopping = True
         _trace("stop")
@@ -359,12 +367,11 @@ class Realtime:
                     session.aligned_seen.add(marker_ms)
                 elif reason == "turn_end":
                     session.aligned_ended = True
-                whole_turn = reason == "turn_end" and session.aligned_offset == 0
                 session.aligned_offset = offset
                 # STT only publishes speech. The standard agent consumes it on
                 # its own schedule; no video decode is on this path.
                 session.main_agent.accept(f"speech:{turn}:{reason}:{marker_ms}:{offset}", text,
-                                          whole_turn=whole_turn, turn=turn, reason=reason,
+                                          turn=turn, reason=reason,
                                           offset=offset, audio_ms=marker_ms)
                 speech_receipt = {"turn": turn, "offset": offset}
                 session.telemetry.setdefault("firstStableAt", _ms())

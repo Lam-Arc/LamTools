@@ -148,14 +148,16 @@ def test_realtime_owned_lease_outlives_old_sixty_seconds_twelve_steps_and_revoke
     assert exc.value.reason == "session_deadline"
 
 
-def test_real_time_lease_cannot_reuse_manual_takeover(monkeypatch):
+def test_real_time_lease_survives_ordinary_user_input(monkeypatch):
     from lamtools_core.computer_use import session
     monkeypatch.setattr(session, "_current", None)
     realtime = session.start_realtime("动作", authority=lambda:True)
     monkeypatch.setattr(session.Session, "user_took_over", lambda _:True)
+    assert realtime.run_input("key", lambda: "delivered") == "delivered"
+    assert realtime.state == "running" and not realtime.stopped_by_user
+    realtime.stop("explicit user stop", by_user=True)
     with pytest.raises(session.StoppedByUser):
-        realtime.run_input("key", lambda:pytest.fail("manual takeover leaked a key"))
-    assert realtime.stopped_by_user
+        realtime.run_input("key", lambda:pytest.fail("explicit stop leaked a key"))
 
 @pytest.mark.asyncio
 async def test_nonbrowser_native_destination_does_not_support_combined_browser_submit(monkeypatch):
@@ -192,7 +194,7 @@ async def test_real_native_terminal_window_is_not_a_generic_input_route(monkeypa
     monkeypatch.setattr(native, "_display_matches", lambda:True)
     monkeypatch.setattr(desktop.win32, "foreground_window", lambda:11)
     monkeypatch.setattr(desktop, "_has_foreground_on", lambda *_: SimpleNamespace(class_name="ConsoleWindowClass"))
-    async def send(call, *, work_root, cancel_before_input):
+    async def send(call, *, work_root, cancel_before_input, expected_session):
         assert cancel_before_input()
         return ToolResult(call.id, call.name, "failed", content="not sent")
     monkeypatch.setattr(desktop.tools, "handle", send)

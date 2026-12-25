@@ -327,6 +327,21 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
 ]
 
 
+// The Android guest has a curated catalog, not the desktop's expanded directory.
+// Shared onboarding still needs the same explicit selection contract for models
+// in that catalog; do not admit unknown entries or enable unsupported providers.
+export function presetWithDefaultModel(preset: ProviderPreset, modelId: string): ProviderPreset {
+  if (!modelId || modelId === preset.defaultModelId) return preset
+  const existing = preset.models.find(item => item.modelId === modelId)
+  if (!existing) return preset
+  const models = preset.models.map(item => {
+    if (item === existing) return { ...item, enabled: true }
+    if (item.enabled && item.modelId !== preset.defaultModelId) return { ...item, enabled: false }
+    return item
+  })
+  return { ...preset, defaultModelId: modelId, models }
+}
+
 // user:“最好别看命名，去看 iD”+(保留版本号和具体变体，只规整 ID 的常用写法。)
 function normalizeModelId(value: string): string {
   return value.trim().toLowerCase().replace(/[\s_]+/g, '-')

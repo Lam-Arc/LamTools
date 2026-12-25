@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import { computed, inject, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { AudioLines, ArrowDownToLine, Check, LoaderCircle, Mic, Package, RefreshCw, Square, Volume2 } from 'lucide-vue-next'
 import { hasSplitNative, splitNative } from '@/split/native'
@@ -193,6 +194,7 @@ function actionText(row: ManagedDownloadRow) {
           </div>
           <p v-if="(row.id === 'update' && update.installError.value) || actionIssues[row.id] || (row.stage === 'failed' && row.issue)" class="download-error" role="alert">
             {{ actionIssues[row.id] || (row.id === 'update' ? row.issue : issueText(row.issue)) }}
+            <ErrorFeedback :area="'Downloads / ' + row.id" :error="actionIssues[row.id] || row.issue || (row.id === 'update' ? update.installError.value : '')" />
           </p>
         </div>
         <div class="download-row__actions">

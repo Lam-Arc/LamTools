@@ -600,8 +600,11 @@ class CoreBaseAgentKit:
         plugin_agents: list[Any] | None = None,
         plugin_context_files: list[dict[str, Any]] | None = None,
         prompt_waterfall: Any | None = None,
+        persistent_programs: Any | None = None,
     ) -> None:
         self.work_root = Path(work_root).resolve()
+        from lamtools_core.plugin_system.program_access import PersistentProgramRuntime
+        self.persistent_programs = persistent_programs or PersistentProgramRuntime()
         self.config = config or CoreBaseAgentConfig()
         self.plugin_agents = list(plugin_agents or [])
         self._custom_prompt_turn: tuple[str, str] | None = None
@@ -1678,16 +1681,56 @@ class CoreBaseAgentKit:
             # phantom parent item that no transcript row owns.
             call.metadata["parent_run_id"] = state.run_id
             call.metadata["parent_turn_id"] = str(state.metadata.get("turn_id") or state.run_id)
-        result = await self.toolbox.execute(
-            call,
-            ToolContext(
-                session_id=state.session_id,
-                run_id=state.run_id,
-                work_root=str(self.work_root),
-                state=state,
-                metadata=evidence_context_metadata(state),
-            ),
+        tool_context = ToolContext(
+            session_id=state.session_id,
+            run_id=state.run_id,
+            work_root=str(self.work_root),
+            state=state,
+            metadata=evidence_context_metadata(state),
         )
+        if call.name == "run_code":
+            import asyncio
+            from uuid import uuid4
+            from lamtools_core.plugin_system.persistent_program import bind_program_host, PROGRAM_HOST_TOOLS, current_program_cancelled
+            from lamtools_core.runtime.execution_guard import execution_revoked_reason
+            desktop_lease = None
+
+            async def invoke(name, arguments):
+                nonlocal desktop_lease
+                # A fresh call has no approval or model-controlled identity.
+                # The existing Agent route rechecks current visibility and
+                # the toolbox runs the normal permission/approval gate.
+                if current_program_cancelled():
+                    return {"status": "blocked", "error": "Program execution revoked"}
+                if name not in PROGRAM_HOST_TOOLS:
+                    return {"status": "blocked", "error": f"Tool {name!r} is not a host-registered program capability"}
+                meta = {"programmatic_call": True}
+                if name == "computer_use":
+                    # This is a borrow of the same session's already running
+                    # tool, not authority to open/start/replace a desktop task.
+                    from lamtools_core.computer_use import session as desktop_sessions
+                    active = desktop_sessions.current()
+                    if (active is None or active.owner_scope != state.session_id
+                            or (desktop_lease is not None and active is not desktop_lease)):
+                        return {"status": "blocked", "error": "The program's selected desktop task is not active in this session."}
+                    desktop_lease = active
+                    meta["program_desktop_task"] = active.task_id
+                child = ToolCall(id=uuid4().hex, name=name, arguments=arguments, metadata=meta)
+                return (await self.execute_tool(state, child)).to_dict()
+
+            async def release_program_resources(receipts):
+                if desktop_lease is None:
+                    return None
+                released = await asyncio.to_thread(desktop_lease.release_held_inputs)
+                if any(r.get("delivery") == "failed" for r in released):
+                    raise RuntimeError("The original desktop controller could not confirm releasing all its held inputs.")
+                return {"released_inputs": len(released)} if released else None
+
+            with bind_program_host(self.persistent_programs, state.session_id, invoke,
+                                   cancelled=execution_revoked_reason, on_abort=release_program_resources):
+                result = await self.toolbox.execute(call, tool_context)
+        else:
+            result = await self.toolbox.execute(call, tool_context)
         await self._post_dispatch(state, call, result)
         return result
 
@@ -2213,6 +2256,7 @@ def assemble_core_agent_plugins(
         shared_host,
     )
     from lamtools_core.plugin_system.backend_runtime import register_manager
+    from lamtools_core.plugin_system.capabilities import assemble_capabilities
     from lamtools_core.plugin_system.hooks import HookTrustStore, load_all_hooks
     from lamtools_core.plugin_system.hook_engine import HookEngine
     from lamtools_core.plugin_system.paths import bundled_plugins_dir
@@ -2282,7 +2326,10 @@ def assemble_core_agent_plugins(
 
     runtime = PluginSystemRuntime(host)
     active_manifests = host.runtime_manifests()
-    artifacts = runtime.assemble(manifests=active_manifests)
+    # Artifacts and plugin hooks consume the same active-manifest declarations.
+    # Parse once for this assembly, retaining fresh discovery and lifecycle checks.
+    active_capabilities = assemble_capabilities(active_manifests)
+    artifacts = runtime.assemble(manifests=active_manifests, assembly=active_capabilities)
     plugin_runtime_specs.extend(artifacts.tools)
     plugin_agents = runtime.agents(manifests=active_manifests).agents
     plugin_context_files = [
@@ -2345,6 +2392,7 @@ def assemble_core_agent_plugins(
         project_root=work_root,
         trust_store=HookTrustStore(Path(data_dir) / "hook_trust.json"),
         manifests=active_manifests,
+        assembly=active_capabilities,
     )
     return {
         "plugins": manifests,

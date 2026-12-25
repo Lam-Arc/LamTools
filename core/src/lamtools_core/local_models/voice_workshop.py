@@ -1051,7 +1051,9 @@ class VoiceWorkshop:
             if kind == "workshop_apply" and fields == {"kind", "voice"}:
                 if not await asyncio.to_thread(self.voice_config, req["voice"]):
                     return _problem("missing")
-                return await asyncio.to_thread(self._status)
+                # This action succeeded even if an unrelated earlier training failed.
+                # Keep that failure in workshop_status, not in the apply receipt.
+                return {**await asyncio.to_thread(self._status), "issue": ""}
         except ValueError as exc:
             code = str(exc)
             return _problem(code if code in {"invalid", "few_samples", "space", "integrity"} else "invalid")

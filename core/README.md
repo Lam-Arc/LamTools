@@ -24,6 +24,22 @@
 
 新成员（LamEditor/LamMate/LamButler 等）接入 Core 的最小清单见 [docs/new-member-core-onboarding.md](docs/new-member-core-onboarding.md)。
 
+## 通用 Agent 程序工具 `run_code`
+
+这是 Core Agent 的工具，不是桌面插件，也不会启动第二个 Agent。用类 Python 的数据语法做计算、保留变量、串联本回合可用的工具。无需另装 Python 或 Node。普通对话、子 Agent 和实时会话分别保有自己的内存，不能借用彼此的工具或变量。
+
+例如，当前工作区的 `number.txt` 内容是 `7`。第一次调用可传：
+
+```json
+{"tools":["read_file"],"source":"r = tool(\"read_file\", {\"path\":\"number.txt\"})\nn = int(r[\"content\"])\nn"}
+```
+
+同一会话下一轮只需 `{"source":"n * 6"}`，结果为 `42`。普通会话可组合已启用的 `read_file`、`list_dir`、`search_files`、`search_content`，以及原桌面任务中已选窗口的 `computer_use`；实时会话使用本来就在它工具表内的接口。一次调用只使用 `tools` 列出的能力，仍走各自的宿主工具处理。脚本不提供操作系统、网络或直接 Python 接口。
+
+- **生命周期**：普通变量在多轮间保留，不代表脚本在后台继续跑。会话结束、显式 `reset`、空闲回收或 Core 重启后，检查 `state_reset` 与 `generation`；若不应在新环境继续，可传上一轮的 `expected_generation`。已完成的工具动作不会自动重放。
+- **窗口和输入**：`window_ref` 只代表原桌面任务的那个窗口；`app_ref` 仅列这次已经绑定的窗口。关窗或结束原任务后，旧引用不能操作新窗。截图结果保留文件引用，不把内联预览占作程序内存。输入回执区分已投递和已验证，不把投递算成应用已完成。
+- **读控件**：在同一窗口的 `snapshot` 结果中保存 `snapshot_token`，下次作为 `base_snapshot` 传入。返回 `full` 就整体替换；返回 `delta` 就按新增、替换、删除及可选顺序更新。更新来自本次实际观察，不是把缺少通知当作没有变化。
+
 ## 非目标
 
 - 不包含 Artist / Writer 业务代码、persona、专用工具

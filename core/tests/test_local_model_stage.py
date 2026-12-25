@@ -61,7 +61,9 @@ def test_tide_aggregate_includes_completed_missing_and_resumed_bytes_not_existin
 def test_cached_restart_and_explicit_switch_reuse_record_without_new_plan(tmp_path,monkeypatch):
     async def scenario():
         d=runtime.DesktopModels(tmp_path);d.enabled=True
-        cached={"engine":"llama","name":"Model","path":"fixture.gguf","backend":"cpu","requestedContext":32768}
+        file=tmp_path / "fixture.gguf"
+        file.write_bytes(b"GGUF" + (3).to_bytes(4,"little") + b"\0" * 248)
+        cached={"engine":"llama","name":"Model","path":str(file),"backend":"cpu","requestedContext":32768}
         monkeypatch.setattr(d,"_registry",lambda:{"saved":cached})
         seen=[]
         async def import_mock(path,backend,requested,*,reference=None):
@@ -76,7 +78,7 @@ def test_cached_restart_and_explicit_switch_reuse_record_without_new_plan(tmp_pa
         ready=await d.action({"action":"start_saved","ref":"saved"})
         assert ready["busy"] and ready["plan"] is None
         await d.worker
-        assert seen[0]==("fixture.gguf","cpu",32768) and seen[1][0]=={"ref":"saved"}
+        assert seen[0]==(str(file),"cpu",32768) and seen[1][0]=={"ref":"saved"}
         d.active={"name":"Other model","ref":"other"}
         switched=await d.action({"action":"switch_saved","ref":"saved"})
         assert switched["busy"] and switched["active"] is None

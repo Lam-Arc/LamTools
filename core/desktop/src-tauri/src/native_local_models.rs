@@ -4,6 +4,11 @@ mod drop;
 mod http;
 use http::request;
 pub(crate) use http::token;
+
+pub(crate) fn drain_usage_before_quit(base: &str) -> Result<(), String> {
+    http::request_owned(base, "/api/core/native-usage-drain", json!({}),
+                        std::time::Duration::from_secs(20)).map(|_| ())
+}
 #[cfg(windows)]
 pub(crate) use http::realtime_start;
 use tauri::Manager;

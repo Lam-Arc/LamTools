@@ -244,6 +244,7 @@ DEFAULT_TOOL_PERMISSIONS: dict[str, PermissionTier] = {
     "web_fetch": ASK_USER,
     "generate_image": ASK_USER,
     # user:“无需做安全边界”+(桌面操作不再走审批，模型可以连续执行多步任务)。
+    "run_code": AUTO_ALLOW,
     "computer_use": AUTO_ALLOW,
     "desktop_view": AUTO_ALLOW,
     # user:“加，安卓控制，上模拟器里把它跑通”+(和 computer_use 一样不逐条审批：
@@ -288,6 +289,7 @@ DEFAULT_TOOL_ORDER: tuple[str, ...] = (
     "web_search",
     "web_fetch",
     "generate_image",
+    "run_code",
     "computer_use",
     "desktop_view",
     "android_use",
@@ -326,6 +328,7 @@ DEFAULT_TOOL_CATEGORIES: dict[str, str] = {
     "web_search": "web",
     "web_fetch": "web",
     "generate_image": "image",
+    "run_code": "control",
     "computer_use": "computer",
     "desktop_view": "computer",
     DESKTOP_OVERLAY_TOOL_NAME: "computer",
@@ -485,7 +488,13 @@ def _schema(properties: dict[str, Any], required: list[str] | None = None) -> di
     }
 
 
+from lamtools_core.plugin_system.persistent_program import (
+    PROGRAM_DESCRIPTION, PROGRAM_PROPERTIES, handle_program_tool,
+)
+
 DEFAULT_TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
+    {"name": "run_code", "description": PROGRAM_DESCRIPTION,
+     "input_schema": _schema(PROGRAM_PROPERTIES, ["source"])},
     DESKTOP_VIEW_SPEC,
     *CONTEXT_HISTORY_TOOLS,
     {
@@ -856,9 +865,11 @@ DEFAULT_TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
             "已知目标就直接做所需动作；需要验证结果时只补能提供新证据的观察，不重复无变化的抓取。"
             "能只看目标窗口或区域时，不必抓整个虚拟桌面。需要按像素操作时，先截图，"
             "使用最近一次 screenshot 返回图像内的像素；不要填桌面绝对坐标。"
-            "snapshot 可以把后续窗口输入指向指定窗口；仅截图或 OCR 指定 window_id 不会切换输入目标。\n"
-            "click/type/key/scroll 在适用窗口中优先后台投递，但不保证应用接受；"
-            "不支持后台的路径、拖拽、切前台及剪贴板输入可能影响真实桌面。"
+            "snapshot 或窗口 screenshot 会绑定后续输入；只做 OCR 不会切换输入目标。看全屏或区域后，坐标按屏幕落点选窗；可按次给 window_id 覆盖。\n"
+            "明确给 window_id 的 snapshot/窗口截图会返回 window_ref。可在同一次桌面任务内跨轮保存它；"
+            "A、B 的截图坐标和控件分别属于各自窗口。run_code 可通过该引用调用已选窗口的后台操作，不能自行接管整个桌面。"
+            "click/type/key/scroll/drag 默认目标窗口后台输入，不移动系统鼠标，不会自动改为真实键鼠；部分应用收到窗口消息后会自行切前台。"
+            "窗口不接受消息，或游戏或组合键需要系统键状态时，请明确用 background=false；仅系统输入可使用剪贴板粘贴。"
             "已投递不等于已生效；确认未生效再考虑前台重试，不要盲目重复。"
         ),
         "input_schema": _schema(
@@ -866,9 +877,9 @@ DEFAULT_TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
                 "action": {
                     "type": "string",
                     "enum": [
-                        "start", "status", "stop", "pause", "resume",
+                        "start", "status", "stop", "pause", "resume", "app_windows",
                         "screenshot", "ocr", "snapshot", "click", "type", "key",
-                        "scroll", "drag", "focus",
+                        "scroll", "drag", "focus", "key_down", "key_up", "mouse_down", "mouse_up", "release_all",
                     ],
                     "description": "本次唯一动作。start 建立任务；status 查状态；stop 结束；pause/resume 暂停或恢复。有任务后按需观察、输入或切前台。",
                 },
@@ -891,11 +902,23 @@ DEFAULT_TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
                 },
                 "window_id": {
                     "type": "integer",
-                    "description": "snapshot 的窗口（默认前台）或 screenshot/ocr 的 target=window（默认前台）；focus 必填。可取自 snapshot 窗口列表。只有 snapshot 会记住后续输入目标。",
+                    "description": "snapshot 的窗口（默认前台）或 screenshot/ocr 的 target=window（默认前台）；focus 必填。也可指定输入动作的目标。可取自 snapshot 窗口列表。",
                 },
                 "monitor_id": {
                     "type": "string",
                     "description": "仅 screenshot/ocr 且 target=monitor：可选显示器 ID；省略或找不到时取当前鼠标所在显示器。",
+                },
+                "window_ref": {
+                    "type": "string",
+                    "description": "同一桌面任务中已选择窗口的稳定引用，取自明确 window_id 的 snapshot 或窗口截图。不会在原窗口关闭后改指同名新窗口。",
+                },
+                "app_ref": {
+                    "type": "string",
+                    "description": "app_windows 使用 snapshot/窗口截图给的应用引用，仅返回当前桌面任务已经选择过的窗口，不启动应用。",
+                },
+                "key": {
+                    "type": "string",
+                    "description": "仅 key_down/key_up：一个键。按住状态属于当前控制任务与原路由；release_all 或停止任务释放本任务的输入。",
                 },
                 "region": {
                     "type": "array",
@@ -929,24 +952,28 @@ DEFAULT_TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
                     "type": "integer",
                     "description": "仅 snapshot（返回元素树时）：返回节点数量上限，默认 260。",
                 },
+                "base_snapshot": {
+                    "type": "string",
+                    "description": "仅 snapshot：可传同一窗口之前的 snapshot token 返回差量。省略或基线失效时返回全量；差量 + 为新增或替换，- 为删除，order 为当前顺序。",
+                },
                 "ref": {
                     "type": "string",
-                    "description": "来自 snapshot 的元素引用。click 可用 ref 代替 x,y；type 可选 ref 聚焦输入控件。下一次 snapshot 后使用新结果里的引用。",
+                    "description": "来自同一窗口 snapshot 的元素引用。click 可用 ref 代替 x,y；type 可用 ref 指定原生控件；替换其完整值可用 mode=set_value。差量未删除的稳定 ref 可继续使用。",
                 },
                 "background": {
                     "type": "boolean",
-                    "description": "仅 click/type/key/scroll。默认 true，允许适用的后台投递；不适用时可走前台。false 请求前台输入；语义点击或聚焦仍可能直接用无障碍接口。",
+                    "description": "click/type/key/scroll/drag 默认 true：只对选定窗口后台调用，不主动请求前台；应用仍可自行激活。false：实际键鼠输入，可能移动光标或切换前台。",
                 },
                 "x": {"type": "number", "description": "click 无 ref 时或 scroll 与 y 一同传：最近一次 screenshot 返回图像里的横坐标（像素）。"},
                 "y": {"type": "number", "description": "click 无 ref 时或 scroll 与 x 一同传：最近一次 screenshot 返回图像里的纵坐标（像素）。"},
                 "button": {
                     "type": "string",
                     "enum": ["left", "right", "middle"],
-                    "description": "click 的按键，默认 left。需要明确指定按键时用 x,y 路径；语义 ref 点击可能忽略按键。",
+                    "description": "click 的按键，默认 left。右键/中键使用控件或截图中的位置。",
                 },
                 "count": {
                     "type": "integer",
-                    "description": "click 的点击次数，默认 1，坐标点击最多 3。需要多次点击时用 x,y；语义 ref 点击可能忽略次数。",
+                    "description": "click 的点击次数，默认 1，坐标点击最多 3。多击使用控件或截图中的位置。",
                 },
                 "modifiers": {
                     "type": "array",
@@ -959,8 +986,8 @@ DEFAULT_TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
                 },
                 "mode": {
                     "type": "string",
-                    "enum": ["unicode", "paste"],
-                    "description": "仅 type；unicode 为默认直接输入，paste 会修改剪贴板并使用前台粘贴。",
+                    "enum": ["unicode", "paste", "set_value"],
+                    "description": "仅 type；unicode 插入文本；paste 仅限 background=false，会修改剪贴板。set_value 通过 ref 替换完整字段，可清空，不需聚焦。",
                 },
                 "keys": {
                     "type": "array",
@@ -969,14 +996,14 @@ DEFAULT_TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
                 },
                 "delta": {
                     "type": "integer",
-                    "description": "scroll 必填：带方向的非零格数，最多 20 格；不同应用对滚轮输入的响应可能不同。",
+                    "description": "scroll 必填：带方向的非零格数，最多 20 格；纵向正数向上，横向正数向右。不同应用对滚轮输入的响应可能不同。",
                 },
                 "axis": {
                     "type": "string",
                     "enum": ["vertical", "horizontal"],
                     "description": "仅 scroll：vertical 纵向（默认），horizontal 横向。",
                 },
-                "from_ref": {"type": "string", "description": "兼容的 drag 起点引用；建议用截图坐标，引用查询可能触发元素。"},
+                "from_ref": {"type": "string", "description": "drag 起点的控件引用，仅定位，不激活。"},
                 "to_ref": {"type": "string", "description": "兼容的 drag 终点引用，须与 from_ref 同传；建议用截图坐标。"},
                 "from_x": {"type": "number", "description": "drag 坐标方式的起点横坐标：最近一次 screenshot 返回图像内像素。"},
                 "from_y": {"type": "number", "description": "drag 坐标方式的起点纵坐标：最近一次 screenshot 返回图像内像素。"},
@@ -2963,6 +2990,7 @@ class CoreToolbox:
 
         handlers: dict[str, ToolHandler] = {
             **read_tools.as_dict(),
+            "run_code": handle_program_tool,
             "load_skill": load_skill,
             "search_context": make_context_history_handler("search_context"),
             "recall_context": make_context_history_handler("recall_context"),

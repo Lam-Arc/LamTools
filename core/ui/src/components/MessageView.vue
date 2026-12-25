@@ -233,7 +233,8 @@
 
           <div v-if="terminalErrorText(msg)" class="assistant-terminal-error" role="alert">
             <span class="assistant-terminal-error__label"><SundayStatusMark kind="error" :size="16" /> {{ t("运行失败") }}</span>
-            <span>{{ terminalErrorText(msg) }}</span>
+            <span class="assistant-terminal-error__detail">{{ terminalErrorText(msg) }}</span>
+            <ErrorFeedback area="Agent" :error="terminalErrorText(msg)" />
           </div>
 
           <!-- user:“消息发送成功到请求构造并发送成功时，使用动画样式 1，请求发送成功到
@@ -1074,6 +1075,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { referenceSpans } from '@/composer/fileReferences'
 import ReplyReader from './ReplyReader.vue'

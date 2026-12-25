@@ -1557,6 +1557,19 @@ def create_core_agent_http_app(
     app.state.sunday_api_key = sunday_key
 
     if local_models_token:
+        @app.post("/api/core/native-usage-drain")
+        async def native_usage_drain(request: Request):
+            import hmac
+            supplied = request.headers.get("X-Sunday-Models", "")
+            if not hmac.compare_digest(supplied.encode(), local_models_token.encode()):
+                raise HTTPException(status_code=401, detail="Native desktop authorization required")
+            # Stop realtime before draining so no completed calls are left in
+            # the queue when the Windows host terminates the sidecar.
+            if realtime is not None:
+                await realtime.close()
+            await http_pool.drain_usage()
+            return {"ok": True}
+
         @app.post("/api/core/sunday-api-settings")
         async def sunday_api_settings(request: Request, body: dict):
             import hmac
@@ -2340,11 +2353,17 @@ def _register_core_session_operations(
         from lamtools_core.sub_agent_supervisor import shutdown_parent_sub_agents
 
         await shutdown_parent_sub_agents(sid)
+        from lamtools_core.runtime.desktop_lease import owned_desktop, stop_desktop
+        old_desktop = owned_desktop(sid)
         if background_process_registry is not None and sid:
             # Deleting a session also ends its long-lived processes; force
             # cleanup is what exempts nothing (ordinary records die anyway).
             background_process_registry.cleanup_session(sid, force=True)
         await session_store.delete(sid)
+        await stop_desktop(old_desktop, "会话已删除")
+        runtime = getattr(session_store, "_persistent_program_runtime", None)
+        if runtime is not None:
+            runtime.reset(sid)
         return OperationResult(name="session.delete", payload={"deleted": sid})
 
     for name, handler in [("session.list", session_list), ("session.get", session_get), ("session.delete", session_delete)]:

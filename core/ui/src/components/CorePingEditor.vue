@@ -30,7 +30,7 @@ import {
 } from '@/pet/ping/editorTree.ts'
 import { buildRingEditorGeometry } from '@/pet/ping/editorGeometry.ts'
 import type { PingConfig, PingSectorConfig, PingSectorKind } from '@/pet/config.ts'
-import { DEFAULT_PING_PROMPTS } from '@/pet/config.ts'
+import { activePingHotkey, DEFAULT_PING_PROMPTS } from '@/pet/config.ts'
 import { hasPetConfigAccess } from '@/pet/configFile.ts'
 import PingCaptureSandbox from '@/components/PingCaptureSandbox.vue'
 import UiSelect from '@/components/UiSelect.vue'
@@ -243,7 +243,7 @@ async function setEnabled(value: boolean): Promise<void> {
     const { invoke } = await import('@tauri-apps/api/core')
     // 立即生效：关闭时先注销热键，开启时先显示穿透窗口；完整热键由
     // Ping 页面收到 config-changed 后按最新配置重新注册。
-    await invoke('pet_hotkey_set', { accelerator: value ? config.hotkey : null })
+    await invoke('pet_hotkey_set', { accelerator: activePingHotkey(config) })
     if (value) await invoke('pet_ping_overlay_show')
     else await invoke('pet_ping_overlay_hide')
   } catch {

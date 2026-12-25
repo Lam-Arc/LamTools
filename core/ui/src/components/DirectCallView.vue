@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(调用台加载和运行状态复用共享旋转动效)。
 import '@/styles/sunday-spinner.css'
@@ -619,7 +620,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
       </button>
     </header>
 
-    <p v-if="error || historyError" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ error || historyError }}</p>
+    <p v-if="error || historyError" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ error || historyError }} <ErrorFeedback area="Direct call" :error="error || historyError" /></p>
     <p v-else-if="notice" class="sunday-page-status"><SundayStatusMark kind="notice" :size="18" />{{ notice }}</p>
 
     <div v-if="!models.length && !loading" class="dc-empty">

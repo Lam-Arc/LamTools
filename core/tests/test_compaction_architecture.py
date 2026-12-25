@@ -220,6 +220,9 @@ async def test_sqlite_checkpoint_after_compaction_survives_database_reopen(tmp_p
 async def test_sqlite_summary_and_snapshot_rollback_together(tmp_path, monkeypatch):
     from copy import deepcopy
     from lamtools_core.app import open_core_app_db
+    # The injected _append_runtime_change failure belongs to the Python store.
+    # Native save_compaction has a separate transaction and bypasses this hook.
+    monkeypatch.setenv('LAMTOOLS_DISABLE_RUST_DB', '1')
     db = await open_core_app_db(str(tmp_path / 'atomic.db'))
     try:
         store = db.runtime_state_store
@@ -378,3 +381,39 @@ async def test_rebuilt_prefix_and_snapshot_do_not_leak_or_duplicate_in_history()
     await kernel._save_checkpoint(state)
     raw = await store.get_history(state.session_id)
     assert [m['content'] for m in raw] == ['old', 'retained', 'new snapshot']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("usage,length", [
+    (None, 20), (0, 20), (None, 50000), (0, 50000),
+    (1000, 50000), (7999, 50000), (8000, 20), (9000, 20),
+])
+async def test_request_estimate_is_reused_without_changing_compaction_decision(usage, length):
+    from lamtools_core.tokens import estimate_message_tokens
+    from lamtools_core.context_compaction_budget import calibrated_tokens
+
+    kernel, state, _ = setup_case(usage=usage)
+    metrics = state.metadata["runtime_context_metrics"]
+    if usage is None:
+        metrics.pop("context_usage_prompt_tokens", None)
+    history = [
+        ChatMessage(role="user", content="x" * length),
+        ChatMessage(role="assistant", content="你好🙂"),
+    ]
+    request = LLMRequest(model="mock-model", messages=[ChatMessage(role="system", content="prefix"), *history])
+    raw = kernel._estimate_request_tokens(request, fast=False)
+    history_tokens = estimate_message_tokens([message.to_dict() for message in history])
+    expected = usage if usage else calibrated_tokens(raw)
+    compact = AsyncMock(return_value=CompactionExecution(result=None, measurement=TokenMeasurement(tokens=9000, exact=True)))
+    with patch.object(kernel, "_estimate_request_tokens", wraps=kernel._estimate_request_tokens) as estimate, \
+            patch.object(ContextCompactionController, "compact", compact):
+        await kernel._compact_request_if_needed(state, request, history=history)
+    assert estimate.call_count == 1
+    assert estimate.call_args.args == (request,) and estimate.call_args.kwargs == {"fast": False}
+    metrics = state.metadata["runtime_context_metrics"]
+    assert metrics["estimated_prompt_tokens"] == expected
+    assert metrics["context_measurement_source"] == ("usage" if usage else "estimate")
+    assert metrics["context_request_overhead_tokens"] == max(0, raw - history_tokens)
+    limit = metrics["context_compaction_trigger_tokens"]
+    assert compact.await_count == int(expected >= limit)
+    assert request.messages[1:] == history

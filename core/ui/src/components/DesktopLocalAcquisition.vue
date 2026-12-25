@@ -7,6 +7,7 @@ export type LibraryAsset = { path:string; repositoryPath?:string; bytes?:number;
 export type LibraryRecord = { ref:string; name:string; path?:string; engine:string; bytes?:number; configured:boolean; acquisition?:string; runtimeState:string; context?:number; contextNative?:number; contextMax?:number; backend?:string; port?:number; model?:string; files:LibraryAsset[]; assetFiles?:LibraryAsset[]; transferUnknown?:boolean; issue?:string; migration?:{state:string;completedBytes:number;totalBytes:number;issue?:string;retainedCopies?:string[]}; source?:{provider:string;repo:string;revision:string;url:string} }
 </script>
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import UiSelect from '@/components/UiSelect.vue'
 // user:“在线模型库信息可以依赖联网获取，不强制本地索引，轻量、快速、全面”+(每个平台独立分页，详情按实际版本加载)
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
@@ -15,6 +16,7 @@ import { t } from '@/i18n/index'
 import { splitNative } from '@/split/native'
 import { requestLocalModelDownload } from '@/transfer/downloadHandoff'
 import { modelFamily as family, modelArt as art } from '@/components/model-catalog/localModelArtwork'
+import { retryAdmissionRequest } from '@/components/model-catalog/localModelAdmission'
 const props=defineProps<{recommendations:Recommendation[]; library:LibraryRecord[]; preview?:boolean; device?:{gpu?:string;ramMiB?:number;vramMiB?:number}}>()
 const emit=defineEmits<{acquired:[string[]]; refresh:[]; connect:[number,string[],Record<string,"text"|"multimodal">?]; storage:[]}>()
 type Screen='home'|'catalog'|'link'|'import'|'discover'|'connect'|'detail'|'download'
@@ -25,7 +27,9 @@ const query=ref(''), searchTerm=ref(''), source=ref('all')
 const results=ref<Record<string,CatalogRow[]>>({huggingface:[],modelscope:[]})
 const cursors=ref<Record<string,string|number|null>>({huggingface:null,modelscope:null})
 const sourceError=ref<Record<string,string>>({}), sourcePending=ref<Record<string,boolean>>({})
+const sourceRetryNext=ref<Record<string,boolean>>({})
 const detail=ref<CatalogDetail>(), link=ref(''), primary=ref(''), chosen=ref<string[]>([])
+const failedDetail=ref<{row:CatalogRow;initial?:string}>()
 const showAllFiles=ref(false), fileSearch=ref(''), versions=ref<{name:string;revision:string;kind:string}[]>([]), versionIssue=ref('')
 const autoPrimaryFiles=ref<string[]>([])
 const busy=ref(false), issue=ref(''), discovered=ref<string[]>([]), selected=ref<string[]>([])
@@ -70,7 +74,7 @@ let searchSeq=0, actionSeq=0
 const assetStatus=(status?:string)=>t(({waiting:'等待中',active:'下载中',paused:'已暂停',recoverable:'可继续',complete:'已完成',error:'下载失败',removed:'已取消',missing:'文件缺失',unknown:'状态待刷新'} as Record<string,string>)[status||'']||'准备中')
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 const api=<T>(action:string,data:Record<string,unknown>={})=>splitNative<T>('native_local_models',{action,requestData:data})
-function route(next:Screen){if(props.preview)return;actionSeq++;issue.value='';busy.value=false;screen.value=next}
+function route(next:Screen){if(props.preview)return;actionSeq++;issue.value='';failedDetail.value=undefined;busy.value=false;screen.value=next}
 function back(){route(screen.value==='detail'?previous.value:'home')}
 async function fetchSource(p:string,next=false){
   if(sourcePending.value[p])return
@@ -83,12 +87,13 @@ async function fetchSource(p:string,next=false){
     const merged=next?[...results.value[p],...x.catalog.items]:x.catalog.items
     results.value[p]=Array.from(new Map(merged.map(r=>[r.repo,r])).values())
     cursors.value[p]=x.catalog.next
-  }catch(e){if(seq===searchSeq)sourceError.value[p]=errorText(e)}
+    delete sourceRetryNext.value[p]
+  }catch(e){if(seq===searchSeq){sourceError.value[p]=errorText(e);sourceRetryNext.value[p]=next}}
   finally{if(seq===searchSeq)sourcePending.value[p]=false}
 }
 function search(){
   searchSeq++;searchTerm.value=query.value.trim()
-  results.value={huggingface:[],modelscope:[]};cursors.value={huggingface:null,modelscope:null};sourceError.value={};sourcePending.value={}
+  results.value={huggingface:[],modelscope:[]};cursors.value={huggingface:null,modelscope:null};sourceError.value={};sourcePending.value={};sourceRetryNext.value={}
   void Promise.allSettled(providerList.value.map(p=>fetchSource(p)))
 }
 function browse(){if(props.preview)return;route('catalog');search()}
@@ -101,8 +106,12 @@ async function chooseDetail(row:CatalogRow, initial?:string){
     const r=await api<{catalog:CatalogDetail}>('catalog_detail',{provider:row.provider,repo:row.repo,revision:row.revision})
     if(seq!==actionSeq)return
     setDetail(r.catalog,initial)
-  }catch(e){if(seq===actionSeq)issue.value=errorText(e)}
+  }catch(e){if(seq===actionSeq){issue.value=errorText(e);failedDetail.value={row,initial}}}
   finally{if(seq===actionSeq)busy.value=false}
+}
+function retryDetail(){
+  const request=failedDetail.value
+  if(request&&!busy.value)void chooseDetail(request.row,request.initial)
 }
 async function loadVersions(){
   if(!detail.value)return
@@ -191,14 +200,13 @@ async function connect(){busy.value=true;issue.value='';try{
   const connected=await api<{capabilities?:Record<string,'text'|'multimodal'>}>('library_connect',{port:Number(port.value),models:selected.value});emit('connect',Number(port.value),selected.value,connected.capabilities);emit('refresh')
 }catch(e){issue.value=errorText(e)}finally{busy.value=false}}
 async function retryAdmission(){
-  const record=runningDownload.value
-  if(!record?.source||!record.path)return
-  const primary=record.assetFiles?.find(f=>f.path===record.path)?.repositoryPath
-  if(!primary)return
+  const data=retryAdmissionRequest(runningDownload.value)
+  if(!data||busy.value||runningDownload.value?.transferUnknown)return
+  busy.value=true;issue.value=''
   try{
-    await api('library_download',{source:record.source,primary,files:record.assetFiles?.map(f=>f.repositoryPath).filter(Boolean)})
+    await api('library_download',data)
     emit('refresh')
-  }catch(e){issue.value=errorText(e)}
+  }catch(e){issue.value=errorText(e)}finally{busy.value=false}
 }
 async function transfer(asset:LibraryAsset,operation:string){
   if(!asset.gid)return
@@ -240,13 +248,13 @@ onUnmounted(()=>{searchSeq++;actionSeq++;themeObserver?.disconnect();motionQuery
       <form class="acq-inputrow" @submit.prevent="search"><Search :size="18"/><input v-model="query" :placeholder="t('搜索任意模型或仓库')" :aria-label="t('搜索模型')"/><button class="btn btn--primary">{{t('搜索')}}</button></form>
       <div class="acq-bar"><label>{{t('来源')}} <UiSelect v-model="source" class="acq-select" :options="sourceOptions" :aria-label="t('来源')" :menu-min-width="160" /></label><small>{{rows.length}} {{t('个已加载结果')}}</small></div>
       <section v-for="p in providerList" :key="p" class="acq-source">
-        <div class="acq-bar"><h3>{{labels[p]}}</h3><span v-if="sourcePending[p]" role="status"><LoaderCircle :size="15" class="sunday-spin"/> {{t('正在获取')}}</span><button v-if="sourceError[p]" class="btn btn--quiet" @click="fetchSource(p)">{{t('重试')}}</button></div>
-        <p v-if="sourceError[p]" role="alert">{{t('此来源暂不可用')}} · {{sourceError[p]}}</p>
+        <div class="acq-bar"><h3>{{labels[p]}}</h3><span v-if="sourcePending[p]" role="status"><LoaderCircle :size="15" class="sunday-spin"/> {{t('正在获取')}}</span><button v-if="sourceError[p] || (sourcePending[p] && sourceRetryNext[p] !== undefined)" class="btn btn--quiet" :disabled="sourcePending[p]" @click="fetchSource(p,sourceRetryNext[p]===true)">{{t('重试')}}</button></div>
+        <p v-if="sourceError[p]" role="alert">{{t('此来源暂不可用')}} · {{sourceError[p]}} <ErrorFeedback area="Local models / Search" :error="sourceError[p]" /></p>
         <button v-for="r in results[p]" :key="r.repo" class="acq-row" @click="chooseDetail(r)">
           <img v-if="art(r.repo,'.svg')" class="acq-original" :src="art(r.repo,'.svg')" width="26" height="26" alt=""/><FileBox v-else :size="22"/><span><b>{{r.name}}</b><small>{{r.repo}} · {{ctx(r.nativeContext)}} {{t('上下文')}}</small></span><ArrowRight/>
         </button>
         <p v-if="!sourcePending[p]&&!sourceError[p]&&!results[p]?.length">{{t('未找到匹配模型')}}</p>
-        <button v-if="cursors[p]" class="btn btn--quiet" :disabled="sourcePending[p]" @click="fetchSource(p,true)">{{t('加载更多')}}</button>
+        <button v-if="cursors[p] && !sourceError[p] && sourceRetryNext[p] === undefined" class="btn btn--quiet" :disabled="sourcePending[p]" @click="fetchSource(p,true)">{{t('加载更多')}}</button>
       </section>
     </template>
     <template v-else-if="screen==='detail'">
@@ -283,9 +291,10 @@ onUnmounted(()=>{searchSeq++;actionSeq++;themeObserver?.disconnect();motionQuery
     </template>
     <template v-else-if="screen==='download'">
       <header class="acq-progress" :style="{'--acq-progress':(downloadPercent??0)+'%'}" :class="{'acq-progress--unknown':downloadPercent==null&&runningDownload?.acquisition==='downloading'}"><div class="acq-progress-fill"/><div class="acq-progress-content"><p>{{t('Easy Net · 统一下载')}}</p><h1>{{runningDownload?.acquisition==='ready'?t('获取完成'):t('下载模型')}}</h1><h2>{{runningDownload?.name||t('读取任务状态')}}</h2><div v-if="downloadPercent!=null" class="acq-percent">{{downloadPercent}}%</div><p v-else-if="runningDownload?.acquisition!=='ready'">{{runningDownload?.transferUnknown?t('下载状态待刷新'):t('等待实际进度')}}</p><button v-if="runningDownload?.acquisition==='ready'" class="btn btn--primary" @click="emit('acquired',[downloadRef])">{{t('进入模型库')}}<ArrowRight :size="16"/></button></div></header>
-      <div v-for="f in downloadAssets" :key="f.path" class="acq-file"><FileBox :size="20"/><div>{{f.repositoryPath||f.path}}<small>{{formatted(f.completedBytes)}} / {{formatted(f.totalBytes||f.bytes)}} · {{f.reused?t('本机已有'):assetStatus(f.status)}} <span v-if="f.error"> · {{f.error}}</span></small></div><div class="acq-inline"><button v-if="f.gid&&['active','waiting'].includes(f.status||'')" class="btn btn--quiet" @click="transfer(f,'pause')">{{t('暂停')}}</button><button v-if="f.gid&&['paused','recoverable'].includes(f.status||'')" class="btn btn--quiet" @click="transfer(f,'resume')">{{t('继续')}}</button><button v-if="f.gid&&['error','removed'].includes(f.status||'')" class="btn btn--quiet" @click="transfer(f,'retry')">{{t('重试')}}</button><button v-if="f.gid&&['active','waiting','paused','recoverable'].includes(f.status||'')" class="btn btn--quiet" @click="transfer(f,'cancel')">{{t('取消')}}</button><button v-if="!f.gid&&!f.reused&&f.error" class="btn btn--quiet" @click="retryAdmission">{{t('重新加入')}}</button><button v-if="f.gid" class="btn btn--quiet" @click="requestLocalModelDownload(f.gid)">{{t('查看下载')}}</button></div></div>
+      <div v-for="f in downloadAssets" :key="f.path" class="acq-file"><FileBox :size="20"/><div>{{f.repositoryPath||f.path}}<small>{{formatted(f.completedBytes)}} / {{formatted(f.totalBytes||f.bytes)}} · {{f.reused?t('本机已有'):assetStatus(f.status)}} <span v-if="f.error"> · {{f.error}}</span></small></div><div class="acq-inline"><button v-if="f.gid&&['active','waiting'].includes(f.status||'')" class="btn btn--quiet" @click="transfer(f,'pause')">{{t('暂停')}}</button><button v-if="f.gid&&['paused','recoverable'].includes(f.status||'')" class="btn btn--quiet" @click="transfer(f,'resume')">{{t('继续')}}</button><button v-if="f.gid&&['error','removed'].includes(f.status||'')" class="btn btn--quiet" @click="transfer(f,'retry')">{{t('重试')}}</button><button v-if="f.gid&&['active','waiting','paused','recoverable'].includes(f.status||'')" class="btn btn--quiet" @click="transfer(f,'cancel')">{{t('取消')}}</button><button v-if="!f.gid&&!f.reused&&f.status==='error'&&!runningDownload?.transferUnknown&&retryAdmissionRequest(runningDownload)" class="btn btn--quiet" :disabled="busy" @click="retryAdmission">{{t('重新加入')}}</button><button v-if="f.gid" class="btn btn--quiet" @click="requestLocalModelDownload(f.gid)">{{t('查看下载')}}</button></div></div>
     </template>
-    <p v-if="issue" class="acq-error" role="alert">{{issue}}</p>
+    <p v-if="issue" class="acq-error" role="alert">{{issue}} <ErrorFeedback area="Local models / Acquisition" :error="issue" /></p>
+    <button v-if="screen==='detail' && failedDetail" type="button" data-acq-retry-detail class="btn btn--primary acq-retry" :disabled="busy" @click="retryDetail">{{t('重试')}}</button>
   </section>
 </template>
 <style scoped>
@@ -294,4 +303,5 @@ onUnmounted(()=>{searchSeq++;actionSeq++;themeObserver?.disconnect();motionQuery
 @container(max-width:650px){.acq-recs{grid-template-columns:1fr}.acq-recommend{min-height:190px}.acq-file{grid-template-columns:auto minmax(0,1fr)}.acq-file>.btn,.acq-file>.acq-inline{grid-column:2;justify-self:start}}
 @media(prefers-reduced-motion:reduce){.acq-progress-fill{animation:none!important;transition:none!important}}
 .acq-select{display:inline-block;vertical-align:middle;min-width:min(155px,100%);max-width:100%}.acq-select :deep(.ui-select-trigger){min-height:38px;font:inherit}
+.acq-retry{justify-self:start}
 </style>

@@ -395,3 +395,67 @@ def test_invalid_selection_never_creates_a_catalog_entry(tmp_path, case, expecte
     assert not service._catalog()
     if service.voices.exists():
         assert not list(service.voices.iterdir())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("historical_issue", ["cancelled", "network", "preview"])
+async def test_apply_saved_voice_after_failed_training(tmp_path, monkeypatch, historical_issue):
+    source = tmp_path / "import"
+    _package(source)
+    service = DesktopModels(tmp_path / "models")
+    workshop = service.reader.workshop
+    playback = {"binary": tmp_path / "fixture.exe", "model": tmp_path / "base.gguf",
+                "codec": tmp_path / "codec.gguf", "device": "CUDA0", "free_mib": 8000}
+    monkeypatch.setattr(workshop, "_shared_playback", lambda: playback.copy())
+    monkeypatch.setattr(workshop, "_setup_status", lambda: {"state": "ready"})
+
+    async def rpc(kind, **fields):
+        return await service.action({"action": "read_aloud", "request": {"kind": kind, **fields}})
+
+    try:
+        voice = (await rpc("workshop_import_voice", paths=[str(source / "manifest.json")]))["importedVoice"]
+        workshop._issue = historical_issue
+        assert (await rpc("workshop_status"))["issue"] == historical_issue
+        selected = await rpc("workshop_apply", voice=voice)
+        assert selected["busy"] is False and not selected["issue"]
+        assert selected["preferences"]["voice"] == voice
+        assert (await rpc("preferences_get"))["preferences"]["voice"] == voice
+        # Selecting an existing voice does not discard the failed training diagnosis.
+        assert (await rpc("workshop_status"))["issue"] == historical_issue
+        assert (await rpc("workshop_apply", voice="user_" + "f" * 32))["issue"] == "missing"
+        assert (await rpc("preferences_get"))["preferences"]["voice"] == voice
+    finally:
+        await service.close()
+
+
+@pytest.mark.asyncio
+async def test_apply_saved_voice_preserves_in_flight_setup_status(tmp_path, monkeypatch):
+    source = tmp_path / "import"
+    _package(source)
+    service = DesktopModels(tmp_path / "models")
+    workshop = service.reader.workshop
+    playback = {"binary": tmp_path / "fixture.exe", "model": tmp_path / "base.gguf",
+                "codec": tmp_path / "codec.gguf", "device": "CUDA0", "free_mib": 8000}
+    monkeypatch.setattr(workshop, "_shared_playback", lambda: playback.copy())
+    finish = asyncio.Event()
+
+    async def rpc(kind, **fields):
+        return await service.action({"action": "read_aloud", "request": {"kind": kind, **fields}})
+
+    try:
+        voice = (await rpc("workshop_import_voice", paths=[str(source / "manifest.json")]))["importedVoice"]
+        workshop._setup_task = True
+        workshop._setup_phase = "download"
+        workshop._setup_done, workshop._setup_total = 12, 100
+        workshop._job = asyncio.create_task(finish.wait())
+        before = await rpc("workshop_status")
+        assert before["busy"] is True and before["setup"]["currentBytes"] == 12
+        selected = await rpc("workshop_apply", voice=voice)
+        assert selected["busy"] is True and selected["setup"] == before["setup"]
+        assert selected["preferences"]["voice"] == voice
+        assert (await rpc("workshop_status"))["busy"] is True
+    finally:
+        finish.set()
+        if workshop._job is not None:
+            await workshop._job
+        await service.close()

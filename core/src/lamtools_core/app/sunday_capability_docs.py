@@ -340,7 +340,7 @@ def skill_text(group: str, rows: list[dict]) -> str:
             "", "## Unified model gateway", "",
             "GET the enabled model list from the same manifest and use its canonical id. "
             "For text-output models POST /v1/chat/completions. The same API key and model routing are used for local and remote models. "
-            "Support text/image content parts according to the model, tools, streamed SSE and nonstream results. "
+            "Support text/image content parts according to the model, tools, streamed SSE and nonstream results. For SSE, require a final finish_reason and [DONE]; a stream_incomplete error or missing completion is not success. Never execute incomplete tool arguments or silently repeat a partially delivered request. "
             "Use a stable session_id when the configured provider requires session affinity. For a project-scoped model, supply project_id in the model-list query and in the request body. "
             "For non-text output, call the advertised direct.run operation and poll direct.get.",
             "", fence+"powershell",

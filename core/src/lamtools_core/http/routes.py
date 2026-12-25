@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from lamtools_core.export import ConversationExportService
 from lamtools_core.export.serializers import full_to_zip, handoff_to_json, transcript_to_jsonl, transcript_to_markdown, transcript_to_text
@@ -240,6 +240,7 @@ def create_core_router(
         if snapshot is not None and active is not None:
             # Only the UI needs this trusted presentation hint; model tool results stay unchanged.
             snapshot["presentation"] = active.presentation
+            snapshot["window_scoped"] = active.window_scoped_presentation()
         return {"active": snapshot is not None and snapshot["state"] in computer_session.ACTIVE_STATES,
                 "session": snapshot}
 
@@ -275,6 +276,23 @@ def create_core_router(
     # user:“AI 直接在屏幕上标记、绘制、互动：箭头、框选、高亮、涂鸦、文字…
     # 用户能直接点击、圈选、批注，与 Agent 实时互动”+(覆盖层页面读标注状态，
     # 用户圈选提交走 control；能投递到会话就直接起一轮，投不进去就留在队列里)。
+    @router.get("/overlay/presets/realtime-captions")
+    async def desktop_realtime_captions(request: Request) -> StreamingResponse:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop text is local only")
+
+        async def events():
+            async for event in TEXT_PRESETS.realtime_caption_updates():
+                if event is None:
+                    yield ": heartbeat\n\n"
+                else:
+                    yield "data: " + json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
     @router.get("/overlay/presets")
     async def desktop_text_state(request: Request, response: Response) -> dict[str, Any]:
         from lamtools_core.overlay.text_presets import TEXT_PRESETS
@@ -296,6 +314,8 @@ def create_core_router(
                 result["realtime_sharing"].update(
                     subtitle_divider=True, subtitle_session=session.id,
                     subtitle_backdrop=realtime_subtitle_backdrop(),
+                    tool_busy=bool(getattr(getattr(getattr(session, "main_agent", None), "tools", None),
+                                           "active_calls", 0)),
                 )
         return result
 
@@ -684,6 +704,11 @@ def create_core_router(
             raise HTTPException(status_code=409, detail="Stop the active session before deleting it")
         if not await _store_call(_session_store.delete, session_id):
             raise HTTPException(status_code=404, detail="Session not found")
+        from lamtools_core.runtime.desktop_lease import owned_desktop, stop_desktop
+        await stop_desktop(owned_desktop(session_id), "会话已删除")
+        runtime = getattr(_session_store, "_persistent_program_runtime", None)
+        if runtime is not None:
+            runtime.reset(session_id)
         return Response(status_code=204)
 
     @router.get("/sessions/{session_id}/messages")

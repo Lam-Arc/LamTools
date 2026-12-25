@@ -218,16 +218,27 @@ class PluginHost:
         if safe_mode():
             return False
         manifest = self.get(name)
-        if manifest is None or not manifest.enabled:
+        return manifest is not None and self._manifest_available(manifest)
+
+    def _manifest_available(self, manifest: PluginManifest) -> bool:
+        from .safety import safe_mode
+        if safe_mode() or not manifest.enabled:
             return False
         manager = getattr(self, "backend_manager", None)
         if manager is not None:
-            return manager.is_enabled(name)
+            # A caller that just discovered the manifest need not scan every
+            # plugin directory a second time to check the backend's live state.
+            check_manifest = getattr(manager, "is_manifest_enabled", None)
+            if callable(check_manifest):
+                return check_manifest(manifest)
+            return manager.is_enabled(manifest.name)
         from .lifecycle import backend_entry
         return backend_entry(manifest) is None
 
     def runtime_manifests(self) -> list[PluginManifest]:
-        return [item for item in self.discover() if self.available(item.name)]
+        # Single-call snapshot, never a persistent availability cache. Direct
+        # dispatch continues to call available()/lease against current state.
+        return [item for item in self.discover() if self._manifest_available(item)]
 
     def uninstall(self, name: str, *, keep_data: bool = True) -> None:
         manifest = self.get(name)

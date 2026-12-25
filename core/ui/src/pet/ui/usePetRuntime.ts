@@ -15,7 +15,7 @@ import type { TerrainQuality } from '../engine/terrain.ts'
 import { QUALITY_PRESETS } from '../engine/terrain.ts'
 import type { PetRecordConfig } from '../config.ts'
 import { clipPrimarySource, hitboxWorldRect, type PetHitbox } from '../engine/sprite.ts'
-import { defaultConfig, migrateConfig, PET_CONFIG_VERSION, type PetConfigV1 } from '../config.ts'
+import { activePingHotkey, defaultConfig, migrateConfig, PET_CONFIG_VERSION, type PetConfigV1 } from '../config.ts'
 import { patchPetConfig } from '../configFile.ts'
 import { PetAgentHost } from '../agent/host.ts'
 import { createPetAgentClient, type PetAgentClient, type PetProjectSession } from '../agent/client.ts'
@@ -326,7 +326,7 @@ export function usePetRuntime() {
         instance.setQuality(config.quality, config.useL3)
       }
       void bridge.setZMode(config.zMode).catch(error => report('config-reload', error))
-      void bridge.setPingHotkey(config.ping.hotkey).catch(error => report('config-reload', error))
+      void bridge.setPingHotkey(activePingHotkey(config.ping)).catch(error => report('config-reload', error))
       pingDirty = false
     } catch (error) {
       report('config-reload', error)

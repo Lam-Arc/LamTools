@@ -52,7 +52,7 @@ def action():
 async def test_one_operation_submits_same_verified_edit_and_never_replays(monkeypatch):
     f = native_fixture(monkeypatch, [((1, 2), "empty"), ((1, 2), "match")])
     result = await f.adapter._type_and_submit(view(), f.owner, action())
-    assert "inspect" in result
+    assert result == "Input and Enter delivered to the same verified focused edit."
     assert f.keys == [["enter"]] and f.typed == ["algebra"]
     assert f.seen == [(104, "algebra", False)] * 2
     assert [(s.action, s.ok) for s in f.owner.steps] == [("type_and_submit", True)]
@@ -243,3 +243,18 @@ async def test_edit_identity_changed_during_existing_value_selection_never_types
         await f.adapter._type_and_submit(view(), f.owner, action())
     assert e.value.reason == "focus_changed"
     assert not f.typed and f.keys == [["ctrl","a"]]
+
+
+def test_realtime_tool_documents_all_allowed_parameter_shapes():
+    spec = main._DESKTOP['function']
+    d = spec['description']
+    for shape in ('launch_app(app_name)', 'open_website(url OR host)', 'focus(ref)',
+                  'key(keys)', 'type(text)', 'type_and_submit(text OR text+ref)',
+                  'replace_text(x,y,text)', 'click(ref OR x+y OR x+y+button)',
+                  'drag(from_x,from_y,to_x,to_y)', 'scroll(x,y,delta)',
+                  'app_windows(app_ref)', 'key_down(key)', 'key_up(key)',
+                  'mouse_down(button,x,y)', 'mouse_up(button)', 'release_all()'):
+        assert shape in d
+    assert 'Enter is not a generic key' in d
+    assert 'never key or replace_text' in spec['parameters']['properties']['ref']['description']
+    assert 'frame_id' not in spec['parameters']['properties']

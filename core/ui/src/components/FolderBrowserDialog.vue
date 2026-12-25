@@ -51,8 +51,11 @@
               </button>
             </div>
             <div class="fb-tree-list">
-              <div v-if="loading && entries.length === 0" class="fb-tree-loading">{{ t("加载中...") }}</div>
-              <div v-else-if="error" class="fb-tree-error">{{ error }}</div>
+              <div v-if="loading" class="fb-tree-loading" role="status">{{ t("加载中...") }}</div>
+              <div v-else-if="error" class="fb-tree-error">
+                <p role="alert">{{ error }}</p>
+                <button type="button" class="fb-btn-cancel fb-tree-retry" @click="retryEntries">{{ t("重试") }}</button>
+              </div>
               <template v-else>
                 <FbTreeItem
                   v-for="entry in entries"
@@ -75,7 +78,7 @@
           <button
             type="button"
             class="fb-btn-select"
-            :disabled="!selectedPath"
+            :disabled="loading || Boolean(error) || !selectedPath"
             @click="confirm"
           >{{ t("选择此目录") }}</button>
         </footer>
@@ -88,7 +91,7 @@
 <script setup lang="ts">
 import { t } from '@/i18n/index.ts'
 
-import { nextTick, onMounted, ref, computed, watch, defineAsyncComponent } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, computed, watch, defineAsyncComponent } from 'vue'
 import { ArrowUp } from 'lucide-vue-next'
 import type { LamToolsTransport, TransportHttpResponse } from '@/transport/index.ts'
 import { useOutsidePointerDismiss } from '@/composables/useOutsidePointerDismiss.ts'
@@ -151,6 +154,8 @@ const selectedPath = ref('')
 const entries = ref<FbEntry[]>([])
 const loading = ref(false)
 const error = ref('')
+let requestGeneration = 0
+onBeforeUnmount(() => { requestGeneration++ })
 const dialogRef = ref<HTMLElement | null>(null)
 const backdropEl = ref<HTMLElement | null>(null)
 // Focus management (audit 19 S3): remember who opened us so we can return
@@ -177,7 +182,9 @@ watch(() => props.modelValue, (val) => {
     // user:“确保视觉、功能和交互不退化”+(目录弹窗渲染后立即接管焦点，已关闭时不再抢焦点)。
     void nextTick(() => { if (visible.value) dialogRef.value?.focus() })
   }
-})
+}, { immediate: true })
+
+watch(() => props.transport, () => { if (visible.value) void loadEntries() })
 
 watch(visible, (val) => {
   if (!val) emit('update:modelValue', false)
@@ -200,7 +207,11 @@ useOutsidePointerDismiss({
 })
 
 async function loadEntries() {
+  const generation = ++requestGeneration
+  const current = () => visible.value && generation === requestGeneration
   loading.value = true
+  entries.value = []
+  selectedPath.value = ''
   error.value = ''
   try {
     const query = treePath.value ? `?path=${encodeURIComponent(treePath.value)}` : ''
@@ -209,6 +220,7 @@ async function loadEntries() {
       method: 'GET',
       path: `/browse-directory${query}`,
     })
+    if (!current()) return
     if (res.status < 200 || res.status >= 300) {
       const text = new TextDecoder().decode(res.body)
       throw new Error(text || `${res.status}`)
@@ -216,15 +228,21 @@ async function loadEntries() {
     const data = JSON.parse(new TextDecoder().decode(res.body)) as { entries?: FbEntry[] }
     entries.value = data.entries || []
   } catch (e) {
+    if (!current()) return
     error.value = e instanceof Error ? e.message : String(e)
     entries.value = []
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 
+function retryEntries() {
+  dialogRef.value?.focus({ preventScroll: true })
+  void loadEntries()
+}
+
 function onSelect(path: string) {
-  selectedPath.value = path
+  if (!loading.value && !error.value) selectedPath.value = path
 }
 
 function onNavigate(path: string) {
@@ -235,6 +253,7 @@ function onNavigate(path: string) {
 function goUp() {
   // user:“修，如有类似问题都修”+(向上导航保留磁盘和共享根目录的分隔符)。
   treePath.value = parentFileLocation(treePath.value)
+  if (!treePath.value) dialogRef.value?.focus({ preventScroll: true })
   selectedPath.value = ''
   loadEntries()
 }
@@ -252,6 +271,7 @@ function cancel() {
 }
 
 function confirm() {
+  if (loading.value || error.value) return
   if (selectedPath.value) {
     emit('selected', selectedPath.value)
   }
@@ -420,6 +440,23 @@ function confirm() {
 
 .fb-tree-error {
   color: var(--red, #f55);
+  color: color-mix(in srgb, var(--red, #f55) 62%, var(--text));
+  overflow-wrap: anywhere;
+}
+
+.fb-tree-error p { margin: 0 0 8px; }
+.fb-tree-retry.fb-btn-cancel {
+  border: 1px solid var(--theme-main-border);
+  color: var(--text);
+  min-height: 36px;
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fb-tree-retry:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 /* Footer */

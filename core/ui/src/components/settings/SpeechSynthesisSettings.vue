@@ -20,7 +20,7 @@
           <div class="control-field"><span>朗读速度</span><UiSelect :model-value="String(prefs.rate)" :options="speedOptions.map(rate => ({ value: String(rate), label: rate + '×' }))" aria-label="朗读速度" :menu-min-width="140" @update:model-value="chooseRate" /></div>
         </div>
         <div class="preview-row">
-          <div class="preview-copy"><Headphones :size="16" aria-hidden="true" /><span role="status">{{ playbackStatus || backgroundDownloadStatus || '听听这个声音，再决定。' }}</span></div>
+          <div class="preview-copy"><Headphones :size="16" aria-hidden="true" /><span role="status">{{ playbackStatus || backgroundDownloadStatus || '听听这个声音，再决定。' }}</span><ErrorFeedback v-if="player?.state.mode === 'error'" area="TTS / Preview" :error="playbackStatus" /></div>
           <button v-if="player?.state.mode === 'ask'" class="btn btn--primary" type="button" @click="player.check(true)">{{ previewPrepareLabel }}</button>
           <button v-else-if="player && player.state.mode !== 'error'" class="btn btn--secondary" type="button" @click="stop"><Square :size="14" aria-hidden="true" />停止试听</button>
           <button v-else data-voice-preview class="btn btn--primary" type="button" :disabled="exporting || missingVoice || unsupportedStudio || isRetiredReadingVoice(prefs.voice)" @click="preview()"><Play :size="14" aria-hidden="true" />试听</button>
@@ -29,9 +29,9 @@
       <section class="wav-export" aria-labelledby="wav-export-title">
         <div class="wav-export-heading"><div><h3 id="wav-export-title">文字转语音</h3><p>使用本机音色，将输入的文字保存为 WAV 音频。</p></div><span class="wav-format"><FileAudio :size="15" aria-hidden="true" /> WAV</span></div>
         <div class="wav-editor"><div class="wav-voice"><label>导出音色</label><UiSelect :model-value="wavVoice || prefs.voice" :options="voiceOptions" aria-label="导出音色" :disabled="exporting" :menu-min-width="240" @update:model-value="chooseWavVoice" /></div>
-        <textarea v-model="wavText" @input="wavStatus = ''" data-wav-text aria-label="待合成文本" placeholder="输入要合成的文字…" maxlength="32768" rows="4" :disabled="exporting" />
+        <textarea v-model="wavText" @input="wavStatus = ''; wavFailed = false" data-wav-text aria-label="待合成文本" placeholder="输入要合成的文字…" maxlength="32768" rows="4" :disabled="exporting" />
         <div class="wav-export-actions">
-          <span class="wav-status" role="status" aria-live="polite"><span v-if="exporting" class="wav-pulse" aria-hidden="true"><i/><i/><i/></span>{{ wavStatus || (wavText.length ? wavText.length + ' 字符 · 24 kHz' : '24 kHz · 16-bit · 单声道') }}</span>
+          <span class="wav-status" :role="wavFailed ? 'alert' : 'status'" aria-live="polite"><span v-if="exporting" class="wav-pulse" aria-hidden="true"><i/><i/><i/></span>{{ wavStatus || (wavText.length ? wavText.length + ' 字符 · 24 kHz' : '24 kHz · 16-bit · 单声道') }} <ErrorFeedback v-if="wavFailed" area="TTS / WAV export" :error="wavStatus" /></span>
           <button v-if="exporting" data-wav-cancel type="button" class="btn btn--secondary" :disabled="wavCancelling" @click="cancelWav">{{ wavCancelling ? '正在取消' : '取消生成' }}</button>
           <button v-else data-wav-export type="button" class="btn btn--primary" :disabled="!wavText.trim() || !wavVoiceAvailable" @click="exportWav"><Download :size="15" aria-hidden="true" />生成并保存 WAV</button>
         </div>
@@ -56,6 +56,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { AudioLines, ArrowUpRight, Download, FileAudio, Headphones, Play, Square, Volume2 } from 'lucide-vue-next'
 import SundaySwitch from '@/components/SundaySwitch.vue'
@@ -80,6 +81,7 @@ const workshop = ref(false)
 const wavText = ref('')
 const wavVoice = ref<typeof prefs.voice | ''>('')
 const wavStatus = ref('')
+const wavFailed = ref(false)
 const wavRun = ref('')
 const wavCancelling = ref(false)
 const exporting = computed(() => !!wavRun.value)
@@ -99,7 +101,7 @@ const voiceOptions = computed(() => [
   ...(missingVoice.value ? [{ value: prefs.voice, label: '未找到的本地音色', disabled: true }] : []),
 ])
 const styleOptions = Object.entries(styles).map(([value, label]) => ({ value, label }))
-function chooseWavVoice(value: string) { wavVoice.value = value as typeof prefs.voice; wavStatus.value = '' }
+function chooseWavVoice(value: string) { wavVoice.value = value as typeof prefs.voice; wavStatus.value = ''; wavFailed.value = false }
 function chooseVoice(value: string) { prefs.voice = value as typeof prefs.voice; save(true) }
 function chooseStyle(value: string) { prefs.style = value as typeof prefs.style; save() }
 function chooseRate(value: string) { prefs.rate = Number(value); save() }
@@ -216,7 +218,7 @@ async function cancelWav() {
   catch {
     if (!disposed && wavRun.value === id) {
       wavCancelling.value = false
-      wavStatus.value = '无法取消，请重试。'
+      wavStatus.value = '无法取消，请重试。'; wavFailed.value = true
     }
   }
 }
@@ -229,19 +231,20 @@ async function exportWav() {
   const rate = isWorkshopVoice(voice) ? 1 : Math.max(.9, Math.min(1.1, prefs.rate))
   wavRun.value = id
   wavCancelling.value = false
-  wavStatus.value = '正在生成语音…'
+  wavStatus.value = '正在生成语音…'; wavFailed.value = false
   try {
     const result = await splitNative<{ path?: string; issue?: string; cancelled?: boolean; durationSeconds?: number }>('native_read_aloud', {
       request: { kind: 'export_wav', id, text: wavText.value, voice, style, rate },
     })
     if (disposed || wavRun.value !== id) return
+    wavFailed.value = !result.path && !result.cancelled && !(wavCancelling.value && result.issue === 'stale')
     if (result.path) wavStatus.value = '已保存：' + result.path
     else if (result.cancelled || (wavCancelling.value && result.issue === 'stale')) wavStatus.value = '已取消'
     else if (result.issue === 'busy') wavStatus.value = '语音引擎正在使用，请停止其他朗读后重试。'
     else if (result.issue === 'missing' || result.issue === 'playback_setup_required') wavStatus.value = '音色资源未就绪，请先准备该音色的试听资源。'
     else wavStatus.value = errors[result.issue || ''] || '导出未完成，请重试。'
   } catch (e) {
-    if (!disposed && wavRun.value === id) wavStatus.value = e instanceof Error ? e.message : String(e)
+    if (!disposed && wavRun.value === id) { wavFailed.value = true; wavStatus.value = e instanceof Error ? e.message : String(e) }
   } finally {
     if (wavRun.value === id) { wavRun.value = ''; wavCancelling.value = false }
   }
@@ -277,48 +280,49 @@ onMounted(() => {
 onBeforeUnmount(() => { disposed = true; clearInterval(statusTimer); stop(); if (wavRun.value) void stopWavRun(wavRun.value).catch(() => {}) })
 </script>
 <style scoped>
-.synthesis { max-inline-size:880px; padding:6px 0 28px; color:var(--settings-main-text,var(--theme-main-text)); font-size:var(--type-base); line-height:1.5 }
+.synthesis { container: speech-synthesis / inline-size; min-inline-size:0; max-inline-size:880px; padding:6px 0 28px; color:var(--settings-main-text,var(--theme-main-text)); font-size:var(--type-base); line-height:1.5 }
 h2,h3,p { margin:0 }
 h2 { font-size:var(--type-2xl); font-weight:680; letter-spacing:-.02em }
 h3 { font-size:var(--type-base); font-weight:600 }
 p,small,.voice-readiness,.preview-copy,.local-label { color:color-mix(in srgb,var(--settings-main-text,var(--theme-main-text)) 70%,transparent) }
-.synthesis-heading { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-bottom:20px }
+.synthesis-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:20px; margin-bottom:20px }
 .synthesis-heading p { margin-top:5px; font-size:var(--type-md) }
 .local-label { display:flex; align-items:center; gap:6px; font-size:var(--type-sm); white-space:nowrap }
 .reading-panel { border:1px solid color-mix(in srgb,currentColor 12%,transparent); border-radius:var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); background:color-mix(in srgb,var(--settings-main-text,var(--theme-main-text)) 2%,transparent); overflow:visible }
-.voice-selection { display:flex; align-items:center; gap:18px; padding:24px }
+.voice-selection { display:flex; align-items:center; flex-wrap:wrap; gap:18px; padding:24px }
 .voice-symbol { display:grid; place-items:center; inline-size:56px; block-size:56px; flex:none; border-radius:50%; corner-shape: round; background:color-mix(in srgb,currentColor 7%,transparent) }
-.voice-field { display:grid; gap:6px; min-inline-size:200px; flex:1 }
+.voice-field { display:grid; gap:6px; min-inline-size:min(200px,100%); flex:1 }
 .voice-field label { font-size:var(--type-sm); color:color-mix(in srgb,currentColor 70%,transparent) }
 .voice-field :deep(.ui-select) { width:100% }
-.voice-readiness { max-inline-size:210px; font-size:var(--type-sm); text-wrap:pretty }
-.voice-controls { display:flex; gap:28px; padding:0 24px 24px 98px }
+.voice-readiness { max-inline-size:210px; font-size:var(--type-sm); text-wrap:pretty; overflow-wrap:anywhere }
+.voice-controls { display:flex; flex-wrap:wrap; gap:28px; padding:0 24px 24px min(98px,16%) }
 .control-field { display:flex; align-items:center; gap:12px; min-inline-size:0 }
-.control-field > span { font-size:var(--type-md); color:color-mix(in srgb,currentColor 76%,transparent); white-space:nowrap }
-.preview-row { display:flex; align-items:center; justify-content:space-between; gap:16px; min-block-size:68px; padding:16px 24px; border-top:1px solid color-mix(in srgb,currentColor 10%,transparent) }
-.preview-copy { display:flex; align-items:center; gap:9px; font-size:var(--type-md) }
+.control-field > span { font-size:var(--type-md); color:color-mix(in srgb,currentColor 76%,transparent); overflow-wrap:anywhere }
+.preview-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; min-block-size:68px; padding:16px 24px; border-top:1px solid color-mix(in srgb,currentColor 10%,transparent) }
+.preview-copy { display:flex; align-items:center; gap:9px; font-size:var(--type-md); flex:1 1 180px; min-inline-size:0 }
+.preview-copy > span { min-inline-size:0; overflow-wrap:anywhere }
+.preview-row > button { flex:none; max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; margin-inline-start:auto }
 .preview-copy svg { flex:none }
 .wav-export { padding:24px 2px 20px; display:grid; gap:14px; border-bottom:1px solid color-mix(in srgb,currentColor 9%,transparent) }
-.wav-export-heading,.wav-export-actions { display:flex; align-items:center; justify-content:space-between; gap:16px }
+.wav-export-heading,.wav-export-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px }
 .wav-format { display:inline-flex; align-items:center; gap:6px; font-size:var(--type-sm); font-weight:600; letter-spacing:.07em; opacity:.72; flex:none }
 .wav-export-heading p { font-size:var(--type-md); margin-top:4px }
 .wav-editor { display:grid; grid-template-rows:auto minmax(128px,auto) auto; border:1px solid color-mix(in srgb,currentColor 15%,transparent); border-radius:var(--radius-lg); corner-shape:var(--sunday-g2-corner,superellipse(2)); background:color-mix(in srgb,currentColor 2%,transparent); transition:border-color .18s ease,background-color .18s ease; overflow:visible }
 .wav-editor:focus-within { border-color:color-mix(in srgb,currentColor 35%,transparent); background:color-mix(in srgb,currentColor 3%,transparent) }
-.wav-voice { display:flex; align-items:center; gap:12px; padding:12px 15px 8px; font-size:var(--type-md) }
+.wav-voice { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:12px 15px 8px; font-size:var(--type-md) }
 .wav-voice label { opacity:.72 }
-.wav-voice :deep(.ui-select) { min-inline-size:180px }
+.wav-voice :deep(.ui-select) { min-inline-size:min(180px,100%) }
 .wav-export textarea { display:block; font:inherit; line-height:1.7; resize:vertical; min-block-size:128px; color:inherit; background:transparent; border:0; border-radius:0; padding:12px 16px 16px; box-sizing:border-box; width:100%; outline:none }
 .wav-export textarea::placeholder { color:color-mix(in srgb,currentColor 48%,transparent) }
 .wav-export-actions { padding:12px 15px; border-top:1px solid color-mix(in srgb,currentColor 10%,transparent) }
-.wav-status { display:flex; align-items:center; gap:8px; font-size:var(--type-sm); overflow-wrap:anywhere; color:color-mix(in srgb,currentColor 70%,transparent) }
+.wav-status { display:flex; align-items:center; gap:8px; font-size:var(--type-sm); overflow-wrap:anywhere; min-inline-size:0; flex:1 1 180px; color:color-mix(in srgb,currentColor 70%,transparent) }
 .wav-pulse { display:inline-flex; align-items:center; gap:3px; height:18px; flex:none }
 .wav-pulse i { width:3px; height:12px; border-radius:10px; background:currentColor; animation:wav-breathe .9s ease-in-out infinite alternate }
 .wav-pulse i:nth-child(2) { animation-delay:.2s }
 .wav-pulse i:nth-child(3) { animation-delay:.4s }
 @keyframes wav-breathe { from { transform:scaleY(.35); opacity:.45 } to { transform:scaleY(1); opacity:.95 } }
 @media(prefers-reduced-motion:reduce) { .wav-pulse i { animation:none } .wav-editor { transition:none } }
-@media(max-width:620px) { .wav-export-actions { flex-wrap:wrap } .wav-status { min-width:0 } .wav-voice :deep(.ui-select) { min-inline-size:0; flex:1 } }
-.wav-export-actions button { flex-shrink:0 }
+.wav-export-actions button { flex-shrink:0; max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; margin-inline-start:auto }
 .subtitle-row { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:24px 2px }
 .subtitle-row p { margin-top:4px; font-size:var(--type-md) }
 .workshop-entry { display:flex; align-items:center; gap:16px; inline-size:100%; padding:21px 22px; border:1px solid color-mix(in srgb,currentColor 12%,transparent); border-radius:var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); background:transparent; text-align:start; font:inherit; color:inherit; cursor:pointer; transition:background-color .18s ease-out }
@@ -330,6 +334,30 @@ p,small,.voice-readiness,.preview-copy,.local-label { color:color-mix(in srgb,va
 .workshop-entry-copy small { display:block; font-size:var(--type-md); margin-top:3px }
 .workshop-entry-action { display:flex; align-items:center; gap:7px; font-size:var(--type-md); white-space:nowrap }
 .availability { padding:22px 0 }
-@media(max-width:1050px) { .voice-selection { flex-wrap:wrap }.voice-readiness { max-inline-size:none; padding-inline-start:74px; flex-basis:100% }.voice-controls { padding-inline-start:24px; flex-wrap:wrap }.workshop-entry-action { font-size:0; gap:0 } }
+/* Settings may occupy a narrow pane in a wide desktop window. Reflow by
+   the actual component width, not just the viewport. Shared flex wrapping
+   above also keeps content usable on older WebViews without this query. */
+@container speech-synthesis (max-width:620px) {
+  .voice-selection { gap:12px; padding:16px }
+  .voice-field { flex:1 1 160px; min-inline-size:0 }
+  .voice-readiness { flex-basis:100%; max-inline-size:none }
+  .voice-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); gap:12px; padding:0 16px 16px }
+  .control-field { display:grid; grid-template-columns:minmax(0,92px) minmax(0,1fr) }
+  .preview-row { gap:12px; padding:16px }
+  .wav-voice :deep(.ui-select) { min-inline-size:0; flex:1 1 140px }
+  .workshop-entry-action { font-size:0; gap:0 }
+}
+@supports not (container-type:inline-size) {
+  @media(max-width:620px) {
+    .voice-selection { gap:12px; padding:16px }
+    .voice-field { flex:1 1 160px; min-inline-size:0 }
+    .voice-readiness { flex-basis:100%; max-inline-size:none }
+    .voice-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); gap:12px; padding:0 16px 16px }
+    .control-field { display:grid; grid-template-columns:minmax(0,92px) minmax(0,1fr) }
+    .preview-row { gap:12px; padding:16px }
+    .wav-voice :deep(.ui-select) { min-inline-size:0; flex:1 1 140px }
+    .workshop-entry-action { font-size:0; gap:0 }
+  }
+}
 @media(prefers-reduced-motion:reduce) { .workshop-entry { transition:none } }
 </style>

@@ -139,7 +139,7 @@ pub fn report(rows: &mut [Value], update: &Value) -> Result<Value, String> {
 mod tests {
     use super::*;
     fn spec() -> Value {
-        json!({"filename":"模型.gguf","directory":"/fixture","sha256":"a".repeat(64),"source":"model",
+        json!({"filename":"模型.gguf","directory":std::env::temp_dir().join("sunday-pinned-task-fixture"),"sha256":"a".repeat(64),"source":"model",
                "kind":"hf","key":"fixture-pin","expected_bytes":null,"max_bytes":100})
     }
     #[test]
@@ -182,8 +182,21 @@ mod tests {
         assert!(claim(&mut rows,1).is_none());
         assert_eq!(rows[0]["status"],"recoverable");
         act(&mut rows[0],"resume").unwrap();
+        // Repeating the same resume (e.g. after a lost receipt) cannot enqueue a
+        // second transfer or change its original GID, destination or content pin.
+        assert!(act(&mut rows[0],"resume").is_err());
         let next=claim(&mut rows,1).unwrap();
         assert_eq!(next["gid"],"old-task");
+        assert_eq!(next["directory"],spec()["directory"]);
+        assert_eq!(next["filename"],spec()["filename"]);
+        assert_eq!(next["sha256"],spec()["sha256"]);
         assert_ne!(next["generation"],old);
+        assert_eq!(rows.len(),1);
+        assert!(claim(&mut rows,1).is_none());
+        assert_eq!(report(&mut rows,&json!({"gid":"old-task","generation":old,
+                    "event":"complete","bytes":40,"sha256":"a".repeat(64)})).unwrap()["accepted"],false);
+        assert!(report(&mut rows,&json!({"gid":"old-task","generation":next["generation"],
+                    "event":"complete","bytes":40,"sha256":"wrong"})).is_err());
+        assert_eq!(rows[0]["status"],"active");
     }
 }

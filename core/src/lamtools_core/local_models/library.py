@@ -175,6 +175,21 @@ def _target(base, relative: str) -> Path:
     return target
 
 
+def _queue_rows(reply):
+    rows = reply.get("tasks") if isinstance(reply, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(x, dict) and isinstance(x.get("gid"), str) for x in rows):
+        raise ValueError("下载任务列表返回无效，未重复提交。")
+    return rows
+
+
+def _queued_asset(tasks, asset):
+    # Use the same identity for normal admission and recovery after losing a receipt.
+    target = Path(asset["path"])
+    return next((x for x in reversed(list(tasks)) if x.get("source") == "model"
+                 and x.get("filename") == target.name and normalized(x.get("directory")) == normalized(target.parent)
+                 and x.get("sha256") == asset.get("sha256") and x.get("status") != "removed"), None)
+
+
 async def enqueue(manager, source: dict, files: list[str], primary: str) -> dict:
     if manager.download_call is None:
         raise ValueError("统一下载服务未就绪，请确认 Easy Net 已启用后重试。")
@@ -222,10 +237,10 @@ async def enqueue(manager, source: dict, files: list[str], primary: str) -> dict
               "configured": entry.get("configured", False), "acquisition": "downloading", "assetFiles": paths,
               "source": {k: details[k] for k in ("provider", "repo", "revision", "url")},
               "contextNative": details.get("nativeContext"), "bytes": available[primary].get("bytes")}
-    recommendation=next((r for r in hub.hardware_recommendations(manager.device,cpu_only=manager.cpu_only)
+    recommendation=next((r for r in hub.hardware_recommendations(manager._recommendation_device())
         if r["repo"]==details["repo"] and r["filename"]==primary and r["revision"]==details["revision"]),None)
     if recommendation and recommendation["backend"] in ("cpu","vulkan"):
-        record.update(recommendedBackend=recommendation["backend"],recommendedContext=recommendation["context"])
+        record.update(recommendedBackend=("cpu" if manager.cpu_only or not manager.device.get("vulkan") else recommendation["backend"]),recommendedContext=recommendation["context"])
     records[key] = record
     persist(manager, records)
     # Record the GID after every successful queue admission. Leaving or restarting
@@ -235,9 +250,7 @@ async def enqueue(manager, source: dict, files: list[str], primary: str) -> dict
         if row.get("gid") or row.get("reused"):
             continue
         snapshot = await manager.download_call("transfer.list", {})
-        existing = next((x for x in reversed(snapshot.get("tasks", [])) if x.get("source") == "model"
-                         and x.get("filename") == target.name and normalized(x.get("directory")) == normalized(target.parent)
-                         and x.get("sha256") == row.get("sha256") and x.get("status") != "removed"), None)
+        existing = _queued_asset(_queue_rows(snapshot), row)
         if existing:
             row["gid"] = existing["gid"]
         elif target.is_file():
@@ -266,13 +279,32 @@ async def snapshot(manager) -> list[dict]:
     if pending and manager.download_call is not None:
         try:
             reply = await manager.download_call("transfer.list", {})
-            tasks = {x["gid"]: x for x in reply.get("tasks", [])}
+            tasks = {x["gid"]: x for x in _queue_rows(reply)}
         except (OSError, ValueError, RuntimeError, TimeoutError):
             pass
     result = []
     for key, row in reversed(list(records.items())):
         if not row.get("name"):
             continue
+        # The queue can accept a file before its receipt is persisted (e.g.
+        # an interrupted app). Reattach only the exact matching task, never
+        # add another download here or infer completion from a local filename.
+        if (row.get("acquisition") in ("downloading", "interrupted") and tasks is not None
+                and not manager.library_lock.locked()):
+            restored = []
+            for asset in row.get("assetFiles", []):
+                task = _queued_asset(tasks.values(), asset) if not asset.get("gid") and not asset.get("reused") else None
+                recovered = dict(asset)
+                if task:
+                    recovered["gid"] = task["gid"]
+                    recovered.pop("issue", None)
+                restored.append(recovered)
+            if restored != row.get("assetFiles", []):
+                latest = manager._registry()
+                if key in latest and latest[key].get("acquisition") in ("downloading", "interrupted") and latest[key].get("assetFiles") == row.get("assetFiles"):
+                    latest[key].update(assetFiles=restored, acquisition="downloading")
+                    persist(manager, latest)
+                    row = latest[key]
         item = {**enrich(manager,key,row), "ref": key, "configured": row.get("configured", bool(row.get("model")))}
         item["files"] = []
         if ref_move:=manager.library_moves.get(key):
@@ -285,11 +317,15 @@ async def snapshot(manager) -> list[dict]:
                 received = bool((asset.get("reused") or task and task.get("status") == "complete") and path.is_file()
                                 and (asset.get("bytes") is None or path.stat().st_size == asset["bytes"]))
                 all_ready = all_ready and received
-                item["files"].append({**asset, "status": "complete" if received else "error" if task and task.get("status") == "complete" else task.get("status") if task else "unknown",
+                # Only a successful queue snapshot with no admission in progress
+                # proves an unassigned task needs a retry. An offline queue is unknown.
+                not_admitted = not task and not asset.get("gid") and not asset.get("reused") and not manager.library_lock.locked()
+                status = "complete" if received else "error" if not_admitted or task and task.get("status") == "complete" else task.get("status") if task else "unknown"
+                item["files"].append({**asset, "status": status,
                                       "completedBytes": number(task.get("completedLength")) if task else asset.get("bytes") if received else None,
                                       "totalBytes": (number(task.get("totalLength")) or asset.get("bytes")) if task else asset.get("bytes"),
                                       "bytesPerSecond": number(task.get("downloadSpeed")) if task else None,
-                                      "error": ("下载文件丢失或实际大小不匹配。" if task and task.get("status") == "complete" and not received else task.get("errorText")) if task else asset.get("issue")})
+                                      "error": ("下载文件丢失或实际大小不匹配。" if task and task.get("status") == "complete" and not received else task.get("errorText")) if task else (asset.get("issue") or "下载任务未登记，可重新加入。" if not_admitted else asset.get("issue"))})
             if all_ready and row.get("assetFiles"):
                 try:
                     meta = await asyncio.to_thread(artifact, Path(row["path"]))
@@ -352,7 +388,7 @@ async def transfer(manager, ref, gid, operation):
     await manager.download_call("transfer.action", {"gid": gid, "action": operation})
     if operation in ("retry","resume") and row.get("acquisition")!="downloading":
         records=manager._registry();records[ref]["acquisition"]="downloading";persist(manager,records)
-    return {"ref": ref, "gid": gid}
+    return {"busy": False, "ref": ref, "gid": gid}
 
 
 def _stopped(manager, ref, row):
@@ -388,7 +424,7 @@ def remove(manager, ref, delete_files=False):
         p.unlink(missing_ok=True)
     records.pop(ref)
     persist(manager, records)
-    return {"removed": ref, "deleted": [str(p) for p in files]}
+    return {"busy": False, "removed": ref, "deleted": [str(p) for p in files]}
 
 
 def begin_move(manager,ref,directory):
@@ -406,7 +442,7 @@ def begin_move(manager,ref,directory):
         except (OSError,ValueError,KeyError) as exc:
             progress.update(state="error",issue=str(exc))
     progress["task"]=asyncio.create_task(work())
-    return {"ref":ref,"moving":True}
+    return {"busy": False, "ref":ref,"moving":True}
 
 
 async def move(manager, ref, directory, *, progress=None):
@@ -491,4 +527,4 @@ async def connect(manager, port, models):
                       "configured":True,"acquisition":"connected", **({"capability": capabilities[model]} if model in capabilities else {})}
         refs.append(ref)
     persist(manager,records)
-    return {"imported":refs,"capabilities":{model:capabilities[model] for model in models if model in capabilities}}
+    return {"busy": False, "imported":refs,"capabilities":{model:capabilities[model] for model in models if model in capabilities}}

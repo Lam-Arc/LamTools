@@ -318,3 +318,28 @@ async def test_preview_text_and_folder(store, tmp_path):
     assert folder_preview["entry_count"] == 2
 
 
+
+
+@pytest.mark.asyncio
+async def test_favorite_receipt_can_be_null_after_concurrent_forget(store, tmp_path, monkeypatch):
+    path = _write(tmp_path / "favorite-fixture.txt")
+    service = LibraryFileService(store, FakeProvider())
+    original_touch = store.touch_path
+
+    async def forget_after_lookup(*args, **kwargs):
+        record = await original_touch(*args, **kwargs)
+        assert record is not None
+        # Simulate another actor forgetting the asset after touch_path resolves,
+        # but before update_path's write transaction looks up that same identity.
+        await store.forget([record["asset_id"]])
+        return record
+
+    with monkeypatch.context() as m:
+        m.setattr(store, "touch_path", forget_after_lookup)
+        assert await service.asset_update({"path": path, "favorite": True}) == {"asset": None}
+    assert await store.list_all() == []
+    assert Path(path).is_file()
+    # Retrying the same idempotent favorite operation is valid.
+    later = await service.asset_update({"path": path, "favorite": True})
+    assert later["asset"]["favorite"] is True
+    assert len(await store.list_all()) == 1

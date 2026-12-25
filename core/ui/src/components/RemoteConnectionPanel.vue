@@ -14,7 +14,7 @@
       </button>
     </header>
 
-    <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert"><SundayStatus kind="error">{{ isDesktop && !desktopMore ? t("操作未完成，可重试或在「更多」查看详情。") : error }}</SundayStatus></p>
+    <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert"><SundayStatus kind="error">{{ isDesktop && !desktopMore ? t("操作未完成，可重试或在「更多」查看详情。") : error }}</SundayStatus> <ErrorFeedback area="Device connection" :error="error" /></p>
 
     <!-- 手机：设备清单。切换就发生在这里，输入框上方不再有第二个入口。 -->
     <template v-if="!isDesktop">
@@ -385,6 +385,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayAppDialog from '@/components/SundayAppDialog.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
@@ -1838,14 +1839,16 @@ onUnmounted(() => {
   margin: 4px 0 0;
   font-size: 12px;
   line-height: 1.6;
-  opacity: 0.6;
+  opacity: 0.75;
 }
 
 .device-page__refresh {
   margin-left: auto;
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
   padding: 6px 12px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: 999px;
@@ -1856,6 +1859,8 @@ onUnmounted(() => {
   font-size: 12px;
   cursor: pointer;
 }
+
+.device-page__refresh > svg { flex: none; }
 
 .device-page__refresh:hover:not(:disabled) {
   background: color-mix(in srgb, var(--theme-main-text) 6%, transparent);
@@ -1901,7 +1906,8 @@ onUnmounted(() => {
   border-radius: var(--radius-sm);
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--red) 12%, transparent);
-  color: var(--red);
+  /* Keep meaningful failure copy readable on the light and dark surfaces. */
+  color: color-mix(in srgb, var(--red) 42%, var(--settings-main-text, var(--theme-main-text)));
   font-size: 12px;
   line-height: 1.6;
 }
@@ -1960,10 +1966,20 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+/* This list is the mobile work-device selector. Distinct instance suffixes
+   must remain visible, rather than truncating two names to the same prefix. */
+.device-page:not(.device-page--desktop) .device-item__name {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
 .device-item__meta {
   font-size: 11.5px;
   line-height: 1.4;
-  opacity: 0.55;
+  opacity: 0.75;
 }
 
 .device-item__badge {
@@ -1977,7 +1993,7 @@ onUnmounted(() => {
 
 .device-item__badge.is-here {
   background: color-mix(in srgb, var(--green) 18%, transparent);
-  color: var(--green);
+  color: color-mix(in srgb, var(--green) 35%, var(--settings-main-text, var(--theme-main-text)));
 }
 
 .device-item__action {
@@ -2009,7 +2025,7 @@ onUnmounted(() => {
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
   line-height: 1.7;
-  opacity: 0.6;
+  opacity: 0.75;
 }
 
 /* ── 动作 ─────────────────────────────────────────────── */
@@ -2040,9 +2056,9 @@ onUnmounted(() => {
 }
 
 .device-page__button.is-primary {
-  background: var(--theme-control-solid, var(--theme-main-text));
+  background: var(--settings-control-solid, var(--theme-control-solid, var(--theme-main-text)));
   border-color: transparent;
-  color: var(--theme-control-solid-text, var(--theme-main-background));
+  color: var(--settings-control-text, var(--theme-control-text, var(--theme-main-background)));
   font-weight: 650;
 }
 

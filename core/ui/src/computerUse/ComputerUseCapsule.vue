@@ -1,21 +1,17 @@
 <template>
   <div class="cu-capsule" :class="{ 'cu-capsule--paused': paused }">
-    <!-- user:“现在那个正在操作桌面的卡片太臃肿了…把它改成在紧贴屏幕上方只有一个很小的
-         胶囊，上方直角与屏幕上沿贴合，胶囊与屏幕边框使用连续的呼吸感暗彩流光边框 2px”+
-         (整块屏幕四边画同一条 2px 流光，胶囊压在上沿正中，上沿不重复画线。) -->
     <!-- user:“内圆”+(外沿贴着屏幕四角保持直角，内侧收成圆弧，四角不是硬方框。) -->
     <div
+      v-show="screenFrame"
       ref="frameEl"
       class="cu-screen-frame"
       :style="{ clipPath: frameClip }"
       aria-hidden="true"
     />
 
-    <!-- user:“我不是说这个胶囊放在屏幕的最上方，紧贴屏幕上面吗”+
-         (胶囊锚在屏幕最上沿：top 0、左右居中、上边两角直角贴边。) -->
     <div class="cu-bar-slot">
       <div ref="barEl" class="cu-bar" role="status">
-        <span class="cu-bar-ring" aria-hidden="true" />
+        <span class="cu-bar-ring" :class="{ 'cu-bar-ring--screen': screenFrame }" aria-hidden="true" />
         <!-- user:“左边加一个手机符号或者一个电脑符号”+(外部设备在左，Sunday 机器人紧随其后)。 -->
         <span v-if="sources.length" class="cu-bar-sources">
           <template v-for="source in sources" :key="source">
@@ -63,7 +59,7 @@
 
 <script setup lang="ts">
 /**
- * 屏幕级状态胶囊：整圈 2px 呼吸流光边框 + 贴顶小胶囊。
+ * 屏幕操作状态胶囊；屏幕级控制另外保留整圈 2px 呼吸边框。
  * 只画界面，不连后端、不做业务判断；覆盖层和预览页共用这一份。
  */
 import { Bot, Monitor, Smartphone } from 'lucide-vue-next'
@@ -78,11 +74,13 @@ withDefaults(
     stopping?: boolean
     agentStopping?: boolean
     externalStopping?: boolean
+    screenFrame?: boolean
   }>(),
   {
     label: '正在控制你的电脑',
     sources: () => ['sunday'],
     paused: false,
+    screenFrame: true,
   },
 )
 
@@ -194,44 +192,48 @@ defineExpose({ barEl })
 /* 胶囊横向居中槽位：不上 transform，避免 fixed 背景被降级成局部坐标系。 */
 .cu-bar-slot {
   position: absolute;
-  top: 0;
+  top: 8px;
   left: 0;
   right: 0;
+  padding-inline: var(--space-2, 8px);
   display: flex;
   justify-content: center;
   pointer-events: none;
 }
 
-/* 胶囊压在屏幕顶边上：黑底盖住穿过去的那条线，只画左右和下。 */
+/* 四角同一条 G2 连续曲线，面色复用 Sunday 窗口胶囊的明暗主题令牌。 */
 .cu-bar {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 6px 0 12px;
-  border-radius: 0 0 12px 12px;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 7px 0 13px;
+  border-radius: 24px / 16px;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
-  background: #08080a;
-  color: #ffffff;
-  font-size: 12px;
+  background: var(--theme-window-capsule-fill, #0c0d10);
+  color: var(--theme-main-text, #f2efeb);
+  font-size: var(--type-sm, 12px);
   line-height: 1;
   letter-spacing: 0.01em;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   pointer-events: auto;
   user-select: none;
 }
 
-/* 胶囊边线：左右从 y=0 起画，正好接住屏幕顶边；上沿不画线。
-   background-attachment: fixed 让渐变按视口坐标取色，圆心与屏幕边框同源，
-   交界处连续同色。 */
 .cu-bar-ring {
   position: absolute;
   inset: 0;
-  border: 2px solid transparent;
-  border-top: 0;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
   border-radius: inherit;
   corner-shape: inherit;
+  pointer-events: none;
+}
+
+/* 屏幕级胶囊仍与屏幕边框共用原有流光；窗口级只保留平面主题描边。 */
+.cu-bar-ring--screen {
+  border-color: transparent;
   background: conic-gradient(
       from var(--cu-angle),
       #7b62c9,
@@ -251,7 +253,6 @@ defineExpose({ barEl })
     linear-gradient(#000 0 0);
   mask-composite: exclude;
   animation: cu-capsule-breathe 2.8s ease-in-out infinite;
-  pointer-events: none;
 }
 
 .cu-capsule--paused {
@@ -268,11 +269,15 @@ defineExpose({ barEl })
   display: inline-flex;
   align-items: center;
   gap: var(--space-1, 4px);
+  flex: none;
 }
 
 .cu-bar-sources svg { display: block; }
 
 .cu-bar-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -280,14 +285,15 @@ defineExpose({ barEl })
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: 22px;
   height: 22px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 999px;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
-  color: rgba(255, 255, 255, 0.82);
+  color: inherit;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
@@ -301,8 +307,7 @@ defineExpose({ barEl })
 .cu-bar-btn:disabled { opacity: 0.55; cursor: wait; }
 
 .cu-bar-btn:not(:disabled):hover {
-  background: rgba(208, 90, 90, 0.3);
-  color: #ffffff;
+  background: color-mix(in srgb, currentColor 10%, transparent);
 }
 
 @keyframes cu-capsule-breathe {

@@ -57,12 +57,30 @@ const transcriptWarning = '文字记录写入失败，不影响实时操作。'
 
 function errorText(error: unknown) {
   if (error instanceof DOMException) {
+    if (error.name === 'TimeoutError') return '等待系统响应超时，未能确认操作结果。'
+    if (error.name === 'AbortError') return '操作已取消。'
     if (error.name === 'NotAllowedError') return '没有打开屏幕或麦克风权限。可以重新选择想共享的屏幕。'
     if (error.name === 'NotFoundError') return '没有找到可用的屏幕或麦克风。'
     if (error.name === 'InvalidStateError') return error.message.includes('麦克风会话') ? error.message : '请在 Sunday 正常窗口中直接点击「实时模式」后选择屏幕。'
     if (error.name === 'SecurityError') return '当前窗口不能打开屏幕共享。'
   }
+  // Tauri IPC rejects with a string, not necessarily an Error instance.
+  if (typeof error === 'string' && error.trim()) return error.trim()
   return error instanceof Error && error.message ? error.message : '实时模式已断开，请重新进入。'
+}
+
+function dictationIssue(issue: string, starting = false) {
+  switch (issue) {
+    case 'missing': return speechSettingLabel('installInSettings')
+    case 'turns_missing': return speechSettingLabel('continuousUnavailable')
+    case 'timeout': return starting ? '语音识别引擎启动等待超时。' : '语音识别引擎未及时返回识别结果。'
+    case 'integrity': return '语音识别组件完整性校验失败，请在设置中检查组件。'
+    case 'engine': return '语音识别引擎运行异常，请重新启动语音识别。'
+    case 'busy': return '语音识别组件正在安装或更新，请稍后重试。'
+    case 'stale': return '语音识别会话已经失效，请重新进入实时模式。'
+    case 'invalid': return '语音识别请求或音频数据无效。'
+    default: return '语音识别失败：' + issue
+  }
 }
 
 function encodeSamples(samples: Int16Array) {
@@ -104,18 +122,49 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     const event: RealtimeModeEvent = { id: String(++nextId), kind, label, at }
     update({ timeline: [...(view.timeline ?? []).slice(-14), event] })
   }
-  async function local(action: 'start' | 'input' | 'status' | 'stop' | 'frame' | 'speech', r: Run, payload: object = {}) {
-    const signals = [AbortSignal.timeout(timeout)]
-    if (action !== 'stop') signals.push(r.abort.signal)
-    const resp = await fetch(endpoint, {
-      method: 'POST', cache: 'no-store', keepalive: action === 'stop', redirect: 'error',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action, id: r.id, ...payload }), signal: AbortSignal.any(signals),
-    })
-    const data: LiveReply = await resp.json().catch(() => ({}))
-    if (!resp.ok || data.ok === false)
-      throw new Error(data.error || data.detail || '本机实时模式不可用。先在本地模型页启动支持视觉的 Tide。')
-    return data
+  const actionLabels = {
+    start: '建立实时会话', input: '发送实时输入', status: '读取实时会话状态',
+    stop: '结束实时会话', frame: '上传共享画面', speech: '控制语音播报',
+    model_options: '读取实时模式模型',
+  } as const
+  type LocalAction = keyof typeof actionLabels
+  async function request(action: LocalAction, id: string, payload: object, waitMs: number, cancel?: AbortSignal) {
+    const deadline = AbortSignal.timeout(waitMs)
+    const signal = cancel ? AbortSignal.any([deadline, cancel]) : deadline
+    const label = actionLabels[action]
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST', cache: 'no-store', keepalive: action === 'stop', redirect: 'error',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, id, ...payload }), signal,
+      })
+      let data: LiveReply & { models?: RealtimeModelSelection[] }
+      try {
+        data = await resp.json()
+      } catch (error) {
+        if (signal.aborted) throw error
+        if (!resp.ok) throw Error(`${label}失败：本机服务返回 HTTP ${resp.status}，未提供错误详情。`)
+        throw Error(`${label}失败：本机服务返回无法解析的响应。`)
+      }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw Error(`${label}失败：本机服务返回无效响应（HTTP ${resp.status}）。`)
+      }
+      if (!resp.ok || data.ok === false) {
+        const detail = [data.error, data.detail].find(x => typeof x === 'string' && x.trim())
+        throw Error(`${label}失败：${detail || (resp.ok ? '本机服务拒绝该操作，未提供错误详情。' : `HTTP ${resp.status}，未提供错误详情。`)}`)
+      }
+      return data
+    } catch (error) {
+      if (cancel?.aborted) throw cancel.reason
+      if (deadline.aborted || (error instanceof DOMException && error.name === 'TimeoutError'))
+        throw Error(`${label}：本机服务在 ${waitMs / 1000} 秒内未返回响应，操作结果未确认。`)
+      if (error instanceof TypeError)
+        throw Error(`${label}失败：无法与本机服务通信，请检查 Sunday 后台服务是否正常运行。`)
+      throw error
+    }
+  }
+  async function local(action: Exclude<LocalAction, 'model_options'>, r: Run, payload: object = {}) {
+    return request(action, r.id, payload, timeout, action === 'stop' ? undefined : r.abort.signal)
   }
   function entrance(r: Run, kind: 'start' | 'ready' | 'cancel') {
     if (!nativeWindows) return
@@ -325,10 +374,8 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     for (const s of samples) energy += (s / 32768) ** 2
     if (Math.sqrt(energy / samples.length) > .012) {
       r.lastLoud = r.lastAudio
-      setVoiceDucked(r, true)
-      setSpeaking(r, true)
-    } else if (r.lastAudio - r.lastLoud >= 240) {
-      setVoiceDucked(r, false)
+      // Raw microphone energy is not evidence of user speech: speaker echo
+      // or room noise must not silence playback or interrupt the agent.
     }
     r.presentation?.audio(samples)
     r.audioQueue.push({ samples, rate })
@@ -392,7 +439,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       r.audioSeconds -= seconds
       observeTranscript(r, reply)
       for (const piece of reply.replies ?? [reply]) {
-        if (piece.issue) throw Error(piece.issue)
+        if (piece.issue) throw Error(dictationIssue(piece.issue))
         acceptAudioReply(r, piece)
       }
     }).catch(error => audioFailure(r, error)).finally(() => {
@@ -419,6 +466,10 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       const previewTurn = endings.at(-1)?.turn ?? r.previewTurn
       const stable = r.turnSpeech.get(previewTurn)?.stable ?? ''
       const draft = (endings.length ? reply.turn_done : reply.text) || stable
+      // Interrupt audio only when STT actually finds speech, not when a
+      // single PCM block exceeds an amplitude threshold. Keep feeding STT.
+      if (endings.length || reply.speaking === false || view.micMuted) setVoiceDucked(r, false)
+      else if (reply.speaking === true && contents.test(draft)) setVoiceDucked(r, true)
       if (draft) r.preview = { turn: previewTurn, raw: draft.startsWith(stable) ? draft : stable,
         breaks: reply.display_breaks ?? [] }
       r.presentation?.transcript(visibleUnsentSpeech(r.preview, r.accepted))
@@ -536,9 +587,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
         r.requestedSpeech = true
         const d = await dictation({ kind: 'begin', id: r.micId, pack: DICTATION_MODULE, turns: true, boundarySource: realtimeBoundarySource })
         if (active !== r) return
-        if (d.issue === 'missing') throw Error(speechSettingLabel('installInSettings'))
-        if (d.issue === 'turns_missing') throw Error(speechSettingLabel('continuousUnavailable'))
-        if (d.issue) throw Error('无法启动本机听写：' + d.issue)
+        if (d.issue) throw Error(dictationIssue(d.issue, true))
       })
       const screen = opened.then(initial => {
         if (active !== r) return
@@ -563,9 +612,17 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       // Don't create the microphone producer while the backend cannot drain it.
       await Promise.all([speech, screen])
       if (active !== r) return
+      // The linked caption's Web Audio output is also in the microphone's
+      // acoustic environment. Feed the browser's echo-cancelled microphone
+      // into both STT and the fast interruption detector (not a muted stream).
+      // Disabling AEC lets our own TTS both duck itself and become a new turn.
       r.microphone = await capturePcm((pcm, rate) => onPcm(r, pcm, rate),
-        () => fail(r, Error('麦克风已中断，已经退出实时模式。')), r.abort.signal, { echoCancellation: false })
+        () => fail(r, Error('麦克风已中断，已经退出实时模式。')), r.abort.signal, { echoCancellation: true })
       if (active !== r) { await r.microphone?.stop(); return }
+      // Do not claim acoustic cancellation merely because the constraint was requested.
+      const aec = r.microphone.echoCancellation
+      if (aec === false) console.warn('[Sunday realtime] microphone track reports echoCancellation=false')
+      else console.info('[Sunday realtime] microphone track echoCancellation:', aec ?? 'unreported')
       r.lastAudio = performance.now()
       confirmReadiness(r)
       r.watchdog = window.setInterval(() => {
@@ -579,14 +636,9 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     const models: RealtimeModelSelection[] = []
     const keys = [...new Set(ids)].filter(id => id && id.length <= 180 && id === id.trim())
     for (let offset = 0; offset < keys.length; offset += 100) {
-      const reply = await fetch(endpoint, {
-        method: 'POST', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'model_options', id: crypto.randomUUID().replaceAll('-', ''), modelRecords: keys.slice(offset, offset+100) }),
-      })
-      if (!reply.ok) throw Error('Could not load realtime model choices')
-      const result = await reply.json()
-      if (!Array.isArray(result.models)) throw Error('Invalid realtime model choices')
+      const result = await request('model_options', crypto.randomUUID().replaceAll('-', ''),
+        { modelRecords: keys.slice(offset, offset+100) }, 5000)
+      if (!Array.isArray(result.models)) throw Error('读取实时模式模型失败：本机服务未返回有效模型列表。')
       models.push(...result.models.filter((model: RealtimeModelSelection) => nativeWindows || model.external === false))
     }
     return models

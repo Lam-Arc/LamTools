@@ -10,6 +10,7 @@ CAPABILITY_LEVELS = {"read_only": 1, "limited_edit": 2, "full_edit": 3}
 
 # Exact operation rows; an unregistered operation always defaults to 3.
 OPERATION_LEVELS = {
+    "run_code": 1,
     "read_file": 1, "read": 1, "list_dir": 1, "search_files": 1, "search_content": 1,
     "write_file": 2, "write": 2, "edit_file": 2, "edit": 2,
     "list_processes": 1, "kill_process": 1, "process.list": 1, "process.kill": 1,

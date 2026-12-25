@@ -17,6 +17,7 @@ from lamtools_core.tool import ToolSpec
 
 from .agent import AgentAssembly, AgentPlan, assemble_agents, resolve_agent_plan
 from .capabilities import (
+    CapabilityAssembly,
     PluginCommandSpec,
     PluginContextSpec,
     PluginHookSpec,
@@ -123,9 +124,14 @@ class PluginSystemRuntime:
     def __init__(self, host: PluginHost) -> None:
         self.host = host
 
-    def assemble(self, manifests: list[Any] | None = None) -> RuntimeArtifacts:
+    def assemble(
+        self, manifests: list[Any] | None = None, *, assembly: CapabilityAssembly | None = None
+    ) -> RuntimeArtifacts:
         manifests = self.host.runtime_manifests() if manifests is None else manifests
-        assembly = assemble_capabilities(manifests)
+        # A caller assembling multiple artifacts may pass the capabilities
+        # read from these exact manifests. The snapshot does not outlive the
+        # current assembly; callers without one still discover and read afresh.
+        assembly = assemble_capabilities(manifests) if assembly is None else assembly
         artifacts = RuntimeArtifacts(errors=[*self.host.errors, *assembly.errors])
         plugin_dependencies = self._declared_dependencies(manifests)
         artifacts.tools = [

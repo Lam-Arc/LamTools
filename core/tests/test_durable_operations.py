@@ -205,3 +205,47 @@ async def test_arrange_health_routes_to_runner_callback() -> None:
     assert (await catalog.execute("arrange.health")).payload["health"]["status"] == "degraded"
     state["alive"] = False
     assert (await catalog.execute("arrange.health")).payload["health"]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trigger", [
+    {"type": "interval", "every_seconds": 3600, "start_at": "2030-01-05T19:25:00+00:00"},
+    {"type": "once", "date": "2030-03-10", "time": "02:30", "timezone": "America/New_York"},
+    {"type": "calendar", "frequency": "daily", "time": "08:17", "timezone": "Europe/Berlin"},
+    {"type": "event", "event_type": "fixture.changed"},
+])
+async def test_arrange_edit_without_trigger_keeps_durable_schedule(tmp_path, trigger):
+    from datetime import datetime, timezone
+    from lamtools_core.app.core_db import open_core_app_db
+
+    path = tmp_path / "synthetic-schedule.db"
+    handle = await open_core_app_db(path)
+    try:
+        manager = ArrangeManager(handle.arrange_store)
+        job = await manager.create(
+            thread_id="synthetic", work_root="synthetic", kind="routine",
+            operation="fixture.noop", payload={"message": "old"}, trigger=trigger,
+            now=datetime(2030, 1, 1, tzinfo=timezone.utc),
+        )
+        catalog = OperationCatalog()
+        register_durable_operations(catalog, goal_manager=GoalManager(InMemoryGoalStore()), arrange_manager=manager)
+        updated = await catalog.execute("arrange.update", {
+            "job_id": job.id, "title": "new title", "instruction": "new instruction", "session_strategy": "new",
+        })
+        assert updated.status == "ok"
+        assert updated.payload["job"]["trigger"] == job.to_dict()["trigger"]
+        assert updated.payload["job"]["next_run_at"] == job.to_dict()["next_run_at"]
+        assert updated.payload["job"]["status"] == job.status
+    finally:
+        await handle.close()
+
+    handle = await open_core_app_db(path)
+    try:
+        saved = await ArrangeManager(handle.arrange_store).get(job.id)
+        assert saved is not None
+        assert saved.title == "new title" and saved.payload["message"] == "new instruction"
+        assert saved.trigger == job.trigger and saved.next_run_at == job.next_run_at
+        assert saved.status == job.status and saved.run_count == 0
+        assert not await handle.arrange_store.list_occurrences(job_id=job.id)
+    finally:
+        await handle.close()

@@ -59,7 +59,7 @@ async def test_guarded_browser_submission(monkeypatch, situation, operations, re
     native = desktop.NativeDesktop((0, 0, 600, 420))
     view = desktop.View("image", 600, 420, 10, "Browser", b"frame", 50,
                         browser_controls=(desktop.BrowserControl("b2", "Edit", "Search products", (11, 123)),),
-                        browser_snapshot=4)
+                        browser_snapshot=4, uia_window_ref="generation1")
     sample = desktop.screen.Sample(1, time.monotonic(), 0, desktop.screen.Display("TEST", native.bounds),
                                    1.0, 600, 420, "image", b"frame", None, "", False)
     view = replace(view, sample=sample)
@@ -85,7 +85,8 @@ async def test_guarded_browser_submission(monkeypatch, situation, operations, re
         effect("literal")
         field = "match"
     owner = SimpleNamespace(guard=lambda verb: None, user_took_over=lambda: False,
-                            mark_injected=lambda: None, run_input=lambda _, effect, **__: effect())
+                            mark_injected=lambda: None, run_input=lambda _, effect, **__: effect(),
+                            windows=SimpleNamespace(resolve=lambda ref: 10))
     monkeypatch.setattr(native, "_require_owner", lambda: owner)
     monkeypatch.setattr(native, "_view_info", lambda *_, **kw: SimpleNamespace(class_name="Chrome_WidgetWin_1"))
     monkeypatch.setattr(desktop, "shared_helper", lambda: SimpleNamespace(browser_ref_point=check_ref,
@@ -115,12 +116,13 @@ async def test_button_ref_in_a_different_window_never_retargets(monkeypatch):
     native = desktop.NativeDesktop((0, 0, 600, 420))
     control = desktop.BrowserControl("b7", "Button", "Next page", (11, 128))
     view = desktop.View("image", 600, 420, 10, "Browser", b"frame", 50,
-                        browser_controls=(control,), browser_snapshot=19)
+                        browser_controls=(control,), browser_snapshot=19, uia_window_ref="generation1")
     sample = desktop.screen.Sample(1, time.monotonic(), 0, desktop.screen.Display("TEST", native.bounds),
                                    1.0, 600, 420, "image", b"frame", None, "", False)
     view = replace(view, sample=sample)
     calls = []
     active = SimpleNamespace(guard=lambda _: None, run_input=lambda _, f, **__: f(),
+                             windows=SimpleNamespace(resolve=lambda ref: 10),
                              user_took_over=lambda: False, mark_injected=lambda: None)
     monkeypatch.setattr(native, "_require_owner", lambda: active)
     monkeypatch.setattr(native, "_view_info", lambda *_, **kw: SimpleNamespace(class_name="Chrome_WidgetWin_1"))

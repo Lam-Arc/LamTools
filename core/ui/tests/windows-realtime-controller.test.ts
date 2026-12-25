@@ -83,7 +83,7 @@ it('starts exactly the native monitor service; never uploads pixels from Windows
     await vi.waitFor(()=>expect(f.route.getState()).toMatchObject({phase:'active',source:'opencode-go'}))
     expect(f.picker).not.toHaveBeenCalled()
     expect(mock.mic).toHaveBeenCalledOnce()
-    expect(mock.mic.mock.calls[0][3]).toEqual({ echoCancellation: false })
+    expect(mock.mic.mock.calls[0][3]).toEqual({ echoCancellation: true })
     const starts=mock.native.mock.calls.filter(([cmd])=>cmd!=='native_dictation')
     expect(starts).toEqual([['realtime_screen_start',{id:expect.stringMatching(/^[0-9a-f]{32}$/),modelRecord:selected.id}]])
     expect(f.bodies.some(row=>row.action==='start'||row.action==='frame'||'frame' in row)).toBe(false)
@@ -170,6 +170,16 @@ it('exits instead of announcing ready when no valid native frame arrives',async(
     await vi.advanceTimersByTimeAsync(0)
     expect(f.route.getState().phase).toBe('error')
   } finally { await f.route.stop() }
+})
+
+it('retains the native IPC failure reason instead of hiding it as a disconnect',async()=>{
+  const f=harness()
+  const reason='Native screen start timed out'
+  f.startResponse(async()=>{throw reason})
+  await f.route.start(selected)
+  expect(f.route.getState()).toMatchObject({phase:'error',error:reason})
+  expect(mock.mic).not.toHaveBeenCalled()
+  await vi.waitFor(()=>expect(f.bodies.filter(row=>row.action==='stop')).toHaveLength(1))
 })
 
 it('sends a stop for a native start acknowledgement arriving after exit',async()=>{

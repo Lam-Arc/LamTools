@@ -8,6 +8,7 @@ export interface ComputerUseStatus {
   state: 'running' | 'paused' | 'stopping' | 'stopped' | 'failed'
   cursor?: [number, number] | null
   presentation?: 'capsule' | 'cursor-only'
+  window_scoped?: boolean
 }
 
 export interface ComputerUseSnapshot {

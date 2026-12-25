@@ -11,7 +11,7 @@
  * 系统能力（截图、快捷键）走 bridge，会话通道走 agent/host——两者都不是桌宠引擎。)
  */
 import { computed, reactive, ref } from 'vue'
-import type { PingConfig, PingSectorConfig } from '../config.ts'
+import { activePingHotkey, type PingConfig, type PingSectorConfig } from '../config.ts'
 import * as bridge from '../bridge.ts'
 import type { CapturedFrame, MonitorInfo, OverlayBounds } from '../bridge.ts'
 import type { PetAgentClient, PetScreenshotUpload } from '../agent/client.ts'
@@ -193,6 +193,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
 
   /** 切换会话固定放在正右方（3 点钟），它展开的外圈更平、更好读。 */
   function orderRootSectors(sectors: PingSectorConfig[]): PingSectorConfig[] {
+    if (!deps.config.ping.autoPlaceSwitch) return sectors
     const index = sectors.findIndex(sector => sector.kind === 'switch')
     if (index < 0 || sectors.length < 2) return sectors
     const step = (Math.PI * 2) / sectors.length
@@ -205,6 +206,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
   }
 
   function openRing(x: number, y: number): void {
+    if (!deps.config.ping.enabled) return
     // Ping 与桌宠解耦：config.enabled 只控制桌宠模块，Ping 环照常可用。
     // user:“你看看 ping 环 要不也自己做窗口？”+(桌宠禁用不影响 Ping 入口。)
     // user:“可以自由自定义扇区数量，不限制 4～8”+(全部启用项参与排布)
@@ -577,6 +579,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
   }
 
   async function commitRing(x: number, y: number): Promise<void> {
+    if (!deps.config.ping.enabled) { cancelRing(); return }
     if (!ring.visible) return
     // 第三级：会话环上的叶子优先执行（最近 6 条里的某一条）。
     if (tierState.l3.visible && tierState.l3.hovered) {
@@ -924,7 +927,8 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
 
   /** 把当前配置里的快捷键注册到系统；空串视为注销。 */
   async function applyHotkey(): Promise<void> {
-    await bridge.setPingHotkey(deps.config.ping.hotkey || null)
+    if (!deps.config.ping.enabled) cancelRing()
+    await bridge.setPingHotkey(activePingHotkey(deps.config.ping))
   }
 
   /** 注销快捷键（Ping 被禁用/覆盖层关闭时调用）。 */

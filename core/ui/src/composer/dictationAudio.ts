@@ -8,6 +8,9 @@ let micOwner: symbol | undefined
 export interface PcmCapture {
   stop: (flush?: boolean) => Promise<void>
   setMuted: (muted: boolean) => void
+  // Requested constraints may be ignored by a device. Expose the actual track
+  // setting when the host reports it, without gating capture on AEC support.
+  echoCancellation?: boolean
 }
 
 export async function capturePcm(
@@ -84,7 +87,8 @@ export async function capturePcm(
     source.connect(node)
     if (context.state !== 'running') await context.resume()
     signal.throwIfAborted()
-    return { stop, setMuted(value) {
+    const actualEchoCancellation = stream.getAudioTracks()[0]?.getSettings?.().echoCancellation
+    return { stop, echoCancellation: typeof actualEchoCancellation === 'boolean' ? actualEchoCancellation : undefined, setMuted(value) {
       if (closed || muted === value) return
       muted = value
       for (const track of stream.getAudioTracks()) track.enabled = !value

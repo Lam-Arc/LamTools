@@ -14,7 +14,7 @@
         <div class="lf-dock">
           <div v-if="selected.length" class="lf-batchbar sunday-action-group" role="group" aria-label="选中文件操作">
             <span class="lf-selection" aria-live="polite">{{ selected.length }} 项</span>
-            <button type="button" title="收藏" aria-label="收藏" @click="batchFavorite"><Star /><span>收藏</span></button>
+            <button type="button" title="收藏" aria-label="收藏" :disabled="batchFavoriteBusy" @click="batchFavorite"><Star /><span>{{ batchFavoriteBusy ? '正在收藏' : '收藏' }}</span></button>
             <button type="button" title="标签" aria-label="标签" @click="openDialog('tagBatch')"><Tag /><span>标签</span></button>
             <button type="button" title="加入集合" aria-label="加入集合" @click="openCollectionPicker"><FolderPlus /><span>加入集合</span></button>
             <button type="button" title="复制" aria-label="复制" @click="copySelection('copy')"><Copy /><span>复制</span></button>
@@ -244,6 +244,7 @@
           <SundayStatusMark kind="error" :size="18" />
           <span>{{ error }}</span>
           <button type="button" class="lf-btn lf-btn-quiet" @click="refreshCurrent">重试</button>
+          <ErrorFeedback area="Files" :error="error" />
         </div>
 
         <div v-if="view === 'details' && items.length" class="lf-details-header" aria-hidden="true">
@@ -594,6 +595,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 /**
@@ -783,6 +785,7 @@ const directoryViews = new Map<string, ViewMode>()
 const activeCollection = ref<CollectionEntry | null>(null)
 
 const selected = ref<string[]>([])
+const batchFavoriteBusy = ref(false)
 const lastSelectedIndex = ref(-1)
 const activePath = ref('')
 const preview = ref<PreviewPayload | null>(null)
@@ -1746,7 +1749,8 @@ function onEscape(): void { handleBack() }
 async function updateAssetOnItem(path: string, patch: Record<string, unknown>): Promise<void> {
   const data = await rpc('libraryfs.asset.update', { path, ...patch })
   const asset = data.asset as Record<string, any> | undefined
-  if (!asset) return
+  if (!asset || typeof asset.asset_id !== 'string' || !asset.asset_id) throw new Error('未收到资产保存结果，请重试')
+  if (typeof patch.favorite === 'boolean' && asset.favorite !== patch.favorite) throw new Error('未确认收藏状态，请重试')
   const summary: AssetSummary = {
     asset_id: String(asset.asset_id || ''),
     display_name: String(asset.display_name || ''),
@@ -1842,15 +1846,34 @@ async function copyNoteLink(): Promise<void> {
   }
 }
 async function batchFavorite(): Promise<void> {
-  if (!selected.value.length) return
+  if (!selected.value.length || batchFavoriteBusy.value) return
+  const snapshot = [...selected.value]
+  const confirmed = new Set<string>()
+  let failure = ''
+  batchFavoriteBusy.value = true
   try {
-    for (const path of selected.value.slice(0, 200)) {
-      await updateAssetOnItem(path, { favorite: true })
+    // Keep each batch bounded; remaining choices stay available for the next click.
+    for (const path of snapshot.slice(0, 200)) {
+      if (disposed) break
+      try {
+        await updateAssetOnItem(path, { favorite: true })
+        confirmed.add(path)
+      } catch (err) {
+        // The receipt may be lost even after saving. Don't attempt the rest
+        // through a possibly disconnected Core; leave that idempotent choice selected.
+        failure = String(err)
+        break
+      }
     }
-    message.value = `已收藏 ${selected.value.length} 项`
-    await loadCollections()
-  } catch (err) {
-    message.value = `批量收藏失败：${String(err)}`
+    if (disposed) return
+    selected.value = selected.value.filter(path => !confirmed.has(path))
+    const unprocessed = snapshot.length - confirmed.size - (failure ? 1 : 0)
+    message.value = [`已收藏 ${confirmed.size} 项`, failure ? '1 项未确认' : '', unprocessed ? `${unprocessed} 项未处理` : ''].filter(Boolean).join('；')
+      + (failure ? `。${failure}` : '')
+    if (snapshot.some(path => !confirmed.has(path) && selected.value.includes(path))) message.value += '。可继续收藏剩余选中项'
+    if (confirmed.size) await loadCollections()
+  } finally {
+    batchFavoriteBusy.value = false
   }
 }
 
@@ -1935,7 +1958,7 @@ async function confirmDialog(): Promise<void> {
   const action = dialog.value
   if (!action) return
   if (action === 'tagBatch') {
-    await batchTag()
+    try { await batchTag() } catch (err) { message.value = `保存失败：${String(err)}` }
     return
   }
   if (action === 'trash' || action === 'delete') {

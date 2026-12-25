@@ -22,6 +22,7 @@ import asyncio
 import json
 import re
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from .network import httpx_client_kwargs
+from .provider_store import provider_file_revision
 
 CACHE_FILENAME = "provider_status.json"
 CACHE_TTL_SECONDS = 600
@@ -246,40 +248,113 @@ async def probe_provider(provider: Any) -> dict[str, Any]:
     return record(state, f"服务返回 HTTP {status}", status=status)
 
 
-async def probe_providers(providers: list[Any], *, force: bool = False) -> dict[str, Any]:
-    """Probe providers, reusing fresh cache entries unless ``force``."""
+def source_revision(provider: Any) -> list[Any] | None:
+    """Identity captured when the provider configuration was parsed."""
+    revision = getattr(provider, "source_file_revision", None)
+    return list(revision) if revision is not None else None
+
+
+def _current_revision(provider: Any) -> list[Any] | None:
+    revision = provider_file_revision(getattr(provider, "source_path", ""))
+    return list(revision) if revision is not None else None
+
+
+def _record_for_revision(revision: list[Any] | None, record: Any) -> dict[str, Any]:
+    if revision is None or not isinstance(record, dict) or record.get("source_revision") != revision:
+        return {}
+    return record
+
+
+def matching_status(provider: Any, record: Any) -> dict[str, Any]:
+    revision = source_revision(provider)
+    if revision != _current_revision(provider):
+        return {}
+    return _record_for_revision(revision, record)
+
+
+def _public_record(record: dict[str, Any]) -> dict[str, Any]:
+    # Local config paths are internal cache metadata, not part of the RPC.
+    return {key: value for key, value in record.items() if key != "source_revision"}
+
+
+async def probe_providers(
+    providers: list[Any], *, force: bool = False,
+    refresh_providers: Callable[[], list[Any]] | None = None,
+) -> dict[str, Any]:
+    """Probe providers, reusing fresh results only for the probed configuration."""
     cached = load_cached_status()["providers"]
     now = time.time()
     results: dict[str, Any] = {}
-    pending: list[Any] = []
+    pending: list[tuple[Any, list[Any] | None]] = []
     for provider in providers:
+        revision = source_revision(provider)
         record = cached.get(provider.id)
+        if getattr(provider, "source_path", "") and (revision is None or revision != _current_revision(provider)):
+            results[provider.id] = {"state": "unknown"}
+            continue
         if (
             not force
             and not (getattr(provider, "extra", {}) or {}).get("local_runtime")
+            and revision is not None
             and isinstance(record, dict)
+            and record.get("source_revision") == revision
             and record.get("checked_at_epoch")
             and now - float(record["checked_at_epoch"]) < CACHE_TTL_SECONDS
         ):
             results[provider.id] = {**record, "cached": True}
         else:
-            pending.append(provider)
+            pending.append((provider, revision))
 
     semaphore = asyncio.Semaphore(PROBE_CONCURRENCY)
 
-    async def run(provider: Any) -> tuple[str, dict[str, Any]]:
+    async def run(provider: Any, revision: list[Any] | None) -> tuple[Any, list[Any] | None, dict[str, Any]]:
         async with semaphore:
             record = await probe_provider(provider)
         record["checked_at_epoch"] = now
-        return provider.id, record
+        return provider, revision, record
 
     if pending:
-        for provider_id, record in await asyncio.gather(*(run(provider) for provider in pending)):
-            results[provider_id] = record
+        completed = await asyncio.gather(*(run(provider, revision) for provider, revision in pending))
+        # Reload rather than overwriting newer probes with the pre-await snapshot.
+        merged = load_cached_status()["providers"]
+        # The effective file can also change when a project override is added
+        # or removed without touching the old file. Re-read this request's scope.
+        current_providers = {p.id: p for p in refresh_providers()} if refresh_providers is not None else None
 
-    merged = {**cached, **results}
-    save_cached_status(merged)
-    return {"providers": results, "updated_at": _now_iso()}
+        def effective_revision(provider: Any) -> list[Any] | None:
+            current = provider if current_providers is None else current_providers.get(provider.id)
+            revision = _current_revision(current)
+            if current_providers is not None and source_revision(current) != revision:
+                return None
+            return revision
+
+        for provider, revision, record in completed:
+            latest = merged.get(provider.id)
+            current = effective_revision(provider)
+            if current != revision:
+                # Configuration was edited during this request. Never report or
+                # persist the old connection result over the replacement.
+                results[provider.id] = _record_for_revision(current, latest) or {"state": "unknown"}
+                continue
+            if revision is not None:
+                record["source_revision"] = revision
+                if isinstance(latest, dict) and float(latest.get("checked_at_epoch") or 0) > now:
+                    if latest.get("source_revision") == revision:
+                        record = latest
+                else:
+                    merged[provider.id] = record
+            results[provider.id] = record
+        save_cached_status(merged)
+        # Cached rows in the same batch also waited for pending probes; a
+        # provider may have been edited while those other calls were in flight.
+        for provider in providers:
+            record = results[provider.id]
+            if record.get("cached"):
+                revision = effective_revision(provider)
+                if not _record_for_revision(revision, record):
+                    results[provider.id] = _record_for_revision(revision, merged.get(provider.id)) or {"state": "unknown"}
+
+    return {"providers": {key: _public_record(record) for key, record in results.items()}, "updated_at": _now_iso()}
 
 
 __all__ = [

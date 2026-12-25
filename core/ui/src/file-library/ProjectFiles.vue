@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ArrowDownToLine, ArrowUpFromLine, ArrowLeft, ClipboardPaste, Copy, Ellipsis, FileText, Folder, FolderOpen, ListChecks, PencilLine, RotateCcw, RotateCw, Save, Search, Share2, SlidersHorizontal, Star, Tag, Trash2, X  } from 'lucide-vue-next'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import DocumentEditor from '@/components/DocumentEditor.vue'
-import type { FileOwner, FileProject, ProjectFileEntry, ProjectFileRef, ProjectRename, ProjectText, fileLibraryClient } from './client'
+import { projectCopyReceipts, type FileOwner, type FileProject, type ProjectActionResult, type ProjectFileEntry, type ProjectFileRef, type ProjectRename, type ProjectText, type fileLibraryClient } from './client'
 import type { ProjectVisit } from './recently-viewed'
 
 type FileClient = ReturnType<typeof fileLibraryClient>
@@ -184,7 +184,7 @@ const actionName = ref<'tag' | 'delete' | 'rename' | ''>('')
 const renameName = ref('')
 const renameError = ref('')
 const tag = ref('')
-const clipboard = shallowRef<{ owner: FileOwner; projectId: string; paths: string[] }>()
+const clipboard = shallowRef<{ owner: FileOwner; projectId: string; paths: string[]; retryDirectory?: string; unconfirmed?: string[] }>()
 const shareIds = new Map<string, string>()
 let press: ReturnType<typeof setTimeout> | undefined
 let startX = 0, startY = 0
@@ -203,6 +203,8 @@ const visible = computed(() => entries.value.filter(item =>
 ))
 const clipboardHere = computed(() => clipboard.value && clipboard.value.projectId === projectId.value
   && JSON.stringify(clipboard.value.owner) === JSON.stringify(owner.value))
+const canPaste = computed(() => clipboardHere.value && Boolean(clipboard.value?.paths.length)
+  && (clipboard.value?.retryDirectory === undefined || clipboard.value.retryDirectory === directory.value))
 
 const renameSelection = computed<ProjectFileRef | undefined>(() => !props.pickMode && selecting.value && selected.value.length === 1 && projectId.value
   ? { owner: owner.value, projectId: projectId.value, path: selected.value[0] } : undefined)
@@ -299,10 +301,43 @@ function activate(entry: ProjectFileEntry) {
   void openFile(entry)
 }
 
-async function applyAction(action: 'favorite' | 'tag' | 'delete' | 'copy') {
+async function pasteSelection() {
+  const snapshot = clipboard.value
+  if (!snapshot || busy.value || !canPaste.value) return
+  const target = directory.value
+  const run = generation
+  const root = projects.value.find(project => project.id === snapshot.projectId)?.work_root
+  busy.value = true
+  error.value = ''
+  message.value = ''
+  let result: ProjectActionResult | undefined, failure = ''
+  try {
+    try {
+      result = await props.client.action(snapshot.owner, snapshot.projectId, { action: 'copy', paths: snapshot.paths, directory: target })
+    } catch (cause) { failure = reason(cause) }
+    if (clipboard.value !== snapshot) return
+    // Refresh once: an existing partial target is not safe to copy again.
+    // If the view changed meanwhile, still retire confirmed receipts on the
+    // original clipboard, but don't use the new device's listing as evidence.
+    const shouldRefresh = clipboardHere.value && directory.value === target && generation === run
+    const refreshed = shouldRefresh && await list(target)
+    if (clipboard.value !== snapshot) return
+    const here = clipboardHere.value && directory.value === target
+    const { confirmed, retry, uncertain } = projectCopyReceipts(snapshot.paths, root, target, result, refreshed && here ? entries.value : undefined)
+    const unconfirmed = [...(snapshot.unconfirmed || []), ...uncertain]
+    clipboard.value = retry.length || unconfirmed.length ? { ...snapshot, paths: retry, retryDirectory: target, unconfirmed } : undefined
+    if (!here) return
+    const status = `已复制 ${confirmed.length} 项` + (retry.length ? `，${retry.length} 项未复制，可继续粘贴` : '')
+      + (uncertain.length ? `，${uncertain.length} 项未确认` : '')
+    if (failure || !refreshed) error.value = [status, failure, !refreshed ? error.value : ''].filter(Boolean).join('；')
+    else message.value = status
+  } finally { if (generation === run) busy.value = false }
+}
+
+async function applyAction(action: 'favorite' | 'tag' | 'delete') {
   if (busy.value || !projectId.value) return
-  const snapshot = action === 'copy' ? clipboard.value : { owner: owner.value, projectId: projectId.value, paths: [...selected.value] }
-  if (!snapshot?.paths.length || (action === 'copy' && !clipboardHere.value)) return
+  const snapshot = { owner: owner.value, projectId: projectId.value, paths: [...selected.value] }
+  if (!snapshot.paths.length) return
   if (action === 'delete' && actionName.value !== 'delete') return
   busy.value = true
   error.value = ''
@@ -310,13 +345,12 @@ async function applyAction(action: 'favorite' | 'tag' | 'delete' | 'copy') {
   try {
     const result = await props.client.action(snapshot.owner, snapshot.projectId, {
       action, paths: snapshot.paths, tag: tag.value,
-      directory: action === 'copy' ? directory.value : undefined, confirm: action === 'delete',
+      confirm: action === 'delete',
     })
     actionName.value = ''
     const status = '完成 ' + result.ok + ' 项' + (result.failed ? '，失败 ' + result.failed + ' 项' : '')
     if (result.ok) {
       leaveSelection()
-      if (action === 'copy' && !result.failed) clipboard.value = undefined
       await list(directory.value)
     }
     message.value = status
@@ -441,6 +475,8 @@ defineExpose({ hasUnsavedChanges: () => dirty.value, isBusy: () => busy.value &&
     <main class="file-library-project__list">
       <p v-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
       <p v-else-if="message" role="status"><SundayStatus kind="notice">{{ message }}</SundayStatus></p>
+      <p v-if="clipboardHere && clipboard?.unconfirmed?.length" role="alert"><SundayStatus kind="error">复制结果未确认：{{ clipboard.unconfirmed.join('、') }}。请先核对目标目录「{{ clipboard.retryDirectory || '项目根目录' }}」，确认未复制后再选中相应文件。</SundayStatus></p>
+      <p v-if="clipboardHere && clipboard?.paths.length && clipboard.retryDirectory !== undefined && clipboard.retryDirectory !== directory" role="status">还有 {{ clipboard.paths.length }} 项未复制，请返回目标目录继续粘贴。</p>
       <p v-if="busy" role="status"><SundayStatus kind="loading">正在处理…</SundayStatus></p>
       <div v-if="current" class="file-library-project__editor">
         <DocumentEditor id-prefix="file-library-editor" :title="current.ref.path" v-model="draft" />
@@ -529,7 +565,7 @@ defineExpose({ hasUnsavedChanges: () => dirty.value, isBusy: () => busy.value &&
       <div v-else class="file-library-project__search sunday-action-group">
         <Search :size="21" aria-hidden="true" />
         <input v-model="textFilter" type="search" placeholder="搜索当前文件夹" aria-label="搜索当前文件夹" />
-        <button v-if="clipboardHere" class="file-library-project__control" type="button" :disabled="busy" @click="applyAction('copy')">
+        <button v-if="canPaste" class="file-library-project__control" type="button" :disabled="busy" @click="pasteSelection">
           <ClipboardPaste :size="20" aria-hidden="true" />
           <span>粘贴</span>
         </button>

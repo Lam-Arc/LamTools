@@ -79,7 +79,7 @@
               :aria-controls="backgroundHelpId" @click="backgroundHelpOpen = !backgroundHelpOpen"
               @keydown.esc.prevent.stop="backgroundHelpOpen = false">?</button>
           </div>
-          <span v-if="backgroundModelError" class="mc-error" role="alert">{{ backgroundModelError }}</span>
+          <span v-if="backgroundModelError" class="mc-error" role="alert">{{ backgroundModelError }} <ErrorFeedback area="Models / Catalog" :error="backgroundModelError" /></span>
           <p v-show="backgroundHelpOpen && !backgroundModelError" :id="backgroundHelpId" class="mc-background-hint">{{ t('后台模型不可用时，使用当前或最近的聊天模型。') }}</p>
         </div>
       </div>
@@ -488,7 +488,7 @@
         </header>
 
         <fieldset class="settings-editor-fields" :disabled="saving">
-        <p v-if="draftError" class="mc-error editor-error" role="alert" data-model-editor-error>{{ draftError }}</p>
+        <p v-if="draftError" class="mc-error editor-error" role="alert" data-model-editor-error>{{ draftError }} <ErrorFeedback area="Models / Configuration" :error="draftError" /></p>
 
         <!-- 供应商编辑 -->
         <form v-if="draft.kind === 'provider'" class="mc-form" :data-provider-form="draft.mode" @submit.prevent="saveDraft">
@@ -934,6 +934,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(模型检测使用共享旋转动效)。
 import '@/styles/sunday-spinner.css'

@@ -7,10 +7,15 @@ from lamtools_core.local_models import hub, online_catalog
 
 
 def test_recommendations_invariant_to_live_resources_and_agent_context():
-    hardware = dict(ramMiB=32768, vramMiB=12288, gpu="RTX 4070 SUPER", vulkan=True)
-    full = hub.hardware_recommendations({**hardware, "ramFreeMiB": 30000, "vramFreeMiB": 10000}, tide_available=True)
-    busy = hub.hardware_recommendations({**hardware, "ramFreeMiB": 1500, "vramFreeMiB": 100}, tide_available=True)
+    hardware = dict(ramMiB=32768, vramMiB=12288, gpu="RTX 4070 SUPER", vulkan=True, storageBytes=500_000_000_000)
+    full = hub.hardware_recommendations({**hardware, "ramFreeMiB": 30000, "vramFreeMiB": 10000})
+    busy = hub.hardware_recommendations({**hardware, "ramFreeMiB": 1500, "vramFreeMiB": 100})
     assert full == busy and len(full) == 3
+    assert full == hub.hardware_recommendations({**hardware, "vulkan": False, "gpu": "other", "driver": "outdated"})
+    assert [r["aaScore"] for r in full] == sorted([r["aaScore"] for r in full], reverse=True)
+    assert all(r["context"] >= 100_000 for r in full)
+    assert hub.hardware_recommendations({**hardware, "storageBytes": 1}) == []
+    assert all(r["id"] != "tide-compact" for r in hub.hardware_recommendations({**hardware, "vramMiB": 4096}))
     assert full[0]["id"] == "tide-compact"
     assert all(x["context"] >= hub.AGENT_MIN for x in full)
     assert len({x["repo"] for x in full}) == len(full)
@@ -76,3 +81,21 @@ def test_modelscope_link_branch_resolves_to_immutable_revision(monkeypatch):
     monkeypatch.setattr(online_catalog,"_get",get)
     row=asyncio.run(online_catalog.detail("modelscope","community/Model","master"))
     assert row["revision"]=="a"*40 and "/resolve/"+row["revision"]+"/" in row["files"][0]["url"]
+
+def test_hardware_recommendation_does_not_depend_on_installed_tide_component(tmp_path, monkeypatch):
+    from lamtools_core.local_models import runtime, tide_compact
+    import asyncio
+    device = {"gpu": "RTX 4070 SUPER", "vulkan": True, "ramMiB": 32336, "vramMiB": 12282}
+    monkeypatch.setattr(runtime, "device_snapshot", lambda: device)
+    monkeypatch.setattr(runtime, "disk_media", lambda _: "ssd")
+    monkeypatch.setattr(tide_compact, "bundle_exe", lambda: tmp_path / "missing-tide.exe")
+    monkeypatch.setattr(tide_compact, "gpu_snapshot", lambda: tide_compact.Gpu(8, 9, 12282, 100, "621.47"))
+    manager = runtime.DesktopModels(tmp_path)
+    manager.enabled = True
+    monkeypatch.setattr(manager, "_hub_catalog", lambda: [])
+    asyncio.run(manager._refresh_device(force=True))
+    status = manager._status()
+    assert not status["tideCompact"]["available"] and not status["tideCompact"]["canImport"]
+    assert "Tide" in status["tideCompact"]["message"]
+    assert status["recommendations"][0]["id"] == "tide-compact"
+    assert status["recommendations"][0]["context"] == 262144

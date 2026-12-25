@@ -173,7 +173,8 @@ describe('desktop Realtime Mode entry', () => {
       await h.wrapper.get('.rt-entry').trigger('click')
       await flushPromises()
       const notice = h.wrapper.get('.rt-entry-notice')
-      expect(notice.text()).toBe('Microphone permission denied')
+      expect(notice.text()).toContain('Microphone permission denied')
+      expect(notice.get('.error-feedback-trigger').text()).toBe('反馈')
       expect(notice.attributes('role')).toBe('alert')
       expect(h.wrapper.find('.rt-panel').exists()).toBe(false)
       await h.wrapper.get('.rt-entry').trigger('click')
@@ -546,4 +547,15 @@ it('gives each subtitle control a distinct switch, preserves pending text and ca
     expect(h.wrapper.get('textarea').element.value).toBe('原有约束')
     expect(h.wrapper.get<HTMLInputElement>('[aria-label="朗读桌面字幕"]').element.checked).toBe(true)
   } finally { h.wrapper.unmount(); setDesktopSubtitlesSpeak(false) }
+})
+
+it('shows the real model list failure rather than replacing it with a generic message', async () => {
+  const h = fixture()
+  try {
+    h.modelOptions.mockRejectedValue(new Error('读取实时模式模型失败：本机服务连接中断'))
+    await h.wrapper.setProps({modelCatalog:() => [{value:local.id,label:'Tide'}], requestRpc:async () => ({value:{}})})
+    await h.wrapper.get('.rt-entry').trigger('click')
+    await flushPromises()
+    expect(h.wrapper.get('.rt-settings-message').text()).toContain('本机服务连接中断')
+  } finally { h.wrapper.unmount() }
 })

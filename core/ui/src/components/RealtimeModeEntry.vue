@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import { AudioLines, ArrowUpRight, Check, ChevronRight, Layers3, LoaderCircle, Menu, Mic, MicOff, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-vue-next'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
@@ -101,11 +102,12 @@ async function refreshModels() {
   try {
     const rows = await controller.modelOptions(JSON.parse(catalogKey.value))
     if (current === modelRevision) eligible.value = rows
-  } catch {
+  } catch (error) {
     if (current === modelRevision) {
       eligible.value = []
       modelErrorStage.value = 'load'
-      modelError.value = t('无法读取实时模式模型。')
+      modelError.value = error instanceof Error && error.message ? error.message
+        : typeof error === 'string' && error.trim() ? error.trim() : t('无法读取实时模式模型。')
     }
   } finally { if (current === modelRevision) modelLoading.value = false }
 }
@@ -152,7 +154,7 @@ async function controlSpeech(action: RealtimeSpeechControl) {
   if (!controller?.controlSpeech || speechBusy.value) return
   speechBusy.value = true
   try { await controller.controlSpeech(action) }
-  catch { failure.value = t('暂时无法控制播报。') }
+  catch (error) { failure.value = error instanceof Error && error.message ? error.message : t('暂时无法控制播报。') }
   finally { speechBusy.value = false }
 }
 function toggleSpeech() {
@@ -436,7 +438,7 @@ function time(at: number) { return Number.isFinite(at) ? new Date(at).toLocaleTi
         <Menu :size="15" :stroke-width="1.55" aria-hidden="true" />
       </button>
     </div>
-    <p v-if="!ongoing && !settingsOpen && entryNotice" class="rt-entry-notice" :role="failureText ? 'alert' : 'status'">{{ entryNotice }}</p>
+    <p v-if="!ongoing && !settingsOpen && entryNotice" class="rt-entry-notice" :role="failureText ? 'alert' : 'status'">{{ entryNotice }} <ErrorFeedback v-if="failureText" area="Realtime" :error="failureText" /></p>
     <p class="rt-sr-only" role="status">{{ saveNotice ? t(saveNotice) : '' }}</p>
     <Teleport v-if="settingsOpen" :to="settingsTarget ?? 'body'" :disabled="!settingsTarget">
     <!-- user:“界面重做”“保持 sunday 设计风格”+(沿用模型菜单和 Sunday 控件；即时开关和手动保存的约束互不干扰。) -->
@@ -474,6 +476,7 @@ function time(at: number) { return Number.isFinite(at) ? new Date(at).toLocaleTi
               </div>
               <p v-if="modelError" class="rt-settings-message" role="alert">{{ modelError }}
                 <button v-if="modelErrorStage === 'load'" type="button" class="btn btn--ghost" @click="refreshModels">{{ t('重试') }}</button>
+                <ErrorFeedback area="Realtime / Models" :error="modelError" />
               </p>
               <p v-else-if="modelId && !selection && !modelsPending && hasUsableModels" class="rt-settings-note" role="status">
                 {{ t('已保存的模型不可用。请选择一个可用模型。') }}
@@ -507,7 +510,7 @@ function time(at: number) { return Number.isFinite(at) ? new Date(at).toLocaleTi
               <SundaySwitch size="sm" :model-value="subtitleBackdrop" :label="t('字幕暗底')"
                 :disabled="!settingsLoaded || settingsSaving || backdropSaving" @update:model-value="saveSubtitleBackdrop">{{ t('字幕暗底') }}</SundaySwitch>
             </div>
-            <p v-if="backdropError" class="rt-settings-message" role="alert">{{ t('未能保存字幕暗底。') }}</p>
+            <p v-if="backdropError" class="rt-settings-message" role="alert">{{ t('未能保存字幕暗底。') }} <ErrorFeedback area="Realtime / Subtitle settings" :error="t('未能保存字幕暗底。')" /></p>
           </section>
 
           <section class="rt-setting-section rt-instructions">
@@ -527,6 +530,7 @@ function time(at: number) { return Number.isFinite(at) ? new Date(at).toLocaleTi
             </div>
             <p v-if="settingsError" class="rt-settings-message" role="alert">{{ settingsError }}
               <button v-if="!settingsLoaded" type="button" class="btn btn--ghost" @click="readRules(settingsRevision)">{{ t('重试') }}</button>
+              <ErrorFeedback area="Realtime / Settings" :error="settingsError" />
             </p>
           </section>
           <details v-if="showDebugTimeline && timeline.length" class="rt-setting-section rt-settings-note">

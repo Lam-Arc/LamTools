@@ -12,22 +12,36 @@ from lamtools_core.local_models import realtime_desktop as desktop
 DISPLAY = capture.Display("DISPLAY-B", (-2560, -180, 2560, 1440))
 
 
+def test_native_capture_keeps_physical_resolution_when_explicitly_enabled():
+    import base64
+    import os
+    if not os.environ.get("SUNDAY_QA_NATIVE_DISPLAY_CAPTURE") or not capture.win32.IS_WINDOWS:
+        pytest.skip("Opt-in real Windows display capture; no image is saved")
+    for monitor in capture.win32.monitors():
+        sample = capture.capture_display(capture.Display(monitor.id, capture.rect(monitor)), 1, None)
+        with Image.open(io.BytesIO(base64.b64decode(sample.jpeg))) as picture:
+            assert picture.size == (monitor.width, monitor.height)
+
+
+
 def test_full_screen_mapping_handles_physical_offset_effective_dpi_and_landscape(monkeypatch, fake_native_monitor):
     import base64
     state = fake_native_monitor(DISPLAY)
     got = capture.capture_display(DISPLAY, 1, None)
-    assert (got.width, got.height, got.monitor_scale) == (896, 504, 1.5)
+    assert (got.width, got.height, got.monitor_scale) == (2560, 1440, 1.5)
     assert got.display.bounds == (-2560, -180, 2560, 1440)
     assert (got.window.hwnd, got.window.pid, got.window.input_tick) == (42, 19, 100)
     assert capture.current_window(got) is state.info
     frame = got.input_frame()
     assert frame.to_screen(0, 0) == (-2560, -180)
-    assert frame.to_screen(448, 252) == (-1280, 540)
-    assert frame.to_screen(895, 503) == (-3, 1257)
-    assert capture.frame_size(1200, 1920) == (560, 896)
+    assert frame.to_screen(1280, 720) == (-1280, 540)
+    assert frame.to_screen(2559, 1439) == (-1, 1259)
+    assert capture.frame_size(1200, 1920) == (1200, 1920)
+    assert capture.frame_size(1920, 1080) == (1920, 1080)
+    assert capture.frame_size(3840, 2160) == (3840, 2160)
     assert capture.frame_size(800, 600) == (800, 600)
     with Image.open(io.BytesIO(base64.b64decode(got.jpeg))) as picture:
-        assert picture.size == (896, 504)
+        assert picture.size == (2560, 1440)
         assert abs(picture.getpixel((500, 278))[0] - picture.getpixel((506, 278))[0]) > 10
     state.monitor.scale = 2
     assert capture.current_window(got) is None
@@ -92,7 +106,7 @@ async def test_parallel_readers_and_explicit_inspection_reuse_native_sample(monk
         old, joined = await asyncio.gather(first, second)
         assert old is joined and updates == [old] and state.copies == 1
         adapter = desktop.NativeDesktop(DISPLAY.bounds, source)
-        monkeypatch.setattr(adapter, "_accessibility", lambda info: ((("e1", "Visible label"),), None, False, (), 0))
+        monkeypatch.setattr(adapter, "_accessibility", lambda info, **kwargs: ((("e1", "Visible label"),), None, False, (), 0))
         view = desktop.NativeDesktop.sample_view(old)
         enriched = await adapter.inspect_observation(view, lambda: True)
         assert enriched.sample is old and enriched.jpeg == old.jpeg and enriched.controls == (("e1", "Visible label"),)

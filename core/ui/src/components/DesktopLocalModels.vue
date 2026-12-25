@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 // (在模型目录内看计划、选本机文件、启动与停止；只保存用户实际选中的一个模型。)
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Cpu, Download, FileBox, FolderOpen, LoaderCircle, Monitor, Power, RefreshCw, Wrench } from 'lucide-vue-next'
@@ -460,7 +461,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(libraryTi
       <div class="lm-work">
         <div v-if="statusError" class="lm-between lm-status-stale" role="status" data-local-status-error>
           <div><strong>{{ t('模型状态暂时无法刷新') }}</strong>
-            <p>{{ statusError }}</p><p>{{ t('正在重试；此提示不代表模型已停止。') }}</p>
+            <p>{{ statusError }} <ErrorFeedback area="Local models / Status" :error="statusError" /></p><p>{{ t('正在重试；此提示不代表模型已停止。') }}</p>
           </div>
           <button class="btn btn--quiet" type="button" :disabled="inFlight" @click="send('status')">{{ t('刷新') }}</button>
         </div>
@@ -523,14 +524,14 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(libraryTi
         </section>
 
         <section v-else-if="failedStage" class="lm-step">
-          <p class="lm-error-detail" role="alert">{{ error || state.error }}</p>
+          <p class="lm-error-detail" role="alert">{{ error || state.error }} <ErrorFeedback area="Local models / Deployment" :error="error || state.error" /></p>
           <div class="lm-line">
             <button class="btn btn--primary" type="button" data-local-retry :disabled="inFlight" @click="send('retry')">{{ t('重试') }}</button>
             <button class="btn btn--quiet" type="button" :disabled="inFlight" @click="showSources = true; send('stop')">{{ t('重新选择') }}</button>
           </div>
         </section>
         <section v-else-if="state.active" class="lm-step">
-          <p v-if="state.connectionIssue" role="status">{{ state.connectionIssue }}</p>
+          <p v-if="state.connectionIssue" role="status">{{ state.connectionIssue }} <ErrorFeedback area="Local models / Connection" :error="state.connectionIssue" /></p>
           <div class="lm-between">
             <h3>{{ t('用于 Agent') }}</h3>
             <span v-if="embedded && !firstRun && duplicate" class="lm-line lm-catalog-ready"><Check :size="15" />{{ t('已在模型目录中') }}</span>
@@ -712,7 +713,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(libraryTi
         </section>
         </div>
         <div v-if="!browsing && !failedStage && (error || state.error)" class="lm-between" role="alert">
-          <span>{{ error || state.error }}</span>
+          <span>{{ error || state.error }} <ErrorFeedback area="Local models" :error="error || state.error" /></span>
           <button v-if="state.busy || !state.active" class="btn btn--quiet" type="button" @click="send('status')">{{ t('刷新') }}</button>
         </div>
       </div>
@@ -787,7 +788,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(libraryTi
     </section>
     </div>
     <template v-if="useWorkspace&&workspaceView==='library'">
-      <p v-if="!libraryRuntimeVisible&&(error||state.error)" role="alert">{{error||state.error}}</p>
+      <p v-if="!libraryRuntimeVisible&&(error||state.error)" role="alert">{{error||state.error}} <ErrorFeedback area="Local models / Library" :error="error || state.error" /></p>
       <DesktopLocalLibrary :items="library" :loading="libraryLoading" :error="libraryError" :active-ref="state.active?.ref" :busy="state.busy||!!state.plan||inFlight" :managed-refs="managedRefs" :selected-ref="librarySelected" @start="startLibrary" @configure="configureLibrary" @acquire="workspaceView='acquire'" @refresh="refreshLibrary" @connect="useExternal"/>
     </template>
   </section>

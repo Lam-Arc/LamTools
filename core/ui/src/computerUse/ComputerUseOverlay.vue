@@ -9,6 +9,7 @@
       :agent-stopping="agentStopping"
       :external-stopping="externalStopping"
       :paused="paused"
+      :screen-frame="!windowScoped || Boolean(external)"
       @stop="stopVisible"
       @stop-source="stop"
     />
@@ -29,6 +30,7 @@ import ComputerUseCapsule from './ComputerUseCapsule.vue'
 import ComputerUseCursor from './ComputerUseCursor.vue'
 
 const POLL_MS = 900
+const ACTIVE_AGENT_POLL_MS = 180
 const nativeLabel = getCurrentWebviewWindow().label
 const overlayId = nativeLabel.startsWith(WINDOW_PREFIX) ? nativeLabel.slice(WINDOW_PREFIX.length) : ''
 const taskId = isTaskId(overlayId) ? overlayId : null
@@ -49,6 +51,7 @@ let polling = false
 let closing = false
 let shown = false
 let remoteEnabled = false
+let lastRemotePoll = -Infinity
 let revision = 0
 
 const sources = computed<ControlSource[]>(() => {
@@ -58,6 +61,7 @@ const sources = computed<ControlSource[]>(() => {
   return list
 })
 const paused = computed(() => !external.value && status.value?.state === 'paused')
+const windowScoped = computed(() => agentActive.value && status.value?.window_scoped === true)
 const agentStopping = computed(() => agentRequest.value || (status.value?.state === 'stopping' && !agentUnconfirmed.value))
 const canStop = computed(() => sources.value.some(source => source === 'sunday' ? !agentStopping.value : !externalStopping.value))
 const label = computed(() => {
@@ -70,7 +74,7 @@ const label = computed(() => {
 const cursorPoint = computed<[number, number] | null>(() => {
   const point = status.value?.cursor
   // Realtime injects at the physical mouse pointer; a second drawn arrow is a duplicate.
-  if (!point || point.length !== 2 || !agentActive.value || agentPresentation.value === 'cursor-only') return null
+  if (!point || point.length !== 2 || !agentActive.value || windowScoped.value || agentPresentation.value === 'cursor-only') return null
   const ratio = window.devicePixelRatio || 1
   return [point[0] / ratio, point[1] / ratio]
 })
@@ -95,12 +99,15 @@ async function poll(): Promise<void> {
   polling = true
   const before = revision
   try {
+    const now = performance.now()
+    const refreshRemote = remoteEnabled && now - lastRemotePoll >= POLL_MS
+    if (refreshRemote) lastRemotePoll = now
     const [agent, remote] = await Promise.allSettled([
       taskId && agentActive.value ? agentSnapshot() : null,
-      remoteEnabled ? readExternalControl() : null,
+      refreshRemote ? readExternalControl() : null,
     ])
     if (disposed || before !== revision) return
-    if (remote.status === 'fulfilled') {
+    if (refreshRemote && remote.status === 'fulfilled') {
       const next = remote.value
       if (next?.id !== external.value?.id) externalUnconfirmed.value = false
       if (next && (next.peer !== external.value?.peer || next.deviceType !== external.value?.deviceType)) {
@@ -239,7 +246,7 @@ onMounted(async () => {
   timer = setInterval(() => {
     void poll()
     void showOverlay()
-  }, POLL_MS)
+  }, taskId ? ACTIVE_AGENT_POLL_MS : POLL_MS)
 })
 
 onBeforeUnmount(() => {

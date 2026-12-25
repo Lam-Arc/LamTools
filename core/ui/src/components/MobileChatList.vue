@@ -75,7 +75,14 @@
             <span class="mobile-chat-card__avatar" aria-hidden="true">{{ entry.initial }}</span>
             <span class="mobile-chat-card__body">
               <span class="mobile-chat-card__title">{{ entry.title }}</span>
-              <span class="mobile-chat-card__sub">{{ entry.projectName }} · {{ entry.subtitle }}</span>
+              <template v-if="entry.running">
+                <span class="mobile-chat-card__sub mobile-chat-card__sub--status" :data-status="entry.status || undefined">
+                  <SundayStatusMark :kind="taskStatusKind(entry.status || '')" :size="15" />
+                  <span class="mobile-chat-card__status-text">{{ entry.subtitle }}</span>
+                </span>
+                <span class="mobile-chat-card__sub">{{ entry.projectName }}</span>
+              </template>
+              <span v-else class="mobile-chat-card__sub">{{ entry.projectName }} · {{ entry.subtitle }}</span>
             </span>
             <span class="mobile-chat-card__time">{{ entry.time }}</span>
           </button>
@@ -167,8 +174,8 @@
               <span class="mobile-chat-card__body">
                 <span class="mobile-chat-card__title">{{ entry.title }}</span>
                 <span class="mobile-chat-card__sub mobile-chat-card__sub--status" :data-status="entry.status || undefined">
-                    <SundayStatusMark v-if="entry.running" :kind="taskStatusKind(entry.status?.toLowerCase() || '')" :size="15" />
-                    <span>{{ entry.subtitle }}</span>
+                    <SundayStatusMark v-if="entry.running" :kind="taskStatusKind(entry.status || '')" :size="15" />
+                    <span :class="{ 'mobile-chat-card__status-text': entry.running }">{{ entry.subtitle }}</span>
                   </span>
               </span>
               <span class="mobile-chat-card__time">{{ entry.time }}</span>
@@ -349,7 +356,7 @@ const allEntries = computed<Entry[]>(() => {
         // 全用项目名首字会让每个头像都长得一样，反而分不清会话)。
         initial: (title || group.name || '?').slice(0, 1).toUpperCase(),
         time: relativeTime(session.updatedAt),
-        status: session.status,
+        status: session.status?.toLowerCase(),
         running: statusText(session.status) !== '',
       })
     }
@@ -682,22 +689,22 @@ onBeforeUnmount(cancelGroupPress)
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  color: color-mix(in srgb, var(--theme-main-text) 58%, transparent);
+  color: color-mix(in srgb, var(--theme-main-text) 75%, transparent);
 }
 
 .mobile-chat-card__sub[data-status='running'],
 .mobile-chat-card__sub[data-status='sub_agents'] {
-  color: var(--green);
+  color: color-mix(in srgb, var(--green) 30%, var(--theme-main-text));
 }
 
 .mobile-chat-card__sub[data-status='waiting'],
 .mobile-chat-card__sub[data-status='pending'] {
-  color: var(--orange);
+  color: color-mix(in srgb, var(--orange) 30%, var(--theme-main-text));
 }
 
 .mobile-chat-card__sub[data-status='failed'],
 .mobile-chat-card__sub[data-status='error'] {
-  color: var(--red);
+  color: color-mix(in srgb, var(--red) 35%, var(--theme-main-text));
 }
 
 .mobile-chat-card__time {
@@ -710,6 +717,15 @@ onBeforeUnmount(cancelGroupPress)
 
 .mobile-chat-card__sub--status { display: flex; align-items: center; gap: 5px; }
 .mobile-chat-card__sub--status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An active task's state must survive long names and translated text. */
+.mobile-chat-card__sub--status:has(.mobile-chat-card__status-text) { align-items: flex-start; line-height: 1.5; }
+.mobile-chat-card__sub--status > .mobile-chat-card__status-text {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.mobile-chat-card__sub--status :deep(.sunday-status-mark) { margin-top: 1px; }
 
 /* 每行 = 会话卡片 + 右侧 ⋯；⋯ 常显，长按只是快捷方式。 */
 .mobile-chat-row {

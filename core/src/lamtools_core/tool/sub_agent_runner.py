@@ -16,6 +16,7 @@ from lamtools_core.agent import (
     SUB_AGENT_TOOL_NAME,
     SubAgentRunResult,
 )
+from lamtools_core.plugin_system.persistent_program import runtime_for
 from lamtools_core.app.base_agent import CoreBaseAgentConfig, CoreBaseAgentKit
 from lamtools_core.attachment.service import build_attachment_user_content
 from lamtools_core.event import CoreEvent, EventSink
@@ -1089,6 +1090,7 @@ class KernelSubAgentRunner:
     ) -> CoreLoopKernel:
         return CoreLoopKernel(
             kit=CoreBaseAgentKit(
+                persistent_programs=runtime_for(self.state_store),
                 work_root=self.work_root,
                 config=CoreBaseAgentConfig(
                     model_id=model_id or self.model_id,

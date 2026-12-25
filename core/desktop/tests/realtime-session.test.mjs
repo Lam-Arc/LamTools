@@ -11,21 +11,21 @@ const source = readFileSync(new URL('../src/realtimeSession.ts', import.meta.url
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
 const runtime = js.replace(/^import .*;\r?\n/gm, '')
 const code = 'export function make(stubs) {\n' +
-  'const { window, navigator, document, fetch, splitNative, capturePcm, DICTATION_MODULE, DictationPresentation, screenThumbnail, nextScreenSample, visibleUnsentSpeech, t, uiLanguage, REALTIME_VOICE_ACTIVITY }=stubs;\n' +
+  'const { speechSettingLabel = x=>x, window, navigator, document, fetch, splitNative, capturePcm, DICTATION_MODULE, DictationPresentation, screenThumbnail, nextScreenSample, visibleUnsentSpeech, t, uiLanguage, REALTIME_VOICE_ACTIVITY }=stubs;\n' +
   runtime.replace('export function desktopRealtimeController','function desktopRealtimeController') +
   '\nreturn desktopRealtimeController("http://127.0.0.1:27001");\n}'
 const {make} = await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))
 const turn = () => new Promise(resolve=>setImmediate(resolve))
 const selection = {id:'tide-record',label:'Tide',external:false}
 
-function fallback(surface = 'monitor', onAudio = () => ({})) {
-  const trace=[], requests=[]
+function fallback(surface = 'monitor', onAudio = () => ({}), onRequest = () => undefined) {
+  const trace=[], requests=[], voiceActivity=[]
   let timer, feed, endCold, onSharingEnded
   const cold = new Promise(resolve=>{endCold=resolve})
   const track = {readyState:'live',getSettings:()=>({displaySurface:surface}),
     addEventListener(name, handler) { if(name==='ended')onSharingEnded=handler },stop(){trace.push('display-stop')}}
   const app = make({ REALTIME_VOICE_ACTIVITY,
-    window:{AudioContext:class{},AudioWorkletNode:class{},addEventListener(){},dispatchEvent(event){assert.equal(event.type,REALTIME_VOICE_ACTIVITY);return true},setTimeout(){return 0},
+    window:{AudioContext:class{},AudioWorkletNode:class{},addEventListener(){},dispatchEvent(event){assert.equal(event.type,REALTIME_VOICE_ACTIVITY);voiceActivity.push(event.detail);return true},setTimeout(){return 0},
       setInterval(fn,delay){if(delay===260)timer=fn;return 0}},
     navigator:{userAgent:'Linux',mediaDevices:{getUserMedia(){},getDisplayMedia:async spec=>{
       assert.equal(spec.video.displaySurface,'monitor')
@@ -40,6 +40,8 @@ function fallback(surface = 'monitor', onAudio = () => ({})) {
     }},
     fetch:async (_url,options)=>{
       const row=JSON.parse(options.body);requests.push(row)
+      const override = await onRequest(row)
+      if (override !== undefined) return override
       return {ok:true,json:async()=>({ok:true,state:'active',supportsIndependentFrames:true,supportsShortPauses:true,
         ...(row.speechNode?{speechReceipt:row.speechNode}:{}),
         ...(row.action==='frame'?{firstFrameReceivedAt:1000}:{})})}
@@ -62,7 +64,7 @@ function fallback(surface = 'monitor', onAudio = () => ({})) {
     nextScreenSample:previous=>previous===undefined,
     visibleUnsentSpeech:()=> '',
   })
-  return {app,trace,requests,endCold,sample:()=>timer(),revokeSharing:()=>onSharingEnded(),
+  return {app,trace,requests,voiceActivity,endCold,sample:()=>timer(),revokeSharing:()=>onSharingEnded(),
     pcm:(samples=new Int16Array(4))=>feed(samples,16000)}
 }
 
@@ -257,4 +259,62 @@ test('continuous realtime speech sends once at STT turn end, not at a comma or a
     [full,{turn:0,reason:'turn_end',offset:Array.from(full).length},undefined],
   ])
   await f.app.stop()
+})
+
+
+test('loud noise does not mute voice; recognized speech pauses voice and ending releases it', async()=>{
+  const f=fallback('monitor',request=>{
+    if(request.seq===0)return {speaking:true,text:''}
+    if(request.seq===1)return {speaking:true,text:'test speech'}
+    if(request.seq===2)return {speaking:false,text:'test speech',speech_events:[
+      {seq:0,turn:0,kind:'stt_commit',text:'test speech'},{seq:1,turn:0,kind:'stt_turn_end',reason:'pause'}]}
+    return {}
+  })
+  await readyWithMic(f)
+  const loud=new Int16Array(2560).fill(1300)
+  f.pcm(loud);await turn();assert.deepEqual(f.voiceActivity,[])
+  f.pcm(loud);await turn();assert.deepEqual(f.voiceActivity,[true])
+  f.pcm();await turn();assert.deepEqual(f.voiceActivity,[true,false])
+  assert.equal(f.requests.filter(r=>r.action==='input' && r.text==='test speech').length,1)
+  await f.app.stop()
+})
+
+
+test('model choice failures retain the request stage and actual cause', async () => {
+  const failures = [
+    [() => { throw new DOMException('signal timed out', 'TimeoutError') }, /读取实时模式模型.*5 秒.*未返回/],
+    [() => { throw new TypeError('Failed to fetch') }, /读取实时模式模型.*无法与本机服务通信/],
+    [() => ({ok:false,status:409,json:async()=>({detail:'模型不支持图像'})}), /读取实时模式模型.*模型不支持图像/],
+    [() => ({ok:false,status:503,json:async()=>{throw SyntaxError('bad JSON')}}), /读取实时模式模型.*HTTP 503/],
+    [() => ({ok:true,status:200,json:async()=>{throw SyntaxError('bad JSON')}}), /读取实时模式模型.*无法解析/],
+    [() => ({ok:true,status:200,json:async()=>({})}), /未返回有效模型列表/],
+  ]
+  for (const [response, expected] of failures) {
+    const f = fallback('monitor', undefined, response)
+    await assert.rejects(f.app.modelOptions(['tide-record']), expected)
+  }
+})
+
+test('a real startup rejection is not mislabeled as a model or network timeout', async () => {
+  const f = fallback('monitor', undefined, row => row.action === 'start'
+    ? {ok:false,status:409,json:async()=>({detail:'另一个实时会话仍在运行'})} : undefined)
+  const opening = f.app.start(selection)
+  await turn()
+  f.endCold({})
+  await opening
+  assert.equal(f.app.getState().phase, 'error')
+  assert.match(f.app.getState().error, /建立实时会话.*另一个实时会话仍在运行/)
+})
+
+test('speech engine failure is distinct from a speech engine response timeout', async () => {
+  for (const [issue, message] of [['engine', /语音识别引擎运行异常/], ['timeout', /语音识别引擎未及时返回/], ['integrity', /完整性校验失败/]]) {
+    const f = fallback('monitor', () => ({issue}))
+    await readyWithMic(f)
+    f.pcm()
+    await turn()
+    assert.equal(f.app.getState().phase, 'active')
+    assert.equal(f.app.getState().micMuted, true)
+    assert.match(f.app.getState().status, message)
+    await f.app.stop()
+  }
 })

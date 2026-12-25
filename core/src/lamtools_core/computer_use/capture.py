@@ -30,6 +30,7 @@ class Frame:
     screen_height: int
     origin_x: int
     origin_y: int
+    window_id: int = 0  # local coordinates stay with this window if it moves
 
     @property
     def scale_x(self) -> float:
@@ -58,7 +59,9 @@ class Frame:
 
 
 def rgba_to_image(width: int, height: int, rgba: bytes) -> Image.Image:
-    return Image.frombytes("RGBA", (width, height), rgba, "raw", "BGRA")
+    # GDI BI_RGB / DXGI desktop capture supply BGRX: X is not a valid alpha channel.
+    # Do not turn colored desktop pixels transparent when emitting the model PNG.
+    return Image.frombytes("RGB", (width, height), rgba, "raw", "BGRX")
 
 
 MAX_MODEL_BYTES = 1_400_000

@@ -58,3 +58,13 @@ describe('mobile turn progress', () => {
     expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.mobile-turn-progress__fill \{ animation: none;/)
   })
 })
+
+it('provides feedback beside a real terminal Agent error, not for normal assistant text', async () => {
+  const normal = message({}, 'Normal response')
+  const wrapper = mountProgress(normal)
+  expect(wrapper.find('.error-feedback-trigger').exists()).toBe(false)
+  await wrapper.setProps({ msg:{ ...normal, parts:[{ id:'failed-part', partType:'status', status:'error', detail:'Model HTTP 503', content:'' }] } })
+  expect(wrapper.get('.assistant-terminal-error').text()).toContain('Model HTTP 503')
+  expect(wrapper.get('.assistant-terminal-error .error-feedback-trigger').text()).toBe('反馈')
+  wrapper.unmount()
+})

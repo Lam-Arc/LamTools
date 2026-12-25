@@ -207,6 +207,9 @@ class DesktopText:
         self._realtime_voice_generation = 0
         self._realtime_replies: deque[tuple[str, str]] = deque()
         self._realtime_cue: tuple[str, str, float] | None = None
+        self._realtime_caption: tuple[str, str, float] | None = None
+        self._caption_revision = 0
+        self._caption_watchers: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
         self._danmaku: dict | None = None
         self._canvas: dict | None = None
         self._projection: ViewProjection | None = None
@@ -239,6 +242,18 @@ class DesktopText:
     def subtitle(self, text: str, *, playback_id: str | None = None) -> dict:
         return self._enqueue_subtitle(_clean(text, MAX_TEXT), playback_id, bounded=True)
 
+    def preview_realtime_reply(self, text: str, *, part_id: str) -> None:
+        # Realtime text is independent of the ordered audio queue. Use one
+        # caption identity per streamed response, and never enqueue partial audio.
+        cleaned = _plain_text(text)
+        if not cleaned:
+            return
+        caption_id = "realtime-stream-" + part_id
+        with self._lock:
+            old = self._realtime_caption
+            at = old[2] if old is not None and old[0] == caption_id else time.time()
+            self._set_realtime_caption((caption_id, cleaned, at))
+
     def enqueue_realtime_reply(self, text: str) -> dict:
         # user:「不截断、不丢弃、不导致实时模式退出」
         # +(完整回复立即进入同一个播报顺序；无实际播报时不启动计字字幕。)
@@ -246,12 +261,59 @@ class DesktopText:
         if not cleaned:
             return {"pages": 0, "queued": False}
         with self._lock:
-            if not self._realtime_voice_enabled:
-                return self._enqueue_subtitle(cleaned, None, bounded=False, realtime=True)
-            self._realtime_voice_used = True
-            queued = bool(self._realtime_replies)
-            self._realtime_replies.append(("realtime-" + uuid.uuid4().hex, cleaned))
-            return {"pages": 0, "queued": queued}
+            # user:「下一句到了立马切」+(文字独立于语音，最新完整字幕立即替换旧字幕，不做长度或阅读时间限制。)
+            self._set_realtime_caption(("realtime-text-" + uuid.uuid4().hex, cleaned, time.time()))
+            if self._realtime_voice_enabled:
+                self._realtime_voice_used = True
+                self._realtime_replies.append(("realtime-" + uuid.uuid4().hex, cleaned))
+            return {"pages": 1, "queued": False}
+
+    def clear_realtime_caption(self) -> None:
+        with self._lock:
+            self._set_realtime_caption(None)
+
+    def _set_realtime_caption(self, value: tuple[str, str, float] | None) -> None:
+        # Called under the existing overlay lock. Signal the consumer at the
+        # actual caption mutation, not on a timer or another model request.
+        if self._realtime_caption == value:
+            return
+        self._realtime_caption = value
+        self._caption_revision += 1
+        for loop, changed in tuple(self._caption_watchers):
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(changed.set)
+
+    def _caption_event(self) -> dict:
+        caption = self._realtime_caption
+        page = None if caption is None else {
+            "text": caption[1], "starts_at": caption[2], "full_at": caption[2],
+            "fade_at": caption[2], "ends_at": caption[2], "entrance": False,
+            "realtime_latest": True,
+        }
+        return {"revision": self._caption_revision, "page": page}
+
+    async def realtime_caption_updates(self):
+        loop, changed = asyncio.get_running_loop(), asyncio.Event()
+        watcher = (loop, changed)
+        with self._lock:
+            self._caption_watchers.add(watcher)
+        previous = -1
+        try:
+            while True:
+                changed.clear()
+                with self._lock:
+                    event = self._caption_event()
+                if event["revision"] != previous:
+                    previous = event["revision"]
+                    yield event
+                    continue
+                try:
+                    await asyncio.wait_for(changed.wait(), timeout=15)
+                except TimeoutError:
+                    yield None  # SSE heartbeat; never clear or rewrite a caption.
+        finally:
+            with self._lock:
+                self._caption_watchers.discard(watcher)
 
     def realtime_voice_stopped(self) -> bool:
         with self._lock:
@@ -589,13 +651,13 @@ class DesktopText:
             page = self._subtitle_page(self._subtitle_pages[0], start, listening.started_at)
             return {"id": self._subtitle_id, "pages": [page], "expires_at": max(now + 1, page["ends_at"]),
                     "listening": listening.snapshot(now)}
-        cue = self._realtime_cue
-        if cue is not None:
-            playback_id, text, at = cue
-            return {"id": playback_id, "pages": [{
+        caption = self._realtime_caption
+        if caption is not None:
+            caption_id, text, at = caption
+            return {"id": caption_id, "pages": [{
                         "text": text, "starts_at": at, "full_at": at,
                         "fade_at": now + 1, "ends_at": now + 1, "entrance": False,
-                        "awaiting_playback": True,
+                        "realtime_latest": True,
                     }], "expires_at": now + 1,
                     **({"listening": listening.snapshot(now)} if listening else {})}
         rows = []
@@ -685,7 +747,8 @@ class DesktopText:
                 self._rendered = None
                 self._layer = None
             # Trees are replaced atomically and never mutated after publication.
-            result = {"subtitle": subtitle, "danmaku": self._danmaku, "canvas": self._canvas}
+            result = {"subtitle": subtitle, "danmaku": self._danmaku, "canvas": self._canvas,
+                      "realtime_caption_revision": self._caption_revision}
             if self._realtime_intro and self._realtime_intro["expires_at"] > now:
                 result["realtime_intro"] = self._realtime_intro
             else:

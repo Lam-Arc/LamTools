@@ -14,6 +14,10 @@ test('the real desktop renderer keeps the realtime divider visible without chang
   await stat(join(dist, 'desktop-text.html'))
   const state = {subtitle: null, danmaku: null, canvas: null}
   const skips = []
+  let stallOverlay = false
+  let stalledRequests = 0
+  const captionStreams = new Set()
+  const push = event => { for (const stream of captionStreams) stream.write("data: "+JSON.stringify(event)+"\n\n") }
   const viewport = {width: 1280, height: 768}
   const server = createServer(async (request, response) => {
     const path = new URL(request.url, 'http://127.0.0.1').pathname
@@ -25,7 +29,18 @@ test('the real desktop renderer keeps the realtime divider visible without chang
       response.end('{"ok":true}')
       return
     }
+    if (path === '/api/core/overlay/presets/realtime-captions') {
+      response.writeHead(200, {'Content-Type':'text/event-stream','Cache-Control':'no-store'})
+      response.write(': ready\n\n')
+      captionStreams.add(response)
+      response.on('close',()=>captionStreams.delete(response))
+      return
+    }
     if (path === '/api/core/overlay/presets') {
+      if (stallOverlay) {
+        stalledRequests++
+        await new Promise(resolve => setTimeout(resolve, 1000))
+      }
       response.setHeader('Content-Type', 'application/json')
       response.end(JSON.stringify(state))
       return
@@ -194,6 +209,108 @@ test('the real desktop renderer keeps the realtime divider visible without chang
     await solid()
     const liveReply = await geometry(divider)
     await screenshot('03-reply')
+
+    // Inject genuine request timeouts while a realtime caption is held.
+    // Every frame must preserve the backdrop, divider and latest caption.
+    state.realtime_sharing.subtitle_backdrop = true
+    const heldAt = Date.now() / 1000
+    state.subtitle = {id:'held',pages:[{text:'held caption',starts_at:heldAt,full_at:heldAt,
+      fade_at:heldAt+1,ends_at:heldAt+1,entrance:false,realtime_latest:true}]}
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('#subtitle')
+      return panel.hasAttribute('data-subtitle-backdrop') &&
+        document.querySelector('#subtitle-text').textContent === 'held caption'
+    })
+    await page.evaluate(() => {
+      window.__overlayLost = false
+      const panel = document.querySelector('#subtitle')
+      const divider = document.querySelector('#subtitle-divider')
+      const words = document.querySelector('#subtitle-text')
+      const sample = () => {
+        if (panel.hidden || !panel.hasAttribute('data-subtitle-backdrop') ||
+            !divider.hasAttribute('data-realtime') || words.textContent !== 'held caption') {
+          window.__overlayLost = true
+        }
+      }
+      window.__overlayObserver = new MutationObserver(sample)
+      window.__overlayObserver.observe(panel,{subtree:true,attributes:true,childList:true,characterData:true})
+    })
+    stallOverlay = true
+    const deadline = Date.now() + 5000
+    while (stalledRequests < 2 && Date.now() < deadline) await new Promise(r=>setTimeout(r,30))
+    assert.ok(stalledRequests >= 2)
+    await page.waitForTimeout(750)
+    assert.equal(await page.evaluate(() => {
+      window.__overlayObserver.disconnect()
+      return window.__overlayLost
+    }), false, 'request timeouts must not remove any active realtime overlay state')
+    stallOverlay = false
+    const replacementAt = Date.now() / 1000
+    state.subtitle = {id:'replacement',pages:[{text:'next caption',starts_at:replacementAt,full_at:replacementAt,
+      fade_at:replacementAt+1,ends_at:replacementAt+1,entrance:false,realtime_latest:true}]}
+    await page.waitForFunction(() => document.querySelector('#subtitle-text').textContent === 'next caption')
+    await solid()
+    // Actual busy state changes only the center glyph; no model/voice event
+    // is fabricated, and the latest subtitle remains intact.
+    const beforeBusy = await geometry(divider)
+    state.realtime_sharing.tool_busy = true
+    await page.waitForFunction(() => document.querySelector('#subtitle-divider').hasAttribute('data-tool-busy'))
+    const status = divider.locator('[data-tool-status]')
+    assert.ok(await status.isVisible())
+    assert.equal(await words.textContent(), 'next caption')
+    assert.equal(await status.locator('path').first().evaluate(n=>getComputedStyle(n).animationName), 'realtime-tool-relay')
+    assert.equal(await divider.locator('svg').first().evaluate(n=>getComputedStyle(n).transform), 'matrix(1, 0, 0, 1, 0, 0)')
+    const duringBusy = await geometry(divider)
+    closeTo(duringBusy.centerX, beforeBusy.centerX, 'busy mark keeps its center')
+    await screenshot('03b-tool-running')
+    state.realtime_sharing.tool_busy = false
+    await page.waitForFunction(() => !document.querySelector('#subtitle-divider').hasAttribute('data-tool-busy'))
+    assert.ok(await status.isHidden())
+    assert.equal(await words.textContent(), 'next caption')
+    delete state.realtime_sharing.subtitle_backdrop
+
+    // Push two real caption snapshots while the regular polling endpoint is
+    // stalled. Neither can be delivered by the polling route or typewriter.
+    const streamDeadline = Date.now()+2000
+    while (!captionStreams.size && Date.now()<streamDeadline) await new Promise(r=>setTimeout(r,10))
+    assert.ok(captionStreams.size)
+    stallOverlay = true
+    const pushedAt = Date.now()/1000
+    const makePage = text => ({text,starts_at:pushedAt,full_at:pushedAt,fade_at:pushedAt,
+      ends_at:pushedAt,entrance:false,realtime_latest:true})
+    push({revision:1,page:makePage('stream')})
+    await page.waitForFunction(()=>document.querySelector('#subtitle-text').textContent==='stream',
+      null,{timeout:450})
+    push({revision:2,page:makePage('stream update')})
+    await page.waitForFunction(()=>document.querySelector('#subtitle-text').textContent==='stream update',
+      null,{timeout:450})
+    // Real streamed formatting: text appears immediately even before the
+    // closing emphasis delimiter; formatting is applied when it arrives.
+    push({revision:2,page:makePage('**正在检查')})
+    await page.waitForFunction(()=>document.querySelector('#subtitle-text').textContent==='正在检查',null,{timeout:450})
+    push({revision:2,page:makePage('**正在检查**，\x60click delivered\x60')})
+    await page.waitForFunction(()=>document.querySelector('#subtitle-text strong')?.textContent==='正在检查',null,{timeout:450})
+    assert.equal(await words.textContent(), '正在检查，click delivered')
+    assert.equal(await words.locator('code').textContent(),'click delivered')
+    const longText = '完整长回复。'.repeat(55)
+    push({revision:2,page:makePage('**结果**：'+longText+'\n\n1. 完整保留\n2. [说明](https://example.invalid)')})
+    await page.waitForFunction(long=>document.querySelector('#subtitle-text').textContent.includes(long),longText,{timeout:450})
+    assert.equal(await words.locator('a').count(),0)
+    assert.ok((await words.textContent()).includes('2. 说明'))
+    push({revision:2,page:makePage('<img src=x onerror=alert(1)>')})
+    await page.waitForFunction(()=>document.querySelector('#subtitle-text').textContent.includes('<img'),null,{timeout:450})
+    assert.equal(await words.locator('img').count(),0)
+    push({revision:2,page:makePage('stream update')})
+    await page.waitForFunction(()=>document.querySelector('#subtitle-text').textContent==='stream update',null,{timeout:450})
+    // A delayed snapshot cannot regress the newer stream revision.
+    state.realtime_caption_revision = 1
+    stallOverlay = false
+    await page.waitForTimeout(1000)
+    assert.equal(await words.textContent(),'stream update')
+    state.realtime_caption_revision = 3
+    state.subtitle = null
+    push({revision:3,page:null})
+    await page.waitForFunction(()=>!document.querySelector('#subtitle-text').textContent)
 
     const fadeAt = Date.now() / 1000 - .2
     state.subtitle = {id:'text-fade',pages:[{text:'只淡出文字。', starts_at:fadeAt-1.5, full_at:fadeAt-1,

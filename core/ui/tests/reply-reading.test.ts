@@ -698,3 +698,47 @@ it('checks the same shared resources for realtime playback without downloading w
     expect(send.mock.calls.some(([, args]) => ['install', 'stream_start'].includes(args.request.kind))).toBe(false)
   } finally { player.close() }
 })
+
+
+it('freezes realtime playback before the first packet and resumes the exact audio clock mid-packet', async () => {
+  vi.useFakeTimers()
+  const row = { playbackId: 'realtime-' + 'c'.repeat(32), text: 'First full reply.' }
+  const progress = vi.fn()
+  send.mockImplementation(async (_name, { request }) => {
+    if (request.kind === 'stream_start') return { busy: false, total: 0 }
+    if (request.kind === 'stream_append') return { busy: false, total: 1 }
+    if (request.kind === 'next') return { ...frame, speechCue: {...row, clause: 0, replyEnded: true} }
+    return ready
+  })
+  const player = new ReplyPlayback(() => {})
+  try {
+    player.setRealtimeCaptionDuck(true)
+    await player.openRealtime([row], progress)
+    await flushPromises()
+    expect(contexts[0].state).toBe('suspended')
+    expect(audible).toHaveLength(1)
+    expect(audible[0].start).toHaveBeenCalledWith(.012)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(progress).not.toHaveBeenCalled()
+    expect(contexts[0].currentTime).toBe(0)
+    player.setRealtimeCaptionDuck(false)
+    await flushPromises()
+    expect(contexts[0].state).toBe('running')
+    contexts[0].currentTime = .04
+    await vi.advanceTimersByTimeAsync(20)
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({action:'cue',playbackId:row.playbackId}))
+    player.setRealtimeCaptionDuck(true)
+    await flushPromises()
+    expect(contexts[0].state).toBe('suspended')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(contexts[0].currentTime).toBe(.04)
+    expect(progress).toHaveBeenCalledTimes(1)
+    player.setRealtimeCaptionDuck(false)
+    await flushPromises()
+    expect(contexts[0].state).toBe('running')
+    expect(audible[0].stop).not.toHaveBeenCalled()
+    expect(audible[0].start).toHaveBeenCalledTimes(1)
+    audible[0].onended?.()
+    expect(progress).toHaveBeenLastCalledWith(expect.objectContaining({action:'completed',playbackId:row.playbackId}))
+  } finally { player.close() }
+})

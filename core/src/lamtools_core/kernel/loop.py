@@ -4554,9 +4554,13 @@ class CoreLoopKernel:
                 response_index=None,
             ),
         )
+        # The uncalibrated full-request estimate is also required below for
+        # request-only overhead. Reuse this exact value within this unchanged
+        # request phase; context_measurement still prefers actual provider usage.
+        raw_request_tokens = self._estimate_request_tokens(request, fast=False)
         measurement = context_measurement(
             metrics, model_id=current_model,
-            estimate=lambda: self._estimate_request_tokens(request, fast=False),
+            estimate=lambda: raw_request_tokens,
         )
         before_tokens = measurement.tokens
         metrics["context_measurement_source"] = measurement.source
@@ -4567,7 +4571,7 @@ class CoreLoopKernel:
         # manual /compact must never subtract different units to infer it.
         history_tokens = estimate_message_tokens([m.to_dict() for m in (history or [])])
         metrics["context_request_overhead_tokens"] = max(
-            0, self._estimate_request_tokens(request, fast=False) - history_tokens,
+            0, raw_request_tokens - history_tokens,
         )
         request.metadata["estimated_prompt_tokens"] = before_tokens
         request.metadata["context_window_tokens"] = window

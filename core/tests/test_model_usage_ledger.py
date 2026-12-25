@@ -10,16 +10,21 @@ import pytest
 
 from lamtools_core.config.model_store import ModelConfig, ModelStore, normalize_pricing
 from lamtools_core.config.operations import build_config_operation_catalog
-from lamtools_core.config.provider_probe import _state_for_status, load_cached_status, probe_provider
+from lamtools_core.config.provider_probe import _state_for_status, load_cached_status, probe_provider, source_revision
 from lamtools_core.config.provider_store import ProviderConfig, ProviderStore
 from lamtools_core.usage.ledger import read_usage, record_model_call
 
 
 @pytest.fixture()
-def usage_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def usage_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     path = tmp_path / "usage.db"
     monkeypatch.setenv("LAMTOOLS_CORE_USAGE_DB", str(path))
-    return path
+    try:
+        yield path
+    finally:
+        from lamtools_core.usage import native
+        if lib := native._library():
+            lib.sunday_core_usage_close()
 
 
 def _write_provider(config_root: Path, provider_id: str, *, name: str, api_key: str = "sk-test", extra: dict | None = None) -> None:
@@ -129,11 +134,12 @@ def test_usage_rpc_applies_pricing_and_budget(isolated_config_root: Path, usage_
 def test_provider_status_uses_cache_and_marks_missing_keys(isolated_config_root: Path) -> None:
     _write_provider(isolated_config_root, "p1", name="P1")
     _write_provider(isolated_config_root, "p2", name="P2", api_key="")
+    revisions = {p.id: source_revision(p) for p in ProviderStore().list_sync()}
     cache = isolated_config_root.parent / "cache" / "provider_status.json"
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({
         "providers": {
-            "p1": {"state": "ok", "latency_ms": 123, "checked_at": "now", "model_count": 4},
+            "p1": {"state": "ok", "latency_ms": 123, "checked_at": "now", "model_count": 4, "source_revision": revisions["p1"]},
             "p2": {"state": "ok", "latency_ms": 50, "checked_at": "now"},
         }
     }), encoding="utf-8")
@@ -203,3 +209,23 @@ def test_model_create_keeps_zero_values_and_pricing(isolated_config_root: Path) 
     listed = list_llm_model_configs()
     assert listed[0]["pricing"]["output_per_1m"] == pytest.approx(0.4)
     assert listed[0]["enabled"] is False
+
+
+
+def test_native_writer_preserves_legacy_sqlite_format(usage_db: Path):
+    from contextlib import closing
+    import sqlite3
+    from lamtools_core.usage import native
+    if native._library() is None:
+        pytest.skip("native usage writer not built")
+    with closing(sqlite3.connect(usage_db)) as db:
+        from lamtools_core.usage.ledger import _SCHEMA
+        db.executescript(_SCHEMA)
+    for available in (True, False):
+        record_model_call(model_record_id="native-probe", model_id="model", provider_id="p",
+                          provider_name="P", session_id="test", input_tokens=7,
+                          output_tokens=3, cached_tokens=2, usage_available=available)
+    with closing(sqlite3.connect(usage_db)) as db:
+        totals = db.execute("SELECT COUNT(*),SUM(input_tokens),SUM(output_tokens),"
+                            "SUM(cached_tokens),SUM(usage_available) FROM model_usage").fetchone()
+    assert totals == (2, 14, 6, 4, 1)

@@ -128,6 +128,7 @@
       <p v-if="error" class="plugin-feedback is-error" role="alert">
         <SundayStatusMark kind="error" :size="18" />
         <span>{{ error }}</span>
+        <ErrorFeedback area="Plugins" :error="error" />
         <button class="feedback-dismiss" type="button" :aria-label="t('关闭')" @click="error = ''">
           <X :size="13" aria-hidden="true" />
         </button>
@@ -515,6 +516,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
 // user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(插件管理加载反馈使用共享旋转动效)。

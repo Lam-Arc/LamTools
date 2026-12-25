@@ -7,10 +7,12 @@ afterEach(() => {
 })
 
 it.each([
-  { mode: 'ordinary dictation', options: undefined, echoCancellation: true },
-  { mode: 'realtime duplex', options: { echoCancellation: false }, echoCancellation: false },
-])('keeps only the echo setting different for $mode', async ({ options, echoCancellation }) => {
-  const audioTrack = { addEventListener: vi.fn(), removeEventListener: vi.fn(), stop: vi.fn() }
+  { mode: 'ordinary dictation', options: undefined, echoCancellation: true, reported: true },
+  { mode: 'realtime duplex', options: { echoCancellation: true }, echoCancellation: true, reported: true },
+  { mode: 'realtime on a device that ignores AEC', options: { echoCancellation: true }, echoCancellation: true, reported: false },
+  { mode: 'realtime on a device that does not report AEC', options: { echoCancellation: true }, echoCancellation: true, reported: undefined },
+])('requests acoustic echo cancellation and still forwards PCM unchanged for $mode', async ({ options, echoCancellation, reported }) => {
+  const audioTrack = { addEventListener: vi.fn(), removeEventListener: vi.fn(), stop: vi.fn(), getSettings: () => ({ echoCancellation: reported }) }
   const getUserMedia = vi.fn(async () => ({
     getAudioTracks: () => [audioTrack], getTracks: () => [audioTrack],
   }))
@@ -34,6 +36,7 @@ it.each([
       audio: { channelCount: 1, echoCancellation, noiseSuppression: true, autoGainControl: true },
       video: false,
     })
+    expect(capture.echoCancellation).toBe(reported)
     const pcm = Int16Array.of(1050, 2000, -1755)
     port.onmessage(new MessageEvent('message', { data: pcm }))
     expect(audio).toHaveBeenCalledExactlyOnceWith(pcm, 16_000)

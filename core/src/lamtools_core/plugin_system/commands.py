@@ -11,6 +11,7 @@ from typing import Any
 
 from .capabilities import assemble_capabilities
 from .host import PluginHost
+from .manifest import PluginManifest
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,15 @@ class ComposerPluginHandle:
 
 def composer_plugin_handles(host: PluginHost) -> list[ComposerPluginHandle]:
     """Expose enabled plugin commands in the legacy catalog's plugin shape."""
-    manifests = host.runtime_manifests()
+    return composer_plugin_handles_from_manifests(host.runtime_manifests())
+
+
+def composer_plugin_handles_from_manifests(manifests: list[PluginManifest]) -> list[ComposerPluginHandle]:
+    """Read declarations for a caller's already-selected runtime manifest snapshot.
+
+    Pure I/O/parse: do not consult or mutate PluginHost, lifecycle, services,
+    or registrations here. It can therefore execute off the owner event loop.
+    """
     assembly = assemble_capabilities(manifests)
     grouped: dict[str, list[ComposerCommandHandle]] = {}
     for command in assembly.commands:
@@ -70,4 +79,4 @@ def composer_plugin_handles(host: PluginHost) -> list[ComposerPluginHandle]:
     ]
 
 
-__all__ = ["ComposerCommandHandle", "ComposerPluginHandle", "composer_plugin_handles"]
+__all__ = ["ComposerCommandHandle", "ComposerPluginHandle", "composer_plugin_handles", "composer_plugin_handles_from_manifests"]

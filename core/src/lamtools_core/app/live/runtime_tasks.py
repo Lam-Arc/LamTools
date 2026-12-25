@@ -604,7 +604,8 @@ async def _ensure_turn_terminal(
     from .events import _append_run_item
     from .recovery import _turn_is_terminal
     async with context.session_factory() as db:
-        snapshot = await context.persistence.load(db, thread_id)
+        # The queue/terminal guard only consumes turn metadata, never item bodies.
+        snapshot = await context.persistence.load_metadata(db, thread_id)
     queue = snapshot.get("queue")
     if not isinstance(queue, list) or not queue:
         return

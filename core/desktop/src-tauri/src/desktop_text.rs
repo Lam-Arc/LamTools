@@ -127,13 +127,24 @@ pub fn start(app: AppHandle) {
             }
             let base = state.api_base.lock().ok().and_then(|slot| slot.clone());
             let data = base
+                .as_ref()
                 .filter(|base| base.starts_with("http://127.0.0.1:"))
                 .and_then(|base| {
                     http.get(format!("{base}/api/core/overlay/presets"))
                         .call()
                         .ok()
                 })
-                .and_then(|mut response| response.body_mut().read_json::<serde_json::Value>().ok());
+                .and_then(|mut response| response.body_mut().read_json::<serde_json::Value>().ok())
+                .filter(|row| row.is_object());
+            // A timeout is not a confirmed end of the overlay. Keep the entire
+            // native surface, monitor and canvas state unchanged while its Core
+            // process still exists; a valid inactive snapshot or Core exit may
+            // hide it. Otherwise the WebView can remain correct while the host
+            // briefly hides the entire transparent window.
+            let backend_running = state.child.lock().map(|child| child.is_some()).unwrap_or(true);
+            if preserve_surface_on_missing_snapshot(data.is_none(), backend_running) {
+                continue;
+            }
             let canvas = data.as_ref().and_then(|row| row["canvas"]["id"].as_str());
             let dismissed = dismissed_canvas.lock().ok().and_then(|slot| slot.clone());
             let mut show_canvas = None;
@@ -202,6 +213,10 @@ fn position_and_show_surface(surface: &WebviewWindow, monitor: &Monitor) -> Resu
     Ok(())
 }
 
+fn preserve_surface_on_missing_snapshot(snapshot_missing: bool, backend_running: bool) -> bool {
+    snapshot_missing && backend_running
+}
+
 fn record_surface_fault(previous: &mut Option<&'static str>, fault: Option<&'static str>) -> bool {
     std::mem::replace(previous, fault) != fault && fault.is_some()
 }
@@ -209,6 +224,16 @@ fn record_surface_fault(previous: &mut Option<&'static str>, fault: Option<&'sta
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_snapshot_does_not_hide_a_live_native_overlay() {
+        assert!(preserve_surface_on_missing_snapshot(true, true));
+        // Both a confirmed inactive snapshot and a confirmed Core exit
+        // proceed through normal visibility reconciliation.
+        assert!(!preserve_surface_on_missing_snapshot(false, true));
+        assert!(!preserve_surface_on_missing_snapshot(true, false));
+        assert!(!preserve_surface_on_missing_snapshot(false, false));
+    }
 
     #[test]
     fn diagnostics_do_not_repeat_and_restart_after_recovery() {

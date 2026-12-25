@@ -37,7 +37,7 @@ test('pending video upload does not hold an STT-completed voice turn or share it
       : {getContext:()=>({drawImage(){},getImageData:()=>({data:new Uint8ClampedArray(4)})}),toDataURL:()=>'data:image/jpeg;base64,test'} },
     ImageData: class {},
     screenThumbnail:()=>new Uint8Array([1]), nextScreenSample:()=>true,
-    capturePcm: async cb => { pcm=cb; return {stop:async()=>{}} },
+    capturePcm: async (cb, interrupted, signal, options) => { assert.equal(options.echoCancellation, true); pcm=cb; return {stop:async()=>{}} },
     DICTATION_MODULE:'mixed',
     visibleUnsentSpeech:()=>'', DictationPresentation: class {start(){} audio(){} transcript(){} submitted(){} end(){}},
     async fetch(_url, options) {

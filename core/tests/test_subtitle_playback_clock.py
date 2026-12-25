@@ -139,22 +139,16 @@ def test_realtime_shortcut_preserves_ordinary_subtitles_and_turns_the_visible_te
     def skip(id_="a" * 32):
         return driver.post("/api/core/realtime", json={"id": id_, "action": "speech", "command": "skip"})
 
-    store.subtitle("普通会话的字幕。")
-    store.enqueue_realtime_reply("实时第一页。\n实时第二页。")
-    clock[0] = pages(store)[0]["starts_at"] + .3
-    assert skip().status_code == 200
-    assert pages(store)[0]["text"] == "普通会话的字幕。"
-    clock[0] = pages(store)[0]["ends_at"] + .3
-    assert pages(store)[0]["text"] == "实时第一页。"
+    store.subtitle("ordinary caption")
+    store.enqueue_realtime_reply("first realtime caption")
+    assert pages(store)[0]["text"] == "first realtime caption"
     assert skip("b" * 32).status_code == 409
-    assert pages(store)[0]["text"] == "实时第一页。"
     assert skip().status_code == 200
-    assert pages(store)[0]["text"] == "实时第二页。"
-    assert pages(store)[0]["starts_at"] == pytest.approx(clock[0])
-    assert skip().status_code == 200
-    assert store.snapshot()["subtitle"] is None
-    assert skip().status_code == 200
-    assert service.session is not None
+    assert pages(store)[0]["text"] == "first realtime caption"
+    store.enqueue_realtime_reply("second realtime caption")
+    assert pages(store)[0]["text"] == "second realtime caption"
+    store.clear_realtime_caption()
+    assert pages(store)[0]["text"] == "ordinary caption"
 
 
 def test_realtime_shortcut_uses_the_existing_ordered_voice_queue(clock):
@@ -181,11 +175,12 @@ def test_turning_tts_off_advances_text_without_discarding_buffered_audio(clock):
     store = text_presets.DesktopText()
     client = "reader"
     store.subtitle_voice(client, True)
-    store.enqueue_realtime_reply("待播报的一段。")
+    store.enqueue_realtime_reply("first spoken")
     cached = store.subtitle_voice(client, True)["realtime"]["items"]
     store.subtitle_voice(client, False)
-    store.enqueue_realtime_reply("无声第一页。\n无声第二页。")
-    clock[0] = pages(store)[0]["starts_at"] + .2
-    assert store.control_realtime_voice("skip")
-    assert pages(store)[0]["text"] == "无声第二页。"
+    store.enqueue_realtime_reply("new silent caption")
+    assert pages(store)[0]["text"] == "new silent caption"
+    clock[0] += 30
+    assert pages(store)[0]["text"] == "new silent caption"
+    assert not store.control_realtime_voice("skip")
     assert store.subtitle_voice(client, True)["realtime"]["items"] == cached

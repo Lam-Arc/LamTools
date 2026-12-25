@@ -28,6 +28,34 @@ export interface LibraryReceipt {
 export interface ProjectFileEntry { name: string; type: 'directory' | 'file'; size: number }
 export interface ProjectText { content: string; path: string; revision: string }
 export interface ProjectRename { from: string; path: string; name: string; warning?: string }
+export interface ProjectActionResult { ok: number; failed: number; skipped?: number; items?: unknown }
+
+// Copy is not idempotent (the Core uses conflict: rename). Only an exact source
+// receipt proves success; a failed write can still have left a visible target.
+export function projectCopyReceipts(paths: string[], root: string | undefined, directory: string,
+  result: ProjectActionResult | undefined, listing?: ProjectFileEntry[]) {
+  const confirmed: string[] = [], retry: string[] = [], uncertain: string[] = []
+  const windows = typeof root === 'string' && /^(?:[a-z]:[\\/]|\\\\)/i.test(root)
+  const normalize = (path: string) => windows ? path.replace(/\\/g, '/').toLowerCase() : path
+  const absoluteRoot = root && (windows || root.startsWith('/')) ? normalize(root).replace(/\/+$/, '') : undefined
+  const destination = absoluteRoot === undefined ? undefined : absoluteRoot + (directory ? '/' + normalize(directory) : '')
+  const rows = Array.isArray(result?.items) ? result.items : []
+  const names = listing && new Set(listing.map(item => normalize(item.name)))
+  const expectedPaths = paths.map(path => absoluteRoot === undefined ? undefined : absoluteRoot + '/' + normalize(path))
+  for (const path of paths) {
+    const expected = absoluteRoot === undefined ? undefined : absoluteRoot + '/' + normalize(path)
+    const matching = expected === undefined ? [] : rows.filter(row => row && typeof row.path === 'string' && normalize(row.path) === expected)
+    const receipt = matching.length === 1 && expectedPaths.filter(item => item === expected).length === 1 ? matching[0] : undefined
+    const target = typeof receipt?.target === 'string' && destination !== undefined && normalize(receipt.target).startsWith(destination + '/')
+      ? normalize(receipt.target).slice(destination.length + 1) : ''
+    const exactTarget = !!target && !target.includes('/') && target !== '.' && target !== '..'
+    if (receipt?.status === 'ok' && exactTarget) confirmed.push(path)
+    else if (receipt?.status === 'skipped' || (receipt?.status === 'failed' &&
+      (receipt.target === undefined || (exactTarget && names && !names.has(target))))) retry.push(path)
+    else uncertain.push(path)
+  }
+  return { confirmed, retry, uncertain }
+}
 
 const REVISION = /^sha256:[0-9a-f]{64}$/
 
@@ -124,8 +152,8 @@ export function fileLibraryClient(invoke: FileHostInvoke, host: 'desktop' | 'mob
     },
     async action(owner: FileOwner, projectId: string, options: {
       action: 'favorite' | 'tag' | 'delete' | 'copy'; paths: string[]; tag?: string; directory?: string; confirm?: boolean
-    }): Promise<{ ok: number; failed: number; skipped?: number }> {
-      const value = await request(owner, 'POST', '/file-library/projects/' + encodeURIComponent(projectId) + '/action', options) as { ok: number; failed: number; skipped?: number }
+    }): Promise<ProjectActionResult> {
+      const value = await request(owner, 'POST', '/file-library/projects/' + encodeURIComponent(projectId) + '/action', options) as ProjectActionResult
       if (!value || typeof value.ok !== 'number' || typeof value.failed !== 'number') throw new Error('未确认文件操作结果')
       return value
     },

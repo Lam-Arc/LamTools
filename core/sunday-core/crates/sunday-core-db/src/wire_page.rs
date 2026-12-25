@@ -9,7 +9,11 @@ use crate::snapshots::{
 };
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    io::{self, Write},
+};
 
 const MAX_INLINE_ARTIFACT_BYTES: usize = 256 * 1024;
 const DEFAULT_PAGE_BYTES: i64 = 2 * 1024 * 1024;
@@ -69,7 +73,7 @@ fn decoded_data_url_size(value: &str) -> i64 {
         return 0;
     };
     let tail_start = payload.len().saturating_sub(2);
-    let padding = payload[tail_start..].bytes().filter(|&b| b == b'=').count();
+    let padding = payload.as_bytes()[tail_start..].iter().filter(|&&b| b == b'=').count();
     let est = ((payload.len() * 3) / 4).saturating_sub(padding);
     est as i64
 }
@@ -90,8 +94,24 @@ fn artifact_has_large_inline_body(art: &Map<String, Value>) -> bool {
     false
 }
 
+// Clone only fields that survive the projection. In particular, do not copy
+// megabytes of inline bodies or all items only to remove them immediately.
+fn clone_except(obj: &Map<String, Value>, omitted: &[&str]) -> Map<String, Value> {
+    obj.iter()
+        .filter(|(k, _)| !omitted.contains(&k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
 fn artifact_reference(art: &Map<String, Value>) -> Value {
-    let mut reference = art.clone();
+    let mut omitted = Vec::with_capacity(2);
+    if art.get("metadata").is_some_and(Value::is_object) {
+        omitted.push("metadata");
+    }
+    if art.get("content").is_some_and(is_large_data_url) {
+        omitted.push("content");
+    }
+    let mut reference = clone_except(art, &omitted);
     let mut mime = art
         .get("mime_type")
         .and_then(|v| v.as_str())
@@ -157,32 +177,59 @@ fn artifact_reference(art: &Map<String, Value>) -> Value {
     Value::Object(reference)
 }
 
-fn reference_oversized_item_artifacts(item: &Value) -> Value {
+// Most items need no transformation; read them by reference during sizing.
+fn reference_oversized_item_artifacts(item: &Value) -> Cow<'_, Value> {
     let Some(obj) = item.as_object() else {
-        return item.clone();
+        return Cow::Borrowed(item);
     };
-    let Some(arts) = obj.get("artifacts").and_then(|v| v.as_array()) else {
-        return item.clone();
+    let Some(arts) = obj.get("artifacts").and_then(Value::as_array) else {
+        return Cow::Borrowed(item);
     };
-    if arts.is_empty() {
-        return item.clone();
+    if !arts
+        .iter()
+        .filter_map(Value::as_object)
+        .any(artifact_has_large_inline_body)
+    {
+        return Cow::Borrowed(item);
     }
-    let mut replaced: Option<Vec<Value>> = None;
-    for (idx, art) in arts.iter().enumerate() {
-        if let Some(art_obj) = art.as_object() {
-            if artifact_has_large_inline_body(art_obj) {
-                let list = replaced.get_or_insert_with(|| arts.clone());
-                list[idx] = artifact_reference(art_obj);
-            }
-        }
+    let new_arts = arts
+        .iter()
+        .map(|art| match art.as_object() {
+            Some(obj) if artifact_has_large_inline_body(obj) => artifact_reference(obj),
+            _ => art.clone(),
+        })
+        .collect();
+    let mut copy = clone_except(obj, &["artifacts"]);
+    copy.insert("artifacts".into(), Value::Array(new_arts));
+    Cow::Owned(Value::Object(copy))
+}
+
+#[derive(Default)]
+struct WireSize {
+    chars: usize,
+    bytes: usize,
+}
+
+impl Write for WireSize {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.bytes += bytes.len();
+        // JSON serialization always emits valid UTF-8. A scalar begins at
+        // every byte except a continuation byte, even across Write chunks.
+        self.chars += bytes.iter().filter(|&&b| b & 0xc0 != 0x80).count();
+        Ok(bytes.len())
     }
-    match replaced {
-        None => item.clone(),
-        Some(new_arts) => {
-            let mut copy = obj.clone();
-            copy.insert("artifacts".into(), Value::Array(new_arts));
-            Value::Object(copy)
-        }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn wire_size(value: &Value) -> (usize, usize) {
+    let mut size = WireSize::default();
+    if serde_json::to_writer(&mut size, value).is_ok() {
+        (size.chars, size.bytes)
+    } else {
+        (0, 0)
     }
 }
 
@@ -405,50 +452,25 @@ fn slice_wire_page(
         })
     }).map(|(_, e)| e.clone()).collect();
 
-    let mut wired_top: HashMap<String, Value> = HashMap::new();
-    let mut wired_core: HashMap<String, Value> = HashMap::new();
-    let mut char_sizes: HashMap<String, usize> = HashMap::new();
-    let mut byte_sizes: HashMap<String, usize> = HashMap::new();
-
-    let mut get_wire_top = |iid: &str| -> Option<Value> {
-        let item = raw_top_items.get(iid).filter(|v| v.is_object())?;
-        Some(
-            wired_top
-                .entry(iid.to_string())
-                .or_insert_with(|| reference_oversized_item_artifacts(item))
-                .clone(),
-        )
+    let mut sizes: HashMap<String, (usize, usize)> = HashMap::new();
+    let get_wire_top = |iid: &str| {
+        raw_top_items.get(iid).filter(|v| v.is_object()).map(reference_oversized_item_artifacts)
     };
-    let mut get_wire_core = |iid: &str| -> Option<Value> {
-        let item = raw_core_items.get(iid).filter(|v| v.is_object())?;
-        Some(
-            wired_core
-                .entry(iid.to_string())
-                .or_insert_with(|| reference_oversized_item_artifacts(item))
-                .clone(),
-        )
+    let get_wire_core = |iid: &str| {
+        raw_core_items.get(iid).filter(|v| v.is_object()).map(reference_oversized_item_artifacts)
     };
-
     let mut measure_item = |iid: &str| -> (usize, usize) {
-        if let (Some(&c), Some(&b)) = (char_sizes.get(iid), byte_sizes.get(iid)) {
-            return (c, b);
+        if let Some(&size) = sizes.get(iid) {
+            return size;
         }
-        let mut chars = 0_usize;
-        let mut bytes = 0_usize;
-        if let Some(v) = get_wire_top(iid) {
-            if let Ok(s) = serde_json::to_string(&v) {
-                chars += s.chars().count();
-                bytes += s.len();
-            }
+        let mut chars = 0;
+        let mut bytes = 0;
+        for value in [get_wire_top(iid), get_wire_core(iid)].into_iter().flatten() {
+            let (c, b) = wire_size(value.as_ref());
+            chars += c;
+            bytes += b;
         }
-        if let Some(v) = get_wire_core(iid) {
-            if let Ok(s) = serde_json::to_string(&v) {
-                chars += s.chars().count();
-                bytes += s.len();
-            }
-        }
-        char_sizes.insert(iid.to_string(), chars);
-        byte_sizes.insert(iid.to_string(), bytes);
+        sizes.insert(iid.to_string(), (chars, bytes));
         (chars, bytes)
     };
 
@@ -547,9 +569,7 @@ fn slice_wire_page(
     for iid in &context_user_ids {
         if !selected_ids.contains(iid) {
             if let Some(item) = raw_top_items.get(iid) {
-                if let Ok(s) = serde_json::to_string(item) {
-                    character_count += s.chars().count() as i64;
-                }
+                character_count += wire_size(item).0 as i64;
             }
         }
     }
@@ -586,7 +606,7 @@ fn slice_wire_page(
                 continue;
             };
             if visible_turn_ids.contains(tid) {
-                let mut copy = tobj.clone();
+                let mut copy = clone_except(tobj, &["items"]);
                 let kept_items: Vec<Value> = tobj
                     .get("items")
                     .and_then(|v| v.as_array())
@@ -614,7 +634,7 @@ fn slice_wire_page(
                 .map(is_active_turn_status)
                 .unwrap_or(false)
             {
-                let mut copy = tobj.clone();
+                let mut copy = clone_except(tobj, &["items"]);
                 copy.insert("items".into(), json!([]));
                 out.insert(tid.clone(), Value::Object(copy));
             }
@@ -625,13 +645,13 @@ fn slice_wire_page(
     let mut page_core_items = Map::new();
     for iid in &selected_ids {
         if let Some(v) = get_wire_core(iid) {
-            page_core_items.insert(iid.clone(), v);
+            page_core_items.insert(iid.clone(), v.into_owned());
         }
     }
     let mut page_top_items = Map::new();
     for iid in &visible_ids {
         if let Some(v) = get_wire_top(iid) {
-            page_top_items.insert(iid.clone(), v);
+            page_top_items.insert(iid.clone(), v.into_owned());
         }
     }
 
@@ -646,11 +666,10 @@ fn slice_wire_page(
         .map(|e| Value::String(e.item_id.clone()))
         .collect();
 
-    let mut page_core = core_obj.cloned().unwrap_or_default();
-    page_core.remove("_page_has_older_items");
-    page_core.remove("_page_total_items");
-    page_core.remove("_page_loaded_floor");
-    page_core.remove("_page_before_core_id");
+    let mut page_core = core_obj.map(|obj| clone_except(obj, &[
+        "_page_has_older_items", "_page_total_items", "_page_loaded_floor", "_page_before_core_id",
+        "items", "turns", "artifacts", "seen_event_ids", "item_order",
+    ])).unwrap_or_default();
     page_core.insert("items".into(), Value::Object(page_core_items));
     page_core.insert(
         "turns".into(),
@@ -660,7 +679,9 @@ fn slice_wire_page(
     page_core.insert("seen_event_ids".into(), json!([]));
     page_core.insert("item_order".into(), Value::Array(page_core_order));
 
-    let mut page = snap_obj.cloned().unwrap_or_default();
+    let mut page = snap_obj.map(|obj| clone_except(obj, &[
+        "core", "items", "turns", "artifacts", "seen_event_ids", "item_order",
+    ])).unwrap_or_default();
     page.insert("core".into(), Value::Object(page_core));
     page.insert("items".into(), Value::Object(page_top_items));
     page.insert(
@@ -786,9 +807,9 @@ pub fn load_wire_page(engine: &DbEngine, req: &Value) -> Result<Value, DbError> 
         }));
     }
 
-    let state = raw_res.get("state").cloned().unwrap_or(Value::Null);
+    let state = raw_res.get("state").unwrap_or(&Value::Null);
     let wire_page = slice_wire_page(
-        &state,
+        state,
         resolved_before_id,
         resolved_before_seq,
         char_limit,
@@ -1335,4 +1356,109 @@ pub fn build_thread_outline_native(engine: &DbEngine, req: &Value) -> Result<Val
         "needs_usage_hydration": false,
         "outline": outline,
     }))
+}
+
+#[cfg(test)]
+mod wire_perf_regressions {
+    use super::*;
+    use std::{hint::black_box, time::Instant};
+
+    fn fixture() -> Value {
+        let mut core_items = Map::new();
+        let mut top_items = Map::new();
+        let mut turns = Map::new();
+        let mut core_order = Vec::new();
+        let mut top_order = Vec::new();
+        for t in 0..8 {
+            let tid = format!("turn-{t}");
+            let user = format!("user-{t}");
+            top_items.insert(user.clone(), json!({"id":user,"type":"userMessage","turn_id":tid,"seq":t*12,"content":[{"type":"text","text":"Unicode 中文 é 🙂 \\ \""}]}));
+            top_order.push(json!(user));
+            let mut ids = vec![json!(user)];
+            for i in 0..10 {
+                let id = format!("tool-{t}-{i}");
+                let text = "Unicode 中文 é 🙂 \\ \"\n".repeat(800);
+                let mut item = json!({"id":id,"type":"toolResult","turn_id":tid,"seq":t*12+i+1,"content":text});
+                if i == 9 && t == 7 {
+                    item["artifacts"] = json!([{"artifact_id":"large","kind":"image","metadata":{"image_data_url":format!("data:image/png;base64,{}", "A".repeat(700_000)),"label":"fixture"}},{"artifact_id":"small","content":"small"}]);
+                }
+                core_items.insert(id.clone(), item);
+                core_order.push(json!(id));
+                ids.push(json!(id));
+            }
+            turns.insert(tid.clone(), json!({"id":tid,"status":"completed","items":ids}));
+        }
+        json!({"thread_id":"fixture","items":top_items,"item_order":top_order,"turns":turns,"artifacts":{"old":{"content":"z".repeat(500_000)}},"core":{"items":core_items,"item_order":core_order,"turns":turns,"artifacts":{},"seen_event_ids":["a","b"]}})
+    }
+
+    #[test]
+    fn wire_size_matches_the_serialized_json_for_unicode_and_escaping() {
+        for value in [json!(null), json!(true), json!([1,12.75]), json!({"字":"é🙂\n\t\r\"\\","a":[true, false]}), fixture()] {
+            let actual = serde_json::to_string(&value).unwrap();
+            assert_eq!(wire_size(&value), (actual.chars().count(), actual.len()));
+        }
+    }
+
+    #[test]
+    fn artifact_data_url_size_cannot_panic_on_non_ascii_suffix() {
+        assert_eq!(decoded_data_url_size("data:text/plain,🙂"), 3);
+    }
+
+    #[test]
+    fn backward_wire_pages_are_contiguous_and_keep_artifact_references() {
+        let data = fixture();
+        let mut seen = HashSet::new();
+        let mut cursor_id = None;
+        let mut cursor_seq = None;
+        for page_index in 0..100 {
+            let page = slice_wire_page(&data, cursor_id.as_deref(), cursor_seq,
+                                       120_000, Some(4), 128 * 1024, None, None);
+            let items = page["core"]["item_order"].as_array().unwrap();
+            if page_index == 0 {
+                let reference = &page["core"]["items"]["tool-7-9"]["artifacts"][0];
+                assert_eq!(reference["availability"], "reference");
+                assert_eq!(reference["metadata"]["label"], "fixture");
+                assert!(reference["metadata"].get("image_data_url").is_none());
+                assert_eq!(page["core"]["items"]["tool-7-9"]["artifacts"][1]["content"], "small");
+            }
+            for id in items {
+                assert!(seen.insert(id.as_str().unwrap().to_string()), "duplicate core item");
+            }
+            let history = &page["history_page"];
+            if history["has_more"] == false {
+                assert_eq!(seen.len(), 80);
+                return;
+            }
+            cursor_id = history["next_before_item_id"].as_str().map(str::to_string);
+            cursor_seq = history["next_before_seq"].as_i64();
+            assert!(cursor_id.is_some());
+        }
+        panic!("pagination did not terminate");
+    }
+
+    #[test]
+    #[ignore = "manual deterministic release performance measurement"]
+    fn wire_perf_fixture() {
+        let data = fixture();
+        let requests = [(Some(4), 128 * 1024), (Some(6), 2 * 1024 * 1024), (None, 2 * 1024 * 1024)];
+        let mut outputs = Vec::new();
+        for (turns, bytes) in requests {
+            let output = slice_wire_page(&data, None, None, 120_000, turns, bytes, None, None);
+            outputs.push(output);
+        }
+        if let Ok(path) = std::env::var("SUNDAY_WIRE_PERF_OUTPUT") {
+            std::fs::write(path, serde_json::to_vec(&outputs).unwrap()).unwrap();
+        }
+        for (turns, bytes) in requests {
+            for _ in 0..4 { black_box(slice_wire_page(&data, None, None, 120_000, turns, bytes, None, None)); }
+            let mut samples = Vec::new();
+            for _ in 0..30 {
+                let start = Instant::now();
+                black_box(slice_wire_page(&data, None, None, 120_000, turns, bytes, None, None));
+                samples.push(start.elapsed().as_secs_f64()*1000.0);
+            }
+            samples.sort_by(f64::total_cmp);
+            println!("wire_perf turns={turns:?}, byte_limit={bytes}, median_ms={:.3}, p95_ms={:.3}", samples[15], samples[28]);
+        }
+    }
 }

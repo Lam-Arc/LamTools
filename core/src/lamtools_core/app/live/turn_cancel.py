@@ -75,6 +75,12 @@ async def handle_turn_cancel_operation(
     matched_live = bool(live_turn_id) and (
         not requested_turn_id or requested_turn_id == logical_turn_id
     )
+    if matched_live:
+        from lamtools_core.runtime.desktop_lease import owned_desktop, stop_desktop
+        lease = owned_desktop(thread_id)
+        if lease is not None:
+            _spawn_live_background(stop_desktop(lease, "用户停止了此会话的任务"),
+                                   label="turn-desktop-release", thread_id=thread_id)
     finalizer = _spawn_live_background(
         _turn_cancel_finalizer(
             context=context,

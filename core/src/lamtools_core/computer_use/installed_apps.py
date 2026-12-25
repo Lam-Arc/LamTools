@@ -153,6 +153,13 @@ def _local_exe(path: str) -> str:
     return str(p) if drive(p.anchor) == 3 and os.path.isfile(p) else ""
 
 
+def _is_start_menu_annotation(arguments: str) -> bool:
+    # These registered launch-source annotations do not select a different
+    # application/document or carry user data. Never pass shortcut arguments
+    # through to the process.
+    return arguments.strip() in ("", "--source-shortcut-location=start-menu", "--scene=startmenu")
+
+
 def _catalog(name: str):
     with _com() as ole, _interface() as folder, _interface() as items:
         shell = _dll("shell32")
@@ -187,11 +194,10 @@ def _catalog(name: str):
                         if _package_allowed(aumid):
                             yield InstalledApp(label, aumid=aumid)
                         continue
-                    # Ignore the standard Chromium launch-source annotation.
                     # No shortcut arguments are passed to the process; entries
                     # which depend on arguments (e.g. PWAs) are not a match.
-                    arguments = prop(_ARGS).strip()
-                    if arguments in ("", "--source-shortcut-location=start-menu") and (
+                    arguments = prop(_ARGS)
+                    if _is_start_menu_annotation(arguments) and (
                             target := _local_exe(prop(_TARGET))):
                         yield InstalledApp(label, executable=target)
         raise CatalogUnavailable()

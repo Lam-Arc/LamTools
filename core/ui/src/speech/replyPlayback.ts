@@ -1,6 +1,5 @@
 // user:“做一个最好的 TTS，最有情感，最快，性能最好”+(一个窗口共用一个朗读器；分句预取，音频时钟无缝排队；停止、切换与卸载随时打断)。
 import { reactive } from 'vue'
-import { createCaptionDucker } from './realtimeVoiceDuck'
 import { splitNative } from '@/split/native'
 import { spokenAnswer, StreamingReplyText } from './spokenAnswer'
 import { previousSpeechPause, type SpeechSpan } from './speechReplayPoint'
@@ -224,6 +223,7 @@ interface Run {
   recent: ScheduledSpeech[]
   backlog: Packet[]
   hold?: ListeningHold
+  clockChange?: Promise<void>
   next: number
   packet: number
   cursor: number
@@ -253,7 +253,6 @@ export class ReplyPlayback {
   private listening = false
   private captionDuck = false
   private prepareOnAsk = false
-  private ducker?: ReturnType<typeof createCaptionDucker>
 
   get isLinkedToSubtitle() { return Boolean(this.correlationId) }
 
@@ -473,8 +472,6 @@ export class ReplyPlayback {
   }
 
   private release(reason: ReplyPlaybackEnd['reason'] = 'cancelled') {
-    this.ducker?.close()
-    this.ducker = undefined
     const run = this.run
     if (!run) return
     this.run = undefined
@@ -559,11 +556,10 @@ export class ReplyPlayback {
         input: (this.stream || this.realtime) ? { parser: new StreamingReplyText(), seq: 0, revision: -1, syncing: false, finalized: false }
           : undefined }
       this.run = run
-      if (this.correlationId) this.ducker = createCaptionDucker(gain.gain, context, this.captionDuck)
       this.publishEnd(outcome)
       if (this.run !== run) return
       if (this.listening) this.beginListeningHold(run)
-      if (context.state === 'suspended') await context.resume()
+      await this.syncCaptionClock(run)
       if (this.run !== run) return
       const data = run.input ? await call('stream_start', { id, ...this.state.prefs })
         : await call('start', { id, ...this.state.prefs, offset, text: this.text })
@@ -588,14 +584,14 @@ export class ReplyPlayback {
     if (!run) return
     try {
       if (this.state.mode === 'paused') {
-        await run.context.resume()
-        if (this.run !== run) return
         this.state.mode = 'playing'
+        await this.syncCaptionClock(run)
+        if (this.run !== run) return
         this.waiting(run)
         void this.pump(run)
       } else {
         this.state.mode = 'paused'
-        await run.context.suspend()
+        await this.syncCaptionClock(run)
       }
     } catch (e) { if (this.run === run) this.fail(e) }
   }
@@ -613,8 +609,23 @@ export class ReplyPlayback {
   }
 
   setRealtimeCaptionDuck(duck: boolean) {
+    if (this.captionDuck === duck) return
     this.captionDuck = duck
-    this.ducker?.duck(duck)
+    if (this.run) void this.syncCaptionClock(this.run)
+  }
+
+  // Mute-by-gain used to consume PCM while the user was talking. Freeze the
+  // playback clock itself: scheduled audio resumes at the same sample, even
+  // when speech starts before the first packet or during a gap.
+  private syncCaptionClock(run: Run): Promise<void> {
+    const change = (run.clockChange ?? Promise.resolve()).then(async () => {
+      if (this.run !== run || run.context.state === 'closed') return
+      const pause = this.captionDuck || this.state.mode === 'paused'
+      if (pause && run.context.state === 'running') await run.context.suspend()
+      else if (!pause && run.context.state === 'suspended') await run.context.resume()
+    }).catch(error => { if (this.run === run) this.fail(error) })
+    run.clockChange = change
+    return change
   }
 
   setListeningFor(playbackId: string, listening: boolean): boolean {
@@ -707,7 +718,7 @@ export class ReplyPlayback {
     const remaining = (when - run.context.currentTime) * 1000
     run.firstStartTimer = setTimeout(() => {
       if (this.run !== run || run.startReported) return
-      if (run.context.currentTime >= when) this.reportStart(run, when)
+      if (run.context.state === 'running' && run.context.currentTime >= when) this.reportStart(run, when)
       else this.watchFirstStart(run, when)
     }, Math.max(16, Math.ceil(remaining)))
   }
@@ -734,7 +745,7 @@ export class ReplyPlayback {
         this.realtime?.progress({ action: 'cue', playbackId: cue.playbackId,
           text: cue.text, at: Date.now() - Math.round((now - when) * 1000) })
       }
-      if (now < when) {
+      if (now < when || run.context.state === 'suspended') {
         const delay = Math.max(16, Math.ceil((when - now) * 1000))
         run.captionTimers.set(source, setTimeout(check, delay))
       }

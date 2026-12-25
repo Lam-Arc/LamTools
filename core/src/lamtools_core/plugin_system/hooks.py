@@ -378,6 +378,7 @@ def load_all_hooks(
     trust_store: HookTrustStore | None = None,
     manifests: list[PluginManifest] | None = None,
     user_hooks_path: Path | str | None = None,
+    assembly: CapabilityAssembly | None = None,
 ) -> list[HookDefinition]:
     """File hooks plus plugin-declared hooks in definition order."""
     hooks = HookRegistry(
@@ -386,7 +387,7 @@ def load_all_hooks(
         trust_store=trust_store,
     ).load()
     if manifests:
-        hooks.extend(plugin_hook_definitions(manifests))
+        hooks.extend(plugin_hook_definitions(manifests, assembly=assembly))
     return hooks
 
 

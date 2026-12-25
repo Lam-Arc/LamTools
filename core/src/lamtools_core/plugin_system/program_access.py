@@ -7,11 +7,11 @@ import uuid
 from pathlib import Path
 
 from lamtools_core.async_tasks import finish_on_cancel
+from .persistent_program import PersistentProgramRuntime, validate_program_source
 
 
 def _source(value):
-    if type(value) is not str or len(value.encode("utf8")) > 8192 or not value.strip():
-        raise ValueError("Use nonempty Python source, at most 8 KiB")
+    value = validate_program_source(value)
     compile(value, "<sunday-plugin-program>", "exec")
     return value
 

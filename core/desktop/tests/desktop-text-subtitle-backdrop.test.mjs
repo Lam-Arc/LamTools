@@ -206,6 +206,40 @@ test('real desktop subtitle renderer only adds the chosen backdrop, including on
       if(evidence && width===1280) {
         await page.screenshot({path:join(evidence,'adaptive-idle.png'),clip:{x:48,y:498,width:1184,height:195}})
       }
+      assert.equal(await backdrop.evaluate(el=>getComputedStyle(el).opacity),'0','idle has no dark backdrop')
+      assert.equal(await page.locator('#subtitle').evaluate(el=>getComputedStyle(el,'::after').opacity),'0','idle has no lower line')
+      if(width===1280){
+        await page.emulateMedia({reducedMotion:'no-preference'})
+        await page.evaluate(()=>{
+          window.__splitFrames=[]
+          const start=performance.now()
+          const node=document.querySelector('#subtitle')
+          const canvas=document.querySelector('.subtitle-backdrop')
+          function frame(now){
+            const line=getComputedStyle(node,'::after')
+            window.__splitFrames.push({t:now-start,split:+line.opacity,shade:+getComputedStyle(canvas).opacity,
+              text:document.querySelector('#subtitle-text').textContent,sameCanvas:canvas===document.querySelector('.subtitle-backdrop')})
+            if(now-start<1300)requestAnimationFrame(frame)
+          }
+          requestAnimationFrame(frame)
+        })
+        state.subtitle=cue(short)
+        await waitWords(short)
+        // A next subtitle is accepted immediately; the motion must not restart.
+        state.subtitle=cue(short+'。')
+        await waitWords(short+'。')
+        await page.waitForFunction(()=>window.__splitFrames.at(-1)?.t>=1300)
+        const frames=await page.evaluate(()=>window.__splitFrames)
+        assert.ok(frames.some(f=>f.text && f.split<.95),'text does not wait for geometric animation')
+        assert.ok(frames.filter(f=>f.split>.01 && f.split<.99).length>=3,'lower line actually moves through intermediate states')
+        assert.ok(frames.every(f=>f.shade<=.00001 || f.split>=.99999),'backdrop appears only after split')
+        assert.ok(frames.every((f,i)=>!i || f.split>=frames[i-1].split-.00001),'replacement does not restart split')
+        assert.ok(frames.every(f=>f.sameCanvas),'one stable canvas throughout transition')
+        assert.ok(frames.at(-1).shade>.89)
+        await page.emulateMedia({reducedMotion:'reduce'})
+        state.subtitle=null
+        await waitWords('')
+      }
       delete state.realtime_sharing
       await backdrop.waitFor({state:'detached'})
       assert.equal(await caption.textContent(),'')
