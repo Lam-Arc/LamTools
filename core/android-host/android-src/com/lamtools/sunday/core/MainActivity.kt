@@ -34,8 +34,8 @@ class MainActivity : TauriActivity() {
     // Preserve the last requested contrast across a background / foreground cycle.
     @Volatile private var lightSystemBarSurface = false
 
-    @JvmStatic fun systemBarsOnLightSurface() = setSystemBarSurface(true)
-    @JvmStatic fun systemBarsOnDarkSurface() = setSystemBarSurface(false)
+    @androidx.annotation.Keep @JvmStatic fun systemBarsOnLightSurface() = setSystemBarSurface(true)
+    @androidx.annotation.Keep @JvmStatic fun systemBarsOnDarkSurface() = setSystemBarSurface(false)
 
     private fun setSystemBarSurface(light: Boolean) {
       lightSystemBarSurface = light
