@@ -54,6 +54,12 @@ def unpack(archive: Path, destination: Path, checksum: str) -> None:
                 path = PureWindowsPath(member.filename)
                 if path.anchor or ".." in path.parts or ":" in member.filename or "\\" in member.filename:
                     raise ValueError("组件包内的路径无效。")
+            # The archive cache and OS temporary directory can be on different volumes.
+            location = next(parent for parent in (destination, *destination.parents) if parent.is_dir())
+            required = sum(member.file_size for member in package.infolist())
+            free = shutil.disk_usage(location).free
+            if free < required:
+                raise ValueError(f"运行组件临时解压目录空间不足（需要 {required / 2**20:.1f} MiB，可用 {free / 2**20:.1f} MiB）。请释放系统临时目录所在磁盘空间。")
             package.extractall(destination)
 
 

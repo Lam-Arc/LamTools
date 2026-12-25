@@ -20,7 +20,7 @@ import time
 
 import httpx
 
-from lamtools_core.config.root import atomic_write_text
+from .registry_io import write_model_config
 from .assets import ARCHIVES, archive_present, get_archive, unpack
 from .private_s2 import PRIVATE_S2_MIN_FREE_MIB
 from .agent_check import verify_tools
@@ -31,6 +31,7 @@ from .gguf_context import INT_MAX, output_budget, read_context
 from .tide_service import TideDeployment, TIDE_VERIFICATION_REF
 from .binding import LiveEndpoint, OWNER_MESSAGES, publish, revoke
 from .job import ModelJob, lifecycle
+from .diagnostics import startup_report, startup_error_message
 
 TIERS = ("Compact", "Balanced")
 FAMILY = "qwen4-35b-a3b"
@@ -390,6 +391,7 @@ class DesktopModels(TideDeployment):
         self.read_at = -float("inf")
         self.measured_active = False
         self.loading: dict | None = None
+        self.error_diagnostic = ""
         self.check: dict | None = None
         self.checker: asyncio.Task | None = None
         self.memory_watch: asyncio.Task | None = None
@@ -594,7 +596,7 @@ class DesktopModels(TideDeployment):
                 "hub": self._hub_catalog() if idle and not unavailable else ([] if idle else None),
                 "elapsedSeconds": int(time.monotonic() - self.started_at) if busy else 0,
                 "device": self.device, "disk": disk, "check": self.check,
-                "error": self.error, "progress": self.progress, "phase": self.phase,
+                "error": self.error, "errorDiagnostic": self.error_diagnostic if self.error else "", "progress": self.progress, "phase": self.phase,
                 "retryable": self.retry_work is not None and bool(self.error) and not busy and not self.active,
                 "failedModel": self.retry_work[2] if self.retry_work is not None and self.error and not busy else None,
                 "active": self.active, "plan": self.plan, "loading": self.loading, "transfer": self.transfer,
@@ -610,6 +612,7 @@ class DesktopModels(TideDeployment):
         self._record_transfer(None)
         self.started_at = time.monotonic()
         self.phase, self.error, self.progress = phase, "", 0
+        self.error_diagnostic = ""
         self.retry_work = (work, phase, self.loading)
 
         async def run():
@@ -627,6 +630,8 @@ class DesktopModels(TideDeployment):
             except Exception as e:
                 process = self.job.process if self.job else None
                 code = process.poll() if process else None
+                report = startup_report(phase=self.phase, loading=self.loading or self.spec, device=self.device, error=e, job=self.job, exit_code=code, facts=_memory_fields(e.sample) if isinstance(e, StartupMemoryPressure) else None)
+                self.error_diagnostic = (report + "\n" + self.error_diagnostic).strip()[:5000]
                 if isinstance(e, StartupMemoryPressure):
                     await self._stop_job("startup_low_memory", **_memory_fields(e.sample))
                 else:
@@ -638,7 +643,7 @@ class DesktopModels(TideDeployment):
                 elif isinstance(e, TimeoutError):
                     self.error = "引擎没有在规定时间内就绪，请重试。"
                 else:
-                    self.error = "本地组件启动失败，请检查磁盘、显卡驱动和模型格式后重试。"
+                    self.error = startup_error_message(e)
             finally:
                 self.phase, self.progress = "", 0
                 self.loading = None
@@ -691,6 +696,8 @@ class DesktopModels(TideDeployment):
                         return
 
     async def _stop_job(self, reason: str, **facts):
+        if reason in ("plan_failed", "worker_exit", "job_empty", "low_memory") and self.job:
+            self.error_diagnostic = startup_report(phase=self.phase or "service", loading=self.loading or self.active or self.spec, device=self.device, job=self.job, exit_code=facts.get("exit_code"), reason=reason, facts=facts)
         if self.job or self.active or self.profile or (self.loading and reason in ("startup_low_memory", "startup_failed", "user_stop", "core_shutdown")):
             lifecycle("stop", self.job, reason=reason, phase=self.phase or "service", **facts)
         if self.memory_watch and self.memory_watch is not asyncio.current_task():
@@ -727,6 +734,7 @@ class DesktopModels(TideDeployment):
             await asyncio.gather(self.checker, return_exceptions=True)
             self.checker = None
         self.phase = self.error = ""
+        self.error_diagnostic = ""
         self.retry_work = None
         self.progress = 0
         self.plan = self.loading = None
@@ -747,7 +755,9 @@ class DesktopModels(TideDeployment):
         self.ready_backend = ""
 
     async def _engine(self, backend: str, *, cached_only: bool = False) -> Path:
-        if self.ready_backend == backend and self.directory is not None:
+        required = ("python/python.exe", "strata.py") if backend == "strata" else ("llama-server.exe",)
+        if (self.ready_backend == backend and self.directory is not None
+                and all((self.directory / name).is_file() for name in required)):
             return self.directory
         cached = self.cache / ARCHIVES[backend][0].rsplit("/", 1)[1]
         self.phase = "verify" if cached.is_file() else "component"
@@ -767,6 +777,8 @@ class DesktopModels(TideDeployment):
         task = asyncio.create_task(asyncio.to_thread(unpack, archive, dest, ARCHIVES[backend][1]))
         try:
             await asyncio.shield(task)
+            if not all((dest / name).is_file() for name in required):
+                raise ValueError("运行组件解压后缺少启动程序，请检查系统是否拦截了组件，再重试。")
         except BaseException:
             # A worker thread cannot be cancelled in the middle of extraction.
             await asyncio.gather(task, return_exceptions=True)
@@ -1031,7 +1043,7 @@ class DesktopModels(TideDeployment):
                                    **public, "configured": True, "acquisition": "ready"}
         if is_strata:
             registered[spec["ref"]]["storage"] = str(self.weights)
-        atomic_write_text(self.file, json.dumps(registered, ensure_ascii=False))
+        write_model_config(self.file, json.dumps(registered, ensure_ascii=False))
         self.active = public
         self.endpoint = LiveEndpoint(spec["engine"], spec["ref"], f"http://127.0.0.1:{port}/v1",
                                      model, key, lambda: job.owns(port),
@@ -1200,7 +1212,7 @@ class DesktopModels(TideDeployment):
                 else:
                     saved.update(tide=True, context=tide_compact.CTX, storage=str(self.weights), visionEnabled=self.spec.get("visionEnabled", True))
                 saved["configured"] = True
-                atomic_write_text(self.file, json.dumps(records, ensure_ascii=False))
+                write_model_config(self.file, json.dumps(records, ensure_ascii=False))
                 self.plan, self.spec = None, {}
                 return self._status()
             if action == "retry":
@@ -1231,7 +1243,7 @@ class DesktopModels(TideDeployment):
                 return self._status()
             if action == "storage":
                 folder = _local_folder(args.get("path"))
-                atomic_write_text(self.storage, json.dumps({"folder": str(folder)}, ensure_ascii=False))
+                write_model_config(self.storage, json.dumps({"folder": str(folder)}, ensure_ascii=False))
                 self.weights, self.storage_error = folder, False
                 await self._refresh_device(force=True)
                 self.plan, self.spec, self.error = None, {}, ""

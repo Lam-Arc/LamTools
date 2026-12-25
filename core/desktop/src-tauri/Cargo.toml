@@ -1,6 +1,6 @@
 [package]
 name = "sunday"
-version = "0.4.11"
+version = "0.4.12"
 description = "Sunday desktop app"
 authors = ["Lam"]
 edition = "2021"

@@ -13,7 +13,7 @@ import re
 import tempfile
 from pathlib import Path, PurePosixPath
 
-from lamtools_core.config.root import atomic_write_text
+from .registry_io import write_model_config
 from . import online_catalog, tide_compact, hub
 from .gguf_context import read_context
 from .file_verification import Verification, stamp_path
@@ -41,7 +41,7 @@ def lookup(records: dict, path: Path) -> str | None:
 
 
 def persist(manager, records):
-    atomic_write_text(manager.file, json.dumps(records, ensure_ascii=False))
+    write_model_config(manager.file, json.dumps(records, ensure_ascii=False))
 
 
 def verified_digest(manager, path):

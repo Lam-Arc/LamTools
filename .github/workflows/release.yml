@@ -1111,8 +1111,146 @@ jobs:
             ${{ runner.temp }}/sunday-windows-update-ui-diagnosis
           if-no-files-found: warn
 
+  verify-windows-lifecycle-0412:
+    # Keep the release tag and its installer unpublished until the finished draft passes.
+    if: github.repository == 'Lam-Arc/LamTools' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sunday/windows-release-0.4.12' && inputs.expected_version == '0.4.12' && inputs.verify_public_only != true && inputs.linux_only != true
+    runs-on: windows-latest
+    # GitHub requires push access to enumerate the repository's unpublished draft.
+    permissions:
+      contents: write
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify frozen Windows package versions
+        shell: pwsh
+        run: |
+          $tag = "v0.4.12"
+          # 预发布 tag（v0.3.7-beta.1）同样允许：树里的版本号就是这个形态，
+          # 拒绝它等于这个版本永远发不出去（2026-09-25 审计 P1）。
+          if (-not ($tag -match '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$')) {
+            Write-Error "Tag '$tag' is not a vX.Y.Z[-pre] tag"
+            exit 1
+          }
+          $expected = $tag.Substring(1)
+          $files = @{
+            'core/src/lamtools_core/__init__.py' = '__version__ = "([^"]+)"'
+            'core/desktop/src-tauri/tauri.conf.json' = '"version"\s*:\s*"([^"]+)"'
+            'core/desktop/src-tauri/Cargo.toml' = '^version\s*=\s*"([^"]+)"'
+            'core/desktop/package.json' = '"version"\s*:\s*"([^"]+)"'
+            'core/pyproject.toml' = '^version\s*=\s*"([^"]+)"'
+          }
+          $failed = $false
+          foreach ($file in $files.Keys) {
+            if (-not (Test-Path $file)) {
+              Write-Error "Version file missing: $file"
+              $failed = $true
+              continue
+            }
+            $content = Get-Content $file -Raw
+            $match = [regex]::Match($content, $files[$file], [System.Text.RegularExpressions.RegexOptions]::Multiline)
+            if (-not $match.Success) {
+              Write-Error "Version pattern not found in $file"
+              $failed = $true
+              continue
+            }
+            $actual = $match.Groups[1].Value
+            if ($actual -ne $expected) {
+              Write-Error "Version mismatch in ${file}: expected $expected, found $actual"
+              $failed = $true
+            } else {
+              Write-Host "OK $file = $actual"
+            }
+          }
+          if ($failed) { exit 1 }
+          Write-Host "All 5 version locations match tag $tag"
+      - name: Fetch the frozen draft and verify both SHA-256 digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B scripts/verify-release-input-0412.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check isolated release feed contract
+        shell: pwsh
+        run: |
+          python -B scripts/test_windows_update_ui_feed.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test scripts/test_windows_update_ui_target.mjs
+      - name: Check installed native files, cold start, upgrade, locked files and uninstall
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'installer-0412/Sunday_0.4.12_x64-setup.exe'
+          $prior = Join-Path $env:RUNNER_TEMP 'installer-0412/Sunday_0.4.11_x64-setup.exe'
+          ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer -PriorInstaller $prior -WorkRoot $env:RUNNER_TEMP
+          [ordered]@{
+            prior_version='0.4.11'; version='0.4.12'
+            installer_sha256=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+            installer_size=(Get-Item -LiteralPath $installer).Length
+            prior_sha256=(Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant()
+            fresh_launch_healthy=$true; installed_upgrade_healthy=$true; refused_lock_without_damage=$true
+            installer_autorestart_healthy=$true; preserved_settings_and_projects=$true; uninstall_healthy=$true
+            does_not_prove_app_update_ui=$true
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'sunday-windows-installer-lifecycle-proof.json') -Encoding utf8NoBOM
+      - name: Retain installer lifecycle evidence (not the app's update UI)
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-lifecycle-proof
+          path: '${{ runner.temp }}/sunday-windows-installer-lifecycle-proof.json'
+          if-no-files-found: error
+
+  verify-windows-explorer-0412:
+    if: github.repository == 'Lam-Arc/LamTools' && github.ref == 'refs/heads/sunday/windows-release-0.4.12' && inputs.expected_version == '0.4.12' && inputs.verify_public_only != true && inputs.linux_only != true
+    runs-on: windows-latest
+    permissions:
+      contents: write  # Needed to read an existing unpublished draft; this job does not publish.
+    timeout-minutes: 24
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Measure whether the existing Windows desktop can really launch the old app
+        shell: pwsh
+        run: ./scripts/probe-update-explorer-045.ps1 -ProbeOnly -EvidencePath (Join-Path $env:RUNNER_TEMP 'sunday-explorer-job-evidence.json')
+      - name: Fetch and verify the same draft installer and prior release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B scripts/verify-release-input-0412.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read the verified manifest and click update in the real Explorer-launched 0.4.11 WebView
+        shell: pwsh
+        run: |
+          $Installer = Join-Path $env:RUNNER_TEMP 'installer-0412/Sunday_0.4.12_x64-setup.exe'
+          $Prior = Join-Path $env:RUNNER_TEMP 'installer-0412/Sunday_0.4.11_x64-setup.exe'
+          $Manifest = Join-Path $env:RUNNER_TEMP 'installer-0412/desktop-update.json'
+          ./scripts/verify-in-app-update-target-045.ps1 -Installer $Installer -PriorInstaller $Prior -UiManifest $Manifest -ExistingExplorer
+      - name: Retain same-path UI upgrade evidence on success
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-explorer-update-ui-proof
+          path: '${{ runner.temp }}/sunday-windows-update-ui-proof.json'
+          if-no-files-found: error
+      - name: Retain measured launch context and existing synthetic diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-explorer-job-evidence
+          path: |
+            ${{ runner.temp }}/sunday-explorer-job-evidence.json
+            ${{ runner.temp }}/sunday-windows-update-ui-diagnosis
+          if-no-files-found: warn
+
   build-windows:
-    if: ${{ github.ref != 'refs/tags/v0.4.3' && github.ref != 'refs/heads/sunday/windows-release-0.4.3' && github.ref != 'refs/tags/v0.4.4' && github.ref != 'refs/heads/sunday/windows-release-0.4.4' && github.ref != 'refs/tags/v0.4.5' && github.ref != 'refs/tags/v0.4.6' && github.ref != 'refs/tags/v0.4.7' && github.ref != 'refs/tags/v0.4.8' && github.ref != 'refs/tags/v0.4.9' && github.ref != 'refs/tags/v0.4.10' && github.ref != 'refs/tags/v0.4.11' && github.ref != 'refs/heads/sunday/windows-release-0.4.5' && github.ref != 'refs/heads/sunday/windows-release-0.4.6' && github.ref != 'refs/heads/sunday/windows-release-0.4.7' && github.ref != 'refs/heads/sunday/windows-release-0.4.8' && github.ref != 'refs/heads/sunday/windows-release-0.4.9' && github.ref != 'refs/heads/sunday/windows-release-0.4.10' && github.ref != 'refs/heads/sunday/windows-release-0.4.11' && (github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true)) }}
+    if: ${{ github.ref != 'refs/tags/v0.4.3' && github.ref != 'refs/heads/sunday/windows-release-0.4.3' && github.ref != 'refs/tags/v0.4.4' && github.ref != 'refs/heads/sunday/windows-release-0.4.4' && github.ref != 'refs/tags/v0.4.5' && github.ref != 'refs/tags/v0.4.6' && github.ref != 'refs/tags/v0.4.7' && github.ref != 'refs/tags/v0.4.8' && github.ref != 'refs/tags/v0.4.9' && github.ref != 'refs/tags/v0.4.10' && github.ref != 'refs/tags/v0.4.11' && github.ref != 'refs/tags/v0.4.12' && github.ref != 'refs/heads/sunday/windows-release-0.4.5' && github.ref != 'refs/heads/sunday/windows-release-0.4.6' && github.ref != 'refs/heads/sunday/windows-release-0.4.7' && github.ref != 'refs/heads/sunday/windows-release-0.4.8' && github.ref != 'refs/heads/sunday/windows-release-0.4.9' && github.ref != 'refs/heads/sunday/windows-release-0.4.10' && github.ref != 'refs/heads/sunday/windows-release-0.4.11' && github.ref != 'refs/heads/sunday/windows-release-0.4.12' && (github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true)) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

@@ -289,3 +289,127 @@ async def test_private_voice_parks_idle_weights_and_next_inference_keeps_same_ow
     assert reply.json()["ready"] and not parked
     assert "event=park pid=28741 reason=private_voice" in caplog.text
     assert binding.is_published(endpoint) and worker.closes == 0 and TEST_KEY not in caplog.text
+
+@pytest.mark.asyncio
+async def test_startup_failure_supplies_redacted_diagnostics_to_desktop_status(running):
+    models, worker, endpoint = running
+    models.active = None
+    models.loading = {"engine": "strata", "context": 131072}
+    worker.code = 17
+    worker.diagnostic_secrets = ("fixture-private-launch-token",)
+    worker.stderr = b'FATAL: CUDA initialization failed; token=fixture-credential\nERROR: fixture-private-launch-token at C:\\Users\\PrivateUser\\model.gguf\n'
+    worker.stdout = b'INFO: unrelated output\nERROR: incompatible backend'
+
+    async def start():
+        raise OSError(5, "Access denied: C:\\Users\\PrivateUser\\runtime.exe")
+
+    models._schedule(start, "load")
+    await models.worker
+    async with desktop(models) as action:
+        result = await action("status")
+        report = result["errorDiagnostic"]
+        assert "OSError" in report and "Process exit code: 17" in report
+        assert "CUDA initialization failed" in report and "incompatible backend" in report
+        assert "context: 131072" in report and "stderr" in report
+        for private in ("PrivateUser", "fixture-credential", "fixture-private-launch-token", "unrelated output"):
+            assert private not in report
+        assert worker.closes == 1
+        assert (await action("stop"))["errorDiagnostic"] == ""
+
+def test_worker_diagnostic_stderr_available_before_process_exit(tmp_path):
+    import os
+    import sys
+    import time
+    worker = job.ModelJob([sys.executable, "-u", "-c",
+                           "import sys,time; print('ERROR: fixture GPU driver unavailable',file=sys.stderr,flush=True); time.sleep(20)"],
+                          tmp_path, dict(os.environ))
+    try:
+        deadline = time.monotonic() + 4
+        while b"fixture GPU driver unavailable" not in worker.stderr and time.monotonic() < deadline:
+            time.sleep(.05)
+        assert b"fixture GPU driver unavailable" in worker.stderr
+        assert worker.process.poll() is None
+    finally:
+        worker.close()
+
+@pytest.mark.asyncio
+async def test_engine_reextracts_when_cached_runtime_executable_disappears(tmp_path, monkeypatch):
+    import hashlib
+    import zipfile
+    from lamtools_core.local_models import runtime
+    archive = tmp_path / "engine.zip"
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr("llama-server.exe", b"fixture-executable")
+    monkeypatch.setitem(runtime.ARCHIVES, "cpu", ("https://example.invalid/engine.zip", hashlib.sha256(archive.read_bytes()).hexdigest(), archive.stat().st_size))
+    calls = []
+    async def local_archive(*args, **kwargs):
+        calls.append(1)
+        return archive
+    monkeypatch.setattr(runtime, "get_archive", local_archive)
+    models = runtime.DesktopModels(tmp_path / "app")
+    try:
+        folder = await models._engine("cpu")
+        (folder / "llama-server.exe").unlink()
+        recovered = await models._engine("cpu")
+        assert (recovered / "llama-server.exe").read_bytes() == b"fixture-executable"
+        assert len(calls) == 2
+    finally:
+        await models.close()
+
+def test_tide_verification_survives_transient_windows_registry_read_lock(tmp_path):
+    import sys
+    import json
+    from threading import Timer
+    from lamtools_core.local_models.file_verification import Verification
+    from lamtools_core.local_models.tide_service import TIDE_VERIFICATION_REF
+    if sys.platform != "win32":
+        pytest.skip("Windows registry sharing behavior")
+    models = runtime.DesktopModels(tmp_path)
+    models.file.write_text('{"existing":{"engine":"llama"}}', encoding="utf8")
+    verification = Verification({"fixture": {"digest": "a" * 64}})
+    held = models.file.open("rb")
+    release = Timer(.12, held.close)
+    release.start()
+    try:
+        models._save_tide_verification(verification)
+        saved = json.loads(models.file.read_text(encoding="utf8"))
+        assert saved["existing"] == {"engine":"llama"}
+        assert saved[TIDE_VERIFICATION_REF]["files"] == verification.records
+    finally:
+        release.join()
+        held.close()
+
+def test_unpack_checks_actual_extraction_volume_not_archive_volume(tmp_path, monkeypatch):
+    import hashlib
+    import zipfile
+    from types import SimpleNamespace
+    from lamtools_core.local_models import assets
+    archive = tmp_path / "cached.zip"
+    destination = tmp_path / "system-temp"
+    destination.mkdir()
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr("llama-server.exe", b"fixture" * 100)
+    checks = []
+    def usage(path):
+        checks.append(path)
+        return SimpleNamespace(free=1 if path == destination else 10**9)
+    monkeypatch.setattr(assets.shutil, "disk_usage", usage)
+    with pytest.raises(ValueError, match="临时"):
+        assets.unpack(archive, destination, hashlib.sha256(archive.read_bytes()).hexdigest())
+    assert checks == [destination] and not list(destination.iterdir())
+
+@pytest.mark.asyncio
+async def test_missing_startup_executable_reports_actual_windows_error(running, tmp_path):
+    import sys
+    if sys.platform != "win32":
+        pytest.skip("Native Windows process launch")
+    models, worker, endpoint = running
+    models.active = None
+    async def start():
+        job.ModelJob([str(tmp_path / "missing-engine.exe")], tmp_path, {})
+    models._schedule(start, "load")
+    await models.worker
+    async with desktop(models) as action:
+        result = await action("status")
+        assert "Windows" in result["error"] and "2" in result["error"] and "缺失" in result["error"]
+        assert "CreateProcessW failed: 2" in result["errorDiagnostic"]

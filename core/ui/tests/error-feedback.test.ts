@@ -25,6 +25,30 @@ describe('error feedback', () => {
     for (const secret of ['abc123', 'private.local', 'sk-test', 'user@example.com']) expect(result).not.toContain(secret)
   })
 
+  it('redacts JSON-encoded credentials and standalone Sunday keys in the actual feedback draft', async () => {
+    const sundayKey = 'sun_' + 'A'.repeat(43)
+    const error = JSON.stringify({
+      api_key: 'fixture-api-value',
+      access_token: 'fixture-access-value',
+      refresh_token: 'fixture-refresh-value',
+      password: 'fixture-password-value" tail',
+      detail: 'HTTP 401: upstream rejected ' + sundayKey,
+    })
+    const wrapper = mount(ErrorFeedback, { props:{ area:'Models / Configuration', error }, attachTo: document.body })
+    try {
+      await wrapper.get('.error-feedback-trigger').trigger('click')
+      await flushPromises()
+      const draft = document.querySelector<HTMLTextAreaElement>('dialog[open] textarea')!.value
+      for (const secret of ['fixture-api-value', 'fixture-access-value', 'fixture-refresh-value', 'fixture-password-value', ' tail', sundayKey]) {
+        expect(draft).not.toContain(secret)
+      }
+      expect(draft).toContain('HTTP 401: upstream rejected')
+      expect(draft).toContain('Models / Configuration')
+      expect(copyText).not.toHaveBeenCalled()
+      expect(openExternalUrl).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+
   it('creates no draft or transmission until the user opens feedback and deliberately copies it', async () => {
     window.__LAMTOOLS_APP_VERSION__ = '0.4.10'
     const wrapper = mount(ErrorFeedback, { props:{ area:'Realtime', error:'Core returned HTTP 503' }, attachTo: document.body })
@@ -96,5 +120,20 @@ it('offers feedback for a failed remote connection but not while starting', asyn
     expect(wrapper.find('.error-feedback-trigger').exists()).toBe(true)
     await wrapper.setProps({failed:false})
     expect(wrapper.find('.error-feedback-trigger').exists()).toBe(false)
+  } finally { wrapper.unmount() }
+})
+it('automatically includes the current redacted worker diagnostics in the editable issue draft', async () => {
+  const wrapper = mount(ErrorFeedback, {props: {area:'Local models / Deployment', error:'Startup failed',
+    diagnostics:'Stage: load\nProcess exit code: 17\nstderr: CUDA failed\napi_key="fixture-secret-value"'}, attachTo: document.body})
+  try {
+    await wrapper.get('.error-feedback-trigger').trigger('click')
+    await flushPromises()
+    const draft = document.querySelector<HTMLTextAreaElement>('dialog[open] textarea')!.value
+    expect(draft).toContain('Diagnostic log (redacted):')
+    expect(draft).toContain('Process exit code: 17')
+    expect(draft).toContain('CUDA failed')
+    expect(draft).not.toContain('fixture-secret-value')
+    expect(copyText).not.toHaveBeenCalled()
+    expect(openExternalUrl).not.toHaveBeenCalled()
   } finally { wrapper.unmount() }
 })

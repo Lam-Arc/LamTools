@@ -31,7 +31,7 @@ type State = { disk?: { path: string; free: number; unavailable?: boolean; media
                tideCompact?: { available: boolean; canImport?: boolean; context: number; minFreeMiB: number; message: string };
                loading?: { engine: Engine; name: string; context: number; hf?: string; backend?: string; tide?: boolean; custom?: boolean }
                check?: { state: 'running' | 'unsupported' | 'error' | 'passed'; durationMs?: number } | null
-               busy: boolean; enabled: boolean; active: Live | null; saved: Item[]; error: string;
+               busy: boolean; enabled: boolean; active: Live | null; saved: Item[]; error: string; errorDiagnostic?: string;
                transfer?: DownloadReceipt | null;
                assetProgress?: { completedBytes: number; totalBytes: number } | null;
                connectionStatus?: 'owned' | 'foreign' | 'not_listening' | 'unknown' | null; connectionIssue?: string;
@@ -524,7 +524,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(libraryTi
         </section>
 
         <section v-else-if="failedStage" class="lm-step">
-          <p class="lm-error-detail" role="alert">{{ error || state.error }} <ErrorFeedback area="Local models / Deployment" :error="error || state.error" /></p>
+          <p class="lm-error-detail" role="alert">{{ error || state.error }} <ErrorFeedback area="Local models / Deployment" :error="error || state.error" :diagnostics="error ? undefined : state.errorDiagnostic" /></p>
           <div class="lm-line">
             <button class="btn btn--primary" type="button" data-local-retry :disabled="inFlight" @click="send('retry')">{{ t('重试') }}</button>
             <button class="btn btn--quiet" type="button" :disabled="inFlight" @click="showSources = true; send('stop')">{{ t('重新选择') }}</button>
@@ -713,7 +713,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(libraryTi
         </section>
         </div>
         <div v-if="!browsing && !failedStage && (error || state.error)" class="lm-between" role="alert">
-          <span>{{ error || state.error }} <ErrorFeedback area="Local models" :error="error || state.error" /></span>
+          <span>{{ error || state.error }} <ErrorFeedback area="Local models" :error="error || state.error" :diagnostics="error ? undefined : state.errorDiagnostic" /></span>
           <button v-if="state.busy || !state.active" class="btn btn--quiet" type="button" @click="send('status')">{{ t('刷新') }}</button>
         </div>
       </div>
@@ -788,7 +788,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(libraryTi
     </section>
     </div>
     <template v-if="useWorkspace&&workspaceView==='library'">
-      <p v-if="!libraryRuntimeVisible&&(error||state.error)" role="alert">{{error||state.error}} <ErrorFeedback area="Local models / Library" :error="error || state.error" /></p>
+      <p v-if="!libraryRuntimeVisible&&(error||state.error)" role="alert">{{error||state.error}} <ErrorFeedback area="Local models / Library" :error="error || state.error" :diagnostics="error ? undefined : state.errorDiagnostic" /></p>
       <DesktopLocalLibrary :items="library" :loading="libraryLoading" :error="libraryError" :active-ref="state.active?.ref" :busy="state.busy||!!state.plan||inFlight" :managed-refs="managedRefs" :selected-ref="librarySelected" @start="startLibrary" @configure="configureLibrary" @acquire="workspaceView='acquire'" @refresh="refreshLibrary" @connect="useExternal"/>
     </template>
   </section>

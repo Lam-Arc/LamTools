@@ -109,6 +109,7 @@ def lifecycle(event: str, job, **fields) -> None:
 
 class ModelJob:
     def __init__(self, cmd: list[str], cwd, env: dict[str, str]):
+        self.diagnostic_secrets = tuple(value for name, value in env.items() if value and any(part in name.upper() for part in ("KEY", "TOKEN", "SECRET", "PASSWORD")))
         self.process = spawn_in_job(cmd, cwd=cwd, env=env, creationflags=CREATE_NO_WINDOW, pipes=True)
         self.process.stdin.close()
         self._owner_status = None
@@ -121,7 +122,8 @@ class ModelJob:
 
     def _read(self, stream, keep: bool):
         try:
-            while chunk := stream.read(64 * 1024):
+            read = getattr(stream, "read1", stream.read)
+            while chunk := read(64 * 1024):
                 if keep:
                     self.stdout.extend(chunk)
                     del self.stdout[:-512 * 1024]

@@ -16,7 +16,7 @@ from .binding import LiveEndpoint,LocalModelUnavailableError,local_key,publish
 from .job import ModelJob, lifecycle
 from .device import memory_snapshot
 from .file_verification import Verification
-from lamtools_core.config.root import atomic_write_text
+from .registry_io import write_model_config
 
 
 # Internal item in the existing model registry. Not a registered deployment.
@@ -188,7 +188,7 @@ class TideDeployment:
         if verification.records != before:
             # Keep this hidden from older registries too (no matching storage).
             registered[TIDE_VERIFICATION_REF] = {"engine": "strata", "storage": "", "files": verification.records}
-            atomic_write_text(self.file, json.dumps(registered, ensure_ascii=False))
+            write_model_config(self.file, json.dumps(registered, ensure_ascii=False))
 
     async def _prepare_tide_vision(self, control, dlls, picked, progress, verification, env, on_asset):
         # The official sidecar comes from the same pinned CUDA archive as the
@@ -225,6 +225,11 @@ class TideDeployment:
                         output.rename(target)
                     elif target.stat().st_size!=t.VISION_MMPROJ_SIZE or await asyncio.to_thread(t.hash_file,target)!=t.VISION_MMPROJ_SHA:
                         raise ValueError("Tide 视觉权重在准备时发生变化。")
+                except Exception as error:
+                    from .diagnostics import startup_report
+                    self.error_diagnostic = startup_report(phase="vision_prepare", loading=self.loading, device=self.device,
+                                                           error=error, job=job, exit_code=job.process.poll())
+                    raise
                 finally:
                     job.close()
                     if self.job is job:self.job=None
@@ -336,7 +341,7 @@ class TideDeployment:
         previous = registered.pop(ref, {})
         registered[ref]={**provisional, **previous, **public,"storage":str(self.weights),**selected_source,
                          "configured":True,"acquisition":"ready","visionEnabled":vision_enabled}
-        atomic_write_text(self.file,json.dumps(registered,ensure_ascii=False))
+        write_model_config(self.file,json.dumps(registered,ensure_ascii=False))
         self.active=public
         # First full Agent prefill is also disk-bound. Keep the normal idle
         # policy for SSD, remote providers and all already-started generations.
