@@ -22,7 +22,10 @@
         "嗯没错，它能听到，你继续吧，打开后搜一下“高等数学”",
         "search:高等数学"
       ]
-    ]
+    ],
+    "expected_search_sites": {
+      "3": "B站"
+    }
   },
   {
     "id": "interrupted",
@@ -47,7 +50,10 @@
         "你继续吧，搜一下高等数学",
         "search:高等数学"
       ]
-    ]
+    ],
+    "expected_search_sites": {
+      "3": "B站"
+    }
   },
   {
     "id": "teammate",
@@ -195,7 +201,10 @@
         "接着帮我搜一下 sherpa-onnx。",
         "search:sherpa-onnx"
       ]
-    ]
+    ],
+    "expected_search_sites": {
+      "2": "GitHub"
+    }
   },
   {
     "id": "docs",
@@ -220,7 +229,10 @@
         "回来接着帮我查一下微分方程",
         "search:微分方程"
       ]
-    ]
+    ],
+    "expected_search_sites": {
+      "3": "维基百科"
+    }
   },
   {
     "id": "music",
@@ -240,7 +252,10 @@
         "刚说到哪了？哦，帮我搜古典吉他",
         "search:古典吉他"
       ]
-    ]
+    ],
+    "expected_search_sites": {
+      "2": "网易云音乐"
+    }
   },
   {
     "id": "ask-friend",
@@ -359,7 +374,10 @@
         "再搜一下无线键盘",
         "search:无线键盘"
       ]
-    ]
+    ],
+    "expected_search_sites": {
+      "2": "京东"
+    }
   },
   {
     "id": "work",
@@ -393,7 +411,10 @@
         "继续，在刚才的网站搜海洋生物。",
         "search:海洋生物"
       ]
-    ]
+    ],
+    "expected_search_sites": {
+      "3": "知乎"
+    }
   },
   {
     "id": "interjection",
