@@ -49,7 +49,7 @@ python -B core/scripts/hearing_replay.py --assets "$env:HEARING_ASSETS" --wav "$
 
 ## 可选的本机声纹
 
-已有有效档案时，默认查找当前账户 `%LOCALAPPDATA%/Sunday/hearing-profile-v1`。测试使用 `--profile-root` 单独指定其上两级目录。不得把个人档案、原声或转写放入源码目录。两个声纹 ONNX 模型需要另行取得授权并在本地提供，路径及哈希见 `hearing_tracker.SPEAKER_MODELS`。项目不附权重或注册数据。
+已有有效档案时，默认查找当前账户 `%LOCALAPPDATA%/Sunday/hearing-profile-v1`。测试使用 `--profile-root` 单独指定其上两级目录。不得把个人档案、原声或转写放入源码目录。在同一进程中使用注册与识别接口时，每次仍校验资源，使用同一份已固定的原生扩展，避免重复注册或垃圾回收后丢失结果类型。两个声纹 ONNX 模型需要另行取得授权并在本地提供，路径及哈希见 `hearing_tracker.SPEAKER_MODELS`。项目不附权重或注册数据。
 
 更换账户后，使用原有注册流程，或用以下通用工具新建测试档案。通用工具使用三条单人独白，以及一至八条明确不含该说话人的对照语音。录音均为 16 kHz 单声道 PCM16 WAV，每条建议 12 至 30 秒，最多读取前 45 秒。训练和评测录音分离。这个简化注册方式和已有个性化档案的训练数据不同，效果需要独立评估。
 

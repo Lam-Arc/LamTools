@@ -96,3 +96,44 @@ def test_corrupt_or_empty_profile_is_an_input_error(monkeypatch, tmp_path):
         path.write_bytes(value)
         with pytest.raises(ValueError):
             tracking.protected_load(path)
+
+
+def test_runtime_is_held_across_collection_and_profile_to_recognizer(
+    monkeypatch, tmp_path
+):
+    # user:“需要它时随时接得上”+(原生结果类型不能随回收消失，同进程注册后听写也不重复注册)
+    import gc
+    import weakref
+    from contextlib import nullcontext
+    from types import ModuleType, SimpleNamespace
+
+    from lamtools_voice import dictation_worker as worker
+
+    checks, loaded = [], []
+    monkeypatch.setattr(worker, "_runtime_api", None, raising=False)
+    monkeypatch.setattr(
+        worker.assets,
+        "ready",
+        lambda root, pack: checks.append(pack) or pack != "invalid",
+    )
+    monkeypatch.setattr(
+        worker.os, "add_dll_directory", lambda _: nullcontext(), raising=False
+    )
+    loader = SimpleNamespace(exec_module=lambda mod: loaded.append(mod.__name__))
+    monkeypatch.setattr(
+        worker.importlib.util,
+        "spec_from_file_location",
+        lambda *_: SimpleNamespace(loader=loader),
+    )
+    monkeypatch.setattr(
+        worker.importlib.util, "module_from_spec", lambda _: ModuleType("_sherpa_onnx")
+    )
+
+    first = weakref.ref(worker.verified_runtime(tmp_path, "mixed"))
+    gc.collect()
+    assert first() is not None
+    assert worker.verified_runtime(tmp_path, "zh") is first()
+    with pytest.raises(ValueError, match="integrity"):
+        worker.verified_runtime(tmp_path, "invalid")
+    assert checks == ["mixed", "zh", "invalid"]
+    assert loaded == ["_sherpa_onnx"]

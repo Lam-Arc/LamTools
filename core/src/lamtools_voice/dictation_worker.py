@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import struct
 import sys
+from threading import Lock
 
 from . import dictation_files as assets
 from .conversation_speech import ConversationSpeech
@@ -79,10 +80,25 @@ def join_segments(first: str, second: str) -> str:
     return first + separator + second
 
 
+# user:“需要它时随时接得上”+(在进程内保留同一个原生模块，避免类型被回收或重复注册)
+_runtime_api = None
+_runtime_lock = Lock()
+
+
 # user:“准确识别目标对象语音”+(离线注册与实时听写共用经过校验的本地运行库)
 def verified_runtime(root: Path, pack: str):
     if not assets.ready(root, pack):
         raise ValueError("integrity")
+    # All model packs pin the same native binaries. Check the requested
+    # assets on every call, but initialize their type registry only once.
+    global _runtime_api
+    with _runtime_lock:
+        if _runtime_api is None:
+            _runtime_api = _load_native_api(root, pack)
+        return _runtime_api
+
+
+def _load_native_api(root: Path, pack: str):
     runtime, lib = assets.components(root, pack)[1]
     # Load only the pinned .pyd and its bundled ONNX runtime. Never add a
     # download directory to sys.path or import a downloaded Python package.
