@@ -81,3 +81,18 @@ def test_inconsistent_profile_rejected_before_any_audio(monkeypatch, tmp_path, f
     monkeypatch.setattr(tracking, "protected_load", load)
     with pytest.raises(ValueError):
         tracking.Tracker(None, tmp_path)
+
+
+def test_corrupt_or_empty_profile_is_an_input_error(monkeypatch, tmp_path):
+    from io import BytesIO
+
+    from lamtools_voice import hearing_tracker as tracking
+
+    monkeypatch.setattr(tracking, "protect", lambda data, unlock: data)
+    path = tmp_path / "invalid.dat"
+    empty = BytesIO()
+    np.savez(empty)
+    for value in (b"not an archive", empty.getvalue(), bytes([80, 75, 3, 4])):
+        path.write_bytes(value)
+        with pytest.raises(ValueError):
+            tracking.protected_load(path)

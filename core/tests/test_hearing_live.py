@@ -1,7 +1,8 @@
 # user:“原生停顿是指 STT 发出的停顿信号”+(标点和换人不提交，结束不伪装成停顿)
 from types import SimpleNamespace
-from lamtools_voice.hearing import Hearing, valid_hearing, echo_remove
+
 import numpy as np
+from lamtools_voice.hearing import Hearing, echo_remove, valid_hearing
 
 
 class Engine:
@@ -125,8 +126,9 @@ def test_48khz_tracking():
 
 
 def test_real_worker_endpoint():
-    from lamtools_voice import dictation_worker as worker
     import inspect
+
+    from lamtools_voice import dictation_worker as worker
 
     assert "endpoint" in inspect.signature(worker.recognizer).parameters
 
@@ -134,6 +136,7 @@ def test_real_worker_endpoint():
 # user:“多人聊天”+(一段原生发言一次入队，回执仍按未标注原文计算)
 def test_dispatch_speakers():
     import asyncio
+
     from lamtools_core.local_models.realtime import Realtime
     from lamtools_core.local_models.realtime_agent import RealtimeMainAgent
 
@@ -160,16 +163,21 @@ def test_dispatch_speakers():
     e = Engine()
     e.done = True
     r = Hearing(e, None, Identity()).feed([0.01] * 20480, 16000)
-    body = dict(
-        id=session.id,
-        action="input",
-        seq=1,
-        text=r["turn_done"],
-        speaking=False,
-        speechNode=dict(turn=0, offset=5, reason="turn_end", hearing=r["hearing"]),
-    )
+    body = {
+        "id": session.id,
+        "action": "input",
+        "seq": 1,
+        "text": r["turn_done"],
+        "speaking": False,
+        "speechNode": {
+            "turn": 0,
+            "offset": 5,
+            "reason": "turn_end",
+            "hearing": r["hearing"],
+        },
+    }
     out = asyncio.run(service.dispatch(body))
-    assert out["speechReceipt"] == dict(turn=0, offset=5)
+    assert out["speechReceipt"] == {"turn": 0, "offset": 5}
     asyncio.run(service.dispatch(body))
     assert len(agent.pending) == 1
     text = next(iter(agent.pending.values())).text

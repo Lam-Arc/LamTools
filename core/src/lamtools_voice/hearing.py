@@ -113,13 +113,15 @@ def valid_hearing(value, text):
 
 def describe(native, text, line, begin, end, stopping):
     # user:“区分出 ABC 身份”+(只区分本人和其他人，声纹一致程度不是校准后的概率)
-    result = dict(
-        start_ms=begin,
-        end_ms=end,
-        boundary="stop" if stopping else "native_endpoint",
-        spans=[],
-    )
-    fallback = [dict(role="unknown", text=text, start_ms=begin, confidence="unknown")]
+    result = {
+        "start_ms": begin,
+        "end_ms": end,
+        "boundary": "stop" if stopping else "native_endpoint",
+        "spans": [],
+    }
+    fallback = [
+        {"role": "unknown", "text": text, "start_ms": begin, "confidence": "unknown"}
+    ]
     if line:
         from .hearing_tracker import tagging
 
@@ -152,9 +154,12 @@ def describe(native, text, line, begin, end, stopping):
                 )
             )
             result["spans"].append(
-                dict(
-                    role=role, text=text[left:cursor], start_ms=t, confidence=confidence
-                )
+                {
+                    "role": role,
+                    "text": text[left:cursor],
+                    "start_ms": t,
+                    "confidence": confidence,
+                }
             )
     return result if valid_hearing(result, text) else dict(result, spans=fallback)
 
@@ -220,7 +225,12 @@ class Hearing:
             self.engine.decode_stream(self.stream)
         native = self.engine.get_result(self.stream)
         text = clean(native.text)
-        reply = dict(text=text, turn_done="", speaking=speaking, speech_events=[])
+        reply = {
+            "text": text,
+            "turn_done": "",
+            "speaking": speaking,
+            "speech_events": [],
+        }
         if not stopping and not self.engine.is_endpoint(self.stream):
             return reply
         end = round(self.total * 1000 / self.rate)
@@ -239,15 +249,18 @@ class Hearing:
                     turn_done=text,
                     speaking=False,
                     speech_events=[
-                        dict(
-                            kind="stt_commit", turn=self.turn, audio_ms=end, text=text
-                        ),
-                        dict(
-                            kind="stt_turn_end",
-                            turn=self.turn,
-                            audio_ms=end,
-                            reason="pause",
-                        ),
+                        {
+                            "kind": "stt_commit",
+                            "turn": self.turn,
+                            "audio_ms": end,
+                            "text": text,
+                        },
+                        {
+                            "kind": "stt_turn_end",
+                            "turn": self.turn,
+                            "audio_ms": end,
+                            "reason": "pause",
+                        },
                     ],
                 )
                 self.turn += 1

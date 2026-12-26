@@ -1,12 +1,15 @@
 """Local voice tracking. No audio or reference vectors leave this process."""
 
 # user:“准确识别目标对象语音”+(复用通过实录验证的双模型追踪，注册参数仅在当前 Windows 账户解密)
-from statistics import median
-import collections, hashlib
-import io, ctypes
-from zipfile import BadZipFile
-import numpy as np
+import collections
+import ctypes
+import hashlib
+import io
 from bisect import bisect_left
+from statistics import median
+from zipfile import BadZipFile
+
+import numpy as np
 
 
 def unit(x):
@@ -59,10 +62,11 @@ def protected_load(file):
         archive = np.load(
             io.BytesIO(protect(file.read_bytes(), True)), allow_pickle=False
         )
-        if not isinstance(archive, np.lib.npyio.NpzFile):
-            raise ValueError("invalid voice profile")
-        with archive:
-            return dict(archive)
+        if isinstance(archive, np.lib.npyio.NpzFile):
+            with archive:
+                if archive.files:
+                    return dict(archive)
+        raise ValueError("invalid voice profile")
     except (BadZipFile, EOFError) as error:
         raise ValueError("invalid voice profile") from error
 
