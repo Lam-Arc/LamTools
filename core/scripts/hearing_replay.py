@@ -1,0 +1,180 @@
+"""Run the Windows native hearing path without a desktop, network or agent."""
+
+# user:“原生停顿是指 STT 发出的停顿信号”+(回放只显示引擎停顿，尾句不产生提交)
+import argparse
+import os
+import sys
+import time
+import wave
+from contextlib import ExitStack
+from pathlib import Path
+
+import numpy as np
+from lamtools_voice.dictation_worker import recognizer
+from lamtools_voice.hearing import Hearing, context_text, valid_hearing
+
+
+def wave_blocks(stream):
+    rate = stream.getframerate()
+    if (stream.getnchannels(), stream.getsampwidth(), rate) not in (
+        (1, 2, 16000),
+        (1, 2, 48000),
+    ):
+        raise ValueError("Expected mono 16-bit PCM at 16 or 48 kHz")
+    while raw := stream.readframes(round(0.16 * rate)):
+        yield np.frombuffer(raw, "<i2").astype("f") / 32768
+
+
+def display(reply):
+    info = reply.get("hearing")
+    events = reply["speech_events"]
+    if not info:
+        if events or reply["turn_done"]:
+            raise ValueError("Missing metadata")
+        return None
+    text = reply["turn_done"] or reply["text"]
+    if not valid_hearing(info, text):
+        raise ValueError("Mismatched speaker spans")
+    if info["boundary"] == "stop":
+        if events or reply["turn_done"]:
+            raise ValueError("Unexpected commit on stop")
+        return (
+            " ".join(
+                "【"
+                + {"user": "用户", "other": "其他人", "unknown": "未确定"}[s["role"]]
+                + ("·低置信" if s["confidence"] == "low" else "")
+                + "】"
+                + s["text"]
+                for s in info["spans"]
+            )
+            + " [结束，未提交]"
+        )
+    if (
+        not reply["turn_done"]
+        or [e["kind"] for e in events] != ["stt_commit", "stt_turn_end"]
+        or events[0]["text"] != text
+        or events[0]["turn"] != events[1]["turn"]
+        or events[1]["reason"] != "pause"
+    ):
+        raise ValueError("Invalid native event pair")
+    return context_text(text, info) + " ||"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--assets",
+        type=Path,
+        required=True,
+        help="Sunday dictation model root containing mixed/ and runtime-2.0.4/",
+    )
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--wav", type=Path)
+    source.add_argument(
+        "--mic",
+        action="store_true",
+        help="Explicitly enable live input (requires sounddevice)",
+    )
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument(
+        "--profile-root",
+        type=Path,
+        help="Process-local root containing Sunday/hearing-profile-v1/",
+    )
+    profiles.add_argument("--no-profile", action="store_true")
+    parser.add_argument(
+        "--reference",
+        type=Path,
+        help="Time-aligned mono PCM WAV at the same sample rate",
+    )
+    parser.add_argument(
+        "--real", action="store_true", help="Pace file playback at wall-clock speed"
+    )
+    parser.add_argument(
+        "--metrics-only", action="store_true", help="Suppress transcripts"
+    )
+    args = parser.parse_args()
+    if args.mic and (args.reference or args.real):
+        parser.error("Reference and pacing require --wav")
+    if args.no_profile:
+        os.environ.pop("LOCALAPPDATA", None)
+    elif args.profile_root:
+        os.environ["LOCALAPPDATA"] = str(args.profile_root.resolve())
+    engine, vad, tracker = recognizer(
+        args.assets.resolve(), "mixed", turns=True, endpoint=True
+    )
+    if tracker is None:
+        print("No usable enrollment. All speakers are unknown.", file=sys.stderr)
+    session = Hearing(engine, vad, tracker)
+    costs = []
+    commits = 0
+    received = 0
+    with ExitStack() as stack:
+        reference = None
+        if args.wav:
+            src = stack.enter_context(wave.open(str(args.wav), "rb"))
+            rate = src.getframerate()
+            blocks = wave_blocks(src)
+            if args.reference:
+                ref = stack.enter_context(wave.open(str(args.reference), "rb"))
+                if ref.getframerate() != rate or ref.getnframes() != src.getnframes():
+                    parser.error("Reference length and rate must match WAV input")
+                reference = wave_blocks(ref)
+        else:
+            import sounddevice as sd
+
+            rate = 16000
+            try:
+                sd.check_input_settings(channels=1, samplerate=rate, dtype="int16")
+            except sd.PortAudioError:
+                rate = 48000
+            size = round(0.16 * rate)
+            stream = stack.enter_context(
+                sd.RawInputStream(
+                    channels=1, samplerate=rate, blocksize=size, dtype="int16"
+                )
+            )
+
+            def live():
+                while True:
+                    try:
+                        raw, lost = stream.read(size)
+                    except KeyboardInterrupt:
+                        return
+                    if lost:
+                        raise RuntimeError(
+                            "Audio overflow. Restart to begin a new session."
+                        )
+                    yield np.frombuffer(raw, "<i2").astype("f") / 32768
+
+            blocks = live()
+        start = time.perf_counter()
+        for block in blocks:
+            received += len(block)
+            if args.real:
+                time.sleep(max(0, start + received / rate - time.perf_counter()))
+            tick = time.perf_counter()
+            reply = session.feed(
+                block.tolist(), rate, next(reference) if reference is not None else None
+            )
+            line = display(reply)
+            if line:
+                commits += 1
+                if not args.metrics_only:
+                    print(line, flush=True)
+            if args.wav:
+                costs.append((time.perf_counter() - tick) * 1000)
+    tail = display(session.finish_session())
+    if tail and not args.metrics_only:
+        print(tail)
+    if costs:
+        print(
+            f"commits={commits} tail={bool(tail)} packets={len(costs)} "
+            f"packet_ms_p50_p95_max={np.percentile(costs, [50, 95, 100]).round(2).tolist()} "
+            f"over_160ms={sum(x > 160 for x in costs)}",
+            file=sys.stderr,
+        )
+
+
+if __name__ == "__main__":
+    main()

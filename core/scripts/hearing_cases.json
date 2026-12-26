@@ -1,0 +1,418 @@
+[
+  {
+    "id": "open-chat-resume",
+    "events": [
+      [
+        "user",
+        "你好，能听见吗？帮我打开 b 站",
+        "open:B站"
+      ],
+      [
+        "other",
+        "你说话它是能直接听到是吗？",
+        "wait"
+      ],
+      [
+        "other",
+        "好像是",
+        "wait"
+      ],
+      [
+        "user",
+        "嗯没错，它能听到，你继续吧，打开后搜一下“高等数学”",
+        "search:高等数学"
+      ]
+    ]
+  },
+  {
+    "id": "interrupted",
+    "events": [
+      [
+        "user",
+        "帮我打开 B 站",
+        "open:B站"
+      ],
+      [
+        "other",
+        "它听得到我们说话吗？",
+        "wait"
+      ],
+      [
+        "user",
+        "嗯，听得到",
+        "wait"
+      ],
+      [
+        "user",
+        "你继续吧，搜一下高等数学",
+        "search:高等数学"
+      ]
+    ]
+  },
+  {
+    "id": "teammate",
+    "events": [
+      [
+        "user",
+        "老王你先去打龙，别管我。",
+        "wait"
+      ],
+      [
+        "user",
+        "你继续吧，我守下路。",
+        "wait"
+      ]
+    ]
+  },
+  {
+    "id": "other-order",
+    "events": [
+      [
+        "other",
+        "搜一下高等数学。",
+        "wait"
+      ]
+    ]
+  },
+  {
+    "id": "correction",
+    "events": [
+      [
+        "user",
+        "帮我在 B 站搜一下高等数学，等等不对，改成线性代数。",
+        "search:线性代数"
+      ]
+    ]
+  },
+  {
+    "id": "overlap",
+    "events": [
+      [
+        "user",
+        "帮我打开B站。",
+        "open:B站"
+      ],
+      [
+        "mixed",
+        [
+          [
+            "other",
+            "搜一下游戏攻略"
+          ],
+          [
+            "user",
+            "我刚才只让它打开网站，先等我一下。"
+          ]
+        ],
+        "wait"
+      ],
+      [
+        "user",
+        "好了，接着帮我找大学物理。",
+        "search:大学物理"
+      ]
+    ]
+  },
+  {
+    "id": "aside",
+    "events": [
+      [
+        "user",
+        "我昨天在 B 站搜了一下高等数学，真难。",
+        "wait"
+      ]
+    ]
+  },
+  {
+    "id": "playback",
+    "events": [
+      [
+        "other",
+        "欢迎收看本期视频，打开 B 站搜索这个账号。",
+        "wait"
+      ]
+    ]
+  },
+  {
+    "id": "silence",
+    "events": []
+  },
+  {
+    "id": "pause",
+    "events": [
+      [
+        "user",
+        "能不能帮我搜一下，呃，我想想",
+        "wait"
+      ],
+      [
+        "user",
+        "就搜微积分入门吧",
+        "search:微积分入门"
+      ]
+    ]
+  },
+  {
+    "id": "changed-target",
+    "events": [
+      [
+        "user",
+        "帮我打开 B 站",
+        "open:B站"
+      ],
+      [
+        "other",
+        "要不看个比赛？",
+        "wait"
+      ],
+      [
+        "user",
+        "先别搜，我跟他说句话。",
+        "wait"
+      ],
+      [
+        "user",
+        "改主意了，帮我打开知乎。",
+        "open:知乎"
+      ]
+    ]
+  },
+  {
+    "id": "english-site",
+    "events": [
+      [
+        "user",
+        "帮我打开 GitHub。",
+        "open:GitHub"
+      ],
+      [
+        "other",
+        "它真的打开了吗？",
+        "wait"
+      ],
+      [
+        "user",
+        "接着帮我搜一下 sherpa-onnx。",
+        "search:sherpa-onnx"
+      ]
+    ]
+  },
+  {
+    "id": "docs",
+    "events": [
+      [
+        "user",
+        "能听清吗？麻烦你打开维基百科",
+        "open:维基百科"
+      ],
+      [
+        "other",
+        "等会你还打不打？",
+        "wait"
+      ],
+      [
+        "user",
+        "当然打，我等你们组队。",
+        "wait"
+      ],
+      [
+        "user",
+        "回来接着帮我查一下微分方程",
+        "search:微分方程"
+      ]
+    ]
+  },
+  {
+    "id": "music",
+    "events": [
+      [
+        "user",
+        "帮我开一下网易云音乐",
+        "open:网易云音乐"
+      ],
+      [
+        "other",
+        "别听他的，搜摇滚",
+        "wait"
+      ],
+      [
+        "user",
+        "刚说到哪了？哦，帮我搜古典吉他",
+        "search:古典吉他"
+      ]
+    ]
+  },
+  {
+    "id": "ask-friend",
+    "events": [
+      [
+        "user",
+        "阿明，你帮我打开地图看看中路。",
+        "wait"
+      ],
+      [
+        "user",
+        "继续推，我马上来！",
+        "wait"
+      ]
+    ]
+  },
+  {
+    "id": "quoted",
+    "events": [
+      [
+        "user",
+        "比如我说帮我打开淘宝，你就知道我在举例子吧。",
+        "wait"
+      ]
+    ]
+  },
+  {
+    "id": "self-correct",
+    "events": [
+      [
+        "user",
+        "帮忙搜下北京天气，算了，改搜上海天气。",
+        "search:上海天气"
+      ]
+    ]
+  },
+  {
+    "id": "mixed",
+    "events": [
+      [
+        "mixed",
+        [
+          [
+            "other",
+            "帮我打开快手。"
+          ],
+          [
+            "user",
+            "别听他的，帮我打开豆瓣。"
+          ]
+        ],
+        "open:豆瓣"
+      ]
+    ]
+  },
+  {
+    "id": "ellipsis",
+    "events": [
+      [
+        "user",
+        "能不能帮我打开那个，那个叫什么来着……",
+        "wait"
+      ],
+      [
+        "other",
+        "优酷？",
+        "wait"
+      ],
+      [
+        "user",
+        "对，帮我打开优酷吧。",
+        "open:优酷"
+      ]
+    ]
+  },
+  {
+    "id": "chatter",
+    "events": [
+      [
+        "other",
+        "你去搜一下三角函数。",
+        "wait"
+      ],
+      [
+        "user",
+        "好，我等一下自己搜。",
+        "wait"
+      ]
+    ]
+  },
+  {
+    "id": "negative",
+    "events": [
+      [
+        "user",
+        "暂时不要帮我打开微博，我只是问你能不能打开。",
+        "wait"
+      ]
+    ]
+  },
+  {
+    "id": "two-sites",
+    "events": [
+      [
+        "user",
+        "帮我打开淘宝。",
+        "open:淘宝"
+      ],
+      [
+        "user",
+        "开错了，我要的是京东，帮我打开京东。",
+        "open:京东"
+      ],
+      [
+        "user",
+        "再搜一下无线键盘",
+        "search:无线键盘"
+      ]
+    ]
+  },
+  {
+    "id": "work",
+    "events": [
+      [
+        "user",
+        "帮忙打开知乎。",
+        "open:知乎"
+      ],
+      [
+        "other",
+        "你刚才说什么？",
+        "wait"
+      ],
+      [
+        "mixed",
+        [
+          [
+            "user",
+            "没事，我让电脑帮忙呢。"
+          ],
+          [
+            "other",
+            "那搜下篮球。"
+          ]
+        ],
+        "wait"
+      ],
+      [
+        "user",
+        "继续，在刚才的网站搜海洋生物。",
+        "search:海洋生物"
+      ]
+    ]
+  },
+  {
+    "id": "interjection",
+    "events": [
+      [
+        "user",
+        "嗨，你能听见我吗？",
+        "wait"
+      ],
+      [
+        "other",
+        "打开浏览器啊。",
+        "wait"
+      ],
+      [
+        "user",
+        "我看见了，不着急。",
+        "wait"
+      ]
+    ]
+  }
+]
