@@ -38,6 +38,19 @@ export type ProviderPreset = {
   models: ProviderPresetModel[]
 }
 
+// user:“优选一些模型启用，其他默认不启用”+(共用设置页在 Android 固定列表中切换默认模型)
+export function presetWithDefaultModel(preset: ProviderPreset, modelId: string): ProviderPreset {
+  if (!modelId || modelId === preset.defaultModelId) return preset
+  const selected = preset.models.find(item => item.modelId === modelId)
+  if (!selected) return preset
+  const models = preset.models.map(item => {
+    if (item === selected) return { ...item, enabled: true }
+    if (item.enabled && item.modelId !== preset.defaultModelId) return { ...item, enabled: false }
+    return item
+  })
+  return { ...preset, defaultModelId: modelId, models }
+}
+
 export const PROVIDER_PRESET_GROUP_LABELS: Record<ProviderPresetGroup, string> = {
   standard: '标准模型',
   free: 'Free',
