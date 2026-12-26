@@ -61,6 +61,15 @@ const timeout = 5500
 const firstScreenTimeout = 11000
 const transcriptWarning = '文字记录写入失败，不影响实时操作。'
 
+// user:“原生停顿是指 STT 发出的停顿信号”+(标签和停顿标记仅用于回执显示，原文和字符偏移保持不变)
+function submissionLabel({ hearing, text }: SpeechNode) {
+  if (hearing?.boundary !== 'native_endpoint') return text
+  const names = { user: '用户', other: '其他人', unknown: '未确定' }
+  return hearing.spans.map(span =>
+    '【' + names[span.role] + (span.confidence === 'low' ? '·低置信' : '') + '】' + span.text
+  ).join('') + ' ||'
+}
+
 function errorText(error: unknown) {
   if (error instanceof DOMException) {
     if (error.name === 'NotAllowedError') return '没有打开屏幕或麦克风权限。可以重新选择想共享的屏幕。'
@@ -252,7 +261,24 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       text: node.text,
       speechNode: { turn: node.turn, reason: 'turn_end', offset: node.offset, hearing: node.hearing },
     } : {}
-    void local('input', r, { seq: ++r.seq, ...speech, ...frame, speaking })
+    // user:“原生停顿是指 STT 发出的停顿信号”+(丢失原生发言回执时只重试同一序号，不能越过它发下一句)
+    const payload = { seq: ++r.seq, ...speech, ...frame, speaking }
+    const deliver = async () => {
+      let reply: LiveReply
+      try {
+        reply = await local('input', r, payload)
+      } catch (error) {
+        if (active !== r || !node?.hearing || r.abort.signal.aborted ||
+            !(error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError'))) throw error
+        reply = await local('input', r, payload)
+      }
+      if (node?.hearing && reply.state !== 'stopped' &&
+          (reply.speechReceipt?.turn !== node.turn || reply.speechReceipt.offset !== node.offset)) {
+        throw Error('本机未确认这段语音，已停止发送。')
+      }
+      return reply
+    }
+    void deliver()
       .then(data => {
         r.inputFailures = 0
         if (active === r && node && data.speechReceipt?.turn === node.turn && data.speechReceipt.offset === node.offset) {
@@ -260,13 +286,12 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
           // This is Core receiving the committed text, not a promise of a model response.
           const sameTurn = r.preview?.turn === node.turn ? r.preview : undefined
           const mark = sameTurn && r.previewTurn === node.turn ? r.presentation ?? node.presentation : node.presentation
-          mark?.submitted(node.text, visibleUnsentSpeech(sameTurn, r.accepted))
+          mark?.submitted(submissionLabel(node), visibleUnsentSpeech(sameTurn, r.accepted))
         }
         observeStatus(r, data)
       }).catch(error => {
         if (active !== r) return
-        // If we lost a response after acceptance, replaying confirmed words would
-        // duplicate the instruction. Fail visibly on audio loss; discard old pixels.
+        // No new sequence for a failed utterance. Stop visibly after a failed retry.
         if (node || ++r.inputFailures >= 3) fail(r, error)
         else { r.lastSpeaking = previousSpeaking }
       }).finally(() => {
@@ -315,8 +340,9 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
   const contents = /[\p{L}\p{N}]/u
   function enqueueSpeech(r: Run, turn: number, text: string, hearing?: Hearing) {
     if (!contents.test(text)) return
-    if (text.length > 1400 || r.speechQueue.length >= 32) throw Error('Stable speech queue is full')
-    r.speechQueue.push({ turn, hearing, offset: Array.from(text).length, text, presentation: r.presentation })
+    const offset = Array.from(text).length
+    if (offset > (hearing ? 16000 : 1400) || r.speechQueue.length >= 32) throw Error('Stable speech queue is full')
+    r.speechQueue.push({ turn, hearing, offset, text, presentation: r.presentation })
   }
   function onPcm(r: Run, samples: Int16Array, rate: number) {
     if (active !== r || r.abort.signal.aborted || r.micFailed || !samples.length || !Number.isFinite(rate) || rate <= 0) return
@@ -407,7 +433,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     })
   }
   function acceptAudioReply(r: Run, reply: DictationReply) {
-      const endings: SpeechEvent[] = []
+      const endings: Extract<SpeechEvent, {kind: 'stt_turn_end'}>[] = []
       for (const event of reply.speech_events ?? []) {
         if (event.seq <= r.lastSpeech) continue
         r.lastSpeech = event.seq
@@ -417,7 +443,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
           r.previewTurn = Math.max(r.previewTurn, event.turn)
           const turn = turnFor(r, event.turn)
           turn.stable += event.text
-          if (turn.stable.length > 16000) throw Error('Speech turn is too long')
+          if (turn.stable.length > 16000 && Array.from(turn.stable).length > 16000) throw Error('Speech turn is too long')
         } else if (event.kind === 'stt_turn_end') {
           endings.push(event)
         }
@@ -431,7 +457,14 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       // Stable text and punctuation may update the preview. Only an STT endpoint commits a model input.
       for (const end of endings) {
         const turn = r.turnSpeech.get(end.turn)
-        if (turn) enqueueSpeech(r, end.turn, turn.stable, reply.hearing)
+        if (turn && end.reason === 'pause' && reply.hearing?.boundary !== 'stop') {
+          // A native final can arrive even if neither level nor VAD opened the preview.
+          if (!r.presentation && reply.hearing?.boundary === 'native_endpoint' && contents.test(turn.stable)) {
+            r.presentation = new DictationPresentation(crypto.randomUUID().replaceAll('-', ''), 'realtime')
+            r.presentation.start()
+          }
+          enqueueSpeech(r, end.turn, turn.stable, reply.hearing)
+        }
         r.turnSpeech.delete(end.turn)
         setSpeaking(r, false, reply.turn_done)
         r.previewTurn = Math.max(r.previewTurn, end.turn + 1)

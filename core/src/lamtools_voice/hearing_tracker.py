@@ -4,6 +4,7 @@
 from statistics import median
 import collections, hashlib
 import io, ctypes
+from zipfile import BadZipFile
 import numpy as np
 from bisect import bisect_left
 
@@ -54,8 +55,16 @@ def protect(data, unlock=False):
 
 
 def protected_load(file):
-    with np.load(io.BytesIO(protect(file.read_bytes(), True)), allow_pickle=False) as n:
-        return dict(n)
+    try:
+        archive = np.load(
+            io.BytesIO(protect(file.read_bytes(), True)), allow_pickle=False
+        )
+        if not isinstance(archive, np.lib.npyio.NpzFile):
+            raise ValueError("invalid voice profile")
+        with archive:
+            return dict(archive)
+    except (BadZipFile, EOFError) as error:
+        raise ValueError("invalid voice profile") from error
 
 
 def embed(m, x):
@@ -66,24 +75,50 @@ def embed(m, x):
         return unit(np.asarray(m.compute(stream), dtype="f"))
 
 
+SPEAKER_MODELS = {
+    "speaker-v1/speaker.onnx": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+    "cn_common.onnx": "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25",
+}
+
+
+def speaker_head(api, assets, name):
+    path = assets / name
+    with path.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != SPEAKER_MODELS[name]:
+            raise ValueError("voice model")
+    return api.SpeakerEmbeddingExtractor(
+        api.SpeakerEmbeddingExtractorConfig(str(path), 1)
+    )
+
+
 class Personal:
     def __init__(self, api, assets):
         self.heads = []
         self.read = []
-        expected = [
-            "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
-            "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25",
-        ]
-        for i, name in enumerate(["speaker-v1/speaker.onnx", "cn_common.onnx"]):
-            path = assets / name
-            with path.open("rb") as file:
-                if hashlib.file_digest(file, "sha256").hexdigest() != expected[i]:
-                    raise ValueError("voice model")
-            head = api.SpeakerEmbeddingExtractor(
-                api.SpeakerEmbeddingExtractorConfig(str(path), 1)
-            )
-            self.heads.append((head, protected_load(assets / f"trial{i}.dat")))
-            self.read.append(protected_load(assets / f"read{i}.dat")["center"])
+        for i, name in enumerate(SPEAKER_MODELS):
+            head = speaker_head(api, assets, name)
+            # user:“准确识别目标对象语音”+(跨机重建或损坏的参数先校验，不把档案异常判成旁人)
+            model = protected_load(assets / f"trial{i}.dat")
+            center = protected_load(assets / f"read{i}.dat").get("center")
+            bias = model.get("bias")
+            for vector in (model.get("owner"), model.get("axis"), center):
+                if (
+                    not isinstance(vector, np.ndarray)
+                    or vector.dtype.kind != "f"
+                    or vector.shape != (head.dim,)
+                    or not np.isfinite(vector).all()
+                    or not np.isclose(np.linalg.norm(vector), 1.0, atol=0.001)
+                ):
+                    raise ValueError("invalid voice vector")
+            if (
+                not isinstance(bias, np.ndarray)
+                or bias.dtype.kind != "f"
+                or bias.shape != ()
+                or not np.isfinite(bias)
+            ):
+                raise ValueError("invalid voice bias")
+            self.heads.append((head, model))
+            self.read.append(center)
         self.reset()
 
     def reset(self):
@@ -322,6 +357,34 @@ def refine(line, short, long, medium=()):
     return out
 
 
+# user:“准确识别目标对象语音”+(仅在本次已到的连续声纹窗口中填补同人之间极短的未确定段)
+def bridge_gaps(line):
+    result = list(line)
+    i = 2
+    while i + 2 < len(line):
+        if line[i][1] != "unknown":
+            i += 1
+            continue
+        end = i + 1
+        while end < len(line) and line[end][1] == "unknown":
+            end += 1
+        if end - i <= 2 and end + 1 < len(line):
+            role = line[i - 1][1]
+            flank = (i - 2, end, end + 1)
+            if (
+                role != "unknown"
+                and all(line[j][1] == role for j in flank)
+                and all(
+                    0 < line[j][0] - line[j - 1][0] <= 160
+                    for j in range(i - 1, end + 2)
+                )
+            ):
+                for j in range(i, end):
+                    result[j] = (line[j][0], role)
+        i = end
+    return result
+
+
 class Tracker(Personal):
     def reset(self):
         super().reset()
@@ -364,7 +427,7 @@ class Tracker(Personal):
 
     def snapshot(self, begin, end):
         line = super().snapshot(begin, end)
-        out = refine(line, self.short, self.long, self.medium)
+        out = bridge_gaps(refine(line, self.short, self.long, self.medium))
         self.medium = [p for p in self.medium if p[0] > end - 1800]
         self.short = [p for p in self.short if p[0] > end - 1600]
         self.long = [p for p in self.long if p[0] > end - 3200]

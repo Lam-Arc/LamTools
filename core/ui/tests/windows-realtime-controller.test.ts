@@ -69,7 +69,7 @@ function harness({autoFrame = false, hearing = undefined as unknown} = {}) {
 
 it('lists the ordinary model records without starting native capture',async()=>{
   const f=harness()
-  expect(await f.route.modelOptions(['ordinary-vision','no','no',''])).toEqual([selected])
+  expect(await f.route.modelOptions?.(['ordinary-vision','no','no',''])).toEqual([selected])
   expect(f.bodies).toEqual([{action:'model_options',modelRecords:['ordinary-vision','no'],id:expect.stringMatching(/^[0-9a-f]{32}$/)}])
   expect(mock.native).not.toHaveBeenCalled()
   expect(mock.mic).not.toHaveBeenCalled()
@@ -267,4 +267,125 @@ it('routes native hearing spans once without changing Unicode offsets',async()=>
     expect(f.bodies.find(b=>b.speechNode)).toMatchObject({text:'A😀B tail',speechNode:{offset:8,hearing}})
     f.speechReceipts.shift()?.reply()
   }finally{await f.route.stop()}
+})
+
+// user:“原生停顿是指 STT 发出的停顿信号”+(用同一真实控制器验证原生停顿、尾句、回执和重复回包)
+function nativeReply(text: string, reason: 'pause' | 'stop' = 'pause') {
+  return {
+    speaking: false, turn_done: text,
+    hearing: { boundary: reason === 'pause' ? 'native_endpoint' : 'stop', start_ms: 0, end_ms: 640,
+      spans: [{ role: 'unknown', confidence: 'unknown', start_ms: 100, text }] },
+    speech_events: [{ seq: 0, turn: 0, kind: 'stt_commit', text },
+      { seq: 1, turn: 0, kind: 'stt_turn_end', reason }],
+  }
+}
+
+it('native hearing never sends a manual ending', async () => {
+  const f = harness({ autoFrame: true })
+  try {
+    await f.route.start(selected)
+    mock.native.mockResolvedValueOnce(nativeReply('保留尾句', 'stop'))
+    f.pcm()
+    await vi.waitFor(() => expect(mock.native.mock.calls.some(([,v])=>v.request?.kind==='feed')).toBe(true))
+    expect(f.bodies.filter(b => b.speechNode)).toEqual([])
+  } finally { await f.route.stop() }
+})
+
+it('native hearing retries the same sequence once on lost receipt and ignores replayed events', async () => {
+  const f = harness({ autoFrame: true })
+  try {
+    await f.route.start(selected)
+    const original = globalThis.fetch
+    const sends: any[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: URL, opts: RequestInit) => {
+      const row = JSON.parse(String(opts.body))
+      if (!row.speechNode) return original(url, opts)
+      sends.push(row)
+      if (sends.length === 1) throw new TypeError('response lost')
+      return data({ ok: true, state: 'active', speechReceipt: { turn: 0, offset: 3 } })
+    }))
+    const reply = nativeReply('继续吧')
+    mock.native.mockResolvedValueOnce({replies:[reply,reply]})
+    f.pcm()
+    await vi.waitFor(() => expect(sends).toHaveLength(2))
+    expect(sends[0]).toEqual(sends[1])
+    expect(f.route.getState().phase).toBe('active')
+  } finally { await f.route.stop() }
+})
+
+it('native hearing preserves one long Unicode turn until a native endpoint', async () => {
+  const f = harness({ autoFrame: true })
+  try {
+    await f.route.start(selected)
+    const text = '原文😀'.repeat(600)
+    mock.native.mockResolvedValueOnce(nativeReply(text))
+    f.pcm()
+    await vi.waitFor(() => expect(f.speechReceipts).toHaveLength(1))
+    expect(f.speechReceipts[0].offset).toBe(1800)
+    expect(f.bodies.find(b=>b.speechNode)?.text).toBe(text)
+    f.speechReceipts.shift()?.reply()
+  } finally { await f.route.stop() }
+})
+
+it('native hearing rejects a mismatched receipt without silently losing speech', async () => {
+  const f = harness({ autoFrame: true })
+  try {
+    await f.route.start(selected)
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (url: URL, opts: RequestInit) => {
+      const row = JSON.parse(String(opts.body))
+      return row.speechNode
+        ? data({ ok: true, state: 'active', speechReceipt: { turn: 1, offset: 2 } })
+        : original(url, opts)
+    }))
+    mock.native.mockResolvedValueOnce(nativeReply('原文'))
+    f.pcm()
+    await vi.waitFor(() => expect(f.route.getState().phase).toBe('error'))
+  } finally { await f.route.stop() }
+})
+
+it('native hearing shows attribution and pause only after the matching receipt', async () => {
+  const f = harness({autoFrame:true})
+  const notices: STTPresentationDetail[] = []
+  const receive = (event: Event) => notices.push((event as CustomEvent<STTPresentationDetail>).detail)
+  window.addEventListener(STT_PRESENTATION_EVENT, receive)
+  try {
+    await f.route.start(selected)
+    const response = nativeReply('听到了，好的')
+    response.hearing.spans = [
+      {role:'user', confidence:'supported', text:'听到了，', start_ms:20},
+      {role:'other', confidence:'low', text:'好的', start_ms:400},
+    ]
+    mock.native.mockResolvedValueOnce({replies:[response,response]})
+    f.pcm(new Int16Array([8000,9000]))
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    expect(notices.filter(e=>e.kind==='submit')).toHaveLength(0)
+    expect(f.bodies.find(x=>x.speechNode)).toMatchObject({text:'听到了，好的',speechNode:{offset:6}})
+    f.speechReceipts.shift()?.reply()
+    await vi.waitFor(()=>expect(notices.find(e=>e.kind==='submit')).toMatchObject({
+      submitted:'【用户】听到了，【其他人·低置信】好的 ||'
+    }))
+    expect(notices.filter(e=>e.kind==='submit')).toHaveLength(1)
+  } finally {
+    window.removeEventListener(STT_PRESENTATION_EVENT,receive)
+    await f.route.stop()
+  }
+})
+
+it('native hearing surfaces a quiet accepted turn even without a volume trigger', async () => {
+  const f = harness({autoFrame:true})
+  const notices: STTPresentationDetail[] = []
+  const receive = (event: Event) => notices.push((event as CustomEvent<STTPresentationDetail>).detail)
+  window.addEventListener(STT_PRESENTATION_EVENT, receive)
+  try {
+    await f.route.start(selected)
+    mock.native.mockResolvedValueOnce(nativeReply('好'))
+    f.pcm(new Int16Array(2560))
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    f.speechReceipts.shift()?.reply()
+    await vi.waitFor(()=>expect(notices.find(e=>e.kind==='submit')).toMatchObject({submitted:'【未确定】好 ||'}))
+  } finally {
+    window.removeEventListener(STT_PRESENTATION_EVENT,receive)
+    await f.route.stop()
+  }
 })

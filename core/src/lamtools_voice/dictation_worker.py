@@ -79,13 +79,11 @@ def join_segments(first: str, second: str) -> str:
     return first + separator + second
 
 
-def recognizer(root: Path, pack: str, *, turns: bool = False, endpoint: bool = False):
-    turn_model = assets.turn_model(root) if turns else None
-    if not assets.ready(root, pack) or (turns and turn_model is None):
+# user:“准确识别目标对象语音”+(离线注册与实时听写共用经过校验的本地运行库)
+def verified_runtime(root: Path, pack: str):
+    if not assets.ready(root, pack):
         raise ValueError("integrity")
-    files = assets.components(root, pack)
-    runtime, lib = files[1]
-    model = root / pack
+    runtime, lib = assets.components(root, pack)[1]
     # Load only the pinned .pyd and its bundled ONNX runtime. Never add a
     # download directory to sys.path or import a downloaded Python package.
     extension = lib / runtime.members[0].filename
@@ -93,6 +91,15 @@ def recognizer(root: Path, pack: str, *, turns: bool = False, endpoint: bool = F
         spec = importlib.util.spec_from_file_location("_sherpa_onnx", extension)
         api = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(api)
+    return api
+
+
+def recognizer(root: Path, pack: str, *, turns: bool = False, endpoint: bool = False):
+    turn_model = assets.turn_model(root) if turns else None
+    if turns and turn_model is None:
+        raise ValueError("integrity")
+    api = verified_runtime(root, pack)
+    model = root / pack
     if pack == "zh":
         network = {"zipformer2_ctc": api.OnlineZipformer2CtcModelConfig(model=str(model / "model.int8.onnx"))}
     else:

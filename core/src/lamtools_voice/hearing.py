@@ -14,6 +14,11 @@ class PlaybackReference:
         import numpy as np
 
         self.history = np.zeros(round(rate * 0.4), dtype="f")
+        self._reset_gain()
+
+    def _reset_gain(self):
+        self.lag = None
+        self.cross = self.energy = 0.0
 
     def process(self, samples, reference):
         import numpy as np
@@ -21,10 +26,12 @@ class PlaybackReference:
         x, y = np.asarray(samples, dtype="f"), np.asarray(reference, dtype="f")
         if len(x) != len(y):
             self.history.fill(0)
+            self._reset_gain()
             return x
         window = np.concatenate((self.history, y))
         self.history = window[-len(self.history) :].copy()
         if len(x) < 64 or not np.any(window):
+            self._reset_gain()
             return x
         n = 1 << (len(window) + len(x) - 2).bit_length()
         corr = np.fft.irfft(np.fft.rfft(window, n) * np.fft.rfft(x, n).conj(), n)[
@@ -34,10 +41,34 @@ class PlaybackReference:
         power = energy[len(x) :] - energy[: -len(x)]
         score = corr**2 / np.maximum(power, 1e-8)
         start = int(np.argmax(score))
-        if power[start] < 1e-8 or score[start] < 0.2 * float(x @ x):
+        # user:“需考虑‘实时’模式的延迟”+(只在延迟稳定时累积已到达的相关量，避免每包都拟合掉近端讲话)
+        mic_energy = float(x @ x)
+        lag = len(self.history) - start
+        if power[start] < 1e-8 or mic_energy < 1e-8:
+            self._reset_gain()
             return x
+        cross = float(corr[start])
+        energy_here = float(power[start])
+        gain = cross / energy_here
+        tracking = self.lag == lag and self.energy > 0
+        if tracking:
+            previous = self.cross / self.energy
+            residual = max(0.0, mic_energy - cross * gain)
+            uncertainty = (residual / (len(x) * energy_here)) ** 0.5
+            # A clean gain change is real. Smooth only differences the near end can explain.
+            tracking = abs(gain - previous) <= min(
+                0.25 * abs(previous), 2.5 * uncertainty
+            )
+        if score[start] < (0.04 if tracking else 0.20) * mic_energy:
+            self._reset_gain()
+            return x
+        if not tracking:
+            self._reset_gain()
+        self.lag = lag
+        self.cross = 0.875 * self.cross + cross
+        self.energy = 0.875 * self.energy + energy_here
         aligned = window[start : start + len(x)]
-        return x - aligned * float(corr[start] / power[start])
+        return x - aligned * (self.cross / self.energy)
 
 
 def echo_remove(samples, reference):
@@ -73,6 +104,7 @@ def valid_hearing(value, text):
             or not isinstance(s["text"], str)
             or not s["text"]
             or s["confidence"] not in ("unknown", "low", "supported")
+            or (s["role"] == "unknown") != (s["confidence"] == "unknown")
         ):
             return False
         a = s["start_ms"]
@@ -139,8 +171,14 @@ class Hearing:
         self.rate = 16000
         self.buffer = []
         self.playback = None
+        self._tail = None
 
     def feed(self, samples, rate, reference=None):
+        # user:“原生停顿是指 STT 发出的停顿信号”+(丢包或设备异常不应改变已收到音频的时钟)
+        if self._tail is not None:
+            raise ValueError("session finished")
+        if type(rate) is not int or not 8000 <= rate <= 96000:
+            raise ValueError("invalid rate")
         if self.total and rate != self.rate:
             raise ValueError("rate changed")
         self.rate = rate
@@ -159,15 +197,23 @@ class Hearing:
         if self.tracker is not None:
             import numpy as np
 
-            while len(self.buffer) >= 2560:
-                self.tracker.feed(np.asarray(self.buffer[:2560], dtype="f"))
-                del self.buffer[:2560]
+            try:
+                while len(self.buffer) >= 2560:
+                    self.tracker.feed(np.asarray(self.buffer[:2560], dtype="f"))
+                    del self.buffer[:2560]
+            except (RuntimeError, ValueError, OSError, KeyError):
+                # A failed embedding must not discard or replay audio already accepted by ASR.
+                self.tracker = None
+                self.buffer.clear()
         return self._read(False, speaking)
 
     def finish_session(self):
+        if self._tail is not None:
+            return self._tail
         self.stream.accept_waveform(self.rate, [0.0] * self.rate)
         self.stream.input_finished()
-        return self._read(True, False)
+        self._tail = self._read(True, False)
+        return self._tail
 
     def _read(self, stopping, speaking):
         while self.engine.is_ready(self.stream):
@@ -178,9 +224,13 @@ class Hearing:
         if not stopping and not self.engine.is_endpoint(self.stream):
             return reply
         end = round(self.total * 1000 / self.rate)
-        line = (
-            self.tracker.snapshot(self.begin, end) if self.tracker is not None else []
-        )
+        line = []
+        if self.tracker is not None:
+            try:
+                line = self.tracker.snapshot(self.begin, end)
+            except (RuntimeError, ValueError, OSError, KeyError):
+                self.tracker = None
+                self.buffer.clear()
         if text:
             reply["hearing"] = describe(native, text, line, self.begin, end, stopping)
             if not stopping:

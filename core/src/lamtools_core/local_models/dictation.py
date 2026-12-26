@@ -162,7 +162,8 @@ class Dictation:
         # than normal decoding, especially on the first run after install.
         if not self.pipe.poll(30 if packet == worker.BEGIN else 12):
             raise ValueError("timeout")
-        result = self.pipe.recv_bytes(128 * 1024)
+        # user:“原生停顿是指 STT 发出的停顿信号”+(原文、提交事件和说话人分段可同时携带长发言)
+        result = self.pipe.recv_bytes((512 if self.native_boundaries == ENDPOINT else 128) * 1024)
         if self.turns and result.startswith(b"J"):
             data = json.loads(result[1:])
             # user:“正常传指令遇到双空格也可以传，不必非要等标点”+

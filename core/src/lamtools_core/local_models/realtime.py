@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 import asyncio
 import base64
+import hashlib
 import io
 import json
 import logging
@@ -49,6 +50,12 @@ def _trace(kind: str, **fields: object) -> None:
         _logger.debug("Could not append opted-in realtime timing")
 
 
+# user:“原生停顿是指 STT 发出的停顿信号”+(只重发已接收的同一份原生发言回执，不保存第二份原文或执行两次)
+def _input_fingerprint(body: dict) -> bytes:
+    return hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode("utf-8", errors="surrogatepass")).digest()
+
+
 def _ms() -> int:
     return time.time_ns() // 1_000_000
 
@@ -73,6 +80,7 @@ class Conversation:
     aligned_turn: int = -1
     aligned_offset: int = 0
     aligned_ended: bool = False
+    native_receipt: tuple[bytes, int, int] | None = None
     reply: str | None = None
     reply_seq: int = 0
     telemetry: dict[str, Any] = field(default_factory=dict)
@@ -326,17 +334,22 @@ class Realtime:
             await self._upload(session, seq, body.get("frame"), body.get("capturedAt"))
             return self.snapshot(session)
         if seq <= session.seq:
-            return self.snapshot(session)
+            result = self.snapshot(session)
+            cached = getattr(session, "native_receipt", None)
+            if seq == session.seq and cached and cached[0] == _input_fingerprint(body):
+                result["speechReceipt"] = {"turn": cached[1], "offset": cached[2]}
+            return result
 
         text = body.get("text", "")
-        if not isinstance(text, str) or len(text) > 1600:
+        node = body.get("speechNode")
+        has_hearing = isinstance(node, dict) and node.get("hearing") is not None
+        if not isinstance(text, str) or len(text) > (16000 if has_hearing else 1600):
             raise HTTPException(400, "实时语音片段过长或无效。")
         if "speaking" in body and type(body["speaking"]) is not bool:
             raise HTTPException(400, "实时语音状态无效。")
         pauses = body.get("shortPauses", [])
         if not isinstance(pauses, list) or len(pauses) > 32 or not all(map(valid_short_pause, pauses)):
             raise HTTPException(400, "实时语音短停顿无效。")
-        node = body.get("speechNode")
         speech_receipt = None
         if node is not None:
             if (not isinstance(node, dict) or set(node) - {"turn", "offset", "reason", "audio_ms", "hearing"}
@@ -385,6 +398,10 @@ class Realtime:
             session.telemetry.setdefault("firstStableAt", _ms())
         if "speaking" in body:
             session.telemetry["speaking"] = body["speaking"]
+        session.native_receipt = (
+            (_input_fingerprint(body), speech_receipt["turn"], speech_receipt["offset"])
+            if has_hearing and speech_receipt is not None else None
+        )
         session.seq = seq
         if session.screen is None and (jpeg := body.get("frame")) is not None:
             # For older browser clients carrying both in one request, a bad
