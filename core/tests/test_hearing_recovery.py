@@ -208,3 +208,87 @@ def test_role_confidence_and_timestamps_are_consistent():
     assert not valid_hearing(b, "话😀")
     b["spans"][0].update(role="unknown", confidence="unknown", start_ms=True)
     assert not valid_hearing(b, "话😀")
+
+
+# user:“需考虑‘实时’模式的延迟”+(预览不等声纹，提交前核对同一包，每次最多一个声纹任务)
+def test_partial_preview_does_not_wait_for_voice_but_commit_does():
+    from threading import Event
+
+    from lamtools_voice.hearing_tracker import Tracker
+
+    ready, release = Event(), Event()
+    seen = []
+
+    class Blocked(Tracker):
+        def __init__(self):
+            self.reset()
+
+        def feed(self, x):
+            ready.set()
+            assert release.wait(3)
+            seen.append(round(float(x[0]) * 10))
+            self.points.append((len(seen) * 160, 0.6, 0.2))
+
+    profile = Blocked()
+    e = Engine()
+    h = Hearing(e, None, profile)
+    try:
+        reply = h.feed([0.1] * 2560, 16000)
+        assert ready.wait(3) and reply["text"] and not seen
+        assert not reply["speech_events"]
+    finally:
+        release.set()
+    e.done = True
+    reply = h.feed([0.2] * 5120, 16000)
+    assert seen == [1, 2, 2]
+    assert reply["hearing"]["end_ms"] == 480
+    assert reply["hearing"]["spans"][0]["role"] == "user"
+    assert profile._pending is None
+
+
+def test_speaker_failure_at_native_endpoint_and_reset_after_abandonment():
+    from lamtools_voice.hearing_tracker import Tracker
+
+    class Fault(Tracker):
+        def __init__(self):
+            self.reset()
+
+        def feed(self, x):
+            if x[0] < 0:
+                raise RuntimeError("profile error")
+            self.points.append((160, 0.6, 0.2))
+
+    tracker = Fault()
+    first = Hearing(Engine(), None, tracker)
+    first.feed([-0.1] * 2560, 16000)
+    second = Hearing(Engine(), None, tracker)
+    second.feed([0.1] * 2560, 16000)
+    assert second.finish_session()["hearing"]["spans"][0]["role"] == "user"
+    e = Engine()
+    e.done = True
+    third = Hearing(e, None, tracker)
+    reply = third.feed([-0.1] * 2560, 16000)
+    assert reply["turn_done"] and reply["hearing"]["spans"][0]["role"] == "unknown"
+    assert tracker._pending is None
+
+
+def test_medium_windows_require_both_conversation_centers(monkeypatch):
+    import numpy as np
+    from lamtools_voice.hearing_tracker import Personal, Tracker
+
+    tracker = Tracker.__new__(Tracker)
+    tracker.reset()
+    calls = []
+    monkeypatch.setattr(tracker, "measure", lambda n, i: calls.append((n, i)))
+    monkeypatch.setattr(
+        Personal, "feed", lambda obj, x: setattr(obj, "clock", obj.clock + len(x))
+    )
+    packet = np.zeros(2560, dtype="f")
+    for _ in range(9):
+        tracker.feed(packet)
+    assert tracker.medium == [(800, None)]
+    assert (20480, 1) not in calls
+    tracker.mem[1].centers.update({0: np.zeros(3), 1: np.ones(3)})
+    tracker.feed(packet)
+    tracker.feed(packet)
+    assert calls.count((20480, 1)) == 1

@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 from lamtools_voice.dictation_worker import recognizer
 from lamtools_voice.hearing import Hearing, context_text, valid_hearing
+from lamtools_voice.hearing_console import DraftLine
 
 
 @contextmanager
@@ -110,7 +111,14 @@ def main():
     parser.add_argument(
         "--metrics-only", action="store_true", help="Suppress transcripts"
     )
+    parser.add_argument(
+        "--multipath",
+        action="store_true",
+        help="Try sparse room reflection cancellation with a synchronized WAV reference",
+    )
     args = parser.parse_args()
+    if args.multipath and not args.reference:
+        parser.error("--multipath requires --reference")
     if args.mic and (args.reference or args.real):
         parser.error("Reference and pacing require --wav")
     if args.no_profile:
@@ -122,7 +130,7 @@ def main():
     )
     if tracker is None:
         print("No usable enrollment. All speakers are unknown.", file=sys.stderr)
-    session = Hearing(engine, vad, tracker)
+    session = Hearing(engine, vad, tracker, multipath=args.multipath)
     costs = []
     commits = 0
     received = 0
@@ -163,6 +171,11 @@ def main():
                     yield np.frombuffer(raw, "<i2").astype("f") / 32768
 
             blocks = live()
+        draft = stack.enter_context(
+            DraftLine(
+                sys.stdout, enabled=(args.real or args.mic) and not args.metrics_only
+            )
+        )
         start = time.perf_counter()
         for block in blocks:
             received += len(block)
@@ -175,6 +188,7 @@ def main():
                 block.tolist(), rate, next(reference) if reference is not None else None
             )
             line = display(reply)
+            draft.update("" if line else reply["text"])
             if line:
                 commits += 1
                 if not args.metrics_only:

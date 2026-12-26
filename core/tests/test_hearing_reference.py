@@ -68,3 +68,37 @@ def test_clean_gain_ramp_can_change_each_packet():
     gain = np.repeat(np.linspace(0.3, 0.7, 24, dtype="f"), 2560)
     y = run(ref * gain, ref)
     assert np.max(np.abs(y)) < 1.0e-4
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_multipath_requires_repeatable_evidence_and_resets(rate):
+    # user:“游戏开着外放”+(多条稳定的同步回声可以单独抵消，干净输入应当原样保留)
+    ref, voice = paired(9013, rate)
+    n = round(rate * 0.16)
+
+    def delayed(seconds):
+        lag = round(seconds * rate)
+        return np.r_[np.zeros(lag, "f"), ref[:-lag]]
+
+    x = voice + 0.61 * delayed(0.13) - 0.33 * delayed(0.156) + 0.19 * delayed(0.179)
+    old = run(x, ref, rate)
+    m = PlaybackReference(rate, multipath=True)
+    blocks = [m.process(x[i : i + n], ref[i : i + n]) for i in range(0, len(ref), n)]
+    y = np.concatenate(blocks)
+    assert np.array_equal(y[: 2 * n], old[: 2 * n])
+    assert np.std((y - voice)[6 * n :]) < np.std((old - voice)[6 * n :]) * 0.25
+    assert np.array_equal(m.process(voice[:n], ref[: n - 2]), voice[:n])
+    assert np.array_equal(m.process(x[:n], ref[:n]), old[:n])
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_multipath_has_a_bit_exact_fallback_for_one_path_or_unrelated_speech(rate):
+    ref, voice = paired(9006, rate)
+    n = round(rate * 0.16)
+    for x in (voice, voice + 0.62 * ref):
+        old = run(x, ref, rate)
+        m = PlaybackReference(rate, multipath=True)
+        new = np.concatenate(
+            [m.process(x[i : i + n], ref[i : i + n]) for i in range(0, len(ref), n)]
+        )
+        assert np.array_equal(new, old)

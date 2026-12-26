@@ -140,7 +140,12 @@ def test_manual_end_surfaces_last_draft_without_submitting(
 
     assert hasattr(app, "stop_on_interrupt")
     session = Session()
-    monkeypatch.setattr(app, "Hearing", lambda *_: session)
+
+    def create_session(*_, multipath):
+        assert not multipath
+        return session
+
+    monkeypatch.setattr(app, "Hearing", create_session)
     monkeypatch.setattr(app, "recognizer", lambda *a, **kw: (None, None, None))
     monkeypatch.setattr(
         sys, "argv", ["replay", "--assets", str(tmp_path), "--wav", str(f)]
@@ -149,3 +154,48 @@ def test_manual_end_surfaces_last_draft_without_submitting(
     output = capsys.readouterr().out
     assert "尾句" in output and "||" not in output
     assert session.seen == session.closed == 1
+
+
+def test_live_drafts_are_transient_and_never_write_to_pipes(monkeypatch):
+    import io
+
+    from lamtools_voice.hearing_console import DraftLine
+
+    pipe = io.StringIO()
+    with DraftLine(pipe) as draft:
+        draft.update("不要写入输出")
+    assert not pipe.getvalue()
+
+    terminal = io.StringIO()
+    monkeypatch.setattr(terminal, "isatty", lambda: True)
+    with DraftLine(terminal) as draft:
+        draft.update("在听")
+        first = terminal.getvalue()
+        assert "在听" in first and "||" not in first
+        draft.update("在听")
+        assert terminal.getvalue() == first
+        draft.clear()
+        after = terminal.getvalue()
+        assert after.endswith("\r") and len(after) > len(first)
+        draft.clear()
+        assert terminal.getvalue() == after
+    assert terminal.getvalue() == after
+
+
+def test_draft_bounds_unicode_width_and_cleans_up_when_interrupted(monkeypatch):
+    import io
+    import os
+    import shutil
+
+    from lamtools_voice.hearing_console import DraftLine
+
+    s = io.StringIO()
+    monkeypatch.setattr(s, "isatty", lambda: True)
+    monkeypatch.setattr(shutil, "get_terminal_size", lambda: os.terminal_size((32, 10)))
+    with pytest.raises(RuntimeError), DraftLine(s) as draft:
+        draft.update("不要保留开头" * 30 + "\n\x1b\t继续")
+        assert "继续" in s.getvalue()
+        assert "\x1b" not in s.getvalue() and "\n" not in s.getvalue()
+        assert len(s.getvalue().strip()) <= 15
+        raise RuntimeError("disconnect")
+    assert s.getvalue().endswith("\r")

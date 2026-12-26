@@ -6,6 +6,7 @@ import ctypes
 import hashlib
 import io
 from bisect import bisect_left
+from concurrent.futures import ThreadPoolExecutor
 from statistics import median
 from zipfile import BadZipFile
 
@@ -390,7 +391,29 @@ def bridge_gaps(line):
 
 
 class Tracker(Personal):
+    _executor = None
+    _pending = None
+
+    # user:“需考虑‘实时’模式的延迟”+(边出文字边计算声纹，始终只允许一包在途)
+    def _join(self):
+        if self._pending is not None:
+            job, self._pending = self._pending, None
+            job.result()
+
+    def submit(self, x):
+        self._join()
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="hearing"
+            )
+        self._pending = self._executor.submit(self.feed, x)
+
     def reset(self):
+        if self._pending is not None:
+            # A new BEGIN may replace a session without a preceding END.
+            # Discard its result or fault only after the last write has finished.
+            self._pending.exception()
+            self._pending = None
         super().reset()
         self.mem = [Memory(), Memory()]
         self.hist = np.empty(0, "f")
@@ -423,13 +446,17 @@ class Tracker(Personal):
             )
         # user:“准确识别目标对象语音”+(两个模型对同一短语交叉核实，避免一个模型自我确认)
         if len(self.hist) >= 20480 and i % 2 == 1:
-            self.medium.append((round(self.clock / 16) - 640, self.measure(20480, 1)))
+            # confirmed() requires a positive margin. With either center absent
+            # the margin is exactly zero. Keep the slot for the five-point vote.
+            value = self.measure(20480, 1) if len(self.mem[1].centers) == 2 else None
+            self.medium.append((round(self.clock / 16) - 640, value))
         if len(self.hist) >= 51200 and i % 5 == 0:
             self.long.append(
                 (round(self.clock / 16) - 1600, self.measure(51200, i % 2))
             )
 
     def snapshot(self, begin, end):
+        self._join()
         line = super().snapshot(begin, end)
         out = bridge_gaps(refine(line, self.short, self.long, self.medium))
         self.medium = [p for p in self.medium if p[0] > end - 1800]

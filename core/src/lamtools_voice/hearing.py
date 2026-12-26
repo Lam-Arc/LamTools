@@ -10,10 +10,11 @@ ROLES = ("user", "other", "unknown")
 
 # user:“需考虑‘实时’模式的延迟”+(仅使用已有的同步播放参考，保留最近400毫秒，不等待下一包)
 class PlaybackReference:
-    def __init__(self, rate=16000):
+    def __init__(self, rate=16000, *, multipath=False):
         import numpy as np
 
         self.history = np.zeros(round(rate * 0.4), dtype="f")
+        self._paths = _Reflections(rate) if multipath else None
         self._reset_gain()
 
     def _reset_gain(self):
@@ -23,6 +24,9 @@ class PlaybackReference:
     def process(self, samples, reference):
         import numpy as np
 
+        prior_paths = []
+        if self._paths is not None:
+            prior_paths, self._paths.tracks = self._paths.tracks, []
         x, y = np.asarray(samples, dtype="f"), np.asarray(reference, dtype="f")
         if len(x) != len(y):
             self.history.fill(0)
@@ -68,7 +72,73 @@ class PlaybackReference:
         self.cross = 0.875 * self.cross + cross
         self.energy = 0.875 * self.energy + energy_here
         aligned = window[start : start + len(x)]
-        return x - aligned * (self.cross / self.energy)
+        fallback = x - aligned * (self.cross / self.energy)
+        if self._paths is None or not np.any(y):
+            return fallback
+        return self._paths.remove(
+            x, window, score, power, start, mic_energy, prior_paths, fallback
+        )
+
+
+# user:“游戏开着外放”+(仅在同步参考中连续出现两条稳定反射路径时尝试消除多径回声)
+class _Reflections:
+    def __init__(self, rate):
+        self.spacing = max(8, round(rate * 0.004))
+        self.tolerance = max(3, round(rate * 0.00025))
+        self.tracks = []
+
+    def remove(self, x, window, score, power, primary, energy, previous, fallback):
+        import numpy as np
+
+        count = min(96, len(score))
+        peaks = np.argpartition(score, -count)[-count:]
+        starts = [primary]
+        for raw in peaks[np.argsort(score[peaks])[::-1]]:
+            index = int(raw)
+            if power[index] < 1e-8 or score[index] / energy < 0.006:
+                continue
+            if all(abs(index - t) >= self.spacing for t in starts):
+                starts.append(index)
+            if len(starts) == 3:
+                break
+        if len(starts) < 3:
+            return fallback
+
+        basis = np.stack([window[s : s + len(x)] for s in starts])
+        gram = basis @ basis.T
+        ridge = max(1e-10, float(np.trace(gram)) * 1e-7 / 3)
+        try:
+            gains = np.linalg.solve(gram + ridge * np.eye(3), basis @ x)
+        except np.linalg.LinAlgError:
+            return fallback
+        estimate = gains @ basis
+        if not 0.20 <= float(estimate @ x) / energy <= 1.15:
+            return fallback
+        strength = gains**2 * np.einsum("ij,ij->i", basis, basis) / energy
+        stable = 0
+        for i, start in enumerate(starts[1:], start=1):
+            if strength[i] < 0.010:
+                continue
+            hits = 1
+            # Peaks are farther apart than twice the tracking tolerance.
+            for t, gain, run in previous:
+                if abs(start - t) <= self.tolerance and abs(gains[i] - gain) <= max(
+                    0.06, 0.55 * abs(gain)
+                ):
+                    hits = run + 1
+                    break
+            self.tracks.append((start, float(gains[i]), hits))
+            if hits >= 3 and strength[i] >= 0.015:
+                stable += 1
+        if stable < 2:
+            return fallback
+
+        direct = basis[0]
+        residual = x - direct * float((direct @ x) / max(float(direct @ direct), 1e-10))
+        output = x - estimate
+        if float(residual @ residual - output @ output) < 0.025 * energy:
+            return fallback
+        return output
 
 
 def echo_remove(samples, reference):
@@ -165,7 +235,8 @@ def describe(native, text, line, begin, end, stopping):
 
 
 class Hearing:
-    def __init__(self, engine, vad, tracker):
+    def __init__(self, engine, vad, tracker, *, multipath=False):
+        self.multipath = multipath
         self.engine = engine
         self.stream = engine.create_stream()
         self.vad = StreamVAD(vad)
@@ -190,7 +261,7 @@ class Hearing:
         self.total += len(samples)
         if reference is not None:
             if self.playback is None:
-                self.playback = PlaybackReference(rate)
+                self.playback = PlaybackReference(rate, multipath=self.multipath)
             samples = self.playback.process(samples, reference).tolist()
         else:
             self.playback = None
@@ -204,7 +275,9 @@ class Hearing:
 
             try:
                 while len(self.buffer) >= 2560:
-                    self.tracker.feed(np.asarray(self.buffer[:2560], dtype="f"))
+                    # user:“需考虑‘实时’模式的延迟”+(快照等待当前包，预览无需等待，兼容同步追踪器)
+                    submit = getattr(self.tracker, "submit", self.tracker.feed)
+                    submit(np.asarray(self.buffer[:2560], dtype="f"))
                     del self.buffer[:2560]
             except (RuntimeError, ValueError, OSError, KeyError):
                 # A failed embedding must not discard or replay audio already accepted by ASR.
