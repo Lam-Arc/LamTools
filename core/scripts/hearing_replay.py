@@ -3,15 +3,32 @@
 # user:“原生停顿是指 STT 发出的停顿信号”+(回放只显示引擎停顿，尾句不产生提交)
 import argparse
 import os
+import signal
 import sys
 import time
 import wave
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import numpy as np
 from lamtools_voice.dictation_worker import recognizer
 from lamtools_voice.hearing import Hearing, context_text, valid_hearing
+
+
+@contextmanager
+def stop_on_interrupt():
+    """Finish the in-flight packet before flushing one non-publishing tail."""
+    requested = False
+
+    def request_stop(*_):
+        nonlocal requested
+        requested = True
+
+    previous = signal.signal(signal.SIGINT, request_stop)
+    try:
+        yield lambda: requested
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 def wave_blocks(stream):
@@ -110,6 +127,7 @@ def main():
     commits = 0
     received = 0
     with ExitStack() as stack:
+        stopped = stack.enter_context(stop_on_interrupt())
         reference = None
         if args.wav:
             src = stack.enter_context(wave.open(str(args.wav), "rb"))
@@ -136,11 +154,8 @@ def main():
             )
 
             def live():
-                while True:
-                    try:
-                        raw, lost = stream.read(size)
-                    except KeyboardInterrupt:
-                        return
+                while not stopped():
+                    raw, lost = stream.read(size)
                     if lost:
                         raise RuntimeError(
                             "Audio overflow. Restart to begin a new session."
@@ -153,6 +168,8 @@ def main():
             received += len(block)
             if args.real:
                 time.sleep(max(0, start + received / rate - time.perf_counter()))
+            if stopped():
+                break
             tick = time.perf_counter()
             reply = session.feed(
                 block.tolist(), rate, next(reference) if reference is not None else None
@@ -164,7 +181,9 @@ def main():
                     print(line, flush=True)
             if args.wav:
                 costs.append((time.perf_counter() - tick) * 1000)
-    tail = display(session.finish_session())
+            if stopped():
+                break
+        tail = display(session.finish_session())
     if tail and not args.metrics_only:
         print(tail)
     if costs:
@@ -177,4 +196,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)

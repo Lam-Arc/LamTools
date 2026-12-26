@@ -70,6 +70,10 @@ function submissionLabel({ hearing, text }: SpeechNode) {
   ).join('') + ' ||'
 }
 
+function isTransportError(error: unknown) {
+  return error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError')
+}
+
 function errorText(error: unknown) {
   if (error instanceof DOMException) {
     if (error.name === 'NotAllowedError') return '没有打开屏幕或麦克风权限。可以重新选择想共享的屏幕。'
@@ -127,7 +131,11 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action, id: r.id, ...payload }), signal: AbortSignal.any(signals),
     })
-    const data: LiveReply = await resp.json().catch(() => ({}))
+    const data: LiveReply = await resp.json().catch((error: unknown) => {
+      // A fetch can lose the connection after receiving HTTP 200 but before the receipt.
+      if (resp.ok && action === 'input' && isTransportError(error)) throw error
+      return {}
+    })
     if (!resp.ok || data.ok === false)
       throw new Error(data.error || data.detail || '本机实时模式不可用。先在本地模型页启动支持视觉的 Tide。')
     return data
@@ -268,8 +276,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       try {
         reply = await local('input', r, payload)
       } catch (error) {
-        if (active !== r || !node?.hearing || r.abort.signal.aborted ||
-            !(error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError'))) throw error
+        if (active !== r || !node?.hearing || r.abort.signal.aborted || !isTransportError(error)) throw error
         reply = await local('input', r, payload)
       }
       if (node?.hearing && reply.state !== 'stopped' &&

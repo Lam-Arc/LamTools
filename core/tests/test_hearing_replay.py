@@ -83,3 +83,69 @@ def test_token_mismatch_and_conflict_are_local_failures():
     n.tokens = ["不"]
     bad = describe(n, "不可拆", [(0, "user")], 0, 700, False)
     assert [(s["role"], s["text"]) for s in bad["spans"]] == [("unknown", "不可拆")]
+
+
+def test_interrupt_is_deferred_until_the_current_audio_call_finishes():
+    import signal
+
+    previous = signal.getsignal(signal.SIGINT)
+    with app.stop_on_interrupt() as stopped:
+        assert not stopped()
+        # Invoke the temporary handler directly. Do not signal any process.
+        signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+        assert stopped()
+    assert signal.getsignal(signal.SIGINT) == previous
+
+
+def test_manual_end_surfaces_last_draft_without_submitting(
+    monkeypatch, capsys, tmp_path
+):
+    import signal
+    import sys
+
+    f = tmp_path / "short.wav"
+    with wave.open(str(f), "wb") as w:
+        w.setparams((1, 2, 16000, 0, "NONE", ""))
+        w.writeframes(bytes(2560 * 2 * 3))
+
+    class Session:
+        seen = 0
+        closed = 0
+
+        def feed(self, *_):
+            self.seen += 1
+            signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+            return {"text": "未完成", "turn_done": "", "speech_events": []}
+
+        def finish_session(self):
+            self.closed += 1
+            return {
+                "text": "尾句",
+                "turn_done": "",
+                "speech_events": [],
+                "hearing": {
+                    "boundary": "stop",
+                    "start_ms": 0,
+                    "end_ms": 160,
+                    "spans": [
+                        {
+                            "text": "尾句",
+                            "role": "unknown",
+                            "confidence": "unknown",
+                            "start_ms": 0,
+                        }
+                    ],
+                },
+            }
+
+    assert hasattr(app, "stop_on_interrupt")
+    session = Session()
+    monkeypatch.setattr(app, "Hearing", lambda *_: session)
+    monkeypatch.setattr(app, "recognizer", lambda *a, **kw: (None, None, None))
+    monkeypatch.setattr(
+        sys, "argv", ["replay", "--assets", str(tmp_path), "--wav", str(f)]
+    )
+    app.main()
+    output = capsys.readouterr().out
+    assert "尾句" in output and "||" not in output
+    assert session.seen == session.closed == 1

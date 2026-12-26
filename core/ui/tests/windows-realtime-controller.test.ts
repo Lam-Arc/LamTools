@@ -389,3 +389,27 @@ it('native hearing surfaces a quiet accepted turn even without a volume trigger'
     await f.route.stop()
   }
 })
+
+it.each([new TypeError('body connection lost'), new DOMException('body timed out', 'TimeoutError')])(
+  'native hearing retries the identical input if reading the receipt body fails (%s)', async error => {
+    const f = harness({autoFrame:true})
+    try {
+      await f.route.start(selected)
+      const original = globalThis.fetch
+      const sends: string[] = []
+      vi.stubGlobal('fetch', vi.fn(async (url: URL, opts: RequestInit) => {
+        const body = String(opts.body)
+        const row = JSON.parse(body)
+        if (!row.speechNode) return original(url, opts)
+        sends.push(body)
+        if (sends.length === 1) return {ok:true, json:async()=>{throw error}}
+        return data({ok:true,state:'active',speechReceipt:{turn:0,offset:2}})
+      }))
+      mock.native.mockResolvedValueOnce(nativeReply('继续'))
+      f.pcm()
+      await vi.waitFor(()=>expect(sends).toHaveLength(2))
+      expect(sends[1]).toBe(sends[0])
+      expect(f.route.getState().phase).toBe('active')
+    } finally { await f.route.stop() }
+  }
+)

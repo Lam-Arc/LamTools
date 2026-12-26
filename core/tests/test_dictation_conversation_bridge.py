@@ -103,6 +103,7 @@ async def test_real_two_turns_do_not_duplicate_when_finished(pack, tmp_path):
 
 async def test_explicit_native_boundary_source_is_selected_for_the_worker_not_other_listeners(tmp_path, monkeypatch):
     from lamtools_voice.conversation_speech import NATIVE_PUNCTUATION_SOURCE
+    from lamtools_voice.hearing import SOURCE as ENDPOINT
 
     monkeypatch.setattr(assets, "ready", lambda *a, **k: True)
     monkeypatch.setattr(assets, "turn_ready", lambda *a, **k: True)
@@ -115,12 +116,15 @@ async def test_explicit_native_boundary_source_is_selected_for_the_worker_not_ot
 
     monkeypatch.setattr(d, "_exchange", exchange)
     try:
-        assert (await d.action({"kind": "status"}))["realtimeBoundarySource"] == NATIVE_PUNCTUATION_SOURCE
+        # user:“原生停顿是指 STT 发出的停顿信号”+(默认报告原生端点，显式旧监听仍沿用旧协议)
+        assert (await d.action({"kind": "status"}))["realtimeBoundarySource"] == ENDPOINT
+        native = dict(kind="begin", id="c"*32, pack="mixed", turns=True, boundarySource=ENDPOINT)
+        assert (await d.action(native))["boundarySource"] == ENDPOINT
         realtime = dict(kind="begin", id="a"*32, pack="mixed", turns=True,
                         boundarySource=NATIVE_PUNCTUATION_SOURCE)
         assert (await d.action(realtime))["boundarySource"] == NATIVE_PUNCTUATION_SOURCE
         ordinary = dict(kind="begin", id="b"*32, pack="mixed", turns=True)
         assert "boundarySource" not in await d.action(ordinary)
-        assert modes == [True, False]
+        assert modes == [ENDPOINT, True, False]
     finally:
         await d.close()

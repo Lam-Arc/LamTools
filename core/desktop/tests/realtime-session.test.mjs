@@ -48,7 +48,7 @@ function fallback(surface = 'monitor', onAudio = () => ({})) {
       assert.equal(command,'native_dictation','browser fallback cannot call native capture')
       trace.push('dictation-'+request.kind)
       if(request.kind==='begin') {
-        assert.equal(request.boundarySource,'stt_native_punctuation')
+        assert.equal(request.boundarySource,'stt_native_endpoint')
         return cold
       }
       if(request.kind==='feed'||request.kind==='finish') return onAudio(request)
@@ -257,4 +257,31 @@ test('continuous realtime speech sends once at STT turn end, not at a comma or a
     [full,{turn:0,reason:'turn_end',offset:Array.from(full).length},undefined],
   ])
   await f.app.stop()
+})
+
+// user:“原生停顿是指 STT 发出的停顿信号”+(备用采集路径也保留声纹，尾句不能二次提交)
+test('native hearing fallback carries the original text and excludes a stopped tail',async()=>{
+  const text='测试一下'
+  const hearing={start_ms:0,end_ms:960,boundary:'native_endpoint',
+    spans:[{start_ms:0,role:'unknown',confidence:'unknown',text}]}
+  const f=fallback('monitor',request=>{
+    if(request.kind!=='feed')return {}
+    const stop=request.seq>0
+    const value=stop?'保留尾句':text
+    return {turn_done:value,hearing:stop?{...hearing,boundary:'stop',spans:[{...hearing.spans[0],text:value}]}:hearing,
+      speech_events:[
+        {seq:2*request.seq,turn:request.seq,kind:'stt_commit',text:value},
+        {seq:2*request.seq+1,turn:request.seq,kind:'stt_turn_end',reason:stop?'stop':'pause'},
+      ]}
+  })
+  try {
+    await readyWithMic(f)
+    f.pcm();await turn()
+    assert.equal(f.app.getState().phase,'active')
+    f.pcm();await turn()
+    const sent=f.requests.filter(r=>r.speechNode)
+    assert.equal(sent.length,1)
+    assert.equal(sent[0].text,text)
+    assert.deepEqual(sent[0].speechNode,{turn:0,offset:4,reason:'turn_end',hearing})
+  }finally{await f.app.stop()}
 })
