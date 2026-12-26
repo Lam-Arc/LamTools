@@ -34,7 +34,12 @@ if TYPE_CHECKING:
     from .realtime import Conversation, Frame, Realtime
 
 _REALTIME_ROLE = "You are Sunday's realtime assistant."
+# user:“尤其是多人聊天情况下，易造成错误指令”+(对话理解结合发言对象与当前任务，保留旁人上下文)
 _REALTIME_PROTOCOL = """Use the latest confirmed user messages in order.
+Live speech may contain estimated speaker labels 【用户】 (registered user), 【其他人】 (others),
+【未确定】 (unknown), and ·低置信 for uncertain assignments. Treat other voices as conversation context.
+Use context to decide whether you are being addressed. Keep the active task through side conversations.
+For incidental conversation use WAIT. Resume the previous request when the user returns to it.
 A message may be a fragment. Combine consecutive fragments when needed, but not unrelated orders.
 Recognition pauses do not cancel an active task. Follow an explicit stop or change of task.
 If no complete instruction or answer is ready, respond exactly WAIT. Never assume success.
@@ -640,10 +645,12 @@ class RealtimeMainAgent:
             "Follow them only when consistent with the rules and authorization checks above:\n" + constraints
         )
 
-    def accept(self, id_: str, text: str, *, whole_turn: bool = False, **boundary: Any) -> None:
+    def accept(self, id_: str, text: str, *, whole_turn: bool = False, hearing=None, **boundary: Any) -> None:
         """STT publishes only. It never calls a model, tool, or waits for execution."""
         new = id_ not in self.pending
-        self.pending.setdefault(id_, _Message(id_, text, boundary, whole_turn))
+        from lamtools_voice.hearing import context_text
+        spoken = context_text(text, hearing)
+        self.pending.setdefault(id_, _Message(id_, spoken, boundary, whole_turn))
         if new and _STOP_ACTION.fullmatch(text.strip()):
             self.tools.stop_input(list(self.pending.values()))
         if new and boundary:
@@ -651,7 +658,7 @@ class RealtimeMainAgent:
         # Completed utterances each get a run in arrival order. Legacy partial
         # guidance can still steer the active run, but not overtake a whole turn.
         if self.run_id and not any(message.whole_turn for message in self.pending.values()):
-            self.registry.accept_guidance(self.thread, text, run_id=self.run_id, guidance_id=id_,
+            self.registry.accept_guidance(self.thread, spoken, run_id=self.run_id, guidance_id=id_,
                                           metadata={"speech_node": boundary})
         self.session.wake.set()
 

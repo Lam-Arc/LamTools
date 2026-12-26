@@ -113,7 +113,7 @@ class StreamVAD:
         self.pending_sum = 0.0
         self.model.reset()
 
-    def push(self, samples: Sequence[float], rate: int) -> list[tuple[bool, float]]:
+    def push(self, samples: Sequence[float], rate: int, on_pcm=None) -> list[tuple[bool, float]]:
         if rate < 8000 or rate > 96000 or self.rate not in (0, rate):
             raise ValueError("invalid")
         self.rate = rate
@@ -137,7 +137,10 @@ class StreamVAD:
         active = []
         for i in range(0, size, WINDOW):
             chunk = pcm[i:i + WINDOW]
-            active.append((bool(self.model.is_speech(chunk)), sum(s * s for s in chunk) / WINDOW))
+            # user:“需考虑‘实时’模式的延迟”+(让声纹复用这一次采样率转换)
+            if on_pcm is not None:
+                on_pcm(chunk)
+            active.append((bool(self.model and self.model.is_speech(chunk)), sum(s * s for s in chunk) / WINDOW))
         if size:
             del pcm[:size]
         return active

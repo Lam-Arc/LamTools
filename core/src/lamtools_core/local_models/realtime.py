@@ -339,7 +339,7 @@ class Realtime:
         node = body.get("speechNode")
         speech_receipt = None
         if node is not None:
-            if (not isinstance(node, dict) or set(node) - {"turn", "offset", "reason", "audio_ms"}
+            if (not isinstance(node, dict) or set(node) - {"turn", "offset", "reason", "audio_ms", "hearing"}
                     or type(node.get("turn")) is not int or not 0 <= node["turn"] <= 2**53 - 1
                     or type(node.get("offset")) is not int or not 1 <= node["offset"] <= 16000
                     or not any(c.isalnum() for c in text)):
@@ -353,6 +353,13 @@ class Realtime:
                     raise HTTPException(400, "Invalid speech boundary marker")
             elif reason != "turn_end" or marker_ms is not None or speaking is not False or pauses:
                 raise HTTPException(400, "Invalid stable speech ending")
+            # user:“准确识别目标对象语音”+(检查身份描述与原文对应，避免跨轮错配，回执仍按原始文本计数)
+            hearing = node.get("hearing")
+            if hearing is not None:
+                from lamtools_voice.hearing import valid_hearing
+                if (reason != "turn_end" or not valid_hearing(hearing, text)
+                        or hearing["boundary"] != "native_endpoint" or offset != len(text)):
+                    raise HTTPException(400, "Invalid hearing metadata")
             if turn > session.aligned_turn:
                 session.aligned_turn, session.aligned_offset, session.aligned_ended = turn, 0, False
                 session.aligned_seen.clear()
@@ -368,7 +375,7 @@ class Realtime:
                 # its own schedule; no video decode is on this path.
                 session.main_agent.accept(f"speech:{turn}:{reason}:{marker_ms}:{offset}", text,
                                           whole_turn=whole_turn, turn=turn, reason=reason,
-                                          offset=offset, audio_ms=marker_ms)
+                                          offset=offset, audio_ms=marker_ms, hearing=hearing)
                 speech_receipt = {"turn": turn, "offset": offset}
                 session.telemetry.setdefault("firstStableAt", _ms())
                 _trace("aligned_speech_accepted", turn=turn, reason=reason, boundary_audio_ms=marker_ms, offset=offset,

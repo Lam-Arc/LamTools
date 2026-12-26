@@ -18,7 +18,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator,'mediaDevices')
 })
 
-function harness({autoFrame = false} = {}) {
+function harness({autoFrame = false, hearing = undefined as unknown} = {}) {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Windows NT 10.0')
   const picker = vi.fn()
   Object.defineProperty(navigator,'mediaDevices',{value:{getDisplayMedia:picker,getUserMedia:vi.fn()},configurable:true})
@@ -43,7 +43,7 @@ function harness({autoFrame = false} = {}) {
       microphones.push(args.request)
       if (microphones.length === 1) return {text:'A😀B tail',speaking:true,short_pause:marker,
         speech_events:[{seq:0,turn:0,kind:'stt_commit',text:'A😀B'}],native_breaks:[{turn:0,audio_ms:640,offset:3}]}
-      return {turn_done:'A😀B tail',speaking:false,
+      return {turn_done:'A😀B tail',speaking:false, hearing,
         speech_events:[{seq:1,turn:0,kind:'stt_commit',text:' tail'},
           {seq:2,turn:0,kind:'stt_turn_end',reason:'pause'}]}
     }
@@ -83,7 +83,7 @@ it('starts exactly the native monitor service; never uploads pixels from Windows
     await vi.waitFor(()=>expect(f.route.getState()).toMatchObject({phase:'active',source:'opencode-go'}))
     expect(f.picker).not.toHaveBeenCalled()
     expect(mock.mic).toHaveBeenCalledOnce()
-    expect(mock.mic.mock.calls[0][3]).toEqual({ echoCancellation: false })
+    expect(mock.mic.mock.calls[0][3]).toEqual({ echoCancellation: true })
     const starts=mock.native.mock.calls.filter(([cmd])=>cmd!=='native_dictation')
     expect(starts).toEqual([['realtime_screen_start',{id:expect.stringMatching(/^[0-9a-f]{32}$/),modelRecord:selected.id}]])
     expect(f.bodies.some(row=>row.action==='start'||row.action==='frame'||'frame' in row)).toBe(false)
@@ -193,7 +193,7 @@ it('starts exactly one checked recognition request while the native screen is st
   const starting=f.route.start(selected)
   try {
     await vi.waitFor(()=>expect(mock.native.mock.calls.filter(([command])=>command==='native_dictation')).toEqual([
-      ['native_dictation',{request:{kind:'begin',id:expect.stringMatching(/^[0-9a-f]{32}$/),pack:'mixed',turns:true,boundarySource:'stt_native_punctuation'}}],
+      ['native_dictation',{request:{kind:'begin',id:expect.stringMatching(/^[0-9a-f]{32}$/),pack:'mixed',turns:true,boundarySource:'stt_native_endpoint'}}],
     ]))
     expect(mock.mic).not.toHaveBeenCalled()
   }finally{
@@ -212,7 +212,7 @@ it('sends the late recognition session back to idle when stopped during startup'
   const opening=f.route.start(selected)
   await vi.waitFor(()=>expect(acknowledge).toBeTypeOf('function'))
   await f.route.stop()
-  acknowledge({boundarySource:'stt_native_punctuation'})
+  acknowledge({boundarySource:'stt_native_endpoint'})
   await opening
   expect(mock.mic).not.toHaveBeenCalled()
   const native=mock.native.mock.calls.filter(([command])=>command==='native_dictation')
@@ -239,7 +239,7 @@ it('retires a cancelled cold stream before starting recognition for the next run
   try{
     await Promise.resolve()
     expect(begins).toBe(1)
-    cold({boundarySource:'stt_native_punctuation'})
+    cold({boundarySource:'stt_native_endpoint'})
     await abandoned
     await resumed
     const requests=mock.native.mock.calls.filter(([command])=>command==='native_dictation').map(([,a])=>a.request)
@@ -248,5 +248,23 @@ it('retires a cancelled cold stream before starting recognition for the next run
     expect(abort.id).toBe(old.id)
     expect(current.id).not.toBe(old.id)
     expect(mock.mic).toHaveBeenCalledOnce()
+  }finally{await f.route.stop()}
+})
+// user:“原生停顿是指 STT 发出的停顿信号”+(草稿不发，原始字数与声纹上下文一起交给核心)
+it('routes native hearing spans once without changing Unicode offsets',async()=>{
+  const hearing={boundary:'native_endpoint',start_ms:0,end_ms:800,spans:[
+    {role:'user',text:'A😀B',start_ms:0,confidence:'supported'},
+    {role:'other',text:' tail',start_ms:480,confidence:'low'}]}
+  const f=harness({autoFrame:true,hearing})
+  try{
+    await f.route.start(selected)
+    expect(mock.mic.mock.calls[0][3]).toEqual({echoCancellation:true})
+    f.pcm()
+    await vi.waitFor(()=>expect(mock.native.mock.calls.some(([,v])=>v.request?.kind==='feed')).toBe(true))
+    expect(f.speechReceipts).toHaveLength(0)
+    f.pcm()
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    expect(f.bodies.find(b=>b.speechNode)).toMatchObject({text:'A😀B tail',speechNode:{offset:8,hearing}})
+    f.speechReceipts.shift()?.reply()
   }finally{await f.route.stop()}
 })

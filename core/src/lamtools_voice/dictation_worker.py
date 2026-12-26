@@ -79,7 +79,7 @@ def join_segments(first: str, second: str) -> str:
     return first + separator + second
 
 
-def recognizer(root: Path, pack: str, *, turns: bool = False):
+def recognizer(root: Path, pack: str, *, turns: bool = False, endpoint: bool = False):
     turn_model = assets.turn_model(root) if turns else None
     if not assets.ready(root, pack) or (turns and turn_model is None):
         raise ValueError("integrity")
@@ -108,11 +108,11 @@ def recognizer(root: Path, pack: str, *, turns: bool = False):
             model_type="zipformer2" if pack == "mixed" else "",
             provider_config=api.ProviderConfig(provider="cpu"), **network,
         ),
-        endpoint_config=api.EndpointConfig(rule1_min_trailing_silence=2.4, rule2_min_trailing_silence=1.0,
-                                           rule3_min_utterance_length=45),
+        endpoint_config=api.EndpointConfig(rule1_min_trailing_silence=2.4, rule2_min_trailing_silence=.48 if endpoint else 1.0,
+                                           rule3_min_utterance_length=float("inf") if endpoint else 45),
         # A continuous speaker may talk through the 45 s decoder cap. In
         # conversational mode only sustained silence may finish a turn.
-        enable_endpoint=not turns, decoding_method="greedy_search",
+        enable_endpoint=endpoint or not turns, decoding_method="greedy_search",
     )
     engine = api.OnlineRecognizer(config)
     if not turns:
@@ -122,14 +122,28 @@ def recognizer(root: Path, pack: str, *, turns: bool = False):
         threshold=0.5, min_speech_duration=0.032, min_silence_duration=0.064,
         window_size=512, max_speech_duration=300,
     ), num_threads=1, provider="cpu")
-    return engine, api.VadModel.create(acoustic)
+    vad = api.VadModel.create(acoustic)
+    if endpoint:
+        # user:“准确识别目标对象语音”+(个人参数与程序分离，不可用时仍能听写且不冒认身份)
+        tracker = None
+        if os.environ.get("LOCALAPPDATA"):
+            profile = Path(os.environ["LOCALAPPDATA"]) / "Sunday" / "hearing-profile-v1"
+            if profile.is_dir():
+                try:
+                    from .hearing_tracker import Tracker
+                    tracker = Tracker(api, profile)
+                except (ImportError, OSError, RuntimeError, ValueError, KeyError):
+                    tracker = None
+        return engine, vad, tracker
+    return engine, vad
 
 
-def run(pipe: Connection, root: Path, pack: str, turns: bool = False, native_boundaries: bool = False,
+def run(pipe: Connection, root: Path, pack: str, turns: bool = False, native_boundaries: bool | str = False,
         *, warm_idle_seconds: int = IDLE_SECONDS):
     """A single active stream. The IPC protocol is raw bytes, not unpickled audio."""
     try:
-        native = recognizer(root, pack, turns=turns)
+        from .hearing import SOURCE
+        native = recognizer(root, pack, turns=turns, endpoint=native_boundaries == SOURCE)
         if turns:
             _run_turns(pipe, native, native_boundaries=native_boundaries, warm_idle_seconds=warm_idle_seconds)
             return
@@ -178,9 +192,10 @@ def run(pipe: Connection, root: Path, pack: str, turns: bool = False, native_bou
         pipe.close()
 
 
-def _run_turns(pipe: Connection, native, *, native_boundaries: bool = False,
+def _run_turns(pipe: Connection, native, *, native_boundaries: bool | str = False,
                warm_idle_seconds: int = IDLE_SECONDS):
-    engine, vad = native
+    from .hearing import Hearing, SOURCE
+    engine, vad, *personal = native
     session = None
     timeout = IDLE_SECONDS
     while pipe.poll(timeout):
@@ -188,7 +203,10 @@ def _run_turns(pipe: Connection, native, *, native_boundaries: bool = False,
         if packet == BEGIN:
             timeout = IDLE_SECONDS
             vad.reset()
-            session = ConversationSpeech(engine, vad, clean, native_boundaries=native_boundaries)
+            if native_boundaries == SOURCE:
+                session = Hearing(engine, vad, personal[0])
+            else:
+                session = ConversationSpeech(engine, vad, clean, native_boundaries=native_boundaries)
             result = {"text": "", "turn_done": "", "speaking": False, "speech_events": []}
         elif session is not None and packet == END:
             result = session.finish_session()

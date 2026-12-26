@@ -16,6 +16,7 @@ import sysconfig
 import httpx
 
 from lamtools_voice import dictation_worker as worker
+from lamtools_voice.hearing import SOURCE as ENDPOINT, valid_hearing
 from lamtools_voice.conversation_speech import NATIVE_PUNCTUATION_SOURCE, valid_aligned_breaks, valid_short_pause
 from lamtools_voice.dictation_journal import BackgroundTranscript
 
@@ -82,7 +83,7 @@ class Dictation:
             "downloadReceivedBytes": self.download_received,
             "downloadTotalBytes": self.download_total,
             "turns_ready": turns_ready,
-            "realtimeBoundarySource": NATIVE_PUNCTUATION_SOURCE,
+            "realtimeBoundarySource": ENDPOINT,
             "turns_download": 0 if turns_ready else sum(item.size for item, _ in assets.turn_components(self.root)),
             **self._assets_status,
         }
@@ -167,9 +168,11 @@ class Dictation:
             # user:“正常传指令遇到双空格也可以传，不必非要等标点”+
             # (稳定字照常落盘并即时回传；短停顿是兼容旧回复的可选元数据。)
             required = {"text", "turn_done", "speaking", "speech_events"}
-            if not (isinstance(data, dict) and required <= set(data) <= required | {"short_pause", "display_breaks", "aligned_breaks", "native_breaks"}
+            if not (isinstance(data, dict) and required <= set(data) <= required | {"hearing", "short_pause", "display_breaks", "aligned_breaks", "native_breaks"}
                     and ("short_pause" not in data or valid_short_pause(data["short_pause"]))
                     and isinstance(data["text"], str) and isinstance(data["turn_done"], str)
+                    and ("hearing" not in data or (self.native_boundaries == ENDPOINT
+                         and valid_hearing(data["hearing"], data["turn_done"] or data["text"])))
                     and ("aligned_breaks" not in data or valid_aligned_breaks(data["aligned_breaks"], data["text"]))
                     and ("native_breaks" not in data or valid_aligned_breaks(data["native_breaks"], data["text"], native=True))
                     and ("display_breaks" not in data or (
@@ -260,9 +263,9 @@ class Dictation:
                 turns = request.get("turns", False)
                 boundary_source = request.get("boundarySource")
                 if (type(turns) is not bool or not set(request) <= {"kind", "id", "pack", "turns", "boundarySource"}
-                        or (boundary_source is not None and (not turns or boundary_source != NATIVE_PUNCTUATION_SOURCE))):
+                        or (boundary_source is not None and (not turns or boundary_source not in (NATIVE_PUNCTUATION_SOURCE, ENDPOINT)))):
                     raise ValueError("invalid")
-                realtime = boundary_source == NATIVE_PUNCTUATION_SOURCE
+                realtime = boundary_source is not None
                 if not assets.ready(self.root, pack, quick=True):
                     if realtime:
                         return {"busy": False, "issue": "missing"}
@@ -273,7 +276,7 @@ class Dictation:
                     raise ValueError("missing")
                 self._close_journal()
                 self.session, self.pack, self.seq, self.rate, self.turns = key, pack, 0, 0, turns
-                self.native_boundaries = boundary_source == NATIVE_PUNCTUATION_SOURCE
+                self.native_boundaries = ENDPOINT if boundary_source == ENDPOINT else boundary_source == NATIVE_PUNCTUATION_SOURCE
                 # user:“做好 stt 的实时落盘，与落盘信号”+(只有显式连续语音记稳定文字；不保存音频与草稿。)
                 if turns:
                     self.journal = BackgroundTranscript(self.transcript_root, key)
@@ -338,7 +341,7 @@ class Dictation:
                     replies.append({"busy": False, "issue": issue})
                 result = {"busy": False, "replies": replies} if batch is not None else replies[0]
                 if kind == "begin" and self.native_boundaries and not issue:
-                    result["boundarySource"] = NATIVE_PUNCTUATION_SOURCE
+                    result["boundarySource"] = ENDPOINT if self.native_boundaries == ENDPOINT else NATIVE_PUNCTUATION_SOURCE
                 if warning:
                     result["transcript_issue"] = warning
                 return result

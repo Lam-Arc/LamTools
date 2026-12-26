@@ -12,14 +12,20 @@ import { REALTIME_VOICE_ACTIVITY } from '@/speech/realtimeVoiceDuck'
 
 type SpeechEvent = { seq: number; turn: number } &
   ({ kind: 'stt_commit'; text: string } | { kind: 'stt_turn_end'; reason: 'pause' | 'stop' })
-const realtimeBoundarySource = 'stt_native_punctuation'
-type SpeechNode = { turn: number; offset: number; text: string; presentation?: DictationPresentation }
+// user:“原生停顿是指 STT 发出的停顿信号”+(只有原生端点生成输入，身份作为同一条发言的元数据)
+const realtimeBoundarySource = 'stt_native_endpoint'
+type Hearing = {
+  boundary: 'native_endpoint' | 'stop'; start_ms: number; end_ms: number
+  spans: Array<{role: 'user' | 'other' | 'unknown'; text: string; start_ms: number; confidence: 'supported' | 'low' | 'unknown'}>
+}
+type SpeechNode = { hearing?: Hearing; turn: number; offset: number; text: string; presentation?: DictationPresentation }
 type GatedTurn = { stable: string }
 type PcmChunk = { samples: Int16Array; rate: number }
 type DictationReply = {
   issue?: string
   replies?: DictationReply[]; transcript_issue?: string
   speaking?: boolean; text?: string; turn_done?: string; speech_events?: SpeechEvent[]
+  hearing?: Hearing
   display_breaks?: number[]
 }
 type LiveReply = {
@@ -244,7 +250,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     // A strict sequence plus at most one input in flight disambiguates retries.
     const speech = node ? {
       text: node.text,
-      speechNode: { turn: node.turn, reason: 'turn_end', offset: node.offset },
+      speechNode: { turn: node.turn, reason: 'turn_end', offset: node.offset, hearing: node.hearing },
     } : {}
     void local('input', r, { seq: ++r.seq, ...speech, ...frame, speaking })
       .then(data => {
@@ -307,10 +313,10 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     return turn
   }
   const contents = /[\p{L}\p{N}]/u
-  function enqueueSpeech(r: Run, turn: number, text: string) {
+  function enqueueSpeech(r: Run, turn: number, text: string, hearing?: Hearing) {
     if (!contents.test(text)) return
     if (text.length > 1400 || r.speechQueue.length >= 32) throw Error('Stable speech queue is full')
-    r.speechQueue.push({ turn, offset: Array.from(text).length, text, presentation: r.presentation })
+    r.speechQueue.push({ turn, hearing, offset: Array.from(text).length, text, presentation: r.presentation })
   }
   function onPcm(r: Run, samples: Int16Array, rate: number) {
     if (active !== r || r.abort.signal.aborted || r.micFailed || !samples.length || !Number.isFinite(rate) || rate <= 0) return
@@ -425,7 +431,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       // Stable text and punctuation may update the preview. Only an STT endpoint commits a model input.
       for (const end of endings) {
         const turn = r.turnSpeech.get(end.turn)
-        if (turn) enqueueSpeech(r, end.turn, turn.stable)
+        if (turn) enqueueSpeech(r, end.turn, turn.stable, reply.hearing)
         r.turnSpeech.delete(end.turn)
         setSpeaking(r, false, reply.turn_done)
         r.previewTurn = Math.max(r.previewTurn, end.turn + 1)
@@ -564,7 +570,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       await Promise.all([speech, screen])
       if (active !== r) return
       r.microphone = await capturePcm((pcm, rate) => onPcm(r, pcm, rate),
-        () => fail(r, Error('麦克风已中断，已经退出实时模式。')), r.abort.signal, { echoCancellation: false })
+        () => fail(r, Error('麦克风已中断，已经退出实时模式。')), r.abort.signal, { echoCancellation: true })
       if (active !== r) { await r.microphone?.stop(); return }
       r.lastAudio = performance.now()
       confirmReadiness(r)
