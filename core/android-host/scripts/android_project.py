@@ -553,6 +553,15 @@ def sync_runtime_gradle() -> int:
 
     # user:“审查这些工作树，合并进主线” + regenerate the Kotlin source selection
     # and JNI shrinker contract, never the QA application ID, signing or device state.
+    # user:“针对性处理一下”+(Gradle 的 java 扩展会遮蔽包名，先导入摘要类型再注入校验逻辑)
+    digest_import = "import java.security.MessageDigest as SundayMessageDigest"
+    if digest_import not in build_text.splitlines():
+        # The fragment is appended after plugins {}, where Kotlin imports are illegal.
+        # Preserve any file annotations above the generated import block.
+        first = re.search(r"(?m)^(?:import[ \t]|plugins\s*\{|buildscript\s*\{|android\s*\{)", build_text)
+        pos = first.start() if first else 0
+        build_text = build_text[:pos] + digest_import + nl + build_text[pos:]
+
     fragment = (APP_DIR / "remote-src/remote.gradle.kts.in").read_text(encoding="utf-8").strip()
     start, end = "// >>> Sunday remote source sets", "// <<< Sunday remote source sets"
     if start in build_text:
