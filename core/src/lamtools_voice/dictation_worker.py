@@ -157,6 +157,10 @@ def recognizer(root: Path, pack: str, *, turns: bool = False, endpoint: bool = F
                     tracker = Tracker(api, profile)
                 except (ImportError, OSError, RuntimeError, ValueError, KeyError):
                     tracker = None
+        # user:“不需要选择环境”+(仅在本地已准备模型且有声纹时自动补听，普通听写不变)
+        if tracker is not None and pack == "mixed":
+            from .hearing_review import load
+            tracker.review_decoder = load(api, root)
         return engine, vad, tracker
     return engine, vad
 

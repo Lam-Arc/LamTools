@@ -124,6 +124,9 @@ class Personal:
                 raise ValueError("invalid voice bias")
             self.heads.append((head, model))
             self.read.append(center)
+        from .hearing_range import load
+
+        self.range_banks = load(assets, self.read, protected_load)
         self.reset()
 
     def reset(self):
@@ -420,6 +423,9 @@ class Tracker(Personal):
         self.short = []
         self.long = []
         self.medium = []
+        self.range_observations = []
+        self.range_changes = set()
+        self.range_original = None
 
     def measure(self, n, i):
         raw = self.hist[-n:]
@@ -434,6 +440,13 @@ class Tracker(Personal):
         result = (a, d, float(v @ self.read[i]), self.mem[i].margin(v))
         if n == 51200:
             self.mem[i].observe(v, a, d)
+        elif n == 10240 and self.range_banks:
+            from .hearing_range import measure
+
+            # user:“语速变化”+(只多算参照向量的点积，沿用两个模型现成的短窗)
+            self.range_observations.append(
+                (round(self.clock / 16) - 320, i, measure(*self.range_banks[i], v))
+            )
         return result
 
     def feed(self, x):
@@ -459,6 +472,21 @@ class Tracker(Personal):
         self._join()
         line = super().snapshot(begin, end)
         out = bridge_gaps(refine(line, self.short, self.long, self.medium))
+        self.range_changes = set()
+        self.range_original = None
+        if self.range_observations:
+            from .hearing_range import adjust
+
+            extended = adjust(out, self.range_observations)
+            self.range_changes = {
+                t for (t, old), (_, new) in zip(out, extended) if old != new
+            }
+            if self.range_changes:
+                self.range_original = out
+            out = extended
+            self.range_observations = [
+                p for p in self.range_observations if p[0] > end - 1600
+            ]
         self.medium = [p for p in self.medium if p[0] > end - 1800]
         self.short = [p for p in self.short if p[0] > end - 1600]
         self.long = [p for p in self.long if p[0] > end - 3200]

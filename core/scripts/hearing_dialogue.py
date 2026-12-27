@@ -31,7 +31,7 @@ SCHEMA = {
     "additionalProperties": False,
     "required": ["action", "target"],
 }
-VARIANTS = ("base", "active")
+VARIANTS = ("base", "active", "background")
 
 
 def cases():
@@ -140,7 +140,7 @@ def _expected_sites(case):
     return normalized_sites
 
 
-def format_turn(kind, text, *, completed=()):
+def format_turn(kind, text, *, completed=(), quote_background=False):
     # Synthetic timings only establish order. No timing value enters the model prompt.
     parts = text if kind == "mixed" else [(kind, text)]
     info = {
@@ -157,7 +157,9 @@ def format_turn(kind, text, *, completed=()):
             for i, (role, words) in enumerate(parts)
         ],
     }
-    rendered = context_text("".join(words for _, words in parts), info)
+    rendered = context_text(
+        "".join(words for _, words in parts), info, quote_background=quote_background
+    )
     if completed:
         rendered += "\n【已完成模拟操作（评测记录）】" + "；".join(completed)
     return rendered
@@ -167,7 +169,7 @@ def evaluate(case, infer, variant="base"):
     if variant not in VARIANTS:
         raise ValueError(f"variant must be one of {', '.join(VARIANTS)}")
     expected_sites = _expected_sites(case)
-    scope = SCOPE if variant == "base" else SCOPE + "\n" + ACTIVE_SCOPE
+    scope = SCOPE + "\n" + ACTIVE_SCOPE if variant == "active" else SCOPE
     history = [{"role": "system", "content": _REALTIME_PROTOCOL + "\n" + scope}]
     calls = []
     expected = []
@@ -181,6 +183,7 @@ def evaluate(case, infer, variant="base"):
             kind,
             text,
             completed=completed if variant == "active" else (),
+            quote_background=variant == "background",
         )
         history.append({"role": "user", "content": user_text})
         tick = time.perf_counter()
@@ -322,7 +325,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "--variant",
-        choices=("base", "active", "ab"),
+        choices=("base", "active", "background", "ab"),
         default="base",
         help="base preserves the prior prompt; active adds previous simulated actions and context guidance; ab runs both.",
     )

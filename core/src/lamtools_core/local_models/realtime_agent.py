@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 import time
 import uuid
 from collections import OrderedDict
@@ -29,6 +28,7 @@ from .binding import LiveEndpoint, LocalModelUnavailableError
 from .realtime_model import RealtimeSelectedModel
 from dataclasses import replace
 from lamtools_voice import realtime_latency as _qa
+from lamtools_voice.hearing_stop import STOP_ACTION as _STOP_ACTION
 
 if TYPE_CHECKING:
     from .realtime import Conversation, Frame, Realtime
@@ -96,11 +96,6 @@ _DESKTOP = {"type":"function", "function":{"name":"realtime_desktop",
 
 
 _logger = logging.getLogger(__name__)
-# Closed command vocabulary only for the independent Stop signal, not task authorization.
-# An instruction ending “然后停手” stays part of the planned task.
-_STOP_ACTION = re.compile(
-    r"^(?:请|现在|立刻|马上)?\s*(?:停|停手|停止(?:操作)?|停下(?:来)?|取消(?:操作|任务)?|别(?:再)?(?:按|动|继续)(?:了)?|"
-    r"stop(?: now| the task)?|cancel(?: the task)?)\s*[，,。！.!]?\s*$", re.I)
 @dataclass(frozen=True)
 class _Message:
     id: str

@@ -248,6 +248,17 @@ class Hearing:
         self.buffer = []
         self.playback = None
         self._tail = None
+        self.review = None
+        decoder = getattr(tracker, "review_decoder", None)
+        if decoder is not None:
+            from .hearing_review import Review
+
+            self.review = Review(decoder)
+
+    def _capture(self, block):
+        self.buffer.extend(block)
+        if self.review is not None:
+            self.review.accept(block)
 
     def feed(self, samples, rate, reference=None):
         # user:“原生停顿是指 STT 发出的停顿信号”+(丢包或设备异常不应改变已收到音频的时钟)
@@ -266,7 +277,7 @@ class Hearing:
         else:
             self.playback = None
         frames = self.vad.push(
-            samples, rate, self.buffer.extend if self.tracker is not None else None
+            samples, rate, self._capture if self.tracker is not None else None
         )
         speaking = any(active for active, _ in frames)
         self.stream.accept_waveform(rate, samples)
@@ -283,6 +294,7 @@ class Hearing:
                 # A failed embedding must not discard or replay audio already accepted by ASR.
                 self.tracker = None
                 self.buffer.clear()
+                self.review = None
         return self._read(False, speaking)
 
     def finish_session(self):
@@ -314,9 +326,27 @@ class Hearing:
             except (RuntimeError, ValueError, OSError, KeyError):
                 self.tracker = None
                 self.buffer.clear()
+                self.review = None
         if text:
             reply["hearing"] = describe(native, text, line, self.begin, end, stopping)
+            changed = getattr(self.tracker, "range_changes", None)
+            if changed:
+                from .hearing_range import mark_uncertain
+
+                original = describe(
+                    native, text, self.tracker.range_original, self.begin, end, stopping
+                )
+                reply["hearing"] = mark_uncertain(reply["hearing"], changed, original)
             if not stopping:
+                # user:“自然、流畅、迅速”+(在首次提交前复核，文字、身份和回执共用同一结果)
+                if self.review is not None:
+                    revised = self.review.finalize(
+                        native, reply["hearing"], line, self.vad.pcm
+                    )
+                    final = "".join(s["text"] for s in revised["spans"])
+                    if final and valid_hearing(revised, final):
+                        text = final
+                        reply["hearing"] = revised
                 reply.update(
                     text="",
                     turn_done=text,
@@ -343,7 +373,7 @@ class Hearing:
         return reply
 
 
-def context_text(text, information):
+def context_text(text, information, *, quote_background=False):
     # user:“无法区分是其他人说话还是用户说话”+(保留原始顺序和所有发言，不把声纹标签解释为指令)
     if information is None:
         return text
@@ -358,6 +388,10 @@ def context_text(text, information):
         + names[s["role"]]
         + ("·低置信" if s["confidence"] == "low" else "")
         + "】"
-        + s["text"]
+        + (
+            "（旁人谈话，仅作背景）「" + s["text"] + "」"
+            if quote_background and s["role"] == "other"
+            else s["text"]
+        )
         for s in information["spans"]
     )

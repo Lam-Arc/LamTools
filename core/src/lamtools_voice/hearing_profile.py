@@ -60,7 +60,7 @@ def _save(path, values):
     path.write_bytes(protect(data.getvalue()))
 
 
-def create(dst, assets, models, target, background):
+def create(dst, assets, models, target, background, *, voice_range=False):
     if dst.exists():
         raise FileExistsError("Profile exists. Choose an unused output directory.")
     if len(target) != 3 or not 1 <= len(background) <= 8:
@@ -86,6 +86,7 @@ def create(dst, assets, models, target, background):
     with TemporaryDirectory(dir=dst.parent) as folder:
         stage = Path(folder) / "profile"
         stage.mkdir()
+        addon = {}
         for i, name in enumerate(SPEAKER_MODELS):
             copy = stage / name
             copy.parent.mkdir(exist_ok=True)
@@ -96,9 +97,21 @@ def create(dst, assets, models, target, background):
             params = fit(enrolled, contrast)
             _save(stage / f"trial{i}.dat", params)
             _save(stage / f"read{i}.dat", {"center": params["owner"]})
+            if voice_range:
+                from .hearing_range import make_centers
+
+                addon[f"positive{i}"] = make_centers(model, pos, embed)
+                addon[f"contrast{i}"] = make_centers(model, neg, embed)
+                addon[f"read{i}"] = params["owner"]
             del model
+        if voice_range:
+            from .hearing_range import FILENAME
+
+            _save(stage / FILENAME, addon)
         # Re-open both models and decrypt both sets before making the profile visible.
-        Tracker(api, stage)
+        loaded = Tracker(api, stage)
+        if voice_range and loaded.range_banks is None:
+            raise ValueError("Range profile verification failed")
         stage.rename(dst)
 
 
@@ -109,8 +122,20 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--target", type=Path, nargs=3, required=True)
     parser.add_argument("--background", type=Path, nargs="+", required=True)
+    parser.add_argument(
+        "--voice-range",
+        action="store_true",
+        help="Build encrypted alternate-pitch references during enrollment",
+    )
     opt = parser.parse_args()
-    create(opt.output, opt.assets, opt.models, opt.target, opt.background)
+    create(
+        opt.output,
+        opt.assets,
+        opt.models,
+        opt.target,
+        opt.background,
+        voice_range=opt.voice_range,
+    )
     print("Profile created and re-opened under this Windows account.")
 
 

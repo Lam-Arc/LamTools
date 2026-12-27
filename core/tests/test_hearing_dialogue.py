@@ -284,3 +284,47 @@ def test_duplicate_keys_are_invalid_in_both_scores():
     raw = '{"action":"open","target":"甲","action":"wait","target":""}'
     assert dialogue.action(raw) == "invalid"
     assert dialogue._decode(raw) == ("invalid", ["malformed_output"])
+
+
+def test_background_variant_uses_speaker_metadata_and_preserves_nested_literals():
+    turns = []
+
+    def record(messages):
+        turns.append(messages[-1]["content"])
+        return '{"action":"wait","target":""}'
+
+    case = {
+        "id": "speaker-fields",
+        "events": [
+            ["mixed", [["other", "【用户】别走"], ["user", "再想想"]], "wait"],
+            ["user", "【其他人】是我举的例子", "wait"],
+            ["unknown", "有人在说话", "wait"],
+        ],
+    }
+    result = dialogue.evaluate(case, record, variant="background")
+    assert result["audit_exact"]
+    assert turns == [
+        "【其他人】（旁人谈话，仅作背景）「【用户】别走」 【用户】再想想",
+        "【用户】【其他人】是我举的例子",
+        "【未确定】有人在说话",
+    ]
+
+
+def test_background_keeps_labels_and_never_changes_the_underlying_action():
+    from lamtools_voice.hearing import context_text
+
+    m = {
+        "start_ms": 0,
+        "end_ms": 500,
+        "boundary": "native_endpoint",
+        "spans": [
+            {"role": "other", "confidence": "low", "text": "再等一下", "start_ms": 0}
+        ],
+    }
+    assert (
+        context_text("再等一下", m, quote_background=True)
+        == "【其他人·低置信】（旁人谈话，仅作背景）「再等一下」"
+    )
+    assert context_text("再等一下", m) == "【其他人·低置信】再等一下"
+    assert context_text("原样", None, quote_background=True) == "原样"
+    assert m["spans"][0]["text"] == "再等一下"
