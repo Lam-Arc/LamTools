@@ -149,3 +149,24 @@ def test_change_of_speaker_cannot_borrow_all_votes_from_one_side():
         assert v.adjust(point, rows()[2:]) == point
         assert v.adjust(point, rows()[:3]) == point
         assert v.adjust(point, rows()[:2] + rows()[3:]) == point
+
+
+def test_alternate_pitch_does_not_override_stronger_unshifted_background():
+    # user:“朋友插话时，它知道那是朋友”+(背景原声也必须与每个变调候选竞争)
+    def centers(first):
+        return np.array([[x, np.sqrt(1 - x * x)] for x in first], dtype="f")
+
+    x = np.array([1, 0], dtype="f")
+    owner = centers([0.26, 0.15, 0.54, 0.22, 0.28])
+    for strongest in (0, 1, 3, 4):
+        scores = [0.2] * 5
+        scores[strongest] = 0.61
+        evidence = v.measure(owner, centers(scores), x)
+        assert evidence[1][2] < 0
+        obs = [(t, head, evidence) for t, head, _ in rows()]
+        line = [(320, "other"), (480, "unknown")]
+        assert v.adjust(line, obs) == line
+    separated = v.measure(owner, centers([0.2] * 5), x)
+    assert v.adjust(
+        [(320, "other")], [(t, head, separated) for t, head, _ in rows()]
+    ) == [(320, "user")]

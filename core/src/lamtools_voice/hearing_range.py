@@ -41,9 +41,10 @@ def make_centers(head, clips, embed):
 
 def measure(owner, background, vector):
     x = owner @ vector
-    y = background @ vector
+    # user:“朋友插话时，它知道那是朋友”+(比较所有背景参照，避免旁人原声被当成变调的本人)
+    best_background = np.max(background @ vector)
     return tuple(
-        (float(x[i]), float(x[i] - x[0]), float(x[i] - y[i]))
+        (float(x[i]), float(x[i] - x[0]), float(x[i] - best_background))
         for i in range(1, len(RATIOS))
     )
 
