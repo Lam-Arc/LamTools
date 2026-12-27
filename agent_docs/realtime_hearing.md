@@ -1,6 +1,6 @@
 # Windows 实时听觉开发交接
 
-这条分支以公开标签 `v0.4.6`（`af72a734`）为起点。第一次提交 `bcf9e5c` 对应原有的 12 文件接入补丁。后续提交是本轮新增的运行、容错和验证工作。没有替换安装版，没有改动默认模型供应商或使用设备的授权。
+这条分支以公开标签 `v0.4.6`（`af72a734`）为起点。第一次提交 `bcf9e5c` 对应原有的 12 文件接入补丁。后续包含听觉运行、容错和验证工作，以及单独提交的 Android 构建修复。没有替换安装版，没有改动默认模型供应商或使用设备的授权。
 
 ## 从哪里接手
 
@@ -8,11 +8,13 @@
 - 已有初版接入的工作副本先检查 `git status`，保留原有未提交工作。仅提取 `bcf9e5c` 之后的增量。在目标目录用 `git apply --check` 检查，避免重复套用初版。以下命令从本分支的仓库根目录运行，输出位置可自行选择。
 
 ```powershell
-git diff --binary --output=../hearing-increment.patch bcf9e5c HEAD
-git diff --binary --output=../hearing-full.patch af72a734 HEAD
+$voice = @(".", ":(exclude)core/android-host/**", ":(exclude)core/android-runtime/**", ":(exclude)core/ui/android/**")
+git diff --binary --output=../hearing-increment.patch bcf9e5c HEAD -- @voice
+git diff --binary --output=../hearing-full.patch af72a734 HEAD -- @voice
 ```
 
-- 新版 Sunday 需要移植。对照公开 `v0.4.14` 的原有文件，第一版补丁在五个文件不能直接应用。以 0.4.6 为共同基准进行文件级三方合并预检时，当前分支涉及的十份既有文件中有五份需要处理冲突，见下表。仅核对源码，未构建新版。
+- 上面两条只提取 Windows 听觉及验证文件，两份补丁按基线二选一。Android 构建修改留在原分支，不要求合作者一并采用。
+- 新版 Sunday 需要移植。对照公开 `v0.4.14` 的原有文件，第一版补丁在五个文件不能直接应用。以 0.4.6 为共同基准进行文件级三方合并预检时，Windows 听觉改动所涉及的十份既有文件中有五份需要处理冲突，见下表。仅核对源码，未构建新版。
 - 回退时退出独立工作树，切回原版本。需要在已应用补丁的独立副本撤销时，先对同一份补丁运行 `git apply -R --check`，无冲突再用 `git apply -R`。不改写共享分支历史。测试档案与源码分开保存。
 
 |移植位置|应保留的行为|
@@ -82,3 +84,41 @@ python -B core/scripts/hearing_dialogue.py --port $env:HEARING_TEST_PORT
 ```
 
 每轮只记录一个打开、搜索或等待的模拟选择，动作名没有执行接口。比较每个动作的时点、顺序、目标和次数，空白会话单列。站名统一大小写、空格和常见别称，搜索词保持原样。`--variant ab` 使用同一模型比较原始提示和附带已完成操作记录的提示。操作记录只取该模型在之前各轮的实际选择。两种提示都不含期望动作、预期站点或说话对象答案。`audit_exact` 额外核对搜索站点、输出格式和带多余目标的等待动作。这个实验不覆盖真实桌面和任意生产模型。
+
+## 如何测量等待时间
+
+给 `hearing_smoke.py` 加 `--metrics` 和一个未使用的本地文件名，即可保存统计。测试音频应为单声道、非空、16 位 PCM WAV。该检查仍会重复投递每个提交并核对去重、模拟队列和临时日志。报告不包含录音、文字、文件路径或声纹。测量只作用在本次检查的进程内，不改变应用协议。
+
+```powershell
+$report = Join-Path $env:HEARING_TEST_ROOT "paced-metrics.json"
+python -B core/scripts/hearing_smoke.py --assets "$env:HEARING_ASSETS" --wav "$env:HEARING_WAV" --profile-root "$env:HEARING_TEST_ROOT" --real --metrics "$report"
+```
+
+- `--real` 按采样时钟等到每包收齐再发送。去掉它会加速回放，此时和真实日程相关的字段为空。尾包不补成整包，超时预算按各包的实际音频长度计算。
+- `first_preview_audio_ms` 和 `first_preview_wall_ms` 从最近一次引擎重置或开流起算，包括发言前的静音。只有非空草稿才算预览。原生提交没有经过草稿时不会多计一次。
+- `packet_send_to_response_ms` 是送入听写服务到收到答复的耗时。`native_endpoint_to_receipt_ms` 从引擎返回真实停顿到模拟队列的首次回执，包含等待同包声纹的时间。`response_to_receipt_ms` 只算收到听写答复到回执的这一段。三者都不能替代实际发话结束到助手回答的延迟。
+- `send_lag_ms` 记录超过计划喂入时刻的时间，超过 160 ms 计为一段积压，恢复到 30 ms 内结束。`completion_lag_ms` 还包括当前包的处理开销。整体和每 60 秒分段列出分布及可用的父子进程资源采样。资源字段不可读时为空，采样峰值可能漏掉两个时点之间的变化。
+
+## 三人合成对话
+
+`core/scripts/hearing_synthetic.py` 让两次实现使用同一批声音。它仅使用 Windows 合成流或单独提供的 WAV，测试不用麦克风，不会播放语音或控制电脑。注册语料和测试语料分开。语义测试需要自行提供断开真实工具的回环模型，只在最后一步调用。不要在源码目录里存储生成的文件，尤其不要公开 `trace.json` 和 `actions.json`，它们包含文字。
+
+需要三个不同的中文语音。生成步骤依赖可选的 Python 包 `winrt-Windows.Media.SpeechSynthesis`、`winrt-Windows.Storage.Streams`、`winrt-Windows.Foundation` 和 `winrt-Windows.Foundation.Collections`。如已备齐 `hearing_synthetic_cases.py` 指定的同名 16 kHz 单声道 PCM16 WAV，可从 `assemble` 开始。下面的三个序号依次对应注册人、同伴一和同伴二，请根据 `voices` 输出选择。使用一个新的私有工作目录，保留已生成的音频和清单，比较时改用新的 `--out` 目标。
+
+```powershell
+$tool = "core/scripts/hearing_synthetic.py"
+$source = (Resolve-Path .).Path
+$work = Join-Path $env:HEARING_TEST_ROOT "synthetic"
+python -B $tool voices
+python -B $tool render --voices 1 0 2 --out "$work\clips"
+python -B $tool assemble --clips "$work\clips" --out "$work\data"
+python -B $tool enroll --source $source --assets "$env:HEARING_ASSETS" --models "$env:HEARING_MODELS" --data "$work\data" --out "$work\profile"
+python -B $tool replay --source $source --assets "$env:HEARING_ASSETS" --data "$work\data" --profile "$work\profile" --out "$work\registered" --label registered
+python -B $tool replay --source $source --assets "$env:HEARING_ASSETS" --data "$work\data" --out "$work\unregistered" --label unregistered
+python -B $tool compare "$work\registered\trace.json" "$work\unregistered\trace.json"
+python -B $tool simulate --source $source --port $env:HEARING_TEST_PORT --data "$work\data" --trace "$work\registered\trace.json" --out "$work\actions.json"
+```
+
+`replay` 默认加速，可用 `--paced` 按原速回放。字错和只在匹配字符上计算的三类身份混淆分开报告，标明可对齐字数与覆盖率。换人时要求前后两种身份都匹配，允许 500 ms 时间偏差。声纹中途失效时，`profile_lost_at_ms` 记录首次退化的时刻。停止尾句的可见文字与已提交部分分开计分。
+
+`simulate` 使用 `HEARING_TEST_KEY`（如果需要），向 127.0.0.1 上指定的端口依次发送实际识别结果和单独的参考文字对照。对照也只在观察到的端点提供此前已结束的参考发言。动作答案和目标站点只留在评分端。顺序与时机以端点所在音频时钟计算，早于参考语句结束或晚于结束 4 秒会标记。另列模型实际响应耗时。每轮只能提议一个动作，没有调用，或无法在每个请求结束后的 4 秒内给所有请求按顺序各分配一个独立端点时，单独模型评价 `ok` 为空。整条链路的 `sequence_ok` 仍记录迟到、漏做和多做等问题。动作 JSON 中的重复字段按格式错误计分。合成实验不能替代真实房间、不同麦克风和实际游戏的测试。

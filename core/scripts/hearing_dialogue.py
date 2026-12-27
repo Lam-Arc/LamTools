@@ -40,10 +40,17 @@ def cases():
     )
 
 
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate action field")
+    return fields
+
+
 def action(raw):
     """Return the legacy normalized action string used by the baseline score."""
     try:
-        value = json.loads(raw)
+        value = json.loads(raw, object_pairs_hook=_unique_fields)
     except (ValueError, TypeError):
         return "invalid"
     if (
@@ -72,7 +79,7 @@ def _decode(raw):
     if raw is None or raw == "":
         return "invalid", ["missing_output"]
     try:
-        value = json.loads(raw)
+        value = json.loads(raw, object_pairs_hook=_unique_fields)
     except (ValueError, TypeError):
         return "invalid", ["malformed_output"]
     if (

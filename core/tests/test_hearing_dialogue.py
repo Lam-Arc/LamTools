@@ -278,3 +278,9 @@ def test_ab_cli_reuses_the_same_loopback_configuration(monkeypatch, capsys):
     active_prompts = " ".join(prompt for _, prompt in calls[one_run:])
     assert "已完成模拟操作" not in baseline_prompts
     assert "已完成模拟操作" in active_prompts
+
+
+def test_duplicate_keys_are_invalid_in_both_scores():
+    raw = '{"action":"open","target":"甲","action":"wait","target":""}'
+    assert dialogue.action(raw) == "invalid"
+    assert dialogue._decode(raw) == ("invalid", ["malformed_output"])
