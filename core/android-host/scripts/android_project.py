@@ -745,7 +745,16 @@ def read_apk_attestation(apk: Path) -> dict[str, str] | None:
     return identity
 
 
-def android_input_sha256() -> str:
+def binding_outputs() -> set[Path]:
+    # Wry and Tauri populate this directory during the first native compilation.
+    generated = JAVA_ROOT / "com/lamtools/sunday/core/generated"
+    return {generated / name for name in (
+        "Ipc.kt", "Logger.kt", "PermissionHelper.kt", "Rust.kt", "RustWebChromeClient.kt",
+        "RustWebView.kt", "RustWebViewClient.kt", "WryActivity.kt", "proguard-wry.pro", "TauriActivity.kt",
+    )}
+
+
+def android_input_sha256(*, omit_for_comparison: set[Path] | None = None) -> str:
     core = APP_DIR.parent
     native = APP_DIR / "src-tauri"
     front = core / "ui/dist-android-app"
@@ -768,6 +777,10 @@ def android_input_sha256() -> str:
                 continue
             if path.is_symlink():
                 raise ValueError(f"unattested Android build input is a symlink: {path}")
+            # This comparison can only decide whether to discard and rebuild.
+            # Every stamp and every APK verification hashes all files.
+            if omit_for_comparison and path in omit_for_comparison:
+                continue
             with path.open("rb") as source:
                 file_hash = hashlib.file_digest(source, "sha256").digest()
             digest.update(path.relative_to(core).as_posix().encode("utf-8"))
@@ -896,7 +909,8 @@ def check_runtime_matches_core(env: dict[str, str], target: str) -> int:
     return EXIT_OK
 
 
-def build(env: dict[str, str], debug: bool, target: str, timeout: int, *, artifact: list[Path] | None = None) -> int:
+def build(env: dict[str, str], debug: bool, target: str, timeout: int, *,
+          artifact: list[Path] | None = None, _retry_digest: str | None = None) -> int:
     fix_generated_node_path()
     # user:“桌面端如果更新，手机端应该能够做到无需独立维护自动同步升级”+(先比对
     # 运行时里的核心版本，把“界面新、后端旧”挡在打包之前)。
@@ -928,7 +942,10 @@ def build(env: dict[str, str], debug: bool, target: str, timeout: int, *, artifa
         "abi": env["SUNDAY_RT_ABI"],
     }
     try:
+        missing = {path for path in binding_outputs() if not path.exists() and not path.is_symlink()}
         supplied["inputSha256"] = android_input_sha256()
+        if _retry_digest is not None and supplied["inputSha256"] != _retry_digest:
+            return fail(EXIT_BUILD, "Android inputs changed before the rebuild")
         from tempfile import NamedTemporaryFile
 
         stamp.parent.mkdir(parents=True, exist_ok=True)
@@ -947,7 +964,14 @@ def build(env: dict[str, str], debug: bool, target: str, timeout: int, *, artifa
     if code != EXIT_OK:
         return code
     try:
-        if android_input_sha256() != supplied["inputSha256"]:
+        after = android_input_sha256()
+        if after != supplied["inputSha256"]:
+            # user:“针对性处理一下”+(丢弃首次生成绑定时的产物，仅在其他输入都未变时重新打戳构建一次)
+            created = {path for path in missing if path.is_file() and not path.is_symlink()}
+            if (_retry_digest is None and created
+                    and android_input_sha256(omit_for_comparison=created) == supplied["inputSha256"]):
+                say(f"discarding first APK after generating {len(created)} bindings; rebuilding with full input identity")
+                return build(env, debug, target, timeout, artifact=artifact, _retry_digest=after)
             return fail(EXIT_BUILD, "Android inputs changed while Gradle was building; output was not accepted")
     except (OSError, ValueError) as error:
         return fail(EXIT_BUILD, f"cannot recheck Android build inputs: {error}")
