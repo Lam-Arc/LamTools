@@ -88,6 +88,37 @@ def display(reply):
     return context_text(text, info) + " ||"
 
 
+class EnhancementAudit:
+    # user:“核心识别效果没有任何变化”+(区分增强未加载、已加载但未调用和运行中降级)
+    def __init__(self, session):
+        self.calls = 0
+        if session.review is not None:
+            decode = session.review.decode
+
+            def counted(samples):
+                self.calls += 1
+                return decode(samples)
+
+            session.review.decode = counted
+
+    @staticmethod
+    def state(session):
+        return (
+            bool(getattr(session.tracker, "range_banks", None)),
+            bool(session.review and session.review.enabled),
+        )
+
+    def ready(self, session):
+        return all(self.state(session))
+
+    def summary(self, session):
+        bank, review = self.state(session)
+        return (
+            f"voice_range={'on' if bank else 'off'} "
+            f"review={'on' if review else 'off'} review_calls={self.calls}"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -131,7 +162,14 @@ def main():
         action="store_true",
         help="Test causal steady-background attenuation on a 16 kHz WAV without reference audio",
     )
+    parser.add_argument(
+        "--require-enhancements",
+        action="store_true",
+        help="For WAV comparisons, require both optional features and count review attempts",
+    )
     args = parser.parse_args()
+    if args.require_enhancements and not args.wav:
+        parser.error("--require-enhancements requires --wav")
     if args.steady_noise and (not args.wav or args.reference):
         parser.error("--steady-noise requires --wav without --reference")
     if args.multipath and not args.reference:
@@ -148,6 +186,9 @@ def main():
     if tracker is None:
         print("No usable enrollment. All speakers are unknown.", file=sys.stderr)
     session = Hearing(engine, vad, tracker, multipath=args.multipath)
+    audit = EnhancementAudit(session) if args.require_enhancements else None
+    if audit and not audit.ready(session):
+        parser.error("Required enhancements unavailable: " + audit.summary(session))
     costs = []
     commits = 0
     received = 0
@@ -222,6 +263,10 @@ def main():
             if stopped():
                 break
         tail = display(session.finish_session())
+    if audit:
+        if not audit.ready(session):
+            parser.error("Enhancement lost during replay: " + audit.summary(session))
+        print(audit.summary(session), file=sys.stderr)
     if tail and not args.metrics_only:
         print(tail)
     if costs:

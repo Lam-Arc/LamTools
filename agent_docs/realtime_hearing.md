@@ -9,9 +9,9 @@
 
 ```powershell
 $voice = @(".", ":(exclude)core/android-host/**", ":(exclude)core/android-runtime/**", ":(exclude)core/ui/android/**")
-git diff --binary --output=../hearing-phase2.patch a4fa4440 HEAD -- @voice
-git diff --binary --output=../hearing-increment.patch bcf9e5c HEAD -- @voice
-git diff --binary --output=../hearing-full.patch af72a734 HEAD -- @voice
+git diff --binary --full-index --output=../hearing-phase2.patch a4fa4440 HEAD -- @voice
+git diff --binary --full-index --output=../hearing-increment.patch bcf9e5c HEAD -- @voice
+git diff --binary --full-index --output=../hearing-full.patch af72a734 HEAD -- @voice
 ```
 
 - 上面三条只提取 Windows 听觉及验证文件，按工作副本当前状态选一份。已完整接入上一轮 `a4fa4440` 听觉代码时用 `phase2`，已含 12 个初版文件时用 `increment`，干净 `v0.4.6` 用 `full`。Android 构建修改留在原分支，不要求合作者一并采用。
@@ -78,6 +78,16 @@ python -B core/scripts/hearing_smoke.py --assets "$env:HEARING_ASSETS" --wav "$e
 使用上面的注册命令并加 `--voice-range`，输出到新的私有目录。注册时对三份本人录音和背景对照分别提取原声以及上、下 2 和 4 个半音的短窗参照。重采样会同时改变音高与时长，不能替代真实耳语、距离变化或换麦克风录音。附加文件 `range-v1.dat` 使用当前 Windows 账户的 DPAPI 加密，并与本次注册的两个原声中心绑定。不能把其他人的扩展档案混用。旧档案缺少该文件、附加文件不完整或绑定不匹配时保留原声纹识别。
 
 运行时复用当前两种声纹模型已算出的短窗向量。只有两种模型对同一个偏移量给出一致证据，得分高于所有音高的背景参照并留有余量，而且当前窗口本身和前后两侧都有支持，才考虑调整。明确标成旁人时比未确定需要更多连续证据。扩展参照改变说话人归属时只能标低置信。人声相似、真实多人重叠和回放本人录音仍有误认风险。
+
+### 确认两项增强确实启用
+
+在准备好下方的补听资源并完成带 `--voice-range` 的新注册后，使用同一段未参与注册的 WAV 进行对照。以下命令中的 `HEARING_TEST_ROOT` 要指向新档案所在的根目录，`HEARING_WAV` 指向测试音频。只检查配置和计时可保留 `--metrics-only`。需要逐字对照时去掉它，并把输出留在本机。
+
+```powershell
+python -B core/scripts/hearing_replay.py --assets "$env:HEARING_ASSETS" --profile-root "$env:HEARING_TEST_ROOT" --wav "$env:HEARING_WAV" --real --require-enhancements --metrics-only
+```
+
+`--require-enhancements` 仅用于 WAV 回放。缺少任一增强会在开始前失败，回放中降级会在结束时报告失败。两者均可用时，标准错误流会输出 `voice_range=on review=on review_calls=N`。最后一项计的是补听尝试次数。为零时没有触发补听，即使触发也可能保留原字。此检查不更改主程序配置。使用旧档案和不带补听资源的模型目录作为基线对照时去掉这个参数。
 
 ### 在原生停顿时补听
 

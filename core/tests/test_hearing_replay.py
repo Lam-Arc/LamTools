@@ -254,3 +254,122 @@ def test_noise_option_is_limited_to_unmixed_file_trials(args, monkeypatch, capsy
         app.main()
     assert exc.value.code == 2
     assert "--steady-noise requires" in capsys.readouterr().err
+
+
+def test_check_replay_separates_loaded_and_used(capsys):
+    from types import SimpleNamespace
+
+    calls = []
+
+    def decode(x):
+        calls.append(x)
+        return "试"
+
+    session = SimpleNamespace(
+        tracker=SimpleNamespace(range_banks=[object(), object()]),
+        review=SimpleNamespace(enabled=True, decode=decode),
+    )
+    audit = app.EnhancementAudit(session)
+    assert audit.ready(session)
+    assert audit.summary(session) == "voice_range=on review=on review_calls=0"
+    assert session.review.decode([1]) == "试"
+    assert calls == [[1]]
+    session.review.enabled = False
+    assert not audit.ready(session)
+    assert audit.summary(session) == "voice_range=on review=off review_calls=1"
+    session.tracker = None
+    assert audit.summary(session) == "voice_range=off review=off review_calls=1"
+    assert not capsys.readouterr().out
+
+
+def test_check_missing_enhancements_fails_before_reading_audio(
+    monkeypatch, capsys, tmp_path
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(app, "recognizer", lambda *a, **k: (None, None, None))
+    monkeypatch.setattr(
+        app, "Hearing", lambda *a, **k: SimpleNamespace(tracker=None, review=None)
+    )
+    monkeypatch.setattr(
+        app.sys,
+        "argv",
+        [
+            "hearing_replay",
+            "--assets",
+            str(tmp_path),
+            "--wav",
+            str(tmp_path / "not-opened.wav"),
+            "--require-enhancements",
+            "--metrics-only",
+        ],
+    )
+    with pytest.raises(SystemExit) as caught:
+        app.main()
+    output = capsys.readouterr()
+    assert caught.value.code == 2 and not output.out
+    assert "voice_range=off review=off" in output.err
+    assert "not-opened" not in output.err
+
+
+def test_check_replay_refuses_mic_before_loading_models(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(
+        app.sys,
+        "argv",
+        [
+            "hearing_replay",
+            "--assets",
+            str(tmp_path),
+            "--mic",
+            "--require-enhancements",
+        ],
+    )
+    with pytest.raises(SystemExit) as caught:
+        app.main()
+    assert caught.value.code == 2 and "requires --wav" in capsys.readouterr().err
+
+
+def test_required_review_fails_if_decoder_drops_during_feed(
+    monkeypatch, capsys, tmp_path
+):
+    from types import SimpleNamespace
+
+    src = tmp_path / "silence.wav"
+    with wave.open(str(src), "wb") as f:
+        f.setparams((1, 2, 16000, 0, "NONE", ""))
+        f.writeframes(bytes(5120))
+    row = {"text": "", "speech_events": [], "turn_done": ""}
+    session = SimpleNamespace(
+        tracker=SimpleNamespace(range_banks=[object(), object()]),
+        review=SimpleNamespace(enabled=True, decode=lambda audio: ""),
+        finish_session=lambda: row,
+    )
+
+    def feed(block, rate, reference):
+        session.review.decode(block)
+        session.review.enabled = False
+        return row
+
+    session.feed = feed
+    monkeypatch.setattr(
+        app, "recognizer", lambda *a, **k: (None, None, session.tracker)
+    )
+    monkeypatch.setattr(app, "Hearing", lambda *a, **k: session)
+    monkeypatch.setattr(
+        app.sys,
+        "argv",
+        [
+            "hearing_replay",
+            "--assets",
+            str(tmp_path),
+            "--wav",
+            str(src),
+            "--require-enhancements",
+            "--metrics-only",
+        ],
+    )
+    with pytest.raises(SystemExit) as caught:
+        app.main()
+    cap = capsys.readouterr()
+    assert caught.value.code == 2 and not cap.out
+    assert "voice_range=on review=off review_calls=1" in cap.err
