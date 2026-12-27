@@ -43,6 +43,16 @@ def wave_blocks(stream):
         yield np.frombuffer(raw, "<i2").astype("f") / 32768
 
 
+def noise_filter(rate):
+    # user:“消耗开销也不大”+(逐包处理稳定背景声，不等后续音频，不补齐尾包)
+    if rate != 16000:
+        raise ValueError("Steady noise trials require 16 kHz WAV input")
+    from hearing_noise import PACKET, Frontend
+
+    frontend = Frontend()
+    return lambda block: frontend.process(block) if len(block) == PACKET else block
+
+
 def display(reply):
     info = reply.get("hearing")
     events = reply["speech_events"]
@@ -116,7 +126,14 @@ def main():
         action="store_true",
         help="Try sparse room reflection cancellation with a synchronized WAV reference",
     )
+    parser.add_argument(
+        "--steady-noise",
+        action="store_true",
+        help="Test causal steady-background attenuation on a 16 kHz WAV without reference audio",
+    )
     args = parser.parse_args()
+    if args.steady_noise and (not args.wav or args.reference):
+        parser.error("--steady-noise requires --wav without --reference")
     if args.multipath and not args.reference:
         parser.error("--multipath requires --reference")
     if args.mic and (args.reference or args.real):
@@ -137,10 +154,15 @@ def main():
     with ExitStack() as stack:
         stopped = stack.enter_context(stop_on_interrupt())
         reference = None
+        attenuate = None
         if args.wav:
             src = stack.enter_context(wave.open(str(args.wav), "rb"))
             rate = src.getframerate()
             blocks = wave_blocks(src)
+            if args.steady_noise:
+                if rate != 16000:
+                    parser.error("--steady-noise requires 16 kHz WAV input")
+                attenuate = noise_filter(rate)
             if args.reference:
                 ref = stack.enter_context(wave.open(str(args.reference), "rb"))
                 if ref.getframerate() != rate or ref.getnframes() != src.getnframes():
@@ -184,6 +206,8 @@ def main():
             if stopped():
                 break
             tick = time.perf_counter()
+            if attenuate is not None:
+                block = attenuate(block)
             reply = session.feed(
                 block.tolist(), rate, next(reference) if reference is not None else None
             )

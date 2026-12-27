@@ -199,3 +199,58 @@ def test_draft_bounds_unicode_width_and_cleans_up_when_interrupted(monkeypatch):
         assert len(s.getvalue().strip()) <= 15
         raise RuntimeError("disconnect")
     assert s.getvalue().endswith("\r")
+
+
+def test_optional_noise_reduction_stays_causal_and_leaves_partial_tail_intact(
+    monkeypatch,
+):
+    import numpy as np
+
+    monkeypatch.syspath_prepend(str(Path(app.__file__).parent))
+    rng = np.random.default_rng(858)
+    x = rng.normal(0, 0.02, 2560 * 25).astype("f")
+    y = x.copy()
+    cut = 2560 * 12 + 73
+    y[cut:] *= 8
+
+    def process(data):
+        f = app.noise_filter(16000)
+        return np.concatenate(
+            [f(data[i : i + 2560]) for i in range(0, len(data), 2560)]
+        )
+
+    out = process(x)
+    assert out.shape == x.shape and out.dtype == x.dtype
+    np.testing.assert_array_equal(out[:cut], process(y)[:cut])
+    np.testing.assert_array_equal(out, process(x))
+    np.testing.assert_array_equal(out[:5120], x[:5120])
+    assert np.mean(out[32000:] ** 2) < np.mean(x[32000:] ** 2)
+    np.testing.assert_array_equal(process(x[:-1])[-2559:], x[-2560:-1])
+    with pytest.raises(ValueError, match="16 kHz"):
+        app.noise_filter(48000)
+    bad = x[:2560].copy()
+    bad[3] = np.nan
+    with pytest.raises(ValueError):
+        app.noise_filter(16000)(bad)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--mic"],
+        ["--wav", "unused.wav", "--reference", "ref.wav"],
+    ],
+)
+def test_noise_option_is_limited_to_unmixed_file_trials(args, monkeypatch, capsys):
+    import sys
+
+    monkeypatch.setattr(
+        sys, "argv", ["replay", "--assets", ".", "--steady-noise", *args]
+    )
+    monkeypatch.setattr(
+        app, "recognizer", lambda *a, **kw: pytest.fail("model started")
+    )
+    with pytest.raises(SystemExit) as exc:
+        app.main()
+    assert exc.value.code == 2
+    assert "--steady-noise requires" in capsys.readouterr().err
