@@ -15,7 +15,8 @@ git diff --binary --full-index --output=../hearing-full.patch af72a734 HEAD -- @
 ```
 
 - 上面三条只提取 Windows 听觉及验证文件，按工作副本当前状态选一份。已完整接入上一轮 `a4fa4440` 听觉代码时用 `phase2`，已含 12 个初版文件时用 `increment`，干净 `v0.4.6` 用 `full`。Android 构建修改留在原分支，不要求合作者一并采用。
-- 已接入 `8d881b8e` 时，后续的多麦克风离线实验可独立取用。在本分支运行 `git diff --binary --full-index --output=../hearing-array.patch 8d881b8e HEAD -- core/scripts/hearing_spatial.py core/tests/test_hearing_spatial.py agent_docs/realtime_hearing.md`，只包含工具、测试和说明。
+- 已接入 `8d881b8e` 时，在本分支运行 `git diff --binary --full-index --output=../hearing-offline.patch 8d881b8e HEAD -- @voice`，一起取得多麦与单麦实验工具、测试和说明。`$voice` 使用上面的排除列表。
+- 已接入 `75ebd4e7` 时，只取单麦增量。运行 `git diff --binary --full-index --output=../hearing-mono.patch 75ebd4e7 HEAD -- agent_docs/realtime_hearing.md core/scripts/hearing_focus.py core/scripts/hearing_scene.py core/tests/test_hearing_focus.py core/tests/test_hearing_scene.py`。
 - 新版 Sunday 需要移植。对照公开 `v0.4.14` 的原有文件，第一版补丁在五个文件不能直接应用。以 0.4.6 为共同基准进行文件级三方合并预检时，Windows 听觉改动所涉及的十份既有文件中有五份需要处理冲突，见下表。仅核对源码，未构建新版。
 - 回退时退出独立工作树，切回原版本。需要在已应用补丁的独立副本撤销时，先对同一份补丁运行 `git apply -R --check`，无冲突再用 `git apply -R`。不改写共享分支历史。测试档案与源码分开保存。
 
@@ -181,3 +182,63 @@ python -B core/scripts/hearing_spatial.py --wav "$d/test.wav" --solo "$d/solo.wa
 实现比较本人独说和混合声音在各频带的空间相关性，参考[复数角度中心高斯分布](https://ris.uni-paderborn.de/download/12874/12925/ICASSP_2019_Drude_Paper.pdf)的方向似然，用当前帧和上一帧的证据衰减第一路的部分频带。它不生成其他人的独立音轨。测试时分开看本人文字的增删替换、旁人误认、含本人重叠、本人独说以及旁人上下文。处理后背景变小也可能伴随本人漏字。只保留有利的识别结果会高估效果。
 
 本工具只供离线比较。另留的两场公开会议更换了参会者，房间编号与开发样本有重复。五对等强数字混合录音的波形指标 SI-SDR 提升中位数约为双路 0.61 dB、八路 1.88 dB，均未达到预设的 3 dB。两场使用同场较早的独说片段校准，原始音频来源为 [AliMeeting](https://www.openslr.org/119/)。场地、位置及发言人变化都可能影响结果。不要用这条支路替换原声。撤回时停止使用此工具，原有听写不依赖其输出。中断或磁盘写入失败可能留下不完整的新 WAV，请换一个新文件名重测。
+
+## 用自然对话校准单麦声纹
+
+如果本人日常说话与注册时的独白很不一样，或身边有经常被认成自己的朋友，可以用一段有权处理的真实对话做对照。以下两个实验相互独立。校准只需原有声纹运行库。全程使用本地文件，不开麦、不提交对话、不执行动作，桌面程序保持原样。
+
+先按上文建立普通档案。另选一份原始单声道 16 kHz PCM16 WAV，用播放器核实时间。在源码目录外保存 UTF-8 CSV。第一行固定为 `start_ms,end_ms,role`，后面每行写从录音起点计的整数毫秒、结束毫秒和身份。下面是格式片段。请按实际录音标注。
+
+```csv
+start_ms,end_ms,role
+2300,4680,user
+5210,7750,other
+```
+
+- 每类至少五段，按时间递增，互不重叠。每段 580 毫秒至 30 秒，所选时长合计不超过 300 秒。尽可能选不同句子，包含轻声、自然音量和语速变化。只用清楚的单人发言，跳过静音、削波、同时开口、回放本人声音和身份存疑的片段。多人混进一条标注会把错误写进新档案。
+- `user` 与原档案的登记人必须相同，`other` 可包含多位旁人。工具不会核实时间标注的身份。保留另一段没有用过的录音做比较，不要用训练段证明效果。
+- 用两个已有声纹模型提取短片段向量。对每一段按 560 毫秒步长取 960 和 1600 毫秒的窗口，窗口不会跨入下一段。用两类等权的正则化线性拟合重新估计本人中心与对比方向，不修改识别模型参数。原始朗读参照和已有的音高参照保留。短于或等于 960 毫秒的片段在两种窗口下会产生相同样本，拟合时两次计入，建议优先选较长的独立发言。输出记录切出的窗口数，其中包含重复与重叠。
+
+把 `HEARING_TEST_ROOT` 设为原测试档案的根目录，`HEARING_COMPARE_ROOT` 设为另一个私有目录。`HEARING_SCENE` 和 `HEARING_MARKS` 分别指向校准 WAV 与 CSV，`HEARING_WAV` 指向另留的比较录音。资源目录与上文一致。在仓库根目录执行。
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path core/src).Path
+$env:PYTHONUTF8 = '1'
+$prior = Join-Path $env:HEARING_TEST_ROOT 'Sunday/hearing-profile-v1'
+$target = Join-Path $env:HEARING_COMPARE_ROOT 'Sunday/hearing-profile-v1'
+python -B core/scripts/hearing_scene.py --assets "$env:HEARING_ASSETS" --profile "$prior" --wav "$env:HEARING_SCENE" --marks "$env:HEARING_MARKS" --output "$target"
+if ($LASTEXITCODE) { throw '请先检查校准文件和输出位置' }
+foreach ($root in @($env:HEARING_TEST_ROOT, $env:HEARING_COMPARE_ROOT)) {
+    python -B core/scripts/hearing_replay.py --assets "$env:HEARING_ASSETS" --profile-root "$root" --wav "$env:HEARING_WAV" --real
+    if ($LASTEXITCODE) { throw '回放中断' }
+}
+```
+
+输出必须是全新的档案目录，不能放在原档案内。工具回读档案后才将新目录放到指定位置。只有当前 Windows 账户可以解密其中的个人参数。不要上传录音、标注、档案、听写结果。核对双方有效档案都已加载，如果原来有音高和补听资源，两次回放都可加 `--require-enhancements`。请逐句看谁说了什么、旁人误认和本人漏判。换房间、设备、用户和朋友后要重新核对。要回退，继续给回放命令传原来的 `--profile-root`。
+
+## 单麦目标声音试听
+
+若想知道从一支麦克风的混音里能单独听到多少本人声音，可另做这项实验。保留原声中的其他人和上下文。工具只生成两条时间对齐的音轨和统计，不判断说话人，不提供操作授权。请从小音量试听。
+
+模型来自 Arbaz Siddiqui 的 [VoxLock](https://github.com/arbazsiddiqui/voxlock)，使用固定版本的 [ONNX v2 文件](https://huggingface.co/arbazsiddiqui/voxlock/tree/6a064f44eea3181d1e14bdf677667934f6c5714a/onnx/v2)。权重由 REAL-TSE 基线继续训练而来，见作者的 [NOTICE](https://huggingface.co/arbazsiddiqui/voxlock/blob/6a064f44eea3181d1e14bdf677667934f6c5714a/NOTICE) 与 [Apache 2.0 许可](https://huggingface.co/arbazsiddiqui/voxlock/blob/6a064f44eea3181d1e14bdf677667934f6c5714a/LICENSE)。本仓库不附权重，工具不会下载。独立 Python 环境中验证过 Python 3.14、NumPy 2.4.4 和 onnxruntime 1.32.0 的 CPU 版。将以下两份文件放在 `HEARING_FOCUS_MODELS` 所指的同一目录内，加载前会检查字节数和 SHA-256。
+
+|文件|字节|SHA-256|
+|---|---:|---|
+|`enroll.onnx`|21023799|`81f305c9b7a32f13d1401f53bb4c6301826a607c9e807e60912f36ef1b9fae29`|
+|`chunk_int8.onnx`|56560589|`c50ffdc8d723fd4f91cb08889f3d0143491f95967b705f35c444a0b4afe88172`|
+
+把 `HEARING_SOLO` 设为另一份本人独说录音，至少三秒。工具从前 30 秒按 160 毫秒步长取能量最高的完整三秒。避免鼓掌、音乐、强噪声和别人插话。两份文件均为单声道 16 kHz PCM16 WAV。输出目录必须尚不存在，父目录需要已存在且位于源码仓库外。
+
+```powershell
+$pair = Join-Path $env:HEARING_TEST_ROOT 'listen-pair'
+python -B core/scripts/hearing_focus.py --models "$env:HEARING_FOCUS_MODELS" --wav "$env:HEARING_WAV" --solo "$env:HEARING_SOLO" --out "$pair"
+if ($LASTEXITCODE) { throw '请先检查模型、录音及输出目录' }
+foreach ($clip in @('original.wav', 'focused.wav')) {
+    python -B core/scripts/hearing_replay.py --assets "$env:HEARING_ASSETS" --profile-root "$env:HEARING_TEST_ROOT" --wav (Join-Path $pair $clip)
+    if ($LASTEXITCODE) { throw '回放中断' }
+}
+```
+
+两份 WAV 开头都有 384 个零样点，即 24 毫秒。默认补齐尾端，原声完整保留。需要与输入等长时加 `--same-length`，两份 WAV 都会少掉最后 24 毫秒的声音。`metrics.json` 包含处理的输入包数、耗时与削波计数。计时只覆盖带有效输入的 160 毫秒包的提取，不包含识别、入队、等待整包和说完话到回应的时间。识别器各自决定提交时刻，切勿按提交序号强行配对。
+
+用 [AliMeeting](https://www.openslr.org/119/) 三场不同参会人的第一路做离线对照，前 110 秒内登记，第 120 至 240 秒评分。为与既有多麦对照一致，输入先补 16 毫秒并等长截尾。此处两路均用 `--same-length`，另加 24 毫秒并等长截尾。按参考段中点是否落在评测范围内统计登记人文字编辑数。整句另限完全落在评测范围内的参考段，要求在时间相交的提交中连续找到同一角色的原话，允许同次提交还有其他文字。按归属到登记人的文字计算，717 个参考字的增删替换从 400 处降到 215 处，其中一场从 59 处增到 60 处。完整命中并归给登记人的一至三字短句从 5/14 降到 2/14，较长句从 4/26 降到 0/26。部分录音中工具会保留错误的说话人。**不建议直接替换原声。** 另一个单麦说话人辅助模型的本机研究结果不属于本工具。撤回时停用本工具，按上文原始 WAV 路径回放。
