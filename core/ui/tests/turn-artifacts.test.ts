@@ -194,8 +194,8 @@ function mountTurn(
       transport: createFakeTransport(fileResponse
         ? {
             status: fileResponse.status,
-            headers: fileResponse.headers ?? { 'content-type': 'text/markdown' },
-            body: fileResponse.body ?? new TextEncoder().encode('# reported'),
+            headers: fileResponse.headers ?? { 'content-type': 'application/json' },
+            body: fileResponse.body ?? new TextEncoder().encode(JSON.stringify({ exists: fileResponse.status === 200 })),
           }
         : undefined),
       messages,
@@ -213,13 +213,18 @@ async function settleFileChecks(wrapper: ReturnType<typeof mount>): Promise<void
   await wrapper.vm.$nextTick()
 }
 
-function deckKeys(wrapper: ReturnType<typeof mount>): string[] {
-  return wrapper.findAll('.message-artifacts [data-deck-item]')
-    .map(node => String(node.attributes('data-deck-item')))
+async function deckKeys(wrapper: ReturnType<typeof mount>): Promise<string[]> {
+  const toggle = wrapper.find('.message-artifacts [data-reference-toggle]')
+  if (toggle.exists() && toggle.attributes('aria-expanded') === 'false') await toggle.trigger('click')
+  return wrapper.findAll('.message-artifacts .reference-item:not(.reference-item--more)')
+    .map(node => {
+      const path = String(node.attributes('title') || '').split('\n')[1] || ''
+      return workspaceRelativeFromReportPath(path, WORK_ROOT) || path.replace(/\\/g, '/')
+    })
 }
 
 describe('本轮产出收录规则（页面级）', () => {
-  it('lists only files the turn filed into the library or named in its report', () => {
+  it('lists only files the turn filed into the library or named in its report', async () => {
     const wrapper = mountTurn({
       report: '本轮完成。产物：`reports/out.md`。',
       writes: [
@@ -231,7 +236,7 @@ describe('本轮产出收录规则（页面级）', () => {
     })
 
     expect(wrapper.find('.message-artifacts').exists()).toBe(true)
-    expect(deckKeys(wrapper).sort()).toEqual(['reports/filed.md', 'reports/out.md'])
+    expect((await deckKeys(wrapper)).sort()).toEqual(['reports/filed.md', 'reports/out.md'])
   })
 
   it('takes a report-named file that exists even when the turn never wrote it — absolute backslash', async () => {
@@ -242,7 +247,7 @@ describe('本轮产出收录规则（页面级）', () => {
     }, { status: 200 })
     await settleFileChecks(wrapper)
 
-    expect(deckKeys(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
+    expect(await deckKeys(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
   })
 
   it('takes the same file when the report spells it with forward slashes', async () => {
@@ -252,7 +257,7 @@ describe('本轮产出收录规则（页面级）', () => {
     }, { status: 200 })
     await settleFileChecks(wrapper)
 
-    expect(deckKeys(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
+    expect(await deckKeys(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
   })
 
   it('takes a report-named file written as a relative path', async () => {
@@ -262,7 +267,7 @@ describe('本轮产出收录规则（页面级）', () => {
     }, { status: 200 })
     await settleFileChecks(wrapper)
 
-    expect(deckKeys(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
+    expect(await deckKeys(wrapper)).toEqual(['lamsmoke/reported-artifact.md'])
   })
 
   it('shows nothing for a report-named path that does not exist', async () => {
@@ -273,10 +278,10 @@ describe('本轮产出收录规则（页面级）', () => {
     await settleFileChecks(wrapper)
 
     // 路径不存在就不展示，也不凭空造卡片。
-    expect(deckKeys(wrapper)).toEqual([])
+    expect(await deckKeys(wrapper)).toEqual([])
   })
 
-  it('lists the same file once when the report and the artifacts use different spellings', () => {
+  it('lists the same file once when the report and the artifacts use different spellings', async () => {
     const wrapper = mountTurn({
       report: '产物：`E:\\LamTools\\reports\\out.md`。',
       writes: [
@@ -285,6 +290,6 @@ describe('本轮产出收录规则（页面级）', () => {
       ],
     })
 
-    expect(deckKeys(wrapper)).toEqual(['reports/out.md'])
+    expect(await deckKeys(wrapper)).toEqual(['reports/out.md'])
   })
 })

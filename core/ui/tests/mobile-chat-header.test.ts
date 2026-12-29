@@ -22,6 +22,22 @@ describe('MobileChatHeader (L2)', () => {
     expect(device.attributes('data-device-state')).toBe('remote')
   })
 
+  it('reserves symmetric header edges only while tabs are visible', async () => {
+    const wrapper = mount(MobileChatHeader, {
+      props: { title: 'Sunday', deviceLabel: 'Local', tabsCount: 0 },
+      slots: { 'personal-status': '<span>Sunday</span>' },
+    })
+    expect(wrapper.classes()).not.toContain('mobile-chat-header--has-tabs')
+    await wrapper.setProps({ tabsCount: 2 })
+    expect(wrapper.classes()).toContain('mobile-chat-header--has-tabs')
+    expect(wrapper.get('.mobile-chat-header__actions').findAll('button')).toHaveLength(2)
+    await wrapper.get('[data-mobile-chat-tabs]').trigger('click')
+    expect(wrapper.emitted('tabs')).toHaveLength(1)
+    await wrapper.setProps({ tabsCount: 0 })
+    expect(wrapper.classes()).not.toContain('mobile-chat-header--has-tabs')
+    expect(wrapper.get('.mobile-chat-header__actions').findAll('button')).toHaveLength(1)
+  })
+
   it('returns to the list and opens the menu from its two ends', async () => {
     const wrapper = mount(MobileChatHeader, {
       props: { title: '会话', deviceLabel: '本机 Android', deviceState: 'local' },

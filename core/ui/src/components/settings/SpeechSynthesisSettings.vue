@@ -294,6 +294,12 @@ p,small,.voice-readiness,.preview-copy,.local-label { color:color-mix(in srgb,va
 .voice-field { display:grid; gap:6px; min-inline-size:min(200px,100%); flex:1 }
 .voice-field label { font-size:var(--type-sm); color:color-mix(in srgb,currentColor 70%,transparent) }
 .voice-field :deep(.ui-select) { width:100% }
+/* Voice selection is a secondary field, not a primary action. Keep it on
+   the settings surface palette; UiSelect also carries these tokens to its menu. */
+.voice-field,.control-field,.wav-voice {
+  --settings-control-solid:color-mix(in srgb,var(--settings-main-solid,var(--theme-main-solid)) 88%,var(--settings-main-text,var(--theme-main-text)) 12%);
+  --settings-control-text:var(--settings-main-text,var(--theme-main-text));
+}
 .voice-readiness { max-inline-size:210px; font-size:var(--type-sm); text-wrap:pretty; overflow-wrap:anywhere }
 .voice-controls { display:flex; flex-wrap:wrap; gap:28px; padding:0 24px 24px min(98px,16%) }
 .control-field { display:flex; align-items:center; gap:12px; min-inline-size:0 }

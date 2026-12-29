@@ -79,9 +79,18 @@ async def test_shared_hf_body_windows_uses_one_gid_and_real_receipt(tmp_path, mo
         nonlocal seq
         async with call_lock:
             seq+=1
-            child.stdin.write((json.dumps({"id":seq,"method":method,"params":params},ensure_ascii=False)+"\n").encode())
-            await child.stdin.drain()
-            response=json.loads(await asyncio.wait_for(child.stdout.readline(),10))
+            # Match NetworkRuntime: a sent request drains its own response
+            # even when the download pump is cancelled during shutdown.
+            async def exchange():
+                child.stdin.write((json.dumps({"id":seq,"method":method,"params":params},ensure_ascii=False)+"\n").encode())
+                await child.stdin.drain()
+                return json.loads(await asyncio.wait_for(child.stdout.readline(),10))
+            transaction = asyncio.create_task(exchange())
+            try:
+                response = await asyncio.shield(transaction)
+            except asyncio.CancelledError:
+                await asyncio.gather(transaction, return_exceptions=True)
+                raise
             assert response["id"]==seq
             if "error" in response:
                 raise ValueError(response["error"])

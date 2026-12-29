@@ -67,5 +67,7 @@ it('demonstrates the offline asset in the gallery without touching disk', async 
   const list = await localFilesRpc('libraryfs.asset.list')
   expect(list.assets).toEqual([expect.objectContaining({ missing: true, rating: 5 })])
   await localFilesRpc('libraryfs.asset.forget')
+  expect((await localFilesRpc('libraryfs.asset.list')).assets).toEqual(list.assets)
+  await localFilesRpc('libraryfs.asset.forget',{asset_ids:['gallery-offline']})
   expect((await localFilesRpc('libraryfs.asset.list')).assets).toEqual([])
 })

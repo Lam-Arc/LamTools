@@ -253,3 +253,45 @@ def test_library_notes_rpc_and_media_range_share_the_live_backend(tmp_path):
                               headers={"Range": "bytes=2-6"})
         assert response.status_code == 206
         assert response.content == b"First"
+
+
+def test_library_move_race_is_reported_and_original_asset_stays_linked(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from lamtools_core.app.http_agent_app import create_core_agent_http_app
+    from lamtools_core.library import file_ops
+    from tests.test_core_http_agent_app import _initialize_websocket, _receive_rpc_response
+
+    source = tmp_path / "origin" / "notes.txt"
+    target = tmp_path / "destination" / source.name
+    source.parent.mkdir()
+    target.parent.mkdir()
+    source.write_bytes(b"personal notes")
+    resolve = file_ops.resolve_conflict
+
+    def concurrent_writer(path, policy):
+        final, decision = resolve(path, policy)
+        assert final == target
+        target.write_bytes(b"other writer")
+        return final, decision
+
+    monkeypatch.setattr(file_ops, "resolve_conflict", concurrent_writer)
+    app = create_core_agent_http_app(
+        core_db=tmp_path / "core.db", data_dir=tmp_path / "data", work_root=tmp_path,
+    )
+    with TestClient(app) as client, client.websocket_connect("/api/core/app-server") as ws:
+        _initialize_websocket(ws)
+        ws.send_json({"id":3,"method":"libraryfs.asset.update","params":{
+            "path":str(source),"favorite":True,"rating":5,
+        }})
+        original = _receive_rpc_response(ws,3)["result"]["asset"]
+        ws.send_json({"id":4,"method":"libraryfs.file.operate","params":{
+            "op":"move","paths":[str(source)],"target_dir":str(target.parent),"conflict":"rename",
+        }})
+        outcome = _receive_rpc_response(ws,4)["result"]
+        assert outcome["failed"] == 1 and outcome["ok"] == 0
+        assert source.read_bytes() == b"personal notes"
+        assert target.read_bytes() == b"other writer"
+        ws.send_json({"id":5,"method":"libraryfs.asset.get","params":{"path":str(source)}})
+        after = _receive_rpc_response(ws,5)["result"]["asset"]
+        assert after["asset_id"] == original["asset_id"]
+        assert after["favorite"] and after["rating"] == 5

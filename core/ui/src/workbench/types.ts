@@ -108,6 +108,7 @@ export interface WorkbenchRuntime {
   /** Load the one history window that contains ``itemId`` (search jump). */
   loadHistoryAround(threadId: string, itemId: string): Promise<boolean>
   lastEvent: Ref<CoreAppEvent | null>
+  lastThreadDeletion?: Ref<CoreSyncChangeNotification | null>
   approval: ReturnType<typeof useCoreApprovalController>
   queue: ReturnType<typeof useCoreQueuedInputController>
   /** The single composer controller used by every host shell. */

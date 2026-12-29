@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import mimetypes
 import re
 from pathlib import Path
@@ -114,16 +115,25 @@ def attachment_modality(mime_type: str, preview_type: str) -> str:
 
 
 def read_text_preview(path: Path, limit: int = 200_000) -> str:
-    data = path.read_bytes()[:limit]
-    for encoding in ("utf-8", "utf-8-sig", "gb18030", "utf-16"):
+    # Read one extra byte to identify truncation without reading a large file.
+    with path.open("rb") as source:
+        data = source.read(limit + 1)
+    truncated = len(data) > limit
+    data = data[:limit]
+    # A byte limit can split a multibyte character: an incremental decoder
+    # retains that incomplete suffix instead of misdetecting the encoding.
+    encodings = ("utf-8-sig", "gb18030", "utf-16")
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        encodings = ("utf-16", "utf-8-sig", "gb18030")
+    for encoding in encodings:
         try:
-            text = data.decode(encoding)
+            text = codecs.getincrementaldecoder(encoding)().decode(data, final=not truncated)
             break
-        except UnicodeDecodeError:
+        except UnicodeError:
             continue
     else:
-        text = data.decode("utf-8", errors="replace")
-    return f"{text}\n\n... 内容已截断，完整文件请用默认方式打开。" if path.stat().st_size > limit else text
+        text = codecs.getincrementaldecoder("utf-8")(errors="replace").decode(data, final=not truncated)
+    return f"{text}\n\n... 内容已截断，完整文件请用默认方式打开。" if truncated else text
 
 
 def assert_safe_default_open(path: Path) -> None:

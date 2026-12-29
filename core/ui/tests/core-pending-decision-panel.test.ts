@@ -340,7 +340,7 @@ describe('composer takeover wiring', () => {
   it('replaces the composer input while a request waits', () => {
     const slot = composerTextareaSlot()
     expect(slot).toMatch(/<CorePendingDecisionPanel\s+v-if="composerTakenOver"/)
-    expect(slot).toContain(':items="pendingDecisions"')
+    expect(slot).toContain(':items="approvalDecisions"')
     expect(slot).toContain(':channel-ready="approvalChannelReady"')
     expect(slot).toContain('@decision-select="handlePendingDecisionSelect"')
 
@@ -355,7 +355,7 @@ describe('composer takeover wiring', () => {
     expect(appSource).toMatch(
       /const pendingDecisions = computed\(\(\) => \{[\s\S]{0,900}workbench\.snapshot\.value\?\.core\?\.decisions[\s\S]{0,300}workbench\.snapshot\.value\?\.core\?\.interactions[\s\S]{0,600}selectVisiblePendingDecisions\([\s\S]{0,200}workbench\.messages\.value,[\s\S]{0,120}pool/s,
     )
-    expect(appSource).toMatch(/const composerTakenOver = computed\(\(\) => pendingDecisions\.value\.length > 0\)/)
+    expect(appSource).toMatch(/const composerTakenOver = computed\(\(\) => !isProtagonistSession\(activeSessionId\.value \|\| ''\) && approvalDecisions\.value\.length > 0\)/)
     // Plugin-owned surfaces keep their own composer.
     expect(appSource).toMatch(/if \(activePluginMode\.value\) return \[\]/)
   })
@@ -373,5 +373,47 @@ describe('composer takeover wiring', () => {
     expect(preamble).toContain('CoreQueuedInputTray')
     expect(preamble).toContain('@guide="(item) => queueController.guide(item as CoreQueuedInput)"')
     expect(appSource).toContain('v-model:draft="queuedInputDraft"')
+  })
+})
+
+
+describe('compact approval surfaces', () => {
+  it.each([{ personal: true }, { compact: true }])('preserves wire decisions with a compact two-action layout', async props => {
+    const wrapper = mountPanel(decisionsFor([approvalPart('p1', 'r1')]), props)
+    expect(wrapper.classes()).toContain('pending-decision--compact')
+    expect(wrapper.findAll('[data-decision-option-id]').map(b => b.attributes('data-decision-option-id'))).toEqual(['deny', 'approve'])
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.find('details').exists()).toBe(true)
+    await wrapper.find('.pending-decision__guide-toggle').trigger('click')
+    expect(wrapper.find('textarea').exists()).toBe(true)
+    await wrapper.find('[data-decision-option-id="approve"]').trigger('click')
+    expect(wrapper.emitted('decision-select')?.[0]?.[0]).toMatchObject({ partId: 'p1', response: 'approve' })
+  })
+})
+
+describe('compact decision action geometry', () => {
+  it.each([{ personal: true }, { compact: true }])('uses a golden split only for an explicit cancel/confirm pair', props => {
+    const wrapper = mountPanel(decisionsFor([approvalPart('p1', 'r1')]), props)
+    expect(wrapper.get('.pending-decision__actions').classes()).toContain('is-confirm-pair')
+    expect(wrapper.findAll('.pending-decision__action.is-extra')).toHaveLength(0)
+  })
+
+  it('leaves neutral choices equally weighted', () => {
+    const wrapper = mountPanel(decisionsFor([questionPart('p1', 'r1', 'Choose')]), { personal: true })
+    expect(wrapper.get('.pending-decision__actions').classes()).not.toContain('is-confirm-pair')
+  })
+
+  it('lets a single option fill its complete row', () => {
+    const [item] = decisionsFor([questionPart('p1', 'r1', 'Choose')])
+    const wrapper = mountPanel([{ ...item, options: [item.options[0]] }], { personal: true })
+    expect(wrapper.get('.pending-decision__action').classes()).toContain('is-extra')
+  })
+
+  it('preserves extra approval alternatives as full-width rows', () => {
+    const [item] = decisionsFor([approvalPart('p1', 'r1')])
+    const wrapper = mountPanel([{ ...item, options: [...item.options, { id: 'trust', label: 'Trust', wireResponse: 'trust' }] }], { compact: true })
+    expect(wrapper.get('.pending-decision__actions').classes()).toContain('is-confirm-pair')
+    expect(wrapper.findAll('.pending-decision__action.is-extra')).toHaveLength(1)
+    expect(wrapper.get('.pending-decision__action.is-extra button').attributes('data-decision-option-id')).toBe('trust')
   })
 })

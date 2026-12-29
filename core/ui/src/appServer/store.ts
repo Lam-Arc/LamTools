@@ -691,6 +691,7 @@ export function createCoreAppServerRuntimeController<
   }
 
   function enqueueEvent(event: CoreAppEvent) {
+    if (event.method === 'settings/changed' || event.method === 'conversation/delegationsChanged') return
     reloadRolledBackThread(event)
     if (['turn/accepted', 'turn/steered', 'queue/itemAccepted'].includes(event.method) && event.client_message_id) {
       settlePendingWrite(pendingKey(event.thread_id, event.client_message_id))
@@ -1778,6 +1779,12 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
     : Array.isArray(runPayload.artifacts)
       ? runPayload.artifacts
       : undefined
+  // Final messages may reference existing files without a registered artifact ID.
+  // Preserve item-local references from live events just like snapshot hydration.
+  if (eventArtifacts?.length) {
+    const attached = eventArtifacts.filter(isRecord)
+    if (attached.length) item.artifacts = attached
+  }
   if (kind === 'tool_result' && eventArtifacts && eventArtifacts.length > 0) {
     let merged: Record<string, Record<string, unknown>> | null = null
     for (const artifact of eventArtifacts) {

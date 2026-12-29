@@ -353,7 +353,7 @@ async def test_workflow_activation_reuses_arrange_and_pins_revision(
     activated = await catalog.execute(
         "workflow.activate", {"name": "activated", "work_root": str(tmp_path)}
     )
-    assert activated.status == "ok"
+    assert activated.status == "ok", activated.payload
     assert activated.payload["activated"][0]["workflow_revision"] == current_revision
     assert jobs[0]["operation"] == "workflow.run"
     assert jobs[0]["payload"]["workflow_revision"] == current_revision
@@ -376,8 +376,9 @@ async def test_workflow_activation_reuses_arrange_and_pins_revision(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("restart", [False, True])
 async def test_workflow_run_rpc_resumes_durable_snapshot_without_prior_overrides(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restart: bool
 ) -> None:
     """RPC omission must let Runner hydrate values/state from its snapshot."""
     monkeypatch.setenv("LAMTOOLS_HOME", str(tmp_path / "home"))
@@ -437,6 +438,16 @@ async def test_workflow_run_rpc_resumes_durable_snapshot_without_prior_overrides
         metadata={"permissions": {"run_command": True}},
     )
     assert first.payload["run"]["status"] == "paused"
+    if restart:
+        catalog = _catalog(tmp_path, WorkflowStore())
+    for changed_inputs in ({}, {"sum.required": 99}):
+        rejected = await catalog.execute(
+            "workflow.run",
+            {"name": "inputs", "work_root": str(tmp_path), "thread_id": "workflow:inputs-resume",
+             "run_id": "resume-rpc", "inputs": changed_inputs},
+            metadata={"permissions": {"run_command": True}},
+        )
+        assert rejected.payload["run"]["status"] == "failed"
     # Deliberately omit both prior_values and prior_node_states.  The required
     # input and the value table must come from the durable paused snapshot.
     second = await catalog.execute(

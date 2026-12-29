@@ -261,7 +261,8 @@ async def test_recover_stale_active_turns_skips_terminal_threads(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_reconcile_closes_a_turn_the_runtime_already_failed(tmp_path):
+@pytest.mark.parametrize("binding,expected_task", [("current", "make a PV"), ("unbound", ""), ("older", "")])
+async def test_reconcile_closes_a_turn_the_runtime_already_failed(tmp_path, binding, expected_task):
     """The 2026-10-10 shape: the state says memory exhaustion, the snapshot still
     says running, and a tool_call is left mid-stream. The session must stop
     claiming to be alive, and it must say why."""
@@ -281,7 +282,9 @@ async def test_reconcile_closes_a_turn_the_runtime_already_failed(tmp_path):
                     # Exactly what the interrupted run wrote before it died.
                     "failure_code": HOST_MEMORY_EXHAUSTED,
                     "failure_message": "本机内存不足，本轮已中断。可用内存大于 4 GB 时 Sunday 会自动继续。",
+                    "turn_id": "turn-oom",
                     "original_user_message": "make a PV",
+                    **({"original_user_turn_id": "turn-oom" if binding == "current" else "turn-old"} if binding != "unbound" else {}),
                 },
             )
         )
@@ -314,7 +317,7 @@ async def test_reconcile_closes_a_turn_the_runtime_already_failed(tmp_path):
         assert state is not None
         pending = pending_memory_resume(state)
         assert pending is not None
-        assert pending["original_message"] == "make a PV"
+        assert pending["original_message"] == expected_task
 
         # Idempotent: nothing left to reconcile.
         assert await reconcile_terminal_turns(context=context) == 0
@@ -451,5 +454,53 @@ async def test_reaper_still_unblocks_a_thread_with_no_recorded_reason(tmp_path):
         assert str(snap.get("turns", {}).get("turn-crash", {}).get("status") or "") == "cancelled"
         state = await runtime_store.get("thread-crash")
         assert state is not None and state.status == "cancelled"
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_reaper_preserves_latest_failure_when_older_turn_is_also_stale(tmp_path):
+    db = await open_core_app_db(tmp_path / "core.db")
+    try:
+        await _append_turn_start(db, session_id="thread-overlap", turn_id="turn-old", text="old")
+        await _append_turn_start(db, session_id="thread-overlap", turn_id="turn-latest", text="latest")
+        store = InMemoryRuntimeStateStore()
+        await store.save(RuntimeState(session_id="thread-overlap", run_id="turn-latest", status="failed", loop_state="failed", metadata={"failure_code": "model_error", "failure_message": "Model unavailable"}))
+        context = CoreLiveContext(operations=OperationCatalog(), session_factory=db.session_factory, persistence=db.persistence, runtime_state_store=store, hub=CoreAppEventHub())
+        assert await recover_stale_active_turns(context=context) == 2
+        snapshot = await _load_snapshot(db, "thread-overlap")
+        assert snapshot["turns"]["turn-old"]["status"] == "cancelled"
+        assert snapshot["turns"]["turn-latest"]["status"] == "failed"
+        assert snapshot["core"]["status"] == "failed"
+        assert (await store.get("thread-overlap")).status == "failed"
+        assert await recover_stale_active_turns(context=context) == 0
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_reaper_closes_every_dangling_item_in_a_long_turn(tmp_path):
+    db = await open_core_app_db(tmp_path / "core.db")
+    try:
+        await _append_turn_start(db, session_id="thread-long", turn_id="turn-long", text="long task")
+        async def write(session):
+            for index in range(55):
+                await db.persistence.append_run_item(session, RunItemEvent(
+                    kind="tool_call", thread_id="thread-long", turn_id="turn-long",
+                    item_id=f"tool-{index}", status="running",
+                    payload={"type": "dynamicToolCall", "tool_name": "example"},
+                ))
+        await db.persistence.write(write)
+        context = CoreLiveContext(
+            operations=OperationCatalog(), session_factory=db.session_factory,
+            persistence=db.persistence, runtime_state_store=InMemoryRuntimeStateStore(),
+            hub=CoreAppEventHub(),
+        )
+        assert await recover_stale_active_turns(context=context) == 1
+        snapshot = await _load_snapshot(db, "thread-long")
+        assert snapshot["turns"]["turn-long"]["status"] == "cancelled"
+        items = snapshot["core"]["items"]
+        assert all(items[f"tool-{index}"]["status"] == "cancelled" for index in range(55))
+        assert await recover_stale_active_turns(context=context) == 0
     finally:
         await db.close()

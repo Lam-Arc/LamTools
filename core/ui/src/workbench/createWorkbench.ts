@@ -102,6 +102,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
   const activeTurnId = computed(() => snapshot.value ? selectLatestActiveTurnId(snapshot.value) : '')
   const turnActive = computed(() => isCoreActiveTurnStatus(turnState.value))
   const lastEvent = ref<CoreAppEvent | null>(null)
+  const lastThreadDeletion = shallowRef<CoreSyncChangeNotification | null>(null)
   const shallowThinking = (options.shallowThinking || ref(false)) as Ref<boolean>
   let turnOptionsProvider: NonNullable<typeof options.getTurnOptions> = options.getTurnOptions || (() => ({}))
   let composerCallbacks: WorkbenchComposerCallbacks = {
@@ -220,6 +221,10 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     onResponseEvent: (event) => onSubmissionEvent?.(event),
     onSessionUpdated: () => { void refreshSessions() },
     createClient: async ({ onEvent: receiveEvent, onSnapshot, onSyncChange, onConnectionState }) => {
+      const receiveSyncChange = (change: CoreSyncChangeNotification) => {
+        onSyncChange?.(change)
+        if (change.entity_type === 'thread' && change.operation === 'delete') lastThreadDeletion.value = change
+      }
       const onEvent = (event: CoreAppEvent) => {
         lastEvent.value = event
         receiveEvent(event)
@@ -230,7 +235,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
           transport: options.transport,
           onEvent,
           onSnapshot,
-          onSyncChange,
+          onSyncChange: receiveSyncChange,
           onConnectionState,
         })
       }
@@ -249,7 +254,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
           onConnectionState: (state) => sharedCallbacks?.onConnectionState(state),
         })
       }
-      sharedCallbacks = { onEvent, onSnapshot, onSyncChange, onConnectionState }
+      sharedCallbacks = { onEvent, onSnapshot, onSyncChange: receiveSyncChange, onConnectionState }
       return sharedClient
     },
   })
@@ -607,7 +612,10 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     // (答案本身就是一条完整消息：直接带着正文发出去，不往输入栏里写、也不清空它——
     //  用户没发出去的草稿与待发附件都还在原地。)
     submitText: async (text) => {
-      await liveComposerController.submit({ text, attachments: [] })
+      const result = await liveComposerController.submit({ text, attachments: [] })
+      if (!result || result.status === 'ignored' || ('ok' in result && !result.ok)) {
+        throw new Error(liveComposerController.lastError.value || '消息尚未确认提交，请重试')
+      }
     },
     deferText: (text) => { composerText.value = text },
   })
@@ -620,6 +628,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
       : []
   ))
   const queue = useCoreQueuedInputController({
+    activeThreadId: activeSessionId,
     activeTurnId,
     ensureConnected: async (threadId) => {
       if (!await liveComposerController.ensureConnected(threadId)) {
@@ -757,6 +766,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     loadMoreHistory,
     loadHistoryAround,
     lastEvent,
+    lastThreadDeletion,
     approval: approvalController,
     queue,
     composer: liveComposerController,

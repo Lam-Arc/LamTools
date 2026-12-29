@@ -807,6 +807,7 @@ def command_shell_prompt() -> str:
 
 def _powershell_argv(command: str, *, executable: str = "powershell.exe") -> list[str]:
     wrapped = (
+        "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
         "$ErrorActionPreference = 'Stop'; "
         f"try {{ $__lamtools_output = & {{ {command} }}; "
         "$__lamtools_exit_ok = $?; "

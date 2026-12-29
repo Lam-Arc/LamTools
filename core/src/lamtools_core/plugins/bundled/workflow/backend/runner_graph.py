@@ -118,6 +118,19 @@ def _bind_inputs(
             )
         return source_bound[src_id]
 
+    def _edge_active(edge: WorkflowEdge) -> bool:
+        key = f"{edge.source}.{edge.source_port}"
+        if key not in values or values[key] == SKIP_SENTINEL:
+            return False
+        # Conditions are routing decisions, not lazy payload reads. Resolve
+        # them before the scheduler can start an executor or wait for approval.
+        return not edge.condition or _eval_condition(
+            edge.condition,
+            _get_source_bound(edge.source),
+            node=_source_node(edge.source, workflow),
+            execution_context=execution_context,
+        )
+
     bound: dict[str, Any] = {}
     for port in node.input_ports():
         edges = _feeding_edges(node, port.name, workflow)
@@ -135,120 +148,64 @@ def _bind_inputs(
             edge = edges[0]
             key = f"{edge.source}.{edge.source_port}"
             if key in values:
-                raw = values[key]
-                if _is_lazy_port(node, port):
-                    def resolve_edge(
-                        edge: WorkflowEdge = edge,
-                        key: str = key,
-                        port: WorkflowPort = port,
-                    ) -> Any:
-                        raw_value = values.get(key)
-                        # Edge condition is part of the deferred read.  This
-                        # prevents a lazy declaration from evaluating a
-                        # source object merely to decide whether it is used.
-                        if edge.condition and not _eval_condition(
-                            edge.condition,
-                            _get_source_bound(edge.source),
-                            node=_source_node(edge.source, workflow),
-                            execution_context=execution_context,
-                        ):
-                            return SKIP_SENTINEL
-                        return _coerce_value(
-                            _apply_transform(
-                                raw_value,
-                                edge.transform,
-                                node=node,
-                                bound_inputs=_get_source_bound(edge.source),
-                                execution_context=execution_context,
-                            ),
-                            port.type,
-                        )
+                if not _edge_active(edge):
+                    bound[port.name] = SKIP_SENTINEL
+                    continue
 
-                    bound[port.name] = _lazy_input(key, resolve_edge)
-                else:
-                    # Edge condition: evaluate against source node's bound inputs.
-                    if edge.condition and not _eval_condition(
-                        edge.condition,
-                        _get_source_bound(edge.source),
-                        node=_source_node(edge.source, workflow),
-                        execution_context=execution_context,
-                    ):
-                        bound[port.name] = SKIP_SENTINEL
-                    else:
-                        val = _apply_transform(
-                            raw,
+                def resolve_edge(
+                    edge: WorkflowEdge = edge,
+                    key: str = key,
+                    port: WorkflowPort = port,
+                ) -> Any:
+                    return _coerce_value(
+                        _apply_transform(
+                            values[key],
                             edge.transform,
                             node=node,
                             bound_inputs=_get_source_bound(edge.source),
                             execution_context=execution_context,
-                        )
-                        bound[port.name] = _coerce_value(val, port.type)
-        else:
-            # Multiple edges → aggregate into a list (sentinels filtered).
-            if _is_lazy_port(node, port):
-                def resolve_edges(
-                    edges: list[WorkflowEdge] = edges,
-                    port: WorkflowPort = port,
-                ) -> list[Any]:
-                    vals: list[Any] = []
-                    for edge in edges:
-                        key = f"{edge.source}.{edge.source_port}"
-                        if key not in values:
-                            continue
-                        raw = values[key]
-                        if edge.condition and not _eval_condition(
-                            edge.condition,
-                            _get_source_bound(edge.source),
-                            node=_source_node(edge.source, workflow),
-                            execution_context=execution_context,
-                        ):
-                            continue
-                        if raw is not None and raw != SKIP_SENTINEL:
-                            vals.append(
-                                _coerce_value(
-                                    _apply_transform(
-                                        raw,
-                                        edge.transform,
-                                        node=node,
-                                        bound_inputs=_get_source_bound(edge.source),
-                                        execution_context=execution_context,
-                                    ),
-                                    port.type,
-                                )
-                            )
-                    return vals
+                        ),
+                        port.type,
+                    )
 
-                bound[port.name] = _lazy_input(
-                    f"{node.id}.{port.name}",
-                    resolve_edges,
-                )
-            else:
-                vals = []
+                if _is_lazy_port(node, port):
+                    bound[port.name] = _lazy_input(key, resolve_edge)
+                else:
+                    bound[port.name] = resolve_edge()
+        else:
+            # Resolve routing once; lazy ports still defer the actual payload
+            # transforms. A fan-in with no active route is skipped, not [].
+            active_edges = [edge for edge in edges if _edge_active(edge)]
+            if not active_edges:
+                bound[port.name] = SKIP_SENTINEL
+                continue
+
+            def resolve_edges(
+                edges: list[WorkflowEdge] = active_edges,
+                port: WorkflowPort = port,
+            ) -> list[Any]:
+                vals: list[Any] = []
                 for edge in edges:
-                    key = f"{edge.source}.{edge.source_port}"
-                    if key in values:
-                        raw = values[key]
-                        if edge.condition and not _eval_condition(
-                            edge.condition,
-                            _get_source_bound(edge.source),
-                            node=_source_node(edge.source, workflow),
-                            execution_context=execution_context,
-                        ):
-                            continue  # edge blocked → skip this value
-                        if raw is not None and raw != SKIP_SENTINEL:
-                            vals.append(
-                                _coerce_value(
-                                    _apply_transform(
-                                        raw,
-                                        edge.transform,
-                                        node=node,
-                                        bound_inputs=_get_source_bound(edge.source),
-                                        execution_context=execution_context,
-                                    ),
-                                    port.type,
-                                )
+                    raw = values[f"{edge.source}.{edge.source_port}"]
+                    if raw is not None:
+                        vals.append(
+                            _coerce_value(
+                                _apply_transform(
+                                    raw,
+                                    edge.transform,
+                                    node=node,
+                                    bound_inputs=_get_source_bound(edge.source),
+                                    execution_context=execution_context,
+                                ),
+                                port.type,
                             )
-                bound[port.name] = vals
+                        )
+                return vals
+
+            if _is_lazy_port(node, port):
+                bound[port.name] = _lazy_input(f"{node.id}.{port.name}", resolve_edges)
+            else:
+                bound[port.name] = resolve_edges()
     return bound
 
 

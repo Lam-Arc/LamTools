@@ -1,0 +1,16 @@
+import {createApp} from 'vue'
+import Lab from './Lab.vue'
+import '@/styles/variables.css'
+import '@/styles/base.css'
+import '@/styles/message-stream.css'
+import '@/styles/layout.css'
+import '@/styles/workspace-shell.css'
+import '@/styles/theme-editor.css'
+import '@/styles/library-surface.css'
+import '@/styles/sunday-controls.css'
+import '@/styles/raised-actions.css'
+import '@/styles/split-workspace.css'
+import '@/styles/android-frame.css'
+import { setUiLanguage } from '@/i18n'
+setUiLanguage('zh-CN')
+createApp(Lab).mount('#app')

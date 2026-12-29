@@ -66,7 +66,7 @@ async def test_resolve_turn_approval_policy_reads_allow_access_outside_workdir()
     )
 
     assert resolved["allow_access_outside_workdir"] is True
-    assert resolved["approval_policy"] == "require"
+    assert resolved["approval_policy"] == "auto_approve"
 
 
 @pytest.mark.asyncio
@@ -173,6 +173,20 @@ def test_global_runtime_controls_preserve_full_access_default() -> None:
     controls = read_global_runtime_controls({"permission_preset": "full_access"})
 
     assert controls["permission_preset"] == "full_access"
+
+
+def test_fresh_install_approval_defaults_to_auto_but_explicit_preferences_survive() -> None:
+    from lamtools_core.app.runtime_permissions import read_global_runtime_controls, session_runtime_preferences
+
+    assert read_global_runtime_controls(None)["permission_preset"] == "auto"
+    assert read_global_runtime_controls({})["permission_preset"] == "auto"
+    assert read_global_runtime_controls({}, default_preset="ask")["permission_preset"] == "ask"
+    assert read_global_runtime_controls({"approval_policy": "require"})["permission_preset"] == "ask"
+    assert read_global_runtime_controls({"permission_preset": "ask"})["permission_preset"] == "ask"
+    assert session_runtime_preferences({}, global_controls={})["permission_preset"] == "auto"
+    saved = {"runtime_preferences": {"permission_preset": "ask"}}
+    assert session_runtime_preferences(saved, global_controls={})["permission_preset"] == "ask"
+    assert session_runtime_preferences({"runtime_preferences": {}}, global_controls={})["permission_preset"] == "ask"
 
 
 def test_auto_preset_keeps_the_session_capability_tier() -> None:

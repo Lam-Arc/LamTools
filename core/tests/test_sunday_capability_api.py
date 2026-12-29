@@ -109,8 +109,15 @@ def test_wav_export_routes_use_reader_and_one_atomic_file(tmp_path):
                     "continues": False, "finished": request["seq"] == 1}
         return {"busy": False}
 
+    # Old metadata from an earlier version must not prevent a new export.
+    import json
+    from lamtools_core.local_models.wav_jobs import WavJobs
+    history = tmp_path / "history"
+    history.mkdir()
+    (history / "old.json").write_text(json.dumps({"id": "old", "status": "complete"}))
     app = FastAPI()
-    app.include_router(create_sunday_router(key=keys, context=lambda: context, desktop=desktop))
+    app.include_router(create_sunday_router(key=keys, context=lambda: context, desktop=desktop,
+                                           wav_jobs=WavJobs(desktop, history=history)))
     auth = {"Authorization": "Bearer " + keys.read()}
     with TestClient(app) as client:
         path = tmp_path / "single.wav"
@@ -272,3 +279,12 @@ def test_wav_history_restarts_without_resuming_unfinished_jobs(tmp_path):
     assert jobs.get("pending")["error"] == "core_restarted"
     assert not jobs.tasks
     assert json.loads((tmp_path / "pending.json").read_text())["status"] == "interrupted"
+
+
+def test_easynet_advanced_transfer_route_is_documented():
+    from lamtools_core.app.sunday_capability_docs import CONTRACTS, skill_text
+    contract = CONTRACTS["easynet.transfer.add"]
+    assert "route?:auto/direct/proxy" in contract and "proxy?:bool" in contract
+    skill = skill_text("network", [{"name": "easynet.transfer.add"}])
+    assert "explicit route overrides legacy proxy boolean" in skill
+    assert "Returns gid, not completion" in skill

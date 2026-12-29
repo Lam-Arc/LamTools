@@ -196,6 +196,8 @@ export function createTabDragMachine(options: {
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowReactive, watch } from 'vue'
 import { keyboardIntent, type WorkspaceController } from '@/workspace/useWorkspace'
 import { computeYieldInsets, snapRatio } from '@/workspace'
+import type { YieldInsets } from '@/workspace/compute'
+import { advanceYield, stillYield, yieldSettled, ZERO_YIELD } from '@/workspace/yieldMotion'
 import type { SplitTab } from '@/workspace/types'
 import CoreWorkspaceArea from './CoreWorkspaceArea.vue'
 import CoreWorkspaceFloat from './CoreWorkspaceFloat.vue'
@@ -206,7 +208,7 @@ import { buildCutoutClipPath, workspaceFloatCutouts } from '@/workspace/composit
 
 import '@/styles/workspace-v2.css'
 
-const props = defineProps<{ controller: WorkspaceController; workRoot: string; dirty?: Set<string> }>()
+const props = defineProps<{ controller: WorkspaceController; workRoot: string; dirty?: Set<string>; personalLayout?: boolean }>()
 const emit = defineEmits<{ geometry: [style: Record<string, string>]; visibility: [id: string, visible: boolean] }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -243,6 +245,8 @@ function setTarget(key: string, target: WorkspaceContentTarget | null) {
   if (target && targets.get(key)?.element !== target.element) targets.set(key, target)
   if (!target) targets.delete(key)
 }
+const personalFloatGroup = computed(() => controller.floats.value.filter(entry => entry.tab.personalAuxiliary))
+const personalFloatFront = computed(() => personalFloatGroup.value.at(-1)?.tab.id)
 const placedContent = computed(() => {
   const visible = !controller.state.hidden
   const placed = controller.tabs.value.map(({ tab, pane }) => {
@@ -251,7 +255,9 @@ const placedContent = computed(() => {
       tab,
       pane,
       host: targets.get(floating ? `float:${tab.id}` : `area:${pane}`),
-      visible: visible && (floating || (controller.areaVisible(pane) && controller.state.panes[pane]?.activeTab === tab.id)),
+      visible: visible && (floating
+        ? !tab.personalAuxiliary || personalFloatFront.value === tab.id
+        : controller.areaVisible(pane) && controller.state.panes[pane]?.activeTab === tab.id),
     }
   })
   for (const tab of controller.parkedFloats.value) {
@@ -290,6 +296,52 @@ function onCloseTab(entry: (typeof areas.value)[number], surfaceId: string) {
   if (tab) controller.closeTab(entry.area.id, tab)
 }
 
+let motion = stillYield()
+let motionTarget = { ...ZERO_YIELD }
+let motionFrame = 0
+let motionTime = 0
+let shellGeometry: Record<string, string> = {}
+
+function publishGeometry() {
+  emit('geometry', {
+    ...shellGeometry,
+    '--ws2-yield-left': `${Math.max(0, motion.position.left)}px`,
+    '--ws2-yield-right': `${Math.max(0, motion.position.right)}px`,
+    '--ws2-yield-top': `${Math.max(0, motion.position.top)}px`,
+    '--ws2-yield-bottom': `${Math.max(0, motion.position.bottom)}px`,
+  })
+}
+function stopYieldMotion(target: YieldInsets) {
+  if (motionFrame) cancelAnimationFrame(motionFrame)
+  motionFrame = 0
+  motionTime = 0
+  motion = stillYield(target)
+  motionTarget = { ...target }
+}
+function animateYield(now: number) {
+  motionFrame = 0
+  motion = advanceYield(motion, motionTarget, Math.max(0, now - motionTime) / 1000)
+  motionTime = Math.max(motionTime, now)
+  if (yieldSettled(motion, motionTarget)) motion = stillYield(motionTarget)
+  else motionFrame = requestAnimationFrame(animateYield)
+  publishGeometry()
+}
+function setYieldTarget(target: YieldInsets) {
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (!props.personalLayout || reduced || typeof requestAnimationFrame !== 'function' || controller.interactionPhase.value !== 'idle') {
+    stopYieldMotion(target)
+  } else {
+    // Advance to the retarget instant before changing the spring equilibrium.
+    // Reversals retain the outgoing velocity instead of restarting an ease.
+    const now = performance.now()
+    if (motionFrame) motion = advanceYield(motion, motionTarget, Math.max(0, now - motionTime) / 1000)
+    motionTarget = { ...target }
+    motionTime = now
+    if (!motionFrame && !yieldSettled(motion, motionTarget)) motionFrame = requestAnimationFrame(animateYield)
+  }
+  publishGeometry()
+}
+
 function emitShellStyle() {
   const main = areas.value.find(entry => entry.area.role === 'main') ?? areas.value[0]
   const rect = main?.geometry?.rect
@@ -298,7 +350,8 @@ function emitShellStyle() {
   if (controller.state.hidden) {
     const fullWidth = Math.max(rect.width, ...areas.value.map(entry => (entry.geometry?.rect.x ?? 0) + (entry.geometry?.rect.width ?? 0)))
     const fullHeight = Math.max(rect.height, ...areas.value.map(entry => (entry.geometry?.rect.y ?? 0) + (entry.geometry?.rect.height ?? 0)))
-    emit('geometry', {
+    stopYieldMotion(ZERO_YIELD)
+    shellGeometry = {
       '--split-primary-x': '0px',
       '--split-primary-y': '0px',
       '--split-primary-width': `${fullWidth}px`,
@@ -309,15 +362,23 @@ function emitShellStyle() {
       '--ws2-yield-right': '0px',
       '--ws2-yield-top': '0px',
       '--ws2-yield-bottom': '0px',
-    })
+    }
+    publishGeometry()
     return
   }
   // user:“依旧不可见，你来完成新布局系统的开发工作”+(同步输出自由让位内边距 CSS 变量，使开启让位的浮窗自动缩让主区内容并保留最小可用空间)
-  const yieldInsets = computeYieldInsets(
-    rect,
-    controller.floats.value.filter(f => f.yieldEnabled).map(f => f.rect),
-  )
-  emit('geometry', {
+  const yielded = controller.floats.value.filter(f => f.yieldEnabled)
+  const group = yielded.filter(f => f.tab.personalAuxiliary).map(f => f.rect)
+  const rects = yielded.filter(f => !f.tab.personalAuxiliary).map(f => f.rect)
+  if (group.length) {
+    // Reserve one envelope, not a separate stripe for every overlapping card.
+    const x = Math.min(...group.map(r => r.x)) - 8
+    const y = Math.min(...group.map(r => r.y)) - 8
+    rects.push({ x, y, width: Math.max(...group.map(r => r.x + r.width)) + 8 - x,
+      height: Math.max(...group.map(r => r.y + r.height)) + 8 - y })
+  }
+  const yieldInsets = computeYieldInsets(rect, rects)
+  shellGeometry = {
     '--split-primary-x': `${rect.x}px`,
     '--split-primary-y': `${rect.y}px`,
     '--split-primary-width': `${rect.width}px`,
@@ -325,12 +386,9 @@ function emitShellStyle() {
     // user:“分屏布局下，消息流尾部区域会低于输入框上沿，导致尾部消息被遮挡”+(上下分屏时输入框也停在主区下沿)。
     '--split-primary-bottom': `${Math.max(0, controller.bounds.value.height - rect.y - rect.height)}px`,
     '--split-primary-visible': rect.width ? 'visible' : 'hidden',
-    '--ws2-yield-left': `${yieldInsets.left}px`,
-    '--ws2-yield-right': `${yieldInsets.right}px`,
-    '--ws2-yield-top': `${yieldInsets.top}px`,
-    '--ws2-yield-bottom': `${yieldInsets.bottom}px`,
     '--ws2-main-cutout': buildCutoutClipPath(rect, liveComposedFloatHoles.value) ?? 'none',
-  })
+  }
+  setYieldTarget(yieldInsets)
 }
 
 // ---------------------------------------------------------------------------
@@ -385,7 +443,7 @@ const dividers = computed<DividerView[]>(() => {
  * (分隔条的落点必须是“按下时的边界 + 指针位移”：之前拿指针的屏幕坐标直接对工作区本地坐标算比例，
  *  被左侧栏/标题栏的偏移量污染，第一下就跳到被夹死的极端，于是只能跳、拖不动)。
  */
-let drag: { view: DividerView; start: number; extent: number; origin: number; boundary: number } | null = null
+let drag: { view: DividerView; start: number; extent: number; origin: number; boundary: number; pointerId?: number } | null = null
 
 // user:“分屏拖动手感不佳，卡顿/不跟手”+
 // (每个 pointermove 都 clone 一次模型会在一帧里重复提交；这里同帧只落一次，松手补最后一帧。
@@ -412,23 +470,27 @@ function cancelDivider() {
 }
 
 function onDividerDown(view: DividerView, event: PointerEvent) {
-  if (event.button !== 0) return
+  if (event.button !== 0 || drag) return
   event.preventDefault()
   cancelDivider()
   const horizontal = view.direction === 'row'
   drag = {
     view,
+    pointerId: event.pointerId,
     start: horizontal ? event.clientX : event.clientY,
     extent: horizontal ? view.union.width : view.union.height,
     origin: horizontal ? view.union.x : view.union.y,
     boundary: horizontal ? view.boundary.x : view.boundary.y,
   }
   ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+  window.addEventListener('pointerup', onDividerUp, true)
+  window.addEventListener('pointercancel', onDividerUp, true)
+  window.addEventListener('blur', onDividerUp)
   controller.beginInteraction('resizingDivider')
 }
 
 function onDividerMove(event: PointerEvent) {
-  if (!drag) return
+  if (!drag || (drag.pointerId !== undefined && event.pointerId !== drag.pointerId)) return
   const horizontal = drag.view.direction === 'row'
   const current = horizontal ? event.clientX : event.clientY
   // 只认位移：边界（本地坐标）+ 指针位移（屏幕坐标之差，与偏移量无关）。
@@ -441,8 +503,11 @@ function onDividerMove(event: PointerEvent) {
   scheduleDivider(drag.view.path, clampDividerRatio(snapped, drag.extent))
 }
 
-function onDividerUp() {
-  if (!drag) return
+function onDividerUp(event?: Event) {
+  if (!drag || (event instanceof PointerEvent && drag.pointerId !== undefined && event.pointerId !== drag.pointerId)) return
+  window.removeEventListener('pointerup', onDividerUp, true)
+  window.removeEventListener('pointercancel', onDividerUp, true)
+  window.removeEventListener('blur', onDividerUp)
   flushDivider()
   drag = null
   controller.endInteraction()
@@ -635,6 +700,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
+  stopYieldMotion(ZERO_YIELD)
+  onDividerUp()
   cancelDivider()
   observer?.disconnect()
   observer = null
@@ -646,6 +713,7 @@ onBeforeUnmount(() => {
 watch(
   () => [
     String(controller.state.hidden),
+    String(props.personalLayout),
     areas.value.map(entry => {
       const r = entry.geometry?.rect
       return r ? `${r.x},${r.y},${r.width},${r.height}` : ''
@@ -712,6 +780,7 @@ watch(
       @pointermove="onDividerMove"
       @pointerup="onDividerUp"
       @pointercancel="onDividerUp"
+      @lostpointercapture.self="onDividerUp"
       @dblclick="onDividerDouble(view)"
     ></div>
 
@@ -724,6 +793,9 @@ watch(
       :origin="rootOrigin"
       :active="controller.floatFocus.value === entry.tab.id"
       :yield-enabled="entry.yieldEnabled"
+      :stack-rear="Boolean(entry.tab.personalAuxiliary && personalFloatFront !== entry.tab.id)"
+      :stack-count="entry.tab.personalAuxiliary ? personalFloatGroup.length : 0"
+      @cycle-stack="controller.cyclePersonalFloats()"
       :preview="controller.pinPreview.value?.surfaceId === entry.tab.id ? controller.pinPreview.value.rect : null"
       @focus="controller.focusFloat(entry.tab.id)"
       @close="onPinHover(entry.tab.id, false); controller.collapseFloat(entry.tab.id)"

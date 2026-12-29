@@ -3,6 +3,38 @@ import { describe, expect, it } from 'vitest'
 import { useCoreQueuedInputController } from '../src/composables'
 
 describe('useCoreQueuedInputController', () => {
+  it('keeps queue feedback scoped to the visible session and clears it after a successful retry', async () => {
+    const activeThreadId = ref<string | null>('a')
+    let resolveGuide!: (value: { applied: boolean; reason: string }) => void
+    let mode = 'reject'
+    const controller = useCoreQueuedInputController({
+      activeThreadId, activeTurnId: ref('turn'), ensureConnected: async () => {},
+      updateQueueInput: async () => {}, deleteQueueInput: async () => {}, reorderQueueInputs: async () => {},
+      guideQueueInput: async () => {
+        if (mode === 'pending') return await new Promise(resolve => { resolveGuide = resolve })
+        return { applied: mode === 'success', reason: 'guidance unavailable' }
+      },
+    })
+    const a = { id: 'qa', thread_id: 'a', text: 'one', status: 'queued' }
+    const b = { id: 'qb', thread_id: 'b', text: 'two', status: 'queued' }
+    expect(await controller.guide(a)).toBe(false)
+    expect(controller.lastError.value).toBe('guidance unavailable')
+    activeThreadId.value = 'b'
+    expect(controller.lastError.value).toBe('')
+    expect(await controller.guide(b)).toBe(false)
+    mode = 'success'
+    expect(await controller.remove(b)).toBe(true)
+    expect(controller.lastError.value).toBe('')
+    activeThreadId.value = 'a'
+    mode = 'pending'
+    const pending = controller.guide(a)
+    await Promise.resolve()
+    activeThreadId.value = 'b'
+    resolveGuide({ applied: false, reason: 'old request failed' })
+    expect(await pending).toBe(false)
+    expect(controller.lastError.value).toBe('')
+  })
+
   // user:“及优化速度/逻辑”+(未修改的排队消息直接引导，保留服务端已展开的技能正文)。
   it('steers untouched queue input without substituting its display text', async () => {
     let replacement: string | undefined

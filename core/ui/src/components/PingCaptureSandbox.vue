@@ -9,7 +9,10 @@
  */
 import { onMounted, ref } from 'vue'
 import CaptureEditor, { type CaptureSelectionMeta } from '@/pet/ui/CaptureEditor.vue'
-import type { CapturedFrame } from '@/pet/bridge.ts'
+import type { CapturedFrame, OcrResult } from '@/pet/bridge.ts'
+const props=defineProps<{previewFixtures?:boolean}>()
+async function recognizeSample():Promise<OcrResult>{return {text:'示例文本（模拟识别结果）',lines:[{text:'示例文本（模拟识别结果）',bounds:[12,12,180,24]}],language:'zh-Hans',image_width:320,image_height:180,max_image_dimension:320,available_languages:['zh-Hans']}}
+async function translateSample(){return {text:'Sample text (simulated translation)',model:'示例模型'}}
 
 const frame = ref<CapturedFrame | null>(null)
 const result = ref('')
@@ -145,7 +148,7 @@ onMounted(reset)
     <header>
       <div>
         <h3>截图标注沙盒</h3>
-        <p>复用正式框选/标注/导出逻辑；不会创建全屏窗口，也不会发送到 Agent。</p>
+        <p>复用正式框选/标注/导出逻辑；不会创建全屏窗口，也不会发送到 Agent。<template v-if="props.previewFixtures">取字与翻译为本地模拟结果。</template></p>
       </div>
       <div class="ping-capture-sandbox__actions">
         <input ref="fileInput" type="file" accept="image/*" hidden @change="onPick">
@@ -156,6 +159,8 @@ onMounted(reset)
     <CaptureEditor
       v-if="frame"
       :frame="frame"
+      :recognize-text="props.previewFixtures ? recognizeSample : undefined"
+      :translate="props.previewFixtures ? translateSample : undefined"
       :busy="false"
       :error="error"
       sandbox

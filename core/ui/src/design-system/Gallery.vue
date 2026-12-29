@@ -152,6 +152,7 @@ const SplitFilePreview = defineAsyncComponent(() => import('./SplitFilePreview.v
 const LightboxPreview = defineAsyncComponent(() => import('./LightboxPreview.vue'))
 // user:“直接渲染项目真实组件”+(新手清单展示可调的本地进度)。
 // user:“直接渲染项目真实组件”+(网络首页只使用本地模拟状态)。
+const NetworkJourneyPreview = defineAsyncComponent(() => import('./NetworkJourneyPreview.vue'))
 const NetworkHomePreview = defineAsyncComponent(() => import('./NetworkHomePreview.vue'))
 // user:“直接渲染项目真实组件”+(下载页面以内存任务预览)。
 const NetworkTransferPreview = defineAsyncComponent(() => import('./NetworkTransferPreview.vue'))
@@ -226,6 +227,7 @@ const entries = [
   { name: 'SearchShell', category: '组合', group: '项目与工作区', description: '全局搜索与分类筛选；仅使用本地示例', source: '', loadSource: () => import('@/components/SearchShell.vue?raw') },
   // user:“直接渲染项目真实组件”+(网速图只使用本地采样示例)。
   { name: 'SpeedChart', category: '反馈', description: '网络工具网速趋势与等待采样；示例数据仅在本地', source: '', sourcePath: '../src/lamtools_core/plugins/bundled/network-exploration/ui/src/SpeedChart.vue', loadSource: () => Promise.all([import('../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/SpeedChart.vue?raw'), import('../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/style.css?raw')]).then(([chart, style]) => ({ default: `${chart.default}\n\n/* network-exploration/ui/src/style.css */\n${style.default}` })) },
+  { name: 'NetworkJourney', category: '组合', group: '网络工具', description: 'Easy Net完整工作区；共用模拟数据，跨页面真实导航与操作，不接系统或网络', source: '', sourcePath: '../src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue', loadSource: () => import('../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue?raw') },
   { name: 'NetworkHome', category: '组合', group: '网络工具', description: '网络工具首页快捷操作；加速、代理与下载均为本地模拟', source: '', sourcePath: '../src/lamtools_core/plugins/bundled/network-exploration/ui/src/HomeView.vue', loadSource: () => import('../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/HomeView.vue?raw') },
   { name: 'NetworkDashboard', category: '组合', group: '网络工具', description: '网络工具加速、趋势与网站检查；仅本地模拟', source: '', sourcePath: '../src/lamtools_core/plugins/bundled/network-exploration/ui/src/DashboardView.vue', loadSource: () => import('../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/DashboardView.vue?raw') },
   { name: 'NetworkConnections', category: '组合', group: '网络工具', description: '网络连接搜索与列表；仅使用本地示例', source: '', sourcePath: '../src/lamtools_core/plugins/bundled/network-exploration/ui/src/ConnectionsView.vue', loadSource: () => import('../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/ConnectionsView.vue?raw') },
@@ -485,7 +487,7 @@ async function sampleProcessRpc(method: string, params?: Record<string, unknown>
 // user:“交互测试”+(权限确认与执行结果只记录在本地，不调用插件)。
 // user:“交互测试”+(上下文设置只读写本地内存，其他设置动作不支持)。
 // user:“提高前端一致性与开发效率”+(大型示例默认延迟初始化，搜索或手动打开时再加载)。
-const deferredPreviewNames = new Set(['LibraryHomeView', 'MaterialsView', 'MemoryView', 'PlanLibraryView', 'WorkflowCanvas', 'CoreWorkspace', 'CoreSplitPreview', 'PreviewLightbox', 'NetworkHome', 'NetworkDashboard', 'NetworkTransfer', 'NetworkProxy', 'NetworkConnections', 'NetworkDiagnose', 'NetworkSettings', 'NetworkSecurity', 'NetworkAdvanced', 'NotesManager', 'StudyGraph', 'StudyNoteRelationGraph', 'SelectionAssistant', 'CoreSkillsEditor', 'CoreHooksEditor', 'DirectCallView', 'AccountShell', 'CoreSplitBrowser', 'CoreSplitFileTree', 'InlineFileComposer', 'CoreProjectSettings', 'SearchShell', 'CoreSettings', 'PluginRegionBlocks', 'PluginConfigPanel', 'PluginMarket', 'MessageView'])
+const deferredPreviewNames = new Set(['LibraryHomeView', 'MaterialsView', 'MemoryView', 'PlanLibraryView', 'WorkflowCanvas', 'CoreWorkspace', 'CoreSplitPreview', 'PreviewLightbox', 'NetworkJourney', 'NetworkHome', 'NetworkDashboard', 'NetworkTransfer', 'NetworkProxy', 'NetworkConnections', 'NetworkDiagnose', 'NetworkSettings', 'NetworkSecurity', 'NetworkAdvanced', 'NotesManager', 'StudyGraph', 'StudyNoteRelationGraph', 'SelectionAssistant', 'CoreSkillsEditor', 'CoreHooksEditor', 'DirectCallView', 'AccountShell', 'CoreSplitBrowser', 'CoreSplitFileTree', 'InlineFileComposer', 'CoreProjectSettings', 'SearchShell', 'CoreSettings', 'PluginRegionBlocks', 'PluginConfigPanel', 'PluginMarket', 'MessageView'])
 const requestedPreviews = ref(new Set<string>())
 function requestPreview(name: string) { requestedPreviews.value = new Set([...requestedPreviews.value, name]) }
 const galleryNetworkEmpty = ref(false)
@@ -651,7 +653,7 @@ const projectIcons = ['folder', 'code', 'idea', 'design', 'docs', 'work', 'rocke
 const projectColors = ['gray', 'blue', 'violet', 'pink', 'red', 'orange', 'green', 'cyan', 'sunrise', 'aurora', 'ocean', 'violet-sky', 'berry', 'ember', 'forest', 'prism'].map(value => ({ value, label: value }))
 // user:“具体设计参考这个文件，尤其是气泡和玻璃效果”+(链接可直接定位到真实消息或材质展项)。
 const query = ref(new URLSearchParams(globalThis.location?.search).get('q') ?? '')
-const showInventory = ref(false)
+const showInventory = ref(new URLSearchParams(globalThis.location?.search).get('inventory')==='1')
 const inventorySignal = ref('all')
 const inventoryPreview = ref('all')
 const inventorySignals = [{ value: 'all', label: '全部线索' }, ...['button', 'checkbox', 'switch', 'range', 'select', 'dialog', 'event', 'grid', 'flex', 'animation', 'reduced-motion', 'theme', 'tokens'].map(value => ({ value, label: value }))]
@@ -972,7 +974,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="gallery">
-    <header><p class="eyebrow">LAMTOOLS · UI</p><h1>组件展厅</h1><p>项目真实组件的交互预览与使用入口</p></header>
+    <header><nav style="display:flex;gap:18px;flex-wrap:wrap"><a href="../index.html">返回 Sunday 体验站</a><a href="../coverage.html">全流程验收清单</a></nav><p class="eyebrow">SUNDAY · UI</p><h1>组件与动效展厅</h1><p>项目真实组件的交互预览；示例数据与真实设备隔离。</p><p>{{ entries.length }} 个展项 · {{ componentInventory.length }} 个源码组件 · {{ componentInventory.filter(c=>previewByPath.has(c.path)).length }} 个已定位交互预览，其他列为待接入。</p></header>
     <div class="filters">
       <label>搜索 <input v-model="query" aria-label="搜索组件" placeholder="名称、用途或分类" /></label>
       <!-- user:“建立统一的 Design Tokens 和可复用组件体系”+(展厅的分类和主题筛选也使用项目自身的共享控件) -->
@@ -1019,6 +1021,7 @@ onBeforeUnmount(() => {
           <div style="width: 100%; height: 360px"><CoreStartPage :has-project="startPageHasProject" /></div>
         </template>
         <MobileShellPreview v-else-if="item.name === 'MobileShell'" />
+        <NetworkJourneyPreview v-else-if="item.name === 'NetworkJourney'" />
         <NetworkHomePreview v-else-if="item.name === 'NetworkHome'" />
         <NetworkHomePreview v-else-if="item.name === 'NetworkDashboard'" view="dashboard" />
         <NetworkTransferPreview v-else-if="item.name === 'NetworkTransfer'" />

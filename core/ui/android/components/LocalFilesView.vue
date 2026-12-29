@@ -16,8 +16,8 @@
         @click="installEngine"
       >{{ engineBusy ? '下载中…' : '下载查询工具' }}</button>
       <!-- user:“随包分发”+(从本机文件启用安装包附带的索引引擎)。 -->
-      <button v-if="status.state === 'not_running' && status.can_start" type="button" class="lf-btn" :disabled="engineBusy" @click="startEngine">
-        {{ status.bundled_setup ? t('启用全盘搜索') : t('启动 Everything') }}
+      <button v-if="(status.state === 'not_running' || (status.engine === 'native' && status.state === 'partial')) && status.can_start" type="button" class="lf-btn" :disabled="engineBusy" @click="startEngine">
+        {{ status.engine === 'native' && status.state === 'partial' ? t('重试索引') : status.bundled_setup ? t('启用全盘搜索') : t('启动 Everything') }}
       </button>
       <button v-if="status.state === 'not_installed'" type="button" class="lf-btn" @click="openExternalUrl('https://www.voidtools.com/downloads/')">{{ t('下载 Everything') }}</button>
       <button type="button" class="lf-btn lf-btn-quiet" :disabled="engineBusy" @click="loadStatus(true)">重试</button>
@@ -251,6 +251,7 @@
           <button type="button" class="lf-icon-btn" :title="t('取消选择')" :aria-label="t('取消选择')" @click="selected = []"><X aria-hidden="true" /></button>
         </div>
 
+        <div v-if="searchNotice && mode === 'search' && !error" class="lf-message" role="status">{{ searchNotice }}</div>
         <div v-if="error" class="lf-error" role="alert">
           <span>{{ error }}</span>
           <button type="button" class="lf-btn lf-btn-quiet" @click="refreshCurrent">重试</button>
@@ -267,6 +268,7 @@
           <div v-else-if="!items.length" class="lf-empty">
             <p v-if="mode === 'duplicates'">{{ t('没有找到符合条件的重复文件') }}</p>
             <p v-else-if="mode === 'browse'">这个文件夹是空的。</p>
+            <p v-else-if="query && searchNotice && total === null">已查位置中没有匹配项。</p>
             <p v-else-if="query">没有找到匹配的文件。</p>
             <p v-else>输入关键词开始搜索，或从左侧进入一个磁盘。</p>
           </div>
@@ -729,6 +731,8 @@ const total = ref<number | null>(0)
 const pageHasMore = ref(false)
 const loading = ref(false)
 const error = ref('')
+const searchNotice = ref('')
+let nextSearchCursor: string | null = null
 const message = ref('')
 const query = ref('')
 const kind = ref('all')
@@ -843,6 +847,8 @@ let thumbQueue: string[] = []
 let thumbPending = new Set<string>()
 let searchToken = 0
 let disposed = false
+let catalogStatusTimer: number | undefined
+let statusRequest = 0
 const history = ref<string[]>([''])
 const historyIndex = ref(0)
 
@@ -851,6 +857,7 @@ const canForward = computed(() => historyIndex.value < history.value.length - 1)
 const hasMore = computed(() => pageHasMore.value)
 const kindFiltered = computed(() => kind.value !== 'all')
 const engineLabel = computed(() => {
+  if (status.value?.engine === 'native') return status.value.message || '本机索引'
   const state = status.value?.state
   if (state === 'ready') return 'Everything 索引可用'
   if (state === 'not_running') return 'Everything 未运行'
@@ -917,11 +924,24 @@ function formatDate(value: string): string {
 }
 
 async function loadStatus(refresh = false): Promise<void> {
+  if (catalogStatusTimer !== undefined) window.clearTimeout(catalogStatusTimer)
+  catalogStatusTimer = undefined
+  const request = ++statusRequest
+  const wasIndexing = status.value?.engine === 'native' && status.value.state === 'indexing'
   try {
-    status.value = await rpc('libraryfs.status', { refresh })
-    if (refresh && status.value?.available && mode.value === 'search') void runSearch(true)
+    const next = await rpc('libraryfs.status', { refresh })
+    if (disposed || request !== statusRequest) return
+    status.value = next
+    const settled = wasIndexing && next.engine === 'native' && next.state !== 'indexing'
+    if (settled) message.value = ''
+    if ((refresh || (settled && !loading.value && !previewOpen.value && !selected.value.length)) && next.available && mode.value === 'search') void runSearch(true)
   } catch (err) {
+    if (disposed || request !== statusRequest) return
     status.value = { state: 'error', message: `无法读取搜索状态：${String(err)}` }
+  } finally {
+    if (!disposed && request === statusRequest && status.value?.engine === 'native' && status.value.state === 'indexing') {
+      catalogStatusTimer = window.setTimeout(() => void loadStatus(), 1500)
+    }
   }
 }
 
@@ -929,8 +949,8 @@ async function startEngine(): Promise<void> {
   engineBusy.value = true
   try {
     const result = await rpc('libraryfs.start_engine')
-    if (result.error || !result.started) throw new Error(String(result.error || t('无法启动 Everything')))
-    message.value = t('已请求启动 Everything，可在索引就绪后重试')
+    if (result.error || !result.started) throw new Error(String(result.error || t('无法启动搜索索引')))
+    message.value = status.value?.engine === 'native' ? '本机索引正在后台建立' : t('已请求启动 Everything，可在索引就绪后重试')
     await loadStatus(true)
   } catch (err) {
     message.value = String(err)
@@ -1052,7 +1072,7 @@ function clearFilters(): void {
   applyFilters()
 }
 
-async function runSearch(reset = true, append = false): Promise<void> {
+async function runSearch(reset = true, append = false, allowCursorRestart = true): Promise<void> {
   if (mode.value === 'browse' && !query.value.trim() && !append) {
     await loadBrowse(browsePath.value, false)
     return
@@ -1060,30 +1080,50 @@ async function runSearch(reset = true, append = false): Promise<void> {
   const token = ++searchToken
   loading.value = true
   error.value = ''
+  if (!append) {
+    searchNotice.value = ''
+    nextSearchCursor = null
+  }
   try {
-    const offset = append ? items.value.length : 0
-    const data = await rpc('libraryfs.search', {
-      ...currentSpec(),
-      offset,
-      limit: 60,
-      only_assets: mode.value === 'assets',
-    })
-    if (disposed || token !== searchToken) return
-    const failure = data.error as Record<string, unknown> | undefined
-    if (failure) {
-      error.value = String(failure.message || failure)
-      if (!append) items.value = []
-      total.value = 0
-      pageHasMore.value = false
-      return
-    }
-    const next = (data.items || []) as FileItem[]
-    items.value = append ? [...items.value, ...next] : next
-    updatePageInfo(data, next.length)
-    if (!append) {
-      selected.value = []
-      lastSelectedIndex.value = -1
-      resetResultsScroll()
+    const spec = currentSpec()
+    let offset = append ? items.value.length : 0
+    let remaining = 60
+    let cursor = append ? nextSearchCursor : null
+    let firstChunk = true
+    while (remaining > 0) {
+      const data = await rpc('libraryfs.search', {
+        ...spec, offset, limit: remaining, only_assets: mode.value === 'assets',
+        resumable: true, ...(cursor ? { cursor } : {}),
+      })
+      if (disposed || token !== searchToken) return
+      const failure = data.error as Record<string, unknown> | undefined
+      if (failure) {
+        if (failure.code === 'invalid_search_cursor' && (append || cursor) && allowCursorRestart) {
+          await runSearch(true, false, false)
+          return
+        }
+        error.value = String(failure.message || failure)
+        if (!append) items.value = []
+        total.value = null
+        pageHasMore.value = false
+        return
+      }
+      searchNotice.value = data.search_notice || ''
+      const next = (data.items || []) as FileItem[]
+      items.value = append || !firstChunk ? [...items.value, ...next] : next
+      updatePageInfo(data, next.length)
+      if (!append && firstChunk) {
+        selected.value = []
+        lastSelectedIndex.value = -1
+        resetResultsScroll()
+      }
+      firstChunk = false
+      const following = typeof data.cursor === 'string' && data.cursor ? data.cursor : null
+      nextSearchCursor = following
+      if (!data.scan_pending || !following || following === cursor) break
+      cursor = following
+      offset += next.length
+      remaining -= next.length
     }
   } catch (err) {
     if (token !== searchToken) return
@@ -1943,6 +1983,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('focus', refreshOfficeOnFocus)
   disposed = true
+  if (catalogStatusTimer !== undefined) window.clearTimeout(catalogStatusTimer)
   clearTimeout(officeTimer)
   if (searchTimer) window.clearTimeout(searchTimer)
   if (thumbTimer) window.clearTimeout(thumbTimer)
@@ -2290,12 +2331,12 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   .lf-rail-toggle { display: inline-flex; align-items: center; gap: var(--space-1); }
   .lf-preview {
     position: absolute; inset: 0 0 0 auto; width: min(380px, 100%); box-sizing: border-box;
-    z-index: 2; background: var(--theme-main-solid); box-shadow: var(--shadow-lg);
+    z-index: 2; background: var(--theme-main-solid, var(--theme-main-background, var(--bg, #111))); box-shadow: var(--shadow-lg);
   }
   .lf-rail {
     display: none; position: absolute; inset: var(--interaction-height) auto 0 0;
     width: min(220px, 100%); z-index: 3; padding: var(--space-3); box-sizing: border-box;
-    border-radius: var(--radius); background: var(--theme-main-solid);
+    border-radius: var(--radius); background: var(--theme-main-solid, var(--theme-main-background, var(--bg, #111)));
     border: 1px solid var(--theme-main-border); box-shadow: var(--shadow-lg);
   }
   .lf-rail.open { display: flex; }

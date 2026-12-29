@@ -159,6 +159,55 @@ describe('CoreArrangeManager standard list', () => {
     expect(wrapper.text()).toContain('完成')
   })
 
+  it('reports history fetch failure instead of claiming no history, and retries', async () => {
+    let calls = 0
+    const requestRpc = rpcRouter({
+      ...quietHandlers,
+      'arrange.list': () => ({ jobs: [jobFixture()] }),
+      'arrange.occurrence.list': () => {
+        if (++calls === 1) throw new Error('读取运行记录失败：连接中断')
+        return { occurrences: [{ id: 'occ-1', job_id: 'job-1', status: 'completed', scheduled_at: '2026-09-30T01:05:00Z', attempt_count: 1 }] }
+      },
+    })
+    const wrapper = mount(CoreArrangeManager, { props: { requestRpc }, global: { stubs: { Teleport: true, UiSelect: true } } })
+    await flushPromises()
+    await wrapper.get('.arrange-card').trigger('click')
+    await wrapper.findAll('[role="tab"]').find(tab => tab.text() === '历史')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.history-panel [role="alert"]').text()).toContain('连接中断')
+    expect(wrapper.text()).not.toContain('还没有运行记录')
+    await wrapper.get('.history-panel [role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.history-panel [role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('.history-item').text()).toContain('完成')
+  })
+
+  it('ignores a late history error from a previously opened job', async () => {
+    let rejectOld!: (cause: Error) => void
+    const oldResult = new Promise((_resolve, reject) => { rejectOld = reject })
+    const requestRpc = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === 'arrange.list') return { jobs: [jobFixture(), jobFixture({ id: 'job-2', title: '第二项' })] }
+      if (method === 'arrange.occurrence.list') {
+        if (params?.job_id === 'job-1') return await oldResult as Record<string, unknown>
+        return { occurrences: [{ id: 'occ-2', job_id: 'job-2', status: 'completed', scheduled_at: '2026-09-30T01:05:00Z', attempt_count: 1 }] }
+      }
+      return {}
+    })
+    const wrapper = mount(CoreArrangeManager, { props: { requestRpc }, global: { stubs: { Teleport: true, UiSelect: true } } })
+    await flushPromises()
+    await wrapper.findAll('.arrange-card')[0].trigger('click')
+    await wrapper.findAll('[role="tab"]').find(tab => tab.text() === '历史')!.trigger('click')
+    await wrapper.get('.arrange-back').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.arrange-card')[1].trigger('click')
+    await wrapper.findAll('[role="tab"]').find(tab => tab.text() === '历史')!.trigger('click')
+    await flushPromises()
+    rejectOld(new Error('旧请求失败'))
+    await flushPromises()
+    expect(wrapper.get('.history-item').text()).toContain('完成')
+    expect(wrapper.find('.history-panel [role="alert"]').exists()).toBe(false)
+  })
+
   it('keeps the bound session when saving an edited fixed-session job', async () => {
     const fixedJob = jobFixture({ session_strategy: 'fixed', thread_id: 'thread-9' })
     const requestRpc = rpcRouter({

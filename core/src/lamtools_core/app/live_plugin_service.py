@@ -129,6 +129,14 @@ class LiveTurnService:
                             "run_id": str(receipt.payload.get("run_id") or ""),
                             "result": {"events": [receipt.to_dict()]},
                         }
+            from .session_architecture import is_protagonist_session
+            if is_protagonist_session(thread_id):
+                result = await self.start_turn(
+                    thread_id=thread_id, text=text, client_message_id=client_message_id, work_root=work_root,
+                )
+                if result.get("ok"):
+                    result["mode"] = "started"
+                return result
             return await self._deliver_message(
                 thread_id=thread_id, text=text, client_message_id=client_message_id, work_root=work_root,
             )
@@ -322,7 +330,8 @@ class LiveTurnService:
         if not result.get("ok"):
             # A paused turn owns the session.  Sending a message to it means
             # "continue this turn with my message", not "start a second turn".
-            if result.get("code") == "SESSION_PAUSED" and result.get("paused_turn_id"):
+            from .session_architecture import is_protagonist_session
+            if not is_protagonist_session(thread_id) and result.get("code") == "SESSION_PAUSED" and result.get("paused_turn_id"):
                 return await self.resume_turn(
                     thread_id=thread_id,
                     turn_id=str(result["paused_turn_id"]),

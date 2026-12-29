@@ -1,31 +1,23 @@
 ---
 name: sunday-study
-description: Use for study-related capabilities. Invoke the live Sunday API using the existing shell only.
+description: Advanced Study UI/state operations for navigation, pins, search, layout, marks and text assistance beyond native learning tools.
 ---
 
 # Sunday study
 
-Use the Sunday installation manifest (copy the Shell connection setup in Settings > General > Sunday API).
-The manifest gives the actual running endpoint, never assume a default port. Use its single key in a
-Bearer header without printing it. The API is private to the installation, not an external cloud key.
-Do not add a new Agent Tool or create another service.
+When the Study plugin provides them, use native `get_knowledge_net`, `build_knowledge_net`, `sign`, `notes` and `exam` for normal knowledge-map reading/building, assessment, note and exam actions. Do not load this Skill or invoke Shell for actions covered by those native tools.
+Use API only for uncovered capabilities: study.context/session/search/pin/layout/current/marks/text/outbox, or fields/actions of the existing operations missing from native schemas. Do not use API to bypass a disabled plugin, scope restrictions or original authorization.
 
-Read the current, versioned contract before making calls:
-GET {capability_base_url}/skills/study.
-GET {capability_base_url}/capabilities?group=study lists the currently available operations.
-
-Use PowerShell:
+Use the automatically inherited SUNDAY_API_MANIFEST. Read its key_file into a Bearer header; never print it. Use Windows host PowerShell from WSL. Do not guess port or start another service.
+Read GET {capability_base_url}/skills/study once for the uncovered operation's current contract; use /capabilities?group=study only if needed.
 
 ```powershell
 $manifest = Get-Content -LiteralPath $env:SUNDAY_API_MANIFEST -Raw | ConvertFrom-Json
 $header = @{ Authorization = "Bearer " + (Get-Content -LiteralPath $manifest.key_file -Raw).Trim() }
 $base = $manifest.capability_base_url
-Invoke-RestMethod "$base/skills/study" -Headers $header
 function Invoke-Sunday([string]$Operation, [hashtable]$Body = @{}) {
     Invoke-RestMethod -Uri "$base/operations/$Operation" -Headers $header -Method Post -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 30 -Compress)))
 }
 ```
 
-Invoke the real operation with its accepted JSON arguments. For background jobs poll the corresponding
-status until a terminal state, report real errors, and never silently substitute another operation.
-Keep original Sunday authorization and respect the user's actual destination.
+Report actual errors and job status. Do not poll or wait for completion when the user only asked to submit.

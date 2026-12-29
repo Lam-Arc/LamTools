@@ -235,6 +235,10 @@ class CoreThreadSnapshotTurn(CoreDbBase):
 
     __table_args__ = (
         Index("idx_core_snapshot_turns_status", "thread_id", "status"),
+        Index(
+            "idx_core_snapshot_turns_latest_completed", "thread_id", "seq", "turn_id",
+            sqlite_where=text("status IN ('completed', 'done')"),
+        ),
     )
 
 
@@ -2250,6 +2254,8 @@ class SqlAlchemyArrangeStore:
                 if existing is None:
                     raise LookupError(f"Arrange job not found: {job.id}")
                 raise RuntimeError(f"Arrange job revision conflict: {job.id}")
+            if job.status == "cancelled":
+                await self._cancel_pending_occurrences(db, job.id, _utc_datetime(job.updated_at))
             return job
 
         return await self.write_coordinator.run(write)
@@ -2559,6 +2565,8 @@ class SqlAlchemyArrangeStore:
             job_update = await db.execute(statement.values(**_arrange_values(updated)))
             if job_update.rowcount != 1:
                 raise RuntimeError(f"Arrange job lease lost: {job_id}")
+            if next_status == "completed":
+                await self._cancel_pending_occurrences(db, job_id, when)
             return updated
 
         return await self.write_coordinator.run(write)
@@ -2758,6 +2766,8 @@ class SqlAlchemyArrangeStore:
             )
             if result.rowcount != 1:
                 raise RuntimeError(f"Arrange job changed concurrently: {job_id}")
+            if target == "cancelled":
+                await self._cancel_pending_occurrences(db, job_id, when)
             return updated
 
         return await self.write_coordinator.run(write)
@@ -2869,6 +2879,17 @@ class SqlAlchemyArrangeStore:
                 lambda: [_occurrence_from_row(row, archive=archive) for row, archive in rows]
             )
         return [_occurrence_from_row(row) for row, _ in rows]
+
+    @staticmethod
+    async def _cancel_pending_occurrences(db: Any, job_id: str, when: datetime) -> None:
+        await db.execute(
+            update(CoreArrangeOccurrence)
+            .where(
+                CoreArrangeOccurrence.job_id == job_id,
+                CoreArrangeOccurrence.status == "pending",
+            )
+            .values(status="cancelled", completed_at=when, updated_at=when)
+        )
 
     @staticmethod
     async def _has_pending_occurrence(db: Any, job_id: str) -> bool:
@@ -3120,6 +3141,11 @@ async def open_core_app_db(
                     await connection.run_sync(lambda conn: next(
                         index for index in CoreAppEvent.__table__.indexes
                         if index.name == "idx_core_events_client_message"
+                    ).create(conn, checkfirst=True))
+                async with _database_startup_phase("sidebar completion lookup index"):
+                    await connection.run_sync(lambda conn: next(
+                        index for index in CoreThreadSnapshotTurn.__table__.indexes
+                        if index.name == "idx_core_snapshot_turns_latest_completed"
                     ).create(conn, checkfirst=True))
     except BaseException:
         # user:“覆盖异常中断、任务取消、超时、并发竞争、数据库断连及应用退出等场景”+(迁移/建表失败同样必须释放池，不能留下半开的引擎)。

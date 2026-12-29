@@ -4,6 +4,7 @@ from __future__ import annotations
 # user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
+import io
 import httpx
 import sys
 from pathlib import Path
@@ -181,10 +182,13 @@ async def cmd_artifact_preview(args: argparse.Namespace) -> int:
         candidate.relative_to(root)
         if not candidate.is_file():
             raise FileNotFoundError(candidate)
-        if b"\0" in candidate.read_bytes()[:8192]:
-            raise ValueError(f"not a plain-text artifact: {record.name}")
         limit = max(1, int(getattr(args, "max_chars", 200000) or 200000))
-        text = candidate.read_text(encoding="utf-8", errors="replace")
+        with candidate.open("rb") as source:
+            if b"\0" in source.read(8192):
+                raise ValueError(f"not a plain-text artifact: {record.name}")
+            source.seek(0)
+            with io.TextIOWrapper(source, encoding="utf-8", errors="replace") as reader:
+                text = reader.read(limit + 1)
         print(text[:limit], end="" if text[:limit].endswith("\n") else "\n")
         if len(text) > limit:
             print(f"[artifact] preview truncated at {limit} characters", file=sys.stderr)

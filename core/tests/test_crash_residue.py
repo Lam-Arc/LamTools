@@ -164,7 +164,7 @@ async def test_result_not_persisted_is_retried_without_duplicate_side_effects() 
         trigger={"type": "once", "run_at": NOW.isoformat()},
         now=NOW,
     )
-    runner = ArrangeRunner(store, executor, clock=lambda: NOW, poll_interval=0.01)
+    runner = ArrangeRunner(store, executor, clock=lambda: NOW, poll_interval=0.01, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
 
     assert await runner.run_due_once() == 1
     deadline = time.perf_counter() + 10

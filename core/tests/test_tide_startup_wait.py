@@ -125,3 +125,26 @@ def test_cuda_initialization_failure_has_actionable_message(monkeypatch):
     message = str(captured.value)
     assert "tide.exe" in message and "CUDA device unavailable" in message
     assert "Windows" in message and "NVIDIA CUDA" in message
+
+
+def test_non_error_stderr_does_not_hide_actionable_stdout(monkeypatch):
+    safe_memory(monkeypatch)
+    worker = StartupWorker()
+    worker.code = 19
+    worker.stderr = b"INFO: private startup note"
+    worker.stdout = b"ERROR: unsupported model architecture"
+    with pytest.raises(ValueError) as captured:
+        asyncio.run(service._wait_tide_ready(worker, 31877, "local-test", "expected-model"))
+    assert "unsupported model architecture" in str(captured.value)
+    assert "private startup note" not in str(captured.value)
+
+
+def test_diagnostic_byte_boundary_discards_partial_record():
+    from lamtools_core.local_models.diagnostics import redacted_error_lines
+    complete = b"ERROR: model format invalid"
+    first = b"INFO: " + b"x" * 80 + b"private-partial-error"
+    records = first + b"\n" + complete
+    assert redacted_error_lines(records, limit=len(complete)+12) == [complete.decode()]
+    assert redacted_error_lines(first, limit=12) == []
+    # A worker already clipped its ring buffer before handing it to diagnostics.
+    assert redacted_error_lines(records, limit=len(records)) == [complete.decode()]

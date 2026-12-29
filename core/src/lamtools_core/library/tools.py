@@ -224,9 +224,10 @@ def make_library_files_handler(execute_operation: _OPERATION_EXECUTOR):
                 call_id=call.id,
                 name=call.name,
                 status="ok",
-                content=header + ("\n" + "\n".join(lines) if lines else "\n(no results)"),
+                content=header + ("\n" + "\n".join(lines) if lines else "\n(no results in indexed locations yet)" if data.get("search_notice") and total is None else "\n(no results)"),
                 metadata={"items": items[:60], "total": total, "source": data.get("source"),
-                          "total_exact": data.get("total_exact"), "search_notice": data.get("search_notice")},
+                          "total_exact": data.get("total_exact"), "search_notice": data.get("search_notice"),
+                          "coverage": data.get("coverage"), "has_more": data.get("has_more")},
             )
         if action in {"stat", "preview"}:
             path = str(args.get("path") or "").strip()

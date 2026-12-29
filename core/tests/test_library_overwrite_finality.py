@@ -180,3 +180,114 @@ def test_overwrite_of_same_physical_file_is_a_noop(pair):
     target.hardlink_to(source)
     assert _run("copy", source, target)["status"] == "skipped"
     assert source.read_bytes() == target.read_bytes() == b"incoming"
+
+
+@pytest.mark.parametrize("action", ["copy", "move", "rename"])
+@pytest.mark.parametrize("policy", ["rename", "skip"])
+def test_non_overwrite_conflict_created_after_resolution(tmp_path, monkeypatch, action, policy):
+    source = tmp_path / "source" / "item.txt"
+    source.parent.mkdir()
+    source.write_bytes(b"incoming")
+    target = source.with_name("other.txt") if action == "rename" else tmp_path / "target" / source.name
+    target.parent.mkdir(exist_ok=True)
+    resolve = file_ops.resolve_conflict
+
+    def concurrent_writer(path, selected_policy):
+        final, decision = resolve(path, selected_policy)
+        assert final == target and decision == "ok"
+        target.write_bytes(b"concurrent")
+        return final, decision
+
+    monkeypatch.setattr(file_ops, "resolve_conflict", concurrent_writer)
+    result = _run(action, source, target, policy)
+    assert result["status"] != "ok"
+    assert target.read_bytes() == b"concurrent"
+    assert source.read_bytes() == b"incoming"
+
+
+def test_non_overwrite_move_does_not_enter_concurrently_created_directory(tmp_path, monkeypatch):
+    source = tmp_path / "source" / "item.txt"
+    target = tmp_path / "target" / source.name
+    source.parent.mkdir()
+    target.parent.mkdir()
+    source.write_bytes(b"incoming")
+    resolve = file_ops.resolve_conflict
+
+    def concurrent_directory(path, policy):
+        final, decision = resolve(path, policy)
+        target.mkdir()
+        (target / "kept.txt").write_bytes(b"concurrent")
+        return final, decision
+
+    monkeypatch.setattr(file_ops, "resolve_conflict", concurrent_directory)
+    result = _run("move", source, target, "rename")
+    assert result["status"] != "ok"
+    assert source.read_bytes() == b"incoming"
+    assert list(target.iterdir()) == [target / "kept.txt"]
+
+
+def test_non_overwrite_copy_interruption_does_not_publish_partial_file(tmp_path, monkeypatch):
+    source = tmp_path / "source" / "item.txt"
+    target = tmp_path / "target" / source.name
+    source.parent.mkdir()
+    target.parent.mkdir()
+    source.write_bytes(b"incoming")
+
+    def interrupted_copy(origin, destination, *args, **kwargs):
+        Path(destination).write_bytes(b"partial")
+        raise OSError("simulated interrupted write")
+
+    monkeypatch.setattr(file_ops.shutil, "copy2", interrupted_copy)
+    assert _run("copy", source, target, "rename")["status"] == "failed"
+    assert not target.exists()
+    assert not list(target.parent.iterdir())
+    assert source.read_bytes() == b"incoming"
+
+
+@pytest.mark.parametrize("collision", [False, True])
+def test_non_overwrite_cross_volume_move_publishes_without_replacing(tmp_path, monkeypatch, collision):
+    source = tmp_path / "source" / "item.txt"
+    target = tmp_path / "target" / source.name
+    source.parent.mkdir()
+    target.parent.mkdir()
+    source.write_bytes(b"incoming")
+    rename = file_ops._rename_without_replacing
+
+    def cross_volume(origin, destination):
+        if origin == source:
+            raise OSError(errno.EXDEV, "simulated volume boundary")
+        if collision:
+            target.write_bytes(b"concurrent")
+        return rename(origin, destination)
+
+    monkeypatch.setattr(file_ops, "_rename_without_replacing", cross_volume)
+    result = _run("move", source, target, "rename")
+    if collision:
+        assert result["status"] == "failed"
+        assert source.read_bytes() == b"incoming"
+        assert target.read_bytes() == b"concurrent"
+    else:
+        assert result["status"] == "ok"
+        assert not source.exists()
+        assert target.read_bytes() == b"incoming"
+    assert list(target.parent.iterdir()) == [target]
+
+
+def test_non_overwrite_cross_volume_move_retains_copy_if_source_locked(tmp_path, monkeypatch):
+    source = tmp_path / "source" / "item.txt"
+    target = tmp_path / "target" / source.name
+    source.parent.mkdir()
+    target.parent.mkdir()
+    source.write_bytes(b"incoming")
+    rename = file_ops._rename_without_replacing
+
+    def cross_volume(origin, destination):
+        if origin == source:
+            raise OSError(errno.EXDEV, "simulated volume boundary")
+        return rename(origin, destination)
+
+    monkeypatch.setattr(file_ops, "_rename_without_replacing", cross_volume)
+    _lock_source(monkeypatch, source)
+    assert _run("move", source, target, "rename")["status"] == "failed"
+    assert source.read_bytes() == target.read_bytes() == b"incoming"
+    assert list(target.parent.iterdir()) == [target]

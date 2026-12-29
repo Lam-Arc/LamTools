@@ -1372,12 +1372,16 @@ impl Controller {
         Ok(json!({"result":result}))
     }
     pub async fn transfer_action(&mut self, p: Value) -> Reply {
-        if let Some(row) = self.saved.downloads.iter_mut().find(|row| {
+        if let Some(index) = self.saved.downloads.iter().position(|row| {
             row["gid"] == p["gid"] && row["backend"] == "pinned_http"
         }) {
             let action = p["action"].as_str().ok_or("缺少下载操作")?;
-            let task = crate::pinned_tasks::act(row,action)?;
-            self.persist()?;
+            let before = self.saved.downloads[index].clone();
+            let task = crate::pinned_tasks::act(&mut self.saved.downloads[index],action)?;
+            if let Err(error) = self.persist() {
+                self.saved.downloads[index] = before;
+                return Err(crate::state::pinned_storage_error(error));
+            }
             return Ok(json!({"result":task}));
         }
         if p["action"] == "retry" {

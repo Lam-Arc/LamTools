@@ -22,6 +22,7 @@ from ..runtime_permissions import (
     with_session_runtime_preferences,
 )
 from .context import CoreLiveContext
+from ..session_architecture import is_protagonist_session
 
 
 async def _latest_persisted_active_mode(*, context: "CoreLiveContext", thread_id: str) -> str | None:
@@ -74,11 +75,13 @@ async def _latest_persisted_active_mode(*, context: "CoreLiveContext", thread_id
 
 
 def _select_turn_active_mode(
-    *, params: dict[str, Any], session_metadata: Mapping[str, Any], accepted_mode: str | None,
+    *, params: dict[str, Any], session_metadata: Mapping[str, Any], accepted_mode: str | None, thread_id: str = "",
 ) -> tuple[dict[str, Any], str | None]:
     """Choose without writes; only a real accepted user turn can pin the mode."""
     from ..composer_state import normalize_composer_active_mode
 
+    if is_protagonist_session(thread_id):
+        return {**params, "active_mode": "work"}, "work"
     if session_metadata.get("ui_surface") == "auxiliary":
         # Auxiliary surfaces retain their mandatory server-side policy.
         return params, None
@@ -197,6 +200,8 @@ async def _resolve_turn_approval_policy(
     tier_tools = _load_tier_tools(context)
     # user:“工具组可以用consider模式（只读）”+(辅助会话由服务端固定模式，客户端或全局完全访问不能扩大能力)。
     auxiliary = session_metadata.get("ui_surface") == "auxiliary"
+    if is_protagonist_session(thread_id):
+        active_mode = "work"
     if auxiliary:
         preset, base_tier, active_mode = "ask", "read_only", "chat"
     permissions = resolve_session_permissions(

@@ -40,6 +40,7 @@ from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID, is_local, ma
 from lamtools_core.config.root import fallback_project_root
 from lamtools_core.update.operations import build_update_operation_catalog
 from lamtools_core.attachment import CoreAttachmentStore
+from lamtools_core.attachment.http import attachment_download_response
 from lamtools_core.export import ConversationExportService, build_handoff_context
 from lamtools_core.attachment.service import MAX_ATTACHMENT_BYTES
 from lamtools_core.runtime import RuntimeTaskRegistry
@@ -345,6 +346,7 @@ def create_core_agent_http_app(
     access_policy: CoreApiAccessPolicy | None = None,
     advertised_url: str | None = None,
     crossdesk_pairing: CrossDeskPairingAuthority | None = None,
+    library_catalog_roots: tuple[str, ...] | None = None,
 ) -> FastAPI:
     # (桌面启动时一次性接收独立令牌，避免命令工具或其他子进程继承控制权限。)
     local_models_token = os.environ.pop("SUNDAY_LOCAL_MODELS_TOKEN", "")
@@ -677,6 +679,7 @@ def create_core_agent_http_app(
             name="MyProject",
             reconcile_once=True,
         )
+        await core_db_handle.project_store.ensure_protagonist(resolved_data_dir / "sunday-home")
         _logger.info("[startup] project reconciliation ready in %.3fs", perf_counter() - phase_started)
         phase_started = perf_counter()
         # Sub-agent lifecycle mirrors its durable sqlite record into the
@@ -790,6 +793,7 @@ def create_core_agent_http_app(
             session_factory=core_db_handle.session_factory,
             write_coordinator=core_db_handle.persistence.write_coordinator,
             data_dir=str(resolved_data_dir),
+            catalog_roots=library_catalog_roots,
         )
         register_library_operations(agent_operations, service=library_service)
         app_state["library_file_service"] = library_service
@@ -807,6 +811,9 @@ def create_core_agent_http_app(
         _register_missing_operations(agent_operations, build_config_operation_catalog(
             work_root=resolved_work_root, data_dir=resolved_data_dir,
             set_work_display=work_display.set_enabled,
+            publish_preference_change=lambda namespace: live_hub.broadcast({
+                "method": "settings/changed", "params": {"namespace": namespace},
+            }),
         ))
         _register_missing_operations(agent_operations, build_update_operation_catalog(
             transfers=lambda: app_state.get("pinned_transfer_manager") if owned_download_runtime() else None,
@@ -1353,18 +1360,24 @@ def create_core_agent_http_app(
         plugin_context = getattr(app_state.get("operations"), "plugin_context", None)
         if plugin_context is not None and plugin_context.service("web_app") is app_state.get("plugin_web_app"):
             plugin_context.services.pop("web_app", None)
-        set_agent_run_store_factory(None)
-        for recovery_task in app_state.get("turn_recovery_tasks") or []:
-            recovery_task.cancel()
-        # user:“setup/constant 打不开了”+(修复在后台跑，退出时必须先停它：
-        # 否则数据库已经关了，恢复任务还在写，关机变成半截状态)。
+        # Stop the producer first, so no new recovery task can appear after
+        # taking the shutdown snapshot. Await every cancelled DB-owning task:
+        # cancellation still runs asynchronous rollback/lease cleanup.
         startup_recovery_task = app_state.get("startup_recovery_task")
-        if startup_recovery_task is not None and not startup_recovery_task.done():
-            startup_recovery_task.cancel()
+        if startup_recovery_task is not None:
+            if not startup_recovery_task.done():
+                startup_recovery_task.cancel()
             await asyncio.gather(startup_recovery_task, return_exceptions=True)
+        recovery_tasks = list(app_state.get("turn_recovery_tasks") or [])
         wal_maintenance_task = app_state.get("wal_maintenance_task")
         if wal_maintenance_task is not None:
-            wal_maintenance_task.cancel()
+            recovery_tasks.append(wal_maintenance_task)
+        for task in recovery_tasks:
+            if not task.done():
+                task.cancel()
+        if recovery_tasks:
+            await asyncio.gather(*recovery_tasks, return_exceptions=True)
+        set_agent_run_store_factory(None)
         await shutdown_sub_agent_supervisors()
         await shutdown_plugin_backends(app_state.get("plugin_runtimes") or [])
         memory_resume_supervisor = app_state.get("memory_resume_supervisor")
@@ -1383,6 +1396,9 @@ def create_core_agent_http_app(
         if scheduler_lease is not None:
             scheduler_lease.release()
             app_state["scheduler_lease"] = None
+        library = app_state.get("library_file_service")
+        if library is not None:
+            await library.close()
         await runtime_task_registry.shutdown()
         core_db_handle = app_state.get("core_db")
         if core_db_handle is not None:
@@ -1472,19 +1488,17 @@ def create_core_agent_http_app(
     async def lifespan_with_http_pool(application):
         # Initialize the installation key before a shell client discovers it.
         # Failure must not prevent the existing desktop UI from starting.
-        try:
-            application.state.sunday_api_key.read()
-            port = os.environ.get("SUNDAY_CORE_PORT") or os.environ.get("LAMCORE_PORT")
-            endpoint = advertised_url or os.environ.get("SUNDAY_CAPABILITY_BASE_URL") or (f"http://127.0.0.1:{port}" if port and port.isdigit() and 0 < int(port) < 65536 else "")
-            application.state.sunday_api_key.publish(endpoint)
-        except (OSError, ValueError):
-            _logger.warning("Sunday capability API key could not be initialized")
-        async with http_pool, app_lifespan(application) as state:
-            try:
-                yield state
-            finally:
-                if application.state.sunday_wav_jobs is not None:
-                    await application.state.sunday_wav_jobs.close()
+        port = os.environ.get("SUNDAY_CORE_PORT") or os.environ.get("LAMCORE_PORT")
+        endpoint = advertised_url or os.environ.get("SUNDAY_CAPABILITY_BASE_URL") or (f"http://127.0.0.1:{port}" if port and port.isdigit() and 0 < int(port) < 65536 else "")
+        from .sunday_api import bind_shell_manifest
+
+        with bind_shell_manifest(application.state.sunday_api_key, endpoint):
+            async with http_pool, app_lifespan(application) as state:
+                try:
+                    yield state
+                finally:
+                    if application.state.sunday_wav_jobs is not None:
+                        await application.state.sunday_wav_jobs.close()
 
     app.router.lifespan_context = lifespan_with_http_pool
     # user:“新增 item 写入端点（推荐）”+(写入复用真实 turn 的路径：runItem 事件
@@ -1524,6 +1538,17 @@ def create_core_agent_http_app(
         ),
         prefix="/api/core",
     )
+    from .quick_tools import quick_tool_router
+    def quick_model_ref():
+        # T inherits the user's existing chat model selection, not a fabricated
+        # global default. Read only; this does not mutate scene memory.
+        from lamtools_core.config.model_selection import SCENE_CHAT, ModelResolutionError, resolve_scene_model
+        try:
+            return resolve_scene_model(SCENE_CHAT).model_id
+        except ModelResolutionError:
+            return llm_client.default_model_ref
+
+    app.include_router(quick_tool_router(llm_client, lambda: app_state["direct_call_service"].catalog()["models"], quick_model_ref), prefix="/api/core")
     app.state.local_realtime = realtime
     app.include_router(create_core_live_router(live_context), prefix="/api/core")
 
@@ -1549,6 +1574,7 @@ def create_core_agent_http_app(
     app.include_router(create_sunday_router(
         key=sunday_key, context=live_context, desktop=desktop_action,
         wav_jobs=app.state.sunday_wav_jobs, native=sunday_native_bridge,
+        mailbox_path=resolved_data_dir / "sub_agents.sqlite3",
     ))
     app.include_router(create_model_gateway(
         key=sunday_key, service=lambda: app_state.get("direct_call_service"),
@@ -1977,18 +2003,13 @@ def create_core_agent_http_app(
 
     @app.get("/api/core/attachments/{attachment_id}/download")
     async def download_attachment(attachment_id: str) -> FileResponse:
-        record = await attachment_store().get(attachment_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail="Attachment not found")
-        path = Path(record.storage_path)
-        if not path.is_file():
-            raise HTTPException(status_code=404, detail="Attachment file missing")
-        return FileResponse(path, media_type=record.mime_type, filename=record.filename)
+        return await attachment_download_response(attachment_store(), attachment_id)
 
     @app.get("/api/core/projects/{project_id}/artifacts/{artifact_id}/file")
     async def artifact_file(
         project_id: str,
         artifact_id: str,
+        request: Request,
         path: str | None = Query(default=None),
         thumb: bool = Query(default=False),
     ) -> Response:
@@ -2023,14 +2044,14 @@ def create_core_agent_http_app(
             if rendered is None:
                 raise HTTPException(status_code=415, detail="Thumbnail not available")
             media_type, payload = rendered
-            return Response(
-                content=payload,
-                media_type=media_type,
-                headers={
-                    "Cache-Control": "private, max-age=86400",
-                    "ETag": '"%s"' % hashlib.sha1(payload).hexdigest()[:16],
-                },
-            )
+            etag = '"%s"' % hashlib.sha1(payload).hexdigest()[:16]
+            headers = {"Cache-Control": "private, no-cache", "ETag": etag}
+            # A stable artifact ID points at the current file, not an immutable revision.
+            # Revalidate it, returning no bytes when the cached thumbnail still matches.
+            validators = {value.strip().removeprefix("W/") for value in request.headers.get("if-none-match", "").split(",")}
+            if etag in validators or "*" in validators:
+                return Response(status_code=304, headers=headers)
+            return Response(content=payload, media_type=media_type, headers=headers)
         return FileResponse(target, media_type=record.mime_type or None, filename=record.name)
 
     async def attachment_registration(attachments: CoreAttachmentStore, project_id: str | None):
@@ -2068,7 +2089,10 @@ def create_core_agent_http_app(
 
     @app.get("/api/core/sessions/{session_id}/attachments")
     async def list_attachments(session_id: str) -> dict[str, Any]:
-        return {"attachments": await attachment_store().list(session_id)}
+        try:
+            return {"attachments": await attachment_store().list(session_id)}
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/api/core/attachments/{attachment_id}/preview")
     async def preview_attachment(attachment_id: str) -> dict[str, Any]:
@@ -2083,6 +2107,8 @@ def create_core_agent_http_app(
             return await attachment_store().open(attachment_id)
         except (LookupError, FileNotFoundError) as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     app.state.core_agent_app_state = app_state
     app.state.core_agent_runtime_task_registry = runtime_task_registry
@@ -2350,16 +2376,35 @@ def _register_core_session_operations(
 
     async def session_delete(request: OperationRequest) -> OperationResult:
         sid = str(request.payload.get("session_id") or request.payload.get("sessionId") or request.payload.get("id") or "")
+        from .session_architecture import is_protagonist_session
+        if is_protagonist_session(sid):
+            return OperationResult(name=request.name, status="error", payload={"error": "Sunday protagonist cannot be deleted"})
+        from .persistence_host import RevisionConflictError
         from lamtools_core.sub_agent_supervisor import shutdown_parent_sub_agents
-
-        await shutdown_parent_sub_agents(sid)
         from lamtools_core.runtime.desktop_lease import owned_desktop, stop_desktop
+
+        current = await session_store.get_readonly_revision(sid)
+        if current is None:
+            return OperationResult(name=request.name, status="error", payload={"error": "Session not found"})
+        record, revision = current
+        if str(record.status).lower() in {"running", "waiting", "interrupting"}:
+            return OperationResult(name=request.name, status="error",
+                                   payload={"error": "Stop the active session before deleting it"})
         old_desktop = owned_desktop(sid)
-        if background_process_registry is not None and sid:
+        # Stop child agents before removing their persisted records. Only
+        # report success, and clean up persistent processes, after a real delete.
+        await shutdown_parent_sub_agents(sid)
+        try:
+            deleted = await session_store.delete(sid, expected_revision=revision)
+        except RevisionConflictError:
+            return OperationResult(name=request.name, status="error",
+                                   payload={"error": "Session changed; refresh before deleting"})
+        if not deleted:
+            return OperationResult(name=request.name, status="error", payload={"error": "Session not found"})
+        if background_process_registry is not None:
             # Deleting a session also ends its long-lived processes; force
             # cleanup is what exempts nothing (ordinary records die anyway).
-            background_process_registry.cleanup_session(sid, force=True)
-        await session_store.delete(sid)
+            await asyncio.to_thread(background_process_registry.cleanup_session, sid, force=True)
         await stop_desktop(old_desktop, "会话已删除")
         runtime = getattr(session_store, "_persistent_program_runtime", None)
         if runtime is not None:
@@ -2482,15 +2527,20 @@ def _register_core_artifact_operations(
             return OperationResult(name=request.name, status="error", payload={"error": "Artifact path not found"})
         if artifact_path.startswith("attachment://"):
             return OperationResult(name=request.name, status="error", payload={"error": "Attachment-backed artifacts must use attachment.open"})
-        root = Path(project.work_root).resolve()
-        candidate = (root / artifact_path.removeprefix("workspace://")).resolve()
-        try:
+
+        work_root = project.work_root
+        def open_artifact() -> None:
+            root = Path(work_root).resolve()
+            candidate = (root / artifact_path.removeprefix("workspace://")).resolve()
             if record is None:
                 candidate.relative_to(root)
             if not candidate.is_file():
                 raise FileNotFoundError(candidate)
             from lamtools_core.attachment import open_with_default_app
             open_with_default_app(candidate)
+
+        try:
+            await asyncio.to_thread(open_artifact)
         except (FileNotFoundError, OSError, ValueError) as exc:
             return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(name=request.name, payload={"status": "opened", "path": artifact_path})
@@ -2896,7 +2946,7 @@ def _register_model_operations(
         """Resolve a provider display name from the jsonc provider store."""
         if fallback or not provider_id:
             return fallback
-        provider = ProviderStore().get_sync(provider_id)
+        provider = ProviderStore().get_by_id(provider_id)
         return provider.name if provider is not None else fallback
 
     def _payload_model_config(record_id: str, payload: dict[str, Any]) -> ModelConfig:

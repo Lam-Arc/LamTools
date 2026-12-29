@@ -908,6 +908,12 @@ class CoreBaseAgentKit:
         push(identity)
         record("session_identity", "session identity", identity)
 
+        if not (study_mode or auxiliary or metadata.get("owner_plugin") or metadata.get("actor_kind") == "sub_agent" or metadata.get("delegated_session")):
+            from .session_architecture import is_protagonist_session, PROTAGONIST_INSTRUCTIONS, PROJECT_INSTRUCTIONS
+            role_prompt = PROTAGONIST_INSTRUCTIONS if is_protagonist_session(state.session_id) else PROJECT_INSTRUCTIONS
+            push(role_prompt, blank_before=True)
+            record("conversation_role", "conversation role", role_prompt)
+
         guide = "" if study_mode else self._cached_subagent_guide()
         role_assignments = "" if study_mode else self._cached_subagent_roles()
         delegation_strategy = "" if study_mode else self._cached_subagent_strategy()

@@ -41,16 +41,6 @@ ARTIFACT_PAGE_ROWS = 128
 ARTIFACT_PAGE_BYTES = 3 * 1024 * 1024
 
 
-def _sum_file_sizes(paths: list[Path]) -> int:
-    """在线程里逐条取磁盘尺寸：机械盘上一份一份 stat 很慢，不能占着事件循环。"""
-    total = 0
-    for path in paths:
-        try:
-            total += path.stat().st_size
-        except OSError:
-            continue
-    return total
-
 ELIGIBLE_OUTPUT_KINDS = {"file_change", "image", "memory", "link"}
 EXCLUDED_KINDS = {
     "command_output", "file_read", "web_fetch", "web_fetch_content",
@@ -59,6 +49,7 @@ EXCLUDED_KINDS = {
 
 _MARKDOWN_LINK_PATH = re.compile(r"\[[^\]\r\n]*\]\(<?([^)>\r\n]+)>?\)")
 _INLINE_CODE_PATH = re.compile(r"`([^`\r\n]+)`")
+_COMPOSER_FILE_PATH = re.compile(r'@("(?:[^"\\\r\n]|\\.)*")')
 _WINDOWS_ABSOLUTE_PATH = re.compile(
     r"(?<![\w])([A-Za-z]:[\\/][^\r\n<>|?*\"]+?\.[A-Za-z0-9]{1,16})"
     r"(?=$|[\s)\]};,，。；])"
@@ -432,7 +423,7 @@ class ArtifactStore:
             if row is None:
                 alias = await db.get(CoreArtifactAlias, artifact_id_or_alias)
                 row = await db.get(CoreArtifact, alias.artifact_id) if alias is not None else None
-            return _artifact_record(row) if row is not None else None
+        return await asyncio.to_thread(_artifact_record, row) if row is not None else None
 
     async def list(self, project_id: str, *, include_deleted: bool = False) -> list[ArtifactRecord]:
         async with self.session_factory() as db:
@@ -440,7 +431,7 @@ class ArtifactStore:
             if not include_deleted:
                 query = query.where(CoreArtifact.deleted.is_(False))
             rows = list((await db.execute(query.order_by(CoreArtifact.created_at, CoreArtifact.id))).scalars())
-            return [_artifact_record(row) for row in rows]
+        return await asyncio.to_thread(_artifact_records, rows)
 
     async def list_all(self, *, include_deleted: bool = False) -> list[ArtifactRecord]:
         # user:“库本身的全局与项目划分也仅是一个文件划分”+(库是全局的：一次列出所有项目的资料，
@@ -450,7 +441,7 @@ class ArtifactStore:
             if not include_deleted:
                 query = query.where(CoreArtifact.deleted.is_(False))
             rows = list((await db.execute(query.order_by(CoreArtifact.created_at, CoreArtifact.id))).scalars())
-            return [_artifact_record(row) for row in rows]
+        return await asyncio.to_thread(_artifact_records, rows)
 
     async def list_page(
         self, project_id: str | None, *, include_deleted: bool = False, cursor: str = "",
@@ -474,26 +465,9 @@ class ArtifactStore:
         async with self.session_factory() as db:
             rows = list((await db.execute(query)).scalars())
 
-        artifacts = []
-        remaining_bytes = ARTIFACT_PAGE_BYTES
-        for row in rows[:ARTIFACT_PAGE_ROWS]:
-            record = _artifact_record(row)
-            item = record.to_dict(list_view=True)
-            size = _artifact_list_item_bytes(item)
-            if size > ARTIFACT_PAGE_BYTES:
-                # One legacy record can exceed a whole page. Keep its list identity and
-                # path operable. The detail endpoint retains the original metadata.
-                item, size = _fit_large_artifact_list_item(item)
-            if size > remaining_bytes:
-                break
-            artifacts.append(item)
-            remaining_bytes -= size
-
-        payload: dict[str, Any] = {"artifacts": artifacts}
-        if len(artifacts) < len(rows):
-            last = rows[len(artifacts) - 1]
-            payload["next_cursor"] = f"{last.created_at.isoformat()}|{last.id}"
-        return payload
+        # Availability probes can touch slow/offline volumes. Render the page
+        # after the database session closes, without blocking Core's loop.
+        return await asyncio.to_thread(_artifact_page_payload, rows)
 
     async def resolve_project_id(self, work_root: str | Path) -> str:
         """按工作根定位项目；当前运行时没有对应项目就返回空串。"""
@@ -519,18 +493,8 @@ class ArtifactStore:
                 row = await db.get(CoreAttachment, attachment_id)
             if row is None:
                 return None
-            candidate = Path(row.storage_path)
-        elif path.startswith(WORKSPACE_PREFIX):
-            relative = path[len(WORKSPACE_PREFIX):]
-            try:
-                candidate = _safe_workspace_path(Path(record.work_root), relative)
-            except ValueError:
-                return None
-        elif Path(path).is_absolute():
-            candidate = Path(path).resolve()
-        else:
-            return None
-        return candidate if candidate.is_file() else None
+            return await asyncio.to_thread(_existing_content_path, Path(row.storage_path))
+        return await asyncio.to_thread(_resolve_artifact_content, record.work_root, path)
 
     async def set_favorite(self, artifact_id: str, favorite: bool) -> ArtifactRecord:
         """资料库里的收藏标记；只改这一个字段，不动 updated_at（整理不等于修改）。"""
@@ -643,13 +607,14 @@ class ArtifactStore:
         落在「资料/」下（真实文件，助手能直接读，和方案同一套语义），并登记成
         一份 source=user_upload 的成果；重名自动改名，不覆盖既有文件。
         """
-        root = Path(work_root).resolve()
         safe_name = _safe_upload_name(name)
         cleaned = _clean_artifact_folder(folder)
         prefix = f"{UPLOAD_DIRNAME}/{cleaned}/" if cleaned else f"{UPLOAD_DIRNAME}/"
-        target = _unique_workspace_path(root, f"{prefix}{safe_name}")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(content)
+        # The actual file write can be slow (large upload, removable or network
+        # storage). Keep it off the Core loop and reserve names exclusively.
+        root, target = await asyncio.to_thread(
+            _write_new_upload, work_root, f"{prefix}{safe_name}", content,
+        )
         relative = target.relative_to(root).as_posix()
         record = await self.register(
             project_id=project_id,
@@ -665,22 +630,32 @@ class ArtifactStore:
 
     async def stats(self, project_id: str) -> dict[str, int]:
         """资料库的占用：成果条数，以及各成果当前文件的字节合计。"""
-        return await self._stats_for(await self.list(project_id))
+        return await self._stats_for(project_id)
 
     async def stats_all(self) -> dict[str, int]:
-        """全库占用：跨所有项目的条数与字节合计。"""
-        return await self._stats_for(await self.list_all())
+        """Global library statistics."""
+        return await self._stats_for(None)
 
-    async def _stats_for(self, records: list[ArtifactRecord]) -> dict[str, int]:
-        # user:“桌面端出字卡卡的”+(逐条 stat 4.7k 份资料要 4 秒多，原来跑在事件循环里，
-        # 整条流式通道跟着停摆；读盘尺寸交给线程，循环继续送帧)。
-        paths: list[Path] = []
-        for record in records:
-            path = await self.current_content_path(record)
-            if path is not None:
-                paths.append(path)
-        total = await asyncio.to_thread(_sum_file_sizes, paths)
-        return {"count": len(records), "bytes": int(total)}
+    async def _stats_for(self, project_id: str | None) -> dict[str, int]:
+        # Stats need only the paths, not full provenance or another round
+        # of availability probes. Resolve legacy attachment references while
+        # the database session is available, then batch filesystem work.
+        query = select(CoreArtifact.work_root, CoreArtifact.path).where(CoreArtifact.deleted.is_(False))
+        if project_id is not None:
+            query = query.where(CoreArtifact.project_id == project_id)
+        async with self.session_factory() as db:
+            rows = (await db.execute(query)).all()
+            candidates: list[tuple[str, str] | Path] = []
+            for root, path in rows:
+                path = str(path or "")
+                if path.startswith(ATTACHMENT_PREFIX):
+                    attachment = await db.get(CoreAttachment, path[len(ATTACHMENT_PREFIX):].strip())
+                    if attachment is not None:
+                        candidates.append(Path(attachment.storage_path))
+                else:
+                    candidates.append((root, path))
+        total = await asyncio.to_thread(_sum_current_artifact_sizes, candidates)
+        return {"count": len(rows), "bytes": int(total)}
 
     async def soft_remove(
         self,
@@ -843,16 +818,27 @@ def _safe_upload_name(value: str) -> str:
     return name
 
 
-def _unique_workspace_path(root: Path, relative: str) -> Path:
-    """重名就加序号（name (2).ext），绝不覆盖既有文件。"""
-    candidate = _safe_workspace_path(root, relative)
-    if not candidate.exists():
-        return candidate
-    stem, suffix = candidate.stem, candidate.suffix
-    for index in range(2, 1000):
-        candidate = _safe_workspace_path(root, f"{candidate.parent.relative_to(root).as_posix()}/{stem} ({index}){suffix}")
-        if not candidate.exists():
-            return candidate
+def _write_new_upload(work_root: str | Path, relative: str, content: bytes) -> tuple[Path, Path]:
+    """Write a new workspace file, never truncate a competing writer's file."""
+    root = Path(work_root).resolve()
+    requested = Path(relative)
+    parent = _safe_workspace_path(root, str(requested.parent))
+    parent.mkdir(parents=True, exist_ok=True)
+    first = parent / requested.name
+    for index in range(1, 1000):
+        # Resolve the directory, not the possibly open competing file.
+        # Exclusive create also refuses existing links at the destination.
+        candidate = first if index == 1 else parent / f"{first.stem} ({index}){first.suffix}"
+        if candidate.exists():
+            continue
+        try:
+            handle = candidate.open("xb")
+        except FileExistsError:
+            # The name may have been claimed after the existence check.
+            continue
+        with handle:
+            handle.write(content)
+        return root, candidate
     raise ValueError("too many files with the same name")
 
 
@@ -875,6 +861,63 @@ def _fit_large_artifact_list_item(item: dict[str, Any]) -> tuple[dict[str, Any],
         if candidate_size <= ARTIFACT_PAGE_BYTES:
             fitted, size = candidate, candidate_size
     return fitted, size
+
+
+def _existing_content_path(candidate: Path) -> Path | None:
+    return candidate if candidate.is_file() else None
+
+
+def _resolve_artifact_content(work_root: str, path: str) -> Path | None:
+    if path.startswith(WORKSPACE_PREFIX):
+        relative = path[len(WORKSPACE_PREFIX):]
+        try:
+            candidate = _safe_workspace_path(Path(work_root), relative)
+        except ValueError:
+            return None
+    elif Path(path).is_absolute():
+        candidate = Path(path).resolve()
+    else:
+        return None
+    return _existing_content_path(candidate)
+
+
+def _sum_current_artifact_sizes(candidates: list[tuple[str, str] | Path]) -> int:
+    total = 0
+    for entry in candidates:
+        path = _existing_content_path(entry) if isinstance(entry, Path) else _resolve_artifact_content(*entry)
+        if path is not None:
+            try:
+                total += path.stat().st_size
+            except OSError:
+                continue
+    return total
+
+
+def _artifact_records(rows: list[CoreArtifact]) -> list[ArtifactRecord]:
+    return [_artifact_record(row) for row in rows]
+
+
+def _artifact_page_payload(rows: list[CoreArtifact]) -> dict[str, Any]:
+    artifacts = []
+    remaining_bytes = ARTIFACT_PAGE_BYTES
+    for row in rows[:ARTIFACT_PAGE_ROWS]:
+        record = _artifact_record(row)
+        item = record.to_dict(list_view=True)
+        size = _artifact_list_item_bytes(item)
+        if size > ARTIFACT_PAGE_BYTES:
+            # One legacy record can exceed a whole page. Keep its list identity and
+            # path operable. The detail endpoint retains the original metadata.
+            item, size = _fit_large_artifact_list_item(item)
+        if size > remaining_bytes:
+            break
+        artifacts.append(item)
+        remaining_bytes -= size
+
+    payload: dict[str, Any] = {"artifacts": artifacts}
+    if len(artifacts) < len(rows):
+        last = rows[len(artifacts) - 1]
+        payload["next_cursor"] = f"{last.created_at.isoformat()}|{last.id}"
+    return payload
 
 
 def _artifact_record(row: CoreArtifact) -> ArtifactRecord:
@@ -933,9 +976,21 @@ def _reference_key(path: str) -> str:
     return os.path.normcase(path.removeprefix(WORKSPACE_PREFIX)).replace("\\", "/")
 
 
+def _composer_file_references(content: str):
+    """Decode the same quoted path syntax emitted by the composer."""
+    for match in _COMPOSER_FILE_PATH.finditer(content):
+        try:
+            value = json.loads(match.group(1))
+        except ValueError:
+            continue
+        if isinstance(value, str) and Path(value).is_absolute():
+            yield value
+
+
 def _final_file_references(work_root: Path, content: str) -> list[tuple[str, str, str, str, str, str]]:
     """Verify a bounded set of explicit references in a worker, without reading bytes."""
     raw_candidates = chain(
+        _composer_file_references(content),
         (match.group(1) for match in _MARKDOWN_LINK_PATH.finditer(content)),
         (match.group(1) for match in _INLINE_CODE_PATH.finditer(content)),
         (match.group(1) for match in _WINDOWS_ABSOLUTE_PATH.finditer(content)),

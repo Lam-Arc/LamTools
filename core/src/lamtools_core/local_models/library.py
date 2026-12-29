@@ -13,6 +13,7 @@ import re
 import tempfile
 from pathlib import Path, PurePosixPath
 
+from ..library.file_ops import _rename_without_replacing
 from .registry_io import write_model_config
 from . import online_catalog, tide_compact, hub
 from .gguf_context import read_context
@@ -407,6 +408,10 @@ def paths_for(row):
 
 def removable(records, ref, row):
     shared = {normalized(p) for key, item in records.items() if key != ref for p in paths_for(item)}
+    # Runtime-only companions (for example mmproj) can be referenced without
+    # appearing in assetFiles. A different model's primary path counts too.
+    shared.update(normalized(Path(item[field]).resolve()) for key, item in records.items()
+                  if key != ref for field in ("path", "mmproj") if item.get(field))
     # Reused verified companion files also belong to the engine's shared cache.
     shared.update(normalized(asset["path"]) for asset in row.get("assetFiles",[]) if asset.get("reused") and asset.get("path")!=row.get("path"))
     return [p for p in paths_for(row) if normalized(p) not in shared]
@@ -420,11 +425,33 @@ def remove(manager, ref, delete_files=False):
     files = removable(records, ref, row) if delete_files else []
     if any(p.exists() and not p.is_file() for p in files):
         raise ValueError("模型路径已改变，未删除文件。")
-    for p in files:
-        p.unlink(missing_ok=True)
+    # Persist the removal before deleting any weights. A failed atomic
+    # registry write must leave the original model usable.
+    stamps = {}
+    retained = []
+    for path in dict.fromkeys(files):
+        try:
+            stamps[path] = stamp_path(path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            retained.append(str(path))
     records.pop(ref)
     persist(manager, records)
-    return {"busy": False, "removed": ref, "deleted": [str(p) for p in files]}
+    deleted = []
+    for path, stamp in stamps.items():
+        try:
+            if path.is_symlink() or not stamp.file_id or stamp_path(path) != stamp:
+                retained.append(str(path))
+                continue
+            path.unlink()
+            deleted.append(str(path))
+        except FileNotFoundError:
+            continue
+        except OSError:
+            retained.append(str(path))
+    return {"busy": False, "removed": ref, "deleted": deleted,
+            **({"retainedCopies": retained} if retained else {})}
 
 
 def begin_move(manager,ref,directory):
@@ -461,8 +488,10 @@ async def move(manager, ref, directory, *, progress=None):
         raise ValueError("有模型文件缺失，未移动。")
     if any(b.exists() or a == b for a,b in zip(srcs,targets)):
         raise ValueError("目标已有同名文件，未移动。")
+    source_stamps = {src: stamp_path(src) for src in srcs}
+
     def copy():
-        created=[]
+        created={}
         staged=[]
         try:
             for src,target in zip(srcs,targets):
@@ -480,34 +509,102 @@ async def move(manager, ref, directory, *, progress=None):
                     raise OSError("模型文件复制不完整")
                 if target.exists():
                     raise OSError("目标文件已存在")
-                os.rename(part,target)
+                before_publish = stamp_path(part)
+                _rename_without_replacing(part,target)
                 staged.remove(part)
-                created.append(target)
+                # Track each published copy before moving to the next file.
+                created[target] = None
+                published = stamp_path(target)
+                # Rename may change ctime/change time, but not file identity,
+                # size or the last content-write timestamp.
+                if (target.is_symlink() or not before_publish.file_id
+                        or published[:5] != before_publish[:5]):
+                    raise OSError("模型迁移目标文件已变化，原文件保留。")
+                created[target] = published
+            return created
         except BaseException:
-            for target in (*created,*staged):
-                target.unlink(missing_ok=True)
+            retained = []
+            for src, target in zip(srcs, targets):
+                if target not in created:
+                    continue
+                try:
+                    stamp = created[target]
+                    if (stamp is None or not stamp.file_id or target.is_symlink()
+                            or stamp_path(target) != stamp or stamp_path(src) != source_stamps[src]):
+                        retained.append(str(target))
+                        continue
+                    target.unlink()
+                except FileNotFoundError:
+                    if target.exists() or target.is_symlink():
+                        retained.append(str(target))
+                except OSError:
+                    retained.append(str(target))
+            for part in staged:
+                try:
+                    part.unlink(missing_ok=True)
+                except OSError:
+                    retained.append(str(part))
+            if progress is not None and retained:
+                progress["retainedCopies"] = retained
             raise
-    await asyncio.to_thread(copy)
-    mapping={normalized(a): str(b) for a,b in zip(srcs,targets)}
-    latest=manager._registry()
-    current=latest[ref]
-    if enrich(manager,ref,current) != row:
-        raise ValueError("模型记录已变化，原文件保留。")
-    current.update(row)
-    if current.get("path"):
-        current["path"]=mapping[normalized(current["path"])]
-    if current.get("hf"):
-        current["relocated"]=True
-    if current.get("mmproj"):
-        current["mmproj"] = mapping.get(normalized(current["mmproj"]), current["mmproj"])
-    for asset in current.get("assetFiles", []):
-        asset["path"]=mapping.get(normalized(asset["path"]),asset["path"])
-    # Commit only when the new copy is ready; if deleting an old copy fails,
-    # the registry still points at complete files, and the residue is reported.
-    persist(manager,latest)
-    residue=[]
-    for src in srcs:
+    copied = await asyncio.to_thread(copy)
+    try:
+        mapping={normalized(a): str(b) for a,b in zip(srcs,targets)}
+        latest=manager._registry()
+        current=latest[ref]
+        if enrich(manager,ref,current) != row:
+            raise ValueError("模型记录已变化，原文件保留。")
+        if set(removable(latest, ref, current)) != set(srcs) or any(
+                stamp_path(src) != source_stamps[src] for src in srcs):
+            raise ValueError("迁移期间模型源文件已变化，原文件保留。")
+        if any(stamp_path(target) != copied[target] for target in targets):
+            raise ValueError("迁移目标文件已变化，原文件保留。")
+        current.update(row)
+        if current.get("path"):
+            current["path"]=mapping[normalized(current["path"])]
+        if current.get("hf"):
+            current["relocated"]=True
+        if current.get("mmproj"):
+            current["mmproj"] = mapping.get(normalized(current["mmproj"]), current["mmproj"])
+        for asset in current.get("assetFiles", []):
+            asset["path"]=mapping.get(normalized(asset["path"]),asset["path"])
+        # Commit only when the new copy is ready; if deleting an old copy fails,
+        # the registry still points at complete files, and the residue is reported.
+        persist(manager,latest)
+    except (OSError, ValueError, KeyError):
+        # The atomic registry write may have failed, or the record changed
+        # during copying. Never remove data that is now registered, was
+        # replaced externally, or no longer has its original intact.
+        retained = []
         try:
+            actual = manager._registry()
+            referenced = {normalized(path) for item in actual.values() for path in paths_for(item)}
+            referenced.update(normalized(Path(item[field]).resolve()) for item in actual.values()
+                              for field in ("path", "mmproj") if item.get(field))
+        except (OSError, ValueError, KeyError, TypeError):
+            referenced = None
+        for src, target in zip(srcs, targets):
+            try:
+                if (referenced is None or normalized(target.resolve()) in referenced
+                        or target.is_symlink() or stamp_path(src) != source_stamps[src]
+                        or stamp_path(target) != copied[target] or not copied[target].file_id):
+                    retained.append(str(target))
+                    continue
+                target.unlink()
+            except OSError:
+                retained.append(str(target))
+        if progress is not None:
+            progress["retainedCopies"] = retained
+        raise
+    residue=[]
+    for src, target in zip(srcs, targets):
+        try:
+            # Registry commit does not authorize deleting a replacement source,
+            # or the last intact copy if the destination changed afterwards.
+            if (src.is_symlink() or target.is_symlink() or not source_stamps[src].file_id
+                    or stamp_path(src) != source_stamps[src] or stamp_path(target) != copied[target]):
+                residue.append(str(src))
+                continue
             src.unlink()
         except OSError:
             residue.append(str(src))

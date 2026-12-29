@@ -35,7 +35,7 @@ from typing import Any
 
 from lamtools_core.llm.model_capabilities import Capability, resolve_capability
 from lamtools_core.config.root import (
-    core_config_dir, file_signatures, legacy_user_config_dir, ordered_jsonc_files, writable_config_source,
+    core_config_dir, file_signatures, legacy_user_config_dir, writable_config_source,
 )
 from lamtools_core.llm.profiles import load_jsonc
 
@@ -140,7 +140,7 @@ class ModelStore:
 
     def __init__(self, *, explicit_roots: Iterable[str | Path] = ()) -> None:
         self._explicit_roots = tuple(Path(item).resolve() for item in explicit_roots)
-        self._cached_signature: tuple[tuple[str, int, int], ...] | None = None
+        self._cached_signature: tuple[tuple[str, int, int, int], ...] | None = None
         self._cached_models: dict[str, ModelConfig] | None = None
         self._cached_default: str = ""
         self._cache_lock = threading.RLock()
@@ -157,27 +157,25 @@ class ModelStore:
         """
         dirs: list[Path] = []
         builtin = _repo_resource_models_dir()
-        if builtin.is_dir():
-            dirs.append(builtin)
+        dirs.append(builtin)
         legacy = legacy_user_config_dir() / MODELS_SUBDIR
-        if legacy.is_dir() and legacy != core_config_dir() / MODELS_SUBDIR:
+        if legacy != core_config_dir() / MODELS_SUBDIR:
             dirs.append(legacy)
         # Unified config directory (user-modifiable after packaging).
         unified = core_config_dir() / MODELS_SUBDIR
-        if unified.is_dir():
-            dirs.append(unified)
+        dirs.append(unified)
         for root in self._explicit_roots:
             candidate = root / "config" / MODELS_SUBDIR
-            if candidate.is_dir():
-                dirs.append(candidate)
+            dirs.append(candidate)
         if work_root:
             project_dir = Path(work_root).resolve() / ".lam" / "config" / MODELS_SUBDIR
-            if project_dir.is_dir():
-                dirs.append(project_dir)
+            dirs.append(project_dir)
         return dirs
 
     def _candidate_files(self, work_root: str | None) -> list[Path]:
-        return ordered_jsonc_files(self._candidate_dirs(work_root))
+        from .change_notice import observe_config_directory_files
+
+        return observe_config_directory_files("model", self._candidate_dirs(work_root))
 
     @staticmethod
     def _scope_config_dir(scope: str, work_root: str | None) -> Path:
@@ -354,7 +352,8 @@ class ModelStore:
             tracked = [*files, *markers]
             from .change_notice import observe_config_files
 
-            observe_config_files("model", tracked)
+            for marker in markers:
+                observe_config_files("model", [marker], scope=f"file:{marker.resolve()}")
             sig = file_signatures(tracked)
             if self._cached_signature == sig and self._cached_models is not None:
                 return self._cached_models
@@ -500,7 +499,7 @@ def retain_managed_catalog_preference(
     from lamtools_core.local_models.binding import managed_identity
     from .provider_store import ProviderStore
 
-    provider = ProviderStore().get_sync(original.provider_id or original.provider, work_root=work_root)
+    provider = ProviderStore().resolve_model_provider(original.provider_id, original.provider, work_root=work_root)
     if provider and managed_identity(provider.base_url, provider.extra):
         model.managed_catalog_enabled = enabled if isinstance(enabled, bool) else original.managed_catalog_enabled
 
@@ -586,7 +585,7 @@ def resolve_model_capability(model_id: str, *, work_root: str | None = None) -> 
     from lamtools_core.local_models.binding import managed_model_capability
     try:
         providers = ProviderStore()
-        provider = providers.get_sync(model.provider_id, work_root=work_root) if model.provider_id else None
+        provider = providers.resolve_model_provider(model.provider_id, model.provider, work_root=work_root)
         if provider:
             confirmed = managed_model_capability(provider.base_url, provider.extra, model.model_id)
             if confirmed is not None:

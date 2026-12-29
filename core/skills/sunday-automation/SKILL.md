@@ -1,31 +1,23 @@
 ---
 name: sunday-automation
-description: Use for Sunday goals, schedules and automation. Invoke the live Sunday API using the existing shell only.
+description: Advanced automation administration for editing schedules, run history, health, observer status and rearm beyond native goal and arrange tools.
 ---
 
 # Sunday automation
 
-Use the Sunday installation manifest (copy the Shell connection setup in Settings > General > Sunday API).
-The manifest gives the actual running endpoint, never assume a default port. Use its single key in a
-Bearer header without printing it. The API is private to the installation, not an external cloud key.
-Do not add a new Agent Tool or create another service.
+Use native `goal` for normal current-session goals and `arrange` for reminders, scheduling, recurring/event work, listing, reading, pausing, resuming and cancellation. Do not load this Skill or invoke Shell for those actions when the native tool covers the request.
+Use API only for uncovered operations: changing an existing schedule, editing goal criteria/objective, cross-session administration, occurrence list/get, health, observer status/rearm and other explicitly requested advanced operations. Do not use the API to circumvent native tool approval or session constraints.
 
-Read the current, versioned contract before making calls:
-GET {capability_base_url}/skills/automation.
-GET {capability_base_url}/capabilities?group=automation lists the currently available operations.
-
-Use PowerShell:
+Use the automatically inherited SUNDAY_API_MANIFEST. Read its key_file into a Bearer header; never print it. Use Windows host PowerShell from WSL. Do not guess port or start another service.
+Read GET {capability_base_url}/skills/automation once for the uncovered operation's current contract; use /capabilities?group=automation only if needed.
 
 ```powershell
 $manifest = Get-Content -LiteralPath $env:SUNDAY_API_MANIFEST -Raw | ConvertFrom-Json
 $header = @{ Authorization = "Bearer " + (Get-Content -LiteralPath $manifest.key_file -Raw).Trim() }
 $base = $manifest.capability_base_url
-Invoke-RestMethod "$base/skills/automation" -Headers $header
 function Invoke-Sunday([string]$Operation, [hashtable]$Body = @{}) {
     Invoke-RestMethod -Uri "$base/operations/$Operation" -Headers $header -Method Post -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 30 -Compress)))
 }
 ```
 
-Invoke the real operation with its accepted JSON arguments. For background jobs poll the corresponding
-status until a terminal state, report real errors, and never silently substitute another operation.
-Keep original Sunday authorization and respect the user's actual destination.
+Report actual errors and job status. Do not poll or wait for completion when the user only asked to submit.

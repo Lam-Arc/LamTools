@@ -65,7 +65,7 @@ describe('send to device entry', () => {
     const invoke = vi.fn(async (command: string) => {
       if (command === 'p2p_devices') return { devices: [{ id: 'd1', name: '手机' }] }
       if (command === 'p2p_status') return { devices: [{ id: 'd1', name: '手机', path: 'direct' }] }
-      if (command === 'p2p_send_file') return { started: true, source: 'C:/work/报告.pdf' }
+      if (command === 'p2p_send_file') return { started: true, transferId: 'transfer-1', source: 'C:/work/报告.pdf' }
       return {}
     })
     const wrapper = host(invoke)
@@ -77,7 +77,7 @@ describe('send to device entry', () => {
       ticket: TICKET_OK,
       name: '报告.pdf',
     })
-    expect(wrapper.emitted('sent')?.[0]?.[0]).toMatchObject({ deviceId: 'd1', path: 'C:/work/报告.pdf' })
+    expect(wrapper.emitted('sent')?.[0]?.[0]).toMatchObject({ transferId: 'transfer-1', deviceId: 'd1', path: 'C:/work/报告.pdf' })
   })
 
   it('does not pretend it can send outside the desktop app', async () => {

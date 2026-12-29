@@ -9,6 +9,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import PingRing from './PingRing.vue'
+import QuickAnswerCard from './QuickAnswerCard.vue'
 import PingMarkerFx from './PingMarkerFx.vue'
 import SessionPicker, { type SessionPickerView } from './SessionPicker.vue'
 import { createPingRuntime } from '../ping/usePingRuntime.ts'
@@ -151,6 +152,7 @@ const overlayActive = computed(() => (
   ping.ring.visible
   || ping.markerFx.visible
   || picker.open
+  || ping.quickAsk.state.visible
 ))
 
 watch(overlayActive, active => {
@@ -201,7 +203,7 @@ function scheduleReportHitRects(): void {
   }, 200)
 }
 
-watch([() => picker.open, overlayActive], scheduleReportHitRects, { flush: 'post' })
+watch([() => picker.open, () => ping.quickAsk.state.visible, () => ping.quickAsk.state.text, overlayActive], scheduleReportHitRects, { flush: 'post' })
 
 // -------------------------------------------------------------------------
 // 会话选择器（Ping 目标）
@@ -317,6 +319,7 @@ function waitForApiBase(timeoutMs = 60_000): Promise<string> {
 // 框选/轮盘的兜底退出：即使标注组件渲染异常，Esc 也要能把输入模式恢复。
 function onSelectionEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
+  if (ping.quickAsk.state.visible) { event.preventDefault(); ping.quickAsk.close(); return }
   if (picker.open) {
     event.preventDefault()
     picker.open = false
@@ -363,6 +366,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  ping.quickAsk.close()
   window.removeEventListener('keydown', onSelectionEscape)
   teardownEvents()
   if (rectRetryTimer) window.clearTimeout(rectRetryTimer)
@@ -375,11 +379,13 @@ onBeforeUnmount(() => {
   <div class="ping-surface" data-region="ping-surface">
     <PingRing :ping="ping" />
     <PingMarkerFx :ping="ping" />
+    <QuickAnswerCard :state="ping.quickAsk.state" @close="ping.quickAsk.close" />
     <SessionPicker
       :picker="picker"
       :load-sessions="loadSessions"
       :choose-session="chooseSession"
       :close="closePicker"
+      :choose-quick="() => { ping.clearPickedTarget(); closePicker() }"
     />
   </div>
 </template>

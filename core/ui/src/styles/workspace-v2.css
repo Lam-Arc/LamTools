@@ -428,12 +428,48 @@ body:has(.workspace-shell--browser-live),
   display: flex;
   flex-direction: column;
   border: 1px solid var(--theme-main-border);
-  border-radius: var(--radius);
+  border-radius: 32px;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
-  box-shadow: none;
+  box-shadow: 0 2px 6px rgb(0 0 0 / .055), 0 12px 32px rgb(0 0 0 / .10);
   overflow: hidden;
   pointer-events: auto;
+}
+
+/* Keep the assistant as the primary surface; the auxiliary browser is crisp
+   and fully interactive, with restrained contact and ambient shadows. */
+.ws2-float.is-personal-auxiliary {
+  border-color: color-mix(in srgb, var(--theme-main-text) 12%, var(--theme-main-background));
+  box-shadow: 0 2px 6px rgb(0 0 0 / .06), 0 10px 28px rgb(0 0 0 / .09);
+}
+.ws2-float.is-personal-auxiliary .ws2-float__title {
+  color: color-mix(in srgb, var(--theme-main-text) 76%, var(--theme-main-background));
+  white-space: nowrap;
+}
+.ws2-float.is-personal-auxiliary.is-stack-rear {
+  cursor: pointer;
+  background: color-mix(in srgb, var(--theme-main-background) 96%, var(--theme-main-text)) !important;
+  box-shadow: 0 1px 4px rgb(0 0 0 / .04), 0 5px 14px rgb(0 0 0 / .05);
+}
+.ws2-float .ws2-float__body {
+  margin-inline: 9px;
+  margin-bottom: 11px;
+  border-radius: 18px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
+.ws2-float.is-stack-rear .ws2-float__body {
+  pointer-events: none;
+  visibility: hidden;
+}
+.ws2-float .ws2-float__stack-count {
+  min-width: 32px;
+  gap: 3px;
+  border-radius: 9px;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--theme-main-text) 6%, transparent);
+}
+.ws2-float.is-personal-auxiliary .ws2-float__head {
+  box-shadow: inset 0 -1px color-mix(in srgb, var(--theme-main-text) 7%, transparent);
 }
 
 .ws2-float__head {
@@ -441,7 +477,7 @@ body:has(.workspace-shell--browser-live),
   align-items: center;
   gap: var(--space-1);
   height: var(--split-tabbar-height, 36px);
-  padding-inline: var(--space-2);
+  padding-inline: 14px;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -466,7 +502,11 @@ body:has(.workspace-shell--browser-live),
   position: relative;
   z-index: 3;
   flex: 0 0 auto;
-  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  min-width: 26px;
   padding: 0 var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);

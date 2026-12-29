@@ -8,6 +8,7 @@ user:“搜索到的文件不代表已被 Library 收藏或管理”“不需要
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import datetime
 import uuid
 from typing import Any, Iterable, Sequence
@@ -112,12 +113,8 @@ class FileAssetStore:
         self.write_coordinator = write_coordinator or SQLiteWriteCoordinator(session_factory)
 
     # -- read ----------------------------------------------------------
-    async def has_matching_search_metadata(
-        self, tags: Sequence[str], rating_min: int, favorite_only: bool,
-    ) -> bool:
-        # An indexed file without an existing asset cannot satisfy these filters.
-        # An existence check can avoid touching the file index at all on a miss.
-        query = select(CoreFileAsset.asset_id)
+    @staticmethod
+    def _metadata_filter(query, tags: Sequence[str], rating_min: int, favorite_only: bool):
         if rating_min:
             query = query.where(CoreFileAsset.rating >= rating_min)
         if favorite_only:
@@ -131,8 +128,31 @@ class FileAssetStore:
                 .scalar_subquery()
             )
             query = query.where(count == len(required))
+        return query
+
+    async def has_matching_search_metadata(
+        self, tags: Sequence[str], rating_min: int, favorite_only: bool,
+    ) -> bool:
+        query = self._metadata_filter(select(CoreFileAsset.asset_id), tags, rating_min, favorite_only)
         async with self.session_factory() as db:
             return (await db.execute(query.limit(1))).scalar_one_or_none() is not None
+
+    async def matching_catalog_keys(
+        self, tags: Sequence[str], rating_min: int, favorite_only: bool,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+        # Only use a bounded set of unambiguously strong identities. Old
+        # misaligned Win32 keys and weak/path keys require the original scan.
+        query = self._metadata_filter(select(CoreFileAsset.identity_key, CoreFileAsset.identity_kind, CoreFileAsset.path),
+                                      tags, rating_min, favorite_only)
+        async with self.session_factory() as db:
+            rows = (await db.execute(query.limit(401))).all()
+        if len(rows) > 400 or any(kind != "fileid" or not re.fullmatch(r"[0-9a-f]{8}:[0-9a-f]{16}", key)
+                                  or key.endswith("00000000") for key, kind, _ in rows):
+            return None
+        # A newly marked asset may have replaced the indexed object at its
+        # saved path before the native watcher has applied that change.
+        return (tuple(sorted(key for key, _, _ in rows)),
+                tuple(sorted({path.replace("\\", "/").casefold() for _, _, path in rows})))
 
     async def list_all(self, *, limit: int = 20000) -> list[CoreFileAsset]:
         async with self.session_factory() as db:

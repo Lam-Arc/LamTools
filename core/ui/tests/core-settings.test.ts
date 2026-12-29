@@ -641,7 +641,7 @@ describe('Shared Core App settings entry', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/app/LamToolsApp.vue'), 'utf8')
 
     expect(source).toContain('@settings="openSettings"')
-    expect(source).toContain('<CoreAppPage v-else-if="fullAreaView" :page="fullAreaView" :bindings="pageBindings" />')
+    expect(source).toContain('<CoreAppPage v-else-if="fullAreaView" :page="fullAreaView" :bindings="primaryPageBindings" />')
     // Preferences persist under a key split from the shell's so neither
     // schema clobbers the other (audit 19 S3).
     expect(source).toContain("useCoreUiPreferences('lamtools.core.ui.preferences')")

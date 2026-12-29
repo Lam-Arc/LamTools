@@ -1,4 +1,4 @@
-import { computed, nextTick, ref, type Ref } from 'vue'
+import { computed, nextTick, ref, watch, type Ref } from 'vue'
 
 export interface CoreQueuedInputControllerItem {
   id: string
@@ -9,6 +9,7 @@ export interface CoreQueuedInputControllerItem {
 
 export interface UseCoreQueuedInputControllerOptions {
   activeTurnId: Readonly<Ref<string>>
+  activeThreadId?: Readonly<Ref<string | null>>
   ensureConnected(threadId: string): Promise<void>
   updateQueueInput(threadId: string, queueItemId: string, text: string): Promise<void>
   deleteQueueInput(threadId: string, queueItemId: string): Promise<void>
@@ -27,6 +28,13 @@ export function useCoreQueuedInputController(options: UseCoreQueuedInputControll
   const editingId = ref<string | null>(null)
   const draft = ref('')
   const lastError = ref('')
+  function setError(threadId: string, message: string) {
+    if (!options.activeThreadId || options.activeThreadId.value === threadId) lastError.value = message
+  }
+  if (options.activeThreadId) watch(options.activeThreadId, () => {
+    lastError.value = ''
+    cancelEdit()
+  }, { flush: 'sync' })
   const submittingItemIds = ref(new Set<string>())
   const canGuide = computed(() => Boolean(options.activeTurnId.value))
 
@@ -52,9 +60,11 @@ export function useCoreQueuedInputController(options: UseCoreQueuedInputControll
     submittingItemIds.value = new Set([...submittingItemIds.value, item.id])
     try {
       await options.ensureConnected(item.thread_id)
-      return await action()
+      const applied = await action()
+      if (applied) setError(item.thread_id, '')
+      return applied
     } catch (error) {
-      reportError(error)
+      reportError(item.thread_id, error)
       return false
     } finally {
       const next = new Set(submittingItemIds.value)
@@ -95,12 +105,14 @@ export function useCoreQueuedInputController(options: UseCoreQueuedInputControll
     const order = items.map(item => item.id).filter(Boolean)
     if (order.length < 1) return false
     reordering.value = true
+    const threadId = items[0]?.thread_id || ''
     try {
-      await options.ensureConnected(items[0]?.thread_id || '')
-      await options.reorderQueueInputs(items[0]?.thread_id || '', order)
+      await options.ensureConnected(threadId)
+      await options.reorderQueueInputs(threadId, order)
+      setError(threadId, '')
       return true
     } catch (error) {
-      reportError(error)
+      reportError(threadId, error)
       return false
     } finally {
       reordering.value = false
@@ -118,19 +130,18 @@ export function useCoreQueuedInputController(options: UseCoreQueuedInputControll
       if (!result.applied) {
         // 本机（手机原生宿主）不支持运行中引导：这条已被降级成"本轮结束后发送"，
         // 内容留着，但这一轮看不到它——照实说，不要报成已生效。
-        lastError.value = result.reason === 'native_turn_cannot_steer_live'
+        setError(item.thread_id, result.reason === 'native_turn_cannot_steer_live'
           ? '本机不支持运行中引导，已改为这一轮结束后发送'
-          : (result.reason || 'Queue guidance was not applied')
+          : (result.reason || 'Queue guidance was not applied'))
         return false
       }
       if (editingId.value === item.id) cancelEdit()
-      lastError.value = ''
       return true
     })
   }
 
-  function reportError(error: unknown) {
-    lastError.value = error instanceof Error ? error.message : String(error)
+  function reportError(threadId: string, error: unknown) {
+    setError(threadId, error instanceof Error ? error.message : String(error))
     options.onError?.(error)
   }
 

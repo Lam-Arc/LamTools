@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from lamtools_core.config.provider_store import resolve_provider_identity
+
 from .binding import managed_identity, managed_provider_order
 
 if TYPE_CHECKING:
@@ -22,7 +24,7 @@ def managed_catalog_index(
 ) -> dict[str, ManagedCatalogEntry]:
     groups: dict[tuple[str, str, str], list[ModelConfig]] = {}
     for model in models:
-        provider = provider_map.get(model.provider_id) or provider_map.get(model.provider)
+        provider = resolve_provider_identity(provider_map, model.provider_id, model.provider)
         identity = managed_identity(provider.base_url, provider.extra) if provider else None
         if identity:
             groups.setdefault((*identity, model.model_id), []).append(model)

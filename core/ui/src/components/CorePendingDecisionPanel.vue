@@ -2,6 +2,7 @@
   <section
     v-if="items.length > 0"
     class="pending-decision"
+    :class="{ 'pending-decision--personal': personal, 'pending-decision--compact': minimal }"
     data-pending-decision-panel
     role="group"
     :aria-label="ariaLabel"
@@ -9,8 +10,8 @@
   >
     <header class="pending-decision__head">
       <CircleHelp class="pending-decision__icon" :size="15" :stroke-width="2" aria-hidden="true" />
-      <span class="pending-decision__headline">{{ t("需要你确认") }}</span>
-      <span class="pending-decision__count" role="status" aria-live="polite">{{ countLabel }}</span>
+      <span class="pending-decision__headline">{{ minimal ? t("审批") : t("需要你确认") }}</span>
+      <span v-if="!minimal || items.length > 1 || active?.submitting" class="pending-decision__count" role="status" aria-live="polite">{{ countLabel }}</span>
     </header>
 
     <ol v-if="items.length > 1" class="pending-decision__queue" :aria-label="t('待处理项')">
@@ -33,9 +34,16 @@
       <p v-if="active.subAgentName" class="pending-decision__origin" data-pending-decision-origin>{{ t("来自子代理") }}<strong>{{ active.subAgentName }}</strong>{{ t("的") }}{{ active.kindLabel }}
       </p>
       <p class="pending-decision__subject" data-pending-decision-subject>{{ active.subject }}</p>
-      <p v-if="active.detail" class="pending-decision__detail">{{ active.detail }}</p>
+      <p v-if="active.detail && !minimal" class="pending-decision__detail">{{ active.detail }}</p>
+      <details v-if="minimal && (active.detail || active.facts.length || active.options.some(option => option.description))" class="pending-decision__details">
+        <summary>{{ t('详情') }}</summary>
+        <p v-if="active.detail" class="pending-decision__detail">{{ active.detail }}</p>
+        <p v-for="fact in active.facts" :key="fact.label + fact.value" class="pending-decision__detail">{{ fact.label }}：{{ fact.value }}</p>
+        <p v-for="option in active.options.filter(option => option.description)" :key="option.id" class="pending-decision__detail">{{ option.label }}：{{ option.description }}</p>
+      </details>
+      <p v-for="fact in minimal ? active.facts.filter(fact => fact.tone === 'warn') : []" :key="fact.label + fact.value" class="pending-decision__notice">{{ fact.label }}：{{ fact.value }}</p>
 
-      <ul v-if="active.facts.length > 0" class="pending-decision__facts">
+      <ul v-if="!minimal && active.facts.length > 0" class="pending-decision__facts">
         <li
           v-for="fact in active.facts"
           :key="fact.label + fact.value"
@@ -47,9 +55,9 @@
         </li>
       </ul>
 
-      <div v-if="active.options.length > 0" class="pending-decision__actions" role="group" :aria-label="t('处理方式')">
-        <div v-for="(option, index) in active.options" :key="option.id" class="pending-decision__action">
-          <span class="pending-decision__option-index" aria-hidden="true">{{ index + 1 }}</span>
+      <div v-if="active.options.length > 0" class="pending-decision__actions" :class="{ 'is-confirm-pair': confirmPair }" role="group" :aria-label="t('处理方式')">
+        <div v-for="(option, index) in displayOptions" :key="option.id" class="pending-decision__action" :class="{ 'is-extra': minimal && (displayOptions.length === 1 || index >= 2) }">
+          <span v-if="!minimal" class="pending-decision__option-index" aria-hidden="true">{{ index + 1 }}</span>
           <button
             type="button"
             class="pending-decision__option"
@@ -60,12 +68,13 @@
           >
             {{ option.label }}
           </button>
-          <span v-if="option.description" class="pending-decision__option-desc">{{ option.description }}</span>
+          <span v-if="option.description && !minimal" class="pending-decision__option-desc">{{ option.description }}</span>
         </div>
       </div>
 
-      <div class="pending-decision__guide">
-        <span class="pending-decision__option-index" aria-hidden="true">{{ active.options.length + 1 }}</span>
+      <button v-if="minimal && active.canGuide" type="button" class="pending-decision__guide-toggle" :aria-expanded="guideOpen" @click="guideOpen = !guideOpen">{{ t('其他处理方式') }}</button>
+      <div v-if="!minimal || (active.canGuide && guideOpen)" class="pending-decision__guide">
+        <span v-if="!minimal" class="pending-decision__option-index" aria-hidden="true">{{ active.options.length + 1 }}</span>
         <div class="pending-decision__guide-row">
           <textarea
             :id="guideInputId"
@@ -90,7 +99,7 @@
         </div>
       </div>
 
-      <p class="pending-decision__hint">
+      <p v-if="!minimal" class="pending-decision__hint">
         <Info class="pending-decision__hint-icon" :size="13" :stroke-width="2" aria-hidden="true" />
         <span>{{ t("点击选项直接提交；也可以写下你的处理方式，回车或点「发送」。") }}</span>
       </p>
@@ -124,6 +133,8 @@ import type { CoreDecisionChoice, CorePendingDecision } from '@/appServer/pendin
 
 const props = withDefaults(defineProps<{
   items: CorePendingDecision[]
+  personal?: boolean
+  compact?: boolean
   /** Approval channel reachable; when false every option is disabled. */
   channelReady?: boolean
 }>(), {
@@ -134,7 +145,9 @@ const emit = defineEmits<{
   'decision-select': [payload: { partId: string; option: CoreDecisionChoice; response: string }]
 }>()
 
+const minimal = computed(() => props.personal || props.compact)
 const activeIndex = ref(0)
+const guideOpen = ref(false)
 const guideDrafts = ref<Record<string, string>>({})
 const guideInputEl = ref<HTMLTextAreaElement | null>(null)
 
@@ -142,6 +155,23 @@ const active = computed<CorePendingDecision | null>(() => (
   props.items[Math.min(Math.max(activeIndex.value, 0), props.items.length - 1)] ?? null
 ))
 
+const displayOptions = computed(() => {
+  const options = active.value?.options || []
+  if (!minimal.value) return options
+  const rank = (o: CoreDecisionChoice) => o.id === 'deny' || o.id === 'cancel' ? 0 : o.id === 'approve' || o.id === 'confirm' ? 1 : 2
+  return [...options].sort((a,b) => rank(a)-rank(b))
+})
+// Only a real cancel/confirm pair gets different visual weight. Arbitrary
+// question choices stay equal; a trust/always option never becomes the primary.
+const confirmPair = computed(() => {
+  const [secondary, primary] = displayOptions.value
+  return minimal.value && !active.value?.isQuestion
+    && !!secondary && !!primary
+    && ['deny', 'cancel'].includes(secondary.id)
+    && ['approve', 'confirm'].includes(primary.id)
+})
+watch(() => active.value?.partId, () => { guideOpen.value = false })
+watch(guideOpen, open => { if (open) void nextTick(() => { resizeGuideInput(); guideInputEl.value?.focus() }) })
 const countLabel = computed(() => {
   if (props.items.length > 1) {
     return t("第 {0} / {1} 项", { 0: activeIndex.value + 1, 1: props.items.length })
@@ -250,7 +280,7 @@ function submitGuide() {
   const text = guideDraft.value.trim()
   if (!text) return
   const option: CoreDecisionChoice = { id: 'guide', get label() { return t("引导") }, wireResponse: text }
-  clearGuideDraft()
+  if (!minimal.value) clearGuideDraft()
   emit('decision-select', { partId: item.partId, option, response: text })
 }
 </script>
@@ -664,4 +694,34 @@ function submitGuide() {
     transition: none;
   }
 }
+
+/* Calm conversation surface; the project workbench keeps its established takeover. */
+.pending-decision--compact { width:min(100%, 440px); box-sizing:border-box; padding:var(--space-2) var(--space-3); gap:var(--space-2); }
+.pending-decision--personal { --text: var(--theme-main-text); width: min(100%, 288px); box-sizing: border-box; align-self: flex-start; padding: 12px; gap: 8px; border: 1px solid color-mix(in srgb,var(--text) 10%,transparent); border-radius: var(--radius-lg); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb,var(--text) 3%,var(--theme-main-background)); }
+.pending-decision--compact .pending-decision__body { grid-template-columns:minmax(0,1fr) auto; padding-top:0; border-top:0; gap:6px 10px; }
+.pending-decision--compact .pending-decision__body > * { grid-column:1/-1; }
+.pending-decision--compact .pending-decision__details { order:2; grid-column:1; }
+.pending-decision--compact .pending-decision__details[open] { grid-column:1/-1; }
+.pending-decision--compact .pending-decision__guide-toggle { order:2; grid-column:2; justify-self:end; }
+.pending-decision--compact .pending-decision__guide { order:3; }
+.pending-decision--compact .pending-decision__subject { font-size: 15px; line-height: 1.5; overflow-wrap:anywhere; text-align:center; }
+.pending-decision--compact .pending-decision__actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.pending-decision--compact .pending-decision__actions.is-confirm-pair { grid-template-columns: minmax(0, 38.2fr) minmax(0, 61.8fr); }
+.pending-decision--compact .pending-decision__action.is-extra { grid-column:1/-1; }
+.pending-decision--compact .pending-decision__option { justify-content:center; text-align:center!important; }
+.pending-decision--compact .pending-decision__option.is-approve { background:var(--theme-control-background); color:var(--theme-control-text); }
+.pending-decision--compact .pending-decision__option.is-deny { background:color-mix(in srgb,var(--text) 5%,transparent); color:var(--text); }
+.pending-decision__details { font-size:12px; color:var(--text); overflow-wrap:anywhere; }
+.pending-decision__details summary { cursor:pointer; color:color-mix(in srgb,var(--text) 76%,transparent); min-height:28px; display:flex; align-items:center; gap:6px; }
+.pending-decision__details summary::before { content:"›"; font-size:16px; transition:transform .15s ease; }
+.pending-decision__details[open] summary::before { transform:rotate(90deg); }
+.pending-decision__guide-toggle { color:color-mix(in srgb,var(--text) 75%,transparent); background:none; border:0; padding:0; justify-self:start; min-height:30px; font:inherit; font-size:12px; cursor:pointer; }
+.pending-decision--compact .pending-decision__action { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; }
+.pending-decision--compact .pending-decision__option { min-height: 44px; width:100%; border-radius: var(--radius); white-space:normal; overflow-wrap:anywhere; text-align:start; padding: 10px 12px; }
+.pending-decision--compact .pending-decision__option-desc { grid-column: 1; padding-inline: 4px; }
+.pending-decision--compact .pending-decision__guide { grid-template-columns: minmax(0,1fr); }
+.pending-decision--compact .pending-decision__guide-row { flex-direction: row; align-items: flex-end; }
+.pending-decision--compact .pending-decision__guide-input { min-height:44px; box-sizing:border-box; border-radius:var(--radius); }
+.pending-decision--compact .pending-decision__guide-submit { width:auto; min-height:44px; border-radius:var(--radius); }
+.pending-decision--compact .pending-decision__guide-input:focus-visible { outline:2px solid color-mix(in srgb,var(--blue) 65%,transparent); outline-offset:1px; }
 </style>

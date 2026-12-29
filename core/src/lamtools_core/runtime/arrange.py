@@ -363,6 +363,8 @@ class InMemoryArrangeStore:
                             completed_at=job.updated_at,
                             updated_at=job.updated_at,
                         )
+            if job.status == "cancelled":
+                self._cancel_pending_occurrences(job.id, job.updated_at)
             self._jobs[job.id] = deepcopy(job)
             return deepcopy(job)
 
@@ -549,6 +551,8 @@ class InMemoryArrangeStore:
                 revision=current.revision + 1,
                 updated_at=now,
             )
+            if next_status == "completed":
+                self._cancel_pending_occurrences(job_id, now)
             self._jobs[job_id] = updated
             return deepcopy(updated)
 
@@ -676,6 +680,8 @@ class InMemoryArrangeStore:
                 revision=current.revision + 1,
                 updated_at=now,
             )
+            if target == "cancelled":
+                self._cancel_pending_occurrences(job_id, now)
             self._jobs[job_id] = updated
             return deepcopy(updated)
 
@@ -761,6 +767,15 @@ class InMemoryArrangeStore:
         )
         self._occurrences[occurrence.id] = occurrence
         return occurrence
+
+    def _cancel_pending_occurrences(self, job_id: str, now: datetime) -> None:
+        # Terminal jobs cannot consume queued events; settle them atomically
+        # without touching completed or failed history.
+        for item in self._occurrences.values():
+            if item.job_id == job_id and item.status == "pending":
+                self._occurrences[item.id] = replace(
+                    item, status="cancelled", completed_at=now, updated_at=now,
+                )
 
     def _has_pending_occurrence(self, job_id: str) -> bool:
         return any(
@@ -928,7 +943,7 @@ class ArrangeManager:
             else:
                 raise ValueError(f"Arrange job is terminal: {job_id}")
         when = now or _utcnow()
-        next_run_at = current.next_run_at
+        next_run_at = None if status == "cancelled" else current.next_run_at
         next_status: ArrangeStatus = status
         trigger = deepcopy(current.trigger)
         if status == "paused":
@@ -955,6 +970,7 @@ class ArrangeManager:
             next_run_at=next_run_at,
             lease_owner="",
             lease_expires_at=None,
+            execution_id="" if status == "cancelled" else current.execution_id,
             fencing_token=(
                 current.fencing_token + 1
                 if current.status == "running" and status in {"paused", "cancelled"}
@@ -1248,6 +1264,10 @@ class ArrangeRunner:
         if active:
             await asyncio.gather(*active, return_exceptions=True)
         self._active.clear()
+        # A concurrent explicit poll may still be committing a claim. Wait
+        # for dispatch to leave the store before the caller closes it.
+        async with self._dispatch_lock:
+            pass
         if task is not None:
             await asyncio.gather(task, return_exceptions=True)
 
@@ -1327,7 +1347,7 @@ class ArrangeRunner:
         try:
             await self.store.replace(
                 replace(
-                    current, status="cancelled", lease_owner="", lease_expires_at=None,
+                    current, status="cancelled", next_run_at=None, lease_owner="", lease_expires_at=None,
                     execution_id="", fencing_token=current.fencing_token + 1,
                     revision=current.revision + 1, updated_at=self.clock(),
                 ),
@@ -1401,6 +1421,8 @@ class ArrangeRunner:
 
     async def run_due_once(self) -> int:
         async with self._dispatch_lock:
+            if self._stopping.is_set():
+                return 0
             # 容量核算必须在领取之前完成：先算空槽再 claim，
             # 否则轮询越快并发越高，上限形同虚设。
             available = max(0, self.max_active_jobs - len(self._active))
@@ -1413,6 +1435,11 @@ class ArrangeRunner:
                 lease_seconds=self.lease_seconds,
                 limit=min(available, self.claim_limit),
             )
+            # Shutdown may have begun while the durable claim was in flight.
+            # Do not start new effects after stop has revoked active executions.
+            # Unstarted claims follow the existing lease-expiration recovery.
+            if self._stopping.is_set():
+                return 0
             for job in jobs:
                 self._spawn(job)
             await self._refresh_queue_depth(now)
@@ -1608,6 +1635,10 @@ class ArrangeRunner:
                 # another worker (audit 07 S2).  Async executors still work —
                 # their coroutine is awaited here on the loop.
                 result = await self._invoke_executor(effective_job)
+                # Process termination may unwind the executor before interrupt()
+                # reaches task.cancel(). Revoked work cannot publish a result.
+                if handle.guard is not None and handle.guard.revoked:
+                    return
                 status = (
                     result.get("status", "ok")
                     if isinstance(result, dict)
@@ -1632,6 +1663,8 @@ class ArrangeRunner:
             except asyncio.CancelledError:
                 raise
             except TimeoutError as exc:
+                if handle.guard is not None and handle.guard.revoked:
+                    return
                 # 超时：先吊销、杀进程树，再按失败记账（可重试）。
                 self._revoke(handle, REVOKE_TIMEOUT)
                 await self._terminate_all([handle])
@@ -1657,6 +1690,8 @@ class ArrangeRunner:
                         raise
                 del exc
             except Exception as exc:
+                if handle.guard is not None and handle.guard.revoked:
+                    return
                 # A lease takeover is a normal recovery boundary.  The stale
                 # worker must not turn its rejected completion into a second
                 # failure (or an unhandled task exception).

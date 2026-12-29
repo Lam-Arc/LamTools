@@ -866,6 +866,21 @@ class RuntimeTaskRegistry:
             self._entries.pop(thread_id, None)
             self._background_process_registry.cleanup_session(thread_id)
 
+    def discard_idle_thread(self, thread_id: str) -> bool:
+        """Release control state for an ended, never-reused session identity.
+
+        Ordinary persistent sessions keep their cancellation generations across
+        turns. The ephemeral owner must stop and join its run before calling
+        this method; a live or reserved run is never erased.
+        """
+        self._drop_done_entry(thread_id)
+        if thread_id in self._entries:
+            return False
+        self._cancel_events.pop(thread_id, None)
+        self._pause_events.pop(thread_id, None)
+        self._control_generations.pop(thread_id, None)
+        return True
+
     def clear(self) -> None:
         self._entries.clear()
         self._cancel_events.clear()

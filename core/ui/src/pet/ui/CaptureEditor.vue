@@ -778,6 +778,17 @@ onBeforeUnmount(() => {
   min-height: 320px;
 }
 
+/* Sandboxes have a narrower container than their viewport; preserve access to
+   every tool and the OCR result instead of clipping the right-hand controls. */
+.capture--sandbox { container-type: inline-size; }
+.capture--sandbox .capture__dock { max-width: calc(100% - 16px); }
+.capture--sandbox .capture__ocr { width: min(420px, calc(100% - 36px)); max-height: calc(100% - 36px); overflow-y: auto; }
+@container (max-width: 520px) {
+  .capture--sandbox .capture__tools { max-width: 100%; flex-wrap: wrap; justify-content: center; border-radius: 16px; }
+  .capture--sandbox .capture__tools :deep(.annotation-toolbar) { min-width: 0; flex-wrap: wrap; justify-content: center; }
+  .capture--sandbox .capture__input { margin-top: 4px; }
+}
+
 .capture__stage {
   position: absolute;
   inset: 0;

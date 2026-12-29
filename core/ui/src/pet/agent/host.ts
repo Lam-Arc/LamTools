@@ -542,6 +542,11 @@ export class PetAgentHost {
     this.bindings.pets[petId] = { projectId: current.projectId, sessionId: current.sessionId }
   }
 
+  clearPingTarget(): void {
+    this.bindings.ping = { projectId: null, sessionId: null }
+    this.save()
+  }
+
   setPingTarget(projectId: string, sessionId: string): void {
     this.bindings.ping = { projectId, sessionId }
     this.save()

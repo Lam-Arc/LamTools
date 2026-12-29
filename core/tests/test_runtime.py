@@ -261,3 +261,29 @@ class TestRuntimeTaskRegistry:
         assert task.done()
         assert cancelled.is_set()
         assert registry.task("thread-1") is None
+
+
+@pytest.mark.asyncio
+async def test_discard_idle_thread_refuses_reserved_and_live_claims():
+    registry = RuntimeTaskRegistry()
+    thread_id = "ephemeral-test-thread"
+    assert registry.accept_run(thread_id, "turn-1")
+    cancel = registry.get_cancel_event(thread_id)
+    pause = registry.get_pause_event(thread_id)
+    generation = registry.control_generation(thread_id)
+    assert registry.discard_idle_thread(thread_id) is False
+    task = asyncio.create_task(asyncio.Event().wait())
+    try:
+        assert registry.register(thread_id, task, run_id="turn-1")
+        assert registry.discard_idle_thread(thread_id) is False
+        assert registry.get_cancel_event(thread_id) is cancel
+        assert registry.get_pause_event(thread_id) is pause
+        assert registry.control_generation(thread_id) == generation
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert registry.discard_idle_thread(thread_id) is True
+    assert registry.discard_idle_thread(thread_id) is True
+    assert thread_id not in registry._cancel_events
+    assert thread_id not in registry._pause_events
+    assert thread_id not in registry._control_generations

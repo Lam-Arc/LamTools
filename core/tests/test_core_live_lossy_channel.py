@@ -146,6 +146,31 @@ def test_classify_run_item_delivery(label: str, frame: dict, expected: str) -> N
     assert classify_run_item_delivery(frame) == expected, label
 
 
+def test_waiting_question_group_precedes_turn_pause_on_reliable_lane() -> None:
+    async def run() -> None:
+        connection = CoreLiveConnection(DummyWebSocket(), context=SimpleNamespace())
+        question = _hub_event(
+            kind="message", status="waiting", item_id="question-1",
+            inner={"type": "questionGroup", "questions": [{"id": "q1"}]},
+        )
+        question["seq"] = 24
+        paused = _hub_event(
+            kind="status", status="paused", item_id="turn-1",
+            inner={"type": "turn", "pause_reason": "question"},
+        )
+        paused["seq"] = 25
+        await connection._enqueue_run_item(question)
+        await connection._enqueue_run_item(paused)
+        assert connection.control_outbound.qsize() == 2
+        first = await connection._next_outbound()
+        second = await connection._next_outbound()
+        assert first["params"]["payload"]["payload"]["type"] == "questionGroup"
+        assert second["params"]["payload"]["payload"]["type"] == "turn"
+        assert not connection._run_item_buffer
+
+    asyncio.run(run())
+
+
 def test_already_delivered_progress_is_droppable_but_delta_text_is_not() -> None:
     """重复的进度帧可以整帧丢掉；delta 是增量文本，重复内容也必须送达。
 
@@ -188,13 +213,15 @@ def test_terminal_and_result_frames_stay_on_the_reliable_lane() -> None:
         connection = CoreLiveConnection(DummyWebSocket(), context=SimpleNamespace())
         await connection._enqueue_run_item(_hub_event(kind="tool_call", inner={"arguments": {"a": 1}}))
         await connection._enqueue_run_item(
-            _hub_event(kind="tool_result", status="completed", inner={"tool_result": "ok"})
+            _hub_event(kind="tool_result", status="completed", inner={"tool_result": "ok"}, event_id="evt-2")
         )
-        await connection._enqueue_run_item(_hub_event(kind="status", inner={"status": "running"}))
-        kinds = [frame["params"]["payload"]["kind"] for frame in _drain(connection)]
-        assert kinds[-2:] == ["tool_result", "status"]
-        # 只有结果/状态两帧进了可靠通道，进度帧一帧都没有。
-        assert kinds.count("tool_call") <= 1
+        await connection._enqueue_run_item(_hub_event(kind="status", item_id="status-1",
+                                                       inner={"status": "running"}, event_id="evt-3"))
+        reliable = [connection.control_outbound.get_nowait(), connection.control_outbound.get_nowait()]
+        assert [frame["params"]["payload"]["kind"] for frame in reliable] == ["tool_result", "status"]
+        assert reliable[0]["params"]["payload"]["payload"] == {"tool_result": "ok", "arguments": {"a": 1}}
+        with pytest.raises(asyncio.QueueEmpty):
+            connection._take_outbound()
         assert connection._lossy_dropped_count == 0
 
     asyncio.run(run())

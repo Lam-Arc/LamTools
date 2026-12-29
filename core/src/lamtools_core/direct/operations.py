@@ -54,7 +54,10 @@ def build_direct_operation_catalog(
 
     async def direct_get(request: OperationRequest) -> OperationResult:
         call_id = str(request.payload.get("call_id") or request.payload.get("id") or "").strip()
-        record = service.get(call_id)
+        try:
+            record = service.get(call_id)
+        except OSError as exc:
+            return _error(request, f"\u65e0\u6cd5\u5199\u5165\u76f4\u8c03\u5386\u53f2\u8bb0\u5f55\uff1a{exc}")
         if record is None:
             return _error(request, f"调用记录不存在：{call_id}")
         return OperationResult(name=request.name, payload={"call": record.to_dict()})

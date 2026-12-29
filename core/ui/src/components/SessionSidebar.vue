@@ -36,6 +36,7 @@
       </div>
       <slot name="toolbar-actions" />
     </div>
+    <SundayProtagonistEntry v-if="protagonist" :session="protagonist" :active="activeSessionId === protagonist.id" @open="emit('select-session', protagonist.id)" />
     <div v-if="!hasProjectData" class="sidebar-empty">
       <slot name="empty"><SundayStatusMark kind="empty" :size="16" /> {{ t("暂无内容，创建一个开始。") }}</slot>
     </div>
@@ -336,6 +337,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayProtagonistEntry from '@/components/SundayProtagonistEntry.vue'
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { defaultUiText } from '@/i18n/index.ts'
 
@@ -394,6 +396,7 @@ interface DragOverTarget {
 const props = withDefaults(
   defineProps<{
     projectGroups: ProjectGroup[]
+    protagonist?: { id: string; title?: string; status?: string }
     /** Whether real projects exist; separate from compatibility groups. */
     hasProjects?: boolean
     activeSessionId?: string

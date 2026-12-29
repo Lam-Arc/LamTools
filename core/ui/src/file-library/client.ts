@@ -173,12 +173,20 @@ export function fileLibraryClient(invoke: FileHostInvoke, host: 'desktop' | 'mob
       let finish: (error?: Error) => void = () => undefined
       let timer: ReturnType<typeof setTimeout> | undefined
       let progress = -1
+      let settled = false
+      let requested = false
       const done = new Promise<void>((resolve, reject) => {
-        finish = error => { if (error) reject(error); else resolve() }
+        finish = error => {
+          if (settled) return
+          settled = true
+          if (error) reject(error)
+          else resolve()
+        }
       })
       // The RPC may not have replied when a native event first settles this.
       void done.catch(() => undefined)
       const idle = () => {
+        if (settled) return
         if (timer !== undefined) clearTimeout(timer)
         timer = setTimeout(() => finish(new Error('未确认送达。请先查看传输记录；重试仍使用同一编号。')), 60_000)
       }
@@ -188,28 +196,38 @@ export function fileLibraryClient(invoke: FileHostInvoke, host: 'desktop' | 'mob
       const abort = () => finish(new DOMException('已离开本次文件操作', 'AbortError'))
       const unlisten = await listen<TransferSnapshot>('p2p-state', event => {
         const item = find(event.payload)
-        if (!item) return
+        if (!item || settled) return
         if (item.state === 'completed') finish()
-        else if (item.state === 'cancelled' || item.state === 'failed') finish(new Error(String(item.message || '传输未完成')))
+        else if (requested && (item.state === 'cancelled' || item.state === 'failed')) finish(new Error(String(item.message || '传输未完成')))
         else if (typeof item.transferred === 'number' && item.transferred !== progress) { progress = item.transferred; idle() }
       })
       try {
         signal?.throwIfAborted()
         signal?.addEventListener('abort', abort, { once: true })
-        // A previous attempt may have delivered the file during a disconnect.
-        // Reuse the receiver's exact receipt rather than starting it again.
-        const current = await invoke('p2p_status') as TransferSnapshot
-        signal?.throwIfAborted()
-        if (find(current)?.state === 'completed') return
         idle()
-        const reply = await invoke('p2p_call', {
-          method: 'source' in ref ? 'file-library/send-host-file' : 'file-library/send-project-file',
-          expectedPeer: peer, timeoutMs: 30_000,
-          params: 'source' in ref ? { id, path: ref.path } : { id, project_id: ref.projectId, path: ref.path },
-        }) as { requested?: boolean; id?: string }
-        if (!reply?.requested || reply.id !== id) throw new Error('电脑未确认发送请求')
-        await done
+        // A receipt (or an abort/idle deadline) can settle before *either*
+        // native call returns. Do not dispatch a second transfer after that.
+        const request = async () => {
+          if (settled) return done
+          const current = await invoke('p2p_status') as TransferSnapshot
+          if (settled) return done
+          if (find(current)?.state === 'completed') { finish(); return done }
+          requested = true
+          const reply = await invoke('p2p_call', {
+            method: 'source' in ref ? 'file-library/send-host-file' : 'file-library/send-project-file',
+            expectedPeer: peer, timeoutMs: 30_000,
+            params: 'source' in ref ? { id, path: ref.path } : { id, project_id: ref.projectId, path: ref.path },
+          }) as { requested?: boolean; id?: string }
+          if (settled) return done
+          if (!reply?.requested || reply.id !== id) throw new Error('电脑未确认发送请求')
+          return done
+        }
+        // The correlated receiver receipt is stronger evidence than whether
+        // the sender's RPC acknowledgement arrived. Losing the race does not
+        // cancel a native transfer; it only stops waiting in this view.
+        await Promise.race([done, request()])
       } finally {
+        settled = true
         if (timer !== undefined) clearTimeout(timer)
         signal?.removeEventListener('abort', abort)
         unlisten()

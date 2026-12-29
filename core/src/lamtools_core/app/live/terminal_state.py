@@ -18,7 +18,12 @@ from lamtools_core.snapshot import is_sub_agent_child_item
 from lamtools_core.turn.model import TERMINAL_TURN_STATUSES
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..event_store import AppEventEnvelope
-from ..queue_state import latest_active_turn_id
+from ..queue_state import (
+    ACTIVE_TURN_STATUSES,
+    _merged_turns,
+    effective_turn_status,
+    latest_active_turn_id,
+)
 from ..turn_acceptance import build_cancelled_turn_event
 from .context import CoreLiveContext
 
@@ -272,6 +277,7 @@ async def _close_active_turns(
     context: "CoreLiveContext",
     thread_id: str,
     verdict_for: "Callable[[str, dict[str, Any]], tuple[str, str, str] | None]",
+    all_stale_turns: bool = False,
 ) -> list[tuple[str, AppEventEnvelope]]:
     """Close a thread's leftover active turns with the verdict ``verdict_for`` returns.
 
@@ -287,7 +293,21 @@ async def _close_active_turns(
     seen: set[str] = set()
     while True:
         snapshot = await context.persistence.load(db, thread_id)
-        active = latest_active_turn_id(snapshot)
+        if all_stale_turns:
+            # Startup has established that this thread has no live owner or
+            # resumable decision. Close older overlapping turns first: the
+            # first terminal event changes the thread-level status, but does
+            # not settle the other turn records. Keep the latest turn's
+            # verdict as the final thread status.
+            candidates = [
+                (int(turn.get("last_seq") or turn.get("seq") or 0), str(turn.get("turn_id") or turn_id))
+                for turn_id, turn in _merged_turns(snapshot).items()
+                if isinstance(turn, dict)
+                and effective_turn_status(snapshot, str(turn.get("turn_id") or turn_id)) in ACTIVE_TURN_STATUSES
+            ]
+            active = min(candidates)[1] if candidates else None
+        else:
+            active = latest_active_turn_id(snapshot)
         if not active or active in seen:
             break
         verdict = verdict_for(active, snapshot)
@@ -296,6 +316,8 @@ async def _close_active_turns(
         seen.add(active)
         status, reason, message = verdict
         execution_id = _turn_execution_id(snapshot, active)
+        # These IDs are a finite snapshot; the seen set bounds the outer loop.
+        # Stopping at an arbitrary event count strands long turns as running.
         dangling = _collect_non_terminal_turn_item_ids(snapshot, active)
         for item_id in dangling:
             tool_event = await _append_run_item(
@@ -311,10 +333,6 @@ async def _close_active_turns(
                 ),
             )
             events.append((active, tool_event))
-            if len(events) > 50:  # guard against a runaway loop
-                break
-        if len(events) > 50:
-            break
         event = await _append_run_item(
             db,
             context=context,
@@ -338,8 +356,6 @@ async def _close_active_turns(
             ),
         )
         events.append((active, event))
-        if len(events) > 50:
-            break
     return events
 
 

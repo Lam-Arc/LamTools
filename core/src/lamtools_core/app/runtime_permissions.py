@@ -26,6 +26,7 @@ APPROVAL_POLICIES: tuple[ApprovalPolicy, ...] = ("require", "auto_approve")
 DEFAULT_BASE_TIER: PermissionMode = "full_edit"
 DEFAULT_BASE_ALLOW_ACCESS_OUTSIDE_WORKDIR = False
 DEFAULT_PERMISSION_PRESET: PermissionPreset = "ask"
+DEFAULT_NEW_SESSION_PERMISSION_PRESET: PermissionPreset = "auto"
 
 RUNTIME_PERMISSION_KEYS: tuple[str, ...] = (
     "permission_preset",
@@ -117,22 +118,28 @@ def overlay_runtime_permissions(target: object, current: object) -> dict[str, An
     return merged
 
 
-def read_global_runtime_controls(value: object) -> dict[str, Any]:
+def read_global_runtime_controls(
+    value: object, *, default_preset: PermissionPreset = DEFAULT_NEW_SESSION_PERMISSION_PRESET,
+) -> dict[str, Any]:
     """Read only the global defaults relevant to new sessions.
 
     ``core.runtimeControls`` historically stores ``permission_mode`` and
     ``allow_access_outside_workdir``.  ``permission_preset`` and
     ``approval_policy`` are accepted as optional forward-compatible fields;
     all three user-facing presets are valid global defaults, while an absent
-    preset remains ``ask`` for new sessions.
+    preset is ``auto`` for new installations. Explicit legacy choices stay intact.
     """
     raw = _as_mapping(value) or {}
     preset_value = raw.get("permission_preset")
     preset = preset_value if preset_value in PERMISSION_PRESETS else DEFAULT_PERMISSION_PRESET
     if preset_value is None:
-        approval = normalize_approval_policy(raw.get("approval_policy"), default="require")
-        if approval == "auto_approve":
+        legacy_approval = raw.get("approval_policy")
+        if legacy_approval == "auto_approve":
             preset = "auto"
+        elif legacy_approval == "require":
+            preset = "ask"
+        else:
+            preset = default_preset
     raw_outside = raw.get(
         "allow_access_outside_workdir",
         raw.get("base_allow_access_outside_workdir"),
@@ -150,14 +157,16 @@ def read_global_runtime_controls(value: object) -> dict[str, Any]:
     }
 
 
-def load_global_runtime_controls() -> dict[str, Any]:
+def load_global_runtime_controls(
+    *, default_preset: PermissionPreset = DEFAULT_NEW_SESSION_PERMISSION_PRESET,
+) -> dict[str, Any]:
     """Load global defaults lazily, keeping this module usable in unit tests."""
     try:
         from lamtools_core.config.settings_store import get_setting
 
-        return read_global_runtime_controls(get_setting("core.runtimeControls"))
+        return read_global_runtime_controls(get_setting("core.runtimeControls"), default_preset=default_preset)
     except Exception:  # noqa: BLE001 - a missing config must use safe defaults
-        return read_global_runtime_controls(None)
+        return read_global_runtime_controls(None, default_preset="ask")
 
 
 def resolve_session_permissions(
@@ -267,7 +276,11 @@ def merge_session_runtime_preferences(
     existing = dict(existing_metadata) if isinstance(existing_metadata, Mapping) else {}
     requested = dict(requested_metadata) if isinstance(requested_metadata, Mapping) else {}
     result = {**existing, **requested}
-    existing_preferences = session_runtime_preferences(existing)
+    # Existing legacy sessions must retain the historical ask default on
+    # unrelated writes, just as the session read path and Rust writer do.
+    existing_preferences = session_runtime_preferences(
+        existing, global_controls={"permission_preset": "ask"}
+    )
     requested_preferences = requested.get("runtime_preferences")
     requested_preset = (
         requested_preferences.get("permission_preset")

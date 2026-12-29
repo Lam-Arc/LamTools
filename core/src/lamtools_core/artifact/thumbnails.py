@@ -31,6 +31,7 @@ _IMAGE_MAX_BYTES = 64 * 1024 * 1024
 _cache: "OrderedDict[str, tuple[str, bytes]]" = OrderedDict()
 _cache_bytes = 0
 _cache_lock = Lock()
+_inflight: dict[tuple[asyncio.AbstractEventLoop, str], asyncio.Task[tuple[str, bytes] | None]] = {}
 
 
 def _cache_key(source: Path, mtime_ns: int, size: int, edge: int) -> str:
@@ -148,11 +149,28 @@ async def build_thumbnail(
     cached = _cache_get(key)
     if cached is not None:
         return cached
-    rendered = await asyncio.to_thread(_render, source, mime_type, edge)
-    if rendered is None:
-        return None
-    _cache_put(key, rendered)
-    return rendered
+    # Several views can request the same uncached thumbnail concurrently.
+    # Share the decode, but let an individual HTTP request cancel independently.
+    flight_key = (asyncio.get_running_loop(), key)
+    task = _inflight.get(flight_key)
+    if task is None:
+        async def render_and_cache() -> tuple[str, bytes] | None:
+            rendered = await asyncio.to_thread(_render, source, mime_type, edge)
+            if rendered is not None:
+                _cache_put(key, rendered)
+            return rendered
+
+        task = asyncio.create_task(render_and_cache())
+        _inflight[flight_key] = task
+
+        def release(done: asyncio.Task) -> None:
+            if _inflight.get(flight_key) is done:
+                _inflight.pop(flight_key, None)
+            if not done.cancelled():
+                done.exception()
+
+        task.add_done_callback(release)
+    return await asyncio.shield(task)
 
 
 def clear_thumbnail_cache() -> None:

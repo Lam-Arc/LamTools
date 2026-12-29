@@ -19,6 +19,7 @@ const props = defineProps<{
   loadSessions: (projectId: string) => void
   chooseSession: (sessionId: string) => void
   close: () => void
+  chooseQuick?: () => void
 }>()
 
 function isCurrent(sessionId: string): boolean {
@@ -44,6 +45,7 @@ function isCurrent(sessionId: string): boolean {
           : '桌宠的右键临时切换重启后恢复默认，不影响 Ping。' }}
       </p>
 
+      <button v-if="props.picker.mode === 'ping' && props.chooseQuick" type="button" class="picker__session" :class="{ 'is-current': !props.picker.targetSessionId }" @click="props.chooseQuick()">快速问答 · 不保留会话</button>
       <div class="picker__body">
         <aside class="picker__projects">
           <div class="picker__label">项目</div>

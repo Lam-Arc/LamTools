@@ -1,9 +1,14 @@
 // user:“最有情感”+(只读用户看到的答复正文。链接读名字，不读地址；跳过代码块、删除线、图片和控制标签)。
 import { marked, type MarkedToken, type Token } from 'marked'
+import { spokenMathLexer } from './spokenMath'
 
 function speak(tokens: Token[] = [], tail?: { blocked: boolean }): string {
   return tokens.map(raw => {
     if (tail?.blocked) return ''
+    if (raw.type === 'spokenMath' || raw.type === 'spokenMathBlock') {
+      if (tail && raw.pending) tail.blocked = true
+      return raw.pending ? '' : ' ' + raw.text + (raw.type === 'spokenMathBlock' ? '\n' : '')
+    }
     const token = raw as MarkedToken
     switch (token.type) {
       case 'space':
@@ -47,7 +52,7 @@ function speak(tokens: Token[] = [], tail?: { blocked: boolean }): string {
 }
 
 export function spokenAnswer(markdown: string, provisional = false): string {
-  const blocks = marked.lexer(markdown, { gfm: true })
+  const blocks = /\$|\\[\[(]/.test(markdown) ? spokenMathLexer(provisional).lexer(markdown) : marked.lexer(markdown, { gfm: true })
   // Only the last non-space Markdown block is still being typed. An unfinished
   // link, code span or inline decoration in it is not yet stable spoken text.
   const last = blocks.findLastIndex(block => block.type !== 'space')

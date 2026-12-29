@@ -4,6 +4,17 @@ import { describe, expect, it, afterEach } from 'vitest'
 import CoreQueuedInputTray from '../src/components/CoreQueuedInputTray.vue'
 
 describe('CoreQueuedInputTray', () => {
+
+  it('shows a failed guidance outcome directly alongside the queue and removes recovered errors', async () => {
+    const wrapper = mount(CoreQueuedInputTray, {
+      props: { items: [{ id: 'q1', text: 'next task', status: 'queued' }], error: 'guidance unavailable' },
+    })
+    expect(wrapper.get('[role="alert"]').text()).toBe('guidance unavailable')
+    await wrapper.setProps({ error: '' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('renders queued input actions and emits edit, guide, delete', async () => {
     const wrapper = mount(CoreQueuedInputTray, {
       props: {

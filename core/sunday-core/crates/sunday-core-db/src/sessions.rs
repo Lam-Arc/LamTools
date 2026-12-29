@@ -129,65 +129,70 @@ fn load_headers(conn: &Connection) -> Result<Vec<RowHeader>, DbError> {
 
 pub fn list_session_summaries(engine: &DbEngine) -> Result<Value, DbError> {
     engine.read(|conn| {
-        let headers = load_headers(conn)?;
-        let mut resolved: HashMap<String, Value> = HashMap::with_capacity(headers.len());
-        let mut misses: Vec<RowHeader> = Vec::new();
-
-        {
-            let cache = engine.cache.read().unwrap_or_else(|e| e.into_inner());
-            for h in &headers {
-                if let Some(cached) = cache.get_summary(&h.thread_id, h.revision, &h.updated_at) {
-                    engine.stats.summary_cache_hits.fetch_add(1, Ordering::Relaxed);
-                    resolved.insert(h.thread_id.clone(), cached);
-                } else {
-                    engine.stats.summary_cache_misses.fetch_add(1, Ordering::Relaxed);
-                    misses.push(h.clone());
-                }
-            }
-        }
-
-        if !misses.is_empty() {
-            let mut by_id: HashMap<String, RowHeader> = misses
-                .iter()
-                .map(|h| (h.thread_id.clone(), h.clone()))
-                .collect();
-            let mut newly_cached: Vec<(String, i64, String, Value)> = Vec::with_capacity(misses.len());
-            for chunk in misses.chunks(200) {
-                let placeholders = vec!["?"; chunk.len()].join(",");
-                let sql = format!(
-                    "SELECT thread_id, snapshot_json FROM core_thread_snapshots WHERE thread_id IN ({placeholders})"
-                );
-                let mut stmt = conn.prepare(&sql)?;
-                let ids: Vec<&str> = chunk.iter().map(|h| h.thread_id.as_str()).collect();
-                let mut rows = stmt.query(params_from_iter(ids))?;
-                while let Some(row) = rows.next()? {
-                    let tid: String = row.get(0)?;
-                    let raw_json: Option<String> = row.get(1)?;
-                    let state: Value = match raw_json {
-                        Some(ref s) if !s.is_empty() => serde_json::from_str(s).unwrap_or_else(|_| json!({})),
-                        _ => json!({}),
-                    };
-                    if let Some(h) = by_id.remove(&tid) {
-                        let summary = build_summary_from_snapshot(conn, &h, state);
-                        newly_cached.push((tid.clone(), h.revision, h.updated_at.clone(), summary.clone()));
-                        resolved.insert(tid, summary);
-                    }
-                }
-            }
-            if !newly_cached.is_empty() {
-                let mut cache = engine.cache.write().unwrap_or_else(|e| e.into_inner());
-                for (tid, rev, upd, summary) in newly_cached {
-                    cache.put_summary(tid, rev, upd, summary);
-                }
-            }
-        }
-
-        let ordered: Vec<Value> = headers
-            .into_iter()
-            .filter_map(|h| resolved.remove(&h.thread_id))
-            .collect();
-        Ok(Value::Array(ordered))
+        let tx = conn.unchecked_transaction()?;
+        list_session_summaries_conn(engine, &tx)
     })
+}
+
+fn list_session_summaries_conn(engine: &DbEngine, conn: &Connection) -> Result<Value, DbError> {
+    let headers = load_headers(conn)?;
+    let mut resolved: HashMap<String, Value> = HashMap::with_capacity(headers.len());
+    let mut misses: Vec<RowHeader> = Vec::new();
+
+    {
+        let cache = engine.cache.read().unwrap_or_else(|e| e.into_inner());
+        for h in &headers {
+            if let Some(cached) = cache.get_summary(&h.thread_id, h.revision, &h.updated_at) {
+                engine.stats.summary_cache_hits.fetch_add(1, Ordering::Relaxed);
+                resolved.insert(h.thread_id.clone(), cached);
+            } else {
+                engine.stats.summary_cache_misses.fetch_add(1, Ordering::Relaxed);
+                misses.push(h.clone());
+            }
+        }
+    }
+
+    if !misses.is_empty() {
+        let mut by_id: HashMap<String, RowHeader> = misses
+            .iter()
+            .map(|h| (h.thread_id.clone(), h.clone()))
+            .collect();
+        let mut newly_cached: Vec<(String, i64, String, Value)> = Vec::with_capacity(misses.len());
+        for chunk in misses.chunks(200) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let sql = format!(
+                "SELECT thread_id, snapshot_json FROM core_thread_snapshots WHERE thread_id IN ({placeholders})"
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let ids: Vec<&str> = chunk.iter().map(|h| h.thread_id.as_str()).collect();
+            let mut rows = stmt.query(params_from_iter(ids))?;
+            while let Some(row) = rows.next()? {
+                let tid: String = row.get(0)?;
+                let raw_json: Option<String> = row.get(1)?;
+                let state: Value = match raw_json {
+                    Some(ref s) if !s.is_empty() => serde_json::from_str(s).unwrap_or_else(|_| json!({})),
+                    _ => json!({}),
+                };
+                if let Some(h) = by_id.remove(&tid) {
+                    let summary = build_summary_from_snapshot(conn, &h, state);
+                    newly_cached.push((tid.clone(), h.revision, h.updated_at.clone(), summary.clone()));
+                    resolved.insert(tid, summary);
+                }
+            }
+        }
+        if !newly_cached.is_empty() {
+            let mut cache = engine.cache.write().unwrap_or_else(|e| e.into_inner());
+            for (tid, rev, upd, summary) in newly_cached {
+                cache.put_summary(tid, rev, upd, summary);
+            }
+        }
+    }
+
+    let ordered: Vec<Value> = headers
+        .into_iter()
+        .filter_map(|h| resolved.remove(&h.thread_id))
+        .collect();
+    Ok(Value::Array(ordered))
 }
 
 pub fn list_core_sessions(engine: &DbEngine) -> Result<Value, DbError> {
@@ -230,86 +235,91 @@ pub fn session_exists_meta(engine: &DbEngine, thread_id: &str) -> Result<Value, 
 }
 
 pub fn build_sync_snapshot_threads(engine: &DbEngine) -> Result<Value, DbError> {
-    let summaries = list_session_summaries(engine)?;
     engine.read(|conn| {
-        let mut project_ids_by_root: HashMap<String, String> = HashMap::new();
-        let mut projects: Vec<Value> = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT id, name, work_root, COALESCE(icon_key, 'folder'), COALESCE(color_key, 'gray'), \
-             COALESCE(created_at, ''), COALESCE(updated_at, ''), COALESCE(revision, 1) \
-             FROM core_projects ORDER BY created_at ASC, id ASC",
-        ) {
-            let mut rows = stmt.query([])?;
-            while let Some(row) = rows.next()? {
-                let id: String = row.get(0)?;
-                let name: String = row.get(1)?;
-                let work_root: String = row.get(2)?;
-                let icon_key: String = row.get(3)?;
-                let color_key: String = row.get(4)?;
-                let created_at: String = row.get(5)?;
-                let updated_at: String = row.get(6)?;
-                let revision: i64 = row.get(7)?;
-                project_ids_by_root.insert(work_root.clone(), id.clone());
-                projects.push(json!({
-                    "id": id,
-                    "name": name,
-                    "path": work_root,
-                    "work_root": work_root,
-                    "icon_key": if icon_key.is_empty() { "folder" } else { &icon_key },
-                    "color_key": if color_key.is_empty() { "gray" } else { &color_key },
-                    "created_at": format_iso_timestamp(&created_at),
-                    "updated_at": format_iso_timestamp(&updated_at),
-                    "revision": revision.max(1),
-                    "deleted": false,
-                }));
-            }
-        }
-
-        let workspace_revision: i64 = conn
-            .query_row(
-                "SELECT COALESCE(MAX(seq), 0) FROM core_sync_changes",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
-
-        let mut snapshot_revision: i64 = 0;
-        let mut threads: Vec<Value> = Vec::new();
-        if let Some(arr) = summaries.as_array() {
-            for s in arr {
-                let tid = s.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                let rev = s.get("revision").and_then(|v| v.as_i64()).unwrap_or(0);
-                snapshot_revision = snapshot_revision.max(rev);
-                let meta = s.get("metadata").and_then(|v| v.as_object());
-                let work_root = meta
-                    .and_then(|m| m.get("work_root"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let project_id = meta
-                    .and_then(|m| m.get("project_id"))
-                    .and_then(|v| v.as_str())
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_string)
-                    .or_else(|| project_ids_by_root.get(work_root).cloned());
-                threads.push(json!({
-                    "id": tid,
-                    "project_id": project_id,
-                    "title": s.get("title").and_then(|v| v.as_str()).unwrap_or(tid),
-                    "status": s.get("status").and_then(|v| v.as_str()).unwrap_or("idle"),
-                    "created_at": s.get("created_at").and_then(|v| v.as_str()).unwrap_or(""),
-                    "updated_at": s.get("updated_at").and_then(|v| v.as_str()).unwrap_or(""),
-                    "metadata": s.get("metadata").cloned().unwrap_or_else(|| json!({})),
-                    "revision": rev,
-                    "deleted": false,
-                }));
-            }
-        }
-
-        Ok(json!({
-            "workspace_revision": workspace_revision,
-            "snapshot_revision": snapshot_revision,
-            "projects": projects,
-            "threads": threads,
-        }))
+        let tx = conn.unchecked_transaction()?;
+        build_sync_snapshot_threads_conn(engine, &tx)
     })
+}
+
+pub(crate) fn build_sync_snapshot_threads_conn(engine: &DbEngine, conn: &Connection) -> Result<Value, DbError> {
+    let summaries = list_session_summaries_conn(engine, conn)?;
+    let mut project_ids_by_root: HashMap<String, String> = HashMap::new();
+    let mut projects: Vec<Value> = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT id, name, work_root, COALESCE(icon_key, 'folder'), COALESCE(color_key, 'gray'), \
+         COALESCE(created_at, ''), COALESCE(updated_at, ''), COALESCE(revision, 1) \
+         FROM core_projects ORDER BY created_at ASC, id ASC",
+    ) {
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            let work_root: String = row.get(2)?;
+            let icon_key: String = row.get(3)?;
+            let color_key: String = row.get(4)?;
+            let created_at: String = row.get(5)?;
+            let updated_at: String = row.get(6)?;
+            let revision: i64 = row.get(7)?;
+            project_ids_by_root.insert(work_root.clone(), id.clone());
+            projects.push(json!({
+                "id": id,
+                "name": name,
+                "path": work_root,
+                "work_root": work_root,
+                "icon_key": if icon_key.is_empty() { "folder" } else { &icon_key },
+                "color_key": if color_key.is_empty() { "gray" } else { &color_key },
+                "created_at": format_iso_timestamp(&created_at),
+                "updated_at": format_iso_timestamp(&updated_at),
+                "revision": revision.max(1),
+                "deleted": false,
+            }));
+        }
+    }
+
+    let workspace_revision: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(seq), 0) FROM core_sync_changes",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+
+    let mut snapshot_revision: i64 = 0;
+    let mut threads: Vec<Value> = Vec::new();
+    if let Some(arr) = summaries.as_array() {
+        for s in arr {
+            let tid = s.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let rev = s.get("revision").and_then(|v| v.as_i64()).unwrap_or(0);
+            snapshot_revision = snapshot_revision.max(rev);
+            let meta = s.get("metadata").and_then(|v| v.as_object());
+            let work_root = meta
+                .and_then(|m| m.get("work_root"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let project_id = meta
+                .and_then(|m| m.get("project_id"))
+                .and_then(|v| v.as_str())
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+                .or_else(|| project_ids_by_root.get(work_root).cloned());
+            threads.push(json!({
+                "id": tid,
+                "project_id": project_id,
+                "title": s.get("title").and_then(|v| v.as_str()).unwrap_or(tid),
+                "status": s.get("status").and_then(|v| v.as_str()).unwrap_or("idle"),
+                "created_at": s.get("created_at").and_then(|v| v.as_str()).unwrap_or(""),
+                "updated_at": s.get("updated_at").and_then(|v| v.as_str()).unwrap_or(""),
+                "metadata": s.get("metadata").cloned().unwrap_or_else(|| json!({})),
+                "revision": rev,
+                "deleted": false,
+            }));
+        }
+    }
+
+    Ok(json!({
+        "workspace_revision": workspace_revision,
+        "snapshot_revision": snapshot_revision,
+        "projects": projects,
+        "threads": threads,
+    }))
 }

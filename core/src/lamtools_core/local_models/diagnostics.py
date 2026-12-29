@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 _SECRET = re.compile(r'''(?i)(\b[\w-]*(?:api[-_ ]?key|token|password|secret|authorization|ticket)[\w-]*["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)''')
 _PATH = re.compile(r'''(?i)(?:\b[A-Z]:[\\/]|\\\\|/(?:home|Users|tmp|var|mnt)/)[^\r\n"'<>|]*''')
-_ERROR_LINE = re.compile(r"error|fail|exception|fatal|cannot|could not|not found|out of memory|denied|unsupported|invalid|traceback|winerror|cuda device unavailable", re.I)
+_ERROR_LINE = re.compile(r"error|fail|exception|fatal|cannot|could not|not found|out of memory|denied|unsupported|invalid|traceback|winerror|cuda device unavailable|\bexited\b", re.I)
 
 def redact_line(message: str, secrets=()) -> str:
     for secret in secrets:
@@ -20,6 +20,19 @@ def redact_line(message: str, secrets=()) -> str:
     message = re.sub(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b", "[email hidden]", message)
     message = re.sub(r"\b(?:sun_|sk-|ghp_|github_pat_)[A-Za-z0-9_-]+|\b[A-Za-z0-9_-]{32,}\b", "[token hidden]", message)
     return re.sub(r"[\x00-\x1f\x7f]", " ", message).strip()[:500]
+
+
+def redacted_error_lines(output: bytes, secrets=(), *, limit: int = 8192) -> list[str]:
+    """Select bounded, useful error excerpts without exposing unreviewed worker logs."""
+    data = bytes(output or b"")
+    start = max(0, len(data) - limit)
+    # A sliced record may start inside a path or secret, making exact redaction
+    # impossible. Skip that incomplete line rather than displaying its tail.
+    if (start and data[start - 1:start] != b"\n") or len(data) == limit:
+        newline = data.find(b"\n", start)
+        start = newline + 1 if newline >= 0 else len(data)
+    text = data[start:].decode("utf-8", "replace")
+    return [redact_line(line, secrets) for line in text.splitlines() if _ERROR_LINE.search(line)][-8:]
 
 
 def _application_frames(error):
@@ -74,10 +87,9 @@ def startup_report(*, phase, loading, device, error=None, job=None, exit_code=No
             if isinstance(value, int):
                 fields.append(f"{key}: {value}")
     for stream in (("stderr",) if reason in ("worker_exit", "job_empty", "low_memory") else ("stderr", "stdout")):
-        output = bytes(getattr(job, stream, b"") or b"")[-8192:].decode("utf-8", "replace")
-        lines = [redact_line(line, secrets) for line in output.splitlines() if _ERROR_LINE.search(line)]
+        lines = redacted_error_lines(getattr(job, stream, b""), secrets)
         if lines:
-            fields.extend([f"{stream} (redacted error excerpts):", *lines[-8:]])
+            fields.extend([f"{stream} (redacted error excerpts):", *lines])
     return "\n".join(fields)[:3500]
 
 

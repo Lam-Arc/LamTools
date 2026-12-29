@@ -25,7 +25,8 @@ param(
     [string]$WebView2BootstrapperPath,
     [string]$BackendPath,
     [string]$ExpectedBackendSha256,
-    [switch]$IncludeLibreOffice
+    [switch]$IncludeLibreOffice,
+    [switch]$NativeLibraryIndex
 )
 
 $ErrorActionPreference = 'Stop'
@@ -309,7 +310,14 @@ $compiler = Resolve-IsccPath $IsccPath
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $cacheDir = Join-Path (Split-Path -Parent $source) 'cache'
 New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
-Add-EverythingPayload $cacheDir $backendDir
+if ($NativeLibraryIndex) {
+    if ([string]::IsNullOrWhiteSpace($ExpectedBackendSha256)) {
+        throw 'NativeLibraryIndex requires the SHA-256 of the matching candidate Core.'
+    }
+    Write-Host 'Native Library candidate: omitting the third-party Everything payload.'
+} else {
+    Add-EverythingPayload $cacheDir $backendDir
+}
 
 if ([string]::IsNullOrWhiteSpace($WebView2BootstrapperPath)) {
     $webView2 = Join-Path $cacheDir 'MicrosoftEdgeWebview2Setup.exe'
@@ -390,6 +398,12 @@ The LibreOffice installation also includes its full license and notices.
     $arguments = @("/DLibreOfficeMsi=$officeMsi", "/DLibreOfficeNotice=$officeNotice") + $arguments
 }
 
+if ($NativeLibraryIndex) {
+    $nativeLibraryMarker = Join-Path $supportDir 'native-library-index.enabled'
+    '1' | Set-Content -LiteralPath $nativeLibraryMarker -Encoding ASCII
+    $arguments += "/DNativeLibraryIndexMarker=$nativeLibraryMarker"
+}
+
 if ($stockCrossDeskRuntime) { $arguments += "/DStockCrossDeskRuntime=1" }
 if ($packagedOfficialPolicy) { $arguments += "/DStockCrossDeskOfficialPolicy=1" }
 
@@ -414,6 +428,7 @@ if ([IO.File]::Exists($installerPath)) {
 [PSCustomObject]@{
     status = 'ok'
     version = $Version
+    library_engine = $(if ($NativeLibraryIndex) { 'native' } else { 'everything' })
     version_info = $VersionInfoVersion
     compiler = $compiler
     source_root = $source

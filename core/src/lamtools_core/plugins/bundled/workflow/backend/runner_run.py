@@ -116,9 +116,25 @@ async def run(
             workflow_revision=workflow_revision, definition_digest=workflow_digest,
         )
 
+    def definition_changed(pinned_id: str, pinned_revision: int, pinned_digest: str) -> WorkflowRunResult:
+        return WorkflowRunResult(
+            status="failed",
+            error="workflow definition changed since this run started",
+            run_id=effective_run_id,
+            workflow_id=pinned_id or workflow_identity,
+            workflow_revision=pinned_revision,
+            definition_digest=pinned_digest or workflow_digest,
+        )
+
     admission_fingerprint = claim_fingerprint(options)
     cached_terminal = runner._terminal_results.get(key)
     if cached_terminal is not None:
+        if (
+            (cached_terminal.workflow_id and cached_terminal.workflow_id != workflow_identity)
+            or cached_terminal.workflow_revision != workflow_revision
+            or (cached_terminal.definition_digest and cached_terminal.definition_digest != workflow_digest)
+        ):
+            return definition_changed(cached_terminal.workflow_id, cached_terminal.workflow_revision, cached_terminal.definition_digest)
         requested = claim_fingerprint(cached_terminal.admission_options) if internal_resume else admission_fingerprint
         if not cached_terminal.admission_fingerprint or cached_terminal.admission_fingerprint != requested:
             return claim_mismatch()
@@ -126,9 +142,10 @@ async def run(
         return WorkflowRunResult.from_dict(cached_terminal.to_dict())
     previous = runner._run_snapshots.get(key)
     snapshot_envelope: dict[str, Any] | None = None
-    if previous is None and runner.snapshot_store is not None:
+    if runner.snapshot_store is not None and (previous is None or inputs is None):
         snapshot_envelope = await runner.snapshot_store.get_dict(effective_thread_id, effective_run_id)
-        previous = await runner.snapshot_store.get(effective_thread_id, effective_run_id)
+        if previous is None:
+            previous = await runner.snapshot_store.get(effective_thread_id, effective_run_id)
     if snapshot_envelope:
         pinned_id = str(snapshot_envelope.get("workflow_id") or (previous.workflow_id if previous else ""))
         has_revision = "workflow_revision" in snapshot_envelope or bool(previous and previous.workflow_revision)
@@ -147,6 +164,16 @@ async def run(
                 workflow_revision=pinned_revision,
                 definition_digest=pinned_digest or workflow_digest,
             )
+    if previous is not None and previous.status == "paused" and all(value is None for value in options.values()):
+        if inputs is None and snapshot_envelope and isinstance(snapshot_envelope.get("inputs"), dict):
+            inputs = dict(snapshot_envelope["inputs"])
+            admission_fingerprint = claim_fingerprint(options)
+        original = previous.admission_options
+        # A step budget is a pause boundary, not a different graph selection.
+        # Retain the original fingerprint while allowing the remaining graph
+        # to continue. Never relax the input/root/definition checks.
+        if original.get("max_steps") is not None and original.get("start_node") is None and original.get("single_node") is None:
+            internal_resume = True
     if runner.event_store is None and previous is not None and previous.admission_fingerprint:
         if internal_resume:
             options = previous.admission_options
@@ -157,6 +184,16 @@ async def run(
         journal_events = await runner.event_store.list(effective_run_id)
         first_receipt = next((event for event in journal_events if event.kind == "run.started"), None)
         if first_receipt is not None:
+            # Confirm the journal belongs to this session before reporting its definition.
+            if first_receipt.payload.get("thread_id") == effective_thread_id and (
+                (first_receipt.workflow_id and first_receipt.workflow_id != workflow_identity)
+                or first_receipt.workflow_revision != workflow_revision
+                or (first_receipt.payload.get("definition_digest") and first_receipt.payload.get("definition_digest") != workflow_digest)
+            ):
+                return definition_changed(
+                    first_receipt.workflow_id, first_receipt.workflow_revision,
+                    str(first_receipt.payload.get("definition_digest") or ""),
+                )
             if internal_resume and isinstance(first_receipt.payload.get("admission_options"), dict):
                 options = first_receipt.payload["admission_options"]
                 admission_fingerprint = claim_fingerprint(options)
@@ -345,6 +382,8 @@ async def run(
         cancellation=runner._cancel_event(effective_thread_id),
         max_depth=runner.max_nesting_depth,
     )
+    if not execution_context.cwd and (work_root or workflow.work_root):
+        execution_context = replace(execution_context, cwd=work_root or workflow.work_root)
     # A caller-created context may carry a larger limit than this runner;
     # an embedded runner must not be able to widen the host's bound.
     context_max_depth = max(0, int(execution_context.max_depth))

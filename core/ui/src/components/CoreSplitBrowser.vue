@@ -545,6 +545,10 @@ async function captureFrozenFrame() {
 async function sync() {
   // user:“恢复布局时先不创建原生网页”+(同步矩形只对已创建的标签生效，后台标签不因此提前加载)。
   if (disposed || !created.value || !services.available()) return
+  // Keep at most one native bounds operation in flight. A slow drag frame
+  // must not overtake a later hide or final position. Recompute the latest
+  // geometry on completion instead of queueing obsolete intermediate frames.
+  if (syncing) { needsSync = true; return }
   const phase = visibilityPhase()
   const reflowing = phase === 'draggingTab' || phase === 'resizingDivider' || phase === 'movingArea'
   if (reflowing) {
@@ -555,9 +559,6 @@ async function sync() {
     // 松手第一帧必须真的下发：拖动可能把矩形改回原值，lastBounds 不重置就会把 visible=true 当成没变。
     lastBounds = ''
   }
-  const isFloating = phase === 'floating'
-  // user:“2。遮挡的问题用冻结加模糊”+(浮层拖动时跳过 syncing 串行阻塞，直接覆盖下发最新坐标以压低延迟)
-  if (syncing && !isFloating) { needsSync = true; return }
   const next = options(), serialized = serializeBounds(next)
   const forceHide = !next.visible && lastSentVisible !== false
   composedVisible.value = isComposed.value && next.visible

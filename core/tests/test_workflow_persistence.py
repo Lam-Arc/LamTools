@@ -37,7 +37,8 @@ def definition(tmp_path: Path) -> WorkflowDef:
 @pytest.mark.parametrize("mutation", ["create", "update", "delete", "clear"])
 async def test_queue_failed_mutation_preserves_committed_state_and_retries(tmp_path, monkeypatch, mutation):
     store = WorkflowQueueStore(path=tmp_path / "queue.json")
-    saved = WorkflowQueueItem(queue_id="q", workflow_name="persist")
+    initial_status = "completed" if mutation in {"delete", "clear"} else "queued"
+    saved = WorkflowQueueItem(queue_id="q", workflow_name="persist", status=initial_status)
     await store.save(saved)
     before = store.path.read_bytes()
     writer = store._write_sync
@@ -57,12 +58,25 @@ async def test_queue_failed_mutation_preserves_committed_state_and_retries(tmp_p
     with pytest.raises(WorkflowPersistenceError, match="disk full"):
         await mutate()
     assert store.path.read_bytes() == before
-    assert (await store.get("q")).status == "queued"
+    assert (await store.get("q")).status == initial_status
     assert await store.get("new") is None
     monkeypatch.setattr(store, "_write_sync", writer)
     await mutate()
     fresh = WorkflowQueueStore(path=store.path)
     assert [item.to_storage_dict() for item in await store.values()] == [item.to_storage_dict() for item in await fresh.values()]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["queued", "running", "paused"])
+async def test_active_queue_items_cannot_be_deleted_or_cleared(tmp_path, monkeypatch, status):
+    store = WorkflowQueueStore(path=tmp_path / "queue.json")
+    await store.save(WorkflowQueueItem(queue_id="q", workflow_name="persist", status=status))
+    before = store.path.read_bytes()
+    monkeypatch.setattr(store, "_write_sync", unavailable)
+    assert await store.delete("q") is False
+    assert await store.clear(predicate=lambda item: True, confirm=True) == 0
+    assert (await store.get("q")).status == status
+    assert store.path.read_bytes() == before
 
 
 @pytest.mark.asyncio
@@ -74,7 +88,7 @@ async def test_invalid_queue_is_not_silently_overwritten_and_can_be_repaired(tmp
     with pytest.raises(WorkflowPersistenceError):
         await store.save(WorkflowQueueItem(queue_id="new"))
     assert path.read_text(encoding="utf-8") == contents
-    path.write_text(json.dumps({"version": 3, "items": [{"queue_id": "old", "priority": 0}]}), encoding="utf-8")
+    path.write_text(json.dumps({"version": 3, "items": [{"queue_id": "old", "priority": 0, "status": "queued"}]}), encoding="utf-8")
     await store.save(WorkflowQueueItem(queue_id="new"))
     assert {item.queue_id for item in await store.values()} == {"old", "new"}
 
@@ -144,12 +158,16 @@ async def test_enqueue_rpc_failure_reports_error_without_acceptance_or_execution
 async def test_queue_mutation_rpc_failure_has_no_success_payload(tmp_path, monkeypatch, operation):
     queue = WorkflowRunQueue(root=tmp_path, auto_start=False)
     item = await queue.enqueue(definition(tmp_path), queue_id="q", auto_start=False)
+    initial_status = "completed" if operation == "clear" else "queued"
+    if operation == "clear":
+        item.status = initial_status
+        await queue.store.save(item)
     monkeypatch.setattr(queue.store, "_write_sync", unavailable)
     handler = getattr(operations, f"workflow_queue_{operation}")
     response = await handler(OperationRequest(name=f"workflow.queue.{operation}", payload={"queue_id": item.queue_id, "confirm": True, "all": True}), context=context_for(tmp_path, queue))
     assert response.status == "error"
     assert response.payload["code"] == "WORKFLOW_PERSISTENCE_FAILED"
-    assert (await queue.store.get(item.queue_id)).status == "queued"
+    assert (await queue.store.get(item.queue_id)).status == initial_status
 
 
 @pytest.mark.asyncio

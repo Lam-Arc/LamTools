@@ -113,12 +113,18 @@ def build_update_operation_catalog(*, transfers=None) -> OperationCatalog:
                 )
         except (UpdateInstallError, ValueError) as exc:
             return OperationResult(name="update.download", payload={"ok": False, "error": str(exc)})
+        except TimeoutError:
+            return OperationResult(name="update.download", payload={"ok": False, "error": "下载队列响应超时，请重试。"})
+        except OSError:
+            return OperationResult(name="update.download", payload={"ok": False, "error": "无法访问更新缓存或下载队列，请检查磁盘状态后重试。"})
+        except RuntimeError:
+            return OperationResult(name="update.download", payload={"ok": False, "error": "下载服务暂不可用，请重试。"})
         return OperationResult(
             name="update.download",
             payload={
                 "ok": True,
                 **snapshot,
-                "version": str(checked.get("latest_version") or ""),
+                "version": str(snapshot.get("version") or checked.get("latest_version") or ""),
                 "message": _download_message(snapshot),
             },
         )
@@ -164,7 +170,7 @@ def build_update_operation_catalog(*, transfers=None) -> OperationCatalog:
                 },
             )
         try:
-            result = await asyncio.to_thread(run_installer)
+            result = await managed.install() if managed else await asyncio.to_thread(run_installer)
         except UpdateInstallError as exc:
             return OperationResult(name="update.install", payload={"ok": False, "error": str(exc)})
         return OperationResult(name="update.install", payload={"ok": True, **result})

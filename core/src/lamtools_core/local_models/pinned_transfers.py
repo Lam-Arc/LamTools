@@ -231,14 +231,42 @@ class PinnedTransfers:
         gid, generation = claimed["gid"], claimed["generation"]
         key = self._key(claimed, Path(claimed["directory"])/claimed["filename"])
         run = self._recipes.get(key)
+        failure_code = "unavailable"
         if run is None and self._resolve is not None:
-            run = self._resolve(claimed)
+            try:
+                run = self._resolve(claimed)
+            except Exception:
+                # Claim already owns a persisted lease. Resolver failure must
+                # terminate it rather than orphaning an active queue row.
+                log.exception("Pinned download resolver failed: gid=%s", gid)
+                failure_code = "internal"
         if run is None:
-            await self._call("asset.report",{"gid":gid,"generation":generation,
-                "event":"error","bytes":int(claimed.get("completedLength") or 0),"code":"unavailable"})
+            # Even a missing recipe owns a real lease. Keep its failure receipt
+            # tracked rather than blocking the pump or orphaning the active row.
+            payload = {"gid":gid,"generation":generation,"event":"error",
+                       "bytes":int(claimed.get("completedLength") or 0),"code":failure_code}
+            self._running[gid] = (generation, asyncio.create_task(
+                self._report_terminal(payload), name=f"download-center-{gid}"))
             return
         self._running[gid]=(generation,asyncio.create_task(self._worker(claimed,run),
                                                          name=f"download-center-{gid}"))
+
+    async def _report_terminal(self, payload: dict) -> None:
+        # A completed/failed body still owns its lease until the controller
+        # accepts the terminal receipt. Replaying the same generation is safe:
+        # the controller rejects stale reports after pause/cancel/recovery.
+        delay = max(.02, self._poll_seconds)
+        while True:
+            try:
+                await self._call("asset.report", payload)
+                return
+            except (RuntimeError, OSError, TimeoutError, ValueError) as error:
+                if isinstance(error, ValueError) and not str(error).startswith("pinned_storage_unavailable:"):
+                    raise
+                # The pump checks the authoritative row and cancels this task
+                # if its lease ends. No body is rerun and shutdown can cancel.
+                await asyncio.sleep(delay)
+                delay = min(5.0, delay * 2)
 
     async def _worker(self, row, run) -> None:
         base = {"gid":row["gid"],"generation":row["generation"]}
@@ -249,29 +277,41 @@ class PinnedTransfers:
             nonlocal count
             count = n
 
-        worker = asyncio.create_task(run(report))
+        worker = None
         try:
+            worker = asyncio.create_task(run(report))
             while not worker.done():
                 if seen != count:
-                    await self._call("asset.report",dict(base,event="progress",bytes=count))
-                    seen = count
+                    observed = count
+                    try:
+                        result = await self._call("asset.report",dict(base,event="progress",bytes=observed))
+                        if result.get("accepted") is False:
+                            return
+                        seen = observed
+                    except (RuntimeError, OSError, TimeoutError, ValueError) as error:
+                        if isinstance(error, ValueError) and not str(error).startswith("pinned_storage_unavailable:"):
+                            raise
+                        # Progress is replaceable telemetry, not a reason to
+                        # abort an otherwise healthy download. Retry the latest
+                        # observation on the next poll, never rerun the body.
+                        pass
                 await asyncio.wait({worker},timeout=self._poll_seconds)
             path = Path(worker.result())
             if path.absolute() != target.absolute() or not path.is_file():
                 raise ValueError("integrity")
-            await self._call("asset.report",dict(base,event="complete",bytes=path.stat().st_size,
-                                                 sha256=row["sha256"],fingerprint=self._fingerprint(path)))
+            await self._report_terminal(dict(base,event="complete",bytes=path.stat().st_size,
+                                             sha256=row["sha256"],fingerprint=self._fingerprint(path)))
             self._recipes.pop(self._key(row,target),None)
         except Exception as error:
             # An unexpected worker exception is a real failure, not an active
             # download. Log the exact exception locally and complete this lease
             # with an error; cancellation remains handled by the controller.
-            expected=isinstance(error,(ValueError,RuntimeError,OSError,TimeoutError))
+            expected=worker is not None and isinstance(error,(ValueError,RuntimeError,OSError,TimeoutError))
             code="integrity" if str(error)=="integrity" else "network" if expected else "internal"
             if not expected:
                 log.exception("Pinned download worker failed: gid=%s",row["gid"])
-            await self._call("asset.report",dict(base,event="error",bytes=count,code=code))
+            await self._report_terminal(dict(base,event="error",bytes=count,code=code))
         finally:
-            if not worker.done():
+            if worker is not None and not worker.done():
                 worker.cancel()
                 await asyncio.gather(worker,return_exceptions=True)

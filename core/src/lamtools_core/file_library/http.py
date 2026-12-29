@@ -29,6 +29,7 @@ from ..app.core_db import CoreArtifact, CoreProject
 from ..app.plan_library import PLAN_LIBRARY_DIRNAME
 from ..artifact.registry import kind_from_mime
 from ..plugin_system.file_lock import FileLockBusy, locked_file
+from ..library.file_ops import file_version_token
 
 _BLOCK = 1024 * 1024
 _MAX_BYTES = 8 * 1024**3
@@ -105,8 +106,18 @@ def _receipt_identity(item: ReceiveImport) -> dict[str, Any]:
 
 def _source(data_dir: Path, item: ReceiveImport) -> Path:
     if item.relative:
-        home = os.environ.get("LAMTOOLS_HOME")
-        received_root = _within(Path(home) if home else data_dir, "received")
+        # Desktop starts the receiver outside the Core instance's data root.
+        # The host passes its exact receive directory; never fall back to an
+        # unrelated same-named file when that directory is unavailable.
+        configured = os.environ.get("SUNDAY_RECEIVED_ROOT")
+        if configured:
+            root = Path(configured)
+            if not root.is_absolute() or not root.name:
+                raise ValueError("本机收件目录无效")
+            received_root = _within(root.parent, root.name)
+        else:
+            home = os.environ.get("LAMTOOLS_HOME")
+            received_root = _within(Path(home) if home else data_dir, "received")
         if not received_root.is_dir():
             raise FileNotFoundError("当前设备没有这个收件目录")
         return _within(received_root, *item.relative.split("/"))
@@ -120,7 +131,7 @@ def _fingerprint(info: os.stat_result) -> tuple[int, int, int, int]:
 
 
 def _rename_version(info: os.stat_result) -> str:
-    return hashlib.sha256(repr(_fingerprint(info)).encode()).hexdigest()
+    return file_version_token(_fingerprint(info))
 
 
 def _rename_name(value: Any) -> str:
@@ -396,6 +407,7 @@ def create_file_library_router(core_handle: Callable[[], Any], data_dir: Path, l
                 try:
                     result = await service.operate({
                         "op": "rename", "paths": [str(source)], "new_name": name, "conflict": "skip",
+                        "expected_source_version": version,
                     })
                 except Exception:
                     # The rename is already committed if only the existing
@@ -412,6 +424,8 @@ def create_file_library_router(core_handle: Callable[[], Any], data_dir: Path, l
                     if result.get("skipped"):
                         raise HTTPException(409, "同名文件已存在，未覆盖")
                     row = next(iter(result.get("items") or []), {})
+                    if row.get("code") == "source_changed":
+                        raise HTTPException(409, "文件已发生变化，请刷新后重新选择")
                     if row.get("status") != "ok" or row.get("target") != str(target):
                         raise HTTPException(422, row.get("message") or "无法重命名此文件")
                 return {"from": paths[0], "path": relative, "name": name, "warning": warning}

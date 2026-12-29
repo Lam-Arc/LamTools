@@ -112,6 +112,15 @@ async def handle_turn_resume_operation(
         from lamtools_core.runtime_owner import LIVE_RUN_STATES, owner_is_live, read_owner
         if state is not None and state.status in LIVE_RUN_STATES and owner_is_live(read_owner(state.metadata)):
             raise ValueError("previous execution is still settling")
+        # The compact snapshot can contain only a turn's status/IDs. Recover
+        # its accepted input and settings from the durable acceptance event,
+        # rather than assuming the metadata projection retained the payload.
+        if any(key not in latest for key in ("input", "runtime_snapshot", "work_root")):
+            accepted = await context.persistence.find_turn_event(
+                db, thread_id=thread_id, turn_id=turn_id, method="turn/accepted",
+            )
+            if accepted is not None:
+                latest = {**accepted.payload, **latest}
         runtime_snapshot = overlay_runtime_permissions(
             latest.get("runtime_snapshot") or {}, resolved["runtime_snapshot"]
         )
@@ -123,6 +132,9 @@ async def handle_turn_resume_operation(
             runtime_snapshot,
             resolved.get("session_metadata") or {},
         )
+        from ..session_architecture import is_protagonist_session
+        if is_protagonist_session(thread_id):
+            runtime_snapshot["active_mode"] = "work"
         if not registry.accept_run(thread_id, turn_id, turn_id=turn_id):
             raise ValueError("session has an active turn")
         claimed = turn_id
@@ -130,9 +142,12 @@ async def handle_turn_resume_operation(
         get_history = getattr(context.runtime_state_store, "get_history", None)
         history = await get_history(thread_id) if callable(get_history) else []
         original_committed = any(
-            row.get("role") in {"user", "system"}
-            and row.get("metadata", {}).get("turn_id") == turn_id
-            and row.get("metadata", {}).get("origin") != "turn_resume"
+            row.get("metadata", {}).get("turn_id") == turn_id
+            and (
+                row.get("role") == "user"
+                or (row.get("role") == "system" and row.get("metadata", {}).get("origin")
+                    in {"member_wake", "turn_resume"})
+            )
             for row in history
         )
         from ..queue_state import input_item_attachment_ids
@@ -295,6 +310,11 @@ async def handle_turn_start_operation(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="thread_id and input are required")
         )
     # user:“手动终止后才能继续”+(失败收尾遇到暂时性数据库故障时，下次发送先补写终态，无需手动终止)。
+    from ..session_architecture import validate_live_role
+    try:
+        await validate_live_role(context, thread_id, params)
+    except ValueError as exc:
+        return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc)))
     from .terminal_repair_ledger import TerminalRepairDeferred, TerminalRepairObsolete
 
     repairs = context.host.pending_terminal_failures
@@ -368,7 +388,7 @@ async def handle_turn_start_operation(
     if accepted_mode is None and not turn_origin and raw_requested_mode is None:
         params.pop('active_mode', None)  # old abandoned draft modes must not become the default
     params, fixed_active_mode = _select_turn_active_mode(
-        params=params, session_metadata=resolved.get("session_metadata") or {}, accepted_mode=accepted_mode,
+        params=params, session_metadata=resolved.get("session_metadata") or {}, accepted_mode=accepted_mode, thread_id=thread_id,
     )
     if fixed_active_mode is not None:
         resolved["active_mode"] = fixed_active_mode
@@ -456,7 +476,7 @@ async def handle_turn_start_operation(
         current_mode = await context.persistence.first_accepted_mode(db, thread_id)
         if current_mode != accepted_mode and fixed_active_mode is not None:
             _, current_choice = _select_turn_active_mode(
-                params=params, session_metadata=resolved.get("session_metadata") or {}, accepted_mode=current_mode,
+                params=params, session_metadata=resolved.get("session_metadata") or {}, accepted_mode=current_mode, thread_id=thread_id,
             )
             if current_choice != fixed_active_mode:
                 return CoreLiveOperationOutcome(response=rpc_error(

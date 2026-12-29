@@ -452,7 +452,7 @@ describe('Unified Workspace Layout System V1 acceptance', () => {
     expect(v2Css).toContain('.ws2-float:has(.split-browser-host.is-composed-live) > .ws2-float__head')
     expect(v2Css).toMatch(/\.ws2-area\s*\{[\s\S]*?z-index:\s*1;/)
     expect(v2Css).toMatch(/\.ws2-tab\s*\{[\s\S]*?user-select:\s*none;/)
-    expect(v2Css).toMatch(/\.ws2-float\s*\{[\s\S]*?box-shadow:\s*none;/)
+    expect(v2Css).toMatch(/\.ws2-float\s*\{[^}]*box-shadow:\s*0 2px 6px[^;]+0 12px 32px/)
     expect(v2Css).not.toMatch(/\.ws2-float(?:\.is-active)?\s*\{[^}]*box-shadow:[^;]*--theme-main-text/)
     expect(v2Css).toContain('.workspace-shell--browser-live .workspace-main')
 

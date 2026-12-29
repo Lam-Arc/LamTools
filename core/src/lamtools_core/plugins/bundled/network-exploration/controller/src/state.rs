@@ -9,6 +9,12 @@ use std::{
 use sysinfo::Networks;
 pub type Reply = Result<Value, String>;
 
+// Internal RPC distinction: persistence failure is retryable, a rejected
+// lease or malformed report is not.
+pub(crate) fn pinned_storage_error(error: String) -> String {
+    format!("pinned_storage_unavailable: 下载状态暂时无法保存：{error}")
+}
+
 // user:“实现这个插件，也正好实验我们的新插件架构”+(设置采用版本检查和原子持久化，三个入口不能互相覆盖)。
 #[derive(Serialize, Deserialize, Default)]
 pub struct Saved {
@@ -331,20 +337,42 @@ impl Controller {
             // Native host operations, deliberately not registered as plugin page operations.
             "asset.reserve" => {
                 let gid = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
+                // Reserve is an explicit, infrequent action; it can insert or
+                // update an existing row. Never expose an unsaved reservation.
+                let before = self.saved.downloads.clone();
                 let result = crate::pinned_tasks::reserve(&mut self.saved.downloads, &p, gid)?;
-                self.persist()?;
+                if let Err(error) = self.persist() {
+                    self.saved.downloads = before;
+                    return Err(pinned_storage_error(error));
+                }
                 Ok(result)
             }
             "asset.claim" => {
                 let _ = self.download_snapshot().await;
                 let capacity = self.saved.settings["download"]["concurrency"].as_u64().unwrap_or(3) as usize;
-                let task = crate::pinned_tasks::claim(&mut self.saved.downloads, capacity);
-                if task.is_some() { self.persist()?; }
-                Ok(json!({"task":task}))
+                let Some((index, before)) = crate::pinned_tasks::claim_with_undo(&mut self.saved.downloads, capacity) else {
+                    return Ok(json!({"task":null}));
+                };
+                if let Err(error) = self.persist() {
+                    self.saved.downloads[index] = before;
+                    return Err(pinned_storage_error(error));
+                }
+                // Private RPC: recipe stays out of transfer.list.
+                Ok(json!({"task":self.saved.downloads[index]}))
             }
             "asset.report" => {
-                let result = crate::pinned_tasks::report(&mut self.saved.downloads, &p)?;
-                if result["accepted"] == true { self.persist()?; }
+                // Snapshot exactly the affected row, not every download on
+                // each progress receipt.
+                let index = self.saved.downloads.iter().position(|row| row["backend"] == "pinned_http" && row["gid"] == p["gid"])
+                    .ok_or("下载任务不存在")?;
+                let before = self.saved.downloads[index].clone();
+                let result = crate::pinned_tasks::report(&mut self.saved.downloads[index..=index], &p)?;
+                if result["accepted"] == true {
+                    if let Err(error) = self.persist() {
+                        self.saved.downloads[index] = before;
+                        return Err(pinned_storage_error(error));
+                    }
+                }
                 Ok(result)
             }
             "transfer.add" => self.add_download(p).await,

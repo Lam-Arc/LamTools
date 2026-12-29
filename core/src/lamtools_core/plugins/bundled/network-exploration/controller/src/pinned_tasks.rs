@@ -95,13 +95,23 @@ pub fn act(row: &mut Value, action: &str) -> Result<Value, String> {
     Ok(public(row))
 }
 
-pub fn claim(rows: &mut [Value], limit: usize) -> Option<Value> {
+// Return the previous single row so the controller can undo an uncommitted
+// claim without copying the whole download queue on each polling tick.
+pub fn claim_with_undo(rows: &mut [Value], limit: usize) -> Option<(usize, Value)> {
     let occupied = rows.iter().filter(|row| row["status"] == "active").count();
     if occupied >= limit { return None; }
-    let row = rows.iter_mut().find(|row| is_http(row) && row["status"] == "waiting")?;
+    let index = rows.iter().position(|row| is_http(row) && row["status"] == "waiting")?;
+    let row = &mut rows[index];
+    let before = row.clone();
     invalidate(row);
     row["status"] = json!("active");
-    Some(row.clone()) // private RPC read; public transfer.list must strip recipe.
+    Some((index, before))
+}
+
+#[cfg(test)]
+fn claim(rows: &mut [Value], limit: usize) -> Option<Value> {
+    let (index, _) = claim_with_undo(rows, limit)?;
+    Some(rows[index].clone())
 }
 
 pub fn report(rows: &mut [Value], update: &Value) -> Result<Value, String> {

@@ -530,6 +530,25 @@ pub(crate) fn data_dir() -> PathBuf {
     base.join("Sunday").join("p2p")
 }
 
+// Keep the receiver and Core import route on the same host-owned directory,
+// even when Dev and packaged Core use distinct application data roots.
+fn received_root_for(state: &std::path::Path) -> PathBuf {
+    state.parent().unwrap_or(state).join("received")
+}
+
+pub(crate) fn received_root() -> PathBuf {
+    received_root_for(&data_dir())
+}
+
+#[test]
+fn received_root_is_not_the_core_instance_home() {
+    let state = PathBuf::from("host").join("Sunday").join("p2p");
+    assert_eq!(
+        received_root_for(&state),
+        PathBuf::from("host").join("Sunday").join("received")
+    );
+}
+
 /// 用户是否开着「远程访问」。
 ///
 /// user:“记住用户是否开启远程访问（持久化，不依赖临时状态）”+(开关不能只活在这个进程的
@@ -850,10 +869,7 @@ fn ensure_child_once(api_base: &str, state: &P2pHostState) -> Result<(String, u1
     // user:“桌面端收到文件后落盘到约定目录（例如 <lam_home>/received/<日期>/）”+(传输进程
     // 的数据目录是 `<lam_home>/p2p`，接收目录固定放在 `<lam_home>/received`：用户在同一个
     // 位置就能找到别人发来的文件，不必去猜进程把东西放哪了)。
-    let received_root = dir
-        .parent()
-        .map(|base| base.join("received"))
-        .unwrap_or_else(|| dir.join("received"));
+    let received_root = received_root_for(&dir);
 
     let mut command = Command::new(binary()?);
     crate::packaged_crossdesk::configure_child(&mut command);

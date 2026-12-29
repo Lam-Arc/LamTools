@@ -12,7 +12,8 @@ working unchanged:
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+import logging
 
 import os
 from dataclasses import replace
@@ -43,6 +44,7 @@ from .provider_store import (
     ProviderConfig,
     ProviderStore,
     mask_api_key,
+    resolve_provider_identity,
     slugify,
     validate_api_key_text,
 )
@@ -59,6 +61,7 @@ def build_config_operation_catalog(
     work_root: str | Path | None = None,
     data_dir: str | Path | None = None,
     set_work_display: Callable[[bool], None] | None = None,
+    publish_preference_change: Callable[[str], Awaitable[None]] | None = None,
 ) -> OperationCatalog:
     """Build an OperationCatalog of jsonc-backed config RPCs.
 
@@ -189,18 +192,30 @@ def build_config_operation_catalog(
         model_map = {model.id: model for model in _models().list_sync(work_root=root)}
         provider_list = _providers().list_sync(work_root=root)
         provider_map = {provider.id: provider for provider in provider_list}
-        provider_by_name = {provider.name: provider for provider in provider_list}
+        provider_by_name: dict[str, ProviderConfig | None] = {}
+        for provider in provider_list:
+            name = provider.name.casefold()
+            provider_by_name[name] = None if name in provider_by_name else provider
 
-        def provider_key(bucket: dict[str, Any]) -> str:
+        def provider_key(bucket: dict[str, Any]) -> tuple[str, str]:
             if bucket.get("provider_id"):
-                return str(bucket["provider_id"])
-            by_name = provider_by_name.get(str(bucket.get("provider_name") or ""))
+                return ("id", str(bucket["provider_id"]))
+            name = str(bucket.get("provider_name") or "").casefold()
+            by_name = provider_by_name.get(name)
             if by_name is not None:
-                return by_name.id
-            return str(bucket.get("provider_name") or "unknown")
+                return ("id", by_name.id)
+            return ("name", name)
 
         def cost_of(model: ModelConfig | None, bucket: dict[str, Any]) -> float | None:
-            pricing = dict(getattr(model, "pricing", {}) or {}) if model is not None else {}
+            if model is None:
+                return None
+            key = provider_key(bucket)
+            provider = resolve_provider_identity(provider_map, model.provider_id, model.provider)
+            bound_id = model.provider_id or (provider.id if provider else "")
+            # Current prices cannot be attributed to a different historic provider.
+            if not bound_id or key != ("id", bound_id):
+                return None
+            pricing = dict(model.pricing or {})
             if not pricing or str(pricing.get("currency") or "USD").upper() != "USD":
                 return None
             in_price = float(pricing.get("input_per_1m") or 0)
@@ -216,26 +231,38 @@ def build_config_operation_catalog(
                 total += cached / 1_000_000 * float(cache_price)
             return round(total, 6)
 
-        by_model: list[dict[str, Any]] = []
-        provider_acc: dict[str, dict[str, Any]] = {}
+        model_cost: dict[str, float] = {}
+        provider_acc: dict[tuple[str, str], dict[str, Any]] = {}
         total_cost = 0.0
         unpriced_tokens = 0
-        for bucket in summary.get("by_model", []):
-            cost = cost_of(model_map.get(str(bucket.get("model_record_id") or "")), bucket)
-            entry = {**bucket, "cost": cost, "priced": cost is not None}
-            by_model.append(entry)
+        def provider_bucket(key: tuple[str, str], name: str) -> dict[str, Any]:
+            provider = provider_map.get(key[1]) if key[0] == "id" else None
+            return provider_acc.setdefault(key, {
+                "provider_id": key[1] if key[0] == "id" else "",
+                "provider_name": provider.name if provider else name,
+                "calls": 0, "input_tokens": 0, "output_tokens": 0,
+                "cached_tokens": 0, "tokens": 0, "cost": 0.0,
+                "priced_tokens": 0, "unpriced_tokens": 0,
+            })
+
+        def budget_of(provider: ProviderConfig | None) -> float | None:
+            raw = provider.to_extra().get("monthly_budget_usd") if provider else None
+            try:
+                budget = float(raw)
+                return budget if 0 < budget < float("inf") else None
+            except (TypeError, ValueError):
+                return None
+
+        for entry in summary.get("by_model_provider", []):
+            record_id = str(entry.get("model_record_id") or "")
+            cost = cost_of(model_map.get(record_id), entry)
             if cost is None:
                 unpriced_tokens += int(entry.get("tokens") or 0)
             else:
                 total_cost += cost
+                model_cost[record_id] = round(model_cost.get(record_id, 0.0) + cost, 6)
             key = provider_key(entry)
-            acc = provider_acc.setdefault(key, {
-                "provider_id": entry.get("provider_id") or "",
-                "provider_name": entry.get("provider_name") or "",
-                "calls": 0, "input_tokens": 0, "output_tokens": 0,
-                "cached_tokens": 0, "tokens": 0, "cost": 0.0, "priced_tokens": 0,
-                "unpriced_tokens": 0,
-            })
+            acc = provider_bucket(key, str(entry.get("provider_name") or ""))
             for field in ("calls", "input_tokens", "output_tokens", "cached_tokens", "tokens"):
                 acc[field] += int(entry.get(field) or 0)
             if cost is None:
@@ -244,28 +271,29 @@ def build_config_operation_catalog(
                 acc["cost"] = round(float(acc["cost"]) + cost, 6)
                 acc["priced_tokens"] += int(entry.get("tokens") or 0)
 
-        month_cost: dict[str, float] = {}
-        month_tokens: dict[str, int] = {}
+        by_model = []
+        for bucket in summary.get("by_model", []):
+            cost = model_cost.get(str(bucket.get("model_record_id") or ""))
+            by_model.append({**bucket, "cost": cost, "priced": cost is not None})
+
+        month_cost: dict[tuple[str, str], float] = {}
+        month_tokens: dict[tuple[str, str], int] = {}
         for bucket in summary.get("month_by_model", []):
             key = provider_key(bucket)
+            provider_bucket(key, str(bucket.get("provider_name") or ""))
             month_tokens[key] = month_tokens.get(key, 0) + int(bucket.get("tokens") or 0)
             cost = cost_of(model_map.get(str(bucket.get("model_record_id") or "")), bucket)
             if cost is not None:
                 month_cost[key] = round(month_cost.get(key, 0.0) + cost, 6)
 
+        # The selected range controls usage totals, not calendar-month budgets.
+        for provider in provider_list:
+            if budget_of(provider) is not None:
+                provider_bucket(("id", provider.id), provider.name)
         by_provider: list[dict[str, Any]] = []
         for key, acc in provider_acc.items():
-            provider = provider_map.get(str(acc.get("provider_id") or "")) or provider_by_name.get(str(acc.get("provider_name") or ""))
-            extra = dict(provider.to_extra()) if provider is not None else {}
-            raw_budget = extra.get("monthly_budget_usd")
-            budget: float | None = None
-            try:
-                if raw_budget not in (None, ""):
-                    parsed = float(raw_budget)
-                    budget = parsed if parsed > 0 else None
-            except (TypeError, ValueError):
-                budget = None
-            acc["budget_usd"] = budget
+            provider = provider_map.get(key[1]) if key[0] == "id" else None
+            acc["budget_usd"] = budget_of(provider)
             acc["month_cost"] = month_cost.get(key, 0.0)
             acc["month_tokens"] = month_tokens.get(key, 0)
             by_provider.append(acc)
@@ -936,6 +964,14 @@ def build_config_operation_catalog(
             current = get_setting(namespace)
             merged = {**(current if isinstance(current, dict) else {}), **dict(value)}
             set_setting(namespace, merged)
+        if publish_preference_change is not None:
+            from lamtools_core.app.sunday_preference_api import FIELDS
+            if namespace in FIELDS and value.keys() & FIELDS[namespace].keys():
+                try:
+                    # Invalidation only: receivers read via their existing authorized RPC.
+                    await publish_preference_change(namespace)
+                except Exception:
+                    logging.getLogger(__name__).warning("Preference notification failed", exc_info=True)
         return OperationResult(name=request.name, payload={"namespace": namespace, "value": merged})
 
     async def import_environment_operation(request: OperationRequest) -> OperationResult:
@@ -1315,7 +1351,7 @@ def _provider_update_fields(provider: ProviderConfig, params: dict[str, Any]) ->
 def _fallback_provider(model: ModelConfig) -> ProviderConfig | None:
     if not (model.provider or model.provider_id):
         return None
-    return ProviderStore().get_sync(model.provider_id or model.provider)
+    return ProviderStore().resolve_model_provider(model.provider_id, model.provider)
 
 
 def _scope(params: dict[str, Any], work_root: str | None) -> str:

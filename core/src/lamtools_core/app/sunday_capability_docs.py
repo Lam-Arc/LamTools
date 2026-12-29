@@ -22,7 +22,7 @@ easynet.proxy.mode|mode:string
 easynet.proxy.subscriptions|action:string, id?:string
 easynet.accelerator.start|
 easynet.accelerator.stop|
-easynet.transfer.add|url:string, directory?:absolute_path, filename?:string, connections?:1..16, bytes_per_second?:int, headers?:object, sha256?:string, source?:string
+easynet.transfer.add|url:string, directory?:absolute_path, filename?:string, connections?:1..16, route?:auto/direct/proxy, proxy?:bool, bytes_per_second?:int, headers?:object, sha256?:string, source?:string
 easynet.transfer.list|
 easynet.transfer.action|gid:string, action:string, bytes_per_second?:int
 easynet.transfer.verify|gid:string
@@ -39,7 +39,7 @@ libraryfs.setup|
 libraryfs.roots|
 libraryfs.browse|path:absolute_path, limit?:int, offset?:int, sort?:string, show_hidden?:bool
 libraryfs.stat|path:absolute_path
-libraryfs.search|query?:string, kinds?:string[], extensions?:string[], scope?:path, size_min?:int, size_max?:int, modified_within_days?:int, created_within_days?:int, sort?:string, descending?:bool, offset?:int, limit?:int, match_path?:bool, regex?:bool, case_sensitive?:bool, search_id?:string, only_assets?:bool
+libraryfs.search|query?:string, kinds?:string[], extensions?:string[], scope?:path, size_min?:int, size_max?:int, modified_within_days?:int, created_within_days?:int, sort?:string, descending?:bool, offset?:int, limit?:int, match_path?:bool, regex?:bool, case_sensitive?:bool, search_id?:string, only_assets?:bool, tags?:string[], rating_min?:int, favorite_only?:bool, resumable?:bool, cursor?:string
 libraryfs.search.cancel|search_id:string
 libraryfs.duplicates|path:absolute_path, method?:string
 libraryfs.preview|path:absolute_path, view?:string
@@ -164,6 +164,8 @@ artifact.usage|project_id:string, artifact_id:string, usage:object
 artifact.use|project_id:string, artifact_id:string, used_in:string
 artifact.stats|project_id?:string, all_projects?:bool
 artifact.upload|project_id:string, name:string, content:base64_string, mime_type?:string, folder?:string
+config.preferences.get|namespace:string
+config.preferences.update|namespace:string, value:object
 config.providers.list|limit?:int
 config.providers.status|
 config.providers.probe|provider_ids?:string[], force?:bool
@@ -306,13 +308,28 @@ plugin.config.update|name:string, config:object, expected_revision?:int
 """
 CONTRACTS = {name: "{" + fields + "}" for name, fields in (row.split("|", 1) for row in _FIELDS.strip().splitlines())}
 
+CONTRACTS.update({
+    "conversation.protagonist": "{}",
+    "conversation.status": "{thread_id:string}",
+    "conversation.submit": "{thread_id:string, text:string, client_message_id:string, source_thread_id?:string}",
+    "conversation.delegations": "{thread_id:string, before?:integer, limit?:integer}",
+    "conversation.guide": "{thread_id:string, turn_id:string, text:string, client_message_id:string}",
+    "conversation.pause": "{thread_id:string, turn_id:string}",
+    "conversation.resume": "{thread_id:string, turn_id:string, text?:string, client_message_id:string}",
+    "conversation.stop": "{thread_id:string, turn_id:string}",
+    "conversation.mail": "{thread_id:string, sender_thread_id:string, text:string, client_message_id:string, delegation_id?:string}",
+    "conversation.confirm_outcome": "{thread_id:string, delegation_id:string, kind:stage_completed|completed, summary:string, stage?:string, client_message_id:string}",
+})
+
 GROUP_GUIDES = {
+    "conversation": "Use project operations to create project sessions. conversation.protagonist finds the fixed Sunday identity. Submit tasks through the existing live runtime; an accepted receipt is not completion. Sunday itself supplies its fixed ID as source_thread_id when delegating to a project; ordinary submissions omit it. conversation.delegations lists durable requests and their exact target turn/queue statuses, using the Sunday thread_id; next_before paginates; the first page additionally returns active_tasks including unfinished requests from older pages. Unconfirmed means no durable acceptance found, not failure or completion. Read conversation.status before steering, pausing, resuming or stopping; pass the exact active_turn_id or paused_turn_id from status. Reuse the same client_message_id on retry. Ordinary mail is durable and consumed on the next recipient turn. A project reporting its delegated task with delegation_id wakes Sunday via the existing mailbox. Only Sunday confirms verified outcomes with conversation.confirm_outcome; stage_completed records a milestone without closing the task; completed confirms the whole user goal. Supply stage only for milestones; reuse client_message_id on retry. Execution status is distinct from outcome_status. Do not submit tasks to the currently executing conversation from itself.",
+    "configuration": "For ordinary user preferences, config.preferences.get/update reuse the UI settings owner. Supported namespaces and fields: core.language(locale:zh-CN/zh-TW/ja/en); core.sendBehavior(mode:guide/queue); core.assistantDisplay(name,bubblesEnabled,splitEnabled,avatarSize,avatarRoundness,bubbleShape,bubbleGlass,bubbleUserColor,bubbleAssistantColor); core.keepAwake(enabled,display_while_working); core.memoryResume(enabled,threshold_gb); core.realtime(subtitle_backdrop). Read before updating; send only requested fields. Permission controls, credentials and arbitrary namespaces are not exposed by these operations. A saved value is not proof that every currently open UI has refreshed.",
     "plugins": "Use the existing Plugin Manager and its source, version, dependency, and configuration contracts. Inspect status before changes and never install arbitrary third-party code without the user's authorization.",
-    "network": "Use the single live Easy Net controller. Read status before settings changes and use its revision. Transfer.add returns gid; poll transfer.list. Never create a parallel downloader or proxy. System apply/restore uses native transactions.",
+    "network": "Use the single live Easy Net controller. Read status before settings changes and use its revision. Transfer.add accepts route auto/direct/proxy (default auto; explicit route overrides legacy proxy boolean). Returns gid, not completion; poll transfer.list for that gid and verify the destination file when required. Do not silently restart failed or paused transfers. Never create a parallel downloader or proxy. System apply/restore uses native transactions.",
     "library": "Browse roots, search, operate files, update favorites and collections independently. Preserve paths and revisions. Native library.transfer operations use the live paired device transport. library.transfer.pairing_ticket starts the existing transport if needed; renew omitted/false returns the current code, renew=true replaces it using the real host. Returns ticket, expiresAt (Unix seconds), persistentPairing, pairingCodeRevision and port (the owning Core port; continue using the manifest API endpoint). Send the returned ticket only to the intended device; do not log it. Poll library.transfer.status for pending requests (the existing device page handles confirmation/rejection), and poll actual transferId for file transfers. Asset.forget does not delete the original file.",
     "models": "Use /v1/models for enabled canonical model IDs and /v1/chat/completions for text and multimodal input. Use direct.run for non-text output tasks. For local deployments inspect models.library_status, import/connect/configure and start the exact ref; poll models.status and verify. Starting a managed runtime is separate from adding/enabling it in the model catalog, as in the desktop UI. If not yet registered, submit config.provider.create with the live engine, ref, model, context, capability, and port; use an openai-compatible provider with extra.local_runtime and extra.local_ref and models array. Keep the upstream API key empty for managed local endpoints; Sunday retains the runtime credential itself. Use config.models.list and /v1/models to verify that enabled canonical model. Do not substitute model or provider.",
-    "stt": "Install the STT or turn pack. Begin a session, feed ordered PCM frames with stable id and seq, finish and read transcript. Abort only that session.",
-    "tts": "Discover voice IDs with workshop_voices and status. Import/train on the existing Voice Workshop (10..200 distinct training clips). WAV export is a background job: poll export_status and verify completedClauses equals totalClauses. Export does not change the default voice. Default paragraph pause is 1000 ms. For PCM pulling, busy means poll the same seq.",
+    "stt": "Check status.ready for installed recognition packs; install only if requested and missing. Begin a session; feed mono signed little-endian 16-bit PCM at 8000..96000 Hz, at most 65536 bytes per chunk, with stable id and seq starting at 0, incrementing per accepted chunk. Finish with the next seq, check issue even on HTTP 200, read transcript; abort only that session.",
+    "tts": "Discover voice IDs with workshop_voices and status. Status.ready describes Star studio, not all trained voices; inspect trainedVoices/sharedPlayback and retry briefly if checking. Legacy luna/iris/kai/river IDs are retired; never silently substitute another voice. Import/train on existing Voice Workshop (10..200 distinct training clips). WAV export is a background job: poll export_status until terminal; verify complete, completedClauses equals totalClauses, and the requested WAV exists. Export does not change the default voice. Default paragraph pause is 1000 ms. For PCM pulling, busy means poll the same seq.",
 }
 POWERSHELL = r"""$manifest = Get-Content -LiteralPath $env:SUNDAY_API_MANIFEST -Raw | ConvertFrom-Json
 $header = @{ Authorization = "Bearer " + (Get-Content -LiteralPath $manifest.key_file -Raw).Trim() }
@@ -329,7 +346,7 @@ def skill_text(group: str, rows: list[dict]) -> str:
         "---", f"name: sunday-{group}", f"description: Use Sunday {group} capabilities through the running local API with the existing shell.", "---",
         "", f"# Sunday {group}", "",
         "Do not register any new Agent Tool. Use the existing shell and the manifest next to the Sunday API key.",
-        "Copy the actual manifest path from Settings > General > Sunday API. Set SUNDAY_API_MANIFEST to that path.",
+        "Sunday’s internal shell already receives SUNDAY_API_MANIFEST from its running Core. Only an external Agent needs to copy the actual path from Settings > General > Sunday API. In WSL use the Windows host PowerShell; do not guess another host or port.",
         "Do not print, transmit or embed the key in a skill or external service. Retain original product authorization and parameter validation.",
         GROUP_GUIDES.get(group, "Use the currently advertised operation catalog. Read current state before mutations; use returned IDs and actual statuses."),
         "", "## PowerShell", "", fence + "powershell", POWERSHELL, fence, "",

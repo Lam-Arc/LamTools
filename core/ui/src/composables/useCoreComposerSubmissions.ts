@@ -1,3 +1,4 @@
+import { isProtagonistSession } from '@/projects/sessionArchitecture'
 import { shallowRef, type Ref } from 'vue'
 import { CoreHistoryEditConflictError, CoreRequestAcceptanceUnknownError } from '@/appServer/client.ts'
 import {
@@ -187,7 +188,7 @@ export function useCoreComposerSubmissions(
             startError = error
             // user:“修吧 让用户更易用”+(服务端说会话仍停在暂停回合时，普通发送要落成
             // “继续那一轮”；继续失败就把这条消息排到下一轮，绝不直接报“发送失败”)。
-            if (!attempt.replaceTurnId && options.resumeTurn && isCorePausedSessionError(error)) {
+            if (!attempt.replaceTurnId && !isProtagonistSession(attempt.threadId) && options.resumeTurn && isCorePausedSessionError(error)) {
               // 错误里可能没带回合 id（旧服务端只回文字）：空 id 让服务端继续最近
               // 暂停的那一轮，和点“继续”是同一个语义。
               const pausedTurnId = corePausedTurnIdFromError(error) || options.resumableTurnId?.value || ''
@@ -208,7 +209,7 @@ export function useCoreComposerSubmissions(
               // 暂停回合已经恢复不了（例如被回退掉了）：把消息排到下一轮，内容不丢。
               return { ok: false, busy: true }
             }
-            return { ok: false, busy: !attempt.replaceTurnId && isCoreSessionBusyError(error) }
+            return { ok: false, busy: !attempt.replaceTurnId && !isProtagonistSession(attempt.threadId) && isCoreSessionBusyError(error) }
           }
         },
       })

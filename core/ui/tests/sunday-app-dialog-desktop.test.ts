@@ -71,3 +71,29 @@ it('uses safe focus, top-layer cancel events, and an app-owned confirmation with
   expect(wrapper.emitted('cancel')).toEqual([[]])
   expect(wrapper.emitted('confirm')).toBeUndefined()
 })
+
+
+it('uses the visible viewport and a filled confirmation pair by default, including on input prompts', async () => {
+  const wrapper = mount(SundayAppDialog, { attachTo: document.body, props: { open: true, title: 'Rename', mode: 'prompt' } })
+  await flushPromises()
+  const dialog = activeDialog()
+  expect(dialog.classList.contains('uses-viewport-insets')).toBe(true)
+  expect(dialog.querySelector('.sunday-app-dialog__actions')?.classList.contains('is-confirm-pair')).toBe(true)
+  expect(document.activeElement?.tagName).toBe('INPUT')
+  const back = new Event('sunday:back', { cancelable: true })
+  window.dispatchEvent(back)
+  expect(back.defaultPrevented).toBe(true)
+  expect(wrapper.emitted('cancel')).toEqual([[]])
+  expect(wrapper.emitted('confirm')).toBeUndefined()
+})
+
+it('keeps notice and custom action slots flexible instead of forcing a two-button grid', async () => {
+  const wrapper = mount(SundayAppDialog, { attachTo: document.body, props: { open: true, title: 'Details', mode: 'notice' }, slots: { actions: '<button type="button">Copy</button>' } })
+  await flushPromises()
+  const actions = activeDialog().querySelector('.sunday-app-dialog__actions')!
+  expect(actions.classList.contains('is-confirm-pair')).toBe(false)
+  expect(actions.querySelectorAll('button')).toHaveLength(2)
+  await wrapper.setProps({ mode: 'confirm' })
+  expect(actions.classList.contains('is-confirm-pair')).toBe(false)
+  expect(actions.querySelectorAll('button')).toHaveLength(3)
+})

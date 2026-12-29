@@ -68,6 +68,14 @@ afterEach(async () => {
 })
 
 describe('desktop answer reading', () => {
+
+  it('sends readable formula text to actual reply playback rather than LaTeX source', async () => {
+    const w = render('结果是 $x^2+1=3$。')
+    await w.get('[data-reader-play]').trigger('click')
+    await flushPromises()
+    const start = send.mock.calls.find(([, args]) => args.request.kind === 'start')
+    expect(start?.[1].request.text).toBe('结果是 x 的平方 加 1 等于 3。')
+  })
   it('shows sunday for the unchanged star voice in the reply control', () => {
     const w = mount(ReplyReader, { props: { text: '朗读预览', preview: true } })
     wrappers.push(w)

@@ -45,6 +45,30 @@ def test_ambient_proxy_variables_never_reach_spawned_tools(
 # --- configured proxy ------------------------------------------------------
 
 
+def test_system_proxy_is_used_but_manual_policy_wins(
+    isolated_config_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from lamtools_core.config import network
+
+    monkeypatch.setattr(network, "_windows_static_proxy",
+                        lambda: ("http=127.0.0.1:19081;https=127.0.0.1:19082", "*.internal.test"))
+    assert httpx_client_kwargs("https://api.example.com") == {
+        "trust_env": False, "proxy": "http://127.0.0.1:19082"
+    }
+    assert httpx_client_kwargs("http://api.example.com") == {
+        "trust_env": False, "proxy": "http://127.0.0.1:19081"
+    }
+    assert httpx_client_kwargs("https://cdn.internal.test") == {"trust_env": False}
+    assert httpx_client_kwargs("http://127.0.0.1:8790") == {"trust_env": False}
+    env = subprocess_env({"HTTP_PROXY": "http://127.0.0.1:19999"})
+    assert env["HTTP_PROXY"] == "http://127.0.0.1:19081"
+    assert env["HTTPS_PROXY"] == "http://127.0.0.1:19082"
+    assert "localhost" in env["NO_PROXY"].split(",")
+    set_setting(NETWORK_NAMESPACE, {"proxy": "http://127.0.0.1:19083"})
+    assert httpx_client_kwargs("https://api.example.com")["proxy"] == "http://127.0.0.1:19083"
+    assert subprocess_env()["HTTPS_PROXY"] == "http://127.0.0.1:19083"
+
+
 def test_configured_proxy_carries_httpx_and_child_processes(isolated_config_root: Path) -> None:
     set_setting(NETWORK_NAMESPACE, {"proxy": "http://127.0.0.1:7890", "no_proxy": "", "ca_cert": ""})
 
@@ -182,6 +206,52 @@ def test_web_fetch_picks_the_session_matching_the_route(
     assert web_tools._http_session("https://example.com/page") is proxied
     assert web_tools._http_session("http://127.0.0.1:8000/page") is direct
     assert web_tools._http_session("https://internal.test/x") is direct
+
+
+def test_update_check_and_download_follow_the_routing_settings(
+    isolated_config_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import hashlib
+    import httpx
+    import lamtools_core.update.checker as checker
+    import lamtools_core.update.installer as installer
+
+    set_setting(NETWORK_NAMESPACE, {
+        "proxy": "http://127.0.0.1:7890", "no_proxy": "cdn.example.com"
+    })
+    monkeypatch.setenv("LAMTOOLS_UPDATE_DIR", str(tmp_path / "updates"))
+    asset = b"fake installer bytes"
+    expected = hashlib.sha256(asset).hexdigest()
+    requests = []
+    real_client = httpx.Client
+
+    def client_factory(**kwargs):
+        # Use real streaming response parsing, but no network or real installer.
+        route = kwargs.pop("proxy", None)
+        assert kwargs["trust_env"] is False
+        def handler(request):
+            requests.append((str(request.url), route, request.headers.get("range")))
+            if request.url.path == "/desktop-update.json":
+                return httpx.Response(200, json={"version": "0.0.1"})
+            if request.url.host == "dl.example.com":
+                return httpx.Response(302, headers={"Location": "https://cdn.example.com/Sunday.exe"})
+            assert request.url.host == "cdn.example.com"
+            return httpx.Response(200, headers={"Content-Length": str(len(asset))},
+                                  stream=httpx.ByteStream(asset))
+        return real_client(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", client_factory)
+    assert checker._http_get_json("https://dl.example.com/desktop-update.json") == {"version": "0.0.1"}
+    result = installer.download_update("https://dl.example.com/Sunday.exe", expected)
+    assert Path(result["path"]).read_bytes() == asset
+    assert result["sha256"] == expected
+    assert requests[0] == ("https://dl.example.com/desktop-update.json", "http://127.0.0.1:7890", None)
+    assert any(url == "https://dl.example.com/Sunday.exe" and route == "http://127.0.0.1:7890"
+               for url, route, _ in requests)
+    assert any(url == "https://cdn.example.com/Sunday.exe" and route is None and rng is None
+               for url, route, rng in requests)
+    assert all(route == ("http://127.0.0.1:7890" if "dl.example.com" in url else None)
+               for url, route, _ in requests)
 
 
 def test_duckduckgo_engine_proxy_port_wins_over_the_global_setting(

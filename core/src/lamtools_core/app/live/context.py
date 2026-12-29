@@ -143,6 +143,13 @@ class CoreLiveOperationHost:
             return CoreLiveOperationOutcome(response=rpc_result(request_id, payload))
 
         try:
+            from ..session_architecture import is_protagonist_session
+            thread_id = _thread_id_from_params(params)
+            if name == "turn.start" and is_protagonist_session(thread_id) and not (params.get("origin") or params.get("turn_origin")):
+                from .protagonist_input import submit_protagonist_input
+                return await submit_protagonist_input(
+                    request_id=request_id, params=params, context=context, thread_id=thread_id,
+                )
             actor_key = _serialized_actor_key(name, params)
             if actor_key:
                 if name == "turn.start":

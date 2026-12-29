@@ -1,3 +1,5 @@
+import { isInternalSessionId } from '@/sessions/visibility.ts'
+import { createQuickAsk } from "./quickAsk"
 /**
  * Ping 独立运行时：轮盘、屏幕标注、截图、标记动画、会话卡片与目标会话路由。
  *
@@ -155,6 +157,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
     startedAt: 0,
   })
 
+  const quickAsk = createQuickAsk()
   const capture = reactive({
     busy: false,
     lastError: '',
@@ -715,6 +718,12 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
       const agentHost = deps.getHost()
       const agentClient = deps.getClient()
       if (!agentHost || !agentClient) throw new Error('Agent 连接还没准备好')
+      if (!agentHost.bindings.ping.sessionId || isInternalSessionId(agentHost.bindings.ping.sessionId)) {
+        await quickAsk.ask(agentClient.apiBase, prompt, blob)
+        capture.lastAt = Date.now()
+        capture.busy = false
+        return
+      }
       const target = await agentHost.pingTarget()
       syncPingTarget(target)
       const channel = agentHost.channel(target.projectId || null, target.sessionId)
@@ -798,6 +807,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
    */
   async function openPingConversation(): Promise<void> {
     const agentHost = deps.getHost()
+    if (!agentHost?.bindings.ping.sessionId || isInternalSessionId(agentHost.bindings.ping.sessionId)) { deps.openSessionPicker(); return }
     console.log('[ping] open conversation, host=', Boolean(agentHost))
     if (!agentHost) return
     const target = await agentHost.pingTarget()
@@ -917,6 +927,12 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
    * 会话选择器里选完 Ping 目标后的写回：host 路由 + 配置持久化。
    * （轮盘内切换会话立即影响后续 Ping，并固定为新默认。）
    */
+  function clearPickedTarget(): void {
+    deps.getHost()?.clearPingTarget()
+    deps.config.ping.target = { projectId: null, sessionId: null }
+    deps.save()
+  }
+
   function applyPickedTarget(projectId: string, sessionId: string): void {
     const agentHost = deps.getHost()
     if (!agentHost) return
@@ -982,6 +998,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
     ring,
     markerFx,
     capture,
+    quickAsk,
     pending,
     cards,
     activeCardSession,
@@ -1005,6 +1022,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
     closeCard,
     moveCard,
     applyPickedTarget,
+    clearPickedTarget,
     applyHotkey,
     disable,
     attachNativeEvents,

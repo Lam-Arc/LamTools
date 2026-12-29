@@ -88,7 +88,7 @@
 /* user:“分屏布局下，消息流尾部区域会低于输入框上沿，导致尾部消息被遮挡”+
    (分屏主区用输入框实测高度预留底部空间，同时保留浮窗让位所需的空间)。 */
 .workspace-shell--split .workspace-main:not(.workspace-main--no-composer) {
-  padding-bottom: max(var(--ws2-yield-bottom, 0px), calc(var(--composer-height, 120px) + var(--composer-rest-bottom, 16px)));
+  padding-bottom: calc(var(--ws2-yield-bottom, 0px) + var(--composer-height, 120px) + var(--composer-rest-bottom, 16px));
 }
 .workspace-shell--split .thread {
   width: calc(100% + var(--main-x-padding) + var(--main-right-padding));
@@ -111,7 +111,7 @@
   --composer-column-width: var(--composer-measured-width, max(0px, var(--split-primary-width, 100vw)));
   --composer-full-width: max(240px, min(calc(var(--composer-column-width) - var(--space-5) * 2), var(--content-fill-width, 1040px)));
   --composer-anchor-left: calc(var(--composer-column-left) + var(--composer-column-width) / 2);
-  --composer-bottom-offset: calc(var(--shell-bottom-inset, 6px) + var(--split-primary-bottom, 0px));
+  --composer-bottom-offset: calc(var(--shell-bottom-inset, 6px) + var(--split-primary-bottom, 0px) + var(--ws2-yield-bottom, 0px));
   visibility: var(--split-primary-visible, visible);
   max-width: calc(var(--composer-column-width) - var(--space-2) * 2);
 }
@@ -383,3 +383,26 @@ mark.split-find-hit.is-active { background: color-mix(in srgb, var(--accent, #4f
 /* user:“固定前必须预览”+(确认条只占自己一块，不铺遮罩；Esc 与“取消”同义)。 */
 .split-pin-bar { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); z-index: var(--z-composer); display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-control-soft-background); color: var(--theme-main-text); font-size: 12px; box-shadow: 0 8px 24px color-mix(in srgb, var(--theme-main-text) 16%, transparent); }
 .split-pin-bar__cancel { background: transparent; }
+
+
+/* Personal assistant: a stable chat layout; only the shared animated insets change. */
+.workspace-shell--personal-layout .workspace-main {
+  padding-top: calc(44px + var(--ws2-yield-top, 0px));
+  padding-right: calc(var(--main-x-padding) + var(--ws2-yield-right, 0px));
+  padding-bottom: calc(var(--composer-height, 120px) + var(--ws2-yield-bottom, 0px));
+  padding-left: calc(var(--main-x-padding) + var(--ws2-yield-left, 0px));
+  transition: none;
+}
+.workspace-shell--personal-layout .workspace-main--no-header { padding-top: calc(var(--space-4) + var(--ws2-yield-top, 0px)); }
+.workspace-shell--personal-layout .workspace-main--no-composer { padding-bottom: calc(var(--space-6) + var(--ws2-yield-bottom, 0px)); }
+.workspace-shell--personal-layout .composer-root--floating {
+  --personal-usable-width: calc(100vw - var(--main-left) - var(--main-right) - var(--ws2-yield-left, 0px) - var(--ws2-yield-right, 0px));
+  --composer-full-width: max(0px, min(var(--content-fill-width, 1040px), calc(var(--personal-usable-width) - var(--main-x-padding) * 2 - 2px)));
+  --composer-anchor-left: calc(var(--main-left) + var(--ws2-yield-left, 0px) + var(--personal-usable-width) / 2);
+  --composer-bottom-offset: calc(max(var(--keyboard-inset), var(--native-keyboard-inset, 0px), var(--safe-area-bottom)) + var(--shell-bottom-inset, 6px) + var(--ws2-yield-bottom, 0px));
+}
+.workspace-shell--personal-layout .composer-root--floating > .floating-composer { transition: none; }
+.workspace-shell--personal-layout.workspace-shell--composer-center .composer-root--floating > .floating-composer,
+.workspace-shell--personal-layout.workspace-shell--composer-center .composer-root--floating > .composer-queue-panel-host {
+  top: calc(var(--titlebar-offset, 0px) + var(--ws2-yield-top, 0px) + (100vh - var(--titlebar-offset, 0px) - var(--composer-height, 120px) - var(--ws2-yield-top, 0px) - var(--ws2-yield-bottom, 0px)) / 2);
+}

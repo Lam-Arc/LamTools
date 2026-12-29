@@ -351,7 +351,7 @@ describe('ChatThread process cards', () => {
     const diffRule = source.match(/\.diff-block\s*\{[^}]+\}/)?.[0] || '';
     const wrapToggleRule = source.match(/\.wrap-toggle\s*\{[^}]+\}/)?.[0] || '';
     const commandOutputRule = source.match(/\.command-output\s*\{[^}]+\}/)?.[0] || '';
-    const processToolRowRule = source.match(/\.process-tool-row\s*\{[^}]+\}/)?.[0] || '';
+    const processToolHeaderRule = source.match(/\.tool-card-header\.process-card-header,\s*\.thread \.process-card-header\s*\{[^}]+\}/)?.[0] || '';
 
     expect(source).not.toContain('.context-tool-card {');
     expect(contextRowRule).not.toContain('border:');
@@ -366,9 +366,11 @@ describe('ChatThread process cards', () => {
     expect(wrapToggleRule).toContain('background: transparent');
     expect(source).toContain('@media (max-width: 720px)');
     expect(source).toMatch(/prefers-reduced-motion: reduce[\s\S]*\.process-tool-row/);
-    expect(processToolRowRule).toContain('display: flex');
-    expect(processToolRowRule).toContain('justify-content: flex-start');
-    expect(processToolRowRule).toContain('flex-wrap: nowrap');
+    // Shared grid intentionally replaced the old flex row: the preview is the
+    // only shrinkable column; status and disclosure stay aligned in one row.
+    expect(processToolHeaderRule).toContain('display: grid');
+    expect(processToolHeaderRule).toContain('grid-template-columns: 16px minmax(0, 1fr) max-content max-content');
+    expect(processToolHeaderRule).toContain('grid-template-areas: "state preview meta chevron"');
 
     // user:“直接把自带的那层给处理掉 为新系统让位”+“不然的话 我选了无，结果命令还是带个框”
     // +(命令窗不再自带窗框：底色/描边/圆角只由「消息流」的容器配置给，选「无」就没有框。)

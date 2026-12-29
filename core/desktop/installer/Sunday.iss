@@ -214,7 +214,12 @@ Source: "{#SourceDir}\wgc_plugin.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\crossdesk-official-deployment.json"; DestDir: "{app}"; Flags: ignoreversion
 #endif
 
-Source: "{#SourceDir}\sunday-backend\*"; DestDir: "{app}\sunday-backend"; Excludes: "SundayCore.exe,LamCore.exe,sunday-core.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef NativeLibraryIndexMarker
+Source: "{#SourceDir}\sunday-backend\*"; DestDir: "{app}\sunday-backend"; Excludes: "SundayCore.exe,LamCore.exe,sunday-core.exe,\native-library-index.enabled,\everything\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#NativeLibraryIndexMarker}"; DestDir: "{app}\sunday-backend"; DestName: "native-library-index.enabled"; Flags: ignoreversion
+#else
+Source: "{#SourceDir}\sunday-backend\*"; DestDir: "{app}\sunday-backend"; Excludes: "SundayCore.exe,LamCore.exe,sunday-core.exe,\native-library-index.enabled"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 Source: "{#BackendExecutable}"; DestDir: "{app}\sunday-backend"; DestName: "sunday-core.exe"; Flags: ignoreversion
 Source: "{#WebView2Bootstrapper}"; DestDir: "{tmp}"; DestName: "MicrosoftEdgeWebView2Setup.exe"; Flags: deleteafterinstall; Check: NeedsWebView2
 #ifdef LibreOfficeMsi

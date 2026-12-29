@@ -612,6 +612,13 @@ async def handle_thread_start_operation(
         return CoreLiveOperationOutcome(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="thread_id is required")
         )
+    from ..session_architecture import is_protagonist_session, validate_live_role
+    if is_protagonist_session(thread_id):
+        return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message="Sunday protagonist is already provisioned"))
+    try:
+        await validate_live_role(context, thread_id, params)
+    except ValueError as exc:
+        return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc)))
     try:
         expected_revision = _expected_revision(params)
     except ValueError as exc:

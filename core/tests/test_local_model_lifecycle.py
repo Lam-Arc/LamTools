@@ -316,6 +316,79 @@ async def test_startup_failure_supplies_redacted_diagnostics_to_desktop_status(r
         assert worker.closes == 1
         assert (await action("stop"))["errorDiagnostic"] == ""
 
+
+@pytest.mark.asyncio
+async def test_tide_worker_error_is_redacted_in_both_status_and_feedback(running, monkeypatch):
+    models, worker, endpoint = running
+    models.active = None
+    models.loading = {"engine": "strata", "context": 131072, "tide": True}
+    worker.code = 23
+    worker.diagnostic_secrets = ("extra-private-value", "local-test-key")
+    worker.stderr = (b"FATAL: CUDA initialization failed\n"
+                     b"ERROR: token=demo-private-credential\n"
+                     b"ERROR: extra-private-value at C:\\Users\\PrivateUser\\model.gguf\n"
+                     b"ERROR: https://secret.example.invalid/project\n"
+                     b"ERROR: local-report@example.invalid at 10.11.12.13\n"
+                     b"ERROR: local-test-key\n")
+    monkeypatch.setattr(tide_service, "memory_snapshot", lambda: {})
+    monkeypatch.setattr(runtime, "low_memory", lambda _: False)
+
+    async def start():
+        await tide_service._wait_tide_ready(worker, PORT, "local-test-key", tide.MODEL_ID)
+
+    models._schedule(start, "load")
+    await models.worker
+    async with desktop(models) as action:
+        result = await action("status")
+        assert result["retryable"] and not result["busy"]
+        assert "23" in result["error"] and "CUDA initialization failed" in result["error"]
+        assert "Process exit code: 23" in result["errorDiagnostic"]
+        for field in ("error", "errorDiagnostic"):
+            for private in ("demo-private-credential", "extra-private-value", "PrivateUser",
+                            "secret.example.invalid", "local-report@example.invalid", "10.11.12.13", "local-test-key"):
+                assert private not in result[field], (field, private)
+        assert worker.closes == 1
+
+
+
+@pytest.mark.asyncio
+async def test_real_worker_failure_is_redacted_at_local_models_route(tmp_path, monkeypatch):
+    import os
+    import sys
+    models = runtime.DesktopModels(tmp_path)
+    models.enabled = True
+    models.loading = {"engine": "strata", "tide": True}
+    env = dict(os.environ, STRATA_API_KEY="fixture-short-key", FIXTURE_TOKEN="fixture-opaque-value")
+    child = """import os,sys
+print('ERROR: CUDA model initialization failed', file=sys.stderr, flush=True)
+print('ERROR: '+os.environ['FIXTURE_TOKEN']+' at C:/Users/PrivateFixture/model.gguf',file=sys.stderr,flush=True)
+print('ERROR: '+os.environ['STRATA_API_KEY'],file=sys.stderr,flush=True)
+sys.exit(29)
+"""
+    monkeypatch.setattr(tide_service, "memory_snapshot", lambda: {})
+    monkeypatch.setattr(runtime, "low_memory", lambda _: False)
+    async def skip_device():
+        pass
+    monkeypatch.setattr(models, "_refresh_device", skip_device)
+    try:
+        models.job = job.ModelJob([sys.executable, "-u", "-c", child], tmp_path, env)
+        worker = models.job
+        async def start():
+            await tide_service._wait_tide_ready(worker, PORT, "fixture-short-key", tide.MODEL_ID)
+        models._schedule(start, "load")
+        await asyncio.wait_for(models.worker, 10)
+        async with desktop(models) as action:
+            result = await action("status")
+            assert not result["busy"] and result["retryable"]
+            assert "29" in result["error"] and "CUDA model initialization failed" in result["error"]
+            assert "Process exit code: 29" in result["errorDiagnostic"]
+            for field in ("error", "errorDiagnostic"):
+                assert not any(x in result[field] for x in ("fixture-short-key", "fixture-opaque-value", "PrivateFixture"))
+            assert models.job is None
+    finally:
+        await models.close()
+
+
 def test_worker_diagnostic_stderr_available_before_process_exit(tmp_path):
     import os
     import sys

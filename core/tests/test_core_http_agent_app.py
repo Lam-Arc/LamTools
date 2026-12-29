@@ -182,7 +182,7 @@ def test_missing_fallback_folder_recovers_without_restarting_or_recreating_proje
 
     with TestClient(app) as client:
         projects_url = "/api/core/projects"
-        [project] = client.get(projects_url).json()["projects"]
+        [project] = [p for p in client.get(projects_url).json()["projects"] if not p["id"].startswith("sunday:home:")]
         project_url = f"{projects_url}/{project['id']}"
         assert client.patch(project_url, json={"name": "我的工作区"}).status_code == 200
         original = client.post(f"{project_url}/sessions", json={"title": "Existing"}).json()
@@ -198,7 +198,7 @@ def test_missing_fallback_folder_recovers_without_restarting_or_recreating_proje
         assert created.status_code == 201, created.text
         assert fallback.is_dir()
         assert created.json()["metadata"]["work_root"] == str(fallback)
-        [current] = client.get(projects_url).json()["projects"]
+        [current] = [p for p in client.get(projects_url).json()["projects"] if not p["id"].startswith("sunday:home:")]
         assert (current["id"], current["name"]) == (project["id"], "我的工作区")
         sessions = client.get(f"{project_url}/sessions").json()["sessions"]
         assert {session["id"] for session in sessions} == {original["id"], created.json()["id"]}
@@ -523,6 +523,16 @@ def test_core_agent_http_app_owns_attachment_storage(tmp_path: Path, isolated_co
         attachment = uploaded.json()
         preview = client.get(f"/api/core/attachments/{attachment['id']}/preview")
         listed = client.get("/api/core/sessions/thread-attachment/attachments")
+        long_text = "\u4e2d" * 66667 + "\u6587"
+        long_uploaded = client.post(
+            "/api/core/sessions/thread-preview/attachments",
+            files={"file": ("long.txt", long_text.encode("utf-8"), "text/plain")},
+        )
+        assert long_uploaded.status_code == 200
+        long_preview = client.get(f"/api/core/attachments/{long_uploaded.json()['id']}/preview")
+        assert long_preview.status_code == 200
+        prefix, _ = long_preview.json()["text"].split("\n\n...", 1)
+        assert prefix == "\u4e2d" * 66666
         study_uploaded = client.post(
             "/api/core/sessions/study:main/attachments",
             files={"file": ("study.txt", b"study attachment", "text/plain")},
@@ -704,7 +714,7 @@ def test_core_http_sessions_survive_app_restart(tmp_path: Path, isolated_config_
         response = client.get("/api/core/sessions")
 
     assert response.status_code == 200
-    assert response.json() == [
+    assert [s for s in response.json() if not s["id"].startswith("sunday:protagonist:")] == [
         {
             "id": "persisted-thread",
             "member_id": "core",
@@ -716,14 +726,14 @@ def test_core_http_sessions_survive_app_restart(tmp_path: Path, isolated_config_
                 "runtime_preferences": {
                     "base_tier": "full_edit",
                     "base_allow_access_outside_workdir": False,
-                    "permission_preset": "ask",
+                    "permission_preset": "auto",
                 },
             },
             "created_at": created.json()["created_at"],
             "updated_at": updated.json()["updated_at"],
         }
     ]
-    assert asyncio.run(list_core_cli_sessions(core_db=core_db)) == [
+    assert [s for s in asyncio.run(list_core_cli_sessions(core_db=core_db)) if not s["thread_id"].startswith("sunday:protagonist:")] == [
         {
             "thread_id": "persisted-thread",
             "status": "idle",
@@ -766,9 +776,9 @@ def test_core_http_session_delete_removes_persisted_thread(tmp_path: Path, isola
         work_root=tmp_path / "workspace",
     )
     with TestClient(restarted_app) as client:
-        assert client.get("/api/core/sessions").json() == []
+        assert [s for s in client.get("/api/core/sessions").json() if not s["id"].startswith("sunday:protagonist:")] == []
         assert client.get("/api/core/sessions/deleted-thread").status_code == 404
-    assert asyncio.run(list_core_cli_sessions(core_db=core_db)) == []
+    assert [s for s in asyncio.run(list_core_cli_sessions(core_db=core_db)) if not s["thread_id"].startswith("sunday:protagonist:")] == []
 
 
 def test_project_http_round_trip_survives_restart_and_uses_agents_md(tmp_path: Path, isolated_config_root: Path) -> None:
@@ -820,7 +830,7 @@ def test_project_http_round_trip_survives_restart_and_uses_agents_md(tmp_path: P
             "runtime_preferences": {
                 "base_tier": "full_edit",
                 "base_allow_access_outside_workdir": False,
-                "permission_preset": "ask",
+                "permission_preset": "auto",
             },
         }
 
@@ -844,7 +854,7 @@ def test_project_http_round_trip_survives_restart_and_uses_agents_md(tmp_path: P
             "runtime_preferences": {
                 "base_tier": "full_edit",
                 "base_allow_access_outside_workdir": False,
-                "permission_preset": "ask",
+                "permission_preset": "auto",
             },
         }
         assert client.post(
@@ -961,7 +971,7 @@ def test_project_http_delete_rejects_active_session_and_app_server_uses_project_
             "runtime_preferences": {
                 "base_tier": "full_edit",
                 "base_allow_access_outside_workdir": False,
-                "permission_preset": "ask",
+                "permission_preset": "auto",
             },
         }
         assert client.patch(f"/api/core/sessions/{session_id}", json={"status": "running"}).status_code == 200
@@ -1895,3 +1905,576 @@ def test_settings_and_existing_chat_on_real_local_http_model_wire(tmp_path, isol
         finally:
             model.shutdown()
             thread.join(timeout=5)
+def test_lb25_conversation_api_real_core(tmp_path, monkeypatch, isolated_config_root):
+    _write_jsonc_config(isolated_config_root)
+    model_started = threading.Event()
+    release_model = threading.Event()
+    captured = []
+    async def fake_stream(self, request):
+        captured.append(request)
+        model_started.set()
+        while not release_model.is_set():
+            await asyncio.sleep(.005)
+        yield LLMStreamEvent(kind="content_delta", content="task done")
+        yield LLMStreamEvent(kind="done")
+    monkeypatch.setattr(CoreHttpLLMClient, "stream", fake_stream)
+    app = create_core_agent_http_app(model_id="model-record", core_db=tmp_path / "core.db",
+        data_dir=tmp_path / "data", work_root=tmp_path / "workspace")
+    with TestClient(app) as client:
+        auth = {"Authorization": "Bearer " + app.state.sunday_api_key.read()}
+        base = "/api/sunday/v1/operations/conversation."
+        def call(op, body):
+            r = client.post(base + op, json=body, headers=auth)
+            assert r.status_code == 200, r.text
+            return r.json()
+        home = call("protagonist", {})["thread_id"]
+        project = client.post("/api/core/projects", json={"work_root": str(tmp_path / "task"), "name": "Task"}).json()
+        target = client.get("/api/core/projects/" + project["project"]["id"] + "/sessions").json()["sessions"][0]["id"]
+        assert call("status", {"thread_id": target})["role"] == "project"
+        assert client.delete("/api/core/sessions/" + home).status_code == 409
+        mail = {"thread_id": target, "sender_thread_id": home, "text": "durable test mail", "client_message_id": "mail-1"}
+        first = call("mail", mail)
+        assert first["status"] == "stored"
+        assert call("mail", mail)["message_id"] == first["message_id"]
+        message = {"thread_id": target, "text": "perform test task", "client_message_id": "test-1"}
+        try:
+            receipt = call("submit", message)
+            assert model_started.wait(10)
+            assert receipt["turn_id"]
+            assert call("submit", message)["turn_id"] == receipt["turn_id"]
+            assert any("durable test mail" in str(m.content) for m in captured[0].messages)
+            assert call("status", {"thread_id": target})["active_turn_id"] == receipt["turn_id"]
+            assert call("guide", {**message, "turn_id": receipt["turn_id"], "client_message_id": "guide-1", "text": "guide"})["ok"]
+            assert call("pause", {"thread_id": target, "turn_id": receipt["turn_id"]})["ok"]
+            import time
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                status = call("status", {"thread_id": target})
+                if status.get("paused_turn_id"):
+                    break
+                time.sleep(.05)
+            assert status["paused_turn_id"] == receipt["turn_id"]
+            assert call("resume", {"thread_id": target, "turn_id": receipt["turn_id"], "client_message_id": "resume-1"})["ok"]
+            assert call("stop", {"thread_id": target, "turn_id": receipt["turn_id"]})["ok"]
+        finally:
+            release_model.set()
+def test_lb25_quick_real_core_uses_selected_chat_model_without_history(tmp_path, monkeypatch, isolated_config_root):
+    _write_jsonc_config(isolated_config_root)
+    from lamtools_core.config.model_selection import SCENE_CHAT, remember_scene_model
+    captured = []
+    async def fake_stream(self, request):
+        captured.append(request)
+        yield LLMStreamEvent(kind="content_delta", content="quick result")
+        yield LLMStreamEvent(kind="done")
+    monkeypatch.setattr(CoreHttpLLMClient, "stream", fake_stream)
+    app = create_core_agent_http_app(model_id="model-record", core_db=tmp_path/"core.db",
+        data_dir=tmp_path/"data", work_root=tmp_path/"workspace")
+    with TestClient(app) as client:
+        remember_scene_model(SCENE_CHAT, "model-record")
+        before = client.get("/api/core/sessions").json()
+        answer = client.post("/api/core/quick/ask",json={"text":"What is a DFT?"})
+        assert answer.status_code == 200, answer.text
+        assert "quick result" in answer.text and '"done": true' in answer.text
+        assert len(captured) == 1 and not captured[0].tools
+        assert client.get("/api/core/sessions").json() == before
+
+
+def test_lb25_protagonist_ignores_chat_mode_on_real_core_turn(tmp_path, monkeypatch, isolated_config_root):
+    _write_jsonc_config(isolated_config_root)
+    captured = []
+    async def fake_stream(self, request):
+        captured.append(request)
+        yield LLMStreamEvent(kind="content_delta", content="fixture done")
+        yield LLMStreamEvent(kind="done")
+    monkeypatch.setattr(CoreHttpLLMClient, "stream", fake_stream)
+    monkeypatch.setenv("LAMTOOLS_MEMORY_DREAMING", "0")
+    app = create_core_agent_http_app(model_id="model-record", core_db=tmp_path/"core.db",
+        data_dir=tmp_path/"data", work_root=tmp_path/"workspace")
+    with TestClient(app) as client, client.websocket_connect("/api/core/app-server") as ws:
+        _initialize_websocket(ws)
+        auth = {"Authorization": "Bearer " + app.state.sunday_api_key.read()}
+        home = client.post("/api/sunday/v1/operations/conversation.protagonist", json={}, headers=auth).json()["thread_id"]
+        project = client.post("/api/core/projects", json={"work_root": str(tmp_path/"task"), "name": "Task"}).json()
+        ordinary = client.get("/api/core/projects/"+project["project"]["id"]+"/sessions").json()["sessions"][0]["id"]
+        def rpc(serial, method, params):
+            ws.send_json({"id": serial, "method": method, "params": params})
+            result = _receive_rpc_response(ws, serial)
+            assert "error" not in result, result
+            return result["result"]
+        for i, (thread, mode, expected) in enumerate(((home,"chat","work"),(ordinary,"chat","chat"),(home,"chat","work")), start=1):
+            rpc(i+10, "turn/start", {"thread_id":thread, "client_message_id":f"mode-{i}", "active_mode":mode,
+                "input":[{"type":"text", "text":f"mode {i}"}]})
+            end = time.monotonic()+12
+            while time.monotonic()<end:
+                snapshot = rpc(i+100, "thread.read", {"thread_id":thread})["snapshot"]
+                turns = snapshot.get("turns") or snapshot.get("core",{}).get("turns",{})
+                latest = max(turns.values(), key=lambda turn: turn.get("last_seq",0)) if turns else {}
+                if latest.get("status") == "completed" and len(captured) >= i:
+                    assert latest["runtime_snapshot"]["active_mode"] == expected
+                    break
+                time.sleep(.02)
+            else:
+                pytest.fail(f"turn {i} did not complete: {latest.get('status')}")
+        assert len(captured)==3
+        assert len(captured[0].tools)>len(captured[1].tools)
+        assert len(captured[2].tools)==len(captured[0].tools)
+        # This is a real Core request contract, not a separate prompt unit.
+        # The personal chat responds conversationally, while project work and
+        # explicit requests for detail retain their normal answer budget.
+        style = "10-60 Chinese characters"
+        assert style in str(captured[0].messages)
+        assert style not in str(captured[1].messages)
+        assert style in str(captured[2].messages)
+        assert "explicitly asks for detail" in str(captured[0].messages)
+
+
+
+def test_lb25_protagonist_lookup_does_not_scan_project_history(tmp_path, monkeypatch, isolated_config_root):
+    _write_jsonc_config(isolated_config_root)
+    from lamtools_core.app.core_session_store import CoreDbSessionStore
+    app = create_core_agent_http_app(model_id="model-record", core_db=tmp_path/"core.db",
+        data_dir=tmp_path/"data", work_root=tmp_path/"workspace")
+    with TestClient(app) as client:
+        auth = {"Authorization": "Bearer " + app.state.sunday_api_key.read()}
+        path = "/api/sunday/v1/operations/conversation.protagonist"
+        initial = client.post(path, json={}, headers=auth)
+        assert initial.status_code == 200
+        async def forbidden_scan(self, *args, **kwargs):
+            raise AssertionError("fixed Sunday lookup must not enumerate unrelated sessions")
+        monkeypatch.setattr(CoreDbSessionStore, "list", forbidden_scan)
+        reply = client.post(path, json={}, headers=auth)
+        assert reply.status_code == 200
+        assert reply.json() == initial.json()
+
+
+def test_lb25_delegation_receipts_real_core(tmp_path, monkeypatch, isolated_config_root):
+    _write_jsonc_config(isolated_config_root)
+    entered = threading.Event()
+    release = threading.Event()
+    terminal_published = threading.Event()
+    settle_control = threading.Event()
+    from lamtools_core.app.live_hub import CoreAppEventHub
+    from lamtools_core.app.session_notifications import settled_session_notice
+    original_publish = CoreAppEventHub.publish
+    async def publish_with_gap(self, event):
+        await original_publish(self, event)
+        notice = settled_session_notice(event)
+        if notice and notice["payload"]["session"]["status"] == "completed":
+            terminal_published.set()
+            while not settle_control.is_set():
+                await asyncio.sleep(.005)
+    monkeypatch.setattr(CoreAppEventHub, "publish", publish_with_gap)
+    async def fake_stream(self, request):
+        entered.set()
+        while not release.is_set():
+            await asyncio.sleep(.005)
+        yield LLMStreamEvent(kind="content_delta", content="done")
+        yield LLMStreamEvent(kind="done")
+    monkeypatch.setattr(CoreHttpLLMClient, "stream", fake_stream)
+    monkeypatch.setenv("LAMTOOLS_MEMORY_DREAMING", "0")
+    def make_app():
+        return create_core_agent_http_app(model_id="model-record", core_db=tmp_path / "core.db",
+            data_dir=tmp_path / "data", work_root=tmp_path / "workspace")
+    def setup(client, app):
+        auth = {"Authorization": "Bearer " + app.state.sunday_api_key.read()}
+        def post(op, body):
+            return client.post("/api/sunday/v1/operations/conversation." + op, json=body, headers=auth)
+        def call(op, body):
+            r = post(op, body)
+            assert r.status_code == 200, r.text
+            return r.json()
+        return call, post
+    app = make_app()
+    with TestClient(app) as client:
+        call, post = setup(client, app)
+        home = call("protagonist", {})["thread_id"]
+        target = client.post("/api/core/projects", json={"work_root": str(tmp_path / "task"), "name": "Task"}).json()["session"]["id"]
+        def ledger():
+            return call("delegations", {"thread_id": home})["tasks"]
+        assert ledger() == []
+        task = {"thread_id": target, "source_thread_id": home, "text": "delegated first", "client_message_id": "delegated-1"}
+        assert post("submit", {**task, "source_thread_id": target}).status_code == 422
+        assert post("submit", {**task, "thread_id": home}).status_code == 422
+        assert ledger() == []
+        try:
+            first = call("submit", task)
+            assert entered.wait(10)
+            assert first["delegation_id"] and first["turn_id"]
+            assert call("submit", task)["delegation_id"] == first["delegation_id"]
+            assert post("submit", {**task, "text": "different"}).status_code == 409
+            assert len(ledger()) == 1
+            assert ledger()[0]["turn_id"] == first["turn_id"]
+            assert ledger()[0]["status"] in {"running", "accepted"}
+            second = call("submit", {**task, "client_message_id": "delegated-2", "text": "second instructions"})
+            assert second["delegation_id"] != first["delegation_id"]
+            assert second["turn_id"] == first["turn_id"]
+            assert len(ledger()) == 2
+            third = call("submit", {**task, "client_message_id": "delegated-3", "text": "third instructions"})
+            assert third["turn_id"] == first["turn_id"]
+            call("submit", {"thread_id": target, "client_message_id": "manual", "text": "ordinary guidance"})
+            assert len(ledger()) == 3
+            page = call("delegations", {"thread_id": home, "limit": 1})
+            assert len(page["tasks"]) == 1 and page["next_before"]
+            # The compact card needs every active delegation, even outside the first page.
+            assert {row["id"] for row in page["active_tasks"]} == {first["delegation_id"], second["delegation_id"], third["delegation_id"]}
+            assert len(call("delegations", {"thread_id": home, "before": page["next_before"]})["tasks"]) == 2
+        finally:
+            release.set()
+        try:
+            assert terminal_published.wait(15), "terminal journal event was not published"
+            # Read at the exact moment the UI receives session/updated, before
+            # the coordinator can finish its control projection. No polling.
+            rows = {row["id"]: row for row in ledger()}
+            assert rows[first["delegation_id"]]["status"] == "completed", rows
+            assert rows[second["delegation_id"]]["status"] == rows[third["delegation_id"]]["status"] == "accepted", rows
+            assert {row["id"] for row in call("delegations", {"thread_id": home, "limit": 1})["active_tasks"]} == {first["delegation_id"], second["delegation_id"], third["delegation_id"]}
+        finally:
+            settle_control.set()
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            rows = ledger()
+            if all(row["status"] == "completed" for row in rows):
+                break
+            time.sleep(.05)
+        assert all(row["status"] == "completed" for row in rows), rows
+        final = {row["id"]: row for row in rows}
+        assert final[first["delegation_id"]]["turn_id"] == first["turn_id"]
+        assert final[second["delegation_id"]]["turn_id"] != first["turn_id"]
+        assert final[third["delegation_id"]]["turn_id"] == final[second["delegation_id"]]["turn_id"]
+        # Execution completed does not itself mark the user's goal fulfilled.
+        assert len(call("delegations", {"thread_id": home, "limit": 1})["active_tasks"]) == 3
+        for delegation in final.values():
+            assert call("confirm_outcome", {"thread_id":home, "delegation_id":delegation["id"],
+                "kind":"completed", "summary":"Verified result", "client_message_id":delegation["id"]})["ok"]
+        assert call("delegations", {"thread_id": home, "limit": 1})["active_tasks"] == []
+    app = make_app()
+    with TestClient(app) as client:
+        call, _ = setup(client, app)
+        rows = call("delegations", {"thread_id": home})["tasks"]
+        assert len(rows) == 3 and all(row["status"] == "completed" for row in rows)
+        with client.websocket_connect("/api/core/app-server") as ws:
+            _initialize_websocket(ws)
+            ws.send_json({"id": 111, "method": "thread/delegations", "params": {"thread_id": home}})
+            response = _receive_rpc_response(ws, 111)
+            assert response["result"]["tasks"] == rows
+
+
+def test_lb25_delegation_queue_failure_and_retry_real_core(tmp_path, monkeypatch, isolated_config_root):
+    _write_jsonc_config(isolated_config_root)
+    from lamtools_core.app.live_plugin_service import LiveTurnService
+    entered, release = threading.Event(), threading.Event()
+    rejected = False
+    original = LiveTurnService._deliver_message
+    async def route(self, *, thread_id, text, client_message_id, work_root=""):
+        nonlocal rejected
+        # Deterministic fault injection before durable acceptance. Retrying the
+        # same ID must preserve attribution and must not create a second row.
+        if text.split("\n", 1)[0] == "retry this request" and not rejected:
+            rejected = True
+            return {"ok": False, "code": "SESSION_BUSY", "error": "QA pre-acceptance rejection"}
+        # Model the real steer-to-queue fallback without a timing-dependent race;
+        # use the production queue operation, journal and automatic dispatch.
+        if text.startswith("queued "):
+            _, outcome = await self._execute("queue.create", {"thread_id": thread_id,
+                "client_message_id": client_message_id, "queue_item_id": text.split("\n", 1)[0].replace(" ", "-"),
+                "input": [{"type": "text", "text": text}]})
+            return {**self._result(outcome), "mode": "queued"}
+        return await original(self, thread_id=thread_id, text=text, client_message_id=client_message_id, work_root=work_root)
+    async def stream(self, request):
+        messages = str(request.messages)
+        if "queued failure" in messages:
+            raise RuntimeError("model not found: QA terminal failure")
+        if "initial long task" in messages:
+            entered.set()
+            while not release.is_set():
+                await asyncio.sleep(.01)
+        yield LLMStreamEvent(kind="content_delta", content="done")
+        yield LLMStreamEvent(kind="done")
+    async def complete(self, request):
+        raise RuntimeError("model not found: QA terminal failure")
+    monkeypatch.setattr(LiveTurnService, "_deliver_message", route)
+    monkeypatch.setattr(CoreHttpLLMClient, "stream", stream)
+    monkeypatch.setattr(CoreHttpLLMClient, "complete", complete)
+    monkeypatch.setenv("LAMTOOLS_MEMORY_DREAMING", "0")
+    app = create_core_agent_http_app(model_id="model-record", core_db=tmp_path/"core.db",
+        data_dir=tmp_path/"data", work_root=tmp_path/"workspace")
+    with TestClient(app) as client:
+        auth = {"Authorization":"Bearer " + app.state.sunday_api_key.read()}
+        def post(op, body):
+            return client.post("/api/sunday/v1/operations/conversation."+op, json=body, headers=auth)
+        def call(op, body):
+            r = post(op, body)
+            assert r.status_code == 200, r.text
+            return r.json()
+        home = call("protagonist", {})["thread_id"]
+        target = client.post("/api/core/projects", json={"work_root":str(tmp_path/"task"),"name":"Task"}).json()["session"]["id"]
+        def submit_body(text, key):
+            return {"thread_id":target, "source_thread_id":home, "text":text, "client_message_id":key}
+        def all_rows():
+            return {x["summary"]: x for x in call("delegations", {"thread_id":home})["tasks"]}
+        def active():
+            return {x["summary"]: x["status"] for x in call("delegations", {"thread_id":home,"limit":1})["active_tasks"]}
+        initial = call("submit", submit_body("initial long task", "initial"))
+        try:
+            assert entered.wait(10)
+            retry = submit_body("retry this request", "retry")
+            assert post("submit", retry).status_code == 409
+            rejected_row = all_rows()["retry this request"]
+            assert rejected_row["status"] == "unconfirmed" and not rejected_row["turn_id"]
+            queued = call("submit", submit_body("queued failure", "failure"))
+            deleted = call("submit", submit_body("queued deleted", "deleted"))
+            assert active()["queued failure"] == "queued"
+            assert active()["retry this request"] == "unconfirmed"
+            assert active()["queued deleted"] == "queued"
+            with client.websocket_connect("/api/core/app-server") as ws:
+                _initialize_websocket(ws)
+                ws.send_json({"id": 143, "method":"queue/delete", "params":{"thread_id":target,"queue_item_id":"queued-deleted"}})
+                response = _receive_rpc_response(ws,143)
+                assert "error" not in response, response
+            assert all_rows()["queued deleted"]["status"] == "cancelled"
+            assert "queued deleted" not in active()
+            retried = call("submit", retry)
+            assert retried["delegation_id"] == rejected_row["id"]
+            assert retried["turn_id"] == initial["turn_id"]
+            assert len(all_rows()) == 4
+        finally:
+            release.set()
+        deadline = time.monotonic() + 18
+        while time.monotonic() < deadline:
+            rows = all_rows()
+            if rows["queued failure"]["status"] == "failed":
+                break
+            time.sleep(.05)
+        assert rows["queued failure"]["status"] == "failed", rows
+        assert rows["queued failure"]["turn_id"] != initial["turn_id"]
+        assert rows["queued failure"]["id"] == queued["delegation_id"]
+        assert rows["queued deleted"]["id"] == deleted["delegation_id"]
+        assert rows["initial long task"]["status"] == rows["retry this request"]["status"] == "completed"
+        assert rows["retry this request"]["turn_id"] != initial["turn_id"], "unconsumed steering was actually handed to a new turn"
+        assert active() == {"initial long task": "completed", "retry this request": "completed"}
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_lb25_personal_message_interrupts_only_personal_turn(tmp_path, monkeypatch, isolated_config_root, paused):
+    _write_jsonc_config(isolated_config_root)
+    from lamtools_core.llm import LLMToolCall
+    entered_old, cancelled_old, entered_project, release_project, entered_new, release_new = [threading.Event() for _ in range(6)]
+    async def stream(self, request):
+        messages = str(request.messages)
+        if "QA_NEW_PERSONAL" in messages:
+            entered_new.set()
+            while not release_new.is_set():
+                await asyncio.sleep(.01)
+            yield LLMStreamEvent(kind="content_delta", content="new personal result")
+        elif "QA_PROJECT_TASK" in messages:
+            entered_project.set()
+            while not release_project.is_set():
+                await asyncio.sleep(.01)
+            yield LLMStreamEvent(kind="content_delta", content="project result")
+        else:
+            entered_old.set()
+            if paused:
+                yield LLMStreamEvent(kind="done", tool_calls=[LLMToolCall(id="old-question", name="question", arguments={"question":"Pick one","options":[{"label":"WAV"},{"label":"MP3"}]})])
+                return
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                cancelled_old.set()
+                raise
+        yield LLMStreamEvent(kind="done")
+    monkeypatch.setattr(CoreHttpLLMClient, "stream", stream)
+    monkeypatch.setenv("LAMTOOLS_MEMORY_DREAMING", "0")
+    app = create_core_agent_http_app(model_id="model-record", core_db=tmp_path/"core.db",
+                                    data_dir=tmp_path/"data", work_root=tmp_path/"workspace")
+    with TestClient(app) as client:
+        auth = {"Authorization":"Bearer " + app.state.sunday_api_key.read()}
+        def call(op, body):
+            r = client.post("/api/sunday/v1/operations/conversation."+op, json=body, headers=auth)
+            assert r.status_code == 200, r.text
+            return r.json()
+        def wait_status(thread, status):
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                state = call("status", {"thread_id":thread})
+                if state["status"] == status:
+                    return
+                time.sleep(.05)
+            raise AssertionError(state)
+        home = call("protagonist", {})["thread_id"]
+        project = client.post("/api/core/projects", json={"work_root":str(tmp_path/"task"),"name":"Task"}).json()["session"]["id"]
+        try:
+            call("submit", {"thread_id":project, "source_thread_id":home, "text":"QA_PROJECT_TASK", "client_message_id":"project"})
+            assert entered_project.wait(10)
+            old = call("submit", {"thread_id":home, "text":"QA_OLD_PERSONAL", "client_message_id":"old"})
+            assert entered_old.wait(10)
+            if paused:
+                wait_status(home, "paused")
+            new_request = {"thread_id":home, "text":"QA_NEW_PERSONAL", "client_message_id":"new"}
+            new = call("submit", new_request)
+            assert new["mode"] == "started" and new["turn_id"] != old["turn_id"]
+            if not paused:
+                assert cancelled_old.wait(5)
+            assert entered_new.wait(5)
+            # A replay while the new turn is live must not cancel that turn.
+            assert call("submit", new_request)["turn_id"] == new["turn_id"]
+            assert call("status", {"thread_id":home})["active_turn_id"] == new["turn_id"]
+            release_new.set()
+            wait_status(home, "completed")
+            assert call("status", {"thread_id":project})["status"] == "running"
+        finally:
+            release_new.set()
+            release_project.set()
+        wait_status(project, "completed")
+
+@pytest.mark.parametrize("strategy", ["new", "fixed"])
+def test_arrange_session_strategy_dispatches_each_occurrence_through_real_rpc(
+    tmp_path: Path, isolated_config_root: Path, strategy: str,
+) -> None:
+    """Exercise the production runner, operation catalog and persisted project sessions."""
+    import uuid
+
+    _write_jsonc_config(isolated_config_root)
+    root = tmp_path / "workspace"
+    root.mkdir()
+    database = tmp_path / "arrange-sessions.db"
+    app = create_core_agent_http_app(
+        model_id="model-record", core_db=database,
+        data_dir=tmp_path / "core-data", work_root=root,
+    )
+    owner = "arrange-fixture-owner"
+    event_type = "fixture.arrange.session"
+    ids = []
+    actual_threads = []
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/core/app-server") as websocket:
+            _initialize_websocket(websocket)
+            request_id = 2
+
+            def rpc(method, params):
+                nonlocal request_id
+                request_id += 1
+                websocket.send_json({"id": request_id, "method": method, "params": params})
+                response = _receive_rpc_response(websocket, request_id)
+                assert "error" not in response, response
+                return response["result"]
+
+            params = {
+                "thread_id": owner, "work_root": str(root), "kind": "focus",
+                "operation": "goal.create", "payload": {"objective": "Isolated scheduled fixture"},
+                "trigger": {"type": "event", "key": event_type}, "max_runs": 2,
+            }
+            # Omit the strategy for new to exercise the actual default.
+            if strategy == "fixed":
+                params["session_strategy"] = "fixed"
+            job = rpc("arrange.create", params)["job"]
+            assert job["session_strategy"] == strategy
+            for index in range(2):
+                emission = rpc("arrange.signal", {"key": event_type, "event_id": f"fixture-{index}"})
+                assert emission["signalled"] == 1
+                occurrence_id = emission["occurrences"][0]["id"]
+                ids.append(occurrence_id)
+                deadline = time.monotonic() + 15
+                while True:
+                    occurrence = rpc("arrange.occurrence.get", {"occurrence_id": occurrence_id})["occurrence"]
+                    if occurrence["status"] == "completed":
+                        break
+                    assert occurrence["status"] not in {"failed", "cancelled"}, occurrence
+                    assert time.monotonic() < deadline, occurrence
+                    time.sleep(0.05)
+                goal = occurrence["result"]["payload"]["goal"]
+                expected = owner if strategy == "fixed" else "arrange_thread_" + uuid.uuid5(
+                    uuid.NAMESPACE_URL, f"sunday:arrange:{job['id']}:{occurrence_id}",
+                ).hex
+                assert goal["thread_id"] == expected
+                actual_threads.append(expected)
+                if strategy == "fixed" and index == 0:
+                    rpc("goal.update", {"thread_id": owner, "goal_id": goal["id"], "status": "archived"})
+                if strategy == "new":
+                    # The new conversation is registered and accessible using the real session API.
+                    assert client.get(f"/api/core/sessions/{expected}").status_code == 200
+
+            assert rpc("arrange.get", {"job_id": job["id"]})["job"]["status"] == "completed"
+            assert rpc("arrange.signal", {"key": event_type})["signalled"] == 0
+
+    assert len(set(actual_threads)) == (2 if strategy == "new" else 1)
+
+    async def verify_after_close():
+        db = await open_core_app_db(database)
+        try:
+            for occurrence_id, thread in zip(ids, actual_threads):
+                occurrence = await ArrangeManager(db.arrange_store).get_occurrence(occurrence_id)
+                assert occurrence.status == "completed"
+                goal_id = occurrence.result["payload"]["goal"]["id"]
+                assert (await db.goal_store.get(goal_id)).thread_id == thread
+        finally:
+            await db.close()
+
+    asyncio.run(verify_after_close())
+
+def test_lb25_deleted_project_no_longer_has_active_delegations(tmp_path, monkeypatch, isolated_config_root):
+    _write_jsonc_config(isolated_config_root)
+    from lamtools_core.app.live_plugin_service import LiveTurnService
+
+    async def reject(self, **kwargs):
+        return {"ok": False, "code": "SESSION_BUSY", "error": "QA pre-acceptance rejection"}
+
+    monkeypatch.setattr(LiveTurnService, "_deliver_message", reject)
+    monkeypatch.setenv("LAMTOOLS_MEMORY_DREAMING", "0")
+
+    def make_app():
+        return create_core_agent_http_app(model_id="model-record", core_db=tmp_path/"core.db",
+            data_dir=tmp_path/"data", work_root=tmp_path/"workspace")
+
+    def calls(client, app):
+        auth = {"Authorization": "Bearer " + app.state.sunday_api_key.read()}
+        def post(op, body):
+            return client.post("/api/sunday/v1/operations/conversation."+op, json=body, headers=auth)
+        return post
+
+    app = make_app()
+    with TestClient(app) as client:
+        post = calls(client, app)
+        home = post("protagonist", {}).json()["thread_id"]
+        def create(name):
+            response = client.post("/api/core/projects", json={"work_root":str(tmp_path/name), "name":name})
+            assert response.status_code in (200, 201), response.text
+            return response.json()
+        removed = create("Removed")
+        kept = create("Kept")
+        def submit(project, key):
+            response = post("submit", {"thread_id":project["session"]["id"], "source_thread_id":home,
+                "text":key, "client_message_id":key})
+            assert response.status_code == 409, response.text
+        def ledger(**kwargs):
+            response = post("delegations", {"thread_id":home, **kwargs})
+            assert response.status_code == 200, response.text
+            return response.json()
+        submit(removed, "old pending")
+        submit(removed, "verified result")
+        confirmed = ledger()["tasks"][0]["id"]
+        assert post("confirm_outcome", {"thread_id":home, "delegation_id":confirmed,
+            "kind":"completed", "summary":"Original verified result", "client_message_id":"final"}).status_code == 200
+        submit(kept, "keep pending")
+        submit(removed, "new pending")
+        assert len(ledger(limit=1)["active_tasks"]) == 3
+        deletion = client.delete("/api/core/projects/" + removed["project"]["id"])
+        assert deletion.status_code in (200, 204), deletion.text
+        state = ledger(limit=1)
+        assert [x["summary"] for x in state["active_tasks"]] == ["keep pending"], state
+        assert state["tasks"][0]["status"] == "cancelled"
+        assert state["tasks"][0]["target_available"] is False
+        assert state["active_tasks"][0]["target_available"] is True
+        rows = {x["summary"]:x for x in ledger()["tasks"]}
+        assert rows["old pending"]["status"] == "cancelled"
+        assert rows["verified result"]["outcome_status"] == "confirmed"
+        assert rows["verified result"]["status"] == "completed"
+        assert len(state["recent_outcomes"]) == 1
+        assert state["recent_outcomes"][0]["target_available"] is False
+
+    app = make_app()
+    with TestClient(app) as client:
+        post = calls(client, app)
+        state = post("delegations", {"thread_id":home, "limit":1}).json()
+        assert [x["summary"] for x in state["active_tasks"]] == ["keep pending"]
+        assert state["tasks"][0]["status"] == "cancelled"
+        assert state["recent_outcomes"][0]["summary"] == "Original verified result"

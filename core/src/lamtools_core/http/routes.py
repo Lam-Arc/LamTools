@@ -634,6 +634,9 @@ def create_core_router(
 
     @router.post("/sessions", status_code=201)
     async def create_session(body: SessionCreateRequest) -> dict[str, Any]:
+        from lamtools_core.app.session_architecture import is_protagonist_session
+        if is_protagonist_session(body.id or ""):
+            raise HTTPException(status_code=409, detail="Sunday protagonist is created by Core")
         if _has_project_metadata(body.metadata):
             raise HTTPException(status_code=422, detail="Use the project session endpoint for project-owned sessions")
         record = build_session_record(
@@ -661,6 +664,9 @@ def create_core_router(
         existing = await _store_call(_session_store.get, session_id)
         if existing is None:
             raise HTTPException(status_code=404, detail="Session not found")
+        from lamtools_core.app.session_architecture import PROTAGONIST_TITLE, is_protagonist_session
+        if is_protagonist_session(session_id) and body.title is not None and body.title != PROTAGONIST_TITLE:
+            raise HTTPException(status_code=409, detail="Sunday protagonist has a fixed title")
         metadata = _validated_session_metadata(existing.metadata, body.metadata)
         patch_method = getattr(_session_store, "patch", None)
         if patch_method is not None:
@@ -697,15 +703,35 @@ def create_core_router(
 
     @router.delete("/sessions/{session_id}", status_code=204)
     async def delete_session(session_id: str) -> Response:
-        record = await _store_call(_session_store.get, session_id)
+        from lamtools_core.app.session_architecture import is_protagonist_session
+        if is_protagonist_session(session_id):
+            raise HTTPException(status_code=409, detail="Sunday protagonist cannot be deleted")
+        from ..app.persistence_host import RevisionConflictError
+        from lamtools_core.runtime.desktop_lease import owned_desktop, stop_desktop
+        read_revision = getattr(_session_store, "get_readonly_revision", None)
+        if read_revision is not None:
+            current = await _store_call(read_revision, session_id)
+            if current is None:
+                raise HTTPException(status_code=404, detail="Session not found")
+            record, revision = current
+            delete_options = {"expected_revision": revision}
+        else:
+            record = await _store_call(_session_store.get, session_id)
+            delete_options = {}
         if record is None:
             raise HTTPException(status_code=404, detail="Session not found")
         if str(record.status).lower() in {"running", "waiting", "interrupting"}:
             raise HTTPException(status_code=409, detail="Stop the active session before deleting it")
-        if not await _store_call(_session_store.delete, session_id):
+        # Use the revision observed by the same status check: another client
+        # can start or edit this session before the delete transaction runs.
+        old_desktop = owned_desktop(session_id)
+        try:
+            deleted = await _store_call(_session_store.delete, session_id, **delete_options)
+        except RevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail="Session changed; refresh before deleting") from exc
+        if not deleted:
             raise HTTPException(status_code=404, detail="Session not found")
-        from lamtools_core.runtime.desktop_lease import owned_desktop, stop_desktop
-        await stop_desktop(owned_desktop(session_id), "会话已删除")
+        await stop_desktop(old_desktop, "会话已删除")
         runtime = getattr(_session_store, "_persistent_program_runtime", None)
         if runtime is not None:
             runtime.reset(session_id)

@@ -29,6 +29,7 @@ from .persistence_host import RevisionConflictError
 from .queue_state import effective_thread_status
 from .rust_db import RustDbError
 from .session_autotitle import is_default_title
+from .session_architecture import PROTAGONIST_TITLE, is_protagonist_session, is_protagonist_project
 from .snapshot_store import CoreAppSnapshotProjector, prune_orphan_turns, slim_registry_inline_images
 from .runtime_permissions import (
     load_global_runtime_controls,
@@ -98,7 +99,7 @@ class CoreDbSessionStore:
 
     def _remember_runtime_preferences(self, session: SessionRecord) -> None:
         self._runtime_preferences_by_session[session.id] = session_runtime_preferences(
-            session.metadata
+            session.metadata, global_controls={"permission_preset": "ask"}
         )
 
     async def _publish_sync_changes(self, change_ids: list[str]) -> None:
@@ -129,6 +130,8 @@ class CoreDbSessionStore:
         # user:“做成真正的“主聊天助手””+(来源项目和只读权限在创建时绑定，切换主区项目不会串到辅助会话)。
         from .auxiliary_chat import bind_auxiliary_session
         await bind_auxiliary_session(self, session)
+        if is_protagonist_session(session.id):
+            raise ValueError("Sunday protagonist is created by Core")
         db = self._db_provider()
         if not self._is_visible(session.id, session.metadata):
             raise ValueError("Session owner plugin is disabled or unavailable")
@@ -140,9 +143,12 @@ class CoreDbSessionStore:
             project_exists = False
             if requested_root:
                 async with db.session_factory() as connection:
-                    project_exists = await connection.scalar(
+                    project_id = await connection.scalar(
                         select(CoreProject.id).where(CoreProject.work_root == requested_root)
-                    ) is not None
+                    )
+                    if project_id and is_protagonist_project(project_id):
+                        raise ValueError("Sunday home has exactly one conversation")
+                    project_exists = project_id is not None
             if not project_exists:
                 await db.project_store.ensure_fallback_project(
                     self._fallback_work_root,
@@ -251,7 +257,7 @@ class CoreDbSessionStore:
         # Future legacy imports remain readable until explicit maintenance;
         # settings changes must not silently alter their established base.
         if "runtime_preferences" not in record.metadata:
-            record.metadata = with_session_runtime_preferences(record.metadata, global_controls={})
+            record.metadata = with_session_runtime_preferences(record.metadata, global_controls={"permission_preset": "ask"})
         self._remember_runtime_preferences(record)
         return record
 
@@ -327,7 +333,7 @@ class CoreDbSessionStore:
             ]
         for record in records:
             if "runtime_preferences" not in record.metadata:
-                record.metadata = with_session_runtime_preferences(record.metadata, global_controls={})
+                record.metadata = with_session_runtime_preferences(record.metadata, global_controls={"permission_preset": "ask"})
             self._remember_runtime_preferences(record)
         return [record for record in records if member_id is None or record.member_id == member_id]
 
@@ -341,7 +347,12 @@ class CoreDbSessionStore:
         thread = CoreThreadSnapshot
         latest = (
             select(turn.turn_id)
-            .where(turn.thread_id == thread.thread_id, turn.status.in_(("completed", "done")))
+            # Fixed literals deliberately match the partial index predicate;
+            # SQLite cannot infer it from bound status parameters.
+            .where(
+                turn.thread_id == thread.thread_id,
+                text("core_thread_snapshot_turns.status IN ('completed', 'done')"),
+            )
             .order_by(turn.seq.desc(), turn.turn_id.desc())
             .limit(1)
             .correlate(thread)
@@ -379,7 +390,7 @@ class CoreDbSessionStore:
     async def migrate_legacy_metadata(self) -> int:
         """Explicit startup repair, never invoked by a history or list read."""
         db = self._db_provider()
-        global_controls = load_global_runtime_controls()
+        global_controls = load_global_runtime_controls(default_preset="ask")
         is_visible = session_visibility_for_batch(self._session_visible)
         model = CoreThreadSnapshot
         root = func.coalesce(func.json_extract(model.snapshot_json, "$.session.metadata.work_root"), "")
@@ -479,6 +490,12 @@ class CoreDbSessionStore:
         db = self._db_provider()
         if not self._is_visible(session.id, session.metadata):
             raise KeyError(session.id)
+        if is_protagonist_session(session.id):
+            existing = await self.get_readonly(session.id)
+            if existing is None:
+                raise KeyError(session.id)
+            session.title = PROTAGONIST_TITLE
+            session.metadata = {**session.metadata, "work_root": existing.metadata["work_root"]}
         session.updated_at = datetime.now()
 
         change_ids: list[str] = []
@@ -560,6 +577,13 @@ class CoreDbSessionStore:
         only_if_title_default: bool = False,
         expected_revision: int | None = None,
     ) -> SessionRecord | None:
+        if is_protagonist_session(session_id):
+            if title is not None and title != PROTAGONIST_TITLE:
+                raise ValueError("Sunday protagonist has a fixed title")
+            if metadata is not None and "work_root" in metadata:
+                existing = await self.get_readonly(session_id)
+                if existing and metadata["work_root"] != existing.metadata.get("work_root"):
+                    raise ValueError("Sunday protagonist has a fixed workspace")
         db = self._db_provider()
         change_ids: list[str] = []
         rust_db = getattr(db, "rust_db", None)
@@ -660,6 +684,8 @@ class CoreDbSessionStore:
         return result
 
     async def delete(self, session_id: str, *, expected_revision: int | None = None) -> bool:
+        if is_protagonist_session(session_id):
+            return False
         db = self._db_provider()
         change_ids: list[str] = []
         rust_db = getattr(db, "rust_db", None)

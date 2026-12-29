@@ -509,8 +509,10 @@
     bottom var(--dur-morph) var(--ease-inout);
 }
 
-/* Round only the primary desktop composer; its separate queue panel keeps the original sizing. */
-.workspace-shell--desktop-chat .composer-bar--floating {
+/* Primary chat composer uses the same G2 silhouette on both platforms.
+   Preserve the separate queue panel sizing, compact capsule, and embedded forms. */
+.workspace-shell--desktop-chat .composer-bar--floating,
+.workspace-shell--mobile-chat-detail .composer-bar--floating {
   border-radius: 48px;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
@@ -2606,6 +2608,14 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   box-sizing: border-box;
   padding: 4px;
 }
+/* The personal status card occupies a taller header than a normal project.
+   Keep actionable notices below it rather than masking live status. */
+body:has(.core-personal-status-band) .core-toast-host {
+  --toast-top: calc(max(var(--titlebar-offset, 0px), var(--native-safe-area-top, 0px), env(safe-area-inset-top, 0px)) + 132px);
+}
+body:has(.mobile-chat-header--personal) .core-toast-host {
+  --toast-top: calc(max(var(--titlebar-offset, 0px), var(--native-safe-area-top, 0px), env(safe-area-inset-top, 0px)) + 100px);
+}
 .core-toast {
   pointer-events: auto;
   display: flex;
@@ -2957,6 +2967,7 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
     corner-shape: var(--sunday-g2-corner, superellipse(2));
   }
 }
+
 @media (max-width: 480px) {
   .floating-composer { border-radius: var(--radius-lg); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 }
@@ -3517,7 +3528,7 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: color-mix(in srgb, var(--theme-main-text, #fff) 54%, transparent);
+  color: color-mix(in srgb, var(--theme-main-text, #fff) 70%, transparent);
   font-size: 12px;
   line-height: 1.2;
   cursor: pointer;
@@ -3527,22 +3538,23 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   color: color-mix(in srgb, var(--theme-main-text, #fff) 72%, transparent);
 }
 /* user:“把过程行那个图标从现在的浅紫色改成文字色与灰色混合” — 使用主题文字色与中性灰各半混合。 */
-.process-summary-icon {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: color-mix(in srgb, color-mix(in srgb, var(--theme-main-text, #fff) 50%, gray) 44%, transparent);
-  flex: 0 0 auto;
+.process-summary-mark {
+  flex: none;
 }
-.process-summary-icon.part-dot--running {
-  background: color-mix(in srgb, var(--theme-main-text, #fff) 50%, gray);
-  animation: part-pulse 1s ease-in-out infinite;
+.process-summary-chevron {
+  flex: none;
+  transition: transform 160ms ease-out;
 }
-.process-summary-icon.part-dot--completed {
-  background: color-mix(in srgb, var(--theme-main-text, #fff) 50%, gray);
+.process-summary[aria-expanded="true"] .process-summary-chevron {
+  transform: rotate(180deg);
 }
-.process-summary-icon.part-dot--error {
-  background: color-mix(in srgb, var(--theme-main-text, #fff) 30%, var(--red) 70%);
+.process-summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .process-summary-chevron { transition: none; }
 }
 .process-summary-text {
   min-width: 0;
@@ -3558,6 +3570,7 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   font-weight: 620;
 }
 .process-summary-detail {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -18,6 +18,8 @@ from typing import Any, Literal
 from lamtools_core.event.run_item import RunItemEvent
 
 from .persistence import WorkflowPersistenceError, finish_commit
+from .models import ensure_workflow_id
+from .runner_state import _remaining_steps
 
 from .runtime import (
     WorkflowDef,
@@ -525,7 +527,7 @@ class WorkflowRunQueue:
                 workflow = await _maybe_await(self.manager.get(target_name, work_root=str(work_root) if work_root else None))
         if workflow is not None:
             workflow_name = workflow_name or workflow.name
-            workflow_id = workflow_id or workflow.id
+            workflow_id = workflow_id or ensure_workflow_id(workflow)
         workflow_name = str(workflow_name or name or "").strip()
         if not workflow_name and not workflow_id:
             raise ValueError("workflow_name or workflow_id is required")
@@ -832,7 +834,7 @@ class WorkflowRunQueue:
             # Migration boundary for version-1 queue records: persist the exact
             # definition before invoking any node, then always resume from it.
             if not item.workflow_definition:
-                item.workflow_id = definition.id
+                item.workflow_id = ensure_workflow_id(definition)
                 item.workflow_revision = max(0, int(definition.revision))
                 item.workflow_definition = _pinned_definition(definition)
                 item.updated_at = _utcnow()
@@ -985,7 +987,7 @@ class WorkflowRunQueue:
                     },
                     values=_json_copy(active.values),
                     run_id=current.run_id,
-                    steps_remaining=max(0, len(active.order) - active.steps_taken),
+                    steps_remaining=_remaining_steps(active.order, active.node_states),
                 )
         if result is None:
             # A third-party runner may not expose snapshots.  Preserve any

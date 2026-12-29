@@ -413,7 +413,7 @@ def download_update(
     return {"path": str(target), "name": name, "bytes": received, "sha256": expected}
 
 
-def run_installer(path: str = "") -> dict[str, Any]:
+def run_installer(path: str = "", *, expected_identity: tuple[str, str, str] | None = None) -> dict[str, Any]:
     """Run the installer this process verified, or reveal it where that is unsupported.
 
     ``quit`` in the result is the caller's instruction: on Windows the installer
@@ -426,6 +426,8 @@ def run_installer(path: str = "") -> dict[str, Any]:
         verified_hash = str(download.get("sha256") or "")
         if download.get("state") != "verified" or not verified_path or not verified_hash:
             raise UpdateInstallError("只能运行当前下载并校验通过的安装包")
+        if expected_identity is not None and download_identity(download) != expected_identity:
+            raise UpdateInstallError("当前校验通过的安装包与选中的更新版本不一致，请重新下载。")
         candidate = Path(verified_path)
         if path and Path(path).resolve() != candidate.resolve():
             raise UpdateInstallError("请求的安装包不是当前校验通过的下载")

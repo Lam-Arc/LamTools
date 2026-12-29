@@ -319,7 +319,8 @@ class ConversationExportService:
             attachment_file_bytes,
         )
 
-        workspace_blob_dicts, workspace_files = _workspace_blob_exports(
+        workspace_blob_dicts, workspace_files = await asyncio.to_thread(
+            _workspace_blob_exports,
             blob_rows,
             manifest_blob_sizes=manifest_blob_sizes,
         )

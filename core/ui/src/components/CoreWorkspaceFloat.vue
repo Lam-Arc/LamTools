@@ -10,6 +10,8 @@
  *  浮层拖动**不算**重排手势——交互相位用 'floating'，网页因此保持可见、跟着走。)
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { Layers, PanelRightClose, PanelRightOpen, Pin, X } from 'lucide-vue-next'
+import { t } from '@/i18n'
 import type { SplitTab } from '@/workspace/types'
 import type { Rect } from '@/workspace'
 // user:“中间消失了”+(浮窗直接使用独立裁切逻辑，避免与工作区互相加载)。
@@ -24,6 +26,8 @@ const props = defineProps<{
   origin?: { x: number; y: number }
   active: boolean
   yieldEnabled: boolean
+  stackRear?: boolean
+  stackCount?: number
   /** 落位预览：pin 的落地结果（不是估算），显示在浮层上方。 */
   preview?: Rect | null
 }>()
@@ -35,6 +39,7 @@ const emit = defineEmits<{
   pin: []
   'pin-hover': [active: boolean]
   'toggle-yield': [enabled: boolean]
+  'cycle-stack': []
   'begin-drag': []
   'end-drag': []
   'rect-change': [rect: Rect]
@@ -46,6 +51,7 @@ const MIN_HEIGHT = 160
 type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se'
 
 const dragging = ref(false)
+let dragPointerId: number | undefined
 // user:“优化一下浮层的拖动手感， 浮层的角落应当可以被拖动以更改大小”+
 // (拖动/缩放期间直接驱动本地 liveRect 保证 60/120fps 跟手零卡顿，同时通过 rAF 队列同步到控制器，松手时补最后一帧)
 const liveRect = ref<Rect | null>(null)
@@ -76,15 +82,17 @@ const style = computed(() => {
 // user:“这个页面这个问题好像 bug 还不少，你去统一查一查，统一修一修”+
 // (浮层里的原生浏览器同样需要基于 origin + liveRect 的窗口绝对坐标，否则网页会左偏并脱离浮窗，拖动时也不跟随)
 const FLOAT_HEAD_HEIGHT = 36
+const FLOAT_FRAME_BORDER = 1
 const BROWSER_BAR_HEIGHT = 36
-const FLOAT_BORDER = 1
+const FLOAT_SIDE_INSET = 10
+const FLOAT_BOTTOM_INSET = 12
 const floatWindowHostRect = computed<Rect>(() => {
   const r = liveRect.value ?? props.rect
   return {
-    x: r.x + (props.origin?.x ?? 0) + FLOAT_BORDER,
-    y: r.y + (props.origin?.y ?? 0) + FLOAT_HEAD_HEIGHT,
-    width: Math.max(0, r.width - FLOAT_BORDER * 2),
-    height: Math.max(0, r.height - FLOAT_HEAD_HEIGHT - FLOAT_BORDER),
+    x: r.x + (props.origin?.x ?? 0) + FLOAT_SIDE_INSET,
+    y: r.y + (props.origin?.y ?? 0) + FLOAT_HEAD_HEIGHT + FLOAT_FRAME_BORDER,
+    width: Math.max(0, r.width - FLOAT_SIDE_INSET * 2),
+    height: Math.max(0, r.height - FLOAT_HEAD_HEIGHT - FLOAT_FRAME_BORDER - FLOAT_BOTTOM_INSET),
   }
 })
 const floatWindowContentRect = computed<Rect>(() => {
@@ -118,27 +126,35 @@ const previewStyle = computed(() => {
 let start = { x: 0, y: 0, rect: { ...props.rect }, corner: 'se' as ResizeCorner }
 
 function onHeaderDown(event: PointerEvent) {
-  if (event.button !== 0) return
+  if (event.button !== 0 || dragging.value) return
+  dragPointerId = event.pointerId
   emit('focus')
   dragging.value = true
   start = { x: event.clientX, y: event.clientY, rect: { ...props.rect }, corner: 'se' }
   liveRect.value = { ...props.rect }
   ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+  window.addEventListener('pointerup', stop, true)
+  window.addEventListener('pointercancel', stop, true)
+  window.addEventListener('blur', stop)
   emit('begin-drag')
 }
 
 function onResizeDown(corner: ResizeCorner, event: PointerEvent) {
-  if (event.button !== 0) return
+  if (event.button !== 0 || dragging.value) return
+  dragPointerId = event.pointerId
   emit('focus')
   dragging.value = true
   start = { x: event.clientX, y: event.clientY, rect: { ...props.rect }, corner }
   liveRect.value = { ...props.rect }
   ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+  window.addEventListener('pointerup', stop, true)
+  window.addEventListener('pointercancel', stop, true)
+  window.addEventListener('blur', stop)
   emit('begin-drag')
 }
 
 function onMove(event: PointerEvent) {
-  if (!dragging.value) return
+  if (!dragging.value || (dragPointerId !== undefined && event.pointerId !== dragPointerId)) return
   const dx = event.clientX - start.x
   const dy = event.clientY - start.y
   queue({
@@ -150,7 +166,7 @@ function onMove(event: PointerEvent) {
 }
 
 function onResizeMove(event: PointerEvent) {
-  if (!dragging.value) return
+  if (!dragging.value || (dragPointerId !== undefined && event.pointerId !== dragPointerId)) return
   const dx = event.clientX - start.x
   const dy = event.clientY - start.y
   const fromLeft = start.corner === 'nw' || start.corner === 'sw'
@@ -162,8 +178,16 @@ function onResizeMove(event: PointerEvent) {
   queue({ x, y, width, height })
 }
 
-function stop() {
-  if (!dragging.value) return
+function detachGesture() {
+  window.removeEventListener('pointerup', stop, true)
+  window.removeEventListener('pointercancel', stop, true)
+  window.removeEventListener('blur', stop)
+}
+
+function stop(event?: Event) {
+  if (!dragging.value || (event instanceof PointerEvent && dragPointerId !== undefined && event.pointerId !== dragPointerId)) return
+  detachGesture()
+  dragPointerId = undefined
   dragging.value = false
   // 松手补最后一帧：拖动期间被合并掉的那一次必须落地。
   flush()
@@ -171,18 +195,24 @@ function stop() {
   emit('end-drag')
 }
 
-onBeforeUnmount(() => rectQueue.dispose())
+onBeforeUnmount(() => {
+  stop()
+  rectQueue.dispose()
+})
 </script>
 
 <template>
   <div
     class="ws2-float"
-    :class="{ 'is-active': props.active, 'is-dragging': dragging }"
+    :class="{ 'is-active': props.active, 'is-dragging': dragging, 'is-personal-auxiliary': props.tab.personalAuxiliary, 'is-stack-rear': props.stackRear }"
     :style="style"
     :data-ws2-float="props.tab.id"
-    role="dialog"
+    :role="props.stackRear ? 'button' : 'dialog'"
+    :tabindex="props.stackRear ? 0 : undefined"
     :aria-label="props.tab.title"
     @pointerdown="emit('focus')"
+    @keydown.enter.self="props.stackRear && emit('focus')"
+    @keydown.space.self.prevent="props.stackRear && emit('focus')"
   >
     <div
       v-if="previewStyle"
@@ -192,13 +222,24 @@ onBeforeUnmount(() => rectQueue.dispose())
     ></div>
 
     <header
+      v-if="!props.stackRear"
       class="ws2-float__head"
       @pointerdown="onHeaderDown"
       @pointermove="onMove"
       @pointerup="stop"
       @pointercancel="stop"
+      @lostpointercapture.self="stop"
     >
       <span class="ws2-float__title">{{ props.tab.title }}</span>
+      <button
+        v-if="(props.stackCount ?? 0) > 1"
+        class="ws2-float__action ws2-float__stack-count"
+        type="button"
+        :title="t('切换浮层')"
+        :aria-label="t('切换浮层') + ' ' + props.stackCount"
+        @pointerdown.stop
+        @click.stop="emit('cycle-stack')"
+      ><Layers :size="13" :stroke-width="1.6" aria-hidden="true" />{{ props.stackCount }}</button>
       <button
         class="ws2-float__action"
         type="button"
@@ -206,7 +247,7 @@ onBeforeUnmount(() => rectQueue.dispose())
         :title="props.yieldEnabled ? '关闭自由让位' : '开启自由让位'"
         @pointerdown.stop
         @click.stop="emit('toggle-yield', !props.yieldEnabled)"
-      >让位</button>
+      ><component :is="props.yieldEnabled ? PanelRightClose : PanelRightOpen" :size="15" :stroke-width="1.6" aria-hidden="true" /></button>
       <button
         class="ws2-float__action"
         type="button"
@@ -218,14 +259,14 @@ onBeforeUnmount(() => rectQueue.dispose())
         @focus="emit('pin-hover', true)"
         @blur="emit('pin-hover', false)"
         @click.stop="emit('pin-hover', false); emit('pin')"
-      >固定</button>
-      <button class="ws2-float__action" type="button" aria-label="收起" @pointerdown.stop @click.stop="emit('close')">×</button>
+      ><Pin :size="15" :stroke-width="1.6" aria-hidden="true" /></button>
+      <button class="ws2-float__action" type="button" aria-label="收起" @pointerdown.stop @click.stop="emit('close')"><X :size="15" :stroke-width="1.6" aria-hidden="true" /></button>
     </header>
 
     <div :ref="setContentTarget" class="ws2-float__body"></div>
 
     <span
-      v-for="corner in (['nw', 'ne', 'sw', 'se'] as const)"
+      v-for="corner in (props.stackRear ? [] : (['nw', 'ne', 'sw', 'se'] as const))"
       :key="corner"
       class="ws2-float__grip"
       :class="`ws2-float__grip--${corner}`"
@@ -235,6 +276,7 @@ onBeforeUnmount(() => rectQueue.dispose())
       @pointermove="onResizeMove"
       @pointerup="stop"
       @pointercancel="stop"
+      @lostpointercapture.self="stop"
     ></span>
   </div>
 </template>

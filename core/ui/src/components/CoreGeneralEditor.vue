@@ -300,7 +300,7 @@ import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
@@ -428,6 +428,7 @@ async function changeSendBehavior(rawMode: unknown): Promise<void> {
     }
   } finally {
     sendBehaviorWriting = false
+    setCoreSendBehaviorMode(sendBehaviorPersisted)
   }
 }
 
@@ -485,6 +486,21 @@ const assistantDisplaySaving = ref(false)
 const assistantDisplaySaved = ref(false)
 const assistantDisplayBusy = computed(() => busy.value || assistantDisplaySaving.value)
 
+// Keep untouched drafts current without erasing a user's unsaved edits.
+watch(() => assistantAppearance.name, (next, previous) => {
+  if (assistantNameDraft.value === previous) assistantNameDraft.value = next
+}, { flush: 'sync' })
+watch(() => assistantAppearance.avatar, (next, previous) => {
+  if (assistantAvatarDraft.value === previous) assistantAvatarDraft.value = next
+}, { flush: 'sync' })
+watch(() => assistantAppearance.avatarSize, (next, previous) => {
+  if (assistantAvatarSizeDraft.value === previous) assistantAvatarSizeDraft.value = next
+}, { flush: 'sync' })
+watch(() => assistantAppearance.avatarRoundness, (next, previous) => {
+  if (assistantAvatarRoundnessDraft.value === previous) assistantAvatarRoundnessDraft.value = next
+}, { flush: 'sync' })
+
+
 function syncAssistantDrafts(): void {
   assistantNameDraft.value = assistantAppearance.name
   assistantAvatarDraft.value = assistantAppearance.avatar
@@ -499,17 +515,24 @@ function applyAssistantAppearance(value: unknown): void {
 
 async function persistAssistantAppearance(patch: Partial<AssistantDisplayPreferences>): Promise<boolean> {
   const previous = assistantDisplaySnapshot()
-  const next = setAssistantDisplayPreferences(patch)
+  setAssistantDisplayPreferences(patch)
   assistantDisplaySaving.value = true
   assistantDisplaySaved.value = false
   error.value = ''
   try {
-    await props.requestRpc('settings.update', { namespace: ASSISTANT_DISPLAY_NAMESPACE, value: next })
+    await props.requestRpc('settings.update', { namespace: ASSISTANT_DISPLAY_NAMESPACE, value: patch })
     assistantDisplaySaved.value = true
     return true
   } catch (e) {
     // 保存失败就退回上一次成功的取值，界面不能显示一个后端没存下的状态
-    setAssistantDisplayPreferences(previous)
+    // Restore only our failed patch, not an unrelated concurrent API change.
+    const current = assistantDisplaySnapshot()
+    const rollback = Object.fromEntries(
+      (Object.keys(patch) as (keyof AssistantDisplayPreferences)[])
+        .filter(key => current[key] === patch[key])
+        .map(key => [key, previous[key]]),
+    ) as Partial<AssistantDisplayPreferences>
+    setAssistantDisplayPreferences(rollback)
     error.value = e instanceof Error ? e.message : String(e)
     return false
   } finally {
@@ -615,6 +638,29 @@ const thresholdSettingsDraft = useSettingsDraft({
   restore: value => { memoryThresholdDraft.value = value; error.value = '' },
   save: saveMemoryThreshold, busy: navigationBusy, error,
 })
+function onPreferenceChange(event: Event) {
+  const detail = (event as CustomEvent<{ namespace: string; value: Record<string, unknown> }>).detail
+  if (!detail) return
+  const { namespace, value } = detail
+  if (namespace === CORE_SEND_BEHAVIOR_NAMESPACE && !sendBehaviorWriting) {
+    const mode = normalizeCoreSendBehaviorMode(value.mode)
+    if (mode) {
+      ++sendBehaviorEditVersion
+      sendBehaviorPersisted = mode
+    }
+  } else if (namespace === KEEP_AWAKE_NAMESPACE && !keepAwakeSaving.value) {
+    keepAwake.value = !!value.enabled
+    displayWhileWorking.value = value.display_while_working !== false
+  } else if (namespace === MEMORY_RESUME_NAMESPACE && !memoryResumeSaving.value) {
+    memoryResume.value = value.enabled !== false
+    const saved = String(readMemoryThreshold(value))
+    if (!thresholdSettingsDraft.dirty.value) memoryThresholdDraft.value = saved
+    thresholdSettingsDraft.accept(saved)
+  }
+}
+onMounted(() => window.addEventListener('lamtools:preference-changed', onPreferenceChange))
+onBeforeUnmount(() => window.removeEventListener('lamtools:preference-changed', onPreferenceChange))
+
 function refreshNetwork() {
   networkDrafts.proxy.requestReplace(() => void fetchConfig(), Object.values(networkDrafts).map(item => item.draft))
 }

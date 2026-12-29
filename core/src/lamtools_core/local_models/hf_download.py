@@ -64,7 +64,7 @@ class Sources:
     """A per-desktop cooldown prevents a filter change from retrying a throttled provider."""
     def __init__(self):
         self.until: dict[bool, float] = {}
-        self.checked: dict[tuple[bool, str], float] = {}
+        self.checked: dict[tuple[bool, str, str, str, int, str], float] = {}
 
     def pause(self, mirror: bool, seconds: int) -> None:
         self.until[mirror] = max(self.until.get(mirror, 0), time.monotonic() + seconds)
@@ -75,7 +75,8 @@ class Sources:
     async def status(self, mirror: bool, model: Model) -> str:
         if self.wait(mirror):
             return "limited"
-        key = mirror, model.digest
+        # A digest identifies bytes, not availability of a particular source.
+        key = mirror, model.repo, model.revision, model.filename, model.size, model.digest
         if self.checked.get(key, 0) > time.monotonic():
             return "online"
         result = await probe(mirror, model, self)

@@ -1,3 +1,4 @@
+import { isProtagonistSession } from '@/projects/sessionArchitecture'
 import { normalizeCorePermissionPreset } from '@/composer/execution.ts'
 import { DEFAULT_RUN_MODE, isHiddenCoreRunMode, type CoreRunMode } from '@/composer/runMode.ts'
 import type { CoreComposerControls } from '@/composables/useCoreExecutionControlsState.ts'
@@ -90,7 +91,7 @@ export function sessionComposerParams(
 ): Record<string, unknown> {
   return {
     thread_id: sessionId,
-    active_mode: controls.activeMode,
+    active_mode: isProtagonistSession(sessionId) ? DEFAULT_RUN_MODE : controls.activeMode,
     model_id: controls.modelId,
     reasoning_level: controls.thinkingMode,
     shallow_thinking_enabled: controls.shallowThinkingEnabled,

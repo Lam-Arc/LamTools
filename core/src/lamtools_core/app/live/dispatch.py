@@ -4,6 +4,7 @@ from __future__ import annotations
 # user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 from .approvals import handle_approval_respond_operation
+from ..delegations import handle_thread_delegations
 from .attachments import (
     handle_attachment_get_operation,
     handle_attachment_list_operation,
@@ -51,6 +52,7 @@ _CORE_LIVE_OPERATION_EXECUTORS = {
     "sync.start": handle_sync_start_operation,
     "thread.start": handle_thread_start_operation,
     "thread.read": handle_thread_read_operation,
+    "thread.delegations": handle_thread_delegations,
     "thread.writeReceipts": handle_thread_write_receipts_operation,  # user:“全修”+(提供独立只读回执查询)。
     "thread.resume": handle_thread_resume_operation,
     "thread.history": handle_thread_history_operation,

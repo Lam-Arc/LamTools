@@ -27,6 +27,7 @@ export function useComposerColumn(shellRef: Ref<HTMLElement | null>) {
   let retries: Array<ReturnType<typeof setTimeout>> = []
   // 每实例一份基线（原来在模块作用域，第二个壳会跟第一个抢着短路）。
   let lastKey = ''
+  let managedElement: HTMLElement | null = null
 
   /**
    * 主区那条输入栏本体。
@@ -48,18 +49,35 @@ export function useComposerColumn(shellRef: Ref<HTMLElement | null>) {
     frame = 0
     const shell = shellRef.value
     if (!shell) return
+    // Personal layout already derives its composer geometry from CSS, including
+    // every frame of floating-panel animation. Do not force a second layout.
+    const split = shell.classList.contains('workspace-shell--split')
+    if (!split) {
+      if (managedElement) clearInline(managedElement)
+      managedElement = null
+      lastKey = ''
+      return
+    }
     const main = shell.querySelector<HTMLElement>('.workspace-main')
     const rect = main?.getBoundingClientRect()
     // 主区还没布局（宽为 0）时什么都不写：下一帧再量。
     if (!rect || rect.width <= 0) return
     const element = composerElement()
-    const split = shell.classList.contains('workspace-shell--split')
-    const key = `${split ? 'split' : 'single'}|${Math.round(rect.left)}|${Math.round(rect.width)}|${element ? 1 : 0}`
+    if (managedElement !== element) {
+      if (managedElement) clearInline(managedElement)
+      managedElement = element
+      lastKey = ''
+    }
+    const css = getComputedStyle(shell)
+    const yieldedLeft = split ? Math.max(0, parseFloat(css.getPropertyValue('--ws2-yield-left')) || 0) : 0
+    const yieldedRight = split ? Math.max(0, parseFloat(css.getPropertyValue('--ws2-yield-right')) || 0) : 0
+    const usableLeft = rect.left + yieldedLeft
+    const usableWidth = Math.max(1, rect.width - yieldedLeft - yieldedRight)
+    const key = `${split ? 'split' : 'single'}|${Math.round(usableLeft)}|${Math.round(usableWidth)}|${element ? 1 : 0}`
     if (key === lastKey) return
     lastKey = key
     if (!element) return
-    if (!split) { clearInline(element); return }
-    const style = composerColumnStyle({ x: rect.left, y: rect.top, width: rect.width, height: rect.height })
+    const style = composerColumnStyle({ x: usableLeft, y: rect.top, width: usableWidth, height: rect.height })
     element.style.setProperty('left', style.left)
     element.style.setProperty('width', style.width)
     element.style.setProperty('max-width', style.maxWidth)
@@ -102,7 +120,7 @@ export function useComposerColumn(shellRef: Ref<HTMLElement | null>) {
     }
     if (typeof MutationObserver !== 'undefined' && shellRef.value) {
       shellObserver = new MutationObserver(schedule)
-      shellObserver.observe(shellRef.value, { attributes: true, attributeFilter: ['class'] })
+      shellObserver.observe(shellRef.value, { attributes: true, attributeFilter: ['class', 'style'] })
     }
   })
   onBeforeUnmount(() => {
@@ -114,8 +132,8 @@ export function useComposerColumn(shellRef: Ref<HTMLElement | null>) {
     observer = null
     shellObserver?.disconnect()
     shellObserver = null
-    const element = composerElement()
-    if (element) clearInline(element)
+    if (managedElement) clearInline(managedElement)
+    managedElement = null
     lastKey = ''
   })
 

@@ -40,7 +40,7 @@ async def _run_impl(
     from .runner_cancellation import _cancellation_requested, _pause_requested
     from .runner_context import WorkflowExpressionError, WorkflowValidationError
     from .runner_graph import SKIP_SENTINEL, _bind_inputs, _default_output_port, _inputs_ready, _resolve_output, _topological_order, _workflow_input_default, _workflow_input_names
-    from .runner_state import _ActiveWorkflowRun
+    from .runner_state import _ActiveWorkflowRun, _remaining_steps
     from .runner_validation import _validate_run_inputs, validate_workflow
     from .runner_values import _mark_cancelled
     inputs = dict(inputs or {})
@@ -168,13 +168,13 @@ async def _run_impl(
                 node_states=node_states,
                 values=values,
                 run_id=run_id,
-                steps_remaining=len(order) - steps_taken,
+                steps_remaining=_remaining_steps(order, node_states),
             )
         node = workflow.node(node_id)
         if node is None:
             continue
         state = node_states[node_id]
-        if state.status in {"done", "cancelled"}:
+        if state.status in {"done", "skipped", "cancelled"}:
             continue  # already executed (resumed run)
         if not _inputs_ready(node, workflow, values):
             continue  # not yet satisfiable; skip (shouldn't happen in topo order unless input gaps)
@@ -187,7 +187,7 @@ async def _run_impl(
                 inputs=inputs,
                 node_states=node_states,
                 values=values,
-                steps_remaining=len(order) - steps_taken,
+                steps_remaining=_remaining_steps(order, node_states),
             )
             if runner.emit_lifecycle_events:
                 await runner._emit_run_status(
@@ -196,14 +196,14 @@ async def _run_impl(
                     run_id,
                     workflow_id=workflow_id,
                     node_id=node.id,
-                    steps_remaining=len(order) - steps_taken,
+                    steps_remaining=_remaining_steps(order, node_states),
                 )
             return WorkflowRunResult(
                 status="paused",
                 node_states=node_states,
                 values=values,
                 run_id=run_id,
-                steps_remaining=len(order) - steps_taken,
+                steps_remaining=_remaining_steps(order, node_states),
             )
 
         try:
@@ -237,7 +237,7 @@ async def _run_impl(
                 inputs=inputs,
                 node_states=node_states,
                 values=values,
-                steps_remaining=max(0, len(order) - steps_taken - 1),
+                steps_remaining=_remaining_steps(order, node_states),
             )
             return WorkflowRunResult(
                 status="failed",
@@ -245,7 +245,7 @@ async def _run_impl(
                 values=values,
                 run_id=run_id,
                 error=error_msg,
-                steps_remaining=max(0, len(order) - steps_taken - 1),
+                steps_remaining=_remaining_steps(order, node_states),
             )
 
         # Skip cascade: when every bound input is the sentinel, this node
@@ -263,7 +263,7 @@ async def _run_impl(
                 inputs=inputs,
                 node_states=node_states,
                 values=values,
-                steps_remaining=len(order) - steps_taken - 1,
+                steps_remaining=_remaining_steps(order, node_states),
             )
             continue
 
@@ -275,7 +275,7 @@ async def _run_impl(
                     node_states=node_states,
                     values=values,
                     run_id=run_id,
-                    steps_remaining=max(0, len(order) - steps_taken),
+                    steps_remaining=_remaining_steps(order, node_states),
                     wait_descriptor=dict(state.wait_descriptor),
                 )
             descriptor = runner._wait_descriptor(
@@ -308,14 +308,14 @@ async def _run_impl(
                 inputs=inputs,
                 node_states=node_states,
                 values=values,
-                steps_remaining=max(0, len(order) - steps_taken),
+                steps_remaining=_remaining_steps(order, node_states),
             )
             return WorkflowRunResult(
                 status="paused",
                 node_states=node_states,
                 values=values,
                 run_id=run_id,
-                steps_remaining=max(0, len(order) - steps_taken),
+                steps_remaining=_remaining_steps(order, node_states),
                 wait_descriptor=descriptor,
             )
 
@@ -334,7 +334,7 @@ async def _run_impl(
                 state.status = "idle"
                 state.error = state.error or "interrupted"
                 state.finished_at = None
-                steps_remaining = max(0, len(order) - steps_taken)
+                steps_remaining = _remaining_steps(order, node_states)
                 await runner._persist_active_snapshot(
                     workflow=workflow,
                     thread_id=thread_id,
@@ -372,7 +372,7 @@ async def _run_impl(
                 node_states=node_states,
                 values=values,
                 run_id=run_id,
-                steps_remaining=len(order) - steps_taken - 1,
+                steps_remaining=_remaining_steps(order, node_states),
             )
         except WorkflowPersistenceError:
             raise
@@ -405,7 +405,7 @@ async def _run_impl(
                     inputs=inputs,
                     node_states=node_states,
                     values=values,
-                    steps_remaining=len(order) - steps_taken,
+                    steps_remaining=_remaining_steps(order, node_states),
                 )
                 continue
             if strategy == "skip":
@@ -425,7 +425,7 @@ async def _run_impl(
                     inputs=inputs,
                     node_states=node_states,
                     values=values,
-                    steps_remaining=len(order) - steps_taken,
+                    steps_remaining=_remaining_steps(order, node_states),
                 )
                 continue
             # Default: abort the whole run.
@@ -442,7 +442,7 @@ async def _run_impl(
                 values=values,
                 error=f"Node '{node.title or node.id}' failed: {error_msg}",
                 run_id=run_id,
-                steps_remaining=len(order) - steps_taken - 1,
+                steps_remaining=_remaining_steps(order, node_states),
             )
 
         # Publish outputs to the value table.
@@ -472,7 +472,7 @@ async def _run_impl(
             inputs=inputs,
             node_states=node_states,
             values=values,
-            steps_remaining=len(order) - steps_taken,
+            steps_remaining=_remaining_steps(order, node_states),
         )
         if runner.emit_lifecycle_events:
             await runner._emit_run_status(
@@ -481,8 +481,8 @@ async def _run_impl(
                 run_id,
                 workflow_id=workflow_id,
                 node_id=node.id,
-                steps_completed=steps_taken,
-                steps_remaining=len(order) - steps_taken,
+                steps_completed=len(order) - _remaining_steps(order, node_states),
+                steps_remaining=_remaining_steps(order, node_states),
                 cache_status=state.cache_status,
                 cache_key=state.cache_key,
             )

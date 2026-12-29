@@ -1,0 +1,84 @@
+/* Original analytic scene art. One quiet sculptural focal point, clear text,
+   independent surface lighting, and the existing production controls. */
+html[data-lab-art="nocturne"] {
+  --art-plane: url('./art-assets/nocturne-light.jpg');
+  --art-face:#FAFAF7; --art-edging:#292E391C;
+  --art-face-light:linear-gradient(140deg,#FFFFFF99,transparent 60%);
+  --art-lift:0 2px 4px #2026300B,0 8px 28px #20263013;
+  --art-user:#D8DDE4; --art-assistant:#FAFAF7;
+  --material-light:radial-gradient(ellipse at 78% 84%,#D1DBE42B,transparent 52%);
+}
+html[data-lab-art="nocturne"][data-lab-dark="true"] {
+  --art-plane:url('./art-assets/nocturne.jpg');
+  --art-face:#20252D; --art-edging:#B6C5D222;
+  --art-face-light:linear-gradient(150deg,#F4F8FF0C,transparent 52%,#0A0D161A);
+  --art-lift:inset 0 1px 0 #FFFFFF0B,0 3px 5px #00000037,0 16px 42px #00000038;
+  --art-user:#323B48; --art-assistant:#1C212B;
+  --material-light:radial-gradient(ellipse at 76% 81%,#6076A51E 0%,transparent 53%);
+}
+html[data-lab-art="atelier"] {
+  --art-plane:url('./art-assets/atelier.jpg');
+  --art-face:#FFFCF5; --art-edging:#67583B20;
+  --art-face-light:linear-gradient(141deg,#FFFFFF8C,transparent 53%,#A78B4920);
+  --art-lift:inset 0 1px 0 #FFFFFFB0,0 2px 5px #68533110,0 15px 36px #66533313;
+  --art-user:#E6DECE; --art-assistant:#FFFCF5;
+  --material-light:radial-gradient(ellipse at 75% 82%,#FFFFFF5C 0%,transparent 53%);
+}
+html[data-lab-art="atelier"][data-lab-dark="true"] {
+  --art-plane:url('./art-assets/atelier-dark.jpg');
+  --art-face:#38332B; --art-edging:#F2D9AD22;
+  --art-face-light:linear-gradient(141deg,#FFF1CD0E,transparent 60%);
+  --art-lift:inset 0 1px 0 #FFFFFF0C,0 2px 4px #0004,0 16px 36px #0003;
+  --art-user:#50463A; --art-assistant:#332D25;
+  --material-light:radial-gradient(ellipse at 75% 82%,#CEAF7922,transparent 50%);
+}
+html:is([data-lab-art="nocturne"],[data-lab-art="atelier"])[data-lab-dark] :is(.workspace-main,.lab-ping,.lab-special-page) {
+  background-size:512px 512px,cover!important;
+  background-position:0 0,right bottom!important;
+}
+html:is([data-lab-art="nocturne"],[data-lab-art="atelier"]) .workspace-main::before {
+  animation:lab-scene-light 22s cubic-bezier(.45,0,.55,1) infinite alternate;
+  background:var(--material-light);
+}
+@keyframes lab-scene-light {
+  from { opacity:.35;transform:translate3d(-6%,-3%,0) }
+  to { opacity:.92;transform:translate3d(6%,4%,0) }
+}
+html:is([data-lab-art="nocturne"],[data-lab-art="atelier"]) .personal-status-card {
+  padding:10px 22px 10px;gap:4px;border-radius:23px;corner-shape:superellipse(2);
+}
+html[data-lab-art="nocturne"] .personal-status-card__name {
+  font:600 23px/1.13 var(--lab-sans);letter-spacing:-.055em;
+}
+html[data-lab-art="atelier"] .personal-status-card__name {
+  font:500 26px/1.08 var(--lab-serif);letter-spacing:-.065em;
+}
+html:is([data-lab-art="nocturne"],[data-lab-art="atelier"]) .outcome-title {
+  font-size:17px;line-height:1.35;font-weight:600;
+}
+html[data-lab-art="atelier"] .outcome-title {font-family:var(--lab-serif);font-weight:600;letter-spacing:-.02em}
+html:is([data-lab-art="nocturne"],[data-lab-art="atelier"]) :is(.outcome-card,.sunday-receipt-stack.is-grouped) {border-radius:21px;corner-shape:superellipse(2)}
+html:is([data-lab-art="nocturne"],[data-lab-art="atelier"]) .is-grouped :is(.outcome-card,.sunday-delegation-receipt) {border-radius:15px}
+html:is([data-lab-art="nocturne"],[data-lab-art="atelier"]) .message-surface {--message-surface-radius:19px}
+html:is([data-lab-art="nocturne"],[data-lab-art="atelier"]) .composer-root {--composer-radius:24px}
+html[data-lab-art="atelier"] .assistant-row .markdown-content {font-family:var(--lab-serif);line-height:1.72}
+html[data-lab-art="nocturne"] .assistant-row .markdown-content {font-family:var(--lab-sans);line-height:1.65}
+.lab-art-swatch[data-art-swatch="nocturne"] {background:#131722 url('./art-assets/nocturne.jpg') center 86%/100% auto no-repeat}
+.lab-art-swatch[data-art-swatch="atelier"] {background:#F8F3E8 url('./art-assets/atelier.jpg') center 88%/100% auto no-repeat}
+@media(min-width:900px) {
+ html[data-lab-art="nocturne"] .workspace-shell--personal-layout {--content-fill-width:780px!important}
+ html[data-lab-art="atelier"] .workspace-shell--personal-layout {--content-fill-width:740px!important}
+ html:is([data-lab-art="nocturne"],[data-lab-art="atelier"])[data-lab-dark] :is(.workspace-main,.lab-ping,.lab-special-page) {
+   background-size:512px 512px,cover!important;
+ }
+}
+@media(prefers-reduced-motion:reduce) {
+ html:is([data-lab-art="nocturne"],[data-lab-art="atelier"]) .workspace-main::before {animation:none;transform:none;opacity:.55}
+}
+
+@media(min-width:900px) {
+ html[data-lab-art="nocturne"] {--art-plane:url('./art-assets/nocturne-light-wide.jpg')}
+ html[data-lab-art="nocturne"][data-lab-dark="true"] {--art-plane:url('./art-assets/nocturne-wide.jpg')}
+ html[data-lab-art="atelier"] {--art-plane:url('./art-assets/atelier-wide.jpg')}
+ html[data-lab-art="atelier"][data-lab-dark="true"] {--art-plane:url('./art-assets/atelier-dark-wide.jpg')}
+}

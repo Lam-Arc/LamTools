@@ -8,11 +8,13 @@ from __future__ import annotations
 import hmac
 import asyncio
 import json
+import logging
 import os
 import secrets
 import threading
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +25,18 @@ from ..config.root import atomic_write_text
 from ..local_models.wav_jobs import WavJobs, WavRequest
 from .sunday_native_bridge import NATIVE_OPERATIONS, NativeCapabilityBridge
 from .sunday_capability_docs import CONTRACTS, skill_text, skill_bundle
+from .sunday_preference_api import ALIASES as PREFERENCE_ALIASES, validate_request as validate_preference, project_response as preference_response
 from pydantic import ValidationError
 
+class SundayJSONResponse(JSONResponse):
+    # Windows PowerShell 5.1 incorrectly assumes a legacy charset for a JSON
+    # response without an explicit declaration, despite JSON being UTF-8.
+    media_type = "application/json; charset=utf-8"
+
+
 API_PREFIX = "/api/sunday/v1"
+SUNDAY_API_MANIFEST_ENV = "SUNDAY_API_MANIFEST"
+logger = logging.getLogger(__name__)
 
 
 class SundayApiKey:
@@ -62,15 +73,17 @@ class SundayApiKey:
                 self.path.chmod(0o600)
             return key
 
-    def publish(self, url: str) -> None:
+    def publish(self, url: str) -> Path | None:
         if not url:
-            return
+            return None
         self.read()
-        atomic_write_text(self.path.with_name("sunday-api.json"), json.dumps({
+        manifest = self.path.with_name("sunday-api.json").absolute()
+        atomic_write_text(manifest, json.dumps({
             "version": 1, "base_url": url.rstrip("/"), "model_base_url": url.rstrip("/") + "/v1",
             "capability_base_url": url.rstrip("/") + API_PREFIX,
             "key_file": str(self.path.absolute()), "pid": os.getpid(),
         }, indent=2) + "\n")
+        return manifest
 
     def require(self, request: Request) -> None:
         auth = request.headers.getlist("authorization")
@@ -82,6 +95,33 @@ class SundayApiKey:
                 return
         raise HTTPException(status_code=401, detail="Sunday API key required",
                             headers={"WWW-Authenticate": "Bearer"})
+
+
+@contextmanager
+def bind_shell_manifest(key: SundayApiKey, endpoint: str):
+    """Bind this running Core's manifest (not its key) for its existing shell.
+
+    Dev and Constant can coexist with different roots. A stale inherited
+    manifest must not silently send an internal Agent's commands to the other
+    installation. External agents still configure their own manifest path.
+    """
+    prior = os.environ.pop(SUNDAY_API_MANIFEST_ENV, None)
+    try:
+        try:
+            key.read()
+            manifest = key.publish(endpoint)
+            if manifest is not None:
+                os.environ[SUNDAY_API_MANIFEST_ENV] = str(manifest)
+        except (OSError, ValueError):
+            # Capability discovery is optional at startup; the normal UI must
+            # remain usable. Do not leave an inherited destination in place.
+            logger.warning("Sunday capability API manifest could not be initialized")
+        yield
+    finally:
+        if prior is None:
+            os.environ.pop(SUNDAY_API_MANIFEST_ENV, None)
+        else:
+            os.environ[SUNDAY_API_MANIFEST_ENV] = prior
 
 
 # Capability groups expose product operations, not private transport controls
@@ -146,8 +186,13 @@ def _live_names(context: Any) -> set[str]:
             | set(getattr(context.host, "product_operation_executors", {})))
 
 
+from .conversation_api import OPERATIONS as CONVERSATION_OPERATIONS, execute_conversation
+
+
 def capability_rows(context: Any, *, desktop_available: bool, native_available: bool = False) -> list[dict[str, Any]]:
     rows = []
+    if getattr(context.host, "session_store", None) is not None:
+        rows.extend({"name": name, "group": "conversation", "transport": "core", "method": "POST", "path": f"{API_PREFIX}/operations/{name}"} for name in CONVERSATION_OPERATIONS)
     for name in sorted(_live_names(context)):
         group = _live_group(name)
         if group:
@@ -163,6 +208,10 @@ def capability_rows(context: Any, *, desktop_available: bool, native_available: 
             name = f"tts.{action}"
             rows.append({"name": name, "group": "tts", "transport": "desktop",
                          "method": "POST", "path": f"{API_PREFIX}/operations/{name}"})
+    for alias, owner in PREFERENCE_ALIASES.items():
+        if owner in _live_names(context):
+            rows.append({"name": alias, "group": "configuration", "transport": "core",
+                         "method": "POST", "path": f"{API_PREFIX}/operations/{alias}"})
     if native_available:
         for name, group in NATIVE_OPERATIONS.items():
             rows.append({"name": name, "group": group, "transport": "native",
@@ -178,8 +227,8 @@ DesktopAction = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
 def create_sunday_router(*, key: SundayApiKey, context: Callable[[], Any],
                          desktop: DesktopAction | None = None,
                          wav_jobs: WavJobs | None = None,
-                         native: NativeCapabilityBridge | None = None) -> APIRouter:
-    router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(key.require)])
+                         native: NativeCapabilityBridge | None = None, mailbox_path: Path | None = None) -> APIRouter:
+    router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(key.require)], default_response_class=SundayJSONResponse)
     if wav_jobs is None and desktop is not None:
         wav_jobs = WavJobs(desktop)
         router.add_event_handler("shutdown", wav_jobs.close)
@@ -231,7 +280,7 @@ def create_sunday_router(*, key: SundayApiKey, context: Callable[[], Any],
                 if name == "library.transfer.pairing_ticket":
                     # The intentional response carries a live pairing credential.
                     # Never cache it or put it in discovery/skill output.
-                    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+                    return SundayJSONResponse(result, headers={"Cache-Control": "no-store"})
                 return result
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -241,7 +290,7 @@ def create_sunday_router(*, key: SundayApiKey, context: Callable[[], Any],
             if action == "generate_wav":
                 try:
                     request = WavRequest.model_validate(body)
-                    return JSONResponse(status_code=202, content=wav_jobs.submit(request))
+                    return SundayJSONResponse(status_code=202, content=wav_jobs.submit(request))
                 except FileExistsError as exc:
                     raise HTTPException(status_code=409, detail=str(exc)) from exc
                 except OSError as exc:
@@ -270,10 +319,20 @@ def create_sunday_router(*, key: SundayApiKey, context: Callable[[], Any],
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
 
         ctx = get_context()
-        if not _live_group(name) or name not in _live_names(ctx):
+        if name in CONVERSATION_OPERATIONS:
+            return await execute_conversation(ctx, name, body, mailbox_path)
+        owner = PREFERENCE_ALIASES.get(name)
+        if owner is not None:
+            if owner not in _live_names(ctx):
+                raise HTTPException(status_code=404, detail="Capability unavailable")
+            try:
+                body = validate_preference(name, body)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        elif not _live_group(name) or name not in _live_names(ctx):
             raise HTTPException(status_code=404, detail="Capability unavailable")
         try:
-            result = await ctx.host.execute(name, request_id=uuid.uuid4().hex,
+            result = await ctx.host.execute(owner or name, request_id=uuid.uuid4().hex,
                                             params=body, context=ctx)
         except (ValueError, KeyError, TypeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -284,11 +343,17 @@ def create_sunday_router(*, key: SundayApiKey, context: Callable[[], Any],
             error = response["error"]
             data = error.get("data") or {}
             code = 409 if data.get("approval") else 422
-            return JSONResponse(status_code=code, content={"error": error})
+            return SundayJSONResponse(status_code=code, content={"error": error})
         # This transport exposes domain operations, not the transport-bound
         # runtime-start/approval continuations of the private live protocol.
         if result.runtime_start is not None:
             raise HTTPException(status_code=501, detail="Operation requires a live connection")
-        return response.get("result", {})
+        payload = response.get("result", {})
+        if owner is not None:
+            try:
+                return preference_response(body["namespace"], payload)
+            except ValueError as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return payload
 
     return router

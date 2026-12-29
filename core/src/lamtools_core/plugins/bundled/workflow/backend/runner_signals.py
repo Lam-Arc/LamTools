@@ -294,10 +294,20 @@ async def signal(
     state.output = _json_copy(wait_result)
     state.error = ""
     state.finished_at = runner.clock()
+    from .runner_context import WorkflowExecutionContext
+    work_root = envelope.get("work_root") or workflow.work_root
+    policy = envelope.get("resume_permission_policy") or {}
+    context = WorkflowExecutionContext(
+        parent_session_id=thread_id, parent_run_id=run_id, cwd=work_root,
+        cancellation=runner._cancel_event(thread_id), max_depth=runner.max_nesting_depth,
+        permissions={"run_command": False} if policy.get("command_denied") else {},
+        event_metadata={"permission_policy_required": True} if policy.get("required") else {},
+    )
     return await runner.run(
         workflow,
         inputs=dict(envelope.get("inputs") or {}),
-        work_root=workflow.work_root,
+        work_root=work_root,
+        execution_context=context,
         thread_id=thread_id,
         run_id=run_id,
         prior_values=previous.values,

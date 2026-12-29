@@ -50,12 +50,18 @@ async function persist(patch: Partial<AssistantDisplayPreferences>): Promise<voi
   saved.value = false
   error.value = ''
   try {
-    const next = assistantDisplaySnapshot()
-    await props.requestRpc('settings.update', { namespace: ASSISTANT_DISPLAY_NAMESPACE, value: next })
+    await props.requestRpc('settings.update', { namespace: ASSISTANT_DISPLAY_NAMESPACE, value: patch })
     saved.value = true
   } catch (e) {
     // 后端没存下时退回上一次成功的取值，界面不显示假状态
-    setAssistantDisplayPreferences(previous)
+    // Restore only our failed patch, not an unrelated concurrent API change.
+    const current = assistantDisplaySnapshot()
+    const rollback = Object.fromEntries(
+      (Object.keys(patch) as (keyof AssistantDisplayPreferences)[])
+        .filter(key => current[key] === patch[key])
+        .map(key => [key, previous[key]]),
+    ) as Partial<AssistantDisplayPreferences>
+    setAssistantDisplayPreferences(rollback)
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     saving.value = false

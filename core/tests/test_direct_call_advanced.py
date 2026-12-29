@@ -173,35 +173,96 @@ async def test_video_polls_until_task_completes(advanced_root):
 
 
 @pytest.mark.asyncio
-async def test_image_edit_uses_reference_urls(advanced_root):
-    seen: dict[str, str] = {}
+@pytest.mark.parametrize("reference_kind", ["url", "data", "local"])
+async def test_image_edit_uses_reference_urls(advanced_root, monkeypatch, reference_kind):
+    seen = {"gets": 0, "posts": 0}
+    raw = b"\x89PNG\r\n\x1a\nref"
+    real_client = httpx.AsyncClient
+
+    def asset_handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.host == "ref.example.com"
+        assert "authorization" not in request.headers
+        assert "x-api-key" not in request.headers
+        seen["gets"] += 1
+        return httpx.Response(200, content=raw, headers={"content-type": "image/png"})
+
+    def isolated_client(*args, **kwargs):
+        if "transport" not in kwargs:
+            assert kwargs.get("follow_redirects") is False
+            kwargs.pop("proxy", None)
+            kwargs["transport"] = httpx.MockTransport(asset_handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", isolated_client)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "ref.example.com":
-            return httpx.Response(200, content=b"\x89PNG\r\n\x1a\nref", headers={"content-type": "image/png"})
+        assert request.method == "POST"
+        assert request.url.host == "api.example.com"
         assert request.url.path.endswith("/images/edits")
-        seen["content_type"] = request.headers.get("content-type", "")
-        body = request.content
-        seen["has_prompt"] = "改成水彩".encode() in body
+        assert request.headers["authorization"] == "Bearer test-key"
+        assert request.headers["content-type"].startswith("multipart/form-data")
+        assert b"watercolor" in request.content
+        assert raw in request.content
+        seen["posts"] += 1
         return httpx.Response(200, json={
             "data": [{"b64_json": base64.b64encode(b"\x89PNG\r\n\x1a\nout").decode()}],
         })
 
+    if reference_kind == "url":
+        reference = "https://ref.example.com/a.png"
+    elif reference_kind == "data":
+        reference = "data:image/png;base64," + base64.b64encode(raw).decode()
+    else:
+        work_root = advanced_root[1]
+        work_root.mkdir(parents=True, exist_ok=True)
+        (work_root / "a.png").write_bytes(raw)
+        reference = "a.png"
     service = _service(advanced_root, transport=httpx.MockTransport(handler))
-
     record = await service.submit({
         "model_ref": "image-model",
-        "prompts": ["改成水彩"],
-        "params": {"reference_urls": ["https://ref.example.com/a.png"]},
+        "prompts": ["watercolor"],
+        "params": {"reference_urls": [reference]},
     })
     await service.wait(record.id)
-
     stored = service.get(record.id)
     assert stored is not None
-    assert stored.status == "completed", stored.error
-    assert seen["content_type"].startswith("multipart/form-data")
-    assert seen["has_prompt"] is True
-    assert stored.results[0].files
+    assert stored.status == "completed", stored.results[0].error
+    assert seen["gets"] == (1 if reference_kind == "url" else 0)
+    assert seen["posts"] == 1
+    assert Path(stored.results[0].files[0]["path"]).read_bytes().endswith(b"out")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reference", ["../outside.png", "https://user:pass@ref.example.com/a.png"])
+async def test_image_edit_rejects_unsafe_reference(advanced_root, monkeypatch, reference):
+    work_root = advanced_root[1]
+    work_root.mkdir(parents=True, exist_ok=True)
+    (work_root.parent / "outside.png").write_bytes(b"outside")
+    calls = []
+    real_client = httpx.AsyncClient
+
+    def handler(request):
+        calls.append(request.url)
+        return httpx.Response(500)
+
+    def isolated_client(*args, **kwargs):
+        kwargs.pop("proxy", None)
+        kwargs.setdefault("transport", httpx.MockTransport(handler))
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", isolated_client)
+    service = _service(advanced_root, transport=httpx.MockTransport(handler))
+    record = await service.submit({
+        "model_ref": "image-model", "prompts": ["watercolor"],
+        "params": {"reference_urls": [reference]},
+    })
+    await service.wait(record.id)
+    stored = service.get(record.id)
+    assert stored.status == "failed"
+    assert not calls
+    assert stored.results[0].error
+    assert "positional argument" not in stored.results[0].error
 
 
 @pytest.mark.asyncio
@@ -256,3 +317,168 @@ async def test_stream_request_carries_a_stable_session_id(advanced_root):
     await service.wait(record.id)
 
     assert seen and str(seen[0].get("_runtime_session_id", "")).startswith("direct:")
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending,expected", [
+    ("truncated", "failed"),
+    ("empty", "failed"),
+    ("finish", "completed"),
+    ("done", "completed"),
+])
+async def test_direct_text_http_stream_requires_terminal(advanced_root, monkeypatch, ending, expected):
+    from lamtools_core.llm.http_client import CoreHttpLLMClient
+
+    bodies = []
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        if not bodies[-1].get("stream"):
+            return httpx.Response(500, json={"error": "unexpected second request"})
+        events = []
+        if ending != "empty":
+            events.append('data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}')
+        if ending == "finish":
+            events.append('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}')
+        elif ending == "done":
+            events.append("data: [DONE]")
+        return httpx.Response(200, text="\n\n".join(events) + "\n\n",
+                              headers={"content-type": "text/event-stream"})
+
+    monkeypatch.setattr(CoreHttpLLMClient, "_http_client", lambda self, endpoint:
+                        httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    service = _service(advanced_root)
+    record = await service.submit({"model_ref": "text-model", "prompts": ["test"]})
+    await service.wait(record.id)
+    stored = service.get(record.id)
+    assert len(bodies) == 1
+    assert stored.status == expected
+    assert stored.results[0].text == ("" if ending == "empty" else "partial")
+    if expected == "failed":
+        assert stored.results[0].status == "error"
+        assert stored.results[0].error
+    else:
+        assert stored.results[0].status == "ok"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider_local,asset_local,custom_poll", [
+    (False, False, False),
+    (False, True, True),
+    (True, False, True),
+])
+async def test_direct_media_egress_uses_actual_destination(
+    advanced_root, isolated_config_root, monkeypatch, provider_local, asset_local, custom_poll
+):
+    from lamtools_core.config.network import NETWORK_NAMESPACE
+    from lamtools_core.config.settings_store import set_setting
+
+    proxy = "http://127.0.0.1:7890"
+    set_setting(NETWORK_NAMESPACE, {"proxy": proxy, "no_proxy": "poll.example.com"})
+    provider = "http://127.0.0.1:8101/v1" if provider_local else "https://api.example.com/v1"
+    _write_provider(isolated_config_root, "openai", "OpenAI", base_url=provider)
+    asset = "http://127.0.0.1:8102/result.mp4" if asset_local else "https://cdn.example.com/result.mp4"
+    poll = "https://poll.example.com/jobs/{id}"
+    seen = []
+    real_client = httpx.AsyncClient
+
+    def client(*args, **kwargs):
+        actual_proxy = kwargs.pop("proxy", None)
+        assert kwargs.get("trust_env") is False
+        def handler(request):
+            seen.append((request.method, request.url.host, actual_proxy))
+            if request.method == "POST":
+                return httpx.Response(200, json={"id": "job", "status": "processing"})
+            if str(request.url) == asset:
+                assert "authorization" not in request.headers
+                return httpx.Response(200, content=b"video", headers={"content-type": "video/mp4"})
+            return httpx.Response(200, json={"status": "completed", "data": [{"url": asset}]})
+        return real_client(*args, **kwargs, transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    service = _service(advanced_root)
+    params = {"poll_attempts": 1}
+    if custom_poll:
+        params["poll_url"] = poll
+    record = await service.submit({"model_ref": "video-model", "prompts": ["test"], "params": params})
+    await service.wait(record.id)
+    stored = service.get(record.id)
+    assert stored.status == "completed", stored.results[0].error
+    provider_host = "127.0.0.1" if provider_local else "api.example.com"
+    provider_proxy = None if provider_local else proxy
+    assert seen == [
+        ("POST", provider_host, provider_proxy),
+        ("GET", "poll.example.com" if custom_poll else provider_host, None if custom_poll else provider_proxy),
+        ("GET", "127.0.0.1" if asset_local else "cdn.example.com", None if asset_local else proxy),
+    ]
+    assert Path(stored.results[0].files[0]["path"]).read_bytes() == b"video"
+
+
+@pytest.mark.asyncio
+async def test_direct_audio_egress_uses_provider(advanced_root, isolated_config_root, monkeypatch):
+    from lamtools_core.config.network import NETWORK_NAMESPACE
+    from lamtools_core.config.settings_store import set_setting
+    proxy = "http://127.0.0.1:7890"
+    set_setting(NETWORK_NAMESPACE, {"proxy": proxy})
+    _write_model(isolated_config_root, "audio-model", model_id="audio-test", output_type="audio")
+    real_client = httpx.AsyncClient
+    seen = []
+    def client(*args, **kwargs):
+        seen.append(kwargs.pop("proxy", None))
+        return real_client(*args, **kwargs, transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, content=b"audio", headers={"content-type": "audio/mpeg"})))
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    service = _service(advanced_root)
+    record = await service.submit({"model_ref": "audio-model", "prompts": ["test"]})
+    await service.wait(record.id)
+    stored = service.get(record.id)
+    assert stored.status == "completed", stored.results[0].error
+    assert seen == [proxy]
+
+
+@pytest.mark.asyncio
+async def test_direct_video_uses_real_local_proxy(advanced_root, isolated_config_root):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from lamtools_core.config.network import NETWORK_NAMESPACE
+    from lamtools_core.config.settings_store import set_setting
+
+    seen = []
+    class Proxy(BaseHTTPRequestHandler):
+        def reply(self, body, mime):
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append(("POST", self.path, self.headers.get("Authorization")))
+            body = json.dumps({"data": [{"url": "http://cdn.invalid/result.mp4"}]}).encode()
+            self.reply(body, "application/json")
+
+        def do_GET(self):
+            seen.append(("GET", self.path, self.headers.get("Authorization")))
+            self.reply(b"video-fixture", "video/mp4")
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Proxy) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            set_setting(NETWORK_NAMESPACE, {"proxy": f"http://127.0.0.1:{server.server_port}"})
+            _write_provider(isolated_config_root, "openai", "OpenAI", base_url="http://provider.invalid/v1")
+            service = _service(advanced_root)
+            record = await service.submit({"model_ref": "video-model", "prompts": ["test"]})
+            await service.wait(record.id)
+            stored = service.get(record.id)
+            assert stored.status == "completed", stored.results[0].error
+            assert Path(stored.results[0].files[0]["path"]).read_bytes() == b"video-fixture"
+            assert seen == [
+                ("POST", "http://provider.invalid/v1/videos/generations", "Bearer test-key"),
+                ("GET", "http://cdn.invalid/result.mp4", None),
+            ]
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)

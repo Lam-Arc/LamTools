@@ -124,6 +124,8 @@ const loadingSessions = ref(false)
 /* ---- 运行记录 ---- */
 const occurrences = ref<Record<string, Array<{ id: string; status: string; scheduled_at: string; started_at?: string | null; completed_at?: string | null; attempt_count: number; last_error?: string }>>>({})
 const historyLoading = ref(false)
+const historyError = ref('')
+let historyGeneration = 0
 
 /* ---- UiSelect 选项 ---- */
 const scheduleTypeOptions = [
@@ -461,12 +463,18 @@ async function changeStatus(job: CoreArrangeJob, action: 'pause' | 'resume' | 'c
 async function openHistoryTab() {
   formTab.value = 'history'
   if (view.value === 'edit' && editingJob.value) {
+    const jobId = editingJob.value.id
+    const generation = ++historyGeneration
     historyLoading.value = true
+    historyError.value = ''
     try {
-      const items = await durable.listArrangeOccurrences(editingJob.value.id)
-      occurrences.value = { ...occurrences.value, [editingJob.value.id]: items }
-    } catch { /* 记录加载失败不阻塞页面 */ }
-    finally { historyLoading.value = false }
+      const items = await durable.listArrangeOccurrences(jobId)
+      if (generation === historyGeneration) occurrences.value = { ...occurrences.value, [jobId]: items }
+    } catch (cause) {
+      if (generation === historyGeneration) historyError.value = cause instanceof Error ? cause.message : t("读取运行记录失败")
+    } finally {
+      if (generation === historyGeneration) historyLoading.value = false
+    }
   }
 }
 
@@ -815,6 +823,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         <div v-else class="history-panel">
           <p v-if="view === 'create'" class="tab-empty">{{ t("任务创建后，这里会显示每次运行的时间与结果。") }}</p>
           <p v-else-if="historyLoading" class="tab-empty" role="status"><SundayStatus kind="loading">{{ t("读取运行记录…") }}</SundayStatus></p>
+          <div v-else-if="historyError" class="arrange-error sunday-page-status sunday-page-status--error" role="alert">
+            <SundayStatus kind="error">{{ historyError }}</SundayStatus>
+            <button class="btn btn--secondary btn--sm" type="button" @click="openHistoryTab">{{ t("重试") }}</button>
+          </div>
           <p v-else-if="!currentOccurrences || currentOccurrences.length === 0" class="tab-empty"><SundayStatus kind="empty">{{ t("还没有运行记录。") }}</SundayStatus></p>
           <template v-else>
             <div v-for="occ in currentOccurrences" :key="occ.id" class="history-item">
@@ -983,7 +995,7 @@ button { font: inherit; }
 .template-schedule { font-size: 12px; color: color-mix(in srgb, var(--text) 55%, transparent); }
 
 /* ---- 新建 / 编辑 ---- */
-.form-shell { display: grid; gap: var(--space-4); }
+.form-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .form-heading h2 { margin: 0 0 2px; font-size: 17px; font-weight: 700; }
 .form-heading p { margin: 0; font-size: 12.5px; color: color-mix(in srgb, var(--text) 62%, transparent); }
 
@@ -1061,7 +1073,7 @@ button { font: inherit; }
   color: var(--theme-composer-text);
 }
 .schedule-row input[type='date'], .schedule-row input[type='time'], .schedule-row input[type='number'] { width: 120px; padding: 5px var(--space-2); font-size: 12.5px; }
-.schedule-row input[type='text'], .schedule-row input:not([type]) { flex: 1 1 140px; padding: 5px var(--space-2); font-size: 12.5px; }
+.schedule-row input[type='text'], .schedule-row input:not([type]) { min-width: 0; flex: 1 1 140px; padding: 5px var(--space-2); font-size: 12.5px; }
 .schedule-join { font-size: 12.5px; color: color-mix(in srgb, var(--theme-composer-text) 55%, transparent); flex: 0 0 auto; }
 .schedule-select { flex: 0 0 auto; }
 .schedule-row input.schedule-timezone { flex: 0 0 auto; width: 120px; }
@@ -1124,6 +1136,7 @@ button { font: inherit; }
   min-height: 28px;
   border: 0;
   background: transparent;
+  color: var(--theme-composer-text);
   font-size: 12.5px;
 }
 .meta-input { flex: 1 1 120px; border: 0; background: transparent; font-size: 12.5px; }

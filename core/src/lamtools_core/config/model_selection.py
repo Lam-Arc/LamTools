@@ -162,21 +162,9 @@ def resolve_provider_for_model(
     work_root: str | None = None,
     provider_store: ProviderStore | None = None,
 ) -> ProviderConfig | None:
-    """Look up a model's provider by ``provider_id`` then by ``name``.
-
-    A model that names a provider must never be rebound to an unrelated
-    provider; when the named provider is gone the model is simply unusable.
-    """
+    """Resolve a saved provider identity without silently switching endpoints."""
     store = provider_store or ProviderStore()
-    if model.provider_id:
-        provider = store.get_sync(model.provider_id, work_root=work_root)
-        if provider is not None:
-            return provider
-    if model.provider:
-        provider = store.get_sync(model.provider, work_root=work_root)
-        if provider is not None:
-            return provider
-    return None
+    return store.resolve_model_provider(model.provider_id, model.provider, work_root=work_root)
 
 
 def model_is_usable(model: ModelConfig | None, *, work_root: str | None = None) -> bool:

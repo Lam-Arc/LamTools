@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from anyio import CancelScope
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
@@ -354,7 +355,12 @@ class CoreLiveConnection:
             pending = list(self.request_tasks)
             for task in pending:
                 task.cancel()
-            await asyncio.gather(*background, *pending, return_exceptions=True)
+            # An ASGI disconnect can cancel the connection scope while the
+            # child tasks are still rolling back/closing their DB sessions.
+            # Do not propagate that second cancellation through gather; wait
+            # for the already-cancelled tasks to release their resources.
+            with CancelScope(shield=True):
+                await asyncio.gather(*background, *pending, return_exceptions=True)
             self._unsubscribe()
             if self._lossy_merged_count or self._lossy_dropped_count:
                 _trace(
@@ -473,6 +479,8 @@ class CoreLiveConnection:
         if lane == RELIABLE:
             if self._suppress_duplicate_run_item(message):
                 return
+            if message.get("method") == CORE_RUN_ITEM_METHOD and isinstance(message.get("params"), dict):
+                message = {**message, "params": _copy_run_item_params(message["params"])}
             self._retire_pending_progress(message)
             self._control_peak_depth = max(
                 self._control_peak_depth, self.control_outbound.qsize()
@@ -592,6 +600,7 @@ class CoreLiveConnection:
                 continue
             if thread_id and key[0] and key[0] != thread_id:
                 continue
+            _inherit_tool_call_details(message, pending)
             self._outbound_keys.pop(key, None)
             # These references remain in the bounded lossy queue. Do not
             # clear their tombstones; _take_outbound retires them on pop.
@@ -819,7 +828,7 @@ class CoreLiveConnection:
             # subscription.  They are already protocol-shaped notifications
             # from the global sync broadcaster; do not wrap them a second time
             # through event_notification().
-            if isinstance(event, dict) and event.get("method") == "sync/change":
+            if isinstance(event, dict) and event.get("method") in {"sync/change", "settings/changed"}:
                 await self._send(event)
                 continue
             event_method = event.get("method") if isinstance(event, dict) else getattr(event, "method", "")
@@ -895,6 +904,7 @@ class CoreLiveConnection:
         # 客户端看到的顺序不会倒。)
         lane = classify_run_item_delivery(message)
         if lane == RELIABLE:
+            message["params"] = _copy_run_item_params(params)
             # Only this exact item's deltas may be needed before its reliable
             # boundary. Replaceable progress never consumes that queue.
             await self._flush_run_item_buffer(before=message)
@@ -959,6 +969,10 @@ class CoreLiveConnection:
                     prefixes[key] = pending
                 else:
                     _merge_run_item_message(prefix, pending)
+            elif before is not None and _inherit_tool_call_details(before, pending):
+                # The terminal frame now carries the display facts, even if
+                # the lossy queue is full. Do not enqueue stale progress.
+                continue
             else:
                 await self._send(pending)
         for prefix in prefixes.values():
@@ -1331,6 +1345,7 @@ def _normalize_method(method: str) -> str:
     aliases = {
         "thread/resume": "thread.resume",
         "thread/read": "thread.read",
+        "thread/delegations": "thread.delegations",
         "thread/writeReceipts": "thread.writeReceipts",  # user:“全修”+(断线核对只读，不重放写请求)。
         "thread/history": "thread.history",
         "thread/outline": "thread.outline",
@@ -1527,6 +1542,38 @@ def _run_item_identity(message: Mapping[str, Any]) -> tuple[str, str] | None:
     )
 
 
+def _inherit_tool_call_details(
+    terminal: Mapping[str, Any], progress: Mapping[str, Any],
+) -> bool:
+    """Preserve display facts when an unsent call is replaced by its result.
+
+    The terminal owns the result, status, event identity and any explicit
+    values; only missing call details are inherited. Never combine distinct
+    threads/items, or promote a progress frame to reliable traffic.
+    """
+    identity = _run_item_identity(terminal)
+    if identity is None or identity != _run_item_identity(progress):
+        return False
+    target = terminal.get("params", {}).get("payload", {})
+    source = progress.get("params", {}).get("payload", {})
+    if not isinstance(target, dict) or not isinstance(source, Mapping):
+        return False
+    if source.get("kind") != "tool_call" or _run_item_has_delta(progress):
+        return False
+    if target.get("kind") != "tool_result" and not (
+        target.get("kind") == "tool_call"
+        and str(target.get("status") or "").lower() in TERMINAL_RUN_ITEM_STATUSES
+    ):
+        return False
+    target_inner, source_inner = target.get("payload"), source.get("payload")
+    if not isinstance(target_inner, dict) or not isinstance(source_inner, Mapping):
+        return False
+    for key in ("type", "tool_name", "arguments", "input_preview", "summary", "message"):
+        if key in source_inner:
+            target_inner.setdefault(key, source_inner[key])
+    return True
+
+
 def _run_item_has_delta(message: Mapping[str, Any]) -> bool:
     params = message.get("params")
     if not isinstance(params, Mapping):
@@ -1573,6 +1620,10 @@ def classify_run_item_delivery(
         return RELIABLE
     inner = value.get("payload") if isinstance(value.get("payload"), Mapping) else {}
     status = str(value.get("status") or "").strip().lower()
+    # A questionGroup is a decision boundary, not replaceable message progress.
+    # Keep waiting and resolved questions ordered before the turn pause/resume.
+    if inner.get("type") == "questionGroup":
+        return RELIABLE
     if kind in RELIABLE_RUN_ITEM_KINDS or kind in CONTROL_OUTBOUND_RUN_ITEM_KINDS:
         return RELIABLE
     if status in TERMINAL_RUN_ITEM_STATUSES:

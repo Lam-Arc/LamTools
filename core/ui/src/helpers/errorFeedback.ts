@@ -8,11 +8,13 @@ export const feedbackUrl = 'https://github.com/Lam-Arc/LamTools/issues/new'
 export function redactFeedbackError(error: string): string {
   return error
     .replace(/https?:\/\/[^\s<>"']+/gi, '[URL hidden]')
-    .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [hidden]')
-    .replace(/\b(api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|authorization|password|secret|ticket)\b["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;]+)/gi, '$1=[hidden]')
+    .replace(/\b((?:proxy[-_])?authorization|set[-_]cookie|cookie)[ \t]*[:=][ \t]*[^\r\n]*/gi, '$1: [hidden]')
+    .replace(/\bBearer[ \t]+[^\s,;"']+/gi, 'Bearer [hidden]')
+    .replace(/\b((?:x[-_])?api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|client[-_ ]?secret|(?:proxy[-_])?authorization|password|secret|ticket|(?:set[-_])?cookie)\b["']?[ \t]*[:=][ \t]*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;]+)/gi, '$1=[hidden]')
     .replace(/\bsun_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g, '[token hidden]')
     .replace(/\b(?:sk-|ghp_|github_pat_)[A-Za-z0-9_-]+/g, '[token hidden]')
     .replace(/\b[A-Z]:[\\/](?:[^\r\n"'<>|]*?)(?=\s(?:at |failed|error|not found)|[\r\n"'<>|]|$)/gi, '[path hidden]')
+    .replace(/(?:\/(?:home|Users)\/|\/root\/)[^\r\n"'<>|]*?(?=\s(?:at |failed|error|not found)|[,\r\n"'<>|]|$)/g, '[path hidden]')
     .replace(/\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/g, '[email hidden]')
     .slice(0, 5000)
 }

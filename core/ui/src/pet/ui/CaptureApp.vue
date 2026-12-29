@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isInternalSessionId } from '@/sessions/visibility.ts'
 /**
  * 独立截图窗口的根组件：加载静态截图、维持心跳、负责发送与退出。
  *
@@ -7,6 +8,10 @@
  *  页面每秒发一次心跳，宿主看门狗据此判断页面是否还活着。)
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import QuickAnswerCard from './QuickAnswerCard.vue'
+import { useOverlayTheme } from './overlayTheme.ts'
+useOverlayTheme()
+import { createQuickAsk } from '../ping/quickAsk'
 import CaptureEditor, { type CaptureSelectionMeta } from './CaptureEditor.vue'
 import { regionToFrame } from '../capture/geometry.ts'
 import type { CapturedFrame } from '../bridge.ts'
@@ -24,6 +29,7 @@ const props = defineProps<{
   presetRegion?: [number, number, number, number] | null
 }>()
 
+const quickAsk = createQuickAsk()
 const busy = ref(false)
 // 标注层圈选 → 截图内像素；无效或没带选区时为 null，保持 Ping 原来的空框选。
 const initialRegion = computed(() => (
@@ -46,6 +52,7 @@ async function cancel(): Promise<void> {
   if (closing) return
   closing = true
   generation++
+  quickAsk.close()
   activeClient?.close()
   activeClient = null
   busy.value = false
@@ -75,6 +82,11 @@ async function send(payload: { blob: Blob; text: string; meta: CaptureSelectionM
     client = createPetAgentClient(base)
     activeClient = client
     const host = new PetAgentHost(client, config.bindings)
+    if (!host.bindings.ping.sessionId || isInternalSessionId(host.bindings.ping.sessionId)) {
+      await quickAsk.ask(base, payload.text, payload.blob)
+      busy.value = false
+      return
+    }
     const target = await host.pingTarget()
     if (run !== generation) return
     const channel = host.channel(target.projectId || null, target.sessionId)
@@ -140,6 +152,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   generation++
+  quickAsk.close()
   activeClient?.close()
   activeClient = null
   window.removeEventListener('keydown', onKeydown)
@@ -168,6 +181,7 @@ onBeforeUnmount(() => {
       <button v-if="bootError" type="button" class="capture-boot__close" @click="cancel">关闭（Esc）</button>
     </div>
   </div>
+  <QuickAnswerCard :state="quickAsk.state" @close="cancel" />
 </template>
 
 <style scoped>

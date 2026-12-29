@@ -268,6 +268,8 @@
       :data-workflow-composer-has-value="workflowMode ? String(workflowComposerHasValue) : undefined"
       :inert="rightDrawerModal || desktopLeftDrawerOverlayShown || undefined"
       :variant="composerCompact ? 'compact' : 'floating'"
+      :mobile-adaptive="platform === 'mobile' && !workflowMode"
+      :mobile-options-open="mobileComposerOptionsOpen"
       :placeholder="defaultUiText(composerPlaceholder, '输入内容...')"
       :disabled="composerDisabled"
       :action-mode="composerActionMode"
@@ -303,6 +305,9 @@
             @keydown.enter.exact="onComposerEnter"
           ></textarea>
         </slot>
+      </template>
+      <template #attach-button>
+        <slot name="composer-attach-button" />
       </template>
       <template #tools>
         <slot name="composer-tools" />
@@ -423,6 +428,7 @@ const props = withDefaults(
     platform?: string
     /** 输入栏是否收起成单行胶囊（由宿主按“没字、没附件、没在跑、没聚焦”决定）。 */
     composerCompact?: boolean
+    mobileComposerOptionsOpen?: boolean
     storageKey?: string
     density?: 'compact' | 'standard' | 'loose'
     contentWidth?: number

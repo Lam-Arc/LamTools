@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from lamtools_core.config.model_store import OUTPUT_TYPES, ModelConfig, ModelStore, normalize_output_type
-from lamtools_core.config.provider_store import ProviderConfig, ProviderStore
+from lamtools_core.config.provider_store import ProviderStore, resolve_provider_identity
 
 from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID, is_local, managed_identity, managed_model_capability
 from lamtools_core.local_models.catalog import managed_catalog_index
@@ -77,17 +77,14 @@ class DirectCallService:
         root = work_root or self.work_root
         models = ModelStore().list_sync(work_root=root)
         providers = ProviderStore().list_sync(work_root=root)
-        provider_map: dict[str, ProviderConfig] = {}
-        for provider in providers:
-            provider_map[provider.id] = provider
-            provider_map[provider.name] = provider
+        provider_map = {provider.id: provider for provider in providers}
         items: list[dict[str, Any]] = []
         managed = managed_catalog_index(models, provider_map)
         for model in models:
             entry = managed.get(model.id)
             if not (entry.enabled and entry.canonical_id == model.id if entry else model.enabled):
                 continue
-            provider = provider_map.get(model.provider_id) or provider_map.get(model.provider)
+            provider = resolve_provider_identity(provider_map, model.provider_id, model.provider)
             items.append({
                 "model_record_id": model.id,
                 "model_id": model.model_id,
@@ -121,11 +118,11 @@ class DirectCallService:
         model = ModelStore().get_sync(model_ref, work_root=root)
         if model is None:
             raise ValueError(f"模型不存在：{model_ref}")
-        provider = ProviderStore().get_sync(model.provider_id or model.provider, work_root=root)
+        provider = ProviderStore().resolve_model_provider(model.provider_id, model.provider, work_root=root)
         enabled = model.enabled
         if provider and managed_identity(provider.base_url, provider.extra):
             providers = ProviderStore().list_sync(work_root=root)
-            provider_map = {key: item for item in providers for key in (item.id, item.name)}
+            provider_map = {item.id: item for item in providers}
             entry = managed_catalog_index(ModelStore().list_sync(work_root=root), provider_map).get(model.id)
             if entry:
                 enabled = entry.enabled
@@ -140,7 +137,7 @@ class DirectCallService:
 
         output_type = normalize_output_type(model.output_type)
         params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
-        provider = ProviderStore().get_sync(model.provider_id or model.provider, work_root=root)
+        provider = ProviderStore().resolve_model_provider(model.provider_id, model.provider, work_root=root)
 
         record = DirectCallRecord(
             id=uuid.uuid4().hex[:16],
@@ -163,7 +160,7 @@ class DirectCallService:
             raise ValueError("暂时无法占用直调记录，请重试")
         try:
             self.store.save(record)
-            task = asyncio.create_task(self._run(record, model, root))
+            task = asyncio.create_task(self._run_supervised(record, model, root))
         except BaseException:
             lease.release()
             raise
@@ -175,6 +172,23 @@ class DirectCallService:
 
         task.add_done_callback(finished)
         return record
+
+    async def _run_supervised(self, record: DirectCallRecord, model: ModelConfig, work_root: str | None) -> None:
+        try:
+            await self._run(record, model, work_root)
+        except Exception as exc:
+            # A failed history write must not silently leave an abandoned active call.
+            # Never replay provider requests: retain finished results and settle only unfinished items.
+            if not record.finished:
+                record.status = "failed"
+                record.error = f"调用异常：{exc}"
+                record.finished_at = _now()
+                record.results = [
+                    replace(item, status="error", error=record.error) if item.status == "pending" else item
+                    for item in record.results
+                ]
+            # If only the terminal write failed, commit the existing terminal state unchanged.
+            self.store.save(record)
 
     async def _run(self, record: DirectCallRecord, model: ModelConfig, work_root: str | None = None) -> None:
         record.status = "running"
@@ -268,7 +282,29 @@ class DirectCallService:
         }
 
     def get(self, call_id: str) -> DirectCallRecord | None:
-        return self.store.get(call_id)
+        record = self.store.get(call_id)
+        if record is None or record.finished or call_id in self._tasks:
+            return record
+        # Recover only abandoned records whose previous writer registered a lease.
+        # A running writer in another process, or an old unleased record, is not ours.
+        lease = self.store.claim(call_id)
+        if lease is None:
+            return record
+        try:
+            record = self.store.get(call_id)
+            if record is None or record.finished:
+                return record
+            record.status = "failed"
+            record.error = "\u8c03\u7528\u5df2\u4e2d\u65ad\uff0c\u5386\u53f2\u8bb0\u5f55\u672a\u6b63\u5e38\u7ed3\u675f"
+            record.finished_at = _now()
+            record.results = [
+                replace(item, status="error", error=record.error) if item.status == "pending" else item
+                for item in record.results
+            ]
+            self.store.save(record)
+            return record
+        finally:
+            lease.release()
 
     def list_calls(self, *, limit: int = 50, offset: int = 0, output_type: str = "", status: str = "") -> list[dict[str, Any]]:
         return [

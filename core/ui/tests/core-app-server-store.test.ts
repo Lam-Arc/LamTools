@@ -1214,6 +1214,41 @@ describe('core appServer runtime store', () => {
     expect(part?.artifacts?.[0]?.artifact_id).toBe('art-1')
   })
 
+  it('keeps unregistered final message file references from the live event', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: (callbacks) => {
+        onEvent = callbacks.onEvent
+        return fakeClient(async (method) => method === 'thread/resume'
+          ? { snapshot: snapshot(1, 'running') }
+          : {})
+      },
+      scheduleFrame: (callback) => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+    const artifact = {
+      kind: 'file_change', name: 'report 成果.zip', path: 'C:/exports/report 成果.zip',
+      uri: 'C:/exports/report 成果.zip', role: 'reference', availability: 'reference',
+    }
+    onEvent?.({
+      event_id: 'final-file', thread_id: 'thread-1', seq: 2,
+      method: 'core/runItem', created_at: '2026-07-15T00:00:01Z',
+      turn_id: 'turn-1', item_id: 'turn-1:response-0:text',
+      payload: {
+        event_id: 'final-file', thread_id: 'thread-1',
+        turn_id: 'turn-1', item_id: 'turn-1:response-0:text',
+        kind: 'message', status: 'completed',
+        payload: { type: 'agentMessage', content: 'File ready: @"C:/exports/report 成果.zip"', final_response: true, has_tool_calls: false },
+        artifacts: [artifact],
+      },
+    } as CoreAppEvent)
+    frames[0]()
+    const parts = selectChatMessages(runtime.state!).flatMap((message) => message.parts)
+    expect(parts.flatMap((part) => part.artifacts ?? [])).toContainEqual(artifact)
+  })
+
   it('keeps a terminal failure explanation and closes the leftovers', async () => {
     // 2026-10-10：内存不足把会话打断在"写终态"这一步，界面就一直停在运行中。
     // 服务端把失败原因放在终态项的 payload 里，实时路径也必须留下它，而且必须

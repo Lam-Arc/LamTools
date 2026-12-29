@@ -1,28 +1,33 @@
 /**
  * 模型与供应商 · 视觉稿。
  *
- * 用真实的 CoreModelCatalog / CoreSettings 渲染，只把供应商、模型、用量和
+ * 用真实的 CoreModelCatalog 渲染，只把供应商、模型、用量和
  * 连接状态换成假数据；方便在没有后端或不想动真配置时看界面。
  *
- * ?theme=light  浅色
+ * ?theme=dark  深色
  * ?view=group   分组视图
  */
 import { createApp, h, ref } from 'vue'
-import CoreSettings from '@/components/CoreSettings.vue'
+import { createCatalogMutations } from './model-catalog-lab-mutations'
+import CoreModelCatalog from '@/components/CoreModelCatalog.vue'
 import type {
   CoreSettingsModel,
   CoreSettingsModelGroup,
   CoreSettingsProvider,
 } from '@/components/model-catalog/types'
-import { DEFAULT_THEME, themeForMode } from '@/helpers/theme.ts'
-import { THEME_PRESETS } from '@/data/theme-presets.ts'
+import { settingsThemeVars } from '@/helpers/settingsTheme'
+import { setUiLanguage } from '@/i18n'
+import { SUNDAY_LIGHT_THEME, SUNDAY_DARK_THEME, themeToCSSVars } from '@/helpers/theme.ts'
 import '@/styles/variables.css'
 import '@/styles/base.css'
 import '@/styles/layout.css'
 import '@/styles/sunday-controls.css'
 
 const params = new URLSearchParams(location.search)
-const light = params.get('theme') === 'light'
+const light = params.get('theme') !== 'dark'
+const catalogView = ref<'provider' | 'group'>(params.get('view') === 'group' ? 'group' : 'provider')
+const background = ref('')
+const failNext = ref(false)
 
 const providers = ref<CoreSettingsProvider[]>([
   {
@@ -205,6 +210,7 @@ const statuses: Record<string, Record<string, unknown>> = {
 }
 
 const requestRpc = async (method: string, payload?: Record<string, unknown>) => {
+  if (method === 'config.models.background') { if (typeof payload?.model_id === 'string') background.value = payload.model_id; return { model_id: background.value } }
   if (method === 'config.models.usage') return structuredClone(usage)
   if (method === 'config.providers.status') return { providers: statuses, updated_at: new Date().toISOString() }
   if (method === 'config.providers.probe') return { providers: statuses, updated_at: new Date().toISOString() }
@@ -213,96 +219,34 @@ const requestRpc = async (method: string, payload?: Record<string, unknown>) => 
   return {}
 }
 
-const persistCatalog = async (operation: string, payload: Record<string, unknown>) => {
-  if (operation === 'create-provider') {
-    const id = String(payload.name || 'provider').toLowerCase().replace(/\s+/g, '-')
-    providers.value = [...providers.value, {
-      id,
-      name: String(payload.name || id),
-      api_type: String(payload.api_type || 'openai'),
-      base_url: String(payload.base_url || ''),
-      has_api_key: true,
-      extra: (payload.extra as Record<string, unknown>) || {},
-    }]
-    return
-  }
-  if (operation === 'update-provider') {
-    providers.value = providers.value.map(provider => provider.id === payload.provider_id
-      ? { ...provider, name: String(payload.name || provider.name), base_url: String(payload.base_url || provider.base_url), extra: (payload.extra as Record<string, unknown>) || {} }
-      : provider)
-    return
-  }
-  if (operation === 'create-model' || operation === 'update-model') {
-    const id = String(payload.model_record_id || `${payload.provider_id}-${payload.model_id}`)
-    const next = {
-      id,
-      provider_id: String(payload.provider_id || ''),
-      provider_name: providers.value.find(provider => provider.id === payload.provider_id)?.name || '',
-      model_id: String(payload.model_id || ''),
-      display_name: String(payload.display_name || ''),
-      context_window: Number(payload.context_window || 0),
-      max_output_tokens: Number(payload.max_output_tokens || 0),
-      temperature: Number(payload.temperature || 0),
-      thinking_supported: Boolean(payload.thinking_supported),
-      thinking_budget: Number(payload.thinking_budget || 0),
-      capability: String(payload.capability || ''),
-      notes: String(payload.notes || ''),
-      enabled: payload.enabled !== false,
-      is_default: Boolean(payload.is_default),
-      pricing: payload.pricing as Record<string, number> | undefined,
-    }
-    models.value = [...models.value.filter(model => model.id !== id), next]
-    return
-  }
-  if (operation === 'set-model-group-members') {
-    groups.value = groups.value.map(group => group.id === payload.group_id
-      ? { ...group, model_ids: payload.model_ids as string[] }
-      : group)
-    return
-  }
-  if (operation === 'create-model-group') {
-    groups.value = [...groups.value, { id: `g-${groups.value.length + 1}`, name: String(payload.name || ''), model_ids: [], revision: 1 }]
-    return
-  }
-  if (operation === 'update-model-group') {
-    groups.value = groups.value.map(group => group.id === payload.group_id
-      ? { ...group, name: String(payload.name || group.name) }
-      : group)
-  }
-}
+const { persistCatalog, deleteModel, deleteProvider } = createCatalogMutations(models, providers, groups, statuses, () => { if (failNext.value) { failNext.value = false; throw new Error('示例保存失败：请重试') } })
 
-const lightPreset = THEME_PRESETS.find(preset => preset.id === 'sunday') || THEME_PRESETS[0]
-const theme = light ? { ...DEFAULT_THEME, ...themeForMode(lightPreset, 'light') } : DEFAULT_THEME
+const theme = light ? SUNDAY_LIGHT_THEME : SUNDAY_DARK_THEME
+setUiLanguage('zh-CN')
+for (const [key, value] of Object.entries({ ...themeToCSSVars(theme), ...settingsThemeVars(theme) })) document.documentElement.style.setProperty(key, String(value))
+document.documentElement.style.colorScheme = light ? 'light' : 'dark'
 
 createApp({
-  render: () => h('div', { style: 'position:fixed;inset:0' }, [
-    h(CoreSettings, {
+  render: () => h('main', { class: 'model-lab', style: { ...themeToCSSVars(theme), ...settingsThemeVars(theme) } }, [
+    h('header', { class: 'model-lab-chrome' }, [
+      h('a', { href: './coverage.html' }, '‹ 返回体验站'),
+      h('div', [h('strong', '模型与供应商'), h('small', '真实组件 · 隔离示例数据，不请求真实 API')]),
+      h('button', { type: 'button', 'aria-pressed': failNext.value, 'data-model-lab-fail': '', onClick: () => failNext.value = !failNext.value }, failNext.value ? '下次保存失败' : '模拟保存失败'),
+    ]),
+    h(CoreModelCatalog, {
       models: models.value,
       providers: providers.value,
       modelGroups: groups.value,
-      catalogView: params.get('view') === 'group' ? 'group' : 'provider',
-      section: 'models',
-      density: 'standard',
-      theme,
-      themeMode: light ? 'light' : 'dark',
-      effectiveThemeMode: light ? 'light' : 'dark',
-      allowEnvironmentImport: true,
-      commandShellPlatform: 'windows',
+      catalogView: catalogView.value,
+      localEntry: 'hidden',
+      allowEnvironmentImport: false,
       requestRpc,
       persistCatalog,
-      onClose() {},
-      onSectionChange() {},
-      'onUpdate:catalogView'() {},
-      onCreateProvider() {},
-      onUpdateProvider() {},
-      onDeleteModel() {},
-      onSetDefaultModel() {},
-      onCreateModelGroup() {},
-      onUpdateModelGroup() {},
-      onDeleteModelGroup() {},
-      onSetModelGroupMembers() {},
-      onCreateModelWithProvider() {},
-      onImportEnvironment() {},
+      'onUpdate:catalogView': (value: 'group' | 'provider') => catalogView.value = value,
+      onDeleteModel: deleteModel,
+      onDeleteProvider: deleteProvider,
+      onSetDefaultModel: (id: string) => { models.value = models.value.map(model => ({ ...model, is_default: model.id === id })) },
+      onDeleteModelGroup: (id: string) => { groups.value = groups.value.filter(group => group.id !== id) },
     }),
   ]),
 }).mount('#app')

@@ -227,3 +227,37 @@ describe('useComposerLayout', () => {
     document.body.innerHTML = ''
   })
 })
+
+describe('mobile composer corner geometry', () => {
+  it('keeps a fixed isotropic corner for the compact pill, expanded editor and tall decision card', () => {
+    const css = readFileSync(resolve('src/styles/composer-mobile.css'), 'utf8')
+    const block = (selector: string) => css.split(selector + ' {')[1]?.split('}')[0] || ''
+    const prefix = '.workspace-shell--mobile-chat-detail '
+    expect(block(prefix + '.composer-bar--floating.composer-bar--mobile-adaptive')).toContain('border-radius: 26px;')
+    expect(block(prefix + '.composer-bar--floating.composer-bar--mobile-adaptive')).toContain('superellipse(1.4)')
+    expect(block(prefix + '.composer-bar--mobile-adaptive.composer-bar--mobile-expanded')).toContain('border-radius: 24px;')
+    const takeover = block(prefix + '.composer-bar--mobile-adaptive:has(> [data-pending-decision-panel])')
+    expect(takeover).toContain('border-radius: 26px;')
+    expect(takeover).toContain('superellipse(2)')
+    expect(css).not.toMatch(/border-radius:\s*\d+px\s*\/\s*\d+%/)
+  })
+})
+
+describe('mobile approval overflow geometry', () => {
+  it('bounds the takeover independently of its contents and reserves the keyboard and editor', () => {
+    const css = readFileSync(resolve('src/styles/composer-mobile.css'), 'utf8')
+    const panel = css.split('.composer-bar--mobile-adaptive > [data-pending-decision-panel] {')[1]?.split('}')[0] || ''
+    expect(panel).toContain('100dvh - var(--composer-bottom-offset, 0px) - var(--composer-rest-bottom, 16px)')
+    expect(panel).toContain('overflow-y: auto')
+    expect(panel).toContain('overscroll-behavior-y: contain')
+    expect(css).toContain('.pending-decision__details[open]')
+  })
+})
+describe('mobile editor visible viewport', () => {
+  it('preserves the normal editor cap while reducing it for the keyboard, including CodeMirror inline styles', () => {
+    const css = readFileSync(resolve('src/styles/composer-mobile.css'), 'utf8')
+    expect(css).toContain('--mobile-composer-editor-space: max(44px, calc(100dvh - var(--composer-bottom-offset, 0px) - var(--composer-rest-bottom, 16px) - 116px))')
+    expect(css).toContain('max-height: min(190px, var(--mobile-composer-editor-space))')
+    expect(css).toContain('max-height: min(var(--composer-editor-max-height, calc(8 * 1.6em + 16px)), var(--mobile-composer-editor-space)) !important')
+  })
+})

@@ -469,7 +469,7 @@ async function readPreferences() {
   try {
     initialPreferences = props.loadPreferences
       ? await props.loadPreferences()
-      : { permissionPreset: 'ask', instructions: '', memoryEnabled: true }
+      : { permissionPreset: 'auto', instructions: '', memoryEnabled: true }
     preferences.value = { ...initialPreferences }
   } catch (cause) {
     preferenceError.value = cause instanceof Error ? cause.message : String(cause)
@@ -823,11 +823,18 @@ onBeforeUnmount(() => {
   .onboarding-service-fields--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-3); }
   .onboarding-service-fields--compact .onboarding-service-address { grid-column: 1 / -1; }
 }
-.onboarding-card--first .onboarding-form :is(input, textarea) {
+/* Match layout.css's text-field selector specificity; first-run fields use
+   a fixed white surface regardless of the app theme. */
+.onboarding-card--first .onboarding-form :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]), textarea) {
   min-height: var(--interaction-height-lg);
   padding-inline: var(--space-3);
   background: var(--onboarding-white);
   color: var(--onboarding-black);
+  caret-color: currentColor;
+}
+.onboarding-card--first .onboarding-form :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]), textarea)::placeholder {
+  color: #626262;
+  opacity: 1;
 }
 .onboarding-card--first :deep(.ui-select-trigger) {
   min-height: var(--interaction-height-lg);

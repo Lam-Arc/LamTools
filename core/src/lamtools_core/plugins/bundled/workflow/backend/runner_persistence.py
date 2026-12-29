@@ -4,9 +4,11 @@ from __future__ import annotations
 # user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
+import os
 from typing import Any
 from lamtools_core.event.run_item import RunItemEvent, RunItemStatus
 from .durable import WorkflowRunEvent, definition_digest
+from .runner_state import _remaining_steps
 from .models import (
     WorkflowDef,
     WorkflowNode,
@@ -29,6 +31,21 @@ async def _persist_snapshot(
     """Persist the latest resumable state when a store is configured."""
     if runner.snapshot_store is None:
         return
+    active = runner._active_runs.get((thread_id, run_id))
+    context = active.execution_context if active else None
+    root = (context.cwd if context else "") or workflow.work_root
+    policy = {}
+    if context:
+        explicit = context.permissions.get("run_command")
+        allowed = context.permissions.get("allowed_operations")
+        if explicit is None and isinstance(allowed, (list, tuple, set)):
+            explicit = "run_command" in allowed
+        # Preserve denial, and require current authorization for a resumed
+        # restricted run. Never serialize credentials or a reusable grant.
+        policy = {
+            "command_denied": explicit is not None and not bool(explicit),
+            "required": explicit is not None or bool(context.event_metadata.get("permission_policy_required")),
+        }
     await runner.snapshot_store.save(
         thread_id,
         run_id,
@@ -42,6 +59,8 @@ async def _persist_snapshot(
             **({"document": _json_copy(workflow.document)} if workflow.document is not None else {}),
         },
         inputs=inputs,
+        work_root=os.path.abspath(root) if root else "",
+        resume_permission_policy=policy,
     )
 
 
@@ -116,12 +135,7 @@ def _cancelled_result(runner, key: tuple[str, str]) -> WorkflowRunResult:
             state.status = "cancelled"
             state.error = state.error or "cancelled"
             state.finished_at = state.finished_at or runner.clock()
-    remaining = sum(
-        1
-        for node_id in active.order
-        if active.node_states.get(node_id) is not None
-        and active.node_states[node_id].status not in {"done", "skipped", "error"}
-    )
+    remaining = _remaining_steps(active.order, active.node_states)
     return WorkflowRunResult(
         status="cancelled",
         node_states=active.node_states,
@@ -150,7 +164,7 @@ def _paused_result(runner, key: tuple[str, str]) -> WorkflowRunResult:
         node_states=active.node_states,
         values=active.values,
         run_id=key[1],
-        steps_remaining=max(0, len(active.order) - active.steps_taken),
+        steps_remaining=_remaining_steps(active.order, active.node_states),
     )
 
 

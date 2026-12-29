@@ -175,7 +175,7 @@
               <span v-else class="assistant-avatar__initial">{{ assistantInitial }}</span>
             </span>
             <!-- user:“支持自定义 Assistant 显示名称和头像”+(名称/头像来自显示偏好，空值回落默认) -->
-            <span class="assistant-label">{{ assistantDisplayName }}</span>
+            <span class="assistant-label" :title="personalAssistant && assistantLabel !== 'Assistant' ? assistantLabel : undefined">{{ assistantDisplayName }}</span>
             <span
               v-if="assistantTimestamp"
               class="assistant-timestamp"
@@ -201,14 +201,13 @@
               :aria-expanded="isProcessExpanded(msg)"
               @click="emit('toggle-process', msg.id)"
             >
-              <SundayStatusMark class="process-summary-icon" :kind="processBarStatus(msg)" :size="15" />
-              <span v-if="isLiveMessage(msg) && !isInitialWaitingMessage(msg)" class="process-summary-state">
-                <span class="stream-spinner" />
-                <span>{{ liveStatusText(msg) }}</span>
+              <SundayStatusMark class="process-summary-mark" :kind="processBarStatus(msg)" :size="14" />
+              <span v-if="isLiveMessage(msg)" class="process-summary-state">
+                {{ isInitialWaitingMessage(msg) ? modelRequestPhaseLabel(msg) : liveStatusText(msg) }}
               </span>
               <span v-if="isLiveMessage(msg) && liveDetailText(msg)" class="process-summary-detail">{{ liveDetailText(msg) }}</span>
-              <span class="process-summary-icon" :class="processBarStatus(msg)" />
               <span v-if="!isLiveMessage(msg)" class="process-summary-text">{{ processSummary(msg).text }}</span>
+              <ChevronDown class="process-summary-chevron" :size="13" :stroke-width="1.8" aria-hidden="true" />
             </button>
           </div>
 
@@ -271,7 +270,7 @@
 
             <Transition :css="false" @enter="panelEnter" @leave="panelLeave">
             <div
-                  v-if="isProcessExpanded(msg) || isLiveMessage(msg)"
+                  v-if="isProcessExpanded(msg)"
                   class="process-stream"
                   :class="{ 'process-stream--live': isLiveMessage(msg), 'process-stream--complete': !isLiveMessage(msg) }"
                 >
@@ -396,6 +395,7 @@
                           <ProcessMediaPreview
                             v-if="mediaFilesOf(part).length"
                             :files="mediaFilesOf(part)"
+                            :ref="element => registerMediaPreview(element, part)"
                             @preview="(file) => openArtifactPreview(part, file)"
                             @select="(file) => retryArtifactPreview(part, file)"
                           />
@@ -590,6 +590,7 @@
                     <ProcessMediaPreview
                       v-if="mediaFilesOf(group.part).length"
                       :files="mediaFilesOf(group.part)"
+                      :ref="element => registerMediaPreview(element, group.part)"
                       @preview="(file) => openArtifactPreview(group.part, file)"
                       @select="(file) => retryArtifactPreview(group.part, file)"
                     />
@@ -942,6 +943,7 @@
               v-for="part in questionPartsSplit(msg).before"
               :key="questionGroupKey(part)"
               :part="part"
+              :personal="personalAssistant"
               :disabled="decisionsDisabled"
               @submit="onQuestionSubmit"
               @skip="onQuestionSkip(part)"
@@ -986,12 +988,17 @@
               v-for="part in questionPartsSplit(msg).after"
               :key="questionGroupKey(part)"
               :part="part"
+              :personal="personalAssistant"
               :disabled="decisionsDisabled"
               @submit="onQuestionSubmit"
               @skip="onQuestionSkip(part)"
             />
           </div>
 
+          <details v-for="part in personalApprovalReceipts(msg)" :key="part.id" class="personal-approval-receipt">
+            <summary><span>{{ personalApprovalReceiptLabel(part) }}</span><span>{{ decisionTitle(part) }}</span></summary>
+            <p v-if="decisionDetail(part)">{{ decisionDetail(part) }}</p>
+          </details>
           <!-- 本轮 artifact 产出统一挂到消息结尾；父级抑制避免子代理嵌套重复。 -->
           <Transition :css="false" @enter="artifactsEnter" @leave="fadeSlideLeave">
             <ReferenceItems
@@ -1004,7 +1011,8 @@
               side="left"
               :heading="t('本轮产出')"
               :aria-label="t('本轮产出')"
-              fold-all
+              :fold-all="!personalAssistant"
+              :personal="personalAssistant"
             />
           </Transition>
 
@@ -1076,7 +1084,7 @@
 
 <script setup lang="ts">
 import ErrorFeedback from '@/components/ErrorFeedback.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatusMark, { type SundayStatusKind } from '@/components/SundayStatusMark.vue'
 import { referenceSpans } from '@/composer/fileReferences'
 import ReplyReader from './ReplyReader.vue'
 import { canReadReplyLocally } from '@/speech/replyAvailability'
@@ -1090,6 +1098,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, t
 import { gsap } from 'gsap'
 import {
   Check,
+  ChevronDown,
   CircleHelp,
   Copy,
   GitFork,
@@ -1107,6 +1116,7 @@ import {
   // the in-thread card and the composer takeover panel cannot drift apart.
   coreDecisionDetail as decisionDetail,
   coreDecisionKindLabel as decisionKindLabel,
+  coreDecisionIsQuestion,
   coreDecisionOptionResponse as decisionOptionResponse,
   coreDecisionOptions as decisionOptions,
   coreDecisionTitle as decisionTitle,
@@ -1163,6 +1173,7 @@ const props = withDefaults(
   defineProps<{
     /** Single message rendered by this component (stable reference from the projection cache). */
     msg: CoreMessage
+    personalAssistant?: boolean
     assistantLabel?: string
     /** user:“尤其是气泡和玻璃效果”+(展厅在当前实例切换气泡，无须改写会话偏好)。 */
     assistantBubbleAppearance?: 'boxed' | 'plain'
@@ -1314,16 +1325,16 @@ const assistantBubbleFill = computed(() => assistantDisplayPreferences.bubbleAss
 
 const answerBubblesVisible = computed(() => props.assistantBubbleAppearance
   ? props.assistantBubbleAppearance === 'boxed'
-  : assistantDisplayPreferences.bubblesEnabled)
+  : props.personalAssistant || assistantDisplayPreferences.bubblesEnabled)
 const assistantAvatarSrc = computed(() => assistantDisplayPreferences.avatar.trim())
-const assistantAvatarVisible = computed(() => assistantAvatarSrc.value !== '' || answerBubblesVisible.value)
+const assistantAvatarVisible = computed(() => assistantAvatarSrc.value !== '' || (!props.personalAssistant && answerBubblesVisible.value))
 // user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
 // (尺寸直接以 px 生效；圆角率 100 对应 50% 半径＝圆形，0 为方形)
 const assistantAvatarStyle = computed<Record<string, string>>(() => ({
   '--assistant-avatar-size': `${assistantDisplayPreferences.avatarSize}px`,
   '--assistant-avatar-radius': `${assistantDisplayPreferences.avatarRoundness / 2}%`,
 }))
-const assistantDisplayName = computed(() => assistantDisplayPreferences.name.trim() || props.assistantLabel || 'Assistant')
+const assistantDisplayName = computed(() => assistantDisplayPreferences.name.trim() || (props.personalAssistant ? 'Sunday' : props.assistantLabel || 'Assistant'))
 const assistantInitial = computed(() => (assistantDisplayName.value.trim().charAt(0) || 'A').toUpperCase())
 
 /**
@@ -2381,8 +2392,19 @@ function isMergedChecklistPart(part: MessagePart): boolean {
   return metadata.checklist_merged === true
 }
 
+function personalApprovalReceipts(msg: CoreMessage): MessagePart[] {
+  if (!props.personalAssistant) return []
+  return assistantPartsProjection(msg).processParts.filter(part => part.partType === 'decision' && part.status === 'completed' && !coreDecisionIsQuestion(part) && !decisionQuestions(part).length)
+}
+function personalApprovalReceiptLabel(part: MessagePart): string {
+  const answer = part.metadata?.waitingResponse as Record<string, unknown> | undefined
+  const action = answer?.action
+  return action === 'approve' ? t('已批准') : action === 'deny' ? t('已拒绝') : t('审批已处理')
+}
 function processParts(msg: CoreMessage): MessagePart[] {
-  return assistantPartsProjection(msg).processParts
+  const parts = assistantPartsProjection(msg).processParts
+  // Sunday renders live approvals once, from the canonical decision pool.
+  return props.personalAssistant ? parts.filter(part => !(part.partType === 'decision' && ['pending', 'running', 'completed'].includes(part.status) && !coreDecisionIsQuestion(part) && !decisionQuestions(part).length)) : parts
 }
 
 watch(
@@ -2433,7 +2455,20 @@ function systemIcon(msg: CoreMessage): LucideIcon {
 
 function isProcessExpanded(msg: CoreMessage): boolean {
   // During live streaming: auto-expand so user sees process unfolding (like GPT)
-  if (isLiveMessage(msg)) return true
+  if (isLiveMessage(msg)) {
+    // Personal assistant keeps ordinary execution behind its existing live summary.
+    // Interactive, special, failed or paused work always remains fully visible.
+    if (props.personalAssistant && ['idle', 'running'].includes(props.turnStatus || 'idle')) {
+      const parts = processParts(msg)
+      const quiet = parts.length > 0 && parts.every(part =>
+        ['reasoning', 'tool_call', 'tool_result', 'model_text', 'status', 'command_output'].includes(part.partType)
+          && part.status !== 'error'
+          && !isControlTool(part) && !isStandaloneProcessPart(part)
+      )
+      if (quiet) return props.processExpandedIds?.has(msg.id) ?? false
+    }
+    return true
+  }
   // 运行中的回合里，被引导切开的前一段不再是"最后一条回复"（live 落到后一段），
   // 若按完成态折叠，用户正看着的那段过程文字会当场收进卡里——回合还在跑就保持
   // 展开，回合结束后仍旧回落到完成态折叠。
@@ -3541,6 +3576,9 @@ const messageArtifacts = computed<Array<ToolArtifact & { artifact_id?: string }>
   return merged
 })
 
+const artifactLoads = new Map<string, Promise<boolean>>()
+let artifactViewUnmounted = false
+
 async function loadArtifactSource(
   artifact: { uri?: string; path?: string; artifact_id?: string; availability?: string; metadata?: Record<string, unknown> },
   force = false,
@@ -3555,22 +3593,29 @@ async function loadArtifactSource(
     artifactLoadFailed[key] = true
     return false
   }
-  try {
-    const response = await props.transport.request<TransportHttpResponse>({ kind: 'http', method: 'GET', path })
-    if (response.status < 200 || response.status >= 300) {
-      artifactLoadFailed[key] = true
+  const pending = artifactLoads.get(key)
+  if (pending) return pending
+  const task = (async () => {
+    try {
+      const response = await props.transport.request<TransportHttpResponse>({ kind: 'http', method: 'GET', path })
+      if (artifactViewUnmounted) return false
+      if (response.status < 200 || response.status >= 300) {
+        artifactLoadFailed[key] = true
+        return false
+      }
+      if (artifactUrls[key]) URL.revokeObjectURL(artifactUrls[key]!)
+      artifactUrls[key] = URL.createObjectURL(new Blob([Uint8Array.from(response.body)], {
+        type: response.headers['content-type'] || 'application/octet-stream',
+      }))
+      artifactLoadFailed[key] = false
+      return true
+    } catch {
+      if (!artifactViewUnmounted) artifactLoadFailed[key] = true
       return false
     }
-    artifactUrls[key] = URL.createObjectURL(new Blob([Uint8Array.from(response.body)], {
-      type: response.headers['content-type'] || 'application/octet-stream',
-    }))
-    artifactLoadFailed[key] = false
-    return true
-  } catch {
-    // 取不到不等于内容丢了：durable 副本仍在，这里只标记失败让界面给出重试。
-    artifactLoadFailed[key] = true
-    return false
-  }
+  })()
+  artifactLoads.set(key, task)
+  try { return await task } finally { artifactLoads.delete(key) }
 }
 
 /** 引用条目的重试入口：清掉失败标记后强制再取一次。 */
@@ -3582,17 +3627,34 @@ function retryArtifactSource(artifact: Parameters<typeof loadArtifactSource>[0])
 
 // 图片按需取字节：进入视口（或所在过程卡被展开后）才去取，不再在消息变化时把整条
 // 消息的图片一次性拉一遍。没有 IntersectionObserver 的环境（测试/老宿主）退回立即取。
-const pendingImageLoads = new Map<Element, ToolArtifact & { artifact_id?: string }>()
+const pendingImageLoads = new Map<Element, ToolArtifact[]>()
+const mediaPreviewElements = new Map<string, Element>()
 let imageObserver: IntersectionObserver | null = null
 
-function registerImageCard(
+function registerMediaPreview(
   element: Element | { $el?: Element } | null | undefined,
-  artifact: ToolArtifact & { artifact_id?: string },
+  part: MessagePart,
 ): void {
   const target = element instanceof Element ? element : element?.$el
+  const previous = mediaPreviewElements.get(part.id)
+  if (previous && previous !== target) {
+    imageObserver?.unobserve(previous)
+    pendingImageLoads.delete(previous)
+    mediaPreviewElements.delete(part.id)
+  }
   if (!target) return
+  mediaPreviewElements.set(part.id, target)
+  // Only fetch the five displayed cells, and never restart a failed download
+  // on a reactive render. The fallback cell is a deliberate retry action.
+  const artifacts = (part.artifacts || []).filter(isMediaArtifact).slice(0, 5).filter(artifact => {
+    const key = artifactKey(artifact)
+    return key && isImageArtifact(artifact) && !inlineImageDataUrl(artifact)
+      && !artifactUrls[key] && !artifactLoadFailed[key] && !artifactLoads.has(key)
+  })
+  if (!artifacts.length) return
+  const load = (items: ToolArtifact[]) => { for (const item of items) void loadArtifactSource(item) }
   if (typeof IntersectionObserver === 'undefined') {
-    void loadArtifactSource(artifact)
+    load(artifacts)
     return
   }
   if (!imageObserver) {
@@ -3603,11 +3665,11 @@ function registerImageCard(
         imageObserver?.unobserve(observed)
         const pending = pendingImageLoads.get(observed)
         pendingImageLoads.delete(observed)
-        if (pending) void loadArtifactSource(pending)
+        if (pending) load(pending)
       }
     }, { rootMargin: '240px' })
   }
-  pendingImageLoads.set(target, artifact)
+  pendingImageLoads.set(target, artifacts)
   imageObserver.observe(target)
 }
 
@@ -3656,8 +3718,10 @@ function collectLibraryFiledPaths(parts: MessagePart[]): Set<string> {
 }
 
 // 之前这里在消息变化时把整条消息的图片一次性取一遍；被换成引用的图片按需取
-// （见 registerImageCard），这条广播不再需要。
+// （见 registerMediaPreview），这条广播不再需要。
 onBeforeUnmount(() => {
+  artifactViewUnmounted = true
+  mediaPreviewElements.clear()
   imageObserver?.disconnect()
   imageObserver = null
   pendingImageLoads.clear()
@@ -4688,15 +4752,14 @@ function formatSeconds(ms: number): string {
   return String(Math.max(1, Math.round(ms / 1000)))
 }
 
-function processBarStatus(msg: CoreMessage): string {
-  if (isLiveMessage(msg)) return 'part-dot--running'
+function processBarStatus(msg: CoreMessage): SundayStatusKind {
+  if (props.turnStatus === 'paused' && isActiveTurnMessage(msg)) return 'paused'
+  if (isLiveMessage(msg)) return 'loading'
   const parts = processParts(msg)
-  const hasError = parts.some(p => p.status === 'error')
-  if (hasError) return 'part-dot--error'
-  if (answerContent(msg)) return 'part-dot--completed'
+  if (parts.some(p => p.status === 'error')) return 'error'
+  if (answerContent(msg)) return 'success'
   const allDone = parts.every(p => p.status === 'completed' || p.status === 'error' || p.partType === 'text')
-  if (allDone) return 'part-dot--completed'
-  return 'part-dot--running'
+  return allDone ? 'success' : 'notice'
 }
 
 // ── Context tools ──
@@ -5033,3 +5096,12 @@ function formatContextSummary(c: ContextCounts): string {
 }
 </style>
 
+
+<style scoped>
+.personal-approval-receipt { max-width: min(100%,320px); color:color-mix(in srgb,var(--theme-main-text) 75%,transparent); font-size:12px; line-height:1.5; margin-top:6px; }
+.personal-approval-receipt summary { display:flex; align-items:center; gap:8px; min-height:36px; cursor:pointer; border-radius:var(--radius); padding:6px 10px; background:color-mix(in srgb,var(--theme-main-text) 4%,transparent); }
+.personal-approval-receipt summary span:first-child { flex:none; font-weight:600; }
+.personal-approval-receipt summary span:last-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; min-width:0; }
+.personal-approval-receipt[open] summary span:last-child { white-space:normal; overflow-wrap:anywhere; }
+.personal-approval-receipt p { overflow-wrap:anywhere; margin:6px 10px; }
+</style>

@@ -10,7 +10,7 @@ vi.mock('@/transfer/downloadHandoff', () => ({requestLocalModelDownload: vi.fn()
 vi.mock('@/components/model-catalog/localModelArtwork', () => ({modelArt: () => ''}))
 enableAutoUnmount(afterEach)
 const bridge=vi.mocked(splitNative)
-beforeEach(()=>bridge.mockReset().mockResolvedValue({busy:false}))
+beforeEach(()=>{bridge.mockReset().mockResolvedValue({busy:false})})
 const source={provider:'huggingface',repo:'fixture/model',revision:'pinned',url:'https://huggingface.co/fixture/model'}
 const asset={path:'fixture/model.gguf',repositoryPath:'model.gguf',bytes:4,status:'error',error:'fixture admission error'}
 const row:LibraryRecord={ref:'fixture-ref',name:'Fixture',path:asset.path,engine:'llama',configured:false,acquisition:'interrupted',runtimeState:'missing',source,assetFiles:[asset],files:[asset]}
@@ -41,4 +41,31 @@ it('can retry an unassigned file while other files continue, but cannot remove a
   const app=await page({...row,acquisition:'downloading'})
   expect(app.find('[data-local-retry-admission]').exists()).toBe(true)
   expect(app.find('[data-local-remove-interrupted]').exists()).toBe(false)
+})
+
+it('reports retained model files even after the removed record disappears',async()=>{
+  bridge.mockResolvedValue({busy:false,removed:row.ref,deleted:[],retainedCopies:['fixture/locked.gguf']})
+  const app=await page({...row,acquisition:'ready',runtimeState:'stopped'})
+  const deleteButton=app.findAll('.ll-detail button').find(button=>button.text()==='\u5220\u9664\u6a21\u578b\u6587\u4ef6')
+  expect(deleteButton).toBeDefined()
+  await deleteButton!.trigger('click')
+  await app.get('.ll-confirm .btn--primary').trigger('click')
+  await flushPromises()
+  expect(app.emitted('refresh')).toHaveLength(1)
+  await app.setProps({items:[]})
+  expect(app.find('.ll-detail').exists()).toBe(false)
+  expect(app.get('[role="alert"]').text()).toContain('fixture/locked.gguf')
+  expect(app.get('[role="alert"]').text()).toContain('\u5df2\u79fb\u9664\u8bb0\u5f55')
+})
+
+it('keeps error details visible when the removal did not commit',async()=>{
+  bridge.mockImplementation(async()=>{throw new Error('fixture commit failure')})
+  const app=await page({...row,acquisition:'ready',runtimeState:'stopped'})
+  const deleteButton=app.findAll('.ll-detail button').find(button=>button.text()==='\u5220\u9664\u6a21\u578b\u6587\u4ef6')
+  await deleteButton!.trigger('click')
+  await app.get('.ll-confirm .btn--primary').trigger('click')
+  await flushPromises()
+  expect(app.find('.ll-detail').exists()).toBe(true)
+  expect(app.text()).toContain('fixture commit failure')
+  expect(app.emitted('refresh')).toBeUndefined()
 })

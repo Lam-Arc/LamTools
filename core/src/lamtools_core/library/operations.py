@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import sys
+from pathlib import Path
 from typing import Any
 
 from lamtools_core.app.operation_catalog import OperationCatalog, OperationRequest, OperationResult
@@ -55,15 +58,33 @@ LIBRARY_OPERATION_NAMES: tuple[str, ...] = (
 )
 
 
+def _native_index_requested() -> bool:
+    if os.getenv("SUNDAY_LIBRARY_NATIVE_INDEX") == "1":
+        return True
+    # Only a deliberately built candidate Windows package carries this file
+    # beside its own frozen Core. Normal builds and source runs keep the
+    # previous default; the user's profile cannot accidentally switch engines.
+    return bool(getattr(sys, "frozen", False) and
+                Path(sys.executable).resolve().with_name("native-library-index.enabled").is_file())
+
+
 def build_library_service(
     *,
     session_factory: Any,
     write_coordinator: SQLiteWriteCoordinator | None = None,
     data_dir: str | None = None,
+    catalog_roots: tuple[str, ...] | None = None,
 ) -> LibraryFileService:
+    # Candidate opt-in for the existing packaged launcher. Do not start a
+    # scan as part of discovery, and do not change the default release engine
+    # until ordinary-user and full-volume acceptance have passed.
+    if catalog_roots is None and os.name == "nt" and _native_index_requested():
+        from .progressive_inventory import fixed_local_roots
+        catalog_roots = fixed_local_roots()
     store = FileAssetStore(session_factory, write_coordinator)
     provider = EverythingProvider(data_dir=data_dir)
-    return LibraryFileService(store, provider)
+    return LibraryFileService(store, provider, inventory_path=Path(data_dir) / "library" / "inventory.db" if data_dir else None,
+                              catalog_roots=catalog_roots)
 
 
 def register_library_operations(

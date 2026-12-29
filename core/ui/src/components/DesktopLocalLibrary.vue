@@ -29,7 +29,7 @@ async function act(operation:string, data:Record<string,unknown>={}){
     if(!r.cancelled){
       emit('refresh');confirm.value=null
       if(operation==='library_remove')details.value=''
-      if(r.retainedCopies?.length)issue.value=t('已移动模型；原位置仍有副本')+': '+r.retainedCopies.join(', ')
+      if(r.retainedCopies?.length)issue.value=t(operation==='library_remove'?'已移除记录；以下文件未能删除':'已移动模型；原位置仍有副本')+': '+r.retainedCopies.join(', ')
     }
   }catch(e){issue.value=e instanceof Error?e.message:String(e)}
   finally{pending.value=false}
@@ -71,7 +71,7 @@ async function retryAdmission(){
       <p>{{selected.migration.state==='moving'?t('正在移动文件'):selected.migration.state==='complete'?t('移动完成'):t('移动失败')}} · {{size(selected.migration.completedBytes)}} / {{size(selected.migration.totalBytes)}}</p>
       <progress v-if="selected.migration.state==='moving'" :value="selected.migration.completedBytes" :max="selected.migration.totalBytes"/>
       <p v-if="selected.migration.issue">{{selected.migration.issue}}</p>
-      <p v-if="selected.migration.retainedCopies?.length">{{t('原位置仍有副本')}} · {{selected.migration.retainedCopies.join(', ')}}</p>
+      <p v-if="selected.migration.retainedCopies?.length">{{t(selected.migration.state==='error'?'以下文件已保留':'原位置仍有副本')}} · {{selected.migration.retainedCopies.join(', ')}}</p>
     </div>
     <template v-if="['downloading','interrupted'].includes(selected.acquisition||'')">
       <h3>{{t('统一下载')}}</h3>
@@ -90,8 +90,8 @@ async function retryAdmission(){
       <p v-if="managedRefs.includes(selected.ref)">{{t('此模型已加入供应商，请先从供应商移除后再删除模型记录。')}}</p>
     </template>
       <div v-if="confirm" class="ll-confirm" role="alert"><strong>{{confirm==='delete'?t('永久删除此模型的文件？'):t('仅从库中移除这条记录？')}}</strong><p>{{confirm==='delete'?t('共有配套与其他模型的文件将保留。'):t('原始文件不会删除。')}}</p><div class="ll-actions"><button class="btn btn--quiet" @click="confirm=null">{{t('取消')}}</button><button class="btn btn--primary" :disabled="pending" @click="act('library_remove',{deleteFiles:confirm==='delete'})">{{t('确认')}}</button></div></div>
-    <p v-if="issue" role="alert">{{issue}}</p>
   </section>
+  <p v-if="issue" role="alert">{{issue}}</p>
 </section>
 </template>
 <style scoped>

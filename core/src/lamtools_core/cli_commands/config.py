@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from lamtools_core.config.model_store import ModelConfig, ModelStore
-from lamtools_core.config.provider_store import ProviderConfig, ProviderStore
+from lamtools_core.config.provider_store import ProviderConfig, ProviderStore, resolve_provider_identity
 from lamtools_core.config.root import ensure_projects_root
 from lamtools_core.config.settings_store import get_setting
 from lamtools_core.llm.http_client import LLMConfig
@@ -124,25 +124,11 @@ def _provider_extra(provider: ProviderConfig) -> dict[str, Any]:
 
 
 def _resolve_provider_for_model(model: ModelConfig, *, work_root: str | None = None) -> ProviderConfig | None:
-    """Look up a provider by the model's provider_id then by name.
-
-    A model with an explicit provider reference must never be rebound to an
-    unrelated default provider.  The default is only a compatibility fallback
-    for legacy model records that contain no provider identity at all.
-    """
+    """Resolve a saved binding; only entirely anonymous legacy records may default."""
     store = ProviderStore()
     effective_root = work_root if work_root is not None else _model_store_work_root
-    if model.provider_id:
-        provider = store.get_sync(model.provider_id, work_root=effective_root)
-        if provider is not None:
-            return provider
-    if model.provider:
-        provider = store.get_sync(model.provider, work_root=effective_root)
-        if provider is not None:
-            return provider
     if model.provider_id or model.provider:
-        return None
-    # Last resort for legacy records with no provider identity.
+        return store.resolve_model_provider(model.provider_id, model.provider, work_root=effective_root)
     return store.default_sync(work_root=effective_root)
 
 
@@ -180,10 +166,7 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
     store = _get_model_store()
     models = store.list_sync(work_root=effective_root)
     providers = ProviderStore().list_sync(work_root=effective_root)
-    provider_map: dict[str, ProviderConfig] = {}
-    for provider in providers:
-        provider_map[provider.id] = provider
-        provider_map[provider.name] = provider
+    provider_map = {provider.id: provider for provider in providers}
     from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID
     from lamtools_core.local_models.catalog import managed_catalog_index
 
@@ -193,7 +176,7 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
     resolved: list[dict[str, Any]] = []
     for m in models:
         entry = managed.get(m.id)
-        provider = provider_map.get(m.provider_id) or provider_map.get(m.provider) or None
+        provider = resolve_provider_identity(provider_map, m.provider_id, m.provider)
         limits = provider and managed_model_limits(provider.base_url.rstrip("/"), provider.extra, m.model_id)
         window, output = limits or (m.context_window, m.max_output_tokens)
         capability = (provider and managed_model_capability(provider.base_url.rstrip("/"), provider.extra, m.model_id)) or m.resolved_capability

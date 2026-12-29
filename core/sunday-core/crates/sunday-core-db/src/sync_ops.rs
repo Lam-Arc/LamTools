@@ -4,7 +4,7 @@
 
 use crate::pool::{DbEngine, DbError};
 use crate::projector::format_iso_from_sqlite;
-use crate::sessions::build_sync_snapshot_threads;
+use crate::sessions::build_sync_snapshot_threads_conn;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
@@ -187,9 +187,10 @@ pub fn sync_cursors(engine: &DbEngine, req: &Value) -> Result<Value, DbError> {
         .and_then(|v| v.as_str())
         .unwrap_or("");
     engine.read(|conn| {
-        let current = query_current_cursor(conn, ws)?;
-        let oldest = query_oldest_cursor(conn, ws)?;
-        let snapshot_revision = query_snapshot_revision(conn)?;
+        let tx = conn.unchecked_transaction()?;
+        let current = query_current_cursor(&tx, ws)?;
+        let oldest = query_oldest_cursor(&tx, ws)?;
+        let snapshot_revision = query_snapshot_revision(&tx)?;
         Ok(json!({
             "current": current,
             "oldest": oldest,
@@ -226,6 +227,8 @@ pub fn sync_get_change(engine: &DbEngine, req: &Value) -> Result<Value, DbError>
     let now_iso = req.get("now_iso").and_then(|v| v.as_str()).unwrap_or("");
 
     engine.read(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let conn = &*tx;
         let meta_opt: Option<(i64, String, String, String, String, String, String, i64, String)> = conn
             .query_row(
                 "SELECT seq, COALESCE(workspace_id,''), entity_type, COALESCE(event_type,''), \
@@ -313,68 +316,62 @@ pub fn sync_run(engine: &DbEngine, req: &Value) -> Result<Value, DbError> {
     let limit = req.get("limit").and_then(|v| v.as_i64()).unwrap_or(500);
     let now_iso = req.get("now_iso").and_then(|v| v.as_str()).unwrap_or("");
 
-    let (current, oldest, snapshot_revision, changes_opt) = engine.read(|conn| {
-        let cur = query_current_cursor(conn, ws)?;
-        let old = query_oldest_cursor(conn, ws)?;
-        let srev = query_snapshot_revision(conn)?;
-        if let (Some(c), Some(o)) = (cursor_opt, old) {
+    // A single read transaction pins the WAL snapshot, including journal pruning
+    // and concurrent thread/project updates. Do not advertise a cursor from a
+    // different database version than the data in this response.
+    engine.read(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let current = query_current_cursor(&tx, ws)?;
+        let oldest = query_oldest_cursor(&tx, ws)?;
+        let snapshot_revision = query_snapshot_revision(&tx)?;
+
+        if let (Some(c), Some(o)) = (cursor_opt, oldest) {
             if c < o - 1 {
-                return Ok((cur, old, srev, None));
+                return Ok(json!({
+                    "ok": false,
+                    "error": "SYNC_CURSOR_EXPIRED",
+                    "workspace_id": ws,
+                    "workspace_revision": current,
+                    "snapshot_revision": snapshot_revision,
+                    "cursor": current,
+                    "oldest_cursor": o,
+                }));
             }
         }
-        if let Some(c) = cursor_opt {
-            let list = query_list_after(conn, ws, c, limit, now_iso)?;
-            return Ok((cur, old, srev, Some(list)));
-        }
-        Ok((cur, old, srev, Some(Vec::new())))
-    })?;
 
-    if let (Some(c), Some(o)) = (cursor_opt, oldest) {
-        if c < o - 1 {
+        if cursor_opt.is_none() {
+            let snap = build_sync_snapshot_threads_conn(engine, &tx)?;
             return Ok(json!({
-                "ok": false,
-                "error": "SYNC_CURSOR_EXPIRED",
+                "ok": true,
+                "mode": "snapshot",
                 "workspace_id": ws,
                 "workspace_revision": current,
-                "snapshot_revision": snapshot_revision,
+                "snapshot_revision": snap.get("snapshot_revision").and_then(|v| v.as_i64()).unwrap_or(snapshot_revision),
+                "snapshotVersion": current,
                 "cursor": current,
-                "oldest_cursor": o,
+                "projects": snap.get("projects").cloned().unwrap_or_else(|| json!([])),
+                "threads": snap.get("threads").cloned().unwrap_or_else(|| json!([])),
+                "snapshots": [],
+                "messages": [],
             }));
         }
-    }
 
-    if cursor_opt.is_none() {
-        let snap = build_sync_snapshot_threads(engine)?;
-        return Ok(json!({
+        let changes = query_list_after(&tx, ws, cursor_opt.unwrap_or(0), limit, now_iso)?;
+        let next_cursor = changes
+            .last()
+            .and_then(|c| c.get("seq"))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(current);
+        Ok(json!({
             "ok": true,
-            "mode": "snapshot",
+            "mode": "delta",
             "workspace_id": ws,
-            "workspace_revision": snap.get("workspace_revision").and_then(|v| v.as_i64()).unwrap_or(current),
-            "snapshot_revision": snap.get("snapshot_revision").and_then(|v| v.as_i64()).unwrap_or(snapshot_revision),
+            "workspace_revision": current,
+            "snapshot_revision": snapshot_revision,
             "snapshotVersion": current,
-            "cursor": current,
-            "projects": snap.get("projects").cloned().unwrap_or_else(|| json!([])),
-            "threads": snap.get("threads").cloned().unwrap_or_else(|| json!([])),
-            "snapshots": [],
-            "messages": [],
-        }));
-    }
-
-    let changes = changes_opt.unwrap_or_default();
-    let next_cursor = changes
-        .last()
-        .and_then(|c| c.get("seq"))
-        .and_then(|v| v.as_i64())
-        .unwrap_or(current);
-    Ok(json!({
-        "ok": true,
-        "mode": "delta",
-        "workspace_id": ws,
-        "workspace_revision": current,
-        "snapshot_revision": snapshot_revision,
-        "snapshotVersion": current,
-        "cursor": next_cursor,
-        "has_more": next_cursor < current,
-        "changes": changes,
-    }))
+            "cursor": next_cursor,
+            "has_more": next_cursor < current,
+            "changes": changes,
+        }))
+    })
 }

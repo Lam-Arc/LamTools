@@ -7,7 +7,7 @@ from pathlib import Path
 from .checker import check_update
 from .installer import (
     UpdateInstallError, cancel_download, download_identity, managed_update_path,
-    progress_snapshot, restore_verified_download, start_download,
+    progress_snapshot, restore_verified_download, run_installer, start_download,
 )
 
 
@@ -149,7 +149,32 @@ class ManagedUpdate:
             return self._payload(row, spec)
         manager, spec, gid = self._current
         row = await manager.status(gid)
-        return self._payload(row, spec) if row else None
+        if row is None:
+            # A known selection must not fall back to an unrelated legacy
+            # verification receipt when the download controller loses its row.
+            return {"state": "failed", "version": spec["key"],
+                    "name": Path(spec["destination"]).name, "sha256": spec["sha256"],
+                    "received": 0, "total": spec["expected_bytes"], "path": "",
+                    "error": "当前更新下载任务已不存在，请重新下载。"}
+        return self._payload(row, spec)
+
+    async def install(self):
+        # The queue can be downloading (or waiting to start) a different
+        # release while the legacy writer still holds a verified older file.
+        # Serialize the About card's controls; validate the selected identity
+        # again inside the installer's native download gate.
+        async with self._controls:
+            try:
+                snapshot = await self.status()
+            except (ValueError, RuntimeError, OSError, TimeoutError) as exc:
+                raise UpdateInstallError("暂时无法确认更新任务状态，请稍后重试。") from exc
+            if self._current is None:
+                return await asyncio.to_thread(run_installer)
+            if not snapshot or snapshot.get("state") != "verified":
+                raise UpdateInstallError("当前更新尚未完成校验，请继续下载后重试。")
+            _, spec, _ = self._current
+            identity = spec["sha256"], spec["key"], Path(spec["destination"]).name
+            return await asyncio.to_thread(run_installer, expected_identity=identity)
 
     async def cancel(self):
         async with self._controls:

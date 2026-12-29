@@ -43,6 +43,7 @@ class _Session:
     line: int = 0
     pending: asyncio.Task | None = None
     preparation: asyncio.Task | None = None
+    release_pending: asyncio.Task | None = None
     cancelled: bool = False
     # user:“TTS 现在先不用继续推进情感，做流式 TTS”+(正文未结束时允许继续追加；音色和合成参数不变)。
     streaming: bool = False
@@ -212,6 +213,8 @@ class Reader:
                 session.pending.cancel()
             if session.preparation:
                 session.preparation.cancel()
+            if session.release_pending:
+                session.release_pending.cancel()
             if session.use_private_s2 or (session.use_studio and session.line < session.total):
                 asyncio.get_running_loop().run_in_executor(None, self.studio.cancel, session)
         self.session = None
@@ -444,23 +447,46 @@ class Reader:
         self._touch(stream)
         return {"busy": False, "total": stream.total}
 
+    async def _finish_private(self, session: _Session) -> bool:
+        if not session.use_private_s2:
+            return True
+        if session.release_pending is None:
+            session.release_pending = asyncio.create_task(asyncio.to_thread(self.studio.release_finished_private, session))
+        task = session.release_pending
+        # The same bounded pull protocol used for cold rendering also covers
+        # worker shutdown; disconnects cannot cancel or duplicate the job.
+        completed, _ = await asyncio.wait([task], timeout=4)
+        if not completed:
+            return False
+        if task.cancelled():
+            raise ValueError("stale")
+        task.result()
+        return True
+
+    def _retry_pull(self, session: _Session, seq: int):
+        if self.session is not session:
+            return _error("stale")
+        session.cursor = seq
+        self._touch(session)
+        return {"busy": True}
+
     async def _next(self, req: dict):
         session = self.session
         if (session is None or session.key != req["id"] or session.cursor != req["seq"]
                 or session.expires < time.monotonic()):
             return _error("stale")
-        if session.line == session.total:
-            if session.source_open:
-                return {"busy": False, "waiting": True}
-            if session.use_private_s2:
-                await asyncio.to_thread(self.studio.release_finished_private, session)
-                if self.session is not session:
-                    return _error("stale")
-            self._drop()
-            return {"busy": False, "finished": True}
+        if session.line == session.total and session.source_open:
+            return {"busy": False, "waiting": True}
         seq = session.cursor
         session.cursor = -1  # A repeated request cannot queue another render.
         try:
+            if session.line == session.total:
+                if not await self._finish_private(session):
+                    return self._retry_pull(session, seq)
+                if self.session is not session:
+                    return _error("stale")
+                self._drop()
+                return {"busy": False, "finished": True}
             prepared, issue = await self._poll_preparation(session, _PREPARE_PULL_SECONDS)
             if issue:
                 if self.session is session:
@@ -482,13 +508,28 @@ class Reader:
             if not completed:
                 session.cursor = seq
                 return {"busy": True}
-            task, session.pending = session.pending, None
+            task = session.pending
             if session.use_studio:
                 pcm, done = task.result()
                 if done and clause.pause_ms:
                     pcm += bytes(2 * round(engine.RATE * clause.pause_ms / 1000 / session.rate))
             else:
                 pcm, done = task.result(), True
+            # Keep the completed render and its sequence reserved until the
+            # private GPU handoff finishes. A cancelled HTTP pull can retry
+            # the exact same final PCM instead of receiving stale/finished.
+            if done and session.line + 1 == session.total and not session.source_open:
+                if not await self._finish_private(session):
+                    return self._retry_pull(session, seq)
+            session.pending = None
+        except asyncio.CancelledError:
+            # The HTTP caller may disconnect while preparation or rendering
+            # continues. Release this pull's cursor reservation, not the job.
+            # A same-sequence retry consumes the existing pending result.
+            if self.session is session and session.cursor == -1:
+                session.cursor = seq
+                self._touch(session)
+            raise
         except (ValueError, OSError, RuntimeError) as exc:
             if self.session is not session:
                 return _error("stale")
@@ -507,10 +548,6 @@ class Reader:
             session.speech_cues.pop(ordinal, None)
         finished = session.line == session.total and not session.source_open
         if finished:
-            if session.use_private_s2:
-                await asyncio.to_thread(self.studio.release_finished_private, session)
-                if self.session is not session:
-                    return _error("stale")
             self._drop()
         else:
             self._touch(session)

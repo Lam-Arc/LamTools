@@ -47,6 +47,14 @@ describe('MessageView assistant display preferences', () => {
     expect(wrapper.find('.assistant-label').text()).toBe('Assistant')
   })
 
+  it('renders Sunday personal replies as real bubbles without changing the ordinary project default', () => {
+    const personal = mount(MessageView, { props: { msg: message('一段正文。'), transport: createFakeTransport(), personalAssistant: true } })
+    expect(personal.find('.assistant-bubble--boxed').exists()).toBe(true)
+    expect(personal.find('.assistant-avatar').exists()).toBe(false)
+    expect(mountMessage(message('一段正文。')).find('.assistant-bubble--boxed').exists()).toBe(false)
+    personal.unmount()
+  })
+
   it('renders bubbles, custom name and avatar when enabled', () => {
     setAssistantDisplayPreferences({
       bubblesEnabled: true,

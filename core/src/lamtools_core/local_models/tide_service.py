@@ -10,12 +10,15 @@ import tempfile
 
 import httpx
 
+from lamtools_core.async_tasks import finish_on_cancel
+
 from . import tide_compact as t
 from .assets import ARCHIVES, archive_present
 from .binding import LiveEndpoint,LocalModelUnavailableError,local_key,publish
 from .job import ModelJob, lifecycle
 from .device import memory_snapshot
 from .file_verification import Verification
+from .diagnostics import redacted_error_lines
 from .registry_io import write_model_config
 
 
@@ -52,11 +55,13 @@ async def _wait_tide_ready(job: ModelJob, port: int, key: str, model_id: str) ->
             readers = getattr(job, "readers", ())
             if len(readers) > 1:
                 await asyncio.to_thread(readers[1].join, 0.5)
-            captured = getattr(job, "stderr", b"") or getattr(job, "stdout", b"")
-            raw = bytes(captured[-1800:]).decode("utf-8", "replace").strip()
-            if "Sunday Tide: CUDA device unavailable" in raw:
-                raw = "Tide 无法初始化 NVIDIA CUDA 显卡。请检查 Windows 图形设置及笔记本智能显卡切换模式，为 tide.exe 选择高性能独立显卡后重启模型。\n" + raw
-            detail = raw.replace(key, "[已隐藏本机密钥]")
+            known_secrets = (*getattr(job, "diagnostic_secrets", ()), key)
+            errors = redacted_error_lines(getattr(job, "stderr", b""), known_secrets, limit=1800)
+            if not errors:
+                errors = redacted_error_lines(getattr(job, "stdout", b""), known_secrets, limit=1800)
+            detail = "\n".join(errors)
+            if "Sunday Tide: CUDA device unavailable" in detail:
+                detail = "Tide 无法初始化 NVIDIA CUDA 显卡。请检查 Windows 图形设置及笔记本智能显卡切换模式，为 tide.exe 选择高性能独立显卡后重启模型。\n" + detail
             raise ValueError(f"Tide 未能启动（退出码 {code}）。" + ("\n" + detail if detail else ""))
         if job.owns(port):
             try:
@@ -192,6 +197,16 @@ class TideDeployment:
             registered[TIDE_VERIFICATION_REF] = {"engine": "strata", "storage": "", "files": verification.records}
             write_model_config(self.file, json.dumps(registered, ensure_ascii=False))
 
+    async def _close_tide_preparation(self, job: ModelJob) -> None:
+        # A finished converter can still have native handles and log readers
+        # to join. Don't block Core or start the next worker until they close.
+        async def close():
+            await asyncio.to_thread(job.close)
+            if self.job is job:
+                self.job = None
+
+        await finish_on_cancel(close(), name="tide-preparation-close")
+
     async def _prepare_tide_vision(self, control, dlls, picked, progress, verification, env, on_asset):
         # The official sidecar comes from the same pinned CUDA archive as the
         # DLLs. Reuse an exact already-converted projector; otherwise convert
@@ -233,8 +248,7 @@ class TideDeployment:
                                                            error=error, job=job, exit_code=job.process.poll())
                     raise
                 finally:
-                    job.close()
-                    if self.job is job:self.job=None
+                    await self._close_tide_preparation(job)
         return t.VisionAssets(reader,target)
 
     async def _tide_deploy(self, picked, *, previous_ref=None, previous_digest=None, companion_roots=(), library_ref=None, vision_enabled=True):
@@ -311,8 +325,7 @@ class TideDeployment:
                 raise ValueError("无法为所选 .strata 生成 Tide 部署文件。请检查模型是否兼容 Qwen4-35B-A3B，以及模型盘空间。")
             raise ValueError("Compact 准备失败。请检查模型文件和模型盘空间后重试。")
         lifecycle("stop", self.job, reason="prepare_complete", exit_code=0)
-        self.job.close()
-        self.job = None
+        await self._close_tide_preparation(self.job)
         verification.confirm_paths()
         files={k:Path(v).resolve(strict=True) for k,v in json.loads(out.read_text(encoding="utf-8")).items()}
         if set(files)!={"gguf","pack","profile"} or any(not path.is_relative_to(self.weights.resolve()) for path in files.values()):

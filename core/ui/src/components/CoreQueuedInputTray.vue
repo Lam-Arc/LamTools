@@ -21,6 +21,7 @@ const props = defineProps<{
   draft?: string
   canGuide?: boolean
   submittingIds?: Set<string>
+  error?: string
 }>()
 
 const emit = defineEmits<{
@@ -128,6 +129,7 @@ function onDragEnd(): void {
     >
       <ChevronDown :size="12" :stroke-width="2" aria-hidden="true" />
     </button>
+    <p v-if="error" class="core-queue-error" role="alert">{{ error }}</p>
     <div :id="rowsId" class="core-queued-input-rows">
       <div v-if="goal" class="core-queued-goal-row" :data-status="goal.status" role="status">
         <span class="core-queued-goal-icon" aria-hidden="true"><SundayStatusMark :kind="goal.status === 'blocked' ? 'paused' : 'loading'" :size="15" /></span>
@@ -568,4 +570,5 @@ function onDragEnd(): void {
     align-self: flex-end;
   }
 }
+.core-queue-error { margin: 5px 8px; font-size: 12px; color: var(--red, #b64d4d); overflow-wrap: anywhere; }
 </style>

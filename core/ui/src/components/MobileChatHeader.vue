@@ -1,5 +1,5 @@
 <template>
-  <header class="mobile-chat-header" data-mobile-chat-header>
+  <header class="mobile-chat-header" :class="{ 'mobile-chat-header--personal': $slots['personal-status'], 'mobile-chat-header--has-tabs': (props.tabsCount ?? 0) > 0 }" data-mobile-chat-header>
     <!-- user:“左侧返回会话列表，中间会话名称与设备状态，右侧更多菜单”+
          (L2 顶部栏独立成条：返回在左、标题居中、··· 在右，消息区在它下面滚动)。 -->
     <button
@@ -12,7 +12,10 @@
       <ChevronLeft :size="22" :stroke-width="2" aria-hidden="true" />
     </button>
 
-    <div class="mobile-chat-header__body">
+    <div v-if="$slots['personal-status']" class="mobile-chat-header__body mobile-chat-header__body--personal">
+      <slot name="personal-status" />
+    </div>
+    <div v-else class="mobile-chat-header__body">
       <!-- user:“进来页之后要能切、能返回”+(停在某个页面上时，标题写这一页的名字；
            左侧返回键由宿主解释成“先回会话”，再按一次才回列表)。 -->
       <span class="mobile-chat-header__title" data-mobile-chat-header-title>{{ props.pageTitle || props.title || t('新会话') }}</span>
@@ -28,34 +31,36 @@
 
     <!-- user:“会话内右上角有没有标签页抽屉？”+(手机端标签即页面：这枚入口列出全部页面，
          点哪一项就切到哪一页；没有任何页面时不占位置)。 -->
-    <button
-      v-if="(props.tabsCount ?? 0) > 0"
-      type="button"
-      class="mobile-chat-header__button mobile-chat-header__button--tabs"
-      :aria-label="t('标签页')"
-      aria-haspopup="dialog"
-      data-mobile-chat-tabs
-      @click="emit('tabs', $event)"
-    >
-      <Layers :size="20" :stroke-width="1.9" aria-hidden="true" />
-      <span class="mobile-chat-header__badge" data-mobile-chat-tabs-count>{{ props.tabsCount }}</span>
-    </button>
+    <div class="mobile-chat-header__actions">
+      <button
+        v-if="(props.tabsCount ?? 0) > 0"
+        type="button"
+        class="mobile-chat-header__button mobile-chat-header__button--tabs"
+        :aria-label="t('标签页')"
+        aria-haspopup="dialog"
+        data-mobile-chat-tabs
+        @click="emit('tabs', $event)"
+      >
+        <Layers :size="20" :stroke-width="1.9" aria-hidden="true" />
+        <span class="mobile-chat-header__badge" data-mobile-chat-tabs-count>{{ props.tabsCount }}</span>
+      </button>
 
-    <button
-      type="button"
-      class="mobile-chat-header__button"
-      :aria-label="t('会话操作')"
-      aria-haspopup="menu"
-      data-mobile-chat-more
-      @click="emit('more', $event)"
-    >
-      <MoreHorizontal :size="22" :stroke-width="2" aria-hidden="true" />
-    </button>
+      <button
+        type="button"
+        class="mobile-chat-header__button"
+        :aria-label="t('会话操作')"
+        aria-haspopup="menu"
+        data-mobile-chat-more
+        @click="emit('more', $event)"
+      >
+        <MoreHorizontal :size="22" :stroke-width="2" aria-hidden="true" />
+      </button>
+    </div>
   </header>
 </template>
 
 <script setup lang="ts">
-import { ChevronLeft, MoreHorizontal } from 'lucide-vue-next'
+import { ChevronLeft, Layers, MoreHorizontal } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
 
 /**
@@ -86,7 +91,10 @@ const emit = defineEmits<{
 
 <style scoped>
 .mobile-chat-header {
-  display: flex;
+  /* Keep the title on the screen axis even when the right side gains a tab action. */
+  --mobile-header-side: 44px;
+  display: grid;
+  grid-template-columns: var(--mobile-header-side) minmax(0, 1fr) var(--mobile-header-side);
   align-items: center;
   gap: 2px;
   flex: 0 0 auto;
@@ -102,6 +110,11 @@ const emit = defineEmits<{
   color: var(--theme-main-text);
 }
 
+.mobile-chat-header--has-tabs { --mobile-header-side: 90px; }
+.mobile-chat-header__actions { display: flex; justify-content: flex-end; gap: 2px; min-width: 0; }
+
+.mobile-chat-header--personal { border-bottom: 0; padding-top: calc(var(--native-safe-area-top, 0px) + 8px); padding-bottom: 8px; }
+.mobile-chat-header__body--personal { padding: 4px 0 0; }
 .mobile-chat-header__button {
   display: grid;
   place-items: center;
@@ -122,7 +135,6 @@ const emit = defineEmits<{
 
 .mobile-chat-header__body {
   display: flex;
-  flex: 1;
   flex-direction: column;
   align-items: center;
   gap: 1px;

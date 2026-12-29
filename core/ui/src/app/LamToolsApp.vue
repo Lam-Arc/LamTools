@@ -31,7 +31,8 @@
     :class="{
       'workspace-shell--desktop-chat': appRuntime.platform === 'desktop' && !activePluginMode,
       'workspace-shell--mobile-chat-detail': mobileChatHeaderOpen,
-      'workspace-shell--split': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible,
+      'workspace-shell--split': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible && !personalAuxiliaryLayout,
+      'workspace-shell--personal-layout': personalAuxiliaryLayout,
       'workspace-shell--main-replaced': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible && Boolean(workspace.state.mainTab),
       'workspace-shell--browser-live': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible && (workspace.tabs.value.some(e => e.tab.kind === 'browser' && Boolean(e.tab.resource)) || workspace.floats.value.some(f => f.tab.kind === 'browser' && Boolean(f.tab.resource))),
     }"
@@ -57,6 +58,7 @@
     :composer-send-disabled="composerSendDisabled"
     :composer-placeholder="composerPlaceholder"
     :composer-compact="composerCompact"
+    :mobile-composer-options-open="mobileComposerOptionsOpen"
     :composer-action-mode="composerActionMode"
     :composer-hold-enabled="composerHoldEnabled"
     :composer-stop-title="composerStopTitle"
@@ -221,6 +223,7 @@
       <SessionSidebar
         v-else
         :project-groups="sidebarGroups"
+        :protagonist="activePluginMode ? undefined : protagonistSession"
         :has-projects="sidebarHasProjects"
         :project-session-limit="8"
         pin-storage-key="lamtools-core.sidebar.pinned-projects"
@@ -258,13 +261,17 @@
         :title="activeSessionTitle"
         :page-title="mobilePageTitle"
         :tabs-count="mobilePageTabs.length"
-        :project-name="currentProjectGroup?.name"
+        :project-name="isProtagonistSession(activeSessionId || '') ? t('个人助手') : currentProjectGroup?.name"
         :device-label="mobileDeviceLabel"
         :device-state="mobileDeviceState"
         @back="onMobileChatBack"
         @tabs="mobileTabsOpen = true"
         @more="openMobileChatMenu"
-      />
+      >
+        <template v-if="isProtagonistSession(activeSessionId || '') && !mobilePageTitle" #personal-status>
+          <SundayPersonalStatusCard :status="latestStatus" :remote-offline="remoteLinkDown" :awaiting-sub-agents="awaitingSubAgents" :typing="personalAssistantTyping" :tasks="delegatedTasks" :active-tasks="activeDelegatedTasks" :ledger-error="delegationError" :has-more="Boolean(delegationNext)" @refresh="refreshDelegations()" @more="moreDelegations()" @open="selectSession" />
+        </template>
+      </MobileChatHeader>
       <!-- 整版界面：顶部标题跟着切换，返回键就放在标题原来的位置。
            设置 / 插件例外：会话栏已经写着页名并列出分区，标题条整条撤掉，内容独占一页
            （整版界面这一层仍然成立，不会被下面的插件头部顶替）。 -->
@@ -295,6 +302,9 @@
         </div>
       </template>
       <div v-else-if="appRuntime.platform !== 'mobile' && activePluginMode" class="workspace-plugin-header" data-plugin-header></div>
+      <div v-else-if="appRuntime.platform !== 'mobile' && isProtagonistSession(activeSessionId || '')" class="core-personal-status-band">
+        <SundayPersonalStatusCard :status="latestStatus" :remote-offline="remoteLinkDown" :awaiting-sub-agents="awaitingSubAgents" :typing="personalAssistantTyping" :tasks="delegatedTasks" :active-tasks="activeDelegatedTasks" :ledger-error="delegationError" :has-more="Boolean(delegationNext)" @refresh="refreshDelegations()" @more="moreDelegations()" @open="selectSession" />
+      </div>
       <div
         v-else-if="appRuntime.platform !== 'mobile' && activeSessionId"
         class="thread-header"
@@ -302,10 +312,12 @@
         data-region="titlebar"
         @pointerdown="startWindowDragFromBlank"
       >
-        <CoreSessionTitleEditor
-          :title="activeSessionTitle"
-          :rename="renameActiveSession"
-        />
+        <div class="core-project-heading">
+          <span v-if="currentProjectGroup?.name && currentProjectGroup.name !== activeSessionTitle"
+            class="core-project-context" :title="currentProjectGroup.name">{{ currentProjectGroup.name }}</span>
+          <span v-if="currentProjectGroup?.name && currentProjectGroup.name !== activeSessionTitle" class="core-project-separator" aria-hidden="true">/</span>
+          <CoreSessionTitleEditor :title="activeSessionTitle" :rename="renameActiveSession" />
+        </div>
       </div>
     </template>
 
@@ -339,8 +351,9 @@
       <MobileChatList
         v-if="mobileChatListOpen"
         :groups="coreProjectGroups"
+        :protagonist="protagonistSession"
         :active-session-id="sidebarActiveSessionId"
-        :active-project-id="currentProjectGroup?.id"
+        :active-project-id="isProtagonistSession(activeSessionId || '') ? undefined : currentProjectGroup?.id"
         :environment-name="mobileDeviceLabel"
         :pinned-session-ids="pinnedSessionIds"
         @open="openMobileSession"
@@ -432,6 +445,7 @@
             {{ t(emptySessionSlogan) }}
           </h1>
           <CoreRunModeCapsule
+            v-if="canChooseSessionMode(activeSessionId || '')"
             class="empty-session-mode"
             :model-value="activeMode"
             @update:model-value="executionControls.selectMode"
@@ -442,6 +456,9 @@
           :messages="messages"
           :show-empty-state="!historyLoading"
           :assistant-model-labels="assistantModelLabels"
+          :personal-assistant="isProtagonistSession(activeSessionId || '')"
+          :delegations="delegatedTasks" :recent-outcomes="recentDelegationOutcomes"
+          @open-delegation="selectSession"
           :process-expanded-ids="processExpandedIds"
 
           :message-actions="true"
@@ -463,7 +480,17 @@
           @rollback-message="handleRollbackMessage"
           @edit-message="handleEditMessage"
           @open-sub-agent="openSubAgentPane"
-        />
+        >
+          <template #tail>
+            <CorePendingDecisionPanel
+              v-if="isProtagonistSession(activeSessionId || '') && approvalDecisions.length"
+              personal
+              :items="approvalDecisions"
+              :channel-ready="approvalChannelReady"
+              @decision-select="handlePendingDecisionSelect"
+            />
+          </template>
+        </ChatThread>
         <Transition name="thread-jump-latest">
           <button
             v-if="!isEmptySession && !threadScroll.autoFollow.value"
@@ -509,7 +536,7 @@
         <!-- user:“注意出入口，进来页之后要能切、能返回”+(页面从会话栏下面开始，
              返回与标签抽屉都在那条栏上；页内不再压一枚浮动返回键抢内容)。 -->
         <!-- user:“同时开启 browser 时无法切到别的页面”+(保持 CoreWorkspace 常驻并用 v-show 控制显隐，避免切回 Browser 时丢失几何尺寸测量而白屏；整版页面时置 visible=false 让原生网页同步让出层级) -->
-        <CoreWorkspace v-show="splitEnabled && desktopWorkspaceVisible" :controller="workspace" :work-root="splitWorkRoot" :dirty="splitDirtyTabs" @geometry="splitShellStyle = $event">
+        <CoreWorkspace v-show="splitEnabled && desktopWorkspaceVisible" :controller="workspace" :work-root="splitWorkRoot" :dirty="splitDirtyTabs" :personal-layout="personalAuxiliaryLayout" @geometry="splitShellStyle = $event">
         <template #default="{ tab, pane, visible }">
           <CoreSplitContent v-if="tab && !(pane === 'main' && tab.kind === 'agent')" :key="tab.id" :tab="tab" :pane="pane" :visible="visible && splitEnabled && desktopWorkspaceVisible" :controller="workspace" :documents="splitDocuments" :bindings="pageBindings" :browser-tools="browserToolModules" :browser-home-shortcuts="browserHomeShortcuts" :work-root="splitWorkRoot" :transport="transport" :messages="messages" :active-session-id="activeSessionId || ''" :member-statuses="sessionActivity.memberStatuses" :member-status-records="sessionActivity.memberStatusRecords" :durable-records="effectiveSubAgentRecords" :member-wait-known="sessionActivity.memberWaitKnown" :running-member-names="sessionActivity.runningMemberNames" :main-running="activeTurnRunning" @dirty="setSplitDirty" @decision-select="handlePendingDecisionSelect" @open-sub-agent="openSubAgentPane" />
         </template>
@@ -588,7 +615,7 @@
       />
       <CoreProjectPicker
         v-if="showProjectPicker && !activePluginMode"
-        :projects="projects"
+        :projects="ordinaryProjects"
         @select="selectRegisteredProject"
         @cancel="showProjectPicker = false"
       />
@@ -634,6 +661,7 @@
         :editing-id="editingQueuedInputId"
         :can-guide="canGuideQueuedInput"
         :submitting-ids="queueController.submittingItemIds.value"
+        :error="queueController.lastError.value"
         @edit="(item) => handleQueuedInputEdit(item as CoreQueuedInput)"
         @save="(item) => queueController.save(item as CoreQueuedInput)"
         @cancel="queueController.cancelEdit"
@@ -660,6 +688,7 @@
     <template #composer-textarea>
       <CorePendingDecisionPanel
         v-if="composerTakenOver"
+        compact
         :items="approvalDecisions"
         :channel-ready="approvalChannelReady"
         @decision-select="handlePendingDecisionSelect"
@@ -700,6 +729,15 @@
       />
     </template>
 
+    <template v-if="appRuntime.platform === 'mobile'" #composer-attach-button>
+      <AttachmentSourceMenu
+        categorized
+        :disabled="!appRuntime.capabilities.files"
+        @pointerdown.capture="rememberAttachmentSelection"
+        @select="chooseAttachments"
+      />
+    </template>
+
     <template #composer-tools>
       <CoreExecutionControls
         :model-value="selectedModelId"
@@ -723,7 +761,7 @@
 
         @update:permission-preset="executionControls.selectPermissionPreset"
       >
-        <template #leading>
+        <template v-if="appRuntime.platform !== 'mobile'" #leading>
           <AttachmentSourceMenu
             :categorized="appRuntime.platform === 'mobile'"
             :disabled="!appRuntime.capabilities.files"
@@ -772,9 +810,9 @@
        挂在应用层，切会话或删除后自动关闭)。 -->
   <MobileSessionSettings
     v-if="appRuntime.platform === 'mobile'"
-    :open="mobileSessionSettingsOpen"
+    :open="mobileSessionSettingsOpen && !isProtagonistSession(activeSessionId || '')"
     :title="activeSessionTitle"
-    :project-name="currentProjectGroup?.name"
+    :project-name="isProtagonistSession(activeSessionId || '') ? t('个人助手') : currentProjectGroup?.name"
     :device-label="mobileDeviceLabel"
     :device-state="mobileDeviceState"
     :created-at="mobileSessionRecord?.createdAt"
@@ -821,7 +859,7 @@
   <!-- 从方案发起任务前先问清楚：这份方案在哪个项目里开工 / 讨论 / 审查。 -->
   <CoreProjectPicker
     v-if="pendingPlanLaunch"
-    :projects="projects"
+    :projects="ordinaryProjects"
     @select="confirmPlanLaunchProject"
     @cancel="pendingPlanLaunch = null"
   />
@@ -864,8 +902,10 @@ import { t } from '@/i18n/index.ts'
 import { startBrowserAgentBridge } from '@/browser/agentBridge'
 
 import { loadUiLanguage, saveUiLanguage, type UiLanguage } from '@/i18n/index.ts'
+import { usePreferenceSync } from '@/composables/usePreferenceSync.ts'
 // user:“网页收不起来”+(收起/关页由宿主按自己的 key 记账执行，界面这里只发命令)。
-import { invoke } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { deviceFileTransfer } from '@/file-library/device-transfer'
 import {
   computed,
   provide,
@@ -963,6 +1003,8 @@ import ChatOutlineNavigator from '@/components/ChatOutlineNavigator.vue'
 import MobileBottomNav, { type MobileNavKey } from '@/components/MobileBottomNav.vue'
 import MobileChatList from '@/components/MobileChatList.vue'
 import MobileContextPicker from '@/components/MobileContextPicker.vue'
+import SundayPersonalStatusCard from "@/components/SundayPersonalStatusCard.vue"
+import { useSundayDelegations } from "@/composables/useSundayDelegations"
 import MobileChatHeader from '@/components/MobileChatHeader.vue'
 import MobileTabsDrawer from '@/components/MobileTabsDrawer.vue'
 
@@ -1021,6 +1063,7 @@ import type {
 } from '@/components/CoreSettings.vue'
 import SundayLogo from '@/components/SundayLogo.vue'
 import RuntimeChecklistCard from '@/components/RuntimeChecklistCard.vue'
+import { canChooseSessionMode, isProtagonistSession, isProtagonistProject } from "@/projects/sessionArchitecture"
 import SessionSidebar, { type SessionExportFormat } from '@/components/SessionSidebar.vue'
 import WorkspaceShell from '@/components/WorkspaceShell.vue'
 import { useWorkspaceToolModules } from '@/right-sidebar/useWorkspaceToolModules'
@@ -1169,6 +1212,25 @@ const projectClient = appRuntime.projectClient || createCoreProjectClient(transp
 provide('lamtools-reference-transport', transport)
 provide('lamtools-reference-root', () => activeProject.value?.workRoot || '')
 provide('lamtools-reference-notice', (message: string) => setRuntimeStatus(message))
+// Remote deliverables use the established transfer receipt + native save picker.
+// A cancelled picker retains the exact receipt so retry never retransfers bytes.
+const referenceSaveReceipts = new Map<string, { id: string; received: boolean }>()
+provide('sunday-question-submit', async (payload: Parameters<typeof handleQuestionSubmit>[0]) => {
+  if (!isProtagonistSession(activeSessionId.value || '')) throw new Error('会话已切换，请返回 Sunday 后重试')
+  await handleQuestionSubmit(payload)
+})
+provide('sunday-reference-save', async (path: string) => {
+  const peer = appRuntime.capabilities.remote?.peer
+  if (appRuntime.platform !== 'mobile' || !peer) return 'unavailable' as const
+  const source = deviceFileTransfer(invoke, peer)
+  const key = JSON.stringify([peer, path])
+  const attempt = referenceSaveReceipts.get(key) || { id: source.newId(), received: false }
+  referenceSaveReceipts.set(key, attempt)
+  if (!attempt.received) { await source.downloadHost(path, attempt.id, new AbortController().signal); attempt.received = true }
+  const result = await source.save(attempt.id)
+  if (result === 'saved') referenceSaveReceipts.delete(key)
+  return result
+})
 
 const connectionErrorToastGate = createCoreConnectionErrorToastGate({
   isConnected: () => workbench.connectionState.value === 'open',
@@ -1226,6 +1288,7 @@ const activeSessionId = workbench.activeSessionId
 const historyLoadingSessionId = ref<string | null>(null)
 const snapshot = workbench.snapshot
 const lastWorkbenchEvent = workbench.lastEvent
+usePreferenceSync(appRuntime.requestRpc, workbench.connectionState, lastWorkbenchEvent)
 const composerText = workbench.composerText
 const composerCursor = workbench.composerCursor
 const composerTextareaEl = ref<ComposerEditorHandle | null>(null)
@@ -1530,7 +1593,7 @@ async function openLocalModelChat(event: Event) {
     const model = availableModels.value.find(model => !model.catalog_alias_of && model.enabled !== false &&
       providers.has(model.provider_id || '') && model.model_id === item.model)
     if (!model) throw new Error(t('未找到已启用的本地模型，请刷新目录后重试。'))
-    const project = projects.value.find(p => p.id === selectedProjectId.value) || projects.value[0]
+    const project = projects.value.find(p => p.id === selectedProjectId.value) || ordinaryProjects.value[0]
     if (!project) throw new Error(t('请先创建一个项目，再开始对话。'))
     const session = await projectWorkspace.createProjectSession(project.id, { openSession: false })
     if (!session) throw new Error(t('未能创建新会话，请重试。'))
@@ -1647,7 +1710,8 @@ function onAgentBrowserTab(event: Event): void {
   // user:“点 e26 其实**成功开了新标签页**”+(把点击新开的标签放回来源分屏，绑定已创建的原生页)。
   const opener = detail.opener ? splitTabForNative(detail.opener) : undefined
   const url = String(detail.url ?? '')
-  const adopted = workspace.addAgentBrowserTab(url, '', opener)
+  const personalFloat = appRuntime.platform === 'desktop' && isProtagonistSession(activeSessionId.value || '')
+  const adopted = workspace.addAgentBrowserTab(url, '', opener, personalFloat ? 'float' : 'split')
   if (adopted) {
     bindBrowserTab(adopted.id, native)
     // user:“网页搜索时不应该去自动跳到分屏，而是收进标签页抽屉”+(Agent 开的页只进抽屉：
@@ -1661,7 +1725,7 @@ onBeforeUnmount(() => window.removeEventListener('sunday:browser-agent-tab', onA
 
 // Rust 侧关标签 → 收掉对应分屏标签；null 表示这不是 Rust 事件（如占位），直接忽略。
 let stopBrowserClosed: (() => void) | null = null
-void listen<{ tab?: string }>('lamtools://browser-closed', ({ payload }) => {
+if (isTauri()) void listen<{ tab?: string }>('lamtools://browser-closed', ({ payload }) => {
   const native = String(payload?.tab ?? '')
   if (!native) return
   const splitId = splitTabForNative(native)
@@ -1671,7 +1735,7 @@ void listen<{ tab?: string }>('lamtools://browser-closed', ({ payload }) => {
   const entry = workspace.tabs.value.find(item => item.tab.id === splitId)
   if (!place || !entry) return
   workspace.closeTab(place.kind === 'area' ? place.areaId : 'float', entry.tab)
-}).then(unlisten => { stopBrowserClosed = unlisten })
+}).then(unlisten => { stopBrowserClosed = unlisten }).catch(error => console.warn('Browser close event unavailable', error))
 onBeforeUnmount(() => { stopBrowserClosed?.() })
 const showSearch = computed(() => fullAreaView.value === 'search')
 const showArrange = computed(() => fullAreaView.value === 'arrange')
@@ -2133,13 +2197,15 @@ const approvalDecisions = computed(() =>
 const pendingQuestions = computed(() =>
   pendingDecisions.value.filter(item => item.isQuestion),
 )
-const composerTakenOver = computed(() => approvalDecisions.value.length > 0)
+const composerTakenOver = computed(() => !isProtagonistSession(activeSessionId.value || '') && approvalDecisions.value.length > 0)
 const composerPlaceholder = computed(() => (
   activePluginMode.value
     ? readPluginSurface(activePluginSurface.value?.composerPlaceholder, t("输入内容…"))
     : pendingQuestions.value.length > 0
       ? t("有提问待处理")
-      : t("给 Sunday 发送任务...")
+      : isProtagonistSession(activeSessionId.value || '')
+        ? t("给 Sunday 发消息...")
+        : t("给 Sunday 发送任务...")
 ))
 const approvalChannelReady = computed(() => workbench.connectionState.value === 'open')
 
@@ -2349,7 +2415,7 @@ function firstRunDismiss(): void {
 }
 
 const permissionMode = ref<'read_only' | 'limited_edit' | 'full_edit'>('full_edit')
-const defaultPermissionPreset = ref<CorePermissionPreset>('ask')
+const defaultPermissionPreset = ref<CorePermissionPreset>('auto')
 const allowAccessOutsideWorkdir = ref(false)
 /**
  * 每块启动数据是否真的读到过。
@@ -2746,7 +2812,9 @@ function syncLatestActivityMotion(): void {
 
 watch([activeTurnRunning, latestActivityIndicator], syncLatestActivityMotion, { flush: 'post' })
 
-const coreProjectGroups = computed(() => buildCoreProjectGroups(projects.value, coreSessions.value))
+const protagonistSession = computed(() => coreSessions.value.find(s => isProtagonistSession(s.id)))
+const ordinaryProjects = computed(() => projects.value.filter(p => !isProtagonistProject(p.id)))
+const coreProjectGroups = computed(() => buildCoreProjectGroups(ordinaryProjects.value, coreSessions.value.filter(s => !isProtagonistSession(s.id))))
 const showCoreStartPage = computed(() => !activePluginMode.value && !activeSessionId.value)
 /**
  * user:“聊天优先：用户首先看到会话”+
@@ -3032,6 +3100,7 @@ function openMobileProjectMenu(projectId: string, event: Event, revision?: numbe
 // user:“长按置顶、重命名、归档、删除等操作”+(重命名、置顶、导出、删除；
 // 归档/静音需要后端保存会话状态，先不摆一个点了没反应的入口)。
 function openMobileSessionMenu(sessionId: string, event: Event): void {
+  if (isProtagonistSession(sessionId)) return
   const pinned = pinnedSessionIds.value.includes(sessionId)
   openContextMenu({
     event: event as MouseEvent,
@@ -3051,11 +3120,21 @@ function openMobileChatMenu(event: Event): void {
   // 顶栏按钮触发的菜单贴着按钮展开，不跟着点击坐标跑到屏幕外。
   const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   const rect = trigger?.getBoundingClientRect()
+  if (isProtagonistSession(sessionId)) {
+    openContextMenu({
+      event: event as MouseEvent,
+      anchor: rect ? { type: 'rect', left: rect.left, right: rect.right, top: rect.bottom } : undefined,
+      ariaLabel: 'Sunday',
+      items: [{ label: t(mobileComposerOptionsOpen.value ? '收起输入设置' : '输入设置'), action: () => { mobileComposerOptionsOpen.value = !mobileComposerOptionsOpen.value } }, { label: t('导出会话（Markdown）'), action: () => { void exportSession(sessionId, 'markdown') } }],
+    })
+    return
+  }
   openContextMenu({
     event: event as MouseEvent,
     anchor: rect ? { type: 'rect', left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom } : undefined,
     ariaLabel: t('会话操作'),
     items: [
+      { label: t(mobileComposerOptionsOpen.value ? '收起输入设置' : '输入设置'), action: () => { mobileComposerOptionsOpen.value = !mobileComposerOptionsOpen.value } },
       { label: t('会话信息'), action: () => { mobileSessionSettingsOpen.value = true } },
       { label: t('导出会话（Markdown）'), action: () => { void exportSession(sessionId, 'markdown') } },
       { label: t('删除会话'), action: () => deleteMobileSession(sessionId) },
@@ -3076,6 +3155,7 @@ function exportMobileActiveSession(): void {
   if (activeSessionId.value) void exportSession(activeSessionId.value, 'markdown')
 }
 function openMobileRename(sessionId: string): void {
+  if (isProtagonistSession(sessionId)) return
   if (!sessionId) return
   const session = sessions.value.find((item) => item.id === sessionId)
   mobileRenameSessionId.value = sessionId
@@ -3113,7 +3193,7 @@ function onMobileNavSelect(key: MobileNavKey): void {
 }
 const shouldHideComposer = computed(() => Boolean(fullAreaView.value) || showCoreStartPage.value || mobileChatListOpen.value || readPluginSurface(activePluginSurface.value?.hideComposer, false) || Boolean(splitEnabled.value && !workspace.state.hidden && workspace.state.mainTab) || Boolean(appRuntime.platform === 'mobile' && mobilePageId.value))
 const recentCoreProjects = computed<CoreRecentProject[]>(() => {
-  const projectsById = new Map(projects.value.map((project) => [project.id, project]))
+  const projectsById = new Map(ordinaryProjects.value.map((project) => [project.id, project]))
   return recentProjectOpenings.value.flatMap((entry): CoreRecentProject[] => {
     const project = projectsById.get(entry.id)
     return project ? [{ ...entry, name: project.name, workRoot: project.workRoot }] : []
@@ -3127,7 +3207,7 @@ const sidebarHasProjects = computed(() => {
   const sidebar = activePluginSurface.value?.sidebar
   return sidebar
     ? readPluginSurface(sidebar.hasProjects, sidebarGroups.value.length > 0)
-    : projects.value.length > 0
+    : ordinaryProjects.value.length > 0
 })
 const sidebarActiveSessionId = computed(() => {
   const sidebar = activePluginSurface.value?.sidebar
@@ -3226,6 +3306,8 @@ const composerHoldEnabled = computed(() => composerActionMode.value !== 'send')
  *  composerActionMode === 'send' && !composerFocused && !composerText.trim() && 没有待发附件)。
  */
 const composerCompact = computed(() => false)
+const mobileComposerOptionsOpen = ref(false)
+watch(activeSessionId, () => { mobileComposerOptionsOpen.value = false })
 workbench.setShallowThinking(shallowThinkingEnabled.value)
 workbench.setTurnOptionsProvider(async (context) => {
   // user:“做吧”+(在等待插件前固定会话参数，切换聊天不能混入另一会话的模型设置)。
@@ -3291,6 +3373,16 @@ const { activeGoal, goalError, refreshGoal, handleCancelGoal } = useCoreGoals({
   requestRpc: appRuntime.requestRpc,
 })
 const { messages, processExpandedIds, toggleProcess, hasMoreHistory, historyBuffered, loadMoreHistory, loadHistoryAround } = workbench
+const { tasks: delegatedTasks, recentOutcomes: recentDelegationOutcomes, activeTasks: activeDelegatedTasks, error: delegationError, nextBefore: delegationNext, refresh: refreshDelegations, more: moreDelegations } = useSundayDelegations({
+  sessionId: activeSessionId, connection: workbench.connectionState, lastEvent: workbench.lastEvent, lastThreadDeletion: workbench.lastThreadDeletion, requestRpc: workbench.requestRpc,
+})
+const personalAssistantTyping = computed(() => {
+  if (!activeTurnRunning.value) return false
+  const last = messages.value.at(-1)
+  if (last?.role !== 'assistant') return false
+  const answer = last.answerPart
+  return Boolean(answer?.partType === 'model_text' && answer.status === 'running' && answer.content)
+})
 const historyLoading = computed(() => (
   Boolean(activeSessionId.value)
   && historyLoadingSessionId.value === activeSessionId.value
@@ -3309,7 +3401,9 @@ const EMPTY_SESSION_SLOGANS: Record<string, string> = {
   work: '准备好了，随时效劳！',
 }
 const emptySessionSlogan = computed(() => (
-  EMPTY_SESSION_SLOGANS[activeMode.value] || EMPTY_SESSION_SLOGANS.work
+  isProtagonistSession(activeSessionId.value || '')
+    ? '你好，欢迎来到 sunday'
+    : EMPTY_SESSION_SLOGANS[activeMode.value] || EMPTY_SESSION_SLOGANS.work
 ))
 
 const visibleSubmissions = computed(() => liveComposerController.submissions.value.filter(
@@ -3327,6 +3421,15 @@ const workspace = useWorkspace(splitStorageKey, splitWorkRoot, computed(() => ac
   onInsufficient: () => showToast('error', t('当前窗口太小，无法分屏')),
 })
 // user:“搭配这个测评，实现”辅助对话”功能”+(独立侧屏承接自由对话与选文追问，不切换主区会话)。
+// Fold once on entry (including startup), not on every message or reactive
+// update: a user can deliberately reopen any panel while chatting with Sunday.
+if (appRuntime.platform === 'desktop') {
+  watch([() => isProtagonistSession(activeSessionId.value || ''), shellRef], ([personal, shell]) => {
+    if (!personal || !shell) return
+    shell.closeLeftDrawer()
+    workspace.enterPersonalLayout()
+  }, { immediate: true, flush: 'post' })
+}
 const auxiliaryWorkspace = createAuxiliaryWorkspace(workspace, {
   transport, modelId: selectedModelId, models: modelOptions, sourceSessionId: activeSessionId,
   executionModels: availableModels, thinkingMode: selectedThinkingMode, files: appRuntime.capabilities.files, request: appRuntime.request,
@@ -3343,6 +3446,12 @@ function setSplitDirty(id: string, value: boolean) { if (value) splitDirtyTabs.v
 // user:“这是什么情况”+(panes 始终包含 main，只应统计除 main 之外的辅助分屏数量；没有辅助分屏、浮层且主区为 Agent 时不启用分屏宽度锁定，让主区自然铺满 100%)
 const splitPaneCount = computed(() => Object.keys(workspace.state.panes).filter(id => id !== 'main').length)
 const splitEnabled = computed(() => splitPaneCount.value > 0 || workspace.floats.value.length > 0 || Boolean(workspace.state.mainTab))
+// Keep the same chat layout on both sides of the first/last automatic float.
+const personalAuxiliaryLayout = computed(() => appRuntime.platform === 'desktop'
+  && isProtagonistSession(activeSessionId.value || '')
+  && !workspace.state.hidden && desktopWorkspaceVisible.value
+  && splitPaneCount.value === 0 && !workspace.state.mainTab
+  && workspace.floats.value.every(entry => entry.tab.personalAuxiliary))
 // user:“做全”+(从 Study、Workflow 等插件模式进入 Browser 时也能看到标签，回去保留原页面)。
 // user:“会话工具正常用分屏打开，不需要直接切到broswermode”+(插件模式也显示已打开的会话工具分屏)。
 const desktopWorkspaceVisible = computed(() => appRuntime.platform !== 'mobile' && !fullAreaView.value
@@ -3748,8 +3857,8 @@ async function reconcileStartupData(): Promise<void> {
     if (startupLoad.value.projects) loadError.value = null
     // 首屏读到空才没选会话；数据后面才到时补选一次，界面不能停在空会话上。
     if (!activeSessionId.value && !selectedProjectId.value) {
-      if (coreSessions.value[0]) await selectSession(coreSessions.value[0].id)
-      else if (projects.value[0]) selectedProjectId.value = projects.value[0].id
+      if (protagonistSession.value ?? coreSessions.value[0]) await selectSession((protagonistSession.value ?? coreSessions.value[0])!.id)
+      else if (ordinaryProjects.value[0]) selectedProjectId.value = ordinaryProjects.value[0].id
     }
   } finally {
     startupReconcileRunning = false
@@ -3775,10 +3884,10 @@ async function loadInitialData() {
       withRetry(refreshSessions),
     ])
     await withRetry(refreshPluginModes).catch(() => undefined)
-    if (coreSessions.value[0]) {
-      await selectSession(coreSessions.value[0].id)
-    } else if (projects.value[0]) {
-      selectedProjectId.value = projects.value[0].id
+    if (protagonistSession.value ?? coreSessions.value[0]) {
+      await selectSession((protagonistSession.value ?? coreSessions.value[0])!.id)
+    } else if (ordinaryProjects.value[0]) {
+      selectedProjectId.value = ordinaryProjects.value[0].id
     }
     // 还有没读到的：排后台补齐，让「暂时没有」有机会变成「读到了」。
     scheduleStartupReconcile()
@@ -3885,7 +3994,7 @@ function openProjectRename(projectId: string): void {
 
 async function createStartPageSession(): Promise<void> {
   const project = projects.value.find((item) => item.id === selectedProjectId.value)
-    || projects.value[0]
+    || ordinaryProjects.value[0]
   if (!project) return
   selectedProjectId.value = project.id
   rememberRecentProject(project)
@@ -3987,7 +4096,7 @@ async function performDeleteProject(projectId: string, expectedRevision: number)
       workbench.disconnect()
       liveComposerController.resetForThreadChange()
       activeSessionId.value = null
-      if (coreSessions.value[0]) await selectSession(coreSessions.value[0].id)
+      if (protagonistSession.value ?? coreSessions.value[0]) await selectSession((protagonistSession.value ?? coreSessions.value[0])!.id)
     }
   } catch (error) {
     if (error instanceof CoreProjectHttpError && error.status === 409) {
@@ -4038,6 +4147,7 @@ async function saveAgents(content: string) {
 }
 
 async function renameSession(sessionId: string, title: string) {
+  if (isProtagonistSession(sessionId)) return
   const updated = toSession(await requestJson<RawSession>(`/sessions/${encodeURIComponent(sessionId)}`, {
     method: 'PATCH',
     body: { title },
@@ -4163,6 +4273,7 @@ async function exportSession(sessionId: string, format: SessionExportFormat): Pr
 }
 
 function deleteSession(sessionId: string) {
+  if (isProtagonistSession(sessionId)) return
   const session = sessions.value.find((item) => item.id === sessionId)
   const title = session?.title || `Session ${sessionId.slice(0, 8)}`
   askConfirm({
@@ -4199,7 +4310,7 @@ async function selectSession(id: string) {
     const project = typeof workRoot === 'string'
       ? projects.value.find((item) => item.workRoot === workRoot)
       : undefined
-    if (project) {
+    if (project && !isProtagonistProject(project.id)) {
       selectedProjectId.value = project.id
       rememberRecentProject(project)
     }
@@ -4345,10 +4456,13 @@ async function locateMessage(messageId: string): Promise<void> {
 function restoreSessionComposer(id: string) {
   const session = sessions.value.find((item) => item.id === id)
   if (isPluginOwnedSession(session)) return
-  executionControls.restoreControls(readSessionComposerControls(session?.metadata || {}, {
+  const controls = readSessionComposerControls(session?.metadata || {}, {
     defaultPermissionPreset: defaultPermissionPreset.value,
     availableModelIds: availableModels.value.map((model) => model.id),
-  }))
+  })
+  // Sunday has no selectable mode; preserve the last ordinary-session selection.
+  if (isProtagonistSession(id)) delete controls.activeMode
+  executionControls.restoreControls(controls)
   // user:“读入 mode:'auto' 的会话 → 显示工作、且持久化被改为 work”+(上面已经把界面
   // 切成工作，这里把会话存档也改成工作：不然这条会话下一轮仍按智能模式派工)。
   void migrateHiddenSessionRunMode(id)
@@ -5255,7 +5369,7 @@ async function loadPermissionMode() {
       defaultPermissionPreset.value = value.permission_preset
     } else {
       // Accept the legacy policy spelling when present.
-      defaultPermissionPreset.value = value.approval_policy === 'auto_approve' ? 'auto' : 'ask'
+      defaultPermissionPreset.value = value.approval_policy === 'require' ? 'ask' : 'auto'
     }
     allowAccessOutsideWorkdir.value = Boolean(value.allow_access_outside_workdir)
     startupLoad.value.permission = true
@@ -5545,7 +5659,7 @@ async function refreshPluginModes(): Promise<void> {
         workbench.disconnect()
         liveComposerController.resetForThreadChange()
         activeSessionId.value = null
-        if (coreSessions.value[0]) await selectSession(coreSessions.value[0].id)
+        if (protagonistSession.value ?? coreSessions.value[0]) await selectSession((protagonistSession.value ?? coreSessions.value[0])!.id)
       }
     }
   } catch (error) {
@@ -5560,7 +5674,7 @@ async function refreshPluginModes(): Promise<void> {
         workbench.disconnect()
         liveComposerController.resetForThreadChange()
         activeSessionId.value = null
-        if (coreSessions.value[0]) await selectSession(coreSessions.value[0].id)
+        if (protagonistSession.value ?? coreSessions.value[0]) await selectSession((protagonistSession.value ?? coreSessions.value[0])!.id)
       }
     }
   }
@@ -6506,4 +6620,9 @@ onUnmounted(() => {
   }
 }
 
+.core-personal-status-band { display: flex; justify-content: center; flex: 0 0 auto; min-width: 0; margin: 0 auto 8px; width: 100%; }
+.core-project-heading { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.thread-header .core-project-context { margin: 0; flex: 0 1 auto; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--theme-main-text, currentColor) 68%, transparent); font-size: 12px; }
+.thread-header .core-project-separator { margin: 0; flex: none; opacity: .4; }
+.core-project-heading .core-session-title-editor { min-width: 0; flex: 1; }
 </style>

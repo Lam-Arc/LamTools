@@ -2848,6 +2848,7 @@ class CoreLoopKernel:
         # separate done chunk (audit 10 S3). Track it so the stream-ended
         # fallback below still reports the real finish reason + usage.
         stream_finish_reason: str | None = None
+        stream_done = False
         terminal_tool_calls: list[LLMToolCall] = []
         provider_state: Any = None
         cache_diagnostic_route: dict[str, Any] | None = None
@@ -3071,6 +3072,7 @@ class CoreLoopKernel:
                     if event.tool_calls:
                         terminal_tool_calls = event.tool_calls
                 elif event.kind == "done":
+                    stream_done = True
                     # [DONE] is the transport terminator. Keep final tool
                     # calls, then finalize once after the stream loop.
                     if event.tool_calls:
@@ -3090,7 +3092,15 @@ class CoreLoopKernel:
         finally:
             await stream.aclose()
 
-        # Stream ended without a done event — build response from accumulated data
+        # A clean HTTP EOF is also possible when a gateway drops a stream.
+        # Never interpret unterminated tool fragments as executable calls.
+        # Keep compatibility with text-only adapters that end with reported
+        # usage but no explicit finish; usage alone cannot authorize tools.
+        if not stream_done and not stream_finish_reason and (
+            pending_tool_calls or terminal_tool_calls
+            or ((accumulated or thinking) and pending_usage is None)
+        ):
+            raise ModelCallError("Model stream ended before a completion signal; retry the interrupted turn")
         merged_tool_calls = terminal_tool_calls or (
             resolve_tool_calls(
                 pending_tool_calls,

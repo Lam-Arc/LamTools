@@ -137,3 +137,36 @@ it('automatically includes the current redacted worker diagnostics in the editab
     expect(openExternalUrl).not.toHaveBeenCalled()
   } finally { wrapper.unmount() }
 })
+
+
+it('redacts credential headers and Linux home paths in the actual diagnostic feedback draft', async () => {
+  const wrapper = mount(ErrorFeedback, { props: { area: 'Network / Provider', error: 'HTTP 401: authorization failed',
+    diagnostics: [
+      'Authorization: Basic Zml4dHVyZS1jcmVkZW50aWFs',
+      'Cookie: session=fixture-session-value; other=fixture-cookie-value',
+      'Set-Cookie: session=fixture-set-cookie; Secure; HttpOnly',
+      JSON.stringify({ client_secret: 'fixture-client-secret', authorization: 'Basic fixture-basic-json', cookie: 'fixture-json-cookie', x_api_key: 'fixture-x-api-key' }),
+      'File "/home/fixture-person/work/private.py", line 42',
+      'Proxy-Authorization: Digest username=fixture-digest-user, response=fixture-digest-value',
+      'request header Cookie: session=fixture-inline-cookie; other=fixture-inline-other',
+      'Cookie:',
+      'Authorization=Basic fixture-basic-equals',
+      'api_key=',
+      'stderr: GPU backend unavailable',
+      'Basic model loading failed',
+    ].join('\n') }, attachTo: document.body })
+  try {
+    await wrapper.get('.error-feedback-trigger').trigger('click')
+    await flushPromises()
+    const draft = document.querySelector<HTMLTextAreaElement>('dialog[open] textarea')!.value
+    for (const secret of ['Zml4dHVyZS1jcmVkZW50aWFs', 'fixture-session-value', 'fixture-cookie-value', 'fixture-set-cookie', 'fixture-client-secret', 'fixture-basic-json', 'fixture-json-cookie', 'fixture-x-api-key', 'fixture-person', 'private.py', 'fixture-digest-user', 'fixture-digest-value', 'fixture-inline-cookie', 'fixture-inline-other', 'fixture-basic-equals']) {
+      expect(draft, 'leaked ' + secret).not.toContain(secret)
+    }
+    expect(draft).toContain('HTTP 401: authorization failed')
+    expect(draft).toContain('line 42')
+    expect(draft).toContain('GPU backend unavailable')
+    expect(draft).toContain('Basic model loading failed')
+    expect(copyText).not.toHaveBeenCalled()
+    expect(openExternalUrl).not.toHaveBeenCalled()
+  } finally { wrapper.unmount() }
+})

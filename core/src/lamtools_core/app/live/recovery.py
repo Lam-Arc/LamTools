@@ -321,6 +321,7 @@ async def recover_stale_active_turns(*, context: "CoreLiveContext") -> int:
                 context=context,
                 thread_id=thread_id,
                 verdict_for=_verdict_for,
+                all_stale_turns=True,
             )
 
         try:
@@ -332,7 +333,8 @@ async def recover_stale_active_turns(*, context: "CoreLiveContext") -> int:
             await _arm_pending_memory_resume(
                 context=context, thread_id=thread_id, state=state, verdict=state_verdict
             )
-        for turn_id, event in items:
+        closed_turn_ids = list(dict.fromkeys(turn_id for turn_id, _ in items))
+        for turn_id in closed_turn_ids:
             if not from_record:
                 # Only a turn we closed ourselves needs the state reconciled to
                 # "cancelled"; a verdict that came from the state must not be
@@ -346,11 +348,12 @@ async def recover_stale_active_turns(*, context: "CoreLiveContext") -> int:
                         "[live:recover] runtime-state reconcile failed thread_id=%s turn_id=%s",
                         thread_id, turn_id,
                     )
+        for _, event in items:
             try:
                 await context.hub.publish(event)
             except BaseException:
                 pass
-        recovered += len(items)
+        recovered += len(closed_turn_ids)
     if recovered:
         _logger.info(
             "[live:recover] recovered %d stale active turn(s) after unexpected shutdown",

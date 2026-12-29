@@ -110,7 +110,7 @@ async def test_peak_concurrency_never_exceeds_configured_limit() -> None:
     kwargs: dict[str, Any] = {"claim_limit": 10, "clock": lambda: NOW, "poll_interval": 0.01}
     if "max_active_jobs" in inspect.signature(ArrangeRunner.__init__).parameters:
         kwargs["max_active_jobs"] = 3
-    runner = ArrangeRunner(store, executor, **kwargs)
+    runner = ArrangeRunner(store, executor, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}", **kwargs)
     try:
         for _ in range(5):
             await runner.run_due_once()
@@ -147,7 +147,7 @@ async def test_pausing_a_running_job_keeps_it_paused() -> None:
         await blocker.wait()
         return {"status": "ok"}
 
-    runner = ArrangeRunner(store, executor, clock=lambda: NOW, poll_interval=0.01)
+    runner = ArrangeRunner(store, executor, clock=lambda: NOW, poll_interval=0.01, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
     catalog = OperationCatalog()
     catalog.register("turn.start", lambda request: OperationResult(name=request.name, payload={}))
     register_durable_operations(
@@ -156,6 +156,7 @@ async def test_pausing_a_running_job_keeps_it_paused() -> None:
         arrange_manager=manager,
         wake_runner=runner.wake,
         cancel_running=runner.cancel,
+        interrupt_running=runner.interrupt,
     )
 
     job = await _create_routine(manager)
@@ -215,7 +216,7 @@ async def test_stale_execution_cannot_write_checkpoint_of_new_execution() -> Non
             await finish_current.wait()
         return {"status": "ok"}
 
-    runner = ArrangeRunner(store, executor, clock=lambda: clock["now"], lease_seconds=5, poll_interval=0.01)
+    runner = ArrangeRunner(store, executor, clock=lambda: clock["now"], lease_seconds=5, poll_interval=0.01, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
     job = await _create_routine(manager)
 
     assert await runner.run_due_once() == 1
@@ -412,7 +413,7 @@ async def test_arrange_loop_survives_transient_database_failure() -> None:
         executed.append(job.id)
         return {"status": "ok"}
 
-    runner = ArrangeRunner(store, executor, clock=lambda: NOW, poll_interval=0.05)
+    runner = ArrangeRunner(store, executor, clock=lambda: NOW, poll_interval=0.05, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
     await _create_routine(manager)
     await runner.start()
     try:
@@ -435,7 +436,7 @@ async def test_arrange_loop_survives_transient_database_failure() -> None:
 async def test_arrange_and_observer_expose_live_health_snapshot(tmp_path: Path) -> None:
     """后台循环必须暴露可查询的健康快照，而不是只看 HTTP 是否存活。"""
     store = InMemoryArrangeStore()
-    runner = ArrangeRunner(store, lambda job: {"status": "ok"}, clock=lambda: NOW)
+    runner = ArrangeRunner(store, lambda job: {"status": "ok"}, clock=lambda: NOW, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
     await _create_routine(ArrangeManager(store))
 
     runner_health = getattr(runner, "health", None)

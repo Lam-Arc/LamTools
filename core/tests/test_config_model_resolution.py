@@ -779,3 +779,140 @@ class TestExternalConfigChangeNotices:
         rendered = str(notices)
         assert "sk-secret-value" not in rendered
         assert "sk-other-secret" not in rendered
+
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("existing", [True, False])
+    async def test_external_settings_edit_immediately_after_own_write(self, isolated_config_root, existing):
+        from lamtools_core.config.settings_store import get_setting, set_setting
+        if existing:
+            set_setting("core.imagegen", {"enabled": False})
+            get_setting("core.imagegen")
+        else:
+            get_setting("core.imagegen")
+        set_setting("core.imagegen", {"enabled": False})
+        path = isolated_config_root / "settings.jsonc"
+        path.write_text('{"core":{"imagegen":{"enabled":true,"model":"changed"}}}', encoding="utf-8")
+        assert get_setting("core.imagegen") == {"enabled": True, "model": "changed"}
+        catalog = build_config_operation_catalog()
+        result = await catalog.execute("config.notices.drain", {})
+        assert result.status == "ok"
+        assert [n["change"] for n in result.payload["notices"]] == ["modified"]
+        assert (await catalog.execute("config.notices.drain", {})).payload["notices"] == []
+
+    def test_atomic_same_size_model_replacement_reloads_and_notifies(self, isolated_config_root):
+        import os
+        from lamtools_core.config.model_store import ModelStore
+        _write_provider(isolated_config_root, "p1", name="P1")
+        _write_model(isolated_config_root, "model-a", provider_id="p1", provider_name="P1", display_name="Old")
+        store = ModelStore()
+        assert store.get_sync("model-a").display_name == "Old"
+        target = isolated_config_root / "models" / "model-a.jsonc"
+        before = target.stat()
+        replacement = target.with_suffix(".tmp")
+        replacement.write_bytes(target.read_bytes().replace(b'"Old"', b'"New"'))
+        os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+        os.replace(replacement, target)
+        assert target.stat().st_size == before.st_size
+        assert target.stat().st_mtime_ns == before.st_mtime_ns
+        assert target.stat().st_ino != before.st_ino
+        assert store.get_sync("model-a").display_name == "New"
+        assert [n["change"] for n in drain_config_change_notices()] == ["modified"]
+        assert drain_config_change_notices() == []
+
+
+    @pytest.mark.parametrize("kind", ["provider", "model"])
+    def test_project_switch_does_not_report_config_changes(self, isolated_config_root, tmp_path, kind):
+        from lamtools_core.config.model_store import ModelStore
+        from lamtools_core.config.provider_store import ProviderStore
+        a = tmp_path / "project_a"
+        b = tmp_path / "project_b"
+        store = ProviderStore() if kind == "provider" else ModelStore()
+        def write(root, name):
+            if kind == "provider":
+                _write_provider(root, name, name=name)
+            else:
+                _write_model(root, name, provider_id="p1", provider_name="P1")
+        write(isolated_config_root, "global")
+        write(a / ".lam" / "config", "a")
+        write(b / ".lam" / "config", "b")
+        for project in (a, b, None, a, b, None):
+            ids = [x.id for x in store.list_sync(work_root=str(project) if project else None)]
+            assert "global" in ids
+            assert ("a" in ids) == (project == a)
+            assert ("b" in ids) == (project == b)
+            assert drain_config_change_notices() == []
+        # A real global edit appears once across all sessions, not once per scope.
+        if kind == "provider":
+            _write_provider(isolated_config_root, "global", name="changed")
+        else:
+            _write_model(isolated_config_root, "global", provider_id="p1", provider_name="P1", display_name="changed")
+        for project in (a, b, None, a):
+            store.list_sync(work_root=str(project) if project else None)
+        assert [(n["name"], n["change"]) for n in drain_config_change_notices()] == [("global", "modified")]
+
+    @pytest.mark.parametrize("kind", ["provider", "model"])
+    def test_project_directory_appears_and_disappears_while_other_project_active(self, isolated_config_root, tmp_path, kind):
+        from lamtools_core.config.model_store import ModelStore
+        from lamtools_core.config.provider_store import ProviderStore
+        a = tmp_path / "project_a"
+        b = tmp_path / "project_b"
+        store = ProviderStore() if kind == "provider" else ModelStore()
+        root = a / ".lam" / "config"
+        store.list_sync(work_root=str(a))
+        store.list_sync(work_root=str(b))
+        assert drain_config_change_notices() == []
+        if kind == "provider":
+            _write_provider(root, "new", name="new")
+            path = root / "providers" / "new.jsonc"
+        else:
+            _write_model(root, "new", provider_id="p1", provider_name="P1")
+            path = root / "models" / "new.jsonc"
+        store.list_sync(work_root=str(b))
+        assert drain_config_change_notices() == []
+        store.list_sync(work_root=str(a))
+        assert [(n["name"], n["change"]) for n in drain_config_change_notices()] == [("new", "added")]
+        store.list_sync(work_root=str(b))
+        assert drain_config_change_notices() == []
+        path.unlink()
+        path.parent.rmdir()
+        store.list_sync(work_root=str(a))
+        assert [(n["name"], n["change"]) for n in drain_config_change_notices()] == [("new", "removed")]
+
+    def test_settings_paths_are_independently_observed(self, tmp_path):
+        from lamtools_core.config.settings_store import get_setting
+        a = tmp_path / "a.jsonc"
+        b = tmp_path / "b.jsonc"
+        for p in (a, b):
+            p.write_text('{"core":{"name":"initial"}}', encoding="utf-8")
+        for p in (a,b,a,b):
+            assert get_setting("core.name", path=p) == "initial"
+            assert drain_config_change_notices() == []
+        a.write_text('{"core":{"name":"changed"}}', encoding="utf-8")
+        assert get_setting("core.name", path=b) == "initial"
+        assert drain_config_change_notices() == []
+        assert get_setting("core.name", path=a) == "changed"
+        assert [(n["name"], n["change"]) for n in drain_config_change_notices()] == [("a", "modified")]
+
+
+    @pytest.mark.asyncio
+    async def test_project_rpc_switch_only_notifies_actual_global_change(self, isolated_config_root, tmp_path):
+        a = tmp_path / "project_a"
+        b = tmp_path / "project_b"
+        _write_provider(isolated_config_root, "global", name="Shared")
+        for project, name in ((a, "a"), (b, "b")):
+            root = project / ".lam" / "config"
+            _write_provider(root, name, name=name)
+            _write_model(root, f"model-{name}", provider_id=name, provider_name=name)
+        catalogs = [build_config_operation_catalog(work_root=x) for x in (a, b, None)]
+        for catalog in catalogs + catalogs:
+            assert (await catalog.execute("config.providers.list", {})).status == "ok"
+            assert (await catalog.execute("config.models.list", {})).status == "ok"
+            assert (await catalog.execute("config.notices.drain", {})).payload["notices"] == []
+        _write_provider(isolated_config_root, "global", name="Shared changed")
+        collected = []
+        for catalog in catalogs + catalogs:
+            await catalog.execute("config.providers.list", {})
+            await catalog.execute("config.models.list", {})
+            collected.extend((await catalog.execute("config.notices.drain", {})).payload["notices"])
+        assert [(n["kind"], n["name"], n["change"]) for n in collected] == [("provider", "global", "modified")]

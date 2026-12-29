@@ -1,3 +1,4 @@
+import { isProtagonistSession } from '@/projects/sessionArchitecture'
 import { computed, getCurrentScope, onScopeDispose, ref, watch, type Ref } from 'vue'
 import {
   coreComposerActionMode,
@@ -428,8 +429,9 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
   } = {}): Promise<SubmitCoreComposerTaskResult | null> {
     const external = submissionOptions.text !== undefined
     const pausedTurnId = options.resumableTurnId?.value || ''
-    const resuming = Boolean(pausedTurnId || actionMode.value === 'resume')
-    if (!resuming && actionMode.value === 'stop') { await stop(); return null }
+    const personalMessage = !external && isProtagonistSession(options.activeThreadId.value || '') && !draftEmpty.value
+    const resuming = !personalMessage && Boolean(pausedTurnId || actionMode.value === 'resume')
+    if (!external && !resuming && actionMode.value === 'stop') { await stop(); return null }
     if (submitting.value) return null
     // user:“做吧”+(鼠标与键盘发送共用校验，停止操作不被发送条件阻挡)。
     // 外部正文已经由卡片刻校验过（必答都答了），不受输入栏「有没有内容」的限制。
@@ -457,9 +459,11 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
     // user:“设置中可调消息发送后直接引导或排队，默认直接引导，默认为enter，特殊发送为ctrl enter”
     // +(落点由 coreComposerSendIntent 统一决策：普通键按设置，Ctrl/Cmd+Enter 取相反；
     //   空输入在上方守卫里已经被拦下，两个键都不会再碰已排队的项)。
-    const sendIntent = resuming
-      ? 'resume'
-      : coreComposerSendIntent({
+    const sendIntent = personalMessage
+      ? 'start'
+      : resuming
+        ? 'resume'
+        : coreComposerSendIntent({
         status: options.status.value,
         text,
         pendingAttachmentCount: attachments.length,

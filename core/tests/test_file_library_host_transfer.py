@@ -26,7 +26,7 @@ def test_host_file_transfer_resolves_local_file_without_project(tmp_path, monkey
 
 
 
-def test_project_copy_receipts_distinguish_completed_and_residual_targets(tmp_path, monkeypatch):
+def test_project_copy_receipts_preserve_completed_and_retry_failed_staging(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from lamtools_core.library.service import LibraryFileService
     from lamtools_core.library import file_ops
@@ -68,12 +68,14 @@ def test_project_copy_receipts_distinguish_completed_and_residual_targets(tmp_pa
         assert a["status"] == "ok" and a["decision"] == "renamed"
         assert Path(a["target"]).read_bytes() == b"original"
         assert b["status"] == "failed" and not Path(b["target"]).exists()
-        assert c["status"] == "failed" and Path(c["target"]).read_bytes() == b"partial"
+        assert c["status"] == "failed" and not Path(c["target"]).exists()
+        assert (source / "c.txt").read_bytes() == b"original"
         assert (dest / "a.txt").read_bytes() == b"existing"
         monkeypatch.setattr(file_ops.shutil, "copy2", real_copy)
         retry = client.post("/file-library/projects/p/action", json={
-            "action": "copy", "paths": ["src/b.txt"], "directory": "dest",
+            "action": "copy", "paths": ["src/b.txt", "src/c.txt"], "directory": "dest",
         }).json()
-        assert retry["ok"] == 1
+        assert retry["ok"] == 2
         assert {p.name for p in dest.iterdir()} == {"a.txt", Path(a["target"]).name, "b.txt", "c.txt"}
-        assert (dest / "c.txt").read_bytes() == b"partial"
+        assert (dest / "c.txt").read_bytes() == b"original"
+        assert (dest / "b.txt").read_bytes() == b"original"

@@ -9,7 +9,8 @@
       :disabled="disabled"
       @click="handleTrigger"
     >
-      <Paperclip :size="17" :stroke-width="1.9" aria-hidden="true" />
+      <Plus v-if="categorized" :size="21" :stroke-width="1.9" aria-hidden="true" />
+      <Paperclip v-else :size="17" :stroke-width="1.9" aria-hidden="true" />
     </button>
 
     <div v-if="categorized && open" class="attachment-source__menu optical-glass optical-glass--low-trans" role="menu" :aria-label="t('选择附件来源')">
@@ -33,7 +34,7 @@
 import { t } from '@/i18n/index.ts'
 
 import { onMounted, onUnmounted, ref } from 'vue'
-import { Camera, FileUp, Image, Paperclip } from 'lucide-vue-next'
+import { Camera, FileUp, Image, Paperclip, Plus } from 'lucide-vue-next'
 import type { RuntimeFileSource } from '@/app/runtime.ts'
 
 const props = withDefaults(defineProps<{

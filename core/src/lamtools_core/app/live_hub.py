@@ -69,6 +69,17 @@ class CoreAppEventHub:
             notice = None
         if notice is not None and self._first_settled_notice(notice):
             await self.broadcast(notice)
+        # Delegation views are subscribed to Sunday, not to the target N.
+        # Only lifecycle boundaries, never model/tool deltas, invalidate them.
+        method = getattr(event, "method", "")
+        payload = getattr(event, "payload", {})
+        if method in {"queue/itemDispatched", "queue/itemDeleted", "turn/started"} or (
+            method == "core/runItem" and payload.get("kind") == "status"
+            and payload.get("payload", {}).get("type") == "turn"
+            and payload.get("status") in {"running", "waiting"}
+        ):
+            await self.broadcast({"method": "conversation/delegationsChanged", "thread_id": thread_id,
+                                  "payload": {"target_thread_id": thread_id}})
 
     def _first_settled_notice(self, notice: dict[str, Any]) -> bool:
         """同一条终态可能被投影与 pause/cancel 路径重复写入，只广播一次。"""

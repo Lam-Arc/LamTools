@@ -49,6 +49,8 @@ export interface SplitTab {
   /** user:“由 agent 开的标签页打一个 tag：agent”+(运行时标记：角标、收尾策略、所有权读它；
    *  Rust 标签不跨重启，所以不写进存档)。 */
   tag?: 'agent'
+  /** Quiet auxiliary browser opened automatically while in Sunday. */
+  personalAuxiliary?: boolean
   paneHint?: string
 }
 

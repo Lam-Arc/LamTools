@@ -133,6 +133,7 @@ let unsubscribe: (() => void) | undefined
 onMounted(() => {
   if (!controller) return
   window.addEventListener(SUBTITLE_VOICE_PREFERENCE, syncSpeechEnabled)
+  window.addEventListener('lamtools:preference-changed', syncSubtitleBackdrop)
   window.addEventListener('resize', positionSettings)
   unsubscribe = controller.subscribe(next => { state.value = { ...next } })
   state.value = { ...controller.getState() }
@@ -146,7 +147,14 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', positionSettings)
   unsubscribe?.()
   window.removeEventListener(SUBTITLE_VOICE_PREFERENCE, syncSpeechEnabled)
+  window.removeEventListener('lamtools:preference-changed', syncSubtitleBackdrop)
 })
+function syncSubtitleBackdrop(event: Event) {
+  const detail = (event as CustomEvent<{ namespace: string; value: Record<string, unknown> }>).detail
+  if (detail?.namespace === settingsNamespace && !backdropSaving.value) {
+    subtitleBackdrop.value = detail.value.subtitle_backdrop === true
+  }
+}
 function syncSpeechEnabled(event: Event) {
   speechEnabled.value = (event as CustomEvent<boolean>).detail === true
 }

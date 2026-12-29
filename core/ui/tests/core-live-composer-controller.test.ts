@@ -988,3 +988,24 @@ describe('external submissions (question card answers)', () => {
     expect(attachments.value).toHaveLength(1)
   })
 })
+
+describe('Sunday personal input', () => {
+  it.each(['running', 'paused'] as const)('starts a new turn while %s; project queue preference does not apply', async (status) => {
+    const thread = 'sunday:protagonist:test'
+    const calls: string[] = []
+    const controller = useCoreLiveComposerController({
+      activeThreadId: ref(thread), connectedThreadId: ref(thread), connectionState: ref('open'),
+      activeTurnId: ref(status === 'running' ? 'old' : ''), resumableTurnId: ref(status === 'paused' ? 'old' : ''),
+      text: ref('new request'), cursor: ref(11), status: ref(status), sendMode: ref('queue'),
+      attachments: ref<CoreInputItem[]>([]), connect: async () => undefined,
+      startTurn: async () => { calls.push('start') },
+      resumeTurn: async () => { calls.push('resume') },
+      steerTurn: async () => { calls.push('guide'); return {ok:true} },
+      queueInput: async () => { calls.push('queue') },
+      interruptTurn: async () => undefined, forceResetTurn: async () => undefined,
+      listCommands: async () => [], getWorkRoot: () => '', executeCommand: async () => true,
+    })
+    await controller.submit({clearComposer:true, specialSend:true})
+    expect(calls).toEqual(['start'])
+  })
+})

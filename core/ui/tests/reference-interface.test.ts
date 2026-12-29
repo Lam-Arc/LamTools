@@ -103,7 +103,7 @@ describe('file references in the real interface', () => {
     actions.menu(new MouseEvent('contextmenu'), 'C:/project/report.md')
     expect(contextMenuState.items.map(i => 'label' in i ? i.label : '')).toEqual(['使用默认应用打开文件', '打开文件夹', '复制路径'])
     actions.menu(new MouseEvent('contextmenu'), 'example.com')
-    expect(contextMenuState.items.map(i => 'label' in i ? i.label : '')).toEqual(['使用默认浏览器打开', '复制链接'])
+    expect(contextMenuState.items.map(i => 'label' in i ? i.label : '')).toEqual(['在内置浏览器中打开', '使用默认浏览器打开', '复制链接'])
     const host = document.createElement('div')
     host.innerHTML = '<p>@"C:/资料/a.png" and docs/report.md</p><pre><code>report.md</code></pre>'
     renderFileReferenceNodes(host, 'C:/project')

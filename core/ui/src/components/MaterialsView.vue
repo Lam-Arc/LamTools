@@ -598,8 +598,8 @@ const sendNotice = ref('')
 /** 正在转换的条目 id；转换有 IO，重复点会写第二份产物。 */
 const convertingId = ref('')
 let fetchRevision = 0
-/** 缩略图代次：换项目或卸载时 +1，让还在路上的取图结果作废，不落进新一面墙。 */
-let thumbRevision = 0
+/** Monotonic request token; invalidated previews cannot publish late results. */
+let previewSequence = 0
 
 /* ---- 卡片墙缩放：Ctrl+滚轮增减，资料与方案共用一档 ---- */
 const { zoom, onZoomWheel } = useLibraryZoom()
@@ -631,9 +631,11 @@ async function reload(): Promise<void> {
       props.requestRpc, { ...scope, include_deleted: false }, () => revision === fetchRevision,
     )
     if (revision !== fetchRevision) return
-    items.value = listed
+    const nextItems = listed
       .map(normalizeArtifact)
       .filter((item): item is ProjectArtifact => item !== null)
+    invalidateChangedPreviews(nextItems)
+    items.value = nextItems
     if (openFolder.value && !folderExists(openFolder.value)) openFolder.value = ''
     void nextTick(observeCards)
     // 占用统计要逐个看磁盘大小：先让文件出现，数字稍后补上，别让它挡住整面墙。
@@ -665,7 +667,7 @@ const rootEl = ref<HTMLElement | null>(null)
 type PreviewJob = { item: ProjectArtifact; card?: HTMLElement }
 const thumbQueue = new Map<string, PreviewJob>()
 /** 同一范围内每张封面只请求一次，包括取不到而回退自绘封面的。 */
-const startedPreviews = new Set<string>()
+const startedPreviews = new Map<string, number>()
 let thumbObserver: IntersectionObserver | null = null
 const observedCards = new Set<HTMLElement>()
 // 请求结束才归还额度，切换项目只让旧结果失效，不是假装请求已取消。
@@ -685,9 +687,9 @@ async function loadThumb(item: ProjectArtifact, revision: number): Promise<void>
   if (!path) return
   try {
     const response = await transport.request<{ status: number; headers: Record<string, string>; body: Uint8Array }>({
-      kind: 'http', method: 'GET', path,
+      kind: 'http', method: 'GET', path, cache: 'no-cache',
     })
-    if (revision !== thumbRevision) return
+    if (startedPreviews.get(item.artifact_id) !== revision) return
     if (response.status < 200 || response.status >= 300) return
     const bytes = Uint8Array.from(response.body)
     commitThumb(item.artifact_id, URL.createObjectURL(new Blob([bytes], {
@@ -715,7 +717,6 @@ function takeNextPreview(root: HTMLElement): PreviewJob | undefined {
 }
 
 function pumpThumbs(): void {
-  const revision = thumbRevision
   const root = rootEl.value
   if (!root) return
   while (paneVisible.value && thumbQueue.size && activePreviews < THUMB_CONCURRENCY) {
@@ -723,7 +724,8 @@ function pumpThumbs(): void {
     if (!job) return
     const { item, card } = job
     thumbQueue.delete(item.artifact_id)
-    startedPreviews.add(item.artifact_id)
+    const revision = ++previewSequence
+    startedPreviews.set(item.artifact_id, revision)
     if (card) {
       thumbObserver?.unobserve(card)
       observedCards.delete(card)
@@ -807,8 +809,38 @@ function stopObservingCards(): void {
   thumbQueue.clear()
 }
 
+// Refresh only changed/removed files, preserving other visible and queued covers.
+function previewIdentity(item: ProjectArtifact): string {
+  return JSON.stringify([item.updated_at, item.path, item.uri, item.name, item.mime_type,
+    item.kind, item.availability, item.missing, item.usage?.example])
+}
+
+function invalidateChangedPreviews(nextItems: ProjectArtifact[]): void {
+  if (!items.value.length) return
+  const nextById = new Map(nextItems.map(item => [item.artifact_id, previewIdentity(item)]))
+  const changed = items.value.filter(item => nextById.get(item.artifact_id) !== previewIdentity(item))
+  if (!changed.length) return
+  const nextThumbs = new Map(thumbs.value)
+  const nextHtml = { ...htmlPreviews.value }
+  const nextCss = { ...cssPreviews.value }
+  const nextExamples = { ...cssExamples.value }
+  for (const { artifact_id: id } of changed) {
+    startedPreviews.delete(id)
+    thumbQueue.delete(id)
+    const url = nextThumbs.get(id)
+    if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
+    nextThumbs.delete(id)
+    delete nextHtml[id]
+    delete nextCss[id]
+    delete nextExamples[id]
+  }
+  thumbs.value = nextThumbs
+  htmlPreviews.value = nextHtml
+  cssPreviews.value = nextCss
+  cssExamples.value = nextExamples
+}
+
 function releaseThumbs(): void {
-  thumbRevision += 1
   htmlPreviews.value = {}
   cssPreviews.value = {}
   cssExamples.value = {}
@@ -1083,7 +1115,7 @@ async function loadHtmlPreview(item: ProjectArtifact, revision: number): Promise
   try {
     const result = await props.requestRpc('artifact.text', { artifact_id: item.artifact_id })
     const text = String(result.text ?? '')
-    if (text && revision === thumbRevision) htmlPreviews.value = { ...htmlPreviews.value, [item.artifact_id]: text }
+    if (text && startedPreviews.get(item.artifact_id) === revision) htmlPreviews.value = { ...htmlPreviews.value, [item.artifact_id]: text }
   } catch {
     // 读不到就保持原封面。
   }
@@ -1098,7 +1130,7 @@ async function loadCssPreview(item: ProjectArtifact, revision: number): Promise<
   try {
     const result = await props.requestRpc('artifact.text', { artifact_id: item.artifact_id })
     const text = String(result.text ?? '')
-    if (!text || revision !== thumbRevision) return
+    if (!text || startedPreviews.get(item.artifact_id) !== revision) return
     // user:“以易用和美观为第一性，同时保障性能”+(有用法示例的 CSS 直接用原文件渲染，进入视野才获取)。
     const example = item.usage?.example?.trim()
     if (example?.startsWith('<')) {

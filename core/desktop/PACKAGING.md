@@ -61,6 +61,16 @@ core/desktop/installer/build-installer.ps1 传入 -IsccPath。
 
 Windows 安装包在 `sunday-backend/everything/` 中附带 Everything 1.4.1.1032 的官方离线安装程序、ES 1.1.0.26 和两份许可。共用的打包脚本负责下载并校验 SHA-256。资料库优先连接现有索引，缺少时可点「启用全盘搜索」并授权 Windows 安装。官方安装器将 Everything 服务安装到标准位置，更新和卸载由 Windows 已安装应用管理。
 
+LB22 native Library candidate (Windows only): the low-level installer builder
+accepts `-NativeLibraryIndex -ExpectedBackendSha256 <candidate-core-sha256>`
+with a matching candidate stage and a separate output directory. It skips
+the Everything download and excludes its old staged payload. The installed
+Core's adjacent marker opts into the independent catalog; opening Library
+still requires explicit first-time indexing. An ordinary build omits the
+marker, and the existing asset ledger and scoped inventory remain intact.
+Do not publish or install over the live instance before full-volume and
+ordinary-user acceptance. This does not uninstall a user's existing Everything.
+
 `scripts/package.ps1 -IncludeLibreOffice` 生成带 Office 离线组件的 Windows 安装包。安装器提供可选项并复用现有 LibreOffice。构建时校验官方 MSI，随包保留许可与对应源代码地址。普通安装包沿用已有本机 LibreOffice 或内置格式预览。
 
 ## 唯一支持的打包流程

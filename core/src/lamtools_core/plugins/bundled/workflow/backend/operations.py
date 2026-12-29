@@ -664,7 +664,7 @@ async def _execute_arrange(
     name: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    if context is None or context.operation_catalog is None:
+    if context is None or context.resolved_operation_catalog() is None:
         raise RuntimeError("Core Arrange is not configured")
     result = await context.operation_executor()(
         name,
@@ -703,7 +703,7 @@ async def _schedule_human_task_timeout(
     node_id = str(descriptor.get("node_id") or descriptor.get("nodeId") or "").strip()
     if not context or not work_root or not thread_id or not run_id or not node_id or not deadline:
         return
-    if context.operation_catalog is None:
+    if context.resolved_operation_catalog() is None:
         return
     task_id = f"{run_id}:{node_id}"
     job_id = f"workflow_human_task_timeout:{run_id}:{node_id}"
@@ -956,7 +956,9 @@ async def workflow_run(request: OperationRequest, *, context: PluginContext | No
         await _ensure_workflow_session(context, definition)
         thread_id = str(payload.get("thread_id") or payload.get("threadId") or _session_id(definition))
         run_id = str(payload.get("run_id") or payload.get("runId") or f"workflow_run_{uuid.uuid4().hex[:12]}")
-        inputs = dict(payload.get("inputs") or {})
+        # Omission resumes the original input binding; an explicit empty map
+        # remains a distinct request and must still pass admission validation.
+        inputs = dict(payload.get("inputs") or {}) if "inputs" in payload else None
         raw_max_steps = payload.get("max_steps", payload.get("maxSteps"))
         if raw_max_steps in ("", None):
             max_steps = None

@@ -167,6 +167,7 @@ def test_terminal_transition_always_reaches_the_client() -> None:
             )
         await connection._enqueue_run_item(_tool_result_envelope(event_id="evt-done"))
         frames = _drain(connection)
-        assert [frame["params"]["payload"]["kind"] for frame in frames] == ["tool_call", "tool_result"]
+        assert [frame["params"]["payload"]["kind"] for frame in frames] == ["tool_result"]
+        assert frames[0]["params"]["payload"]["payload"]["arguments"] == {"path": "a.txt"}
 
     asyncio.run(run())

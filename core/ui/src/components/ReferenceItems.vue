@@ -1,8 +1,9 @@
 <template>
-  <div v-if="!previewOnly" v-bind="$attrs" class="reference-items" :class="{ 'reference-items--icons': compact }" :aria-label="compact ? '消息附件' : '本轮成果'">
+  <div v-if="!previewOnly" v-bind="$attrs" class="reference-items" :class="{ 'reference-items--icons': compact, 'reference-items--personal': personal }" :aria-label="compact ? '消息附件' : '本轮成果'">
     <div v-if="heading" class="reference-items-heading">{{ heading }}</div>
     <template v-for="(item, index) in displayedItems" :key="item.id">
       <span v-if="mediaCount > 0 && index === mediaCount" class="reference-row-break" aria-hidden="true"></span>
+      <div class="reference-deliverable" :class="{ 'reference-deliverable--media': Boolean(mediaKind(item)) }">
       <button type="button" class="reference-item" :class="{ 'reference-item--failed': errors[item.id], 'reference-item--media': Boolean(mediaKind(item)) }" :title="[item.name, resolvedPaths[item.id] || item.path, errors[item.id]].filter(Boolean).join('\n')" :aria-label="[item.name, errors[item.id]].filter(Boolean).join('：')" @click="preview(item)" @contextmenu.stop="item.path && !item.path.startsWith('data:') ? actions.menu($event, resolvedPaths[item.id] || item.path) : $event.preventDefault()">
       <template v-if="mediaKind(item)">
         <!-- user:“图片和视频附件以大缩略显示”+(媒体附件直接给大缩略图，非媒体仍用小图标；
@@ -20,11 +21,18 @@
         <FileTypeBadge v-else :name="item.name" :failed="Boolean(errors[item.id])" :size="compact ? 20 : 22" />
         <span v-if="!compact" class="reference-item-copy">
           <span class="reference-item-name">{{ item.name }}</span>
-          <span class="reference-item-type">{{ pillType(item) }}</span>
+          <span class="reference-item-type">{{ pillType(item) }}<template v-if="personal && item.size !== undefined"> · {{ formatSize(item.size) }}</template></span>
         </span>
       </template>
       <span v-if="errors[item.id]" class="reference-item-error" aria-hidden="true">!</span>
       </button>
+      <button v-if="personal && !item.link && !item.memory" type="button" class="reference-save" :aria-label="t('保存') + ' ' + item.name" :title="t('保存')" :disabled="saving[item.id]" @click="save(item)">
+        <LoaderCircle v-if="saving[item.id]" :size="18" class="reference-save-spinner" aria-hidden="true" />
+        <Check v-else-if="saved[item.id]" :size="18" aria-hidden="true" />
+        <Download v-else :size="18" :stroke-width="1.8" aria-hidden="true" />
+      </button>
+      <p v-if="personal && saveFeedback[item.id]" class="reference-save-feedback" :class="{ 'is-error': saveFailed[item.id] }" role="status">{{ saveFeedback[item.id] }}</p>
+      </div>
     </template>
 
     <button
@@ -42,8 +50,8 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { BookOpen, Image as ImageIcon, Link2, Play } from 'lucide-vue-next'
+import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { BookOpen, Check, Download, Image as ImageIcon, Link2, LoaderCircle, Play } from 'lucide-vue-next'
 import FileTypeBadge from '@/components/FileTypeBadge.vue'
 import { t } from '@/i18n/index.ts'
 import { useReferenceActions } from '@/helpers/referenceActions'
@@ -57,12 +65,12 @@ import type { CoreAttachment, ToolArtifact } from '@/types'
 import type { LamToolsTransport, TransportHttpResponse } from '@/transport'
 
 defineOptions({ inheritAttrs: false })
-const props = withDefaults(defineProps<{ attachments?: CoreAttachment[]; artifacts?: ToolArtifact[]; transport: LamToolsTransport; projectId?: string | null; workRoot?: string | null; compact?: boolean; previewOnly?: boolean; heading?: string; foldAll?: boolean }>(), { attachments: () => [], artifacts: () => [], heading: '', foldAll: false })
+const props = withDefaults(defineProps<{ attachments?: CoreAttachment[]; artifacts?: ToolArtifact[]; transport: LamToolsTransport; projectId?: string | null; workRoot?: string | null; compact?: boolean; previewOnly?: boolean; heading?: string; foldAll?: boolean; personal?: boolean }>(), { attachments: () => [], artifacts: () => [], heading: '', foldAll: false })
 const actions = useReferenceActions(props.transport, () => props.workRoot || '')
 const splitWorkspace = useOptionalWorkspace()
-type Item = { id: string; name: string; path: string; kind: string; mime: string; attachment?: string; artifactId?: string; link: boolean; memory: boolean; inline?: string }
+type Item = { id: string; name: string; path: string; kind: string; mime: string; attachment?: string; artifactId?: string; link: boolean; memory: boolean; inline?: string; size?: number }
 const items = computed<Item[]>(() => [
-  ...props.attachments.map(a => ({ id: a.id, name: a.filename, path: a.path || '', kind: a.preview_type, mime: a.mime_type, attachment: a.id.startsWith('path:') ? undefined : a.id, link: false, memory: false })),
+  ...props.attachments.map(a => ({ id: a.id, name: a.filename, path: a.path || '', kind: a.preview_type, mime: a.mime_type, size: a.size, attachment: a.id.startsWith('path:') ? undefined : a.id, link: false, memory: false })),
   ...props.artifacts.map((a, index) => {
     const raw = a as ToolArtifact & { artifact_id?: string; name?: string; path?: string; mime_type?: string }
     const metadata = raw.metadata || {}
@@ -72,9 +80,45 @@ const items = computed<Item[]>(() => [
     // user:“把附件预览给做好”+(后端把大图换成了引用条目时，metadata 里的旧 data URL
     // 已经作废；这里也不能再拿它当缩略图，必须按需取字节)。
     const referenceOnly = String(raw.availability || '').trim().toLowerCase() === 'reference'
-    return { artifactId: raw.artifact_id, inline: !referenceOnly && typeof metadata.image_data_url === 'string' && metadata.image_data_url.startsWith('data:image') ? metadata.image_data_url : undefined, id: raw.artifact_id || path || `legacy-${index}`, name: raw.name || String(metadata.name || path.split('/').pop() || '文件'), path, kind: raw.kind, mime: raw.mime_type || String(metadata.mime_type || ''), link: Boolean(normalizeWebLink(path)), memory: raw.kind === 'memory' }
+    const rawSize = metadata.size ?? metadata.size_bytes ?? (raw as ToolArtifact & { size_bytes?: number }).size_bytes ?? (raw as ToolArtifact & { size?: number }).size
+    const size = typeof rawSize === 'number' && Number.isFinite(rawSize) && rawSize >= 0 ? rawSize : undefined
+    return { artifactId: raw.artifact_id, size, inline: !referenceOnly && typeof metadata.image_data_url === 'string' && metadata.image_data_url.startsWith('data:image') ? metadata.image_data_url : undefined, id: raw.artifact_id || path || `legacy-${index}`, name: raw.name || String(metadata.name || path.split('/').pop() || '文件'), path, kind: raw.kind, mime: raw.mime_type || String(metadata.mime_type || ''), link: Boolean(normalizeWebLink(path)), memory: raw.kind === 'memory' }
   }),
 ])
+const hostSaver = inject<((path: string) => Promise<'saved' | 'cancelled' | 'unavailable'>) | undefined>('sunday-reference-save', undefined)
+const saving = reactive<Record<string, boolean>>({}), saved = reactive<Record<string, boolean>>({})
+const saveFeedback = reactive<Record<string, string>>({}), saveFailed = reactive<Record<string, boolean>>({})
+function formatSize(size: number): string {
+  if (size < 1024) return `${size} B`
+  const units = ['KB', 'MB', 'GB', 'TB']; const unit = Math.min(Math.floor(Math.log(size) / Math.log(1024)) - 1, 3)
+  return `${Number((size / 1024 ** (unit + 1)).toFixed(1))} ${units[unit]}`
+}
+async function save(item: Item) {
+  if (saving[item.id]) return
+  saving[item.id] = true; saved[item.id] = false; saveFailed[item.id] = false; saveFeedback[item.id] = ''
+  try {
+    let path = resolvedPaths[item.id] || item.path
+    if (hostSaver && path && !item.inline) {
+      if (!isDirectPath(path)) path = await actions.resolve(path)
+      const result = await hostSaver(path)
+      if (result !== 'unavailable') { saved[item.id] = result === 'saved'; saveFeedback[item.id] = result === 'saved' ? '已保存到此设备' : '已取消保存'; return }
+    }
+    const response = item.inline ? await (await fetch(item.inline)).blob() : await bytes(item).then(data => new Blob([Uint8Array.from(data.body)], { type: data.headers['content-type'] || item.mime }))
+    const file = new File([response], item.name, { type: response.type })
+    if (/Android/i.test(navigator.userAgent)) {
+      if (navigator.canShare?.({ files: [file] }) && navigator.share) {
+        await navigator.share({ files: [file] }); saveFeedback[item.id] = '已交给系统分享面板'; return
+      }
+      throw new Error('当前设备暂不支持直接保存此文件，请在库中打开并导出。')
+    }
+    const url = URL.createObjectURL(file); const link = document.createElement('a'); link.href = url; link.download = item.name
+    document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    saveFeedback[item.id] = '已发起下载'
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') { saveFeedback[item.id] = '已取消保存'; return }
+    saveFailed[item.id] = true; saveFeedback[item.id] = error instanceof Error ? error.message : String(error)
+  } finally { saving[item.id] = false }
+}
 const resolvedPaths = reactive<Record<string, string>>({})
 const errors = reactive<Record<string, string>>({}), thumbnails = reactive<Record<string, string>>({})
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg', 'avif', 'tif', 'tiff'])
@@ -113,14 +157,14 @@ function seekVideoFrame(event: Event): void {
 // user:“底下跟的那一堆成果文件默认折叠一下，正常显示 6 个，多余 6 个的就折叠进去”+
 // (本轮成果/附件列表默认只显示前 6 项，其余收进“展开其余 N 项”按钮；新的一批成果
 // 到达时重新折叠，避免上一轮展开状态串到下一轮)。
-const COLLAPSED_LIMIT = 6
+const COLLAPSED_LIMIT = computed(() => props.personal ? 2 : 6)
 const expanded = ref(false)
 // user:“现在是显示六个，其余折叠，改成全部折叠”+(整块默认收起，一个都不露；
 // 标题旁只留“展开全部 N 项”，点了才铺开)。
 const foldAll = computed(() => props.foldAll === true)
 const visibleItems = computed(() => {
   if (props.compact || expanded.value) return items.value
-  return foldAll.value ? [] : items.value.slice(0, COLLAPSED_LIMIT)
+  return foldAll.value ? [] : items.value.slice(0, COLLAPSED_LIMIT.value)
 })
 // user:“图片和视频附件以大缩略显示”+(媒体卡片排在前面，文档图标紧跟其后，
 // 避免大小卡片混排导致换行参差；翻页/折叠仍按原始条目顺序判定)。
@@ -135,11 +179,11 @@ const mediaCount = computed(() => (
   props.compact ? displayedItems.value.filter(item => Boolean(mediaKind(item))).length : 0
 ))
 const showToggle = computed(() => (
-  !props.compact && items.value.length > (foldAll.value ? 0 : COLLAPSED_LIMIT)
+  !props.compact && items.value.length > (foldAll.value ? 0 : COLLAPSED_LIMIT.value)
 ))
 const hiddenErrorCount = computed(() => (
   showToggle.value && !expanded.value
-    ? items.value.slice(foldAll.value ? 0 : COLLAPSED_LIMIT).filter(item => Boolean(errors[item.id])).length
+    ? items.value.slice(foldAll.value ? 0 : COLLAPSED_LIMIT.value).filter(item => Boolean(errors[item.id])).length
     : 0
 ))
 watch(
@@ -151,13 +195,13 @@ let generation = 0
 function binaryPath(item: Item) {
   if (item.attachment) return `/attachments/${encodeURIComponent(item.attachment)}/download`
   if (item.artifactId && props.projectId) return `/projects/${encodeURIComponent(props.projectId)}/artifacts/${encodeURIComponent(item.artifactId)}/file?path=${encodeURIComponent(item.path)}`
-  const query = new URLSearchParams({ path: item.path, ...(props.workRoot ? { work_root: props.workRoot } : {}) })
+  const query = new URLSearchParams({ path: resolvedPaths[item.id] || item.path, ...(props.workRoot ? { work_root: props.workRoot } : {}) })
   return `/files/read-reference?${query}`
 }
 async function bytes(item: Item) {
   let response = await props.transport.request<TransportHttpResponse>({ kind: 'http', method: 'GET', path: binaryPath(item) })
   // user:“引用的地址可能不对”+(旧投影 ID 不当作真实资料库 ID；文件预览和正文共用核实后的路径)。
-  if (response.status === 404 && item.artifactId && item.path) return actions.read(item.path)
+  if (response.status === 404 && item.artifactId && item.path) return actions.read(resolvedPaths[item.id] || item.path)
   if (response.status < 200 || response.status >= 300) {
     let detail = response.status === 404 ? '原文件不存在' : '文件无法读取'
     try { detail = JSON.parse(new TextDecoder().decode(response.body)).detail || detail } catch { /* Keep the existing fallback for non-JSON failures. */ }
@@ -193,11 +237,11 @@ watch(() => items.value.map(i => i.id + '\0' + i.path + '\0' + i.kind).join('\n'
   // 上一轮的偶发失败不再钉死某个条目的错误态)。
   for (const item of current) delete errors[item.id]
   for (const item of current) {
-    if (!item.attachment && item.path && !item.link && !item.memory && !item.inline && !isDirectPath(item.path)) {
+    if (!item.attachment && item.path && !item.link && !item.memory && !item.inline) {
       try {
         const actual = await actions.resolve(item.path)
         if (run !== generation) return
-        item.path = actual; resolvedPaths[item.id] = actual
+        resolvedPaths[item.id] = actual
         delete errors[item.id]
       } catch (error) {
         if (run === generation) errors[item.id] = error instanceof Error ? error.message : '原文件不存在'
@@ -217,7 +261,7 @@ watch(() => items.value.map(i => i.id + '\0' + i.path + '\0' + i.kind).join('\n'
     }
     if (item.inline) { thumbnails[item.id] = item.inline; continue }
     if (!mediaKind(item) || thumbnails[item.id]) continue
-    try { const response = await bytes(item); if (run === generation) thumbnails[item.id] = blobUrl(response, item.mime) }
+    try { const response = await bytes(item); if (run === generation) { thumbnails[item.id] = blobUrl(response, item.mime); delete errors[item.id] } }
     catch (error) { if (run === generation) errors[item.id] = error instanceof Error ? error.message : '文件无法读取' }
   }
 }, { immediate: true })
@@ -390,4 +434,23 @@ defineExpose({ previewPath(path: string) {
 }
 .reference-item--media .reference-item-error { right: 4px; top: 4px; font-size: 13px; }
 .reference-item-error { position: absolute; right: 0; top: 0; color: var(--red); font-weight: 700; }
+
+.reference-deliverable { display: contents; }
+.reference-items--personal { align-items:flex-start !important; flex-direction:column; gap:8px; width:min(100%,360px); }
+.reference-items--personal .reference-deliverable { display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:center; gap:4px; width:100%; min-width:0; box-sizing:border-box; padding:4px; border:1px solid color-mix(in srgb,var(--text) 12%,transparent); border-radius:18px; corner-shape:var(--sunday-g2-corner,superellipse(2)); background:color-mix(in srgb,var(--text) 3%,transparent); }
+.reference-items--personal .reference-deliverable .reference-item { border:0!important; background:transparent!important; border-radius:14px!important; width:100%; min-width:0; min-height:56px; height:auto!important; padding:8px!important; gap:10px!important; text-align:start; }
+.reference-items--personal .reference-deliverable--media .reference-item { width:100%; min-height:128px; aspect-ratio:2/1; padding:0!important; }
+.reference-items--personal .reference-item-copy { flex:1; }
+.reference-items--personal .reference-item-name { font-size:13px; line-height:1.4; }
+.reference-items--personal .reference-item-type { font-size:11px; line-height:1.4; font-weight:400; letter-spacing:0; }
+.reference-save { display:grid; place-items:center; width:44px; height:44px; border:0; border-radius:14px; corner-shape:var(--sunday-g2-corner,superellipse(2)); color:var(--text); background:transparent; cursor:pointer; }
+.reference-save:hover,.reference-items--personal .reference-item:hover { background:color-mix(in srgb,var(--text) 7%,transparent)!important; }
+.reference-save:active { background:color-mix(in srgb,var(--text) 12%,transparent); }
+.reference-save:focus-visible,.reference-items--personal .reference-item:focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+.reference-save:disabled { cursor:wait; opacity:.65; }
+.reference-save-feedback { grid-column:1/-1; font-size:12px; margin:0 8px 6px; color:var(--text); overflow-wrap:anywhere; }
+.reference-save-feedback.is-error { color:var(--red); }
+.reference-save-spinner { animation:reference-spin .8s linear infinite; }
+@keyframes reference-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) { .reference-save-spinner { animation:none; } }
 </style>

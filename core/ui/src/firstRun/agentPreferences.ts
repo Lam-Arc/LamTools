@@ -25,7 +25,7 @@ export async function loadAgentPreferences(rpc: PreferenceRpc): Promise<FirstRun
   const runtimeSettings = record(runtime.value)
   const instructions = record(agents.agents_md).content
   return {
-    permissionPreset: normalizeCorePermissionPreset(runtimeSettings.permission_preset, runtimeSettings.approval_policy === 'auto_approve' ? 'auto' : 'ask'),
+    permissionPreset: normalizeCorePermissionPreset(runtimeSettings.permission_preset, runtimeSettings.approval_policy === 'require' ? 'ask' : 'auto'),
     instructions: typeof instructions === 'string' ? instructions : '',
     memoryEnabled: record(memory.value).enabled !== false,
   }

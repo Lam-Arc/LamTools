@@ -510,14 +510,14 @@
 
     <footer class="lf-statusbar">
       <span v-if="!searchNotice && !error && status?.state !== 'connection_failed'" class="lf-engine"
-        :data-state="searchSource === 'everything' ? 'ready' : 'local'" :title="indexReason">
+        :data-state="searchSource === 'everything' || status?.engine === 'native' && status.state === 'ready' ? 'ready' : 'local'" :title="indexReason">
         <span class="lf-engine-dot" aria-hidden="true" />
         {{ engineLabel }}
       </span>
-      <template v-if="status?.state === 'not_running' && status.can_start && searchSource !== 'everything'">
-        <span v-if="status.bundled_setup">全盘搜索尚未启用</span>
+      <template v-if="(status?.state === 'not_running' || (status?.engine === 'native' && status.state === 'partial')) && status.can_start && searchSource !== 'everything'">
+        <span v-if="status.bundled_setup && status.state === 'not_running'">全盘搜索尚未启用</span>
         <button type="button" class="lf-btn lf-btn-quiet" :disabled="engineBusy" @click="startEngine">
-          {{ status.bundled_setup ? t('启用全盘搜索') : t('启动 Everything') }}
+          {{ status.engine === 'native' && status.state === 'partial' ? t('重试') : status.bundled_setup ? t('启用全盘搜索') : t('启动 Everything') }}
         </button>
       </template>
       <span v-if="status?.indexed_items && searchSource !== 'local' && !error" class="lf-engine-detail">
@@ -798,6 +798,7 @@ const officePdf = ref<{ id: string; size: number } | null>(null)
 const officeLoading = ref(false)
 const officeError = ref('')
 let officeTimer: ReturnType<typeof setTimeout> | undefined
+let officeConversionRequest: number | null = null
 const maxFormattedBytes = 64 * 1024 * 1024
 const officeOpen = ref(false)
 const officeClose = ref<HTMLButtonElement | null>(null)
@@ -860,6 +861,8 @@ let thumbQueue: string[] = []
 let thumbPending = new Set<string>()
 let searchToken = 0
 let disposed = false
+let catalogStatusTimer: number | undefined
+let statusRequest = 0
 const history = ref<string[]>([''])
 const historyIndex = ref(0)
 
@@ -869,10 +872,12 @@ const hasMore = computed(() => pageHasMore.value)
 const kindFiltered = computed(() => kind.value !== 'all')
 const activeKindLabel = computed(() => KINDS.find(item => item.value === kind.value)?.label ?? '')
 const engineLabel = computed(() => {
+  if (status.value?.engine === 'native') return status.value.message || '本机索引'
   if (searchSource.value === 'everything' || status.value?.state === 'ready') return 'Everything 索引可用'
   return '内置搜索'
 })
 const indexReason = computed(() => {
+  if (status.value?.engine === 'native') return status.value.message || ''
   if (searchSource.value === 'everything') return ''
   const reason = searchIndexError.value || status.value?.state
   if (reason === 'timeout') return 'Everything 索引响应超时'
@@ -941,19 +946,32 @@ function formatDate(value: string): string {
 
 async function loadStatus(refresh = false): Promise<void> {
   const reconnecting = status.value?.state === 'connection_failed'
+  if (catalogStatusTimer !== undefined) window.clearTimeout(catalogStatusTimer)
+  catalogStatusTimer = undefined
+  const request = ++statusRequest
+  const wasIndexing = status.value?.engine === 'native' && status.value.state === 'indexing'
   try {
-    status.value = await rpc('libraryfs.status', { refresh })
+    const next = await rpc('libraryfs.status', { refresh })
+    if (disposed || request !== statusRequest) return
+    status.value = next
+    const settled = wasIndexing && next.engine === 'native' && next.state !== 'indexing'
+    if (settled) message.value = ''
     if (reconnecting) {
       void loadRoots()
       void loadCollections()
       if (refresh) refreshCurrent()
-    } else if (refresh && status.value?.available && mode.value === 'search') {
+    } else if ((refresh || (settled && !loading.value && !previewOpen.value && !selected.value.length && !searchStopped.value)) && next.available && mode.value === 'search') {
       void runSearch(true)
     }
   } catch {
+    if (disposed || request !== statusRequest) return
     // user:“LamTools direct transport connection failed”+(断线时提供一个重试入口，并避免把断线表示为零结果)。
     status.value = { state: 'connection_failed', message: t('暂时无法连接 Sunday 本机服务') }
     total.value = null
+  } finally {
+    if (!disposed && request === statusRequest && status.value?.engine === 'native' && status.value.state === 'indexing') {
+      catalogStatusTimer = window.setTimeout(() => void loadStatus(), 1500)
+    }
   }
 }
 
@@ -961,8 +979,8 @@ async function startEngine(): Promise<void> {
   engineBusy.value = true
   try {
     const result = await rpc('libraryfs.start_engine')
-    if (result.error || !result.started) throw new Error(String(result.error || t('无法启动 Everything')))
-    message.value = t('已请求启动 Everything，可在索引就绪后重试')
+    if (result.error || !result.started) throw new Error(String(result.error || t('无法启动搜索索引')))
+    message.value = status.value?.engine === 'native' ? '本机索引正在后台建立' : t('已请求启动 Everything，可在索引就绪后重试')
     await loadStatus(true)
   } catch (err) {
     message.value = String(err)
@@ -1557,6 +1575,14 @@ async function openPreview(item: FileItem): Promise<void> {
       showMissingAsset(item)
       return
     }
+    if (data.error) {
+      preview.value = { ...data, path: data.path || item.path, name: data.name || item.name,
+        kind: data.kind || item.kind, extension: data.extension ?? item.extension,
+        mime: data.mime ?? '', size: data.size ?? item.size, modified_at: data.modified_at ?? item.modified_at,
+        is_dir: data.is_dir ?? item.is_dir, missing: data.missing ?? (!data.path || data.kind === 'missing') }
+      siblings.value = []
+      return
+    }
     preview.value = data
     siblings.value = data.siblings || []
     if (props.transport && !data.error && !data.is_dir && isOfficePath(item.path)) {
@@ -2096,14 +2122,25 @@ function openPdfRanges(): PreviewRangeReader {
 }
 
 async function loadOfficePreview(path: string, request: number): Promise<void> {
+  if (disposed || request !== previewRequest || officeConversionRequest === request) return
+  officeConversionRequest = request
   try {
     const data = await rpc<{ id?: string; size?: number; error?: string }>('libraryfs.office.preview', { path })
     if (disposed || request !== previewRequest) return
-    if (data.id && data.size) officePdf.value = { id: data.id, size: data.size }
-    else officeError.value = data.error || ''
+    if (data.id && data.size) {
+      officePdf.value = { id: data.id, size: data.size }
+      officeError.value = ''
+    } else {
+      officePdf.value = null
+      officeError.value = data.error || ''
+    }
   } catch (error) {
-    if (!disposed && request === previewRequest) officeError.value = error instanceof Error ? error.message : String(error)
+    if (!disposed && request === previewRequest) {
+      officePdf.value = null
+      officeError.value = error instanceof Error ? error.message : String(error)
+    }
   } finally {
+    if (officeConversionRequest === request) officeConversionRequest = null
     if (!disposed && request === previewRequest) officeLoading.value = false
   }
 }
@@ -2164,6 +2201,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', dismissOutside)
   window.removeEventListener('focus', refreshOfficeOnFocus)
   disposed = true
+  if (catalogStatusTimer !== undefined) window.clearTimeout(catalogStatusTimer)
   beginNavigation()
   clearTimeout(officeTimer)
   if (searchTimer) window.clearTimeout(searchTimer)
@@ -2529,7 +2567,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   .lf-rail-toggle { display: inline-flex; align-items: center; gap: var(--space-1); }
   .lf-preview {
     position: absolute; inset: 0 0 0 auto; width: min(380px, 100%); box-sizing: border-box;
-    z-index: 2; background: var(--theme-main-solid); box-shadow: var(--shadow-lg);
+    z-index: 2; background: var(--theme-main-solid, var(--theme-main-background, var(--bg, #111))); box-shadow: var(--shadow-lg);
   }
   .lf-rail {
     display: none; position: absolute; inset: var(--interaction-height) auto 0 0;

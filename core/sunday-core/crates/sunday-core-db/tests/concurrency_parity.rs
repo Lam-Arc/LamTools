@@ -249,3 +249,73 @@ fn memory_terminal_lookup_excludes_partial_frames_and_other_attempts() {
         }
     }
 }
+
+#[test]
+fn sync_snapshot_and_delta_have_consistent_read_points() {
+    use sunday_core_db::sync_ops::sync_run;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tempdir().unwrap();
+    let engine = Arc::new(DbEngine::open(&dir.path().join("sync_consistency.db")).unwrap());
+    engine.write_tx(|conn| {
+        init_schema(conn);
+        conn.execute("INSERT INTO core_thread_snapshots (thread_id, revision, snapshot_json, updated_at) VALUES ('t', 1, ?1, '2026-12-29 00:00:00')", [json!({"session":{"title":"1"}}).to_string()])?;
+        conn.execute("INSERT INTO core_sync_changes (change_id, workspace_id, entity_type, operation, entity_id, revision, created_at) VALUES ('1','w','thread','update','t',1,'2026-12-29 00:00:00')", [])?;
+        Ok(())
+    }).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let engine = Arc::clone(&engine);
+        let stop = Arc::clone(&stop);
+        thread::spawn(move || {
+            let mut revision = 2_i64;
+            while !stop.load(Ordering::Relaxed) {
+                engine.write_tx(|conn| {
+                    conn.execute("UPDATE core_thread_snapshots SET revision=?1, snapshot_json=?2 WHERE thread_id='t'", rusqlite::params![revision, json!({"session":{"title":revision.to_string()}}).to_string()])?;
+                    conn.execute("INSERT INTO core_sync_changes (change_id, workspace_id, entity_type, operation, entity_id, revision, created_at) VALUES (?1,'w','thread','update','t',?2,'2026-12-29 00:00:00')", rusqlite::params![revision.to_string(), revision])?;
+                    Ok(())
+                }).unwrap();
+                revision += 1;
+                thread::yield_now();
+            }
+        })
+    };
+    let result = (0..300).find_map(|_| {
+        let snapshot = sync_run(&engine, &json!({"workspace_id":"w"})).unwrap();
+        let row = &snapshot["threads"][0];
+        if snapshot["cursor"] != snapshot["workspace_revision"] ||
+            row["title"].as_str().and_then(|s| s.parse::<i64>().ok()) != row["revision"].as_i64() ||
+            row["revision"] != snapshot["cursor"] {
+            return Some(format!("incoherent snapshot: {snapshot}"));
+        }
+        let delta = sync_run(&engine, &json!({"workspace_id":"w","cursor":snapshot["cursor"],"limit":10})).unwrap();
+        if delta["cursor"].as_i64() > delta["workspace_revision"].as_i64() {
+            return Some(format!("incoherent delta: {delta}"));
+        }
+        None
+    });
+    stop.store(true, Ordering::Relaxed);
+    writer.join().unwrap();
+    assert!(result.is_none(), "{result:?}");
+}
+
+#[test]
+fn sync_snapshot_uses_requested_workspace_cursor() {
+    use sunday_core_db::sync_ops::sync_run;
+    let dir = tempdir().unwrap();
+    let engine = DbEngine::open(&dir.path().join("workspace_cursor.db")).unwrap();
+    engine.write_tx(|conn| {
+        init_schema(conn);
+        conn.execute_batch("INSERT INTO core_sync_changes (change_id, workspace_id, entity_type, operation, entity_id, created_at) VALUES
+          ('one','first','thread','update','t','2026-12-29 00:00:00'),
+          ('two','second','thread','update','u','2026-12-29 00:00:00');")?;
+        Ok(())
+    }).unwrap();
+    let snapshot = sync_run(&engine, &json!({"workspace_id":"first"})).unwrap();
+    assert_eq!(snapshot["cursor"], 1);
+    assert_eq!(snapshot["snapshotVersion"], 1);
+    assert_eq!(snapshot["workspace_revision"], 1);
+    let delta = sync_run(&engine, &json!({"workspace_id":"first","cursor":1})).unwrap();
+    assert_eq!(delta["cursor"], 1);
+    assert_eq!(delta["has_more"], false);
+    assert_eq!(delta["changes"], json!([]));
+}

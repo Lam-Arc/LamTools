@@ -24,6 +24,7 @@ async def handle_turn_cancel_operation(
     params: dict[str, Any],
     context: CoreLiveContext,
     terminate: bool = False,
+    wait_for_settle: bool = False,
 ) -> CoreLiveOperationOutcome:
     from .background import _spawn_live_background
     from .params import _expected_revision
@@ -50,6 +51,8 @@ async def handle_turn_cancel_operation(
     key = (registry, thread_id, requested_turn_id or logical_turn_id, generation, terminate)
     existing = _CANCEL_FINALIZERS.get(key)
     if existing is not None and not existing.done():
+        if wait_for_settle:
+            await asyncio.shield(existing)
         return CoreLiveOperationOutcome(response=rpc_result(request_id, {"status": "cancelling", "event": None}))
     # Interrupt provider I/O before any persistence work.  Previously the
     # task was cancelled only after append_batch/load completed, which made
@@ -102,6 +105,8 @@ async def handle_turn_cancel_operation(
             _CANCEL_FINALIZERS.pop(key, None)
 
     finalizer.add_done_callback(forget)
+    if wait_for_settle:
+        await asyncio.shield(finalizer)
     status = "cancelling" if matched_live else "idle"
     return CoreLiveOperationOutcome(
         response=rpc_result(request_id, {"status": status, "event": None})

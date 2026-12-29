@@ -61,6 +61,7 @@ from .base_agent import (
 )
 from .command_execution import CommandActionHandler, compact_runtime_history, execute_command_action
 from .composer_state import overlay_composer_controls
+from .session_architecture import is_protagonist_session
 from .approval_resolution import ApprovalDecisionAlreadyCommitted, ApprovalResolutionLifecycle, CommitReceipt
 from .agent_app import AgentApp, AgentSpec, ModelProvider, ModelTurnOutput, TurnInput
 from .event_store import AppEventEnvelope, CORE_RUN_ITEM_METHOD, SqlAlchemyAppEventStore
@@ -594,9 +595,9 @@ def create_core_agent_operations(
         )
         if child_messages:
             guidance = "\n".join(
-                f"[sub-agent {item['name']}] {item['body']}" for item in child_messages
+                (f"[conversation {item['name'][13:]}] {item['body']}" if item["name"].startswith("conversation:") else f"[sub-agent {item['name']}] {item['body']}") for item in child_messages
             )
-            message = f"{message}\n\n[Sub-agent guidance]\n{guidance}"
+            message = f"{message}\n\n[Mailbox guidance]\n{guidance}"
         from lamtools_core.sub_agent_supervisor import (
             peek_member_events, member_event_is_reportable, member_wake_prompt,
             mark_member_events_delivered,
@@ -779,6 +780,8 @@ def create_core_agent_operations(
             active_mode = (runtime_snapshot or {}).get("active_mode", request.payload.get("active_mode"))
             if not isinstance(active_mode, str) or not active_mode.strip():
                 active_mode = None
+            if is_protagonist_session(thread_id):
+                active_mode = "work"
             # Optional per-turn instructions override (for a plugin mode or
             # another host-provided context).
             turn_instructions = str(request.payload.get("instructions") or "").strip() or None
@@ -1297,6 +1300,10 @@ def create_core_agent_operations(
                 allow_access_outside_workdir = bool(
                     runtime_snapshot.get("allow_access_outside_workdir", False)
                 )
+            if is_protagonist_session(thread_id):
+                active_mode = "work"
+                if runtime_snapshot is not None:
+                    runtime_snapshot["active_mode"] = "work"
             pending = state.metadata.get("pending_approval") if isinstance(state.metadata, dict) else None
             pending_call = pending.get("tool_call") if isinstance(pending, dict) else None
             if not isinstance(pending_call, dict):

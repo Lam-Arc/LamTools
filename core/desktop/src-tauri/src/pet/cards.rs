@@ -5,10 +5,9 @@
 //!
 //! user:“不要再自作聪明了”“圆不圆角你就看 Sunday 本身是什么样”+(窗口方案不再
 //! 自创：建窗参数、材质、生命周期全部照搬 Sunday 主窗口那一套——无边框、透明、
-//! 系统阴影、可见创建，Acrylic 只套一次；不手动清 Win32 样式、不强制重绘、
+//! 系统阴影、可见创建，系统磨砂只套一次；不手动清 Win32 样式、不强制重绘、
 //! 不自定义窗口圆角。页面自己画卡片外观和输入栏，原生长什么样由系统决定。)
 
-use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, Manager, WebviewUrl};
 
 /// 卡片窗口标签前缀；卡片 id（会话 id）跟在后面。
@@ -67,7 +66,7 @@ pub fn open(
         .transparent(true)
         .background_color(tauri::window::Color(0, 0, 0, 0))
         .decorations(false)
-        .shadow(true)
+        .shadow(crate::native_window_shadow())
         .skip_taskbar(true)
         .resizable(false)
         .always_on_top(true)
@@ -76,7 +75,7 @@ pub fn open(
 
     // 与主窗口 enable_startup_glass 同一套材质，只套一次，不随后续操作重套。
     #[cfg(windows)]
-    apply_acrylic(&window);
+    apply_glass(&window);
 
     let [x, y, width, height] = rect;
     let (x, y, width, height) = sanitize_rect(x, y, width, height);
@@ -84,6 +83,15 @@ pub fn open(
         // 摆位失败时窗口已经建好，不销毁就会留下一块置顶、无定位的窗口。
         let _ = window.destroy();
         return Err(error);
+    }
+    #[cfg(windows)]
+    if crate::windows_frame::legacy_frame() {
+        let card = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(hwnd) = card.hwnd() {
+                let _ = crate::windows_frame::apply(hwnd.0 as _, false);
+            }
+        });
     }
     Ok(())
 }
@@ -150,16 +158,10 @@ fn sanitize_rect(x: f64, y: f64, width: f64, height: f64) -> (i32, i32, u32, u32
     )
 }
 
-/// 与主窗口相同的原生 Acrylic 磨砂。
+/// 与主窗口相同的系统兼容原生磨砂。
 #[cfg(windows)]
-fn apply_acrylic(window: &tauri::WebviewWindow) {
-    let (r, g, b, a) = ACRYLIC_COLOR;
-    let _ = window.set_effects(
-        EffectsBuilder::new()
-            .effect(Effect::Acrylic)
-            .color((r, g, b, a).into())
-            .build(),
-    );
+fn apply_glass(window: &tauri::WebviewWindow) {
+    let _ = crate::apply_native_window_glass(window, ACRYLIC_COLOR);
 }
 
 #[cfg(test)]

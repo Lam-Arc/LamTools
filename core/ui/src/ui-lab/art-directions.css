@@ -1,0 +1,179 @@
+/* Preview art direction, never production component styling. Material maps
+   remain individually selectable. The artwork is behind content, not a
+   filter or transform on controls (text remains pixel sharp). */
+html[data-lab-art] {
+  --lab-serif: Georgia,"Noto Serif CJK SC","Source Han Serif SC","Songti SC","SimSun",serif;
+  --lab-sans: "Inter","Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  --lab-mono: "SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+html[data-lab-art="archive"] {
+  --art-plane: radial-gradient(ellipse at 50% -10%,#fff7 0%,transparent 64%),linear-gradient(180deg,#fff2,transparent 48%,#65512d08);
+  --art-face:color-mix(in srgb,var(--theme-main-solid) 90%,#fff);
+  --art-edging:color-mix(in srgb,var(--theme-main-text) 16%,transparent);
+  --art-lift:0 2px 3px #382c1c0f,0 10px 24px #382c1c10;
+  --art-face-light:linear-gradient(147deg,#fff5,transparent 65%);
+  --art-user:color-mix(in srgb,var(--theme-main-solid) 77%,var(--theme-main-text));
+  --art-assistant:color-mix(in srgb,var(--theme-main-solid) 91%,var(--theme-main-text));
+}
+html[data-lab-art="archive"][data-lab-dark="true"] {
+  --art-plane:radial-gradient(ellipse at 50% -10%,#b99f6b13,transparent 65%),linear-gradient(180deg,#fff0,#0003);
+  --art-face:color-mix(in srgb,var(--theme-main-solid) 93%,#ad9169);
+  --art-face-light:linear-gradient(147deg,#ffffff08 0%,transparent 70%);
+  --art-lift:0 2px 5px #0004,0 12px 28px #0003;
+}
+html[data-lab-art="orbital"] {
+  --art-plane:radial-gradient(ellipse at 50% -12%,#ffffff72 0%,transparent 52%),radial-gradient(ellipse at 50% 105%,#9aa9b94d,transparent 72%);
+  --art-face:color-mix(in srgb,var(--theme-main-solid) 82%,#fff);
+  --art-edging:color-mix(in srgb,var(--theme-main-text) 22%,transparent);
+  --art-lift:0 1px 1px #fff7 inset,0 3px 5px #22334414,0 14px 28px #22334418;
+  --art-face-light:linear-gradient(155deg,#ffffff70,transparent 42%,#4b627711);
+  --art-user:color-mix(in srgb,var(--theme-main-solid) 74%,#91a9b5);
+  --art-assistant:color-mix(in srgb,var(--theme-main-solid) 86%,#fff);
+}
+html[data-lab-art="orbital"][data-lab-dark="true"] {
+  --art-plane:radial-gradient(ellipse at 50% -20%,#54788431 0%,transparent 52%),radial-gradient(ellipse at 110% 100%,#102e463b,transparent 64%),linear-gradient(180deg,#07101a33,transparent 60%,#02070daa);
+  --art-face:#1e2c37;
+  --art-edging:#aec4d333;
+  --art-lift:0 1px 1px #ffffff13 inset,0 3px 6px #0007,0 18px 36px #0004;
+  --art-face-light:linear-gradient(155deg,#b1d6e520,transparent 43%,#01081233);
+  --art-user:#2d444e;
+  --art-assistant:#1d2c38;
+}
+html[data-lab-art="celadon"] {
+  --art-plane:radial-gradient(ellipse at 20% -4%,#fff 0%,transparent 59%),radial-gradient(ellipse at 105% 100%,#a4bdb73c,transparent 68%),linear-gradient(130deg,#e1eeea,transparent 48%);
+  --art-face:#f5faf7;
+  --art-edging:#8baba84d;
+  --art-lift:inset 0 1px 1px #fff,0 3px 6px #365f5620,0 18px 36px #426e6416;
+  --art-face-light:linear-gradient(153deg,#fff9,transparent 52%,#769c9110);
+  --art-user:#d7e6e0;
+  --art-assistant:#f8faf7;
+}
+html[data-lab-art="celadon"][data-lab-dark="true"] {
+  --art-plane:radial-gradient(ellipse at 20% -4%,#93d1bd26,transparent 59%),radial-gradient(ellipse at 105% 100%,#0f221a77,transparent 70%);
+  --art-face:#29433f;
+  --art-edging:#c1e6d326;
+  --art-lift:inset 0 1px 1px #c2f1dd20,0 3px 6px #071b1666,0 16px 36px #001a1744;
+  --art-face-light:linear-gradient(153deg,#deffdf15,transparent 58%,#00251c27);
+  --art-user:#3a5751;
+  --art-assistant:#233d37;
+}
+html[data-lab-art][data-lab-dark] .workspace-main {
+  background-image:var(--lab-material-image,none),var(--art-plane) !important;
+  background-size:512px 512px,100% 100% !important;background-repeat:repeat,no-repeat !important;background-position:0 0,center !important;
+}
+html[data-lab-art][data-lab-dark] :is(.personal-status-card,.outcome-card) {
+  background-color:var(--art-face);background-image:var(--lab-material-image,none),var(--art-face-light) !important;
+  background-size:512px 512px,100% 100% !important;background-repeat:repeat,no-repeat !important;background-position:0 0,center !important;
+  border:1px solid var(--art-edging);box-shadow:var(--art-lift);
+}
+html[data-lab-art] .composer-surface {
+  --composer-surface-image:var(--lab-material-image,none);
+  box-shadow:var(--art-lift);
+}
+html[data-lab-art] :is(.personal-status-card,.outcome-card,.composer-surface,.message-surface) {
+  corner-shape:var(--sunday-g2-corner,superellipse(2));
+}
+html[data-lab-art] .chat-thread[data-chat-kind="personal"] {
+  --message-bubble-user-color:var(--art-user);
+  --message-bubble-assistant-color:var(--art-assistant);
+}
+html[data-lab-art="archive"] .personal-status-card {
+  padding:11px 21px 10px;gap:4px;border-radius:20px;
+}
+html[data-lab-art="archive"] .personal-status-card__name {
+  font:italic 600 24px/1 var(--lab-serif);letter-spacing:-.055em;
+}
+html[data-lab-art="archive"] .outcome-title {
+  font:600 24px/1.25 var(--lab-serif);letter-spacing:-.035em;
+}
+html[data-lab-art="archive"] .assistant-label {font-family:var(--lab-serif);font-weight:600}
+html[data-lab-art="archive"] .message-surface--assistant,.archive-typography{font-family:var(--lab-serif);line-height:1.65}
+html[data-lab-art="archive"] .outcome-card {padding:18px 18px 15px;border-radius:18px}
+html[data-lab-art="archive"] .message-view+.message-view{margin-top:14px}
+html[data-lab-art="orbital"] .workspace-shell {font-family:var(--lab-sans);font-variant-numeric:tabular-nums}
+html[data-lab-art="orbital"] .personal-status-card {padding:10px 18px;gap:4px;border-radius:17px}
+html[data-lab-art="orbital"] .personal-status-card__name {
+  font:560 19px/1.1 var(--lab-sans);letter-spacing:.12em;text-transform:uppercase;
+}
+html[data-lab-art="orbital"] :is(.personal-status-card__state,.outcome-time,.assistant-meta time) {
+  font-family:var(--lab-mono);font-variant-numeric:tabular-nums;
+}
+html[data-lab-art="orbital"] .outcome-title {font:580 19px/1.4 var(--lab-sans);letter-spacing:.02em}
+html[data-lab-art="orbital"] .outcome-card {padding:14px 16px;border-radius:16px}
+html[data-lab-art="orbital"] .message-surface {--message-surface-radius:16px}
+html[data-lab-art="orbital"] .composer-root {--composer-radius:17px}
+html[data-lab-art="orbital"] .personal-status-card:is([data-state="running"],[data-state="typing"]) .personal-status-card__dot {
+  background:#83c6c7;box-shadow:0 0 10px #83c6c766;
+}
+html[data-lab-art="celadon"] .workspace-shell {font-family:var(--lab-sans)}
+html[data-lab-art="celadon"] .personal-status-card {padding:13px 24px;gap:5px;border-radius:30px}
+html[data-lab-art="celadon"] .personal-status-card__name {font:500 22px/1.1 var(--lab-sans);letter-spacing:-.045em}
+html[data-lab-art="celadon"] .personal-status-card__task {opacity:.8}
+html[data-lab-art="celadon"] .outcome-card {padding:20px 17px 17px;border-radius:28px}
+html[data-lab-art="celadon"] .outcome-title {font:500 21px/1.35 var(--lab-sans);letter-spacing:-.025em}
+html[data-lab-art="celadon"] .message-surface {--message-surface-radius:28px}
+html[data-lab-art="celadon"] .composer-root {--composer-radius:30px}
+html[data-lab-art="celadon"] .message-view+.message-view{margin-top:16px}
+html[data-lab-art][data-lab-dark] :is(.lab-ping,.lab-special-page) {
+  color:var(--theme-main-text);background-color:var(--theme-main-solid);
+  background-image:var(--lab-material-image,none),var(--art-plane) !important;
+  background-size:512px 512px,100% 100% !important;background-repeat:repeat,no-repeat !important;background-position:0 0,center !important;
+}
+.lab-art-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.lab-menu .lab-art-grid button{min-width:0;min-height:54px;padding:7px;display:flex;flex-direction:column;align-items:stretch;gap:6px;text-align:center;font-size:12px;border:1px solid transparent;border-radius:14px;corner-shape:superellipse(2)}
+.lab-menu .lab-art-grid button[aria-pressed="true"]{border-color:currentColor;background:#8882}
+.lab-art-swatch{height:28px;border-radius:9px;corner-shape:superellipse(2);background:#dbd9d2;box-shadow:inset 0 0 0 1px #8883;display:grid;place-items:center;color:#30343b;font-weight:600;font-size:17px}
+.lab-art-swatch[data-art-swatch="archive"]{color:#463629;background:linear-gradient(135deg,#faf4e6,#dfd0b0);font:italic 600 20px Georgia,serif}
+.lab-art-swatch[data-art-swatch="orbital"]{color:#cee3eb;background:linear-gradient(145deg,#587180,#17222d 55%);font:500 15px "Segoe UI",sans-serif;letter-spacing:.13em}
+.lab-art-swatch[data-art-swatch="celadon"]{color:#36615c;background:linear-gradient(140deg,#fff,#deece3 58%,#aed1c6);font:500 19px "Segoe UI",sans-serif}
+@media(max-width:720px){
+  html[data-lab-art="archive"] .personal-status-card__name{font-size:22px}
+  html[data-lab-art="celadon"] .personal-status-card{padding:10px 19px}
+}
+/* One real surface per receipt group. Nesting preserves the compact merged UI. */
+html[data-lab-art][data-lab-dark] .sunday-receipt-stack.is-grouped {
+  background-color:var(--art-face);background-image:var(--lab-material-image,none),var(--art-face-light);
+  background-size:512px 512px,100% 100%;background-repeat:repeat,no-repeat;
+  border-color:var(--art-edging);box-shadow:var(--art-lift);
+}
+html[data-lab-art][data-lab-dark] .is-grouped :is(.outcome-card,.sunday-delegation-receipt) {
+  background-image:none !important;background-color:transparent;box-shadow:none;
+  border-color:transparent;
+}
+html[data-lab-art="archive"] .sunday-receipt-stack.is-grouped{border-radius:20px}
+html[data-lab-art="orbital"] .sunday-receipt-stack.is-grouped{border-radius:18px}
+html[data-lab-art="celadon"] .sunday-receipt-stack.is-grouped{border-radius:28px}
+html[data-lab-art="celadon"][data-lab-dark] .is-grouped :is(.outcome-card,.sunday-delegation-receipt){border-radius:22px}
+/* Moving illumination on a separate composited plane, never the text or the
+   layout. Transform and opacity only; no backdrop blur or forced repaint. */
+html:is([data-lab-texture],[data-lab-art]) .workspace-main::before {
+  content:"";position:absolute;inset:-30%;z-index:-1;pointer-events:none;
+  background:var(--material-light,radial-gradient(ellipse at 34% 42%,#fff2 0%,transparent 60%));
+  transform:translate3d(-5%,-3%,0);animation:lab-material-breathe 18s ease-in-out infinite alternate;
+  opacity:.72;
+}
+html[data-lab-texture="paper"] {--material-light:radial-gradient(ellipse at 30% 35%,#ffffff32,transparent 57%)}
+html[data-lab-texture="linen"] {--material-light:radial-gradient(ellipse at 55% 25%,#ffffff29,transparent 59%)}
+html[data-lab-texture="brushed"] {--material-light:linear-gradient(112deg,transparent 15%,#cfeafb06 33%,#cfeafb1a 49%,#cfeafb06 62%,transparent 80%)}
+html[data-lab-texture="ceramic"] {--material-light:radial-gradient(ellipse at 25% 42%,#fff6,transparent 47%),radial-gradient(ellipse at 76% 70%,#9ccac02a,transparent 50%)}
+html[data-lab-dark="true"][data-lab-texture="ceramic"] {--material-light:radial-gradient(ellipse at 25% 42%,#bcecdf16,transparent 47%),radial-gradient(ellipse at 76% 70%,#85bfa522,transparent 50%)}
+html[data-lab-art="orbital"] .workspace-main::before,html[data-lab-texture="brushed"] .workspace-main::before {animation-name:lab-material-metal;animation-duration:14s}
+html[data-lab-art="celadon"] .workspace-main::before,html[data-lab-texture="ceramic"] .workspace-main::before {animation-name:lab-material-glaze;animation-duration:20s}
+@keyframes lab-material-breathe {0%{transform:translate3d(-5%,-3%,0);opacity:.5}100%{transform:translate3d(8%,5%,0);opacity:.82}}
+@keyframes lab-material-metal {0%{transform:translate3d(-23%,0,0);opacity:.25}50%{opacity:.72}100%{transform:translate3d(23%,0,0);opacity:.25}}
+@keyframes lab-material-glaze {0%{transform:translate3d(-7%,-4%,0) rotate(-7deg);opacity:.64}100%{transform:translate3d(7%,6%,0) rotate(7deg);opacity:.85}}
+@media(prefers-reduced-motion: reduce){html:is([data-lab-texture],[data-lab-art]) .workspace-main::before{animation:none;transform:none;opacity:.6}}
+html .workspace-main[data-lab-rendered-material]::before {content:none}
+/* Each art direction has a distinct spatial rhythm, not merely a palette.
+   Centered reading columns on wide screens; retain full mobile usability. */
+@media(min-width:900px){
+  html[data-lab-art="archive"] .workspace-shell--personal-layout{--content-fill-width:760px!important}
+  html[data-lab-art="orbital"] .workspace-shell--personal-layout{--content-fill-width:960px!important}
+  html[data-lab-art="celadon"] .workspace-shell--personal-layout{--content-fill-width:820px!important}
+  html[data-lab-art="archive"] .chat-thread[data-chat-kind="personal"]{padding-top:12px}
+  html[data-lab-art="celadon"] .chat-thread[data-chat-kind="personal"]{padding-top:20px}
+  html[data-lab-art="celadon"] .workspace-shell--personal-layout .composer-root{--composer-rest-bottom:24px}
+}
+html[data-lab-art="archive"] .assistant-row .markdown-content{font-family:var(--lab-serif);line-height:1.72}
+html[data-lab-art="orbital"] .sunday-receipt-stack.is-grouped .outcome-title{font-variant-numeric:tabular-nums}
+html[data-lab-art="celadon"] .chat-thread[data-chat-kind="personal"] .message-view:has(.assistant-row)+.message-view:has(.user-row){margin-top:32px}

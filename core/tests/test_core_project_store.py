@@ -18,6 +18,18 @@ from lamtools_core.app.project_store import (
 )
 from lamtools_core.app.project_visuals import PROJECT_COLOR_KEYS, PROJECT_ICON_KEYS
 from lamtools_core.session import SessionRecord
+from lamtools_core.app import runtime_permissions
+
+
+@pytest.fixture(autouse=True)
+def installation_runtime_controls(monkeypatch):
+    # Independent of the developer workstation's current approval setting.
+    controls = {}
+    monkeypatch.setattr(
+        runtime_permissions, "load_global_runtime_controls",
+        lambda **kwargs: runtime_permissions.read_global_runtime_controls(controls, **kwargs),
+    )
+    return controls
 
 
 def test_workspace_helpers_normalize_create_and_round_trip_utf8_agents(tmp_path: Path) -> None:
@@ -53,7 +65,7 @@ async def test_create_makes_normalized_workspace_without_initializing_git(tmp_pa
                 "runtime_preferences": {
                     "base_tier": "full_edit",
                     "base_allow_access_outside_workdir": False,
-                    "permission_preset": "ask",
+                    "permission_preset": "auto",
                 },
             }
         ]
@@ -350,7 +362,7 @@ async def test_create_with_initial_session_returns_the_public_initial_session(tm
             "runtime_preferences": {
                 "base_tier": "full_edit",
                 "base_allow_access_outside_workdir": False,
-                "permission_preset": "ask",
+                "permission_preset": "auto",
             },
         }
         assert await db.project_store.list_sessions(project.id) == [initial_session]
@@ -371,7 +383,7 @@ async def test_project_session_creation_uses_canonical_project_and_rejects_missi
             "runtime_preferences": {
                 "base_tier": "full_edit",
                 "base_allow_access_outside_workdir": False,
-                "permission_preset": "ask",
+                "permission_preset": "auto",
             },
         }
         assert session.title == "Follow-up"
@@ -459,7 +471,7 @@ async def test_session_store_enforces_project_metadata_without_http_guards(tmp_p
             "runtime_preferences": {
                 "base_tier": "full_edit",
                 "base_allow_access_outside_workdir": False,
-                "permission_preset": "ask",
+                "permission_preset": "auto",
             },
         }
     finally:
@@ -481,5 +493,21 @@ async def test_duplicate_project_create_returns_original_session(tmp_path: Path)
         assert created is False
         assert same_project.id == project.id
         assert same_session.id == original.id
+    finally:
+        await db.close()
+
+@pytest.mark.asyncio
+async def test_explicit_project_approval_choice_survives_default_change(tmp_path, installation_runtime_controls):
+    db = await open_core_app_db(tmp_path / "core.db")
+    store = CoreDbSessionStore(lambda: db)
+    try:
+        installation_runtime_controls["permission_preset"] = "ask"
+        project, existing, _ = await db.project_store.create_with_initial_session(tmp_path / "workspace")
+        assert existing.metadata["runtime_preferences"]["permission_preset"] == "ask"
+        installation_runtime_controls.clear()
+        new = await db.project_store.create_session(project.id, title="New")
+        assert new.metadata["runtime_preferences"]["permission_preset"] == "auto"
+        await store.patch(existing.id, metadata={"source": "edited"})
+        assert (await store.get(existing.id)).metadata["runtime_preferences"]["permission_preset"] == "ask"
     finally:
         await db.close()

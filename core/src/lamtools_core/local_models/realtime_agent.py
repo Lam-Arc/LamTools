@@ -1058,8 +1058,15 @@ class RealtimeMainAgent:
             s.error = "本地实时助手执行中断，请重新进入实时模式。"
             _logger.debug("Realtime main Agent stopped", exc_info=True)
         finally:
-            self.tools.program.reset(self.tools.program_scope)
-            self.tools.release()
+            try:
+                try:
+                    self.tools.program.reset(self.tools.program_scope)
+                finally:
+                    self.tools.release()
+            finally:
+                # This private UUID never belongs to a persistent conversation.
+                if not self.registry.discard_idle_thread(self.thread):
+                    _logger.warning("Realtime session ended with a live runtime claim")
 
     async def _turn(self, first, state, run_id):
         self.tools.append_user_messages([first])

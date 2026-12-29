@@ -20,6 +20,8 @@ import time
 
 import httpx
 
+from ..async_tasks import finish_on_cancel
+
 from .registry_io import write_model_config
 from .assets import ARCHIVES, archive_present, get_archive, unpack
 from .private_s2 import PRIVATE_S2_MIN_FREE_MIB
@@ -708,37 +710,46 @@ class DesktopModels(TideDeployment):
         self.check = None
         revoke(self.endpoint)
         self.endpoint, self.active = None, None
-        if self.job:
-            self.job.close()
-            self.job = None
-        if self.profile:
-            profile, self.profile = self.profile, None
-            await asyncio.to_thread(_dispose_profile, profile)
-        if self.tide_cuda:
-            cuda, self.tide_cuda = self.tide_cuda, None
-            await asyncio.to_thread(_dispose_profile, cuda)
+        async def release_resources():
+            if self.job:
+                await asyncio.to_thread(self.job.close)
+                self.job = None
+            if self.profile:
+                profile, self.profile = self.profile, None
+                await asyncio.to_thread(_dispose_profile, profile)
+            if self.tide_cuda:
+                cuda, self.tide_cuda = self.tide_cuda, None
+                await asyncio.to_thread(_dispose_profile, cuda)
+
+        # Native termination/log-reader joins can block. Keep ownership of the
+        # cleanup even if the startup worker is cancelled by a concurrent stop.
+        await finish_on_cancel(release_resources(), name="local-model-release")
 
     async def _stop(self, reason: str = "user_stop"):
-        self._stop_intent = reason
-        try:
-            if self.worker and not self.worker.done():
-                if reason == "user_stop" and self.pinned_transfer_manager is not None:
-                    await self.pinned_transfer_manager.cancel_waiter(self.worker)
-                self.worker.cancel()
-                await asyncio.gather(self.worker, return_exceptions=True)
-            self._record_transfer(None)
-            await self._stop_job(reason)
-        finally:
-            self._stop_intent = None
-        if self.checker:
-            await asyncio.gather(self.checker, return_exceptions=True)
-            self.checker = None
-        self.phase = self.error = ""
-        self.error_diagnostic = ""
-        self.retry_work = None
-        self.progress = 0
-        self.plan = self.loading = None
-        self.spec = {}
+        async def stop():
+            self._stop_intent = reason
+            try:
+                if self.worker and not self.worker.done():
+                    if reason == "user_stop" and self.pinned_transfer_manager is not None:
+                        await self.pinned_transfer_manager.cancel_waiter(self.worker)
+                    self.worker.cancel()
+                    await asyncio.gather(self.worker, return_exceptions=True)
+                self._record_transfer(None)
+                await self._stop_job(reason)
+            finally:
+                self._stop_intent = None
+            if self.checker:
+                await asyncio.gather(self.checker, return_exceptions=True)
+                self.checker = None
+            self.phase = self.error = ""
+            self.error_diagnostic = ""
+            self.retry_work = None
+            self.progress = 0
+            self.plan = self.loading = None
+            self.spec = {}
+
+        # Keep the caller's manager lock until cancellation-safe cleanup ends.
+        await finish_on_cancel(stop(), name="local-model-stop")
 
     async def close(self):
         await self.reader.close()
@@ -1092,7 +1103,9 @@ class DesktopModels(TideDeployment):
                     async with self.lock:
                         return library.remove(self,args["ref"],args.get("deleteFiles",False))
                 if action == "library_move":
-                    return library.begin_move(self,args["ref"],args["directory"])
+                    # Serialize admission with model switch/start/stop, not the background copy.
+                    async with self.lock:
+                        return library.begin_move(self,args["ref"],args["directory"])
                 if action == "library_connect":
                     return await library.connect(self,args["port"],args["models"])
                 return {"busy": False, "download": await library.enqueue(self, args["source"], args["files"], args["primary"])}

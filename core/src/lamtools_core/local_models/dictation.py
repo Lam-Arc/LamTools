@@ -191,6 +191,26 @@ class Dictation:
             raise ValueError("integrity" if result == b"!integrity" else "engine")
         return result[1:].decode("utf-8")
 
+    @staticmethod
+    async def _worker_io(function, *args):
+        # Cancelling asyncio.to_thread does not stop its native IPC thread.
+        # Keep the recognition lock until that exchange/close actually exits;
+        # otherwise a retry or abort can read the wrong reply or close its pipe.
+        task = asyncio.create_task(asyncio.to_thread(function, *args))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue  # Repeated request cancellation cannot release the lock early.
+                except Exception:
+                    break
+            if not task.cancelled():
+                task.exception()  # Observe any worker failure before abandoning the result.
+            raise
+
     async def _cancel_download(self, *, requested=False):
         if self.installing and not self.installing.done():
             self.installing.cancel(USER_CANCEL_SPEECH_DOWNLOAD if requested else None)
@@ -202,7 +222,7 @@ class Dictation:
             await self._cancel_download()
             self.session = ""
             self._close_journal()
-            await asyncio.to_thread(self._stop_worker)
+            await self._worker_io(self._stop_worker)
         if self._journal_tasks:
             await asyncio.gather(*(asyncio.shield(task) for task in self._journal_tasks))
 
@@ -220,7 +240,7 @@ class Dictation:
                 if key == self.session:
                     self.session = ""
                     final_write = self._close_journal()
-                    await asyncio.to_thread(self._stop_worker)
+                    await self._worker_io(self._stop_worker)
                 elif self._retired_journal and key == self._retired_journal[0]:
                     final_write = self._retired_journal[1]
             # The UI does not wait for this receipt to exit live mode. Keep
@@ -250,7 +270,7 @@ class Dictation:
                     raise ValueError("busy")
                 if not supported():
                     return {"busy": False, "issue": "unsupported"}
-                await asyncio.to_thread(self._stop_worker)
+                await self._worker_io(self._stop_worker)
                 self.install_pack, self.phase, self.progress = install_pack, "download", 0
                 self.issue = self.failed_phase = ""
                 self.download_received = self.download_total = 0
@@ -329,7 +349,7 @@ class Dictation:
             try:
                 try:
                     for part in batch if batch is not None else (packet,):
-                        reply = await asyncio.to_thread(self._exchange, self.pack, part)
+                        reply = await self._worker_io(self._exchange, self.pack, part)
                         replies.append({"busy": False, **reply} if isinstance(reply, dict)
                                        else {"busy": False, "text": reply})
                 except (ValueError, OSError, RuntimeError, EOFError) as error:
@@ -344,7 +364,7 @@ class Dictation:
                 if issue:
                     self.session = ""
                     self._close_journal()
-                    await asyncio.to_thread(self._stop_worker)
+                    await self._worker_io(self._stop_worker)
                     replies.append({"busy": False, "issue": issue})
                 result = {"busy": False, "replies": replies} if batch is not None else replies[0]
                 if kind == "begin" and self.native_boundaries and not issue:
@@ -352,6 +372,13 @@ class Dictation:
                 if warning:
                     result["transcript_issue"] = warning
                 return result
+            except asyncio.CancelledError:
+                # The client no longer has the matching sequence/result. Do
+                # not replay audio or keep an ambiguous live worker session.
+                self.session = ""
+                self._close_journal()
+                await self._worker_io(self._stop_worker)
+                raise
             finally:
                 if kind == "finish":
                     self._close_journal()

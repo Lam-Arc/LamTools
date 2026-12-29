@@ -101,7 +101,7 @@ async def test_runner_checkpoint_helper_uses_claim_fence() -> None:
         checkpointed.set()
         return {"status": "ok"}
 
-    runner = ArrangeRunner(store, execute, clock=lambda: NOW)
+    runner = ArrangeRunner(store, execute, clock=lambda: NOW, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
     assert await runner.run_due_once() == 1
     await asyncio.wait_for(checkpointed.wait(), timeout=1)
     while runner._active_tasks:

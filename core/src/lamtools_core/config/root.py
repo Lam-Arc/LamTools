@@ -94,14 +94,14 @@ def writable_config_source(source_path: str, subdirectory: str, work_root: str |
     return path, "global"
 
 
-def file_signatures(files) -> tuple[tuple[str, int, int], ...]:
-    entries: list[tuple[str, int, int]] = []
+def file_signatures(files) -> tuple[tuple[str, int, int, int], ...]:
+    entries: list[tuple[str, int, int, int]] = []
     for path in files:
         try:
             current = path.stat()
         except OSError:
             continue
-        entries.append((str(path), current.st_mtime_ns, current.st_size))
+        entries.append((str(path), current.st_mtime_ns, current.st_size, current.st_ino))
     return tuple(entries)
 
 

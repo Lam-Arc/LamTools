@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shlex
+import os
 import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -286,7 +287,10 @@ class CommandToolHandlers:
             # must not leak into a spawned command.  WSL is the one exception:
             # prepare_environment already applied (and path-translated) them,
             # and keeps ``None`` as "inherit" when nothing is configured.
-            prepared_env = command_shell.prepare_environment()
+            # WSLENV otherwise drops the non-secret manifest path. Do not
+            # relay the key; invoke the host PowerShell when using its API.
+            manifest_names = ("SUNDAY_API_MANIFEST",) if os.environ.get("SUNDAY_API_MANIFEST") else ()
+            prepared_env = command_shell.prepare_environment(forward_names=manifest_names)
             subprocess_env = (
                 prepared_env
                 if command_shell.kind == "wsl"

@@ -998,3 +998,45 @@ async def test_realtime_final_reply_disposition_is_metadata_only(make, monkeypat
         assert captions == ([body] if expected == "emitted" else [])
     finally:
         await service.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_in_flight", [False, True])
+async def test_realtime_close_discards_ephemeral_registry_state(make, cancel_in_flight):
+    registry = RuntimeTaskRegistry()
+    persistent = "persistent-project-thread"
+    cancel = registry.get_cancel_event(persistent)
+    pause = registry.get_pause_event(persistent)
+    captions = []
+    entered = asyncio.Event()
+
+    class Caller:
+        async def stream(self, request):
+            entered.set()
+            if cancel_in_flight:
+                await asyncio.Event().wait()
+            yield LLMStreamEvent(kind="content_delta", content="ok")
+            yield LLMStreamEvent(kind="done", finish_reason="stop")
+
+    service = Realtime(make, subtitle=captions.append, main_agent_factory=lambda owner, session:
+                       RealtimeMainAgent(owner, session, registry, client=Caller()))
+    for i in range(5):
+        id_ = f"{i + 1:032x}"
+        entered.clear()
+        await service.dispatch(dict(action="start", id=id_))
+        thread_id = service.session.main_agent.thread
+        try:
+            await service.dispatch(dict(action="input", id=id_, **node(0, "test", ending=True)))
+            await asyncio.wait_for(entered.wait(), 1)
+            if not cancel_in_flight:
+                await until(lambda: len(captions) == i + 1)
+        finally:
+            await service.close()
+        await asyncio.sleep(0)
+        assert service.session is None
+        assert not registry.is_running(thread_id)
+        assert thread_id not in registry._cancel_events
+        assert thread_id not in registry._pause_events
+        assert thread_id not in registry._control_generations
+        assert registry.get_cancel_event(persistent) is cancel
+        assert registry.get_pause_event(persistent) is pause

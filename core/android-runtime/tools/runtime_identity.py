@@ -11,7 +11,7 @@ import sys
 SHIPPED_DIRS = ("src", "config", "skills")
 EXCLUDED = {"__pycache__", "target", "node_modules", ".git"}
 TEXT = {".css", ".html", ".js", ".json", ".md", ".mjs", ".ps1", ".py",
-        ".sh", ".toml", ".ts", ".txt", ".xml", ".yaml", ".yml"}
+        ".rs", ".sh", ".toml", ".ts", ".txt", ".xml", ".yaml", ".yml"}
 
 
 def _entries(path: Path):

@@ -518,7 +518,7 @@ onUnmounted(() => {
 
 .core-send-stop-button--stop {
   background: var(--theme-composer-text);
-  border-radius: var(--radius-sm);
+  border-radius: 42%;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
@@ -530,9 +530,9 @@ onUnmounted(() => {
 .core-send-stop-button--stop::before {
   width: 8.8px;
   height: 8.8px;
-  border-radius: var(--space-1);
-  corner-shape: round;
-  clip-path: inset(0 round var(--space-1));
+  border-radius: 28%;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  clip-path: none;
 }
 
 .core-send-stop-button:hover:not(:disabled) {

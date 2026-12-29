@@ -82,6 +82,15 @@ mod windows_close_request;
 #[cfg(windows)]
 mod windows_snap_layout;
 #[cfg(windows)]
+mod windows_frame;
+
+fn native_window_shadow() -> bool {
+    #[cfg(windows)]
+    { !windows_frame::legacy_frame() }
+    #[cfg(not(windows))]
+    { true }
+}
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const TRAY_ID: &str = "lamtools-tray";
 static NEXT_SESSION_EXPORT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
@@ -171,21 +180,25 @@ fn append_frontend_console(app: tauri::AppHandle, lines: String) -> Result<(), S
         .map_err(|error| error.to_string())
 }
 
+#[cfg(windows)]
+fn apply_native_window_glass(window: &WebviewWindow, color: (u8, u8, u8, u8)) -> Result<(), String> {
+    use tauri::window::{Effect, EffectsBuilder};
+    use windows_frame::GlassEffect;
+
+    let effect = match windows_frame::glass_effect() {
+        Some(GlassEffect::Blur) => Effect::Blur,
+        Some(GlassEffect::Acrylic) => Effect::Acrylic,
+        None => return Ok(()),
+    };
+    window
+        .set_effects(EffectsBuilder::new().effect(effect).color(color.into()).build())
+        .map_err(|error| format!("native glass effect failed: {error}"))
+}
+
 #[tauri::command]
 fn enable_startup_glass(window: WebviewWindow) -> Result<(), String> {
     #[cfg(windows)]
-    {
-        use tauri::window::{Effect, EffectsBuilder};
-
-        window
-            .set_effects(
-                EffectsBuilder::new()
-                    .effect(Effect::Acrylic)
-                    .color((58, 59, 63, 32).into())
-                    .build(),
-            )
-            .map_err(|error| format!("startup glass effect failed: {error}"))?;
-    }
+    apply_native_window_glass(&window, (58, 59, 63, 32))?;
 
     #[cfg(not(windows))]
     let _ = window;
@@ -887,6 +900,9 @@ fn apply_browser_args(mut context: tauri::Context<tauri::Wry>) -> tauri::Context
     let browser_args = pet::browser_args_from_env();
     for window in &mut context.config_mut().app.windows {
         window.additional_browser_args = Some(browser_args.clone());
+        if window.label == "main" && !native_window_shadow() {
+            window.shadow = false;
+        }
     }
     context
 }
@@ -1124,6 +1140,16 @@ fn main() {
             // 不再用 `?` 抛 panic 导致应用启动阶段直接闪退)
             #[cfg(windows)]
             install_main_window_hooks(app);
+            #[cfg(windows)]
+            if windows_frame::legacy_frame() {
+                if let Some(window) = app.get_webview_window("main") {
+                    if let Ok(hwnd) = window.hwnd() {
+                        if !windows_frame::apply(hwnd.0 as _, window.is_fullscreen().unwrap_or(false)) {
+                            eprintln!("[sunday] legacy window corner initialization failed");
+                        }
+                    }
+                }
+            }
             // user:“依旧无法最小化”+(不需要人点也能判定：`SUNDAY_WINDOW_PROBE=1` 时
             // 启动后自调 minimize/maximize，把返回值与真实窗口状态打进日志)。
             spawn_window_probe(app.handle().clone());
@@ -1441,6 +1467,15 @@ fn main() {
             pet::pet_pick_import_file
         ])
         .on_window_event(|window, event| {
+            #[cfg(windows)]
+            if windows_frame::legacy_frame()
+                && (window.label() == "main" || window.label().starts_with("ping-card-"))
+                && matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. })
+            {
+                if let Ok(hwnd) = window.hwnd() {
+                    let _ = windows_frame::apply(hwnd.0 as _, window.is_fullscreen().unwrap_or(false));
+                }
+            }
             let state = window.state::<BackendState>();
             match event {
                 tauri::WindowEvent::CloseRequested { api, .. }
@@ -1562,6 +1597,7 @@ fn configure_internal_backend_access(command: &mut Command) {
         .env("SUNDAY_LOCAL_MODELS_TOKEN", native_local_models::token().unwrap_or_default())
         .env("SUNDAY_REMOTE_DESKTOP_LOCAL_TOKEN", native_remote_host::local_host_token().unwrap_or_default())
         .env("SUNDAY_NATIVE_MEDIA_TRUST_DIR", p2p_host::data_dir())
+        .env("SUNDAY_RECEIVED_ROOT", p2p_host::received_root())
         // Same compatibility window as SUNDAY_CORE_PORT.
         .env("LAMCORE_HOST", "127.0.0.1")
         .env_remove("LAMTOOLS_CORE_ALLOW_LAN")

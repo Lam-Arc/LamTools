@@ -32,12 +32,13 @@ it.each([
     await flushPromises()
     expect(requestRpc).toHaveBeenCalledWith('libraryfs.preview', { path, view })
     if (name.endsWith('.xlsm')) {
+      await vi.waitFor(() => expect(wrapper.find('[data-library-open-office]').exists()).toBe(true))
       await wrapper.get('[data-library-open-office]').trigger('click')
       await flushPromises()
     }
     expect(name.endsWith('.xlsm') ? document.querySelector(selector) !== null : wrapper.find(selector).exists()).toBe(true)
     if (name === 'Dockerfile') {
-      await wrapper.findAll('button').find(button => button.text() === '编辑文件')!.trigger('click')
+      await wrapper.get('[aria-label="编辑文件"]').trigger('click')
       expect(wrapper.emitted('edit-file')).toEqual([[path]])
     }
   } finally {
@@ -106,12 +107,76 @@ it('renders a real PowerPoint slide in the Library dialog', async () => {
     await flushPromises()
     await wrapper.get('[data-path]').trigger('click')
     await flushPromises()
+    await vi.waitFor(() => expect(wrapper.find('[data-library-open-office]').exists()).toBe(true))
     await wrapper.get('[data-library-open-office]').trigger('click')
     await vi.waitFor(() => {
       const dialog = document.querySelector('[data-library-office-preview]')
       expect(dialog?.querySelector('.pptx-slide')?.textContent).toContain('真实的幻灯片')
     })
     expect(request).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining('/files/read-reference?') }))
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+
+it('requests a generated PDF on selecting Office and reads only its ranges', async () => {
+  const file = { path: 'E:/samples/budget.xlsm', name: 'budget.xlsm', extension: 'xlsm', size: 1024 }
+  const requestRpc = vi.fn(async (method: string) => {
+    if (method === 'libraryfs.search') return { items: [file], total: 1 }
+    if (method === 'libraryfs.preview') return file
+    if (method === 'libraryfs.office.preview') return { id: 'generated-v1', size: 64 }
+    return {}
+  })
+  const request = vi.fn(async () => ({
+    status: 206, headers: { 'content-range': 'bytes 4-7/64', etag: '"revision"' }, body: new Uint8Array([1, 2, 3, 4]),
+  }))
+  const wrapper = mount(LocalFilesView, {
+    props: { requestRpc, transport: { request } as never },
+    global: { stubs: { PreviewPdfViewer: { props: ['openRanges'], template: '<div data-preview-pdf />' } } },
+  })
+  try {
+    await flushPromises()
+    await wrapper.get('[data-path]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-library-office-pdf]').exists()).toBe(true))
+    expect(requestRpc).toHaveBeenCalledWith('libraryfs.office.preview', { path: file.path })
+    const read = wrapper.getComponent('[data-library-office-pdf]').props('openRanges')()
+    expect([...await read(4, 8, new AbortController().signal)]).toEqual([1, 2, 3, 4])
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      path: '/library/office/generated-v1.pdf', headers: { Range: 'bytes=4-7' },
+    }))
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it.each([1, 2])('does not keep displaying an unverified old Office revision after %i focus events and refresh failure', async (focusCount) => {
+  const file = { path: 'E:/samples/budget.xlsm', name: 'budget.xlsm', extension: 'xlsm', size: 1024 }
+  let completeRefresh: ((value: unknown) => void) | undefined
+  let conversions = 0
+  const requestRpc = vi.fn(async (method: string) => {
+    if (method === 'libraryfs.search') return { items: [file], total: 1 }
+    if (method === 'libraryfs.preview') return file
+    if (method === 'libraryfs.office.preview') {
+      if (++conversions === 1) return { id: 'generated-v1', size: 64 }
+      return new Promise(resolve => { completeRefresh = resolve })
+    }
+    return {}
+  })
+  const wrapper = mount(LocalFilesView, {
+    props: { requestRpc, transport: { request: vi.fn() } as never },
+    global: { stubs: { PreviewPdfViewer: { template: '<div data-preview-pdf />' }, CoreSplitPreview: true } },
+  })
+  try {
+    await flushPromises()
+    await wrapper.get('[data-path]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-library-office-pdf]').exists()).toBe(true))
+    for (let i = 0; i < focusCount; i++) window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(conversions).toBe(2)
+    completeRefresh?.({ error: 'conversion failed' })
+    await vi.waitFor(() => expect(wrapper.find('[data-library-office-pdf]').exists()).toBe(false))
+    expect(wrapper.find('[data-library-open-office]').exists()).toBe(true)
   } finally {
     wrapper.unmount()
   }

@@ -37,7 +37,7 @@ async def handle_attachment_operation(
                 result = {"preview": await service.preview(attachment_id)}
             else:
                 result = await service.open(attachment_id)
-    except (FileNotFoundError, LookupError, RuntimeError, ValueError) as exc:
+    except (OSError, LookupError, RuntimeError, ValueError) as exc:
         return CoreLiveOperationOutcome(
             response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc))
         )

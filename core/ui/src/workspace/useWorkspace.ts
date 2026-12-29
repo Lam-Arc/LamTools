@@ -229,7 +229,33 @@ export function useWorkspace(
   }
 
   /** 每次变更的唯一出口：跑 normalize（去重/收拢/恰好一个 main）再落地。 */
+  function arrangePersonalFloatGroup(next: WorkspaceModel): WorkspaceModel {
+    const group = next.floats.filter(box => content.get(box.id)?.personalAuxiliary)
+    if (!group.length) return next
+    const front = group[group.length - 1]
+    const previous = model.value.floats.filter(box => content.get(box.id)?.personalAuxiliary).at(-1)
+    const requested = previous && previous.id !== front.id ? previous.rect : front.rect
+    const viewport = currentViewport()
+    const depth = Math.min(2, group.length - 1)
+    const step = 12
+    const reserve = depth * step
+    const width = Math.max(1, Math.min(requested.width, viewport.width - reserve - 12))
+    const height = Math.max(1, Math.min(requested.height, viewport.height - reserve - 12))
+    const x = Math.max(0, Math.min(requested.x, viewport.width - width - reserve - 12))
+    const y = Math.max(0, Math.min(requested.y, viewport.height - height - reserve - 12))
+    const arranged = cloneModel(next)
+    for (const [index, box] of group.entries()) {
+      const layer = Math.min(2, group.length - 1 - index)
+      const target = arranged.floats.find(item => item.id === box.id)!
+      target.rect = { x: x + step * layer, y: y + 9 * layer, width: Math.max(1, width - 3 * layer), height: Math.max(1, height - 2 * layer) }
+      // The stack is one auxiliary surface with one yield policy.
+      target.yieldEnabled = front.yieldEnabled
+    }
+    return arranged
+  }
+
   function commit(next: WorkspaceModel) {
+    next = arrangePersonalFloatGroup(next)
     const normalized = normalizeWorkspace({ ...next, prefs: { ...next.prefs, layout: next.prefs.layout ?? layoutOf(model.value) } })
     if (normalized === model.value) return
     model.value = normalized
@@ -245,7 +271,7 @@ export function useWorkspace(
 
   // user:“窄屏下也不显示分屏”+(仅投影主区，不改持久化分屏树、标签和比例；拉宽原样恢复。)
   const visibleLayout = computed<WorkspaceModel>(() => {
-    const current = model.value
+    const current = arrangePersonalFloatGroup(model.value)
     if (!options.singleColumn?.() || current.tree.kind === 'leaf') return current
     const main = areasOf(current).find(area => area.role === 'main')
     return main ? { ...current, tree: { kind: 'leaf', area: main } } : current
@@ -414,6 +440,43 @@ export function useWorkspace(
   // (只记在控制器里：Rust 标签不跨重启，重启后这块屏退回普通浏览器屏，不需要新的持久化字段)。
   const agentBrowserAreaId = ref<string | null>(null)
 
+  // Folding is a presentation change, not a close operation. Keep every tab
+  // in the persisted main tab list, with the Agent selected.
+  function enterPersonalLayout() {
+    const next = cloneModel(model.value)
+    const main = areasOf(next).find(area => area.role === 'main')
+    if (!main) return
+    const tabs = [...new Set([...areasOf(next).flatMap(area => area.tabs), ...next.floats.map(box => box.id)])]
+    if (!next.surfaces[seedId]) next.surfaces[seedId] = surfaceRefOf(seedTab)
+    if (!content.has(seedId)) content.set(seedId, seedTab)
+    main.tabs = [...new Set([seedId, ...tabs])]
+    main.active = seedId
+    next.tree = { kind: 'leaf', area: main }
+    next.floats = []
+    next.floatFocus = null
+    next.prefs.layout = 'agent'
+    agentBrowserAreaId.value = null
+    hidden.value = false
+    activePane.value = main.id
+    commit(next)
+  }
+
+  function addPersonalBrowserFloat(url: string, title: string, extra: Partial<SplitTab>): SplitTab {
+    const tab = newTab('browser', url, title, { ...extra, personalAuxiliary: true })
+    const next = cloneModel(model.value)
+    next.surfaces[tab.id] = surfaceRefOf(tab)
+    const viewport = currentViewport()
+    const margin = 12
+    const width = Math.max(1, Math.min(viewport.width - margin * 2, Math.max(340, Math.min(480, Math.round(viewport.width * .38)))))
+    const height = Math.max(1, Math.min(viewport.height - margin * 2, viewport.width < 740
+      ? Math.round(viewport.height * .42) : Math.max(280, Math.min(520, Math.round(viewport.height * .65)))))
+    next.floats.push({ id: tab.id, rect: { x: Math.max(0, viewport.width - width - margin), y: margin, width, height }, yieldEnabled: true })
+    next.floatFocus = tab.id
+    hidden.value = false
+    commit(next)
+    return tab
+  }
+
   function ensureAgentBrowserArea(): string | null {
     const areas = areasOf(model.value)
     const known = agentBrowserAreaId.value
@@ -430,9 +493,15 @@ export function useWorkspace(
    * user:“开一个分屏，加一个标签页，由 agent 开的标签页打一个 tag：agent”+
    * (放不下时退回当前屏：宁可窄一点，也不要让 Agent 的页面“开了但看不见”)。
    */
-  function addAgentBrowserTab(url = '', title = '', opener?: string): SplitTab | null {
+  function addAgentBrowserTab(url = '', title = '', opener?: string, presentation: 'split' | 'float' = 'split'): SplitTab | null {
     // user:“点 e26 其实**成功开了新标签页**”+(沿用来源标签的分屏和会话设置)。
     const source = opener ? tabsView.value.find(({ tab }) => tab.id === opener) : undefined
+    if (presentation === 'float') {
+      return addPersonalBrowserFloat(url, title || url || 'Browser', {
+        tag: 'agent',
+        ...(source?.tab.profile ? { profile: source.tab.profile } : {}),
+      })
+    }
     const areaId = source?.pane ?? ensureAgentBrowserArea()
     return addWithMetadata('browser', url, title || url || 'Agent 浏览', areaId ?? activePane.value, {
       tag: 'agent',
@@ -805,11 +874,24 @@ export function useWorkspace(
   }
 
   // 浮层操作
-  function focusFloat(surfaceId: string) { commit(floatToFront(model.value, surfaceId)) }
+  function focusFloat(surfaceId: string) {
+    commit(floatToFront(model.value, surfaceId))
+  }
   function sendFloatToBack(surfaceId: string) { commit(floatToBack(model.value, surfaceId)) }
   function cycleFloats(direction: 1 | -1 = 1) { commit(cycleFloatFocus(model.value, direction)) }
-  function moveFloat(surfaceId: string, rect: Rect) { commit(setFloatRect(model.value, surfaceId, rect)) }
-  function setFloatYieldEnabled(surfaceId: string, enabled: boolean) { commit(setFloatYield(model.value, surfaceId, enabled)) }
+  function moveFloat(surfaceId: string, rect: Rect) {
+    commit(setFloatRect(model.value, surfaceId, rect))
+  }
+  function setFloatYieldEnabled(surfaceId: string, enabled: boolean) {
+    const group = model.value.floats.filter(box => content.get(box.id)?.personalAuxiliary)
+    const target = group.some(box => box.id === surfaceId) ? group.at(-1)!.id : surfaceId
+    commit(setFloatYield(model.value, target, enabled))
+  }
+
+  function cyclePersonalFloats() {
+    const group = model.value.floats.filter(box => content.get(box.id)?.personalAuxiliary)
+    if (group.length > 1) focusFloat(group[0].id)
+  }
 
   /** user:“关闭=收起（内容不销毁，可唤回）”+(从浮层集合摘掉，内容留在实例表里)。 */
   function collapseFloat(surfaceId: string) {
@@ -965,6 +1047,8 @@ export function useWorkspace(
     splitAt,
     ensureAgentBrowserArea,
     addAgentBrowserTab,
+    enterPersonalLayout,
+    cyclePersonalFloats,
     activate,
     closeTab,
     closePane,

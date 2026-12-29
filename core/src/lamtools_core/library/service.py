@@ -24,6 +24,7 @@ import mimetypes
 import os
 from pathlib import Path
 import secrets
+import sqlite3
 import threading
 import tarfile
 import time
@@ -41,6 +42,8 @@ from .everything import (
     compile_query,
     install_es,
 )
+from .file_inventory import TrackedInventory
+from .progressive_inventory import LocalCatalogs
 from .file_ops import operate as operate_files
 from .file_ops import open_with_system, reveal_in_explorer
 from .identity import identity_for, normalize_path, path_key
@@ -166,9 +169,18 @@ def _fallback_hit(path: str) -> dict[str, Any]:
 class LibraryFileService:
     """Everything + 文件系统 + 资产账本的组合服务（本机全局）。"""
 
-    def __init__(self, store: FileAssetStore, provider: EverythingProvider) -> None:
+    def __init__(self, store: FileAssetStore, provider: EverythingProvider, *,
+                 inventory_path: Path | None = None,
+                 catalog_roots: tuple[str, ...] | None = None) -> None:
         self.store = store
         self.provider = provider
+        self.inventory = TrackedInventory(inventory_path) if inventory_path is not None else None
+        if catalog_roots is not None and inventory_path is None:
+            raise ValueError("Native catalog requires its own data directory")
+        self.catalog_roots = catalog_roots
+        self.catalog_path = inventory_path.with_name("catalog.db") if inventory_path is not None else None
+        self.catalog: LocalCatalogs | None = None
+        self._catalog_lock = asyncio.Lock()
         self._search_cursor_key = secrets.token_bytes(32)
         self._active_searches: dict[str, threading.Event] = {}
         self._local_pages: OrderedDict[str, tuple[float, bytes, int, local_search.Result, str]] = OrderedDict()
@@ -184,7 +196,44 @@ class LibraryFileService:
         self._note_write_lock = asyncio.Lock()
 
     # -- engine --------------------------------------------------------
+    async def _resume_catalog(self) -> None:
+        # An existing independent catalog DB is the durable activation marker.
+        # Lazy resume on first Library request, not Core startup.
+        if self.catalog_roots is not None and self.catalog is None and self.catalog_path.is_file():
+            await self.start_engine()
+
     async def status(self, *, refresh: bool = False) -> dict[str, Any]:
+        if self.catalog_roots is not None:
+            # Native mode never probes, launches or downloads Everything.
+            await self._resume_catalog()
+            catalog = self.catalog
+            states = await asyncio.to_thread(catalog.progress) if catalog else {}
+            workers = catalog.worker_state() if catalog else {}
+            ready = bool(states) and all(p and p.finished and not p.stale and p.coverage.complete
+                                         and workers[root][0] and not workers[root][1]
+                                         for root, p in states.items())
+            building = any(workers[root][0] and (workers[root][1] or (p and (not p.finished or p.stale)))
+                           for root, p in states.items())
+            state = "ready" if ready else ("indexing" if building else "partial" if catalog else "not_running")
+            messages = {"ready":"本机索引已就绪","indexing":"正在建立或更新本机索引，可先搜索已建立部分",
+                        "partial":"部分位置暂不可访问，已有索引仍可搜索","not_running":"全盘搜索尚未启用"}
+            if state == "partial" and any(failure and not running for running, failure in workers.values()):
+                messages[state] = "\u90e8\u5206\u7d22\u5f15\u5df2\u505c\u6b62\uff0c\u53ef\u91cd\u8bd5\uff1b\u5df2\u5efa\u7acb\u7684\u7ed3\u679c\u4ecd\u53ef\u67e5\u770b"
+            elif state == "indexing" and any(failure for running, failure in workers.values() if running):
+                messages[state] = "\u90e8\u5206\u7d22\u5f15\u6682\u65f6\u4e2d\u65ad\uff0c\u6b63\u5728\u81ea\u52a8\u91cd\u8bd5"
+            return {
+                "engine": "native", "state": state, "available": catalog is not None,
+                "can_start": True, "bundled_setup": True, "search_available": True,
+                "message": messages[state],
+                "indexed_items": sum(p.coverage.count for p in states.values() if p),
+                "roots": [{"path": root, "coverage": asdict(p.coverage) if p else None,
+                           "pending_directories": p.pending if p else None,
+                           "stale": p.stale if p else True,
+                           "finished": p.finished if p else False,
+                           "worker_running": workers[root][0], "failure": workers[root][1]} for root,p in states.items()],
+                "asset_count": await self.store.count(),
+                "collections": len(await self.store.list_collections()),
+            }
         if refresh:
             self.provider.refresh()
             self._index_retry_at = 0.0
@@ -198,12 +247,22 @@ class LibraryFileService:
         return payload
 
     async def start_engine(self) -> dict[str, bool]:
+        if self.catalog_roots is not None:
+            async with self._catalog_lock:
+                if self.catalog is None:
+                    self.catalog = await asyncio.to_thread(LocalCatalogs, self.catalog_path,
+                                                           list(self.catalog_roots))
+                await asyncio.to_thread(self.catalog.start)
+            return {"started": True}
         await asyncio.to_thread(self.provider.start_engine)
         return {"started": True}
 
     async def install_engine(self) -> dict[str, Any]:
         """用户点「下载查询工具」时安装官方 ES；不静默、不装服务。"""
         # user:“修”+(多个请求共享一次安装，等待方断线也不会取消后台安装)。
+        if self.catalog_roots is not None:
+            await self.start_engine()
+            return {"installation": {"engine": "native", "started": True}, "status": await self.status()}
         task = self._engine_install
         if task is None or task.done():
             task = asyncio.create_task(self._install_engine(), name="library-everything-install")
@@ -223,6 +282,13 @@ class LibraryFileService:
         status = await self.status()
         return {"installation": installation, "status": status}
 
+    async def close(self) -> None:
+        async with self._catalog_lock:
+            if self.catalog is not None:
+                await asyncio.to_thread(self.catalog.close)
+            if self.inventory is not None:
+                await asyncio.to_thread(self.inventory.close)
+
     # -- search --------------------------------------------------------
     async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
         spec = _parse_spec(payload).normalized()
@@ -235,7 +301,7 @@ class LibraryFileService:
         has_fs_conditions = _has_file_conditions(spec)
         cursor = payload.get("cursor")
         resumable = payload.get("resumable") is True
-        local_cursor = resumable and isinstance(cursor, str) and cursor.startswith("local:")
+        local_cursor = resumable and isinstance(cursor, str) and cursor.startswith(("local:", "inventory:", "catalog:"))
         if resumable and cursor is not None and (only_assets or (not local_cursor and (not has_fs_conditions or not asset_filters))):
             return _invalid_search_cursor()
         if only_assets or (asset_filters and not has_fs_conditions):
@@ -284,7 +350,7 @@ class LibraryFileService:
                 "limit": spec.limit,
                 "elapsed_ms": 0,
                 "query": compile_query(spec),
-                "source": "local" if exc.code in {
+                "source": "local" if self.catalog_roots is not None or exc.code in {
                     "unreadable_scope", "local_timeout", "unsupported_expression", "search_busy",
                 } else "everything",
                 "error": exc.to_dict(),
@@ -309,8 +375,32 @@ class LibraryFileService:
             self._active_searches[key] = cancel
         try:
             local_cursor = isinstance(cursor, str) and cursor.startswith("local:")
+            inventory_cursor = isinstance(cursor, str) and cursor.startswith("inventory:")
+            catalog_cursor = isinstance(cursor, str) and cursor.startswith("catalog:")
             reason = ""
-            if not local_cursor:
+            if self.catalog_roots is not None:
+                await self._resume_catalog()
+                inside = not spec.scope
+                if spec.scope and os.path.isabs(spec.scope):
+                    requested = os.path.normcase(normalize_path(spec.scope))
+                    for root in self.catalog_roots:
+                        try:
+                            base = os.path.normcase(normalize_path(root))
+                            inside |= os.path.commonpath([base, requested]) == base
+                        except ValueError:
+                            continue
+                if catalog_cursor and (not inside or self.catalog is None):
+                    return _invalid_search_cursor()
+                if inside and not (local_cursor or inventory_cursor):
+                    if self.catalog is None and not spec.scope:
+                        raise EverythingError("index_not_started", "全盘索引尚未启用，请先启用本机索引。")
+                    if self.catalog is not None:
+                        return await self._search_catalog(spec,tags,rating_min,favorite_only,
+                                                          cancel,cursor,resumable,started)
+                reason = "outside_catalog" if self.catalog else "index_not_started"
+            elif catalog_cursor:
+                return _invalid_search_cursor()
+            elif not (local_cursor or inventory_cursor):
                 try:
                     if started < self._index_retry_at:
                         raise EverythingError(self._index_failure, "索引暂不可用")
@@ -331,6 +421,36 @@ class LibraryFileService:
                     if resumable and (spec.offset or cursor):
                         return _invalid_search_cursor()
             scope = self._cursor_scope(spec, tags, rating_min, favorite_only)
+            eligible = self.inventory is not None and os.name == "nt" and os.path.isabs(spec.scope) and not (
+                tags or rating_min or favorite_only or local_cursor or spec.scope.startswith(("\\", "//")))
+            if eligible:
+                # Never index our own database: SQLite writes would continuously
+                # invalidate a scope containing it. Ordinary bounded search remains.
+                try:
+                    eligible = os.path.commonpath([os.path.normcase(normalize_path(spec.scope)),
+                        os.path.normcase(str(self.inventory.path.resolve()))]) != os.path.normcase(normalize_path(spec.scope))
+                except ValueError:
+                    # Different drive roots cannot contain one another.
+                    pass
+                except OSError:
+                    eligible = False
+            if inventory_cursor and not eligible:
+                return _invalid_search_cursor()
+            if eligible:
+                try:
+                    return await self._search_inventory(spec, cancel, scope, cursor, resumable, started, reason)
+                except EverythingError as exc:
+                    if exc.code in {"cancelled", "local_timeout"}:
+                        raise
+                    if exc.code == "snapshot_changed" or inventory_cursor:
+                        return _invalid_search_cursor()
+                    if exc.code not in {"search_busy", "unreadable_scope"}:
+                        raise
+                except (OSError, sqlite3.Error, ValueError):
+                    if inventory_cursor:
+                        return _invalid_search_cursor()
+                    # Unavailable native storage is optional; retain the live
+                    # bounded fallback rather than failing the Library.
             now = time.monotonic()
             while self._local_pages and next(iter(self._local_pages.values()))[0] < now:
                 self._local_pages.popitem(last=False)
@@ -386,6 +506,175 @@ class LibraryFileService:
             cancel.set()
             if key and self._active_searches.get(key) is cancel:
                 self._active_searches.pop(key, None)
+
+    async def _search_catalog(
+        self, spec: SearchSpec, tags: list[str], rating_min: int, favorite_only: bool,
+        cancel: threading.Event, cursor: object, resumable: bool, started: float,
+    ) -> dict[str, Any]:
+        catalog = self.catalog
+        assert catalog is not None
+        scope = self._cursor_scope(spec,tags,rating_min,favorite_only)
+        filtered = bool(tags or rating_min or favorite_only)
+        asset_keys = await self.store.matching_catalog_keys(tags,rating_min,favorite_only) if filtered else None
+        if filtered:
+            # The cursor's raw offset is meaningful only for the same set of
+            # matching ledger identities and the same index generation.
+            scope += b"|asset_keys:" + hashlib.sha256(json.dumps(asset_keys).encode("utf8")).digest()
+        stamp = None
+        raw_offset = 0 if filtered else spec.offset
+        matches = 0
+        if cursor is not None:
+            try:
+                prefix, stamp, raw, matched, offset, sig = str(cursor).split(":")
+                state = f"{stamp}:{raw}:{matched}:{offset}".encode("ascii")
+                raw_offset,matches = int(raw),int(matched)
+                if prefix != "catalog" or int(offset) != spec.offset or not 0 <= matches <= raw_offset or not hmac.compare_digest(
+                        sig,hmac.digest(self._search_cursor_key,scope+state,"sha256").hex()):
+                    return _invalid_search_cursor()
+            except (ValueError,UnicodeError):
+                return _invalid_search_cursor()
+        elif resumable and spec.offset:
+            return _invalid_search_cursor()
+        items = []
+        batches = 0
+        can_match = not filtered or (bool(asset_keys[0]) if asset_keys is not None else
+                                     await self.store.has_matching_search_metadata(tags,rating_min,favorite_only))
+        while True:
+            if cancel.is_set():
+                raise EverythingError("cancelled","搜索已停止")
+            try:
+                page = await asyncio.wait_for(asyncio.to_thread(
+                    catalog.query,replace(spec,offset=raw_offset,limit=_SEARCH_BATCH_SIZE if filtered else spec.limit),
+                    cancel,expected_generation=stamp if not spec.scope else None,
+                    expected_scanned_at=float.fromhex(stamp) if stamp is not None and spec.scope else None,
+                    asset_keys=asset_keys,
+                ),timeout=local_search.TIME_BUDGET+.6)
+            except TimeoutError as exc:
+                cancel.set()
+                raise EverythingError("local_timeout","读取本机索引超时，请稍后重试或缩小目录范围。") from exc
+            except EverythingError as exc:
+                if exc.code == "snapshot_changed" or (cursor is not None and exc.code == "refresh_required"):
+                    return _invalid_search_cursor()
+                raise
+            coverage = page.coverage
+            if coverage is None:
+                raise EverythingError("unreadable_scope","本机索引尚未建立")
+            stamp = page.generation if not spec.scope else coverage.scanned_at.hex()
+            candidates = page.snapshot_total if page.candidate_total is None else page.candidate_total
+            if not can_match:
+                raw_offset = candidates
+                break
+            assets = await self.store.assets_for_paths([hit.path for hit in page.items])
+            if cancel.is_set():
+                raise EverythingError("cancelled","搜索已停止")
+            batches += 1
+            for hit in page.items:
+                raw_offset += 1
+                asset = assets.get(hit.path)
+                if filtered and not _matches_asset_filters(asset,tags,rating_min,favorite_only):
+                    continue
+                if not filtered or matches >= spec.offset:
+                    items.append(hit_to_item(hit,asset))
+                matches += 1
+                if len(items) >= spec.limit:
+                    break
+            more = raw_offset < candidates
+            if not more or len(items) >= spec.limit or (resumable and batches >= _SEARCH_BATCH_BUDGET):
+                break
+            if not resumable and time.monotonic()-started > local_search.TIME_BUDGET:
+                raise EverythingError("search_busy","资产筛选尚未完成，请使用可续页搜索或缩小范围。")
+        more = raw_offset < candidates
+        present = await asyncio.to_thread(lambda: {item["path"]:os.path.exists(item["path"]) for item in items})
+        if cancel.is_set():
+            raise EverythingError("cancelled","搜索已停止")
+        for item in items:
+            item["missing"] = not present[item["path"]]
+        following = None
+        if resumable and more:
+            state = f"{stamp}:{raw_offset}:{matches}:{spec.offset+len(items)}"
+            sig = hmac.digest(self._search_cursor_key,scope+state.encode("ascii"),"sha256").hex()
+            following = f"catalog:{state}:{sig}"
+        notice = ("本机索引 · 部分位置不可访问" if page.unavailable_roots else
+                  "本机索引 · 正在更新" if page.stale else
+                  "本机索引 · 正在建立" if page.pending_directories else
+                  "本机索引 · 部分位置不可访问或已略过" if not coverage.complete else "")
+        exact = coverage.complete and not page.stale and (not filtered or not more)
+        return {
+            "items":items,"source":"local","engine":"native","search_notice":notice,
+            "coverage":{**asdict(coverage),"pending_directories":page.pending_directories,"stale":page.stale,
+                        "unavailable_roots":list(page.unavailable_roots)},
+            "snapshot_total":page.snapshot_total,"total":(matches if filtered else page.snapshot_total) if exact else None,
+            "total_exact":exact,"has_more":more,"cursor":following,
+            "scan_pending":bool(filtered and more and len(items)<spec.limit),
+            "limit":spec.limit,"offset":spec.offset,"query":compile_query(spec),
+            "elapsed_ms":round((time.monotonic()-started)*1000),
+        }
+
+    async def _search_inventory(
+        self, spec: SearchSpec, cancel: threading.Event, scope: bytes,
+        cursor: object, resumable: bool, started: float, reason: str,
+    ) -> dict[str, Any]:
+        expected = None
+        if cursor is not None:
+            try:
+                prefix, stamp, offset, signature = str(cursor).split(":")
+                state = f"{stamp}:{offset}".encode("ascii")
+                if prefix != "inventory" or int(offset) != spec.offset or not hmac.compare_digest(
+                    signature, hmac.digest(self._search_cursor_key, scope + state, "sha256").hex()
+                ):
+                    return _invalid_search_cursor()
+                expected = float.fromhex(stamp)
+            except (ValueError, UnicodeError):
+                return _invalid_search_cursor()
+        elif resumable and spec.offset:
+            return _invalid_search_cursor()
+        try:
+            page = await asyncio.wait_for(
+                asyncio.to_thread(self.inventory.query, spec, cancel, expected_scanned_at=expected),
+                timeout=local_search.TIME_BUDGET + 0.6,
+            )
+        except TimeoutError as exc:
+            # Blocking Windows I/O cannot always be cancelled immediately, but
+            # the interactive request must return. The worker observes cancel
+            # and rolls back before its next commit. Do not launch a second scan.
+            cancel.set()
+            raise EverythingError("local_timeout", "读取本机索引超时，请稍后重试或缩小目录范围。") from exc
+        coverage = page.coverage
+        if coverage is None:
+            raise EverythingError("unreadable_scope", "本机索引尚未建立")
+        if cancel.is_set():
+            raise EverythingError("cancelled", "搜索已停止")
+        assets = await self.store.assets_for_paths([hit.path for hit in page.items])
+        present = await asyncio.to_thread(lambda: {hit.path: os.path.exists(hit.path) for hit in page.items})
+        if cancel.is_set():
+            raise EverythingError("cancelled", "搜索已停止")
+        end = spec.offset + len(page.items)
+        more = end < page.snapshot_total
+        following = None
+        if resumable and more:
+            state = f"{coverage.scanned_at.hex()}:{end}"
+            signature = hmac.digest(self._search_cursor_key, scope + state.encode("ascii"), "sha256").hex()
+            following = f"inventory:{state}:{signature}"
+        notice = "本机索引 · 目录快照" if coverage.complete else "本机索引 · 仅部分目录快照"
+        progress = {}
+        if page.pending_directories is not None:
+            progress = {"pending_directories": page.pending_directories, "stale": page.stale}
+            if page.stale:
+                notice = "本机索引 · 历史快照，待更新"
+            elif page.pending_directories:
+                notice = "本机索引 · 正在建立"
+            elif not coverage.complete:
+                notice = "本机索引 · 部分位置不可访问或已略过"
+        return {
+            "items": [{**hit_to_item(hit, assets.get(hit.path)), "missing": not present[hit.path]}
+                      for hit in page.items],
+            "source": "local", "index_error": reason,
+            "search_notice": notice,
+            "coverage": {**asdict(coverage), **progress}, "snapshot_total": page.snapshot_total,
+            "total": None, "total_exact": False,
+            "has_more": more, "cursor": following, "limit": spec.limit, "offset": spec.offset,
+            "query": compile_query(spec), "elapsed_ms": round((time.monotonic() - started) * 1000),
+        }
 
     def _cursor_scope(
         self, spec: SearchSpec, tags: list[str], rating_min: int, favorite_only: bool,
@@ -622,10 +911,10 @@ class LibraryFileService:
     async def browse(
         self, path: str, *, limit: int = 800, offset: int = 0, sort: str = "name", show_hidden: bool = False,
     ) -> dict[str, Any]:
-        target = normalize_path(path) if str(path or "").strip() else ""
+        target = await asyncio.to_thread(normalize_path, path) if str(path or "").strip() else ""
         if not target:
-            return {"path": "", "entries": [], "roots": self._list_roots(), "parent": ""}
-        if not os.path.isdir(target):
+            return {"path": "", "entries": [], "roots": await asyncio.to_thread(self._list_roots), "parent": ""}
+        if not await asyncio.to_thread(os.path.isdir, target):
             return {"path": target, "entries": [], "parent": str(Path(target).parent), "error": "目录不存在"}
         # user:“吃掉……文件资源管理器它们的能力”+(大目录分页浏览，排序覆盖完整目录)。
         rows = await asyncio.to_thread(self._scan_dir, target, sort, show_hidden)
@@ -690,19 +979,19 @@ class LibraryFileService:
     # -- preview -------------------------------------------------------
     async def stat(self, path: str) -> dict[str, Any]:
         """轻量属性：不读文件内容，给助手和结果栏用。"""
-        target = normalize_path(path)
-        if not os.path.exists(target):
+        target = await asyncio.to_thread(normalize_path, path)
+        if not await asyncio.to_thread(os.path.exists, target):
             return {"path": target, "item": {}, "error": "文件不存在"}
-        item = _fallback_hit(target)
+        item = await asyncio.to_thread(_fallback_hit, target)
         record = await self.store.touch_path(target, create=False)
         item["asset"] = _asset_summary(record)
         return {"path": target, "item": item}
 
     async def preview(self, path: str, *, max_chars: int = 200_000, view: str = "") -> dict[str, Any]:
-        target = normalize_path(path)
-        if not os.path.exists(target):
+        target = await asyncio.to_thread(normalize_path, path)
+        if not await asyncio.to_thread(os.path.exists, target):
             return {"path": target, "kind": "missing", "error": "文件不存在"}
-        is_dir = os.path.isdir(target)
+        is_dir = await asyncio.to_thread(os.path.isdir, target)
         stat = await asyncio.to_thread(os.stat, target)
         extension = "" if is_dir else Path(target).suffix.lstrip(".").lower()
         kind = kind_of(target, is_dir=is_dir)
@@ -1143,6 +1432,7 @@ class LibraryFileService:
             new_name=str(payload.get("new_name") or ""),
             conflict=str(payload.get("conflict") or "rename"),
             confirm=bool(payload.get("confirm")),
+            expected_source_version=payload.get("expected_source_version"),
         )
         await self._sync_assets_after_ops(action, result, assets)
         return result
@@ -1177,8 +1467,8 @@ class LibraryFileService:
         return {"revealed": normalize_path(path)}
 
     async def raw_path(self, path: str) -> Path:
-        target = Path(normalize_path(path))
-        if not target.is_file():
+        target = Path(await asyncio.to_thread(normalize_path, path))
+        if not await asyncio.to_thread(target.is_file):
             raise FileNotFoundError(str(target))
         return target
 

@@ -5,7 +5,9 @@ description: Use for finding and managing installed skills. Invoke the live Sund
 
 # Sunday skills
 
-Use the Sunday installation manifest (copy the Shell connection setup in Settings > General > Sunday API).
+Use the Sunday installation manifest at SUNDAY_API_MANIFEST. The internal Sunday shell receives it automatically.
+Only an external Agent needs to copy the Shell connection setup in Settings > General > Sunday API.
+If the internal shell is WSL, invoke Windows host PowerShell; do not guess another host or port.
 The manifest gives the actual running endpoint, never assume a default port. Use its single key in a
 Bearer header without printing it. The API is private to the installation, not an external cloud key.
 Do not add a new Agent Tool or create another service.

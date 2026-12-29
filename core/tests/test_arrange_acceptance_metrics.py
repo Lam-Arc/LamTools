@@ -59,7 +59,7 @@ async def test_1000_jobs_with_capacity_three_never_exceeds_peak(tmp_path: Path) 
             max_active_jobs=3,
             claim_limit=25,
             poll_interval=0.01,
-            lease_seconds=30,
+            lease_seconds=30, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}",
         )
         await runner.start()
         try:
@@ -106,7 +106,7 @@ async def test_idle_slot_dispatch_latency_p95_under_two_seconds(tmp_path: Path) 
             return {"status": "ok"}
 
         runner = ArrangeRunner(
-            db.arrange_store, executor, max_active_jobs=3, claim_limit=3, poll_interval=0.05
+            db.arrange_store, executor, max_active_jobs=3, claim_limit=3, poll_interval=0.05, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}"
         )
         await runner.start()
         samples: list[float] = []
