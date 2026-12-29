@@ -34,24 +34,46 @@ def _read(path):
         return np.frombuffer(w.readframes(45 * 16000), "<i2").astype("f") / 32768
 
 
-def fit(positive, negative):
+# user:“我希望它能认出自然状态下的我”+(仅在新档案中提高典型片段的权重，保留原有登记方式)
+def _representatives(p):
+    lengths = np.linalg.norm(p, axis=1, keepdims=True)
+    if not np.isfinite(lengths).all() or np.any(lengths < 1e-6):
+        raise ValueError("Invalid speaker embedding")
+    vectors = p / lengths
+    similarity = np.median(vectors @ vectors.T, axis=1)
+    # Each window votes for a typical voice. Rank ties retain recording order.
+    top = np.argsort(-similarity, kind="stable")[:5]
+    return vectors[top]
+
+
+def fit(positive, negative, *, representative=False):
     # Class-balanced ridge discriminant, independent of the number of speakers recorded.
     p, n = (np.asarray(group, dtype="f") for group in (positive, negative))
     if min(len(p), len(n)) < 5 or not np.isfinite(p).all() or not np.isfinite(n).all():
         raise ValueError("Insufficient valid enrollment")
+    if representative:
+        if p.ndim != 2 or n.ndim != 2 or p.shape[1] != n.shape[1]:
+            raise ValueError("Inconsistent speaker embeddings")
+        p = _representatives(p)
+        # Split the positive half of the fit across the five central windows.
+        positive_weight = np.array([4, 3, 2, 1, 1], dtype=float) / 22
+        owner = (positive_weight @ p).astype("f") * 2
+    else:
+        positive_weight = np.full(len(p), 0.5 / len(p))
+        owner = p.mean(0)
     x = np.vstack([p, n])
     y = np.r_[np.ones(len(p)), -np.ones(len(n))]
-    weight = np.r_[np.full(len(p), 0.5 / len(p)), np.full(len(n), 0.5 / len(n))]
+    weight = np.r_[positive_weight, np.full(len(n), 0.5 / len(n))]
     center = weight @ x
     data = x - center
     coef = np.linalg.solve(
         data.T @ (weight[:, None] * data) + 0.025 * np.eye(x.shape[1]),
         data.T @ (weight * y),
     )
-    if np.linalg.norm(coef) < 1e-6 or np.linalg.norm(p.mean(0)) < 1e-6:
+    if np.linalg.norm(coef) < 1e-6 or np.linalg.norm(owner) < 1e-6:
         raise ValueError("No speaker contrast")
     axis = unit(coef)
-    return {"owner": unit(p.mean(0)), "axis": axis, "bias": float(center @ axis)}
+    return {"owner": unit(owner), "axis": axis, "bias": float(center @ axis)}
 
 
 def _save(path, values):
@@ -60,7 +82,9 @@ def _save(path, values):
     path.write_bytes(protect(data.getvalue()))
 
 
-def create(dst, assets, models, target, background, *, voice_range=False):
+def create(
+    dst, assets, models, target, background, *, voice_range=False, representative=False
+):
     if dst.exists():
         raise FileExistsError("Profile exists. Choose an unused output directory.")
     if len(target) != 3 or not 1 <= len(background) <= 8:
@@ -94,7 +118,7 @@ def create(dst, assets, models, target, background, *, voice_range=False):
             model = speaker_head(api, stage, name)
             enrolled = [v for x in pos if (v := embed(model, x)) is not None]
             contrast = [v for x in neg if (v := embed(model, x)) is not None]
-            params = fit(enrolled, contrast)
+            params = fit(enrolled, contrast, representative=representative)
             _save(stage / f"trial{i}.dat", params)
             _save(stage / f"read{i}.dat", {"center": params["owner"]})
             if voice_range:
@@ -127,6 +151,11 @@ def main():
         action="store_true",
         help="Build encrypted alternate-pitch references during enrollment",
     )
+    parser.add_argument(
+        "--representative",
+        action="store_true",
+        help="Experiment with five central voice samples in a separate profile",
+    )
     opt = parser.parse_args()
     create(
         opt.output,
@@ -135,6 +164,7 @@ def main():
         opt.target,
         opt.background,
         voice_range=opt.voice_range,
+        representative=opt.representative,
     )
     print("Profile created and re-opened under this Windows account.")
 

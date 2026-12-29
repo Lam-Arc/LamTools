@@ -16,7 +16,8 @@ git diff --binary --full-index --output=../hearing-full.patch af72a734 HEAD -- @
 
 - 上面三条只提取 Windows 听觉及验证文件，按工作副本当前状态选一份。已完整接入上一轮 `a4fa4440` 听觉代码时用 `phase2`，已含 12 个初版文件时用 `increment`，干净 `v0.4.6` 用 `full`。Android 构建修改留在原分支，不要求合作者一并采用。
 - 已接入 `8d881b8e` 时，在本分支运行 `git diff --binary --full-index --output=../hearing-offline.patch 8d881b8e HEAD -- @voice`，一起取得多麦与单麦实验工具、测试和说明。`$voice` 使用上面的排除列表。
-- 已接入 `75ebd4e7` 时，只取单麦增量。运行 `git diff --binary --full-index --output=../hearing-mono.patch 75ebd4e7 HEAD -- agent_docs/realtime_hearing.md core/scripts/hearing_focus.py core/scripts/hearing_scene.py core/tests/test_hearing_focus.py core/tests/test_hearing_scene.py`。
+- 已接入 `75ebd4e7` 时，运行 `git diff --binary --full-index --output=../hearing-mono.patch 75ebd4e7 HEAD -- @voice`，取得其后的单麦工具、登记与回放检查、测试和说明。
+- 已接入 `0aede7c9` 时，运行 `git diff --binary --full-index --output=../hearing-enrollment.patch 0aede7c9 HEAD -- @voice`，只取之后的增量。两条命令沿用上面的 `$voice` 变量。
 - 新版 Sunday 需要移植。对照公开 `v0.4.14` 的原有文件，第一版补丁在五个文件不能直接应用。以 0.4.6 为共同基准进行文件级三方合并预检时，Windows 听觉改动所涉及的十份既有文件中有五份需要处理冲突，见下表。仅核对源码，未构建新版。
 - 回退时退出独立工作树，切回原版本。需要在已应用补丁的独立副本撤销时，先对同一份补丁运行 `git apply -R --check`，无冲突再用 `git apply -R`。不改写共享分支历史。测试档案与源码分开保存。
 
@@ -70,6 +71,46 @@ python -B core/scripts/hearing_smoke.py --assets "$env:HEARING_ASSETS" --wav "$e
 ```
 
 `HEARING_TEST_ROOT` 使用 Git 仓库之外的新私有目录。工具拒绝覆盖已有档案。两个模型保留原文件，`trial0/1.dat` 和 `read0/1.dat` 由当前 Windows 账户的 DPAPI 加密，生成后回读验证。独立回放只打印文本。子进程检查在临时目录短暂写入原文日志，退出时清理，核实日志顺序、重复投递、回执和停止尾句。对话队列与工具断开。
+
+## 对比长登记音中的典型片段
+
+如果较长的独白会让系统把朋友的声音归给本人，可以另外建一份候选档案。保留原有目录。用同样的录音、同一版模型和另一份未参与登记的验证录音做对照。
+
+```powershell
+$candidate = Join-Path $env:HEARING_TEST_ROOT 'representative'
+$newProfile = Join-Path $candidate 'Sunday/hearing-profile-v1'
+python -B -m lamtools_voice.hearing_profile --assets "$env:HEARING_ASSETS" --models "$env:HEARING_MODELS" --output "$newProfile" --target "$env:REG1" "$env:REG2" "$env:REG3" --background "$env:CONTRAST" --representative
+if ($LASTEXITCODE) { throw '候选登记失败' }
+foreach ($root in @($env:HEARING_TEST_ROOT, $candidate)) {
+    python -B core/scripts/hearing_replay.py --assets "$env:HEARING_ASSETS" --wav "$env:HEARING_WAV" --profile-root "$root" --require-profile --real
+    if ($LASTEXITCODE) { throw '回放未完整使用指定档案，本次比较作废' }
+}
+```
+
+`--require-profile` 仅用于指定了 `--profile-root` 的 WAV 文件回放。缺少可用档案、跟踪中途失效、空文件、读取不足或中断都会导致该次比较失败。它不保证每句话都能认出人。普通回放不加此项时，若出现 `No usable enrollment`，所有人都标为未确定，不能据此比较档案。
+
+两份档案都可以加 `--voice-range`，对比时两边的选项要一致。命令不会切换日常使用的档案。回退时继续使用原来的 `--profile-root`。新参数只在登记阶段生效，不需要给朋友注册，不新增实时模型或固定等待。启用补听时，身份判断变化可能改变补听次数。已有档案不会自行改变。
+
+每路声纹分别使用 1.28 秒窗口。原登记要求、质量检查及旁人对照不变。候选方法按一个本人窗口与全部本人窗口的余弦相似度中位数排序，同分时保留录音顺序。选择最靠前的五个窗口，权重按 4、3、2、1、1 分配。总权重仍由本人和对照各占一半。这样会减少少见声线的影响，也容易漏掉和常用声线不同的短回应。
+
+### 这次具体测到了什么
+
+冻结方法后，在 [MagicData-RAMC](https://www.modelscope.cn/datasets/MagicData/A_CHINESE_CONVERSATIONAL_SPEECH_CORPUS/summary) 的两场保留对话中分别轮流登记两位说话人。每位只使用自己的独说片段作为登记音，和评分语音间隔至少 10 秒。登记音事先从同场较后部分提取，模拟已有档案。使用 [AISHELL-1](https://www.openslr.org/33/) 训练集另外 32 人提供固定的对照声音。两种方法都从同一组完整登记片段拟合，直接比较声纹计算，未启用音高扩展或文字复核。两场对话的音频末尾均补 2.4 秒静音，仍只使用原生停顿。对照双方保留同一台电脑上主识别器给出的文字和停顿时刻。只统计停顿时已经收到的音频，结束尾句不作为提交。
+
+| 保留对话中的指标 | 原方法 | 候选方法 |
+| --- | ---: | ---: |
+| 归给本人的文字编辑数，参考共 748 字 | 176 | 119 |
+| 已对齐旁人字中归给本人的字数 | 82 / 739 | 24 / 739 |
+| 已对齐本人字中没有归给本人的字数 | 3 / 739 | 5 / 739 |
+| 归为未确定的输出字数 | 116 | 7 |
+| 完整命中的一至三字短句 | 5 / 6 | 4 / 6 |
+| 完整命中的较长句 | 10 / 42 | 11 / 42 |
+
+文字编辑数按各登记人分别计算增删替换后求和。角色漏识和误识先忽略身份把整场输出与原标注做一次编辑对齐，再检查对齐字的角色。插入和删除计入文字编辑数。整句按各场先筛出本人文字，要求能在时间相交的提交中连续找到原文，同一次出现只用一次。该口径允许跨过中间归给其他身份的文字。四人的编辑数分别为 58→6、71→65、30→32、17→16。净减少的 57 处中有 52 处来自一位说话人。两场没有标注到同时开口的情况。
+
+另在 [AliMeeting](https://www.openslr.org/119/) 已用于开发的 9 场会议上做 17 种登记对照。取第一路麦克风，前 110 秒内登记，120 至 240 秒评分，保留已有对照的 16 毫秒延迟。会议的整句统计遇到其他身份的文字就断开，不能与前表的整句数字直接合并。本人文字编辑数从 2,230 降到 1,931，参考共 3,490 字。12 组改善，1 组持平，4 组退步。短句命中从 23/123 降到 20/123，较长句从 23/164 升到 24/164。两台电脑的原生停顿记录有差异，以上新旧方法均用同一台电脑的同一批提交做比较。
+
+这两组对照均为离线回放。真实游戏、扬声器回放、不同麦克风和短答仍需单独复测。建议把原档案和候选档案放在独立位置，优先核对朋友的话有没有被误认，以及自己轻声回应时有没有漏字。保留原方法为默认值。
 
 ## 本地增强
 

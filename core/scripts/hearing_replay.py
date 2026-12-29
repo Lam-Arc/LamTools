@@ -167,7 +167,15 @@ def main():
         action="store_true",
         help="For WAV comparisons, require both optional features and count review attempts",
     )
+    # user:“在我的真实录音中，核心识别效果没有任何变化”+(显式核验对照回放的档案及完整性)
+    parser.add_argument(
+        "--require-profile",
+        action="store_true",
+        help="For WAV comparisons, require an explicit working profile throughout playback",
+    )
     args = parser.parse_args()
+    if args.require_profile and (not args.wav or not args.profile_root):
+        parser.error("--require-profile requires --wav and --profile-root")
     if args.require_enhancements and not args.wav:
         parser.error("--require-enhancements requires --wav")
     if args.steady_noise and (not args.wav or args.reference):
@@ -184,6 +192,8 @@ def main():
         args.assets.resolve(), "mixed", turns=True, endpoint=True
     )
     if tracker is None:
+        if args.require_profile:
+            parser.error("No usable enrollment for profile comparison")
         print("No usable enrollment. All speakers are unknown.", file=sys.stderr)
     session = Hearing(engine, vad, tracker, multipath=args.multipath)
     audit = EnhancementAudit(session) if args.require_enhancements else None
@@ -198,6 +208,7 @@ def main():
         attenuate = None
         if args.wav:
             src = stack.enter_context(wave.open(str(args.wav), "rb"))
+            expected_frames = src.getnframes()
             rate = src.getframerate()
             blocks = wave_blocks(src)
             if args.steady_noise:
@@ -252,6 +263,8 @@ def main():
             reply = session.feed(
                 block.tolist(), rate, next(reference) if reference is not None else None
             )
+            if args.require_profile and session.tracker is not tracker:
+                parser.error("Lost enrollment during profile comparison")
             line = display(reply)
             draft.update("" if line else reply["text"])
             if line:
@@ -263,6 +276,11 @@ def main():
             if stopped():
                 break
         tail = display(session.finish_session())
+        if args.require_profile:
+            if session.tracker is not tracker:
+                parser.error("Lost enrollment during profile comparison")
+            if not received or received != expected_frames or stopped():
+                parser.error("Incomplete profile comparison")
     if audit:
         if not audit.ready(session):
             parser.error("Enhancement lost during replay: " + audit.summary(session))

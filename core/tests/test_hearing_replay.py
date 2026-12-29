@@ -373,3 +373,132 @@ def test_required_review_fails_if_decoder_drops_during_feed(
     cap = capsys.readouterr()
     assert caught.value.code == 2 and not cap.out
     assert "voice_range=on review=off review_calls=1" in cap.err
+
+
+# user:“在我的真实录音中，核心识别效果没有任何变化”+(在两份录音档案对比中验证声纹跟踪一直有效)
+@pytest.mark.parametrize("stage", ["initial", "feed", "finish", "ok", "empty"])
+def test_require_profile_verifies_the_entire_input(
+    stage, monkeypatch, capsys, tmp_path
+):
+    from types import SimpleNamespace
+
+    src = tmp_path / "silence.wav"
+    with wave.open(str(src), "wb") as f:
+        f.setparams((1, 2, 16000, 0, "NONE", ""))
+        f.writeframes(b"" if stage == "empty" else bytes(5120))
+    tracker = None if stage == "initial" else object()
+    called = []
+    session = SimpleNamespace(tracker=tracker)
+
+    def sample(where):
+        called.append(where)
+        if stage == where:
+            session.tracker = None
+        return {"text": "", "speech_events": [], "turn_done": ""}
+
+    session.feed = lambda *args: sample("feed")
+    session.finish_session = lambda: sample("finish")
+    monkeypatch.setattr(
+        app, "recognizer", lambda *args, **kwargs: (None, None, tracker)
+    )
+    monkeypatch.setattr(app, "Hearing", lambda *args, **kwargs: session)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(
+        app.sys,
+        "argv",
+        [
+            "hearing_replay",
+            "--assets",
+            str(tmp_path),
+            "--wav",
+            str(src),
+            "--profile-root",
+            str(tmp_path),
+            "--require-profile",
+            "--metrics-only",
+        ],
+    )
+    if stage == "ok":
+        app.main()
+        assert called == ["feed", "finish"]
+        assert "packets=1" in capsys.readouterr().err
+    else:
+        with pytest.raises(SystemExit) as caught:
+            app.main()
+        out = capsys.readouterr()
+        assert caught.value.code == 2 and not out.out
+        assert "profile comparison" in out.err
+        assert "packets=" not in out.err
+        if stage == "initial":
+            assert not called
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--wav", "a.wav"],
+        ["--no-profile", "--wav", "a.wav"],
+        ["--mic", "--profile-root", "p"],
+    ],
+)
+def test_require_profile_needs_wav_and_explicit_root(extra, monkeypatch, capsys):
+    def never(*a, **k):
+        pytest.fail(
+            "invalid arguments must be checked before opening a device or model"
+        )
+
+    monkeypatch.setattr(app, "recognizer", never)
+    monkeypatch.setattr(
+        app.sys,
+        "argv",
+        ["hearing_replay", "--assets", "a", "--require-profile", *extra],
+    )
+    with pytest.raises(SystemExit) as caught:
+        app.main()
+    assert caught.value.code == 2
+    assert "requires --wav and --profile-root" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("failure", ["interrupted", "truncated"])
+def test_profile_comparison_requires_full_wav(failure, monkeypatch, tmp_path, capsys):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    root = tmp_path / "test"
+    src = tmp_path / "demo.wav"
+    with wave.open(str(src), "wb") as stream:
+        stream.setparams((1, 2, 16000, 0, "NONE", ""))
+        stream.writeframes(bytes(10240))
+    if failure == "truncated":
+        src.write_bytes(src.read_bytes()[:-5120])
+    else:
+        monkeypatch.setattr(app, "stop_on_interrupt", lambda: nullcontext(lambda: True))
+    tracker = object()
+    row = {"text": "", "speech_events": [], "turn_done": ""}
+    instance = SimpleNamespace(
+        tracker=tracker, feed=lambda *args: row, finish_session=lambda: row
+    )
+    monkeypatch.setattr(
+        app, "recognizer", lambda *args, **kwargs: (None, None, tracker)
+    )
+    monkeypatch.setattr(app, "Hearing", lambda *args, **kwargs: instance)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(
+        app.sys,
+        "argv",
+        [
+            "hearing_replay",
+            "--assets",
+            str(tmp_path),
+            "--wav",
+            str(src),
+            "--profile-root",
+            str(root),
+            "--require-profile",
+            "--metrics-only",
+        ],
+    )
+    with pytest.raises(SystemExit) as caught:
+        app.main()
+    assert caught.value.code == 2
+    assert "Incomplete profile comparison" in capsys.readouterr().err
