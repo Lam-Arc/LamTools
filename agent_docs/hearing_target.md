@@ -111,6 +111,26 @@ if ($LASTEXITCODE) { throw '恢复校验失败' }
 - 一次 1,800 步实验选中第 1,600 步。原环境恢复导出的两份文件均与原导出逐字节相同。基线 SHA-256 为 `12e36c969f9cc7014d1cf2dfc25292daced826bc42b5f57fd5c82b4f787ad472`，候选为 `a7492f15af5ec0e29a51063f8a6bfc6063ef74c1d1628a4cbbfdad78a064dfa6`。跨设备、驱动或依赖版本可能有数值差异，评分时读本次输出的摘要。导出时比较 3 组不同长度的合成特征，逐帧词元必须相同，最大概率绝对差不超过 0.0001。
 - 配对评测直接混合波形。每两名相邻保留人组成一对，四轮响度差依次为 0、+6、−6、0 dB。两轨对齐起点，较短者补零，按各自原时长算均方根后统一缩放防削波。两人各自独说、互换登记、同一混音分别登记两人，再用下一对的一人登记同一混音，末对循环回首对。每对另有一条静音。脚本核验输入摘要，结果仅写数值、分组、模型摘要与计时，失败另计并以非零状态退出。
 
+## 可选的轻量 CPU 导出
+
+如果常用设备对内存和处理时间更敏感，可在实验目录再生成一份小模型。仅限上面本地生成、来源可靠的 ONNX。使用生成模型的环境，需要 NumPy、ONNX、ONNX Runtime 及 ONNX 的 protobuf 依赖。推理端不需要转换工具。原始模型保留，随时可以切回。
+
+```powershell
+$small = Join-Path $out 'compact.onnx'
+& $train -B core/scripts/hearing_target_compact.py --model $model --model-sha256 $m.model_sha256 --output $small
+if ($LASTEXITCODE) { throw '压缩模型导出失败' }
+$smallHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $small).Hash.ToLowerInvariant()
+$smallReport = Join-Path $lab 'paired-compact.json'
+& $cpu -B core/scripts/hearing_target_benchmark.py --transcript $text --wav-root $wav --tokens $tokens --baseline $model --baseline-sha256 $m.model_sha256 --candidate $small --candidate-sha256 $smallHash --output $smallReport
+if ($LASTEXITCODE) { throw '压缩对照失败' }
+```
+
+此处的对照是**同一个微调模型压缩前后**。原文件 123,943,765 字节，压缩后 48,385,261 字节，减少约 61%。同一套 174 条波形和登记条件下，含登记人时总编辑次数从 141 降到 119，共 1,408 个参考字。独说从 72 降至 50，等响从 39 降至 37，登记人较响时维持 4，较轻时从 26 增至 28。本人不在时仍有 11/78 条错误出字，误出字总数从 143 增至 150。全部配对中 14 条改善、12 条退步、148 条持平，未出现推理失败。该版是在开发录音上对比压缩设置后选出的候选，其他录音的误认次数可能增加。尤其不能用是否出字判断是谁在说话。
+
+同一 Windows CPU 测试中两版模型都已加载，原模型单条耗时中位数 111.4 毫秒，第 95 百分位 163.4 毫秒，压缩版分别为 88.1 和 128.5 毫秒。计时不含采集、模型加载和语义处理。硬件和同时运行的其他程序会影响结果。
+
+转换器校验指定文件摘要，再核对固定实验导出的 ONNX 图结构。除各浮点权重的数值以外，结构、命名、形状及常量都须匹配，导出器版本改变时可能需要重新核对兼容性。脚本按输出列分别缩放 112 个矩阵乘法的权重，使用有符号 8 位整数存储，数值限制在 −63 至 63。激活值运行时动态量化，其余算子保留原精度。可参阅 [ONNX Runtime 对缩小量化范围的说明](https://onnxruntime.ai/docs/performance/model-optimizations/quantization.html)。转换后检查输入输出接口和三组不同长度的 CPU 运算。该次导出 SHA-256 为 `4bea1fbb9dd10d90b4f3ff4718f3ddcb40f933b65ca9598c223fbf199c6ffc08`。换到其他设备时请用自己的导出摘要和测量结果。首次启用前验证准确率、旁人误认和耗时，保留原文件供回退。
+
 ## 来源与改动
 
 模型的计算结构和参数命名依据 [Unified-TS-ASR 固定版本](https://github.com/YuCeong-May/Unified-TS-ASR/tree/098e8dff09c87f73b971f55584b09b3534ad096e) 中的登记语音模型及 FunASR 组件。本分支为单通道实验重新实现了子集，增加低秩更新、隔离选样、成对混声与缺席训练、恢复验证、单流 CPU 导出及配对测量。原代码的 [Apache 2.0 许可](licenses/Unified-TS-ASR-Apache-2.0.txt)和 [FunASR MIT 许可](licenses/FunASR-MIT.txt)随附。上游另有 CAM++ 变体，本工具不使用该变体。上游[第三方说明](https://github.com/YuCeong-May/Unified-TS-ASR/blob/098e8dff09c87f73b971f55584b09b3534ad096e/THIRD_PARTY_NOTICES.md)可供核对。本分支不分发语料、权重、登记特征或实验逐条记录。
